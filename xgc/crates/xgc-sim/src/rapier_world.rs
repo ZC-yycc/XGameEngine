@@ -8,7 +8,7 @@ use rapier3d::prelude::*;
 
 use xgc_base::EntityKey;
 use xgc_world::{
-    CharacterController, CollisionLayer, Component, GlobalTransform, PhysicsBody, Slope, Transform,
+    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, Slope, Transform,
     Velocity, World,
 };
 
@@ -20,11 +20,13 @@ mod contacts;
 mod explain;
 mod groups;
 mod slopes;
+mod writeback;
 use bodies::{isometry, world_transform, BodyLink, BodySignature};
 use characters::CharacterLink;
 use contacts::ContactEvents;
 pub use explain::{ColliderOverlap, OverlapBody};
 use slopes::{SlopeEntry, SlopeLink, SlopeSignature};
+use writeback::BodyWriteback;
 
 /// 旧引擎 `PhysicsConfig::default()` 的重力。
 pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
@@ -59,6 +61,7 @@ pub struct RapierWorld {
     body_probe: Vec<BodySignature>,
     /// 建体和运动学同步串行复用父链缓冲，深度增大时才扩容。
     body_transform_chain: Vec<Transform>,
+    body_writeback: BodyWriteback,
     /// 建体表整份重建的次数（诊断口径）：同一份世界稳态下应恒为 1。
     rebuilds: u64,
     /// 建体表被增量修补的次数（诊断口径）：每次修补各算一次（同帧多处增删合并为一次）。
@@ -116,6 +119,7 @@ impl RapierWorld {
             built_signature: None,
             body_probe: Vec::new(),
             body_transform_chain: Vec::new(),
+            body_writeback: BodyWriteback::default(),
             rebuilds: 0,
             body_patches: 0,
             characters: Vec::new(),
@@ -194,32 +198,10 @@ impl RapierWorld {
             &self.contacts,
         );
 
-        for link in &self.links {
-            if !link.dynamic {
-                continue;
-            }
-            let Some(body) = self.bodies.get(link.body) else {
-                continue;
-            };
-            let position = body.position();
-            let rotation = position.rotation;
-            let linear = body.linvel();
-            if let Some(transform) = world.get_mut::<Transform>(link.key) {
-                transform.position = [
-                    position.translation.x,
-                    position.translation.y,
-                    position.translation.z,
-                ];
-                transform.rotation = [rotation.i, rotation.j, rotation.k, rotation.w];
-            }
-            if let Some(velocity) = world.get_mut::<Velocity>(link.key) {
-                velocity.linear = [linear.x, linear.y, linear.z];
-            }
-        }
-
-        // 普通刚体边沿先于角色查询结果发布，宿主读取时两组都已写入。
+        // 保持普通刚体与角色边沿的发布顺序。角色父节点的脚底位置也要参与本步写回。
         self.contacts.publish(world);
         self.move_characters(world);
+        self.pull_dynamic_bodies(world);
     }
 }
 
@@ -246,13 +228,12 @@ impl System for RapierPhysicsSystem {
             reads: vec![
                 PhysicsBody::ID,
                 CollisionLayer::ID,
-                GlobalTransform::ID,
-                CharacterController::ID,
+                Parent::ID,
                 // `step` 会在 `ensure_slopes` 里读坡面组件建静态碰撞体；漏声明会让
                 // 访问契约与实际读写不符，等 `Schedule` 按声明分批时就会和写者撞车。
                 Slope::ID,
             ],
-            writes: vec![Transform::ID, Velocity::ID],
+            writes: vec![Transform::ID, Velocity::ID, CharacterController::ID],
         }
     }
 
@@ -265,6 +246,7 @@ impl System for RapierPhysicsSystem {
 mod tests {
     use super::*;
     use xgc_base::layer::{CollisionLayers, LayerIndex};
+    use xgc_world::GlobalTransform;
     use xgc_world::{CollisionLayer, World};
 
     fn body(kind: &str) -> PhysicsBody {

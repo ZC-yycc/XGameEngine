@@ -36,6 +36,7 @@ pub(super) struct BodyLink {
     pub(super) dynamic: bool,
     pub(super) kinematic: bool,
     pub(super) sensor: bool,
+    pub(super) has_parent: bool,
 }
 
 impl RapierWorld {
@@ -94,27 +95,20 @@ impl RapierWorld {
         self.colliders = ColliderSet::new();
         self.links.clear();
         self.rebuilds += 1;
-        self.built_signature = Some(signature);
         // 刚体表整份换新，角色刚体也随之消失，签名清掉让 `ensure_characters` 重建。
         self.characters.clear();
         self.character_signature = None;
         // 坡面碰撞体与角色同理：刚体表换新后它们一起没了。
         self.slopes.clear();
         self.slope_signature = None;
-        // 按实体 ID 排序建体：rapier 的岛屿构建顺序与插入顺序有关，固定顺序
-        // 才能保证同一份场景两次运行逐位一致。
-        let mut entries = Vec::new();
-        world.for_each::<PhysicsBody>(|key, body| {
-            if let Some(id) = world.entity(key) {
-                entries.push((id, key, body.clone()));
-            }
-        });
-        entries.sort_by_key(|(id, _, _)| id.raw());
-        for (_, key, _) in entries {
-            if let Some(link) = self.insert_body(world, key) {
-                self.links.push(link);
-            }
+        // 签名已按 ID 排序，直接用同一组实体建体，保证求解和速度查找的下标一致。
+        for &(_, key, _) in &signature {
+            let link = self
+                .insert_body(world, key)
+                .expect("刚体签名中的实体必须有 PhysicsBody 和 Transform");
+            self.links.push(link);
         }
+        self.built_signature = Some(signature);
         // 首次建表同样要刷新查询结构：`query` 的 BVH 不会自己知道新增的碰撞体。
         self.query.update(&self.colliders);
     }
@@ -144,6 +138,7 @@ impl RapierWorld {
             dynamic: kind == BodyKind::Dynamic,
             kinematic: kind == BodyKind::Kinematic,
             sensor: def.is_sensor,
+            has_parent: world.has::<Parent>(key),
         })
     }
 
@@ -180,21 +175,14 @@ impl RapierWorld {
                     continue;
                 }
                 self.remove_contact_body(old_links[index].body, old_links[index].collider);
-                changed = true;
                 index += 1;
             }
             // 新实体，或换了代际 / 改了构建参数：只按当前世界状态重建这一个。
             let key = probe.1;
-            match self.insert_body(world, key) {
-                Some(link) => links.push(link),
-                None => {
-                    debug_assert!(
-                        false,
-                        "探针已过滤掉没有 Transform 的实体，insert_body 不该失败"
-                    );
-                    continue;
-                }
-            }
+            let link = self
+                .insert_body(world, key)
+                .expect("刚体签名中的实体必须有 PhysicsBody 和 Transform");
+            links.push(link);
             changed = true;
         }
         while index < old_signature.len() {
@@ -302,6 +290,12 @@ fn build_body(def: &PhysicsBody, world: &Transform) -> (RigidBody, Collider) {
     (body, collider)
 }
 
+/// 悬空和自指父边没有可用的上一级。按 ID 查询当步句柄，避免使用旧代际。
+pub(super) fn parent_key(world: &World, key: EntityKey) -> Option<EntityKey> {
+    let parent = world.key(world.get::<Parent>(key)?.entity)?;
+    (parent != key).then_some(parent)
+}
+
 /// 沿父链把局部变换合成世界变换，再按旧端 `Transform::from_matrix` 的口径分解回 TRS。
 ///
 /// 为什么不用实体的 `GlobalTransform`：迁移世界里子实体的那份派生数据初始等于局部值
@@ -317,18 +311,29 @@ pub(super) fn world_transform(
     chain: &mut Vec<Transform>,
 ) -> Option<Transform> {
     chain.clear();
+    chain.push(*world.get::<Transform>(key)?);
     let mut cursor = key;
-    loop {
-        chain.push(world.get::<Transform>(cursor).copied()?);
-        let Some(parent) = world.get::<Parent>(cursor) else {
+    // Brent 判环不需要额外集合，也不截断合法深链。环没有取世界坐标的基准。
+    let mut checkpoint = key;
+    let mut span = 1_usize;
+    let mut hops = 0;
+    while let Some(parent) = parent_key(world, cursor) {
+        let Some(local) = world.get::<Transform>(parent).copied() else {
+            // 父边失效只结束合成。实体本身有变换，必须保留签名对应的刚体。
             break;
         };
-        // 环检测：正常场景层级不可能超过这个深度；超过按"没有父节点"处理，
-        // 免得坏数据把建体拖进死循环。
-        if chain.len() >= 64 {
+        if parent == checkpoint {
+            chain.truncate(1);
             break;
         }
-        cursor = world.key(parent.entity)?;
+        chain.push(local);
+        hops += 1;
+        if hops == span {
+            checkpoint = parent;
+            span = span.saturating_mul(2);
+            hops = 0;
+        }
+        cursor = parent;
     }
     let mut matrix = Matrix4::identity();
     for transform in chain.iter().rev() {
@@ -339,7 +344,7 @@ pub(super) fn world_transform(
 
 /// 局部 TRS → 4x4 矩阵；四元数 → 旋转基的公式与 glam `Mat3::from_quat` 同式
 /// （旧端 `Transform::local_matrix` 用的就是 glam）。
-fn local_matrix(transform: &Transform) -> Matrix4<f32> {
+pub(super) fn local_matrix(transform: &Transform) -> Matrix4<f32> {
     let [x, y, z, w] = transform.rotation;
     let x2 = x + x;
     let y2 = y + y;
@@ -371,7 +376,7 @@ fn local_matrix(transform: &Transform) -> Matrix4<f32> {
 }
 
 /// 4x4 矩阵 → TRS（glam `to_scale_rotation_translation` 的等价实现）。
-fn decompose(matrix: &Matrix4<f32>) -> Transform {
+pub(super) fn decompose(matrix: &Matrix4<f32>) -> Transform {
     let position = [matrix[(0, 3)], matrix[(1, 3)], matrix[(2, 3)]];
     let mut columns = [
         [matrix[(0, 0)], matrix[(1, 0)], matrix[(2, 0)]],
