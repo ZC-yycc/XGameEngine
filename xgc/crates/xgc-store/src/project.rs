@@ -25,7 +25,7 @@ use xgc_world::WorldData;
 
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
-pub use prefab_apply::PrefabSceneChange;
+pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
 
 /// 清单格式版本；新增必填字段必须同时上调。
 pub const PROJECT_FORMAT_VERSION: u32 = 2;

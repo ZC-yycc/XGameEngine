@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use xgc_base::path::normalize_project_relative;
+use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
 
@@ -22,10 +22,11 @@ pub enum AssetKind {
 
 impl AssetKind {
     pub(crate) fn from_path(path: &str) -> Self {
+        if is_prefab_path(Path::new(path)) {
+            return Self::Prefab;
+        }
         let path = path.to_ascii_lowercase();
-        if path.ends_with(".prefab.json") {
-            Self::Prefab
-        } else if path.ends_with(".glb") || path.ends_with(".gltf") {
+        if path.ends_with(".glb") || path.ends_with(".gltf") {
             Self::Model
         } else if path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") {
             Self::Texture

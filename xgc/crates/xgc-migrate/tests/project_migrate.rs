@@ -235,7 +235,10 @@ fn migrates_listed_scenes_and_content() {
     );
     assert!(out.join("Resources/model.bin.meta").is_file());
     assert!(out.join("Scripts/main.lua").is_file());
-    let prefab = xgc_store::load_prefab(&out.join("Prefabs/P.prefab.json")).unwrap();
+    let prefab = xgc_store::load_prefab(&out.join("Prefabs/P.prefab.json"))
+        .unwrap()
+        .into_flat()
+        .unwrap();
     assert_eq!(prefab.entities.len(), 1);
     assert!(!out.join("Prefabs/P.prefab.ron").exists());
     assert!(out.join("input.ron").is_file());

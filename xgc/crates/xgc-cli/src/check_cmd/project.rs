@@ -10,7 +10,9 @@ use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_migrate::ProjectCheckReport;
 use xgc_reflect::{AssetKind, Component, Registry, Value};
 use xgc_sim::InputMap;
-use xgc_store::{load_prefab, load_world, ProjectSession, StoreError};
+use xgc_store::{
+    is_prefab_path, load_world, resolve_prefab, ProjectSession, ResolvedPrefab, StoreError,
+};
 use xgc_world::{ComponentData, Parent, PluginComponent, PrefabInstance, World, WorldData};
 
 pub(super) fn check(path: &Path, registry: &Registry) -> Result<ProjectCheckReport, String> {
@@ -26,6 +28,16 @@ pub(crate) struct ProjectAudit {
 pub(crate) fn check_session(
     project: &ProjectSession,
     registry: &Registry,
+) -> Result<ProjectAudit, String> {
+    check_session_with_prefab_bytes(project, registry, [], |path| Ok(fs::read(path)?))
+}
+
+/// 离线升级可用待发布的 v7 原文体检，沿用正式解码和引用检查。
+pub(crate) fn check_session_with_prefab_bytes(
+    project: &ProjectSession,
+    registry: &Registry,
+    extra_prefabs: impl IntoIterator<Item = PathBuf>,
+    mut read_prefab: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
 ) -> Result<ProjectAudit, String> {
     let manifest = project.manifest();
     let root = project
@@ -65,9 +77,13 @@ pub(crate) fn check_session(
         scripts: BTreeSet::new(),
         seen_ids: BTreeMap::new(),
         prefabs: BTreeMap::new(),
+        read_prefab: &mut read_prefab,
         pending: Vec::new(),
     };
     audit.discover_prefabs(&manifest.content.prefabs);
+    for path in extra_prefabs {
+        audit.check_prefab_file(&path);
+    }
     audit.scene(entry, &entry_data);
     let mut scenes = BTreeSet::from([entry_path]);
     let entry_key = normalize_project_relative(entry).ok();
@@ -92,9 +108,15 @@ pub(crate) fn check_session(
             }
         }
     }
-    // 一个预制体可能再引用另一个预制体。先登记源 ID，再查引用，避免循环装载。
-    while let Some((document, data)) = audit.pending.pop() {
-        audit.document(&document, "prefab", &data);
+    // 先登记来源 ID，再检查引用，避免普通预制体的互相引用重复装载。
+    while let Some(prefab) = audit.pending.pop() {
+        match prefab {
+            PendingPrefab::Owned(document, data) => audit.document(&document, "prefab", &data),
+            PendingPrefab::Inherited(document, data) => audit.variant_assets(&document, &data),
+            PendingPrefab::Base(path) => {
+                audit.prefab(&path);
+            }
+        }
     }
     if let Some(input) = &manifest.input {
         audit.input(input, project.input_path());
@@ -126,8 +148,20 @@ struct Audit<'a> {
     next_entity_id: u64,
     scripts: BTreeSet<PathBuf>,
     seen_ids: BTreeMap<EntityId, String>,
-    prefabs: BTreeMap<PathBuf, Option<BTreeSet<EntityId>>>,
-    pending: Vec<(String, WorldData)>,
+    prefabs: BTreeMap<PathBuf, Option<PrefabSources>>,
+    read_prefab: &'a mut dyn FnMut(&Path) -> Result<Vec<u8>, StoreError>,
+    pending: Vec<PendingPrefab>,
+}
+
+struct PrefabSources {
+    ids: BTreeSet<EntityId>,
+    variant_source: Option<String>,
+}
+
+enum PendingPrefab {
+    Owned(String, WorldData),
+    Inherited(String, WorldData),
+    Base(PathBuf),
 }
 
 impl Audit<'_> {
@@ -162,45 +196,93 @@ impl Audit<'_> {
                 return;
             }
         };
-        let listing = in_project(&self.root, &path).and_then(|()| {
-            find_files(&path, |file| {
-                file.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.ends_with(".prefab.json"))
-            })
-        });
+        let listing =
+            in_project(&self.root, &path).and_then(|()| find_files(&path, is_prefab_path));
         match listing {
             Ok(files) => {
                 for file in files {
-                    self.prefab(&file);
+                    self.check_prefab_file(&file);
                 }
             }
             Err(err) => self.problem("prefab.scan", directory, &err.to_string()),
         }
     }
 
-    fn prefab(&mut self, path: &Path) -> Option<&BTreeSet<EntityId>> {
+    fn check_prefab_file(&mut self, path: &Path) {
+        match checked_file(&self.root, path) {
+            Ok(path) => {
+                self.prefab(&path);
+            }
+            Err(err) => {
+                let name = self.prefab_name(path);
+                self.problem("prefab.parse", &name, &err.to_string());
+            }
+        }
+    }
+
+    fn prefab(&mut self, path: &Path) -> Option<&PrefabSources> {
         if !self.prefabs.contains_key(path) {
             self.report.prefabs += 1;
-            let name = path
-                .strip_prefix(&self.root)
-                .unwrap_or(path)
-                .display()
-                .to_string();
-            let ids = match load_prefab(path) {
-                Ok(data) => {
-                    let ids = data.entities.iter().map(|entity| entity.id).collect();
-                    self.pending.push((name, data));
-                    Some(ids)
+            let name = self.prefab_name(path);
+            let resolved = resolve_prefab(
+                &self.root,
+                path,
+                self.registry,
+                |reference| {
+                    self.catalog
+                        .resolve_unique(reference)
+                        .map(Path::to_path_buf)
+                },
+                |path| self.catalog.unique_reference_for_path(path),
+                &mut *self.read_prefab,
+            );
+            let sources = match resolved {
+                Ok(ResolvedPrefab {
+                    world,
+                    variant_source,
+                    layers,
+                }) => {
+                    let ids = world.entities.iter().map(|entity| entity.id).collect();
+                    if let Some(base) = layers.into_iter().nth(1) {
+                        // 基层也可能在内容目录外。各文件走同一缓存；只有末层普通资产拥有实体。
+                        self.pending.push(PendingPrefab::Inherited(name, world));
+                        if !self.prefabs.contains_key(&base.path) {
+                            self.pending.push(PendingPrefab::Base(base.path));
+                        }
+                    } else {
+                        self.pending.push(PendingPrefab::Owned(name, world));
+                    }
+                    Some(PrefabSources {
+                        ids,
+                        variant_source,
+                    })
                 }
                 Err(err) => {
                     self.problem("prefab.parse", &name, &err.to_string());
                     None
                 }
             };
-            self.prefabs.insert(path.to_path_buf(), ids);
+            self.prefabs.insert(path.to_path_buf(), sources);
         }
         self.prefabs.get(path).and_then(Option::as_ref)
+    }
+
+    fn prefab_name(&self, path: &Path) -> String {
+        path.strip_prefix(&self.root)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+
+    fn variant_assets(&mut self, document: &str, data: &WorldData) {
+        for entity in &data.entities {
+            let location = format!("{document} 实体 {}", entity.id);
+            for component in &entity.components {
+                if component.component != PrefabInstance::ID {
+                    self.asset_field(&location, component);
+                }
+            }
+        }
     }
 
     fn scene(&mut self, document: &str, data: &WorldData) {
@@ -317,7 +399,17 @@ impl Audit<'_> {
             Some(Value::Entity(id)) => EntityId::from_raw(*id),
             _ => EntityId::from_raw(0),
         };
-        if self.prefab(&path).is_some_and(|ids| !ids.contains(&id)) {
+        let Some(sources) = self.prefab(&path) else {
+            return;
+        };
+        if let Some(source) = sources
+            .variant_source
+            .as_deref()
+            .filter(|source| *source != reference)
+        {
+            let message = format!("预制体变体必须使用其自身的 GUID {source} 作为实例来源");
+            self.problem("prefab.source", location, &message);
+        } else if !sources.ids.contains(&id) {
             self.problem(
                 "prefab.source_id",
                 location,

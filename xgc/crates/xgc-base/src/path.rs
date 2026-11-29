@@ -16,6 +16,25 @@
 //! 返回正斜杠、已去掉开头 `./` 与空组件的相对路径。**不检查**扩展名与目录白名单
 //! —— 那是场景 / 预制体 / 资产各自的事。
 
+use std::path::Path;
+
+/// 预制体文件名由编辑器、检查与打包共用，避免同一个资产只在其中一端可见。
+pub fn is_prefab_path(path: &Path) -> bool {
+    const SUFFIX: &str = ".prefab.json";
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.get(name.len().saturating_sub(SUFFIX.len())..)
+                .is_some_and(|tail| tail.eq_ignore_ascii_case(SUFFIX))
+        })
+}
+
+/// 需要明确资产身份的引用只接受完整的 GUID，避免把路径当作继承身份。
+pub fn parse_guid_reference(reference: &str) -> Option<&str> {
+    let guid = reference.strip_prefix("guid://")?;
+    (guid.len() == 32 && guid.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(guid)
+}
+
 /// 项目相对路径不合法时**具体哪里不合法**。
 ///
 /// 分成枚举而不是直接给字符串，是为了让 `--check` 能输出纯 ASCII 的短标签

@@ -1,0 +1,132 @@
+//! 变体只覆盖已有字段，实体、组件和父子关系继续由基资产定义。
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use xgc_base::EntityId;
+use xgc_reflect::{ComponentId, FieldPath, Registry, Value};
+
+use super::{apply::asset_parents, rebuild_globals};
+use crate::{
+    Component, GlobalTransform, Parent, PluginComponent, PrefabInstance, Script, Transform, World,
+    WorldData,
+};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PrefabFieldOverride {
+    pub source_id: EntityId,
+    pub component: ComponentId,
+    pub field_path: String,
+    pub value: Value,
+}
+
+/// 在直属基资产上校验并投影一层覆盖，保留它的源 ID、修订号和游标。
+pub fn apply_prefab_overrides(
+    base: &WorldData,
+    overrides: &[PrefabFieldOverride],
+    registry: &Registry,
+) -> Result<WorldData, String> {
+    let mut entries = overrides
+        .iter()
+        .map(|entry| {
+            let path = FieldPath::parse(&entry.field_path)?;
+            Ok(((entry.source_id, entry.component, path), entry))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    entries.sort_by(|(left, _), (right, _)| left.cmp(right));
+    for pair in entries.windows(2) {
+        let ((entity, component, path), _) = &pair[0];
+        let ((other, other_component, other_path), entry) = &pair[1];
+        if entity == other && component == other_component && path.is_prefix_of(other_path) {
+            return Err(format!(
+                "预制体变体的覆盖地址重复或重叠：{entity}.{component}.{}",
+                entry.field_path
+            ));
+        }
+    }
+
+    let mut world = World::new();
+    let root = base
+        .entities
+        .iter()
+        .find(|row| {
+            !row.components
+                .iter()
+                .any(|component| component.component == Parent::ID)
+        })
+        .ok_or("预制体基资产没有根实体")?;
+    asset_parents(&world, base, root.id)?;
+    world.restore_world_data(base)?;
+    let mut result = base.clone();
+    let indexes: BTreeMap<_, _> = base
+        .entities
+        .iter()
+        .enumerate()
+        .map(|(index, row)| (row.id, index))
+        .collect();
+    let changes_transform = entries
+        .iter()
+        .any(|((_, component, _), _)| *component == Transform::ID);
+    for ((entity, component, path), entry) in entries {
+        let invalid = |error| {
+            format!(
+                "预制体变体的覆盖 {entity}.{component}.{} 无效：{error}",
+                entry.field_path
+            )
+        };
+        let schema = registry
+            .get(component)
+            .ok_or_else(|| invalid("组件未注册".into()))?;
+        let root = schema
+            .fields
+            .iter()
+            .find(|field| field.name == path.root())
+            .ok_or_else(|| invalid("根字段不存在".into()))?;
+        if changes_structure(component, path.root()) {
+            return Err(invalid("不能覆盖实体结构、来源或组件关联键".into()));
+        }
+        let target = path.writable_schema(root).map_err(invalid)?;
+        if !target.fits(&entry.value) {
+            return Err(invalid(format!(
+                "期望 {}，实际 {}",
+                target.ty,
+                entry.value.kind()
+            )));
+        }
+        // 真实组件处理缺省值和字段转换。只投影改过的根字段，无关字段保留原样。
+        world
+            .set_field_raw(entity, component, &entry.field_path, &entry.value)
+            .map_err(invalid)?;
+        let value = world
+            .get_field(entity, component, path.root())
+            .ok_or_else(|| invalid("写入后无法读取字段".into()))?;
+        let data = result.entities[indexes[&entity]]
+            .components
+            .iter_mut()
+            .find(|data| data.component == component)
+            .expect("已在同一实体的真实组件校验");
+        if let Some((_, slot)) = data.fields.iter_mut().find(|(name, _)| name == path.root()) {
+            *slot = value;
+        } else {
+            data.fields.push((path.root().to_string(), value));
+        }
+    }
+    if changes_transform {
+        rebuild_globals(&mut result.entities, None, &[], None)?;
+    }
+    if let Some(problem) = World::validate_data(&result, registry).into_iter().next() {
+        return Err(format!("预制体变体的有效数据无效：{}", problem.message));
+    }
+    Ok(result)
+}
+
+fn changes_structure(component: ComponentId, field: &str) -> bool {
+    matches!(
+        component,
+        Parent::ID | PrefabInstance::ID | GlobalTransform::ID
+    ) || matches!(
+        (component, field),
+        (Script::ID, "paths") | (PluginComponent::ID, "registered_name")
+    )
+}

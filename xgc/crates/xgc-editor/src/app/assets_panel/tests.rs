@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, epaint::Shape};
-use xgc_store::{save_prefab, save_project, ProjectContent, ProjectManifest};
+use xgc_store::{save_prefab, save_project, PrefabDefinition, ProjectContent, ProjectManifest};
 use xgc_world::{Name, Parent, PrefabInstance, Transform, World};
 
 use super::super::EditorApp;
@@ -205,7 +205,13 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     let prefab = "Assets/Pillar.prefab.json";
     let mut asset = World::new();
     asset.spawn((Transform::default(),));
-    save_prefab(&project.0.join(prefab), &asset.world_data()).unwrap();
+    save_prefab(
+        &project.0.join(prefab),
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
     let mut probe = project.app();
     let root = probe
         .state
@@ -265,7 +271,13 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
         },
     ));
     let mut app = project.app();
-    save_prefab(&project.0.join(path), &asset.world_data()).unwrap();
+    save_prefab(
+        &project.0.join(path),
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
     let source = |state: &EditorState, id| {
         let world = state.world();
         world
@@ -310,7 +322,13 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
     )
     .unwrap();
     asset.get_mut::<Name>(asset_child).unwrap().value = "Renamed Child".into();
-    save_prefab(&project.0.join(moved), &asset.world_data()).unwrap();
+    save_prefab(
+        &project.0.join(moved),
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
 
     app.state.select(Some(second_child));
     assert!(app.prefab_path.is_empty());

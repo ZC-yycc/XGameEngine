@@ -273,7 +273,14 @@ impl PrefabPlans {
 
     pub(super) fn write(&self, root: &Path, staging: &Path) -> Result<(), ProjectMigrationError> {
         for prefab in self.documents.values() {
-            prefab.document.save(staging, xgc_store::save_prefab)?;
+            prefab.document.save(staging, |path, world| {
+                xgc_store::save_prefab(
+                    path,
+                    &xgc_store::PrefabDefinition::Flat {
+                        world: world.clone(),
+                    },
+                )
+            })?;
             if let Some((source, target)) = &prefab.meta {
                 copy_file(&root.join(source), &staging.join(target))?;
             }

@@ -15,11 +15,12 @@ pub use cook::{
 };
 pub use read_path::{resolve_read_path, AssetPaths, ReadPathError, SearchPaths};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use xgc_base::path::parse_guid_reference;
 
 #[derive(Debug)]
 pub enum AssetError {
@@ -39,6 +40,7 @@ impl std::error::Error for AssetError {}
 #[derive(Clone, Debug, Default)]
 pub struct AssetCatalog {
     by_guid: BTreeMap<String, PathBuf>,
+    duplicate_guids: BTreeSet<String>,
     issues: Vec<String>,
 }
 
@@ -61,6 +63,29 @@ impl AssetCatalog {
         self.by_guid.get(guid).map(PathBuf::as_path)
     }
 
+    /// 继承链依赖唯一身份，遇到重复登记时不能按文件顺序选基资产。
+    pub fn resolve_unique(&self, reference: &str) -> Result<&Path, String> {
+        let guid = parse_guid_reference(reference)
+            .ok_or_else(|| format!("无效的 guid:// 引用：{reference}"))?;
+        if self.duplicate_guids.contains(guid) {
+            return Err(format!("GUID {guid} 重复，无法唯一解析"));
+        }
+        self.by_guid
+            .get(guid)
+            .map(PathBuf::as_path)
+            .ok_or_else(|| format!("找不到资产 {reference}"))
+    }
+
+    /// 变体从文件路径进入解析时，也必须能用同一 GUID 反查到该文件。
+    pub fn unique_reference_for_path(&self, path: &Path) -> Result<String, String> {
+        let guid = self
+            .guid_for_path(path)
+            .ok_or_else(|| format!("预制体变体 {} 没有可用的 GUID", path.display()))?;
+        let reference = format!("guid://{guid}");
+        self.resolve_unique(&reference)?;
+        Ok(reference)
+    }
+
     /// 按扫描时的路径查找对应资产身份，供从文件浏览器选中的路径使用。
     pub fn guid_for_path(&self, path: &Path) -> Option<&str> {
         self.by_guid
@@ -75,12 +100,12 @@ impl AssetCatalog {
 }
 
 pub fn scan(root: &Path) -> Result<AssetCatalog, AssetError> {
-    let metas = find_files(root, is_meta)
+    let metas = find_files(root, is_meta_path)
         .map_err(|err| AssetError::Io(format!("{}：{err}", root.display())))?;
     Ok(catalog_from_metas(metas.iter().map(PathBuf::as_path)))
 }
 
-fn is_meta(path: &Path) -> bool {
+pub fn is_meta_path(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension == "meta")
 }
@@ -108,6 +133,7 @@ fn catalog_from_metas<'a>(metas: impl IntoIterator<Item = &'a Path>) -> AssetCat
         };
         let asset_path = meta_path.with_extension("");
         if let Some(existing) = catalog.by_guid.get(&meta.guid) {
+            catalog.duplicate_guids.insert(meta.guid.clone());
             catalog.issues.push(format!(
                 "GUID {} 重复：{} 与 {}",
                 meta.guid,

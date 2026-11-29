@@ -7,8 +7,8 @@ use serde_json::json;
 use xgc_base::EntityId;
 use xgc_store::project::PrefabSceneChange;
 use xgc_store::{
-    save_prefab, save_project, save_world, ProjectContent, ProjectManifest, ProjectSession,
-    PROJECT_FORMAT_VERSION,
+    decode_prefab, encode_prefab, save_prefab, save_project, save_world, PrefabDefinition,
+    ProjectContent, ProjectManifest, ProjectSession, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{EntityData, WorldData};
 
@@ -36,7 +36,13 @@ impl Fixture {
         let root = root.canonicalize().unwrap();
         save_world(&root.join(FIRST), &world(1, &[10])).unwrap();
         save_world(&root.join(SECOND), &world(1, &[20])).unwrap();
-        save_prefab(&root.join(PREFAB), &world(1, &[1, 2])).unwrap();
+        save_prefab(
+            &root.join(PREFAB),
+            &PrefabDefinition::Flat {
+                world: world(1, &[1, 2]),
+            },
+        )
+        .unwrap();
         save_project(
             &root.join("project.xgc"),
             &ProjectManifest {
@@ -125,7 +131,7 @@ fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes
             &asset,
             &before_prefab,
             std::slice::from_ref(&changed_first),
-            || Ok(()),
+            |_, _, _| Ok(()),
         )
         .unwrap_err();
     assert!(error.to_string().contains("所有登记场景"), "{error}");
@@ -135,13 +141,13 @@ fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes
     ];
     let error = fixture
         .session
-        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &repeated, || Ok(()))
+        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &repeated, |_, _, _| Ok(()))
         .unwrap_err();
     assert!(error.to_string().contains("目标路径重复"), "{error}");
     let mut changes = [guard(SECOND, &second, &stale_second), changed_first];
     let error = fixture
         .session
-        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &changes, || Ok(()))
+        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &changes, |_, _, _| Ok(()))
         .unwrap_err();
     assert!(error.to_string().contains("已被外部修改"), "{error}");
     assert_eq!(fixture.read(PREFAB), before_prefab);
@@ -152,11 +158,17 @@ fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes
     changes[0].original = &before_second;
     let baselines = fixture
         .session
-        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &changes, || Ok(()))
+        .apply_prefab_if_unchanged(&prefab, &asset, &before_prefab, &changes, |_, _, _| Ok(()))
         .unwrap();
     assert_eq!(baselines, [before_second, fixture.read(FIRST)]);
     assert_eq!(xgc_store::load_world(&first).unwrap(), replacement);
-    assert_eq!(xgc_store::load_prefab(&prefab).unwrap(), asset);
+    assert_eq!(
+        xgc_store::load_prefab(&prefab)
+            .unwrap()
+            .into_flat()
+            .unwrap(),
+        asset
+    );
     assert_eq!(baselines[0], fixture.read(SECOND));
     assert!(!fixture.root.join(PENDING).exists());
 }
@@ -181,11 +193,14 @@ fn interrupted_apply_preflights_recovery_and_next_scene_write_restores_exact_ori
     let before_prefab = fixture.read(PREFAB);
     let before_first = fixture.read(FIRST);
     let before_second = fixture.read(SECOND);
-    let applied_prefab = with_revision(&before_prefab, 2);
+    let applied_prefab = encode_prefab(&PrefabDefinition::Flat {
+        world: world(2, &[1, 2]),
+    })
+    .unwrap();
     let applied_first = with_revision(&before_first, 2);
     let applied_second = with_revision(&before_second, 2);
     let external_second = with_revision(&before_second, 3);
-    let current: serde_json::Value = serde_json::from_slice(&before_prefab).unwrap();
+    let current: serde_json::Value = serde_json::from_slice(&before_first).unwrap();
     let pending = json!({
         "format_version": current["format_version"],
         "kind": "prefab_apply",
@@ -248,13 +263,24 @@ fn value_apply_uses_one_guard_and_empty_recovery_creates_no_lock() {
             &asset,
             &original,
             &[guard(FIRST, &first, &before_first)],
-            || panic!("仅写回组件值无需检查删除的来源"),
+            |path, bytes, changed_ids| {
+                assert_eq!(path, prefab.canonicalize().unwrap());
+                assert!(!changed_ids);
+                assert_eq!(decode_prefab(bytes).unwrap().into_flat().unwrap(), asset);
+                Ok(())
+            },
         )
         .unwrap();
     assert_eq!(result, [before_first]);
     assert_eq!(fixture.read(FIRST), result[0]);
     assert_eq!(fixture.read(SECOND), before_second);
-    assert_eq!(xgc_store::load_prefab(&prefab).unwrap(), asset);
+    assert_eq!(
+        xgc_store::load_prefab(&prefab)
+            .unwrap()
+            .into_flat()
+            .unwrap(),
+        asset
+    );
     assert!(!fixture.root.join(PENDING).exists());
 }
 
@@ -281,9 +307,13 @@ fn scene_replacement_failure_rolls_back_prior_asset_write() {
     };
     let error = fixture
         .session
-        .apply_prefab_if_unchanged(&prefab, &world(2, &[1]), &before_prefab, &[change], || {
-            Ok(())
-        })
+        .apply_prefab_if_unchanged(
+            &prefab,
+            &world(2, &[1]),
+            &before_prefab,
+            &[change],
+            |_, _, _| Ok(()),
+        )
         .unwrap_err();
     assert!(matches!(error, xgc_store::StoreError::Io(_)), "{error}");
     assert_eq!(fixture.read(PREFAB), before_prefab);

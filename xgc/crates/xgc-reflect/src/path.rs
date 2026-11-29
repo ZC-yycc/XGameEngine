@@ -2,13 +2,13 @@
 
 use super::{FieldSchema, Value};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FieldPath {
     root: String,
     steps: Vec<Step>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     Field(String),
     Index(usize),
@@ -88,9 +88,40 @@ impl FieldPath {
         Ok(std::mem::replace(current, value))
     }
 
+    /// 比较解析后的段，等价的转义或索引写法表示同一个地址。
+    pub fn is_prefix_of(&self, other: &Self) -> bool {
+        self.root == other.root && other.steps.starts_with(&self.steps)
+    }
+
     /// `root` 是根字段的 schema。列表的所有索引共用元素描述，越界由实际值的遍历判定。
     pub fn schema<'a>(&self, root: &'a FieldSchema) -> Result<&'a FieldSchema, String> {
+        self.schema_with(root, |_| Ok(()))
+    }
+
+    /// 替换目标值时，也可能写入目标下方的字段。含只读值的容器应逐项编辑。
+    pub fn writable_schema<'a>(&self, root: &'a FieldSchema) -> Result<&'a FieldSchema, String> {
+        let target = self.schema_with(root, |field| {
+            if field.read_only {
+                return Err(format!("字段 {} 是只读的", field.name));
+            }
+            Ok(())
+        })?;
+        if contains_read_only(target) {
+            return Err(format!(
+                "字段 {} 包含只读值，请使用更具体的路径",
+                target.name
+            ));
+        }
+        Ok(target)
+    }
+
+    fn schema_with<'a>(
+        &self,
+        root: &'a FieldSchema,
+        mut visit: impl FnMut(&FieldSchema) -> Result<(), String>,
+    ) -> Result<&'a FieldSchema, String> {
         let mut current = root;
+        visit(current)?;
         for step in &self.steps {
             current = match (step, current.ty.as_str()) {
                 (Step::Field(name), "struct") => {
@@ -101,9 +132,20 @@ impl FieldPath {
                 (_, kind) => return Err(step.wrong_kind(kind)),
             }
             .ok_or_else(|| step.missing())?;
+            visit(current)?;
         }
         Ok(current)
     }
+}
+
+fn contains_read_only(field: &FieldSchema) -> bool {
+    field.read_only
+        || field.element.as_deref().is_some_and(contains_read_only)
+        || field
+            .fields
+            .iter()
+            .chain(&field.variants)
+            .any(contains_read_only)
 }
 
 impl Step {

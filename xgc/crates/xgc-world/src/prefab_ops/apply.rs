@@ -356,7 +356,7 @@ fn apply_components(
     Ok(())
 }
 
-fn asset_parents(
+pub(super) fn asset_parents(
     world: &World,
     prefab: &WorldData,
     root: EntityId,

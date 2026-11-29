@@ -1,5 +1,6 @@
-//! 原生清单 v1 的一次性离线升级。日常项目打开只认当前格式。
+//! 早期原生清单及预制体的一次性离线升级。项目的普通读取只接受当前格式。
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind};
@@ -7,22 +8,31 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use serde::Deserialize;
+use xgc_asset::{find_files, is_meta_path};
 use xgc_base::layer::CollisionLayers;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
 use xgc_migrate::ProjectCheckReport;
 use xgc_reflect::Registry;
+use xgc_store::project::has_pending_prefab_apply;
 use xgc_store::{
-    save_project, ProjectContent, ProjectManifest, ProjectSession, PROJECT_FORMAT_VERSION,
+    decode_prefab, encode_prefab, is_prefab_path, save_project, PrefabDefinition, ProjectContent,
+    ProjectManifest, ProjectSession, StoreError, PROJECT_FORMAT_VERSION,
 };
+use xgc_world::{EntityData, SceneEnvironment, WorldData};
 
-use crate::check_cmd::project::check_session;
+use crate::check_cmd::project::check_session_with_prefab_bytes;
 
 const MANIFEST: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
+const IMPORT_PREFAB_VERSION: u32 = 6;
+
+#[derive(Deserialize)]
+struct FormatVersion {
+    format_version: u32,
+}
 
 #[derive(Deserialize)]
 struct ManifestV1 {
-    format_version: u32,
     name: String,
     entry_scene: String,
     scenes: Vec<String>,
@@ -40,14 +50,8 @@ struct ManifestV1 {
 }
 
 impl ManifestV1 {
-    fn into_candidate(self) -> Result<ProjectManifest, UpgradeError> {
-        if self.format_version != 1 {
-            return Err(UpgradeError::Invalid(format!(
-                "原生项目离线升级只接受 v1，输入为 v{}",
-                self.format_version
-            )));
-        }
-        Ok(ProjectManifest {
+    fn into_candidate(self) -> ProjectManifest {
+        ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
             // 体检计算实际水位时还没有项目上界，只报告原输入已有的问题。
             next_entity_id: u64::MAX,
@@ -60,7 +64,7 @@ impl ManifestV1 {
             render: self.render,
             quality: self.quality,
             layers: self.layers,
-        })
+        }
     }
 }
 
@@ -69,6 +73,24 @@ enum UpgradeError {
     Invalid(String),
     Failed(String),
     Problems(Vec<String>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatPrefabImport {
+    format_version: u32,
+    kind: String,
+    payload: FlatPrefabPayload,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FlatPrefabPayload {
+    revision: u64,
+    next_id: u64,
+    entities: Vec<EntityData>,
+    #[serde(default)]
+    environment: SceneEnvironment,
 }
 
 pub(crate) fn upgrade(root: &Path, output: &Path, dry_run: bool) -> ExitCode {
@@ -121,26 +143,157 @@ fn upgrade_project(
         return Err(UpgradeError::Invalid("源项目与输出目录不能重叠".into()));
     }
 
+    require_no_pending_apply(&root)?;
     let manifest_path = root.join(MANIFEST);
     if !source_entry(&root, &manifest_path)?.is_file() {
         return Err(UpgradeError::Invalid("project.xgc 必须是普通文件".into()));
     }
     let original = fs::read(&manifest_path).map_err(|err| io_error(&manifest_path, err))?;
-    let old: ManifestV1 = ron::de::from_bytes(&original)
-        .map_err(|err| UpgradeError::Failed(format!("project.xgc 解析失败：{err}")))?;
-    let mut candidate = old.into_candidate()?;
+    let (mut candidate, upgrade_manifest) = read_manifest_for_upgrade(&original)?;
     let registry = xgc_world::builtin_registry();
-    let project = ProjectSession::from_manifest(&manifest_path, candidate.clone())
-        .map_err(|err| UpgradeError::Invalid(err.to_string()))?;
     // 把链接拒绝在读取引用前，避免在源与目标之间改变链接的相对含义。
     let entries = project_entries(&root)?;
-    let audit = check_session(&project, &registry).map_err(UpgradeError::Failed)?;
+    let project = ProjectSession::from_manifest(&manifest_path, candidate.clone())
+        .map_err(|err| UpgradeError::Invalid(err.to_string()))?;
+    let prefabs = prefab_imports(&root, &entries)?;
+    if !upgrade_manifest && prefabs.values().all(|prefab| prefab.replacement.is_none()) {
+        return Err(UpgradeError::Invalid(
+            "项目没有需要升级的清单或预制体".into(),
+        ));
+    }
+    let metas = meta_files(&root, &entries)?;
+    let audit =
+        check_session_with_prefab_bytes(&project, &registry, prefabs.keys().cloned(), |path| {
+            prefabs
+                .get(path)
+                .map(|prefab| prefab.output_bytes().to_vec())
+                .ok_or_else(|| {
+                    StoreError::Format(format!("预制体 {} 不在本次离线复制清单中", path.display()))
+                })
+        })
+        .map_err(UpgradeError::Failed)?;
     require_clean(&audit.report)?;
-    candidate.next_entity_id = audit.next_entity_id;
-    if !dry_run {
-        publish(&root, &output, &entries, &candidate, &original, &registry)?;
+    if upgrade_manifest {
+        candidate.next_entity_id = audit.next_entity_id;
+    }
+    let plan = UpgradePlan {
+        entries,
+        prefabs,
+        metas,
+        manifest: upgrade_manifest.then_some(&candidate),
+        original_manifest: &original,
+        registry: &registry,
+    };
+    if dry_run {
+        check_upgrade_source(&root, &plan)?;
+    } else {
+        publish(&root, &output, &plan)?;
     }
     Ok((audit.report, candidate.next_entity_id))
+}
+
+fn read_manifest_for_upgrade(original: &[u8]) -> Result<(ProjectManifest, bool), UpgradeError> {
+    fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, UpgradeError> {
+        ron::de::from_bytes(bytes)
+            .map_err(|err| UpgradeError::Failed(format!("project.xgc 解析失败：{err}")))
+    }
+
+    match parse::<FormatVersion>(original)?.format_version {
+        1 => Ok((parse::<ManifestV1>(original)?.into_candidate(), true)),
+        PROJECT_FORMAT_VERSION => Ok((parse(original)?, false)),
+        version => Err(UpgradeError::Invalid(format!(
+            "原生项目离线升级不接受清单 v{version}"
+        ))),
+    }
+}
+
+fn require_no_pending_apply(root: &Path) -> Result<(), UpgradeError> {
+    match has_pending_prefab_apply(root) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(UpgradeError::Invalid(format!(
+            "{} 有未完成的预制体 Apply；请先用源项目的引擎恢复事务",
+            root.display()
+        ))),
+        Err(StoreError::Io(err)) => Err(io_error(root, err)),
+        Err(err) => Err(UpgradeError::Invalid(err.to_string())),
+    }
+}
+
+struct PrefabImport {
+    original: Vec<u8>,
+    replacement: Option<Vec<u8>>,
+}
+
+impl PrefabImport {
+    fn output_bytes(&self) -> &[u8] {
+        self.replacement.as_deref().unwrap_or(&self.original)
+    }
+}
+
+fn prefab_imports(
+    root: &Path,
+    entries: &[CopyEntry],
+) -> Result<BTreeMap<PathBuf, PrefabImport>, UpgradeError> {
+    let mut sources = BTreeMap::new();
+    for entry in entries
+        .iter()
+        .filter(|entry| !entry.directory && is_prefab_path(&entry.relative))
+    {
+        let file = root.join(&entry.relative);
+        if !source_entry(root, &file)?.is_file() {
+            return Err(UpgradeError::Invalid(format!(
+                "预制体已不再是普通文件：{}",
+                entry.relative.display()
+            )));
+        }
+        let file = file.canonicalize().map_err(|err| io_error(&file, err))?;
+        let original = fs::read(&file).map_err(|err| io_error(&file, err))?;
+        let replacement = import_prefab(&original).map_err(|err| {
+            UpgradeError::Problems(vec![format!(
+                "[prefab.parse] {}：{err}",
+                entry.relative.display()
+            )])
+        })?;
+        sources.insert(
+            file,
+            PrefabImport {
+                original,
+                replacement,
+            },
+        );
+    }
+    Ok(sources)
+}
+
+fn import_prefab(bytes: &[u8]) -> Result<Option<Vec<u8>>, StoreError> {
+    let header: FormatVersion = serde_json::from_slice(bytes)?;
+    if header.format_version != IMPORT_PREFAB_VERSION {
+        decode_prefab(bytes)?;
+        return Ok(None);
+    }
+    let FlatPrefabImport {
+        format_version,
+        kind,
+        payload,
+    } = serde_json::from_slice(bytes)?;
+    if format_version != IMPORT_PREFAB_VERSION || kind != "prefab" {
+        return Err(StoreError::Format(format!(
+            "离线导入要求 v{IMPORT_PREFAB_VERSION} prefab，读到 v{format_version} {kind}"
+        )));
+    }
+    let FlatPrefabPayload {
+        revision,
+        next_id,
+        entities,
+        environment,
+    } = payload;
+    let world = WorldData {
+        revision,
+        next_id,
+        entities,
+        environment,
+    };
+    encode_prefab(&PrefabDefinition::Flat { world }).map(Some)
 }
 
 fn require_clean(report: &ProjectCheckReport) -> Result<(), UpgradeError> {
@@ -272,14 +425,35 @@ fn project_entries(root: &Path) -> Result<Vec<CopyEntry>, UpgradeError> {
     Ok(entries)
 }
 
-fn publish(
+fn meta_files(
     root: &Path,
-    output: &Path,
     entries: &[CopyEntry],
-    candidate: &ProjectManifest,
-    original: &[u8],
-    registry: &Registry,
-) -> Result<(), UpgradeError> {
+) -> Result<BTreeMap<PathBuf, Vec<u8>>, UpgradeError> {
+    entries
+        .iter()
+        .filter(|entry| !entry.directory && is_meta_path(&entry.relative))
+        .map(|entry| {
+            let source = root.join(&entry.relative);
+            if !source_entry(root, &source)?.is_file() {
+                return Err(source_changed(&source));
+            }
+            let bytes = fs::read(&source).map_err(|err| io_error(&source, err))?;
+            Ok((entry.relative.clone(), bytes))
+        })
+        .collect()
+}
+
+struct UpgradePlan<'a> {
+    entries: Vec<CopyEntry>,
+    prefabs: BTreeMap<PathBuf, PrefabImport>,
+    metas: BTreeMap<PathBuf, Vec<u8>>,
+    manifest: Option<&'a ProjectManifest>,
+    original_manifest: &'a [u8],
+    registry: &'a Registry,
+}
+
+fn publish(root: &Path, output: &Path, plan: &UpgradePlan<'_>) -> Result<(), UpgradeError> {
+    require_no_pending_apply(root)?;
     let parent = output
         .parent()
         .ok_or_else(|| UpgradeError::Invalid("输出必须是新的项目目录".into()))?;
@@ -292,11 +466,11 @@ fn publish(
     staging_name.push(".xgc-upgrade-staging");
     let staging = parent.join(staging_name);
     fs::create_dir(&staging).map_err(|err| io_error(&staging, err))?;
-    let result =
-        prepare_staging(root, &staging, entries, candidate, original, registry).and_then(|()| {
-            require_missing(output)?;
-            fs::rename(&staging, output).map_err(|err| io_error(output, err))
-        });
+    let result = prepare_staging(root, &staging, plan).and_then(|()| {
+        check_upgrade_source(root, plan)?;
+        require_missing(output)?;
+        fs::rename(&staging, output).map_err(|err| io_error(output, err))
+    });
     if result.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
@@ -306,12 +480,10 @@ fn publish(
 fn prepare_staging(
     root: &Path,
     staging: &Path,
-    entries: &[CopyEntry],
-    candidate: &ProjectManifest,
-    original: &[u8],
-    registry: &Registry,
+    plan: &UpgradePlan<'_>,
 ) -> Result<(), UpgradeError> {
-    for entry in entries {
+    let mut prefab_paths = Vec::new();
+    for entry in &plan.entries {
         let source = root.join(&entry.relative);
         let target = staging.join(&entry.relative);
         if source_entry(root, &source)?.is_dir() != entry.directory {
@@ -322,22 +494,68 @@ fn prepare_staging(
         }
         if entry.directory {
             fs::create_dir(&target).map_err(|err| io_error(&target, err))?;
+        } else if is_prefab_path(&entry.relative) {
+            let path = source
+                .canonicalize()
+                .map_err(|err| io_error(&source, err))?;
+            let prefab = plan
+                .prefabs
+                .get(&path)
+                .ok_or_else(|| source_changed(&source))?;
+            fs::write(&target, prefab.output_bytes()).map_err(|err| io_error(&target, err))?;
+            prefab_paths.push(target);
+        } else if let Some(bytes) = plan.metas.get(&entry.relative) {
+            fs::write(&target, bytes).map_err(|err| io_error(&target, err))?;
         } else {
             fs::copy(&source, &target).map_err(|err| io_error(&source, err))?;
         }
     }
+    // 源项目的日志可能在扫描期间出现；暂存目录绝不能尝试恢复源项目事务。
+    require_no_pending_apply(staging)?;
     let manifest_path = staging.join(MANIFEST);
-    save_project(&manifest_path, candidate)
-        .map_err(|err| UpgradeError::Failed(format!("{}：{err}", manifest_path.display())))?;
-    // 核对将要发布的内容，避免源文件在体检与复制之间变更而留下过低的 ID 水位。
+    if let Some(candidate) = plan.manifest {
+        save_project(&manifest_path, candidate)
+            .map_err(|err| UpgradeError::Failed(format!("{}：{err}", manifest_path.display())))?;
+    } else {
+        fs::write(&manifest_path, plan.original_manifest)
+            .map_err(|err| io_error(&manifest_path, err))?;
+    }
+    // 回读实际发布的格式。目录外的预制体也可能有比场景更高的本地水位。
     let project = ProjectSession::open(&manifest_path)
         .map_err(|err| UpgradeError::Failed(err.to_string()))?;
-    let audit = check_session(&project, registry).map_err(UpgradeError::Failed)?;
-    require_clean(&audit.report)?;
-    let source_manifest = root.join(MANIFEST);
-    source_entry(root, &source_manifest)?;
-    if fs::read(&source_manifest).map_err(|err| io_error(&source_manifest, err))? != original {
-        return Err(UpgradeError::Invalid("源项目清单在升级期间发生变更".into()));
+    let audit = check_session_with_prefab_bytes(&project, plan.registry, prefab_paths, |path| {
+        Ok(fs::read(path)?)
+    })
+    .map_err(UpgradeError::Failed)?;
+    require_clean(&audit.report)
+}
+
+fn check_upgrade_source(root: &Path, plan: &UpgradePlan<'_>) -> Result<(), UpgradeError> {
+    require_no_pending_apply(root)?;
+    source_is_unchanged(root, &root.join(MANIFEST), plan.original_manifest)?;
+    for (path, prefab) in &plan.prefabs {
+        source_is_unchanged(root, path, &prefab.original)?;
+    }
+    // 新增侧车会改变 GUID 查找结果，即使已有侧车的原文都没有变。
+    let meta_paths = find_files(root, is_meta_path).map_err(|err| io_error(root, err))?;
+    if meta_paths.len() != plan.metas.len() {
+        return Err(source_changed(root));
+    }
+    for (relative, bytes) in &plan.metas {
+        source_is_unchanged(root, &root.join(relative), bytes)?;
+    }
+    require_no_pending_apply(root)
+}
+
+fn source_is_unchanged(root: &Path, path: &Path, original: &[u8]) -> Result<(), UpgradeError> {
+    if !source_entry(root, path)?.is_file()
+        || fs::read(path).map_err(|err| io_error(path, err))? != original
+    {
+        return Err(source_changed(path));
     }
     Ok(())
+}
+
+fn source_changed(path: &Path) -> UpgradeError {
+    UpgradeError::Invalid(format!("源文件在升级期间发生变更：{}", path.display()))
 }

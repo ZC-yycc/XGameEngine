@@ -7,8 +7,13 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use xgc_base::EntityId;
-use xgc_store::{load_project, load_world, save_prefab, save_world};
-use xgc_world::{Name, PrefabInstance, World};
+use xgc_store::{
+    decode_prefab, load_project, load_world, save_prefab, save_world, PrefabDefinition,
+};
+use xgc_world::{Name, PrefabInstance, World, WorldData};
+
+const TOP_PREFAB: &str = "Prefabs/top.prefab.json";
+const NESTED_PREFAB: &str = "Extras/deep.prefab.json";
 
 const MANIFEST: &str = r#"
 // 测试带注释、选项与枚举的原生清单。
@@ -47,7 +52,7 @@ impl Drop for Temp {
     }
 }
 
-fn fixture(root: &Path) {
+fn fixture(root: &Path) -> [(PathBuf, WorldData); 2] {
     fs::create_dir_all(root.join("Resources/empty")).unwrap();
     fs::write(root.join("project.xgc"), MANIFEST).unwrap();
     fs::write(root.join("Resources/data.bin"), [0, 255, 46]).unwrap();
@@ -70,18 +75,10 @@ fn fixture(root: &Path) {
     let mut prefab = World::new();
     prefab.reserve_entity_ids(2);
     prefab.spawn((PrefabInstance {
-        source: "Extras/deep.prefab.json".into(),
+        source: NESTED_PREFAB.into(),
         source_id: 70,
         root: true,
     },));
-    let prefab_path = root.join("Prefabs/top.prefab.json");
-    save_prefab(&prefab_path, &prefab.world_data()).unwrap();
-    fs::write(
-        root.join("Prefabs/top.prefab.json.meta"),
-        "(guid: \"aabbccdd\")",
-    )
-    .unwrap();
-
     // 只被另一个资产引用的预制体也被扫描，水位还要记住删除实体留过的 ID。
     let mut nested = World::new();
     nested.reserve_entity_ids(70);
@@ -89,7 +86,42 @@ fn fixture(root: &Path) {
         value: "nested".into(),
     },));
     nested.reserve_entity_ids(20);
-    save_prefab(&root.join("Extras/deep.prefab.json"), &nested.world_data()).unwrap();
+    let worlds = [
+        (PathBuf::from(TOP_PREFAB), prefab.world_data()),
+        (PathBuf::from(NESTED_PREFAB), nested.world_data()),
+    ];
+    for (path, world) in &worlds {
+        save_v6_prefab(&root.join(path), world);
+    }
+    fs::write(
+        root.join("Prefabs/top.prefab.json.meta"),
+        "(guid: \"aabbccdd\")",
+    )
+    .unwrap();
+    worlds
+}
+
+fn save_v6_prefab(path: &Path, world: &WorldData) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let document = serde_json::json!({"format_version": 6, "kind": "prefab", "payload": world});
+    fs::write(path, serde_json::to_vec_pretty(&document).unwrap()).unwrap();
+}
+
+fn assert_imported_flat(bytes: &[u8], world: WorldData) {
+    let raw: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    assert_eq!(raw["format_version"], 7);
+    assert_eq!(
+        decode_prefab(bytes).unwrap(),
+        PrefabDefinition::Flat { world }
+    );
+}
+
+fn set_current_manifest(root: &Path, watermark: u64) {
+    let manifest = MANIFEST.replace(
+        "format_version: 1,",
+        &format!("format_version: 2,\n    next_entity_id: {watermark},"),
+    );
+    fs::write(root.join("project.xgc"), manifest).unwrap();
 }
 
 fn snapshot(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -193,7 +225,7 @@ fn upgrades_native_project_without_rewriting_worlds_or_guids() {
     let temp = Temp::new();
     let source = temp.0.join("source");
     let target = temp.0.join("new-parent/upgraded");
-    fixture(&source);
+    let worlds = fixture(&source);
     let source_lock = if cfg!(windows) {
         ".XGC-PROJECT.LOCK"
     } else {
@@ -236,6 +268,10 @@ fn upgrades_native_project_without_rewriting_worlds_or_guids() {
     let mut source_files = before.clone();
     source_files.remove(Path::new("project.xgc"));
     source_files.remove(Path::new(source_lock));
+    for (path, world) in worlds {
+        source_files.remove(&path).unwrap();
+        assert_imported_flat(&copied.remove(&path).unwrap(), world);
+    }
     assert_eq!(copied, source_files);
     assert_eq!(snapshot(&source), before);
     status(&check(&source), 1);
@@ -247,16 +283,90 @@ fn upgrades_native_project_without_rewriting_worlds_or_guids() {
 }
 
 #[test]
+fn upgrades_only_v6_prefabs_in_a_v2_project_and_preserves_current_assets() {
+    let temp = Temp::new();
+    let source = temp.0.join("source");
+    let target = temp.0.join("new-parent/upgraded");
+    let [(old_path, old_world), (current_path, current_world)] = fixture(&source);
+    set_current_manifest(&source, 150);
+    save_prefab(
+        &source.join(current_path),
+        &PrefabDefinition::Flat {
+            world: current_world,
+        },
+    )
+    .unwrap();
+    let before = snapshot(&source);
+
+    let native = check(&source);
+    status(&native, 2);
+    let text = String::from_utf8(native.stdout).unwrap();
+    assert!(
+        text.contains("[prefab.parse]") && text.contains("当前 7"),
+        "{text}"
+    );
+    let dry_run = migrate(&source, &target, true);
+    status(&dry_run, 0);
+    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("next_entity_id=150"));
+    assert!(!target.parent().unwrap().exists());
+    assert_eq!(snapshot(&source), before);
+
+    status(&migrate(&source, &target, false), 0);
+    status(&check(&target), 0);
+    let mut copied = snapshot(&target);
+    assert_imported_flat(&copied.remove(&old_path).unwrap(), old_world);
+    let mut unchanged = before.clone();
+    unchanged.remove(&old_path).unwrap();
+    assert_eq!(copied, unchanged);
+    assert_eq!(snapshot(&source), before);
+}
+
+#[test]
+fn invalid_prefab_and_pending_apply_leave_projects_untouched() {
+    let temp = Temp::new();
+    let source = temp.0.join("source");
+    let target = temp.0.join("new-parent/upgrade");
+    let [(path, world), _] = fixture(&source);
+    set_current_manifest(&source, 150);
+    let path = source.join(path);
+    let mut bad: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    bad["payload"]["base"] = serde_json::Value::String("guid://ffffffff".into());
+    fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+    let before = snapshot(&source);
+    for dry_run in [true, false] {
+        let rejected = migrate(&source, &target, dry_run);
+        status(&rejected, 2);
+        let error = String::from_utf8_lossy(&rejected.stderr);
+        assert!(
+            error.contains("[prefab.parse]") && error.contains("unknown field `base`"),
+            "{error}"
+        );
+        assert!(!target.parent().unwrap().exists());
+        assert_eq!(snapshot(&source), before);
+    }
+
+    save_v6_prefab(&path, &world);
+    // 即使日志无法解析，离线入口也应原样交还给源项目的恢复逻辑。
+    fs::write(source.join(".xgc-prefab-apply.pending"), "未完成的事务原文").unwrap();
+    let before = snapshot(&source);
+    for dry_run in [true, false] {
+        let rejected = migrate(&source, &target, dry_run);
+        status(&rejected, 2);
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("有未完成的预制体 Apply"));
+        assert!(!target.parent().unwrap().exists());
+        assert_eq!(snapshot(&source), before);
+    }
+}
+
+#[test]
 fn check_reports_entity_ids_and_document_cursors_above_project_watermark() {
     let temp = Temp::new();
     let root = temp.0.join("project");
-    fixture(&root);
+    for (path, world) in fixture(&root) {
+        save_prefab(&root.join(path), &PrefabDefinition::Flat { world }).unwrap();
+    }
     // 手写一个低于文件水位的清单，实体 ID 恰好等于项目上界。
-    let manifest = MANIFEST.replace(
-        "format_version: 1,",
-        "format_version: 2,\n    next_entity_id: 70,",
-    );
-    fs::write(root.join("project.xgc"), manifest).unwrap();
+    set_current_manifest(&root, 70);
     let before = snapshot(&root);
 
     let result = check(&root);

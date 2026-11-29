@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
-use xgc_base::path::normalize_project_relative;
+use xgc_base::path::{is_prefab_path, normalize_project_relative};
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
 
-use crate::{catalog_from_metas, find_files_in, is_link, is_meta, AssetCatalog};
+use crate::{catalog_from_metas, find_files_in, is_link, is_meta_path, AssetCatalog};
 
 use self::publish::conflict;
 
@@ -312,7 +312,7 @@ fn source_catalog(sources: &BTreeMap<String, PathBuf>) -> AssetCatalog {
     let mut metas: Vec<_> = sources
         .values()
         .map(PathBuf::as_path)
-        .filter(|path| is_meta(path))
+        .filter(|path| is_meta_path(path))
         .collect();
     // 重复 GUID 沿用资产目录的路径首占规则。
     metas.sort_unstable();
@@ -320,7 +320,7 @@ fn source_catalog(sources: &BTreeMap<String, PathBuf>) -> AssetCatalog {
 }
 
 fn is_source_asset(path: &str) -> bool {
-    path.ends_with(".prefab.json")
+    is_prefab_path(Path::new(path))
         || Path::new(path)
             .extension()
             .and_then(|extension| extension.to_str())
@@ -351,7 +351,7 @@ fn dependency_closure(
             files.entry(meta).or_default();
         }
         let mut bytes = None;
-        if path.ends_with(".prefab.json") {
+        if is_prefab_path(source) {
             if let Some(prefab) = read_prefab(source)? {
                 pending.extend(
                     prefab

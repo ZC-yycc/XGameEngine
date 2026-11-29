@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use xgc_editor::EditorState;
 use xgc_store::{
-    load_prefab, save_prefab, save_project, save_world, ProjectContent, ProjectManifest,
+    load_prefab, save_prefab, save_project, save_world, PrefabDefinition, ProjectContent,
+    ProjectManifest,
 };
 use xgc_world::{Component, Name, PrefabInstance, Transform, Value, World, WorldData};
 
@@ -27,7 +28,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
         &temp.0.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
-            next_entity_id: load_prefab(&original).unwrap().next_id,
+            next_entity_id: load_prefab(&original).unwrap().into_flat().unwrap().next_id,
             name: "demo".into(),
             entry_scene: "scenes/main.json".into(),
             scenes: vec!["scenes/main.json".into()],
@@ -53,7 +54,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
         .unwrap();
     editor.save().unwrap();
     let scene_before = fs::read(&scene_path).unwrap();
-    let prefab_before = load_prefab(&original).unwrap();
+    let prefab_before = load_prefab(&original).unwrap().into_flat().unwrap();
     fs::rename(&original, &moved).unwrap();
     fs::rename(&original_meta, &moved_meta).unwrap();
     editor.set_entity_position(root, [9.0, 8.0, 7.0]).unwrap();
@@ -70,7 +71,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
     assert_eq!(fs::read(&scene_path).unwrap(), scene_before);
     assert_eq!(fs::read(&moved_meta).unwrap(), original_meta_bytes);
     assert!(!original.exists());
-    let prefab_after = load_prefab(&moved).unwrap();
+    let prefab_after = load_prefab(&moved).unwrap().into_flat().unwrap();
     assert_eq!(prefab_after.entities[0].id, prefab_before.entities[0].id);
     let mut asset = World::new();
     asset.restore_world_data(&prefab_after).unwrap();
@@ -130,13 +131,15 @@ fn conditional_prefab_save_preserves_external_edits_and_rejects_bad_values() {
     let temp = Temp::new();
     let path = temp.0.join("pillar.prefab.json");
     write_asset(&path);
-    let (mut proposed, expected) = xgc_store::load_prefab_with_bytes(&path).unwrap();
+    let (definition, expected) = xgc_store::load_prefab_with_bytes(&path).unwrap();
+    let mut proposed = definition.into_flat().unwrap();
     let mut edited = expected.clone();
     edited.push(b'\n');
     fs::write(&path, &edited).unwrap();
     proposed.revision += 1;
 
-    let error = xgc_store::save_prefab_if_unchanged(&path, &proposed, &expected).unwrap_err();
+    let error = xgc_store::save_prefab_if_unchanged(&path, &proposed, &expected, |_, _, _| Ok(()))
+        .unwrap_err();
     assert!(error.to_string().contains("已被外部修改"), "{error}");
     assert_eq!(fs::read(&path).unwrap(), edited);
 
@@ -151,7 +154,9 @@ fn conditional_prefab_save_preserves_external_edits_and_rejects_bad_values() {
         .find(|(name, _)| name == "position")
         .unwrap();
     *position = Value::Vec3([f64::NAN, 0.0, 0.0]);
-    assert!(xgc_store::save_prefab_if_unchanged(&path, &proposed, &edited).is_err());
+    assert!(
+        xgc_store::save_prefab_if_unchanged(&path, &proposed, &edited, |_, _, _| Ok(())).is_err()
+    );
     assert_eq!(fs::read(&path).unwrap(), edited);
 }
 
@@ -166,7 +171,13 @@ fn write_asset(path: &Path) {
             ..Transform::default()
         },
     ));
-    save_prefab(path, &world.world_data()).unwrap();
+    save_prefab(
+        path,
+        &PrefabDefinition::Flat {
+            world: world.world_data(),
+        },
+    )
+    .unwrap();
 }
 
 struct Temp(PathBuf);
@@ -198,7 +209,13 @@ fn instantiates_native_prefab_and_selects_root() {
     ));
     let mut asset = World::new();
     asset.spawn(());
-    xgc_store::save_prefab(&path, &asset.world_data()).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
     let mut editor = EditorState::demo();
     let before = editor.entities().len();
     let result = editor.instantiate_prefab_file(&path);
@@ -222,14 +239,26 @@ fn reverts_standalone_prefab_from_its_local_path() {
         },
         Transform::default(),
     ));
-    xgc_store::save_prefab(&path, &asset.world_data()).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
 
     let mut editor = EditorState::demo();
     let root = editor.instantiate_prefab_file(&path).unwrap();
     editor.set_entity_position(root, [7.0, 8.0, 9.0]).unwrap();
     let count = editor.entities().len();
     asset.get_mut::<Name>(asset_key).unwrap().value = "Updated Pillar".into();
-    xgc_store::save_prefab(&path, &asset.world_data()).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
 
     let reverted = editor.revert_selected_prefab();
     std::fs::remove_file(path).unwrap();

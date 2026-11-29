@@ -5,8 +5,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use xgc_reflect::{Component, Value};
-use xgc_store::{save_prefab, save_project, save_world, ProjectContent, ProjectManifest};
+use xgc_store::{
+    save_prefab, save_project, save_world, PrefabDefinition, ProjectContent, ProjectManifest,
+};
 use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, Script, World};
+
+#[path = "native_project_check/variants.rs"]
+mod variants;
 
 #[test]
 fn pack_uses_schema_to_find_model_references() {
@@ -110,7 +115,9 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
     },));
     save_prefab(
         &assets.join("Prefabs/first.prefab.json"),
-        &first.world_data(),
+        &PrefabDefinition::Flat {
+            world: first.world_data(),
+        },
     )
     .unwrap();
     let mut second = World::new();
@@ -131,12 +138,16 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
     ));
     save_prefab(
         &assets.join("Prefabs/Nested/second.prefab.json"),
-        &second.world_data(),
+        &PrefabDefinition::Flat {
+            world: second.world_data(),
+        },
     )
     .unwrap();
     save_prefab(
         &assets.join("Prefabs/unused.prefab.json"),
-        &World::new().world_data(),
+        &PrefabDefinition::Flat {
+            world: World::new().world_data(),
+        },
     )
     .unwrap();
 
@@ -441,7 +452,9 @@ fn reports_bad_children_assets_and_input_as_project_problems() {
     },));
     save_prefab(
         &root.0.join("Prefabs/Nested/widget.prefab.json"),
-        &prefab.world_data(),
+        &PrefabDefinition::Flat {
+            world: prefab.world_data(),
+        },
     )
     .unwrap();
     fs::write(root.0.join("Prefabs/broken.prefab.json"), "bad JSON").unwrap();

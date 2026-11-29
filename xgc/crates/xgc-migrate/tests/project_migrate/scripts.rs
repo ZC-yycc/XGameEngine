@@ -60,7 +60,10 @@ fn preserves_all_lua_attachments_in_scenes_and_prefabs() {
         &scene_paths,
     );
     assert_scripts(
-        &load_prefab(&out.join("prefabs/P.prefab.json")).unwrap(),
+        &load_prefab(&out.join("prefabs/P.prefab.json"))
+            .unwrap()
+            .into_flat()
+            .unwrap(),
         &prefab_paths,
     );
     assert_eq!(

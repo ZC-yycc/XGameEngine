@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use xgc_base::EntityId;
 use xgc_editor::EditorState;
 use xgc_store::{
-    load_prefab, load_world, save_prefab, save_project, save_world, ProjectContent, ProjectManifest,
+    load_prefab, load_world, save_prefab, save_project, save_world, PrefabDefinition,
+    ProjectContent, ProjectManifest,
 };
 use xgc_world::{
     Component, ComponentData, EntityData, Name, Parent, PrefabInstance, Transform, Value, WorldData,
@@ -27,7 +28,7 @@ fn authoring_allocates_project_ids_across_scenes_and_undo() {
     let meta = root.0.join(format!("{PREFAB}.meta"));
     save_world(&a, &document(1)).unwrap();
     save_world(&b, &document(2)).unwrap();
-    save_prefab(&prefab, &document(3)).unwrap();
+    save_prefab(&prefab, &PrefabDefinition::Flat { world: document(3) }).unwrap();
     fs::write(&meta, format!("(guid: \"{GUID}\")")).unwrap();
     root.save_manifest();
     let scene_bytes = [fs::read(&a).unwrap(), fs::read(&b).unwrap()];
@@ -88,7 +89,13 @@ fn revert_reserves_ids_only_for_new_prefab_members() {
     save_world(&fixture.0.join(SECOND_SCENE), &document(2)).unwrap();
     let mut asset = document(3);
     asset.entities[0].components = vec![ComponentData::from_component(&Transform::default())];
-    save_prefab(&path, &asset).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.clone(),
+        },
+    )
+    .unwrap();
     fixture.save_manifest();
 
     let mut editor = EditorState::open(&fixture.0).unwrap();
@@ -109,7 +116,7 @@ fn revert_reserves_ids_only_for_new_prefab_members() {
             entity: EntityId::from_raw(3),
         })],
     });
-    save_prefab(&path, &asset).unwrap();
+    save_prefab(&path, &PrefabDefinition::Flat { world: asset }).unwrap();
 
     assert_eq!(editor.revert_selected_prefab().unwrap(), 2);
     let child = EntityId::from_raw(12);
@@ -196,7 +203,13 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
             }),
         ],
     });
-    save_prefab(&path, &asset).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.clone(),
+        },
+    )
+    .unwrap();
     let meta_bytes = format!("(guid: \"{GUID}\")");
     fs::write(&meta, &meta_bytes).unwrap();
     fixture.save_manifest();
@@ -246,7 +259,11 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
         source_id: source_child.raw(),
         root: true,
     })];
-    save_prefab(&dependent_path, &dependent).unwrap();
+    save_prefab(
+        &dependent_path,
+        &PrefabDefinition::Flat { world: dependent },
+    )
+    .unwrap();
     let files = [&path, &a, &b, &dependent_path];
     let before = files.map(|path| fs::read(path).unwrap());
     let draft = first.world().world_data();
@@ -258,7 +275,7 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
     fs::remove_file(dependent_path).unwrap();
 
     assert_eq!(first.apply_selected_prefab().unwrap(), 1);
-    let applied = load_prefab(&path).unwrap();
+    let applied = load_prefab(&path).unwrap().into_flat().unwrap();
     assert_eq!(applied.next_id, asset.next_id);
     assert_eq!(applied.entities[0].id, asset.entities[0].id);
     assert_eq!(
@@ -345,8 +362,18 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
             position: [1.0, 2.0, 3.0],
             ..Transform::default()
         }));
-    save_prefab(&path, &asset).unwrap();
-    save_prefab(&unrelated_asset, &document(4)).unwrap();
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.clone(),
+        },
+    )
+    .unwrap();
+    save_prefab(
+        &unrelated_asset,
+        &PrefabDefinition::Flat { world: document(4) },
+    )
+    .unwrap();
     let source = format!("guid://{GUID}");
     fs::write(&meta, format!("(guid: \"{GUID}\")")).unwrap();
     fixture.save_manifest();
@@ -430,7 +457,7 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
     assert_eq!(first.selected(), Some(root));
     assert!(first.is_dirty());
 
-    let applied = load_prefab(&path).unwrap();
+    let applied = load_prefab(&path).unwrap().into_flat().unwrap();
     assert_eq!(applied.next_id, 15);
     assert_eq!(applied.entities[0], asset.entities[0]);
     let mut expected_components = previous.components.clone();

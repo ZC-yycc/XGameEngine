@@ -13,10 +13,10 @@ use super::{
     same_location, ProjectSession, PROJECT_FILE, PROJECT_LOCK,
 };
 use crate::{
-    check_bytes, checked_document_bytes, decode, encode, stage_and_replace, write_atomic_checked,
-    Result, StoreError,
+    check_bytes, checked_document_bytes, decode, decode_prefab, encode, encode_prefab,
+    stage_and_replace, write_atomic_checked, PrefabDefinition, Result, StoreError,
 };
-use xgc_base::path::normalize_project_relative;
+use xgc_base::path::{is_prefab_path, normalize_project_relative};
 use xgc_world::WorldData;
 
 const PENDING_FILE: &str = ".xgc-prefab-apply.pending";
@@ -51,9 +51,10 @@ pub(crate) fn save_value_prefab_if_unchanged(
     path: &Path,
     asset: &WorldData,
     original: &[u8],
+    check_dependencies: impl FnOnce(&Path, &Path, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let canonical = path.canonicalize()?;
-    let bytes = checked_document_bytes("prefab", asset)?;
+    let bytes = flat_bytes(asset)?;
     for root in canonical.ancestors().skip(1) {
         let manifest_path = root.join(PROJECT_FILE);
         match fs::symlink_metadata(&manifest_path) {
@@ -64,28 +65,33 @@ pub(crate) fn save_value_prefab_if_unchanged(
         let _lock = lock_recovered_project(root)?;
         let project = ProjectSession::open(&manifest_path)?;
         check_bytes(&canonical, original, ASSET_CONFLICT)?;
-        let previous = decode::<WorldData>(original, "prefab")?;
+        let previous = decode_prefab(original)?.into_flat()?;
         if entity_ids(&previous) != entity_ids(asset) {
             return Err(StoreError::Format(
                 "结构性 Apply 需要已登记场景的磁盘基准".into(),
             ));
         }
         check_reserved_ids(asset, project.manifest(), "预制体")?;
+        if bytes != original {
+            check_dependencies(root, &canonical, &bytes)?;
+        }
         return write_atomic_checked(&canonical, &bytes, Some((original, ASSET_CONFLICT)));
     }
+    check_bytes(&canonical, original, ASSET_CONFLICT)?;
+    decode_prefab(original)?.into_flat()?;
     write_atomic_checked(&canonical, &bytes, Some((original, ASSET_CONFLICT)))
 }
 
 impl ProjectSession {
     /// 在项目锁下核对磁盘基准并提交。返回的原文按 `scenes` 的输入顺序排列。
-    /// 资产实体集合有变化时，核对全部登记场景，并在持锁期间执行只读依赖检查。
+    /// 修改资产前检查继承依赖，资产 ID 集合有变化时校验全部登记场景。
     pub fn apply_prefab_if_unchanged(
         &self,
         path: &Path,
         asset: &WorldData,
         original: &[u8],
         scenes: &[PrefabSceneChange<'_>],
-        check_dependencies: impl FnOnce() -> Result<()>,
+        check_dependencies: impl FnOnce(&Path, &[u8], bool) -> Result<()>,
     ) -> Result<Vec<Vec<u8>>> {
         require_prefab_name(path)?;
         let root = project_parent(&self.manifest_path);
@@ -94,14 +100,15 @@ impl ProjectSession {
         let prefab_path = file_in_project(root, path)?;
         require_prefab_name(&prefab_path)?;
         check_bytes(&prefab_path, original, ASSET_CONFLICT)?;
-        let previous = decode::<WorldData>(original, "prefab")?;
+        let previous = decode_prefab(original)?.into_flat()?;
         check_reserved_ids(asset, &manifest, "预制体")?;
-        let prefab_bytes = checked_document_bytes("prefab", asset)?;
+        let prefab_bytes = flat_bytes(asset)?;
+        let changes_ids = entity_ids(&previous) != entity_ids(asset);
         let mut pending = PendingApply {
             prefab: FileChange::new(root, &prefab_path, original, &prefab_bytes)?,
             scenes: Vec::new(),
         };
-        let mut paths = vec![self.manifest_path.clone(), prefab_path];
+        let mut paths = vec![self.manifest_path.clone(), prefab_path.clone()];
         let mut names = BTreeSet::new();
         let mut scene_bytes = Vec::with_capacity(scenes.len());
         for scene in scenes {
@@ -129,7 +136,7 @@ impl ProjectSession {
                 "Apply 至少需要一个登记场景的磁盘基准".into(),
             ));
         }
-        if entity_ids(&previous) != entity_ids(asset) {
+        if changes_ids {
             let registered = manifest
                 .scenes
                 .iter()
@@ -140,9 +147,11 @@ impl ProjectSession {
                     "结构性 Apply 必须校验 project.xgc 中所有登记场景；请重新打开项目".into(),
                 ));
             }
-            check_dependencies()?;
         }
-        if pending.prefab.original != pending.prefab.applied || !pending.scenes.is_empty() {
+        if prefab_bytes != original {
+            check_dependencies(&prefab_path, &prefab_bytes, changes_ids)?;
+        }
+        if prefab_bytes != original || !pending.scenes.is_empty() {
             commit(root, &pending)?;
         }
         Ok(scene_bytes)
@@ -151,7 +160,7 @@ impl ProjectSession {
     /// 作者宿主建立磁盘基准前可恢复一次。没有 Pending 时连锁文件也不创建。
     pub fn recover_prefab_apply(&self) -> Result<bool> {
         let root = project_parent(&self.manifest_path);
-        if !has_pending(root)? {
+        if !has_pending_prefab_apply(root)? {
             return Ok(false);
         }
         let _lock = lock_project(root)?;
@@ -190,6 +199,12 @@ impl FileChange {
     }
 }
 
+fn flat_bytes(data: &WorldData) -> Result<Vec<u8>> {
+    encode_prefab(&PrefabDefinition::Flat {
+        world: data.clone(),
+    })
+}
+
 fn entity_ids(data: &WorldData) -> BTreeSet<xgc_base::EntityId> {
     data.entities.iter().map(|entity| entity.id).collect()
 }
@@ -212,11 +227,7 @@ fn file_in_project(root: &Path, path: &Path) -> Result<PathBuf> {
 }
 
 fn require_prefab_name(path: &Path) -> Result<()> {
-    if !path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".prefab.json"))
-    {
+    if !is_prefab_path(path) {
         return Err(StoreError::Format(format!(
             "Apply 资产必须是 .prefab.json 文件：{}",
             path.display()
@@ -258,7 +269,7 @@ fn commit(root: &Path, pending: &PendingApply) -> Result<()> {
     let path = root.join(PENDING_FILE);
     let bytes = encode(PENDING_KIND, pending)?;
     stage_and_replace(&path, &bytes, |temp| {
-        if has_pending(root)? {
+        if has_pending_prefab_apply(root)? {
             return Err(StoreError::Format("上一次预制体 Apply 仍待恢复".into()));
         }
         fs::rename(temp, &path)?;
@@ -290,7 +301,8 @@ fn commit(root: &Path, pending: &PendingApply) -> Result<()> {
     Ok(())
 }
 
-fn has_pending(root: &Path) -> Result<bool> {
+/// 离线转换用只读检查识别尚未恢复的项目事务。
+pub fn has_pending_prefab_apply(root: &Path) -> Result<bool> {
     let metadata = match fs::symlink_metadata(root.join(PENDING_FILE)) {
         Ok(metadata) => metadata,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(false),
@@ -311,7 +323,7 @@ fn has_pending(root: &Path) -> Result<bool> {
 
 /// 调用方持有项目锁。先验证所有目标现状，遇外部修改时保留全部现场。
 pub(super) fn recover_pending(root: &Path) -> Result<bool> {
-    if !has_pending(root)? {
+    if !has_pending_prefab_apply(root)? {
         return Ok(false);
     }
     let root = root.canonicalize()?;
@@ -332,8 +344,13 @@ pub(super) fn recover_pending(root: &Path) -> Result<bool> {
             )));
         }
         insert_unique_path(&mut paths, &canonical)?;
-        decode::<WorldData>(file.original.as_bytes(), kind)?;
-        decode::<WorldData>(file.applied.as_bytes(), kind)?;
+        for bytes in [&file.original, &file.applied] {
+            if kind == "prefab" {
+                decode_prefab(bytes.as_bytes())?.into_flat()?;
+            } else {
+                decode::<WorldData>(bytes.as_bytes(), kind)?;
+            }
+        }
         let current = fs::read(&canonical)?;
         if current != file.original.as_bytes() {
             if current != file.applied.as_bytes() {

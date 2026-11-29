@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use xgc_store::save_world;
-use xgc_world::{Script, Transform, World};
+use xgc_store::{save_prefab, save_world, PrefabDefinition};
+use xgc_world::{Component, PrefabFieldOverride, PrefabInstance, Script, Transform, Value, World};
 
 const MARKER: &str = ".xgc-pack-transaction";
 const PREVIOUS: &str = ".xgc-pack-previous-cooked";
@@ -182,9 +182,6 @@ fn refuses_to_replace_source_or_unowned_content() {
 
 #[test]
 fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
-    use xgc_store::save_prefab;
-    use xgc_world::PrefabInstance;
-
     const PARENT: &str = "Prefabs/parent.prefab.json";
     const PARENT_META: &str = "Prefabs/parent.prefab.json.meta";
     const CHILD: &str = "Prefabs/Nested/child.prefab.json";
@@ -211,7 +208,13 @@ fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
         },
         Transform::default(),
     ));
-    save_prefab(&source.join(PARENT), &parent.world_data()).unwrap();
+    save_prefab(
+        &source.join(PARENT),
+        &PrefabDefinition::Flat {
+            world: parent.world_data(),
+        },
+    )
+    .unwrap();
     let mut child = World::new();
     child.reserve_entity_ids(2);
     child.spawn((
@@ -220,7 +223,13 @@ fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
         },
         Transform::default(),
     ));
-    save_prefab(&source.join(CHILD), &child.world_data()).unwrap();
+    save_prefab(
+        &source.join(CHILD),
+        &PrefabDefinition::Flat {
+            world: child.world_data(),
+        },
+    )
+    .unwrap();
     let mut scene = World::new();
     scene.spawn((
         PrefabInstance {
@@ -259,8 +268,6 @@ fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
 
 #[test]
 fn an_unreadable_prefab_leaves_previous_cooked_assets_unchanged() {
-    use xgc_store::save_prefab;
-
     let fixture = Fixture::new();
     let source = fixture.source();
     let cooked = fixture.cooked();
@@ -269,7 +276,13 @@ fn an_unreadable_prefab_leaves_previous_cooked_assets_unchanged() {
     let script = "Scripts/a.lua";
     let mut template = World::new();
     template.spawn((Transform::default(),));
-    save_prefab(&source.join(prefab), &template.world_data()).unwrap();
+    save_prefab(
+        &source.join(prefab),
+        &PrefabDefinition::Flat {
+            world: template.world_data(),
+        },
+    )
+    .unwrap();
     fs::write(source.join(script), "return 1").unwrap();
     let cook = || xgc().arg("cook").args([&source, &cooked]).output().unwrap();
     success(cook());
@@ -282,6 +295,109 @@ fn an_unreadable_prefab_leaves_previous_cooked_assets_unchanged() {
     assert_prefab_read_error(cook(), "plain.prefab.json");
     assert_eq!(installed(), before);
     xgc_asset::verify_manifest(&cooked).unwrap();
+}
+
+#[test]
+fn pack_and_cook_read_the_same_variant_chain_before_publishing() {
+    const BASE: &str = "Prefabs/base.PREFAB.JSON";
+    const MIDDLE: &str = "Prefabs/middle.prefab.json";
+    const LEAF: &str = "Prefabs/leaf.prefab.json";
+    const BASE_GUID: &str = "11111111111111111111111111111111";
+    const MIDDLE_GUID: &str = "22222222222222222222222222222222";
+    const LEAF_GUID: &str = "33333333333333333333333333333333";
+    const SCRIPT: &str = "Scripts/base.lua";
+
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let packed = fixture.cooked();
+    let cooked = fixture.0.join("assets-only");
+    fs::create_dir_all(source.join("Prefabs")).unwrap();
+    for (prefab, guid) in [(BASE, BASE_GUID), (MIDDLE, MIDDLE_GUID), (LEAF, LEAF_GUID)] {
+        fs::write(
+            source.join(format!("{prefab}.meta")),
+            format!("(guid: \"{guid}\")"),
+        )
+        .unwrap();
+    }
+    fs::write(source.join(SCRIPT), first_script(3)).unwrap();
+    fs::write(source.join("Scripts/a.lua"), first_script(1)).unwrap();
+    let mut base = World::new();
+    base.reserve_entity_ids(10);
+    let base_key = base.spawn((
+        Script {
+            paths: vec![SCRIPT.into()],
+        },
+        Transform::default(),
+    ));
+    let source_id = base.entity(base_key).unwrap();
+    save_prefab(
+        &source.join(BASE),
+        &PrefabDefinition::Flat {
+            world: base.world_data(),
+        },
+    )
+    .unwrap();
+    let variant = |base: &str, x| PrefabDefinition::Variant {
+        base: format!("guid://{base}"),
+        overrides: vec![PrefabFieldOverride {
+            source_id,
+            component: Transform::ID,
+            field_path: "position".into(),
+            value: Value::Vec3([x, 0.0, 0.0]),
+        }],
+    };
+    save_prefab(&source.join(MIDDLE), &variant(BASE_GUID, 1.0)).unwrap();
+    save_prefab(&source.join(LEAF), &variant(MIDDLE_GUID, 2.0)).unwrap();
+    let mut scene = World::new();
+    scene.spawn((
+        PrefabInstance {
+            source: format!("guid://{LEAF_GUID}"),
+            source_id: source_id.raw(),
+            root: true,
+        },
+        Script {
+            paths: vec!["Scripts/a.lua".into()],
+        },
+        Transform::default(),
+    ));
+    save_world(&fixture.scene(), &scene.world_data()).unwrap();
+
+    let cook = || xgc().arg("cook").args([&source, &cooked]).output().unwrap();
+    success(fixture.pack(&packed));
+    success(cook());
+    let files = [BASE, MIDDLE, LEAF, SCRIPT].map(str::to_owned);
+    let files: Vec<_> = files
+        .into_iter()
+        .chain([BASE, MIDDLE, LEAF].map(|path| format!("{path}.meta")))
+        .collect();
+    let read_assets = |root: &Path| {
+        files
+            .iter()
+            .map(|file| fs::read(root.join(file)).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let before = read_assets(&source);
+    assert_eq!(read_assets(&packed), before);
+    assert_eq!(read_assets(&cooked), before);
+    let packed_world = success(cooked_run(&packed));
+    let packed_bytes = package_bytes(&packed);
+    let cooked_manifest = fs::read(cooked.join("cook.json")).unwrap();
+
+    save_prefab(&source.join(MIDDLE), &variant(LEAF_GUID, 1.0)).unwrap();
+    for failed in [fixture.pack(&packed), cook()] {
+        assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+        let error = String::from_utf8_lossy(&failed.stderr);
+        assert!(
+            error.contains("循环") && error.contains(".prefab.json"),
+            "{error}"
+        );
+    }
+    assert_eq!(read_assets(&packed), before);
+    assert_eq!(read_assets(&cooked), before);
+    assert_eq!(package_bytes(&packed), packed_bytes);
+    assert_eq!(success(cooked_run(&packed)), packed_world);
+    assert_eq!(fs::read(cooked.join("cook.json")).unwrap(), cooked_manifest);
+    check_transaction_is_clean(&packed);
 }
 
 fn assert_prefab_read_error(output: std::process::Output, file_name: &str) {

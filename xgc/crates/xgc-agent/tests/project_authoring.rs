@@ -7,7 +7,8 @@ use serde_json::{json, Value as Json};
 use xgc_agent::Agent;
 use xgc_base::EntityId;
 use xgc_store::{
-    load_project, load_world, save_project, save_world, ProjectContent, ProjectManifest,
+    encode_prefab, load_project, load_world, save_prefab, save_project, save_world,
+    PrefabDefinition, ProjectContent, ProjectManifest,
 };
 use xgc_world::{EntityData, WorldData};
 
@@ -161,15 +162,21 @@ fn world_load_recovers_an_interrupted_prefab_apply_before_editing() {
         entities: vec![EntityData::new(EntityId::from_raw(3))],
         ..WorldData::default()
     };
-    xgc_store::save_prefab(&prefab, &data).unwrap();
+    let applied_prefab = String::from_utf8(
+        encode_prefab(&PrefabDefinition::Flat {
+            world: WorldData {
+                revision: 4,
+                ..data.clone()
+            },
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    save_prefab(&prefab, &PrefabDefinition::Flat { world: data }).unwrap();
     let original_prefab = std::fs::read_to_string(&prefab).unwrap();
-    let interrupted = |original: &str| {
-        let mut envelope: Json = serde_json::from_str(original).unwrap();
-        envelope["payload"]["revision"] = json!(4);
-        serde_json::to_string(&envelope).unwrap()
-    };
-    let applied_scene = interrupted(&original_scene);
-    let applied_prefab = interrupted(&original_prefab);
+    let mut scene_envelope: Json = serde_json::from_str(&original_scene).unwrap();
+    scene_envelope["payload"]["revision"] = json!(4);
+    let applied_scene = scene_envelope.to_string();
     let journal = fixture.path(".xgc-prefab-apply.pending");
     let format_version = serde_json::from_str::<Json>(&original_scene).unwrap();
     let pending = json!({

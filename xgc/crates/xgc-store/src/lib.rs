@@ -10,15 +10,22 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use xgc_world::{Journal, WorldData};
 
-// Lua 挂载按列表顺序保存，世界、预制体和日志共享此字段结构。
+// 世界和日志继续使用有序的 Lua 挂载格式。预制体定义单独版本化。
 const FORMAT_VERSION: u32 = 6;
 
 mod binary;
 pub use binary::{decode_world, encode_world, load_world_binary, save_world_binary};
+
+mod prefab;
+pub use prefab::{
+    decode_prefab, encode_prefab, load_prefab, load_prefab_with_bytes, resolve_prefab, save_prefab,
+    save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ResolvedPrefab,
+};
+pub use xgc_base::path::is_prefab_path;
 
 pub mod project;
 pub use project::{
@@ -115,23 +122,6 @@ fn replace_world_if_unchanged(path: &Path, data: &WorldData, expected: &[u8]) ->
     Ok(bytes)
 }
 
-pub fn save_prefab(path: &Path, data: &WorldData) -> Result<()> {
-    save(path, "prefab", data).map(drop)
-}
-
-/// 用加载时的原文检查提交前的资产版本。项目内单文件 Apply 共用项目锁。
-pub fn save_prefab_if_unchanged(path: &Path, data: &WorldData, expected: &[u8]) -> Result<()> {
-    project::save_value_prefab_if_unchanged(path, data, expected)
-}
-
-pub fn load_prefab(path: &Path) -> Result<WorldData> {
-    load_prefab_with_bytes(path).map(|(data, _)| data)
-}
-
-pub fn load_prefab_with_bytes(path: &Path) -> Result<(WorldData, Vec<u8>)> {
-    load_with_bytes(path, "prefab")
-}
-
 pub fn save_journal(path: &Path, journal: &Journal) -> Result<()> {
     save(path, "journal", journal).map(drop)
 }
@@ -148,7 +138,7 @@ fn save<T: Serialize>(path: &Path, kind: &str, payload: &T) -> Result<Vec<u8>> {
 
 fn encode<T: Serialize>(kind: &str, payload: &T) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec_pretty(&Envelope {
-        format_version: FORMAT_VERSION,
+        format_version: document_version(kind),
         kind: kind.to_string(),
         payload,
     })?)
@@ -168,20 +158,45 @@ fn load_with_bytes<T: DeserializeOwned>(path: &Path, expected_kind: &str) -> Res
 }
 
 fn decode<T: DeserializeOwned>(bytes: &[u8], expected_kind: &str) -> Result<T> {
-    let envelope: Envelope<T> = serde_json::from_slice(bytes)?;
-    if envelope.format_version != FORMAT_VERSION {
-        return Err(StoreError::Format(format!(
-            "格式版本 {} 不受支持（当前 {FORMAT_VERSION}）",
-            envelope.format_version
-        )));
-    }
-    if envelope.kind != expected_kind {
-        return Err(StoreError::Format(format!(
-            "文件类型是 {}，期望 {expected_kind}",
-            envelope.kind
-        )));
-    }
+    let envelope: Envelope<T> = match serde_json::from_slice(bytes) {
+        Ok(envelope) => envelope,
+        Err(error) => {
+            // 旧 payload 不能构造当前类型，仍要用包络给出准确的版本或类型诊断。
+            if let Ok(header) = serde_json::from_slice::<Envelope<IgnoredAny>>(bytes) {
+                header.check(expected_kind)?;
+            }
+            return Err(error.into());
+        }
+    };
+    envelope.check(expected_kind)?;
     Ok(envelope.payload)
+}
+
+impl<T> Envelope<T> {
+    fn check(&self, expected_kind: &str) -> Result<()> {
+        if self.kind != expected_kind {
+            return Err(StoreError::Format(format!(
+                "文件类型是 {}，期望 {expected_kind}",
+                self.kind
+            )));
+        }
+        let expected_version = document_version(expected_kind);
+        if self.format_version != expected_version {
+            return Err(StoreError::Format(format!(
+                "格式版本 {} 不受支持（当前 {expected_version}）",
+                self.format_version
+            )));
+        }
+        Ok(())
+    }
+}
+
+fn document_version(kind: &str) -> u32 {
+    if kind == "prefab" {
+        prefab::FORMAT_VERSION
+    } else {
+        FORMAT_VERSION
+    }
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {

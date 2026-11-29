@@ -1,16 +1,15 @@
 //! `xgc cook <项目根> <输出目录>`：复制运行时资产并写 cook.json。
 
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use xgc_asset::{
     resolve_read_path, AssetCatalog, CookRuntime, PackTarget, PrefabDependencies, SearchPaths,
 };
 use xgc_base::path::normalize_project_relative;
-use xgc_store::{
-    load_prefab_with_bytes, load_world, load_world_binary, save_world, save_world_binary,
-};
+use xgc_store::{load_world, load_world_binary, resolve_prefab, save_world, save_world_binary};
 use xgc_world::{builtin_registry, World, WorldData};
 
 use crate::runtime_cmd::{load_native_runtime, runner_with_runtime};
@@ -34,11 +33,14 @@ pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
     };
     let search = SearchPaths::new(&runtime.search_paths);
     let registry = builtin_registry();
+    let mut prefab_bytes = BTreeMap::new();
     match xgc_asset::cook_project_with_prefab_dependencies(
         root,
         Path::new(out),
         runtime,
-        |root, catalog, path| read_prefab_dependencies(root, catalog, path, &search, &registry),
+        |root, catalog, path| {
+            read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefab_bytes)
+        },
     ) {
         Ok(manifest) => {
             let bytes: u64 = manifest.files.iter().map(|file| file.size).sum();
@@ -90,11 +92,14 @@ pub fn pack(world_path: Option<&str>, root: Option<&str>, out: Option<&str>) -> 
     };
     let search = SearchPaths::new(&runtime.search_paths);
     let registry = builtin_registry();
+    let mut prefab_bytes = BTreeMap::new();
     let (manifest, warning) = match xgc_asset::pack_project(
         &target,
         runtime,
         |root, catalog| referenced_paths(root, &data, catalog, &search, &registry),
-        |root, catalog, path| read_prefab_dependencies(root, catalog, path, &search, &registry),
+        |root, catalog, path| {
+            read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefab_bytes)
+        },
         |package| write_and_check_worlds(package, &data),
     ) {
         Ok(result) => result,
@@ -193,15 +198,35 @@ fn read_prefab_dependencies(
     path: &Path,
     search: &SearchPaths,
     registry: &xgc_reflect::Registry,
+    prefab_bytes: &mut BTreeMap<PathBuf, Vec<u8>>,
 ) -> Result<PrefabDependencies, String> {
-    let (prefab, bytes) = load_prefab_with_bytes(path).map_err(|err| {
+    let prefab = resolve_prefab(
+        root,
+        path,
+        registry,
+        |reference| catalog.resolve_unique(reference).map(Path::to_path_buf),
+        |path| catalog.unique_reference_for_path(path),
+        |path| match prefab_bytes.entry(path.to_path_buf()) {
+            std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.get().clone()),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                // 基资产可能先被变体读取，随后才被选入包。校验和复制始终使用首次读取的原文。
+                Ok(entry.insert(fs::read(path)?).clone())
+            }
+        },
+    )
+    .map_err(|err| {
         let relative = path.strip_prefix(root).unwrap_or(path);
         format!("读取预制体 {} 失败：{err}", relative.display())
     })?;
-    Ok(PrefabDependencies {
-        paths: referenced_paths(root, &prefab, catalog, search, registry),
-        bytes,
-    })
+    let mut paths = referenced_paths(root, &prefab.world, catalog, search, registry);
+    let mut layers = prefab.layers.into_iter();
+    let bytes = layers.next().expect("解析结果包含目标预制体").bytes;
+    for layer in layers {
+        let relative = project_relative(root, &layer.path)
+            .ok_or_else(|| format!("预制体基资产 {} 不是可组包的项目路径", layer.path.display()))?;
+        paths.insert(relative);
+    }
+    Ok(PrefabDependencies { paths, bytes })
 }
 
 fn referenced_paths(
@@ -224,16 +249,16 @@ fn referenced_paths(
                 let Ok(path) = resolve_read_path(root, reference, search, Some(catalog)) else {
                     return;
                 };
-                if let Some(relative) = path
-                    .strip_prefix(root)
-                    .ok()
-                    .and_then(Path::to_str)
-                    .and_then(|path| normalize_project_relative(path).ok())
-                {
+                if let Some(relative) = project_relative(root, &path) {
                     keep.insert(relative);
                 }
             });
         }
     }
     keep
+}
+
+fn project_relative(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?.to_str()?;
+    normalize_project_relative(relative).ok()
 }

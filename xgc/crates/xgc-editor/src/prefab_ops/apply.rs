@@ -1,21 +1,22 @@
 //! Apply 的项目提交边界。只有当前草稿接收新增来源关联，场景磁盘只同步已删关联。
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use xgc_asset::{resolve_read_path, AssetCatalog, SearchPaths};
 use xgc_base::EntityId;
+use xgc_reflect::Registry;
 use xgc_store::project::PrefabSceneChange;
 use xgc_store::{
-    load_prefab, load_prefab_with_bytes, load_world_with_bytes, save_prefab_if_unchanged,
-    ProjectSession, StoreError,
+    is_prefab_path, load_prefab, load_prefab_with_bytes, load_world, load_world_with_bytes,
+    save_prefab_if_unchanged, PrefabDefinition, ProjectSession, StoreError,
 };
 use xgc_world::{
     apply_prefab_values, detach_prefab_sources, plan_prefab_apply, Command, ComponentData, World,
     WorldData,
 };
 
-use crate::{AssetKind, EditorState, SceneFile};
+use super::ProjectPrefabs;
+use crate::{EditorState, SceneFile};
 
 impl EditorState {
     /// 从选中实例写回来源资产。项目提交可新增一个叶节点或删除完整来源分支。
@@ -24,14 +25,14 @@ impl EditorState {
             return Err("Play 期间不能 Apply 预制体".into());
         }
         let file = self.file.as_ref().ok_or("请先保存场景再 Apply 预制体")?;
-        let (selected, path) = self.selected_prefab_path()?;
+        let (selected, path, _) = self.selected_prefab_path()?;
         if let (Some(project), Some(scene)) = (&self.project, &self.scene) {
             let mut project =
                 ProjectSession::open(project.root()).map_err(|err| err.to_string())?;
             project
                 .recover_prefab_apply()
                 .map_err(|err| err.to_string())?;
-            let (asset, original) = load_prefab_with_bytes(&path).map_err(|err| err.to_string())?;
+            let (asset, original) = load_apply_asset(&path)?;
             let (saved, bytes) =
                 load_world_with_bytes(&file.path).map_err(|err| err.to_string())?;
             check_scene_baseline(file, &bytes)?;
@@ -116,14 +117,28 @@ impl EditorState {
 
             let changes: Vec<_> = scenes.iter().map(SceneEdit::change).collect();
             let bytes = project
-                .apply_prefab_if_unchanged(&path, &candidate, &original, &changes, || {
-                    if removed.is_empty() {
-                        return Ok(());
-                    }
-                    Sources::new(project.root(), &path)
-                        .and_then(|mut sources| sources.check_dependencies(&removed))
+                .apply_prefab_if_unchanged(
+                    &path,
+                    &candidate,
+                    &original,
+                    &changes,
+                    |target, bytes, _| {
+                        let draft = detached_history.as_mut().map(|(undo, redo)| ApplyDraft {
+                            world: &self.world,
+                            undo,
+                            redo,
+                        });
+                        check_dependencies(
+                            project.root(),
+                            target,
+                            bytes,
+                            &removed,
+                            &self.registry,
+                            draft,
+                        )
                         .map_err(StoreError::Format)
-                })
+                    },
+                )
                 .map_err(|err| format!("写回预制体失败：{err}"))?;
             self.file.as_mut().expect("活动场景已经保存").bytes =
                 bytes.into_iter().next().expect("活动场景排在首位");
@@ -140,17 +155,29 @@ impl EditorState {
             }
             Ok(candidate.entities.len())
         } else {
-            let (asset, expected) =
-                load_prefab_with_bytes(&path).map_err(|err| format!("读取预制体失败：{err}"))?;
+            let (asset, expected) = load_apply_asset(&path)?;
             let candidate = apply_prefab_values(&self.world, &asset, selected)?;
             let bytes =
                 std::fs::read(&file.path).map_err(|err| format!("读取当前场景失败：{err}"))?;
             check_scene_baseline(file, &bytes)?;
-            save_prefab_if_unchanged(&path, &candidate, &expected)
-                .map_err(|err| format!("写回预制体失败：{err}"))?;
+            save_prefab_if_unchanged(&path, &candidate, &expected, |root, target, bytes| {
+                check_dependencies(root, target, bytes, &BTreeSet::new(), &self.registry, None)
+                    .map_err(StoreError::Format)
+            })
+            .map_err(|err| format!("写回预制体失败：{err}"))?;
             Ok(candidate.entities.len())
         }
     }
+}
+
+fn load_apply_asset(path: &Path) -> Result<(WorldData, Vec<u8>), String> {
+    let (definition, bytes) =
+        load_prefab_with_bytes(path).map_err(|err| format!("读取预制体失败：{err}"))?;
+    if matches!(&definition, PrefabDefinition::Variant { .. }) {
+        return Err("预制体变体暂不支持 Apply".into());
+    }
+    let asset = definition.into_flat().map_err(|err| err.to_string())?;
+    Ok((asset, bytes))
 }
 
 fn check_scene_baseline(file: &SceneFile, bytes: &[u8]) -> Result<(), String> {
@@ -199,22 +226,26 @@ impl SceneEdit {
 }
 
 struct Sources<'a> {
-    root: PathBuf,
-    path: &'a Path,
-    catalog: AssetCatalog,
-    matches: HashMap<String, bool>,
+    project: ProjectPrefabs,
+    target: &'a Path,
+    locations: HashMap<String, Option<PathBuf>>,
 }
 
 impl<'a> Sources<'a> {
-    fn new(root: &Path, path: &'a Path) -> Result<Self, String> {
-        let root = root.canonicalize().map_err(|err| err.to_string())?;
-        let catalog = xgc_asset::scan(&root).map_err(|err| err.to_string())?;
+    fn new(root: &Path, target: &'a Path) -> Result<Self, String> {
         Ok(Self {
-            root,
-            path,
-            catalog,
-            matches: HashMap::new(),
+            project: ProjectPrefabs::new(root)?,
+            target,
+            locations: HashMap::new(),
         })
+    }
+
+    fn path(&mut self, source: &str) -> Option<&Path> {
+        if !self.locations.contains_key(source) {
+            self.locations
+                .insert(source.to_owned(), self.project.source_path(source).ok());
+        }
+        self.locations[source].as_deref()
     }
 
     fn detach(
@@ -222,38 +253,134 @@ impl<'a> Sources<'a> {
         data: &mut WorldData,
         removed: &BTreeSet<EntityId>,
     ) -> Result<bool, String> {
-        detach_prefab_sources(data, removed, |source| {
-            if let Some(&matches) = self.matches.get(source) {
-                return Ok(matches);
-            }
-            let matches = resolve_read_path(
-                &self.root,
-                source,
-                &SearchPaths::default(),
-                Some(&self.catalog),
-            )
-            .is_ok_and(|path| path.canonicalize().is_ok_and(|path| path == self.path));
-            self.matches.insert(source.to_owned(), matches);
-            Ok(matches)
-        })
+        let target = self.target;
+        detach_prefab_sources(
+            data,
+            removed,
+            |source| Ok(self.path(source) == Some(target)),
+        )
     }
+}
 
-    fn check_dependencies(&mut self, removed: &BTreeSet<EntityId>) -> Result<(), String> {
-        let prefabs = xgc_asset::find_files(&self.root, |path| {
-            path.to_str()
-                .is_some_and(|path| AssetKind::from_path(path) == AssetKind::Prefab)
-        })
+struct ApplyDraft<'a> {
+    world: &'a World,
+    undo: &'a mut [WorldData],
+    redo: &'a mut [WorldData],
+}
+
+fn check_dependencies(
+    root: &Path,
+    target: &Path,
+    candidate: &[u8],
+    removed: &BTreeSet<EntityId>,
+    registry: &Registry,
+    draft: Option<ApplyDraft<'_>>,
+) -> Result<(), String> {
+    let mut sources = Sources::new(root, target)?;
+    let prefabs = xgc_asset::find_files(&sources.project.root, is_prefab_path)
         .map_err(|err| format!("读取项目预制体失败：{err}"))?;
-        for path in prefabs {
-            if path == self.path {
-                continue;
+    let mut dependents = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
+    let mut nested_sources = BTreeMap::<PathBuf, PathBuf>::new();
+    for path in prefabs {
+        let path = sources.project.path(&path)?;
+        if path == target {
+            continue;
+        }
+        match load_prefab(&path)
+            .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?
+        {
+            PrefabDefinition::Flat { mut world } if !removed.is_empty() => {
+                let direct = detach_prefab_sources(&mut world, removed, |source| {
+                    let Some(link) = sources.path(source) else {
+                        return Ok(false);
+                    };
+                    if link == target {
+                        return Ok(true);
+                    }
+                    if !nested_sources.contains_key(link) {
+                        nested_sources.insert(link.to_path_buf(), path.clone());
+                    }
+                    Ok(false)
+                })?;
+                if direct {
+                    return Err(format!("预制体 {} 仍引用将删除的来源实体", path.display()));
+                }
             }
-            let mut prefab = load_prefab(&path)
-                .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?;
-            if self.detach(&mut prefab, removed)? {
-                return Err(format!("预制体 {} 仍引用将删除的来源实体", path.display()));
+            PrefabDefinition::Flat { .. } => {}
+            PrefabDefinition::Variant { base, .. } => {
+                // 无法唯一定位的基引用已失效。候选只改资产字节，不能改变这条边。
+                if let Ok(base) = sources.project.base_path(&base) {
+                    dependents.entry(base).or_default().push(path);
+                }
             }
         }
-        Ok(())
     }
+
+    let mut affected = BTreeSet::new();
+    let mut pending = vec![target.to_path_buf()];
+    while let Some(base) = pending.pop() {
+        for variant in dependents.remove(&base).into_iter().flatten() {
+            sources
+                .project
+                .resolve(&variant, registry, |path| {
+                    if path == target {
+                        Ok(candidate.to_vec())
+                    } else {
+                        std::fs::read(path).map_err(StoreError::Io)
+                    }
+                })
+                .map_err(|err| {
+                    format!("Apply 后预制体变体 {} 无法解析：{err}", variant.display())
+                })?;
+            pending.push(variant.clone());
+            affected.insert(variant);
+        }
+    }
+    if !removed.is_empty() && !affected.is_empty() {
+        if let Some(path) = affected.iter().find_map(|path| nested_sources.get(path)) {
+            return Err(format!(
+                "预制体 {} 的变体来源仍引用将删除的来源实体",
+                path.display()
+            ));
+        }
+        check_variant_sources(&mut sources, &affected, removed, draft)?;
+    }
+    Ok(())
+}
+
+fn check_variant_sources(
+    sources: &mut Sources<'_>,
+    affected: &BTreeSet<PathBuf>,
+    removed: &BTreeSet<EntityId>,
+    draft: Option<ApplyDraft<'_>>,
+) -> Result<(), String> {
+    // 在 Store 回调持锁期间使用最新场景清单。变体实例不能按普通资产删除关联。
+    let project = ProjectSession::open(&sources.project.root).map_err(|err| err.to_string())?;
+    let mut matches = |source: &str| {
+        Ok(sources
+            .path(source)
+            .is_some_and(|path| affected.contains(path)))
+    };
+    for scene in &project.manifest().scenes {
+        let path = project
+            .canonical_scene_path(scene)
+            .map_err(|err| err.to_string())?;
+        let mut data = load_world(&path).map_err(|err| err.to_string())?;
+        if detach_prefab_sources(&mut data, removed, &mut matches)? {
+            return Err(format!(
+                "场景 {scene} 的预制体变体实例仍引用将删除的来源实体"
+            ));
+        }
+    }
+    if let Some(draft) = draft {
+        if detach_prefab_sources(&mut draft.world.world_data(), removed, &mut matches)? {
+            return Err("当前草稿的预制体变体实例仍引用将删除的来源实体".into());
+        }
+        for state in draft.undo.iter_mut().chain(draft.redo) {
+            if detach_prefab_sources(state, removed, &mut matches)? {
+                return Err("撤销/重做历史的预制体变体实例仍引用将删除的来源实体".into());
+            }
+        }
+    }
+    Ok(())
 }

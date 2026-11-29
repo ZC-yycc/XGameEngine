@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use xgc_base::EntityId;
-use xgc_store::{load_journal, load_prefab, load_world, save_journal, save_prefab, save_world};
+use xgc_store::{
+    load_journal, load_prefab, load_world, save_journal, save_prefab, save_world, PrefabDefinition,
+};
 use xgc_world::{Command, ComponentId, Journal, Name, Transform, Value, World};
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -96,12 +98,16 @@ fn prefab_uses_its_own_envelope_kind() {
     let scene = dir.join("scene.json");
     let data = demo_world().world_data();
 
-    save_prefab(&prefab, &data).unwrap();
+    let definition = PrefabDefinition::Flat {
+        world: data.clone(),
+    };
+    save_prefab(&prefab, &definition).unwrap();
     save_world(&scene, &data).unwrap();
     let document: serde_json::Value = serde_json::from_slice(&fs::read(&prefab).unwrap()).unwrap();
-    assert_eq!(document["format_version"], 6);
+    assert_eq!(document["format_version"], 7);
     assert_eq!(document["kind"], "prefab");
-    assert_eq!(load_prefab(&prefab).unwrap(), data);
+    assert_eq!(document["payload"]["form"], "flat");
+    assert_eq!(load_prefab(&prefab).unwrap(), definition);
     assert_eq!(load_world(&scene).unwrap(), data);
     assert!(matches!(
         load_world(&prefab),
@@ -151,7 +157,10 @@ fn previous_json_envelope_version_is_rejected() {
     let prefab = dir.join("prefab.json");
     let journal = dir.join("journal.json");
     save_world(&world, &data).unwrap();
-    save_prefab(&prefab, &data).unwrap();
+    let definition = PrefabDefinition::Flat {
+        world: data.clone(),
+    };
+    save_prefab(&prefab, &definition).unwrap();
     save_journal(&journal, &Journal::new()).unwrap();
     for path in [&world, &prefab, &journal] {
         let mut document: serde_json::Value =
