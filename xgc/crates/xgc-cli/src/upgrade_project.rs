@@ -1,4 +1,7 @@
 //! 早期原生清单及预制体的一次性离线升级。项目的普通读取只接受当前格式。
+//!
+//! 原生 v1/v2 的场景列表只提供世界路径，直接升级沿用这些路径和登记顺序。
+//! 如需旧 RON 场景路径及独立构建顺序，应重新迁移原 RON 项目。
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -7,10 +10,12 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use xgc_asset::{find_files, is_meta_path};
 use xgc_base::layer::CollisionLayers;
+use xgc_base::path::normalize_project_relative;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
+use xgc_base::scene_catalog::SceneCatalog;
 use xgc_migrate::ProjectCheckReport;
 use xgc_reflect::Registry;
 use xgc_store::project::has_pending_prefab_apply;
@@ -32,7 +37,9 @@ struct FormatVersion {
 }
 
 #[derive(Deserialize)]
-struct ManifestV1 {
+struct ManifestImport {
+    #[serde(default, deserialize_with = "read_watermark")]
+    next_entity_id: Option<u64>,
     name: String,
     entry_scene: String,
     scenes: Vec<String>,
@@ -49,22 +56,45 @@ struct ManifestV1 {
     layers: CollisionLayers,
 }
 
-impl ManifestV1 {
-    fn into_candidate(self) -> ProjectManifest {
-        ProjectManifest {
+fn read_watermark<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+    // v2 写的是整数；只有省略字段才表示没有持久水位。
+    u64::deserialize(deserializer).map(Some)
+}
+
+impl ManifestImport {
+    fn into_candidate(self, source_version: u32) -> Result<ProjectManifest, UpgradeError> {
+        let next_entity_id = if source_version == 1 {
+            // v1 的审计需要从所有世界和预制体计算真实水位。
+            u64::MAX
+        } else {
+            self.next_entity_id.ok_or_else(|| {
+                UpgradeError::Failed("project.xgc 解析失败：缺少 next_entity_id".into())
+            })?
+        };
+        let entry_scene = normalize_project_relative(&self.entry_scene).map_err(|defect| {
+            UpgradeError::Invalid(format!(
+                "project.xgc 的 entry_scene 不合法（{}）：{defect}",
+                self.entry_scene
+            ))
+        })?;
+        let mut scene_catalog = SceneCatalog::from_world_paths(entry_scene, self.scenes);
+        scene_catalog.build_order = scene_catalog
+            .files
+            .iter()
+            .map(|file| file.scene.clone())
+            .collect();
+        Ok(ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
-            // 体检计算实际水位时还没有项目上界，只报告原输入已有的问题。
-            next_entity_id: u64::MAX,
+            next_entity_id,
             name: self.name,
-            entry_scene: self.entry_scene,
-            scenes: self.scenes,
+            scene_catalog,
             content: self.content,
             search_paths: self.search_paths,
             input: self.input,
             render: self.render,
             quality: self.quality,
             layers: self.layers,
-        }
+        })
     }
 }
 
@@ -149,7 +179,8 @@ fn upgrade_project(
         return Err(UpgradeError::Invalid("project.xgc 必须是普通文件".into()));
     }
     let original = fs::read(&manifest_path).map_err(|err| io_error(&manifest_path, err))?;
-    let (mut candidate, upgrade_manifest) = read_manifest_for_upgrade(&original)?;
+    let (mut candidate, source_version) = read_manifest_for_upgrade(&original)?;
+    let upgrade_manifest = source_version != PROJECT_FORMAT_VERSION;
     let registry = xgc_world::builtin_registry();
     // 把链接拒绝在读取引用前，避免在源与目标之间改变链接的相对含义。
     let entries = project_entries(&root)?;
@@ -173,7 +204,7 @@ fn upgrade_project(
         })
         .map_err(UpgradeError::Failed)?;
     require_clean(&audit.report)?;
-    if upgrade_manifest {
+    if source_version == 1 {
         candidate.next_entity_id = audit.next_entity_id;
     }
     let plan = UpgradePlan {
@@ -192,19 +223,23 @@ fn upgrade_project(
     Ok((audit.report, candidate.next_entity_id))
 }
 
-fn read_manifest_for_upgrade(original: &[u8]) -> Result<(ProjectManifest, bool), UpgradeError> {
+fn read_manifest_for_upgrade(original: &[u8]) -> Result<(ProjectManifest, u32), UpgradeError> {
     fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, UpgradeError> {
         ron::de::from_bytes(bytes)
             .map_err(|err| UpgradeError::Failed(format!("project.xgc 解析失败：{err}")))
     }
 
-    match parse::<FormatVersion>(original)?.format_version {
-        1 => Ok((parse::<ManifestV1>(original)?.into_candidate(), true)),
-        PROJECT_FORMAT_VERSION => Ok((parse(original)?, false)),
-        version => Err(UpgradeError::Invalid(format!(
-            "原生项目离线升级不接受清单 v{version}"
-        ))),
-    }
+    let source_version = parse::<FormatVersion>(original)?.format_version;
+    let manifest = match source_version {
+        1 | 2 => parse::<ManifestImport>(original)?.into_candidate(source_version)?,
+        PROJECT_FORMAT_VERSION => parse(original)?,
+        version => {
+            return Err(UpgradeError::Invalid(format!(
+                "原生项目离线升级不接受清单 v{version}"
+            )))
+        }
+    };
+    Ok((manifest, source_version))
 }
 
 fn require_no_pending_apply(root: &Path) -> Result<(), UpgradeError> {

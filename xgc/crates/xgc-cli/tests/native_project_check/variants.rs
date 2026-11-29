@@ -1,6 +1,6 @@
 use std::fs;
 
-use super::{check, manifest, snapshot, Temp};
+use super::{check, manifest, snapshot, Temp, MAIN_WORLD, OTHER_WORLD};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, Value};
 use xgc_store::{save_prefab, save_project, save_world, PrefabDefinition};
@@ -84,8 +84,8 @@ fn checks_variant_sources_and_assets_without_counting_inherited_ids_as_owned() {
             entity: EntityId::from_raw(0),
         },
     ));
-    save_world(&root.join(&manifest.entry_scene), &world.world_data()).unwrap();
-    save_world(&root.join(&manifest.scenes[1]), &World::new().world_data()).unwrap();
+    save_world(&root.join(MAIN_WORLD), &world.world_data()).unwrap();
+    save_world(&root.join(OTHER_WORLD), &World::new().world_data()).unwrap();
     let before = snapshot(root);
     let text = String::from_utf8(check(root, 0).stdout).unwrap();
     assert!(

@@ -158,27 +158,30 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
     })
 }
 
-/// 场景名解析：先按清单登记名精确匹配，再按唯一文件名主干匹配（`character` →
-/// `scenes/character.json`）。多个同名主干必须写出完整登记名。
+/// 场景选择优先匹配完整世界路径，其次匹配脚本路径，最后尝试唯一文件名主干。
 fn resolve_scene_name(session: &ProjectSession, requested: &str) -> Result<String, String> {
-    let scenes = &session.manifest().scenes;
-    if scenes.iter().any(|scene| scene == requested) {
-        return Ok(requested.to_string());
+    let catalog = &session.manifest().scene_catalog;
+    if let Some(file) = catalog
+        .find_world(requested)
+        .or_else(|| catalog.find_scene(requested).ok().flatten())
+    {
+        return Ok(file.world.clone());
     }
-    let mut matches = scenes.iter().filter(|scene| {
-        Path::new(scene)
+    let worlds = || catalog.files.iter().map(|file| file.world.as_str());
+    let mut matches = worlds().filter(|world| {
+        Path::new(world)
             .file_stem()
             .and_then(|stem| stem.to_str())
             .is_some_and(|stem| stem == requested)
     });
     match (matches.next(), matches.next()) {
-        (Some(scene), None) => Ok(scene.clone()),
+        (Some(world), None) => Ok(world.to_owned()),
         (Some(_), Some(_)) => Err(format!(
             "场景名 {requested} 匹配到多个文件，请写清单里的完整路径"
         )),
         _ => Err(format!(
             "项目清单里没有场景 {requested}；已登记：{}",
-            scenes.join(", ")
+            worlds().collect::<Vec<_>>().join(", ")
         )),
     }
 }

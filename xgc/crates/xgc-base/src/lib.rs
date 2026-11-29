@@ -10,6 +10,7 @@ pub mod diagnostics;
 pub mod layer;
 pub mod path;
 pub mod render_settings;
+pub mod scene_catalog;
 
 pub use diagnostics::{catalog as diagnostic_catalog, DiagnosticCode};
 

@@ -185,8 +185,7 @@ impl Fixture {
                 format_version: PROJECT_FORMAT_VERSION,
                 name: "S6 Editor City".into(),
                 next_entity_id: world.next_entity_id().raw(),
-                entry_scene: SCENE.into(),
-                scenes: vec![SCENE.into()],
+                scene_catalog: xgc_store::SceneCatalog::from_world_paths(SCENE, [SCENE]),
                 content: ProjectContent {
                     models: "Resources".into(),
                     textures: "Resources".into(),

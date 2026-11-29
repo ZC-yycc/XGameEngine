@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use xgc_migrate::{check_old_project, migrate_old_project, ProjectMigrationError};
-use xgc_store::{load_project, load_world};
+use xgc_store::{load_project, ProjectSession};
 use xgc_world::{AudioSource, MeshRenderer, Script, World};
 
 use super::{entity, project, scene, staging_of, standard_project, write, write_meta};
@@ -114,7 +114,7 @@ fn copies_search_roots_in_place_and_preserves_asset_references() {
         Some(out.join(guid_model).as_path())
     );
 
-    let data = load_world(&out.join(&manifest.entry_scene)).unwrap();
+    let data = ProjectSession::open(&out).unwrap().load_entry().unwrap();
     let mut world = World::new();
     world.restore_world_data(&data).unwrap();
     let direct = world.key(data.entities[0].id).unwrap();

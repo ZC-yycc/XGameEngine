@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use xgc_base::path::normalize_project_relative;
+use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 use xgc_store::{
     save_project, save_world, ProjectContent, ProjectManifest, PROJECT_FORMAT_VERSION,
 };
@@ -18,7 +19,9 @@ use xgc_world::{builtin_registry, AssetKind, Value};
 
 use self::documents::{canonical, PrefabPlans, WorldPlan};
 use self::files::Copies;
-use crate::project_check::{check_old_project, read_old_project, OldProject, ProjectCheckError};
+use crate::project_check::{
+    check_project_for_migration, read_old_project, OldProject, ProjectCheckError,
+};
 
 const ID_MAP_FILE: &str = "entity-id-map.json";
 
@@ -138,11 +141,12 @@ pub fn migrate_old_project(
     output: &Path,
     dry_run: bool,
 ) -> Result<ProjectMigrationReport, ProjectMigrationError> {
-    let check = check_old_project(root)?;
+    let project = read_old_project(root)?;
+    let (check, scene_sources) = check_project_for_migration(root, &project)?;
     if check.has_problems() {
         return Err(ProjectMigrationError::Problems(check.problems));
     }
-    let plan = plan_project(root, &read_old_project(root)?)?;
+    let plan = plan_project(root, &project, &scene_sources)?;
     let report = plan.report(output, dry_run);
 
     if dry_run {
@@ -245,36 +249,12 @@ impl Plan {
     }
 }
 
-fn plan_project(root: &Path, project: &OldProject) -> Result<Plan, ProjectMigrationError> {
-    let scenes_dir = normalize(&project.content.scenes_dir)?;
-    let entry = normalize(&project.entry_scene)?;
-    let mut ordered = Vec::new();
-    let mut seen = BTreeSet::new();
-    for scene in &project.build.scenes {
-        let scene = normalize(scene)?;
-        if seen.insert(scene.clone()) {
-            ordered.push(scene);
-        }
-    }
-    if !seen.contains(&entry) {
-        ordered.insert(0, entry.clone());
-    }
-
-    let mut scenes = Vec::new();
-    let mut sources = BTreeMap::new();
-    for old in &ordered {
-        if let Some(first) = sources.insert(canonical(&root.join(old))?, old) {
-            return Err(ProjectMigrationError::Manifest(format!(
-                "{first} 与 {old} 指向同一个源文件"
-            )));
-        }
-        scenes.push(WorldPlan::read(root, old, scene_output(old, &scenes_dir)?)?);
-    }
-    let entry_out = scenes
-        .iter()
-        .find(|scene| scene.source == entry)
-        .map(|scene| scene.target.clone())
-        .ok_or_else(|| ProjectMigrationError::Manifest("入口场景不在迁移清单里".into()))?;
+fn plan_project(
+    root: &Path,
+    project: &OldProject,
+    scene_sources: &[String],
+) -> Result<Plan, ProjectMigrationError> {
+    let (scene_catalog, mut scenes) = plan_scenes(root, project, scene_sources)?;
     let name = if project.name.trim().is_empty() {
         root.file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -304,8 +284,7 @@ fn plan_project(root: &Path, project: &OldProject) -> Result<Plan, ProjectMigrat
         format_version: PROJECT_FORMAT_VERSION,
         next_entity_id: 1,
         name,
-        entry_scene: entry_out,
-        scenes: scenes.iter().map(|scene| scene.target.clone()).collect(),
+        scene_catalog,
         content: ProjectContent {
             models: normalize(&project.content.models_dir)?,
             textures: normalize(&project.content.textures_dir)?,
@@ -350,7 +329,13 @@ fn plan_project(root: &Path, project: &OldProject) -> Result<Plan, ProjectMigrat
     copies.validate(
         [ID_MAP_FILE, "project.xgc"]
             .into_iter()
-            .chain(manifest.scenes.iter().map(String::as_str))
+            .chain(
+                manifest
+                    .scene_catalog
+                    .files
+                    .iter()
+                    .map(|file| file.world.as_str()),
+            )
             .chain(prefabs.targets()),
         directories.iter().map(String::as_str),
     )?;
@@ -362,6 +347,58 @@ fn plan_project(root: &Path, project: &OldProject) -> Result<Plan, ProjectMigrat
         prefabs,
         copies,
     })
+}
+
+fn plan_scenes(
+    root: &Path,
+    project: &OldProject,
+    scene_sources: &[String],
+) -> Result<(SceneCatalog, Vec<WorldPlan>), ProjectMigrationError> {
+    let scenes_dir = normalize(&project.content.scenes_dir)?;
+    let build_order: Vec<_> = project
+        .build
+        .scenes
+        .iter()
+        .map(|scene| scene.trim().replace('\\', "/"))
+        .collect();
+    let listed: BTreeSet<_> = std::iter::once(project.entry_scene.as_str())
+        .chain(build_order.iter().map(String::as_str))
+        .map(normalize)
+        .collect::<Result<_, _>>()?;
+    let canonical_root = canonical(root)?;
+    let mut sources = BTreeMap::new();
+    let mut files = Vec::new();
+    let mut scenes = Vec::new();
+    for old in scene_sources {
+        let path = canonical(&root.join(old))?;
+        if !path.starts_with(&canonical_root) {
+            return Err(ProjectMigrationError::Manifest(format!(
+                "场景源文件指向项目外：{old}"
+            )));
+        }
+        if let Some(first) = sources.get(&path) {
+            // Windows 下目录枚举可能给出同一文件的实际拼写。保留先登记的显式路径。
+            if !listed.contains(old) {
+                continue;
+            }
+            return Err(ProjectMigrationError::Manifest(format!(
+                "{first} 与 {old} 指向同一个源文件"
+            )));
+        }
+        sources.insert(path, old);
+        let world = scene_output(old, &scenes_dir)?;
+        scenes.push(WorldPlan::read(root, old, world.clone())?);
+        files.push(SceneFile {
+            scene: old.clone(),
+            world,
+        });
+    }
+    let catalog = SceneCatalog {
+        entry_scene: project.entry_scene.clone(),
+        build_order,
+        files,
+    };
+    Ok((catalog, scenes))
 }
 
 fn scene_output(old: &str, scenes_dir: &str) -> Result<String, ProjectMigrationError> {

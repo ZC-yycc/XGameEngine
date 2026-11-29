@@ -53,8 +53,12 @@ fn project_and_cooked_filter_a_pair_when_either_side_blocks_it() {
         fs::write(
             source.join("project.xgc"),
             format!(
-                r#"(format_version: 2, next_entity_id: {next_entity_id}, name: "Groups", entry_scene: "scenes/entry.json",
-                    scenes: ["scenes/entry.json"],
+                r#"(format_version: 3, next_entity_id: {next_entity_id}, name: "Groups",
+                    scene_catalog: (
+                        entry_scene: "scenes/entry.json",
+                        build_order: [],
+                        files: [(scene: "scenes/entry.json", world: "scenes/entry.json")],
+                    ),
                     content: (models: "Resources", textures: "Resources", audio: "Resources",
                               prefabs: "Prefabs", scripts: "Scripts"),
                     layers: (names: {{31: "Platform"}}, masks: {masks}))"#

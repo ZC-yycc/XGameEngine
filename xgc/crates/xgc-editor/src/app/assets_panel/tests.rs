@@ -33,8 +33,10 @@ impl Project {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
                 next_entity_id: 1,
                 name: "assets".into(),
-                entry_scene: "main.json".into(),
-                scenes: vec!["main.json".into()],
+                scene_catalog: xgc_store::SceneCatalog::from_world_paths(
+                    "main.json",
+                    ["main.json"],
+                ),
                 content: ProjectContent {
                     models: "./Assets//".into(),
                     textures: "Assets/nested".into(),

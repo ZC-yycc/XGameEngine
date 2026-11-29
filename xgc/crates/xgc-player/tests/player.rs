@@ -177,11 +177,20 @@ fn selects_a_named_scene_from_the_project_manifest() {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
             next_entity_id: extra.next_entity_id().raw(),
             name: "demo".to_string(),
-            entry_scene: "scenes/main.json".to_string(),
-            scenes: vec![
-                "scenes/main.json".to_string(),
-                "scenes/extra.json".to_string(),
-            ],
+            scene_catalog: xgc_store::SceneCatalog {
+                entry_scene: "Scenes/Main.ron".into(),
+                build_order: vec!["Scenes/Extra.ron".into()],
+                files: vec![
+                    xgc_store::SceneFile {
+                        scene: "Scenes/Main.ron".into(),
+                        world: "scenes/main.json".into(),
+                    },
+                    xgc_store::SceneFile {
+                        scene: "Scenes/Extra.ron".into(),
+                        world: "scenes/extra.json".into(),
+                    },
+                ],
+            },
             content: ProjectContent {
                 models: "Resources".to_string(),
                 textures: "Resources".to_string(),
@@ -211,6 +220,8 @@ fn selects_a_named_scene_from_the_project_manifest() {
 
     let exact = xgc_player::run_cooked_scene(&dir, 3, Some("scenes/extra.json")).unwrap();
     assert_eq!(exact.entities, 2);
+    let logical = xgc_player::run_cooked_scene(&dir, 3, Some(r" Scenes\Extra.ron ")).unwrap();
+    assert_eq!(logical, exact);
     let from_manifest = xgc_player::run_cooked(&dir.join("project.xgc"), 3).unwrap();
     assert_eq!(from_manifest, stats, "脚本和资源应从项目根加载");
 

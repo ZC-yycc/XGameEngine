@@ -49,8 +49,10 @@ impl Fixture {
                 format_version: PROJECT_FORMAT_VERSION,
                 next_entity_id: 100,
                 name: "Prefab Apply".into(),
-                entry_scene: FIRST.into(),
-                scenes: scenes.iter().map(|scene| (*scene).into()).collect(),
+                scene_catalog: xgc_base::scene_catalog::SceneCatalog::from_world_paths(
+                    FIRST,
+                    scenes.iter().copied(),
+                ),
                 content: ProjectContent {
                     models: "models".into(),
                     textures: "textures".into(),
@@ -107,7 +109,7 @@ fn guard<'a>(scene: &'a str, path: &'a Path, original: &'a [u8]) -> PrefabSceneC
 fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes() {
     let fixture = Fixture::new(&[FIRST]);
     let mut manifest = fixture.session.manifest().clone();
-    manifest.scenes.push(SECOND.into());
+    manifest.scene_catalog = xgc_store::SceneCatalog::from_world_paths(FIRST, [FIRST, SECOND]);
     save_project(&fixture.root.join("project.xgc"), &manifest).unwrap();
     let first = fixture.root.join(FIRST).canonicalize().unwrap();
     let second = fixture.root.join(SECOND).canonicalize().unwrap();

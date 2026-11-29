@@ -238,8 +238,22 @@ pub fn read_old_render(
 
 /// 检查一个旧工程目录。只读；不创建 / 不修改任何文件。
 pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheckError> {
-    let project = read_old_project(root)?;
+    check_project(root, &read_old_project(root)?, false).map(|(report, _)| report)
+}
 
+/// 迁移对所有将登记的场景做同样的检查，并返回入口、发布清单和目录的首见顺序。
+pub(crate) fn check_project_for_migration(
+    root: &Path,
+    project: &OldProject,
+) -> Result<(ProjectCheckReport, Vec<String>), ProjectCheckError> {
+    check_project(root, project, true)
+}
+
+fn check_project(
+    root: &Path,
+    project: &OldProject,
+    include_unlisted: bool,
+) -> Result<(ProjectCheckReport, Vec<String>), ProjectCheckError> {
     let mut report = ProjectCheckReport {
         name: project.name.clone(),
         ..ProjectCheckReport::default()
@@ -251,7 +265,7 @@ pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheck
         ));
     }
 
-    let content = project.content;
+    let content = &project.content;
     let scenes_dir = normalize_into(&mut report, &content.scenes_dir, "content.scenes_dir");
     let prefabs_dir = normalize_into(&mut report, &content.prefabs_dir, "content.prefabs_dir");
     for dir in [
@@ -295,7 +309,7 @@ pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheck
         report.problems.push(format!("[asset.meta] {issue}"));
     }
 
-    let on_disk = scene_files(root, scenes_dir.as_deref(), &mut report);
+    let on_disk = scene_files(root, scenes_dir.as_deref(), include_unlisted, &mut report);
     let mut build = Vec::new();
     let mut seen_build = HashSet::new();
     for raw in &project.build.scenes {
@@ -317,13 +331,19 @@ pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheck
         build.push(rel);
     }
 
-    let mut scenes_to_check = vec![(entry.clone(), entry_text, entry_scene)];
-    for rel in &build {
-        if rel == &entry || scenes_to_check.iter().any(|(checked, _, _)| checked == rel) {
+    let mut seen = HashSet::from([entry.as_str()]);
+    let supplemental = if include_unlisted {
+        on_disk.as_slice()
+    } else {
+        &[]
+    };
+    let mut scenes_to_check = vec![(entry.as_str(), entry_text, entry_scene)];
+    for rel in build.iter().chain(supplemental) {
+        if !seen.insert(rel.as_str()) {
             continue;
         }
         match read_scene(root, rel) {
-            Ok((text, scene)) => scenes_to_check.push((rel.clone(), text, scene)),
+            Ok((text, scene)) => scenes_to_check.push((rel.as_str(), text, scene)),
             Err(problem) => report.problems.push(problem),
         }
     }
@@ -331,20 +351,22 @@ pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheck
     let mut prefab_cache: BTreeMap<PathBuf, Result<HashSet<u64>, String>> = BTreeMap::new();
     let mut script_paths = BTreeSet::new();
     let mut rust_components = 0usize;
-    for (rel, scene_text, scene) in &scenes_to_check {
+    let mut sources = Vec::with_capacity(scenes_to_check.len());
+    for (rel, scene_text, scene) in scenes_to_check {
         report.scenes += 1;
         check_scene(
             &mut report,
             root,
             rel,
-            scene_text,
-            scene,
+            &scene_text,
+            &scene,
             &catalog,
             &search_paths,
             &mut prefab_cache,
             &mut script_paths,
             &mut rust_components,
         );
+        sources.push(rel.to_owned());
     }
     report.scripts = script_paths.len();
     if rust_components > 0 {
@@ -379,7 +401,7 @@ pub fn check_old_project(root: &Path) -> Result<ProjectCheckReport, ProjectCheck
                 .push(format!("[content.prefabs_dir] 读不了 {prefabs_dir}：{err}")),
         }
     }
-    Ok(report)
+    Ok((report, sources))
 }
 
 /// 读一个场景；失败返回带 `[scene.*]` 码的问题行，而不是中断整个检查。

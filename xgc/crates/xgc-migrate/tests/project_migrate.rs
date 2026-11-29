@@ -12,6 +12,8 @@ use xgc_store::{load_project, load_world};
 mod layers;
 #[path = "project_migrate/render.rs"]
 mod render;
+#[path = "project_migrate/scene_catalog.rs"]
+mod scene_catalog;
 #[path = "project_migrate/scripts.rs"]
 mod scripts;
 #[path = "project_migrate/search_paths.rs"]
@@ -32,11 +34,11 @@ fn entity(id: u64) -> String {
 fn project(entry: &str, build: &[&str]) -> String {
     let scenes = build
         .iter()
-        .map(|scene| format!("\"{scene}\""))
+        .map(|scene| format!("{scene:?}"))
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "(\n    format_version: 1,\n    name: \"Fixture\",\n    entry_scene: \"{entry}\",\n    \
+        "(\n    format_version: 1,\n    name: \"Fixture\",\n    entry_scene: {entry:?},\n    \
          content: (scenes_dir: \"Scenes\", models_dir: \"Resources\", textures_dir: \"Resources\", \
          audio_dir: \"Resources\", shaders_dir: \"Shaders\", prefabs_dir: \"Prefabs\", \
          scripts_dir: \"Scripts\", search_paths: []),\n    build: (scenes: [{scenes}]),\n)\n"
@@ -208,8 +210,29 @@ fn migrates_listed_scenes_and_content() {
 
     let manifest = load_project(&out.join("project.xgc")).unwrap();
     assert_eq!(manifest.name, "Fixture");
-    assert_eq!(manifest.entry_scene, "scenes/a.json");
-    assert_eq!(manifest.scenes, vec!["scenes/a.json", "scenes/b.json"]);
+    assert_eq!(manifest.scene_catalog.entry_scene, "Scenes/a.ron");
+    assert_eq!(
+        manifest.scene_catalog.build_order,
+        ["Scenes/a.ron", "Scenes/b.ron"]
+    );
+    assert_eq!(
+        manifest
+            .scene_catalog
+            .find_scene("Scenes/a.ron")
+            .unwrap()
+            .unwrap()
+            .world,
+        "scenes/a.json"
+    );
+    assert_eq!(
+        manifest
+            .scene_catalog
+            .find_scene("Scenes/b.ron")
+            .unwrap()
+            .unwrap()
+            .world,
+        "scenes/b.json"
+    );
     assert_eq!(manifest.content.models, "Resources");
     assert_eq!(manifest.content.prefabs, "Prefabs");
     assert_eq!(manifest.input.as_deref(), Some("input.ron"));
@@ -377,30 +400,6 @@ fn refuses_a_project_with_check_problems() {
 }
 
 #[test]
-fn prepends_entry_when_build_omits_it() {
-    let root = setup(
-        "entry",
-        &project("Scenes/a.ron", &["Scenes/b.ron"]),
-        &[
-            ("Scenes/a.ron", &scene(&entity(1))),
-            ("Scenes/b.ron", &scene(&entity(2))),
-        ],
-    );
-    let out = std::env::temp_dir().join(format!(
-        "xgc-project-migrate-entry-out-{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&out);
-    let report = migrate_old_project(&root, &out, false).unwrap();
-    assert_eq!(report.scenes, 2);
-    let manifest = load_project(&out.join("project.xgc")).unwrap();
-    assert_eq!(manifest.scenes, vec!["scenes/a.json", "scenes/b.json"]);
-    assert_eq!(manifest.entry_scene, "scenes/a.json");
-    let _ = fs::remove_dir_all(&root);
-    let _ = fs::remove_dir_all(&out);
-}
-
-#[test]
 fn keeps_old_project_bytes_untouched() {
     let (root, out) = standard_project("untouched");
     let project_before = fs::read(root.join("project.ron")).unwrap();
@@ -441,8 +440,8 @@ fn remaps_reused_scene_ids_and_records_file_scoped_references() {
     assert_eq!(report.entities, dry.entities);
     let session = xgc_store::ProjectSession::open(&out).unwrap();
     assert_eq!(
-        session.manifest().scenes,
-        ["scenes/b.json", "scenes/a.json"]
+        session.manifest().scene_catalog.build_order,
+        ["Scenes/b.ron", "Scenes/a.ron"]
     );
     let a_data = session.load_scene("scenes/a.json").unwrap();
     let b_data = session.load_entry().unwrap();
@@ -572,8 +571,12 @@ fn nested_scene_keeps_subdirectory() {
     let _ = fs::remove_dir_all(&out);
     migrate_old_project(&root, &out, false).unwrap();
     assert!(out.join("scenes/Levels/a.json").is_file());
-    let manifest = load_project(&out.join("project.xgc")).unwrap();
-    assert_eq!(manifest.entry_scene, "scenes/Levels/a.json");
+    let session = xgc_store::ProjectSession::open(&out).unwrap();
+    assert_eq!(session.entry_scene(), "scenes/Levels/a.json");
+    assert_eq!(
+        session.manifest().scene_catalog.entry_scene,
+        "Scenes/Levels/a.ron"
+    );
     let _ = fs::remove_dir_all(&root);
     let _ = fs::remove_dir_all(&out);
 }

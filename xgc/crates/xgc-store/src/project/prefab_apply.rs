@@ -138,10 +138,11 @@ impl ProjectSession {
         }
         if changes_ids {
             let registered = manifest
-                .scenes
+                .scene_catalog
+                .files
                 .iter()
-                .map(|name| manifest.normalized("scenes", name))
-                .collect::<Result<BTreeSet<_>>>()?;
+                .map(|file| file.world.clone())
+                .collect::<BTreeSet<_>>();
             if names != registered {
                 return Err(StoreError::Format(
                     "结构性 Apply 必须校验 project.xgc 中所有登记场景；请重新打开项目".into(),

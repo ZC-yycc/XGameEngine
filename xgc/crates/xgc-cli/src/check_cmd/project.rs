@@ -46,7 +46,7 @@ pub(crate) fn check_session_with_prefab_bytes(
         .map_err(|err| err.to_string())?;
     let entry = project.entry_scene();
     let (entry_path, entry_data) =
-        load_scene(project, &root, entry).map_err(|err| format!("入口场景 {entry}：{err}"))?;
+        load_scene(project, entry).map_err(|err| format!("入口场景 {entry}：{err}"))?;
 
     let mut report = ProjectCheckReport {
         name: manifest.name.clone(),
@@ -86,12 +86,11 @@ pub(crate) fn check_session_with_prefab_bytes(
     }
     audit.scene(entry, &entry_data);
     let mut scenes = BTreeSet::from([entry_path]);
-    let entry_key = normalize_project_relative(entry).ok();
-    for scene in &manifest.scenes {
-        if normalize_project_relative(scene).ok() == entry_key {
+    for scene in manifest.scene_catalog.files.iter().map(|file| &file.world) {
+        if scene == entry {
             continue;
         }
-        match load_scene(project, &audit.root, scene) {
+        match load_scene(project, scene) {
             Ok((path, data)) => {
                 if scenes.insert(path) {
                     audit.scene(scene, &data);
@@ -128,12 +127,8 @@ pub(crate) fn check_session_with_prefab_bytes(
     })
 }
 
-fn load_scene(
-    project: &ProjectSession,
-    root: &Path,
-    scene: &str,
-) -> Result<(PathBuf, WorldData), StoreError> {
-    let path = checked_file(root, &project.scene_path(scene)?)?;
+fn load_scene(project: &ProjectSession, scene: &str) -> Result<(PathBuf, WorldData), StoreError> {
+    let path = project.canonical_scene_path(scene)?;
     let data = load_world(&path)?;
     Ok((path, data))
 }

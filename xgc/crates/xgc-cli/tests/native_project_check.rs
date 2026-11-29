@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 use xgc_reflect::{Component, Value};
 use xgc_store::{
     save_prefab, save_project, save_world, PrefabDefinition, ProjectContent, ProjectManifest,
@@ -12,6 +13,9 @@ use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, 
 
 #[path = "native_project_check/variants.rs"]
 mod variants;
+
+const MAIN_WORLD: &str = "scenes/main.json";
+const OTHER_WORLD: &str = "scenes/other.json";
 
 #[test]
 fn pack_uses_schema_to_find_model_references() {
@@ -216,7 +220,7 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
 fn check_and_script_runtime_use_the_same_ordered_search_roots() {
     let root = Temp::new("search-order");
     let mut project = manifest(&root.0);
-    project.scenes.truncate(1);
+    project.scene_catalog.files.truncate(1);
     project.input = None;
     project.search_paths = vec!["First".into(), "Second".into()];
     save_project(&root.0.join("project.xgc"), &project).unwrap();
@@ -241,7 +245,7 @@ fn check_and_script_runtime_use_the_same_ordered_search_roots() {
         },
     ));
     let entity = world.entity(key).unwrap();
-    let scene = root.0.join(&project.entry_scene);
+    let scene = root.0.join(MAIN_WORLD);
     save_world(&scene, &world.world_data()).unwrap();
     let result = root.0.join("result.json");
     let verify = |expected_x| {
@@ -281,7 +285,7 @@ fn check_and_script_runtime_use_the_same_ordered_search_roots() {
 fn checks_models_at_lod_field_paths() {
     let root = Temp::new("lod-models");
     let mut manifest = manifest(&root.0);
-    manifest.scenes.truncate(1);
+    manifest.scene_catalog.files.truncate(1);
     manifest.input = None;
     save_project(&root.0.join("project.xgc"), &manifest).unwrap();
 
@@ -290,7 +294,7 @@ fn checks_models_at_lod_field_paths() {
     let mut data = scene.world_data();
     data.entities[0].components[0].fields[0].1 =
         lod_levels(&["builtin://cube", "guid://aabbccdd", "Resources/missing.glb"]);
-    save_world(&root.0.join(&manifest.entry_scene), &data).unwrap();
+    save_world(&root.0.join(MAIN_WORLD), &data).unwrap();
     let text = String::from_utf8(check(&root.0, 2).stdout).unwrap();
     assert!(text.contains("levels[1].model guid://aabbccdd"), "{text}");
     assert!(
@@ -357,8 +361,20 @@ fn manifest(root: &Path) -> ProjectManifest {
         format_version: xgc_store::PROJECT_FORMAT_VERSION,
         next_entity_id: 1_000,
         name: "Fixture".into(),
-        entry_scene: "scenes/main.json".into(),
-        scenes: vec!["scenes/main.json".into(), "scenes/other.json".into()],
+        scene_catalog: SceneCatalog {
+            entry_scene: "Levels/start.ron".into(),
+            build_order: Vec::new(),
+            files: vec![
+                SceneFile {
+                    scene: "Levels/start.ron".into(),
+                    world: MAIN_WORLD.into(),
+                },
+                SceneFile {
+                    scene: "Levels/side.ron".into(),
+                    world: OTHER_WORLD.into(),
+                },
+            ],
+        },
         content: ProjectContent {
             models: "Resources".into(),
             textures: "Resources".into(),
@@ -425,7 +441,7 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 #[test]
 fn reports_bad_children_assets_and_input_as_project_problems() {
     let root = Temp::new("problems");
-    let manifest = manifest(&root.0);
+    manifest(&root.0);
     // GUID 已登记但文件丢失时，不能把资产目录命中当作引用有效。
     fs::write(root.0.join("missing.glb.meta"), "(guid: \"aabbccdd\")").unwrap();
     let mut scene = World::new();
@@ -445,7 +461,7 @@ fn reports_bad_children_assets_and_input_as_project_problems() {
             root: true,
         },
     ));
-    save_world(&root.0.join(&manifest.entry_scene), &scene.world_data()).unwrap();
+    save_world(&root.0.join(MAIN_WORLD), &scene.world_data()).unwrap();
     let mut prefab = World::new();
     prefab.spawn((MeshRenderer {
         model: "Resources/missing.glb".into(),
@@ -461,7 +477,7 @@ fn reports_bad_children_assets_and_input_as_project_problems() {
     let output = check(&root.0, 2);
     let text = String::from_utf8(output.stdout).unwrap();
     for expected in [
-        "[scene.missing]",
+        "[scene.missing] scenes/other.json",
         "[scene.parent_missing]",
         "[asset.missing]",
         "guid://aabbccdd",
@@ -474,13 +490,22 @@ fn reports_bad_children_assets_and_input_as_project_problems() {
     ] {
         assert!(text.contains(expected), "缺少诊断 {expected}\n{text}");
     }
+
+    // 物理登记存在但不能作为世界读取时，仍应报告读取失败。
+    fs::create_dir(root.0.join(OTHER_WORLD)).unwrap();
+    let text = String::from_utf8(check(&root.0, 2).stdout).unwrap();
+    assert!(text.contains("[scene.read] scenes/other.json"), "{text}");
+    assert!(
+        !text.contains("[scene.missing] scenes/other.json"),
+        "{text}"
+    );
 }
 
 #[test]
 fn checks_each_referenced_lua_file_once_without_running_it() {
     let root = Temp::new("lua-syntax");
     let mut manifest = manifest(&root.0);
-    manifest.scenes.truncate(1);
+    manifest.scene_catalog.files.truncate(1);
     manifest.input = None;
     save_project(&root.0.join("project.xgc"), &manifest).unwrap();
     fs::create_dir(root.0.join("Scripts")).unwrap();
@@ -499,7 +524,7 @@ fn checks_each_referenced_lua_file_once_without_running_it() {
             .map(str::to_owned)
             .to_vec(),
     },));
-    save_world(&root.0.join(&manifest.entry_scene), &scene.world_data()).unwrap();
+    save_world(&root.0.join(MAIN_WORLD), &scene.world_data()).unwrap();
 
     let before = snapshot(&root.0);
     let text = String::from_utf8(check(&root.0, 2).stdout).unwrap();
@@ -524,7 +549,7 @@ fn checks_each_referenced_lua_file_once_without_running_it() {
 #[test]
 fn entry_read_failure_is_fatal_and_manifest_selection_does_not_fall_back() {
     let root = Temp::new("bad-entry");
-    let manifest = manifest(&root.0);
+    manifest(&root.0);
     fs::write(
         root.0.join("project.ron"),
         "(format_version:1,name:\"old\",entry_scene:\"old.ron\")",
@@ -536,7 +561,7 @@ fn entry_read_failure_is_fatal_and_manifest_selection_does_not_fall_back() {
     )
     .unwrap();
     let output = check(&root.0, 1);
-    assert!(String::from_utf8_lossy(&output.stderr).contains(&manifest.entry_scene));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(MAIN_WORLD));
     fs::write(root.0.join("project.xgc"), "bad manifest").unwrap();
     let output = check(&root.0, 1);
     assert!(String::from_utf8_lossy(&output.stderr).contains("project.xgc"));
@@ -546,7 +571,7 @@ fn entry_read_failure_is_fatal_and_manifest_selection_does_not_fall_back() {
 fn validates_native_world_schema_after_loading() {
     let root = Temp::new("invalid-world");
     let mut manifest = manifest(&root.0);
-    manifest.scenes.truncate(1);
+    manifest.scene_catalog.files.truncate(1);
     manifest.input = None;
     save_project(&root.0.join("project.xgc"), &manifest).unwrap();
     let mut scene = World::new();
@@ -558,7 +583,7 @@ fn validates_native_world_schema_after_loading() {
         .find(|item| item.component == Script::ID)
         .unwrap();
     script.fields.push(("bad_field".into(), Value::Bool(true)));
-    save_world(&root.0.join(&manifest.entry_scene), &data).unwrap();
+    save_world(&root.0.join(MAIN_WORLD), &data).unwrap();
     let output = check(&root.0, 2);
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("bad_field"), "{text}");
@@ -578,8 +603,8 @@ fn reports_cross_file_ids_and_cycles_without_rewriting_worlds() {
         entity: xgc_base::EntityId::from_raw(1),
     },));
     let data = world.world_data();
-    for scene in &manifest.scenes {
-        save_world(&root.0.join(scene), &data).unwrap();
+    for file in &manifest.scene_catalog.files {
+        save_world(&root.0.join(&file.world), &data).unwrap();
     }
     let before = snapshot(&root.0);
     let output = check(&root.0, 2);

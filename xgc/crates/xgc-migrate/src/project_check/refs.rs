@@ -134,18 +134,45 @@ pub(super) fn normalize_into(
     }
 }
 
-/// 扫 `Scenes/` 下的场景文件（`.ron`，不含 `.prefab.ron`），返回项目相对路径。
+/// 递归枚举 `scenes_dir` 中的普通场景；旧体检仍把未列入发布清单的文件作为提示。
 pub(super) fn scene_files(
     root: &Path,
     scenes_dir: Option<&str>,
+    for_migration: bool,
     report: &mut ProjectCheckReport,
 ) -> Vec<String> {
     let Some(dir) = scenes_dir else {
         return Vec::new();
     };
     let absolute = root.join(dir);
-    let entries = match fs::read_dir(&absolute) {
-        Ok(entries) => entries,
+    if for_migration {
+        // 枚举器跳过扫描中的链接，起始目录同样必须留在项目内。
+        match fs::canonicalize(root)
+            .and_then(|root| fs::canonicalize(&absolute).map(|path| path.starts_with(root)))
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                report
+                    .problems
+                    .push(format!("[content.scenes_dir] 场景目录指向项目外：{dir}"));
+                return Vec::new();
+            }
+            Err(err) => {
+                report.problems.push(format!(
+                    "[content.scenes_dir] 读不了 {}：{err}",
+                    absolute.display()
+                ));
+                return Vec::new();
+            }
+        }
+    }
+    let files = match xgc_asset::find_files(&absolute, |path| {
+        path.file_name().is_some_and(|name| {
+            let name = name.to_string_lossy();
+            name.ends_with(".ron") && !name.ends_with(".prefab.ron")
+        })
+    }) {
+        Ok(files) => files,
         Err(err) => {
             report.problems.push(format!(
                 "[content.scenes_dir] 读不了 {}：{err}",
@@ -155,19 +182,41 @@ pub(super) fn scene_files(
         }
     };
     let mut scenes = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
+    for file in files {
+        let relative = file
+            .strip_prefix(&absolute)
+            .expect("场景文件来自同一扫描根");
+        let Some(relative) = relative.to_str() else {
+            if for_migration {
+                report.problems.push(format!(
+                    "[scene.path] 场景路径不是有效 UTF-8：{}",
+                    file.display()
+                ));
+            }
             continue;
+        };
+        let raw = format!("{dir}/{}", relative.replace(std::path::MAIN_SEPARATOR, "/"));
+        if for_migration {
+            match normalize_project_relative(&raw) {
+                Ok(normalized) if normalized == raw => {}
+                Ok(_) => {
+                    report
+                        .problems
+                        .push(format!("[scene.path] 无法按原名登记场景：{raw}"));
+                    continue;
+                }
+                Err(defect) => {
+                    report.problems.push(format!(
+                        "[scene.path] 路径不合法（{}）：{raw}",
+                        defect.ascii()
+                    ));
+                    continue;
+                }
+            }
         }
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if !name.ends_with(".ron") || name.ends_with(".prefab.ron") {
-            continue;
-        }
-        scenes.push(format!("{dir}/{name}"));
+        scenes.push(raw);
     }
-    scenes.sort();
+    scenes.sort_unstable();
     scenes
 }
 

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
 use xgc_base::path::normalize_project_relative;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
+use xgc_base::scene_catalog::SceneCatalog;
 use xgc_base::EntityId;
 
 use crate::{
@@ -28,21 +29,19 @@ pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
 
 /// 清单格式版本；新增必填字段必须同时上调。
-pub const PROJECT_FORMAT_VERSION: u32 = 2;
+pub const PROJECT_FORMAT_VERSION: u32 = 3;
 const PROJECT_FILE: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
 const PROJECT_CONFLICT: &str = "项目清单已被外部修改；请重新打开项目";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProjectManifest {
     pub format_version: u32,
     /// 已承诺的项目 ID 区间的上界，`u64::MAX` 表示耗尽。
     pub next_entity_id: u64,
     pub name: String,
-    /// 启动场景；必须出现在 `scenes` 里。
-    pub entry_scene: String,
-    /// 关卡顺序（下标 0 起），也是构建清单。
-    pub scenes: Vec<String>,
+    pub scene_catalog: SceneCatalog,
     pub content: ProjectContent,
     #[serde(default)]
     pub search_paths: Vec<String>,
@@ -73,12 +72,7 @@ impl ProjectManifest {
     /// 读盘后 / 写盘前的唯一校验点。清单不自洽时宁可拒载，也不让宿主
     /// 带着半份路径去猜。
     pub fn validate(&self) -> Result<()> {
-        if self.format_version != PROJECT_FORMAT_VERSION {
-            return Err(StoreError::Format(format!(
-                "project.xgc 版本 {} 不受支持（当前 {PROJECT_FORMAT_VERSION}）",
-                self.format_version
-            )));
-        }
+        validate_version(self.format_version)?;
         if self.next_entity_id == 0 {
             return Err(StoreError::Format(
                 "project.xgc 的 next_entity_id 必须至少为 1".into(),
@@ -87,24 +81,9 @@ impl ProjectManifest {
         if self.name.trim().is_empty() {
             return Err(StoreError::Format("project.xgc 的 name 不能为空".into()));
         }
-        let entry = self.normalized("entry_scene", &self.entry_scene)?;
-        if self.scenes.is_empty() {
-            return Err(StoreError::Format("project.xgc 的 scenes 不能为空".into()));
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for scene in &self.scenes {
-            let scene = self.normalized("scenes", scene)?;
-            if !seen.insert(scene.clone()) {
-                return Err(StoreError::Format(format!(
-                    "project.xgc 重复登记场景：{scene}"
-                )));
-            }
-        }
-        if !seen.contains(&entry) {
-            return Err(StoreError::Format(format!(
-                "project.xgc 的 entry_scene 不在 scenes 里：{entry}"
-            )));
-        }
+        self.scene_catalog
+            .validate()
+            .map_err(|err| StoreError::Format(format!("project.xgc 的 scene_catalog：{err}")))?;
         self.normalized("content.models", &self.content.models)?;
         self.normalized("content.textures", &self.content.textures)?;
         self.normalized("content.audio", &self.content.audio)?;
@@ -158,9 +137,30 @@ pub fn load_project(path: &Path) -> Result<ProjectManifest> {
     decode_manifest(&fs::read(path)?)
 }
 
+fn validate_version(format_version: u32) -> Result<()> {
+    if format_version == PROJECT_FORMAT_VERSION {
+        return Ok(());
+    }
+    Err(StoreError::Format(format!(
+        "project.xgc 版本 {format_version} 不受支持（当前 {PROJECT_FORMAT_VERSION}）"
+    )))
+}
+
 fn decode_manifest(bytes: &[u8]) -> Result<ProjectManifest> {
-    let manifest: ProjectManifest = ron::de::from_bytes(bytes)
-        .map_err(|err| StoreError::Format(format!("project.xgc 解析失败：{err}")))?;
+    let manifest: ProjectManifest = match ron::de::from_bytes(bytes) {
+        Ok(manifest) => manifest,
+        Err(err) => {
+            // 只在解析失败时区分版本错误与当前清单破损，不尝试载入旧清单。
+            #[derive(Deserialize)]
+            struct Header {
+                format_version: u32,
+            }
+            if let Ok(header) = ron::de::from_bytes::<Header>(bytes) {
+                validate_version(header.format_version)?;
+            }
+            return Err(StoreError::Format(format!("project.xgc 解析失败：{err}")));
+        }
+    };
     manifest.validate()?;
     Ok(manifest)
 }
@@ -322,14 +322,14 @@ impl ProjectSession {
                 Err(err) => return Err(err.into()),
             }
             let session = Self::open(&manifest)?;
-            for scene in &session.manifest.scenes {
-                let declared = session.scene_path(scene)?;
+            for file in &session.manifest.scene_catalog.files {
+                let declared = session.root.join(&file.world);
                 let resolved = resolved_location(&declared)?;
                 if same_location(&declared, &requested) || same_location(&resolved, &target) {
                     if !resolved.starts_with(project_parent(&session.manifest_path)) {
                         return Err(StoreError::Format("场景必须位于项目根目录内".into()));
                     }
-                    let scene = scene.clone();
+                    let scene = file.world.clone();
                     return Ok(Some((session, scene)));
                 }
             }
@@ -345,8 +345,14 @@ impl ProjectSession {
         &self.manifest
     }
 
+    /// 编辑和播放器的选场入口使用登记的物理世界路径。
     pub fn entry_scene(&self) -> &str {
-        &self.manifest.entry_scene
+        let catalog = &self.manifest.scene_catalog;
+        &catalog
+            .find_scene(&catalog.entry_scene)
+            .expect("项目入口路径已经校验")
+            .expect("项目入口已经登记")
+            .world
     }
 
     /// 文件经规范化和实际路径校验后才交给宿主，确保目录链接不会把输入读到项目之外。
@@ -365,27 +371,16 @@ impl ProjectSession {
         Ok(Some(path))
     }
 
-    /// 场景路径一律由清单的相对路径拼根目录；未登记的场景直接拒绝，
-    /// 避免拼出项目外路径。
+    /// 保留词法路径供作者会话定位被删除或尚未生成的场景。
     pub fn scene_path(&self, scene: &str) -> Result<PathBuf> {
-        let scene = normalize_project_relative(scene)
-            .map_err(|defect| StoreError::Format(format!("场景路径不合法（{scene}）：{defect}")))?;
-        let registered = self.manifest.scenes.iter().any(|known| {
-            normalize_project_relative(known)
-                .map(|known| known == scene)
-                .unwrap_or(false)
-        });
-        if !registered {
-            return Err(StoreError::Format(format!(
-                "场景没有登记在 project.xgc 里：{scene}"
-            )));
-        }
-        Ok(self.root.join(scene))
+        let world = registered_world(&self.manifest, scene)?
+            .ok_or_else(|| StoreError::Format(format!("场景没有登记在 project.xgc 里：{scene}")))?;
+        Ok(self.root.join(world))
     }
 
-    /// 作者会话同时保存解析后的路径与磁盘原文，避免链接改指后写到另一关。
+    /// 实际读写前校验文件位置，目录链接不能将场景引出项目根。
     pub fn canonical_scene_path(&self, scene: &str) -> Result<PathBuf> {
-        self.canonical_registered_scene(&self.manifest, scene)
+        self.canonical_scene_file(&self.scene_path(scene)?)
     }
 
     /// 删除文件或解除登记后，对原路径的请求仍属于原作者会话。
@@ -419,14 +414,14 @@ impl ProjectSession {
         manifest: &ProjectManifest,
         scene: &str,
     ) -> Result<PathBuf> {
-        let normalized = manifest.normalized("scenes", scene)?;
-        if !manifest.scenes.iter().any(|registered| {
-            normalize_project_relative(registered).is_ok_and(|known| known == normalized)
-        }) {
-            return Err(StoreError::Format("场景登记已变；请重新打开项目".into()));
-        }
+        let world = registered_world(manifest, scene)?
+            .ok_or_else(|| StoreError::Format("场景登记已变；请重新打开项目".into()))?;
+        self.canonical_scene_file(&self.root.join(world))
+    }
+
+    fn canonical_scene_file(&self, path: &Path) -> Result<PathBuf> {
         let root = project_parent(&self.manifest_path);
-        let path = root.join(normalized).canonicalize()?;
+        let path = path.canonicalize()?;
         if !path.starts_with(root) || !path.is_file() {
             return Err(StoreError::Format("场景必须是项目根目录内的文件".into()));
         }
@@ -460,12 +455,21 @@ impl ProjectSession {
     }
 
     pub fn load_scene(&self, scene: &str) -> Result<WorldData> {
-        load_world(&self.scene_path(scene)?)
+        load_world(&self.canonical_scene_path(scene)?)
     }
 
     pub fn load_entry(&self) -> Result<WorldData> {
-        self.load_scene(&self.manifest.entry_scene)
+        self.load_scene(self.entry_scene())
     }
+}
+
+fn registered_world<'a>(manifest: &'a ProjectManifest, scene: &str) -> Result<Option<&'a str>> {
+    let world = normalize_project_relative(scene)
+        .map_err(|defect| StoreError::Format(format!("场景路径不合法（{scene}）：{defect}")))?;
+    Ok(manifest
+        .scene_catalog
+        .find_world(&world)
+        .map(|file| file.world.as_str()))
 }
 
 fn check_reserved_ids(data: &WorldData, manifest: &ProjectManifest, kind: &str) -> Result<()> {

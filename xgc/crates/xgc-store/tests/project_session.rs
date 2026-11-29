@@ -3,7 +3,7 @@
 use xgc_base::EntityId;
 use xgc_store::{
     load_project, save_project, save_world, ProjectContent, ProjectManifest, ProjectSession,
-    PROJECT_FORMAT_VERSION,
+    SceneCatalog, SceneFile, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{Name, Transform, World};
 
@@ -25,8 +25,7 @@ fn manifest() -> ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
         next_entity_id: 2,
         name: "demo".to_string(),
-        entry_scene: "scenes/main.json".to_string(),
-        scenes: vec!["scenes/main.json".to_string()],
+        scene_catalog: SceneCatalog::from_world_paths("scenes/main.json", ["scenes/main.json"]),
         content: ProjectContent {
             models: "Resources".to_string(),
             textures: "Resources".to_string(),
@@ -73,22 +72,21 @@ fn authoring_load_checks_the_latest_scene_registration() {
     let dir = temp("authoring-registration");
     let path = dir.join("project.xgc");
     let mut project = manifest();
-    let main = project.entry_scene.clone();
+    let main = "scenes/main.json";
     let other = "scenes/other.json";
-    project.scenes.push(other.into());
+    project.scene_catalog = SceneCatalog::from_world_paths(main, [main, other]);
     save_project(&path, &project).unwrap();
     let world = World::new().world_data();
-    save_world(&dir.join(&main), &world).unwrap();
+    save_world(&dir.join(main), &world).unwrap();
     save_world(&dir.join(other), &world).unwrap();
     let session = ProjectSession::open(&dir).unwrap();
-    let (_, _, original) = session.load_scene_for_authoring(&main).unwrap();
+    let (_, _, original) = session.load_scene_for_authoring(main).unwrap();
 
-    project.entry_scene = other.into();
-    project.scenes = vec![other.into()];
+    project.scene_catalog = SceneCatalog::from_world_paths(other, [other]);
     save_project(&path, &project).unwrap();
-    let error = session.load_scene_for_authoring(&main).unwrap_err();
+    let error = session.load_scene_for_authoring(main).unwrap_err();
     assert!(error.to_string().contains("场景登记已变"), "{error}");
-    assert_eq!(std::fs::read(dir.join(&main)).unwrap(), original);
+    assert_eq!(std::fs::read(dir.join(main)).unwrap(), original);
     assert_eq!(session.load_scene_for_authoring(other).unwrap().1, world);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -168,6 +166,51 @@ fn manifest_roundtrips_through_disk() {
     save_project(&path, &manifest).unwrap();
     assert_eq!(load_project(&path).unwrap(), manifest);
     assert!(!std::fs::read_to_string(path).unwrap().contains("layers:"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn distinguishes_scene_paths_from_build_order_and_world_files() {
+    let dir = temp("scene-catalog");
+    let path = dir.join("project.xgc");
+    let mut project = manifest();
+    let catalog = &mut project.scene_catalog;
+    catalog.entry_scene = r" Scenes\Main.ron ".into();
+    catalog.files[0].scene = "Scenes/Main.ron".into();
+    catalog.files.push(SceneFile {
+        scene: "Scenes/Other.ron".into(),
+        world: "scenes/other.json".into(),
+    });
+    // 入口与文件登记独立，空关卡列表也应逐字保留。
+    save_project(&path, &project).unwrap();
+    let session = ProjectSession::open(&path).unwrap();
+    assert_eq!(session.manifest(), &project);
+    assert_eq!(session.entry_scene(), "scenes/main.json");
+    assert!(session.manifest().scene_catalog.build_order.is_empty());
+    assert_eq!(
+        session.scene_path(r"./scenes\other.json").unwrap(),
+        dir.join("scenes/other.json")
+    );
+    assert!(session.scene_path("Scenes/Other.ron").is_err());
+
+    project.scene_catalog.build_order = vec!["Scenes/Other.ron".into()];
+    save_project(&path, &project).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let mut duplicate = project.clone();
+    duplicate.scene_catalog.files[1].world = "Scenes/MAIN.json".into();
+    let mut unregistered = project.clone();
+    unregistered.scene_catalog.build_order[0] = "Scenes/Absent.ron".into();
+    let mut escape = project.clone();
+    escape.scene_catalog.files[1].world = "../outside.json".into();
+    for (invalid, diagnosis) in [
+        (duplicate, "同一世界路径"),
+        (unregistered, "build_order 场景没有登记"),
+        (escape, "files.world 不合法"),
+    ] {
+        let rejected = save_project(&path, &invalid).unwrap_err().to_string();
+        assert!(rejected.contains(diagnosis), "{rejected}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

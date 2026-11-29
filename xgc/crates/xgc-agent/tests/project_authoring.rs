@@ -136,7 +136,10 @@ fn project_scene_save_rejects_a_removed_file_or_registration() {
     std::fs::write(&path, &baseline).unwrap();
     let manifest_path = fixture.path("project.xgc");
     let mut manifest = load_project(&manifest_path).unwrap();
-    manifest.scenes.retain(|scene| scene != SECOND);
+    manifest
+        .scene_catalog
+        .files
+        .retain(|file| file.world != SECOND);
     save_project(&manifest_path, &manifest).unwrap();
     let plan = spawn(&mut author, 12);
     let unregistered = response(&mut author, "edit.apply", json!({"plan_id": plan}));
@@ -275,8 +278,10 @@ impl Project {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
             next_entity_id: 10,
             name: "Agent 两场景事务".into(),
-            entry_scene: FIRST.into(),
-            scenes: vec![FIRST.into(), SECOND.into()],
+            scene_catalog: xgc_base::scene_catalog::SceneCatalog::from_world_paths(
+                FIRST,
+                [FIRST, SECOND],
+            ),
             content: ProjectContent {
                 models: "Resources".into(),
                 textures: "Resources".into(),

@@ -53,7 +53,13 @@ impl EditorState {
                 &removed,
             )?];
             if minimum.is_some() || !removed.is_empty() {
-                for other in &project.manifest().scenes {
+                for other in project
+                    .manifest()
+                    .scene_catalog
+                    .files
+                    .iter()
+                    .map(|file| &file.world)
+                {
                     if other == scene {
                         continue;
                     }
@@ -361,7 +367,8 @@ fn check_variant_sources(
             .path(source)
             .is_some_and(|path| affected.contains(path)))
     };
-    for scene in &project.manifest().scenes {
+    for file in &project.manifest().scene_catalog.files {
+        let scene = &file.world;
         let path = project
             .canonical_scene_path(scene)
             .map_err(|err| err.to_string())?;

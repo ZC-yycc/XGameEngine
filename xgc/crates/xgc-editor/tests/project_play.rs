@@ -62,8 +62,10 @@ end
         format_version: xgc_store::PROJECT_FORMAT_VERSION,
         next_entity_id: world.next_entity_id().raw(),
         name: "demo".into(),
-        entry_scene: "scenes/main.json".into(),
-        scenes: vec!["scenes/main.json".into()],
+        scene_catalog: xgc_base::scene_catalog::SceneCatalog::from_world_paths(
+            "scenes/main.json",
+            ["scenes/main.json"],
+        ),
         content: ProjectContent {
             models: "Resources".into(),
             textures: "Resources".into(),
@@ -183,8 +185,10 @@ fn project_play_respects_collision_masks_in_the_play_copy() {
     std::fs::create_dir_all(dir.join("scenes")).unwrap();
     std::fs::write(
         dir.join("project.xgc"),
-        r#"(format_version: 2, next_entity_id: 3, name: "Groups", entry_scene: "scenes/main.json",
-            scenes: ["scenes/main.json"], content: (models: "Resources", textures: "Resources",
+        r#"(format_version: 3, next_entity_id: 3, name: "Groups",
+            scene_catalog: (entry_scene: "scenes/main.json", build_order: [],
+                files: [(scene: "scenes/main.json", world: "scenes/main.json")]),
+            content: (models: "Resources", textures: "Resources",
                 audio: "Resources", prefabs: "Prefabs", scripts: "Scripts"),
             layers: (masks: {31: 0}))"#,
     )

@@ -281,8 +281,7 @@ mod tests {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
             next_entity_id: world.next_entity_id().raw(),
             name: "controls".into(),
-            entry_scene: "scene.json".into(),
-            scenes: vec!["scene.json".into()],
+            scene_catalog: xgc_store::SceneCatalog::from_world_paths("scene.json", ["scene.json"]),
             content: ProjectContent {
                 models: "Assets".into(),
                 textures: "Assets".into(),

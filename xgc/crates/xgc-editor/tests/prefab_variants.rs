@@ -489,8 +489,10 @@ impl Fixture {
                 format_version: PROJECT_FORMAT_VERSION,
                 next_entity_id: FIRST_ID,
                 name: "预制体变体".into(),
-                entry_scene: FIRST_SCENE.into(),
-                scenes: vec![FIRST_SCENE.into(), SECOND_SCENE.into()],
+                scene_catalog: xgc_store::SceneCatalog::from_world_paths(
+                    FIRST_SCENE,
+                    [FIRST_SCENE, SECOND_SCENE],
+                ),
                 content: ProjectContent {
                     models: "Resources".into(),
                     textures: "Resources".into(),

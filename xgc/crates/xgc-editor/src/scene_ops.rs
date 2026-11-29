@@ -8,10 +8,11 @@ use crate::{EditorState, SceneFile};
 
 impl EditorState {
     /// 项目登记的全部场景；单场景打开时为空。
-    pub fn scenes(&self) -> &[String] {
-        self.project
-            .as_ref()
-            .map_or(&[], |session| session.manifest().scenes.as_slice())
+    pub fn scenes(&self) -> impl ExactSizeIterator<Item = &str> {
+        let files = self.project.as_ref().map_or(&[][..], |session| {
+            session.manifest().scene_catalog.files.as_slice()
+        });
+        files.iter().map(|file| file.world.as_str())
     }
 
     /// 当前场景在项目清单里的名字；单场景打开时为 None。

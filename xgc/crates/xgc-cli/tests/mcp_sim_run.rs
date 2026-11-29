@@ -36,11 +36,14 @@ fn project(root: &Path, first_script: &str) {
     fs::write(
         root.join("project.xgc"),
         r#"(
-            format_version: 2,
+            format_version: 3,
             next_entity_id: 1,
             name: "MCP preview",
-            entry_scene: "scenes/unused.json",
-            scenes: ["scenes/unused.json"],
+            scene_catalog: (
+                entry_scene: "Levels/unused.ron",
+                build_order: [],
+                files: [(scene: "Levels/unused.ron", world: "scenes/unused.json")],
+            ),
             content: (models: "Models", textures: "Textures", audio: "Audio",
                       prefabs: "Prefabs", scripts: "Scripts"),
             search_paths: ["Fallback"],

@@ -26,6 +26,7 @@ pub use prefab::{
     save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ResolvedPrefab,
 };
 pub use xgc_base::path::is_prefab_path;
+pub use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
 pub mod project;
 pub use project::{

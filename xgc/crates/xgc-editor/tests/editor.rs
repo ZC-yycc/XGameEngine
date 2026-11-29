@@ -442,11 +442,10 @@ fn switches_scenes_through_the_project_manifest() {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
             next_entity_id: extra.next_entity_id().raw(),
             name: "demo".to_string(),
-            entry_scene: "scenes/main.json".to_string(),
-            scenes: vec![
-                "scenes/main.json".to_string(),
-                "scenes/extra.json".to_string(),
-            ],
+            scene_catalog: xgc_store::SceneCatalog::from_world_paths(
+                "scenes/main.json",
+                ["scenes/main.json", "scenes/extra.json"],
+            ),
             content: ProjectContent {
                 models: "Resources".to_string(),
                 textures: "Resources".to_string(),
@@ -529,8 +528,10 @@ fn lists_project_assets_without_meta_files() {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
             next_entity_id: world.next_entity_id().raw(),
             name: "assets".to_string(),
-            entry_scene: "scenes/main.json".to_string(),
-            scenes: vec!["scenes/main.json".to_string()],
+            scene_catalog: xgc_store::SceneCatalog::from_world_paths(
+                "scenes/main.json",
+                ["scenes/main.json"],
+            ),
             content: ProjectContent {
                 models: "./Resources//".to_string(),
                 textures: "Resources/Characters".to_string(),

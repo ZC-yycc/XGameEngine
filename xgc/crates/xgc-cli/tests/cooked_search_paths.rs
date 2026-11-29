@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+use xgc_base::scene_catalog::SceneCatalog;
 use xgc_store::{
     load_world, save_project, save_world, ProjectContent, ProjectManifest, PROJECT_FORMAT_VERSION,
 };
@@ -16,12 +17,12 @@ fn cooked_run_uses_the_same_ordered_search_roots_as_the_project() {
     for dir in ["scenes", "Zulu", "Alpha", "Config"] {
         fs::create_dir_all(source.join(dir)).unwrap();
     }
+    let entry_scene = "scenes/entry.json";
     let project = ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
         next_entity_id: 100,
         name: "Search fixture".into(),
-        entry_scene: "scenes/entry.json".into(),
-        scenes: vec!["scenes/entry.json".into()],
+        scene_catalog: SceneCatalog::from_world_paths(entry_scene, [entry_scene]),
         content: ProjectContent {
             models: "Resources".into(),
             textures: "Resources".into(),
@@ -76,7 +77,7 @@ fn cooked_run_uses_the_same_ordered_search_roots_as_the_project() {
         },
     ));
     let entity = world.entity(key).unwrap();
-    let scene = source.join(&project.entry_scene);
+    let scene = source.join(entry_scene);
     save_world(&scene, &world.world_data()).unwrap();
 
     success(xgc().arg("pack").args([&scene, &source, &cooked]));

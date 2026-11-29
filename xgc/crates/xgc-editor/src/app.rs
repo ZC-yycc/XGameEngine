@@ -330,7 +330,7 @@ impl EditorApp {
 
     fn hierarchy(&mut self, ui: &mut egui::Ui) {
         ui.heading("Hierarchy");
-        let scenes = self.state.scenes().to_vec();
+        let scenes: Vec<_> = self.state.scenes().map(str::to_owned).collect();
         if !scenes.is_empty() {
             ui.label("Scenes");
             let current = self.state.current_scene().map(str::to_owned);
