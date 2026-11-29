@@ -263,3 +263,66 @@ end
         );
     }
 }
+
+#[test]
+fn mounted_rot_reads_local_yxz_and_staged_writes() {
+    let scripts = ScriptRoot::new(&[(
+        "rotation.lua",
+        r#"
+local function check(label, x, y, z, ctx)
+    local r = rot(ctx)
+    assert(math.abs(r.x-x) < 0.0002 and math.abs(r.y-y) < 0.0002 and math.abs(r.z-z) < 0.0002,
+        string.format('%s: (%.6f, %.6f, %.6f) 应为 (%.6f, %.6f, %.6f)', label, r.x, r.y, r.z, x, y, z))
+end
+
+function start(ctx)
+    check('读取局部混轴姿态', 39.7918195, 38.6598083, -38.6598083, ctx)
+    set_rot(ctx, 90, 50, -15)
+    check('万向锁使用旧端的等价解', 90, 65, 0, ctx)
+    set_rot(ctx, 23, 41, -17)
+    check('同钩子读取新姿态', 23, 41, -17, ctx)
+end
+
+function fixed_update(ctx)
+    check('后续固定步读取已结算姿态', 23, 41, -17, ctx)
+end
+"#,
+    )]);
+    let mut world = World::new();
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let parent = world.spawn((
+        Transform {
+            rotation: [0.0, half, 0.0, half],
+            ..Transform::default()
+        },
+        GlobalTransform::default(),
+    ));
+    let authored = [0.2, 0.4, -0.4, 0.8];
+    let children = [1.0, -1.0, 3.0].map(|scale| {
+        world.spawn((
+            Transform {
+                rotation: authored.map(|value| value * scale),
+                ..Transform::default()
+            },
+            GlobalTransform::default(),
+            Parent {
+                entity: world.entity(parent).unwrap(),
+            },
+            Script {
+                paths: vec!["rotation.lua".into()],
+            },
+        ))
+    });
+    let mut runner = scripts.runner(world);
+    for _ in 0..2 {
+        runner.step().unwrap();
+        for child in children {
+            let local = runner.world().get::<Transform>(child).unwrap();
+            let [x, y, z, w] = local.rotation;
+            assert_vector([x, y, z], [0.133_966_42, 0.367_009_67, -0.204_722_76]);
+            assert!((w - 0.897_466_1).abs() < 2e-4);
+            let global = runner.world().get::<GlobalTransform>(child).unwrap();
+            assert_ne!(global.rotation, local.rotation);
+        }
+    }
+}

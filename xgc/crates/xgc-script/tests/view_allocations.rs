@@ -111,7 +111,10 @@ fn script_reads_live_pose_and_name_with_bounded_frame_allocations() {
         Transform::default(),
     ));
     let actor = world.spawn((
-        Transform::default(),
+        Transform {
+            rotation: [0.2, 0.4, -0.4, 0.8],
+            ..Transform::default()
+        },
         Script {
             paths: vec!["follow.lua".into()],
         },
@@ -121,6 +124,7 @@ fn script_reads_live_pose_and_name_with_bounded_frame_allocations() {
         format!(
             r#"
 function update(ctx)
+    assert(rot(ctx).y > 0)
     local target = entity_id(ctx, "guide")
     assert(target == {source_id} and entity_name(ctx, target) == "guide")
     local source = entity_pos(ctx, target)

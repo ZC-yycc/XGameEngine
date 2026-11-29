@@ -24,6 +24,7 @@ mod legacy;
 mod lifecycle;
 mod lua_value;
 mod module;
+mod rotation;
 mod runtime;
 mod sandbox;
 mod ui_api;
@@ -33,9 +34,9 @@ mod view;
 pub use api::{mounted_lua_api, MountedLuaApi};
 pub use audio_api::ScriptAudio;
 pub use compile::check_source;
-pub use legacy::{euler_to_quat, EntityView, ScriptView};
+pub use rotation::euler_to_quat;
 pub use runtime::ScriptRuntime;
-pub use view::UiElementView;
+pub use view::{EntityView, ScriptView, UiElementView};
 
 const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
 
@@ -92,7 +93,7 @@ impl LuaHost {
 
     pub fn with_commands_and_view(
         commands: Rc<RefCell<Vec<Command>>>,
-        view: Rc<RefCell<legacy::ScriptView>>,
+        view: Rc<RefCell<ScriptView>>,
         self_id: u64,
     ) -> Result<Self, String> {
         let mut host = Self::new()?;

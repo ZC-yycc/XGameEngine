@@ -12,6 +12,9 @@ use xgc_world::{
     Value as FieldValue, Velocity,
 };
 
+use crate::rotation::{euler_to_quat, quat_to_euler};
+use crate::view::ScriptView;
+
 /// 脚本 API 的颜色参数是 **sRGB 0..1**（美术 / CSS 的直觉：`0.5` 就是中灰），
 /// UI 组件里存的是**线性**值。这一处是唯一入口转换点，与旧引擎
 /// `xgame-script/src/ui_ctx.rs` 的 `color_srgb` 同一套公式与阈值。
@@ -25,8 +28,6 @@ pub(crate) fn srgb_to_linear(channel: f32) -> f32 {
         ((channel + 0.055) / 1.055).powf(2.4)
     }
 }
-
-pub use crate::view::{EntityView, ScriptView};
 
 pub(crate) type Commands = Rc<RefCell<Vec<Command>>>;
 pub(crate) type View = Rc<RefCell<ScriptView>>;
@@ -123,8 +124,7 @@ pub(crate) fn register(
                     .entity(self_id)
                     .map(|entity| entity.rotation)
                     .unwrap_or([0.0, 0.0, 0.0, 1.0]);
-                let yaw = 2.0 * rotation[1].atan2(rotation[3]).to_degrees();
-                vector_table(lua, [0.0, yaw, 0.0])
+                vector_table(lua, quat_to_euler(rotation))
             })
             .map_err(|err| err.to_string())?,
         )
@@ -567,22 +567,4 @@ pub(crate) fn push_set(
         field: field.to_string(),
         value,
     });
-}
-
-/// YXZ 欧拉角（度）→ 四元数。
-pub fn euler_to_quat(degrees: [f32; 3]) -> [f32; 4] {
-    let [x, y, z] = [
-        (degrees[0] * 0.5).to_radians(),
-        (degrees[1] * 0.5).to_radians(),
-        (degrees[2] * 0.5).to_radians(),
-    ];
-    let (sx, cx) = x.sin_cos();
-    let (sy, cy) = y.sin_cos();
-    let (sz, cz) = z.sin_cos();
-    [
-        cy * sx * cz + sy * cx * sz,
-        sy * cx * cz - cy * sx * sz,
-        cy * cx * sz - sy * sx * cz,
-        cy * cx * cz + sy * sx * sz,
-    ]
 }
