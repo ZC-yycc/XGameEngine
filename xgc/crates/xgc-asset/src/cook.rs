@@ -107,6 +107,38 @@ pub fn cook_project_with_runtime(
     runtime: CookRuntime,
     keep: Option<&BTreeSet<String>>,
 ) -> Result<CookManifest, String> {
+    cook_project_with_selection(root, out, runtime, |_, sources| {
+        dependency_closure(sources, keep, |_| Ok(None))
+    })
+}
+
+/// 依赖列表必须对应同次读取的字节，复制时沿用这份内容。
+pub struct PrefabDependencies {
+    pub bytes: Vec<u8>,
+    pub paths: BTreeSet<String>,
+}
+
+/// 烹饪全部支持的源，调用方负责解码预制体和报告读取错误。
+pub fn cook_project_with_prefab_dependencies(
+    root: &Path,
+    out: &Path,
+    runtime: CookRuntime,
+    mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
+) -> Result<CookManifest, String> {
+    cook_project_with_selection(root, out, runtime, |source, sources| {
+        let catalog = source_catalog(sources);
+        dependency_closure(sources, None, |path| {
+            read_prefab(source, &catalog, path).map(Some)
+        })
+    })
+}
+
+fn cook_project_with_selection(
+    root: &Path,
+    out: &Path,
+    runtime: CookRuntime,
+    select: impl FnOnce(&Path, &BTreeMap<String, PathBuf>) -> Result<SelectedSources, String>,
+) -> Result<CookManifest, String> {
     let runtime = runtime.normalized()?;
     if !root.is_dir() {
         return Err(format!("项目根不是目录：{}", root.display()));
@@ -122,7 +154,7 @@ pub fn cook_project_with_runtime(
         return Err("输出目录不能是项目根目录".into());
     }
     let mut manifest = cook(&source, &output, &output, runtime, |sources| {
-        dependency_closure(sources, keep, |_| BTreeSet::new())
+        select(&source, sources)
     })?;
     write_manifest(&output, &mut manifest)?;
     Ok(manifest)
@@ -133,7 +165,7 @@ pub fn pack_project(
     target: &PackTarget,
     runtime: CookRuntime,
     world_dependencies: impl FnOnce(&Path, &AssetCatalog) -> BTreeSet<String>,
-    mut prefab_dependencies: impl FnMut(&Path, &AssetCatalog, &Path) -> BTreeSet<String>,
+    mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
     write_worlds: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(CookManifest, Option<String>), String> {
     let runtime = runtime.normalized()?;
@@ -145,17 +177,10 @@ pub fn pack_project(
     let package = staging.package();
     fs::create_dir(&package).map_err(|err| format!("创建组包目录失败：{err}"))?;
     let mut manifest = cook(source_root, &package, &target.output, runtime, |sources| {
-        let mut metas: Vec<_> = sources
-            .values()
-            .map(PathBuf::as_path)
-            .filter(|path| is_meta(path))
-            .collect();
-        // 重复 GUID 沿用资产目录的路径首占规则。
-        metas.sort_unstable();
-        let catalog = catalog_from_metas(metas);
+        let catalog = source_catalog(sources);
         let keep = world_dependencies(source_root, &catalog);
         dependency_closure(sources, Some(&keep), |path| {
-            prefab_dependencies(source_root, &catalog, path)
+            read_prefab(source_root, &catalog, path).map(Some)
         })
     })?;
     if manifest.files.iter().any(|file| {
@@ -181,23 +206,26 @@ pub fn pack_project(
     Ok((manifest, warning))
 }
 
+// 已读取的预制体保留原文，其他源在复制时读取。
+type SelectedSources = BTreeMap<String, Option<Vec<u8>>>;
+
 fn cook(
     source_root: &Path,
     out: &Path,
     published: &Path,
     runtime: CookRuntime,
-    select: impl FnOnce(&BTreeMap<String, PathBuf>) -> BTreeSet<String>,
+    select: impl FnOnce(&BTreeMap<String, PathBuf>) -> Result<SelectedSources, String>,
 ) -> Result<CookManifest, String> {
     let sources = collect_sources(source_root, published)?;
-    let mut files = select(&sources);
+    let mut files = select(&sources)?;
     if let Some(input) = &runtime.input {
         if !sources.contains_key(input) {
             return Err(format!("缺少项目输入映射：{input}"));
         }
-        files.insert(input.clone());
+        files.entry(input.clone()).or_default();
         let meta = format!("{input}.meta");
         if sources.contains_key(&meta) {
-            files.insert(meta);
+            files.entry(meta).or_default();
         }
     }
     let previous = read_manifest(out)
@@ -218,13 +246,20 @@ fn cook(
         runtime,
         signature: String::new(),
     };
-    for (relative, source) in sources.into_iter().filter(|(path, _)| files.contains(path)) {
+    for (relative, source) in sources {
+        let Some(selected_bytes) = files.get_mut(&relative) else {
+            continue;
+        };
         let destination = out.join(&relative);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|err| format!("创建目录失败：{err}"))?;
         }
-        let bytes =
-            fs::read(&source).map_err(|err| format!("读取 {} 失败：{err}", source.display()))?;
+        let bytes = match selected_bytes.take() {
+            Some(bytes) => bytes,
+            None => {
+                fs::read(&source).map_err(|err| format!("读取 {} 失败：{err}", source.display()))?
+            }
+        };
         let hash = fnv_hex(&bytes);
         let reusable = previous.get(&relative) == Some(&hash) && destination.is_file();
         if !reusable {
@@ -238,7 +273,7 @@ fn cook(
         });
     }
     for stale in previous.keys() {
-        if !files.contains(stale) {
+        if !files.contains_key(stale) {
             let _ = fs::remove_file(out.join(stale));
         }
     }
@@ -273,6 +308,17 @@ fn collect_sources(root: &Path, out: &Path) -> Result<BTreeMap<String, PathBuf>,
         .collect())
 }
 
+fn source_catalog(sources: &BTreeMap<String, PathBuf>) -> AssetCatalog {
+    let mut metas: Vec<_> = sources
+        .values()
+        .map(PathBuf::as_path)
+        .filter(|path| is_meta(path))
+        .collect();
+    // 重复 GUID 沿用资产目录的路径首占规则。
+    metas.sort_unstable();
+    catalog_from_metas(metas)
+}
+
 fn is_source_asset(path: &str) -> bool {
     path.ends_with(".prefab.json")
         || Path::new(path)
@@ -284,32 +330,37 @@ fn is_source_asset(path: &str) -> bool {
 fn dependency_closure(
     sources: &BTreeMap<String, PathBuf>,
     keep: Option<&BTreeSet<String>>,
-    mut prefab_dependencies: impl FnMut(&Path) -> BTreeSet<String>,
-) -> BTreeSet<String> {
+    mut read_prefab: impl FnMut(&Path) -> Result<Option<PrefabDependencies>, String>,
+) -> Result<SelectedSources, String> {
     let mut pending: Vec<String> = sources
         .keys()
         .filter(|path| is_source_asset(path) && keep.is_none_or(|keep| keep.contains(*path)))
         .cloned()
         .collect();
-    let mut files = BTreeSet::new();
+    let mut files = SelectedSources::new();
     while let Some(path) = pending.pop() {
         let Some(source) = sources.get(&path) else {
             // 源工程已有的悬空引用由 check 处理。
             continue;
         };
-        if !files.insert(path.clone()) {
+        if files.contains_key(&path) {
             continue;
         }
         let meta = format!("{path}.meta");
         if sources.contains_key(&meta) {
-            files.insert(meta);
+            files.entry(meta).or_default();
         }
+        let mut bytes = None;
         if path.ends_with(".prefab.json") {
-            pending.extend(
-                prefab_dependencies(source)
-                    .into_iter()
-                    .filter(|path| is_source_asset(path)),
-            );
+            if let Some(prefab) = read_prefab(source)? {
+                pending.extend(
+                    prefab
+                        .paths
+                        .into_iter()
+                        .filter(|path| is_source_asset(path)),
+                );
+                bytes = Some(prefab.bytes);
+            }
         } else if source
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("gltf"))
@@ -318,8 +369,9 @@ fn dependency_closure(
                 pending.extend(gltf_dependencies(&path, &text));
             }
         }
+        files.insert(path, bytes);
     }
-    files
+    Ok(files)
 }
 
 #[derive(Deserialize)]

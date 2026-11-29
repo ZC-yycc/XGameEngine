@@ -4,9 +4,13 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_asset::{resolve_read_path, AssetCatalog, CookRuntime, PackTarget, SearchPaths};
+use xgc_asset::{
+    resolve_read_path, AssetCatalog, CookRuntime, PackTarget, PrefabDependencies, SearchPaths,
+};
 use xgc_base::path::normalize_project_relative;
-use xgc_store::{load_world, load_world_binary, save_world, save_world_binary};
+use xgc_store::{
+    load_prefab_with_bytes, load_world, load_world_binary, save_world, save_world_binary,
+};
 use xgc_world::{builtin_registry, World, WorldData};
 
 use crate::runtime_cmd::{load_native_runtime, runner_with_runtime};
@@ -28,7 +32,14 @@ pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match xgc_asset::cook_project_with_runtime(root, Path::new(out), runtime, None) {
+    let search = SearchPaths::new(&runtime.search_paths);
+    let registry = builtin_registry();
+    match xgc_asset::cook_project_with_prefab_dependencies(
+        root,
+        Path::new(out),
+        runtime,
+        |root, catalog, path| read_prefab_dependencies(root, catalog, path, &search, &registry),
+    ) {
         Ok(manifest) => {
             let bytes: u64 = manifest.files.iter().map(|file| file.size).sum();
             println!(
@@ -83,12 +94,7 @@ pub fn pack(world_path: Option<&str>, root: Option<&str>, out: Option<&str>) -> 
         &target,
         runtime,
         |root, catalog| referenced_paths(root, &data, catalog, &search, &registry),
-        |root, catalog, path| {
-            let Ok(prefab) = xgc_store::load_prefab(path) else {
-                return BTreeSet::new();
-            };
-            referenced_paths(root, &prefab, catalog, &search, &registry)
-        },
+        |root, catalog, path| read_prefab_dependencies(root, catalog, path, &search, &registry),
         |package| write_and_check_worlds(package, &data),
     ) {
         Ok(result) => result,
@@ -179,6 +185,23 @@ pub fn run_cooked(dir: Option<&str>, frames: Option<&str>) -> ExitCode {
         world.state_hash()
     );
     ExitCode::SUCCESS
+}
+
+fn read_prefab_dependencies(
+    root: &Path,
+    catalog: &AssetCatalog,
+    path: &Path,
+    search: &SearchPaths,
+    registry: &xgc_reflect::Registry,
+) -> Result<PrefabDependencies, String> {
+    let (prefab, bytes) = load_prefab_with_bytes(path).map_err(|err| {
+        let relative = path.strip_prefix(root).unwrap_or(path);
+        format!("读取预制体 {} 失败：{err}", relative.display())
+    })?;
+    Ok(PrefabDependencies {
+        paths: referenced_paths(root, &prefab, catalog, search, registry),
+        bytes,
+    })
 }
 
 fn referenced_paths(

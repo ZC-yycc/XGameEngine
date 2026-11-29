@@ -180,6 +180,119 @@ fn refuses_to_replace_source_or_unowned_content() {
     assert!(world_inside_output.is_file());
 }
 
+#[test]
+fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
+    use xgc_store::save_prefab;
+    use xgc_world::PrefabInstance;
+
+    const PARENT: &str = "Prefabs/parent.prefab.json";
+    const PARENT_META: &str = "Prefabs/parent.prefab.json.meta";
+    const CHILD: &str = "Prefabs/Nested/child.prefab.json";
+    const CHILD_META: &str = "Prefabs/Nested/child.prefab.json.meta";
+    const UNUSED: &str = "Prefabs/unreferenced.prefab.json";
+    const CHILD_SCRIPT: &str = "Scripts/prefab.lua";
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let cooked = fixture.cooked();
+    fs::create_dir_all(source.join("Prefabs/Nested")).unwrap();
+    fs::write(source.join(PARENT_META), r#"(guid: "aabbccdd")"#).unwrap();
+    fs::write(source.join(CHILD_META), r#"(guid: "eeff0011")"#).unwrap();
+    fs::write(source.join(UNUSED), b"{ broken").unwrap();
+    fs::write(source.join(CHILD_SCRIPT), "return 1").unwrap();
+    fs::write(source.join("Scripts/a.lua"), first_script(1)).unwrap();
+
+    let mut parent = World::new();
+    parent.reserve_entity_ids(1);
+    parent.spawn((
+        PrefabInstance {
+            source: "guid://eeff0011".into(),
+            source_id: 2,
+            root: true,
+        },
+        Transform::default(),
+    ));
+    save_prefab(&source.join(PARENT), &parent.world_data()).unwrap();
+    let mut child = World::new();
+    child.reserve_entity_ids(2);
+    child.spawn((
+        Script {
+            paths: vec![CHILD_SCRIPT.into()],
+        },
+        Transform::default(),
+    ));
+    save_prefab(&source.join(CHILD), &child.world_data()).unwrap();
+    let mut scene = World::new();
+    scene.spawn((
+        PrefabInstance {
+            source: "guid://aabbccdd".into(),
+            source_id: 1,
+            root: true,
+        },
+        Script {
+            paths: vec!["Scripts/a.lua".into()],
+        },
+        Transform::default(),
+    ));
+    save_world(&fixture.scene(), &scene.world_data()).unwrap();
+
+    success(fixture.pack(&cooked));
+    assert!(!cooked.join(UNUSED).exists());
+    let before_run = success(cooked_run(&cooked));
+    let before = package_bytes(&cooked);
+    let prefab_files = [PARENT, PARENT_META, CHILD, CHILD_META, CHILD_SCRIPT];
+    let installed = || prefab_files.map(|path| fs::read(cooked.join(path)).unwrap());
+    let before_prefabs = installed();
+    assert_eq!(
+        before_prefabs,
+        prefab_files.map(|path| fs::read(source.join(path)).unwrap())
+    );
+
+    // 这个预制体只能沿着场景 → 父预制体 → 子预制体找到。子预制体独占脚本依赖。
+    fs::write(source.join(CHILD), b"{ broken").unwrap();
+    fs::write(source.join("Scripts/a.lua"), first_script(2)).unwrap();
+    assert_prefab_read_error(fixture.pack(&cooked), "child.prefab.json");
+    assert_eq!(success(cooked_run(&cooked)), before_run);
+    assert_eq!(package_bytes(&cooked), before);
+    assert_eq!(installed(), before_prefabs);
+    check_transaction_is_clean(&cooked);
+}
+
+#[test]
+fn an_unreadable_prefab_leaves_previous_cooked_assets_unchanged() {
+    use xgc_store::save_prefab;
+
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let cooked = fixture.cooked();
+    fs::create_dir_all(source.join("Prefabs")).unwrap();
+    let prefab = "Prefabs/plain.prefab.json";
+    let script = "Scripts/a.lua";
+    let mut template = World::new();
+    template.spawn((Transform::default(),));
+    save_prefab(&source.join(prefab), &template.world_data()).unwrap();
+    fs::write(source.join(script), "return 1").unwrap();
+    let cook = || xgc().arg("cook").args([&source, &cooked]).output().unwrap();
+    success(cook());
+    let cooked_files = ["cook.json", prefab, script];
+    let installed = || cooked_files.map(|path| fs::read(cooked.join(path)).unwrap());
+    let before = installed();
+    fs::write(source.join(prefab), b"{ broken").unwrap();
+    fs::write(source.join(script), "return 2").unwrap();
+
+    assert_prefab_read_error(cook(), "plain.prefab.json");
+    assert_eq!(installed(), before);
+    xgc_asset::verify_manifest(&cooked).unwrap();
+}
+
+fn assert_prefab_read_error(output: std::process::Output, file_name: &str) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("读取预制体") && error.contains(file_name),
+        "{error}"
+    );
+}
+
 fn first_script(x: u32) -> String {
     format!("function update(ctx) set_pos(ctx, {x}, 0, 0) end")
 }
