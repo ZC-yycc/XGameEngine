@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use xgc_asset::{AssetPaths, CookRuntime};
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_render::{RenderQuality, RenderSettings};
+use xgc_sim::InputMap;
 use xgc_store::{load_world, ProjectSession};
 use xgc_world::{World, WorldData};
 
@@ -81,6 +82,29 @@ impl SceneSource {
                     (runtime.render, runtime.quality)
                 })
             }
+        }
+    }
+
+    fn input_map(&self) -> Result<Option<InputMap>, String> {
+        match self {
+            Self::Project(project) => project
+                .input_path()
+                .map_err(|err| format!("读取项目输入映射失败：{err}"))?
+                .as_deref()
+                .map(InputMap::load)
+                .transpose(),
+            Self::Cooked {
+                root,
+                runtime: Some(runtime),
+            } => runtime
+                .input
+                .as_deref()
+                .map(|input| InputMap::load(&root.join(input)))
+                .transpose(),
+            Self::Cooked {
+                root,
+                runtime: None,
+            } => Ok(InputMap::load(&root.join("input.ron")).ok()),
         }
     }
 
@@ -170,9 +194,20 @@ pub fn run_cooked_scene(
     scene: Option<&str>,
 ) -> Result<PlayerStats, String> {
     let loaded = load_scene(path, scene)?;
-    let (mut runner, _) = loaded.runner()?;
-    for _ in 0..frames {
-        runner.step()?;
+    let (runner, _) = loaded.runner()?;
+    run_headless_steps(runner, frames, |_, _| {}, |_, _| {})
+}
+
+fn run_headless_steps(
+    mut runner: ScriptedRunner,
+    frames: u64,
+    mut before_step: impl FnMut(&mut ScriptedRunner, u64),
+    mut observe: impl FnMut(u64, &ScriptedRunner),
+) -> Result<PlayerStats, String> {
+    for frame in 0..frames {
+        before_step(&mut runner, frame);
+        let advanced = runner.step()?;
+        observe(advanced, &runner);
     }
     let world = runner.world();
     Ok(PlayerStats {

@@ -11,7 +11,8 @@ use xgc_host::{FixedStepClock, ScriptedRunner, WindowAudio};
 use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
 
-use crate::SceneSource;
+#[cfg(test)]
+mod playable_input;
 
 struct Viewport {
     texture: wgpu::Texture,
@@ -63,26 +64,7 @@ impl PlayerApp {
 
     fn load(&mut self, path: &Path, scene: Option<&str>) -> Result<(), String> {
         let loaded = crate::load_scene(path, scene)?;
-        let input = match &loaded.source {
-            SceneSource::Project(project) => project
-                .input_path()
-                .map_err(|err| format!("读取项目输入映射失败：{err}"))?
-                .as_deref()
-                .map(InputMap::load)
-                .transpose()?,
-            SceneSource::Cooked {
-                root,
-                runtime: Some(runtime),
-            } => runtime
-                .input
-                .as_ref()
-                .map(|input| InputMap::load(&root.join(input)))
-                .transpose()?,
-            SceneSource::Cooked {
-                root,
-                runtime: None,
-            } => InputMap::load(&root.join("input.ron")).ok(),
-        };
+        let input = loaded.source.input_map()?;
         let (runner, meshes) = loaded.runner()?;
         self.dir = loaded.source.root().to_path_buf();
         self.render_settings = loaded.source.render_settings();

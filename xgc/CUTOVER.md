@@ -224,6 +224,10 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 Lua 的 `action_down`、`action_pressed` 和 `action_released` 分别读取按住状态、按下边沿和松开边沿。两个窗口共用固定步消费边界，短按即使在两步之间开始并结束，按下和松开也各送达一次。组合键按主键事件的修饰键匹配，同一动作的多个绑定各自贡献边沿。编辑器暂停清除待消费边沿，窗口失焦还会清空按住状态。[Lua 输入回归](crates/xgc-host/tests/input.rs) · [动作映射回归](crates/xgc-sim/tests/input.rs)
 
+真实角色输入验收使用 XGame 迁出的 `character` 场景，以及从该场景生成的独立包。输入映射和角色、触发器脚本与旧项目逐字节相同。窗口端把 egui 事件送入播放器固定步，无头端按同序注入输入快照，原生和打包入口各执行两次。八条 264 步轨迹的世界修订号、哈希、位置、速度及碰撞边沿逐步一致，终态均为 6 个实体、2 个脚本、修订号 5016、哈希 `ec041f117d701709`。WASD 四方向、释放后停步、双向触发边沿及 Lua 各一次进入和离开日志均通过。Space 长按和短按分别在零基第 85、179 步起跳，持续按住及空中短按不会追加跳跃。丢失第 178 步的短按快照时实测起跳步为 85、196，证明回归能识别合并输入时丢失的边沿。窗口追帧的一、二、三步也分别对表。此回归覆盖窗口的 CPU 固定步，视口渲染通过单独的截图门禁验收。[角色对表回归](crates/xgc-player/src/window/playable_input.rs)
+
+从 `xgc/` 用 `xgc migrate` 迁出 XGame，确认 `xgc check` 返回 0，再用 `xgc pack` 打包 `scenes/character.json`。将两个产物的绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。三关连续游玩仍是开放项。
+
 HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归核对了两个引用形式的像素、跨帧缓存和缺失图片行为。图片读取只访问项目根及 GUID 目录。[图片回归](crates/xgc-render/tests/ui_image_fill.rs)
 
 ## 打包依赖
