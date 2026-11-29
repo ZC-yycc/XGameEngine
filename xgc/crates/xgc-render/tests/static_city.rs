@@ -1,10 +1,12 @@
-//! S1 Static City 中档基线。Release 下串行单独运行，预算见框架设计 §13.2。
+//! S1 Static City 基线。Release 下串行单独运行，预算见框架设计 §13.2。
 //! `cargo test -p xgc-render --release --test static_city -- --ignored --nocapture --test-threads=1`
+//! 默认 200,000 实例，设置 `XGC_S1_INSTANCES=50000` 运行 M2 档。
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fs;
 use std::hint::black_box;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,9 +20,6 @@ use xgc_world::{
     Transform, World,
 };
 
-const COLUMNS: usize = 500;
-const ROWS: usize = 400;
-const INSTANCES: usize = 200_000;
 const POINT_LIGHTS: usize = 8;
 // 现有实现中 lights.rs 的 uniform 和 shadow_csm.rs 的固定层数；渲染统计没有这两个计数。
 const PACKED_LIGHT_LIMIT: usize = 8;
@@ -81,15 +80,45 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
+struct Workload {
+    columns: Range<usize>,
+    rows: Range<usize>,
+    instances: usize,
+    assets_subdir: &'static str,
+}
+
+impl Workload {
+    fn from_env() -> Self {
+        match std::env::var("XGC_S1_INSTANCES").as_deref() {
+            Ok("50000") => Self {
+                // 取原网格中心，坐标、间距、房高和材质分配沿用同一生成式。
+                columns: 125..375,
+                rows: 100..300,
+                instances: 50_000,
+                assets_subdir: "xgc-s1-m2",
+            },
+            Ok("200000") | Err(std::env::VarError::NotPresent) => Self {
+                columns: 0..500,
+                rows: 0..400,
+                instances: 200_000,
+                assets_subdir: "xgc-s1",
+            },
+            Ok(value) => panic!("XGC_S1_INSTANCES 只接受 50000 或 200000，实际为 {value:?}"),
+            Err(error) => panic!("读取 XGC_S1_INSTANCES 失败：{error}"),
+        }
+    }
+}
+
 struct City {
     root: PathBuf,
     materials: [Material; MATERIAL_COLORS.len()],
 }
 
 impl City {
-    fn write_assets() -> Self {
+    fn write_assets(assets_subdir: &str) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tmp/xgc-s1")
+            .join("../../../tmp")
+            .join(assets_subdir)
             .join(format!("assets-{}", std::process::id()));
         fs::create_dir_all(root.join("Materials")).unwrap();
         let materials = std::array::from_fn(|index| {
@@ -113,7 +142,7 @@ impl City {
         Self { root, materials }
     }
 
-    fn world(&self) -> World {
+    fn world(&self, workload: &Workload) -> World {
         let mut world = World::new();
         let half_pitch = -0.14_f32;
         let camera = Transform {
@@ -131,8 +160,8 @@ impl City {
                 active: true,
             },
         ));
-        for z in 0..ROWS {
-            for x in 0..COLUMNS {
+        for z in workload.rows.clone() {
+            for x in workload.columns.clone() {
                 let material = (x + 3 * z) % self.materials.len();
                 let height = 0.45 + ((x * 13 + z * 17) % 19) as f32 * 0.125;
                 let local = Transform {
@@ -179,8 +208,12 @@ impl City {
         world
     }
 
-    fn assert_extraction(&self, draw_list: &DrawList) -> [usize; MATERIAL_COLORS.len()] {
-        assert_eq!(draw_list.len(), INSTANCES);
+    fn assert_extraction(
+        &self,
+        draw_list: &DrawList,
+        instances: usize,
+    ) -> [usize; MATERIAL_COLORS.len()] {
+        assert_eq!(draw_list.len(), instances);
         let mut material_counts = [0; MATERIAL_COLORS.len()];
         for item in &draw_list.items {
             assert_eq!(item.model, MODEL);
@@ -196,7 +229,7 @@ impl City {
         }
         assert_eq!(
             material_counts,
-            [INSTANCES / MATERIAL_COLORS.len(); MATERIAL_COLORS.len()]
+            [instances / MATERIAL_COLORS.len(); MATERIAL_COLORS.len()]
         );
         material_counts
     }
@@ -223,8 +256,8 @@ impl City {
     }
 }
 
-fn assert_world(world: &World) {
-    assert_eq!(world.len(), INSTANCES + 1);
+fn assert_world(world: &World, instances: usize) {
+    assert_eq!(world.len(), instances + 1);
     let lights = &world.environment().lights;
     assert_eq!(lights.len(), 1 + POINT_LIGHTS);
     assert_eq!(lights[0].kind, LightKind::Directional);
@@ -240,8 +273,8 @@ fn assert_world(world: &World) {
     assert!(w > 0.0 && x.abs() < w && y.abs() < w && 0.0 < z && z < w);
 }
 
-fn assert_frame(stats: RenderStats) {
-    assert_eq!(stats.draws, INSTANCES);
+fn assert_frame(stats: RenderStats, instances: usize) {
+    assert_eq!(stats.draws, instances);
     // 静态实例按模型合批，八份材质通过实例流传入。方向阴影与全屏 pass 另计。
     assert_eq!(stats.draw_calls, 1);
     assert_eq!(stats.passes, 2);
@@ -331,13 +364,15 @@ fn static_city() {
     if cfg!(debug_assertions) {
         panic!("S1 基线须使用 --release");
     }
+    let workload = Workload::from_env();
+    let instances = workload.instances;
     let warmup = sample_count("XGC_S1_WARMUP", DEFAULT_WARMUP);
     let samples = sample_count("XGC_S1_SAMPLES", DEFAULT_SAMPLES);
-    let city = City::write_assets();
+    let city = City::write_assets(workload.assets_subdir);
     let start = Instant::now();
-    let mut world = city.world();
+    let mut world = city.world(&workload);
     let fixture_build = start.elapsed();
-    assert_world(&world);
+    assert_world(&world, instances);
     let before_hash = world.state_hash();
     assert_ne!(before_hash, 0);
 
@@ -369,7 +404,7 @@ fn static_city() {
     let cold_render = start.elapsed();
     context.device().poll(wgpu::Maintain::Wait);
     let cold_complete = start.elapsed();
-    assert_frame(cold);
+    assert_frame(cold, instances);
     assert_eq!(renderer.meshes().len(), 1);
     assert_eq!(renderer.gpu_mesh_count(), 1);
     println!(
@@ -378,7 +413,10 @@ fn static_city() {
         ms(cold_complete)
     );
     for _ in 1..warmup {
-        assert_frame(renderer.render(&context, &target, &world).unwrap());
+        assert_frame(
+            renderer.render(&context, &target, &world).unwrap(),
+            instances,
+        );
         context.device().poll(wgpu::Maintain::Wait);
     }
 
@@ -395,7 +433,7 @@ fn static_city() {
         render_cpu.push(submitted - start);
         submit_wait.push(completed - submitted);
         queue_complete.push(completed - start);
-        assert_frame(stats);
+        assert_frame(stats, instances);
     }
 
     let mut extraction_cpu = Vec::with_capacity(samples);
@@ -404,9 +442,9 @@ fn static_city() {
         let start = Instant::now();
         let draw_list = black_box(build_draw_list(&world));
         extraction_cpu.push(start.elapsed());
-        assert_eq!(draw_list.len(), INSTANCES);
+        assert_eq!(draw_list.len(), instances);
     }
-    let material_counts = city.assert_extraction(&build_draw_list(&world));
+    let material_counts = city.assert_extraction(&build_draw_list(&world), instances);
     let asset_cache_fill = city.assert_assets();
 
     let mut allocations = Vec::with_capacity(ALLOCATION_SAMPLES);
@@ -415,7 +453,7 @@ fn static_city() {
         let stats = renderer.render(&context, &target, &world).unwrap();
         let (calls, bytes) = ALLOCATIONS.take().unwrap();
         allocations.push(json!({ "calls": calls, "bytes": bytes }));
-        assert_frame(stats);
+        assert_frame(stats, instances);
         context.device().poll(wgpu::Maintain::Wait);
     }
     let rss = peak_working_set();
@@ -424,18 +462,27 @@ fn static_city() {
     let pixels = || context.read_texture_rgba8(&target, WIDTH, HEIGHT).unwrap();
     let lit = pixels();
     assert_eq!(lit.len(), (WIDTH * HEIGHT * 4) as usize);
-    assert_frame(renderer.render(&context, &target, &world).unwrap());
+    assert_frame(
+        renderer.render(&context, &target, &world).unwrap(),
+        instances,
+    );
     assert!(lit == pixels(), "静态场景连续两帧输出必须相同");
     let original_env = world.environment().clone();
     let mut without_ninth = original_env.clone();
     without_ninth.lights.truncate(PACKED_LIGHT_LIMIT);
     world.set_environment(without_ninth);
-    assert_frame(renderer.render(&context, &target, &world).unwrap());
+    assert_frame(
+        renderer.render(&context, &target, &world).unwrap(),
+        instances,
+    );
     assert!(lit == pixels(), "第九盏灯应在当前光源缓冲上限之外");
     let mut no_shadow = original_env.clone();
     no_shadow.lights[0].casts_shadow = false;
     world.set_environment(no_shadow);
-    assert_frame(renderer.render(&context, &target, &world).unwrap());
+    assert_frame(
+        renderer.render(&context, &target, &world).unwrap(),
+        instances,
+    );
     let shadow_changed_pixels = lit
         .chunks_exact(4)
         .zip(pixels().chunks_exact(4))
@@ -445,7 +492,10 @@ fn static_city() {
     let mut without_points = original_env.clone();
     without_points.lights.truncate(1);
     world.set_environment(without_points);
-    assert_frame(renderer.render(&context, &target, &world).unwrap());
+    assert_frame(
+        renderer.render(&context, &target, &world).unwrap(),
+        instances,
+    );
     let point_changed_pixels = lit
         .chunks_exact(4)
         .zip(pixels().chunks_exact(4))
@@ -454,10 +504,10 @@ fn static_city() {
     assert!(point_changed_pixels > 0, "移除点光必须改变输出");
     world.set_environment(original_env);
     assert_eq!(world.state_hash(), before_hash);
-    assert_world(&world);
+    assert_world(&world, instances);
 
     let result = json!({
-        "workload": { "instances": INSTANCES, "material_counts": material_counts,
+        "workload": { "instances": instances, "material_counts": material_counts,
             "resolution": [WIDTH, HEIGHT], "msaa": resolved.msaa,
             "authored_directional": 1, "authored_points": POINT_LIGHTS,
             "packed_directional_from_source": 1, "packed_points_from_source": PACKED_LIGHT_LIMIT - 1,
@@ -475,7 +525,7 @@ fn static_city() {
             "cold_renderer_entry_through_submit": ms(cold_render),
             "cold_renderer_entry_through_queue_complete": ms(cold_complete) },
         "draw_calls": { "main_geometry": cold.draw_calls, "point_shadow": cold.point_shadow_draw_calls,
-            "ui": cold.ui_draws, "directional_shadow_from_source": INSTANCES * CSM_CASCADES,
+            "ui": cold.ui_draws, "directional_shadow_from_source": instances * CSM_CASCADES,
             "tone_map_from_source": 1, "logical_passes": cold.passes },
         "memory": { "test_thread_allocation_samples": allocations,
             "process_peak_working_set_bytes_before_readback": rss, "peak_vram_bytes": null },
