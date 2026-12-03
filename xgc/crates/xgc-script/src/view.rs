@@ -15,6 +15,7 @@ use xgc_world::{
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
 use crate::legacy::View;
+use crate::scene_api::SceneContext;
 
 mod pose;
 
@@ -127,6 +128,8 @@ struct MountCheckpoint {
     audio: AudioCheckpoint,
     body_velocity_count: usize,
     entities: Vec<EntityView>,
+    // 外层 None 表示初始化未请求切换，内层 None 表示初始化前没有请求。
+    scene_request: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -141,6 +144,8 @@ pub struct ScriptView {
     pub axes: BTreeMap<String, f32>,
     /// 同一播放会话内所有脚本共用音量与命令队列。
     pub audio: ScriptAudio,
+    pub(crate) scene: Option<SceneContext>,
+    pub(crate) scene_request: Option<String>,
     /// 刚体指令跟随本帧脚本批次提交，初始化预检会撤销候选写入。
     pub(crate) body_velocities: Vec<(EntityId, [f32; 3])>,
     /// 下一帧可用的实体 ID（每帧从世界的 ID 分配游标重置）。
@@ -173,6 +178,7 @@ impl ScriptView {
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
                 entities: Vec::new(),
+                scene_request: None,
             });
         }
         let result = load();
@@ -190,8 +196,19 @@ impl ScriptView {
             view.audio.restore(checkpoint.audio);
             view.body_velocities
                 .truncate(checkpoint.body_velocity_count);
+            if let Some(request) = checkpoint.scene_request {
+                view.scene_request = request;
+            }
         }
         result
+    }
+
+    pub(crate) fn request_scene(&mut self, path: String) {
+        let previous = self.scene_request.replace(path);
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            // 只在初始化真的写请求时移动旧值，同一次初始化的后续写入不能覆盖它。
+            checkpoint.scene_request.get_or_insert(previous);
+        }
     }
 
     pub(crate) fn action_mut(&mut self, name: &str) -> &mut ActionState {

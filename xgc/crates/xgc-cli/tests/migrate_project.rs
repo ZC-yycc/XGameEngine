@@ -62,7 +62,7 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
     fs::remove_dir_all(scratch).unwrap();
 
     assert!(
-        audit.starts_with("legacy=182 registered=68 missing=114 standard_only=2 extra=0\n"),
+        audit.starts_with("legacy=182 registered=73 missing=109 standard_only=2 extra=0\n"),
         "{audit}"
     );
     for evidence in [
@@ -75,7 +75,11 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
         "timing [collision]",
         "timing [spawn]",
         "timing [transform]",
+        "局部 YXZ 欧拉角",
         "timing [animation]",
+        "[scene] registered=[current_scene,load_scene,load_scene_at,scene_count,scene_index] absent=[]",
+        "timing [scene]",
+        "新场景在下一固定步开始执行脚本",
     ] {
         assert!(audit.contains(evidence), "缺少 {evidence}：{audit}");
     }

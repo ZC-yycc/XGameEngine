@@ -188,7 +188,15 @@ impl World {
 
     /// 从可序列化世界数据重建；实体 ID / revision / 组件全部保留。
     pub fn restore_world_data(&mut self, data: &WorldData) -> Result<(), String> {
-        // 先构造全部实体，最后一行有错时也要保留原世界和句柄。
+        self.restore_world_data_with(data, |_| {})
+    }
+
+    /// 全部实体都能构造后，才允许宿主对旧世界派发卸载钩子。
+    pub fn restore_world_data_with(
+        &mut self,
+        data: &WorldData,
+        before_replace: impl FnOnce(&World),
+    ) -> Result<(), String> {
         let mut ids = HashSet::with_capacity(data.entities.len());
         let mut snapshots = Vec::with_capacity(data.entities.len());
         for entity in &data.entities {
@@ -198,17 +206,24 @@ impl World {
             snapshots.push(self.snapshot_from_data(entity)?);
         }
 
+        before_replace(self);
         self.host_ui_input = None;
+        self.clear_collision_events();
+        self.clear_animation_events();
         self.body_velocities.clear();
-        let keys: Vec<_> = self.by_id.values().copied().collect();
-        for key in keys {
-            let _ = self.despawn_raw(key);
+        for index in (0..self.metas.len()).rev() {
+            let meta = self.metas[index];
+            if meta.alive {
+                self.despawn_raw(EntityKey::new(index as u32, meta.generation));
+            }
         }
+        // 运行句柄沿用槽位代际，按槽位回收则不会受实体索引的哈希顺序影响。
+        self.free.sort_unstable_by(|a, b| b.cmp(a));
         self.revision = data.revision;
         self.next_id = data.next_id;
         self.environment = data.environment.clone();
         for snapshot in snapshots {
-            self.restore_entity_raw(snapshot)?;
+            self.restore_validated_entity_raw(snapshot);
         }
         Ok(())
     }

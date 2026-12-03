@@ -68,11 +68,12 @@ pub fn render_lua_api_report(
 }
 
 // 结算差异来自旧 World::update 与 XGC Simulation / ScriptRuntime 的执行顺序。
-// physics_scripts、legacy_look_at、ui_spawn、anim_event_hook 和 host_order 回归钉住相应路径。
+// physics_scripts、script_pose、ui_spawn、anim_event_hook、host_order 和 scene_flow 回归钉住相应路径。
 const SETTLEMENT: &str = "
     timing [hooks] 旧端渲染帧先运行 start（delta 为 0），每个固定步执行 fixed_update、物理、碰撞，最后每渲染帧运行一次 update；XGC 在每个固定步先完成物理与 UI，再按实体运行 start（首次）、update、fixed_update，三个钩子在该步读取同一个 delta。
     timing [physics] 旧端 fixed_update 内的 set_velocity 能影响紧接的物理步；XGC 的动态刚体 velocity 在同一钩子可读回新值，Rapier 在下一固定步消费它。
     timing [collision] 旧端在物理之后、渲染帧 update 之前派发碰撞；XGC 在当步的 update、fixed_update 后派发碰撞，碰撞钩子的世界命令与普通钩子同批提交。
     timing [spawn] 旧端生成实体或预制体时立即加入场景；UI 生成亦立即入场景。XGC 的 ui_spawn_* 返回后可在 Lua 内按 ID 查找和编辑，ECS 实体在本步脚本批次提交时加入世界，下一步参加 UI 布局和命中。
-    timing [transform] 旧端 set_pos 立即写世界位置，set_rot 立即写局部旋转；XGC 在本步脚本批次提交局部位置和旋转。pos、entity_pos 与 look_at 能读取待提交的局部位置；rot 只返回脚本阶段开始时局部旋转的偏航角。
-    timing [animation] 旧端在动画推进的同一渲染帧派发 on_anim_event；XGC 在动画推进后的下一固定步，继普通钩子和碰撞后派发。";
+    timing [transform] 旧端 set_pos 立即写世界位置，set_rot 立即写局部旋转；XGC 在本步脚本批次提交。pos、entity_pos 和 look_at 使用含待提交祖先变换的世界位置；rot 读取含待提交写入的局部 YXZ 欧拉角。
+    timing [animation] 旧端在动画推进的同一渲染帧派发 on_anim_event；XGC 在动画推进后的下一固定步，继普通钩子和碰撞后派发。
+    timing [scene] 旧端在渲染帧末结算场景请求；XGC 在原生项目的固定步末结算，新场景在下一固定步开始执行脚本。两端都先验证目标，失败后继续旧场景。";

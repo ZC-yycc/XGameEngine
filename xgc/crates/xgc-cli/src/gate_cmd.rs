@@ -381,7 +381,7 @@ fn check_trace(
 ) -> Result<usize, String> {
     let world = load_world_state(&world_path.to_string_lossy())
         .map_err(|_| format!("加载世界 {} 失败", world_path.display()))?;
-    let mut runner = scripted_runner(world, assets_root)?;
+    let mut runner = scripted_runner(world, assets_root, Some(world_path))?;
     let mut failures = 0usize;
     let last = expected.last().map(|(frame, _)| *frame).unwrap_or(0);
     for frame in 0..=last {
@@ -420,7 +420,7 @@ fn check_visual(
     let (width, height) = (expected.width, expected.height);
     let world = load_world_state(&world_path.to_string_lossy())
         .map_err(|_| format!("加载世界 {} 失败", world_path.display()))?;
-    let mut runner = scripted_runner(world, Path::new(assets_root))?;
+    let mut runner = scripted_runner(world, Path::new(assets_root), Some(world_path))?;
     for _ in 0..frame {
         runner.step()?;
     }

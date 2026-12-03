@@ -121,9 +121,16 @@ impl PlayerApp {
         let Some(runner) = self.runner.as_mut().filter(|_| !self.failed) else {
             return;
         };
+        let generation = runner.scene_generation();
         match runner.step_window(self.input_map.as_ref(), &mut self.input) {
             Ok(_) => {
                 self.frames += 1;
+                if runner.scene_generation() != generation {
+                    self.audio.clear();
+                    if let Some(viewport) = &mut self.viewport {
+                        viewport.renderer.reset_taa_history();
+                    }
+                }
                 self.audio.submit(runner.audio_samples());
             }
             Err(err) => {
@@ -180,10 +187,11 @@ impl eframe::App for PlayerApp {
                 .runner
                 .as_ref()
                 .map_or(0, |runner| runner.world().len());
-            let scene = self
-                .scene
+            let running_scene = self.runner.as_ref().and_then(ScriptedRunner::current_scene);
+            let scene = running_scene
                 .as_deref()
-                .map_or("入口场景".to_string(), |scene| format!("场景 {scene}"));
+                .or(self.scene.as_deref())
+                .map_or_else(|| "入口场景".to_string(), |scene| format!("场景 {scene}"));
             ui.label(format!(
                 "XGC Player · {} · {} · {} 帧 · {} 实体",
                 self.dir.display(),

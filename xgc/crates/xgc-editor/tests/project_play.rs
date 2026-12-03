@@ -6,6 +6,9 @@ use xgc_editor::EditorState;
 use xgc_reflect::{Component, Value};
 use xgc_sim::{InputState, KeyCode};
 use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest};
+
+#[path = "project_play/scene_switch.rs"]
+mod scene_switch;
 use xgc_world::{Name, Script, Transform, World};
 
 #[test]

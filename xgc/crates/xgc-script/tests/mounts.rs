@@ -4,6 +4,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use xgc_script::ScriptRuntime;
 use xgc_world::{CollisionEvent, FiredAnimEvent, PhysicsBody, Script, Transform, UiElement, World};
 
+#[path = "mounts/scene_switch.rs"]
+mod scene_switch;
+
 struct Scripts(PathBuf);
 
 impl Scripts {

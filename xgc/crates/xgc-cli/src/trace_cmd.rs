@@ -94,7 +94,7 @@ fn trace_scripts(path: &str, frames: u64, assets_root: &Path, threads: usize) ->
         Ok(world) => world,
         Err(code) => return code,
     };
-    let mut runner = match scripted_runner(world, assets_root) {
+    let mut runner = match scripted_runner(world, assets_root, Some(Path::new(path))) {
         Ok(runner) => runner,
         Err(err) => {
             eprintln!("{err}");

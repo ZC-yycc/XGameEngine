@@ -112,4 +112,12 @@ impl AudioStage {
     pub(crate) fn clear_samples(&mut self) {
         self.samples.fill(0.0);
     }
+
+    pub(crate) fn reset_scene(&mut self) {
+        self.mixer.stop_all();
+        self.mixer.set_listener_position([0.0; 3]);
+        self.autoplayed.clear();
+        self.pending_sources.clear();
+        self.clear_samples();
+    }
 }

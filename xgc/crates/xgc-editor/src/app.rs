@@ -423,11 +423,16 @@ impl EditorApp {
             .map_or(Duration::ZERO, |previous| {
                 now.saturating_duration_since(previous)
             });
-        match self
-            .state
-            .advance_play_with_io(elapsed, Some(&mut self.play_input), |samples| {
-                self.play_audio.submit(samples)
-            }) {
+        match self.state.advance_play_with_io(
+            elapsed,
+            Some(&mut self.play_input),
+            |samples, switched| {
+                if switched {
+                    self.play_audio.clear();
+                }
+                self.play_audio.submit(samples);
+            },
+        ) {
             Ok(Some(wait)) => ctx.request_repaint_after(wait.saturating_sub(now.elapsed())),
             Ok(None) => self.last_play_update = None,
             Err(err) => {
@@ -471,6 +476,7 @@ impl eframe::App for EditorApp {
             });
         }
         let now = Instant::now();
+        let play_scene = self.state.play_scene_generation();
         // 工具栏可以执行暂停单步，先处理到期的脚本修改再画按钮。
         self.poll_play_scripts(ctx, now);
         egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| self.toolbar(ui));
@@ -517,6 +523,11 @@ impl eframe::App for EditorApp {
                 .as_ref()
                 .and_then(|viewport| fit_viewport(ui.available_rect_before_wrap(), viewport.size));
             self.tick_play(ctx, now, image_rect);
+            if play_scene != self.state.play_scene_generation() {
+                if let Some(viewport) = &mut self.viewport {
+                    viewport.renderer.reset_taa_history();
+                }
+            }
             self.render_viewport();
             let Some(viewport) = &self.viewport else {
                 ui.label("没有 wgpu 渲染后端，视口不可用");

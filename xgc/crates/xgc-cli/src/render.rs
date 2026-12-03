@@ -29,18 +29,20 @@ fn prepare_frame_world(
     width: u32,
     height: u32,
 ) -> Result<World, String> {
-    prepare_frame_world_with_particles(world, assets_root, frames, width, height)
+    prepare_frame_world_with_particles(world, assets_root, None, frames, width, height)
         .map(|(world, _)| world)
 }
 
 fn prepare_frame_world_with_particles(
     world: World,
     assets_root: &Path,
+    world_path: Option<&Path>,
     frames: u64,
     width: u32,
     height: u32,
 ) -> Result<(World, Vec<xgc_world::ParticleQuad>), String> {
-    let (mut world, particles) = advance_world_with_particles(world, assets_root, frames)?;
+    let (mut world, particles) =
+        advance_world_with_particles(world, assets_root, world_path, frames)?;
     let mut hierarchy = HierarchySystem::default();
     hierarchy.run(&mut world, 0.0);
     UiLayoutSystem {
@@ -307,6 +309,7 @@ pub(crate) fn render_frame(
     let (world, particles) = match prepare_frame_world_with_particles(
         world,
         Path::new(assets_root.unwrap_or(".")),
+        Some(Path::new(input)),
         frames,
         width,
         height,

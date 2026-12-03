@@ -178,7 +178,12 @@ impl World {
         if self.by_id.contains_key(&id) {
             return Err(format!("实体 ID 已被占用：{id}"));
         }
+        self.restore_validated_entity_raw(snapshot);
+        Ok(id)
+    }
 
+    pub(crate) fn restore_validated_entity_raw(&mut self, snapshot: EntitySnapshot) {
+        let id = snapshot.id;
         let mut component_ids: Vec<_> = snapshot.components.iter().map(|(id, _)| *id).collect();
         component_ids.sort_by_key(|component| component.0);
         let archetype = self.archetype_for(&component_ids);
@@ -203,7 +208,6 @@ impl World {
         meta.row = row;
         meta.revision = snapshot.revision;
         self.next_id = self.next_id.max(id.raw() + 1);
-        Ok(id)
     }
 
     pub(crate) fn key_of(&self, id: EntityId) -> Option<EntityKey> {

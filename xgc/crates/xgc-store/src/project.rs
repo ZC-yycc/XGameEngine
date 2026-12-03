@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
 use xgc_base::path::normalize_project_relative;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
-use xgc_base::scene_catalog::SceneCatalog;
+use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 use xgc_base::EntityId;
 
 use crate::{
@@ -322,16 +322,34 @@ impl ProjectSession {
                 Err(err) => return Err(err.into()),
             }
             let session = Self::open(&manifest)?;
-            for file in &session.manifest.scene_catalog.files {
-                let declared = session.root.join(&file.world);
-                let resolved = resolved_location(&declared)?;
-                if same_location(&declared, &requested) || same_location(&resolved, &target) {
-                    if !resolved.starts_with(project_parent(&session.manifest_path)) {
-                        return Err(StoreError::Format("场景必须位于项目根目录内".into()));
-                    }
-                    let scene = file.world.clone();
-                    return Ok(Some((session, scene)));
+            if let Some(file) = session.scene_file_at_locations(&requested, &target)? {
+                let scene = file.world.clone();
+                return Ok(Some((session, scene)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 以宿主指定的实际文件路径查找本项目中的场景登记。
+    pub fn scene_file_at(&self, path: &Path) -> Result<Option<&SceneFile>> {
+        let requested = std::path::absolute(path)?;
+        let target = resolved_location(&requested)?;
+        self.scene_file_at_locations(&requested, &target)
+    }
+
+    fn scene_file_at_locations(
+        &self,
+        requested: &Path,
+        target: &Path,
+    ) -> Result<Option<&SceneFile>> {
+        for file in &self.manifest.scene_catalog.files {
+            let declared = self.root.join(&file.world);
+            let resolved = resolved_location(&declared)?;
+            if same_location(&declared, requested) || same_location(&resolved, target) {
+                if !resolved.starts_with(project_parent(&self.manifest_path)) {
+                    return Err(StoreError::Format("场景必须位于项目根目录内".into()));
                 }
+                return Ok(Some(file));
             }
         }
         Ok(None)

@@ -2,16 +2,18 @@
 
 mod sources;
 
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use xgc_asset::{AssetCatalog, AssetPaths, SearchPaths};
+use xgc_base::scene_catalog::SceneCatalog;
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{AudioCommand, AudioMixer, Command, ListenerPose, Script, World};
 
 use crate::legacy::Commands;
+use crate::scene_api::SceneContext;
 use crate::view::ScriptView;
 use crate::LuaHost;
 use sources::{BatchSources, MountVm};
@@ -251,6 +253,49 @@ impl ScriptRuntime {
         }
     }
 
+    /// 绑定项目的关卡顺序与已加载场景传给脚本的原始路径。
+    pub fn set_scene_context(&mut self, catalog: Rc<SceneCatalog>, current_scene: String) {
+        self.view.borrow_mut().scene = Some(SceneContext::new(catalog, current_scene));
+    }
+
+    /// 借用 Lua 读到的当前场景名。单世界宿主没有场景目录时返回 `None`。
+    pub fn current_scene(&self) -> Option<Ref<'_, str>> {
+        Ref::filter_map(self.view.borrow(), |view| {
+            view.scene.as_ref().map(SceneContext::current)
+        })
+        .ok()
+    }
+
+    /// 取走最后一次请求。路径解析和失败诊断都由帧末宿主负责。
+    pub fn take_scene_request(&mut self) -> Option<String> {
+        self.view.borrow_mut().scene_request.take()
+    }
+
+    /// 按旧世界的快照派发卸载钩子，发布新场景名并返回卸载时已经分配到的 ID 水位。
+    pub fn complete_scene_switch(&mut self, previous: &World, path: String) -> u64 {
+        self.refresh_view(previous, 0.0);
+        // 卸载错误仍进 stderr，局部错误槽让它们不会把已装载的目标判成脚本帧失败。
+        let mut unload_error = None;
+        for (&entity, scripts) in &self.entries {
+            scripts.dispatch(entity, LuaHost::destroy, &mut unload_error);
+        }
+        self.entries.clear();
+        self.batches = BatchSources::default();
+        self.entity_keys.clear();
+        self.script_keys.clear();
+
+        let mut view = self.view.borrow_mut();
+        view.entities.clear();
+        view.pending_spawns.clear();
+        view.body_velocities.clear();
+        // 听者和播放命令属于旧世界，脚本覆盖的主音量和总线音量属于播放会话。
+        view.audio.listener = None;
+        view.audio.commands.clear();
+        view.scene_request = None;
+        view.scene = view.scene.as_ref().map(|scene| scene.with_current(path));
+        view.spawn_cursor
+    }
+
     /// 取走本帧第一处脚本错误（没有则 `None`）。
     pub fn take_error(&mut self) -> Option<String> {
         self.frame_error.take()
@@ -283,7 +328,8 @@ impl ScriptRuntime {
         view.spawn_cursor = world.next_entity_id().raw();
         view.pending_spawns.clear();
         view.audio.authored_mix = world.audio_mixer();
-        // 脚本帧失败或独立脚本调用方未消费时，旧请求不能漏进下一帧。
+        // 独立脚本调用方未消费时，旧请求也不能漏进下一帧。
+        view.scene_request = None;
         view.audio.commands.clear();
     }
 

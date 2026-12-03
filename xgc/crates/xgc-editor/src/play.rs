@@ -55,7 +55,30 @@ impl EditorState {
         if let Some(project) = &self.project {
             world.set_collision_layers(&project.manifest().layers);
         }
-        let (runner, _) = ScriptedRunner::with_assets(world, self.asset_paths());
+        let (mut runner, _) = ScriptedRunner::with_assets(world, self.asset_paths());
+        if let (Some(project), Some(world_path)) = (&self.project, &self.scene) {
+            let manifest = project.manifest();
+            let catalog = &manifest.scene_catalog;
+            let scene = if world_path == project.entry_scene() {
+                &catalog.entry_scene
+            } else {
+                &catalog
+                    .find_world(world_path)
+                    .ok_or_else(|| format!("编辑场景没有登记：{world_path}"))?
+                    .scene
+            };
+            let session = project.clone();
+            runner.set_scene_source(
+                catalog.clone(),
+                scene.clone(),
+                manifest.next_entity_id,
+                move |file| {
+                    session
+                        .load_scene(&file.world)
+                        .map_err(|err| err.to_string())
+                },
+            );
+        }
         self.play = Some(PlaySession {
             selected: self.selected,
             clock: FixedStepClock::new(runner.fixed_dt()),
@@ -117,20 +140,27 @@ impl EditorState {
 
     /// 按经过的真实时间运行固定步，返回下一步前的重绘等待时间。
     pub fn advance_play(&mut self, elapsed: Duration) -> Result<Option<Duration>, String> {
-        self.advance_play_with_io(elapsed, None, |_| {})
+        self.advance_play_with_io(elapsed, None, |_, _| {})
+    }
+
+    pub(crate) fn play_scene_generation(&self) -> Option<u64> {
+        self.play
+            .as_ref()
+            .map(|session| session.runner.scene_generation())
     }
 
     pub(crate) fn advance_play_with_io(
         &mut self,
         elapsed: Duration,
         mut input: Option<&mut WindowInput>,
-        mut audio: impl FnMut(&[f32]),
+        mut audio: impl FnMut(&[f32], bool),
     ) -> Result<Option<Duration>, String> {
         let Some(session) = self.play.as_mut().filter(|session| !session.paused) else {
             return Ok(None);
         };
         let (steps, wait) = session.clock.advance(elapsed);
         for _ in 0..steps {
+            let generation = session.runner.scene_generation();
             let result = match input.as_deref_mut() {
                 Some(input) => session.runner.step_window(session.input.as_ref(), input),
                 None => session.runner.step(),
@@ -139,7 +169,8 @@ impl EditorState {
                 self.pause();
                 return Err(err);
             }
-            audio(session.runner.audio_samples());
+            let switched = session.after_step(generation);
+            audio(session.runner.audio_samples(), switched);
         }
         Ok(Some(wait))
     }
@@ -152,7 +183,9 @@ impl EditorState {
             session.runner.clear_input();
         }
         session.runner.discard_action_edges();
+        let generation = session.runner.scene_generation();
         let frame = session.runner.step()?;
+        session.after_step(generation);
         let world = session.runner.world();
         Ok(Some(FrameRecord {
             frame,
@@ -165,6 +198,16 @@ impl EditorState {
     /// 编辑世界、选择和历史一直留在编辑态，退出只丢弃播放副本。
     pub fn stop(&mut self) {
         self.play = None;
+    }
+}
+
+impl PlaySession {
+    fn after_step(&mut self, generation: u64) -> bool {
+        let switched = self.runner.scene_generation() != generation;
+        if switched {
+            self.selected = None;
+        }
+        switched
     }
 }
 
@@ -205,12 +248,15 @@ mod tests {
         let mut blocks = Vec::new();
         let dt = Duration::from_secs_f32(1.0 / 60.0);
         editor
-            .advance_play_with_io(dt * 3, None, |pcm| blocks.push((pcm.len(), pcm[0])))
+            .advance_play_with_io(dt * 3, None, |pcm, switched| {
+                assert!(!switched);
+                blocks.push((pcm.len(), pcm[0]));
+            })
             .unwrap();
         assert_eq!(blocks, [0.25, 0.5, 0.75].map(|gain| (800, sample * gain)));
         editor.pause();
         assert_eq!(
-            editor.advance_play_with_io(dt, None, |_| panic!("暂停不能输出新块")),
+            editor.advance_play_with_io(dt, None, |_, _| panic!("暂停不能输出新块")),
             Ok(None)
         );
         editor.stop();

@@ -4,6 +4,7 @@
 
 mod audio;
 mod clock;
+mod scene;
 #[cfg(feature = "window-input")]
 pub mod window;
 #[cfg(feature = "window-audio")]
@@ -48,6 +49,9 @@ pub struct ScriptedRunner {
     audio: AudioStage,
     input_state: InputState,
     input_edges: Vec<InputEdge>,
+    assets: AssetPaths,
+    scenes: Option<scene::SceneSource>,
+    scene_generation: u64,
 }
 
 impl ScriptedRunner {
@@ -61,7 +65,7 @@ impl ScriptedRunner {
         let runtime = ScriptRuntime::with_assets(assets.clone());
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
-        let audio = AudioStage::new(assets, simulation.fixed_dt());
+        let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());
         (
             Self {
                 simulation,
@@ -71,6 +75,9 @@ impl ScriptedRunner {
                 audio,
                 input_state: InputState::default(),
                 input_edges: Vec::new(),
+                assets,
+                scenes: None,
+                scene_generation: 0,
             },
             meshes,
         )
@@ -101,6 +108,7 @@ impl ScriptedRunner {
                 format!("运行失败：{err:?}")
             })?;
         if let Some(err) = self.runtime.take_error() {
+            self.runtime.take_scene_request();
             self.audio.clear_samples();
             return Err(format!("第 {} 帧运行失败：{err}", frame + 1));
         }
@@ -108,6 +116,7 @@ impl ScriptedRunner {
         self.particles.update(dt, self.simulation.world());
         self.audio
             .update(&mut self.runtime, self.simulation.world());
+        self.apply_scene_request();
         Ok(frame)
     }
 

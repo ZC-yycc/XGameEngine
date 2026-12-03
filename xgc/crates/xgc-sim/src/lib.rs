@@ -73,6 +73,7 @@ pub struct Simulation {
     world: World,
     schedule: Schedule,
     plan: Plan,
+    velocity_threads: usize,
     fixed_dt: f32,
     frame: u64,
     trace: Trace,
@@ -94,6 +95,7 @@ impl Simulation {
             world,
             schedule,
             plan,
+            velocity_threads: threads,
             fixed_dt,
             frame: 0,
             trace: Trace::new(),
@@ -114,6 +116,20 @@ impl Simulation {
     /// 不属于默认调度的零资产依赖契约，由宿主在 `step_with` 返回后应用）。
     pub fn world_mut(&mut self) -> &mut World {
         &mut self.world
+    }
+
+    /// 切关后重新建立物理、层级、UI 等按场景缓存，保留会话帧号和并行设置。
+    pub fn replace_scene(
+        &mut self,
+        data: &WorldData,
+        before_replace: impl FnOnce(&World),
+    ) -> Result<(), String> {
+        self.world.restore_world_data_with(data, before_replace)?;
+        let threads = self.parallel_threads();
+        self.schedule = Schedule::default_schedule(self.velocity_threads);
+        self.schedule.set_parallel_threads(threads);
+        self.plan = self.schedule.plan();
+        Ok(())
     }
 
     /// 宿主在固定步前写入设备输入。无头回放仍可读取场景里的 `ui.input`。

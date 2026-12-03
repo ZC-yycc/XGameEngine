@@ -206,7 +206,7 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，68 个同名引擎绑定已注册，112 个无对应函数，`error` 和 `warn` 同名但解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，73 个同名引擎绑定已注册、109 个缺引擎绑定。其中 107 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
 
@@ -221,6 +221,12 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 从 `xgc/` 运行 `cargo run -p xgc-editor --offline -- ../tmp/xgc-project` 打开入口场景。在层级面板的 `Scenes` 中切换关卡。`Play` 用项目脚本按 60 Hz 运行编辑世界的副本，`Pause` 后可 `Step` 一次或 `Resume`，`Stop` 返回原编辑世界、选择及历史。播放器可用 `cargo run -p xgc-player --offline -- ../tmp/xgc-project/project.xgc --scene character` 打开角色场景，加入帧数可无头运行。两个宿主都支持项目目录和清单文件，视口与脚本从项目根解析 GUID。两个窗口按同一 60 Hz 时钟推进，每次最多补 4 步。窗口输入使用清单的 `input` 路径，未登记时不绑定动作，登记的文件读取或解析失败时报告错误。
 
 编辑器、播放器和 CLI 共用脚本步进、根运动和粒子结算。迁移后的角色场景在 `run-scripts`、`run-cooked`、原生及 cooked 播放器中各运行 120 帧，终态均为 6 个实体、哈希 `c123b7e8fd701709`。脚本出错时宿主报告脚本名及帧号。showcase 的 151 个轨迹检查点与四张同机严格截图通过。
+
+原生项目的 `current_scene`、`scene_count`、`scene_index`、`load_scene` 和 `load_scene_at` 使用项目逻辑路径与零基构建顺序。一个固定步内最后一次入队的请求在步末结算。目标场景先通过加载和组件校验，旧脚本再按序卸载，目标脚本从下一步开始运行。请求目标缺失或内容无效时报告目标和原因，随后继续运行旧场景。窗口切换时清空旧 PCM 队列和 TAA 历史。旧场景的设备按住状态与运行时间由会话保留。
+
+同一份原生三关夹具在修改前因缺少 `scene_count` 失败。回归确认 A 中连续请求 C 和带空格、反斜线的 B 后进入 B，再以零基下标 2 进入 C；零到三步的哈希依次为 `08a8686306186106`、`b26c3337b470c77c`、`58d21da2a7394bc6`、`15a49da2a7394bc6`。原生播放器、CLI 快照及 1／4 线程 trace 的每步哈希和钩子日志一致，源字节与修改时间一致。编辑器暂停单步对表覆盖按住输入、卸载请求隔离和 Stop 后恢复原编辑选择与历史。同路径重开回归检查旧运行句柄失效、卸载时已发出的 ID 不重用、音频和粒子从头开始。[播放器进程回归](crates/xgc-player/tests/scene_flow.rs) · [编辑器单步回归](crates/xgc-editor/tests/project_play/scene_switch.rs) · [共用宿主回归](crates/xgc-host/tests/scene_switch.rs)
+
+无切关请求时，用 4,096 个实体运行同一个真实 Lua 批模块，预热 32 步后交替计量五对 60 步窗口。未绑定与绑定场景登记的 Rust 线程分配每对相等，四对各 2,402 次／180,090 B，一对各 2,404 次／180,180 B。CPU 步进 p50 分别为 1.9095／1.9269 ms，p99 为 2.0632／2.1520 ms，末步哈希均为 `a4a7238606d5c325`，修订号均为 4428。计量覆盖 CPU 固定步，Lua C 堆、窗口、GPU 和音频设备另行计量。最终工作区格式、全目标检查、严格 Clippy、xtask 和 966 项测试通过，19 项忽略。[交替计量源码](crates/xgc-host/tests/scene_idle.rs)
 
 用迁移后的 showcase 在原生编辑器的编辑态、Play 态分别抓取了 1280×720、1440×720、1920×720 截图。三档均显示 GUID 引用的狐狸模型，工具栏和场景路径均在窗口内，中文可读。Play 的血条和按钮在同一画面内，编辑器与播放器共用 1280×720 的 HUD 逻辑坐标，并按显示矩形换算指针。输入回归把两次重绘之间的按下与释放送进 Play，在随后补跑的三步中 Lua 只收到一次点击，Stop 后编辑世界保留原值。指针按绘制顺序捕获最上层控件，拖出视口仍保留按下状态，在视口外松开、失焦或暂停后单步都会清除捕获。回到原控件松开只触发一次点击。[Play 回归](crates/xgc-editor/src/app/hud_tests.rs)
 

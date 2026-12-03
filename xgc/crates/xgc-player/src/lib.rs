@@ -6,7 +6,7 @@ use xgc_asset::{AssetPaths, CookRuntime};
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_render::{RenderQuality, RenderSettings};
 use xgc_sim::InputMap;
-use xgc_store::{load_world, ProjectSession};
+use xgc_store::{load_world, ProjectSession, SceneFile};
 use xgc_world::{World, WorldData};
 
 pub mod window;
@@ -41,22 +41,38 @@ impl LoadedScene {
             .restore_world_data(&self.data)
             .map_err(|err| format!("恢复世界失败：{err}"))?;
         match &self.source {
-            SceneSource::Project(project) => world.set_collision_layers(&project.manifest().layers),
+            SceneSource::Project { session, .. } => {
+                world.set_collision_layers(&session.manifest().layers);
+            }
             SceneSource::Cooked {
                 runtime: Some(runtime),
                 ..
             } => world.set_collision_layers(&runtime.layers),
             SceneSource::Cooked { runtime: None, .. } => {}
         }
-        Ok(ScriptedRunner::with_assets(
-            world,
-            self.source.asset_paths(),
-        ))
+        let (mut runner, meshes) = ScriptedRunner::with_assets(world, self.source.asset_paths());
+        if let SceneSource::Project { session, scene } = &self.source {
+            let session = session.clone();
+            runner.set_scene_source(
+                session.manifest().scene_catalog.clone(),
+                scene.clone(),
+                session.manifest().next_entity_id,
+                move |file| {
+                    session
+                        .load_scene(&file.world)
+                        .map_err(|err| err.to_string())
+                },
+            );
+        }
+        Ok((runner, meshes))
     }
 }
 
 enum SceneSource {
-    Project(Box<ProjectSession>),
+    Project {
+        session: Box<ProjectSession>,
+        scene: String,
+    },
     Cooked {
         root: PathBuf,
         runtime: Option<Box<CookRuntime>>,
@@ -66,14 +82,18 @@ enum SceneSource {
 impl SceneSource {
     fn root(&self) -> &Path {
         match self {
-            Self::Project(project) => project.root(),
+            Self::Project {
+                session: project, ..
+            } => project.root(),
             Self::Cooked { root, .. } => root,
         }
     }
 
     fn render_settings(&self) -> (RenderSettings, RenderQuality) {
         match self {
-            Self::Project(project) => {
+            Self::Project {
+                session: project, ..
+            } => {
                 let manifest = project.manifest();
                 (manifest.render, manifest.quality)
             }
@@ -87,7 +107,9 @@ impl SceneSource {
 
     fn input_map(&self) -> Result<Option<InputMap>, String> {
         match self {
-            Self::Project(project) => project
+            Self::Project {
+                session: project, ..
+            } => project
                 .input_path()
                 .map_err(|err| format!("读取项目输入映射失败：{err}"))?
                 .as_deref()
@@ -110,7 +132,9 @@ impl SceneSource {
 
     fn asset_paths(&self) -> AssetPaths {
         let search: &[String] = match self {
-            Self::Project(project) => &project.manifest().search_paths,
+            Self::Project {
+                session: project, ..
+            } => &project.manifest().search_paths,
             Self::Cooked { runtime, .. } => runtime
                 .as_ref()
                 .map_or(&[][..], |runtime| runtime.search_paths.as_slice()),
@@ -124,16 +148,25 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
         || path.join("project.xgc").exists()
     {
         let project = ProjectSession::open(path).map_err(|err| format!("读取项目失败：{err}"))?;
-        let scene = match scene {
-            Some(name) => resolve_scene_name(&project, name)?,
-            None => project.entry_scene().to_string(),
+        let (world_path, scene) = match scene {
+            Some(name) => {
+                let file = resolve_scene_name(&project, name)?;
+                (file.world.as_str(), file.scene.clone())
+            }
+            None => (
+                project.entry_scene(),
+                project.manifest().scene_catalog.entry_scene.clone(),
+            ),
         };
         let data = project
-            .load_scene(&scene)
-            .map_err(|err| format!("读取场景 {scene} 失败：{err}"))?;
+            .load_scene(world_path)
+            .map_err(|err| format!("读取场景 {world_path} 失败：{err}"))?;
         return Ok(LoadedScene {
             data,
-            source: SceneSource::Project(Box::new(project)),
+            source: SceneSource::Project {
+                session: Box::new(project),
+                scene,
+            },
         });
     }
     let dir = path;
@@ -159,29 +192,36 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
 }
 
 /// 场景选择优先匹配完整世界路径，其次匹配脚本路径，最后尝试唯一文件名主干。
-fn resolve_scene_name(session: &ProjectSession, requested: &str) -> Result<String, String> {
+fn resolve_scene_name<'a>(
+    session: &'a ProjectSession,
+    requested: &str,
+) -> Result<&'a SceneFile, String> {
     let catalog = &session.manifest().scene_catalog;
     if let Some(file) = catalog
         .find_world(requested)
         .or_else(|| catalog.find_scene(requested).ok().flatten())
     {
-        return Ok(file.world.clone());
+        return Ok(file);
     }
-    let worlds = || catalog.files.iter().map(|file| file.world.as_str());
-    let mut matches = worlds().filter(|world| {
-        Path::new(world)
+    let mut matches = catalog.files.iter().filter(|file| {
+        Path::new(&file.world)
             .file_stem()
             .and_then(|stem| stem.to_str())
             .is_some_and(|stem| stem == requested)
     });
     match (matches.next(), matches.next()) {
-        (Some(world), None) => Ok(world.to_owned()),
+        (Some(file), None) => Ok(file),
         (Some(_), Some(_)) => Err(format!(
             "场景名 {requested} 匹配到多个文件，请写清单里的完整路径"
         )),
         _ => Err(format!(
             "项目清单里没有场景 {requested}；已登记：{}",
-            worlds().collect::<Vec<_>>().join(", ")
+            catalog
+                .files
+                .iter()
+                .map(|file| file.world.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         )),
     }
 }
