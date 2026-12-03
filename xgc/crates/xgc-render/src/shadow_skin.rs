@@ -291,12 +291,13 @@ impl SkinnedShadow {
         frame_bind: &wgpu::BindGroup,
         bindings: &[SkinnedBinding],
         skin_meshes: &GpuSkinMeshCache,
-    ) {
+    ) -> usize {
         if bindings.is_empty() {
-            return;
+            return 0;
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, frame_bind, &[]);
+        let mut draw_calls = 0;
         for binding in bindings {
             let Some(mesh) = skin_meshes.get(&binding.mesh_key) else {
                 continue;
@@ -313,6 +314,8 @@ impl SkinnedShadow {
             } else {
                 pass.draw(0..mesh.shadow_vertices(), 0..1);
             }
+            draw_calls += 1;
         }
+        draw_calls
     }
 }

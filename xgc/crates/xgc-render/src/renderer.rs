@@ -47,7 +47,10 @@ pub struct RenderStats {
     pub skin_uniform_buffers: usize,
     /// 本帧为阴影 pass 的蒙皮竞技场（palette / model）新建的 GPU 缓冲数：同尺寸下恒 0。
     pub shadow_skin_uniform_buffers: usize,
-    /// 点光立方体阴影本帧画了多少次（六面 × 投射体）：0 = 这一帧没做点光阴影。
+    /// 本帧实际绘制的方向光阴影级联数和底层绘制调用数（包含 GPU 蒙皮）。
+    pub directional_shadow_passes: usize,
+    pub directional_shadow_draw_calls: usize,
+    /// 点光立方体阴影的逐面投射体数（六面 × 投射体）。
     pub point_shadow_draw_calls: usize,
     /// 预过滤环境立方体本帧跑的 pass 数：天空设置没变恒 0，首次建 30 级面 + 1 张 BRDF 表。
     pub env_map_passes: usize,
@@ -582,8 +585,10 @@ impl Renderer {
             // HDR 场景即使没有 draw 也会清色；随后帧入口再计一次 tone-map。
             passes: 1,
             skin_uniform_buffers,
-            shadow_skin_uniform_buffers: prepared.skin_uniform_buffers,
-            point_shadow_draw_calls: prepared.point_draw_calls,
+            shadow_skin_uniform_buffers: prepared.stats.skin_uniform_buffers,
+            directional_shadow_passes: prepared.stats.directional_passes,
+            directional_shadow_draw_calls: prepared.stats.directional_draw_calls,
+            point_shadow_draw_calls: prepared.stats.point_draw_calls,
             env_map_passes,
         })
     }

@@ -2,6 +2,8 @@
 //!
 //! CPU 侧的级联拟合在 `shadow_csm`（纯函数、可单测）；这里只负责资源与绘制。
 
+use std::ops::Range;
+
 use super::draw::DrawItem;
 use super::gpu::GpuContext;
 use super::gpu_mesh::GpuMeshCache;
@@ -58,6 +60,7 @@ pub(crate) struct ShadowTarget {
     point: PointShadowTarget,
     frame_layout: wgpu::BindGroupLayout,
     instance_layout: wgpu::BindGroupLayout,
+    static_batches: Vec<Range<u32>>,
 }
 
 fn directional_views(
@@ -214,6 +217,7 @@ impl ShadowTarget {
             point: PointShadowTarget::new(context, point),
             frame_layout,
             instance_layout,
+            static_batches: Vec::new(),
         }
     }
 
@@ -272,6 +276,7 @@ impl ShadowTarget {
         if casters.is_empty() {
             return Ok(ShadowStats::default());
         }
+        batch_static_casters(&casters, &mut self.static_batches);
         // 蒙皮绑定每帧只传一次、只建一次（全部级联与六个面复用），不在 pass 里重建。
         let (skin_bindings, skin_uniform_buffers) = self.skin.bindings(context, &casters);
         let skin_meshes = &*sources.skin_meshes;
@@ -302,6 +307,7 @@ impl ShadowTarget {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("xgc-shadow-encoder"),
         });
+        let mut directional_draw_calls = 0;
         for cascade in 0..directional_passes {
             let frame_bind = shadow_frame_bind(
                 context,
@@ -322,16 +328,18 @@ impl ShadowTarget {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            draw_casters(
+            directional_draw_calls += draw_casters(
                 &mut pass,
                 &self.pipeline,
                 &frame_bind,
                 &instance_bind,
                 &casters,
+                &self.static_batches,
                 gpu_meshes,
             );
-            self.skin
-                .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
+            directional_draw_calls +=
+                self.skin
+                    .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
         }
         let mut point_draw_calls = 0usize;
         if let Some(point) = point {
@@ -358,6 +366,7 @@ impl ShadowTarget {
                     &frame_bind,
                     &instance_bind,
                     &casters,
+                    &self.static_batches,
                     gpu_meshes,
                 );
                 self.skin
@@ -369,15 +378,19 @@ impl ShadowTarget {
         context.queue().submit(Some(encoder.finish()));
         Ok(ShadowStats {
             skin_uniform_buffers,
+            directional_passes,
+            directional_draw_calls,
             point_draw_calls,
         })
     }
 }
 
-/// 一次阴影绘制的结果：蒙皮竞技场新建的缓冲数（同尺寸恒 0）+ 点光六面画了多少次。
+/// 一帧实际执行的方向光阴影阶段与提交数、点光逐面投射体数和蒙皮缓冲分配数。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ShadowStats {
     pub(crate) skin_uniform_buffers: usize,
+    pub(crate) directional_passes: usize,
+    pub(crate) directional_draw_calls: usize,
     pub(crate) point_draw_calls: usize,
 }
 
@@ -410,34 +423,50 @@ fn shadow_frame_bind(
         })
 }
 
-/// 画静态 / CPU 回退的投射体；GPU 蒙皮那支留给 `SkinnedShadow::draw`。
+/// 只合并同网格的连续槽位。`instance_index` 仍直接查原顺序的模型矩阵，
+/// CPU 蒙皮按实体区分网格，GPU 蒙皮由另一条管线绘制并保留自己的槽位。
+fn batch_static_casters(casters: &[super::shadow_skin::Caster], batches: &mut Vec<Range<u32>>) {
+    batches.clear();
+    let mut start = 0;
+    for group in
+        casters.chunk_by(|a, b| a.skins_here() == b.skins_here() && a.mesh_key == b.mesh_key)
+    {
+        let end = start + group.len() as u32;
+        if !group[0].skins_here() {
+            batches.push(start..end);
+        }
+        start = end;
+    }
+}
+
 fn draw_casters(
     pass: &mut wgpu::RenderPass<'_>,
     pipeline: &wgpu::RenderPipeline,
     frame_bind: &wgpu::BindGroup,
     instance_bind: &wgpu::BindGroup,
     casters: &[super::shadow_skin::Caster],
+    batches: &[Range<u32>],
     gpu_meshes: &GpuMeshCache,
-) {
+) -> usize {
     pass.set_pipeline(pipeline);
     pass.set_bind_group(0, frame_bind, &[]);
     pass.set_bind_group(1, instance_bind, &[]);
-    for (index, caster) in casters.iter().enumerate() {
-        if caster.skins_here() {
-            continue;
-        }
+    let mut draw_calls = 0;
+    for slots in batches {
+        let caster = &casters[slots.start as usize];
         let Some(gpu) = gpu_meshes.get(&caster.mesh_key) else {
             continue;
         };
-        let slot = index as u32;
         pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
         if let Some(indices) = &gpu.index_buffer {
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..gpu.indices, 0, slot..slot + 1);
+            pass.draw_indexed(0..gpu.indices, 0, slots.clone());
         } else {
-            pass.draw(0..gpu.vertices, slot..slot + 1);
+            pass.draw(0..gpu.vertices, slots.clone());
         }
+        draw_calls += 1;
     }
+    draw_calls
 }
 
 #[cfg(test)]

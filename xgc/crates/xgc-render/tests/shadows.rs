@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use xgc_render::{GpuContext, MeshCache, Renderer, ResourceDesc, ResourceUsage};
+use xgc_render::{GpuContext, MeshCache, RenderStats, Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{
     GlobalTransform, LightKind, Material, MeshRenderer, SceneEnvironment, SceneLight, World,
 };
@@ -69,7 +69,7 @@ fn scene(casts_shadow: bool) -> World {
     world
 }
 
-fn render(world: &World) -> Vec<u8> {
+fn render(world: &World) -> (Vec<u8>, RenderStats) {
     let context = GpuContext::headless().expect("需要 GPU 适配器");
     let target = context
         .create_resource(&ResourceDesc::texture2d(
@@ -82,8 +82,9 @@ fn render(world: &World) -> Vec<u8> {
         .unwrap();
     let texture = target.as_texture().unwrap();
     let mut renderer = Renderer::new(MeshCache::new("."));
-    renderer.render(&context, texture, world).unwrap();
-    context.read_texture_rgba8(texture, 128, 72).unwrap()
+    let stats = renderer.render(&context, texture, world).unwrap();
+    let pixels = context.read_texture_rgba8(texture, 128, 72).unwrap();
+    (pixels, stats)
 }
 
 #[test]
@@ -93,9 +94,16 @@ fn caster_darkens_receiver_only_when_shadows_enabled() {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
     }
-    let shadowed = render(&scene(true));
-    let unshadowed = render(&scene(false));
+    let (shadowed, on) = render(&scene(true));
+    let (unshadowed, off) = render(&scene(false));
     assert_eq!(shadowed.len(), unshadowed.len());
+    assert_eq!(on.directional_shadow_passes, 4);
+    assert_eq!(
+        on.directional_shadow_draw_calls,
+        on.directional_shadow_passes
+    );
+    assert_eq!(off.directional_shadow_passes, 0);
+    assert_eq!(off.directional_shadow_draw_calls, 0);
 
     let mut darkened = 0usize;
     let mut brightened = 0usize;

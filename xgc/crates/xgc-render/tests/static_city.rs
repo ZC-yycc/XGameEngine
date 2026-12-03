@@ -405,6 +405,8 @@ fn static_city() {
     context.device().poll(wgpu::Maintain::Wait);
     let cold_complete = start.elapsed();
     assert_frame(cold, instances);
+    assert_eq!(cold.directional_shadow_passes, CSM_CASCADES);
+    assert_eq!(cold.directional_shadow_draw_calls, CSM_CASCADES);
     assert_eq!(renderer.meshes().len(), 1);
     assert_eq!(renderer.gpu_mesh_count(), 1);
     println!(
@@ -462,6 +464,9 @@ fn static_city() {
     let pixels = || context.read_texture_rgba8(&target, WIDTH, HEIGHT).unwrap();
     let lit = pixels();
     assert_eq!(lit.len(), (WIDTH * HEIGHT * 4) as usize);
+    if let Some(path) = std::env::var_os("XGC_S1_RGBA8_OUT") {
+        fs::write(path, &lit).expect("写 S1 同机 RGBA8 对照失败");
+    }
     assert_frame(
         renderer.render(&context, &target, &world).unwrap(),
         instances,
@@ -511,7 +516,7 @@ fn static_city() {
             "resolution": [WIDTH, HEIGHT], "msaa": resolved.msaa,
             "authored_directional": 1, "authored_points": POINT_LIGHTS,
             "packed_directional_from_source": 1, "packed_points_from_source": PACKED_LIGHT_LIMIT - 1,
-            "csm_cascades_from_source": CSM_CASCADES, "csm_resolution": resolved.shadow_resolution },
+            "csm_cascades": cold.directional_shadow_passes, "csm_resolution": resolved.shadow_resolution },
         "adapter": { "name": adapter.name, "backend": format!("{:?}", adapter.backend),
             "device_type": format!("{:?}", adapter.device_type), "driver": adapter.driver,
             "driver_info": adapter.driver_info },
@@ -525,7 +530,7 @@ fn static_city() {
             "cold_renderer_entry_through_submit": ms(cold_render),
             "cold_renderer_entry_through_queue_complete": ms(cold_complete) },
         "draw_calls": { "main_geometry": cold.draw_calls, "point_shadow": cold.point_shadow_draw_calls,
-            "ui": cold.ui_draws, "directional_shadow_from_source": instances * CSM_CASCADES,
+            "ui": cold.ui_draws, "directional_shadow": cold.directional_shadow_draw_calls,
             "tone_map_from_source": 1, "logical_passes": cold.passes },
         "memory": { "test_thread_allocation_samples": allocations,
             "process_peak_working_set_bytes_before_readback": rss, "peak_vram_bytes": null },
@@ -533,7 +538,7 @@ fn static_city() {
             "shadow_changed_pixels": shadow_changed_pixels, "points_changed_pixels": point_changed_pixels,
             "identical_without_ninth_light": true },
         "missing": ["exclusive CPU submit", "GPU frame and per-pass timestamps", "peak VRAM",
-            "disk scene deserialize and full project load", "ninth light slot", "direct directional draw/pass counters"]
+            "disk scene deserialize and full project load", "ninth light slot"]
     });
     println!("S1_RESULT {}", result);
 }

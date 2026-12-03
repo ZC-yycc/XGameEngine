@@ -17,8 +17,7 @@ use xgc_world::World;
 pub(super) struct PreparedShadows {
     pub(super) cascades: Option<ShadowCascades>,
     pub(super) point: Option<PointShadow>,
-    pub(super) skin_uniform_buffers: usize,
-    pub(super) point_draw_calls: usize,
+    pub(super) stats: crate::shadow::ShadowStats,
 }
 
 impl PreparedShadows {
@@ -26,8 +25,7 @@ impl PreparedShadows {
         Self {
             cascades: None,
             point,
-            skin_uniform_buffers: 0,
-            point_draw_calls: 0,
+            stats: crate::shadow::ShadowStats::default(),
         }
     }
 }
@@ -138,7 +136,7 @@ impl super::Renderer {
             skin_meshes: &mut self.skin_meshes,
             textures: self.textures.as_ref().unwrap(),
         };
-        let stats = target
+        prepared.stats = target
             .render(
                 context,
                 prepared.cascades.as_ref(),
@@ -147,8 +145,6 @@ impl super::Renderer {
                 &mut sources,
             )
             .map_err(GpuError::Pipeline)?;
-        prepared.skin_uniform_buffers = stats.skin_uniform_buffers;
-        prepared.point_draw_calls = stats.point_draw_calls;
         Ok(prepared)
     }
 }
