@@ -25,7 +25,7 @@ impl EditorState {
             return Err("Play 期间不能 Apply 预制体".into());
         }
         let file = self.file.as_ref().ok_or("请先保存场景再 Apply 预制体")?;
-        let (selected, path, _) = self.selected_prefab_path()?;
+        let (selected, path) = self.selected_prefab_path()?;
         if let (Some(project), Some(scene)) = (&self.project, &self.scene) {
             let mut project =
                 ProjectSession::open(project.root()).map_err(|err| err.to_string())?;
@@ -283,7 +283,7 @@ fn check_dependencies(
     draft: Option<ApplyDraft<'_>>,
 ) -> Result<(), String> {
     let mut sources = Sources::new(root, target)?;
-    let prefabs = xgc_asset::find_files(&sources.project.root, is_prefab_path)
+    let prefabs = xgc_asset::find_files(sources.project.root(), is_prefab_path)
         .map_err(|err| format!("读取项目预制体失败：{err}"))?;
     let mut dependents = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
     let mut nested_sources = BTreeMap::<PathBuf, PathBuf>::new();
@@ -361,7 +361,7 @@ fn check_variant_sources(
     draft: Option<ApplyDraft<'_>>,
 ) -> Result<(), String> {
     // 在 Store 回调持锁期间使用最新场景清单。变体实例不能按普通资产删除关联。
-    let project = ProjectSession::open(&sources.project.root).map_err(|err| err.to_string())?;
+    let project = ProjectSession::open(sources.project.root()).map_err(|err| err.to_string())?;
     let mut matches = |source: &str| {
         Ok(sources
             .path(source)

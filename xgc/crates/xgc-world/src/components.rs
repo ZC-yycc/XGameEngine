@@ -227,6 +227,7 @@ impl GlobalTransform {
     }
 
     /// 父全局变换 ∘ 本地变换。旋转按四元数复合，缩放逐轴相乘。
+    #[inline]
     pub fn compose(parent: &Self, local: &Transform) -> Self {
         let scaled = [
             local.position[0] * parent.scale[0],

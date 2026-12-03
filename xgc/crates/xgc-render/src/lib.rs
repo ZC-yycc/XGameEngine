@@ -71,7 +71,7 @@ pub use glb::{
     AnimationNode, AnimationPath, AnimationSet, CrossfadeLayer, Interpolation, LayerSample,
     LocalPose, MeshError, PlayedClip, SkeletonGraph, SkeletonJoint,
 };
-pub use gpu::{GpuContext, GpuError, GpuResource, GpuResourceTable};
+pub use gpu::{GpuContext, GpuError, GpuPassTiming, GpuResource, GpuResourceTable};
 pub use gpu_mesh::{GpuMesh, GpuMeshCache};
 pub use image::ImageData;
 pub use instanced::InstancedPipeline;

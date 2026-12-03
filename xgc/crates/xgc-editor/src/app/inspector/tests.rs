@@ -57,11 +57,15 @@ impl Inspector {
 }
 
 fn button_events(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    pointer_events(pos, egui::PointerButton::Primary, pressed)
+}
+
+fn pointer_events(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(pos),
         egui::Event::PointerButton {
             pos,
-            button: egui::PointerButton::Primary,
+            button,
             pressed,
             modifiers: egui::Modifiers::NONE,
         },
@@ -123,6 +127,52 @@ fn inspector_drags_nested_event_time() {
 }
 
 #[test]
+fn inspector_reverts_a_nested_prefab_field_from_its_context_menu() {
+    let mut source = World::new();
+    source.spawn((Animator {
+        events: vec![AnimEvent::new("source", 0.75)],
+        ..Animator::default()
+    },));
+    let path = std::env::temp_dir().join(format!(
+        "xgc-inspector-field-revert-{}.prefab.json",
+        std::process::id()
+    ));
+    xgc_store::save_prefab(
+        &path,
+        &xgc_store::PrefabDefinition::Flat {
+            world: source.world_data(),
+        },
+    )
+    .unwrap();
+    let mut inspector = Inspector::seeded();
+    inspector.entity = inspector.app.state.instantiate_prefab_file(&path).unwrap();
+    for (field, value) in [
+        ("events[0].time", Value::F64(0.25)),
+        ("events[0].name", Value::String("draft".into())),
+    ] {
+        inspector
+            .app
+            .state
+            .edit_field(inspector.entity, Animator::ID.0, field, value)
+            .unwrap();
+    }
+    let before = inspector.app.state.world().world_data();
+    let output = inspector.render(Vec::new());
+    let at = text_position(&output, "time (f32, s)");
+    for pressed in [true, false] {
+        inspector.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
+    }
+    let output = inspector.render(Vec::new());
+    let revert = text_position(&output, "Revert field");
+    assert_eq!(inspector.app.state.world().world_data(), before);
+    inspector.click(revert);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(inspector.events(), &[AnimEvent::new("draft", 0.75)]);
+    assert!(inspector.app.state.undo().unwrap());
+    assert_eq!(inspector.app.state.world().world_data(), before);
+}
+
+#[test]
 fn inspector_clamps_dragged_event_time_to_the_schema_range() {
     let mut inspector = Inspector::seeded();
     let output = inspector.render(Vec::new());
@@ -144,7 +194,11 @@ fn inspector_does_not_rewrite_out_of_range_snapshot_values() {
         FieldDescriptor::new("weight", FieldType::F64, Value::F64(0.0)).range(0.0, 1.0),
     );
     render(&ctx, vec![], |ui| {
-        assert!(field_row(ui, &schema, &Value::F64(1.5), "weight", "weight", true).is_none());
+        let controls = FieldControls {
+            editable: true,
+            revert_path: None,
+        };
+        assert!(field_row(ui, &schema, &Value::F64(1.5), "weight", "weight", controls).is_none());
     });
 }
 
@@ -237,7 +291,11 @@ fn inspector_adds_a_typed_default_to_a_sublist() {
     ));
     let mut edit = None;
     let mut draw = |ui: &mut egui::Ui| {
-        if let Some(next) = field_row(ui, &schema, &value, "flags", "flags", true) {
+        let controls = FieldControls {
+            editable: true,
+            revert_path: None,
+        };
+        if let Some(next) = field_row(ui, &schema, &value, "flags", "flags", controls) {
             assert!(edit.is_none(), "一次点击只能生成一个编辑命令");
             edit = Some(next);
         }

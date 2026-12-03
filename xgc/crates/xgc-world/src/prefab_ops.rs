@@ -1,6 +1,7 @@
 //! 预制体实例化、还原与写回，共用来源身份和父链映射。
 
 mod apply;
+mod field_revert;
 mod overrides;
 
 pub use apply::{apply_prefab_values, detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};

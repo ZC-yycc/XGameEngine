@@ -1,0 +1,164 @@
+//! 编辑宿主共用的只读预制体来源解析。
+
+use std::path::{Path, PathBuf};
+
+use xgc_asset::AssetCatalog;
+use xgc_base::path::{normalize_project_relative, parse_guid_reference};
+use xgc_store::{
+    is_prefab_path, load_prefab, resolve_prefab, PrefabDefinition, ResolvedPrefab, StoreError,
+};
+use xgc_world::{Registry, WorldData};
+
+/// 实例持久化的来源决定读取哪个资产，变体一律从自身 GUID 开始解析。
+pub fn load_instance_prefab(
+    root: Option<&Path>,
+    source: &str,
+    registry: &Registry,
+) -> Result<WorldData, String> {
+    let Some(root) = root else {
+        return load_standalone(&canonical_prefab_path(Path::new(source))?);
+    };
+    let project = ProjectPrefabs::new(root)?;
+    let path = project.source_path(source)?;
+    let prefab = project.load(&path, registry)?;
+    if prefab
+        .variant_source
+        .as_deref()
+        .is_some_and(|guid| guid != source)
+    {
+        return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
+    }
+    Ok(prefab.world)
+}
+
+pub fn load_standalone(path: &Path) -> Result<WorldData, String> {
+    let prefab = load_prefab(path).map_err(|err| format!("读取预制体失败：{err}"))?;
+    if matches!(&prefab, PrefabDefinition::Variant { .. }) {
+        return Err("预制体变体需要在原生项目中打开".into());
+    }
+    prefab.into_flat().map_err(|err| err.to_string())
+}
+
+fn path_text(path: &Path) -> Result<&str, String> {
+    path.to_str()
+        .ok_or_else(|| format!("预制体路径无法编码为 UTF-8：{}", path.display()))
+}
+
+fn project_relative(path: &Path) -> Result<String, String> {
+    let text = path_text(path)?;
+    normalize_project_relative(text).map_err(|err| format!("预制体项目相对路径不合法：{err}"))
+}
+
+pub fn canonical_prefab_path(path: &Path) -> Result<PathBuf, String> {
+    let path = path
+        .canonicalize()
+        .map_err(|err| format!("找不到预制体 {}：{err}", path.display()))?;
+    if !is_prefab_path(&path) {
+        return Err(format!(
+            "预制体路径须以 .prefab.json 结尾：{}",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
+pub struct ProjectPrefabs {
+    root: PathBuf,
+    catalog: AssetCatalog,
+}
+
+impl ProjectPrefabs {
+    pub fn new(root: &Path) -> Result<Self, String> {
+        let root = root
+            .join(".")
+            .canonicalize()
+            .map_err(|err| format!("读取项目根目录失败：{err}"))?;
+        let catalog = xgc_asset::scan(&root).map_err(|err| err.to_string())?;
+        Ok(Self { root, catalog })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn path(&self, input: &Path) -> Result<PathBuf, String> {
+        let path = if input.is_absolute() {
+            canonical_prefab_path(input)?
+        } else {
+            canonical_prefab_path(&self.root.join(project_relative(input)?))?
+        };
+        if !path.starts_with(&self.root) {
+            return Err(format!("预制体必须位于项目内：{}", path.display()));
+        }
+        Ok(path)
+    }
+
+    pub fn base_path(&self, guid: &str) -> Result<PathBuf, String> {
+        self.path(self.catalog.resolve_unique(guid)?)
+    }
+
+    pub fn source_path(&self, source: &str) -> Result<PathBuf, String> {
+        if parse_guid_reference(source).is_some() {
+            return self.base_path(source);
+        }
+        if source.starts_with("guid://") {
+            let path = self
+                .catalog
+                .resolve(source)
+                .ok_or_else(|| format!("找不到预制体来源 {source}"))?;
+            return self.path(path);
+        }
+        self.path(&self.root.join(project_relative(Path::new(source))?))
+    }
+
+    pub fn load(&self, path: &Path, registry: &Registry) -> Result<ResolvedPrefab, String> {
+        self.resolve(path, registry, |path| {
+            std::fs::read(path).map_err(StoreError::Io)
+        })
+        .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))
+    }
+
+    pub fn resolve(
+        &self,
+        path: &Path,
+        registry: &Registry,
+        read: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
+    ) -> Result<ResolvedPrefab, StoreError> {
+        resolve_prefab(
+            &self.root,
+            path,
+            registry,
+            |guid| self.catalog.resolve_unique(guid).map(Path::to_path_buf),
+            |path| self.catalog.unique_reference_for_path(path),
+            read,
+        )
+    }
+
+    pub fn flat_source(&self, path: &Path) -> Result<String, String> {
+        let relative_path = path
+            .strip_prefix(&self.root)
+            .map_err(|_| format!("预制体必须位于项目内：{}", path.display()))?;
+        let relative = project_relative(relative_path)?;
+        if self.root.join(&relative) != path {
+            return Err(format!("预制体路径无法规范化：{relative_path:?}"));
+        }
+        let mut sidecar = path.as_os_str().to_os_string();
+        sidecar.push(".meta");
+        if !Path::new(&sidecar)
+            .try_exists()
+            .map_err(|err| format!("读取预制体元数据失败：{err}"))?
+        {
+            return Ok(relative);
+        }
+        let guid = self
+            .catalog
+            .guid_for_path(path)
+            .ok_or_else(|| format!("预制体元数据没有可用的 GUID：{relative}"))?;
+        let reference = format!("guid://{guid}");
+        // 普通资产继续使用工程原有的短 GUID；完整 GUID 不能有重复登记。
+        if parse_guid_reference(&reference).is_some() {
+            self.catalog.resolve_unique(&reference)?;
+        }
+        Ok(reference)
+    }
+}

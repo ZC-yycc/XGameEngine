@@ -5,6 +5,7 @@
 mod audio;
 mod clock;
 mod cooked;
+pub mod prefab;
 mod scene;
 #[cfg(feature = "window-input")]
 pub mod window;

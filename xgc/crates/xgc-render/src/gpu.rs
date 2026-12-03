@@ -11,6 +11,10 @@ use super::draw::DrawList;
 use super::mesh::{builtin_mesh, Mesh};
 use super::{ResourceDesc, ResourceKind, ResourceTable, ResourceUsage};
 
+mod timestamps;
+pub use timestamps::GpuPassTiming;
+use timestamps::TimestampCapture;
+
 #[derive(Debug)]
 pub enum GpuError {
     NoAdapter(String),
@@ -47,10 +51,20 @@ pub struct GpuContext {
     /// 场景 pass 的 MSAA 采样数（见 `msaa::preferred_sample_count`）。适配器在
     /// `headless` 时能直接问，编辑器 / 播放器复用外部设备时由调用方算好传进来。
     scene_sample_count: u32,
+    timestamps: Option<TimestampCapture>,
 }
 
 impl GpuContext {
     pub fn headless() -> Result<Self, GpuError> {
+        Self::headless_with_features(wgpu::Features::empty())
+    }
+
+    /// 时间戳采集是显式选择。窗口和常规无头宿主使用同一份缺省设备配置。
+    pub fn headless_with_timestamps() -> Result<Self, GpuError> {
+        Self::headless_with_features(wgpu::Features::TIMESTAMP_QUERY)
+    }
+
+    fn headless_with_features(required_features: wgpu::Features) -> Result<Self, GpuError> {
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -62,6 +76,7 @@ impl GpuContext {
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("xgc-device"),
+                required_features,
                 ..Default::default()
             },
             None,
@@ -73,6 +88,7 @@ impl GpuContext {
             queue: Arc::new(queue),
             adapter_info,
             scene_sample_count,
+            timestamps: None,
         })
     }
 
@@ -103,6 +119,7 @@ impl GpuContext {
             queue,
             adapter_info,
             scene_sample_count,
+            timestamps: None,
         }
     }
 
@@ -248,8 +265,9 @@ impl GpuContext {
                 label: Some("xgc-msaa-resolve"),
             });
         {
+            let label = "xgc-msaa-resolve-pass";
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("xgc-msaa-resolve-pass"),
+                label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: Some(resolve),
@@ -260,7 +278,7 @@ impl GpuContext {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.pass_timestamps(label),
                 occlusion_query_set: None,
             });
         }
@@ -384,6 +402,18 @@ impl GpuContext {
         );
         self.queue.submit(Some(encoder.finish()));
 
+        let data = self.map_readback(&buffer)?;
+        let mut pixels = Vec::with_capacity((bytes_per_row * height) as usize);
+        for row in 0..height {
+            let start = (row * padded_row) as usize;
+            pixels.extend_from_slice(&data[start..start + bytes_per_row as usize]);
+        }
+        drop(data);
+        buffer.unmap();
+        Ok(pixels)
+    }
+
+    fn map_readback<'a>(&self, buffer: &'a wgpu::Buffer) -> Result<wgpu::BufferView<'a>, GpuError> {
         let slice = buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -394,16 +424,7 @@ impl GpuContext {
             .recv()
             .map_err(|err| GpuError::Readback(err.to_string()))?
             .map_err(|err| GpuError::Readback(err.to_string()))?;
-
-        let data = slice.get_mapped_range();
-        let mut pixels = Vec::with_capacity((bytes_per_row * height) as usize);
-        for row in 0..height {
-            let start = (row * padded_row) as usize;
-            pixels.extend_from_slice(&data[start..start + bytes_per_row as usize]);
-        }
-        drop(data);
-        buffer.unmap();
-        Ok(pixels)
+        Ok(slice.get_mapped_range())
     }
 }
 

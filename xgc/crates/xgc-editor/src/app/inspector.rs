@@ -1,5 +1,7 @@
 //! Inspector 只按反射 schema 绘制字段，遍历结束后才提交命令。
 
+use std::cell::Cell;
+
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
 
@@ -19,6 +21,13 @@ enum InspectorAction {
     Add(String),
     Remove { component: u32, name: String },
     Edit { component: u32, field: FieldEdit },
+    Revert { component: u32, path: String },
+}
+
+#[derive(Clone, Copy)]
+struct FieldControls<'a> {
+    editable: bool,
+    revert_path: Option<&'a Cell<Option<String>>>,
 }
 
 impl EditorApp {
@@ -30,6 +39,7 @@ impl EditorApp {
         };
         ui.label(format!("Entity {}", entity.raw()));
         let editable = !self.state.is_playing();
+        let can_revert = self.state.can_revert_prefab();
         let mut action = None;
         ui.add_enabled_ui(editable, |ui| {
             egui::ComboBox::from_id_salt("xgc-add-component")
@@ -61,10 +71,21 @@ impl EditorApp {
                         .fields
                         .iter()
                         .map(|field| (&field.schema, &field.value));
-                    if let Some(field) = field_rows(ui, fields, "", editable) {
+                    let revert_path = Cell::new(None);
+                    let controls = FieldControls {
+                        editable,
+                        revert_path: can_revert.then_some(&revert_path),
+                    };
+                    if let Some(field) = field_rows(ui, fields, "", controls) {
                         action.get_or_insert(InspectorAction::Edit {
                             component: component.id,
                             field,
+                        });
+                    }
+                    if let Some(path) = revert_path.into_inner() {
+                        action.get_or_insert(InspectorAction::Revert {
+                            component: component.id,
+                            path,
                         });
                     }
                     ui.separator();
@@ -88,6 +109,13 @@ impl EditorApp {
                     .state
                     .edit_field(entity, component, &field.path, field.value)
                     .err(),
+                InspectorAction::Revert { component, path } => Some(
+                    match self.state.revert_prefab_field(entity, component, &path) {
+                        Ok(true) => format!("已还原 {path}"),
+                        Ok(false) => format!("{path} 已与预制体来源一致"),
+                        Err(err) => err,
+                    },
+                ),
             };
             ui.ctx().request_repaint();
         }
@@ -98,7 +126,7 @@ fn field_rows<'a>(
     ui: &mut egui::Ui,
     fields: impl Iterator<Item = (&'a FieldSchema, &'a Value)>,
     parent: &str,
-    editable: bool,
+    controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     let fields: Vec<_> = fields.collect();
     let mut shown = std::collections::BTreeSet::new();
@@ -112,7 +140,7 @@ fn field_rows<'a>(
             qualified = format!("{parent}.{name}");
             &qualified
         };
-        if let Some(next) = field_row(ui, schema, value, name, path, editable) {
+        if let Some(next) = field_row(ui, schema, value, name, path, controls) {
             edit.get_or_insert(next);
         }
     };
@@ -141,9 +169,9 @@ fn field_row(
     value: &Value,
     label: &str,
     path: &str,
-    editable: bool,
+    mut controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
-    let editable = editable && !schema.read_only;
+    controls.editable &= !schema.read_only;
     ui.push_id(path, |ui| match value {
         Value::Struct(fields) => {
             let response = egui::CollapsingHeader::new(label)
@@ -153,15 +181,15 @@ fn field_row(
                         .fields
                         .iter()
                         .filter_map(|child| fields.get(&child.name).map(|value| (child, value)));
-                    field_rows(ui, fields, path, editable)
+                    field_rows(ui, fields, path, controls)
                 });
-            show_metadata(response.header_response, schema);
+            field_menu(response.header_response, schema, path, controls);
             response.body_returned.flatten()
         }
-        Value::List(items) => list_rows(ui, schema, items, label, path, editable),
-        Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, editable),
+        Value::List(items) => list_rows(ui, schema, items, label, path, controls),
+        Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
         Value::Enum { variant, payload } => {
-            containers::enum_rows(ui, schema, variant, payload, label, path, editable)
+            containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
         }
         leaf => {
             ui.horizontal(|ui| {
@@ -169,10 +197,11 @@ fn field_row(
                     Some(unit) => format!("{label} ({}, {unit})", schema.ty),
                     None => format!("{label} ({})", schema.ty),
                 };
-                show_metadata(ui.label(label), schema);
-                ui.add_enabled_ui(editable, |ui| value_editor(ui, leaf, schema))
+                let response = ui.add(egui::Label::new(label).sense(field_label_sense(controls)));
+                field_menu(response, schema, path, controls);
+                ui.add_enabled_ui(controls.editable, |ui| value_editor(ui, leaf, schema))
                     .inner
-                    .filter(|_| editable)
+                    .filter(|_| controls.editable)
                     .map(|value| FieldEdit {
                         path: path.to_string(),
                         value,
@@ -190,7 +219,7 @@ fn list_rows(
     items: &[Value],
     label: &str,
     path: &str,
-    editable: bool,
+    controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     let response = egui::CollapsingHeader::new(format!("{label} ({})", items.len()))
         .id_salt("list")
@@ -202,13 +231,13 @@ fn list_rows(
                 let index_label = format!("[{index}]");
                 let item_path = format!("{path}{index_label}");
                 if let Some(item_edit) =
-                    field_row(ui, element, value, &index_label, &item_path, editable)
+                    field_row(ui, element, value, &index_label, &item_path, controls)
                 {
                     edit.get_or_insert(item_edit);
                 }
                 if ui
                     .add_enabled(
-                        editable,
+                        controls.editable,
                         egui::Button::new(format!("Remove {index_label}")).small(),
                     )
                     .clicked()
@@ -222,7 +251,7 @@ fn list_rows(
                 }
             }
             if ui
-                .add_enabled(editable, egui::Button::new("Add item").small())
+                .add_enabled(controls.editable, egui::Button::new("Add item").small())
                 .clicked()
             {
                 let mut next = items.to_vec();
@@ -234,8 +263,33 @@ fn list_rows(
             }
             edit
         });
-    show_metadata(response.header_response, schema);
+    field_menu(response.header_response, schema, path, controls);
     response.body_returned.flatten()
+}
+
+fn field_label_sense(controls: FieldControls<'_>) -> egui::Sense {
+    if controls.editable && controls.revert_path.is_some() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    }
+}
+
+fn field_menu(
+    response: egui::Response,
+    schema: &FieldSchema,
+    path: &str,
+    controls: FieldControls<'_>,
+) {
+    if let Some(revert_path) = controls.revert_path.filter(|_| controls.editable) {
+        response.context_menu(|ui| {
+            if ui.button("Revert field").clicked() {
+                revert_path.set(Some(path.to_owned()));
+                ui.close_menu();
+            }
+        });
+    }
+    show_metadata(response, schema);
 }
 
 fn show_metadata(response: egui::Response, schema: &FieldSchema) {

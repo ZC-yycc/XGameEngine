@@ -131,6 +131,54 @@ fn variant_revert_inherits_base_changes_and_preserves_identity_and_placement() {
 }
 
 #[test]
+fn field_revert_reads_the_effective_variant_and_preserves_other_overrides() {
+    let fixture = Fixture::new();
+    write_flat(&fixture.0.join(BASE), base_asset([1.0; 3], [4.0; 3]));
+    write_meta(&fixture.0.join(BASE_META), BASE_GUID);
+    write_variant(&fixture.0.join(VARIANT));
+    write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
+    let mut editor = EditorState::open(&fixture.0).unwrap();
+    let root = editor.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let child = child_of(&editor, root);
+    editor.select(Some(child));
+    editor.save().unwrap();
+    let guarded = fixture.bytes(GUARDED);
+    let base = editor.world().world_data();
+    assert!(!editor
+        .revert_prefab_field(child, Transform::ID.0, "scale")
+        .unwrap());
+    assert!(!editor.is_dirty());
+    assert_eq!(editor.world().world_data(), base);
+
+    editor.set_entity_scale(child, [9.0; 3]).unwrap();
+    editor.set_entity_position(child, [7.0; 3]).unwrap();
+    let before = editor.world().world_data();
+    editor.play().unwrap();
+    assert!(editor
+        .revert_prefab_field(child, Transform::ID.0, "scale")
+        .unwrap_err()
+        .contains("Play"));
+    editor.stop();
+    assert_eq!(editor.world().world_data(), before);
+
+    let child_key = editor.world().key(child).unwrap();
+    assert!(editor
+        .revert_prefab_field(child, Transform::ID.0, "scale")
+        .unwrap());
+    assert_eq!(editor.world().key(child), Some(child_key));
+    assert_eq!(editor.selected(), Some(child));
+    assert_eq!(editor.entity_position(child), Some([7.0; 3]));
+    assert_eq!(editor.entity_scale(child), Some(VARIANT_SCALE));
+    assert_source(&editor, root, SOURCE_ROOT, true);
+    assert_source(&editor, child, SOURCE_CHILD, false);
+    assert!(editor.undo().unwrap());
+    assert_eq!(editor.world().world_data(), before);
+    assert!(editor.redo().unwrap());
+    assert_eq!(editor.entity_scale(child), Some(VARIANT_SCALE));
+    assert_eq!(fixture.bytes(GUARDED), guarded);
+}
+
+#[test]
 fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
     let fixture = Fixture::new();
     write_flat(&fixture.0.join(BASE), base_asset([1.0; 3], [1.0; 3]));

@@ -3,11 +3,13 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
-use xgc_base::scene_catalog::SceneFile;
+use xgc_base::{scene_catalog::SceneFile, EntityId};
+use xgc_host::prefab::load_instance_prefab;
+use xgc_reflect::ComponentId;
 use xgc_store::{load_world, save_snapshot, ProjectSession};
-use xgc_world::{Command, Plan};
+use xgc_world::{Command, Plan, PrefabInstance};
 
-use crate::{required_str, Agent};
+use crate::{required_str, required_u64, Agent};
 
 pub(super) struct ProjectScene {
     session: ProjectSession,
@@ -32,6 +34,42 @@ impl ProjectScene {
 }
 
 impl Agent {
+    pub(super) fn plan_prefab_field_revert(&mut self, params: &Json) -> Result<Json, String> {
+        let entity = EntityId::from_raw(required_u64(params, "entity")?);
+        let component = params
+            .get("component")
+            .and_then(Json::as_u64)
+            .and_then(|id| u32::try_from(id).ok())
+            .map(ComponentId)
+            .ok_or("参数 component 必须是 u32")?;
+        let field = required_str(params, "field")?;
+        let source = self
+            .world
+            .key(entity)
+            .and_then(|key| self.world.get::<PrefabInstance>(key))
+            .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
+        let root = self
+            .project_scene
+            .as_ref()
+            .map(|scene| scene.session.root());
+        let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
+        let plan = self.world.plan_prefab_field_revert(
+            &prefab,
+            entity,
+            component,
+            field,
+            &self.registry,
+        )?;
+        let Some(Command::SetField { value, .. }) = plan.commands.first() else {
+            return Ok(self.plan_preview(&plan, None));
+        };
+        // 计划固定已解析的来源值，edit.apply 仍按编辑世界版本校验。
+        let after = json!(value);
+        let mut response = self.store_plan(plan);
+        response["preview"][0]["after"] = after;
+        Ok(response)
+    }
+
     pub(super) fn load(&mut self, params: &Json) -> Result<Json, String> {
         let path = Path::new(required_str(params, "path")?);
         let project = ProjectSession::containing_scene(path).map_err(|err| err.to_string())?;

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use xgc_base::EntityId;
-use xgc_reflect::{ComponentId, FieldPath, Registry, Value};
+use xgc_reflect::{ComponentId, FieldPath, FieldSchema, Registry, Value};
 
 use super::{apply::asset_parents, rebuild_globals};
 use crate::{
@@ -75,18 +75,7 @@ pub fn apply_prefab_overrides(
                 entry.field_path
             )
         };
-        let schema = registry
-            .get(component)
-            .ok_or_else(|| invalid("组件未注册".into()))?;
-        let root = schema
-            .fields
-            .iter()
-            .find(|field| field.name == path.root())
-            .ok_or_else(|| invalid("根字段不存在".into()))?;
-        if changes_structure(component, path.root()) {
-            return Err(invalid("不能覆盖实体结构、来源或组件关联键".into()));
-        }
-        let target = path.writable_schema(root).map_err(invalid)?;
+        let target = writable_prefab_field(registry, component, &path).map_err(invalid)?;
         if !target.fits(&entry.value) {
             return Err(invalid(format!(
                 "期望 {}，实际 {}",
@@ -119,6 +108,23 @@ pub fn apply_prefab_overrides(
         return Err(format!("预制体变体的有效数据无效：{}", problem.message));
     }
     Ok(result)
+}
+
+pub(super) fn writable_prefab_field<'a>(
+    registry: &'a Registry,
+    component: ComponentId,
+    path: &FieldPath,
+) -> Result<&'a FieldSchema, String> {
+    let schema = registry.get(component).ok_or("组件未注册")?;
+    let root = schema
+        .fields
+        .iter()
+        .find(|field| field.name == path.root())
+        .ok_or("根字段不存在")?;
+    if changes_structure(component, path.root()) {
+        return Err("不能覆盖实体结构、来源或组件关联键".into());
+    }
+    path.writable_schema(root)
 }
 
 fn changes_structure(component: ComponentId, field: &str) -> bool {

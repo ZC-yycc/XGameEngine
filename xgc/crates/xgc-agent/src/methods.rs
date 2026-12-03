@@ -129,6 +129,12 @@ pub(super) static METHODS: &[Method] = &[
         Agent::plan,
     ),
     Method::new(
+        "edit.plan_prefab_field_revert",
+        "预览从预制体来源还原指定实例字段。使用 edit.apply 提交，字段已一致时 plan_id 为空。",
+        schemas::plan_prefab_field_revert,
+        Agent::plan_prefab_field_revert,
+    ),
+    Method::new(
         "edit.apply",
         "按计划提交编辑，可指定当前基准版本。成功返回 tx_id、revision 和逆命令，同一幂等键可重取回执。",
         schemas::apply,

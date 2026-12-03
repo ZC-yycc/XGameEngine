@@ -425,9 +425,18 @@ impl Agent {
         let commands: Vec<Command> =
             serde_json::from_value(commands).map_err(|err| format!("命令解析失败：{err}"))?;
 
-        let plan = self.world.plan(commands);
+        Ok(self.store_plan(self.world.plan(commands)))
+    }
+
+    fn store_plan(&mut self, plan: Plan) -> Json {
         let plan_id = self.next_plan;
         self.next_plan += 1;
+        let response = self.plan_preview(&plan, Some(plan_id));
+        self.plans.insert(plan_id, plan);
+        response
+    }
+
+    fn plan_preview(&self, plan: &Plan, plan_id: Option<u64>) -> Json {
         let diagnostics: Vec<_> = plan
             .diagnostics
             .iter()
@@ -486,16 +495,14 @@ impl Agent {
                 }),
             })
             .collect();
-        let response = json!({
+        json!({
             "plan_id": plan_id,
             "base_revision": plan.base_revision,
             "valid": plan.is_valid(),
             "commands": plan.len(),
             "diagnostics": diagnostics,
             "preview": preview,
-        });
-        self.plans.insert(plan_id, plan);
-        Ok(response)
+        })
     }
 
     fn undo(&mut self) -> Result<Json, String> {

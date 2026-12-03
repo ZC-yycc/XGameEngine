@@ -304,8 +304,9 @@ impl HdrStage {
                     label: Some("xgc-tone-map-encoder"),
                 });
         {
+            let label = "xgc-tone-map-pass";
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("xgc-tone-map-pass"),
+                label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: destination,
                     resolve_target: None,
@@ -315,7 +316,7 @@ impl HdrStage {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps(label),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(pipeline);

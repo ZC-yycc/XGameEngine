@@ -127,6 +127,20 @@ pub(super) fn world_path() -> Json {
     )
 }
 
+pub(super) fn plan_prefab_field_revert() -> Json {
+    object(
+        json!({
+            "entity": id_param("当前场景的持久实体 ID。"),
+            "component": unsigned(u64::from(u32::MAX)),
+            "field": {
+                "type": "string",
+                "description": "反射字段路径，例如 events[0].time。"
+            }
+        }),
+        &["entity", "component", "field"],
+    )
+}
+
 pub(super) fn apply() -> Json {
     object(
         json!({

@@ -313,8 +313,9 @@ impl RenderCache {
                     label: Some("xgc-instanced-encoder"),
                 });
         {
+            let label = "xgc-instanced-pass";
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("xgc-instanced-pass"),
+                label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
@@ -331,7 +332,7 @@ impl RenderCache {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps(label),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(pipeline.raw());

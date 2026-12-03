@@ -1,6 +1,10 @@
 //! S1 Static City 基线。Release 下串行单独运行，预算见框架设计 §13.2。
 //! `cargo test -p xgc-render --release --test static_city -- --ignored --nocapture --test-threads=1`
 //! 默认 200,000 实例，设置 `XGC_S1_INSTANCES=50000` 运行 M2 档。
+//! `XGC_S1_GPU_TIMESTAMPS=1` 另测实际设备的各 pass 时间。
+
+#[path = "static_city/gpu_timings.rs"]
+mod gpu_timings;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -377,9 +381,15 @@ fn static_city() {
     assert_ne!(before_hash, 0);
 
     let start = Instant::now();
-    let context = GpuContext::headless().expect("S1 需要可用的 wgpu 设备");
+    let capture_gpu = std::env::var_os("XGC_S1_GPU_TIMESTAMPS").is_some();
+    let mut context = if capture_gpu {
+        GpuContext::headless_with_timestamps()
+    } else {
+        GpuContext::headless()
+    }
+    .expect("S1 需要可用的 wgpu 设备与所选特性");
     let device_init = start.elapsed();
-    let adapter = context.adapter_info();
+    let adapter = context.adapter_info().clone();
     assert_ne!(
         adapter.device_type,
         wgpu::DeviceType::Cpu,
@@ -510,6 +520,28 @@ fn static_city() {
     world.set_environment(original_env);
     assert_eq!(world.state_hash(), before_hash);
     assert_world(&world, instances);
+    let mut missing = vec![
+        "exclusive CPU submit",
+        "peak VRAM",
+        "disk scene deserialize and full project load",
+        "ninth light slot",
+    ];
+    let gpu_timings = if capture_gpu {
+        let timings = gpu_timings::measure(
+            &mut context,
+            &mut renderer,
+            &target,
+            &world,
+            samples,
+            resolved.msaa,
+        );
+        let captured = context.read_texture_rgba8(&target, WIDTH, HEIGHT).unwrap();
+        assert!(lit == captured, "开启时间戳后画面必须逐字节一致");
+        Some(timings)
+    } else {
+        missing.push("GPU frame and per-pass timestamps");
+        None
+    };
 
     let result = json!({
         "workload": { "instances": instances, "material_counts": material_counts,
@@ -537,8 +569,8 @@ fn static_city() {
         "evidence": { "world_state_hash": format!("{before_hash:016x}"), "frame_rgba8_hash": image_hash(&lit),
             "shadow_changed_pixels": shadow_changed_pixels, "points_changed_pixels": point_changed_pixels,
             "identical_without_ninth_light": true },
-        "missing": ["exclusive CPU submit", "GPU frame and per-pass timestamps", "peak VRAM",
-            "disk scene deserialize and full project load", "ninth light slot"]
+        "gpu": gpu_timings,
+        "missing": missing
     });
     println!("S1_RESULT {}", result);
 }

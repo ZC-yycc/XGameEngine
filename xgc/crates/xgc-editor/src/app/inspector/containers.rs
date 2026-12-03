@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use eframe::egui;
 use xgc_reflect::{FieldPath, FieldSchema, Value};
 
-use super::{field_row, show_metadata, FieldEdit};
+use super::{field_label_sense, field_menu, field_row, FieldControls, FieldEdit};
 
 pub(super) fn map_rows(
     ui: &mut egui::Ui,
@@ -13,7 +13,7 @@ pub(super) fn map_rows(
     entries: &BTreeMap<String, Value>,
     label: &str,
     path: &str,
-    editable: bool,
+    controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     let response = egui::CollapsingHeader::new(format!("{label} ({})", entries.len()))
         .id_salt("map")
@@ -25,14 +25,14 @@ pub(super) fn map_rows(
                 let segment = FieldPath::key_segment(key);
                 let entry_path = format!("{path}{segment}");
                 if let Some(entry_edit) =
-                    field_row(ui, element, value, &segment, &entry_path, editable)
+                    field_row(ui, element, value, &segment, &entry_path, controls)
                 {
                     edit.get_or_insert(entry_edit);
                 }
                 let remove = ui
                     .push_id(("remove-entry", key), |ui| {
                         ui.add_enabled(
-                            editable,
+                            controls.editable,
                             egui::Button::new(format!("Remove {segment}")).small(),
                         )
                         .clicked()
@@ -48,7 +48,7 @@ pub(super) fn map_rows(
                 }
             }
             let key = ui
-                .add_enabled_ui(editable, |ui| map_key_input(ui, entries))
+                .add_enabled_ui(controls.editable, |ui| map_key_input(ui, entries))
                 .inner;
             if let Some(key) = key {
                 let mut next = entries.clone();
@@ -60,7 +60,7 @@ pub(super) fn map_rows(
             }
             edit
         });
-    show_metadata(response.header_response, schema);
+    field_menu(response.header_response, schema, path, controls);
     response.body_returned.flatten()
 }
 
@@ -98,20 +98,20 @@ fn map_key_input(ui: &mut egui::Ui, entries: &BTreeMap<String, Value>) -> Option
 pub(super) fn enum_rows(
     ui: &mut egui::Ui,
     schema: &FieldSchema,
-    variant: &str,
-    payload: &Value,
+    (variant, payload): (&str, &Value),
     label: &str,
     path: &str,
-    editable: bool,
+    controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     let switch = ui
         .horizontal(|ui| {
-            show_metadata(ui.label(label), schema);
-            ui.add_enabled_ui(editable, |ui| {
+            let response = ui.add(egui::Label::new(label).sense(field_label_sense(controls)));
+            field_menu(response, schema, path, controls);
+            ui.add_enabled_ui(controls.editable, |ui| {
                 egui::ComboBox::from_id_salt("variant")
                     .selected_text(variant)
                     .show_ui(ui, |ui| {
-                        if !editable {
+                        if !controls.editable {
                             ui.disable();
                         }
                         let mut switch = None;
@@ -144,5 +144,5 @@ pub(super) fn enum_rows(
         return None;
     }
     let payload_path = format!("{path}.{variant}");
-    field_row(ui, active, payload, variant, &payload_path, editable)
+    field_row(ui, active, payload, variant, &payload_path, controls)
 }

@@ -211,6 +211,91 @@ fn world_load_recovers_an_interrupted_prefab_apply_before_editing() {
     assert_eq!(ids_on_disk(&scene), [1, 10]);
 }
 
+#[test]
+fn field_revert_plan_uses_variant_guid_and_project_duplicate_checks() {
+    use xgc_world::{Component, ComponentData, Name, PrefabFieldOverride, PrefabInstance, Value};
+
+    let fixture = Project::new();
+    let base = fixture.path("Prefabs/base.prefab.json");
+    let variant = fixture.path("Prefabs/variant.prefab.json");
+    let base_guid = "0123456789abcdef0123456789abcdef";
+    let variant_guid = "fedcba9876543210fedcba9876543210";
+    let source = format!("guid://{variant_guid}");
+    let source_id = EntityId::from_raw(4);
+    let mut asset = EntityData::new(source_id);
+    asset.components.push(ComponentData::from_component(&Name {
+        value: "base".into(),
+    }));
+    save_prefab(
+        &base,
+        &PrefabDefinition::Flat {
+            world: WorldData {
+                next_id: 5,
+                entities: vec![asset],
+                ..WorldData::default()
+            },
+        },
+    )
+    .unwrap();
+    let definition = PrefabDefinition::Variant {
+        base: format!("guid://{base_guid}"),
+        overrides: vec![PrefabFieldOverride {
+            source_id,
+            component: Name::ID,
+            field_path: "value".into(),
+            value: Value::String("variant".into()),
+        }],
+    };
+    save_prefab(&variant, &definition).unwrap();
+    std::fs::write(
+        fixture.path("Prefabs/base.prefab.json.meta"),
+        format!("(guid: \"{base_guid}\")"),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.path("Prefabs/variant.prefab.json.meta"),
+        format!("(guid: \"{variant_guid}\")"),
+    )
+    .unwrap();
+    let path = fixture.path(FIRST);
+    let mut scene = load_world(&path).unwrap();
+    scene.entities[0].components = vec![
+        ComponentData::from_component(&Name {
+            value: "draft".into(),
+        }),
+        ComponentData::from_component(&PrefabInstance {
+            source,
+            source_id: source_id.raw(),
+            root: true,
+        }),
+    ];
+    save_world(&path, &scene).unwrap();
+    let mut agent = Agent::new();
+    load(&mut agent, &path);
+    let request = json!({"entity": "1", "component": Name::ID.0, "field": "value"});
+    let plan = result(&mut agent, "edit.plan_prefab_field_revert", request.clone());
+    assert_eq!(
+        plan["preview"][0]["after"],
+        json!(Value::String("variant".into()))
+    );
+    let draft = result(&mut agent, "world.snapshot", Json::Null);
+    let duplicate = fixture.path("Prefabs/duplicate.prefab.json");
+    save_prefab(&duplicate, &definition).unwrap();
+    std::fs::write(
+        fixture.path("Prefabs/duplicate.prefab.json.meta"),
+        format!("(guid: \"{variant_guid}\")"),
+    )
+    .unwrap();
+    let error = response(&mut agent, "edit.plan_prefab_field_revert", request);
+    assert!(
+        error["error"]["message"].as_str().unwrap().contains("重复"),
+        "{error}"
+    );
+    assert_eq!(result(&mut agent, "world.snapshot", Json::Null), draft);
+    assert_eq!(result(&mut agent, "engine.history", Json::Null)["count"], 0);
+    assert_eq!(fixture.next_id(), 10);
+}
+
 fn response(agent: &mut Agent, method: &str, params: Json) -> Json {
     let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let line = agent.handle_line(&request.to_string()).unwrap();

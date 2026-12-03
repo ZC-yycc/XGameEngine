@@ -314,8 +314,9 @@ impl ShadowTarget {
                 &self.frame_layout,
                 cascades.unwrap().view_proj[cascade],
             );
+            let label = "xgc-shadow-pass";
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("xgc-shadow-pass"),
+                label: Some(label),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.layer_views[cascade],
@@ -325,7 +326,7 @@ impl ShadowTarget {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps(label),
                 occlusion_query_set: None,
             });
             directional_draw_calls += draw_casters(
@@ -346,8 +347,9 @@ impl ShadowTarget {
             for face in 0..POINT_SHADOW_FACES {
                 let frame_bind =
                     shadow_frame_bind(context, &self.frame_layout, point.matrices()[face]);
+                let label = "xgc-point-shadow-pass";
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("xgc-point-shadow-pass"),
+                    label: Some(label),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                         view: self.point.face(face),
@@ -357,7 +359,7 @@ impl ShadowTarget {
                         }),
                         stencil_ops: None,
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: context.pass_timestamps(label),
                     occlusion_query_set: None,
                 });
                 draw_casters(

@@ -23,6 +23,115 @@ fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
 }
 
 #[test]
+fn prefab_field_revert_previews_applies_and_undoes_a_default_value() {
+    use xgc_base::EntityId;
+    use xgc_store::{save_prefab, PrefabDefinition};
+    use xgc_world::{
+        Component, ComponentData, EntityData, PhysicsBody, PrefabInstance, Value, WorldData,
+    };
+
+    let directory = std::env::temp_dir();
+    let path = directory.join(format!(
+        "xgc-mcp-field-revert-{}.prefab.json",
+        std::process::id()
+    ));
+    let source_id = EntityId::from_raw(4);
+    let scene_id = EntityId::from_raw(10);
+    let mut source = EntityData::new(source_id);
+    source.components.push(ComponentData {
+        component: PhysicsBody::ID,
+        fields: Vec::new(),
+    });
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: WorldData {
+                entities: vec![source],
+                ..WorldData::default()
+            },
+        },
+    )
+    .unwrap();
+    let _remove = RemovePrefab(path.clone());
+    let mut instance = EntityData::new(scene_id);
+    instance.components = vec![
+        ComponentData::from_component(&PrefabInstance {
+            source: path.to_str().unwrap().to_owned(),
+            source_id: source_id.raw(),
+            root: true,
+        }),
+        ComponentData::from_component(&PhysicsBody {
+            friction: 0.75,
+            mass: 3.0,
+            ..PhysicsBody::default()
+        }),
+    ];
+    let mut mcp = Mcp::new();
+    invoke(
+        &mut mcp,
+        "world_restore",
+        json!({"data": WorldData {
+            revision: 8,
+            next_id: 11,
+            entities: vec![instance],
+            ..WorldData::default()
+        }}),
+    );
+    let draft = invoke(&mut mcp, "world_snapshot", Json::Null);
+    let source_bytes = std::fs::read(&path).unwrap();
+    let address = json!({"entity": scene_id, "component": PhysicsBody::ID.0, "field": "friction"});
+    let plan = invoke(&mut mcp, "edit_plan_prefab_field_revert", address.clone());
+    assert_eq!(plan["base_revision"], 8);
+    assert_eq!(plan["commands"], 1);
+    assert_eq!(plan["preview"][0]["before"], json!(Value::F64(0.75)));
+    assert_eq!(
+        plan["preview"][0]["after"],
+        json!(Value::F64(f64::from(PhysicsBody::default().friction)))
+    );
+    assert_eq!(invoke(&mut mcp, "world_snapshot", Json::Null), draft);
+    let receipt = invoke(&mut mcp, "edit_apply", json!({"plan_id": plan["plan_id"]}));
+    assert_eq!(receipt["revision"], 9);
+    let after = invoke(&mut mcp, "world_snapshot", Json::Null);
+    let mut expected = draft.clone();
+    expected["revision"] = json!(9);
+    expected["data"]["revision"] = json!(9);
+    expected["data"]["entities"][0]["revision"] = json!(9);
+    let body = expected["data"]["entities"][0]["components"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|data| data["component"] == json!(PhysicsBody::ID.0))
+        .unwrap();
+    let friction = body["fields"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|field| field[0] == "friction")
+        .unwrap();
+    friction[1] = plan["preview"][0]["after"].clone();
+    assert_eq!(after, expected);
+    let noop = invoke(&mut mcp, "edit_plan_prefab_field_revert", address);
+    assert_eq!(noop["commands"], 0);
+    assert!(noop["plan_id"].is_null());
+    assert_eq!(invoke(&mut mcp, "engine_history", Json::Null)["count"], 1);
+    invoke(&mut mcp, "edit_undo", Json::Null);
+    expected = draft;
+    expected["revision"] = json!(10);
+    expected["data"]["revision"] = json!(10);
+    expected["data"]["entities"][0]["revision"] = json!(10);
+    assert_eq!(invoke(&mut mcp, "world_snapshot", Json::Null), expected);
+    assert_eq!(std::fs::read(path).unwrap(), source_bytes);
+}
+
+struct RemovePrefab(std::path::PathBuf);
+
+impl Drop for RemovePrefab {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[test]
 fn initialize_negotiates_a_protocol_and_declares_tools() {
     let mut mcp = Mcp::new();
     let response = call(
@@ -57,6 +166,7 @@ fn tools_list_exposes_every_agent_method() {
         "world.snapshot",
         "world.restore",
         "edit.plan",
+        "edit.plan_prefab_field_revert",
         "edit.apply",
         "edit.revert",
         "edit.undo",
@@ -146,8 +256,13 @@ fn tools_advertise_their_actual_inputs() {
         assert_eq!(schema(name)["required"], json!([field]), "{name}");
         assert!(schema(name)["properties"][field].is_object(), "{name}");
     }
+    let revert = schema("edit_plan_prefab_field_revert");
+    assert_eq!(revert["required"], json!(["entity", "component", "field"]));
+    assert_eq!(revert["properties"]["component"]["type"], "integer");
+    assert_eq!(revert["properties"]["field"]["type"], "string");
     for (name, field) in [
         ("world_get", "id"),
+        ("edit_plan_prefab_field_revert", "entity"),
         ("edit_apply", "plan_id"),
         ("edit_revert", "tx_id"),
     ] {
