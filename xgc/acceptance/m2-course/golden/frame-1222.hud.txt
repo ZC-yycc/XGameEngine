@@ -1,0 +1,4 @@
+"HUD.ClickCount"	"潮标 01 / 13    右 D · 27 米"
+"HUD.Controls"	"WASD 移动   Space 跳跃   R 返回检查点"
+"HUD.Hint"	"沿栈道转弯，依次穿过亮起的潮标"
+"HUD.Title"	"01   潮汐栈道"

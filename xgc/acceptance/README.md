@@ -1,9 +1,7 @@
 # XGC 割接验收参考（CUTOVER 门禁）
 
-这个目录是 `xgc/CUTOVER.md` 里两条门禁的**参考数据**：
-
-- **逐帧 trace / 状态哈希对照**：`trace.txt`
-- **截图阈值判定**：`frame-<帧号>.png`
+这个目录提供 showcase 的逐帧参考 `trace.txt` 和截图参考 `frame-<帧号>.png`。
+[远岸接力](m2-course/README.md)提供三关输入记录及原生、整包播放器的游玩门禁。
 
 在 `xgc/` 下迁移当前 showcase，再用仓库参考运行门禁：
 

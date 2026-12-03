@@ -25,6 +25,10 @@ impl WindowAudio {
         }
     }
 
+    pub fn is_active(&self) -> bool {
+        self.stream.is_some()
+    }
+
     pub fn clear(&self) {
         if let Some(stream) = &self.stream {
             stream.clear();

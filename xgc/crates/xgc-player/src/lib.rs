@@ -8,6 +8,8 @@ use xgc_sim::InputMap;
 use xgc_store::ProjectSession;
 use xgc_world::{World, WorldData};
 
+pub mod replay;
+mod view;
 pub mod window;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,25 +140,26 @@ pub fn run_cooked_scene(
 ) -> Result<PlayerStats, String> {
     let loaded = load_scene(path, scene)?;
     let (runner, _) = loaded.runner()?;
-    run_headless_steps(runner, frames, |_, _| {}, |_, _| {})
+    run_headless_steps(runner, frames, |runner, _| runner.step().map(|_| ()))
 }
 
 fn run_headless_steps(
     mut runner: ScriptedRunner,
     frames: u64,
-    mut before_step: impl FnMut(&mut ScriptedRunner, u64),
-    mut observe: impl FnMut(u64, &ScriptedRunner),
+    mut step: impl FnMut(&mut ScriptedRunner, u64) -> Result<(), String>,
 ) -> Result<PlayerStats, String> {
-    for frame in 0..frames {
-        before_step(&mut runner, frame);
-        let advanced = runner.step()?;
-        observe(advanced, &runner);
+    for frame in 1..=frames {
+        step(&mut runner, frame)?;
     }
+    Ok(player_stats(&runner, frames))
+}
+
+fn player_stats(runner: &ScriptedRunner, frames: u64) -> PlayerStats {
     let world = runner.world();
-    Ok(PlayerStats {
+    PlayerStats {
         frames,
         entities: world.len(),
         scripts: runner.script_count(),
         state_hash: world.state_hash(),
-    })
+    }
 }

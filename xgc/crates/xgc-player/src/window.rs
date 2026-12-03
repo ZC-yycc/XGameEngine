@@ -1,24 +1,34 @@
 //! 图形播放器窗口：每帧仿真 + 脚本 + wgpu 视口。
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
-use eframe::wgpu;
 use xgc_host::window::{fit_viewport, WindowInput};
 use xgc_host::{FixedStepClock, ScriptedRunner, WindowAudio};
-use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings, Renderer};
+use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
+
+use crate::{player_stats, replay::Replay, view::SceneView, PlayerStats};
 
 #[cfg(test)]
 mod playable_input;
 
 struct Viewport {
-    texture: wgpu::Texture,
+    view: SceneView,
     id: egui::TextureId,
-    renderer: Renderer,
-    context: GpuContext,
+}
+
+type ReplayResult = Rc<RefCell<Option<Result<PlayerStats, String>>>>;
+
+struct WindowReplay {
+    state: Replay,
+    result: ReplayResult,
+    started: Instant,
+    renders: u64,
 }
 
 struct PlayerApp {
@@ -36,6 +46,7 @@ struct PlayerApp {
     error: Option<String>,
     viewport: Option<Viewport>,
     frames: u64,
+    replay: Option<WindowReplay>,
 }
 
 impl PlayerApp {
@@ -55,6 +66,7 @@ impl PlayerApp {
             error: None,
             viewport: None,
             frames: 0,
+            replay: None,
         };
         if let Err(err) = app.load(path, scene) {
             app.error = Some(err);
@@ -79,94 +91,127 @@ impl PlayerApp {
         let Some(meshes) = self.meshes.take() else {
             return;
         };
-        let size = DEFAULT_UI_VIEWPORT;
         let context = GpuContext::from_arc(
             render_state.device.clone(),
             render_state.queue.clone(),
             render_state.adapter.get_info(),
             xgc_render::preferred_sample_count(&render_state.adapter),
         );
-        let texture = context.device().create_texture(&wgpu::TextureDescriptor {
-            label: Some("xgc-player-viewport"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut capture = false;
+        if let Some(replay) = &self.replay {
+            if let Err(err) = replay.state.record_gpu(&context) {
+                self.fail(err);
+                return;
+            }
+            capture = replay.state.has_captures();
+        }
+        let view = SceneView::new(context, meshes, self.render_settings, capture);
+        let texture_view = view.texture.create_view(&Default::default());
         let id = render_state.renderer.write().register_native_texture(
-            context.device(),
-            &view,
-            wgpu::FilterMode::Linear,
+            view.context.device(),
+            &texture_view,
+            eframe::wgpu::FilterMode::Linear,
         );
-        let mut renderer = Renderer::new(meshes);
-        let (render, quality) = self.render_settings;
-        renderer.apply_project_settings(&context, render, quality);
-        self.viewport = Some(Viewport {
-            texture,
-            id,
-            renderer,
-            context,
-        });
+        self.viewport = Some(Viewport { view, id });
     }
 
-    fn step(&mut self) {
-        let Some(runner) = self.runner.as_mut().filter(|_| !self.failed) else {
-            return;
+    fn step(&mut self) -> Result<(), String> {
+        let Some(runner) = self.runner.as_mut() else {
+            return Ok(());
         };
+        if let Some(replay) = &mut self.replay {
+            replay.state.feed(self.frames + 1, &mut self.input);
+        }
         let generation = runner.scene_generation();
-        match runner.step_window(self.input_map.as_ref(), &mut self.input) {
-            Ok(_) => {
-                self.frames += 1;
-                if runner.scene_generation() != generation {
-                    self.audio.clear();
-                    if let Some(viewport) = &mut self.viewport {
-                        viewport.renderer.reset_taa_history();
-                    }
-                }
-                self.audio.submit(runner.audio_samples());
-            }
-            Err(err) => {
-                self.audio.clear();
-                self.failed = true;
-                self.error = Some(err);
+        runner.step_window(self.input_map.as_ref(), &mut self.input)?;
+        self.frames += 1;
+        if runner.scene_generation() != generation {
+            self.audio.clear();
+            if let Some(viewport) = &mut self.viewport {
+                viewport.view.reset_history();
             }
         }
+        self.audio.submit(runner.audio_samples());
+        if let Some(replay) = &mut self.replay {
+            replay.state.record(self.frames, runner)?;
+        }
+        Ok(())
     }
 
     fn tick(&mut self, elapsed: Duration) -> Option<Duration> {
         let clock = self.clock.as_mut().filter(|_| !self.failed)?;
         let (steps, wait) = clock.advance(elapsed);
         for _ in 0..steps {
-            self.step();
-            if self.failed {
+            if let Err(err) = self.step().and_then(|()| self.capture_replay_step()) {
+                self.fail(err);
+                return None;
+            }
+            if self.replay_finished() {
                 return None;
             }
         }
         Some(wait)
     }
 
-    fn render_viewport(&mut self) {
-        let (Some(runner), Some(viewport)) = (&self.runner, &mut self.viewport) else {
-            return;
-        };
-        viewport
-            .renderer
-            .set_particles(runner.particle_quads().to_vec());
-        if let Err(err) =
-            viewport
-                .renderer
-                .render(&viewport.context, &viewport.texture, runner.world())
-        {
-            self.error = Some(format!("渲染失败：{err}"));
+    fn render_viewport(&mut self) -> Result<(), String> {
+        if let (Some(runner), Some(viewport)) = (&self.runner, &mut self.viewport) {
+            viewport.view.render(runner)?;
+            if let Some(replay) = &mut self.replay {
+                replay.renders += 1;
+            }
         }
+        Ok(())
+    }
+
+    fn capture_replay_step(&mut self) -> Result<(), String> {
+        if !self.replay_captures_current_step() {
+            return Ok(());
+        }
+        // 追帧可能跨过截图步，先画这个世界再执行下一个固定步。
+        self.render_viewport()?;
+        let replay = self.replay.as_ref().unwrap();
+        let viewport = self.viewport.as_ref().ok_or("窗口没有游戏视口")?;
+        let runner = self.runner.as_ref().ok_or("窗口没有运行世界")?;
+        replay.state.capture(self.frames, &viewport.view, runner)
+    }
+
+    fn replay_captures_current_step(&self) -> bool {
+        self.replay
+            .as_ref()
+            .is_some_and(|replay| replay.state.captures(self.frames))
+    }
+
+    fn replay_finished(&self) -> bool {
+        self.replay
+            .as_ref()
+            .is_some_and(|replay| self.failed || self.frames == replay.state.frames())
+    }
+
+    fn fail(&mut self, err: String) {
+        self.audio.clear();
+        self.failed = true;
+        self.error = Some(err);
+    }
+
+    fn finish_replay(&mut self, ctx: &egui::Context) {
+        let replay = self.replay.take().unwrap();
+        let result = if let Some(error) = self.error.take() {
+            Err(error)
+        } else {
+            replay.state.finish().and_then(|()| {
+                let runner = self.runner.as_ref().ok_or("窗口没有运行世界")?;
+                eprintln!(
+                    "replay window: elapsed_s={:.3} renders={} audio_active={}",
+                    replay.started.elapsed().as_secs_f64(),
+                    replay.renders,
+                    self.audio.is_active(),
+                );
+                Ok(player_stats(runner, self.frames))
+            })
+        };
+        *replay.result.borrow_mut() = Some(result);
+        self.failed = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 }
 
@@ -181,6 +226,13 @@ impl eframe::App for PlayerApp {
             });
         if let Some(render_state) = frame.wgpu_render_state() {
             self.ensure_viewport(render_state);
+        }
+        if self.replay.is_some() && self.viewport.is_none() {
+            let err = self
+                .error
+                .take()
+                .unwrap_or_else(|| "窗口没有可用的 wgpu 视口".into());
+            self.fail(err);
         }
         egui::TopBottomPanel::top("xgc-player-status").show(ctx, |ui| {
             let entities = self
@@ -207,10 +259,23 @@ impl eframe::App for PlayerApp {
             .show(ctx, |ui| {
                 let image_rect = fit_viewport(ui.available_rect_before_wrap(), DEFAULT_UI_VIEWPORT)
                     .filter(|_| self.viewport.is_some());
-                self.input.sample(ctx, image_rect);
+                if self.replay.is_none() {
+                    self.input.sample(ctx, image_rect);
+                }
                 let was_running = !self.failed;
+                let previous_step = self.frames;
                 let wait = self.tick(elapsed);
-                self.render_viewport();
+                let already_rendered =
+                    previous_step != self.frames && self.replay_captures_current_step();
+                if !already_rendered {
+                    if let Err(err) = self.render_viewport() {
+                        if self.replay.is_some() {
+                            self.fail(err);
+                        } else {
+                            self.error = Some(err);
+                        }
+                    }
+                }
                 if was_running && self.failed {
                     ctx.request_repaint();
                 }
@@ -222,7 +287,9 @@ impl eframe::App for PlayerApp {
                 wait
             })
             .inner;
-        if let Some(wait) = wait {
+        if self.replay_finished() {
+            self.finish_replay(ctx);
+        } else if let Some(wait) = wait {
             ctx.request_repaint_after(wait.saturating_sub(now.elapsed()));
         }
     }
@@ -234,6 +301,23 @@ pub fn run(dir: &Path) -> eframe::Result {
 
 /// 打开窗口并加载指定场景；`None` 走项目入口。
 pub fn run_scene(dir: &Path, scene: Option<&str>) -> eframe::Result {
+    run_window(dir, scene, None)
+}
+
+pub fn run_replay(dir: &Path, scene: Option<&str>, state: Replay) -> Result<PlayerStats, String> {
+    let result = ReplayResult::default();
+    let replay = WindowReplay {
+        state,
+        result: result.clone(),
+        started: Instant::now(),
+        renders: 0,
+    };
+    run_window(dir, scene, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
+    let replay_result = result.borrow_mut().take();
+    replay_result.ok_or_else(|| "窗口在回放结束前关闭".to_string())?
+}
+
+fn run_window(dir: &Path, scene: Option<&str>, replay: Option<WindowReplay>) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
         ..Default::default()
@@ -243,7 +327,11 @@ pub fn run_scene(dir: &Path, scene: Option<&str>) -> eframe::Result {
     eframe::run_native(
         "XGC Player",
         options,
-        Box::new(move |_cc| Ok(Box::new(PlayerApp::new(&dir, scene.as_deref())))),
+        Box::new(move |_cc| {
+            let mut app = PlayerApp::new(&dir, scene.as_deref());
+            app.replay = replay;
+            Ok(Box::new(app))
+        }),
     )
 }
 

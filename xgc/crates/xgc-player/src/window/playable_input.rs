@@ -240,20 +240,16 @@ fn run_headless(path: &Path, scene: Option<&str>, label: &str, steps: &[Vec<Inpu
         .runner()
         .unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
     let mut samples = Vec::with_capacity(steps.len());
-    let stats = crate::run_headless_steps(
-        runner,
-        steps.len() as u64,
-        |runner, frame| {
-            // 同一步的按下和释放分别进入锁存器，末样本只决定按住态。
-            for state in &steps[frame as usize] {
-                runner.apply_input(&map, state);
-            }
-        },
-        |frame, runner| {
-            assert_eq!(frame, samples.len() as u64, "[FRAME] {label} 无头帧号");
-            samples.push(sample(frame, runner, label));
-        },
-    )
+    let stats = crate::run_headless_steps(runner, steps.len() as u64, |runner, step| {
+        // 同一步的按下和释放分别进入锁存器，末样本只决定按住态。
+        for state in &steps[step as usize - 1] {
+            runner.apply_input(&map, state);
+        }
+        let frame = runner.step()?;
+        assert_eq!(frame, samples.len() as u64, "[FRAME] {label} 无头帧号");
+        samples.push(sample(frame, runner, label));
+        Ok(())
+    })
     .unwrap_or_else(|err| panic!("[HEADLESS] {label} {err}"));
     Run { samples, stats }
 }

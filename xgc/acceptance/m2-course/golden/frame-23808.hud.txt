@@ -1,0 +1,4 @@
+"HUD.ClickCount"	"终端 01 / 08    左 A · 109 米"
+"HUD.Controls"	"WASD 移动   Enter 接通   R 返回检查点"
+"HUD.Hint"	"走近亮起的终端，按 Enter 接通电路"
+"HUD.Title"	"03   中继站"

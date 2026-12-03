@@ -1,0 +1,4 @@
+"HUD.ClickCount"	"潮标 13 / 13    已完成"
+"HUD.Controls"	"WASD 移动   Space 跳跃   R 返回检查点"
+"HUD.Hint"	"本关完成，按 Enter 前往下一关"
+"HUD.Title"	"01   潮汐栈道"

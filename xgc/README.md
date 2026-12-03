@@ -6,6 +6,8 @@
 
 > 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
 
+[远岸接力](acceptance/m2-course/README.md)包含三关角色游玩及原生、整包播放器的回放验收。
+
 ## 当前阶段
 
 **M0 已完成；M1 前十刀已落地**：`xgc-base`（持久 ID / 句柄 / 诊断）、

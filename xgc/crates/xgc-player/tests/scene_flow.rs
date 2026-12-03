@@ -3,12 +3,13 @@
 #[path = "support/scene_flow.rs"]
 mod fixture;
 
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use fixture::{Fixture, Scene, A, B, C, FLOW_A, FLOW_MARKERS, SELECTED_B_MARKERS};
 use xgc_player::PlayerStats;
-use xgc_store::save_world;
+use xgc_store::{load_project, save_project, save_world};
 use xgc_world::{ComponentData, ComponentId};
 
 const FAILING_A: &str = r#"
@@ -118,6 +119,73 @@ fn failed_loads_leave_the_old_scene_running_and_bad_indices_leave_its_request_in
             }
         }
     }
+    assert_eq!(project.bytes(), before);
+}
+
+#[test]
+fn player_replay_delivers_ordered_edges_and_records_the_committed_scene() {
+    let project = Fixture::new(
+        r#"
+local step = 0
+function fixed_update(ctx)
+    step = step + 1
+    assert(action_pressed(ctx, 'Gate') == (step < 3))
+    assert(action_released(ctx, 'Gate') == (step ~= 2))
+    assert(action_down(ctx, 'Gate') == (step == 2))
+    if step == 3 then load_scene_at(ctx, 1) end
+end
+"#,
+    );
+    let manifest_path = project.path().join("project.xgc");
+    let mut manifest = load_project(&manifest_path).unwrap();
+    manifest.input = Some("input.ron".into());
+    save_project(&manifest_path, &manifest).unwrap();
+    fs::write(
+        project.path().join("input.ron"),
+        r#"InputMap(actions: {"Gate": [Key(Enter)]})"#,
+    )
+    .unwrap();
+    let before = project.bytes();
+    let sandbox = project.path().parent().unwrap();
+    let input = sandbox.join("input.txt");
+    let out = sandbox.join("replay");
+    fs::write(
+        &input,
+        "frames 3\n1 Enter down\n1 Enter up\n2 Enter down\n3 Enter up\n",
+    )
+    .unwrap();
+    let replay = |frames| {
+        Command::new(env!("CARGO_BIN_EXE_xgc-player"))
+            .arg(project.path())
+            .args([frames, "--replay"])
+            .arg(&input)
+            .arg(&out)
+            .output()
+            .unwrap()
+    };
+
+    assert_eq!(replay("2").status.code(), Some(2));
+    assert!(!out.exists());
+    let run = replay("3");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let expected_hash = B.world(20.0).state_hash();
+    assert_eq!(
+        String::from_utf8(run.stdout).unwrap().trim(),
+        format!("xgc-player: frames=3 entities=1 scripts=0 hash={expected_hash:016x}")
+    );
+    let trace_path = out.join("trace.txt");
+    let trace = fs::read_to_string(&trace_path).unwrap();
+    let rows: Vec<_> = trace.lines().collect();
+    assert_eq!(rows.len(), 4);
+    assert!(rows[1].starts_with(&format!("1\t0\t{:?}\t", A.key)));
+    assert!(rows[2].starts_with(&format!("2\t0\t{:?}\t", A.key)));
+    assert!(rows[3].starts_with(&format!("3\t1\t{:?}\t1\t{expected_hash:016x}\t", B.key)));
+    assert_eq!(replay("3").status.code(), Some(2));
+    assert_eq!(fs::read_to_string(trace_path).unwrap(), trace);
     assert_eq!(project.bytes(), before);
 }
 

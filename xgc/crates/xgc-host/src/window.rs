@@ -209,6 +209,15 @@ impl WindowInput {
         }
     }
 
+    /// 回放使用真实窗口的按键映射，包括同一步的短按和 HUD 确认。
+    pub fn replay_key(&mut self, key: Key, pressed: bool) {
+        self.record_key(key, pressed, Modifiers::NONE, true);
+    }
+
+    pub fn supports_replay_key(key: Key) -> bool {
+        KEY_CODES.iter().any(|&(supported, _)| supported == key)
+    }
+
     fn record_key(&mut self, key: Key, pressed: bool, mods: Modifiers, has_viewport: bool) {
         if let Some(&(_, code)) = KEY_CODES.iter().find(|&&(candidate, _)| key == candidate) {
             if self.gameplay.keys.contains(&code) != pressed {

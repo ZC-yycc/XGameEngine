@@ -3380,6 +3380,7 @@ name = "xgc-player"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "png 0.17.16",
  "xgc-asset",
  "xgc-host",
  "xgc-render",

@@ -234,9 +234,21 @@ Lua 的 `action_down`、`action_pressed` 和 `action_released` 分别读取按�
 
 真实角色输入验收使用 XGame 迁出的 `character` 场景，以及从该场景生成的独立包。输入映射和角色、触发器脚本与旧项目逐字节相同。窗口端把 egui 事件送入播放器固定步，无头端按同序注入输入快照，原生和打包入口各执行两次。八条 264 步轨迹的世界修订号、哈希、位置、速度及碰撞边沿逐步一致，终态均为 6 个实体、2 个脚本、修订号 5016、哈希 `ec041f117d701709`。WASD 四方向、释放后停步、双向触发边沿及 Lua 各一次进入和离开日志均通过。Space 长按和短按分别在零基第 85、179 步起跳，持续按住及空中短按不会追加跳跃。丢失第 178 步的短按快照时实测起跳步为 85、196，证明回归能识别合并输入时丢失的边沿。窗口追帧的一、二、三步也分别对表。此回归覆盖窗口的 CPU 固定步，视口渲染通过单独的截图门禁验收。[角色对表回归](crates/xgc-player/src/window/playable_input.rs)
 
-从 `xgc/` 用 `xgc migrate` 迁出 XGame，确认 `xgc check` 返回 0，再用 `xgc pack` 打包 `scenes/character.json`。将两个产物的绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。三关连续游玩仍是开放项。
+从 `xgc/` 用 `xgc migrate` 迁出 XGame，确认 `xgc check` 返回 0，再用 `xgc pack` 打包 `scenes/character.json`。将两个产物的绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。
 
 HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归核对了两个引用形式的像素、跨帧缓存和缺失图片行为。图片读取只访问项目根及 GUID 目录。[图片回归](crates/xgc-render/tests/ui_image_fill.rs)
+
+## 十分钟三关回放
+
+[远岸接力](acceptance/m2-course/README.md)从 XGame 的原生迁出物取用角色、HUD、模型与 Beep，生成独立项目。潮汐栈道依次通过 13 座潮标。云桥峡谷跳过 15 处断桥并走到出口。中继站靠近并接通八个终端后才可到达胜利画面。过关更新 HUD 并播放音效，前两关按 Enter 继续。取消云桥的跳跃输入后无法到达下一关。中继站只靠近终端不能过关，届时在范围内按 Enter 才会结算。
+
+真实 XGame 重迁后 `check` 为 0 问题。三关独立项目 `check` 也为 0 问题，含 3 个场景、451 个实体、2 份脚本和 4 个资产引用。整包包含 12 个签名文件，其中 3 个 XGCB。验收先运行原生入口，再把迁出物和课程项目移到其他路径，最后运行整包入口。[生成与验收入口](acceptance/m2-course/README.md)
+
+输入跑满 37,255 个 60 Hz 固定步（620.917 秒），其中 36,984 步方向键按住。正常路线通过 38 个检查点、三次过关和一次胜利，救援次数为 0。第 11,834 和 22,635 步切入新场景。三段非零 PCM 分别出现在第 11,773–11,829、22,574–22,623、37,118–37,163 步，含 44,859 / 39,999 / 36,090 个非零样本。胜利终态从第 37,135 步稳定到回放结束，为 105 个实体、2 个脚本、哈希 `2231d7b4479a3c9f`。[输入记录](acceptance/m2-course/input.txt) · [轨迹与终态参考](acceptance/m2-course/golden/)
+
+原生与整包分别在真正的 eframe/wgpu 窗口和无头入口完成同一条路线。原生窗口实跑 622.696 秒、绘制 37,014 次，整包窗口实跑 622.639 秒、绘制 34,939 次，两个窗口都启动了音频输出设备。四份逐步轨迹含场景代际、世界哈希和 PCM 采样，逐字节一致。RTX 2060 / Vulkan / 610.88 的六张 1280×720 视口图在四个入口逐字节一致，同步导出的 HUD 文本和 Lua 路标也都匹配。可玩流程已实测，50,000 实例的 60 fps 出口仍开放，见 [S1](#s1-静态城基线)。[参考快照](acceptance/m2-course/golden/) · [复跑脚本](acceptance/m2-course/verify.ps1)
+
+Windows MSVC 离线全目标检查、严格 Clippy、格式、xtask 及文档门禁通过。工作区 979 项测试通过，20 项默认忽略。另执行了八条 264 步的旧角色输入回放，末步哈希均为 `ec041f117d701709`。31 项 schema 两次导出逐字节一致，showcase 151 个检查点与串行、4 线程及参考一致，四张同机严格截图通过。反兼容门禁报告 485 处，比原基线多 14 处，仍待处理。[进程回归](crates/xgc-player/tests/scene_flow.rs) · [角色输入回归](crates/xgc-player/src/window/playable_input.rs)
 
 ## 打包依赖
 
@@ -246,7 +258,7 @@ HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归
 
 `cook` 和 `pack` 共享同级暂存、清单及文件校验、父目录发布锁和事务恢复。资产型 `cook` 在完整清单及文件一致时复用已发布产物。`pack` 在发布前回读 XGCB，核对世界内容和组件构造。失败时保留上一版。回归覆盖并发发布、三个中断边界、无归属目录保护和包文件篡改。恢复验收使用预置目录状态，适用范围是本地文件系统上的协作发布。[发布回归](crates/xgc-cli/tests/cooked_publish.rs)
 
-同一构建的原生播放器、cooked 播放器和 CLI 对三关夹具的四个检查点逐步一致。源项目移开后，单个包仍按同序经过 A、B、C，按文件名可直接启动未列入顺序的 D，空构建顺序也有独立覆盖。实际 XGame 重新迁移后检查为 0 问题，整项目包收录 42 个签名文件，其中 4 个 XGCB 世界。角色单场景包收录 6 个签名文件。原生脚本、原生播放器、整包 CLI、整包播放器及单场景包播放器第 120 步均为 6 个实体、哈希 `c123b7e8fd701709`。三关夹具验证切换逻辑，M2 的十分钟角色、HUD 和音频连续游玩还待实测。[跨入口回归](crates/xgc-cli/tests/cooked_scene_flow.rs)
+同一构建的原生播放器、cooked 播放器和 CLI 对三关夹具的四个检查点逐步一致。源项目移开后，单个包仍按同序经过 A、B、C，按文件名可直接启动未列入顺序的 D，空构建顺序也有独立覆盖。实际 XGame 重新迁移后检查为 0 问题，整项目包收录 42 个签名文件，其中 4 个 XGCB 世界。角色单场景包收录 6 个签名文件。原生脚本、原生播放器、整包 CLI、整包播放器及单场景包播放器第 120 步均为 6 个实体、哈希 `c123b7e8fd701709`。[跨入口回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [十分钟三关回放](#十分钟三关回放)
 
 全目标检查、严格 Clippy、格式和 xtask 通过。工作区 975 项测试通过，20 项默认忽略；另显式运行了上述跨进程对表和八次各 264 步的角色输入回放，全部通过。31 项 schema 导出逐字节一致。showcase 的 151 个轨迹检查点与串行、4 线程及参考一致，RTX 2060 / Vulkan / 610.88 的四张严格门禁图通过。Release 无切关请求时五组 60 步的当前线程 Rust 分配在有无场景目录两侧逐组相同，基础循环和 HUD 布局为零，210 实体混合场景仍为 438 次 / 45,424 字节。[输入回放](crates/xgc-player/src/window/playable_input.rs) · [分配回归](crates/xgc-host/tests/scene_idle.rs)
 
