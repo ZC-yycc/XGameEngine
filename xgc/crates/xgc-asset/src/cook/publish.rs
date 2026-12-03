@@ -10,7 +10,9 @@ use xgc_base::path::normalize_project_relative;
 
 use crate::is_link;
 
-use super::{check_package_entries, has_reserved_name, parse_manifest, verify_files, MANIFEST};
+use super::manifest::{
+    check_package_entries, read_manifest, verify_files, CookContent, CookManifest,
+};
 
 const LOCK: &str = ".xgc-pack.lock";
 const STAGING_PREFIX: &str = ".xgc-pack-staging-";
@@ -21,22 +23,38 @@ pub struct PackTarget {
     pub(super) source: PathBuf,
     pub(super) output: PathBuf,
     previous: PathBuf,
+    playable: bool,
 }
 
 impl PackTarget {
     /// 先恢复上一事务，即使之后读取场景或组包出错，正式包也应可用。
-    pub fn prepare(source: &Path, world: &Path, output: &Path) -> Result<Self, String> {
+    pub fn prepare(source: &Path, inputs: &[&Path], output: &Path) -> Result<Self, String> {
+        Self::prepare_for(source, inputs, output, true)
+    }
+
+    pub(super) fn prepare_assets(source: &Path, output: &Path) -> Result<Self, String> {
+        Self::prepare_for(source, &[], output, false)
+    }
+
+    fn prepare_for(
+        source: &Path,
+        inputs: &[&Path],
+        output: &Path,
+        playable: bool,
+    ) -> Result<Self, String> {
         if source.as_os_str().is_empty() {
             return Err("项目根不是目录".into());
         }
         let source = resolve_path(source)?;
-        let world = resolve_path(world)?;
-        let name = output_name(output)?;
-        let parent = resolve_path(output.parent().unwrap_or(Path::new(".")))?;
-        let output = parent.join(name);
-        protect_source(&source, &world, &output)?;
-        let lock = directory_exists(&parent)?
-            .then(|| lock(&parent))
+        let inputs = inputs
+            .iter()
+            .map(|path| resolve_path(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let output = output_path(output)?;
+        let parent = output.parent().expect("输出路径已校验");
+        protect_source(&source, &inputs, &output)?;
+        let lock = directory_exists(parent)?
+            .then(|| lock(parent))
             .transpose()?;
         // 持锁查看现有输出，避免另一发布进程恰好把它移走。
         let output = if directory_exists(&output)? {
@@ -44,20 +62,38 @@ impl PackTarget {
         } else {
             output
         };
-        let mut previous_name = OsString::from(PREVIOUS_PREFIX);
-        previous_name.push(output_name(&output)?);
-        let previous = parent.join(previous_name);
-        protect_source(&source, &world, &output)?;
-        protect_source(&source, &world, &previous)?;
+        let previous = previous_path(&output)?;
+        protect_source(&source, &inputs, &output)?;
+        protect_source(&source, &inputs, &previous)?;
         let target = Self {
             source,
             output,
             previous,
+            playable,
         };
         if lock.is_some() {
-            target.recover_locked()?;
+            let _ = target.recover_locked()?;
         }
         Ok(target)
+    }
+
+    /// 仅在现有包、运行配置与源文件仍一致时复用整个输出，避免写入暂存文件。
+    pub(super) fn reuse_verified(
+        &self,
+        matches: impl FnOnce(&CookManifest) -> Result<bool, String>,
+    ) -> Result<Option<CookManifest>, String> {
+        if !directory_exists(self.parent())? {
+            return Ok(None);
+        }
+        let _lock = lock(self.parent())?;
+        let Some(manifest) = self.recover_locked()? else {
+            return Ok(None);
+        };
+        if matches(&manifest)? && verify_files(&self.output, &manifest).is_ok() {
+            Ok(Some(manifest))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(super) fn staging(&self) -> Result<Staging, String> {
@@ -68,10 +104,9 @@ impl PackTarget {
 
     pub(super) fn release(&self, staging: &Staging) -> Result<Option<String>, String> {
         let _lock = lock(self.parent())?;
-        self.recover_locked()?;
+        let _ = self.recover_locked()?;
         let replace = directory_exists(&self.output)?;
         if replace {
-            self.check_owned_output(true)?;
             let marker = self.output.join(MARKER);
             fs::create_dir(&marker).map_err(at(&marker))?;
             if let Err(err) = fs::rename(&self.output, &self.previous) {
@@ -102,51 +137,75 @@ impl PackTarget {
         self.output.parent().expect("输出路径已校验")
     }
 
-    fn check_owned_output(&self, allow_empty: bool) -> Result<(), String> {
-        if allow_empty
-            && fs::read_dir(&self.output)
-                .map_err(at(&self.output))?
-                .next()
-                .transpose()
-                .map_err(at(&self.output))?
-                .is_none()
-        {
-            return Ok(());
-        }
-        let manifest = self.output.join(MANIFEST);
-        if !metadata(&manifest)?.is_some_and(|meta| meta.is_file() && !is_link(&meta)) {
-            return Err(conflict(&self.output));
-        }
-        let text = fs::read_to_string(&manifest).map_err(at(&manifest))?;
-        let manifest = parse_manifest(&text)?;
-        check_package_entries(&self.output, &manifest)?;
-        if !allow_empty {
-            verify_files(&self.output, &manifest).map_err(|errors| errors.join("\n"))?;
-        }
-        Ok(())
-    }
-
-    fn recover_locked(&self) -> Result<(), String> {
+    fn recover_locked(&self) -> Result<Option<CookManifest>, String> {
         let has_output = directory_exists(&self.output)?;
+        let has_previous = directory_exists(&self.previous)?;
         let marked = has_output && marker_exists(&self.output)?;
-        if !directory_exists(&self.previous)? {
-            if marked {
-                clear_marker(&self.output)?;
-            }
-            return Ok(());
-        }
-        if marked || !marker_exists(&self.previous)? {
+        if has_previous && (marked || !marker_exists(&self.previous)?) {
             return Err(conflict(&self.previous));
         }
-        if has_output {
-            // 没有可信的正式包作证，不能认定上次的新包已就位。
-            self.check_owned_output(false)?;
-            Staging::new(self.parent())?.retire(&self.previous)
+
+        // 先确认两侧归属和版本，清标记、换名或回收都只能发生在检查之后。
+        let output = if has_output {
+            let manifest = self.checked_package(&self.output, !has_previous)?;
+            if has_previous {
+                verify_package(&self.output, manifest.as_ref())?;
+            }
+            manifest
         } else {
-            fs::rename(&self.previous, &self.output).map_err(at(&self.previous))?;
-            clear_marker(&self.output)
+            None
+        };
+        if has_previous {
+            let previous = self.checked_package(&self.previous, true)?;
+            if has_output {
+                Staging::new(self.parent())?.retire(&self.previous)?;
+            } else {
+                verify_package(&self.previous, previous.as_ref())?;
+                fs::rename(&self.previous, &self.output).map_err(at(&self.previous))?;
+                clear_marker(&self.output)?;
+                return Ok(previous);
+            }
+        } else if marked {
+            clear_marker(&self.output)?;
         }
+        Ok(output)
     }
+
+    fn checked_package(
+        &self,
+        dir: &Path,
+        allow_placeholder: bool,
+    ) -> Result<Option<CookManifest>, String> {
+        if let Some(manifest) = read_manifest(dir)? {
+            if matches!(manifest.content, CookContent::Playable { .. }) != self.playable {
+                return Err(conflict(dir));
+            }
+            check_package_entries(dir, &manifest)?;
+            return Ok(Some(manifest));
+        }
+        if allow_placeholder {
+            let mut entries = fs::read_dir(dir).map_err(at(dir))?;
+            match entries.next().transpose().map_err(at(dir))? {
+                None => return Ok(None),
+                Some(entry)
+                    if entry.file_name() == MARKER
+                        && marker_exists(dir)?
+                        && entries.next().transpose().map_err(at(dir))?.is_none() =>
+                {
+                    return Ok(None);
+                }
+                _ => {}
+            }
+        }
+        Err(conflict(dir))
+    }
+}
+
+fn verify_package(dir: &Path, manifest: Option<&CookManifest>) -> Result<(), String> {
+    if let Some(manifest) = manifest {
+        verify_files(dir, manifest).map_err(|errors| errors.join("\n"))?;
+    }
+    Ok(())
 }
 
 pub(super) struct Staging(PathBuf);
@@ -209,7 +268,7 @@ fn lock(parent: &Path) -> Result<File, String> {
     Ok(file)
 }
 
-fn marker_exists(release: &Path) -> Result<bool, String> {
+pub(super) fn marker_exists(release: &Path) -> Result<bool, String> {
     let marker = release.join(MARKER);
     if !directory_exists(&marker)? {
         return Ok(false);
@@ -230,12 +289,29 @@ fn output_name(path: &Path) -> Result<&str, String> {
     path.file_name()
         .and_then(|name| name.to_str())
         .filter(|&name| normalize_project_relative(name).as_deref() == Ok(name))
-        .filter(|&name| !internal_name(name) && !has_reserved_name(name, &[LOCK, MARKER]))
+        .filter(|&name| {
+            !internal_name(name)
+                && ![LOCK, MARKER]
+                    .iter()
+                    .any(|reserved| name.eq_ignore_ascii_case(reserved))
+        })
         .ok_or_else(|| conflict(path))
 }
 
-fn protect_source(source: &Path, world: &Path, output: &Path) -> Result<(), String> {
-    if within(source, output) || within(world, output) {
+fn output_path(path: &Path) -> Result<PathBuf, String> {
+    let name = output_name(path)?;
+    let parent = resolve_path(path.parent().unwrap_or(Path::new(".")))?;
+    Ok(parent.join(name))
+}
+
+fn previous_path(output: &Path) -> Result<PathBuf, String> {
+    let mut name = OsString::from(PREVIOUS_PREFIX);
+    name.push(output_name(output)?);
+    Ok(output.with_file_name(name))
+}
+
+fn protect_source(source: &Path, inputs: &[PathBuf], output: &Path) -> Result<(), String> {
+    if within(source, output) || inputs.iter().any(|input| within(input, output)) {
         return Err(format!("发布路径覆盖源项目或世界：{}", output.display()));
     }
     Ok(())
@@ -253,7 +329,7 @@ fn clear_after_error(path: &Path, error: String) -> String {
     }
 }
 
-fn directory_exists(path: &Path) -> Result<bool, String> {
+pub(super) fn directory_exists(path: &Path) -> Result<bool, String> {
     match metadata(path)? {
         None => Ok(false),
         Some(meta) if meta.is_dir() && !is_link(&meta) => Ok(true),
@@ -261,7 +337,7 @@ fn directory_exists(path: &Path) -> Result<bool, String> {
     }
 }
 
-fn metadata(path: &Path) -> Result<Option<Metadata>, String> {
+pub(super) fn metadata(path: &Path) -> Result<Option<Metadata>, String> {
     match fs::symlink_metadata(path) {
         Ok(meta) => Ok(Some(meta)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),

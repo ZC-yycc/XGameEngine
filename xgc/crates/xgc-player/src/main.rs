@@ -1,7 +1,7 @@
 //! `xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>]`。
 //!
 //! 原生项目从清单读取入口场景，清单所在目录是资产根。
-//! `--scene` 仅适用于原生项目，写清单登记名或唯一文件名主干（`character`）。
+//! `--scene` 使用项目或包的清单登记名，也支持唯一文件名主干（`character`）。
 
 use std::path::Path;
 use std::process::ExitCode;

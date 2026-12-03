@@ -18,4 +18,5 @@ xgc-base = { path = "../xgc-base" }
 xgc-render = { path = "../xgc-render" }
 xgc-script = { path = "../xgc-script" }
 xgc-sim = { path = "../xgc-sim" }
+xgc-store = { path = "../xgc-store" }
 xgc-world = { path = "../xgc-world" }

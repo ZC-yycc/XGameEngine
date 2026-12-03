@@ -1,9 +1,16 @@
 //! 资产烹饪：复制需要的源资产、忽略构建目录、manifest 确定。
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
-use xgc_asset::{cook_project, cook_project_with_runtime, verify_manifest};
+use xgc_asset::{
+    cook_project, cook_project_with_runtime, cooked_world_path, pack_project, verify_manifest,
+    CookContent, CookManifest, CookRuntime, PackTarget,
+};
+use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
 #[test]
 fn cooks_referenced_sources_and_stale_files() {
@@ -197,4 +204,312 @@ fn cooked_signature_covers_the_collision_layers() {
     );
     assert!(!rejected.exists());
     std::fs::remove_dir_all(fixture).unwrap();
+}
+
+const MARKER: &str = ".xgc-pack-transaction";
+const A: &str = "Scenes/Hub.ron";
+const B: &str = "Scenes/zone/B.ron";
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "xgc_catalog_cook_{}_{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("source")).unwrap();
+        Self(root)
+    }
+
+    fn with_scene_scripts() -> Self {
+        let fixture = Self::new();
+        fs::write(fixture.source().join("a.lua"), b"return 'A'").unwrap();
+        fs::write(fixture.source().join("b.lua"), b"return 'B'").unwrap();
+        fixture
+    }
+
+    fn source(&self) -> PathBuf {
+        self.0.join("source")
+    }
+
+    fn output(&self) -> PathBuf {
+        self.0.join("cooked")
+    }
+
+    fn previous(&self) -> PathBuf {
+        self.0.join(".xgc-pack-previous-cooked")
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn catalog() -> SceneCatalog {
+    SceneCatalog {
+        entry_scene: A.into(),
+        build_order: vec![A.into(), B.into()],
+        files: [(B, "scenes/deep/crossing.json"), (A, "scenes/landing.json")]
+            .into_iter()
+            .map(|(scene, world)| SceneFile {
+                scene: scene.into(),
+                world: cooked_world_path(world).unwrap(),
+            })
+            .collect(),
+    }
+}
+
+fn pack_fixture(
+    fixture: &Fixture,
+    scene_catalog: SceneCatalog,
+    write: impl FnMut(&SceneFile, &Path) -> Result<(), String>,
+) -> Result<CookManifest, String> {
+    let target = PackTarget::prepare(&fixture.source(), &[], &fixture.output())?;
+    let (manifest, warning) = pack_project(
+        &target,
+        CookRuntime::default(),
+        100,
+        scene_catalog,
+        |_, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
+        |_, _, _| unreachable!("没有预制体"),
+        write,
+    )?;
+    assert_eq!(warning, None);
+    Ok(manifest)
+}
+
+fn write_world(scene: &SceneFile, path: &Path) -> Result<(), String> {
+    // 编解码由 CLI 测试覆盖，这里只验证场景登记对应的原始文件字节。
+    fs::write(path, scene.scene.as_bytes()).map_err(|err| err.to_string())
+}
+
+#[test]
+fn playable_catalog_and_worlds_are_signed_and_verified() {
+    let fixture = Fixture::with_scene_scripts();
+    let catalog = catalog();
+    let out = fixture.output();
+    let mut calls = Vec::new();
+    let first = pack_fixture(&fixture, catalog.clone(), |scene, path| {
+        assert!(path.ends_with(&scene.world));
+        calls.push(scene.scene.clone());
+        write_world(scene, path)
+    })
+    .unwrap();
+    assert_eq!(calls, [B, A]);
+    assert_eq!(first.version, 3);
+    assert_eq!(
+        first.content,
+        CookContent::Playable {
+            next_entity_id: 100,
+            scene_catalog: catalog.clone()
+        }
+    );
+    assert_eq!(
+        first
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Worlds/scenes/deep/crossing.xgcb",
+            "Worlds/scenes/landing.xgcb",
+            "a.lua",
+            "b.lua"
+        ]
+    );
+    assert!(!out.join("world.json").exists());
+    assert!(!out.join("world.xgcb").exists());
+    assert_eq!(verify_manifest(&out).unwrap(), Some(first.clone()));
+    let b = &catalog.files[0].world;
+    assert_eq!(first.read_verified_file(&out, b).unwrap(), B.as_bytes());
+    let manifest_path = out.join("cook.json");
+    let first_bytes = fs::read(&manifest_path).unwrap();
+    assert_eq!(
+        pack_fixture(&fixture, catalog.clone(), write_world).unwrap(),
+        first
+    );
+    assert_eq!(fs::read(&manifest_path).unwrap(), first_bytes);
+
+    let mut bad: Value = serde_json::from_slice(&first_bytes).unwrap();
+    bad["content"]["scene_catalog"]["build_order"] = json!([B, A]);
+    fs::write(&manifest_path, serde_json::to_vec(&bad).unwrap()).unwrap();
+    assert_eq!(verify_manifest(&out).unwrap_err(), ["manifest 签名不匹配"]);
+    fs::write(&manifest_path, &first_bytes).unwrap();
+
+    let mut reordered = catalog.clone();
+    reordered.build_order.reverse();
+    let second = pack_fixture(&fixture, reordered, write_world).unwrap();
+    assert_eq!(second.files, first.files);
+    assert_ne!(second.signature, first.signature);
+
+    let extra = out.join("Worlds/extra.xgcb");
+    fs::write(&extra, b"not registered").unwrap();
+    assert!(verify_manifest(&out).unwrap_err()[0].contains("extra.xgcb"));
+    assert!(PackTarget::prepare(&fixture.source(), &[], &out).is_err());
+    assert_eq!(fs::read(&extra).unwrap(), b"not registered");
+    fs::remove_file(extra).unwrap();
+    fs::write(out.join(b), b"corrupt").unwrap();
+    assert_eq!(
+        second.read_verified_file(&out, b).unwrap_err(),
+        format!("文件内容变化：{b}")
+    );
+    fs::remove_file(out.join(b)).unwrap();
+    assert_eq!(
+        verify_manifest(&out).unwrap_err(),
+        [format!("缺少文件：{b}")]
+    );
+}
+
+#[test]
+fn invalid_or_incomplete_world_sets_never_replace_the_package() {
+    let fixture = Fixture::with_scene_scripts();
+    let out = fixture.output();
+    let known = pack_fixture(&fixture, catalog(), write_world).unwrap();
+    let mut invalid = catalog();
+    invalid.files[0].world = "world.xgcb".into();
+    let error = pack_fixture(&fixture, invalid, write_world).unwrap_err();
+    assert!(error.contains("必须登记到 Worlds/ 下的 .xgcb"), "{error}");
+    let mut collision = catalog();
+    collision.files[0].world = "Worlds/scenes/map.xgcb".into();
+    collision.files[1].world = "Worlds/scenes/map.xgcb/a.xgcb".into();
+    let error = pack_fixture(&fixture, collision, write_world).unwrap_err();
+    assert!(error.contains("路径同时是文件和目录"), "{error}");
+    let mut catalog = catalog();
+    catalog.files.reverse();
+    let mut written = Vec::new();
+    let error = pack_fixture(&fixture, catalog, |scene, path| {
+        written.push(scene.scene.clone());
+        if scene.scene == B {
+            return Err("B 写入后自检失败".into());
+        }
+        write_world(scene, path)
+    })
+    .unwrap_err();
+    assert_eq!(written, [A, B]);
+    assert_eq!(error, "B 写入后自检失败");
+    assert_eq!(verify_manifest(&out).unwrap(), Some(known));
+    assert!(!fixture.previous().exists());
+}
+
+#[test]
+fn both_reserved_names_are_checked_before_recovery() {
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let out = fixture.output();
+    let previous = fixture.previous();
+    let old = br#"{"version":2,"files":[],"signature":"archive"}"#;
+    fs::create_dir_all(out.join(MARKER)).unwrap();
+    fs::write(out.join("cook.json"), old).unwrap();
+    let error = PackTarget::prepare(&source, &[], &out).err().unwrap();
+    assert!(error.contains("cook.json 版本 2 不受支持"), "{error}");
+    assert!(out.join(MARKER).is_dir());
+    assert_eq!(fs::read(out.join("cook.json")).unwrap(), old);
+    assert!(!previous.exists());
+
+    fs::rename(&out, &previous).unwrap();
+    let error = PackTarget::prepare(&source, &[], &out).err().unwrap();
+    assert!(error.contains("cook.json 版本 2 不受支持"), "{error}");
+    assert!(!out.exists());
+    assert!(previous.join(MARKER).is_dir());
+    assert_eq!(fs::read(previous.join("cook.json")).unwrap(), old);
+
+    let alternate = fixture.0.join("alternate");
+    let target = PackTarget::prepare(&source, &[], &alternate).unwrap();
+    let (new, _) = pack_project(
+        &target,
+        CookRuntime::default(),
+        100,
+        catalog(),
+        |_, _| Ok(Default::default()),
+        |_, _, _| unreachable!("没有预制体"),
+        write_world,
+    )
+    .unwrap();
+    fs::rename(alternate, &out).unwrap();
+    let error = PackTarget::prepare(&source, &[], &out).err().unwrap();
+    assert!(error.contains("cook.json 版本 2 不受支持"), "{error}");
+    assert_eq!(verify_manifest(&out).unwrap(), Some(new));
+    assert!(previous.join(MARKER).is_dir());
+    assert_eq!(fs::read(previous.join("cook.json")).unwrap(), old);
+}
+
+#[test]
+fn recovers_only_a_valid_owned_previous_and_protects_every_input() {
+    let fixture = Fixture::with_scene_scripts();
+    let source = fixture.source();
+    let out = fixture.output();
+    let previous = fixture.previous();
+    let missing = source.join("missing.json");
+    let protected = previous.join("other-world.json");
+    let error = PackTarget::prepare(&source, &[&missing, &protected], &out)
+        .err()
+        .unwrap();
+    assert!(error.contains("发布路径覆盖源项目或世界"), "{error}");
+    assert!(!previous.exists());
+    let old = pack_fixture(&fixture, catalog(), write_world).unwrap();
+    fs::create_dir(out.join(MARKER)).unwrap();
+    fs::rename(&out, &previous).unwrap();
+    PackTarget::prepare(&source, &[&missing], &out).unwrap();
+    assert_eq!(verify_manifest(&out).unwrap(), Some(old));
+    assert!(!out.join(MARKER).exists());
+    assert!(!previous.exists());
+
+    fs::create_dir_all(previous.join(MARKER)).unwrap();
+    PackTarget::prepare(&source, &[], &out).unwrap();
+    assert!(!previous.exists());
+    assert!(out.join("cook.json").is_file());
+}
+
+#[test]
+fn asset_packages_reuse_no_change_and_rebuild_after_source_removal() {
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let out = fixture.output();
+    fs::create_dir(source.join("nested")).unwrap();
+    fs::write(source.join("nested/remove.lua"), b"return 1").unwrap();
+    fs::write(source.join("keep.lua"), b"return 2").unwrap();
+    let first = cook_project(&source, &out).unwrap();
+    assert_eq!(first.content, CookContent::Assets {});
+    let manifest_path = out.join("cook.json");
+    let asset_path = out.join("keep.lua");
+    let stamp = SystemTime::UNIX_EPOCH + Duration::from_secs(1_640_000_000);
+    for path in [&asset_path, &manifest_path] {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+    }
+    assert_eq!(cook_project(&source, &out).unwrap(), first);
+    for path in [&asset_path, &manifest_path] {
+        assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), stamp);
+    }
+    assert!(PackTarget::prepare(&source, &[], &out).is_err());
+    fs::create_dir(out.join("unknown-empty")).unwrap();
+    assert!(cook_project(&source, &out).is_err());
+    assert!(out.join("unknown-empty").is_dir());
+    fs::remove_dir(out.join("unknown-empty")).unwrap();
+
+    fs::remove_file(source.join("nested/remove.lua")).unwrap();
+    let second = cook_project(&source, &out).unwrap();
+    assert_eq!(second.files.len(), 1);
+    assert!(!out.join("nested").exists());
+    assert!(!fixture.previous().exists());
+    assert_eq!(verify_manifest(&out).unwrap(), Some(second));
+
+    let mut value: Value = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    value["content"]["scene_catalog"] = json!({});
+    fs::write(&manifest_path, serde_json::to_vec(&value).unwrap()).unwrap();
+    let errors = verify_manifest(&out).unwrap_err();
+    assert!(
+        errors[0].contains("解析失败") && errors[0].contains("scene_catalog"),
+        "{errors:?}"
+    );
 }

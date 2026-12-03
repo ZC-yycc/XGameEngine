@@ -70,7 +70,7 @@ fn pack_uses_schema_to_find_model_references() {
     assert!(!out.join("Resources/unused.glb").exists());
     assert!(!out.join("Resources/unused.glb.meta").exists());
     assert_eq!(
-        xgc_store::load_world_binary(&out.join("world.xgcb")).unwrap(),
+        xgc_store::load_world_binary(&out.join("Worlds/scene.xgcb")).unwrap(),
         data
     );
 }
@@ -194,7 +194,7 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
     }
     xgc_asset::verify_manifest(&out).unwrap();
     assert_eq!(
-        xgc_store::load_world_binary(&out.join("world.xgcb")).unwrap(),
+        xgc_store::load_world_binary(&out.join("Worlds/scene.xgcb")).unwrap(),
         scene.world_data()
     );
     let mut meshes = xgc_render::MeshCache::with_catalog(&out, xgc_asset::scan(&out).unwrap());

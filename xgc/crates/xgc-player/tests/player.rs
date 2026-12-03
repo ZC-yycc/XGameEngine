@@ -1,6 +1,28 @@
 //! 播放器：cooked 世界 + 相对路径脚本可跑帧。
 
+use std::path::{Path, PathBuf};
+
+use xgc_asset::{CookRuntime, PackTarget};
 use xgc_world::{Script, Transform, World};
+
+fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
+    let out = root.join("cooked");
+    let target = PackTarget::prepare(root, &[], &out).unwrap();
+    let mut catalog = xgc_store::SceneCatalog::from_world_paths("fixture.json", ["fixture.json"]);
+    catalog.files[0].world = xgc_asset::cooked_world_path("fixture.json").unwrap();
+    let data = world.world_data();
+    xgc_asset::pack_project(
+        &target,
+        CookRuntime::default(),
+        data.next_id,
+        catalog,
+        |_, _| Ok(assets.iter().map(ToString::to_string).collect()),
+        |_, _, _| panic!("夹具不引用预制体"),
+        |_, path| xgc_store::save_world_binary(path, &data).map_err(|err| err.to_string()),
+    )
+    .unwrap();
+    out
+}
 
 #[test]
 fn runs_cooked_world_and_scripts() {
@@ -31,14 +53,13 @@ fn runs_cooked_world_and_scripts() {
         },
     ));
     let id = world.entity(key).unwrap();
-    xgc_store::save_world(&dir.join("world.json"), &world.world_data()).unwrap();
-    let stats = xgc_player::run_cooked(&dir, 3).unwrap();
+    let cooked = package(&dir, &world, &["move.lua", "finish.lua"]);
+    let stats = xgc_player::run_cooked(&cooked, 3).unwrap();
     assert_eq!(stats.frames, 3);
     assert_eq!(stats.entities, 1);
     assert_eq!(stats.scripts, 2);
-    let reloaded = xgc_store::load_world(&dir.join("world.json")).unwrap();
     let mut expected = World::new();
-    expected.restore_world_data(&reloaded).unwrap();
+    expected.restore_world_data(&world.world_data()).unwrap();
     let target = expected.key(id).unwrap();
     let transform = expected.get_mut::<Transform>(target).unwrap();
     transform.position = [7.0, 0.0, 0.0];
@@ -67,8 +88,8 @@ fn headless_player_reports_the_frame_and_script_error() {
     world.spawn((Script {
         paths: vec!["broken.lua".into()],
     },));
-    xgc_store::save_world(&dir.join("world.json"), &world.world_data()).unwrap();
-    let result = xgc_player::run_cooked(&dir, 3);
+    let cooked = package(&dir, &world, &["broken.lua"]);
+    let result = xgc_player::run_cooked(&cooked, 3);
     std::fs::remove_dir_all(&dir).unwrap();
     let error = result.expect_err("脚本帧失败时应拒绝报告成功");
     for text in ["第 1 帧", "broken.lua", "fixture failure"] {
@@ -113,15 +134,12 @@ fn player_applies_root_motion_in_the_same_order_as_the_cli() {
             ..Animator::default()
         },
     ));
-    xgc_store::save_world(&dir.join("world.json"), &world.world_data()).unwrap();
-
-    // 宿主（`run_cooked`）跑 10 帧。
-    let stats = xgc_player::run_cooked(&dir, 10).unwrap();
+    let cooked = package(&dir, &world, &["Fox.gltf"]);
+    let stats = xgc_player::run_cooked(&cooked, 10).unwrap();
 
     // 同一份世界用「显式建表 + 每帧 apply_root_motion」跑同样帧数，应当逐位同哈希。
-    let data = xgc_store::load_world(&dir.join("world.json")).unwrap();
     let mut expected = World::new();
-    expected.restore_world_data(&data).unwrap();
+    expected.restore_world_data(&world.world_data()).unwrap();
     let root_motion = {
         let catalog = xgc_asset::scan(&dir).unwrap();
         let mut meshes = MeshCache::with_catalog(&dir, catalog);
@@ -239,7 +257,10 @@ fn selects_a_named_scene_from_the_project_manifest() {
     std::fs::create_dir_all(&cooked).unwrap();
     xgc_store::save_world(&cooked.join("world.json"), &world.world_data()).unwrap();
     let cooked_scene = xgc_player::run_cooked_scene(&cooked, 1, Some("extra")).unwrap_err();
-    assert!(cooked_scene.contains("没有场景清单"), "{cooked_scene}");
+    assert!(
+        cooked_scene.contains("缺少 cooked 游戏包清单"),
+        "{cooked_scene}"
+    );
     std::fs::remove_dir_all(&cooked).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }

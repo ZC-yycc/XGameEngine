@@ -4,6 +4,7 @@
 
 mod audio;
 mod clock;
+mod cooked;
 mod scene;
 #[cfg(feature = "window-input")]
 pub mod window;
@@ -12,6 +13,7 @@ mod window_audio;
 
 pub use audio::AUDIO_SAMPLE_RATE;
 pub use clock::FixedStepClock;
+pub use cooked::{CookedOpenError, CookedSession};
 #[cfg(feature = "window-audio")]
 pub use window_audio::WindowAudio;
 

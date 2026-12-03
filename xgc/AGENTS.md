@@ -129,7 +129,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-editor/src/app/toolbar.rs` | 顶部工具栏：保存 / 预制体 / Revert / Play、Pause、Step、Resume、Stop / 吸附 |
 | `crates/xgc-editor/src/main.rs` | `xgc-editor [世界.json]` 入口 |
 | `crates/xgc-asset/src/lib.rs` | 扫描 `.meta`、`guid://` → 路径的只读资产目录 |
-| `crates/xgc-asset/src/cook.rs` | `cook_project` / `cook_project_filtered`：按 GUID 裁剪、`.meta` / `.bin` 伴生、哈希未变跳过写入、清陈旧文件、manifest 聚合签名与校验 |
+| `crates/xgc-asset/src/cook.rs` | `cook_project` / `pack_project` 共用依赖扫描与暂存发布，保留 `.meta` 与 glTF 外链。资产烹饪在完整清单和文件内容一致时复用已有产物 |
 | `crates/xgc-migrate/src/lib.rs` | 旧 `SceneV2` RON → `WorldData`（全部旧组件类型：身份 / 名称 / 父子 / Transform / Mesh / Lod / Material / Camera / Lua / Audio / Physics / Animator / Character / UI / Particle / Rust 插件，支持目录批量） |
 | `crates/xgc-migrate/src/old_character.rs` | 旧 `Character` → `physics.character` 的输入投影：六个字段都带旧端 serde 缺省（1.8 / 0.3 / 0.35 / 45 / 0.02 / 0.3），手写旧 RON 省略字段也能迁出 |
 | `crates/xgc-migrate/src/old_scene.rs` | 旧 `SceneV2` 顶层结构 |
@@ -227,8 +227,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/assets.rs` | `MeshCache`：builtin / 相对路径 GLB / AssetCatalog `guid://` 解析 / 越界拒绝；`.mat` 材质按引用缓存，读不到退回模型材质；`root_motion_library` 建根运动轨道表（CLI / editor / player 三宿主共用） |
 | `crates/xgc-render/src/resources.rs` | `ResourceDesc` / `ResourceKind` / `ResourceUsage` / `ResourceTable` |
 | `crates/xgc-world/tests/` | world / commands / journal / query / snapshot 回归 |
-| `crates/xgc-player/src/lib.rs` | 窗口与无头共用场景加载和 GUID 目录；原生项目可按登记名或唯一文件名主干选场景，cooked 校验清单并优先读 XGCB |
-| `crates/xgc-player/src/window.rs` | eframe + wgpu 视口：原生项目读清单的输入路径，cooked 读根目录默认映射；模型与根运动共用网格缓存 |
+| `crates/xgc-host/src/cooked.rs` | `CookedSession` 校验 `cook.json`，按场景目录读经校验的 XGCB 和输入映射，共用 `ScriptedRunner` |
+| `crates/xgc-player/src/lib.rs` | 窗口与无头的原生及 cooked 入口。场景选择共用 `SceneCatalog::select` |
+| `crates/xgc-player/src/window.rs` | eframe + wgpu 视口。模型与根运动共用网格缓存，切关时清空音频队列和 TAA 历史 |
 | `crates/xgc-player/src/input.rs` | 播放器输入桥：`egui::Key` / `PointerButton` → `InputState`，每固定步重写全部动作 / 轴 |
 | `crates/xgc-player/src/main.rs` | `xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>]`：无帧数打开窗口，有帧数 headless |
 | `crates/xgc-cli/src/main.rs` | CLI 参数分派；文件预算拆分后的轻量入口 |
@@ -244,7 +245,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/src/gate_cmd.rs` | `xgc gate <世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]`：参考目录里 `trace.txt` 逐帧对表 + `frame-<N>.png|ppm` 截图分桶判定；结构性（缺省 0.5%）始终硬判，总差异（缺省 2%）只在参考带同环境 `env.json` / 显式阈值 / `--strict-total` 时硬判，否则仅诊断；`xgc gpu-env [参考目录]` 写 `env.json`；参考集在 `xgc/acceptance/`，换机器必须重生成截图；退出码 0/1/2 |
 | `crates/xgc-cli/src/world_cmd.rs` | `xgc run-world <世界.json> [帧数]` / `verify-migration <旧.ron> <世界.json>` |
 | `crates/xgc-cli/src/assets_cmd.rs` | `xgc assets <项目根>`：GUID 扫描 |
-| `crates/xgc-cli/src/cook_cmd.rs` | `xgc cook <项目根> <输出目录>` / `pack <世界.json> <项目根> <输出目录>` / `run-cooked <目录> [帧数]` |
+| `crates/xgc-cli/src/cook_cmd.rs` | `xgc cook <项目根> <输出目录>` / `pack <项目> <输出目录>` / `pack <世界.json> <项目根> <输出目录>` / `run-cooked <目录> [帧数] [--scene <场景名>]` |
 | `crates/xgc-cli/src/compare_cmd.rs` | `xgc compare-headless` / `xgc image-diff <旧图> <新图> [阈值] [report]`；PNG / PPM 逐像素差异，`report` 追加余差归因 |
 | `crates/xgc-cli/src/audio.rs` | `xgc play <wav>`：解码后推默认音频设备 |
 | `crates/xgc-cli/src/input_cmd.rs` | `xgc input <input.ron>`：校验并列出动作 / 轴 |
@@ -269,9 +270,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 - **帧首准备**：`System::prepare(&World)` 是命令结算之后、执行计划之前的**只读**阶段（按注册顺序调用，只重建派生缓存，不能改语义）；刚体表等派生状态必须在这里建，别挪进 `run`——会吃到本帧 `VelocitySystem` 的积分，整条物理轨迹多出 g·dt²。
 - **宿主阶段位置**：`Schedule::plan()` 把 `PlanStage::Host` 插在第一个 `System::runs_after_host()` 系统之前（没有这种系统才落最后）；动画系统（`animation_state` / `animation` / `animation_apply` / `animation_layers` / `skeleton_pose`）都声明 `runs_after_host`，UI 系统排在宿主之前（旧端 `update_ui()` 先于 `Update` 钩子）。不要再假设宿主阶段恒在最后。
 - **碰撞事件**：`Simulation::step_with` 每步开头清空瞬态 `World::collision_events`。普通刚体和坡面使用 Rapier 边沿，角色传感器使用角色查询。每个边沿给双方各一条有向 `CollisionEvent`，在 `update` / `fixed_update` 之后派发 `on_collision_enter/exit(ctx, other)`，命令同帧结算。碰撞事件独立于 `WorldData`、快照和 `state_hash`。运动学体每步推送位姿，静态体的几何在建体或换代时更新。
-- **项目宿主**：编辑器与播放器以 `ProjectSession` 确定项目根、场景与输入路径，视口、脚本和根运动以项目根加载 GUID 资产。窗口的原生项目输入以清单登记为准，未登记则无映射，登记文件读失败或解析失败则报错。cooked 窗口与单世界编辑器使用各自根目录下的可选 `input.ron`。播放器每次把所有动作 / 轴（包括松开后的 false / 0）送入脚本。回归见 `crates/xgc-player/src/window.rs` 和 `crates/xgc-editor/tests/editor.rs`。
-- **场景目录**：`crates/xgc-base/src/scene_catalog.rs` 定义逻辑名到规范世界路径的唯一登记，独立保存入口、文件与零基构建顺序。原生 `project.xgc` 第 3 版使用此目录，旧清单从离线 `migrate` 升级。编辑器与 Agent 继续使用世界路径读写登记场景，读取和体检共用 Store 的根内校验。
-- **播放器场景选择**：项目目录和 `project.xgc` 均支持 `--scene`。按完整世界路径、逻辑场景路径、唯一文件名主干的顺序解析（`character` → `scenes/character.json`）。多个同名主干必须写完整路径。cooked 目录传 `--scene` 返回错误。回归见 `crates/xgc-player/tests/player.rs`。
+- **项目宿主**：原生编辑器和播放器由 `ProjectSession` 读取项目清单及登记输入。cooked 播放器由 `CookedSession` 读取并校验清单登记的输入。单世界编辑器可读世界同目录的 `input.ron`。宿主从各自的项目或包根解析 GUID，把动作和轴的完整状态（包括松开后的 false / 0）送入脚本。登记的输入文件读失败或解析失败时报告错误。
+- **场景目录**：`crates/xgc-base/src/scene_catalog.rs` 定义逻辑名到规范世界路径的唯一登记，独立保存入口、文件与零基构建顺序。原生 `project.xgc` 第 3 版和游戏包 `cook.json` 第 3 版共用此目录。旧项目清单用离线 `migrate` 升级，旧包需要重建。编辑器与 Agent 使用世界路径读写登记场景，读取和体检共用 Store 的根内校验。
+- **播放器场景选择**：原生项目和 cooked 游戏包均支持 `--scene`，按当前清单的完整世界路径、逻辑场景路径、唯一文件名主干依次解析。存在同名主干时使用完整路径。游戏包的世界统一写为 `Worlds/` 下的 XGCB，启动及切关按已校验的清单读取。回归见 `crates/xgc-cli/tests/cooked_scene_flow.rs`。
 - **MCP 适配器**：`xgc mcp` 只做 `initialize` / `tools/list` / `tools/call` 封装，工具名 = `xgc.agent/1` 方法名把 `.` 换成 `_`，参数与结果原样透传；**不要在这里复制查询 / 编辑逻辑**。工具执行失败放 `isError`，未知工具 -32602，未知方法 / 坏 JSON 走 JSON-RPC 错误码；通知（无 id）不回应。回归 `crates/xgc-agent/tests/mcp.rs`。
 - **动画事件**：`Animator.events` 是作者数据（`time` 秒数和 `name` 组成结构，Inspector 和 Agent 用同一条 `events[0].time` 路径读写）；`AnimatorSystem` 推进时钟后按 `crossed_events` 跨帧判定并写瞬态 `World::animation_events`（**不进 `WorldData` / 快照 / `state_hash`**），本系统开头清空上一步；脚本宿主在动画系统**之前**，所以 `on_anim_event(ctx, name)` 比旧端晚一个固定步收到（别把动画挪到宿主前，会打乱状态机时序）。循环剪辑只在真的跨圈时触发；`started`（首帧）额外派发零时刻事件。新增作者数据字段一律走 `Component::state_fields()` 排除，别只加进 `fields()` 让老场景哈希漂移（`Animator.events` 就是这么做的，回归 `crates/xgc-world/tests/hash.rs`）。
 - **glTF 动画**：剪辑挂 `Mesh.animations`（模型内部节点层级），`animated_pose::resolve` 按 `Animator.clip` / `time` 采样成 pose 喂蒙皮路径，不为迁移世界伪造骨骼实体；旧状态机迁移成 `animation.state`（sim / migrate 共用 `StateMachine`；`AnimationStateSystem` 支持 `AtLeast` / `Below` + 迟滞、时长缺省 `fade_time`）。`additive`（参考 = 叠加剪辑第 0 帧、权重 0 逐位等于基础）、`layers`（`animation.layers` 结构化层栈；mask 沿 parent 链匹配节点名；基础 + crossfade + additive 之后叠 Override / Additive）、渲染侧交叉淡入（`Animator.blend_from*` 定格旧剪辑时钟 + `glb/crossfade.rs` 局部 TRS 按 alpha 混合）、`root_motion` 均已迁移；宿主阶段夹在固定步与动画之间（脚本当帧参数当帧生效）；渲染侧在 crossfade 后 additive 前剥离根轴；CLI / editor / player 三宿主均已接根运动。细节 / 逐刀数字见 STATUS / CUTOVER。

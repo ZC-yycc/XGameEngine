@@ -6,13 +6,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use xgc_asset::{
-    resolve_read_path, AssetCatalog, CookRuntime, PackTarget, PrefabDependencies, SearchPaths,
+    cooked_world_path, resolve_read_path, AssetCatalog, CookRuntime, PackTarget,
+    PrefabDependencies, SearchPaths,
 };
 use xgc_base::path::normalize_project_relative;
-use xgc_store::{load_world, load_world_binary, resolve_prefab, save_world, save_world_binary};
+use xgc_base::scene_catalog::SceneCatalog;
+use xgc_host::{CookedOpenError, CookedSession};
+use xgc_reflect::{AssetKind, Registry};
+use xgc_store::{load_world, load_world_binary, resolve_prefab, save_world_binary, ProjectSession};
 use xgc_world::{builtin_registry, World, WorldData};
 
-use crate::runtime_cmd::{load_native_runtime, runner_with_runtime};
+use crate::runtime_cmd::{load_native_runtime, native_runtime, read_native_manifest};
 
 fn cook_runtime(root: &Path) -> Result<CookRuntime, String> {
     Ok(load_native_runtime(root)?.unwrap_or_else(|| CookRuntime::standalone(root)))
@@ -39,7 +43,15 @@ pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
         Path::new(out),
         runtime,
         |root, catalog, path| {
-            read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefab_bytes)
+            read_prefab_dependencies(
+                root,
+                catalog,
+                path,
+                &search,
+                &registry,
+                &mut prefab_bytes,
+                false,
+            )
         },
     ) {
         Ok(manifest) => {
@@ -59,128 +71,288 @@ pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
     }
 }
 
-/// `xgc pack <世界.json> <项目根> <输出目录>`：烹饪资产 + 写 cooked world。
-pub fn pack(world_path: Option<&str>, root: Option<&str>, out: Option<&str>) -> ExitCode {
-    let (Some(world_path), Some(root), Some(out)) = (world_path, root, out) else {
-        eprintln!("用法：xgc pack <世界.json> <项目根> <输出目录>");
-        return ExitCode::from(2);
+/// 两参数发布已登记的整个项目。三个参数仍可发布指定的独立世界。
+pub fn pack(args: impl Iterator<Item = String>) -> ExitCode {
+    let args: Vec<_> = args.collect();
+    let result = match args.as_slice() {
+        [project, out] => pack_native(Path::new(project), Path::new(out)),
+        [world, root, out] => pack_world(Path::new(world), Path::new(root), Path::new(out)),
+        _ => Err((
+            2,
+            "用法：xgc pack <项目根或 project.xgc> <输出目录>，或 xgc pack <世界.json> <项目根> <输出目录>".into(),
+        )),
     };
-    let root = Path::new(root);
-    let world_path = Path::new(world_path);
-    // 先执行恢复，读取入参的错误仍保留原来的退出码和优先级。
-    let target = PackTarget::prepare(root, world_path, Path::new(out));
-    let data = match load_world(world_path) {
-        Ok(data) => data,
-        Err(err) => {
-            eprintln!("读取世界失败：{err}");
-            return ExitCode::from(2);
-        }
-    };
-    let runtime = match cook_runtime(root) {
-        Ok(runtime) => runtime,
-        Err(err) => {
+    command_result(result)
+}
+
+type CommandResult = Result<(), (u8, String)>;
+
+fn command_result(result: CommandResult) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((code, err)) => {
             eprintln!("{err}");
-            return ExitCode::from(2);
+            ExitCode::from(code)
         }
-    };
-    let target = match target {
-        Ok(target) => target,
-        Err(err) => {
-            eprintln!("烹饪失败：{err}");
-            return ExitCode::from(1);
+    }
+}
+
+fn pack_native(path: &Path, out: &Path) -> CommandResult {
+    let session = ProjectSession::open(path).map_err(|err| (2, format!("读取项目失败：{err}")))?;
+    let manifest = session.manifest();
+    let catalog = &manifest.scene_catalog;
+    let paths = catalog
+        .files
+        .iter()
+        .map(|file| session.scene_path(&file.world))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| (2, err.to_string()))?;
+    let inputs: Vec<_> = std::iter::once(session.manifest_path())
+        .chain(paths.iter().map(PathBuf::as_path))
+        .collect();
+    let target = PackTarget::prepare(session.root(), &inputs, out);
+
+    let mut worlds = BTreeMap::new();
+    let mut seen_ids = BTreeMap::new();
+    for file in &catalog.files {
+        let data = session
+            .load_scene(&file.world)
+            .map_err(|err| (2, format!("读取世界 {} 失败：{err}", file.world)))?;
+        check_project_watermark(&file.world, &data, manifest.next_entity_id)
+            .map_err(|err| (2, err))?;
+        for entity in &data.entities {
+            if let Some(first) = seen_ids.insert(entity.id, &file.world) {
+                return Err((
+                    2,
+                    format!("{}：实体 ID {} 已出现在 {first}", file.world, entity.id),
+                ));
+            }
         }
+        worlds.insert(file.scene.clone(), data);
+    }
+    publish_pack(
+        target,
+        out,
+        PackInput {
+            runtime: native_runtime(manifest),
+            catalog: catalog.clone(),
+            next_entity_id: manifest.next_entity_id,
+            worlds,
+            require_dependencies: true,
+        },
+    )
+}
+
+fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
+    // 先恢复上个包，即使本次输入不存在或无法读出。
+    let target = PackTarget::prepare(root, &[world_path], out);
+    let data = load_world(world_path).map_err(|err| (2, format!("读取世界失败：{err}")))?;
+    let manifest_path = root.join("project.xgc");
+    let project = read_native_manifest(&manifest_path).map_err(|err| (2, err))?;
+    let runtime = project
+        .as_ref()
+        .map_or_else(|| CookRuntime::standalone(root), native_runtime);
+    let registered = project
+        .map(|manifest| ProjectSession::from_manifest(&manifest_path, manifest))
+        .transpose()
+        .map_err(|err| (2, err.to_string()))?;
+    let file = registered
+        .as_ref()
+        .map(|session| session.scene_file_at(world_path))
+        .transpose()
+        .map_err(|err| (2, err.to_string()))?
+        .flatten();
+    let (catalog, next_entity_id) = if let (Some(session), Some(file)) = (&registered, file) {
+        let manifest = session.manifest();
+        let source = &manifest.scene_catalog;
+        let next = manifest.next_entity_id;
+        check_project_watermark(&file.world, &data, next).map_err(|err| (2, err))?;
+        let entry = if file.world == session.entry_scene() {
+            source.entry_scene.clone()
+        } else {
+            file.scene.clone()
+        };
+        let build_order = source
+            .build_order
+            .iter()
+            .filter(|raw| source.find_scene(raw).ok().flatten() == Some(file))
+            .cloned()
+            .collect();
+        (
+            SceneCatalog {
+                entry_scene: entry,
+                build_order,
+                files: vec![file.clone()],
+            },
+            next,
+        )
+    } else {
+        let name = world_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| (2, "世界文件需要 UTF-8 文件名".into()))?;
+        let name = normalize_project_relative(name).map_err(|err| (2, err.to_string()))?;
+        let next = data
+            .entities
+            .iter()
+            .filter_map(|entity| entity.id.raw().checked_add(1))
+            .fold(data.next_id.max(1), u64::max);
+        (SceneCatalog::from_world_paths(&name, [&name]), next)
     };
+    let scene = catalog.files[0].scene.clone();
+    publish_pack(
+        target,
+        out,
+        PackInput {
+            runtime,
+            catalog,
+            next_entity_id,
+            worlds: BTreeMap::from([(scene, data)]),
+            require_dependencies: false,
+        },
+    )
+}
+
+fn check_project_watermark(world: &str, data: &WorldData, next: u64) -> Result<(), String> {
+    if data.next_id > next {
+        return Err(format!(
+            "{world}：文件 ID 水位 {} 超出项目 next_entity_id {next}",
+            data.next_id
+        ));
+    }
+    if let Some(entity) = data.entities.iter().find(|entity| entity.id.raw() >= next) {
+        return Err(format!(
+            "{world}：实体 ID {} 未低于项目 next_entity_id {next}",
+            entity.id
+        ));
+    }
+    Ok(())
+}
+
+struct PackInput {
+    runtime: CookRuntime,
+    catalog: SceneCatalog,
+    next_entity_id: u64,
+    worlds: BTreeMap<String, WorldData>,
+    require_dependencies: bool,
+}
+
+fn publish_pack(target: Result<PackTarget, String>, out: &Path, input: PackInput) -> CommandResult {
+    let failed = |err| (1, format!("烹饪失败：{err}"));
+    let target = target.map_err(failed)?;
+    let PackInput {
+        runtime,
+        mut catalog,
+        next_entity_id,
+        worlds,
+        require_dependencies,
+    } = input;
+    for file in &mut catalog.files {
+        file.world = cooked_world_path(&file.world).map_err(failed)?;
+    }
+    let count = catalog.files.len();
     let search = SearchPaths::new(&runtime.search_paths);
     let registry = builtin_registry();
     let mut prefab_bytes = BTreeMap::new();
-    let (manifest, warning) = match xgc_asset::pack_project(
+    let (manifest, warning) = xgc_asset::pack_project(
         &target,
         runtime,
-        |root, catalog| referenced_paths(root, &data, catalog, &search, &registry),
-        |root, catalog, path| {
-            read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefab_bytes)
+        next_entity_id,
+        catalog,
+        |root, catalog| {
+            let mut paths = BTreeSet::new();
+            for (scene, data) in &worlds {
+                paths.extend(
+                    referenced_paths(
+                        root,
+                        data,
+                        catalog,
+                        &search,
+                        &registry,
+                        require_dependencies,
+                    )
+                    .map_err(|err| format!("场景 {scene}：{err}"))?,
+                );
+            }
+            Ok(paths)
         },
-        |package| write_and_check_worlds(package, &data),
-    ) {
-        Ok(result) => result,
-        Err(err) => {
-            eprintln!("烹饪失败：{err}");
-            return ExitCode::from(1);
-        }
-    };
+        |root, catalog, path| {
+            read_prefab_dependencies(
+                root,
+                catalog,
+                path,
+                &search,
+                &registry,
+                &mut prefab_bytes,
+                require_dependencies,
+            )
+        },
+        |file, path| {
+            write_and_check_world(path, &worlds[&file.scene])
+                .map_err(|err| format!("场景 {}：{err}", file.scene))
+        },
+    )
+    .map_err(failed)?;
     if let Some(warning) = warning {
         eprintln!("{warning}");
     }
     println!(
-        "pack: {} 个文件（含 world.json） -> {}",
+        "pack: {} 个文件（含 {count} 个 XGCB 世界） -> {}",
         manifest.files.len(),
-        out
+        out.display()
     );
-    ExitCode::SUCCESS
+    Ok(())
 }
 
-fn write_and_check_worlds(package: &Path, data: &WorldData) -> Result<(), String> {
-    let json = package.join("world.json");
-    let binary = package.join("world.xgcb");
-    save_world(&json, data).map_err(|err| format!("写入 cooked world 失败：{err}"))?;
-    save_world_binary(&binary, data)
-        .map_err(|err| format!("写入二进制 cooked world 失败：{err}"))?;
-    let text_copy = load_world(&json).map_err(|err| format!("校验 cooked world 失败：{err}"))?;
-    let binary_copy =
-        load_world_binary(&binary).map_err(|err| format!("校验二进制 cooked world 失败：{err}"))?;
-    if text_copy != binary_copy {
-        return Err("cooked JSON 与二进制世界内容不同".into());
+fn write_and_check_world(path: &Path, data: &WorldData) -> Result<(), String> {
+    save_world_binary(path, data).map_err(|err| format!("写入二进制 cooked world 失败：{err}"))?;
+    let binary =
+        load_world_binary(path).map_err(|err| format!("校验二进制 cooked world 失败：{err}"))?;
+    if &binary != data {
+        return Err("源场景与二进制世界内容不同".into());
     }
     World::new()
-        .restore_world_data(&binary_copy)
+        .restore_world_data(&binary)
         .map_err(|err| format!("恢复 cooked world 失败：{err}"))
 }
 
-/// `xgc run-cooked <输出目录> [帧]`：从 cooked 目录加载世界并跑脚本。
-pub fn run_cooked(dir: Option<&str>, frames: Option<&str>) -> ExitCode {
-    let Some(dir) = dir else {
-        eprintln!("用法：xgc run-cooked <输出目录> [帧数]");
-        return ExitCode::from(2);
+pub fn run_cooked(mut args: impl Iterator<Item = String>) -> ExitCode {
+    let Some(dir) = args.next() else {
+        return command_result(Err((
+            2,
+            "用法：xgc run-cooked <输出目录> [帧数] [--scene 场景]".into(),
+        )));
     };
-    let dir = Path::new(dir);
-    let runtime = match xgc_asset::verify_manifest(dir) {
-        Ok(manifest) => manifest.map_or_else(CookRuntime::default, |manifest| manifest.runtime),
-        Err(differences) => {
-            for line in &differences {
-                eprintln!("{line}");
-            }
-            return ExitCode::from(1);
+    command_result(run_package(Path::new(&dir), args))
+}
+
+fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandResult {
+    let session = CookedSession::open(dir).map_err(|err| match err {
+        CookedOpenError::Verification(differences) => (1, differences.join("\n")),
+        err => (2, err.to_string()),
+    })?;
+    let mut frames = None;
+    let mut scene = None;
+    while let Some(arg) = args.next() {
+        if arg == "--scene" && scene.is_none() {
+            scene = Some(args.next().ok_or_else(|| (2, "--scene 缺少场景".into()))?);
+        } else if frames.is_none() {
+            frames = Some(arg.parse::<u64>().map_err(|_| (2, "帧数不是整数".into()))?);
+        } else {
+            return Err((2, format!("无法识别的 run-cooked 参数：{arg}")));
         }
-    };
-    let frames: u64 = match frames.map(str::parse::<u64>).transpose() {
-        Ok(frames) => frames.unwrap_or(60),
-        Err(_) => {
-            eprintln!("帧数不是整数");
-            return ExitCode::from(2);
-        }
-    };
-    let data = match if dir.join("world.xgcb").exists() {
-        xgc_store::load_world_binary(&dir.join("world.xgcb"))
-    } else {
-        load_world(&dir.join("world.json"))
-    } {
-        Ok(data) => data,
-        Err(err) => {
-            eprintln!("读取 cooked world 失败：{err}");
-            return ExitCode::from(2);
-        }
-    };
-    let mut world = World::new();
-    if let Err(err) = world.restore_world_data(&data) {
-        eprintln!("恢复世界失败：{err}");
-        return ExitCode::from(2);
     }
-    let mut runner = runner_with_runtime(world, dir, &runtime);
+    let frames = frames.unwrap_or(60);
+    let (data, scene) = session
+        .load_start(scene.as_deref())
+        .map_err(|err| (2, err))?;
+    let mut world = World::new();
+    world
+        .restore_world_data(&data)
+        .map_err(|err| (2, format!("恢复世界失败：{err}")))?;
+    let (mut runner, _) = session.runner(world, scene);
     for _ in 0..frames {
-        if let Err(err) = runner.step() {
-            eprintln!("{err}");
-            return ExitCode::from(2);
-        }
+        runner.step().map_err(|err| (2, err))?;
     }
     let world = runner.world();
     println!(
@@ -189,7 +361,7 @@ pub fn run_cooked(dir: Option<&str>, frames: Option<&str>) -> ExitCode {
         runner.script_count(),
         world.state_hash()
     );
-    ExitCode::SUCCESS
+    Ok(())
 }
 
 fn read_prefab_dependencies(
@@ -197,8 +369,9 @@ fn read_prefab_dependencies(
     catalog: &AssetCatalog,
     path: &Path,
     search: &SearchPaths,
-    registry: &xgc_reflect::Registry,
+    registry: &Registry,
     prefab_bytes: &mut BTreeMap<PathBuf, Vec<u8>>,
+    require_dependencies: bool,
 ) -> Result<PrefabDependencies, String> {
     let prefab = resolve_prefab(
         root,
@@ -218,7 +391,15 @@ fn read_prefab_dependencies(
         let relative = path.strip_prefix(root).unwrap_or(path);
         format!("读取预制体 {} 失败：{err}", relative.display())
     })?;
-    let mut paths = referenced_paths(root, &prefab.world, catalog, search, registry);
+    let mut paths = referenced_paths(
+        root,
+        &prefab.world,
+        catalog,
+        search,
+        registry,
+        require_dependencies,
+    )
+    .map_err(|err| format!("预制体 {}：{err}", path.display()))?;
     let mut layers = prefab.layers.into_iter();
     let bytes = layers.next().expect("解析结果包含目标预制体").bytes;
     for layer in layers {
@@ -234,28 +415,55 @@ fn referenced_paths(
     data: &WorldData,
     catalog: &AssetCatalog,
     search: &SearchPaths,
-    registry: &xgc_reflect::Registry,
-) -> BTreeSet<String> {
+    registry: &Registry,
+    require_dependencies: bool,
+) -> Result<BTreeSet<String>, String> {
     let mut keep = BTreeSet::new();
     let direct = SearchPaths::default();
-    for component in data.entities.iter().flat_map(|entity| &entity.components) {
-        if let Some(schema) = registry.get(component.component) {
-            schema.visit_asset_references(&component.fields, |kind, _, reference| {
+    for entity in &data.entities {
+        for component in &entity.components {
+            let Some(schema) = registry.get(component.component) else {
+                continue;
+            };
+            let mut failure = None;
+            schema.visit_asset_references(&component.fields, |kind, field, reference| {
+                if failure.is_some()
+                    || reference.is_empty()
+                    || (kind == AssetKind::Model
+                        && reference.starts_with("builtin://")
+                        && xgc_render::builtin_mesh(reference).is_some())
+                {
+                    return;
+                }
                 let search = if kind.uses_search_paths() {
                     search
                 } else {
                     &direct
                 };
-                let Ok(path) = resolve_read_path(root, reference, search, Some(catalog)) else {
-                    return;
-                };
-                if let Some(relative) = project_relative(root, &path) {
-                    keep.insert(relative);
+                let path = resolve_read_path(root, reference, search, Some(catalog))
+                    .map_err(|err| err.to_string())
+                    .and_then(|path| {
+                        project_relative(root, &path).ok_or_else(|| "不是可组包的项目路径".into())
+                    });
+                match path {
+                    Ok(relative) => {
+                        keep.insert(relative);
+                    }
+                    Err(err) if require_dependencies => {
+                        failure = Some(format!(
+                            "实体 {} {}.{field} {reference}：{err}",
+                            entity.id, schema.name
+                        ));
+                    }
+                    Err(_) => {}
                 }
             });
+            if let Some(err) = failure {
+                return Err(err);
+            }
         }
     }
-    keep
+    Ok(keep)
 }
 
 fn project_relative(root: &Path, path: &Path) -> Option<String> {

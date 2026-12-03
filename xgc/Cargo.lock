@@ -3357,6 +3357,7 @@ dependencies = [
  "xgc-render",
  "xgc-script",
  "xgc-sim",
+ "xgc-store",
  "xgc-world",
 ]
 

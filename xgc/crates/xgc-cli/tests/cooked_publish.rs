@@ -22,14 +22,14 @@ fn a_failed_repack_keeps_the_previous_package_runnable() {
     let before = success(cooked_run(&cooked));
     let bytes = package_bytes(&cooked);
 
-    // 先复制已更新的脚本，再遇到和二进制世界产物冲突的目录。
+    // 新资产会占用世界输出目录，旧包必须保持可运行。
     fs::write(source.join("Scripts/a.lua"), first_script(2)).unwrap();
-    fs::create_dir(source.join("world.xgcb")).unwrap();
-    fs::write(source.join("world.xgcb/b.lua"), first_script(3)).unwrap();
-    save_scene(&scene, &["Scripts/a.lua", "world.xgcb/b.lua"]);
+    fs::create_dir(source.join("Worlds")).unwrap();
+    fs::write(source.join("Worlds/b.lua"), first_script(3)).unwrap();
+    save_scene(&scene, &["Scripts/a.lua", "Worlds/b.lua"]);
     let failed = fixture.pack(&cooked);
     assert_eq!(failed.status.code(), Some(1), "{failed:?}");
-    assert!(String::from_utf8_lossy(&failed.stderr).contains("写入二进制 cooked world 失败"));
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("Worlds/b.lua"));
     assert_eq!(success(cooked_run(&cooked)), before);
     assert_eq!(package_bytes(&cooked), bytes);
 }
@@ -42,7 +42,10 @@ fn repeats_publish_and_serializes_concurrent_releases() {
     fixture.set_source(1);
     assert_eq!(
         success(fixture.pack(&cooked)).trim_end(),
-        format!("pack: 3 个文件（含 world.json） -> {}", cooked.display())
+        format!(
+            "pack: 2 个文件（含 1 个 XGCB 世界） -> {}",
+            cooked.display()
+        )
     );
     let bytes = package_bytes(&cooked);
     let before = success(cooked_run(&cooked));
@@ -427,7 +430,7 @@ fn save_scene(path: &Path, scripts: &[&str]) {
 }
 
 fn package_bytes(path: &Path) -> Vec<Vec<u8>> {
-    ["cook.json", "world.json", "world.xgcb", "Scripts/a.lua"]
+    ["cook.json", "Worlds/scene.xgcb", "Scripts/a.lua"]
         .map(|name| fs::read(path.join(name)).unwrap())
         .into()
 }

@@ -11,7 +11,7 @@ use xgc_world::World;
 use crate::world_cmd::{load_world_state, parse_frames};
 
 /// 单世界可以没有清单，存在清单时把读盘和格式错误交还给调用方。
-fn read_native_manifest(path: &Path) -> Result<Option<ProjectManifest>, String> {
+pub(crate) fn read_native_manifest(path: &Path) -> Result<Option<ProjectManifest>, String> {
     match load_project(path) {
         Ok(manifest) => Ok(Some(manifest)),
         Err(StoreError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -19,7 +19,7 @@ fn read_native_manifest(path: &Path) -> Result<Option<ProjectManifest>, String> 
     }
 }
 
-fn native_runtime(manifest: &ProjectManifest) -> CookRuntime {
+pub(crate) fn native_runtime(manifest: &ProjectManifest) -> CookRuntime {
     CookRuntime {
         search_paths: manifest.search_paths.clone(),
         input: manifest.input.clone(),
@@ -88,11 +88,7 @@ pub(crate) fn scripted_runner(
     Ok(runner)
 }
 
-pub(crate) fn runner_with_runtime(
-    mut world: World,
-    root: &Path,
-    runtime: &CookRuntime,
-) -> ScriptedRunner {
+fn runner_with_runtime(mut world: World, root: &Path, runtime: &CookRuntime) -> ScriptedRunner {
     world.set_collision_layers(&runtime.layers);
     let assets = asset_paths(Some(root), &runtime.search_paths);
     ScriptedRunner::with_assets(world, assets).0

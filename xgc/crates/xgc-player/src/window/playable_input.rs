@@ -434,13 +434,18 @@ fn fixture(var: &str) -> PathBuf {
 
 fn check_fixtures(native: &Path, cooked: &Path) {
     let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    for path in [
-        native.join("project.xgc"),
-        cooked.join("cook.json"),
-        cooked.join("world.xgcb"),
-    ] {
-        assert!(path.is_file(), "[FIXTURE] 缺少 {}", path.display());
-    }
+    assert!(
+        native.join("project.xgc").is_file(),
+        "[FIXTURE] 缺少原生项目清单"
+    );
+    let manifest = xgc_asset::verify_manifest(cooked).unwrap().unwrap();
+    let xgc_asset::CookContent::Playable { scene_catalog, .. } = manifest.content else {
+        panic!("[FIXTURE] 角色测试需要可运行的游戏包");
+    };
+    assert_eq!(
+        scene_catalog.select(None).unwrap().0.scene,
+        "Scenes/character.ron"
+    );
     for name in [
         "input.ron",
         "Scripts/Character/player.lua",

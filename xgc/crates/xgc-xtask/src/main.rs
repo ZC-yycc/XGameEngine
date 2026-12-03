@@ -163,6 +163,7 @@ fn deps(root: &Path) -> Result<(), String> {
                 "xgc-render",
                 "xgc-script",
                 "xgc-sim",
+                "xgc-store",
                 "xgc-world",
             ],
         ),

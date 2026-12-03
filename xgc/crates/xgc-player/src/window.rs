@@ -345,9 +345,11 @@ mod tests {
         };
         let cooked = root.join("cooked");
         let pack = |manifest: &ProjectManifest| {
-            xgc_asset::cook_project_with_runtime(
-                &root,
-                &cooked,
+            let target = xgc_asset::PackTarget::prepare(&root, &[&manifest_path], &cooked).unwrap();
+            let mut catalog = manifest.scene_catalog.clone();
+            catalog.files[0].world = xgc_asset::cooked_world_path("scene.json").unwrap();
+            xgc_asset::pack_project(
+                &target,
                 xgc_asset::CookRuntime {
                     search_paths: manifest.search_paths.clone(),
                     input: manifest.input.clone(),
@@ -355,10 +357,16 @@ mod tests {
                     quality: manifest.quality,
                     layers: manifest.layers.clone(),
                 },
-                None,
+                manifest.next_entity_id,
+                catalog,
+                |_, _| Ok(["move.lua".into()].into()),
+                |_, _, _| panic!("夹具不引用预制体"),
+                |_, path| {
+                    xgc_store::save_world_binary(path, &world.world_data())
+                        .map_err(|err| err.to_string())
+                },
             )
             .unwrap();
-            save_world(&cooked.join("world.json"), &world.world_data()).unwrap();
         };
         save_project(&manifest_path, &manifest).unwrap();
         assert_eq!(play_one_frame(&root), 2.0);

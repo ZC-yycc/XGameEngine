@@ -10,8 +10,8 @@ mod read_path;
 
 pub use cook::{
     cook_project, cook_project_filtered, cook_project_with_prefab_dependencies,
-    cook_project_with_runtime, pack_project, verify_manifest, CookManifest, CookRuntime,
-    CookedFile, PackTarget, PrefabDependencies,
+    cook_project_with_runtime, cooked_world_path, pack_project, verify_manifest, CookContent,
+    CookManifest, CookRuntime, CookedFile, PackTarget, PrefabDependencies,
 };
 pub use read_path::{resolve_read_path, AssetPaths, ReadPathError, SearchPaths};
 

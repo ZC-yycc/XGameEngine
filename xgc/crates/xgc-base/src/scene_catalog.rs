@@ -1,6 +1,7 @@
 //! 原生项目和游戏包共用的场景登记。入口、可加载文件和关卡顺序各有自己的含义。
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -58,6 +59,44 @@ impl SceneCatalog {
     /// 编辑、保存和命令行场景选择以已规范化的世界路径定位同一份登记。
     pub fn find_world(&self, world: &str) -> Option<&SceneFile> {
         self.files.iter().find(|file| file.world == world)
+    }
+
+    /// 两类宿主共用选关顺序。默认入口向 Lua 保留清单原文。
+    pub fn select(&self, requested: Option<&str>) -> Result<(&SceneFile, &str), String> {
+        let Some(requested) = requested else {
+            let scene = self.entry_scene.as_str();
+            let file = self
+                .find_scene(scene)
+                .map_err(|err| err.to_string())?
+                .ok_or_else(|| format!("entry_scene 没有登记：{scene}"))?;
+            return Ok((file, scene));
+        };
+        if let Some(file) = self
+            .find_world(requested)
+            .or_else(|| self.find_scene(requested).ok().flatten())
+        {
+            return Ok((file, &file.scene));
+        }
+        let mut matches = self.files.iter().filter(|file| {
+            Path::new(&file.world)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .is_some_and(|stem| stem == requested)
+        });
+        match (matches.next(), matches.next()) {
+            (Some(file), None) => Ok((file, &file.scene)),
+            (Some(_), Some(_)) => Err(format!(
+                "场景名 {requested} 匹配到多个文件，请写清单里的完整路径"
+            )),
+            _ => Err(format!(
+                "项目清单里没有场景 {requested}；已登记：{}",
+                self.files
+                    .iter()
+                    .map(|file| file.world.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {
