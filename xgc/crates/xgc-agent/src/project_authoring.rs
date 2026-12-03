@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
+use xgc_base::scene_catalog::SceneFile;
 use xgc_store::{load_world, save_snapshot, ProjectSession};
 use xgc_world::{Command, Plan};
 
@@ -13,6 +14,21 @@ pub(super) struct ProjectScene {
     scene: String,
     path: PathBuf,
     bytes: Vec<u8>,
+}
+
+impl ProjectScene {
+    pub(super) fn preview_scene<'a>(
+        &self,
+        project: &'a ProjectSession,
+    ) -> Result<Option<&'a SceneFile>, String> {
+        if !self.session.matches_manifest_path(project.manifest_path()) {
+            return Ok(None);
+        }
+        project
+            .scene_file_at(&self.path)
+            .map(|file| file.filter(|file| file.world == self.scene))
+            .map_err(|err| err.to_string())
+    }
 }
 
 impl Agent {

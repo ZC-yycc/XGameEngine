@@ -286,6 +286,8 @@ HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归
 
 传入 `record: true` 可取得 `trace_id`。`sim.replay` 与 MCP 的 `sim_replay` 从该记录的世界和固定步长重跑，项目资产按回放时的文件重新读取。每条连接保留最近一次成功记录。回放在首个哈希分歧处停止，返回帧号、期望和实测哈希以及有变化的采样字段。实际 MCP 进程回归把一段已跑过的 Lua 改为从第 2 帧起偏移位置，回放报告该帧的 X 坐标由 2 变为 11。第 3 帧故意抛错，回放到第 2 帧已结束。编辑快照逐字段一致，JSON-RPC 回归另验证编辑世界继续修改后仍能重放已记录的起点。[MCP 进程回归](crates/xgc-cli/tests/mcp_sim_run.rs) · [记录生命周期回归](crates/xgc-agent/tests/sim_run.rs)
 
+当显式项目与编辑世界的登记来源指向同一规范清单时，预览共用固定步切关。记录保存起始场景身份和临时 ID 分配的初始水位。MCP 进程从 A 切到 B、C，逐步哈希与原生 CLI 对表。更换编辑场景后仍能复验原记录。改动 B 的磁盘数据后，回放报告第一处差异发生在第 1 步，X 坐标由 20 变为 26。预览和回放期间项目文件、编辑快照和事务状态保持原样。[登记场景回归](crates/xgc-cli/tests/mcp_sim_run/project_scenes.rs)
+
 `world.explain` 与 MCP 的 `world_explain` 共用渲染器的模型抽取判据。给定相机实体或眼点时返回选中的模型，或报告缺少组件、全局变换、模型引用以及超出有限 LOD 距离等排除原因。结果覆盖资产加载前的抽取阶段。[诊断回归](crates/xgc-agent/tests/explain.rs)
 
 `world.explain` 可加 `physics_with` 指定另一实体。Rapier 按当前场景快照的真实建体规则生成两具碰撞体，返回形状是否相交、刚体类型与传感器标志，包括有父节点的 Auto 形状。MCP 回归中只切换平台的传感器标志，球在第 60 步的高度分别为 −2.050436 m 和 2.998722 m，与解释中的穿过和阻挡一致。解释针对快照初始几何，后续位姿与求解结果可用 `sim.run` 复验。[物理诊断进程回归](crates/xgc-cli/tests/mcp_explain_physics.rs)

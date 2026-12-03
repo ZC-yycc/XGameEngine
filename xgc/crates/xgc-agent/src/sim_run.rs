@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
-use xgc_base::EntityId;
+use xgc_base::{scene_catalog::SceneFile, EntityId};
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_sim::Simulation;
 use xgc_store::ProjectSession;
@@ -21,9 +21,36 @@ pub(super) struct RecordedPreview {
     id: String,
     initial: WorldData,
     dt: Option<f32>,
-    project: Option<PathBuf>,
+    project: Option<RecordedProject>,
     hashes: Vec<u64>,
     watch: Vec<Watch>,
+}
+
+struct RecordedProject {
+    manifest: PathBuf,
+    scene: Option<SceneStart>,
+}
+
+struct SceneStart {
+    file: SceneFile,
+    current: String,
+    next_entity_id: u64,
+}
+
+impl SceneStart {
+    fn new(project: &ProjectSession, file: &SceneFile) -> Self {
+        let manifest = project.manifest();
+        let current = if file.world == project.entry_scene() {
+            manifest.scene_catalog.entry_scene.clone()
+        } else {
+            file.scene.clone()
+        };
+        Self {
+            file: file.clone(),
+            current,
+            next_entity_id: manifest.next_entity_id,
+        }
+    }
 }
 
 pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
@@ -52,7 +79,18 @@ pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
     let samples = frames as usize + 1;
     let mut watch = parse_watch(agent, params.get("watch"), samples)?;
     let initial = agent.world().world_data();
-    let mut preview = Preview::new(&initial, dt, project)?;
+    let project = project.map(open_project).transpose()?;
+    let scene = match (&project, &agent.project_scene) {
+        (Some(project), Some(binding)) => binding
+            .preview_scene(project)?
+            .map(|file| SceneStart::new(project, file)),
+        _ => None,
+    };
+    let recorded_manifest = project
+        .as_ref()
+        .filter(|_| record)
+        .map(|project| project.manifest_path().to_path_buf());
+    let mut preview = Preview::new(&initial, dt, project, scene.as_ref())?;
     let mut hashes = Vec::with_capacity(samples);
     for frame in 0..=frames {
         hashes.push(preview.frame_hash(frame)?);
@@ -79,7 +117,7 @@ pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
             id,
             initial,
             dt,
-            project: project.map(Path::to_path_buf),
+            project: recorded_manifest.map(|manifest| RecordedProject { manifest, scene }),
             hashes,
             watch,
         });
@@ -97,7 +135,25 @@ pub(super) fn replay(agent: &Agent, params: &Json) -> Result<Json, String> {
         .as_ref()
         .filter(|trace| trace.id == id)
         .ok_or_else(|| format!("当前连接找不到记录 {id}"))?;
-    let mut preview = Preview::new(&trace.initial, trace.dt, trace.project.as_deref())?;
+    let (project, scene) = if let Some(record) = &trace.project {
+        let project = open_project(&record.manifest)?;
+        if !project.matches_manifest_path(&record.manifest) {
+            return Err(format!(
+                "记录的项目清单路径已变：{}",
+                record.manifest.display()
+            ));
+        }
+        if let Some(scene) = &record.scene {
+            let catalog = &project.manifest().scene_catalog;
+            if catalog.find_world(&scene.file.world) != Some(&scene.file) {
+                return Err(format!("记录的起始场景登记已变：{}", scene.file.scene));
+            }
+        }
+        (Some(project), record.scene.as_ref())
+    } else {
+        (None, None)
+    };
+    let mut preview = Preview::new(&trace.initial, trace.dt, project, scene)?;
     for (frame, &expected_hash) in trace.hashes.iter().enumerate() {
         let actual_hash = preview.frame_hash(frame as u64)?;
         if actual_hash == expected_hash {
@@ -138,23 +194,26 @@ fn parse_project(value: &Json) -> Result<&Path, String> {
         .ok_or_else(|| "project 必须是非空项目目录或 project.xgc 路径".to_string())
 }
 
+fn open_project(path: &Path) -> Result<ProjectSession, String> {
+    ProjectSession::open(path).map_err(|err| format!("project {} 打不开：{err}", path.display()))
+}
+
 enum Preview {
     Systems(Box<Simulation>),
     Project(Box<ScriptedRunner>),
 }
 
 impl Preview {
-    fn new(initial: &WorldData, dt: Option<f32>, project: Option<&Path>) -> Result<Self, String> {
+    fn new(
+        initial: &WorldData,
+        dt: Option<f32>,
+        project: Option<ProjectSession>,
+        scene: Option<&SceneStart>,
+    ) -> Result<Self, String> {
         let mut world = World::new();
         world
             .restore_world_data(initial)
             .map_err(|err| format!("无法创建预览世界：{err}"))?;
-        let project = project
-            .map(|path| {
-                ProjectSession::open(path)
-                    .map_err(|err| format!("project {} 打不开：{err}", path.display()))
-            })
-            .transpose()?;
         if let Some(project) = &project {
             world.set_collision_layers(&project.manifest().layers);
         }
@@ -167,7 +226,20 @@ impl Preview {
             return Ok(Self::Systems(Box::new(simulation)));
         };
         let assets = asset_paths(Some(project.root()), &project.manifest().search_paths);
-        let (runner, _) = ScriptedRunner::with_simulation(simulation, assets);
+        let (mut runner, _) = ScriptedRunner::with_simulation(simulation, assets);
+        if let Some(scene) = scene {
+            // 重放从记录的水位分配临时 ID，避免后来作者领号改变已有记录。
+            runner.set_scene_source(
+                project.manifest().scene_catalog.clone(),
+                scene.current.clone(),
+                scene.next_entity_id,
+                move |file| {
+                    project
+                        .load_scene(&file.world)
+                        .map_err(|err| err.to_string())
+                },
+            );
+        }
         Ok(Self::Project(Box::new(runner)))
     }
 

@@ -9,6 +9,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value as Json};
 use xgc_world::{Name, Script, Transform, World};
 
+#[path = "mcp_sim_run/project_scenes.rs"]
+mod project_scenes;
+
 struct Scratch(PathBuf);
 
 impl Scratch {

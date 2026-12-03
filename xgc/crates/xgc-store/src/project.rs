@@ -359,6 +359,16 @@ impl ProjectSession {
         &self.root
     }
 
+    /// 打开项目时已校验的清单路径。记录此值可避免回放依赖调用方的路径拼写。
+    pub fn manifest_path(&self) -> &Path {
+        &self.manifest_path
+    }
+
+    /// 与另一个已校验的清单路径比较，复用 Store 的平台路径语义。
+    pub fn matches_manifest_path(&self, canonical: &Path) -> bool {
+        same_location(&self.manifest_path, canonical)
+    }
+
     pub fn manifest(&self) -> &ProjectManifest {
         &self.manifest
     }
