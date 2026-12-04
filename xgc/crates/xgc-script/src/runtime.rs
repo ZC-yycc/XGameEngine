@@ -325,6 +325,7 @@ impl ScriptRuntime {
         view.delta = dt;
         view.time = self.time;
         view.refresh_entities(world, &mut self.entity_keys);
+        view.refresh_cameras(world);
         view.spawn_cursor = world.next_entity_id().raw();
         view.pending_spawns.clear();
         view.audio.authored_mix = world.audio_mixer();

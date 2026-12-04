@@ -17,6 +17,7 @@ mod api;
 mod audio_api;
 mod batch;
 mod budget;
+mod camera_api;
 mod character_api;
 mod compile;
 mod component_data;

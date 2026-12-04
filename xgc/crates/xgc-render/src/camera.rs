@@ -1,8 +1,7 @@
 //! 相机矩阵：从 `render.camera` + `GlobalTransform` 生成 view-projection。
 //! 列主序，WebGPU 的 NDC z ∈ [0,1]。
 
-use xgc_base::EntityId;
-use xgc_world::{Camera, GlobalTransform, World};
+use xgc_world::{GlobalTransform, World};
 
 pub type Mat4 = [f32; 16];
 
@@ -49,41 +48,23 @@ pub fn camera_view_projection_with_eye(
     width: u32,
     height: u32,
 ) -> Option<(Mat4, [f32; 3])> {
-    let mut selected: Option<(EntityId, Mat4, [f32; 3])> = None;
-    world.for_each::<Camera>(|key, camera| {
-        if !camera.active {
-            return;
-        }
-        let Some(entity) = world.entity(key) else {
-            return;
-        };
-        if selected
-            .as_ref()
-            .is_some_and(|(existing, _, _)| *existing <= entity)
-        {
-            return;
-        }
-        let Some(transform) = world.get::<GlobalTransform>(key) else {
-            return;
-        };
-        let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);
-        let eye = transform.position;
-        let target = [
-            eye[0] + forward[0],
-            eye[1] + forward[1],
-            eye[2] + forward[2],
-        ];
-        let view = look_at_rh(eye, target, [0.0, 1.0, 0.0]);
-        let aspect = f32::from(width.max(1) as u16) / f32::from(height.max(1) as u16);
-        let projection = perspective_rh_zo(
-            camera.fov_y_deg.to_radians(),
-            aspect,
-            camera.near.max(0.0001),
-            camera.far,
-        );
-        selected = Some((entity, mul(projection, view), eye));
-    });
-    selected.map(|(_, matrix, eye)| (matrix, eye))
+    let (_, camera, transform) = world.active_camera()?;
+    let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);
+    let eye = transform.position;
+    let target = [
+        eye[0] + forward[0],
+        eye[1] + forward[1],
+        eye[2] + forward[2],
+    ];
+    let view = look_at_rh(eye, target, [0.0, 1.0, 0.0]);
+    let aspect = f32::from(width.max(1) as u16) / f32::from(height.max(1) as u16);
+    let projection = perspective_rh_zo(
+        camera.fov_y_deg.to_radians(),
+        aspect,
+        camera.near.max(0.0001),
+        camera.far,
+    );
+    Some((mul(projection, view), eye))
 }
 
 pub(super) fn game_view_projection(world: &World, width: u32, height: u32) -> (Mat4, [f32; 3]) {

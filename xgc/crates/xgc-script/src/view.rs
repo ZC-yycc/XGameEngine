@@ -1,14 +1,14 @@
 //! 每帧只读快照：脚本在 `update(ctx)` 里看到的实体状态。
 //!
 //! 写操作一律进命令队列，不直接改 `World`；视图在每帧脚本调用前刷新一次
-//! （`runtime::refresh_view`）。位置、动画参数和层栈保留本帧待结算的最新值，
+//! （`runtime::refresh_view`）。姿态、动画和相机字段保留本帧待结算的最新值，
 //! 供 Lua setter 和动态路径写入按调用顺序累积。
 
 use std::collections::BTreeMap;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    AnimationLayers, AnimationState, BodyKind, CharacterController, Component, ComponentId,
+    AnimationLayers, AnimationState, BodyKind, Camera, CharacterController, Component, ComponentId,
     FieldPath, GlobalTransform, Name, Parent, PhysicsBody, Transform, UiElement, UiInteraction,
     Value, Velocity, World,
 };
@@ -17,7 +17,10 @@ use crate::audio_api::{AudioCheckpoint, ScriptAudio};
 use crate::legacy::View;
 use crate::scene_api::SceneContext;
 
+mod cameras;
 mod pose;
+
+use cameras::CameraView;
 
 /// `ui.element`（comp `0x0601`）的只读快照：布局 setter 需要「当前尺寸 / 位置」
 /// 做增量修改，getter 需要文本 / 可见 / 可交互。
@@ -128,6 +131,7 @@ struct MountCheckpoint {
     audio: AudioCheckpoint,
     body_velocity_count: usize,
     entities: Vec<EntityView>,
+    cameras: Vec<(usize, Camera)>,
     // 外层 None 表示初始化未请求切换，内层 None 表示初始化前没有请求。
     scene_request: Option<Option<String>>,
 }
@@ -160,6 +164,7 @@ pub struct ScriptView {
     /// 结算后下一帧由 `refresh_view` 从世界重建、清空。
     pub pending_spawns: BTreeMap<u64, EntityView>,
     parent_transforms: Vec<GlobalTransform>,
+    cameras: Vec<CameraView>,
     mount_checkpoint: Option<MountCheckpoint>,
 }
 
@@ -178,6 +183,7 @@ impl ScriptView {
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
                 entities: Vec::new(),
+                cameras: Vec::new(),
                 scene_request: None,
             });
         }
@@ -190,6 +196,7 @@ impl ScriptView {
                     *row = saved;
                 }
             }
+            view.restore_cameras(checkpoint.cameras);
             view.spawn_cursor = checkpoint.spawn_cursor;
             view.pending_spawns
                 .retain(|id, _| *id < checkpoint.spawn_cursor);
@@ -273,6 +280,10 @@ impl ScriptView {
                     _ => {}
                 }
             }
+            return;
+        }
+        if component == Camera::ID {
+            self.stage_camera_field(EntityId::from_raw(id), field, value);
             return;
         }
         if component != AnimationState::ID && component != AnimationLayers::ID {

@@ -10,7 +10,7 @@
 //! 参数与旧实现逐项一致（45° 视场、6% 余量、方位角偏 35°、仰角 0.45 rad、
 //! 空场景半径 5）。改这些常数等于改验收基线，必须连带更新 CUTOVER 的截图证据。
 
-use xgc_world::{Camera, GlobalTransform, SceneEnvironment, World};
+use xgc_world::{SceneEnvironment, World};
 
 use super::assets::MeshCache;
 use super::camera::{
@@ -244,42 +244,21 @@ pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Boun
 /// `target = eye + forward`、`up` 用实体自己的上方向 —— 与旧端 `headless.rs`
 /// 把 `camera_view()` 转成 `ShotCamera` 的写法逐项一致（带滚转的机位照原样截）。
 fn scene_camera(world: &World) -> Option<ShotCamera> {
-    let mut selected: Option<(u64, ShotCamera)> = None;
-    world.for_each::<Camera>(|key, camera| {
-        if !camera.active {
-            return;
-        }
-        let Some(entity) = world.entity(key) else {
-            return;
-        };
-        if selected
-            .as_ref()
-            .is_some_and(|(existing, _)| *existing <= entity.raw())
-        {
-            return;
-        }
-        let Some(transform) = world.get::<GlobalTransform>(key) else {
-            return;
-        };
-        let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);
-        let eye = transform.position;
-        let target = [
-            eye[0] + forward[0],
-            eye[1] + forward[1],
-            eye[2] + forward[2],
-        ];
-        let up = quat_rotate(transform.rotation, [0.0, 1.0, 0.0]);
-        selected = Some((
-            entity.raw(),
-            ShotCamera {
-                eye,
-                target,
-                up,
-                fov_y: camera.fov_y_deg.to_radians(),
-            },
-        ));
-    });
-    selected.map(|(_, camera)| camera)
+    let (_, camera, transform) = world.active_camera()?;
+    let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);
+    let eye = transform.position;
+    let target = [
+        eye[0] + forward[0],
+        eye[1] + forward[1],
+        eye[2] + forward[2],
+    ];
+    let up = quat_rotate(transform.rotation, [0.0, 1.0, 0.0]);
+    Some(ShotCamera {
+        eye,
+        target,
+        up,
+        fov_y: camera.fov_y_deg.to_radians(),
+    })
 }
 
 /// 截图取景入口（相机优先级 + 统一裁剪面）：`render-frame` 与回归测试的唯一口径。

@@ -150,40 +150,7 @@ pub(crate) fn register(
         )
         .map_err(|err| err.to_string())?;
 
-    let look_view = Rc::clone(view);
-    let look_commands = Rc::clone(commands);
-    globals
-        .set(
-            "look_at",
-            lua.create_function(move |_, (_ctx, tx, ty, tz): (mlua::Value, f32, f32, f32)| {
-                let mut view = look_view.borrow_mut();
-                let position = view.world_position(self_id).unwrap_or([0.0; 3]);
-                let direction = [tx - position[0], ty - position[1], tz - position[2]];
-                let length = (direction[0] * direction[0]
-                    + direction[1] * direction[1]
-                    + direction[2] * direction[2])
-                    .sqrt();
-                if length <= 1e-6 || !length.is_finite() {
-                    return Ok(());
-                }
-                let pitch = (direction[1] / length).asin().to_degrees();
-                let yaw = (-direction[0]).atan2(-direction[2]).to_degrees();
-                // `euler_to_quat` 的分量序是 [绕 X, 绕 Y, 绕 Z]，欧拉顺序 YXZ。
-                // 俯仰必须放第一个分量：放第三个会变成绕自身视轴的**滚转**
-                // （相机会「歪头」而不是低头，朝向也不指向目标）。
-                let rotation = view.local_rotation(self_id, euler_to_quat([pitch, yaw, 0.0]));
-                push_transform(
-                    &look_commands,
-                    &mut view,
-                    self_id,
-                    "rotation",
-                    FieldValue::Quat(rotation.map(f64::from)),
-                );
-                Ok(())
-            })
-            .map_err(|err| err.to_string())?,
-        )
-        .map_err(|err| err.to_string())?;
+    crate::camera_api::register(lua, commands, view, self_id).map_err(|err| err.to_string())?;
 
     let velocity_view = Rc::clone(view);
     globals
@@ -544,7 +511,7 @@ fn edit_animation_layer(
     });
 }
 
-fn push_transform(
+pub(crate) fn push_transform(
     commands: &Commands,
     view: &mut ScriptView,
     id: u64,

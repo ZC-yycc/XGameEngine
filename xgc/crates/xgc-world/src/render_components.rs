@@ -1,5 +1,6 @@
 //! 渲染侧内建组件：网格引用 / 最小材质 / 相机。
 
+use xgc_base::EntityId;
 use xgc_reflect::{AssetKind, Component, ComponentId, FieldDescriptor, FieldType, Value};
 
 /// 内建：可渲染网格引用；模型路径是项目相对路径 / builtin URI。
@@ -154,6 +155,33 @@ pub struct Camera {
     pub near: f32,
     pub far: f32,
     pub active: bool,
+}
+
+impl Camera {
+    /// 渲染和脚本共用候选条件与优先级：有世界姿态的活动相机，持久 ID 最小者胜出。
+    pub fn prefers_active(
+        &self,
+        entity: EntityId,
+        has_global_transform: bool,
+        selected: Option<EntityId>,
+    ) -> bool {
+        self.active && has_global_transform && selected.is_none_or(|existing| entity < existing)
+    }
+}
+
+impl crate::World {
+    pub fn active_camera(&self) -> Option<(EntityId, Camera, crate::GlobalTransform)> {
+        let mut selected = None;
+        self.for_each2::<Camera, crate::GlobalTransform>(|key, camera, pose| {
+            let Some(id) = self.entity(key) else {
+                return;
+            };
+            if camera.prefers_active(id, true, selected.map(|(current, _, _)| current)) {
+                selected = Some((id, *camera, *pose));
+            }
+        });
+        selected
+    }
 }
 
 impl Default for Camera {
