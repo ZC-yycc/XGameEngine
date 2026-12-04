@@ -140,9 +140,12 @@ fn draw_candidate(
     Some(DrawCandidate { transform, model })
 }
 
-fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList {
-    let mut items = Vec::new();
-    let mut push = |key: EntityKey| {
+fn visit_draw_candidates<'a>(
+    world: &'a World,
+    camera: Option<([f32; 3], f32)>,
+    mut visit: impl FnMut(EntityKey, EntityId, &'a GlobalTransform, &'a str),
+) {
+    let mut visit_key = |key: EntityKey| {
         let Some(entity) = world.entity(key) else {
             return;
         };
@@ -153,6 +156,42 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
         else {
             return;
         };
+        visit(key, entity, transform, model);
+    };
+    world.for_each::<MeshRenderer>(|key, _| visit_key(key));
+    world.for_each::<LodGroup>(|key, _| {
+        // 迁移时可能只带 LOD；有基础模型的实体已在上一趟处理。
+        if world.get::<MeshRenderer>(key).is_none() {
+            visit_key(key);
+        }
+    });
+}
+
+pub(crate) struct BoundsInput<'a> {
+    entity: EntityId,
+    pub(crate) model: &'a str,
+    pub(crate) transform: &'a GlobalTransform,
+    pub(crate) pose: Option<Vec<[f32; 16]>>,
+}
+
+pub(crate) fn collect_bounds_inputs(world: &World) -> Vec<BoundsInput<'_>> {
+    let mut inputs = Vec::new();
+    visit_draw_candidates(world, None, |key, entity, transform, model| {
+        inputs.push(BoundsInput {
+            entity,
+            model,
+            transform,
+            pose: skeleton_pose(world, key),
+        });
+    });
+    // 与 draw list 同序：资产查找的首次错误及逐个包围盒的合并顺序都依赖持久 ID。
+    inputs.sort_by_key(|item| item.entity);
+    inputs
+}
+
+fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList {
+    let mut items = Vec::new();
+    visit_draw_candidates(world, camera, |key, entity, transform, model| {
         let material = world.get::<Material>(key);
         let pose = skeleton_pose(world, key);
         // 场景骨骼姿态优先：迁移过来的 glTF 角色没有 Skeleton 实体，走模型自带动画。
@@ -210,13 +249,6 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
             animation,
             layers,
         });
-    };
-    world.for_each::<MeshRenderer>(|key, _| push(key));
-    world.for_each::<LodGroup>(|key, _| {
-        // 迁移时可能只带 LOD；有基础模型的实体已在上一趟处理。
-        if world.get::<MeshRenderer>(key).is_none() {
-            push(key);
-        }
     });
     items.sort_by_key(|item| item.entity);
     DrawList { items }

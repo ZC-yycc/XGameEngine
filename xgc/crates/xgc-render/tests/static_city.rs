@@ -5,6 +5,8 @@
 
 #[path = "static_city/gpu_timings.rs"]
 mod gpu_timings;
+#[path = "static_city/scene_bounds_probe.rs"]
+mod scene_bounds_probe;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

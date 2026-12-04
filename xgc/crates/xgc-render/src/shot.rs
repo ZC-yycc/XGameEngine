@@ -14,9 +14,10 @@ use xgc_world::{Camera, GlobalTransform, SceneEnvironment, World};
 
 use super::assets::MeshCache;
 use super::camera::{
-    length, look_at_rh, mul, perspective_rh_zo, quat_rotate, sub, transform_point, Mat4,
+    length, look_at_rh, model_matrix, mul, perspective_rh_zo, quat_rotate, sub, transform_point,
+    Mat4,
 };
-use super::draw::build_draw_list;
+use super::draw::collect_bounds_inputs;
 use super::glb::MeshError;
 use super::mesh::Mesh;
 
@@ -214,14 +215,14 @@ pub fn clip_planes(camera: &ShotCamera, scene_radius: f32) -> (f32, f32) {
     (near, far)
 }
 
-/// 整场景包围盒：按 draw list 的模型矩阵把各网格顶点 AABB 并起来。
+/// 整场景包围盒：提取主 LOD，再把各网格的世界 AABB 并起来。
 ///
 /// 蒙皮实体必须用**当前姿态**的包围盒：绑定姿态的盒子会把被关节移出去的顶点漏在
 /// 取景 / 级联拟合之外（旧端同样把 posed bounds 与保守盒求并后使用）。
 pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Bounds>, MeshError> {
     let mut bounds = Bounds::EMPTY;
-    for item in build_draw_list(world).items {
-        let mesh = meshes.get(&item.model)?;
+    for item in collect_bounds_inputs(world) {
+        let mesh = meshes.get(item.model)?;
         let Some(mesh) = mesh else {
             continue;
         };
@@ -233,7 +234,7 @@ pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Boun
             .as_deref()
             .and_then(|pose| super::skinned::posed_bounds(mesh, pose))
             .unwrap_or(local);
-        bounds.union(&posed.transformed(item.transform));
+        bounds.union(&posed.transformed(model_matrix(item.transform)));
     }
     Ok((!bounds.is_empty()).then_some(bounds))
 }
