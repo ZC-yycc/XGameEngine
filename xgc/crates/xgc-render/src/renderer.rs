@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::assets::MeshCache;
 use super::bloom::BloomStage;
-use super::camera::{camera_view_projection_with_eye, Mat4, IDENTITY};
+use super::camera::Mat4;
 use super::draw::{build_draw_list_for_camera, DrawList};
 use super::frame_color::compose_colors;
 use super::frame_uniform::{create_frame_bind, FrameLighting, FrameTextures};
@@ -33,6 +33,7 @@ mod ssao_pass;
 mod taa_pass;
 use taa_pass::CameraMatrices;
 mod ui;
+mod view;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderStats {
@@ -201,89 +202,6 @@ impl Renderer {
             self.sample_count = Some(count);
             self.depth = None;
         }
-    }
-
-    /// 渲染一帧：抽 DrawList、解析模型、按实体顺序 draw 到目标纹理。
-    pub fn render(
-        &mut self,
-        context: &GpuContext,
-        target: &wgpu::Texture,
-        world: &World,
-    ) -> Result<RenderStats, GpuError> {
-        let mut stats = self.render_selected(context, target, world, None)?;
-        stats.ui_draws = self.render_ui(context, target, world)?;
-        stats.passes += usize::from(stats.ui_draws > 0);
-        Ok(stats)
-    }
-
-    /// 截图取景：与旧引擎 `--screenshot` 同一条相机优先级与裁剪面口径——有场景相机就
-    /// 用场景相机，缺相机才退到顺光自动取景；近 / 远裁剪面一律由 `shot::clip_planes`
-    /// 按场景包围球重算（不读相机组件自己的 near / far）。
-    pub fn render_shot(
-        &mut self,
-        context: &GpuContext,
-        target: &wgpu::Texture,
-        world: &World,
-    ) -> Result<RenderStats, GpuError> {
-        let (width, height) = (target.width(), target.height());
-        let frame = super::shot::shot_frame(world, &mut self.meshes, width, height)
-            .map_err(|err| GpuError::Mesh(err.to_string()))?;
-        let view_proj = frame.view_projection(width, height);
-        let eye = frame.camera.eye;
-        let lighting = self.frame_lighting(world, eye);
-        let list = self.prepared_list(world, eye, None)?;
-        let scene_view_proj = self.taa_begin(context, width, height, view_proj);
-        let scene = self.hdr_scene_texture(context, width, height);
-        let mut stats = self.render_list(
-            context,
-            &scene,
-            world,
-            list,
-            CameraMatrices {
-                scene: scene_view_proj,
-                shadow: view_proj,
-            },
-            lighting,
-        )?;
-        let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
-        let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
-        self.present_scene(context, target, &shaded, &mut stats);
-        stats.ui_draws = self.render_ui(context, target, world)?;
-        stats.passes += usize::from(stats.ui_draws > 0);
-        Ok(stats)
-    }
-
-    /// 带选择高亮：选中实体的颜色替换为强调色，用于编辑器视口。
-    pub fn render_selected(
-        &mut self,
-        context: &GpuContext,
-        target: &wgpu::Texture,
-        world: &World,
-        selected: Option<xgc_base::EntityId>,
-    ) -> Result<RenderStats, GpuError> {
-        let width = target.width();
-        let height = target.height();
-        let (view_proj, eye) =
-            camera_view_projection_with_eye(world, width, height).unwrap_or((IDENTITY, [0.0; 3]));
-        let list = self.prepared_list(world, eye, selected)?;
-        let lighting = self.frame_lighting(world, eye);
-        let scene_view_proj = self.taa_begin(context, width, height, view_proj);
-        let scene = self.hdr_scene_texture(context, width, height);
-        let mut stats = self.render_list(
-            context,
-            &scene,
-            world,
-            list,
-            CameraMatrices {
-                scene: scene_view_proj,
-                shadow: view_proj,
-            },
-            lighting,
-        )?;
-        let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
-        let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
-        self.present_scene(context, target, &shaded, &mut stats);
-        Ok(stats)
     }
 
     /// 帧光照 = 场景灯 + 天空漫反射 IBL（开着才算，太阳取场景主方向光）。

@@ -59,7 +59,7 @@ impl SceneView {
         self.renderer
             .set_particles(runner.particle_quads().to_vec());
         self.renderer
-            .render(&self.context, &self.texture, runner.world())
+            .render_game(&self.context, &self.texture, runner.world())
             .map(|_| ())
             .map_err(|err| format!("渲染失败：{err}"))
     }
@@ -84,5 +84,76 @@ impl SceneView {
         writer.finish()?;
         out.flush()?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use xgc_asset::AssetPaths;
+    use xgc_world::{
+        Camera, GlobalTransform, Material, MeshRenderer, SceneEnvironment, Transform, World,
+    };
+
+    #[test]
+    fn player_view_frames_scenes_without_an_active_camera() {
+        let Ok(gpu) = GpuContext::headless() else {
+            eprintln!("skip: 没有可用 GPU 适配器");
+            return;
+        };
+        let assets = AssetPaths::new(".", Default::default(), None);
+        let world_with_plane = || {
+            let mut world = World::new();
+            world.set_environment(SceneEnvironment {
+                lights: Vec::new(),
+                ambient: [1.0; 3],
+            });
+            // 单位矩阵会把整个平面裁掉，固定俯瞰机位则看得到。
+            let pose = Transform {
+                position: [0.0, 0.0, -1.0],
+                ..Transform::default()
+            };
+            world.spawn((
+                pose,
+                GlobalTransform::from_local(&pose),
+                MeshRenderer {
+                    model: "builtin://quad".into(),
+                },
+                Material {
+                    base_color: [1.0, 0.0, 0.0, 1.0],
+                    ..Material::default()
+                },
+            ));
+            world
+        };
+        let mut explicit = world_with_plane();
+        let pose = Transform {
+            position: [0.0, 0.0, -2.0],
+            ..Transform::default()
+        };
+        explicit.spawn((pose, GlobalTransform::from_local(&pose), Camera::default()));
+        let (runner, meshes) = ScriptedRunner::with_assets(world_with_plane(), assets.clone());
+        let mut view = SceneView::new(gpu, meshes, Default::default(), true);
+
+        let (empty, _) = ScriptedRunner::with_assets(World::new(), assets.clone());
+        let (explicit, _) = ScriptedRunner::with_assets(explicit, assets);
+        let mut pixels = |runner: &ScriptedRunner| {
+            view.render(runner).unwrap();
+            let [width, height] = DEFAULT_UI_VIEWPORT;
+            view.context
+                .read_texture_rgba8(&view.texture, width, height)
+                .unwrap()
+        };
+        let empty = pixels(&empty);
+        let covered = pixels(&runner)
+            .chunks_exact(4)
+            .zip(empty.chunks_exact(4))
+            .filter(|(plane, background)| plane != background)
+            .count();
+        assert!(
+            covered > 100,
+            "缺省游戏机位应拍到原点附近的平面，像素数为 {covered}"
+        );
+        assert!(pixels(&explicit) == empty, "显式相机的朝向应当优先");
     }
 }

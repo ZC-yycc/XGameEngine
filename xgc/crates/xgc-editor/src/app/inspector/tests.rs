@@ -8,6 +8,8 @@ use xgc_world::{AnimEvent, Animator, World};
 use super::*;
 use crate::EditorState;
 
+mod project_parity;
+
 struct Inspector {
     app: EditorApp,
     ctx: egui::Context,
@@ -23,7 +25,10 @@ impl Inspector {
             ..Animator::default()
         },));
         let entity = world.entity(key).unwrap();
-        let mut state = EditorState::new(world);
+        Self::new(EditorState::new(world), entity)
+    }
+
+    fn new(mut state: EditorState, entity: EntityId) -> Self {
         state.select(Some(entity));
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
@@ -45,6 +50,15 @@ impl Inspector {
     fn click(&mut self, pos: egui::Pos2) {
         self.pointer_button(pos, true);
         self.pointer_button(pos, false);
+    }
+
+    fn open_event_time_revert_menu(&mut self) -> egui::Pos2 {
+        let output = self.render(Vec::new());
+        let at = text_position(&output, "time (f32, s)");
+        for pressed in [true, false] {
+            self.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
+        }
+        text_position(&self.render(Vec::new()), "Revert field")
     }
 
     fn events(&self) -> &[AnimEvent] {
@@ -157,13 +171,7 @@ fn inspector_reverts_a_nested_prefab_field_from_its_context_menu() {
             .unwrap();
     }
     let before = inspector.app.state.world().world_data();
-    let output = inspector.render(Vec::new());
-    let at = text_position(&output, "time (f32, s)");
-    for pressed in [true, false] {
-        inspector.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
-    }
-    let output = inspector.render(Vec::new());
-    let revert = text_position(&output, "Revert field");
+    let revert = inspector.open_event_time_revert_menu();
     assert_eq!(inspector.app.state.world().world_data(), before);
     inspector.click(revert);
     std::fs::remove_file(&path).unwrap();

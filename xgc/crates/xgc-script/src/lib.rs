@@ -23,6 +23,7 @@ mod component_data;
 mod legacy;
 mod lifecycle;
 mod lua_value;
+mod math_api;
 mod module;
 mod rotation;
 mod runtime;
@@ -109,6 +110,7 @@ impl LuaHost {
         self_id: u64,
     ) -> Result<(), String> {
         self.register_commands(&commands, Some(Rc::clone(&view)))?;
+        math_api::register(&self.lua).map_err(|err| format!("注册 Lua 数学函数失败：{err}"))?;
         self.state = Some(legacy::register(&self.lua, &commands, &view, self_id)?);
         self.commands = Some(commands);
         self.self_id = self_id;

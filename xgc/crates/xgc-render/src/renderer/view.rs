@@ -1,0 +1,105 @@
+//! 运行视口、编辑视口和截图共用场景、后处理与 HUD 阶段。
+
+use xgc_base::EntityId;
+use xgc_world::World;
+
+use crate::camera::{camera_view_projection_with_eye, game_view_projection, Mat4, IDENTITY};
+use crate::gpu::{GpuContext, GpuError};
+
+use super::{CameraMatrices, RenderStats, Renderer};
+
+impl Renderer {
+    /// 渲染场景和 HUD。无活动相机时在裁剪空间绘制。
+    pub fn render(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+    ) -> Result<RenderStats, GpuError> {
+        let stats = self.render_selected(context, target, world, None)?;
+        self.finish_hud(context, target, world, stats)
+    }
+
+    /// 播放器和编辑器 Play 共用游戏机位。缺活动相机时使用固定的俯瞰机位。
+    pub fn render_game(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+    ) -> Result<RenderStats, GpuError> {
+        let camera = game_view_projection(world, target.width(), target.height());
+        let stats = self.render_view(context, target, world, camera, None)?;
+        self.finish_hud(context, target, world, stats)
+    }
+
+    /// 截图沿用场景相机或顺光自动取景，并按场景包围球计算裁剪面。
+    pub fn render_shot(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+    ) -> Result<RenderStats, GpuError> {
+        let (width, height) = (target.width(), target.height());
+        let frame = crate::shot::shot_frame(world, &mut self.meshes, width, height)
+            .map_err(|err| GpuError::Mesh(err.to_string()))?;
+        let camera = (frame.view_projection(width, height), frame.camera.eye);
+        let stats = self.render_view(context, target, world, camera, None)?;
+        self.finish_hud(context, target, world, stats)
+    }
+
+    /// 编辑视口用强调色绘制选中的实体。
+    pub fn render_selected(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        selected: Option<EntityId>,
+    ) -> Result<RenderStats, GpuError> {
+        let camera = camera_view_projection_with_eye(world, target.width(), target.height())
+            .unwrap_or((IDENTITY, [0.0; 3]));
+        self.render_view(context, target, world, camera, selected)
+    }
+
+    fn render_view(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        (view_proj, eye): (Mat4, [f32; 3]),
+        selected: Option<EntityId>,
+    ) -> Result<RenderStats, GpuError> {
+        let width = target.width();
+        let height = target.height();
+        let list = self.prepared_list(world, eye, selected)?;
+        let lighting = self.frame_lighting(world, eye);
+        let scene_view_proj = self.taa_begin(context, width, height, view_proj);
+        let scene = self.hdr_scene_texture(context, width, height);
+        let mut stats = self.render_list(
+            context,
+            &scene,
+            world,
+            list,
+            CameraMatrices {
+                scene: scene_view_proj,
+                shadow: view_proj,
+            },
+            lighting,
+        )?;
+        let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
+        let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
+        self.present_scene(context, target, &shaded, &mut stats);
+        Ok(stats)
+    }
+
+    fn finish_hud(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        mut stats: RenderStats,
+    ) -> Result<RenderStats, GpuError> {
+        stats.ui_draws = self.render_ui(context, target, world)?;
+        stats.passes += usize::from(stats.ui_draws > 0);
+        Ok(stats)
+    }
+}

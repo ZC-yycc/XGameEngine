@@ -245,6 +245,8 @@ Windows MSVC 离线全量回归通过 987 项，默认忽略 20 项。1280、144
 
 MCP 回归在工具登记前以 `-32602` 失败，登记后通过。Windows MSVC 离线串行复跑 World、Store、Agent 和 Editor，225 项通过，5 项默认忽略。实际 egui 合成的 1280×720、1440×720 和 1920×720 截图均显示完整菜单。Inspector 回归点击 `events[0].time` 并验证撤销、重做。MCP 回归检查同源的缺省值、提交、撤销和空计划。测试日志和合成图存于验收机 `tmp/xgc-m4-prefab-field/`。
 
+M3 对表回归从同一登记项目的两个副本进入真实 egui 菜单和 MCP JSON-RPC 处理器。预览不写入，提交将 `events[0].time` 从 0.25 改为 0.75，保留相邻事件名、完整 GUID 和大于 JavaScript 安全整数上界的持久 ID。两侧提交后的世界数据和保存后的场景字节一致，清单、预制体和 `.meta` 保持逐字节一致。撤销恢复相同内容，编辑器恢复修订 9，MCP 逆事务追加至修订 11。故意漏掉一次菜单点击时，测试检出编辑器仍在修订 9、字段仍为 0.25。恢复正常点击后，本例及相邻回归共 65 项通过。[同夹具回归](crates/xgc-editor/src/app/inspector/tests/project_parity.rs)
+
 编辑器的 Apply 将现有成员的组件值写回预制体，保留资产来源 ID、根变换和 GUID。写前在项目锁内核对场景与资产的磁盘原文。结构性删除以已保存实例为基准，删除的分支须完整，并核对所有登记场景和引用该来源的预制体。其他实例保留实体、父子关系和覆盖值，仅解除已删除成员的来源关联。当前草稿保留未保存的编辑，Undo 恢复出的已删除成员是独立实体。组件结构变化、脚本路径与插件注册键变化仍是开放项。[值 Apply 回归](crates/xgc-editor/tests/prefab.rs) · [删除回归](crates/xgc-editor/tests/project_ids.rs)
 
 在已保存的实例中新增一个叶节点后，选择实例成员并执行 Apply 即可将该叶节点加入资产。项目为新来源预留一个持久 ID，草稿中的实体保留自己的 ID，磁盘场景等到显式保存才写入。其他实例通过 Revert 加入新成员。Undo 和 Redo 恢复草稿中的来源关联，项目领号和资产写入已经生效。重复 Apply 沿用已有来源 ID，撤销后重复提交会在分配前拒绝。[结构新增回归](crates/xgc-editor/tests/project_ids.rs)
@@ -269,9 +271,11 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，73 个同名引擎绑定已注册、109 个缺引擎绑定。其中 107 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，90 个同名引擎绑定已注册、92 个缺引擎绑定。其中 90 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
+
+`math` 分类的 17 个旧全局名称均已绑定。向量沿用 `x/y/z` 表，`vec2` 只给出 `x/y`，读取向量时缺少或不可转为数字的分量按零处理。插值系数限于 `[0, 1]`，长度不大于 `1e-6` 的向量归一化为零。`clamp` 收到 NaN 或反序边界时报告 Lua 错误，下一次调用仍可执行。新增回归在旧 XGC 上因 `vec2` 为 nil 失败。用同一份 SHA-256 为 `09fa884d48afd773db202bcadc64df074a3e9e77e393c015dae977d06caba173` 的脚本在旧端和迁出的 XGC 角色项目各运行三步，两个进程均退出 0。旧端报告恰好一条脚本 info、零警告和错误，XGC 的输出包含一次断言通过标记。脚本迁移前后逐字节相同。[绑定](crates/xgc-script/src/math_api.rs) · [Lua 回归](crates/xgc-script/tests/math_api.rs)
 
 ## 项目只读检查
 
@@ -300,6 +304,24 @@ Lua 的 `action_down`、`action_pressed` 和 `action_released` 分别读取按�
 从 `xgc/` 用 `xgc migrate` 迁出 XGame，确认 `xgc check` 返回 0，再用 `xgc pack` 打包 `scenes/character.json`。将两个产物的绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。
 
 HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归核对了两个引用形式的像素、跨帧缓存和缺失图片行为。图片读取只访问项目根及 GUID 目录。[图片回归](crates/xgc-render/tests/ui_image_fill.rs)
+
+## 三个独立迁移样例
+
+从 `projects/XGame` 分别提取 SampleScene（`showcase`）、CharacterDemo（`character`）和 BehaviorsDemo（`components`）的旧清单、场景及必需资产。在新目录分别迁移，三个项目的旧源与原生 `check` 都返回 0，依次发布 33、6、4 个签名文件，每包包含一个 XGCB。SampleScene 的整项目对照按持久 ID 重映射逐项核对 24 个实体、154 个组件、546 个字段和 3 个预制体链接，高水位为 28。预制体另核对 3 个实体、14 个组件、26 个字段，GUID 与 `.meta` 字节一致。
+
+旧端游戏缺省机位从 `[5, 5, 5]` 朝向原点，FOV 为 60°，近远截面为 0.1 m 和 100 m。旧版 XGC 的角色、组件项目没有有效场景相机，实际玩家回放只显示天空。播放器和编辑器 Play 现在共用上述机位，优先取有效的场景相机。GPU 回归在没有相机时拍到原点周围的几何，并用一台朝向场外的相机验证场景取景优先。[游戏相机](crates/xgc-render/src/camera.rs) · [实际视口回归](crates/xgc-player/src/view.rs)
+
+RTX 2060 / Vulkan / 610.88 上逐项目重跑。每个项目的无头 CPU、无头 GPU 和实际窗口均比较原生与整包。每步状态和 PCM 轨迹逐字节一致，同一项目的四个 GPU 入口共有 13 个采样帧，各帧 PNG 和 HUD 文本也逐字节一致。角色第 105 步可见起跳，两个窗口各收到一次进入和离开触发区。SampleScene 的画面与修复前逐字节一致，两个窗口都启用了音频设备。
+
+| 旧样例 | 完整输入回放终态 | 旧端同机 golden |
+| --- | --- | --- |
+| SampleScene | 300 步，`3ee16d3cea4f7448`，4 张实际玩家画面 | 独立场景无输入严格门禁通过 151 个检查点和 4 张图。第 1 步带输入玩家画面结构差异 0.82%，预算 0.50%。 |
+| CharacterDemo | 264 步，`ec041f117d701709`，5 张实际玩家画面 | 无输入自动取景 3 张严格图通过，总差异均为 0.01%。 |
+| BehaviorsDemo | 300 步，`224d5cb61d488f04`，4 张实际玩家画面 | Spinner 和 Bobber 在 XGC 仍未执行。第 30、90、150 步自动取景结构差异为 1.22%、1.01%、1.19%，严格门禁未通过。 |
+
+三个项目的输入、旧端取样、四入口轨迹、图片和校验记录位于验收机 `tmp/xgc-m6-samples-next/`。M6 仍需组件运行与全行为截图、第四个独立真实项目，以及冻结、发布和回滚演练。
+
+本轮 Windows MSVC 离线门禁通过格式、全目标检查、严格 Clippy、xtask 和 991 项测试，另有 20 项默认忽略。31 项 schema 两次导出逐字节相同。showcase 151 个状态检查点和四张同机严格图通过。三关原生与整包各重跑 37,255 步，轨迹、六张截图和 HUD 文本与各自 golden 逐字节一致。编辑器实际层级面板另外生成 1280×720、1440×720、1920×720 三档截图。文档门禁零错误、零警告。反兼容门禁仍较原基线多 14 处，基线保持原值。
 
 ## 十分钟三关回放
 

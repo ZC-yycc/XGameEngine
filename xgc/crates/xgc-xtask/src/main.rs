@@ -205,17 +205,20 @@ fn deps(root: &Path) -> Result<(), String> {
         ("xgc-xtask", &["xgc-base", "xgc-reflect", "xgc-world"]),
     ];
 
-    for (crate_name, allowed_deps) in allowed {
+    for &(crate_name, allowed_deps) in allowed {
         let manifest = root.join("crates").join(crate_name).join("Cargo.toml");
         let text = fs::read_to_string(&manifest)
             .map_err(|err| format!("读不了 {}: {err}", manifest.display()))?;
-        for dep in manifest_deps(&text) {
+        for (section, dep) in manifest_deps(&text) {
             if dep.starts_with("xgame-") {
                 return Err(format!(
                     "{crate_name} 依赖了旧仓库的 {dep}；XGC 不许反向依赖旧引擎"
                 ));
             }
-            if !allowed_deps.contains(&dep.as_str()) {
+            // 真实入口对表由编辑器单元测试调用 MCP。
+            let editor_mcp_test =
+                (crate_name, section, dep) == ("xgc-editor", "[dev-dependencies]", "xgc-agent");
+            if !editor_mcp_test && !allowed_deps.contains(&dep) {
                 return Err(format!(
                     "{crate_name} 依赖 {dep}，超出允许集合 {allowed_deps:?}"
                 ));
@@ -227,7 +230,7 @@ fn deps(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn manifest_deps(text: &str) -> Vec<String> {
+fn manifest_deps(text: &str) -> Vec<(&str, &str)> {
     let mut section = "";
     let mut deps = Vec::new();
     for line in text.lines() {
@@ -247,7 +250,7 @@ fn manifest_deps(text: &str) -> Vec<String> {
         };
         let name = name.trim();
         if name.starts_with("xgc-") || name.starts_with("xgame-") {
-            deps.push(name.to_string());
+            deps.push((section, name));
         }
     }
     deps

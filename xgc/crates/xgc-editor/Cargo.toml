@@ -19,6 +19,10 @@ eframe = { version = "0.30", default-features = false, features = ["wgpu", "defa
 # 离线缓存只有 0.1.29 源码；moxcms 的 ^0.1.1 允许它。
 pxfm = "=0.1.29"
 
+[dev-dependencies]
+serde_json.workspace = true
+xgc-agent = { path = "../xgc-agent" }
+
 [[bin]]
 name = "xgc-editor"
 path = "src/main.rs"

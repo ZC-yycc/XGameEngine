@@ -3336,6 +3336,8 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "pxfm",
+ "serde_json",
+ "xgc-agent",
  "xgc-asset",
  "xgc-base",
  "xgc-host",

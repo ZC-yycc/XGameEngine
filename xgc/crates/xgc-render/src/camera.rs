@@ -1,5 +1,5 @@
 //! 相机矩阵：从 `render.camera` + `GlobalTransform` 生成 view-projection。
-//! 列主序，WebGPU 的 NDC z ∈ [0,1]；没有 active 相机时调用方回退单位矩阵。
+//! 列主序，WebGPU 的 NDC z ∈ [0,1]。
 
 use xgc_base::EntityId;
 use xgc_world::{Camera, GlobalTransform, World};
@@ -84,6 +84,17 @@ pub fn camera_view_projection_with_eye(
         selected = Some((entity, mul(projection, view), eye));
     });
     selected.map(|(_, matrix, eye)| (matrix, eye))
+}
+
+pub(super) fn game_view_projection(world: &World, width: u32, height: u32) -> (Mat4, [f32; 3]) {
+    camera_view_projection_with_eye(world, width, height).unwrap_or_else(|| {
+        // 没有活动相机的原有示例依赖这个固定机位，随窗口宽高计算视场。
+        let eye = [5.0; 3];
+        let view = look_at_rh(eye, [0.0; 3], [0.0, 1.0, 0.0]);
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let projection = perspective_rh_zo(60.0_f32.to_radians(), aspect, 0.1, 100.0);
+        (mul(projection, view), eye)
+    })
 }
 
 pub fn perspective_rh_zo(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {

@@ -185,7 +185,7 @@ impl EditorApp {
         let result = if self.state.is_playing() {
             viewport
                 .renderer
-                .render(&viewport.context, &viewport.texture, self.state.world())
+                .render_game(&viewport.context, &viewport.texture, self.state.world())
         } else {
             viewport.renderer.render_selected(
                 &viewport.context,
