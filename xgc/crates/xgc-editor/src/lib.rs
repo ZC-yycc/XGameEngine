@@ -6,6 +6,7 @@ mod app;
 mod assets_ops;
 mod authoring;
 mod gizmo;
+mod history;
 mod play;
 mod prefab_ops;
 mod scene_ops;
@@ -23,8 +24,10 @@ use xgc_sim::InputMap;
 use xgc_store::{load_world_with_bytes, save_snapshot_with_bytes, ProjectSession};
 use xgc_world::{
     builtin_registry, Camera, Command, ComponentData, ComponentId, GlobalTransform, Material,
-    MeshRenderer, Name, Parent, Transform, World, WorldData,
+    MeshRenderer, Name, Parent, Plan, Transform, World,
 };
+
+use history::HistoryEntry;
 
 pub struct EntityRow {
     pub id: EntityId,
@@ -68,8 +71,8 @@ pub struct EditorState {
     selected: Option<EntityId>,
     dirty: bool,
     play: Option<PlaySession>,
-    undo: Vec<WorldData>,
-    redo: Vec<WorldData>,
+    undo: Vec<HistoryEntry>,
+    redo: Vec<HistoryEntry>,
 }
 
 impl Default for EditorState {
@@ -214,6 +217,7 @@ impl EditorState {
         if self.play.is_some() {
             None
         } else {
+            self.prepare_untracked_edit();
             Some(&mut self.world)
         }
     }
@@ -272,6 +276,7 @@ impl EditorState {
             [0.0, sin_yaw * 0.5, 0.0, cos_yaw * 0.5],
             [sin_pitch * 0.5, 0.0, 0.0, cos_pitch * 0.5],
         );
+        self.prepare_untracked_edit();
         if let Some(transform) = self.world.get_mut::<Transform>(key) {
             transform.position = position;
             transform.rotation = rotation;
@@ -291,73 +296,6 @@ impl EditorState {
             .iter()
             .map(|ty| ty.name.clone())
             .collect()
-    }
-
-    pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
-    }
-
-    /// 手动记录一个撤销点（Gizmo 拖拽开始时调用一次）。
-    pub fn checkpoint(&mut self) {
-        if self.play.is_none() {
-            self.push_undo();
-        }
-    }
-
-    pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
-    }
-
-    fn push_undo(&mut self) {
-        self.record_undo(self.world.world_data());
-    }
-
-    fn record_undo(&mut self, snapshot: WorldData) {
-        if self.undo.last() == Some(&snapshot) {
-            return;
-        }
-        self.undo.push(snapshot);
-        if self.undo.len() > 64 {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-    }
-
-    fn restore_snapshot(&mut self, snapshot: WorldData) -> Result<(), String> {
-        let mut world = World::new();
-        world
-            .restore_world_data(&snapshot)
-            .map_err(|err| format!("恢复历史失败：{err}"))?;
-        self.world = world;
-        if self.selected.is_some_and(|id| self.world.key(id).is_none()) {
-            self.selected = None;
-        }
-        self.dirty = true;
-        Ok(())
-    }
-
-    pub fn undo(&mut self) -> Result<bool, String> {
-        if self.play.is_some() {
-            return Err("Play 期间不能撤销".to_string());
-        }
-        let Some(snapshot) = self.undo.pop() else {
-            return Ok(false);
-        };
-        self.redo.push(self.world.world_data());
-        self.restore_snapshot(snapshot)?;
-        Ok(true)
-    }
-
-    pub fn redo(&mut self) -> Result<bool, String> {
-        if self.play.is_some() {
-            return Err("Play 期间不能重做".to_string());
-        }
-        let Some(snapshot) = self.redo.pop() else {
-            return Ok(false);
-        };
-        self.undo.push(self.world.world_data());
-        self.restore_snapshot(snapshot)?;
-        Ok(true)
     }
 
     pub fn delete_selected(&mut self) -> Result<(), String> {
@@ -415,11 +353,15 @@ impl EditorState {
 
     fn apply_command(&mut self, command: Command) -> Result<(), String> {
         let plan = self.world.plan(vec![command]);
+        self.apply_plan(&plan)
+    }
+
+    fn apply_plan(&mut self, plan: &Plan) -> Result<(), String> {
         if !plan.is_valid() {
             return Err(format!("命令计划无效：{:?}", plan.diagnostics));
         }
         self.world
-            .apply(&plan)
+            .apply(plan)
             .map_err(|diagnostics| format!("命令应用失败：{diagnostics:?}"))?;
         Ok(())
     }
@@ -507,16 +449,13 @@ impl EditorState {
         if self.play.is_some() {
             return Err("Play 期间不能编辑".to_string());
         }
-        let before = self.world.world_data();
-        self.apply_command(Command::SetField {
+        let plan = self.world.plan(vec![Command::SetField {
             entity,
             component: ComponentId(component),
             field: field.to_string(),
             value,
-        })?;
-        self.record_undo(before);
-        self.dirty = true;
-        Ok(())
+        }]);
+        self.apply_field_plan(&plan)
     }
 
     pub fn save(&mut self) -> Result<(), String> {

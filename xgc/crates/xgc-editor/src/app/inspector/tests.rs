@@ -449,8 +449,12 @@ fn inspector_map_edits_escaped_key_and_adds_or_removes_entries() {
         Value::Map(BTreeMap::from([("second".into(), weight(0.25))])),
     );
     assert_eq!(inspector.app.state.world().revision(), revision + 3);
-    assert_eq!(inspector.app.state.undo.len(), 3);
-    assert_eq!(inspector.app.state.undo.first(), Some(&before));
+    let state = &mut inspector.app.state;
+    for _ in 0..3 {
+        assert!(state.undo().unwrap());
+    }
+    assert!(!state.undo().unwrap());
+    assert_eq!(state.world().world_data(), before);
 }
 
 #[test]

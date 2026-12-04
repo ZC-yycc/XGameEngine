@@ -14,12 +14,12 @@ use crate::Component;
 
 /// 去掉已删除的来源关联，保留实例的实体、父链、字段和修订号。
 pub fn detach_prefab_sources(
-    data: &mut WorldData,
+    entities: &mut [EntityData],
     removed: &BTreeSet<EntityId>,
     mut matches_asset: impl FnMut(&str) -> Result<bool, String>,
 ) -> Result<bool, String> {
     let mut changed = false;
-    for entity in &mut data.entities {
+    for entity in entities {
         let Some(index) = entity
             .components
             .iter()

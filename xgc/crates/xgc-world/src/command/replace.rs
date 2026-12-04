@@ -3,6 +3,21 @@
 use super::{EntityData, World};
 
 impl World {
+    /// 恢复编辑器历史中的实体和值修订，返回重做需要的原状态。
+    /// 调用者持有同一世界、本次字段事务之前的实体和世界修订。
+    pub fn restore_entity_history(
+        &mut self,
+        data: &EntityData,
+        revision: u64,
+    ) -> Result<EntityData, String> {
+        let before = self
+            .entity_data(data.id)
+            .ok_or_else(|| format!("实体不存在：{}", data.id))?;
+        self.replace_entity_raw(&before, data)?;
+        self.revision = revision;
+        Ok(before)
+    }
+
     pub(super) fn replace_entity_raw(
         &mut self,
         original: &EntityData,

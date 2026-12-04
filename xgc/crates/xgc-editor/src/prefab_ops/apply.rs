@@ -11,12 +11,12 @@ use xgc_store::{
     save_prefab_if_unchanged, PrefabDefinition, ProjectSession, StoreError,
 };
 use xgc_world::{
-    apply_prefab_values, detach_prefab_sources, plan_prefab_apply, Command, ComponentData, World,
-    WorldData,
+    apply_prefab_values, detach_prefab_sources, plan_prefab_apply, Command, ComponentData,
+    EntityData, World, WorldData,
 };
 
 use super::ProjectPrefabs;
-use crate::{EditorState, SceneFile};
+use crate::{EditorState, HistoryEntry, SceneFile};
 
 impl EditorState {
     /// 从选中实例写回来源资产。项目提交可新增一个叶节点或删除完整来源分支。
@@ -107,7 +107,7 @@ impl EditorState {
                 new_undo = Some(before);
             } else if let Some(sources) = &mut sources {
                 let mut draft = self.world.world_data();
-                if sources.detach(&mut draft, &removed)? {
+                if sources.detach(&mut draft.entities, &removed)? {
                     let mut world = World::new();
                     world.restore_world_data(&draft)?;
                     updated_world = Some(world);
@@ -116,7 +116,7 @@ impl EditorState {
                 let mut redo = self.redo.clone();
                 for state in undo.iter_mut().chain(&mut redo) {
                     // 撤销能还原旧实体，其来源关联已经随资产删除。
-                    sources.detach(state, &removed)?;
+                    sources.detach(state.entities_mut(), &removed)?;
                 }
                 detached_history = Some((undo, redo));
             }
@@ -210,7 +210,7 @@ impl SceneEdit {
         removed: &BTreeSet<EntityId>,
     ) -> Result<Self, String> {
         let replacement = match sources {
-            Some(sources) => sources.detach(&mut data, removed)?.then_some(data),
+            Some(sources) => sources.detach(&mut data.entities, removed)?.then_some(data),
             None => None,
         };
         Ok(Self {
@@ -256,22 +256,20 @@ impl<'a> Sources<'a> {
 
     fn detach(
         &mut self,
-        data: &mut WorldData,
+        entities: &mut [EntityData],
         removed: &BTreeSet<EntityId>,
     ) -> Result<bool, String> {
         let target = self.target;
-        detach_prefab_sources(
-            data,
-            removed,
-            |source| Ok(self.path(source) == Some(target)),
-        )
+        detach_prefab_sources(entities, removed, |source| {
+            Ok(self.path(source) == Some(target))
+        })
     }
 }
 
 struct ApplyDraft<'a> {
     world: &'a World,
-    undo: &'a mut [WorldData],
-    redo: &'a mut [WorldData],
+    undo: &'a mut [HistoryEntry],
+    redo: &'a mut [HistoryEntry],
 }
 
 fn check_dependencies(
@@ -296,7 +294,7 @@ fn check_dependencies(
             .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?
         {
             PrefabDefinition::Flat { mut world } if !removed.is_empty() => {
-                let direct = detach_prefab_sources(&mut world, removed, |source| {
+                let direct = detach_prefab_sources(&mut world.entities, removed, |source| {
                     let Some(link) = sources.path(source) else {
                         return Ok(false);
                     };
@@ -373,18 +371,22 @@ fn check_variant_sources(
             .canonical_scene_path(scene)
             .map_err(|err| err.to_string())?;
         let mut data = load_world(&path).map_err(|err| err.to_string())?;
-        if detach_prefab_sources(&mut data, removed, &mut matches)? {
+        if detach_prefab_sources(&mut data.entities, removed, &mut matches)? {
             return Err(format!(
                 "场景 {scene} 的预制体变体实例仍引用将删除的来源实体"
             ));
         }
     }
     if let Some(draft) = draft {
-        if detach_prefab_sources(&mut draft.world.world_data(), removed, &mut matches)? {
+        if detach_prefab_sources(
+            &mut draft.world.world_data().entities,
+            removed,
+            &mut matches,
+        )? {
             return Err("当前草稿的预制体变体实例仍引用将删除的来源实体".into());
         }
         for state in draft.undo.iter_mut().chain(draft.redo) {
-            if detach_prefab_sources(state, removed, &mut matches)? {
+            if detach_prefab_sources(state.entities_mut(), removed, &mut matches)? {
                 return Err("撤销/重做历史的预制体变体实例仍引用将删除的来源实体".into());
             }
         }

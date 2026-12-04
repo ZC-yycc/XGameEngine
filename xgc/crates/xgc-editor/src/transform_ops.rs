@@ -80,10 +80,11 @@ impl EditorState {
             .world
             .key(id)
             .ok_or_else(|| format!("实体 {} 不存在", id.raw()))?;
-        let Some(transform) = self.world.get_mut::<Transform>(key) else {
+        if !self.world.has::<Transform>(key) {
             return Err(format!("实体 {} 没有 Transform", id.raw()));
-        };
-        write(transform);
+        }
+        self.prepare_untracked_edit();
+        write(self.world.get_mut::<Transform>(key).unwrap());
         if self.world.get::<Parent>(key).is_none() {
             if let Some(global) = self.world.get_mut::<GlobalTransform>(key) {
                 write_global(global);

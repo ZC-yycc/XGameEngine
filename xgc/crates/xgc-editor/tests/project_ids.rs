@@ -248,6 +248,14 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
             Value::String("写入资产的草稿名称".into()),
         )
         .unwrap();
+    first
+        .edit_field(
+            child,
+            Name::ID.0,
+            "value",
+            Value::String("删除前改名".into()),
+        )
+        .unwrap();
     first.select(Some(child));
     first.delete_selected().unwrap();
     first.select(Some(root));
@@ -328,10 +336,17 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
     assert!(first.is_dirty());
     assert!(first.world().key(child).is_none());
     assert!(first.undo().unwrap());
-    assert!(first
-        .world()
-        .get::<PrefabInstance>(first.world().key(child).unwrap())
-        .is_none());
+    let assert_detached = |editor: &EditorState, name: &str| {
+        let world = editor.world();
+        let key = world.key(child).unwrap();
+        assert!(world.get::<PrefabInstance>(key).is_none());
+        assert_eq!(world.get::<Name>(key).unwrap().value, name);
+    };
+    assert_detached(&first, "删除前改名");
+    assert!(first.undo().unwrap());
+    assert_detached(&first, "资产子节点");
+    assert!(first.redo().unwrap());
+    assert_detached(&first, "删除前改名");
     first.save().unwrap();
     assert!(second.save().unwrap_err().contains("外部修改"));
 }

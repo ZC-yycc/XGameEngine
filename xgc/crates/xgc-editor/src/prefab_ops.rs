@@ -138,12 +138,7 @@ impl EditorState {
         if plan.is_empty() {
             return Ok(false);
         }
-        let before = self.world.world_data();
-        self.world
-            .apply(&plan)
-            .map_err(|diagnostics| format!("字段 Revert 应用失败：{diagnostics:?}"))?;
-        self.record_undo(before);
-        self.dirty = true;
+        self.apply_field_plan(&plan)?;
         Ok(true)
     }
 
