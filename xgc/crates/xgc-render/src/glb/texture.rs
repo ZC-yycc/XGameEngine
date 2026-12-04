@@ -4,6 +4,7 @@
 //! `bufferView` 取字节。这两个来源之外（data URI / 多 buffer）直接报不支持，
 //! 不做静默降级 —— 贴图静默丢失比报错难查。
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use super::{accessor_layout, read_f32, MeshError, Primitive, Root};
@@ -84,12 +85,12 @@ pub(super) fn base_color(
     Ok(Some(std::sync::Arc::new(data)))
 }
 
-fn read_image(
+fn read_image<'a>(
     root: &Root,
     image: &ImageDef,
-    bin: &[u8],
+    bin: &'a [u8],
     base_dir: Option<&Path>,
-) -> Result<Vec<u8>, MeshError> {
+) -> Result<Cow<'a, [u8]>, MeshError> {
     if let Some(uri) = image.uri.as_deref() {
         if uri.starts_with("data:") {
             return Err(MeshError::Unsupported("data URI 贴图".into()));
@@ -97,7 +98,9 @@ fn read_image(
         let base_dir = base_dir
             .ok_or_else(|| MeshError::Unsupported("模型没有文件目录，无法解析贴图 uri".into()))?;
         let uri = uri.strip_prefix("file://").unwrap_or(uri);
-        return std::fs::read(base_dir.join(uri)).map_err(|err| MeshError::Io(err.to_string()));
+        return std::fs::read(base_dir.join(uri))
+            .map(Cow::Owned)
+            .map_err(|err| MeshError::Io(err.to_string()));
     }
     if let Some(view) = image.buffer_view {
         let view = root
@@ -111,7 +114,7 @@ fn read_image(
         let bytes = bin
             .get(view.byte_offset..end)
             .ok_or_else(|| MeshError::Glb("image 超出 BIN chunk".into()))?;
-        return Ok(bytes.to_vec());
+        return Ok(Cow::Borrowed(bytes));
     }
     Err(MeshError::Missing("image.uri / image.bufferView".into()))
 }

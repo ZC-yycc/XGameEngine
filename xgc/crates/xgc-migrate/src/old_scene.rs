@@ -7,9 +7,9 @@ use xgc_world::{CollisionLayer, ComponentData};
 #[derive(Debug, Deserialize)]
 pub(crate) struct OldScene {
     pub(crate) format_version: u32,
-    #[serde(default)]
-    #[allow(dead_code)]
-    pub(crate) name: String,
+    // 文件路径承担新场景命名，旧标题只在离线读盘时校验类型。
+    #[serde(default, rename = "name")]
+    _name: String,
     #[serde(default)]
     pub(crate) entities: Vec<OldEntity>,
     /// 旧场景级光源表；缺字段时与旧 `Scene` 同款兜底（一盏默认方向光）。

@@ -56,7 +56,6 @@ struct OldEntry {
 }
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 enum OldComponentData {
     Mesh(OldMesh),
     Lod(ron::Value),
@@ -69,9 +68,7 @@ enum OldComponentData {
     Particle(old_particle::OldParticle),
     Physics(OldPhysics),
     Rust {
-        #[allow(dead_code)]
         registered_name: String,
-        #[allow(dead_code)]
         fields: Option<ron::Value>,
     },
     Lua {

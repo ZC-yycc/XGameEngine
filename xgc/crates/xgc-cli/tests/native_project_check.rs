@@ -11,6 +11,8 @@ use xgc_store::{
 };
 use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, Script, World};
 
+#[path = "native_project_check/catalog.rs"]
+mod catalog;
 #[path = "native_project_check/variants.rs"]
 mod variants;
 
