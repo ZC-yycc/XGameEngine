@@ -34,6 +34,13 @@ impl EditorState {
         if self.is_playing() {
             return Ok(());
         }
+        if let Some(project) = &self.project {
+            // 通过声明校验足以编辑，但并没有授予执行原生代码的权限。
+            project
+                .manifest()
+                .require_no_native_plugins("Editor Play")
+                .map_err(|err| err.to_string())?;
+        }
         let asset_root = self.asset_root();
         let root = asset_root.unwrap_or_else(|| Path::new("."));
         let input = if let Some(project) = &self.project {
@@ -48,7 +55,9 @@ impl EditorState {
         };
         let input = input.as_deref().map(InputMap::load).transpose()?;
 
-        let mut world = World::new();
+        let mut world = self.project.as_ref().map_or_else(World::new, |project| {
+            project.project_components().create_world()
+        });
         world
             .restore_world_data(&self.world.world_data())
             .map_err(|err| format!("进入 Play 失败：{err}"))?;

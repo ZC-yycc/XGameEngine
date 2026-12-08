@@ -2,8 +2,6 @@
 //!
 //! 脏场景与 Play 期间一律拒绝：静默丢改动救不回来，Play 世界和编辑世界是两份数据。
 
-use xgc_world::World;
-
 use crate::{EditorState, SceneFile};
 
 impl EditorState {
@@ -38,7 +36,7 @@ impl EditorState {
         let (path, data, bytes) = session
             .load_scene_for_authoring(scene)
             .map_err(|err| format!("读取场景失败：{err}"))?;
-        let mut world = World::new();
+        let mut world = session.project_components().create_world();
         world
             .restore_world_data(&data)
             .map_err(|err| format!("恢复世界失败：{err}"))?;

@@ -62,6 +62,7 @@ struct SceneFile {
 
 pub struct EditorState {
     world: World,
+    /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
     file: Option<SceneFile>,
     /// 从项目打开时才有；保存仍写当前场景文件。
@@ -146,10 +147,6 @@ impl EditorState {
                 .map_err(|err| format!("读取所属项目失败：{err}"))?
         };
         let (scene_path, data, bytes) = if let Some((session, scene)) = &binding {
-            session
-                .manifest()
-                .require_no_native_plugins("Editor 打开项目")
-                .map_err(|err| err.to_string())?;
             session.load_scene_for_authoring(scene).map_err(|err| {
                 if is_project {
                     format!("读取入口场景失败：{err}")
@@ -162,7 +159,9 @@ impl EditorState {
                 load_world_with_bytes(path).map_err(|err| format!("读取世界失败：{err}"))?;
             (path.to_path_buf(), data, bytes)
         };
-        let mut world = World::new();
+        let mut world = binding.as_ref().map_or_else(World::new, |(session, _)| {
+            session.project_components().create_world()
+        });
         world
             .restore_world_data(&data)
             .map_err(|err| format!("恢复世界失败：{err}"))?;
@@ -293,8 +292,15 @@ impl EditorState {
         Ok(())
     }
 
+    fn component_registry(&self) -> &Registry {
+        match &self.project {
+            Some(project) => project.project_components().registry(),
+            None => &self.registry,
+        }
+    }
+
     pub fn component_names(&self) -> Vec<String> {
-        self.registry
+        self.component_registry()
             .schema()
             .types
             .iter()
@@ -326,7 +332,7 @@ impl EditorState {
         }
         self.push_undo();
         let schema = self
-            .registry
+            .component_registry()
             .by_name(name)
             .ok_or_else(|| format!("未知组件：{name}"))?;
         let component = ComponentData {
@@ -405,9 +411,10 @@ impl EditorState {
         let Some(data) = self.entity_data(id) else {
             return Vec::new();
         };
+        let registry = self.component_registry();
         let mut rows = Vec::new();
         for component in &data.components {
-            let Some(schema) = self.registry.get(component.component) else {
+            let Some(schema) = registry.get(component.component) else {
                 continue;
             };
             let fields = schema

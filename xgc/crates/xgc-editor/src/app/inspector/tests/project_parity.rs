@@ -17,6 +17,9 @@ use xgc_world::{AnimEvent, Animator, ComponentData, EntityData, Name, PrefabInst
 use super::{button_events, text_position, Inspector};
 use crate::EditorState;
 
+#[cfg(windows)]
+mod project_plugins;
+
 const SCENE: &str = "scenes/main.json";
 const MANIFEST: &str = "project.xgc";
 const PREFAB: &str = "Prefabs/step.prefab.json";

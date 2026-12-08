@@ -1,6 +1,9 @@
-use eframe::egui;
+use std::path::Path;
+
+use eframe::{egui, egui_wgpu, icon_data::IconDataExt, wgpu};
 use egui::epaint::Shape;
 use xgc_base::EntityId;
+use xgc_render::GpuContext;
 use xgc_world::{Name, Parent, World};
 
 use super::{EditorApp, EditorState};
@@ -13,11 +16,15 @@ struct HierarchyUi {
 
 impl HierarchyUi {
     fn new(world: World, width: u32) -> Self {
+        Self::with_state(EditorState::new(world), width)
+    }
+
+    fn with_state(state: EditorState, width: u32) -> Self {
         let ctx = egui::Context::default();
         super::install_fonts(&ctx);
         ctx.style_mut(|style| style.animation_time = 0.0);
         Self {
-            app: EditorApp::new(EditorState::new(world)),
+            app: EditorApp::new(state),
             ctx,
             width,
         }
@@ -193,14 +200,9 @@ fn hierarchy_scrolls_and_selects_in_edit_and_play() {
 #[test]
 #[ignore = "用实际 egui GPU 合成输出 1280 / 1440 / 1920 的面板截图"]
 fn hierarchy_panel_screenshots() {
-    use eframe::{egui_wgpu, icon_data::IconDataExt, wgpu};
-    use xgc_render::GpuContext;
-
     let root = std::env::temp_dir().join("xgc-s6-hierarchy");
     std::fs::create_dir_all(&root).unwrap();
     let gpu = GpuContext::headless().unwrap();
-    let (device, queue) = (gpu.device(), gpu.queue());
-    let format = wgpu::TextureFormat::Rgba8Unorm;
     for width in [1280, 1440, 1920] {
         let (world, first, _) = seed();
         let mut ui = HierarchyUi::new(world, width);
@@ -210,58 +212,85 @@ fn hierarchy_panel_screenshots() {
         text(&output, &first_label(first));
         text(&output, "Inspector");
         text(&output, &format!("Entity {}", first.raw()));
-        let height = 720;
-        let dimensions = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [width, height],
-            pixels_per_point: output.pixels_per_point,
-        };
-        let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
-        for (id, delta) in &output.textures_delta.set {
-            renderer.update_texture(device, queue, *id, delta);
-        }
-        let primitives = ui.ctx.tessellate(output.shapes, output.pixels_per_point);
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Hierarchy screenshot"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let cmd = renderer.update_buffers(device, queue, &mut encoder, &primitives, &dimensions);
-        {
-            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            renderer.render(&mut pass.forget_lifetime(), &primitives, &dimensions);
-        }
-        queue.submit(cmd.into_iter().chain([encoder.finish()]));
-        let rgba = gpu.read_texture_rgba8(&target, width, height).unwrap();
-        let png = egui::IconData {
-            rgba,
-            width,
-            height,
-        }
-        .to_png_bytes()
-        .unwrap();
-        let path = root.join(format!("hierarchy-{width}x{height}.png"));
-        std::fs::write(&path, png).unwrap();
+        let path = root.join(format!("hierarchy-{width}x720.png"));
+        write_panel_screenshot(&gpu, &ui.ctx, output, [width, 720], &path);
         println!("Hierarchy 面板截图：{}", path.display());
     }
+}
+
+#[cfg(windows)]
+pub(super) fn plugin_panel_screenshots(scene: &Path, root: &Path, spinner: EntityId) {
+    let gpu = GpuContext::headless().unwrap();
+    for width in [1280, 1440, 1920] {
+        let mut ui = HierarchyUi::with_state(EditorState::open(scene).unwrap(), width);
+        ui.app.state.select(Some(spinner));
+        let output = ui.frame(Vec::new());
+        text(&output, "Inspector");
+        text(&output, "behaviors.spinner");
+        text(&output, "speed (f32, °/s)");
+        let path = root.join(format!("plugin-inspector-{width}x720.png"));
+        write_panel_screenshot(&gpu, &ui.ctx, output, [width, 720], &path);
+        println!("Plugin Inspector 面板截图：{}", path.display());
+    }
+}
+
+fn write_panel_screenshot(
+    gpu: &GpuContext,
+    ctx: &egui::Context,
+    output: egui::FullOutput,
+    [width, height]: [u32; 2],
+    path: &Path,
+) {
+    let (device, queue) = (gpu.device(), gpu.queue());
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let dimensions = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [width, height],
+        pixels_per_point: output.pixels_per_point,
+    };
+    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+    for (id, delta) in &output.textures_delta.set {
+        renderer.update_texture(device, queue, *id, delta);
+    }
+    let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Editor panel screenshot"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let cmd = renderer.update_buffers(device, queue, &mut encoder, &primitives, &dimensions);
+    {
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        renderer.render(&mut pass.forget_lifetime(), &primitives, &dimensions);
+    }
+    queue.submit(cmd.into_iter().chain([encoder.finish()]));
+    let rgba = gpu.read_texture_rgba8(&target, width, height).unwrap();
+    let png = egui::IconData {
+        rgba,
+        width,
+        height,
+    }
+    .to_png_bytes()
+    .unwrap();
+    std::fs::write(path, png).unwrap();
 }

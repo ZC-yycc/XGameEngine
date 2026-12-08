@@ -409,13 +409,21 @@ Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。�
 
 `project.xgc` 第 4 版的可选 `native_plugins` 列表为每个插件登记 `metadata`、`library` 两个项目相对路径，以及各自的 `metadata_sha256`、`library_sha256`。打开时校验实际文件及 SHA-256，拒绝越界、重复文件和重复的插件或组件。描述提供的字段同时用于反射目录和世界工厂。`xgc check` 用项目目录验证登记的场景、普通预制体及变体，检查不会装载 DLL，也不会改文件。清单或声明文件无效退出 1，内容含未登记组件等问题退出 2。[声明和路径校验](crates/xgc-store/src/project/native_plugins.rs) · [进程回归](crates/xgc-cli/tests/native_plugins.rs)
 
-项目声明只标识字节和组件，不授予执行权限。Store 在保存场景、分配 ID 或 Apply 等写入边界复核声明和摘要，变更后须重新打开项目。此版本的播放器、编辑器、Agent 项目入口、带项目的 CLI 运行以及 `cook`、`pack` 都会明确拒绝带插件声明的项目。当前世界 v6、预制体 v7、包清单 v3 和 XGCB v7 不变。旧 XGame 项目里的 Spinner 和 Bobber 依然待正式迁移与运行接入，此步没有将旧 `plugin.rust` 自动替换成新组件。[离线升级](crates/xgc-cli/src/upgrade_project/manifest.rs) · [共用宿主](#共用原生行为宿主)
+项目声明只标识字节和组件，不授予执行权限。Store 在保存场景、分配 ID 或 Apply 等写入边界复核声明和摘要，变更后须重新打开项目。首次接入 v4 时，仅开放体检，播放器、编辑器、Agent 项目入口、带项目的 CLI 运行以及 `cook`、`pack` 均拒绝带插件声明的项目。之后开放的编辑入口见[项目组件编辑与无头对表](#项目组件编辑与无头对表)。世界 v6、预制体 v7、包清单 v3 和 XGCB v7 不变。旧 XGame 项目里的 Spinner 和 Bobber 依然待正式迁移与运行接入，此步没有将旧 `plugin.rust` 自动替换成新组件。[离线升级](crates/xgc-cli/src/upgrade_project/manifest.rs) · [共用宿主](#共用原生行为宿主)
 
 用曾验收的 XGame 和远岸接力两份 v3 迁出物实跑。新程序的普通 `check` 拒绝旧版，离线升级的 dry-run 和正式复制均成功，源目录逐文件摘要不变。新目录清单仅改版本号，两份项目其余 43／12 个内容文件逐字节相同，`check` 均为 0 问题。远岸接力重建的包与此前包逐字节一致，含 12 个签名文件和 `cook.json`，其中 3 个 XGCB。再次升级现行、无需改写的项目退出 2，不生成输出。
 
 另在 XGame 验收副本中显式把实体 8／9 的组件投影为 Spinner／Bobber 声明，使用上一轮实际构建的 MSVC DLL。旧 `d0eb9f1` 的检查程序拒绝 v4，新程序验收清单或项目目录时均为 0 问题，所有 47 个输入文件不变。移除声明时准确报告两处未知组件，改变 DLL 或描述的原始字节时均拒绝清单。未授权的 CLI、播放器无头及窗口回放、编辑器、MCP 装载与预览都未运行该插件。窗口轨迹只有表头，MCP 前后编辑态摘要一致。`cook` 和两种 `pack` 均拒绝，已发布 XGame 包的 43 个物理文件不变，角色仍可跑 120 步并得到 `c123b7e8fd701709`。这里的字段投影只用于体检夹具，不是旧工程自动迁移的证据。验收机回执为 `tmp/xgc-m6-project-integrated/projects-reverified.ltoful/project-verification.json`。
 
 共用 ABI 宿主另用当前 Release 回放器重跑同一批真实 DLL，七个旧端检查点误差均为 0，两次 301 个世界摘要一致。文件或描述摘要不匹配仍拒载，停转对照仍在第 1 步失败。Windows MSVC 离线格式、全目标检查、严格 Clippy 与 xtask 通过。208 个测试目标中 1,047 项通过、21 项默认忽略。31 个内建 schema 两次导出与上轮逐字节相同。Showcase 151 个状态点和四张 RTX 2060 同机严格图通过，编辑器重取三档层级面板。升级后的原生远岸接力和新打包版本在无头入口各跑 37,255 步，分别与既有 14 份参考文件逐字节相同。文档门禁 0 错误、0 警告，反兼容仍超原基线 10 处（总数 481），未抬高基线。集成回执在验收机 `tmp/xgc-m6-project-integrated/`。
+
+### 项目组件编辑与无头对表
+
+编辑器和 Agent 登记场景从同一项目组件目录构造编辑世界。Inspector 的字段、默认值、范围及步长与 MCP `engine_describe`、查询和命令计划同源。切换登记场景、撤销、预制体操作及快照恢复沿用同一组工厂。MCP 恢复快照后仍会解绑磁盘登记场景，避免把来源不明的快照写回原项目。重新装入无插件的内建场景后恢复内建目录。编辑入口不装载 DLL，文件摘要通过也不授予执行权限。Editor Play、Agent 预览和重放、播放器与 `cook`／`pack` 的执行限制保持不变。[编辑器](crates/xgc-editor/tests/project_components.rs) · [MCP](crates/xgc-agent/tests/mcp_project_components.rs) · [Inspector 与 MCP 对表](crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)
+
+复用上节的实际 XGame 验收副本，以真实 MSVC DLL 和同一份描述开启两个独立编辑进程。egui Inspector 从 75 拖动到 135°/s，并验证撤销、重做和保存；stdio MCP 用查询、计划与提交完成同一改动。两侧目录均含 33 个类型，世界从 `0a705e8fb1a09fc6` 变为 `af31be8fb1a09fc6`，实体 8 和项目 ID 水位 39 保持不变，保存的 13,153 字节逐字节相同。两份编辑输出通过 `check`，源副本 46 个内容文件不变。实际 Inspector 在 1280×720、1440×720、1920×720 三档均显示 `behaviors.spinner.speed = 135`。独立非 PE 夹具也完成编辑和保存，证明这些入口未装载 DLL。旧 `d1047f5` 的同一组编辑入口拒绝打开项目，变更插件声明后的草稿 Apply 也以修复前误写、修复后拒绝的回归覆盖。实测回执在验收机 `tmp/xgc-m6-editing-integrated/verified/actual/receipt.json`。
+
+Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。210 个测试目标中 1,056 项通过、22 项默认忽略，另执行实际项目 Inspector 和三档层级面板回归。两次内建 schema 导出与上轮逐字节相同，31 个类型、含尾换行 80,700 B。RTX 2060 同机复跑 showcase 的 151 个状态点和四张严格图全部通过。原生和整包远岸接力的无头入口各跑 37,255 个固定步，14 份回放文件分别与原参考逐字节相同。文档门禁 0 错误、0 警告；反兼容门禁总数仍为 481，超原基线 10 处，未改基线。集成日志在验收机 `tmp/xgc-m6-editing-integrated/verified/`。
 
 ## 十分钟三关回放
 

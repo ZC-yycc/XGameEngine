@@ -27,8 +27,12 @@ impl EditorState {
         let file = self.file.as_ref().ok_or("请先保存场景再 Apply 预制体")?;
         let (selected, path) = self.selected_prefab_path()?;
         if let (Some(project), Some(scene)) = (&self.project, &self.scene) {
-            let mut project =
-                ProjectSession::open(project.root()).map_err(|err| err.to_string())?;
+            // 用最新清单枚举全部登记场景，但草稿的组件声明仍由已打开的会话约束。
+            let current =
+                ProjectSession::open(project.manifest_path()).map_err(|err| err.to_string())?;
+            if current.manifest().native_plugins != project.manifest().native_plugins {
+                return Err("native_plugins 声明已变；请重新打开项目".into());
+            }
             project
                 .recover_prefab_apply()
                 .map_err(|err| err.to_string())?;
@@ -53,7 +57,7 @@ impl EditorState {
                 &removed,
             )?];
             if minimum.is_some() || !removed.is_empty() {
-                for other in project
+                for other in current
                     .manifest()
                     .scene_catalog
                     .files
@@ -63,7 +67,7 @@ impl EditorState {
                     if other == scene {
                         continue;
                     }
-                    let path = project
+                    let path = current
                         .canonical_scene_path(other)
                         .map_err(|err| err.to_string())?;
                     let (saved, bytes) =
@@ -82,6 +86,7 @@ impl EditorState {
             let source_id = if let Some(minimum) = minimum {
                 // 来源 ID 归资产所有。CAS 失败也不能把已发行的号还给项目。
                 let ids = project
+                    .clone()
                     .reserve_entity_ids(1, minimum)
                     .map_err(|err| format!("新增预制体叶节点领号失败：{err}"))?;
                 Some(EntityId::from_raw(ids.start))
@@ -94,7 +99,7 @@ impl EditorState {
             let mut detached_history = None;
             if let Some((entity, binding)) = binding {
                 let before = self.world.world_data();
-                let mut world = World::new();
+                let mut world = self.world.empty_with_same_components();
                 world.restore_world_data(&before)?;
                 let bind = world.plan(vec![Command::AddComponent {
                     entity,
@@ -108,7 +113,7 @@ impl EditorState {
             } else if let Some(sources) = &mut sources {
                 let mut draft = self.world.world_data();
                 if sources.detach(&mut draft.entities, &removed)? {
-                    let mut world = World::new();
+                    let mut world = self.world.empty_with_same_components();
                     world.restore_world_data(&draft)?;
                     updated_world = Some(world);
                 }
@@ -131,6 +136,7 @@ impl EditorState {
                     |target, bytes, _| {
                         let draft = detached_history.as_mut().map(|(undo, redo)| ApplyDraft {
                             world: &self.world,
+                            scenes: &scenes,
                             undo,
                             redo,
                         });
@@ -139,7 +145,7 @@ impl EditorState {
                             target,
                             bytes,
                             &removed,
-                            &self.registry,
+                            project.project_components().registry(),
                             draft,
                         )
                         .map_err(StoreError::Format)
@@ -167,8 +173,19 @@ impl EditorState {
                 std::fs::read(&file.path).map_err(|err| format!("读取当前场景失败：{err}"))?;
             check_scene_baseline(file, &bytes)?;
             save_prefab_if_unchanged(&path, &candidate, &expected, |root, target, bytes| {
-                check_dependencies(root, target, bytes, &BTreeSet::new(), &self.registry, None)
-                    .map_err(StoreError::Format)
+                // 另存只解除场景登记，写回项目预制体仍须在锁内核对草稿的组件声明。
+                if let Some(project) = &self.project {
+                    project.ensure_native_plugins_unchanged()?;
+                }
+                check_dependencies(
+                    root,
+                    target,
+                    bytes,
+                    &BTreeSet::new(),
+                    self.component_registry(),
+                    None,
+                )
+                .map_err(StoreError::Format)
             })
             .map_err(|err| format!("写回预制体失败：{err}"))?;
             Ok(candidate.entities.len())
@@ -268,6 +285,7 @@ impl<'a> Sources<'a> {
 
 struct ApplyDraft<'a> {
     world: &'a World,
+    scenes: &'a [SceneEdit],
     undo: &'a mut [HistoryEntry],
     redo: &'a mut [HistoryEntry],
 }
@@ -347,6 +365,7 @@ fn check_dependencies(
                 path.display()
             ));
         }
+        let draft = draft.ok_or("结构性 Apply 缺少场景基准")?;
         check_variant_sources(&mut sources, &affected, removed, draft)?;
     }
     Ok(())
@@ -356,39 +375,33 @@ fn check_variant_sources(
     sources: &mut Sources<'_>,
     affected: &BTreeSet<PathBuf>,
     removed: &BTreeSet<EntityId>,
-    draft: Option<ApplyDraft<'_>>,
+    draft: ApplyDraft<'_>,
 ) -> Result<(), String> {
-    // 在 Store 回调持锁期间使用最新场景清单。变体实例不能按普通资产删除关联。
-    let project = ProjectSession::open(sources.project.root()).map_err(|err| err.to_string())?;
+    // Store 已在同一把锁下核对各场景的登记、路径和字节。变体实例不能按普通资产删除关联。
     let mut matches = |source: &str| {
         Ok(sources
             .path(source)
             .is_some_and(|path| affected.contains(path)))
     };
-    for file in &project.manifest().scene_catalog.files {
-        let scene = &file.world;
-        let path = project
-            .canonical_scene_path(scene)
-            .map_err(|err| err.to_string())?;
-        let mut data = load_world(&path).map_err(|err| err.to_string())?;
+    for scene in draft.scenes {
+        let mut data = load_world(&scene.path).map_err(|err| err.to_string())?;
         if detach_prefab_sources(&mut data.entities, removed, &mut matches)? {
             return Err(format!(
-                "场景 {scene} 的预制体变体实例仍引用将删除的来源实体"
+                "场景 {} 的预制体变体实例仍引用将删除的来源实体",
+                scene.scene
             ));
         }
     }
-    if let Some(draft) = draft {
-        if detach_prefab_sources(
-            &mut draft.world.world_data().entities,
-            removed,
-            &mut matches,
-        )? {
-            return Err("当前草稿的预制体变体实例仍引用将删除的来源实体".into());
-        }
-        for state in draft.undo.iter_mut().chain(draft.redo) {
-            if detach_prefab_sources(state.entities_mut(), removed, &mut matches)? {
-                return Err("撤销/重做历史的预制体变体实例仍引用将删除的来源实体".into());
-            }
+    if detach_prefab_sources(
+        &mut draft.world.world_data().entities,
+        removed,
+        &mut matches,
+    )? {
+        return Err("当前草稿的预制体变体实例仍引用将删除的来源实体".into());
+    }
+    for state in draft.undo.iter_mut().chain(draft.redo) {
+        if detach_prefab_sources(state.entities_mut(), removed, &mut matches)? {
+            return Err("撤销/重做历史的预制体变体实例仍引用将删除的来源实体".into());
         }
     }
     Ok(())

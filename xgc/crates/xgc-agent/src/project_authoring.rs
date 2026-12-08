@@ -7,7 +7,7 @@ use xgc_base::{scene_catalog::SceneFile, EntityId};
 use xgc_host::prefab::load_instance_prefab;
 use xgc_reflect::ComponentId;
 use xgc_store::{load_world, save_snapshot, ProjectSession};
-use xgc_world::{Command, Plan, PrefabInstance};
+use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
 
 use crate::{required_str, required_u64, Agent};
 
@@ -19,6 +19,13 @@ pub(super) struct ProjectScene {
 }
 
 impl ProjectScene {
+    pub(super) fn require_no_native_plugins(&self, operation: &str) -> Result<(), String> {
+        self.session
+            .manifest()
+            .require_no_native_plugins(operation)
+            .map_err(|err| err.to_string())
+    }
+
     pub(super) fn preview_scene<'a>(
         &self,
         project: &'a ProjectSession,
@@ -74,10 +81,6 @@ impl Agent {
         let path = Path::new(required_str(params, "path")?);
         let project = ProjectSession::containing_scene(path).map_err(|err| err.to_string())?;
         let (data, binding) = if let Some((session, scene)) = project {
-            session
-                .manifest()
-                .require_no_native_plugins("Agent 打开项目场景")
-                .map_err(|err| err.to_string())?;
             let (path, data, bytes) = session
                 .load_scene_for_authoring(&scene)
                 .map_err(|err| err.to_string())?;
@@ -91,10 +94,19 @@ impl Agent {
         } else {
             (load_world(path).map_err(|err| err.to_string())?, None)
         };
-        let mut result = self.replace_edit_world(&data, "恢复失败")?;
+        // 描述、字段寻址和实体构造使用会话校验过的同一目录，不加载 DLL。
+        let (world, registry) = match &binding {
+            Some(binding) => {
+                let components = binding.session.project_components();
+                (components.create_world(), components.registry().clone())
+            }
+            None => (World::new(), builtin_registry()),
+        };
+        let mut result = self.replace_edit_world(world, &data, "恢复失败")?;
         if let Some(binding) = &binding {
             result["next_entity_id"] = json!(binding.session.manifest().next_entity_id.to_string());
         }
+        self.registry = registry;
         self.project_scene = binding;
         Ok(result)
     }

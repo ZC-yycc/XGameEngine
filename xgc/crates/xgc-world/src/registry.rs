@@ -91,8 +91,8 @@ impl World {
         Ok(world)
     }
 
-    /// 预制体比较已保存的场景时使用运行世界的同一份组件注册，只替换实体数据。
-    pub(super) fn empty_with_same_components(&self) -> Self {
+    /// 为编辑历史、快照或预制体建立空世界。数据只提供实体和值，构造仍沿用当前组件目录。
+    pub fn empty_with_same_components(&self) -> Self {
         Self {
             factories: self.factories.clone(),
             attachments: self.attachments.as_ref().map(|_| Box::default()),

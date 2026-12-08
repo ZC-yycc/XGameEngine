@@ -25,7 +25,7 @@ impl EditorState {
             Some(root) => {
                 let project = ProjectPrefabs::new(root)?;
                 let path = project.path(path)?;
-                let prefab = project.load(&path, &self.registry)?;
+                let prefab = project.load(&path, self.component_registry())?;
                 let source = match prefab.variant_source {
                     Some(source) => source,
                     None => project.flat_source(&path)?,
@@ -89,7 +89,7 @@ impl EditorState {
             return Err("Play 期间不能 Revert 预制体".to_string());
         }
         let (selected, source) = self.selected_prefab_source()?;
-        let data = load_instance_prefab(self.project_root(), source, &self.registry)?;
+        let data = load_instance_prefab(self.project_root(), source, self.component_registry())?;
         let before = self.world.world_data();
         let mapping = match &mut self.project {
             Some(project) => {
@@ -127,13 +127,14 @@ impl EditorState {
             .prefab_instance(entity)
             .ok_or("实体没有预制体来源")?
             .source;
-        let data = load_instance_prefab(self.project_root(), source, &self.registry)?;
+        let registry = self.component_registry();
+        let data = load_instance_prefab(self.project_root(), source, registry)?;
         let plan = self.world.plan_prefab_field_revert(
             &data,
             entity,
             ComponentId(component),
             field,
-            &self.registry,
+            registry,
         )?;
         if plan.is_empty() {
             return Ok(false);

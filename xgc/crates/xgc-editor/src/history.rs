@@ -21,7 +21,7 @@ impl HistoryEntry {
     fn restore(&self, world: &mut World) -> Result<Self, String> {
         match self {
             Self::World(snapshot) => {
-                let mut restored = World::new();
+                let mut restored = world.empty_with_same_components();
                 restored.restore_world_data(snapshot)?;
                 let inverse = Self::World(world.world_data());
                 *world = restored;

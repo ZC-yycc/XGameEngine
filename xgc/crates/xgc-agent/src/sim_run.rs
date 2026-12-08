@@ -15,6 +15,7 @@ pub(super) const MAX_FRAMES: u64 = 300;
 pub(super) const MAX_WATCHES: usize = 16;
 pub(super) const MIN_DT: f64 = 1.0 / 240.0;
 pub(super) const MAX_DT: f64 = 1.0;
+const PREVIEW_OPERATION: &str = "Agent 预览和回放";
 
 /// 显式记录的起点和逐帧观察。连接只保留最近一次成功记录。
 pub(super) struct RecordedPreview {
@@ -78,8 +79,18 @@ pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
     };
     let samples = frames as usize + 1;
     let mut watch = parse_watch(agent, params.get("watch"), samples)?;
-    let initial = agent.world().world_data();
     let project = project.map(open_project).transpose()?;
+    // 参数中的项目只选择预览资源，不能绕过当前编辑场景的原生插件限制。
+    if let Some(binding) = &agent.project_scene {
+        binding.require_no_native_plugins(PREVIEW_OPERATION)?;
+    }
+    // 快照恢复会解绑，但仍保留项目组件目录，即使没有实体使用这些组件。
+    if agent.registry.f32_schemas().next().is_some() {
+        return Err(format!(
+            "{PREVIEW_OPERATION} 暂不支持保留 native_plugins 组件目录的编辑世界"
+        ));
+    }
+    let initial = agent.world().world_data();
     let scene = match (&project, &agent.project_scene) {
         (Some(project), Some(binding)) => binding
             .preview_scene(project)?
@@ -199,7 +210,7 @@ fn open_project(path: &Path) -> Result<ProjectSession, String> {
         .map_err(|err| format!("project {} 打不开：{err}", path.display()))?;
     project
         .manifest()
-        .require_no_native_plugins("Agent 预览和回放")
+        .require_no_native_plugins(PREVIEW_OPERATION)
         .map_err(|err| err.to_string())?;
     Ok(project)
 }
