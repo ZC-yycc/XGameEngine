@@ -7,11 +7,11 @@
 > 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
 
 [远岸接力](acceptance/m2-course/README.md)包含三关角色游玩及原生、整包播放器的回放验收。
-[BehaviorsDemo](examples/behaviors-plugin/README.md#迁移-xgame-项目)给出从旧项目显式迁移 Rust 附件并在原生播放器运行的步骤。
+[BehaviorsDemo](examples/behaviors-plugin/README.md#迁移-xgame-项目)给出离线迁移 Rust 附件、整项目打包和显式授权运行的步骤。
 
 ## 当前阶段
 
-**M0 已完成；M1 前十刀已落地**：`xgc-base`（持久 ID / 句柄 / 诊断）、
+**M0 基础已落地，性能出口未达标；M1 前十刀已落地**：`xgc-base`（持久 ID / 句柄 / 诊断）、
 `xgc-reflect`（组件注册表 / 确定性 schema / 动态字段读写 / schema 语义校验）、
 `xgc-world`（archetype 列式存储、单 / 双组件可变查询、按 archetype 分片的并行
 遍历、生成回收、`Command` 事务 plan / apply / revert、结构化 `Spawn` / `Despawn` /

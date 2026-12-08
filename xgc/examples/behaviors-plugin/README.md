@@ -1,6 +1,6 @@
 # BehaviorsDemo 原生插件样例
 
-这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。带同一份声明的 Windows 原生项目可在[播放器显式授权](../../CUTOVER.md#原生项目播放器的显式授权)后运行。编辑器 Play 和游戏包尚未提供 DLL 装载入口。
+这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 原生项目和游戏包都需要[启动者显式授权](../../CUTOVER.md#带原生行为的整项目游戏包)。编辑器 Play 和 Agent 预览尚不运行原生插件。
 
 [作者描述](plugin.json)是组件 ID、字段顺序、默认值和钩子访问声明的唯一来源。[构建脚本](build.rs)用共用描述解析器和 SHA-256 生成 DLL 内的回调号、字段槽、钩子掩码和描述摘要。宿主用同一份原始字节注册项目组件，读取 World 列，验证 ABI 输出再提交变换。摘要只复核文件身份，不能为未知 DLL 授权。
 
@@ -36,10 +36,18 @@ $cli = 'xgc/target/debug/xgc.exe'
 & $cli check $project
 $dllHash = (Get-FileHash -LiteralPath $built).Hash.ToLowerInvariant()
 $metadataHash = (Get-FileHash -LiteralPath "$sample/plugin.json").Hash.ToLowerInvariant()
-& xgc/target/debug/xgc-player.exe $project 300 --scene Scenes/components.ron --trust-native-plugin "${dllHash}:$metadataHash"
+$trust = "${dllHash}:$metadataHash"
+& xgc/target/debug/xgc-player.exe $project 300 --scene Scenes/components.ron --trust-native-plugin $trust
+
+$package = 'tmp/xgc-behaviors-package'
+& $cli pack $project $package
+& $cli run-cooked $package 300 --scene Scenes/components.ron --trust-native-plugin $trust
+& xgc/target/debug/xgc-player.exe $package --scene Scenes/components.ron --trust-native-plugin $trust
 ```
 
-同一个映射也可升级带旧行为记录的原生项目。用旧原生项目目录替换 `projects/XGame`，输出仍为全新目录。迁移不授权执行，只有显式传入可信双摘要的播放器会运行行为。当前 `cook` 和 `pack` 仍拒绝带原生插件的项目。
+省略播放器帧数会打开窗口。游戏包不再需要源项目，但必须用可信构建产物的两个摘要授权，不从游戏包获取授权值。每个插件传入一次 `--trust-native-plugin`。只有整项目 `pack` 收录插件，资产型 `cook` 和单世界 `pack` 不支持带原生插件的项目。
+
+同一个映射也可升级带旧行为记录的原生项目。用旧原生项目目录替换 `projects/XGame`，输出仍为全新目录。
 
 ## 行为检查点
 

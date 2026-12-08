@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
 use xgc_base::path::normalize_project_relative;
+pub use xgc_base::plugin_metadata::NativePluginDeclaration;
 use xgc_world::ProjectComponents;
 
 use super::{
@@ -16,15 +16,6 @@ use super::{
     ProjectManifest, ProjectSession, PROJECT_FILE, PROJECT_LOCK,
 };
 use crate::{Result, StoreError};
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NativePluginDeclaration {
-    pub metadata: String,
-    pub library: String,
-    pub metadata_sha256: String,
-    pub library_sha256: String,
-}
 
 /// 调用方显式提交的单组授权。文本格式为 `DLL_SHA256:METADATA_SHA256`，
 /// 两个摘要各为 64 位小写十六进制，不接受额外字符。
@@ -79,6 +70,17 @@ impl VerifiedNativePlugin {
         &self.metadata_bytes
     }
 
+    /// 打包复制已核验的同一份 DLL，不按清单路径再次打开源文件。
+    pub fn read_library(&mut self) -> Result<Vec<u8>> {
+        use std::io::{Read, Seek};
+
+        let file = &mut self.library.file;
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
     fn into_file_locks(self) -> [File; 2] {
         [self.metadata.file, self.library.file]
     }
@@ -106,21 +108,19 @@ struct PluginFile<'a> {
     sha256: &'a str,
 }
 
-impl NativePluginDeclaration {
-    fn files(&self) -> [PluginFile<'_>; 2] {
-        [
-            PluginFile {
-                field: "metadata",
-                path: &self.metadata,
-                sha256: &self.metadata_sha256,
-            },
-            PluginFile {
-                field: "library",
-                path: &self.library,
-                sha256: &self.library_sha256,
-            },
-        ]
-    }
+fn declared_files(declaration: &NativePluginDeclaration) -> [PluginFile<'_>; 2] {
+    [
+        PluginFile {
+            field: "metadata",
+            path: &declaration.metadata,
+            sha256: &declaration.metadata_sha256,
+        },
+        PluginFile {
+            field: "library",
+            path: &declaration.library,
+            sha256: &declaration.library_sha256,
+        },
+    ]
 }
 
 impl PluginFile<'_> {
@@ -161,7 +161,8 @@ fn decode_sha256(text: &str) -> Option<[u8; 32]> {
     Some(digest)
 }
 
-fn check_grants(
+/// 项目和包使用同一摘要对集合；文件通过体检不能替代显式许可。
+pub fn check_native_plugin_grants(
     declarations: &[NativePluginDeclaration],
     grants: &[NativePluginGrant],
 ) -> Result<()> {
@@ -173,7 +174,7 @@ fn check_grants(
     }
     let mut missing = Vec::new();
     for declaration in declarations {
-        let [metadata, library] = declaration.files();
+        let [metadata, library] = declared_files(declaration);
         // 按摘要对匹配，逐项消费；拆开的 DLL 或描述摘要不能互相搭配。
         if !remaining.remove(&NativePluginGrant {
             library_sha256: library.digest()?,
@@ -204,7 +205,7 @@ fn check_grants(
 
 pub(super) fn validate_declarations(declarations: &[NativePluginDeclaration]) -> Result<()> {
     let mut paths = BTreeSet::new();
-    for artifact in declarations.iter().flat_map(NativePluginDeclaration::files) {
+    for artifact in declarations.iter().flat_map(declared_files) {
         let path = artifact.normalized()?;
         let first = path.split('/').next().unwrap_or_default();
         if [PROJECT_FILE, PROJECT_LOCK, prefab_apply::PENDING_FILE]
@@ -281,9 +282,14 @@ impl ProjectSession {
         &self,
         grants: &[NativePluginGrant],
     ) -> Result<Vec<VerifiedNativePlugin>> {
-        let expected = &self.manifest.native_plugins;
-        check_grants(expected, grants)?;
-        let (path, manifest, _) = read_current_manifest(&self.manifest_path, Some(expected))?;
+        check_native_plugin_grants(&self.manifest.native_plugins, grants)?;
+        self.native_plugin_files()
+    }
+
+    /// 组包只复核声明和原始字节，不需要也不能获得运行授权。
+    pub fn native_plugin_files(&self) -> Result<Vec<VerifiedNativePlugin>> {
+        let (path, manifest, _) =
+            read_current_manifest(&self.manifest_path, Some(&self.manifest.native_plugins))?;
         verify_files(
             project_parent(&path),
             &manifest.native_plugins,
@@ -384,7 +390,7 @@ fn verify_files<T>(
     let mut identities = BTreeSet::new();
     let mut plugins = Vec::with_capacity(declarations.len());
     for declaration in declarations {
-        let [metadata, library] = declaration.files();
+        let [metadata, library] = declared_files(declaration);
         let mut open = |artifact: PluginFile<'_>| {
             let opened = artifact.open(root)?;
             if !identities.insert(opened.identity) {

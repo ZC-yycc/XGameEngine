@@ -15,8 +15,12 @@ fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
     xgc_asset::pack_project(
         &target,
         CookRuntime::default(),
-        data.next_id,
-        catalog,
+        xgc_asset::CookContent::Playable {
+            next_entity_id: data.next_id,
+            scene_catalog: catalog,
+            native_plugins: Vec::new(),
+        },
+        Default::default(),
         |_, _| Ok(assets.iter().map(ToString::to_string).collect()),
         |_, _, _| panic!("夹具不引用预制体"),
         |_, path| xgc_store::save_world_binary(path, &data).map_err(|err| err.to_string()),
@@ -56,10 +60,10 @@ fn runs_cooked_world_and_scripts() {
     let id = world.entity(key).unwrap();
     let cooked = package(&dir, &world, &["move.lua", "finish.lua"]);
     let stats = run_headless(&cooked, 3, None, NativePluginTrust::default()).unwrap();
-    // 授权只面向明确声明插件的原生项目，不能在包入口被静默接受。
+    // 无插件包的许可集合也必须精确匹配，不能默许多余授权。
     let grant = format!("{}:{}", "0".repeat(64), "1".repeat(64));
     for (value, status, message) in [
-        (grant.as_str(), 1, "cooked 目录不接受"),
+        (grant.as_str(), 1, "多余授权"),
         ("*", 2, "64 位小写十六进制"),
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_xgc-player"))

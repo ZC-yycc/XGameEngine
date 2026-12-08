@@ -27,7 +27,8 @@ use xgc_world::{ProjectComponents, WorldData};
 
 mod native_plugins;
 pub use native_plugins::{
-    audit_native_plugin_files, NativePluginDeclaration, NativePluginGrant, VerifiedNativePlugin,
+    audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,
+    NativePluginGrant, VerifiedNativePlugin,
 };
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;

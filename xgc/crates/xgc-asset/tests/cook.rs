@@ -274,8 +274,12 @@ fn pack_fixture(
     let (manifest, warning) = pack_project(
         &target,
         CookRuntime::default(),
-        100,
-        scene_catalog,
+        CookContent::Playable {
+            next_entity_id: 100,
+            scene_catalog,
+            native_plugins: Vec::new(),
+        },
+        Default::default(),
         |_, _| Ok(["a.lua".into(), "b.lua".into()].into_iter().collect()),
         |_, _, _| unreachable!("没有预制体"),
         write,
@@ -307,7 +311,8 @@ fn playable_catalog_and_worlds_are_signed_and_verified() {
         first.content,
         CookContent::Playable {
             next_entity_id: 100,
-            scene_catalog: catalog.clone()
+            scene_catalog: catalog.clone(),
+            native_plugins: Vec::new(),
         }
     );
     assert_eq!(
@@ -424,8 +429,12 @@ fn both_reserved_names_are_checked_before_recovery() {
     let (new, _) = pack_project(
         &target,
         CookRuntime::default(),
-        100,
-        catalog(),
+        CookContent::Playable {
+            next_entity_id: 100,
+            scene_catalog: catalog(),
+            native_plugins: Vec::new(),
+        },
+        Default::default(),
         |_, _| Ok(Default::default()),
         |_, _, _| unreachable!("没有预制体"),
         write_world,

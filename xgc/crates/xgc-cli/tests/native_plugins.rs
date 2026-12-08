@@ -1,4 +1,4 @@
-//! 原生插件体检与打包门禁的进程回归，不执行插件代码。
+//! 原生插件体检、离线打包与授权门禁的进程回归，不执行插件代码。
 #![cfg(windows)]
 
 use std::collections::BTreeMap;
@@ -7,12 +7,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use xgc_asset::{verify_manifest, CookContent, CookManifest};
 use xgc_base::{diagnostics::WORLD_UNKNOWN_COMPONENT, sha256, EntityId};
+use xgc_host::CookedSession;
 use xgc_reflect::{ComponentId, Value};
-use xgc_store::{load_prefab, load_project, load_world, save_prefab, save_world, PrefabDefinition};
-use xgc_world::{ComponentData, EntityData, Name, PrefabFieldOverride, WorldData};
+use xgc_store::{
+    audit_native_plugin_files, load_prefab, load_project, load_world, resolve_prefab, save_prefab,
+    save_world, PrefabDefinition,
+};
+use xgc_world::{ComponentData, EntityData, Name, PrefabFieldOverride, PrefabInstance, WorldData};
 
 const MANIFEST: &str = "project.xgc";
+const COOK_MANIFEST: &str = "cook.json";
+const TRUST: &str = "--trust-native-plugin";
+const LOADER_ERROR: &str = "装载原生插件失败";
 const METADATA: &str = "Plugins/check-fixture.json";
 const LIBRARY: &str = "Plugins/check-fixture.dll";
 const SCENE: &str = "scenes/main.json";
@@ -28,27 +36,7 @@ const PREFAB_ID: u64 = 81;
 #[test]
 fn check_accepts_declared_fields_without_loading_the_dll_byte_sentinel() {
     let project = Fixture::new("declared");
-    for (prefab, guid) in [(PREFAB, BASE_GUID), (VARIANT, VARIANT_GUID)] {
-        fs::write(
-            project.0.join(format!("{prefab}.meta")),
-            format!("(guid: {guid:?})"),
-        )
-        .unwrap();
-    }
-    // 变体覆盖也需要真实的项目字段定义，不能只在场景体检时替换目录。
-    save_prefab(
-        &project.0.join(VARIANT),
-        &PrefabDefinition::Variant {
-            base: format!("guid://{BASE_GUID}"),
-            overrides: vec![PrefabFieldOverride {
-                source_id: EntityId::from_raw(PREFAB_ID),
-                component: GAIN,
-                field_path: "gain".into(),
-                value: Value::F64(0.875),
-            }],
-        },
-    )
-    .unwrap();
+    project.write_gain_variant();
 
     let directory = project.check(&project.0, 0);
     let manifest = project.check(&project.0.join(MANIFEST), 0);
@@ -131,16 +119,15 @@ fn check_reports_undeclared_components_in_scene_and_prefab() {
 }
 
 #[test]
-fn cook_and_both_pack_forms_refuse_plugins_without_replacing_published_output() {
+fn cook_and_single_world_pack_refuse_plugins_without_replacing_published_output() {
     let project = Fixture::new("publish");
     let root = project.0.as_path();
     let scene = root.join(SCENE);
     let workspace = project.workspace();
     let assets = workspace.join("assets");
     let playable = workspace.join("playable");
-    let commands: [(&str, &[&Path]); 3] = [
+    let commands: [(&str, &[&Path]); 2] = [
         ("cook", &[root, &assets]),
-        ("pack", &[root, &playable]),
         ("pack", &[&scene, root, &playable]),
     ];
 
@@ -154,25 +141,219 @@ fn cook_and_both_pack_forms_refuse_plugins_without_replacing_published_output() 
     for (command, paths) in commands {
         run_cli(command, paths, 0);
     }
-    assert!(assets.join("cook.json").is_file() && playable.join("cook.json").is_file());
+    assert!(assets.join(COOK_MANIFEST).is_file() && playable.join(COOK_MANIFEST).is_file());
+    let native = project.pack("native-no-plugins");
+    // 冻结接入插件前的 v3 夹具字节，不能以重新打包的结果充当旧基准。
+    let old_manifest = fs::read(native.join(COOK_MANIFEST)).unwrap();
+    let old_world = fs::read(native.join("Worlds/scenes/main.xgcb")).unwrap();
+    assert_eq!(
+        sha256_hex(&old_manifest),
+        "951856ea56aa84c7e5ef06ba6a6d0311a17fa129ccacf583fd51cf67d8cfe0c2"
+    );
+    assert_eq!(
+        sha256_hex(&old_world),
+        "c61970a64e028d032d3915ee10af774566d4c6054d3b547be678a57377526f6c"
+    );
+    assert_eq!(snapshot(&native), snapshot(&playable));
 
     // 只更改清单声明，排除普通体检或组包输入损坏导致的拒绝。
     fs::write(manifest, with_plugins).unwrap();
     project.check(root, 0);
     let before = snapshot(workspace);
     for (command, paths) in commands {
-        let output = run_cli(command, paths, 2);
-        assert!(output.stdout.is_empty());
-        let error = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            error.contains("native_plugins"),
-            "{command} {paths:?}：{error}"
-        );
+        assert_error(run_cli(command, paths, 2), &["native_plugins"]);
         assert_eq!(
             snapshot(workspace),
             before,
             "{command} {paths:?} 改变了项目或已发布产物"
         );
+    }
+}
+
+#[test]
+fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_without_loading() {
+    let project = Fixture::new("pack-declared");
+    project.write_gain_variant();
+    let mut scene = load_world(&project.0.join(SCENE)).unwrap();
+    let variant_ref = format!("guid://{VARIANT_GUID}");
+    // 只有场景真正引用变体，才能迫使 pack 用项目字段目录解析基资产和覆盖。
+    scene.entities[0]
+        .components
+        .push(ComponentData::from_component(&PrefabInstance {
+            source: variant_ref.clone(),
+            source_id: PREFAB_ID,
+            root: true,
+        }));
+    save_world(&project.0.join(SCENE), &scene).unwrap();
+
+    let packed = project.pack("pack-dir");
+    let from_manifest = project.workspace().join("pack-manifest");
+    run_cli("pack", &[&project.0.join(MANIFEST), &from_manifest], 0);
+    assert_eq!(snapshot(&packed), snapshot(&from_manifest));
+
+    let declarations = load_project(&project.0.join(MANIFEST))
+        .unwrap()
+        .native_plugins;
+    assert_eq!(declarations.len(), 1);
+    let json: serde_json::Value =
+        serde_json::from_slice(&fs::read(packed.join(COOK_MANIFEST)).unwrap()).unwrap();
+    assert_eq!(json["version"], 3);
+    assert_eq!(json["content"]["kind"], "playable");
+    assert_eq!(
+        json["content"]["native_plugins"],
+        serde_json::to_value(&declarations).unwrap()
+    );
+
+    let packed = packed.canonicalize().unwrap();
+    let manifest = verify_manifest(&packed).unwrap().unwrap();
+    for relative in [LIBRARY, METADATA, PREFAB, VARIANT] {
+        assert_eq!(
+            manifest.read_verified_file(&packed, relative).unwrap(),
+            fs::read(project.0.join(relative)).unwrap(),
+            "包里必须登记并保留 {relative} 的原文"
+        );
+    }
+
+    // 仅从包内描述建目录，证明读出的世界和变体能还原项目字段，而非只把未知列抄进包。
+    let session = CookedSession::open(&packed).unwrap();
+    let (data, _) = session.load_start(Some(SCENE)).unwrap();
+    assert_eq!(data, scene);
+    let world = session.restore_world(&data).unwrap();
+    assert_eq!(
+        world.get_field(EntityId::from_raw(SCENE_ID), GAIN, "gain"),
+        Some(Value::F64(0.75))
+    );
+
+    let (components, _plugins) = audit_native_plugin_files(&packed, &declarations).unwrap();
+    let assets = xgc_asset::scan(&packed).unwrap();
+    let variant = resolve_prefab(
+        &packed,
+        assets.resolve_unique(&variant_ref).unwrap(),
+        components.registry(),
+        |reference| assets.resolve_unique(reference).map(Path::to_path_buf),
+        |path| assets.unique_reference_for_path(path),
+        |path| Ok(fs::read(path)?),
+    )
+    .unwrap();
+    let world = session.restore_world(&variant.world).unwrap();
+    assert_eq!(
+        world.get_field(EntityId::from_raw(PREFAB_ID), GAIN, "gain"),
+        Some(Value::F64(0.875))
+    );
+}
+
+#[test]
+fn run_cooked_requires_exact_plugin_authorization_before_loading() {
+    let project = Fixture::new("cooked-trust");
+    let packed = project.pack("packed");
+    let [library, metadata] = [LIBRARY, METADATA].map(|path| project.digest(path));
+    let exact = format!("{library}:{metadata}");
+    let wrong_library = format!("{}:{metadata}", "0".repeat(64));
+    let wrong_metadata = format!("{library}:{}", "0".repeat(64));
+    let rejected: [(&[&str], &[&str]); 5] = [
+        (&[], &["缺少授权"]),
+        (&[&wrong_library], &["缺少授权", "多余授权"]),
+        (&[&wrong_metadata], &["缺少授权", "多余授权"]),
+        (&[&exact, &exact], &["授权重复"]),
+        (&[&exact, &wrong_metadata], &["多余授权"]),
+    ];
+    // 一个摘要相同并不等于授权了这对文件，正确授权也不能盖掉重复或多余项。
+    for (grants, expected) in rejected {
+        let mut args = vec!["0", "--scene", SCENE];
+        for grant in grants {
+            args.extend([TRUST, *grant]);
+        }
+        assert_cooked_error(&packed, &args, 1, expected);
+    }
+    assert_cooked_error(&packed, &[TRUST], 2, &[TRUST]);
+    assert_cooked_error(&packed, &[TRUST, "not-a-pair"], 2, &["授权"]);
+
+    // 同一非 PE 文件仅在授权完全匹配时才会抵达系统加载器。
+    let args = ["0", "--scene", SCENE, TRUST, &exact];
+    assert_cooked_error(&packed, &args, 1, &[LOADER_ERROR]);
+}
+
+#[test]
+fn run_cooked_rejects_modified_plugin_bytes_even_with_recomputed_file_index() {
+    let project = Fixture::new("cooked-tampering");
+    let packed = project.pack("packed");
+    let exact = project.grant();
+    let args = [TRUST, &exact];
+    let manifest_path = packed.join(COOK_MANIFEST);
+    let original_manifest = fs::read(&manifest_path).unwrap();
+    for (file, digest_field) in [(LIBRARY, "library_sha256"), (METADATA, "metadata_sha256")] {
+        let path = packed.join(file);
+        let original = fs::read(&path).unwrap();
+        let mut changed = original.clone();
+        // 描述仍是同一个合法 JSON，只改原始字节，避免误测成解析错误。
+        changed.push(b' ');
+        fs::write(&path, &changed).unwrap();
+        assert_cooked_error(&packed, &args, 1, &["文件内容变化", file]);
+
+        // 故意让普通完整性索引通过，才测得出 Store 的 SHA-256 是独立门禁。
+        let mut manifest: CookManifest = serde_json::from_slice(&original_manifest).unwrap();
+        let index = manifest
+            .files
+            .iter()
+            .position(|entry| entry.path == file)
+            .unwrap();
+        manifest.files[index].size = changed.len() as u64;
+        manifest.files[index].hash = fnv_hex(&changed);
+        write_reindexed_manifest(&manifest_path, &mut manifest);
+        verify_manifest(&packed).unwrap().unwrap();
+        assert_cooked_error(&packed, &args, 1, &[digest_field, "SHA-256", file]);
+
+        // 连声明都跟着更新后，旧授权也不能用于不同的原文。
+        let CookContent::Playable { native_plugins, .. } = &mut manifest.content else {
+            panic!("夹具应为可运行的包");
+        };
+        if file == LIBRARY {
+            native_plugins[0].library_sha256 = sha256_hex(&changed);
+        } else {
+            native_plugins[0].metadata_sha256 = sha256_hex(&changed);
+        }
+        write_reindexed_manifest(&manifest_path, &mut manifest);
+        assert_cooked_error(&packed, &args, 1, &["缺少授权", "多余授权"]);
+
+        fs::write(path, original).unwrap();
+        fs::write(&manifest_path, &original_manifest).unwrap();
+    }
+}
+
+#[test]
+fn failed_native_repack_preserves_a_package_independent_from_changed_sources() {
+    let project = Fixture::new("repack-changed");
+    let packed = project.pack("packed");
+    let before = snapshot(&packed);
+    let exact = project.grant();
+
+    for file in [LIBRARY, METADATA, MANIFEST] {
+        let path = project.0.join(file);
+        let original = fs::read(&path).unwrap();
+        let changed = if file == MANIFEST {
+            // 用合法但不匹配的摘要修改声明，不把测试降级为语法错误。
+            String::from_utf8(original.clone())
+                .unwrap()
+                .replace(&project.digest(METADATA), &"0".repeat(64))
+                .into_bytes()
+        } else {
+            let mut bytes = original.clone();
+            bytes.push(b' ');
+            bytes
+        };
+        fs::write(&path, changed).unwrap();
+        let output = xgc("pack").args([&project.0, &packed]).output().unwrap();
+        let artifact = if file == MANIFEST { METADATA } else { file };
+        assert_error(output, &["native_plugins", "SHA-256", artifact]);
+        assert_eq!(
+            snapshot(&packed),
+            before,
+            "源 {file} 损坏后旧包必须逐字节保留"
+        );
+        verify_manifest(&packed).unwrap().unwrap();
+        // 源文件尚未还原。旧包仍应独立完成校验与授权，直达非 PE 探针的加载错误。
+        assert_cooked_error(&packed, &[TRUST, &exact], 1, &[LOADER_ERROR]);
+        fs::write(path, original).unwrap();
     }
 }
 
@@ -241,6 +422,45 @@ impl Fixture {
         .unwrap();
     }
 
+    fn write_gain_variant(&self) {
+        for (prefab, guid) in [(PREFAB, BASE_GUID), (VARIANT, VARIANT_GUID)] {
+            fs::write(
+                self.0.join(format!("{prefab}.meta")),
+                format!("(guid: {guid:?})"),
+            )
+            .unwrap();
+        }
+        // 覆盖的是项目字段，误用仅内建的目录会在解析变体时失败。
+        save_prefab(
+            &self.0.join(VARIANT),
+            &PrefabDefinition::Variant {
+                base: format!("guid://{BASE_GUID}"),
+                overrides: vec![PrefabFieldOverride {
+                    source_id: EntityId::from_raw(PREFAB_ID),
+                    component: GAIN,
+                    field_path: "gain".into(),
+                    value: Value::F64(0.875),
+                }],
+            },
+        )
+        .unwrap();
+    }
+
+    fn pack(&self, label: &str) -> PathBuf {
+        let packed = self.workspace().join(label);
+        let output = run_cli("pack", &[&self.0, &packed], 0);
+        assert!(output.stderr.is_empty(), "{output:?}");
+        packed
+    }
+
+    fn digest(&self, file: &str) -> String {
+        sha256_hex(&fs::read(self.0.join(file)).unwrap())
+    }
+
+    fn grant(&self) -> String {
+        format!("{}:{}", self.digest(LIBRARY), self.digest(METADATA))
+    }
+
     fn check(&self, path: &Path, code: i32) -> Output {
         let before = snapshot(&self.0);
         let output = run_cli("check", &[path], code);
@@ -268,20 +488,68 @@ impl Drop for Fixture {
     }
 }
 
+fn xgc(command: &str) -> Command {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_xgc"));
+    child.arg(command);
+    child
+}
+
 fn run_cli(command: &str, paths: &[&Path], code: i32) -> Output {
-    let output = Command::new(env!("CARGO_BIN_EXE_xgc"))
-        .arg(command)
-        .args(paths)
-        .output()
-        .unwrap();
+    run_with_exit(xgc(command).args(paths), code)
+}
+
+fn run_with_exit(command: &mut Command, code: i32) -> Output {
+    let output = command.output().unwrap();
     assert_eq!(
         output.status.code(),
         Some(code),
-        "{command} {paths:?}\n{}\n{}",
+        "{command:?}\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
     output
+}
+
+fn assert_cooked_error(dir: &Path, args: &[&str], code: i32, expected: &[&str]) {
+    assert_error(
+        run_with_exit(xgc("run-cooked").arg(dir).args(args), code),
+        expected,
+    );
+}
+
+fn assert_error(output: Output, expected: &[&str]) {
+    assert!(
+        !output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
+    );
+    let error = String::from_utf8(output.stderr).unwrap();
+    for part in expected {
+        assert!(error.contains(*part), "缺少诊断 {part}：{error}");
+    }
+    assert_eq!(
+        error.contains(LOADER_ERROR),
+        expected.contains(&LOADER_ERROR),
+        "{error}"
+    );
+}
+
+fn write_reindexed_manifest(path: &Path, manifest: &mut CookManifest) {
+    let signed = serde_json::to_vec(&(
+        manifest.version,
+        &manifest.content,
+        &manifest.runtime,
+        &manifest.files,
+    ))
+    .unwrap();
+    manifest.signature = fnv_hex(&signed);
+    fs::write(path, serde_json::to_vec_pretty(manifest).unwrap()).unwrap();
+}
+
+fn fnv_hex(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 fn gain_world(id: u64, gain: f64) -> WorldData {
@@ -325,7 +593,7 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
             } else {
                 Some(fs::read(&path).unwrap())
             };
-            entries.insert(path, bytes);
+            entries.insert(path.strip_prefix(root).unwrap().to_path_buf(), bytes);
         }
     }
     entries

@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
 use xgc_base::path::normalize_project_relative;
+use xgc_base::plugin_metadata::NativePluginDeclaration;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
 use xgc_base::scene_catalog::SceneCatalog;
 
@@ -29,10 +30,15 @@ pub struct CookedFile {
 impl CookedFile {
     fn read_verified(&self, dir: &Path) -> Result<Vec<u8>, String> {
         let bytes = read_package_file(dir, &self.path)?;
-        if bytes.len() as u64 != self.size || fnv_hex(&bytes) != self.hash {
+        self.check_bytes(&bytes)?;
+        Ok(bytes)
+    }
+
+    fn check_bytes(&self, bytes: &[u8]) -> Result<(), String> {
+        if bytes.len() as u64 != self.size || fnv_hex(bytes) != self.hash {
             return Err(format!("文件内容变化：{}", self.path));
         }
-        Ok(bytes)
+        Ok(())
     }
 }
 
@@ -87,6 +93,9 @@ pub enum CookContent {
     Playable {
         next_entity_id: u64,
         scene_catalog: SceneCatalog,
+        /// 缺省为空，无插件包的文件表与完整性摘要保持原样。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        native_plugins: Vec<NativePluginDeclaration>,
     },
 }
 
@@ -95,6 +104,7 @@ impl CookContent {
         let Self::Playable {
             next_entity_id,
             scene_catalog,
+            native_plugins,
         } = self
         else {
             return Ok(());
@@ -114,7 +124,26 @@ impl CookContent {
                 ));
             }
         }
-        validate_paths(scene_catalog.files.iter().map(|file| file.world.as_str()))
+        let plugin_paths = native_plugins
+            .iter()
+            .flat_map(NativePluginDeclaration::paths);
+        for path in plugin_paths.clone() {
+            validate_asset_path(path)?;
+        }
+        validate_paths(
+            scene_catalog
+                .files
+                .iter()
+                .map(|file| file.world.as_str())
+                .chain(plugin_paths),
+        )
+    }
+
+    pub fn native_plugins(&self) -> &[NativePluginDeclaration] {
+        match self {
+            Self::Assets {} => &[],
+            Self::Playable { native_plugins, .. } => native_plugins,
+        }
     }
 }
 
@@ -145,6 +174,13 @@ impl CookManifest {
             .file(relative)
             .ok_or_else(|| format!("manifest 未登记文件：{relative}"))?;
         file.read_verified(dir)
+    }
+
+    /// 校验调用方已打开并锁定的原文，避免验包与原生装载采用不同的文件实例。
+    pub fn check_file_bytes(&self, relative: &str, bytes: &[u8]) -> Result<(), String> {
+        self.file(relative)
+            .ok_or_else(|| format!("manifest 未登记文件：{relative}"))?
+            .check_bytes(bytes)
     }
 
     fn file(&self, relative: &str) -> Option<&CookedFile> {
@@ -183,6 +219,16 @@ impl CookManifest {
         if let Some(input) = &self.runtime.input {
             if self.file(input).is_none() {
                 return Err(format!("manifest 未登记项目输入映射：{input}"));
+            }
+        }
+        for path in self
+            .content
+            .native_plugins()
+            .iter()
+            .flat_map(NativePluginDeclaration::paths)
+        {
+            if self.file(path).is_none() {
+                return Err(format!("manifest 未登记原生插件文件：{path}"));
             }
         }
         Ok(())

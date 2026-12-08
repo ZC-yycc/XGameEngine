@@ -9,13 +9,83 @@ mod windows;
 use std::{collections::BTreeMap, fs::File, path::Path, rc::Rc};
 
 use xgc_base::plugin_abi::BehaviorFn;
-use xgc_base::plugin_metadata::{BehaviorComponent, Hook};
+use xgc_base::plugin_metadata::{BehaviorComponent, Hook, NativePluginDeclaration};
 use xgc_base::EntityId;
+use xgc_store::{
+    check_native_plugin_grants, NativePluginGrant, ProjectSession, VerifiedNativePlugin,
+};
 use xgc_world::{ComponentId, ProjectComponents};
 
 use crate::ScriptedRunner;
 
 pub(super) use stage::NativeStage;
+
+/// 本次启动者显式认可的二进制与原始描述摘要，不能从项目或游戏包自行取得。
+#[derive(Clone, Copy, Default)]
+pub struct NativePluginTrust<'a>(&'a [NativePluginGrant]);
+
+impl<'a> NativePluginTrust<'a> {
+    /// # Safety
+    /// 调用者须信任命中的 DLL、其初始化、依赖、ABI 代码及路径命名空间。
+    /// 文件摘要只证明身份。不得用未经调用者明确授权的清单或外来输入构造许可。
+    #[allow(unsafe_code)]
+    pub unsafe fn from_explicit_grants(grants: &'a [NativePluginGrant]) -> Self {
+        Self(grants)
+    }
+
+    pub fn attach_project(
+        self,
+        runner: &mut ScriptedRunner,
+        session: &ProjectSession,
+    ) -> Result<(), String> {
+        if self.0.is_empty() && session.manifest().native_plugins.is_empty() {
+            return Ok(());
+        }
+        let files = session
+            .verified_native_plugins(self.0)
+            .map_err(|err| format!("授权项目原生插件失败：{err}"))?;
+        Self::attach_verified(runner, &files)
+    }
+
+    pub(super) fn attach_cooked(
+        self,
+        runner: &mut ScriptedRunner,
+        declarations: &[NativePluginDeclaration],
+        files: &[VerifiedNativePlugin],
+    ) -> Result<(), String> {
+        check_native_plugin_grants(declarations, self.0)
+            .map_err(|err| format!("授权 cooked 原生插件失败：{err}"))?;
+        Self::attach_verified(runner, files)
+    }
+
+    #[allow(unsafe_code)]
+    fn attach_verified(
+        runner: &mut ScriptedRunner,
+        files: &[VerifiedNativePlugin],
+    ) -> Result<(), String> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let inputs: Vec<_> = files
+            .iter()
+            .map(|file| PluginInput {
+                library: file.library_path(),
+                library_sha256: file.library_sha256(),
+                metadata: file.metadata_bytes(),
+                verified_library: Some(file.library_file()),
+            })
+            .collect();
+        // SAFETY: 两个入口均已完整匹配启动者的授权，Store 句柄仍保护整批核验字节。
+        let plugins = unsafe { NativePlugins::load_trusted(&inputs) }
+            .map_err(|err| format!("装载原生插件失败：{err}"))?;
+        runner.set_native_plugins(&plugins, |event| {
+            eprintln!(
+                "native: {} entity={} hook={:?} {}",
+                event.component, event.entity, event.hook, event.message
+            );
+        })
+    }
+}
 
 impl ScriptedRunner {
     /// 为已经用同一项目目录建立的世界启用可信原生回调；固定步本身不装载 DLL。

@@ -8,9 +8,10 @@ use xgc_asset::{CookContent, CookManifest, CookRuntime};
 use xgc_base::scene_catalog::SceneFile;
 use xgc_render::MeshCache;
 use xgc_sim::InputMap;
-use xgc_world::{World, WorldData};
+use xgc_store::{audit_native_plugin_files, VerifiedNativePlugin};
+use xgc_world::{ProjectComponents, World, WorldData};
 
-use crate::{asset_paths, ScriptedRunner};
+use crate::{asset_paths, native::NativePluginTrust, ScriptedRunner};
 
 #[derive(Debug)]
 pub enum CookedOpenError {
@@ -31,10 +32,35 @@ impl fmt::Display for CookedOpenError {
 
 impl std::error::Error for CookedOpenError {}
 
-#[derive(Clone)]
 pub struct CookedSession {
     root: PathBuf,
     manifest: Rc<CookManifest>,
+    native: Option<CookedPlugins>,
+}
+
+struct CookedPlugins {
+    components: ProjectComponents,
+    files: Vec<VerifiedNativePlugin>,
+}
+
+impl CookedPlugins {
+    fn audit(root: &Path, manifest: &CookManifest) -> Result<Option<Self>, String> {
+        let declared = manifest.content.native_plugins();
+        if declared.is_empty() {
+            return Ok(None);
+        }
+        let (components, mut files) = audit_native_plugin_files(root, declared)
+            .map_err(|err| format!("校验 cooked 原生插件失败：{err}"))?;
+        for (plugin, file) in declared.iter().zip(&mut files) {
+            // 用 Store 实际打开的原文核对包文件表。两个检查之间不能换掉 DLL 或描述。
+            manifest.check_file_bytes(&plugin.metadata, file.metadata_bytes())?;
+            let library = file
+                .read_library()
+                .map_err(|err| format!("{}：{err}", plugin.library))?;
+            manifest.check_file_bytes(&plugin.library, &library)?;
+        }
+        Ok(Some(Self { components, files }))
+    }
 }
 
 impl CookedSession {
@@ -45,9 +71,12 @@ impl CookedSession {
         if matches!(manifest.content, CookContent::Assets {}) {
             return Err(CookedOpenError::AssetsOnly);
         }
+        let native = CookedPlugins::audit(root, &manifest)
+            .map_err(|err| CookedOpenError::Verification(vec![err]))?;
         Ok(Self {
             root: root.to_path_buf(),
             manifest: Rc::new(manifest),
+            native,
         })
     }
 
@@ -75,31 +104,64 @@ impl CookedSession {
             unreachable!("资产目录不能建立游戏包会话");
         };
         let (file, identity) = scene_catalog.select(requested)?;
-        Ok((self.load_scene(file)?, identity.to_owned()))
+        Ok((
+            load_scene(&self.root, &self.manifest, file)?,
+            identity.to_owned(),
+        ))
     }
 
-    pub fn runner(&self, mut world: World, scene: String) -> (ScriptedRunner, MeshCache) {
+    pub fn restore_world(&self, data: &WorldData) -> Result<World, String> {
+        let mut world = self
+            .native
+            .as_ref()
+            .map_or_else(World::new, |native| native.components.create_world());
+        world
+            .restore_world_data(data)
+            .map_err(|err| format!("恢复世界失败：{err}"))?;
+        Ok(world)
+    }
+
+    pub fn runner(
+        &self,
+        mut world: World,
+        scene: String,
+        trust: NativePluginTrust<'_>,
+        uses_input: bool,
+    ) -> Result<(ScriptedRunner, MeshCache, Option<InputMap>), String> {
+        // 无头不采样输入，但原生库初始化之前也必须先拒绝坏输入映射。
+        let input = if uses_input || self.native.is_some() {
+            self.input_map()?
+        } else {
+            None
+        };
         world.set_collision_layers(&self.runtime().layers);
         let assets = asset_paths(Some(&self.root), &self.runtime().search_paths);
         let (mut runner, meshes) = ScriptedRunner::with_assets(world, assets);
         let CookContent::Playable {
             next_entity_id,
             scene_catalog,
+            native_plugins,
         } = &self.manifest.content
         else {
             unreachable!("资产目录不能建立游戏包会话");
         };
-        let session = self.clone();
+        let files = self
+            .native
+            .as_ref()
+            .map_or(&[][..], |native| native.files.as_slice());
+        trust.attach_cooked(&mut runner, native_plugins, files)?;
+        let manifest = Rc::clone(&self.manifest);
+        let root = self.root.clone();
         runner.set_scene_source(scene_catalog.clone(), scene, *next_entity_id, move |file| {
-            session.load_scene(file)
+            load_scene(&root, &manifest, file)
         });
-        (runner, meshes)
+        Ok((runner, meshes, input))
     }
+}
 
-    fn load_scene(&self, file: &SceneFile) -> Result<WorldData, String> {
-        // 读取时核对本次字节，校验后被改写的世界也不能进入固定步。
-        let bytes = self.manifest.read_verified_file(&self.root, &file.world)?;
-        xgc_store::decode_world(&bytes)
-            .map_err(|err| format!("读取 cooked 世界 {} 失败：{err}", file.world))
-    }
+fn load_scene(root: &Path, manifest: &CookManifest, file: &SceneFile) -> Result<WorldData, String> {
+    // 读取时核对本次字节，校验后被改写的世界也不能进入固定步。
+    let bytes = manifest.read_verified_file(root, &file.world)?;
+    xgc_store::decode_world(&bytes)
+        .map_err(|err| format!("读取 cooked 世界 {} 失败：{err}", file.world))
 }

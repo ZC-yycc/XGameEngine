@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use xgc_base::path::{is_prefab_path, normalize_project_relative};
-use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
+use xgc_base::scene_catalog::SceneFile;
 
 use crate::{catalog_from_metas, find_files_in, is_meta_path, AssetCatalog};
 
@@ -102,22 +102,32 @@ fn cook_project_with_selection(
     Ok(manifest)
 }
 
-/// 各场景写入调用方验证过的 XGCB。完整组包并回读成功后，才替换正式目录。
+/// 场景写入已验证的 XGCB，插件复制调用方从核验句柄取得的原文。
+/// 完整组包并回读成功后才替换正式目录，发布路径不装载 DLL。
 pub fn pack_project(
     target: &PackTarget,
     runtime: CookRuntime,
-    next_entity_id: u64,
-    scene_catalog: SceneCatalog,
+    content: CookContent,
+    native_files: BTreeMap<String, Vec<u8>>,
     world_dependencies: impl FnOnce(&Path, &AssetCatalog) -> Result<BTreeSet<String>, String>,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
     mut write_world: impl FnMut(&SceneFile, &Path) -> Result<(), String>,
 ) -> Result<(CookManifest, Option<String>), String> {
-    let runtime = runtime.normalized()?;
-    let content = CookContent::Playable {
-        next_entity_id,
-        scene_catalog,
+    let CookContent::Playable { native_plugins, .. } = &content else {
+        return Err("组包需要可运行的场景目录".into());
     };
+    let runtime = runtime.normalized()?;
     content.validate()?;
+    let declared: BTreeSet<_> = native_plugins
+        .iter()
+        .flat_map(|plugin| plugin.paths())
+        .collect();
+    if !declared
+        .into_iter()
+        .eq(native_files.keys().map(String::as_str))
+    {
+        return Err("插件原文与 cook.json 的 native_plugins 登记不一致".into());
+    }
     let source_root = &target.source;
     if !source_root.is_dir() {
         return Err(format!("项目根不是目录：{}", source_root.display()));
@@ -129,10 +139,19 @@ pub fn pack_project(
             read_prefab(source_root, &catalog, path).map(Some)
         })
     })?;
+    validate_paths(
+        files
+            .iter()
+            .map(|file| file.relative.as_str())
+            .chain(native_files.keys().map(String::as_str)),
+    )?;
     let staging = target.staging()?;
     let package = staging.package();
-    let mut manifest = CookManifest::new(content, runtime, files.len());
+    let mut manifest = CookManifest::new(content, runtime, files.len() + native_files.len());
     write_assets(&package, &files, &mut manifest)?;
+    for (relative, bytes) in native_files {
+        write_asset(&package, &relative, &bytes, &mut manifest)?;
+    }
     let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
         unreachable!("组包始终使用可运行的场景目录");
     };
@@ -242,18 +261,27 @@ fn write_assets(
 ) -> Result<(), String> {
     fs::create_dir(out).map_err(|err| format!("创建组包目录失败：{err}"))?;
     for file in files {
-        let destination = out.join(&file.relative);
-        let parent = destination.parent().expect("资产路径已校验");
-        fs::create_dir_all(parent).map_err(|err| format!("创建目录失败：{err}"))?;
-        let bytes = file.read()?;
-        fs::write(&destination, &bytes)
-            .map_err(|err| format!("写入 {} 失败：{err}", destination.display()))?;
-        manifest.files.push(CookedFile {
-            path: file.relative.clone(),
-            size: bytes.len() as u64,
-            hash: fnv_hex(&bytes),
-        });
+        write_asset(out, &file.relative, &file.read()?, manifest)?;
     }
+    Ok(())
+}
+
+fn write_asset(
+    out: &Path,
+    relative: &str,
+    bytes: &[u8],
+    manifest: &mut CookManifest,
+) -> Result<(), String> {
+    let destination = out.join(relative);
+    let parent = destination.parent().expect("资产路径已校验");
+    fs::create_dir_all(parent).map_err(|err| format!("创建目录失败：{err}"))?;
+    fs::write(&destination, bytes)
+        .map_err(|err| format!("写入 {} 失败：{err}", destination.display()))?;
+    manifest.files.push(CookedFile {
+        path: relative.into(),
+        size: bytes.len() as u64,
+        hash: fnv_hex(bytes),
+    });
     Ok(())
 }
 

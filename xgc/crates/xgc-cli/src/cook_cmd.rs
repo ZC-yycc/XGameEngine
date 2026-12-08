@@ -6,15 +6,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use xgc_asset::{
-    cooked_world_path, resolve_read_path, AssetCatalog, CookRuntime, PackTarget,
+    cooked_world_path, resolve_read_path, AssetCatalog, CookContent, CookRuntime, PackTarget,
     PrefabDependencies, SearchPaths,
 };
 use xgc_base::path::normalize_project_relative;
 use xgc_base::scene_catalog::SceneCatalog;
-use xgc_host::{CookedOpenError, CookedSession};
+use xgc_host::{native::NativePluginTrust, CookedOpenError, CookedSession};
 use xgc_reflect::{AssetKind, Registry};
-use xgc_store::{load_world, load_world_binary, resolve_prefab, save_world_binary, ProjectSession};
-use xgc_world::{builtin_registry, World, WorldData};
+use xgc_store::{
+    load_world, load_world_binary, resolve_prefab, save_world_binary, NativePluginDeclaration,
+    NativePluginGrant, ProjectSession,
+};
+use xgc_world::{builtin_registry, ProjectComponents, World, WorldData};
 
 use crate::runtime_cmd::{load_native_runtime, native_runtime, read_native_manifest};
 
@@ -100,16 +103,33 @@ fn command_result(result: CommandResult) -> ExitCode {
 fn pack_native(path: &Path, out: &Path) -> CommandResult {
     let session = ProjectSession::open(path).map_err(|err| (2, format!("读取项目失败：{err}")))?;
     let manifest = session.manifest();
-    manifest
-        .require_no_native_plugins("xgc pack")
-        .map_err(|err| (2, err.to_string()))?;
     let catalog = &manifest.scene_catalog;
-    let paths = catalog
+    let mut paths = catalog
         .files
         .iter()
         .map(|file| session.scene_path(&file.world))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| (2, err.to_string()))?;
+    let mut native_plugins = manifest.native_plugins.clone();
+    let mut native_files = BTreeMap::new();
+    if !native_plugins.is_empty() {
+        let files = session
+            .native_plugin_files()
+            .map_err(|err| (2, err.to_string()))?;
+        for (plugin, mut file) in native_plugins.iter_mut().zip(files) {
+            // Store 已校验路径。目标保留项目相对路径，复制内容则取自核验句柄。
+            for path in [&mut plugin.metadata, &mut plugin.library] {
+                *path = normalize_project_relative(path).map_err(|err| (2, err.to_string()))?;
+                paths.push(session.root().join(&*path));
+            }
+            native_files.insert(plugin.metadata.clone(), file.metadata_bytes().to_vec());
+            native_files.insert(
+                plugin.library.clone(),
+                file.read_library()
+                    .map_err(|err| (2, format!("读取原生插件 {} 失败：{err}", plugin.library)))?,
+            );
+        }
+    }
     let inputs: Vec<_> = std::iter::once(session.manifest_path())
         .chain(paths.iter().map(PathBuf::as_path))
         .collect();
@@ -142,6 +162,9 @@ fn pack_native(path: &Path, out: &Path) -> CommandResult {
             next_entity_id: manifest.next_entity_id,
             worlds,
             require_dependencies: true,
+            components: (!native_plugins.is_empty()).then(|| session.project_components()),
+            native_plugins,
+            native_files,
         },
     )
 }
@@ -212,6 +235,9 @@ fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
             next_entity_id,
             worlds: BTreeMap::from([(scene, data)]),
             require_dependencies: false,
+            components: None,
+            native_plugins: Vec::new(),
+            native_files: BTreeMap::new(),
         },
     )
 }
@@ -232,15 +258,22 @@ fn check_project_watermark(world: &str, data: &WorldData, next: u64) -> Result<(
     Ok(())
 }
 
-struct PackInput {
+struct PackInput<'a> {
     runtime: CookRuntime,
     catalog: SceneCatalog,
     next_entity_id: u64,
     worlds: BTreeMap<String, WorldData>,
     require_dependencies: bool,
+    components: Option<&'a ProjectComponents>,
+    native_plugins: Vec<NativePluginDeclaration>,
+    native_files: BTreeMap<String, Vec<u8>>,
 }
 
-fn publish_pack(target: Result<PackTarget, String>, out: &Path, input: PackInput) -> CommandResult {
+fn publish_pack(
+    target: Result<PackTarget, String>,
+    out: &Path,
+    input: PackInput<'_>,
+) -> CommandResult {
     let failed = |err| (1, format!("烹饪失败：{err}"));
     let target = target.map_err(failed)?;
     let PackInput {
@@ -249,32 +282,39 @@ fn publish_pack(target: Result<PackTarget, String>, out: &Path, input: PackInput
         next_entity_id,
         worlds,
         require_dependencies,
+        components,
+        native_plugins,
+        native_files,
     } = input;
     for file in &mut catalog.files {
         file.world = cooked_world_path(&file.world).map_err(failed)?;
     }
     let count = catalog.files.len();
     let search = SearchPaths::new(&runtime.search_paths);
-    let registry = builtin_registry();
+    let builtins;
+    let registry = match components {
+        Some(components) => components.registry(),
+        None => {
+            builtins = builtin_registry();
+            &builtins
+        }
+    };
     let mut prefab_bytes = BTreeMap::new();
     let (manifest, warning) = xgc_asset::pack_project(
         &target,
         runtime,
-        next_entity_id,
-        catalog,
+        CookContent::Playable {
+            next_entity_id,
+            scene_catalog: catalog,
+            native_plugins,
+        },
+        native_files,
         |root, catalog| {
             let mut paths = BTreeSet::new();
             for (scene, data) in &worlds {
                 paths.extend(
-                    referenced_paths(
-                        root,
-                        data,
-                        catalog,
-                        &search,
-                        &registry,
-                        require_dependencies,
-                    )
-                    .map_err(|err| format!("场景 {scene}：{err}"))?,
+                    referenced_paths(root, data, catalog, &search, registry, require_dependencies)
+                        .map_err(|err| format!("场景 {scene}：{err}"))?,
                 );
             }
             Ok(paths)
@@ -285,13 +325,14 @@ fn publish_pack(target: Result<PackTarget, String>, out: &Path, input: PackInput
                 catalog,
                 path,
                 &search,
-                &registry,
+                registry,
                 &mut prefab_bytes,
                 require_dependencies,
             )
         },
         |file, path| {
-            write_and_check_world(path, &worlds[&file.scene])
+            let world = components.map_or_else(World::new, ProjectComponents::create_world);
+            write_and_check_world(path, &worlds[&file.scene], world)
                 .map_err(|err| format!("场景 {}：{err}", file.scene))
         },
     )
@@ -307,14 +348,14 @@ fn publish_pack(target: Result<PackTarget, String>, out: &Path, input: PackInput
     Ok(())
 }
 
-fn write_and_check_world(path: &Path, data: &WorldData) -> Result<(), String> {
+fn write_and_check_world(path: &Path, data: &WorldData, mut world: World) -> Result<(), String> {
     save_world_binary(path, data).map_err(|err| format!("写入二进制 cooked world 失败：{err}"))?;
     let binary =
         load_world_binary(path).map_err(|err| format!("校验二进制 cooked world 失败：{err}"))?;
     if &binary != data {
         return Err("源场景与二进制世界内容不同".into());
     }
-    World::new()
+    world
         .restore_world_data(&binary)
         .map_err(|err| format!("恢复 cooked world 失败：{err}"))
 }
@@ -323,37 +364,51 @@ pub fn run_cooked(mut args: impl Iterator<Item = String>) -> ExitCode {
     let Some(dir) = args.next() else {
         return command_result(Err((
             2,
-            "用法：xgc run-cooked <输出目录> [帧数] [--scene 场景]".into(),
+            "用法：xgc run-cooked <输出目录> [帧数] [--scene 场景] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…".into(),
         )));
     };
     command_result(run_package(Path::new(&dir), args))
 }
 
 fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandResult {
+    let mut frames = None;
+    let mut scene = None;
+    let mut grants = Vec::<NativePluginGrant>::new();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--scene" if scene.is_none() => {
+                scene = Some(args.next().ok_or_else(|| (2, "--scene 缺少场景".into()))?);
+            }
+            "--trust-native-plugin" => {
+                let value = args
+                    .next()
+                    .ok_or_else(|| (2, "--trust-native-plugin 需要 DLL 和描述的 SHA-256".into()))?;
+                grants.push(
+                    value
+                        .parse()
+                        .map_err(|err| (2, format!("--trust-native-plugin：{err}")))?,
+                );
+            }
+            _ if frames.is_none() => {
+                frames = Some(arg.parse::<u64>().map_err(|_| (2, "帧数不是整数".into()))?);
+            }
+            _ => return Err((2, format!("无法识别的 run-cooked 参数：{arg}"))),
+        }
+    }
     let session = CookedSession::open(dir).map_err(|err| match err {
         CookedOpenError::Verification(differences) => (1, differences.join("\n")),
         err => (2, err.to_string()),
     })?;
-    let mut frames = None;
-    let mut scene = None;
-    while let Some(arg) = args.next() {
-        if arg == "--scene" && scene.is_none() {
-            scene = Some(args.next().ok_or_else(|| (2, "--scene 缺少场景".into()))?);
-        } else if frames.is_none() {
-            frames = Some(arg.parse::<u64>().map_err(|_| (2, "帧数不是整数".into()))?);
-        } else {
-            return Err((2, format!("无法识别的 run-cooked 参数：{arg}")));
-        }
-    }
     let frames = frames.unwrap_or(60);
     let (data, scene) = session
         .load_start(scene.as_deref())
         .map_err(|err| (2, err))?;
-    let mut world = World::new();
-    world
-        .restore_world_data(&data)
-        .map_err(|err| (2, format!("恢复世界失败：{err}")))?;
-    let (mut runner, _) = session.runner(world, scene);
+    let world = session.restore_world(&data).map_err(|err| (2, err))?;
+    // SAFETY: 只用启动者显式给出的 CLI 许可；不能从已经通过校验的包构造许可。
+    let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
+    let (mut runner, _, _) = session
+        .runner(world, scene, trust, false)
+        .map_err(|err| (1, err))?;
     for _ in 0..frames {
         runner.step().map_err(|err| (2, err))?;
     }

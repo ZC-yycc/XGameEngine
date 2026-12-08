@@ -462,8 +462,12 @@ mod tests {
                     quality: manifest.quality,
                     layers: manifest.layers.clone(),
                 },
-                manifest.next_entity_id,
-                catalog,
+                xgc_asset::CookContent::Playable {
+                    next_entity_id: manifest.next_entity_id,
+                    scene_catalog: catalog,
+                    native_plugins: Vec::new(),
+                },
+                Default::default(),
                 |_, _| Ok(["move.lua".into()].into()),
                 |_, _, _| panic!("夹具不引用预制体"),
                 |_, path| {

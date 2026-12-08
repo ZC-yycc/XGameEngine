@@ -2,12 +2,28 @@
 
 use std::collections::BTreeSet;
 
-use serde::{de, Deserialize, Deserializer};
+use serde::{de, Deserialize, Deserializer, Serialize};
 
 use crate::plugin_abi::{
     HOOK_DESTROY, HOOK_START, HOOK_UPDATE, LOCAL_YXZ_DEGREES, MAX_FIELDS, MAX_STATE_BYTES,
     WORLD_POSITION,
 };
+
+/// 原生项目和可运行包共用的文件身份。声明不授予 DLL 执行权限。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativePluginDeclaration {
+    pub metadata: String,
+    pub library: String,
+    pub metadata_sha256: String,
+    pub library_sha256: String,
+}
+
+impl NativePluginDeclaration {
+    pub fn paths(&self) -> [&str; 2] {
+        [&self.metadata, &self.library]
+    }
+}
 
 pub const MAX_PLUGIN_METADATA_BYTES: usize = 64 * 1024;
 
