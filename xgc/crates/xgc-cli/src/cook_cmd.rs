@@ -19,7 +19,7 @@ use xgc_world::{builtin_registry, World, WorldData};
 use crate::runtime_cmd::{load_native_runtime, native_runtime, read_native_manifest};
 
 fn cook_runtime(root: &Path) -> Result<CookRuntime, String> {
-    Ok(load_native_runtime(root)?.unwrap_or_else(|| CookRuntime::standalone(root)))
+    Ok(load_native_runtime(root, "xgc cook")?.unwrap_or_else(|| CookRuntime::standalone(root)))
 }
 
 pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
@@ -100,6 +100,9 @@ fn command_result(result: CommandResult) -> ExitCode {
 fn pack_native(path: &Path, out: &Path) -> CommandResult {
     let session = ProjectSession::open(path).map_err(|err| (2, format!("读取项目失败：{err}")))?;
     let manifest = session.manifest();
+    manifest
+        .require_no_native_plugins("xgc pack")
+        .map_err(|err| (2, err.to_string()))?;
     let catalog = &manifest.scene_catalog;
     let paths = catalog
         .files
@@ -148,7 +151,7 @@ fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
     let target = PackTarget::prepare(root, &[world_path], out);
     let data = load_world(world_path).map_err(|err| (2, format!("读取世界失败：{err}")))?;
     let manifest_path = root.join("project.xgc");
-    let project = read_native_manifest(&manifest_path).map_err(|err| (2, err))?;
+    let project = read_native_manifest(&manifest_path, "xgc pack").map_err(|err| (2, err))?;
     let runtime = project
         .as_ref()
         .map_or_else(|| CookRuntime::standalone(root), native_runtime);

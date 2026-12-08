@@ -361,6 +361,7 @@ fn manifest(root: &Path) -> ProjectManifest {
     fs::create_dir_all(root.join("Prefabs/Nested")).unwrap();
     let manifest = ProjectManifest {
         format_version: xgc_store::PROJECT_FORMAT_VERSION,
+        native_plugins: Vec::new(),
         next_entity_id: 1_000,
         name: "Fixture".into(),
         scene_catalog: SceneCatalog {

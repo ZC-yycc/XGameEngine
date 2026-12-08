@@ -133,10 +133,14 @@ fn write_offline_manifest(root: &Path, version: u32, watermark: Option<u64>) {
 }
 
 fn write_current_manifest(root: &Path, watermark: u64) {
+    write_catalog_manifest(root, PROJECT_FORMAT_VERSION, watermark);
+}
+
+fn write_catalog_manifest(root: &Path, version: u32, watermark: u64) {
     let manifest = format!(
         r#"// 这段原文在只升级预制体时应全部保留。
         (
-            format_version: {PROJECT_FORMAT_VERSION},
+            format_version: {version},
             next_entity_id: {watermark},
             scene_catalog: (
                 entry_scene: "Levels/Main.ron",
@@ -154,7 +158,8 @@ fn write_current_manifest(root: &Path, watermark: u64) {
 
 fn assert_upgraded_manifest(root: &Path, watermark: u64) {
     let manifest = load_project(&root.join("project.xgc")).unwrap();
-    assert_eq!(manifest.format_version, 3);
+    assert_eq!(manifest.format_version, PROJECT_FORMAT_VERSION);
+    assert!(manifest.native_plugins.is_empty());
     assert_eq!(manifest.next_entity_id, watermark);
     let mut catalog = SceneCatalog::from_world_paths(MAIN_WORLD, [OTHER_WORLD, MAIN_WORLD]);
     catalog.build_order = vec![OTHER_WORLD.into(), MAIN_WORLD.into()];
@@ -345,7 +350,60 @@ fn upgrades_v2_scene_catalog_without_reissuing_ids_or_rewriting_assets() {
 }
 
 #[test]
-fn upgrades_only_v6_prefabs_in_a_v3_project_and_preserves_current_assets() {
+fn upgrades_v3_preserving_logical_scene_names_build_order_and_asset_bytes() {
+    let temp = Temp::new();
+    let source = temp.0.join("source");
+    let target = temp.0.join("new-parent/upgraded");
+    for (path, world) in fixture(&source) {
+        save_prefab(&source.join(path), &PrefabDefinition::Flat { world }).unwrap();
+    }
+    write_catalog_manifest(&source, 3, 150);
+    let before = snapshot(&source);
+    let old_check = check(&source);
+    status(&old_check, 1);
+    assert!(String::from_utf8_lossy(&old_check.stderr).contains("版本 3 不受支持"));
+
+    let dry_run = migrate(&source, &target, true);
+    status(&dry_run, 0);
+    assert!(String::from_utf8_lossy(&dry_run.stdout).contains("next_entity_id=150"));
+    assert!(!target.parent().unwrap().exists());
+    assert_eq!(snapshot(&source), before);
+
+    status(&migrate(&source, &target, false), 0);
+    status(&check(&target.join("project.xgc")), 0);
+    let manifest = load_project(&target.join("project.xgc")).unwrap();
+    assert_eq!(manifest.format_version, PROJECT_FORMAT_VERSION);
+    assert!(manifest.native_plugins.is_empty());
+    assert_eq!(manifest.next_entity_id, 150);
+    assert_eq!(manifest.scene_catalog.entry_scene, "Levels/Main.ron");
+    assert_eq!(manifest.scene_catalog.build_order, ["Levels/Other.ron"]);
+    assert_eq!(manifest.scene_catalog.files[0].world, MAIN_WORLD);
+    assert_eq!(manifest.scene_catalog.files[1].world, OTHER_WORLD);
+    assert_eq!(manifest.search_paths, ["Fallback"]);
+    assert_eq!(
+        manifest.quality.preset,
+        Some(xgc_base::render_settings::QualityPreset::High)
+    );
+    assert!(target.join("Resources/empty").is_dir());
+
+    let mut copied = snapshot(&target);
+    copied.remove(Path::new("project.xgc")).unwrap();
+    assert_eq!(
+        copied.remove(Path::new(".xgc-project.lock")),
+        Some(Vec::new())
+    );
+    let mut unchanged = before.clone();
+    unchanged.remove(Path::new("project.xgc")).unwrap();
+    assert_eq!(copied, unchanged);
+    assert_eq!(snapshot(&source), before);
+
+    let repeat = temp.0.join("repeat");
+    status(&migrate(&target, &repeat, false), 2);
+    assert!(!repeat.exists());
+}
+
+#[test]
+fn upgrades_only_v6_prefabs_in_a_current_project_and_preserves_current_assets() {
     let temp = Temp::new();
     let source = temp.0.join("source");
     let target = temp.0.join("new-parent/upgraded");

@@ -106,7 +106,11 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
         || path.join("project.xgc").exists()
     {
         let project = ProjectSession::open(path).map_err(|err| format!("读取项目失败：{err}"))?;
-        let (file, identity) = project.manifest().scene_catalog.select(scene)?;
+        let manifest = project.manifest();
+        manifest
+            .require_no_native_plugins("xgc-player")
+            .map_err(|err| err.to_string())?;
+        let (file, identity) = manifest.scene_catalog.select(scene)?;
         let data = project
             .load_scene(&file.world)
             .map_err(|err| format!("读取场景 {} 失败：{err}", file.world))?;

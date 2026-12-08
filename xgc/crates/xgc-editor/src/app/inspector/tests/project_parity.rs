@@ -295,6 +295,7 @@ fn write_project(root: &Path) {
         &root.join(MANIFEST),
         &ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
+            native_plugins: Vec::new(),
             next_entity_id: PROJECT_NEXT_ID,
             name: "Inspector 与 MCP 字段还原".into(),
             scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE]),

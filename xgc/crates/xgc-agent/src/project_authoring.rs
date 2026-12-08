@@ -74,6 +74,10 @@ impl Agent {
         let path = Path::new(required_str(params, "path")?);
         let project = ProjectSession::containing_scene(path).map_err(|err| err.to_string())?;
         let (data, binding) = if let Some((session, scene)) = project {
+            session
+                .manifest()
+                .require_no_native_plugins("Agent 打开项目场景")
+                .map_err(|err| err.to_string())?;
             let (path, data, bytes) = session
                 .load_scene_for_authoring(&scene)
                 .map_err(|err| err.to_string())?;

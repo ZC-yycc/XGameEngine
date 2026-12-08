@@ -15,9 +15,10 @@ use xgc_store::{
 };
 use xgc_world::{ComponentData, Parent, PluginComponent, PrefabInstance, World, WorldData};
 
-pub(super) fn check(path: &Path, registry: &Registry) -> Result<ProjectCheckReport, String> {
+pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
     let project = ProjectSession::open(path).map_err(|err| format!("{}：{err}", path.display()))?;
-    check_session(&project, registry).map(|audit| audit.report)
+    check_session_with_prefab_bytes(&project, [], |path| Ok(fs::read(path)?))
+        .map(|audit| audit.report)
 }
 
 pub(crate) struct ProjectAudit {
@@ -25,17 +26,9 @@ pub(crate) struct ProjectAudit {
     pub next_entity_id: u64,
 }
 
-pub(crate) fn check_session(
-    project: &ProjectSession,
-    registry: &Registry,
-) -> Result<ProjectAudit, String> {
-    check_session_with_prefab_bytes(project, registry, [], |path| Ok(fs::read(path)?))
-}
-
-/// 离线升级可用待发布的 v7 原文体检，沿用正式解码和引用检查。
+/// 离线升级只替换待发布的 v7 预制体原文，组件目录仍来自候选项目会话。
 pub(crate) fn check_session_with_prefab_bytes(
     project: &ProjectSession,
-    registry: &Registry,
     extra_prefabs: impl IntoIterator<Item = PathBuf>,
     mut read_prefab: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
 ) -> Result<ProjectAudit, String> {
@@ -68,7 +61,7 @@ pub(crate) fn check_session_with_prefab_bytes(
     );
     let mut audit = Audit {
         root,
-        registry,
+        registry: project.project_components().registry(),
         catalog,
         search_paths: SearchPaths::new(&manifest.search_paths),
         report,

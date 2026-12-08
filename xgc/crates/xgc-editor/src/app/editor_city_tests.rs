@@ -183,6 +183,7 @@ impl Fixture {
             &root.join("project.xgc"),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                native_plugins: Vec::new(),
                 name: "S6 Editor City".into(),
                 next_entity_id: world.next_entity_id().raw(),
                 scene_catalog: xgc_store::SceneCatalog::from_world_paths(SCENE, [SCENE]),

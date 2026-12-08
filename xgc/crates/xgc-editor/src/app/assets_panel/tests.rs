@@ -31,6 +31,7 @@ impl Project {
             &root.join("project.xgc"),
             &ProjectManifest {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
+                native_plugins: Vec::new(),
                 next_entity_id: 1,
                 name: "assets".into(),
                 scene_catalog: xgc_store::SceneCatalog::from_world_paths(

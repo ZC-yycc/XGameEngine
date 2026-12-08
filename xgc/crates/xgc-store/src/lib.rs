@@ -30,8 +30,8 @@ pub use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
 pub mod project;
 pub use project::{
-    load_project, save_project, ProjectContent, ProjectManifest, ProjectSession,
-    PROJECT_FORMAT_VERSION,
+    load_project, save_project, NativePluginDeclaration, ProjectContent, ProjectManifest,
+    ProjectSession, PROJECT_FORMAT_VERSION,
 };
 
 #[derive(Debug)]

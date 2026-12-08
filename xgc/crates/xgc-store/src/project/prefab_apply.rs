@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::native_plugins::read_current_project;
 use super::{
-    check_reserved_ids, load_project, lock_project, lock_recovered_project, project_parent,
-    same_location, ProjectSession, PROJECT_FILE, PROJECT_LOCK,
+    check_reserved_ids, lock_project, project_parent, same_location, ProjectSession, PROJECT_FILE,
+    PROJECT_LOCK,
 };
 use crate::{
     check_bytes, checked_document_bytes, decode, decode_prefab, encode, encode_prefab,
@@ -62,8 +63,9 @@ pub(crate) fn save_value_prefab_if_unchanged(
             Err(err) if err.kind() == ErrorKind::NotFound => continue,
             Err(err) => return Err(err.into()),
         }
-        let _lock = lock_recovered_project(root)?;
-        let project = ProjectSession::open(&manifest_path)?;
+        let _lock = lock_project(root)?;
+        let current = read_current_project(&manifest_path, None)?;
+        recover_pending(root)?;
         check_bytes(&canonical, original, ASSET_CONFLICT)?;
         let previous = decode_prefab(original)?.into_flat()?;
         if entity_ids(&previous) != entity_ids(asset) {
@@ -71,7 +73,7 @@ pub(crate) fn save_value_prefab_if_unchanged(
                 "结构性 Apply 需要已登记场景的磁盘基准".into(),
             ));
         }
-        check_reserved_ids(asset, project.manifest(), "预制体")?;
+        check_reserved_ids(asset, &current.manifest, "预制体")?;
         if bytes != original {
             check_dependencies(root, &canonical, &bytes)?;
         }
@@ -95,13 +97,13 @@ impl ProjectSession {
     ) -> Result<Vec<Vec<u8>>> {
         require_prefab_name(path)?;
         let root = project_parent(&self.manifest_path);
-        let _lock = lock_recovered_project(root)?;
-        let manifest = load_project(&self.manifest_path)?;
+        let (_lock, current) = self.lock_current_project()?;
+        let manifest = &current.manifest;
         let prefab_path = file_in_project(root, path)?;
         require_prefab_name(&prefab_path)?;
         check_bytes(&prefab_path, original, ASSET_CONFLICT)?;
         let previous = decode_prefab(original)?.into_flat()?;
-        check_reserved_ids(asset, &manifest, "预制体")?;
+        check_reserved_ids(asset, manifest, "预制体")?;
         let prefab_bytes = flat_bytes(asset)?;
         let changes_ids = entity_ids(&previous) != entity_ids(asset);
         let mut pending = PendingApply {
@@ -112,13 +114,13 @@ impl ProjectSession {
         let mut names = BTreeSet::new();
         let mut scene_bytes = Vec::with_capacity(scenes.len());
         for scene in scenes {
-            let path = self.current_scene_path(&manifest, scene.scene, scene.path)?;
+            let path = self.current_scene_path(manifest, scene.scene, scene.path)?;
             insert_unique_path(&mut paths, &path)?;
             names.insert(manifest.normalized("scenes", scene.scene)?);
             check_bytes(&path, scene.original, SCENE_CONFLICT)?;
             decode::<WorldData>(scene.original, "world")?;
             let bytes = if let Some(data) = scene.replacement {
-                check_reserved_ids(data, &manifest, "场景")?;
+                check_reserved_ids(data, manifest, "场景")?;
                 let bytes = checked_document_bytes("world", data)?;
                 if bytes != scene.original {
                     pending
@@ -165,6 +167,7 @@ impl ProjectSession {
             return Ok(false);
         }
         let _lock = lock_project(root)?;
+        let _current = self.checked_authoring_manifest()?;
         recover_pending(root)
     }
 }

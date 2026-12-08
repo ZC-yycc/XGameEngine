@@ -163,6 +163,7 @@ impl Fixture {
             &root.join("project.xgc"),
             &ProjectManifest {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
+                native_plugins: Vec::new(),
                 next_entity_id: 100,
                 name: "scene-flow".into(),
                 scene_catalog: SceneCatalog {

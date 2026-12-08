@@ -535,6 +535,7 @@ impl Fixture {
             &fixture.0.join(MANIFEST),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                native_plugins: Vec::new(),
                 next_entity_id: FIRST_ID,
                 name: "预制体变体".into(),
                 scene_catalog: xgc_store::SceneCatalog::from_world_paths(

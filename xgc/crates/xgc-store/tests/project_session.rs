@@ -39,6 +39,7 @@ fn manifest() -> ProjectManifest {
         render: Default::default(),
         quality: Default::default(),
         layers: Default::default(),
+        native_plugins: Vec::new(),
     }
 }
 

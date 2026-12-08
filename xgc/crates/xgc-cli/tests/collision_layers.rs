@@ -53,7 +53,7 @@ fn project_and_cooked_filter_a_pair_when_either_side_blocks_it() {
         fs::write(
             source.join("project.xgc"),
             format!(
-                r#"(format_version: 3, next_entity_id: {next_entity_id}, name: "Groups",
+                r#"(format_version: {version}, next_entity_id: {next_entity_id}, name: "Groups",
                     scene_catalog: (
                         entry_scene: "scenes/entry.json",
                         build_order: [],
@@ -61,7 +61,8 @@ fn project_and_cooked_filter_a_pair_when_either_side_blocks_it() {
                     ),
                     content: (models: "Resources", textures: "Resources", audio: "Resources",
                               prefabs: "Prefabs", scripts: "Scripts"),
-                    layers: (names: {{31: "Platform"}}, masks: {masks}))"#
+                    layers: (names: {{31: "Platform"}}, masks: {masks}))"#,
+                version = xgc_store::PROJECT_FORMAT_VERSION,
             ),
         )
         .unwrap();

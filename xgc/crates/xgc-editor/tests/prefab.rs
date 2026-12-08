@@ -28,6 +28,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
         &temp.0.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            native_plugins: Vec::new(),
             next_entity_id: load_prefab(&original).unwrap().into_flat().unwrap().next_id,
             name: "demo".into(),
             scene_catalog: xgc_store::SceneCatalog::from_world_paths(

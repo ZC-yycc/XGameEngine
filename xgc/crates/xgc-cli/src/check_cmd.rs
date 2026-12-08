@@ -28,7 +28,7 @@ pub fn check(path: Option<&str>) -> ExitCode {
     };
     let target = Path::new(path);
     if target.file_name().is_some_and(|name| name == "project.xgc") {
-        return print_project(project::check(target, &registry));
+        return print_project(project::check(target));
     }
     if target.is_dir() {
         let manifest = target.join("project.xgc");
@@ -37,7 +37,7 @@ pub fn check(path: Option<&str>) -> ExitCode {
             Err(err) if err.kind() == ErrorKind::NotFound => {
                 print_project(check_old_project(target).map_err(|err| err.to_string()))
             }
-            _ => print_project(project::check(&manifest, &registry)),
+            _ => print_project(project::check(&manifest)),
         };
     }
     check_world(target, &registry)

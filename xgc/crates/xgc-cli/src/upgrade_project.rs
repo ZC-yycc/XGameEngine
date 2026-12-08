@@ -10,22 +10,20 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use xgc_asset::{find_files, is_meta_path};
-use xgc_base::layer::CollisionLayers;
-use xgc_base::path::normalize_project_relative;
-use xgc_base::render_settings::{RenderQuality, RenderSettings};
-use xgc_base::scene_catalog::SceneCatalog;
 use xgc_migrate::ProjectCheckReport;
-use xgc_reflect::Registry;
 use xgc_store::project::has_pending_prefab_apply;
 use xgc_store::{
-    decode_prefab, encode_prefab, is_prefab_path, save_project, PrefabDefinition, ProjectContent,
-    ProjectManifest, ProjectSession, StoreError, PROJECT_FORMAT_VERSION,
+    decode_prefab, encode_prefab, is_prefab_path, save_project, PrefabDefinition, ProjectManifest,
+    ProjectSession, StoreError, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{EntityData, SceneEnvironment, WorldData};
 
 use crate::check_cmd::project::check_session_with_prefab_bytes;
+
+mod manifest;
+use manifest::read_manifest_for_upgrade;
 
 const MANIFEST: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
@@ -34,68 +32,6 @@ const IMPORT_PREFAB_VERSION: u32 = 6;
 #[derive(Deserialize)]
 struct FormatVersion {
     format_version: u32,
-}
-
-#[derive(Deserialize)]
-struct ManifestImport {
-    #[serde(default, deserialize_with = "read_watermark")]
-    next_entity_id: Option<u64>,
-    name: String,
-    entry_scene: String,
-    scenes: Vec<String>,
-    content: ProjectContent,
-    #[serde(default)]
-    search_paths: Vec<String>,
-    #[serde(default)]
-    input: Option<String>,
-    #[serde(default)]
-    render: RenderSettings,
-    #[serde(default)]
-    quality: RenderQuality,
-    #[serde(default)]
-    layers: CollisionLayers,
-}
-
-fn read_watermark<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
-    // v2 写的是整数；只有省略字段才表示没有持久水位。
-    u64::deserialize(deserializer).map(Some)
-}
-
-impl ManifestImport {
-    fn into_candidate(self, source_version: u32) -> Result<ProjectManifest, UpgradeError> {
-        let next_entity_id = if source_version == 1 {
-            // v1 的审计需要从所有世界和预制体计算真实水位。
-            u64::MAX
-        } else {
-            self.next_entity_id.ok_or_else(|| {
-                UpgradeError::Failed("project.xgc 解析失败：缺少 next_entity_id".into())
-            })?
-        };
-        let entry_scene = normalize_project_relative(&self.entry_scene).map_err(|defect| {
-            UpgradeError::Invalid(format!(
-                "project.xgc 的 entry_scene 不合法（{}）：{defect}",
-                self.entry_scene
-            ))
-        })?;
-        let mut scene_catalog = SceneCatalog::from_world_paths(entry_scene, self.scenes);
-        scene_catalog.build_order = scene_catalog
-            .files
-            .iter()
-            .map(|file| file.scene.clone())
-            .collect();
-        Ok(ProjectManifest {
-            format_version: PROJECT_FORMAT_VERSION,
-            next_entity_id,
-            name: self.name,
-            scene_catalog,
-            content: self.content,
-            search_paths: self.search_paths,
-            input: self.input,
-            render: self.render,
-            quality: self.quality,
-            layers: self.layers,
-        })
-    }
 }
 
 #[derive(Debug)]
@@ -181,7 +117,6 @@ fn upgrade_project(
     let original = fs::read(&manifest_path).map_err(|err| io_error(&manifest_path, err))?;
     let (mut candidate, source_version) = read_manifest_for_upgrade(&original)?;
     let upgrade_manifest = source_version != PROJECT_FORMAT_VERSION;
-    let registry = xgc_world::builtin_registry();
     // 把链接拒绝在读取引用前，避免在源与目标之间改变链接的相对含义。
     let entries = project_entries(&root)?;
     let project = ProjectSession::from_manifest(&manifest_path, candidate.clone())
@@ -193,16 +128,15 @@ fn upgrade_project(
         ));
     }
     let metas = meta_files(&root, &entries)?;
-    let audit =
-        check_session_with_prefab_bytes(&project, &registry, prefabs.keys().cloned(), |path| {
-            prefabs
-                .get(path)
-                .map(|prefab| prefab.output_bytes().to_vec())
-                .ok_or_else(|| {
-                    StoreError::Format(format!("预制体 {} 不在本次离线复制清单中", path.display()))
-                })
-        })
-        .map_err(UpgradeError::Failed)?;
+    let audit = check_session_with_prefab_bytes(&project, prefabs.keys().cloned(), |path| {
+        prefabs
+            .get(path)
+            .map(|prefab| prefab.output_bytes().to_vec())
+            .ok_or_else(|| {
+                StoreError::Format(format!("预制体 {} 不在本次离线复制清单中", path.display()))
+            })
+    })
+    .map_err(UpgradeError::Failed)?;
     require_clean(&audit.report)?;
     if source_version == 1 {
         candidate.next_entity_id = audit.next_entity_id;
@@ -213,7 +147,7 @@ fn upgrade_project(
         metas,
         manifest: upgrade_manifest.then_some(&candidate),
         original_manifest: &original,
-        registry: &registry,
+        source_project: &project,
     };
     if dry_run {
         check_upgrade_source(&root, &plan)?;
@@ -221,25 +155,6 @@ fn upgrade_project(
         publish(&root, &output, &plan)?;
     }
     Ok((audit.report, candidate.next_entity_id))
-}
-
-fn read_manifest_for_upgrade(original: &[u8]) -> Result<(ProjectManifest, u32), UpgradeError> {
-    fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, UpgradeError> {
-        ron::de::from_bytes(bytes)
-            .map_err(|err| UpgradeError::Failed(format!("project.xgc 解析失败：{err}")))
-    }
-
-    let source_version = parse::<FormatVersion>(original)?.format_version;
-    let manifest = match source_version {
-        1 | 2 => parse::<ManifestImport>(original)?.into_candidate(source_version)?,
-        PROJECT_FORMAT_VERSION => parse(original)?,
-        version => {
-            return Err(UpgradeError::Invalid(format!(
-                "原生项目离线升级不接受清单 v{version}"
-            )))
-        }
-    };
-    Ok((manifest, source_version))
 }
 
 fn require_no_pending_apply(root: &Path) -> Result<(), UpgradeError> {
@@ -484,7 +399,7 @@ struct UpgradePlan<'a> {
     metas: BTreeMap<PathBuf, Vec<u8>>,
     manifest: Option<&'a ProjectManifest>,
     original_manifest: &'a [u8],
-    registry: &'a Registry,
+    source_project: &'a ProjectSession,
 }
 
 fn publish(root: &Path, output: &Path, plan: &UpgradePlan<'_>) -> Result<(), UpgradeError> {
@@ -558,16 +473,19 @@ fn prepare_staging(
     // 回读实际发布的格式。目录外的预制体也可能有比场景更高的本地水位。
     let project = ProjectSession::open(&manifest_path)
         .map_err(|err| UpgradeError::Failed(err.to_string()))?;
-    let audit = check_session_with_prefab_bytes(&project, plan.registry, prefab_paths, |path| {
-        Ok(fs::read(path)?)
-    })
-    .map_err(UpgradeError::Failed)?;
+    let audit = check_session_with_prefab_bytes(&project, prefab_paths, |path| Ok(fs::read(path)?))
+        .map_err(UpgradeError::Failed)?;
     require_clean(&audit.report)
 }
 
 fn check_upgrade_source(root: &Path, plan: &UpgradePlan<'_>) -> Result<(), UpgradeError> {
     require_no_pending_apply(root)?;
     source_is_unchanged(root, &root.join(MANIFEST), plan.original_manifest)?;
+    if !plan.source_project.manifest().native_plugins.is_empty() {
+        plan.source_project
+            .ensure_native_plugins_unchanged()
+            .map_err(|err| UpgradeError::Invalid(err.to_string()))?;
+    }
     for (path, prefab) in &plan.prefabs {
         source_is_unchanged(root, path, &prefab.original)?;
     }

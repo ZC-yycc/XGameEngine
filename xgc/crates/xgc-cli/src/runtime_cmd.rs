@@ -10,10 +10,18 @@ use xgc_world::World;
 
 use crate::world_cmd::{load_world_state, parse_frames};
 
-/// 单世界可以没有清单，存在清单时把读盘和格式错误交还给调用方。
-pub(crate) fn read_native_manifest(path: &Path) -> Result<Option<ProjectManifest>, String> {
+/// 这些运行入口不承载原生插件，不能只读取渲染与脚本配置后丢掉插件声明。
+pub(crate) fn read_native_manifest(
+    path: &Path,
+    operation: &str,
+) -> Result<Option<ProjectManifest>, String> {
     match load_project(path) {
-        Ok(manifest) => Ok(Some(manifest)),
+        Ok(manifest) => {
+            manifest
+                .require_no_native_plugins(operation)
+                .map_err(|err| err.to_string())?;
+            Ok(Some(manifest))
+        }
         Err(StoreError::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(format!("读取项目清单失败：{err}")),
     }
@@ -29,14 +37,17 @@ pub(crate) fn native_runtime(manifest: &ProjectManifest) -> CookRuntime {
     }
 }
 
-pub(crate) fn load_native_runtime(root: &Path) -> Result<Option<CookRuntime>, String> {
-    Ok(read_native_manifest(&root.join("project.xgc"))?
+pub(crate) fn load_native_runtime(
+    root: &Path,
+    operation: &str,
+) -> Result<Option<CookRuntime>, String> {
+    Ok(read_native_manifest(&root.join("project.xgc"), operation)?
         .as_ref()
         .map(native_runtime))
 }
 
 pub(crate) fn load_runtime(root: &Path) -> Result<Option<CookRuntime>, String> {
-    if let Some(runtime) = load_native_runtime(root)? {
+    if let Some(runtime) = load_native_runtime(root, "xgc 渲染")? {
         return Ok(Some(runtime));
     }
     load_cooked_runtime(root)
@@ -54,7 +65,7 @@ pub(crate) fn scripted_runner(
     world_path: Option<&Path>,
 ) -> Result<ScriptedRunner, String> {
     let path = root.join("project.xgc");
-    let Some(manifest) = read_native_manifest(&path)? else {
+    let Some(manifest) = read_native_manifest(&path, "xgc 运行")? else {
         let runtime = load_cooked_runtime(root)?.unwrap_or_default();
         return Ok(runner_with_runtime(world, root, &runtime));
     };
@@ -102,6 +113,8 @@ pub(crate) fn advance_world_with_particles(
     frames: u64,
 ) -> Result<(World, Vec<xgc_world::ParticleQuad>), String> {
     if frames == 0 {
+        // 零步也是运行请求，不能给出一个看似已启动的原生插件项目快照。
+        read_native_manifest(&assets_root.join("project.xgc"), "xgc 运行")?;
         return Ok((world, Vec::new()));
     }
     let mut runner = scripted_runner(world, assets_root, world_path)?;

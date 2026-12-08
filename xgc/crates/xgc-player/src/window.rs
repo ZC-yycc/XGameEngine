@@ -375,6 +375,7 @@ mod tests {
         let manifest_path = root.join("project.xgc");
         let mut manifest = ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            native_plugins: Vec::new(),
             next_entity_id: world.next_entity_id().raw(),
             name: "controls".into(),
             scene_catalog: xgc_store::SceneCatalog::from_world_paths("scene.json", ["scene.json"]),

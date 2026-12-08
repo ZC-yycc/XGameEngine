@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
@@ -22,14 +23,16 @@ use crate::{
     load_world, load_world_with_bytes, replace_world_if_unchanged, write_atomic_checked, Result,
     StoreError,
 };
-use xgc_world::WorldData;
+use xgc_world::{ProjectComponents, WorldData};
 
+mod native_plugins;
+pub use native_plugins::NativePluginDeclaration;
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
 
-/// 清单格式版本；新增必填字段必须同时上调。
-pub const PROJECT_FORMAT_VERSION: u32 = 3;
+/// 清单格式版本。v4 增加声明式原生插件目录，旧版本必须离线升级。
+pub const PROJECT_FORMAT_VERSION: u32 = 4;
 const PROJECT_FILE: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
 const PROJECT_CONFLICT: &str = "项目清单已被外部修改；请重新打开项目";
@@ -54,6 +57,9 @@ pub struct ProjectManifest {
     pub quality: RenderQuality,
     #[serde(default, skip_serializing_if = "CollisionLayers::is_default")]
     pub layers: CollisionLayers,
+    /// 只声明磁盘身份与目录，不授予加载或执行原生代码的权限。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_plugins: Vec<NativePluginDeclaration>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,7 +109,18 @@ impl ProjectManifest {
         self.layers
             .validate()
             .map_err(|err| StoreError::Format(format!("project.xgc 的 layers 不合法：{err}")))?;
-        Ok(())
+        native_plugins::validate_declarations(self)
+    }
+
+    /// 尚未接入原生行为的入口可直接拒绝，无需解析描述或读取 DLL。
+    pub fn require_no_native_plugins(&self, operation: &str) -> Result<()> {
+        if self.native_plugins.is_empty() {
+            Ok(())
+        } else {
+            Err(StoreError::Format(format!(
+                "{operation} 暂不支持带 native_plugins 声明的项目"
+            )))
+        }
     }
 
     fn normalized(&self, field: &str, raw: &str) -> Result<String> {
@@ -216,6 +233,7 @@ pub struct ProjectSession {
     root: PathBuf,
     manifest_path: PathBuf,
     manifest: ProjectManifest,
+    components: Option<Arc<ProjectComponents>>,
 }
 
 impl ProjectSession {
@@ -235,10 +253,13 @@ impl ProjectSession {
         manifest.validate()?;
         let root = project_parent(path);
         let manifest_path = checked_manifest_path(path, root)?;
+        let (components, _plugin_files) =
+            native_plugins::load_components(project_parent(&manifest_path), &manifest)?;
         Ok(Self {
             root: root.to_path_buf(),
             manifest_path,
             manifest,
+            components: components.map(Arc::new),
         })
     }
 
@@ -286,19 +307,17 @@ impl ProjectSession {
         world_next_id: EntityId,
         end: impl FnOnce(&Self, &ProjectManifest) -> Result<u64>,
     ) -> Result<Range<u64>> {
-        let _lock = lock_recovered_project(project_parent(&self.manifest_path))?;
-        let bytes = fs::read(&self.manifest_path)?;
-        let mut manifest = decode_manifest(&bytes)?;
-        let start = manifest.next_entity_id;
+        let (_lock, mut current) = self.lock_current_project()?;
+        let start = current.manifest.next_entity_id;
         if start < world_next_id.raw() || start < self.manifest.next_entity_id {
             return Err(StoreError::Format(
                 "项目 ID 水位落后于场景或当前会话".into(),
             ));
         }
-        let end = end(self, &manifest)?;
+        let end = end(self, &current.manifest)?;
         if end != start {
-            manifest.next_entity_id = end;
-            write_manifest(&self.manifest_path, &manifest, Some(&bytes))?;
+            current.manifest.next_entity_id = end;
+            write_manifest(&self.manifest_path, &current.manifest, Some(&current.bytes))?;
         }
         self.manifest.next_entity_id = end;
         Ok(start..end)
@@ -464,20 +483,16 @@ impl ProjectSession {
         data: &WorldData,
         expected: &[u8],
     ) -> Result<Vec<u8>> {
-        let root = project_parent(&self.manifest_path);
-        let _lock = lock_recovered_project(root)?;
-        let manifest = load_project(&self.manifest_path)?;
-        let canonical = self.current_scene_path(&manifest, scene, expected_path)?;
-        check_reserved_ids(data, &manifest, "场景")?;
+        let (_lock, current) = self.lock_current_project()?;
+        let canonical = self.current_scene_path(&current.manifest, scene, expected_path)?;
+        check_reserved_ids(data, &current.manifest, "场景")?;
         replace_world_if_unchanged(&canonical, data, expected)
     }
 
     /// 一次持锁完成恢复、场景登记复核和磁盘基准读取，避免载入尚未提交的内容。
     pub fn load_scene_for_authoring(&self, scene: &str) -> Result<(PathBuf, WorldData, Vec<u8>)> {
-        let root = project_parent(&self.manifest_path);
-        let _lock = lock_recovered_project(root)?;
-        let manifest = load_project(&self.manifest_path)?;
-        let path = self.canonical_registered_scene(&manifest, scene)?;
+        let (_lock, current) = self.lock_current_project()?;
+        let path = self.canonical_registered_scene(&current.manifest, scene)?;
         let (data, bytes) = load_world_with_bytes(&path)?;
         Ok((path, data, bytes))
     }

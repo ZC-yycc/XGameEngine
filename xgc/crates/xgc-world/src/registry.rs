@@ -1,7 +1,9 @@
 //! 内建组件的类型清单同时生成反射目录与世界工厂注册，避免 schema 宣告了世界无法构造的组件。
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use xgc_base::plugin_metadata::PluginMetadata;
 use xgc_reflect::{Component, ComponentId, F32Component, Registry, RegistryError};
 
 use super::{
@@ -13,11 +15,30 @@ use super::{
 };
 
 /// 项目组件目录。发布前整批校验，世界和工具只能消费已完成的定义。
+#[derive(Debug)]
 pub struct ProjectComponents {
     registry: Registry,
 }
 
 impl ProjectComponents {
+    /// 描述是反射目录与组件列的共同来源，不需要加载描述所对应的 DLL。
+    pub fn from_plugin_metadata<'a>(
+        plugins: impl IntoIterator<Item = &'a PluginMetadata>,
+    ) -> Result<Self, RegistryError> {
+        let mut names = BTreeSet::new();
+        let mut definitions = Vec::new();
+        for plugin in plugins {
+            if !names.insert(plugin.plugin_id.as_str()) {
+                return Err(RegistryError::InvalidDefinition(format!(
+                    "插件 ID 重复：{}",
+                    plugin.plugin_id
+                )));
+            }
+            definitions.extend(&plugin.components);
+        }
+        Self::new(definitions.into_iter().map(F32Component::from))
+    }
+
     pub fn new(definitions: impl IntoIterator<Item = F32Component>) -> Result<Self, RegistryError> {
         let mut registry = builtin_registry();
         for definition in definitions {

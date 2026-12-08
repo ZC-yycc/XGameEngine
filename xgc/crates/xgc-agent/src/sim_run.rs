@@ -195,7 +195,13 @@ fn parse_project(value: &Json) -> Result<&Path, String> {
 }
 
 fn open_project(path: &Path) -> Result<ProjectSession, String> {
-    ProjectSession::open(path).map_err(|err| format!("project {} 打不开：{err}", path.display()))
+    let project = ProjectSession::open(path)
+        .map_err(|err| format!("project {} 打不开：{err}", path.display()))?;
+    project
+        .manifest()
+        .require_no_native_plugins("Agent 预览和回放")
+        .map_err(|err| err.to_string())?;
+    Ok(project)
 }
 
 enum Preview {

@@ -8,6 +8,10 @@
 
 pub mod diagnostics;
 pub mod layer;
+#[cfg(windows)]
+mod opened_file;
+#[cfg(windows)]
+pub use opened_file::{open_read_shared, opened_file_location, FileIdentity};
 pub mod path;
 pub mod plugin_abi;
 pub mod plugin_metadata;
@@ -15,7 +19,7 @@ pub mod render_settings;
 #[cfg(windows)]
 mod sha256;
 #[cfg(windows)]
-pub use sha256::sha256;
+pub use sha256::{sha256, sha256_reader};
 pub mod scene_catalog;
 
 pub use diagnostics::{catalog as diagnostic_catalog, DiagnosticCode};

@@ -361,6 +361,7 @@ impl Project {
         }
         let manifest = ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            native_plugins: Vec::new(),
             next_entity_id: 10,
             name: "Agent 两场景事务".into(),
             scene_catalog: xgc_base::scene_catalog::SceneCatalog::from_world_paths(

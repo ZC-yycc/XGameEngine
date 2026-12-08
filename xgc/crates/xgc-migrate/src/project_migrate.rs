@@ -282,6 +282,7 @@ fn plan_project(
         .collect();
     let mut manifest = ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
+        native_plugins: Vec::new(),
         next_entity_id: 1,
         name,
         scene_catalog,

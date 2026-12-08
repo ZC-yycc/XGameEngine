@@ -146,6 +146,10 @@ impl EditorState {
                 .map_err(|err| format!("读取所属项目失败：{err}"))?
         };
         let (scene_path, data, bytes) = if let Some((session, scene)) = &binding {
+            session
+                .manifest()
+                .require_no_native_plugins("Editor 打开项目")
+                .map_err(|err| err.to_string())?;
             session.load_scene_for_authoring(scene).map_err(|err| {
                 if is_project {
                     format!("读取入口场景失败：{err}")

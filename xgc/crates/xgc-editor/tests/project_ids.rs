@@ -574,6 +574,7 @@ impl Fixture {
             &self.0.join("project.xgc"),
             &ProjectManifest {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
+                native_plugins: Vec::new(),
                 next_entity_id: 10,
                 name: "持久 ID".into(),
                 scene_catalog: xgc_store::SceneCatalog::from_world_paths(
