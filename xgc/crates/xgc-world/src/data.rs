@@ -6,11 +6,13 @@
 
 use std::any::Any;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use xgc_base::{EntityId, EntityKey};
-use xgc_reflect::{Component, ComponentId, Value};
+use xgc_reflect::{Component, ComponentId, ComponentSchema, Value};
 
+use super::f32_column::F32Column;
 use super::{Column, EntitySnapshot, SceneEnvironment, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,6 +61,16 @@ impl ComponentData {
             fields,
         }
     }
+
+    fn validate_unique_fields(&self) -> Result<(), String> {
+        let mut names = HashSet::new();
+        for (name, _) in &self.fields {
+            if !names.insert(name.as_str()) {
+                return Err(format!("字段重复：{}.{name}", self.component));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// 可序列化的整个世界：实体按 `EntityId` 排序，便于逐字节比较。
@@ -78,13 +90,20 @@ type CreateFn = fn(&[(String, Value)]) -> Result<Box<dyn Any>, String>;
 type EmptyColumnFn = fn() -> Box<dyn Column>;
 type PushAnyFn = fn(&mut Box<dyn Column>, Box<dyn Any>) -> Result<(), String>;
 
-pub(crate) struct ComponentFactory {
+#[derive(Clone)]
+pub(crate) enum ComponentFactory {
+    Typed(TypedFactory),
+    F32(Arc<ComponentSchema>),
+}
+
+#[derive(Clone)]
+pub(crate) struct TypedFactory {
     create: CreateFn,
     empty_column: EmptyColumnFn,
     push_any: PushAnyFn,
 }
 
-impl ComponentFactory {
+impl TypedFactory {
     fn new<T: Component>() -> Self {
         Self {
             create: create_component::<T>,
@@ -137,7 +156,18 @@ fn push_component<T: Component>(
 
 impl World {
     pub fn register_component<T: Component>(&mut self) {
-        self.factories.insert(T::ID, ComponentFactory::new::<T>());
+        if self.has_f32_components {
+            assert!(
+                !self.factories.values().any(|factory| {
+                    matches!(factory, ComponentFactory::F32(schema)
+                    if schema.id == T::ID.0 || schema.name == T::NAME)
+                }),
+                "不能覆盖项目组件 {}",
+                T::NAME
+            );
+        }
+        self.factories
+            .insert(T::ID, ComponentFactory::Typed(TypedFactory::new::<T>()));
     }
 
     /// 只读遍历存活实体及其当前句柄，顺序随运行时槽位变化。
@@ -228,6 +258,30 @@ impl World {
         Ok(())
     }
 
+    fn factory(&self, component: ComponentId) -> Result<&ComponentFactory, String> {
+        self.factories
+            .get(&component)
+            .ok_or_else(|| format!("组件未注册：{component}"))
+    }
+
+    /// 验证来自预制体的项目组件，不改动按实例规则重写的内建字段。
+    pub(super) fn validate_prefab_project_components(
+        &self,
+        data: &EntityData,
+    ) -> Result<(), String> {
+        let mut seen = HashSet::new();
+        for component in &data.components {
+            if let ComponentFactory::F32(schema) = self.factory(component.component)? {
+                if !seen.insert(component.component) {
+                    return Err(format!("组件重复：{}", component.component));
+                }
+                component.validate_unique_fields()?;
+                F32Column::new_row(Arc::clone(schema), &component.fields)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 把可序列化数据构造成一列一行的实体快照；校验实体 ID 和组件数据。
     pub fn snapshot_from_data(&self, data: &EntityData) -> Result<EntitySnapshot, String> {
         data.id.validate().map_err(|error| error.to_string())?;
@@ -238,20 +292,18 @@ impl World {
             if !seen.insert(component.component) {
                 return Err(format!("组件重复：{}", component.component));
             }
-            let mut field_names = HashSet::new();
-            for (name, _) in &component.fields {
-                if !field_names.insert(name.as_str()) {
-                    return Err(format!("字段重复：{}.{}", component.component, name));
+            component.validate_unique_fields()?;
+            let column = match self.factory(component.component)? {
+                ComponentFactory::Typed(factory) => {
+                    let value = factory.create(&component.fields)?;
+                    let mut column = factory.empty_column();
+                    factory.push_any(&mut column, value)?;
+                    column
                 }
-            }
-
-            let factory = self
-                .factories
-                .get(&component.component)
-                .ok_or_else(|| format!("组件未注册：{}", component.component))?;
-            let value = factory.create(&component.fields)?;
-            let mut column = factory.empty_column();
-            factory.push_any(&mut column, value)?;
+                ComponentFactory::F32(schema) => {
+                    Box::new(F32Column::new_row(Arc::clone(schema), &component.fields)?)
+                }
+            };
             components.push((component.component, column));
         }
 

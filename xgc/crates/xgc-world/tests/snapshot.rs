@@ -49,7 +49,7 @@ fn world_snapshot_restore_roundtrip() {
     world.spawn((Transform::default(),));
     assert_ne!(world.state_hash(), before_hash);
 
-    world.restore_snapshot(&snapshot);
+    world.restore_snapshot(&snapshot).unwrap();
     assert_eq!(world.len(), before_len);
     assert_eq!(world.state_hash(), before_hash);
     assert_eq!(world.revision(), before_revision);
@@ -69,7 +69,7 @@ fn snapshot_restores_into_an_empty_world() {
     drop(world);
 
     let mut other = World::new();
-    other.restore_snapshot(&snapshot);
+    other.restore_snapshot(&snapshot).unwrap();
     assert_eq!(other.len(), ids.len());
     assert_eq!(other.state_hash(), hash);
     for id in &ids {

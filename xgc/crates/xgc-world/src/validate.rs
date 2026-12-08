@@ -53,6 +53,7 @@ impl World {
                     continue;
                 };
 
+                let dynamic_f32 = registry.is_dynamic_f32(component.component);
                 let mut fields = HashSet::new();
                 for (name, value) in &component.fields {
                     if !fields.insert(name.as_str()) {
@@ -98,7 +99,18 @@ impl World {
                         ));
                         continue;
                     }
-                    validate_ranges(field, value, &schema.name, name, &mut diagnostics);
+                    if dynamic_f32 {
+                        if let Err(reason) = field.decode_f32(value) {
+                            diagnostics.push(field_diag(
+                                codes::WORLD_RANGE,
+                                &schema.name,
+                                name,
+                                format!("字段 {}.{name}：{reason}", schema.name),
+                            ));
+                        }
+                    } else {
+                        validate_ranges(field, value, &schema.name, name, &mut diagnostics);
+                    }
                 }
             }
         }

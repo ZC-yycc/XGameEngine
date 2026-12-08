@@ -3,10 +3,13 @@
 //! 快照保存“一列一份、每列一行”的类型擦除列；恢复时按组件 ID 找目标 archetype，
 //! 用 `Column::push_from` 克隆回真实列。这样不需要运行期组件构造器，也不需要 unsafe。
 
-use xgc_base::{EntityId, EntityKey};
-use xgc_reflect::{ComponentId, Value};
+use std::sync::Arc;
 
-use super::{Column, World};
+use xgc_base::{EntityId, EntityKey};
+use xgc_reflect::{ComponentId, ComponentSchema, Value};
+
+use super::f32_column::{same_schema, F32Column};
+use super::{Column, ComponentFactory, World};
 
 pub struct EntitySnapshot {
     id: EntityId,
@@ -96,6 +99,8 @@ pub struct WorldSnapshot {
     revision: u64,
     next_id: u64,
     entities: Vec<EntitySnapshot>,
+    // 即使还没有实体挂载，后续日志也可以用到已注册的组件；内存快照保留声明。
+    project_schemas: Vec<Arc<ComponentSchema>>,
 }
 
 impl WorldSnapshot {
@@ -138,15 +143,35 @@ impl World {
             .filter_map(|meta| self.capture_entity(meta.id))
             .collect();
         entities.sort_by_key(|entity| entity.id().raw());
+        let mut project_schemas: Vec<_> = self
+            .factories
+            .values()
+            .filter_map(|factory| match factory {
+                ComponentFactory::F32(schema) => Some(Arc::clone(schema)),
+                ComponentFactory::Typed(_) => None,
+            })
+            .collect();
+        project_schemas.sort_unstable_by_key(|schema| schema.id);
         WorldSnapshot {
             revision: self.revision,
             next_id: self.next_id,
             entities,
+            project_schemas,
         }
     }
 
     /// 恢复整个世界的逻辑状态；保留 archetype 容器，清空实体后按快照重建。
-    pub fn restore_snapshot(&mut self, snapshot: &WorldSnapshot) {
+    pub fn restore_snapshot(&mut self, snapshot: &WorldSnapshot) -> Result<(), String> {
+        for schema in &snapshot.project_schemas {
+            self.validate_snapshot_schema(ComponentId(schema.id), Some(schema))?;
+        }
+        // 世界快照只来自存活实体，无需再次检查身份。只有项目列会与来源的类型列冲突。
+        if self.has_f32_components {
+            for entity in &snapshot.entities {
+                self.validate_snapshot_f32(entity)?;
+            }
+        }
+
         self.host_ui_input = None;
         self.body_velocities.clear();
         let keys: Vec<_> = self.by_id.values().copied().collect();
@@ -156,7 +181,32 @@ impl World {
         self.next_id = snapshot.next_id;
         self.revision = snapshot.revision;
         for entity in &snapshot.entities {
-            let _ = self.restore_entity_raw(entity.clone());
+            self.restore_validated_entity_raw(entity.clone());
+        }
+        Ok(())
+    }
+
+    fn validate_snapshot_f32(&self, entity: &EntitySnapshot) -> Result<(), String> {
+        for (id, column) in &entity.components {
+            self.validate_snapshot_schema(*id, column.f32_schema())?;
+        }
+        Ok(())
+    }
+
+    fn validate_snapshot_schema(
+        &self,
+        id: ComponentId,
+        source: Option<&Arc<ComponentSchema>>,
+    ) -> Result<(), String> {
+        match (self.factories.get(&id), source) {
+            (Some(ComponentFactory::F32(target)), Some(source)) if same_schema(target, source) => {
+                Ok(())
+            }
+            (Some(ComponentFactory::F32(_)), _) | (Some(ComponentFactory::Typed(_)), Some(_)) => {
+                Err(format!("组件 {id} 的项目 schema 不一致"))
+            }
+            (None, Some(_)) => Err(format!("组件 {id} 缺少项目 schema")),
+            (_, None) => Ok(()),
         }
     }
 
@@ -178,6 +228,7 @@ impl World {
         if self.by_id.contains_key(&id) {
             return Err(format!("实体 ID 已被占用：{id}"));
         }
+        self.validate_snapshot_f32(&snapshot)?;
         self.restore_validated_entity_raw(snapshot);
         Ok(id)
     }
@@ -192,10 +243,14 @@ impl World {
 
         let arch = &mut self.archetypes[archetype as usize];
         for (component, source) in &snapshot.components {
-            let target = arch
-                .columns
-                .entry(*component)
-                .or_insert_with(|| source.empty_like());
+            let target = arch.columns.entry(*component).or_insert_with(|| {
+                if self.has_f32_components {
+                    if let Some(ComponentFactory::F32(schema)) = self.factories.get(component) {
+                        return Box::new(F32Column::empty(Arc::clone(schema)));
+                    }
+                }
+                source.empty_like()
+            });
             target.push_from(source.as_ref(), 0);
         }
         arch.entities.push(key);

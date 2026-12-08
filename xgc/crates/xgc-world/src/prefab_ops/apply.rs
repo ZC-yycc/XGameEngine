@@ -152,7 +152,7 @@ fn project_prefab(
             )
         })?;
         // 只看当前父链会把重挂接和 Undo 解除来源关联误判成删除及新增。
-        let mut saved = World::new();
+        let mut saved = world.empty_with_same_components();
         saved.restore_world_data(saved_scene)?;
         let (saved_root, saved_instance) = find_root(&saved, root)?;
         if saved_root != root || saved_instance != instance {

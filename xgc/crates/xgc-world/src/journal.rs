@@ -66,7 +66,7 @@ impl Journal {
     /// 校验点：每条记录必须从它记录的 `base_revision` 开始，应用后必须达到它
     /// 记录的 `revision`。对不上就是日志或命令语义漂移，直接报错。
     pub fn replay(&self, world: &mut World, initial: &WorldSnapshot) -> Result<u64, String> {
-        world.restore_snapshot(initial);
+        world.restore_snapshot(initial)?;
         for record in &self.records {
             if world.revision() != record.base_revision {
                 return Err(format!(

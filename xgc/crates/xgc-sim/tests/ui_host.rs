@@ -46,7 +46,7 @@ fn host_ui_input_keeps_the_entity_table_and_author_input_intact() {
             assert_eq!(sim.world().get::<UiInput>(key).copied(), author);
         }
         world = sim.into_world();
-        world.restore_snapshot(&snapshot);
+        world.restore_snapshot(&snapshot).unwrap();
         assert!(world.host_ui_input().is_none(), "恢复快照必须丢弃设备状态");
         assert_eq!(world.authored_ui_input(), author);
         world.set_host_ui_input(HostUiInput::default());

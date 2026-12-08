@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::Arc;
 use xgc_base::{layer::CollisionMasks, EntityId, EntityKey};
 mod animation_components;
 mod animation_events;
@@ -11,6 +12,7 @@ mod command;
 mod components;
 mod data;
 mod environment;
+mod f32_column;
 mod field_edit;
 mod gameplay_components;
 mod hash;
@@ -67,7 +69,7 @@ pub use prefab_ops::{
     instantiate_prefab_with_ids, plan_prefab_apply, remap_parent, revert_prefab,
     revert_prefab_with_ids, PrefabApplyPlan, PrefabFieldOverride,
 };
-pub use registry::builtin_registry;
+pub use registry::{builtin_registry, ProjectComponents};
 pub use render_components::{Camera, Material, MeshRenderer};
 pub use root_motion::{
     filter_axes, root_motion_delta, to_local_position, to_world_delta, CubicSplineSegment,
@@ -97,9 +99,12 @@ pub trait Column: Any + Send + Sync {
     fn hash_field_into(&self, row: usize, field: &str, hash: &mut u64);
     fn set_field(&mut self, row: usize, field: &str, value: &Value) -> Result<(), String>;
     fn validate_field(&self, row: usize, field: &str, value: &Value) -> Result<(), String>;
-    fn field_names(&self) -> Vec<&'static str>;
+    fn field_names(&self) -> Vec<&str>;
     /// 只给 `state_hash` 用的字段名：作者数据字段可以在这里排除。
     fn state_field_names(&self) -> Vec<&'static str>;
+    fn f32_schema(&self) -> Option<&Arc<xgc_reflect::ComponentSchema>> {
+        None
+    }
     fn clone_box(&self) -> Box<dyn Column>;
     fn empty_like(&self) -> Box<dyn Column>;
     fn push_from(&mut self, source: &dyn Column, row: usize);
@@ -154,7 +159,7 @@ impl<T: Component> Column for Vec<T> {
         item.validate_field(field, value)
     }
 
-    fn field_names(&self) -> Vec<&'static str> {
+    fn field_names(&self) -> Vec<&str> {
         T::fields().into_iter().map(|field| field.name).collect()
     }
 
@@ -189,7 +194,7 @@ struct Archetype {
     /// 哈希用的字段布局缓存：`columns` 是 `HashMap`（迭代序不定），而 `state_hash`
     /// 必须按组件 ID 升序、字段声明序逐项混入才能保证同输入同输出。每帧为每个实体
     /// 重排一次会让稳态帧分配爆炸（实测 60 帧 10 万次），所以按 archetype 只算一次。
-    hash_layout: std::sync::OnceLock<Vec<(ComponentId, Vec<&'static str>)>>,
+    hash_layout: std::sync::OnceLock<Vec<(ComponentId, hash::HashFields)>>,
 }
 
 impl Archetype {
@@ -305,6 +310,7 @@ pub struct World {
     archetypes: Vec<Archetype>,
     archetype_index: HashMap<Vec<ComponentId>, u32>,
     factories: HashMap<ComponentId, ComponentFactory>,
+    has_f32_components: bool,
     next_id: u64,
     revision: u64,
     /// 场景级环境（光 / 环境光）：不是实体，跟着世界一起存取。
@@ -335,6 +341,7 @@ impl World {
             archetypes: Vec::new(),
             archetype_index: HashMap::new(),
             factories: HashMap::new(),
+            has_f32_components: false,
             next_id: 0,
             revision: 0,
             environment: SceneEnvironment::default(),
@@ -362,6 +369,13 @@ impl World {
         let mut unique = ids.clone();
         unique.dedup();
         assert_eq!(unique.len(), ids.len(), "bundle 含重复组件");
+        if self.has_f32_components {
+            assert!(
+                !ids.iter()
+                    .any(|id| matches!(self.factories.get(id), Some(ComponentFactory::F32(_)))),
+                "项目 f32 组件须走组件数据入口"
+            );
+        }
 
         let archetype = self.archetype_for(&ids);
         let key = self.alloc_key();

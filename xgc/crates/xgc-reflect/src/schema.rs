@@ -26,7 +26,7 @@ impl AssetKind {
 }
 
 /// 可序列化的字段 schema。
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct FieldSchema {
     pub name: String,
     pub ty: String,

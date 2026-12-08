@@ -64,11 +64,13 @@ scalar!(i64, I64, I64, |v: &i64| *v, |v: &i64| Some(*v));
 scalar!(u32, U32, I64, |v: &u32| i64::from(*v), |v: &i64| {
     u32::try_from(*v).ok()
 });
-scalar!(f32, F32, F64, |v: &f32| f64::from(*v), |v: &f64| {
+pub(super) fn finite_f32(value: &f64) -> Option<f32> {
     (f64::from(-f32::MAX)..=f64::from(f32::MAX))
-        .contains(v)
-        .then_some(*v as f32)
-});
+        .contains(value)
+        .then_some(*value as f32)
+}
+
+scalar!(f32, F32, F64, |v: &f32| f64::from(*v), finite_f32);
 scalar!(f64, F64, F64, |v: &f64| *v, |v: &f64| v
     .is_finite()
     .then_some(*v));

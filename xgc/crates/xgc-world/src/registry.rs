@@ -1,6 +1,8 @@
 //! 内建组件的类型清单同时生成反射目录与世界工厂注册，避免 schema 宣告了世界无法构造的组件。
 
-use xgc_reflect::{Component, Registry};
+use std::sync::Arc;
+
+use xgc_reflect::{Component, ComponentId, F32Component, Registry, RegistryError};
 
 use super::{
     AnimationLayers, AnimationState, Animator, AudioGain, AudioListener, AudioMixer, AudioSource,
@@ -9,6 +11,55 @@ use super::{
     Script, Skeleton, SkeletonPose, Slope, Transform, UiElement, UiInput, UiInteraction, UiLayout,
     Velocity, World,
 };
+
+/// 项目组件目录。发布前整批校验，世界和工具只能消费已完成的定义。
+pub struct ProjectComponents {
+    registry: Registry,
+}
+
+impl ProjectComponents {
+    pub fn new(definitions: impl IntoIterator<Item = F32Component>) -> Result<Self, RegistryError> {
+        let mut registry = builtin_registry();
+        for definition in definitions {
+            registry.register_f32(definition)?;
+        }
+        Ok(Self { registry })
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub fn create_world(&self) -> World {
+        World::with_project_registry(&self.registry).expect("项目目录已校验内建组件冲突")
+    }
+}
+
+impl World {
+    pub(super) fn with_project_registry(registry: &Registry) -> Result<Self, RegistryError> {
+        let mut world = Self::new();
+        for schema in registry.f32_schemas() {
+            let id = ComponentId(schema.id);
+            if world.factories.contains_key(&id) {
+                return Err(RegistryError::DuplicateId(schema.id));
+            }
+            world
+                .factories
+                .insert(id, super::ComponentFactory::F32(Arc::clone(schema)));
+            world.has_f32_components = true;
+        }
+        Ok(world)
+    }
+
+    /// 预制体比较已保存的场景时使用运行世界的同一份组件注册，只替换实体数据。
+    pub(super) fn empty_with_same_components(&self) -> Self {
+        Self {
+            factories: self.factories.clone(),
+            has_f32_components: self.has_f32_components,
+            ..Self::new()
+        }
+    }
+}
 
 macro_rules! builtin_components {
     ($($component:ty),+ $(,)?) => {

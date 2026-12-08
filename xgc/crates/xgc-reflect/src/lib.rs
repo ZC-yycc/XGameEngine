@@ -9,16 +9,19 @@
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use xgc_base::{Diagnostic, Severity, Subject};
 
+mod f32_component;
 mod path;
 mod projection;
 mod schema;
 mod typed;
 mod value;
 
+pub use f32_component::{F32Component, F32Field};
 pub use path::FieldPath;
 pub use projection::{Record, ValueProjection, ValueWriter, Variant};
 pub use schema::{AssetKind, FieldSchema};
@@ -244,7 +247,7 @@ impl FieldDescriptor {
     }
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ComponentSchema {
     pub id: u32,
     pub name: String,
@@ -263,6 +266,7 @@ pub struct SchemaDoc {
 pub enum RegistryError {
     DuplicateId(u32),
     DuplicateName(String),
+    InvalidDefinition(String),
 }
 
 impl fmt::Display for RegistryError {
@@ -270,16 +274,32 @@ impl fmt::Display for RegistryError {
         match self {
             Self::DuplicateId(id) => write!(f, "组件 ID 重复：{id}"),
             Self::DuplicateName(name) => write!(f, "组件名重复：{name}"),
+            Self::InvalidDefinition(reason) => f.write_str(reason),
         }
     }
 }
 
 impl std::error::Error for RegistryError {}
 
+#[derive(Clone, Debug)]
+enum Registration {
+    Typed(ComponentSchema),
+    F32(Arc<ComponentSchema>),
+}
+
+impl Registration {
+    fn schema(&self) -> &ComponentSchema {
+        match self {
+            Self::Typed(schema) => schema,
+            Self::F32(schema) => schema,
+        }
+    }
+}
+
 /// 组件注册表。注册顺序不影响输出：`schema()` 按 ID 排序。
 #[derive(Default, Clone, Debug)]
 pub struct Registry {
-    components: Vec<ComponentSchema>,
+    components: Vec<Registration>,
     by_id: HashMap<u32, usize>,
     by_name: HashMap<String, usize>,
 }
@@ -290,26 +310,48 @@ impl Registry {
     }
 
     pub fn register<T: Component>(&mut self) -> Result<(), RegistryError> {
-        let id = T::ID.0;
-        if self.by_id.contains_key(&id) {
-            return Err(RegistryError::DuplicateId(id));
-        }
-        if self.by_name.contains_key(T::NAME) {
-            return Err(RegistryError::DuplicateName(T::NAME.to_string()));
-        }
-
-        let fields = T::fields().into_iter().map(FieldSchema::from).collect();
-
-        let index = self.components.len();
-        self.by_id.insert(id, index);
-        self.by_name.insert(T::NAME.to_string(), index);
-        self.components.push(ComponentSchema {
-            id,
+        self.insert(Registration::Typed(ComponentSchema {
+            id: T::ID.0,
             name: T::NAME.to_string(),
             summary: T::doc().to_string(),
-            fields,
-        });
+            fields: T::fields().into_iter().map(FieldSchema::from).collect(),
+        }))
+    }
+
+    /// 仅供世界目录把同一份声明交给反射和组件工厂。
+    #[doc(hidden)]
+    pub fn register_f32(&mut self, definition: F32Component) -> Result<(), RegistryError> {
+        self.insert(Registration::F32(Arc::new(definition.into_schema()?)))
+    }
+
+    fn insert(&mut self, entry: Registration) -> Result<(), RegistryError> {
+        let schema = entry.schema();
+        if self.by_id.contains_key(&schema.id) {
+            return Err(RegistryError::DuplicateId(schema.id));
+        }
+        if self.by_name.contains_key(&schema.name) {
+            return Err(RegistryError::DuplicateName(schema.name.clone()));
+        }
+        let index = self.components.len();
+        self.by_id.insert(schema.id, index);
+        self.by_name.insert(schema.name.clone(), index);
+        self.components.push(entry);
         Ok(())
+    }
+
+    #[doc(hidden)]
+    pub fn f32_schemas(&self) -> impl Iterator<Item = &Arc<ComponentSchema>> {
+        self.components.iter().filter_map(|entry| match entry {
+            Registration::F32(schema) => Some(schema),
+            Registration::Typed(_) => None,
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn is_dynamic_f32(&self, id: ComponentId) -> bool {
+        self.by_id
+            .get(&id.0)
+            .is_some_and(|&index| matches!(self.components[index], Registration::F32(_)))
     }
 
     pub fn len(&self) -> usize {
@@ -321,16 +363,20 @@ impl Registry {
     }
 
     pub fn get(&self, id: ComponentId) -> Option<&ComponentSchema> {
-        self.by_id.get(&id.0).map(|&i| &self.components[i])
+        self.by_id.get(&id.0).map(|&i| self.components[i].schema())
     }
 
     pub fn by_name(&self, name: &str) -> Option<&ComponentSchema> {
-        self.by_name.get(name).map(|&i| &self.components[i])
+        self.by_name.get(name).map(|&i| self.components[i].schema())
     }
 
     /// 确定性 schema：按 ID 排序，无时间戳 / 随机值。
     pub fn schema(&self) -> SchemaDoc {
-        let mut types = self.components.clone();
+        let mut types: Vec<_> = self
+            .components
+            .iter()
+            .map(|entry| entry.schema().clone())
+            .collect();
         types.sort_by_key(|c| c.id);
         SchemaDoc {
             format_version: 1,
@@ -342,7 +388,7 @@ impl Registry {
     /// 检查注册表自身的语义：字段名非空 / 不重复、默认值类型匹配。
     pub fn validate(&self) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
-        for component in &self.components {
+        for component in self.components.iter().map(Registration::schema) {
             if component.name.is_empty() {
                 diagnostics.push(Diagnostic::new(
                     "SCHEMA.EMPTY_NAME",

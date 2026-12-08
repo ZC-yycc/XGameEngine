@@ -178,6 +178,8 @@ fn map_entities(
         if !seen.insert(entity.id) {
             return Err(format!("预制体实体 ID 重复：{}", entity.id));
         }
+        // 项目预留器可能落盘，作者组件必须在分配永久 ID 之前可构造。
+        world.validate_prefab_project_components(entity)?;
         needed += usize::from(!current.contains_key(&entity.id));
     }
     let local = world.next_entity_id();

@@ -46,7 +46,7 @@ pub fn apply_prefab_overrides(
         }
     }
 
-    let mut world = World::new();
+    let mut world = World::with_project_registry(registry).map_err(|error| error.to_string())?;
     let root = base
         .entities
         .iter()

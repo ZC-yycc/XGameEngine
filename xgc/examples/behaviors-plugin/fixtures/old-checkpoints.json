@@ -1,0 +1,16 @@
+{
+  "dt": 0.01666666753590107,
+  "initial": {
+    "RustSpinner": { "id": 2, "position": [-3.0, 1.5, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0] },
+    "RustBobber": { "id": 3, "position": [0.0, 2.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0] }
+  },
+  "checkpoints": {
+    "1":   { "spinner_rotation": [ 0.0,  0.010908092, 0.0, 0.9999405 ], "bobber_position": [0.0, 2.0314016, 0.0] },
+    "30":  { "spinner_rotation": [ 0.0,  0.32143942,  0.0, 0.94693017], "bobber_position": [0.0, 2.6,       0.0] },
+    "60":  { "spinner_rotation": [ 0.0,  0.6087615,   0.0, 0.7933533 ], "bobber_position": [0.0, 2.0000005, 0.0] },
+    "90":  { "spinner_rotation": [ 0.0,  0.83146983,  0.0, 0.5555699 ], "bobber_position": [0.0, 1.4,       0.0] },
+    "120": { "spinner_rotation": [ 0.0,  0.9659258,   0.0, 0.25881907], "bobber_position": [0.0, 1.9999979, 0.0] },
+    "150": { "spinner_rotation": [-0.0, -0.99785894,  0.0, 0.06540319], "bobber_position": [0.0, 2.6,       0.0] },
+    "300": { "spinner_rotation": [ 0.0,  0.1305259,   0.0, 0.9914449 ], "bobber_position": [0.0, 1.9999807, 0.0] }
+  }
+}

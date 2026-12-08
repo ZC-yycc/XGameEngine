@@ -3,7 +3,16 @@
 //! 只要求“同输入同输出”，不做密码学。实体按 `EntityId` 排序，组件 ID 升序、
 //! 字段声明序；因此 `swap_remove` 的行序变化不会影响哈希。
 
+use std::sync::Arc;
+
+use xgc_reflect::ComponentSchema;
+
 use super::{Archetype, World};
+
+pub(super) enum HashFields {
+    Typed(Vec<&'static str>),
+    F32(Arc<ComponentSchema>),
+}
 
 thread_local! {
     /// 按 `EntityId` 排序的实体行号缓存。`state_hash` 每帧都跑，稳态帧要为这点
@@ -14,13 +23,19 @@ thread_local! {
 }
 
 impl Archetype {
-    fn hash_layout(&self) -> &[(super::ComponentId, Vec<&'static str>)] {
+    fn hash_layout(&self) -> &[(super::ComponentId, HashFields)] {
         let layout = self.hash_layout.get_or_init(|| {
             let mut components: Vec<_> = self.columns.iter().collect();
             components.sort_by_key(|(component, _)| component.0);
             components
                 .into_iter()
-                .map(|(component, column)| (*component, column.state_field_names()))
+                .map(|(component, column)| {
+                    let fields = match column.f32_schema() {
+                        Some(schema) => HashFields::F32(Arc::clone(schema)),
+                        None => HashFields::Typed(column.state_field_names()),
+                    };
+                    (*component, fields)
+                })
                 .collect()
         });
         // 布局在第一次哈希时定型：archetype 的列只在 spawn / 快照恢复时整份建好，
@@ -62,9 +77,18 @@ impl World {
                     let Some(column) = arch.columns.get(component) else {
                         continue;
                     };
-                    for name in names {
+                    let mut mix_field = |name: &str| {
                         mix_str(&mut hash, name);
                         column.hash_field_into(row as usize, name, &mut hash);
+                    };
+                    match names {
+                        HashFields::Typed(names) => names.iter().for_each(|name| mix_field(name)),
+                        HashFields::F32(schema) => {
+                            schema
+                                .fields
+                                .iter()
+                                .for_each(|field| mix_field(&field.name));
+                        }
                     }
                 }
             }

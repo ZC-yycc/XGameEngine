@@ -9,6 +9,7 @@
 pub mod diagnostics;
 pub mod layer;
 pub mod path;
+pub mod plugin_abi;
 pub mod render_settings;
 pub mod scene_catalog;
 

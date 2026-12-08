@@ -1,0 +1,39 @@
+{
+  "format_version": 1,
+  "plugin_id": "behaviors-demo",
+  "components": [
+    {
+      "id": 2147483649,
+      "name": "behaviors.spinner",
+      "summary": "绕局部 Y 轴匀速旋转",
+      "fields": [
+        { "name": "speed", "default": 75.0, "range": [-720.0, 720.0], "step": 5.0, "unit": "°/s", "doc": "绕 Y 轴的角速度，负值反向" }
+      ],
+      "behavior": {
+        "callback_id": 1,
+        "state_len": 0,
+        "hooks": {
+          "update": { "reads": ["local_yxz_degrees"], "writes": ["local_yxz_degrees"] }
+        }
+      }
+    },
+    {
+      "id": 2147483650,
+      "name": "behaviors.bobber",
+      "summary": "绕起始世界高度上下浮动",
+      "fields": [
+        { "name": "amplitude", "default": 0.6, "range": [0.0, 5.0], "step": 0.05, "unit": "m", "doc": "浮动幅度" },
+        { "name": "hz", "default": 0.5, "range": [0.0, 5.0], "step": 0.05, "unit": "Hz", "doc": "浮动频率" }
+      ],
+      "behavior": {
+        "callback_id": 2,
+        "state_len": 8,
+        "hooks": {
+          "start": { "reads": ["world_position"], "writes": [] },
+          "update": { "reads": ["world_position"], "writes": ["world_position"] },
+          "destroy": { "reads": [], "writes": [] }
+        }
+      }
+    }
+  ]
+}
