@@ -16,16 +16,12 @@ crate-type = ["cdylib", "rlib"]
 xgc-base = { path = "../../crates/xgc-base" }
 
 [build-dependencies]
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography"] }
 xgc-base = { path = "../../crates/xgc-base" }
 
 [dev-dependencies]
 glam = "=0.29.3"
-libloading = "=0.8.9"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
-windows-sys = { version = "=0.61.2", features = ["Win32_Security_Cryptography", "Win32_System_LibraryLoader"] }
-xgc-reflect = { path = "../../crates/xgc-reflect" }
+xgc-host = { path = "../../crates/xgc-host" }
+xgc-sim = { path = "../../crates/xgc-sim" }
 xgc-world = { path = "../../crates/xgc-world" }

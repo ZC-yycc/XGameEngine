@@ -26,6 +26,7 @@ mod lifecycle;
 mod lua_value;
 mod math_api;
 mod module;
+mod pose;
 mod rotation;
 mod runtime;
 mod sandbox;
@@ -37,7 +38,8 @@ mod view;
 pub use api::{mounted_lua_api, MountedLuaApi};
 pub use audio_api::ScriptAudio;
 pub use compile::check_source;
-pub use rotation::euler_to_quat;
+pub use pose::{local_position, world_position};
+pub use rotation::{euler_to_quat, quat_to_euler};
 pub use runtime::ScriptRuntime;
 pub use view::{EntityView, ScriptView, UiElementView};
 

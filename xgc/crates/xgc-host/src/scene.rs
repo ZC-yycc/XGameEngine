@@ -69,9 +69,13 @@ impl ScriptedRunner {
         // 回到旧关卡也不能把会话内已经分配过的 ID 再交给新实体。
         data.next_id = data.next_id.max(self.world().next_entity_id().raw());
         let runtime = &mut self.runtime;
+        let native = &mut self.native;
         let mut unload_cursor = data.next_id;
         self.simulation.replace_scene(&data, |previous| {
             unload_cursor = runtime.complete_scene_switch(previous, path.to_owned());
+            if let Some(native) = native {
+                native.retire_world(previous);
+            }
         })?;
         let world = self.simulation.world_mut();
         // 卸载生成物随旧场景丢弃，它们已交给脚本的 ID 不再发放。

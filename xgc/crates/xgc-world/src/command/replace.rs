@@ -13,7 +13,9 @@ impl World {
         let before = self
             .entity_data(data.id)
             .ok_or_else(|| format!("实体不存在：{}", data.id))?;
+        let changes = self.replaced_f32_attachments(&before, data)?;
         self.replace_entity_raw(&before, data)?;
+        self.publish_f32_attachment_changes(changes);
         self.revision = revision;
         Ok(before)
     }
@@ -27,7 +29,7 @@ impl World {
             return Err(format!("实体不存在：{}", original.id));
         };
         let snapshot = self.snapshot_from_data(updated)?;
-        if !self.despawn_raw(key) {
+        if self.despawn_raw(key).is_none() {
             return Err(format!("移除旧实体失败：{}", original.id));
         }
         if let Err(message) = self.restore_entity_raw(snapshot) {

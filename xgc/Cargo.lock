@@ -3307,6 +3307,8 @@ name = "xgc-base"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3353,9 +3355,12 @@ name = "xgc-host"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "libloading",
+ "windows-sys 0.61.2",
  "xgc-asset",
  "xgc-audio",
  "xgc-base",
+ "xgc-reflect",
  "xgc-render",
  "xgc-script",
  "xgc-sim",

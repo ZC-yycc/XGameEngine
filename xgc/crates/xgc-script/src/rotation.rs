@@ -1,7 +1,7 @@
 use glam::{EulerRot, Quat};
 
 /// 局部 YXZ 欧拉角（度），分量仍按 X/Y/Z 返回。万向锁沿用旧端的分解约定。
-pub(crate) fn quat_to_euler(rotation: [f32; 4]) -> [f32; 3] {
+pub fn quat_to_euler(rotation: [f32; 4]) -> [f32; 3] {
     let quat = Quat::from_array(rotation);
     let quat = if quat.is_normalized() {
         quat

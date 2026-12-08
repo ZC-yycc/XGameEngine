@@ -383,7 +383,7 @@ RTX 2060 / Vulkan / 610.88 上逐项目重跑。每个项目的无头 CPU、无�
 
 项目级 `f32` 组件由同一份声明生成反射、默认值和世界工厂。值存放在宿主拥有的组件列，供编辑命令、哈希、日志重放、快照和预制体使用。无插件项目仍走内建 typed 列。本轮不改磁盘或包版本，也不从项目文件加载 DLL。 [项目目录](crates/xgc-world/src/registry.rs) · [组件回归](crates/xgc-world/tests/project_components.rs)
 
-单独的 Windows MSVC 样例 DLL 导出 `xgc_plugin_descriptor_v1`。宿主提供固定容量的缓冲区，校验版本、能力、描述摘要、输出长度、写权限、有限变换值和日志，再提交该次变换。样例构建及回放读取同一个 `plugin.json`，回放器将组件字段写入并取自实际 World。这里只跑回放者显式选定的本机可信 DLL。正式项目授权、固定步挂载和卸载、父链变换回写、旧项目插件离线重迁及组包仍未接入。 [ABI](crates/xgc-base/src/plugin_abi.rs) · [DLL 样例与复跑方法](examples/behaviors-plugin/README.md)
+单独的 Windows MSVC 样例 DLL 导出 `xgc_plugin_descriptor_v1`。宿主提供固定容量的缓冲区，校验版本、能力、描述摘要、输出长度、写权限、有限变换值和日志，再提交该次变换。样例构建及回放读取同一个 `plugin.json`，回放器将组件字段写入并取自实际 World。本阶段只跑回放者显式选定的本机可信 DLL。固定步接入见[共用原生行为宿主](#共用原生行为宿主)。 [ABI](crates/xgc-base/src/plugin_abi.rs) · [DLL 样例与复跑方法](examples/behaviors-plugin/README.md)
 
 本机离线构建真实 MSVC Release DLL。第 1、30、60、90、120、150、300 步的 Spinner 局部四元数和 Bobber 世界位置与旧端采样一致，七点旋转与 Y 位移误差均为 0，X/Z 不变。重复两次的 301 个世界摘要一致，末步 `b338ba4b344e87c1`。另测负转速、非零 X/Z 欧拉轴、移动后保留世界 X/Z、同一实体重新挂载、起始与销毁日志。禁用 Spinner 旋转而保持描述和 ABI 不变，真实 DLL 在第 1 步因四元数误差 `1.0908092e-2` 退出 101。临时禁用预制体注册预检时，回归也因提前调用 ID 分配器退出 101，恢复预检后通过。原始回执位于验收机 `tmp/xgc-m6-behaviors-logs.81fkzt/` 和 `tmp/xgc-m6-components-current/`。[旧端七点参考](examples/behaviors-plugin/fixtures/old-checkpoints.json)
 
@@ -392,6 +392,18 @@ RTX 2060 / Vulkan / 610.88 上逐项目重跑。每个项目的无头 CPU、无�
 无插件的 210 实体、600 步混合场景另用两个独立的 MSVC Release 构建目录做五对 AB/BA。600 步耗时中位 `30.0971 → 30.2321 ms`。每 60 步仍为 438 次 / 45,424 B，运动学父链仍为 180 次 / 5,760 B，基础循环和 HUD 布局仍为零分配。两版哈希分配回归均通过。原始记录在验收机 `tmp/xgc-m6-steady-isolated.k7r6a4/`。[稳态负载](crates/xgc-sim/tests/steady_state.rs)
 
 Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过，工作区 1013 项测试通过，21 项默认忽略。CLI 两次导出的 31 个内建类型与接入前逐字节相同，含末尾换行共 80,700 B。showcase 的 151 个状态检查点与四张同机严格图通过，原生和整包各重跑三关的 37,255 步，轨迹、6 张截图及 HUD 与 golden 逐字节一致。另测实际编辑器 1280×720、1440×720、1920×720 三档，课程和迁出 XGame 检查均为 0 问题。文档门禁无错误和警告，反兼容门禁仍为 481 处、比原基线多 10 处，本轮未增加命中或修改基线。
+
+### 共用原生行为宿主
+
+原生行为进入 `ScriptedRunner` 的固定步，位于 Lua 提交之后、动画与层级传播之前。回调按持久实体 ID、组件 ID 顺序执行。编辑字段或移动存储行不重启实例，同一事务移除并重加组件则先销毁旧实例再启动新实例。切关先预检新世界，失败保留旧场景和旧挂载。成功切关会在旧世界中退休挂载，同一 ID 重入从新状态开始。[固定步](crates/xgc-host/src/lib.rs) · [挂载身份](crates/xgc-world/src/attachment.rs) · [场景切换](crates/xgc-host/src/scene.rs)
+
+Lua 和原生行为共用局部 YXZ 与父链世界点换算。宿主逐次校验 ABI 结果，失败不提交该调用的状态、变换或日志，先前通过的调用不回滚。已移除的实例用卸载前缓存的可读值收尾，销毁钩子不允许写变换。Windows 加载器只接受调用方显式授权的 DLL，加载前核对文件摘要与组件目录，随后核对描述符与原始描述的摘要，进程内不卸载。样例构建脚本和宿主共用描述解析和摘要计算。普通项目授权、迁移重写、播放器和编辑器装载、组包仍待接入，本轮不改格式版本。[生命周期回归](crates/xgc-host/src/native/tests.rs) · [原生入口](crates/xgc-host/src/native.rs) · [样例复跑](examples/behaviors-plugin/README.md)
+
+这次通过共用 `ScriptedRunner` 加载实际 MSVC Release DLL。Spinner 局部四元数与 Bobber 世界 Y 在旧端七个检查点的误差均为 0，X/Z 不变。两次 300 步回放的 301 个世界摘要一致，末步 `b338ba4b344e87c1`。另用带旋转与非均匀缩放的父链验证 Lua 同一步先写入、Bobber 再按完整仿射换算。关闭 Spinner 旋转的对照 DLL 在第 1 步以误差 `1.0908092e-2` 退出 101。给正确 DLL 提供错误的文件摘要或描述摘要，两次均被拒绝并退出 1。把原生阶段临时移到 Lua 提交之前也会使父链回归失败，恢复阶段顺序后通过。原始回执在验收机 `tmp/xgc-m6-native-stage/outputs/dll.xcmbux/` 与 `tmp/xgc-m6-native-stage/outputs/order.yp414s/`。
+
+对照 `4183551` 的不同 Release 二进制做了五对 AB/BA，无插件负载保持不变。4,096 实体、预热 32 步、每进程各五段 60 步的 Lua 固定步，无场景源时进程 p50 的中位数为 `1.9772 → 1.9968 ms`（p99 `3.3589 → 2.8845 ms`），有场景源无切关请求时为 `1.9892 → 1.9904 ms`（p99 `2.8714 → 2.5109 ms`）。每段分配逐项相同，五段的状态摘要与修订号一致。S4 的万实体 Lua 批跑预热 32 步、计时 240 步，固定步 p50/p95/p99 `24.975/30.478/33.770 → 25.073/28.826/32.464 ms`，脚本阶段 `25.058/29.889/35.383 → 25.033/26.868/30.771 ms`。所有进程的 30 步分配均为 1,252,906 次 / 163,600,020 B，三个状态哈希不变。单进程尾部有波动，本轮不记为性能优化。这些是无插件开销数据，不代表插件规模门槛。原始样本、二进制摘要与汇总在验收机 `tmp/xgc-m6-native-stage/outputs/no-plugin/`。[无切关固定步负载](crates/xgc-host/tests/scene_idle.rs) · [万实体 S4](crates/xgc-host/tests/script_city.rs)
+
+Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。工作区 206 个测试目标共 1030 项通过、21 项默认忽略。内建 31 个 schema 与本轮前逐字节相同（含末尾换行 80,700 B）。showcase 151 个状态点和四张同机严格图通过。三关原生和整包各重跑 37,255 个固定步，14 个回放文件分别与既有参考逐字节相同，包括轨迹、六张图及 HUD。编辑器在 1280×720、1440×720、1920×720 三档生成实际层级面板，三关与迁出 XGame 的项目检查均为 0 问题。文档门禁无错误和警告，反兼容门禁仍因原有 10 处超基线未通过，总数 481，未修改基线。集成回执在验收机 `tmp/xgc-m6-native-integrated/`。
 
 ## 十分钟三关回放
 

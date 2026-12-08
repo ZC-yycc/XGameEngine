@@ -296,6 +296,11 @@ impl ScriptRuntime {
         view.spawn_cursor
     }
 
+    /// 宿主可以在当前调度阶段检查 Lua 是否成功，再消费步末诊断。
+    pub fn has_frame_error(&self) -> bool {
+        self.frame_error.is_some()
+    }
+
     /// 取走本帧第一处脚本错误（没有则 `None`）。
     pub fn take_error(&mut self) -> Option<String> {
         self.frame_error.take()

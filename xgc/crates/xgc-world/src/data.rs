@@ -156,7 +156,7 @@ fn push_component<T: Component>(
 
 impl World {
     pub fn register_component<T: Component>(&mut self) {
-        if self.has_f32_components {
+        if self.attachments.is_some() {
             assert!(
                 !self.factories.values().any(|factory| {
                     matches!(factory, ComponentFactory::F32(schema)
@@ -236,6 +236,7 @@ impl World {
             snapshots.push(self.snapshot_from_data(entity)?);
         }
 
+        let attachments = self.refreshed_f32_attachments(&snapshots)?;
         before_replace(self);
         self.host_ui_input = None;
         self.clear_collision_events();
@@ -244,7 +245,7 @@ impl World {
         for index in (0..self.metas.len()).rev() {
             let meta = self.metas[index];
             if meta.alive {
-                self.despawn_raw(EntityKey::new(index as u32, meta.generation));
+                let _ = self.despawn_raw(EntityKey::new(index as u32, meta.generation));
             }
         }
         // 运行句柄沿用槽位代际，按槽位回收则不会受实体索引的哈希顺序影响。
@@ -255,6 +256,7 @@ impl World {
         for snapshot in snapshots {
             self.restore_validated_entity_raw(snapshot);
         }
+        self.attachments = attachments;
         Ok(())
     }
 

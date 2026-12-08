@@ -10,7 +10,12 @@ pub mod diagnostics;
 pub mod layer;
 pub mod path;
 pub mod plugin_abi;
+pub mod plugin_metadata;
 pub mod render_settings;
+#[cfg(windows)]
+mod sha256;
+#[cfg(windows)]
+pub use sha256::sha256;
 pub mod scene_catalog;
 
 pub use diagnostics::{catalog as diagnostic_catalog, DiagnosticCode};

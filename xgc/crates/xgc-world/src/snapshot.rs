@@ -166,12 +166,13 @@ impl World {
             self.validate_snapshot_schema(ComponentId(schema.id), Some(schema))?;
         }
         // 世界快照只来自存活实体，无需再次检查身份。只有项目列会与来源的类型列冲突。
-        if self.has_f32_components {
+        if self.attachments.is_some() {
             for entity in &snapshot.entities {
                 self.validate_snapshot_f32(entity)?;
             }
         }
 
+        let attachments = self.refreshed_f32_attachments(&snapshot.entities)?;
         self.host_ui_input = None;
         self.body_velocities.clear();
         let keys: Vec<_> = self.by_id.values().copied().collect();
@@ -183,6 +184,7 @@ impl World {
         for entity in &snapshot.entities {
             self.restore_validated_entity_raw(entity.clone());
         }
+        self.attachments = attachments;
         Ok(())
     }
 
@@ -212,7 +214,9 @@ impl World {
 
     /// 公开恢复入口：结构变化，revision +1。
     pub fn restore_entity(&mut self, snapshot: EntitySnapshot) -> Result<EntityId, String> {
+        let changes = self.restored_f32_attachments(&snapshot)?;
         let id = self.restore_entity_raw(snapshot)?;
+        self.publish_f32_attachment_changes(changes);
         let revision = self.bump_revision();
         self.touch(id, revision);
         Ok(id)
@@ -244,7 +248,7 @@ impl World {
         let arch = &mut self.archetypes[archetype as usize];
         for (component, source) in &snapshot.components {
             let target = arch.columns.entry(*component).or_insert_with(|| {
-                if self.has_f32_components {
+                if self.attachments.is_some() {
                     if let Some(ComponentFactory::F32(schema)) = self.factories.get(component) {
                         return Box::new(F32Column::empty(Arc::clone(schema)));
                     }

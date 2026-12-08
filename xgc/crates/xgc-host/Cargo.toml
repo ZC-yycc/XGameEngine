@@ -15,8 +15,13 @@ egui = { version = "0.30", default-features = false, optional = true }
 xgc-asset = { path = "../xgc-asset" }
 xgc-audio = { path = "../xgc-audio", optional = true }
 xgc-base = { path = "../xgc-base" }
+xgc-reflect = { path = "../xgc-reflect" }
 xgc-render = { path = "../xgc-render" }
 xgc-script = { path = "../xgc-script" }
 xgc-sim = { path = "../xgc-sim" }
 xgc-store = { path = "../xgc-store" }
 xgc-world = { path = "../xgc-world" }
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8.9"
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }

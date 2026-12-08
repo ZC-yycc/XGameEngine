@@ -134,17 +134,16 @@ impl World {
         for command in &plan.commands {
             match self.execute_command(command, reverting) {
                 Ok(command) => inverse.push(command),
-                Err(error) => {
-                    let mut errors = vec![error];
-                    for command in inverse.iter().rev() {
-                        if let Err(error) = self.execute_command(command, true) {
-                            errors.push(error);
-                        }
-                    }
-                    self.next_id = next_id;
-                    return Err(errors);
-                }
+                Err(error) => return Err(self.rollback_commands(&inverse, next_id, error)),
             }
+        }
+        if self.attachments.is_some() {
+            let changes =
+                self.f32_command_changes(&plan.commands, &inverse)
+                    .map_err(|message| {
+                        self.rollback_commands(&inverse, next_id, command_error(reverting, message))
+                    })?;
+            self.publish_f32_attachment_changes(changes);
         }
 
         let revision = if plan.commands.is_empty() {
@@ -167,6 +166,22 @@ impl World {
             journal.record(plan, &applied);
         }
         Ok(applied)
+    }
+
+    fn rollback_commands(
+        &mut self,
+        inverse: &[Command],
+        next_id: u64,
+        error: Diagnostic,
+    ) -> Vec<Diagnostic> {
+        let mut errors = vec![error];
+        for command in inverse.iter().rev() {
+            if let Err(error) = self.execute_command(command, true) {
+                errors.push(error);
+            }
+        }
+        self.next_id = next_id;
+        errors
     }
 
     fn execute_command(
@@ -236,7 +251,7 @@ impl World {
                     }
                 })?;
                 let data = self.entity_data(*entity).ok_or_else(capture_failed)?;
-                if self.despawn_raw(key) {
+                if self.despawn_raw(key).is_some() {
                     Ok(Command::Spawn { data })
                 } else {
                     let prefix = if reverting { "回滚 " } else { "" };
@@ -244,14 +259,7 @@ impl World {
                 }
             }
         };
-        inverse.map_err(|message| {
-            let code = if reverting {
-                codes::EDIT_REVERT_FAILED
-            } else {
-                codes::EDIT_APPLY_FAILED
-            };
-            diag(code, Subject::System("edit".to_string()), message)
-        })
+        inverse.map_err(|message| command_error(reverting, message))
     }
 
     fn add_component_raw(
@@ -295,6 +303,15 @@ impl World {
         self.replace_entity_raw(&original, &updated)?;
         Ok(removed)
     }
+}
+
+fn command_error(reverting: bool, message: String) -> Diagnostic {
+    let code = if reverting {
+        codes::EDIT_REVERT_FAILED
+    } else {
+        codes::EDIT_APPLY_FAILED
+    };
+    diag(code, Subject::System("edit".to_string()), message)
 }
 
 fn diag(code: &'static str, subject: Subject, message: impl Into<String>) -> Diagnostic {

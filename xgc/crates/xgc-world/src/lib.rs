@@ -6,6 +6,7 @@ use std::sync::Arc;
 use xgc_base::{layer::CollisionMasks, EntityId, EntityKey};
 mod animation_components;
 mod animation_events;
+mod attachment;
 mod character_components;
 mod collision;
 mod command;
@@ -38,6 +39,7 @@ mod ui_components;
 mod validate;
 pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
+pub use attachment::AttachmentStamp;
 pub use character_components::{
     CharacterController, HEIGHT_DEFAULT, HEIGHT_MAX, RADIUS_DEFAULT, RADIUS_MAX, RADIUS_MIN,
     SKIN_WIDTH_DEFAULT, SKIN_WIDTH_MAX, SKIN_WIDTH_MIN, SLOPE_LIMIT_DEFAULT, SLOPE_LIMIT_MAX,
@@ -310,7 +312,7 @@ pub struct World {
     archetypes: Vec<Archetype>,
     archetype_index: HashMap<Vec<ComponentId>, u32>,
     factories: HashMap<ComponentId, ComponentFactory>,
-    has_f32_components: bool,
+    attachments: Option<Box<attachment::Attachments>>,
     next_id: u64,
     revision: u64,
     /// 场景级环境（光 / 环境光）：不是实体，跟着世界一起存取。
@@ -341,7 +343,7 @@ impl World {
             archetypes: Vec::new(),
             archetype_index: HashMap::new(),
             factories: HashMap::new(),
-            has_f32_components: false,
+            attachments: None,
             next_id: 0,
             revision: 0,
             environment: SceneEnvironment::default(),
@@ -369,7 +371,7 @@ impl World {
         let mut unique = ids.clone();
         unique.dedup();
         assert_eq!(unique.len(), ids.len(), "bundle 含重复组件");
-        if self.has_f32_components {
+        if self.attachments.is_some() {
             assert!(
                 !ids.iter()
                     .any(|id| matches!(self.factories.get(id), Some(ComponentFactory::F32(_)))),
@@ -397,22 +399,11 @@ impl World {
         key
     }
 
-    pub fn despawn(&mut self, key: EntityKey) -> bool {
-        if self.despawn_raw(key) {
-            self.bump_revision();
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn despawn_raw(&mut self, key: EntityKey) -> bool {
+    pub(crate) fn despawn_raw(&mut self, key: EntityKey) -> Option<EntityId> {
         let index = key.index() as usize;
-        let Some(meta) = self.metas.get(index).copied() else {
-            return false;
-        };
+        let meta = *self.metas.get(index)?;
         if !meta.alive || meta.generation != key.generation() {
-            return false;
+            return None;
         }
 
         let row = meta.row as usize;
@@ -423,7 +414,7 @@ impl World {
         self.metas[index].alive = false;
         self.by_id.remove(&meta.id);
         self.free.push(index as u32);
-        true
+        Some(meta.id)
     }
 
     pub fn get<T: Component>(&self, key: EntityKey) -> Option<&T> {

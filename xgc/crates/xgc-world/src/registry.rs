@@ -33,6 +33,25 @@ impl ProjectComponents {
     pub fn create_world(&self) -> World {
         World::with_project_registry(&self.registry).expect("项目目录已校验内建组件冲突")
     }
+
+    /// 宿主只可将行为挂到同一套项目列上，不能把相同 ID 的另一套字段当成这个 ABI。
+    pub fn matches_world(&self, world: &World) -> bool {
+        let count = world
+            .factories
+            .values()
+            .filter(|factory| matches!(factory, super::ComponentFactory::F32(_)))
+            .count();
+        let schemas = self.registry.f32_schemas();
+        count == schemas.count()
+            && self.registry.f32_schemas().all(|schema| {
+                let Some(super::ComponentFactory::F32(actual)) =
+                    world.factories.get(&ComponentId(schema.id))
+                else {
+                    return false;
+                };
+                super::f32_column::same_schema(schema, actual)
+            })
+    }
 }
 
 impl World {
@@ -46,7 +65,7 @@ impl World {
             world
                 .factories
                 .insert(id, super::ComponentFactory::F32(Arc::clone(schema)));
-            world.has_f32_components = true;
+            world.attachments.get_or_insert_with(Box::default);
         }
         Ok(world)
     }
@@ -55,7 +74,7 @@ impl World {
     pub(super) fn empty_with_same_components(&self) -> Self {
         Self {
             factories: self.factories.clone(),
-            has_f32_components: self.has_f32_components,
+            attachments: self.attachments.as_ref().map(|_| Box::default()),
             ..Self::new()
         }
     }

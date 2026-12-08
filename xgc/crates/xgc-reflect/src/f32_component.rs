@@ -26,6 +26,28 @@ pub struct F32Field {
     pub doc: String,
 }
 
+impl From<&xgc_base::plugin_metadata::BehaviorComponent> for F32Component {
+    fn from(component: &xgc_base::plugin_metadata::BehaviorComponent) -> Self {
+        Self {
+            id: ComponentId(component.id),
+            name: component.name.clone(),
+            summary: component.summary.clone(),
+            fields: component
+                .fields
+                .iter()
+                .map(|field| F32Field {
+                    name: field.name.clone(),
+                    default: field.default,
+                    range: field.range.map(|[min, max]| (min, max)),
+                    step: field.step,
+                    unit: field.unit.clone(),
+                    doc: field.doc.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 impl F32Component {
     pub(super) fn into_schema(self) -> Result<ComponentSchema, RegistryError> {
         if self.id.0 == 0 || !self.name.split('.').all(is_field_name) {

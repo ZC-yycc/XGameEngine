@@ -5,6 +5,7 @@
 mod audio;
 mod clock;
 mod cooked;
+pub mod native;
 pub mod prefab;
 mod scene;
 #[cfg(feature = "window-input")]
@@ -26,7 +27,7 @@ use xgc_asset::{AssetPaths, SearchPaths};
 use xgc_render::MeshCache;
 use xgc_script::ScriptRuntime;
 use xgc_sim::{apply_root_motion, InputEdge, InputMap, InputState, ParticleSystem, Simulation};
-use xgc_world::{HostUiInput, ParticleQuad, RootMotionLibrary, World};
+use xgc_world::{Command, HostUiInput, ParticleQuad, RootMotionLibrary, World};
 
 /// 宿主只有在明确知道内容根时才扫描 GUID 目录，避免空白编辑世界扫描工作目录。
 pub fn asset_paths(root: Option<&Path>, search_paths: &[String]) -> AssetPaths {
@@ -55,6 +56,7 @@ pub struct ScriptedRunner {
     assets: AssetPaths,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
+    native: Option<Box<native::NativeStage>>,
 }
 
 impl ScriptedRunner {
@@ -81,6 +83,7 @@ impl ScriptedRunner {
                 assets,
                 scenes: None,
                 scene_generation: 0,
+                native: None,
             },
             meshes,
         )
@@ -103,14 +106,22 @@ impl ScriptedRunner {
 
     fn advance(&mut self) -> Result<u64, String> {
         let dt = self.simulation.fixed_dt();
+        let mut native_error = None;
         let frame = self
             .simulation
-            .advance_with(Vec::new(), |world| self.runtime.run_frame(world, dt))
+            .advance_with(Vec::new(), |world| {
+                self.runtime.run_frame(world, dt);
+                if let Some(native) = &mut self.native {
+                    if !self.runtime.has_frame_error() {
+                        native_error = native.run(world, dt).err();
+                    }
+                }
+            })
             .map_err(|err| {
                 self.audio.clear_samples();
                 format!("运行失败：{err:?}")
             })?;
-        if let Some(err) = self.runtime.take_error() {
+        if let Some(err) = self.runtime.take_error().or(native_error) {
             self.runtime.take_scene_request();
             self.audio.clear_samples();
             return Err(format!("第 {} 帧运行失败：{err}", frame + 1));
@@ -121,6 +132,16 @@ impl ScriptedRunner {
             .update(&mut self.runtime, self.simulation.world());
         self.apply_scene_request();
         Ok(frame)
+    }
+
+    /// 在步间提交命令；挂载事件由下一次固定步处理，不在命令事务内运行插件。
+    pub fn apply_commands(&mut self, commands: Vec<Command>) -> Result<(), String> {
+        let world = self.simulation.world_mut();
+        let plan = world.plan(commands);
+        world
+            .apply(&plan)
+            .map(|_| ())
+            .map_err(|errors| format!("命令应用失败：{errors:?}"))
     }
 
     pub fn world(&self) -> &World {
@@ -208,7 +229,10 @@ impl ScriptedRunner {
         self.audio.samples()
     }
 
-    pub fn into_parts(self) -> (World, Vec<ParticleQuad>) {
+    pub fn into_parts(mut self) -> (World, Vec<ParticleQuad>) {
+        if let Some(native) = &mut self.native {
+            native.retire_world(self.simulation.world());
+        }
         (
             self.simulation.into_world(),
             self.particles.quads().to_vec(),
