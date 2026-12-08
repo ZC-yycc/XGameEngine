@@ -4,11 +4,13 @@ use serde_json::{json, Value as Json};
 
 use crate::{explain, schemas, script_check, sim_run, Agent};
 
+type Handler = for<'trust> fn(&mut Agent<'trust>, &Json) -> Result<Json, String>;
+
 pub(super) struct Method {
     pub(super) name: &'static str,
     pub(super) description: &'static str,
     pub(super) input_schema: fn() -> Json,
-    handler: fn(&mut Agent, &Json) -> Result<Json, String>,
+    handler: Handler,
 }
 
 impl Method {
@@ -16,7 +18,7 @@ impl Method {
         name: &'static str,
         description: &'static str,
         input_schema: fn() -> Json,
-        handler: fn(&mut Agent, &Json) -> Result<Json, String>,
+        handler: Handler,
     ) -> Self {
         Self {
             name,
@@ -26,7 +28,7 @@ impl Method {
         }
     }
 
-    pub(super) fn call(&self, agent: &mut Agent, params: &Json) -> Result<Json, String> {
+    pub(super) fn call(&self, agent: &mut Agent<'_>, params: &Json) -> Result<Json, String> {
         (self.handler)(agent, params)
     }
 
@@ -102,13 +104,13 @@ pub(super) static METHODS: &[Method] = &[
         "world.load",
         "读取 XGC 世界 JSON 并重置计划与事务历史。已登记的项目场景还返回十进制 next_entity_id。",
         schemas::world_path,
-        Agent::load,
+        |agent, params| agent.load(params),
     ),
     Method::new(
         "world.save",
         "保存 XGC 世界 JSON。写回项目场景时须先加载该场景，并核对加载后的磁盘原文。",
         schemas::world_path,
-        Agent::save,
+        |agent, params| agent.save(params),
     ),
     Method::new(
         "world.snapshot",
@@ -120,31 +122,31 @@ pub(super) static METHODS: &[Method] = &[
         "world.restore",
         "用 world.snapshot 的 data 替换当前世界，重置计划和事务历史。",
         schemas::restore,
-        Agent::restore,
+        |agent, params| agent.restore(params),
     ),
     Method::new(
         "edit.plan",
         "按序检查编辑命令，返回 plan_id、预览和诊断。用 edit.apply 提交计划。",
         schemas::plan,
-        Agent::plan,
+        |agent, params| agent.plan(params),
     ),
     Method::new(
         "edit.plan_prefab_field_revert",
         "预览从预制体来源还原指定实例字段。使用 edit.apply 提交，字段已一致时 plan_id 为空。",
         schemas::plan_prefab_field_revert,
-        Agent::plan_prefab_field_revert,
+        |agent, params| agent.plan_prefab_field_revert(params),
     ),
     Method::new(
         "edit.apply",
         "按计划提交编辑，可指定当前基准版本。成功返回 tx_id、revision 和逆命令，同一幂等键可重取回执。",
         schemas::apply,
-        Agent::apply,
+        |agent, params| agent.apply(params),
     ),
     Method::new(
         "edit.revert",
         "按 tx_id 提交回滚。目标须为当前会话可回滚的事务，且世界版本须与其提交版本一致。",
         schemas::revert,
-        Agent::revert,
+        |agent, params| agent.revert(params),
     ),
     Method::new(
         "edit.undo",

@@ -22,21 +22,23 @@ fn tools() -> Json {
 }
 
 /// 一行一条消息的 MCP 服务端状态。
-pub struct Mcp {
-    agent: Agent,
+pub struct Mcp<'trust> {
+    agent: Agent<'trust>,
 }
 
-impl Default for Mcp {
+impl Default for Mcp<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Mcp {
+impl<'trust> Mcp<'trust> {
     pub fn new() -> Self {
-        Self {
-            agent: Agent::new(),
-        }
+        Self::from_agent(Agent::new())
+    }
+
+    pub fn from_agent(agent: Agent<'trust>) -> Self {
+        Self { agent }
     }
 
     /// 处理一行；通知（无 id）返回 None。

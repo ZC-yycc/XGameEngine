@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
-use xgc_base::{scene_catalog::SceneFile, EntityId};
+use xgc_base::{plugin_metadata::NativePluginDeclaration, scene_catalog::SceneFile, EntityId};
 use xgc_host::prefab::load_instance_prefab;
 use xgc_reflect::ComponentId;
 use xgc_store::{load_world, save_snapshot, ProjectSession};
@@ -19,18 +19,23 @@ pub(super) struct ProjectScene {
 }
 
 impl ProjectScene {
-    pub(super) fn require_no_native_plugins(&self, operation: &str) -> Result<(), String> {
-        self.session
-            .manifest()
-            .require_no_native_plugins(operation)
-            .map_err(|err| err.to_string())
+    pub(super) fn native_plugins(&self) -> &[NativePluginDeclaration] {
+        &self.session.manifest().native_plugins
     }
 
     pub(super) fn preview_scene<'a>(
         &self,
         project: &'a ProjectSession,
     ) -> Result<Option<&'a SceneFile>, String> {
-        if !self.session.matches_manifest_path(project.manifest_path()) {
+        let path = project.manifest_path();
+        let same_project =
+            if self.native_plugins().is_empty() && project.manifest().native_plugins.is_empty() {
+                self.session.matches_manifest_path(path)
+            } else {
+                // 这里决定原生执行入口，不把可能启用了区分大小写的目录视为同一项目。
+                self.session.manifest_path() == path
+            };
+        if !same_project {
             return Ok(None);
         }
         project
@@ -40,7 +45,7 @@ impl ProjectScene {
     }
 }
 
-impl Agent {
+impl Agent<'_> {
     pub(super) fn plan_prefab_field_revert(&mut self, params: &Json) -> Result<Json, String> {
         let entity = EntityId::from_raw(required_u64(params, "entity")?);
         let component = params

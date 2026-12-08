@@ -3,7 +3,7 @@
 use std::path::Path;
 
 pub use xgc_host::native::NativePluginTrust;
-use xgc_host::{asset_paths, CookedOpenError, CookedSession, ScriptedRunner};
+use xgc_host::{asset_paths, project_input_map, CookedOpenError, CookedSession, ScriptedRunner};
 use xgc_render::{MeshCache, RenderQuality, RenderSettings};
 use xgc_sim::InputMap;
 use xgc_store::ProjectSession;
@@ -75,12 +75,7 @@ impl LoadedScene {
             .map_err(|err| format!("恢复世界失败：{err}"))?;
         // 有原生代码时，即使无头不采样输入也要先拒绝坏映射，不能先执行 DLL 初始化。
         let input = if uses_input || !manifest.native_plugins.is_empty() {
-            session
-                .input_path()
-                .map_err(|err| format!("读取项目输入映射失败：{err}"))?
-                .as_deref()
-                .map(InputMap::load)
-                .transpose()?
+            project_input_map(session)?
         } else {
             None
         };

@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 
 use serde_json::{json, Value as Json};
+use xgc_host::native::NativePluginTrust;
 use xgc_reflect::{ComponentId, FieldPath, Registry};
+use xgc_store::ProjectSession;
 use xgc_world::{Applied, Command, Journal, Plan, World, WorldSnapshot};
 
 mod edit_apply;
@@ -33,7 +35,8 @@ use query::{
 
 pub const PROTOCOL: &str = "xgc.agent/1";
 
-pub struct Agent {
+pub struct Agent<'trust> {
+    native_preview: Option<sim_run::NativePreview<'trust>>,
     world: World,
     query_epoch: QueryEpoch,
     registry: Registry,
@@ -48,18 +51,19 @@ pub struct Agent {
     next_trace: u64,
 }
 
-impl Default for Agent {
+impl Default for Agent<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Agent {
+impl<'trust> Agent<'trust> {
     pub fn new() -> Self {
         let registry = xgc_world::builtin_registry();
         let world = World::new();
         let base = world.snapshot();
         Self {
+            native_preview: None,
             world,
             query_epoch: QueryEpoch::new(),
             registry,
@@ -73,6 +77,16 @@ impl Agent {
             recorded_preview: None,
             next_trace: 0,
         }
+    }
+
+    /// 把预览授权限定在启动者选定的规范项目清单。不得用 RPC 提供的项目配置此入口。
+    pub fn with_native_preview(
+        mut self,
+        project: &ProjectSession,
+        trust: NativePluginTrust<'trust>,
+    ) -> Self {
+        self.native_preview = Some(sim_run::NativePreview::new(project, trust));
+        self
     }
 
     pub fn world(&self) -> &World {

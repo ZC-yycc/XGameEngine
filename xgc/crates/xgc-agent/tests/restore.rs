@@ -48,7 +48,7 @@ fn rename_plan(agent: &mut Agent, name: &str) -> Json {
     plan["plan_id"].clone()
 }
 
-fn edited_session() -> (Agent, Json) {
+fn edited_session() -> (Agent<'static>, Json) {
     let mut agent = Agent::new();
     let data = WorldData {
         revision: 4,

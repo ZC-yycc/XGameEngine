@@ -27,6 +27,7 @@ use xgc_asset::{AssetPaths, SearchPaths};
 use xgc_render::MeshCache;
 use xgc_script::ScriptRuntime;
 use xgc_sim::{apply_root_motion, InputEdge, InputMap, InputState, ParticleSystem, Simulation};
+use xgc_store::ProjectSession;
 use xgc_world::{Command, HostUiInput, ParticleQuad, RootMotionLibrary, World};
 
 /// 宿主只有在明确知道内容根时才扫描 GUID 目录，避免空白编辑世界扫描工作目录。
@@ -43,6 +44,16 @@ pub fn asset_paths(root: Option<&Path>, search_paths: &[String]) -> AssetPaths {
         SearchPaths::new(search_paths),
         catalog,
     )
+}
+
+/// 读取项目登记的输入。含原生行为的入口在可能执行 DLL 初始化前复用同一校验。
+pub fn project_input_map(project: &ProjectSession) -> Result<Option<InputMap>, String> {
+    project
+        .input_path()
+        .map_err(|err| format!("读取项目输入映射失败：{err}"))?
+        .as_deref()
+        .map(InputMap::load)
+        .transpose()
 }
 
 pub struct ScriptedRunner {

@@ -1,11 +1,9 @@
 //! XGC 命令行 M1：schema / check / bench / export / import。
 
-use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
 
-use xgc_agent::{Agent, Mcp};
 use xgc_asset::scan as scan_assets;
 use xgc_reflect::Registry;
 use xgc_script::LuaHost;
@@ -13,6 +11,7 @@ use xgc_sim::{play, write_wav_mono, AudioLibrary, Scenario, SoftwareMixer};
 use xgc_store::{load_world, save_snapshot};
 use xgc_world::{Name, Transform, Velocity, World};
 
+mod agent_cmd;
 mod assets_cmd;
 mod audio;
 mod check_cmd;
@@ -96,8 +95,7 @@ fn main() -> ExitCode {
             args.next().as_deref(),
             args.next().as_deref(),
         ),
-        Some("serve") => serve(),
-        Some("mcp") => serve_mcp(),
+        Some(command @ ("serve" | "mcp")) => agent_cmd::serve(command, args),
         Some("migrate") => migrate_cmd::migrate(args),
         Some("render-graph") => render::render_graph(),
         Some("gpu-probe") => render::gpu_probe(),
@@ -364,50 +362,6 @@ fn audio(dir: Option<&str>) -> ExitCode {
             ExitCode::from(2)
         }
     }
-}
-
-fn serve() -> ExitCode {
-    let mut agent = Agent::new();
-    let stdin = io::stdin();
-    let mut stdout = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(err) => {
-                eprintln!("读取 stdin 失败：{err}");
-                return ExitCode::from(1);
-            }
-        };
-        if let Some(response) = agent.handle_line(&line) {
-            if writeln!(stdout, "{response}").is_err() || stdout.flush().is_err() {
-                eprintln!("写入 stdout 失败");
-                return ExitCode::from(1);
-            }
-        }
-    }
-    ExitCode::SUCCESS
-}
-
-fn serve_mcp() -> ExitCode {
-    let mut mcp = Mcp::new();
-    let stdin = io::stdin();
-    let mut stdout = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(err) => {
-                eprintln!("读取 stdin 失败：{err}");
-                return ExitCode::from(1);
-            }
-        };
-        if let Some(response) = mcp.handle_line(&line) {
-            if writeln!(stdout, "{response}").is_err() || stdout.flush().is_err() {
-                eprintln!("写入 stdout 失败");
-                return ExitCode::from(1);
-            }
-        }
-    }
-    ExitCode::SUCCESS
 }
 
 fn run(frames: Option<&str>) -> ExitCode {

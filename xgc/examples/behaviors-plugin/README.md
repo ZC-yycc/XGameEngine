@@ -1,6 +1,6 @@
 # BehaviorsDemo 原生插件样例
 
-这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 播放器和 [Editor Play](#编辑器播放)需要启动者显式授权。编辑态不装载插件，Agent 预览尚不运行原生插件。
+这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 播放器、[Editor Play](#编辑器播放)和 [Agent 预览](#agent-预览与回放)需要启动者显式授权，编辑态不装载插件。
 
 [作者描述](plugin.json)是组件 ID、字段顺序、默认值和钩子访问声明的唯一来源。[构建脚本](build.rs)用共用描述解析器和 SHA-256 生成 DLL 内的回调号、字段槽、钩子掩码和描述摘要。宿主用同一份原始字节注册项目组件，读取 World 列，验证 ABI 输出再提交变换。摘要只复核文件身份，不能为未知 DLL 授权。
 
@@ -77,6 +77,24 @@ if ($LASTEXITCODE -ne 0) { throw 'Editor Play 面板截图失败' }
 ```
 
 Stop 和正常关窗都在最后的播放世界中销毁原生实例，不写回草稿。坏关、成功重开和真实窗口的额外回执见[编辑器播放割接记录](../../CUTOVER.md#编辑器播放原生行为)。
+
+## Agent 预览与回放
+
+Windows 上将 `mcp` 或 `serve` 作为 stdio 服务启动。`--project` 与 `$trust` 由启动者提供，可为项目中的每个插件各传一组摘要。项目清单和 RPC 请求都不授予执行权，打开编辑场景仍不装载 DLL。
+
+```powershell
+& xgc/target/debug/xgc.exe mcp --project $project --trust-native-plugin $trust
+```
+
+在同一 MCP 连接上，按以下顺序调用工具。用实际绝对路径替换 `<项目>`，回放使用 `sim_run` 返回的 `trace_id`。JSON-RPC `serve` 使用对应的 `world.load`、`sim.run`、`sim.replay` 方法，参数和结果不变。
+
+```text
+world_load  {"path":"<项目>/scenes/components.json"}
+sim_run     {"project":"<项目>","frames":300,"record":true}
+sim_replay  {"trace_id":"tr-0"}
+```
+
+预览从当前登记场景的编辑草稿副本起跑。恢复的快照可以继续编辑，但要重新加载登记场景才能执行原生行为。回放用记录中的起点和插件声明，当前编辑场景不会影响已有记录。加载、预览、回放和拒绝路径的实测见[割接记录](../../CUTOVER.md#agent-预览与回放原生行为)。
 
 ## 行为检查点
 

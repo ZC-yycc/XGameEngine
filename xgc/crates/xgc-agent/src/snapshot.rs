@@ -5,7 +5,7 @@ use serde_json::{json, Value as Json};
 use super::{query::QueryEpoch, Agent};
 use xgc_world::{Journal, World, WorldData};
 
-impl Agent {
+impl Agent<'_> {
     pub(crate) fn snapshot(&self) -> Result<Json, String> {
         Ok(json!({
             "revision": self.world.revision(),

@@ -12,7 +12,7 @@ pub(super) struct ApplyReceipt {
     record_index: usize,
 }
 
-impl Agent {
+impl Agent<'_> {
     pub(super) fn apply(&mut self, params: &Json) -> Result<Json, String> {
         let plan_id = required_u64(params, "plan_id")?;
         let base_revision = params

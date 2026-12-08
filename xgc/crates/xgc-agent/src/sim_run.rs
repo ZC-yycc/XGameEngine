@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
-use xgc_base::{scene_catalog::SceneFile, EntityId};
-use xgc_host::{asset_paths, ScriptedRunner};
+use xgc_base::{plugin_metadata::NativePluginDeclaration, scene_catalog::SceneFile, EntityId};
+use xgc_host::{asset_paths, native::NativePluginTrust, project_input_map, ScriptedRunner};
 use xgc_sim::Simulation;
 use xgc_store::ProjectSession;
 use xgc_world::{World, WorldData};
@@ -15,7 +15,34 @@ pub(super) const MAX_FRAMES: u64 = 300;
 pub(super) const MAX_WATCHES: usize = 16;
 pub(super) const MIN_DT: f64 = 1.0 / 240.0;
 pub(super) const MAX_DT: f64 = 1.0;
-const PREVIEW_OPERATION: &str = "Agent 预览和回放";
+/// CLI 启动时固定项目命名空间。两个来自 RPC 的路径即使一致，也不能替代启动者授权。
+pub(super) struct NativePreview<'trust> {
+    manifest: PathBuf,
+    trust: NativePluginTrust<'trust>,
+}
+
+impl<'trust> NativePreview<'trust> {
+    pub(super) fn new(project: &ProjectSession, trust: NativePluginTrust<'trust>) -> Self {
+        Self {
+            manifest: project.manifest_path().to_owned(),
+            trust,
+        }
+    }
+
+    fn authorize(
+        permission: Option<&Self>,
+        project: &ProjectSession,
+    ) -> Result<NativePluginTrust<'trust>, String> {
+        let trust = permission.map_or_else(NativePluginTrust::default, |context| context.trust);
+        trust
+            .check(&project.manifest().native_plugins)
+            .map_err(|err| format!("Agent 预览 native_plugins 授权失败：{err}"))?;
+        if !permission.is_some_and(|context| project.manifest_path() == context.manifest) {
+            return Err("native_plugins 预览必须使用启动项目的规范清单".into());
+        }
+        Ok(trust)
+    }
+}
 
 /// 显式记录的起点和逐帧观察。连接只保留最近一次成功记录。
 pub(super) struct RecordedPreview {
@@ -30,6 +57,7 @@ pub(super) struct RecordedPreview {
 struct RecordedProject {
     manifest: PathBuf,
     scene: Option<SceneStart>,
+    native_plugins: Vec<NativePluginDeclaration>,
 }
 
 struct SceneStart {
@@ -80,28 +108,15 @@ pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
     let samples = frames as usize + 1;
     let mut watch = parse_watch(agent, params.get("watch"), samples)?;
     let project = project.map(open_project).transpose()?;
-    // 参数中的项目只选择预览资源，不能绕过当前编辑场景的原生插件限制。
-    if let Some(binding) = &agent.project_scene {
-        binding.require_no_native_plugins(PREVIEW_OPERATION)?;
-    }
-    // 快照恢复会解绑，但仍保留项目组件目录，即使没有实体使用这些组件。
-    if agent.registry.f32_schemas().next().is_some() {
-        return Err(format!(
-            "{PREVIEW_OPERATION} 暂不支持保留 native_plugins 组件目录的编辑世界"
-        ));
-    }
+    let scene = preview_scene(agent, project.as_ref())?;
     let initial = agent.world().world_data();
-    let scene = match (&project, &agent.project_scene) {
-        (Some(project), Some(binding)) => binding
-            .preview_scene(project)?
-            .map(|file| SceneStart::new(project, file)),
-        _ => None,
-    };
-    let recorded_manifest = project
-        .as_ref()
-        .filter(|_| record)
-        .map(|project| project.manifest_path().to_path_buf());
-    let mut preview = Preview::new(&initial, dt, project, scene.as_ref())?;
+    let mut preview = Preview::new(
+        &initial,
+        dt,
+        project.as_ref(),
+        scene.as_ref(),
+        agent.native_preview.as_ref(),
+    )?;
     let mut hashes = Vec::with_capacity(samples);
     for frame in 0..=frames {
         hashes.push(preview.frame_hash(frame)?);
@@ -128,7 +143,11 @@ pub(super) fn run(agent: &mut Agent, params: &Json) -> Result<Json, String> {
             id,
             initial,
             dt,
-            project: recorded_manifest.map(|manifest| RecordedProject { manifest, scene }),
+            project: project.map(|project| RecordedProject {
+                manifest: project.manifest_path().to_owned(),
+                scene,
+                native_plugins: project.manifest().native_plugins.clone(),
+            }),
             hashes,
             watch,
         });
@@ -154,6 +173,9 @@ pub(super) fn replay(agent: &Agent, params: &Json) -> Result<Json, String> {
                 record.manifest.display()
             ));
         }
+        if record.native_plugins != project.manifest().native_plugins {
+            return Err("记录的 native_plugins 声明已变，无法按原插件回放".into());
+        }
         if let Some(scene) = &record.scene {
             let catalog = &project.manifest().scene_catalog;
             if catalog.find_world(&scene.file.world) != Some(&scene.file) {
@@ -164,7 +186,13 @@ pub(super) fn replay(agent: &Agent, params: &Json) -> Result<Json, String> {
     } else {
         (None, None)
     };
-    let mut preview = Preview::new(&trace.initial, trace.dt, project, scene)?;
+    let mut preview = Preview::new(
+        &trace.initial,
+        trace.dt,
+        project.as_ref(),
+        scene,
+        agent.native_preview.as_ref(),
+    )?;
     for (frame, &expected_hash) in trace.hashes.iter().enumerate() {
         let actual_hash = preview.frame_hash(frame as u64)?;
         if actual_hash == expected_hash {
@@ -206,13 +234,38 @@ fn parse_project(value: &Json) -> Result<&Path, String> {
 }
 
 fn open_project(path: &Path) -> Result<ProjectSession, String> {
-    let project = ProjectSession::open(path)
-        .map_err(|err| format!("project {} 打不开：{err}", path.display()))?;
-    project
-        .manifest()
-        .require_no_native_plugins(PREVIEW_OPERATION)
-        .map_err(|err| err.to_string())?;
-    Ok(project)
+    ProjectSession::open(path).map_err(|err| format!("project {} 打不开：{err}", path.display()))
+}
+
+fn preview_scene(
+    agent: &Agent<'_>,
+    project: Option<&ProjectSession>,
+) -> Result<Option<SceneStart>, String> {
+    let binding = agent.project_scene.as_ref();
+    // world.restore 保留目录以便编辑字段，但不继承原生执行入口，即使快照没有插件实体。
+    if binding.is_none() && agent.registry.f32_schemas().next().is_some() {
+        return Err("native_plugins 预览需要重新加载已登记场景".into());
+    }
+    let scene = match (project, binding) {
+        (Some(project), Some(binding)) => binding
+            .preview_scene(project)?
+            .map(|file| SceneStart::new(project, file)),
+        _ => None,
+    };
+    let author_plugins = binding.map_or(&[][..], |binding| binding.native_plugins());
+    let preview_plugins = project.map_or(&[][..], |project| {
+        project.manifest().native_plugins.as_slice()
+    });
+    // 仅普通 Lua 预览可借另一个项目的资产。原生行为须使用草稿所属的项目组件目录。
+    if !author_plugins.is_empty() || !preview_plugins.is_empty() {
+        if scene.is_none() {
+            return Err("native_plugins 预览必须显式指定当前登记场景所属的项目".into());
+        }
+        if author_plugins != preview_plugins {
+            return Err("native_plugins 声明已变；请重新加载登记场景".into());
+        }
+    }
+    Ok(scene)
 }
 
 enum Preview {
@@ -224,14 +277,26 @@ impl Preview {
     fn new(
         initial: &WorldData,
         dt: Option<f32>,
-        project: Option<ProjectSession>,
+        project: Option<&ProjectSession>,
         scene: Option<&SceneStart>,
+        permission: Option<&NativePreview<'_>>,
     ) -> Result<Self, String> {
-        let mut world = World::new();
+        let native_trust = match project {
+            Some(project) if !project.manifest().native_plugins.is_empty() => {
+                if scene.is_none() {
+                    return Err("native_plugins 预览需要已登记的起始场景".into());
+                }
+                Some(NativePreview::authorize(permission, project)?)
+            }
+            _ => None,
+        };
+        let mut world = project.map_or_else(World::new, |project| {
+            project.project_components().create_world()
+        });
         world
             .restore_world_data(initial)
             .map_err(|err| format!("无法创建预览世界：{err}"))?;
-        if let Some(project) = &project {
+        if let Some(project) = project {
             world.set_collision_layers(&project.manifest().layers);
         }
         let simulation = match dt {
@@ -242,20 +307,29 @@ impl Preview {
             // 无项目时连脚本宿主也不创建，场景中的相对引用不会读到工作目录。
             return Ok(Self::Systems(Box::new(simulation)));
         };
+        if native_trust.is_some() {
+            // 预览不采样设备，但坏输入不能在 DLL 初始化后才发现。
+            project_input_map(project)?;
+        }
         let assets = asset_paths(Some(project.root()), &project.manifest().search_paths);
         let (mut runner, _) = ScriptedRunner::with_simulation(simulation, assets);
         if let Some(scene) = scene {
             // 重放从记录的水位分配临时 ID，避免后来作者领号改变已有记录。
+            let source = project.clone();
             runner.set_scene_source(
                 project.manifest().scene_catalog.clone(),
                 scene.current.clone(),
                 scene.next_entity_id,
                 move |file| {
-                    project
+                    source
                         .load_scene(&file.world)
                         .map_err(|err| err.to_string())
                 },
             );
+        }
+        if let Some(trust) = native_trust {
+            // 直到起点、授权和输入均通过，才在装载边界复核全部插件文件。
+            trust.attach_project(&mut runner, project)?;
         }
         Ok(Self::Project(Box::new(runner)))
     }
@@ -277,6 +351,15 @@ impl Preview {
             }?;
         }
         Ok(self.world().state_hash())
+    }
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        if let Self::Project(runner) = self {
+            // 成功、步进失败和回放分歧都用预览世界的最后状态完成原生生命周期。
+            runner.retire_native_behaviors();
+        }
     }
 }
 

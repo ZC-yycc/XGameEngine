@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use xgc_host::{asset_paths, FixedStepClock, ScriptedRunner};
+use xgc_host::{asset_paths, project_input_map, FixedStepClock, ScriptedRunner};
 use xgc_host::{native::NativePluginTrust, window::WindowInput};
 use xgc_sim::{FrameRecord, InputMap, InputState};
 use xgc_world::World;
@@ -47,16 +47,18 @@ impl EditorState {
         let asset_root = self.asset_root();
         let root = asset_root.unwrap_or_else(|| Path::new("."));
         let input = if let Some(project) = &self.project {
-            project
-                .input_path()
-                .map_err(|err| format!("读取项目输入映射失败：{err}"))?
+            project_input_map(project)?
         } else {
             let path = root.join("input.ron");
-            path.try_exists()
+            if path
+                .try_exists()
                 .map_err(|err| format!("{}：读取输入映射失败：{err}", path.display()))?
-                .then_some(path)
+            {
+                Some(InputMap::load(&path)?)
+            } else {
+                None
+            }
         };
-        let input = input.as_deref().map(InputMap::load).transpose()?;
 
         let mut world = self.project.as_ref().map_or_else(World::new, |project| {
             project.project_components().create_world()

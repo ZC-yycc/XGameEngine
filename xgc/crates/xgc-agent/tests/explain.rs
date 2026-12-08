@@ -15,7 +15,7 @@ fn result(agent: &mut Agent, method: &str, params: Json) -> Json {
     response["result"].clone()
 }
 
-fn agent(world: &World) -> Agent {
+fn agent(world: &World) -> Agent<'static> {
     let mut agent = Agent::new();
     result(
         &mut agent,
