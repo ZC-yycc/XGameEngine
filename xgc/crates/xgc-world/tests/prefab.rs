@@ -5,8 +5,7 @@ use std::f32::consts::FRAC_1_SQRT_2;
 use xgc_base::EntityId;
 use xgc_world::{
     apply_prefab_values, instantiate_prefab, revert_prefab, Command, Component, ComponentData,
-    GlobalTransform, Name, Parent, PluginComponent, PrefabInstance, Script, Transform, Value,
-    World, WorldData,
+    GlobalTransform, Name, Parent, PrefabInstance, Script, Transform, Value, World, WorldData,
 };
 
 const SOURCE: &str = "Prefabs/fixture.json";
@@ -142,9 +141,8 @@ fn apply_values_rejects_structure_and_bad_asset_identity() {
         Script {
             paths: vec!["Scripts/initial.lua".into(), "Scripts/animate.lua".into()],
         },
-        PluginComponent {
-            registered_name: "initial".into(),
-            fields: "before".into(),
+        Name {
+            value: "before".into(),
         },
     ));
     let asset_root = prefab.entity(asset_root).unwrap();
@@ -157,25 +155,16 @@ fn apply_values_rejects_structure_and_bad_asset_identity() {
     duplicate.entities.push(asset.entities[0].clone());
     assert!(apply_prefab_values(&world, &duplicate, root).is_err());
 
-    world.get_mut::<PluginComponent>(root_key).unwrap().fields = "after".into();
+    world.get_mut::<Name>(root_key).unwrap().value = "after".into();
     let changed = apply_prefab_values(&world, &asset, root).unwrap();
     prefab.restore_world_data(&changed).unwrap();
     assert_eq!(
         prefab
-            .get::<PluginComponent>(prefab.key(asset_root).unwrap())
+            .get::<Name>(prefab.key(asset_root).unwrap())
             .unwrap()
-            .fields,
+            .value,
         "after"
     );
-    world
-        .get_mut::<PluginComponent>(root_key)
-        .unwrap()
-        .registered_name = "different".into();
-    assert!(apply_prefab_values(&world, &asset, root).is_err());
-    world
-        .get_mut::<PluginComponent>(root_key)
-        .unwrap()
-        .registered_name = "initial".into();
     world.get_mut::<Script>(root_key).unwrap().paths.swap(0, 1);
     assert!(apply_prefab_values(&world, &asset, root).is_err());
     world.get_mut::<Script>(root_key).unwrap().paths.swap(0, 1);

@@ -76,7 +76,7 @@ pub struct ProjectCheckReport {
     pub assets: usize,
     /// 必须修的问题（调用方 exit 2）。
     pub problems: Vec<String>,
-    /// 不挡割接、但值得提醒的事项（例如 Rust 插件组件不会执行）。
+    /// 不挡割接、但值得提醒的事项。
     pub hints: Vec<String>,
 }
 
@@ -350,7 +350,6 @@ fn check_project(
 
     let mut prefab_cache: BTreeMap<PathBuf, Result<HashSet<u64>, String>> = BTreeMap::new();
     let mut script_paths = BTreeSet::new();
-    let mut rust_components = 0usize;
     let mut sources = Vec::with_capacity(scenes_to_check.len());
     for (rel, scene_text, scene) in scenes_to_check {
         report.scenes += 1;
@@ -364,16 +363,10 @@ fn check_project(
             &search_paths,
             &mut prefab_cache,
             &mut script_paths,
-            &mut rust_components,
         );
         sources.push(rel.to_owned());
     }
     report.scripts = script_paths.len();
-    if rust_components > 0 {
-        report.hints.push(format!(
-            "[plugin.unsupported] {rust_components} 个 Rust 插件组件在 XGC 里不会执行（无 cdylib 加载）"
-        ));
-    }
 
     let listed: HashSet<&String> = build.iter().collect();
     for rel in on_disk {
@@ -430,7 +423,6 @@ fn check_scene(
     search_paths: &SearchPaths,
     prefab_cache: &mut BTreeMap<PathBuf, Result<HashSet<u64>, String>>,
     script_paths: &mut BTreeSet<String>,
-    rust_components: &mut usize,
 ) {
     report.entities += scene.entities.len();
     let mut ids = HashSet::new();
@@ -462,7 +454,6 @@ fn check_scene(
             search_paths,
             prefab_cache,
             script_paths,
-            rust_components,
         );
     }
     for guid in guid_refs(text) {
@@ -485,7 +476,6 @@ fn check_entity(
     search_paths: &SearchPaths,
     prefab_cache: &mut BTreeMap<PathBuf, Result<HashSet<u64>, String>>,
     script_paths: &mut BTreeSet<String>,
-    rust_components: &mut usize,
 ) {
     if let Some(parent) = entity.parent {
         if !ids.contains(&parent.0) {
@@ -523,30 +513,27 @@ fn check_entity(
     }
 
     for entry in &entity.components.entries {
-        match &entry.data {
-            OldComponentData::Lua { path } => {
-                match resolve_read_path(root, path, search_paths, Some(catalog)) {
-                    Ok(_) => {
-                        let reference = if path.starts_with("guid://") {
-                            path.clone()
-                        } else {
-                            normalize_project_relative(path).expect("读取前已校验脚本路径")
-                        };
-                        script_paths.insert(reference);
-                    }
-                    Err(ReadPathError::Invalid(defect)) => report.problems.push(format!(
-                        "[script.path] {rel}: 实体 {} 的脚本路径不合法（{}）：{path}",
-                        entity.id.0,
-                        defect.ascii()
-                    )),
-                    Err(err) => report.problems.push(format!(
-                        "[script.missing] {rel}: 实体 {} 引用的脚本 {path}：{err}",
-                        entity.id.0
-                    )),
-                }
+        let OldComponentData::Lua { path } = &entry.data else {
+            continue;
+        };
+        match resolve_read_path(root, path, search_paths, Some(catalog)) {
+            Ok(_) => {
+                let reference = if path.starts_with("guid://") {
+                    path.clone()
+                } else {
+                    normalize_project_relative(path).expect("读取前已校验脚本路径")
+                };
+                script_paths.insert(reference);
             }
-            OldComponentData::Rust { .. } => *rust_components += 1,
-            _ => {}
+            Err(ReadPathError::Invalid(defect)) => report.problems.push(format!(
+                "[script.path] {rel}: 实体 {} 的脚本路径不合法（{}）：{path}",
+                entity.id.0,
+                defect.ascii()
+            )),
+            Err(err) => report.problems.push(format!(
+                "[script.missing] {rel}: 实体 {} 引用的脚本 {path}：{err}",
+                entity.id.0
+            )),
         }
     }
 }

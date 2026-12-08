@@ -21,6 +21,28 @@ $expected = (Get-Content -Raw -LiteralPath $receipt).Trim()
 cargo run --manifest-path "$sample/Cargo.toml" --example replay --release --locked --offline --jobs 1 -- "$dll" "$sample/plugin.json" "$expected"
 ```
 
+## 迁移 XGame 项目
+
+使用上面已构建且受信的 `$built`，在仓库根目录执行。映射准备脚本将 [旧名和字段对应关系](migration-components.json)、原始描述和 DLL 摘要绑定在一起，只复制和计算摘要，不加载 DLL。为每个输出指定尚不存在的目录。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked --offline --jobs 1 -p xgc-cli -p xgc-player
+$mapDir = 'tmp/xgc-behaviors-map'
+$project = 'tmp/xgc-project'
+$map = & "$sample/prepare-migration.ps1" -Dll $built -OutDir $mapDir
+$cli = 'xgc/target/debug/xgc.exe'
+& $cli migrate projects/XGame $project --plugin-map $map --dry-run
+& $cli migrate projects/XGame $project --plugin-map $map
+& $cli check $project
+$dllHash = (Get-FileHash -LiteralPath $built).Hash.ToLowerInvariant()
+$metadataHash = (Get-FileHash -LiteralPath "$sample/plugin.json").Hash.ToLowerInvariant()
+& xgc/target/debug/xgc-player.exe $project 300 --scene Scenes/components.ron --trust-native-plugin "${dllHash}:$metadataHash"
+```
+
+同一个映射也可升级带旧行为记录的原生项目。用旧原生项目目录替换 `projects/XGame`，输出仍为全新目录。迁移不授权执行，只有显式传入可信双摘要的播放器会运行行为。当前 `cook` 和 `pack` 仍拒绝带原生插件的项目。
+
+## 行为检查点
+
 [旧引擎检查点](fixtures/old-checkpoints.json)来自使用同构建旧 DLL 的实际 `--headless --frames N --dump-scene`，输入入口来自旧项目的 `Scenes/components.ron`。回放比较固定步 1、30、60、90、120、150、300 的 Spinner 局部 YXZ 四元数（允许同姿态反号）和 Bobber 世界位置，两次比较全部 301 个世界摘要，并确认未启用原生行为时 Spinner 不转。
 
 扩展回放覆盖负转速与混合轴姿态、Bobber 保留世界 X/Z、增添无关组件不重启、同一事务拆除并重挂载后重取初始高度，以及宿主退出时只销毁一次。[Lua 夹具](fixtures/host-order.lua)验证同一帧的 `start`、`update` 和 `fixed_update` 先提交，再由真实 Bobber 在带旋转和非均匀缩放的两级父链上读写世界位置。项目装载授权、迁移映射和游戏包验收见[割接记录](../../CUTOVER.md)。

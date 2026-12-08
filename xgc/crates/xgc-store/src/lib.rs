@@ -14,8 +14,8 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use xgc_world::{Journal, WorldData};
 
-// 世界和日志继续使用有序的 Lua 挂载格式。预制体定义单独版本化。
-const FORMAT_VERSION: u32 = 6;
+// 移除只保存旧插件名的惰性组件。预制体定义单独版本化。
+pub const WORLD_FORMAT_VERSION: u32 = 7;
 
 mod binary;
 pub use binary::{decode_world, encode_world, load_world_binary, save_world_binary};
@@ -23,15 +23,16 @@ pub use binary::{decode_world, encode_world, load_world_binary, save_world_binar
 mod prefab;
 pub use prefab::{
     decode_prefab, encode_prefab, load_prefab, load_prefab_with_bytes, resolve_prefab, save_prefab,
-    save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ResolvedPrefab,
+    save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ResolvedPrefab, PREFAB_FORMAT_VERSION,
 };
 pub use xgc_base::path::is_prefab_path;
 pub use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
 pub mod project;
 pub use project::{
-    load_project, save_project, NativePluginDeclaration, NativePluginGrant, ProjectContent,
-    ProjectManifest, ProjectSession, VerifiedNativePlugin, PROJECT_FORMAT_VERSION,
+    audit_native_plugin_files, load_project, save_project, NativePluginDeclaration,
+    NativePluginGrant, ProjectContent, ProjectManifest, ProjectSession, VerifiedNativePlugin,
+    PROJECT_FORMAT_VERSION,
 };
 
 #[derive(Debug)]
@@ -111,6 +112,11 @@ pub fn load_world(path: &Path) -> Result<WorldData> {
 
 pub fn load_world_with_bytes(path: &Path) -> Result<(WorldData, Vec<u8>)> {
     load_with_bytes(path, "world")
+}
+
+/// 对已取得的原文使用正式版本与类型校验，无需在离线升级中重复打开源文件。
+pub fn decode_world_json(bytes: &[u8]) -> Result<WorldData> {
+    decode(bytes, "world")
 }
 
 fn replace_world_if_unchanged(path: &Path, data: &WorldData, expected: &[u8]) -> Result<Vec<u8>> {
@@ -194,9 +200,9 @@ impl<T> Envelope<T> {
 
 fn document_version(kind: &str) -> u32 {
     if kind == "prefab" {
-        prefab::FORMAT_VERSION
+        PREFAB_FORMAT_VERSION
     } else {
-        FORMAT_VERSION
+        WORLD_FORMAT_VERSION
     }
 }
 

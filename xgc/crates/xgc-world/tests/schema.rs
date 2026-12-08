@@ -43,7 +43,6 @@ fn builtin_registry_has_stable_types() {
             "ui.interaction",
             "ui.input",
             "particle.emitter",
-            "plugin.rust",
             "prefab.instance",
         ]
     );

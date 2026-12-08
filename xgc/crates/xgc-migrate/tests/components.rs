@@ -3,7 +3,7 @@
 use xgc_migrate::migrate_str;
 use xgc_world::{
     Animator as XgcAnimator, CharacterController as XgcCharacter, Component, EmissionShape,
-    LodGroup, ParticleBlend, ParticleConfig, ParticleEmitter, PluginComponent, UiElement, Value,
+    LodGroup, ParticleBlend, ParticleConfig, ParticleEmitter, UiElement, Value,
 };
 
 #[test]
@@ -408,56 +408,12 @@ fn maps_particle() {
 }
 
 #[test]
-fn maps_rust_plugin_component() {
-    let scene = r#"(
-        format_version: 2,
-        name: "Plugin",
-        lights: [],
-        ambient: (0.0, 0.0, 0.0),
-        entities: [
-            (
-                id: (1),
-                name: "Spinner",
-                parent: None,
-                layer: 0,
-                transform: (
-                    position: (0.0, 0.0, 0.0),
-                    rotation: (0.0, 0.0, 0.0, 1.0),
-                    scale: (1.0, 1.0, 1.0),
-                ),
-                transform_identity: (id: 1),
-                components: (
-                    next_component_id: (next_id: 2),
-                    entries: [
-                        (
-                            identity: (id: 2),
-                            data: Rust(
-                                registered_name: "Spinner",
-                                fields: None,
-                            ),
-                        ),
-                    ],
-                ),
-            ),
-        ],
-    )"#;
-    let (world, report) = migrate_str(scene).unwrap();
-    assert_eq!(report.mapped_components, 1);
-    let plugin = world.entities[0]
-        .components
-        .iter()
-        .find(|component| component.component == PluginComponent::ID)
-        .unwrap();
-    let field = |name: &str| {
-        plugin
-            .fields
-            .iter()
-            .find(|(field, _)| field == name)
-            .map(|(_, value)| value.clone())
-            .unwrap()
-    };
-    assert_eq!(field("registered_name"), Value::String("Spinner".into()));
-    assert_eq!(field("fields"), Value::String(String::new()));
+fn standalone_rust_attachments_need_a_project_mapping() {
+    let scene = include_str!("../../../../projects/XGame/Scenes/components.ron");
+    let error = migrate_str(scene).unwrap_err().to_string();
+    for expected in ["[MIGRATE.PLUGIN_MAPPING_MISSING]", "Spinner", "附件 3"] {
+        assert!(error.contains(expected), "缺少 {expected}：{error}");
+    }
 }
 
 #[test]

@@ -20,7 +20,7 @@ use crate::{
 use xgc_base::path::{is_prefab_path, normalize_project_relative};
 use xgc_world::WorldData;
 
-const PENDING_FILE: &str = ".xgc-prefab-apply.pending";
+pub(super) const PENDING_FILE: &str = ".xgc-prefab-apply.pending";
 const PENDING_KIND: &str = "prefab_apply";
 const ASSET_CONFLICT: &str = "预制体已被外部修改；请重试 Apply";
 const SCENE_CONFLICT: &str = "场景已被外部修改；请重新打开场景";

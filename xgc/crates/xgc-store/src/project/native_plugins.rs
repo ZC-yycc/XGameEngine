@@ -8,11 +8,12 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+use xgc_base::path::normalize_project_relative;
 use xgc_world::ProjectComponents;
 
 use super::{
     checked_manifest_path, decode_manifest, lock_project, prefab_apply, project_parent,
-    ProjectManifest, ProjectSession,
+    ProjectManifest, ProjectSession, PROJECT_FILE, PROJECT_LOCK,
 };
 use crate::{Result, StoreError};
 
@@ -123,8 +124,9 @@ impl NativePluginDeclaration {
 }
 
 impl PluginFile<'_> {
-    fn normalized(self, manifest: &ProjectManifest) -> Result<String> {
-        manifest.normalized(&format!("native_plugins.{}", self.field), self.path)
+    fn normalized(self) -> Result<String> {
+        normalize_project_relative(self.path)
+            .map_err(|defect| self.invalid("", &defect.to_string()))
     }
 
     fn digest(self) -> Result<[u8; 32]> {
@@ -200,14 +202,19 @@ fn check_grants(
     }
 }
 
-pub(super) fn validate_declarations(manifest: &ProjectManifest) -> Result<()> {
+pub(super) fn validate_declarations(declarations: &[NativePluginDeclaration]) -> Result<()> {
     let mut paths = BTreeSet::new();
-    for artifact in manifest
-        .native_plugins
-        .iter()
-        .flat_map(NativePluginDeclaration::files)
-    {
-        let path = artifact.normalized(manifest)?;
+    for artifact in declarations.iter().flat_map(NativePluginDeclaration::files) {
+        let path = artifact.normalized()?;
+        let first = path.split('/').next().unwrap_or_default();
+        if [PROJECT_FILE, PROJECT_LOCK, prefab_apply::PENDING_FILE]
+            .iter()
+            .any(|reserved| {
+                first == *reserved || (cfg!(windows) && first.eq_ignore_ascii_case(reserved))
+            })
+        {
+            return Err(artifact.invalid("", "不能占用项目清单、锁或恢复日志路径"));
+        }
         let key = if cfg!(windows) {
             path.to_lowercase()
         } else {
@@ -228,18 +235,36 @@ pub(super) fn load_components(
     if manifest.native_plugins.is_empty() {
         return Ok((None, Vec::new()));
     }
-    let mut descriptions = Vec::with_capacity(manifest.native_plugins.len());
-    let files = verify_files(root, manifest, |path, plugin| {
+    let (components, files) = audit_native_plugin_files(root, &manifest.native_plugins)?;
+    Ok((
+        Some(components),
+        files
+            .into_iter()
+            .map(VerifiedNativePlugin::into_file_locks)
+            .collect(),
+    ))
+}
+
+/// 从已声明的目录读出同一套组件定义及校验过的句柄。离线迁移和项目打开共用，
+/// 不需要先写清单，也不会装载原生代码。
+pub fn audit_native_plugin_files(
+    root: &Path,
+    declarations: &[NativePluginDeclaration],
+) -> Result<(ProjectComponents, Vec<VerifiedNativePlugin>)> {
+    validate_declarations(declarations)?;
+    let root = root.canonicalize()?;
+    let mut descriptions = Vec::with_capacity(declarations.len());
+    let files = verify_files(&root, declarations, |path, plugin| {
         let description = xgc_base::plugin_metadata::parse_plugin_metadata(plugin.metadata_bytes())
             .map_err(|err| {
                 StoreError::Format(format!("native_plugins.metadata（{path}）：{err}"))
             })?;
         descriptions.push(description);
-        Ok(plugin.into_file_locks())
+        Ok(plugin)
     })?;
     let components = ProjectComponents::from_plugin_metadata(&descriptions)
         .map_err(|err| StoreError::Format(format!("native_plugins：{err}")))?;
-    Ok((Some(components), files))
+    Ok((components, files))
 }
 
 pub(super) struct CheckedProject {
@@ -259,7 +284,11 @@ impl ProjectSession {
         let expected = &self.manifest.native_plugins;
         check_grants(expected, grants)?;
         let (path, manifest, _) = read_current_manifest(&self.manifest_path, Some(expected))?;
-        verify_files(project_parent(&path), &manifest, |_, plugin| Ok(plugin))
+        verify_files(
+            project_parent(&path),
+            &manifest.native_plugins,
+            |_, plugin| Ok(plugin),
+        )
     }
 
     pub fn project_components(&self) -> &ProjectComponents {
@@ -297,7 +326,9 @@ pub(super) fn read_current_project(
     let root = project_parent(&path);
     let plugin_files = if expected.is_some() {
         // 相同声明还要再次核对原始字节。不重建已经打开的组件目录。
-        verify_files(root, &manifest, |_, plugin| Ok(plugin.into_file_locks()))?
+        verify_files(root, &manifest.native_plugins, |_, plugin| {
+            Ok(plugin.into_file_locks())
+        })?
     } else {
         // 无会话的写入口需要验证整个目录，同样把句柄保留到提交结束。
         load_components(root, &manifest)?.1
@@ -327,10 +358,10 @@ fn read_current_manifest(
 #[cfg(not(windows))]
 fn verify_files<T>(
     _root: &Path,
-    manifest: &ProjectManifest,
+    declarations: &[NativePluginDeclaration],
     _collect: impl FnMut(&str, VerifiedNativePlugin) -> Result<T>,
 ) -> Result<Vec<T>> {
-    if manifest.native_plugins.is_empty() {
+    if declarations.is_empty() {
         Ok(Vec::new())
     } else {
         Err(StoreError::Format(
@@ -342,7 +373,7 @@ fn verify_files<T>(
 #[cfg(windows)]
 fn verify_files<T>(
     root: &Path,
-    manifest: &ProjectManifest,
+    declarations: &[NativePluginDeclaration],
     mut collect: impl FnMut(&str, VerifiedNativePlugin) -> Result<T>,
 ) -> Result<Vec<T>> {
     use std::io::Read;
@@ -351,11 +382,11 @@ fn verify_files<T>(
     use xgc_base::{sha256, sha256_reader};
 
     let mut identities = BTreeSet::new();
-    let mut plugins = Vec::with_capacity(manifest.native_plugins.len());
-    for declaration in &manifest.native_plugins {
+    let mut plugins = Vec::with_capacity(declarations.len());
+    for declaration in declarations {
         let [metadata, library] = declaration.files();
         let mut open = |artifact: PluginFile<'_>| {
-            let opened = artifact.open(root, manifest)?;
+            let opened = artifact.open(root)?;
             if !identities.insert(opened.identity) {
                 return Err(artifact.invalid("", "路径重复或指向同一文件"));
             }
@@ -403,8 +434,8 @@ impl PluginFile<'_> {
         Ok(actual)
     }
 
-    fn open(self, root: &Path, manifest: &ProjectManifest) -> Result<OpenedPluginFile> {
-        let relative = self.normalized(manifest)?;
+    fn open(self, root: &Path) -> Result<OpenedPluginFile> {
+        let relative = self.normalized()?;
         let path = root
             .join(relative)
             .canonicalize()

@@ -104,7 +104,7 @@ fn prefab_uses_its_own_envelope_kind() {
     save_prefab(&prefab, &definition).unwrap();
     save_world(&scene, &data).unwrap();
     let document: serde_json::Value = serde_json::from_slice(&fs::read(&prefab).unwrap()).unwrap();
-    assert_eq!(document["format_version"], 7);
+    assert_eq!(document["format_version"], 8);
     assert_eq!(document["kind"], "prefab");
     assert_eq!(document["payload"]["form"], "flat");
     assert_eq!(load_prefab(&prefab).unwrap(), definition);
@@ -162,21 +162,25 @@ fn previous_json_envelope_version_is_rejected() {
     };
     save_prefab(&prefab, &definition).unwrap();
     save_journal(&journal, &Journal::new()).unwrap();
-    for path in [&world, &prefab, &journal] {
+    for (path, previous) in [(&world, 6), (&prefab, 7), (&journal, 6)] {
         let mut document: serde_json::Value =
             serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        document["format_version"] = 5.into();
+        assert_eq!(document["format_version"], previous + 1);
+        document["format_version"] = previous.into();
         fs::write(path, serde_json::to_vec(&document).unwrap()).unwrap();
     }
     let errors = [
-        load_world(&world).err(),
-        load_prefab(&prefab).err(),
-        load_journal(&journal).err(),
+        load_world(&world).unwrap_err(),
+        load_prefab(&prefab).unwrap_err(),
+        load_journal(&journal).unwrap_err(),
     ];
     fs::remove_dir_all(dir).unwrap();
-    for (kind, error) in ["world", "prefab", "journal"].into_iter().zip(errors) {
+    for ((kind, previous), error) in [("world", 6), ("prefab", 7), ("journal", 6)]
+        .into_iter()
+        .zip(errors)
+    {
         assert!(
-            matches!(error, Some(xgc_store::StoreError::Format(ref message)) if message.contains("格式版本 5")),
+            matches!(error, xgc_store::StoreError::Format(ref message) if message.contains(&format!("格式版本 {previous}"))),
             "{kind}: {error:?}"
         );
     }

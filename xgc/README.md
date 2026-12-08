@@ -7,6 +7,7 @@
 > 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
 
 [远岸接力](acceptance/m2-course/README.md)包含三关角色游玩及原生、整包播放器的回放验收。
+[BehaviorsDemo](examples/behaviors-plugin/README.md#迁移-xgame-项目)给出从旧项目显式迁移 Rust 附件并在原生播放器运行的步骤。
 
 ## 当前阶段
 
@@ -211,9 +212,9 @@ replay → query / get / digest / stats / validate → save/load → revert / un
 `SceneV2` 的实体身份 / 名称 / 父子 / `Transform`，并补默认 `GlobalTransform`；
 参数也可以是一个目录：`xgc migrate <旧场景目录> <输出目录>` 会批量迁移所有
 `.ron`，单场景失败只记入报告、不中断其它场景。Mesh / Material / Camera / Lua /
-Audio / Physics / Animator / Character / UI / Particle / Rust 插件 / Lod 已映射到对应
-组件；空 LOD 组按旧语义跳过，
-报告里计数。真实项目目录 4 个场景、35 个实体、76 个旧组件映射成功，0 父缺失。
+Audio / Physics / Animator / Character / UI / Particle / Lod 已映射到对应组件。
+空 LOD 组按旧语义跳过，并在报告里计数。Rust 附件须使用项目迁移的显式映射。
+单场景与场景目录没有项目组件目录，遇到这样的附件会报告错误。
 
 `cargo test --workspace --offline` 全绿（626 条通过 / 1 ignored；本机 GPU 集成测试须 `RUST_TEST_THREADS=1`），`clippy -D warnings` / `fmt --check` 通过；CI（`.github/workflows/xgc.yml`）在 push / PR 上跑同样门禁 + CPU 测试 + release 吞吐基线（运行 45245793893 结论 成功）；
 `xgc-xtask check` 全绿（293 个 Rust 文件，最大 597 行）；30 个内建类型的 schema 为 38848 字节，
@@ -244,7 +245,7 @@ cargo run -p xgc-cli -- gate <世界.json> <资产根> <参考目录> [总差异
 cargo run -p xgc-cli -- parity <旧图> <新图> [结构性%] [内部%]
 cargo run -p xgc-cli -- image-diff <旧图> <新图> [阈值] [report]
 cargo run -p xgc-cli -- serve
-cargo run -p xgc-cli -- migrate <旧.ron|旧目录> <新.json|新目录>
+cargo run -p xgc-cli -- migrate <旧.ron|旧或原生项目目录> <新.json|新目录> [--dry-run] [--plugin-map <映射.json>]
 cargo run -p xgc-cli -- render-graph
 cargo run -p xgc-cli -- gpu-probe
 cargo run -p xgc-cli -- mesh-probe <glb>

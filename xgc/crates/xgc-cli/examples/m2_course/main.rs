@@ -12,6 +12,7 @@ use std::fs;
 use std::path::Path;
 
 use xgc_store::{save_project, save_world, ProjectSession, SceneCatalog};
+use xgc_world::World;
 
 use author::{AuthoredScene, Templates};
 
@@ -80,6 +81,14 @@ fn generate(source: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     manifest.render.exposure = 1.0;
     manifest.render.taa.enabled = false;
     manifest.quality.msaa = Some(1);
+    // 只从迁出物取角色和 HUD；独立接力工程既不复制 DLL，也不声明源项目的插件。
+    manifest.native_plugins.clear();
+    let registry = xgc_world::builtin_registry();
+    for (path, world) in paths.iter().zip(&worlds) {
+        if let Some(error) = World::validate_data(world, &registry).into_iter().next() {
+            return Err(format!("接力模板 {path} 不能脱离源项目使用：{error}").into());
+        }
+    }
 
     // 清单最后发布。即使写盘中断，已有源工程和其他工程都不受影响。
     fs::create_dir(target)?;

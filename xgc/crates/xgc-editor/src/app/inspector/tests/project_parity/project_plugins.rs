@@ -54,10 +54,17 @@ fn registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll(
         descriptor["components"] == expected,
         "Inspector 和 MCP 的完整组件目录必须按同一 JSON 边界比较"
     );
+    let types = descriptor["components"]["types"].as_array().unwrap();
     assert_eq!(
-        descriptor["components"]["types"].as_array().unwrap().len(),
-        33
+        types.len(),
+        xgc_world::builtin_registry().schema().types.len() + 2
     );
+    for name in ["behaviors.spinner", "behaviors.bobber"] {
+        assert!(
+            types.iter().any(|entry| entry["name"] == name),
+            "缺少 {name}"
+        );
+    }
     let before = ui.app.state.world().world_data();
     assert_mcp_world(&mut mcp, &before, ui.app.state.world().state_hash());
 

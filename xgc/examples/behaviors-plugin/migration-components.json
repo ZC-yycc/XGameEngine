@@ -1,0 +1,12 @@
+[
+  {
+    "registered_name": "Spinner",
+    "component": "behaviors.spinner",
+    "fields": [{"from": "speed", "to": "speed"}]
+  },
+  {
+    "registered_name": "Bobber",
+    "component": "behaviors.bobber",
+    "fields": [{"from": "amplitude", "to": "amplitude"}, {"from": "hz", "to": "hz"}]
+  }
+]

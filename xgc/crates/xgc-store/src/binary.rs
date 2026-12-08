@@ -12,8 +12,8 @@ use xgc_world::{
 use crate::{write_atomic, Result, StoreError};
 
 const MAGIC: &[u8; 4] = b"XGCB";
-/// 7：Lua 挂载以有序列表保存。
-const VERSION: u32 = 7;
+/// 8：配合世界移除惰性 Rust 附件，旧包由项目重新生成。
+const VERSION: u32 = 8;
 const MAP_TAG: u8 = 11;
 const ENUM_TAG: u8 = 12;
 // 读写共用限制，防止深层反射值耗尽线程栈。

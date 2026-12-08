@@ -59,21 +59,23 @@ fn missing_scene_exits_2() {
 
 #[test]
 fn project_migrate_dry_run_does_not_write() {
-    let out = std::env::temp_dir().join(format!("xgc-cli-migrate-out-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&out);
+    let project = "(format_version: 1, name: \"F\", entry_scene: \"Scenes/a.ron\", content: (scenes_dir: \"Scenes\", prefabs_dir: \"Prefabs\"))";
+    let root = fixture("dry-run", Some(project));
+    let scene = "(format_version: 2, name: \"A\", entities: [])";
+    fs::write(root.join("Scenes/a.ron"), scene).unwrap();
+    let out = root.with_extension("migrated");
     let output = xgc()
         .arg("migrate")
-        .arg(real_project())
-        .arg(&out)
+        .args([&root, &out])
         .arg("--dry-run")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "stdout={stdout}");
-    assert!(stdout.contains("scenes=4"), "{stdout}");
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout.contains("scenes=1"), "{stdout}");
     assert!(stdout.contains("dry-run"), "{stdout}");
     assert!(!out.exists(), "dry-run 不应写盘：{}", out.display());
-    let _ = fs::remove_dir_all(&out);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

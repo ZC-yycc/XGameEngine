@@ -8,8 +8,7 @@ use xgc_reflect::{ComponentId, FieldPath, FieldSchema, Registry, Value};
 
 use super::{apply::asset_parents, rebuild_globals};
 use crate::{
-    Component, GlobalTransform, Parent, PluginComponent, PrefabInstance, Script, Transform, World,
-    WorldData,
+    Component, GlobalTransform, Parent, PrefabInstance, Script, Transform, World, WorldData,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -131,8 +130,5 @@ fn changes_structure(component: ComponentId, field: &str) -> bool {
     matches!(
         component,
         Parent::ID | PrefabInstance::ID | GlobalTransform::ID
-    ) || matches!(
-        (component, field),
-        (Script::ID, "paths") | (PluginComponent::ID, "registered_name")
-    )
+    ) || (component == Script::ID && field == "paths")
 }

@@ -11,6 +11,9 @@ use xgc_store::{
 };
 use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, Script, World};
 
+#[cfg(windows)]
+#[path = "support/behaviors_map.rs"]
+mod behaviors_map;
 #[path = "native_project_check/catalog.rs"]
 mod catalog;
 #[path = "native_project_check/variants.rs"]
@@ -396,15 +399,19 @@ fn manifest(root: &Path) -> ProjectManifest {
     manifest
 }
 
+#[cfg(windows)]
 #[test]
 fn checks_real_migration_by_directory_and_manifest_without_writing() {
     let root = Temp::new("migrated");
     let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     let out = root.0.join("project");
+    let map = behaviors_map::prepare(&root.0.join("bundle"));
     let migration = xgc()
         .arg("migrate")
         .arg(original)
         .arg(&out)
+        .arg("--plugin-map")
+        .arg(map)
         .output()
         .unwrap();
     assert!(migration.status.success(), "{:?}", migration);

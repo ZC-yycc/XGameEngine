@@ -10,6 +10,8 @@ use xgc_store::{load_project, load_world};
 
 #[path = "project_migrate/layers.rs"]
 mod layers;
+#[path = "project_migrate/plugins.rs"]
+mod plugins;
 #[path = "project_migrate/render.rs"]
 mod render;
 #[path = "project_migrate/scene_catalog.rs"]
@@ -157,7 +159,6 @@ fn reports_project_components_references_and_unmapped_fields() {
         r#"entries: [
             (data: Lod((levels: [(model: "builtin://cube", max_distance: 10.0),
                                 (model: "Resources/model.bin", max_distance: 30.0)]))),
-            (data: Rust(registered_name: "Spinner", fields: None)),
         ]"#,
     );
     write(&root, "Prefabs/P.prefab.ron", &scene(&prefab));
@@ -165,12 +166,10 @@ fn reports_project_components_references_and_unmapped_fields() {
     let dry = migrate_old_project(&root, &out, true).unwrap().render();
     assert!(!out.exists());
     for expected in [
-        "components=19",
+        "components=18",
         "asset_references=4",
         "entity_references=2",
         "[migration.morph] Scenes/a.ron 实体 1",
-        "[plugin.unsupported] Prefabs/P.prefab.ron 实体 7",
-        "Spinner",
     ] {
         assert!(dry.contains(expected), "缺少 {expected}：{dry}");
     }

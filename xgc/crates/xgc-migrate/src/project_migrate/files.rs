@@ -1,9 +1,11 @@
 //! 迁移计划里的文件清单。预检和发布使用同一批路径，避免干跑漏掉已存在的内容。
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::fs::{self, File};
+use std::io::{self, ErrorKind};
+use std::path::{self, Component, Path, PathBuf};
 
+use super::documents::canonical;
 use super::ProjectMigrationError;
 
 pub(super) struct Copies {
@@ -128,16 +130,78 @@ impl Copies {
 }
 
 pub(super) fn copy_file(source: &Path, target: &Path) -> Result<(), ProjectMigrationError> {
-    let result = (|| {
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::copy(source, target)
-    })();
-    result.map(|_| ()).map_err(|err| ProjectMigrationError::Io {
-        path: source.to_path_buf(),
+    let mut source = File::open(source).map_err(at(source))?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(at(parent))?;
+    }
+    let mut output = File::create_new(target).map_err(at(target))?;
+    io::copy(&mut source, &mut output).map_err(at(target))?;
+    output
+        .set_permissions(source.metadata().map_err(at(target))?.permissions())
+        .map_err(at(target))
+}
+
+fn at(path: &Path) -> impl FnOnce(io::Error) -> ProjectMigrationError + '_ {
+    |err| ProjectMigrationError::Io {
+        path: path.to_path_buf(),
         message: err.to_string(),
-    })
+    }
+}
+
+fn ensure_absent(path: &Path) -> Result<(), ProjectMigrationError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(ProjectMigrationError::OutputExists(path.to_path_buf())),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(at(path)(err)),
+    }
+}
+
+pub(super) fn new_output_path(
+    root: &Path,
+    requested: &Path,
+) -> Result<PathBuf, ProjectMigrationError> {
+    let output = path::absolute(requested).map_err(at(requested))?;
+    ensure_absent(&output)?;
+    // 只解析已存在的祖先。后续统一使用解析后的路径，不能用另一个别名写入源工程。
+    let mut parent = output.as_path();
+    loop {
+        parent = parent.parent().ok_or_else(|| {
+            ProjectMigrationError::Manifest(format!("无法定位输出目录：{}", output.display()))
+        })?;
+        match fs::symlink_metadata(parent) {
+            Ok(_) => break,
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(at(parent)(err)),
+        }
+    }
+    let existing = canonical(parent)?;
+    let suffix = output.strip_prefix(parent).expect("只沿着输出路径寻找祖先");
+    if !existing.is_dir()
+        || suffix
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(ProjectMigrationError::Manifest(format!(
+            "输出路径不合法：{}",
+            output.display()
+        )));
+    }
+    let resolved = existing.join(suffix);
+    let candidate = path_key(&resolved);
+    let source = path_key(&canonical(root)?);
+    if candidate.starts_with(&source) || source.starts_with(&candidate) {
+        return Err(ProjectMigrationError::Problems(vec![format!(
+            "[MIGRATE.OUTPUT_OVERLAP] 输出目录与源工程重叠：{}",
+            requested.display()
+        )]));
+    }
+    ensure_absent(&resolved)?;
+    Ok(resolved)
+}
+
+pub(super) fn publish(staging: &Path, output: &Path) -> Result<(), ProjectMigrationError> {
+    ensure_absent(output)?;
+    fs::rename(staging, output).map_err(at(output))
 }
 
 pub(super) fn path_key(path: &Path) -> PathBuf {

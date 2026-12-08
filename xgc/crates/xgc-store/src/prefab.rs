@@ -9,7 +9,7 @@ use xgc_world::{apply_prefab_overrides, PrefabFieldOverride, Registry, WorldData
 
 use crate::{decode, encode, load_with_bytes, write_atomic, Result, StoreError};
 
-pub(crate) const FORMAT_VERSION: u32 = 7;
+pub const PREFAB_FORMAT_VERSION: u32 = 8;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "form", rename_all = "snake_case", deny_unknown_fields)]

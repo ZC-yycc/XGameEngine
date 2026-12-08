@@ -24,7 +24,6 @@ mod particle_components;
 mod parts;
 mod physics_commands;
 mod physics_components;
-mod plugin_components;
 mod prefab_components;
 mod prefab_ops;
 mod query;
@@ -64,7 +63,6 @@ pub use particle_components::{
 };
 pub use parts::WriteSet;
 pub use physics_components::{BodyKind, PhysicsBody};
-pub use plugin_components::PluginComponent;
 pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
     apply_prefab_overrides, apply_prefab_values, detach_prefab_sources, instantiate_prefab,

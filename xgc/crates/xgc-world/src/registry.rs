@@ -9,9 +9,8 @@ use xgc_reflect::{Component, ComponentId, F32Component, Registry, RegistryError}
 use super::{
     AnimationLayers, AnimationState, Animator, AudioGain, AudioListener, AudioMixer, AudioSource,
     Bone, Camera, CharacterController, CollisionLayer, GlobalTransform, LodGroup, Material,
-    MeshRenderer, Name, Parent, ParticleEmitter, PhysicsBody, PluginComponent, PrefabInstance,
-    Script, Skeleton, SkeletonPose, Slope, Transform, UiElement, UiInput, UiInteraction, UiLayout,
-    Velocity, World,
+    MeshRenderer, Name, Parent, ParticleEmitter, PhysicsBody, PrefabInstance, Script, Skeleton,
+    SkeletonPose, Slope, Transform, UiElement, UiInput, UiInteraction, UiLayout, Velocity, World,
 };
 
 /// 项目组件目录。发布前整批校验，世界和工具只能消费已完成的定义。
@@ -151,6 +150,5 @@ builtin_components![
     UiInteraction,
     UiInput,
     ParticleEmitter,
-    PluginComponent,
     PrefabInstance,
 ];

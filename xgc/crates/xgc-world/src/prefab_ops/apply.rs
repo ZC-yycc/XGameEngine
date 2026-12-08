@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 
 use crate::{
-    EntityData, GlobalTransform, Parent, PluginComponent, PrefabInstance, Script, Transform, Value,
-    World, WorldData,
+    EntityData, GlobalTransform, Parent, PrefabInstance, Script, Transform, Value, World, WorldData,
 };
 
 use super::{find_root, instance_entities, read_component, rebuild_globals, remap_parent};
@@ -329,18 +328,9 @@ fn apply_components(
         let value = values
             .remove(&component.component)
             .ok_or_else(&structure_changed)?;
-        let same_key = match component.component {
-            Script::ID => {
-                read_component::<Script>(component)?.paths
-                    == read_component::<Script>(&value)?.paths
-            }
-            PluginComponent::ID => {
-                read_component::<PluginComponent>(component)?.registered_name
-                    == read_component::<PluginComponent>(&value)?.registered_name
-            }
-            _ => true,
-        };
-        if !same_key {
+        if component.component == Script::ID
+            && read_component::<Script>(component)?.paths != read_component::<Script>(&value)?.paths
+        {
             return Err(format!(
                 "预制体实体 {} 的组件 {} 关联键已变化，需要结构性 Apply",
                 target.id, component.component

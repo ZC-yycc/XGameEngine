@@ -13,12 +13,18 @@ use xgc_sim::InputMap;
 use xgc_store::{
     is_prefab_path, load_world, resolve_prefab, ProjectSession, ResolvedPrefab, StoreError,
 };
-use xgc_world::{ComponentData, Parent, PluginComponent, PrefabInstance, World, WorldData};
+use xgc_world::{ComponentData, Parent, PrefabInstance, World, WorldData};
 
 pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
     let project = ProjectSession::open(path).map_err(|err| format!("{}：{err}", path.display()))?;
-    check_session_with_prefab_bytes(&project, [], |path| Ok(fs::read(path)?))
-        .map(|audit| audit.report)
+    check_session_with_documents(
+        &project,
+        project.project_components().registry(),
+        [],
+        load_world,
+        |path| Ok(fs::read(path)?),
+    )
+    .map(|audit| audit.report)
 }
 
 pub(crate) struct ProjectAudit {
@@ -26,10 +32,12 @@ pub(crate) struct ProjectAudit {
     pub next_entity_id: u64,
 }
 
-/// 离线升级只替换待发布的 v7 预制体原文，组件目录仍来自候选项目会话。
-pub(crate) fn check_session_with_prefab_bytes(
+/// 同一体检可消费离线迁移的预发布文档；普通检查仍从正式读盘边界取值。
+pub(crate) fn check_session_with_documents(
     project: &ProjectSession,
+    registry: &Registry,
     extra_prefabs: impl IntoIterator<Item = PathBuf>,
+    mut read_world: impl FnMut(&Path) -> Result<WorldData, StoreError>,
     mut read_prefab: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
 ) -> Result<ProjectAudit, String> {
     let manifest = project.manifest();
@@ -38,8 +46,8 @@ pub(crate) fn check_session_with_prefab_bytes(
         .canonicalize()
         .map_err(|err| err.to_string())?;
     let entry = project.entry_scene();
-    let (entry_path, entry_data) =
-        load_scene(project, entry).map_err(|err| format!("入口场景 {entry}：{err}"))?;
+    let (entry_path, entry_data) = load_scene(project, entry, &mut read_world)
+        .map_err(|err| format!("入口场景 {entry}：{err}"))?;
 
     let mut report = ProjectCheckReport {
         name: manifest.name.clone(),
@@ -61,7 +69,7 @@ pub(crate) fn check_session_with_prefab_bytes(
     );
     let mut audit = Audit {
         root,
-        registry: project.project_components().registry(),
+        registry,
         catalog,
         search_paths: SearchPaths::new(&manifest.search_paths),
         report,
@@ -83,7 +91,7 @@ pub(crate) fn check_session_with_prefab_bytes(
         if scene == entry {
             continue;
         }
-        match load_scene(project, scene) {
+        match load_scene(project, scene, &mut read_world) {
             Ok((path, data)) => {
                 if scenes.insert(path) {
                     audit.scene(scene, &data);
@@ -120,9 +128,13 @@ pub(crate) fn check_session_with_prefab_bytes(
     })
 }
 
-fn load_scene(project: &ProjectSession, scene: &str) -> Result<(PathBuf, WorldData), StoreError> {
+fn load_scene(
+    project: &ProjectSession,
+    scene: &str,
+    read_world: &mut impl FnMut(&Path) -> Result<WorldData, StoreError>,
+) -> Result<(PathBuf, WorldData), StoreError> {
     let path = project.canonical_scene_path(scene)?;
-    let data = load_world(&path)?;
+    let data = read_world(&path)?;
     Ok((path, data))
 }
 
@@ -338,9 +350,6 @@ impl Audit<'_> {
                         }
                     }
                     PrefabInstance::ID => self.prefab_source(&location, component),
-                    PluginComponent::ID => self.report.hints.push(format!(
-                        "[plugin.inactive] {location} 的 Rust 插件组件当前不会执行"
-                    )),
                     _ => self.asset_field(&location, component),
                 }
             }

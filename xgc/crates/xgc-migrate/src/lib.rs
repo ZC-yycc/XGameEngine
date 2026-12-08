@@ -27,9 +27,9 @@ mod old_animator;
 mod old_character;
 mod old_lod;
 mod old_particle;
-mod old_rust;
 mod old_scene;
 mod old_ui;
+mod plugin_migration;
 mod project_check;
 mod project_migrate;
 mod report;
@@ -37,11 +37,16 @@ mod transform_migrate;
 mod verify;
 pub use compare::{compare_headless, CompareReport, Stats};
 pub use lua_api_report::render_lua_api_report;
+pub use plugin_migration::{PluginMigration, SourcePluginFields, INACTIVE_PLUGIN_COMPONENT};
 pub use project_check::{
     check_old_project, read_old_render, ProjectCheckError, ProjectCheckReport,
     OLD_PROJECT_FORMAT_VERSION,
 };
-pub use project_migrate::{migrate_old_project, ProjectMigrationError, ProjectMigrationReport};
+use project_migrate::plugins::{attachment_identity, OldAttachmentIdentity, PluginProjection};
+pub use project_migrate::{
+    migrate_old_project, migrate_old_project_with_plugins, ProjectMigrationError,
+    ProjectMigrationReport,
+};
 pub use report::{MigrationBatch, MigrationError, MigrationReport};
 pub use verify::verify_migration;
 #[derive(Debug, Default, Deserialize)]
@@ -52,6 +57,8 @@ struct OldComponents {
 
 #[derive(Debug, Deserialize)]
 struct OldEntry {
+    #[serde(default, deserialize_with = "attachment_identity")]
+    identity: Option<OldAttachmentIdentity>,
     data: OldComponentData,
 }
 
@@ -69,7 +76,7 @@ enum OldComponentData {
     Physics(OldPhysics),
     Rust {
         registered_name: String,
-        fields: Option<ron::Value>,
+        fields: Option<SourcePluginFields>,
     },
     Lua {
         path: String,
@@ -176,10 +183,13 @@ struct OldCamera {
 
 pub fn migrate_str(text: &str) -> Result<(WorldData, MigrationReport), MigrationError> {
     let scene = ron::from_str(text).map_err(|err| MigrationError::Parse(err.to_string()))?;
-    migrate_parsed(&scene)
+    project_migrate::plugins::project_standalone(&scene)
 }
 
-fn migrate_parsed(scene: &OldScene) -> Result<(WorldData, MigrationReport), MigrationError> {
+fn migrate_parsed(
+    scene: &OldScene,
+    plugins: &mut PluginProjection<'_>,
+) -> Result<(WorldData, MigrationReport), MigrationError> {
     if scene.format_version != OLD_SCENE_FORMAT_VERSION {
         return Err(MigrationError::UnsupportedVersion(scene.format_version));
     }
@@ -215,7 +225,6 @@ fn migrate_parsed(scene: &OldScene) -> Result<(WorldData, MigrationReport), Migr
         let mut character = None;
         let mut ui = None;
         let mut particle = None;
-        let mut rust = None;
         let mut lod = None;
         for entry in &old.components.entries {
             match &entry.data {
@@ -290,16 +299,7 @@ fn migrate_parsed(scene: &OldScene) -> Result<(WorldData, MigrationReport), Migr
                     particle = Some(old_particle::convert(value));
                     report.mapped_components += 1;
                 }
-                OldComponentData::Rust {
-                    registered_name,
-                    fields,
-                } => {
-                    rust = Some(
-                        old_rust::convert(registered_name, fields.as_ref())
-                            .map_err(MigrationError::Parse)?,
-                    );
-                    report.mapped_components += 1;
-                }
+                OldComponentData::Rust { .. } => {}
                 OldComponentData::Animator(old) => {
                     animator_additive = old.additive.clone();
                     animator_layers = old
@@ -472,9 +472,7 @@ fn migrate_parsed(scene: &OldScene) -> Result<(WorldData, MigrationReport), Migr
         if let Some(particle) = particle {
             components.push(particle);
         }
-        if let Some(rust) = rust {
-            components.push(rust);
-        }
+        report.mapped_components += plugins.append(old, &mut components);
         if let Some(lod) = lod {
             components.push(lod);
         }

@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)]
     [string]$OutDir,
     [string]$BinDir = 'xgc/target/debug',
+    [string]$PluginMap,
     [switch]$CompareOnly
 )
 
@@ -49,6 +50,8 @@ function Read-Hash([string]$Path) {
 }
 
 if (!$CompareOnly) {
+    if (!$PluginMap) { throw 'Provide -PluginMap from the BehaviorsDemo prepare-migration.ps1 script.' }
+    $map = (Resolve-Path -LiteralPath $PluginMap).Path
     $bin = (Resolve-Path -LiteralPath $BinDir).Path
     $cli = Join-Path $bin 'xgc.exe'
     $player = Join-Path $bin 'xgc-player.exe'
@@ -62,7 +65,7 @@ if (!$CompareOnly) {
     $migrated = Join-Path $out 'migrated'
     $project = Join-Path $out 'project'
     $package = Join-Path $out 'package'
-    Invoke-Logged $cli 'migrate' @('migrate', $legacy, $migrated)
+    Invoke-Logged $cli 'migrate' @('migrate', $legacy, $migrated, '--plugin-map', $map)
     Invoke-Logged $cli 'check-migrated' @('check', $migrated)
     Invoke-Logged $author 'create-course' @($migrated, $project)
     Invoke-Logged $cli 'check-course' @('check', $project)

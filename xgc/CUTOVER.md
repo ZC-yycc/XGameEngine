@@ -281,7 +281,7 @@ Windows MSVC 离线全量回归通过 987 项，默认忽略 20 项。1280、144
 
 ## 项目迁移的实体 ID
 
-从 `xgc/` 先运行 `cargo run -q -p xgc-cli --offline -- migrate ../projects/XGame ../tmp/xgc-project --dry-run` 查看计划，去掉 `--dry-run` 后迁移至新目录。两种模式共用预检与报告，包含实际生成的组件数、项目资产引用数、实体 ID 引用数，以及按源文件和旧实体 ID 定位的待移植项。项目清单的内容根和有序 `search_paths` 共用复制清单，兜底资产及其伴生文件保留源项目的相对目录。GUID 冲突在预检时报出两条路径。XGame 实测生成 230 个组件、26 处资产引用和 16 处实体引用，组件场景中的 Spinner 与 Bobber 仍需移植运行逻辑。
+从 `xgc/` 运行 `cargo run -q -p xgc-cli --locked --offline -- migrate <旧项目目录> <新目录> --dry-run` 查看计划，去掉 `--dry-run` 后迁移至新目录。两种模式共用预检与报告，包含生成的组件数、项目资产引用数、实体 ID 引用数和按源文件定位的诊断。项目清单的内容根和有序 `search_paths` 共用复制清单，兜底资产及其伴生文件保留相对路径。GUID 冲突在预检时报出两条路径。含 Rust 附件的项目须提供 `--plugin-map`，例如 [XGame 的 Spinner 和 Bobber 迁移](examples/behaviors-plugin/README.md#迁移-xgame-项目)。
 
 单场景、批量和整项目迁移都按原顺序保存 `script.lua.paths`，场景与预制体使用同一投影，保留路径原文、GUID 和脚本文件字节。每个实体的挂载列表计为一个组件。全局生命周期钩子所用的 Lua VM 按挂载保留，重排后复用路径相同的 VM。每个固定步在各钩子内按挂载顺序调用，摘除挂载时调用 `on_destroy(ctx)`，命令并入同一批结算。[迁移回归](crates/xgc-migrate/tests/project_migrate/scripts.rs) · [执行回归](crates/xgc-script/tests/mounts.rs)
 
@@ -305,7 +305,7 @@ M3 对表回归从同一登记项目的两个副本进入真实 egui 菜单和 M
 
 输出根目录的 `entity-id-map.json` 与场景、预制体一起发布。`files` 中每项以 `source` 和 `target` 标识走过迁移的文件，`ids` 的键和值都是十进制字符串。例如 `{"source":"Scenes/a.ron","target":"scenes/a.json","ids":{"42":"2"}}` 表示该文件的旧实体 `42` 迁为 `2`。单场景迁移保留旧 ID，供下文的逐帧对表使用。
 
-原生 `project.xgc` 当前只读写第 4 版，必填 `next_entity_id` 和 `scene_catalog`，可选的 `native_plugins` 用于[登记项目组件](#项目声明与离线体检)。升级第 1 至 3 版清单或含 v6 预制体的项目时，先运行 `xgc migrate <原生项目目录> <新目录> --dry-run` 检查场景、递归预制体和水位。去掉 `--dry-run` 发布到新目录，再运行 `xgc check <新目录>`。第 3 版升级保留独立的逻辑名、入口、构建顺序、ID 水位及现有资产，不推断或新增插件声明。第 1、2 版以原世界路径建立逻辑登记，需要恢复旧 RON 逻辑名时应从原 RON 项目重新迁移。第 1 版水位取文档游标与最大实体 ID 加一的较大值，第 2 版保留原水位和已跳过的 ID。离线工具把 v6 预制体一次性写成 v7 普通定义，发布前核对源清单、预制体和 GUID 侧车，保留场景、侧车和资产相对路径。已有未完成的 Apply 时须先由原宿主恢复，再运行升级。[升级与体检回归](crates/xgc-cli/tests/upgrade_project.rs)
+原生 `project.xgc` 当前只读写第 4 版，必填 `next_entity_id` 和 `scene_catalog`，可选的 `native_plugins` 用于[登记项目组件](#项目声明与离线体检)。升级第 1 至 3 版清单或含旧版登记世界、预制体的项目时，先用 `xgc migrate <原生项目目录> <新目录> --dry-run` 检查场景、递归预制体和水位。去掉 `--dry-run` 发布到新目录，再运行 `xgc check <新目录>`。第 3、4 版保留独立的逻辑名、入口、构建顺序及已有 ID 水位。第 1、2 版以原世界路径建立逻辑登记，需要恢复旧 RON 逻辑名时应从 RON 项目重新迁移。第 1 版水位取文档游标与最大实体 ID 加一的较大值，第 2 版保留原水位和已跳过的 ID。旧 Rust 行为须[显式映射](#旧行为附件的一次性迁移)。已有未完成的 Apply 时须先由原宿主恢复，再运行升级。[升级与体检回归](crates/xgc-cli/tests/upgrade_project.rs)
 
 编辑器打开项目或直接打开已登记场景时，新建和实例化先在项目锁内落盘预留 ID，再修改草稿。Revert 保留已有成员 ID，只为新成员领号。撤销、失败和丢弃草稿允许留空号，后续会话从项目水位继续。[并发和耗尽回归](crates/xgc-store/tests/project_session.rs) · [编辑入口回归](crates/xgc-editor/tests/project_ids.rs)
 
@@ -337,11 +337,11 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 `xgc check <旧项目目录>` 检查迁移源。迁移后运行 `xgc check <输出目录>` 或 `xgc check <输出目录>/project.xgc`，检查清单里的场景、原生预制体、父子关系、跨文件实体 ID、预制体来源、GUID 与项目相对路径引用，以及清单登记的输入映射。检查过程只读文件，并按解析后的路径对引用的 Lua 脚本去重、编译。目录存在原生清单时始终采用原生格式。
 
-退出码 `0` 表示检查通过，`1` 表示清单或入口场景无法读取，`2` 表示找到内容问题。随仓库提供的 XGame 项目迁移后报告 4 个场景、35 个场景实体、1 个预制体、8 个脚本引用、18 个已登记资产、0 个问题。Rust 插件组件当前不会执行，检查以提示报告。
+退出码 `0` 表示检查通过，`1` 表示清单或入口场景无法读取，`2` 表示找到内容问题。随仓库提供的 XGame 项目迁移后报告 4 个场景、35 个场景实体、1 个预制体、8 个脚本引用、18 个已登记资产、0 个问题。检查只验证项目插件声明及组件数据，不会执行 DLL。
 
 ## 用编辑器与播放器打开迁移项目
 
-从 `xgc/` 运行 `cargo run -p xgc-editor --offline -- ../tmp/xgc-project` 打开入口场景。在层级面板的 `Scenes` 中切换关卡。`Play` 用项目脚本按 60 Hz 运行编辑世界的副本，`Pause` 后可 `Step` 一次或 `Resume`，`Stop` 返回原编辑世界、选择及历史。播放器可用 `cargo run -p xgc-player --offline -- ../tmp/xgc-project/project.xgc --scene character` 打开角色场景，加入帧数可无头运行。两个宿主都支持项目目录和清单文件，视口与脚本从项目根解析 GUID。两个窗口按同一 60 Hz 时钟推进，每次最多补 4 步。窗口输入使用清单的 `input` 路径，未登记时不绑定动作，登记的文件读取或解析失败时报告错误。
+从 `xgc/` 运行 `cargo run -p xgc-editor --locked --offline -- ../tmp/xgc-project` 打开入口场景。在层级面板的 `Scenes` 中切换。无插件项目中，`Play` 用项目脚本按 60 Hz 运行编辑世界的副本，`Pause` 后可 `Step` 一次或 `Resume`，`Stop` 返回原编辑世界、选择及历史。有插件声明的项目可编辑，尚不能 Editor Play。播放器用 `--scene character` 选择角色场景，加入帧数可无头运行。带插件声明的项目（包括整套 XGame 迁出物）还需[显式授权参数](#原生项目播放器的显式授权)。两个宿主都支持项目目录和清单文件，视口与脚本从项目根解析 GUID。两个窗口按同一 60 Hz 时钟推进，每次最多补 4 步。窗口输入使用清单的 `input` 路径，未登记时不绑定动作，登记的文件读取或解析失败时报告错误。
 
 编辑器、播放器和 CLI 共用脚本步进、根运动和粒子结算。迁移后的角色场景在 `run-scripts`、`run-cooked`、原生及 cooked 播放器中各运行 120 帧，终态均为 6 个实体、哈希 `c123b7e8fd701709`。脚本出错时宿主报告脚本名及帧号。showcase 的 151 个轨迹检查点与四张同机严格截图通过。
 
@@ -357,7 +357,7 @@ Lua 的 `action_down`、`action_pressed` 和 `action_released` 分别读取按�
 
 真实角色输入验收使用 XGame 迁出的 `character` 场景，以及从该场景生成的独立包。输入映射和角色、触发器脚本与旧项目逐字节相同。窗口端把 egui 事件送入播放器固定步，无头端按同序注入输入快照，原生和打包入口各执行两次。八条 264 步轨迹的世界修订号、哈希、位置、速度及碰撞边沿逐步一致，终态均为 6 个实体、2 个脚本、修订号 5016、哈希 `ec041f117d701709`。WASD 四方向、释放后停步、双向触发边沿及 Lua 各一次进入和离开日志均通过。Space 长按和短按分别在零基第 85、179 步起跳，持续按住及空中短按不会追加跳跃。丢失第 178 步的短按快照时实测起跳步为 85、196，证明回归能识别合并输入时丢失的边沿。窗口追帧的一、二、三步也分别对表。此回归覆盖窗口的 CPU 固定步，视口渲染通过单独的截图门禁验收。[角色对表回归](crates/xgc-player/src/window/playable_input.rs)
 
-从 `xgc/` 用 `xgc migrate` 迁出 XGame，确认 `xgc check` 返回 0，再用 `xgc pack` 打包 `scenes/character.json`。将两个产物的绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。
+此独立对表用无插件的 CharacterDemo 项目与对应包。将符合当前格式的两个产物绝对路径分别设为 `XGC_PLAYABLE_NATIVE`、`XGC_PLAYABLE_COOKED`，运行 `cargo test --locked --offline -p xgc-player --lib window::playable_input::real_character_input_matches -- --ignored --exact --nocapture`。与脚本旋转切片一起运行的全工作区门禁通过格式、全目标检查、严格 Clippy、xtask 及 953 项测试，另有 18 项忽略（包含上述独立执行的真实角色用例）。上次中止的 `env_map` 同一可执行文件这一轮 4 项均通过。
 
 HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归核对了两个引用形式的像素、跨帧缓存和缺失图片行为。图片读取只访问项目根及 GUID 目录。[图片回归](crates/xgc-render/tests/ui_image_fill.rs)
 
@@ -375,7 +375,7 @@ RTX 2060 / Vulkan / 610.88 上逐项目重跑。每个项目的无头 CPU、无�
 | CharacterDemo | 264 步，`ec041f117d701709`，5 张实际玩家画面 | 无输入自动取景 3 张严格图通过，总差异均为 0.01%。 |
 | BehaviorsDemo | 300 步，`224d5cb61d488f04`，4 张实际玩家画面 | Spinner 和 Bobber 在 XGC 仍未执行。第 30、90、150 步自动取景结构差异为 1.22%、1.01%、1.19%，严格门禁未通过。 |
 
-三个项目的输入、旧端取样、四入口轨迹、图片和校验记录位于验收机 `tmp/xgc-m6-samples-next/`。M6 仍需组件运行与全行为截图、第四个独立真实项目，以及冻结、发布和回滚演练。
+三个项目的输入、旧端取样、四入口轨迹、图片和校验记录位于验收机 `tmp/xgc-m6-samples-next/`。表中的 BehaviorsDemo 是执行插件前的历史对照。后续已完成 [XGame 的离线迁移和原生行为实跑](#旧行为附件的一次性迁移)，M6 仍需带插件的实际整包与全行为旧端截图对照、第四个独立真实项目，以及冻结、发布和回滚演练。
 
 本轮 Windows MSVC 离线门禁通过格式、全目标检查、严格 Clippy、xtask 和 991 项测试，另有 20 项默认忽略。31 项 schema 两次导出逐字节相同。showcase 151 个状态检查点和四张同机严格图通过。三关原生与整包各重跑 37,255 步，轨迹、六张截图和 HUD 文本与各自 golden 逐字节一致。编辑器实际层级面板另外生成 1280×720、1440×720、1920×720 三档截图。文档门禁零错误、零警告。反兼容门禁仍较原基线多 14 处，基线保持原值。
 
@@ -437,6 +437,20 @@ Windows 原生项目的四个播放器入口共用场景恢复和固定步构造
 
 Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过。210 个测试目标共 1,060 项通过、23 项默认忽略。另跑上述实际姿态用例、编辑器三档层级截图和独立 ABI Release 回放。两次内建 schema 导出和此前的 31 个类型逐字节相同（含尾换行 80,700 B）。showcase 151 个状态点与四张同机严格图通过。无插件的远岸接力重打整包后，原生与整包无头各跑 37,255 步，14 份参考文件逐字节不变。两份项目体检均为 0 问题。文档门禁零错误和警告。反兼容门禁仍为 481 处，因原有 10 处超原基线未通过，本轮未改基线。集成回执在验收机 `tmp/xgc-m6-player-next/runs/integrated.2xwn9j/`。
 
+### 旧行为附件的一次性迁移
+
+`xgc migrate <旧项目目录或早期原生项目目录> <新目录> --plugin-map <映射.json>` 按旧注册名和字段名，把旧 Rust 附件写成实际项目组件。先加 `--dry-run` 检查。无映射时拒绝交付，并报告源文件与实体；RON 输入还报告原附件 ID。项目注册表和库、描述的摘要在暂存前校验，迁移不运行 DLL。多个附件分别处理，同实体映射到同一目标组件、未知字段和值越界均拒绝。直接 RON 输入保留字段类型标签，v6 世界中的旧字段快照只恢复该映射确定的可无损表示值。旧格式已经丢失的附件或字段类型不能从快照猜测，需要时从 RON 重迁。[样例命令](examples/behaviors-plugin/README.md#迁移-xgame-项目) · [旧项目回归](crates/xgc-migrate/tests/project_migrate/plugins.rs)
+
+普通读取器仅接受世界与事务日志 v7、预制体 v8、XGCB v8，移除了内建 `plugin.rust`。离线工具单独转换已登记的 v6 世界及 v6/v7 预制体。嵌套变体按 `source_id` 找到原注册名，把旧整表覆盖转换为类型化的字段覆盖，保持缺省值、GUID 和来源 ID。原生升级发布前用正式读取器体检暂存项目，并复核源清单、世界、预制体和 `.meta` 的捕获原文。独立快照、事务日志和烹饪世界不参与转换，若被复制其原版本不变。已有旧包从项目重建到新目录。项目清单 v4 与包清单 v3 不变，带插件项目的 cooked 入口仍待实现。[原生升级回归](crates/xgc-cli/tests/upgrade_project.rs)
+
+实际 `projects/XGame` 旧 RON 和冻结 `e8d1158` 生成的 v6 项目，分别用同一映射干跑及发布。两套输出各 46 个内容文件，清单和五份场景／预制体也逐字节一致。38 个持久 ID、项目水位 39、全部 `.meta` 及 `entity-id-map.json` 不变。Spinner 与 Bobber 注册到实体 8／9，字段为 `75`、`0.6`、`0.5`，两边 `check` 均为 0 问题。没有映射时两种输入均退出 2，不创建目标，旧 RON 诊断同时点名实体 2 附件 3 和实体 3 附件 3。原工程、v6 项目及映射包分别逐字节核对 45、45、3 个输入文件，均未写入。不相关的角色材质粗糙度最初在 v6 重写时由 `0.9200000166893005` 变为 `0.9200000166893004`。启用共用 JSON 读取器的浮点无损往返后重跑，回归和两个真实迁出物均恢复原值。[数值回归](crates/xgc-cli/tests/upgrade_project.rs)
+
+无授权时两份迁出物均拒载。授权后两个普通无头入口 300 步同为 4 个实体、1 个 Lua 脚本、哈希 `24cbb54fb1a09fc6`，角色场景 120 步仍为 `c123b7e8fd701709`。RON 迁出物的实际窗口与两边的无头回放均逐字节匹配先前手工投影参考，含 300 步完整轨迹、七张 PNG、七份 HUD 和设备指纹。轨迹 SHA-256 为 `b584a226a0a49f418af11933476a080a3c591e08a657d44c7fc0131d7b0efc17`，窗口记录 315 次渲染，Bobber 开始和销毁各一次。验收机回执 `tmp/xgc-m6-migration-next/actual-round10-b/`。这些是迁出物对已验证原生入口的回归，不替代整包或旧端 GPU 画面对照。
+
+两份迁出物通过生产宿主的独立姿态核对：第 1、30、60、90、120、150、300 步的 Spinner 四元数和 Bobber 高度均与旧端实测完全相等，两个项目的 301 个世界摘要逐步一致。Release 的独立 DLL 案例也通过，错 DLL 摘要、错描述摘要与行为被置空分别拒绝或触发数值断言。
+
+Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。210 个测试目标共 1,073 项通过、23 项默认忽略。内建 schema 两次导出逐字节一致，含尾换行 80,037 B，30 种类型，仅移除 `plugin.rust`。Showcase 通过 151 个状态检查点和四张同机严格图，编辑器实际界面通过 1280×720、1440×720、1920×720 三档截图回归。重新生成的无插件远岸接力检查为 0 问题，包的 12 个签名文件中，九个非世界文件逐字节不变，三个 XGCB 除版本字外仅修正了 234 个相差一个 ULP 的旧 f64 槽，现与原 JSON 数值逐位一致。原生和整包无头各回放 37,255 步，14 份对照文件分别与 golden 逐字节相同。文档门禁通过；反兼容门禁仍记录原有 481 处命中、超原基线 10 处，未修改基线。集成日志与格式复核回执位于验收机 `tmp/xgc-m6-migration-next/integrated.9cutrf/`。
+
 ## 十分钟三关回放
 
 [远岸接力](acceptance/m2-course/README.md)从 XGame 的原生迁出物取用角色、HUD、模型与 Beep，生成独立项目。潮汐栈道依次通过 13 座潮标。云桥峡谷跳过 15 处断桥并走到出口。中继站靠近并接通八个终端后才可到达胜利画面。过关更新 HUD 并播放音效，前两关按 Enter 继续。取消云桥的跳跃输入后无法到达下一关。中继站只靠近终端不能过关，届时在范围内按 Enter 才会结算。
@@ -451,7 +465,7 @@ Windows MSVC 离线全目标检查、严格 Clippy、格式、xtask 及文档门
 
 ## 打包依赖
 
-`xgc pack <项目目录或 project.xgc> <输出目录>` 组包全部登记场景，包括未列入构建顺序的场景。`xgc pack <世界.json> <项目根> <输出目录>` 组包单个世界。`cook.json` 第 3 版的完整性签名涵盖场景目录、持久 ID 水位、输入、画面、碰撞设置和文件表。世界以 `Worlds/` 下的 XGCB 存放。旧包请从项目重新生成到新目录。`xgc run-cooked <目录> [帧数] [--scene <场景名>]` 和播放器共用场景选择及切关逻辑，每次读取世界时核对实际字节。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [共用包入口](crates/xgc-host/src/cooked.rs)
+无插件项目中，`xgc pack <项目目录或 project.xgc> <输出目录>` 组包全部登记场景，包括未列入构建顺序的场景。`xgc pack <世界.json> <项目根> <输出目录>` 组包单个世界。`cook.json` 第 3 版的完整性签名涵盖场景目录、持久 ID 水位、输入、画面、碰撞设置和文件表。世界以 `Worlds/` 下的 XGCB 存放。旧包请从项目重新生成到新目录。`xgc run-cooked <目录> [帧数] [--scene <场景名>]` 和播放器共用场景选择及切关逻辑，每次读取世界时核对实际字节。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [共用包入口](crates/xgc-host/src/cooked.rs)
 
 依赖从组件 schema 的资产引用出发，递归收录预制体、材质、glTF 外部缓冲和贴图及对应的 `.meta`。模型、脚本和音频按项目根与 `search_paths` 的顺序解析，组包保留实际命中的位置。整项目组包预检每个世界的必需依赖。回归分别从构建关卡引用被源扫描排除的 `target/b.lua`、删除实际 Fox 模型的外链缓冲。修复前两者均误发布，修复后均退出 1，点名缺失文件并保留上一版可运行的包。预制体和 glTF 的依赖扫描与复制使用同一次读取的原文。[搜索根回归](crates/xgc-cli/tests/cooked_search_paths.rs) · [整项目回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [预制体回归](crates/xgc-cli/tests/cooked_publish.rs)
 
@@ -620,7 +634,7 @@ Inspector 的 `animation.animator → events` 可以增删事件，逐项编辑�
 
 `render.lod` 从 Rust 声明派生字段描述、读取和写入。`#[derive(Component)]` 从组件的 `Default` 取得缺省值，`#[derive(ReflectValue)]` 描述列表里的具名结构体，列表和字符串键映射复用元素的投影。字段声明旁可设置单位、边界、步长、分组、只读、说明与资产用途，组件字段可用 `skip_hash` 标记不计入回放哈希的作者数据。项目检查、迁移报告和打包共用 `asset` 字段元数据遍历引用，包括 LOD 列表里的模型引用。生成代码继续使用已有的 `FieldDescriptor`、`Value` 和 `Component` 接口，LOD 的字段名、顺序和缺省值保持原契约。
 
-世界和事务日志使用 JSON 包络 v6，预制体使用 JSON 包络 v7，cooked 世界使用 XGCB v7。仓库内当前原生世界样例已按 `script.lua.paths` 一次性重写。更早的世界格式需要保留原件，并从源 RON 重新生成到新目录。由旧版预制体生成的 cooked 包需要重新打包。
+当前格式和升级范围见[旧行为附件的一次性迁移](#旧行为附件的一次性迁移)。无法用离线原生项目入口读取的更早世界须保留原件，从源 RON 重新生成到新目录。
 
 ## 可复现命令
 

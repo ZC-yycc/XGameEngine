@@ -3,6 +3,7 @@
 
 mod documents;
 mod files;
+pub(crate) mod plugins;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -13,15 +14,17 @@ use serde::Serialize;
 use xgc_base::path::normalize_project_relative;
 use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 use xgc_store::{
-    save_project, save_world, ProjectContent, ProjectManifest, PROJECT_FORMAT_VERSION,
+    load_prefab, save_project, save_world, PrefabDefinition, ProjectContent, ProjectManifest,
+    ProjectSession, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{builtin_registry, AssetKind, Value};
 
 use self::documents::{canonical, PrefabPlans, WorldPlan};
-use self::files::Copies;
+use self::files::{new_output_path, Copies};
 use crate::project_check::{
     check_project_for_migration, read_old_project, OldProject, ProjectCheckError,
 };
+use crate::PluginMigration;
 
 const ID_MAP_FILE: &str = "entity-id-map.json";
 
@@ -141,22 +144,29 @@ pub fn migrate_old_project(
     output: &Path,
     dry_run: bool,
 ) -> Result<ProjectMigrationReport, ProjectMigrationError> {
+    migrate_old_project_with_plugins(root, output, dry_run, None)
+}
+
+/// 插件映射只在离线迁移时使用，干跑和发布共用同一份验证过的计划。
+pub fn migrate_old_project_with_plugins(
+    root: &Path,
+    output: &Path,
+    dry_run: bool,
+    plugins: Option<&PluginMigration>,
+) -> Result<ProjectMigrationReport, ProjectMigrationError> {
     let project = read_old_project(root)?;
     let (check, scene_sources) = check_project_for_migration(root, &project)?;
     if check.has_problems() {
         return Err(ProjectMigrationError::Problems(check.problems));
     }
-    let plan = plan_project(root, &project, &scene_sources)?;
+    let plan = plan_project(root, &project, &scene_sources, plugins)?;
     let report = plan.report(output, dry_run);
-
+    let output = new_output_path(root, output)?;
     if dry_run {
         return Ok(report);
     }
-    if output.symlink_metadata().is_ok() {
-        return Err(ProjectMigrationError::OutputExists(output.to_path_buf()));
-    }
 
-    let staging = staging_path(output);
+    let staging = staging_path(&output);
     if let Some(parent) = output.parent().filter(|path| !path.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|err| ProjectMigrationError::Io {
             path: parent.to_path_buf(),
@@ -172,12 +182,9 @@ pub fn migrate_old_project(
         let _ = fs::remove_dir_all(&staging);
         return Err(err);
     }
-    if let Err(err) = fs::rename(&staging, output) {
+    if let Err(err) = files::publish(&staging, &output) {
         let _ = fs::remove_dir_all(&staging);
-        return Err(ProjectMigrationError::Io {
-            path: output.to_path_buf(),
-            message: err.to_string(),
-        });
+        return Err(err);
     }
     Ok(report)
 }
@@ -188,14 +195,15 @@ struct IdMap<'a> {
     files: Vec<&'a WorldPlan>,
 }
 
-struct Plan {
+struct Plan<'a> {
     manifest: ProjectManifest,
     scenes: Vec<WorldPlan>,
     prefabs: PrefabPlans,
     copies: Copies,
+    plugins: Option<&'a PluginMigration>,
 }
 
-impl Plan {
+impl Plan<'_> {
     fn report(&self, output: &Path, dry_run: bool) -> ProjectMigrationReport {
         let prefabs = self
             .prefabs
@@ -208,7 +216,11 @@ impl Plan {
             entities: self.scenes.iter().map(|scene| scene.ids.len()).sum(),
             prefabs: self.prefabs.documents.len(),
             prefab_entities: prefabs.clone().map(|document| document.ids.len()).sum(),
-            copied_files: self.copies.len() + self.prefabs.meta_count(),
+            copied_files: self.copies.len()
+                + self.prefabs.meta_count()
+                + self
+                    .plugins
+                    .map_or(0, |plugins| plugins.artifact_paths().count()),
             components: 0,
             asset_references: 0,
             entity_references: 0,
@@ -218,7 +230,13 @@ impl Plan {
             dry_run,
             output: output.to_path_buf(),
         };
-        let registry = builtin_registry();
+        let builtins;
+        let registry = if let Some(plugins) = self.plugins {
+            plugins.components().registry()
+        } else {
+            builtins = builtin_registry();
+            &builtins
+        };
         for document in self.scenes.iter().chain(prefabs) {
             report.unmatched.extend(document.unmatched.iter().cloned());
             for component in document
@@ -249,12 +267,15 @@ impl Plan {
     }
 }
 
-fn plan_project(
+fn plan_project<'a>(
     root: &Path,
     project: &OldProject,
     scene_sources: &[String],
-) -> Result<Plan, ProjectMigrationError> {
-    let (scene_catalog, mut scenes) = plan_scenes(root, project, scene_sources)?;
+    plugins: Option<&'a PluginMigration>,
+) -> Result<Plan<'a>, ProjectMigrationError> {
+    let mut problems = Vec::new();
+    let (scene_catalog, mut scenes) =
+        plan_scenes(root, project, scene_sources, plugins, &mut problems)?;
     let name = if project.name.trim().is_empty() {
         root.file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -282,7 +303,7 @@ fn plan_project(
         .collect();
     let mut manifest = ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
-        native_plugins: Vec::new(),
+        native_plugins: plugins.map_or_else(Vec::new, |plugins| plugins.declarations().to_vec()),
         next_entity_id: 1,
         name,
         scene_catalog,
@@ -307,7 +328,16 @@ fn plan_project(
         .validate()
         .map_err(|err| ProjectMigrationError::Manifest(err.to_string()))?;
 
-    let mut prefabs = PrefabPlans::read(root, &manifest.content.prefabs, &scenes)?;
+    let mut prefabs = PrefabPlans::read(
+        root,
+        &manifest.content.prefabs,
+        &scenes,
+        plugins,
+        &mut problems,
+    )?;
+    if !problems.is_empty() {
+        return Err(ProjectMigrationError::Problems(problems));
+    }
     // 随原目录复制兜底资源和伴生文件，场景里的逻辑路径仍按清单顺序解析。
     let directories: Vec<_> = [
         &manifest.content.models,
@@ -337,16 +367,31 @@ fn plan_project(
                     .iter()
                     .map(|file| file.world.as_str()),
             )
-            .chain(prefabs.targets()),
+            .chain(prefabs.targets())
+            .chain(
+                plugins
+                    .into_iter()
+                    .flat_map(PluginMigration::artifact_paths),
+            ),
         directories.iter().map(String::as_str),
     )?;
     manifest.next_entity_id = remap_document_ids(&mut scenes, &mut prefabs);
     prefabs.remap_instances(&mut scenes)?;
+    if let Some(plugins) = plugins {
+        let mut world = plugins.components().create_world();
+        for document in scenes
+            .iter()
+            .chain(prefabs.documents.values().map(|prefab| &prefab.document))
+        {
+            document.validate(&mut world, &document.world)?;
+        }
+    }
     Ok(Plan {
         manifest,
         scenes,
         prefabs,
         copies,
+        plugins,
     })
 }
 
@@ -354,6 +399,8 @@ fn plan_scenes(
     root: &Path,
     project: &OldProject,
     scene_sources: &[String],
+    plugins: Option<&PluginMigration>,
+    problems: &mut Vec<String>,
 ) -> Result<(SceneCatalog, Vec<WorldPlan>), ProjectMigrationError> {
     let scenes_dir = normalize(&project.content.scenes_dir)?;
     let build_order: Vec<_> = project
@@ -388,7 +435,13 @@ fn plan_scenes(
         }
         sources.insert(path, old);
         let world = scene_output(old, &scenes_dir)?;
-        scenes.push(WorldPlan::read(root, old, world.clone())?);
+        scenes.push(WorldPlan::read(
+            root,
+            old,
+            world.clone(),
+            plugins,
+            problems,
+        )?);
         files.push(SceneFile {
             scene: old.clone(),
             world,
@@ -439,8 +492,20 @@ fn remap_document_ids(scenes: &mut [WorldPlan], prefabs: &mut PrefabPlans) -> u6
     next_id
 }
 
-fn write_staging(root: &Path, staging: &Path, plan: &Plan) -> Result<(), ProjectMigrationError> {
+fn write_staging(
+    root: &Path,
+    staging: &Path,
+    plan: &Plan<'_>,
+) -> Result<(), ProjectMigrationError> {
     plan.copies.write(root, staging)?;
+    if let Some(plugins) = plan.plugins {
+        plugins
+            .write_artifacts(staging)
+            .map_err(|message| ProjectMigrationError::Write {
+                path: staging.to_path_buf(),
+                message,
+            })?;
+    }
     for scene in &plan.scenes {
         scene.save(staging, save_world)?;
     }
@@ -448,13 +513,29 @@ fn write_staging(root: &Path, staging: &Path, plan: &Plan) -> Result<(), Project
     write_id_map(staging, plan)?;
     let manifest_path = staging.join("project.xgc");
     save_project(&manifest_path, &plan.manifest).map_err(|err| ProjectMigrationError::Write {
-        path: manifest_path,
+        path: manifest_path.clone(),
         message: err.to_string(),
     })?;
+    // 从新清单重建目录，核对复制的插件字节和持久化后的世界；不装载原生库。
+    let session =
+        ProjectSession::open(&manifest_path).map_err(|err| ProjectMigrationError::Write {
+            path: manifest_path,
+            message: err.to_string(),
+        })?;
+    let mut world = session.project_components().create_world();
+    for document in &plan.scenes {
+        document.verify_reopen(&mut world, session.load_scene(&document.target))?;
+    }
+    for prefab in plan.prefabs.documents.values() {
+        let document = &prefab.document;
+        let data =
+            load_prefab(&staging.join(&document.target)).and_then(PrefabDefinition::into_flat);
+        document.verify_reopen(&mut world, data)?;
+    }
     Ok(())
 }
 
-fn write_id_map(staging: &Path, plan: &Plan) -> Result<(), ProjectMigrationError> {
+fn write_id_map(staging: &Path, plan: &Plan<'_>) -> Result<(), ProjectMigrationError> {
     let path = staging.join(ID_MAP_FILE);
     let error = |message| ProjectMigrationError::Write {
         path: path.clone(),

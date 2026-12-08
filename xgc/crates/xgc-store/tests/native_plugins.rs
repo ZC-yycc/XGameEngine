@@ -174,6 +174,21 @@ fn manifest_rejects_noncanonical_digests_and_unsafe_or_duplicate_paths() {
         });
         assert_format(manifest.validate().unwrap_err(), "native_plugins.library");
     }
+    for reserved in [
+        "project.xgc",
+        ".xgc-project.lock",
+        ".xgc-prefab-apply.pending/lib.dll",
+    ] {
+        let mut manifest = fixture.manifest.clone();
+        manifest.native_plugins.push(NativePluginDeclaration {
+            library: reserved.into(),
+            ..declaration()
+        });
+        assert_format(
+            manifest.validate().unwrap_err(),
+            "不能占用项目清单、锁或恢复日志路径",
+        );
+    }
     let mut manifest = fixture.manifest.clone();
     manifest.native_plugins.push(NativePluginDeclaration {
         library: "Plugins\\./one.json".into(),

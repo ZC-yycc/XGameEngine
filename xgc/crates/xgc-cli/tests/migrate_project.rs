@@ -2,19 +2,25 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Command;
 
-fn migrate(source: &Path, target: &Path, dry_run: bool) -> String {
+#[cfg(windows)]
+#[path = "support/behaviors_map.rs"]
+mod behaviors_map;
+
+#[cfg(windows)]
+fn migrate(source: &Path, target: &Path, map: &Path, dry_run: bool) -> String {
     let mut command = Command::new(env!("CARGO_BIN_EXE_xgc"));
-    command.arg("migrate").args([source, target]);
+    command
+        .arg("migrate")
+        .args([source, target])
+        .arg("--plugin-map")
+        .arg(map);
     if dry_run {
         command.arg("--dry-run");
     }
-    let Output {
-        status,
-        stdout,
-        stderr,
-    } = command.output().unwrap();
+    let output = command.output().unwrap();
+    let (status, stdout, stderr) = (output.status, output.stdout, output.stderr);
     assert!(
         status.success(),
         "{status}: {}",
@@ -24,6 +30,7 @@ fn migrate(source: &Path, target: &Path, dry_run: bool) -> String {
     String::from_utf8(stdout).unwrap()
 }
 
+#[cfg(windows)]
 fn lua_report(report: &str) -> &str {
     let (summary, audit) = report.split_once("\n  lua-api: ").expect(report);
     assert!(
@@ -37,25 +44,62 @@ fn lua_report(report: &str) -> &str {
     audit
 }
 
-#[test]
-fn project_migration_reports_installed_lua_api_and_settlement() {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
-    let scratch = std::env::temp_dir().join(format!(
-        "xgc-cli-migration-lua-{}-{}",
+fn scratch(tag: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "xgc-cli-migration-{tag}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos(),
-    ));
+    ))
+}
+
+#[test]
+fn real_xgame_without_mapping_reports_both_located_attachments() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let scratch = scratch("missing-map");
+    let target = scratch.join("project");
+    for dry_run in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_xgc"));
+        cmd.arg("migrate").args([&source, &target]);
+        if dry_run {
+            cmd.arg("--dry-run");
+        }
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(
+            error.matches("[MIGRATE.PLUGIN_MAPPING_MISSING]").count(),
+            2,
+            "{error}"
+        );
+        assert!(
+            error.contains("Scenes/components.ron 实体 2 附件 3 Rust \"Spinner\""),
+            "{error}"
+        );
+        assert!(
+            error.contains("Scenes/components.ron 实体 3 附件 3 Rust \"Bobber\""),
+            "{error}"
+        );
+        assert!(!scratch.exists());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn project_migration_reports_installed_lua_api_and_settlement() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let scratch = scratch("lua");
+    let map = behaviors_map::prepare(&scratch.join("bundle"));
     let target = scratch.join("project");
     let script = "Scripts/Jumper.lua";
     let original = fs::read(source.join(script)).unwrap();
-    let dry_run = migrate(&source, &target, true);
-    assert!(!scratch.exists(), "dry-run 不应创建输出目录");
+    let dry_run = migrate(&source, &target, &map, true);
+    assert!(!target.exists(), "dry-run 不应创建输出目录");
     let audit = lua_report(&dry_run);
-    assert_eq!(dry_run, migrate(&source, &target, true));
-    let migrated = migrate(&source, &target, false);
+    assert_eq!(dry_run, migrate(&source, &target, &map, true));
+    let migrated = migrate(&source, &target, &map, false);
     assert_eq!(audit, lua_report(&migrated));
     assert_eq!(fs::read(target.join(script)).unwrap(), original);
     assert_eq!(fs::read(source.join(script)).unwrap(), original);

@@ -10,13 +10,13 @@
 
 ## 生成与游玩
 
-从仓库根目录用 Windows MSVC Cargo 构建。以下命令写入新的 `tmp` 子目录。
+从仓库根目录用 Windows MSVC Cargo 构建。先按 [BehaviorsDemo 样例](../../examples/behaviors-plugin/README.md#迁移-xgame-项目) 准备映射，保留 `$map` 指向输出的 `plugin-map.json`。接力仅提取角色、HUD 和相关资产，不复制或加载行为 DLL。以下命令写入新的 `tmp` 子目录。
 
 ```powershell
 cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli -p xgc-player
 cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli --example m2_course
 New-Item -ItemType Directory -Path tmp -Force | Out-Null
-.\xgc\target\debug\xgc.exe migrate projects/XGame tmp/xgc-m2-migrated
+.\xgc\target\debug\xgc.exe migrate projects/XGame tmp/xgc-m2-migrated --plugin-map $map
 .\xgc\target\debug\examples\m2_course.exe tmp/xgc-m2-migrated tmp/xgc-m2-course
 .\xgc\target\debug\xgc.exe check tmp/xgc-m2-course
 .\xgc\target\debug\xgc-player.exe tmp/xgc-m2-course
@@ -29,7 +29,7 @@ New-Item -ItemType Directory -Path tmp -Force | Out-Null
 在有图形桌面和活动音频设备的 Windows 机器上，从仓库根目录执行。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File xgc/acceptance/m2-course/verify.ps1 -OutDir tmp/xgc-m2-recheck
+powershell -NoProfile -ExecutionPolicy Bypass -File xgc/acceptance/m2-course/verify.ps1 -OutDir tmp/xgc-m2-recheck -PluginMap $map
 ```
 
 脚本重新迁移、生成、体检和打包，串行运行两个无头入口和两个窗口入口。原生运行后移走迁出物与三关工程，再用整包跑同一路线。每次窗口回放约 10 分 21 秒。`-CompareOnly` 可对现有取证目录重跑比对。实测数据见 [割接验收记录](../../CUTOVER.md#十分钟三关回放)。

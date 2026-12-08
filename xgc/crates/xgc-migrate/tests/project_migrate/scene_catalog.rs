@@ -17,7 +17,7 @@ fn registers_entry_and_unlisted_scenes_without_inserting_them_into_build() {
             ("Scenes/Levels/p.prefab.ron", "不是场景"),
         ],
     );
-    let out = root.join("native");
+    let out = root.with_extension("native");
     let old_check = check_old_project(&root).unwrap();
     assert!(!old_check.has_problems(), "{:?}", old_check.problems);
     assert_eq!(old_check.scenes, 2);
@@ -50,11 +50,13 @@ fn registers_entry_and_unlisted_scenes_without_inserting_them_into_build() {
     assert_eq!(unlisted.entities.len(), 1);
 
     write(&root, "project.ron", &project(entry, &[]));
-    let empty = root.join("native-empty");
-    migrate_old_project(&root, &empty, false).unwrap();
-    let empty = ProjectSession::open(&empty).unwrap();
+    let empty_out = root.with_extension("native-empty");
+    migrate_old_project(&root, &empty_out, false).unwrap();
+    let empty = ProjectSession::open(&empty_out).unwrap();
     assert!(empty.manifest().scene_catalog.build_order.is_empty());
     assert_eq!(empty.manifest().scene_catalog.files.len(), 3);
+    fs::remove_dir_all(out).unwrap();
+    fs::remove_dir_all(empty_out).unwrap();
     fs::remove_dir_all(root).unwrap();
 }
 

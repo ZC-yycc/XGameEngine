@@ -6,12 +6,14 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use xgc_base::EntityId;
-use xgc_world::{remap_parent, ComponentData, PrefabInstance, WorldData};
+use xgc_world::{remap_parent, ComponentData, PrefabInstance, World, WorldData};
 
 use super::files::{copy_file, path_key};
+use super::plugins::PluginProjection;
 use super::{normalize, ProjectMigrationError};
 use crate::old_scene::{OldPrefabRef, OldScene};
 use crate::project_check::refs::{prefab_files, resolve_prefab_path};
+use crate::PluginMigration;
 
 #[derive(Serialize)]
 pub(super) struct WorldPlan {
@@ -31,6 +33,8 @@ impl WorldPlan {
         root: &Path,
         source: &str,
         target: String,
+        plugins: Option<&PluginMigration>,
+        problems: &mut Vec<String>,
     ) -> Result<Self, ProjectMigrationError> {
         let error = |message| ProjectMigrationError::Document {
             source: source.to_string(),
@@ -38,7 +42,9 @@ impl WorldPlan {
         };
         let text = fs::read_to_string(root.join(source)).map_err(|err| error(err.to_string()))?;
         let scene: OldScene = ron::from_str(&text).map_err(|err| error(err.to_string()))?;
-        let (world, _) = crate::migrate_parsed(&scene).map_err(|err| error(err.to_string()))?;
+        let mut plugins = PluginProjection::new(plugins, Some(source), problems);
+        let (world, _) =
+            crate::migrate_parsed(&scene, &mut plugins).map_err(|err| error(err.to_string()))?;
         let ids = world
             .entities
             .iter()
@@ -72,6 +78,31 @@ impl WorldPlan {
         }
     }
 
+    pub(super) fn validate(
+        &self,
+        world: &mut World,
+        data: &WorldData,
+    ) -> Result<(), ProjectMigrationError> {
+        world
+            .restore_world_data(data)
+            .map_err(|message| ProjectMigrationError::Document {
+                source: self.source.clone(),
+                message,
+            })
+    }
+
+    pub(super) fn verify_reopen(
+        &self,
+        world: &mut World,
+        data: Result<WorldData, xgc_store::StoreError>,
+    ) -> Result<(), ProjectMigrationError> {
+        let data = data.map_err(|err| ProjectMigrationError::Document {
+            source: self.source.clone(),
+            message: format!("无法重新打开 {}：{err}", self.target),
+        })?;
+        self.validate(world, &data)
+    }
+
     pub(super) fn save(
         &self,
         staging: &Path,
@@ -97,20 +128,13 @@ fn unmatched_fields(source: &str, scene: &OldScene) -> Vec<String> {
             ));
         }
         for entry in &entity.components.entries {
-            match &entry.data {
-                OldComponentData::Mesh(mesh) if !mesh.morph_weights.is_empty() => {
-                    notes.push(format!(
-                        "[migration.morph] {source} 实体 {id} 的 morph_weights 需要重设"
-                    ));
-                }
-                OldComponentData::Rust {
-                    registered_name, ..
-                } => {
-                    notes.push(format!(
-                        "[plugin.unsupported] {source} 实体 {id} 的 {registered_name} 仅保留字段，需移植运行逻辑"
-                    ));
-                }
-                _ => {}
+            let OldComponentData::Mesh(mesh) = &entry.data else {
+                continue;
+            };
+            if !mesh.morph_weights.is_empty() {
+                notes.push(format!(
+                    "[migration.morph] {source} 实体 {id} 的 morph_weights 需要重设"
+                ));
             }
         }
     }
@@ -133,6 +157,8 @@ impl PrefabPlans {
         root: &Path,
         directory: &str,
         scenes: &[WorldPlan],
+        plugins: Option<&PluginMigration>,
+        problems: &mut Vec<String>,
     ) -> Result<Self, ProjectMigrationError> {
         let root = canonical(root)?;
         let catalog = xgc_asset::scan(&root).map_err(|err| ProjectMigrationError::Io {
@@ -199,7 +225,7 @@ impl PrefabPlans {
                 .join(&source_meta)
                 .is_file()
                 .then(|| (source_meta, format!("{target}.meta")));
-            let document = WorldPlan::read(&root, &source, target)?;
+            let document = WorldPlan::read(&root, &source, target, plugins, problems)?;
             documents.insert(
                 path,
                 PrefabPlan {

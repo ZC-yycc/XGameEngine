@@ -14,15 +14,46 @@ impl Drop for Scratch {
     }
 }
 
+fn copy_content(source: &Path, target: &Path) {
+    fs::create_dir(target).unwrap();
+    for entry in fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let output = target.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_content(&entry.path(), &output);
+        } else {
+            fs::copy(entry.path(), output).unwrap();
+        }
+    }
+}
+
+fn copy_legacy_templates(original: &Path, target: &Path) {
+    // 这个视口回归只依赖真实角色和 HUD；全工程插件映射由正式迁移与回放门禁验证。
+    fs::create_dir_all(target.join("Scenes")).unwrap();
+    for scene in ["Scenes/showcase.ron", "Scenes/character.ron"] {
+        fs::copy(original.join(scene), target.join(scene)).unwrap();
+    }
+    for directory in ["Resources", "Prefabs", "Scripts"] {
+        copy_content(&original.join(directory), &target.join(directory));
+    }
+    fs::write(
+        target.join("project.ron"),
+        r#"(format_version: 1, name: "Course templates", entry_scene: "Scenes/showcase.ron")"#,
+    )
+    .unwrap();
+}
+
 #[test]
 fn authored_stages_have_a_follow_camera_visible_geometry_and_controls() {
     let root = std::env::temp_dir().join(format!("xgc-m2-course-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let scratch = Scratch(root);
     let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let legacy_templates = scratch.0.join("legacy-templates");
+    copy_legacy_templates(&original, &legacy_templates);
     let migrated = scratch.0.join("migrated");
     let generated = scratch.0.join("generated");
-    xgc_migrate::migrate_old_project(&original, &migrated, false).unwrap();
+    xgc_migrate::migrate_old_project(&legacy_templates, &migrated, false).unwrap();
     super::generate(&migrated, &generated).unwrap();
 
     let project = ProjectSession::open(&generated).unwrap();

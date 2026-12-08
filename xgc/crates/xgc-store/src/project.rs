@@ -26,7 +26,9 @@ use crate::{
 use xgc_world::{ProjectComponents, WorldData};
 
 mod native_plugins;
-pub use native_plugins::{NativePluginDeclaration, NativePluginGrant, VerifiedNativePlugin};
+pub use native_plugins::{
+    audit_native_plugin_files, NativePluginDeclaration, NativePluginGrant, VerifiedNativePlugin,
+};
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
@@ -109,7 +111,7 @@ impl ProjectManifest {
         self.layers
             .validate()
             .map_err(|err| StoreError::Format(format!("project.xgc 的 layers 不合法：{err}")))?;
-        native_plugins::validate_declarations(self)
+        native_plugins::validate_declarations(&self.native_plugins)
     }
 
     /// 尚未接入原生行为的入口可直接拒绝，无需解析描述或读取 DLL。

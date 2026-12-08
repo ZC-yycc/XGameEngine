@@ -10,9 +10,13 @@ use xgc_base::scene_catalog::SceneCatalog;
 use xgc_base::EntityId;
 use xgc_store::{
     decode_prefab, load_project, load_world, save_prefab, save_world, PrefabDefinition,
-    PROJECT_FORMAT_VERSION,
+    PREFAB_FORMAT_VERSION, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{Name, PrefabInstance, World, WorldData};
+
+#[cfg(windows)]
+#[path = "upgrade_project/native_behavior.rs"]
+mod native_behavior;
 
 const TOP_PREFAB: &str = "Prefabs/top.prefab.json";
 const NESTED_PREFAB: &str = "Extras/deep.prefab.json";
@@ -107,7 +111,7 @@ fn save_v6_prefab(path: &Path, world: &WorldData) {
 
 fn assert_imported_flat(bytes: &[u8], world: WorldData) {
     let raw: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-    assert_eq!(raw["format_version"], 7);
+    assert_eq!(raw["format_version"], PREFAB_FORMAT_VERSION);
     assert_eq!(
         decode_prefab(bytes).unwrap(),
         PrefabDefinition::Flat { world }
@@ -316,6 +320,38 @@ fn upgrades_native_project_without_rewriting_worlds_or_guids() {
 }
 
 #[test]
+fn upgrades_v6_world_without_rounding_unrelated_numeric_fields() {
+    let temp = Temp::new();
+    let source = temp.0.join("source");
+    let target = temp.0.join("upgraded");
+    let mut world = World::new();
+    world.spawn((xgc_world::Material {
+        roughness: 0.92,
+        ..Default::default()
+    },));
+    let main = source.join(MAIN_WORLD);
+    save_world(&main, &world.world_data()).unwrap();
+    save_world(&source.join(OTHER_WORLD), &WorldData::default()).unwrap();
+    write_current_manifest(&source, 2);
+    let current = fs::read_to_string(&main).unwrap();
+    // 这是实际角色场景中的粗糙度，默认 f64 JSON 解析会把最后一位读错。
+    let field = "\"value\": 0.9200000166893005";
+    assert!(current.contains(field));
+    let old = current.replacen("\"format_version\": 7", "\"format_version\": 6", 1);
+    assert_ne!(old, current);
+    fs::write(&main, &old).unwrap();
+
+    status(&migrate(&source, &target, false), 0);
+    let migrated = fs::read_to_string(target.join(MAIN_WORLD)).unwrap();
+    assert!(
+        migrated.contains(field),
+        "迁移不得改写无关材质值：{migrated}"
+    );
+    assert_eq!(migrated, current);
+    assert_eq!(fs::read_to_string(main).unwrap(), old);
+}
+
+#[test]
 fn upgrades_v2_scene_catalog_without_reissuing_ids_or_rewriting_assets() {
     let temp = Temp::new();
     let source = temp.0.join("source");
@@ -422,7 +458,7 @@ fn upgrades_only_v6_prefabs_in_a_current_project_and_preserves_current_assets() 
     status(&native, 2);
     let text = String::from_utf8(native.stdout).unwrap();
     assert!(
-        text.contains("[prefab.parse]") && text.contains("当前 7"),
+        text.contains("[prefab.parse]") && text.contains(&format!("当前 {PREFAB_FORMAT_VERSION}")),
         "{text}"
     );
     let dry_run = migrate(&source, &target, true);
