@@ -124,7 +124,7 @@ fn apply_rejects_stale_scene_and_structural_or_play_changes() {
     assert_eq!(editor.world().world_data(), before);
     assert_eq!(fs::read(&asset).unwrap(), original);
     assert_eq!(fs::read(&scene).unwrap(), changed);
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor.apply_selected_prefab().unwrap_err().contains("Play"));
     assert_eq!(fs::read(&asset).unwrap(), original);
 }

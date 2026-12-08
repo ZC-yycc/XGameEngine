@@ -19,6 +19,7 @@ mod reload_tests;
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use eframe::wgpu;
+use xgc_host::native::NativePluginTrust;
 use xgc_host::window::{fit_viewport, WindowInput};
 use xgc_host::WindowAudio;
 use xgc_sim::DEFAULT_UI_VIEWPORT;
@@ -57,8 +58,9 @@ struct GizmoDrag {
     last_amount: f32,
 }
 
-pub struct EditorApp {
+pub struct EditorApp<'a> {
     state: EditorState,
+    play_trust: NativePluginTrust<'a>,
     status: Option<String>,
     fonts_installed: bool,
     viewport: Option<Viewport>,
@@ -82,10 +84,11 @@ pub struct EditorApp {
     hierarchy_keys: Vec<(EntityId, EntityKey)>,
 }
 
-impl EditorApp {
-    pub fn new(state: EditorState) -> Self {
+impl<'a> EditorApp<'a> {
+    pub fn new(state: EditorState, play_trust: NativePluginTrust<'a>) -> Self {
         Self {
             state,
+            play_trust,
             status: None,
             fonts_installed: false,
             viewport: None,
@@ -446,7 +449,7 @@ impl EditorApp {
     }
 }
 
-impl eframe::App for EditorApp {
+impl eframe::App for EditorApp<'_> {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.fonts_installed {
             install_fonts(ctx);
@@ -586,7 +589,7 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-pub fn run(path: Option<PathBuf>) -> eframe::Result {
+pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Result {
     let state = match path {
         Some(path) => match EditorState::open(&path) {
             Ok(state) => state,
@@ -604,6 +607,6 @@ pub fn run(path: Option<PathBuf>) -> eframe::Result {
     eframe::run_native(
         "XGC Editor",
         options,
-        Box::new(|_cc| Ok(Box::new(EditorApp::new(state)))),
+        Box::new(move |_cc| Ok(Box::new(EditorApp::new(state, trust)))),
     )
 }

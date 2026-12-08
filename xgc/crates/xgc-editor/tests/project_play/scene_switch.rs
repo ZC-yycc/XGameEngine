@@ -39,7 +39,7 @@ fn paused_play_switches_worlds_and_returns_to_the_authoring_draft() {
     let draft = editor.world().world_data();
     assert!(editor.is_dirty());
 
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     editor.pause();
     assert_eq!(editor.selected(), Some(a));
     let mut input = InputState::default();

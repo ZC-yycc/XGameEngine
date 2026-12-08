@@ -341,7 +341,7 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 ## 用编辑器与播放器打开迁移项目
 
-从 `xgc/` 运行 `cargo run -p xgc-editor --locked --offline -- ../tmp/xgc-project` 打开入口场景。在层级面板的 `Scenes` 中切换。无插件项目中，`Play` 用项目脚本按 60 Hz 运行编辑世界的副本，`Pause` 后可 `Step` 一次或 `Resume`，`Stop` 返回原编辑世界、选择及历史。有插件声明的项目可编辑，尚不能 Editor Play。播放器用 `--scene character` 选择角色场景，加入帧数可无头运行。带插件声明的项目（包括整套 XGame 迁出物）还需[显式授权参数](#原生项目播放器的显式授权)。两个宿主都支持项目目录和清单文件，视口与脚本从项目根解析 GUID。两个窗口按同一 60 Hz 时钟推进，每次最多补 4 步。窗口输入使用清单的 `input` 路径，未登记时不绑定动作，登记的文件读取或解析失败时报告错误。
+从 `xgc/` 运行 `cargo run -p xgc-editor --locked --offline -- ../tmp/xgc-project` 打开入口场景。在层级面板的 `Scenes` 中切换。`Play` 按 60 Hz 运行编辑世界的副本，`Pause` 后可 `Step` 一次或 `Resume`，`Stop` 返回原编辑世界、选择及历史。[含插件的 Editor Play](#编辑器播放原生行为)和[独立播放器](#原生项目播放器的显式授权)都要求启动者显式授权。播放器用 `--scene character` 选择角色场景，加入帧数可无头运行。两个宿主都支持项目目录和清单文件，视口与脚本从项目根解析 GUID。两个窗口按同一 60 Hz 时钟推进，每次最多补 4 步。窗口输入使用清单的 `input` 路径，未登记时不绑定动作，登记的文件读取或解析失败时报告错误。
 
 编辑器、播放器和 CLI 共用脚本步进、根运动和粒子结算。迁移后的角色场景在 `run-scripts`、`run-cooked`、原生及 cooked 播放器中各运行 120 帧，终态均为 6 个实体、哈希 `c123b7e8fd701709`。脚本出错时宿主报告脚本名及帧号。showcase 的 151 个轨迹检查点与四张同机严格截图通过。
 
@@ -431,7 +431,7 @@ Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。�
 
 ### 项目组件编辑与无头对表
 
-编辑器和 Agent 登记场景从同一项目组件目录构造编辑世界。Inspector 的字段、默认值、范围及步长与 MCP `engine_describe`、查询和命令计划同源。切换登记场景、撤销、预制体操作及快照恢复沿用同一组工厂。MCP 恢复快照后仍会解绑磁盘登记场景，避免把来源不明的快照写回原项目。重新装入无插件的内建场景后恢复内建目录。编辑入口不装载 DLL，文件摘要通过也不授予执行权限。Editor Play、Agent 预览和重放与 `cook`／`pack` 仍不执行项目插件。播放器执行须[显式授权](#原生项目播放器的显式授权)。[编辑器](crates/xgc-editor/tests/project_components.rs) · [MCP](crates/xgc-agent/tests/mcp_project_components.rs) · [Inspector 与 MCP 对表](crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)
+编辑器和 Agent 登记场景从同一项目组件目录构造编辑世界。Inspector 的字段、默认值、范围及步长与 MCP `engine_describe`、查询和命令计划同源。切换登记场景、撤销、预制体操作及快照恢复沿用同一组工厂。MCP 恢复快照后仍会解绑磁盘登记场景，避免把来源不明的快照写回原项目。重新装入无插件的内建场景后恢复内建目录。编辑入口不装载 DLL，文件摘要通过也不授予执行权限。打包和体检只读取插件文件。进入[编辑器播放](#编辑器播放原生行为)或[独立播放器](#原生项目播放器的显式授权)时才核对启动者的执行授权。Agent 预览与重放仍不执行项目插件。[编辑器](crates/xgc-editor/tests/project_components.rs) · [MCP](crates/xgc-agent/tests/mcp_project_components.rs) · [Inspector 与 MCP 对表](crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)
 
 复用上节的实际 XGame 验收副本，以真实 MSVC DLL 和同一份描述开启两个独立编辑进程。egui Inspector 从 75 拖动到 135°/s，并验证撤销、重做和保存；stdio MCP 用查询、计划与提交完成同一改动。两侧目录均含 33 个类型，世界从 `0a705e8fb1a09fc6` 变为 `af31be8fb1a09fc6`，实体 8 和项目 ID 水位 39 保持不变，保存的 13,153 字节逐字节相同。两份编辑输出通过 `check`，源副本 46 个内容文件不变。实际 Inspector 在 1280×720、1440×720、1920×720 三档均显示 `behaviors.spinner.speed = 135`。独立非 PE 夹具也完成编辑和保存，证明这些入口未装载 DLL。旧 `d1047f5` 的同一组编辑入口拒绝打开项目，变更插件声明后的草稿 Apply 也以修复前误写、修复后拒绝的回归覆盖。实测回执在验收机 `tmp/xgc-m6-editing-integrated/verified/actual/receipt.json`。
 
@@ -441,13 +441,23 @@ Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。2
 
 Windows 原生项目的四个播放器入口共用场景恢复和固定步构造。为每条插件声明传入一次 `--trust-native-plugin <DLL SHA-256>:<原始描述 SHA-256>`，两个摘要均为 64 位小写十六进制。启动者从可信构建收据提供摘要，项目文件不授予执行权限。授权须精确覆盖整个集合，顺序不限，缺失、额外、重复或不匹配都拒绝。播放器先恢复世界和检查输入映射，再交给既有 DLL 加载器。校验及装载期间保留两种实际打开的文件，Windows 装载前复核路径和文件身份。原生代码仍拥有进程权限，只授权自己信任的代码和路径。[授权与文件复核](crates/xgc-store/src/project/native_plugins.rs) · [共同启动路径](crates/xgc-player/src/lib.rs)
 
-不带帧数打开普通窗口。指定帧数可无头运行，`--replay` 及 `--capture` 与原有播放器相同。参数格式错误退出 2，无头或窗口回放的授权、装载或执行失败退出 1，普通窗口保留界面错误提示。整包入口见[带原生行为的整项目游戏包](#带原生行为的整项目游戏包)。Editor Play、Agent 预览和直接读源项目的 CLI 运行仍未开放。[玩家命令行](crates/xgc-player/src/main.rs)
+不带帧数打开普通窗口。指定帧数可无头运行，`--replay` 及 `--capture` 与原有播放器相同。参数格式错误退出 2，无头或窗口回放的授权、装载或执行失败退出 1，普通窗口保留界面错误提示。整包入口见[带原生行为的整项目游戏包](#带原生行为的整项目游戏包)，编辑器入口见[编辑器播放原生行为](#编辑器播放原生行为)。Agent 预览和直接读源项目的 CLI 运行仍未开放。[玩家命令行](crates/xgc-player/src/main.rs)
 
 实际复用之前的 XGame 投影副本与同一 MSVC DLL。持久实体 8／9 的 Spinner 局部四元数和 Bobber 世界位置在第 1、30、60、90、120、150、300 步与旧端实测点完全相同。实际普通无头、无头回放与窗口回放的 300 步终态均为 4 实体、1 Lua 脚本、哈希 `24cbb54fb1a09fc6`。逐步状态与生产 runner 一致。两个回放的完整轨迹 SHA-256 `b584a226a0a49f418af11933476a080a3c591e08a657d44c7fc0131d7b0efc17`，七张 1280×720 PNG、HUD 文本和设备指纹逐字节相同（RTX 2060 / Vulkan / 610.88）。窗口回放记录 312 次渲染。普通窗口实开后由系统关闭，Bobber 的开始和销毁各一次，不比较普通窗口终态。该场景没有 HUD 或音源，PNG 确认画到了正在运动的几何。46 个源内容文件和原有空锁文件不变。[旧端数值参考](examples/behaviors-plugin/fixtures/old-checkpoints.json) · [生产 runner 对照](crates/xgc-player/src/native_evidence.rs)
 
 上一提交 `65bb537` 在同一副本上拒绝完整授权参数，现有播放器实跑 13 个拒绝探针，覆盖缺少、多余、重复、错配、描述改写、DLL 损坏、正确授权的非 PE 文件及未获授权的窗口回放。原生装载前先通过整批文件和授权检查，两条非 PE 声明中第二条未授权或文件被换时未尝试装载第一条。另跑三步切关，坏场景不销毁旧挂载，下一步成功重开后实体 9 只销毁一次，重入再次启动，世界摘要回到同场景第 1 步的 `b1219076b1a09fc6`。原始数值、截图和回执在验收机 `tmp/xgc-m6-player-next/runs/focus.9iya05/`。这不是旧工程自动映射或同旧端画面的正式 GPU 对比。
 
 Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过。210 个测试目标共 1,060 项通过、23 项默认忽略。另跑上述实际姿态用例、编辑器三档层级截图和独立 ABI Release 回放。两次内建 schema 导出和此前的 31 个类型逐字节相同（含尾换行 80,700 B）。showcase 151 个状态点与四张同机严格图通过。无插件的远岸接力重打整包后，原生与整包无头各跑 37,255 步，14 份参考文件逐字节不变。两份项目体检均为 0 问题。文档门禁零错误和警告。反兼容门禁仍为 481 处，因原有 10 处超原基线未通过，本轮未改基线。集成回执在验收机 `tmp/xgc-m6-player-next/runs/integrated.2xwn9j/`。
+
+### 编辑器播放原生行为
+
+Windows 的 `xgc-editor` 接受与 Player 相同的显式摘要对。打开项目、编辑、保存和切换登记场景不装载 DLL。按 `Play` 时先核对整批授权，再恢复编辑草稿的副本并验证项目输入及当前场景。到装载边界由 Store 重新核对声明和实际文件。缺授权、错配、重复或多余授权、声明变动和文件篡改均不得进入 Play。另存为未登记世界不会获得项目执行入口。无头 `EditorState::play` 与窗口用同一入口。用法见[样例](examples/behaviors-plugin/README.md#编辑器播放)，授权回归见[项目组件测试](crates/xgc-editor/tests/project_components.rs)。
+
+用独立迁出的 BehaviorsDemo 实跑真实 MSVC DLL。旧实现明确拒绝 Play。现版本以真实 egui 控件和无头状态分别走满 300 步，两条轨迹的世界哈希均逐步匹配 Player，末步 `c0c231e0607fe8d2`，4 个实体、1 个 Lua 脚本。第 1 步 RustSpinner 和 LuaSpinner 均转动，RustBobber 上浮。十秒暂停不推进，`Step` 只走一步，`Resume` 不补暂停时间。播放与暂停禁用保存，`Stop` 后原草稿、选中实体、撤销和重做均可用，项目文件字节和修改时间不变。Windows 实际窗口另验收，开窗编辑态无 `behaviors.dll`，点击 Play 才装载并回调，正常关窗恰好执行一次 Destroy。[定向回归](crates/xgc-editor/src/app/hierarchy_tests/native_play.rs)
+
+在当前版本的独立 XGame 迁出副本中注入坏关，再由 Lua 请求重开原场景。三步代际为 `0 → 1 → 1`，状态哈希与原生 Player 一致。坏关保住运行态选择和已有挂载，成功重开清除运行态选择，Bobber 日志依次为 Start、切关失败诊断、Destroy、Start、Destroy。退出后恢复编辑态选择。GPU 离屏合成了 1280／1440／1920 三档的 Edit、Play、Pause 面板共 9 张。它们不作为 S6 原生窗口合成或 50,000 实体性能证据。验收机回执 `tmp/xgc-m6-editor-play/actual.8iee9e/` 与 `tmp/xgc-m6-editor-play/post-after-1kgmnvad/`。
+
+Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过。210 个测试目标共 1,080 项通过、27 项默认忽略，另运行上述三项真实编辑器用例。30 个内建 schema 字节不变。Showcase 的 151 个状态点和四张同机严格图通过，含插件项目的四路回放、授权拒绝和组包回滚复验通过。无插件远岸接力原生、整包各跑 37,255 步，14 份 golden 均逐字节匹配。文档门禁无错误和警告，反兼容门禁仍为原有 481 处、超原基线 10 处。集成回执在验收机 `tmp/xgc-m6-editor-play/gates.55b89f/`。
 
 ### 旧行为附件的一次性迁移
 

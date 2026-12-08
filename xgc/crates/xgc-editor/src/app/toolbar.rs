@@ -7,7 +7,7 @@ use super::{EditorApp, GizmoMode};
 #[cfg(test)]
 mod tests;
 
-impl EditorApp {
+impl EditorApp<'_> {
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             self.play_controls(ui);
@@ -25,7 +25,7 @@ impl EditorApp {
             .clicked()
         {
             self.next_script_scan = None;
-            self.status = Some(match self.state.play() {
+            self.status = Some(match self.state.play(self.play_trust) {
                 Ok(()) => "Play".to_string(),
                 Err(err) => err,
             });

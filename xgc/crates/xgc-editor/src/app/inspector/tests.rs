@@ -11,7 +11,7 @@ use crate::EditorState;
 mod project_parity;
 
 struct Inspector {
-    app: EditorApp,
+    app: EditorApp<'static>,
     ctx: egui::Context,
     entity: EntityId,
 }
@@ -33,7 +33,7 @@ impl Inspector {
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
         Self {
-            app: EditorApp::new(state),
+            app: EditorApp::new(state, Default::default()),
             ctx,
             entity,
         }
@@ -401,7 +401,7 @@ impl Inspector {
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
         Self {
-            app: EditorApp::new(state),
+            app: EditorApp::new(state, Default::default()),
             ctx,
             entity,
         }

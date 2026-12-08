@@ -88,7 +88,7 @@ end
 
     let mut editor = EditorState::open(&dir).unwrap();
     assert_eq!(editor.project_name(), Some("demo"));
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert_eq!(editor.input_map().unwrap().action_names(), ["Jump"]);
     let mut input = InputState::default();
     input.keys.insert(KeyCode::Space);
@@ -102,7 +102,7 @@ end
     assert!(editor.path().unwrap().ends_with("scenes/main.json"));
 
     std::fs::write(&script, "function update(ctx) error('play-regression') end").unwrap();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     let err = editor.advance_play(fixed * 2).unwrap_err();
     assert!(
         err.contains("第 1 帧") && err.contains("play-regression"),
@@ -113,16 +113,22 @@ end
     editor.stop();
 
     std::fs::write(&controls, "invalid input map").unwrap();
-    assert!(editor.play().unwrap_err().contains("controls.ron"));
+    assert!(editor
+        .play(Default::default())
+        .unwrap_err()
+        .contains("controls.ron"));
     assert!(!editor.is_playing());
     std::fs::remove_file(&controls).unwrap();
-    assert!(editor.play().unwrap_err().contains("读取项目输入映射失败"));
+    assert!(editor
+        .play(Default::default())
+        .unwrap_err()
+        .contains("读取项目输入映射失败"));
     assert!(!editor.is_playing());
 
     manifest.input = None;
     save_project(&manifest_path, &manifest).unwrap();
     let mut editor = EditorState::open(&manifest_path).unwrap();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor.input_map().is_none());
     editor.stop();
     editor
@@ -157,7 +163,7 @@ end
         .unwrap();
     fallback.save().unwrap();
     let mut fallback = EditorState::open(&dir).unwrap();
-    fallback.play().unwrap();
+    fallback.play(Default::default()).unwrap();
     fallback.advance_play(fixed).unwrap();
     assert_eq!(fallback.entity_position(entity), Some([4.0, 0.0, 0.0]));
     let played = fallback.world();
@@ -229,7 +235,7 @@ fn project_play_respects_collision_masks_in_the_play_copy() {
     save_world(&scene, &world.world_data()).unwrap();
     let original = std::fs::read(&scene).unwrap();
     let mut editor = EditorState::open(&dir).unwrap();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     editor.pause();
     for _ in 0..60 {
         assert!(editor.step().unwrap().is_some());

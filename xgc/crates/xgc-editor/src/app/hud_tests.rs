@@ -65,8 +65,8 @@ fn hud_click_between_fixed_steps_reaches_the_script_once() {
     world.apply(&plan).unwrap();
     let scene = root.join("scene.json");
     xgc_store::save_world(&scene, &world.world_data()).unwrap();
-    let mut app = EditorApp::new(EditorState::open(&scene).unwrap());
-    app.state.play().unwrap();
+    let mut app = EditorApp::new(EditorState::open(&scene).unwrap(), Default::default());
+    app.state.play(Default::default()).unwrap();
 
     let ctx = egui::Context::default();
     let start = Instant::now();

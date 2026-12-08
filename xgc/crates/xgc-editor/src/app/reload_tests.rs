@@ -52,8 +52,8 @@ fn playing_editor_reloads_changed_scripts_between_steps() {
         )
         .unwrap();
     let edit_world = editor.world().world_data();
-    let mut app = EditorApp::new(editor);
-    app.state.play().unwrap();
+    let mut app = EditorApp::new(editor, Default::default());
+    app.state.play(Default::default()).unwrap();
 
     let ctx = egui::Context::default();
     let start = Instant::now();

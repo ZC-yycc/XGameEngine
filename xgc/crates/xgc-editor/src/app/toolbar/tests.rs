@@ -16,7 +16,7 @@ fn toolbar_controls_drive_the_play_clock() {
         },
     ));
     let entity = world.entity(key).unwrap();
-    let mut app = EditorApp::new(EditorState::new(world));
+    let mut app = EditorApp::new(EditorState::new(world), Default::default());
     let ctx = egui::Context::default();
     let render = |app: &mut EditorApp, now, events| {
         ctx.run(

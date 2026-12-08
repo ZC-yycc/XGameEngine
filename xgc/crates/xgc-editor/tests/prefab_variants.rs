@@ -153,7 +153,7 @@ fn field_revert_reads_the_effective_variant_and_preserves_other_overrides() {
     editor.set_entity_scale(child, [9.0; 3]).unwrap();
     editor.set_entity_position(child, [7.0; 3]).unwrap();
     let before = editor.world().world_data();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor
         .revert_prefab_field(child, Transform::ID.0, "scale")
         .unwrap_err()

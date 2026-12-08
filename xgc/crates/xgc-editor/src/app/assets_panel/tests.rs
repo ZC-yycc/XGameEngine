@@ -61,8 +61,8 @@ impl Project {
         std::fs::write(self.0.join(path), b"fixture").unwrap();
     }
 
-    fn app(&self) -> EditorApp {
-        EditorApp::new(EditorState::open(&self.0).unwrap())
+    fn app(&self) -> EditorApp<'static> {
+        EditorApp::new(EditorState::open(&self.0).unwrap(), Default::default())
     }
 }
 

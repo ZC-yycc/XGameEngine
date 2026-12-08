@@ -225,7 +225,7 @@ impl UiSample {
 }
 
 struct CityUi {
-    app: EditorApp,
+    app: EditorApp<'static>,
     ctx: egui::Context,
 }
 
@@ -234,7 +234,7 @@ impl CityUi {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         Self {
-            app: EditorApp::new(state),
+            app: EditorApp::new(state, Default::default()),
             ctx,
         }
     }

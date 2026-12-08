@@ -33,6 +33,11 @@ impl<'a> NativePluginTrust<'a> {
         Self(grants)
     }
 
+    /// 只核对启动者授予的摘要集合，不打开文件或运行原生代码。
+    pub fn check(self, declarations: &[NativePluginDeclaration]) -> Result<(), String> {
+        check_native_plugin_grants(declarations, self.0).map_err(|err| err.to_string())
+    }
+
     pub fn attach_project(
         self,
         runner: &mut ScriptedRunner,
@@ -53,7 +58,7 @@ impl<'a> NativePluginTrust<'a> {
         declarations: &[NativePluginDeclaration],
         files: &[VerifiedNativePlugin],
     ) -> Result<(), String> {
-        check_native_plugin_grants(declarations, self.0)
+        self.check(declarations)
             .map_err(|err| format!("授权 cooked 原生插件失败：{err}"))?;
         Self::attach_verified(runner, files)
     }

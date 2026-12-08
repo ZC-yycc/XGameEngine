@@ -8,10 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use xgc_base::{sha256, EntityId};
 use xgc_editor::EditorState;
+use xgc_host::native::NativePluginTrust;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_store::{
     load_prefab, load_project, save_prefab, save_project, save_world, NativePluginDeclaration,
-    PrefabDefinition, ProjectContent, ProjectManifest, SceneCatalog, PROJECT_FORMAT_VERSION,
+    NativePluginGrant, PrefabDefinition, ProjectContent, ProjectManifest, SceneCatalog,
+    PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{ComponentData, EntityData, Parent, PrefabInstance, WorldData};
 
@@ -242,12 +244,29 @@ fn play_is_rejected_before_input_and_authoring_keeps_existing_write_guards() {
     let lock = fixture.0.join(".xgc-project.lock");
     fs::remove_file(&lock).unwrap();
 
-    // 清单的输入文件不存在，拒绝必须比加载输入映射更早，不能触碰编辑态或磁盘。
-    let error = editor.play().unwrap_err();
-    assert!(
-        error.contains("Editor Play") && error.contains("native_plugins"),
-        "{error}"
-    );
+    // 清单的输入文件不存在，授权拒绝必须更早，也不能触碰编辑态或磁盘。
+    let grant = fixture_grant();
+    let wrong = format!("{}:{}", hex_digest(LIBRARY_BYTES), "0".repeat(64))
+        .parse()
+        .unwrap();
+    for (grants, diagnostic) in [
+        (&[][..], "缺少授权"),
+        (&[wrong][..], "多余授权"),
+        (&[grant, grant][..], "授权重复"),
+        (&[grant, wrong][..], "多余授权"),
+    ] {
+        // SAFETY: 这些许可仅覆盖本测试创建的固定非 PE 字节。
+        let trust = unsafe { NativePluginTrust::from_explicit_grants(grants) };
+        let error = editor.play(trust).unwrap_err();
+        assert!(
+            error.contains("Editor Play") && error.contains(diagnostic),
+            "{error}"
+        );
+        assert!(
+            !error.contains("输入映射") && !error.contains("装载原生插件"),
+            "{error}"
+        );
+    }
     assert!(!editor.is_playing());
     assert!(editor.is_dirty() && editor.can_undo() && !editor.can_redo());
     assert_eq!(editor.selected(), Some(MAIN_ENTITY));
@@ -272,6 +291,75 @@ fn play_is_rejected_before_input_and_authoring_keeps_existing_write_guards() {
     assert!(error.contains("native_plugins.library_sha256"), "{error}");
     assert_eq!(stale.world().world_data(), draft);
     assert_eq!(paths.map(|path| fixture.read(path)), before);
+}
+
+#[test]
+fn play_only_loads_after_input_and_rechecks_declaration_and_bytes() {
+    let fixture = Fixture::new();
+    let mut editor = EditorState::open(&fixture.0).unwrap();
+    let grants = [fixture_grant()];
+    // SAFETY: 这是本测试自己写入的非 PE 夹具，不执行外来代码。
+    let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
+    let draft = editor.world().world_data();
+    let error = editor.play(trust).unwrap_err();
+    assert!(
+        error.contains("读取项目输入映射失败") && !error.contains("装载原生插件"),
+        "{error}"
+    );
+
+    fs::create_dir(fixture.0.join("Config")).unwrap();
+    let input = fixture.0.join("Config/missing.ron");
+    fs::write(&input, "broken input").unwrap();
+    let error = editor.play(trust).unwrap_err();
+    assert!(
+        error.contains("missing.ron") && !error.contains("装载原生插件"),
+        "{error}"
+    );
+    fs::write(input, "InputMap()").unwrap();
+    let error = editor.play(trust).unwrap_err();
+    assert!(error.contains("装载原生插件失败"), "{error}");
+    assert!(!editor.is_playing());
+    assert_eq!(editor.world().world_data(), draft);
+
+    fs::write(fixture.0.join(LIBRARY), b"modified after open").unwrap();
+    let error = editor.play(trust).unwrap_err();
+    assert!(error.contains("native_plugins.library_sha256"), "{error}");
+    fs::write(fixture.0.join(LIBRARY), LIBRARY_BYTES).unwrap();
+    fixture.replace_library_declaration();
+    let error = editor.play(trust).unwrap_err();
+    assert!(error.contains("native_plugins 声明已变"), "{error}");
+    assert!(!editor.is_playing());
+    assert_eq!(editor.world().world_data(), draft);
+}
+
+#[test]
+fn detached_world_never_inherits_project_execution_permission() {
+    let fixture = Fixture::new();
+    let mut editor = EditorState::open(&fixture.0).unwrap();
+    editor.save_as(fixture.0.join("draft.json")).unwrap();
+    assert_eq!(editor.current_scene(), None);
+    assert!(editor.project_root().is_some());
+    let grants = [fixture_grant()];
+    // SAFETY: 摘要只指向测试的非 PE 夹具。
+    let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
+    let before = fixture.read("draft.json");
+    let error = editor.play(trust).unwrap_err();
+    assert!(error.contains("未登记场景"), "{error}");
+    assert!(!editor.is_playing());
+    assert_eq!(fixture.read("draft.json"), before);
+
+    let error = EditorState::demo().play(trust).unwrap_err();
+    assert!(error.contains("多余授权"), "{error}");
+}
+
+fn fixture_grant() -> NativePluginGrant {
+    format!(
+        "{}:{}",
+        hex_digest(LIBRARY_BYTES),
+        hex_digest(METADATA_BYTES)
+    )
+    .parse()
+    .unwrap()
 }
 
 fn set_speed(editor: &mut EditorState, entity: EntityId, speed: f64) {

@@ -3,28 +3,38 @@ use std::path::Path;
 use eframe::{egui, egui_wgpu, icon_data::IconDataExt, wgpu};
 use egui::epaint::Shape;
 use xgc_base::EntityId;
+use xgc_host::native::NativePluginTrust;
 use xgc_render::GpuContext;
 use xgc_world::{Name, Parent, World};
 
 use super::{EditorApp, EditorState};
 
-struct HierarchyUi {
-    app: EditorApp,
+#[cfg(windows)]
+mod native_play;
+
+struct HierarchyUi<'a> {
+    app: EditorApp<'a>,
     ctx: egui::Context,
     width: u32,
 }
 
-impl HierarchyUi {
+impl HierarchyUi<'static> {
     fn new(world: World, width: u32) -> Self {
         Self::with_state(EditorState::new(world), width)
     }
 
     fn with_state(state: EditorState, width: u32) -> Self {
+        Self::with_trust(state, width, NativePluginTrust::default())
+    }
+}
+
+impl<'a> HierarchyUi<'a> {
+    fn with_trust(state: EditorState, width: u32, trust: NativePluginTrust<'a>) -> Self {
         let ctx = egui::Context::default();
         super::install_fonts(&ctx);
         ctx.style_mut(|style| style.animation_time = 0.0);
         Self {
-            app: EditorApp::new(state),
+            app: EditorApp::new(state, trust),
             ctx,
             width,
         }

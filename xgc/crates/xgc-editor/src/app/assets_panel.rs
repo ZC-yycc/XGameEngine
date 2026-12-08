@@ -8,7 +8,7 @@ use crate::{assets_ops::MAX_ASSETS, AssetKind};
 #[cfg(test)]
 mod tests;
 
-impl EditorApp {
+impl EditorApp<'_> {
     pub(super) fn assets_panel(&mut self, ui: &mut egui::Ui) {
         if self.state.project_root().is_none() {
             return;

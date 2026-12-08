@@ -65,7 +65,7 @@ fn play_runs_and_stop_restores_snapshot() {
     let before = editor.world().world_data();
     let before_revision = editor.world().revision();
 
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor.is_playing());
     assert!(editor.step().unwrap().is_none());
     editor.pause();
@@ -189,7 +189,7 @@ fn undo_restores_spawned_entities() {
 #[test]
 fn undo_is_rejected_during_play() {
     let (mut editor, _) = demo();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor.undo().is_err());
     assert!(editor.redo().is_err());
 }
@@ -312,7 +312,7 @@ fn editor_play_runs_scripts_and_reads_input() {
     let path = dir.join("world.json");
     xgc_store::save_world(&path, &world.world_data()).unwrap();
     let mut editor = EditorState::open(&path).unwrap();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     assert!(editor.input_map().is_some(), "input.ron 应被解析");
     let mut input = InputState::default();
     input.keys.insert(KeyCode::Space);
@@ -386,7 +386,7 @@ fn editor_play_applies_root_motion_like_the_cli() {
     let path = dir.join("world.json");
     xgc_store::save_world(&path, &world.world_data()).unwrap();
     let mut editor = EditorState::open(&path).unwrap();
-    editor.play().unwrap();
+    editor.play(Default::default()).unwrap();
     let fixed = Duration::from_secs_f32(1.0 / 60.0);
     for _ in 0..60 {
         editor.advance_play(fixed).unwrap();

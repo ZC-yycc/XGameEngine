@@ -1,6 +1,6 @@
 # BehaviorsDemo 原生插件样例
 
-这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 原生项目和游戏包都需要[启动者显式授权](../../CUTOVER.md#带原生行为的整项目游戏包)。编辑器 Play 和 Agent 预览尚不运行原生插件。
+这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 播放器和 [Editor Play](#编辑器播放)需要启动者显式授权。编辑态不装载插件，Agent 预览尚不运行原生插件。
 
 [作者描述](plugin.json)是组件 ID、字段顺序、默认值和钩子访问声明的唯一来源。[构建脚本](build.rs)用共用描述解析器和 SHA-256 生成 DLL 内的回调号、字段槽、钩子掩码和描述摘要。宿主用同一份原始字节注册项目组件，读取 World 列，验证 ABI 输出再提交变换。摘要只复核文件身份，不能为未知 DLL 授权。
 
@@ -48,6 +48,35 @@ $package = 'tmp/xgc-behaviors-package'
 省略播放器帧数会打开窗口。游戏包不再需要源项目，但必须用可信构建产物的两个摘要授权，不从游戏包获取授权值。每个插件传入一次 `--trust-native-plugin`。只有整项目 `pack` 收录插件，资产型 `cook` 和单世界 `pack` 不支持带原生插件的项目。
 
 同一个映射也可升级带旧行为记录的原生项目。用旧原生项目目录替换 `projects/XGame`，输出仍为全新目录。
+
+## 编辑器播放
+
+用同一个 `$trust` 打开登记的 BehaviorsDemo 世界。授权只对本次编辑器进程的 `Play` 生效，不写回磁盘。不给授权仍可编辑项目组件，尝试 `Play` 时会在编辑态报告缺少授权。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked --offline --jobs 1 -p xgc-editor
+& xgc/target/debug/xgc-editor.exe "$project/scenes/components.json" --trust-native-plugin $trust
+```
+
+核对编辑器与播放器的逐步状态时，使用下文独立迁出的 `$behaviorsProject`，而不是整个 XGame。为 `$playerOutput` 和 `$editorShotDir` 指定两个新目录。在仓库根目录运行以下命令，用一行 `frames 300` 记录无按键回放，先生成 Player 的 `trace.txt`，再验证编辑器控件、无头对表和三档 GPU 面板。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$inputFile = 'tmp/xgc-behaviors-editor-input.txt'
+'frames 300' | Set-Content -Encoding Ascii -LiteralPath $inputFile
+& xgc/target/debug/xgc-player.exe $behaviorsProject 300 --replay $inputFile $playerOutput --trust-native-plugin $trust
+if ($LASTEXITCODE -ne 0) { throw 'Player 参考回放失败' }
+$env:XGC_EDITOR_PLUGIN_TRUST = $trust
+$env:XGC_EDITOR_PLUGIN_SAMPLE = (Resolve-Path $behaviorsProject).Path
+$env:XGC_EDITOR_PLUGIN_TRACE = (Resolve-Path "$playerOutput/trace.txt").Path
+$env:XGC_EDITOR_PLUGIN_SHOTS = (New-Item -ItemType Directory -Path $editorShotDir).FullName
+cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --lib native_plugin_editor_play_matches_player -- --ignored --nocapture
+if ($LASTEXITCODE -ne 0) { throw 'Editor Play 对表失败' }
+cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --lib native_plugin_editor_play_panel_screenshots -- --ignored --nocapture
+if ($LASTEXITCODE -ne 0) { throw 'Editor Play 面板截图失败' }
+```
+
+Stop 和正常关窗都在最后的播放世界中销毁原生实例，不写回草稿。坏关、成功重开和真实窗口的额外回执见[编辑器播放割接记录](../../CUTOVER.md#编辑器播放原生行为)。
 
 ## 行为检查点
 

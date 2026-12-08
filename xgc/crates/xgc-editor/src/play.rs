@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use xgc_host::window::WindowInput;
 use xgc_host::{asset_paths, FixedStepClock, ScriptedRunner};
+use xgc_host::{native::NativePluginTrust, window::WindowInput};
 use xgc_sim::{FrameRecord, InputMap, InputState};
 use xgc_world::World;
 
@@ -30,17 +30,20 @@ impl EditorState {
         asset_paths(self.asset_root(), search_paths)
     }
 
-    pub fn play(&mut self) -> Result<(), String> {
+    pub fn play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
         if self.is_playing() {
             return Ok(());
         }
-        if let Some(project) = &self.project {
-            // 通过声明校验足以编辑，但并没有授予执行原生代码的权限。
-            project
-                .manifest()
-                .require_no_native_plugins("Editor Play")
-                .map_err(|err| err.to_string())?;
+        let declarations = self.project.as_ref().map_or(&[][..], |project| {
+            project.manifest().native_plugins.as_slice()
+        });
+        // 另存的独立世界仍可借用资产根，但不能继承登记场景的执行入口。
+        if self.scene.is_none() && !declarations.is_empty() {
+            return Err("Editor Play：未登记场景不能运行 native_plugins".to_string());
         }
+        trust
+            .check(declarations)
+            .map_err(|err| format!("Editor Play 授权原生插件失败：{err}"))?;
         let asset_root = self.asset_root();
         let root = asset_root.unwrap_or_else(|| Path::new("."));
         let input = if let Some(project) = &self.project {
@@ -87,6 +90,10 @@ impl EditorState {
                         .map_err(|err| err.to_string())
                 },
             );
+            // 直到输入、草稿及场景源都可用，才用当前磁盘文件复核授权并装载 DLL。
+            trust
+                .attach_project(&mut runner, project)
+                .map_err(|err| format!("Editor Play：{err}"))?;
         }
         self.play = Some(PlaySession {
             selected: self.selected,
@@ -220,6 +227,13 @@ impl PlaySession {
     }
 }
 
+impl Drop for PlaySession {
+    fn drop(&mut self) {
+        // Stop 和关窗都用播放世界的最后状态收尾，从不触及编辑草稿。
+        self.runner.retire_native_behaviors();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,7 +266,7 @@ mod tests {
         let path = root.join("scene.json");
         xgc_store::save_world(&path, &world.world_data()).unwrap();
         let mut editor = EditorState::open(&path).unwrap();
-        editor.play().unwrap();
+        editor.play(Default::default()).unwrap();
 
         let mut blocks = Vec::new();
         let dt = Duration::from_secs_f32(1.0 / 60.0);

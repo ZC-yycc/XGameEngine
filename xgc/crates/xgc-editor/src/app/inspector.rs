@@ -30,7 +30,7 @@ struct FieldControls<'a> {
     revert_path: Option<&'a Cell<Option<String>>>,
 }
 
-impl EditorApp {
+impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
         ui.heading("Inspector");
         let Some(entity) = self.state.selected() else {
