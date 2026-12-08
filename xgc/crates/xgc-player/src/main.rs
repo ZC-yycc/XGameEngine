@@ -3,9 +3,10 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_player::{replay, window, PlayerStats};
+use xgc_player::{replay, window, NativePluginTrust, PlayerStats};
+use xgc_store::NativePluginGrant;
 
-const USAGE: &str = "用法：xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>] [--replay <输入> <新输出目录> [--capture <步号,步号,...>]]";
+const USAGE: &str = "用法：xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>] [--replay <输入> <新输出目录> [--capture <步号,步号,...>]] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
 
 struct Options {
     dir: String,
@@ -13,6 +14,7 @@ struct Options {
     scene: Option<String>,
     replay: Option<(String, String)>,
     captures: Vec<u64>,
+    grants: Vec<NativePluginGrant>,
 }
 
 impl Options {
@@ -24,6 +26,7 @@ impl Options {
             scene: None,
             replay: None,
             captures: Vec::new(),
+            grants: Vec::new(),
         };
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -51,6 +54,16 @@ impl Options {
                         );
                     }
                 }
+                "--trust-native-plugin" => {
+                    let value = args
+                        .next()
+                        .ok_or("--trust-native-plugin 需要 DLL 和描述的 SHA-256")?;
+                    options.grants.push(
+                        value
+                            .parse()
+                            .map_err(|err| format!("--trust-native-plugin：{err}"))?,
+                    );
+                }
                 _ if options.frames.is_none() => {
                     options.frames =
                         Some(arg.parse::<u64>().map_err(|_| format!("未知参数：{arg}"))?);
@@ -72,6 +85,8 @@ fn main() -> ExitCode {
     };
     let dir = Path::new(&options.dir);
     let scene = options.scene.as_deref();
+    // SAFETY: 这些许可只来自启动者的显式命令行参数，清单与环境变量不能提供许可。
+    let trust = unsafe { NativePluginTrust::from_explicit_grants(&options.grants) };
     if let Some((input, out)) = options.replay {
         let replay = match replay::Replay::open(
             Path::new(&input),
@@ -83,14 +98,14 @@ fn main() -> ExitCode {
             Err(err) => return error_exit(&err, 2),
         };
         return report(if options.frames.is_some() {
-            replay::run_headless(dir, scene, replay)
+            replay::run_headless(dir, scene, replay, trust)
         } else {
-            window::run_replay(dir, scene, replay)
+            window::run_replay(dir, scene, replay, trust)
         });
     }
     match options.frames {
-        Some(frames) => report(xgc_player::run_cooked_scene(dir, frames, scene)),
-        None => match window::run_scene(dir, scene) {
+        Some(frames) => report(xgc_player::run_headless(dir, frames, scene, trust)),
+        None => match window::run_scene(dir, scene, trust) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => error_exit(&format!("播放器窗口失败：{err}"), 1),
         },

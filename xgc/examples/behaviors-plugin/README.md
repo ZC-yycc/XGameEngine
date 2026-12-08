@@ -1,6 +1,6 @@
 # BehaviorsDemo 原生插件样例
 
-这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。普通项目、编辑器和游戏包尚未提供 DLL 装载入口。
+这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。带同一份声明的 Windows 原生项目可在[播放器显式授权](../../CUTOVER.md#原生项目播放器的显式授权)后运行。编辑器 Play 和游戏包尚未提供 DLL 装载入口。
 
 [作者描述](plugin.json)是组件 ID、字段顺序、默认值和钩子访问声明的唯一来源。[构建脚本](build.rs)用共用描述解析器和 SHA-256 生成 DLL 内的回调号、字段槽、钩子掩码和描述摘要。宿主用同一份原始字节注册项目组件，读取 World 列，验证 ABI 输出再提交变换。摘要只复核文件身份，不能为未知 DLL 授权。
 

@@ -3388,6 +3388,7 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "png 0.17.16",
+ "serde_json",
  "xgc-asset",
  "xgc-host",
  "xgc-render",

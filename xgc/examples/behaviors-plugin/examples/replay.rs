@@ -457,6 +457,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             library: Path::new(dll),
             library_sha256: digest,
             metadata: &bytes,
+            verified_library: None,
         }])?
     };
     let samples: Samples = serde_json::from_str(include_str!("../fixtures/old-checkpoints.json"))?;

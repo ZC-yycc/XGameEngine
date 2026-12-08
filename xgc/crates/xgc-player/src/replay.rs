@@ -9,7 +9,9 @@ use xgc_host::{window::WindowInput, ScriptedRunner};
 use xgc_render::GpuContext;
 use xgc_world::{Name, UiElement};
 
-use crate::{load_scene, run_headless_steps, view::SceneView, PlayerStats};
+use crate::{
+    load_scene, run_headless_steps, view::SceneView, NativePluginTrust, PlayerStats, PlayingScene,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Edge {
@@ -211,10 +213,14 @@ pub fn run_headless(
     path: &Path,
     scene: Option<&str>,
     mut replay: Replay,
+    trust: NativePluginTrust<'_>,
 ) -> Result<PlayerStats, String> {
     let loaded = load_scene(path, scene)?;
-    let map = loaded.source.input_map()?;
-    let (runner, meshes) = loaded.runner()?;
+    let PlayingScene {
+        runner,
+        meshes,
+        input: map,
+    } = loaded.runner(trust, true)?;
     let mut view = if replay.has_captures() {
         let context =
             GpuContext::headless().map_err(|err| format!("无头 GPU 初始化失败：{err}"))?;

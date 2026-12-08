@@ -12,7 +12,9 @@ use xgc_host::{FixedStepClock, ScriptedRunner, WindowAudio};
 use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
 
-use crate::{player_stats, replay::Replay, view::SceneView, PlayerStats};
+use crate::{
+    player_stats, replay::Replay, view::SceneView, NativePluginTrust, PlayerStats, PlayingScene,
+};
 
 #[cfg(test)]
 mod playable_input;
@@ -50,7 +52,7 @@ struct PlayerApp {
 }
 
 impl PlayerApp {
-    fn new(path: &Path, scene: Option<&str>) -> Self {
+    fn new(path: &Path, scene: Option<&str>, trust: NativePluginTrust<'_>) -> Self {
         let mut app = Self {
             dir: path.to_path_buf(),
             runner: None,
@@ -68,16 +70,24 @@ impl PlayerApp {
             frames: 0,
             replay: None,
         };
-        if let Err(err) = app.load(path, scene) {
+        if let Err(err) = app.load(path, scene, trust) {
             app.error = Some(err);
         }
         app
     }
 
-    fn load(&mut self, path: &Path, scene: Option<&str>) -> Result<(), String> {
+    fn load(
+        &mut self,
+        path: &Path,
+        scene: Option<&str>,
+        trust: NativePluginTrust<'_>,
+    ) -> Result<(), String> {
         let loaded = crate::load_scene(path, scene)?;
-        let input = loaded.source.input_map()?;
-        let (runner, meshes) = loaded.runner()?;
+        let PlayingScene {
+            runner,
+            meshes,
+            input,
+        } = loaded.runner(trust, true)?;
         self.dir = loaded.source.root().to_path_buf();
         self.render_settings = loaded.source.render_settings();
         self.input_map = input;
@@ -295,16 +305,17 @@ impl eframe::App for PlayerApp {
     }
 }
 
-pub fn run(dir: &Path) -> eframe::Result {
-    run_scene(dir, None)
-}
-
 /// 打开窗口并加载指定场景；`None` 走项目入口。
-pub fn run_scene(dir: &Path, scene: Option<&str>) -> eframe::Result {
-    run_window(dir, scene, None)
+pub fn run_scene(dir: &Path, scene: Option<&str>, trust: NativePluginTrust<'_>) -> eframe::Result {
+    run_window(dir, scene, trust, None)
 }
 
-pub fn run_replay(dir: &Path, scene: Option<&str>, state: Replay) -> Result<PlayerStats, String> {
+pub fn run_replay(
+    dir: &Path,
+    scene: Option<&str>,
+    state: Replay,
+    trust: NativePluginTrust<'_>,
+) -> Result<PlayerStats, String> {
     let result = ReplayResult::default();
     let replay = WindowReplay {
         state,
@@ -312,12 +323,17 @@ pub fn run_replay(dir: &Path, scene: Option<&str>, state: Replay) -> Result<Play
         started: Instant::now(),
         renders: 0,
     };
-    run_window(dir, scene, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
+    run_window(dir, scene, trust, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
     let replay_result = result.borrow_mut().take();
     replay_result.ok_or_else(|| "窗口在回放结束前关闭".to_string())?
 }
 
-fn run_window(dir: &Path, scene: Option<&str>, replay: Option<WindowReplay>) -> eframe::Result {
+fn run_window(
+    dir: &Path,
+    scene: Option<&str>,
+    trust: NativePluginTrust<'_>,
+    replay: Option<WindowReplay>,
+) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
         ..Default::default()
@@ -328,7 +344,7 @@ fn run_window(dir: &Path, scene: Option<&str>, replay: Option<WindowReplay>) -> 
         "XGC Player",
         options,
         Box::new(move |_cc| {
-            let mut app = PlayerApp::new(&dir, scene.as_deref());
+            let mut app = PlayerApp::new(&dir, scene.as_deref(), trust);
             app.replay = replay;
             Ok(Box::new(app))
         }),
@@ -402,7 +418,7 @@ mod tests {
         };
         let render_settings = (manifest.render, manifest.quality);
         let play_one_frame = |path: &Path| {
-            let mut app = PlayerApp::new(path, None);
+            let mut app = PlayerApp::new(path, None, NativePluginTrust::default());
             assert!(app.error.is_none(), "{:?}", app.error);
             assert_eq!(app.render_settings, render_settings);
             let ctx = egui::Context::default();
@@ -465,7 +481,7 @@ mod tests {
 
         std::fs::copy(root.join("Config/controls.ron"), root.join("input.ron")).unwrap();
         std::fs::remove_file(root.join("Config/controls.ron")).unwrap();
-        let missing = PlayerApp::new(&root, None);
+        let missing = PlayerApp::new(&root, None, NativePluginTrust::default());
         assert!(missing.error.as_deref().unwrap().contains("项目输入映射"));
         assert!(missing.runner.is_none());
 

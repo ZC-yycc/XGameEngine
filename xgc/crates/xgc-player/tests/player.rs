@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use xgc_asset::{CookRuntime, PackTarget};
+use xgc_player::{run_headless, NativePluginTrust};
 use xgc_world::{Script, Transform, World};
 
 fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
@@ -54,7 +55,25 @@ fn runs_cooked_world_and_scripts() {
     ));
     let id = world.entity(key).unwrap();
     let cooked = package(&dir, &world, &["move.lua", "finish.lua"]);
-    let stats = xgc_player::run_cooked(&cooked, 3).unwrap();
+    let stats = run_headless(&cooked, 3, None, NativePluginTrust::default()).unwrap();
+    // 授权只面向明确声明插件的原生项目，不能在包入口被静默接受。
+    let grant = format!("{}:{}", "0".repeat(64), "1".repeat(64));
+    for (value, status, message) in [
+        (grant.as_str(), 1, "cooked 目录不接受"),
+        ("*", 2, "64 位小写十六进制"),
+    ] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_xgc-player"))
+            .arg(&cooked)
+            .args(["3", "--trust-native-plugin", value])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(status), "{stderr}");
+        assert!(
+            output.stdout.is_empty() && stderr.contains(message),
+            "{stderr}"
+        );
+    }
     assert_eq!(stats.frames, 3);
     assert_eq!(stats.entities, 1);
     assert_eq!(stats.scripts, 2);
@@ -89,7 +108,7 @@ fn headless_player_reports_the_frame_and_script_error() {
         paths: vec!["broken.lua".into()],
     },));
     let cooked = package(&dir, &world, &["broken.lua"]);
-    let result = xgc_player::run_cooked(&cooked, 3);
+    let result = run_headless(&cooked, 3, None, NativePluginTrust::default());
     std::fs::remove_dir_all(&dir).unwrap();
     let error = result.expect_err("脚本帧失败时应拒绝报告成功");
     for text in ["第 1 帧", "broken.lua", "fixture failure"] {
@@ -135,7 +154,7 @@ fn player_applies_root_motion_in_the_same_order_as_the_cli() {
         },
     ));
     let cooked = package(&dir, &world, &["Fox.gltf"]);
-    let stats = xgc_player::run_cooked(&cooked, 10).unwrap();
+    let stats = run_headless(&cooked, 10, None, NativePluginTrust::default()).unwrap();
 
     // 同一份世界用「显式建表 + 每帧 apply_root_motion」跑同样帧数，应当逐位同哈希。
     let mut expected = World::new();
@@ -227,24 +246,24 @@ fn selects_a_named_scene_from_the_project_manifest() {
     )
     .unwrap();
 
-    let stats = xgc_player::run_cooked(&dir, 3).unwrap();
+    let trust = NativePluginTrust::default();
+    let stats = run_headless(&dir, 3, None, trust).unwrap();
     assert_eq!(stats.frames, 3);
     assert_eq!(stats.entities, 1);
     assert_eq!(stats.scripts, 1);
 
-    let selected =
-        xgc_player::run_cooked_scene(&dir, 3, Some("extra")).expect("按文件名主干选场景");
+    let selected = run_headless(&dir, 3, Some("extra"), trust).expect("按文件名主干选场景");
     assert_eq!(selected.entities, 2);
     assert_eq!(selected.scripts, 0);
 
-    let exact = xgc_player::run_cooked_scene(&dir, 3, Some("scenes/extra.json")).unwrap();
+    let exact = run_headless(&dir, 3, Some("scenes/extra.json"), trust).unwrap();
     assert_eq!(exact.entities, 2);
-    let logical = xgc_player::run_cooked_scene(&dir, 3, Some(r" Scenes\Extra.ron ")).unwrap();
+    let logical = run_headless(&dir, 3, Some(r" Scenes\Extra.ron "), trust).unwrap();
     assert_eq!(logical, exact);
-    let from_manifest = xgc_player::run_cooked(&dir.join("project.xgc"), 3).unwrap();
+    let from_manifest = run_headless(&dir.join("project.xgc"), 3, None, trust).unwrap();
     assert_eq!(from_manifest, stats, "脚本和资源应从项目根加载");
 
-    let missing = xgc_player::run_cooked_scene(&dir, 3, Some("nope")).unwrap_err();
+    let missing = run_headless(&dir, 3, Some("nope"), trust).unwrap_err();
     assert!(missing.contains("没有场景"), "{missing}");
 
     let cooked = std::env::temp_dir().join(format!(
@@ -257,7 +276,7 @@ fn selects_a_named_scene_from_the_project_manifest() {
     ));
     std::fs::create_dir_all(&cooked).unwrap();
     xgc_store::save_world(&cooked.join("world.json"), &world.world_data()).unwrap();
-    let cooked_scene = xgc_player::run_cooked_scene(&cooked, 1, Some("extra")).unwrap_err();
+    let cooked_scene = run_headless(&cooked, 1, Some("extra"), trust).unwrap_err();
     assert!(
         cooked_scene.contains("缺少 cooked 游戏包清单"),
         "{cooked_scene}"

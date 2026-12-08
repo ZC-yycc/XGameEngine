@@ -1,8 +1,10 @@
 //! 插件目录只消费已验证的字节。校验不是授权，也不需要 OS 装载原生库。
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +23,79 @@ pub struct NativePluginDeclaration {
     pub library: String,
     pub metadata_sha256: String,
     pub library_sha256: String,
+}
+
+/// 调用方显式提交的单组授权。文本格式为 `DLL_SHA256:METADATA_SHA256`，
+/// 两个摘要各为 64 位小写十六进制，不接受额外字符。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NativePluginGrant {
+    library_sha256: [u8; 32],
+    metadata_sha256: [u8; 32],
+}
+
+impl FromStr for NativePluginGrant {
+    type Err = StoreError;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let malformed = || {
+            StoreError::Format(
+                "原生插件授权必须为 DLL_SHA256:METADATA_SHA256（各 64 位小写十六进制）".into(),
+            )
+        };
+        let (library, metadata) = text.split_once(':').ok_or_else(malformed)?;
+        Ok(Self {
+            library_sha256: decode_sha256(library).ok_or_else(malformed)?,
+            metadata_sha256: decode_sha256(metadata).ok_or_else(malformed)?,
+        })
+    }
+}
+
+/// 通过文件校验的交接对象，不会装载 DLL。宿主应持有整批对象直到装载返回，
+/// 否则两个只读共享句柄随对象析构，便不能继续保护校验过的文件字节。
+pub struct VerifiedNativePlugin {
+    metadata: OpenedPluginFile,
+    metadata_bytes: Vec<u8>,
+    library: OpenedPluginFile,
+    library_sha256: [u8; 32],
+}
+
+impl VerifiedNativePlugin {
+    /// 来自已校验 DLL 句柄的最终路径，不是清单中的拼接路径。
+    pub fn library_path(&self) -> &Path {
+        &self.library.path
+    }
+
+    pub fn library_sha256(&self) -> [u8; 32] {
+        self.library_sha256
+    }
+
+    pub fn library_file(&self) -> &File {
+        &self.library.file
+    }
+
+    /// ABI 握手校验原始字节，不能用重新序列化的描述替代。
+    pub fn metadata_bytes(&self) -> &[u8] {
+        &self.metadata_bytes
+    }
+
+    fn into_file_locks(self) -> [File; 2] {
+        [self.metadata.file, self.library.file]
+    }
+}
+
+impl fmt::Debug for VerifiedNativePlugin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VerifiedNativePlugin")
+            .field("library_path", &self.library_path())
+            .finish_non_exhaustive()
+    }
+}
+
+struct OpenedPluginFile {
+    file: File,
+    path: PathBuf,
+    #[cfg(windows)]
+    identity: xgc_base::FileIdentity,
 }
 
 #[derive(Clone, Copy)]
@@ -53,23 +128,8 @@ impl PluginFile<'_> {
     }
 
     fn digest(self) -> Result<[u8; 32]> {
-        fn nibble(byte: u8) -> Option<u8> {
-            match byte {
-                b'0'..=b'9' => Some(byte - b'0'),
-                b'a'..=b'f' => Some(byte - b'a' + 10),
-                _ => None,
-            }
-        }
-        let error = || self.invalid("_sha256", "SHA-256 必须是 64 位小写十六进制");
-        let bytes = self.sha256.as_bytes();
-        let mut digest = [0; 32];
-        if bytes.len() != digest.len() * 2 {
-            return Err(error());
-        }
-        for (byte, &[hi, lo]) in digest.iter_mut().zip(bytes.as_chunks::<2>().0) {
-            *byte = (nibble(hi).ok_or_else(error)? << 4) | nibble(lo).ok_or_else(error)?;
-        }
-        Ok(digest)
+        decode_sha256(self.sha256)
+            .ok_or_else(|| self.invalid("_sha256", "SHA-256 必须是 64 位小写十六进制"))
     }
 
     fn invalid(self, suffix: &str, reason: &str) -> StoreError {
@@ -77,6 +137,66 @@ impl PluginFile<'_> {
             "native_plugins.{}{suffix}（{}）：{reason}",
             self.field, self.path
         ))
+    }
+}
+
+fn decode_sha256(text: &str) -> Option<[u8; 32]> {
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            _ => None,
+        }
+    }
+    let bytes = text.as_bytes();
+    let mut digest = [0; 32];
+    if bytes.len() != digest.len() * 2 {
+        return None;
+    }
+    for (byte, &[hi, lo]) in digest.iter_mut().zip(bytes.as_chunks::<2>().0) {
+        *byte = (nibble(hi)? << 4) | nibble(lo)?;
+    }
+    Some(digest)
+}
+
+fn check_grants(
+    declarations: &[NativePluginDeclaration],
+    grants: &[NativePluginGrant],
+) -> Result<()> {
+    let mut remaining = BTreeSet::new();
+    for &grant in grants {
+        if !remaining.insert(grant) {
+            return Err(StoreError::Format("native_plugins 授权重复".into()));
+        }
+    }
+    let mut missing = Vec::new();
+    for declaration in declarations {
+        let [metadata, library] = declaration.files();
+        // 按摘要对匹配，逐项消费；拆开的 DLL 或描述摘要不能互相搭配。
+        if !remaining.remove(&NativePluginGrant {
+            library_sha256: library.digest()?,
+            metadata_sha256: metadata.digest()?,
+        }) {
+            missing.push(library.path);
+        }
+    }
+    let mut problems = Vec::new();
+    if !missing.is_empty() {
+        problems.push(format!("缺少授权（{}）", missing.join("、")));
+    }
+    if !remaining.is_empty() {
+        problems.push(format!(
+            "多余授权（{} 项摘要对不对应声明）",
+            remaining.len()
+        ));
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(StoreError::Format(format!(
+            "native_plugins：{}",
+            problems.join("，")
+        )))
     }
 }
 
@@ -104,18 +224,18 @@ pub(super) fn validate_declarations(manifest: &ProjectManifest) -> Result<()> {
 pub(super) fn load_components(
     root: &Path,
     manifest: &ProjectManifest,
-) -> Result<(Option<ProjectComponents>, Vec<File>)> {
+) -> Result<(Option<ProjectComponents>, Vec<[File; 2]>)> {
     if manifest.native_plugins.is_empty() {
         return Ok((None, Vec::new()));
     }
     let mut descriptions = Vec::with_capacity(manifest.native_plugins.len());
-    let files = verify_files(root, manifest, |path, bytes| {
-        let description =
-            xgc_base::plugin_metadata::parse_plugin_metadata(bytes).map_err(|err| {
+    let files = verify_files(root, manifest, |path, plugin| {
+        let description = xgc_base::plugin_metadata::parse_plugin_metadata(plugin.metadata_bytes())
+            .map_err(|err| {
                 StoreError::Format(format!("native_plugins.metadata（{path}）：{err}"))
             })?;
         descriptions.push(description);
-        Ok(())
+        Ok(plugin.into_file_locks())
     })?;
     let components = ProjectComponents::from_plugin_metadata(&descriptions)
         .map_err(|err| StoreError::Format(format!("native_plugins：{err}")))?;
@@ -126,10 +246,22 @@ pub(super) struct CheckedProject {
     pub(super) manifest: ProjectManifest,
     pub(super) bytes: Vec<u8>,
     // 写边界保留同一批只读句柄，避免在检查与提交之间修改插件文件。
-    _plugin_files: Vec<File>,
+    _plugin_files: Vec<[File; 2]>,
 }
 
 impl ProjectSession {
+    /// 要求调用方的授权与已打开会话的声明恰好匹配，再复核磁盘声明和文件。
+    /// 返回值按清单顺序，且只读不装载，因此项目声明本身不能启用原生行为。
+    pub fn verified_native_plugins(
+        &self,
+        grants: &[NativePluginGrant],
+    ) -> Result<Vec<VerifiedNativePlugin>> {
+        let expected = &self.manifest.native_plugins;
+        check_grants(expected, grants)?;
+        let (path, manifest, _) = read_current_manifest(&self.manifest_path, Some(expected))?;
+        verify_files(project_parent(&path), &manifest, |_, plugin| Ok(plugin))
+    }
+
     pub fn project_components(&self) -> &ProjectComponents {
         static BUILTINS: OnceLock<ProjectComponents> = OnceLock::new();
         self.components.as_deref().unwrap_or_else(|| {
@@ -161,18 +293,11 @@ pub(super) fn read_current_project(
     path: &Path,
     expected: Option<&[NativePluginDeclaration]>,
 ) -> Result<CheckedProject> {
-    let path = checked_manifest_path(path, project_parent(path))?;
-    let bytes = fs::read(&path)?;
-    let manifest = decode_manifest(&bytes)?;
+    let (path, manifest, bytes) = read_current_manifest(path, expected)?;
     let root = project_parent(&path);
-    let plugin_files = if let Some(expected) = expected {
-        if expected != manifest.native_plugins.as_slice() {
-            return Err(StoreError::Format(
-                "native_plugins 声明已变；请重新打开项目".into(),
-            ));
-        }
+    let plugin_files = if expected.is_some() {
         // 相同声明还要再次核对原始字节。不重建已经打开的组件目录。
-        verify_files(root, &manifest, |_, _| Ok(()))?
+        verify_files(root, &manifest, |_, plugin| Ok(plugin.into_file_locks()))?
     } else {
         // 无会话的写入口需要验证整个目录，同样把句柄保留到提交结束。
         load_components(root, &manifest)?.1
@@ -184,12 +309,27 @@ pub(super) fn read_current_project(
     })
 }
 
+fn read_current_manifest(
+    path: &Path,
+    expected: Option<&[NativePluginDeclaration]>,
+) -> Result<(PathBuf, ProjectManifest, Vec<u8>)> {
+    let path = checked_manifest_path(path, project_parent(path))?;
+    let bytes = fs::read(&path)?;
+    let manifest = decode_manifest(&bytes)?;
+    if expected.is_some_and(|expected| expected != manifest.native_plugins.as_slice()) {
+        return Err(StoreError::Format(
+            "native_plugins 声明已变；请重新打开项目".into(),
+        ));
+    }
+    Ok((path, manifest, bytes))
+}
+
 #[cfg(not(windows))]
-fn verify_files(
+fn verify_files<T>(
     _root: &Path,
     manifest: &ProjectManifest,
-    _consume: impl FnMut(&str, &[u8]) -> Result<()>,
-) -> Result<Vec<File>> {
+    _collect: impl FnMut(&str, VerifiedNativePlugin) -> Result<T>,
+) -> Result<Vec<T>> {
     if manifest.native_plugins.is_empty() {
         Ok(Vec::new())
     } else {
@@ -200,31 +340,31 @@ fn verify_files(
 }
 
 #[cfg(windows)]
-fn verify_files(
+fn verify_files<T>(
     root: &Path,
     manifest: &ProjectManifest,
-    mut consume: impl FnMut(&str, &[u8]) -> Result<()>,
-) -> Result<Vec<File>> {
+    mut collect: impl FnMut(&str, VerifiedNativePlugin) -> Result<T>,
+) -> Result<Vec<T>> {
     use std::io::Read;
 
     use xgc_base::plugin_metadata::MAX_PLUGIN_METADATA_BYTES;
     use xgc_base::{sha256, sha256_reader};
 
     let mut identities = BTreeSet::new();
-    let mut files = Vec::new();
+    let mut plugins = Vec::with_capacity(manifest.native_plugins.len());
     for declaration in &manifest.native_plugins {
         let [metadata, library] = declaration.files();
         let mut open = |artifact: PluginFile<'_>| {
-            let (file, identity) = artifact.open(root, manifest)?;
-            if !identities.insert(identity) {
+            let opened = artifact.open(root, manifest)?;
+            if !identities.insert(opened.identity) {
                 return Err(artifact.invalid("", "路径重复或指向同一文件"));
             }
-            Ok(file)
+            Ok(opened)
         };
         let mut meta_file = open(metadata)?;
         let mut lib_file = open(library)?;
         let mut bytes = Vec::new();
-        (&mut meta_file)
+        (&mut meta_file.file)
             .take((MAX_PLUGIN_METADATA_BYTES + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|err| metadata.io_error(err))?;
@@ -232,11 +372,18 @@ fn verify_files(
             return Err(metadata.invalid("", "插件描述文件超出 64 KiB"));
         }
         metadata.check_digest(sha256(&bytes))?;
-        library.check_digest(sha256_reader(&mut lib_file))?;
-        consume(metadata.path, &bytes)?;
-        files.extend([meta_file, lib_file]);
+        let library_sha256 = library.check_digest(sha256_reader(&mut lib_file.file))?;
+        plugins.push(collect(
+            metadata.path,
+            VerifiedNativePlugin {
+                metadata: meta_file,
+                metadata_bytes: bytes,
+                library: lib_file,
+                library_sha256,
+            },
+        )?);
     }
-    Ok(files)
+    Ok(plugins)
 }
 
 #[cfg(windows)]
@@ -248,18 +395,15 @@ impl PluginFile<'_> {
         ))
     }
 
-    fn check_digest(self, actual: std::io::Result<[u8; 32]>) -> Result<()> {
-        if actual.map_err(|error| self.io_error(error))? != self.digest()? {
+    fn check_digest(self, actual: std::io::Result<[u8; 32]>) -> Result<[u8; 32]> {
+        let actual = actual.map_err(|error| self.io_error(error))?;
+        if actual != self.digest()? {
             return Err(self.invalid("_sha256", "文件 SHA-256 与声明不一致"));
         }
-        Ok(())
+        Ok(actual)
     }
 
-    fn open(
-        self,
-        root: &Path,
-        manifest: &ProjectManifest,
-    ) -> Result<(File, xgc_base::FileIdentity)> {
+    fn open(self, root: &Path, manifest: &ProjectManifest) -> Result<OpenedPluginFile> {
         let relative = self.normalized(manifest)?;
         let path = root
             .join(relative)
@@ -279,6 +423,10 @@ impl PluginFile<'_> {
         {
             return Err(not_in_project());
         }
-        Ok((file, identity))
+        Ok(OpenedPluginFile {
+            file,
+            path: opened,
+            identity,
+        })
     }
 }

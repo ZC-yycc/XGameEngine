@@ -6,7 +6,7 @@ mod tests;
 #[cfg(windows)]
 mod windows;
 
-use std::{collections::BTreeMap, path::Path, rc::Rc};
+use std::{collections::BTreeMap, fs::File, path::Path, rc::Rc};
 
 use xgc_base::plugin_abi::BehaviorFn;
 use xgc_base::plugin_metadata::{BehaviorComponent, Hook};
@@ -48,6 +48,9 @@ pub struct PluginInput<'a> {
     pub library: &'a Path,
     pub library_sha256: [u8; 32],
     pub metadata: &'a [u8],
+    /// 项目交接应传 Store 验证过的句柄和它的最终路径，便于复核同一文件。
+    /// `None` 仅用于调用方直接选择可信 DLL 路径的独立装载。
+    pub verified_library: Option<&'a File>,
 }
 
 /// 宿主日志不进入世界字段或确定性哈希。
@@ -68,11 +71,12 @@ impl NativePlugins {
         &self.components
     }
 
-    /// DLL 尚未显式接入项目目录。此入口只供已选定并授权原生代码的宿主使用。
+    /// 只供已选定并授权原生代码的宿主使用。整批文件和组件目录预检通过后才装载 DLL。
     ///
     /// # Safety
-    /// 调用者须信任这里的原生库、其初始化和依赖代码，以及由它返回的 ABI 函数；
-    /// 摘要只校验文件身份，不能把未授权的代码变成可信代码。路径也应由该调用者控制。
+    /// 调用者须信任这里的原生库、其初始化和依赖代码，以及由它返回的 ABI 函数。
+    /// 文件句柄和摘要只用于验证交接，不能替代授权。Windows 仍按路径装载，
+    /// 调用者必须控制该路径的命名空间并信任运行环境。
     #[allow(unsafe_code)]
     pub unsafe fn load_trusted(inputs: &[PluginInput<'_>]) -> Result<Self, String> {
         #[cfg(windows)]

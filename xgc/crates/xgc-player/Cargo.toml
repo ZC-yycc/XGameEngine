@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "XGC 独立播放器：从 cooked 目录加载世界并驱动脚本"
+description = "XGC 独立播放器：运行原生项目或 cooked 游戏包"
 
 [dependencies]
 xgc-asset = { path = "../xgc-asset" }
@@ -15,3 +15,6 @@ xgc-world = { path = "../xgc-world" }
 xgc-render = { path = "../xgc-render" }
 eframe = { version = "0.30", default-features = false, features = ["wgpu", "default_fonts"] }
 png = "0.17"
+
+[dev-dependencies]
+serde_json = "1"

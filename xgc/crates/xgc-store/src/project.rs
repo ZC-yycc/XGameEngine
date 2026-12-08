@@ -26,7 +26,7 @@ use crate::{
 use xgc_world::{ProjectComponents, WorldData};
 
 mod native_plugins;
-pub use native_plugins::NativePluginDeclaration;
+pub use native_plugins::{NativePluginDeclaration, NativePluginGrant, VerifiedNativePlugin};
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};

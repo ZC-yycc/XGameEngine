@@ -6,8 +6,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use xgc_base::EntityId;
 use xgc_store::{
-    load_project, save_project, save_world, NativePluginDeclaration, ProjectContent,
-    ProjectManifest, ProjectSession, SceneCatalog, StoreError, PROJECT_FORMAT_VERSION,
+    load_project, save_project, save_world, NativePluginDeclaration, NativePluginGrant,
+    ProjectContent, ProjectManifest, ProjectSession, SceneCatalog, StoreError,
+    PROJECT_FORMAT_VERSION,
 };
 use xgc_world::World;
 
@@ -183,6 +184,46 @@ fn manifest_rejects_noncanonical_digests_and_unsafe_or_duplicate_paths() {
     assert_format(manifest.validate().unwrap_err(), "路径重复");
 }
 
+#[test]
+fn grants_parse_only_two_exact_lowercase_sha256_digests() {
+    let library = "a".repeat(64);
+    let metadata = "b".repeat(64);
+    let token = format!("{library}:{metadata}");
+    let grant: NativePluginGrant = token.parse().unwrap();
+    assert_ne!(grant, format!("{metadata}:{library}").parse().unwrap());
+    for bad in [
+        library.clone(),
+        format!("{library}{metadata}"),
+        format!("{library}::{metadata}"),
+        format!("{}:{metadata}", &library[..63]),
+        format!("{library}:{}", metadata.to_uppercase()),
+        format!("{}:{metadata}", library.to_uppercase()),
+        format!("{library}:{}", "é".repeat(32)),
+        format!(" {token}"),
+        format!("{token}\n"),
+    ] {
+        assert!(bad.parse::<NativePluginGrant>().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn an_empty_project_accepts_no_grants() {
+    let fixture = Fixture::new();
+    fixture.save();
+    let lock = fixture.dir.join(".xgc-project.lock");
+    fs::remove_file(&lock).unwrap();
+    let session = fixture.open();
+    assert!(session.verified_native_plugins(&[]).unwrap().is_empty());
+    let grant = format!("{}:{}", "0".repeat(64), "1".repeat(64))
+        .parse()
+        .unwrap();
+    assert_format(
+        session.verified_native_plugins(&[grant]).unwrap_err(),
+        "多余授权",
+    );
+    assert!(!lock.exists());
+}
+
 #[cfg(not(windows))]
 #[test]
 fn unsupported_platform_refuses_declared_dlls_before_any_file_reads() {
@@ -208,6 +249,7 @@ fn session_without_plugins_rejects_new_declaration_before_writing() {
     let lock = fixture.dir.join(".xgc-project.lock");
     fs::remove_file(&lock).unwrap();
     let changed = "native_plugins 声明已变";
+    assert_format(session.verified_native_plugins(&[]).unwrap_err(), changed);
     assert_format(
         session.ensure_native_plugins_unchanged().unwrap_err(),
         changed,
@@ -313,6 +355,76 @@ mod windows {
         assert!(!lock.exists());
     }
 
+    fn grant_for(declaration: &NativePluginDeclaration) -> NativePluginGrant {
+        format!(
+            "{}:{}",
+            declaration.library_sha256, declaration.metadata_sha256
+        )
+        .parse()
+        .unwrap()
+    }
+
+    #[test]
+    fn grants_match_the_exact_pairs_and_hold_original_files_until_dropped() {
+        let mut fixture = Fixture::new();
+        install(&mut fixture, "one", "one", ID, NAME);
+        install(&mut fixture, "two", "two", ID + 1, "fixture.two");
+        let metadata = fixture
+            .dir
+            .join(&fixture.manifest.native_plugins[0].metadata);
+        let mut raw_metadata = fs::read(&metadata).unwrap();
+        raw_metadata.extend_from_slice(b"\r\n ");
+        fs::write(&metadata, &raw_metadata).unwrap();
+        fixture.manifest.native_plugins[0].metadata_sha256 = hex(&raw_metadata);
+        fixture.save();
+        let session = fixture.open();
+        let one = &fixture.manifest.native_plugins[0];
+        let two = &fixture.manifest.native_plugins[1];
+        let first = grant_for(one);
+        let second = grant_for(two);
+        let unknown = "0".repeat(64);
+        let wrong_library = format!("{unknown}:{}", one.metadata_sha256)
+            .parse()
+            .unwrap();
+        let wrong_metadata = format!("{}:{unknown}", one.library_sha256).parse().unwrap();
+        for (grants, message) in [
+            (vec![], "缺少授权"),
+            (vec![first], "缺少授权"),
+            (vec![first, second, first], "重复"),
+            (vec![first, second, wrong_library], "多余授权"),
+            (vec![wrong_library, second], "缺少授权"),
+            (vec![wrong_metadata, second], "缺少授权"),
+        ] {
+            assert_format(
+                session.verified_native_plugins(&grants).unwrap_err(),
+                message,
+            );
+        }
+
+        // 授权集合无序，交接顺序仍按声明；描述不能解析后重新序列化。
+        let verified = session.verified_native_plugins(&[second, first]).unwrap();
+        assert_eq!(verified.len(), 2);
+        let library = fixture.dir.join(&one.library);
+        let opened_path = xgc_base::opened_file_location(verified[0].library_file())
+            .unwrap()
+            .0;
+        assert_eq!(verified[0].library_path(), opened_path.as_path());
+        assert_eq!(verified[0].library_path(), library.canonicalize().unwrap());
+        assert_eq!(verified[0].library_sha256(), xgc_base::sha256(DLL).unwrap());
+        assert_eq!(verified[0].metadata_bytes(), raw_metadata);
+        assert_eq!(
+            verified[1].library_path(),
+            fixture.dir.join(&two.library).canonicalize().unwrap()
+        );
+        for path in [&metadata, &library] {
+            let err = fs::OpenOptions::new().write(true).open(path).unwrap_err();
+            assert_eq!(err.raw_os_error(), Some(32), "{}：{err}", path.display());
+        }
+        drop(verified);
+        fs::write(metadata, raw_metadata).unwrap();
+        fs::write(library, DLL).unwrap();
+    }
+
     #[test]
     fn duplicate_plugin_ids_and_component_names_or_ids_are_rejected() {
         for (plugin, id, name, error) in [
@@ -411,6 +523,7 @@ mod windows {
         let manifest_bytes = fs::read(&fixture.manifest_path).unwrap();
         let prefab_bytes = fs::read(&prefab).unwrap();
         let plugin = &fixture.manifest.native_plugins[0];
+        let grant = grant_for(plugin);
         for (relative, field) in [
             (&plugin.metadata, "native_plugins.metadata_sha256"),
             (&plugin.library, "native_plugins.library_sha256"),
@@ -418,6 +531,10 @@ mod windows {
             let path = fixture.dir.join(relative);
             let bytes = fs::read(&path).unwrap();
             fs::write(&path, b"externally changed").unwrap();
+            assert_format(
+                session.verified_native_plugins(&[grant]).unwrap_err(),
+                field,
+            );
             assert_format(
                 session.ensure_native_plugins_unchanged().unwrap_err(),
                 field,

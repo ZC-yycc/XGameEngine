@@ -10,7 +10,7 @@ use xgc_sim::{InputState, KeyCode};
 use xgc_world::{CharacterController, Name, Transform, Velocity};
 
 use super::PlayerApp;
-use crate::PlayerStats;
+use crate::{NativePluginTrust, PlayerStats, PlayingScene};
 
 const FRAMES: usize = 264;
 const HOLD_JUMP: usize = 84;
@@ -162,7 +162,7 @@ fn run_window(
     steps: &[Vec<InputState>],
     catch_up: bool,
 ) -> Run {
-    let mut app = PlayerApp::new(path, scene);
+    let mut app = PlayerApp::new(path, scene, NativePluginTrust::default());
     assert!(app.error.is_none(), "[BOOT] {label} {:?}", app.error);
     assert!(app.input_map.is_some(), "[BOOT] {label} 缺少清单输入");
     let dt = Duration::from_secs_f32(app.runner.as_ref().expect("runner").fixed_dt());
@@ -231,14 +231,10 @@ fn run_window(
 fn run_headless(path: &Path, scene: Option<&str>, label: &str, steps: &[Vec<InputState>]) -> Run {
     let loaded =
         crate::load_scene(path, scene).unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
-    let map = loaded
-        .source
-        .input_map()
-        .unwrap_or_else(|err| panic!("[BOOT] {label} {err}"))
-        .unwrap_or_else(|| panic!("[BOOT] {label} 缺少清单输入"));
-    let (runner, _) = loaded
-        .runner()
+    let PlayingScene { runner, input, .. } = loaded
+        .runner(NativePluginTrust::default(), true)
         .unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
+    let map = input.unwrap_or_else(|| panic!("[BOOT] {label} 缺少清单输入"));
     let mut samples = Vec::with_capacity(steps.len());
     let stats = crate::run_headless_steps(runner, steps.len() as u64, |runner, step| {
         // 同一步的按下和释放分别进入锁存器，末样本只决定按住态。

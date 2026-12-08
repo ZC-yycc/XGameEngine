@@ -419,11 +419,23 @@ Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。�
 
 ### 项目组件编辑与无头对表
 
-编辑器和 Agent 登记场景从同一项目组件目录构造编辑世界。Inspector 的字段、默认值、范围及步长与 MCP `engine_describe`、查询和命令计划同源。切换登记场景、撤销、预制体操作及快照恢复沿用同一组工厂。MCP 恢复快照后仍会解绑磁盘登记场景，避免把来源不明的快照写回原项目。重新装入无插件的内建场景后恢复内建目录。编辑入口不装载 DLL，文件摘要通过也不授予执行权限。Editor Play、Agent 预览和重放、播放器与 `cook`／`pack` 的执行限制保持不变。[编辑器](crates/xgc-editor/tests/project_components.rs) · [MCP](crates/xgc-agent/tests/mcp_project_components.rs) · [Inspector 与 MCP 对表](crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)
+编辑器和 Agent 登记场景从同一项目组件目录构造编辑世界。Inspector 的字段、默认值、范围及步长与 MCP `engine_describe`、查询和命令计划同源。切换登记场景、撤销、预制体操作及快照恢复沿用同一组工厂。MCP 恢复快照后仍会解绑磁盘登记场景，避免把来源不明的快照写回原项目。重新装入无插件的内建场景后恢复内建目录。编辑入口不装载 DLL，文件摘要通过也不授予执行权限。Editor Play、Agent 预览和重放与 `cook`／`pack` 仍不执行项目插件。播放器执行须[显式授权](#原生项目播放器的显式授权)。[编辑器](crates/xgc-editor/tests/project_components.rs) · [MCP](crates/xgc-agent/tests/mcp_project_components.rs) · [Inspector 与 MCP 对表](crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)
 
 复用上节的实际 XGame 验收副本，以真实 MSVC DLL 和同一份描述开启两个独立编辑进程。egui Inspector 从 75 拖动到 135°/s，并验证撤销、重做和保存；stdio MCP 用查询、计划与提交完成同一改动。两侧目录均含 33 个类型，世界从 `0a705e8fb1a09fc6` 变为 `af31be8fb1a09fc6`，实体 8 和项目 ID 水位 39 保持不变，保存的 13,153 字节逐字节相同。两份编辑输出通过 `check`，源副本 46 个内容文件不变。实际 Inspector 在 1280×720、1440×720、1920×720 三档均显示 `behaviors.spinner.speed = 135`。独立非 PE 夹具也完成编辑和保存，证明这些入口未装载 DLL。旧 `d1047f5` 的同一组编辑入口拒绝打开项目，变更插件声明后的草稿 Apply 也以修复前误写、修复后拒绝的回归覆盖。实测回执在验收机 `tmp/xgc-m6-editing-integrated/verified/actual/receipt.json`。
 
 Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。210 个测试目标中 1,056 项通过、22 项默认忽略，另执行实际项目 Inspector 和三档层级面板回归。两次内建 schema 导出与上轮逐字节相同，31 个类型、含尾换行 80,700 B。RTX 2060 同机复跑 showcase 的 151 个状态点和四张严格图全部通过。原生和整包远岸接力的无头入口各跑 37,255 个固定步，14 份回放文件分别与原参考逐字节相同。文档门禁 0 错误、0 警告；反兼容门禁总数仍为 481，超原基线 10 处，未改基线。集成日志在验收机 `tmp/xgc-m6-editing-integrated/verified/`。
+
+### 原生项目播放器的显式授权
+
+Windows 原生项目的四个播放器入口共用场景恢复和固定步构造。为每条插件声明传入一次 `--trust-native-plugin <DLL SHA-256>:<原始描述 SHA-256>`，两个摘要均为 64 位小写十六进制。启动者从可信构建收据提供摘要，项目文件不授予执行权限。授权须精确覆盖整个集合，顺序不限，缺失、额外、重复或不匹配都拒绝。播放器先恢复世界和检查输入映射，再交给既有 DLL 加载器。校验及装载期间保留两种实际打开的文件，Windows 装载前复核路径和文件身份。原生代码仍拥有进程权限，只授权自己信任的代码和路径。[授权与文件复核](crates/xgc-store/src/project/native_plugins.rs) · [共同启动路径](crates/xgc-player/src/lib.rs)
+
+不带帧数打开普通窗口。指定帧数可无头运行，`--replay` 及 `--capture` 与原有播放器相同。参数格式错误退出 2，无头或窗口回放的授权、装载或执行失败退出 1，普通窗口保留界面错误提示。cooked 目录不接受原生授权。Editor Play、Agent 预览及带项目的 CLI 运行、旧 `plugin.rust` 到活组件的自动迁移和带插件整包均未在本轮开放。世界与包版本不变。[玩家命令行](crates/xgc-player/src/main.rs)
+
+实际复用之前的 XGame 投影副本与同一 MSVC DLL。持久实体 8／9 的 Spinner 局部四元数和 Bobber 世界位置在第 1、30、60、90、120、150、300 步与旧端实测点完全相同。实际普通无头、无头回放与窗口回放的 300 步终态均为 4 实体、1 Lua 脚本、哈希 `24cbb54fb1a09fc6`。逐步状态与生产 runner 一致。两个回放的完整轨迹 SHA-256 `b584a226a0a49f418af11933476a080a3c591e08a657d44c7fc0131d7b0efc17`，七张 1280×720 PNG、HUD 文本和设备指纹逐字节相同（RTX 2060 / Vulkan / 610.88）。窗口回放记录 312 次渲染。普通窗口实开后由系统关闭，Bobber 的开始和销毁各一次，不比较普通窗口终态。该场景没有 HUD 或音源，PNG 确认画到了正在运动的几何。46 个源内容文件和原有空锁文件不变。[旧端数值参考](examples/behaviors-plugin/fixtures/old-checkpoints.json) · [生产 runner 对照](crates/xgc-player/src/native_evidence.rs)
+
+上一提交 `65bb537` 在同一副本上拒绝完整授权参数，现有播放器实跑 13 个拒绝探针，覆盖缺少、多余、重复、错配、描述改写、DLL 损坏、正确授权的非 PE 文件及未获授权的窗口回放。原生装载前先通过整批文件和授权检查，两条非 PE 声明中第二条未授权或文件被换时未尝试装载第一条。另跑三步切关，坏场景不销毁旧挂载，下一步成功重开后实体 9 只销毁一次，重入再次启动，世界摘要回到同场景第 1 步的 `b1219076b1a09fc6`。原始数值、截图和回执在验收机 `tmp/xgc-m6-player-next/runs/focus.9iya05/`。这不是旧工程自动映射或同旧端画面的正式 GPU 对比。
+
+Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过。210 个测试目标共 1,060 项通过、23 项默认忽略。另跑上述实际姿态用例、编辑器三档层级截图和独立 ABI Release 回放。两次内建 schema 导出和此前的 31 个类型逐字节相同（含尾换行 80,700 B）。showcase 151 个状态点与四张同机严格图通过。无插件的远岸接力重打整包后，原生与整包无头各跑 37,255 步，14 份参考文件逐字节不变。两份项目体检均为 0 问题。文档门禁零错误和警告。反兼容门禁仍为 481 处，因原有 10 处超原基线未通过，本轮未改基线。集成回执在验收机 `tmp/xgc-m6-player-next/runs/integrated.2xwn9j/`。
 
 ## 十分钟三关回放
 
