@@ -54,3 +54,25 @@ $package = 'tmp/xgc-behaviors-package'
 [旧引擎检查点](fixtures/old-checkpoints.json)来自使用同构建旧 DLL 的实际 `--headless --frames N --dump-scene`，输入入口来自旧项目的 `Scenes/components.ron`。回放比较固定步 1、30、60、90、120、150、300 的 Spinner 局部 YXZ 四元数（允许同姿态反号）和 Bobber 世界位置，两次比较全部 301 个世界摘要，并确认未启用原生行为时 Spinner 不转。
 
 扩展回放覆盖负转速与混合轴姿态、Bobber 保留世界 X/Z、增添无关组件不重启、同一事务拆除并重挂载后重取初始高度，以及宿主退出时只销毁一次。[Lua 夹具](fixtures/host-order.lua)验证同一帧的 `start`、`update` 和 `fixed_update` 先提交，再由真实 Bobber 在带旋转和非均匀缩放的两级父链上读写世界位置。项目装载授权、迁移映射和游戏包验收见[割接记录](../../CUTOVER.md)。
+
+## 同机画面对照
+
+从旧 XGame 副本取出 `Scenes/components.ron`、`Scripts/Components/Spinner.lua` 和其 `.meta`、`input.ron` 及 `project.ron`，保留相对路径。清单名称改为 `BehaviorsDemo`，入口和构建顺序只登记 `Scenes/components.ron`，其余设置不变。按清单创建内容目录，把与旧编辑器同一构建的可信 `xgame_project.dll` 放进 `Plugins/`。
+
+在验收机用可信冻版旧编辑器，对这份独立 `BehaviorsDemo` 旧项目运行无输入的 `--headless --frames N --report frame-N.json --dump-scene frame-N.ron --shot-size 1280x720 --screenshot frame-N.png`，`N` 取 1、30、60、90、120、150、300。末尾传旧项目路径。不传相机覆盖，七次都须确认 stderr 显示加载了这份旧项目的 `Plugins/xgame_project.dll`，并从快照确认 Spinner 与 Bobber 实际更新。不要用旧项目未加载插件的截图或玩家窗口的固定机位。保留报告和图片，换验收机或驱动后重新抓取。
+
+用上面的 `--plugin-map` **独立迁移旧样例目录**，不要传整个 XGame。原生样例先 `check`，再用 `pack` 生成包。以下测试会从生产播放器的启动入口步进，再用与旧端同口径的自动取景，验证同一实际 GPU 指纹、60 Hz 步长、七张截图和独立样例的终态。`$trust` 仍取自可信原始构建收据，不能从待测项目或包提取。在仓库根目录运行：
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_PLAYER_PLUGIN_OLD_REFERENCE = (Resolve-Path $oldShotDir).Path
+$env:XGC_PLAYER_PLUGIN_TRUST = $trust
+foreach ($path in @($behaviorsProject, $behaviorsPackage)) {
+    $env:XGC_PLAYER_PLUGIN_PROJECT = (Resolve-Path $path).Path
+    $env:XGC_PLAYER_PLUGIN_EVIDENCE = (New-Item -ItemType Directory -Path "$path-visual").FullName
+    cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-player --lib actual_behaviors_old_visual_evidence -- --ignored --nocapture
+    if ($LASTEXITCODE -ne 0) { throw 'BehaviorsDemo 同机画面对照未通过' }
+}
+```
+
+输出 `visual.tsv`、`env.json` 和七张 PNG。总差异不超过 2%，其中全部结构性不超过 0.1%、内部结构性不超过 0.01%。两次 XGC 输出还应逐字节相同。旧端原始报告、前后对照与实测结果见[样例割接记录](../../CUTOVER.md#behaviorsdemo-同机画面对照)。

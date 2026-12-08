@@ -1,13 +1,16 @@
 //! 用真实迁出项目验证播放器初始化与共享固定步，不另建插件宿主。
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use xgc_host::window::WindowInput;
+use xgc_render::{RenderQuality, RenderSettings};
 use xgc_world::{GlobalTransform, Name, Transform};
 
 use super::{load_scene, run_headless_steps, NativePluginTrust, PlayerStats, PlayingScene};
+
+mod visual;
 
 const GRANT: &str = concat!(
     "a4e9d80073f30a5e98f21ee48184a0812bfe10356fa6b98e3c65c798498a69bc",
@@ -17,16 +20,24 @@ const GRANT: &str = concat!(
 const OLD_POSES: &str =
     include_str!("../../../examples/behaviors-plugin/fixtures/old-checkpoints.json");
 
+fn open_fixture(
+    path: &Path,
+    trusted_pair: &str,
+) -> (PlayingScene, (RenderSettings, RenderQuality)) {
+    let grant = [trusted_pair.parse().expect("可信 DLL 和原始描述摘要对")];
+    // SAFETY: 忽略测试只由验收人显式运行。摘要来自已核对的构建产物，不从被测项目或包读取。
+    let trust = unsafe { NativePluginTrust::from_explicit_grants(&grant) };
+    let loaded = load_scene(path, Some("components")).unwrap();
+    let settings = loaded.source.render_settings();
+    (loaded.runner(trust, true).unwrap(), settings)
+}
+
 #[test]
 #[ignore = "需要实测迁出项目和可信原始 DLL，由 XGC_PLAYER_PLUGIN_PROJECT 显式传入"]
 fn actual_xgame_native_plugin_pose_evidence() {
     let path = PathBuf::from(std::env::var_os("XGC_PLAYER_PLUGIN_PROJECT").expect("迁出项目"));
     let out = PathBuf::from(std::env::var_os("XGC_PLAYER_PLUGIN_EVIDENCE").expect("证据目录"));
-    let grant = [GRANT.parse().unwrap()];
-    // SAFETY: 此实测只认冻结并人工核对过的示例描述与 DLL 字节，环境变量只定位受信任的夹具。
-    let trust = unsafe { NativePluginTrust::from_explicit_grants(&grant) };
-    let loaded = load_scene(&path, Some("components")).unwrap();
-    let PlayingScene { runner, input, .. } = loaded.runner(trust, true).unwrap();
+    let (PlayingScene { runner, input, .. }, _) = open_fixture(&path, GRANT);
     let mut spinner = None;
     let mut bobber = None;
     runner.world().for_each::<Name>(|key, name| {

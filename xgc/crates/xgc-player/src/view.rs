@@ -87,6 +87,20 @@ impl SceneView {
     }
 }
 
+#[cfg(all(test, windows))]
+impl SceneView {
+    /// 旧引擎无头截图用自动取景，不能拿玩家缺省机位作像素参考。
+    pub(crate) fn render_shot(
+        &mut self,
+        runner: &ScriptedRunner,
+    ) -> Result<xgc_render::RenderStats, xgc_render::GpuError> {
+        self.renderer
+            .set_particles(runner.particle_quads().to_vec());
+        self.renderer
+            .render_shot(&self.context, &self.texture, runner.world())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
