@@ -37,7 +37,7 @@ pub(crate) fn register(
     commands: &Commands,
     view: &View,
     self_id: u64,
-) -> Result<Rc<RefCell<Table>>, String> {
+) -> Result<(), String> {
     let globals = lua.globals();
     let delta_view = Rc::clone(view);
     globals
@@ -349,63 +349,6 @@ pub(crate) fn register(
             .map_err(|err| err.to_string())?;
     }
 
-    let state = register_script_state(lua, view, self_id)?;
-    crate::character_api::register(lua, commands, view, self_id)?;
-    Ok(state)
-}
-
-/// 每个挂载持有同一份持久状态，候选模块的顶层初始化操作临时表。
-fn register_script_state(
-    lua: &Lua,
-    view: &View,
-    self_id: u64,
-) -> Result<Rc<RefCell<Table>>, String> {
-    let globals = lua.globals();
-    let state = Rc::new(RefCell::new(
-        lua.create_table().map_err(|err| err.to_string())?,
-    ));
-
-    let get_state = Rc::clone(&state);
-    globals
-        .set(
-            "state_get",
-            lua.create_function(move |_, (_ctx, key): (mlua::Value, String)| {
-                get_state.borrow().raw_get::<mlua::Value>(key)
-            })
-            .map_err(|err| err.to_string())?,
-        )
-        .map_err(|err| err.to_string())?;
-
-    let get_or_state = Rc::clone(&state);
-    globals
-        .set(
-            "state_get_or",
-            lua.create_function(
-                move |_, (_ctx, key, default): (mlua::Value, String, mlua::Value)| {
-                    let value = get_or_state.borrow().raw_get::<mlua::Value>(key)?;
-                    Ok(match value {
-                        mlua::Value::Nil => default,
-                        value => value,
-                    })
-                },
-            )
-            .map_err(|err| err.to_string())?,
-        )
-        .map_err(|err| err.to_string())?;
-
-    let set_state = Rc::clone(&state);
-    globals
-        .set(
-            "state_set",
-            lua.create_function(
-                move |_, (_ctx, key, value): (mlua::Value, String, mlua::Value)| {
-                    set_state.borrow().raw_set(key, value)
-                },
-            )
-            .map_err(|err| err.to_string())?,
-        )
-        .map_err(|err| err.to_string())?;
-
     // `pos(ctx)` 与 `log(ctx, msg)` 是旧脚本最常用的两个全局函数；`xgc.pos`
     // 不存在，别把新 API 的命名习惯带进来。
     let pos_view = Rc::clone(view);
@@ -450,7 +393,7 @@ fn register_script_state(
             .map_err(|err| err.to_string())?,
         )
         .map_err(|err| err.to_string())?;
-    Ok(state)
+    crate::character_api::register(lua, commands, view, self_id)
 }
 
 pub(crate) fn vector_table(lua: &Lua, value: [f32; 3]) -> mlua::Result<Table> {

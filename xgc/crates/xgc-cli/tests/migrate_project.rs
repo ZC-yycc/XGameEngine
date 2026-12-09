@@ -106,11 +106,12 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
     fs::remove_dir_all(scratch).unwrap();
 
     assert!(
-        audit.starts_with("legacy=182 registered=95 missing=87 standard_only=2 extra=0\n"),
+        audit.starts_with("legacy=182 registered=98 missing=84 standard_only=2 extra=0\n"),
         "{audit}"
     );
     for evidence in [
         "standard_only=[error,warn]",
+        "[state] registered=[state_clear,state_get,state_get_or,state_has,state_remove,state_set] absent=[]",
         "xgc=[add,log,remove,set]",
         "registered=[action_down,action_pressed,action_released,axis]",
         "[camera] registered=[active_camera,camera_fov,look_at,look_at_entity,set_active_camera,set_camera_fov] absent=[]",

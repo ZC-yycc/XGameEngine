@@ -226,6 +226,85 @@ fn reorder_keeps_vm_states_by_path_and_occurrence() {
 }
 
 #[test]
+fn state_keys_are_removed_or_cleared_only_for_the_current_entity_and_mount() {
+    let scripts = Scripts::new("state_keys");
+    scripts.write(
+        "remove.lua",
+        r#"
+        function start(ctx)
+            state_set(ctx, 'flag', false)
+            state_set(ctx, 'zero', 0)
+            state_set(ctx, 'stats', {hp = 7})
+        end
+        function update(ctx)
+            local flag, zero = state_get(ctx, 'flag'), state_get(ctx, 'zero')
+            assert(state_has(ctx, 'flag') == (flag ~= nil))
+            assert(state_has(ctx, 'zero') == (zero ~= nil))
+            assert(state_has(ctx, 'stats') == true)
+            set_pos(ctx, flag == false and 1 or 0, zero or -1, state_get(ctx, 'stats').hp)
+        end
+        function on_anim_event(ctx)
+            assert(select('#', state_remove(ctx, 'flag')) == 0)
+            state_set(ctx, 'zero', nil)
+            assert(state_get(ctx, 'flag') == nil and state_get(ctx, 'zero') == nil)
+            state_remove(ctx, 'flag')
+        end
+        "#,
+    );
+    scripts.write(
+        "clear.lua",
+        r#"
+        function start(ctx)
+            state_set(ctx, 'flag', 'sibling')
+            state_set(ctx, 'stats', 'ready')
+        end
+        function on_anim_event(ctx)
+            -- 前一个挂载刚删除同名键，这里仍应读到自己的值。
+            assert(state_get(ctx, 'flag') == 'sibling')
+            assert(select('#', state_clear(ctx)) == 0)
+            assert(state_has(ctx, 'flag') == false and state_has(ctx, 'stats') == false)
+            state_clear(ctx)
+        end
+        function update(ctx)
+            ui_set_text(ctx, self_id(ctx), state_get_or(ctx, 'stats', 'cleared'))
+        end
+        "#,
+    );
+    let mut world = World::new();
+    let [target, other] = std::array::from_fn(|_| {
+        world.spawn((
+            Transform::default(),
+            UiElement::default(),
+            mounts(&["remove.lua", "clear.lua"]),
+        ))
+    });
+    let mut runtime = scripts.runtime();
+    world.push_animation_event(FiredAnimEvent {
+        entity: world.entity(target).unwrap(),
+        name: "hit".into(),
+    });
+    step(&mut runtime, &mut world);
+    assert_eq!(
+        world.get::<Transform>(target).unwrap().position,
+        [1.0, 0.0, 7.0]
+    );
+
+    // 动画事件在 update 后派发；下一步的世界值才能区分被清理的挂载和旁观者。
+    world.clear_animation_events();
+    step(&mut runtime, &mut world);
+    assert_eq!(
+        world.get::<Transform>(target).unwrap().position,
+        [0.0, -1.0, 7.0]
+    );
+    assert_eq!(world.get::<UiElement>(target).unwrap().text, "cleared");
+    assert_eq!(
+        world.get::<Transform>(other).unwrap().position,
+        [1.0, 0.0, 7.0]
+    );
+    assert_eq!(world.get::<UiElement>(other).unwrap().text, "ready");
+}
+
+#[test]
 fn failed_reload_keeps_the_live_module_and_its_state() {
     let scripts = Scripts::new("failed_reload");
     scripts.write(
@@ -252,6 +331,11 @@ fn failed_reload_keeps_the_live_module_and_its_state() {
     scripts.write(
         "reload.lua",
         r#"
+        -- 候选表和活跃表都写过 count，拒绝候选后旧钩子还要从 1 接着计数。
+        state_set(nil, 'count', 999)
+        state_remove(nil, 'count')
+        assert(state_get(nil, 'count') == nil and state_has(nil, 'count') == false)
+        state_clear(nil)
         state_set(nil, 'count', 999)
         ui_set_text(nil, self_id(nil), 'rejected')
         _G.update = function(ctx) set_pos(ctx, 99, 0, 0) end
@@ -293,6 +377,10 @@ fn successful_reload_removes_old_hooks_and_keeps_persistent_state() {
     scripts.write(
         "reload.lua",
         r#"
+        -- 候选初始化时可以清自己的键。换上新钩子后仍要读回活跃表里的 3。
+        state_set(nil, 'count', 999)
+        state_clear(nil)
+        assert(state_get(nil, 'count') == nil and state_has(nil, 'count') == false)
         local make = assert(load('return function(ctx) set_pos(ctx, state_get(ctx, "count") + 1, 0, 0) end'))
         function start(ctx) state_set(ctx, 'count', 100) end
         fixed_update = make()
