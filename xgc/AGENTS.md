@@ -87,7 +87,8 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-sim/src/audio.rs` | `AudioMixerSystem`（支持 `supports_parted`）+ WAV 解码 / `AudioLibrary`：监听者距离 + 总线音量写 `audio.gain` |
 | `crates/xgc-sim/src/skeleton.rs` | `SkeletonPoseSystem`（支持 `supports_parted`）/ `parse_pose`：关节父链合成世界矩阵 |
 | `crates/xgc-sim/src/mixer.rs` | `SoftwareMixer` / `write_wav_mono`：总线增益混音与 WAV 写出 |
-| `crates/xgc-sim/src/ui.rs` | `UiLayoutSystem` / `UiInteractionSystem` / `UiFocusSystem` / `hit_test`：布局、裁剪、可见性、命中、`ui.input` 驱动的交互 / Tab / 方向键焦点 |
+| `crates/xgc-world/src/ui_layout.rs` | `UiLayoutTree` 按父链和目标尺寸求矩形、裁剪和可见性。模拟在固定步命中前写回 `ui.layout`，绘制从脚本提交后的作者字段只读求解 |
+| `crates/xgc-sim/src/ui.rs` | `UiLayoutSystem` 写回固定步命中矩形。`UiInteractionSystem` / `UiFocusSystem` / `hit_test` 按该步矩形处理指针、Tab 和方向键 |
 | `crates/xgc-sim/src/character_kcc.rs` | 角色胶囊 / rapier KCC / 竖直阶段的唯一真相源：`radius` / `half_height` / `center_height` / `rest_gap = skin_width × 1.1` / `character_capsule` / `build_character_controller`（`offset = Absolute(skin)`、`autostep: None`、两个坡角、`snap_to_ground: None`、nudge 1e-4）/ `move_character`（水平 collide-and-slide + 竖直位移，events 收集接触法线）/ `probe_ground`（向下射线，间隙是法向距离 `(toi - half_height) * n.y - radius`，y=0 解析兜底）/ `try_step_up`（旧端三段扫掠：升 / 前进 / 落，落点不是坡面才采纳）/ `GRAVITY_Y` / `SLIDE_BAND_DEGREES` + `slip_limit`（`(slope_limit + 10).min(89)`，旧端 `min_slope_slide_angle` 同式；超过迟滞带的坡不清竖直速度、沿坡面投影下滑）；消毒委托 `CharacterController::sanitized()`（本文件不再自带区间常量）；`owned_by_kcc` 是「有 `CharacterController`、无 `PhysicsBody`、有 `Transform`」的唯一判据 |
 | `crates/xgc-sim/src/systems.rs` | `PhysicsSystem` / `CharacterJumpSystem` / `VelocitySystem`（对带 `CharacterController` 的实体**整份跳过** —— 角色三轴位移都在 `RapierPhysicsSystem` 的角色阶段，一帧只能有一处积分）/ `GroundCollisionSystem` / `AnimatorSystem` / `GravitySystem` / `HierarchySystem`；`AnimatorSystem` 推进时钟前记 `from`，推进后按 `crossed_events` 写瞬态 `FiredAnimEvent`（`fired` / `indices` 缓冲复用），并在**本系统开头**清空上一步事件；`CharacterSystem` / `CharacterStepSystem` 已删除，竖直 / 地面 / 台阶搬进 `character_kcc` 的 rapier 角色阶段（`rapier_world/characters.rs`） |
 | `crates/xgc-sim/src/animation_events.rs` | `crossed_events`：旧端穿越算法的唯一移植（非有限 / `duration <= 0` / 倒走不触发；空名 / 负时间 / 非有限跳过；循环 `time >= duration` 不可达；`started` 额外派发零时刻；一帧多事件按时间排序）；`EVENT_EPS = 1e-6` |
@@ -250,7 +251,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/src/compare_cmd.rs` | `xgc compare-headless` / `xgc image-diff <旧图> <新图> [阈值] [report]`；PNG / PPM 逐像素差异，`report` 追加余差归因 |
 | `crates/xgc-cli/src/audio.rs` | `xgc play <wav>`：解码后推默认音频设备 |
 | `crates/xgc-cli/src/input_cmd.rs` | `xgc input <input.ron>`：校验并列出动作 / 轴 |
-| `crates/xgc-cli/src/render.rs` | `render-frame <世界> <PPM> [资产根] [宽] [高] [帧数]`，缺省 0 帧，最终重算层级和 UI。与窗口共用 `Renderer::apply_project_settings`，设置来自原生清单或已验证的 cooked 清单 |
+| `crates/xgc-cli/src/render.rs` | `render-frame <世界> <PPM> [资产根] [宽] [高] [帧数]`，缺省 0 帧，最后刷新场景的全局变换。HUD 由渲染器按输出尺寸求解。与窗口共用 `Renderer::apply_project_settings`，设置来自原生清单或已验证的 cooked 清单 |
 | `crates/xgc-cli/src/project_render.rs` | 对比旧项目截图时，通过迁移入口只读 `project.ron` 的画面设置 |
 | `crates/xgc-xtask/src/main.rs` | `xtask check` / `size` / `deps` / `schema` |
 | `.github/workflows/xgc.yml` | XGC CI：`check`（fmt / clippy / xtask / CLI 冒烟）+ `test`（12 个不碰 GPU 的包 + 14 个 CPU-only render 目标 + release 基线）；toolchain 钉 1.95.0 |

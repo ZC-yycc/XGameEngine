@@ -44,16 +44,15 @@ fn rounded(background: [f32; 4], border_width: f32) -> World {
     let mut world = World::new();
     world.spawn((
         UiElement {
+            offset_min: [4.0; 2],
+            offset_max: [28.0; 2],
             background,
             corner_radius: 6.0,
             border_width,
             border_color: [0.0, 1.0, 0.0, 1.0],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [4.0, 4.0, 24.0, 24.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     world
 }

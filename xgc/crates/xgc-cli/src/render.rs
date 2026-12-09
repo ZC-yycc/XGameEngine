@@ -6,7 +6,7 @@ use xgc_render::{
     build_draw_list, load_glb, GpuContext, MeshCache, Pass, RenderGraph, Renderer, ResourceDesc,
     ResourceUsage,
 };
-use xgc_sim::{HierarchySystem, System, UiLayoutSystem};
+use xgc_sim::{HierarchySystem, System};
 use xgc_store::load_world;
 use xgc_world::World;
 
@@ -22,15 +22,8 @@ fn parse_frame_count(value: Option<&str>) -> Result<u64, &'static str> {
 }
 
 #[cfg(test)]
-fn prepare_frame_world(
-    world: World,
-    assets_root: &Path,
-    frames: u64,
-    width: u32,
-    height: u32,
-) -> Result<World, String> {
-    prepare_frame_world_with_particles(world, assets_root, None, frames, width, height)
-        .map(|(world, _)| world)
+fn prepare_frame_world(world: World, assets_root: &Path, frames: u64) -> Result<World, String> {
+    prepare_frame_world_with_particles(world, assets_root, None, frames).map(|(world, _)| world)
 }
 
 fn prepare_frame_world_with_particles(
@@ -38,17 +31,10 @@ fn prepare_frame_world_with_particles(
     assets_root: &Path,
     world_path: Option<&Path>,
     frames: u64,
-    width: u32,
-    height: u32,
 ) -> Result<(World, Vec<xgc_world::ParticleQuad>), String> {
     let (mut world, particles) =
         advance_world_with_particles(world, assets_root, world_path, frames)?;
-    let mut hierarchy = HierarchySystem::default();
-    hierarchy.run(&mut world, 0.0);
-    UiLayoutSystem {
-        viewport: [width as f32, height as f32],
-    }
-    .run(&mut world, 0.0);
+    HierarchySystem::default().run(&mut world, 0.0);
     Ok((world, particles))
 }
 
@@ -311,8 +297,6 @@ pub(crate) fn render_frame(
         Path::new(assets_root.unwrap_or(".")),
         Some(Path::new(input)),
         frames,
-        width,
-        height,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -372,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_frames_skip_scripts_and_last_script_writes_refresh_derived_data() {
+    fn frame_preparation_preserves_hit_layout_and_updates_the_transform_hierarchy() {
         let dir = std::env::temp_dir().join(format!(
             "xgc_render_frame_{}_{}",
             std::process::id(),
@@ -425,19 +409,20 @@ mod tests {
         };
 
         let (world, root, child, panel) = build_world();
-        let world = prepare_frame_world(world, &dir, 0, 1280, 720).unwrap();
+        let world = prepare_frame_world(world, &dir, 0).unwrap();
         assert_eq!(world.get::<Transform>(root).unwrap().position[0], -5.0);
         assert_eq!(
             world.get::<GlobalTransform>(child).unwrap().position,
             [-5.0, 3.0, 0.0]
         );
+        assert_eq!(world.get::<UiLayout>(panel), Some(&UiLayout::default()));
         assert_eq!(
-            world.get::<UiLayout>(panel).unwrap().rect[2..],
+            world.get::<UiElement>(panel).unwrap().offset_max,
             [80.0, 30.0]
         );
 
         let (world, root, child, panel) = build_world();
-        let world = prepare_frame_world(world, &dir, 1, 1280, 720).unwrap();
+        let world = prepare_frame_world(world, &dir, 1).unwrap();
         assert_eq!(world.get::<Transform>(root).unwrap().position[0], 4.0);
         assert_eq!(
             world.get::<GlobalTransform>(child).unwrap().position,
@@ -447,9 +432,10 @@ mod tests {
             world.get::<UiElement>(panel).unwrap().offset_max,
             [123.0, 45.0]
         );
+        // 这一固定步的命中发生在 Lua 加宽面板之前。
         assert_eq!(
             world.get::<UiLayout>(panel).unwrap().rect[2..],
-            [123.0, 45.0]
+            [80.0, 30.0]
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -481,7 +467,7 @@ mod tests {
             },
         ));
 
-        let world = prepare_frame_world(world, Path::new("missing"), 2, 1280, 720).unwrap();
+        let world = prepare_frame_world(world, Path::new("missing"), 2).unwrap();
 
         assert_eq!(
             world.get::<GlobalTransform>(child).unwrap().position,

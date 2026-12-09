@@ -51,11 +51,11 @@ fn render_element(root: &Path, element: UiElement, size: u32) -> Option<Vec<u8>>
     };
     let mut world = World::new();
     world.spawn((
-        element,
-        UiLayout {
-            rect: [0.0, 0.0, size as f32, size as f32],
-            ..UiLayout::default()
+        UiElement {
+            offset_max: [size as f32; 2],
+            ..element
         },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(root));
     renderer.render_ui(&context, &texture, &world).unwrap();
@@ -161,16 +161,111 @@ fn ui_image_fill_zero_draws_nothing() {
             image_path: path.file_name().unwrap().to_str().unwrap().to_owned(),
             image_fill: 0.0,
             background: [0.0; 4],
+            offset_max: [16.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 0);
     std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn stretch_and_nine_slice_images_obey_parent_clip() {
+    use xgc_world::Parent;
+
+    let _gpu = gpu_lock();
+    let context = GpuContext::headless().expect("需要可用 GPU 适配器");
+    let row = [
+        [255, 0, 0],
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [0, 0, 255],
+    ];
+    let path = write_ppm("parent-clip", 6, 6, &row.concat().repeat(6));
+    let mut world = World::new();
+    for (left, mode) in [(0.0, "stretch"), (16.0, "nine_slice")] {
+        let clip = [left + 2.0, 2.0, 12.0, 12.0];
+        let panel = world.spawn((
+            UiElement {
+                offset_min: [left + 2.0, 2.0],
+                offset_max: [left + 14.0, 14.0],
+                clip_children: true,
+                ..UiElement::default()
+            },
+            UiLayout {
+                rect: clip,
+                clip: [0.0, 0.0, 32.0, 16.0],
+                visible: true,
+            },
+        ));
+        // 命中布局与作者几何一致，四边各裁一像素，九宫格每个单元仍有可见区。
+        world.spawn((
+            Parent {
+                entity: world.entity(panel).unwrap(),
+            },
+            UiElement {
+                offset_min: [-1.0; 2],
+                offset_max: [13.0; 2],
+                image_path: path.file_name().unwrap().to_str().unwrap().to_owned(),
+                image_mode: mode.into(),
+                image_slice: 2.0,
+                ..UiElement::default()
+            },
+            UiLayout {
+                rect: [left + 1.0, 1.0, 14.0, 14.0],
+                clip,
+                visible: true,
+            },
+        ));
+    }
+    let target = context
+        .create_resource(&ResourceDesc::texture2d(
+            "parent-image-clip",
+            "rgba8unorm",
+            32,
+            16,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
+    let draws = renderer.render_ui(&context, texture, &world).unwrap();
+    let pixels = context.read_texture_rgba8(texture, 32, 16).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(draws, 10);
+
+    let red = [255, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    let blue = [0, 0, 255, 255];
+    for y in 0..16 {
+        for x in 0..16 {
+            let expected = if (2..14).contains(&x) && (2..14).contains(&y) {
+                // 普通拉伸等分三条色带，九宫格的左右色带各保留源图两像素宽。
+                let stretch = match x {
+                    2..=5 => red,
+                    6..=9 => green,
+                    _ => blue,
+                };
+                let sliced = match x {
+                    2 => red,
+                    13 => blue,
+                    _ => green,
+                };
+                [stretch, sliced]
+            } else {
+                [[0; 4]; 2]
+            };
+            let actual: [[u8; 4]; 2] = [x, x + 16].map(|column| {
+                let index = 4 * (y * 32 + column);
+                pixels[index..index + 4].try_into().unwrap()
+            });
+            assert_eq!(actual, expected, "普通拉伸与九宫格的像素 ({x}, {y})");
+        }
+    }
 }
 
 #[test]
@@ -222,16 +317,16 @@ fn ui_images_use_project_paths_and_cache_results() {
         late.to_owned(),
     ];
     for (column, image_path) in references.into_iter().enumerate() {
+        let left = column as f32 * 8.0;
         world.spawn((
             UiElement {
+                offset_min: [left, 0.0],
+                offset_max: [left + 8.0, 8.0],
                 image_path,
                 background: [0.0; 4],
                 ..UiElement::default()
             },
-            UiLayout {
-                rect: [column as f32 * 8.0, 0.0, 8.0, 8.0],
-                ..UiLayout::default()
-            },
+            UiLayout::default(),
         ));
     }
     let desc = ResourceDesc::texture2d(

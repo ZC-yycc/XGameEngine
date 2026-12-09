@@ -51,12 +51,10 @@ fn ui_image_nine_slice_draws_nine_cells() {
             image_mode: "nine_slice".to_string(),
             image_slice: 1.0,
             background: [0.0; 4],
+            offset_max: [16.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 9);

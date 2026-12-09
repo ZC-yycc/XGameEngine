@@ -35,6 +35,7 @@ mod slope_components;
 mod snapshot;
 mod state_machine_components;
 mod ui_components;
+mod ui_layout;
 mod validate;
 pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
@@ -84,6 +85,7 @@ pub use state_machine_components::{
 };
 use ui_components::HostUiState;
 pub use ui_components::{HostUiInput, UiElement, UiInput, UiInteraction, UiLayout, UiPointerEdge};
+pub use ui_layout::UiLayoutTree;
 pub use xgc_reflect::{AssetKind, Component, ComponentId, FieldPath, FieldSchema, Registry, Value};
 /// 列：任意组件的连续存储；crate 内部接口，公开但不承诺稳定性。
 #[doc(hidden)]

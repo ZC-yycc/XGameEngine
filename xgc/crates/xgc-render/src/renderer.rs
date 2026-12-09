@@ -15,7 +15,7 @@ use super::image::ImageData;
 use super::instanced::InstancedRequest;
 use super::pipeline::{RenderCache, TrianglePipeline};
 use super::texture::TexturePipeline;
-use xgc_world::World;
+use xgc_world::{UiLayoutTree, World};
 
 use super::skinned::{supports_gpu_skin, GpuSkinMeshCache, SkinnedPipeline};
 use super::sky::sky_irradiance;
@@ -90,6 +90,7 @@ pub struct Renderer {
     fxaa_stage: Option<FxaaStage>,
     depth: Option<DepthTarget>,
     images: HashMap<String, Option<ImageData>>,
+    ui_layout: UiLayoutTree,
     ui_overlay: Option<(wgpu::TextureFormat, TrianglePipeline)>,
     ui_pipeline: Option<(wgpu::TextureFormat, TexturePipeline)>,
     ui_textures: HashMap<String, Option<wgpu::Texture>>,
@@ -148,6 +149,7 @@ impl Renderer {
             fxaa_stage: None,
             depth: None,
             images: HashMap::new(),
+            ui_layout: UiLayoutTree::default(),
             ui_overlay: None,
             ui_pipeline: None,
             ui_textures: HashMap::new(),

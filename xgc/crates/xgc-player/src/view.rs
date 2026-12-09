@@ -102,6 +102,9 @@ impl SceneView {
 }
 
 #[cfg(test)]
+mod hud_bench;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use xgc_asset::AssetPaths;

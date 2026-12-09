@@ -179,12 +179,10 @@ fn ui_background_renders_over_target() {
             // 圆角 0 才保证整块 4x4 都是实心：`UiElement::default()` 的圆角是 4，
             // 在 4x4 里会被 SDF 裁成圆（旧端同样如此，见 tests/ui_border.rs 的 AA 用例）。
             corner_radius: 0.0,
+            offset_max: [4.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 4.0, 4.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
@@ -215,13 +213,12 @@ fn ui_focus_ring_renders_border() {
     let mut world = World::new();
     world.spawn((
         UiElement {
+            offset_min: [2.0; 2],
+            offset_max: [6.0; 2],
             background: [1.0, 0.0, 0.0, 1.0],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [2.0, 2.0, 4.0, 4.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
         UiInteraction {
             focused: true,
             ..UiInteraction::default()
@@ -279,12 +276,10 @@ fn ui_text_renders_colored_pixels() {
             text_size: 56.0,
             text_color: [1.0, 0.0, 0.0, 1.0],
             background: [0.0; 4],
+            offset_max: [64.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 64.0, 64.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
@@ -336,12 +331,10 @@ fn ppm_image_loads_and_renders_cells() {
         UiElement {
             image_path: path.file_name().unwrap().to_str().unwrap().to_owned(),
             background: [0.0; 4],
+            offset_max: [16.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
@@ -394,12 +387,10 @@ fn png_image_loads_and_renders_texture() {
             UiElement {
                 image_path: path.file_name().unwrap().to_str().unwrap().to_owned(),
                 background: [0.0; 4],
+                offset_max: [16.0; 2],
                 ..UiElement::default()
             },
-            UiLayout {
-                rect: [0.0, 0.0, 16.0, 16.0],
-                ..UiLayout::default()
-            },
+            UiLayout::default(),
         ));
         let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
         assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
@@ -444,12 +435,10 @@ fn ui_image_preserve_keeps_aspect() {
             image_path: path.file_name().unwrap().to_str().unwrap().to_owned(),
             image_mode: "preserve".to_string(),
             background: [0.0; 4],
+            offset_max: [16.0; 2],
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
     assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
@@ -497,17 +486,22 @@ fn ui_clip_scissors_background() {
         panic!("clip target 不是纹理");
     };
     let mut world = World::new();
+    let parent = world.spawn((UiElement {
+        offset_max: [8.0; 2],
+        clip_children: true,
+        ..UiElement::default()
+    },));
     world.spawn((
+        xgc_world::Parent {
+            entity: world.entity(parent).unwrap(),
+        },
         UiElement {
+            offset_max: [16.0; 2],
             background: [1.0, 0.0, 0.0, 1.0],
             corner_radius: 0.0,
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            clip: [0.0, 0.0, 8.0, 8.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
     renderer.render_ui(&context, &texture, &world).unwrap();
@@ -555,14 +549,12 @@ fn ui_background_rounds_corners() {
     let mut world = World::new();
     world.spawn((
         UiElement {
+            offset_max: [16.0; 2],
             background: [1.0, 0.0, 0.0, 1.0],
             corner_radius: 8.0,
             ..UiElement::default()
         },
-        UiLayout {
-            rect: [0.0, 0.0, 16.0, 16.0],
-            ..UiLayout::default()
-        },
+        UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
     renderer.render_ui(&context, &texture, &world).unwrap();

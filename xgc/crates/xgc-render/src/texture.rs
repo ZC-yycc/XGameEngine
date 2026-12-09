@@ -137,16 +137,27 @@ impl GpuContext {
     }
 }
 
+/// 一块贴图的目标、采样区域与屏幕像素裁剪范围。
+#[derive(Clone, Copy)]
+pub struct TextureDraw<'a> {
+    pub target: &'a wgpu::Texture,
+    pub texture: &'a wgpu::Texture,
+    pub mvp: [f32; 16],
+    pub tint: [f32; 4],
+    pub uv: [f32; 4],
+    pub scissor: [u32; 4],
+}
+
 impl TexturePipeline {
-    pub fn draw(
-        &self,
-        context: &GpuContext,
-        target: &wgpu::Texture,
-        texture: &wgpu::Texture,
-        mvp: [f32; 16],
-        tint: [f32; 4],
-        uv: [f32; 4],
-    ) -> Result<(), GpuError> {
+    pub fn draw(&self, context: &GpuContext, draw: TextureDraw<'_>) -> Result<(), GpuError> {
+        let TextureDraw {
+            target,
+            texture,
+            mvp,
+            tint,
+            uv,
+            scissor,
+        } = draw;
         let mut bytes = Vec::with_capacity(96);
         for value in mvp {
             bytes.extend_from_slice(&value.to_le_bytes());
@@ -231,6 +242,7 @@ impl TexturePipeline {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline);
+            pass.set_scissor_rect(scissor[0], scissor[1], scissor[2], scissor[3]);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.draw(0..positions.len() as u32, 0..1);

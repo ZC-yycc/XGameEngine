@@ -9,6 +9,7 @@ use crate::gpu::{GpuContext, GpuError};
 use crate::mesh::Mesh;
 use crate::pipeline::{RoundedMeshDraw, TrianglePipeline};
 use crate::text_draw::{TextDraw, TextPipeline};
+use crate::texture::TextureDraw;
 use crate::ui_draw::{cover_uv, quad_matrix};
 use xgc_world::{UiElement, UiInteraction, UiLayout, World};
 
@@ -81,17 +82,22 @@ impl Renderer {
         world: &World,
     ) -> Result<usize, GpuError> {
         let viewport = [target.width() as f32, target.height() as f32];
+        if world.count::<UiLayout>() == 0 {
+            return Ok(0);
+        }
+        // 固定步的命中先于脚本。绘制读取脚本刚提交的几何，目标尺寸只影响本次呈现。
+        self.ui_layout.resolve(world, viewport);
         let mut items = Vec::new();
         world.for_each::<UiLayout>(|key, layout| {
-            if !layout.visible {
-                return;
-            }
             let Some(entity) = world.entity(key) else {
                 return;
             };
-            let element = world.get::<UiElement>(key).cloned();
+            let layout = self.ui_layout.get(entity).unwrap_or(*layout);
+            if !layout.visible {
+                return;
+            }
+            let element = world.get::<UiElement>(key);
             let (color, text, text_size, text_color, wrap, corner_radius, padding) = element
-                .as_ref()
                 .map(|element| {
                     (
                         element.background,
@@ -105,11 +111,9 @@ impl Renderer {
                 })
                 .unwrap_or(([1.0; 4], String::new(), 20.0, [1.0; 4], true, 0.0, 0.0));
             let (border_color, border_width) = element
-                .as_ref()
                 .map(|element| (element.border_color, element.border_width))
                 .unwrap_or(([0.0; 4], 0.0));
             let (image_path, image_mode, image_slice, image_tint, image_fill) = element
-                .as_ref()
                 .map(|element| {
                     (
                         element.image_path.clone(),
@@ -127,7 +131,6 @@ impl Renderer {
                 .get::<UiInteraction>(key)
                 .is_some_and(|state| state.focused);
             let (text_align, text_valign, bold) = element
-                .as_ref()
                 .map(|element| {
                     (
                         element.text_align.clone(),
@@ -224,7 +227,7 @@ impl Renderer {
         target: &wgpu::Texture,
         viewport: [f32; 2],
         item: &UiItem,
-        _scissor: [u32; 4],
+        scissor: [u32; 4],
     ) -> Result<usize, GpuError> {
         if !self.images.contains_key(&item.image_path) {
             let loaded = self.meshes.load_ui_image(&item.image_path);
@@ -255,6 +258,20 @@ impl Renderer {
         };
         let Some(Some(image)) = self.ui_textures.get(&item.image_path) else {
             return Ok(0);
+        };
+        // 普通贴图和九宫格的每个格子都受同一父裁剪约束。
+        let draw = |rect, uv| {
+            pipeline.draw(
+                context,
+                TextureDraw {
+                    target,
+                    texture: image,
+                    mvp: quad_matrix(rect, viewport),
+                    tint: item.image_tint,
+                    uv,
+                    scissor,
+                },
+            )
         };
         let source = self
             .images
@@ -302,14 +319,7 @@ impl Renderer {
                             let cell = [xs[col], ys[row], width, height];
                             let cell_uv =
                                 [u[col], v[row], u[col + 1] - u[col], v[row + 1] - v[row]];
-                            pipeline.draw(
-                                context,
-                                target,
-                                image,
-                                quad_matrix(cell, viewport),
-                                item.image_tint,
-                                cell_uv,
-                            )?;
+                            draw(cell, cell_uv)?;
                             draws += 1;
                         }
                     }
@@ -347,14 +357,7 @@ impl Renderer {
             draw_rect[2] *= item.image_fill;
             uv[2] *= item.image_fill;
         }
-        pipeline.draw(
-            context,
-            target,
-            image,
-            quad_matrix(draw_rect, viewport),
-            item.image_tint,
-            uv,
-        )?;
+        draw(draw_rect, uv)?;
         Ok(1)
     }
 

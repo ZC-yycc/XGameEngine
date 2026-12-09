@@ -91,7 +91,7 @@ pub use sky::{sh_eval, sky_color, sky_irradiance, SH_COEFFS};
 pub use taa::JITTER_SAMPLES;
 pub use text::{text_mesh, text_mesh_wrapped};
 pub use text_draw::TextPipeline;
-pub use texture::TexturePipeline;
+pub use texture::{TextureDraw, TexturePipeline};
 pub use texture_data::TextureData;
 pub use tone::{
     aces, aces_u8, ambient_light, display_u8, fresnel_schlick, sky_kd_env, srgb_encode,

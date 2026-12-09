@@ -1,11 +1,12 @@
-//! UI 布局：锚点 / 偏移 → 屏幕矩形，父节点相对布局与可见性继承。
+//! 固定步的 UI 布局写回、命中测试与焦点导航。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    Component, Parent, UiElement, UiInput, UiInteraction, UiLayout, UiPointerEdge, World,
+    Component, Parent, UiElement, UiInput, UiInteraction, UiLayout, UiLayoutTree, UiPointerEdge,
+    World,
 };
 
 use super::{System, SystemAccess};
@@ -25,35 +26,9 @@ impl Default for UiLayoutSystem {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Node {
-    key: xgc_base::EntityKey,
-    parent: Option<EntityId>,
-    anchor_min: [f32; 2],
-    anchor_max: [f32; 2],
-    offset_min: [f32; 2],
-    offset_max: [f32; 2],
-    visible: bool,
-    clip_children: bool,
-    state: LayoutState,
-}
-
-#[derive(Clone, Copy)]
-enum LayoutState {
-    Pending,
-    Visiting,
-    Resolved(UiLayout),
-}
-
-#[derive(Default)]
-struct LayoutScratch {
-    nodes: HashMap<EntityId, Node>,
-    ids: Vec<EntityId>,
-}
-
 thread_local! {
-    // 同线程的布局实例只复用容器容量。每次运行都从当前世界读取输入。
-    static LAYOUT_SCRATCH: RefCell<LayoutScratch> = RefCell::new(LayoutScratch::default());
+    // 同线程的模拟实例共用容量，切换世界时由 resolve 重读全部布局输入。
+    static LAYOUT_TREE: RefCell<UiLayoutTree> = RefCell::new(UiLayoutTree::default());
 }
 
 impl System for UiLayoutSystem {
@@ -69,65 +44,15 @@ impl System for UiLayoutSystem {
     }
 
     fn run(&mut self, world: &mut World, _dt: f32) {
-        LAYOUT_SCRATCH.with(|slot| {
-            let mut scratch = slot.borrow_mut();
-            let LayoutScratch { nodes, ids } = &mut *scratch;
-            nodes.clear();
-            ids.clear();
-            world.for_each::<UiElement>(|key, element| {
-                let Some(entity) = world.entity(key) else {
-                    return;
-                };
-                let parent = nearest_ui_parent(world, key);
-                ids.push(entity);
-                nodes.insert(
-                    entity,
-                    Node {
-                        key,
-                        parent,
-                        anchor_min: element.anchor_min,
-                        anchor_max: element.anchor_max,
-                        offset_min: element.offset_min,
-                        offset_max: element.offset_max,
-                        visible: element.visible,
-                        clip_children: element.clip_children,
-                        state: LayoutState::Pending,
-                    },
-                );
-            });
-            // ID 唯一，原地排序足以固定循环父链的求解起点。
-            ids.sort_unstable();
-            let viewport_rect = [0.0, 0.0, self.viewport[0], self.viewport[1]];
-            let viewport = UiLayout {
-                rect: viewport_rect,
-                clip: viewport_rect,
-                visible: true,
-            };
-            for &id in ids.iter() {
-                resolve(id, nodes, viewport);
-            }
-            for id in ids {
-                let node = &nodes[id];
-                if let LayoutState::Resolved(result) = node.state {
-                    if let Some(layout) = world.get_mut::<UiLayout>(node.key) {
-                        *layout = result;
-                    }
+        LAYOUT_TREE.with_borrow_mut(|tree| {
+            tree.resolve(world, self.viewport);
+            for (key, result) in tree.resolved() {
+                if let Some(layout) = world.get_mut::<UiLayout>(key) {
+                    *layout = result;
                 }
             }
         });
     }
-}
-
-fn nearest_ui_parent(world: &World, mut key: EntityKey) -> Option<EntityId> {
-    // UI 可经过普通变换实体挂在画布上，父链成环时在实体数内收口。
-    for _ in 0..world.len() {
-        let parent = world.get::<Parent>(key)?.entity;
-        key = world.key(parent)?;
-        if world.get::<UiElement>(key).is_some() {
-            return Some(parent);
-        }
-    }
-    None
 }
 
 /// 先结算指针，再把本帧悬停、按下和点击写给脚本。
@@ -357,53 +282,6 @@ fn neighbor(
         }
     }
     best.map(|(_, _, index)| index).unwrap_or(current)
-}
-
-fn resolve(
-    id: EntityId,
-    nodes: &mut HashMap<EntityId, Node>,
-    viewport: UiLayout,
-) -> Option<(UiLayout, bool)> {
-    let node = nodes.get_mut(&id)?;
-    let input = *node;
-    match input.state {
-        LayoutState::Resolved(layout) => return Some((layout, input.clip_children)),
-        LayoutState::Visiting => return Some((viewport, input.clip_children)),
-        LayoutState::Pending => node.state = LayoutState::Visiting,
-    }
-    let (parent, clip_children) = input
-        .parent
-        .and_then(|parent| resolve(parent, nodes, viewport))
-        .unwrap_or((viewport, false));
-    let parent_rect = parent.rect;
-    let clip = if clip_children {
-        intersect(parent.clip, parent_rect)
-    } else {
-        parent.clip
-    };
-    let rect = [
-        parent_rect[0] + input.anchor_min[0] * parent_rect[2] + input.offset_min[0],
-        parent_rect[1] + input.anchor_min[1] * parent_rect[3] + input.offset_min[1],
-        (input.anchor_max[0] - input.anchor_min[0]) * parent_rect[2] + input.offset_max[0]
-            - input.offset_min[0],
-        (input.anchor_max[1] - input.anchor_min[1]) * parent_rect[3] + input.offset_max[1]
-            - input.offset_min[1],
-    ];
-    let layout = UiLayout {
-        rect,
-        clip,
-        visible: input.visible && parent.visible,
-    };
-    nodes.get_mut(&id).unwrap().state = LayoutState::Resolved(layout);
-    Some((layout, input.clip_children))
-}
-
-fn intersect(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    let x = a[0].max(b[0]);
-    let y = a[1].max(b[1]);
-    let right = (a[0] + a[2]).min(b[0] + b[2]);
-    let bottom = (a[1] + a[3]).min(b[1] + b[3]);
-    [x, y, (right - x).max(0.0), (bottom - y).max(0.0)]
 }
 
 /// 命中测试：可见、可交互、点在矩形与裁剪区内的最上层（EntityId 最大）元素。

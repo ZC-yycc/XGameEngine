@@ -26,7 +26,7 @@ use std::process::ExitCode;
 
 use serde::{Deserialize, Serialize};
 use xgc_render::{diff_breakdown, diff_images, GpuContext, ImageData};
-use xgc_sim::{HierarchySystem, System, UiLayoutSystem};
+use xgc_sim::{HierarchySystem, System};
 
 use super::render::render_world_rgba;
 use super::world_cmd::load_world_state;
@@ -425,12 +425,8 @@ fn check_visual(
         runner.step()?;
     }
     let (mut world, particles) = runner.into_parts();
-    // 与 `render-frame` 同序：先推进到第 N 帧，再补派生全局变换与 UI 布局。
+    // 截图使用最新的层级变换。HUD 由渲染器按目标尺寸求解。
     HierarchySystem::default().run(&mut world, 0.0);
-    UiLayoutSystem {
-        viewport: [width as f32, height as f32],
-    }
-    .run(&mut world, 0.0);
     let (pixels, _) =
         render_world_rgba(context, Some(assets_root), &world, particles, width, height)?;
     let actual = ImageData {

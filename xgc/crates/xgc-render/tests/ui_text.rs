@@ -19,12 +19,10 @@ fn world_with(text: &str, align: &str) -> World {
     });
     // 透明背景：只留文字，方便统计"墨迹"。
     world.spawn((
-        UiLayout {
-            rect: [0.0, 0.0, WIDTH as f32, HEIGHT as f32],
-            clip: [0.0, 0.0, WIDTH as f32, HEIGHT as f32],
-            visible: true,
-        },
+        UiLayout::default(),
         UiElement {
+            anchor_max: [1.0; 2],
+            offset_max: [0.0; 2],
             text: text.to_string(),
             text_size: 20.0,
             text_color: [1.0, 1.0, 1.0, 1.0],
