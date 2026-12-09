@@ -5,15 +5,16 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use xgc_render::RenderStats;
+use xgc_base::EntityId;
 use xgc_store::{
     save_project, save_world, ProjectContent, ProjectManifest, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{Camera, GlobalTransform, MeshRenderer, Name, Parent, Transform, World};
 
-use super::{egui, install_fonts, wgpu, EditorApp, GpuContext, Renderer};
+use super::{egui, install_fonts, EditorApp};
 use crate::EditorState;
-use xgc_base::EntityId;
+
+mod viewport;
 
 const ENTITIES: usize = 50_000;
 const DISTRICTS: usize = 50;
@@ -21,10 +22,8 @@ const BUILDINGS: usize = 999;
 const MESHES: usize = 2_000;
 const SCENE: &str = "scenes/city.json";
 const SCREEN: [f32; 2] = [1280.0, 720.0];
-const VIEWPORT: [u32; 2] = [800, 450];
 const IDLE_SAMPLES: usize = 32;
 const ACTION_SAMPLES: usize = 10;
-const VIEWPORT_SAMPLES: usize = 30;
 
 thread_local! {
     static ALLOCATIONS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
@@ -418,86 +417,6 @@ fn benchmark_ui(ui: &mut CityUi, fixture: &Fixture) {
     }
 }
 
-fn benchmark_viewport(ui: &CityUi) {
-    let context = GpuContext::headless().expect("S6 视口需要实际 GPU 适配器");
-    let adapter = context.adapter_info();
-    println!(
-        "s6 viewport_adapter={:?} backend={:?} device_type={:?} msaa={}",
-        adapter.name,
-        adapter.backend,
-        adapter.device_type,
-        context.scene_sample_count()
-    );
-    let [width, height] = VIEWPORT;
-    let texture = context.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("s6-editor-viewport"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let mut renderer = Renderer::new(ui.app.viewport_meshes());
-    let manifest = ui.app.state.project.as_ref().unwrap().manifest();
-    renderer.apply_project_settings(&context, manifest.render, manifest.quality);
-    let render = |renderer: &mut Renderer| {
-        renderer
-            .render_selected(&context, &texture, ui.world(), ui.app.state.selected())
-            .unwrap()
-    };
-    let check = |stats: &RenderStats| {
-        assert_eq!(stats.draws, MESHES);
-        assert!(stats.draw_calls > 0 && stats.passes >= 2, "{stats:?}");
-    };
-    let stats = render(&mut renderer);
-    check(&stats);
-    let pixels = context.read_texture_rgba8(&texture, width, height).unwrap();
-    let background = &pixels[..4];
-    let covered_pixels = pixels.chunks_exact(4).filter(|p| *p != background).count();
-    assert!(
-        covered_pixels >= MESHES,
-        "视口几何覆盖像素过少：{covered_pixels}"
-    );
-    println!(
-        "s6 viewport={}x{} covered_pixels={covered_pixels} stats={stats:?}",
-        width, height
-    );
-    drop(pixels);
-    for _ in 0..3 {
-        check(&render(&mut renderer));
-        let _ = context.device().poll(wgpu::Maintain::Wait);
-    }
-    let mut submit_times = Vec::with_capacity(VIEWPORT_SAMPLES);
-    let mut completion_times = Vec::with_capacity(VIEWPORT_SAMPLES);
-    for _ in 0..VIEWPORT_SAMPLES {
-        let start = Instant::now();
-        let stats = render(&mut renderer);
-        submit_times.push(start.elapsed());
-        let _ = context.device().poll(wgpu::Maintain::Wait);
-        completion_times.push(start.elapsed());
-        check(&stats);
-    }
-    report("viewport_cpu_submit", &submit_times);
-    report(
-        "viewport_submit_through_queue_completion_wall",
-        &completion_times,
-    );
-    let (stats, tracked) = measure(true, || render(&mut renderer));
-    check(&stats);
-    let _ = context.device().poll(wgpu::Maintain::Wait);
-    report_alloc("viewport_cpu_submit", tracked);
-    println!("s6 viewport_gpu_timestamp=unavailable egui_gpu_compositor=unmeasured native_surface=unmeasured");
-    report_process_memory("after_viewport");
-}
-
 #[cfg(windows)]
 fn report_process_memory(stage: &str) {
     #[repr(C)]
@@ -548,7 +467,7 @@ fn report_process_memory(stage: &str) {
 }
 
 #[test]
-#[ignore = "S6 性能与真实 GPU 视口，使用 Release 和独占窗口运行"]
+#[ignore = "S6 性能与真实 GPU 视口，使用 Release 串行独占 GPU"]
 fn editor_city_50k() {
     if cfg!(debug_assertions) {
         panic!("请用 --release 运行 S6");
@@ -578,7 +497,7 @@ fn editor_city_50k() {
     let mut ui = CityUi::new(state);
     benchmark_ui(&mut ui, &fixture);
     report_process_memory("after_ui");
-    benchmark_viewport(&ui);
+    viewport::benchmark_viewport(&ui);
     assert_eq!(ui.world().state_hash(), fixture.initial_hash);
     println!("s6 final_hash={:016x}", fixture.initial_hash);
 }
