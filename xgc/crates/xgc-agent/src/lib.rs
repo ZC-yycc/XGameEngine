@@ -29,8 +29,8 @@ mod container_tests;
 
 pub use mcp::Mcp;
 use query::{
-    axis_index, omit_entity_defaults, projected_columns, projected_rows, FieldRef, Filter,
-    FilterOp, Projection, QueryEpoch, QUERY_DEFAULT_LIMIT, QUERY_MAX_LIMIT,
+    axis_index, omit_entity_defaults, projected_columns, projected_rows, ColumnFormat, FieldRef,
+    Filter, FilterOp, Projection, QueryEpoch, QUERY_DEFAULT_LIMIT, QUERY_MAX_LIMIT,
 };
 
 pub const PROTOCOL: &str = "xgc.agent/1";
@@ -184,13 +184,16 @@ impl<'trust> Agent<'trust> {
             .transpose()?
             .unwrap_or(true);
         let defaults = (!include_defaults).then_some(&self.registry);
-        let columns = match params.get("format").filter(|value| !value.is_null()) {
-            None => false,
+        let format = match params.get("format").filter(|value| !value.is_null()) {
+            None => None,
             Some(value) => match value.as_str() {
-                Some("rows") => false,
-                Some("columns") if select.is_some() => true,
-                Some("columns") => return Err("列式查询需要 select".into()),
-                _ => return Err("format 只接受 rows 或 columns".into()),
+                Some("rows") => None,
+                Some("columns" | "compact") if select.is_none() => {
+                    return Err("列式查询需要 select".into());
+                }
+                Some("columns") => Some(ColumnFormat::Plain),
+                Some("compact") => Some(ColumnFormat::Compact),
+                _ => return Err("format 只接受 rows、columns 或 compact".into()),
             },
         };
         let filter = self.parse_filter(params)?;
@@ -238,9 +241,9 @@ impl<'trust> Agent<'trust> {
                 .iter()
                 .map(|field| Projection::new(field, defaults))
                 .collect();
-            if columns {
+            if let Some(format) = format {
                 let (columns, rows) =
-                    projected_columns(&self.world, page, &projections, !include_defaults);
+                    projected_columns(&self.world, page, &projections, !include_defaults, format);
                 result["columns"] = columns;
                 result["rows"] = rows;
             } else {

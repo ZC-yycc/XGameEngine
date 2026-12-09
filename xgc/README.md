@@ -207,7 +207,9 @@ Agent 协议可完成 `describe（含能力清单）→ plan（含 before 预览
 replay → query / get / digest / stats / validate → save/load → revert / undo` 闭环；查询 IR 支持
 `select: ["core.transform:position"]` 字段投影、`filter` 的 `eq/ne/lt/le/gt/ge`
 标量比较（向量用 `axis: x/y/z/w` 取分量）与稳定分页。所有 64 位实体 ID 在 JSON
-里是十进制字符串，避免 2^53 精度丢失。`xgc check <world.json>` 会按注册表体检
+里是十进制字符串，避免 2^53 精度丢失。大批量读取可传 `format: "compact"` 和 `include_defaults: false`，按每页列目录还原字段。[解码规则](CUTOVER.md#agent-查询与重放)
+
+`xgc check <world.json>` 会按注册表体检
 未知组件 / 字段 / 值类型 / 重复项。`xgc migrate <旧.ron> <新.json>` 已能迁移旧
 `SceneV2` 的实体身份 / 名称 / 父子 / `Transform`，并补默认 `GlobalTransform`；
 参数也可以是一个目录：`xgc migrate <旧场景目录> <输出目录>` 会批量迁移所有

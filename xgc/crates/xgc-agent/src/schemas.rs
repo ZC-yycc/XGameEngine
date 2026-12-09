@@ -54,8 +54,8 @@ pub(super) fn query() -> Json {
                 "description": "指定字段时返回 rows，缺少或为 null 时返回完整 entities。"
             },
             "format": {
-                "enum": ["rows", "columns", null], "default": "rows",
-                "description": "columns 需要 select，返回类型目录 columns 和按列排列的 rows。首列为实体 ID，其余列按 select 排列，缺失值为 null。"
+                "enum": ["rows", "columns", "compact", null], "default": "rows",
+                "description": "columns 和 compact 需要 select，返回列目录 columns 和数组行 rows。首列是十进制实体 ID，其余列按 select 排列。compact 按页编码，每列至多带一种标记。有 prefix 时把它加回非 null 字符串开头，有 dictionary 时用非 null 格的零基下标取回原值。其他格直接读取，缺省区间见 include_defaults。"
             },
             "include_defaults": {
                 "type": ["boolean", "null"], "default": true,

@@ -10,6 +10,13 @@ use xgc_base::EntityId;
 use xgc_reflect::{ComponentId, FieldPath, Registry, Value};
 use xgc_world::{EntityData, World};
 
+mod compact;
+
+pub(super) enum ColumnFormat {
+    Plain,
+    Compact,
+}
+
 pub(super) const QUERY_DEFAULT_LIMIT: u64 = 100;
 pub(super) const QUERY_MAX_LIMIT: u64 = 1000;
 const CURSOR_PREFIX: &str = "q1:";
@@ -235,6 +242,7 @@ pub(super) fn projected_columns(
     ids: &[EntityId],
     fields: &[Projection<'_>],
     omit_defaults: bool,
+    format: ColumnFormat,
 ) -> (Json, Json) {
     let mut columns: Vec<_> = std::iter::once(json!({"name": "id", "type": "entity"}))
         .chain(fields.iter().map(|projection| {
@@ -246,7 +254,7 @@ pub(super) fn projected_columns(
     if omit_defaults {
         defaults.resize_with(fields.len(), Vec::<[usize; 2]>::new);
     }
-    let rows = ids
+    let mut rows: Vec<_> = ids
         .iter()
         .enumerate()
         .map(|(row_index, &id)| {
@@ -279,6 +287,9 @@ pub(super) fn projected_columns(
         if !ranges.is_empty() {
             column["default_rows"] = json!(ranges);
         }
+    }
+    if matches!(format, ColumnFormat::Compact) {
+        compact::encode(&mut columns, &mut rows);
     }
     (Json::Array(columns), Json::Array(rows))
 }

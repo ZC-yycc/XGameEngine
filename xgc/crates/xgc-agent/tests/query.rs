@@ -12,6 +12,9 @@ use xgc_world::{
     Velocity, WorldData,
 };
 
+#[path = "query/compact.rs"]
+mod compact;
+
 fn request(method: &str, params: Json) -> String {
     json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string()
 }
