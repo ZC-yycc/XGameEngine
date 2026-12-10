@@ -466,9 +466,7 @@ fn report_process_memory(stage: &str) {
     println!("s6 {stage} process_working_set=unavailable");
 }
 
-#[test]
-#[ignore = "S6 性能与真实 GPU 视口，使用 Release 串行独占 GPU"]
-fn editor_city_50k() {
+fn benchmark_project_open() -> (Fixture, EditorState) {
     if cfg!(debug_assertions) {
         panic!("请用 --release 运行 S6");
     }
@@ -493,7 +491,19 @@ fn editor_city_50k() {
     report("project_open_post_write_and_warm_cache", &opens);
     report_alloc("project_open", sample);
     report_process_memory("after_load");
+    (fixture, state)
+}
 
+#[test]
+#[ignore = "S6 项目打开测试，使用 Release 串行运行"]
+fn editor_city_50k_project_open() {
+    benchmark_project_open();
+}
+
+#[test]
+#[ignore = "S6 性能与真实 GPU 视口，使用 Release 串行独占 GPU"]
+fn editor_city_50k() {
+    let (fixture, state) = benchmark_project_open();
     let mut ui = CityUi::new(state);
     benchmark_ui(&mut ui, &fixture);
     report_process_memory("after_ui");
