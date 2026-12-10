@@ -131,6 +131,12 @@ pub(super) static METHODS: &[Method] = &[
         |agent, params| agent.plan(params),
     ),
     Method::new(
+        "edit.plan_prefab_instantiate",
+        "预览在已加载项目场景中实例化预制体并可选摆放。返回实例根 ID，用 edit.apply 提交。",
+        schemas::plan_prefab_instantiate,
+        |agent, params| agent.plan_prefab_instantiate(params),
+    ),
+    Method::new(
         "edit.plan_prefab_field_revert",
         "预览从预制体来源还原指定实例字段。使用 edit.apply 提交，字段已一致时 plan_id 为空。",
         schemas::plan_prefab_field_revert,

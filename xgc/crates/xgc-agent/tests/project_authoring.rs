@@ -15,6 +15,9 @@ use xgc_world::{EntityData, WorldData};
 const FIRST: &str = "scenes/a.json";
 const SECOND: &str = "scenes/b.json";
 
+#[path = "project_authoring/prefab_placement.rs"]
+mod prefab_placement;
+
 #[test]
 fn project_spawn_claims_are_unique_across_connections() {
     let fixture = Project::new();

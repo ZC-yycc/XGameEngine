@@ -124,20 +124,15 @@ impl EditorApp<'_> {
             .add_enabled(!self.prefab_path.is_empty(), egui::Button::new("Prefab"))
             .clicked()
         {
-            match self
-                .state
-                .instantiate_prefab_file(std::path::Path::new(&self.prefab_path))
-            {
-                Ok(id) => {
-                    self.status = Some(
-                        match self.state.set_entity_position(id, self.prefab_position) {
-                            Ok(()) => format!("已实例化 {}", id.raw()),
-                            Err(err) => err,
-                        },
-                    );
-                }
-                Err(err) => self.status = Some(err),
-            }
+            self.status = Some(
+                match self.state.instantiate_prefab_file(
+                    std::path::Path::new(&self.prefab_path),
+                    Some(self.prefab_position),
+                ) {
+                    Ok(id) => format!("已实例化 {}", id.raw()),
+                    Err(err) => err,
+                },
+            );
         }
         if ui
             .add_enabled(self.state.can_apply_prefab(), egui::Button::new("Apply"))

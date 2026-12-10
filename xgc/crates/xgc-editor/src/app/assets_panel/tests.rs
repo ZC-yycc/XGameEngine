@@ -218,7 +218,7 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     let mut probe = project.app();
     let root = probe
         .state
-        .instantiate_prefab_file(Path::new("./Assets//Pillar.prefab.json"))
+        .instantiate_prefab_file(Path::new("./Assets//Pillar.prefab.json"), None)
         .unwrap();
     let world = probe.state.world();
     let instance = world
@@ -294,10 +294,13 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
         format!("(guid: \"{guid}\")"),
     )
     .unwrap();
-    let first = app.state.instantiate_prefab_file(Path::new(path)).unwrap();
+    let first = app
+        .state
+        .instantiate_prefab_file(Path::new(path), None)
+        .unwrap();
     let second = app
         .state
-        .instantiate_prefab_file(&project.0.join(path))
+        .instantiate_prefab_file(&project.0.join(path), None)
         .unwrap();
     assert_eq!(source(&app.state, first), format!("guid://{guid}"));
     assert_eq!(source(&app.state, first), source(&app.state, second));

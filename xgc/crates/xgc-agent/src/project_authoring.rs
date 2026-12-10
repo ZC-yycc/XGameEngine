@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value as Json};
 use xgc_base::{plugin_metadata::NativePluginDeclaration, scene_catalog::SceneFile, EntityId};
-use xgc_host::prefab::load_instance_prefab;
+use xgc_host::prefab::{load_instance_prefab, ProjectPrefabs};
 use xgc_reflect::ComponentId;
 use xgc_store::{load_world, save_snapshot, ProjectSession};
 use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
 
-use crate::{required_str, required_u64, Agent};
+use crate::{finite_vec3, required_str, required_u64, Agent};
 
 pub(super) struct ProjectScene {
     session: ProjectSession,
@@ -46,6 +46,35 @@ impl ProjectScene {
 }
 
 impl Agent<'_> {
+    pub(super) fn plan_prefab_instantiate(&mut self, params: &Json) -> Result<Json, String> {
+        let prefab = required_str(params, "prefab")?;
+        let position = params
+            .get("position")
+            .filter(|value| !value.is_null())
+            .map(|value| finite_vec3(value, "position"))
+            .transpose()?;
+        let binding = self
+            .project_scene
+            .as_ref()
+            .ok_or("请先加载已登记的项目场景")?;
+        let project = ProjectPrefabs::new(binding.session.root())?;
+        let path = project.source_path(prefab)?;
+        let (data, source) = project.load_for_instantiation(&path, &self.registry)?;
+        let first = binding
+            .session
+            .authoring_entity_id_start(self.world.next_entity_id())
+            .map_err(|err| err.to_string())?;
+        let (plan, root) = self
+            .world
+            .plan_prefab_instantiate(&data, &source, position, first)?;
+        if !plan.is_valid() {
+            return Ok(self.plan_preview(&plan, None));
+        }
+        let mut response = self.store_plan(plan);
+        response["root"] = json!(root.to_string());
+        Ok(response)
+    }
+
     pub(super) fn plan_prefab_field_revert(&mut self, params: &Json) -> Result<Json, String> {
         let entity = EntityId::from_raw(required_u64(params, "entity")?);
         let component = params
@@ -164,9 +193,8 @@ impl Agent<'_> {
             });
             binding
                 .session
-                .claim_scene_entity_ids(
-                    &binding.scene,
-                    &binding.path,
+                .claim_entity_ids(
+                    Some((&binding.scene, &binding.path)),
                     first,
                     last,
                     self.world.next_entity_id(),

@@ -166,6 +166,7 @@ fn tools_list_exposes_every_agent_method() {
         "world.snapshot",
         "world.restore",
         "edit.plan",
+        "edit.plan_prefab_instantiate",
         "edit.plan_prefab_field_revert",
         "edit.apply",
         "edit.revert",

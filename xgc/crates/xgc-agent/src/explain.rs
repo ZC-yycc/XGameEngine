@@ -6,7 +6,7 @@ use xgc_render::{camera_view_projection_with_eye, explain_draw_model, ModelExtra
 use xgc_sim::{OverlapBody, RapierWorld};
 use xgc_world::{BodyKind, Camera, GlobalTransform, World};
 
-use crate::required_u64;
+use crate::{finite_float, finite_vec3, required_u64};
 
 pub(super) const DEFAULT_LOD_BIAS: f32 = 1.0;
 
@@ -16,16 +16,7 @@ pub(super) fn explain(world: &World, params: &Json) -> Result<Json, String> {
     let eye = match (provided(params, "camera"), provided(params, "eye")) {
         (Some(_), Some(_)) => return Err("camera 与 eye 只能提供其中一个".into()),
         (Some(_), None) => explicit_camera_eye(world, params)?,
-        (None, Some(eye)) => {
-            let Some([x, y, z]) = eye.as_array().map(Vec::as_slice) else {
-                return Err("eye 必须包含三个坐标".into());
-            };
-            [
-                finite_float(x, "eye")?,
-                finite_float(y, "eye")?,
-                finite_float(z, "eye")?,
-            ]
-        }
+        (None, Some(eye)) => finite_vec3(eye, "eye")?,
         // 眼点与投影尺寸无关；复用渲染器实际使用的相机选择。
         (None, None) => {
             camera_view_projection_with_eye(world, 1, 1).map_or([0.0; 3], |(_, eye)| eye)
@@ -108,15 +99,6 @@ fn explicit_camera_eye(world: &World, params: &Json) -> Result<[f32; 3], String>
 
 fn provided<'a>(params: &'a Json, name: &str) -> Option<&'a Json> {
     params.get(name).filter(|value| !value.is_null())
-}
-
-fn finite_float(value: &Json, name: &str) -> Result<f32, String> {
-    let max = f64::from(f32::MAX);
-    value
-        .as_f64()
-        .filter(|number| (-max..=max).contains(number))
-        .map(|number| number as f32)
-        .ok_or_else(|| format!("{name} 必须是有限的 f32 数值"))
 }
 
 fn reason_code(reason: ModelExtractionFailure) -> &'static str {

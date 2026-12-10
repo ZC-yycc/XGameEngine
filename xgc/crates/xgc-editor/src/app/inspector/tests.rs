@@ -159,7 +159,11 @@ fn inspector_reverts_a_nested_prefab_field_from_its_context_menu() {
     )
     .unwrap();
     let mut inspector = Inspector::seeded();
-    inspector.entity = inspector.app.state.instantiate_prefab_file(&path).unwrap();
+    inspector.entity = inspector
+        .app
+        .state
+        .instantiate_prefab_file(&path, None)
+        .unwrap();
     for (field, value) in [
         ("events[0].time", Value::F64(0.25)),
         ("events[0].name", Value::String("draft".into())),

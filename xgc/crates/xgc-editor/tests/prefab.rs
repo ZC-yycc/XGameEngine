@@ -53,7 +53,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
     .unwrap();
     let mut editor = EditorState::open(&temp.0).unwrap();
     let root = editor
-        .instantiate_prefab_file(Path::new("Prefabs/pillar.prefab.json"))
+        .instantiate_prefab_file(Path::new("Prefabs/pillar.prefab.json"), None)
         .unwrap();
     editor.save().unwrap();
     let scene_before = fs::read(&scene_path).unwrap();
@@ -100,7 +100,7 @@ fn apply_rejects_stale_scene_and_structural_or_play_changes() {
     let scene = temp.0.join("scene.json");
     write_asset(&asset);
     let mut editor = EditorState::default();
-    let root = editor.instantiate_prefab_file(&asset).unwrap();
+    let root = editor.instantiate_prefab_file(&asset, None).unwrap();
     editor.save_as(&scene).unwrap();
     let original = fs::read(&asset).unwrap();
     let scene_original = fs::read(&scene).unwrap();
@@ -221,7 +221,7 @@ fn instantiates_native_prefab_and_selects_root() {
     .unwrap();
     let mut editor = EditorState::demo();
     let before = editor.entities().len();
-    let result = editor.instantiate_prefab_file(&path);
+    let result = editor.instantiate_prefab_file(&path, None);
     std::fs::remove_file(path).unwrap();
     let root = result.unwrap();
     assert_eq!(editor.entities().len(), before + 1);
@@ -251,7 +251,7 @@ fn reverts_standalone_prefab_from_its_local_path() {
     .unwrap();
 
     let mut editor = EditorState::demo();
-    let root = editor.instantiate_prefab_file(&path).unwrap();
+    let root = editor.instantiate_prefab_file(&path, None).unwrap();
     editor.set_entity_position(root, [7.0, 8.0, 9.0]).unwrap();
     let count = editor.entities().len();
     asset.get_mut::<Name>(asset_key).unwrap().value = "Updated Pillar".into();

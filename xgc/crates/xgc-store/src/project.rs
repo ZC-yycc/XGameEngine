@@ -280,11 +280,17 @@ impl ProjectSession {
         })
     }
 
-    /// 提交端保留计划中显式指定的 ID。跳过的号随本次水位前移一起保留。
-    pub fn claim_scene_entity_ids(
+    /// 只读预览使用当下的项目水位。提交时持锁复核，预览不领号。
+    pub fn authoring_entity_id_start(&self, world_next_id: EntityId) -> Result<EntityId> {
+        let current = self.checked_authoring_manifest()?;
+        self.entity_id_start(&current.manifest, world_next_id)
+            .map(EntityId::from_raw)
+    }
+
+    /// 提交端保留计划中显式指定的 ID。已绑定的场景须仍登记在原路径。
+    pub fn claim_entity_ids(
         &mut self,
-        scene: &str,
-        expected_path: &Path,
+        binding: Option<(&str, &Path)>,
         first: EntityId,
         last: EntityId,
         world_next_id: EntityId,
@@ -293,7 +299,9 @@ impl ProjectSession {
             return Err(StoreError::Format("项目实体 ID 范围不合法".into()));
         }
         self.advance_entity_ids(world_next_id, |session, manifest| {
-            session.current_scene_path(manifest, scene, expected_path)?;
+            if let Some((scene, expected_path)) = binding {
+                session.current_scene_path(manifest, scene, expected_path)?;
+            }
             let start = manifest.next_entity_id;
             if first.raw() < start {
                 return Err(StoreError::Format(format!(
@@ -305,18 +313,23 @@ impl ProjectSession {
         Ok(())
     }
 
+    fn entity_id_start(&self, manifest: &ProjectManifest, world_next_id: EntityId) -> Result<u64> {
+        let start = manifest.next_entity_id;
+        if start < world_next_id.raw() || start < self.manifest.next_entity_id {
+            return Err(StoreError::Format(
+                "项目 ID 水位落后于场景或当前会话".into(),
+            ));
+        }
+        Ok(start)
+    }
+
     fn advance_entity_ids(
         &mut self,
         world_next_id: EntityId,
         end: impl FnOnce(&Self, &ProjectManifest) -> Result<u64>,
     ) -> Result<Range<u64>> {
         let (_lock, mut current) = self.lock_current_project()?;
-        let start = current.manifest.next_entity_id;
-        if start < world_next_id.raw() || start < self.manifest.next_entity_id {
-            return Err(StoreError::Format(
-                "项目 ID 水位落后于场景或当前会话".into(),
-            ));
-        }
+        let start = self.entity_id_start(&current.manifest, world_next_id)?;
         let end = end(self, &current.manifest)?;
         if end != start {
             current.manifest.next_entity_id = end;

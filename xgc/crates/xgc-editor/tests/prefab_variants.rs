@@ -61,7 +61,7 @@ fn variant_revert_inherits_base_changes_and_preserves_identity_and_placement() {
 
     let mut editor = EditorState::open(&fixture.0).unwrap();
     let root = editor
-        .instantiate_prefab_file(Path::new(VARIANT))
+        .instantiate_prefab_file(Path::new(VARIANT), None)
         .unwrap_or_else(|err| panic!("应能按基资产实例化变体：{err}"));
     let scene_parent = EntityId::from_raw(1);
     let child = editor
@@ -138,7 +138,9 @@ fn field_revert_reads_the_effective_variant_and_preserves_other_overrides() {
     write_variant(&fixture.0.join(VARIANT));
     write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(VARIANT), None)
+        .unwrap();
     let child = child_of(&editor, root);
     editor.select(Some(child));
     editor.save().unwrap();
@@ -196,7 +198,7 @@ fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
     ];
     let before = fixture.bytes(tracked);
     let error = editor
-        .instantiate_prefab_file(Path::new(VARIANT))
+        .instantiate_prefab_file(Path::new(VARIANT), None)
         .unwrap_err();
     assert!(error.contains("GUID"), "{error}");
     assert_eq!(fixture.bytes(tracked), before);
@@ -205,7 +207,9 @@ fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
     assert!(!editor.is_dirty() && !editor.can_undo() && !editor.can_redo());
 
     write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
-    let root = editor.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(VARIANT), None)
+        .unwrap();
     let child = child_of(&editor, root);
     editor.select(Some(child));
     let draft = editor.world().world_data();
@@ -238,7 +242,9 @@ fn apply_rejects_a_variant_source_without_changing_its_definition_or_base() {
     write_variant(&fixture.0.join(VARIANT));
     write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(VARIANT), None)
+        .unwrap();
     editor.save().unwrap();
     let child = child_of(&editor, root);
     let saved = editor.world().world_data();
@@ -289,14 +295,16 @@ fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths()
         let standalone = fixture.0.join("standalone.json");
         let (mut editor, root) = if registered {
             let mut editor = EditorState::open(&fixture.0).unwrap();
-            let root = editor.instantiate_prefab_file(Path::new(BASE)).unwrap();
+            let root = editor
+                .instantiate_prefab_file(Path::new(BASE), None)
+                .unwrap();
             editor.save().unwrap();
             (editor, root)
         } else {
             let mut editor = EditorState::default();
             // 资产在项目内，场景不在清单中，应走独立值写的持锁回调。
             let root = editor
-                .instantiate_prefab_file(&fixture.0.join(BASE))
+                .instantiate_prefab_file(&fixture.0.join(BASE), None)
                 .unwrap();
             editor.save_as(&standalone).unwrap();
             assert!(editor.project_root().is_none());
@@ -333,7 +341,9 @@ fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths()
         assert_eq!(editor.apply_selected_prefab().unwrap(), 2);
         assert_eq!(fs::read(&file).unwrap(), scene);
         let mut probe = EditorState::open(fixture.0.join(SECOND_SCENE)).unwrap();
-        let leaf = probe.instantiate_prefab_file(Path::new(LEAF)).unwrap();
+        let leaf = probe
+            .instantiate_prefab_file(Path::new(LEAF), None)
+            .unwrap();
         let world = probe.world();
         let animator = world.get::<Animator>(world.key(leaf).unwrap()).unwrap();
         assert_eq!(animator.speed, 2.0);
@@ -349,12 +359,16 @@ fn structural_apply_cannot_strand_a_variant_member_in_another_saved_scene() {
     write_variant_layer(&fixture.0.join(VARIANT), BASE_GUID, Vec::new());
     write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
     let mut other = EditorState::open(fixture.0.join(SECOND_SCENE)).unwrap();
-    let instance = other.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let instance = other
+        .instantiate_prefab_file(Path::new(VARIANT), None)
+        .unwrap();
     assert_source(&other, child_of(&other, instance), SOURCE_CHILD, false);
     other.save().unwrap();
 
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(BASE)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(BASE), None)
+        .unwrap();
     let child = child_of(&editor, root);
     editor.save().unwrap();
     editor.select(Some(child));
@@ -383,12 +397,16 @@ fn structural_apply_cannot_strand_a_variant_member_in_the_draft_or_history() {
     write_variant_layer(&fixture.0.join(VARIANT), BASE_GUID, Vec::new());
     write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(BASE)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(BASE), None)
+        .unwrap();
     let child = child_of(&editor, root);
     editor.save().unwrap();
     editor.select(Some(child));
     editor.delete_selected().unwrap();
-    let instance = editor.instantiate_prefab_file(Path::new(VARIANT)).unwrap();
+    let instance = editor
+        .instantiate_prefab_file(Path::new(VARIANT), None)
+        .unwrap();
     let variant_child = child_of(&editor, instance);
     assert_source(&editor, variant_child, SOURCE_CHILD, false);
     let before = fixture.bytes(GUARDED);

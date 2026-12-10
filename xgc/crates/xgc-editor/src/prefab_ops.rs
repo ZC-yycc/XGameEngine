@@ -9,28 +9,27 @@ use xgc_host::prefab::{
     canonical_prefab_path, load_instance_prefab, load_standalone, ProjectPrefabs,
 };
 use xgc_reflect::ComponentId;
-use xgc_world::{
-    instantiate_prefab, instantiate_prefab_with_ids, revert_prefab, revert_prefab_with_ids,
-    Component, Parent, PrefabInstance,
-};
+use xgc_world::{revert_prefab, revert_prefab_with_ids, PrefabInstance};
 
 use crate::EditorState;
 
 impl EditorState {
-    pub fn instantiate_prefab_file(&mut self, path: &Path) -> Result<EntityId, String> {
+    pub fn instantiate_prefab_file(
+        &mut self,
+        path: &Path,
+        position: Option<[f32; 3]>,
+    ) -> Result<EntityId, String> {
         if self.is_playing() {
             return Err("Play 期间不能实例化预制体".to_string());
         }
         let (data, source) = match self.project_root() {
             Some(root) => {
                 let project = ProjectPrefabs::new(root)?;
-                let path = project.path(path)?;
-                let prefab = project.load(&path, self.component_registry())?;
-                let source = match prefab.variant_source {
-                    Some(source) => source,
-                    None => project.flat_source(&path)?,
+                let path = match path.to_str().filter(|text| text.starts_with("guid://")) {
+                    Some(guid) => project.source_path(guid)?,
+                    None => project.path(path)?,
                 };
-                (prefab.world, source)
+                project.load_for_instantiation(&path, self.component_registry())?
             }
             None => {
                 let path = canonical_prefab_path(path)?;
@@ -41,35 +40,34 @@ impl EditorState {
                 (load_standalone(&path)?, source)
             }
         };
-        let root_asset = data
-            .entities
-            .iter()
-            .find(|entity| {
-                !entity
-                    .components
-                    .iter()
-                    .any(|component| component.component == Parent::ID)
-            })
-            .map(|entity| entity.id)
-            .ok_or_else(|| "预制体没有根实体".to_string())?;
+        let local = self.world.next_entity_id();
+        let first = match &self.project {
+            Some(project) => project
+                .authoring_entity_id_start(local)
+                .map_err(|err| err.to_string())?,
+            None => local,
+        };
+        let (plan, root) = self
+            .world
+            .plan_prefab_instantiate(&data, &source, position, first)?;
+        if !plan.is_valid() {
+            return Err(format!("预制体计划无效：{:?}", plan.diagnostics));
+        }
         let before = self.world.world_data();
-        let mapping = match &mut self.project {
-            Some(project) => instantiate_prefab_with_ids(
-                &mut self.world,
-                &data,
-                Some(&source),
-                |local, count| {
-                    project
-                        .reserve_entity_ids(count, local)
-                        .map_err(|err| err.to_string())
-                },
-            ),
-            None => instantiate_prefab(&mut self.world, &data, Some(&source)),
-        }?;
-        let root = mapping
-            .iter()
-            .find_map(|(asset, instance)| (*asset == root_asset).then_some(*instance))
-            .ok_or_else(|| "预制体根实体没有新 ID".to_string())?;
+        if let Some(project) = &mut self.project {
+            // 一份有效计划含连续 Spawn，首尾范围在规划时已作溢出检查。
+            let last = EntityId::from_raw(first.raw() + (plan.len() - 1) as u64);
+            let binding = self
+                .scene
+                .as_deref()
+                .zip(self.file.as_ref().map(|file| file.path.as_path()));
+            project
+                .claim_entity_ids(binding, first, last, local)
+                .map_err(|err| err.to_string())?;
+        }
+        self.world
+            .apply(&plan)
+            .map_err(|diagnostics| format!("预制体应用失败：{diagnostics:?}"))?;
         self.record_undo(before);
         self.selected = Some(root);
         self.dirty = true;

@@ -127,6 +127,24 @@ pub(super) fn world_path() -> Json {
     )
 }
 
+pub(super) fn plan_prefab_instantiate() -> Json {
+    let max = f64::from(f32::MAX);
+    object(
+        json!({
+            "prefab": {
+                "type": "string",
+                "description": "当前项目的相对预制体路径或 guid:// 引用。"
+            },
+            "position": {
+                "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "实例根位置。缺少或为 null 时保留资产位置。"
+            }
+        }),
+        &["prefab"],
+    )
+}
+
 pub(super) fn plan_prefab_field_revert() -> Json {
     object(
         json!({

@@ -570,6 +570,26 @@ fn required_u64(params: &Json, key: &str) -> Result<u64, String> {
     }
 }
 
+fn finite_float(value: &Json, name: &str) -> Result<f32, String> {
+    let max = f64::from(f32::MAX);
+    value
+        .as_f64()
+        .filter(|number| (-max..=max).contains(number))
+        .map(|number| number as f32)
+        .ok_or_else(|| format!("{name} 必须是有限的 f32 数值"))
+}
+
+fn finite_vec3(value: &Json, name: &str) -> Result<[f32; 3], String> {
+    let Some([x, y, z]) = value.as_array().map(Vec::as_slice) else {
+        return Err(format!("{name} 必须包含三个坐标"));
+    };
+    Ok([
+        finite_float(x, name)?,
+        finite_float(y, name)?,
+        finite_float(z, name)?,
+    ])
+}
+
 fn error_response(id: Json, message: String) -> String {
     json!({
         "jsonrpc": "2.0",

@@ -110,7 +110,9 @@ fn project_entry_points_and_history_share_declared_components() {
 fn structural_prefab_apply_keeps_declared_columns_in_the_draft() {
     let fixture = Fixture::new();
     let mut editor = EditorState::open(&fixture.0).expect("带已校验声明的项目应可编辑预制体");
-    let root = editor.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     assert_eq!(root.raw(), 10);
     assert_speed(&editor, root, 40.0);
     set_speed(&mut editor, root, 90.0);
@@ -169,7 +171,9 @@ fn structural_prefab_apply_keeps_declared_columns_in_the_draft() {
 fn structural_apply_rejects_changed_declaration_before_reading_other_scenes() {
     let fixture = Fixture::new();
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     editor.save().unwrap();
     let leaf = editor.spawn_entity("待写回的叶节点").unwrap();
     editor.add_component(leaf, Parent::NAME).unwrap();
@@ -198,7 +202,9 @@ fn structural_apply_rejects_changed_declaration_before_reading_other_scenes() {
 fn exported_draft_value_apply_rejects_changed_plugin_declaration() {
     let fixture = Fixture::new();
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     let export = "export.json";
     editor.save_as(fixture.0.join(export)).unwrap();
     assert!(editor.current_scene().is_none());

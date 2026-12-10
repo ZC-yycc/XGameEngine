@@ -118,6 +118,20 @@ impl ProjectPrefabs {
         .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))
     }
 
+    /// 实例化时固定实际使用的资产及其持久来源。变体保留自身 GUID。
+    pub fn load_for_instantiation(
+        &self,
+        path: &Path,
+        registry: &Registry,
+    ) -> Result<(WorldData, String), String> {
+        let prefab = self.load(path, registry)?;
+        let source = match prefab.variant_source {
+            Some(source) => source,
+            None => self.flat_source(path)?,
+        };
+        Ok((prefab.world, source))
+    }
+
     pub fn resolve(
         &self,
         path: &Path,
@@ -134,7 +148,7 @@ impl ProjectPrefabs {
         )
     }
 
-    pub fn flat_source(&self, path: &Path) -> Result<String, String> {
+    fn flat_source(&self, path: &Path) -> Result<String, String> {
         let relative_path = path
             .strip_prefix(&self.root)
             .map_err(|_| format!("预制体必须位于项目内：{}", path.display()))?;

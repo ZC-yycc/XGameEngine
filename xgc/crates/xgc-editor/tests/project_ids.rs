@@ -43,7 +43,7 @@ fn authoring_allocates_project_ids_across_scenes_and_undo() {
     assert!(first_scene.world().key(first).is_none());
     let second = first_scene.spawn_entity("这次新建保留").unwrap();
     let instance = second_scene
-        .instantiate_prefab_file(Path::new(PREFAB))
+        .instantiate_prefab_file(Path::new(PREFAB), None)
         .unwrap();
     assert_eq!(
         [first.raw(), second.raw(), instance.raw()],
@@ -99,7 +99,9 @@ fn revert_reserves_ids_only_for_new_prefab_members() {
     fixture.save_manifest();
 
     let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = editor
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     assert_eq!(root.raw(), 10);
     editor.set_entity_position(root, [7.0, 8.0, 9.0]).unwrap();
     let before = fs::read(&manifest).unwrap();
@@ -216,8 +218,12 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
 
     let mut first = EditorState::open(&a).unwrap();
     let mut second = EditorState::open(&b).unwrap();
-    let root = first.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
-    let other_root = second.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = first
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
+    let other_root = second
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     let child = EntityId::from_raw(root.raw() + 1);
     let other_child = EntityId::from_raw(other_root.raw() + 1);
     second
@@ -395,8 +401,12 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
 
     let mut first = EditorState::open(&a).unwrap();
     let mut second = EditorState::open(&b).unwrap();
-    let root = first.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
-    let other_root = second.instantiate_prefab_file(Path::new(PREFAB)).unwrap();
+    let root = first
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
+    let other_root = second
+        .instantiate_prefab_file(Path::new(PREFAB), None)
+        .unwrap();
     let placed_at = [7.0, 8.0, 9.0];
     first.set_entity_position(root, placed_at).unwrap();
     first.add_component(root, Parent::NAME).unwrap();

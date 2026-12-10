@@ -395,6 +395,18 @@ Agent 加载已登记场景时返回十进制字符串 `next_entity_id`。包含
 
 实际 XGame 以原生第 2 版项目和含 v6 预制体的原生第 2 版项目分别干跑、发布及体检，同时从同一份旧 RON 重新迁移。三份产物均为 4 个场景、1 个预制体，共 38 个实体 ID，水位 39，体检 0 问题。两份原生源目录逐文件校验通过。原生清单单独升级时只改清单，组合升级另改一份预制体包络。去掉清单和空锁文件后，三份产物的 43 个项目文件逐字节一致。原生第 2 版直接体检退出 1，已升级的项目重复升级退出 2。RON 重迁保留 `Scenes/*.ron` 逻辑名，可用 `--scene Scenes/character.ron` 启动原生播放器。四个入口的角色场景第 120 步均为 6 个实体、哈希 `c123b7e8fd701709`，`run-scripts` 终态快照与上轮逐字节一致。
 
+### 工具栏预制体摆放与无头对表
+
+编辑器 `Prefab` 按钮和 Agent 共用项目预制体解析及世界计划。摆放时在同一批 `Spawn` 数据中写入根位置、重映射父 ID，并按局部变换重算现有的全局变换。变体使用自身的 GUID，源成员 ID 沿用基资产。根缺少 `Transform` 时，工具栏报告失败，世界、选择和历史保持原状。两个可表示的局部坐标也可能在合成时溢出。计划在项目领号前拒绝无法存盘的全局变换。[项目资产解析](crates/xgc-host/src/prefab.rs) · [世界计划](crates/xgc-world/src/prefab_ops.rs) · [工具栏回归](crates/xgc-editor/src/app/toolbar/tests.rs)
+
+在 MCP 用 `world_load` 载入已登记场景，调用 `edit_plan_prefab_instantiate`，例如 `{"prefab":"Prefabs/Pillar.prefab.json","position":[7,2,-4]}`。`prefab` 也接受 `guid://` 引用。省略 `position` 或传 `null` 时保留资产位置。有效计划返回普通计划字段和十进制字符串 `root`。预览时读取当前项目水位，`edit_apply` 才持锁认领 ID，`world_save` 才写场景。跨场景冲突后重新规划会读到最新水位。JSON-RPC 方法是 `edit.plan_prefab_instantiate`。[协议实现](crates/xgc-agent/src/project_authoring.rs) · [项目领号](crates/xgc-store/src/project.rs) · [并发回归](crates/xgc-agent/tests/project_authoring/prefab_placement.rs)
+
+改前对真实 XGame 迁出物运行 MCP stdio，调用返回 `-32602`。工具栏红例中子节点的全局位置仍是 `[1,5,11]`，预期 `[5,8,2]`。根缺少变换时，原实现还会多留一个实体。改后在同一迁出物的三个副本上分别走 egui 工具栏事件、MCP stdio 和 JSON-RPC stdio。两种协议各做四次预览，项目文件原文、修改时间、水位、世界快照和事务历史相同。一次提交后，源 ID `36/37/38` 映射为 `39/40/41`，水位 `39 → 42`，场景修订 `0 → 1`，实体 `24 → 27`。根局部与全局位置均为 `[7,2,-4]`，子节点保留局部值，原有同源实例保持相同。重复提交同一幂等键返回原回执。
+
+三份保存的场景均为 179,460 B 且逐字节一致，SHA-256 为 `fc11407a827973d0b3c5f617140c2c98b5fd9167609917761305d7d2c30029a6`。各副本 `check` 均为 4 个场景、38 个项目实体、0 问题。工具栏 Undo/Redo 恢复完整前后快照。MCP Undo 与 JSON-RPC Revert 都恢复原 24 个实体和哈希，项目水位保持 42，重放两笔日志得到相同终态。重开仍能读取保存的摆放。源迁出物的 47 个文件摘要保持相同。最终双协议回执和场景对照位于验收机 `tmp/xgc-m3-prefab-placement/acceptance/candidate-41esjimg/`。该目录的工具发现对照核实原有 22 个工具的定义、顺序和初始化回执与改前相同。
+
+Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通过。210 个测试目标中 1,095 项通过、0 失败、30 项默认忽略。最终构建另运行真实迁出项目的工具栏测试。CLI 内建 schema 的 80,037 个字节与之前一致。Showcase 的 151 个状态点和四张同机严格截图通过，带插件四路回放的终态为 `24cbb54fb1a09fc6`，无插件三关的两个无头入口各重放 37,255 步，均通过 14 份金样。日志在验收机 `tmp/xgc-m3-prefab-placement/final.9i56lv/`。文档门禁通过，反兼容门禁仍有原先的 10 处超基线项。整树 Revert、结构性 Apply 和视口变换的无头等价仍待逐项验收。
+
 ## 迁移 Lua 接口审计
 
 干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，98 个同名引擎绑定已注册、84 个缺引擎绑定。其中 82 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)

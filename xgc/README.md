@@ -209,6 +209,8 @@ replay → query / get / digest / stats / validate → save/load → revert / un
 标量比较（向量用 `axis: x/y/z/w` 取分量）与稳定分页。所有 64 位实体 ID 在 JSON
 里是十进制字符串，避免 2^53 精度丢失。大批量读取可传 `format: "compact"` 和 `include_defaults: false`，按每页列目录还原字段。[解码规则](CUTOVER.md#agent-查询与重放)
 
+加载已登记的项目场景后，可调用 MCP 的 `edit_plan_prefab_instantiate`，用预制体路径或 GUID 和可选根位置生成计划，再用 `edit_apply` 提交。[预制体摆放用法与验收](CUTOVER.md#工具栏预制体摆放与无头对表)
+
 `xgc check <world.json>` 会按注册表体检
 未知组件 / 字段 / 值类型 / 重复项。`xgc migrate <旧.ron> <新.json>` 已能迁移旧
 `SceneV2` 的实体身份 / 名称 / 父子 / `Transform`，并补默认 `GlobalTransform`；

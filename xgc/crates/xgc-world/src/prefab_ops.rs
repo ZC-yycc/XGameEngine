@@ -13,7 +13,7 @@ use std::ops::Range;
 use xgc_base::EntityId;
 
 use crate::{
-    Command, Component, ComponentData, EntityData, GlobalTransform, Parent, PrefabInstance,
+    Command, Component, ComponentData, EntityData, GlobalTransform, Parent, Plan, PrefabInstance,
     Transform, Value, World, WorldData,
 };
 
@@ -33,24 +33,91 @@ pub fn instantiate_prefab_with_ids(
     source: Option<&str>,
     reserve: impl FnOnce(EntityId, usize) -> Result<Range<u64>, String>,
 ) -> Result<Vec<(EntityId, EntityId)>, String> {
-    let mapping = map_entities(world, prefab, &BTreeMap::new(), reserve)?;
-    let commands = prefab
-        .entities
-        .iter()
-        .map(|entity| {
-            let mut data = entity.clone().with_id(mapping[&entity.id]);
-            remap_parent(&mut data, &mapping);
-            if let Some(source) = source {
-                data.components
-                    .push(ComponentData::from_component(&instance_data(
-                        entity, source,
-                    )));
-            }
-            Command::Spawn { data }
-        })
-        .collect();
-    apply(world, commands, "预制体")?;
+    let (plan, mapping) = instantiation_plan(world, prefab, source, None, reserve)?;
+    apply_plan(world, &plan, "预制体")?;
     Ok(mapping.into_iter().collect())
+}
+
+impl World {
+    /// 只读构造摆放事务。项目可用清单水位预览新 ID，在提交边界再持久化。
+    pub fn plan_prefab_instantiate(
+        &self,
+        prefab: &WorldData,
+        source: &str,
+        position: Option<[f32; 3]>,
+        first_id: EntityId,
+    ) -> Result<(Plan, EntityId), String> {
+        let root = prefab
+            .entities
+            .iter()
+            .find(|entity| !has_parent(entity))
+            .ok_or("预制体没有根实体")?;
+        let placement = position.map(|position| (root.id, position));
+        let (plan, mapping) =
+            instantiation_plan(self, prefab, Some(source), placement, |_, count| {
+                local_ids(first_id, count)
+            })?;
+        Ok((plan, mapping[&root.id]))
+    }
+}
+
+fn instantiation_plan(
+    world: &World,
+    prefab: &WorldData,
+    source: Option<&str>,
+    placement: Option<(EntityId, [f32; 3])>,
+    reserve: impl FnOnce(EntityId, usize) -> Result<Range<u64>, String>,
+) -> Result<(Plan, BTreeMap<EntityId, EntityId>), String> {
+    let mapping = map_entities(world, prefab, &BTreeMap::new(), reserve)?;
+    let mut entities = Vec::with_capacity(prefab.entities.len());
+    for entity in &prefab.entities {
+        let mut data = entity.clone().with_id(mapping[&entity.id]);
+        remap_parent(&mut data, &mapping);
+        if let Some(source) = source {
+            data.components
+                .push(ComponentData::from_component(&instance_data(
+                    entity, source,
+                )));
+        }
+        if let Some((root, position)) = placement {
+            if entity.id == root {
+                place_root(&mut data, position)?;
+            }
+        }
+        entities.push(data);
+    }
+    if placement.is_some() {
+        rebuild_globals(&mut entities, Some(world), &[], None)?;
+    }
+    let commands = entities
+        .into_iter()
+        .map(|data| Command::Spawn { data })
+        .collect();
+    Ok((world.plan(commands), mapping))
+}
+
+fn place_root(data: &mut EntityData, position: [f32; 3]) -> Result<(), String> {
+    if position.iter().any(|value| !value.is_finite()) {
+        return Err("预制体摆放位置必须是有限值".into());
+    }
+    let transform = data
+        .components
+        .iter_mut()
+        .find(|component| component.component == Transform::ID)
+        .ok_or("预制体实例根没有 Transform")?;
+    // 保留原字段供构造器检查，只改本次摆放指定的位置。
+    read_component::<Transform>(transform)?;
+    let value = Value::Vec3(position.map(f64::from));
+    if let Some((_, old)) = transform
+        .fields
+        .iter_mut()
+        .find(|(name, _)| name == "position")
+    {
+        *old = value;
+    } else {
+        transform.fields.push(("position".into(), value));
+    }
+    Ok(())
 }
 
 /// 用映射重写父引用，保留指向映射外实体的引用。
@@ -149,7 +216,8 @@ pub fn revert_prefab_with_ids(
                 .map(|entity| Command::Despawn { entity }),
         )
         .collect();
-    apply(world, commands, "预制体 Revert")?;
+    let plan = world.plan(commands);
+    apply_plan(world, &plan, "预制体 Revert")?;
     Ok(mapping.into_iter().collect())
 }
 
@@ -354,6 +422,16 @@ fn rebuild_globals(
                 Some(parent) => GlobalTransform::compose(&parent, &local),
                 None => GlobalTransform::from_local(&local),
             };
+            // 局部值可表示时，合成仍可能溢出。不要发布无法重新加载的组件字段。
+            if global
+                .position
+                .iter()
+                .chain(&global.rotation)
+                .chain(&global.scale)
+                .any(|value| !value.is_finite())
+            {
+                return Err(format!("预制体实体 {id} 的全局变换超出有限范围"));
+            }
             globals.insert(id, global);
             parent_global = Some(global);
         }
@@ -392,14 +470,12 @@ fn live_pose(world: &World, id: EntityId) -> Option<LocalPose> {
     })
 }
 
-fn apply(world: &mut World, commands: Vec<Command>, operation: &str) -> Result<(), String> {
-    let plan = world.plan(commands);
+fn apply_plan(world: &mut World, plan: &Plan, operation: &str) -> Result<(), String> {
     if !plan.is_valid() {
         return Err(format!("{operation}计划无效：{:?}", plan.diagnostics));
     }
-    let next_id = world.next_id;
-    world.apply(&plan).map(|_| ()).map_err(|diagnostics| {
-        world.next_id = next_id;
-        format!("{operation}应用失败：{diagnostics:?}")
-    })
+    world
+        .apply(plan)
+        .map(|_| ())
+        .map_err(|diagnostics| format!("{operation}应用失败：{diagnostics:?}"))
 }
