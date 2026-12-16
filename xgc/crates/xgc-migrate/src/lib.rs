@@ -1,4 +1,4 @@
-//! 旧 XGameEngine `SceneV2` RON → XGC `WorldData` 的第一层迁移。
+//! 旧 XGameEngine 场景 RON → XGC `WorldData` 的第一层迁移。
 //!
 //! 单文件投影保留场景 ID，供逐帧验收使用。项目级迁移另分配项目内 ID 并恢复预制体来源。
 

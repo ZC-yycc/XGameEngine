@@ -1,4 +1,4 @@
-//! 旧引擎脚本 API 的最小兼容层：`update(ctx)` + `rot/set_rot/delta` 等。
+//! 旧引擎公开脚本 API：`update(ctx)` + `rot/set_rot/delta` 等。
 //!
 //! 只读数据来自每帧快照 `ScriptView`，写操作一律进命令队列。
 

@@ -19,7 +19,7 @@ use std::rc::Rc;
 use xgc_base::EntityId;
 use xgc_world::{Command, Component, UiInteraction, Value as FieldValue};
 
-use crate::legacy::{Commands, View};
+use crate::engine_api::{Commands, View};
 use crate::ui_api::{current_bool, element};
 
 /// 命令队列里同实体 / 同字段最后一条 `ui.interaction` 写入。

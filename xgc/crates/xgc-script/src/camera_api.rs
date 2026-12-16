@@ -6,7 +6,7 @@ use mlua::{Lua, Value as LuaValue};
 use xgc_base::EntityId;
 use xgc_world::{Camera, Component, Value};
 
-use crate::legacy::{push_set, push_transform, Commands, View};
+use crate::engine_api::{push_set, push_transform, Commands, View};
 use crate::rotation::euler_to_quat;
 use crate::view::ScriptView;
 

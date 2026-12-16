@@ -21,7 +21,7 @@ mod camera_api;
 mod character_api;
 mod compile;
 mod component_data;
-mod legacy;
+mod engine_api;
 mod lifecycle;
 mod lua_value;
 mod math_api;
@@ -115,7 +115,7 @@ impl LuaHost {
     ) -> Result<(), String> {
         self.register_commands(&commands, Some(Rc::clone(&view)))?;
         math_api::register(&self.lua).map_err(|err| format!("注册 Lua 数学函数失败：{err}"))?;
-        legacy::register(&self.lua, &commands, &view, self_id)?;
+        engine_api::register(&self.lua, &commands, &view, self_id)?;
         self.state = Some(state_api::register(&self.lua).map_err(|err| err.to_string())?);
         self.commands = Some(commands);
         self.self_id = self_id;

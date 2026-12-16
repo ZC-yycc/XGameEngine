@@ -14,7 +14,7 @@ use xgc_world::{
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
-use crate::legacy::View;
+use crate::engine_api::View;
 use crate::scene_api::SceneContext;
 
 mod cameras;

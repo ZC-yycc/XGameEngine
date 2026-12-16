@@ -14,7 +14,7 @@ use xgc_base::EntityId;
 use xgc_world::{Command, World};
 
 use crate::batch::BatchModule;
-use crate::legacy::Commands;
+use crate::engine_api::Commands;
 use crate::module::PreparedModule;
 use crate::{sandbox, LuaHost, ScriptView};
 

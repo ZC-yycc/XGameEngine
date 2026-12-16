@@ -25,7 +25,7 @@ use mlua::Lua;
 use xgc_base::EntityId;
 use xgc_world::{Command, ComponentData, EntityData, Value as FieldValue};
 
-use crate::legacy::{srgb_to_linear, Commands, View};
+use crate::engine_api::{srgb_to_linear, Commands, View};
 use crate::view::{EntityView, UiElementView};
 
 /// 旧端 `ui_ctx.rs` 里交给 `ui_spawn` 的实体名（不是显示文本，是 `core.name`）。

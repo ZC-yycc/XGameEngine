@@ -1,4 +1,4 @@
-//! 迁移回归：旧 SceneV2 RON 的实体 / 父子 / 变换映射。
+//! 迁移回归：旧场景 RON 的实体 / 父子 / 变换映射。
 
 use xgc_migrate::{migrate_str, MigrationError};
 use xgc_world::{

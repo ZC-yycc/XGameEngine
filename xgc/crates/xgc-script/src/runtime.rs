@@ -12,7 +12,7 @@ use xgc_base::scene_catalog::SceneCatalog;
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{AudioCommand, AudioMixer, Command, ListenerPose, Script, World};
 
-use crate::legacy::Commands;
+use crate::engine_api::Commands;
 use crate::scene_api::SceneContext;
 use crate::view::ScriptView;
 use crate::LuaHost;

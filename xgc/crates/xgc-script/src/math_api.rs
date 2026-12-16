@@ -3,7 +3,7 @@
 use glam::Vec3;
 use mlua::{Lua, Table};
 
-use crate::legacy::vector_table;
+use crate::engine_api::vector_table;
 
 pub(crate) fn register(lua: &Lua) -> mlua::Result<()> {
     let globals = lua.globals();

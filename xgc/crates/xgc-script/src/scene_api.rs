@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mlua::{Lua, Value};
 use xgc_base::scene_catalog::SceneCatalog;
 
-use crate::legacy::View;
+use crate::engine_api::View;
 
 #[derive(Clone, Debug)]
 pub(crate) struct SceneContext {

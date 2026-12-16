@@ -30,7 +30,7 @@ use std::rc::Rc;
 use xgc_base::EntityId;
 use xgc_world::{Command, Component, UiElement, Value as FieldValue};
 
-use crate::legacy::{srgb_to_linear, Commands, View};
+use crate::engine_api::{srgb_to_linear, Commands, View};
 use crate::view::{ScriptView, UiElementView};
 
 pub(crate) fn has_element(view: &ScriptView, id: u64) -> bool {

@@ -37,10 +37,24 @@ $patterns = [ordered]@{
     'migration-todo'  = 'TODO[^\r\n]*(migrat|compat)'
 }
 
-$skip = '\\(target|dist|outputs|\.git|\.workbuddy|node_modules|\.autosave)\\'
+# Vendored upstream sources (xgc/vendor) are not our migration surface:
+# patching them would turn local build fixes into permanent fork debt, so the
+# ratchet only scans repository-owned Rust files.
+$skip = '\\(target|dist|outputs|\.git|\.workbuddy|node_modules|\.autosave|vendor|tmp)\\'
 
-$files = Get-ChildItem -Path $Root -Recurse -File -Include *.rs -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch $skip }
+# Enumerate repository-owned Rust files through git so ignored local scratch
+# (tmp, target, caches) neither inflates counts nor makes a scan crawl those
+# trees. Fall back to a recursive listing when git is unavailable.
+$gitRoot = $null
+try { $gitRoot = git -C $Root rev-parse --show-toplevel 2>$null } catch {}
+if ($LASTEXITCODE -eq 0 -and $gitRoot) {
+    $files = @(git -C $Root ls-files --cached --others --exclude-standard -- '*.rs' |
+        ForEach-Object { Get-Item -LiteralPath (Join-Path $Root $_) -ErrorAction SilentlyContinue } |
+        Where-Object { $_ -and $_.FullName -notmatch $skip })
+} else {
+    $files = @(Get-ChildItem -Path $Root -Recurse -File -Include *.rs -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch $skip })
+}
 
 if (-not $files -or @($files).Count -eq 0) {
     Write-Output 'check-no-compat: no Rust files found.'

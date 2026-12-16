@@ -14,7 +14,7 @@ use mlua::{Lua, Value as LuaValue};
 use xgc_base::EntityId;
 use xgc_world::{CharacterController, Command, Component, Velocity};
 
-use crate::legacy::{push_set, vector_table, Commands, View};
+use crate::engine_api::{push_set, vector_table, Commands, View};
 
 pub(crate) fn register(
     lua: &Lua,

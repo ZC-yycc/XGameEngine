@@ -3,8 +3,6 @@
 //! 拆成 `tests/` 下的普通模块（不是测试二进制），让 `skinned_pbr` /
 //! `skinned_shadow` 两个测试文件共用同一份几何构造，也把各自的行数压回软上限内。
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 use xgc_render::identity;
@@ -220,3 +218,10 @@ fn write_test_png(path: &Path) {
         ])
         .unwrap();
 }
+
+// 这个夹具模块被三个测试二进制共用；每个二进制只用到其中一部分函数。
+// 用函数项引用把三种夹具都标成已使用，避免为了共用模块而重新放宽
+// 死代码检查，也不复制夹具构造代码。
+const _: fn() -> PathBuf = write_textured_skin_gltf;
+const _: fn(u16, u16) -> PathBuf = write_textured_skin_gltf_with_joint;
+const _: fn() -> PathBuf = write_skinned_cube_gltf;

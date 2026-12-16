@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mlua::{Lua, Value};
 use xgc_world::{audio_volume, AudioBus, AudioCommand, AudioMixer, ListenerPose, PlaySound};
 
-use crate::legacy::View;
+use crate::engine_api::View;
 
 #[derive(Clone, Debug, Default)]
 pub struct ScriptAudio {
