@@ -271,6 +271,11 @@ impl ScriptRuntime {
         self.view.borrow_mut().scene_request.take()
     }
 
+    /// 取走本帧脚本登记的粒子爆发请求，由宿主在粒子推进前提交。
+    pub fn take_particle_bursts(&mut self) -> Vec<(EntityId, u32)> {
+        std::mem::take(&mut self.view.borrow_mut().particle_bursts)
+    }
+
     /// 按旧世界的快照派发卸载钩子，发布新场景名并返回卸载时已经分配到的 ID 水位。
     pub fn complete_scene_switch(&mut self, previous: &World, path: String) -> u64 {
         self.refresh_view(previous, 0.0);
@@ -288,6 +293,7 @@ impl ScriptRuntime {
         view.entities.clear();
         view.pending_spawns.clear();
         view.body_velocities.clear();
+        view.particle_bursts.clear();
         // 听者和播放命令属于旧世界，脚本覆盖的主音量和总线音量属于播放会话。
         view.audio.listener = None;
         view.audio.commands.clear();
@@ -336,6 +342,7 @@ impl ScriptRuntime {
         view.audio.authored_mix = world.audio_mixer();
         // 独立脚本调用方未消费时，旧请求也不能漏进下一帧。
         view.scene_request = None;
+        view.particle_bursts.clear();
         view.audio.commands.clear();
     }
 

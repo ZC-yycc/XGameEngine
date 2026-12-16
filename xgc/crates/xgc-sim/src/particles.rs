@@ -160,6 +160,7 @@ impl EmitterState {
         config: &ParticleConfig,
         world: &GlobalTransform,
         dt: f32,
+        burst: u32,
         out: &mut Vec<ParticleQuad>,
     ) {
         if self.seed != config.seed || self.rng.is_none() {
@@ -208,6 +209,17 @@ impl EmitterState {
             }
         } else if !within_window {
             self.accum = 0.0;
+        }
+
+        // -- 脚本爆发（一次性：宿主已取走请求，这里只按上限补齐）--
+        // 爆发独立于发射开关与发射窗口：关掉持续发射后仍要能喷一次。
+        if burst > 0 {
+            for _ in 0..burst {
+                if self.particles.len() >= max {
+                    break;
+                }
+                self.spawn(config, world, axis, spread_rad);
+            }
         }
 
         // -- 积分与淘汰（保序：输出顺序因此可复现）--
@@ -298,6 +310,8 @@ impl EmitterState {
 #[derive(Default)]
 pub struct ParticleSystem {
     emitters: BTreeMap<EntityId, EmitterState>,
+    /// 脚本爆发请求按实体累加，下一次有效 `update` 消费，清空由 `clear` 负责。
+    pending_bursts: BTreeMap<EntityId, u32>,
     quads: Vec<ParticleQuad>,
     /// 本帧实体清单：复用容量，且只存可复制的句柄 / 变换，不克隆配置字符串。
     scratch: Vec<(EntityId, EntityKey, GlobalTransform)>,
@@ -327,6 +341,7 @@ impl ParticleSystem {
         }
         // 卡顿保护：巨大 dt 会让粒子瞬移穿墙、也会一次补出上限数量。
         let dt = dt.min(0.25);
+        let bursts = std::mem::take(&mut self.pending_bursts);
         self.quads.clear();
         self.scratch.clear();
         world.for_each2::<ParticleEmitter, GlobalTransform>(
@@ -346,7 +361,8 @@ impl ParticleSystem {
             let state = self.emitters.entry(id).or_default();
             let config = state.resolved(emitter);
             capacity = capacity.saturating_add(config.max_particles as usize);
-            state.step(&config, &transform, dt, &mut self.quads);
+            let burst = bursts.get(&id).copied().unwrap_or(0);
+            state.step(&config, &transform, dt, burst, &mut self.quads);
         }
         // 实体被删 / 发射器被摘：整桶丢掉（没有实体锚点的粒子 = 泄漏）。
         let live = &self.scratch;
@@ -359,6 +375,15 @@ impl ParticleSystem {
             emitters: self.scratch.len(),
             capacity,
         };
+    }
+
+    /// 登记一次脚本爆发；同帧多次请求累加，超过 `u32` 的极端值饱和而不是回绕。
+    pub fn request_burst(&mut self, id: EntityId, count: u32) {
+        if count == 0 {
+            return;
+        }
+        let pending = self.pending_bursts.entry(id).or_default();
+        *pending = pending.saturating_add(count);
     }
 
     /// 本帧的四边形序列。
@@ -379,6 +404,7 @@ impl ParticleSystem {
 
     pub fn clear(&mut self) {
         self.emitters.clear();
+        self.pending_bursts.clear();
         self.quads.clear();
         self.scratch.clear();
         self.stats = ParticleStats::default();
@@ -443,6 +469,51 @@ mod tests {
             (29..=31).contains(&count),
             "粒数应约等于 rate×时间：{count}"
         );
+    }
+
+    #[test]
+    fn burst_ignores_emission_switch_and_respects_cap() {
+        let config = ParticleConfig {
+            emitting: false,
+            rate: 0.0,
+            max_particles: 5,
+            lifetime: [10.0, 10.0],
+            ..ParticleConfig::default()
+        };
+        let (world, id) = world_with(config);
+        let mut system = ParticleSystem::new();
+        system.request_burst(id, 3);
+        system.request_burst(id, 4);
+        system.update(1.0 / 60.0, &world);
+        assert_eq!(
+            system.count_for(id),
+            5,
+            "爆发不受发射开关影响，但超出上限的部分必须丢弃"
+        );
+        system.update(1.0 / 60.0, &world);
+        assert_eq!(system.count_for(id), 5, "爆发请求只消费一次");
+    }
+
+    #[test]
+    fn burst_survives_invalid_step_and_is_cleared_with_system() {
+        let config = ParticleConfig {
+            emitting: false,
+            rate: 0.0,
+            max_particles: 16,
+            lifetime: [10.0, 10.0],
+            ..ParticleConfig::default()
+        };
+        let (world, id) = world_with(config);
+        let mut system = ParticleSystem::new();
+        system.request_burst(id, 2);
+        system.update(0.0, &world);
+        assert_eq!(system.count_for(id), 0, "无效步长不推进模拟");
+        system.update(1.0 / 60.0, &world);
+        assert_eq!(system.count_for(id), 2, "待结算爆发不能因无效步长丢失");
+        system.request_burst(id, 4);
+        system.clear();
+        system.update(1.0 / 60.0, &world);
+        assert_eq!(system.count_for(id), 0, "clear 必须同时清掉待结算爆发");
     }
 
     #[test]

@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController, Component,
-    ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent, PhysicsBody, Transform,
-    UiElement, UiInteraction, Value, Velocity, World,
+    ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent, ParticleEmitter,
+    PhysicsBody, Transform, UiElement, UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -58,6 +58,10 @@ pub struct EntityView {
     pub has_animator: bool,
     /// 叠加层是否已配置（旧端 `Animator.additive: Option`；XGC 以空剪辑名表示未配置）。
     pub has_additive: bool,
+    /// 是否挂着 `particle.emitter`；未挂时旧端粒子设置静默 no-op。
+    pub has_particle: bool,
+    /// 发射开关的帧内快照；setter 同帧读回新值。
+    pub particle_emitting: bool,
     /// `animation.layers` 的结构化帧内视图。
     pub anim_layers: Option<Value>,
     /// `ui.element` 快照（非 UI 实体为 `None`）。
@@ -110,6 +114,9 @@ impl EntityView {
         let animator = world.get::<Animator>(key);
         self.has_animator = animator.is_some();
         self.has_additive = animator.is_some_and(|animator| !animator.additive_clip.is_empty());
+        let particle = world.get::<ParticleEmitter>(key);
+        self.has_particle = particle.is_some();
+        self.particle_emitting = particle.is_some_and(|emitter| emitter.emitting);
 
         if let Some(element) = world.get::<UiElement>(key) {
             let ui = self.ui.get_or_insert_with(UiElementView::default);
@@ -146,6 +153,7 @@ struct MountCheckpoint {
     spawn_cursor: u64,
     audio: AudioCheckpoint,
     body_velocity_count: usize,
+    particle_bursts: usize,
     entities: Vec<EntityView>,
     pending_destroy: BTreeSet<u64>,
     cameras: Vec<(usize, Camera)>,
@@ -169,6 +177,8 @@ pub struct ScriptView {
     pub(crate) scene_request: Option<String>,
     /// 刚体指令跟随本帧脚本批次提交，初始化预检会撤销候选写入。
     pub(crate) body_velocities: Vec<(EntityId, [f32; 3])>,
+    /// 本帧脚本登记的爆发请求；宿主在粒子推进前取走，下一帧刷新会丢弃残留。
+    pub(crate) particle_bursts: Vec<(EntityId, u32)>,
     /// 下一帧可用的实体 ID（每帧从世界的 ID 分配游标重置）。
     ///
     /// 旧端 `ui_spawn` 用 `EntityId::new()` 单调分配；这里用世界计数器派生，
@@ -201,6 +211,7 @@ impl ScriptView {
                 spawn_cursor: view.spawn_cursor,
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
+                particle_bursts: view.particle_bursts.len(),
                 entities: Vec::new(),
                 pending_destroy: view.pending_destroy.clone(),
                 cameras: Vec::new(),
@@ -224,6 +235,7 @@ impl ScriptView {
             view.audio.restore(checkpoint.audio);
             view.body_velocities
                 .truncate(checkpoint.body_velocity_count);
+            view.particle_bursts.truncate(checkpoint.particle_bursts);
             if let Some(request) = checkpoint.scene_request {
                 view.scene_request = request;
             }
@@ -312,6 +324,14 @@ impl ScriptView {
         }
         if component == Camera::ID {
             self.stage_camera_field(EntityId::from_raw(id), field, value);
+            return;
+        }
+        if component == ParticleEmitter::ID {
+            if field == "emitting" {
+                if let Some(row) = self.entity_mut(id) {
+                    row.particle_emitting = value.as_bool().unwrap_or(row.particle_emitting);
+                }
+            }
             return;
         }
         if component != AnimationState::ID && component != AnimationLayers::ID {

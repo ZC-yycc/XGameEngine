@@ -27,6 +27,7 @@ mod lifecycle;
 mod lua_value;
 mod math_api;
 mod module;
+mod particle_api;
 mod pose;
 mod rotation;
 mod runtime;

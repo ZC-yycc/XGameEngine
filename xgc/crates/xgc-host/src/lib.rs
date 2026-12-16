@@ -134,10 +134,14 @@ impl ScriptedRunner {
             })?;
         if let Some(err) = self.runtime.take_error().or(native_error) {
             self.runtime.take_scene_request();
+            self.runtime.take_particle_bursts();
             self.audio.clear_samples();
             return Err(format!("第 {} 帧运行失败：{err}", frame + 1));
         }
         apply_root_motion(self.simulation.world_mut(), dt, &self.root_motion);
+        for (entity, count) in self.runtime.take_particle_bursts() {
+            self.particles.request_burst(entity, count);
+        }
         self.particles.update(dt, self.simulation.world());
         self.audio
             .update(&mut self.runtime, self.simulation.world());
