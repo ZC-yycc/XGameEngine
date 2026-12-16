@@ -212,12 +212,20 @@ struct MountCheckpoint {
     scene_request: Option<Option<String>>,
     // 只有初始化真的改过重力才记录旧值，失败时整体还原。
     gravity: Option<(Option<[f32; 3]>, bool)>,
+    // 时间倍率同样只在初始化真的设置过时记录旧值，失败时整体还原。
+    time_scale: Option<(Option<f32>, bool)>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct ScriptView {
     pub delta: f32,
     pub time: f32,
+    /// 脚本时间倍率；`None` 表示尚未写入，读取按默认 1.0。
+    ///
+    /// 用 `Option` 而不是 `f32` 是为了让派生 `Default` 的公开视图也默认 1.0，
+    /// 否则独立 `LuaHost` 在未刷新视图时会读到 0 倍率。
+    time_scale: Option<f32>,
+    time_scale_dirty: bool,
     pub entities: Vec<EntityView>,
     // 只对运行时自己刷新的视图使用二分。公开 LuaHost 的调用方仍可提供任意行序。
     entities_sorted: bool,
@@ -281,6 +289,7 @@ impl ScriptView {
                 cameras: Vec::new(),
                 scene_request: None,
                 gravity: None,
+                time_scale: None,
             });
         }
         let result = load();
@@ -311,8 +320,40 @@ impl ScriptView {
                 view.gravity = gravity;
                 view.gravity_dirty = dirty;
             }
+            if let Some((time_scale, dirty)) = checkpoint.time_scale {
+                view.time_scale = time_scale;
+                view.time_scale_dirty = dirty;
+            }
         }
         result
+    }
+
+    /// 脚本读到的会话时间倍率；尚未刷新时按旧端时钟默认值 1.0。
+    pub(crate) fn time_scale(&self) -> f32 {
+        self.time_scale.unwrap_or(1.0)
+    }
+
+    /// 登记本帧倍率修改；初始化预检失败时回滚到第一次修改前的值。
+    pub(crate) fn stage_time_scale(&mut self, scale: f32) {
+        let previous = (self.time_scale, self.time_scale_dirty);
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            checkpoint.time_scale.get_or_insert(previous);
+        }
+        self.time_scale = Some(scale);
+        self.time_scale_dirty = true;
+    }
+
+    pub(crate) fn reset_time_scale(&mut self, scale: f32) {
+        self.time_scale = Some(scale);
+        self.time_scale_dirty = false;
+    }
+
+    pub(crate) fn take_time_scale(&mut self) -> Option<f32> {
+        if !self.time_scale_dirty {
+            return None;
+        }
+        self.time_scale_dirty = false;
+        Some(self.time_scale())
     }
 
     /// 脚本读到的会话重力；尚未刷新时也返回物理求解的默认值。

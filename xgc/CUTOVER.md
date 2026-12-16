@@ -411,7 +411,7 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，158 个同名引擎绑定已注册、24 个缺引擎绑定。其中 22 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，160 个同名引擎绑定已注册、22 个缺引擎绑定。其中 20 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
 
@@ -437,6 +437,8 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 材质 4 个旧全局名称本轮接通：`material_asset` / `set_material_asset` / `set_material` / `clear_material`。旧端实体分别持有共享 `.mat` 资产引用与字段级可选覆盖；XGC 的 `render.material` 原先只有 `base_color` / `roughness` / `asset`，拿不到旧端 `metallic`，且只要组件存在就把 roughness 顶成 0.5，导致只设资产的实体覆盖模型材质。本轮将组件改为 `base_color`（始终乘入，白色为恒等）、`metallic` / `metallic_override`、`roughness` / `roughness_override` 与独立的 `asset`，`DrawItem` 与 `frame_color` 按两个覆盖标志决定是否替换资产 / 模型值；迁移补齐旧 `MaterialOverride.metallic` 与各字段 `Option` 的存在性投影，资产单独存在时不再伪造 roughness 覆盖。`material_asset` / 设置读取视图并在同帧重放未结算的 `SetField` / `AddComponent` 保持连续 setter 一致；`set_material` 按旧端口径消毒（颜色各分量非有限回 1、不做数值钳制；metallic 非有限回 0、roughness 非有限回 0.5，二者夹 0..1）并同时置两个覆盖标志，不碰资产；`clear_material` 只清覆盖、保留资产；空资产 / 清空后组件若已完全惰性则移除，避免默认组件代替旧端「无覆盖」。旧实现下 `material_asset` 为 nil 的新回归先失败（`tmp/material-red-script.log`，退出码 101），改后材质 Lua 回归 2 项、`xgc-render` 合成单测 5 项（含资产单独存在保留资产值 / 仅覆盖 metallic 不改资产 roughness）、迁移与 `xgc-cli` 迁移审计回归通过。绑定与回归见 [材质绑定](crates/xgc-script/src/material_api.rs) · [Lua 回归](crates/xgc-script/tests/material_api.rs) · [迁移回归](crates/xgc-migrate/tests/migrate.rs)。迁移干跑与正式输出核对 `legacy=182 registered=158 missing=24 standard_only=2 extra=0`。本轮 Windows MSVC 离线格式检查、全目标检查、严格 Clippy、xtask、文档门禁与全量串行测试通过：219 个测试目标 1,121 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志在验收机 `tmp/material-final-*.log`。
 
+
+时间 2 个旧全局名称本轮接通：`time_scale` / `set_time_scale`。旧端由 `GameClock` 提供全局倍率：非有限值忽略并保留上一档，合法值夹在 `[0, 100]`，倍率为 0 时冻结 `delta` / 总时间与固定步累计器但每帧 `update` 照常执行；XGC 把倍率作为 `ScriptRuntime` 的脚本可见时钟，默认 1.0，帧内 setter 经暂存视图当帧可读、下一帧生效，帧首按倍率缩放 `delta` / `time`，0 倍率仍派发 `update` 并跳过 `fixed_update`。倍率不是帧末命令，即使同帧命令计划无效也提交，避免暂停或恢复请求随坏命令一起丢失；挂载初始化失败时由快照回滚。XGC 当前调度只有一个固定步入口，因此倍率目前只缩放脚本可见时间与固定步钩子，宿主物理与动画系统步进不随倍率暂停或加速（旧端 0 倍率时整段固定步不消费），这是明确的迁移差异。回归覆盖默认值、同帧读写、下一帧缩放、0 倍率冻结 `delta` / `time` 并跳过固定步钩子但保留 `update`、非有限值忽略与 0..100 钳制（[Lua 回归](crates/xgc-script/tests/time_api.rs)）。旧实现下新回归在 `time_scale` 为 nil 处先失败（`tmp/time-red-script.log`，退出码 101）。迁移干跑与正式输出核对 `legacy=182 registered=160 missing=22 standard_only=2 extra=0`。绑定见 [时间绑定](crates/xgc-script/src/time_api.rs)。本轮 Windows MSVC 离线格式检查、全目标检查、严格 Clippy、xtask、文档门禁与全量串行测试通过：220 个测试目标 1,124 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志在验收机 `tmp/time-final-*.log`（`EXIT:0`）。
 
 ### Lua 挂载状态
 

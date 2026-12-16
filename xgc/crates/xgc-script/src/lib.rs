@@ -37,6 +37,7 @@ mod runtime;
 mod sandbox;
 mod scene_api;
 mod state_api;
+mod time_api;
 mod ui_api;
 mod ui_focus_api;
 mod ui_spawn_api;

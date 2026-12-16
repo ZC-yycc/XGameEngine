@@ -120,6 +120,11 @@ pub struct ScriptRuntime {
     entity_keys: Vec<(EntityId, EntityKey)>,
     script_keys: Vec<(EntityId, EntityKey)>,
     time: f32,
+    /// 脚本时间倍率；默认 1.0，由 `set_time_scale` 在帧末提交、下一帧生效。
+    ///
+    /// 旧端 `GameClock` 的倍率对下一帧 tick 生效，所以不能在写入当帧改变已经
+    /// 刷新到 `ScriptView` 的 `delta` / `time`。
+    time_scale: f32,
     /// 本帧第一处脚本错误。宿主（`run-scripts` / `trace`）据此标记帧失败。
     frame_error: Option<String>,
 }
@@ -142,6 +147,7 @@ impl ScriptRuntime {
             entity_keys: Vec::new(),
             script_keys: Vec::new(),
             time: 0.0,
+            time_scale: 1.0,
             frame_error: None,
         }
     }
@@ -152,6 +158,11 @@ impl ScriptRuntime {
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
         self.frame_error = None;
+        // 本帧统一使用帧首倍率：帧内 `set_time_scale` 只更新下一帧倍率，与旧端
+        // 「写入当帧可读、下一帧 tick 才生效」一致。倍率为 0 时旧端不再消费固定步，
+        // 这里保留 `update` 但跳过 `fixed_update` 派发。
+        let paused = self.time_scale == 0.0;
+        let dt = dt * self.time_scale;
         self.time += dt;
         self.refresh_view(world, dt);
         self.script_keys.clear();
@@ -203,7 +214,9 @@ impl ScriptRuntime {
             // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
             scripts.dispatch(entity, LuaHost::start_legacy, error);
             scripts.dispatch(entity, |host| host.update_legacy(dt), error);
-            scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+            if !paused {
+                scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+            }
             scripts.drain_into(&mut pending);
         }
         // 先派发本步物理碰撞，再派发上一步 Animator 排入的动画事件；事件写入同批结算。
@@ -232,10 +245,15 @@ impl ScriptRuntime {
         self.discard_action_edges();
         let mut view = self.view.borrow_mut();
         let gravity = view.take_physics_gravity();
+        let time_scale = view.take_time_scale();
         // 两个队列不能同时保持可变借用；物理输入通常为空，空 Vec 不分配。
         let physics_inputs = std::mem::take(&mut view.physics_inputs);
         let character_moves = std::mem::take(&mut view.character_moves);
         let body_velocities = view.body_velocities.drain(..);
+        // 倍率不是命令：命令计划失败也要提交，否则暂停请求会随坏命令一起丢失。
+        if let Some(scale) = time_scale {
+            self.time_scale = scale;
+        }
         if !pending.is_empty() {
             let plan = world.plan(pending);
             if !plan.is_valid() {
@@ -352,6 +370,7 @@ impl ScriptRuntime {
         let mut view = self.view.borrow_mut();
         view.delta = dt;
         view.time = self.time;
+        view.reset_time_scale(self.time_scale);
         view.refresh_entities(world, &mut self.entity_keys);
         view.refresh_cameras(world);
         view.spawn_cursor = world.next_entity_id().raw();
