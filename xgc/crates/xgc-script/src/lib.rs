@@ -26,6 +26,7 @@ mod entity_api;
 mod input_api;
 mod lifecycle;
 mod lua_value;
+mod material_api;
 mod math_api;
 mod module;
 mod particle_api;

@@ -281,6 +281,7 @@ fn render(context: &GpuContext, root: &Path, pose: Option<Vec<[f32; 16]>>) -> Fr
     let material = Material {
         base_color: [0.8, 0.7, 0.9, 1.0],
         roughness: 0.62,
+        roughness_override: true,
         ..Material::default()
     };
     match pose {

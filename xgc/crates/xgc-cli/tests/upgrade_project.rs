@@ -327,6 +327,7 @@ fn upgrades_v6_world_without_rounding_unrelated_numeric_fields() {
     let mut world = World::new();
     world.spawn((xgc_world::Material {
         roughness: 0.92,
+        roughness_override: true,
         ..Default::default()
     },));
     let main = source.join(MAIN_WORLD);

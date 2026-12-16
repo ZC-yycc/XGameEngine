@@ -130,6 +130,8 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-host/tests/character_api.rs` | 角色宿主回归：`character_move` 经宿主进入 Rapier KCC，跳过重力并把位移折算为三轴速度；多帧 `set_velocity` 与跳跃请求生效 |
 | `crates/xgc-host/src/window.rs` | 窗口输入桥：`WindowInput::sample` 累计视口内指针位置、位移与滚轮，第一次固定步取走一次（`take_script_pointer`），视口外只清按键、保留最后鼠标坐标；窗口逻辑坐标按 1280×720 归一 |
 | `crates/xgc-host/tests/particle_script.rs` | 粒子宿主回归：脚本爆发经宿主在粒子推进前结算一次，同帧多次累加且不重复登记 |
+| `crates/xgc-script/src/material_api.rs` | 材质脚本 API（4 个全局名）：`material_asset` / `set_material_asset` / `set_material` / `clear_material`。资产与字段覆盖相互独立；`set_material` 按旧端口径消毒（颜色非有限回 1、不做数值钳制，metallic 非有限回 0 并夹 0..1，roughness 非有限回 0.5 并夹 0..1）并同时置两个覆盖标志；空资产 / 清空后若组件已完全惰性则移除，避免留下会污染模型材质的默认覆盖；写操作走帧末命令并同步视图，同帧读回与连续 setter 原子结算，缺实体 / 非有限 id 沿用旧端 no-op 与 `""` 口径；回归见 `crates/xgc-script/tests/material_api.rs` |
+| `crates/xgc-script/tests/material_api.rs` | 材质 Lua 回归：资产与覆盖独立、同帧读回、`xgc.add` 后设置资产、缺实体与负数 id、非有限 / 钳制矩阵、清除保留资产、惰性组件移除 |
 | `crates/xgc-script/src/character_api.rs` | 角色脚本 API（8 个）：`axis`（读 `ScriptView.axes`，编辑器按 `input.ron` 的轴桥）、`character_is_grounded` / `character_velocity` / `character_ground_normal` / `character_is_sliding`（读帧首快照，非有限法线回落 +Y）、`character_simple_move` / `character_jump` / `character_set_velocity`（写帧末命令队列，`Velocity` 缺席时同帧去重补组件）、`character_move`（按米一次性位移，进 `ScriptView.character_moves` → `World` 瞬态队列，下一固定步 KCC 跳过重力直接消费）。除 `axis` 外都要求实体有 `physics.character` 且未被 `physics.body` 接管，非有限写值静默忽略；`simple_move` 只改水平两轴，`jump` 的负值 / NaN 归零；回归见 `crates/xgc-script/tests/character_api.rs` 与 `crates/xgc-host/tests/character_api.rs` |
 | `crates/xgc-script/src/runtime.rs` | `ScriptRuntime`：按持久实体 ID 和 `script.lua.paths` 挂载顺序派发，每个挂载独立 Lua 状态；卸载先派发 `on_destroy`，保留对存活实体的写入。`run_frame` 在 update/fixed_update 后依次派发碰撞与动画事件，命令同一帧结算。`take_error()` 将本帧第一处脚本错误交给宿主 |
 | `crates/xgc-editor/src/lib.rs` | 编辑器无头状态：打开 / 保存 / 实体列表 / Inspector / Play / Undo/Redo / demo / 轨道相机 / 项目场景切换（脏场景与 Play 期间拒绝） |
@@ -183,8 +185,8 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/text_draw.rs` | 文本绘制管线：一次 draw 画一批字形四边形（alpha 混合、不写深度），图集变动才重传 |
 | `crates/xgc-render/src/camera.rs` | `render.camera` + `GlobalTransform` → view-projection / 模型矩阵 / MVP；列主序 4x4 求逆与正交投影（天空盒 / 阴影视锥） |
 | `crates/xgc-render/src/pipeline.rs` | `TrianglePipeline` / `RenderCache`：单 draw 路径、颜色 / 深度管线、scissor / 圆角 SDF 裁剪（WGSL 在 `triangle.wgsl`；`Material` uniform 128 字节 = color / mvp / rect / border_color / radius / border_width / pad，圆角与边框都为 0 时片元直接返回实例色）、实例化缓存 |
-| `crates/xgc-render/src/draw.rs` | 从 `render.mesh` + `render.material` + `GlobalTransform` 抽 `DrawList`（含模型矩阵、材质资产引用与祖先骨架姿态）；`DrawItem.has_material` 记录「实体真的带 `render.material`」，没带时用模型材质；`DrawItem.layers` 带模型动画层栈（无基础 pose 时也参与） |
-| `crates/xgc-render/src/frame_color.rs` | 逐 draw 颜色合成：`模型基色因子 + 模型材质因子 → .mat 资产 → 实体覆盖（仅 has_material）→ 选择高亮`（分流前一次做完；模型材质在 mesh 上，别拿 `Material::default()` 顶） |
+| `crates/xgc-render/src/draw.rs` | 从 `render.mesh` + `render.material` + `GlobalTransform` 抽 `DrawList`（含模型矩阵、材质资产引用与祖先骨架姿态）；`DrawItem` 记录材质资产的 base_color / metallic / roughness 与 `metallic_override` / `roughness_override` 两个覆盖标志，带资产但没有覆盖标志时保留资产值；`DrawItem.layers` 带模型动画层栈（无基础 pose 时也参与） |
+| `crates/xgc-render/src/frame_color.rs` | 逐 draw 颜色合成：`模型基色因子 + 模型材质因子 → .mat 资产 → 实体覆盖（base_color 总相乘，metallic / roughness 只在对应覆盖标志为真时替换）→ 选择高亮`（分流前一次做完；模型材质在 mesh 上，别拿 `Material::default()` 顶） |
 | `crates/xgc-render/src/material.rs` | `.mat` 材质资产解析（基色乘子 + metallic / roughness，加载边界清洗） |
 | `crates/xgc-render/src/tone.rs` | ACES 曲线 CPU 镜像与 8 位对表辅助；另含着色器平光口径的 CPU 镜像（`ambient_light` / `fresnel_schlick` / `sky_kd_env`），平光测试期望值由它现算；`env_brdf_approx` / `env_specular` 已随预过滤环境 IBL 删除——镜像必须镜像着色器，留着就是死代码 |
 | `crates/xgc-base/src/render_settings.rs` | 项目画面与画质的类型、缺省值和消毒规则。迁移、原生清单、cooked 签名和渲染宿主共用，各宿主通过 `Renderer::apply_project_settings` 生效。MSAA 按设备支持降档，有效 LOD 偏置乘画质缩放，灯的分辨率覆盖画质档 |
@@ -280,7 +282,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 - `Replace` 会销毁并重建实体行，**旧 EntityKey 失效**，按 ID 重取句柄。
 - archetype 的每一行列长度必须相等；`despawn` 用 `swap_remove` 并修正被搬实体行号。
 - `World::spawn` 只接受元组 `Bundle`；重复组件在 debug 断言里拒绝。
-- **模型材质因子**：实体不带 `render.material` 时用模型自带的 `metallic` / `roughness`（glTF spec 缺省 1.0；内建图元 = 旧端 `MaterialParams::default` 的 metallic 0.0 / roughness 0.45）；只有 `DrawItem.has_material` 为真才用组件覆盖 roughness。`Material::default().roughness = 0.5` 不是模型缺省。
+- **模型材质因子**：实体不带 `render.material` 时用模型自带的 `metallic` / `roughness`（glTF spec 缺省 1.0；内建图元 = 旧端 `MaterialParams::default` 的 metallic 0.0 / roughness 0.45）；`render.material` 的 `metallic` / `roughness` 只在对应 `metallic_override` / `roughness_override` 为真时覆盖资产或模型值，只设 `asset` 或默认组件不会顶掉模型值；`base_color` 始终相乘（白色为恒等）。`Material::default().roughness = 0.5` 不是模型缺省。
 - **内建图元**：生成器必须与旧端逐顶点一致（cube 24 顶点带面法线 / UV、`sphere(0.5, 24, 32)` 平滑法线、cylinder 32 段、plane +Y 法线）；内建图元没有法线时会退回屏幕导数（分面），球面高光与条带会重新出现。
 - **并行写视图**：同批系统并行前先 `World::extract_writes` 取成 `WriteSet`（不 bump revision、不动实体表）；提取期间世界读不到该列、窗口内不许增删实体（`restore_writes` 断言兜底）。批内并行由 `System::supports_parted` / `run_parted` 声明，`Schedule::set_parallel_threads(n)` 显式打开（默认串行）：分区执行——支持 `supports_parted` 的系统并行、其余按注册顺序串行（批内两两无冲突 ⇒ 先串后并等价），CLI `run-world` / `trace` 可传线程数；panic 先还原再 unwind。
 - **帧首准备**：`System::prepare(&World)` 是命令结算之后、执行计划之前的**只读**阶段（按注册顺序调用，只重建派生缓存，不能改语义）；刚体表等派生状态必须在这里建，别挪进 `run`——会吃到本帧 `VelocitySystem` 的积分，整条物理轨迹多出 g·dt²。

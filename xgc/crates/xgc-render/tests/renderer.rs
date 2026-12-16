@@ -53,6 +53,7 @@ fn empty_world_clears_and_entity_emits_one_draw() {
         Material {
             base_color: [1.0, 0.0, 0.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));
@@ -106,6 +107,7 @@ fn empty_world_clears_and_entity_emits_one_draw() {
         Material {
             base_color: [0.0, 1.0, 0.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));
@@ -120,6 +122,7 @@ fn empty_world_clears_and_entity_emits_one_draw() {
         Material {
             base_color: [1.0, 0.0, 0.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));

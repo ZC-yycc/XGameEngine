@@ -43,6 +43,7 @@ fn hard_edge_world() -> World {
         Material {
             base_color: [1.0, 1.0, 1.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));

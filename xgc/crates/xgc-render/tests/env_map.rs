@@ -54,8 +54,11 @@ fn scene() -> World {
             model: "builtin://sphere".to_string(),
         },
         Material {
+            metallic: 0.0,
+            metallic_override: false,
             base_color: [1.0; 4],
             roughness: 0.1,
+            roughness_override: true,
             asset: "metal.mat".to_string(),
         },
     ));

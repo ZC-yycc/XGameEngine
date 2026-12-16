@@ -558,6 +558,7 @@ pub(crate) fn register(
         .map_err(|err| err.to_string())?;
     crate::entity_api::register(lua, commands, view, self_id)?;
     crate::character_api::register(lua, commands, view, self_id)?;
+    crate::material_api::register(lua, commands, view, self_id)?;
     crate::particle_api::register(lua, commands, view, self_id)
 }
 

@@ -137,7 +137,7 @@ fn maps_mesh_material_and_camera() {
                     ),
                     (
                         identity: (id: 3),
-                        data: Material((asset: None, overrides: Some((base_color: Some((0.5, 0.6, 0.7, 1.0)), roughness: Some(0.9))))),
+                        data: Material((asset: Some("guid://feedface"), overrides: Some((base_color: Some((0.5, 0.6, 0.7, 1.0)), metallic: Some(0.4), roughness: Some(0.9))))),
                     ),
                     (
                         identity: (id: 4),
@@ -162,16 +162,35 @@ fn maps_mesh_material_and_camera() {
         .iter()
         .find(|component| component.component == Material::ID)
         .unwrap();
-    let Value::Vec4(color) = material.fields[0].1 else {
+    assert_eq!(material.fields.len(), 6);
+    let field = |name: &str| {
+        material
+            .fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+            .unwrap_or_else(|| panic!("缺少材质字段 {name}"))
+    };
+    let Value::Vec4(color) = field("base_color") else {
         panic!("material base_color 不是 vec4");
     };
     assert!((color[0] - 0.5).abs() < 1e-6);
     assert!((color[1] - 0.6).abs() < 1e-6);
     assert!((color[2] - 0.7).abs() < 1e-6);
-    let Value::F64(roughness) = material.fields[1].1 else {
+    let Value::F64(metallic) = field("metallic") else {
+        panic!("material metallic 不是 f64");
+    };
+    assert!((metallic - 0.4).abs() < 1e-6);
+    assert_eq!(field("metallic_override"), &Value::Bool(true));
+    let Value::F64(roughness) = field("roughness") else {
         panic!("material roughness 不是 f64");
     };
     assert!((roughness - 0.9).abs() < 1e-6);
+    assert_eq!(field("roughness_override"), &Value::Bool(true));
+    assert_eq!(
+        field("asset"),
+        &Value::String("guid://feedface".to_string())
+    );
     let camera = root
         .components
         .iter()
@@ -179,6 +198,41 @@ fn maps_mesh_material_and_camera() {
         .unwrap();
     assert_eq!(camera.fields[0].1, Value::F64(75.0));
     assert_eq!(camera.fields[3].1, Value::Bool(true));
+}
+
+#[test]
+fn maps_asset_only_material_without_override_presence() {
+    let entries = r#"entries: [
+                    (
+                        identity: (id: 5),
+                        data: Material((asset: Some("Assets/only.mat"), overrides: None)),
+                    ),
+                ],"#;
+    let idx = SCENE.rfind("entries: [],").unwrap();
+    let mut scene = SCENE.to_string();
+    scene.replace_range(idx..idx + "entries: [],".len(), entries);
+    let (world, report) = migrate_str(&scene).unwrap();
+    assert_eq!(report.mapped_components, 1);
+    let child = &world.entities[1];
+    let material = child
+        .components
+        .iter()
+        .find(|component| component.component == Material::ID)
+        .unwrap();
+    let field = |name: &str| {
+        material
+            .fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value)
+            .unwrap()
+    };
+    assert_eq!(
+        field("asset"),
+        &Value::String("Assets/only.mat".to_string())
+    );
+    assert_eq!(field("metallic_override"), &Value::Bool(false));
+    assert_eq!(field("roughness_override"), &Value::Bool(false));
 }
 
 #[test]

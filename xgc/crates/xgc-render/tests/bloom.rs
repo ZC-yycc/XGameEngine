@@ -320,6 +320,7 @@ fn bloom_spreads_from_bright_geometry_without_lifting_the_corner() {
         Material {
             base_color: [1.0, 1.0, 1.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));

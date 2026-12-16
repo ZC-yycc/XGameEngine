@@ -54,12 +54,21 @@ impl Component for MeshRenderer {
 
 /// 内建：材质参数 = 共享材质资产引用（可空）+ 逐实体覆盖。
 ///
-/// 渲染侧的叠加顺序与旧引擎一致：`模型材质 → .mat 资产 → 本组件覆盖`，
-/// 基色都是乘子。`asset` 为空串表示不引用资产，与 `render.mesh.model` 的约定相同。
+/// 旧端的 `MaterialOverride` 每个字段都是 `Option`：只设置粗糙度时不能顺带把金属度
+/// 钉在缺省值，只引用 `.mat` 时也不能顶掉模型自带的 metallic / roughness。因此
+/// `metallic_override` / `roughness_override` 显式记录「是否覆盖」，默认 `false`；
+/// 基色是乘子，白色即恒等，所以不需要存在位。`asset` 与覆盖互相独立。
+///
+/// 显式通过反射写 `metallic` / `roughness` 时会顺手置上对应存在位，保持
+/// `xgc.set("render.material", "roughness", ...)` 的直观行为；要构造纯资产组件时
+/// 先写值再写存在位，或在迁移里按字段顺序写 `false`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     pub base_color: [f32; 4],
+    pub metallic: f32,
+    pub metallic_override: bool,
     pub roughness: f32,
+    pub roughness_override: bool,
     /// `.mat` 材质资产的 `guid://` 引用或项目相对路径；空串 = 不用资产。
     pub asset: String,
 }
@@ -68,7 +77,10 @@ impl Default for Material {
     fn default() -> Self {
         Self {
             base_color: [1.0; 4],
+            metallic: 0.0,
+            metallic_override: false,
             roughness: 0.5,
+            roughness_override: false,
             asset: String::new(),
         }
     }
@@ -83,14 +95,21 @@ impl Component for Material {
     }
 
     fn doc() -> &'static str {
-        "材质：基色 / 粗糙度覆盖 + 可选 .mat 资产引用"
+        "材质：基色 / 金属度 / 粗糙度覆盖 + 可选 .mat 资产引用"
     }
 
     fn fields() -> Vec<FieldDescriptor> {
         vec![
             FieldDescriptor::new("base_color", FieldType::Vec4, Value::Vec4([1.0; 4]))
                 .doc("线性基色 RGBA 乘子"),
-            FieldDescriptor::new("roughness", FieldType::F32, Value::F64(0.5)).doc("粗糙度 0..1"),
+            FieldDescriptor::new("metallic", FieldType::F32, Value::F64(0.0))
+                .doc("金属度覆盖值 0..1；写字段会同时置 metallic_override"),
+            FieldDescriptor::new("metallic_override", FieldType::Bool, Value::Bool(false))
+                .doc("是否用 metallic 覆盖模型 / 资产金属度"),
+            FieldDescriptor::new("roughness", FieldType::F32, Value::F64(0.5))
+                .doc("粗糙度覆盖值 0..1；写字段会同时置 roughness_override"),
+            FieldDescriptor::new("roughness_override", FieldType::Bool, Value::Bool(false))
+                .doc("是否用 roughness 覆盖模型 / 资产粗糙度"),
             FieldDescriptor::new("asset", FieldType::String, Value::String(String::new()))
                 .asset(AssetKind::Material)
                 .doc("材质资产引用（guid:// 或项目相对路径；空 = 不用）"),
@@ -105,7 +124,10 @@ impl Component for Material {
                 f64::from(self.base_color[2]),
                 f64::from(self.base_color[3]),
             ])),
+            "metallic" => Some(Value::F64(f64::from(self.metallic))),
+            "metallic_override" => Some(Value::Bool(self.metallic_override)),
             "roughness" => Some(Value::F64(f64::from(self.roughness))),
+            "roughness_override" => Some(Value::Bool(self.roughness_override)),
             "asset" => Some(Value::String(self.asset.clone())),
             _ => None,
         }
@@ -122,10 +144,39 @@ impl Component for Material {
                 })?;
                 Ok(())
             }
+            "metallic" => {
+                self.metallic = value.as_f32().ok_or_else(|| {
+                    format!(
+                        "render.material.metallic 期望 f32，得到 {}",
+                        value.type_name()
+                    )
+                })?;
+                self.metallic_override = true;
+                Ok(())
+            }
+            "metallic_override" => {
+                self.metallic_override = value.as_bool().ok_or_else(|| {
+                    format!(
+                        "render.material.metallic_override 期望 bool，得到 {}",
+                        value.type_name()
+                    )
+                })?;
+                Ok(())
+            }
             "roughness" => {
                 self.roughness = value.as_f32().ok_or_else(|| {
                     format!(
                         "render.material.roughness 期望 f32，得到 {}",
+                        value.type_name()
+                    )
+                })?;
+                self.roughness_override = true;
+                Ok(())
+            }
+            "roughness_override" => {
+                self.roughness_override = value.as_bool().ok_or_else(|| {
+                    format!(
+                        "render.material.roughness_override 期望 bool，得到 {}",
                         value.type_name()
                     )
                 })?;

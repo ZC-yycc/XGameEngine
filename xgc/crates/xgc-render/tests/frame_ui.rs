@@ -29,6 +29,7 @@ fn frame_composites_ui_after_scene() {
         Material {
             base_color: [1.0, 0.0, 0.0, 1.0],
             roughness: 0.5,
+            roughness_override: true,
             ..Material::default()
         },
     ));

@@ -170,7 +170,17 @@ struct OldMaterial {
 #[derive(Debug, Default, Deserialize)]
 struct OldMaterialOverrides {
     base_color: Option<glam::Vec4>,
+    metallic: Option<f32>,
     roughness: Option<f32>,
+}
+
+struct MigratedMaterial {
+    base_color: [f32; 4],
+    metallic: f32,
+    metallic_override: bool,
+    roughness: f32,
+    roughness_override: bool,
+    asset: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -242,16 +252,25 @@ fn migrate_parsed(
                 }
                 OldComponentData::Material(old_material) => {
                     let overrides = old_material.overrides.as_ref();
-                    material = Some((
-                        overrides
+                    material = Some(MigratedMaterial {
+                        base_color: overrides
                             .and_then(|overrides| overrides.base_color)
                             .map(|color| color.to_array())
                             .unwrap_or([1.0; 4]),
-                        overrides
+                        metallic: overrides
+                            .and_then(|overrides| overrides.metallic)
+                            .unwrap_or(0.0),
+                        metallic_override: overrides
+                            .and_then(|overrides| overrides.metallic)
+                            .is_some(),
+                        roughness: overrides
                             .and_then(|overrides| overrides.roughness)
                             .unwrap_or(0.5),
-                        old_material.asset.clone().unwrap_or_default(),
-                    ));
+                        roughness_override: overrides
+                            .and_then(|overrides| overrides.roughness)
+                            .is_some(),
+                        asset: old_material.asset.clone().unwrap_or_default(),
+                    });
                     report.mapped_components += 1;
                 }
                 OldComponentData::Camera(old_camera) => {
@@ -352,21 +371,36 @@ fn migrate_parsed(
                 fields: vec![("model".to_string(), Value::String(model))],
             });
         }
-        if let Some((base_color, roughness, asset)) = material {
+        if let Some(material) = material {
             components.push(ComponentData {
                 component: Material::ID,
                 fields: vec![
                     (
                         "base_color".to_string(),
                         Value::Vec4([
-                            f64::from(base_color[0]),
-                            f64::from(base_color[1]),
-                            f64::from(base_color[2]),
-                            f64::from(base_color[3]),
+                            f64::from(material.base_color[0]),
+                            f64::from(material.base_color[1]),
+                            f64::from(material.base_color[2]),
+                            f64::from(material.base_color[3]),
                         ]),
                     ),
-                    ("roughness".to_string(), Value::F64(f64::from(roughness))),
-                    ("asset".to_string(), Value::String(asset)),
+                    (
+                        "metallic".to_string(),
+                        Value::F64(f64::from(material.metallic)),
+                    ),
+                    (
+                        "metallic_override".to_string(),
+                        Value::Bool(material.metallic_override),
+                    ),
+                    (
+                        "roughness".to_string(),
+                        Value::F64(f64::from(material.roughness)),
+                    ),
+                    (
+                        "roughness_override".to_string(),
+                        Value::Bool(material.roughness_override),
+                    ),
+                    ("asset".to_string(), Value::String(material.asset)),
                 ],
             });
         }

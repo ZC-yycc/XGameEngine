@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController,
-    CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent,
-    ParticleEmitter, PhysicsBody, PhysicsInput, Transform, UiElement, UiInteraction, Value,
-    Velocity, World,
+    CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, Material, MeshRenderer,
+    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, Transform, UiElement, UiInteraction,
+    Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -45,6 +45,14 @@ pub struct EntityView {
     pub name: String,
     pub model: String,
     pub has_mesh: bool,
+    /// 是否挂着 `render.material`；缺失时读取 API 走默认值且设置静默 no-op。
+    pub has_material: bool,
+    pub material_base_color: [f32; 4],
+    pub material_metallic: f32,
+    pub material_metallic_override: bool,
+    pub material_roughness: f32,
+    pub material_roughness_override: bool,
+    pub material_asset: String,
     pub position: Option<[f32; 3]>,
     pub rotation: [f32; 4],
     pub scale: Option<[f32; 3]>,
@@ -126,6 +134,23 @@ impl EntityView {
         } else {
             self.model.clear();
             self.has_mesh = false;
+        }
+        if let Some(material) = world.get::<Material>(key) {
+            self.has_material = true;
+            self.material_base_color = material.base_color;
+            self.material_metallic = material.metallic;
+            self.material_metallic_override = material.metallic_override;
+            self.material_roughness = material.roughness;
+            self.material_roughness_override = material.roughness_override;
+            self.material_asset.clone_from(&material.asset);
+        } else {
+            self.has_material = false;
+            self.material_base_color = [1.0; 4];
+            self.material_metallic = 0.0;
+            self.material_metallic_override = false;
+            self.material_roughness = 0.5;
+            self.material_roughness_override = false;
+            self.material_asset.clear();
         }
 
         // 动态字段路径和按名 setter 共享待结算的 Value，只投影它们实际会改的字段。
@@ -417,6 +442,47 @@ impl ScriptView {
                         row.layer = (*index as u8) & 31;
                     }
                 }
+            }
+            return;
+        }
+        if component == Material::ID {
+            let Some(row) = self.entity_mut(id).filter(|row| row.has_material) else {
+                return;
+            };
+            match field {
+                "base_color" => {
+                    if let Some(color) = value.as_vec4() {
+                        row.material_base_color = color;
+                    }
+                }
+                "metallic" => {
+                    if let Some(metallic) = value.as_f32() {
+                        row.material_metallic = metallic;
+                        row.material_metallic_override = true;
+                    }
+                }
+                "metallic_override" => {
+                    if let Some(flag) = value.as_bool() {
+                        row.material_metallic_override = flag;
+                    }
+                }
+                "roughness" => {
+                    if let Some(roughness) = value.as_f32() {
+                        row.material_roughness = roughness;
+                        row.material_roughness_override = true;
+                    }
+                }
+                "roughness_override" => {
+                    if let Some(flag) = value.as_bool() {
+                        row.material_roughness_override = flag;
+                    }
+                }
+                "asset" => {
+                    if let Some(asset) = value.as_string() {
+                        row.material_asset = asset.to_owned();
+                    }
+                }
+                _ => {}
             }
             return;
         }

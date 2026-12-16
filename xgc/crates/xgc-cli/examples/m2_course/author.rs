@@ -173,6 +173,7 @@ impl<'a> AuthoredScene<'a> {
             &Material {
                 base_color: [0.96, 0.34, 0.06, 1.0],
                 roughness: 0.38,
+                roughness_override: true,
                 ..Material::default()
             },
         );
@@ -306,6 +307,7 @@ impl<'a> AuthoredScene<'a> {
             data(&Material {
                 base_color: color,
                 roughness: 0.72,
+                roughness_override: true,
                 ..Material::default()
             }),
         ];

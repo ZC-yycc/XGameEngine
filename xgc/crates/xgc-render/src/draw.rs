@@ -54,7 +54,13 @@ pub struct DrawItem {
     ///
     /// 旧端叠加顺序是 `模型材质 → .mat 资产 → 实体覆盖`：没有组件时模型材质的
     /// metallic / roughness 必须保留，不能被 `Material::default()` 顶掉。
+    /// 有组件但只引用 `.mat` 资产时同样不能把 roughness 顶成组件缺省值，是否覆盖
+    /// 由下面两个存在位决定。
     pub has_material: bool,
+    /// 实体覆盖是否包含 metallic；没有覆盖时必须保留模型 / 资产的值。
+    pub metallic_override: bool,
+    /// 实体覆盖是否包含 roughness；纯 `.mat` 资产组件必须为 false。
+    pub roughness_override: bool,
     pub transform: Mat4,
     pub pose: Option<Vec<[f32; 16]>>,
     /// 要采样的 glTF 剪辑；渲染侧据此把 `pose` 补成动画后的关节矩阵。
@@ -239,11 +245,13 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
             model: model.to_owned(),
             color: material.map_or([1.0; 4], |material| material.base_color),
             roughness: material.map_or(0.0, |material| material.roughness),
-            metallic: 0.0,
+            metallic: material.map_or(0.0, |material| material.metallic),
             material_asset: material
                 .map(|material| material.asset.clone())
                 .unwrap_or_default(),
             has_material: material.is_some(),
+            metallic_override: material.is_some_and(|material| material.metallic_override),
+            roughness_override: material.is_some_and(|material| material.roughness_override),
             transform: model_matrix(transform),
             pose,
             animation,

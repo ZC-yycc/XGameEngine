@@ -38,6 +38,7 @@ fn scene(roughness: f32) -> World {
         },
         Material {
             roughness,
+            roughness_override: true,
             ..Material::default()
         },
     ));

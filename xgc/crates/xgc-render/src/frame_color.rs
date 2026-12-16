@@ -13,11 +13,12 @@ use super::glb::MeshError;
 ///
 /// 叠加顺序与旧端 `MaterialParams` 完全一致：**模型材质 → `.mat` 资产 → 实体覆盖**。
 /// - 基色：三者都是乘子；
-/// - metallic / roughness：模型材质给底值，资产**替换**，实体覆盖再替换
-///   （旧端 `with_asset` / `merged_with` 同语义；`metallic` 不在实体覆盖的字段里）。
+/// - metallic / roughness：模型材质给底值，资产**替换**，实体覆盖按存在位再替换
+///   （旧端 `with_asset` / `merged_with` 同语义）。
 ///
 /// 实体没有 `render.material` 组件时必须保留模型材质的 metallic / roughness ——
 /// 用 `Material::default()` 顶掉会让 Box.glb（glTF roughness 缺省 1.0）多出镜面高光。
+/// 有组件但只引用 `.mat` 资产时同理，所以覆盖只看存在位，不看组件是否存在。
 pub(crate) fn compose_colors(
     meshes: &mut MeshCache,
     list: &mut DrawList,
@@ -41,7 +42,10 @@ pub(crate) fn compose_colors(
             metallic = asset.metallic;
             roughness = asset.roughness;
         }
-        if item.has_material {
+        if item.metallic_override {
+            metallic = item.metallic;
+        }
+        if item.roughness_override {
             roughness = item.roughness;
         }
         item.metallic = metallic;
@@ -114,8 +118,11 @@ mod tests {
                 model: "Box.glb".to_string(),
             },
             xgc_world::Material {
+                metallic: 0.0,
+                metallic_override: false,
                 base_color: [1.0; 4],
                 roughness: 0.2,
+                roughness_override: true,
                 asset: String::new(),
             },
         ));
@@ -143,8 +150,11 @@ mod tests {
                 model: "Box.glb".to_string(),
             },
             xgc_world::Material {
+                metallic: 0.0,
+                metallic_override: false,
                 base_color: [1.0; 4],
                 roughness: 0.9,
+                roughness_override: true,
                 asset: "Materials/PolishedMetal.mat".to_string(),
             },
         ));
@@ -154,5 +164,63 @@ mod tests {
         assert_eq!(list.items[0].metallic, 1.0);
         // 实体覆盖仍然最后生效（旧端叠加顺序：模型 → 资产 → 覆盖）。
         assert_eq!(list.items[0].roughness, 0.9);
+    }
+
+    /// 只有资产、没有覆盖位时，组件里的默认 roughness = 0.5 绝不能再顶掉资产值。
+    /// 旧端把「组件存在」当「覆盖存在」，迁移来的 asset-only 实体因此被压平。
+    #[test]
+    fn asset_only_material_keeps_asset_roughness_and_metallic() {
+        let root = resources();
+        if !root.join("Box.glb").exists() || !root.join("Materials/PolishedMetal.mat").exists() {
+            eprintln!("skip: 缺少 Box.glb 或 PolishedMetal.mat");
+            return;
+        }
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: "Box.glb".to_string(),
+            },
+            xgc_world::Material {
+                asset: "Materials/PolishedMetal.mat".to_string(),
+                ..Default::default()
+            },
+        ));
+        let mut list = build_draw_list(&world);
+        let mut meshes = MeshCache::new(root);
+        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        assert_eq!(list.items[0].metallic, 1.0);
+        assert_eq!(list.items[0].roughness, 0.35);
+    }
+
+    /// 覆盖按字段生效：只写了 metallic 时 roughness 仍取资产（0.35），
+    /// 不受组件里默认 roughness 的干扰。
+    #[test]
+    fn metallic_override_leaves_asset_roughness_untouched() {
+        let root = resources();
+        if !root.join("Box.glb").exists() || !root.join("Materials/PolishedMetal.mat").exists() {
+            eprintln!("skip: 缺少 Box.glb 或 PolishedMetal.mat");
+            return;
+        }
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: "Box.glb".to_string(),
+            },
+            xgc_world::Material {
+                metallic: 0.25,
+                metallic_override: true,
+                asset: "Materials/PolishedMetal.mat".to_string(),
+                ..Default::default()
+            },
+        ));
+        let mut list = build_draw_list(&world);
+        let mut meshes = MeshCache::new(root);
+        compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
+        assert_eq!(list.items[0].metallic, 0.25);
+        assert_eq!(list.items[0].roughness, 0.35);
     }
 }
