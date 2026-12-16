@@ -9,19 +9,38 @@ use crate::{System, SystemAccess};
 #[derive(Default)]
 pub struct HierarchySystem {
     nodes: Vec<HierarchyNode>,
-    locals: Vec<Transform>,
+    node_ids: Vec<EntityId>,
+    /// 分开缓存位置与旋转 / 缩放：稳态只移动位置时传播不必把每个节点的旋转缩放也读进缓存。
+    positions: Vec<[f32; 3]>,
+    rotation_scales: Vec<RotationScale>,
     indices: HashMap<EntityId, usize>,
     children: Vec<Children>,
-    parent_first: Vec<(usize, Option<usize>)>,
-    write_order: Vec<(EntityKey, usize)>,
+    /// 紧凑的父索引表：`(节点下标, 父下标)`；父下标 `u32::MAX` 表示根。
+    parent_first: Vec<(u32, u32)>,
+    write_order: Vec<(EntityKey, u32)>,
     globals: Vec<GlobalTransform>,
+    /// 每个节点本轮是否需要重算世界旋转 / 缩放。只移动位置时子树可跳过四元数复合与归一化。
+    rotation_scale_dirty: Vec<bool>,
+    /// 上次完整收集时的世界层级代际；相同即可走只读局部变换的稳态路径。
+    hierarchy_epoch: Option<u64>,
+    /// 复用世界侧脏 key 列表的缓冲，避免每帧分配。
+    transform_dirty_keys: Vec<EntityKey>,
 }
 
 #[derive(PartialEq, Eq)]
 struct HierarchyNode {
     key: EntityKey,
-    id: EntityId,
-    parent: Option<EntityId>,
+    /// `u64::MAX` 是坏数据哨兵，合法持久 ID 不会取到，避免父节点字段膨胀成 16 字节。
+    parent: EntityId,
+}
+
+const NO_PARENT: EntityId = EntityId::from_raw(u64::MAX);
+const NO_PARENT_INDEX: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Default)]
+struct RotationScale {
+    rotation: [f32; 4],
+    scale: [f32; 3],
 }
 
 #[derive(Default)]
@@ -33,31 +52,168 @@ struct Children {
 impl HierarchySystem {
     fn gather(&mut self, world: &World) -> bool {
         let mut topology_changed = false;
-        self.locals.clear();
-        world.for_each_hierarchy_input(|key, id, parent, local| {
+        let nodes = &mut self.nodes;
+        let node_ids = &mut self.node_ids;
+        let positions = &mut self.positions;
+        let rotation_scales = &mut self.rotation_scales;
+        let dirty = &mut self.rotation_scale_dirty;
+        let mut gathered = 0;
+        world.for_each_hierarchy_input(|key, parent, local| {
             let topology = HierarchyNode {
                 key,
-                id,
-                parent: parent.map(|parent| parent.entity),
+                parent: parent.map_or(NO_PARENT, |parent| parent.entity),
             };
-            let index = self.locals.len();
+            let index = gathered;
+            gathered += 1;
+            let local = local.copied().unwrap_or_default();
             // 类型化可变访问不会推进 revision，必须读取当帧 Parent 才能确认拓扑可复用。
-            match self.nodes.get_mut(index) {
-                Some(node) if *node == topology => {}
+            let topology_changed_here = match nodes.get_mut(index) {
+                Some(node) if *node == topology => false,
                 Some(node) => {
                     *node = topology;
                     topology_changed = true;
+                    true
                 }
                 None => {
-                    self.nodes.push(topology);
+                    nodes.push(topology);
                     topology_changed = true;
+                    true
+                }
+            };
+            if topology_changed_here {
+                // archetype 行一定存活；只有拓扑变化才查持久 ID，稳态 gather 不碰实体元数据。
+                let id = world
+                    .entity(key)
+                    .expect("archetype 中的实体必须存活且 key 与元数据一致");
+                match node_ids.get_mut(index) {
+                    Some(slot) => *slot = id,
+                    None => node_ids.push(id),
                 }
             }
-            self.locals.push(local.copied().unwrap_or_default());
+            // 位置每帧都参与位置传播；只在位模式变化时刷新缓存，稳态不产生写流量。
+            match positions.get_mut(index) {
+                Some(previous) => {
+                    if bits_differ3(*previous, local.position) {
+                        *previous = local.position;
+                    }
+                }
+                None => positions.push(local.position),
+            }
+            // 旋转 / 缩放用位模式比较，NaN 与负零也必须被识别为变化才能保持写回位模式。
+            let rotation_scale_changed = match rotation_scales.get_mut(index) {
+                Some(previous) => {
+                    let changed = bits_differ4(previous.rotation, local.rotation)
+                        || bits_differ3(previous.scale, local.scale);
+                    if changed {
+                        previous.rotation = local.rotation;
+                        previous.scale = local.scale;
+                    }
+                    changed
+                }
+                None => {
+                    rotation_scales.push(RotationScale {
+                        rotation: local.rotation,
+                        scale: local.scale,
+                    });
+                    true
+                }
+            };
+            if let Some(slot) = dirty.get_mut(index) {
+                *slot = rotation_scale_changed;
+            } else {
+                dirty.push(rotation_scale_changed);
+            }
         });
-        topology_changed |= self.nodes.len() != self.locals.len();
-        self.nodes.truncate(self.locals.len());
+        topology_changed |= nodes.len() != gathered;
+        nodes.truncate(gathered);
+        node_ids.truncate(gathered);
+        positions.truncate(gathered);
+        rotation_scales.truncate(gathered);
+        dirty.truncate(gathered);
         topology_changed
+    }
+
+    /// 只刷新被 `get_mut` / 反射写入登记过的实体局部变换，其余节点缓存直接复用。
+    fn gather_dirty(&mut self, world: &World, keys: &[EntityKey]) {
+        self.rotation_scale_dirty.fill(false);
+        for &key in keys {
+            let Some(id) = world.entity(key) else {
+                continue;
+            };
+            let Some(&index) = self.indices.get(&id) else {
+                continue;
+            };
+            if index >= self.nodes.len() {
+                continue;
+            }
+            let local = world.get::<Transform>(key).copied().unwrap_or_default();
+            if bits_differ3(self.positions[index], local.position) {
+                self.positions[index] = local.position;
+            }
+            let rotation_scale_changed =
+                bits_differ4(self.rotation_scales[index].rotation, local.rotation)
+                    || bits_differ3(self.rotation_scales[index].scale, local.scale);
+            if rotation_scale_changed {
+                self.rotation_scales[index] = RotationScale {
+                    rotation: local.rotation,
+                    scale: local.scale,
+                };
+                self.rotation_scale_dirty[index] = true;
+            }
+        }
+    }
+
+    /// 拓扑 / Parent 均未变时只比较局部变换缓存；数量不一致返回 false 交给完整收集。
+    fn gather_fast(&mut self, world: &World) -> bool {
+        let nodes_len = self.nodes.len();
+        let mut gathered = 0usize;
+        let mut overflow = false;
+        let positions = &mut self.positions;
+        let rotation_scales = &mut self.rotation_scales;
+        let dirty = &mut self.rotation_scale_dirty;
+        world.for_each_hierarchy_local(|local| {
+            if overflow {
+                return;
+            }
+            let index = gathered;
+            if index >= nodes_len {
+                overflow = true;
+                return;
+            }
+            gathered += 1;
+            let local = local.copied().unwrap_or_default();
+            match positions.get_mut(index) {
+                Some(previous) => {
+                    if bits_differ3(*previous, local.position) {
+                        *previous = local.position;
+                    }
+                }
+                None => {
+                    overflow = true;
+                    return;
+                }
+            }
+            let rotation_scale_changed = match rotation_scales.get_mut(index) {
+                Some(previous) => {
+                    let changed = bits_differ4(previous.rotation, local.rotation)
+                        || bits_differ3(previous.scale, local.scale);
+                    if changed {
+                        previous.rotation = local.rotation;
+                        previous.scale = local.scale;
+                    }
+                    changed
+                }
+                None => {
+                    overflow = true;
+                    return;
+                }
+            };
+            match dirty.get_mut(index) {
+                Some(slot) => *slot = rotation_scale_changed,
+                None => overflow = true,
+            }
+        });
+        !overflow && gathered == nodes_len
     }
 
     fn rebuild_topology(&mut self) {
@@ -65,35 +221,38 @@ impl HierarchySystem {
         self.write_order.clear();
         self.globals
             .resize(self.nodes.len(), GlobalTransform::default());
+        self.rotation_scale_dirty.resize(self.nodes.len(), true);
+        self.rotation_scale_dirty.fill(true);
         if self.nodes.is_empty() {
             return;
         }
 
         self.indices.clear();
         self.indices.extend(
-            self.nodes
+            self.node_ids
                 .iter()
                 .enumerate()
-                .map(|(index, node)| (node.id, index)),
+                .map(|(index, &id)| (id, index)),
         );
         self.children.clear();
         self.children
             .resize_with(self.nodes.len(), Children::default);
         for (index, node) in self.nodes.iter().enumerate() {
-            if let Some(&parent) = node.parent.as_ref().and_then(|id| self.indices.get(id)) {
+            if let Some(&parent) = self.indices.get(&node.parent) {
                 self.children[index].next = self.children[parent].first;
                 self.children[parent].first = Some(index);
             } else {
-                self.parent_first.push((index, None));
+                // 父节点缺全局变换 / 不在本系统中时按根处理。
+                self.parent_first.push((index as u32, NO_PARENT_INDEX));
             }
         }
 
         // 以同一缓冲作为队列和传播顺序，从根出发不会进入环或依赖环的分支。
         let mut cursor = 0;
         while let Some(&(parent, _)) = self.parent_first.get(cursor) {
-            let mut child = self.children[parent].first;
+            let mut child = self.children[parent as usize].first;
             while let Some(index) = child {
-                self.parent_first.push((index, Some(parent)));
+                self.parent_first.push((index as u32, parent));
                 child = self.children[index].next;
             }
             cursor += 1;
@@ -102,11 +261,11 @@ impl HierarchySystem {
         self.write_order.extend(
             self.parent_first
                 .iter()
-                .map(|&(index, _)| (self.nodes[index].key, index)),
+                .map(|&(index, _)| (self.nodes[index as usize].key, index)),
         );
         // 每次写入都会推进修订号，按持久 ID 写回才能让完整快照可重放。
         self.write_order
-            .sort_unstable_by_key(|&(_, index)| self.nodes[index].id);
+            .sort_unstable_by_key(|&(_, index)| self.node_ids[index as usize]);
     }
 }
 
@@ -123,20 +282,73 @@ impl System for HierarchySystem {
     }
 
     fn run(&mut self, world: &mut World, _dt: f32) {
-        if self.gather(world) {
+        let mut dirty_keys = std::mem::take(&mut self.transform_dirty_keys);
+        let all_dirty = world.take_hierarchy_transform_dirty(&mut dirty_keys);
+        let epoch = world.hierarchy_epoch();
+        let topology_changed = if self.hierarchy_epoch != Some(epoch) {
+            let changed = self.gather(world);
+            self.hierarchy_epoch = Some(epoch);
+            changed
+        } else if all_dirty {
+            self.gather_fast(world) || self.gather(world)
+        } else {
+            self.gather_dirty(world, &dirty_keys);
+            false
+        };
+        self.transform_dirty_keys = dirty_keys;
+        if topology_changed {
             self.rebuild_topology();
         }
         for &(index, parent) in &self.parent_first {
-            let local = &self.locals[index];
-            self.globals[index] = match parent {
-                Some(parent) => GlobalTransform::compose(&self.globals[parent], local),
-                None => GlobalTransform::from_local(local),
-            };
+            let index = index as usize;
+            let position = self.positions[index];
+            if parent == NO_PARENT_INDEX {
+                let rotation_scale = self.rotation_scales[index];
+                let local = Transform {
+                    position,
+                    rotation: rotation_scale.rotation,
+                    scale: rotation_scale.scale,
+                };
+                self.globals[index] = GlobalTransform::from_local(&local);
+                continue;
+            }
+            let parent = parent as usize;
+            let recompute = self.rotation_scale_dirty[index] || self.rotation_scale_dirty[parent];
+            if recompute {
+                self.rotation_scale_dirty[index] = true;
+                let rotation_scale = self.rotation_scales[index];
+                let local = Transform {
+                    position,
+                    rotation: rotation_scale.rotation,
+                    scale: rotation_scale.scale,
+                };
+                self.globals[index] = GlobalTransform::compose(&self.globals[parent], &local);
+            } else {
+                self.globals[index].position =
+                    GlobalTransform::compose_position(&self.globals[parent], position);
+            }
         }
         world.write_hierarchy_globals(
             self.write_order
                 .iter()
-                .map(|&(key, index)| (key, &self.globals[index])),
+                .map(|&(key, index)| (key, &self.globals[index as usize])),
         );
     }
+}
+
+#[inline]
+fn bits_differ3(a: [f32; 3], b: [f32; 3]) -> bool {
+    (a[0].to_bits() ^ b[0].to_bits())
+        | (a[1].to_bits() ^ b[1].to_bits())
+        | (a[2].to_bits() ^ b[2].to_bits())
+        != 0
+}
+
+#[inline]
+fn bits_differ4(a: [f32; 4], b: [f32; 4]) -> bool {
+    (a[0].to_bits() ^ b[0].to_bits())
+        | (a[1].to_bits() ^ b[1].to_bits())
+        | (a[2].to_bits() ^ b[2].to_bits())
+        | (a[3].to_bits() ^ b[3].to_bits())
+        != 0
 }

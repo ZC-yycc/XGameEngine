@@ -299,6 +299,8 @@ pub(crate) struct EntityMeta {
     id: EntityId,
     generation: u32,
     alive: bool,
+    /// 类型化可变访问 / 字段写入已触碰局部 Transform；下次层级收集按 key 增量刷新。
+    transform_dirty: bool,
     archetype: u32,
     row: u32,
     revision: u64,
@@ -315,6 +317,13 @@ pub struct World {
     attachments: Option<Box<attachment::Attachments>>,
     next_id: u64,
     revision: u64,
+    /// 层级输入（实体行集合、key、Parent）变更计数。类型化可变访问不推进 revision，
+    /// 但会改写 Parent；层级系统据此在稳态跳过整表拓扑读取。
+    hierarchy_epoch: u64,
+    /// 局部 Transform 可能被改写的实体 key（`get_mut` / 反射写入逐个登记）。
+    transform_dirty_keys: Vec<EntityKey>,
+    /// 整列级可变访问（遍历 / 查询 / 并行写视图）要求全量重读局部变换。
+    transform_dirty_all: bool,
     /// 场景级环境（光 / 环境光）：不是实体，跟着世界一起存取。
     environment: SceneEnvironment,
     /// 项目清单的碰撞掩码，随运行会话配置，快照只记录实体所属层。
@@ -346,6 +355,9 @@ impl World {
             attachments: None,
             next_id: 0,
             revision: 0,
+            hierarchy_epoch: 0,
+            transform_dirty_keys: Vec::new(),
+            transform_dirty_all: false,
             environment: SceneEnvironment::default(),
             collision_masks: CollisionMasks::default(),
             collision_events: Vec::new(),
@@ -396,6 +408,7 @@ impl World {
         meta.row = row;
         self.revision += 1;
         meta.revision = self.revision;
+        self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
         key
     }
 
@@ -414,6 +427,7 @@ impl World {
         self.metas[index].alive = false;
         self.by_id.remove(&meta.id);
         self.free.push(index as u32);
+        self.bump_hierarchy_epoch();
         Some(meta.id)
     }
 
@@ -426,6 +440,12 @@ impl World {
     }
 
     pub fn get_mut<T: Component>(&mut self, key: EntityKey) -> Option<&mut T> {
+        if T::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if T::ID == Transform::ID {
+            self.mark_transform_dirty(key);
+        }
         let meta = self.meta(key)?;
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
         let column = arch.columns.get_mut(&T::ID)?;
@@ -454,6 +474,12 @@ impl World {
 
     /// 单组件可变遍历。借用被拆成 `entities` / `columns` 两个字段，不越界。
     pub fn for_each_mut<T: Component>(&mut self, mut f: impl FnMut(EntityKey, &mut T)) {
+        if T::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if T::ID == Transform::ID {
+            self.transform_dirty_all = true;
+        }
         for arch in &mut self.archetypes {
             let Archetype {
                 entities, columns, ..
@@ -512,6 +538,47 @@ impl World {
         self.revision
     }
 
+    /// 层级输入的拓扑代际：只增不减，供派生系统判断能否复用节点表。
+    pub fn hierarchy_epoch(&self) -> u64 {
+        self.hierarchy_epoch
+    }
+
+    pub(crate) fn bump_hierarchy_epoch(&mut self) {
+        self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
+    }
+
+    fn mark_transform_dirty(&mut self, key: EntityKey) {
+        let Some(meta) = self.meta(key) else { return };
+        if meta.transform_dirty {
+            return;
+        }
+        let index = key.index() as usize;
+        self.metas[index].transform_dirty = true;
+        self.transform_dirty_keys.push(key);
+    }
+
+    /// 反射字段写入在知道实体 ID 时登记脏 key。
+    pub(crate) fn mark_transform_dirty_by_id(&mut self, id: EntityId) {
+        if let Some(key) = self.key_of(id) {
+            self.mark_transform_dirty(key);
+        }
+    }
+
+    /// 取出本帧局部 Transform 脏登记：返回是否需要全量重读，`out` 为逐实体脏 key。
+    #[doc(hidden)]
+    pub fn take_hierarchy_transform_dirty(&mut self, out: &mut Vec<EntityKey>) -> bool {
+        out.clear();
+        out.append(&mut self.transform_dirty_keys);
+        for &key in out.iter() {
+            if let Some(meta) = self.metas.get_mut(key.index() as usize) {
+                if meta.alive && meta.generation == key.generation() {
+                    meta.transform_dirty = false;
+                }
+            }
+        }
+        std::mem::take(&mut self.transform_dirty_all)
+    }
+
     pub fn archetype_count(&self) -> usize {
         self.archetypes.len()
     }
@@ -556,6 +623,7 @@ impl World {
             let meta = &mut self.metas[index as usize];
             meta.generation = meta.generation.wrapping_add(1);
             meta.alive = true;
+            meta.transform_dirty = false;
             EntityKey::new(index, meta.generation)
         } else {
             let index = self.metas.len() as u32;
@@ -563,6 +631,7 @@ impl World {
                 id: EntityId::from_raw(0),
                 generation: 0,
                 alive: true,
+                transform_dirty: false,
                 archetype: 0,
                 row: 0,
                 revision: 0,

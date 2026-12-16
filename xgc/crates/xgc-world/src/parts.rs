@@ -119,6 +119,12 @@ impl World {
 
     /// 把写视图塞回世界。要求提取期间实体表只被写过值、没有增删。
     pub fn restore_writes(&mut self, set: WriteSet) {
+        if set.contains(crate::Parent::ID) {
+            self.bump_hierarchy_epoch();
+        }
+        if set.contains(crate::Transform::ID) {
+            self.transform_dirty_all = true;
+        }
         let WriteSet {
             columns, entities, ..
         } = set;

@@ -1,9 +1,10 @@
 //! 世界字段读写共用一条路径。组件只负责根字段与其 Rust 值的投影。
 
 use xgc_base::EntityId;
+use xgc_reflect::Component;
 use xgc_reflect::{ComponentId, FieldPath, Value};
 
-use crate::{Column, World};
+use crate::{Column, Parent, World};
 
 pub(crate) enum FieldEditError {
     Path(String),
@@ -90,6 +91,12 @@ impl World {
         field: &str,
         value: &Value,
     ) -> Result<Value, String> {
+        if component == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if component == crate::Transform::ID {
+            self.mark_transform_dirty_by_id(id);
+        }
         let (_, meta) = self
             .meta_by_id(id)
             .ok_or_else(|| format!("实体不存在：{id}"))?;

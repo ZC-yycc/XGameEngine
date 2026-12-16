@@ -226,21 +226,27 @@ impl GlobalTransform {
         normalize_quat(quat_mul([-x, -y, -z, w], world))
     }
 
+    /// 只重算世界位置：父节点旋转 / 缩放未变时，子节点无需重复复合四元数与缩放。
+    #[inline]
+    pub fn compose_position(parent: &Self, local_position: [f32; 3]) -> [f32; 3] {
+        let scaled = [
+            local_position[0] * parent.scale[0],
+            local_position[1] * parent.scale[1],
+            local_position[2] * parent.scale[2],
+        ];
+        let rotated = quat_rotate(parent.rotation, scaled);
+        [
+            parent.position[0] + rotated[0],
+            parent.position[1] + rotated[1],
+            parent.position[2] + rotated[2],
+        ]
+    }
+
     /// 父全局变换 ∘ 本地变换。旋转按四元数复合，缩放逐轴相乘。
     #[inline]
     pub fn compose(parent: &Self, local: &Transform) -> Self {
-        let scaled = [
-            local.position[0] * parent.scale[0],
-            local.position[1] * parent.scale[1],
-            local.position[2] * parent.scale[2],
-        ];
-        let rotated = quat_rotate(parent.rotation, scaled);
         Self {
-            position: [
-                parent.position[0] + rotated[0],
-                parent.position[1] + rotated[1],
-                parent.position[2] + rotated[2],
-            ],
+            position: Self::compose_position(parent, local.position),
             rotation: normalize_quat(quat_mul(parent.rotation, local.rotation)),
             scale: [
                 parent.scale[0] * local.scale[0],

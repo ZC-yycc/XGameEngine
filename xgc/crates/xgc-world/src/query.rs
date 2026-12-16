@@ -1,7 +1,7 @@
 use xgc_base::{EntityId, EntityKey};
 use xgc_reflect::{Component, ComponentId};
 
-use super::{Archetype, World};
+use super::{Archetype, Parent, World};
 
 mod hierarchy;
 
@@ -153,6 +153,12 @@ impl World {
         mut f: impl FnMut(EntityKey, &mut A, &mut B),
     ) {
         assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
+        if A::ID == Parent::ID || B::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
+            self.transform_dirty_all = true;
+        }
         for arch in &mut self.archetypes {
             apply2_mut_arch(arch, &mut f);
         }
@@ -171,6 +177,15 @@ impl World {
             A::ID != B::ID && A::ID != C::ID && B::ID != C::ID,
             "for_each3_mut 的三个组件必须互不相同"
         );
+        if A::ID == Parent::ID || B::ID == Parent::ID || C::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if A::ID == crate::Transform::ID
+            || B::ID == crate::Transform::ID
+            || C::ID == crate::Transform::ID
+        {
+            self.transform_dirty_all = true;
+        }
         for arch in &mut self.archetypes {
             apply3_mut_arch(arch, &mut f);
         }
@@ -182,6 +197,12 @@ impl World {
         f: impl Fn(EntityKey, &mut A, &mut B) + Sync,
     ) {
         assert_ne!(A::ID, B::ID, "par_for_each2_mut 的两个组件不能相同");
+        if A::ID == Parent::ID || B::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
+            self.transform_dirty_all = true;
+        }
         let threads = threads.max(1);
         if threads == 1 || self.archetypes.len() <= 1 {
             self.for_each2_mut(|key, a, b| f(key, a, b));

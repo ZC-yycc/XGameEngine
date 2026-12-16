@@ -151,3 +151,124 @@ fn hierarchy_writeback_preserves_reflected_float_bits() {
         expected.scale.map(f32::to_bits)
     );
 }
+
+#[test]
+fn hierarchy_refreshes_sparse_local_and_reflected_edits() {
+    let mut world = World::new();
+    let root = world.spawn((
+        Transform {
+            position: [1.0, 0.0, 0.0],
+            ..Transform::default()
+        },
+        GlobalTransform::default(),
+    ));
+    let root_id = world.entity(root).unwrap();
+    let child = world.spawn((
+        Transform {
+            position: [2.0, 0.0, 0.0],
+            ..Transform::default()
+        },
+        Parent { entity: root_id },
+        GlobalTransform::default(),
+    ));
+    let mut hierarchy = HierarchySystem::default();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [3.0, 0.0, 0.0]
+    );
+
+    // 类型化 get_mut 只登记单个实体，层级系统必须在稀疏路径里读到新位置。
+    world.get_mut::<Transform>(root).unwrap().position[0] = 5.0;
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [7.0, 0.0, 0.0]
+    );
+
+    // 反射字段写入同样只登记单个实体，位置与旋转都要刷新。
+    world
+        .set_field(
+            root_id,
+            Transform::ID,
+            "position",
+            &Value::Vec3([2.0, 0.0, 0.0]),
+        )
+        .unwrap();
+    world
+        .set_field(
+            root_id,
+            Transform::ID,
+            "rotation",
+            &Value::Quat([0.0, 0.0, 1.0, 0.0]),
+        )
+        .unwrap();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().rotation,
+        [0.0, 0.0, 1.0, 0.0]
+    );
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [0.0, 0.0, 0.0]
+    );
+
+    // 整列遍历走全量重读标记，父节点旋转变化必须传播到子节点。
+    world.for_each_mut::<Transform>(|key, transform| {
+        if key == root {
+            transform.rotation = [0.0, 0.0, 0.0, 1.0];
+        }
+    });
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().rotation,
+        [0.0, 0.0, 0.0, 1.0]
+    );
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [4.0, 0.0, 0.0]
+    );
+
+    // 并行写视图还原 Transform / Parent 后不能继续复用旧缓存或旧拓扑。
+    let mut writes = world.extract_writes(&[Transform::ID]);
+    writes.for_each_mut::<Transform>(|key, transform| {
+        if key == root {
+            transform.position[0] = 8.0;
+        }
+    });
+    world.restore_writes(writes);
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [10.0, 0.0, 0.0]
+    );
+    world.for_each_mut::<Parent>(|key, parent| {
+        if key == child {
+            parent.entity = root_id;
+        }
+    });
+    let other = world.spawn((Transform::default(), GlobalTransform::default()));
+    let other_id = world.entity(other).unwrap();
+    world
+        .set_field(
+            child_id(&world, child),
+            Parent::ID,
+            "entity",
+            &Value::Entity(other_id.raw()),
+        )
+        .unwrap();
+    hierarchy.run(&mut world, 0.0);
+    assert_eq!(
+        world.get::<GlobalTransform>(child).unwrap().position,
+        [2.0, 0.0, 0.0]
+    );
+}
+
+fn child_id(world: &World, key: xgc_base::EntityKey) -> EntityId {
+    world.entity(key).unwrap()
+}

@@ -263,10 +263,12 @@ impl World {
         let meta = &mut self.metas[key.index() as usize];
         meta.id = id;
         meta.alive = true;
+        meta.transform_dirty = false;
         meta.archetype = archetype;
         meta.row = row;
         meta.revision = snapshot.revision;
         self.next_id = self.next_id.max(id.raw() + 1);
+        self.bump_hierarchy_epoch();
     }
 
     pub(crate) fn key_of(&self, id: EntityId) -> Option<EntityKey> {
