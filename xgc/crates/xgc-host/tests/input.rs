@@ -152,3 +152,98 @@ fn short_window_press_survives_multiple_repaints_and_runs_once() {
     fixture.runner.step_window(Some(&map), &mut input).unwrap();
     assert_eq!(fixture.velocity(), [2.0, 1.0, 0.0]);
 }
+
+#[test]
+fn headless_input_snapshot_reaches_legacy_key_and_mouse_api() {
+    let mut fixture = InputScript::new(
+        "legacy_keys",
+        r#"
+        function update(ctx)
+            local w = key_down(ctx, 'W') and 1 or 0
+            local space = key_pressed(ctx, 'Space') and 1 or 0
+            local left = mouse_down(ctx, 'left') and 1 or 0
+            local right = mouse_pressed(ctx, 'RMB') and 2 or 0
+            set_velocity(ctx, self_id(ctx), w, space, left + right)
+        end
+        "#,
+    );
+    let map = InputMap::default();
+    let mut state = InputState::default();
+    state.keys.insert(KeyCode::KeyW);
+    state.mouse.insert(xgc_sim::MouseButton::Left);
+    fixture.runner.apply_input(&map, &state);
+    fixture.runner.step().unwrap();
+    assert_eq!(fixture.velocity(), [1.0, 0.0, 1.0]);
+
+    state.keys.insert(KeyCode::Space);
+    state.mouse.insert(xgc_sim::MouseButton::Right);
+    fixture.runner.apply_input(&map, &state);
+    fixture.runner.step().unwrap();
+    assert_eq!(fixture.velocity(), [1.0, 1.0, 3.0]);
+
+    fixture.runner.apply_input(&map, &state);
+    fixture.runner.step().unwrap();
+    assert_eq!(fixture.velocity(), [1.0, 0.0, 1.0]);
+
+    state.keys.clear();
+    state.mouse.clear();
+    fixture.runner.apply_input(&map, &state);
+    fixture.runner.step().unwrap();
+    assert_eq!(fixture.velocity(), [0.0, 0.0, 0.0]);
+}
+
+#[cfg(feature = "window-input")]
+#[test]
+fn window_pointer_delta_and_wheel_reach_legacy_mouse_api() {
+    use egui::{Context, Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2};
+    use xgc_host::window::{fit_viewport, WindowInput};
+    use xgc_sim::DEFAULT_UI_VIEWPORT;
+
+    let mut fixture = InputScript::new(
+        "window_mouse",
+        r#"
+        function update(ctx)
+            local pos = mouse_pos(ctx)
+            local delta = mouse_delta(ctx)
+            local wheel = scroll(ctx)
+            set_velocity(ctx, self_id(ctx), pos.x + pos.y, delta.x + delta.y, wheel.y)
+        end
+        "#,
+    );
+    let context = Context::default();
+    let mut input = WindowInput::default();
+    let area = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(640.0, 420.0));
+    let viewport = fit_viewport(area, DEFAULT_UI_VIEWPORT).unwrap();
+    let sample = |input: &mut WindowInput, events| {
+        let _ = context.run(
+            RawInput {
+                events,
+                ..RawInput::default()
+            },
+            |ctx| input.sample(ctx, Some(viewport)),
+        );
+    };
+    sample(
+        &mut input,
+        vec![Event::PointerMoved(viewport.min + Vec2::new(100.0, 50.0))],
+    );
+    fixture.runner.step_window(None, &mut input).unwrap();
+    assert_eq!(fixture.velocity(), [300.0, 0.0, 0.0]);
+
+    sample(
+        &mut input,
+        vec![
+            Event::PointerMoved(viewport.min + Vec2::new(110.0, 55.0)),
+            Event::MouseWheel {
+                unit: MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, 2.0),
+                modifiers: Modifiers::NONE,
+            },
+        ],
+    );
+    fixture.runner.step_window(None, &mut input).unwrap();
+    assert_eq!(fixture.velocity(), [330.0, 30.0, 2.0]);
+
+    fixture.runner.step_window(None, &mut input).unwrap();
+    assert_eq!(fixture.velocity(), [330.0, 0.0, 0.0]);
+}

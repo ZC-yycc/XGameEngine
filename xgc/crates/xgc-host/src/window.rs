@@ -96,6 +96,10 @@ pub struct WindowInput {
     gameplay_edges: Vec<InputEdge>,
     pressed_mouse_in_viewport: [bool; MOUSE_BUTTONS.len()],
     pointer: Option<[f32; 2]>,
+    /// 脚本 `mouse_pos` 用的最后视口坐标；光标移出视口后保留最后一点（旧端同口径）。
+    script_pos: [f32; 2],
+    pointer_delta: [f32; 2],
+    scroll: [f32; 2],
     primary_down: bool,
     cancel_pointer: bool,
     pointer_edges: Vec<UiPointerEdge>,
@@ -115,14 +119,32 @@ impl WindowInput {
                 self.gameplay.keys.clear();
                 self.gameplay.mouse.clear();
                 self.pointer = None;
+                self.pointer_delta = [0.0; 2];
+                self.scroll = [0.0; 2];
                 self.discard_edges();
                 self.primary_down = false;
                 return;
             }
-            self.pointer = input
+            let next_pointer = input
                 .pointer
                 .hover_pos()
                 .and_then(|pos| logical_point(viewport?, pos));
+            if viewport.is_some() {
+                if let (Some(previous), Some(current)) = (self.pointer, next_pointer) {
+                    self.pointer_delta[0] += current[0] - previous[0];
+                    self.pointer_delta[1] += current[1] - previous[1];
+                }
+                let wheel = input.raw_scroll_delta;
+                self.scroll[0] += wheel.x;
+                self.scroll[1] += wheel.y;
+            } else {
+                self.pointer_delta = [0.0; 2];
+                self.scroll = [0.0; 2];
+            }
+            self.pointer = next_pointer;
+            if let Some(position) = self.pointer {
+                self.script_pos = position;
+            }
             self.primary_down = input.pointer.button_down(PointerButton::Primary);
             if viewport.is_none() {
                 self.discard_ui_edges();
@@ -262,9 +284,21 @@ impl WindowInput {
         self.gameplay_edges.clear();
     }
 
+    /// 取走自上一个固定步以来累计的指针位置 / 位移 / 滚轮；位移与滚轮只消费一次。
+    pub(crate) fn take_script_pointer(&mut self) -> ([f32; 2], [f32; 2], [f32; 2]) {
+        (
+            self.script_pos,
+            std::mem::take(&mut self.pointer_delta),
+            std::mem::take(&mut self.scroll),
+        )
+    }
+
     pub fn discard_edges(&mut self) {
         self.discard_gameplay_edges();
         self.pressed_mouse_in_viewport.fill(false);
+        // 暂停 / 失焦期间指针仍在移动与滚轮，恢复第一步不能把它们一次性结算给脚本。
+        self.pointer_delta = [0.0; 2];
+        self.scroll = [0.0; 2];
         self.discard_ui_edges();
     }
 

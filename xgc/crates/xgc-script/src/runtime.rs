@@ -13,6 +13,7 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_world::{AudioCommand, AudioMixer, Command, ListenerPose, Script, World};
 
 use crate::engine_api::Commands;
+use crate::input_api::{InputView, RawInput};
 use crate::scene_api::SceneContext;
 use crate::view::ScriptView;
 use crate::LuaHost;
@@ -439,6 +440,15 @@ impl ScriptRuntime {
 
     pub fn clear_actions(&mut self) {
         self.view.borrow_mut().actions.clear();
+    }
+
+    /// 宿主每步写入原始键鼠采样；`script_keys` 等历史状态不受影响。
+    pub fn set_raw_input(&mut self, input: RawInput) {
+        self.view.borrow_mut().input = InputView::from_raw(&input);
+    }
+
+    pub fn clear_raw_input(&mut self) {
+        self.view.borrow_mut().input = InputView::default();
     }
 
     /// 外部输入桥：设置模拟量轴，脚本 `axis` 下一帧可见。

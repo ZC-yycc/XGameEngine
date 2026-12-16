@@ -411,7 +411,7 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，135 个同名引擎绑定已注册、47 个缺引擎绑定。其中 45 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，142 个同名引擎绑定已注册、40 个缺引擎绑定。其中 38 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
 
@@ -428,6 +428,8 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 动画控制 6 个旧全局名称本轮接通：`set_anim_clip` / `set_anim_speed` / `set_anim_looping` / `set_anim_fade_time` / `set_anim_additive_clip` / `set_anim_layer_clip`。旧端直接写 `Animator`，没挂组件静默 no-op；XGC 写入走 `SetField` 命令（`view.rs` 缓存 `has_animator` / `has_additive` 供同帧判空），速度钳到 `[0,100]`、淡入时间钳到 `[0,10]`、非有限值忽略，叠加层缺席时 no-op，层栈按名选第一层且只改第一层，并沿用旧端「没有 `Animator` 就改不动层栈」的判据；回归覆盖这些分支及同帧读回。动画控制回归见 [动画绑定](crates/xgc-script/tests/animation_api.rs)。本轮 Windows MSVC 离线格式检查、严格 Clippy、xtask、文档门禁与全量测试通过：212 个测试目标 1,101 项通过、0 失败、30 项默认忽略（其中 `xgc-script` 89 项、迁移审计 2 项）；反兼容门禁 471 处命中仍在基线内。
 
 粒子控制 4 个旧全局名称本轮接通：`particle_emitting` / `set_particle_emitting` / `set_particle_rate` / `particle_burst`。旧端直接改 `ParticleEmitter` 并向粒子系统登记爆发；XGC 的设置走帧末 `SetField`，同时在帧内视图同步 `particle_emitting` 供同钩子读回，爆发请求攒进 `ScriptView::particle_bursts`，由宿主在粒子推进前取走，同帧多次累加。没挂 `particle.emitter` 的设置和爆发静默 no-op；`xgc.add` 同帧补上的组件下一帧才可见；速率钳到 `[0,100000]`，非有限值按 0；非正爆发次数忽略，发射关闭不影响爆发；实体 0 沿用旧 `id_of` 口径。旧实现下 `particle_*` 为 nil、`take_particle_bursts` 不存在，Lua 与宿主回归先红（`tmp/particle_patch/red-script.log`、`red-host.log`），改后通过。迁移干跑与正式输出核对 `legacy=182 registered=135 missing=47 standard_only=2 extra=0`。绑定与回归见 [粒子绑定](crates/xgc-script/src/particle_api.rs) · [Lua 回归](crates/xgc-script/tests/particle_api.rs) · [宿主回归](crates/xgc-host/tests/particle_script.rs)。本轮 Windows MSVC 离线格式检查、全目标检查、严格 Clippy、xtask、文档门禁与全量测试通过：214 个测试目标 1,105 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志在验收机 `tmp/particle_patch/`（`full-test.log`、`clippy.log`、`gates-*.log`）。
+
+键鼠输入 7 个旧全局名称本轮接通：`key_down` / `key_pressed` / `mouse_down` / `mouse_pressed` / `mouse_pos` / `mouse_delta` / `scroll`。XGC 的 `InputState` 仍只保留动作与轴（不把原始指针塞进 `Eq` 语义），`RawInput` 由宿主每次固定步送入脚本运行时，在 `InputView` 中归一到与 UI 共用的 1280×720 视口逻辑坐标；无宿主直接运行时全部按键与鼠标查询回落为 `false` / `(0,0)`，未知按键名静默 `false`，非有限坐标按 0 处理。窗口输入在 `WindowInput::sample` 累计指针位移与滚轮，第一次固定步取走一次，鼠标离开视口保留最后坐标、按下一状态清空；同一逻辑键名兼容旧端 `W` / `Space` / `LeftShift` / `LMB` 与 XGC `KeyW` / `Digit0` 等写法。手柄与触摸 5 个名称（`pad_connected` / `pad_button_down` / `pad_axis` / `touch` / `touch_count`）因 XGC 尚无对应后端仍缺引擎绑定。旧实现下 `key_down` 为 nil（`tmp/input-red.log`）；绑定与回归见 [输入绑定](crates/xgc-script/src/input_api.rs) · [Lua 回归](crates/xgc-script/tests/input_api.rs) · [宿主回归](crates/xgc-host/tests/input.rs)。迁移干跑与正式输出核对 `legacy=182 registered=142 missing=40 standard_only=2 extra=0`。本轮 Windows MSVC 离线格式检查、全目标检查、严格 Clippy（含 `window-input` 特性）、xtask、文档门禁与全量串行测试通过：215 个测试目标 1,109 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志在验收机 `tmp/input-gates-*.log`、`tmp/input-full-test.log`（`EXIT:0`）。
 
 ### Lua 挂载状态
 

@@ -25,7 +25,7 @@ use audio::AudioStage;
 
 use xgc_asset::{AssetPaths, SearchPaths};
 use xgc_render::MeshCache;
-use xgc_script::ScriptRuntime;
+use xgc_script::{RawInput as ScriptInput, ScriptRuntime};
 use xgc_sim::{apply_root_motion, InputEdge, InputMap, InputState, ParticleSystem, Simulation};
 use xgc_store::ProjectSession;
 use xgc_world::{Command, HostUiInput, ParticleQuad, RootMotionLibrary, World};
@@ -187,7 +187,12 @@ impl ScriptedRunner {
             state.append_edges_since(&self.input_state, &mut self.input_edges);
             self.input_state.clone_from(state);
         }
-        Self::apply_input_sample(&mut self.runtime, map, state, &self.input_edges);
+        self.runtime.set_raw_input(Self::raw_input(
+            state,
+            &self.input_edges,
+            ([0.0; 2], [0.0; 2], [0.0; 2]),
+        ));
+        Self::apply_mapped_input(&mut self.runtime, map, state, &self.input_edges);
     }
 
     /// 只在即将执行一个固定步时取输入，边沿与 HUD 事件共享消费边界。
@@ -198,13 +203,19 @@ impl ScriptedRunner {
         input: &mut window::WindowInput,
     ) -> Result<u64, String> {
         if let Some(map) = map {
-            Self::apply_input_sample(
+            Self::apply_mapped_input(
                 &mut self.runtime,
                 map,
                 input.gameplay(),
                 input.gameplay_edges(),
             );
         }
+        let pointer = input.take_script_pointer();
+        self.runtime.set_raw_input(Self::raw_input(
+            input.gameplay(),
+            input.gameplay_edges(),
+            pointer,
+        ));
         input.discard_gameplay_edges();
         self.step_with_ui_input(input.take_ui_input())
     }
@@ -216,11 +227,12 @@ impl ScriptedRunner {
     pub fn clear_input(&mut self) {
         self.runtime.clear_actions();
         self.runtime.clear_axes();
+        self.runtime.clear_raw_input();
         self.input_state = InputState::default();
         self.input_edges.clear();
     }
 
-    fn apply_input_sample(
+    fn apply_mapped_input(
         runtime: &mut ScriptRuntime,
         map: &InputMap,
         state: &InputState,
@@ -232,6 +244,49 @@ impl ScriptedRunner {
         }
         for name in map.axes.keys() {
             runtime.set_axis(name, map.axis_value(name, state));
+        }
+    }
+
+    fn raw_input(
+        state: &InputState,
+        edges: &[InputEdge],
+        pointer: ([f32; 2], [f32; 2], [f32; 2]),
+    ) -> ScriptInput {
+        let keys = state.keys.iter().map(|key| format!("{key:?}")).collect();
+        let key_presses = edges
+            .iter()
+            .filter_map(|edge| match edge {
+                InputEdge::Key {
+                    code,
+                    pressed: true,
+                    ..
+                } => Some(format!("{code:?}")),
+                _ => None,
+            })
+            .collect();
+        let mouse_buttons = state
+            .mouse
+            .iter()
+            .map(|button| format!("{button:?}"))
+            .collect();
+        let mouse_presses = edges
+            .iter()
+            .filter_map(|edge| match edge {
+                InputEdge::Mouse {
+                    button,
+                    pressed: true,
+                } => Some(format!("{button:?}")),
+                _ => None,
+            })
+            .collect();
+        ScriptInput {
+            keys,
+            key_presses,
+            mouse_buttons,
+            mouse_presses,
+            mouse_pos: pointer.0,
+            mouse_delta: pointer.1,
+            scroll: pointer.2,
         }
     }
 

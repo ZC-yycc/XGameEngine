@@ -15,6 +15,7 @@ use xgc_world::{
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
 use crate::engine_api::View;
+use crate::input_api::InputView;
 use crate::scene_api::SceneContext;
 
 mod cameras;
@@ -171,6 +172,8 @@ pub struct ScriptView {
     pub actions: BTreeMap<String, ActionState>,
     /// 模拟量轴：`axis(ctx, "MoveX")` 读这里。与动作一样由宿主每帧写入。
     pub axes: BTreeMap<String, f32>,
+    /// 宿主每步写入的键鼠快照；刷新实体时保留，由 `set_raw_input` 整份替换。
+    pub(crate) input: InputView,
     /// 同一播放会话内所有脚本共用音量与命令队列。
     pub audio: ScriptAudio,
     pub(crate) scene: Option<SceneContext>,

@@ -106,7 +106,7 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
     fs::remove_dir_all(scratch).unwrap();
 
     assert!(
-        audit.starts_with("legacy=182 registered=135 missing=47 standard_only=2 extra=0\n"),
+        audit.starts_with("legacy=182 registered=142 missing=40 standard_only=2 extra=0\n"),
         "{audit}"
     );
     for evidence in [
@@ -115,7 +115,8 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
         "xgc=[add,log,remove,set]",
         "[entity] registered=[destroy,distance_to,entity_at,entity_count,entity_forward,entity_id,entity_model,entity_name,entity_pos,entity_rot,entity_scale,set_entity_model,set_entity_pos,set_entity_rot,set_entity_scale,set_parent] absent=[]",
         "[transform] registered=[forward,local_pos,pos,right,rot,rotate,scale,self_id,self_name,set_local_pos,set_pos,set_rot,set_scale,translate,up] absent=[]",
-        "registered=[action_down,action_pressed,action_released,axis]",
+        "registered=[action_down,action_pressed,action_released,axis,key_down,key_pressed,mouse_delta,mouse_down,mouse_pos,mouse_pressed,scroll]",
+        "[input] registered=[action_down,action_pressed,action_released,axis,key_down,key_pressed,mouse_delta,mouse_down,mouse_pos,mouse_pressed,scroll] absent=[pad_axis,pad_button_down,pad_connected,touch,touch_count]",
         "[camera] registered=[active_camera,camera_fov,look_at,look_at_entity,set_active_camera,set_camera_fov] absent=[]",
         "[math] registered=[clamp,deg_to_rad,lerpf,rad_to_deg,vadd,vcross,vdistance_to,vdot,vec2,vec3,vlength,vlength_squared,vlerp,vmul,vnormalized,vsub,vtostring] absent=[]",
         "[spawn] registered=[spawn_ball,spawn_entity,spawn_entity_at,spawn_static_box] absent=[spawn_prefab,spawn_prefab_under]",
