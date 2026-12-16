@@ -411,7 +411,7 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，98 个同名引擎绑定已注册、84 个缺引擎绑定。其中 82 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，125 个同名引擎绑定已注册、57 个缺引擎绑定。其中 55 个名称缺失，`error` 和 `warn` 解析为 Lua 标准函数。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
 
@@ -422,6 +422,8 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 旧端和 XGC 用同一份 SHA-256 为 `eeeafef34d4eee1763dca9ae7ac970173a9999a867664693f0cde535ead9af28` 的 Lua 各运行一步，均切到唯一活动的 Follow，相机 FOV 为 57.25°，眼点及目标世界位置分别为 `(8, 5, −5)` 和 `(5, 0, 12)`，两端单位光轴差低于 `2.6e-7`。迁移脚本和登记场景均逐字节保持原样。定向回归 24 项通过，迁移干跑与正式输出的 95 个已绑定名称一致。原始回放位于验收机 `tmp/xgc-m4-camera-next/outputs/replay-f35b49073f054269a00d966aa20895d1/`。
 
 同轮 Windows MSVC 离线检查和严格 Clippy 通过，串行测试通过 998 项，21 项默认忽略。31 种 schema 两次导出逐字节相同。Showcase 的 151 个检查点和四张同机严格截图通过，三档编辑器截图已复跑。原生和整包无头各 37,255 步，分别对上已有的 14 份回放文件。迁出的 XGame 和三关项目检查均为 0 问题。文档门禁通过。反兼容门禁仍超原基线 10 处，与上一轮相同。
+
+`entity`、`transform` 与 `spawn` 中的 27 个旧全局名称本轮接通：自变换 `local_pos` / `set_local_pos` / `translate` / `rotate` / `scale` / `set_scale` / `forward` / `right` / `up` / `self_name`，实体查询与操作 `entity_count` / `entity_at` / `entity_model` / `set_entity_model` / `entity_scale` / `set_entity_scale` / `entity_rot` / `set_entity_rot` / `entity_forward` / `set_entity_pos` / `distance_to` / `destroy` / `set_parent`，以及 `spawn_entity` / `spawn_entity_at` / `spawn_ball` / `spawn_static_box`。旧端 `ctx.rs` 直接改运行时 `Scene`；XGC 的写操作一律进入帧末命令队列，同时在帧内视图同步局部变换、父子关系与待销毁集合，使同钩子后续调用和查询看到一致结果。`translate` 与 `set_entity_pos` 按世界坐标换算局部值，`rotate` 叠加本地旋转，`set_parent` 保留世界 TRS 并拒绝成环；`destroy` 递归删除整棵子树并撤掉同帧尚未结算的生成命令，待销毁实体在 `entity_count` / `entity_at` / 名字查找中立即可见地消失。`spawn_ball` 沿用旧端「直径缩放 + 动态球碰撞体」，`spawn_static_box` 沿用「两倍半尺寸缩放 + 静态盒碰撞体」。查找不到实体时维持旧端默认值（向量为零或单位值、字符串为空串、写操作 no-op），不抛 Lua 错误。绑定与回归见 [实体绑定](crates/xgc-script/src/entity_api.rs) · [Lua 回归](crates/xgc-script/tests/entity_api.rs)。迁移干跑与正式输出核对 `legacy=182 registered=125 missing=57 standard_only=2 extra=0`；旧 XGC 上这些名称为 nil，新增回归在旧实现下会先失败。同轮 Windows MSVC 离线格式检查、严格 Clippy、xtask 与文档门禁通过；全量 211 个测试目标 1,100 项通过、0 失败、30 项默认忽略（其中 `xgc-script` 90 项、迁移审计 2 项）；反兼容门禁 471 处命中仍在基线内。
 
 ### Lua 挂载状态
 

@@ -22,6 +22,7 @@ mod character_api;
 mod compile;
 mod component_data;
 mod engine_api;
+mod entity_api;
 mod lifecycle;
 mod lua_value;
 mod math_api;

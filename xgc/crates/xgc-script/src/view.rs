@@ -4,13 +4,13 @@
 //! （`runtime::refresh_view`）。姿态、动画和相机字段保留本帧待结算的最新值，
 //! 供 Lua setter 和动态路径写入按调用顺序累积。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, BodyKind, Camera, CharacterController, Component, ComponentId,
-    FieldPath, GlobalTransform, Name, Parent, PhysicsBody, Transform, UiElement, UiInteraction,
-    Value, Velocity, World,
+    FieldPath, GlobalTransform, MeshRenderer, Name, Parent, PhysicsBody, Transform, UiElement,
+    UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -41,6 +41,8 @@ pub struct UiElementView {
 pub struct EntityView {
     pub id: u64,
     pub name: String,
+    pub model: String,
+    pub has_mesh: bool,
     pub position: Option<[f32; 3]>,
     pub rotation: [f32; 4],
     pub scale: Option<[f32; 3]>,
@@ -85,6 +87,13 @@ impl EntityView {
             self.name.clone_from(&name.value);
         } else {
             self.name.clear();
+        }
+        if let Some(mesh) = world.get::<MeshRenderer>(key) {
+            self.model.clone_from(&mesh.model);
+            self.has_mesh = true;
+        } else {
+            self.model.clear();
+            self.has_mesh = false;
         }
 
         // 动态字段路径和按名 setter 共享待结算的 Value，只投影它们实际会改的字段。
@@ -131,6 +140,7 @@ struct MountCheckpoint {
     audio: AudioCheckpoint,
     body_velocity_count: usize,
     entities: Vec<EntityView>,
+    pending_destroy: BTreeSet<u64>,
     cameras: Vec<(usize, Camera)>,
     // 外层 None 表示初始化未请求切换，内层 None 表示初始化前没有请求。
     scene_request: Option<Option<String>>,
@@ -163,6 +173,8 @@ pub struct ScriptView {
     /// 直接改运行时元素，天然可见）。命令在帧末才 apply，所以这里补一份快照，
     /// 结算后下一帧由 `refresh_view` 从世界重建、清空。
     pub pending_spawns: BTreeMap<u64, EntityView>,
+    /// 本帧已被 `destroy` 标记、命令尚未结算的实体；同帧查找必须看不见。
+    pending_destroy: BTreeSet<u64>,
     parent_transforms: Vec<GlobalTransform>,
     cameras: Vec<CameraView>,
     mount_checkpoint: Option<MountCheckpoint>,
@@ -183,6 +195,7 @@ impl ScriptView {
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
                 entities: Vec::new(),
+                pending_destroy: view.pending_destroy.clone(),
                 cameras: Vec::new(),
                 scene_request: None,
             });
@@ -197,6 +210,7 @@ impl ScriptView {
                 }
             }
             view.restore_cameras(checkpoint.cameras);
+            view.pending_destroy = checkpoint.pending_destroy;
             view.spawn_cursor = checkpoint.spawn_cursor;
             view.pending_spawns
                 .retain(|id, _| *id < checkpoint.spawn_cursor);
@@ -233,6 +247,7 @@ impl ScriptView {
             row.refresh(world, id, key);
         }
         self.entities_sorted = true;
+        self.pending_destroy.clear();
     }
 
     fn entity_index(&self, id: u64) -> Option<usize> {
@@ -244,6 +259,9 @@ impl ScriptView {
     }
 
     pub fn entity(&self, id: u64) -> Option<&EntityView> {
+        if self.pending_destroy.contains(&id) {
+            return None;
+        }
         match self.entity_index(id) {
             Some(index) => Some(&self.entities[index]),
             None => self.pending_spawns.get(&id),
@@ -251,6 +269,9 @@ impl ScriptView {
     }
 
     pub(crate) fn entity_mut(&mut self, id: u64) -> Option<&mut EntityView> {
+        if self.pending_destroy.contains(&id) {
+            return None;
+        }
         let row = match self.entity_index(id) {
             Some(index) => &mut self.entities[index],
             None => self.pending_spawns.get_mut(&id)?,
@@ -308,11 +329,45 @@ impl ScriptView {
     pub fn by_name(&self, name: &str) -> Option<&EntityView> {
         self.entities
             .iter()
-            .find(|entity| entity.name == name)
+            .find(|entity| !self.pending_destroy.contains(&entity.id) && entity.name == name)
             .or_else(|| {
                 self.pending_spawns
                     .values()
                     .find(|entity| entity.name == name)
             })
+    }
+
+    pub(crate) fn entity_count(&self) -> usize {
+        self.entities
+            .iter()
+            .filter(|entity| !self.pending_destroy.contains(&entity.id))
+            .count()
+            + self.pending_spawns.len()
+    }
+
+    pub(crate) fn entity_at(&self, index: usize) -> Option<u64> {
+        let mut remaining = index;
+        for entity in &self.entities {
+            if self.pending_destroy.contains(&entity.id) {
+                continue;
+            }
+            if remaining == 0 {
+                return Some(entity.id);
+            }
+            remaining -= 1;
+        }
+        self.pending_spawns
+            .values()
+            .nth(remaining)
+            .map(|entity| entity.id)
+    }
+
+    pub(crate) fn mark_destroyed(&mut self, id: u64) {
+        self.pending_spawns.remove(&id);
+        self.pending_destroy.insert(id);
+    }
+
+    pub(crate) fn is_destroyed(&self, id: u64) -> bool {
+        self.pending_destroy.contains(&id)
     }
 }

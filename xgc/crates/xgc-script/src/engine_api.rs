@@ -82,11 +82,11 @@ pub(crate) fn register(
     globals
         .set(
             "entity_pos",
-            lua.create_function(move |lua, (_ctx, id): (mlua::Value, u64)| {
+            lua.create_function(move |lua, (_ctx, id): (mlua::Value, i64)| {
                 let position = pos_view
                     .borrow_mut()
-                    .world_position(id)
-                    .ok_or_else(|| mlua::Error::RuntimeError(format!("实体 {id} 不存在")))?;
+                    .world_position(id.max(0) as u64)
+                    .unwrap_or_default();
                 vector_table(lua, position)
             })
             .map_err(|err| err.to_string())?,
@@ -393,6 +393,7 @@ pub(crate) fn register(
             .map_err(|err| err.to_string())?,
         )
         .map_err(|err| err.to_string())?;
+    crate::entity_api::register(lua, commands, view, self_id)?;
     crate::character_api::register(lua, commands, view, self_id)
 }
 
