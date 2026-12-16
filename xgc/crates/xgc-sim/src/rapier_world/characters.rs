@@ -155,6 +155,8 @@ impl RapierWorld {
         // 复用上一帧的缓冲，避免每步分配；接触对按 ID 排序后交给同一份 diff。
         let mut contacts = std::mem::take(&mut self.sensor_current);
         contacts.clear();
+        // 角色只吃竖直重力分量；脚本 set_gravity 与刚体求解读同一个会话值。
+        let gravity_y = world.physics_gravity()[1];
         for link in &self.characters {
             let Some(mut transform) = world.get::<Transform>(link.key).copied() else {
                 continue;
@@ -209,12 +211,12 @@ impl RapierWorld {
                 // 站不住的陡坡别清速度：清了就永远"站"在坡面上，重力再也进不来。
                 // 让它继续累加，③ 的坡面投影会把它变成沿坡切向的下滑。
                 if slipping {
-                    velocity.linear[1] += character_kcc::GRAVITY_Y * dt;
+                    velocity.linear[1] += gravity_y * dt;
                 } else if velocity.linear[1] < 0.0 {
                     velocity.linear[1] = 0.0;
                 }
             } else {
-                velocity.linear[1] += character_kcc::GRAVITY_Y * dt;
+                velocity.linear[1] += gravity_y * dt;
             }
 
             // ③ 期望位移：陡坡沿切向滑、陷进地面先抬到静息高度。

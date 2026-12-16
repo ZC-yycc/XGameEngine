@@ -27,8 +27,8 @@ pub const REST_GAP_FACTOR: f32 = 1.1;
 
 /// 角色重力（缺省调度里只有这一处在给纯角色积分竖直）。
 ///
-/// 与 `rapier_world::GRAVITY`（刚体表的重力）和 `GravitySystem` 的缺省值同为 `-9.81`：
-/// 三处目前各自独立，场景级重力一旦变成可配置项要一起改，否则角色会与刚体分家。
+/// 无世界上下文时的纯函数缺省值；调度内角色使用会话物理重力 `World::physics_gravity`，
+/// 这样脚本 `set_gravity` 会同时作用于刚体与角色。
 pub const GRAVITY_Y: f32 = -9.81;
 
 /// 判"站在地面上"的法线阈值：`normal.y` 低于它就算侧壁接触，不是地面。

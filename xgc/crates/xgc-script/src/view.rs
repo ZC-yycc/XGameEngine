@@ -8,9 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController, Component,
-    ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent, ParticleEmitter,
-    PhysicsBody, Transform, UiElement, UiInteraction, Value, Velocity, World,
+    AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController,
+    CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent,
+    ParticleEmitter, PhysicsBody, PhysicsInput, Transform, UiElement, UiInteraction, Value,
+    Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -52,6 +53,11 @@ pub struct EntityView {
     /// 是否有 `core.velocity`；角色脚本第一次移动时可能要先补这个组件。
     pub has_velocity: bool,
     pub body_kind: Option<BodyKind>,
+    /// 是否挂着 `physics.body`；没有刚体时力 / 冲量 / 力矩 API 静默 no-op。
+    pub has_physics: bool,
+    /// 是否显式挂着 `core.layer`；没挂时 `layer()` 返回项目默认层 0。
+    pub has_layer: bool,
+    pub layer: u8,
     /// 角色控制器是否贴地（没有 `physics.character` 的实体恒为 false）。
     pub grounded: bool,
     pub anim_parameters: Option<Value>,
@@ -89,6 +95,10 @@ impl EntityView {
         self.has_velocity = velocity.is_some();
         self.velocity = velocity.map_or([0.0; 3], |velocity| velocity.linear);
         self.body_kind = world.get::<PhysicsBody>(key).map(PhysicsBody::kind);
+        self.has_physics = self.body_kind.is_some();
+        let layer = world.get::<CollisionLayer>(key);
+        self.has_layer = layer.is_some();
+        self.layer = layer.map_or(0, |layer| layer.index.raw());
         self.grounded = world
             .get::<CharacterController>(key)
             .is_some_and(|character| character.grounded);
@@ -154,12 +164,15 @@ struct MountCheckpoint {
     spawn_cursor: u64,
     audio: AudioCheckpoint,
     body_velocity_count: usize,
+    physics_input_count: usize,
     particle_bursts: usize,
     entities: Vec<EntityView>,
     pending_destroy: BTreeSet<u64>,
     cameras: Vec<(usize, Camera)>,
     // 外层 None 表示初始化未请求切换，内层 None 表示初始化前没有请求。
     scene_request: Option<Option<String>>,
+    // 只有初始化真的改过重力才记录旧值，失败时整体还原。
+    gravity: Option<(Option<[f32; 3]>, bool)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -180,6 +193,11 @@ pub struct ScriptView {
     pub(crate) scene_request: Option<String>,
     /// 刚体指令跟随本帧脚本批次提交，初始化预检会撤销候选写入。
     pub(crate) body_velocities: Vec<(EntityId, [f32; 3])>,
+    /// 本帧脚本登记的力 / 冲量 / 力矩，帧末按顺序交给下一物理固定步。
+    pub(crate) physics_inputs: Vec<(EntityId, PhysicsInput)>,
+    /// 脚本视角的重力；`None` 表示尚未从世界刷新，读取时按默认重力处理。
+    gravity: Option<[f32; 3]>,
+    gravity_dirty: bool,
     /// 本帧脚本登记的爆发请求；宿主在粒子推进前取走，下一帧刷新会丢弃残留。
     pub(crate) particle_bursts: Vec<(EntityId, u32)>,
     /// 下一帧可用的实体 ID（每帧从世界的 ID 分配游标重置）。
@@ -214,11 +232,13 @@ impl ScriptView {
                 spawn_cursor: view.spawn_cursor,
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
+                physics_input_count: view.physics_inputs.len(),
                 particle_bursts: view.particle_bursts.len(),
                 entities: Vec::new(),
                 pending_destroy: view.pending_destroy.clone(),
                 cameras: Vec::new(),
                 scene_request: None,
+                gravity: None,
             });
         }
         let result = load();
@@ -238,12 +258,45 @@ impl ScriptView {
             view.audio.restore(checkpoint.audio);
             view.body_velocities
                 .truncate(checkpoint.body_velocity_count);
+            view.physics_inputs.truncate(checkpoint.physics_input_count);
             view.particle_bursts.truncate(checkpoint.particle_bursts);
             if let Some(request) = checkpoint.scene_request {
                 view.scene_request = request;
             }
+            if let Some((gravity, dirty)) = checkpoint.gravity {
+                view.gravity = gravity;
+                view.gravity_dirty = dirty;
+            }
         }
         result
+    }
+
+    /// 脚本读到的会话重力；尚未刷新时也返回物理求解的默认值。
+    pub(crate) fn gravity(&self) -> [f32; 3] {
+        self.gravity.unwrap_or(xgc_world::DEFAULT_GRAVITY)
+    }
+
+    /// 登记本帧重力修改；初始化预检失败时回滚到第一次修改前的值。
+    pub(crate) fn stage_gravity(&mut self, gravity: [f32; 3]) {
+        let previous = (self.gravity, self.gravity_dirty);
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            checkpoint.gravity.get_or_insert(previous);
+        }
+        self.gravity = Some(gravity);
+        self.gravity_dirty = true;
+    }
+
+    pub(crate) fn reset_physics_gravity(&mut self, gravity: [f32; 3]) {
+        self.gravity = Some(gravity);
+        self.gravity_dirty = false;
+    }
+
+    pub(crate) fn take_physics_gravity(&mut self) -> Option<[f32; 3]> {
+        if !self.gravity_dirty {
+            return None;
+        }
+        self.gravity_dirty = false;
+        Some(self.gravity())
     }
 
     pub(crate) fn request_scene(&mut self, path: String) {
@@ -333,6 +386,17 @@ impl ScriptView {
             if field == "emitting" {
                 if let Some(row) = self.entity_mut(id) {
                     row.particle_emitting = value.as_bool().unwrap_or(row.particle_emitting);
+                }
+            }
+            return;
+        }
+        if component == CollisionLayer::ID {
+            if field == "index" {
+                if let Some(row) = self.entity_mut(id) {
+                    if let Value::I64(index) = value {
+                        row.has_layer = true;
+                        row.layer = (*index as u8) & 31;
+                    }
                 }
             }
             return;

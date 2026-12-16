@@ -8,8 +8,8 @@ use rapier3d::prelude::*;
 
 use xgc_base::EntityKey;
 use xgc_world::{
-    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, Slope, Transform,
-    Velocity, World,
+    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, PhysicsInput, Slope,
+    Transform, Velocity, World,
 };
 
 use crate::{System, SystemAccess};
@@ -28,8 +28,6 @@ pub use explain::{ColliderOverlap, OverlapBody};
 use slopes::{SlopeEntry, SlopeLink, SlopeSignature};
 use writeback::BodyWriteback;
 
-/// 旧引擎 `PhysicsConfig::default()` 的重力。
-pub const GRAVITY: [f32; 3] = [0.0, -9.81, 0.0];
 /// 旧引擎 `PhysicsConfig::default()` 的单步时长；`Simulation` 也用它。
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 
@@ -175,13 +173,38 @@ impl RapierWorld {
                 body.set_linvel(Vector3::from(linear), true);
             }
         }
+        // 脚本登记的力 / 冲量 / 力矩同样只认同代实体；旧句柄在换代后丢弃。
+        for (entity, key, input) in world.drain_physics_inputs() {
+            let Ok(index) = signatures.binary_search_by_key(&entity.raw(), |signature| signature.0)
+            else {
+                continue;
+            };
+            let link = &self.links[index];
+            if link.key != key {
+                continue;
+            }
+            if let Some(body) = self.bodies.get_mut(link.body) {
+                match input {
+                    PhysicsInput::Force(force) => {
+                        body.add_force(Vector3::from(force), true);
+                    }
+                    PhysicsInput::Impulse(impulse) => {
+                        body.apply_impulse(Vector3::from(impulse), true);
+                    }
+                    PhysicsInput::Torque(torque) => {
+                        body.add_torque(Vector3::from(torque), true);
+                    }
+                }
+            }
+        }
 
         self.integration.dt = if dt.is_finite() && dt > 0.0 {
             dt
         } else {
             FIXED_DT
         };
-        let gravity = Vector3::new(GRAVITY[0], GRAVITY[1], GRAVITY[2]);
+        let gravity = world.physics_gravity();
+        let gravity = Vector3::new(gravity[0], gravity[1], gravity[2]);
         self.pipeline.step(
             &gravity,
             &self.integration,
@@ -339,7 +362,7 @@ mod tests {
         assert_eq!(groups.filter.bits(), 0);
         let velocity = world.get::<Velocity>(cube).unwrap().linear;
         assert_eq!(velocity[0], 3.0);
-        assert!((velocity[1] - 2.0 * GRAVITY[1] * FIXED_DT).abs() < 1e-5);
+        assert!((velocity[1] - 2.0 * xgc_world::DEFAULT_GRAVITY[1] * FIXED_DT).abs() < 1e-5);
 
         world.set_collision_layers(&CollisionLayers::default());
         physics.step(&mut world, FIXED_DT);

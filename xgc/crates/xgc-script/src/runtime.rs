@@ -231,6 +231,9 @@ impl ScriptRuntime {
         self.batches.run(world, &mut pending, error);
         self.discard_action_edges();
         let mut view = self.view.borrow_mut();
+        let gravity = view.take_physics_gravity();
+        // 两个队列不能同时保持可变借用；物理输入通常为空，空 Vec 不分配。
+        let physics_inputs = std::mem::take(&mut view.physics_inputs);
         let body_velocities = view.body_velocities.drain(..);
         if !pending.is_empty() {
             let plan = world.plan(pending);
@@ -249,8 +252,14 @@ impl ScriptRuntime {
                 return;
             }
         }
+        if let Some(gravity) = gravity {
+            world.set_physics_gravity(gravity);
+        }
         for (entity, linear) in body_velocities {
             world.queue_body_velocity(entity, linear);
+        }
+        for (entity, input) in physics_inputs {
+            world.queue_physics_input(entity, input);
         }
     }
 
@@ -294,6 +303,8 @@ impl ScriptRuntime {
         view.entities.clear();
         view.pending_spawns.clear();
         view.body_velocities.clear();
+        view.physics_inputs.clear();
+        view.reset_physics_gravity(xgc_world::DEFAULT_GRAVITY);
         view.particle_bursts.clear();
         // 听者和播放命令属于旧世界，脚本覆盖的主音量和总线音量属于播放会话。
         view.audio.listener = None;
@@ -344,6 +355,8 @@ impl ScriptRuntime {
         // 独立脚本调用方未消费时，旧请求也不能漏进下一帧。
         view.scene_request = None;
         view.particle_bursts.clear();
+        view.physics_inputs.clear();
+        view.reset_physics_gravity(world.physics_gravity());
         view.audio.commands.clear();
     }
 

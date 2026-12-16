@@ -175,6 +175,8 @@ impl World {
         let attachments = self.refreshed_f32_attachments(&snapshot.entities)?;
         self.host_ui_input = None;
         self.body_velocities.clear();
+        self.physics_inputs.clear();
+        self.physics_gravity = crate::DEFAULT_GRAVITY;
         let keys: Vec<_> = self.by_id.values().copied().collect();
         for key in keys {
             let _ = self.despawn_raw(key);

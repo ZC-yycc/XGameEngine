@@ -29,6 +29,7 @@ mod lua_value;
 mod math_api;
 mod module;
 mod particle_api;
+mod physics_api;
 mod pose;
 mod rotation;
 mod runtime;
@@ -121,6 +122,7 @@ impl LuaHost {
         math_api::register(&self.lua).map_err(|err| format!("注册 Lua 数学函数失败：{err}"))?;
         engine_api::register(&self.lua, &commands, &view, self_id)?;
         input_api::register(&self.lua, &view)?;
+        physics_api::register(&self.lua, &commands, &view)?;
         self.state = Some(state_api::register(&self.lua).map_err(|err| err.to_string())?);
         self.commands = Some(commands);
         self.self_id = self_id;

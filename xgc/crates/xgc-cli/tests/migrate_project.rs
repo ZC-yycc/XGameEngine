@@ -106,7 +106,7 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
     fs::remove_dir_all(scratch).unwrap();
 
     assert!(
-        audit.starts_with("legacy=182 registered=142 missing=40 standard_only=2 extra=0\n"),
+        audit.starts_with("legacy=182 registered=150 missing=32 standard_only=2 extra=0\n"),
         "{audit}"
     );
     for evidence in [

@@ -63,6 +63,7 @@ pub use particle_components::{
     MAX_PARTICLES_LIMIT,
 };
 pub use parts::WriteSet;
+pub use physics_commands::{PhysicsInput, DEFAULT_GRAVITY};
 pub use physics_components::{BodyKind, PhysicsBody};
 pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
@@ -333,6 +334,9 @@ pub struct World {
     /// 本步命中的动画事件（瞬态；`step_with` 每步开头清空）。
     animation_events: Vec<FiredAnimEvent>,
     body_velocities: Vec<(EntityId, EntityKey, [f32; 3])>,
+    physics_inputs: Vec<(EntityId, EntityKey, PhysicsInput)>,
+    /// 脚本可改的会话重力；不是实体组件，快照与 WorldData 都不保存它。
+    physics_gravity: [f32; 3],
     /// 宿主设备状态属于当前播放会话，不参与场景序列化或哈希。
     host_ui_input: Option<HostUiState>,
 }
@@ -363,6 +367,8 @@ impl World {
             collision_events: Vec::new(),
             animation_events: Vec::new(),
             body_velocities: Vec::new(),
+            physics_inputs: Vec::new(),
+            physics_gravity: DEFAULT_GRAVITY,
             host_ui_input: None,
         };
         world.register_builtin_components();

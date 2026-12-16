@@ -53,6 +53,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-world/src/registry.rs` | 项目原生组件从描述建立同源反射、默认值与 `f32` 列工厂 |
 | `crates/xgc-world/src/prefab_components.rs` | 预制体实例：`prefab.instance`（source / source_id / root） |
 | `crates/xgc-world/src/physics_components.rs` | `physics.body`：类型 / 形状 / 摩擦 / 弹性 / 质量 / 传感器；`BodyKind` / `PhysicsBody::kind()` / `is_dynamic()` 是「什么算动态体」的唯一判据（`rapier_world` 建体与回写、`PhysicsSystem`、`GroundCollisionSystem` 共用，未知字符串按旧端兜底一律当 Dynamic） |
+| `crates/xgc-world/src/physics_commands.rs` | 物理会话输入：`PhysicsInput`（Force / Impulse / Torque）与 `DEFAULT_GRAVITY`；`World` 持有瞬态输入队列和会话重力，快照恢复 / 清空 / 场景切换默认重置，`RapierPhysicsSystem` 每步读取并清空 |
 | `crates/xgc-world/src/slope_components.rs` | `physics.slope`：沿 +X 线性抬升的坡面；`rapier_world/slopes.rs` 按同一参数给坡面建静态楔形薄壳碰撞体（`SLOPE_THICKNESS = 0.1`、上表面与 `height_at` 重合，ECS 与 rapier 看同一个坡面）；`degrees()` / `base_x_at()` 是角色坡限判定的唯一口径（`base_x_at` 结果夹进坡面 X 跨度，`rise <= 0` 的下坡一律当地面、没有立面） |
 | `crates/xgc-world/src/collision.rs` | 瞬态碰撞事件 `CollisionEvent { entity, other, enter }`：一对接触给双方各一条有向事件；World 用 `collision_events` 存本步事件，`Simulation::step_with` 每步开头清空。**不进 `WorldData` / 快照 / `state_hash`**（只服务脚本钩子，回放对表不应看到它） |
 | `crates/xgc-world/src/animation_events.rs` | 瞬态动画事件 `FiredAnimEvent { entity, name }`：`Animator.events` 由 `AnimatorSystem` 跨帧穿越判定后写入，脚本宿主下一步消费；**不进 `WorldData` / 快照 / `state_hash`**。`AnimEvent { time, name }` 与反射结构相互投影，编辑时检查时间和名称 |
@@ -122,6 +123,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-script/tests/particle_api.rs` | 粒子 Lua 回归：同帧读回与速率钳制 / 非有限值 / 缺组件与同帧 `xgc.add` no-op / 同帧爆发累加与零负数忽略 |
 | `crates/xgc-script/src/input_api.rs` | 键鼠原始输入 API（7 个全局名）：`key_down` / `key_pressed` / `mouse_down` / `mouse_pressed` / `mouse_pos` / `mouse_delta` / `scroll`。宿主用 `RawInput` 在固定步送入 `ScriptView.input`；`InputView` 把旧键名（`W` / `Space` / `LeftShift` / `LMB` 等）归一到 XGC 键码，未知名称静默 `false`，非有限坐标按 0。鼠标坐标是 1280×720 视口逻辑坐标（与 UI 同口径）；无宿主运行时全部回落为 false / (0,0) |
 | `crates/xgc-script/tests/input_api.rs` | 输入 Lua 回归：无宿主查询回落 / `set_raw_input` 的按键、边沿、鼠标坐标与滚轮 / 非有限与未知键 |
+| `crates/xgc-script/src/physics_api.rs` | 物理脚本 API（8 个全局名）：`has_physics` / `layer` / `set_layer` / `gravity` / `set_gravity` / `apply_force` / `apply_impulse` / `add_torque`。查询走视图快照，`set_layer` 写帧末 `SetField` 并同步视图（同帧 `xgc.add("core.layer")` 去重），重力与力类输入进 `World` 瞬态队列并在下一步物理推进前消费；缺组件 / 缺席实体按旧端 no-op 与 nil，非有限值处理沿用旧端 |
+| `crates/xgc-script/tests/physics_api.rs` | 物理 Lua 回归：同帧层读回与补层去重 / 重力向量表与非法值 / 力类队列顺序与缺席实体 / 多帧重力保持 |
+| `crates/xgc-host/tests/physics_api.rs` | 物理宿主回归：脚本会话重力与力进入 Rapier 物理步，多帧状态与场景切换重置 |
 | `crates/xgc-host/src/window.rs` | 窗口输入桥：`WindowInput::sample` 累计视口内指针位置、位移与滚轮，第一次固定步取走一次（`take_script_pointer`），视口外只清按键、保留最后鼠标坐标；窗口逻辑坐标按 1280×720 归一 |
 | `crates/xgc-host/tests/particle_script.rs` | 粒子宿主回归：脚本爆发经宿主在粒子推进前结算一次，同帧多次累加且不重复登记 |
 | `crates/xgc-script/src/character_api.rs` | 角色脚本 API：`axis`（读 `ScriptView.axes`，编辑器按 `input.ron` 的轴桥）、`character_is_grounded` / `character_velocity`（读快照）、`character_simple_move`（写 `Velocity.linear` 水平两轴，缺组件先 `AddComponent`，同帧查队列去重）、`character_jump`（仅 grounded 时写 `jump_velocity` + `jump`）；写操作全部走帧末命令队列 |
