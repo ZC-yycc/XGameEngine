@@ -324,6 +324,19 @@ impl Registry {
         self.insert(Registration::F32(Arc::new(definition.into_schema()?)))
     }
 
+    /// 由已经校验过的项目组件 schema 重建目录条目。
+    ///
+    /// 运行中的 `World` 只保留组件工厂而不保留 `Registry`；预制体变体解析需要
+    /// 同一份 schema，脚本宿主因此按工厂里的真实 schema 还原目录，避免另抄一份
+    /// 定义导致变体覆盖校验口径漂移。
+    #[doc(hidden)]
+    pub fn register_f32_schema(
+        &mut self,
+        schema: Arc<ComponentSchema>,
+    ) -> Result<(), RegistryError> {
+        self.insert(Registration::F32(schema))
+    }
+
     fn insert(&mut self, entry: Registration) -> Result<(), RegistryError> {
         let schema = entry.schema();
         if self.by_id.contains_key(&schema.id) {

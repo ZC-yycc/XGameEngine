@@ -106,7 +106,7 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
     fs::remove_dir_all(scratch).unwrap();
 
     assert!(
-        audit.starts_with("legacy=182 registered=165 missing=17 standard_only=2 extra=0\n"),
+        audit.starts_with("legacy=182 registered=167 missing=15 standard_only=2 extra=0\n"),
         "{audit}"
     );
     for evidence in [
@@ -119,7 +119,7 @@ fn project_migration_reports_installed_lua_api_and_settlement() {
         "[input] registered=[action_down,action_pressed,action_released,axis,key_down,key_pressed,mouse_delta,mouse_down,mouse_pos,mouse_pressed,pad_axis,pad_button_down,pad_connected,scroll,touch,touch_count] absent=[]",
         "[camera] registered=[active_camera,camera_fov,look_at,look_at_entity,set_active_camera,set_camera_fov] absent=[]",
         "[math] registered=[clamp,deg_to_rad,lerpf,rad_to_deg,vadd,vcross,vdistance_to,vdot,vec2,vec3,vlength,vlength_squared,vlerp,vmul,vnormalized,vsub,vtostring] absent=[]",
-        "[spawn] registered=[spawn_ball,spawn_entity,spawn_entity_at,spawn_static_box] absent=[spawn_prefab,spawn_prefab_under]",
+        "[spawn] registered=[spawn_ball,spawn_entity,spawn_entity_at,spawn_prefab,spawn_prefab_under,spawn_static_box] absent=[]",
         "timing [hooks]",
         "timing [physics]",
         "timing [collision]",

@@ -17,6 +17,7 @@ use xgc_world::{
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
 use crate::engine_api::View;
 use crate::input_api::InputView;
+use crate::prefab_source::PrefabSource;
 use crate::scene_api::SceneContext;
 
 mod cameras;
@@ -254,6 +255,8 @@ pub struct ScriptView {
     /// 旧端 `ui_spawn` 用 `EntityId::new()` 单调分配；这里用世界计数器派生，
     /// 保证同一帧多次 spawn 与已有的待结算实体不撞号。
     pub spawn_cursor: u64,
+    /// 宿主注入的预制体来源；独立 `LuaHost` 不注入时为 `None`，按旧端「没有装载器」报错。
+    pub(crate) prefab_source: Option<std::rc::Rc<PrefabSource>>,
     /// 本帧 `ui_spawn_*` 生成、命令还没结算的实体。
     ///
     /// 同帧要能对新 id 接着调 `ui_has` / setter / `ui_set_focus`（旧端 spawn 后

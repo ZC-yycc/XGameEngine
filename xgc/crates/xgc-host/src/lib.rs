@@ -78,7 +78,20 @@ impl ScriptedRunner {
 
     /// 已选定固定步长的预览仍走同一套资产和脚本帧宿主。
     pub fn with_simulation(simulation: Simulation, assets: AssetPaths) -> (Self, MeshCache) {
-        let runtime = ScriptRuntime::with_assets(assets.clone());
+        let registry = simulation.world().registry();
+        let load_registry = registry.clone();
+        let root = assets.root().to_path_buf();
+        let prefabs: std::cell::OnceCell<Result<prefab::ProjectPrefabs, String>> =
+            std::cell::OnceCell::new();
+        let source = xgc_script::PrefabSource::new(registry, move |input| {
+            let prefabs = prefabs
+                .get_or_init(|| prefab::ProjectPrefabs::new(&root))
+                .as_ref()
+                .map_err(Clone::clone)?;
+            let path = prefabs.path(Path::new(input))?;
+            prefabs.load_for_instantiation(&path, &load_registry)
+        });
+        let runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
         let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());

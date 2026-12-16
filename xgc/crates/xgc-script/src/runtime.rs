@@ -14,6 +14,7 @@ use xgc_world::{AudioCommand, AudioMixer, Command, ListenerPose, Script, World};
 
 use crate::engine_api::Commands;
 use crate::input_api::{InputView, RawInput};
+use crate::prefab_source::PrefabSource;
 use crate::scene_api::SceneContext;
 use crate::view::ScriptView;
 use crate::LuaHost;
@@ -139,11 +140,23 @@ impl ScriptRuntime {
     }
 
     pub fn with_assets(assets: AssetPaths) -> Self {
+        Self::build(assets, None)
+    }
+
+    /// 注入宿主提供的预制体来源与组件目录；独立运行时没有装载器，
+    /// `spawn_prefab` 按旧端「宿主没有接入资产装载器」返回 `nil`。
+    pub fn with_prefab_source(assets: AssetPaths, source: PrefabSource) -> Self {
+        Self::build(assets, Some(Rc::new(source)))
+    }
+
+    fn build(assets: AssetPaths, prefab_source: Option<Rc<PrefabSource>>) -> Self {
+        let mut view = ScriptView::default();
+        view.prefab_source = prefab_source;
         Self {
             assets,
             entries: BTreeMap::new(),
             batches: BatchSources::default(),
-            view: Rc::new(RefCell::new(ScriptView::default())),
+            view: Rc::new(RefCell::new(view)),
             entity_keys: Vec::new(),
             script_keys: Vec::new(),
             time: 0.0,

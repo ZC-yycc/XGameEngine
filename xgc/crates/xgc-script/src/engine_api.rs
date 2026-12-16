@@ -560,6 +560,7 @@ pub(crate) fn register(
     crate::character_api::register(lua, commands, view, self_id)?;
     crate::material_api::register(lua, commands, view, self_id)?;
     crate::time_api::register(lua, view)?;
+    crate::prefab_api::register(lua, commands, view)?;
     crate::particle_api::register(lua, commands, view, self_id)
 }
 

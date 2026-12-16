@@ -75,7 +75,31 @@ impl ProjectComponents {
 }
 
 impl World {
-    pub(super) fn with_project_registry(registry: &Registry) -> Result<Self, RegistryError> {
+    /// 按本世界实际持有的组件工厂还原注册目录。
+    ///
+    /// 预制体变体覆盖只在注册表里校验；脚本宿主拿到的是运行中的 `World`，
+    /// 从工厂投影出目录可保证项目原生组件与热加载后的目录一致。
+    pub fn registry(&self) -> Registry {
+        let mut registry = builtin_registry();
+        let mut schemas: Vec<_> = self
+            .factories
+            .values()
+            .filter_map(|factory| match factory {
+                super::ComponentFactory::F32(schema) => Some(Arc::clone(schema)),
+                super::ComponentFactory::Typed(_) => None,
+            })
+            .collect();
+        schemas.sort_unstable_by_key(|schema| schema.id);
+        for schema in schemas {
+            registry
+                .register_f32_schema(schema)
+                .expect("世界组件工厂已校验，不会与内建或自身冲突");
+        }
+        registry
+    }
+
+    /// 用组件目录建立空世界，供宿主播入预制体等场景在独立世界中校验计划。
+    pub fn with_project_registry(registry: &Registry) -> Result<Self, RegistryError> {
         let mut world = Self::new();
         for schema in registry.f32_schemas() {
             let id = ComponentId(schema.id);

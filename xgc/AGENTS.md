@@ -71,6 +71,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-sim/tests/steady_state.rs` | 线程本地分配计数：仿真整帧预算、刚体接触、名字与刚体哈希、1 万乱序实体哈希。实测见 [CUTOVER.md](CUTOVER.md)。另有一条 release 吞吐用例默认 `#[ignore]` |
 | `crates/xgc-store/src/lib.rs` | JSON 包络与原子写，世界和事务日志使用 v7 |
 | `crates/xgc-store/src/prefab.rs` | v8 预制体定义、GUID 基链及共享继承解析。升级入口见 [CUTOVER.md](CUTOVER.md) |
+| `crates/xgc-host/src/prefab.rs` | 项目预制体装载的唯一来源 `ProjectPrefabs`：项目内路径归一、变体来源识别与 `resolve_prefab` 调用；宿主编辑器 / Agent 与脚本运行时通过 `ScriptedRunner` 注入的加载回调共用这一份规则，脚本 crate 不反向依赖宿主或存储层 |
 | `crates/xgc-store/src/binary.rs` | `XGCB` v8 二进制世界：encode / decode / save / load；固定小端、递归值带标签；映射和枚举分别用 11 和 12，沿用原有递归深度限额 |
 | `crates/xgc-sim/src/schedule.rs` | 执行计划与调度器：连续分批、宿主阶段、`run_plan_threaded` / 分区执行（`supports_parted` 的系统并行、其余串行；默认 1 线程）；回归 `crates/xgc-sim/tests/parallel_batch.rs` |
 | `crates/xgc-sim/src/lib.rs` | `Simulation` / `Trace` / `play` / `verify` / `set_ui_input` / `step_with`（调度器 / 场景 / 错误已拆到 `schedule.rs` / `scenario.rs` / `error.rs`） |
@@ -135,6 +136,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-script/src/character_api.rs` | 角色脚本 API（8 个）：`axis`（读 `ScriptView.axes`，编辑器按 `input.ron` 的轴桥）、`character_is_grounded` / `character_velocity` / `character_ground_normal` / `character_is_sliding`（读帧首快照，非有限法线回落 +Y）、`character_simple_move` / `character_jump` / `character_set_velocity`（写帧末命令队列，`Velocity` 缺席时同帧去重补组件）、`character_move`（按米一次性位移，进 `ScriptView.character_moves` → `World` 瞬态队列，下一固定步 KCC 跳过重力直接消费）。除 `axis` 外都要求实体有 `physics.character` 且未被 `physics.body` 接管，非有限写值静默忽略；`simple_move` 只改水平两轴，`jump` 的负值 / NaN 归零；回归见 `crates/xgc-script/tests/character_api.rs` 与 `crates/xgc-host/tests/character_api.rs` |
 | `crates/xgc-script/src/time_api.rs` | 时间脚本 API（2 个全局名）：`time_scale` / `set_time_scale`。默认 1.0，写入当帧立即可读、下一帧生效；`delta` / `time` 按倍率缩放，0 倍率跳过 `fixed_update` 派发但保留 `update`；非有限值忽略，合法值夹 `[0,100]`。只实现脚本可见时钟，宿主物理固定步不随倍率暂停或加速（迁移审计的 timing 段记录差异）；回归见 `crates/xgc-script/tests/time_api.rs` |
 | `crates/xgc-script/tests/time_api.rs` | 时间 Lua 回归：默认值、同帧读写、下一帧缩放、0 倍率冻结 delta/time 与固定步钩子但保留 update、非有限值与 0..100 钳制 |
+| `crates/xgc-script/src/prefab_api.rs` | 旧脚本预制体生成 API（2 个全局名）：`spawn_prefab` / `spawn_prefab_under`。经宿主注入的 `PrefabSource`（生产路径由 `ScriptedRunner` 包装宿主 `ProjectPrefabs` 唯一装载规则）读取项目内预制体，整棵子树构造帧末 `Command::Spawn` 并同步写入 `ScriptView.pending_spawns`，返回根 ID 同帧立即可读；`spawn_prefab_under` 设置根实体的局部偏移并挂到目标父节点，缺父节点时警告并回退场景根；空预制体、缺装载器、加载失败或非法变换均返回 `nil` 且不移动游标、不提交半棵实例 |
+| `crates/xgc-script/src/prefab_source.rs` | 脚本宿主侧的 `PrefabSource`：保存注册表与宿主注入的加载回调；脚本 crate 不反向依赖 `xgc-store` / `xgc-host`，独立 `LuaHost` 无来源时按旧端返回 nil 并报错；`ScriptRuntime::with_prefab_source` 注入，宿主在 `ScriptedRunner` 构造时用 `world.registry()` 与 `ProjectPrefabs` 组装 |
+| `crates/xgc-script/tests/prefab_api.rs` | 预制体 Lua 回归：同帧生成立即可查 / 嵌套父子与 `spawn_prefab_under` / 缺父节点回退 / 空与坏预制体不推进游标 / 无装载器返回 nil；回归见 `crates/xgc-host/tests/prefab_api.rs` |
 | `crates/xgc-script/src/runtime.rs` | `ScriptRuntime`：按持久实体 ID 和 `script.lua.paths` 挂载顺序派发，每个挂载独立 Lua 状态；卸载先派发 `on_destroy`，保留对存活实体的写入。`run_frame` 在 update/fixed_update 后依次派发碰撞与动画事件，命令同一帧结算；帧首按 `time_scale` 缩放 `delta` / `time`，0 倍率跳过 `fixed_update` 派发，帧末提交 `set_time_scale` 的修改。`take_error()` 将本帧第一处脚本错误交给宿主 |
 | `crates/xgc-editor/src/lib.rs` | 编辑器无头状态：打开 / 保存 / 实体列表 / Inspector / Play / Undo/Redo / demo / 轨道相机 / 项目场景切换（脏场景与 Play 期间拒绝） |
 | `crates/xgc-editor/src/scene_ops.rs` | 项目场景切换：清单登记名 → 场景世界；脏场景与 Play 期间拒绝，切换后清空选择 / 撤销 / 重做 |
