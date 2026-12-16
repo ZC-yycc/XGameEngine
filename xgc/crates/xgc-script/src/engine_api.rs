@@ -260,6 +260,169 @@ pub(crate) fn register(
         )
         .map_err(|err| err.to_string())?;
 
+    // 基础层 / 叠加层 / 层栈剪辑控制：旧端直接写运行时 `Animator`，没挂组件静默 no-op。
+    // XGC 写入走 `SetField` 命令，动画系统在本步宿主之后读取，当帧生效。
+    let clip_view = Rc::clone(view);
+    let clip_commands = Rc::clone(commands);
+    globals
+        .set(
+            "set_anim_clip",
+            lua.create_function(move |_, (_ctx, clip): (mlua::Value, String)| {
+                if clip_view
+                    .borrow()
+                    .entity(self_id)
+                    .is_some_and(|row| row.has_animator)
+                {
+                    push_set(
+                        &clip_commands,
+                        self_id,
+                        Animator::ID,
+                        "clip",
+                        FieldValue::String(clip),
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let speed_view = Rc::clone(view);
+    let speed_commands = Rc::clone(commands);
+    globals
+        .set(
+            "set_anim_speed",
+            lua.create_function(move |_, (_ctx, speed): (mlua::Value, f32)| {
+                if !speed.is_finite() {
+                    return Ok(());
+                }
+                if speed_view
+                    .borrow()
+                    .entity(self_id)
+                    .is_some_and(|row| row.has_animator)
+                {
+                    push_set(
+                        &speed_commands,
+                        self_id,
+                        Animator::ID,
+                        "speed",
+                        FieldValue::F64(f64::from(speed.clamp(0.0, 100.0))),
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let looping_view = Rc::clone(view);
+    let looping_commands = Rc::clone(commands);
+    globals
+        .set(
+            "set_anim_looping",
+            lua.create_function(move |_, (_ctx, looping): (mlua::Value, bool)| {
+                if looping_view
+                    .borrow()
+                    .entity(self_id)
+                    .is_some_and(|row| row.has_animator)
+                {
+                    push_set(
+                        &looping_commands,
+                        self_id,
+                        Animator::ID,
+                        "looping",
+                        FieldValue::Bool(looping),
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let fade_view = Rc::clone(view);
+    let fade_commands = Rc::clone(commands);
+    globals
+        .set(
+            "set_anim_fade_time",
+            lua.create_function(move |_, (_ctx, seconds): (mlua::Value, f32)| {
+                if !seconds.is_finite() {
+                    return Ok(());
+                }
+                if fade_view
+                    .borrow()
+                    .entity(self_id)
+                    .is_some_and(|row| row.has_animator)
+                {
+                    push_set(
+                        &fade_commands,
+                        self_id,
+                        Animator::ID,
+                        "fade_time",
+                        FieldValue::F64(f64::from(seconds.clamp(0.0, 10.0))),
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let additive_clip_view = Rc::clone(view);
+    let additive_clip_commands = Rc::clone(commands);
+    globals
+        .set(
+            "set_anim_additive_clip",
+            lua.create_function(move |_, (_ctx, clip): (mlua::Value, String)| {
+                if additive_clip_view
+                    .borrow()
+                    .entity(self_id)
+                    .is_some_and(|row| row.has_additive)
+                {
+                    push_set(
+                        &additive_clip_commands,
+                        self_id,
+                        Animator::ID,
+                        "additive_clip",
+                        FieldValue::String(clip),
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let layer_clip_commands = Rc::clone(commands);
+    let layer_clip_view = Rc::clone(view);
+    globals
+        .set(
+            "set_anim_layer_clip",
+            lua.create_function(
+                move |_, (_ctx, layer, clip): (mlua::Value, String, String)| {
+                    let mut view = layer_clip_view.borrow_mut();
+                    // 旧端层栈挂在 `Animator` 下；只有层组件、没有 Animator 的实体
+                    // 在旧脚本里改不动任何层，保持同一判据。
+                    if !view.entity(self_id).is_some_and(|row| row.has_animator) {
+                        return Ok(());
+                    }
+                    edit_animation_layer(
+                        &layer_clip_commands,
+                        &mut view,
+                        self_id,
+                        &layer,
+                        |fields| {
+                            *fields.get_mut("clip")? = FieldValue::String(clip);
+                            Some(())
+                        },
+                    );
+                    Ok(())
+                },
+            )
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
     crate::audio_api::register(lua, view).map_err(|err| err.to_string())?;
     crate::scene_api::register(lua, view).map_err(|err| err.to_string())?;
 

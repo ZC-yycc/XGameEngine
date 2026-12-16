@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    AnimationLayers, AnimationState, BodyKind, Camera, CharacterController, Component, ComponentId,
-    FieldPath, GlobalTransform, MeshRenderer, Name, Parent, PhysicsBody, Transform, UiElement,
-    UiInteraction, Value, Velocity, World,
+    AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController, Component,
+    ComponentId, FieldPath, GlobalTransform, MeshRenderer, Name, Parent, PhysicsBody, Transform,
+    UiElement, UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -54,6 +54,10 @@ pub struct EntityView {
     /// 角色控制器是否贴地（没有 `physics.character` 的实体恒为 false）。
     pub grounded: bool,
     pub anim_parameters: Option<Value>,
+    /// 是否挂着 `animation.animator`；旧端所有基础动画 setter 在没挂时静默 no-op。
+    pub has_animator: bool,
+    /// 叠加层是否已配置（旧端 `Animator.additive: Option`；XGC 以空剪辑名表示未配置）。
+    pub has_additive: bool,
     /// `animation.layers` 的结构化帧内视图。
     pub anim_layers: Option<Value>,
     /// `ui.element` 快照（非 UI 实体为 `None`）。
@@ -103,6 +107,9 @@ impl EntityView {
         self.anim_parameters = world
             .get::<AnimationState>(key)
             .and_then(|state| state.get_field("parameters"));
+        let animator = world.get::<Animator>(key);
+        self.has_animator = animator.is_some();
+        self.has_additive = animator.is_some_and(|animator| !animator.additive_clip.is_empty());
 
         if let Some(element) = world.get::<UiElement>(key) {
             let ui = self.ui.get_or_insert_with(UiElementView::default);
