@@ -243,6 +243,7 @@ impl World {
         self.clear_animation_events();
         self.body_velocities.clear();
         self.physics_inputs.clear();
+        self.character_moves.clear();
         self.physics_gravity = crate::DEFAULT_GRAVITY;
         for index in (0..self.metas.len()).rev() {
             let meta = self.metas[index];

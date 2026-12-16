@@ -58,8 +58,14 @@ pub struct EntityView {
     /// 是否显式挂着 `core.layer`；没挂时 `layer()` 返回项目默认层 0。
     pub has_layer: bool,
     pub layer: u8,
+    /// 是否有 `physics.character` 且未被 `physics.body` 接管（KCC 托管）。
+    pub has_character: bool,
     /// 角色控制器是否贴地（没有 `physics.character` 的实体恒为 false）。
     pub grounded: bool,
+    /// 最近一次 KCC 移动结束后的地面法线；非角色实体按 +Y。
+    pub ground_normal: [f32; 3],
+    /// 最近一次 KCC 移动是否处于下滑状态。
+    pub sliding_down_slope: bool,
     pub anim_parameters: Option<Value>,
     /// 是否挂着 `animation.animator`；旧端所有基础动画 setter 在没挂时静默 no-op。
     pub has_animator: bool,
@@ -99,9 +105,16 @@ impl EntityView {
         let layer = world.get::<CollisionLayer>(key);
         self.has_layer = layer.is_some();
         self.layer = layer.map_or(0, |layer| layer.index.raw());
-        self.grounded = world
-            .get::<CharacterController>(key)
-            .is_some_and(|character| character.grounded);
+        let character = world.get::<CharacterController>(key);
+        self.has_character = character.is_some() && self.body_kind.is_none();
+        self.grounded = self.has_character && character.is_some_and(|character| character.grounded);
+        self.ground_normal = if self.has_character {
+            character.map_or([0.0, 1.0, 0.0], |character| character.ground_normal)
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        self.sliding_down_slope =
+            self.has_character && character.is_some_and(|character| character.sliding_down_slope);
         if let Some(name) = world.get::<Name>(key) {
             self.name.clone_from(&name.value);
         } else {
@@ -165,6 +178,7 @@ struct MountCheckpoint {
     audio: AudioCheckpoint,
     body_velocity_count: usize,
     physics_input_count: usize,
+    character_move_count: usize,
     particle_bursts: usize,
     entities: Vec<EntityView>,
     pending_destroy: BTreeSet<u64>,
@@ -195,6 +209,8 @@ pub struct ScriptView {
     pub(crate) body_velocities: Vec<(EntityId, [f32; 3])>,
     /// 本帧脚本登记的力 / 冲量 / 力矩，帧末按顺序交给下一物理固定步。
     pub(crate) physics_inputs: Vec<(EntityId, PhysicsInput)>,
+    /// 本帧脚本登记的一次性角色位移（米），帧末交给世界队列。
+    pub(crate) character_moves: Vec<(EntityId, [f32; 3])>,
     /// 脚本视角的重力；`None` 表示尚未从世界刷新，读取时按默认重力处理。
     gravity: Option<[f32; 3]>,
     gravity_dirty: bool,
@@ -233,6 +249,7 @@ impl ScriptView {
                 audio: view.audio.checkpoint(),
                 body_velocity_count: view.body_velocities.len(),
                 physics_input_count: view.physics_inputs.len(),
+                character_move_count: view.character_moves.len(),
                 particle_bursts: view.particle_bursts.len(),
                 entities: Vec::new(),
                 pending_destroy: view.pending_destroy.clone(),
@@ -259,6 +276,8 @@ impl ScriptView {
             view.body_velocities
                 .truncate(checkpoint.body_velocity_count);
             view.physics_inputs.truncate(checkpoint.physics_input_count);
+            view.character_moves
+                .truncate(checkpoint.character_move_count);
             view.particle_bursts.truncate(checkpoint.particle_bursts);
             if let Some(request) = checkpoint.scene_request {
                 view.scene_request = request;

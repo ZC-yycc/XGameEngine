@@ -234,6 +234,7 @@ impl ScriptRuntime {
         let gravity = view.take_physics_gravity();
         // 两个队列不能同时保持可变借用；物理输入通常为空，空 Vec 不分配。
         let physics_inputs = std::mem::take(&mut view.physics_inputs);
+        let character_moves = std::mem::take(&mut view.character_moves);
         let body_velocities = view.body_velocities.drain(..);
         if !pending.is_empty() {
             let plan = world.plan(pending);
@@ -260,6 +261,9 @@ impl ScriptRuntime {
         }
         for (entity, input) in physics_inputs {
             world.queue_physics_input(entity, input);
+        }
+        for (entity, displacement) in character_moves {
+            world.queue_character_move(entity, displacement);
         }
     }
 
@@ -304,6 +308,7 @@ impl ScriptRuntime {
         view.pending_spawns.clear();
         view.body_velocities.clear();
         view.physics_inputs.clear();
+        view.character_moves.clear();
         view.reset_physics_gravity(xgc_world::DEFAULT_GRAVITY);
         view.particle_bursts.clear();
         // 听者和播放命令属于旧世界，脚本覆盖的主音量和总线音量属于播放会话。
@@ -356,6 +361,7 @@ impl ScriptRuntime {
         view.scene_request = None;
         view.particle_bursts.clear();
         view.physics_inputs.clear();
+        view.character_moves.clear();
         view.reset_physics_gravity(world.physics_gravity());
         view.audio.commands.clear();
     }

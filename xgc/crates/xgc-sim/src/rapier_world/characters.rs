@@ -147,6 +147,11 @@ impl RapierWorld {
     /// `EffectiveCharacterMovement.translation`，`grounded` / `autostep` / `snap_to_ground`
     /// 全部自实现，因为 rapier 0.22 在胶囊角色上这几项都不可用（见 `character_kcc` 模块文档）。
     pub(super) fn move_characters(&mut self, world: &mut World) {
+        // 本步所有一次性位移先取走；属于本批的句柄即使这一帧不是角色也会随缓冲丢弃，
+        // 不能留到下一次固定步才生效。
+        self.pending_character_moves.clear();
+        self.pending_character_moves
+            .extend(world.drain_character_moves());
         let dt = self.integration.dt;
         if dt <= 0.0 {
             return;
@@ -168,6 +173,19 @@ impl RapierWorld {
                 continue;
             };
             let mut velocity = world.get::<Velocity>(link.key).copied().unwrap_or_default();
+            // 同一实体本批可能登记了多次 `character_move`：按调用顺序累加为一次位移。
+            // 任一命中（哪怕零位移）都表示本步按「一次性位移」语义推进：不施加重力、
+            // 不把旧速度乘 dt，并把实际位移写回三轴速度。
+            let mut has_move = false;
+            let mut pending_move = [0.0_f32; 3];
+            for (entity, key, displacement) in &self.pending_character_moves {
+                if *key == link.key && world.entity(*key) == Some(*entity) {
+                    has_move = true;
+                    for (total, part) in pending_move.iter_mut().zip(displacement) {
+                        *total += part;
+                    }
+                }
+            }
             let core = link.center_height;
             let rest = link.rest_gap;
             let prediction = rest * character_kcc::GROUND_PREDICTION_FACTOR;
@@ -207,26 +225,33 @@ impl RapierWorld {
                 grounded_at_start && before.as_ref().is_some_and(|hit| hit.normal.y < slip_cos);
 
             // ② 竖直速度：着地清掉向下分量，腾空按重力累加（旧端脚本层同口径、无终端速度）。
-            if grounded_at_start {
-                // 站不住的陡坡别清速度：清了就永远"站"在坡面上，重力再也进不来。
-                // 让它继续累加，③ 的坡面投影会把它变成沿坡切向的下滑。
-                if slipping {
+            // 一次性位移（旧 `character_move`）不经过这条：它只按给定米数移动，旧速度不参与。
+            if !has_move {
+                if grounded_at_start {
+                    // 站不住的陡坡别清速度：清了就永远"站"在坡面上，重力再也进不来。
+                    // 让它继续累加，③ 的坡面投影会把它变成沿坡切向的下滑。
+                    if slipping {
+                        velocity.linear[1] += gravity_y * dt;
+                    } else if velocity.linear[1] < 0.0 {
+                        velocity.linear[1] = 0.0;
+                    }
+                } else {
                     velocity.linear[1] += gravity_y * dt;
-                } else if velocity.linear[1] < 0.0 {
-                    velocity.linear[1] = 0.0;
                 }
-            } else {
-                velocity.linear[1] += gravity_y * dt;
             }
 
-            // ③ 期望位移：陡坡沿切向滑、陷进地面先抬到静息高度。
-            let mut desired = Vector3::new(
-                velocity.linear[0] * dt,
-                velocity.linear[1] * dt,
-                velocity.linear[2] * dt,
-            );
+            // ③ 期望位移：一次性位移直接按米数走；速度驱动则陡坡沿切向滑、陷进地面先抬到静息高度。
+            let mut desired = if has_move {
+                Vector3::new(pending_move[0], pending_move[1], pending_move[2])
+            } else {
+                Vector3::new(
+                    velocity.linear[0] * dt,
+                    velocity.linear[1] * dt,
+                    velocity.linear[2] * dt,
+                )
+            };
             if let Some(hit) = before.as_ref() {
-                if steep && desired.y < 0.0 {
+                if !has_move && steep && desired.y < 0.0 {
                     desired -= hit.normal * desired.dot(&hit.normal);
                 } else if hit.gap < rest {
                     // 抬离地面：间隙小于静息值（含贴面）时先抬回去，否则 `move_shape` 会
@@ -260,7 +285,8 @@ impl RapierWorld {
             // 一次性放行）。旧端同样只在 `grounded_at_start && is_steep && desired.y < 0`
             // 时才做坡面投影（`crates/xgame-physics/src/world.rs:571-582`）。
             // 正在沿陡坡下滑时不能走这条分支：把竖直位移清零等于又"站住"了。
-            let steep_contact = grounded_at_start
+            let steep_contact = !has_move
+                && grounded_at_start
                 && !slipping
                 && desired.y <= 0.0
                 && self.wall_normals.iter().any(|normal| normal.y < limit_cos);
@@ -364,7 +390,9 @@ impl RapierWorld {
                 next.translation.y = floor;
             }
 
-            // ⑦ 终局地面判定：写回 `grounded`，落地帧顺手清掉向下速度。
+            // ⑦ 终局地面判定：写回 `grounded` / `ground_normal` / `sliding_down_slope`。
+            // 探地距离用 `snap + prediction` 与起始探地与旧端终局探地一致：角色站在坡边
+            // 半悬空时 `grounded` 仍按严格 `prediction` 判，但法线能读到下面坡面的真实方向。
             let after = character_kcc::probe_ground(
                 &self.bodies,
                 &self.colliders,
@@ -373,14 +401,14 @@ impl RapierWorld {
                 core,
                 &next,
                 filter,
-                prediction,
+                snap + prediction,
             );
             let grounded = after.as_ref().is_some_and(|hit| {
                 hit.normal.y >= character_kcc::GROUND_NORMAL_MIN_DOT && hit.gap <= prediction + 1e-5
             });
             // 沿陡坡下滑时不能清：清了下滑速度永远只剩一帧的重力增量，角色变成
             // 每帧挪一两毫米的"慢性蠕动"（实测 180 帧只滑 0.28 m）。
-            if grounded && !slipping && velocity.linear[1] < 0.0 {
+            if !has_move && grounded && !slipping && velocity.linear[1] < 0.0 {
                 velocity.linear[1] = 0.0;
             }
 
@@ -390,6 +418,11 @@ impl RapierWorld {
             transform.position[2] = next.translation.z;
             velocity.linear[0] = (next.translation.x - start.translation.x) / dt;
             velocity.linear[2] = (next.translation.z - start.translation.z) / dt;
+            if has_move {
+                // 一次性位移把三轴实际位移都写回速度，与旧端 `move_character_internal`
+                // 的 `effective / dt` 同口径；下一帧没有新位移时再按常规速度/重力推进。
+                velocity.linear[1] = (next.translation.y - start.translation.y) / dt;
+            }
             if let Some(body) = self.bodies.get_mut(link.body) {
                 body.set_position(next, true);
             }
@@ -401,6 +434,10 @@ impl RapierWorld {
             }
             if let Some(slot) = world.get_mut::<CharacterController>(link.key) {
                 slot.grounded = grounded;
+                slot.ground_normal = after.as_ref().map_or([0.0, 1.0, 0.0], |hit| {
+                    [hit.normal.x, hit.normal.y, hit.normal.z]
+                });
+                slot.sliding_down_slope = slipping;
             }
             if let Some(entity) = world.entity(link.key) {
                 let sensors = QueryFilter {

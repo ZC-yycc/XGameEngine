@@ -47,6 +47,24 @@ impl World {
         self.physics_inputs.drain(..)
     }
 
+    /// 脚本登记的一次性角色位移；下一物理固定步由 KCC 消费，不经过速度积分。
+    ///
+    /// 旧脚本 `character_move` 语义是「按米位移、不加重力」，若改写成速度会在
+    /// 腾空时多出重力加速度、向下位移被着地清掉。这里保存与速度/力同级的瞬态
+    /// 输入，同样带实体句柄代际，换代后的实体不接收旧位移。
+    pub fn queue_character_move(&mut self, entity: EntityId, displacement: [f32; 3]) {
+        if let Some(key) = self.key(entity) {
+            self.character_moves.push((entity, key, displacement));
+        }
+    }
+
+    /// 物理后端在角色推进前取走本批位移，保留缓冲供之后的步骤复用。
+    pub fn drain_character_moves(
+        &mut self,
+    ) -> impl Iterator<Item = (EntityId, EntityKey, [f32; 3])> + '_ {
+        self.character_moves.drain(..)
+    }
+
     /// 当前播放会话的重力。它不是场景组件，切换场景 / 恢复快照会回到默认值。
     pub fn physics_gravity(&self) -> [f32; 3] {
         self.physics_gravity

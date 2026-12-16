@@ -13,6 +13,13 @@ pub struct CharacterController {
     pub jump_velocity: f32,
     pub jump: bool,
     pub grounded: bool,
+    /// 最近一次 KCC 移动结束后的地面法线。
+    ///
+    /// 运行时派生字段，刻意不放进 `fields()`：它不来自场景、不落盘、不进 schema，
+    /// 也不改变 `CharacterController` 的落盘形状与状态哈希；脚本通过快照只读它。
+    pub ground_normal: [f32; 3],
+    /// 最近一次 KCC 移动是否处于下滑状态（含 `slope_limit + 10°` 迟滞带）。
+    pub sliding_down_slope: bool,
 }
 
 impl Default for CharacterController {
@@ -27,6 +34,8 @@ impl Default for CharacterController {
             jump_velocity: 5.0,
             jump: false,
             grounded: false,
+            ground_normal: [0.0, 1.0, 0.0],
+            sliding_down_slope: false,
         }
     }
 }

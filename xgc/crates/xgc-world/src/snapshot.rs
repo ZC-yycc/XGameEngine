@@ -176,6 +176,7 @@ impl World {
         self.host_ui_input = None;
         self.body_velocities.clear();
         self.physics_inputs.clear();
+        self.character_moves.clear();
         self.physics_gravity = crate::DEFAULT_GRAVITY;
         let keys: Vec<_> = self.by_id.values().copied().collect();
         for key in keys {

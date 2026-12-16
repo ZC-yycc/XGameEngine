@@ -430,3 +430,70 @@ fn a_slope_within_the_slide_band_holds_the_character() {
         p[1]
     );
 }
+
+/// 角色落地后要把终局探地的法线写进控制器：平地是 +Y，60° 陡坡是 `(0, 0.5, 0)` 方向；
+/// 只有 60° 坡才进入下滑带（`slope_limit + 10°` 迟滞带内不算下滑）。
+#[test]
+fn character_publishes_ground_normal_and_sliding_state() {
+    let mut world = World::new();
+    let flat = world.spawn((Transform::default(), CharacterController::default()));
+    run_default(&mut world, 1);
+    let ctrl = world.get::<CharacterController>(flat).unwrap();
+    assert!(ctrl.grounded);
+    assert!((ctrl.ground_normal[0]).abs() < 1e-6);
+    assert!((ctrl.ground_normal[1] - 1.0).abs() < 1e-6);
+    assert!((ctrl.ground_normal[2]).abs() < 1e-6);
+    assert!(!ctrl.sliding_down_slope, "平地不能报告在下滑");
+
+    let mut world = World::new();
+    let def = slope([0.0, 0.0, 0.0], [10.0, 10.0], 17.320_508);
+    world.spawn((def,));
+    let start_x = 1.0;
+    let hover = 0.322_f32 * (1.0 / (60.0_f32).to_radians().cos() - 1.0);
+    let steep = world.spawn((
+        Transform {
+            position: [start_x, def.height_at(start_x, 5.0).unwrap() + hover, 5.0],
+            ..Transform::default()
+        },
+        Velocity::default(),
+        CharacterController::default(),
+    ));
+    run_default(&mut world, 30);
+    let ctrl = world.get::<CharacterController>(steep).unwrap();
+    assert!(ctrl.grounded, "60° 坡上仍应在贴地探地范围内");
+    assert!(
+        (ctrl.ground_normal[1] - 0.5).abs() < 1e-2,
+        "坡面法线 {:?}",
+        ctrl.ground_normal
+    );
+    assert!(ctrl.sliding_down_slope, "60° 坡必须报告下滑");
+}
+
+/// `character_move` 的一次性位移在物理侧跳过重力，并把三轴实际位移写回速度。
+#[test]
+fn queued_character_move_skips_gravity_and_writes_all_axes() {
+    let mut world = World::new();
+    let character = world.spawn((
+        Transform {
+            position: [0.0, 5.0, 0.0],
+            ..Transform::default()
+        },
+        Velocity::default(),
+        CharacterController::default(),
+    ));
+    let entity = world.entity(character).unwrap();
+    world.queue_character_move(entity, [0.5, -1.0, 0.0]);
+    let mut schedule = Schedule::default_schedule(1);
+    schedule.run(&mut world, FIXED_DT);
+    let p = position(&world, character);
+    assert!((p[0] - 0.5).abs() < 1e-5, "x={}", p[0]);
+    assert!(
+        (p[1] - 4.0).abs() < 1e-5,
+        "y 位移不该被重力多拉一下：y={}",
+        p[1]
+    );
+    let v = world.get::<Velocity>(character).unwrap().linear;
+    assert!((v[0] - 0.5 / FIXED_DT).abs() < 1e-3);
+    assert!((v[1] + 1.0 / FIXED_DT).abs() < 1e-3, "速度 y={}", v[1]);
+    assert!(v[2].abs() < 1e-6);
+}

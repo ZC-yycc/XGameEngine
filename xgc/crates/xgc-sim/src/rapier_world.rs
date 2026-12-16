@@ -6,7 +6,7 @@
 use rapier3d::na::Vector3;
 use rapier3d::prelude::*;
 
-use xgc_base::EntityKey;
+use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     CharacterController, CollisionLayer, Component, Parent, PhysicsBody, PhysicsInput, Slope,
     Transform, Velocity, World,
@@ -78,6 +78,8 @@ pub struct RapierWorld {
     character_entries: Vec<(u64, EntityKey, CharacterController)>,
     /// 角色阶段每帧复用的接触法线缓冲：`move_shape` 的事件回调往里写，判"陡坡当墙"用。
     wall_normals: Vec<Vector3<f32>>,
+    /// 脚本本批登记的一次性角色位移；角色阶段开头一次性排空，按句柄代际匹配。
+    pending_character_moves: Vec<(EntityId, EntityKey, [f32; 3])>,
     slopes: Vec<SlopeLink>,
     /// 坡面集合的签名：变了才重建坡面碰撞体（同样必须带 `EntityKey` 代际）。
     slope_signature: Option<SlopeSignature>,
@@ -125,6 +127,7 @@ impl RapierWorld {
             character_probe: Vec::new(),
             character_entries: Vec::new(),
             wall_normals: Vec::new(),
+            pending_character_moves: Vec::new(),
             slopes: Vec::new(),
             slope_signature: None,
             slope_probe: Vec::new(),

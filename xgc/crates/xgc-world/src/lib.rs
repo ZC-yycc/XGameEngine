@@ -335,6 +335,7 @@ pub struct World {
     animation_events: Vec<FiredAnimEvent>,
     body_velocities: Vec<(EntityId, EntityKey, [f32; 3])>,
     physics_inputs: Vec<(EntityId, EntityKey, PhysicsInput)>,
+    character_moves: Vec<(EntityId, EntityKey, [f32; 3])>,
     /// 脚本可改的会话重力；不是实体组件，快照与 WorldData 都不保存它。
     physics_gravity: [f32; 3],
     /// 宿主设备状态属于当前播放会话，不参与场景序列化或哈希。
@@ -368,6 +369,7 @@ impl World {
             animation_events: Vec::new(),
             body_velocities: Vec::new(),
             physics_inputs: Vec::new(),
+            character_moves: Vec::new(),
             physics_gravity: DEFAULT_GRAVITY,
             host_ui_input: None,
         };
