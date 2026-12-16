@@ -287,6 +287,8 @@ impl ScriptedRunner {
             mouse_pos: pointer.0,
             mouse_delta: pointer.1,
             scroll: pointer.2,
+            pads: Vec::new(),
+            touches: Vec::new(),
         }
     }
 

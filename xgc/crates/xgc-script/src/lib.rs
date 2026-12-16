@@ -45,7 +45,7 @@ mod view;
 pub use api::{mounted_lua_api, MountedLuaApi};
 pub use audio_api::ScriptAudio;
 pub use compile::check_source;
-pub use input_api::RawInput;
+pub use input_api::{PadInput, RawInput, TouchInput};
 pub use pose::{local_position, world_position};
 pub use rotation::{euler_to_quat, quat_to_euler};
 pub use runtime::ScriptRuntime;

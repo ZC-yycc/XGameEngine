@@ -1,11 +1,11 @@
-//! 旧脚本键鼠输入 API：按键 / 鼠标状态与边沿、指针位置、位移和滚轮。
+//! 旧脚本键鼠、手柄与触摸输入 API。
 //!
 //! 数据由宿主在每个固定步前写入 `ScriptRuntime::set_raw_input`：窗口侧提供
 //! 真实设备采样，无窗口侧默认空白。这里把旧端接受的各种键名折叠成固定
 //! 规范名，Lua 查询只做集合查找，未知名字静默返回 false（旧端 `key_pressed`
 //! / `mouse_*` 也如此；`key_down` 的未知警告依赖引擎日志缓冲，XGC 尚无等价物）。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use mlua::{Lua, Value as LuaValue};
@@ -25,6 +25,26 @@ pub struct RawInput {
     pub mouse_pos: [f32; 2],
     pub mouse_delta: [f32; 2],
     pub scroll: [f32; 2],
+    /// 已连接手柄；空列表 = 没有手柄（旧端没有后端时的等价状态）。
+    pub pads: Vec<PadInput>,
+    /// 当前仍在表里的触点（含 ended/cancelled 那一帧）。
+    pub touches: Vec<TouchInput>,
+}
+
+/// 一台手柄的一帧原始状态；按钮与轴都使用旧端语义名。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PadInput {
+    pub buttons: Vec<String>,
+    pub axes: Vec<(String, f32)>,
+}
+
+/// 一个触点的一帧原始状态；坐标与 `mouse_pos` 同逻辑视口口径。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TouchInput {
+    pub id: u64,
+    pub position: [f32; 2],
+    pub force: f32,
+    pub phase: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -36,6 +56,25 @@ pub(crate) struct InputView {
     mouse_pos: [f32; 2],
     mouse_delta: [f32; 2],
     scroll: [f32; 2],
+    pads: Vec<PadView>,
+    touches: BTreeMap<u64, TouchView>,
+}
+
+/// 视图内一台已连接手柄；轴按规范名存储，重复注入时后者覆盖前者。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PadView {
+    buttons: BTreeSet<&'static str>,
+    axes: BTreeMap<&'static str, f32>,
+}
+
+/// 视图内一个触点；`finished` 用于 `touch_count` 排除本帧刚结束的手指，
+/// 但原条目仍保留供同帧 `touch(id)` 读取 ended/cancelled 相位。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TouchView {
+    position: [f32; 2],
+    force: f32,
+    phase: &'static str,
+    finished: bool,
 }
 
 impl InputView {
@@ -51,6 +90,41 @@ impl InputView {
             mouse_pos: finite(raw.mouse_pos),
             mouse_delta: finite(raw.mouse_delta),
             scroll: finite(raw.scroll),
+            pads: raw
+                .pads
+                .iter()
+                .map(|pad| PadView {
+                    buttons: pad
+                        .buttons
+                        .iter()
+                        .filter_map(|name| canonical_pad_button(name))
+                        .collect(),
+                    axes: pad
+                        .axes
+                        .iter()
+                        .filter_map(|(name, value)| {
+                            let axis = canonical_pad_axis(name)?;
+                            Some((axis, sanitize_axis(axis, *value)))
+                        })
+                        .collect(),
+                })
+                .collect(),
+            touches: raw
+                .touches
+                .iter()
+                .filter_map(|touch| {
+                    let (phase, finished) = canonical_touch_phase(&touch.phase)?;
+                    Some((
+                        touch.id,
+                        TouchView {
+                            position: finite(touch.position),
+                            force: sanitize_force(touch.force),
+                            phase,
+                            finished,
+                        },
+                    ))
+                })
+                .collect(),
         }
     }
 
@@ -68,6 +142,40 @@ impl InputView {
 
     pub(crate) fn mouse_pressed(&self, name: &str) -> bool {
         canonical_mouse(name).is_some_and(|button| self.mouse_presses.contains(button))
+    }
+
+    pub(crate) fn pad_connected(&self) -> bool {
+        !self.pads.is_empty()
+    }
+
+    pub(crate) fn pad_button_down(&self, name: &str) -> bool {
+        canonical_pad_button(name)
+            .is_some_and(|button| self.pads.iter().any(|pad| pad.buttons.contains(button)))
+    }
+
+    pub(crate) fn pad_axis(&self, name: &str) -> f32 {
+        let Some(axis) = canonical_pad_axis(name) else {
+            return 0.0;
+        };
+        let mut best = 0.0f32;
+        for pad in &self.pads {
+            let value = pad.axes.get(axis).copied().unwrap_or(0.0);
+            if value.abs() > best.abs() {
+                best = value;
+            }
+        }
+        best
+    }
+
+    pub(crate) fn touch_count(&self) -> usize {
+        self.touches
+            .values()
+            .filter(|touch| !touch.finished)
+            .count()
+    }
+
+    pub(crate) fn touch(&self, id: u64) -> Option<TouchView> {
+        self.touches.get(&id).copied()
     }
 }
 
@@ -172,6 +280,76 @@ pub(crate) fn canonical_key(name: &str) -> Option<&'static str> {
     Some(key)
 }
 
+/// 旧端 `GamepadButton::from_name` 的别名表：落盘规范名是 `left_bumper`
+/// 这一套，脚本入口额外接受 `lb` / `a` 等便利别名。
+pub(crate) fn canonical_pad_button(name: &str) -> Option<&'static str> {
+    match pad_key(name).as_str() {
+        "south" | "a" => Some("south"),
+        "east" | "b" => Some("east"),
+        "west" | "x" => Some("west"),
+        "north" | "y" => Some("north"),
+        "left_bumper" | "lb" => Some("left_bumper"),
+        "right_bumper" | "rb" => Some("right_bumper"),
+        "left_trigger" | "lt" => Some("left_trigger"),
+        "right_trigger" | "rt" => Some("right_trigger"),
+        "select" | "back" => Some("select"),
+        "start" => Some("start"),
+        "guide" | "mode" => Some("guide"),
+        "left_stick" | "l3" => Some("left_stick"),
+        "right_stick" | "r3" => Some("right_stick"),
+        "dpad_up" | "up" => Some("dpad_up"),
+        "dpad_down" | "down" => Some("dpad_down"),
+        "dpad_left" | "left" => Some("dpad_left"),
+        "dpad_right" | "right" => Some("dpad_right"),
+        _ => None,
+    }
+}
+
+pub(crate) fn canonical_pad_axis(name: &str) -> Option<&'static str> {
+    match pad_key(name).as_str() {
+        "left_x" | "lx" => Some("left_x"),
+        "left_y" | "ly" => Some("left_y"),
+        "right_x" | "rx" => Some("right_x"),
+        "right_y" | "ry" => Some("right_y"),
+        "left_trigger" | "lt" => Some("left_trigger"),
+        "right_trigger" | "rt" => Some("right_trigger"),
+        _ => None,
+    }
+}
+
+fn pad_key(name: &str) -> String {
+    name.trim().to_ascii_lowercase().replace(['-', ' '], "_")
+}
+
+/// 旧端 `PadState::handle_axis` 在入口消毒：扳机只保留 `[0,1]`，摇杆 `[-1,1]`，
+/// 非有限值归零，否则 NaN 会沿输入流进角色位移和相机。
+fn sanitize_axis(axis: &str, value: f32) -> f32 {
+    let value = if value.is_finite() { value } else { 0.0 };
+    if matches!(axis, "left_trigger" | "right_trigger") {
+        value.clamp(0.0, 1.0)
+    } else {
+        value.clamp(-1.0, 1.0)
+    }
+}
+
+fn sanitize_force(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+fn canonical_touch_phase(name: &str) -> Option<(&'static str, bool)> {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "started" => Some(("started", false)),
+        "moved" => Some(("moved", false)),
+        "ended" => Some(("ended", true)),
+        "cancelled" | "canceled" => Some(("cancelled", true)),
+        _ => None,
+    }
+}
+
 pub(crate) fn canonical_mouse(name: &str) -> Option<&'static str> {
     match normalize(name).as_str() {
         "left" | "mouseleft" | "lmb" | "0" => Some("left"),
@@ -239,6 +417,63 @@ pub(crate) fn register(lua: &Lua, view: &View) -> Result<(), String> {
             )
             .map_err(|err| err.to_string())?;
     }
+    let pads = Rc::clone(view);
+    globals
+        .set(
+            "pad_connected",
+            lua.create_function(move |_, _ctx: LuaValue| Ok(pads.borrow().input.pad_connected()))
+                .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+    let button_view = Rc::clone(view);
+    globals
+        .set(
+            "pad_button_down",
+            lua.create_function(move |_, (_ctx, button): (LuaValue, String)| {
+                Ok(button_view.borrow().input.pad_button_down(&button))
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+    let axis_view = Rc::clone(view);
+    globals
+        .set(
+            "pad_axis",
+            lua.create_function(move |_, (_ctx, axis): (LuaValue, String)| {
+                Ok(axis_view.borrow().input.pad_axis(&axis))
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+    let count_view = Rc::clone(view);
+    globals
+        .set(
+            "touch_count",
+            lua.create_function(move |_, _ctx: LuaValue| {
+                Ok(count_view.borrow().input.touch_count())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+    let touch_view = Rc::clone(view);
+    globals
+        .set(
+            "touch",
+            lua.create_function(move |lua, (_ctx, id): (LuaValue, u64)| {
+                let touch = touch_view.borrow().input.touch(id);
+                Ok(match touch {
+                    Some(touch) => {
+                        let table = vec2_table(lua, touch.position)?;
+                        table.set("force", touch.force)?;
+                        table.set("phase", touch.phase)?;
+                        Some(table)
+                    }
+                    None => None,
+                })
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
     Ok(())
 }
 
