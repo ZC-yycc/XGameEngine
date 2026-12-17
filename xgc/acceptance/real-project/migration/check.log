@@ -1,0 +1,3 @@
+check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0
+check: OK
+check_exit=0

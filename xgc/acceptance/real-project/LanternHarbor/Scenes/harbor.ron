@@ -1,0 +1,885 @@
+(
+    format_version: 2,
+    name: "Lantern Harbor",
+    entities: [
+        (
+            id: (1),
+            name: "Camera",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 6.5, -10.5),
+                rotation: (0.24577, 0.009058, -0.002297, 0.969283),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Camera((
+                            fov: 50.0,
+                            near: 0.1,
+                            far: 200.0,
+                            active: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (2),
+            name: "Water",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (60.0, 1.0, 60.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://plane",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://1fe4b4f69ca1c7b41cb1a1c34db28e92"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (3),
+            name: "Dock",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-5.6, 0.15, 2.7),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (3.4, 0.3, 1.4),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://310305be42276604c2f9ec08b67985e6"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4),
+                        data: Physics((
+                            kind: Static,
+                            shape: Cuboid(
+                                half_extents: (1.7, 0.15, 0.7),
+                            ),
+                            mass: 0.0,
+                            friction: 0.7,
+                            restitution: 0.0,
+                            gravity_scale: 1.0,
+                            is_sensor: false,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (4),
+            name: "DockPostA",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-7.15, 0.55, 3.3),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.18, 1.1, 0.18),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://310305be42276604c2f9ec08b67985e6"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (5),
+            name: "DockPostB",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-4.05, 0.55, 3.3),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.18, 1.1, 0.18),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://310305be42276604c2f9ec08b67985e6"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (6),
+            name: "Boat",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-5.5, 0.35, 1.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "guid://afa01e6052b23147b115628df99da8b3",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://8f8835cc770fa67e90298f38508624ab"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4),
+                        data: Lua(
+                            path: "guid://afd136b16bd02934d1a972fbbe775418",
+                        ),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (7),
+            name: "BoatMast",
+            parent: Some((6)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-0.35, 1.05, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.07, 1.4, 0.07),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://310305be42276604c2f9ec08b67985e6"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (8),
+            name: "BoatSail",
+            parent: Some((6)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.1, 1.05, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.9, 1.05, 0.06),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://5d4c381e9e0fd3e6299a546290af6434"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (9),
+            name: "Lantern.1",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-3.0, 0.95, 1.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.4, 1.4, 1.4),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "guid://fb27716111e6eb334f4f9bc5551de430",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://ebed4c942d2364ecffbd199fd10e7e0d"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (10),
+            name: "Lantern.2",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-0.4, 0.95, -1.4),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.4, 1.4, 1.4),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "guid://fb27716111e6eb334f4f9bc5551de430",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://ebed4c942d2364ecffbd199fd10e7e0d"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (11),
+            name: "Lantern.3",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (3.3, 0.95, 0.4),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.4, 1.4, 1.4),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "guid://fb27716111e6eb334f4f9bc5551de430",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://ebed4c942d2364ecffbd199fd10e7e0d"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (12),
+            name: "Buoy",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (-2.0, 0.55, 2.6),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.72, 0.72, 0.72),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://sphere",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://006ccc8a3c3d2c378e516b6a434cb18a"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4),
+                        data: Lua(
+                            path: "guid://ad28038160634456e5025a45d3df78a8",
+                        ),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (13),
+            name: "Crate.A",
+            parent: None,
+            prefab: Some((
+                source: "guid://108cf2d47eb160dd8aed5928c254bdae",
+                source_id: (1),
+                is_root: true,
+            )),
+            layer: 0,
+            transform: (
+                position: (-6.6, 0.7, 2.75),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+                source_component_id: Some(1),
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2, source_component_id: Some(2)),
+                        data: Mesh((
+                            model: "guid://539021c912a2339a2c2772786638f098",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3, source_component_id: Some(3)),
+                        data: Material((
+                            asset: Some("guid://28611bcc64d2a90e5ccd888988f2a97f"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4, source_component_id: Some(4)),
+                        data: Physics((
+                            kind: Static,
+                            shape: Cuboid(
+                                half_extents: (0.4, 0.4, 0.4),
+                            ),
+                            mass: 0.0,
+                            friction: 0.7,
+                            restitution: 0.0,
+                            gravity_scale: 1.0,
+                            is_sensor: false,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (14),
+            name: "CrateLid",
+            parent: Some((13)),
+            prefab: Some((
+                source: "guid://108cf2d47eb160dd8aed5928c254bdae",
+                source_id: (2),
+                is_root: false,
+            )),
+            layer: 0,
+            transform: (
+                position: (0.0, 0.44, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.86, 0.12, 0.86),
+            ),
+            transform_identity: (
+                id: 1,
+                source_component_id: Some(1),
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2, source_component_id: Some(2)),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3, source_component_id: Some(3)),
+                        data: Material((
+                            asset: Some("guid://8f8835cc770fa67e90298f38508624ab"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (15),
+            name: "Crate.B",
+            parent: None,
+            prefab: Some((
+                source: "guid://108cf2d47eb160dd8aed5928c254bdae",
+                source_id: (1),
+                is_root: true,
+            )),
+            layer: 0,
+            transform: (
+                position: (-4.6, 0.7, 2.85),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+                source_component_id: Some(1),
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2, source_component_id: Some(2)),
+                        data: Mesh((
+                            model: "guid://539021c912a2339a2c2772786638f098",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3, source_component_id: Some(3)),
+                        data: Material((
+                            asset: Some("guid://28611bcc64d2a90e5ccd888988f2a97f"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4, source_component_id: Some(4)),
+                        data: Physics((
+                            kind: Static,
+                            shape: Cuboid(
+                                half_extents: (0.4, 0.4, 0.4),
+                            ),
+                            mass: 0.0,
+                            friction: 0.7,
+                            restitution: 0.0,
+                            gravity_scale: 1.0,
+                            is_sensor: false,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (16),
+            name: "CrateLid",
+            parent: Some((15)),
+            prefab: Some((
+                source: "guid://108cf2d47eb160dd8aed5928c254bdae",
+                source_id: (2),
+                is_root: false,
+            )),
+            layer: 0,
+            transform: (
+                position: (0.0, 0.44, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.86, 0.12, 0.86),
+            ),
+            transform_identity: (
+                id: 1,
+                source_component_id: Some(1),
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2, source_component_id: Some(2)),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3, source_component_id: Some(3)),
+                        data: Material((
+                            asset: Some("guid://8f8835cc770fa67e90298f38508624ab"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (17),
+            name: "HUD.Panel",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Ui((
+                            kind: Panel,
+                            anchor_min: (0.0, 0.0),
+                            anchor_max: (0.0, 0.0),
+                            offset_min: (24.0, 24.0),
+                            offset_max: (444.0, 190.0),
+                            style: (
+                                background: (0.02, 0.035, 0.055, 0.86),
+                                border_color: (0.85, 0.65, 0.3, 0.9),
+                                border_width: 1.0,
+                                corner_radius: 10.0,
+                                padding: 0.0,
+                            ),
+                            visible: true,
+                            interactable: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (18),
+            name: "HUD.Title",
+            parent: Some((17)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Ui((
+                            kind: Text,
+                            anchor_min: (0.0, 0.0),
+                            anchor_max: (0.0, 0.0),
+                            offset_min: (16.0, 10.0),
+                            offset_max: (404.0, 36.0),
+                            text: (
+                                content: "LANTERN HARBOR",
+                                size: 20.0,
+                                color: (0.95, 0.86, 0.62, 1.0),
+                                align: Left,
+                                valign: Middle,
+                                wrap: true,
+                                bold: true,
+                            ),
+                            visible: true,
+                            interactable: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (19),
+            name: "HUD.Score",
+            parent: Some((17)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Ui((
+                            kind: Text,
+                            anchor_min: (0.0, 0.0),
+                            anchor_max: (0.0, 0.0),
+                            offset_min: (16.0, 42.0),
+                            offset_max: (404.0, 68.0),
+                            text: (
+                                content: "Lanterns 0/3  Cargo 0/2",
+                                size: 17.0,
+                                color: (1.0, 0.84, 0.45, 1.0),
+                                align: Left,
+                                valign: Middle,
+                                wrap: true,
+                                bold: true,
+                            ),
+                            visible: true,
+                            interactable: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (20),
+            name: "HUD.Hint",
+            parent: Some((17)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Ui((
+                            kind: Text,
+                            anchor_min: (0.0, 0.0),
+                            anchor_max: (0.0, 0.0),
+                            offset_min: (16.0, 72.0),
+                            offset_max: (404.0, 102.0),
+                            text: (
+                                content: "WASD to sail. Gather 3 lanterns, then dock and press E.",
+                                size: 14.0,
+                                color: (0.8, 0.84, 0.9, 1.0),
+                                align: Left,
+                                valign: Middle,
+                                wrap: true,
+                                bold: false,
+                            ),
+                            visible: true,
+                            interactable: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (21),
+            name: "HUD.Button",
+            parent: Some((17)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 3,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Ui((
+                            kind: Button,
+                            anchor_min: (0.0, 0.0),
+                            anchor_max: (0.0, 0.0),
+                            offset_min: (16.0, 110.0),
+                            offset_max: (250.0, 150.0),
+                            style: (
+                                background: (0.0194, 0.107, 0.3916, 1.0),
+                                border_color: (0.117, 0.2961, 0.6724, 1.0),
+                                border_width: 1.0,
+                                corner_radius: 6.0,
+                                padding: 6.0,
+                            ),
+                            text: (
+                                content: "Cast Off",
+                                size: 15.0,
+                                color: (0.8879, 0.9047, 0.9387, 1.0),
+                                align: Center,
+                                valign: Middle,
+                                wrap: true,
+                                bold: true,
+                            ),
+                            visible: true,
+                            interactable: true,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+    ],
+    lights: [
+        (
+            name: "Sun",
+            kind: Directional,
+            direction: (0.45, -1.0, 0.35),
+            position: (0.0, 0.0, 0.0),
+            color: (1.0, 0.94, 0.84),
+            intensity: 1.6,
+            range: 10.0,
+            casts_shadow: true,
+            shadow_resolution: 0,
+        ),
+    ],
+    ambient: (0.14, 0.16, 0.2),
+)

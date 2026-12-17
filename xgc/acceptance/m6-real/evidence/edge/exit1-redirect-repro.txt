@@ -1,0 +1,14 @@
+== 负控：重定向目标目录不存在时 bash 在启动命令前即失败 ==
+$ bash -c "echo ran > /nonexistent-dir-xyz/out.log"; echo exit=$?
+bash: line 1: /nonexistent-dir-xyz/out.log: No such file or directory
+exit=1
+
+== 失败尝试时刻(00:01:01)与成功输出 mtime ==
+tmp/xgc-m6-real/20261217-2348/cooked/voyage-895-r1 2026-12-18 00:01:15.742377500 +0800
+tmp/xgc-m6-real/20261217-2348/cooked/voyage-895-r2 2026-12-18 00:01:17.372848700 +0800
+tmp/xgc-m6-real/20261217-2348/edge/cooked/voyage-895-r1.log 2026-12-18 00:01:15.767376000 +0800
+
+== 成功运行 stderr 已落盘（log 尾）==
+[lua] Lighthouse: collected lantern 2/2
+[lua] Lighthouse: beacon lit! voyage complete
+xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12

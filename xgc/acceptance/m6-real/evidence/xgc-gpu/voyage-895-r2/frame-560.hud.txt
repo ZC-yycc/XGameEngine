@@ -1,0 +1,4 @@
+"HUD.Button"	"Light the Beacon"
+"HUD.Hint"	"WASD to sail. Gather 2 lanterns, then return to the pier and press E."
+"HUD.Score"	"Lanterns 0/2  Beacon dark"
+"HUD.Title"	"LIGHTHOUSE POINT"

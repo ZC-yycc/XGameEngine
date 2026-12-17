@@ -1,0 +1,68 @@
+(
+    format_version: 4,
+    next_entity_id: 46,
+    name: "LanternHarbor",
+    scene_catalog: (
+        entry_scene: "Scenes/harbor.ron",
+        build_order: [
+            "Scenes/harbor.ron",
+            "Scenes/lighthouse.ron",
+        ],
+        files: [
+            (
+                scene: "Scenes/harbor.ron",
+                world: "scenes/harbor.json",
+            ),
+            (
+                scene: "Scenes/lighthouse.ron",
+                world: "scenes/lighthouse.json",
+            ),
+        ],
+    ),
+    content: (
+        models: "Resources",
+        textures: "Resources",
+        audio: "Resources",
+        shaders: None,
+        prefabs: "Prefabs",
+        scripts: "Scripts",
+    ),
+    search_paths: [],
+    input: Some("input.ron"),
+    render: (
+        exposure: 1.0,
+        tone_map: Aces,
+        lod_bias: 1.0,
+        sky: (
+            enabled: true,
+            intensity: 1.0,
+            zenith: (0.1, 0.2, 0.42),
+            horizon: (0.95, 0.62, 0.38),
+            ground: (0.12, 0.13, 0.15),
+            sun_size: 2.0,
+            sun_intensity: 1.2,
+        ),
+        bloom: (
+            intensity: 0.0,
+            threshold: 1.0,
+            knee: 0.6,
+        ),
+        fxaa: (
+            enabled: false,
+        ),
+        shadow: (
+            softness: 0.0,
+            cascade_blend: 0.0,
+        ),
+        taa: (
+            enabled: false,
+            history_weight: 0.9,
+        ),
+        ssao: (
+            enabled: false,
+            strength: 1.0,
+            radius: 0.5,
+            bias: 0.025,
+        ),
+    ),
+)

@@ -1,0 +1,42 @@
+(
+    format_version: 1,
+    name: "LanternHarbor",
+    entry_scene: "Scenes/harbor.ron",
+    window: (
+        title: "Lantern Harbor - M6 independent project",
+        width: 1280,
+        height: 720,
+        resizable: true,
+        vsync: true,
+    ),
+    content: (
+        scenes_dir: "Scenes",
+        models_dir: "Resources",
+        textures_dir: "Resources",
+        audio_dir: "Resources",
+        shaders_dir: "Shaders",
+        prefabs_dir: "Prefabs",
+        scripts_dir: "Scripts",
+        search_paths: [],
+    ),
+    render: (
+        exposure: 1.0,
+        tone_map: Aces,
+        sky: (
+            enabled: true,
+            intensity: 1.0,
+            zenith: (0.10, 0.20, 0.42),
+            horizon: (0.95, 0.62, 0.38),
+            ground: (0.12, 0.13, 0.15),
+            sun_size: 2.0,
+            sun_intensity: 1.2,
+        ),
+    ),
+    build: (
+        version: "1.0.0",
+        scenes: [
+            "Scenes/harbor.ron",
+            "Scenes/lighthouse.ron",
+        ],
+    ),
+)

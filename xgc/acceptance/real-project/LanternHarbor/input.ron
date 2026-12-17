@@ -1,0 +1,9 @@
+InputMap(
+    actions: {
+        "Interact": [Key(KeyE)],
+    },
+    axes: {
+        "MoveX": (positive: [Key(KeyD)], negative: [Key(KeyA)]),
+        "MoveY": (positive: [Key(KeyW)], negative: [Key(KeyS)]),
+    },
+)

@@ -1,0 +1,4461 @@
+{
+  "format_version": 7,
+  "kind": "world",
+  "payload": {
+    "revision": 0,
+    "next_id": 46,
+    "entities": [
+      {
+        "id": "22",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.0,
+                    -12.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    -0.0,
+                    0.9934390187263489,
+                    0.11436499655246735,
+                    -0.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Camera"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.0,
+                    -12.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    -0.0,
+                    0.9934390187263489,
+                    0.11436499655246735,
+                    -0.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 515,
+            "fields": [
+              [
+                "fov_y_deg",
+                {
+                  "kind": "f64",
+                  "value": 50.0
+                }
+              ],
+              [
+                "near",
+                {
+                  "kind": "f64",
+                  "value": 0.10000000149011612
+                }
+              ],
+              [
+                "far",
+                {
+                  "kind": "f64",
+                  "value": 200.0
+                }
+              ],
+              [
+                "active",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "23",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    60.0,
+                    1.0,
+                    60.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Water"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    60.0,
+                    1.0,
+                    60.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://plane"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://1fe4b4f69ca1c7b41cb1a1c34db28e92"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "24",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.15000000596046448,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    3.0,
+                    0.30000001192092896,
+                    3.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Island"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.15000000596046448,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    3.0,
+                    0.30000001192092896,
+                    3.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cylinder"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://11468ca9f8250a1481722a62b2825435"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "25",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    2.9000000953674316,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.200000047683716,
+                    5.199999809265137,
+                    2.200000047683716
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Tower"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    2.9000000953674316,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.200000047683716,
+                    5.199999809265137,
+                    2.200000047683716
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cylinder"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://11468ca9f8250a1481722a62b2825435"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "26",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    5.699999809265137,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    3.0,
+                    0.4000000059604645,
+                    3.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Gallery"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    5.699999809265137,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    3.0,
+                    0.4000000059604645,
+                    3.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cylinder"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://8f8835cc770fa67e90298f38508624ab"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "27",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.550000190734863,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.0,
+                    2.0,
+                    2.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "BeaconLamp"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.550000190734863,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.0,
+                    2.0,
+                    2.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "guid://fb27716111e6eb334f4f9bc5551de430"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://3d6ede5841c181c3d46fd4416598bc30"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "28",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.550000190734863,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.0999999046325684,
+                    1.899999976158142,
+                    2.0999999046325684
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "LampShade"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    6.550000190734863,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.0999999046325684,
+                    1.899999976158142,
+                    2.0999999046325684
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cylinder"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://11468ca9f8250a1481722a62b2825435"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "29",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    7.699999809265137,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.4000000953674316,
+                    0.699999988079071,
+                    2.4000000953674316
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Roof"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    7.699999809265137,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.4000000953674316,
+                    0.699999988079071,
+                    2.4000000953674316
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cylinder"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://8f8835cc770fa67e90298f38508624ab"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "30",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.15000000596046448,
+                    3.200000047683716
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.5999999046325684,
+                    0.30000001192092896,
+                    1.2000000476837158
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Pier"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.15000000596046448,
+                    3.200000047683716
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    2.5999999046325684,
+                    0.30000001192092896,
+                    1.2000000476837158
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cube"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://310305be42276604c2f9ec08b67985e6"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1025,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "static"
+                }
+              ],
+              [
+                "shape",
+                {
+                  "kind": "string",
+                  "value": "cuboid"
+                }
+              ],
+              [
+                "half_extents",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.2999999523162842,
+                    0.15000000596046448,
+                    0.6000000238418579
+                  ]
+                }
+              ],
+              [
+                "radius",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "half_height",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "friction",
+                {
+                  "kind": "f64",
+                  "value": 0.699999988079071
+                }
+              ],
+              [
+                "restitution",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "mass",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "gravity_scale",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "is_sensor",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "31",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    4.599999904632568,
+                    0.4000000059604645,
+                    0.20000000298023224
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.2000000476837158,
+                    0.800000011920929,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Rock.A"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    4.599999904632568,
+                    0.4000000059604645,
+                    0.20000000298023224
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.2000000476837158,
+                    0.800000011920929,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://sphere"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://11468ca9f8250a1481722a62b2825435"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "32",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    12.199999809265137,
+                    0.3799999952316284,
+                    0.8999999761581421
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    0.75,
+                    0.8999999761581421
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Rock.B"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    12.199999809265137,
+                    0.3799999952316284,
+                    0.8999999761581421
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    0.75,
+                    0.8999999761581421
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://sphere"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://11468ca9f8250a1481722a62b2825435"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "33",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.3499999940395355,
+                    2.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Boat"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    8.0,
+                    0.3499999940395355,
+                    2.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "guid://afa01e6052b23147b115628df99da8b3"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://8f8835cc770fa67e90298f38508624ab"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 769,
+            "fields": [
+              [
+                "paths",
+                {
+                  "kind": "list",
+                  "value": [
+                    {
+                      "kind": "string",
+                      "value": "guid://6eb1a9911fcd08b166a628d3bf157b50"
+                    }
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "34",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    -0.3499999940395355,
+                    1.0499999523162842,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.07000000029802322,
+                    1.399999976158142,
+                    0.07000000029802322
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "BoatMast"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    -0.3499999940395355,
+                    1.0499999523162842,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.07000000029802322,
+                    1.399999976158142,
+                    0.07000000029802322
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 33
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cube"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://310305be42276604c2f9ec08b67985e6"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "35",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.10000000149011612,
+                    1.0499999523162842,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.8999999761581421,
+                    1.0499999523162842,
+                    0.05999999865889549
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "BoatSail"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.10000000149011612,
+                    1.0499999523162842,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.8999999761581421,
+                    1.0499999523162842,
+                    0.05999999865889549
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 33
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://cube"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://5d4c381e9e0fd3e6299a546290af6434"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "36",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    5.400000095367432,
+                    0.949999988079071,
+                    0.6000000238418579
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.399999976158142,
+                    1.399999976158142,
+                    1.399999976158142
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Lantern.A"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    5.400000095367432,
+                    0.949999988079071,
+                    0.6000000238418579
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.399999976158142,
+                    1.399999976158142,
+                    1.399999976158142
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "guid://fb27716111e6eb334f4f9bc5551de430"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://ebed4c942d2364ecffbd199fd10e7e0d"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "37",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    10.600000381469727,
+                    0.949999988079071,
+                    0.6000000238418579
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.399999976158142,
+                    1.399999976158142,
+                    1.399999976158142
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Lantern.B"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    10.600000381469727,
+                    0.949999988079071,
+                    0.6000000238418579
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.399999976158142,
+                    1.399999976158142,
+                    1.399999976158142
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "guid://fb27716111e6eb334f4f9bc5551de430"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://ebed4c942d2364ecffbd199fd10e7e0d"
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "38",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    13.600000381469727,
+                    0.550000011920929,
+                    2.299999952316284
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.7200000286102295,
+                    0.7200000286102295,
+                    0.7200000286102295
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "Buoy"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    13.600000381469727,
+                    0.550000011920929,
+                    2.299999952316284
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.7200000286102295,
+                    0.7200000286102295,
+                    0.7200000286102295
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 513,
+            "fields": [
+              [
+                "model",
+                {
+                  "kind": "string",
+                  "value": "builtin://sphere"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 514,
+            "fields": [
+              [
+                "base_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "metallic",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "metallic_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "roughness",
+                {
+                  "kind": "f64",
+                  "value": 0.5
+                }
+              ],
+              [
+                "roughness_override",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "asset",
+                {
+                  "kind": "string",
+                  "value": "guid://006ccc8a3c3d2c378e516b6a434cb18a"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 769,
+            "fields": [
+              [
+                "paths",
+                {
+                  "kind": "list",
+                  "value": [
+                    {
+                      "kind": "string",
+                      "value": "guid://ad28038160634456e5025a45d3df78a8"
+                    }
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "id": "39",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "HUD.Panel"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1537,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "panel"
+                }
+              ],
+              [
+                "anchor_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "anchor_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "offset_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    24.0,
+                    24.0
+                  ]
+                }
+              ],
+              [
+                "offset_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    444.0,
+                    190.0
+                  ]
+                }
+              ],
+              [
+                "visible",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "interactable",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "background",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.019999999552965164,
+                    0.03500000014901161,
+                    0.054999999701976776,
+                    0.8600000143051147
+                  ]
+                }
+              ],
+              [
+                "border_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.8500000238418579,
+                    0.6499999761581421,
+                    0.30000001192092896,
+                    0.8999999761581421
+                  ]
+                }
+              ],
+              [
+                "border_width",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "corner_radius",
+                {
+                  "kind": "f64",
+                  "value": 10.0
+                }
+              ],
+              [
+                "padding",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "text",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "text_size",
+                {
+                  "kind": "f64",
+                  "value": 20.0
+                }
+              ],
+              [
+                "text_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "bold",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "wrap",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "text_align",
+                {
+                  "kind": "string",
+                  "value": "left"
+                }
+              ],
+              [
+                "text_valign",
+                {
+                  "kind": "string",
+                  "value": "middle"
+                }
+              ],
+              [
+                "image_path",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "image_tint",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "image_fill",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "image_mode",
+                {
+                  "kind": "string",
+                  "value": "stretch"
+                }
+              ],
+              [
+                "clip_children",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1538,
+            "fields": []
+          },
+          {
+            "component": 1539,
+            "fields": []
+          }
+        ]
+      },
+      {
+        "id": "40",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "HUD.Title"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 39
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1537,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "text"
+                }
+              ],
+              [
+                "anchor_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "anchor_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "offset_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    16.0,
+                    10.0
+                  ]
+                }
+              ],
+              [
+                "offset_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    404.0,
+                    36.0
+                  ]
+                }
+              ],
+              [
+                "visible",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "interactable",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "background",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "border_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.2745000123977661,
+                    0.29019999504089355,
+                    0.3294000029563904,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "border_width",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "corner_radius",
+                {
+                  "kind": "f64",
+                  "value": 4.0
+                }
+              ],
+              [
+                "padding",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "text",
+                {
+                  "kind": "string",
+                  "value": "LIGHTHOUSE POINT"
+                }
+              ],
+              [
+                "text_size",
+                {
+                  "kind": "f64",
+                  "value": 20.0
+                }
+              ],
+              [
+                "text_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.949999988079071,
+                    0.8600000143051147,
+                    0.6200000047683716,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "bold",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "wrap",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "text_align",
+                {
+                  "kind": "string",
+                  "value": "left"
+                }
+              ],
+              [
+                "text_valign",
+                {
+                  "kind": "string",
+                  "value": "middle"
+                }
+              ],
+              [
+                "image_path",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "image_tint",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "image_fill",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "image_mode",
+                {
+                  "kind": "string",
+                  "value": "stretch"
+                }
+              ],
+              [
+                "clip_children",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1538,
+            "fields": []
+          },
+          {
+            "component": 1539,
+            "fields": []
+          }
+        ]
+      },
+      {
+        "id": "41",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "HUD.Score"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 39
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1537,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "text"
+                }
+              ],
+              [
+                "anchor_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "anchor_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "offset_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    16.0,
+                    42.0
+                  ]
+                }
+              ],
+              [
+                "offset_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    404.0,
+                    68.0
+                  ]
+                }
+              ],
+              [
+                "visible",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "interactable",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "background",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "border_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.2745000123977661,
+                    0.29019999504089355,
+                    0.3294000029563904,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "border_width",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "corner_radius",
+                {
+                  "kind": "f64",
+                  "value": 4.0
+                }
+              ],
+              [
+                "padding",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "text",
+                {
+                  "kind": "string",
+                  "value": "Lanterns 0/2  Beacon dark"
+                }
+              ],
+              [
+                "text_size",
+                {
+                  "kind": "f64",
+                  "value": 17.0
+                }
+              ],
+              [
+                "text_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    0.8399999737739563,
+                    0.44999998807907104,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "bold",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "wrap",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "text_align",
+                {
+                  "kind": "string",
+                  "value": "left"
+                }
+              ],
+              [
+                "text_valign",
+                {
+                  "kind": "string",
+                  "value": "middle"
+                }
+              ],
+              [
+                "image_path",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "image_tint",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "image_fill",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "image_mode",
+                {
+                  "kind": "string",
+                  "value": "stretch"
+                }
+              ],
+              [
+                "clip_children",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1538,
+            "fields": []
+          },
+          {
+            "component": 1539,
+            "fields": []
+          }
+        ]
+      },
+      {
+        "id": "42",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "HUD.Hint"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 39
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1537,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "text"
+                }
+              ],
+              [
+                "anchor_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "anchor_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "offset_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    16.0,
+                    72.0
+                  ]
+                }
+              ],
+              [
+                "offset_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    404.0,
+                    102.0
+                  ]
+                }
+              ],
+              [
+                "visible",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "interactable",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "background",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "border_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.2745000123977661,
+                    0.29019999504089355,
+                    0.3294000029563904,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "border_width",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "corner_radius",
+                {
+                  "kind": "f64",
+                  "value": 4.0
+                }
+              ],
+              [
+                "padding",
+                {
+                  "kind": "f64",
+                  "value": 0.0
+                }
+              ],
+              [
+                "text",
+                {
+                  "kind": "string",
+                  "value": "WASD to sail. Gather 2 lanterns, then return to the pier and press E."
+                }
+              ],
+              [
+                "text_size",
+                {
+                  "kind": "f64",
+                  "value": 14.0
+                }
+              ],
+              [
+                "text_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.800000011920929,
+                    0.8399999737739563,
+                    0.8999999761581421,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "bold",
+                {
+                  "kind": "bool",
+                  "value": false
+                }
+              ],
+              [
+                "wrap",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "text_align",
+                {
+                  "kind": "string",
+                  "value": "left"
+                }
+              ],
+              [
+                "text_valign",
+                {
+                  "kind": "string",
+                  "value": "middle"
+                }
+              ],
+              [
+                "image_path",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "image_tint",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "image_fill",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "image_mode",
+                {
+                  "kind": "string",
+                  "value": "stretch"
+                }
+              ],
+              [
+                "clip_children",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1538,
+            "fields": []
+          },
+          {
+            "component": 1539,
+            "fields": []
+          }
+        ]
+      },
+      {
+        "id": "43",
+        "revision": 0,
+        "components": [
+          {
+            "component": 257,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 259,
+            "fields": [
+              [
+                "value",
+                {
+                  "kind": "string",
+                  "value": "HUD.Button"
+                }
+              ]
+            ]
+          },
+          {
+            "component": 261,
+            "fields": [
+              [
+                "position",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "rotation",
+                {
+                  "kind": "quat",
+                  "value": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "scale",
+                {
+                  "kind": "vec3",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "component": 260,
+            "fields": [
+              [
+                "entity",
+                {
+                  "kind": "entity",
+                  "value": 39
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1537,
+            "fields": [
+              [
+                "kind",
+                {
+                  "kind": "string",
+                  "value": "button"
+                }
+              ],
+              [
+                "anchor_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "anchor_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              [
+                "offset_min",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    16.0,
+                    110.0
+                  ]
+                }
+              ],
+              [
+                "offset_max",
+                {
+                  "kind": "vec2",
+                  "value": [
+                    250.0,
+                    150.0
+                  ]
+                }
+              ],
+              [
+                "visible",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "interactable",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "background",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.01940000057220459,
+                    0.10700000077486038,
+                    0.39160001277923584,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "border_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.11699999868869781,
+                    0.296099990606308,
+                    0.6723999977111816,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "border_width",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "corner_radius",
+                {
+                  "kind": "f64",
+                  "value": 6.0
+                }
+              ],
+              [
+                "padding",
+                {
+                  "kind": "f64",
+                  "value": 6.0
+                }
+              ],
+              [
+                "text",
+                {
+                  "kind": "string",
+                  "value": "Light the Beacon"
+                }
+              ],
+              [
+                "text_size",
+                {
+                  "kind": "f64",
+                  "value": 15.0
+                }
+              ],
+              [
+                "text_color",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    0.8878999948501587,
+                    0.904699981212616,
+                    0.9387000203132629,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "bold",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "wrap",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ],
+              [
+                "text_align",
+                {
+                  "kind": "string",
+                  "value": "center"
+                }
+              ],
+              [
+                "text_valign",
+                {
+                  "kind": "string",
+                  "value": "middle"
+                }
+              ],
+              [
+                "image_path",
+                {
+                  "kind": "string",
+                  "value": ""
+                }
+              ],
+              [
+                "image_tint",
+                {
+                  "kind": "vec4",
+                  "value": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              ],
+              [
+                "image_fill",
+                {
+                  "kind": "f64",
+                  "value": 1.0
+                }
+              ],
+              [
+                "image_mode",
+                {
+                  "kind": "string",
+                  "value": "stretch"
+                }
+              ],
+              [
+                "clip_children",
+                {
+                  "kind": "bool",
+                  "value": true
+                }
+              ]
+            ]
+          },
+          {
+            "component": 1538,
+            "fields": []
+          },
+          {
+            "component": 1539,
+            "fields": []
+          }
+        ]
+      }
+    ],
+    "environment": {
+      "lights": [
+        {
+          "name": "Moon",
+          "kind": "Directional",
+          "direction": [
+            -0.35,
+            -1.0,
+            0.3
+          ],
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "color": [
+            0.78,
+            0.84,
+            1.0
+          ],
+          "intensity": 1.15,
+          "range": 10.0,
+          "casts_shadow": true,
+          "shadow_resolution": 0
+        }
+      ],
+      "ambient": [
+        0.09,
+        0.1,
+        0.15
+      ]
+    }
+  }
+}

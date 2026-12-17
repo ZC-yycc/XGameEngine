@@ -1,0 +1,142 @@
+[2026-12-17T16:00:58Z INFO  xgame_editor::logging] 日志写入 C:\Users\Administrator\AppData\Roaming\XGameEngine\logs\Editor.log（上限 4 MiB，超了轮转为 Editor.log.1；本次 pid 25872）
+[2026-12-17T16:00:58Z INFO  wgpu_hal::vulkan::instance] Debug utils not enabled: debug_utils_user_data not passed to Instance::from_raw
+[2026-12-17T16:00:58Z INFO  wgpu_core::instance] Adapter AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan }
+[2026-12-17T16:00:58Z INFO  xgame_render::screenshot] 截图渲染：NVIDIA GeForce RTX 2060（MSAA x4）1280x720
+[2026-12-17T16:00:59Z INFO  naga::back::spv::writer] Skip function Some("to_display")
+[2026-12-17T16:00:59Z INFO  naga::back::spv::writer] Skip function Some("from_display")
+[2026-12-17T16:00:59Z INFO  naga::back::spv::writer] Skip function Some("world_from_depth")
+[2026-12-17T16:00:59Z INFO  naga::back::spv::writer] Skip function Some("blur")
+[2026-12-17T16:00:59Z INFO  naga::back::spv::writer] Skip function Some("blur")
+[2026-12-17T16:00:59Z INFO  xgame_ui::text] UI 文本字体: C:\Windows\Fonts\msyh.ttc, C:\Windows\Fonts\msyhbd.ttc
+{
+  "audio": {
+    "active": 3,
+    "available": false,
+    "cached_clips": 1,
+    "failed_clips": 0
+  },
+  "bodies": 3,
+  "colliders": 3,
+  "dt": 0.01666666753590107,
+  "engine_version": "0.1.0",
+  "entities": 18,
+  "error_samples": [],
+  "fixed_dt": 0.01666666753590107,
+  "fixed_steps": 301,
+  "frame_us": {
+    "max": 660.5,
+    "mean": 26.379734219269093,
+    "min": 18.7,
+    "p50": 23.4,
+    "p95": 27.2,
+    "p99": 54.3
+  },
+  "frames": 301,
+  "input_events": 8,
+  "logs": {
+    "error": 0,
+    "info": 4,
+    "warn": 0
+  },
+  "non_finite_transforms": 0,
+  "ok": true,
+  "particles": {
+    "alive": 0,
+    "capacity": 0,
+    "emitters": 0
+  },
+  "project": "LanternHarbor",
+  "render": {
+    "bloom": {
+      "intensity": 0.0,
+      "knee": 0.6000000238418579,
+      "threshold": 1.0
+    },
+    "exposure": 1.0,
+    "fxaa": {
+      "enabled": false
+    },
+    "sky": {
+      "enabled": true,
+      "ground": [
+        0.11999999731779099,
+        0.12999999523162842,
+        0.15000000596046448
+      ],
+      "horizon": [
+        0.949999988079071,
+        0.6200000047683716,
+        0.3799999952316284
+      ],
+      "intensity": 1.0,
+      "sun_intensity": 1.2000000476837158,
+      "sun_size": 2.0,
+      "zenith": [
+        0.10000000149011612,
+        0.20000000298023224,
+        0.41999998688697815
+      ]
+    },
+    "ssao": {
+      "bias": 0.02500000037252903,
+      "enabled": false,
+      "radius": 0.5,
+      "strength": 1.0
+    },
+    "taa": {
+      "enabled": false,
+      "history_weight": 0.8999999761581421
+    },
+    "tone_map": "Aces"
+  },
+  "root": "E:\\GitHubClone\\XGameEngine\\xgc/acceptance/real-project/LanternHarbor",
+  "run_ms": 7.977400000000001,
+  "scene": "Scenes/harbor.ron",
+  "scene_current": "Scenes/harbor.ron",
+  "scene_dump": null,
+  "scene_loads": 0,
+  "scene_name": "Lantern Harbor",
+  "screenshot": {
+    "adapter": {
+      "backend": "Vulkan",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "gpu": "NVIDIA GeForce RTX 2060"
+    },
+    "camera": {
+      "eye": [
+        0.0,
+        6.5,
+        -10.5
+      ],
+      "mode": "scene",
+      "target": [
+        0.016430463641881943,
+        6.02351713180542,
+        -9.620969772338867
+      ]
+    },
+    "height": 720,
+    "path": "tmp/xgc-m6-real/20261217-2348/edge/legacy-gpu/harbor-301.png",
+    "render_stats": {
+      "blended_draws": 0,
+      "cull_ratio": 0.0,
+      "culled_entities": 0,
+      "culled_instances": 0,
+      "draw_calls": 7,
+      "opaque_batches": 7,
+      "opaque_instances": 12,
+      "shadow_only_instances": 0,
+      "ui": {
+        "draws": 1,
+        "elements": 5,
+        "quads": 2,
+        "sprites": 63
+      }
+    },
+    "width": 1280
+  },
+  "setup_ms": 3.4737,
+  "time_scale": 1.0,
+  "total_time": 5.016676902770996
+}

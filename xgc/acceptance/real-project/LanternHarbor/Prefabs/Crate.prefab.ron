@@ -1,0 +1,92 @@
+(
+    format_version: 2,
+    name: "Crate",
+    entities: [
+        (
+            id: (1),
+            name: "Crate",
+            parent: None,
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 5,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "guid://539021c912a2339a2c2772786638f098",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://28611bcc64d2a90e5ccd888988f2a97f"),
+                            overrides: None,
+                        )),
+                    ),
+                    (
+                        identity: (id: 4),
+                        data: Physics((
+                            kind: Static,
+                            shape: Cuboid(
+                                half_extents: (0.4, 0.4, 0.4),
+                            ),
+                            mass: 0.0,
+                            friction: 0.7,
+                            restitution: 0.0,
+                            gravity_scale: 1.0,
+                            is_sensor: false,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+        (
+            id: (2),
+            name: "CrateLid",
+            parent: Some((1)),
+            prefab: None,
+            layer: 0,
+            transform: (
+                position: (0.0, 0.44, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (0.86, 0.12, 0.86),
+            ),
+            transform_identity: (
+                id: 1,
+            ),
+            components: (
+                next_component_id: (
+                    next_id: 4,
+                ),
+                entries: [
+                    (
+                        identity: (id: 2),
+                        data: Mesh((
+                            model: "builtin://cube",
+                            morph_weights: [],
+                        )),
+                    ),
+                    (
+                        identity: (id: 3),
+                        data: Material((
+                            asset: Some("guid://8f8835cc770fa67e90298f38508624ab"),
+                            overrides: None,
+                        )),
+                    ),
+                ],
+            ),
+        ),
+    ],
+)

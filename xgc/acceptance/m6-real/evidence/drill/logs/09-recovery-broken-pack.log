@@ -1,0 +1,4 @@
+烹饪失败：场景 Scenes/harbor.ron：实体 6 render.mesh.model guid://afa01e6052b23147b115628df99da8b3：guid://afa01e6052b23147b115628df99da8b3 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\source-broken\Resources\Models\boat.glb
+$ xgc/target/debug/xgc.exe pack tmp/xgc-m6-real/20261217-2348/drill\source-broken tmp/xgc-m6-real/20261217-2348/drill\release\package
+
+[exit code: 1]

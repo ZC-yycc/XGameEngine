@@ -1,0 +1,98 @@
+[2026-12-17T16:00:44Z INFO  xgame_editor::logging] 日志写入 C:\Users\Administrator\AppData\Roaming\XGameEngine\logs\Editor.log（上限 4 MiB，超了轮转为 Editor.log.1；本次 pid 23576）
+{
+  "audio": {
+    "active": 3,
+    "available": false,
+    "cached_clips": 1,
+    "failed_clips": 0
+  },
+  "bodies": 3,
+  "colliders": 3,
+  "dt": 0.01666666753590107,
+  "engine_version": "0.1.0",
+  "entities": 18,
+  "error_samples": [],
+  "fixed_dt": 0.01666666753590107,
+  "fixed_steps": 301,
+  "frame_us": {
+    "max": 672.5,
+    "mean": 27.09136212624584,
+    "min": 17.5,
+    "p50": 22.0,
+    "p95": 40.5,
+    "p99": 67.10000000000001
+  },
+  "frames": 301,
+  "input_events": 8,
+  "logs": {
+    "error": 0,
+    "info": 4,
+    "warn": 0
+  },
+  "non_finite_transforms": 0,
+  "ok": true,
+  "particles": {
+    "alive": 0,
+    "capacity": 0,
+    "emitters": 0
+  },
+  "project": "LanternHarbor",
+  "render": {
+    "bloom": {
+      "intensity": 0.0,
+      "knee": 0.6000000238418579,
+      "threshold": 1.0
+    },
+    "exposure": 1.0,
+    "fxaa": {
+      "enabled": false
+    },
+    "sky": {
+      "enabled": true,
+      "ground": [
+        0.11999999731779099,
+        0.12999999523162842,
+        0.15000000596046448
+      ],
+      "horizon": [
+        0.949999988079071,
+        0.6200000047683716,
+        0.3799999952316284
+      ],
+      "intensity": 1.0,
+      "sun_intensity": 1.2000000476837158,
+      "sun_size": 2.0,
+      "zenith": [
+        0.10000000149011612,
+        0.20000000298023224,
+        0.41999998688697815
+      ]
+    },
+    "ssao": {
+      "bias": 0.02500000037252903,
+      "enabled": false,
+      "radius": 0.5,
+      "strength": 1.0
+    },
+    "taa": {
+      "enabled": false,
+      "history_weight": 0.8999999761581421
+    },
+    "tone_map": "Aces"
+  },
+  "root": "E:\\GitHubClone\\XGameEngine\\xgc/acceptance/real-project/LanternHarbor",
+  "run_ms": 8.2022,
+  "scene": "Scenes/harbor.ron",
+  "scene_current": "Scenes/harbor.ron",
+  "scene_dump": "tmp/xgc-m6-real/20261217-2348/edge/legacy-cpu/harbor-301.ron",
+  "scene_loads": 0,
+  "scene_name": "Lantern Harbor",
+  "screenshot": null,
+  "setup_ms": 3.1003,
+  "time_scale": 1.0,
+  "total_time": 5.016676902770996
+}
+
+real	0m0.748s
+user	0m0.016s
+sys	0m0.016s

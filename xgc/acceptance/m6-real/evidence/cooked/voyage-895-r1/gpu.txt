@@ -1,0 +1,4 @@
+NVIDIA GeForce RTX 2060
+Vulkan
+NVIDIA
+610.88

@@ -1,0 +1,12 @@
+=== legacy harbor run1 start 23:51:55
+legacy_harbor_r1_exit=0 end=23:51:57
+=== legacy harbor run2 start 23:51:57
+legacy_harbor_r2_exit=0 end=23:51:57
+=== legacy lighthouse run1 start 23:51:57
+legacy_lighthouse_r1_exit=0 end=23:51:58
+=== legacy lighthouse run2 start 23:51:58
+legacy_lighthouse_r2_exit=0 end=23:51:59
+=== xgc replay r1 start 23:52:28
+xgc_replay_r1_exit=0 end=23:52:31
+=== xgc replay r2 start 23:52:31
+xgc_replay_r2_exit=0 end=23:52:33

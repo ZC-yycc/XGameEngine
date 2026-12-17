@@ -1,0 +1,28 @@
+# LanternHarbor replay input: <step> <key> down|up
+frames 895
+1 D down
+121 D up
+121 W down
+181 W up
+181 S down
+216 S up
+216 D down
+301 D up
+301 S down
+338 S up
+338 A down
+541 A up
+545 E down
+546 E up
+546 A down
+606 A up
+606 W down
+639 W up
+639 D down
+759 D up
+759 A down
+819 A up
+819 S down
+853 S up
+875 E down
+876 E up

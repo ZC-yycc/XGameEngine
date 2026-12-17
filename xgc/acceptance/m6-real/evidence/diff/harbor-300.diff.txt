@@ -1,0 +1,9 @@
+image-diff: 1280x720 差异 2610/921600 (0.28%) mean_abs=0.02 max=143
+image-diff-report: 分桶 相同=918990 ±1=1002 2-3=464 4-7=395 >=8=749 结构性=0.08%
+image-diff-report: 通道均值 R=0.02 G=0.02 B=0.02
+image-diff-report: 最差块 row=4 col=10 差异=7.36%
+image-diff-report: 最差块 row=3 col=11 差异=5.00%
+image-diff-report: 最差块 row=4 col=5 差异=4.02%
+image-diff-report: 最差块 row=5 col=5 差异=3.62%
+image-diff-report: 最差块 row=3 col=10 差异=3.36%
+exit=0

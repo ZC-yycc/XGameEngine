@@ -1,0 +1,4 @@
+"HUD.Button"	"Cast Off"
+"HUD.Hint"	"Return to the dock and press E"
+"HUD.Score"	"Lanterns 3/3  Cargo 0/2"
+"HUD.Title"	"LANTERN HARBOR"

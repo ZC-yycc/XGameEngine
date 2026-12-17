@@ -1,0 +1,10 @@
+check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=6
+  problem: [asset.missing] scenes/harbor.json 实体 9：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+  problem: [asset.missing] scenes/harbor.json 实体 10：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+  problem: [asset.missing] scenes/harbor.json 实体 11：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+  problem: [asset.missing] scenes/lighthouse.json 实体 27：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+  problem: [asset.missing] scenes/lighthouse.json 实体 36：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+  problem: [asset.missing] scenes/lighthouse.json 实体 37：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\?\E:\GitHubClone\XGameEngine\tmp\xgc-m6-real\20261217-2348\drill\tamper\project-missing-model\Resources\Models\lantern.glb
+$ xgc/target/debug/xgc.exe check tmp/xgc-m6-real/20261217-2348/drill\tamper\project-missing-model
+
+[exit code: 2]
