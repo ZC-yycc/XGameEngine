@@ -63,11 +63,13 @@ step migrate 0 "$XGC" migrate "$SRC" "$MIG"
 step check 0 "$XGC" check "$MIG"
 # 5) CPU 回放：原生项目（trace.txt 含逐帧世界哈希 + PCM）
 step replay-native 0 "$PLAYER" "$MIG" 895 --replay "$IN/voyage-895.input" "$OUT/replay-native"
-# 6) 打包 + 整包 CPU 回放；世界/渲染/脚本前 4 列应逐行一致，仅音频 PCM 列可不同
+# 6) 打包 + 整包 CPU 回放；G1 修复后脚本字符串引用的 WAV 应入包，原生/整包 trace（含 PCM）应逐字节一致
 step pack 0 "$XGC" pack "$MIG" "$OUT/deliverable/package"
 step replay-cooked 0 "$PLAYER" "$OUT/deliverable/package" 895 --replay "$IN/voyage-895.input" "$OUT/replay-cooked"
-diff <(cut -f1,2,3,4 "$OUT/replay-native/trace.txt") <(cut -f1,2,3,4 "$OUT/replay-cooked/trace.txt") > "$OUT/trace-cols1-4.diff"
-if [ -s "$OUT/trace-cols1-4.diff" ]; then echo "FAIL: native/cooked trace 前 4 列不一致（见 $OUT/trace-cols1-4.diff）" | tee -a "$OUT/exit-codes.txt"; FAIL=1; else echo "native==cooked trace cols 1-4: OK (audio PCM cols differ; 见 README 已知缺口)" >> "$OUT/exit-codes.txt"; fi
+cmp -s "$OUT/replay-native/trace.txt" "$OUT/replay-cooked/trace.txt" && echo "native==cooked trace (full, incl. PCM): OK" >> "$OUT/exit-codes.txt" || { echo "FAIL: native/cooked trace 不一致（含 PCM）" | tee -a "$OUT/exit-codes.txt"; FAIL=1; }
+WAVS=$(find "$OUT/deliverable/package/Resources/Audio" -name '*.wav' -type f 2>/dev/null | wc -l | tr -d ' ')
+AUDIO_ERR=$(grep -c 'audio: ' "$OUT/logs/replay-cooked.log" || true)
+if [ "$WAVS" -ne 2 ] || [ "$AUDIO_ERR" -ne 0 ]; then echo "FAIL: G1 音频闭包异常（包内 WAV=$WAVS，cooked audio 错误=$AUDIO_ERR）" | tee -a "$OUT/exit-codes.txt"; FAIL=1; else echo "G1 closure: 2 WAV in package, 0 audio errors: OK" >> "$OUT/exit-codes.txt"; fi
 # 7) 冻结 / 发布替换 / 回滚 / 中断恢复 / 篡改拒绝（全 CPU）
 step drill 0 python xgc/acceptance/m6-real/publish_rollback_drill.py --migrated "$MIG" --inputs "$IN" --work "$OUT/drill"
 
@@ -98,7 +100,7 @@ if [ "$WITH_GPU" = "1" ]; then
   # 严格 parity 是诊断项（内部 0.01% 默认线；不达见 README，不抬线）
   step parity-harbor-300 any bash -c "\"$XGC\" parity \"$OUT/legacy-gpu/harbor-300.png\" \"$OUT/xgc-gpu/harbor-300/frame-300.png\" > \"$OUT/diff/harbor-300.parity.txt\" 2>&1"
   step parity-lighthouse-895 any bash -c "\"$XGC\" parity \"$OUT/legacy-gpu/lighthouse-350.png\" \"$OUT/xgc-gpu/voyage-895/frame-895.png\" > \"$OUT/diff/lighthouse-895.parity.txt\" 2>&1"
-  # 整包 GPU 回放：截图/HUD 应与原生逐字节相同，PCM 仍全零（脚本字符串引用 WAV 未进包）
+  # 整包 GPU 回放：截图/HUD 应与原生逐字节相同；G1 修复后 PCM 也应与原生一致（本 GPU 分支未在 G1 修复后重跑）
   gpu_step cooked-voyage-895 0 "$PLAYER" "$OUT/deliverable/package" 895 --replay "$IN/voyage-895.input" "$OUT/xgc-gpu/cooked-voyage-895" --capture 300,560,895
   {
     echo "== 截图 SHA-256（旧端 r1/r2 与 XGC/cooked 对照）"

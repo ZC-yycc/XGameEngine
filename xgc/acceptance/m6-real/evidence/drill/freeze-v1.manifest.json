@@ -11,6 +11,26 @@
       "sha256": "c044ef498db0c3f97f3cee033d8c3e72f37f06dfa361b0ed54f77067147d2a42"
     },
     {
+      "path": "Resources/Audio/bell.wav",
+      "size": 70604,
+      "sha256": "a15dbfbd648aaee13b0d1b7e126ba6c2c5879103822bc849411a12c9346445a1"
+    },
+    {
+      "path": "Resources/Audio/bell.wav.meta",
+      "size": 67,
+      "sha256": "a9a56cb93e62fa97c708cbaad87c290e1381776f2852bc54b22afe707ec7c3ca"
+    },
+    {
+      "path": "Resources/Audio/tide.wav",
+      "size": 132344,
+      "sha256": "f657e665303de701ecb6fb29f809d09edb07c89afa80c2dd243280f1feb8075b"
+    },
+    {
+      "path": "Resources/Audio/tide.wav.meta",
+      "size": 67,
+      "sha256": "159780b1c21e90ebc02bc8db982f958d8bdabc6a6266bb7a27cfacbdaf9a8cb8"
+    },
+    {
       "path": "Resources/Materials/buoy.mat",
       "size": 84,
       "sha256": "a684087db111aeed7084acc5099c2c141a3a1b9d07295cd91a1dd649ef339444"
@@ -172,8 +192,8 @@
     },
     {
       "path": "cook.json",
-      "size": 5375,
-      "sha256": "761bdaac8ef518390da80b856c20eaa5562fd2ab50b8635ecd6815b161244e8c"
+      "size": 5816,
+      "sha256": "3efb7bdeb2c7a8500283f28d5b5b7cbd37c5b56f2208eb70956392db51dc8e0b"
     },
     {
       "path": "input.ron",
@@ -181,6 +201,6 @@
       "sha256": "c6135eeb998ffca2633716213597a8994370c273003d8a7b3386e20efdf49639"
     }
   ],
-  "aggregate_sha256": "84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911",
-  "file_count": 36
+  "aggregate_sha256": "7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265",
+  "file_count": 40
 }

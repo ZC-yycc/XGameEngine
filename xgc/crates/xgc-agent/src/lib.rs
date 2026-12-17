@@ -11,7 +11,7 @@ use serde_json::{json, Value as Json};
 use xgc_host::native::NativePluginTrust;
 use xgc_reflect::{ComponentId, FieldPath, Registry};
 use xgc_store::ProjectSession;
-use xgc_world::{Applied, Command, Journal, Plan, World, WorldSnapshot};
+use xgc_world::{Applied, Command, Journal, Plan, TransformIntent, World, WorldSnapshot};
 
 mod edit_apply;
 mod explain;
@@ -441,7 +441,19 @@ impl<'trust> Agent<'trust> {
             .ok_or_else(|| "缺少 commands".to_string())?;
         let commands: Vec<Command> =
             serde_json::from_value(commands).map_err(|err| format!("命令解析失败：{err}"))?;
-
+        // 变换入口和编辑器视口 / Inspector 共用 `xgc_world::plan_transform`：父链与子树
+        // 全局变换重算只有这一份实现，三入口才可能落出逐字节相同的计划与场景文件。
+        // 变换必须是一个独立事务，不能和 commands 混在同一份计划里。
+        if let Some(transform) = params.get("transform").filter(|value| !value.is_null()) {
+            if !commands.is_empty() {
+                return Err(
+                    "transform 与 commands 不能同时提供：变换使用独立的计划与事务".to_string(),
+                );
+            }
+            let intent = parse_transform_intent(transform)?;
+            let commands = xgc_world::plan_transform(&self.world, &intent)?;
+            return Ok(self.store_plan(self.world.plan(commands)));
+        }
         Ok(self.store_plan(self.world.plan(commands)))
     }
 
@@ -588,6 +600,107 @@ fn finite_vec3(value: &Json, name: &str) -> Result<[f32; 3], String> {
         finite_float(y, name)?,
         finite_float(z, name)?,
     ])
+}
+
+fn finite_quat(value: &Json, name: &str) -> Result<[f32; 4], String> {
+    let Some([x, y, z, w]) = value.as_array().map(Vec::as_slice) else {
+        return Err(format!("{name} 必须包含四个分量"));
+    };
+    Ok([
+        finite_float(x, name)?,
+        finite_float(y, name)?,
+        finite_float(z, name)?,
+        finite_float(w, name)?,
+    ])
+}
+
+/// `edit.plan` 的可选 `transform` 意图解析；欧拉角只在协议边界用 `xgc_script` 的唯一
+/// `YXZ` 换算（`euler_to_quat`）变成局部四元数，世界层不重复实现欧拉换算。
+fn parse_transform_intent(value: &Json) -> Result<TransformIntent, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "transform 必须是对象".to_string())?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "entity"
+                | "position"
+                | "local_position"
+                | "rotation"
+                | "euler_degrees"
+                | "rotate"
+                | "scale"
+        ) {
+            return Err(format!("transform 含未知字段：{key}"));
+        }
+    }
+    let present = |key: &str| object.get(key).is_some_and(|value| !value.is_null());
+    // 互斥字段在解析层就拒绝，避免「后者覆盖前者」被误当成一次合法变换。
+    if present("position") && present("local_position") {
+        return Err("transform 的 position 与 local_position 不能同时提供".to_string());
+    }
+    let rotations = ["rotation", "euler_degrees", "rotate"]
+        .into_iter()
+        .filter(|key| present(key))
+        .count();
+    if rotations > 1 {
+        return Err("transform 的 rotation / euler_degrees / rotate 只能提供一个".to_string());
+    }
+    let entity = xgc_base::EntityId::from_raw(required_u64(value, "entity")?);
+    let mut intent = TransformIntent::new(entity);
+    let mut has_field = false;
+    if let Some(position) = object.get("position").filter(|v| !v.is_null()) {
+        intent = intent.position(finite_vec3(position, "transform.position")?);
+        has_field = true;
+    }
+    if let Some(local) = object.get("local_position").filter(|v| !v.is_null()) {
+        intent = intent.local_position(finite_vec3(local, "transform.local_position")?);
+        has_field = true;
+    }
+    if let Some(rotation) = object.get("rotation").filter(|v| !v.is_null()) {
+        intent = intent.rotation(finite_quat(rotation, "transform.rotation")?);
+        has_field = true;
+    }
+    if let Some(euler) = object.get("euler_degrees").filter(|v| !v.is_null()) {
+        let degrees = finite_vec3(euler, "transform.euler_degrees")?;
+        intent = intent.rotation(xgc_script::euler_to_quat(degrees));
+        has_field = true;
+    }
+    if let Some(rotate) = object.get("rotate").filter(|v| !v.is_null()) {
+        let rotate = rotate
+            .as_object()
+            .ok_or_else(|| "transform.rotate 必须是 {axis, degrees} 对象".to_string())?;
+        for key in rotate.keys() {
+            if !matches!(key.as_str(), "axis" | "degrees") {
+                return Err(format!("transform.rotate 含未知字段：{key}"));
+            }
+        }
+        let axis = finite_vec3(
+            rotate
+                .get("axis")
+                .ok_or_else(|| "transform.rotate 缺少 axis".to_string())?,
+            "transform.rotate.axis",
+        )?;
+        let degrees = finite_float(
+            rotate
+                .get("degrees")
+                .ok_or_else(|| "transform.rotate 缺少 degrees".to_string())?,
+            "transform.rotate.degrees",
+        )?;
+        intent = intent.rotate(axis, degrees);
+        has_field = true;
+    }
+    if let Some(scale) = object.get("scale").filter(|v| !v.is_null()) {
+        intent = intent.scale(finite_vec3(scale, "transform.scale")?);
+        has_field = true;
+    }
+    if !has_field {
+        return Err(
+            "transform 至少需要 position / local_position / rotation / euler_degrees / rotate / scale 之一"
+                .to_string(),
+        );
+    }
+    Ok(intent)
 }
 
 fn error_response(id: Json, message: String) -> String {

@@ -1,4 +1,4 @@
 cooked 文件校验失败：文件内容变化：Scripts/bob.lua
-$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/20261217-2348/drill\tamper\package-bad-script 895 --replay E:\GitHubClone\XGameEngine\xgc\acceptance\real-project\inputs\voyage-895.input tmp/xgc-m6-real/20261217-2348/drill\tamper\out-script
+$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/repro-task10-g1b/drill\tamper\package-bad-script 895 --replay E:\GitHubClone\XGameEngine\xgc\acceptance\real-project\inputs\voyage-895.input tmp/xgc-m6-real/repro-task10-g1b/drill\tamper\out-script
 
 [exit code: 1]

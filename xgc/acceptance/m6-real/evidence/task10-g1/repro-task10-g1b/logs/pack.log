@@ -1,0 +1,2 @@
+$ xgc/target/debug/xgc.exe pack tmp/xgc-m6-real/repro-task10-g1b/migrated/LanternHarbor tmp/xgc-m6-real/repro-task10-g1b/deliverable/package
+pack: 39 个文件（含 2 个 XGCB 世界） -> tmp/xgc-m6-real/repro-task10-g1b/deliverable/package

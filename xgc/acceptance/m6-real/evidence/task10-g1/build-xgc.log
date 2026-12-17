@@ -1,0 +1,24 @@
+    Blocking waiting for file lock on build directory
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+warning: unused variable: `vec3`
+   --> crates\xgc-agent\src\schemas.rs:275:9
+    |
+275 |     let vec3 = json!({
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_vec3`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `quat`
+   --> crates\xgc-agent\src\schemas.rs:279:9
+    |
+279 |     let quat = json!({
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_quat`
+
+warning: `xgc-agent` (lib) generated 2 warnings (run `cargo fix --lib -p xgc-agent` to apply 2 suggestions)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 12s

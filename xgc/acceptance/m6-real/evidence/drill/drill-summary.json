@@ -10,7 +10,7 @@
     },
     "freeze_replay_exit0": {
       "pass": true,
-      "detail": "player exit=0 trace=f7228764e4b5d09a6768cc2637746e835257ab23d1c02ab3782724e75c0cdb78"
+      "detail": "player exit=0 trace=7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39"
     },
     "candidate_pack_exit0": {
       "pass": true,
@@ -34,7 +34,7 @@
     },
     "rollback_manifest_matches_freeze": {
       "pass": true,
-      "detail": "rollback=84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911 freeze=84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911"
+      "detail": "rollback=7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265 freeze=7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265"
     },
     "rollback_replay_v1": {
       "pass": true,
@@ -69,92 +69,92 @@
     {
       "step": "freeze-check-v1",
       "exit": 0,
-      "start": "00:09:02",
-      "end": "00:09:02",
+      "start": "02:47:41",
+      "end": "02:47:41",
       "log": "logs\\01-freeze-check-v1.log"
     },
     {
       "step": "freeze-pack-v1",
       "exit": 0,
-      "start": "00:09:02",
-      "end": "00:09:03",
+      "start": "02:47:41",
+      "end": "02:47:41",
       "log": "logs\\02-freeze-pack-v1.log"
     },
     {
       "step": "replay-v1",
       "exit": 0,
-      "start": "00:09:03",
-      "end": "00:09:03",
+      "start": "02:47:42",
+      "end": "02:47:42",
       "log": "logs\\03-replay-v1.log"
     },
     {
       "step": "pack-v2-candidate",
       "exit": 0,
-      "start": "00:09:03",
-      "end": "00:09:03",
+      "start": "02:47:42",
+      "end": "02:47:43",
       "log": "logs\\04-pack-v2-candidate.log"
     },
     {
       "step": "replay-v2-candidate",
       "exit": 0,
-      "start": "00:09:03",
-      "end": "00:09:04",
+      "start": "02:47:43",
+      "end": "02:47:43",
       "log": "logs\\05-replay-v2-candidate.log"
     },
     {
       "step": "release-v2-replace",
       "exit": 0,
-      "start": "00:09:04",
-      "end": "00:09:04",
+      "start": "02:47:43",
+      "end": "02:47:44",
       "log": "logs\\06-release-v2-replace.log"
     },
     {
       "step": "replay-v2-released",
       "exit": 0,
-      "start": "00:09:04",
-      "end": "00:09:05",
+      "start": "02:47:44",
+      "end": "02:47:45",
       "log": "logs\\07-replay-v2-released.log"
     },
     {
       "step": "replay-v1-rollback",
       "exit": 0,
-      "start": "00:09:05",
-      "end": "00:09:05",
+      "start": "02:47:45",
+      "end": "02:47:45",
       "log": "logs\\08-replay-v1-rollback.log"
     },
     {
       "step": "recovery-broken-pack",
       "exit": 1,
-      "start": "00:09:05",
-      "end": "00:09:05",
+      "start": "02:47:45",
+      "end": "02:47:46",
       "log": "logs\\09-recovery-broken-pack.log"
     },
     {
       "step": "replay-v1-recovered",
       "exit": 0,
-      "start": "00:09:05",
-      "end": "00:09:06",
+      "start": "02:47:46",
+      "end": "02:47:46",
       "log": "logs\\10-replay-v1-recovered.log"
     },
     {
       "step": "tamper-script-replay",
       "exit": 1,
-      "start": "00:09:06",
-      "end": "00:09:06",
+      "start": "02:47:46",
+      "end": "02:47:46",
       "log": "logs\\11-tamper-script-replay.log"
     },
     {
       "step": "tamper-world-replay",
       "exit": 1,
-      "start": "00:09:06",
-      "end": "00:09:06",
+      "start": "02:47:46",
+      "end": "02:47:46",
       "log": "logs\\12-tamper-world-replay.log"
     },
     {
       "step": "tamper-project-check",
       "exit": 2,
-      "start": "00:09:06",
-      "end": "00:09:06",
+      "start": "02:47:47",
+      "end": "02:47:47",
       "log": "logs\\13-tamper-project-check.log"
     }
   ],
@@ -162,8 +162,8 @@
   "freeze_v1": {
     "check_exit": 0,
     "pack_exit": 0,
-    "file_count": 36,
-    "aggregate_sha256": "84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911",
+    "file_count": 40,
+    "aggregate_sha256": "7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265",
     "manifest": "freeze-v1.manifest.json",
     "sha256": "freeze-v1.sha256",
     "frozen_copy": "frozen/package",
@@ -176,7 +176,7 @@
     "replay": {
       "exit": 0,
       "out_dir": "replays\\v1",
-      "trace_sha256": "f7228764e4b5d09a6768cc2637746e835257ab23d1c02ab3782724e75c0cdb78",
+      "trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
       "final_row": [
         "895",
         "1",
@@ -184,8 +184,8 @@
         "19",
         "ae1dbd92756eec12",
         "800",
-        "0",
-        "14d5bceae7b5b1a5"
+        "799",
+        "1bf6eb7123965ced"
       ],
       "stdout_tail": [
         "[lua] Lighthouse: arrived at the point",
@@ -200,12 +200,12 @@
   "candidate_v2": {
     "pack_exit": 0,
     "changed_file": "Scripts/lighthouse.lua",
-    "file_count": 36,
-    "aggregate_sha256": "ade6e94d0b9b11ec10bcaf9fe30ba5971d36041af6a3b496fcdc5199521b42f1",
+    "file_count": 40,
+    "aggregate_sha256": "81c63dacfa5cc175c5acbc2d50dd2841ce415049a7449371c3e52dc7323b7abc",
     "replay": {
       "exit": 0,
       "out_dir": "replays\\v2-candidate",
-      "trace_sha256": "c19de2189b6eed74f4c57bda6c261d8854a4b43f583b83dd3233030d65de4aff",
+      "trace_sha256": "49aa44a65f4c33054fee3584a67dd83cd8338f24296bc876ae2292cb226bdbf3",
       "final_row": [
         "895",
         "1",
@@ -213,8 +213,8 @@
         "19",
         "8e7aad9759e1b36a",
         "800",
-        "0",
-        "14d5bceae7b5b1a5"
+        "799",
+        "1bf6eb7123965ced"
       ],
       "stdout_tail": [
         "[lua] Lighthouse: arrived at the point",
@@ -228,8 +228,8 @@
   },
   "release_v2": {
     "pack_exit": 0,
-    "file_count": 36,
-    "aggregate_sha256": "ade6e94d0b9b11ec10bcaf9fe30ba5971d36041af6a3b496fcdc5199521b42f1",
+    "file_count": 40,
+    "aggregate_sha256": "81c63dacfa5cc175c5acbc2d50dd2841ce415049a7449371c3e52dc7323b7abc",
     "differs_from_freeze_v1": true,
     "state_after": {
       "exists": true,
@@ -240,7 +240,7 @@
     "replay": {
       "exit": 0,
       "out_dir": "replays\\v2-released",
-      "trace_sha256": "c19de2189b6eed74f4c57bda6c261d8854a4b43f583b83dd3233030d65de4aff",
+      "trace_sha256": "49aa44a65f4c33054fee3584a67dd83cd8338f24296bc876ae2292cb226bdbf3",
       "final_row": [
         "895",
         "1",
@@ -248,8 +248,8 @@
         "19",
         "8e7aad9759e1b36a",
         "800",
-        "0",
-        "14d5bceae7b5b1a5"
+        "799",
+        "1bf6eb7123965ced"
       ],
       "stdout_tail": [
         "[lua] Lighthouse: arrived at the point",
@@ -263,8 +263,8 @@
   },
   "rollback_v1": {
     "restored_from": "frozen/package",
-    "file_count": 36,
-    "aggregate_sha256": "84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911",
+    "file_count": 40,
+    "aggregate_sha256": "7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265",
     "state_after": {
       "exists": true,
       "marked": false,
@@ -274,7 +274,7 @@
     "replay": {
       "exit": 0,
       "out_dir": "replays\\v1-rollback",
-      "trace_sha256": "f7228764e4b5d09a6768cc2637746e835257ab23d1c02ab3782724e75c0cdb78",
+      "trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
       "final_row": [
         "895",
         "1",
@@ -282,8 +282,8 @@
         "19",
         "ae1dbd92756eec12",
         "800",
-        "0",
-        "14d5bceae7b5b1a5"
+        "799",
+        "1bf6eb7123965ced"
       ],
       "stdout_tail": [
         "[lua] Lighthouse: arrived at the point",
@@ -305,7 +305,7 @@
     "broken_source_missing": "Resources/Models/boat.glb",
     "broken_pack_exit": 1,
     "broken_pack_output_tail": [
-      "烹饪失败：场景 Scenes/harbor.ron：实体 6 render.mesh.model guid://afa01e6052b23147b115628df99da8b3：guid://afa01e6052b23147b115628df99da8b3 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\20261217-2348\\drill\\source-broken\\Resources\\Models\\boat.glb"
+      "烹饪失败：场景 Scenes/harbor.ron：实体 6 render.mesh.model guid://afa01e6052b23147b115628df99da8b3：guid://afa01e6052b23147b115628df99da8b3 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\repro-task10-g1b\\drill\\source-broken\\Resources\\Models\\boat.glb"
     ],
     "state_after": {
       "exists": true,
@@ -313,11 +313,11 @@
       "previous_exists": false,
       "lock_exists": true
     },
-    "aggregate_sha256": "84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911",
+    "aggregate_sha256": "7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265",
     "replay": {
       "exit": 0,
       "out_dir": "replays\\v1-recovered",
-      "trace_sha256": "f7228764e4b5d09a6768cc2637746e835257ab23d1c02ab3782724e75c0cdb78",
+      "trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
       "final_row": [
         "895",
         "1",
@@ -325,8 +325,8 @@
         "19",
         "ae1dbd92756eec12",
         "800",
-        "0",
-        "14d5bceae7b5b1a5"
+        "799",
+        "1bf6eb7123965ced"
       ],
       "stdout_tail": [
         "[lua] Lighthouse: arrived at the point",
@@ -343,7 +343,7 @@
       "exit": 1,
       "output_tail": [
         "cooked 文件校验失败：文件内容变化：Scripts/bob.lua",
-        "$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/20261217-2348/drill\\tamper\\package-bad-script 895 --replay E:\\GitHubClone\\XGameEngine\\xgc\\acceptance\\real-project\\inputs\\voyage-895.input tmp/xgc-m6-real/20261217-2348/drill\\tamper\\out-script",
+        "$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/repro-task10-g1b/drill\\tamper\\package-bad-script 895 --replay E:\\GitHubClone\\XGameEngine\\xgc\\acceptance\\real-project\\inputs\\voyage-895.input tmp/xgc-m6-real/repro-task10-g1b/drill\\tamper\\out-script",
         "",
         "[exit code: 1]"
       ]
@@ -352,7 +352,7 @@
       "exit": 1,
       "output_tail": [
         "cooked 文件校验失败：文件内容变化：Worlds/scenes/harbor.xgcb",
-        "$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/20261217-2348/drill\\tamper\\package-bad-world 895 --replay E:\\GitHubClone\\XGameEngine\\xgc\\acceptance\\real-project\\inputs\\voyage-895.input tmp/xgc-m6-real/20261217-2348/drill\\tamper\\out-world",
+        "$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/repro-task10-g1b/drill\\tamper\\package-bad-world 895 --replay E:\\GitHubClone\\XGameEngine\\xgc\\acceptance\\real-project\\inputs\\voyage-895.input tmp/xgc-m6-real/repro-task10-g1b/drill\\tamper\\out-world",
         "",
         "[exit code: 1]"
       ]
@@ -360,10 +360,10 @@
     "c_project_missing_model": {
       "exit": 2,
       "output_tail": [
-        "  problem: [asset.missing] scenes/lighthouse.json 实体 27：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\20261217-2348\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
-        "  problem: [asset.missing] scenes/lighthouse.json 实体 36：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\20261217-2348\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
-        "  problem: [asset.missing] scenes/lighthouse.json 实体 37：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\20261217-2348\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
-        "$ xgc/target/debug/xgc.exe check tmp/xgc-m6-real/20261217-2348/drill\\tamper\\project-missing-model",
+        "  problem: [asset.missing] scenes/lighthouse.json 实体 27：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\repro-task10-g1b\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
+        "  problem: [asset.missing] scenes/lighthouse.json 实体 36：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\repro-task10-g1b\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
+        "  problem: [asset.missing] scenes/lighthouse.json 实体 37：model guid://fb27716111e6eb334f4f9bc5551de430：guid://fb27716111e6eb334f4f9bc5551de430 对应的文件不存在：\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\repro-task10-g1b\\drill\\tamper\\project-missing-model\\Resources\\Models\\lantern.glb",
+        "$ xgc/target/debug/xgc.exe check tmp/xgc-m6-real/repro-task10-g1b/drill\\tamper\\project-missing-model",
         "",
         "[exit code: 2]"
       ]

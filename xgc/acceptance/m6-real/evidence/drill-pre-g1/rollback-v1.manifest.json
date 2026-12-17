@@ -1,0 +1,186 @@
+{
+  "files": [
+    {
+      "path": "Prefabs/Crate.prefab.json",
+      "size": 10497,
+      "sha256": "81d6237e99322d9c6e97e2765c720d4f64771439476ec46e506e6cb0b0d4f910"
+    },
+    {
+      "path": "Prefabs/Crate.prefab.json.meta",
+      "size": 68,
+      "sha256": "c044ef498db0c3f97f3cee033d8c3e72f37f06dfa361b0ed54f77067147d2a42"
+    },
+    {
+      "path": "Resources/Materials/buoy.mat",
+      "size": 84,
+      "sha256": "a684087db111aeed7084acc5099c2c141a3a1b9d07295cd91a1dd649ef339444"
+    },
+    {
+      "path": "Resources/Materials/buoy.mat.meta",
+      "size": 70,
+      "sha256": "c79429f3bdcd55d3c8d053045ce482b597dfedcedd2c5bd1036b10dba57ae73a"
+    },
+    {
+      "path": "Resources/Materials/crate.mat",
+      "size": 83,
+      "sha256": "5af126926ed38c23bfde7c2135ebf16d6d9f26a59c54587980382ba2a1ad86d6"
+    },
+    {
+      "path": "Resources/Materials/crate.mat.meta",
+      "size": 70,
+      "sha256": "12f3813bdd6a8eb4f0ea360c997d337dee7a1f2213287c396c24262f99c9d65e"
+    },
+    {
+      "path": "Resources/Materials/hull.mat",
+      "size": 84,
+      "sha256": "1c504afee0c74dd7b283299e50e296b8a08054ab72ce6d86caa044a6cd132d69"
+    },
+    {
+      "path": "Resources/Materials/hull.mat.meta",
+      "size": 70,
+      "sha256": "e69a7c3c8c276c92231afde9a2c05d2d14f96a8dd6c4196a7e77ce8a4282f307"
+    },
+    {
+      "path": "Resources/Materials/lamp.mat",
+      "size": 84,
+      "sha256": "e73254212640c5abf336d58328ea48a4ef8830f964733c697768bce45a8a2f35"
+    },
+    {
+      "path": "Resources/Materials/lamp.mat.meta",
+      "size": 70,
+      "sha256": "2e562937d26d159251161695b345c44fc0cce08a44404463f5cf6c3dd198a571"
+    },
+    {
+      "path": "Resources/Materials/lantern.mat",
+      "size": 83,
+      "sha256": "c21bd90befd71013f4d8a54d2e669ea1c0b298f29e3427d3e27bdf0a1e8163e1"
+    },
+    {
+      "path": "Resources/Materials/lantern.mat.meta",
+      "size": 70,
+      "sha256": "7648f34ce46e9618e65c97cdb4694c7d106442aa00af0a3f56e723baf20e98c6"
+    },
+    {
+      "path": "Resources/Materials/sail.mat",
+      "size": 83,
+      "sha256": "e4c74457a8b71944b51dd056aefd87b84c7f292750e107acdccb0431c4e9f3db"
+    },
+    {
+      "path": "Resources/Materials/sail.mat.meta",
+      "size": 70,
+      "sha256": "e477063996d1eb31e7812075277f636c064899ac94b0ab92ef95f603b2ac7134"
+    },
+    {
+      "path": "Resources/Materials/stone.mat",
+      "size": 85,
+      "sha256": "1c80aa28d7e54112c12f901b6ca16e844dd3cdcb09a7cb559dbe0fbc47e93671"
+    },
+    {
+      "path": "Resources/Materials/stone.mat.meta",
+      "size": 70,
+      "sha256": "87de083d437d9fd995a75f26316da72ab5358b3d84b07ae926deda6ecedb3e48"
+    },
+    {
+      "path": "Resources/Materials/water.mat",
+      "size": 84,
+      "sha256": "3ba025af6c718df3efd330c2e8614c6dba35a7f7278a5080bc967e8af48bb0f8"
+    },
+    {
+      "path": "Resources/Materials/water.mat.meta",
+      "size": 70,
+      "sha256": "25626d5012b1b0f6a4531b596af3e52a5e60a9e55865aa7b51bb60cc975b1373"
+    },
+    {
+      "path": "Resources/Materials/wood.mat",
+      "size": 85,
+      "sha256": "ec2d49618c5ce154c28477ee5ca8ed74d771e8ff190e2d7d975b7a05a0f2b0ce"
+    },
+    {
+      "path": "Resources/Materials/wood.mat.meta",
+      "size": 70,
+      "sha256": "415ff971516e0383304ef62fc6eca82a238d2b55fbc832acbd6b0e8e7c8f1fb3"
+    },
+    {
+      "path": "Resources/Models/boat.glb",
+      "size": 2488,
+      "sha256": "9cfb17b7a801cc8cb55d9c8f5e9b62fb066cd9a8ce3e66138daa61110501fed7"
+    },
+    {
+      "path": "Resources/Models/boat.glb.meta",
+      "size": 67,
+      "sha256": "f02585bef1320e2e52215f4a117447da54accc92e79ff4318b9127450d8c168d"
+    },
+    {
+      "path": "Resources/Models/crate.glb",
+      "size": 1856,
+      "sha256": "10e138e6cd714daaf3c9c024169d4583a0d5595100d32228921351dd6b081c26"
+    },
+    {
+      "path": "Resources/Models/crate.glb.meta",
+      "size": 67,
+      "sha256": "857b9f51e654aeebcd172d8eb3a0b6861a76fa5348bf868b28c78f2caf24468d"
+    },
+    {
+      "path": "Resources/Models/lantern.glb",
+      "size": 1556,
+      "sha256": "a770ac9d0148ad0018aa23619dfe8da80397a03e62c63f21e5507eccdd7c073a"
+    },
+    {
+      "path": "Resources/Models/lantern.glb.meta",
+      "size": 67,
+      "sha256": "fd0e8c887258d9dd4f9d19655c328758d737e78106331de08cf13d4c93d9dc56"
+    },
+    {
+      "path": "Scripts/bob.lua",
+      "size": 693,
+      "sha256": "6fc09bd9cbdd66d6224e463c88f9b61af6bdb4bc2f39025f6ecaffaff2a0e40a"
+    },
+    {
+      "path": "Scripts/bob.lua.meta",
+      "size": 68,
+      "sha256": "dc9d9329af546655a24394e59b76591674a07c1af22dd1c47f83b29c6f5caa2c"
+    },
+    {
+      "path": "Scripts/harbor.lua",
+      "size": 3769,
+      "sha256": "623fb9d0fbb122c4d025b140a51fe28f1d7260daf224080c50849c5f1fafecc3"
+    },
+    {
+      "path": "Scripts/harbor.lua.meta",
+      "size": 68,
+      "sha256": "08a7554e22fb0a6b27b311f29d41824eca4ac1f9e4e20fb508b27af1740d22bc"
+    },
+    {
+      "path": "Scripts/lighthouse.lua",
+      "size": 3785,
+      "sha256": "204c16526f8cf35ccf07b2d7f3d9f7ad6c0903941d88ea3269de65b1a7574b12"
+    },
+    {
+      "path": "Scripts/lighthouse.lua.meta",
+      "size": 68,
+      "sha256": "8374163f2321b8ddeb43a87cee5c9f92fb76c7917cc87beba3a7720696c3e8d6"
+    },
+    {
+      "path": "Worlds/scenes/harbor.xgcb",
+      "size": 14915,
+      "sha256": "6acd0b14c4579b9475ed588d90466d48722788d9262bb8854812d6c4c31810ad"
+    },
+    {
+      "path": "Worlds/scenes/lighthouse.xgcb",
+      "size": 14538,
+      "sha256": "b47cfceb79ca62b38cb4e997fd2425b8e36892111413c69814a9b0f12665fb77"
+    },
+    {
+      "path": "cook.json",
+      "size": 5375,
+      "sha256": "761bdaac8ef518390da80b856c20eaa5562fd2ab50b8635ecd6815b161244e8c"
+    },
+    {
+      "path": "input.ron",
+      "size": 216,
+      "sha256": "c6135eeb998ffca2633716213597a8994370c273003d8a7b3386e20efdf49639"
+    }
+  ],
+  "aggregate_sha256": "84dad624c882f3209a6a33118125ccdbf320fc0e967c68ee2931acd33742e911",
+  "file_count": 36
+}

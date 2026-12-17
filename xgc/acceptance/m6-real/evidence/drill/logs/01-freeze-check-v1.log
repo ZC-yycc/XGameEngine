@@ -1,5 +1,5 @@
 check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0
 check: OK
-$ xgc/target/debug/xgc.exe check tmp/xgc-m6-real/20261217-2348/drill\source-v1
+$ xgc/target/debug/xgc.exe check tmp/xgc-m6-real/repro-task10-g1b/drill\source-v1
 
 [exit code: 0]

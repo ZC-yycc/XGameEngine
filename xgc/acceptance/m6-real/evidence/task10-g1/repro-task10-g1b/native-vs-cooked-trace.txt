@@ -1,0 +1,1 @@
+native == cooked: byte-identical (895 rows, incl. PCM columns)

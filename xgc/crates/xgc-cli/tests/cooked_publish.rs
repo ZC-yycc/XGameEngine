@@ -403,6 +403,169 @@ fn pack_and_cook_read_the_same_variant_chain_before_publishing() {
     check_transaction_is_clean(&packed);
 }
 
+#[test]
+fn script_audio_reference_is_packed_with_the_world() {
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let cooked = fixture.cooked();
+    fs::create_dir_all(source.join("Resources/Audio")).unwrap();
+    let wav = tone_wav();
+    fs::write(source.join("Resources/Audio/bell.wav"), &wav).unwrap();
+    fs::write(
+        source.join("Scripts/a.lua"),
+        "function update(ctx) play_sound(ctx, \"Resources/Audio/bell.wav\", 0.8, 1.0) end",
+    )
+    .unwrap();
+    save_scene(&fixture.scene(), &["Scripts/a.lua"]);
+
+    let packed = success(fixture.pack(&cooked));
+    assert_eq!(
+        packed.trim_end(),
+        format!(
+            "pack: 3 个文件（含 1 个 XGCB 世界） -> {}",
+            cooked.display()
+        )
+    );
+    assert_eq!(
+        fs::read(cooked.join("Resources/Audio/bell.wav")).unwrap(),
+        wav
+    );
+    assert!(fs::read_to_string(cooked.join("cook.json"))
+        .unwrap()
+        .contains("Resources/Audio/bell.wav"));
+    // run-cooked 的 ScriptedRunner 不做音频混音；这里只确认脚本仍能跑完，音频由 xgc-player 回放验证。
+    let run = cooked_run(&cooked);
+    assert!(run.status.success(), "{run:?}");
+}
+
+#[test]
+fn script_string_scan_only_follows_real_asset_references() {
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let cooked = fixture.cooked();
+    fs::create_dir_all(source.join("Resources/Audio")).unwrap();
+    let wav = tone_wav();
+    for name in ["bell.wav", "comment.wav", "disconnected.wav"] {
+        fs::write(source.join("Resources/Audio").join(name), &wav).unwrap();
+    }
+    fs::write(source.join("Resources/notes.txt"), b"not an asset").unwrap();
+    let script = r#"
+-- play_sound(ctx, "Resources/Audio/comment.wav", 1.0, 1.0)
+--[[ play_sound(ctx, "Resources/Audio/comment.wav", 1.0, 1.0) ]]
+--[==[ play_sound(ctx, "Resources/Audio/comment.wav", 1.0, 1.0) ]==]
+local label = "Harbor -- cast off"
+local note = "Resources/notes.txt"
+function update(ctx)
+  play_sound(ctx, 'Resources/Audio/bell.wav', 0.8, 1.0)
+  play_sound(ctx, "Resources/Audio/missing.wav", 0.8, 1.0)
+  log(ctx, label)
+  log(ctx, note)
+end
+"#;
+    fs::write(source.join("Scripts/a.lua"), script).unwrap();
+    save_scene(&fixture.scene(), &["Scripts/a.lua"]);
+
+    let packed = success(fixture.pack(&cooked));
+    assert_eq!(
+        packed.trim_end(),
+        format!(
+            "pack: 3 个文件（含 1 个 XGCB 世界） -> {}",
+            cooked.display()
+        )
+    );
+    for absent in [
+        "Resources/Audio/comment.wav",
+        "Resources/Audio/disconnected.wav",
+        "Resources/Audio/missing.wav",
+        "Resources/notes.txt",
+    ] {
+        assert!(!cooked.join(absent).exists(), "{absent} 不应进包");
+    }
+    assert!(cooked.join("Resources/Audio/bell.wav").is_file());
+    let run = cooked_run(&cooked);
+    assert!(run.status.success(), "{run:?}");
+}
+
+#[test]
+fn script_string_assets_expand_prefabs_and_transitive_scripts() {
+    const PREFAB: &str = "Prefabs/crate.prefab.json";
+    const PREFAB_META: &str = "Prefabs/crate.prefab.json.meta";
+    const PREFAB_SCRIPT: &str = "Scripts/crate.lua";
+    const PREFAB_AUDIO: &str = "Resources/Audio/beep.wav";
+    const IMAGE: &str = "Resources/Images/panel.png";
+    const MATERIAL: &str = "Resources/Materials/wood.mat";
+
+    let fixture = Fixture::new();
+    let source = fixture.source();
+    let cooked = fixture.cooked();
+    fs::create_dir_all(source.join("Resources/Audio")).unwrap();
+    fs::create_dir_all(source.join("Resources/Images")).unwrap();
+    fs::create_dir_all(source.join("Resources/Materials")).unwrap();
+    fs::create_dir_all(source.join("Prefabs")).unwrap();
+    fs::write(source.join(PREFAB_META), r#"(guid: "aabbccdd")"#).unwrap();
+    let wav = tone_wav();
+    fs::write(source.join(PREFAB_AUDIO), &wav).unwrap();
+    fs::write(
+        source.join(PREFAB_SCRIPT),
+        "function update(ctx) play_sound(ctx, \"Resources/Audio/beep.wav\", 0.6, 1.0) end",
+    )
+    .unwrap();
+    fs::write(source.join(IMAGE), b"existent image bytes").unwrap();
+    fs::write(source.join(MATERIAL), b"(base_color: (0.6, 0.4, 0.2, 1.0))").unwrap();
+    let mut prefab = World::new();
+    prefab.spawn((
+        Script {
+            paths: vec![PREFAB_SCRIPT.into()],
+        },
+        Transform::default(),
+    ));
+    save_prefab(
+        &source.join(PREFAB),
+        &PrefabDefinition::Flat {
+            world: prefab.world_data(),
+        },
+    )
+    .unwrap();
+    fs::write(
+        source.join("Scripts/a.lua"),
+        concat!(
+            "function update(ctx)\n",
+            "  spawn_prefab(ctx, \"Prefabs/crate.prefab.json\")\n",
+            "  ui_set_image(ctx, 1, \"Resources/Images/panel.png\")\n",
+            "  set_material_asset(ctx, 1, \"Resources/Materials/wood.mat\")\n",
+            "end\n",
+        ),
+    )
+    .unwrap();
+    save_scene(&fixture.scene(), &["Scripts/a.lua"]);
+
+    let packed = success(fixture.pack(&cooked));
+    assert_eq!(
+        packed.trim_end(),
+        format!(
+            "pack: 8 个文件（含 1 个 XGCB 世界） -> {}",
+            cooked.display()
+        )
+    );
+    for expected in [
+        PREFAB,
+        PREFAB_META,
+        PREFAB_SCRIPT,
+        PREFAB_AUDIO,
+        IMAGE,
+        MATERIAL,
+        "Scripts/a.lua",
+        "Worlds/scene.xgcb",
+    ] {
+        assert!(cooked.join(expected).is_file(), "{expected} 应进包");
+    }
+    assert_eq!(fs::read(cooked.join(PREFAB_AUDIO)).unwrap(), wav);
+    let manifest = fs::read_to_string(cooked.join("cook.json")).unwrap();
+    assert!(manifest.contains(PREFAB_AUDIO), "{manifest}");
+    assert!(manifest.contains(IMAGE), "{manifest}");
+    assert!(manifest.contains(MATERIAL), "{manifest}");
+}
+
 fn assert_prefab_read_error(output: std::process::Output, file_name: &str) {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let error = String::from_utf8_lossy(&output.stderr);
@@ -414,6 +577,32 @@ fn assert_prefab_read_error(output: std::process::Output, file_name: &str) {
 
 fn first_script(x: u32) -> String {
     format!("function update(ctx) set_pos(ctx, {x}, 0, 0) end")
+}
+
+/// 合法 WAV（48 kHz 单声道 PCM16，0.05 s 正弦）；音频加载不认占位字节。
+fn tone_wav() -> Vec<u8> {
+    let samples: Vec<i16> = (0..2400)
+        .map(|i| ((i as f32 * 2.0 * std::f32::consts::PI * 440.0 / 48000.0).sin() * 12000.0) as i16)
+        .collect();
+    let data_len = (samples.len() * 2) as u32;
+    let mut bytes = Vec::with_capacity(44 + data_len as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data_len).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&48000u32.to_le_bytes());
+    bytes.extend_from_slice(&96000u32.to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data_len.to_le_bytes());
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
 }
 
 fn save_scene(path: &Path, scripts: &[&str]) {

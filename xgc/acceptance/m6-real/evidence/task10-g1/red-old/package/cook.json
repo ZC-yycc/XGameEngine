@@ -1,0 +1,254 @@
+{
+  "version": 3,
+  "content": {
+    "kind": "playable",
+    "next_entity_id": 46,
+    "scene_catalog": {
+      "entry_scene": "Scenes/harbor.ron",
+      "build_order": [
+        "Scenes/harbor.ron",
+        "Scenes/lighthouse.ron"
+      ],
+      "files": [
+        {
+          "scene": "Scenes/harbor.ron",
+          "world": "Worlds/scenes/harbor.xgcb"
+        },
+        {
+          "scene": "Scenes/lighthouse.ron",
+          "world": "Worlds/scenes/lighthouse.xgcb"
+        }
+      ]
+    }
+  },
+  "files": [
+    {
+      "path": "Prefabs/Crate.prefab.json",
+      "size": 10497,
+      "hash": "45974caf2530888a"
+    },
+    {
+      "path": "Prefabs/Crate.prefab.json.meta",
+      "size": 68,
+      "hash": "287b90b808ad481e"
+    },
+    {
+      "path": "Resources/Materials/buoy.mat",
+      "size": 84,
+      "hash": "eb95a81912cc767a"
+    },
+    {
+      "path": "Resources/Materials/buoy.mat.meta",
+      "size": 70,
+      "hash": "59f0efdfebde3bfa"
+    },
+    {
+      "path": "Resources/Materials/crate.mat",
+      "size": 83,
+      "hash": "ebfa51f4952c7420"
+    },
+    {
+      "path": "Resources/Materials/crate.mat.meta",
+      "size": 70,
+      "hash": "80f2d48467cbaff2"
+    },
+    {
+      "path": "Resources/Materials/hull.mat",
+      "size": 84,
+      "hash": "7bf23e1289d54af0"
+    },
+    {
+      "path": "Resources/Materials/hull.mat.meta",
+      "size": 70,
+      "hash": "0b9ec51b14382eae"
+    },
+    {
+      "path": "Resources/Materials/lamp.mat",
+      "size": 84,
+      "hash": "df69d0941ee0b4a6"
+    },
+    {
+      "path": "Resources/Materials/lamp.mat.meta",
+      "size": 70,
+      "hash": "96f6b093ba306075"
+    },
+    {
+      "path": "Resources/Materials/lantern.mat",
+      "size": 83,
+      "hash": "26b3a12fc7c55571"
+    },
+    {
+      "path": "Resources/Materials/lantern.mat.meta",
+      "size": 70,
+      "hash": "306a3ed9e42421a8"
+    },
+    {
+      "path": "Resources/Materials/sail.mat",
+      "size": 83,
+      "hash": "3758cbb4daf79dd9"
+    },
+    {
+      "path": "Resources/Materials/sail.mat.meta",
+      "size": 70,
+      "hash": "82043f8c65bf6a28"
+    },
+    {
+      "path": "Resources/Materials/stone.mat",
+      "size": 85,
+      "hash": "207d03dab3832557"
+    },
+    {
+      "path": "Resources/Materials/stone.mat.meta",
+      "size": 70,
+      "hash": "a0bbb1a636bf6f50"
+    },
+    {
+      "path": "Resources/Materials/water.mat",
+      "size": 84,
+      "hash": "ee5a61b5c76280b4"
+    },
+    {
+      "path": "Resources/Materials/water.mat.meta",
+      "size": 70,
+      "hash": "0359a164b130328b"
+    },
+    {
+      "path": "Resources/Materials/wood.mat",
+      "size": 85,
+      "hash": "7bc3062efd069741"
+    },
+    {
+      "path": "Resources/Materials/wood.mat.meta",
+      "size": 70,
+      "hash": "296f3b36056f7018"
+    },
+    {
+      "path": "Resources/Models/boat.glb",
+      "size": 2488,
+      "hash": "85180d9d4a89189d"
+    },
+    {
+      "path": "Resources/Models/boat.glb.meta",
+      "size": 67,
+      "hash": "369b9ee248cecb27"
+    },
+    {
+      "path": "Resources/Models/crate.glb",
+      "size": 1856,
+      "hash": "6bc8b3400ba22766"
+    },
+    {
+      "path": "Resources/Models/crate.glb.meta",
+      "size": 67,
+      "hash": "9dc364b657a73564"
+    },
+    {
+      "path": "Resources/Models/lantern.glb",
+      "size": 1556,
+      "hash": "6b6fc23a22b92924"
+    },
+    {
+      "path": "Resources/Models/lantern.glb.meta",
+      "size": 67,
+      "hash": "040e0ed7c7f0f36e"
+    },
+    {
+      "path": "Scripts/bob.lua",
+      "size": 693,
+      "hash": "6e88b08cdcf77a71"
+    },
+    {
+      "path": "Scripts/bob.lua.meta",
+      "size": 68,
+      "hash": "361685cc701e3271"
+    },
+    {
+      "path": "Scripts/harbor.lua",
+      "size": 3769,
+      "hash": "393462add0d5d24a"
+    },
+    {
+      "path": "Scripts/harbor.lua.meta",
+      "size": 68,
+      "hash": "9da9ad401bb1c63b"
+    },
+    {
+      "path": "Scripts/lighthouse.lua",
+      "size": 3785,
+      "hash": "badeb55a72ba7ca0"
+    },
+    {
+      "path": "Scripts/lighthouse.lua.meta",
+      "size": 68,
+      "hash": "5c88b50022641fb5"
+    },
+    {
+      "path": "Worlds/scenes/harbor.xgcb",
+      "size": 14915,
+      "hash": "d814cacd77786f96"
+    },
+    {
+      "path": "Worlds/scenes/lighthouse.xgcb",
+      "size": 14538,
+      "hash": "19d2f27f00eef9c6"
+    },
+    {
+      "path": "input.ron",
+      "size": 216,
+      "hash": "0e3f75f87e177a30"
+    }
+  ],
+  "runtime": {
+    "search_paths": [],
+    "input": "input.ron",
+    "render": {
+      "exposure": 1.0,
+      "tone_map": "Aces",
+      "lod_bias": 1.0,
+      "sky": {
+        "enabled": true,
+        "intensity": 1.0,
+        "zenith": [
+          0.1,
+          0.2,
+          0.42
+        ],
+        "horizon": [
+          0.95,
+          0.62,
+          0.38
+        ],
+        "ground": [
+          0.12,
+          0.13,
+          0.15
+        ],
+        "sun_size": 2.0,
+        "sun_intensity": 1.2
+      },
+      "bloom": {
+        "intensity": 0.0,
+        "threshold": 1.0,
+        "knee": 0.6
+      },
+      "fxaa": {
+        "enabled": false
+      },
+      "shadow": {
+        "softness": 0.0,
+        "cascade_blend": 0.0
+      },
+      "taa": {
+        "enabled": false,
+        "history_weight": 0.9
+      },
+      "ssao": {
+        "enabled": false,
+        "strength": 1.0,
+        "radius": 0.5,
+        "bias": 0.025
+      }
+    }
+  },
+  "signature": "4c3440d43f3019fa"
+}

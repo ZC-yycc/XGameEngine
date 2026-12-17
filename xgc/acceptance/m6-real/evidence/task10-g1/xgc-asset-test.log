@@ -1,0 +1,54 @@
+    Blocking waiting for file lock on build directory
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling syn v3.0.9
+   Compiling serde_derive v1.0.229
+   Compiling serde v1.0.229
+   Compiling ron v0.8.1
+   Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 59.70s
+     Running unittests src\lib.rs (target\debug\deps\xgc_asset-0ce4a0acfcaacf7a.exe)
+
+running 1 test
+test cook::tests::lua_string_literals_skip_comments_and_keep_real_strings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\catalog.rs (target\debug\deps\catalog-fdea9755d4770b94.exe)
+
+running 2 tests
+test scans_real_project_when_available ... ok
+test scans_meta_and_resolves_guid ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\cook.rs (target\debug\deps\cook-7c13ea8a59f73f7e.exe)
+
+running 8 tests
+test cooked_signature_covers_the_collision_layers ... ok
+test both_reserved_names_are_checked_before_recovery ... ok
+test cooks_only_referenced_assets_and_sidecars ... ok
+test asset_packages_reuse_no_change_and_rebuild_after_source_removal ... ok
+test recovers_only_a_valid_owned_previous_and_protects_every_input ... ok
+test cooks_referenced_sources_and_stale_files ... ok
+test invalid_or_incomplete_world_sets_never_replace_the_package ... ok
+test playable_catalog_and_worlds_are_signed_and_verified ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\read_path.rs (target\debug\deps\read_path-281cec8d238ce5b7.exe)
+
+running 3 tests
+test rejects_unsafe_logical_paths_before_probing ... ok
+test guid_reads_only_the_registered_file ... ok
+test direct_file_then_configured_search_roots ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests xgc_asset
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

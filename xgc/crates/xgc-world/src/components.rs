@@ -369,7 +369,7 @@ impl Component for GlobalTransform {
     }
 }
 
-fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+pub(crate) fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     let [ax, ay, az, aw] = a;
     let [bx, by, bz, bw] = b;
     [
@@ -399,7 +399,7 @@ pub(crate) fn quat_rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-fn normalize_quat(q: [f32; 4]) -> [f32; 4] {
+pub(crate) fn normalize_quat(q: [f32; 4]) -> [f32; 4] {
     let length = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     if length <= f32::EPSILON {
         [0.0, 0.0, 0.0, 1.0]

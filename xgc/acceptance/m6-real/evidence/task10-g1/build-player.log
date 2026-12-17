@@ -1,0 +1,19 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+warning: struct `DummyStorage` is never constructed
+   --> vendor\eframe\src\epi.rs:818:19
+    |
+818 | pub(crate) struct DummyStorage {}
+    |                   ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `eframe` (lib) generated 1 warning
+   Compiling xgc-player v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-player)
+error: failed to remove file `E:\GitHubClone\XGameEngine\xgc\target\debug\xgc-player.exe`
+
+Caused by:
+  拒绝访问。 (os error 5)

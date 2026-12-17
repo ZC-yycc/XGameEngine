@@ -1,0 +1,45 @@
+    Blocking waiting for file lock on build directory
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+warning: unused variable: `vec3`
+   --> crates\xgc-agent\src\schemas.rs:275:9
+    |
+275 |     let vec3 = json!({
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_vec3`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `quat`
+   --> crates\xgc-agent\src\schemas.rs:279:9
+    |
+279 |     let quat = json!({
+    |         ^^^^ help: if this is intentional, prefix it with an underscore: `_quat`
+
+warning: `xgc-agent` (lib) generated 2 warnings (run `cargo fix --lib -p xgc-agent` to apply 2 suggestions)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 57.25s
+     Running tests\cooked_publish.rs (target\debug\deps\cooked_publish-b2372033bc2864f2.exe)
+
+running 10 tests
+test script_string_assets_expand_prefabs_and_transitive_scripts ... ok
+test an_unreadable_prefab_leaves_previous_cooked_assets_unchanged ... ok
+test script_audio_reference_is_packed_with_the_world ... ok
+test script_string_scan_only_follows_real_asset_references ... ok
+test a_failed_repack_keeps_the_previous_package_runnable ... ok
+test a_failed_transitive_prefab_read_keeps_the_previous_package ... ok
+test repeats_publish_and_serializes_concurrent_releases ... ok
+test pack_and_cook_read_the_same_variant_chain_before_publishing ... ok
+test refuses_to_replace_source_or_unowned_content ... ok
+test recovers_reserved_boundaries_before_a_failed_new_pack ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+

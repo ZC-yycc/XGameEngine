@@ -1,0 +1,22 @@
+﻿{
+    "exe":  "xgc/target/debug/xgc-editor.exe",
+    "project":  "xgc/acceptance/real-project/LanternHarbor-xgc",
+    "pid":  29124,
+    "started":  "2026-12-18T02:24:28.9813558+08:00",
+    "window_found":  true,
+    "window_title":  "XGC Editor",
+    "window_rect":  {
+                        "left":  600,
+                        "width":  1296,
+                        "top":  120,
+                        "height":  759
+                    },
+    "exited_early":  false,
+    "exit_code":  null,
+    "waited_seconds":  9,
+    "captures":  [
+                     "tmp\\xgc-m6-g2\\run-20261218-0224d\\editor-window.png",
+                     "tmp\\xgc-m6-g2\\run-20261218-0224d\\editor-screen.png"
+                 ],
+    "ended":  "2026-12-18T02:24:39.7334229+08:00"
+}

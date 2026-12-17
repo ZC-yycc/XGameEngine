@@ -1,0 +1,4 @@
+pack: 35 个文件（含 2 个 XGCB 世界） -> tmp/xgc-m6-real/20261217-2348/drill\release\package
+$ xgc/target/debug/xgc.exe pack tmp/xgc-m6-real/20261217-2348/drill\source-v1 tmp/xgc-m6-real/20261217-2348/drill\release\package
+
+[exit code: 0]

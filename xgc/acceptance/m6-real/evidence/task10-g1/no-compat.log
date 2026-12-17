@@ -1,0 +1,22 @@
+check-no-compat: scanning 770 files under E:\GitHubClone\XGameEngine
+baseline: tools\no-compat-baseline.txt
+
+v2-suffix             460 hits   379 lines    18 files
+      86  crates\xgame-editor\src\state.rs
+      82  crates\xgame-core\tests\component_v2_codec.rs
+      54  crates\xgame-core\src\project.rs
+      43  crates\xgame-core\src\scene_v2.rs
+      38  crates\xgame-core\src\schema.rs
+compat-naming           0 hits     0 lines     0 files
+deprecated-attr         0 hits     0 lines     0 files
+serde-alias             0 hits     0 lines     0 files
+dead-code-allow        11 hits    11 lines     3 files
+       9  crates\xgame-editor\src\state.rs
+       1  crates\xgame\tests\inspect_derive.rs
+       1  crates\xgame-game\src\main.rs
+compat-module           0 hits     0 lines     0 files
+migration-todo          0 hits     0 lines     0 files
+
+check-no-compat: total 471 hits in 7 patterns
+check-no-compat: no new debt; existing debt is within baseline.
+Lower tools/no-compat-baseline.txt when you remove remnants.

@@ -268,7 +268,62 @@ pub(super) fn plan() -> Json {
             command("Replace", data())
         ]}
     });
-    let mut schema = required_param("commands", commands);
+    // 变换意图：与 commands 共用同一份计划/事务模型；父链与子树全局变换重算由
+    // `xgc_world::plan_transform` 统一实现，编辑器视口 / Inspector 走同一函数。
+    // 欧拉角用 `xgc_script` 的唯一 YXZ 换算，协议层不另立一套顺序。
+    let max = f64::from(f32::MAX);
+    let transform = json!({
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "properties": {
+            "entity": id_param("要变换的实体持久 ID。"),
+            "position": {
+                "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "世界空间目标位置；有父链时按当前父全局变换反解成局部位置。与 local_position 互斥。"
+            },
+            "local_position": {
+                "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "局部空间目标位置（Inspector 数值框语义）。与 position 互斥。"
+            },
+            "rotation": {
+                "type": ["array", "null"], "minItems": 4, "maxItems": 4,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "局部四元数 [x, y, z, w]。与 euler_degrees、rotate 互斥。"
+            },
+            "euler_degrees": {
+                "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "局部欧拉角（度，YXZ 顺序，与脚本同一换算）。与 rotation、rotate 互斥。"
+            },
+            "rotate": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "properties": {
+                    "axis": {
+                        "type": "array", "minItems": 3, "maxItems": 3,
+                        "items": {"type": "number", "minimum": -max, "maximum": max},
+                        "description": "世界坐标轴；零向量表示不旋转。"
+                    },
+                    "degrees": {"type": "number", "minimum": -max, "maximum": max}
+                },
+                "required": ["axis", "degrees"],
+                "description": "绕世界轴的旋转增量（度），等价于编辑器的 rotate_entity。与 rotation、euler_degrees 互斥。"
+            },
+            "scale": {
+                "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                "items": {"type": "number", "minimum": -max, "maximum": max},
+                "description": "局部缩放。"
+            }
+        },
+        "required": ["entity"],
+        "description": "单实体变换意图，与 commands 互斥（使用 transform 时 commands 必须为空数组）。计划会把目标实体的局部变换、父链上过期的全局变换和子树的全局变换一并编译为 set_field；与编辑器视口 Gizmo / Inspector 共用同一实现。"
+    });
+    let mut schema = object(
+        json!({"commands": commands, "transform": transform}),
+        &["commands"],
+    );
     schema["$defs"] = entity_defs();
     schema
 }

@@ -9,7 +9,9 @@ use serde::Deserialize;
 use xgc_base::path::{is_prefab_path, normalize_project_relative};
 use xgc_base::scene_catalog::SceneFile;
 
-use crate::{catalog_from_metas, find_files_in, is_meta_path, AssetCatalog};
+use crate::{
+    catalog_from_metas, find_files_in, is_meta_path, resolve_read_path, AssetCatalog, SearchPaths,
+};
 
 use self::manifest::{
     file_entry, fnv_hex, validate_asset_path, validate_paths, write_manifest, MANIFEST,
@@ -48,8 +50,15 @@ pub fn cook_project_with_runtime(
     runtime: CookRuntime,
     keep: Option<&BTreeSet<String>>,
 ) -> Result<CookManifest, String> {
-    cook_project_with_selection(root, out, runtime, |_, sources| {
-        dependency_closure(sources, DependencyRoots::Assets(keep), |_| Ok(None))
+    let search = SearchPaths::new(&runtime.search_paths);
+    cook_project_with_selection(root, out, runtime, |root, sources| {
+        dependency_closure(
+            root,
+            sources,
+            DependencyRoots::Assets(keep),
+            &search,
+            |_| Ok(None),
+        )
     })
 }
 
@@ -66,11 +75,16 @@ pub fn cook_project_with_prefab_dependencies(
     runtime: CookRuntime,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
 ) -> Result<CookManifest, String> {
-    cook_project_with_selection(root, out, runtime, |source, sources| {
+    let search = SearchPaths::new(&runtime.search_paths);
+    cook_project_with_selection(root, out, runtime, |root, sources| {
         let catalog = source_catalog(sources);
-        dependency_closure(sources, DependencyRoots::Assets(None), |path| {
-            read_prefab(source, &catalog, path).map(Some)
-        })
+        dependency_closure(
+            root,
+            sources,
+            DependencyRoots::Assets(None),
+            &search,
+            |path| read_prefab(root, &catalog, path).map(Some),
+        )
     })
 }
 
@@ -132,12 +146,17 @@ pub fn pack_project(
     if !source_root.is_dir() {
         return Err(format!("项目根不是目录：{}", source_root.display()));
     }
+    let search = SearchPaths::new(&runtime.search_paths);
     let files = select_sources(source_root, &target.output, &runtime, |sources| {
         let catalog = source_catalog(sources);
         let keep = world_dependencies(source_root, &catalog)?;
-        dependency_closure(sources, DependencyRoots::Required(&keep), |path| {
-            read_prefab(source_root, &catalog, path).map(Some)
-        })
+        dependency_closure(
+            source_root,
+            sources,
+            DependencyRoots::Required(&keep),
+            &search,
+            |path| read_prefab(source_root, &catalog, path).map(Some),
+        )
     })?;
     validate_paths(
         files
@@ -341,8 +360,10 @@ enum DependencyRoots<'a> {
 }
 
 fn dependency_closure(
+    root: &Path,
     sources: &BTreeMap<String, PathBuf>,
     roots: DependencyRoots<'_>,
+    search: &SearchPaths,
     mut read_prefab: impl FnMut(&Path) -> Result<Option<PrefabDependencies>, String>,
 ) -> Result<SelectedSources, String> {
     let (mut pending, required): (Vec<String>, _) = match roots {
@@ -384,6 +405,17 @@ fn dependency_closure(
                 );
                 prefab.bytes
             })
+        } else if is_script_path(source) {
+            // 运行时脚本可以按字符串路径加载音频 / 材质 / UI 图片 / 预制体；
+            // 这些引用不在组件字段里，只能读出脚本字面量再按同一读取入口校验。
+            let dependencies =
+                script_asset_dependencies(root, &path, source, sources, search, required)?;
+            pending.extend(
+                dependencies
+                    .into_iter()
+                    .filter(|path| required || is_source_asset(path)),
+            );
+            None
         } else if source
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("gltf"))
@@ -458,4 +490,200 @@ fn external_path(model: &str, uri: &str) -> Option<String> {
         }
     }
     Some(parts.join("/"))
+}
+
+/// 脚本字符串能加载的资产扩展名。这里只列运行时真的会按字符串路径读盘的类型，
+/// 不认函数名：`ui_set_image`、`set_material_asset`、`spawn_prefab` 与音频走同一条规则。
+const SCRIPT_ASSET_EXTENSIONS: &[&str] = &["wav", "mat", "png", "ppm"];
+
+fn is_script_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("lua"))
+}
+
+fn is_script_asset_reference(relative: &str) -> bool {
+    is_prefab_path(Path::new(relative))
+        || Path::new(relative)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                SCRIPT_ASSET_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str())
+            })
+}
+
+/// 音频读取走 `AssetPaths::resolve`（带 `search_paths` 兜底）；材质、UI 图片与预制体
+/// 走直达路径，与运行时各自入口的查找顺序一致。
+fn script_reference_uses_search_paths(relative: &str) -> bool {
+    Path::new(relative)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("wav"))
+}
+
+/// 收集一个脚本里按字符串引用的真实项目资产；缺失或非项目相对路径留给运行时按原语义报错。
+fn script_asset_dependencies(
+    root: &Path,
+    script: &str,
+    source: &Path,
+    sources: &BTreeMap<String, PathBuf>,
+    search: &SearchPaths,
+    required: bool,
+) -> Result<Vec<String>, String> {
+    let text = match fs::read_to_string(source) {
+        Ok(text) => text,
+        Err(err) if required => return Err(format!("读取 {script} 失败：{err}")),
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut paths = Vec::new();
+    for literal in lua_string_literals(&text) {
+        let reference = literal.trim();
+        // 只收项目相对路径：`guid://` 需要资产目录才能定位，脚本里也看不出它是不是资产引用。
+        let Ok(relative) = normalize_project_relative(reference) else {
+            continue;
+        };
+        if !is_script_asset_reference(&relative) {
+            continue;
+        }
+        let direct = SearchPaths::default();
+        let search = if script_reference_uses_search_paths(&relative) {
+            search
+        } else {
+            &direct
+        };
+        let Ok(resolved) = resolve_read_path(root, &relative, search, None) else {
+            continue;
+        };
+        let Some(relative) = project_relative(root, &resolved) else {
+            continue;
+        };
+        // 只收本次组包能复制到的真实源文件；缺失的引用留给运行时在读取入口按原语义报错。
+        if sources.contains_key(&relative) && !paths.contains(&relative) {
+            paths.push(relative);
+        }
+    }
+    Ok(paths)
+}
+
+fn project_relative(root: &Path, path: &Path) -> Option<String> {
+    let relative = path.strip_prefix(root).ok()?.to_str()?;
+    normalize_project_relative(relative).ok()
+}
+
+/// 提取 Lua 源码里的字符串字面量（短字符串与长括号字符串），跳过注释。
+///
+/// 只做词法扫描、不执行脚本：`--` 行注释、`--[=*[ … ]=*]` 长注释、单/双引号字符串
+/// （含反斜杠转义）与 `[[…]]` 长字符串。注释里的路径不会被当成引用。
+fn lua_string_literals(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut literals = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'-' if bytes.get(i + 1) == Some(&b'-') => {
+                i += 2;
+                if let Some((level, content_start)) = long_bracket_open(bytes, i) {
+                    let mut skipped = Vec::new();
+                    i = read_long_bracket(bytes, content_start, level, &mut skipped);
+                } else {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+            }
+            b'"' | b'\'' => {
+                let quote = bytes[i];
+                i += 1;
+                let mut literal = Vec::new();
+                while i < bytes.len() && bytes[i] != quote {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                        if i < bytes.len() {
+                            literal.push(bytes[i]);
+                            i += 1;
+                        }
+                    } else {
+                        literal.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+                i = (i + 1).min(bytes.len());
+                literals.push(String::from_utf8_lossy(&literal).into_owned());
+            }
+            b'[' => match long_bracket_open(bytes, i) {
+                Some((level, content_start)) => {
+                    let mut literal = Vec::new();
+                    i = read_long_bracket(bytes, content_start, level, &mut literal);
+                    literals.push(String::from_utf8_lossy(&literal).into_owned());
+                }
+                None => i += 1,
+            },
+            _ => i += 1,
+        }
+    }
+    literals
+}
+
+/// 若 `bytes[i..]` 是 Lua 长括号开头 `[=*[`，返回（等号个数, 内容起点）。
+fn long_bracket_open(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if bytes.get(i) != Some(&b'[') {
+        return None;
+    }
+    let mut j = i + 1;
+    while bytes.get(j) == Some(&b'=') {
+        j += 1;
+    }
+    (bytes.get(j) == Some(&b'[')).then_some((j - i - 1, j + 1))
+}
+
+/// 从长括号内容起点读到 `]=*]` 之后；未闭合则读到文件尾。
+fn read_long_bracket(bytes: &[u8], from: usize, level: usize, literal: &mut Vec<u8>) -> usize {
+    let mut i = from;
+    while i < bytes.len() {
+        if bytes[i] == b']' {
+            let mut j = i + 1;
+            let mut equals = 0;
+            while equals < level && bytes.get(j) == Some(&b'=') {
+                equals += 1;
+                j += 1;
+            }
+            if equals == level && bytes.get(j) == Some(&b']') {
+                return j + 1;
+            }
+        }
+        literal.push(bytes[i]);
+        i += 1;
+    }
+    bytes.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lua_string_literals;
+
+    #[test]
+    fn lua_string_literals_skip_comments_and_keep_real_strings() {
+        let source = r#"
+-- "Resources/Audio/comment.wav"
+--[[ "Resources/Audio/long-comment.wav" ]]
+--[==[ "Resources/Audio/level-two-comment.wav" ]==]
+local a = "Resources/Audio/bell.wav"
+local b = 'Resources/Audio/tide.wav'
+local c = "escaped \" quote and \\ backslash"
+local d = [[Resources/Audio/long.wav]]
+local e = [==[Resources/Materials/long.mat]==]
+local f = "Harbor -- cast off"
+function update(ctx) play_sound(ctx, "Resources/Audio/missing.wav", 1, 1) end
+"#;
+        assert_eq!(
+            lua_string_literals(source),
+            vec![
+                "Resources/Audio/bell.wav",
+                "Resources/Audio/tide.wav",
+                "escaped \" quote and \\ backslash",
+                "Resources/Audio/long.wav",
+                "Resources/Materials/long.mat",
+                "Harbor -- cast off",
+                "Resources/Audio/missing.wav",
+            ]
+        );
+    }
 }

@@ -1,0 +1,15 @@
+[lua] Harbor: voyage started
+[lua] Harbor: collected lantern 1/3
+audio: 读取 Resources/Audio/bell.wav 失败：文件不存在：Resources/Audio/bell.wav
+[lua] Harbor: collected lantern 2/3
+[lua] Harbor: collected lantern 3/3
+[lua] Harbor: cast off to the lighthouse
+audio: 读取 Resources/Audio/tide.wav 失败：文件不存在：Resources/Audio/tide.wav
+[lua] Lighthouse: arrived at the point
+[lua] Lighthouse: collected lantern 1/2
+[lua] Lighthouse: collected lantern 2/2
+[lua] Lighthouse: beacon lit! voyage complete
+xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12
+$ xgc/target/debug/xgc-player.exe tmp/xgc-m6-real/20261217-2348/drill\release\package 895 --replay xgc/acceptance/real-project/inputs\voyage-895.input tmp/xgc-m6-real/20261217-2348/drill\replays\v1
+
+[exit code: 0]

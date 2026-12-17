@@ -42,6 +42,14 @@ const INSTANCED_WGSL: &str = concat!(
     include_str!("instanced.wgsl")
 );
 
+/// 实例槽缓冲的分配容量（字节）：按 2 的幂给后续帧留增长余量，至少容纳一个实例（96 B）。
+///
+/// 分配大小与复用记账必须是同一个值；否则实例数在幂次余量内增长（例如 13→16 个实例，
+/// 1248 B → 1536 B，而记账容量 2048 B）时会被误判为可复用并越界写入。
+fn instance_buffer_capacity(need: u64) -> u64 {
+    need.next_power_of_two().max(96)
+}
+
 impl GpuContext {
     pub fn create_instanced_pipeline(
         &self,
@@ -350,12 +358,22 @@ impl RenderCache {
                     .get(slot)
                     .is_some_and(|(_, _, capacity)| *capacity >= need);
                 if reusable {
-                    let (buffer, _, _) = &pipeline.instance_slots[slot];
+                    let (buffer, _, capacity) = &pipeline.instance_slots[slot];
+                    // 容量记账必须与缓冲实际大小一致：旧实现按 `need` 建缓冲却按 2 的幂记容量，
+                    // 同槽位实例数在 13→16 这类幂次余量内增长时 `write_buffer` 直接越界。
+                    debug_assert!(
+                        buffer.size() == *capacity && *capacity >= need,
+                        "实例槽缓冲大小 {size} 与记账容量 {capacity} 不一致（本次写入 {need} B）",
+                        size = buffer.size()
+                    );
                     context.queue().write_buffer(buffer, 0, &pipeline.scratch);
                 } else {
+                    // 缓冲一次按 2 的幂分配（至少 1 个实例），之后同槽位只写不重建；
+                    // 复用判据的 `capacity` 必须就是缓冲的真实字节数，不能是“预计以后会分配”的值。
+                    let capacity = instance_buffer_capacity(need);
                     let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
                         label: Some("xgc-instanced-models-buffer"),
-                        size: need,
+                        size: capacity,
                         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     });
@@ -370,7 +388,7 @@ impl RenderCache {
                                 resource: buffer.as_entire_binding(),
                             }],
                         });
-                    let entry = (buffer, bind, need.next_power_of_two().max(96));
+                    let entry = (buffer, bind, capacity);
                     if slot < pipeline.instance_slots.len() {
                         pipeline.instance_slots[slot] = entry;
                     } else {
@@ -437,5 +455,27 @@ impl RenderCache {
             context.queue().submit(Some(encoder.finish()));
         }
         Ok(prepared.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::instance_buffer_capacity;
+
+    #[test]
+    fn instance_buffer_capacity_covers_power_of_two_growth() {
+        // 13→16 实例（1248→1536 B）必须落在同一个 2048 B 槽位缓冲里；缓冲按容量分配，
+        // 容量按同一函数记账，复用判据才与实际写入范围一致。
+        assert_eq!(instance_buffer_capacity(0), 96);
+        assert_eq!(instance_buffer_capacity(1), 96);
+        assert_eq!(instance_buffer_capacity(96), 128);
+        assert_eq!(instance_buffer_capacity(97), 128);
+        assert_eq!(instance_buffer_capacity(1248), 2048);
+        assert_eq!(instance_buffer_capacity(1536), 2048);
+        assert_eq!(instance_buffer_capacity(2048), 2048);
+        assert_eq!(instance_buffer_capacity(2049), 4096);
+        for need in [96, 1248, 1536, 1920, 2048, 2049, 3072, 4800] {
+            assert!(instance_buffer_capacity(need) >= need);
+        }
     }
 }

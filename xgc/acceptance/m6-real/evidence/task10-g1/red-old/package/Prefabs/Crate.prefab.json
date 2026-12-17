@@ -1,0 +1,424 @@
+{
+  "format_version": 8,
+  "kind": "prefab",
+  "payload": {
+    "form": "flat",
+    "world": {
+      "revision": 0,
+      "next_id": 46,
+      "entities": [
+        {
+          "id": "44",
+          "revision": 0,
+          "components": [
+            {
+              "component": 257,
+              "fields": [
+                [
+                  "position",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  }
+                ],
+                [
+                  "rotation",
+                  {
+                    "kind": "quat",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "scale",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 259,
+              "fields": [
+                [
+                  "value",
+                  {
+                    "kind": "string",
+                    "value": "Crate"
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 261,
+              "fields": [
+                [
+                  "position",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ]
+                  }
+                ],
+                [
+                  "rotation",
+                  {
+                    "kind": "quat",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "scale",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 513,
+              "fields": [
+                [
+                  "model",
+                  {
+                    "kind": "string",
+                    "value": "guid://539021c912a2339a2c2772786638f098"
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 514,
+              "fields": [
+                [
+                  "base_color",
+                  {
+                    "kind": "vec4",
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "metallic",
+                  {
+                    "kind": "f64",
+                    "value": 0.0
+                  }
+                ],
+                [
+                  "metallic_override",
+                  {
+                    "kind": "bool",
+                    "value": false
+                  }
+                ],
+                [
+                  "roughness",
+                  {
+                    "kind": "f64",
+                    "value": 0.5
+                  }
+                ],
+                [
+                  "roughness_override",
+                  {
+                    "kind": "bool",
+                    "value": false
+                  }
+                ],
+                [
+                  "asset",
+                  {
+                    "kind": "string",
+                    "value": "guid://28611bcc64d2a90e5ccd888988f2a97f"
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 1025,
+              "fields": [
+                [
+                  "kind",
+                  {
+                    "kind": "string",
+                    "value": "static"
+                  }
+                ],
+                [
+                  "shape",
+                  {
+                    "kind": "string",
+                    "value": "cuboid"
+                  }
+                ],
+                [
+                  "half_extents",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.4000000059604645,
+                      0.4000000059604645,
+                      0.4000000059604645
+                    ]
+                  }
+                ],
+                [
+                  "radius",
+                  {
+                    "kind": "f64",
+                    "value": 0.5
+                  }
+                ],
+                [
+                  "half_height",
+                  {
+                    "kind": "f64",
+                    "value": 0.5
+                  }
+                ],
+                [
+                  "friction",
+                  {
+                    "kind": "f64",
+                    "value": 0.699999988079071
+                  }
+                ],
+                [
+                  "restitution",
+                  {
+                    "kind": "f64",
+                    "value": 0.0
+                  }
+                ],
+                [
+                  "mass",
+                  {
+                    "kind": "f64",
+                    "value": 0.0
+                  }
+                ],
+                [
+                  "gravity_scale",
+                  {
+                    "kind": "f64",
+                    "value": 1.0
+                  }
+                ],
+                [
+                  "is_sensor",
+                  {
+                    "kind": "bool",
+                    "value": false
+                  }
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "id": "45",
+          "revision": 0,
+          "components": [
+            {
+              "component": 257,
+              "fields": [
+                [
+                  "position",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.0,
+                      0.4399999976158142,
+                      0.0
+                    ]
+                  }
+                ],
+                [
+                  "rotation",
+                  {
+                    "kind": "quat",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "scale",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.8600000143051147,
+                      0.11999999731779099,
+                      0.8600000143051147
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 259,
+              "fields": [
+                [
+                  "value",
+                  {
+                    "kind": "string",
+                    "value": "CrateLid"
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 261,
+              "fields": [
+                [
+                  "position",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.0,
+                      0.4399999976158142,
+                      0.0
+                    ]
+                  }
+                ],
+                [
+                  "rotation",
+                  {
+                    "kind": "quat",
+                    "value": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "scale",
+                  {
+                    "kind": "vec3",
+                    "value": [
+                      0.8600000143051147,
+                      0.11999999731779099,
+                      0.8600000143051147
+                    ]
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 260,
+              "fields": [
+                [
+                  "entity",
+                  {
+                    "kind": "entity",
+                    "value": 44
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 513,
+              "fields": [
+                [
+                  "model",
+                  {
+                    "kind": "string",
+                    "value": "builtin://cube"
+                  }
+                ]
+              ]
+            },
+            {
+              "component": 514,
+              "fields": [
+                [
+                  "base_color",
+                  {
+                    "kind": "vec4",
+                    "value": [
+                      1.0,
+                      1.0,
+                      1.0,
+                      1.0
+                    ]
+                  }
+                ],
+                [
+                  "metallic",
+                  {
+                    "kind": "f64",
+                    "value": 0.0
+                  }
+                ],
+                [
+                  "metallic_override",
+                  {
+                    "kind": "bool",
+                    "value": false
+                  }
+                ],
+                [
+                  "roughness",
+                  {
+                    "kind": "f64",
+                    "value": 0.5
+                  }
+                ],
+                [
+                  "roughness_override",
+                  {
+                    "kind": "bool",
+                    "value": false
+                  }
+                ],
+                [
+                  "asset",
+                  {
+                    "kind": "string",
+                    "value": "guid://8f8835cc770fa67e90298f38508624ab"
+                  }
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

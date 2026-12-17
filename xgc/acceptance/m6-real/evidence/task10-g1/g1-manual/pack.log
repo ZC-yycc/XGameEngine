@@ -1,0 +1,2 @@
+$ /e/GitHubClone/XGameEngine/xgc/target/debug/xgc.exe pack tmp/xgc-m6-real/task10/g1/project tmp/xgc-m6-real/task10/g1/package
+pack: 39 个文件（含 2 个 XGCB 世界） -> tmp/xgc-m6-real/task10/g1/package

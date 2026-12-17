@@ -264,7 +264,7 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- check
 ```
 
-- **不要引用固定的“通过测试数”**：`xgc/README.md` 的“626 passed / 1 ignored”、`STATUS.md` 的流水、`CUTOVER.md` 不同轮次的 948/1,090/1,132/1,148/1,155 都是各自时间点的数字，互相不一致。文档基准时刻的最新记录是 `CUTOVER.md` 的 228 个测试目标 / 1,155 通过 / 30 默认忽略（morph 切片），实际以最新一次实跑日志为准。
+- **不要引用固定的“通过测试数”**：`xgc/README.md` 的“626 passed / 1 ignored”、`STATUS.md` 的流水、`CUTOVER.md` 不同轮次的 948/1,090/1,132/1,148/1,155 都是各自时间点的数字，互相不一致。文档基准时刻的最新记录是 `CUTOVER.md` 的 2026-12-18 第二轮 234 个测试目标 / 1,202 通过 / 0 失败 / 39 默认忽略（`full-tests-r3.log`），实际以最新一次实跑日志为准。
 - 仓库门禁当前实测（2026-12-17 晚）：`check-docs.ps1 -Enforce` 0 错误 0 警告；`check-no-compat.ps1 -Enforce` 471 处命中、在基线内（CUTOVER 记录的最近值，基线只许降）。
 - 文档门禁只扫描根 `*.md` 与 `Docs/*.md`；`xgc/docs/*.md` 不在它的扫描范围内，因此本目录的相对链接由本轮临时脚本另行核对（见 [README.md](README.md) 的维护说明）。CI 的 `xgc.yml` 只跑 CPU 子集与少量 CLI 冒烟，不跑 GPU 截图、性能基准和 `fmt`（[CUTOVER.md](../CUTOVER.md)“CI 门禁”）。
 

@@ -19,12 +19,12 @@ use std::path::{Path, PathBuf};
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_host::{FixedStepClock, ScriptedRunner};
-use xgc_reflect::{FieldSchema, Registry, Value};
+use xgc_reflect::{Component, FieldSchema, Registry, Value};
 use xgc_sim::InputMap;
 use xgc_store::{load_world_with_bytes, save_snapshot_with_bytes, ProjectSession};
 use xgc_world::{
-    builtin_registry, Camera, Command, ComponentData, ComponentId, GlobalTransform, Material,
-    MeshRenderer, Name, Parent, Plan, Transform, World,
+    builtin_registry, plan_transform, Camera, Command, ComponentData, ComponentId, GlobalTransform,
+    Material, MeshRenderer, Name, Parent, Plan, Transform, World,
 };
 
 use history::HistoryEntry;
@@ -460,6 +460,15 @@ impl EditorState {
     ) -> Result<(), String> {
         if self.play.is_some() {
             return Err("Play 期间不能编辑".to_string());
+        }
+        // Transform 的 position / rotation / scale 不是单字段覆盖：改局部值后父链与子树
+        // 的 GlobalTransform 必须一起重算，否则视口与无头 edit.plan 各说各话。走共享计划，
+        // 撤销仍由 apply_field_plan 统一入栈（多命令变换会记成整世界快照）。
+        if ComponentId(component) == Transform::ID {
+            if let Some(intent) = crate::transform_ops::intent_from_field(entity, field, &value) {
+                let plan = self.world.plan(plan_transform(self.world(), &intent)?);
+                return self.apply_field_plan(&plan);
+            }
         }
         let plan = self.world.plan(vec![Command::SetField {
             entity,

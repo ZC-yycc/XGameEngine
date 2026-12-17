@@ -1,0 +1,33 @@
+$ python xgc/acceptance/m6-real/publish_rollback_drill.py --migrated tmp/xgc-m6-real/repro-task10-g1b/migrated/LanternHarbor --inputs xgc/acceptance/real-project/inputs --work tmp/xgc-m6-real/repro-task10-g1b/drill
+[02:47:41-02:47:41] freeze-check-v1 exit=0 log=logs\01-freeze-check-v1.log
+[02:47:41-02:47:41] freeze-pack-v1 exit=0 log=logs\02-freeze-pack-v1.log
+[02:47:42-02:47:42] replay-v1 exit=0 log=logs\03-replay-v1.log
+  ASSERT freeze_check_exit0: PASS ！ xgc check exit=0
+  ASSERT freeze_pack_exit0: PASS ！ xgc pack exit=0
+  ASSERT freeze_replay_exit0: PASS ！ player exit=0 trace=7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39
+[02:47:42-02:47:43] pack-v2-candidate exit=0 log=logs\04-pack-v2-candidate.log
+[02:47:43-02:47:43] replay-v2-candidate exit=0 log=logs\05-replay-v2-candidate.log
+  ASSERT candidate_pack_exit0: PASS ！ xgc pack exit=0
+  ASSERT candidate_replay_v2_visible: PASS ！ player exit=0 v2_marker=True
+[02:47:43-02:47:44] release-v2-replace exit=0 log=logs\06-release-v2-replace.log
+[02:47:44-02:47:45] replay-v2-released exit=0 log=logs\07-replay-v2-released.log
+  ASSERT release_v2_pack_exit0: PASS ！ xgc pack exit=0
+  ASSERT release_v2_replaced_old: PASS ！ state={'exists': True, 'marked': False, 'previous_exists': False, 'lock_exists': True}
+  ASSERT release_v2_replay_exit0_v2: PASS ！ exit=0 v2_marker=True digest_diff=True
+[02:47:45-02:47:45] replay-v1-rollback exit=0 log=logs\08-replay-v1-rollback.log
+  ASSERT rollback_manifest_matches_freeze: PASS ！ rollback=7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265 freeze=7fbb0473efb294497fa16132836b59ad107cb3b201b472f217c07042e33d1265
+  ASSERT rollback_replay_v1: PASS ！ exit=0 v2_marker=False trace==freeze:True
+[02:47:45-02:47:46] recovery-broken-pack exit=1 log=logs\09-recovery-broken-pack.log
+[02:47:46-02:47:46] replay-v1-recovered exit=0 log=logs\10-replay-v1-recovered.log
+  ASSERT recovery_requires_failure: PASS ！ broken pack exit=1 (豚李掲 0)
+  ASSERT recovery_restores_previous: PASS ！ state={'exists': True, 'marked': False, 'previous_exists': False, 'lock_exists': True} digest==freeze:True
+  ASSERT recovery_replay_v1: PASS ！ exit=0
+[02:47:46-02:47:46] tamper-script-replay exit=1 log=logs\11-tamper-script-replay.log
+[02:47:46-02:47:46] tamper-world-replay exit=1 log=logs\12-tamper-world-replay.log
+[02:47:47-02:47:47] tamper-project-check exit=2 log=logs\13-tamper-project-check.log
+  ASSERT tamper_script_rejected: PASS ！ player exit=1
+  ASSERT tamper_world_rejected: PASS ！ player exit=1
+  ASSERT tamper_project_check_nonzero: PASS ！ xgc check exit=2
+
+summary -> tmp/xgc-m6-real/repro-task10-g1b/drill\drill-summary.json
+all_assertions_pass = True

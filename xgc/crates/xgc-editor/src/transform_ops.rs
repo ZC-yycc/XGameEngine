@@ -1,7 +1,18 @@
-//! 编辑器变换操作：位置 / 缩放 / 旋转；无父节点时同步 GlobalTransform。
+//! 编辑器变换操作：位置 / 缩放 / 旋转，以及 Inspector 单字段变换。
+//!
+//! 为什么不再直接改 `Transform`/`GlobalTransform`：视口 Gizmo 拖动与 Inspector 数值框
+//! 必须是同一套「改局部变换 + 按父链与子树重算全局变换」语义，而且要和 MCP/JSON-RPC
+//! `edit.plan` 的 `transform` 落出同一份命令、同一份保存字节。父节点移动/旋转/缩放后
+//! 子节点的 `GlobalTransform` 若留在旧值，视口画的是旧位置、无头保存的却是新位置——
+//! 重算只实现一次，放在 `xgc_world::plan_transform`；这里只负责把意图交给它并应用计划。
+//!
+//! 撤销沿用既有约定：Gizmo 在拖动起手时 `checkpoint()`，数值框 / `edit_field` 在
+//! `apply_field_plan` 里按计划命令数决定入栈粒度；setter 本身不额外 push，避免一帧
+//! 拖动产生几十条撤销记录。
 
 use xgc_base::EntityId;
-use xgc_world::{GlobalTransform, Parent, Transform};
+use xgc_reflect::Value;
+use xgc_world::{plan_transform, GlobalTransform, Transform, TransformIntent};
 
 use crate::EditorState;
 
@@ -17,12 +28,9 @@ impl EditorState {
             .map(|transform| transform.position)
     }
 
+    /// 把实体移到世界空间目标位置；有父链时按当前父全局变换反解成局部位置。
     pub fn set_entity_position(&mut self, id: EntityId, position: [f32; 3]) -> Result<(), String> {
-        self.mutate(
-            id,
-            |transform| transform.position = position,
-            |global| global.position = position,
-        )
+        self.apply_transform(TransformIntent::new(id).position(position))
     }
 
     pub fn entity_scale(&self, id: EntityId) -> Option<[f32; 3]> {
@@ -32,11 +40,7 @@ impl EditorState {
     }
 
     pub fn set_entity_scale(&mut self, id: EntityId, scale: [f32; 3]) -> Result<(), String> {
-        self.mutate(
-            id,
-            |transform| transform.scale = scale,
-            |global| global.scale = scale,
-        )
+        self.apply_transform(TransformIntent::new(id).scale(scale))
     }
 
     pub fn entity_rotation(&self, id: EntityId) -> Option<[f32; 4]> {
@@ -47,71 +51,53 @@ impl EditorState {
             .map(|transform| transform.rotation)
     }
 
+    /// 直接写局部四元数（Inspector 数值框语义）；父链与子树全局变换随计划重算。
     pub fn set_entity_rotation(&mut self, id: EntityId, rotation: [f32; 4]) -> Result<(), String> {
-        self.mutate(
-            id,
-            |transform| transform.rotation = rotation,
-            |global| global.rotation = rotation,
-        )
+        self.apply_transform(TransformIntent::new(id).rotation(rotation))
     }
 
-    /// 绕世界轴旋转；本地四元数左乘轴角。
+    /// 绕世界轴旋转增量；根节点等价于本地四元数左乘轴角（与旧实现逐位一致），
+    /// 子节点先换算到父旋转空间再落局部。
     pub fn rotate_entity(
         &mut self,
         id: EntityId,
         axis: [f32; 3],
         degrees: f32,
     ) -> Result<(), String> {
-        let current = self.entity_rotation(id).unwrap_or([0.0, 0.0, 0.0, 1.0]);
-        let rotation = quat_mul(axis_angle(axis, degrees.to_radians()), current);
-        self.set_entity_rotation(id, rotation)
+        self.apply_transform(TransformIntent::new(id).rotate(axis, degrees))
     }
 
-    fn mutate(
-        &mut self,
-        id: EntityId,
-        write: impl FnOnce(&mut Transform),
-        write_global: impl FnOnce(&mut GlobalTransform),
-    ) -> Result<(), String> {
+    fn apply_transform(&mut self, intent: TransformIntent) -> Result<(), String> {
         if self.play.is_some() {
             return Err("Play 期间不能编辑变换".to_string());
         }
-        let key = self
-            .world
-            .key(id)
-            .ok_or_else(|| format!("实体 {} 不存在", id.raw()))?;
-        if !self.world.has::<Transform>(key) {
-            return Err(format!("实体 {} 没有 Transform", id.raw()));
-        }
+        let commands = plan_transform(self.world(), &intent)?;
+        let plan = self.world.plan(commands);
         self.prepare_untracked_edit();
-        write(self.world.get_mut::<Transform>(key).unwrap());
-        if self.world.get::<Parent>(key).is_none() {
-            if let Some(global) = self.world.get_mut::<GlobalTransform>(key) {
-                write_global(global);
-            }
-        }
+        self.apply_plan(&plan)?;
         self.dirty = true;
         Ok(())
     }
 }
 
-fn axis_angle(axis: [f32; 3], radians: f32) -> [f32; 4] {
-    let length = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
-    if length <= 1e-8 {
-        return [0.0, 0.0, 0.0, 1.0];
+/// Inspector / `edit_field` 的单字段值 → 共享变换意图。
+///
+/// `Transform.position` 是局部值，所以 `position` 字段落成 `local_position`；`rotation`
+/// 是局部四元数。非 Transform 字段或值类型不符时返回 `None`，让 `edit_field` 走普通
+/// `SetField` 路径并沿用原有报错（类型不符由反射写入报错，不在这里吞掉）。
+pub(crate) fn intent_from_field(
+    entity: EntityId,
+    field: &str,
+    value: &Value,
+) -> Option<TransformIntent> {
+    let vec3 = |v: &[f64; 3]| [v[0] as f32, v[1] as f32, v[2] as f32];
+    let quat = |v: &[f64; 4]| [v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32];
+    match (field, value) {
+        ("position", Value::Vec3(v)) => Some(TransformIntent::new(entity).local_position(vec3(v))),
+        ("rotation", Value::Quat(v)) => Some(TransformIntent::new(entity).rotation(quat(v))),
+        ("scale", Value::Vec3(v)) => Some(TransformIntent::new(entity).scale(vec3(v))),
+        _ => None,
     }
-    let half = radians * 0.5;
-    let sin = half.sin() / length;
-    [axis[0] * sin, axis[1] * sin, axis[2] * sin, half.cos()]
-}
-
-fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ]
 }
 
 /// 吸附到最近的 step 倍数；step <= 0 时原样返回。

@@ -1,0 +1,12 @@
+generate                     exit=0
+legacy-check                 exit=0
+migrate-dry-run              exit=0
+dry-run wrote nothing: OK
+migrate                      exit=0
+check                        exit=0
+replay-native                exit=0
+pack                         exit=0
+replay-cooked                exit=0
+native==cooked trace (full, incl. PCM): OK
+G1 closure: 2 WAV in package, 0 audio errors: OK
+drill                        exit=0

@@ -101,7 +101,11 @@ def main():
         t0 = datetime.now().strftime("%H:%M:%S")
         with open(log, "w", encoding="utf-8", errors="replace") as f:
             f.write("$ " + " ".join(argv) + "\n")
-            proc = subprocess.run(argv, stdout=f, stderr=subprocess.STDOUT, text=True)
+            # 子进程（Rust CLI / player）输出 UTF-8；显式指定 encoding，避免在默认 locale 非
+            # UTF-8 的 Windows 上（若 stdout 走管道解码）把中文错误文本读成乱码。
+            proc = subprocess.run(
+                argv, stdout=f, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"
+            )
             f.write(f"\n[exit code: {proc.returncode}]\n")
         t1 = datetime.now().strftime("%H:%M:%S")
         with open(log, encoding="utf-8", errors="replace") as f:

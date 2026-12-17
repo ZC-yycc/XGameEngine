@@ -1,0 +1,5 @@
+$ tmp/xgc-m6-samples-next/actual-7da5eba/legacy-build/target/debug/xgame-editor.exe --check xgc/acceptance/real-project/LanternHarbor
+[2026-12-17T18:47:38Z INFO  xgame_editor::logging] 日志写入 C:\Users\Administrator\AppData\Roaming\XGameEngine\logs\Editor.log（上限 4 MiB，超了轮转为 Editor.log.1；本次 pid 27536）
+check: scenes=2 entities=43 lights=2 script_refs=4 audio_refs=0 material_refs=33 assets=18
+check: OK (all referenced assets exist)
+check: build scenes=2 order=[Scenes/harbor.ron, Scenes/lighthouse.ron]

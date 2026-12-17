@@ -325,6 +325,37 @@ fn tools_advertise_their_actual_inputs() {
         variants[0]["properties"]["SetField"]["properties"]["entity"]["type"],
         "string"
     );
+    // 视口变换与编辑器共用同一世界计划：`transform` 是 `edit.plan` 的可选输入，
+    // 不新增工具（MCP 仍是 24 个），`commands` 仍是唯一必填项。
+    let transform = &schema("edit_plan")["properties"]["transform"];
+    assert_eq!(transform["type"], json!(["object", "null"]));
+    assert_eq!(transform["additionalProperties"], false);
+    assert_eq!(transform["required"], json!(["entity"]));
+    for field in [
+        "entity",
+        "position",
+        "local_position",
+        "rotation",
+        "euler_degrees",
+        "rotate",
+        "scale",
+    ] {
+        assert!(
+            transform["properties"][field].is_object(),
+            "edit_plan.transform.{field}"
+        );
+    }
+    assert_eq!(transform["properties"]["position"]["minItems"], 3);
+    assert_eq!(transform["properties"]["rotation"]["minItems"], 4);
+    assert_eq!(transform["properties"]["euler_degrees"]["minItems"], 3);
+    assert_eq!(
+        transform["properties"]["rotate"]["required"],
+        json!(["axis", "degrees"])
+    );
+    assert_eq!(
+        transform["properties"]["rotate"]["additionalProperties"],
+        false
+    );
     assert_eq!(
         schema("world_restore")["properties"]["data"]["required"],
         json!(["revision", "next_id", "entities"])
@@ -446,6 +477,48 @@ fn agent_failures_are_reported_as_is_error() {
         .as_str()
         .unwrap()
         .contains("缺少 commands"));
+}
+
+#[test]
+fn edit_plan_transform_is_forwarded_by_mcp_to_the_shared_world_plan() {
+    // MCP 只做协议适配：`transform` 原样转给 Agent，拒绝路径与 JSON-RPC 一致。
+    let mut mcp = Mcp::new();
+    let response = call(
+        &mut mcp,
+        "tools/call",
+        json!({
+            "name": "edit_plan",
+            "arguments": {
+                "commands": [],
+                "transform": {"entity": "1", "position": [1.0, 0.0, 0.0]},
+            },
+        }),
+    );
+    let result = &response["result"];
+    assert_eq!(result["isError"], true, "{response}");
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("实体 1 不存在"), "{text}");
+
+    let mixed = call(
+        &mut mcp,
+        "tools/call",
+        json!({
+            "name": "edit_plan",
+            "arguments": {
+                "commands": [{"Spawn": {"data": {"id": "1", "revision": 0, "components": []}}}],
+                "transform": {"entity": "1", "position": [1.0, 0.0, 0.0]},
+            },
+        }),
+    );
+    let mixed = &mixed["result"];
+    assert_eq!(mixed["isError"], true, "{mixed}");
+    assert!(
+        mixed["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("不能同时提供"),
+        "{mixed}"
+    );
 }
 
 #[test]

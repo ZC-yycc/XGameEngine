@@ -1,0 +1,24 @@
+== output: tmp/xgc-m6-real/repro-task10-g1b
+[generate] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/generate.log
+[legacy-check] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/legacy-check.log
+[migrate-dry-run] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/migrate-dry-run.log
+[migrate] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/migrate.log
+[check] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/check.log
+[replay-native] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/replay-native.log
+[pack] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/pack.log
+[replay-cooked] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/replay-cooked.log
+[drill] exit=0 log=tmp/xgc-m6-real/repro-task10-g1b/logs/drill.log
+== summary
+generate                     exit=0
+legacy-check                 exit=0
+migrate-dry-run              exit=0
+dry-run wrote nothing: OK
+migrate                      exit=0
+check                        exit=0
+replay-native                exit=0
+pack                         exit=0
+replay-cooked                exit=0
+native==cooked trace (full, incl. PCM): OK
+G1 closure: 2 WAV in package, 0 audio errors: OK
+drill                        exit=0
+REPRO OK: tmp/xgc-m6-real/repro-task10-g1b

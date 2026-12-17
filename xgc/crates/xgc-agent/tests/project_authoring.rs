@@ -21,6 +21,9 @@ mod prefab_placement;
 #[path = "project_authoring/prefab_revert.rs"]
 mod prefab_revert;
 
+#[path = "project_authoring/transform.rs"]
+mod transform;
+
 #[test]
 fn project_spawn_claims_are_unique_across_connections() {
     let fixture = Project::new();

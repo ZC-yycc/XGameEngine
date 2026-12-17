@@ -530,6 +530,63 @@ fn text_wraps_when_width_is_tight() {
 }
 
 #[test]
+fn instanced_slot_growth_within_power_of_two_capacity_does_not_overrun() {
+    let _gpu = gpu_lock();
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let desc = ResourceDesc::texture2d(
+        "instanced-growth-target",
+        "rgba8unorm",
+        64,
+        64,
+        vec![ResourceUsage::ColorAttachment],
+    );
+    let resource = context.create_resource(&desc).unwrap();
+    let GpuResource::Texture(texture) = resource else {
+        panic!("render target 不是纹理");
+    };
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let mut world = World::new();
+    world.set_environment(xgc_world::SceneEnvironment {
+        lights: Vec::new(),
+        ambient: [1.0; 3],
+    });
+    world.spawn((
+        GlobalTransform {
+            position: [0.0, 0.0, 8.0],
+            ..GlobalTransform::default()
+        },
+        Camera::default(),
+    ));
+    let spawn_cube = |world: &mut World, x: f32| {
+        world.spawn((
+            GlobalTransform {
+                position: [x, 0.0, 0.0],
+                ..GlobalTransform::default()
+            },
+            MeshRenderer {
+                model: "builtin://cube".to_string(),
+            },
+            Material::default(),
+        ));
+    };
+    // 13 个实例 → 1248 B（记 2048 B 容量）；再长到 16 个 → 1536 B 仍在 2048 B 内。
+    // 旧实现的缓冲实际只有 1248 B，第二次 write_buffer 会越界触发 wgpu 校验错误。
+    for index in 0..13 {
+        spawn_cube(&mut world, -3.0 + index as f32 * 0.45);
+    }
+    let first = renderer.render(&context, &texture, &world).unwrap();
+    assert_eq!(first.draws, 13);
+    for index in 13..16 {
+        spawn_cube(&mut world, -3.0 + index as f32 * 0.45);
+    }
+    let second = renderer.render(&context, &texture, &world).unwrap();
+    assert_eq!(second.draws, 16);
+}
+
+#[test]
 fn ui_background_rounds_corners() {
     let _gpu = gpu_lock();
     use xgc_world::{UiElement, UiLayout};
