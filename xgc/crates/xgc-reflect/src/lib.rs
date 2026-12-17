@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use xgc_base::{Diagnostic, Severity, Subject};
+use xgc_base::{Diagnostic, EntityKey, Severity, Subject};
 
 mod f32_component;
 mod path;
@@ -46,6 +46,29 @@ pub trait Component: Any + Clone + Send + Sync {
     fn default_value() -> Self;
     fn fields() -> Vec<FieldDescriptor> {
         Vec::new()
+    }
+
+    /// 世界不可变遍历的单 archetype 读取口。
+    ///
+    /// 默认直接把列当作 `Vec<Self>` 逐行读取。存储布局另有热缓存的组件（例如
+    /// `Transform` 的字段分列）可以覆写本方法，用 `cache` 里的同源快照重建临时
+    /// 值；`cache` 由世界维护，调用方只需原样传入。它只是读路径特化，不改变
+    /// 实体行顺序和值语义。
+    fn for_each_column<F: FnMut(EntityKey, &Self)>(
+        _archetype: usize,
+        entities: &[EntityKey],
+        column: &dyn Any,
+        _cache: &dyn Any,
+        visit: &mut F,
+    ) where
+        Self: Sized,
+    {
+        let Some(values) = column.downcast_ref::<Vec<Self>>() else {
+            return;
+        };
+        for (&key, value) in entities.iter().zip(values.iter()) {
+            visit(key, value);
+        }
     }
 
     /// 参与 `World::state_hash` 的字段（缺省 = 全部字段）。

@@ -275,6 +275,7 @@ impl World {
         meta.revision = snapshot.revision;
         self.next_id = self.next_id.max(id.raw() + 1);
         self.bump_hierarchy_epoch();
+        self.invalidate_transform_cache();
     }
 
     pub(crate) fn key_of(&self, id: EntityId) -> Option<EntityKey> {

@@ -158,6 +158,7 @@ impl World {
         }
         if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
             self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
         for arch in &mut self.archetypes {
             apply2_mut_arch(arch, &mut f);
@@ -185,6 +186,7 @@ impl World {
             || C::ID == crate::Transform::ID
         {
             self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
         for arch in &mut self.archetypes {
             apply3_mut_arch(arch, &mut f);
@@ -202,6 +204,7 @@ impl World {
         }
         if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
             self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
         let threads = threads.max(1);
         if threads == 1 || self.archetypes.len() <= 1 {

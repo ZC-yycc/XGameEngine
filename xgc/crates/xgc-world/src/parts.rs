@@ -92,6 +92,9 @@ impl World {
         let archetypes = self.archetypes.len();
         let mut columns = BTreeMap::new();
         let mut rows = BTreeMap::new();
+        if components.contains(&crate::Transform::ID) {
+            self.invalidate_transform_cache();
+        }
         for &component in components {
             if columns.contains_key(&component) {
                 continue;
@@ -124,6 +127,7 @@ impl World {
         }
         if set.contains(crate::Transform::ID) {
             self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
         let WriteSet {
             columns, entities, ..

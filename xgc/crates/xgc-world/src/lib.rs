@@ -37,6 +37,7 @@ mod skeleton_components;
 mod slope_components;
 mod snapshot;
 mod state_machine_components;
+mod transform_cache;
 mod ui_components;
 mod ui_layout;
 mod validate;
@@ -333,6 +334,9 @@ pub struct World {
     transform_dirty_keys: Vec<EntityKey>,
     /// 整列级可变访问（遍历 / 查询 / 并行写视图）要求全量重读局部变换。
     transform_dirty_all: bool,
+    /// `Transform` 字段分列读缓存；代际与列内容分开存，锁只在重建或取 `Arc` 时持有。
+    transform_cache_generation: u64,
+    transform_cache: std::sync::Mutex<Arc<transform_cache::TransformCache>>,
     /// 场景级环境（光 / 环境光）：不是实体，跟着世界一起存取。
     environment: SceneEnvironment,
     /// 项目清单的碰撞掩码，随运行会话配置，快照只记录实体所属层。
@@ -377,6 +381,10 @@ impl World {
             hierarchy_epoch: 0,
             transform_dirty_keys: Vec::new(),
             transform_dirty_all: false,
+            transform_cache_generation: 0,
+            transform_cache: std::sync::Mutex::new(Arc::new(
+                transform_cache::TransformCache::empty(),
+            )),
             environment: SceneEnvironment::default(),
             collision_masks: CollisionMasks::default(),
             collision_events: Vec::new(),
@@ -434,6 +442,7 @@ impl World {
         self.revision += 1;
         meta.revision = self.revision;
         self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
+        self.invalidate_transform_cache();
         key
     }
 
@@ -453,6 +462,7 @@ impl World {
         self.by_id.remove(&meta.id);
         self.free.push(index as u32);
         self.bump_hierarchy_epoch();
+        self.invalidate_transform_cache();
         Some(meta.id)
     }
 
@@ -470,6 +480,7 @@ impl World {
         }
         if T::ID == Transform::ID {
             self.mark_transform_dirty(key);
+            self.invalidate_transform_cache();
         }
         let meta = self.meta(key)?;
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
@@ -483,17 +494,30 @@ impl World {
     }
 
     /// 单组件不可变遍历。只访问包含 `T` 的 archetype。
+    ///
+    /// `Transform` 走字段分列快照（见 `transform_cache`）；其它组件由 trait 默认实现
+    /// 直接读 `Vec<T>` 列。两条路径的 archetype / 行顺序和值语义一致。
     pub fn for_each<T: Component>(&self, mut f: impl FnMut(EntityKey, &T)) {
-        for arch in &self.archetypes {
+        let cache = if T::ID == Transform::ID {
+            Some(self.transform_cache_snapshot())
+        } else {
+            None
+        };
+        let cache_any: &dyn Any = match &cache {
+            Some(cache) => cache.as_ref(),
+            None => &(),
+        };
+        for (archetype, arch) in self.archetypes.iter().enumerate() {
             let Some(column) = arch.columns.get(&T::ID) else {
                 continue;
             };
-            let Some(values) = column.as_any().downcast_ref::<Vec<T>>() else {
-                continue;
-            };
-            for (key, value) in arch.entities.iter().copied().zip(values.iter()) {
-                f(key, value);
-            }
+            T::for_each_column(
+                archetype,
+                &arch.entities,
+                column.as_ref(),
+                cache_any,
+                &mut f,
+            );
         }
     }
 
@@ -504,6 +528,7 @@ impl World {
         }
         if T::ID == Transform::ID {
             self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
         for arch in &mut self.archetypes {
             let Archetype {

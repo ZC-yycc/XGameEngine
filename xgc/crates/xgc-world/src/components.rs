@@ -1,6 +1,8 @@
 //! XGC 内建组件：M1 只放最小集合，够跑命令 / 查询 / schema 测试。
 
-use xgc_base::{layer::LayerIndex, EntityId};
+use std::any::Any;
+
+use xgc_base::{layer::LayerIndex, EntityId, EntityKey};
 use xgc_reflect::{Component, ComponentId, FieldDescriptor, FieldType, Value};
 
 /// 内建：局部变换。
@@ -48,6 +50,28 @@ impl Component for Transform {
                 .unit("x")
                 .doc("逐轴缩放"),
         ]
+    }
+
+    fn for_each_column<F: FnMut(EntityKey, &Self)>(
+        archetype: usize,
+        entities: &[EntityKey],
+        column: &dyn Any,
+        cache: &dyn Any,
+        visit: &mut F,
+    ) {
+        // 缓存缺失时退回真实列：宁可慢一次，也不能静默漏掉实体。
+        if let Some(cache) = cache.downcast_ref::<crate::transform_cache::TransformCache>() {
+            if let Some(columns) = cache.columns().get(archetype).and_then(Option::as_ref) {
+                columns.for_each(entities, visit);
+                return;
+            }
+        }
+        let Some(values) = column.downcast_ref::<Vec<Self>>() else {
+            return;
+        };
+        for (&key, value) in entities.iter().zip(values.iter()) {
+            visit(key, value);
+        }
     }
 
     fn get_field(&self, field: &str) -> Option<Value> {

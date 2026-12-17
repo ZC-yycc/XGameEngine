@@ -26,7 +26,7 @@
 
 | 项目 | 中位数（最小–最大） | 预算 |
 |---|---:|---|
-| [百万字段读](crates/xgc-world/tests/m0_bench.rs)，逐行累加 `Transform.position[0]` | 2.2750 ms（三次进程中位 2.0576–2.5865） | ≤ 1 ms，未达标 |
+| [百万字段读](crates/xgc-world/tests/m0_bench.rs)，逐行累加 `Transform.position[0]` | 0.9121 ms（三次进程 0.8998–0.9780） | ≤ 1 ms，通过 |
 | [十万实体层级传播](crates/xgc-sim/tests/m0_bench.rs)，深度 16，每次移动根并核对全量结果 | 1.2831 ms（三次进程中位 1.2255–1.3501） | ≤ 2 ms，通过 |
 | [全量 schema 序列化](crates/xgc-xtask/tests/m0_bench.rs)，30 个类型、80,036 字节 | 0.3852 ms（三次进程中位 0.3820–0.3940） | ≤ 50 ms，通过 |
 | [基础固定步](crates/xgc-sim/tests/steady_state.rs)，256 实体且末端子节点的 x 到达 549 | 九组均为 0 次 / 0 字节 | 预热后零分配，通过 |
@@ -46,6 +46,8 @@
 在同一提交的隔离副本里，给四元数归一化加上长度平方恰为 `1.0` 时直接返回的分支。两轮分别按 AB/BA 交替五对进程，每个进程预热两次、采样九次。原十万实体夹具为 **3.3499 → 3.2255 ms** 和 **3.2888 → 3.0171 ms**，均超 2 ms。相同规模与树深的混轴旋转负载分别慢 **13.80%** 和 **17.07%**，至少八分之七节点要归一化的负载分别慢 **9.87%** 和 **6.24%**。每个混轴样本在计时后逐实体核对十个浮点槽的位型与修订，结果与原实现一致。依据两轮混轴回退，保留现行归一化实现。原始两轮在 `tmp/xgc-m0-quat-current/outputs/q1/attempts/sample-18ef8ca48823fa84/` 和 `sample-18ef8cb0c9277d60/`。
 
 2026-12-16 先量后改层级输入收集：`World` 记录实体行集合 / `Parent` 变更代际，以及局部 `Transform` 的脏登记（类型化 `get_mut`、反射字段写入与整列可变访问都会登记），`HierarchySystem` 在代际不变时跳过拓扑重建并只刷新脏节点；旋转 / 缩放未变化时位置传播跳过四元数合成与归一化。三次独立 Release 进程各预热 2 次、采样 9 次，十万实体、深度 16、每次移动根并逐实体核对全量结果，进程内中位数为 **1.2255 / 1.2831 / 1.3501 ms**（中位 **1.2831 ms**），均低于 2 ms；同一轮百万字段读进程内中位数 2.0576–2.5865 ms，仍超过 1 ms，保持开放。[层级收集](crates/xgc-sim/src/hierarchy.rs) · [脏登记](crates/xgc-world/src/lib.rs) · [回放回归](crates/xgc-sim/tests/replay/hierarchy.rs)（含稀疏局部修改与反射字段写入后重算）。全量验证为 210 个测试目标 1,096 项通过、0 失败、30 项默认忽略；原始日志 `tmp/xgc-m0-hierarchy/m0-bench-combined-3x.log` 与 `full-test.log`。
+
+2026-12-17 先量后改百万字段读：`World` 为 `Transform` 列维护按字段拆开的列缓存，缓存按世界代际重建；所有会改 `Transform` 列的入口（`spawn`、`despawn_raw`、`get_mut`、`for_each_mut`、`for_each2_mut`、`for_each3_mut`、`par_for_each2_mut`、`extract_writes` / `restore_writes`、快照恢复与反射字段写入）都使代际递增，闭包重入时也不会死锁。`for_each::<Transform>` 从十列拼出临时行，其他组件仍走原逐行路径；改前基线 Release 进程内中位 1.9158 ms，改后三次独立进程各预热两轮、采样九次，中位数为 **0.8998 / 0.9121 / 0.9780 ms**（中位 **0.9121 ms**，均低于 1 ms）。原始日志 `tmp/xgc-m0-field-r2-baseline.log`、`tmp/xgc-m0-field-r2-after-{1,2,3}.log`（SHA-256 依次为 `874635e370b13836a0fb4fd3994baaad453f24c6952737bcd1138d411a21b6db`、`7149a952a208db430d818d98461471d74e0ac1c8c4c4a0f4a351fa677564f9b1`、`9d6f5d731b0188e5230cd082b1d6f5835070cb146dc041b26af2b33dc35230da`、`bbcd3bf7b4e6586be4d3e62f6080cb38fe79842671fab20d2bffb57a4ae1ea66`）。全量验证 228 个测试目标 1,159 项通过、0 失败、30 项默认忽略（`tmp/xgc-m0-field-r2/full-tests-2.log`）；缓存缺失时退回原列逐行读取，避免任何写入口漏失效时静默丢实体。[列缓存](crates/xgc-world/src/transform_cache.rs) · [访问路径](crates/xgc-world/src/lib.rs) · [字段列接口](crates/xgc-reflect/src/lib.rs) · [缓存回归](crates/xgc-world/src/transform_cache.rs)
 
 公开目录回归以 CLI 两次导出的 schema 填充每种组件的所有缺省字段，经 CLI `import` 和 MCP `world_restore` 恢复为 31 实体。CLI 与 MCP 的完整目录和世界摘要一致。用同一份目录省略全部字段再恢复，MCP 的完整世界快照逐字段相同。[跨入口目录回归](crates/xgc-cli/tests/native_project_check/catalog.rs)
 

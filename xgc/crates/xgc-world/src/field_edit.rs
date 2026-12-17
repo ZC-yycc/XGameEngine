@@ -96,6 +96,7 @@ impl World {
         }
         if component == crate::Transform::ID {
             self.mark_transform_dirty_by_id(id);
+            self.invalidate_transform_cache();
         }
         let (_, meta) = self
             .meta_by_id(id)
