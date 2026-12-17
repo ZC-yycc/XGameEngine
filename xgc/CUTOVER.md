@@ -1198,7 +1198,7 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 ### 5. M4 Lua 审计与 P0/P1 收尾
 
-- 三方对表（`tmp/xgc-m4-audit/`）：静态清单 182 函数/18 分类/7 钩子、旧端注册、文档声明三者一致；实机现行 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`（`error`/`warn` 作为旧签名的引擎绑定归入 registered；多余生命周期名 `on_start`/`on_update` 仍在但旧端脚本零使用，P1 保留）；7 钩子无缺失；XGC 示例项目 8 脚本 31 个旧端调用全被 XGC 接收。分类报告：`tmp/xgc-m4-audit/three-way.md` 与 `final.md`。
+- 三方对表（`tmp/xgc-m4-audit/`）：静态清单 182 函数/18 分类/7 钩子、旧端注册、文档声明三者一致；实机现行 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`（`error`/`warn` 作为旧签名的引擎绑定归入 registered；多余生命周期名 `on_start`/`on_update` 仍在但旧端脚本零使用，P1 保留）；7 钩子无缺失；XGC 示例项目 8 脚本 31 个旧端调用全被 XGC 接收。分类报告：`tmp/xgc-m4-audit/three-way.txt` 与 `final.md`。
 - P0：`warn(ctx,msg)`/`error(ctx,msg)` 旧语义——首参 table/userdata 时写 stderr 不抛错，标准 `warn("…")`/`error("…")` 仍走标准库并保持 `@on/@off`；批模块标准表隔离。P1：同帧已被更早钩子标记待销毁的实体不再派发 `start`/`update`/`fixed_update`/碰撞/动画事件，`on_destroy` 仍在下一步按 EntityId 升序触发；8 环链式销毁每环恰好一次且按序。改动：`xgc-script/src/sandbox.rs`、`lib.rs`、`runtime.rs`；新增 `tests/legacy_logging.rs`(3)、`tests/destroy_hooks.rs`(2)；`xgc-cli/tests/migrate_project.rs` 断言更新为 182/182/0/0/0。全套 `xgc-script` 7 目标 + `migrate_project` 8/8 + 既有 `camera/character/collision` 用例全绿；红例在旧实现下实拍红（`fix-red/`）。
 - 结论：M4 P0/P1 在审计范围内闭环；残余风险：读档/切场景失败回滚仍无专门注入回归（源码在替换世界前校验并保持旧世界，`tmp/xgc-m4-audit/final.md` §6 已列），历史旧审计口径与 5,973 B 参考已由 `xgc/docs` 说明且不可复现。
 
@@ -1306,9 +1306,10 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 | 提交 | 内容 |
 |---|---|
-| 本轮收尾提交 | `M3/M5/M6 第二轮：视口变换共享计划、S5 1-worker 缓存、G1/G2/G4 与实例缓冲修复`（提交号由紧随的文档补记提交写入） |
-| 文档补记提交 | `docs：补记第二轮提交号、刷新证据清单与测试数` |
+| `b90b03c` | `M3/M5/M6 第二轮：视口变换共享计划、S5 1-worker 缓存、G1/G2/G4 与实例缓冲修复`（17 个代码/测试/工具文件 + 验收/文档/证据；已推送 `fb24f49..b90b03c`） |
+| 文档补记提交 | `docs：补记第二轮提交号、刷新证据清单与测试数`（仅改 CUTOVER/`xgc/docs` 与证据清单，不改代码、测试或结论） |
 
-- 推送：`origin/master`（提交后核对 `git rev-parse HEAD` 与 `git rev-parse origin/master` 一致，实际哈希见文档补记提交的 CUTOVER §10.6）。
+- 推送：`origin/master` 已快进到 `b90b03c`（`fb24f49..b90b03c`），`git rev-parse HEAD` 与 `git rev-parse origin/master` 一致；文档补记提交随后推送。
+- 证据清单：`tmp/xgc-final/evidence-sha256-r2.txt`（84 条，0 MISSING）；本轮全部日志、验收与代码文件在提交前已完成哈希绑定；清单本身不随仓库提交（路径与条数记在此，避免清单包含自身哈希的循环）。
 - 注意：提交号与 SHA-256 不能写进同一提交自身（内容会变），因此沿用第一轮做法，代码/证据先提交，随后仅改本文档补记提交号并刷新证据清单，不改代码、测试或结论。
 - 未改顶部「未完成」结论；M0–M6 割接仍未完成，开放出口见 §8。
