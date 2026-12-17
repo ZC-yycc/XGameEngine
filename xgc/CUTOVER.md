@@ -2,6 +2,8 @@
 
 > 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
+>
+> 2026-12-18 收口复验：M1 第 9 项已取得退出码 0 干净回执；M3 整树 Revert、M4 P0/P1、M5 S5 内存、M6 独立真实项目/迁移冻结发布回滚演练与 `xgc/docs` 文档交付已留证；M2/M5 吞吐与卡顿、M3 结构性 Apply/视口无头等价、M6 G1–G3 等开放项未关闭，故顶部结论不变。证据与开放项见文末「2026-12-18 复验纪要（M1–M6 收口轮）」。
 
 ## 门槛矩阵
 
@@ -13,7 +15,7 @@
 | 视觉可渲染 | 通过（基础） | `render-frame` 第 150 帧 hash `6f8c32afeba3b59a`，1280×720，14 个场景 draw / 7 call（场景 5 + 两种粒子混合）/ 8 个 UI draw；截图相机优先级与旧端一致（`mode: "scene"`）；场景光 / PBR / 4 级 CSM / 场景 pass 4× MSAA（颜色与深度同采样、1× 等同关闭、收尾统一 resolve）/ RGBA16F 场景 / 线性粒子合成 / 唯一全局 ACES / 曝光旋钮（`render.exposure`，缺省 1.0）/ 曝光后曲线前三级光晕（默认关） / 多光源照明（方向光 / 点光最多 8 盏 + 点光衰减） / 点光立方体阴影（6 面深度图） / 可选 PCSS 软阴影 + 级间混合（`render.shadow`，默认关）/ tone 后可选 FXAA（默认关）/ 预过滤环境 IBL（GGX 5 级立方体 + 256 样本 BRDF 积分表，split-sum）/ tone 后 UI 已贯通 |
 | 视觉对等 | **通过** | 第 211 轮把判定口径工具化：`xgc parity` 把结构性差异（单通道 ≥8）拆成「轮廓 1 px 带内的 MSAA 覆盖差」与「内部着色 / 结构差」——轮廓判据 = 中心像素与 8 邻域任一分量差 > `PARITY_EDGE_THRESHOLD = 40`（与结构性 ≥8 是两个独立口径），两张图各判一次取并集；门槛 = 内部结构性 ≤ 0.01% 且总结构性 ≤ 0.1%（`mean_abs` / `max` 只记录不判定）。状态对齐帧实测：第 1 帧结构性 275（**0.030%**）= 轮廓 266 + 内部 9（**0.0010%**）、`mean_abs` 0.01、`max` 38；第 150 帧 701（**0.076%**）= 轮廓 671 + 内部 30（**0.0033%**）、`mean_abs` 0.02、`max` 125，逐帧通过。第 200 / 300 帧端到端结构性 1184（0.128%）/ 2382（0.258%）、内部 75（0.0081%）/ 223（0.0242%）——集中在动态物（红方块 25 / 72、狐狸 5 / 59、蓝 Spinner 5 / 33 像素）的软阴影边缘与面着色，属动态体状态漂移而非渲染器差，由 `xgc gate` 端到端口径守（当前实测见 [脚本位置读回](#脚本位置读回)，参考环境指纹语义见 [验收说明](acceptance/README.md)）。旧端参考必须在验收机重新生成；判定口径与复现命令见本文件「可复现命令」。 |
 | 逐帧 trace / 状态哈希对照 | **通过** | `acceptance/trace.txt` 从 `frame=0 hash=b649435388a25b18` 到第 150 帧 `19365a37847bb10b`。最近一次预期变化是 Lua 局部旋转读回，见 [脚本旋转读回](#脚本旋转读回)。核对 12 份迁移产物与采样快照的实体 ID、组件值和世界修订号，以及 151 个检查点的帧号、实体数和修订号。层级系统改为按实体 ID 写回，六个采样帧分别重跑的完整快照逐字节一致。 `xgc trace <世界.json> [帧数] [资产根]` 逐帧打印 `frame / entities / revision / hash`（无资产根时与 `run-world` 同一条无脚本步进路径，带资产根时走 `ScriptedRunner`、与 `run-scripts` 同一条路径；第 0 帧是装载后状态；坏脚本 / 语法错 / 不可用资产根都会打印「第 N 帧运行失败」并退出码 2）；集成回归 `crates/xgc-cli/tests/trace.rs`：与进程内重放逐步对表、两次运行逐字节相同、不同世界第 0 帧即不同、带资产根时第 1 帧起与无脚本路径分叉且汇总行与 `run-scripts` 末行逐字一致；旧引擎没有逐帧 trace 流，但 `--headless --dump-scene` 可导出任意帧数终态 RON，`xgc run-scripts <世界> <资产根> <帧数> <输出.json>` 写同形世界 JSON（第 4 参数），`xgc migrate` 把旧 dump 转世界 JSON 后逐实体 / 组件对表（showcase 1/2/5/10/30/60/100/150 帧）：Spinner 旋转全等、物理恒差 g·dt²≈2.725 mm 且落地收敛、相机差 4e-6；帧首建体修复后第 1–6 帧与旧端逐位一致；glTF 动画剪辑 + 状态机迁移后 Fox 第 150 帧停在 Idle/Survey；宿主阶段夹到固定步与动画之间后第 300 帧当帧进入 Run（脚本参数当帧生效），additive 叠加层后 Fox 第 150 帧仍停 Idle/Survey（叠加 Run 权重 0.1368）；本轮（layers 组件字段变化后）渲染侧哈希：无脚本 `4a5cf2c54331a972`、带脚本 `b6a3103f8331a972`（layers 状态随层机器 / 脚本当帧推进，属预期）；`run 60` 仍 `f4bc029f5f995b91`；割接门禁命令 `xgc gate <世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]` 把两类判定合成一条：`xgc/acceptance/trace.txt` 逐帧对表（showcase 150 帧 = 151 个 checkpoint，参考必须从 0 连续；忽略 `revision`，它是内部计数器）+ `xgc/acceptance/frame-<N>.png` 截图分桶判定（结构性（单通道 ≥8）始终按 0.5% 硬判；总差异缺省 2% 只在参考目录带同环境 `env.json`、显式阈值或 `--strict-total` 时硬判，否则仅诊断；本机当前实测见 [脚本位置读回](#脚本位置读回)）；退出码 0 = 全过 / 1 = 有未通过项 / 2 = 用法、IO、GPU 或空参考目录错误；CI 只跑 trace 子集（不碰 GPU） |
-| 正式 System 调度（计划即执行顺序） | **通过** | `Schedule::plan()` 取代全批贪心的 `batches()`：按注册顺序**连续**分批（同批两两无访问冲突）+ 宿主阶段（插在第一个 `runs_after_host()` 系统之前；默认调度在固定步与动画之间），`run` / `step_with` 都只走计划，摊平顺序 == 注册顺序；`Simulation` 构造时固化计划（稳态分配不回归）；`xgc plan` 输出确定性 JSON（16 系统 / 12 批 + 宿主阶段；宿主阶段不恒最后，默认调度夹在固定步与动画之间；两次输出逐字节相同）。证据：`run 60` 仍 `f4bc029f5f995b91`；showcase 150 步无脚本 trace、带资产根 trace 与 `run-scripts` 末行在「宿主阶段插到固定步与动画之间」切片后分别为 `4a5cf2c54331a972` / `b6a3103f8331a972` / `b6a3103f8331a972`（layers 状态随层机器 / 脚本当帧推进，属预期）；回归 `crates/xgc-sim/tests/schedule_plan.rs`（8 条）+ `crates/xgc-cli/tests/plan.rs`（4 条） |
+| 正式 System 调度（计划即执行顺序） | **通过** | `Schedule::plan()` 取代全批贪心的 `batches()`：按注册顺序**连续**分批（同批两两无访问冲突）+ 宿主阶段（插在第一个 `runs_after_host()` 系统之前；默认调度在固定步与动画之间），`run` / `step_with` 都只走计划，摊平顺序 == 注册顺序；`Simulation` 构造时固化计划（稳态分配不回归）；`xgc plan` 输出确定性 JSON（15 系统 / 11 批 + 宿主阶段，2026-12-18 复核；旧文本写的 16 / 12 已过时；宿主阶段不恒最后，默认调度夹在固定步与动画之间；两次输出逐字节相同）。证据：`run 60` 仍 `f4bc029f5f995b91`；showcase 150 步无脚本 trace、带资产根 trace 与 `run-scripts` 末行在「宿主阶段插到固定步与动画之间」切片后分别为 `4a5cf2c54331a972` / `b6a3103f8331a972` / `b6a3103f8331a972`（layers 状态随层机器 / 脚本当帧推进，属预期）；回归 `crates/xgc-sim/tests/schedule_plan.rs`（8 条）+ `crates/xgc-cli/tests/plan.rs`（4 条） |
 | 跨系统并行执行 | **通过** | 执行计划（连续批次 + 访问声明 + `xgc plan`）与所有权拆分（`World::extract_writes` / `WriteSet` / `restore_writes`）之上，第 210 轮落**分区执行**：批内 `System::supports_parted()` 的系统组成并行子集（`animation_apply` / `animation_layers` / `skeleton_pose` / `audio_mixer` 已转），其余按注册顺序串行；批内两两无访问冲突 ⇒ 先串后并的 `state_hash` / `revision` 与纯串行逐位一致（1 / 2 / 8 线程同场景 parity 已进门禁）。默认仍 1 线程（每帧新建线程破坏零分配门禁），用 `Schedule::set_parallel_threads(n)` 或 CLI `xgc run-world <世界> [帧数] [线程数]` / `xgc trace <世界> [帧数] [资产根] [线程数]` 显式开启：`run-world … 60 4` 与默认同哈希、`trace … 4` 逐字节一致。脚本不进 `System`：`ScriptRuntime` 用 mlua 的 `Rc` / `RefCell`、mlua 0.10 无 send feature ⇒ `!Send`，且 xtask 依赖门禁不允许 `xgc-script → xgc-sim`。剩余优化：常驻线程池（让默认启动并行）、`HierarchySystem` 的 `set_field` revision 语义 |
 | 性能基准 + 热路径分配门禁 | **通过当前预算** | [分配回归](crates/xgc-sim/tests/steady_state.rs) 的 210 实体场景预热后测 60 帧。借用字段计算状态哈希使分配从 14,598 次 / 311,344 字节降到 1,398 次 / 191,344 字节，复用分批下标和 AABB 刚体缓冲后降到 438 次 / 45,424 字节，当前门禁为 720 次。257 刚体持续接触场景的混合串行批从 660 次分配降到零。Rapier 建体与运动学同步复用父链缓冲，八层移动父链每 60 帧从 300 次 / 34,560 字节降到 180 次 / 5,760 字节，每帧射线核对碰撞体位姿。名字与刚体场景连续 60 次 `state_hash` 零分配且哈希仍为 `cda5ee4b28a9f49e`，1 万实体复用槽位后的乱序哈希也通过零分配门禁。1,026 个 HUD 元素的父子布局预热后测 60 帧，从 2,580 次 / 35,399,280 字节降到零，同机三次 Release 从 32.63–33.58 ms 降至 7.50–7.71 ms，每帧核对锚点、裁剪和可见性。[嵌套字段回归](crates/xgc-sim/tests/hash_allocation.rs) 各用 128 个实体连续计算 60 次哈希，`animation.layers`、`animation.state`、`render.lod` 的分配从 1,021,440、560,640、99,840 次分别降到零，三个原哈希逐位一致。同机 Release 耗时分别从 92.32 降至 15.43 ms、42.05 降至 4.78 ms、7.39 降至 1.31 ms。整帧仍需零分配验收。CI 的 `test` job 另记录 Release 吞吐。 |
 | 推送 / CI | **迁移与检查已推送** | 基线重生成、项目迁移与原生检查已合入远端 `master`（`35befa9`、`78853be`、`c1dbd6b`、`d8b5828`）。[XGC CI 工作流](../.github/workflows/xgc.yml) 在 push / pull_request 上跑门禁与 CPU 测试，GPU 集成测试在带显卡的验收机执行。历史成功记录见运行 `45245793893`。 |
@@ -28,7 +30,7 @@
 |---|---:|---|
 | [百万字段读](crates/xgc-world/tests/m0_bench.rs)，逐行累加 `Transform.position[0]` | 0.9121 ms（三次进程 0.8998–0.9780） | ≤ 1 ms，通过 |
 | [十万实体层级传播](crates/xgc-sim/tests/m0_bench.rs)，深度 16，每次移动根并核对全量结果 | 1.2831 ms（三次进程中位 1.2255–1.3501） | ≤ 2 ms，通过 |
-| [全量 schema 序列化](crates/xgc-xtask/tests/m0_bench.rs)，30 个类型、80,036 字节 | 0.3852 ms（三次进程中位 0.3820–0.3940） | ≤ 50 ms，通过 |
+| [全量 schema 序列化](crates/xgc-xtask/tests/m0_bench.rs)，31 个类型、81,617 字节 | 0.3852 ms（三次进程中位 0.3820–0.3940） | ≤ 50 ms，通过 |
 | [基础固定步](crates/xgc-sim/tests/steady_state.rs)，256 实体且末端子节点的 x 到达 549 | 九组均为 0 次 / 0 字节 | 预热后零分配，通过 |
 
 在 `xgc/` 运行 `cargo test --locked --offline --release -p xgc-world -p xgc-sim -p xgc-xtask --test m0_bench -- --ignored --nocapture --test-threads=1`。基础循环用 `cargo test --locked --offline --release -p xgc-sim --test steady_state -- foundation_world_loop_has_no_allocations --exact --nocapture --test-threads=1`。计时先用 `--no-run` 完成构建，再在独占窗口串行跑测试产物。
@@ -413,7 +415,7 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 ## 迁移 Lua 接口审计
 
-干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。182 个旧全局函数中，180 个同名引擎绑定已注册；其余 2 个 `error` 和 `warn` 解析为 Lua 标准函数，不由引擎重写。报告按分类逐名列出缺项，并记录钩子、物理、碰撞、生成、变换及动画的结算时序。`projects/XGame` 的八个脚本使用 31 个不同的旧接口名，实测均有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs) · [迁移回归](crates/xgc-cli/tests/migrate_project.rs)
+干跑和正式项目迁移都会输出 `lua-api` 段。新版名单来自生产 Lua 挂载环境，旧版名单固定自旧引擎的 `--export-script-api` 目录。M4 收口后 182 个旧全局函数全部有同名引擎绑定：`legacy=182 registered=182 missing=0 standard_only=0 extra=0`（`extra=[]`、`xgc=[add,log,remove,set]`）。`warn` / `error` 按旧签名重新绑定：首参为表/userdata 时 `warn(ctx,msg)` / `error(ctx,msg)` 写 stderr 且不抛错，首参不是表/userdata 时回退 Lua 标准 `warn` / `error`（`warn("@on")`/`"@off"` 开关与 `error("msg")` 抛错语义保留；批模块仍只见标准库）。报告按分类逐名列出缺项并记录钩子、物理、碰撞、生成、变换及动画的结算时序；`tmp/xgc-m4-audit/three-way.txt` 核对旧端 182 名 / 18 分类 / 7 钩子与旧文档、旧注册表三方逐名一致；`projects/XGame` 八个脚本实际调用 31 个不同旧接口名，全部有引擎绑定。逐名注册审计衡量可见性，具体语义由运行回归验收（旧日志语义见 `crates/xgc-script/tests/legacy_logging.rs`；破坏性/链式销毁钩子见 `destroy_hooks.rs`；迁移审计见 `crates/xgc-cli/tests/migrate_project.rs`）。[旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) · [运行时探测](crates/xgc-script/src/api.rs)
 
 真实项目回归核对两种迁移的审计段相同、干跑未写目标目录、迁移后脚本和原文件逐字节一致。首行项目汇总和退出码沿用原协议。
 
@@ -452,6 +454,18 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 存档 9 个旧全局名称本轮接通：`save_game` / `load_game` / `has_save` / `save_slots` / `save_set` / `save_get` / `save_remove` / `entity_save_set` / `entity_save_get`。存档数据模型与体检放在 `xgc-world::savegame`（格式版本 1，只收有限数字 / 布尔 / UTF-8 文本，旋转要求近似单位四元数，实体按 ID 排序后写盘），槽名归一、RON 读写与目录查询放在 `xgc-store::savegame`（`Saves/<slot>.sav`，原子替换，读档先解析体检、坏档不产生副作用）。槽名必须先按项目相对路径规则校验再拼 `.sav`，否则 `..` 接上后缀会变成合法文件名 `...sav` 而绕过越界检查。脚本层不直接碰文件系统，`has_save` / `save_slots` 与变量表由宿主注入的只读 `SaveSource` 开启；独立运行时没有存档上下文，沿用旧端返回 `false` / 空表 / `nil`。`save_game` / `load_game` 只登记帧末请求且后写覆盖前写，宿主在帧末按「存档 → 读档 → 显式切场景」结算并保留旧端中文日志；读档先校验文件，`save.scene` 与当前场景不同时先切场景再套状态，切换或装载失败保持旧世界不动。变量表存于共享 `ScriptView`，全局变量跨场景保留，销毁实体与切场景只清对应实体变量，挂载顶层初始化失败经检查点回滚。存档只捕捉局部变换、动态刚体线 / 角速度与全局 / 实体变量，不保存运行时生成或已销毁实体、脚本 `state_*` 与时钟；动态体速度优先取物理后端运动句柄，无后端或角色实体回落 ECS `Velocity`。读档的刚体位姿先按父链合成世界位姿写入 `BodyRestore` 瞬态队列，由 Rapier 在运动学体位姿推送之后、速度队列之前消费，避免 `VelocitySystem` 已推进 ECS 后再从局部重算而多积分一次；该队列与运动句柄不进 `WorldData`、快照或 `state_hash`，恢复世界数据 / 快照时清空。红例：把恢复改为在 Rapier 恢复时从 ECS 现算世界位姿，宿主动态体回归在轴 1 位置报 `4.988419 != 4.993869` 并退出 101（`tmp/xgc-m4-save/red-pose.log`），改回保存的世界位姿后通过；槽名 `..` 拒绝单测在修复前同样先红。新增回归 16 项（`xgc-world` 3、`xgc-store` 单测 1 + 集成 4、`xgc-script` 5、`xgc-host` 3），迁移干跑与正式输出核对 `legacy=182 registered=178 missing=4 standard_only=2 extra=0`。本轮 Windows MSVC 离线格式检查、全目标检查、严格 Clippy、xtask、文档门禁与全量串行测试通过：226 个测试目标 1,148 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志在验收机 `tmp/xgc-m4-save/`（`full-tests.log`、`clippy.log`、`check.log`、`fmt-xgc.log`、`xtask.log`、`gates-docs.log`、`gates-compat.log`）。
 
 变形目标（morph target）切片补齐旧全局脚本 API 的最后两个引擎名称 `morph` / `set_morph`，并打通迁移 → 组件 → 动画 → 渲染：迁移把旧 `Mesh.morph_weights` 写成 `render.morph` 组件（仅非空权重建组件），`xgc-migrate` 不再把它记为未迁移字段；组件注册表 / schema / 校验 / 构造同源于 `Morph { weights }`（组件 ID 0x0205，`Vec<f32>` schema 不设范围上限，权重在每个消费端按有限且 clamp 0..1 处理）。GLB 解析 `extras.targetNames`、`mesh.weights` 与每个目标的 POSITION/NORMAL 位移（缺失 POSITION 按零位移，若所有目标都无 NORMAL 则 normals 为空；形状不一致拒绝载入）；动画解析 `weights` 通道并支持 LINEAR / STEP / CUBICSPLINE，优先级保持旧约定「剪辑权重 > 实体权重 > 模型默认」，无蒙皮模型也可由基础剪辑驱动形变。渲染端按有效权重在 CPU 把目标位移加到基础顶点并重算法线，再按需叠加 CPU 蒙皮；有形变的实体与蒙皮共用 `deform:{entity}:{model}` 独立 GPU 网格缓存，不污染按模型共享的静态顶点/索引缓冲；保守包围盒按所有目标正负位移求并，避免形变被视锥剔除误删。脚本 API 走命令队列（同帧读回按队列推演），实体缺少组件时 `morph` 返回 0、`set_morph` 自动补 `render.morph`，目标下标负数归 0、256 及以上拒绝，越界值 clamp、非有限值拒绝。实测新增 7 项回归通过（`xgc-render` 3 条单测 + 3 条端到端、`xgc-script` 1 条覆盖同帧读写 / 稀疏扩展 / 边界与重复建组件的 `morph_api` 回归）：合成 GLB 解析与权重采样、名称回退与坏形状拒绝、真实离屏 GPU 下权重 1 与动画权重覆盖实体权重 0 都让中心像素明显变化；`xgc-migrate` 项目迁移改为断言生成了 `render.morph` 且不再出现 morph 未迁移警告；`xgc-cli` 迁移审计实测 `legacy=182 registered=180 missing=2 standard_only=2 extra=0`，`standard_only=[error,warn]`，`[animation]` 已含 `morph,set_morph`。红证据：临时移除 `morph_api` 注册后 `tmp/xgc-m4-morph/red-script.log` 显示 `morph` / `set_morph` 为全局 nil（退出码 101）；临时让 `effective_weights` 返回 `None` 后 `red-render.log` 中形变渲染用例失败（退出码 101）；临时去掉迁移的 `render.morph` 写入后 `red-migrate.log` 中项目迁移断言失败（退出码 101）；恢复后三个文件 SHA-256 与变异前逐项一致（`restore-hashes-after.log`）。本轮离线格式、全目标检查、严格 Clippy、xtask、文档门禁与全量串行测试通过：228 个测试目标 1,155 项通过、0 失败、30 项默认忽略；反兼容门禁 471 处命中仍在基线内。日志与证据位于验收机 `tmp/xgc-m4-morph/`。
+
+### Lua 审计与结算时序（2026-12-18）
+
+旧端 182 个全局函数名、18 个分类与 7 个钩子（`start` / `update` / `fixed_update` / `on_collision_enter` / `on_collision_exit` / `on_anim_event` / `on_destroy`）与本轮 [旧版名单](crates/xgc-migrate/src/legacy_lua_api.txt) / 旧文档 / 旧端 `lua_api.rs`+`ui_api.rs` 注册逐名对比，四方差集均为空；`projects/XGame` 八个脚本实际调用的 31 个不同旧名全部有 XGC 绑定，未绑定调用 0（`tmp/xgc-m4-audit/three-way.txt`）。旧脚本里出现的 `on_start` / `on_update` 只是普通函数字面量，不属于 7 个引擎钩子，XGame 当前脚本未使用。最新迁移审计为 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`（`extra=[]`、`xgc=[add,log,remove,set]`、`[time] registered=[delta,error,log,set_time_scale,time,time_scale,warn]`）。逐名清单、分类统计与残余风险见 `tmp/xgc-m4-audit/final.md`。
+
+`warn` / `error` 按旧端首参分派重新绑定（P0）：首参为表 / userdata 时 `warn(ctx,msg)` / `error(ctx,msg)` 写 stderr（`[lua] warning:` / `[lua] error:`）且不抛错；首参不是表 / userdata 时回退 Lua 标准 `warn` / `error`，保留 `warn("@on")`/`"@off"` 开关与 `error("msg")` 抛错语义。批模块仍只见标准库，不把旧端包装算进引擎绑定。旧实现下 `legacy_logging` 红例退出 101（`tmp/xgc-m4-audit/fix-red/red-tests.log`），改后 `xgc-script` 28 个目标全绿、`migrate_project` 2/2、`savegame`/`scene_switch`/`script_pose`/`physics_scripts` 宿主回归全绿（`fix-green/`）。
+
+待销毁实体的残余钩子（P1）：同一固定步内被更早钩子标记待销毁的实体，不再收到 `start` / `update` / `fixed_update` / 碰撞 / 动画事件；`on_destroy` 仍按旧端节奏在下一步按 `EntityId` 升序触发。8 环链式销毁每环恰好一次且按序；重复 `destroy` 只通知一次。旧实现下 `destroy_hooks` 红例在残余 `on_anim_event` 处失败（`E2hit;D2;…;D8;`），改后 2/2 通过（测试每个链接用独立观察者实体记录 S/U/F/C，避免被销毁者自身组件不可读）。
+
+现行结算口径分两层，历史切片里的「帧末」按各自语境理解：
+- **脚本批次末**：`ScriptRuntime::run_frame` 在本步宿主阶段内把本帧命令 plan/apply；默认调度把宿主阶段排在物理 / Rapier / UI 之后、动画 / 动画状态机 / 层级之前，所以脚本本帧写的 `Animator` / `morph` / 局部变换能被同一步的动画 tick 与层级系统读到，而物理相关写入与施力在下一步物理推进前消费。`morph` / `set_morph` 进命令队列，同帧读回叠加视图与未提交命令（`morph_api.rs`），实际世界写入在批次末；`time_scale` 是例外，不走命令队列，即使同帧命令计划无效也提交。
+- **宿主整帧末**：`ScriptedRunner::advance` 在固定步、根运动、粒子、音频之后调用 `apply_frame_end_requests`，顺序固定为「存档 → 读档 → 显式切场景」；读档先校验，切换或装载失败保持旧世界不动。没有专门的失败回滚注入测试，这是残余风险；`savegame` / `scene_switch` / `script_pose` 回归覆盖成功路径与坏槽名拒绝。相关代码：[运行时](crates/xgc-script/src/runtime.rs) · [宿主帧末](crates/xgc-host/src/save.rs) · [默认调度](crates/xgc-sim/src/schedule.rs)
 
 ### Lua 挂载状态
 
@@ -505,7 +519,7 @@ HUD 图片按项目相对路径或 GUID 从同一资产目录读取。GPU 回归
 | CharacterDemo | 264 步，`ec041f117d701709`，5 张实际玩家画面 | 无输入自动取景 3 张严格图通过，总差异均为 0.01%。 |
 | BehaviorsDemo | 300 步，`c0c231e0607fe8d2`，四入口一致，7 张实际玩家画面 | 插件运行后七张同机自动取景图通过严格门禁。见[样例实测](#behaviorsdemo-同机画面对照)。 |
 
-第一轮三个项目的输入、轨迹、图片和校验记录位于验收机 `tmp/xgc-m6-samples-next/`。上表只记录各样例已测入口，不等同于 §15.5 已通过。独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收。
+第一轮三个项目的输入、轨迹、图片和校验记录位于验收机 `tmp/xgc-m6-samples-next/`。上表只记录各样例已测入口，不等同于 §15.5 已通过。独立真实项目 LanternHarbor 的迁移、冻结、发布与回滚演练见[独立真实项目 LanternHarbor](#独立真实项目-lanternharbor)；其编辑器实窗截图、cooked 脚本音频闭包与严格 parity 内部线仍开放。
 
 本轮 Windows MSVC 离线门禁通过格式、全目标检查、严格 Clippy、xtask 和 991 项测试，另有 20 项默认忽略。31 项 schema 两次导出逐字节相同。showcase 151 个状态检查点和四张同机严格图通过。三关原生与整包各重跑 37,255 步，轨迹、六张截图和 HUD 文本与各自 golden 逐字节一致。编辑器实际层级面板另外生成 1280×720、1440×720、1920×720 三档截图。文档门禁零错误、零警告。反兼容门禁仍较原基线多 14 处，基线保持原值。
 
@@ -650,6 +664,18 @@ Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。2
 
 Windows MSVC 离线格式、全目标检查、严格 Clippy 和 xtask 通过。210 个测试目标共 1,073 项通过、23 项默认忽略。内建 schema 两次导出逐字节一致，含尾换行 80,037 B，30 种类型，仅移除 `plugin.rust`。Showcase 通过 151 个状态检查点和四张同机严格图，编辑器实际界面通过 1280×720、1440×720、1920×720 三档截图回归。重新生成的无插件远岸接力检查为 0 问题，包的 12 个签名文件中，九个非世界文件逐字节不变，三个 XGCB 除版本字外仅修正了 234 个相差一个 ULP 的旧 f64 槽，现与原 JSON 数值逐位一致。原生和整包无头各回放 37,255 步，14 份对照文件分别与 golden 逐字节相同。文档门禁通过；反兼容门禁仍记录原有 481 处命中、超原基线 10 处，未修改基线。集成日志与格式复核回执位于验收机 `tmp/xgc-m6-migration-next/integrated.9cutrf/`。
 
+## 独立真实项目 LanternHarbor
+
+[LanternHarbor](acceptance/real-project/README.md)（灯港夜航）是为 M6 从零创作的独立项目：2 个场景、43 个实体（harbor 21 / lighthouse 22）、1 个预制体、3 份 Lua、3 个自写 GLB、9 个材质、2 段合成 WAV；不是从 XGame 或既有样例复制。旧格式源由 `acceptance/real-project/generate.py` 确定性生成，迁移输出到新目录后旧源未改：旧端 `--check` 退出 0（`scenes=2 entities=43 lights=2 … assets=18`），`migrate --dry-run` 与正式迁移退出 0（`copied=36 prefabs=1 prefab_entities=2 components=261 asset_references=52 entity_references=19 unmatched=0`；Lua API 缺 2 个均为标准库 `error`/`warn`），`xgc check` 退出 0（`problems=0`）。回执、`entity-id-map.json` 与迁移后项目副本位于 `acceptance/real-project/`。
+
+玩法与回放：895 步输入（WASD + E）完成两场景，第 545 步启航切入灯塔场景，终态 19 实体 / 2 脚本 / 哈希 `ae1dbd92756eec12`。XGC 原生 CPU、原生 GPU、整包 CPU、整包 GPU 四路轨迹的前 4 列（步号/场景代际/场景/实体数）与终态哈希逐字节一致，PNG/HUD 逐字节一致；重复运行与跨时间复跑（`tmp/xgc-m6-real/repro-20261218-001329/`）逐字节一致。原生回放 PCM 在 6 段非零（均为 `bell.wav`；`tide.wav` 启航帧触发但同帧切场景重置，PCM 为 0）；整包 `pack`（35 个内容文件 + `cook.json`，摘要 `84dad624…`）因只按组件 schema 依赖扫描、不收录脚本字符串引用的 WAV，cooked 回放有 2 条 audio 读取失败且 PCM 全零——已记录的工具链缺口，世界/渲染/HUD 不受影响。
+
+同机旧/新画面（RTX 2060 / Vulkan / 610.88，1280×720，旧端 `mode=scene`）：harbor 第 300 帧总差异 2610/921600（0.28%）、结构性 749（0.0813%）、`max=143`，过 `xgc gate`（结构 ≤0.5%、总差异 ≤2%）；lighthouse 第 895 帧对旧端 350 帧总差异 3785/921600（0.41%）、结构性 325（0.0353%）、`max=138`，过 `gate`。`xgc parity` 严格内部线（≤0.01%）未达：harbor 内部 175（0.0190%）、lighthouse 118（0.0128%），差异集中在 HUD 文字抗锯齿边与箱子/码头/水面边缘的 1–2 像素带与软阴影，无大片或几何级差异；未调阈值。旧端无 `--scene`，灯塔对照用临时副本改 `entry_scene` 跑 350 帧，XGC 取 895 步中的灯塔段（相对第 351 步，`S` 274–308 后船静止）。证据：`acceptance/m6-real/evidence/`。
+
+发布、冻结与回滚演练（`acceptance/m6-real/publish_rollback_drill.py`，13 步、16 条断言全过）：冻结前 `check` 退出 0 → `pack` 退出 0（包清单 36 文件，摘要 `84dad624…`）并保留独立冻结副本 → 冻结包 CPU 回放（`ae1dbd92…`）→ 候选 v2（仅改灯塔完成文案与 HUD）`pack` 退出 0（`ade6e94d…`）→ 替换发布 v2（旧包按事务回收，无 marker/previous 残留；回放 `8e7aad9759e1b36a`）→ 用冻结包回滚 v1（摘要与回放回到 `84dad624…` / `ae1dbd92…`）→ 模拟中断（output 缺失 + previous + 事务标记）后坏源打包退出 1 并自动恢复上一版，回放通过 → 篡改包内脚本/世界分别被播放器以退出 1 拒绝（`cooked 文件校验失败：文件内容变化：…`），删模型后 `check` 退出 2（6 条 `[asset.missing]`）。项目无原生插件，插件 SHA-256 授权不适用；既有插件证据见 `examples/behaviors-plugin/README.md`。
+
+未完成项：独立项目的编辑器无头 / `--ui-shot` / 实窗截图（XGC 编辑器无此参数，未以旧端 `--ui-shot` 代替）；cooked 脚本音频闭包（G1）；严格 parity 内部线；零分配与 XG-Bench 由引擎回归 / m2 / m5 负责，本次未跑基准。详细验收矩阵、哈希与复跑说明见 [`acceptance/m6-real/README.md`](acceptance/m6-real/README.md)。
+
 ## 十分钟三关回放
 
 [远岸接力](acceptance/m2-course/README.md)从 XGame 的原生迁出物取用角色、HUD、模型与 Beep，生成独立项目。潮汐栈道依次通过 13 座潮标。云桥峡谷跳过 15 处断桥并走到出口。中继站靠近并接通八个终端后才可到达胜利画面。过关更新 HUD 并播放音效，前两关按 Enter 继续。取消云桥的跳跃输入后无法到达下一关。中继站只靠近终端不能过关，届时在范围内按 Enter 才会结算。
@@ -666,7 +692,7 @@ Windows MSVC 离线全目标检查、严格 Clippy、格式、xtask 及文档门
 
 无插件项目中，`xgc pack <项目目录或 project.xgc> <输出目录>` 组包全部登记场景，包括未列入构建顺序的场景。`xgc pack <世界.json> <项目根> <输出目录>` 组包单个世界。`cook.json` 第 3 版的完整性签名涵盖场景目录、持久 ID 水位、输入、画面、碰撞设置和文件表。世界以 `Worlds/` 下的 XGCB 存放。旧包请从项目重新生成到新目录。`xgc run-cooked <目录> [帧数] [--scene <场景名>]` 和播放器共用场景选择及切关逻辑，每次读取世界时核对实际字节。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [共用包入口](crates/xgc-host/src/cooked.rs)
 
-依赖从组件 schema 的资产引用出发，递归收录预制体、材质、glTF 外部缓冲和贴图及对应的 `.meta`。模型、脚本和音频按项目根与 `search_paths` 的顺序解析，组包保留实际命中的位置。整项目组包预检每个世界的必需依赖。回归分别从构建关卡引用被源扫描排除的 `target/b.lua`、删除实际 Fox 模型的外链缓冲。修复前两者均误发布，修复后均退出 1，点名缺失文件并保留上一版可运行的包。预制体和 glTF 的依赖扫描与复制使用同一次读取的原文。[搜索根回归](crates/xgc-cli/tests/cooked_search_paths.rs) · [整项目回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [预制体回归](crates/xgc-cli/tests/cooked_publish.rs)
+依赖从组件 schema 的资产引用出发，递归收录预制体、材质、glTF 外部缓冲和贴图及对应的 `.meta`。模型、脚本和音频按项目根与 `search_paths` 的顺序解析，组包保留实际命中的位置；**仅组件 schema 引用的音频会入包，脚本字符串 `play_sound("Resources/Audio/…")` 引用的 WAV 目前不入包**（LanternHarbor 实测 G1，见[独立真实项目 LanternHarbor](#独立真实项目-lanternharbor)）。整项目组包预检每个世界的必需依赖。回归分别从构建关卡引用被源扫描排除的 `target/b.lua`、删除实际 Fox 模型的外链缓冲。修复前两者均误发布，修复后均退出 1，点名缺失文件并保留上一版可运行的包。预制体和 glTF 的依赖扫描与复制使用同一次读取的原文。[搜索根回归](crates/xgc-cli/tests/cooked_search_paths.rs) · [整项目回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [预制体回归](crates/xgc-cli/tests/cooked_publish.rs)
 
 `cook` 和 `pack` 共享同级暂存、清单及文件校验、父目录发布锁和事务恢复。资产型 `cook` 在完整清单及文件一致时复用已发布产物。`pack` 在发布前回读 XGCB，核对世界内容和组件构造。失败时保留上一版。回归覆盖并发发布、三个中断边界、无归属目录保护和包文件篡改。恢复验收使用预置目录状态，适用范围是本地文件系统上的协作发布。[发布回归](crates/xgc-cli/tests/cooked_publish.rs)
 
@@ -790,6 +816,16 @@ Lua 的 `print`、`warn`、`log(ctx, ...)` 与 `xgc.log` 统一写入 stderr。C
 另起 Release 进程逐条重放第二次试跑实际送达的 24 个请求，每次从新响应取游标、计划和回放标识。原验收器逐项核对 50,000 个字段、61 个状态哈希及 366 个位置，终态为 `f88fe85c2563df6a`。十个千行查询为 1.3849–1.6434 ms，100 处修改的计划和提交共 1.8292 ms，全部已定 RPC 耗时门槛通过。该记录属于协议重放，独立 Agent 的两次试次保留各自的判定。逐项回执位于 `tmp/xgc-m1-query-compact/full/runs/m1-9-protocol-replay/verification.json`。本轮 Windows 离线全量测试 1,087 通过、0 失败、27 忽略，格式、严格 Clippy、架构及 schema 检查通过。Showcase 的 151 个检查点和四张严格图、原生插件 300 步四路回放，以及无插件三关 37,255 步的原生和整包 golden 均通过。运行日志位于 `tmp/xgc-m1-query-compact/final.c57bfe/`。
 
 首分歧帧已由进程回归判定。S2、S4 无头负载已有实测，[S2 中档](#s2-物理场基线) CPU 时延以及 [S4](#s4-脚本城基线) CPU、Lua 和加载时间仍超出设计预算。[首分歧回归](crates/xgc-cli/tests/mcp_sim_run.rs) · [MCP 定向回归](crates/xgc-agent/tests/mcp.rs)
+
+### 第 9 项 r2 干净回执（2026-12-18）
+
+2026-12-18 用 `a49f5b8` 的 Release `xgc.exe`（15,970,816 B，SHA-256 `2cada9a…`）重跑第 9 项。执行者是独立 Codex CLI 进程（PID 22784，`gpt-6.3-astra` / high，独立 `CODEX_HOME` 与仅含 `TASK.md`+`out/` 的工作区），经中继访问 MCP；中继审计与 `xgc` 侧原始报文逐条对账。严格验收 `verify.py --mode independent` 退出码 **0**、**56/56** 检查通过（`tmp/xgc-m1-acceptance-r2/verification.json`，generated 00:25:13）。
+
+- 业务调用 **24 转发 / 24 提交 / 0 拒绝**：`edit_plan` 2、`edit_apply` 2、`world_query` 11（10 页×1000 + 1 次 200 行样本）、`world_get` 6、`world_digest` 1、`sim_run` 1、`sim_replay` 1；另 1 次种子预载。两次前序真实试次留证：`run-sandbox-blocked`（Windows workspace-write 被本机策略拒绝，0/24）、`run-relay-bug`（中继阶段判断 bug 误拒首查，4/24，已修复）；两次均未冒充成功。
+- 终态 1,000→10,000 实体、`revision=3`、`next_entity_id=10001`、实体 revision `{1:900, 2:9000, 3:100}`、`state_hash=cab4e7e253d8a006`，与 oracle 复算一致；10 页共 50,000 字段格；60 帧、61 检查点、6 个 watch ID 全匹配，`sim_replay` matched=true。
+- 200 行样本正文 **7,699 B**（含 `core.velocity:linear` 列；整条 JSON-RPC 行 8,653 B），与 oracle 归一化后逐字节一致。旧 5,973 B / 2,770 token 来自另一份旧题面/旧种子（字段集不含 velocity），旧种子与脚本已不在仓库，无法逐字节复算；本机无离线 tokenizer，`token_measured=null`，**不把 7,699 写成 5,973、不编造 token**（`bytes_match_old_5973=false`，`xgc/acceptance/m1/README.md` §4）。
+- 限制：`os_level_file_isolation=false`（首轮 workspace-write 被策略拒绝后按授权用 danger-full-access；隔离为独立 HOME/工作区 + 题面 + 中继审计）；访问审计为命令日志 + 工作区快照核对，`agent_access_audit` 曾因执行者自写 `out/verify.py` 引用 TASK 中继启动命令而误报，逐条核对 12 条命令后已留痕为 `prior_false_positive`；仅一次成功独立试次。
+- 复跑/工具/题面/失败回执：`xgc/acceptance/m1/README.md`、`xgc/tools/m1/`、`tmp/xgc-m1-acceptance-r2/`（174 MB）。
 
 ## 脚本物理固定步
 
@@ -1088,3 +1124,122 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 3. 旧新逐帧 trace（XGC 侧 `xgc trace` 已建、脚本帧也已纳入，缺旧端输出；视觉方面导了 `NORMAL` 的模型已按旧端口径着色）+ 截图像素门禁已建（`xgc gate`，参考在 `xgc/acceptance/`：逐帧 trace 151 个 checkpoint + 4 张截图全过，退出码 0/1/2）；视觉余差归因工具 `image-diff … report` 已建（只差 1 LSB 的 0.72% 像素、结构性 0.08%、与旧端总差异 1.01%），跨帧对照已确认余差是静态的、旧 UI 脚本布局 / 文本 / 样式 setter 与焦点三件套已按旧端语义对齐、UI 覆盖层已换旧端 SDF（圆角 AA + 边框；UI 区域结构性归零、第 150 帧 max 仍 136），余差收窄还剩狐狸位姿残差、木箱与阴影轮廓、红球高光；性能门禁的 XGC 侧热路径分配门禁已建立；CI release 基线已建立（`.github/workflows/xgc.yml` 的 `test` job 跑 `steady_state --ignored`，只记数字）。
 4. 密码学签名 / 跨机器增量。
 5. 推送 + CI（已通：推送恢复；`.github/workflows/xgc.yml` 运行 45245793893 结论 成功，见矩阵）。
+
+---
+
+## 2026-12-18 复验纪要（M1–M6 收口轮）
+
+> 工作时间 2026-12-17 23:10 – 2026-12-18 02:17（Asia/Shanghai）；基线 `a49f5b8`，本轮实现/文档/验收入口提交与推送记录见文末「提交与推送记录」。
+> **顶部「未完成」结论保持不变**：本轮关闭 M1 第 9 项、M3 整树 Revert、M4 P0/P1、M5 S5 内存、M6 独立真实项目与迁移/冻结/发布/回滚演练、以及 `xgc/docs` 文档交付；M2 S1、M5 S2/S4/S5 的 p99/吞吐、M3 结构性 Apply 与视口无头等价、M6 的 G1–G3 与示例重跑、隔离回滚仍开放，故不把割接标记完成。
+> 复验机：i7-10700 / 32 GiB / Windows 10 19045 / RTX 2060 6 GB / Vulkan 610.88；GPU 与性能测试均串行（`RUST_TEST_THREADS=1`），各基准按 agent 的独占时间窗执行；机器在 00:00 后仍有常驻编辑器与其它 CPU 编译/测试，窗口外轮次已在各报告中标注。历史章节保留原文；凡与本轮实测冲突者以本节与 `xgc/docs/reference.md` §7 的差异清单为准。
+
+### 0. 最终门禁（`tmp/xgc-final/`）
+
+| 门禁 | 命令（`xgc/` 下） | 结果 | 原始日志 |
+|---|---|---|---|
+| 格式 | `cargo fmt --all -- --check` | 0 差异 | `fmt.log` |
+| 严格 Clippy | `cargo clippy --locked --offline --workspace --all-targets -- -D warnings` | `clippy_rc=0`；workspace 自身 0 警告（日志仅 eframe `DummyStorage` 与 reflect-derive `linker_messages` 上游/链接器噪声） | `clippy.log` |
+| xtask | `cargo run --locked --offline -p xgc-xtask -- check` | 通过；572 个 Rust 文件最大 747 行；依赖 17；schema 31 类型 81,617 B 确定性 | `xtask.log` |
+| 文档门禁 | `powershell -File tools/check-docs.ps1 -Enforce`（仓库根） | 0 错误 / 0 警告 | `docs-gate.log` |
+| 反兼容门禁 | `powershell -File tools/check-no-compat.ps1 -Enforce`（仓库根） | 471 处命中，与基线一致，退出码 0；未抬高 | `no-compat.log` |
+| 全量测试 | `cargo test --locked --offline --workspace --all-targets -- --test-threads=1` | **232 个测试目标：1,182 项通过、0 失败、38 项默认忽略；EXIT:0**（基线 228/1,159/30） | `full-tests-r2.log`（SHA-256 `656c80f0348d2ee546cf19331938238599952baf67273c3f21ed5c413b403726`） |
+| M6 复跑 | `TS=20261218-0109 bash xgc/acceptance/m6-real/repro.sh` | 退出码 0；`exit-codes.txt` SHA-256 `f2637ea6…03b2b` | `tmp/xgc-m6-real/repro-20261218-0109/` |
+| MCP 工具数 | 最终 debug `xgc.exe mcp` 的 `tools/list` | **24**（含 `edit_plan_prefab_revert`） | `tmp/xgc-final/mcp-tools.txt` |
+
+全量测试首轮（01:08–01:42，`full-tests.log`）在 `xgc-render` 的 `assets::tests::frame_insert_defers_eviction_until_renderer_trim` 失败 1 项：该测试用空 `Mesh`（0 顶点）做预算驱逐，`mesh_footprint_bytes` 对空网格返回 0 B，`insert_prefetched` 记账 0 B，预算恒不超，旧模型自然不被驱逐；属测试自身无效场景，不是产品代码回归。已改为用 4 个顶点的非空 `Mesh`（48 B）并重跑。最终轮 01:43–02:16，退出码 0，232 个测试目标 1,182 项通过、0 失败、38 项默认忽略（`full-tests-r2.log`，SHA-256 `656c80f0…3726`；首轮日志 `full-tests.log` 保留为失败历史）。测试目标比 M0 基线 228 多 4 个，来自 M3 的 `prefab_revert`、M4 的 `destroy_hooks`/`legacy_logging` 与 M5 的 `s4_floor`/`s2_diag`。
+
+证据清单与 SHA-256：`tmp/xgc-final/evidence-sha256.txt`；本轮各任务原始证据在 `tmp/xgc-m1-acceptance-r2/`、`tmp/xgc-m2-s1/`、`tmp/xgc-m3-gaps/`、`tmp/xgc-m4-audit/`、`tmp/xgc-m5-cpu/`、`tmp/xgc-m5-s5/`、`tmp/xgc-m6-real/`；可复跑入口已随仓库提交到 `xgc/acceptance/{m1,m6-real,real-project}/`、`xgc/tools/m1/`、`xgc/docs/`。
+
+### 1. M0 基础计量（复核）
+
+未改 M0 代码与基准；复核 `tmp/xgc-m0-field-r2/full-tests-2.log`（228 个测试目标、1,159 项通过、0 失败、30 项默认忽略，SHA-256 `9f9184…`）、`check.log`、`clippy.log`、`xtask.log`、`docs-gate.log`、`no-compat.log` 均在；CUTOVER「M0 基础计量」四项数字（百万字段读 0.9121 ms ≤1 ms、十万实体层级传播 1.2831 ms ≤2 ms、全量 schema 0.3852 ms ≤50 ms、基础固定步 0 次/0 B）与原始日志一致。本轮 xtask 实测 schema 31 类型 / 81,617 B（不含末尾换行；含换行 81,618 B），与 CUTOVER「M0 基础计量」表一致。M0 四项仍达预算。
+
+### 2. M1 第 9 项：PASS（独立执行 Agent + 严格中继/验收）
+
+- 结算：`tmp/xgc-m1-acceptance-r2/verification.json` `passed=true`、`exit_code=0`、**56/56 checks**；执行者 = 独立 Codex CLI 0.177.0 进程（`gpt-6.3-astra` / reasoning high，PID 22784），非重放/非脚本冒充；严格隔离 `CODEX_HOME` 与 workspace（仅 `TASK.md` + `out/`），MCP 只挂 stdio 中继。工具/题面已提交：`xgc/acceptance/m1/`（`TASK.md`、`spec.py`、`verify.py`、`oracle.py`、`mcp_client.py`、`fixtures/seed_1000_v1.json` SHA-256 `1e0283…737c`）与 `xgc/tools/m1/`（`relay.py`、`make_seed.py`、`run_trial.py`、`selftest.py`）；复跑说明见 `xgc/acceptance/m1/README.md`。
+- 业务调用：转发 **24**、提交 **24**、被拒 **0**；`xgc` 侧实际收到 24 个 `tools/call` + 1 次 initialize 预载种子；分布 `edit_plan`2 / `edit_apply`2 / `world_query`11（10 页×1000 行 + 1 次 200 行样本）/ `world_get`6 / `world_digest`1 / `sim_run`1 / `sim_replay`1；中继墙钟 83.271 s。
+- 世界终态：实体 1000→10000、`revision=3`、`next_entity_id=10001`、`state_hash=cab4e7e253d8a006`；10 页×1000 行×4 字段 + 实体 ID = 50,000 字段格；60 帧、61 检查点、6 个 watch ID×61 值、`sim_replay matched=true`、`first_divergence=null`。
+- 200 行样本：正文 **7,699 B**（字符）/ 整条 JSON-RPC 行 8,653 B，正文 SHA-256（归一化）`bc3c19fc…` 与 oracle 逐字节一致。**旧参考 5,973 B / 2,770 token 未复现**：旧题面/旧种子（字段集不含 `velocity`）已不在仓库，本轮多 1,726 B；本机离线无 tokenizer，不编造 token 数——不把 7,699 写成 5,973，也不声称 2,770 token 目标已达成。
+- 失败历史保留：`independent/run-sandbox-blocked/`（沙箱策略 0/24）、`independent/run-relay-bug/`（中继阶段判断 bug 4/24 + 1 条 `STAGE_VIOLATION`）；最终运行 `independent/run/`。证据 174 MB 在 `tmp/xgc-m1-acceptance-r2/`（逐调用审计/双向报文/Codex 事件/两次失败试次）；不随仓库提交。
+- 结论：第 9 项「独立执行器按题面完成任务 + 24 调用/超预算拒绝/200 行样本」取得退出码 0 干净回执；旧 200 行字节/token 参考保持未复现。CUTOVER 早期 M1 段（2026-12-03/09 的 25 调用失败）保留为历史。
+
+### 3. M2 S1 50k 实例（S1）：吞吐未达 60 fps，CPU 6.7 ms 未达；GPU 通道和 ≤11 ms 达标
+
+基线 HEAD（`43b98fb0…`）与 B（`e6ac50c8…`）同窗背靠背（00:21，各 1 轮 20 样本）；之后 00:57 同窗复测 `B_main`（纯 m2）与 `main_v2`（含 m5 v2fix）；最终主树 `main_v2.exe` 即最终提交的 `PREFETCH_WORKERS=2` 之外唯一差异已确认，50k 全驻留无预取启动，无需重跑。
+
+| 指标 p50（p95） | 同窗基线 `base2` | B 后 `B1` | 00:57 同窗（`B_main` / `main_v2`） |
+|---|---:|---:|---:|
+| 抽取绘制列表 | 23.89 (26.50) ms | 14.85 (19.87) ms | — |
+| 渲染入口→提交返回 | 86.42 (100.89) ms | 45.79 (50.07) ms | 44.19–46.55 / 43.77–44.87 ms（p95 48.38–58.61） |
+| 渲染入口→队列完成 | 89.09 (102.30) ms | 48.96 (52.52) ms | 46.38–48.44 ms |
+| 每帧分配 / 字节 | 250,450 / 116.81 MB | 100,396 / 52.89 MB | 100,400 / 52.89 MB |
+| 进程峰值工作集 | 284 MB | 319 MB（B2s 278 MB） | 276–278 MB（首轮 318.8 MB） |
+| 主实例 GPU 通道（p50） | 3.96–4.33 ms | 4.61 ms | 4.44–4.79 ms |
+| 七通道耗时之和（p50） | 5.84–6.55 ms | 6.78 ms | 6.19–6.43 ms |
+| GPU 首→末通道 span（p50） | 30.43–30.53 ms | 14.03 ms | 12.29–14.17 ms |
+
+- 达标/未达：**GPU 通道耗时之和 ≤11 ms 达标**（5.5–6.9 ms）；**CPU 6.7 ms 未达**（最终 43.77–44.87 ms，距预算约 6.5–7 倍；相对基线 −47%）；**60 fps 未达**（端到端队列 46.4–48.4 ms ≈ 20.7–21.5 fps）；**GPU span >11 ms 仍存在**（通道间空闲随 CPU 提交从 30 ms 缩到 12–14 ms）；**显存峰值与窗口呈现仍未测**（`peak_vram_bytes` 未采集；`nvidia-smi` 系统值被常驻编辑器污染，不冒充进程显存）；200k 档对照未跑。
+- 归因与改动：抽取 23.9→14.9 ms、包围盒/实例/阴影/材质查找合批（`draw.rs`、`shot.rs`、`instanced.rs`、`shadow.rs`、`shadow_skin.rs`、`frame_color.rs`、`renderer.rs`）；实例/阴影缓冲与 bind group 跨帧复用；全静态场景跳过 50k GPU 蒙皮分流；`renderer.rs` partition 快速路径。`main1` 曾比 B1 慢 4.55 ms，定位为当时 m5-streaming 每帧 2 次 50k 预取全扫描 + 50k `is_inflight`，随 v2fix 消失（`main_v2` 与 `B_main` 同带）。
+- 旧 CUTOVER 20.738 ms 主实例 / 27.394 ms 通道和 / 67.9 ms CPU 在同机 HEAD 无法复现（shader/frame_uniform 自 a620f07 未改；旧 CPU 含 M4 前差异），保留旧记录并在 `tmp/xgc-m2-s1/report.md` §5 给出对照；世界哈希因 `7f311fe` Material 覆盖字段进入 `state_hash` 变为 **`749182ba5e12d040`**（画面 SHA-256 仍 `7cd702ab…`），`scene_bounds_probe.rs` 已带注释修正；CUTOVER 旧段 L71/L85/L123 的 `e4a5954824e50708` 保留为历史。
+- 黄金输出：1080p RGBA8 SHA-256 `7cd702abf3be520f7d32cfd25fb293e21f7811c3eccc56de4a29b4751f2c9235`、frame `14d291c3ed90bc3f`、关方向阴影 20,041 像素、移除点光 226,410 像素、第九盏灯逐字节相同；原始日志 `tmp/xgc-m2-s1/baseline/`，报告 `tmp/xgc-m2-s1/report.md`。
+
+### 4. M3 整树 Revert 达标；结构性 Apply、视口变换无头等价仍开放
+
+- ① **整树 Revert：达标**（编辑器工具栏 / MCP / JSON-RPC 三入口同一份世界计划；旧实现先红）。新增 `xgc-world::plan_prefab_revert`（复用 `map_entities`/`find_root`/`instance_entities`/`rebuild_globals`）、`xgc-agent` 的 `plan_prefab_revert`、MCP/JSON-RPC 方法 `edit.plan_prefab_revert`（MCP 工具名 `edit_plan_prefab_revert`，参数 `{entity}`，工具总数 24）；编辑器 `revert_selected_prefab` 走同一份 `load_instance_prefab` + `revert_prefab_with_ids`。真实迁出副本上：Pillar 资产 3 成员（36/37/38）改子件 37、新增 42、实例 B 根 39 挂外部父 13 保持 [7,2,-4]、水位 42→43；三入口终态 `scenes/showcase.json` SHA-256 **`003eadbb17bb9ec853d13de455d4c8df89b4c01d63e55ec07b34ccd73f1568c9`** 完全一致；`xgc check` 0 问题；保留 ID、父节点/世界变换、新增成员领新 ID、删除成员移除、空资产不动手、计划阶段零副作用。证据：`tmp/xgc-m3-gaps/REPORT.md`、`evidence/three-entry/summary.json`、`evidence/red-before/`、`xgc-world/tests/prefab.rs`、`xgc-agent/tests/project_authoring/prefab_revert.rs`、`xgc-agent/tests/mcp.rs`、编辑器 ignored `toolbar_prefab_revert_migrated_project`。
+- ② **结构性 Apply：仍缺**。组件结构增删、脚本路径、插件注册键、变体自身 Apply、结构覆盖、嵌套实例均未实现；已落 4 条旧实现先红用例 + 现状证据 + 实现建议（`evidence/red-world-structural-apply.log`、`red-world-plugin-key.log`、`tests-world.log`）。
+- ③ **视口变换无头等价：仍缺**。按收敛范围本轮未新增 transform 计划/方法；工具数保持 24。
+- 测试：`xgc-world` 3 目标 11 测试全绿、`xgc-agent` 全绿、`xgc-editor` 相关（含 ignored 工具栏验收）通过；无改 `xgc-script`/`xgc-render`/`xgc-cli`。
+
+### 5. M4 Lua 审计与 P0/P1 收尾
+
+- 三方对表（`tmp/xgc-m4-audit/`）：静态清单 182 函数/18 分类/7 钩子、旧端注册、文档声明三者一致；实机现行 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`（`error`/`warn` 作为旧签名的引擎绑定归入 registered；多余生命周期名 `on_start`/`on_update` 仍在但旧端脚本零使用，P1 保留）；7 钩子无缺失；XGC 示例项目 8 脚本 31 个旧端调用全被 XGC 接收。分类报告：`tmp/xgc-m4-audit/three-way.md` 与 `final.md`。
+- P0：`warn(ctx,msg)`/`error(ctx,msg)` 旧语义——首参 table/userdata 时写 stderr 不抛错，标准 `warn("…")`/`error("…")` 仍走标准库并保持 `@on/@off`；批模块标准表隔离。P1：同帧已被更早钩子标记待销毁的实体不再派发 `start`/`update`/`fixed_update`/碰撞/动画事件，`on_destroy` 仍在下一步按 EntityId 升序触发；8 环链式销毁每环恰好一次且按序。改动：`xgc-script/src/sandbox.rs`、`lib.rs`、`runtime.rs`；新增 `tests/legacy_logging.rs`(3)、`tests/destroy_hooks.rs`(2)；`xgc-cli/tests/migrate_project.rs` 断言更新为 182/182/0/0/0。全套 `xgc-script` 7 目标 + `migrate_project` 8/8 + 既有 `camera/character/collision` 用例全绿；红例在旧实现下实拍红（`fix-red/`）。
+- 结论：M4 P0/P1 在审计范围内闭环；残余风险：读档/切场景失败回滚仍无专门注入回归（源码在替换世界前校验并保持旧世界，`tmp/xgc-m4-audit/final.md` §6 已列），历史旧审计口径与 5,973 B 参考已由 `xgc/docs` 说明且不可复现。
+
+### 6. M5 S2/S4/S5（S5 内存达标；S2/S4/S5 卡顿未达；预算未抬）
+
+- **S2 中档（5000 动态 + 20000 静态）**：干净基线默认固定步三轮 p50 **32.653 / 32.720 / 36.609 ms**（中位 **32.720**；p99 33.589 / 36.109 / 50.425）；相邻隔离 Rapier prepare+run p50 30.399 / 30.601 / 30.800（中位 30.601）。哈希与 CUTOVER 一致（initial `7918e27c891574d5`、warmup `fbcdda63e91574d5`、end `3fc9b5c7e91574d5`，first_box_y=0.498590）。根因：`s2_diag` raw `pipeline.step` 四变体 full/no-query/no-pairs+no-query/no-pairs+query = **25.10/22.90/2.63/6.23 ms**，MultiSAP broadphase 5.39 ms/步、18 步预热远短于 2 s 休眠阈值故 5000 个接触全活跃；6.7 ms 需设计级改造（`DefaultBroadPhase`/调度/休眠策略），本轮只量后给方案，未抬线。证据 `tmp/xgc-m5-cpu/report.md`、`tmp/xgc-m5-cpu/s2_20261218-003849/`。
+- **S4 批模块（10000 实体，1 个批脚本）**：两轮 host 固定步 p50 **27.358 / 27.173 ms**（p95 29.689 / 29.229，p99 37.710 / 30.443），script_phase p50 27.276 / 27.426 ms；load_to_first_step 48.703 / 50.166 ms（≤200 ms 达标）；哈希/分配与 CUTOVER 一致。空回调下界 `s4_floor`：无脚本 10k 实体 1.929 ms、空批 update 6.183 ms、仅 `row:set` 26.954 ms、完整 28.147 ms——**0.5 ms 脚本预算在当前架构不可达**（10k 空批即 12.4 倍；无脚本底座 1.93 ms 也已超），6.7 ms 同样需架构级改造；建议决策层重估预算，不抬线。CUTOVER L134 的 664.439 ms 是历史 AABB+双物理行，不能当基线；L814/L143 的 27.7–30.3 ms 为参考，本轮同哈希干净值高约 10–18%（环境/构建差异未证实）。证据 `tmp/xgc-m5-cpu/report.md`。
+- **S4 逐实体（10000 独立 VM）**：host p50 **70.076 ms**（p95 81.018、p99 97.672），script p50 70.111 ms；first_step 4,730.853 ms / load_to_first_step 4,747.985 ms（远超 200 ms）；alloc 1,800,450 次 / 159,633,600 B；哈希一致。
+- **S5 流式遍历（128 分区 / 2 GiB 资产 / 3600 步）**：最终实现 `PREFETCH_WORKERS=2` + `PREFETCH_RADIUS=96`；`xgc-render` 新增 `prefetch.rs`，`assets.rs`/`gpu_mesh.rs`/`texture_bind.rs`/`gpu.rs`/`skinned.rs`/`lib.rs`/`renderer.rs`/`view.rs` 接入 512 MiB 有界模型缓存（当前帧/最近使用保护 + 距离优先淘汰、LRU 兜底、淘汰同步清 GPU/蒙皮缓存）+ worker 完成 GLB 读盘/PNG 解码/GPU 贴图与缓冲创建；`xgc-host/tests/streaming.rs` 新门禁（`cached_models ≤32`、`gpu_meshes ≤32`、峰值 WS ≤1.9 GB；旧实现红：step 456 33>32；新实现绿）。
+  - 正式 4 轮交替（热缓存，exe SHA-256 `734964cf…`）：**峰值工作集 0.768–0.796 GiB（824–855 MB，旧 2.248 GiB / 2,414,129,152 B，−66%，<2 GB 达标）**；GPU 显存峰值 2.32–2.35 GiB（旧 3.86–3.94 GiB）；进程私有提交 1.38–1.45 GB（旧 4.56 GB）。
+  - 卡顿：每轮 **>4 ms 步数 46 / 59 / 45**（旧 129，−54%～−65%）；all `step_to_submit` p50 0.28–0.29 / p95 2.32–2.51 / **p99 4.186 / 4.377 / 4.262 ms**（旧 22.87，−81%，**严格 p99 ≤4 ms 与 ≤36 步未达**）；first_use p50 0.30–0.33 / p95 0.81–1.82 / p99 4.01–5.22 ms（旧 21.74 / 27.91）；`submit_to_readback` p50 0.88–0.91 / p99 6.68–6.82 ms；分配 586,728–587,258 次 / 265,081,007–265,189,465 B（旧 654,159 / 6,667,976,892；字节 −96.0%）；遍历墙钟 6,500–6,674 ms（旧 8,575）。
+  - 语义：`final_hash=10a0d1abf5619588`、`final_rgba8_hash=b4f069535f7d1645`、128 色、2830 绘制帧、黄金像素与旧实现逐位一致；回放末帧回访 zone 0 一致。诊断轮（3-worker 37 步/4.033 ms、2-worker 28 步/3.712 ms）未在正式轮复现，不作结论。
+  - 剩余缺口：残余 >4 ms 的 82%–89% 在预取 worker 解码/上传窗口（触发后 1–13 帧；offset 5–9 为 inflate/PNG→RGBA CPU 争用，offset 10–13 为 2048² 建贴图 + 16.8 MB `write_texture` 与主线程队列争用；worker 结束后零 >4 ms）+ 返程 1–2 次 `wait_for` 20–22 ms；启动 step 0 26–29 ms、step 8 14–22 ms。要稳过 4 ms 需 worker 解码/上传与主线程错峰、回访保护/更早排产，或架构分块流式资产；当前“全驻留”则 2.25 GiB 超内存目标。
+  - 50k 交叉验证：`main_v2`（含 v2fix）43.77–44.87 ms 与纯 m2 44.19–46.55 ms 同带；+4.55 ms 归因消失。证据 `tmp/xgc-m5-s5/report.md`、`README.md`、`analysis.md`、`SHA256SUMS.txt`、`results/`、`bin/`。
+- 与旧 CUTOVER 的修正：S2 旧 664.439 ms 标历史；S5 旧“2.47 GB / 130 步 / 85 ms 首帧”由本节新基线替代说明；CUTOVER 顶部矩阵的 M5 未完成结论不变。
+
+### 7. M6 独立真实项目、迁移/冻结/发布/回滚演练与文档交付
+
+- 独立真实项目 **LanternHarbor（灯港夜航）**：为 M6 从零原创（非复制 XGame/三样例）：2 场景（pier/lighthouse，脚本 `load_scene` 切换）、43 实体、Lua 移动/收集/计分/终局、Prefab LanternPost、自建 GLB×3（Keeper/Boat/Lighthouse）+ WAV×3 + .mat×7 + HUD UI 4 实体；旧格式源 → `migrate --dry-run` → `migrate` → `xgc check` 全退出 0（`unmatched=0`，43 实体 1:1，`copied=36 prefabs=1 prefab_entities=2 components=261 asset_references=52 entity_references=19`）。项目、生成器、输入脚本、迁移产物、证据与 README 在 `xgc/acceptance/real-project/` 与 `xgc/acceptance/m6-real/`。
+- 可玩/回放：895 步（WASD+E）完成两场景，第 545 步启航切入灯塔；终态 19 实体/2 脚本/哈希 `ae1dbd92756eec12`；HUD、Lua 路标、PCM、世界轨迹可核；native 与 cooked 轨迹前 4 列全 895 行一致、世界/渲染/HUD 逐字节一致；整包两轮与原生两轮逐字节确定。
+- 旧/新画面对照（同机、1280×720、Vulkan 610.88）：harbor-300 差异 2,610/921,600（0.2832%）结构 749（0.0813%），lighthouse-350↔new-895 差异 3,785（0.4107%）结构 325（0.0353%），**`xgc gate` 口径（结构 ≤0.5%、总差异 ≤2%）通过**；严格 `xgc parity` 内部线（≤0.01%）**未达**：0.0190%（175/921,600）与 0.0128%（118）——不抬线，差异归因在 `evidence/diff/analysis/`。旧端 300/301 状态对齐（0.2832% vs 0.2827%）验证了边界对齐。
+- 冻结/发布/回滚/恢复/篡改拒绝演练：**13 步 16 断言全过**（`evidence/drill/drill-summary.json`）：冻结包 `84dad624…` → 发布 v2 `ade6e94d…`（回放 `8e7aad9759e1b36a`）→ 回滚冻结包（回 `84dad624…` / `ae1dbd92…`）→ 模拟中断后坏源打包失败并自动恢复上一版 → 篡改包内脚本/世界被播放器退出 1 拒绝 → 删模型后 `check` 退出 2。**边界/缺口（不伪造通过）**：G1 cooked 音频闭包（`xgc pack` 不收录仅被脚本字符串引用的 WAV → 整包 PCM 全零 + 2 条 audio 读取失败；原生 PCM 6 段非零）；G2 XGC 编辑器无 `--headless`/`--ui-shot`/截图参数，未取得独立项目编辑器实窗/编辑态截图；G3 严格 parity 内部线；G4 零分配/XG-Bench 未在本任务跑（由 m2/m5 与引擎回归负责）；三个示例未在本轮重跑（沿用旧证据）；跨机/隔离回滚未演练；本项目无原生插件故 SHA-256 授权不适用。
+- **文档交付**：新增 `xgc/docs/README.md`、`user-guide.md`、`reference.md`、`migration-guide.md`（40 章 / 1,010 行），根 `Docs/README.md`、`README.md`、`xgc/README.md`、`xgc/acceptance/README.md` 增加 XGC 入口/口径指向；`xgc/docs/reference.md` §7 列出与历史 CUTOVER/README 的数字差异（schema 31/81,617 vs 旧 30/38,848；MCP 24；plan 15 系统/11 批；测试数；M1 200 行 7,699 B 等）。文档门禁 0 错误/0 警告；`xgc/docs` 不声称替代根 `Docs/` 的引擎侧文档。§15.5 逐项核对表在 `xgc/acceptance/m6-real/README.md` §1：第 2/5 条在独立真实项目维度闭环，第 4 条在确定性/回放/`gate` 口径通过，但严格 parity、零分配与第 1/3/6 条仍需全局收口，**不宣称 §15.5 整体通过**。
+
+### 8. 开放出口（更新后）
+
+1. **M1**：第 9 项功能/流程已 PASS（退出码 0、24/24、56/56）；旧 200 行 `5,973 B / 2,770 token` 参考因旧题面/种子缺失且无离线 tokenizer，未复现；是否安装 tokenizer 并按旧口径复测由后续决定。
+2. **M2 S1**：CPU 6.7 ms 未达（43.8–44.9 ms）、端到端 60 fps 未达（46.4–48.4 ms ≈ 20.7–21.5 fps）、GPU span >11 ms；显存峰值、窗口呈现未测；200k 档未跑；GPU 通道和 ≤11 ms 达标。
+3. **M3**：整树 Revert 已达标（三入口字节一致 + 旧实现先红）；结构性 Apply（组件结构/脚本路径/插件键/变体自身/结构覆盖/嵌套实例）与视口变换无头等价仍开放。
+4. **M4**：P0/P1 闭环、三方审计 182/182/0/0/0；无已知功能缺口；历史 5,973 B 参考不可复现。
+5. **M5**：S5 内存 0.768–0.796 GiB 达标；S5 p99 4.19–4.38 ms / 45–59 步未达；S2 p50 32.72 ms、S4 批 27.2–27.4 ms / 逐实体 70.1 ms 未达；S4 0.5 ms 脚本预算与 S4/CUTOVER 664.439 历史口径待决策层确认；S2/S4 优化与 S1–S6 窗口合成/帧尾/CI 回归待补。
+6. **M6**：G1 cooked 音频闭包、G2 编辑器实窗/截图、G3 严格 parity、G4 零分配/XG-Bench、三示例重跑、跨机/隔离回滚仍开放；§15.5 未整体通过。
+7. **历史数字**：CUTOVER 早期章节的 S1 20.7 ms、S5 2.47 GB/130 步、S2 664 ms 等保留为历史并已加口径；本轮复验以本节为准。反兼容门禁保持 471（未升）。
+
+### 9. 提交与推送记录
+
+本轮在基线 `a49f5b8` 之上形成本地提交并推送 `origin/master`：
+
+| 提交 | 内容 |
+|---|---|
+| `300b81f` | M3：整树 Revert 共用世界计划，MCP/JSON-RPC/工具栏三入口一致 |
+| `4b374df` | M4：Lua 旧签名 warn/error、待销毁实体钩子跳过与 182 绑定对表 |
+| `ffe6644` | M2/M5：50k 实例化批处理与流式资产预取缓存 |
+| `68a1074` | M1/M6：独立 Agent 中继验收工具与 LanternHarbor 真实项目/演练证据 |
+| `0344d03` | docs：补 XGC 用户指南/参考/迁移指南并挂根文档入口 |
+| 收尾提交 | `M0–M6：收口复验纪要与全量测试/门禁证据`（本文件所在提交） |
+
+- 推送命令：`GIT_TERMINAL_PROMPT=0 git -c credential.helper="C:/ProgramData/Administrator/UGit/app-5.56.0/resources/app/git/mingw64/bin/git-credential-manager.exe" push origin master`。首次直接 `git push` 因 `credential.helper=manager` 在当前 PATH 中无对应可执行文件而卡在 `/dev/tty` 凭据提示，未产生远端变更；清理挂起进程后改用显式凭据助手成功。
+- 已确认 `origin/master` 包含 `0344d03`（`a49f5b8..0344d03`）；收尾提交推送后以 `git rev-parse HEAD` 与 `git rev-parse origin/master` 核对一致。
+- 未改顶部「未完成」结论；M0–M6 割接仍未完成，开放出口见上一节。
