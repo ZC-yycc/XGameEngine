@@ -1238,8 +1238,8 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 | `ffe6644` | M2/M5：50k 实例化批处理与流式资产预取缓存 |
 | `68a1074` | M1/M6：独立 Agent 中继验收工具与 LanternHarbor 真实项目/演练证据 |
 | `0344d03` | docs：补 XGC 用户指南/参考/迁移指南并挂根文档入口 |
-| 收尾提交 | `M0–M6：收口复验纪要与全量测试/门禁证据`（本文件所在提交） |
+| `9db3e8c` | `M0–M6：收口复验纪要、全量测试转绿与开放出口`（本轮收尾提交；其后仅对本文档补记提交号并刷新证据清单，不改代码、测试或结论） |
 
 - 推送命令：`GIT_TERMINAL_PROMPT=0 git -c credential.helper="C:/ProgramData/Administrator/UGit/app-5.56.0/resources/app/git/mingw64/bin/git-credential-manager.exe" push origin master`。首次直接 `git push` 因 `credential.helper=manager` 在当前 PATH 中无对应可执行文件而卡在 `/dev/tty` 凭据提示，未产生远端变更；清理挂起进程后改用显式凭据助手成功。
-- 已确认 `origin/master` 包含 `0344d03`（`a49f5b8..0344d03`）；收尾提交推送后以 `git rev-parse HEAD` 与 `git rev-parse origin/master` 核对一致。
+- 已确认 `origin/master` 包含 `0344d03`（`a49f5b8..0344d03`）与收尾提交 `9db3e8c`（`0344d03..9db3e8c`）；本节补记提交推送后以 `git rev-parse HEAD` 与 `git rev-parse origin/master` 核对一致。
 - 未改顶部「未完成」结论；M0–M6 割接仍未完成，开放出口见上一节。
