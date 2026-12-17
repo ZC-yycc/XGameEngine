@@ -46,16 +46,7 @@ impl ScriptedRunner {
         self.scene_generation
     }
 
-    pub(super) fn apply_scene_request(&mut self) {
-        let Some(path) = self.runtime.take_scene_request() else {
-            return;
-        };
-        if let Err(err) = self.switch_scene(&path) {
-            eprintln!("scene: 切换场景 '{path}' 失败：{err}");
-        }
-    }
-
-    fn switch_scene(&mut self, path: &str) -> Result<(), String> {
+    pub(super) fn switch_scene(&mut self, path: &str) -> Result<(), String> {
         let source = self
             .scenes
             .as_ref()

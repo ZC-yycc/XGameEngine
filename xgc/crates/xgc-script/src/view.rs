@@ -10,14 +10,15 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController,
     CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, Material, MeshRenderer,
-    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, RaycastHandle, Transform, UiElement,
-    UiInteraction, Value, Velocity, World,
+    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, RaycastHandle, SaveValue, SaveVars,
+    Transform, UiElement, UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
 use crate::engine_api::View;
 use crate::input_api::InputView;
 use crate::prefab_source::PrefabSource;
+use crate::save_source::SaveSource;
 use crate::scene_api::SceneContext;
 
 mod cameras;
@@ -215,6 +216,10 @@ struct MountCheckpoint {
     gravity: Option<(Option<[f32; 3]>, bool)>,
     // 时间倍率同样只在初始化真的设置过时记录旧值，失败时整体还原。
     time_scale: Option<(Option<f32>, bool)>,
+    // 存档请求与变量表同样只在初始化改过时记录旧值；存档来源不随初始化回滚。
+    save_request: Option<Option<String>>,
+    load_request: Option<Option<String>>,
+    save_vars: Option<SaveVars>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -259,6 +264,13 @@ pub struct ScriptView {
     pub spawn_cursor: u64,
     /// 宿主注入的预制体来源；独立 `LuaHost` 不注入时为 `None`，按旧端「没有装载器」报错。
     pub(crate) prefab_source: Option<std::rc::Rc<PrefabSource>>,
+    /// 宿主注入的存档来源；没有注入时按旧端「没有存档上下文」拒绝文件查询与变量读写。
+    pub(crate) save_source: Option<std::rc::Rc<SaveSource>>,
+    /// 跨脚本共享的存档变量表（全局跨场景保留；每实体变量跟实体走）。
+    pub(crate) save_vars: SaveVars,
+    /// 本帧脚本登记的一次存档 / 读档请求（各自最后一条生效，宿主帧末取走）。
+    pub(crate) save_request: Option<String>,
+    pub(crate) load_request: Option<String>,
     /// 本帧 `ui_spawn_*` 生成、命令还没结算的实体。
     ///
     /// 同帧要能对新 id 接着调 `ui_has` / setter / `ui_set_focus`（旧端 spawn 后
@@ -295,6 +307,9 @@ impl ScriptView {
                 scene_request: None,
                 gravity: None,
                 time_scale: None,
+                save_request: None,
+                load_request: None,
+                save_vars: None,
             });
         }
         let result = load();
@@ -328,6 +343,15 @@ impl ScriptView {
             if let Some((time_scale, dirty)) = checkpoint.time_scale {
                 view.time_scale = time_scale;
                 view.time_scale_dirty = dirty;
+            }
+            if let Some(request) = checkpoint.save_request {
+                view.save_request = request;
+            }
+            if let Some(request) = checkpoint.load_request {
+                view.load_request = request;
+            }
+            if let Some(vars) = checkpoint.save_vars {
+                view.save_vars = vars;
             }
         }
         result
@@ -395,6 +419,108 @@ impl ScriptView {
             // 只在初始化真的写请求时移动旧值，同一次初始化的后续写入不能覆盖它。
             checkpoint.scene_request.get_or_insert(previous);
         }
+    }
+
+    /// 记录一次可能改动存档变量的顶层初始化写入；失败回滚到第一次改动前。
+    fn checkpoint_save_vars(&mut self) {
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            if checkpoint.save_vars.is_none() {
+                checkpoint.save_vars = Some(self.save_vars.clone());
+            }
+        }
+    }
+
+    pub(crate) fn has_save(&self, slot: &str) -> bool {
+        self.save_source
+            .as_ref()
+            .is_some_and(|source| source.has_save(slot))
+    }
+
+    pub(crate) fn save_slots(&self) -> Vec<String> {
+        self.save_source
+            .as_ref()
+            .map_or_else(Vec::new, |source| source.save_slots())
+    }
+
+    pub(crate) fn save_var(&self, key: &str) -> Option<&SaveValue> {
+        self.save_source
+            .as_ref()
+            .and_then(|_| self.save_vars.global(key))
+    }
+
+    pub(crate) fn set_save_var(&mut self, key: &str, value: SaveValue) -> bool {
+        if self.save_source.is_none() || !value.is_finite() {
+            return false;
+        }
+        self.checkpoint_save_vars();
+        self.save_vars.set_global(key, value)
+    }
+
+    pub(crate) fn remove_save_var(&mut self, key: &str) -> bool {
+        if self.save_source.is_none() {
+            return false;
+        }
+        self.checkpoint_save_vars();
+        self.save_vars.remove_global(key)
+    }
+
+    pub(crate) fn entity_save_var(&self, id: EntityId, key: &str) -> Option<&SaveValue> {
+        self.save_source
+            .as_ref()
+            .and_then(|_| self.save_vars.entity(id, key))
+    }
+
+    pub(crate) fn set_entity_save_var(
+        &mut self,
+        id: EntityId,
+        key: &str,
+        value: SaveValue,
+    ) -> bool {
+        if self.save_source.is_none() || !value.is_finite() {
+            return false;
+        }
+        self.checkpoint_save_vars();
+        self.save_vars.set_entity(id, key, value)
+    }
+
+    pub(crate) fn clear_entity_save_vars(&mut self, id: EntityId) {
+        self.checkpoint_save_vars();
+        self.save_vars.clear_entity(id);
+    }
+
+    pub(crate) fn request_save(&mut self, slot: String) {
+        let previous = self.save_request.replace(slot);
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            checkpoint.save_request.get_or_insert(previous);
+        }
+    }
+
+    pub(crate) fn request_load(&mut self, slot: String) {
+        let previous = self.load_request.replace(slot);
+        if let Some(checkpoint) = &mut self.mount_checkpoint {
+            checkpoint.load_request.get_or_insert(previous);
+        }
+    }
+
+    pub(crate) fn take_save_request(&mut self) -> Option<String> {
+        self.save_request.take()
+    }
+
+    pub(crate) fn take_load_request(&mut self) -> Option<String> {
+        self.load_request.take()
+    }
+
+    pub(crate) fn clear_save_requests(&mut self) {
+        self.save_request = None;
+        self.load_request = None;
+    }
+
+    pub(crate) fn save_vars(&self) -> &SaveVars {
+        &self.save_vars
+    }
+
+    pub(crate) fn save_vars_mut(&mut self) -> &mut SaveVars {
+        &mut self.save_vars
     }
 
     pub(crate) fn action_mut(&mut self, name: &str) -> &mut ActionState {
@@ -590,6 +716,8 @@ impl ScriptView {
     pub(crate) fn mark_destroyed(&mut self, id: u64) {
         self.pending_spawns.remove(&id);
         self.pending_destroy.insert(id);
+        // 实体变量跟实体走：销毁后残留的键会串到复用同一 ID 的新实体上。
+        self.clear_entity_save_vars(EntityId::from_raw(id));
     }
 
     pub(crate) fn is_destroyed(&self, id: u64) -> bool {

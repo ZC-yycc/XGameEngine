@@ -240,6 +240,8 @@ impl World {
         before_replace(self);
         self.host_ui_input = None;
         self.clear_raycast_handle();
+        self.clear_body_motion_handle();
+        self.body_restores.clear();
         self.clear_collision_events();
         self.clear_animation_events();
         self.body_velocities.clear();

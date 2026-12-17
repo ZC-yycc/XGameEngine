@@ -10,8 +10,9 @@ use rapier3d::prelude::*;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, PhysicsInput,
-    RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery, Slope, Transform, Velocity, World,
+    BodyMotionHandle, CharacterController, CollisionLayer, Component, Parent, PhysicsBody,
+    PhysicsInput, RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery, Slope, Transform,
+    Velocity, World,
 };
 
 use crate::{System, SystemAccess};
@@ -21,6 +22,7 @@ mod characters;
 mod contacts;
 mod explain;
 mod groups;
+mod motion;
 mod raycast;
 mod slopes;
 mod writeback;
@@ -28,6 +30,7 @@ use bodies::{isometry, world_transform, BodyLink, BodySignature};
 use characters::CharacterLink;
 use contacts::ContactEvents;
 pub use explain::{ColliderOverlap, OverlapBody};
+use motion::RapierMotionProvider;
 use slopes::{SlopeEntry, SlopeLink, SlopeSignature};
 use writeback::BodyWriteback;
 
@@ -163,6 +166,9 @@ impl RapierWorld {
                 body.set_position(isometry(&transform), true);
             }
         }
+        // 读档恢复要在运动学推送之后、显式速度指令之前：同一帧脚本再写速度时，
+        // 后面的队列覆盖存档速度，与「读档先套状态、本帧后续指令继续生效」一致。
+        self.restore_bodies(world);
 
         // 只结算显式脚本指令，避免把 ECS 在本步临时积分的速度重新注入 Rapier。
         let signatures = self.built_signature.as_deref().unwrap_or_default();
@@ -241,6 +247,7 @@ impl RapierWorld {
 pub struct RapierPhysicsSystem {
     world: Arc<Mutex<RapierWorld>>,
     provider: RaycastHandle,
+    motion: BodyMotionHandle,
 }
 
 impl Default for RapierPhysicsSystem {
@@ -249,7 +256,12 @@ impl Default for RapierPhysicsSystem {
         let provider = RaycastHandle::new(Arc::new(RapierProvider {
             world: world.clone(),
         }));
-        Self { world, provider }
+        let motion = BodyMotionHandle::new(Arc::new(RapierMotionProvider::new(world.clone())));
+        Self {
+            world,
+            provider,
+            motion,
+        }
     }
 }
 
@@ -306,7 +318,16 @@ impl System for RapierPhysicsSystem {
         }
         // 步末装句柄：查询读到的是刚推进完的碰撞体状态与加速结构。
         world.set_raycast_handle(self.provider.clone());
+        world.set_body_motion_handle(self.motion.clone());
     }
+}
+
+/// 按与物理建体相同的父链合成 / 分解口径，计算实体的世界位姿。
+///
+/// 读档套用局部 Transform 后要用它提前固定刚体恢复的目标位姿；若等下一物理步
+/// 重置算，默认调度里的 `VelocitySystem` 会先用存档速度推进 ECS 位姿。
+pub fn body_world_transform(world: &World, key: EntityKey) -> Option<Transform> {
+    world_transform(world, key, &mut Vec::new())
 }
 
 #[cfg(test)]

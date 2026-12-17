@@ -37,6 +37,8 @@ mod prefab_source;
 mod rotation;
 mod runtime;
 mod sandbox;
+mod save_api;
+mod save_source;
 mod scene_api;
 mod state_api;
 mod time_api;
@@ -52,6 +54,8 @@ pub use pose::{local_position, world_position};
 pub use prefab_source::PrefabSource;
 pub use rotation::{euler_to_quat, quat_to_euler};
 pub use runtime::ScriptRuntime;
+pub use save_source::SaveSource;
+pub use scene_api::same_scene_path;
 pub use view::{EntityView, ScriptView, UiElementView};
 
 const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
@@ -128,6 +132,7 @@ impl LuaHost {
         engine_api::register(&self.lua, &commands, &view, self_id)?;
         input_api::register(&self.lua, &view)?;
         physics_api::register(&self.lua, &commands, &view, self_id)?;
+        save_api::register(&self.lua, &view)?;
         self.state = Some(state_api::register(&self.lua).map_err(|err| err.to_string())?);
         self.commands = Some(commands);
         self.self_id = self_id;

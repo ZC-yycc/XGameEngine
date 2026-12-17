@@ -18,7 +18,12 @@ use xgc_world::{Journal, WorldData};
 pub const WORLD_FORMAT_VERSION: u32 = 7;
 
 mod binary;
+mod savegame;
 pub use binary::{decode_world, encode_world, load_world_binary, save_world_binary};
+pub use savegame::{
+    delete_save, list_saves, read_save, save_exists, save_slot_path, save_slot_relative,
+    write_save, SaveError, SAVE_DIR, SAVE_EXTENSION,
+};
 
 mod prefab;
 pub use prefab::{

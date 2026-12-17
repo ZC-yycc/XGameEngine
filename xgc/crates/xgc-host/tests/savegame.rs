@@ -1,0 +1,326 @@
+//! 宿主存档帧末执行器的整合回归：脚本变量 / 变换往返、跨场景读档与动态刚体恢复。
+//!
+//! 这些用例只走公开入口（`ScriptedRunner::step` + `xgc_store::read_save`），
+//! 钉住旧端的三条硬约束：存档先于读档、读档先切场景再套状态、物理恢复必须用
+//! 存档时的世界位姿而不是下一物理步被速度积分后的 ECS 位姿。
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use xgc_base::{scene_catalog::SceneCatalog, EntityId};
+use xgc_host::{asset_paths, ScriptedRunner};
+use xgc_world::{
+    Command, ComponentData, GlobalTransform, Name, PhysicsBody, SaveValue, Script, Transform,
+    Velocity, World,
+};
+
+struct Assets(PathBuf);
+
+impl Assets {
+    fn new(label: &str, script: &str) -> Self {
+        let root = Self(std::env::temp_dir().join(format!(
+            "xgc_host_save_{label}_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )));
+        fs::create_dir_all(&root.0).unwrap();
+        fs::write(root.0.join("save.lua"), script).unwrap();
+        root
+    }
+
+    fn runner(&self, world: World) -> ScriptedRunner {
+        ScriptedRunner::with_assets(world, asset_paths(Some(&self.0), &[])).0
+    }
+}
+
+impl Drop for Assets {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn script_world() -> World {
+    let mut world = World::new();
+    world.spawn((
+        Transform::default(),
+        Script {
+            paths: vec!["save.lua".into()],
+        },
+    ));
+    world
+}
+
+#[test]
+fn script_roundtrip_restores_transform_and_variables() {
+    let root = Assets::new(
+        "roundtrip",
+        r#"
+        local frame = 0
+        function update(ctx)
+            frame = frame + 1
+            if frame == 1 then
+                assert(has_save(ctx, "slot1") == false)
+                set_pos(ctx, 1, 2, 3)
+                assert(save_set(ctx, "chapter", 3) == true)
+                assert(entity_save_set(ctx, self_id(ctx), "hp", 77) == true)
+                assert(save_game(ctx, "slot1") == nil)
+            elseif frame == 2 then
+                local p = pos(ctx)
+                assert(math.abs(p.x - 1) < 1e-5 and math.abs(p.y - 2) < 1e-5 and math.abs(p.z - 3) < 1e-5)
+                set_pos(ctx, 9, 9, 9)
+                assert(save_set(ctx, "chapter", 9) == true)
+                assert(entity_save_set(ctx, self_id(ctx), "hp", 1) == true)
+                assert(load_game(ctx, "slot1") == nil)
+            else
+                assert(has_save(ctx, "slot1") == true)
+                local slots = save_slots(ctx)
+                assert(#slots == 1 and slots[1] == "slot1")
+                local p = pos(ctx)
+                assert(math.abs(p.x - 1) < 1e-5 and math.abs(p.y - 2) < 1e-5 and math.abs(p.z - 3) < 1e-5)
+                assert(math.abs(save_get(ctx, "chapter") - 3) < 1e-9)
+                assert(math.abs(entity_save_get(ctx, self_id(ctx), "hp") - 77) < 1e-9)
+            end
+        end
+        "#,
+    );
+    let mut runner = root.runner(script_world());
+    for expected in 0..3 {
+        assert_eq!(runner.step().unwrap(), expected);
+    }
+    let world = runner.world();
+    let key = world.entity_keys().next().unwrap().1;
+    let transform = world.get::<Transform>(key).unwrap();
+    assert_eq!(transform.position, [1.0, 2.0, 3.0]);
+
+    let save = xgc_store::read_save(&root.0, "slot1").unwrap();
+    assert_eq!(save.format_version, xgc_world::SAVE_FORMAT_VERSION);
+    assert_eq!(save.scene, "");
+    assert_eq!(save.vars.get("chapter"), Some(&SaveValue::Number(3.0)));
+    let state = save.entity(EntityId::from_raw(0)).unwrap();
+    assert_eq!(state.position, [1.0, 2.0, 3.0]);
+    assert_eq!(state.vars.get("hp"), Some(&SaveValue::Number(77.0)));
+}
+
+#[test]
+fn load_game_switches_scene_first_and_replaces_variables() {
+    let root = Assets::new(
+        "scene",
+        r#"
+        local frame = 0
+        function update(ctx)
+            frame = frame + 1
+            if current_scene(ctx) == "Scenes/A.ron" then
+                if frame == 1 and save_get(ctx, "chapter") == nil then
+                    assert(save_set(ctx, "chapter", 5) == true)
+                    assert(entity_save_set(ctx, entity_id(ctx, "crate"), "tag", "A") == true)
+                    assert(save_game(ctx, "a_save") == nil)
+                elseif frame == 2 then
+                    assert(has_save(ctx, "a_save") == true)
+                    assert(load_scene(ctx, "Scenes/B.ron") == nil)
+                elseif frame == 1 then
+                    assert(math.abs(save_get(ctx, "chapter") - 5) < 1e-9)
+                    assert(entity_save_get(ctx, entity_id(ctx, "crate"), "tag") == "A")
+                    assert(entity_save_get(ctx, 99, "b_only") == nil)
+                    local p = entity_pos(ctx, entity_id(ctx, "crate"))
+                    assert(math.abs(p.x - 4) < 1e-5 and math.abs(p.y - 5) < 1e-5 and math.abs(p.z - 6) < 1e-5)
+                    assert(save_game(ctx, "after") == nil)
+                end
+            else
+                assert(frame == 1)
+                assert(math.abs(save_get(ctx, "chapter") - 5) < 1e-9)
+                assert(entity_save_get(ctx, 1, "tag") == nil)
+                assert(entity_save_set(ctx, 99, "b_only", true) == true)
+                assert(save_set(ctx, "chapter", 123) == true)
+                assert(load_game(ctx, "a_save") == nil)
+            end
+        end
+        "#,
+    );
+    let mut world_a = script_world();
+    world_a.spawn((
+        Transform {
+            position: [4.0, 5.0, 6.0],
+            ..Transform::default()
+        },
+        Name {
+            value: "crate".into(),
+        },
+    ));
+    let data_a = world_a.world_data();
+    let mut world_b = script_world();
+    world_b.spawn((
+        Transform::default(),
+        Name {
+            value: "other".into(),
+        },
+    ));
+    let data_b = world_b.world_data();
+
+    let mut runner = root.runner(world_a);
+    let mut catalog =
+        SceneCatalog::from_world_paths("Scenes/A.ron", ["Scenes/A.ron", "Scenes/B.ron"]);
+    catalog.build_order.push("Scenes/A.ron".into());
+    catalog.validate().unwrap();
+    let data_a_clone = data_a.clone();
+    let data_b_clone = data_b.clone();
+    runner.set_scene_source(catalog, "Scenes/A.ron".into(), 100, move |file| {
+        if file.scene == "Scenes/A.ron" {
+            Ok(data_a_clone.clone())
+        } else {
+            assert_eq!(file.scene, "Scenes/B.ron");
+            Ok(data_b_clone.clone())
+        }
+    });
+
+    // 第 1 帧：A 存档；第 2 帧：A 请求切到 B；第 3 帧：B 请求读档回到 A；第 4 帧：A 验证后另存。
+    for expected in 0..4 {
+        assert_eq!(runner.step().unwrap(), expected);
+    }
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/A.ron");
+    assert_eq!(runner.scene_generation(), 2);
+    assert_eq!(runner.script_count(), 1);
+
+    let after = xgc_store::read_save(&root.0, "after").unwrap();
+    assert_eq!(after.scene, "Scenes/A.ron");
+    assert_eq!(after.vars.get("chapter"), Some(&SaveValue::Number(5.0)));
+    let crate_state = after.entity(EntityId::from_raw(1)).unwrap();
+    assert_eq!(crate_state.position, [4.0, 5.0, 6.0]);
+    assert_eq!(
+        crate_state.vars.get("tag"),
+        Some(&SaveValue::Text("A".into()))
+    );
+    assert!(!after.entities.iter().any(|entity| entity.id == 99));
+    let key = runner
+        .world()
+        .entity_keys()
+        .find(|(id, _)| id.raw() == 1)
+        .unwrap()
+        .1;
+    let transform = runner.world().get::<Transform>(key).unwrap();
+    assert_eq!(transform.position, [4.0, 5.0, 6.0]);
+}
+
+#[test]
+fn load_restores_dynamic_body_pose_and_velocity_without_extra_integration() {
+    let root = Assets::new(
+        "physics",
+        r#"
+        local frame = 0
+        function update(ctx)
+            frame = frame + 1
+            if frame == 1 then
+                assert(save_game(ctx, "fall") == nil)
+            elseif frame == 8 then
+                assert(load_game(ctx, "fall") == nil)
+            end
+        end
+        "#,
+    );
+    let mut world = World::new();
+    let key = world.spawn((
+        Transform {
+            position: [0.0, 5.0, 0.0],
+            ..Transform::default()
+        },
+        GlobalTransform {
+            position: [0.0, 5.0, 0.0],
+            ..GlobalTransform::default()
+        },
+        Velocity::default(),
+        PhysicsBody {
+            kind: "dynamic".into(),
+            shape: "auto".into(),
+            ..PhysicsBody::default()
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    let plan = world.plan(vec![Command::AddComponent {
+        entity: id,
+        component: ComponentData::from_component(&Script {
+            paths: vec!["save.lua".into()],
+        }),
+    }]);
+    world.apply(&plan).unwrap();
+    let mut runner = root.runner(world);
+    for _ in 0..8 {
+        runner.step().unwrap();
+    }
+
+    let save = xgc_store::read_save(&root.0, "fall").unwrap();
+    let saved = save.entity(id).unwrap().clone();
+    let key = runner.world().key(id).unwrap();
+    let restored = runner.world().get::<Transform>(key).unwrap();
+    for axis in 0..3 {
+        assert!(
+            (restored.position[axis] - saved.position[axis]).abs() < 1e-5,
+            "position axis {axis}: {:?} != {:?}",
+            restored.position,
+            saved.position
+        );
+    }
+    let velocity = runner.world().get::<Velocity>(key).unwrap();
+    for axis in 0..3 {
+        assert!(
+            (velocity.linear[axis] - saved.linear_velocity[axis]).abs() < 1e-5,
+            "velocity axis {axis}: {:?} != {:?}",
+            velocity.linear,
+            saved.linear_velocity
+        );
+    }
+
+    // 同机参考：从存档位姿 + 存档速度全新起跑一帧。若恢复错误地用了被
+    // VelocitySystem 再积分一次的 ECS 位姿，这里会多出一拍速度位移。
+    let mut reference_world = World::new();
+    let ref_key = reference_world.spawn((
+        Transform {
+            position: saved.position,
+            rotation: saved.rotation,
+            scale: saved.scale,
+        },
+        GlobalTransform {
+            position: saved.position,
+            rotation: saved.rotation,
+            scale: saved.scale,
+        },
+        Velocity {
+            linear: saved.linear_velocity,
+        },
+        PhysicsBody {
+            kind: "dynamic".into(),
+            shape: "auto".into(),
+            ..PhysicsBody::default()
+        },
+    ));
+    let ref_id = reference_world.entity(ref_key).unwrap();
+    reference_world.queue_body_velocity(ref_id, saved.linear_velocity);
+    let mut reference =
+        ScriptedRunner::with_assets(reference_world, asset_paths(Some(&root.0), &[])).0;
+
+    runner.step().unwrap();
+    reference.step().unwrap();
+
+    let actual = runner.world().get::<Transform>(key).unwrap();
+    let expected = reference.world().get::<Transform>(ref_key).unwrap();
+    for axis in 0..3 {
+        assert!(
+            (actual.position[axis] - expected.position[axis]).abs() < 1e-4,
+            "position axis {axis}: loaded {:?} != reference {:?}",
+            actual.position,
+            expected.position
+        );
+    }
+    let actual_velocity = runner.world().get::<Velocity>(key).unwrap();
+    let expected_velocity = reference.world().get::<Velocity>(ref_key).unwrap();
+    for axis in 0..3 {
+        assert!(
+            (actual_velocity.linear[axis] - expected_velocity.linear[axis]).abs() < 1e-4,
+            "velocity axis {axis}: loaded {:?} != reference {:?}",
+            actual_velocity.linear,
+            expected_velocity.linear
+        );
+    }
+}

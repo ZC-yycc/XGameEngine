@@ -7,6 +7,7 @@ mod clock;
 mod cooked;
 pub mod native;
 pub mod prefab;
+mod save;
 mod scene;
 #[cfg(feature = "window-input")]
 pub mod window;
@@ -81,6 +82,8 @@ impl ScriptedRunner {
         let registry = simulation.world().registry();
         let load_registry = registry.clone();
         let root = assets.root().to_path_buf();
+        let save_exists_root = root.clone();
+        let save_list_root = root.clone();
         let prefabs: std::cell::OnceCell<Result<prefab::ProjectPrefabs, String>> =
             std::cell::OnceCell::new();
         let source = xgc_script::PrefabSource::new(registry, move |input| {
@@ -91,7 +94,12 @@ impl ScriptedRunner {
             let path = prefabs.path(Path::new(input))?;
             prefabs.load_for_instantiation(&path, &load_registry)
         });
-        let runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
+        let mut runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
+        // 存档来源只在宿主注入后才允许脚本查槽；文件布局与槽名校验统一收口在 xgc-store。
+        runtime.set_save_source(xgc_script::SaveSource::new(
+            move |slot| xgc_store::save_exists(&save_exists_root, slot),
+            move || xgc_store::list_saves(&save_list_root),
+        ));
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
         let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());
@@ -143,11 +151,13 @@ impl ScriptedRunner {
             })
             .map_err(|err| {
                 self.audio.clear_samples();
+                self.runtime.discard_save_requests();
                 format!("运行失败：{err:?}")
             })?;
         if let Some(err) = self.runtime.take_error().or(native_error) {
             self.runtime.take_scene_request();
             self.runtime.take_particle_bursts();
+            self.runtime.discard_save_requests();
             self.audio.clear_samples();
             return Err(format!("第 {} 帧运行失败：{err}", frame + 1));
         }
@@ -158,7 +168,7 @@ impl ScriptedRunner {
         self.particles.update(dt, self.simulation.world());
         self.audio
             .update(&mut self.runtime, self.simulation.world());
-        self.apply_scene_request();
+        self.apply_frame_end_requests();
         Ok(frame)
     }
 

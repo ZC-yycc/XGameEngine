@@ -7,6 +7,7 @@ use xgc_base::{layer::CollisionMasks, EntityId, EntityKey};
 mod animation_components;
 mod animation_events;
 mod attachment;
+mod body_state;
 mod character_components;
 mod collision;
 mod command;
@@ -31,6 +32,7 @@ mod raycast;
 mod registry;
 mod render_components;
 mod root_motion;
+mod savegame;
 mod skeleton_components;
 mod slope_components;
 mod snapshot;
@@ -41,6 +43,7 @@ mod validate;
 pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
 pub use attachment::AttachmentStamp;
+pub use body_state::{BodyMotionHandle, BodyMotionProvider, BodyMotionState, BodyRestore};
 pub use character_components::{
     CharacterController, HEIGHT_DEFAULT, HEIGHT_MAX, RADIUS_DEFAULT, RADIUS_MAX, RADIUS_MIN,
     SKIN_WIDTH_DEFAULT, SKIN_WIDTH_MAX, SKIN_WIDTH_MIN, SLOPE_LIMIT_DEFAULT, SLOPE_LIMIT_MAX,
@@ -79,6 +82,9 @@ pub use root_motion::{
     filter_axes, root_motion_delta, to_local_position, to_world_delta, CubicSplineSegment,
     MotionFade, MotionSpan, RootMotion, RootMotionClip, RootMotionLibrary, RootMotionNodeTrack,
     RootMotionSet, RootMotionTrack, ROOT_MOTION_AXES_DEFAULT,
+};
+pub use savegame::{
+    EntityState, SaveApplyReport, SaveGame, SaveValue, SaveVars, SAVE_FORMAT_VERSION,
 };
 pub use skeleton_components::{Bone, Skeleton, SkeletonPose};
 pub use slope_components::Slope;
@@ -344,6 +350,10 @@ pub struct World {
     host_ui_input: Option<HostUiState>,
     /// 当前物理后端的只读射线句柄（瞬态）；宿主阶段查询，恢复世界时清空。
     raycast_handle: RaycastHandle,
+    /// 当前物理后端的运动状态只读句柄（瞬态）；恢复世界时清空。
+    body_motion_handle: BodyMotionHandle,
+    /// 读档后的刚体恢复队列；下一物理步求解前消费，恢复世界时清空。
+    body_restores: Vec<BodyRestore>,
 }
 
 impl Default for World {
@@ -377,6 +387,8 @@ impl World {
             physics_gravity: DEFAULT_GRAVITY,
             host_ui_input: None,
             raycast_handle: RaycastHandle::default(),
+            body_motion_handle: BodyMotionHandle::default(),
+            body_restores: Vec::new(),
         };
         world.register_builtin_components();
         world

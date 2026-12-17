@@ -175,6 +175,8 @@ impl World {
         let attachments = self.refreshed_f32_attachments(&snapshot.entities)?;
         self.host_ui_input = None;
         self.clear_raycast_handle();
+        self.clear_body_motion_handle();
+        self.body_restores.clear();
         self.body_velocities.clear();
         self.physics_inputs.clear();
         self.character_moves.clear();

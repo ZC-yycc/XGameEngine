@@ -10,11 +10,14 @@ use std::rc::Rc;
 use xgc_asset::{AssetCatalog, AssetPaths, SearchPaths};
 use xgc_base::scene_catalog::SceneCatalog;
 use xgc_base::{EntityId, EntityKey};
-use xgc_world::{AudioCommand, AudioMixer, Command, ListenerPose, Script, World};
+use xgc_world::{
+    AudioCommand, AudioMixer, Command, ListenerPose, SaveGame, SaveVars, Script, World,
+};
 
 use crate::engine_api::Commands;
 use crate::input_api::{InputView, RawInput};
 use crate::prefab_source::PrefabSource;
+use crate::save_source::SaveSource;
 use crate::scene_api::SceneContext;
 use crate::view::ScriptView;
 use crate::LuaHost;
@@ -147,6 +150,12 @@ impl ScriptRuntime {
     /// `spawn_prefab` 按旧端「宿主没有接入资产装载器」返回 `nil`。
     pub fn with_prefab_source(assets: AssetPaths, source: PrefabSource) -> Self {
         Self::build(assets, Some(Rc::new(source)))
+    }
+
+    /// 注入宿主提供的存档来源；没有注入时存档文件查询与变量 API 按旧端
+    /// 「没有存档上下文」拒绝。
+    pub fn set_save_source(&mut self, source: SaveSource) {
+        self.view.borrow_mut().save_source = Some(Rc::new(source));
     }
 
     fn build(assets: AssetPaths, prefab_source: Option<Rc<PrefabSource>>) -> Self {
@@ -311,6 +320,11 @@ impl ScriptRuntime {
         .ok()
     }
 
+    /// 脚本可见的累计时间（经 `time_scale` 推进），与旧端写进存档的 `game_time` 同口径。
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
     /// 取走最后一次请求。路径解析和失败诊断都由帧末宿主负责。
     pub fn take_scene_request(&mut self) -> Option<String> {
         self.view.borrow_mut().scene_request.take()
@@ -319,6 +333,45 @@ impl ScriptRuntime {
     /// 取走本帧脚本登记的粒子爆发请求，由宿主在粒子推进前提交。
     pub fn take_particle_bursts(&mut self) -> Vec<(EntityId, u32)> {
         std::mem::take(&mut self.view.borrow_mut().particle_bursts)
+    }
+
+    /// 取走本帧最后一次存档请求（多条只保留最后一条，与旧端命令报告一致）。
+    pub fn take_save_request(&mut self) -> Option<String> {
+        self.view.borrow_mut().take_save_request()
+    }
+
+    /// 取走本帧最后一次读档请求。
+    pub fn take_load_request(&mut self) -> Option<String> {
+        self.view.borrow_mut().take_load_request()
+    }
+
+    /// 丢弃本帧尚未消费的存档 / 读档请求（脚本或宿主帧失败时调）。
+    pub fn discard_save_requests(&mut self) {
+        self.view.borrow_mut().clear_save_requests();
+    }
+
+    /// 把当前变量表摊进一份存档（全局 + 各实体 vars）。
+    pub fn write_save_vars(&self, save: &mut SaveGame) {
+        self.view.borrow().save_vars().write_into(save);
+    }
+
+    /// 用存档替换当前变量表（读档语义：替换不是合并）。
+    pub fn apply_save_vars(&self, save: &SaveGame) {
+        self.view.borrow_mut().save_vars_mut().read_from(save);
+    }
+
+    /// 当前变量表的只读借用，供宿主清掉已不存在实体或构造快照。
+    pub fn save_vars(&self) -> Ref<'_, SaveVars> {
+        Ref::map(self.view.borrow(), |view| view.save_vars())
+    }
+
+    /// 读档套用变量后清掉已不在世界里的实体变量（旧端 `apply_save` 的收口语义）。
+    pub fn retain_save_entities(&mut self, live: &std::collections::BTreeSet<EntityId>) {
+        self.view
+            .borrow_mut()
+            .save_vars_mut()
+            .per_entity
+            .retain(|entity, _| live.contains(entity));
     }
 
     /// 按旧世界的快照派发卸载钩子，发布新场景名并返回卸载时已经分配到的 ID 水位。
@@ -348,6 +401,10 @@ impl ScriptRuntime {
         view.audio.listener = None;
         view.audio.commands.clear();
         view.scene_request = None;
+        view.save_request = None;
+        view.load_request = None;
+        // 每实体变量绑定旧场景的实体 ID，切场景必须清；全局变量跨场景保留。
+        view.save_vars.clear_entities();
         view.scene = view.scene.as_ref().map(|scene| scene.with_current(path));
         view.spawn_cursor
     }
@@ -393,6 +450,8 @@ impl ScriptRuntime {
         view.audio.authored_mix = world.audio_mixer();
         // 独立脚本调用方未消费时，旧请求也不能漏进下一帧。
         view.scene_request = None;
+        view.save_request = None;
+        view.load_request = None;
         view.particle_bursts.clear();
         view.physics_inputs.clear();
         view.character_moves.clear();

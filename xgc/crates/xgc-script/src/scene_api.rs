@@ -36,7 +36,8 @@ impl SceneContext {
     }
 }
 
-fn same_scene_path(a: &str, b: &str) -> bool {
+/// 比较两个场景路径是否指向同一场景：沿用旧端的 trim 与斜线等价口径。
+pub fn same_scene_path(a: &str, b: &str) -> bool {
     // 关卡下标沿用旧端的 trim 与斜线等价。宿主装载用的项目路径校验还会折叠路径段。
     let a = a.trim().as_bytes();
     let b = b.trim().as_bytes();
