@@ -81,6 +81,11 @@ impl GpuSkinMeshCache {
         self.meshes.get(key)
     }
 
+    /// 模型被 CPU 缓存淘汰时清掉对应 GPU 蒙皮网格（蒙皮缓存键就是模型串）。
+    pub(crate) fn remove(&mut self, key: &str) -> bool {
+        self.meshes.remove(key).is_some()
+    }
+
     /// 蒙皮顶点属性、UV 与贴图只上传一次；同一模型键跨实体 / 帧复用。
     pub(crate) fn upload(
         &mut self,

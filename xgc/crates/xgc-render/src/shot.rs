@@ -221,7 +221,36 @@ pub fn clip_planes(camera: &ShotCamera, scene_radius: f32) -> (f32, f32) {
 /// 取景 / 级联拟合之外（旧端同样把 posed bounds 与保守盒求并后使用）。
 pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Bounds>, MeshError> {
     let mut bounds = Bounds::EMPTY;
-    for item in collect_bounds_inputs(world) {
+    let inputs = collect_bounds_inputs(world);
+    // 静态实例的局部 AABB 只由模型决定（24 顶点逐点并）；50k 同模型场景里逐项
+    // 重算、再走 8 角点 union 是重复功。按模型缓存局部盒，无姿态 / 无 morph 的静态
+    // 项直接按 AABB 合并 min/max —— 与 `Bounds::union` 对 8 角点取极值逐位等价。
+    let mut local_cache: std::collections::HashMap<&str, Option<(Bounds, bool)>> =
+        std::collections::HashMap::new();
+    for item in &inputs {
+        if item.pose.is_none() {
+            let cached = match local_cache.get(item.model) {
+                Some(cached) => *cached,
+                None => {
+                    let cached = match meshes.get(item.model)? {
+                        Some(mesh) => Bounds::from_mesh(mesh).map(|local| {
+                            (local, super::morph::conservative_bounds(mesh).is_some())
+                        }),
+                        None => None,
+                    };
+                    local_cache.insert(item.model, cached);
+                    cached
+                }
+            };
+            if let Some((local, false)) = cached {
+                let placed = local.transformed(model_matrix(item.transform));
+                for axis in 0..3 {
+                    bounds.min[axis] = bounds.min[axis].min(placed.min[axis]);
+                    bounds.max[axis] = bounds.max[axis].max(placed.max[axis]);
+                }
+                continue;
+            }
+        }
         let mesh = meshes.get(item.model)?;
         let Some(mesh) = mesh else {
             continue;

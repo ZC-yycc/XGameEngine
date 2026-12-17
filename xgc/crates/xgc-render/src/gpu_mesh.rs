@@ -1,4 +1,10 @@
 //! GPU 网格缓存：模型字符串 → 顶点 / UV / 索引缓冲 + 贴图绑定组，跨帧复用。
+//!
+//! 与 CPU 侧 `MeshCache` 同生命周期：CPU 缓存按预算淘汰模型后，Renderer 在帧边界
+//! 调 `remove_model` 把对应 GPU 资源一起清掉（含形变键 `deform:<实体>:<模型>`）；
+//! 这样流式遍历大场景时显存也只随可见/邻近模型增长，而不是把整份贴图钉在显存里。
+//! 预取 worker 可以在后台线程上用 `build_gpu_mesh` 建好一条模型的资源，再到帧边界
+//! 由 `insert_prepared` 挂进缓存。
 
 use std::collections::HashMap;
 
@@ -49,44 +55,32 @@ impl GpuMeshCache {
         textures: &TextureBinding,
     ) -> &GpuMesh {
         if !self.meshes.contains_key(key) {
-            let vertex_bytes = positions_bytes(&mesh.positions);
-            let uv_bytes = uvs_bytes(&mesh.positions, &mesh.uvs);
-            let vertex_buffer = create_vertex_buffer(context, "xgc-mesh-vertices", &vertex_bytes);
-            let uv_buffer = create_vertex_buffer(context, "xgc-mesh-uvs", &uv_bytes);
-            let normal_bytes = normals_bytes(&mesh.positions, &mesh.normals);
-            let normal_buffer = create_vertex_buffer(context, "xgc-mesh-normals", &normal_bytes);
-            let index_buffer = if mesh.indices.is_empty() {
-                None
-            } else {
-                let bytes: Vec<u8> = mesh
-                    .indices
-                    .iter()
-                    .flat_map(|index| index.to_le_bytes())
-                    .collect();
-                let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("xgc-mesh-indices"),
-                    size: bytes.len() as u64,
-                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                context.queue().write_buffer(&buffer, 0, &bytes);
-                Some(buffer)
-            };
-            let texture_group = textures.group(context, mesh.texture.as_deref());
-            self.meshes.insert(
-                key.to_string(),
-                GpuMesh {
-                    vertex_buffer,
-                    uv_buffer,
-                    normal_buffer,
-                    index_buffer,
-                    texture_group,
-                    vertices: mesh.positions.len() as u32,
-                    indices: mesh.indices.len() as u32,
-                },
-            );
+            let gpu = build_gpu_mesh(context.device(), context.queue(), mesh, textures);
+            self.meshes.insert(key.to_string(), gpu);
         }
         self.meshes.get(key).unwrap()
+    }
+
+    /// 挂入预取 worker 已建好的 GPU 资源；键已存在（例如本帧刚同步加载过）则丢弃
+    /// 新资源并返回 `false`，保留旧绑定组，避免正在录制的 draw 拿到被替换的缓冲。
+    pub(crate) fn insert_prepared(&mut self, key: String, gpu: GpuMesh) -> bool {
+        if self.meshes.contains_key(&key) {
+            return false;
+        }
+        self.meshes.insert(key, gpu);
+        true
+    }
+
+    /// 淘汰一个模型对应的全部 GPU 条目：普通键 + 所有形变键 `deform:<实体>:<模型>`。
+    ///
+    /// 形变键把源模型排在实体键（纯数字）之后，所以 `split_once(':')` 取第一段当
+    /// 实体、余下整段当源模型，带 `:` 的模型（如 `builtin://`）也能精确匹配；
+    /// 不会误删同名后缀的其它模型。
+    pub(crate) fn remove_model(&mut self, model: &str) -> usize {
+        let before = self.meshes.len();
+        self.meshes
+            .retain(|key, _| key != model && !deform_key_matches(key, model));
+        before - self.meshes.len()
     }
 
     /// 蒙皮顶点每帧覆盖；顶点数不变时只写位置与法线两条流（UV 不变）。
@@ -136,6 +130,59 @@ impl GpuMeshCache {
     }
 }
 
+/// 在给定 device/queue 上建一条模型的全部 GPU 资源（顶点 / UV / 法线 / 索引 + 贴图绑定组）。
+///
+/// 独立成函数是为了让预取 worker 能在后台线程上提前建好资源：它只借用
+/// `Arc<Device>` / `Arc<Queue>`（wgpu 句柄是 `Send + Sync`）与只读的 `TextureBinding`，
+/// 不碰 `Renderer` 的其它状态；主线程只在帧边界把结果挂进缓存。
+pub(crate) fn build_gpu_mesh(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mesh: &Mesh,
+    textures: &TextureBinding,
+) -> GpuMesh {
+    let vertex_bytes = positions_bytes(&mesh.positions);
+    let uv_bytes = uvs_bytes(&mesh.positions, &mesh.uvs);
+    let vertex_buffer = create_vertex_buffer(device, queue, "xgc-mesh-vertices", &vertex_bytes);
+    let uv_buffer = create_vertex_buffer(device, queue, "xgc-mesh-uvs", &uv_bytes);
+    let normal_bytes = normals_bytes(&mesh.positions, &mesh.normals);
+    let normal_buffer = create_vertex_buffer(device, queue, "xgc-mesh-normals", &normal_bytes);
+    let index_buffer = if mesh.indices.is_empty() {
+        None
+    } else {
+        let bytes: Vec<u8> = mesh
+            .indices
+            .iter()
+            .flat_map(|index| index.to_le_bytes())
+            .collect();
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("xgc-mesh-indices"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(&buffer, 0, &bytes);
+        Some(buffer)
+    };
+    let texture_group = textures.group_on(device, queue, mesh.texture.as_deref());
+    GpuMesh {
+        vertex_buffer,
+        uv_buffer,
+        normal_buffer,
+        index_buffer,
+        texture_group,
+        vertices: mesh.positions.len() as u32,
+        indices: mesh.indices.len() as u32,
+    }
+}
+
+/// 形变缓存键 `deform:<实体键>:<源模型>` 是否属于 `model`。
+fn deform_key_matches(key: &str, model: &str) -> bool {
+    key.strip_prefix("deform:")
+        .and_then(|rest| rest.split_once(':'))
+        .is_some_and(|(_, source)| source == model)
+}
+
 fn positions_bytes(positions: &[[f32; 3]]) -> Vec<u8> {
     positions
         .iter()
@@ -170,15 +217,41 @@ fn normals_bytes(positions: &[[f32; 3]], normals: &[[f32; 3]]) -> Vec<u8> {
         .collect()
 }
 
-fn create_vertex_buffer(context: &GpuContext, label: &str, bytes: &[u8]) -> wgpu::Buffer {
-    let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
+fn create_vertex_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    bytes: &[u8],
+) -> wgpu::Buffer {
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: (bytes.len() as u64).max(4),
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     if !bytes.is_empty() {
-        context.queue().write_buffer(&buffer, 0, bytes);
+        queue.write_buffer(&buffer, 0, bytes);
     }
     buffer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deform_key_matches;
+
+    #[test]
+    fn deform_key_matches_only_its_source_model() {
+        assert!(deform_key_matches("deform:7:zone-000.glb", "zone-000.glb"));
+        assert!(deform_key_matches(
+            "deform:18446744073709551615:dir/zone-001.glb",
+            "dir/zone-001.glb"
+        ));
+        assert!(!deform_key_matches(
+            "deform:7:zone-000.glb",
+            "zone-000.glb.bak"
+        ));
+        assert!(!deform_key_matches("deform:7:zone-001.glb", "zone-000.glb"));
+        assert!(!deform_key_matches("zone-000.glb", "zone-000.glb"));
+        assert!(!deform_key_matches("deform:7", "deform:7"));
+    }
 }

@@ -185,7 +185,7 @@ pub(crate) struct BoundsInput<'a> {
 }
 
 pub(crate) fn collect_bounds_inputs(world: &World) -> Vec<BoundsInput<'_>> {
-    let mut inputs = Vec::new();
+    let mut inputs = Vec::with_capacity(world.count::<MeshRenderer>() + world.count::<LodGroup>());
     visit_draw_candidates(world, None, |key, entity, transform, model| {
         inputs.push(BoundsInput {
             entity,
@@ -200,7 +200,8 @@ pub(crate) fn collect_bounds_inputs(world: &World) -> Vec<BoundsInput<'_>> {
 }
 
 fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList {
-    let mut items = Vec::new();
+    // 预分配避免 4→65536 的反复扩容与 50k 项搬移（大场景里两者都是可见开销）。
+    let mut items = Vec::with_capacity(world.count::<MeshRenderer>() + world.count::<LodGroup>());
     visit_draw_candidates(world, camera, |key, entity, transform, model| {
         let material = world.get::<Material>(key);
         let morph_weights = world

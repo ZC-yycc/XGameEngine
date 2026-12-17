@@ -1,5 +1,6 @@
 //! 实例化绘制：按网格分组，一次 draw 覆盖同模型的多个实体。
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::assets::MeshCache;
@@ -18,6 +19,11 @@ pub struct InstancedPipeline {
     instance_layout: wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
     sample_count: u32,
+    /// 实例缓冲与绑定组跨帧复用（只增不减）：50k 实例每帧 4.8MB 新建 buffer/bind
+    /// 是纯开销，稳态只需 `write_buffer` 覆盖。
+    instance_slots: Vec<(wgpu::Buffer, wgpu::BindGroup, u64)>,
+    /// 实例字节打包暂存：跨帧复用，避免每帧再分配 4.8MB。
+    scratch: Vec<u8>,
 }
 
 impl InstancedPipeline {
@@ -27,10 +33,6 @@ impl InstancedPipeline {
 
     pub(crate) fn camera_layout(&self) -> &wgpu::BindGroupLayout {
         &self.camera_layout
-    }
-
-    pub(crate) fn instance_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.instance_layout
     }
 }
 
@@ -137,22 +139,25 @@ impl GpuContext {
             instance_layout,
             format,
             sample_count,
+            instance_slots: Vec::new(),
+            scratch: Vec::new(),
         }
     }
 }
 
-struct Group {
-    key: String,
-    source: String,
+struct Group<'a> {
+    /// 分组键：静态组借用 draw list 里的模型路径；形变 / 蒙皮组是 `deform:实体:模型`。
+    key: Cow<'a, str>,
+    source: &'a str,
     pose: Option<Vec<[f32; 16]>>,
     morph_weights: Option<Vec<f32>>,
     /// (模型矩阵, 颜色, 材质参数 [metallic, roughness])。
     instances: Vec<(Mat4, [f32; 4], [f32; 2])>,
 }
 
-struct Prepared {
-    mesh_key: String,
-    instance_bind: wgpu::BindGroup,
+struct Prepared<'a> {
+    mesh_key: Cow<'a, str>,
+    slot: usize,
     count: u32,
 }
 
@@ -180,10 +185,10 @@ pub(crate) struct InstancedRequest<'a> {
 
 impl RenderCache {
     /// 按模型分组实例化绘制；返回实际 draw call 数。
-    pub(crate) fn draw_list_instanced(
+    pub(crate) fn draw_list_instanced<'a>(
         &mut self,
         context: &GpuContext,
-        request: &mut InstancedRequest<'_>,
+        request: &mut InstancedRequest<'a>,
     ) -> Result<usize, GpuError> {
         let view = request.view;
         let sample_count = request.sample_count;
@@ -209,120 +214,173 @@ impl RenderCache {
                 context.create_instanced_pipeline(format, true, textures.layout(), sample_count),
             ));
         }
-        let pipeline = &self.instanced.as_ref().unwrap().2;
+        let pipeline = &mut self.instanced.as_mut().unwrap().2;
         if pipeline.format != format || pipeline.sample_count != sample_count {
             return Err(GpuError::Pipeline(
                 "实例化管线格式 / 采样数不一致".to_string(),
             ));
         }
 
-        let mut groups: HashMap<String, usize> = HashMap::new();
-        let mut buckets = Vec::new();
-        for item in &list.items {
-            let effective = {
-                let loaded = meshes
-                    .get(&item.model)
-                    .map_err(|err| GpuError::Mesh(err.to_string()))?;
-                loaded.and_then(|mesh| super::morph::effective_weights(mesh, item))
-            };
-            let morph_active = super::morph::has_displacement(effective.as_deref());
-            let key = if item.pose.is_some() || morph_active {
-                format!("deform:{}:{}", item.entity.raw(), item.model)
-            } else {
-                item.model.clone()
-            };
-            let index = *groups.entry(key.clone()).or_insert_with(|| {
-                buckets.push(Group {
-                    key,
-                    source: item.model.clone(),
-                    pose: item.pose.clone(),
-                    morph_weights: effective
-                        .filter(|weights| super::morph::has_displacement(Some(weights))),
-                    instances: Vec::new(),
-                });
-                buckets.len() - 1
-            });
-            buckets[index].instances.push((
-                item.transform,
-                item.color,
-                [item.metallic, item.roughness],
-            ));
-        }
+        let buckets = {
+            let mut groups: HashMap<Cow<'a, str>, usize> = HashMap::new();
+            let mut buckets: Vec<Group<'a>> = Vec::new();
+            // 上一项静态分组缓存：50k 同模型场景几乎每项都命中，省掉两次 MeshCache
+            // 查找、String 分配与 HashMap 哈希；分组键与首次出现顺序完全不变。
+            let mut last_static: Option<(&'a str, usize)> = None;
+            for item in &list.items {
+                let model = item.model.as_str();
+                if item.pose.is_none() {
+                    if let Some((last_model, index)) = last_static {
+                        if last_model == model {
+                            buckets[index].instances.push((
+                                item.transform,
+                                item.color,
+                                [item.metallic, item.roughness],
+                            ));
+                            continue;
+                        }
+                    }
+                }
+                let effective = {
+                    let loaded = meshes
+                        .get(model)
+                        .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                    loaded.and_then(|mesh| super::morph::effective_weights(mesh, item))
+                };
+                let morph_active = super::morph::has_displacement(effective.as_deref());
+                let deform = item.pose.is_some() || morph_active;
+                let key: Cow<'a, str> = if deform {
+                    Cow::Owned(format!("deform:{}:{}", item.entity.raw(), model))
+                } else {
+                    Cow::Borrowed(model)
+                };
+                let index = match groups.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        let group_key = entry.key().clone();
+                        let index = buckets.len();
+                        entry.insert(index);
+                        buckets.push(Group {
+                            key: group_key,
+                            source: model,
+                            pose: item.pose.clone(),
+                            morph_weights: effective
+                                .filter(|weights| super::morph::has_displacement(Some(weights))),
+                            instances: Vec::new(),
+                        });
+                        index
+                    }
+                };
+                if !deform {
+                    last_static = Some((model, index));
+                }
+                buckets[index].instances.push((
+                    item.transform,
+                    item.color,
+                    [item.metallic, item.roughness],
+                ));
+            }
+            buckets
+        };
 
-        let camera_bind = create_frame_bind(
-            context,
-            pipeline.camera_layout(),
-            view_proj,
-            &request.lighting,
-            FrameTextures {
-                shadow: request.shadow_view,
-                shadow_sampler: request.shadow_sampler,
-                point_shadow: request.point_shadow_view,
-                env_cube: request.env_cube,
-                brdf_lut: request.brdf_lut,
-                env_sampler: request.env_sampler,
-            },
-        );
+        let camera_bind = {
+            create_frame_bind(
+                context,
+                pipeline.camera_layout(),
+                view_proj,
+                &request.lighting,
+                FrameTextures {
+                    shadow: request.shadow_view,
+                    shadow_sampler: request.shadow_sampler,
+                    point_shadow: request.point_shadow_view,
+                    env_cube: request.env_cube,
+                    brdf_lut: request.brdf_lut,
+                    env_sampler: request.env_sampler,
+                },
+            )
+        };
 
         let mut prepared = Vec::with_capacity(buckets.len());
-        for group in &buckets {
-            let loaded = meshes
-                .get(&group.source)
-                .map_err(|err| GpuError::Mesh(err.to_string()))?;
-            let fallback = loaded.is_none().then(Mesh::fullscreen_triangle);
-            let mesh = loaded.unwrap_or_else(|| fallback.as_ref().unwrap());
-            if mesh.positions.is_empty() {
-                continue;
-            }
-            if group.pose.is_some() || group.morph_weights.is_some() {
-                let (positions, normals) = super::morph::deform_geometry(
-                    mesh,
-                    group.morph_weights.as_deref(),
-                    group.pose.as_deref(),
-                );
-                gpu_meshes.upload_deformed_with_normals(
-                    context,
-                    &group.key,
-                    mesh,
-                    &positions,
-                    normals.as_deref(),
-                    textures,
-                );
-            } else {
-                gpu_meshes.upload(context, &group.key, mesh, request.textures);
-            }
-            let mut bytes = Vec::with_capacity(group.instances.len() * 96);
-            for (model, color, material) in &group.instances {
-                for value in model {
-                    bytes.extend_from_slice(&value.to_le_bytes());
+        for (slot, group) in buckets.iter().enumerate() {
+            {
+                let loaded = meshes
+                    .get(group.source)
+                    .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                let fallback = loaded.is_none().then(Mesh::fullscreen_triangle);
+                let mesh = loaded.unwrap_or_else(|| fallback.as_ref().unwrap());
+                if mesh.positions.is_empty() {
+                    continue;
                 }
-                for value in color {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                for value in [material[0], material[1], 0.0, 0.0] {
-                    bytes.extend_from_slice(&value.to_le_bytes());
+                if group.pose.is_some() || group.morph_weights.is_some() {
+                    let (positions, normals) = super::morph::deform_geometry(
+                        mesh,
+                        group.morph_weights.as_deref(),
+                        group.pose.as_deref(),
+                    );
+                    gpu_meshes.upload_deformed_with_normals(
+                        context,
+                        group.key.as_ref(),
+                        mesh,
+                        &positions,
+                        normals.as_deref(),
+                        textures,
+                    );
+                } else {
+                    gpu_meshes.upload(context, group.key.as_ref(), mesh, request.textures);
                 }
             }
-            let instances = context.device().create_buffer(&wgpu::BufferDescriptor {
-                label: Some("xgc-instanced-models-buffer"),
-                size: bytes.len() as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            context.queue().write_buffer(&instances, 0, &bytes);
-            let instance_bind = context
-                .device()
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("xgc-instanced-models-bind"),
-                    layout: pipeline.instance_layout(),
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: instances.as_entire_binding(),
-                    }],
-                });
+            {
+                let count = group.instances.len();
+                // 每实例 96B 一次写进复用暂存（原先 24 次 `extend_from_slice`），
+                // 然后只写缓冲不重建；槽位按分组序稳定复用。
+                pipeline.scratch.clear();
+                pipeline.scratch.resize(count * 96, 0);
+                for (record, (model, color, material)) in
+                    pipeline.scratch.chunks_exact_mut(96).zip(&group.instances)
+                {
+                    let tail = [material[0], material[1], 0.0, 0.0];
+                    let values = model.iter().chain(color.iter()).chain(tail.iter());
+                    for (word, value) in record.chunks_exact_mut(4).zip(values) {
+                        word.copy_from_slice(&value.to_le_bytes());
+                    }
+                }
+                let need = pipeline.scratch.len() as u64;
+                let reusable = pipeline
+                    .instance_slots
+                    .get(slot)
+                    .is_some_and(|(_, _, capacity)| *capacity >= need);
+                if reusable {
+                    let (buffer, _, _) = &pipeline.instance_slots[slot];
+                    context.queue().write_buffer(buffer, 0, &pipeline.scratch);
+                } else {
+                    let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("xgc-instanced-models-buffer"),
+                        size: need,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    context.queue().write_buffer(&buffer, 0, &pipeline.scratch);
+                    let bind = context
+                        .device()
+                        .create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("xgc-instanced-models-bind"),
+                            layout: &pipeline.instance_layout,
+                            entries: &[wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: buffer.as_entire_binding(),
+                            }],
+                        });
+                    let entry = (buffer, bind, need.next_power_of_two().max(96));
+                    if slot < pipeline.instance_slots.len() {
+                        pipeline.instance_slots[slot] = entry;
+                    } else {
+                        pipeline.instance_slots.push(entry);
+                    }
+                }
+            }
             prepared.push(Prepared {
                 mesh_key: group.key.clone(),
-                instance_bind,
+                slot,
                 count: group.instances.len() as u32,
             });
         }
@@ -359,8 +417,8 @@ impl RenderCache {
             pass.set_pipeline(pipeline.raw());
             pass.set_bind_group(0, &camera_bind, &[]);
             for draw in &prepared {
-                pass.set_bind_group(1, &draw.instance_bind, &[]);
-                let Some(mesh) = gpu_meshes.get(&draw.mesh_key) else {
+                pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
+                let Some(mesh) = gpu_meshes.get(draw.mesh_key.as_ref()) else {
                     continue;
                 };
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
@@ -375,7 +433,9 @@ impl RenderCache {
                 }
             }
         }
-        context.queue().submit(Some(encoder.finish()));
+        {
+            context.queue().submit(Some(encoder.finish()));
+        }
         Ok(prepared.len())
     }
 }

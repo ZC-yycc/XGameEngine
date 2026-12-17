@@ -8,6 +8,7 @@ use xgc_base::EntityId;
 use super::assets::MeshCache;
 use super::draw::DrawList;
 use super::glb::MeshError;
+use super::material::MaterialAsset;
 
 /// 依次乘进 `item.color`，最后按需替换选择高亮。
 ///
@@ -24,19 +25,47 @@ pub(crate) fn compose_colors(
     list: &mut DrawList,
     selected: Option<EntityId>,
 ) -> Result<(), MeshError> {
+    // 50k 实例只来自 1 个模型 + 8 份 `.mat`：每项重查 `MeshCache`（命中也要两次哈希）
+    // 是重复功。按模型缓存 tint / metallic / roughness、按资产路径缓存解析结果，
+    // 数值与叠加顺序逐位不变；缓存键只在首次遇到时克隆一次。
+    let mut mesh_cache: std::collections::HashMap<String, Option<([f32; 4], f32, f32)>> =
+        std::collections::HashMap::new();
+    let mut material_cache: std::collections::HashMap<String, Option<MaterialAsset>> =
+        std::collections::HashMap::new();
     for item in &mut list.items {
         let asset = if item.material_asset.is_empty() {
             None
         } else {
-            meshes.material(&item.material_asset)?.cloned()
+            let cached = material_cache.get(item.material_asset.as_str()).cloned();
+            match cached {
+                Some(entry) => entry,
+                None => {
+                    let loaded = meshes.material(&item.material_asset)?.cloned();
+                    material_cache.insert(item.material_asset.clone(), loaded.clone());
+                    loaded
+                }
+            }
         };
-        let mut metallic = 0.0;
-        let mut roughness = 0.45;
-        if let Some(mesh) = meshes.get(&item.model)? {
-            item.color = mesh.tint(item.color);
-            metallic = mesh.metallic;
-            roughness = mesh.roughness;
-        }
+        let cached_mesh = mesh_cache.get(item.model.as_str()).copied();
+        let (tint, model_metallic, model_roughness) = match cached_mesh {
+            Some(entry) => entry.unwrap_or(([1.0; 4], 0.0, 0.45)),
+            None => {
+                let entry = match meshes.get(&item.model)? {
+                    Some(mesh) => {
+                        // `tint` 是逐分量乘法；先对白色取因子，再乘实体颜色，与直接
+                        // `mesh.tint(item.color)` 逐位相同（乘 1.0 是恒等）。
+                        let base = mesh.tint([1.0; 4]);
+                        Some((base, mesh.metallic, mesh.roughness))
+                    }
+                    None => None,
+                };
+                mesh_cache.insert(item.model.clone(), entry);
+                entry.unwrap_or(([1.0; 4], 0.0, 0.45))
+            }
+        };
+        item.color = std::array::from_fn(|index| item.color[index] * tint[index]);
+        let mut metallic = model_metallic;
+        let mut roughness = model_roughness;
         if let Some(asset) = asset {
             item.color = std::array::from_fn(|index| item.color[index] * asset.base_color[index]);
             metallic = asset.metallic;

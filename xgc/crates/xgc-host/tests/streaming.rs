@@ -1,9 +1,11 @@
-//! S5 同步懒读基线。Release 下单独运行，默认只创建三个小 GLB。
+//! S5 流式遍历基线（同步懒读 + 有界模型缓存）。Release 下单独运行，默认只创建三个小 GLB。
 //!
 //! `XGC_S5_PROFILE=prepare-2gib` 单独生成大档资产，无需初始化 GPU；
 //! `XGC_S5_PROFILE=2gib` 在新进程测 3,600 固定步，避免把生成计入进程峰值。
 //! 可用 `XGC_S5_SESSION` 将两个进程隔离在 `tmp/xgc-s5` 下同一个已创建的会话目录。
 //! 两档均使用实际脚本步进、视距选择、GLB 导入、纹理上传和 Renderer 提交。
+//! 2 GiB 资产不可能全量常驻：模型缓存按 512 MiB 预算（最近使用保留、其余淘汰）约束，
+//! 断言只要求"有界且不超预算"，画面 / draws / 颜色 / 回放 / 首末帧哈希仍逐字节一致。
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -27,6 +29,15 @@ use fixture::{
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
+
+/// 模型缓存预算，与 `xgc_render` 的 `MODEL_CACHE_BUDGET_BYTES` 一致（512 MiB）。
+const MODEL_CACHE_BUDGET_BYTES: usize = 512 * 1024 * 1024;
+/// S5 每个模型至少带一张 2048² RGBA8 贴图（16 MiB）；几何 / 动画只会让单模型更大。
+const MIN_MODEL_BYTES: usize = 16 * 1024 * 1024;
+/// 预算内至多驻留的模型数（CPU 缓存与 GPU 网格缓存都不得超过）。
+const MAX_RESIDENT_MODELS: usize = MODEL_CACHE_BUDGET_BYTES / MIN_MODEL_BYTES;
+/// 峰值工作集门禁：1.9 GB，低于 2 GB 目标留余量；旧"全量常驻"实现约 2.45 GB。
+const PEAK_RAM_GATE_BYTES: u64 = 1_900_000_000;
 
 thread_local! {
     static ALLOCATIONS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
@@ -334,6 +345,8 @@ fn streaming() {
     let mut first_image = None;
     let mut previous = None;
     let mut cached = 0;
+    let mut max_resident = 0usize;
+    let mut max_gpu_resident = 0usize;
     let mut visited_first_again = false;
     let mut clear = None;
     let mut journal_time = Duration::ZERO;
@@ -384,8 +397,21 @@ fn streaming() {
             }
             Some(_) => Phase::Resident,
         };
-        assert_eq!(renderer.meshes().len(), cached, "第 {step} 步 CPU 缓存");
-        assert_eq!(renderer.gpu_mesh_count(), cached, "第 {step} 步 GPU 缓存");
+        // 有界资源缓存取代旧的"全量常驻"要求：2 GiB 资产不可能全部留驻，CPU 模型缓存与
+        // GPU 网格缓存都只允许驻留预算内（512 MiB ≈ 32 个 16 MiB 贴图模型）的最近使用分区。
+        // 淘汰与预取不得改变画面、draws、颜色或回放哈希，其余断言保持原样。
+        let resident = renderer.meshes().len();
+        let gpu_resident = renderer.gpu_mesh_count();
+        max_resident = max_resident.max(resident);
+        max_gpu_resident = max_gpu_resident.max(gpu_resident);
+        assert!(
+            resident <= MAX_RESIDENT_MODELS,
+            "第 {step} 步 CPU 模型缓存超预算：{resident} 个 > {MAX_RESIDENT_MODELS} 个（预算 {MODEL_CACHE_BUDGET_BYTES} B，单模型贴图下限 {MIN_MODEL_BYTES} B）"
+        );
+        assert!(
+            gpu_resident <= MAX_RESIDENT_MODELS,
+            "第 {step} 步 GPU 网格缓存超预算：{gpu_resident} 个 > {MAX_RESIDENT_MODELS} 个（预算 {MODEL_CACHE_BUDGET_BYTES} B）"
+        );
         previous = zone;
         if zone.is_none() {
             assert_eq!(*clear.get_or_insert(pixel), pixel);
@@ -442,6 +468,11 @@ fn streaming() {
     let traversal_wall = traversal.elapsed();
     assert_eq!(samples.len(), profile.steps as usize);
     let peak_ram = peak_working_set();
+    // 2 GiB 预算的硬门禁：旧"全量常驻"实现峰值约 2.45 GB，超线 0.55 GB；有界缓存后须留余量。
+    assert!(
+        peak_ram.is_none_or(|peak| peak <= PEAK_RAM_GATE_BYTES),
+        "峰值工作集超门禁：{peak_ram:?} B > {PEAK_RAM_GATE_BYTES} B（2 GB 预算下留余量）"
+    );
     assert_eq!(cached, profile.zones);
     assert_eq!(centers.len(), profile.zones);
     assert!(visited_first_again);
@@ -493,9 +524,9 @@ fn streaming() {
         samples.iter().map(|s| s.step_to_readback),
     );
     println!(
-        "S5 first_use_zones={cached} visible_zone_colors={} final_frame={} final_hash={world_hash:016x} final_rgba8_hash={image_hash:016x} traversal_wall_ms={:.3} journal_ms={:.3} peak_process_ram_bytes={peak_ram:?} frames_tsv={}",
+        "S5 first_use_zones={cached} visible_zone_colors={} final_frame={} final_hash={world_hash:016x} final_rgba8_hash={image_hash:016x} traversal_wall_ms={:.3} journal_ms={:.3} peak_process_ram_bytes={peak_ram:?} max_resident_models={max_resident} max_gpu_meshes={max_gpu_resident} frames_tsv={}",
         centers.len(), profile.steps - 1, traversal_wall.as_secs_f64() * 1_000.0,
         journal_time.as_secs_f64() * 1_000.0, samples_path.display(),
     );
-    println!("S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。帧计时结束后缓冲逐帧日志，首步、首次绘制、末步及每 {CHECKPOINT_STEPS} 步写入操作系统缓存，遍历墙钟包含日志检查开销。GPU 帧与逐 pass 时间戳、VRAM、窗口合成与 present 卡顿待测。资产读取同步，CPU / GPU 缓存保留全部已访问分区。");
+    println!("S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。帧计时结束后缓冲逐帧日志，首步、首次绘制、末步及每 {CHECKPOINT_STEPS} 步写入操作系统缓存，遍历墙钟包含日志检查开销。GPU 帧与逐 pass 时间戳、VRAM、窗口合成与 present 卡顿待测。资产读取同步；CPU / GPU 缓存按 512 MiB 预算有界驻留（最近使用分区），淘汰、近邻预取与预取线程的 GPU 上传不改变画面、draws、颜色与回放哈希。");
 }

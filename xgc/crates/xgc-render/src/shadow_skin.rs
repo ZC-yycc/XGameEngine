@@ -5,6 +5,8 @@
 //! `skin_vertex.wgsl`、palette 来自 `skinned::palette_bytes`，都与主场景同一份；
 //! 这里只管阴影用的资源与绘制。
 
+use std::borrow::Cow;
+
 use super::assets::MeshCache;
 use super::camera::Mat4;
 use super::draw::DrawItem;
@@ -25,13 +27,14 @@ const SHADOW_MODEL_UNIFORM_BYTES: u64 = 64;
 ///
 /// `palette` 有值 = 这一条走 GPU 蒙皮管线；否则按实例化顶点流画（静态网格与
 /// CPU 回退的已变形顶点都在这一类）。
-pub(super) struct Caster {
-    pub(super) mesh_key: String,
+pub(super) struct Caster<'a> {
+    /// 静态 / CPU 回退投射体借用 draw list 的模型路径；形变键（`deform:实体:模型`）才拥有。
+    pub(super) mesh_key: Cow<'a, str>,
     pub(super) model: Mat4,
     palette: Option<Vec<u8>>,
 }
 
-impl Caster {
+impl Caster<'_> {
     /// GPU 蒙皮投射体由 palette 管线画，实例化那支要跳过它们。
     pub(super) fn skins_here(&self) -> bool {
         self.palette.is_some()
@@ -68,13 +71,25 @@ pub(super) struct CasterSources<'a> {
 
 /// 把 draw list 解析成阴影投射体：静态网格原样上传，CPU 回退蒙皮在这里先算一遍
 /// 变形顶点（阴影 pass 排在主 pass 之前，不能等主 pass 上传）。
-pub(super) fn prepare(
+pub(super) fn prepare<'a>(
     context: &GpuContext,
-    items: &[DrawItem],
+    items: &'a [DrawItem],
     sources: &mut CasterSources<'_>,
-) -> Result<Vec<Caster>, String> {
+) -> Result<Vec<Caster<'a>>, String> {
     let mut casters = Vec::with_capacity(items.len());
+    // 上一项静态投射体缓存：50k 同模型场景里每项都命中，省掉每项两次 MeshCache
+    // 查找、gpu_meshes 上传去重与 String 键克隆；静态 `mesh_key` 直接借用 draw list。
+    let mut last_static: Option<&'a str> = None;
     for item in items {
+        let model: &'a str = item.model.as_str();
+        if item.pose.is_none() && last_static == Some(model) {
+            casters.push(Caster {
+                mesh_key: Cow::Borrowed(model),
+                model: item.transform,
+                palette: None,
+            });
+            continue;
+        }
         let Some(mesh) = sources
             .meshes
             .get(&item.model)
@@ -105,7 +120,7 @@ pub(super) fn prepare(
                     .map(|skin| skin.inverse_bind.as_slice())
                     .unwrap_or(&[]);
                 (
-                    item.model.clone(),
+                    Cow::Borrowed(model),
                     Some(skinned::palette_bytes(pose, inverse_bind)),
                 )
             }
@@ -123,7 +138,7 @@ pub(super) fn prepare(
                     normals.as_deref(),
                     sources.textures,
                 );
-                (key, None)
+                (Cow::Owned(key), None)
             }
             None if morph_active => {
                 let key = format!("deform:{}:{}", item.entity.raw(), item.model);
@@ -137,15 +152,19 @@ pub(super) fn prepare(
                     normals.as_deref(),
                     sources.textures,
                 );
-                (key, None)
+                (Cow::Owned(key), None)
             }
             None => {
                 sources
                     .gpu_meshes
                     .upload(context, &item.model, mesh, sources.textures);
-                (item.model.clone(), None)
+                (Cow::Borrowed(model), None)
             }
         };
+        // 只有静态项能进入下一项的快速路径；蒙皮 / 形变项照旧完整解析。
+        if item.pose.is_none() && !morph_active {
+            last_static = Some(model);
+        }
         casters.push(Caster {
             mesh_key,
             model: item.transform,
@@ -296,7 +315,7 @@ impl SkinnedShadow {
             .iter()
             .enumerate()
             .map(|(slot, caster)| SkinnedBinding {
-                mesh_key: caster.mesh_key.clone(),
+                mesh_key: caster.mesh_key.to_string(),
                 slot,
             })
             .collect();

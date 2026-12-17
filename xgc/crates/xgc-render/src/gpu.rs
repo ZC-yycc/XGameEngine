@@ -136,6 +136,19 @@ impl GpuContext {
         &self.queue
     }
 
+    /// 共享设备句柄：预取 worker 在后台线程上建 GPU 资源用。
+    ///
+    /// `wgpu::Device` / `wgpu::Queue` 是 `Send + Sync` 的；后台线程用它们建缓冲、
+    /// 贴图与绑定组，主线程只在帧边界把资源挂进缓存（见 `prefetch.rs`）。
+    pub(crate) fn device_handle(&self) -> Arc<wgpu::Device> {
+        Arc::clone(&self.device)
+    }
+
+    /// 共享队列句柄：预取 worker 在后台线程上建 GPU 资源用。
+    pub(crate) fn queue_handle(&self) -> Arc<wgpu::Queue> {
+        Arc::clone(&self.queue)
+    }
+
     pub fn create_texture_rgba8(
         &self,
         label: &str,

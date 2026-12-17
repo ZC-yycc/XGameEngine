@@ -3,13 +3,19 @@
 //! 所有模型都走同一条采样路径（没贴图就采样白纹理），这样着色器只有一条分支，
 //! 也不会因为"有的批次有贴图、有的没有"而多一套管线。
 
+use std::sync::Arc;
+
 use super::gpu::GpuContext;
 use super::texture_data::TextureData;
 
+/// 基色贴图绑定资源。布局 / 采样器 / 白纹理视图都是 `Send + Sync` 的 wgpu 句柄，
+/// 用 `Arc` 包一层后可 `Clone` 交给预取 worker 在后台线程上建绑定组（见 `group_on`）。
+/// wgpu 的这些资源类型本身不实现 `Clone`，所以不能直接 derive。
+#[derive(Clone)]
 pub struct TextureBinding {
-    layout: wgpu::BindGroupLayout,
-    sampler: wgpu::Sampler,
-    white_view: wgpu::TextureView,
+    layout: Arc<wgpu::BindGroupLayout>,
+    sampler: Arc<wgpu::Sampler>,
+    white_view: Arc<wgpu::TextureView>,
 }
 
 impl TextureBinding {
@@ -48,32 +54,59 @@ impl TextureBinding {
             mipmap_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white_view = create_view(context, TextureData::white().as_ref());
+        let white_view = create_view(
+            context.device(),
+            context.queue(),
+            TextureData::white().as_ref(),
+        );
         Self {
-            layout,
-            sampler,
-            white_view,
+            layout: Arc::new(layout),
+            sampler: Arc::new(sampler),
+            white_view: Arc::new(white_view),
         }
     }
 
     pub fn layout(&self) -> &wgpu::BindGroupLayout {
-        &self.layout
+        self.layout.as_ref()
     }
 
     /// 为一次上传建绑定组；`None` 复用白纹理。
     pub fn group(&self, context: &GpuContext, data: Option<&TextureData>) -> wgpu::BindGroup {
+        self.group_on(context.device(), context.queue(), data)
+    }
+
+    /// 同 `group`，但直接借用 device / queue。
+    ///
+    /// 预取 worker 在后台线程上提前上传贴图时只有 `Arc<Device>` / `Arc<Queue>`，
+    /// 没有完整 `GpuContext`；这里用到的绑定组布局、采样器与白纹理视图都是
+    /// `Send + Sync` 的 wgpu 句柄，可以直接跨线程共享。
+    pub(crate) fn group_on(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        data: Option<&TextureData>,
+    ) -> wgpu::BindGroup {
         match data {
             Some(data) => {
-                let view = create_view(context, data);
-                create_group(context, &self.layout, &self.sampler, &view)
+                let view = create_view(device, queue, data);
+                create_group(device, self.layout.as_ref(), self.sampler.as_ref(), &view)
             }
-            None => create_group(context, &self.layout, &self.sampler, &self.white_view),
+            None => create_group(
+                device,
+                self.layout.as_ref(),
+                self.sampler.as_ref(),
+                self.white_view.as_ref(),
+            ),
         }
     }
 }
 
-fn create_view(context: &GpuContext, data: &TextureData) -> wgpu::TextureView {
-    let texture = context.device().create_texture(&wgpu::TextureDescriptor {
+fn create_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    data: &TextureData,
+) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("xgc-albedo-texture"),
         size: wgpu::Extent3d {
             width: data.width,
@@ -88,7 +121,7 @@ fn create_view(context: &GpuContext, data: &TextureData) -> wgpu::TextureView {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    context.queue().write_texture(
+    queue.write_texture(
         wgpu::ImageCopyTexture {
             texture: &texture,
             mip_level: 0,
@@ -111,25 +144,23 @@ fn create_view(context: &GpuContext, data: &TextureData) -> wgpu::TextureView {
 }
 
 fn create_group(
-    context: &GpuContext,
+    device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
-    context
-        .device()
-        .create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("xgc-texture-bind"),
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        })
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("xgc-texture-bind"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
 }

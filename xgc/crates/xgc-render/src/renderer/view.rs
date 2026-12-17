@@ -70,25 +70,33 @@ impl Renderer {
     ) -> Result<RenderStats, GpuError> {
         let width = target.width();
         let height = target.height();
-        let list = self.prepared_list(world, eye, selected)?;
-        let lighting = self.frame_lighting(world, eye);
-        let scene_view_proj = self.taa_begin(context, width, height, view_proj);
-        let scene = self.hdr_scene_texture(context, width, height);
-        let mut stats = self.render_list(
-            context,
-            &scene,
-            world,
-            list,
-            CameraMatrices {
-                scene: scene_view_proj,
-                shadow: view_proj,
-            },
-            lighting,
-        )?;
-        let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
-        let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
-        self.present_scene(context, target, &shaded, &mut stats);
-        Ok(stats)
+        // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
+        self.ensure_frame_targets(context, target)?;
+        self.begin_model_frame(world, eye);
+        let result = (|| -> Result<RenderStats, GpuError> {
+            let list = self.prepared_list(world, eye, selected)?;
+            let lighting = self.frame_lighting(world, eye);
+            let scene_view_proj = self.taa_begin(context, width, height, view_proj);
+            let scene = self.hdr_scene_texture(context, width, height);
+            let mut stats = self.render_list(
+                context,
+                &scene,
+                world,
+                list,
+                CameraMatrices {
+                    scene: scene_view_proj,
+                    shadow: view_proj,
+                },
+                lighting,
+            )?;
+            let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
+            let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
+            self.present_scene(context, target, &shaded, &mut stats);
+            Ok(stats)
+        })();
+        // 无论本帧成功与否都要收尾：清驻留标记 / 按预算淘汰 / 同步 GPU 淘汰 / 发起下一次预取。
+        self.end_model_frame(context, world, eye);
+        result
     }
 
     fn finish_hud(

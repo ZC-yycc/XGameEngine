@@ -61,6 +61,10 @@ pub(crate) struct ShadowTarget {
     frame_layout: wgpu::BindGroupLayout,
     instance_layout: wgpu::BindGroupLayout,
     static_batches: Vec<Range<u32>>,
+    /// 阴影实例缓冲与绑定组跨帧复用（容量够就只 `write_buffer`）：50k 投射体每帧
+    /// 3.2MB 新建 buffer/bind 是纯开销；字节打包暂存一并复用。
+    instance_buffer: Option<(wgpu::Buffer, wgpu::BindGroup, u64)>,
+    instance_bytes: Vec<u8>,
 }
 
 fn directional_views(
@@ -218,6 +222,8 @@ impl ShadowTarget {
             frame_layout,
             instance_layout,
             static_batches: Vec::new(),
+            instance_buffer: None,
+            instance_bytes: Vec::new(),
         }
     }
 
@@ -278,81 +284,73 @@ impl ShadowTarget {
         }
         batch_static_casters(&casters, &mut self.static_batches);
         // 蒙皮绑定每帧只传一次、只建一次（全部级联与六个面复用），不在 pass 里重建。
-        let (skin_bindings, skin_uniform_buffers) = self.skin.bindings(context, &casters);
+        let (skin_bindings, skin_uniform_buffers) = { self.skin.bindings(context, &casters) };
         let skin_meshes = &*sources.skin_meshes;
         let gpu_meshes = &*sources.gpu_meshes;
-        let mut bytes = Vec::with_capacity(casters.len() * 64);
-        for caster in &casters {
-            for value in caster.model {
-                bytes.extend_from_slice(&value.to_le_bytes());
+        let device = context.device();
+        {
+            let count = casters.len();
+            self.instance_bytes.clear();
+            self.instance_bytes.resize(count * 64, 0);
+            for (record, caster) in self.instance_bytes.chunks_exact_mut(64).zip(&casters) {
+                for (word, value) in record.chunks_exact_mut(4).zip(caster.model.iter()) {
+                    word.copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            let need = self.instance_bytes.len() as u64;
+            let reusable = self
+                .instance_buffer
+                .as_ref()
+                .is_some_and(|(_, _, capacity)| *capacity >= need);
+            if reusable {
+                let (buffer, _, _) = self.instance_buffer.as_ref().unwrap();
+                context
+                    .queue()
+                    .write_buffer(buffer, 0, &self.instance_bytes);
+            } else {
+                let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("xgc-shadow-instances"),
+                    size: need,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                context
+                    .queue()
+                    .write_buffer(&buffer, 0, &self.instance_bytes);
+                let bind = context
+                    .device()
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("xgc-shadow-instances-bind"),
+                        layout: &self.instance_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: buffer.as_entire_binding(),
+                        }],
+                    });
+                self.instance_buffer = Some((buffer, bind, need.next_power_of_two().max(64)));
             }
         }
-        let device = context.device();
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("xgc-shadow-instances"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        context.queue().write_buffer(&instances, 0, &bytes);
-        let instance_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("xgc-shadow-instances-bind"),
-            layout: &self.instance_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: instances.as_entire_binding(),
-            }],
-        });
+        let instance_bind = &self.instance_buffer.as_ref().unwrap().1;
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("xgc-shadow-encoder"),
         });
         let mut directional_draw_calls = 0;
         for cascade in 0..directional_passes {
-            let frame_bind = shadow_frame_bind(
-                context,
-                &self.frame_layout,
-                cascades.unwrap().view_proj[cascade],
-            );
-            let label = "xgc-shadow-pass";
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(label),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.layer_views[cascade],
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: context.pass_timestamps(label),
-                occlusion_query_set: None,
-            });
-            directional_draw_calls += draw_casters(
-                &mut pass,
-                &self.pipeline,
-                &frame_bind,
-                &instance_bind,
-                &casters,
-                &self.static_batches,
-                gpu_meshes,
-            );
-            directional_draw_calls +=
-                self.skin
-                    .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
-        }
-        let mut point_draw_calls = 0usize;
-        if let Some(point) = point {
-            for face in 0..POINT_SHADOW_FACES {
-                let frame_bind =
-                    shadow_frame_bind(context, &self.frame_layout, point.matrices()[face]);
-                let label = "xgc-point-shadow-pass";
+            let frame_bind = {
+                shadow_frame_bind(
+                    context,
+                    &self.frame_layout,
+                    cascades.unwrap().view_proj[cascade],
+                )
+            };
+            {
+                let label = "xgc-shadow-pass";
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some(label),
                     color_attachments: &[],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: self.point.face(face),
+                        view: &self.layer_views[cascade],
                         depth_ops: Some(wgpu::Operations {
                             load: wgpu::LoadOp::Clear(1.0),
                             store: wgpu::StoreOp::Store,
@@ -362,22 +360,60 @@ impl ShadowTarget {
                     timestamp_writes: context.pass_timestamps(label),
                     occlusion_query_set: None,
                 });
-                draw_casters(
+                directional_draw_calls += draw_casters(
                     &mut pass,
                     &self.pipeline,
                     &frame_bind,
-                    &instance_bind,
+                    instance_bind,
                     &casters,
                     &self.static_batches,
                     gpu_meshes,
                 );
-                self.skin
-                    .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
-                // 每个面都画一遍全部投射体：这就是"逐面剔除还没做"的可观测口径。
-                point_draw_calls += casters.len();
+                directional_draw_calls +=
+                    self.skin
+                        .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
             }
         }
-        context.queue().submit(Some(encoder.finish()));
+        let mut point_draw_calls = 0usize;
+        if let Some(point) = point {
+            for face in 0..POINT_SHADOW_FACES {
+                let frame_bind =
+                    { shadow_frame_bind(context, &self.frame_layout, point.matrices()[face]) };
+                {
+                    let label = "xgc-point-shadow-pass";
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some(label),
+                        color_attachments: &[],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: self.point.face(face),
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(1.0),
+                                store: wgpu::StoreOp::Store,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        timestamp_writes: context.pass_timestamps(label),
+                        occlusion_query_set: None,
+                    });
+                    draw_casters(
+                        &mut pass,
+                        &self.pipeline,
+                        &frame_bind,
+                        instance_bind,
+                        &casters,
+                        &self.static_batches,
+                        gpu_meshes,
+                    );
+                    self.skin
+                        .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
+                    // 每个面都画一遍全部投射体：这就是"逐面剔除还没做"的可观测口径。
+                    point_draw_calls += casters.len();
+                }
+            }
+        }
+        {
+            context.queue().submit(Some(encoder.finish()));
+        }
         Ok(ShadowStats {
             skin_uniform_buffers,
             directional_passes,
@@ -427,7 +463,7 @@ fn shadow_frame_bind(
 
 /// 只合并同网格的连续槽位。`instance_index` 仍直接查原顺序的模型矩阵，
 /// CPU 蒙皮按实体区分网格，GPU 蒙皮由另一条管线绘制并保留自己的槽位。
-fn batch_static_casters(casters: &[super::shadow_skin::Caster], batches: &mut Vec<Range<u32>>) {
+fn batch_static_casters(casters: &[super::shadow_skin::Caster<'_>], batches: &mut Vec<Range<u32>>) {
     batches.clear();
     let mut start = 0;
     for group in
@@ -446,7 +482,7 @@ fn draw_casters(
     pipeline: &wgpu::RenderPipeline,
     frame_bind: &wgpu::BindGroup,
     instance_bind: &wgpu::BindGroup,
-    casters: &[super::shadow_skin::Caster],
+    casters: &[super::shadow_skin::Caster<'_>],
     batches: &[Range<u32>],
     gpu_meshes: &GpuMeshCache,
 ) -> usize {
@@ -456,7 +492,7 @@ fn draw_casters(
     let mut draw_calls = 0;
     for slots in batches {
         let caster = &casters[slots.start as usize];
-        let Some(gpu) = gpu_meshes.get(&caster.mesh_key) else {
+        let Some(gpu) = gpu_meshes.get(caster.mesh_key.as_ref()) else {
             continue;
         };
         pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));

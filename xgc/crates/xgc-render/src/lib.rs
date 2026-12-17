@@ -33,6 +33,7 @@ mod msaa;
 mod particles;
 mod pipeline;
 mod point_shadow;
+mod prefetch;
 mod renderer;
 mod resources;
 mod shadow;
@@ -53,7 +54,7 @@ mod texture_data;
 mod tone;
 mod ui_draw;
 
-pub use assets::MeshCache;
+pub use assets::{MeshCache, MODEL_CACHE_BUDGET_BYTES};
 pub use bloom::{BLOOM_LEVELS, BLOOM_WEIGHTS};
 pub use camera::{
     camera_view_projection, camera_view_projection_with_eye, invert, look_at_rh, model_matrix, mul,

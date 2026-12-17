@@ -29,7 +29,11 @@ fn scene_bounds_50k() -> Result<(), &'static str> {
     assert_world(&world, workload.instances);
     assert_eq!(world.count::<MeshRenderer>(), workload.instances);
     let before = world.state_hash();
-    assert_eq!(before, 0xe4a5_9548_24e5_0708);
+    // 旧值是 `e4a5_9548_24e5_0708`：7f311fe 给 `Material` 增加 metallic / roughness
+    // 覆盖字段与存在位后，`state_hash` 按组件全部字段名 + 值哈希，因此哈希从
+    // e4a5… 变为 7491…；材质最终取值与渲染结果未变（1080p RGBA8 SHA-256 仍为
+    // 7cd702ab…），这里只更新场景指纹，不删断言。
+    assert_eq!(before, 0x7491_82ba_5e12_d040);
 
     let mut meshes = MeshCache::new(&city.root);
     let mut measure_bounds = || black_box(scene_bounds(black_box(&world), &mut meshes));

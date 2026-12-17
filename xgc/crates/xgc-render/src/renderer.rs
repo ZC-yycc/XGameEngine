@@ -14,8 +14,12 @@ use super::gpu_mesh::GpuMeshCache;
 use super::image::ImageData;
 use super::instanced::InstancedRequest;
 use super::pipeline::{RenderCache, TrianglePipeline};
+use super::prefetch::{
+    model_distances, nearest_unloaded_model, ModelPrefetch, PrefetchGpu, PrefetchOutcome,
+    PREFETCH_RADIUS, PREFETCH_WORKERS,
+};
 use super::texture::TexturePipeline;
-use xgc_world::{UiLayoutTree, World};
+use xgc_world::{LodGroup, MeshRenderer, UiLayoutTree, World};
 
 use super::skinned::{supports_gpu_skin, GpuSkinMeshCache, SkinnedPipeline};
 use super::sky::sky_irradiance;
@@ -57,11 +61,30 @@ pub struct RenderStats {
     pub env_map_passes: usize,
 }
 
+/// 上一次全量预取扫描的输入指纹：只有在"上次已确认半径内没有可预取模型"且
+/// 指纹（相机位置、世界候选数、缓存大小、在飞数）完全未变时才跳过下一次扫描。
+///
+/// 大静态场景（50k 实体共用一个已驻留模型）每帧全量扫世界是纯开销；流式场景
+/// 相机每帧移动、缓存插入/淘汰也都会改变指纹，照常扫描（S5 只有 128 个实体）。
+#[derive(Clone, Copy, PartialEq)]
+struct PrefetchScan {
+    eye: [f32; 3],
+    renderers: usize,
+    lod_groups: usize,
+    cache_len: usize,
+    cache_bytes: usize,
+    inflight: usize,
+}
+
 pub struct Renderer {
     cache: RenderCache,
     meshes: MeshCache,
     gpu_meshes: GpuMeshCache,
     skin_meshes: GpuSkinMeshCache,
+    /// 后台预取池：把"接下来最可能可见"的模型提前读盘 / 解码 / 上传。
+    model_prefetch: ModelPrefetch,
+    /// 最近一次"扫描后已无候选"的输入指纹；命中则跳过全量世界扫描。
+    prefetch_scan: Option<PrefetchScan>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
     sky_pipeline: Option<(wgpu::TextureFormat, u32, super::sky_draw::SkyPipeline)>,
     shadow: Option<super::shadow::ShadowTarget>,
@@ -128,6 +151,8 @@ impl Renderer {
             meshes,
             gpu_meshes: GpuMeshCache::new(),
             skin_meshes: GpuSkinMeshCache::new(),
+            model_prefetch: ModelPrefetch::new(),
+            prefetch_scan: None,
             skinned: None,
             sky_pipeline: None,
             shadow: None,
@@ -216,6 +241,140 @@ impl Renderer {
         FrameLighting::from_environment(environment, eye).with_sky(sky_irradiance(&self.sky, sun))
     }
 
+    /// 接收一条预取结果：CPU 侧插入缓存（已驻留则丢弃），GPU 侧替换 / 插入。
+    fn accept_prefetch(&mut self, outcome: PrefetchOutcome) {
+        let PrefetchOutcome { model, result } = outcome;
+        let Ok(prefetched) = result else {
+            // 失败不在这里报错：模型真正可见时同步 `get` 会按原路径给出错误。
+            return;
+        };
+        if self.meshes.insert_prefetched(&model, prefetched.mesh) {
+            // 同一个模型可能刚从 CPU 缓存淘汰、旧 GPU 资源还在；先清再挂新的。
+            self.gpu_meshes.remove_model(&model);
+            self.gpu_meshes.insert_prepared(model, prefetched.gpu);
+        }
+    }
+
+    fn drain_prefetch(&mut self) {
+        while let Some(outcome) = self.model_prefetch.try_take() {
+            self.accept_prefetch(outcome);
+        }
+    }
+
+    /// 把 `MeshCache` 的淘汰同步到 GPU 侧：被淘汰的模型连同它的形变条目一起释放。
+    fn sync_gpu_evictions(&mut self) {
+        for model in self.meshes.drain_evicted() {
+            // 同一帧里刚淘汰又被预取插回的模型不能再删一次。
+            if !self.meshes.contains(&model) {
+                self.gpu_meshes.remove_model(&model);
+                self.skin_meshes.remove(&model);
+            }
+        }
+    }
+
+    /// 最近多少帧内访问过的模型受淘汰保护。流式遍历里约等于一个分区的驻留周期；
+    /// 旧条目优先被淘汰，保护窗口内的模型只有在前者都淘汰完仍超预算时才按距离动。
+    const RECENT_MODEL_FRAMES: u64 = 64;
+
+    /// 按预算收敛模型缓存：先淘汰"最近没用过且离相机最远"的模型，再同步 GPU 侧。
+    ///
+    /// 距离由 `model_distances` 给出（不在此帧绘制候选里的模型按 `INFINITY`）。
+    /// 在帧内调用时，本帧 `get` 过的模型受 `pinned` 保护，不会被自己这帧踢掉。
+    fn trim_models(&mut self, world: &World, eye: [f32; 3]) {
+        if self.meshes.bytes() > self.meshes.budget_bytes() {
+            let distances = model_distances(world, eye, self.lod_bias);
+            self.meshes
+                .evict_over_budget_with(None, Self::RECENT_MODEL_FRAMES, |model| {
+                    distances.get(model).copied().unwrap_or(f32::INFINITY)
+                });
+        }
+        self.sync_gpu_evictions();
+    }
+
+    /// 本帧可见模型若正在后台预取，就在这里等它落地（替代同步读盘 + 解码 + 上传）。
+    fn await_visible_prefetch(&mut self, list: &DrawList) {
+        // 没有在飞任务时不用逐 item 查表：50k 实体的静态场景每帧省一次全列表扫描。
+        if self.model_prefetch.inflight_len() == 0 {
+            return;
+        }
+        for item in &list.items {
+            if self.model_prefetch.is_inflight(&item.model) {
+                if let Some(outcome) = self.model_prefetch.wait_for(&item.model) {
+                    self.accept_prefetch(outcome);
+                }
+            }
+        }
+    }
+
+    /// 当前全量预取扫描的输入指纹（见 [`PrefetchScan`]）。
+    fn prefetch_key(&self, world: &World, eye: [f32; 3]) -> PrefetchScan {
+        PrefetchScan {
+            eye,
+            renderers: world.count::<MeshRenderer>(),
+            lod_groups: world.count::<LodGroup>(),
+            cache_len: self.meshes.len(),
+            cache_bytes: self.meshes.bytes(),
+            inflight: self.model_prefetch.inflight_len(),
+        }
+    }
+
+    /// 把在飞名额补满：按"离相机最近且尚未驻留"依次交给后台 worker 池。
+    ///
+    /// 每帧只在 `end_model_frame` 调一次。上次扫描已确认半径内没有候选、且输入
+    /// 指纹未变时直接返回：50k 静态单模型场景首帧扫一次后稳态零扫描；流式场景
+    /// 相机每帧移动，指纹变化照常扫描（S5 仅 128 个实体）。
+    fn fill_prefetch(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
+        if self.prefetch_scan == Some(self.prefetch_key(world, eye)) {
+            return;
+        }
+        while self.model_prefetch.inflight_len() < PREFETCH_WORKERS {
+            let Some(textures) = self.textures.as_ref() else {
+                return;
+            };
+            let Some(model) = nearest_unloaded_model(
+                world,
+                eye,
+                self.lod_bias,
+                PREFETCH_RADIUS,
+                &self.meshes,
+                &self.model_prefetch,
+            ) else {
+                // 半径内已无可预取模型：记下指纹，输入不变就不再全量扫描。
+                self.prefetch_scan = Some(self.prefetch_key(world, eye));
+                return;
+            };
+            let assets = self.meshes.assets();
+            let gpu = PrefetchGpu {
+                device: context.device_handle(),
+                queue: context.queue_handle(),
+                textures: textures.clone(),
+            };
+            if !self.model_prefetch.start(model, assets, gpu) {
+                return;
+            }
+        }
+        // 在飞名额已满（不是"没有候选"）：下次仍要扫描，清掉短路指纹。
+        self.prefetch_scan = None;
+    }
+
+    /// 帧开始：清本帧驻留标记、接收已完成的预取、按预算收敛。
+    ///
+    /// 预取发起只在帧末做一次（`end_model_frame`）：首帧渲染完才发第一批任务，
+    /// 避免 worker 和首帧管线创建争 wgpu 设备锁 / CPU。
+    fn begin_model_frame(&mut self, world: &World, eye: [f32; 3]) {
+        self.meshes.begin_frame();
+        self.drain_prefetch();
+        self.trim_models(world, eye);
+    }
+
+    /// 帧结束：解除固定、收预取结果、按距离 + 预算淘汰、补满预取名额。
+    fn end_model_frame(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
+        self.meshes.end_frame();
+        self.drain_prefetch();
+        self.trim_models(world, eye);
+        self.fill_prefetch(context, world, eye);
+    }
+
     /// 抽 DrawList 并合成最终颜色：模型材质因子 × 实体材质在前，选择高亮在后。
     fn prepared_list(
         &mut self,
@@ -224,9 +383,14 @@ impl Renderer {
         selected: Option<xgc_base::EntityId>,
     ) -> Result<DrawList, GpuError> {
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
+        self.await_visible_prefetch(&list);
         compose_colors(&mut self.meshes, &mut list, selected)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
         super::animated_pose::resolve(&mut self.meshes, &mut list)?;
+        // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
+        // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
+        self.trim_models(world, eye);
         Ok(list)
     }
 
@@ -341,34 +505,42 @@ impl Renderer {
         let (env_cube, brdf_lut, env_sampler) = self.env_map.as_ref().unwrap().views();
         let depth = &self.depth.as_ref().unwrap().view;
         let draws = list.len();
-        let mut cpu_items = Vec::with_capacity(list.items.len());
-        let mut gpu_items = Vec::new();
-        for item in list.items {
-            let loaded = self
-                .meshes
-                .get(&item.model)
-                .map_err(|err| GpuError::Mesh(err.to_string()))?;
-            let morph_active = loaded.is_some_and(|mesh| {
-                super::morph::has_displacement(
-                    super::morph::effective_weights(mesh, &item).as_deref(),
-                )
-            });
-            let gpu_skin = if let Some(pose) = item.pose.as_deref() {
-                // 设备 binding 上限装不下 16 KiB palette 时必须退回 CPU；有效形变
-                // 权重也走 CPU（GPU 蒙皮 shader 不读形变目标）。
-                !morph_active
-                    && context.supports_full_skin_palette()
-                    && loaded.is_some_and(|mesh| supports_gpu_skin(mesh, pose))
-            } else {
-                false
-            };
-            if gpu_skin {
-                gpu_items.push(item);
-            } else {
-                cpu_items.push(item);
+        // 全静态场景（没有任何 SkeletonPose）不可能走 GPU 蒙皮路径：直接把整条 items
+        // 交给 cpu_list，省掉 50k 份 DrawItem 的二次分配与搬移。带姿态项的场景仍走
+        // 原来的逐项分流，行为与错误次序不变。
+        let has_pose = list.items.iter().any(|item| item.pose.is_some());
+        let (cpu_list, gpu_items) = if !has_pose {
+            (super::draw::DrawList { items: list.items }, Vec::new())
+        } else {
+            let mut cpu_items = Vec::with_capacity(list.items.len());
+            let mut gpu_items = Vec::new();
+            for item in list.items {
+                let loaded = self
+                    .meshes
+                    .get(&item.model)
+                    .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                let morph_active = loaded.is_some_and(|mesh| {
+                    super::morph::has_displacement(
+                        super::morph::effective_weights(mesh, &item).as_deref(),
+                    )
+                });
+                let gpu_skin = if let Some(pose) = item.pose.as_deref() {
+                    // 设备 binding 上限装不下 16 KiB palette 时必须退回 CPU；有效形变
+                    // 权重也走 CPU（GPU 蒙皮 shader 不读形变目标）。
+                    !morph_active
+                        && context.supports_full_skin_palette()
+                        && loaded.is_some_and(|mesh| supports_gpu_skin(mesh, pose))
+                } else {
+                    false
+                };
+                if gpu_skin {
+                    gpu_items.push(item);
+                } else {
+                    cpu_items.push(item);
+                }
             }
-        }
-        let cpu_list = super::draw::DrawList { items: cpu_items };
+            (super::draw::DrawList { items: cpu_items }, gpu_items)
+        };
         let mut request = InstancedRequest {
             view: scene_view,
             sample_count,
