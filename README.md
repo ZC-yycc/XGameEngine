@@ -8,6 +8,9 @@
 的约束表；运行流程看 [`FLOW.md`](FLOW.md)；全部文档的分工与索引见
 [`Docs/README.md`](Docs/README.md)。历史决策与实测数据在
 [`Docs/历史/PLAN.md`](Docs/历史/PLAN.md)（冻结档案）。
+XGC（XGame Core）是割接中的独立 Rust workspace：用户指南、命令/MCP/格式参考与迁移步骤见
+[`xgc/docs/README.md`](xgc/docs/README.md)，割接证据与未完成项见
+[`xgc/CUTOVER.md`](xgc/CUTOVER.md)。**割接未完成前旧引擎仍是唯一产品路径。**
 
 ## 快速开始
 

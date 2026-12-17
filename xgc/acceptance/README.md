@@ -2,6 +2,8 @@
 
 这个目录提供 showcase 的逐帧参考 `trace.txt` 和截图参考 `frame-<帧号>.png`。
 [远岸接力](m2-course/README.md)提供三关输入记录及原生、整包播放器的游玩门禁。
+M1 第 9 项独立执行 Agent 的干净回执与复跑工具见 [m1/README.md](m1/README.md)；
+M6 独立真实项目与迁移/冻结/发布/回滚演练见 [m6-real/README.md](m6-real/README.md)，旧格式项目源见 [real-project/README.md](real-project/README.md)。
 
 在 `xgc/` 下迁移当前 showcase，再用仓库参考运行门禁：
 

@@ -5,6 +5,10 @@
 产品路径；XGC 在 M0–M6 完成并通过割接门禁之前不替换它。
 
 > 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
+>
+> 面向使用者的独立文档在 [`docs/README.md`](docs/README.md)（用户指南 / 参考 / 迁移指南）；
+> 本文件下方的「当前阶段」与历史切片流水账只作演进记录，命令、工具数、格式与验收口径以
+> `docs/`、`CUTOVER.md` 与源码实测为准。
 
 [远岸接力](acceptance/m2-course/README.md)包含三关角色游玩及原生、整包播放器的回放验收。
 [BehaviorsDemo](examples/behaviors-plugin/README.md#迁移-xgame-项目)给出离线迁移 Rust 附件、整项目打包和显式授权运行的步骤。
