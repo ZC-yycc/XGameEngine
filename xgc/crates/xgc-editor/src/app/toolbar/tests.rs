@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use xgc_base::EntityId;
 use xgc_store::{load_world, save_prefab, PrefabDefinition};
-use xgc_world::{GlobalTransform, Name, Parent, PrefabInstance, Transform, Velocity, World};
+use xgc_world::{
+    Component, GlobalTransform, Name, Parent, PrefabInstance, Transform, Velocity, World,
+};
 
 use super::{egui, EditorApp};
 use crate::EditorState;
@@ -322,5 +324,159 @@ fn toolbar_prefab_edit_migrated_project() {
         scene_path.display(),
         saved.revision,
         saved.entities.len()
+    );
+}
+
+fn instance_root(world: &World, entity: EntityId) -> EntityId {
+    let mut cursor = entity;
+    loop {
+        let key = world.key(cursor).expect("预制体实例成员应存在");
+        let instance = world
+            .get::<PrefabInstance>(key)
+            .expect("所选实体应带实例来源");
+        if instance.root {
+            return cursor;
+        }
+        cursor = world.get::<Parent>(key).expect("非根成员应有父节点").entity;
+    }
+}
+
+/// 真实迁出物上的整树 Revert：工具栏按钮 → 保留实例 ID / 根摆放 / 外部父 → Save 落盘。
+/// 与 MCP / JSON-RPC 三入口验收脚本共用同一份「资产已变更」的副本，保存结果逐字节对表。
+#[test]
+#[ignore = "会通过工具栏保存场景，须用 XGC_PREFAB_REVERT_PROJECT 指向迁出项目副本，XGC_PREFAB_REVERT_ENTITY 指定实例成员"]
+fn toolbar_prefab_revert_migrated_project() {
+    let project = PathBuf::from(
+        std::env::var_os("XGC_PREFAB_REVERT_PROJECT").expect("须指定真实迁出项目副本"),
+    );
+    let entity = EntityId::from_raw(
+        std::env::var("XGC_PREFAB_REVERT_ENTITY")
+            .expect("须指定实例成员实体 ID")
+            .parse()
+            .expect("实例成员实体 ID 应为十进制"),
+    );
+    let asset_path = project.join(PILLAR_PREFAB);
+    let asset_bytes = std::fs::read(&asset_path).unwrap();
+    let mut state = EditorState::open(&project).unwrap();
+    let scene_path = state.path().unwrap().to_owned();
+    state.select(Some(entity));
+    let before = state.world().world_data();
+    let root = instance_root(state.world(), entity);
+    let source = state
+        .world()
+        .get::<PrefabInstance>(state.world().key(entity).unwrap())
+        .unwrap()
+        .source
+        .clone();
+    let members: Vec<EntityId> = before
+        .entities
+        .iter()
+        .filter(|data| {
+            state
+                .world()
+                .key(data.id)
+                .and_then(|key| state.world().get::<PrefabInstance>(key))
+                .is_some_and(|instance| instance.source == source)
+        })
+        .map(|data| data.id)
+        .collect();
+    let next_before = before.next_id;
+    let raw_fields = |data: &xgc_world::EntityData, component: xgc_world::ComponentId| {
+        data.components
+            .iter()
+            .find(|item| item.component == component)
+            .map(|item| item.fields.clone())
+    };
+    let root_before = before
+        .entities
+        .iter()
+        .find(|data| data.id == root)
+        .expect("实例根应存在于场景");
+    let root_parent_before = raw_fields(root_before, Parent::ID);
+    let root_transform_before = raw_fields(root_before, Transform::ID);
+    let root_instance_before = raw_fields(root_before, PrefabInstance::ID);
+
+    let mut app = EditorApp::new(state, Default::default());
+    let ctx = egui::Context::default();
+    let now = Instant::now();
+    click(&mut app, &ctx, now, "Revert");
+    assert!(
+        app.status
+            .as_deref()
+            .is_some_and(|status| status.starts_with("已还原")),
+        "Revert 状态异常：{:?}",
+        app.status
+    );
+    let after = app.state.world().world_data();
+    assert_ne!(after, before);
+    // 已有成员按来源认回原 ID，原选中实体仍存在，选择保持不变。
+    assert_eq!(
+        app.state.selected(),
+        Some(entity),
+        "Revert 后原选中成员仍存在，选择不应跳走"
+    );
+    // 已有成员按来源认回原 ID；根保留放置位置与外部父节点。
+    for id in &members {
+        assert!(
+            after.entities.iter().any(|data| data.id == *id),
+            "Revert 丢失已有成员 {id}"
+        );
+    }
+    let root_after = after
+        .entities
+        .iter()
+        .find(|data| data.id == root)
+        .expect("Revert 后实例根应保留原 ID");
+    assert_eq!(
+        raw_fields(root_after, Transform::ID),
+        root_transform_before,
+        "根应保留实例里的放置变换"
+    );
+    assert_eq!(
+        raw_fields(root_after, Parent::ID),
+        root_parent_before,
+        "根应保留实例里的外部父节点"
+    );
+    assert_eq!(
+        raw_fields(root_after, PrefabInstance::ID),
+        root_instance_before,
+        "根的来源标记应保持不变"
+    );
+    let new_members: Vec<_> = after
+        .entities
+        .iter()
+        .filter(|data| !before.entities.iter().any(|old| old.id == data.id))
+        .map(|data| data.id)
+        .collect();
+    for id in &new_members {
+        assert!(
+            id.raw() >= next_before,
+            "新增成员 {id} 必须从旧水位 {next_before} 起领新 ID"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&asset_path).unwrap(),
+        asset_bytes,
+        "Revert 不改资产"
+    );
+
+    let revision_before = before.revision;
+    click(&mut app, &ctx, now, "Save");
+    assert_eq!(app.status.as_deref(), Some("已保存"));
+    assert!(!app.state.is_dirty());
+    let saved = load_world(&scene_path).unwrap();
+    assert_eq!(saved, app.state.world().world_data());
+    assert_eq!(saved.revision, revision_before + 1);
+    assert_eq!(
+        saved.entities.iter().filter(|data| data.id == root).count(),
+        1
+    );
+    println!(
+        "工具栏 Revert 已保存 {}：根 {root}，保留成员 {}，新增成员 {:?}，revision {}，next_id {}",
+        scene_path.display(),
+        members.len(),
+        new_members,
+        saved.revision,
+        saved.next_id
     );
 }

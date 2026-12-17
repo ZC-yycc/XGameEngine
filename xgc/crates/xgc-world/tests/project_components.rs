@@ -514,3 +514,56 @@ fn invalid_declarations_never_publish_a_catalog() {
         ));
     }
 }
+
+/// 缺口②：插件组件的注册键就是组件 ID（`F32Component.id`）。把实例成员从
+/// `fixture.gain` 换成 `fixture.wave` 属于注册键变化；结构性 Apply 应保留成员
+/// `source_id`，只把资产里的组件键与字段值换成实例当前值。
+#[test]
+#[ignore = "M3 缺口②：插件注册键（组件 ID）变化的结构性 Apply 仍开放"]
+fn structural_apply_accepts_plugin_registration_key_change_on_member() {
+    let catalog = ProjectComponents::new(definitions()).unwrap();
+    let asset = WorldData {
+        next_id: 4,
+        entities: vec![data_for(GAIN_ID, GAIN)],
+        ..WorldData::default()
+    };
+    let mut world = catalog.create_world();
+    let root = instantiate_prefab(&mut world, &asset, Some("fixture.prefab.json")).unwrap()[0].1;
+    let saved = world.world_data();
+    let plan = world.plan(vec![
+        Command::RemoveComponent {
+            entity: root,
+            component: GAIN,
+        },
+        Command::AddComponent {
+            entity: root,
+            component: component_data(WAVE),
+        },
+    ]);
+    world.apply(&plan).unwrap();
+    let plan = plan_prefab_apply(&world, &saved, &asset, root)
+        .unwrap_or_else(|error| panic!("插件注册键变化应走结构性 Apply：{error}"));
+    let (projected, binding) = plan.finish(None).unwrap();
+    assert!(binding.is_none(), "注册键变化不应分配新的来源 ID");
+    let member = projected
+        .entities
+        .iter()
+        .find(|entity| entity.id == GAIN_ID)
+        .expect("资产应保留成员来源 ID");
+    assert!(
+        member
+            .components
+            .iter()
+            .any(|component| component.component == WAVE),
+        "资产成员应换成 fixture.wave 组件键：{:?}",
+        member.components
+    );
+    assert!(
+        member
+            .components
+            .iter()
+            .all(|component| component.component != GAIN),
+        "资产成员不应保留旧注册键 fixture.gain：{:?}",
+        member.components
+    );
+}

@@ -18,6 +18,9 @@ const SECOND: &str = "scenes/b.json";
 #[path = "project_authoring/prefab_placement.rs"]
 mod prefab_placement;
 
+#[path = "project_authoring/prefab_revert.rs"]
+mod prefab_revert;
+
 #[test]
 fn project_spawn_claims_are_unique_across_connections() {
     let fixture = Project::new();

@@ -59,7 +59,24 @@ impl World {
             })?;
         Ok((plan, mapping[&root.id]))
     }
+
+    /// 只读构造整树 Revert 事务，返回计划、按资产 ID 排序的映射和实例根。
+    /// 已有成员按来源 ID 认回原实体；只有新增成员从 `first_id` 起领号，提交前不预留项目 ID。
+    pub fn plan_prefab_revert(
+        &self,
+        prefab: &WorldData,
+        selected: EntityId,
+        first_id: EntityId,
+    ) -> Result<PrefabRevertPlan, String> {
+        let (plan, mapping, root) = revert_plan(self, prefab, selected, |_, count| {
+            local_ids(first_id, count)
+        })?;
+        Ok((plan, mapping.into_iter().collect(), root))
+    }
 }
+
+/// 只读整树 Revert 事务：计划、按资产 ID 排序的来源→实体映射、实例根。
+pub type PrefabRevertPlan = (Plan, Vec<(EntityId, EntityId)>, EntityId);
 
 fn instantiation_plan(
     world: &World,
@@ -153,6 +170,18 @@ pub fn revert_prefab_with_ids(
     selected: EntityId,
     reserve: impl FnOnce(EntityId, usize) -> Result<Range<u64>, String>,
 ) -> Result<Vec<(EntityId, EntityId)>, String> {
+    let (plan, mapping, _root) = revert_plan(world, prefab, selected, reserve)?;
+    apply_plan(world, &plan, "预制体 Revert")?;
+    Ok(mapping.into_iter().collect())
+}
+
+/// Revert 的唯一规划内核：编辑器在项目事务里领号，无头入口先只读预览、提交时再领号。
+fn revert_plan(
+    world: &World,
+    prefab: &WorldData,
+    selected: EntityId,
+    reserve: impl FnOnce(EntityId, usize) -> Result<Range<u64>, String>,
+) -> Result<(Plan, BTreeMap<EntityId, EntityId>, EntityId), String> {
     let (root, instance) = find_root(world, selected)?;
     let current = instance_entities(world, root, instance)?;
     let old_root_source = EntityId::from_raw(instance.source_id);
@@ -216,9 +245,7 @@ pub fn revert_prefab_with_ids(
                 .map(|entity| Command::Despawn { entity }),
         )
         .collect();
-    let plan = world.plan(commands);
-    apply_plan(world, &plan, "预制体 Revert")?;
-    Ok(mapping.into_iter().collect())
+    Ok((world.plan(commands), mapping, root))
 }
 
 fn local_ids(start: EntityId, count: usize) -> Result<Range<u64>, String> {

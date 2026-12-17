@@ -111,6 +111,45 @@ impl Agent<'_> {
         Ok(response)
     }
 
+    pub(super) fn plan_prefab_revert(&mut self, params: &Json) -> Result<Json, String> {
+        let entity = EntityId::from_raw(required_u64(params, "entity")?);
+        let source = self
+            .world
+            .key(entity)
+            .and_then(|key| self.world.get::<PrefabInstance>(key))
+            .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
+        let root = self
+            .project_scene
+            .as_ref()
+            .map(|scene| scene.session.root());
+        let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
+        // 预览用清单水位，提交时 edit.apply 再为 Spawn 的新成员统一领号，和实例化保持同一条边界。
+        let first = match &self.project_scene {
+            Some(binding) => binding
+                .session
+                .authoring_entity_id_start(self.world.next_entity_id())
+                .map_err(|err| err.to_string())?,
+            None => self.world.next_entity_id(),
+        };
+        let (plan, mapping, root) = self.world.plan_prefab_revert(&prefab, entity, first)?;
+        if !plan.is_valid() {
+            return Ok(self.plan_preview(&plan, None));
+        }
+        let entities: Vec<_> = mapping
+            .iter()
+            .map(|(source_id, entity)| {
+                json!({
+                    "source_id": source_id.to_string(),
+                    "entity": entity.to_string(),
+                })
+            })
+            .collect();
+        let mut response = self.store_plan(plan);
+        response["root"] = json!(root.to_string());
+        response["entities"] = json!(entities);
+        Ok(response)
+    }
+
     pub(super) fn load(&mut self, params: &Json) -> Result<Json, String> {
         let path = Path::new(required_str(params, "path")?);
         let project = ProjectSession::containing_scene(path).map_err(|err| err.to_string())?;

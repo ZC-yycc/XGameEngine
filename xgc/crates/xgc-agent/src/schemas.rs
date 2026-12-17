@@ -159,6 +159,15 @@ pub(super) fn plan_prefab_field_revert() -> Json {
     )
 }
 
+pub(super) fn plan_prefab_revert() -> Json {
+    object(
+        json!({
+            "entity": id_param("预制体实例内任意实体的持久实体 ID；整棵实例按来源还原。"),
+        }),
+        &["entity"],
+    )
+}
+
 pub(super) fn apply() -> Json {
     object(
         json!({

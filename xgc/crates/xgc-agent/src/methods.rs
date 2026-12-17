@@ -143,6 +143,12 @@ pub(super) static METHODS: &[Method] = &[
         |agent, params| agent.plan_prefab_field_revert(params),
     ),
     Method::new(
+        "edit.plan_prefab_revert",
+        "预览把所选实体所属预制体实例整树还原到资产来源：按来源 ID 保留已有实体 ID 与根放置/外部父，只给新增成员领号。用 edit.apply 提交。",
+        schemas::plan_prefab_revert,
+        |agent, params| agent.plan_prefab_revert(params),
+    ),
+    Method::new(
         "edit.apply",
         "按计划提交编辑，可指定当前基准版本。成功返回 tx_id、revision 和逆命令，同一幂等键可重取回执。",
         schemas::apply,
