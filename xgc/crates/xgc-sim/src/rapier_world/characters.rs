@@ -21,6 +21,7 @@ use crate::character_kcc;
 /// 刚体是 position-based 运动学体，位置每帧由 ECS 的脚底高度算出来再推给 rapier；
 /// 控制器与胶囊按组件值预算好，避免每帧重建（`move_shape` 是只读取值的）。
 pub(super) struct CharacterLink {
+    pub(super) entity: EntityId,
     pub(super) key: EntityKey,
     pub(super) body: rapier3d::prelude::RigidBodyHandle,
     pub(super) collider: ColliderHandle,
@@ -28,6 +29,7 @@ pub(super) struct CharacterLink {
     pub(super) rest_gap: f32,
     pub(super) capsule: rapier3d::prelude::Capsule,
     pub(super) controller: KinematicCharacterController,
+    pub(super) layer: u8,
 }
 
 impl RapierWorld {
@@ -82,7 +84,7 @@ impl RapierWorld {
                 true,
             );
         }
-        for (_, key, def) in &entries {
+        for (id, key, def) in &entries {
             let Some(transform) = world.get::<Transform>(*key).copied() else {
                 continue;
             };
@@ -104,6 +106,7 @@ impl RapierWorld {
                 &mut self.bodies,
             );
             self.characters.push(CharacterLink {
+                entity: EntityId::from_raw(*id),
                 key: *key,
                 body,
                 collider,
@@ -111,6 +114,7 @@ impl RapierWorld {
                 rest_gap,
                 capsule: character_kcc::character_capsule(def),
                 controller: character_kcc::build_character_controller(def),
+                layer: world.collision_layer(*key).raw(),
             });
         }
         // 新签名接管旧的探针缓冲（`replace` 把新签名挪进字段，同形的旧签名继续当探针），

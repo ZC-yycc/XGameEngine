@@ -27,6 +27,7 @@ mod physics_components;
 mod prefab_components;
 mod prefab_ops;
 mod query;
+mod raycast;
 mod registry;
 mod render_components;
 mod root_motion;
@@ -71,6 +72,7 @@ pub use prefab_ops::{
     instantiate_prefab_with_ids, plan_prefab_apply, remap_parent, revert_prefab,
     revert_prefab_with_ids, PrefabApplyPlan, PrefabFieldOverride,
 };
+pub use raycast::{RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery};
 pub use registry::{builtin_registry, ProjectComponents};
 pub use render_components::{Camera, Material, MeshRenderer};
 pub use root_motion::{
@@ -340,6 +342,8 @@ pub struct World {
     physics_gravity: [f32; 3],
     /// 宿主设备状态属于当前播放会话，不参与场景序列化或哈希。
     host_ui_input: Option<HostUiState>,
+    /// 当前物理后端的只读射线句柄（瞬态）；宿主阶段查询，恢复世界时清空。
+    raycast_handle: RaycastHandle,
 }
 
 impl Default for World {
@@ -372,6 +376,7 @@ impl World {
             character_moves: Vec::new(),
             physics_gravity: DEFAULT_GRAVITY,
             host_ui_input: None,
+            raycast_handle: RaycastHandle::default(),
         };
         world.register_builtin_components();
         world

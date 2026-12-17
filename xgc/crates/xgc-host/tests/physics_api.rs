@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use xgc_base::layer::{CollisionLayers, LayerIndex};
 use xgc_base::{EntityId, EntityKey};
 use xgc_host::ScriptedRunner;
 use xgc_world::{CollisionLayer, PhysicsBody, Script, Transform, Velocity, World};
@@ -143,4 +144,103 @@ fn lua_physics_inputs_reach_rapier_and_layers_update() {
             .raw(),
         9
     );
+}
+
+#[test]
+fn lua_raycast_reads_latest_rapier_state_and_respects_mask_and_self() {
+    let root = ScriptRoot::new(
+        "raycast",
+        r#"
+        local step = 0
+        function update(ctx)
+            step = step + 1
+            if step == 1 then
+                -- 自身（0 号实体，y=5）必须被排除；y=7 的传感器必须被忽略，命中落在
+                -- 1 号目标（y=2 顶部 y=2.5）。方向故意不归一化，距离按单位方向算。
+                local hit = raycast(ctx, 0, 10, 0, 0, -2, 0, 100)
+                assert(hit.hit == true)
+                assert(math.abs(hit.distance - 7.5) < 1e-3)
+                assert(math.abs(hit.point.x) < 1e-3 and math.abs(hit.point.y - 2.5) < 1e-3 and math.abs(hit.point.z) < 1e-3)
+                assert(hit.normal.y > 0.99 and math.abs(hit.normal.x) < 1e-3 and math.abs(hit.normal.z) < 1e-3)
+                assert(hit.entity == 1, "entity=" .. tostring(hit.entity))
+                assert(hit.is_sensor == false)
+
+                -- 第 5 层（1 << 5）命中；第 6 层不命中。即使 0/5 层之间碰撞矩阵被关掉，
+                -- 层掩码只看成员位。
+                local masked = raycast_masked(ctx, 0, 10, 0, 0, -1, 0, 100, 32)
+                assert(masked.hit == true and masked.entity == 1)
+                local other = raycast_masked(ctx, 0, 10, 0, 0, -1, 0, 100, 64)
+                assert(other.hit == false)
+                assert(other.point.x == 0 and other.point.y == 0 and other.point.z == 0)
+                assert(other.normal.x == 0 and other.normal.y == 1 and other.normal.z == 0)
+                assert(other.distance == 0 and other.entity == 0 and other.is_sensor == false)
+
+                local zero = raycast(ctx, 0, 10, 0, 0, 0, 0, 100)
+                assert(zero.hit == false and zero.normal.y == 1)
+                local negative = raycast(ctx, 0, 10, 0, 0, -1, 0, -1)
+                assert(negative.hit == false)
+
+                -- 命令下一固定步才结算；第 2 步的射线掩码必须读到新层号。
+                assert(set_layer(ctx, 1, 9) == true)
+            elseif step == 2 then
+                local moved = raycast_masked(ctx, 0, 10, 0, 0, -1, 0, 100, 512)
+                assert(moved.hit == true and moved.entity == 1)
+                local old_layer = raycast_masked(ctx, 0, 10, 0, 0, -1, 0, 100, 32)
+                assert(old_layer.hit == false and old_layer.entity == 0)
+            end
+        end
+        "#,
+    );
+    let mut world = World::new();
+    // 把 0 层与 5 层的碰撞矩阵互相清零，证明掩码射线不依赖矩阵。
+    world.set_collision_layers(&CollisionLayers {
+        masks: [(0, 0), (5, 0)].into(),
+        ..CollisionLayers::default()
+    });
+    world.spawn((
+        Transform {
+            position: [0.0, 5.0, 0.0],
+            ..Transform::default()
+        },
+        PhysicsBody {
+            kind: "static".into(),
+            shape: "cuboid".into(),
+            half_extents: [1.0, 0.5, 1.0],
+            ..PhysicsBody::default()
+        },
+        Script {
+            paths: vec!["physics.lua".into()],
+        },
+    ));
+    world.spawn((
+        Transform {
+            position: [0.0, 2.0, 0.0],
+            ..Transform::default()
+        },
+        PhysicsBody {
+            kind: "static".into(),
+            shape: "cuboid".into(),
+            half_extents: [1.0, 0.5, 1.0],
+            ..PhysicsBody::default()
+        },
+        CollisionLayer {
+            index: LayerIndex::new(5).unwrap(),
+        },
+    ));
+    world.spawn((
+        Transform {
+            position: [0.0, 7.0, 0.0],
+            ..Transform::default()
+        },
+        PhysicsBody {
+            kind: "static".into(),
+            shape: "cuboid".into(),
+            half_extents: [1.0, 0.5, 1.0],
+            is_sensor: true,
+            ..PhysicsBody::default()
+        },
+    ));
+    let mut runner = root.runner(world);
+    runner.step().unwrap();
+    runner.step().unwrap();
 }

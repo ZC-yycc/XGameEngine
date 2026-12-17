@@ -340,6 +340,8 @@ impl ScriptRuntime {
         view.body_velocities.clear();
         view.physics_inputs.clear();
         view.character_moves.clear();
+        // 旧世界的物理查询句柄属于被拆掉的场景，不能留给新场景脚本误用。
+        view.raycast = xgc_world::RaycastHandle::default();
         view.reset_physics_gravity(xgc_world::DEFAULT_GRAVITY);
         view.particle_bursts.clear();
         // 听者和播放命令属于旧世界，脚本覆盖的主音量和总线音量属于播放会话。
@@ -394,6 +396,7 @@ impl ScriptRuntime {
         view.particle_bursts.clear();
         view.physics_inputs.clear();
         view.character_moves.clear();
+        view.raycast = world.raycast_handle();
         view.reset_physics_gravity(world.physics_gravity());
         view.audio.commands.clear();
     }

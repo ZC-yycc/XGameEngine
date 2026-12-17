@@ -7,7 +7,7 @@
 use rapier3d::na::{Isometry3, Matrix3, Matrix4, Rotation3, Translation3, UnitQuaternion};
 use rapier3d::prelude::*;
 
-use xgc_base::EntityKey;
+use xgc_base::{EntityId, EntityKey};
 use xgc_world::{BodyKind, Parent, PhysicsBody, Transform, World};
 
 use super::RapierWorld;
@@ -30,6 +30,7 @@ pub(super) type BodySignature = (u64, EntityKey, [u32; 16]);
 
 #[derive(Clone, Copy)]
 pub(super) struct BodyLink {
+    pub(super) entity: EntityId,
     pub(super) key: EntityKey,
     pub(super) body: RigidBodyHandle,
     pub(super) collider: ColliderHandle,
@@ -37,6 +38,9 @@ pub(super) struct BodyLink {
     pub(super) kinematic: bool,
     pub(super) sensor: bool,
     pub(super) has_parent: bool,
+    /// 建体后由 `sync_collision_groups` 每帧同步的实体层；射线层掩码读这份，
+    /// 不改碰撞分组（未过滤时分组仍是 `InteractionGroups::all()`）。
+    pub(super) layer: u8,
 }
 
 impl RapierWorld {
@@ -132,6 +136,7 @@ impl RapierWorld {
         self.contacts.register(collider, entity);
         let kind = def.kind();
         Some(BodyLink {
+            entity,
             key,
             body: handle,
             collider,
@@ -139,6 +144,7 @@ impl RapierWorld {
             kinematic: kind == BodyKind::Kinematic,
             sensor: def.is_sensor,
             has_parent: world.has::<Parent>(key),
+            layer: world.collision_layer(key).raw(),
         })
     }
 

@@ -7,6 +7,17 @@ use super::RapierWorld;
 
 impl RapierWorld {
     pub(super) fn sync_collision_groups(&mut self, world: &World) {
+        // 射线层掩码只看实体所属层与调用方掩码，不看碰撞矩阵；因此未启用过滤时
+        // 也要把每帧层号同步到映射表。这里只更新普通数值字段，不碰碰撞分组。
+        for link in &mut self.links {
+            link.layer = world.collision_layer(link.key).raw();
+        }
+        for link in &mut self.characters {
+            link.layer = world.collision_layer(link.key).raw();
+        }
+        for link in &mut self.slopes {
+            link.layer = world.collision_layer(link.key).raw();
+        }
         let masks = world.collision_masks();
         let filtered = !masks.all_enabled();
         if !filtered && !self.filtered {

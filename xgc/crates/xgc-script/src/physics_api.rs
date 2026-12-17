@@ -1,15 +1,18 @@
-//! 旧端物理脚本 API：刚体查询、碰撞层、会话重力与力 / 冲量 / 力矩。
+//! 旧端物理脚本 API：刚体查询、碰撞层、会话重力、力 / 冲量 / 力矩与射线。
 //!
 //! 旧端直接改运行时物理配置或向刚体句柄立即施力；XGC 的碰撞层走帧末
 //! `SetField` / `AddComponent` 命令，重力和冲量类输入先登记到 `ScriptView`，
 //! 由运行时在命令结算后交给下一次 Rapier 固定步。没有刚体的实体保持旧端
-//! 静默 no-op；射线查询不属于本批。
+//! 静默 no-op；射线查询必须当帧同步拿结果，所以物理系统在固定步后往世界装入
+//! 只读查询句柄，视图每帧复制该句柄，脚本阶段直接查最新碰撞体。
 
 use std::rc::Rc;
 
-use mlua::{Lua, Value as LuaValue};
+use mlua::{Lua, Table, Value as LuaValue};
 use xgc_base::EntityId;
-use xgc_world::{CollisionLayer, Command, Component, PhysicsInput, Value as FieldValue};
+use xgc_world::{
+    CollisionLayer, Command, Component, PhysicsInput, RaycastHit, RaycastQuery, Value as FieldValue,
+};
 
 use crate::engine_api::{push_set, Commands, View};
 
@@ -63,7 +66,59 @@ fn register_input(
     Ok(())
 }
 
-pub(crate) fn register(lua: &Lua, commands: &Commands, view: &View) -> Result<(), String> {
+fn query_raycast(
+    view: &View,
+    self_id: u64,
+    origin: [f32; 3],
+    direction: [f32; 3],
+    max_distance: f32,
+    layer_mask: Option<u32>,
+) -> Option<RaycastHit> {
+    let (handle, exclude_entity) = {
+        let view = view.borrow();
+        // 旧端用 0 表示无实体上下文；XGC 的 0 号是合法实体，所以按“当前挂载实体
+        // 是否存在于视图”判断，避免 0 号实体脚本被自己的刚体挡住射线。
+        let exclude = view.entity(self_id).map(|_| EntityId::from_raw(self_id));
+        (view.raycast.clone(), exclude)
+    };
+    handle.raycast(&RaycastQuery {
+        origin,
+        direction,
+        max_distance,
+        exclude_entity,
+        layer_mask,
+    })
+}
+
+fn ray_hit_table(lua: &Lua, hit: Option<RaycastHit>) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    let (hit_flag, point, normal, distance, entity, is_sensor) = match hit {
+        Some(hit) => (
+            true,
+            hit.point,
+            hit.normal,
+            hit.distance,
+            hit.entity.map_or(0, |id| id.raw() as i64),
+            hit.is_sensor,
+        ),
+        // 永远返回全部字段：旧端 miss 哨兵是零位置、+Y 法线、无实体，脚本可无判空读取。
+        None => (false, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, 0, false),
+    };
+    table.set("hit", hit_flag)?;
+    table.set("point", crate::engine_api::vector_table(lua, point)?)?;
+    table.set("normal", crate::engine_api::vector_table(lua, normal)?)?;
+    table.set("distance", distance)?;
+    table.set("entity", entity)?;
+    table.set("is_sensor", is_sensor)?;
+    Ok(table)
+}
+
+pub(crate) fn register(
+    lua: &Lua,
+    commands: &Commands,
+    view: &View,
+    self_id: u64,
+) -> Result<(), String> {
     let has_view = Rc::clone(view);
     lua.globals()
         .set(
@@ -197,6 +252,69 @@ pub(crate) fn register(lua: &Lua, commands: &Commands, view: &View) -> Result<()
                 }
                 Ok(())
             })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let raycast_view = Rc::clone(view);
+    lua.globals()
+        .set(
+            "raycast",
+            lua.create_function(
+                move |lua,
+                      (_ctx, ox, oy, oz, dx, dy, dz, max_dist): (
+                    LuaValue,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                )| {
+                    let hit = query_raycast(
+                        &raycast_view,
+                        self_id,
+                        [ox, oy, oz],
+                        [dx, dy, dz],
+                        max_dist,
+                        None,
+                    );
+                    ray_hit_table(lua, hit)
+                },
+            )
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+
+    let masked_view = Rc::clone(view);
+    lua.globals()
+        .set(
+            "raycast_masked",
+            lua.create_function(
+                move |lua,
+                      (_ctx, ox, oy, oz, dx, dy, dz, max_dist, mask): (
+                    LuaValue,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    f32,
+                    u32,
+                )| {
+                    let hit = query_raycast(
+                        &masked_view,
+                        self_id,
+                        [ox, oy, oz],
+                        [dx, dy, dz],
+                        max_dist,
+                        Some(mask),
+                    );
+                    ray_hit_table(lua, hit)
+                },
+            )
             .map_err(|err| err.to_string())?,
         )
         .map_err(|err| err.to_string())?;

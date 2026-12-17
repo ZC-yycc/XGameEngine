@@ -35,9 +35,11 @@ const GROUND_RAY_MAX_TOI: f32 = 1_000.0;
 
 /// 一个坡面实体的运行时托管：静态刚体（碰撞体挂在它上面，删刚体时连带删掉）。
 pub(super) struct SlopeLink {
+    pub(super) entity: EntityId,
     pub(super) key: EntityKey,
     pub(super) body: RigidBodyHandle,
     pub(super) collider: ColliderHandle,
+    pub(super) layer: u8,
 }
 
 /// 坡面签名的一项：实体 ID + 句柄（含代际）+ 建几何用到的全部浮点位模式。
@@ -110,9 +112,11 @@ impl RapierWorld {
                 rigid_body.set_position(slope_isometry(def), false);
             }
             self.slopes.push(SlopeLink {
+                entity: EntityId::from_raw(*id),
                 key: *key,
                 body,
                 collider,
+                layer: world.collision_layer(*key).raw(),
             });
         }
         // 新签名接管旧的探针缓冲（重建这条路也不另外分配）。

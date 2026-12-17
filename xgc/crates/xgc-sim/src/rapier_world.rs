@@ -3,13 +3,15 @@
 //! 普通刚体和坡面的接触事件从同一次物理步的窄相收集，触发依赖真实形状，固体依赖
 //! 活跃接触。角色有皮肤间隙，需要自己的扫掠和传感器查询，见 `character_kcc` 模块。
 
+use std::sync::{Arc, Mutex};
+
 use rapier3d::na::Vector3;
 use rapier3d::prelude::*;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, PhysicsInput, Slope,
-    Transform, Velocity, World,
+    CharacterController, CollisionLayer, Component, Parent, PhysicsBody, PhysicsInput,
+    RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery, Slope, Transform, Velocity, World,
 };
 
 use crate::{System, SystemAccess};
@@ -19,6 +21,7 @@ mod characters;
 mod contacts;
 mod explain;
 mod groups;
+mod raycast;
 mod slopes;
 mod writeback;
 use bodies::{isometry, world_transform, BodyLink, BodySignature};
@@ -232,9 +235,36 @@ impl RapierWorld {
 }
 
 /// 把 [`RapierWorld`] 接进固定步调度。
-#[derive(Default)]
+///
+/// 物理求解与射线查询共享同一个 `RapierWorld`：固定步在系统内加锁推进，步末把
+/// 已构造好的只读句柄装到世界瞬态字段里，宿主阶段的脚本无需再取写锁或等待。
 pub struct RapierPhysicsSystem {
-    world: RapierWorld,
+    world: Arc<Mutex<RapierWorld>>,
+    provider: RaycastHandle,
+}
+
+impl Default for RapierPhysicsSystem {
+    fn default() -> Self {
+        let world = Arc::new(Mutex::new(RapierWorld::new()));
+        let provider = RaycastHandle::new(Arc::new(RapierProvider {
+            world: world.clone(),
+        }));
+        Self { world, provider }
+    }
+}
+
+struct RapierProvider {
+    world: Arc<Mutex<RapierWorld>>,
+}
+
+impl RaycastProvider for RapierProvider {
+    fn raycast(&self, query: &RaycastQuery) -> Option<RaycastHit> {
+        let guard = self
+            .world
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.raycast(query)
+    }
 }
 
 impl System for RapierPhysicsSystem {
@@ -246,7 +276,10 @@ impl System for RapierPhysicsSystem {
         // 建体必须发生在本帧速度积分之前：旧端 `sync_bodies()` 在固定步内先建
         // 刚体，再把本步结果写回；这里换成帧首只读准备，避免新刚体把
         // `VelocitySystem` 本帧的位移当成场景位姿（整条轨迹会多出 g·dt²）。
-        self.world.ensure_built(world);
+        self.world
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .ensure_built(world);
     }
 
     fn access(&self) -> SystemAccess {
@@ -264,7 +297,15 @@ impl System for RapierPhysicsSystem {
     }
 
     fn run(&mut self, world: &mut World, dt: f32) {
-        self.world.step(world, dt);
+        {
+            let mut guard = self
+                .world
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.step(world, dt);
+        }
+        // 步末装句柄：查询读到的是刚推进完的碰撞体状态与加速结构。
+        world.set_raycast_handle(self.provider.clone());
     }
 }
 

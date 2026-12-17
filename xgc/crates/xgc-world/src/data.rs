@@ -239,6 +239,7 @@ impl World {
         let attachments = self.refreshed_f32_attachments(&snapshots)?;
         before_replace(self);
         self.host_ui_input = None;
+        self.clear_raycast_handle();
         self.clear_collision_events();
         self.clear_animation_events();
         self.body_velocities.clear();

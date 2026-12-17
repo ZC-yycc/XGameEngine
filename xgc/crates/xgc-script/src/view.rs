@@ -10,8 +10,8 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController,
     CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, Material, MeshRenderer,
-    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, Transform, UiElement, UiInteraction,
-    Value, Velocity, World,
+    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, RaycastHandle, Transform, UiElement,
+    UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -245,6 +245,8 @@ pub struct ScriptView {
     pub(crate) physics_inputs: Vec<(EntityId, PhysicsInput)>,
     /// 本帧脚本登记的一次性角色位移（米），帧末交给世界队列。
     pub(crate) character_moves: Vec<(EntityId, [f32; 3])>,
+    /// 当前物理后端的只读查询入口；独立 `LuaHost` 未接物理时为空句柄，查询返回未命中。
+    pub(crate) raycast: RaycastHandle,
     /// 脚本视角的重力；`None` 表示尚未从世界刷新，读取时按默认重力处理。
     gravity: Option<[f32; 3]>,
     gravity_dirty: bool,
