@@ -17,6 +17,48 @@ pub(super) fn log(_: &Lua, message: LuaString) -> mlua::Result<()> {
     Ok(())
 }
 
+/// 旧端 `warn(ctx, msg)` / `error(ctx, msg)` 是写 Console 的非抛出日志。
+///
+/// `ctx` 在旧脚本里是表（本仓库还有少量测试把 `ctx` 当 userdata 透传），而标准库的
+/// `error('msg')` 与 `warn('@on')` / `warn('msg')` 首参是字符串或数字。这里按首参是否为
+/// 表 / userdata 分派：旧签名只写 stderr（`warning:` / `error:`），其余参数原样交回标准
+/// 函数，保住 XGC 现有测试对标准 `error` 抛错与 `warn` 开关的依赖。
+pub(super) fn bind_legacy_messages(lua: &Lua) -> mlua::Result<()> {
+    let globals = lua.globals();
+    let standard_warn: Function = globals.get("warn")?;
+    let standard_error: Function = globals.get("error")?;
+    let warn = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+        if matches!(args.first(), Some(Value::Table(_) | Value::UserData(_))) {
+            emit(format_args!("warning: {}", text_of(args.get(1))));
+            Ok(())
+        } else {
+            standard_warn.call::<()>(args)
+        }
+    })?;
+    let error = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+        if matches!(args.first(), Some(Value::Table(_) | Value::UserData(_))) {
+            emit(format_args!("error: {}", text_of(args.get(1))));
+            Ok(())
+        } else {
+            standard_error.call::<()>(args)
+        }
+    })?;
+    globals.set("warn", warn)?;
+    globals.set("error", error)?;
+    Ok(())
+}
+
+fn text_of(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Nil) => String::new(),
+        Some(Value::String(text)) => text.to_string_lossy().to_string(),
+        Some(Value::Integer(number)) => number.to_string(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(Value::Boolean(flag)) => flag.to_string(),
+        Some(other) => format!("{other:?}"),
+    }
+}
+
 pub(super) fn configure(lua: &Lua) -> mlua::Result<Function> {
     let warning = RefCell::new((false, false, String::new()));
     lua.set_warning_function(move |_, text, continues| {
@@ -99,6 +141,23 @@ impl MountEnvironment {
         let globals = lua.globals();
         for pair in mounted.pairs::<Value, Value>() {
             let (key, value) = pair?;
+            let is_legacy_message = match &key {
+                Value::String(name) => match name.to_str() {
+                    Ok(name) => {
+                        let name: &str = &name;
+                        name == "warn" || name == "error"
+                    }
+                    Err(_) => false,
+                },
+                _ => false,
+            };
+            if is_legacy_message {
+                // 包装函数要计入挂载视图（旧脚本按 `warn(ctx, msg)` / `error(ctx, msg)`
+                // 调用），但批模块只允许标准库：把 `base` 里的原函数放进 `standard`，
+                // 且不进 `bindings`（否则批模块用它们就会被判成用了引擎绑定）。
+                standard.raw_set(key.clone(), base.raw_get::<Value>(key.clone())?)?;
+                continue;
+            }
             if globals.raw_get::<Value>(key.clone())? == base.raw_get::<Value>(key.clone())? {
                 // 顶层对本模块标准库副本的修改也要随候选环境一起保留。
                 standard.raw_set(key, value)?;

@@ -233,16 +233,26 @@ impl ScriptRuntime {
             let scripts = self.entries.entry(entity).or_default();
             scripts.reconcile(entity, script, error);
             scripts.prepare_mounts(&self.assets, &self.view, &mut self.batches, entity, error);
-            // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
-            scripts.dispatch(entity, LuaHost::start_legacy, error);
-            scripts.dispatch(entity, |host| host.update_legacy(dt), error);
-            if !paused {
-                scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+            // 同一步更早的钩子可能已经销毁了本实体。旧端 `run_hook` 对不在 Scene 里的实体
+            // 跳过非 Destroy 阶段；这里仍先建好挂载，下一帧由 entries.retain 按序补 on_destroy，
+            // 但不再向已标记待销毁的实体派发 start / update / fixed_update。
+            let destroyed = self.view.borrow().is_destroyed(entity.raw());
+            if !destroyed {
+                // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
+                scripts.dispatch(entity, LuaHost::start_legacy, error);
+                scripts.dispatch(entity, |host| host.update_legacy(dt), error);
+                if !paused {
+                    scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+                }
             }
             scripts.drain_into(&mut pending);
         }
         // 先派发本步物理碰撞，再派发上一步 Animator 排入的动画事件；事件写入同批结算。
+        // 同一步被销毁的实体与普通钩子同规则：不再收到残余事件。
         for event in world.collision_events() {
+            if self.view.borrow().is_destroyed(event.entity.raw()) {
+                continue;
+            }
             if let Some(scripts) = self.entries.get(&event.entity) {
                 scripts.dispatch(
                     event.entity,
@@ -253,6 +263,9 @@ impl ScriptRuntime {
             }
         }
         for event in world.animation_events() {
+            if self.view.borrow().is_destroyed(event.entity.raw()) {
+                continue;
+            }
             if let Some(scripts) = self.entries.get(&event.entity) {
                 scripts.dispatch(
                     event.entity,

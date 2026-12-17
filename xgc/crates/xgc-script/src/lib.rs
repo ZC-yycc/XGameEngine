@@ -145,6 +145,8 @@ impl LuaHost {
         commands: &Rc<RefCell<Vec<Command>>>,
         view: Option<Rc<RefCell<ScriptView>>>,
     ) -> Result<(), String> {
+        sandbox::bind_legacy_messages(&self.lua)
+            .map_err(|err| format!("注册旧端日志函数失败：{err}"))?;
         let api = self
             .lua
             .create_table()
