@@ -77,7 +77,7 @@ pub use prefab_ops::{
 };
 pub use raycast::{RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery};
 pub use registry::{builtin_registry, ProjectComponents};
-pub use render_components::{Camera, Material, MeshRenderer};
+pub use render_components::{Camera, Material, MeshRenderer, Morph};
 pub use root_motion::{
     filter_axes, root_motion_delta, to_local_position, to_world_delta, CubicSplineSegment,
     MotionFade, MotionSpan, RootMotion, RootMotionClip, RootMotionLibrary, RootMotionNodeTrack,

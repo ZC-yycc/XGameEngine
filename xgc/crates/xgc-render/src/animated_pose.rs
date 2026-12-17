@@ -32,6 +32,17 @@ pub(crate) fn resolve(meshes: &mut MeshCache, list: &mut DrawList) -> Result<(),
         else {
             continue;
         };
+        // 形变权重只由基础剪辑驱动（旧端 sample_morph_weights 只取第一权重轨道，
+        // 不随交叉淡入 / 叠加层混合）；没有蒙皮的模型也必须有动画形变。
+        if let (Some(sample), Some(animations)) = (sample.as_ref(), mesh.animations.as_ref()) {
+            if !sample.clip.is_empty() {
+                if let Some(weights) =
+                    animations.morph_weights(&sample.clip, sample.time, sample.looping)
+                {
+                    item.animated_morph = Some(weights);
+                }
+            }
+        }
         let (Some(skin), Some(animations)) = (&mesh.skin, &mesh.animations) else {
             continue;
         };

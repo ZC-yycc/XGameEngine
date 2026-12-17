@@ -1,7 +1,9 @@
 //! 渲染侧内建组件：网格引用 / 最小材质 / 相机。
 
 use xgc_base::EntityId;
-use xgc_reflect::{AssetKind, Component, ComponentId, FieldDescriptor, FieldType, Value};
+use xgc_reflect::{
+    AssetKind, Component, ComponentId, FieldDescriptor, FieldType, ReflectValue, Value,
+};
 
 /// 内建：可渲染网格引用；模型路径是项目相对路径 / builtin URI。
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -50,6 +52,21 @@ impl Component for MeshRenderer {
             _ => Err(format!("render.mesh 没有字段 {field}")),
         }
     }
+}
+
+/// 内建：形变目标权重；按模型目标顺序覆盖，空列表 = 使用模型默认权重。
+///
+/// 动画剪辑的 morph 权重通道优先于本组件，本组件优先于模型默认权重；渲染侧
+/// 只把非零权重换算到当前位置，权重全零时走静态缓存路径。
+#[derive(Clone, Debug, PartialEq, Default, ReflectValue, Component)]
+#[component(
+    id = 0x0205,
+    name = "render.morph",
+    doc = "形变目标权重；按目标顺序排列，空表示使用模型默认权重"
+)]
+pub struct Morph {
+    #[field(doc = "每个形变目标一个权重，越界值由渲染侧钳到 0..1")]
+    pub weights: Vec<f32>,
 }
 
 /// 内建：材质参数 = 共享材质资产引用（可空）+ 逐实体覆盖。

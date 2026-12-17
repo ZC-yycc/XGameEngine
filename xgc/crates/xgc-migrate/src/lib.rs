@@ -15,8 +15,8 @@ use transform_migrate::transform_components;
 use xgc_base::EntityId;
 use xgc_world::{
     AudioGain, AudioSource, Camera, CharacterController as XgcCharacter, Component, ComponentData,
-    EntityData, Material, MeshRenderer, Name, Parent, PhysicsBody, Script, UiInteraction, UiLayout,
-    Value, Velocity, WorldData,
+    EntityData, Material, MeshRenderer, Morph, Name, Parent, PhysicsBody, Script, UiInteraction,
+    UiLayout, Value, Velocity, WorldData,
 };
 
 pub const OLD_SCENE_FORMAT_VERSION: u32 = 2;
@@ -223,6 +223,7 @@ fn migrate_parsed(
         }
 
         let mut mesh_model = None;
+        let mut morph_weights = None;
         let mut material = None;
         let mut camera = None;
         let mut script_paths = Vec::new();
@@ -240,6 +241,11 @@ fn migrate_parsed(
             match &entry.data {
                 OldComponentData::Mesh(mesh) => {
                     mesh_model = Some(mesh.model.clone());
+                    // 空权重不产出组件：旧场景绝大多数实体没有形变目标，
+                    // 迁移后保持原组件形状，脚本 `set_morph` 需要时会自行补组件。
+                    if !mesh.morph_weights.is_empty() {
+                        morph_weights = Some(mesh.morph_weights.clone());
+                    }
                     report.mapped_components += 1;
                 }
                 OldComponentData::Lod(value) => {
@@ -370,6 +376,9 @@ fn migrate_parsed(
                 component: MeshRenderer::ID,
                 fields: vec![("model".to_string(), Value::String(model))],
             });
+        }
+        if let Some(weights) = morph_weights {
+            components.push(ComponentData::from_component(&Morph { weights }));
         }
         if let Some(material) = material {
             components.push(ComponentData {

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use xgc_migrate::{migrate_old_project, ProjectMigrationError};
 use xgc_store::{load_project, load_world};
+use xgc_world::Component;
 
 #[path = "project_migrate/layers.rs"]
 mod layers;
@@ -165,16 +166,31 @@ fn reports_project_components_references_and_unmapped_fields() {
 
     let dry = migrate_old_project(&root, &out, true).unwrap().render();
     assert!(!out.exists());
-    for expected in [
-        "components=18",
-        "asset_references=4",
-        "entity_references=2",
-        "[migration.morph] Scenes/a.ron 实体 1",
-    ] {
+    for expected in ["components=19", "asset_references=4", "entity_references=2"] {
         assert!(dry.contains(expected), "缺少 {expected}：{dry}");
     }
+    assert!(!dry.contains("[migration.morph]"), "{dry}");
     let written = migrate_old_project(&root, &out, false).unwrap().render();
     assert_eq!(dry.replace("（dry-run，未写盘）", ""), written);
+    let world = load_world(&out.join("scenes/a.json")).unwrap();
+    let entity = world
+        .entities
+        .iter()
+        .find(|entity| entity.id == xgc_base::EntityId::from_raw(1))
+        .unwrap();
+    let morph = entity
+        .components
+        .iter()
+        .find(|component| component.component == xgc_world::Morph::ID)
+        .expect("morph_weights 应迁成 render.morph 组件");
+    assert_eq!(
+        morph
+            .fields
+            .iter()
+            .find(|(field, _)| field == "weights")
+            .map(|(_, value)| value.clone()),
+        Some(xgc_world::Value::List(vec![xgc_world::Value::F64(0.25)]))
+    );
     fs::remove_dir_all(root).unwrap();
     fs::remove_dir_all(out).unwrap();
 }

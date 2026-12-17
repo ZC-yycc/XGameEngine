@@ -85,9 +85,14 @@ pub(super) fn prepare(
         if mesh.positions.is_empty() {
             continue;
         }
+        let effective = super::morph::effective_weights(mesh, item);
+        let morph_active = super::morph::has_displacement(effective.as_deref());
+        let morph_weights =
+            effective.filter(|weights| super::morph::has_displacement(Some(weights)));
         let (mesh_key, palette) = match item.pose.as_deref() {
             Some(pose)
-                if context.supports_full_skin_palette()
+                if !morph_active
+                    && context.supports_full_skin_palette()
                     && skinned::supports_gpu_skin(mesh, pose) =>
             {
                 // 顶点属性走主场景同一份缓存；阴影只借用它的缓冲，不改写。
@@ -105,17 +110,31 @@ pub(super) fn prepare(
                 )
             }
             Some(pose) => {
-                // >256 关节 / palette 不完整：退回 CPU 变形，与主 pass 同一套函数。
-                // key 与主通道（`instanced.rs` 的 `skin:实体:模型`）相同：同一份变形
-                // 顶点只占一份缓存；代价是这一帧多算一次 `skin_positions`（阴影排在
-                // 主 pass 之前，不能等主 pass 上传）。
-                let key = format!("skin:{}:{}", item.entity.raw(), item.model);
-                let positions = super::skinning::skin_positions(mesh, pose);
-                sources.gpu_meshes.upload_deformed(
+                // >256 关节 / palette 不完整 / 有效形变：退回 CPU 变形，与主 pass
+                // 同一套函数（主 pass 的键同为 `deform:实体:模型`）。
+                let key = format!("deform:{}:{}", item.entity.raw(), item.model);
+                let (positions, normals) =
+                    super::morph::deform_geometry(mesh, morph_weights.as_deref(), Some(pose));
+                sources.gpu_meshes.upload_deformed_with_normals(
                     context,
                     &key,
                     mesh,
                     &positions,
+                    normals.as_deref(),
+                    sources.textures,
+                );
+                (key, None)
+            }
+            None if morph_active => {
+                let key = format!("deform:{}:{}", item.entity.raw(), item.model);
+                let (positions, normals) =
+                    super::morph::deform_geometry(mesh, morph_weights.as_deref(), None);
+                sources.gpu_meshes.upload_deformed_with_normals(
+                    context,
+                    &key,
+                    mesh,
+                    &positions,
+                    normals.as_deref(),
                     sources.textures,
                 );
                 (key, None)

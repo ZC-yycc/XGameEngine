@@ -11,8 +11,9 @@
 //! CUBICSPLINE 保留入切线、值、出切线，按 Hermite 基函数采样。时间按 looping
 //! 取模或钳制。
 //!
-//! 只处理节点 TRS 通道；morph target 的 `weights` 通道直接跳过（XGC 的 morph 走
-//! 组件覆盖，不从这里驱动），未知 path 也跳过而不是让整个模型加载失败。
+//! 节点 TRS 通道驱动关节姿态；morph target 的 `weights` 通道单独挂在剪辑的
+//! `weights` 上，只取第一条完整通道并在渲染侧覆盖实体权重（旧端同口径），
+//! 未知 path 跳过而不是让整个模型加载失败。
 
 use serde::Deserialize;
 
@@ -150,6 +151,17 @@ pub struct AnimationChannel {
     pub values: Vec<f32>,
 }
 
+/// 一条 morph target `weights` 通道。`values` 按关键帧平铺，
+/// 每帧依次是全部目标（CUBICSPLINE 时依次是入切线 / 值 / 出切线每组目标）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct MorphWeightChannel {
+    pub node: usize,
+    pub interpolation: Interpolation,
+    pub times: Vec<f32>,
+    pub values: Vec<f32>,
+    pub target_count: usize,
+}
+
 /// 一个 glTF 动画剪辑。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimationClip {
@@ -157,6 +169,7 @@ pub struct AnimationClip {
     /// 最大关键帧时间（秒）；0 表示没有可用通道。
     pub duration: f32,
     pub channels: Vec<AnimationChannel>,
+    pub weights: Vec<MorphWeightChannel>,
 }
 
 /// 一个节点的局部 TRS。叠加层在**局部空间**混合后再统一算全局矩阵。
@@ -177,6 +190,27 @@ pub struct AnimationSet {
 impl AnimationSet {
     pub fn clip(&self, name: &str) -> Option<&AnimationClip> {
         self.clips.iter().find(|clip| clip.name == name)
+    }
+
+    /// 采样剪辑的 morph target 权重；没有 `weights` 通道或时间非法返回 `None`。
+    pub fn morph_weights(&self, clip_name: &str, time: f32, looping: bool) -> Option<Vec<f32>> {
+        if !time.is_finite() {
+            return None;
+        }
+        let clip = self.clip(clip_name)?;
+        if clip.duration <= 0.0 {
+            return None;
+        }
+        let channel = clip
+            .weights
+            .iter()
+            .find(|channel| channel.has_complete_keys())?;
+        let time = if looping {
+            time.rem_euclid(clip.duration)
+        } else {
+            time.clamp(0.0, clip.duration)
+        };
+        channel.sample(time)
     }
 
     /// 采样剪辑得到**节点局部** TRS（未做层级合成）。
@@ -311,7 +345,11 @@ impl AnimationSet {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn parse(root: &Root, bin: &[u8]) -> Result<Option<AnimationSet>, MeshError> {
+pub(super) fn parse(
+    root: &Root,
+    bin: &[u8],
+    morph_targets: usize,
+) -> Result<Option<AnimationSet>, MeshError> {
     if root.animations.is_empty() {
         return Ok(None);
     }
@@ -323,6 +361,7 @@ pub(super) fn parse(root: &Root, bin: &[u8]) -> Result<Option<AnimationSet>, Mes
             .clone()
             .unwrap_or_else(|| format!("clip_{index}"));
         let mut channels = Vec::new();
+        let mut weights = Vec::new();
         let mut duration = 0.0f32;
         for channel in &definition.channels {
             let Some(node) = channel.target.node else {
@@ -331,8 +370,14 @@ pub(super) fn parse(root: &Root, bin: &[u8]) -> Result<Option<AnimationSet>, Mes
             if node >= nodes.len() {
                 return Err(MeshError::Glb(format!("动画通道节点 {node} 越界")));
             }
-            let Some(path) = AnimationPath::parse(&channel.target.path) else {
-                continue;
+            let is_weights = channel.target.path == "weights";
+            let path = if is_weights {
+                None
+            } else {
+                match AnimationPath::parse(&channel.target.path) {
+                    Some(path) => Some(path),
+                    None => continue,
+                }
             };
             let sampler = definition
                 .samplers
@@ -352,6 +397,23 @@ pub(super) fn parse(root: &Root, bin: &[u8]) -> Result<Option<AnimationSet>, Mes
             }) {
                 return Err(MeshError::Glb("动画时间轴不是递增".into()));
             }
+            if is_weights {
+                if morph_targets == 0 {
+                    continue;
+                }
+                let expected = times.len() * interpolation.values_per_key() * morph_targets;
+                let values = read_values(root, sampler.output, bin, 1, expected)?;
+                duration = duration.max(*times.last().unwrap_or(&0.0));
+                weights.push(MorphWeightChannel {
+                    node,
+                    interpolation,
+                    times,
+                    values,
+                    target_count: morph_targets,
+                });
+                continue;
+            }
+            let path = path.expect("非 weights 通道已在上面解析");
             let values = read_values(
                 root,
                 sampler.output,
@@ -372,6 +434,7 @@ pub(super) fn parse(root: &Root, bin: &[u8]) -> Result<Option<AnimationSet>, Mes
             name,
             duration,
             channels,
+            weights,
         });
     }
     Ok(Some(AnimationSet { nodes, clips }))
@@ -430,9 +493,10 @@ fn read_values(
         .get(accessor)
         .ok_or_else(|| MeshError::Missing("动画 output accessor".into()))?;
     let expected = match components {
+        1 => "SCALAR",
         3 => "VEC3",
         4 => "VEC4",
-        _ => return Err(MeshError::Glb("动画通道分量数只能是 3 / 4".into())),
+        _ => return Err(MeshError::Glb("动画通道分量数只能是 1 / 3 / 4".into())),
     };
     if definition.component_type != COMPONENT_F32 || definition.ty != expected {
         return Err(MeshError::Unsupported(format!(

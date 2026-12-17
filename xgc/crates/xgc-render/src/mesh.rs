@@ -1,6 +1,7 @@
 //! 内建网格：`Mesh` 保存首个图元的几何、PBR 基色因子、UV 与基色贴图。
 
 use super::glb::AnimationSet;
+use super::morph::MorphTargets;
 use super::texture_data::TextureData;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,6 +50,8 @@ pub struct Mesh {
     /// 世界同样只有 `animation.animator`。所以剪辑挂在模型上，由渲染侧按
     /// `Animator.clip` / `Animator.time` 采样成关节矩阵，喂现有蒙皮 palette 路径。
     pub animations: Option<AnimationSet>,
+    /// glTF 形变目标；`None` = 模型没有 morph targets。
+    pub morph: Option<MorphTargets>,
 }
 
 impl Mesh {
@@ -65,6 +68,7 @@ impl Mesh {
             normals: Vec::new(),
             texture: None,
             animations: None,
+            morph: None,
         }
     }
 

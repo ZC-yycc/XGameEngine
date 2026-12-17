@@ -229,11 +229,23 @@ pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Boun
         let Some(local) = Bounds::from_mesh(mesh) else {
             continue;
         };
-        let posed = item
+        let mut posed = item
             .pose
             .as_deref()
             .and_then(|pose| super::skinned::posed_bounds(mesh, pose))
             .unwrap_or(local);
+        if let Some((min, max)) = super::morph::conservative_bounds(mesh) {
+            let morph = Bounds { min, max };
+            posed.union(&morph);
+            if let (Some(pose), Some(skin)) = (item.pose.as_deref(), mesh.skin.as_ref()) {
+                for (joint, inverse) in skin.inverse_bind.iter().enumerate() {
+                    let Some(matrix) = pose.get(joint) else {
+                        break;
+                    };
+                    posed.union(&morph.transformed(super::camera::mul(*matrix, *inverse)));
+                }
+            }
+        }
         bounds.union(&posed.transformed(model_matrix(item.transform)));
     }
     Ok((!bounds.is_empty()).then_some(bounds))

@@ -4,14 +4,23 @@ use super::mesh::Mesh;
 
 /// 没有蒙皮 / 逆绑定 / 姿态时返回原顶点副本。
 pub fn skin_positions(mesh: &Mesh, pose: &[[f32; 16]]) -> Vec<[f32; 3]> {
+    skin_positions_with_base(mesh, &mesh.positions, pose)
+}
+
+/// 以给定基础位置做 CPU 蒙皮（形变目标先于蒙皮应用）。
+pub fn skin_positions_with_base(
+    mesh: &Mesh,
+    base_positions: &[[f32; 3]],
+    pose: &[[f32; 16]],
+) -> Vec<[f32; 3]> {
     let Some(skin) = &mesh.skin else {
-        return mesh.positions.clone();
+        return base_positions.to_vec();
     };
     if skin.inverse_bind.is_empty() || pose.is_empty() {
-        return mesh.positions.clone();
+        return base_positions.to_vec();
     }
-    let mut positions = Vec::with_capacity(mesh.positions.len());
-    for (index, position) in mesh.positions.iter().enumerate() {
+    let mut positions = Vec::with_capacity(base_positions.len());
+    for (index, position) in base_positions.iter().enumerate() {
         let Some(joints) = skin.joints.get(index) else {
             positions.push(*position);
             continue;

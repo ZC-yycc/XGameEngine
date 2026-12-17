@@ -29,6 +29,7 @@ mod lua_value;
 mod material_api;
 mod math_api;
 mod module;
+mod morph_api;
 mod particle_api;
 mod physics_api;
 mod pose;

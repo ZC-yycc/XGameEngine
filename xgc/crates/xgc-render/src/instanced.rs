@@ -145,6 +145,7 @@ struct Group {
     key: String,
     source: String,
     pose: Option<Vec<[f32; 16]>>,
+    morph_weights: Option<Vec<f32>>,
     /// (模型矩阵, 颜色, 材质参数 [metallic, roughness])。
     instances: Vec<(Mat4, [f32; 4], [f32; 2])>,
 }
@@ -218,8 +219,15 @@ impl RenderCache {
         let mut groups: HashMap<String, usize> = HashMap::new();
         let mut buckets = Vec::new();
         for item in &list.items {
-            let key = if item.pose.is_some() {
-                format!("skin:{}:{}", item.entity.raw(), item.model)
+            let effective = {
+                let loaded = meshes
+                    .get(&item.model)
+                    .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                loaded.and_then(|mesh| super::morph::effective_weights(mesh, item))
+            };
+            let morph_active = super::morph::has_displacement(effective.as_deref());
+            let key = if item.pose.is_some() || morph_active {
+                format!("deform:{}:{}", item.entity.raw(), item.model)
             } else {
                 item.model.clone()
             };
@@ -228,6 +236,8 @@ impl RenderCache {
                     key,
                     source: item.model.clone(),
                     pose: item.pose.clone(),
+                    morph_weights: effective
+                        .filter(|weights| super::morph::has_displacement(Some(weights))),
                     instances: Vec::new(),
                 });
                 buckets.len() - 1
@@ -264,9 +274,20 @@ impl RenderCache {
             if mesh.positions.is_empty() {
                 continue;
             }
-            if let Some(pose) = &group.pose {
-                let positions = super::skinning::skin_positions(mesh, pose);
-                gpu_meshes.upload_deformed(context, &group.key, mesh, &positions, textures);
+            if group.pose.is_some() || group.morph_weights.is_some() {
+                let (positions, normals) = super::morph::deform_geometry(
+                    mesh,
+                    group.morph_weights.as_deref(),
+                    group.pose.as_deref(),
+                );
+                gpu_meshes.upload_deformed_with_normals(
+                    context,
+                    &group.key,
+                    mesh,
+                    &positions,
+                    normals.as_deref(),
+                    textures,
+                );
             } else {
                 gpu_meshes.upload(context, &group.key, mesh, request.textures);
             }

@@ -344,14 +344,21 @@ impl Renderer {
         let mut cpu_items = Vec::with_capacity(list.items.len());
         let mut gpu_items = Vec::new();
         for item in list.items {
+            let loaded = self
+                .meshes
+                .get(&item.model)
+                .map_err(|err| GpuError::Mesh(err.to_string()))?;
+            let morph_active = loaded.is_some_and(|mesh| {
+                super::morph::has_displacement(
+                    super::morph::effective_weights(mesh, &item).as_deref(),
+                )
+            });
             let gpu_skin = if let Some(pose) = item.pose.as_deref() {
-                // 设备 binding 上限装不下 16 KiB palette 时也必须退回 CPU。
-                context.supports_full_skin_palette()
-                    && self
-                        .meshes
-                        .get(&item.model)
-                        .map_err(|err| GpuError::Mesh(err.to_string()))?
-                        .is_some_and(|mesh| supports_gpu_skin(mesh, pose))
+                // 设备 binding 上限装不下 16 KiB palette 时必须退回 CPU；有效形变
+                // 权重也走 CPU（GPU 蒙皮 shader 不读形变目标）。
+                !morph_active
+                    && context.supports_full_skin_palette()
+                    && loaded.is_some_and(|mesh| supports_gpu_skin(mesh, pose))
             } else {
                 false
             };

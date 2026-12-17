@@ -19,6 +19,7 @@ mod attributes;
 mod crossfade;
 mod layers;
 mod material;
+mod morph;
 mod normals;
 mod root_motion;
 mod texture;
@@ -26,6 +27,7 @@ mod texture;
 pub use additive::AdditiveLayer;
 pub use animation::{
     AnimationClip, AnimationNode, AnimationPath, AnimationSet, Interpolation, LocalPose,
+    MorphWeightChannel,
 };
 pub use crossfade::{CrossfadeLayer, PlayedClip};
 pub use layers::LayerSample;
@@ -119,6 +121,17 @@ struct SkinDef {
 struct MeshDef {
     #[serde(default)]
     primitives: Vec<Primitive>,
+    #[serde(default)]
+    weights: Vec<f32>,
+    #[serde(default)]
+    extras: Option<MeshExtras>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MeshExtras {
+    #[serde(default)]
+    target_names: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -128,6 +141,8 @@ struct Primitive {
     attributes: HashMap<String, usize>,
     indices: Option<usize>,
     material: Option<usize>,
+    #[serde(default)]
+    targets: Vec<HashMap<String, usize>>,
     #[serde(default = "default_mode")]
     mode: u32,
 }
@@ -220,11 +235,11 @@ fn load_glb_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<Mesh, MeshErr
     let (json, bin) = split_glb(bytes)?;
     let root: Root =
         serde_json::from_slice(json).map_err(|err| MeshError::Json(err.to_string()))?;
-    let mesh = root
+    let mesh_def = root
         .meshes
         .first()
         .ok_or(MeshError::Missing("meshes".into()))?;
-    let primitive = mesh
+    let primitive = mesh_def
         .primitives
         .first()
         .ok_or(MeshError::Missing("primitives".into()))?;
@@ -264,7 +279,12 @@ fn load_glb_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<Mesh, MeshErr
     }
     mesh.texture = texture::base_color(&root, primitive, bin, base_dir)?;
     attributes::attach(&root, primitive, bin, &mut mesh)?;
-    mesh.animations = animation::parse(&root, bin)?;
+    mesh.morph = morph::parse(&root, mesh_def, primitive, bin)?;
+    let morph_targets = mesh
+        .morph
+        .as_ref()
+        .map_or(0, crate::morph::MorphTargets::target_count);
+    mesh.animations = animation::parse(&root, bin, morph_targets)?;
     Ok(mesh)
 }
 

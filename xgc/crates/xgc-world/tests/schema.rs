@@ -24,6 +24,7 @@ fn builtin_registry_has_stable_types() {
             "render.material",
             "render.camera",
             "render.lod",
+            "render.morph",
             "script.lua",
             "audio.source",
             "audio.listener",

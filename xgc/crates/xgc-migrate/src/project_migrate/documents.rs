@@ -117,8 +117,6 @@ impl WorldPlan {
 }
 
 fn unmatched_fields(source: &str, scene: &OldScene) -> Vec<String> {
-    use crate::OldComponentData;
-
     let mut notes = Vec::new();
     for entity in &scene.entities {
         let id = entity.id.0;
@@ -126,16 +124,6 @@ fn unmatched_fields(source: &str, scene: &OldScene) -> Vec<String> {
             notes.push(format!(
                 "[migration.nested_prefab] {source} 实体 {id} 保留展开内容，来源链接需要重建"
             ));
-        }
-        for entry in &entity.components.entries {
-            let OldComponentData::Mesh(mesh) = &entry.data else {
-                continue;
-            };
-            if !mesh.morph_weights.is_empty() {
-                notes.push(format!(
-                    "[migration.morph] {source} 实体 {id} 的 morph_weights 需要重设"
-                ));
-            }
         }
     }
     notes

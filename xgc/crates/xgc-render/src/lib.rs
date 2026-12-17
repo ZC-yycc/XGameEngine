@@ -28,6 +28,7 @@ mod instanced;
 mod lights;
 mod material;
 mod mesh;
+mod morph;
 mod msaa;
 mod particles;
 mod pipeline;
@@ -69,7 +70,7 @@ pub use font::{load_system_cjk_font, FontAtlas, GlyphQuad};
 pub use glb::{
     load_glb, load_glb_skeleton, load_gltf, load_model, AdditiveLayer, AnimationClip,
     AnimationNode, AnimationPath, AnimationSet, CrossfadeLayer, Interpolation, LayerSample,
-    LocalPose, MeshError, PlayedClip, SkeletonGraph, SkeletonJoint,
+    LocalPose, MeshError, MorphWeightChannel, PlayedClip, SkeletonGraph, SkeletonJoint,
 };
 pub use gpu::{GpuContext, GpuError, GpuPassTiming, GpuResource, GpuResourceTable};
 pub use gpu_mesh::{GpuMesh, GpuMeshCache};
@@ -77,6 +78,7 @@ pub use image::ImageData;
 pub use instanced::InstancedPipeline;
 pub use material::MaterialAsset;
 pub use mesh::{builtin_mesh, Mesh, SkinData};
+pub use morph::MorphTargets;
 pub use msaa::preferred_sample_count;
 pub use pipeline::{RenderCache, RoundedMeshDraw, TrianglePipeline};
 pub use renderer::{RenderStats, Renderer};

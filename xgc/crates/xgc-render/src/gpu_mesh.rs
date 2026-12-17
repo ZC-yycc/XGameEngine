@@ -98,25 +98,40 @@ impl GpuMeshCache {
         positions: &[[f32; 3]],
         textures: &TextureBinding,
     ) -> &GpuMesh {
+        self.upload_deformed_with_normals(context, key, source, positions, None, textures)
+    }
+
+    /// 变形顶点覆盖；`normals` 为 `Some` 时同时写入形变法线（否则清零走屏幕导数）。
+    pub fn upload_deformed_with_normals(
+        &mut self,
+        context: &GpuContext,
+        key: &str,
+        source: &Mesh,
+        positions: &[[f32; 3]],
+        normals: Option<&[[f32; 3]]>,
+        textures: &TextureBinding,
+    ) -> &GpuMesh {
+        let provided =
+            normals.filter(|values| values.len() == positions.len() && !values.is_empty());
         if let Some(mesh) = self.meshes.get(key) {
             if mesh.vertices as usize == positions.len() {
                 context
                     .queue()
                     .write_buffer(&mesh.vertex_buffer, 0, &positions_bytes(positions));
-                // CPU 蒙皮只重算位置、没有重算法线：把法线流清零，片元就会走屏幕导数
-                // 叉积（对变形后的位置来说这才是几何法线）。不清零的话绑定姿态的法线
-                // 会盖住导数路径，模型一转就着错光。
-                let zeros = vec![0u8; positions.len() * 12];
-                context.queue().write_buffer(&mesh.normal_buffer, 0, &zeros);
+                let normal_bytes = match provided {
+                    Some(normals) => normals_bytes(positions, normals),
+                    None => vec![0u8; positions.len() * 12],
+                };
+                context
+                    .queue()
+                    .write_buffer(&mesh.normal_buffer, 0, &normal_bytes);
                 return self.meshes.get(key).unwrap();
             }
         }
         self.meshes.remove(key);
         let mut deformed = source.clone();
         deformed.positions = positions.to_vec();
-        // 首帧也必须是"没有法线"：这条路径只重算位置，绑定姿态的法线给了片元就会
-        // 着一帧错光（后面每帧清零则是同一个理由）。空向量让上传时灌全零哨兵。
-        deformed.normals = Vec::new();
+        deformed.normals = provided.map(|normals| normals.to_vec()).unwrap_or_default();
         self.upload(context, key, &deformed, textures)
     }
 }

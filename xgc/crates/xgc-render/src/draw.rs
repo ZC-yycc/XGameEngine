@@ -2,8 +2,8 @@
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
-    AnimationLayers, Animator, GlobalTransform, LodGroup, Material, MeshRenderer, Parent, Skeleton,
-    SkeletonPose, World,
+    AnimationLayers, Animator, GlobalTransform, LodGroup, Material, MeshRenderer, Morph, Parent,
+    Skeleton, SkeletonPose, World,
 };
 
 use super::camera::{length, model_matrix, sub, Mat4};
@@ -67,6 +67,10 @@ pub struct DrawItem {
     pub animation: Option<AnimatorSample>,
     /// 混合层（`animation.layers` 的渲染侧投影）；空 = 不叠层。
     pub layers: Vec<LayerSample>,
+    /// 实体 `render.morph.weights`；空 = 使用模型默认权重。
+    pub morph_weights: Vec<f32>,
+    /// 剪辑 `weights` 通道采样结果；`Some` 覆盖实体权重（旧端优先级同款）。
+    pub animated_morph: Option<Vec<f32>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -199,6 +203,10 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
     let mut items = Vec::new();
     visit_draw_candidates(world, camera, |key, entity, transform, model| {
         let material = world.get::<Material>(key);
+        let morph_weights = world
+            .get::<Morph>(key)
+            .map(|morph| morph.weights.clone())
+            .unwrap_or_default();
         let pose = skeleton_pose(world, key);
         // 场景骨骼姿态优先：迁移过来的 glTF 角色没有 Skeleton 实体，走模型自带动画。
         // 混合层：状态机 / 时钟已由 `AnimationLayerSystem` 推进，这里只把组件
@@ -256,6 +264,8 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
             pose,
             animation,
             layers,
+            morph_weights,
+            animated_morph: None,
         });
     });
     items.sort_by_key(|item| item.entity);

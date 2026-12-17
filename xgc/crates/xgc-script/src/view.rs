@@ -10,8 +10,8 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, AnimationState, Animator, BodyKind, Camera, CharacterController,
     CollisionLayer, Component, ComponentId, FieldPath, GlobalTransform, Material, MeshRenderer,
-    Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, RaycastHandle, SaveValue, SaveVars,
-    Transform, UiElement, UiInteraction, Value, Velocity, World,
+    Morph, Name, Parent, ParticleEmitter, PhysicsBody, PhysicsInput, RaycastHandle, SaveValue,
+    SaveVars, Transform, UiElement, UiInteraction, Value, Velocity, World,
 };
 
 use crate::audio_api::{AudioCheckpoint, ScriptAudio};
@@ -55,6 +55,10 @@ pub struct EntityView {
     pub material_roughness: f32,
     pub material_roughness_override: bool,
     pub material_asset: String,
+    /// 是否挂着 `render.morph`；脚本 `morph` 在缺组件时按 0 返回，
+    /// `set_morph` 会按需补组件。
+    pub has_morph: bool,
+    pub morph_weights: Vec<f32>,
     pub position: Option<[f32; 3]>,
     pub rotation: [f32; 4],
     pub scale: Option<[f32; 3]>,
@@ -154,6 +158,10 @@ impl EntityView {
             self.material_roughness_override = false;
             self.material_asset.clear();
         }
+
+        let morph = world.get::<Morph>(key);
+        self.has_morph = morph.is_some();
+        self.morph_weights = morph.map_or_else(Vec::new, |morph| morph.weights.clone());
 
         // 动态字段路径和按名 setter 共享待结算的 Value，只投影它们实际会改的字段。
         self.anim_layers = world
@@ -655,6 +663,19 @@ impl ScriptView {
                     }
                 }
                 _ => {}
+            }
+            return;
+        }
+        if component == Morph::ID {
+            if field == "weights" {
+                if let Some(row) = self.entity_mut(id).filter(|row| row.has_morph) {
+                    if let Value::List(items) = value {
+                        row.morph_weights = items
+                            .iter()
+                            .map(|item| item.as_f32().unwrap_or(0.0))
+                            .collect();
+                    }
+                }
             }
             return;
         }

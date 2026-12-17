@@ -2,7 +2,9 @@
 
 use xgc_world::CubicSplineSegment;
 
-use super::{lerp, normalize_quat, slerp, AnimationChannel, AnimationPath, Interpolation};
+use super::{
+    lerp, normalize_quat, slerp, AnimationChannel, AnimationPath, Interpolation, MorphWeightChannel,
+};
 
 impl AnimationChannel {
     pub(in crate::glb) fn has_complete_keys(&self) -> bool {
@@ -114,5 +116,98 @@ impl AnimationChannel {
         } else {
             slerp(a, b, segment.fraction)
         }
+    }
+}
+
+impl MorphWeightChannel {
+    pub(in crate::glb) fn has_complete_keys(&self) -> bool {
+        self.target_count > 0
+            && !self.times.is_empty()
+            && self.values.len()
+                == self.times.len() * self.interpolation.values_per_key() * self.target_count
+    }
+
+    fn frame_len(&self) -> usize {
+        self.interpolation.values_per_key() * self.target_count
+    }
+
+    fn frame_start(&self, key: usize) -> usize {
+        key * self.frame_len()
+    }
+
+    fn value_start(&self, key: usize) -> usize {
+        let value_slot = usize::from(self.interpolation == Interpolation::CubicSpline);
+        self.frame_start(key) + value_slot * self.target_count
+    }
+
+    fn key_value(&self, key: usize, target: usize) -> f32 {
+        self.values[self.value_start(key) + target]
+    }
+
+    pub(super) fn sample(&self, time: f32) -> Option<Vec<f32>> {
+        if !self.has_complete_keys() {
+            return None;
+        }
+        let mut out = vec![0.0; self.target_count];
+        if self.interpolation == Interpolation::CubicSpline {
+            let segment = CubicSplineSegment::at(&self.times, time);
+            if segment.lower == segment.upper {
+                for (target, slot) in out.iter_mut().enumerate() {
+                    *slot = self.key_value(segment.lower, target);
+                }
+                return Some(out);
+            }
+            let start_key = self.frame_start(segment.lower);
+            let end_key = self.frame_start(segment.upper);
+            let lower_value = self.value_start(segment.lower);
+            let upper_value = self.value_start(segment.upper);
+            for (target, slot) in out.iter_mut().enumerate() {
+                *slot = segment.sample(
+                    [self.values[lower_value + target]],
+                    [self.values[start_key + target]],
+                    [self.values[upper_value + target]],
+                    [self.values[end_key + target]],
+                )[0];
+            }
+            return Some(out);
+        }
+        let last = self.times.len() - 1;
+        if time <= self.times[0] {
+            for (target, slot) in out.iter_mut().enumerate() {
+                *slot = self.key_value(0, target);
+            }
+            return Some(out);
+        }
+        if time >= self.times[last] {
+            for (target, slot) in out.iter_mut().enumerate() {
+                *slot = self.key_value(last, target);
+            }
+            return Some(out);
+        }
+        let mut index = 0;
+        while index + 1 < self.times.len() && self.times[index + 1] <= time {
+            index += 1;
+        }
+        if self.interpolation == Interpolation::Step {
+            for (target, slot) in out.iter_mut().enumerate() {
+                *slot = self.key_value(index, target);
+            }
+            return Some(out);
+        }
+        let start = self.times[index];
+        let end = self.times[index + 1];
+        let u = if end > start {
+            (time - start) / (end - start)
+        } else {
+            0.0
+        };
+        for (target, slot) in out.iter_mut().enumerate() {
+            *slot = lerp(
+                self.key_value(index, target),
+                self.key_value(index + 1, target),
+                u,
+            );
+        }
+        Some(out)
     }
 }
