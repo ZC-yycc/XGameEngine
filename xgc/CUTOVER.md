@@ -1308,9 +1308,9 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 |---|---|
 | `b90b03c` | `M3/M5/M6 第二轮：视口变换共享计划、S5 1-worker 缓存、G1/G2/G4 与实例缓冲修复`（17 个代码/测试/工具文件 + 验收/文档/证据；已推送 `fb24f49..b90b03c`） |
 | `5e725b1` | `docs：补记第二轮提交号、刷新证据清单与测试数`（仅改 CUTOVER/`xgc/docs` 与证据清单） |
-| `ac50f69` | `docs：第二轮时间口径与最终门禁对齐（CUTOVER 顶部）` |
+| `ac50f69` / `0097e07` 及后续文档补记 | 仅改 CUTOVER 时间口径、提交号与证据清单；不改代码、测试或结论（最终以 `git rev-parse origin/master` 与 `git log -1` 为准） |
 
-- 推送：`origin/master` 已快进到 `ac50f69`（`b90b03c..ac50f69`），`git rev-parse HEAD` 与 `git rev-parse origin/master` 一致（`ac50f69`）。
+- 推送：`origin/master` 已包含 `b90b03c` 及上述文档补记提交，`git rev-parse HEAD` 与 `git rev-parse origin/master` 一致；后续仅允许文档补记提交，不再回写哈希。
 - 证据清单：`tmp/xgc-final/evidence-sha256-r2.txt`（84 条，0 MISSING）；本轮全部日志、验收与代码文件在提交前已完成哈希绑定；清单本身不随仓库提交（路径与条数记在此，避免清单包含自身哈希的循环）。
 - 注意：提交号与 SHA-256 不能写进同一提交自身（内容会变），因此沿用第一轮做法，代码/证据先提交，随后仅改本文档补记提交号并刷新证据清单，不改代码、测试或结论。
 - 未改顶部「未完成」结论；M0–M6 割接仍未完成，开放出口见 §8。
