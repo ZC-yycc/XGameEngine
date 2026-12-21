@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-21",
+  "fixture": {
+    "entities": 50000,
+    "parent_edges": 49949,
+    "mesh_entities": 2000,
+    "resolution": [800, 450],
+    "msaa": 4,
+    "adapter": "RTX 2060 Vulkan"
+  },
+  "metrics_median_ms": {
+    "project_open_warm": {"p50": 280.779, "p95": 283.531, "p99": 283.531},
+    "idle_ui_cpu": {"p50": 0.279, "p95": 0.319, "p99": 0.325},
+    "select_cpu": {"p50": 0.301, "p95": 0.425, "p99": 0.425},
+    "inspector_edit_cpu": {"p50": 0.307, "p95": 0.325, "p99": 0.325},
+    "undo_cpu": {"p50": 0.313, "p95": 0.329, "p99": 0.329},
+    "redo_cpu": {"p50": 0.312, "p95": 0.336, "p99": 0.336},
+    "viewport_cpu_submit": {"p50": 1.942, "p95": 2.039, "p99": 2.212},
+    "viewport_submit_to_queue_completion": {"p50": 1.969, "p95": 2.125, "p99": 2.235},
+    "gpu_pass_sum": {"p50": 0.197, "p95": 0.205, "p99": 0.205},
+    "gpu_first_begin_to_last_end": {"p50": 0.380, "p95": 0.395, "p99": 0.395}
+  },
+  "memory": {
+    "peak_working_set_bytes": 404393984,
+    "budget_bytes": 1073741824
+  },
+  "hashes": {
+    "world": "ac57d14b6fbfaecc",
+    "covered_pixels": 52493
+  },
+  "budgets": {
+    "ui_ms": 8.0,
+    "gpu_ms": 4.0,
+    "memory_gb": 1.0,
+    "load_ms": 500.0
+  },
+  "result": {
+    "ui_budget": "pass",
+    "gpu_budget": "pass",
+    "memory_budget": "pass",
+    "load_budget": "pass",
+    "overall": "pass",
+    "window_compositor": "open"
+  },
+  "log": {
+    "path": "tmp/xgc-goal-1221/s6-final.log",
+    "sha256": "7bde7c94c97652b2bc5ebd967d9f72a32853a21a8cb43cf7521fed6d1688368a"
+  }
+}

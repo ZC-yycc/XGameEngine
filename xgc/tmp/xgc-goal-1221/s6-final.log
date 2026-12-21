@@ -1,0 +1,76 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-reflect v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-reflect)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling eframe v0.30.0 (E:\GitHubClone\XGameEngine\xgc\vendor\eframe)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Finished `release` profile [optimized] target(s) in 3m 01s
+     Running unittests src\lib.rs (target\release\deps\xgc_editor-95f7111a5d2f53e1.exe)
+
+running 1 test
+test app::editor_city_tests::editor_city_50k ... s6 start process_working_set_bytes=7725056 process_lifetime_peak_working_set_bytes=7729152 process_lifetime_peak_commit_bytes=1904640
+s6 fixture=C:\Users\ADMINI~1\AppData\Local\Temp\xgc-s6\project-14324 entities=50000 parents=49949 mesh_entities=2000 scene_file_bytes=75489520 initial_hash=ac57d14b6fbfaecc
+s6 after_fixture process_working_set_bytes=9732096 process_lifetime_peak_working_set_bytes=207147008 process_lifetime_peak_commit_bytes=272318464
+s6 project_open_post_write_and_warm_cache n=5 p50_ms=280.779 p95_ms=283.531 p99_ms=283.531 raw_us=[282128, 279829, 280574, 283531, 280779]
+s6 project_open rust_test_thread_alloc_calls=1421013 rust_requested_bytes=191264333
+s6 after_load process_working_set_bytes=97878016 process_lifetime_peak_working_set_bytes=207147008 process_lifetime_peak_commit_bytes=272318464
+s6 idle_cpu n=32 p50_ms=0.279 p95_ms=0.319 p99_ms=0.325 raw_us=[318, 292, 286, 281, 281, 284, 325, 284, 282, 281, 280, 278, 278, 283, 279, 278, 281, 278, 277, 276, 281, 278, 277, 280, 277, 278, 278, 278, 278, 277, 279, 278]
+s6 idle_layout n=32 p50_ms=0.227 p95_ms=0.237 p99_ms=0.257 raw_us=[256, 236, 230, 228, 228, 231, 231, 229, 227, 229, 226, 226, 227, 228, 227, 226, 228, 227, 226, 225, 228, 226, 226, 228, 226, 226, 227, 227, 226, 226, 226, 226]
+s6 idle_tessellation n=32 p50_ms=0.051 p95_ms=0.062 p99_ms=0.094 raw_us=[62, 55, 56, 52, 53, 53, 93, 54, 54, 51, 53, 51, 51, 55, 51, 51, 53, 51, 51, 50, 52, 51, 51, 51, 51, 51, 51, 51, 51, 51, 52, 51]
+s6 idle_layout rust_test_thread_alloc_calls=622 rust_requested_bytes=66041
+s6 idle_tessellation rust_test_thread_alloc_calls=192 rust_requested_bytes=365440
+s6 select_cpu n=10 p50_ms=0.301 p95_ms=0.425 p99_ms=0.425 raw_us=[425, 313, 300, 304, 302, 304, 295, 297, 293, 297]
+s6 select_layout n=10 p50_ms=0.241 p95_ms=0.369 p99_ms=0.369 raw_us=[368, 240, 244, 243, 244, 245, 240, 240, 239, 240]
+s6 select_tessellation n=10 p50_ms=0.057 p95_ms=0.073 p99_ms=0.073 raw_us=[56, 73, 56, 60, 57, 58, 54, 57, 54, 57]
+s6 select_layout rust_test_thread_alloc_calls=645 rust_requested_bytes=76072
+s6 select_tessellation rust_test_thread_alloc_calls=200 rust_requested_bytes=367232
+s6 inspector_edit_cpu n=10 p50_ms=0.307 p95_ms=0.325 p99_ms=0.325 raw_us=[306, 303, 325, 312, 311, 308, 300, 302, 306, 300]
+s6 inspector_edit_layout n=10 p50_ms=0.249 p95_ms=0.255 p99_ms=0.255 raw_us=[248, 248, 255, 251, 254, 252, 245, 247, 250, 245]
+s6 inspector_edit_tessellation n=10 p50_ms=0.056 p95_ms=0.070 p99_ms=0.070 raw_us=[58, 54, 70, 61, 57, 55, 54, 55, 56, 55]
+s6 inspector_edit_layout rust_test_thread_alloc_calls=688 rust_requested_bytes=79761
+s6 inspector_edit_tessellation rust_test_thread_alloc_calls=193 rust_requested_bytes=445944
+s6 undo_cpu n=10 p50_ms=0.313 p95_ms=0.329 p99_ms=0.329 raw_us=[326, 309, 315, 329, 319, 320, 307, 309, 313, 308]
+s6 undo_layout n=10 p50_ms=0.256 p95_ms=0.273 p99_ms=0.273 raw_us=[266, 256, 259, 273, 262, 264, 252, 255, 255, 254]
+s6 undo_tessellation n=10 p50_ms=0.056 p95_ms=0.060 p99_ms=0.060 raw_us=[59, 53, 55, 56, 56, 55, 55, 54, 58, 54]
+s6 undo_layout rust_test_thread_alloc_calls=690 rust_requested_bytes=83428
+s6 undo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442288
+s6 redo_cpu n=10 p50_ms=0.312 p95_ms=0.336 p99_ms=0.336 raw_us=[326, 335, 317, 336, 316, 305, 307, 307, 311, 309]
+s6 redo_layout n=10 p50_ms=0.255 p95_ms=0.278 p99_ms=0.278 raw_us=[264, 255, 260, 278, 259, 251, 251, 253, 254, 255]
+s6 redo_tessellation n=10 p50_ms=0.056 p95_ms=0.080 p99_ms=0.080 raw_us=[61, 79, 56, 58, 56, 54, 55, 54, 57, 53]
+s6 redo_layout rust_test_thread_alloc_calls=691 rust_requested_bytes=85695
+s6 redo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442392
+s6 after_ui process_working_set_bytes=141041664 process_lifetime_peak_working_set_bytes=207147008 process_lifetime_peak_commit_bytes=272318464
+s6 viewport_fingerprint=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan }
+s6 viewport_adapter="NVIDIA GeForce RTX 2060" backend=Vulkan device_type=DiscreteGpu msaa=4
+s6 viewport_gpu_adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } resolved_msaa=4 shadow_resolution=2048 timestamp_period_ns=1
+s6 viewport=800x450 covered_pixels=52493 stats=RenderStats { draws: 2000, draw_calls: 1, ui_draws: 0, passes: 2, skin_uniform_buffers: 0, shadow_skin_uniform_buffers: 0, directional_shadow_passes: 4, directional_shadow_draw_calls: 4, point_shadow_draw_calls: 0, env_map_passes: 0 }
+s6 viewport_timestamped_cpu_submit n=30 p50_ms=1.942 p95_ms=2.039 p99_ms=2.212 raw_us=[1984, 1934, 1898, 1892, 1889, 1880, 1869, 1958, 1995, 1958, 1960, 1952, 1990, 1933, 1818, 1984, 1942, 1937, 1848, 1720, 2030, 2027, 2211, 2038, 1683, 1948, 1959, 1952, 1835, 1569]
+s6 viewport_timestamped_submit_through_queue_completion_wall n=30 p50_ms=1.969 p95_ms=2.125 p99_ms=2.235 raw_us=[2005, 1954, 1919, 1912, 1911, 1899, 1950, 1979, 2015, 1978, 1979, 1972, 2009, 2082, 1833, 2004, 1961, 1957, 1950, 1737, 2048, 2045, 2235, 2125, 1736, 1969, 1979, 1972, 1941, 1710]
+s6 viewport_gpu_shadow_cascade_0 n=30 p50_ms=0.022 p95_ms=0.023 p99_ms=0.023 raw_us=[22, 22, 21, 22, 22, 22, 22, 22, 22, 21, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 21]
+s6 viewport_gpu_shadow_cascade_1 n=30 p50_ms=0.013 p95_ms=0.016 p99_ms=0.018 raw_us=[16, 16, 12, 12, 12, 12, 17, 13, 12, 12, 13, 12, 12, 12, 12, 16, 13, 12, 12, 12, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12]
+s6 viewport_gpu_shadow_cascade_2 n=30 p50_ms=0.013 p95_ms=0.016 p99_ms=0.016 raw_us=[16, 16, 12, 13, 12, 12, 16, 13, 12, 13, 12, 13, 13, 12, 12, 16, 13, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12]
+s6 viewport_gpu_shadow_cascade_3 n=30 p50_ms=0.058 p95_ms=0.059 p99_ms=0.059 raw_us=[57, 58, 58, 58, 57, 58, 57, 58, 59, 57, 57, 58, 57, 58, 57, 58, 58, 58, 59, 58, 58, 57, 58, 58, 57, 57, 58, 57, 57, 57]
+s6 viewport_gpu_instanced n=30 p50_ms=0.054 p95_ms=0.055 p99_ms=0.055 raw_us=[55, 53, 55, 55, 55, 54, 53, 53, 54, 55, 55, 55, 54, 53, 53, 55, 53, 55, 53, 53, 53, 54, 55, 54, 53, 53, 54, 54, 53, 53]
+s6 viewport_gpu_msaa_resolve n=30 p50_ms=0.024 p95_ms=0.025 p99_ms=0.025 raw_us=[24, 24, 22, 23, 23, 23, 23, 24, 24, 23, 23, 22, 23, 23, 23, 24, 24, 23, 24, 23, 24, 23, 23, 24, 22, 23, 23, 23, 24, 23]
+s6 viewport_gpu_tone_map n=30 p50_ms=0.012 p95_ms=0.014 p99_ms=0.014 raw_us=[12, 12, 13, 12, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12, 12, 12]
+s6 viewport_gpu_pass_sum n=30 p50_ms=0.197 p95_ms=0.205 p99_ms=0.205 raw_us=[205, 203, 196, 198, 196, 197, 203, 198, 198, 195, 197, 197, 196, 196, 194, 205, 198, 196, 196, 194, 196, 195, 198, 196, 193, 195, 195, 195, 195, 192]
+s6 viewport_gpu_first_begin_to_last_end n=30 p50_ms=0.380 p95_ms=0.395 p99_ms=0.395 raw_us=[393, 395, 364, 365, 365, 384, 373, 371, 382, 379, 382, 382, 380, 372, 370, 370, 372, 383, 383, 354, 365, 380, 392, 395, 365, 364, 382, 382, 382, 354]
+s6 viewport_gpu_timestamp=measured capture_off_on_rgba_equal_bytes=1440000 egui_gpu_compositor=unmeasured native_surface=unmeasured
+s6 viewport_cpu_submit rust_test_thread_alloc_calls=2385 rust_requested_bytes=2389416
+s6 after_viewport process_working_set_bytes=401506304 process_lifetime_peak_working_set_bytes=404393984 process_lifetime_peak_commit_bytes=510926848
+s6 final_hash=ac57d14b6fbfaecc
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 3.22s
+
