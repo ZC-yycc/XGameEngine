@@ -467,7 +467,7 @@ Windows MSVC 离线格式检查、全目标编译、严格 Clippy 和 xtask 通�
 
 现行结算口径分两层，历史切片里的「帧末」按各自语境理解：
 - **脚本批次末**：`ScriptRuntime::run_frame` 在本步宿主阶段内把本帧命令 plan/apply；默认调度把宿主阶段排在物理 / Rapier / UI 之后、动画 / 动画状态机 / 层级之前，所以脚本本帧写的 `Animator` / `morph` / 局部变换能被同一步的动画 tick 与层级系统读到，而物理相关写入与施力在下一步物理推进前消费。`morph` / `set_morph` 进命令队列，同帧读回叠加视图与未提交命令（`morph_api.rs`），实际世界写入在批次末；`time_scale` 是例外，不走命令队列，即使同帧命令计划无效也提交。
-- **宿主整帧末**：`ScriptedRunner::advance` 在固定步、根运动、粒子、音频之后调用 `apply_frame_end_requests`，顺序固定为「存档 → 读档 → 显式切场景」；读档先校验，切换或装载失败保持旧世界不动。没有专门的失败回滚注入测试，这是残余风险；`savegame` / `scene_switch` / `script_pose` 回归覆盖成功路径与坏槽名拒绝。相关代码：[运行时](crates/xgc-script/src/runtime.rs) · [宿主帧末](crates/xgc-host/src/save.rs) · [默认调度](crates/xgc-sim/src/schedule.rs)
+- **宿主整帧末**：`ScriptedRunner::advance` 在固定步、根运动、粒子、音频之后调用 `apply_frame_end_requests`，顺序固定为「存档 → 读档 → 显式切场景」；读档先校验，切换或装载失败保持旧世界不动。新增装载器错误注入回归，旧实现变异退出 101，正式实现 `scene_switch` 两项用例退出 0，验证旧场景路径、实体键、变换、脚本存活和场景代际保持不变。[M4 回滚证据](acceptance/m4-scene-failure/README.md) · `savegame` / `scene_switch` / `script_pose` 回归覆盖成功路径与坏槽名拒绝。相关代码：[运行时](crates/xgc-script/src/runtime.rs) · [宿主帧末](crates/xgc-host/src/save.rs) · [默认调度](crates/xgc-sim/src/schedule.rs)
 
 ### Lua 挂载状态
 

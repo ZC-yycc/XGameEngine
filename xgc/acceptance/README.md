@@ -7,6 +7,7 @@ M1 第 9 项独立执行 Agent 的干净回执与复跑工具见 [m1/README.md](
 M3 普通预制体结构 Apply 见 [m3-apply/README.md](m3-apply/README.md)，真实鼠标 Gizmo 拖动与落盘验收见 [m3-mouse/README.md](m3-mouse/README.md)；
 M6 独立真实项目与迁移/冻结/发布/回滚演练见 [m6-real/README.md](m6-real/README.md)，旧格式项目源见 [real-project/README.md](real-project/README.md)。
 三个独立迁移示例的整包与实窗复验见 [m6-samples/README.md](m6-samples/README.md)，S5 流式基准证据见 [s5/README.md](s5/README.md)。
+M4 场景装载失败回滚回归见 [m4-scene-failure/README.md](m4-scene-failure/README.md)。
 
 在 `xgc/` 下迁移当前 showcase，再用仓库参考运行门禁：
 

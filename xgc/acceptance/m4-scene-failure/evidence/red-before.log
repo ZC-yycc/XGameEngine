@@ -1,0 +1,31 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.26s
+     Running tests\scene_switch.rs (xgc\target\debug\deps\scene_switch-2d0069184e692f4d.exe)
+
+running 2 tests
+test failed_scene_load_keeps_previous_world_and_runtime_alive ... FAILED
+test reloading_the_current_scene_starts_fresh_voices_particles_and_handles ... ok
+
+failures:
+
+---- failed_scene_load_keeps_previous_world_and_runtime_alive stdout ----
+
+thread 'failed_scene_load_keeps_previous_world_and_runtime_alive' (21964) panicked at crates\xgc-host\tests\scene_switch.rs:184:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    failed_scene_load_keeps_previous_world_and_runtime_alive
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p xgc-host --test scene_switch`
+EXIT:101

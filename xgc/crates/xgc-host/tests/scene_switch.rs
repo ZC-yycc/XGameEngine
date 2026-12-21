@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use xgc_base::{scene_catalog::SceneCatalog, EntityId};
@@ -123,3 +125,73 @@ function on_destroy(ctx)
     load_scene_at(ctx, 0)
 end
 "#;
+
+#[test]
+fn failed_scene_load_keeps_previous_world_and_runtime_alive() {
+    let root = Assets(std::env::temp_dir().join(format!(
+        "xgc_scene_load_failure_{}_{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    fs::create_dir_all(&root.0).unwrap();
+    fs::write(
+        root.0.join("room.lua"),
+        r#"
+local frame = 0
+function update(ctx)
+    frame = frame + 1
+    if frame == 1 then
+        load_scene(ctx, 'Scenes/missing.ron')
+    else
+        assert(current_scene(ctx) == 'Scenes/room.ron')
+        assert(pos(ctx).x == 7)
+    end
+end
+"#,
+    )
+    .unwrap();
+
+    let mut world = World::new();
+    let key = world.spawn((
+        Transform {
+            position: [7.0, 0.0, 0.0],
+            ..Transform::default()
+        },
+        GlobalTransform::default(),
+        Script {
+            paths: vec!["room.lua".into()],
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
+    let catalog = SceneCatalog::from_world_paths(
+        "Scenes/room.ron",
+        ["Scenes/room.ron", "Scenes/missing.ron"],
+    );
+    catalog.validate().unwrap();
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let observed = requests.clone();
+    runner.set_scene_source(catalog, "Scenes/room.ron".into(), 100, move |file| {
+        observed.borrow_mut().push(file.scene.clone());
+        Err(format!("测试装载失败：{}", file.scene))
+    });
+
+    assert_eq!(runner.step().unwrap(), 0);
+    assert_eq!(&*requests.borrow(), &["Scenes/missing.ron"]);
+    assert_eq!(runner.scene_generation(), 0);
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/room.ron");
+    assert_eq!(runner.world().key(id), Some(key));
+    assert_eq!(
+        runner.world().get::<Transform>(key).unwrap().position,
+        [7.0, 0.0, 0.0]
+    );
+    assert_eq!(runner.script_count(), 1);
+
+    assert_eq!(runner.step().unwrap(), 1);
+    assert_eq!(runner.scene_generation(), 0);
+    assert_eq!(runner.world().key(id), Some(key));
+    assert_eq!(runner.script_count(), 1);
+}
