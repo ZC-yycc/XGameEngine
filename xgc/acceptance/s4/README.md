@@ -40,3 +40,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 ## 2026-12-22 Lua 序列迭代优化复测
 
 `batch:set_vec3` 对三组 Lua 数组改用 `sequence_values` 顺序读取，仍按成员数量逐项校验数字，缺项和非数字继续返回原错误。五轮 `host_step` p99 为 **2.525 / 2.432 / 2.271 / 2.340 / 2.374 ms**，中位 **2.374 ms**；`script_phase` p99 为 **2.397 / 2.296 / 2.278 / 2.497 / 2.296 ms**，中位 **2.296 ms**；首步加载中位 **29.154 ms**。五轮分配仍为 **87 次 / 1,575,168 B 每帧**，终态脚本哈希均为 `ddb35c3a8cba6fe5`。优化保持契约并有实测收益，脚本阶段 **0.5 ms** 子预算仍未通过。原始日志见 [`s4-batch-sequence-20261222.log`](evidence/s4-batch-sequence-20261222.log)，SHA-256 为 `04C4C597E3385EEB899B88BAC57C769214D681C9A0294E712891C008DBA4A63B`。
+
+## 2026-12-22 脚本与宿主定向回归
+
+在序列迭代优化后，按 `cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-script -p xgc-host --lib --tests -- --test-threads=1` 串行运行。xgc-host 与 xgc-script 的库测试和集成测试全部通过，输出中的真机基准保持 `ignored`，命令退出码为 0。原始输出见 [`s4-script-host-tests-20261222.log`](evidence/s4-script-host-tests-20261222.log)。

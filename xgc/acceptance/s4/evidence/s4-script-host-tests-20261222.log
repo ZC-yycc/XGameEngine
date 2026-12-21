@@ -1,0 +1,459 @@
+COMMAND: cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-script -p xgc-host --lib --tests -- --test-threads=1
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.35s
+     Running unittests src\lib.rs (xgc\target\debug\deps\xgc_host-7bdfd0c4185aa87e.exe)
+
+running 4 tests
+test native::tests::native_runs_after_lua_before_hierarchy_and_reattaches_in_order ... ok
+test native::tests::native_scene_restore_rejects_before_teardown_and_restarts_same_id_after_commit ... ok
+test native::tests::rejected_native_output_leaks_no_callback_state_pose_or_log ... ok
+test native::windows::tests::checks_open_file_bindings_and_all_components_before_loading_a_batch ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\audio.rs (xgc\target\debug\deps\audio-2dd4f8a2312afbc5.exe)
+
+running 2 tests
+test autoplay_follows_the_entity_and_stops_when_the_source_is_removed ... ok
+test lua_sound_commands_use_search_paths_and_mix_in_frame_order ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\character_api.rs (xgc\target\debug\deps\character_api-1fdb944ec74c1124.exe)
+
+running 1 test
+test lua_character_move_and_set_velocity_reach_the_fixed_step ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\crowd.rs (xgc\target\debug\deps\crowd-441eefd3703b7f32.exe)
+
+running 1 test
+test crowd_500x200 ... ignored, S3 Release 中档真机基线需要独占 CPU / GPU
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\input.rs (xgc\target\debug\deps\input-5b0cc7f7cc688e83.exe)
+
+running 2 tests
+test action_press_is_visible_for_one_step_while_axis_stays_held ... ok
+test headless_input_snapshot_reaches_legacy_key_and_mouse_api ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\parent_body_scripts.rs (xgc\target\debug\deps\parent_body_scripts-f1476386c3f46955.exe)
+
+running 1 test
+test lua_velocity_preserves_solver_poses_through_dynamic_parent_writeback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\particle_script.rs (xgc\target\debug\deps\particle_script-b93ddc5817577677.exe)
+
+running 1 test
+test script_particle_burst_reaches_host_particle_system_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\physics_api.rs (xgc\target\debug\deps\physics_api-013b418300145602.exe)
+
+running 2 tests
+test lua_physics_inputs_reach_rapier_and_layers_update ... ok
+test lua_raycast_reads_latest_rapier_state_and_respects_mask_and_self ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\physics_scripts.rs (xgc\target\debug\deps\physics_scripts-f22658d4d6c37b85.exe)
+
+running 2 tests
+test collision_hook_sets_solver_velocity_without_an_ecs_velocity_component ... ok
+test lua_sets_a_dynamic_body_velocity_once_then_gravity_continues ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\prefab_api.rs (xgc\target\debug\deps\prefab_api-17602f712be00f9b.exe)
+
+running 1 test
+test scripted_runner_spawn_prefab_lands_in_the_fixed_step_world ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\savegame.rs (xgc\target\debug\deps\savegame-67936d10b402e37e.exe)
+
+running 3 tests
+test load_game_switches_scene_first_and_replaces_variables ... ok
+test load_restores_dynamic_body_pose_and_velocity_without_extra_integration ... ok
+test script_roundtrip_restores_transform_and_variables ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\scene_idle.rs (xgc\target\debug\deps\scene_idle-5a4803915a6d55f4.exe)
+
+running 2 tests
+test scene_binding_adds_no_idle_step_allocations ... ok
+test scene_idle_step_latency ... ignored, 无场景请求实测，使用 Release 和单测试线程运行
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests\scene_switch.rs (xgc\target\debug\deps\scene_switch-2d0069184e692f4d.exe)
+
+running 2 tests
+test failed_scene_load_keeps_previous_world_and_runtime_alive ... ok
+test reloading_the_current_scene_starts_fresh_voices_particles_and_handles ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\script_batch.rs (xgc\target\debug\deps\script_batch-c47d01f928160183.exe)
+
+running 5 tests
+test batch_and_entity_callbacks_reload_as_one_group ... ok
+test batch_field_paths_read_the_current_callback_overlay ... ok
+test batch_initialization_cannot_keep_a_mounted_entity_binding ... ok
+test failed_batch_callback_leaves_all_its_queued_writes_uncommitted ... ok
+test returned_module_updates_both_mounts_once_per_fixed_step ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\script_city.rs (xgc\target\debug\deps\script_city-2d8cae010999f5a4.exe)
+
+running 2 tests
+test script_city_10k ... ignored, S4 真机基线，使用 Release 和单测试线程运行
+test script_city_batch_10k ... ignored, S4 真机批模块计量，使用 Release 和单测试线程运行
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\script_pose.rs (xgc\target\debug\deps\script_pose-363694104ee71372.exe)
+
+running 4 tests
+test mounted_camera_aims_from_its_latest_world_position ... ok
+test mounted_position_falls_back_when_the_parent_chain_cannot_be_inverted ... ok
+test mounted_positions_preserve_the_affine_parent_chain ... ok
+test mounted_rot_reads_local_yxz_and_staged_writes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\streaming.rs (xgc\target\debug\deps\streaming-7f8a951d26240f0a.exe)
+
+running 1 test
+test streaming ... ignored, S5 Release 基线需独占 GPU，2 GiB 档须显式选择
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\lib.rs (xgc\target\debug\deps\xgc_script-2d8388e7d062b2e5.exe)
+
+running 3 tests
+test batch::tests::different_root_fields_promote_and_keep_deterministic_keys ... ok
+test batch::tests::single_root_field_uses_member_order_without_map_nodes ... ok
+test lua_value::tests::map_and_enum_are_plain_lua_tables ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\anim_additive.rs (xgc\target\debug\deps\anim_additive-47f7387309cea96f.exe)
+
+running 1 test
+test set_anim_additive_weight_writes_the_animator_component ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\anim_event_hook.rs (xgc\target\debug\deps\anim_event_hook-bb1505b5d2cab2f1.exe)
+
+running 2 tests
+test animation_events_reach_the_script_hook ... ok
+test lua_reads_structured_events_and_writes_a_leaf_path ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\anim_layers.rs (xgc\target\debug\deps\anim_layers-e55b1e9ca3c51501.exe)
+
+running 3 tests
+test missing_layer_disabled_machine_and_non_finite_values_are_silent ... ok
+test named_setters_respect_dynamic_paths_in_call_order ... ok
+test script_writes_layer_weight_and_parameters ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\animation_api.rs (xgc\target\debug\deps\animation_api-43bcf33290de3a1b.exe)
+
+running 1 test
+test animation_control_api_clamps_values_and_keeps_legacy_noops ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\camera_api.rs (xgc\target\debug\deps\camera_api-2b666d9a1a041c50.exe)
+
+running 4 tests
+test camera_switch_selects_the_smallest_renderable_id_and_reads_pending_writes ... ok
+test failed_mount_restores_pending_camera_values_and_discards_its_commands ... ok
+test invalid_camera_targets_preserve_the_world ... ok
+test look_at_entity_reads_the_current_target_and_camera_parent_chains ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\character_api.rs (xgc\target\debug\deps\character_api-b982002acafa5edd.exe)
+
+running 5 tests
+test character_api_drives_velocity_and_jump ... ok
+test character_apis_require_kcc_ownership_and_ignore_non_finite_writes ... ok
+test extended_character_api_reads_defaults_and_queues_movement_writes ... ok
+test fixed_update_runs_once_per_step_with_a_context ... ok
+test state_survives_between_frames_and_axis_defaults_to_zero ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\collision_hook.rs (xgc\target\debug\deps\collision_hook-5dba975b2116631b.exe)
+
+running 1 test
+test collision_hooks_receive_the_other_entity_and_entity_name ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\destroy_hooks.rs (xgc\target\debug\deps\destroy_hooks-5d662ffff6bad01d.exe)
+
+running 2 tests
+test duplicate_destroy_notifies_once_and_skips_the_targets_hooks ... ok
+test residual_hooks_are_skipped_and_chain_fires_once_in_order ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\entity_api.rs (xgc\target\debug\deps\entity_api-c34fbb3cacb39011.exe)
+
+running 4 tests
+test destroy_removes_the_subtree_and_pending_spawns_in_the_same_frame ... ok
+test entity_api_spawns_queries_and_updates_entities ... ok
+test self_transform_api_converts_world_and_local_like_the_old_context ... ok
+test set_parent_preserves_world_transform_and_rejects_cycles ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\entity_ids.rs (xgc\target\debug\deps\entity_ids-32fae3e28fb84071.exe)
+
+running 3 tests
+test caller_supplied_views_keep_first_match_in_input_order ... ok
+test direct_lua_spawn_reports_exhaustion_without_changing_the_world ... ok
+test ui_spawn_returns_zero_after_the_last_assignable_id ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\input_api.rs (xgc\target\debug\deps\input_api-e5d149b1b65fb5ac.exe)
+
+running 4 tests
+test gamepad_axes_are_sanitized_and_finished_touches_still_queryable ... ok
+test input_api_without_a_host_reports_released_keys_and_buttons ... ok
+test raw_input_snapshot_supplies_gamepad_and_touch_queries ... ok
+test raw_input_snapshot_supplies_keys_edges_and_pointer ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\legacy_logging.rs (xgc\target\debug\deps\legacy_logging-a9d35d670b03cb9d.exe)
+
+running 3 tests
+test legacy_warn_and_error_log_without_raising ... ok
+test standard_error_still_raises_after_the_legacy_wrapper ... ok
+test standard_warn_control_and_messages_are_preserved ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\legacy_look_at.rs (xgc\target\debug\deps\legacy_look_at-01ecf7db5c86a01c.exe)
+
+running 2 tests
+test legacy_look_at_aims_forward_without_roll ... ok
+test look_at_reads_the_position_written_earlier_in_the_hook ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\material_api.rs (xgc\target\debug\deps\material_api-5765d569f0ac5ebd.exe)
+
+running 2 tests
+test material_api_clear_keeps_asset_and_explicit_empty_asset_removes_component ... ok
+test material_api_preserves_asset_and_override_controls ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\math_api.rs (xgc\target\debug\deps\math_api-0adec1dd31545aba.exe)
+
+running 2 tests
+test invalid_clamp_bounds_report_a_lua_error_without_breaking_the_host ... ok
+test mounted_math_uses_the_public_vector_and_scalar_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\morph_api.rs (xgc\target\debug\deps\morph_api-7885fb9ee24eba59.exe)
+
+running 1 test
+test morph_api_roundtrips_weights_and_same_frame_commands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\mounts.rs (xgc\target\debug\deps\mounts-ee1910dd67f4ccc1.exe)
+
+running 14 tests
+test changed_mounts_retry_together_and_keep_untouched_module_locals ... ok
+test destroy_uses_the_removed_entity_context_and_commits_commands ... ok
+test failed_mount_does_not_overwrite_the_other_mounts_commands ... ok
+test failed_reload_keeps_the_live_module_and_its_state ... ok
+test mounts_dispatch_in_order_with_shared_pending_writes ... ok
+test reload_replaces_all_mounts_together_without_publishing_initializer_effects ... ok
+test reorder_keeps_vm_states_by_path_and_occurrence ... ok
+test replacing_a_path_retires_the_old_vm_and_starts_the_new_one ... ok
+test scene_switch::scene_api_is_available_without_a_catalog ... ok
+test scene_switch::scene_order_uses_legacy_path_identity_and_requests_keep_raw_paths ... ok
+test scene_switch::scene_requests_roll_back_on_failed_mount_and_all_reload_preflights ... ok
+test scene_switch::scene_unload_runs_in_order_with_old_snapshot_and_discards_old_work ... ok
+test state_keys_are_removed_or_cleared_only_for_the_current_entity_and_mount ... ok
+test successful_reload_removes_old_hooks_and_keeps_persistent_state ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests\native_pose.rs (xgc\target\debug\deps\native_pose-4625f16b093417c1.exe)
+
+running 4 tests
+test cycles_and_incomplete_chains_use_the_same_fallbacks ... ok
+test inverse_checks_the_full_chain_determinant ... ok
+test live_and_staged_points_match_a_full_affine_oracle ... ok
+test local_yxz_matches_ordered_axis_matrices ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\particle_api.rs (xgc\target\debug\deps\particle_api-53b13c4f98cedf07.exe)
+
+running 1 test
+test particle_api_keeps_missing_component_noops_and_accumulates_bursts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\physics_api.rs (xgc\target\debug\deps\physics_api-d5244ad54be9f774.exe)
+
+running 3 tests
+test physics_api_raycast_tables_and_queries_are_forwarded ... ok
+test physics_api_stages_gravity_forces_and_layer_commands ... ok
+test physics_api_without_provider_returns_miss_sentinel ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\prefab_api.rs (xgc\target\debug\deps\prefab_api-414df0c1182cc303.exe)
+
+running 2 tests
+test prefab_api_spawns_same_frame_and_commits_world_entities ... ok
+test prefab_api_without_loader_returns_nil_without_touching_cursor ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\s4_floor.rs (xgc\target\debug\deps\s4_floor-7d279396f8de3b69.exe)
+
+running 2 tests
+test s4_floor ... ignored, S4 下界诊断，Release 串行运行
+test s4_plan_apply_breakdown ... ignored, S4 事务层拆解诊断，Release 串行运行
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\sandbox.rs (xgc\target\debug\deps\sandbox-c049d6be3f6be6ea.exe)
+
+running 5 tests
+test base_library_limits_dynamic_loading_to_text_without_file_access ... ok
+test coroutine_resume_and_protected_calls_share_the_same_budget ... ok
+test coroutine_work_counts_toward_the_call_budget ... ok
+test project_vm_installs_memory_limit_and_recovers_after_rejection ... ok
+test runtime_limits_each_hook_and_reuses_the_vm_after_a_failure ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\save_api.rs (xgc\target\debug\deps\save_api-d9b7e740f16d5176.exe)
+
+running 5 tests
+test destroy_clears_entity_vars_and_scene_switch_keeps_global_vars ... ok
+test failed_top_level_initialization_rolls_back_save_vars_and_requests ... ok
+test injected_source_queries_slots_and_requests_last_one_wins ... ok
+test save_api_without_injected_source_rejects_queries_and_variables ... ok
+test save_variables_convert_scalars_reject_other_lua_values_and_persist ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\script.rs (xgc\target\debug\deps\script-7cafeb0bc057eaa6.exe)
+
+running 21 tests
+test animation_parameter_writes_accumulate_and_skip_missing_components ... ok
+test evaluates_arithmetic_and_functions ... ok
+test generic_field_api_reads_vectors_and_names ... ok
+test instruction_budget_stops_infinite_loop ... ok
+test legacy_entity_lookup_and_set_pos ... ok
+test legacy_input_action_sets_velocity ... ok
+test legacy_ui_api_writes_element_fields ... ok
+test legacy_ui_color_arguments_are_srgb ... ok
+test legacy_update_rotates_with_delta ... ok
+test lifecycle_hooks_run_once_and_update ... ok
+test memory_limit_rejects_large_allocation ... ok
+test runtime_adds_and_removes_components_via_commands ... ok
+test runtime_destroys_scripts_when_entity_is_removed ... ok
+test runtime_drives_script_entities_and_reloads ... ok
+test sandbox_does_not_expose_io_or_os ... ok
+test scripts_can_be_loaded_and_reloaded ... ok
+test scripts_can_spawn_and_despawn_entities ... ok
+test syntax_errors_are_reported ... ok
+test unknown_component_is_reported ... ok
+test world_api_reads_and_writes_transform ... ok
+test world_api_rejects_missing_entity ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\time_api.rs (xgc\target\debug\deps\time_api-5df06ffba46a3494.exe)
+
+running 3 tests
+test time_scale_ignores_non_finite_and_clamps ... ok
+test time_scale_round_trip_and_next_frame_scaling ... ok
+test zero_time_scale_pauses_clock_and_fixed_update_but_keeps_update_running ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\ui_focus.rs (xgc\target\debug\deps\ui_focus-4a8760c8691270a1.exe)
+
+running 4 tests
+test ui_clear_focus_clears_every_element ... ok
+test ui_set_focus_ignores_non_buttons_hidden_and_disabled_elements ... ok
+test ui_set_focus_survives_into_the_next_frame_view ... ok
+test ui_set_focus_switches_the_focus_and_reads_back_in_the_same_frame ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\ui_image.rs (xgc\target\debug\deps\ui_image-1ae2f559946a9c80.exe)
+
+running 3 tests
+test ui_image_setters_ignore_entities_without_a_ui_element ... ok
+test ui_image_setters_write_the_component_fields ... ok
+test ui_set_fill_clamps_to_the_unit_range ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\ui_layout.rs (xgc\target\debug\deps\ui_layout-d83165c72e5da07d.exe)
+
+running 4 tests
+test getters_see_same_frame_writes_and_absent_elements_are_no_ops ... ok
+test same_frame_size_and_position_compose_in_either_order ... ok
+test text_style_and_state_setters_match_old_semantics ... ok
+test ui_set_size_keeps_the_top_left_corner ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\ui_spawn.rs (xgc\target\debug\deps\ui_spawn-6698a7ffd1080c1f.exe)
+
+running 5 tests
+test a_spawned_button_can_take_focus_on_the_same_frame ... ok
+test spawned_elements_are_visible_to_setters_and_getters_in_the_same_frame ... ok
+test spawned_entities_enter_the_next_frame_snapshot ... ok
+test spawned_entity_ids_are_distinct_and_reproducible ... ok
+test ui_spawn_creates_the_six_components_like_the_old_engine ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests\view_allocations.rs (xgc\target\debug\deps\view_allocations-c3f4c7a4ce721895.exe)
+
+running 2 tests
+test refreshed_rows_clear_removed_components_and_use_the_reserved_cursor ... ok
+test script_reads_live_pose_and_name_with_bounded_frame_allocations ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.08s
+
+EXIT:0
