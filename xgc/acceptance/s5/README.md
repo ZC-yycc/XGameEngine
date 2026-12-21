@@ -36,12 +36,19 @@ draws、camera_x 和 RGBA8 画面探针一致，终态世界与整帧 RGBA8 哈�
 [正式复验回执](verify-final.log)
 
 ```powershell
-python xgc/acceptance/s5/verify.py --summaries xgc/acceptance/s5/rounds-final
+python -X utf8 xgc/acceptance/s5/verify.py --summaries xgc/acceptance/s5/rounds-final
+python -X utf8 xgc/acceptance/s5/verify-gpu.py <无头运行目录>
+python -X utf8 xgc/acceptance/s5/verify-gpu.py <窗口运行目录> --window
 ```
 
-S5 的 CPU 卡顿和进程内存出口达到既定预算。GPU 时间戳、窗口合成及实际 present 卡顿
-仍需相应验收。各轮主机、GPU 采样和未压缩帧表保存在验收机
-`tmp/xgc-m5-s5/results/final-20261221/`。
+S5 的 CPU 卡顿和进程内存出口达到既定预算。2026-12-21 在同一 RTX 2060 / Vulkan
+验收机用最终 Release 测了 3,600 步的 GPU pass 和真实窗口 present。无头 pass 总和
+p99 = 0.094208 ms，窗口 pass 总和 p99 = 2.652768 ms，均低于 11 ms GPU 预算。窗口
+客户区为 1280×720，3,600 帧全部成功取帧和 `present()`，`present_ns` p99 = 0.1939 ms，
+帧尾间隔 p99 = 20.5239 ms，固定 60 Hz 下的 FIFO 等待单独记录。无头 / 窗口峰值工作集
+分别为 804,302,848 B / 855,904,256 B，画面和终态哈希保持不变。清屏 pass 也纳入时间戳，
+离开所有 LOD 分区的帧不会漏记 GPU 工作。[机读证据](gpu-final-20261221.json)，
+复跑器为 `verify-gpu.py`。
 
 ## 2026-12-18 预取稳定化原始样本
 

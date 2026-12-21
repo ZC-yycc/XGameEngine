@@ -312,8 +312,9 @@ impl GpuContext {
                 label: Some("xgc-clear-scene"),
             });
         {
+            let label = "xgc-clear-scene-pass";
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("xgc-clear-scene-pass"),
+                label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view,
                     resolve_target: None,
@@ -323,7 +324,7 @@ impl GpuContext {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.pass_timestamps(label),
                 occlusion_query_set: None,
             });
         }

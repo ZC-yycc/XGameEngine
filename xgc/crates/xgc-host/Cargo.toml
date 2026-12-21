@@ -25,3 +25,10 @@ xgc-world = { path = "../xgc-world" }
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8.9"
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }
+
+# S5 通过真实窗口的交换链测量合成和 present，运行时宿主不引入窗口依赖。
+[target.'cfg(windows)'.dev-dependencies]
+egui = { version = "0.30", default-features = false }
+egui-wgpu = "0.30"
+pollster = "0.4"
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }

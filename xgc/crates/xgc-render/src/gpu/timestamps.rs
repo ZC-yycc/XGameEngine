@@ -5,6 +5,9 @@ use std::time::Duration;
 
 use super::{GpuContext, GpuError};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, Debug)]
 pub struct GpuPassTiming {
     pub label: &'static str,
@@ -25,7 +28,7 @@ struct Records {
 }
 
 impl GpuContext {
-    /// 采集已接线的生产 pass。目前覆盖 S1 的方向/点光阴影、实例化、MSAA resolve 和色调映射。
+    /// 采集已接线的生产 pass，含阴影、实例化、空场景清屏、MSAA resolve 和色调映射。
     pub fn begin_pass_timings(&mut self, max_passes: u32) -> Result<(), GpuError> {
         if !self
             .device()
@@ -57,7 +60,8 @@ impl GpuContext {
         Ok(())
     }
 
-    pub(crate) fn pass_timestamps(
+    /// 将宿主合成 pass 纳入同一设备时钟。仅在实际开始录制 pass 时领取槽位。
+    pub fn pass_timestamps(
         &self,
         label: &'static str,
     ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {

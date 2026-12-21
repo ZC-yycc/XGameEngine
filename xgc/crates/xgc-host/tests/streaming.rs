@@ -2,6 +2,7 @@
 //!
 //! `XGC_S5_PROFILE=prepare-2gib` 单独生成大档资产，无需初始化 GPU；
 //! `XGC_S5_PROFILE=2gib` 在新进程测 3,600 固定步，避免把生成计入进程峰值。
+//! `XGC_S5_GPU_TIMESTAMPS=1` 记录逐 pass 设备时间戳，`XGC_S5_WINDOW=1` 另开实窗并包含时间戳。
 //! 可用 `XGC_S5_SESSION` 将两个进程隔离在 `tmp/xgc-s5` 下同一个已创建的会话目录。
 //! 两档均使用实际脚本步进、视距选择、GLB 导入、纹理上传和 Renderer 提交。
 //! 2 GiB 资产不可能全量常驻：模型缓存按 512 MiB 预算（最近使用保留、其余淘汰）约束，
@@ -17,11 +18,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use xgc_asset::AssetPaths;
 use xgc_host::{asset_paths, ScriptedRunner};
-use xgc_render::{GpuContext, Renderer, ResourceDesc, ResourceUsage};
+use xgc_render::{Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{GlobalTransform, WorldData};
 
+#[cfg(windows)]
+#[path = "streaming/display.rs"]
+mod display;
 #[path = "streaming/fixture.rs"]
 mod fixture;
+#[path = "streaming/timings.rs"]
+mod timings;
 
 use fixture::{
     restore, scene, verify_assets, write_assets, CAMERA_Z, FULL, FULL_RGBA8_BYTES, SMOKE,
@@ -305,7 +311,7 @@ fn streaming() {
         assert_eq!(profile.steps, 3_600);
     }
     let (data, camera) = scene(profile);
-    let context = GpuContext::headless().expect("S5 需要可用的 wgpu 适配器");
+    let (mut capture, mut context) = timings::Capture::new(&run, profile.steps);
     let adapter = context.adapter_info();
     assert!(
         matches!(
@@ -314,13 +320,17 @@ fn streaming() {
         ),
         "S5 需要硬件 GPU：{adapter:?}"
     );
+    let mut usage = vec![ResourceUsage::ColorAttachment];
+    if capture.windowed() {
+        usage.push(ResourceUsage::Sampled);
+    }
     let target = context
         .create_resource(&ResourceDesc::texture2d(
             "xgc-s5-viewport",
             "rgba8unorm-srgb",
             WIDTH,
             HEIGHT,
-            vec![ResourceUsage::ColorAttachment],
+            usage,
         ))
         .unwrap();
     let texture = target.as_texture().unwrap();
@@ -352,6 +362,7 @@ fn streaming() {
     let mut journal_time = Duration::ZERO;
     let traversal = Instant::now();
     for step in 0..profile.steps {
+        let start = capture.start(&mut context, step);
         ALLOCATIONS.set(Some((0, 0)));
         let begin = Instant::now();
         let frame = runner
@@ -364,6 +375,7 @@ fn streaming() {
             .unwrap_or_else(|err| panic!("第 {step} 步渲染失败：{err}"));
         let submitted = Instant::now();
         let (allocation_calls, allocation_bytes) = ALLOCATIONS.take().unwrap();
+        capture.present(&context, &target, start);
         // 现有公开 API 的最小回读等待队列完成，同时承担 1 像素复制、映射与机器调度开销。
         let pixel: [u8; 4] = context
             .read_texture_rgba8(texture, 1, 1)
@@ -464,10 +476,13 @@ fn streaming() {
             );
         }
         samples.push(sample);
+        capture.checkpoint(&mut context, &samples, steps_done == profile.steps);
     }
     let traversal_wall = traversal.elapsed();
     assert_eq!(samples.len(), profile.steps as usize);
     let peak_ram = peak_working_set();
+    capture.report(&run, &samples);
+    drop(capture);
     // 2 GiB 预算的硬门禁：旧"全量常驻"实现峰值约 2.45 GB，超线 0.55 GB；有界缓存后须留余量。
     assert!(
         peak_ram.is_none_or(|peak| peak <= PEAK_RAM_GATE_BYTES),
@@ -528,5 +543,5 @@ fn streaming() {
         centers.len(), profile.steps - 1, traversal_wall.as_secs_f64() * 1_000.0,
         journal_time.as_secs_f64() * 1_000.0, samples_path.display(),
     );
-    println!("S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。帧计时结束后缓冲逐帧日志，首步、首次绘制、末步及每 {CHECKPOINT_STEPS} 步写入操作系统缓存，遍历墙钟包含日志检查开销。GPU 帧与逐 pass 时间戳、VRAM、窗口合成与 present 卡顿待测。资产读取同步；CPU / GPU 缓存按 512 MiB 预算有界驻留（最近使用分区），淘汰、近邻预取与预取线程的 GPU 上传不改变画面、draws、颜色与回放哈希。");
+    println!("S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至场景提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。启用窗口时帧尾在 present 返回后取样，探针放在其后。GPU 时间戳按批次回读，独立于 CPU 帧分位。");
 }

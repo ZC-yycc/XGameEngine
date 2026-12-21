@@ -1,0 +1,52 @@
+{
+  "source": "23f8a7f plus S5 GPU timestamp/window measurement",
+  "build": "MSVC release, --locked --offline, CARGO_INCREMENTAL=0, RUST_TEST_THREADS=1",
+  "adapter": {
+    "name": "NVIDIA GeForce RTX 2060",
+    "backend": "Vulkan",
+    "vendor": "NVIDIA",
+    "driver": "610.88",
+    "viewport": "1280x720",
+    "msaa": 1
+  },
+  "fixture": {
+    "disk_bytes": 2148041728,
+    "rgba8_bytes": 2147483648,
+    "steps": 3600,
+    "final_world_hash": "10a0d1abf5619588",
+    "final_rgba8_hash": "b4f069535f7d1645"
+  },
+  "headless": {
+    "steps": 3600,
+    "passes_per_frame": 2,
+    "gpu_pass_sum_p50_ms": 0.06768,
+    "gpu_pass_sum_p95_ms": 0.088128,
+    "gpu_pass_sum_p99_ms": 0.094208,
+    "gpu_span_p99_ms": 0.372608,
+    "gpu_pass_budget_ms": 11.0,
+    "frames_sha256": "0dd4a0e9ccc8ee55302cb7c93940926a42e5c1071b89c2844fd7074e80ae02ca",
+    "gpu_tsv_sha256": "af973bfc18245ba5d30c8076754c91b416f877383aaaa873cb4dd6aafd629a9d",
+    "peak_working_set_bytes": 804302848,
+    "test_log_sha256": "10cba2844540855d4eb3fb931d518ab941e14424e4f73f26400854e8bc3b8ef0"
+  },
+  "window": {
+    "steps": 3600,
+    "passes_per_frame": 3,
+    "gpu_pass_sum_p50_ms": 0.625664,
+    "gpu_pass_sum_p95_ms": 1.337152,
+    "gpu_pass_sum_p99_ms": 2.652768,
+    "gpu_span_p99_ms": 16.596096,
+    "gpu_pass_budget_ms": 11.0,
+    "present_frames": 3600,
+    "present_p99_ms": 0.1939,
+    "present_gap_p99_ms": 20.5239,
+    "start_to_present_p99_ms": 2.4404,
+    "frames_sha256": "8a8f3571ea20af8575fe2336498cdebcccea7f30ca5f16bca85be19ccb674333",
+    "gpu_tsv_sha256": "1e188eefd774b5265152f62342065c5a94506275841a83763f8a85db3633d12c",
+    "present_tsv_sha256": "4db923ebdb980834c575542086740f01ea70a16f0897bd585e42c11c69329688",
+    "peak_working_set_bytes": 855904256,
+    "elapsed_seconds": 60.262766,
+    "test_log_sha256": "d44c6e68a0ec878e9e033e2126e9a4085e0a791a55b791980e6ff279d7d6226c"
+  },
+  "command": "python -X utf8 xgc/acceptance/s5/verify-gpu.py <run> [--window]"
+}
