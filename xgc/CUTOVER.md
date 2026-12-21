@@ -1418,6 +1418,12 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | M5 | S3、S4 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 宿主与渲染入口子项已达，GPU、显存和冷加载仍开放。S4 固定步子项已达，脚本预算仍开放。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
+### 2026-12-21 继续审计结论
+
+- M3 的变体结构覆盖和嵌套实例不是缺少一条普通回归。变体落盘模型只有 `base + overrides`，`variant::definition()` 通过字段集合反证拒绝实体或组件增删。嵌套资产则由 `asset_parents()` 遇到 `PrefabInstance` 直接拒绝。放宽任一拒绝会改变继承、来源 ID 和磁盘契约，必须先设计一次性新格式与实例语义，当前仍保持开放。
+- M4/M5 的 S4 脚本阶段 p99 仍为 3.151 ms，S1 200k GPU p99 仍为 14.450368 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
+- M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
+
 ### 本轮门禁与交付
 
 当前源码 `cargo check --locked --offline --workspace --all-targets`、CI 同口径非增量的严格 Clippy、fmt 均退出 0。`xtask check` 通过 17 个 crate 依赖检查、31 类 schema 两次导出逐字节一致（81,617 B）。文档门禁 0 错误 / 0 警告，反兼容门禁仍为 471 命中且基线未提高。本机初次 player 构建和增量 Clippy 发生缓存链接失败与编译器访问冲突，清理范围仅限受影响的 wgpu 构建产物并采用 `CARGO_INCREMENTAL=0` 后复跑通过。MSVC 中文链接器的常规输出仍被 Rust 报告为 `linker_messages` 提示（不受 `-D warnings` 控制），本轮代码无 Clippy lint。
