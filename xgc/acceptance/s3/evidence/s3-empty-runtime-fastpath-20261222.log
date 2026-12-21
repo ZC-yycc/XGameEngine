@@ -1,0 +1,43 @@
+S3 empty-runtime fast path formal receipt
+date=2026-12-22
+command=cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-host --release --test crowd crowd_500x200 -- --ignored --exact --nocapture --test-threads=1
+fixture=500 characters x 200 joints, 2000 animation instances, 1920x1080, MSAA 1x, Release, single test thread
+optimization=ScriptRuntime::run_frame skips ScriptView and mount scanning only when entries empty and World has zero Script components, while advancing time and clearing input edges
+budget=fixed-step-to-submit p99 <= 6.7 ms
+rounds=5
+ROUND 1
+S3 cpu_host_step samples=120 p50_ms=0.057 p95_ms=0.063 p99_ms=0.070 min_ms=0.038 max_ms=0.070
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.386 p95_ms=5.699 p99_ms=5.759 min_ms=5.177 max_ms=5.891
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.445 p95_ms=5.753 p99_ms=5.819 min_ms=5.232 max_ms=5.961
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=19.835 p95_ms=20.262 p99_ms=20.526 min_ms=19.656 max_ms=20.769
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.51s
+ROUND 2
+S3 cpu_host_step samples=120 p50_ms=0.056 p95_ms=0.065 p99_ms=0.074 min_ms=0.038 max_ms=0.076
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.391 p95_ms=5.884 p99_ms=5.952 min_ms=5.236 max_ms=6.318
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.447 p95_ms=5.933 p99_ms=6.013 min_ms=5.292 max_ms=6.393
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=19.897 p95_ms=20.187 p99_ms=20.474 min_ms=19.509 max_ms=20.899
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.22s
+ROUND 3
+S3 cpu_host_step samples=120 p50_ms=0.056 p95_ms=0.064 p99_ms=0.068 min_ms=0.035 max_ms=0.069
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.395 p95_ms=5.748 p99_ms=5.986 min_ms=5.249 max_ms=6.026
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.451 p95_ms=5.809 p99_ms=6.052 min_ms=5.305 max_ms=6.087
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=19.749 p95_ms=20.115 p99_ms=20.334 min_ms=19.524 max_ms=20.521
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.27s
+ROUND 4
+S3 cpu_host_step samples=120 p50_ms=0.058 p95_ms=0.064 p99_ms=0.071 min_ms=0.038 max_ms=0.102
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.323 p95_ms=5.497 p99_ms=5.690 min_ms=5.216 max_ms=5.709
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.380 p95_ms=5.560 p99_ms=5.729 min_ms=5.273 max_ms=5.775
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=19.711 p95_ms=20.039 p99_ms=20.294 min_ms=19.559 max_ms=20.424
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.18s
+ROUND 5
+S3 cpu_host_step samples=120 p50_ms=0.056 p95_ms=0.060 p99_ms=0.064 min_ms=0.037 max_ms=0.078
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.361 p95_ms=5.481 p99_ms=5.692 min_ms=5.252 max_ms=6.174
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.418 p95_ms=5.540 p99_ms=5.755 min_ms=5.308 max_ms=6.211
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=19.574 p95_ms=19.868 p99_ms=20.242 min_ms=19.427 max_ms=20.573
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.18s
+receipt_sha256=2C0A557188EA2FC426E2449A921AD11EDAEDE31175DCBD27F84E98D2433F95E2

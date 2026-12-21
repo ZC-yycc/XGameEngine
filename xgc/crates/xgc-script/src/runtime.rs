@@ -220,6 +220,17 @@ impl ScriptRuntime {
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
         self.frame_error = None;
+        // 没有任何 Script 组件时，帧宿主仍需推进脚本时钟和清理输入边沿，
+        // 但不需要为每个实体重建 ScriptView、扫描挂载或整理批次。这个快路径
+        // 保留 time_scale 语义，等项目之后挂载脚本时下一帧仍走完整初始化流程。
+        if self.entries.is_empty() && world.count::<Script>() == 0 {
+            if let Some(scale) = self.view.borrow_mut().take_time_scale() {
+                self.time_scale = scale;
+            }
+            self.time += dt * self.time_scale;
+            self.discard_action_edges();
+            return;
+        }
         // 本帧统一使用帧首倍率：帧内 `set_time_scale` 只更新下一帧倍率，与旧端
         // 「写入当帧可读、下一帧 tick 才生效」一致。倍率为 0 时旧端不再消费固定步，
         // 这里保留 `update` 但跳过 `fixed_update` 派发。
@@ -740,4 +751,28 @@ fn mount_error(path: &str, entity: EntityId, err: String) -> String {
 fn note_error(frame_error: &mut Option<String>, err: String) {
     eprintln!("script: {err}");
     frame_error.get_or_insert(err);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_world_fast_path_preserves_clock_and_clears_edges() {
+        let mut runtime = ScriptRuntime::new("empty-runtime-fast-path");
+        let mut world = World::new();
+        runtime.set_action("Jump", true);
+        runtime.view.borrow_mut().stage_time_scale(0.5);
+
+        runtime.run_frame(&mut world, 0.2);
+
+        assert!((runtime.time() - 0.1).abs() < 1e-6);
+        let action = runtime.view.borrow().actions.get("Jump").copied().unwrap();
+        assert!(action.down);
+        assert!(!action.pressed);
+        assert!(!action.released);
+
+        runtime.run_frame(&mut world, 0.2);
+        assert!((runtime.time() - 0.2).abs() < 1e-6);
+    }
 }
