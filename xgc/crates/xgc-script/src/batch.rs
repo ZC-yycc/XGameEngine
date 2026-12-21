@@ -265,33 +265,71 @@ impl BatchModule {
                                         name
                                     )));
                                 }
+                                // Lua 的 sequence_values 每个元素都会创建一次栈保护。批
+                                // 基准的三个数组都是紧凑序列时，for_each_value 可以把锁和
+                                // 栈保护提升到整段，避免在 3 万个元素上重复进入 C API。
+                                // raw_len 不足或超出成员数时保留旧的逐项读取语义，尤其是
+                                // 额外元素仍然被忽略，缺项和非数字仍报告原错误。
+                                let fast_sequence = xs.raw_len() == members.len()
+                                    && ys.raw_len() == members.len()
+                                    && zs.raw_len() == members.len();
+                                let xs_table = xs.clone();
+                                let ys_table = ys.clone();
+                                let zs_table = zs.clone();
                                 let mut xs = xs.sequence_values::<f64>();
                                 let mut ys = ys.sequence_values::<f64>();
                                 let mut zs = zs.sequence_values::<f64>();
                                 let mut writes = writes.borrow_mut();
-                                for row in 0..members.len() {
-                                    let value = [
-                                        xs.next()
-                                            .transpose()
-                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
-                                            .ok_or_else(|| {
-                                                runtime_error("批 vec3 数组必须只含数字")
-                                            })?,
-                                        ys.next()
-                                            .transpose()
-                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
-                                            .ok_or_else(|| {
-                                                runtime_error("批 vec3 数组必须只含数字")
-                                            })?,
-                                        zs.next()
-                                            .transpose()
-                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
-                                            .ok_or_else(|| {
-                                                runtime_error("批 vec3 数组必须只含数字")
-                                            })?,
-                                    ];
-                                    let entity = members[row];
-                                    writes.insert_vec3(row, entity, &field, value, members);
+                                if fast_sequence {
+                                    let mut read_axis = |table: &Table, axis: usize| {
+                                        let mut row = 0;
+                                        table
+                                            .for_each_value(|value: f64| {
+                                                writes.fast_vec3_values[row][axis] = value;
+                                                row += 1;
+                                                Ok(())
+                                            })
+                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))
+                                    };
+                                    read_axis(&xs_table, 0)?;
+                                    read_axis(&ys_table, 1)?;
+                                    read_axis(&zs_table, 2)?;
+                                    for row in 0..members.len() {
+                                        let entity = members[row];
+                                        let value = writes.fast_vec3_values[row];
+                                        writes.insert_vec3(row, entity, &field, value, members);
+                                    }
+                                } else {
+                                    for row in 0..members.len() {
+                                        let value = [
+                                            xs.next()
+                                                .transpose()
+                                                .map_err(|_| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?
+                                                .ok_or_else(|| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?,
+                                            ys.next()
+                                                .transpose()
+                                                .map_err(|_| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?
+                                                .ok_or_else(|| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?,
+                                            zs.next()
+                                                .transpose()
+                                                .map_err(|_| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?
+                                                .ok_or_else(|| {
+                                                    runtime_error("批 vec3 数组必须只含数字")
+                                                })?,
+                                        ];
+                                        let entity = members[row];
+                                        writes.insert_vec3(row, entity, &field, value, members);
+                                    }
                                 }
                                 Ok(())
                             },

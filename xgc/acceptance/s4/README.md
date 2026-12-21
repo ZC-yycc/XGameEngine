@@ -44,3 +44,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 ## 2026-12-22 脚本与宿主定向回归
 
 在序列迭代优化后，按 `cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-script -p xgc-host --lib --tests -- --test-threads=1` 串行运行。xgc-host 与 xgc-script 的库测试和集成测试全部通过，输出中的真机基准保持 `ignored`，命令退出码为 0。原始输出见 [`s4-script-host-tests-20261222.log`](evidence/s4-script-host-tests-20261222.log)。
+
+## 2026-12-22 整段 Lua 数组迭代五轮
+
+在同一夹具与五轮口径下，紧凑数组改用 mlua 的 `Table::for_each_value`，把 Lua 锁与栈保护提升到整段读取。数组长度不等于成员数时仍回到 `sequence_values`，保留额外元素忽略、缺项和非数字错误语义。五轮 `host_step` p99 为 **2.197 / 3.239 / 3.622 / 2.112 / 2.110 ms**，中位 **2.197 ms**；`script_phase` p99 为 **3.059 / 2.309 / 2.203 / 1.986 / 2.072 ms**，中位 **2.203 ms**；首步加载中位 **29.145 ms**。五轮分配均为 **87 次 / 1,575,168 B 每帧**，终态脚本哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，脚本阶段 **0.5 ms** 子预算仍未通过。原始输出见 [`s4-batch-for-each-20261222.log`](evidence/s4-batch-for-each-20261222.log)，原始正文 SHA-256 为 `0947B594CB831AB5ABD7FFFD4DB5E9D761D30F652CEA9A9E8DCA704A2CFC46AB`。

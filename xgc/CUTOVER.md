@@ -1427,6 +1427,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，S4 门槛继续开放。
 - 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算继续开放。[S4 五轮复测](acceptance/s4/README.md)
 - 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。优化有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
+- 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md)
 
 #### 结构性预制体门槛的下一次实现边界
 
