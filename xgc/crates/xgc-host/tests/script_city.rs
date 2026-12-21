@@ -40,10 +40,14 @@ local field = "core.transform.position"
 function M.update(batch)
     updates = updates + 1
     local offset = updates * 2
+    local xs, ys, zs = {}, {}, {}
     for i = 1, batch:len() do
         local id = i - 1
-        batch:entity(i):set(field, {x = id, y = updates, z = id % 17 + offset})
+        xs[i] = id
+        ys[i] = updates
+        zs[i] = id % 17 + offset
     end
+    batch:set_vec3(field, xs, ys, zs)
 end
 
 return M

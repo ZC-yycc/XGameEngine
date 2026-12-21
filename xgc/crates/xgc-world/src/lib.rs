@@ -332,6 +332,8 @@ pub struct World {
     /// 层级输入（实体行集合、key、Parent）变更计数。类型化可变访问不推进 revision，
     /// 但会改写 Parent；层级系统据此在稳态跳过整表拓扑读取。
     hierarchy_epoch: u64,
+    /// Script 组件集合或挂载路径的变更计数。批脚本稳态用它跳过每帧的挂载扫描。
+    script_epoch: u64,
     /// 局部 Transform 可能被改写的实体 key（`get_mut` / 反射写入逐个登记）。
     transform_dirty_keys: Vec<EntityKey>,
     /// 整列级可变访问（遍历 / 查询 / 并行写视图）要求全量重读局部变换。
@@ -385,6 +387,7 @@ impl World {
             next_id: 0,
             revision: 0,
             hierarchy_epoch: 0,
+            script_epoch: 0,
             transform_dirty_keys: Vec::new(),
             transform_dirty_all: false,
             transform_cache_generation: 0,
@@ -450,6 +453,9 @@ impl World {
         self.revision += 1;
         meta.revision = self.revision;
         self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
+        if ids.contains(&Script::ID) {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
         self.invalidate_transform_cache();
         key
     }
@@ -462,6 +468,12 @@ impl World {
         }
 
         let row = meta.row as usize;
+        if self.archetypes[meta.archetype as usize]
+            .columns
+            .contains_key(&Script::ID)
+        {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
         let moved = self.archetypes[meta.archetype as usize].swap_remove_row(row);
         if let Some(moved_key) = moved {
             self.metas[moved_key.index() as usize].row = row as u32;
@@ -492,6 +504,9 @@ impl World {
         }
         if T::ID == PhysicsBody::ID {
             self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
+        if T::ID == Script::ID {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
         }
         let meta = self.meta(key)?;
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
@@ -543,6 +558,9 @@ impl World {
         }
         if T::ID == PhysicsBody::ID {
             self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
+        if T::ID == Script::ID {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
         }
         for arch in &mut self.archetypes {
             let Archetype {
@@ -634,6 +652,11 @@ impl World {
         self.hierarchy_epoch
     }
 
+    /// Script 组件集合或字段的变更代际，供脚本宿主判断挂载集合是否仍可复用。
+    pub fn script_epoch(&self) -> u64 {
+        self.script_epoch
+    }
+
     pub(crate) fn bump_hierarchy_epoch(&mut self) {
         self.hierarchy_epoch = self.hierarchy_epoch.wrapping_add(1);
     }
@@ -652,6 +675,18 @@ impl World {
     pub(crate) fn mark_transform_dirty_by_id(&mut self, id: EntityId) {
         if let Some(key) = self.key_of(id) {
             self.mark_transform_dirty(key);
+        }
+    }
+
+    /// 批字段写入已经统一完成一次缓存失效，逐实体只登记脏 key，避免重复清空队列。
+    pub(crate) fn mark_transform_dirty_by_id_no_invalidate(&mut self, id: EntityId) {
+        if let Some(key) = self.key_of(id) {
+            if let Some(meta) = self.meta(key) {
+                if !meta.transform_dirty {
+                    self.metas[key.index() as usize].transform_dirty = true;
+                    self.transform_dirty_keys.push(key);
+                }
+            }
         }
     }
 

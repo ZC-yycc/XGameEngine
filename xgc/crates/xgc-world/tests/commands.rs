@@ -52,6 +52,29 @@ fn plan_apply_revert_roundtrip() {
 }
 
 #[test]
+fn batch_column_writes_keep_one_revision_and_transform_values() {
+    let (mut world, id) = world_with_one();
+    let before = world.revision();
+    assert!(world
+        .try_apply_batch_vec3(&[id], transform(), "position", &[[3.0, 4.0, 5.0]],)
+        .unwrap());
+    assert_eq!(world.revision(), before + 1);
+    assert_eq!(world.entity_revision(id), Some(before + 1));
+    assert_eq!(
+        world.get_field(id, transform(), "position"),
+        Some(Value::Vec3([3.0, 4.0, 5.0]))
+    );
+
+    let command = set_position(id, 9.0);
+    assert!(world.try_apply_batch_set_fields(&[command]).unwrap());
+    assert_eq!(world.revision(), before + 2);
+    assert_eq!(
+        world.get_field(id, transform(), "position"),
+        Some(Value::Vec3([9.0, 0.0, 0.0]))
+    );
+}
+
+#[test]
 fn invalid_plan_is_rejected_without_writing() {
     let (mut world, id) = world_with_one();
     let before_hash = world.state_hash();

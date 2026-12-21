@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-21",
+  "fixture": {
+    "entities": 10000,
+    "warmup_steps": 32,
+    "samples": 240,
+    "allocation_samples": 30,
+    "profile": "release",
+    "threads": 1
+  },
+  "rounds": [
+    {
+      "host_p50_ms": 2.968,
+      "host_p95_ms": 3.081,
+      "host_p99_ms": 3.427,
+      "script_p50_ms": 2.965,
+      "script_p95_ms": 3.077,
+      "script_p99_ms": 3.322,
+      "log_sha256": "e5f64b0209f23ed811626ca424a434bda3fbce619c0a9cfc2b740939c24157b1"
+    },
+    {
+      "host_p50_ms": 2.996,
+      "host_p95_ms": 3.100,
+      "host_p99_ms": 3.194,
+      "script_p50_ms": 2.931,
+      "script_p95_ms": 3.041,
+      "script_p99_ms": 3.138,
+      "log_sha256": "c2b6dcd95f8403925726020bb44746848e2bab33c3ecbe3d9007c25b7fa82347"
+    },
+    {
+      "host_p50_ms": 2.923,
+      "host_p95_ms": 3.024,
+      "host_p99_ms": 3.111,
+      "script_p50_ms": 2.930,
+      "script_p95_ms": 3.029,
+      "script_p99_ms": 3.151,
+      "log_sha256": "84a643c3bf831a89a118811c1bf2ad31a2fd353715284b1447267fa5c396711e"
+    },
+    {
+      "host_p50_ms": 2.977,
+      "host_p95_ms": 3.029,
+      "host_p99_ms": 3.167,
+      "script_p50_ms": 2.886,
+      "script_p95_ms": 2.964,
+      "script_p99_ms": 3.044,
+      "log_sha256": "5bbfbc039f1fb54eb65d79cbf5c624db90ff2e91660ae752381f6a54a210d4b2"
+    },
+    {
+      "host_p50_ms": 2.961,
+      "host_p95_ms": 3.077,
+      "host_p99_ms": 3.208,
+      "script_p50_ms": 2.944,
+      "script_p95_ms": 3.017,
+      "script_p99_ms": 3.215,
+      "log_sha256": "d20593cf2ed9c001918e9aed9af90e2d6da0f5af6da7d4e9a1635de565efbdf"
+    }
+  ],
+  "median": {
+    "host_p99_ms": 3.194,
+    "script_p99_ms": 3.151,
+    "host_budget_ms": 6.7,
+    "script_budget_ms": 0.5,
+    "load_to_first_step_ms": 28.494,
+    "load_budget_ms": 200.0,
+    "allocation_calls_per_frame": 92.0,
+    "allocation_bytes_per_frame": 1575360.0,
+    "end_hash": "95151c3a8cba6fe5",
+    "verified_hash": "ddb35c3a8cba6fe5",
+    "host_budget_pass": true,
+    "script_budget_pass": false,
+    "load_budget_pass": true
+  },
+  "status": "open_script_budget",
+  "note": "五轮独立进程均保持同一终态哈希。脚本阶段仍高于 0.5 ms，不能标记 S4 通过。"
+}

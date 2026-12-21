@@ -52,6 +52,13 @@ struct EntityScripts {
 }
 
 impl EntityScripts {
+    fn is_stable_batch(&self, script: &Script) -> bool {
+        self.mounts.len() == script.paths.len()
+            && self.mounts.iter().zip(&script.paths).all(|(mount, path)| {
+                mount.path == *path && matches!(mount.vm, Some(MountVm::Batch(_)))
+            })
+    }
+
     fn reconcile(
         &mut self,
         entity: EntityId,
@@ -151,6 +158,9 @@ pub struct ScriptRuntime {
     view: Rc<RefCell<ScriptView>>,
     entity_keys: Vec<(EntityId, EntityKey)>,
     script_keys: Vec<(EntityId, EntityKey)>,
+    /// 纯批挂载在脚本代际未变时无需重扫 10k 个实体。
+    batch_only: bool,
+    batch_script_epoch: Option<u64>,
     time: f32,
     /// 脚本时间倍率；默认 1.0，由 `set_time_scale` 在帧末提交、下一帧生效。
     ///
@@ -196,6 +206,8 @@ impl ScriptRuntime {
             view: Rc::new(RefCell::new(view)),
             entity_keys: Vec::new(),
             script_keys: Vec::new(),
+            batch_only: false,
+            batch_script_epoch: None,
             time: 0.0,
             time_scale: 1.0,
             frame_error: None,
@@ -214,117 +226,150 @@ impl ScriptRuntime {
         let paused = self.time_scale == 0.0;
         let dt = dt * self.time_scale;
         self.time += dt;
-        self.refresh_view(world, dt);
-        self.script_keys.clear();
-        world.for_each::<Script>(|key, script| {
-            if mounted_paths(script).next().is_some() {
-                if let Some(entity) = world.entity(key) {
-                    self.script_keys.push((entity, key));
+        let fast_batch = self.batch_only
+            && self
+                .batch_script_epoch
+                .is_some_and(|epoch| epoch == world.script_epoch());
+        if fast_batch {
+            self.refresh_view(world, dt, false);
+        } else {
+            let refresh_entities = !self.batch_view_is_stable(world);
+            self.refresh_view(world, dt, refresh_entities);
+            self.script_keys.clear();
+            world.for_each::<Script>(|key, script| {
+                if mounted_paths(script).next().is_some() {
+                    if let Some(entity) = world.entity(key) {
+                        self.script_keys.push((entity, key));
+                    }
                 }
-            }
-        });
-        self.script_keys.sort_unstable_by_key(|&(id, _)| id);
+            });
+            self.script_keys.sort_unstable_by_key(|&(id, _)| id);
+        }
 
         let mut pending = Vec::new();
         let error = &mut self.frame_error;
         self.batches.begin_frame();
-        let mut removed_batch_members = Vec::new();
-        self.entries.retain(|&entity, scripts| {
-            if self
-                .script_keys
-                .binary_search_by_key(&entity, |&(id, _)| id)
-                .is_ok()
-            {
-                return true;
-            }
-            // 挂载已退出，现在只收销毁钩子的写入。
-            scripts.commands.borrow_mut().clear();
-            removed_batch_members.extend(
-                scripts
-                    .batch_paths()
-                    .map(|path| (path, entity))
-                    .collect::<Vec<_>>(),
-            );
-            if scripts.has_entity_mounts() {
-                scripts.dispatch(entity, LuaHost::destroy, error);
-            }
-            if world.key(entity).is_none() {
-                // 旧端已删除实体的自身 setter 是空操作，不能因此连带拒绝对其他实体的写入。
-                scripts
-                    .commands
-                    .borrow_mut()
-                    .retain(|command| match command {
-                        Command::SetField { entity: target, .. }
-                        | Command::AddComponent { entity: target, .. }
-                        | Command::RemoveComponent { entity: target, .. }
-                        | Command::Despawn { entity: target } => *target != entity,
-                        Command::Replace { data } => data.id != entity,
-                        Command::Spawn { .. } => true,
-                    });
-            }
-            scripts.drain_into(&mut pending);
-            false
-        });
-        for (path, entity) in removed_batch_members {
-            self.batches.remove_member(&path, entity);
-        }
-        for &(entity, key) in &self.script_keys {
-            let script = world.get::<Script>(key).expect("脚本组件在派发期间只读");
-            let scripts = self.entries.entry(entity).or_default();
-            for path in scripts.reconcile(entity, script, error) {
+        if !fast_batch {
+            let mut removed_batch_members = Vec::new();
+            self.entries.retain(|&entity, scripts| {
+                if self
+                    .script_keys
+                    .binary_search_by_key(&entity, |&(id, _)| id)
+                    .is_ok()
+                {
+                    return true;
+                }
+                // 挂载已退出，现在只收销毁钩子的写入。
+                scripts.commands.borrow_mut().clear();
+                removed_batch_members.extend(
+                    scripts
+                        .batch_paths()
+                        .map(|path| (path, entity))
+                        .collect::<Vec<_>>(),
+                );
+                if scripts.has_entity_mounts() {
+                    scripts.dispatch(entity, LuaHost::destroy, error);
+                }
+                if world.key(entity).is_none() {
+                    // 旧端已删除实体的自身 setter 是空操作，不能因此连带拒绝对其他实体的写入。
+                    scripts
+                        .commands
+                        .borrow_mut()
+                        .retain(|command| match command {
+                            Command::SetField { entity: target, .. }
+                            | Command::AddComponent { entity: target, .. }
+                            | Command::RemoveComponent { entity: target, .. }
+                            | Command::Despawn { entity: target } => *target != entity,
+                            Command::Replace { data } => data.id != entity,
+                            Command::Spawn { .. } => true,
+                        });
+                }
+                scripts.drain_into(&mut pending);
+                false
+            });
+            for (path, entity) in removed_batch_members {
                 self.batches.remove_member(&path, entity);
             }
-            scripts.prepare_mounts(&self.assets, &self.view, &mut self.batches, entity, error);
-            // 同一步更早的钩子可能已经销毁了本实体。旧端 `run_hook` 对不在 Scene 里的实体
-            // 跳过非 Destroy 阶段；这里仍先建好挂载，下一帧由 entries.retain 按序补 on_destroy，
-            // 但不再向已标记待销毁的实体派发 start / update / fixed_update。
-            let destroyed = self.view.borrow().is_destroyed(entity.raw());
-            if !destroyed {
-                // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
-                if scripts.has_entity_mounts() {
-                    scripts.dispatch(entity, LuaHost::start_legacy, error);
-                    scripts.dispatch(entity, |host| host.update_legacy(dt), error);
-                    if !paused {
-                        scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+            for &(entity, key) in &self.script_keys {
+                let script = world.get::<Script>(key).expect("脚本组件在派发期间只读");
+                let scripts = self.entries.entry(entity).or_default();
+                for path in scripts.reconcile(entity, script, error) {
+                    self.batches.remove_member(&path, entity);
+                }
+                scripts.prepare_mounts(&self.assets, &self.view, &mut self.batches, entity, error);
+                // 同一步更早的钩子可能已经销毁了本实体。旧端 `run_hook` 对不在 Scene 里的实体
+                // 跳过非 Destroy 阶段；这里仍先建好挂载，下一帧由 entries.retain 按序补 on_destroy，
+                // 但不再向已标记待销毁的实体派发 start / update / fixed_update。
+                let destroyed = self.view.borrow().is_destroyed(entity.raw());
+                if !destroyed {
+                    // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
+                    if scripts.has_entity_mounts() {
+                        scripts.dispatch(entity, LuaHost::start_legacy, error);
+                        scripts.dispatch(entity, |host| host.update_legacy(dt), error);
+                        if !paused {
+                            scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+                        }
                     }
                 }
-            }
-            scripts.drain_into(&mut pending);
-        }
-        // 先派发本步物理碰撞，再派发上一步 Animator 排入的动画事件；事件写入同批结算。
-        // 同一步被销毁的实体与普通钩子同规则：不再收到残余事件。
-        for event in world.collision_events() {
-            if self.view.borrow().is_destroyed(event.entity.raw()) {
-                continue;
-            }
-            if let Some(scripts) = self.entries.get(&event.entity) {
-                if scripts.has_entity_mounts() {
-                    scripts.dispatch(
-                        event.entity,
-                        |host| host.collision_legacy(event.enter, event.other),
-                        error,
-                    );
-                }
                 scripts.drain_into(&mut pending);
             }
-        }
-        for event in world.animation_events() {
-            if self.view.borrow().is_destroyed(event.entity.raw()) {
-                continue;
-            }
-            if let Some(scripts) = self.entries.get(&event.entity) {
-                if scripts.has_entity_mounts() {
-                    scripts.dispatch(
-                        event.entity,
-                        |host| host.anim_event_legacy(&event.name),
-                        error,
-                    );
+            // 先派发本步物理碰撞，再派发上一步 Animator 排入的动画事件；事件写入同批结算。
+            // 同一步被销毁的实体与普通钩子同规则：不再收到残余事件。
+            for event in world.collision_events() {
+                if self.view.borrow().is_destroyed(event.entity.raw()) {
+                    continue;
                 }
-                scripts.drain_into(&mut pending);
+                if let Some(scripts) = self.entries.get(&event.entity) {
+                    if scripts.has_entity_mounts() {
+                        scripts.dispatch(
+                            event.entity,
+                            |host| host.collision_legacy(event.enter, event.other),
+                            error,
+                        );
+                    }
+                    scripts.drain_into(&mut pending);
+                }
+            }
+            for event in world.animation_events() {
+                if self.view.borrow().is_destroyed(event.entity.raw()) {
+                    continue;
+                }
+                if let Some(scripts) = self.entries.get(&event.entity) {
+                    if scripts.has_entity_mounts() {
+                        scripts.dispatch(
+                            event.entity,
+                            |host| host.anim_event_legacy(&event.name),
+                            error,
+                        );
+                    }
+                    scripts.drain_into(&mut pending);
+                }
             }
         }
+        self.batch_only = !self.entries.is_empty()
+            && self.entries.values().all(|scripts| {
+                scripts
+                    .mounts
+                    .iter()
+                    .all(|mount| matches!(mount.vm, Some(MountVm::Batch(_))))
+            });
+        self.batch_script_epoch = self.batch_only.then_some(world.script_epoch());
         // 批回调读本步物理完成后的世界，成功写入排在同一步的挂载钩子之后。
         self.batches.run(world, &mut pending, error);
+        let fast_applied = if pending.is_empty() {
+            match self.batches.try_apply_fast_vec3(world) {
+                Ok(applied) => applied,
+                Err(message) => {
+                    note_error(&mut self.frame_error, format!("命令应用失败：{message}"));
+                    return;
+                }
+            }
+        } else {
+            false
+        };
+        if !fast_applied {
+            self.batches.materialize_fast_vec3(&mut pending);
+        }
         self.discard_action_edges();
         let mut view = self.view.borrow_mut();
         let gravity = view.take_physics_gravity();
@@ -338,20 +383,29 @@ impl ScriptRuntime {
             self.time_scale = scale;
         }
         if !pending.is_empty() {
-            let plan = world.plan(pending);
-            if !plan.is_valid() {
-                note_error(
-                    &mut self.frame_error,
-                    format!("命令计划无效：{:?}", plan.diagnostics),
-                );
-                return;
-            }
-            if let Err(diagnostics) = world.apply(&plan) {
-                note_error(
-                    &mut self.frame_error,
-                    format!("命令应用失败：{diagnostics:?}"),
-                );
-                return;
+            match world.try_apply_batch_set_fields(&pending) {
+                Ok(true) => {}
+                Ok(false) => {
+                    let plan = world.plan(pending);
+                    if !plan.is_valid() {
+                        note_error(
+                            &mut self.frame_error,
+                            format!("命令计划无效：{:?}", plan.diagnostics),
+                        );
+                        return;
+                    }
+                    if let Err(diagnostics) = world.apply(&plan) {
+                        note_error(
+                            &mut self.frame_error,
+                            format!("命令应用失败：{diagnostics:?}"),
+                        );
+                        return;
+                    }
+                }
+                Err(message) => {
+                    note_error(&mut self.frame_error, format!("命令应用失败：{message}"));
+                    return;
+                }
             }
         }
         if let Some(gravity) = gravity {
@@ -437,7 +491,7 @@ impl ScriptRuntime {
 
     /// 按旧世界的快照派发卸载钩子，发布新场景名并返回卸载时已经分配到的 ID 水位。
     pub fn complete_scene_switch(&mut self, previous: &World, path: String) -> u64 {
-        self.refresh_view(previous, 0.0);
+        self.refresh_view(previous, 0.0, true);
         // 卸载错误仍进 stderr，局部错误槽让它们不会把已装载的目标判成脚本帧失败。
         let mut unload_error = None;
         for (&entity, scripts) in &self.entries {
@@ -447,6 +501,8 @@ impl ScriptRuntime {
         self.batches = BatchSources::default();
         self.entity_keys.clear();
         self.script_keys.clear();
+        self.batch_only = false;
+        self.batch_script_epoch = None;
 
         let mut view = self.view.borrow_mut();
         view.entities.clear();
@@ -495,16 +551,19 @@ impl ScriptRuntime {
         );
     }
 
-    fn refresh_view(&mut self, world: &World, dt: f32) {
-        self.entity_keys.clear();
-        self.entity_keys.reserve(world.len());
-        self.entity_keys.extend(world.entity_keys());
-
+    fn refresh_view(&mut self, world: &World, dt: f32, refresh_entities: bool) {
+        if refresh_entities {
+            self.entity_keys.clear();
+            self.entity_keys.reserve(world.len());
+            self.entity_keys.extend(world.entity_keys());
+        }
         let mut view = self.view.borrow_mut();
         view.delta = dt;
         view.time = self.time;
         view.reset_time_scale(self.time_scale);
-        view.refresh_entities(world, &mut self.entity_keys);
+        if refresh_entities {
+            view.refresh_entities(world, &mut self.entity_keys);
+        }
         view.refresh_cameras(world);
         view.spawn_cursor = world.next_entity_id().raw();
         view.pending_spawns.clear();
@@ -519,6 +578,32 @@ impl ScriptRuntime {
         view.raycast = world.raycast_handle();
         view.reset_physics_gravity(world.physics_gravity());
         view.audio.commands.clear();
+    }
+
+    /// 批模块直接从 `World` 读取列，稳定运行时不需要为每个实体复制完整的脚本视图。
+    /// 只有脚本实体集合或挂载路径发生变化时才恢复完整刷新，确保新增实体、脚本替换和
+    /// 逐实体模块仍在下一帧看到完整快照。
+    fn batch_view_is_stable(&self, world: &World) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let mut count = 0;
+        let mut stable = true;
+        world.for_each::<Script>(|key, script| {
+            if let Some(entity) = world.entity(key) {
+                if mounted_paths(script).next().is_some() {
+                    count += 1;
+                    if !self
+                        .entries
+                        .get(&entity)
+                        .is_some_and(|scripts| scripts.is_stable_batch(script))
+                    {
+                        stable = false;
+                    }
+                }
+            }
+        });
+        stable && count == self.entries.len()
     }
 
     /// 重新读取所有挂载。候选模块均通过初始化后再替换活动代码，运行期状态留在原 VM。

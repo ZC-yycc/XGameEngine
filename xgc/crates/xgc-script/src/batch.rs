@@ -21,10 +21,15 @@ pub(super) struct BatchModule {
     factory: Function,
     pub(super) members: Vec<EntityId>,
     fast_values: Vec<Option<Value>>,
+    fast_vec3_key: Option<(ComponentId, &'static str)>,
+    fast_vec3_values: Vec<[f64; 3]>,
     resolved: RefCell<HashMap<String, Rc<BatchField<'static>>>>,
 }
 
 type BatchKey = (EntityId, ComponentId, &'static str);
+type Vec3BatchKey = (ComponentId, &'static str);
+type OwnedVec3Batch = (Vec3BatchKey, Vec<[f64; 3]>);
+type Vec3BatchParts<'a> = (Vec3BatchKey, &'a [EntityId], &'a [[f64; 3]]);
 
 /// 单根字段批写的按行暂存。常见批脚本每个实体只写同一个字段，按行槽位可以
 /// 避免为每次写入分配 BTreeMap 节点。遇到多字段或嵌套字段时立即转回通用表，
@@ -33,17 +38,27 @@ struct BatchWrites {
     generic: BTreeMap<BatchKey, Value>,
     fast_key: Option<(ComponentId, &'static str)>,
     fast_values: Vec<Option<Value>>,
+    fast_vec3_key: Option<(ComponentId, &'static str)>,
+    fast_vec3_values: Vec<[f64; 3]>,
     fast_disabled: bool,
 }
 
 impl BatchWrites {
-    fn new(member_count: usize, mut fast_values: Vec<Option<Value>>) -> Self {
+    fn new(
+        member_count: usize,
+        mut fast_values: Vec<Option<Value>>,
+        mut fast_vec3_values: Vec<[f64; 3]>,
+    ) -> Self {
         fast_values.clear();
         fast_values.resize_with(member_count, || None);
+        fast_vec3_values.clear();
+        fast_vec3_values.resize(member_count, [0.0; 3]);
         Self {
             generic: BTreeMap::new(),
             fast_key: None,
             fast_values,
+            fast_vec3_key: None,
+            fast_vec3_values,
             fast_disabled: false,
         }
     }
@@ -56,6 +71,7 @@ impl BatchWrites {
     }
 
     fn promote_fast(&mut self, members: &[EntityId]) {
+        self.fast_vec3_key = None;
         let Some((component, field)) = self.fast_key.take() else {
             self.fast_disabled = true;
             return;
@@ -76,6 +92,7 @@ impl BatchWrites {
         value: Value,
         members: &[EntityId],
     ) {
+        self.fast_vec3_key = None;
         let key = field.key(entity);
         if field.path.is_none() && !self.fast_disabled {
             let fast_key = (key.1, key.2);
@@ -91,6 +108,33 @@ impl BatchWrites {
             self.promote_fast(members);
         }
         self.generic.insert(key, value);
+    }
+
+    fn insert_vec3(
+        &mut self,
+        row: usize,
+        entity: EntityId,
+        field: &BatchField<'static>,
+        value: [f64; 3],
+        members: &[EntityId],
+    ) {
+        self.insert(row, entity, field, Value::Vec3(value), members);
+        if !self.fast_disabled
+            && self.generic.is_empty()
+            && self.fast_key == Some((field.component, &field.root.name))
+        {
+            self.fast_vec3_key = Some((field.component, &field.root.name));
+            self.fast_vec3_values[row] = value;
+        }
+    }
+
+    fn take_fast_vec3(&mut self) -> Option<OwnedVec3Batch> {
+        let key = self.fast_vec3_key.take()?;
+        if self.fast_disabled || !self.generic.is_empty() || self.fast_key != Some(key) {
+            return None;
+        }
+        self.fast_values.fill(None);
+        Some((key, std::mem::take(&mut self.fast_vec3_values)))
     }
 
     fn into_commands(
@@ -139,6 +183,8 @@ impl BatchModule {
             factory,
             members: Vec::new(),
             fast_values: Vec::new(),
+            fast_vec3_key: None,
+            fast_vec3_values: Vec::new(),
             resolved: RefCell::new(HashMap::new()),
         })
     }
@@ -149,9 +195,11 @@ impl BatchModule {
         world: &World,
         commands: &mut Vec<Command>,
     ) -> Result<(), String> {
+        self.fast_vec3_key = None;
         let writes = RefCell::new(BatchWrites::new(
             self.members.len(),
             std::mem::take(&mut self.fast_values),
+            std::mem::take(&mut self.fast_vec3_values),
         ));
         let resolved = &self.resolved;
         let selected = Cell::new(None::<(usize, EntityId)>);
@@ -199,6 +247,42 @@ impl BatchModule {
                             Ok(())
                         },
                     )?;
+                    let set_vec3 =
+                        scope.create_function(
+                            |_,
+                             (_batch, name, xs, ys, zs): (
+                                Table,
+                                mlua::String,
+                                Table,
+                                Table,
+                                Table,
+                            )| {
+                                let name = name.to_str()?;
+                                let field = resolve_batch_field(resolved, &name)?;
+                                if field.path.is_some() || field.schema.ty != "vec3" {
+                                    return Err(runtime_error(format!(
+                                        "批字段 {} 不是可批量写入的 vec3 根字段",
+                                        name
+                                    )));
+                                }
+                                let mut writes = writes.borrow_mut();
+                                for row in 0..members.len() {
+                                    let number = |value: LuaValue| match value {
+                                        LuaValue::Integer(value) => Ok(value as f64),
+                                        LuaValue::Number(value) => Ok(value),
+                                        _ => Err(runtime_error("批 vec3 数组必须只含数字")),
+                                    };
+                                    let value = [
+                                        number(xs.raw_get::<LuaValue>(row + 1)?)?,
+                                        number(ys.raw_get::<LuaValue>(row + 1)?)?,
+                                        number(zs.raw_get::<LuaValue>(row + 1)?)?,
+                                    ];
+                                    let entity = members[row];
+                                    writes.insert_vec3(row, entity, &field, value, members);
+                                }
+                                Ok(())
+                            },
+                        )?;
                     let row = self.factory.call::<Table>((get, set))?;
                     let selected = &selected;
                     let entity =
@@ -214,13 +298,53 @@ impl BatchModule {
                             Ok(row.clone())
                         })?;
                     let len = scope.create_function(|_, (): ()| Ok(self.members.len()))?;
-                    let batch = self.factory.call::<Table>((len, entity, true))?;
+                    let batch = self.factory.call::<Table>((len, entity, set_vec3, true))?;
                     self.update.call::<()>(batch)
                 })
             },
         )?;
-        self.fast_values = writes.into_inner().into_commands(members, commands);
+        let mut writes = writes.into_inner();
+        self.fast_vec3_key = None;
+        if let Some((key, values)) = writes.take_fast_vec3() {
+            self.fast_vec3_key = Some(key);
+            self.fast_vec3_values = values;
+        }
+        self.fast_values = writes.into_commands(members, commands);
         Ok(())
+    }
+
+    pub(super) fn has_fast_vec3(&self) -> bool {
+        self.fast_vec3_key.is_some()
+    }
+
+    pub(super) fn fast_vec3_parts(&self) -> Option<Vec3BatchParts<'_>> {
+        self.fast_vec3_key.map(|key| {
+            (
+                key,
+                self.members.as_slice(),
+                self.fast_vec3_values.as_slice(),
+            )
+        })
+    }
+
+    pub(super) fn clear_fast_vec3(&mut self) {
+        self.fast_vec3_key = None;
+        self.fast_vec3_values.clear();
+    }
+
+    pub(super) fn materialize_fast_vec3(&mut self, commands: &mut Vec<Command>) {
+        let Some((component, field)) = self.fast_vec3_key else {
+            return;
+        };
+        for (entity, value) in self.members.iter().copied().zip(&self.fast_vec3_values) {
+            commands.push(Command::SetField {
+                entity,
+                component,
+                field: field.to_owned(),
+                value: Value::Vec3(*value),
+            });
+        }
+        self.clear_fast_vec3();
     }
 }
 
@@ -307,10 +431,10 @@ const BATCH_FACTORY: &str = r#"
     local function readonly()
         error('批句柄只读，请用 row:set() 写字段', 2)
     end
-    return function(first, second, batch)
+    return function(first, second, third, batch)
         local methods
         if batch then
-            methods = {len = first, entity = second}
+            methods = {len = first, entity = second, set_vec3 = third}
         else
             methods = {get = first, set = second}
         end
@@ -330,7 +454,7 @@ mod tests {
     fn single_root_field_uses_member_order_without_map_nodes() {
         let members = [EntityId::from_raw(4), EntityId::from_raw(8)];
         let field = BatchField::resolve("core.transform.position").unwrap();
-        let mut writes = BatchWrites::new(members.len(), Vec::new());
+        let mut writes = BatchWrites::new(members.len(), Vec::new(), Vec::new());
         writes.insert(
             0,
             members[0],
@@ -366,7 +490,7 @@ mod tests {
         let members = [EntityId::from_raw(4)];
         let position = BatchField::resolve("core.transform.position").unwrap();
         let rotation = BatchField::resolve("core.transform.rotation").unwrap();
-        let mut writes = BatchWrites::new(members.len(), Vec::new());
+        let mut writes = BatchWrites::new(members.len(), Vec::new(), Vec::new());
         writes.insert(
             0,
             members[0],

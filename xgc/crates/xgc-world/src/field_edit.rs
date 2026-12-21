@@ -4,7 +4,7 @@ use xgc_base::EntityId;
 use xgc_reflect::Component;
 use xgc_reflect::{ComponentId, FieldPath, Value};
 
-use crate::{Column, Parent, PhysicsBody, World};
+use crate::{Column, Command, Parent, PhysicsBody, Transform, World};
 
 pub(crate) enum FieldEditError {
     Path(String),
@@ -61,6 +61,160 @@ impl dyn Column {
 }
 
 impl World {
+    /// 批脚本常见的 vec3 根字段直接写入列。数值已经按成员顺序展开，
+    /// 因此这里不再构造 10k 条命令和字段名副本，但仍保持一次 revision 与同一套校验。
+    pub fn try_apply_batch_vec3(
+        &mut self,
+        entities: &[EntityId],
+        component: ComponentId,
+        field: &str,
+        values: &[[f64; 3]],
+    ) -> Result<bool, String> {
+        if entities.len() != values.len() || is_nested(field) || self.attachments.is_some() {
+            return Ok(false);
+        }
+        if component == Transform::ID && field == "position" {
+            for entity in entities {
+                let (_, meta) = self
+                    .meta_by_id(*entity)
+                    .ok_or_else(|| format!("实体不存在：{entity}"))?;
+                if !self.archetypes[meta.archetype as usize]
+                    .columns
+                    .contains_key(&component)
+                {
+                    return Err(format!("实体 {entity} 没有组件 {component}"));
+                }
+            }
+            self.invalidate_transform_cache();
+            self.physics_sleeping.clear();
+            let revision = self.bump_revision();
+            for (entity, value) in entities.iter().zip(values) {
+                let (_, meta) = self.meta_by_id(*entity).expect("已校验批字段实体");
+                let column = self.archetypes[meta.archetype as usize]
+                    .columns
+                    .get_mut(&component)
+                    .expect("已校验批字段组件");
+                let transforms = column
+                    .as_any_mut()
+                    .downcast_mut::<Vec<Transform>>()
+                    .expect("内建 Transform 列类型不匹配");
+                transforms[meta.row as usize].position =
+                    [value[0] as f32, value[1] as f32, value[2] as f32];
+                self.mark_transform_dirty_by_id_no_invalidate(*entity);
+                self.touch(*entity, revision);
+            }
+            return Ok(true);
+        }
+        for (entity, value) in entities.iter().zip(values) {
+            let (_, meta) = self
+                .meta_by_id(*entity)
+                .ok_or_else(|| format!("实体不存在：{entity}"))?;
+            let column = self.archetypes[meta.archetype as usize]
+                .columns
+                .get(&component)
+                .ok_or_else(|| format!("实体 {entity} 没有组件 {component}"))?;
+            column
+                .validate_field(meta.row as usize, field, &Value::Vec3(*value))
+                .map_err(|message| format!("{component}.{field}：{message}"))?;
+        }
+        if component == Transform::ID {
+            self.invalidate_transform_cache();
+            self.physics_sleeping.clear();
+        }
+        if component == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if component == PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
+        if component == crate::Script::ID {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
+        let revision = self.bump_revision();
+        for (entity, value) in entities.iter().zip(values) {
+            let (_, meta) = self.meta_by_id(*entity).expect("已校验批字段实体");
+            self.archetypes[meta.archetype as usize]
+                .columns
+                .get_mut(&component)
+                .expect("已校验批字段组件")
+                .set_field(meta.row as usize, field, &Value::Vec3(*value))?;
+            if component == Transform::ID {
+                self.mark_transform_dirty_by_id_no_invalidate(*entity);
+            }
+            self.touch(*entity, revision);
+        }
+        Ok(true)
+    }
+
+    /// 批脚本的同根字段写入不需要公开事务的 before-image。先完整校验，再用一次
+    /// revision 和一次组件级失效标记写入列，保持脚本帧末的事务语义并跳过逐条计划快照。
+    pub fn try_apply_batch_set_fields(&mut self, commands: &[Command]) -> Result<bool, String> {
+        let Some(Command::SetField {
+            component, field, ..
+        }) = commands.first()
+        else {
+            return Ok(false);
+        };
+        if is_nested(field) || self.attachments.is_some() {
+            return Ok(false);
+        }
+        for command in commands {
+            let Command::SetField {
+                entity,
+                component: current_component,
+                field: current_field,
+                value,
+            } = command
+            else {
+                return Ok(false);
+            };
+            if current_component != component || current_field != field {
+                return Ok(false);
+            }
+            let (_, meta) = self
+                .meta_by_id(*entity)
+                .ok_or_else(|| format!("实体不存在：{entity}"))?;
+            let column = self.archetypes[meta.archetype as usize]
+                .columns
+                .get(component)
+                .ok_or_else(|| format!("实体 {entity} 没有组件 {component}"))?;
+            column
+                .validate_field(meta.row as usize, field, value)
+                .map_err(|message| format!("{component}.{field}：{message}"))?;
+        }
+
+        if *component == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        if *component == Transform::ID {
+            self.invalidate_transform_cache();
+            self.physics_sleeping.clear();
+        }
+        if *component == PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
+        if *component == crate::Script::ID {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
+        let revision = self.bump_revision();
+        for command in commands {
+            let Command::SetField { entity, value, .. } = command else {
+                unreachable!("已校验批字段命令")
+            };
+            let (_, meta) = self.meta_by_id(*entity).expect("已校验批字段实体");
+            self.archetypes[meta.archetype as usize]
+                .columns
+                .get_mut(component)
+                .expect("已校验批字段组件")
+                .set_field(meta.row as usize, field, value)?;
+            if *component == Transform::ID {
+                self.mark_transform_dirty_by_id_no_invalidate(*entity);
+            }
+            self.touch(*entity, revision);
+        }
+        Ok(true)
+    }
+
     pub fn get_field(&self, id: EntityId, component: ComponentId, field: &str) -> Option<Value> {
         let (_, meta) = self.meta_by_id(id)?;
         self.archetypes
@@ -101,6 +255,9 @@ impl World {
         }
         if component == PhysicsBody::ID {
             self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
+        if component == crate::Script::ID {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
         }
         let (_, meta) = self
             .meta_by_id(id)

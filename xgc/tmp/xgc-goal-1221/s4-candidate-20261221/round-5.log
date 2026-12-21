@@ -1,0 +1,19 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.30s
+     Running tests\script_city.rs (target\release\deps\script_city-867957df4288a4fa.exe)
+
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=14.643 first_step_ms=13.232 load_to_first_step_ms=27.875 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=2.961 p95_ms=3.077 p99_ms=3.208 budget_ms=6.700
+S4 rust_alloc frames=30 calls=2760 bytes=47260800 calls_per_frame=92.00 bytes_per_frame=1575360.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=2.944 p95_ms=3.017 p99_ms=3.215 budget_ms=0.500
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 1.78s
+

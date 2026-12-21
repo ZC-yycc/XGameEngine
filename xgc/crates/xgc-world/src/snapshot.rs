@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use xgc_base::{EntityId, EntityKey};
-use xgc_reflect::{ComponentId, ComponentSchema, Value};
+use xgc_reflect::{Component, ComponentId, ComponentSchema, Value};
 
 use super::f32_column::{same_schema, F32Column};
 use super::{Column, ComponentFactory, World};
@@ -246,6 +246,7 @@ impl World {
 
     pub(crate) fn restore_validated_entity_raw(&mut self, snapshot: EntitySnapshot) {
         let id = snapshot.id;
+        let has_script = snapshot.component_ids().contains(&super::Script::ID);
         let mut component_ids: Vec<_> = snapshot.components.iter().map(|(id, _)| *id).collect();
         component_ids.sort_by_key(|component| component.0);
         let archetype = self.archetype_for(&component_ids);
@@ -276,6 +277,9 @@ impl World {
         meta.revision = snapshot.revision;
         self.next_id = self.next_id.max(id.raw() + 1);
         self.bump_hierarchy_epoch();
+        if has_script {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
         self.invalidate_transform_cache();
     }
 

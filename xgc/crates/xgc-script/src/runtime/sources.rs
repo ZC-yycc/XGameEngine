@@ -228,6 +228,43 @@ impl BatchSources {
         }
     }
 
+    /// 单一纯批模块且没有其它命令时直接写 vec3 列，保留一次事务 revision。
+    pub(super) fn try_apply_fast_vec3(&mut self, world: &mut World) -> Result<bool, String> {
+        let mut path = None;
+        for (candidate, batch) in &self.active {
+            if batch.module.has_fast_vec3() {
+                if path.is_some() {
+                    return Ok(false);
+                }
+                path = Some(Rc::clone(candidate));
+            }
+        }
+        let Some(path) = path else {
+            return Ok(false);
+        };
+        let applied = {
+            let batch = self.active.get(&path).expect("批模块仍在活动表");
+            let Some(((component, field), members, values)) = batch.module.fast_vec3_parts() else {
+                return Ok(false);
+            };
+            world.try_apply_batch_vec3(members, component, field, values)?
+        };
+        if applied {
+            self.active
+                .get_mut(&path)
+                .expect("批模块仍在活动表")
+                .module
+                .clear_fast_vec3();
+        }
+        Ok(applied)
+    }
+
+    pub(super) fn materialize_fast_vec3(&mut self, commands: &mut Vec<Command>) {
+        for batch in self.active.values_mut() {
+            batch.module.materialize_fast_vec3(commands);
+        }
+    }
+
     pub(super) fn observe(&mut self) -> bool {
         let mut changed = false;
         for batch in self.active.values_mut() {
