@@ -1,0 +1,16 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running tests\static_city.rs (target\release\deps\static_city-01e90db72dc4e65e.exe)
+
+running 1 test
+test static_city ... S1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } device_features=Features(0x0) warmup=3 samples=7 fixture_build_ms=80.132
+S1 cold_cpu_render_ms=193.107 cold_queue_complete_ms=202.435
+S1_RESULT {"adapter":{"backend":"Vulkan","device_type":"DiscreteGpu","driver":"NVIDIA","driver_info":"610.88","name":"NVIDIA GeForce RTX 2060"},"draw_calls":{"directional_shadow":4,"logical_passes":2,"main_geometry":1,"point_shadow":0,"tone_map_from_source":1,"ui":0},"evidence":{"frame_rgba8_hash":"c405258dbb22d4e3","identical_without_ninth_light":true,"points_changed_pixels":979631,"shadow_changed_pixels":120477,"world_state_hash":"1b48721164396680"},"gpu":null,"memory":{"peak_vram_bytes":null,"process_peak_working_set_bytes_before_readback":523751424,"test_thread_allocation_samples":[{"bytes":47446,"calls":356},{"bytes":47446,"calls":356},{"bytes":47446,"calls":356}]},"missing":["exclusive CPU submit","peak VRAM","disk scene deserialize and full project load","ninth light slot","GPU frame and per-pass timestamps"],"ms":{"cold_renderer_entry_through_queue_complete":202.4348,"cold_renderer_entry_through_submit":193.1072,"cpu_draw_list_extract":{"max":63.9845,"min":62.3591,"p50":62.825500000000005,"p95":63.9845,"p99":63.9845,"samples":[63.3451,63.9845,62.825500000000005,62.7412,62.73239999999999,63.29559999999999,62.3591]},"cpu_renderer_entry_through_submit":{"max":2.1009,"min":1.31,"p50":1.3885,"p95":2.1009,"p99":2.1009,"samples":[1.4125999999999999,1.3773,1.3885,1.4299,2.1009,1.335,1.31]},"device_init":440.1994,"fixture_world_build":80.1324,"host_frame_start_to_queue_complete":{"max":23.503,"min":15.584999999999999,"p50":20.3399,"p95":23.503,"p99":23.503,"samples":[20.3399,20.743399999999998,20.0645,21.4683,23.503,16.2963,15.584999999999999]},"host_post_submit_queue_wait":{"max":21.4021,"min":14.275,"p50":18.927300000000002,"p95":21.4021,"p99":21.4021,"samples":[18.927300000000002,19.3661,18.676000000000002,20.038400000000003,21.4021,14.9613,14.275]},"mesh_and_material_cache_fill_with_warm_filesystem":0.42519999999999997},"samples":7,"warmup":3,"workload":{"authored_directional":1,"authored_points":8,"csm_cascades":4,"csm_resolution":2048,"instances":200000,"material_counts":[25000,25000,25000,25000,25000,25000,25000,25000],"msaa":4,"packed_directional_from_source":1,"packed_points_from_source":7,"resolution":[1920,1080]}}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 2.04s
+

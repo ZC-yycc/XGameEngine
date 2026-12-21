@@ -144,16 +144,94 @@
     "gpu": {
       "path": "tmp/xgc-goal-1221/s1-static-all-cache-gpu-final.log",
       "sha256": "ae90ac3ce90d2a36af226e285b7fb7152012bd97ccf41b522997bb5fceebe91e"
+    },
+    "high_tier_cpu": {
+      "path": "tmp/xgc-goal-1221/s1-static-final/200k-cpu.log",
+      "sha256": "d0b19753ecf7a59e882c6d50ddf0c380fbb8ec29866bce154e230f98c87f8b72"
+    },
+    "high_tier_gpu": {
+      "path": "tmp/xgc-goal-1221/s1-static-final/200k-gpu.log",
+      "sha256": "feb4679e1cdf81de65d696ffc3994aa3690cbe73f5dc8237c11bed23f480321d"
+    },
+    "gpu_memory_probe": {
+      "path": "tmp/xgc-goal-1221/s1-static-final/200k-gpu-memory.log",
+      "sha256": "5c213e6db1ade6433755ea293d4149b598c8cc3b74b50128b1ee0374865ca494",
+      "csv_path": "tmp/xgc-goal-1221/s1-static-final/200k-gpu-memory.csv",
+      "csv_sha256": "3ce26d971d1f41a9ce251e99c72535c409a123f785c4b7bc105c605bc1bc1f1f"
     }
   },
   "result": {
-    "cpu_budget": "pass",
-    "gpu_budget": "pass",
+    "cpu_budget": "pass for 50k and 200k high-tier",
+    "gpu_budget": "pass for 50k; 200k high-tier exceeds 11 ms",
     "open": [
-      "peak VRAM",
-      "formal window present",
-      "200k high-tier run"
+      "200k GPU budget",
+      "peak VRAM per-process accounting",
+      "formal S1 window present",
+      "disk scene deserialize and full project load"
     ]
   },
-  "source": "final working-tree measurement immediately before the evidence commit"
+  "source": "final working-tree measurement immediately before the evidence commit",
+  "optimization": {
+    "kind": "DrawList metadata",
+    "fields": [
+      "has_pose",
+      "single_model"
+    ],
+    "behavior": "metadata is derived once after sorting and reused by static draw, shadow preparation and CPU/GPU split",
+    "source_files": [
+      "crates/xgc-render/src/draw.rs",
+      "crates/xgc-render/src/renderer.rs",
+      "crates/xgc-render/src/renderer/shadow_prep.rs"
+    ]
+  },
+  "high_tier": {
+    "instances": 200000,
+    "cpu_samples": 7,
+    "gpu_samples": 5,
+    "cpu_renderer_entry_through_submit_ms": {
+      "p50": 1.3885,
+      "p95": 2.1009,
+      "p99": 2.1009,
+      "samples": [
+        1.4126,
+        1.3773,
+        1.3885,
+        1.4299,
+        2.1009,
+        1.335,
+        1.31
+      ]
+    },
+    "gpu_pass_sum_ms": {
+      "p50": 13.605888,
+      "p95": 14.450368,
+      "p99": 14.450368,
+      "samples": [
+        13.960832,
+        13.217312,
+        12.9656,
+        14.450368,
+        13.605888
+      ]
+    },
+    "gpu_first_begin_to_last_end_ms": {
+      "p50": 13.969056,
+      "p95": 14.549984,
+      "p99": 14.549984,
+      "samples": [
+        14.502656,
+        13.298528,
+        13.537056,
+        14.549984,
+        13.969056
+      ]
+    },
+    "process_peak_working_set_bytes": 524382208,
+    "total_gpu_memory_used_peak_mib": 1134,
+    "total_gpu_memory_method": "nvidia-smi total device memory.used sampled during a dedicated run, not per-process accounting",
+    "frame_rgba8_hash": "c405258dbb22d4e3",
+    "world_state_hash": "1b48721164396680",
+    "gpu_budget": "fail",
+    "cpu_budget": "pass"
+  }
 }

@@ -76,6 +76,8 @@ pub struct DrawItem {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawList {
     pub items: Vec<DrawItem>,
+    has_pose: bool,
+    single_model: bool,
 }
 
 impl DrawList {
@@ -85,6 +87,26 @@ impl DrawList {
 
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    pub(crate) fn from_sorted_items(items: Vec<DrawItem>) -> Self {
+        let has_pose = items.iter().any(|item| item.pose.is_some());
+        let single_model = items
+            .first()
+            .is_none_or(|first| items.iter().all(|item| item.model == first.model));
+        Self {
+            items,
+            has_pose,
+            single_model,
+        }
+    }
+
+    pub(crate) fn has_pose(&self) -> bool {
+        self.has_pose
+    }
+
+    pub(crate) fn single_model(&self) -> bool {
+        self.single_model
     }
 }
 
@@ -270,7 +292,7 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
         });
     });
     items.sort_by_key(|item| item.entity);
-    DrawList { items }
+    DrawList::from_sorted_items(items)
 }
 
 /// 蒙皮网格约定：沿 Parent 向上找到 Skeleton 根，读取该根的 `animation.pose`。

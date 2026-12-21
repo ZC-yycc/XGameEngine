@@ -6,7 +6,7 @@
 //! 逐投射体建缓冲 / 点光阴影没接上"。
 
 use crate::camera::{invert, Mat4};
-use crate::draw::DrawItem;
+use crate::draw::DrawList;
 use crate::gpu::{GpuContext, GpuError};
 use crate::point_shadow::{self, PointShadow};
 use crate::shadow::ShadowCascades;
@@ -69,7 +69,7 @@ impl super::Renderer {
         &mut self,
         context: &GpuContext,
         world: &World,
-        items: &[DrawItem],
+        list: &DrawList,
         view_proj: Mat4,
         camera_pos: [f32; 3],
         cascade_blend: f32,
@@ -85,11 +85,8 @@ impl super::Renderer {
         );
         let mut prepared =
             PreparedShadows::none(point.map(|light| point_shadow::plan(light, sizes[1])));
-        let single_model = items
-            .first()
-            .is_none_or(|first| items.iter().all(|item| item.model == first.model));
         let static_cache_key =
-            (super::static_draw_world(world) && single_model).then(|| world.revision());
+            (super::static_draw_world(world) && list.single_model()).then(|| world.revision());
         // 拟合需使用实际纹理尺寸，否则纹素吸附与采样会对不上。
         if let Some(light) = sun {
             let bounds = if super::static_draw_world(world) {
@@ -165,7 +162,7 @@ impl super::Renderer {
                 context,
                 prepared.cascades.as_ref(),
                 prepared.point.as_ref(),
-                items,
+                &list.items,
                 &mut sources,
                 static_cache_key,
             )

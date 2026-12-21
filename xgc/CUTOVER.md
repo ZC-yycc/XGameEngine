@@ -1371,9 +1371,11 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 在同一台 RTX 2060、Vulkan、1920×1080、MSAA 4× 的 Release 夹具上，静态世界缓存复用了 DrawList、场景包围盒、阴影投射体和实例分桶。缓存命中只允许没有速度、动画、骨骼、形变和父级运行时变化的世界，并以世界修订号和选择状态作为失效条件。动画、速度或层级变化会回到完整准备路径。`xgc-render` 已加入静态命中及运行时组件失效回归。
 
-无 GPU 时间戳的七次 CPU 收据中，`renderer_entry_through_submit` p50 为 **3.3362 ms**、p99 为 **5.7245 ms**，低于 6.7 ms 预算。GPU 时间戳五次收据中，pass 总和 p99 为 **6.367392 ms**，首个 pass 开始到最后一个 pass 结束的 p99 为 **7.645184 ms**，两项均低于 11 ms 预算。50k 实例的帧哈希 `14d291c3ed90bc3f`、世界哈希 `749182ba5e12d040` 与缓存前相同，测试线程采样约 47 KiB / 356 次分配。完整收据与复跑命令见 [S1 证据](acceptance/s1/README.md)。
+无 GPU 时间戳的七次 50k CPU 收据中，`renderer_entry_through_submit` p50 为 **0.6771 ms**、p99 为 **0.7749 ms**。GPU 时间戳五次收据中，pass 总和 p99 为 **5.958624 ms**，首个 pass 开始到最后一个 pass 结束的 p99 为 **6.698528 ms**，两项均低于 11 ms 预算。50k 实例的帧哈希 `14d291c3ed90bc3f`、世界哈希 `749182ba5e12d040` 与缓存前相同。
 
-本次只关闭 S1 的 CPU 与 GPU 时间预算。显存峰值、S1 专用正式窗口 present 和 200k 高档仍未测，不能把 S1 整体标记为通过。
+本轮增加 200k 高档实测，并把排序后的 DrawList 元数据 `has_pose`、`single_model` 缓存在列表上，静态绘制、阴影准备和 CPU/GPU 分流不再重复扫描 200k 项。200k CPU `renderer_entry_through_submit` p50 / p99 为 **1.3885 / 2.1009 ms**，达到 6.7 ms 预算。200k GPU pass 总和 p99 为 **14.450368 ms**，首个 pass 开始到最后一个 pass 结束的 p99 为 **14.549984 ms**，超过 11 ms 预算。200k 画面哈希 `c405258dbb22d4e3`、世界哈希 `1b48721164396680`。专用进程的工作集峰值为 524,382,208 B。另以 `nvidia-smi` 采样设备总 `memory.used`，观察到峰值 1,134 MiB，这不是进程独占显存统计。
+
+本轮关闭 S1 的 200k CPU 子项，未关闭 200k GPU 预算。显存独占测量、S1 专用正式窗口 present、磁盘场景反序列化和完整项目加载仍未完成，不能把 S1 整体标记为通过。完整收据与复跑命令见 [S1 证据](acceptance/s1/README.md)。
 
 ### S2 Physics Yard 中档收口（2026-12-21）
 
@@ -1386,10 +1388,10 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k 档及正式窗口/显存峰值复验待补。 |
+| M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达但 GPU 14.450368 ms 超过 11 ms，正式窗口/显存峰值复验待补。 |
 | M3 | 变体结构覆盖、嵌套实例、独立场景增删来源实体及 S6 全预算验收。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3/S4 全预算仍待验收。 |
-| M5 | S3、S4、S6 分档预算、性能回归 CI 门禁。S1 CPU/GPU、S2 正式中位数口径、S5 CPU、内存、GPU pass、窗口 present 已通过。S2 每轮严格解释仍留有复跑项。 |
+| M5 | S3、S4、S6 分档预算、性能回归 CI 门禁。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU、S3、S4、S6 仍未达。S2 正式中位数口径、S5 CPU、内存、GPU pass、窗口 present 已通过。S2 每轮严格解释仍留有复跑项。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 本轮门禁与交付

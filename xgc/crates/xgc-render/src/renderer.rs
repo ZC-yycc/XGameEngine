@@ -440,12 +440,8 @@ impl Renderer {
         // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
         // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
         self.trim_models(world, eye);
-        let single_model = list
-            .items
-            .first()
-            .is_none_or(|first| list.items.iter().all(|item| item.model == first.model));
         let list = Arc::new(list);
-        if cacheable && single_model {
+        if cacheable && list.single_model() {
             self.static_draw_cache = Some((static_key, Arc::clone(&list)));
         }
         Ok(list)
@@ -527,7 +523,7 @@ impl Renderer {
         let prepared = self.prepare_shadow(
             context,
             world,
-            &list.items,
+            list,
             shadow_view_proj,
             lighting.eye,
             self.shadow_settings.cascade_blend,
@@ -567,7 +563,7 @@ impl Renderer {
         // 全静态场景（没有任何 SkeletonPose）不可能走 GPU 蒙皮路径：直接把整条 items
         // 交给 cpu_list，省掉 50k 份 DrawItem 的二次分配与搬移。带姿态项的场景仍走
         // 原来的逐项分流，行为与错误次序不变。
-        let has_pose = list.items.iter().any(|item| item.pose.is_some());
+        let has_pose = list.has_pose();
         let mut gpu_items = Vec::new();
         let owned_cpu = if !has_pose {
             None
@@ -598,21 +594,16 @@ impl Renderer {
                     cpu_items.push(item.clone());
                 }
             }
-            Some(super::draw::DrawList { items: cpu_items })
+            Some(super::draw::DrawList::from_sorted_items(cpu_items))
         };
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
-        let static_instance_key = (static_draw_world(world)
-            && !has_pose
-            && list
-                .items
-                .first()
-                .is_none_or(|first| list.items.iter().all(|item| item.model == first.model)))
-        .then(|| {
-            world.revision().wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        let static_instance_key = (static_draw_world(world) && !has_pose && list.single_model())
+            .then(|| {
+                world.revision().wrapping_mul(0x9e37_79b9_7f4a_7c15)
                 // `None` 与第一个实体的 raw id 可能同为 0，必须保留 Some/None 的区别，
                 // 否则选择高亮会错误复用未选中的实例颜色缓冲。
                 ^ selected.map_or(0, |id| xgc_base::EntityId::raw(id).wrapping_add(1))
-        });
+            });
         let mut request = InstancedRequest {
             view: scene_view,
             sample_count,
