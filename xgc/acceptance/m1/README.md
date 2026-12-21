@@ -82,8 +82,8 @@ python -X utf8 xgc/tools/m1/selftest.py
 ## 6. 200 行正文与旧数字核对
 
 - 本轮：`world_query` 200 行样本正文 **7,699 B**（UTF-8）+ 整条 JSON-RPC 行 8,653 B；10 页正文分别 37,305 / 41,436×8 / 41,389 B；`50,000` 字段格 = 10,000 行 ×（实体 ID + 4 select 字段）。
-- 旧参考：`xgc/CUTOVER.md` 记 compact 后 200 行正文 5,973 B / 整行 6,928 B / 2,770 token（旧 r1 试次，旧题面字段集、旧种子、旧脚本）。
-- **未复现 5,973 B**：当前题面样本含 `core.velocity:linear` 列（4 个 select 字段），实体位置 `[id,0.25,-id]`、速度 `[0.5,0,0]`、名称 `Entity {id}`；旧种子/旧题面/旧脚本已不在仓库，无法复算旧值。7,699 B 比 5,973 B 多 1,726 B；已把 `bytes_match_old_5973=false`、`old_cutover_reference_bytes=5973`、`old_cutover_reference_tokens=2770` 写进 `verification.json.body_200_rows`，未把 7,699 当作 5,973。
+- 旧参考：`xgc/CUTOVER.md` 记 compact 后 200 行正文 5,973 B / 整行 6,928 B / 2,770 token（旧 r1 试次，原始回包和模型账本未保留）。
+- **未复现 5,973 B**：当前题面样本含 `core.velocity:linear` 列（4 个 select 字段），实体位置 `[id,0.25,-id]`、速度 `[0.5,0,0]`、名称 `Entity {id}`；历史可达的 r2 种子、题面和查询脚本与当前版本等价，但旧 r1 原始回包与模型 token 账本未找齐，无法复算旧值。7,699 B 比 5,973 B 多 1,726 B；已把 `bytes_match_old_5973=false`、`old_cutover_reference_bytes=5973`、`old_cutover_reference_tokens=2770` 写进 `verification.json.body_200_rows`，未把 7,699 当作 5,973。
 ### 2026-12-21 实际回包计量
 
 保留独立试次第 15 次业务请求的 [200 行正文](fixtures/compact-200.json)，原文没有尾换行。它与中继保存的正文逐字节一致，SHA-256 为 `4b446427f554bc09fcbe36bf5dc99575316f03653dc797542041dcd8d6425eb3`。在安装了 `tiktoken==0.14.0` 的环境中，从仓库根目录复算。

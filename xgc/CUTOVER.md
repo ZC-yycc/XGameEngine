@@ -829,7 +829,7 @@ Lua 的 `print`、`warn`、`log(ctx, ...)` 与 `xgc.log` 统一写入 stderr。C
 
 - 业务调用 **24 转发 / 24 提交 / 0 拒绝**：`edit_plan` 2、`edit_apply` 2、`world_query` 11（10 页×1000 + 1 次 200 行样本）、`world_get` 6、`world_digest` 1、`sim_run` 1、`sim_replay` 1；另 1 次种子预载。两次前序真实试次留证：`run-sandbox-blocked`（Windows workspace-write 被本机策略拒绝，0/24）、`run-relay-bug`（中继阶段判断 bug 误拒首查，4/24，已修复）；两次均未冒充成功。
 - 终态 1,000→10,000 实体、`revision=3`、`next_entity_id=10001`、实体 revision `{1:900, 2:9000, 3:100}`、`state_hash=cab4e7e253d8a006`，与 oracle 复算一致；10 页共 50,000 字段格；60 帧、61 检查点、6 个 watch ID 全匹配，`sim_replay` matched=true。
-- 200 行样本正文 **7,699 B**（含 `core.velocity:linear` 列；整条 JSON-RPC 行 8,653 B），与 oracle 归一化后逐字节一致。旧 5,973 B / 2,770 token 来自另一份旧题面/旧种子（字段集不含 velocity），旧种子与脚本已不在仓库，无法逐字节复算；本机无离线 tokenizer，`token_measured=null`，**不把 7,699 写成 5,973、不编造 token**（`bytes_match_old_5973=false`，`xgc/acceptance/m1/README.md` §4）。
+- 200 行样本正文 **7,699 B**（含 `core.velocity:linear` 列；整条 JSON-RPC 行 8,653 B），与 oracle 归一化后逐字节一致。旧 5,973 B / 2,770 token 记录来自旧 r1 试次，但原始回包与模型 token 账本未在仓库；可恢复的 r2 种子、题面和查询代码与当前版本等价，但不能据此逐字节复现 r1；本机无离线 tokenizer，`token_measured=null`，**不把 7,699 写成 5,973、不编造 token**（`bytes_match_old_5973=false`，`xgc/acceptance/m1/README.md` §4）。
 - 限制：`os_level_file_isolation=false`（首轮 workspace-write 被策略拒绝后按授权用 danger-full-access；隔离为独立 HOME/工作区 + 题面 + 中继审计）；访问审计为命令日志 + 工作区快照核对，`agent_access_audit` 曾因执行者自写 `out/verify.py` 引用 TASK 中继启动命令而误报，逐条核对 12 条命令后已留痕为 `prior_false_positive`；仅一次成功独立试次。
 - 复跑/工具/题面/失败回执：`xgc/acceptance/m1/README.md`、`xgc/tools/m1/`、`tmp/xgc-m1-acceptance-r2/`（174 MB）。
 
@@ -1167,7 +1167,7 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 - 结算：`tmp/xgc-m1-acceptance-r2/verification.json` `passed=true`、`exit_code=0`、**56/56 checks**；执行者 = 独立 Codex CLI 0.177.0 进程（`gpt-6.3-astra` / reasoning high，PID 22784），非重放/非脚本冒充；严格隔离 `CODEX_HOME` 与 workspace（仅 `TASK.md` + `out/`），MCP 只挂 stdio 中继。工具/题面已提交：`xgc/acceptance/m1/`（`TASK.md`、`spec.py`、`verify.py`、`oracle.py`、`mcp_client.py`、`fixtures/seed_1000_v1.json` SHA-256 `1e0283…737c`）与 `xgc/tools/m1/`（`relay.py`、`make_seed.py`、`run_trial.py`、`selftest.py`）；复跑说明见 `xgc/acceptance/m1/README.md`。
 - 业务调用：转发 **24**、提交 **24**、被拒 **0**；`xgc` 侧实际收到 24 个 `tools/call` + 1 次 initialize 预载种子；分布 `edit_plan`2 / `edit_apply`2 / `world_query`11（10 页×1000 行 + 1 次 200 行样本）/ `world_get`6 / `world_digest`1 / `sim_run`1 / `sim_replay`1；中继墙钟 83.271 s。
 - 世界终态：实体 1000→10000、`revision=3`、`next_entity_id=10001`、`state_hash=cab4e7e253d8a006`；10 页×1000 行×4 字段 + 实体 ID = 50,000 字段格；60 帧、61 检查点、6 个 watch ID×61 值、`sim_replay matched=true`、`first_divergence=null`。
-- 200 行样本：正文 **7,699 B**（字符）/ 整条 JSON-RPC 行 8,653 B，正文 SHA-256（归一化）`bc3c19fc…` 与 oracle 逐字节一致。**旧参考 5,973 B / 2,770 token 未复现**：旧题面/旧种子（字段集不含 `velocity`）已不在仓库，本轮多 1,726 B；本机离线无 tokenizer，不编造 token 数——不把 7,699 写成 5,973，也不声称 2,770 token 目标已达成。
+- 200 行样本：正文 **7,699 B**（字符）/ 整条 JSON-RPC 行 8,653 B，正文 SHA-256（归一化）`bc3c19fc…` 与 oracle 逐字节一致。**旧参考 5,973 B / 2,770 token 未复现**：旧 r1 原始回包与模型 token 账本未在仓库。历史可达的 r2 种子、题面和查询代码与当前版本等价，当前样本仍多 1,726 B；本机离线无 tokenizer，不编造 token 数——不把 7,699 写成 5,973，也不声称 2,770 token 目标已达成。
 - 失败历史保留：`independent/run-sandbox-blocked/`（沙箱策略 0/24）、`independent/run-relay-bug/`（中继阶段判断 bug 4/24 + 1 条 `STAGE_VIOLATION`）；最终运行 `independent/run/`。证据 174 MB 在 `tmp/xgc-m1-acceptance-r2/`（逐调用审计/双向报文/Codex 事件/两次失败试次）；不随仓库提交。
 - 结论：第 9 项「独立执行器按题面完成任务 + 24 调用/超预算拒绝/200 行样本」取得退出码 0 干净回执；旧 200 行字节/token 参考保持未复现。CUTOVER 早期 M1 段（2026-12-03/09 的 25 调用失败）保留为历史。
 
@@ -1231,7 +1231,7 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 ### 8. 开放出口（03:20 更新；以本节与 §10 为准）
 
-1. **M1**：第 9 项功能/流程 PASS（退出码 0、24/24、56/56）；旧 200 行 `5,973 B / 2,770 token` 参考因旧题面/种子缺失且无离线 tokenizer 未复现，不把 7,699 B 写成 5,973 B；是否安装 tokenizer 按旧口径复测由后续决定。
+1. **M1**：第 9 项功能/流程 PASS（退出码 0、24/24、56/56）；旧 200 行 `5,973 B / 2,770 token` 参考因旧 r1 原始回包与模型 token 账本缺失且无离线 tokenizer 未复现。历史可达的 r2 种子、题面和查询代码与当前版本等价，但不能替代 r1 回包。不把 7,699 B 写成 5,973 B；是否安装 tokenizer 按旧口径复测由后续决定。
 2. **M2 S1**：CPU 6.7 ms 未达（43.8–44.9 ms）、端到端 60 fps 未达（46.4–48.4 ms ≈ 20.7–21.5 fps）、GPU span >11 ms；显存峰值、窗口呈现未测；200k 档未跑；GPU 通道和 ≤11 ms 达标。
 3. **M3**：整树 Revert 达标（三入口字节一致 + 旧实现先红）；视口变换共享计划/三入口一致已达标（编辑器入口、MCP、JSON-RPC 终态与整树摘要一致 + 旧实现 1/10 红）；**结构性 Apply 仍缺**（4 条红例 + 建议）；真实 egui 鼠标拖动未测（入口函数与 Gizmo/Inspector 共用）。
 4. **M4**：P0/P1 闭环、三方审计 182/182/0/0/0；无已知功能缺口；行级/回滚专项回归与历史 5,973 B 参考仍为残余项。
@@ -1427,7 +1427,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，S4 门槛继续开放。
 - 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算继续开放。[S4 五轮复测](acceptance/s4/README.md)
 - 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。优化有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
-- 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md)
+- 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222-for-each.log`。
 
 #### 结构性预制体门槛的下一次实现边界
 
