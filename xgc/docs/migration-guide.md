@@ -226,7 +226,7 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 - 没有 `xgc freeze` / `xgc rollback` 子命令，也没有一键发布脚本；发布路径是 `xgc cook`（`<项目根> <输出目录>`）→ `xgc pack`（`<项目根|project.xgc> <输出目录>`，或单世界形式）→ `xgc run-cooked <输出目录>` / `xgc-player <输出目录>`。
 - 写入层已具备：项目锁 `.xgc-project.lock`、跨文件事务（原文件 + 候选字节，失败逐文件回滚，中断恢复）、打包共享暂存与 `.xgame-publish.lock`、旧输出保留（旧输出先带空事务标记移入 previous，下一次打包按“标记 / 正式 / previous”恢复；无标记的同名目录绝不删）。
 - **演练已在独立真实项目 LanternHarbor 上完成（2026-12-18 00:08）**：13 步 / 16 条断言全过（`xgc/acceptance/m6-real/evidence/drill/drill-summary.json`）——冻结包 `84dad624…` → 发布 v2 `ade6e94d…`（回放 `8e7aad9759e1b36a`）→ 回滚冻结包（回放回 `ae1dbd92…`）→ 模拟中断后坏源打包失败并自动恢复上一版 → 篡改包内脚本/世界被播放器退出 1 拒绝 → 删模型后 `check` 退出 2。迁移源 `xgc/acceptance/real-project/LanternHarbor` 与旧端二进制未改；旧端仍是产品路径、旧 tag 与旧包并存（尚未发生实际替换发布，因此“新旧包并存一个版本周期”只验证到“旧端/旧包保留可运行”这一半）。
-- **演练边界（不伪造通过）**：LanternHarbor 无原生插件，插件 SHA-256 授权演练不适用；G1 cooked 音频闭包缺失（脚本字符串引用的 WAV 不进包，cooked PCM 全零）；G2 编辑器无 `--headless`/`--ui-shot`，未取得编辑态截图；G3 `xgc gate` 2%/0.5% 口径通过、严格 `parity` 内部线 0.01% 未达（0.0190%/0.0128%）；G4 零分配/XG-Bench 由引擎回归与性能任务负责。详见 [m6-real README](../acceptance/m6-real/README.md)。
+- **演练边界（不伪造通过）**：LanternHarbor 无原生插件，插件 SHA-256 授权演练不适用；G1 cooked 音频闭包已修复并由整包 CPU trace 验证；G2 编辑器已提供只读 `--headless` 打开检查，但 `--ui-shot` 与编辑态截图仍缺；G3 `xgc gate` 2%/0.5% 口径通过、严格 `parity` 内部线 0.01% 仍有开放项；G4 零分配/XG-Bench 由引擎回归与性能任务负责。详见 [m6-real README](../acceptance/m6-real/README.md)。
 - 打包证据（CUTOVER 打包段）：现版原生行为包 44 个登记文件，含 4 个 XGCB 与两份原始插件文件；完整性/授权失败退出 1，CLI 参数/场景/步数错误退出 2；旧包需用当前 `cook`/`pack` 重新生成；包内哈希与插件授权必须匹配。
 
 **演练步骤（LanternHarbor 已按此思路跑通；可照做）：**

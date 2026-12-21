@@ -219,7 +219,7 @@
 
 发布、冻结与回滚演练（`acceptance/m6-real/publish_rollback_drill.py`，13 步、16 条断言全过）：冻结前 `check` 退出 0 → `pack` 退出 0（包清单 40 文件，含 2 WAV，摘要 `7fbb0473…`）并保留独立冻结副本 → 冻结包 CPU 回放（`ae1dbd92…` / `7e0f9409…`）→ 候选 v2（仅改灯塔完成文案与 HUD）`pack` 退出 0（`81c63dac…`，回放 `8e7aad9759e1b36a` / `49aa44a6…`）→ 替换发布 v2（旧包按事务回收，无 marker/previous 残留）→ 用冻结包回滚 v1（摘要与回放回到 `7fbb0473…` / `ae1dbd92…` / `7e0f9409…`）→ 模拟中断（output 缺失 + previous + 事务标记）后坏源打包退出 1 并自动恢复上一版，回放通过 → 篡改包内脚本/世界分别被播放器以退出 1 拒绝（`cooked 文件校验失败：文件内容变化：…`），删模型后 `check` 退出 2（6 条 `[asset.missing]`）。项目无原生插件，插件 SHA-256 授权不适用；既有插件证据见 `examples/behaviors-plugin/README.md`。
 
-编辑器：XGC 版 `xgc-editor` 仍无 `--headless` / `--ui-shot` / 截图参数；已补独立项目**实窗**打开证据（2026-12-18 02:24，`XGC Editor` 1296×759，显示 Scenes、Hierarchy 21 实体、harbor 视口、状态栏项目路径；`evidence/g2-editor-window/`），无头与编辑态截图仍开放。未完成项：严格 parity 内部线；编辑器无头 / `--ui-shot`；G1 修复后未重拍 GPU 截图 / 未重跑整包 GPU 回放（音频已由 CPU 路整包回放验证，原生 GPU trace 与修复后 CPU trace 同为 `7e0f9409…`）；零分配与 XG-Bench 由引擎回归 / m2 / m5 负责。详细验收矩阵、哈希与复跑说明见 [`acceptance/m6-real/README.md`](acceptance/m6-real/README.md)。
+编辑器：XGC 版 `xgc-editor --headless` 已补独立项目只读打开检查，退出码 0，回执见 `evidence/g2-editor-headless-20261222.log`。`--ui-shot`、编辑态截图与完整实窗退出回执仍开放。实窗打开证据保留在 `evidence/g2-editor-window/`。未完成项：严格 parity 内部线；`--ui-shot` 与编辑态截图；G1 修复后整包 GPU 回放的独立重拍；零分配与 XG-Bench 由引擎回归 / m2 / m5 负责。详细验收矩阵、哈希与复跑说明见 [`acceptance/m6-real/README.md`](acceptance/m6-real/README.md)。
 ```
 
 **给 CUTOVER 669 的补充句建议**（可选）：
