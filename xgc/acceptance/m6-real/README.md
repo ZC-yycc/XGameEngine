@@ -17,8 +17,15 @@
   - **G2 编辑器**：XGC 版 `xgc-editor` 仍没有 `--headless` / `--ui-shot` / 截图参数（**无头与编辑态截图仍缺**）；已补**实窗打开 + 渲染**证据：2026-12-18 02:24 用 debug `xgc-editor.exe` 打开 `LanternHarbor-xgc` 实窗（标题 `XGC Editor`，窗口 1296×759），编辑态显示 Scenes `harbor`/`lighthouse`、Hierarchy 21+ 实体、视口渲染 harbor、状态栏项目路径（`evidence/g2-editor-window/`；边界见 §3 A19）。
   - **G4 完整整帧零分配 / XG-Bench** 仍开放：Debug、Release 固定仿真已验证自有层 0、Rapier 残量 434 次 / 37,744 B；综合性能门槛见 CUTOVER，[分配复测](evidence/g4-allocation/README.md)。
   - **G1 修复后整包 GPU 回放** 原始验收未重跑（原生 GPU trace 与修复后的原生/整包 CPU trace 同为 `7e0f9409…`，旧整包 GPU trace `f7228764…` 仅 PCM 列为 0）。2026-12-21 已重建播放器并完成真实项目原生同取景 GPU 回放，完整 895 步 trace 不变，见 [G3 复验](evidence/g3-strict-parity/README.md)。
+
 - **复跑**：`bash xgc/acceptance/m6-real/repro.sh`（纯 CPU；task-10 后已实测 `TS=task10-g1b`，退出 0，含整包回放与 WAV 闭包断言）；此前基线为 `repro-20261218-001329`；`--with-gpu` 追加旧/新截图对照，见 §9。
 - **task-10 复跑（2026-12-18 02:47）**：`TS=task10-g1b bash xgc/acceptance/m6-real/repro.sh` 全步 exit 0（`tmp/xgc-m6-real/repro-task10-g1b/exit-codes.txt`：9 条命令 `exit=0` + 3 条断言 `OK`，SHA-256 `b767dc6b…`）；`lua-api: legacy=182 registered=182 missing=0 standard_only=0 extra=0`（M4 收口后）；`check: scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0`；`pack: 39 个文件（含 2 个 XGCB 世界）`；native 与 cooked 全 trace（含 PCM）逐字节相同；drill 13 步 / 16 断言全过。红/绿与 xgc-asset 测试见 §3 A21。首次取证（23:48/00:13）使用 21:30 构建（M4 前，`real-project/migration/` 原始回执为 `legacy=182 registered=180 missing=2`），该旧回执按原样保留。
+
+### 本机搬迁隔离复验
+
+2026-12-22 以验收机现有构建生成 39 文件 cooked 包，将整包复制到更深的独立目录后分别执行 895 步回放。原包和搬迁包的文件表摘要均为 `d2fbc31c603c060c6a8baba6a70410e47faf3c7967484e17c1c7f19db8b1b6a7`，trace 均为 `7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39`，终态均为 `ae1dbd92756eec12`，原包文件表在回放后保持不变。复跑脚本和机读回执见 [`evidence/portable-relocation/README.md`](evidence/portable-relocation/README.md)。
+
+这项复验只证明包内相对路径和搬迁后的本机回放隔离。它不包含第二台机器，因此不能关闭跨机隔离回滚门槛。
 
 ## 1. §15.5 逐项验收（本任务视角）
 

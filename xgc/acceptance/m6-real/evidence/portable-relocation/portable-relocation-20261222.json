@@ -1,0 +1,13 @@
+{
+  "frames": 895,
+  "package_manifest_sha256": "d2fbc31c603c060c6a8baba6a70410e47faf3c7967484e17c1c7f19db8b1b6a7",
+  "relocated_manifest_sha256": "d2fbc31c603c060c6a8baba6a70410e47faf3c7967484e17c1c7f19db8b1b6a7",
+  "package_unchanged_after_replay": true,
+  "original_trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+  "relocated_trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+  "trace_equal": true,
+  "original_summary": "xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12",
+  "relocated_summary": "xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12",
+  "second_machine_required": true,
+  "cross_machine_gate_closed": false
+}
