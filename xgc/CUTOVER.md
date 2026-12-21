@@ -1424,6 +1424,19 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - M4/M5 的 S4 脚本阶段 p99 仍为 3.151 ms，S1 200k GPU p99 仍为 14.450368 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
 - M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
 
+#### 结构性预制体门槛的下一次实现边界
+
+2026-12-21 的代码审计进一步把 M3 的两个开放项拆成了同一条一次性格式变更的依赖链。当前 `PrefabDefinition::Variant` 只有 `base + overrides`，而 `PrefabInstance` 同时被当作外层来源标记和资产内的嵌套引用。继续删除拒绝分支会让来源身份、Revert 和 `check` 的所有权判定产生歧义，因此本轮不放宽任何拒绝条件。
+
+下一次实现必须一次性完成以下闭环，不能先落一个只供编辑器使用的中间格式。
+
+1. 变体磁盘定义增加有序结构增量。增量需要表达新增实体的完整组件、父源 ID、删除源 ID、重挂父节点以及组件增删，字段覆盖仍按 `base → structural delta → field overrides` 的顺序应用。结构增量中的源 ID 由项目领号器分配，删除只影响当前变体的实例绑定。
+2. 嵌套实例使用独立的资产内引用类型，保留嵌套资产 GUID、嵌套源 ID 与外层实例来源。不能继续把两个身份压进一个 `PrefabInstance` 组件。解析、实例化、Revert、Apply 和销毁都必须递归处理并保持每层来源 ID。
+3. `resolve_prefab`、`load_for_instantiation`、`plan_prefab_apply`、`PrefabApply::commit` 和 `field_revert` 共用同一份层级展开与来源索引。`check`、cook、pack 也必须沿同一层级收集实体拥有关系、GUID 依赖和项目 ID 水位。
+4. 编辑器、Agent JSON-RPC、MCP 以及独立场景入口各自增加结构性增删、嵌套 Revert 和失败回滚的红绿回归。先证明旧实现拒绝，再在格式切换后的同一提交中移除旧拒绝测试和旧类型路径。
+
+在上述闭环完成前，M3 的“变体结构覆盖”和“嵌套实例”继续保持开放。该结论是对当前实现的审计结果，不是新的兼容层或临时运行时双读方案。
+
 ### 本轮门禁与交付
 
 当前源码 `cargo check --locked --offline --workspace --all-targets`、CI 同口径非增量的严格 Clippy、fmt 均退出 0。`xtask check` 通过 17 个 crate 依赖检查、31 类 schema 两次导出逐字节一致（81,617 B）。文档门禁 0 错误 / 0 警告，反兼容门禁仍为 471 命中且基线未提高。本机初次 player 构建和增量 Clippy 发生缓存链接失败与编译器访问冲突，清理范围仅限受影响的 wgpu 构建产物并采用 `CARGO_INCREMENTAL=0` 后复跑通过。MSVC 中文链接器的常规输出仍被 Rust 报告为 `linker_messages` 提示（不受 `-D warnings` 控制），本轮代码无 Clippy lint。
