@@ -1442,6 +1442,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - 2026-12-22 为 S3 生产蒙皮 pass 接入已有 GPU 时间戳接口并完成单轮探针。`xgc-skin-pass` p99 **0.870 ms**，tone-map p99 **0.051 ms**，三 pass 总和 p99 **0.927 ms**，GPU 首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms，但固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体仍开放。[S3 GPU 时间戳探针](acceptance/s3/README.md)
 - 2026-12-22 用当前工作区再次独立复跑 S2 中档三轮。完整固定步 p99 为 4.977 / 5.351 / 4.988 ms，中位 4.988 ms；Rapier prepare+run p99 为 0.235 / 0.230 / 0.242 ms，中位 0.235 ms；首步中位 107.931 ms；三轮采样均为 0 次 / 0 B，哈希与 2026-12-21 收据一致，退出码均为 0。S2 当前收据与逐轮日志见 `acceptance/s2/s2-current-20261222.json` 和 `acceptance/s2/evidence/s2-current-20261222/`，当前开放表中的 S2 保持已通过。
 - 2026-12-22 增加 `xgc-editor --headless [项目]` 只读入口，复用 `EditorState::open`，不创建窗口、不写项目文件。`LanternHarbor-xgc` 实测退出 0，21 个实体的状态哈希为 `f40ed748b8d66dd4`。这只补通用编辑器打开检查，`--ui-shot`、三档编辑态截图、窗口 present 以及 M3 结构增量仍开放。[编辑器无头回执](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)
+- 2026-12-22 修复 `xgc-store` native plugin 回归夹具的 Windows 并行目录碰撞。夹具目录在进程号和时间戳之外加入进程内原子序号，避免并行测试的 Drop 误删另一用例目录或改写其 manifest。默认并发的 `cargo test --workspace --all-targets --locked --offline` 复跑退出 0，运行时契约与验收预算没有变化。
 
 #### 结构性预制体门槛的下一次实现边界
 
