@@ -32,3 +32,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 `try_apply_batch_vec3` 在实体都属于同一 archetype 时把 Transform 列借用提升到整批，避免每行重复查列和 downcast。混合 archetype 仍走原有逐行路径，脏键顺序、revision 和失败校验保持不变。
 
 同一夹具的单次 Release 复测为 `script_phase p50/p95/p99 = 2.178/2.261/2.325 ms`，`host_step p99 = 2.272 ms`，分配为 `87 次 / 1,575,168 B 每帧`，终态脚本哈希仍为 `ddb35c3a8cba6fe5`。该结果仍是单次复测，不能替代五轮正式统计，也没有达到 0.5 ms 门槛。原始输出见 [`s4-batch-homogeneous-20261222.log`](evidence/s4-batch-homogeneous-20261222.log)，SHA-256 为 `60d374b0ff609990518c1d7abecc8262f55554fd136764a5427fca9a922ae4fe`。
+
+## 2026-12-22 同 archetype 五轮正式复测
+
+使用当前源码、同一 10,000 实体夹具、Release、五个独立进程、32 步预热和 240 步采样。五轮 `host_step` p99 为 **2.309 / 2.424 / 2.479 / 2.366 / 2.544 ms**，中位 **2.424 ms**；`script_phase` p99 为 **2.500 / 2.420 / 2.336 / 2.444 / 2.552 ms**，中位 **2.444 ms**；首步加载中位 **28.283 ms**。五轮分配均为 **87 次 / 1,575,168 B 每帧**，终态脚本哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，脚本阶段 **0.5 ms** 子预算仍未通过。原始日志见 [`s4-batch-formal-20261222.log`](evidence/s4-batch-formal-20261222.log)，SHA-256 为 `E197BDE56B80702E426911552AEDF3B425678CF7AFD9ED5007F80453AE30ED4D`。
