@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use xgc_base::EntityId;
@@ -13,6 +14,7 @@ use xgc_store::{
 use xgc_world::World;
 
 const SCENE: &str = "scenes/main.json";
+static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     dir: PathBuf,
@@ -22,13 +24,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!(
-            "xgc_native_catalog_{}_{}",
+            "xgc_native_catalog_{}_{}_{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
+                .as_nanos(),
+            sequence,
         ));
         fs::create_dir_all(dir.join("Plugins")).unwrap();
         let manifest = ProjectManifest {
