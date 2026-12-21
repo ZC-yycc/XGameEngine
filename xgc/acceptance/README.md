@@ -1,6 +1,7 @@
 # XGC 割接验收参考（CUTOVER 门禁）
 
 这个目录提供 showcase 的逐帧参考 `trace.txt` 和截图参考 `frame-<帧号>.png`。
+2026-12-21 材质新增字段的轨迹参考更新与完整快照审计见 [showcase-trace-refresh/README.md](showcase-trace-refresh/README.md)。
 [远岸接力](m2-course/README.md)提供三关输入记录及原生、整包播放器的游玩门禁。
 M1 第 9 项独立执行 Agent 的干净回执与复跑工具见 [m1/README.md](m1/README.md)；
 M3 普通预制体结构 Apply 见 [m3-apply/README.md](m3-apply/README.md)，真实鼠标 Gizmo 拖动与落盘验收见 [m3-mouse/README.md](m3-mouse/README.md)；

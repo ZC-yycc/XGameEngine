@@ -1,0 +1,112 @@
+[
+  {
+    "frame": 0,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 1,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 2,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 5,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 10,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 30,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 60,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 100,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 150,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 200,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  },
+  {
+    "frame": 300,
+    "added_render_material_fields": {
+      "metallic": 10,
+      "metallic_override": 10,
+      "roughness_override": 10
+    },
+    "existing_fields_changed": 0,
+    "entity_set_and_all_revisions_equal": true
+  }
+]
