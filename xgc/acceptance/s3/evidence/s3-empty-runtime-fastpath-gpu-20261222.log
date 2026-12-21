@@ -1,0 +1,52 @@
+S3 empty-runtime fast path GPU timestamp receipt
+date=2026-12-22
+command=XGC_S3_GPU_TIMESTAMPS=1 crowd_500x200 direct Release executable, five independent processes
+fixture=500 characters x 200 joints, 2000 animation instances, 1920x1080, MSAA 1x, RTX 2060 Vulkan 610.88
+budget=gpu_pass_sum p99 <= 10.0 ms; CPU fixed-step-to-submit p99 <= 6.7 ms
+rounds=5
+ROUND 1
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.396 p95_ms=5.598 p99_ms=5.833 min_ms=5.285 max_ms=5.863
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=0.954 p95_ms=1.020 p99_ms=1.042 min_ms=0.879 max_ms=1.047
+S3 gpu_tone_map_pass samples=120 p50_ms=0.055 p95_ms=0.059 p99_ms=0.059 min_ms=0.051 max_ms=0.059
+S3 gpu_pass_sum samples=120 p50_ms=1.018 p95_ms=1.086 p99_ms=1.108 min_ms=0.940 max_ms=1.115
+S3 gpu_frame_span samples=120 p50_ms=5.306 p95_ms=5.478 p99_ms=5.598 min_ms=5.225 max_ms=5.662
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.29s
+ROUND 2
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.387 p95_ms=5.505 p99_ms=5.637 min_ms=5.292 max_ms=5.940
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=0.921 p95_ms=0.972 p99_ms=0.993 min_ms=0.860 max_ms=1.006
+S3 gpu_tone_map_pass samples=120 p50_ms=0.054 p95_ms=0.056 p99_ms=0.057 min_ms=0.051 max_ms=0.057
+S3 gpu_pass_sum samples=120 p50_ms=0.985 p95_ms=1.036 p99_ms=1.059 min_ms=0.920 max_ms=1.071
+S3 gpu_frame_span samples=120 p50_ms=5.294 p95_ms=5.372 p99_ms=5.444 min_ms=5.188 max_ms=5.569
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.32s
+ROUND 3
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.997 p95_ms=6.512 p99_ms=6.816 min_ms=5.439 max_ms=6.978
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=1.000 p95_ms=1.026 p99_ms=1.038 min_ms=0.967 max_ms=1.047
+S3 gpu_tone_map_pass samples=120 p50_ms=0.058 p95_ms=0.059 p99_ms=0.059 min_ms=0.055 max_ms=0.059
+S3 gpu_pass_sum samples=120 p50_ms=1.067 p95_ms=1.092 p99_ms=1.105 min_ms=1.033 max_ms=1.113
+S3 gpu_frame_span samples=120 p50_ms=5.704 p95_ms=6.016 p99_ms=6.128 min_ms=5.427 max_ms=6.132
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.41s
+ROUND 4
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.399 p95_ms=5.817 p99_ms=6.111 min_ms=5.210 max_ms=6.296
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=0.958 p95_ms=1.018 p99_ms=1.026 min_ms=0.872 max_ms=1.026
+S3 gpu_tone_map_pass samples=120 p50_ms=0.055 p95_ms=0.059 p99_ms=0.059 min_ms=0.052 max_ms=0.059
+S3 gpu_pass_sum samples=120 p50_ms=1.022 p95_ms=1.086 p99_ms=1.093 min_ms=0.933 max_ms=1.095
+S3 gpu_frame_span samples=120 p50_ms=5.335 p95_ms=5.625 p99_ms=5.730 min_ms=5.185 max_ms=5.915
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.16s
+ROUND 5
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.376 p95_ms=5.525 p99_ms=5.933 min_ms=5.292 max_ms=6.163
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=0.948 p95_ms=1.016 p99_ms=1.025 min_ms=0.866 max_ms=1.033
+S3 gpu_tone_map_pass samples=120 p50_ms=0.055 p95_ms=0.058 p99_ms=0.059 min_ms=0.051 max_ms=0.059
+S3 gpu_pass_sum samples=120 p50_ms=1.011 p95_ms=1.084 p99_ms=1.092 min_ms=0.926 max_ms=1.101
+S3 gpu_frame_span samples=120 p50_ms=5.321 p95_ms=5.446 p99_ms=5.488 min_ms=5.221 max_ms=5.645
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.17s
+receipt_sha256=6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81
