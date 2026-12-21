@@ -42,3 +42,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 分配窗口的渲染线程中位为 **4,917 次 / 1,543,871 B**，进程峰值工作集约 **270.2 MB**。暖态画面哈希 `e3d4bea8181935aa`，五条控制画面哈希和逐角色变化记录见原始日志。
 
 本收据不把已通过的渲染入口子项写成 S3 总体通过。GPU、显存、完整 CPU 帧和动画隔离门槛仍需后续独立验收。
+
+## 2026-12-22 GPU 时间戳探针
+
+在同一 500×200 夹具上启用 `XGC_S3_GPU_TIMESTAMPS=1`，并将生产蒙皮 pass 接入已有时间戳接口。单轮 Release / RTX 2060 / Vulkan 复测得到 `xgc-skin-pass` p99 **0.870 ms**、tone-map p99 **0.051 ms**、三 pass 总和 p99 **0.927 ms**、首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms 预算，整帧跨度受清屏、队列和读回路径影响，不能替代完整 CPU 帧门槛。该轮仍显示固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体继续开放。进程峰值工作集为 **311,758,848 B**，仍不是独占显存。完整日志及 SHA-256 见 [`evidence/s3-gpu-timestamps-20261222.log`](evidence/s3-gpu-timestamps-20261222.log) 与 `4479073E06DFEA5BB7516E183C3090648DD04C907B4ED7355F44FF6361A1B2B6`。

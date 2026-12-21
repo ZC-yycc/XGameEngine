@@ -1,0 +1,28 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Finished `release` profile [optimized] target(s) in 1m 35s
+     Running unittests src\lib.rs (xgc\target\release\deps\xgc_editor-95f7111a5d2f53e1.exe)
+
+running 1 test
+test app::editor_city_tests::editor_city_50k_project_open ... s6 start process_working_set_bytes=7065600 process_lifetime_peak_working_set_bytes=7069696 process_lifetime_peak_commit_bytes=1826816
+s6 fixture=C:\Users\ADMINI~1\AppData\Local\Temp\xgc-s6\project-24692 entities=50000 parents=49949 mesh_entities=2000 scene_file_bytes=75489520 initial_hash=ac57d14b6fbfaecc
+s6 after_fixture process_working_set_bytes=9396224 process_lifetime_peak_working_set_bytes=206327808 process_lifetime_peak_commit_bytes=272138240
+s6 project_open_post_write_and_warm_cache n=5 p50_ms=291.726 p95_ms=305.555 p99_ms=305.555 raw_us=[294898, 290221, 305555, 291725, 290587]
+s6 project_open rust_test_thread_alloc_calls=1471013 rust_requested_bytes=191872133
+s6 after_load process_working_set_bytes=97910784 process_lifetime_peak_working_set_bytes=206327808 process_lifetime_peak_commit_bytes=272138240
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 2.20s
+

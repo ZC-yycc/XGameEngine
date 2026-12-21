@@ -334,7 +334,12 @@ fn crowd_500x200() {
     drop(authored);
 
     let started = Instant::now();
-    let context = GpuContext::headless().expect("S3 需要可用的 wgpu 设备");
+    let capture_gpu = std::env::var_os("XGC_S3_GPU_TIMESTAMPS").is_some();
+    let mut context = if capture_gpu {
+        GpuContext::headless_with_timestamps().expect("S3 需要支持时间戳查询的 wgpu 设备")
+    } else {
+        GpuContext::headless().expect("S3 需要可用的 wgpu 设备")
+    };
     let resource = context
         .create_resource(&ResourceDesc::texture2d(
             "xgc-s3-display",
@@ -346,7 +351,7 @@ fn crowd_500x200() {
         .unwrap();
     let target = resource.as_texture().unwrap();
     let device_ms = ms(started.elapsed());
-    let adapter = context.adapter_info();
+    let adapter = context.adapter_info().clone();
     assert!(
         matches!(
             format!("{:?}", adapter.device_type).as_str(),
@@ -371,8 +376,10 @@ fn crowd_500x200() {
     let cold = renderer.render(&context, target, runner.world()).unwrap();
     let cold_render = render_start.elapsed();
     // 复制同一队列的 1×1 区域并等映射，以固定单帧在途。计时单列，含读回与主机同步。
-    let fence = || assert_eq!(context.read_texture_rgba8(target, 1, 1).unwrap().len(), 4);
-    fence();
+    let fence = |context: &GpuContext| {
+        assert_eq!(context.read_texture_rgba8(target, 1, 1).unwrap().len(), 4)
+    };
+    fence(&context);
     let first_complete = Instant::now();
     assert_eq!(runner.world().state_hash(), initial_hash);
     let dt = runner.fixed_dt();
@@ -390,13 +397,18 @@ fn crowd_500x200() {
             renderer.render(&context, target, runner.world()).unwrap(),
             false,
         );
-        fence();
+        fence(&context);
     }
     let warm_list = assert_playback(runner.world(), WARMUP, dt);
     let warm_state = runner.world().world_data();
     let warm_hash = runner.world().state_hash();
     assert_ne!(warm_hash, initial_hash);
 
+    if capture_gpu {
+        context
+            .begin_pass_timings((SAMPLES * 3).try_into().unwrap())
+            .expect("S3 GPU 时间戳槽位分配失败");
+    }
     let mut host = Vec::with_capacity(SAMPLES);
     let mut render = Vec::with_capacity(SAMPLES);
     let mut cpu = Vec::with_capacity(SAMPLES);
@@ -408,7 +420,7 @@ fn crowd_500x200() {
         let advanced = Instant::now();
         let stats = renderer.render(&context, target, runner.world()).unwrap();
         let submitted = Instant::now();
-        fence();
+        fence(&context);
         let finished = Instant::now();
         host.push(advanced - start);
         render.push(submitted - advanced);
@@ -428,6 +440,38 @@ fn crowd_500x200() {
     latency("host_post_submit_to_readback_fence", &mut wait);
     latency("wall_step_through_readback_fence", &mut completion);
 
+    if capture_gpu {
+        let timings = context
+            .finish_pass_timings()
+            .expect("S3 GPU 时间戳回读失败");
+        assert_eq!(timings.len(), SAMPLES * 3);
+        let mut skin = Vec::with_capacity(SAMPLES);
+        let mut tone_map = Vec::with_capacity(SAMPLES);
+        let mut sums = Vec::with_capacity(SAMPLES);
+        let mut spans = Vec::with_capacity(SAMPLES);
+        for frame in timings.chunks_exact(3) {
+            assert_eq!(frame[0].label, "xgc-clear-scene-pass");
+            assert_eq!(frame[1].label, "xgc-skin-pass");
+            assert_eq!(frame[2].label, "xgc-tone-map-pass");
+            let skin_duration = frame[1].end - frame[1].start;
+            let tone_map_duration = frame[2].end - frame[2].start;
+            skin.push(skin_duration);
+            tone_map.push(tone_map_duration);
+            sums.push(frame.iter().map(|timing| timing.end - timing.start).sum());
+            let begin = frame.iter().map(|timing| timing.start).min().unwrap();
+            let end = frame.iter().map(|timing| timing.end).max().unwrap();
+            spans.push(end - begin);
+        }
+        println!(
+            "S3 gpu_timestamp_period_ns={} passes_per_frame=3",
+            context.queue().get_timestamp_period()
+        );
+        latency("gpu_skin_pass", &mut skin);
+        latency("gpu_tone_map_pass", &mut tone_map);
+        latency("gpu_pass_sum", &mut sums);
+        latency("gpu_frame_span", &mut spans);
+    }
+
     // 同一路径另开分配采样段，以免统计本身改动计时。只计测试线程 Rust 成功请求。
     let mut host_alloc = Vec::with_capacity(ALLOC_SAMPLES);
     let mut render_alloc = Vec::with_capacity(ALLOC_SAMPLES);
@@ -437,7 +481,7 @@ fn crowd_500x200() {
         let (stats, sample) =
             allocations(|| renderer.render(&context, target, runner.world()).unwrap());
         render_alloc.push(sample);
-        fence();
+        fence(&context);
         assert_eq!(actual, frame as u64);
         assert_frame(stats, false);
     }
@@ -499,5 +543,10 @@ fn crowd_500x200() {
     // 按现行 256×mat4 palette 上传口径推导主场景字节，RenderStats 没有实际流量计数。
     println!("S3 verified characters={CHARACTERS} sampled_joints_per_frame={} animation_instances={ANIMATION_INSTANCES} main_skin_draws={} logical_passes={} palette_bytes_per_frame_from_source={} initial_state_hash={initial_hash:016x} warm_state_hash={warm_hash:016x} steady_end_state_hash={end_hash:016x}", CHARACTERS * JOINTS, cold.draw_calls, cold.passes, CHARACTERS * 256 * 64);
     println!("S3 budgets cpu_ms=6.7 animation_ms=2.0 gpu_ms=10.0 memory_gb=2.0 load_ms=300.0");
-    println!("S3 missing=GPU 帧及逐 pass 时间戳、独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载；主机读回围栏时间含复制及同步；素材为共享合成角色，单采样 1080p 环境光，无阴影、状态机转移与根运动");
+    let missing = if capture_gpu {
+        "独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载"
+    } else {
+        "GPU 帧及逐 pass 时间戳、独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载"
+    };
+    println!("S3 missing={missing}；主机读回围栏时间含复制及同步；素材为共享合成角色，单采样 1080p 环境光，无阴影、状态机转移与根运动");
 }

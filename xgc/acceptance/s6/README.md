@@ -31,6 +31,8 @@ cargo test --locked --offline --release -j 2 -p xgc-editor --lib -- app::editor_
 
 项目哈希为 `ac57d14b6fbfaecc`，视口覆盖像素为 52,493，统计为 2,000 次绘制、1 个主通道 draw、4 个方向光阴影 pass。进程峰值工作集为 `404,393,984` B，低于 1 GiB。暖态项目打开、五类 UI 操作和离屏 GPU 时间戳均通过 S6 §13.2 预算。
 
+2026-12-22 用 Release 独立进程复跑项目打开子项，5 次暖缓存打开 p50 / p95 / p99 为 **291.726 / 305.555 / 305.555 ms**，仍低于 500 ms。场景实体数 50,000、父子关系 49,949、场景文件 75,489,520 B、世界哈希 `ac57d14b6fbfaecc` 保持一致。该轮仅复测项目打开，不替代本收据的 UI 与 GPU 时间戳收据。原始日志和 SHA-256 见 [`s6-project-open-release-20261222-rerun.log`](s6-project-open-release-20261222-rerun.log) 与 `606B7F5EB61E10583CC43BE79E87956E509357176D24FD0C79B5098257CFD0B3`。
+
 ## 边界
 
 本次夹具没有测量根窗口交换链的实际显示时刻。日志明确记为 `egui_gpu_compositor=unmeasured` 和 `native_surface=unmeasured`。这不影响离屏 S6 CPU、GPU、内存和加载预算结论，但原生窗口合成仍按独立门槛保留证据。

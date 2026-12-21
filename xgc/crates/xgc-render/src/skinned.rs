@@ -509,7 +509,7 @@ impl SkinnedPipeline {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: context.pass_timestamps("xgc-skin-pass"),
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline);
