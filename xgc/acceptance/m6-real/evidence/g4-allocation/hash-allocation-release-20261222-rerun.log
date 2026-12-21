@@ -1,0 +1,19 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Finished `release` profile [optimized] target(s) in 7.47s
+     Running tests\hash_allocation.rs (xgc\target\release\deps\hash_allocation-03d0656c215d8cff.exe)
+
+running 3 tests
+animation.layers: hash=7ad25120368a8169, 128 entities × 60 hashes, 0 allocations, 0 bytes, 15.5621ms
+test hash_animation_layers ... ok
+animation.state: hash=95a1837ce6c4a925, 128 entities × 60 hashes, 0 allocations, 0 bytes, 4.7945ms
+test hash_animation_states ... ok
+render.lod: hash=e5b155b5f041e325, 128 entities × 60 hashes, 0 allocations, 0 bytes, 1.3229ms
+test hash_lod_levels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+

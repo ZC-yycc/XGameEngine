@@ -1423,8 +1423,9 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - M6 G3 后续使用同一旧端截图路径完成严格同取景复验，Harbor 内部差异 8（0.0009%）、Lighthouse 2（0.0002%），两帧均通过内部 ≤0.01% 门槛。旧取景的 0.0190% / 0.0128% 只保留为历史诊断，不能继续作为现行开放项。证据为 `acceptance/m6-real/evidence/g3-strict-parity/shot-fixed/`。
 
 - M3 的变体结构覆盖和嵌套实例不是缺少一条普通回归。变体落盘模型只有 `base + overrides`，`variant::definition()` 通过字段集合反证拒绝实体或组件增删。嵌套资产则由 `asset_parents()` 遇到 `PrefabInstance` 直接拒绝。放宽任一拒绝会改变继承、来源 ID 和磁盘契约，必须先设计一次性新格式与实例语义，当前仍保持开放。
-- M4/M5 的 S4 脚本阶段 p99 中位已降至 2.444 ms，仍高于 0.5 ms；S1 200k GPU p99 仍为 14.450368 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
+- M4/M5 的 S4 脚本阶段 p99 中位已降至 2.203 ms，仍高于 0.5 ms；S1 200k GPU pass 总和 p99 在延长预热探针中仍为 16.613728 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
 - M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
+- 2026-12-22 Release 复测 `xgc-sim` 的 `steady_state` 8 项全部通过，基础世界、刚体睡眠稳态和 UI 60 帧均为 0 次 / 0 B，运动学父链保持 180 次 / 5,760 B 的已知正向分配；`hash_allocation` 3 项全部通过，动画层、状态和 LOD 路径均为 0 次分配。完整整帧与持续运动的零分配门槛仍保持开放。[G4 Release 复测](acceptance/m6-real/README.md)
 - 2026-12-22 补做 cooked 包搬迁隔离复验。验收机现有构建生成的 LanternHarbor 39 文件包复制到更深的独立根后，原包与搬迁包的 895 步终态摘要、逐帧 trace 和文件表均逐字节一致，原包回放后未改变。该收据证明包内相对路径不依赖原包根目录，但 `cross_machine_gate_closed=false`，第二台机器的驱动、文件系统和回滚实测仍缺，不能替代跨机门槛。[搬迁复验](acceptance/m6-real/evidence/portable-relocation/README.md)
 - S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，S4 门槛继续开放。
 - 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算继续开放。[S4 五轮复测](acceptance/s4/README.md)

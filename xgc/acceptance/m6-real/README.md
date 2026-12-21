@@ -6,6 +6,7 @@
 > **2026-12-18 02:28–02:48（task-10）更新**：G1「`xgc pack` 不收录仅被脚本字符串引用的 WAV」已在 `xgc/crates/xgc-asset/src/cook.rs` 修复并完成红→绿与整包回放复验；本文件 §0/§1/§3/§5/§6/§7/§8/§9 已同步为修复后的数字。修复前证据保留在 `evidence/task10-g1/red-old/`、`evidence/cooked/`、`evidence/drill-pre-g1/`。
 > **2026-12-18 G4 补测**：`steady_state`/`hash_allocation` 零分配回归与三示例 CPU 重跑记录在 `tmp/xgc-m6-g4/REPORT.md`，m2-course headless golden 已重录，详见 [`CUTOVER.md`](../../CUTOVER.md) §10.4–§10.5。
 > **2026-12-21 复验**：G3 严格同取景对照两帧均通过（内部 0.0009% / 0.0002%），并修复切关后的阴影实例缓冲越界，895 步轨迹逐字节不变；证据和复跑方法见 [G3](evidence/g3-strict-parity/README.md)。G4 固定仿真 Debug / Release 完成 trace 懒预留及 Rapier 残量归因（434 次 / 37,744 B，自有层在该夹具下为 0），完整整帧零分配仍开放，见 [G4](evidence/g4-allocation/README.md)。本文件 §0/§1 为当前结论，§2–§9 保留 2026-12-18 原始回执与旧取景口径结果。
+> **2026-12-22 Release 复测**：`xgc-sim` 的 `steady_state` 目标 8 项中 8 项通过，基础世界、刚体睡眠稳态和 UI 60 帧均为 0 次 / 0 B，运动学父链用例保持 180 次 / 5,760 B 的已知正向分配。`hash_allocation` 3 项全部通过，动画层、状态和 LOD 路径均为 0 次分配。完整整帧与持续运动的零分配门槛仍按 CUTOVER 保持开放。日志见 [`evidence/g4-allocation/steady-state-release-20261222-rerun.log`](evidence/g4-allocation/steady-state-release-20261222-rerun.log)（SHA-256 `0E93BF4B98E3904F18768D173B8819E2E17EAB57E362E907F83A5A1C7B466B36`）和 [`evidence/g4-allocation/hash-allocation-release-20261222-rerun.log`](evidence/g4-allocation/hash-allocation-release-20261222-rerun.log)（SHA-256 `EED0EAB39FB19032F0DB4FD9F43DF969F326127CBE9909DE141CF8E1910FAF06`）。
 
 ## 0. 结论摘要
 
