@@ -182,9 +182,7 @@ impl BatchSources {
     }
 
     pub(super) fn begin_frame(&mut self) {
-        for batch in self.active.values_mut() {
-            batch.module.members.clear();
-        }
+        // 成员在挂载建立或移除时增删，稳定批次不再每帧清空并重扫 10k 实体。
     }
 
     pub(super) fn add_member(&mut self, path: &Path, entity: EntityId) {
@@ -194,8 +192,17 @@ impl BatchSources {
             .expect("批挂载的资产已加载")
             .module
             .members;
-        if members.last() != Some(&entity) {
-            members.push(entity);
+        if let Err(index) = members.binary_search(&entity) {
+            members.insert(index, entity);
+        }
+    }
+
+    pub(super) fn remove_member(&mut self, path: &Path, entity: EntityId) {
+        let Some(batch) = self.active.get_mut(path) else {
+            return;
+        };
+        if let Ok(index) = batch.module.members.binary_search(&entity) {
+            batch.module.members.remove(index);
         }
     }
 

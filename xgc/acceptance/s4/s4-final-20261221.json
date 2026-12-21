@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-21",
+  "fixture": "script_city_batch_10k",
+  "entities": 10000,
+  "warmup": 32,
+  "samples": 240,
+  "machine_mode": "Release, single test thread, offline dependencies",
+  "metrics": {
+    "load_to_first_step_ms": 44.305,
+    "host_step_ms": {
+      "p50": 22.446,
+      "p95": 30.727,
+      "p99": 36.983
+    },
+    "script_phase_ms": {
+      "p50": 23.593,
+      "p95": 39.100,
+      "p99": 46.515
+    },
+    "rust_alloc_30_frames": {
+      "calls": 1202798,
+      "bytes": 177143100,
+      "calls_per_frame": 40093.27,
+      "bytes_per_frame": 5904770.0
+    }
+  },
+  "budgets": {
+    "host_step_p99_ms": 6.7,
+    "script_phase_p99_ms": 0.5,
+    "load_to_first_step_ms": 200.0
+  },
+  "result": {
+    "host_step_budget": "fail",
+    "script_phase_budget": "fail",
+    "load_budget": "pass",
+    "open": [
+      "host step CPU budget",
+      "script phase budget",
+      "steady-state allocation budget"
+    ]
+  },
+  "hashes": {
+    "initial": "f803073a8cba6fe5",
+    "host_script": "ddb35c3a8cba6fe5"
+  },
+  "logs": {
+    "path": "tmp/xgc-goal-1221/s4-batch-fast/final.log",
+    "sha256": "d4d365cf3a185bf1db0ce7c4e8e46b1b84b91092f7313aa8fa49cde972e42311"
+  }
+}

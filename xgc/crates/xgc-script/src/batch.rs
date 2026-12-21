@@ -2,7 +2,8 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
     sync::LazyLock,
 };
 
@@ -19,6 +20,109 @@ pub(super) struct BatchModule {
     pub(super) update: Function,
     factory: Function,
     pub(super) members: Vec<EntityId>,
+    fast_values: Vec<Option<Value>>,
+    resolved: RefCell<HashMap<String, Rc<BatchField<'static>>>>,
+}
+
+type BatchKey = (EntityId, ComponentId, &'static str);
+
+/// 单根字段批写的按行暂存。常见批脚本每个实体只写同一个字段，按行槽位可以
+/// 避免为每次写入分配 BTreeMap 节点。遇到多字段或嵌套字段时立即转回通用表，
+/// 因而不改变批 API 的通用语义。
+struct BatchWrites {
+    generic: BTreeMap<BatchKey, Value>,
+    fast_key: Option<(ComponentId, &'static str)>,
+    fast_values: Vec<Option<Value>>,
+    fast_disabled: bool,
+}
+
+impl BatchWrites {
+    fn new(member_count: usize, mut fast_values: Vec<Option<Value>>) -> Self {
+        fast_values.clear();
+        fast_values.resize_with(member_count, || None);
+        Self {
+            generic: BTreeMap::new(),
+            fast_key: None,
+            fast_values,
+            fast_disabled: false,
+        }
+    }
+
+    fn get(&self, row: usize, key: BatchKey) -> Option<&Value> {
+        if !self.fast_disabled && self.fast_key == Some((key.1, key.2)) {
+            return self.fast_values[row].as_ref();
+        }
+        self.generic.get(&key)
+    }
+
+    fn promote_fast(&mut self, members: &[EntityId]) {
+        let Some((component, field)) = self.fast_key.take() else {
+            self.fast_disabled = true;
+            return;
+        };
+        for (row, value) in self.fast_values.drain(..).enumerate() {
+            if let Some(value) = value {
+                self.generic.insert((members[row], component, field), value);
+            }
+        }
+        self.fast_disabled = true;
+    }
+
+    fn insert(
+        &mut self,
+        row: usize,
+        entity: EntityId,
+        field: &BatchField<'static>,
+        value: Value,
+        members: &[EntityId],
+    ) {
+        let key = field.key(entity);
+        if field.path.is_none() && !self.fast_disabled {
+            let fast_key = (key.1, key.2);
+            if self.fast_key.is_none() {
+                self.fast_key = Some(fast_key);
+            }
+            if self.fast_key == Some(fast_key) {
+                self.fast_values[row] = Some(value);
+                return;
+            }
+            self.promote_fast(members);
+        } else if field.path.is_some() && !self.fast_disabled {
+            self.promote_fast(members);
+        }
+        self.generic.insert(key, value);
+    }
+
+    fn into_commands(
+        mut self,
+        members: &[EntityId],
+        commands: &mut Vec<Command>,
+    ) -> Vec<Option<Value>> {
+        if let Some((component, field)) = self.fast_key {
+            for (row, value) in self.fast_values.iter_mut().enumerate() {
+                if let Some(value) = value.take() {
+                    commands.push(Command::SetField {
+                        entity: members[row],
+                        component,
+                        field: field.to_owned(),
+                        value,
+                    });
+                }
+            }
+        }
+        commands.extend(
+            self.generic
+                .into_iter()
+                .map(|((entity, component, field), value)| Command::SetField {
+                    entity,
+                    component,
+                    field: field.to_owned(),
+                    value,
+                }),
+        );
+        self.fast_values.clear();
+        self.fast_values
+    }
 }
 
 impl BatchModule {
@@ -34,17 +138,24 @@ impl BatchModule {
             update,
             factory,
             members: Vec::new(),
+            fast_values: Vec::new(),
+            resolved: RefCell::new(HashMap::new()),
         })
     }
 
     pub(super) fn run(
-        &self,
+        &mut self,
         host: &LuaHost,
         world: &World,
         commands: &mut Vec<Command>,
     ) -> Result<(), String> {
-        let writes = RefCell::new(BTreeMap::new());
-        let selected = Cell::new(None);
+        let writes = RefCell::new(BatchWrites::new(
+            self.members.len(),
+            std::mem::take(&mut self.fast_values),
+        ));
+        let resolved = &self.resolved;
+        let selected = Cell::new(None::<(usize, EntityId)>);
+        let members = &self.members;
         let active = || selected.get().ok_or_else(|| runtime_error("批行尚未选定"));
         host.with_budget(
             || format!("批脚本 {} 执行失败", self.name),
@@ -52,10 +163,10 @@ impl BatchModule {
                 host.lua.scope(|scope| {
                     let get =
                         scope.create_function(|lua, (_row, name): (Table, mlua::String)| {
-                            let entity = active()?;
+                            let (row, entity) = active()?;
                             let name = name.to_str()?;
-                            let field = BatchField::resolve(&name)?;
-                            if let Some(staged) = writes.borrow().get(&field.key(entity)) {
+                            let field = resolve_batch_field(&resolved, &name)?;
+                            if let Some(staged) = writes.borrow().get(row, field.key(entity)) {
                                 return field.to_lua(lua, staged);
                             }
                             world
@@ -64,27 +175,27 @@ impl BatchModule {
                         })?;
                     let set = scope.create_function(
                         |_, (_row, name, value): (Table, mlua::String, LuaValue)| {
-                            let entity = active()?;
+                            let (row, entity) = active()?;
                             let name = name.to_str()?;
-                            let field = BatchField::resolve(&name)?;
+                            let field = resolve_batch_field(&resolved, &name)?;
                             let value = lua_value::lua_to_field_value(value, field.schema)?;
                             let key = field.key(entity);
                             let mut writes = writes.borrow_mut();
                             let value = if let Some(path) = &field.path {
                                 // 整根覆盖才能让随后读写其他子路径也看见本次回调的改动。
                                 let mut root = writes
-                                    .get(&key)
+                                    .get(row, key)
                                     .cloned()
                                     .map_or_else(|| field.read_root(world, entity), Ok)?;
                                 path.replace(&mut root, value).map_err(runtime_error)?;
                                 root
                             } else {
-                                if !writes.contains_key(&key) {
+                                if writes.get(row, key).is_none() {
                                     field.read_root(world, entity)?;
                                 }
                                 value
                             };
-                            writes.insert(key, value);
+                            writes.insert(row, entity, &field, value, members);
                             Ok(())
                         },
                     )?;
@@ -94,12 +205,12 @@ impl BatchModule {
                         scope.create_function(move |_, (_batch, index): (Table, usize)| {
                             let entity = index
                                 .checked_sub(1)
-                                .and_then(|index| self.members.get(index))
+                                .and_then(|index| members.get(index))
                                 .copied()
                                 .ok_or_else(|| {
                                     runtime_error(format!("批行索引超出范围：{index}"))
                                 })?;
-                            selected.set(Some(entity));
+                            selected.set(Some((index - 1, entity)));
                             Ok(row.clone())
                         })?;
                     let len = scope.create_function(|_, (): ()| Ok(self.members.len()))?;
@@ -108,14 +219,7 @@ impl BatchModule {
                 })
             },
         )?;
-        commands.extend(writes.into_inner().into_iter().map(
-            |((entity, component, field), value)| Command::SetField {
-                entity,
-                component,
-                field: field.to_owned(),
-                value,
-            },
-        ));
+        self.fast_values = writes.into_inner().into_commands(members, commands);
         Ok(())
     }
 }
@@ -125,6 +229,20 @@ struct BatchField<'a> {
     root: &'a FieldSchema,
     schema: &'a FieldSchema,
     path: Option<FieldPath>,
+}
+
+fn resolve_batch_field(
+    cache: &RefCell<HashMap<String, Rc<BatchField<'static>>>>,
+    name: &str,
+) -> mlua::Result<Rc<BatchField<'static>>> {
+    if let Some(field) = cache.borrow().get(name).cloned() {
+        return Ok(field);
+    }
+    let field = Rc::new(BatchField::resolve(name)?);
+    cache
+        .borrow_mut()
+        .insert(name.to_owned(), Rc::clone(&field));
+    Ok(field)
 }
 
 impl BatchField<'static> {
@@ -203,3 +321,76 @@ const BATCH_FACTORY: &str = r#"
         })
     end
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_root_field_uses_member_order_without_map_nodes() {
+        let members = [EntityId::from_raw(4), EntityId::from_raw(8)];
+        let field = BatchField::resolve("core.transform.position").unwrap();
+        let mut writes = BatchWrites::new(members.len(), Vec::new());
+        writes.insert(
+            0,
+            members[0],
+            &field,
+            Value::Vec3([1.0, 2.0, 3.0]),
+            &members,
+        );
+        writes.insert(
+            1,
+            members[1],
+            &field,
+            Value::Vec3([4.0, 5.0, 6.0]),
+            &members,
+        );
+        let mut commands = Vec::new();
+        let recycled = writes.into_commands(&members, &mut commands);
+        assert!(recycled.capacity() >= members.len());
+        assert_eq!(commands.len(), 2);
+        assert!(matches!(
+            &commands[0],
+            Command::SetField { entity, value: Value::Vec3([1.0, 2.0, 3.0]), .. }
+                if *entity == members[0]
+        ));
+        assert!(matches!(
+            &commands[1],
+            Command::SetField { entity, value: Value::Vec3([4.0, 5.0, 6.0]), .. }
+                if *entity == members[1]
+        ));
+    }
+
+    #[test]
+    fn different_root_fields_promote_and_keep_deterministic_keys() {
+        let members = [EntityId::from_raw(4)];
+        let position = BatchField::resolve("core.transform.position").unwrap();
+        let rotation = BatchField::resolve("core.transform.rotation").unwrap();
+        let mut writes = BatchWrites::new(members.len(), Vec::new());
+        writes.insert(
+            0,
+            members[0],
+            &position,
+            Value::Vec3([1.0, 2.0, 3.0]),
+            &members,
+        );
+        writes.insert(
+            0,
+            members[0],
+            &rotation,
+            Value::Quat([0.0, 0.0, 0.0, 1.0]),
+            &members,
+        );
+        let mut commands = Vec::new();
+        writes.into_commands(&members, &mut commands);
+        assert_eq!(commands.len(), 2);
+        let fields: Vec<_> = commands
+            .iter()
+            .map(|command| match command {
+                Command::SetField { field, .. } => field.as_str(),
+                _ => panic!("批写只能产出 SetField"),
+            })
+            .collect();
+        assert_eq!(fields, ["position", "rotation"]);
+    }
+}

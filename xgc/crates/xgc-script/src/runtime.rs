@@ -26,6 +26,7 @@ use sources::{BatchSources, MountVm};
 struct Mount {
     path: String,
     vm: Option<MountVm>,
+    batch_registered: bool,
 }
 
 impl Mount {
@@ -51,7 +52,12 @@ struct EntityScripts {
 }
 
 impl EntityScripts {
-    fn reconcile(&mut self, entity: EntityId, script: &Script, error: &mut Option<String>) {
+    fn reconcile(
+        &mut self,
+        entity: EntityId,
+        script: &Script,
+        error: &mut Option<String>,
+    ) -> Vec<Rc<std::path::Path>> {
         let paths = mounted_paths(script);
         if self
             .mounts
@@ -59,7 +65,7 @@ impl EntityScripts {
             .map(|mount| mount.path.as_str())
             .eq(paths.clone())
         {
-            return;
+            return Vec::new();
         }
 
         // 相同路径按出现顺序认回旧 VM。先取到的副本始终优先保留。
@@ -71,12 +77,18 @@ impl EntityScripts {
                 Mount {
                     path: path.to_owned(),
                     vm: None,
+                    batch_registered: false,
                 }
             }
         }));
+        let mut removed_batches = Vec::new();
         for mount in previous {
+            if let Some(MountVm::Batch(path)) = &mount.vm {
+                removed_batches.push(Rc::clone(path));
+            }
             mount.dispatch(entity, LuaHost::destroy, error);
         }
+        removed_batches
     }
 
     fn prepare_mounts(
@@ -94,8 +106,11 @@ impl EntityScripts {
                     Err(err) => note_error(error, mount_error(&mount.path, entity, err)),
                 }
             }
-            if let Some(MountVm::Batch(path)) = &mount.vm {
-                batches.add_member(path, entity);
+            if !mount.batch_registered {
+                if let Some(MountVm::Batch(path)) = &mount.vm {
+                    batches.add_member(path, entity);
+                    mount.batch_registered = true;
+                }
             }
         }
     }
@@ -109,6 +124,19 @@ impl EntityScripts {
         for mount in &self.mounts {
             mount.dispatch(entity, &hook, error);
         }
+    }
+
+    fn has_entity_mounts(&self) -> bool {
+        self.mounts
+            .iter()
+            .any(|mount| matches!(mount.vm, Some(MountVm::Entity(_))))
+    }
+
+    fn batch_paths(&self) -> impl Iterator<Item = Rc<std::path::Path>> + '_ {
+        self.mounts.iter().filter_map(|mount| match &mount.vm {
+            Some(MountVm::Batch(path)) => Some(Rc::clone(path)),
+            _ => None,
+        })
     }
 
     fn drain_into(&self, pending: &mut Vec<Command>) {
@@ -200,6 +228,7 @@ impl ScriptRuntime {
         let mut pending = Vec::new();
         let error = &mut self.frame_error;
         self.batches.begin_frame();
+        let mut removed_batch_members = Vec::new();
         self.entries.retain(|&entity, scripts| {
             if self
                 .script_keys
@@ -210,7 +239,15 @@ impl ScriptRuntime {
             }
             // 挂载已退出，现在只收销毁钩子的写入。
             scripts.commands.borrow_mut().clear();
-            scripts.dispatch(entity, LuaHost::destroy, error);
+            removed_batch_members.extend(
+                scripts
+                    .batch_paths()
+                    .map(|path| (path, entity))
+                    .collect::<Vec<_>>(),
+            );
+            if scripts.has_entity_mounts() {
+                scripts.dispatch(entity, LuaHost::destroy, error);
+            }
             if world.key(entity).is_none() {
                 // 旧端已删除实体的自身 setter 是空操作，不能因此连带拒绝对其他实体的写入。
                 scripts
@@ -228,10 +265,15 @@ impl ScriptRuntime {
             scripts.drain_into(&mut pending);
             false
         });
+        for (path, entity) in removed_batch_members {
+            self.batches.remove_member(&path, entity);
+        }
         for &(entity, key) in &self.script_keys {
             let script = world.get::<Script>(key).expect("脚本组件在派发期间只读");
             let scripts = self.entries.entry(entity).or_default();
-            scripts.reconcile(entity, script, error);
+            for path in scripts.reconcile(entity, script, error) {
+                self.batches.remove_member(&path, entity);
+            }
             scripts.prepare_mounts(&self.assets, &self.view, &mut self.batches, entity, error);
             // 同一步更早的钩子可能已经销毁了本实体。旧端 `run_hook` 对不在 Scene 里的实体
             // 跳过非 Destroy 阶段；这里仍先建好挂载，下一帧由 entries.retain 按序补 on_destroy，
@@ -239,10 +281,12 @@ impl ScriptRuntime {
             let destroyed = self.view.borrow().is_destroyed(entity.raw());
             if !destroyed {
                 // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
-                scripts.dispatch(entity, LuaHost::start_legacy, error);
-                scripts.dispatch(entity, |host| host.update_legacy(dt), error);
-                if !paused {
-                    scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+                if scripts.has_entity_mounts() {
+                    scripts.dispatch(entity, LuaHost::start_legacy, error);
+                    scripts.dispatch(entity, |host| host.update_legacy(dt), error);
+                    if !paused {
+                        scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+                    }
                 }
             }
             scripts.drain_into(&mut pending);
@@ -254,11 +298,13 @@ impl ScriptRuntime {
                 continue;
             }
             if let Some(scripts) = self.entries.get(&event.entity) {
-                scripts.dispatch(
-                    event.entity,
-                    |host| host.collision_legacy(event.enter, event.other),
-                    error,
-                );
+                if scripts.has_entity_mounts() {
+                    scripts.dispatch(
+                        event.entity,
+                        |host| host.collision_legacy(event.enter, event.other),
+                        error,
+                    );
+                }
                 scripts.drain_into(&mut pending);
             }
         }
@@ -267,11 +313,13 @@ impl ScriptRuntime {
                 continue;
             }
             if let Some(scripts) = self.entries.get(&event.entity) {
-                scripts.dispatch(
-                    event.entity,
-                    |host| host.anim_event_legacy(&event.name),
-                    error,
-                );
+                if scripts.has_entity_mounts() {
+                    scripts.dispatch(
+                        event.entity,
+                        |host| host.anim_event_legacy(&event.name),
+                        error,
+                    );
+                }
                 scripts.drain_into(&mut pending);
             }
         }
@@ -500,7 +548,7 @@ impl ScriptRuntime {
     fn reload_modules(&mut self, changed_only: bool) -> Result<usize, String> {
         let mut modules = Vec::new();
         for (&entity, scripts) in &mut self.entries {
-            for Mount { path, vm } in &mut scripts.mounts {
+            for Mount { path, vm, .. } in &mut scripts.mounts {
                 let Some(MountVm::Entity(vm)) = vm else {
                     continue;
                 };
