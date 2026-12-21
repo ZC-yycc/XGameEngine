@@ -1412,7 +1412,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达但 GPU 14.450368 ms 超过 11 ms，正式窗口/显存峰值复验待补。 |
+| M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达但当前 GPU pass 总和 p99 **22.392000 ms** 仍超过 11 ms，正式窗口/显存峰值复验待补。 |
 | M3 | 变体结构覆盖、嵌套实例仍待验收。独立场景增删来源实体已通过编辑器和 Agent JSON-RPC 回归，原生窗口合成仍有开放边界。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3/S4 全预算仍待验收。S3 宿主与渲染入口子项已达，完整固定步和隔离姿态诊断仍未达。S4 固定步与加载子项已达，脚本 ≤0.5 ms 仍未达。 |
 | M5 | S3、S4 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 宿主与渲染入口子项已达，GPU、显存和冷加载仍开放。S4 固定步子项已达，脚本预算仍开放。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
@@ -1431,6 +1431,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。优化有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
 - 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222-for-each.log`。
 - 2026-12-22 为 S1 阴影 pass 增加四级 CSM 与六个点光面共十个常驻 64 B uniform buffer / bind group，逐帧只上传矩阵。50k RTX 2060 / Vulkan / Release / 1920×1080 / MSAA 4×复测画面哈希仍为 `14d291c3ed90bc3f`，GPU pass 总和 p99 **5.600320 ms**，首尾跨度 p99 **5.766784 ms**，CPU 提交 p99 **0.4416 ms**。该缓存保持确定性并消除重复资源创建，200k 主实例化 pass 仍超过 11 ms，S1 200k GPU 门槛继续开放。[S1 缓存复测](acceptance/s1/README.md)
+- 同一提交按正式 20 次时间戳采样复跑 200k。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 **15.976032 ms**，全部 GPU pass 总和 p99 **22.392000 ms**，首尾跨度 p99 **22.632000 ms**。前 9 个样本高于后续稳定样本，当前收据仍不能关闭 11 ms 预算。[S1 200k 正式复测](acceptance/s1/README.md)
 - 2026-12-22 用当前工作区再次独立复跑 S2 中档三轮。完整固定步 p99 为 4.977 / 5.351 / 4.988 ms，中位 4.988 ms；Rapier prepare+run p99 为 0.235 / 0.230 / 0.242 ms，中位 0.235 ms；首步中位 107.931 ms；三轮采样均为 0 次 / 0 B，哈希与 2026-12-21 收据一致，退出码均为 0。S2 当前收据与逐轮日志见 `acceptance/s2/s2-current-20261222.json` 和 `acceptance/s2/evidence/s2-current-20261222/`，当前开放表中的 S2 保持已通过。
 
 #### 结构性预制体门槛的下一次实现边界

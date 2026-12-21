@@ -45,3 +45,5 @@ cargo test --locked --offline -j 2 --release -p xgc-render --test static_city st
 `ShadowTarget` 现在为四级 CSM 和六个点光面常驻十个 64 B uniform buffer / bind group，逐帧只写矩阵。50k、RTX 2060、Vulkan、Release、1920×1080、MSAA 4×、预热 3 步、时间戳采样 5 次的复测画面哈希仍为 `14d291c3ed90bc3f`。GPU pass 总和 p99 为 **5.600320 ms**，首尾跨度 p99 为 **5.766784 ms**，CPU 提交 p99 为 **0.4416 ms**。完整输出及 SHA-256 保存在 [`evidence/s1-shadow-frame-cache-20261222.log`](evidence/s1-shadow-frame-cache-20261222.log)，哈希为 `514785AC2420E02825343C389615D3C0CB5E05955D62C814335FF2C58EFD3CA6`。
 
 该改动保持 200k GPU 门槛未关闭。它消除了阴影帧绑定的重复资源创建，但主实例化 pass 仍是主要 GPU 成本，200k 的 11 ms 预算需要另行专项优化和正式复验。
+
+同一提交又按正式 20 次时间戳采样复跑 200k。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 为 **15.976032 ms**，全部 GPU pass 总和 p99 为 **22.392000 ms**，首尾跨度 p99 为 **22.632000 ms**。前 9 个样本明显高于后续稳定样本，说明本机设备时钟 / 队列热身仍影响正式 p99。该收据不能关闭预算，完整日志和 SHA-256 见 [`evidence/s1-shadow-frame-cache-20261222-formal-200k.log`](evidence/s1-shadow-frame-cache-20261222-formal-200k.log) 与 `E6F5D9A005BB4298C63095AF33DB2704642C905441E7049FC3663C0F9F573BDF`。
