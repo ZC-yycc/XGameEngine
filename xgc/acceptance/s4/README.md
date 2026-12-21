@@ -48,3 +48,9 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 ## 2026-12-22 整段 Lua 数组迭代五轮
 
 在同一夹具与五轮口径下，紧凑数组改用 mlua 的 `Table::for_each_value`，把 Lua 锁与栈保护提升到整段读取。数组长度不等于成员数时仍回到 `sequence_values`，保留额外元素忽略、缺项和非数字错误语义。五轮 `host_step` p99 为 **2.197 / 3.239 / 3.622 / 2.112 / 2.110 ms**，中位 **2.197 ms**；`script_phase` p99 为 **3.059 / 2.309 / 2.203 / 1.986 / 2.072 ms**，中位 **2.203 ms**；首步加载中位 **29.145 ms**。五轮分配均为 **87 次 / 1,575,168 B 每帧**，终态脚本哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，脚本阶段 **0.5 ms** 子预算仍未通过。原始输出见 [`s4-batch-for-each-20261222.log`](evidence/s4-batch-for-each-20261222.log)，原始正文 SHA-256 为 `0947B594CB831AB5ABD7FFFD4DB5E9D761D30F652CEA9A9E8DCA704A2CFC46AB`。 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志见 [`s4-script-host-tests-20261222-for-each.log`](evidence/s4-script-host-tests-20261222-for-each.log)。
+
+## 2026-12-22 脚本阶段下界拆分
+
+Release 下界诊断显示，10,000 实体的空批回调 p50 为 **0.072 ms**，逐行 `batch:entity` 迭代 p50 为 **1.336 ms**。同一临时探针把当前批脚本拆成每帧生成三个 Lua 数组与只调用 `batch:set_vec3` 两部分。每帧生成数组的 p50 为 **1.980 ms**，预先生成数组后的 `set_vec3` p50 为 **1.064 ms**，空批仍为 **0.072 ms**。数组构造约占 **0.916 ms**，宿主写回约占 **0.992 ms**，二者都高于 0.5 ms 子预算的剩余空间。完整输出见 [`s4-floor-probe-20261222.log`](evidence/s4-floor-probe-20261222.log)，SHA-256 `4525746280875B1B005122D72292AA6BC3956F7047DC1FC8288EBCAB675C2700`。
+
+该拆分只用于确定优化边界，临时探针没有进入仓库。要达到 0.5 ms，需要一次性设计减少 Lua 表边界的数据导向 API，并补齐通用字段语义。本轮不改变脚本源码、实体规模、计时范围或预算，S4 继续开放。

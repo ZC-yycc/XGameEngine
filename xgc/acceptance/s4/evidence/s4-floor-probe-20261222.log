@@ -1,0 +1,26 @@
+S4 lower-bound and Lua batch probe
+日期：2026-12-22 05:24 +08:00
+
+复跑命令（仓库内可复跑下界诊断）：
+$env:PATH="$env:USERPROFILE\\.cargo\\bin;$env:PATH"
+cargo test --manifest-path xgc/Cargo.toml --release --locked --offline -p xgc-script --test s4_floor -- --ignored --nocapture --test-threads=1
+
+s4_floor 实测输出：
+S4FLOOR none      entities=    0 mounted=    0 first_ms=0.034 p50_ms=0.000 p95_ms=0.000 min_ms=0.000
+S4FLOOR noscript  entities=10000 mounted=    0 first_ms=2.607 p50_ms=1.870 p95_ms=1.881 min_ms=1.868
+S4FLOOR empty     entities=10000 mounted=10000 first_ms=9.902 p50_ms=0.072 p95_ms=0.075 min_ms=0.072
+S4FLOOR len       entities=10000 mounted=10000 first_ms=9.323 p50_ms=0.072 p95_ms=0.074 min_ms=0.072
+S4FLOOR iter      entities=10000 mounted=10000 first_ms=10.728 p50_ms=1.336 p95_ms=1.398 min_ms=1.334
+S4FLOOR set       entities=10000 mounted=10000 first_ms=24.711 p50_ms=15.469 p95_ms=16.347 min_ms=14.862
+S4FLOOR full      entities=10000 mounted=10000 first_ms=25.936 p50_ms=15.453 p95_ms=15.719 min_ms=15.343
+S4FLOOR ent_empty entities= 1000 mounted= 1000 first_ms=404.448 p50_ms=1.657 p95_ms=1.776 min_ms=1.613
+S4FLOOR ent_full  entities= 1000 mounted= 1000 first_ms=414.691 p50_ms=3.453 p95_ms=3.884 min_ms=3.332
+S4FLOOR breakdown entities=10000 plan_p50_ms=0.784 apply_p50_ms=1.352 total_p50_ms=2.136 plan_p95_ms=0.912 apply_p95_ms=1.503
+
+临时同一进程 probe（测试文件未保留，仅用于拆分当前批脚本的额外成本）：
+- 每帧生成 xs/ys/zs 三个 10,000 元素 Lua 数组，再调用 batch:set_vec3，p50=1.980 ms，p95=2.087 ms。
+- 预先生成三数组，只调用 batch:set_vec3，p50=1.064 ms，p95=1.076 ms。
+- 空批回调，p50=0.072 ms，p95=0.074 ms。
+- 因此当前脚本的三数组构造约占 0.916 ms，set_vec3 与宿主写回约占 0.992 ms。两项相加已超过 0.5 ms 子预算，不能通过改变采样、实体数或预算声明关闭。
+
+结论：现有 `batch:set_vec3` 的契约保持优化已把宿主写回压到约 1 ms，剩余差距主要来自 Lua 侧每帧构造数组和 API 边界。达到 0.5 ms 需要一次性设计更少 Lua 表边界的数据导向 API，并补齐通用字段语义。本次不修改生产代码、测试夹具或验收预算，S4 继续开放。
