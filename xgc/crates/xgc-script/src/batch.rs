@@ -128,6 +128,26 @@ impl BatchWrites {
         }
     }
 
+    fn replace_fast_vec3(&mut self, field: &BatchField<'static>, members: &[EntityId]) -> bool {
+        if field.path.is_some() || self.fast_disabled || !self.generic.is_empty() {
+            return false;
+        }
+        let key = (field.component, field.root.name.as_str());
+        match self.fast_key {
+            None => self.fast_key = Some(key),
+            Some(current) if current != key => {
+                self.promote_fast(members);
+                return false;
+            }
+            Some(_) => {}
+        }
+        self.fast_vec3_key = Some(key);
+        for (slot, value) in self.fast_vec3_values.iter().copied().enumerate() {
+            self.fast_values[slot] = Some(Value::Vec3(value));
+        }
+        true
+    }
+
     fn take_fast_vec3(&mut self) -> Option<OwnedVec3Batch> {
         let key = self.fast_vec3_key.take()?;
         if self.fast_disabled || !self.generic.is_empty() || self.fast_key != Some(key) {
@@ -273,12 +293,6 @@ impl BatchModule {
                                 let fast_sequence = xs.raw_len() == members.len()
                                     && ys.raw_len() == members.len()
                                     && zs.raw_len() == members.len();
-                                let xs_table = xs.clone();
-                                let ys_table = ys.clone();
-                                let zs_table = zs.clone();
-                                let mut xs = xs.sequence_values::<f64>();
-                                let mut ys = ys.sequence_values::<f64>();
-                                let mut zs = zs.sequence_values::<f64>();
                                 let mut writes = writes.borrow_mut();
                                 if fast_sequence {
                                     let mut read_axis = |table: &Table, axis: usize| {
@@ -291,15 +305,20 @@ impl BatchModule {
                                             })
                                             .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))
                                     };
-                                    read_axis(&xs_table, 0)?;
-                                    read_axis(&ys_table, 1)?;
-                                    read_axis(&zs_table, 2)?;
-                                    for row in 0..members.len() {
-                                        let entity = members[row];
-                                        let value = writes.fast_vec3_values[row];
-                                        writes.insert_vec3(row, entity, &field, value, members);
+                                    read_axis(&xs, 0)?;
+                                    read_axis(&ys, 1)?;
+                                    read_axis(&zs, 2)?;
+                                    if !writes.replace_fast_vec3(&field, members) {
+                                        for row in 0..members.len() {
+                                            let entity = members[row];
+                                            let value = writes.fast_vec3_values[row];
+                                            writes.insert_vec3(row, entity, &field, value, members);
+                                        }
                                     }
                                 } else {
+                                    let mut xs = xs.sequence_values::<f64>();
+                                    let mut ys = ys.sequence_values::<f64>();
+                                    let mut zs = zs.sequence_values::<f64>();
                                     for row in 0..members.len() {
                                         let value = [
                                             xs.next()
