@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-22",
+  "fixture": "physics_yard_mid",
+  "binary": "current workspace release",
+  "command": "cargo test --manifest-path xgc/Cargo.toml --locked --offline --release -p xgc-sim --test physics_yard physics_yard_mid -- --ignored --nocapture --test-threads=1",
+  "workload": {
+    "dynamic_boxes": 5000,
+    "static_boxes": 20000,
+    "entities": 25000,
+    "dt_seconds": 0.016666668,
+    "warmup_steps": 18,
+    "samples_per_round": 24,
+    "rounds": 3
+  },
+  "metrics": {
+    "full_step_ms": {
+      "p50": [4.769, 4.710, 4.775],
+      "p95": [4.919, 5.101, 4.983],
+      "p99": [4.977, 5.351, 4.988],
+      "p50_median": 4.769,
+      "p95_median": 4.983,
+      "p99_median": 4.988
+    },
+    "rapier_prepare_run_ms": {
+      "p50": [0.227, 0.228, 0.227],
+      "p95": [0.229, 0.229, 0.229],
+      "p99": [0.235, 0.230, 0.242],
+      "p99_median": 0.235
+    },
+    "setup_ms": [9.680, 9.837, 9.977],
+    "first_step_ms": [107.931, 106.337, 111.535],
+    "sample_allocations": {
+      "calls": [0, 0, 0],
+      "bytes": [0, 0, 0],
+      "every_round_exact": true
+    }
+  },
+  "state": {
+    "initial_hash": "7918e27c891574d5",
+    "warmup_hash": "d7fe20bac91574d5",
+    "end_hash": "d7fe20bac91574d5",
+    "first_box_y": 0.496847,
+    "pipeline_skip_regression": "passed",
+    "settled_sleep_allocation_regression": "debug_and_release_0_calls_0_bytes"
+  },
+  "memory": {
+    "peak_working_set_bytes": 110444544,
+    "peak_working_set_mib": 105.328,
+    "source": "acceptance/s2/s2-final-20261221.json",
+    "current_timing_rerun_did_not_resample": true
+  },
+  "budgets": {
+    "full_step_p99_ms": 6.7,
+    "rapier_prepare_run_p99_ms": 4.0,
+    "working_set_bytes": 1073741824,
+    "load_ms": 200
+  },
+  "result": {
+    "strict_every_round_gate": "pass",
+    "all_full_step_p99_under_budget": true,
+    "all_rapier_p99_under_budget": true,
+    "all_sample_allocations_zero": true,
+    "load_under_budget": true,
+    "memory_under_budget": true
+  },
+  "logs": [
+    {"path": "acceptance/s2/evidence/s2-current-20261222/round-1.log", "sha256": "872788FD67F33605B4B72127BD0EA8EDCCC946D8CF7C1A57304E25EB163138A5"},
+    {"path": "acceptance/s2/evidence/s2-current-20261222/round-2.log", "sha256": "CD287C8FC41FACFE493F9B67BF6FB171202FB0DC700983F5136D787C1FEB8DEF"},
+    {"path": "acceptance/s2/evidence/s2-current-20261222/round-3.log", "sha256": "A6D634225AE7DC4B59332C09BA8BF24B5050E9654748CA03CBF3E8A487A65F93"}
+  ]
+}

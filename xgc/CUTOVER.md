@@ -1420,6 +1420,8 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 
 ### 2026-12-21 继续审计结论
 
+- M6 G3 后续使用同一旧端截图路径完成严格同取景复验，Harbor 内部差异 8（0.0009%）、Lighthouse 2（0.0002%），两帧均通过内部 ≤0.01% 门槛。旧取景的 0.0190% / 0.0128% 只保留为历史诊断，不能继续作为现行开放项。证据为 `acceptance/m6-real/evidence/g3-strict-parity/shot-fixed/`。
+
 - M3 的变体结构覆盖和嵌套实例不是缺少一条普通回归。变体落盘模型只有 `base + overrides`，`variant::definition()` 通过字段集合反证拒绝实体或组件增删。嵌套资产则由 `asset_parents()` 遇到 `PrefabInstance` 直接拒绝。放宽任一拒绝会改变继承、来源 ID 和磁盘契约，必须先设计一次性新格式与实例语义，当前仍保持开放。
 - M4/M5 的 S4 脚本阶段 p99 中位已降至 2.444 ms，仍高于 0.5 ms；S1 200k GPU p99 仍为 14.450368 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
 - M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
@@ -1428,6 +1430,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算继续开放。[S4 五轮复测](acceptance/s4/README.md)
 - 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。优化有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
 - 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222-for-each.log`。
+- 2026-12-22 用当前工作区再次独立复跑 S2 中档三轮。完整固定步 p99 为 4.977 / 5.351 / 4.988 ms，中位 4.988 ms；Rapier prepare+run p99 为 0.235 / 0.230 / 0.242 ms，中位 0.235 ms；首步中位 107.931 ms；三轮采样均为 0 次 / 0 B，哈希与 2026-12-21 收据一致，退出码均为 0。S2 当前收据与逐轮日志见 cceptance/s2/s2-current-20261222.json 和 cceptance/s2/evidence/s2-current-20261222/，当前开放表中的 S2 保持已通过。
 
 #### 结构性预制体门槛的下一次实现边界
 
