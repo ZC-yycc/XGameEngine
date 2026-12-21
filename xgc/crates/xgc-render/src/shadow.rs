@@ -44,6 +44,12 @@ pub(super) const CASTER_DEPTH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState 
     clamp: 0.0,
 };
 
+/// 阴影帧的投影矩阵槽位。每个方向级联和点光面各占一个，设备生命周期内复用。
+struct ShadowFrameSlot {
+    buffer: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+}
+
 /// 阴影图 + 比较采样器 + 深度 pass 管线（设备生命周期内复用）。
 pub(crate) struct ShadowTarget {
     sizes: [u32; 2],
@@ -58,7 +64,6 @@ pub(crate) struct ShadowTarget {
     skin: super::shadow_skin::SkinnedShadow,
     /// 点光立方体阴影的六面深度图与面视图。
     point: PointShadowTarget,
-    frame_layout: wgpu::BindGroupLayout,
     instance_layout: wgpu::BindGroupLayout,
     static_batches: Vec<Range<u32>>,
     /// 阴影实例缓冲与绑定组跨帧复用（容量够就只 `write_buffer`）：50k 投射体每帧
@@ -68,6 +73,29 @@ pub(crate) struct ShadowTarget {
     /// 无姿态静态场景的投射体列表。模型矩阵和批次不随光视图矩阵变化，按世界
     /// revision 复用，避免每帧重扫 50k DrawItem 并重新打包 3.2 MiB。
     static_casters: Option<(u64, Vec<super::shadow_skin::Caster<'static>>)>,
+    /// 每级 / 每面复用的光视图 uniform。每帧只覆写 64 字节矩阵，避免在 S1 的
+    /// 十个阴影 pass 上重复创建 GPU buffer 和 bind group。
+    frame_slots: [ShadowFrameSlot; SHADOW_CASCADES + POINT_SHADOW_FACES],
+}
+
+impl ShadowFrameSlot {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("xgc-shadow-frame-buffer"),
+            size: 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("xgc-shadow-frame-bind"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        Self { buffer, bind }
+    }
 }
 
 fn directional_views(
@@ -204,6 +232,7 @@ impl ShadowTarget {
         });
         let (map_view, layer_views) = directional_views(device, sun);
         let skin = super::shadow_skin::SkinnedShadow::new(context, &frame_layout);
+        let frame_slots = std::array::from_fn(|_| ShadowFrameSlot::new(device, &frame_layout));
         Self {
             sizes,
             map_view,
@@ -222,12 +251,12 @@ impl ShadowTarget {
             pipeline,
             skin,
             point: PointShadowTarget::new(context, point),
-            frame_layout,
             instance_layout,
             static_batches: Vec::new(),
             instance_buffer: None,
             instance_bytes: Vec::new(),
             static_casters: None,
+            frame_slots,
         }
     }
 
@@ -244,6 +273,22 @@ impl ShadowTarget {
             self.point = PointShadowTarget::new(context, sizes[1]);
         }
         self.sizes = sizes;
+    }
+
+    /// 更新指定阴影 pass 的矩阵并返回常驻绑定组。
+    fn write_frame(
+        &self,
+        context: &GpuContext,
+        slot: usize,
+        matrix: super::camera::Mat4,
+    ) -> &wgpu::BindGroup {
+        let mut bytes = [0u8; 64];
+        for (word, value) in bytes.chunks_exact_mut(4).zip(matrix) {
+            word.copy_from_slice(&value.to_le_bytes());
+        }
+        let frame = &self.frame_slots[slot];
+        context.queue().write_buffer(&frame.buffer, 0, &bytes);
+        &frame.bind
     }
 
     /// 主 pass 采样用：`(深度图视图, 比较采样器)`；没有阴影时用 1×1 假图。
@@ -381,13 +426,8 @@ impl ShadowTarget {
         });
         let mut directional_draw_calls = 0;
         for cascade in 0..directional_passes {
-            let frame_bind = {
-                shadow_frame_bind(
-                    context,
-                    &self.frame_layout,
-                    cascades.unwrap().view_proj[cascade],
-                )
-            };
+            let frame_bind =
+                self.write_frame(context, cascade, cascades.unwrap().view_proj[cascade]);
             {
                 let label = "xgc-shadow-pass";
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -407,7 +447,7 @@ impl ShadowTarget {
                 directional_draw_calls += draw_casters(
                     &mut pass,
                     &self.pipeline,
-                    &frame_bind,
+                    frame_bind,
                     instance_bind,
                     casters,
                     &self.static_batches,
@@ -415,14 +455,14 @@ impl ShadowTarget {
                 );
                 directional_draw_calls +=
                     self.skin
-                        .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
+                        .draw(&mut pass, frame_bind, &skin_bindings, skin_meshes);
             }
         }
         let mut point_draw_calls = 0usize;
         if let Some(point) = point {
             for face in 0..POINT_SHADOW_FACES {
                 let frame_bind =
-                    { shadow_frame_bind(context, &self.frame_layout, point.matrices()[face]) };
+                    self.write_frame(context, SHADOW_CASCADES + face, point.matrices()[face]);
                 {
                     let label = "xgc-point-shadow-pass";
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -442,14 +482,14 @@ impl ShadowTarget {
                     draw_casters(
                         &mut pass,
                         &self.pipeline,
-                        &frame_bind,
+                        frame_bind,
                         instance_bind,
                         casters,
                         &self.static_batches,
                         gpu_meshes,
                     );
                     self.skin
-                        .draw(&mut pass, &frame_bind, &skin_bindings, skin_meshes);
+                        .draw(&mut pass, frame_bind, &skin_bindings, skin_meshes);
                     // 每个面都画一遍全部投射体：这就是"逐面剔除还没做"的可观测口径。
                     point_draw_calls += casters.len();
                 }
@@ -477,35 +517,6 @@ pub(crate) struct ShadowStats {
     pub(crate) directional_passes: usize,
     pub(crate) directional_draw_calls: usize,
     pub(crate) point_draw_calls: usize,
-}
-
-/// 一帧的阴影 pass 用的小 uniform：只有一个光视图投影。
-fn shadow_frame_bind(
-    context: &GpuContext,
-    layout: &wgpu::BindGroupLayout,
-    matrix: super::camera::Mat4,
-) -> wgpu::BindGroup {
-    let mut bytes = Vec::with_capacity(64);
-    for value in matrix {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
-        label: Some("xgc-shadow-frame-buffer"),
-        size: 64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    context.queue().write_buffer(&buffer, 0, &bytes);
-    context
-        .device()
-        .create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("xgc-shadow-frame-bind"),
-            layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buffer.as_entire_binding(),
-            }],
-        })
 }
 
 /// 只合并同网格的连续槽位。`instance_index` 仍直接查原顺序的模型矩阵，

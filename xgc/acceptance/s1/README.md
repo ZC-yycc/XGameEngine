@@ -39,3 +39,9 @@ cargo test --locked --offline -j 2 --release -p xgc-render --test static_city st
 ## 证据绑定
 
 收据绑定到 JSON 中列出的 50k 与 200k 日志。所有日志的 SHA-256 已写入 JSON。提交后若代码或夹具再次变化，必须重跑并更新收据，不能沿用旧哈希。
+
+## 2026-12-22 阴影帧绑定缓存复测
+
+`ShadowTarget` 现在为四级 CSM 和六个点光面常驻十个 64 B uniform buffer / bind group，逐帧只写矩阵。50k、RTX 2060、Vulkan、Release、1920×1080、MSAA 4×、预热 3 步、时间戳采样 5 次的复测画面哈希仍为 `14d291c3ed90bc3f`。GPU pass 总和 p99 为 **5.600320 ms**，首尾跨度 p99 为 **5.766784 ms**，CPU 提交 p99 为 **0.4416 ms**。完整输出及 SHA-256 保存在 [`evidence/s1-shadow-frame-cache-20261222.log`](evidence/s1-shadow-frame-cache-20261222.log)，哈希为 `514785AC2420E02825343C389615D3C0CB5E05955D62C814335FF2C58EFD3CA6`。
+
+该改动保持 200k GPU 门槛未关闭。它消除了阴影帧绑定的重复资源创建，但主实例化 pass 仍是主要 GPU 成本，200k 的 11 ms 预算需要另行专项优化和正式复验。
