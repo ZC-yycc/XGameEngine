@@ -169,6 +169,7 @@ fn tools_list_exposes_every_agent_method() {
         "edit.plan_prefab_instantiate",
         "edit.plan_prefab_field_revert",
         "edit.plan_prefab_revert",
+        "edit.plan_prefab_apply",
         "edit.apply",
         "edit.revert",
         "edit.undo",
@@ -254,6 +255,7 @@ fn tools_advertise_their_actual_inputs() {
         ("world_restore", "data"),
         ("edit_plan", "commands"),
         ("edit_plan_prefab_revert", "entity"),
+        ("edit_plan_prefab_apply", "entity"),
         ("edit_apply", "plan_id"),
         ("edit_revert", "tx_id"),
         ("script_check", "source"),
@@ -270,6 +272,7 @@ fn tools_advertise_their_actual_inputs() {
         ("world_get", "id"),
         ("edit_plan_prefab_field_revert", "entity"),
         ("edit_plan_prefab_revert", "entity"),
+        ("edit_plan_prefab_apply", "entity"),
         ("edit_apply", "plan_id"),
         ("edit_revert", "tx_id"),
     ] {

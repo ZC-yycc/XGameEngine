@@ -2,14 +2,34 @@
 
 use serde_json::{json, Value as Json};
 use xgc_base::diagnostics::EDIT_REVISION_CONFLICT;
-use xgc_world::TxRecord;
+use xgc_host::prefab::PrefabApply;
+use xgc_world::{Plan, TxRecord};
 
 use crate::{required_u64, Agent};
 
+pub(super) enum PendingPlan {
+    World(Plan),
+    Prefab(Box<PrefabApply>),
+}
+
 pub(super) struct ApplyReceipt {
     plan_id: u64,
-    // 日志只追加，直到换世界时与回执索引一起重置，无需在回执中再存一份逆命令。
-    record_index: usize,
+    result: Commit,
+}
+
+// 日志只追加。纯资产写入没有世界事务，两个入口均不复制普通事务的逆命令。
+enum Commit {
+    World(usize),
+    Prefab(Json),
+}
+
+impl Commit {
+    fn receipt(&self, agent: &Agent<'_>) -> Json {
+        match self {
+            Self::World(index) => receipt_json(&agent.journal.records()[*index]),
+            Self::Prefab(value) => value.clone(),
+        }
+    }
 }
 
 impl Agent<'_> {
@@ -33,7 +53,7 @@ impl Agent<'_> {
                     receipt.plan_id
                 ));
             }
-            return Ok(receipt_json(&self.journal.records()[receipt.record_index]));
+            return Ok(receipt.result.receipt(self));
         }
 
         // 请求中的版本填错时，客户端可以更正参数后重试原计划。
@@ -47,23 +67,24 @@ impl Agent<'_> {
             .plans
             .remove(&plan_id)
             .ok_or_else(|| format!("未知 plan_id：{plan_id}"))?;
-        self.claim_plan_ids(&plan)?;
-        let record_index = self.journal.len();
-        let applied = self
-            .world
-            .apply_logged(&plan, &mut self.journal)
-            .map_err(|diagnostics| format!("应用失败：{diagnostics:?}"))?;
-        let record = &self.journal.records()[record_index];
-        let response = receipt_json(record);
-        self.applied.insert(record.tx_id, applied);
+        let result = match plan {
+            PendingPlan::World(plan) => {
+                self.claim_plan_ids(&plan)?;
+                let record_index = self.journal.len();
+                let applied = self
+                    .world
+                    .apply_logged(&plan, &mut self.journal)
+                    .map_err(|diagnostics| format!("应用失败：{diagnostics:?}"))?;
+                self.applied
+                    .insert(self.journal.records()[record_index].tx_id, applied);
+                Commit::World(record_index)
+            }
+            PendingPlan::Prefab(plan) => Commit::Prefab(self.apply_prefab(*plan)?),
+        };
+        let response = result.receipt(self);
         if let Some(key) = key {
-            self.apply_receipts.insert(
-                key.to_owned(),
-                ApplyReceipt {
-                    plan_id,
-                    record_index,
-                },
-            );
+            self.apply_receipts
+                .insert(key.to_owned(), ApplyReceipt { plan_id, result });
         }
         Ok(response)
     }

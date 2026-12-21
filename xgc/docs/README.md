@@ -39,11 +39,11 @@
 - **收口后核对到的数字/差异**：
   - `xgc plan`：实测 **15 个系统 / 11 批 + 宿主**；CUTOVER 旧段写 16 系统/12 批，README 写 15 系统；复验纪要已记 15/11。
   - `xgc schema`：实测 **31 个内建类型 / 81,618 字节**（含结尾换行；JSON 语义 28,661 字节）；CUTOVER 记 81,617 字节（不含末尾换行）、README 写 30 类型/38,848 字节（旧切片）；口径已在 [reference.md](reference.md) §4.1 说明。
-  - MCP/JSON-RPC：旧记录 22；M3 前实测 23；M3 落地后重建 debug 并复测 `tools/list` 为 **24 项**（含 `edit_plan_prefab_revert`）；以 `tools/list` 实测为准（见 [reference.md](reference.md) §3.1）。
+  - MCP 与 JSON-RPC 的工具发现、预制体写回与撤销语义见 [reference.md](reference.md) §3。
   - 测试数：2026-12-17 基线 228 目标 / 1,159 通过 / 30 忽略；2026-12-18 收口全量见 CUTOVER 复验纪要；STATUS/README 的 626 通过 / 1 忽略为历史切片；文档不写死“当前测试数”，以实跑为准。
   - `xgc/acceptance/` 仍没有 `env.json` / `showcase.json`（旧参考集 README 引用）；`m1/`、`m6-real/`、`real-project/` 已是 2026-12-17/18 收口的已提交验收证据。
-- 文档中的“实测”均指 2026-12-17 至 12-18 在 `E:\GitHubClone\XGameEngine` 用 debug 版 `xgc/target/debug/xgc.exe` 与 `xgc/target/debug/xgc-editor.exe` 所得；release 版旧二进制不要用于核对新行为。MCP 工具数 24；若再增 transform 计划可能到 25，引用时附 `tools/list` 实测。
-- **仍开放/未达（不伪造通过）**：S1 50k 60 fps/6.7 ms 未达（中位 44.6 ms）、S2 中位 32.7 ms vs 6.7 ms、S4 host/script 70.1/70.1 ms vs 6.7/0.5 ms、S5 p99 4.72 ms（2 worker 4.03 ms）vs ≤4 ms（内存 0.84 GiB 已达标）；M3 结构性 Apply、视口变换无头等价、变体 Apply/结构覆盖/嵌套实例；M6 G1 cooked 音频闭包、G2 编辑器无头/截图、G3 严格 parity 内部线（0.0190%/0.0128% vs 0.01%）；旧参考集同机 `env.json`/`showcase.json`；M1 200 行正文 token 目标无本机 tokenizer；"默认资产"成文决策（仓库内未找到，仅有 S5 样本路径线索，见 user-guide §10）。
+- 核对新行为前先从当前源码重建二进制。各轮实测环境与修订号见相应验收记录。
+- 割接未完成。各项未达预算、预制体编辑范围及跨机回滚进度见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
 
 ---
 
@@ -52,7 +52,6 @@
 1. 根 [Docs/README.md](../../Docs/README.md) 已增加“XGC 文档”入口；根 [README.md](../../README.md) 已增加 XGC 入口与现状口径提示；[xgc/README.md](../README.md) 顶部已加“现状以 CUTOVER/STATUS/docs 为准”的口径指向。
 2. [CUTOVER.md](../CUTOVER.md) 末尾已追加“2026-12-18 M1–M6 复验纪要”：M1 第 9 项 r2 干净回执（24/24、exit 0、正文 7,699 B）、M3 整树 Revert 三入口、M4 182/182 审计、M5 S2/S4/S5 测量与未达项、M6 LanternHarbor 独立真实项目 + 冻结/发布/回滚演练、M0 复核、门禁、提交与推送；顶部“未完成”结论**保留**。
 3. 历史段中的 22 项工具、16/12 系统批、180/2/2 等由复验纪要标注为历史快照，不回改原文；`xgc/docs/` 四篇文档入口已写入 CUTOVER 复验纪要。
-4. M3 最终工具数为 24（无 transform 计划）；若后续新增工具，重跑 `tools/list` 并同步 [reference.md](reference.md) §3.1、[migration-guide.md](migration-guide.md) §7 与本节。
 
 ---
 

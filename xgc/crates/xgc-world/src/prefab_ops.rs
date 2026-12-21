@@ -4,7 +4,7 @@ mod apply;
 mod field_revert;
 mod overrides;
 
-pub use apply::{apply_prefab_values, detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};
+pub use apply::{detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};
 pub use overrides::{apply_prefab_overrides, PrefabFieldOverride};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

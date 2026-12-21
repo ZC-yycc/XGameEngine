@@ -10,7 +10,7 @@
 |---|---|---|
 | **保留契约（不要在重构里改名）** | `guid://` 资产身份；实体 ID 跨进程语义；CLI/MCP 的 JSON 字段名与退出码；脚本 API 名字 | 仓库外工具/旧脚本/证据依赖它们。实现可整体替换，名字不能悄悄改。 |
 | **可一次性破坏** | 磁盘格式、插件 ABI、内部类型、编辑器状态模型、schema 生成方式 | 版本号上调、旧格式拒读是正常操作；旧数据经 `xgc migrate` 一次性升级。 |
-| **会增长但语义稳定** | MCP 工具目录；CLI 子命令表；迁移审计数字 | 工具数会随切片增加（本轮 23 → M3 落地后 24，见 §3.1）；CLI 子命令已到 35 个而顶层 help 只列 21 个；审计 `registered/missing` 随绑定落地变化。**不要写死数量，按实测/源码记录。** |
+| **会增长但语义稳定** | MCP 工具目录；CLI 子命令表；迁移审计数字 | 工具数会随切片增加（见 §3.1）；CLI 子命令已到 35 个而顶层 help 只列 21 个；审计 `registered/missing` 随绑定落地变化。**不要写死数量，按实测/源码记录。** |
 
 本手册中的数字均注明口径。发现与 `CUTOVER.md`/`xgc/README.md`/`STATUS.md` 不一致时，按 §8 的差异表处理：**不改上游文件**，在收口时由 lead 统一修正，文档以源码/实测为准。
 
@@ -31,7 +31,7 @@
 | `xgc migrate projects/XGame <新目录> --plugin-map <map>` | 0 | 正式输出 47 个文件；目标含 `project.xgc`、`scenes/*.json`、`Prefabs/`、`Scripts/`、`Resources/`、`Plugins/`、`input.ron`、`entity-id-map.json`；映射与干跑一致；随后 `check` 0 问题。 |
 | `xgc verify-migration`（无参） | 2 | 打印 `用法：xgc verify-migration <旧场景.ron> <世界.json>`。一致时打印 `verify-migration: 一致`（0）；逐实体/字段有差异时退出 1（差异分支见源码 `compare`/`verify.rs` 与 CUTOVER 记录，本轮未造差异样本）。 |
 | `xgc script-check`（无参） | 2 | `用法：xgc script-check <脚本.lua>`。通过时 `script-check: <路径> OK`（0）；读文件失败 1；编译诊断 2（`script_cmd.rs`，与运行时同一 Lua 编译器）。 |
-| `xgc mcp --project <项目>` | 0（EOF 正常结束） | 见 §3：`initialize` 返回 `serverInfo {name:"xgc", version:"0.1.0"}`；23:38 实测 23 项；00:00 重建后重测 24 项（含 M3 新增 `edit_plan_prefab_revert`）。 |
+| `xgc mcp --project <项目>` | 0（EOF 正常结束） | `initialize` 返回 `serverInfo {name:"xgc", version:"0.1.0"}`，工具发现见 §3。 |
 | `xgc mcp --trust-native-plugin …`（无 `--project`） | 2（源码） | 授权只能配项目；两个哈希都是 64 位小写十六进制。 |
 | `xgc gate` / `xgc pack` / `render-frame` / `run-cooked` / 播放器 | 未在本轮 GPU 窗口重跑 | 本轮 23:45–00:05 让给独立项目的 GPU 取证；这些命令的行为证据引用 [CUTOVER.md](../CUTOVER.md) 与 [m2-course README](../acceptance/m2-course/README.md)，不冒充实测。 |
 
@@ -87,8 +87,7 @@
 
 ### 3.1 工具数量与实测口径
 
-- **截至 2026-12-17 收尾为 24 项，含本次新增的 `edit_plan_prefab_revert`；00:00 重建 debug 后实测 `tools/list` = 24，已确认在列。以 `xgc mcp` 的 `tools/list` 实测为准。**
-- 本轮 23:38 用 `xgc/target/debug/xgc.exe mcp --project tmp/xgc-m6-docs/xgame` 实测为 **23 项**（当时 M3 的 `edit.plan_prefab_revert` 尚未落地；`edit_plan_prefab_field_revert` 已在）；00:00 M3 落地后重建 `xgc-cli` 重测为 **24 项**（新增 `edit_plan_prefab_revert`；原始回执存 `tmp/xgc-m6-docs/mcp-tools-final.jsonl`，不入库）。`CUTOVER.md` 里的“22 项工具目录”是更早的快照，已过时。
+2026-12-21 用同一次构建的 `xgc mcp` 和 `xgc serve` 核对了 25 项业务方法，包含 `edit_plan_prefab_apply`。见[三入口验收回执](../acceptance/m3-apply/evidence/asset-apply.json)。集成时按 `tools/list` 发现，变换计划复用 `edit_plan`。
 - M3 的变换意图已通过现有 `edit.plan` 接入，工具清单没有新增独立变换方法。任何固定数字都应注明日期并用 `tools/list` 重测。
 
 重测命令（任选其一，一行一个 JSON）：
@@ -118,14 +117,14 @@ for line in p.stdout.splitlines():
 ### 3.2 传输与错误语义
 
 - **传输**：`xgc mcp --project …` 在 stdin/stdout 上跑**行分隔 JSON-RPC 2.0**（一行一条消息），不监听端口；EOF 正常退出 0。不启用 `--project` 也可以起会话（此时无注册场景，`world.*` 对世界的操作要先 `world.load`）。
-- **方法**：`initialize`、`ping`、`tools/list`、`tools/call`（MCP 适配层，`crates/xgc-agent/src/mcp.rs`）；没有 `id` 的通知不回复。业务方法由 `xgc-agent` 的 24 个方法实现，工具名 = 方法名把 `.` 换成 `_`，参数与结果**原样透传**，MCP 层不实现第二套世界逻辑。
+- **方法**：`initialize`、`ping`、`tools/list`、`tools/call`（MCP 适配层，`crates/xgc-agent/src/mcp.rs`）；没有 `id` 的通知不回复。业务方法由 `xgc-agent` 的同名方法实现，工具名 = 方法名把 `.` 换成 `_`，参数与结果**原样透传**，MCP 层不实现第二套世界逻辑。
 - **协议版本**：`initialize` 请求 `protocolVersion` 为 `2024-11-05` / `2025-03-26` / `2025-06-18` 之一时原样回显，否则回 `2024-11-05`；`capabilities.tools.listChanged = false`；`serverInfo = {name:"xgc", version:"0.1.0"}`；`instructions` 中给出 `xgc.agent/1`。
 - **错误分层**：
   - JSON-RPC 层错误：`{"jsonrpc":"2.0","id":…,"error":{"code":…,"message":…}}`。实测/源码口径：`-32700` 解析失败；`-32601` 未知方法；`-32602` 缺少工具名、未知工具、参数 schema 不合、计划/命令被业务拒绝；Agent 内部/IO 错误为 `-32000`（`xgc-agent/src/lib.rs` 的错误响应）。MCP 回归曾在工具登记前以 `-32602` 失败（CUTOVER 预制体字段还原段）。
   - 工具层错误（`tools/call`）：执行失败返回正常的 JSON-RPC `result`，其中 `isError: true`，`content: [{type:"text", text:"错误信息"}]`；成功为 `isError: false`，`text` 是结果的 JSON 文本（含 `columns` 的查询结果以紧凑 JSON 返回，其余 pretty JSON）。
   - `world.get` 找不到实体等“正常空结果”不是错误（返回 `entity: null` 或对应空值）；只有参数/业务拒绝才是 `-32602`/`isError`。**不要把 `-32602` 当成“引擎崩了”。**
 
-### 3.3 方法 / 工具清单（24 项；含 M3 新增）
+### 3.3 方法 / 工具清单
 
 | JSON-RPC 方法 | MCP 工具名 | 作用（要点） |
 |---|---|---|
@@ -146,15 +145,16 @@ for line in p.stdout.splitlines():
 | `edit.plan` | `edit_plan` | 把命令（SetField/AddComponent/RemoveComponent/Spawn/Despawn/Replace）推演成计划。单实体变换使用 `commands: []` 和 `transform` 对象，与 Gizmo / Inspector 共用计划，自动重算父链与子树全局变换。计划阶段不落盘 |
 | `edit.plan_prefab_instantiate` | `edit_plan_prefab_instantiate` | 预制体实例化计划（GUID/项目路径、位置、父节点、`field_overrides`） |
 | `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 字段级还原计划：`entity` + `component` + `field`（如 `events[0].time`），按来源 ID 读资产值预览 `SetField`，再交 `edit.apply` 提交；值一致时空计划不记撤销；来源不明/只读字段/引用无法对位时拒绝 |
-| `edit.plan_prefab_revert` | `edit_plan_prefab_revert` | **M3 新增（2026-12-17 收尾，00:00 实测在列）**：整树 Revert 计划；参数 `{entity}`（实例内任意持久实体 ID，必填），按来源还原整棵实例，预览后经 `edit.apply` 提交。回归见 `crates/xgc-agent/tests/project_authoring/prefab_revert.rs` 与 `tests/mcp.rs`；2026-12-18 收口：编辑器 / MCP / JSON-RPC 三入口字节一致、旧实现先红、世界变换与外部父节点保留，**整树 Revert 已达标**，证据 `tmp/xgc-m3-gaps/REPORT.md` 与 CUTOVER 复验纪要 |
-| `edit.apply` | `edit_apply` | 提交 `plan` 产生的计划（持项目锁、跨文件事务、失败回滚、记撤销）；校验场景登记与最新文件 |
+| `edit.plan_prefab_revert` | `edit_plan_prefab_revert` | 传入 `{entity}` 预览整树还原。按来源 ID 认回已有实体，保留世界变换和外部父节点。 |
+| `edit.plan_prefab_apply` | `edit_plan_prefab_apply` | 传入 `{entity}` 预览实例写回来源资产。返回 `plan_id`、`base_revision` 和 `preview`，提交与撤销边界见 §3.4。 |
+| `edit.apply` | `edit_apply` | 按 `plan_id` 提交，可传 `base_revision` 和 `idempotency_key`。世界编辑改草稿，预制体 Apply 写来源资产。 |
 | `edit.revert` | `edit_revert` | 撤销已应用的计划（按计划/事务回滚） |
 | `edit.undo` | `edit_undo` | 撤销历史中的上一笔编辑 |
 | `script.check` | `script_check` | 脚本检查（与 CLI `script-check` 共用同一个 Lua 编译器；具体返回字段以 `methods.rs` 为准） |
 | `sim.run` | `sim_run` | 无头跑仿真：帧数、dt、项目/原生预览、watch、record；返回检查点哈希与观测值 |
 | `sim.replay` | `sim_replay` | 按 `trace_id` 重放并核对（`matched` 等） |
 
-> 注：本轮 23:38 实测 23 项 = 上表去掉 `edit.plan_prefab_revert`；00:00 重建后实测 24 项，`edit_plan_prefab_revert` 已在列。表中的参数命名若与 `schemas.rs`/`tools/list` 有出入，以源码/实测为准（本轮未逐字段抄录全部 schema；`edit.plan_prefab_revert` 的 `entity` 来自 `crates/xgc-agent/src/schemas.rs:162-169`）。
+> 输入的完整约束见 `crates/xgc-agent/src/schemas.rs` 和当前二进制的 `tools/list`。
 
 ### 3.4 关键字段与语义
 
@@ -164,7 +164,7 @@ for line in p.stdout.splitlines():
 
 **`world.get`**：`{id}`；`id` 输出为十进制字符串（避免 JavaScript `2^53` 精度问题），输入接受十进制字符串或 JSON 整数（`schemas.rs` 的 ID 解析）。未装载世界或找不到实体时返回 `entity: null`，不是错误。实测空会话（未 `--project` 且未 `world.load`）时 `world.get` 按“实体不存在”返回。
 
-**`world.load` / `world.save`**：`path` 指向世界 JSON 或项目/项目清单；`world.load` 把项目场景装进 Agent 世界并登记来源，`world.save` 需要当前世界；`world.restore` 后来源解绑（不会把快照误写回原项目）。`edit.apply` 等作者入口要求项目已登记、场景仍在清单里；取消登记的场景即使文件还在也拒绝（源码/`CUTOVER.md` 事务回滚段）。
+`world.load` 同时记录来源路径和文件原文，项目场景还要核对清单登记。`world.save` 显式保存场景草稿。`world.restore` 解除文件绑定，此后写回来源资产前须重新加载文件。
 
 **`edit.plan` 命令面（`Command` 的 JSON 形态）**：外部标签式对象，实体 ID 用十进制字符串、组件用注册名：
 
@@ -179,8 +179,14 @@ for line in p.stdout.splitlines():
 
 - 计划按顺序推演并校验字段类型/范围、父子关系、重复项；非法命令与空/失效计划被拒绝（`-32602` 或工具 `isError`），**不会落盘**。
 - `SetField` 的 `value` 是反射值编码（`{"kind": "...", "value": ...}`；结构体/列表/映射/枚举各有分支，具体见 `xgc-reflect` 与 `xgc schema` 示例）；`core.transform:position` 这类“组件:字段”路径用于查询/解释/字段还原；`events[0].time` 这类带下标路径用于 `edit.plan_prefab_field_revert`。
-- `edit.apply` 消费 `plan` 结果并持锁写盘；跨文件写入先存原文和候选字节，失败逐文件回滚；场景取消登记、最新文件变化或事务未恢复时拒绝。`edit.revert`/`edit.undo` 回滚已应用计划；空计划或值一致的计划不增加撤销记录。
-- 预制体：`PrefabInstanceRef.source_id` 是跨文件引用，实例持久 ID 保留；整树 Revert 按 `source_id` 认回已有 ID、保留世界变换与外部父节点（三入口已达标，见 [CUTOVER.md](../CUTOVER.md) 复验纪要）。**结构性 Apply（资产结构增删后的 Apply）与视口变换无头等价仍待验收**；变体的字段覆盖 `edit_plan_prefab_field_revert` 可用，**变体本身的 Apply、结构覆盖与嵌套实例仍标“待验收”**（CUTOVER 预制体段）。
+- 同一会话内，以同一 `plan_id` 和 `idempotency_key` 重试 `edit.apply` 可取回原回执。键与计划不符则拒绝。
+#### 将实例写回预制体资产
+
+1. 从已加载场景选择实例成员，调用 `edit.plan_prefab_apply`。只读预览在 `preview[0]` 返回 `source`、成员数 `members`、拟分配的 `added_source` 和拟删除的 `removed_sources`。预览不领取 ID。
+2. 将返回的 `plan_id`、`base_revision` 连同唯一的 `idempotency_key` 交给 `edit.apply`。提交复核草稿、场景和资产原文。项目写入还在锁内核对清单、GUID、变体继承链和受影响场景。冲突后重新加载并预览。
+3. 成功回执包含 `prefab: {source, members}`。纯资产写入的 `tx_id` 为 `null`，`inverse` 为空。新增叶节点时可通过返回的事务撤销草稿中的来源关联。撤销不会回滚已发布的资产或重新绑定已删除的来源。需要保留场景编辑时另调 `world.save`。
+
+普通项目预制体支持组件增删、脚本路径变更、单个新叶节点及来源分支删除。删除会同步解除跨场景实例中相关来源关联。独立场景支持组件与脚本变更，增删来源实体需项目登记。变体只写本层字段差异，设回直属基资产的值即可恢复继承。变体结构覆盖与嵌套实例仍待验收。见[三入口复跑步骤](../acceptance/m3-apply/README.md)。
 
 **`sim.run`**（字段来自 `schemas.rs` / `methods.rs`）：
 
@@ -300,13 +306,13 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 |---|---|---|
 | `xgc/README.md` “当前阶段” | 626 passed / 1 ignored、30 类型 / 38,848 字节、15 系统 | 测试数已远高于 626 且各轮不同；schema 31 类型 / 81,618 字节；`plan` 15 系统/11 批。README 的 15 系统与当前一致，但其余数字是历史切片。**README 未写“默认资产”决策**（见 user-guide §10 的说明）。 |
 | `xgc/CUTOVER.md` 标题/结论/末尾 | “未完成”“完整割接尚未达成”；旧 :508 “独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收” | 顶部“未完成”结论**保留**（开放项以 CUTOVER 文末最新复验为准）；末尾已补“2026-12-18 M1–M6 复验纪要”，LanternHarbor 真实项目与冻结/发布/回滚演练已收口；旧“待验收”句由新纪要取代。 |
-| `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 22 项工具目录；16 系统 / 12 批；schema 81,617 字节；整树 Revert/结构 Apply/视口变换无头等价“待验收”；变体 Apply/结构覆盖/嵌套实例“待验收” | 历史段保留原文；复验纪要记录：工具 24（含 `edit_plan_prefab_revert`）；`plan` 15 系统/11 批；schema 31 类型/81,617 字节（含换行 81,618）；整树 Revert 与视口变换计划三入口已达标，普通结构性 Apply 编辑器入口已补测；资产 Apply 的协议提交、变体 Apply/结构覆盖/嵌套实例继续开放。 |
+| `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 历史系统数、工具清单与待验收项 | 复核当前命令用 `plan`、`tools/list` 和 `schema`。预制体写回边界见 §3.4。 |
 | `xgc/CUTOVER.md` 测试/反兼容记录 | 948 / 1,090 / 1,132 / 1,148 / 1,155 / 1,182 / 1,202 等通过数；反兼容 471 命中 | 各轮记录都保留；最新实跑以 CUTOVER 文末复验为准。反兼容 471 在基线内（本轮收尾复跑确认）。 |
 | `xgc/STATUS.md` | 历史流水（轮次、626 passed / 1 ignored、30 类 38,848 字节等） | 仅作历史；不能作为现状引用。 |
 | `xgc --help` 顶层 usage | 21 个命令；缺 `migrate` 新参数、`mcp`、`cook`、`pack`、`run-cooked`、`verify-migration` 等 | 实际 35 个；以 `main.rs` 与 §2.2 为准。 |
 | 根 `Docs/README.md`、根 `README.md` | 原无 XGC 文档入口 | **已补**：`Docs/README.md` 增加 XGC 文档索引；根 `README.md` 增加 XGC 入口与“现状以 CUTOVER/STATUS/docs 为准”提示；`xgc/README.md` 顶部加口径指向；本轮 `check-docs.ps1 -Enforce` 0 错误 / 0 警告。 |
 | `xgc/acceptance/` | README 提到 `env.json` / `showcase.json`；本轮目录未见这两个文件 | 需本机按 README 脚本重生成后发布；`m1/`、`m6-real/`、`real-project/` 为 2026-12-17/18 收口的已提交验收证据，与旧参考集并存，不是原始同机参考集的一部分。 |
 
-**能力/验收限制**：分档性能预算与割接开放项统一见 [CUTOVER.md](../CUTOVER.md) 文末最新复验；2D/网络/地形等旧端“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件要重写；普通项目预制体的组件结构 Apply 和视口变换计划已接入；资产 Apply 的协议提交、变体 Apply/结构覆盖/嵌套实例仍开放；冻结/发布/回滚包级演练已通过，插件包与新旧包实际替换并存未演练；G1 cooked 音频闭包、G2 编辑器实窗与 G3 同取景严格 parity 已有复验证据；MCP 工具数 24（含 `edit_plan_prefab_revert`，变换复用 `edit_plan`）；`sim.run` 原生预览需要启动时授权、参数越界即拒绝；`xgc play` 是音频；`cook` 不是单参数；`export`/`import` 只服务内置演示世界；`xgc/docs` 不在文档门禁扫描内；本手册未逐字段抄录全部 MCP schema 与 182 个脚本 API（见 §3/§4.5 的源码指针，核对时以源码和实测为准）。
+**能力/验收限制**：分档性能预算与割接开放项统一见 [CUTOVER.md](../CUTOVER.md) 文末最新复验；2D/网络/地形等旧端“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件要重写；预制体写回范围见 §3.4；冻结/发布/回滚包级演练已通过，插件包与新旧包实际替换并存未演练；G1 cooked 音频闭包、G2 编辑器实窗与 G3 同取景严格 parity 已有复验证据；`sim.run` 原生预览需要启动时授权、参数越界即拒绝；`xgc play` 是音频；`cook` 不是单参数；`export`/`import` 只服务内置演示世界；`xgc/docs` 不在文档门禁扫描内；本手册未逐字段抄录全部 MCP schema 与 182 个脚本 API（见 §3/§4.5 的源码指针，核对时以源码和实测为准）。
 
 **覆盖度声明**：本手册核对了 CLI 主入口/usage、`plan`/`schema`/`check`/`migrate`/`verify-migration`/`script-check`/MCP 的实测结果，以及格式常量、只读边界、Lua 审计与门禁口径；`cook`/`pack`/`run-cooked`/`gate`/`render-frame`/`run-world`/`trace` 等执行路径的**最终树**结果以 CUTOVER 复验纪要与 m6-real 回执为准（本轮复跑 `m6-real/repro.sh` 含 check/migrate 回执/打包/回放/回滚演练，exit 0）。

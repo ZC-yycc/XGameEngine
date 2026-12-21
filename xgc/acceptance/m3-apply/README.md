@@ -20,7 +20,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-world --test
 cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --test structural_apply --test prefab --test prefab_variants --test project_ids
 ```
 
-## 真实迁出项目对表
+## 首次对表（协议仅保存场景）
 
 基线为 27 实体的 `scenes/showcase.json`，场景修订 1，项目 ID 水位 42。`Prefabs/Pillar.prefab.json` 中的资产成员为 36、37、38，场景成员 40 对应来源 37。
 
@@ -49,6 +49,37 @@ cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --lib
 
 原始验收机的三入口脚本及初始副本在 `tmp/xgc-m3-gaps/acceptance/`，保存本节回执时未把整个迁出项目及临时脚本重复入库。
 
-## 开放边界
+## 2026-12-21 共享资产三入口复验
 
-MCP 与 JSON-RPC 当前仅支持上述场景结构编辑，缺少向共享预制体资产提交 Apply 的方法。协议入口的资产文件保持原摘要 `2b094a95216982cba11d3e44dd421c8f76665af87ec37b1fd5849c87fd7205f2`。全编辑器动作的无头等价门槛仍待补齐 Apply 提交。变体自身 Apply、结构覆盖、嵌套实例和独立场景结构 Apply 仍开放。
+`edit.plan_prefab_apply`（MCP 工具 `edit_plan_prefab_apply`）现在和编辑器工具栏共用 `xgc_host::prefab::PrefabApply`。预览冻结草稿修订、来源路径、预制体和涉及场景的原文，提交走 `edit.apply`。重复幂等键只返回已提交回执。场景文件仍由显式保存落盘，删除来源时的关联清理例外。
+
+从仓库根目录运行 [verify.py](verify.py)。它需要 MSVC Cargo、Python 3 与[行为插件映射](../../examples/behaviors-plugin/README.md#迁移-xgame-项目)。输出目录须尚不存在。
+
+```powershell
+$env:CARGO_INCREMENTAL = '0'
+$env:RUST_TEST_THREADS = '1'
+python -X utf8 xgc/acceptance/m3-apply/verify.py $map tmp/xgc-apply-verify
+```
+
+脚本重新迁出 `projects/XGame`，通过工具栏摆放第二个 Pillar，复制三份，再按上节相同的两轮增删组件和修改脚本路径执行。两个协议都实测 25 项。预览时四个文件摘要不变，Apply 仅修改来源资产，Save 仅修改场景。第二次发送相同提交的回执和文件摘要均未变。
+
+| 验收内容 | 工具栏、MCP、JSON-RPC 结果 |
+|---|---|
+| 共享资产 SHA-256 | `25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382` |
+| 保存场景 SHA-256 | `155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a` |
+| 场景与清单 | 修订 8，27 实体，水位 42，GUID 元数据与清单字节未变 |
+| `xgc check` | 三份均为 4 场景、38 实体、1 预制体、8 脚本、18 资产、0 问题 |
+
+[本轮三入口回执](evidence/asset-apply.json)记录两次协议提交前后的摘要。与初次验收的保存场景逐字段比较，差异仅为实体 21 在新迁出物中已有的 `metallic=1` 和 `metallic_override=true`。旧副本创建于迁移器补齐金属度字段前。两次来源资产摘要一致。
+
+### 回归与边界
+
+旧代码在 4 个新增协议事务用例中报告未知方法，MCP 工具和输入目录的两条断言也失败。变体自身 Apply、独立场景组件 Apply、独立场景协议写回分别复现了旧路径的明确拒绝。修后定向回归覆盖真实场景原文冲突、GUID 改动、草稿过期、保存基准更新、领取来源 ID、重复提交、删除后撤销与回放，以及同场景另一实例的来源清理。跨场景变体依赖和提交中断恢复仍由 Store 与编辑器回归覆盖。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-agent --test mcp --test project_authoring
+cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-editor --test prefab --test prefab_variants --test project_ids --test project_components --test structural_apply
+cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-store --test prefab_apply --test native_plugins
+```
+
+变体写回只修改本层的字段覆盖。将值设回直属基资产的值即可重新继承。修改 `events[0].time` 保留事件名称的继承。预览后任何基资产原文变化都拒绝提交。独立场景支持普通资产的组件增删与脚本路径变更。变体结构覆盖、嵌套实例与独立场景增删来源实体仍开放。

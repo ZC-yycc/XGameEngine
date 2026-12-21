@@ -1,0 +1,301 @@
+{
+  "editor": "df3f6a55d0a9f718f37db12220a825d6caacea618d6f6178d72cf281290be978",
+  "cli": "46df2cb893d80acd8816508b66a67b2b55dc25520d7e99e123ed284039eaffbf",
+  "source": "1bb7023a70f4a8315ef53085916a52f89885de4352b7889a8ef3e59139077c4a",
+  "runs": [
+    {
+      "width": 1280,
+      "height": 720,
+      "mode": "move",
+      "grip": [
+        676,
+        336
+      ],
+      "dx": -26,
+      "field": "position",
+      "before": [
+        -4.050000190734863,
+        0.550000011920929,
+        3.299999952316284
+      ],
+      "after": [
+        -3.0,
+        0.5,
+        3.5
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "3e3f5796d861c1b50b7c7ff7fb8cc8eb23190a1621b736722ddbbda68f174b0a",
+        "saved.png": "609f857d1f04bd8ec9aafed41ef11a51092d56c9d39f0d1fb382fbb7e7768ddf"
+      }
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "mode": "rotate",
+      "grip": [
+        676,
+        336
+      ],
+      "dx": -26,
+      "field": "rotation",
+      "before": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "after": [
+        0.70710688829422,
+        0.0,
+        0.0,
+        0.70710688829422
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "981a0fd764b31909aabbe9c2fe807225812f730a38054d645c98d9f1b76c006b",
+        "saved.png": "58d11378c6cc14949310d40246012576fd405a2b76508856f6d4721f9bb2472a"
+      }
+    },
+    {
+      "width": 1280,
+      "height": 720,
+      "mode": "scale",
+      "grip": [
+        676,
+        336
+      ],
+      "dx": -26,
+      "field": "scale",
+      "before": [
+        0.18000000715255737,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "after": [
+        1.2000000476837158,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "ca4775e5f3ad62a82fd0631cbbe85fb2a2a3dd87b39f7ee47a6d501f8f247427",
+        "saved.png": "8f4ed85ba98eb99a5f92b2576c0f9c19d503840e01be590799f59cda5ddb3fc3"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 720,
+      "mode": "move",
+      "grip": [
+        778,
+        328
+      ],
+      "dx": -33,
+      "field": "position",
+      "before": [
+        -4.050000190734863,
+        0.550000011920929,
+        3.299999952316284
+      ],
+      "after": [
+        -3.0,
+        0.5,
+        3.5
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "332221c26f7436543e99508cb9487ad0005ce250be0cb0b6e5d77e15b09ac2cf",
+        "saved.png": "ce4f5e1247e68e48fcd1b4a71a4a8fe09afdaf9330c18a024f09b7d10e46df71"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 720,
+      "mode": "rotate",
+      "grip": [
+        778,
+        328
+      ],
+      "dx": -33,
+      "field": "rotation",
+      "before": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "after": [
+        0.70710688829422,
+        0.0,
+        0.0,
+        0.70710688829422
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "981a0fd764b31909aabbe9c2fe807225812f730a38054d645c98d9f1b76c006b",
+        "saved.png": "a598a35d35be7dd7bc5df1c6c7b061043ffec710ca18c1aff30b82610d58e88d"
+      }
+    },
+    {
+      "width": 1440,
+      "height": 720,
+      "mode": "scale",
+      "grip": [
+        778,
+        328
+      ],
+      "dx": -33,
+      "field": "scale",
+      "before": [
+        0.18000000715255737,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "after": [
+        1.2000000476837158,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "6e22a483f33cf87c40177df60f67ebce6ea082f1bd819fe9859c3122fe7abc9f",
+        "saved.png": "0f25945e6cf5046bc32502668963ad08446c8a139ea10b7b2451eea32d2245f5"
+      }
+    },
+    {
+      "width": 1920,
+      "height": 720,
+      "mode": "move",
+      "grip": [
+        1062,
+        310
+      ],
+      "dx": -46,
+      "field": "position",
+      "before": [
+        -4.050000190734863,
+        0.550000011920929,
+        3.299999952316284
+      ],
+      "after": [
+        -3.0,
+        0.5,
+        3.5
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "332221c26f7436543e99508cb9487ad0005ce250be0cb0b6e5d77e15b09ac2cf",
+        "saved.png": "9b06c4016006207e9f2eefa4aa6c69a35d71836b7fd2b6023073d64247afaa8d"
+      }
+    },
+    {
+      "width": 1920,
+      "height": 720,
+      "mode": "rotate",
+      "grip": [
+        1062,
+        310
+      ],
+      "dx": -46,
+      "field": "rotation",
+      "before": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "after": [
+        0.7071069478988647,
+        0.0,
+        0.0,
+        0.70710688829422
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "e412cd47efbb0d93878206b136e810f27d2d2e6bcb9ea0a8f4c0295ace668ba9",
+        "saved.png": "0673aa07dda9b9a7991fd7df239075dbd15c5d59d9ab24dbb86c4df5e201a977"
+      }
+    },
+    {
+      "width": 1920,
+      "height": 720,
+      "mode": "scale",
+      "grip": [
+        1062,
+        310
+      ],
+      "dx": -46,
+      "field": "scale",
+      "before": [
+        0.18000000715255737,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "after": [
+        1.2000000476837158,
+        1.100000023841858,
+        0.18000000715255737
+      ],
+      "undo": true,
+      "redo": true,
+      "check": [
+        "check: project=LanternHarbor scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0",
+        "check: OK"
+      ],
+      "hashes": {
+        "baseline.json": "4ba4801751f417091b06760bbaab9b541b110179eac323e3ddcc9ebd1c18c82c",
+        "saved.json": "ca4775e5f3ad62a82fd0631cbbe85fb2a2a3dd87b39f7ee47a6d501f8f247427",
+        "saved.png": "b1f9c286bd7e5ed1c21ecca0129e60827d14b737791918ccf666e795a5f62eda"
+      }
+    }
+  ]
+}

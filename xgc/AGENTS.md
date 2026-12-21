@@ -160,6 +160,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-editor/src/play.rs` | Play / Pause / Step / Stop，固定步只改播放副本。登记场景用启动者的显式授权绑定共享原生行为宿主 |
 | `crates/xgc-editor/src/transform_ops.rs` | 位置 / 缩放 / 旋转 setter 与 Gizmo 旋转；无父节点同步 GlobalTransform；`snap` |
 | `crates/xgc-editor/src/prefab_ops.rs` | 预制体摆放在领号前构造共享计划，提交后选中根；按所选成员的 GUID 或项目相对路径加载来源并 Revert |
+| `crates/xgc-host/src/prefab/apply.rs` | 编辑器与 Agent 共用资产 Apply 计划和提交，预览不领号，提交时复核文件并清理已删除来源的撤销历史。变体字段差异由同目录 `variant.rs` 计算 |
 | `crates/xgc-editor/src/gizmo.rs` | 视口 MVP 投影与线段命中距离 |
 | `crates/xgc-editor/src/app.rs` | eframe 窗口：层级 / 场景列表 / 资产浏览 / wgpu 视口 / 选中高亮 / 轨道相机 / Move·Rotate·Scale Gizmo / 吸附 / Ctrl+Z、Ctrl+Y / 底部状态栏；`app/inspector.rs` 按 schema 递归生成控件并提交编辑事务，`app/inspector/containers.rs` 处理映射增删和枚举切换 |
 | `crates/xgc-editor/src/app/toolbar.rs` | 顶部工具栏：保存 / 预制体 / Revert / Play、Pause、Step、Resume、Stop / 吸附 |

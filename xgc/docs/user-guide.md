@@ -107,7 +107,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 - Inspector 由反射 schema 生成：字段边界、默认值、单位、步长、分组、只读标记来自组件声明，与 MCP 的 `engine.describe`、查询和命令计划同源。只读字段（例如动画转场运行态）只能看，不能通过面板写入。
 - 编辑写盘走“项目锁 + 原文件备份 + 逐文件替换”的事务；中断后重新进入会先恢复未完成事务。跨文件写入失败（例如场景文件被占用）会回滚已写文件（[CUTOVER.md](../CUTOVER.md)“事务回滚”）。**取消登记的场景即使文件仍在，也会被作者入口拒绝**——删场景要走编辑器/Agent 的登记流程，不能只在磁盘上删文件。
 - 原生插件：编辑入口**不装载 DLL**（只读插件文件，用来展示组件与执行打包/体检）；只有进入播放/预览/独立播放器/Agent 预览时才校验显式授权。授权参数是 `--trust-native-plugin <DLL SHA-256>:<元数据 SHA-256>`，两段都是小写十六进制，缺一不可；没有授权时预览原生行为会失败，而不是静默跳过组件。
-- 预制体字段级还原：在 Inspector 字段右键选 `Revert field`（无头对应 MCP `edit_plan_prefab_field_revert`）；整树 Revert 已通过 `edit.plan_prefab_revert` + `edit.apply`（三入口字节一致，2026-12-18 收口）。**结构性 Apply、视口变换无头等价，以及变体本身的 `Apply`、结构覆盖与嵌套实例仍标“待验收”**，不要把它们当作已完成的替代工作流（见 [CUTOVER.md](../CUTOVER.md) 复验纪要与“预制体”段）。
+- 在 Inspector 的字段右键菜单选 `Revert field` 即可还原单个字段。整树还原用 `edit.plan_prefab_revert`，将实例写回资产用 `edit.plan_prefab_apply`。两个计划均通过 `edit.apply` 提交。写回后另存场景草稿，见[写回与撤销范围](reference.md#将实例写回预制体资产)。
 
 ---
 
@@ -181,7 +181,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ```
 
 - `initialize` 的响应里 `serverInfo.name = "xgc"`、`serverInfo.version = "0.1.0"`（本轮实测）；协议标识 `xgc.agent/1` 出现在初始化结果的 `instructions` 中。协议版本协商支持 `2024-11-05` / `2025-03-26` / `2025-06-18`：客户端请求其中之一就原样回显，否则用 `2024-11-05`。
-- 2026-12-18 收口实测 `tools/list` 为 **24 项**（23:38 为 23 项；M3 的 `edit.plan_prefab_revert` 落地后重建 debug 并重测为 24 项，含该工具；完整清单见 reference）；以 `xgc mcp` 的 `tools/list` 实测为准。若之后再加 transform 计划可能到 25，未定；不要写死 23 或 24 作为长期常量。
+- 工具名和参数以 `tools/list` 为准，示例与对应的 JSON-RPC 方法见 [reference.md](reference.md) §3。
 - 工具名规则：JSON-RPC 方法里的 `.` 换成 `_`（`world.get` → `world_get`）；`tools/call` 的 `name` 用下划线名，`arguments` 用方法输入 schema。所有工具调用都包在 `tools/call` 里，成功结果为 `isError: false` 的文本内容（JSON 字符串或“列/行/紧凑”文本），工具业务拒绝为 `isError: true`，而不是 JSON-RPC 错误。
 - 本地 stdio 服务不监听网络、没有认证；能启动进程并由客户端的 `--project` 指定项目就是信任边界。带原生插件的项目做预览/运行类调用（如 `sim.run`）时同样需要 `--trust-native-plugin`；`edit.*`/读类工具不会因文件摘要匹配就获得执行 DLL 的权限（[CUTOVER.md](../CUTOVER.md)“项目声明与离线体检”）。
 - 典型顺序：`world.load`（或启动时 `--project`）→ `world.query` / `world.get` → `edit.plan` → `edit.apply` → 需要时 `edit.revert` / `edit.undo` → `world.save`。无头回放用 `sim.run {record:true}` 拿 `trace_id`，再 `sim.replay` 或 `engine.replay`。工具契约与字段见 [reference.md](reference.md) §3。
@@ -318,10 +318,10 @@ MCP 侧的错误语义不同：JSON-RPC 层错误（`-32700` 解析、`-32601` �
 
 ## 12. 已知限制与未完成项（不要当成已完成）
 
-- **割接整体**：`CUTOVER.md` 顶部仍是“XGC 割接验收（未完成）”，结论“完整割接尚未达成”**保留**：S1 50k 60 fps/6.7 ms、S2/S4/S5 的 p99、M3 结构性 Apply/视口等价、M6 的 G1–G3 仍未达。2026-12-18 复验纪要已收口 M1 第 9 项、M3 整树 Revert、M4、M5 S5 内存、M6 独立真实项目与包级冻结/发布/回滚演练。具体到每项，**以 CUTOVER 最新正文与复验纪要为准**，本指南不替代它。
+- 完整割接尚未达成，当前开放项与各档性能结果见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
 - **性能**：分档性能预算仍有未达项：S1 50k 中位 44.6 ms（60 fps 未达、6.7 ms 未达）、S2 中位 32.7 ms、S4 host/script 70.1/70.1 ms（目标 6.7/0.5 ms）、S5 p99 4.72 ms（`PREFETCH_WORKERS=2` 为 4.03 ms，目标 ≤4 ms）；S5 内存 0.84 GiB（≤2 GiB 已达标）。基础计量（M0）四项达标。不要把 60 FPS 当作所有档位的现状承诺。
-- **预制体/变体**：普通资产与 `guid://` 变体的字段级还原已接；整树 Revert 三入口已达标；结构性 Apply、视口变换无头等价、变体 `Apply`、结构覆盖、嵌套实例仍有“待验收”标注（CUTOVER 预制体与 Agent 小节及复验纪要）。编辑复杂预制体前先看 CUTOVER 最新状态。
+- 写回变体仅修改本层字段覆盖，设回直属基资产的值即可恢复继承。结构覆盖和嵌套实例尚待验收。
 - **旧端专属形态**：2D、网络、地形等旧的“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件需要按新模型重写；旧 `layers` 等已知差异见 CUTOVER。
-- **文档/工具滞后**：`xgc/README.md` 的“当前阶段”（626 测试、30 类型 38,848 字节、15 系统等）是历史快照，顶部已加口径指向；`STATUS.md` 是历史流水；顶层 `xgc --help` 只列 21 个命令；`CUTOVER.md` 历史段的“16 系统 / 12 批”“22 项工具”“schema 81,617 字节”对应旧快照/口径；`MCP` 工具数 22→23→**24**（含 `edit_plan_prefab_revert`），以 `tools/list` 为准；`plan` 15 系统/11 批，schema 31 类型/81,617 字节（含换行 81,618），测试数以最新全量实跑为准。历史段由复验纪要标注差异，不回改原文。
+- `STATUS.md` 与 `README.md` 中的阶段计数为历史快照。复核当前构建时运行 `tools/list`、`plan`、`schema` 与全量测试。
 - **证据目录**：`acceptance/` 的 `env.json`/`showcase.json` 不在当前提交里；`m1/`、`m6-real/`、`real-project/` 已作为 2026-12-17/18 收口证据提交（旧参考集仍缺同机 `env.json`）；三关回放重跑耗时较长且需要图形桌面与音频设备。
 - **覆盖度**：本指南不逐条展开 182 个脚本 API、全部 MCP 字段矩阵和 S1–S6 性能数字；这些分别以 [reference.md](reference.md) 的指针、源码/实测与 CUTOVER 为准。未在本轮实测的命令参数与分支已在文中标注“以源码/usage 为准”或“待验收”。

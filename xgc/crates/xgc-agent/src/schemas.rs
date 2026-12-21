@@ -168,6 +168,13 @@ pub(super) fn plan_prefab_revert() -> Json {
     )
 }
 
+pub(super) fn plan_prefab_apply() -> Json {
+    required_param(
+        "entity",
+        id_param("已加载场景文件中预制体实例的任意成员 ID。"),
+    )
+}
+
 pub(super) fn apply() -> Json {
     object(
         json!({

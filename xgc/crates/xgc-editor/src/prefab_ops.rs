@@ -2,7 +2,7 @@
 
 mod apply;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_host::prefab::{
@@ -143,15 +143,6 @@ impl EditorState {
 
     pub(crate) fn can_apply_prefab(&self) -> bool {
         self.file.is_some() && self.can_revert_prefab()
-    }
-
-    fn selected_prefab_path(&self) -> Result<(EntityId, PathBuf), String> {
-        let (selected, source) = self.selected_prefab_source()?;
-        let path = match self.project_root() {
-            Some(root) => ProjectPrefabs::new(root)?.source_path(source)?,
-            None => canonical_prefab_path(Path::new(source))?,
-        };
-        Ok((selected, path))
     }
 
     fn selected_prefab_source(&self) -> Result<(EntityId, &str), String> {

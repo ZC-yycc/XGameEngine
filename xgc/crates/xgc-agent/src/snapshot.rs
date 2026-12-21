@@ -36,9 +36,10 @@ impl Agent<'_> {
             .restore_world_data(data)
             .map_err(|message| format!("{failure}：{message}"))?;
         self.base = world.snapshot();
+        self.base_record = 0;
         self.world = world;
         self.query_epoch = QueryEpoch::new();
-        self.project_scene = None;
+        self.document = None;
         self.plans.clear();
         self.applied.clear();
         self.apply_receipts.clear();

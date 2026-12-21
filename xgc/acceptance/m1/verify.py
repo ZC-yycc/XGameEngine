@@ -231,7 +231,17 @@ def main() -> int:
     ap.add_argument("--task", default=str(HERE / "TASK.md"))
     ap.add_argument("--output", default=None)
     ap.add_argument("--executor-label", default=None)
+    ap.add_argument("--measure-tokens", action="store_true",
+                    help="用 tiktoken 的 o200k_base 计量原始 MCP 正文和规范游标正文")
     args = ap.parse_args()
+    encoder = None
+    if args.measure_tokens:
+        # 默认验收仍只需标准库。显式请求计量时，编码器不可用必须报错。
+        try:
+            import tiktoken
+            encoder = tiktoken.get_encoding("o200k_base")
+        except Exception as exc:
+            ap.error(f"无法加载 o200k_base，请检查 tiktoken 与编码缓存：{exc}")
 
     if args.mode == "independent":
         run_dir = Path(args.run_dir) if args.run_dir else DEFAULT_TMP / "independent" / "run"
@@ -858,8 +868,17 @@ def main() -> int:
             "oracle_body_bytes": exp_sample.get("body_bytes"),
             "old_cutover_reference_bytes": 5973,
             "old_cutover_reference_tokens": 2770,
-            "token_measurement": {"available": False, "reason": "本机未安装 tiktoken / 无离线 tokenizer；不伪造 token 数，仅给 UTF-8 字节与字符数", "chars": len(stext)},
+            "token_measurement": {"available": False, "reason": "未指定 --measure-tokens", "chars": len(stext)},
         }
+        if encoder is not None:
+            # 游标含会话随机值。保留两种原文及摘要的对应关系，禁止把规范化后的数字当实际传输。
+            sample_metrics["token_measurement"] = {
+                "available": True, "encoding": encoder.name, "tiktoken": tiktoken.__version__,
+                "chars": len(stext), "body_sha256": sha256_text(stext),
+                "body_tokens": len(encoder.encode_ordinary(stext)),
+                "normalized_sha256": sha256_text(norm_stext),
+                "normalized_tokens": len(encoder.encode_ordinary(norm_stext)),
+            }
     else:
         sample_issues.append("缺少 200 行样本查询")
     chk("content.sample_200", not sample_issues, "; ".join(sample_issues[:8]))
@@ -1180,12 +1199,13 @@ def main() -> int:
         "old_cutover_reference_tokens": 2770,
         "bytes_match_old_5973": sample_metrics.get("body_bytes") == 5973,
         "delta_bytes_vs_old": (sample_metrics.get("body_bytes") - 5973) if sample_metrics.get("body_bytes") is not None else None,
-        "token_measured": None,
+        "token_measured": sample_metrics.get("token_measurement", {}).get("body_tokens"),
         "token_measurement": sample_metrics.get("token_measurement"),
-        "note": "5,973 B / 2,770 token 是旧 CUTOVER 试次（旧种子/旧题面）的对照点；旧种子与旧脚本已不在仓库，无法复现旧值。"
-                "本轮按当前题面（4 个 select 字段含 velocity）实测 200 行正文 B；本机无 tokenizer（tiktoken 未安装），token 数不伪造；"
-                "若需与旧值对齐，须由 lead 决定是否安装 tokenizer 并按旧种子/旧字段口径复测。",
+        "note": "5,973 B / 2,770 token 来自旧种子及模型账本。当前题面的离线正文计数单列，不能替代旧试次复验。",
     }
+    if args.measure_tokens:
+        chk("metrics.sample_body_tokens_measured", (body_check["token_measured"] or 0) > 0,
+            f"o200k_base={body_check['token_measured']}")
     chk("metrics.sample_body_bytes_measured", isinstance(sample_metrics.get("body_bytes"), int) and sample_metrics["body_bytes"] > 0,
         f"sample_body_bytes={sample_metrics.get('body_bytes')} old_ref=5973")
     chk("metrics.sample_body_bytes_matches_oracle",

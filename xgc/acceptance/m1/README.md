@@ -17,7 +17,7 @@
 | 执行 Agent 耗时/轮次/token | Codex 进程 PID 22784，线程 `01a284c5-da2e-7771-9f2a-25800c4b1c30`，`gpt-6.3-astra` / reasoning `high`；00:11:26–00:18:20，**413.531 s**，1 turn，5 条 agent 消息，12 条命令，0 次原生 file_change（补丁经 shell `apply_patch`）；token：input 850,121 / cached 782,965 / output 7,950 / reasoning 542；relay 启动前约 3.5 分钟用于读题与写驱动脚本 |
 | 旧参考 200 行 | 旧 5,973 B / 2,770 token **未复现**（详见 §4）；不把 7,699 写成 5,973 |
 
-200 行正文口径：`offset=0, limit=200, format=compact, include_defaults=false`，`select` 顺序 `core.transform:position, core.transform:scale, core.name:value, core.velocity:linear`，每行首列实体 ID。旧 5,973 B 来自另一份旧题面/旧种子（旧字段集不含 `velocity`），旧种子与脚本已不在仓库，无法逐字节复算；本轮比旧参考多 **1,726 B**。本机离线环境未安装 `tiktoken`/无离线 tokenizer，**不编造 token 数**，只给字节与字符数；若必须对齐 2,770 token，需 lead 决定安装 tokenizer 并按旧口径复测（旧口径未知，无法保证对齐）。
+200 行正文口径：`offset=0, limit=200, format=compact, include_defaults=false`，`select` 顺序 `core.transform:position, core.transform:scale, core.name:value, core.velocity:linear`，每行首列实体 ID。历史试次与本轮的种子和投影顺序无法逐项对齐。2026-12-21 的离线计量和复跑方式见 §6。
 
 ## 2. 证据与回执路径
 
@@ -84,7 +84,19 @@ python -X utf8 xgc/tools/m1/selftest.py
 - 本轮：`world_query` 200 行样本正文 **7,699 B**（UTF-8）+ 整条 JSON-RPC 行 8,653 B；10 页正文分别 37,305 / 41,436×8 / 41,389 B；`50,000` 字段格 = 10,000 行 ×（实体 ID + 4 select 字段）。
 - 旧参考：`xgc/CUTOVER.md` 记 compact 后 200 行正文 5,973 B / 整行 6,928 B / 2,770 token（旧 r1 试次，旧题面字段集、旧种子、旧脚本）。
 - **未复现 5,973 B**：当前题面样本含 `core.velocity:linear` 列（4 个 select 字段），实体位置 `[id,0.25,-id]`、速度 `[0.5,0,0]`、名称 `Entity {id}`；旧种子/旧题面/旧脚本已不在仓库，无法复算旧值。7,699 B 比 5,973 B 多 1,726 B；已把 `bytes_match_old_5973=false`、`old_cutover_reference_bytes=5973`、`old_cutover_reference_tokens=2770` 写进 `verification.json.body_200_rows`，未把 7,699 当作 5,973。
-- **token**：本机无 `tiktoken`、无离线 tokenizer，`token_measured=null`；不伪造 2,770 token，也不拿字符数冒充 token。需要 token 口径时由 lead 决定安装 tokenizer 并按旧字段集复测。
+### 2026-12-21 实际回包计量
+
+保留独立试次第 15 次业务请求的 [200 行正文](fixtures/compact-200.json)，原文没有尾换行。它与中继保存的正文逐字节一致，SHA-256 为 `4b446427f554bc09fcbe36bf5dc99575316f03653dc797542041dcd8d6425eb3`。在安装了 `tiktoken==0.14.0` 的环境中，从仓库根目录复算。
+
+```powershell
+python -X utf8 -c "from pathlib import Path; import tiktoken; body=Path('xgc/acceptance/m1/fixtures/compact-200.json').read_bytes(); print(len(body),len(tiktoken.get_encoding('o200k_base').encode_ordinary(body.decode())))"
+```
+
+实测 **7,699 B / 3,936 token**。将会话游标替换为 oracle 游标后为 3,939 token。两份正文只在游标上有区别。计数只包括 MCP 的 `content[0].text`，不含 JSON-RPC 包络、提示或工具说明。首次运行需要取得公开的编码表，缓存后可离线复算。
+
+在保有完整中继日志的验收机运行 `python -X utf8 xgc/acceptance/m1/verify.py --mode independent --measure-tokens --output tmp/xgc-goal-1221/m1-counted.json`，原 56 项检查与实际计数检查共 57 项通过。默认不启用编码器，不要求安装 Python 第三方包。计数可用只说明采样完整，本次离线计数仍高于约 3,000 token 的设计目标。
+
+旧试次使用模型会话的完整输入与空白输入之差，旧种子、字段顺序和原始回包均未找齐，不能断言两次差额来自某一列。旧 5,973 B / 2,770 token 仍未复现。
 
 ## 7. 访问审计与一次误报说明
 
@@ -106,8 +118,7 @@ python -X utf8 xgc/tools/m1/selftest.py
 
 ## 10. 仍缺 / 不代表的事项
 
-1. 旧 5,973 B / 2,770 token 未复现，token 数未实测（无离线 tokenizer）；本轮只报告 7,699 B 正文 / 8,653 B 整行。
+1. 旧试次的同口径复现仍缺原始材料，本轮实测见 §6。
 2. 无 OS 级文件隔离（`danger-full-access`）；访问审计为尽力而为的日志+工作区核对。
 3. 仅一次成功的独立试次（按指示失败后最多重试一次，未继续刷试次）；两次失败分别归因于本机 Windows sandbox 策略与中继阶段判断 bug，均已留证并修复。
 4. `run_trial.py` 会重建 `--run-dir`；重跑前备份本轮 `independent/run`，否则会覆盖本回执。
-5. 未修改 `xgc/acceptance/README.md`、`xgc/CUTOVER.md`、引擎源码、根文档；未 commit/push（由 lead 收口）。

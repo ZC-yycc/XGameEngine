@@ -1,0 +1,107 @@
+{
+  "cli_sha256": "46d3f85bd4a140f4a8e53f62680152d8e10e3d01258f57058b7349270c22443c",
+  "baseline": {
+    "scenes/showcase.json": "88c7c2445b3badf84322c2ede2a52d1bc4f5be5ec0dbfd6ccc391caf93d01b88",
+    "Prefabs/Pillar.prefab.json": "2b094a95216982cba11d3e44dd421c8f76665af87ec37b1fd5849c87fd7205f2",
+    "Prefabs/Pillar.prefab.json.meta": "54b79dee48eb35a3dff652097ff561292cc432c30f28ae977287d0399b0ba629",
+    "project.xgc": "f5bd2400fb93caac5eb04d554bc373fd567721c646f3ceef898e7786b6b41367"
+  },
+  "editor": {
+    "final": {
+      "scenes/showcase.json": "155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a",
+      "Prefabs/Pillar.prefab.json": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+      "Prefabs/Pillar.prefab.json.meta": "54b79dee48eb35a3dff652097ff561292cc432c30f28ae977287d0399b0ba629",
+      "project.xgc": "f5bd2400fb93caac5eb04d554bc373fd567721c646f3ceef898e7786b6b41367"
+    },
+    "check": [
+      "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0",
+      "check: OK"
+    ]
+  },
+  "mcp": {
+    "methods": 25,
+    "rounds": [
+      {
+        "revision": 5,
+        "asset": "2181c964e389c007f9aaeb9aa9003385dc8d199e48a21286ef0c3a13f179f20a",
+        "scene": "66daf65f767c792692749e91e3dd010d584750378aa06f750db246724cf02b67",
+        "receipt": {
+          "inverse": [],
+          "prefab": {
+            "members": 3,
+            "source": "guid://3444c856a89c3140a1b95ceed99f4989"
+          },
+          "revision": 5,
+          "tx_id": null
+        }
+      },
+      {
+        "revision": 8,
+        "asset": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+        "scene": "155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a",
+        "receipt": {
+          "inverse": [],
+          "prefab": {
+            "members": 3,
+            "source": "guid://3444c856a89c3140a1b95ceed99f4989"
+          },
+          "revision": 8,
+          "tx_id": null
+        }
+      }
+    ],
+    "final": {
+      "scenes/showcase.json": "155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a",
+      "Prefabs/Pillar.prefab.json": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+      "Prefabs/Pillar.prefab.json.meta": "54b79dee48eb35a3dff652097ff561292cc432c30f28ae977287d0399b0ba629",
+      "project.xgc": "f5bd2400fb93caac5eb04d554bc373fd567721c646f3ceef898e7786b6b41367"
+    },
+    "check": [
+      "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0",
+      "check: OK"
+    ]
+  },
+  "serve": {
+    "methods": 25,
+    "rounds": [
+      {
+        "revision": 5,
+        "asset": "2181c964e389c007f9aaeb9aa9003385dc8d199e48a21286ef0c3a13f179f20a",
+        "scene": "66daf65f767c792692749e91e3dd010d584750378aa06f750db246724cf02b67",
+        "receipt": {
+          "inverse": [],
+          "prefab": {
+            "members": 3,
+            "source": "guid://3444c856a89c3140a1b95ceed99f4989"
+          },
+          "revision": 5,
+          "tx_id": null
+        }
+      },
+      {
+        "revision": 8,
+        "asset": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+        "scene": "155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a",
+        "receipt": {
+          "inverse": [],
+          "prefab": {
+            "members": 3,
+            "source": "guid://3444c856a89c3140a1b95ceed99f4989"
+          },
+          "revision": 8,
+          "tx_id": null
+        }
+      }
+    ],
+    "final": {
+      "scenes/showcase.json": "155840510891e23d35e9f6d602184c9fd98cb2fb26463a0691c4092769421a5a",
+      "Prefabs/Pillar.prefab.json": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+      "Prefabs/Pillar.prefab.json.meta": "54b79dee48eb35a3dff652097ff561292cc432c30f28ae977287d0399b0ba629",
+      "project.xgc": "f5bd2400fb93caac5eb04d554bc373fd567721c646f3ceef898e7786b6b41367"
+    },
+    "check": [
+      "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0",
+      "check: OK"
+    ]
+  }
+}

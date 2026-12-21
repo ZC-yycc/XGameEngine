@@ -21,6 +21,9 @@ mod prefab_placement;
 #[path = "project_authoring/prefab_revert.rs"]
 mod prefab_revert;
 
+#[path = "project_authoring/prefab_apply.rs"]
+mod prefab_apply;
+
 #[path = "project_authoring/transform.rs"]
 mod transform;
 

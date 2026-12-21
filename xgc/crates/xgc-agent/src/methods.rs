@@ -149,8 +149,14 @@ pub(super) static METHODS: &[Method] = &[
         |agent, params| agent.plan_prefab_revert(params),
     ),
     Method::new(
+        "edit.plan_prefab_apply",
+        "预览把场景实例的改动写回共享预制体。用 edit.apply 提交，撤销只作用于场景草稿。",
+        schemas::plan_prefab_apply,
+        |agent, params| agent.plan_prefab_apply(params),
+    ),
+    Method::new(
         "edit.apply",
-        "按计划提交编辑，可指定当前基准版本。成功返回 tx_id、revision 和逆命令，同一幂等键可重取回执。",
+        "按计划提交编辑，可指定当前基准版本。返回 revision、逆命令和草稿事务 tx_id（只写资产时为空），同一幂等键可重取回执。",
         schemas::apply,
         |agent, params| agent.apply(params),
     ),

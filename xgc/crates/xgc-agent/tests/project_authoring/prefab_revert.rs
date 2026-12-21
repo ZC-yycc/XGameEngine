@@ -9,8 +9,8 @@ use xgc_world::{
 
 use super::{load, response, result, Project, FIRST};
 
-const PATH: &str = "Prefabs/pillar.prefab.json";
-const GUID: &str = "guid://0123456789abcdef0123456789abcdef";
+pub(super) const PATH: &str = "Prefabs/pillar.prefab.json";
+pub(super) const GUID: &str = "guid://0123456789abcdef0123456789abcdef";
 const PARENT: u32 = Parent::ID.0;
 const GLOBAL: u32 = GlobalTransform::ID.0;
 
@@ -21,7 +21,7 @@ fn pose(position: [f32; 3]) -> Transform {
     }
 }
 
-fn write_asset(fixture: &Project, child_position: [f32; 3], leaf: Option<[f32; 3]>) {
+pub(super) fn write_asset(fixture: &Project, child_position: [f32; 3], leaf: Option<[f32; 3]>) {
     let mut asset = World::new();
     let root = asset.spawn((
         Name {
@@ -65,7 +65,7 @@ fn write_asset(fixture: &Project, child_position: [f32; 3], leaf: Option<[f32; 3
     .unwrap();
 }
 
-fn place(agent: &mut Agent, fixture: &Project) {
+pub(super) fn place(agent: &mut Agent, fixture: &Project) {
     load(agent, &fixture.path(FIRST));
     let plan = result(
         agent,

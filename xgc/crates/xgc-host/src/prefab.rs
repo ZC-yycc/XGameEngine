@@ -1,4 +1,8 @@
-//! 编辑宿主共用的只读预制体来源解析。
+//! 编辑宿主共用的预制体来源解析与写回事务。
+
+mod apply;
+mod variant;
+pub use apply::{ApplyResult, PrefabApply};
 
 use std::path::{Path, PathBuf};
 

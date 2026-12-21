@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 
 use crate::{
-    EntityData, GlobalTransform, Parent, PrefabInstance, Script, Transform, Value, World, WorldData,
+    EntityData, GlobalTransform, Parent, PrefabInstance, Transform, Value, World, WorldData,
 };
 
 use super::{find_root, instance_entities, read_component, rebuild_globals, remap_parent};
@@ -35,15 +35,6 @@ pub fn detach_prefab_sources(
         }
     }
     Ok(changed)
-}
-
-/// 按来源身份把实例的值投影回资产。场景局部 ID 与根摆放只属于实例。
-pub fn apply_prefab_values(
-    world: &World,
-    prefab: &WorldData,
-    selected: EntityId,
-) -> Result<WorldData, String> {
-    project_prefab(world, prefab, selected, None).map(|plan| plan.asset)
 }
 
 /// 资产与实例关联的投影。只有验证完的单叶新增才需要向项目领号。
@@ -102,15 +93,6 @@ pub fn plan_prefab_apply(
     prefab: &WorldData,
     selected: EntityId,
 ) -> Result<PrefabApplyPlan, String> {
-    project_prefab(world, prefab, selected, Some(saved_scene))
-}
-
-fn project_prefab(
-    world: &World,
-    prefab: &WorldData,
-    selected: EntityId,
-    saved_scene: Option<&WorldData>,
-) -> Result<PrefabApplyPlan, String> {
     let (root, instance) = find_root(world, selected)?;
     let source_root = EntityId::from_raw(instance.source_id);
     let parents = asset_parents(world, prefab, source_root)?;
@@ -122,9 +104,6 @@ fn project_prefab(
         .collect();
     if current.keys().any(|source| !parents.contains_key(source)) {
         return Err("预制体实体的来源 ID 已变化，需要结构性 Apply".into());
-    }
-    if !removed.is_empty() && saved_scene.is_none() {
-        return Err("预制体实体结构已变化，需要结构性 Apply".into());
     }
 
     let source_ids: BTreeMap<_, _> = current.iter().map(|(&source, &id)| (id, source)).collect();
@@ -144,12 +123,6 @@ fn project_prefab(
     });
     let mut new_leaf = None;
     if !removed.is_empty() || !added.is_empty() {
-        let saved_scene = saved_scene.ok_or_else(|| {
-            format!(
-                "预制体子树新增了实体 {}，需要结构性 Apply",
-                added.first().expect("存在新增实体")
-            )
-        })?;
         // 只看当前父链会把重挂接和 Undo 解除来源关联误判成删除及新增。
         let mut saved = world.empty_with_same_components();
         saved.restore_world_data(saved_scene)?;
@@ -196,16 +169,14 @@ fn project_prefab(
                 && !(is_root && component.component == Parent::ID)
         });
         remap_parent(&mut incoming, &source_ids);
-        apply_components(entity, incoming, is_root, saved_scene.is_some())?;
+        apply_components(entity, incoming, is_root);
     }
     let new_leaf = new_leaf.map(|(leaf, row)| {
         candidate.entities.push(row);
         leaf
     });
-    if saved_scene.is_some() {
-        // 组件结构已允许变化；提交前仍须验证完整资产的成员与父链。
-        asset_parents(world, &candidate, source_root)?;
-    }
+    // 结构投影后重新校验完整资产，防止父链重挂接造成悬空或环。
+    asset_parents(world, &candidate, source_root)?;
     rebuild_globals(&mut candidate.entities, None, &[], Some(source_root))?;
     Ok(PrefabApplyPlan {
         asset: candidate,
@@ -306,41 +277,18 @@ fn contains_entity_reference(value: &Value) -> bool {
     }
 }
 
-fn apply_components(
-    target: &mut EntityData,
-    incoming: EntityData,
-    is_root: bool,
-    structural: bool,
-) -> Result<(), String> {
+fn apply_components(target: &mut EntityData, incoming: EntityData, is_root: bool) {
     let mut values: BTreeMap<_, _> = incoming
         .components
         .into_iter()
         .map(|component| (component.component, component))
         .collect();
-    let entity = target.id;
-    let structure_changed = || format!("预制体实体 {entity} 的组件结构已变化，需要结构性 Apply");
-    // 独立场景缺少项目事务，仍只允许同一组件集合与脚本路径的字段投影。
-    if !structural && target.components.len() != values.len() {
-        return Err(structure_changed());
-    }
-
     // 两种提交边界共用一次字段投影。资产原有组件保持顺序、新组件按 ID 追加，
     // 成员实体 ID 不变。根的摆放及资产空间的派生坐标不能被实例字段覆盖。
     let mut projected = Vec::with_capacity(target.components.len() + values.len());
     for mut component in std::mem::take(&mut target.components) {
         let id = component.component;
         let value = values.remove(&id);
-        if !structural {
-            let value = value.as_ref().ok_or_else(&structure_changed)?;
-            if id == Script::ID
-                && read_component::<Script>(&component)?.paths
-                    != read_component::<Script>(value)?.paths
-            {
-                return Err(format!(
-                    "预制体实体 {entity} 的组件 {id} 关联键已变化，需要结构性 Apply"
-                ));
-            }
-        }
         if id == GlobalTransform::ID || (is_root && id == Transform::ID) {
             projected.push(component);
             continue;
@@ -357,7 +305,6 @@ fn apply_components(
     }
     projected.extend(values.into_values());
     target.components = projected;
-    Ok(())
 }
 
 pub(super) fn asset_parents(

@@ -90,7 +90,7 @@ impl ProjectSession {
     pub fn apply_prefab_if_unchanged(
         &self,
         path: &Path,
-        asset: &WorldData,
+        asset: &PrefabDefinition,
         original: &[u8],
         scenes: &[PrefabSceneChange<'_>],
         check_dependencies: impl FnOnce(&Path, &[u8], bool) -> Result<()>,
@@ -102,10 +102,23 @@ impl ProjectSession {
         let prefab_path = file_in_project(root, path)?;
         require_prefab_name(&prefab_path)?;
         check_bytes(&prefab_path, original, ASSET_CONFLICT)?;
-        let previous = decode_prefab(original)?.into_flat()?;
-        check_reserved_ids(asset, manifest, "预制体")?;
-        let prefab_bytes = flat_bytes(asset)?;
-        let changes_ids = entity_ids(&previous) != entity_ids(asset);
+        let previous = decode_prefab(original)?;
+        let changes_ids = match (&previous, asset) {
+            (PrefabDefinition::Flat { world: before }, PrefabDefinition::Flat { world: after }) => {
+                check_reserved_ids(after, manifest, "预制体")?;
+                entity_ids(before) != entity_ids(after)
+            }
+            (
+                PrefabDefinition::Variant { base: before, .. },
+                PrefabDefinition::Variant { base: after, .. },
+            ) if before == after => false,
+            _ => {
+                return Err(StoreError::Format(
+                    "Apply 不能改变预制体类型或基资产".into(),
+                ))
+            }
+        };
+        let prefab_bytes = encode_prefab(asset)?;
         let mut pending = PendingApply {
             prefab: FileChange::new(root, &prefab_path, original, &prefab_bytes)?,
             scenes: Vec::new(),
@@ -151,9 +164,8 @@ impl ProjectSession {
                 ));
             }
         }
-        if prefab_bytes != original {
-            check_dependencies(&prefab_path, &prefab_bytes, changes_ids)?;
-        }
+        // 内容相同也必须复核预览时绑定的 GUID 及基资产，避免回执指向已换源的变体。
+        check_dependencies(&prefab_path, &prefab_bytes, changes_ids)?;
         if prefab_bytes != original || !pending.scenes.is_empty() {
             commit(root, &pending)?;
         }
@@ -350,7 +362,7 @@ pub(super) fn recover_pending(root: &Path) -> Result<bool> {
         insert_unique_path(&mut paths, &canonical)?;
         for bytes in [&file.original, &file.applied] {
             if kind == "prefab" {
-                decode_prefab(bytes.as_bytes())?.into_flat()?;
+                decode_prefab(bytes.as_bytes())?;
             } else {
                 decode::<WorldData>(bytes.as_bytes(), kind)?;
             }

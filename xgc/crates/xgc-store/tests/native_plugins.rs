@@ -568,9 +568,15 @@ mod windows {
             );
             assert_format(
                 session
-                    .apply_prefab_if_unchanged(&prefab, &data, &prefab_bytes, &[], |_, _, _| {
-                        panic!("过期目录不能进入 Apply")
-                    })
+                    .apply_prefab_if_unchanged(
+                        &prefab,
+                        &PrefabDefinition::Flat {
+                            world: data.clone(),
+                        },
+                        &prefab_bytes,
+                        &[],
+                        |_, _, _| panic!("过期目录不能进入 Apply"),
+                    )
                     .unwrap_err(),
                 field,
             );

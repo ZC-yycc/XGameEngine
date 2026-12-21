@@ -1,0 +1,102 @@
+{
+  "source": "29c5567",
+  "build": "MSVC debug, --locked --offline, CARGO_INCREMENTAL=0",
+  "sha256": {
+    "xgc": "5ca6d414960aebd4ac8cdce660c8c5c59c21d4478ae1f76d194817a98d62332c",
+    "xgc-player": "75ea213ea506791d089dd1ec97fb6a828577de966f4e6386e2332d8788286f33",
+    "m2_course": "951e62217dded33f96cf19622f332f64d9f74cd84a13e13d4957c4466f11940d"
+  },
+  "input_sha256": "afb4315969a77443e6700ede508677ec61f087ce990aadc62800dc0533d61801",
+  "check_migrated": [
+    "check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0",
+    "check: OK"
+  ],
+  "check_course": [
+    "check: project=远岸接力 scenes=3 entities=451 prefabs=0 scripts=2 assets=4 problems=0",
+    "check: OK"
+  ],
+  "gpu": [
+    "NVIDIA GeForce RTX 2060",
+    "Vulkan",
+    "NVIDIA",
+    "610.88"
+  ],
+  "runs": {
+    "native-headless": {
+      "steps": 37255,
+      "trace_sha256": "c3b82cde17009ef1d9a89ca30c3d3a4966497aa2655a2374d160d0e8278214af",
+      "summary": "xgc-player: frames=37255 entities=105 scripts=2 hash=91ecc2a55404b1c3",
+      "window": [],
+      "pcm_samples": 29804000,
+      "pcm_nonzero": 120948,
+      "audible_steps": 153,
+      "markers": 45,
+      "matched_png_and_hud": [
+        1222,
+        11795,
+        12308,
+        22595,
+        23808,
+        37255
+      ]
+    },
+    "native-window": {
+      "steps": 37255,
+      "trace_sha256": "c3b82cde17009ef1d9a89ca30c3d3a4966497aa2655a2374d160d0e8278214af",
+      "summary": "xgc-player: frames=37255 entities=105 scripts=2 hash=91ecc2a55404b1c3",
+      "window": [
+        "replay window: elapsed_s=626.967 renders=27687 audio_active=true"
+      ],
+      "pcm_samples": 29804000,
+      "pcm_nonzero": 120948,
+      "audible_steps": 153,
+      "markers": 45,
+      "matched_png_and_hud": [
+        1222,
+        11795,
+        12308,
+        22595,
+        23808,
+        37255
+      ]
+    },
+    "cooked-headless": {
+      "steps": 37255,
+      "trace_sha256": "c3b82cde17009ef1d9a89ca30c3d3a4966497aa2655a2374d160d0e8278214af",
+      "summary": "xgc-player: frames=37255 entities=105 scripts=2 hash=91ecc2a55404b1c3",
+      "window": [],
+      "pcm_samples": 29804000,
+      "pcm_nonzero": 120948,
+      "audible_steps": 153,
+      "markers": 45,
+      "matched_png_and_hud": [
+        1222,
+        11795,
+        12308,
+        22595,
+        23808,
+        37255
+      ]
+    },
+    "cooked-window": {
+      "steps": 37255,
+      "trace_sha256": "c3b82cde17009ef1d9a89ca30c3d3a4966497aa2655a2374d160d0e8278214af",
+      "summary": "xgc-player: frames=37255 entities=105 scripts=2 hash=91ecc2a55404b1c3",
+      "window": [
+        "replay window: elapsed_s=622.440 renders=31587 audio_active=true"
+      ],
+      "pcm_samples": 29804000,
+      "pcm_nonzero": 120948,
+      "audible_steps": 153,
+      "markers": 45,
+      "matched_png_and_hud": [
+        1222,
+        11795,
+        12308,
+        22595,
+        23808,
+        37255
+      ]
+    }
+  }
+}

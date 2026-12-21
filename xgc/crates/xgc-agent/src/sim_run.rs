@@ -241,7 +241,7 @@ fn preview_scene(
     agent: &Agent<'_>,
     project: Option<&ProjectSession>,
 ) -> Result<Option<SceneStart>, String> {
-    let binding = agent.project_scene.as_ref();
+    let binding = agent.project_scene();
     // world.restore 保留目录以便编辑字段，但不继承原生执行入口，即使快照没有插件实体。
     if binding.is_none() && agent.registry.f32_schemas().next().is_some() {
         return Err("native_plugins 预览需要重新加载已登记场景".into());

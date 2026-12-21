@@ -6,16 +6,44 @@ use serde_json::{json, Value as Json};
 use xgc_base::{plugin_metadata::NativePluginDeclaration, scene_catalog::SceneFile, EntityId};
 use xgc_host::prefab::{load_instance_prefab, ProjectPrefabs};
 use xgc_reflect::ComponentId;
-use xgc_store::{load_world, save_snapshot, ProjectSession};
+use xgc_store::{load_world_with_bytes, save_snapshot_with_bytes, ProjectSession};
 use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
 
 use crate::{finite_vec3, required_str, required_u64, Agent};
 
+pub(super) enum SceneDocument {
+    Registered(Box<ProjectScene>),
+    Standalone { path: PathBuf, bytes: Vec<u8> },
+}
+
+impl SceneDocument {
+    pub(super) fn project(&self) -> Option<&ProjectScene> {
+        match self {
+            Self::Registered(scene) => Some(scene),
+            Self::Standalone { .. } => None,
+        }
+    }
+
+    pub(super) fn baseline(&self) -> (&Path, &[u8]) {
+        match self {
+            Self::Registered(scene) => (&scene.path, &scene.bytes),
+            Self::Standalone { path, bytes } => (path, bytes),
+        }
+    }
+
+    pub(super) fn set_baseline(&mut self, updated: Vec<u8>) {
+        match self {
+            Self::Registered(scene) => scene.bytes = updated,
+            Self::Standalone { bytes, .. } => *bytes = updated,
+        }
+    }
+}
+
 pub(super) struct ProjectScene {
-    session: ProjectSession,
-    scene: String,
-    path: PathBuf,
-    bytes: Vec<u8>,
+    pub(super) session: ProjectSession,
+    pub(super) scene: String,
+    pub(super) path: PathBuf,
+    pub(super) bytes: Vec<u8>,
 }
 
 impl ProjectScene {
@@ -46,6 +74,10 @@ impl ProjectScene {
 }
 
 impl Agent<'_> {
+    pub(super) fn project_scene(&self) -> Option<&ProjectScene> {
+        self.document.as_ref().and_then(SceneDocument::project)
+    }
+
     pub(super) fn plan_prefab_instantiate(&mut self, params: &Json) -> Result<Json, String> {
         let prefab = required_str(params, "prefab")?;
         let position = params
@@ -53,10 +85,7 @@ impl Agent<'_> {
             .filter(|value| !value.is_null())
             .map(|value| finite_vec3(value, "position"))
             .transpose()?;
-        let binding = self
-            .project_scene
-            .as_ref()
-            .ok_or("请先加载已登记的项目场景")?;
+        let binding = self.project_scene().ok_or("请先加载已登记的项目场景")?;
         let project = ProjectPrefabs::new(binding.session.root())?;
         let path = project.source_path(prefab)?;
         let (data, source) = project.load_for_instantiation(&path, &self.registry)?;
@@ -89,10 +118,7 @@ impl Agent<'_> {
             .key(entity)
             .and_then(|key| self.world.get::<PrefabInstance>(key))
             .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
-        let root = self
-            .project_scene
-            .as_ref()
-            .map(|scene| scene.session.root());
+        let root = self.project_scene().map(|scene| scene.session.root());
         let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
         let plan = self.world.plan_prefab_field_revert(
             &prefab,
@@ -118,13 +144,10 @@ impl Agent<'_> {
             .key(entity)
             .and_then(|key| self.world.get::<PrefabInstance>(key))
             .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
-        let root = self
-            .project_scene
-            .as_ref()
-            .map(|scene| scene.session.root());
+        let root = self.project_scene().map(|scene| scene.session.root());
         let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
         // 预览用清单水位，提交时 edit.apply 再为 Spawn 的新成员统一领号，和实例化保持同一条边界。
-        let first = match &self.project_scene {
+        let first = match self.project_scene() {
             Some(binding) => binding
                 .session
                 .authoring_entity_id_start(self.world.next_entity_id())
@@ -163,12 +186,14 @@ impl Agent<'_> {
                 path,
                 bytes,
             };
-            (data, Some(binding))
+            (data, SceneDocument::Registered(Box::new(binding)))
         } else {
-            (load_world(path).map_err(|err| err.to_string())?, None)
+            let path = path.canonicalize().map_err(|err| err.to_string())?;
+            let (data, bytes) = load_world_with_bytes(&path).map_err(|err| err.to_string())?;
+            (data, SceneDocument::Standalone { path, bytes })
         };
         // 描述、字段寻址和实体构造使用会话校验过的同一目录，不加载 DLL。
-        let (world, registry) = match &binding {
+        let (world, registry) = match binding.project() {
             Some(binding) => {
                 let components = binding.session.project_components();
                 (components.create_world(), components.registry().clone())
@@ -176,11 +201,11 @@ impl Agent<'_> {
             None => (World::new(), builtin_registry()),
         };
         let mut result = self.replace_edit_world(world, &data, "恢复失败")?;
-        if let Some(binding) = &binding {
+        if let Some(binding) = binding.project() {
             result["next_entity_id"] = json!(binding.session.manifest().next_entity_id.to_string());
         }
         self.registry = registry;
-        self.project_scene = binding;
+        self.document = Some(binding);
         Ok(result)
     }
 
@@ -188,8 +213,8 @@ impl Agent<'_> {
         let path = required_str(params, "path")?;
         let target = Path::new(path);
         let data = self.world.world_data();
-        let binding = match &mut self.project_scene {
-            Some(binding)
+        let binding = match &mut self.document {
+            Some(SceneDocument::Registered(binding))
                 if binding
                     .session
                     .matches_scene_location(&binding.scene, &binding.path, target)
@@ -205,7 +230,16 @@ impl Agent<'_> {
                 .save_scene_if_unchanged(&binding.scene, &binding.path, &data, &binding.bytes)
                 .map_err(|err| err.to_string())?;
         } else {
-            save_snapshot(target, &data).map_err(|err| err.to_string())?;
+            let bytes = save_snapshot_with_bytes(target, &data).map_err(|err| err.to_string())?;
+            if let Some(SceneDocument::Standalone {
+                path,
+                bytes: baseline,
+            }) = &mut self.document
+            {
+                if target.canonicalize().is_ok_and(|saved| saved == *path) {
+                    *baseline = bytes;
+                }
+            }
         }
         Ok(json!({
             "path": path,
@@ -215,7 +249,7 @@ impl Agent<'_> {
     }
 
     pub(super) fn claim_plan_ids(&mut self, plan: &Plan) -> Result<(), String> {
-        let Some(binding) = &mut self.project_scene else {
+        let Some(SceneDocument::Registered(binding)) = &mut self.document else {
             return Ok(());
         };
         // 只为可应用的新计划领号。Undo 与日志回放直接还原原有身份。

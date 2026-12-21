@@ -73,9 +73,9 @@ pub use physics_commands::{PhysicsInput, DEFAULT_GRAVITY};
 pub use physics_components::{BodyKind, PhysicsBody};
 pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
-    apply_prefab_overrides, apply_prefab_values, detach_prefab_sources, instantiate_prefab,
-    instantiate_prefab_with_ids, plan_prefab_apply, remap_parent, revert_prefab,
-    revert_prefab_with_ids, PrefabApplyPlan, PrefabFieldOverride,
+    apply_prefab_overrides, detach_prefab_sources, instantiate_prefab, instantiate_prefab_with_ids,
+    plan_prefab_apply, remap_parent, revert_prefab, revert_prefab_with_ids, PrefabApplyPlan,
+    PrefabFieldOverride,
 };
 pub use raycast::{RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery};
 pub use registry::{builtin_registry, ProjectComponents};

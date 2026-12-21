@@ -4,9 +4,9 @@ use std::f32::consts::FRAC_1_SQRT_2;
 
 use xgc_base::EntityId;
 use xgc_world::{
-    apply_prefab_values, instantiate_prefab, plan_prefab_apply, revert_prefab, Command, Component,
-    ComponentData, GlobalTransform, Name, Parent, PrefabInstance, Script, Transform, Value,
-    Velocity, World, WorldData,
+    instantiate_prefab, plan_prefab_apply, revert_prefab, Command, Component, ComponentData,
+    GlobalTransform, Name, Parent, PrefabInstance, Script, Transform, Value, Velocity, World,
+    WorldData,
 };
 
 const SOURCE: &str = "Prefabs/fixture.json";
@@ -99,7 +99,10 @@ fn apply_values_preserves_source_identity_and_asset_space() {
         .position = [200.0; 3];
     let before = world.world_data();
 
-    let applied = apply_prefab_values(&world, &asset, child).unwrap();
+    let (applied, _) = plan_prefab_apply(&world, &before, &asset, child)
+        .unwrap()
+        .finish(None)
+        .unwrap();
 
     assert_eq!(world.world_data(), before);
     assert_eq!(applied.revision, asset.revision);
@@ -135,7 +138,7 @@ fn apply_values_preserves_source_identity_and_asset_space() {
 }
 
 #[test]
-fn apply_values_rejects_structure_and_bad_asset_identity() {
+fn apply_rejects_bad_identity_and_preserves_script_order() {
     let mut prefab = World::new();
     let asset_root = prefab.spawn((
         Transform::default(),
@@ -154,10 +157,14 @@ fn apply_values_rejects_structure_and_bad_asset_identity() {
     let root_key = world.key(root).unwrap();
     let mut duplicate = asset.clone();
     duplicate.entities.push(asset.entities[0].clone());
-    assert!(apply_prefab_values(&world, &duplicate, root).is_err());
+    let saved = world.world_data();
+    assert!(plan_prefab_apply(&world, &saved, &duplicate, root).is_err());
 
     world.get_mut::<Name>(root_key).unwrap().value = "after".into();
-    let changed = apply_prefab_values(&world, &asset, root).unwrap();
+    let (changed, _) = plan_prefab_apply(&world, &saved, &asset, root)
+        .unwrap()
+        .finish(None)
+        .unwrap();
     prefab.restore_world_data(&changed).unwrap();
     assert_eq!(
         prefab
@@ -167,19 +174,38 @@ fn apply_values_rejects_structure_and_bad_asset_identity() {
         "after"
     );
     world.get_mut::<Script>(root_key).unwrap().paths.swap(0, 1);
-    assert!(apply_prefab_values(&world, &asset, root).is_err());
-    world.get_mut::<Script>(root_key).unwrap().paths.swap(0, 1);
-    assert!(apply_prefab_values(&world, &asset, root).is_ok());
+    let (changed, _) = plan_prefab_apply(&world, &saved, &asset, root)
+        .unwrap()
+        .finish(None)
+        .unwrap();
+    prefab.restore_world_data(&changed).unwrap();
+    assert_eq!(
+        prefab
+            .get::<Script>(prefab.key(asset_root).unwrap())
+            .unwrap()
+            .paths,
+        ["Scripts/animate.lua", "Scripts/initial.lua"]
+    );
 
     let extra = world.spawn((Parent { entity: root },));
-    assert!(apply_prefab_values(&world, &asset, root).is_err());
+    assert!(plan_prefab_apply(&world, &saved, &asset, root)
+        .unwrap()
+        .finish(None)
+        .is_err());
     world.despawn(extra);
     let plan = world.plan(vec![Command::RemoveComponent {
         entity: root,
         component: Script::ID,
     }]);
     world.apply(&plan).unwrap();
-    assert!(apply_prefab_values(&world, &asset, root).is_err());
+    let (changed, _) = plan_prefab_apply(&world, &saved, &asset, root)
+        .unwrap()
+        .finish(None)
+        .unwrap();
+    assert!(changed.entities[0]
+        .components
+        .iter()
+        .all(|c| c.component != Script::ID));
 }
 
 #[test]

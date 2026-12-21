@@ -1,6 +1,6 @@
 # XGC 迁移指南（旧 XGameEngine → XGC）
 
-> **定位与读者**：写给要把旧 XGameEngine 项目（`projects/XGame` 一类 RON 工程）、或旧版 XGC 原生项目（`project.xgc` v1–v3）、或带旧 Rust 行为组件的项目一次性迁入 XGC 的开发者与验收执行者。这里讲清**怎么迁、迁了什么、哪些要手工补、哪些还没验收、怎样回滚**。工具全表/字段去 [reference.md](reference.md)，日常构建与运行去 [user-guide.md](user-guide.md)。**状态口径：** 本文的“已完成”只指能从源码/实测/CUTOVER 核对到证据的部分。2026-12-18 收口后：独立真实项目 LanternHarbor 迁移与包级冻结/发布/回滚演练已有回执（[m6-real README](../acceptance/m6-real/README.md)），M3 整树 Revert 三入口达标；M3 结构性 Apply/视口变换无头等价、M6 的 cooked 音频闭包/编辑器截图/严格 parity 内部线，以及 S1/S2/S4/S5 性能预算仍未达，详见 [CUTOVER.md](../CUTOVER.md)“2026-12-18 M1–M6 复验纪要”。
+> **定位与读者**：写给要把旧 XGameEngine 项目（`projects/XGame` 一类 RON 工程）、或旧版 XGC 原生项目（`project.xgc` v1–v3）、或带旧 Rust 行为组件的项目一次性迁入 XGC 的开发者与验收执行者。这里讲清**怎么迁、迁了什么、哪些要手工补、哪些还没验收、怎样回滚**。工具全表/字段去 [reference.md](reference.md)，日常构建与运行去 [user-guide.md](user-guide.md)。**状态口径：** 本文的“已完成”只指能从源码/实测/CUTOVER 核对到证据的部分。包级回滚步骤见 [LanternHarbor 演练](../acceptance/m6-real/README.md)，未完成的门槛见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
 
 ---
 
@@ -143,7 +143,7 @@ MIGRATE.PLUGIN_MAPPING_MISSING … Scenes/components.ron:3 … Bobber
 - 2D、地形、网络等旧端“未做”方向在 XGC 同样没有；旧插件里依赖旧 ECS/旧渲染内部 API 的代码无法机械迁移。
 - 旧端 `MaterialOverride.metallic` 与“未覆盖”存在性在迁移中可能丢失（旧端 README 记录），材质视觉差异以 CUTOVER 的对比与已知限制为准。
 - 角色/物理、动画事件、UI 时序、`time_scale` 等旧端语义与 XGC 的已知差异见 CUTOVER 各轮记录；迁移只保证数据与 API 名，不保证逐帧复刻旧端的所有行为细节。
-- 预制体：整树 Revert 已达标；结构性 Apply、视口变换无头等价，以及变体自身的 `Apply`/结构覆盖/嵌套实例仍有“待验收”项（见 §7 与 CUTOVER）。
+- 迁移预制体后，先核对 GUID、来源实体 ID 和外部父节点，再按 §7 验证 Revert 与 Apply。
 
 ---
 
@@ -214,8 +214,8 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 - 变体：通过唯一 `guid://` 引用继承普通资产或另一变体，按基资产 → 当前资产顺序应用字段覆盖；编辑器实例化与整树 Revert 使用变体自身 GUID 与继承的源 ID；覆盖通过注册表和世界字段编辑入口校验，拒绝缺失字段、只读字段、重复/重叠地址。编辑器、原生体检、`cook` 与 `pack` 共用继承解析；体检只把普通资产的拥有行计入项目 ID 和水位，打包保留可达基链的原文件与侧车。
 - 普通基资产 Apply 在项目锁内校验受影响的变体；覆盖失效或来源悬空时拒绝写入。
 - **字段级还原**：Inspector 字段右键 `Revert field`，无头对应 MCP `edit_plan_prefab_field_revert`（参数 `entity`、`component`、`field`，如 `events[0].time`）：按来源 ID 读取资产值，预览 `SetField`，再 `edit.apply` 提交；实体引用映射到当前实例，保留实例持久 ID、来源与相邻覆盖；值一致时为空计划（不增加撤销记录）；来源不明、只读字段或引用无法对位时拒绝。
-- **整树 Revert（2026-12-18 收口）**：M3 新增 `edit.plan_prefab_revert`（工具名 `edit_plan_prefab_revert`；`tools/list` 实测 24 项含该工具），编辑器 / MCP / JSON-RPC 三入口走同一份世界计划与项目事务并字节对表；回归覆盖整树重建、ID 认回、资产新增/删除、空资产、外部父节点与世界变换保留，旧实现先红（证据 `tmp/xgc-m3-gaps/REPORT.md`）。**整树 Revert 已达标**，但这是“计划 + `edit.apply` 提交”的入口，不是一键替换 `world.restore`。
-- **仍待验收**：结构性 Apply（资产结构增删后的 Apply；当前 4 处拒绝路径与红例见 `tmp/xgc-m3-gaps/REPORT.md`）、视口变换的无头等价；以及变体本身的 `Apply`、结构覆盖、嵌套实例（[CUTOVER.md](../CUTOVER.md) 预制体段）。不要让迁移/编辑流程依赖这些尚未验收的操作。
+- 整树 Revert 使用 `edit.plan_prefab_revert` 和 `edit.apply`，保留已有成员的 ID、世界变换和外部父节点。
+- 编辑器、MCP 和 JSON-RPC 共用资产 Apply。检查项目是否登记、变体继承链是否完整，再按[写回流程](reference.md#将实例写回预制体资产)预览与提交。普通项目预制体可增删组件、添加单个叶节点或删除来源分支。变体当前仅能写回字段差异。
 
 ---
 
@@ -276,7 +276,7 @@ git -C <repo> rev-parse HEAD
 | `unresolved` 非空 / 缺资产/脚本 | 0 干跑也会列；`check` 为 2 | 补齐旧项目资产与脚本，或修正 `search_paths`（只影响读）；不要跳过问题继续打包。 |
 | 目标目录已存在 / 重复升级 | 2 | 迁移只写新目录；换目录，别手改目标或清空后复用。 |
 | 原生行为迁移成功但运行报授权/加载失败 | 1 | 核对 `project.xgc.native_plugins` 与 `--trust-native-plugin` 的两段哈希（DLL 与描述 JSON），以及与 `--plugin-map` 时使用的哈希一致；缺一段或大小写不对都会被拒。 |
-| 旧项目有变体/嵌套预制体，迁移后编辑报拒绝 | 1/2 或工具 `isError` | 变体 Apply/结构覆盖/嵌套实例仍待验收（§7）；先按 CUTOVER 的已验证路径操作，复杂编辑留给收口后。 |
+| 旧项目有变体/嵌套预制体，迁移后编辑报拒绝 | 1/2 或工具 `isError` | 先检查直接基资产、覆盖路径与 GUID。变体结构覆盖和嵌套实例仍待验收，见 §7。 |
 | `xgc migrate` 成功但 `check` 报 `duplicate_ids` | 2 | 旧项目可能存在跨文件/重复 ID；迁移会做映射，但旧 RON 内重复且不可消解时需先在旧项目修正或按 CUTOVER 的 ID 规则处理；不要手改 `entity-id-map.json`。 |
 | `xgc pack` 失败后目录里多了 previous/标记 | 1/2 | 设计行为：旧输出保留，下一次打包自动恢复；不要手工删 previous/标记目录。 |
 | 迁移脚本里用到 `error`/`warn` | — | 两者已按旧签名重新绑定（`warn(ctx,msg)`/`error(ctx,msg)` 写 stderr 不抛错；非表首参回退 Lua 标准语义），审计 `registered=182`、`missing=0`，无需处理。 |
@@ -299,7 +299,7 @@ git -C <repo> rev-parse HEAD
 ## 11. 与其他文档的差异与待收口项
 
 - **Lua 审计**：M4 收口后为 `182/182/0/0/0`（`extra=[]`、`xgc=[add,log,remove,set]`，18 分类 `absent` 全空；源码/回归/`tmp/xgc-m4-audit/final.md` 一致）；`180/2/2`、`178/4`、`169/13` 都是历史切片。若 `migrate` 回执仍打印旧数字，说明用的是旧二进制，重建后再跑。
-- **MCP 工具数**：CUTOVER 写 22；23:38 实测 23（M3 前）；00:00 M3 落地后重建重测 24（含 `edit_plan_prefab_revert`），以 `tools/list` 实测为准（[reference.md](reference.md) §3.1）。
+- 用 `tools/list` 核对目标构建的工具目录，见 [reference.md](reference.md) §3.1。
 - **冻结/发布/回滚**：LanternHarbor 包级演练已通过（13 步 / 16 断言；`xgc/acceptance/m6-real/`），CUTOVER 已补独立真实项目与 2026-12-18 复验纪要；CUTOVER 标题/结论仍为“未完成”（性能与 M3 余项未达）。入口链接已补：根 `Docs/README.md`、根 `README.md`、`xgc/README.md` 顶部均指向 `xgc/docs/` 与 CUTOVER。
 - **旧 XGame 源目录逐字节未重比对**：本轮实测的是迁移输出与 `check`、Lua 审计；源目录逐字节核对与 v6 原生升级证据引用 CUTOVER。
 - **`xgc/README.md` 的“默认资产”说明**：仓库内未找到成文决策（仅 `CUTOVER.md:221` 的 S5 样本路径含“默认资产路径”）；`user-guide.md` §10 已按可验证行为解释边界并注明出处缺失，若 lead 有原始依据请补进 CUTOVER/README。

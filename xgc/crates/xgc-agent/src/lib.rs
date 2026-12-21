@@ -17,6 +17,7 @@ mod edit_apply;
 mod explain;
 mod mcp;
 mod methods;
+mod prefab_apply;
 mod project_authoring;
 mod query;
 mod schemas;
@@ -40,12 +41,13 @@ pub struct Agent<'trust> {
     world: World,
     query_epoch: QueryEpoch,
     registry: Registry,
-    plans: HashMap<u64, Plan>,
+    plans: HashMap<u64, edit_apply::PendingPlan>,
     applied: HashMap<u64, Applied>,
     apply_receipts: HashMap<String, edit_apply::ApplyReceipt>,
     journal: Journal,
     base: WorldSnapshot,
-    project_scene: Option<project_authoring::ProjectScene>,
+    base_record: usize,
+    document: Option<project_authoring::SceneDocument>,
     next_plan: u64,
     recorded_preview: Option<sim_run::RecordedPreview>,
     next_trace: u64,
@@ -72,7 +74,8 @@ impl<'trust> Agent<'trust> {
             apply_receipts: HashMap::new(),
             journal: Journal::new(),
             base,
-            project_scene: None,
+            base_record: 0,
+            document: None,
             next_plan: 0,
             recorded_preview: None,
             next_trace: 0,
@@ -359,7 +362,7 @@ impl<'trust> Agent<'trust> {
         self.query_epoch = QueryEpoch::new();
         let hash = self
             .journal
-            .replay(&mut self.world, &self.base)
+            .replay_from(&mut self.world, &self.base, self.base_record)
             .map_err(|err| format!("重放失败：{err}"))?;
         self.applied.clear();
         Ok(json!({
@@ -458,11 +461,16 @@ impl<'trust> Agent<'trust> {
     }
 
     fn store_plan(&mut self, plan: Plan) -> Json {
+        let response = self.plan_preview(&plan, Some(self.next_plan));
+        self.enqueue(edit_apply::PendingPlan::World(plan));
+        response
+    }
+
+    fn enqueue(&mut self, plan: edit_apply::PendingPlan) -> u64 {
         let plan_id = self.next_plan;
         self.next_plan += 1;
-        let response = self.plan_preview(&plan, Some(plan_id));
         self.plans.insert(plan_id, plan);
-        response
+        plan_id
     }
 
     fn plan_preview(&self, plan: &Plan, plan_id: Option<u64>) -> Json {

@@ -1,0 +1,160 @@
+"""从同一迁出物运行工具栏、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+XGC = ROOT / "xgc"
+CLI = XGC / "target/debug/xgc.exe"
+SCENE = "scenes/showcase.json"
+ASSET = "Prefabs/Pillar.prefab.json"
+FILES = [SCENE, ASSET, ASSET + ".meta", "project.xgc"]
+SPINNER = 2147483649
+
+
+def digests(project):
+    return {name: hashlib.sha256((project / name).read_bytes()).hexdigest() for name in FILES}
+
+
+def run(out, name, args, **env):
+    result = subprocess.run(args, cwd=XGC, env={**os.environ, **env}, capture_output=True,
+                            encoding="utf-8", errors="replace", timeout=900)
+    (out / (name + ".log")).write_text(result.stdout + result.stderr, encoding="utf-8")
+    assert result.returncode == 0, (name, result.stdout, result.stderr)
+    return result.stdout
+
+
+def toolbar(out, name, **env):
+    log = run(out, name, ["cargo", "test", "--locked", "--offline", "-p", "xgc-editor",
+                          "--lib", name, "--", "--ignored", "--nocapture"], **env)
+    assert "1 passed; 0 failed" in log and name in log, log
+
+
+def commands():
+    def add(component, name, kind, value):
+        fields = [[name, {"kind": kind, "value": value}]]
+        return {"AddComponent": {"entity": "40", "component": {"component": component, "fields": fields}}}
+
+    def paths(*names):
+        value = [{"kind": "string", "value": "Scripts/" + name + ".lua"} for name in names]
+        return {"SetField": {"entity": "40", "component": 769, "field": "paths",
+                             "value": {"kind": "list", "value": value}}}
+
+    yield [add(258, "linear", "vec3", [0, 0, 0]), add(SPINNER, "speed", "f64", 75.0),
+           add(769, "paths", "list", []), paths("Spinner")]
+    yield [paths("Spinner", "Jumper"),
+           {"RemoveComponent": {"entity": "40", "component": 258}},
+           {"RemoveComponent": {"entity": "40", "component": SPINNER}}]
+
+
+def protocol(project, mode):
+    argv = [CLI, mode, "--project", project / "project.xgc"]
+    with (project.parent / (mode + ".jsonl")).open("w", encoding="utf-8") as wire, \
+            subprocess.Popen(argv, cwd=XGC, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             encoding="utf-8") as proc:
+        step = 0
+
+        def rpc(method, args):
+            nonlocal step
+            step += 1
+            request = json.dumps(dict(jsonrpc="2.0", id=step, method=method, params=args))
+            print(request, file=wire)
+            print(request, file=proc.stdin, flush=True)
+            line = proc.stdout.readline()
+            wire.write(line)
+            data = json.loads(line)
+            assert data["id"] == step and "error" not in data, data
+            return data["result"]
+
+        def call(method, **params):
+            if mode == "serve":
+                return rpc(method, params)
+            reply = rpc("tools/call", {"name": method.replace(".", "_"), "arguments": params})
+            assert not reply["isError"], reply
+            return json.loads(reply["content"][0]["text"])
+
+        if mode == "mcp":
+            rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                               "clientInfo": {"name": "m3-apply", "version": "1"}})
+            print('{"jsonrpc":"2.0","method":"notifications/initialized"}', file=proc.stdin, flush=True)
+            names = [item["name"] for item in rpc("tools/list", {})["tools"]]
+            assert "edit_plan_prefab_apply" in names
+        else:
+            names = call("engine.describe")["methods"]
+            assert "edit.plan_prefab_apply" in names
+        scene = str(project / SCENE)
+        loaded = call("world.load", path=scene)
+        assert loaded == {"entities": 27, "revision": 1, "next_entity_id": "42"}, loaded
+        proofs = []
+        revision = 1
+        for number, edits in enumerate(commands(), 1):
+            before = digests(project)
+            for command in edits:
+                plan = call("edit.plan", commands=[command])
+                assert plan["valid"] and plan["base_revision"] == revision, plan
+                result = call("edit.apply", plan_id=plan["plan_id"], base_revision=revision)
+                revision += 1
+                assert result["revision"] == revision
+            assert call("world.validate")["valid"]
+            plan = call("edit.plan_prefab_apply", entity="40")
+            assert plan["valid"] and plan["base_revision"] == revision
+            assert digests(project) == before
+            params = dict(plan_id=plan["plan_id"], base_revision=revision, idempotency_key=f"pillar-{number}")
+            receipt = call("edit.apply", **params)
+            assert receipt["prefab"]["members"] == 3 and receipt["tx_id"] is None
+            after = digests(project)
+            assert [k for k in FILES if before[k] != after[k]] == [ASSET]
+            assert call("edit.apply", **params) == receipt and digests(project) == after
+            assert call("world.save", path=scene)["revision"] == revision
+            saved = digests(project)
+            assert [k for k in FILES if saved[k] != after[k]] == [SCENE]
+            proofs.append({"revision": revision, "asset": after[ASSET], "scene": saved[SCENE],
+                           "receipt": receipt})
+        proc.stdin.close()
+        assert proc.wait(timeout=30) == 0
+    return {"methods": len(names), "rounds": proofs}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plugin_map", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir(parents=True)
+    base = out / "base"
+    run(out, "build", ["cargo", "build", "--offline", "--locked", "-p", "xgc-cli"])
+    run(out, "migrate", [CLI, "migrate", ROOT / "projects/XGame", base, "--plugin-map", args.plugin_map.resolve()])
+    toolbar(out, "toolbar_prefab_edit_migrated_project", XGC_PREFAB_EDIT_PROJECT=str(base))
+    initial = digests(base)
+    report = {"cli_sha256": hashlib.sha256(CLI.read_bytes()).hexdigest(), "baseline": initial}
+    for mode in ["editor", "mcp", "serve"]:
+        project = out / mode
+        shutil.copytree(base, project)
+        if mode == "editor":
+            toolbar(out, "toolbar_structural_apply_migrated_project",
+                    XGC_APPLY_PROJECT=str(project), XGC_APPLY_ENTITY="40")
+            record = {}
+        else:
+            record = protocol(project, mode)
+        final = digests(project)
+        check = run(out, "check-" + mode, [CLI, "check", project])
+        assert "problems=0" in check and "check: OK" in check and final == digests(project)
+        assert [k for k in FILES if initial[k] != final[k]] == [SCENE, ASSET]
+        report[mode] = {**record, "final": final, "check": check.strip().splitlines()}
+    assert report["mcp"] == report["serve"]
+    assert report["editor"]["final"] == report["mcp"]["final"]
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    (out / "report.json").write_text(text + "\n", encoding="utf-8", newline="\n")
+    print(text)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("请启用 Python 断言后运行")
+    main()

@@ -1,9 +1,32 @@
-# M3 真鼠标拖拽验收（CUTOVER M3 第 5 项）
+# M3 鼠标手势与三档窗口验收
 
-无头测试与 `gizmo_tests` 的 `RawInput` 合成事件都经过 egui 的输入路径，但 CUTOVER M3 第 5 项要求**一次真实
-鼠标拖动**（Win32 光标 + 按下/移动/抬起），并落盘验证。本目录保存 2026-12-18 04:22 的实测证据。
+## 2026-12-21 实窗复验
 
-## 结论
+MSVC Debug，Windows 双屏，缩放 100%。每项从同一 LanternHarbor 副本开始，Win32 实测客户区，选中 `5 DockPostB`，点对应的工具栏模式，从红色 X 轴端点按下、移动八次并松手。手柄位移根据 16:9 视口中一个世界单位的投影长度取整。三档均保持默认吸附。
+
+| 客户区 | 端点坐标、水平位移 | 平移位置 | 绕 X 轴旋转 | X 缩放 | 保存 / Undo / Redo / check |
+|---|---|---|---|---|---|
+| [1280×720](evidence/20261221/1280-scale.png) | (676, 336)，−26 px | (−3, 0.5, 3.5) | 90° | 1.2 | 3/3 通过 |
+| [1440×720](evidence/20261221/1440-rotate.png) | (778, 328)，−33 px | (−3, 0.5, 3.5) | 90° | 1.2 | 3/3 通过 |
+| [1920×720](evidence/20261221/1920-move.png) | (1062, 310)，−46 px | (−3, 0.5, 3.5) | 90° | 1.2 | 3/3 通过 |
+
+[九组原始数值、检查输出和 SHA-256](evidence/20261221/results.json)。原生窗口逐档检查了工具栏、层级选中行、视口手柄、Inspector 数值和已保存状态，未发现跨面板溢出。每次拖动只改变实体 5 的目标字段、对应的全局变换与修订号，其他内容与未编辑就保存的基准一致。撤销一次后保存，九份文件都恢复为基准字节。重做一次后保存，各自逐字节恢复到本次编辑的文件。关闭后再次核对并运行 `xgc check`，九次均为 0 问题。
+
+手势中跨过吸附刻度的次数会随窗口和采样变化，场景修订为 2–8，因此不同宽度之间不比文件哈希。实测旋转四元数的 X 分量跨档最大差异约 5.96×10⁻⁸，数值断言容差 10⁻⁵。此次验证编辑态界面和落盘。S6 的 50k 实体性能与帧尾计量另测。
+
+### 复跑
+
+在空闲的 Windows 图形桌面执行，需要 Python 3.12 和 Pillow。脚本只操作本次启动的编辑器，给每个手势创建新项目副本，输入前检查前台窗口、指针位置和遮挡。默认客户区从屏幕 x=0 开始，双屏可用 `--left 1920` 指定右屏。输出目录必须尚不存在。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli -p xgc-editor
+python -X utf8 xgc/acceptance/m3-mouse/scripts/verify.py tmp/mouse-recheck
+cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --locked --offline
+```
+
+可用 `--width 1440 --mode rotate` 单独复测一项。验收机完整副本及选中、拖动、保存三个时点的截图位于 `tmp/xgc-goal-1221/matrix-2/`。保存等待文件实际替换，避免固定延迟读到旧文件或 Windows 文件共享冲突。
+
+## 2026-12-18 平移回归
 
 - 旧实现的 egui 指针事件回归中，60 px 拖动只移动约 0.128 世界单位（见 `evidence/gizmo-test-red-old.log`）。
 - 修复后真拖动 60 px 沿 +X 轴从 `(-4.05, 0.55, 3.30)` 移到 `(-2.00, 0.50, 3.50)`（按 0.5 吸附），
@@ -24,14 +47,14 @@
 - `gizmo_tests` 用 egui `RawInput` 注入 6 次移动 × 10 px 的**真实事件流**（不是直接调函数），无吸附时断言
   `x ≈ 60 / pixels_per_unit`；旧实现 `0.1283` 红、新实现绿。
 
-回归用例位于 [gizmo_tests.rs](../../crates/xgc-editor/src/app/gizmo_tests.rs)，覆盖多帧平移的事件流。旋转和缩放未做同一口径的真鼠标落盘测量。
+回归用例位于 [gizmo_tests.rs](../../crates/xgc-editor/src/app/gizmo_tests.rs)，覆盖多帧平移的事件流。旋转和缩放的实窗复验见上表。
 
-## 真鼠标证据
+### 首次平移证据
 
-`scripts/mouse.ps1` 启动 `xgc/target/debug/xgc-editor.exe <项目副本>`，用 Win32 `SetCursorPos` /
+首次验收在 `29c5567` 所含的 `scripts/mouse.ps1` 中启动 `xgc/target/debug/xgc-editor.exe <项目副本>`，用 Win32 `SetCursorPos` /
 `mouse_event` 依次执行：
 
-1. 激活窗口并把窗口移到 `(0, 120)`（避开桌面置顶的 `Pawmail` 窗口，见下）；
+1. 激活窗口并把窗口移到 `(0, 120)`（避开当时遮挡视口的第三方置顶窗口）；
 2. 点层级行 `5 DockPostB`（局部 60,284）→ `selected.png`（Inspector 显示 Entity 5）；
 3. 在红色 X 手柄（局部 683,367）按下，脚本分 12 次移动左移 60 px，抬起 → `dragged.png`；
 4. 两次点击 `Save`（局部 676,41）→ `saved.png`（状态栏「已保存」）。
@@ -57,7 +80,7 @@
 
 `core.global_transform` 同步为 `[-2.00, 0.50, 3.50]`，与 `core.transform` 一致（Entity 5 无父节点）。
 
-## 红/绿
+### 红/绿
 
 - 红（旧 `app.rs` + 新测试）：`evidence/gizmo-test-red-old.log`
   `期望 x≈0.770，实际 [0.1283001, 0.0, 0.0]`，`test result: FAILED`，退出码 101。
@@ -67,25 +90,3 @@
   2026-12-21 当前源码的 [复验日志](evidence/current-gizmo.log) 同样 1 passed、0 failed。
 - 真鼠标：`evidence/{selected,dragged,saved}.png`、`evidence/mouse.json`。
   `saved.png` 状态栏为「已保存」，`harbor.json` 哈希见上表。
-
-## 环境说明
-
-- 测试机屏幕上有第三方置顶桌宠窗口 `Pawmail`（Tauri，pid 15024，rect `589,228–756,420`）。它先后遮住过
-  层级列表和视口：窗口在 `(600,120)` 时点击行会落到它上面，导致未选中（`tmp/xgc-m3-mouse/drag-1`、`drag-green`
-  失败尝试）。最终把编辑器窗口移到 `(0,120)` 后完成；`evidence/*.png` 里仍能看到桌宠叠加，那是桌面
-  第三方窗口，不属于编辑器或项目。复测时如遇同一问题，请关闭该桌宠或换无遮挡窗口位置。
-- 运行命令（在仓库根）：
-  ```powershell
-  cargo build --manifest-path xgc/Cargo.toml -p xgc-editor --locked --offline
-  powershell -ExecutionPolicy Bypass -File xgc/acceptance/m3-mouse/scripts/mouse.ps1 `
-    -Exe "xgc/target/debug/xgc-editor.exe" -Project "<LanternHarbor 项目副本>" `
-    -OutDir "tmp/mouse-run" -Drag -HandleX 683 -HandleY 367 -DragX -60 -DragY 0
-  ```
-  注意：真鼠标脚本依赖当前 1296×759 窗口、`DockPostB` 行与 gizmo 屏幕坐标；换布局/分辨率需重算坐标。
-  回归测试（不依赖窗口）：
-  ```powershell
-  cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --locked --offline
-  ```
-- `scripts/` 保存真鼠标输入序列 `mouse.ps1`。验收时的两个源文件直接由提交记录追溯；其原始文件 SHA-256 分别为
-  `79c7e1d850d153a76f9cbfb5e77bc06477ff1e9ee11a503980def0142bc490b5`（`app.rs`）与
-  `30869ffa7510686dc939cb5c90909279e6ee4295f2c50826962c7b7f6d44ade8`（`gizmo_tests.rs`，含本机行尾编码）。

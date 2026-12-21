@@ -234,37 +234,8 @@ fn invalid_variant_does_not_change_the_project_cursor_draft_or_history() {
     assert_eq!(editor.world().world_data(), draft);
 }
 
-#[test]
-fn apply_rejects_a_variant_source_without_changing_its_definition_or_base() {
-    let fixture = Fixture::new();
-    write_flat(&fixture.0.join(BASE), base_asset([1.0; 3], [1.0; 3]));
-    write_meta(&fixture.0.join(BASE_META), BASE_GUID);
-    write_variant(&fixture.0.join(VARIANT));
-    write_meta(&fixture.0.join(VARIANT_META), VARIANT_GUID);
-    let mut editor = EditorState::open(&fixture.0).unwrap();
-    let root = editor
-        .instantiate_prefab_file(Path::new(VARIANT), None)
-        .unwrap();
-    editor.save().unwrap();
-    let child = child_of(&editor, root);
-    let saved = editor.world().world_data();
-    editor
-        .edit_field(child, Transform::ID.0, "scale", Value::Vec3([9.0; 3]))
-        .unwrap();
-    editor.select(Some(child));
-    let draft = editor.world().world_data();
-    let files = fixture.bytes(GUARDED);
-    let error = editor.apply_selected_prefab().unwrap_err();
-    assert!(error.contains("预制体变体暂不支持 Apply"), "{error}");
-    assert_eq!(fixture.bytes(GUARDED), files);
-    assert_eq!(editor.world().world_data(), draft);
-    assert_eq!(editor.selected(), Some(child));
-    assert!(editor.is_dirty());
-    assert!(editor.undo().unwrap());
-    assert_eq!(editor.world().world_data(), saved);
-    assert!(editor.redo().unwrap());
-    assert_eq!(editor.world().world_data(), draft);
-}
+#[path = "prefab_variants/apply.rs"]
+mod apply;
 
 #[test]
 fn value_apply_revalidates_transitive_variant_overrides_under_both_write_paths() {

@@ -94,7 +94,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
 }
 
 #[test]
-fn apply_rejects_stale_scene_and_structural_or_play_changes() {
+fn standalone_apply_updates_components_but_rejects_stale_scene_and_play() {
     let temp = Temp::new();
     let asset = temp.0.join("pillar.prefab.json");
     let scene = temp.0.join("scene.json");
@@ -120,13 +120,19 @@ fn apply_rejects_stale_scene_and_structural_or_play_changes() {
     assert_eq!(fs::read(&asset).unwrap(), original);
     editor.add_component(root, "core.velocity").unwrap();
     let before = editor.world().world_data();
-    assert!(editor.apply_selected_prefab().is_err());
+    assert_eq!(editor.apply_selected_prefab().unwrap(), 1);
     assert_eq!(editor.world().world_data(), before);
-    assert_eq!(fs::read(&asset).unwrap(), original);
+    let modified = fs::read(&asset).unwrap();
+    assert_ne!(modified, original);
+    let flat = xgc_store::load_prefab(&asset).unwrap().into_flat().unwrap();
+    assert!(flat.entities[0]
+        .components
+        .iter()
+        .any(|c| c.component == xgc_world::Velocity::ID));
     assert_eq!(fs::read(&scene).unwrap(), changed);
     editor.play(Default::default()).unwrap();
     assert!(editor.apply_selected_prefab().unwrap_err().contains("Play"));
-    assert_eq!(fs::read(&asset).unwrap(), original);
+    assert_eq!(fs::read(&asset).unwrap(), modified);
 }
 
 #[test]

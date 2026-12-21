@@ -126,7 +126,9 @@ fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes
         replacement: Some(&replacement),
         ..guard(FIRST, &first, &before_first)
     };
-    let asset = world(2, &[1]);
+    let asset = PrefabDefinition::Flat {
+        world: world(2, &[1]),
+    };
     let error = fixture
         .session
         .apply_prefab_if_unchanged(
@@ -165,13 +167,7 @@ fn structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes
         .unwrap();
     assert_eq!(baselines, [before_second, fixture.read(FIRST)]);
     assert_eq!(xgc_store::load_world(&first).unwrap(), replacement);
-    assert_eq!(
-        xgc_store::load_prefab(&prefab)
-            .unwrap()
-            .into_flat()
-            .unwrap(),
-        asset
-    );
+    assert_eq!(xgc_store::load_prefab(&prefab).unwrap(), asset);
     assert_eq!(baselines[0], fixture.read(SECOND));
     assert!(!fixture.root.join(PENDING).exists());
 }
@@ -257,7 +253,9 @@ fn value_apply_uses_one_guard_and_empty_recovery_creates_no_lock() {
     let first = fixture.root.join(FIRST).canonicalize().unwrap();
     let before_first = fixture.read(FIRST);
     let before_second = fixture.read(SECOND);
-    let asset = world(2, &[1, 2]);
+    let asset = PrefabDefinition::Flat {
+        world: world(2, &[1, 2]),
+    };
     let prefab = fixture.root.join(PREFAB);
     let result = fixture
         .session
@@ -269,7 +267,7 @@ fn value_apply_uses_one_guard_and_empty_recovery_creates_no_lock() {
             |path, bytes, changed_ids| {
                 assert_eq!(path, prefab.canonicalize().unwrap());
                 assert!(!changed_ids);
-                assert_eq!(decode_prefab(bytes).unwrap().into_flat().unwrap(), asset);
+                assert_eq!(decode_prefab(bytes).unwrap(), asset);
                 Ok(())
             },
         )
@@ -277,13 +275,7 @@ fn value_apply_uses_one_guard_and_empty_recovery_creates_no_lock() {
     assert_eq!(result, [before_first]);
     assert_eq!(fixture.read(FIRST), result[0]);
     assert_eq!(fixture.read(SECOND), before_second);
-    assert_eq!(
-        xgc_store::load_prefab(&prefab)
-            .unwrap()
-            .into_flat()
-            .unwrap(),
-        asset
-    );
+    assert_eq!(xgc_store::load_prefab(&prefab).unwrap(), asset);
     assert!(!fixture.root.join(PENDING).exists());
 }
 
@@ -312,7 +304,9 @@ fn scene_replacement_failure_rolls_back_prior_asset_write() {
         .session
         .apply_prefab_if_unchanged(
             &prefab,
-            &world(2, &[1]),
+            &PrefabDefinition::Flat {
+                world: world(2, &[1]),
+            },
             &before_prefab,
             &[change],
             |_, _, _| Ok(()),

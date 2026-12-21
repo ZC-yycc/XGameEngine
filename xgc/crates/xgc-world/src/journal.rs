@@ -66,8 +66,20 @@ impl Journal {
     /// 校验点：每条记录必须从它记录的 `base_revision` 开始，应用后必须达到它
     /// 记录的 `revision`。对不上就是日志或命令语义漂移，直接报错。
     pub fn replay(&self, world: &mut World, initial: &WorldSnapshot) -> Result<u64, String> {
+        self.replay_from(world, initial, 0)
+    }
+
+    /// 外部资产提交可能在不改变场景修订的情况下解除来源。此时从提交后的检查点继续，
+    /// 旧记录仍可供查询和幂等重试，重放不再次写资产。
+    pub fn replay_from(
+        &self,
+        world: &mut World,
+        initial: &WorldSnapshot,
+        start: usize,
+    ) -> Result<u64, String> {
+        let records = self.records.get(start..).ok_or("重放检查点超出日志范围")?;
         world.restore_snapshot(initial)?;
-        for record in &self.records {
+        for record in records {
             if world.revision() != record.base_revision {
                 return Err(format!(
                     "事务 {} 的 base_revision={}，重放世界里是 {}",
