@@ -1,0 +1,16 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.27s
+     Running tests\prefab.rs (xgc\target\debug\deps\prefab-2ed11b1622242ac4.exe)
+
+running 1 test
+test standalone_structural_apply_adds_and_removes_source_members ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.03s
+

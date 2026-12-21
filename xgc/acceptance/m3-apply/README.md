@@ -82,4 +82,18 @@ cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-editor --tes
 cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-store --test prefab_apply --test native_plugins
 ```
 
-变体写回只修改本层的字段覆盖。将值设回直属基资产的值即可重新继承。修改 `events[0].time` 保留事件名称的继承。预览后任何基资产原文变化都拒绝提交。独立场景支持普通资产的组件增删与脚本路径变更。变体结构覆盖、嵌套实例与独立场景增删来源实体仍开放。
+变体写回只修改本层的字段覆盖。将值设回直属基资产的值即可重新继承。修改 `events[0].time` 保留事件名称的继承。预览后任何基资产原文变化都拒绝提交。独立场景支持普通资产的组件增删与脚本路径变更。
+
+### 独立场景结构性 Apply 回归
+
+独立场景现在也支持普通预制体的单叶来源实体增删。删除成员时写回资产并保留当前场景的显式保存边界。新增叶节点时按当前场景和资产的高水位生成来源 ID，Apply 成功后立即把 `PrefabInstance` 关联写回编辑草稿，并标记场景为脏，后续 `Save` 才会落盘。新增实体不是叶节点、一次新增多个叶节点、来源关联缺失等既有拒绝条件保持不变。
+
+旧实现的回归先在 [红灯日志](evidence/red-standalone-structural-20261221.log) 中以“增删预制体成员需要登记场景及项目 ID 水位”失败。修复后的编辑器回归为 [1 passed](evidence/standalone-structural-20261221.log)，覆盖同一独立场景内先删旧成员、再新增叶节点、检查资产成员和来源标记、保存后重读场景的完整序列。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --test prefab standalone_structural_apply_adds_and_removes_source_members -- --nocapture --test-threads=1
+```
+
+变体结构覆盖和嵌套实例仍开放。
+
+本轮结构性 Apply 改动完成后执行了 `cargo test --manifest-path xgc/Cargo.toml --locked --offline --workspace --all-targets -j 2 -- --test-threads=1`，235 个 `test result: ok`、0 个失败，完整日志为 [full-test-m3-20261221.log](../../tmp/xgc-goal-1221/full-test-m3-20261221.log)，SHA-256 为 `ce24403d6fd30c4e600f67282a5f763b0ac9f4ee0a6b55dedeb6ee432cfd08e3`。

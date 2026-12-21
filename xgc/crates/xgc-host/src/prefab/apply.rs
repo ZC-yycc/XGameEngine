@@ -67,10 +67,16 @@ impl PrefabApply {
             let (saved, bytes) = load_world_with_bytes(file).map_err(|err| err.to_string())?;
             check_scene_baseline(baseline, &bytes)?;
             let plan = plan_prefab_apply(world, &saved, &asset, selected)?;
-            if plan.source_id_minimum().is_some() || !plan.removed_sources().is_empty() {
-                return Err("增删预制体成员需要登记场景及项目 ID 水位".into());
-            }
-            let (candidate, _) = plan.finish(None)?;
+            let source_id = match (project, plan.source_id_minimum()) {
+                (Some(project), Some(minimum)) => Some(
+                    project
+                        .authoring_entity_id_start(minimum)
+                        .map_err(|err| err.to_string())?,
+                ),
+                (_, source_id) => source_id,
+            };
+            let removed = plan.removed_sources().clone();
+            let (candidate, binding) = plan.finish(source_id)?;
             return Ok(Self {
                 revision: world.revision(),
                 source: source.clone(),
@@ -78,8 +84,8 @@ impl PrefabApply {
                 original,
                 members: candidate.entities.len(),
                 candidate: PrefabDefinition::Flat { world: candidate },
-                binding: None,
-                removed: BTreeSet::new(),
+                binding,
+                removed,
                 layers: Vec::new(),
                 guards: Guards::Standalone {
                     file: file.to_owned(),
@@ -211,6 +217,40 @@ impl PrefabApply {
                     return Err("预制体路径已变化，请重新规划".into());
                 }
                 let candidate = self.candidate.into_flat().map_err(|err| err.to_string())?;
+                // 独立场景没有项目级领号器，但 `plan_prefab_apply` 已按当前世界和资产
+                // 高水位给新增叶节点分配了不冲突的来源 ID。资产写回成功后同步草稿中的
+                // 来源组件，删除来源则只解除当前文件里的关联，行为与登记场景一致。
+                let mut updated_world = None;
+                let mut added = None;
+                if self.binding.is_some() || !self.removed.is_empty() {
+                    let mut next = world.empty_with_same_components();
+                    next.restore_world_data(&world.world_data())?;
+                    if let Some((entity, binding)) = &self.binding {
+                        if let Some(project) = project {
+                            let id = EntityId::from_raw(binding.source_id);
+                            project
+                                .clone()
+                                .claim_entity_ids(None, id, id, world.next_entity_id())
+                                .map_err(|err| format!("新增预制体叶节点领号失败：{err}"))?;
+                        }
+                        let bind = next.plan(vec![Command::AddComponent {
+                            entity: *entity,
+                            component: ComponentData::from_component(binding),
+                        }]);
+                        let applied = next
+                            .apply(&bind)
+                            .map_err(|err| format!("无法添加预制体来源关联：{err:?}"))?;
+                        added = Some((bind, applied));
+                    }
+                    if !self.removed.is_empty() {
+                        let mut draft = next.world_data();
+                        detach_prefab_sources(&mut draft.entities, &self.removed, |source| {
+                            Ok(source == self.source)
+                        })?;
+                        next.restore_world_data(&draft)?;
+                    }
+                    updated_world = Some(next);
+                }
                 save_prefab_if_unchanged(
                     &self.path,
                     &candidate,
@@ -244,8 +284,8 @@ impl PrefabApply {
                 return Ok(ApplyResult {
                     members: self.members,
                     scene_bytes: bytes,
-                    world: None,
-                    added: None,
+                    world: updated_world,
+                    added,
                 });
             }
         };

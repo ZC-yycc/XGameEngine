@@ -36,8 +36,8 @@ impl EditorState {
             let before = std::mem::replace(&mut self.world, world);
             if result.added.is_some() {
                 self.record_undo(before.world_data());
-                self.dirty = true;
             }
+            self.dirty = true;
         }
         if let Some((undo, redo)) = history {
             self.undo = undo;

@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use xgc_editor::EditorState;
 use xgc_store::{
-    load_prefab, save_prefab, save_project, save_world, PrefabDefinition, ProjectContent,
-    ProjectManifest,
+    load_prefab, load_world, save_prefab, save_project, save_world, PrefabDefinition,
+    ProjectContent, ProjectManifest,
 };
-use xgc_world::{Component, Name, PrefabInstance, Transform, Value, World, WorldData};
+use xgc_world::{Component, Name, Parent, PrefabInstance, Transform, Value, World, WorldData};
 
 #[test]
 fn applies_native_prefab_values_to_moved_guid_asset() {
@@ -133,6 +133,89 @@ fn standalone_apply_updates_components_but_rejects_stale_scene_and_play() {
     editor.play(Default::default()).unwrap();
     assert!(editor.apply_selected_prefab().unwrap_err().contains("Play"));
     assert_eq!(fs::read(&asset).unwrap(), modified);
+}
+
+#[test]
+fn standalone_structural_apply_adds_and_removes_source_members() {
+    let temp = Temp::new();
+    let asset = temp.0.join("pillar.prefab.json");
+    let scene = temp.0.join("scene.json");
+    let mut source = World::new();
+    let root = source.spawn((
+        Name {
+            value: "Pillar".into(),
+        },
+        Transform::default(),
+    ));
+    let root_id = source.entity(root).unwrap();
+    source.spawn((
+        Name {
+            value: "Old child".into(),
+        },
+        Parent { entity: root_id },
+        Transform::default(),
+    ));
+    save_prefab(
+        &asset,
+        &PrefabDefinition::Flat {
+            world: source.world_data(),
+        },
+    )
+    .unwrap();
+
+    let mut editor = EditorState::default();
+    let instance_root = editor.instantiate_prefab_file(&asset, None).unwrap();
+    let old_child = editor
+        .entities()
+        .into_iter()
+        .find(|entity| entity.id != instance_root)
+        .unwrap()
+        .id;
+    editor.save_as(&scene).unwrap();
+
+    editor.select(Some(old_child));
+    editor.delete_selected().unwrap();
+    editor.select(Some(instance_root));
+    assert_eq!(editor.apply_selected_prefab().unwrap(), 1);
+    let flat = load_prefab(&asset).unwrap().into_flat().unwrap();
+    assert_eq!(flat.entities.len(), 1);
+    editor.save().unwrap();
+    assert_eq!(load_world(&scene).unwrap(), editor.world().world_data());
+
+    let added = editor.spawn_entity("New child").unwrap();
+    editor.add_component(added, Parent::NAME).unwrap();
+    editor
+        .edit_field(
+            added,
+            Parent::ID.0,
+            "entity",
+            Value::Entity(instance_root.raw()),
+        )
+        .unwrap();
+    editor.save().unwrap();
+    assert!(!editor.is_dirty());
+    editor.select(Some(instance_root));
+    assert_eq!(editor.apply_selected_prefab().unwrap(), 2);
+    assert!(editor.is_dirty());
+    let link = editor
+        .world()
+        .get::<PrefabInstance>(editor.world().key(added).unwrap())
+        .unwrap();
+    let source_child = link.source_id;
+    let flat = load_prefab(&asset).unwrap().into_flat().unwrap();
+    assert_eq!(flat.entities.len(), 2);
+    assert!(flat
+        .entities
+        .iter()
+        .any(|entity| entity.id.raw() == source_child));
+    assert!(flat.entities.iter().all(|entity| {
+        entity
+            .components
+            .iter()
+            .all(|component| component.component != PrefabInstance::ID)
+    }));
+    editor.save().unwrap();
+    assert_eq!(load_world(&scene).unwrap(), editor.world().world_data());
 }
 
 #[test]
