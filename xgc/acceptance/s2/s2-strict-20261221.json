@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-21",
+  "fixture": "physics_yard_mid",
+  "binary": "current workspace release",
+  "workload": {
+    "dynamic_boxes": 5000,
+    "static_boxes": 20000,
+    "entities": 25000,
+    "dt_seconds": 0.016666668,
+    "warmup_steps": 18,
+    "samples_per_round": 24,
+    "rounds": 5
+  },
+  "metrics": {
+    "full_step_p99_ms": [4.983, 4.904, 4.908, 4.750, 5.080],
+    "rapier_prepare_run_p99_ms": [0.273, 0.228, 0.262, 0.295, 0.261],
+    "sample_allocations": {
+      "calls": [0, 0, 0, 0, 0],
+      "bytes": [0, 0, 0, 0, 0]
+    },
+    "initial_hash": "7918e27c891574d5",
+    "warmup_hash": "d7fe20bac91574d5",
+    "end_hash": "d7fe20bac91574d5"
+  },
+  "budgets": {
+    "full_step_p99_ms": 6.7,
+    "rapier_prepare_run_p99_ms": 4.0
+  },
+  "result": {
+    "strict_every_round_gate": "pass",
+    "all_full_step_p99_under_budget": true,
+    "all_rapier_p99_under_budget": true,
+    "all_sample_allocations_zero": true
+  },
+  "logs": [
+    {"path": "tmp/xgc-goal-1221/s2-strict-20261221/round-1.log", "sha256": "33a0e8390d448edf09c3caa4efc25d231aeedf959fac58f43a9b5d02a1aac861"},
+    {"path": "tmp/xgc-goal-1221/s2-strict-20261221/round-2.log", "sha256": "2fd33dae14cc45b5659031080a254cc29384bb060f24eefbcdbb157c3b846b9f"},
+    {"path": "tmp/xgc-goal-1221/s2-strict-20261221/round-3.log", "sha256": "fd62d806974a38723a2e2370984c8767bada90a07bb3240e47ac2b232dcf60a4"},
+    {"path": "tmp/xgc-goal-1221/s2-strict-20261221/round-4.log", "sha256": "065304b81ba2c00fa16b279269b4fb25cd9a65ef7be09096b7d767d885225e21"},
+    {"path": "tmp/xgc-goal-1221/s2-strict-20261221/round-5.log", "sha256": "fbe4767f9e26e3d9e3eddd4f1793a0b1965b7a64ce5d77fb08518065b12105be"}
+  ]
+}
