@@ -57,6 +57,7 @@ pub use components::{CollisionLayer, GlobalTransform, Name, Parent, Transform, V
 use data::ComponentFactory;
 pub use data::{ComponentData, EntityData, WorldData};
 pub use environment::{LightKind, SceneEnvironment, SceneLight};
+pub use field_edit::{BatchVec3Axis, BatchVec3Formula};
 pub use gameplay_components::{
     audio_volume, AudioBus, AudioCommand, AudioGain, AudioListener, AudioMixer, AudioSource,
     ListenerPose, PlaySound, Script,
@@ -369,6 +370,9 @@ pub struct World {
     /// 批量 vec3 写入复用的实体定位暂存。批脚本每帧都会按持久 ID 找到同一组实体，
     /// 这里保留一次解析结果，避免校验、写入和脏登记分别重复查哈希表。
     batch_meta_scratch: Vec<(EntityKey, EntityMeta)>,
+    batch_meta_members: Vec<EntityId>,
+    batch_meta_hierarchy_epoch: u64,
+    batch_meta_script_epoch: u64,
 }
 
 impl Default for World {
@@ -412,6 +416,9 @@ impl World {
             physics_body_epoch: 0,
             physics_sleeping: Vec::new(),
             batch_meta_scratch: Vec::new(),
+            batch_meta_members: Vec::new(),
+            batch_meta_hierarchy_epoch: u64::MAX,
+            batch_meta_script_epoch: u64::MAX,
         };
         world.register_builtin_components();
         world

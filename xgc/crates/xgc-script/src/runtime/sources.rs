@@ -244,10 +244,17 @@ impl BatchSources {
         };
         let applied = {
             let batch = self.active.get(&path).expect("批模块仍在活动表");
-            let Some(((component, field), members, values)) = batch.module.fast_vec3_parts() else {
-                return Ok(false);
-            };
-            world.try_apply_batch_vec3(members, component, field, values)?
+            if let Some(((component, field), members, formula)) =
+                batch.module.fast_vec3_formula_parts()
+            {
+                world.try_apply_batch_vec3_formula(members, component, field, formula)?
+            } else {
+                let Some(((component, field), members, values)) = batch.module.fast_vec3_parts()
+                else {
+                    return Ok(false);
+                };
+                world.try_apply_batch_vec3(members, component, field, values)?
+            }
         };
         if applied {
             self.active

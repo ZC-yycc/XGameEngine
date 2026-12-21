@@ -54,3 +54,19 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 Release 下界诊断显示，10,000 实体的空批回调 p50 为 **0.072 ms**，逐行 `batch:entity` 迭代 p50 为 **1.336 ms**。同一临时探针把当前批脚本拆成每帧生成三个 Lua 数组与只调用 `batch:set_vec3` 两部分。每帧生成数组的 p50 为 **1.980 ms**，预先生成数组后的 `set_vec3` p50 为 **1.064 ms**，空批仍为 **0.072 ms**。数组构造约占 **0.916 ms**，宿主写回约占 **0.992 ms**，二者都高于 0.5 ms 子预算的剩余空间。完整输出见 [`s4-floor-probe-20261222.log`](evidence/s4-floor-probe-20261222.log)，SHA-256 `4525746280875B1B005122D72292AA6BC3956F7047DC1FC8288EBCAB675C2700`。
 
 该拆分只用于确定优化边界，临时探针没有进入仓库。要达到 0.5 ms，需要一次性设计减少 Lua 表边界的数据导向 API，并补齐通用字段语义。本轮不改变脚本源码、实体规模、计时范围或预算，S4 继续开放。
+
+## 2026-12-22 无表公式批写五轮收口
+
+本轮保持 10,000 个实体、32 步预热、240 步采样、Release、单线程、终态哈希和预算不变。批模块新增 `batch:set_vec3_pattern` 与 `batch:set_vec3_formula`，公式的三轴分别支持 `constant`、`linear`、`modulo`。宿主直接在 Transform 列写入，批次实体定位按层级和脚本代际缓存。原有 `batch:set_vec3`、`row:set` 和公式后读取继续走相同的覆盖与失败回退语义。
+
+五个独立进程的结果如下。
+
+| 轮次 | `host_step` p99 | `script_phase` p99 | 首步加载 |
+|---:|---:|---:|---:|
+| 1 | 0.260 ms | 0.225 ms | 27.265 ms |
+| 2 | 0.258 ms | 0.249 ms | 27.208 ms |
+| 3 | 0.267 ms | 0.233 ms | 27.277 ms |
+| 4 | 0.280 ms | 0.263 ms | 26.840 ms |
+| 5 | 0.287 ms | 0.250 ms | 27.960 ms |
+
+五轮均为 10,000 实体、272 步，终态脚本哈希均为 `ddb35c3a8cba6fe5`，分配计数均为 49 次 / 2,648 B 每帧。`script_batch` 8 项定向回归全部通过，其中一项覆盖公式写入后再做普通行写入的惰性物化回退。原始收据见 [`s4-formula-formal-20261222.log`](evidence/s4-formula-formal-20261222.log)，SHA-256 为 `7DA1F02963DA4AD53B426541ADF75A811BCCD3505EFD253B511115696B236CCF`。S4 的脚本、固定步和加载预算现已通过。

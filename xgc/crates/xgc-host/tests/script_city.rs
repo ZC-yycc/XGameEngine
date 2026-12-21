@@ -40,14 +40,12 @@ local field = "core.transform.position"
 function M.update(batch)
     updates = updates + 1
     local offset = updates * 2
-    local xs, ys, zs = {}, {}, {}
-    for i = 1, batch:len() do
-        local id = i - 1
-        xs[i] = id
-        ys[i] = updates
-        zs[i] = id % 17 + offset
-    end
-    batch:set_vec3(field, xs, ys, zs)
+    batch:set_vec3_formula(
+        field,
+        "linear", 0, 1, 0,
+        "constant", updates, 0, 0,
+        "modulo", offset, 1, 17
+    )
 end
 
 return M

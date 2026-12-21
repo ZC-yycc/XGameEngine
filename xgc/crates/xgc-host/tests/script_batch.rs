@@ -172,6 +172,87 @@ fn returned_module_updates_both_mounts_once_per_fixed_step() {
 }
 
 #[test]
+fn batch_vec3_pattern_writes_columns_in_member_order() {
+    let scripts = ScriptRoot::new(&[(
+        BATCH_PATH,
+        r#"
+        return { update = function(batch)
+            batch:set_vec3_pattern('core.transform.position', {
+                x = {kind = 'linear', start = 10, step = 2},
+                y = {kind = 'constant', value = 4},
+                z = {kind = 'modulo', base = 20, step = 3, period = 2},
+            })
+        end }
+        "#,
+    )]);
+    let mut runner = scripts.runner(&[BATCH_PATH]);
+    runner.step().unwrap();
+    assert_eq!(
+        transform(runner.world(), LOW_ID).position,
+        [10.0, 4.0, 20.0]
+    );
+    assert_eq!(
+        transform(runner.world(), HIGH_ID).position,
+        [12.0, 4.0, 23.0]
+    );
+}
+
+#[test]
+fn batch_vec3_formula_writes_columns_without_lua_tables() {
+    let scripts = ScriptRoot::new(&[(
+        BATCH_PATH,
+        r#"
+        return { update = function(batch)
+            batch:set_vec3_formula(
+                'core.transform.position',
+                'linear', 10, 2, 0,
+                'constant', 4, 0, 0,
+                'modulo', 20, 3, 2
+            )
+        end }
+        "#,
+    )]);
+    let mut runner = scripts.runner(&[BATCH_PATH]);
+    runner.step().unwrap();
+    assert_eq!(
+        transform(runner.world(), LOW_ID).position,
+        [10.0, 4.0, 20.0]
+    );
+    assert_eq!(
+        transform(runner.world(), HIGH_ID).position,
+        [12.0, 4.0, 23.0]
+    );
+}
+
+#[test]
+fn batch_vec3_formula_materializes_before_mixed_row_write() {
+    let scripts = ScriptRoot::new(&[(
+        BATCH_PATH,
+        r#"
+        return { update = function(batch)
+            batch:set_vec3_formula(
+                'core.transform.position',
+                'linear', 10, 2, 1,
+                'constant', 4, 0, 1,
+                'modulo', 20, 3, 2
+            )
+            batch:entity(1):set('core.transform.position', {x = 99, y = 4, z = 20})
+        end }
+        "#,
+    )]);
+    let mut runner = scripts.runner(&[BATCH_PATH]);
+    runner.step().unwrap();
+    assert_eq!(
+        transform(runner.world(), LOW_ID).position,
+        [99.0, 4.0, 20.0]
+    );
+    assert_eq!(
+        transform(runner.world(), HIGH_ID).position,
+        [12.0, 4.0, 23.0]
+    );
+}
+
+#[test]
 fn failed_batch_callback_leaves_all_its_queued_writes_uncommitted() {
     let scripts = ScriptRoot::new(&[(
         BATCH_PATH,
