@@ -267,15 +267,16 @@ impl BatchModule {
                                 }
                                 let mut writes = writes.borrow_mut();
                                 for row in 0..members.len() {
-                                    let number = |value: LuaValue| match value {
-                                        LuaValue::Integer(value) => Ok(value as f64),
-                                        LuaValue::Number(value) => Ok(value),
-                                        _ => Err(runtime_error("批 vec3 数组必须只含数字")),
-                                    };
                                     let value = [
-                                        number(xs.raw_get::<LuaValue>(row + 1)?)?,
-                                        number(ys.raw_get::<LuaValue>(row + 1)?)?,
-                                        number(zs.raw_get::<LuaValue>(row + 1)?)?,
+                                        xs.raw_get::<f64>(row + 1).map_err(|_| {
+                                            runtime_error("批 vec3 数组必须只含数字")
+                                        })?,
+                                        ys.raw_get::<f64>(row + 1).map_err(|_| {
+                                            runtime_error("批 vec3 数组必须只含数字")
+                                        })?,
+                                        zs.raw_get::<f64>(row + 1).map_err(|_| {
+                                            runtime_error("批 vec3 数组必须只含数字")
+                                        })?,
                                     ];
                                     let entity = members[row];
                                     writes.insert_vec3(row, entity, &field, value, members);

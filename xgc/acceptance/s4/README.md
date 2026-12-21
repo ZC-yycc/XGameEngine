@@ -20,3 +20,9 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 本收据不把固定步子项写成 S4 整体通过。当前剩余成本主要是 Lua 数组生成、数组取值和批回调本身。不能通过改低预算、缩小实体数或改变计时范围解决。继续压缩需要把数据导向批 API 扩展到更少的 Lua 表边界，并补齐相同契约的通用字段覆盖。
 
 旧版逐行批写的历史收据仍保留在本文件前一版引用中。新五轮日志的 SHA-256 已写入机读收据，便于逐轮复核。
+
+## 2026-12-21 批写热路径优化复测
+
+在保留同一 10,000 实体、32 步预热、240 步采样、脚本源码和终态判据的前提下，`try_apply_batch_vec3` 复用实体定位暂存。校验阶段只解析一次 `EntityKey + EntityMeta`，写入阶段直接复用定位结果并更新 dirty / revision。`batch:set_vec3` 的数组元素读取改用 Lua 数值转换入口，整数和浮点输入及错误信息保持不变。
+
+优化后的单次 Release 复测为 `script_phase p50/p95/p99 = 2.286/2.395/2.623 ms`，`host_step p99 = 2.704 ms`，首步加载 `29.793 ms`，分配仍为 `87 次 / 1,575,168 B 每帧`，终态脚本哈希仍为 `ddb35c3a8cba6fe5`。该收据只证明优化有效，尚未替代五轮正式统计，也没有达到脚本阶段 0.5 ms 门槛。原始输出见 [`s4-batch-optimized-20261221.log`](evidence/s4-batch-optimized-20261221.log)，SHA-256 为 `1e8ab437cd5a39a6e50e00904325eb7b001d4cb15b3ddcfb7bb8c5b8864bc42c`。

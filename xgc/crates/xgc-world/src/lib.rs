@@ -366,6 +366,9 @@ pub struct World {
     physics_body_epoch: u64,
     /// 物理后端标记的睡眠刚体句柄，纯瞬态，按 `EntityKey` 排序供系统二分查询。
     physics_sleeping: Vec<EntityKey>,
+    /// 批量 vec3 写入复用的实体定位暂存。批脚本每帧都会按持久 ID 找到同一组实体，
+    /// 这里保留一次解析结果，避免校验、写入和脏登记分别重复查哈希表。
+    batch_meta_scratch: Vec<(EntityKey, EntityMeta)>,
 }
 
 impl Default for World {
@@ -408,6 +411,7 @@ impl World {
             body_restores: Vec::new(),
             physics_body_epoch: 0,
             physics_sleeping: Vec::new(),
+            batch_meta_scratch: Vec::new(),
         };
         world.register_builtin_components();
         world
