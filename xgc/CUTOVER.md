@@ -1446,6 +1446,8 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 
 全 workspace 非增量全目标测试先完成 `--no-run -j 8` 构建，随后 `RUST_TEST_THREADS=1 cargo test --locked --offline --workspace --all-targets -j 8 -- --test-threads=1` 退出 0，235 个目标共 **1213 通过 / 0 失败 / 37 默认忽略**。CLI `check` 为 31 组件，`run 60` 哈希 `f4bc029f5f995b91`，两次 `plan` 字节一致。完整日志 `tmp/xgc-cutover-20261221/full-test.log`（SHA-256 `6640f83c18494cd24a105cf44208d0a8941bb80f9cea2d5db2ffa5d340b3e0a1`）。
 
+2026-12-22 以当前源码再次执行 `cargo test --locked --offline --workspace --lib --tests -- --test-threads=1`，234 个测试目标共 **1,230 通过 / 0 失败 / 37 默认忽略**，退出码 0。全工作区 `cargo clippy --workspace --all-targets -- -D warnings` 也退出 0。最新收据分别见 [`acceptance/full-tests-20261222.log`](acceptance/full-tests-20261222.log)（SHA-256 `58331FFA9F6DD71FCED1087895975E2D8FC2931857C3489DAC867F77C8FB84FF`）与 [`acceptance/clippy-20261222.log`](acceptance/clippy-20261222.log)。
+
 Showcase 的仓库旧轨迹从第 0 步分叉。冻结 `7da5eba` 对当前同一源场景迁出和回放的 152 行轨迹与旧参考完全相等。冻结/当前的 11 组完整快照（0/1/2/5/10/30/60/100/150/200/300 步）比较显示仅 10 个材质组件增加 `metallic`、`metallic_override`、`roughness_override` 共 30 字段，旧字段、实体/组件集合和所有修订号相同。该变化来自 `7f311fe` 已提交的材质字段覆盖语义，轨迹参考随之更新（单/四线程相等），[机读审计与复跑命令](acceptance/showcase-trace-refresh/README.md)。同机以冻结旧端重录 1/150/200/300 四张图，`xgc gate --strict-total` 151 帧轨迹及四图全部通过（最大总差异 0.78%、最大结构性 0.06%），仓库既有截图的结构性门禁也通过。
 
 代码和本轮主要验收证据的阶段提交 `90d3b5f` 已推送 `origin/master`，本节为随后完成全量测试及 showcase 参考更新的收尾记录。最终远端以 `git rev-parse origin/master` 核对。
