@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-21",
+  "fixture": "static_city",
+  "machine": {
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "resolution": [
+      1920,
+      1080
+    ],
+    "msaa": 4
+  },
+  "workload": {
+    "authored_directional": 1,
+    "authored_points": 8,
+    "csm_cascades": 4,
+    "csm_resolution": 2048,
+    "instances": 50000,
+    "material_counts": [
+      6250,
+      6250,
+      6250,
+      6250,
+      6250,
+      6250,
+      6250,
+      6250
+    ],
+    "msaa": 4,
+    "packed_directional_from_source": 1,
+    "packed_points_from_source": 7,
+    "resolution": [
+      1920,
+      1080
+    ]
+  },
+  "warmup": 3,
+  "samples": {
+    "cpu_acceptance": 7,
+    "gpu_timestamps": 5
+  },
+  "metrics": {
+    "cpu_renderer_entry_through_submit_ms": {
+      "max": 5.724500000000001,
+      "min": 2.3179,
+      "p50": 3.3362000000000003,
+      "p95": 5.724500000000001,
+      "p99": 5.724500000000001,
+      "samples": [
+        3.133,
+        5.724500000000001,
+        3.7413,
+        3.3539,
+        3.1521000000000003,
+        3.3362000000000003,
+        2.3179
+      ]
+    },
+    "gpu_pass_sum_ms": {
+      "max": 6.367392000000001,
+      "min": 5.598655999999999,
+      "p50": 5.991808000000001,
+      "p95": 6.367392000000001,
+      "p99": 6.367392000000001,
+      "samples": [
+        5.991808000000001,
+        5.60368,
+        6.367392000000001,
+        5.598655999999999,
+        6.3166400000000005
+      ]
+    },
+    "gpu_first_begin_to_last_end_ms": {
+      "max": 7.645184,
+      "min": 6.293056,
+      "p50": 6.3911039999999995,
+      "p95": 7.645184,
+      "p99": 7.645184,
+      "samples": [
+        6.3911039999999995,
+        6.293056,
+        7.645184,
+        6.296,
+        6.41888
+      ]
+    },
+    "working_set_bytes": {
+      "cpu_run": 300470272,
+      "gpu_run": 300318720
+    },
+    "test_thread_allocations": {
+      "cpu_run": [
+        {
+          "bytes": 47446,
+          "calls": 356
+        },
+        {
+          "bytes": 47446,
+          "calls": 356
+        },
+        {
+          "bytes": 47446,
+          "calls": 356
+        }
+      ],
+      "gpu_run": [
+        {
+          "bytes": 47446,
+          "calls": 356
+        },
+        {
+          "bytes": 47446,
+          "calls": 356
+        },
+        {
+          "bytes": 47446,
+          "calls": 356
+        }
+      ]
+    }
+  },
+  "budgets": {
+    "cpu_renderer_entry_through_submit_p99_ms": 6.7,
+    "gpu_pass_sum_p99_ms": 11.0,
+    "gpu_first_begin_to_last_end_p99_ms": 11.0
+  },
+  "evidence": {
+    "frame_rgba8_hash": "14d291c3ed90bc3f",
+    "identical_without_ninth_light": true,
+    "points_changed_pixels": 226410,
+    "shadow_changed_pixels": 20041,
+    "world_state_hash": "749182ba5e12d040"
+  },
+  "logs": {
+    "cpu": {
+      "path": "tmp/xgc-goal-1221/s1-static-all-cache-cpu-final.log",
+      "sha256": "e9c8b4259a51a4c970e53e6e05e0c6c4d7d26cd00f56ecd93a88f28977b57ab3"
+    },
+    "gpu": {
+      "path": "tmp/xgc-goal-1221/s1-static-all-cache-gpu-final.log",
+      "sha256": "ae90ac3ce90d2a36af226e285b7fb7152012bd97ccf41b522997bb5fceebe91e"
+    }
+  },
+  "result": {
+    "cpu_budget": "pass",
+    "gpu_budget": "pass",
+    "open": [
+      "peak VRAM",
+      "formal window present",
+      "200k high-tier run"
+    ]
+  },
+  "source": "final working-tree measurement immediately before the evidence commit"
+}

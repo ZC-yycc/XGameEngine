@@ -65,6 +65,9 @@ pub(crate) struct ShadowTarget {
     /// 3.2MB 新建 buffer/bind 是纯开销；字节打包暂存一并复用。
     instance_buffer: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     instance_bytes: Vec<u8>,
+    /// 无姿态静态场景的投射体列表。模型矩阵和批次不随光视图矩阵变化，按世界
+    /// revision 复用，避免每帧重扫 50k DrawItem 并重新打包 3.2 MiB。
+    static_casters: Option<(u64, Vec<super::shadow_skin::Caster<'static>>)>,
 }
 
 fn directional_views(
@@ -224,6 +227,7 @@ impl ShadowTarget {
             static_batches: Vec::new(),
             instance_buffer: None,
             instance_bytes: Vec::new(),
+            static_casters: None,
         }
     }
 
@@ -270,6 +274,7 @@ impl ShadowTarget {
         point: Option<&PointShadow>,
         items: &[DrawItem],
         sources: &mut super::shadow_skin::CasterSources<'_>,
+        static_cache_key: Option<u64>,
     ) -> Result<ShadowStats, String> {
         let directional_passes = cascades
             .filter(|cascades| cascades.count > 0)
@@ -278,23 +283,59 @@ impl ShadowTarget {
         if items.is_empty() || (directional_passes == 0 && point.is_none()) {
             return Ok(ShadowStats::default());
         }
-        let casters = super::shadow_skin::prepare(context, items, sources)?;
+        let cache_hit = static_cache_key.is_some_and(|key| {
+            self.static_casters
+                .as_ref()
+                .is_some_and(|(cached, _)| *cached == key)
+        });
+        let cached_casters = cache_hit.then(|| self.static_casters.take().unwrap().1);
+        let fresh_casters;
+        let casters = if cache_hit {
+            cached_casters.as_ref().unwrap()
+        } else {
+            fresh_casters = super::shadow_skin::prepare(context, items, sources)?;
+            &fresh_casters
+        };
         if casters.is_empty() {
+            if let (Some(key), Some(casters)) = (static_cache_key, cached_casters) {
+                self.static_casters = Some((key, casters));
+            }
             return Ok(ShadowStats::default());
         }
-        batch_static_casters(&casters, &mut self.static_batches);
+        if !cache_hit {
+            batch_static_casters(casters, &mut self.static_batches);
+            if let Some(key) = static_cache_key {
+                if casters.iter().all(|caster| !caster.skins_here()) {
+                    let owned = casters
+                        .iter()
+                        .map(|caster| super::shadow_skin::Caster {
+                            mesh_key: std::borrow::Cow::Owned(caster.mesh_key.to_string()),
+                            model: caster.model,
+                            palette: None,
+                        })
+                        .collect();
+                    self.static_casters = Some((key, owned));
+                } else {
+                    self.static_casters = None;
+                }
+            } else {
+                self.static_casters = None;
+            }
+        }
         // 蒙皮绑定每帧只传一次、只建一次（全部级联与六个面复用），不在 pass 里重建。
-        let (skin_bindings, skin_uniform_buffers) = { self.skin.bindings(context, &casters) };
+        let (skin_bindings, skin_uniform_buffers) = { self.skin.bindings(context, casters) };
         let skin_meshes = &*sources.skin_meshes;
         let gpu_meshes = &*sources.gpu_meshes;
         let device = context.device();
         {
             let count = casters.len();
-            self.instance_bytes.clear();
-            self.instance_bytes.resize(count * 64, 0);
-            for (record, caster) in self.instance_bytes.chunks_exact_mut(64).zip(&casters) {
-                for (word, value) in record.chunks_exact_mut(4).zip(caster.model.iter()) {
-                    word.copy_from_slice(&value.to_le_bytes());
+            if !cache_hit {
+                self.instance_bytes.clear();
+                self.instance_bytes.resize(count * 64, 0);
+                for (record, caster) in self.instance_bytes.chunks_exact_mut(64).zip(casters) {
+                    for (word, value) in record.chunks_exact_mut(4).zip(caster.model.iter()) {
+                        word.copy_from_slice(&value.to_le_bytes());
+                    }
                 }
             }
             let need = self.instance_bytes.len() as u64;
@@ -302,7 +343,9 @@ impl ShadowTarget {
                 .instance_buffer
                 .as_ref()
                 .is_some_and(|(buffer, _)| buffer.size() >= need);
-            if reusable {
+            if cache_hit {
+                // 静态投射体的实例数据与绑定组已经由首帧写入，光视图只换 uniform。
+            } else if reusable {
                 let (buffer, _) = self.instance_buffer.as_ref().unwrap();
                 context
                     .queue()
@@ -366,7 +409,7 @@ impl ShadowTarget {
                     &self.pipeline,
                     &frame_bind,
                     instance_bind,
-                    &casters,
+                    casters,
                     &self.static_batches,
                     gpu_meshes,
                 );
@@ -401,7 +444,7 @@ impl ShadowTarget {
                         &self.pipeline,
                         &frame_bind,
                         instance_bind,
-                        &casters,
+                        casters,
                         &self.static_batches,
                         gpu_meshes,
                     );
@@ -414,6 +457,9 @@ impl ShadowTarget {
         }
         {
             context.queue().submit(Some(encoder.finish()));
+        }
+        if let (Some(key), Some(casters)) = (static_cache_key, cached_casters) {
+            self.static_casters = Some((key, casters));
         }
         Ok(ShadowStats {
             skin_uniform_buffers,

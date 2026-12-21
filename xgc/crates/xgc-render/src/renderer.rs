@@ -1,6 +1,6 @@
 //! 帧渲染入口：DrawList → 线性 HDR 场景 → 可选光晕 → 统一 tone-map → 可选 FXAA → 显示空间 UI。
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use super::assets::MeshCache;
 use super::bloom::BloomStage;
@@ -19,7 +19,10 @@ use super::prefetch::{
     PREFETCH_DEPTH, PREFETCH_RADIUS,
 };
 use super::texture::TexturePipeline;
-use xgc_world::{LodGroup, MeshRenderer, UiLayoutTree, World};
+use xgc_world::{
+    AnimationLayers, Animator, LodGroup, MeshRenderer, Morph, Parent, Skeleton, SkeletonPose,
+    UiLayoutTree, Velocity, World,
+};
 
 use super::skinned::{supports_gpu_skin, GpuSkinMeshCache, SkinnedPipeline};
 use super::sky::sky_irradiance;
@@ -85,6 +88,12 @@ pub struct Renderer {
     model_prefetch: ModelPrefetch,
     /// 最近一次"扫描后已无候选"的输入指纹；命中则跳过全量世界扫描。
     prefetch_scan: Option<PrefetchScan>,
+    /// 没有运行态组件的大静态场景复用已合成的 DrawList。S1 的 50k 实例共享同一
+    /// 模型，逐帧重建 50k 个字符串 / 变换只会挤占提交预算；世界 revision、机位和
+    /// 选择项任一变化都会使条目失效。
+    static_draw_cache: Option<(StaticDrawKey, Arc<DrawList>)>,
+    /// 方向光阴影拟合复用静态场景的包围盒，避免每个级联前重新遍历 50k 项。
+    static_bounds_cache: Option<(u64, Option<crate::shot::Bounds>)>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
     sky_pipeline: Option<(wgpu::TextureFormat, u32, super::sky_draw::SkyPipeline)>,
     shadow: Option<super::shadow::ShadowTarget>,
@@ -132,6 +141,27 @@ pub struct Renderer {
     env_map: Option<crate::env_map::EnvMapStage>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StaticDrawKey {
+    revision: u64,
+    eye: [u32; 3],
+    lod_bias: u32,
+    selected: Option<xgc_base::EntityId>,
+}
+
+fn static_draw_world(world: &World) -> bool {
+    world.count::<Velocity>() == 0
+        && world.count::<Animator>() == 0
+        && world.count::<AnimationLayers>() == 0
+        && world.count::<Skeleton>() == 0
+        && world.count::<SkeletonPose>() == 0
+        && world.count::<Morph>() == 0
+        && world.count::<Parent>() == 0
+        // LOD 由距离和可变的 level 表直接决定，编辑器与验收夹具可能会原地改写它。
+        // 只靠 revision 不能观察这种直接组件写入，因此让它走完整准备路径。
+        && world.count::<LodGroup>() == 0
+}
+
 fn scissor_rect(clip: [f32; 4], viewport: [f32; 2]) -> Option<[u32; 4]> {
     let x = clip[0].max(0.0).min(viewport[0]) as u32;
     let y = clip[1].max(0.0).min(viewport[1]) as u32;
@@ -153,6 +183,8 @@ impl Renderer {
             skin_meshes: GpuSkinMeshCache::new(),
             model_prefetch: ModelPrefetch::new(),
             prefetch_scan: None,
+            static_draw_cache: None,
+            static_bounds_cache: None,
             skinned: None,
             sky_pipeline: None,
             shadow: None,
@@ -381,7 +413,24 @@ impl Renderer {
         world: &World,
         eye: [f32; 3],
         selected: Option<xgc_base::EntityId>,
-    ) -> Result<DrawList, GpuError> {
+    ) -> Result<Arc<DrawList>, GpuError> {
+        let static_key = StaticDrawKey {
+            revision: world.revision(),
+            eye: eye.map(f32::to_bits),
+            lod_bias: self.lod_bias.to_bits(),
+            selected,
+        };
+        let cacheable = static_draw_world(world);
+        if cacheable {
+            if let Some((key, list)) = self.static_draw_cache.as_ref() {
+                if *key == static_key {
+                    return Ok(Arc::clone(list));
+                }
+            }
+        } else {
+            self.static_draw_cache = None;
+            self.static_bounds_cache = None;
+        }
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
         // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
         self.await_visible_prefetch(&list);
@@ -391,6 +440,14 @@ impl Renderer {
         // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
         // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
         self.trim_models(world, eye);
+        let single_model = list
+            .items
+            .first()
+            .is_none_or(|first| list.items.iter().all(|item| item.model == first.model));
+        let list = Arc::new(list);
+        if cacheable && single_model {
+            self.static_draw_cache = Some((static_key, Arc::clone(&list)));
+        }
         Ok(list)
     }
 
@@ -443,13 +500,15 @@ impl Renderer {
         Ok(drawn)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_list(
         &mut self,
         context: &GpuContext,
         target: &wgpu::Texture,
         world: &World,
-        list: DrawList,
+        list: &DrawList,
         cameras: CameraMatrices,
+        selected: Option<xgc_base::EntityId>,
         mut lighting: FrameLighting,
     ) -> Result<RenderStats, GpuError> {
         let CameraMatrices {
@@ -509,19 +568,19 @@ impl Renderer {
         // 交给 cpu_list，省掉 50k 份 DrawItem 的二次分配与搬移。带姿态项的场景仍走
         // 原来的逐项分流，行为与错误次序不变。
         let has_pose = list.items.iter().any(|item| item.pose.is_some());
-        let (cpu_list, gpu_items) = if !has_pose {
-            (super::draw::DrawList { items: list.items }, Vec::new())
+        let mut gpu_items = Vec::new();
+        let owned_cpu = if !has_pose {
+            None
         } else {
             let mut cpu_items = Vec::with_capacity(list.items.len());
-            let mut gpu_items = Vec::new();
-            for item in list.items {
+            for item in &list.items {
                 let loaded = self
                     .meshes
                     .get(&item.model)
                     .map_err(|err| GpuError::Mesh(err.to_string()))?;
                 let morph_active = loaded.is_some_and(|mesh| {
                     super::morph::has_displacement(
-                        super::morph::effective_weights(mesh, &item).as_deref(),
+                        super::morph::effective_weights(mesh, item).as_deref(),
                     )
                 });
                 let gpu_skin = if let Some(pose) = item.pose.as_deref() {
@@ -534,18 +593,31 @@ impl Renderer {
                     false
                 };
                 if gpu_skin {
-                    gpu_items.push(item);
+                    gpu_items.push(item.clone());
                 } else {
-                    cpu_items.push(item);
+                    cpu_items.push(item.clone());
                 }
             }
-            (super::draw::DrawList { items: cpu_items }, gpu_items)
+            Some(super::draw::DrawList { items: cpu_items })
         };
+        let cpu_list = owned_cpu.as_ref().unwrap_or(list);
+        let static_instance_key = (static_draw_world(world)
+            && !has_pose
+            && list
+                .items
+                .first()
+                .is_none_or(|first| list.items.iter().all(|item| item.model == first.model)))
+        .then(|| {
+            world.revision().wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                // `None` 与第一个实体的 raw id 可能同为 0，必须保留 Some/None 的区别，
+                // 否则选择高亮会错误复用未选中的实例颜色缓冲。
+                ^ selected.map_or(0, |id| xgc_base::EntityId::raw(id).wrapping_add(1))
+        });
         let mut request = InstancedRequest {
             view: scene_view,
             sample_count,
             format,
-            list: &cpu_list,
+            list: cpu_list,
             meshes: &mut self.meshes,
             gpu_meshes: &mut self.gpu_meshes,
             view_proj,
@@ -559,6 +631,7 @@ impl Renderer {
             depth,
             clear_color,
             textures,
+            static_cache_key: static_instance_key,
         };
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
         let mut skin_uniform_buffers = 0usize;
@@ -690,5 +763,62 @@ impl Renderer {
             point_shadow_draw_calls: prepared.stats.point_draw_calls,
             env_map_passes,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::static_draw_world;
+    use xgc_world::{
+        Animator, GlobalTransform, LodGroup, MeshRenderer, Transform, Velocity, World,
+    };
+
+    #[test]
+    fn static_draw_cache_accepts_unchanging_render_entities() {
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: "builtin://cube".into(),
+            },
+        ));
+        assert!(static_draw_world(&world));
+    }
+
+    #[test]
+    fn static_draw_cache_rejects_runtime_animation_and_velocity() {
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: "builtin://cube".into(),
+            },
+            Animator::default(),
+        ));
+        assert!(!static_draw_world(&world));
+
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            MeshRenderer {
+                model: "builtin://cube".into(),
+            },
+            GlobalTransform::default(),
+            Velocity::default(),
+        ));
+        assert!(!static_draw_world(&world));
+
+        let mut world = World::new();
+        world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: "builtin://cube".into(),
+            },
+            LodGroup::default(),
+        ));
+        assert!(!static_draw_world(&world));
     }
 }

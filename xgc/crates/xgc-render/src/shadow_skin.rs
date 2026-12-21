@@ -31,7 +31,7 @@ pub(super) struct Caster<'a> {
     /// 静态 / CPU 回退投射体借用 draw list 的模型路径；形变键（`deform:实体:模型`）才拥有。
     pub(super) mesh_key: Cow<'a, str>,
     pub(super) model: Mat4,
-    palette: Option<Vec<u8>>,
+    pub(super) palette: Option<Vec<u8>>,
 }
 
 impl Caster<'_> {

@@ -85,11 +85,35 @@ impl super::Renderer {
         );
         let mut prepared =
             PreparedShadows::none(point.map(|light| point_shadow::plan(light, sizes[1])));
+        let single_model = items
+            .first()
+            .is_none_or(|first| items.iter().all(|item| item.model == first.model));
+        let static_cache_key =
+            (super::static_draw_world(world) && single_model).then(|| world.revision());
         // 拟合需使用实际纹理尺寸，否则纹素吸附与采样会对不上。
         if let Some(light) = sun {
-            if let Some(bounds) = crate::shot::scene_bounds(world, &mut self.meshes)
-                .map_err(|err| GpuError::Mesh(err.to_string()))?
-            {
+            let bounds = if super::static_draw_world(world) {
+                let revision = world.revision();
+                if let Some((cached_revision, bounds)) = self.static_bounds_cache.as_ref() {
+                    if *cached_revision == revision {
+                        *bounds
+                    } else {
+                        let bounds = crate::shot::scene_bounds(world, &mut self.meshes)
+                            .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                        self.static_bounds_cache = Some((revision, bounds));
+                        bounds
+                    }
+                } else {
+                    let bounds = crate::shot::scene_bounds(world, &mut self.meshes)
+                        .map_err(|err| GpuError::Mesh(err.to_string()))?;
+                    self.static_bounds_cache = Some((revision, bounds));
+                    bounds
+                }
+            } else {
+                crate::shot::scene_bounds(world, &mut self.meshes)
+                    .map_err(|err| GpuError::Mesh(err.to_string()))?
+            };
+            if let Some(bounds) = bounds {
                 if let Some(inverse) = invert(view_proj) {
                     prepared.cascades = crate::shadow::cascade_shadow_matrices(
                         inverse,
@@ -143,6 +167,7 @@ impl super::Renderer {
                 prepared.point.as_ref(),
                 items,
                 &mut sources,
+                static_cache_key,
             )
             .map_err(GpuError::Pipeline)?;
         Ok(prepared)

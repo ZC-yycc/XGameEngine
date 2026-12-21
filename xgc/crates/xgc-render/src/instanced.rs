@@ -24,6 +24,10 @@ pub struct InstancedPipeline {
     instance_slots: Vec<(wgpu::Buffer, wgpu::BindGroup, u64)>,
     /// 实例字节打包暂存：跨帧复用，避免每帧再分配 4.8MB。
     scratch: Vec<u8>,
+    /// 单模型静态场景的实例流已经写入 GPU 后，按世界 / 选择修订复用分组和槽位，
+    /// 避免每帧重新遍历 50k 项并打包 96 B 记录。
+    static_key: Option<u64>,
+    static_prepared: Vec<StaticPrepared>,
 }
 
 impl InstancedPipeline {
@@ -149,6 +153,8 @@ impl GpuContext {
             sample_count,
             instance_slots: Vec::new(),
             scratch: Vec::new(),
+            static_key: None,
+            static_prepared: Vec::new(),
         }
     }
 }
@@ -189,6 +195,15 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) depth: &'a wgpu::TextureView,
     pub(crate) clear_color: wgpu::Color,
     pub(crate) textures: &'a TextureBinding,
+    /// 仅无姿态、单模型静态场景提供。键变化时必须重新写实例流。
+    pub(crate) static_cache_key: Option<u64>,
+}
+
+#[derive(Clone)]
+struct StaticPrepared {
+    mesh_key: String,
+    slot: usize,
+    count: u32,
 }
 
 impl RenderCache {
@@ -229,7 +244,17 @@ impl RenderCache {
             ));
         }
 
-        let buckets = {
+        let static_hit = request.static_cache_key.is_some_and(|key| {
+            pipeline.static_key == Some(key) && !pipeline.static_prepared.is_empty()
+        });
+        if !static_hit {
+            pipeline.static_key = None;
+            pipeline.static_prepared.clear();
+        }
+
+        let buckets = if static_hit {
+            Vec::new()
+        } else {
             let mut groups: HashMap<Cow<'a, str>, usize> = HashMap::new();
             let mut buckets: Vec<Group<'a>> = Vec::new();
             // 上一项静态分组缓存：50k 同模型场景几乎每项都命中，省掉两次 MeshCache
@@ -308,7 +333,19 @@ impl RenderCache {
             )
         };
 
-        let mut prepared = Vec::with_capacity(buckets.len());
+        let mut prepared = if static_hit {
+            pipeline
+                .static_prepared
+                .iter()
+                .map(|cached| Prepared {
+                    mesh_key: Cow::Owned(cached.mesh_key.clone()),
+                    slot: cached.slot,
+                    count: cached.count,
+                })
+                .collect()
+        } else {
+            Vec::with_capacity(buckets.len())
+        };
         for (slot, group) in buckets.iter().enumerate() {
             {
                 let loaded = meshes
@@ -401,6 +438,19 @@ impl RenderCache {
                 slot,
                 count: group.instances.len() as u32,
             });
+        }
+        if !static_hit {
+            if let Some(key) = request.static_cache_key {
+                pipeline.static_key = Some(key);
+                pipeline.static_prepared = prepared
+                    .iter()
+                    .map(|entry| StaticPrepared {
+                        mesh_key: entry.mesh_key.to_string(),
+                        slot: entry.slot,
+                        count: entry.count,
+                    })
+                    .collect();
+            }
         }
 
         let mut encoder =
