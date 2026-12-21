@@ -47,3 +47,7 @@ cargo test --locked --offline -j 2 --release -p xgc-render --test static_city st
 该改动保持 200k GPU 门槛未关闭。它消除了阴影帧绑定的重复资源创建，但主实例化 pass 仍是主要 GPU 成本，200k 的 11 ms 预算需要另行专项优化和正式复验。
 
 同一提交又按正式 20 次时间戳采样复跑 200k。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 为 **15.976032 ms**，全部 GPU pass 总和 p99 为 **22.392000 ms**，首尾跨度 p99 为 **22.632000 ms**。前 9 个样本明显高于后续稳定样本，说明本机设备时钟 / 队列热身仍影响正式 p99。该收据不能关闭预算，完整日志和 SHA-256 见 [`evidence/s1-shadow-frame-cache-20261222-formal-200k.log`](evidence/s1-shadow-frame-cache-20261222-formal-200k.log) 与 `E6F5D9A005BB4298C63095AF33DB2704642C905441E7049FC3663C0F9F573BDF`。
+
+随后把预热提高到 20 步再取 20 个样本。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 **13.603264 ms**，全部 GPU pass 总和 p99 **19.056384 ms**，首尾跨度 p99 **19.183104 ms**。前两次采样仍处于设备热身区间，去除热身后稳定段约 13 ms，仍超过 11 ms。该轮进程峰值工作集为 524,636,160 B，`nvidia-smi` 仍无法提供 Vulkan 进程独占显存，不能替代显存门槛。完整日志和 SHA-256 见 [`evidence/s1-shadow-frame-cache-20261222-formal-200k-warm20.log`](evidence/s1-shadow-frame-cache-20261222-formal-200k-warm20.log) 与 `30D0D6D5A111A9AA7783D5C0E498914DFFA2D56ACA95EA70FD0C4003A038CAAD`。
+
+再把预热提高到 100 步做设备热身探针。前四个样本仍在 16.6 ms，后续稳定段约 13.0–13.4 ms，20 样本 p99 为 **16.613728 ms**，首尾跨度 p99 为 **16.744160 ms**。这说明超预算不是简单的首次管线编译延迟。日志 SHA-256 为 `1547648BF035ED03F49B121CA34F319218493D0FD60CBBDC99766CB1051910F1`，见 [`evidence/s1-shadow-frame-cache-20261222-probe-200k-warm100.log`](evidence/s1-shadow-frame-cache-20261222-probe-200k-warm100.log)。
