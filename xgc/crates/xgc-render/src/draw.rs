@@ -105,6 +105,11 @@ impl DrawList {
         self.has_pose
     }
 
+    /// 动画解析发生在 DrawList 构造之后，姿态写回后刷新分流元数据。
+    pub(crate) fn refresh_pose_metadata(&mut self) {
+        self.has_pose = self.items.iter().any(|item| item.pose.is_some());
+    }
+
     pub(crate) fn single_model(&self) -> bool {
         self.single_model
     }

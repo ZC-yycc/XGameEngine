@@ -29,6 +29,7 @@ pub use animation::{
     AnimationClip, AnimationNode, AnimationPath, AnimationSet, Interpolation, LocalPose,
     MorphWeightChannel,
 };
+pub(crate) use animation::{JointPoseInputs, PoseScratch};
 pub use crossfade::{CrossfadeLayer, PlayedClip};
 pub use layers::LayerSample;
 

@@ -561,7 +561,19 @@ fn model_bytes_into(bytes: &mut Vec<u8>, draw: &SkinnedDraw<'_>) {
 /// 256 槽 palette 的唯一计算处：主场景与阴影 pass 都读这一份，`pose × inverse_bind`
 /// 逐槽；缺失的槽用单位矩阵（与 shader 里"没有权重就保持原位"同一口径）。
 pub(crate) fn palette_bytes(pose: &[[f32; 16]], inverse_bind: &[[f32; 16]]) -> Vec<u8> {
-    let mut bytes = vec![0u8; MAX_JOINTS_BYTES];
+    let mut bytes = Vec::with_capacity(MAX_JOINTS_BYTES);
+    palette_bytes_into(&mut bytes, pose, inverse_bind);
+    bytes
+}
+
+/// `palette_bytes` 的复用版。调用方保留 16 KiB 容量，逐帧只覆盖有效槽。
+pub(crate) fn palette_bytes_into(
+    bytes: &mut Vec<u8>,
+    pose: &[[f32; 16]],
+    inverse_bind: &[[f32; 16]],
+) {
+    bytes.clear();
+    bytes.resize(MAX_JOINTS_BYTES, 0);
     for index in 0..MAX_JOINTS {
         let matrix = match (pose.get(index), inverse_bind.get(index)) {
             (Some(pose), Some(inverse)) => mul(*pose, *inverse),
@@ -572,7 +584,6 @@ pub(crate) fn palette_bytes(pose: &[[f32; 16]], inverse_bind: &[[f32; 16]]) -> V
             bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
         }
     }
-    bytes
 }
 
 #[cfg(test)]

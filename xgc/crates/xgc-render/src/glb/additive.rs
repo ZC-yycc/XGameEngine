@@ -7,7 +7,7 @@
 //! RON 层栈（`animation.layers`）里的 Additive 层复用这里的 `blend_additive`：
 //! 同一份局部空间增量数学只写一次（见 `glb/layers.rs`）。
 
-use super::animation::{slerp, AnimationSet, LocalPose};
+use super::animation::{slerp, AnimationSet, LocalPose, PoseScratch};
 use crate::camera::Mat4;
 
 /// 叠加层采样参数：`weight` 钳在 [0,1]，增量为「剪辑当前帧 − 该剪辑第 0 帧」。
@@ -66,6 +66,38 @@ impl AnimationSet {
             return;
         };
         for (base, (current, reference)) in locals.iter_mut().zip(current.iter().zip(&reference)) {
+            blend_additive(base, current, reference, weight);
+        }
+    }
+
+    /// `apply_additive_into` 的复用版。中间两份局部姿态来自同一帧工作区，
+    /// 只保留数学结果与旧入口一致。
+    pub(crate) fn apply_additive_into_reuse(
+        &self,
+        additive: Option<AdditiveLayer<'_>>,
+        scratch: &mut PoseScratch,
+    ) {
+        let Some(layer) = additive else {
+            return;
+        };
+        let weight = layer.weight.clamp(0.0, 1.0);
+        if weight <= 0.0 || !layer.time.is_finite() {
+            return;
+        }
+        if self
+            .sample_locals_into(layer.clip, layer.time, layer.looping, &mut scratch.first)
+            .is_none()
+            || self
+                .sample_locals_into(layer.clip, 0.0, false, &mut scratch.second)
+                .is_none()
+        {
+            return;
+        }
+        for (base, (current, reference)) in scratch
+            .locals
+            .iter_mut()
+            .zip(scratch.first.iter().zip(&scratch.second))
+        {
             blend_additive(base, current, reference, weight);
         }
     }

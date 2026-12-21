@@ -94,11 +94,17 @@ impl UniformArena {
             created = 1;
         }
         // 槽距可能大于槽字节数：补位字节一律写 0，不给着色器读到上一帧的残留
-        // （暂存区复用，所以这里是"清空 + 重新填"而不是"只覆盖有效字节"）。
+        // （暂存区复用；槽数据完整覆盖时不再为整张 palette 做一次 memset）。
         let stride = usize::try_from(self.stride).expect("槽距超出 usize");
         let total = values.len() * stride;
-        self.staging.clear();
-        self.staging.resize(total, 0);
+        if self.staging.len() != total {
+            self.staging.resize(total, 0);
+        } else if values
+            .iter()
+            .any(|value| value.len() < self.slot_bytes as usize)
+        {
+            self.staging.fill(0);
+        }
         for (slot, value) in values.iter().enumerate() {
             assert!(
                 value.len() as u64 <= self.slot_bytes,

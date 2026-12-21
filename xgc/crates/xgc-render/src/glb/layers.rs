@@ -16,7 +16,7 @@
 use xgc_world::LayerMode;
 
 use super::additive::blend_additive;
-use super::animation::{slerp, AnimationSet, LocalPose};
+use super::animation::{slerp, AnimationSet, LocalPose, PoseScratch};
 
 /// 一层在渲染侧需要知道的全部信息（由 `draw.rs` 从 `animation.layers` 组件投影）。
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +71,93 @@ impl AnimationSet {
                 LayerMode::Override => {
                     for (index, (base, target)) in
                         locals.iter_mut().zip(layer_pose.iter()).enumerate()
+                    {
+                        if self.covered(index, &layer.mask) {
+                            blend_override(base, target, weight);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `apply_layers_into` 的复用版。层的局部姿态和淡入参考姿态写入共享暂存区，
+    /// 避免每个角色每个层创建多个 Vec。
+    pub(crate) fn apply_layers_into_reuse(
+        &self,
+        layers: &[LayerSample],
+        scratch: &mut PoseScratch,
+    ) {
+        for layer in layers {
+            let weight = layer.weight.clamp(0.0, 1.0);
+            if weight <= 0.0 || layer.clip.is_empty() {
+                continue;
+            }
+            if self
+                .sample_locals_into(
+                    layer.clip.as_str(),
+                    layer.time,
+                    layer.looping,
+                    &mut scratch.first,
+                )
+                .is_none()
+            {
+                continue;
+            }
+            if let Some((old_clip, old_time, old_looping, alpha)) = layer.fade.as_ref() {
+                let alpha = (*alpha).clamp(0.0, 1.0);
+                if alpha < 1.0
+                    && self
+                        .sample_locals_into(old_clip, *old_time, *old_looping, &mut scratch.second)
+                        .is_some()
+                {
+                    super::crossfade::blend_into(&mut scratch.second, &scratch.first, alpha);
+                    scratch.first.clone_from_slice(&scratch.second);
+                }
+            }
+            match layer.mode {
+                LayerMode::Additive => {
+                    let ref_fade = layer
+                        .fade
+                        .as_ref()
+                        .map(|(clip, _, _, alpha)| (clip.as_str(), *alpha));
+                    if self
+                        .sample_locals_into(layer.clip.as_str(), 0.0, false, &mut scratch.second)
+                        .is_none()
+                    {
+                        continue;
+                    }
+                    if let Some((old_clip, alpha)) = ref_fade {
+                        let alpha = alpha.clamp(0.0, 1.0);
+                        if alpha < 1.0
+                            && self
+                                .sample_locals_into(old_clip, 0.0, false, &mut scratch.third)
+                                .is_some()
+                        {
+                            // 参考姿态也随层淡入。旧参考在 third，当前参考在 second，
+                            // 混合结果写回 second，不触碰基础姿态 locals。
+                            super::crossfade::blend_into(
+                                &mut scratch.third,
+                                &scratch.second,
+                                alpha,
+                            );
+                            scratch.second.clone_from_slice(&scratch.third);
+                        }
+                    }
+                    for (base, (current, reference)) in scratch
+                        .locals
+                        .iter_mut()
+                        .zip(scratch.first.iter().zip(&scratch.second))
+                    {
+                        super::additive::blend_additive(base, current, reference, weight);
+                    }
+                }
+                LayerMode::Override => {
+                    for (index, (base, target)) in scratch
+                        .locals
+                        .iter_mut()
+                        .zip(scratch.first.iter())
+                        .enumerate()
                     {
                         if self.covered(index, &layer.mask) {
                             blend_override(base, target, weight);

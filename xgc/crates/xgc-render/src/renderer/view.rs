@@ -93,6 +93,9 @@ impl Renderer {
             let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);
             let shaded = self.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
             self.present_scene(context, target, &shaded, &mut stats);
+            if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
+                self.animated_poses.recycle(&mut list);
+            }
             Ok(stats)
         })();
         // 无论本帧成功与否都要收尾：清驻留标记 / 按预算淘汰 / 同步 GPU 淘汰 / 发起下一次预取。

@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-21",
+  "fixture": "crowd_500x200",
+  "characters": 500,
+  "joints_per_character": 200,
+  "animation_instances": 2000,
+  "vertices_per_character": 800,
+  "triangles_per_character": 1580,
+  "resolution": [1920, 1080],
+  "msaa": 1,
+  "warmup": 24,
+  "samples": 120,
+  "rounds": 3,
+  "machine": "RTX 2060 Vulkan, Release, single test thread, offline dependencies",
+  "metrics_median_ms": {
+    "host_step": {"p50": 5.014, "p95": 5.098, "p99": 5.188},
+    "renderer_entry_through_submit": {"p50": 5.608, "p95": 5.793, "p99": 6.014},
+    "step_and_renderer_through_submit": {"p50": 10.637, "p95": 10.823, "p99": 11.076},
+    "isolated_joint_pose_sampling": {"p50": 19.824, "p95": 20.259, "p99": 20.384},
+    "load_to_first_frame_through_fence": 33.148
+  },
+  "allocation_window": {
+    "frames": 8,
+    "renderer_calls": 4917,
+    "renderer_bytes": 1543871,
+    "host_calls": 42500,
+    "host_bytes": 5554500
+  },
+  "peak_process_working_set_bytes": 270196736,
+  "hashes": {
+    "initial": "237957b9916bf134",
+    "warm": "c48bae55116bf134",
+    "steady_end": "4e517021916bf134",
+    "warm_rgba8": "e3d4bea8181935aa",
+    "control_stride": "0c79d88fdecf0f6c",
+    "control_lift": "274c91847424635f",
+    "control_lean": "2d7e86cdb5992e9a",
+    "control_balance": "e3e517a14a784e8d",
+    "control_after_steady_state": "27e5e293dc1500ae"
+  },
+  "budgets": {
+    "cpu_frame_ms": 6.7,
+    "animation_ms": 2.0,
+    "gpu_ms": 10.0,
+    "memory_gb": 2.0,
+    "load_ms": 300.0
+  },
+  "result": {
+    "host_step_budget": "pass",
+    "renderer_entry_budget": "pass",
+    "combined_cpu_frame_budget": "fail",
+    "isolated_animation_budget": "fail",
+    "load_budget": "pass",
+    "gpu_budget": "open",
+    "memory_budget": "open",
+    "overall": "open",
+    "open": [
+      "combined CPU frame budget",
+      "animation 2 ms budget",
+      "GPU pass timestamps",
+      "exclusive process VRAM",
+      "cold project load"
+    ]
+  },
+  "logs": {
+    "directory": "tmp/xgc-goal-1221/s3-final",
+    "sha256": {
+      "round-1.log": "85e4d5029270a1b596c311901f58a16a10ea9fb73686a83678ce2f574530b403",
+      "round-2.log": "1ac3e441b1d9ae076dff19a868ea41521159beacbd160babb19857f486ff5151",
+      "round-3.log": "a0a53950ca5d54c512e5951c6fd02ab0bf64cb79e650d6de49a9687fe06441ce"
+    }
+  }
+}

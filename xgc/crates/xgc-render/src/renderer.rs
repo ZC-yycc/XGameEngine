@@ -94,6 +94,8 @@ pub struct Renderer {
     static_draw_cache: Option<(StaticDrawKey, Arc<DrawList>)>,
     /// 方向光阴影拟合复用静态场景的包围盒，避免每个级联前重新遍历 50k 项。
     static_bounds_cache: Option<(u64, Option<crate::shot::Bounds>)>,
+    animated_poses: super::animated_pose::PoseCache,
+    skin_palette_scratch: Vec<Vec<u8>>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
     sky_pipeline: Option<(wgpu::TextureFormat, u32, super::sky_draw::SkyPipeline)>,
     shadow: Option<super::shadow::ShadowTarget>,
@@ -185,6 +187,8 @@ impl Renderer {
             prefetch_scan: None,
             static_draw_cache: None,
             static_bounds_cache: None,
+            animated_poses: super::animated_pose::PoseCache::default(),
+            skin_palette_scratch: Vec::new(),
             skinned: None,
             sky_pipeline: None,
             shadow: None,
@@ -436,7 +440,7 @@ impl Renderer {
         self.await_visible_prefetch(&list);
         compose_colors(&mut self.meshes, &mut list, selected)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
-        super::animated_pose::resolve(&mut self.meshes, &mut list)?;
+        super::animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
         // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
         // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
         self.trim_models(world, eye);
@@ -564,12 +568,12 @@ impl Renderer {
         // 交给 cpu_list，省掉 50k 份 DrawItem 的二次分配与搬移。带姿态项的场景仍走
         // 原来的逐项分流，行为与错误次序不变。
         let has_pose = list.has_pose();
-        let mut gpu_items = Vec::new();
+        let mut gpu_indices = Vec::new();
         let owned_cpu = if !has_pose {
             None
         } else {
             let mut cpu_items = Vec::with_capacity(list.items.len());
-            for item in &list.items {
+            for (index, item) in list.items.iter().enumerate() {
                 let loaded = self
                     .meshes
                     .get(&item.model)
@@ -589,7 +593,7 @@ impl Renderer {
                     false
                 };
                 if gpu_skin {
-                    gpu_items.push(item.clone());
+                    gpu_indices.push(index);
                 } else {
                     cpu_items.push(item.clone());
                 }
@@ -626,7 +630,7 @@ impl Renderer {
         };
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
         let mut skin_uniform_buffers = 0usize;
-        if !gpu_items.is_empty() {
+        if !gpu_indices.is_empty() {
             if self
                 .skinned
                 .as_ref()
@@ -640,8 +644,13 @@ impl Renderer {
             }
             let pipeline = &mut self.skinned.as_mut().unwrap().2;
             // 第一遍：上传本条需要的蒙皮网格并算好 palette（上传会可变借用缓存）。
-            let mut resolved: Vec<(usize, Vec<u8>)> = Vec::with_capacity(gpu_items.len());
-            for (index, item) in gpu_items.iter().enumerate() {
+            // 同一帧内动画输入相同的角色共用姿态组，palette 也只转码一次。
+            for palette in &mut self.skin_palette_scratch {
+                palette.clear();
+            }
+            let mut resolved: Vec<(usize, usize)> = Vec::with_capacity(gpu_indices.len());
+            for &index in &gpu_indices {
+                let item = &list.items[index];
                 let Some(mesh) = self
                     .meshes
                     .get(&item.model)
@@ -659,22 +668,30 @@ impl Renderer {
                     .as_ref()
                     .map(|skin| skin.inverse_bind.as_slice())
                     .unwrap_or(&[]);
-                let palette = super::skinned::palette_bytes(
-                    item.pose.as_deref().unwrap_or(&[]),
-                    inverse_bind,
-                );
-                resolved.push((index, palette));
+                let group = self.animated_poses.group(item.entity).unwrap_or(index);
+                while self.skin_palette_scratch.len() <= group {
+                    self.skin_palette_scratch
+                        .push(Vec::with_capacity(super::skinned::MAX_JOINTS_BYTES));
+                }
+                if self.skin_palette_scratch[group].is_empty() {
+                    super::skinned::palette_bytes_into(
+                        &mut self.skin_palette_scratch[group],
+                        item.pose.as_deref().unwrap_or(&[]),
+                        inverse_bind,
+                    );
+                }
+                resolved.push((index, group));
             }
             // 第二遍：只读缓存组出整批 draw，一批共用一个 frame binding / 一次提交。
             let mut batch = Vec::with_capacity(resolved.len());
-            for (index, palette) in &resolved {
-                let item = &gpu_items[*index];
+            for (index, group) in &resolved {
+                let item = &list.items[*index];
                 let Some(gpu_mesh) = self.skin_meshes.get(&item.model) else {
                     continue;
                 };
                 batch.push(super::skinned::SkinnedDraw {
                     mesh: gpu_mesh,
-                    palette,
+                    palette: &self.skin_palette_scratch[*group],
                     model: item.transform,
                     color: item.color,
                     metallic: item.metallic,

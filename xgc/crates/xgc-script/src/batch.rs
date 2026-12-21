@@ -165,7 +165,7 @@ impl BatchModule {
                         scope.create_function(|lua, (_row, name): (Table, mlua::String)| {
                             let (row, entity) = active()?;
                             let name = name.to_str()?;
-                            let field = resolve_batch_field(&resolved, &name)?;
+                            let field = resolve_batch_field(resolved, &name)?;
                             if let Some(staged) = writes.borrow().get(row, field.key(entity)) {
                                 return field.to_lua(lua, staged);
                             }
@@ -177,7 +177,7 @@ impl BatchModule {
                         |_, (_row, name, value): (Table, mlua::String, LuaValue)| {
                             let (row, entity) = active()?;
                             let name = name.to_str()?;
-                            let field = resolve_batch_field(&resolved, &name)?;
+                            let field = resolve_batch_field(resolved, &name)?;
                             let value = lua_value::lua_to_field_value(value, field.schema)?;
                             let key = field.key(entity);
                             let mut writes = writes.borrow_mut();

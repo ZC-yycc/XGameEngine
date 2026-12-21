@@ -180,6 +180,62 @@ pub struct LocalPose {
     pub scale: [f32; 3],
 }
 
+/// 一次蒙皮姿态采样的可复用暂存区。
+///
+/// 500 个同一模型的角色每帧都会经过同一套局部姿态、层混合与全局矩阵计算。
+/// 这些中间数组的容量只由模型节点数决定，放在渲染器里跨角色 / 跨帧复用可以
+/// 避免把动画预算花在 Vec 分配和释放上。`output` 不放在这里，因为每个
+/// `DrawItem` 仍须拥有自己的最终关节矩阵。
+#[derive(Default)]
+pub(crate) struct PoseScratch {
+    pub(crate) locals: Vec<LocalPose>,
+    pub(crate) first: Vec<LocalPose>,
+    pub(crate) second: Vec<LocalPose>,
+    pub(crate) third: Vec<LocalPose>,
+    pub(crate) globals: Vec<Option<Mat4>>,
+    pub(crate) chain: Vec<usize>,
+}
+
+pub(crate) struct JointPoseInputs<'a> {
+    pub(crate) played: super::PlayedClip<'a>,
+    pub(crate) crossfade: Option<super::CrossfadeLayer<'a>>,
+    pub(crate) additive: Option<super::AdditiveLayer<'a>>,
+    pub(crate) layers: &'a [super::LayerSample],
+    pub(crate) joint_nodes: &'a [usize],
+}
+
+impl PoseScratch {
+    pub(crate) fn prepare(&mut self, nodes: &[AnimationNode]) {
+        let count = nodes.len();
+        if self.locals.len() != count {
+            self.locals.resize_with(count, || LocalPose {
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            });
+            self.first.resize_with(count, || LocalPose {
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            });
+            self.second.resize_with(count, || LocalPose {
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            });
+            self.third.resize_with(count, || LocalPose {
+                translation: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0; 3],
+            });
+        }
+        if self.globals.len() != count {
+            self.globals.resize(count, None);
+        }
+        self.chain.clear();
+    }
+}
+
 /// 模型自带的全部 glTF 动画：节点层级 + 剪辑。`None` = 没有 animations。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimationSet {
@@ -311,6 +367,54 @@ impl AnimationSet {
         Some(pose)
     }
 
+    /// 与 [`joint_pose_played`](Self::joint_pose_played) 相同的语义，结果写入调用方
+    /// 提供的 Vec，局部姿态和全局矩阵暂存区由 `scratch` 复用。
+    pub(crate) fn joint_pose_played_into(
+        &self,
+        inputs: JointPoseInputs<'_>,
+        scratch: &mut PoseScratch,
+        output: &mut Vec<Mat4>,
+    ) -> Option<()> {
+        let JointPoseInputs {
+            played,
+            crossfade,
+            additive,
+            layers,
+            joint_nodes,
+        } = inputs;
+        if joint_nodes.is_empty() {
+            return None;
+        }
+        scratch.prepare(&self.nodes);
+        if played.clip.is_empty() {
+            self.bind_locals_into(&mut scratch.locals);
+        } else {
+            self.sample_locals_into(
+                played.clip,
+                played.time,
+                played.looping,
+                &mut scratch.locals,
+            )?;
+        }
+        if let Some(fade) = crossfade {
+            let alpha = fade.alpha.clamp(0.0, 1.0);
+            if alpha < 1.0
+                && self
+                    .sample_locals_into(fade.clip, fade.time, fade.looping, &mut scratch.first)
+                    .is_some()
+            {
+                blend_local_into(&mut scratch.first, &scratch.locals, alpha);
+                std::mem::swap(&mut scratch.locals, &mut scratch.first);
+            }
+        }
+        if let Some((node, axes)) = played.root_motion {
+            super::root_motion::strip(&mut scratch.locals, &self.nodes, node, axes);
+        }
+        self.apply_additive_into_reuse(additive, scratch);
+        self.apply_layers_into_reuse(layers, scratch);
+        self.joint_matrices_into(joint_nodes, scratch, output)
+    }
+
     fn global_transforms(&self, locals: &[LocalPose]) -> Option<Vec<Mat4>> {
         let count = self.nodes.len();
         let mut globals: Vec<Option<Mat4>> = vec![None; count];
@@ -341,6 +445,106 @@ impl AnimationSet {
             }
         }
         globals.into_iter().collect()
+    }
+
+    fn bind_locals_into(&self, output: &mut [LocalPose]) {
+        for (slot, node) in output.iter_mut().zip(&self.nodes) {
+            slot.translation = node.translation;
+            slot.rotation = node.rotation;
+            slot.scale = node.scale;
+        }
+    }
+
+    pub(super) fn sample_locals_into(
+        &self,
+        clip_name: &str,
+        time: f32,
+        looping: bool,
+        output: &mut [LocalPose],
+    ) -> Option<()> {
+        if !time.is_finite() {
+            return None;
+        }
+        let clip = self.clip(clip_name)?;
+        if clip.duration <= 0.0 {
+            return None;
+        }
+        self.bind_locals_into(output);
+        let time = if looping {
+            time.rem_euclid(clip.duration)
+        } else {
+            time.clamp(0.0, clip.duration)
+        };
+        for channel in &clip.channels {
+            let Some(node) = output.get_mut(channel.node) else {
+                continue;
+            };
+            let Some(value) = channel.sample(time) else {
+                continue;
+            };
+            match channel.path {
+                AnimationPath::Translation => node.translation = [value[0], value[1], value[2]],
+                AnimationPath::Rotation => node.rotation = [value[0], value[1], value[2], value[3]],
+                AnimationPath::Scale => node.scale = [value[0], value[1], value[2]],
+            }
+        }
+        Some(())
+    }
+
+    fn joint_matrices_into(
+        &self,
+        joint_nodes: &[usize],
+        scratch: &mut PoseScratch,
+        output: &mut Vec<Mat4>,
+    ) -> Option<()> {
+        self.global_transforms_into(scratch)?;
+        output.clear();
+        output.reserve(joint_nodes.len().saturating_sub(output.capacity()));
+        for node in joint_nodes {
+            output.push(*scratch.globals.get(*node)?.as_ref()?);
+        }
+        Some(())
+    }
+
+    fn global_transforms_into(&self, scratch: &mut PoseScratch) -> Option<()> {
+        scratch.globals.fill(None);
+        for start in 0..self.nodes.len() {
+            if scratch.globals[start].is_some() {
+                continue;
+            }
+            scratch.chain.clear();
+            let mut cursor = Some(start);
+            while let Some(index) = cursor {
+                if scratch.globals.get(index).is_some_and(Option::is_some) {
+                    break;
+                }
+                scratch.chain.push(index);
+                if scratch.chain.len() > self.nodes.len() {
+                    return None;
+                }
+                cursor = self.nodes.get(index).and_then(|node| node.parent);
+            }
+            while let Some(index) = scratch.chain.pop() {
+                let pose = scratch.locals.get(index)?;
+                let local = compose(pose.translation, pose.rotation, pose.scale);
+                let global = match self.nodes.get(index).and_then(|node| node.parent) {
+                    Some(parent) => mul(scratch.globals.get(parent).copied().flatten()?, local),
+                    None => local,
+                };
+                *scratch.globals.get_mut(index)? = Some(global);
+            }
+        }
+        Some(())
+    }
+}
+
+fn blend_local_into(base: &mut [LocalPose], target: &[LocalPose], alpha: f32) {
+    for (base, target) in base.iter_mut().zip(target) {
+        for axis in 0..3 {
+            base.translation[axis] += (target.translation[axis] - base.translation[axis]) * alpha;
+            base.scale[axis] += (target.scale[axis] - base.scale[axis]) * alpha;
+        }
+        base.rotation = slerp(base.rotation, target.rotation, alpha);
     }
 }
 
