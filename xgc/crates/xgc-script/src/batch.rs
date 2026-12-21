@@ -265,18 +265,30 @@ impl BatchModule {
                                         name
                                     )));
                                 }
+                                let mut xs = xs.sequence_values::<f64>();
+                                let mut ys = ys.sequence_values::<f64>();
+                                let mut zs = zs.sequence_values::<f64>();
                                 let mut writes = writes.borrow_mut();
                                 for row in 0..members.len() {
                                     let value = [
-                                        xs.raw_get::<f64>(row + 1).map_err(|_| {
-                                            runtime_error("批 vec3 数组必须只含数字")
-                                        })?,
-                                        ys.raw_get::<f64>(row + 1).map_err(|_| {
-                                            runtime_error("批 vec3 数组必须只含数字")
-                                        })?,
-                                        zs.raw_get::<f64>(row + 1).map_err(|_| {
-                                            runtime_error("批 vec3 数组必须只含数字")
-                                        })?,
+                                        xs.next()
+                                            .transpose()
+                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
+                                            .ok_or_else(|| {
+                                                runtime_error("批 vec3 数组必须只含数字")
+                                            })?,
+                                        ys.next()
+                                            .transpose()
+                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
+                                            .ok_or_else(|| {
+                                                runtime_error("批 vec3 数组必须只含数字")
+                                            })?,
+                                        zs.next()
+                                            .transpose()
+                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))?
+                                            .ok_or_else(|| {
+                                                runtime_error("批 vec3 数组必须只含数字")
+                                            })?,
                                     ];
                                     let entity = members[row];
                                     writes.insert_vec3(row, entity, &field, value, members);
