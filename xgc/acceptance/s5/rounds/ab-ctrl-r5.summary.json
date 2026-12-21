@@ -1,0 +1,202 @@
+{
+  "label": "ab-ctrl-r5",
+  "profile": "2gib",
+  "started_utc": null,
+  "elapsed_s": 9.213,
+  "exit_code": 0,
+  "stop_reason": "ok",
+  "session": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203759-f29f30fc65f84ea5879436d4f1966abf",
+  "run_dir": "\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203759-f29f30fc65f84ea5879436d4f1966abf\\2gib-13648-1797539881759404700",
+  "fixture": {
+    "fixture": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "resolved": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "is_dir": true,
+    "ready_text": "xgc-s5-rgba8-v1",
+    "file_count": 130,
+    "session_junction": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203759-f29f30fc65f84ea5879436d4f1966abf\\assets-2gib",
+    "session_junction_target": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "session_junction_ready": "xgc-s5-rgba8-v1",
+    "note": "XGC_S5_SESSION 使 workspace_root()=会话目录；<session>/assets-2gib 为指向 tmp/xgc-s5/assets-2gib 的 junction（不复制数据）"
+  },
+  "git": {
+    "head": "a6f4b247ab08c976ab142f7dc1fd6899e90baea5",
+    "status_short": "M xgc/CUTOVER.md\n M xgc/acceptance/README.md\n M xgc/crates/xgc-editor/src/app.rs\n M xgc/crates/xgc-editor/src/app/toolbar/tests.rs\n M xgc/crates/xgc-render/src/assets.rs\n M xgc/crates/xgc-render/src/prefetch.rs\n M xgc/crates/xgc-render/src/renderer.rs\n M xgc/crates/xgc-render/src/texture_data.rs\n M xgc/crates/xgc-sim/src/scenario.rs\n M xgc/crates/xgc-sim/tests/steady_state.rs\n M xgc/crates/xgc-world/src/prefab_ops/apply.rs\n M xgc/crates/xgc-world/tests/prefab.rs\n M xgc/crates/xgc-world/tests/project_components.rs\n?? xgc/acceptance/m3-mouse/\n?? xgc/crates/xgc-editor/src/app/gizmo_tests.rs\n?? xgc/crates/xgc-editor/tests/structural_apply.rs"
+  },
+  "observed_peak_working_set_bytes": 804499456,
+  "observed_peak_working_set_gib": 0.7492,
+  "test_printed_peak_working_set_bytes": 804499456,
+  "test_printed_peak_working_set_gib": 0.7492,
+  "observed_max_private_bytes": 1394454528,
+  "monitor_samples": 29,
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=5993.996 journal_ms=10.051 peak_process_ram_bytes=Some(804499456) max_resident_models=31 max_gpu_meshes=31 frames_tsv=\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203759-f29f30fc65f84ea5879436d4f1966abf\\2gib-13648-1797539881759404700\\frames.tsv",
+  "analysis": {
+    "steps": 3600,
+    "phases": {
+      "outside": 770,
+      "first_use": 128,
+      "resident": 2575,
+      "revisit": 127
+    },
+    "frames_above_4ms": 10,
+    "above_4ms_steps": [
+      {
+        "step": 0,
+        "zone": null,
+        "phase": "outside",
+        "step_to_submit_ns": 23270200,
+        "render_to_submit_ns": 21750400
+      },
+      {
+        "step": 2,
+        "zone": null,
+        "phase": "outside",
+        "step_to_submit_ns": 6249000,
+        "render_to_submit_ns": 6197800
+      },
+      {
+        "step": 8,
+        "zone": 0,
+        "phase": "first_use",
+        "step_to_submit_ns": 7141100,
+        "render_to_submit_ns": 7056600
+      },
+      {
+        "step": 435,
+        "zone": 30,
+        "phase": "resident",
+        "step_to_submit_ns": 4130700,
+        "render_to_submit_ns": 4054100
+      },
+      {
+        "step": 589,
+        "zone": 41,
+        "phase": "resident",
+        "step_to_submit_ns": 4039100,
+        "render_to_submit_ns": 3988900
+      },
+      {
+        "step": 996,
+        "zone": 70,
+        "phase": "resident",
+        "step_to_submit_ns": 5330400,
+        "render_to_submit_ns": 5245100
+      },
+      {
+        "step": 2178,
+        "zone": 99,
+        "phase": "revisit",
+        "step_to_submit_ns": 24828700,
+        "render_to_submit_ns": 24780400
+      },
+      {
+        "step": 2981,
+        "zone": 42,
+        "phase": "resident",
+        "step_to_submit_ns": 4037300,
+        "render_to_submit_ns": 3980400
+      },
+      {
+        "step": 3203,
+        "zone": 26,
+        "phase": "resident",
+        "step_to_submit_ns": 4040700,
+        "render_to_submit_ns": 3990500
+      },
+      {
+        "step": 3410,
+        "zone": 11,
+        "phase": "revisit",
+        "step_to_submit_ns": 4837600,
+        "render_to_submit_ns": 4788300
+      }
+    ],
+    "first_use_step0_scan": [
+      8,
+      22,
+      36,
+      50
+    ],
+    "step_to_submit": {
+      "count": 3600,
+      "p50_ms": 0.2346,
+      "p95_ms": 2.0601,
+      "p99_ms": 3.4119,
+      "max_ms": 24.8287
+    },
+    "first_use_step_to_submit": {
+      "count": 128,
+      "p50_ms": 0.252,
+      "p95_ms": 1.7726,
+      "p99_ms": 2.5963,
+      "max_ms": 7.1411
+    },
+    "resident_step_to_submit": {
+      "count": 2575,
+      "p50_ms": 0.2401,
+      "p95_ms": 2.3117,
+      "p99_ms": 3.4625,
+      "max_ms": 5.3304
+    },
+    "revisit_step_to_submit": {
+      "count": 127,
+      "p50_ms": 0.2434,
+      "p95_ms": 0.6846,
+      "p99_ms": 4.8376,
+      "max_ms": 24.8287
+    },
+    "outside_step_to_submit": {
+      "count": 770,
+      "p50_ms": 0.2154,
+      "p95_ms": 0.4227,
+      "p99_ms": 2.5205,
+      "max_ms": 23.2702
+    },
+    "render_to_submit_all": {
+      "count": 3600,
+      "p50_ms": 0.1834,
+      "p95_ms": 2.0073,
+      "p99_ms": 3.3366,
+      "max_ms": 24.7804
+    },
+    "submit_to_readback_all": {
+      "count": 3600,
+      "p50_ms": 0.8142,
+      "p95_ms": 5.0644,
+      "p99_ms": 7.0514,
+      "max_ms": 9.7247
+    },
+    "allocation_calls": 586593,
+    "allocation_bytes": 265124072,
+    "allocation_by_phase": {
+      "outside": {
+        "calls": 98594,
+        "bytes": 52962993
+      },
+      "first_use": {
+        "calls": 26411,
+        "bytes": 11038397
+      },
+      "resident": {
+        "calls": 439840,
+        "bytes": 191620983
+      },
+      "revisit": {
+        "calls": 21748,
+        "bytes": 9501699
+      }
+    },
+    "distinct_center_colors": 128
+  },
+  "analysis_error": null,
+  "sha256": {
+    "exe": "b0452222c523610bf9d60942f15ec115d4932320f488a8e271e631ae2d003742",
+    "frames": "d74166040ceae71560f30866108ad907bdcd32411b23ef53221579ef373bc2ff",
+    "2gib.log": "255ae45b49eb761bf03f59b96ef58d9e72a5bfee5ba51c193c28a74201e6abc7",
+    "events.jsonl": "12d2226da40caeea1f81984388e750fc61c87a059fc4d2d069e7acc7672e8c34",
+    "process.jsonl": "e7211516d640ec7cb2a2baea53a33ce3dc669140baecfa1a3c34983287e4c129",
+    "session\\2gib.log": "255ae45b49eb761bf03f59b96ef58d9e72a5bfee5ba51c193c28a74201e6abc7",
+    "session\\2gib-13648-1797539881759404700\\frames.tsv": "d74166040ceae71560f30866108ad907bdcd32411b23ef53221579ef373bc2ff"
+  },
+  "evidence_dir": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m5-s5\\results\\ab-ctrl-r5",
+  "reproduce": "XGC_S5_PROFILE=2gib XGC_S5_SESSION=<session-name> <exe> streaming --exact --ignored --nocapture --test-threads=1"
+}

@@ -1,0 +1,35 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.77s
+     Running tests\prefab.rs (target\debug\deps\prefab-21f30ef36b0f0c03.exe)
+
+running 3 tests
+
+thread 'structural_apply_accepts_script_path_change_on_member' (29600) panicked at crates\xgc-world\tests\prefab.rs:658:33:
+脚本路径变化应走结构性 Apply：预制体实体 0 的组件 769 关联键已变化，需要结构性 Apply
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'structural_apply_accepts_component_removal_on_member' (3352) panicked at crates\xgc-world\tests\prefab.rs:616:33:
+成员组件删除应走结构性 Apply：预制体实体 1 的组件结构已变化，需要结构性 Apply
+
+thread 'structural_apply_accepts_component_addition_on_member' (17580) panicked at crates\xgc-world\tests\prefab.rs:568:33:
+成员组件新增应走结构性 Apply：预制体实体 1 的组件结构已变化，需要结构性 Apply
+test structural_apply_accepts_script_path_change_on_member ... FAILED
+test structural_apply_accepts_component_removal_on_member ... FAILED
+test structural_apply_accepts_component_addition_on_member ... FAILED
+
+failures:
+
+failures:
+    structural_apply_accepts_component_addition_on_member
+    structural_apply_accepts_component_removal_on_member
+    structural_apply_accepts_script_path_change_on_member
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p xgc-world --test prefab`
+exit=101

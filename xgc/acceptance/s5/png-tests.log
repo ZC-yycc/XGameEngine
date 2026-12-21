@@ -1,0 +1,7 @@
+
+running 2 tests
+test texture_data::tests::from_png_rgb8_still_expands_to_rgba ... ok
+test texture_data::tests::from_png_rgba8_is_byte_exact ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 104 filtered out; finished in 0.00s
+

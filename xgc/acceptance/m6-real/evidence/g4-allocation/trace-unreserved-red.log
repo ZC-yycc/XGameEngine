@@ -1,0 +1,47 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+warning: constant `TRACE_INITIAL_FRAMES` is never used
+  --> crates\xgc-sim\src\scenario.rs:47:7
+   |
+47 | const TRACE_INITIAL_FRAMES: usize = 1024;
+   |       ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `xgc-sim` (lib) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.53s
+     Running tests\steady_state.rs (target\debug\deps\steady_state-97ee5f2bcdc58470.exe)
+
+running 9 tests
+test foundation_world_loop_has_no_allocations ... M0 foundation_world entities=256 warmup=8 frames_per_sample=60 child_x=549 calls_median=0 calls_range=0..0 bytes_median=0 bytes_range=0..0 samples=[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]
+ok
+test hashing_many_entities_reuses_the_sort_buffer ... ok
+test hashing_numeric_and_string_fields_does_not_allocate ... ok
+test kinematic_parent_chain_reuses_working_storage ... kinematic parent chain: 60 帧 180 次分配 / 5760 字节
+ok
+test steady_state_allocations_are_exactly_rapier_residual ... 
+thread 'steady_state_allocations_are_exactly_rapier_residual' (26896) panicked at crates\xgc-sim\tests\steady_state.rs:128:5:
+assertion `left == right` failed: 无刚体世界的整帧稳态必须零分配（XGC 自有层含 trace 预留）
+  left: (4, 7680)
+ right: (0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test steady_state_frames_stay_within_the_allocation_budget ... steady-state: 60 帧 438 次分配 / 45424 字节，实体 210
+ok
+test steady_state_throughput ... ignored, 计时只在 release 下有意义：cargo test -p xgc-sim --release --test steady_state -- --ignored --nocapture
+test ui_layout_reuses_buffers_across_worlds ... ok
+test ui_layout_reuses_working_storage ... UI layout: 60 帧 / 1026 个元素 / 0 次分配 / 0 字节 / 69.0048ms
+ok
+
+failures:
+
+failures:
+    steady_state_allocations_are_exactly_rapier_residual
+
+test result: FAILED. 7 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.78s
+
+error: test failed, to rerun pass `-p xgc-sim --test steady_state`

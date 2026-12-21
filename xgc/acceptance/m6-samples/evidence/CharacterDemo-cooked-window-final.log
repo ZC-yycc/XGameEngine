@@ -1,0 +1,7 @@
+[lua] 进入触发区：Player
+[lua] pos=(1.08, 0.00) grounded=true vel=(5.00, 0.00)
+[lua] 离开触发区：Player
+[lua] pos=(2.58, 1.59) grounded=false vel=(0.00, 0.00)
+[lua] pos=(2.58, 0.09) grounded=false vel=(0.00, 0.00)
+[lua] pos=(2.58, 0.60) grounded=false vel=(0.00, 0.00)
+replay window: elapsed_s=11.240 renders=271 audio_active=false

@@ -1,0 +1,2 @@
+step=300 different=1808 structural=218 edge=210 interior=8 pixels=921600 passed=true
+step=895 different=2650 structural=52 edge=50 interior=2 pixels=921600 passed=true

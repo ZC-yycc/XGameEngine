@@ -1,0 +1,42 @@
+
+running 5 tests
+test instantiates_native_prefab_and_selects_root ... ok
+test conditional_prefab_save_preserves_external_edits_and_rejects_bad_values ... ok
+test reverts_standalone_prefab_from_its_local_path ... ok
+test apply_rejects_stale_scene_and_structural_or_play_changes ... ok
+test applies_native_prefab_values_to_moved_guid_asset ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+prefab-2ed11b1622242ac4.exe exit=0
+
+running 7 tests
+test apply_rejects_a_variant_source_without_changing_its_definition_or_base ... ok
+test field_revert_reads_the_effective_variant_and_preserves_other_overrides ... ok
+test invalid_variant_does_not_change_the_project_cursor_draft_or_history ... ok
+test variant_revert_inherits_base_changes_and_preserves_identity_and_placement ... ok
+test structural_apply_cannot_strand_a_variant_member_in_another_saved_scene ... ok
+test structural_apply_cannot_strand_a_variant_member_in_the_draft_or_history ... ok
+test value_apply_revalidates_transitive_variant_overrides_under_both_write_paths ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+prefab_variants-2853d3ec9150bb42.exe exit=0
+
+running 5 tests
+test revert_reserves_ids_only_for_new_prefab_members ... ok
+test scene_save_rejects_a_stale_editor_and_keeps_its_draft ... ok
+test authoring_allocates_project_ids_across_scenes_and_undo ... ok
+test structural_apply_detaches_removed_source_members_across_registered_scenes ... ok
+test structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+project_ids-572c5fcef1a93452.exe exit=0
+
+running 1 test
+test project_structural_apply_adds_and_removes_components_and_keeps_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+structural_apply-54ec8930a9063c4c.exe exit=0

@@ -1,0 +1,49 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.49s
+     Running tests\point_shadows.rs (target\debug\deps\point_shadows-97b51ca868bed547.exe)
+
+running 5 tests
+test a_point_light_casts_a_visible_shadow ... ok
+test a_point_light_that_is_out_of_budget_does_not_cast ... ok
+test a_point_light_without_a_usable_range_does_not_cast ... ok
+test a_skinned_caster_is_drawn_into_all_six_cube_faces ... ok
+test the_same_scene_renders_deterministically ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.51s
+
+     Running tests\shadow_soft.rs (target\debug\deps\shadow_soft-b0d148509b6f1358.exe)
+
+running 4 tests
+test cascade_blend_wires_the_overlap_fit ... ok
+test default_shadow_quality_is_a_byte_identical_no_op ... ok
+test illegal_shadow_values_fall_back_to_hard_shadows ... ok
+test softness_widens_the_penumbra ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.57s
+
+     Running tests\shadows.rs (target\debug\deps\shadows-43b933e2b2de77e5.exe)
+
+running 2 tests
+test caster_darkens_receiver_only_when_shadows_enabled ... ok
+test shadow_instance_growth_within_power_of_two_capacity_does_not_overrun ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests\skinned_shadow.rs (target\debug\deps\skinned_shadow-fcbe67fa65fbabed.exe)
+
+running 6 tests
+test cpu_fallback_skinned_mesh_also_casts_a_shadow ... ok
+test gpu_skinned_mesh_casts_a_shadow_onto_the_floor ... ok
+test identity_palette_casts_the_same_shadow_as_the_static_mesh ... ok
+test repeated_frames_reuse_the_shadow_skin_arenas ... ok
+test skinned_shadow_follows_the_current_pose ... ok
+test two_skinned_casters_keep_their_own_shadow_palettes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.66s
+
+exit=0

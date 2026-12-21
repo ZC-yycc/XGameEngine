@@ -1,0 +1,251 @@
+{
+  "player_sha256": "75ea213ea506791d089dd1ec97fb6a828577de966f4e6386e2332d8788286f33",
+  "samples": {
+    "SampleScene": {
+      "expected_trace_sha256": "9818892c58b4d8b407122e6370f8bf6e12e01e9ab5ea8f487a0b2ed29af52a79",
+      "runs": {
+        "SampleScene-native-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 17.641,
+          "sha256": {
+            "trace.txt": "9818892c58b4d8b407122e6370f8bf6e12e01e9ab5ea8f487a0b2ed29af52a79",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "10427e64732253b8f4dd18f23bebf02d4d72c9c60482073e44db6919cca468dc",
+            "frame-1.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-150.png": "ca218768f167b4cd4e7ad4d0c474a4159635fbb4e4d34ef9154732c5ebbfe9c4",
+            "frame-150.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-200.png": "9c7e5166256f5bebe5009336fa0ec1cd4de1e7b6c76079b37e115c090d30d188",
+            "frame-200.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-300.png": "7da419297ce51048a6ecbe19fb821043ae4519d37befe744517515f93a11b92d",
+            "frame-300.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a"
+          }
+        },
+        "SampleScene-native-window": {
+          "exit": 0,
+          "elapsed_seconds": 38.234,
+          "sha256": {
+            "trace.txt": "9818892c58b4d8b407122e6370f8bf6e12e01e9ab5ea8f487a0b2ed29af52a79",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "10427e64732253b8f4dd18f23bebf02d4d72c9c60482073e44db6919cca468dc",
+            "frame-1.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-150.png": "ca218768f167b4cd4e7ad4d0c474a4159635fbb4e4d34ef9154732c5ebbfe9c4",
+            "frame-150.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-200.png": "9c7e5166256f5bebe5009336fa0ec1cd4de1e7b6c76079b37e115c090d30d188",
+            "frame-200.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-300.png": "7da419297ce51048a6ecbe19fb821043ae4519d37befe744517515f93a11b92d",
+            "frame-300.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a"
+          },
+          "window": {
+            "elapsed_seconds": 37.989,
+            "renders": 160,
+            "audio_active": true
+          }
+        },
+        "SampleScene-cooked-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 11.938,
+          "sha256": {
+            "trace.txt": "9818892c58b4d8b407122e6370f8bf6e12e01e9ab5ea8f487a0b2ed29af52a79",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "10427e64732253b8f4dd18f23bebf02d4d72c9c60482073e44db6919cca468dc",
+            "frame-1.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-150.png": "ca218768f167b4cd4e7ad4d0c474a4159635fbb4e4d34ef9154732c5ebbfe9c4",
+            "frame-150.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-200.png": "9c7e5166256f5bebe5009336fa0ec1cd4de1e7b6c76079b37e115c090d30d188",
+            "frame-200.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-300.png": "7da419297ce51048a6ecbe19fb821043ae4519d37befe744517515f93a11b92d",
+            "frame-300.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a"
+          }
+        },
+        "SampleScene-cooked-window": {
+          "exit": 0,
+          "elapsed_seconds": 9.625,
+          "sha256": {
+            "trace.txt": "9818892c58b4d8b407122e6370f8bf6e12e01e9ab5ea8f487a0b2ed29af52a79",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "10427e64732253b8f4dd18f23bebf02d4d72c9c60482073e44db6919cca468dc",
+            "frame-1.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-150.png": "ca218768f167b4cd4e7ad4d0c474a4159635fbb4e4d34ef9154732c5ebbfe9c4",
+            "frame-150.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-200.png": "9c7e5166256f5bebe5009336fa0ec1cd4de1e7b6c76079b37e115c090d30d188",
+            "frame-200.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a",
+            "frame-300.png": "7da419297ce51048a6ecbe19fb821043ae4519d37befe744517515f93a11b92d",
+            "frame-300.hud.txt": "70963e1eeda49ff8cb9fb2fe38355bf3b5b1371305dba37bdb72266b2cc6861a"
+          },
+          "window": {
+            "elapsed_seconds": 9.365,
+            "renders": 132,
+            "audio_active": true
+          }
+        }
+      }
+    },
+    "CharacterDemo": {
+      "expected_trace_sha256": "1a3ab00619d0f97576d01795f078083464908b6dad47bfd99f15e87ac80873f3",
+      "runs": {
+        "CharacterDemo-native-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 4.515,
+          "sha256": {
+            "trace.txt": "1a3ab00619d0f97576d01795f078083464908b6dad47bfd99f15e87ac80873f3",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbbfbd9589726e1c3235ad437bc203084f2d4ec6d4039ae45ef505a69a1e4db7",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-85.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-85.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-105.png": "ed24b6c41e9c034cf13d383d4c076d33ec816fedb28bf0b1b518479953b427a7",
+            "frame-105.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-179.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-179.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-264.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-264.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          }
+        },
+        "CharacterDemo-native-window": {
+          "exit": 0,
+          "elapsed_seconds": 10.297,
+          "sha256": {
+            "trace.txt": "1a3ab00619d0f97576d01795f078083464908b6dad47bfd99f15e87ac80873f3",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbbfbd9589726e1c3235ad437bc203084f2d4ec6d4039ae45ef505a69a1e4db7",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-85.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-85.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-105.png": "ed24b6c41e9c034cf13d383d4c076d33ec816fedb28bf0b1b518479953b427a7",
+            "frame-105.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-179.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-179.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-264.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-264.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          },
+          "window": {
+            "elapsed_seconds": 9.694,
+            "renders": 268,
+            "audio_active": false
+          }
+        },
+        "CharacterDemo-cooked-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 8.985,
+          "sha256": {
+            "trace.txt": "1a3ab00619d0f97576d01795f078083464908b6dad47bfd99f15e87ac80873f3",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbbfbd9589726e1c3235ad437bc203084f2d4ec6d4039ae45ef505a69a1e4db7",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-85.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-85.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-105.png": "ed24b6c41e9c034cf13d383d4c076d33ec816fedb28bf0b1b518479953b427a7",
+            "frame-105.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-179.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-179.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-264.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-264.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          }
+        },
+        "CharacterDemo-cooked-window": {
+          "exit": 0,
+          "elapsed_seconds": 11.859,
+          "sha256": {
+            "trace.txt": "1a3ab00619d0f97576d01795f078083464908b6dad47bfd99f15e87ac80873f3",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbbfbd9589726e1c3235ad437bc203084f2d4ec6d4039ae45ef505a69a1e4db7",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-85.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-85.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-105.png": "ed24b6c41e9c034cf13d383d4c076d33ec816fedb28bf0b1b518479953b427a7",
+            "frame-105.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-179.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-179.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-264.png": "eab0828fb00a3740a5b069307018660e7f31c76bad18ca03c3fafae88b399c98",
+            "frame-264.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          },
+          "window": {
+            "elapsed_seconds": 11.24,
+            "renders": 271,
+            "audio_active": false
+          }
+        }
+      }
+    },
+    "BehaviorsDemo": {
+      "expected_trace_sha256": "def478a9dd70654df07403e8d21ad319bc9ec409d9dbee27f665b46edfc6a08e",
+      "runs": {
+        "BehaviorsDemo-native-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 2.218,
+          "sha256": {
+            "trace.txt": "def478a9dd70654df07403e8d21ad319bc9ec409d9dbee27f665b46edfc6a08e",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbde20508b36eeb5e3089f7ad4ce3a9bfc624844c925c80e332bfa04f0c481ee",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-60.png": "ca48dfcb5c3b0d91666cc3f0a4b99a9d86f5e88938d379dab8e7df3441893ce0",
+            "frame-60.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-150.png": "508316e8109cd787aa5ae61044fa0ac3c762f519227d1db1644d50dd4e40835e",
+            "frame-150.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-300.png": "75799d05e994c6502c4fff8bc789d730c53380169860c6db1777fb69fc9eb50a",
+            "frame-300.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          }
+        },
+        "BehaviorsDemo-native-window": {
+          "exit": 0,
+          "elapsed_seconds": 8.891,
+          "sha256": {
+            "trace.txt": "def478a9dd70654df07403e8d21ad319bc9ec409d9dbee27f665b46edfc6a08e",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbde20508b36eeb5e3089f7ad4ce3a9bfc624844c925c80e332bfa04f0c481ee",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-60.png": "ca48dfcb5c3b0d91666cc3f0a4b99a9d86f5e88938d379dab8e7df3441893ce0",
+            "frame-60.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-150.png": "508316e8109cd787aa5ae61044fa0ac3c762f519227d1db1644d50dd4e40835e",
+            "frame-150.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-300.png": "75799d05e994c6502c4fff8bc789d730c53380169860c6db1777fb69fc9eb50a",
+            "frame-300.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          },
+          "window": {
+            "elapsed_seconds": 8.706,
+            "renders": 304,
+            "audio_active": false
+          }
+        },
+        "BehaviorsDemo-cooked-gpu": {
+          "exit": 0,
+          "elapsed_seconds": 20.078,
+          "sha256": {
+            "trace.txt": "def478a9dd70654df07403e8d21ad319bc9ec409d9dbee27f665b46edfc6a08e",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbde20508b36eeb5e3089f7ad4ce3a9bfc624844c925c80e332bfa04f0c481ee",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-60.png": "ca48dfcb5c3b0d91666cc3f0a4b99a9d86f5e88938d379dab8e7df3441893ce0",
+            "frame-60.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-150.png": "508316e8109cd787aa5ae61044fa0ac3c762f519227d1db1644d50dd4e40835e",
+            "frame-150.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-300.png": "75799d05e994c6502c4fff8bc789d730c53380169860c6db1777fb69fc9eb50a",
+            "frame-300.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          }
+        },
+        "BehaviorsDemo-cooked-window": {
+          "exit": 0,
+          "elapsed_seconds": 7.531,
+          "sha256": {
+            "trace.txt": "def478a9dd70654df07403e8d21ad319bc9ec409d9dbee27f665b46edfc6a08e",
+            "gpu.txt": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+            "frame-1.png": "cbde20508b36eeb5e3089f7ad4ce3a9bfc624844c925c80e332bfa04f0c481ee",
+            "frame-1.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-60.png": "ca48dfcb5c3b0d91666cc3f0a4b99a9d86f5e88938d379dab8e7df3441893ce0",
+            "frame-60.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-150.png": "508316e8109cd787aa5ae61044fa0ac3c762f519227d1db1644d50dd4e40835e",
+            "frame-150.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+            "frame-300.png": "75799d05e994c6502c4fff8bc789d730c53380169860c6db1777fb69fc9eb50a",
+            "frame-300.hud.txt": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+          },
+          "window": {
+            "elapsed_seconds": 7.364,
+            "renders": 310,
+            "audio_active": false
+          }
+        }
+      }
+    }
+  },
+  "passed": true
+}

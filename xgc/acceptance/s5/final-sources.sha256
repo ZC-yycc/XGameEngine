@@ -1,0 +1,7 @@
+8c2c681c4340c670e0f2dcf9b210f3457966f0bda28c29d00de4b964432e6b48  xgc/crates/xgc-render/src/assets.rs
+33b732639196723e0958a03052ff8a312e446c06d5bec36b33f5af4f73e14330  xgc/crates/xgc-render/src/prefetch.rs
+623af146517472e4aecf74a75384fa13941398502f5977c5a456d1e57f7fb2f0  xgc/crates/xgc-render/src/renderer.rs
+06d66c51ceff1dd4d8512f27fc12a404f136cc8d3532c0623e28afe077752e77  xgc/crates/xgc-render/src/texture_data.rs
+95785e59b7ca37bf56524db2f3eae017c8bde9ded9835b2fef1cdc97147060b0  xgc/crates/xgc-sim/src/lib.rs
+6869201a99091d4bab89ec88d1706222efe4792b3acc6979bafcea275683f69d  xgc/crates/xgc-sim/src/scenario.rs
+0116fc6d892fd387c729c317820d753c36ac9c8f654f7366953c2b155ec1d0e1  xgc/crates/xgc-world/src/prefab_ops/apply.rs

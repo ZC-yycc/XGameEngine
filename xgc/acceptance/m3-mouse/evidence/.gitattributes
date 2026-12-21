@@ -1,0 +1,3 @@
+# 保留真实保存后的原始字节，以便跨平台复核 README 中的 SHA-256。
+saved-harbor.json -text
+save-probe-harbor.json -text

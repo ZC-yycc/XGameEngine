@@ -196,13 +196,14 @@ fn project_prefab(
                 && !(is_root && component.component == Parent::ID)
         });
         remap_parent(&mut incoming, &source_ids);
-        apply_components(entity, incoming, is_root)?;
+        apply_components(entity, incoming, is_root, saved_scene.is_some())?;
     }
     let new_leaf = new_leaf.map(|(leaf, row)| {
         candidate.entities.push(row);
         leaf
     });
-    if !removed.is_empty() || new_leaf.is_some() {
+    if saved_scene.is_some() {
+        // 组件结构已允许变化；提交前仍须验证完整资产的成员与父链。
         asset_parents(world, &candidate, source_root)?;
     }
     rebuild_globals(&mut candidate.entities, None, &[], Some(source_root))?;
@@ -309,40 +310,53 @@ fn apply_components(
     target: &mut EntityData,
     incoming: EntityData,
     is_root: bool,
+    structural: bool,
 ) -> Result<(), String> {
     let mut values: BTreeMap<_, _> = incoming
         .components
         .into_iter()
         .map(|component| (component.component, component))
         .collect();
-    let structure_changed = || {
-        format!(
-            "预制体实体 {} 的组件结构已变化，需要结构性 Apply",
-            target.id
-        )
-    };
-    if target.components.len() != values.len() {
+    let entity = target.id;
+    let structure_changed = || format!("预制体实体 {entity} 的组件结构已变化，需要结构性 Apply");
+    // 独立场景缺少项目事务，仍只允许同一组件集合与脚本路径的字段投影。
+    if !structural && target.components.len() != values.len() {
         return Err(structure_changed());
     }
-    for component in &mut target.components {
-        let value = values
-            .remove(&component.component)
-            .ok_or_else(&structure_changed)?;
-        if component.component == Script::ID
-            && read_component::<Script>(component)?.paths != read_component::<Script>(&value)?.paths
-        {
-            return Err(format!(
-                "预制体实体 {} 的组件 {} 关联键已变化，需要结构性 Apply",
-                target.id, component.component
-            ));
+
+    // 两种提交边界共用一次字段投影。资产原有组件保持顺序、新组件按 ID 追加，
+    // 成员实体 ID 不变。根的摆放及资产空间的派生坐标不能被实例字段覆盖。
+    let mut projected = Vec::with_capacity(target.components.len() + values.len());
+    for mut component in std::mem::take(&mut target.components) {
+        let id = component.component;
+        let value = values.remove(&id);
+        if !structural {
+            let value = value.as_ref().ok_or_else(&structure_changed)?;
+            if id == Script::ID
+                && read_component::<Script>(&component)?.paths
+                    != read_component::<Script>(value)?.paths
+            {
+                return Err(format!(
+                    "预制体实体 {entity} 的组件 {id} 关联键已变化，需要结构性 Apply"
+                ));
+            }
         }
-        // 场景的全局坐标与根的摆放不能写入资产。稍后用资产空间重算子节点缓存。
-        if component.component != GlobalTransform::ID
-            && !(is_root && component.component == Transform::ID)
-        {
+        if id == GlobalTransform::ID || (is_root && id == Transform::ID) {
+            projected.push(component);
+            continue;
+        }
+        if let Some(value) = value {
             component.fields = value.fields;
+            projected.push(component);
         }
     }
+    // 只有资产原先持有这些组件时才保留，不能把实例新增的摆放或派生坐标写入资产。
+    values.remove(&GlobalTransform::ID);
+    if is_root {
+        values.remove(&Transform::ID);
+    }
+    projected.extend(values.into_values());
+    target.components = projected;
     Ok(())
 }
 

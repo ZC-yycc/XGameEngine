@@ -21,6 +21,7 @@ use super::glb::{load_model, MeshError};
 use super::image::ImageData;
 use super::material::MaterialAsset;
 use super::mesh::{builtin_mesh, Mesh};
+use super::prefetch::{trace, trace_wall_ms};
 
 /// 模型缓存默认预算：512 MiB。
 ///
@@ -152,6 +153,7 @@ impl MeshCache {
             self.insert_loaded(model.to_string(), mesh);
             return Ok(self.meshes.get(model).map(|entry| &entry.mesh));
         }
+        trace(|| format!("wall={} get-miss model={model}", trace_wall_ms()));
         let path = match self.assets.resolve(model) {
             Ok(path) => path,
             Err(ReadPathError::Missing { .. }) => return Ok(None),
@@ -182,6 +184,14 @@ impl MeshCache {
             },
         );
         self.bytes += bytes;
+        trace(|| {
+            format!(
+                "wall={} insert-prefetched model={model} frame={} bytes={}",
+                trace_wall_ms(),
+                self.frame,
+                self.bytes
+            )
+        });
         if self.in_frame {
             // 帧内插入的模型由 Renderer 在安全点（drain / 帧末）按距离收敛，
             // 这里不能直接 LRU：回程预取插入时，LRU 会踢掉"去程旧、回程近"的模型。
@@ -365,6 +375,14 @@ impl MeshCache {
             };
             if let Some(entry) = self.meshes.remove(&victim) {
                 self.bytes = self.bytes.saturating_sub(entry.bytes);
+                trace(|| {
+                    format!(
+                        "wall={} evict model={victim} frame={} bytes={}",
+                        trace_wall_ms(),
+                        self.frame,
+                        self.bytes
+                    )
+                });
                 self.evicted.push(victim);
             }
         }

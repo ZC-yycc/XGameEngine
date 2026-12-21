@@ -1,0 +1,40 @@
+    Blocking waiting for file lock on build directory
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 31s
+     Running tests\hash_allocation.rs (target\debug\deps\hash_allocation-0655eb5f8c9f3713.exe)
+
+running 3 tests
+animation.layers: hash=7ad25120368a8169, 128 entities × 60 hashes, 0 allocations, 0 bytes, 188.5032ms
+test hash_animation_layers ... ok
+animation.state: hash=95a1837ce6c4a925, 128 entities × 60 hashes, 0 allocations, 0 bytes, 61.8527ms
+test hash_animation_states ... ok
+test hash_lod_levels ... ok
+render.lod: hash=e5b155b5f041e325, 128 entities × 60 hashes, 0 allocations, 0 bytes, 17.6267ms
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests\steady_state.rs (target\debug\deps\steady_state-97ee5f2bcdc58470.exe)
+
+running 9 tests
+M0 foundation_world entities=256 warmup=8 frames_per_sample=60 child_x=549 calls_median=0 calls_range=0..0 bytes_median=0 bytes_range=0..0 samples=[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]
+test foundation_world_loop_has_no_allocations ... ok
+test hashing_many_entities_reuses_the_sort_buffer ... ok
+test hashing_numeric_and_string_fields_does_not_allocate ... ok
+kinematic parent chain: 60 帧 180 次分配 / 5760 字节
+test kinematic_parent_chain_reuses_working_storage ... ok
+test steady_state_allocations_are_exactly_rapier_residual ... ok
+steady-state: 60 帧 434 次分配 / 37744 字节，实体 210
+test steady_state_frames_stay_within_the_allocation_budget ... ok
+test steady_state_throughput ... ignored, 计时只在 release 下有意义：cargo test -p xgc-sim --release --test steady_state -- --ignored --nocapture
+test ui_layout_reuses_buffers_across_worlds ... ok
+UI layout: 60 帧 / 1026 个元素 / 0 次分配 / 0 字节 / 62.5797ms
+test ui_layout_reuses_working_storage ... ok
+
+test result: ok. 8 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.40s
+
+exit=0

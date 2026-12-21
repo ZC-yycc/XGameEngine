@@ -519,7 +519,6 @@ fn invalid_declarations_never_publish_a_catalog() {
 /// `fixture.gain` 换成 `fixture.wave` 属于注册键变化；结构性 Apply 应保留成员
 /// `source_id`，只把资产里的组件键与字段值换成实例当前值。
 #[test]
-#[ignore = "M3 缺口②：插件注册键（组件 ID）变化的结构性 Apply 仍开放"]
 fn structural_apply_accepts_plugin_registration_key_change_on_member() {
     let catalog = ProjectComponents::new(definitions()).unwrap();
     let asset = WorldData {

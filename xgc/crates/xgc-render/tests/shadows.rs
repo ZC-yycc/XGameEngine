@@ -129,3 +129,61 @@ fn caster_darkens_receiver_only_when_shadows_enabled() {
         "阴影只能让像素变暗，出现 {brightened} 个变亮"
     );
 }
+
+#[test]
+fn shadow_instance_growth_within_power_of_two_capacity_does_not_overrun() {
+    let _guard = GPU_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let target = context
+        .create_resource(&ResourceDesc::texture2d(
+            "shadow-growth",
+            "rgba8unorm",
+            128,
+            72,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let mut world = scene(true);
+    let spawn_cube = |world: &mut World, x: f32, z: f32| {
+        world.spawn((
+            GlobalTransform {
+                position: [x, 0.5, z],
+                scale: [0.3, 0.3, 0.3],
+                ..GlobalTransform::default()
+            },
+            MeshRenderer {
+                model: "builtin://cube".to_string(),
+            },
+            Material::default(),
+        ));
+    };
+    // 复刻 LanternHarbor 切关：12 个投射体 768 B -> 13 个 832 B，均在 1024 B 内。
+    // 两帧必须复用同一渲染器，才能触发历史上错误的阴影缓冲容量判据。
+    for i in 0..10 {
+        spawn_cube(
+            &mut world,
+            -1.5 + (i % 5) as f32 * 0.75,
+            1.0 + (i / 5) as f32 * 0.5,
+        );
+    }
+    let first = renderer.render(&context, texture, &world).unwrap();
+    assert_eq!(first.draws, 12);
+    assert_eq!(first.directional_shadow_passes, 4);
+    let before = context.read_texture_rgba8(texture, 128, 72).unwrap();
+
+    spawn_cube(&mut world, -2.0, 0.0);
+    let second = renderer.render(&context, texture, &world).unwrap();
+    assert_eq!(second.draws, 13);
+    assert_eq!(second.directional_shadow_passes, 4);
+    assert_eq!(
+        second.directional_shadow_draw_calls,
+        first.directional_shadow_draw_calls
+    );
+    let after = context.read_texture_rgba8(texture, 128, 72).unwrap();
+    assert_ne!(before, after, "新增投射体必须实际进入画面");
+}

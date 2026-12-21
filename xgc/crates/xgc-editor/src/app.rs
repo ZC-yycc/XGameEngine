@@ -10,6 +10,8 @@ mod toolbar;
 #[cfg(test)]
 mod editor_city_tests;
 #[cfg(test)]
+mod gizmo_tests;
+#[cfg(test)]
 mod hierarchy_tests;
 #[cfg(test)]
 mod hud_tests;
@@ -55,7 +57,12 @@ struct GizmoDrag {
     direction: egui::Vec2,
     pixels_per_unit: f32,
     mode: GizmoMode,
-    last_amount: f32,
+    /// 整次拖动累计的轴向位移（世界单位）。egui 0.30 的 `Response::drag_delta()`
+    /// 是**单帧**增量，必须自己累加；否则每帧都从 `start` 重算，松手时只剩最后一帧的
+    /// 小位移（真实鼠标拖动会回弹到起点附近）。
+    accumulated: f32,
+    /// 旋转模式已经施加到实体的角度；累计角度先吸附再取增量，避免小步长被吸附成 0。
+    applied_rotation: f32,
 }
 
 pub struct EditorApp<'a> {
@@ -272,15 +279,17 @@ impl<'a> EditorApp<'a> {
                         direction,
                         pixels_per_unit,
                         mode: self.gizmo_mode,
-                        last_amount: 0.0,
+                        accumulated: 0.0,
+                        applied_rotation: 0.0,
                     });
                 }
             }
         }
         if response.dragged() {
             if let Some(drag) = &mut self.gizmo {
-                let delta = response.drag_delta();
-                let amount = delta.dot(drag.direction) / drag.pixels_per_unit;
+                drag.accumulated +=
+                    response.drag_delta().dot(drag.direction) / drag.pixels_per_unit;
+                let amount = drag.accumulated;
                 match drag.mode {
                     GizmoMode::Translate => {
                         let mut next = [
@@ -313,11 +322,13 @@ impl<'a> EditorApp<'a> {
                         }
                     }
                     GizmoMode::Rotate => {
-                        let mut degrees = (amount - drag.last_amount) * 90.0;
-                        if self.snap {
-                            degrees = snap(degrees, self.angle_step);
-                        }
-                        drag.last_amount = amount;
+                        let target = if self.snap {
+                            snap(amount * 90.0, self.angle_step)
+                        } else {
+                            amount * 90.0
+                        };
+                        let degrees = target - drag.applied_rotation;
+                        drag.applied_rotation = target;
                         if let Err(err) = self.state.rotate_entity(drag.entity, drag.axis, degrees)
                         {
                             self.status = Some(err);

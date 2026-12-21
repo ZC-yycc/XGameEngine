@@ -1,0 +1,14 @@
+
+running 1 test
+工具栏结构性 Apply 已保存 \\?\E:\GitHubClone\XGameEngine\tmp\xgc-m3-gaps\acceptance\recheck-20261221\scenes\showcase.json：资产成员 36/37/38，场景 revision 8，next_id 42
+test app::toolbar::tests::structural_apply::toolbar_structural_apply_migrated_project ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 1.20s
+
+exit=0
+58bc8f9e813b897e62977d49cf772ca8267616811be356d1f2545a3c8d04916f E:\GitHubClone\XGameEngine\tmp\xgc-m3-gaps\acceptance\recheck-20261221/scenes/showcase.json
+25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382 E:\GitHubClone\XGameEngine\tmp\xgc-m3-gaps\acceptance\recheck-20261221/Prefabs/Pillar.prefab.json
+74b04f7eb96eae62c5143b0a2ed217476cc2bc82be028d077947d83dabf2c4f0 E:\GitHubClone\XGameEngine\tmp\xgc-m3-gaps\acceptance\recheck-20261221/project.xgc
+check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0
+check: OK
+xgc check exit=0

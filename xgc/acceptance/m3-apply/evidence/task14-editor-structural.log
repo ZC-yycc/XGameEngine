@@ -1,0 +1,23 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+warning: struct `DummyStorage` is never constructed
+   --> vendor\eframe\src\epi.rs:818:19
+    |
+818 | pub(crate) struct DummyStorage {}
+    |                   ^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `eframe` (lib) generated 1 warning
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.79s
+     Running tests\structural_apply.rs (target\debug\deps\structural_apply-54ec8930a9063c4c.exe)
+
+running 1 test
+test project_structural_apply_adds_and_removes_components_and_keeps_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+

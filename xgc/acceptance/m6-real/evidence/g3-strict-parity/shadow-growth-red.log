@@ -1,0 +1,31 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.71s
+     Running tests\shadows.rs (target\debug\deps\shadows-43b933e2b2de77e5.exe)
+
+running 1 test
+
+thread 'shadow_instance_growth_within_power_of_two_capacity_does_not_overrun' (20584) panicked at C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\wgpu-23.0.1\src\backend\wgpu_core.rs:1949:22:
+wgpu error: Validation Error
+
+Caused by:
+  In Queue::write_buffer
+    Copy of 0..832 would end up overrunning the bounds of the Destination buffer of size 768
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test shadow_instance_growth_within_power_of_two_capacity_does_not_overrun ... FAILED
+
+failures:
+
+failures:
+    shadow_instance_growth_within_power_of_two_capacity_does_not_overrun
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.75s
+
+error: test failed, to rerun pass `-p xgc-render --test shadows`
+exit=101

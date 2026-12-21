@@ -184,7 +184,7 @@ impl Simulation {
             state_hash: self.world.state_hash(),
             entities: self.world.len(),
         };
-        self.trace.frames.push(record.clone());
+        self.trace.push(record.clone());
         Ok(record)
     }
 

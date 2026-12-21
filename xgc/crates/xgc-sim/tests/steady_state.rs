@@ -75,12 +75,107 @@ fn steady_state_frames_stay_within_the_allocation_budget() {
         "steady-state: 60 帧 {allocations} 次分配 / {bytes} 字节，实体 {}",
         simulation.world().len()
     );
-    // 这个固定场景实测约 7.3 次/帧，给刚体后端与 trace 扩容留余量。
+    // 固定场景实测 434 次 / 37,744 B（约 7.23 次/帧）：全部来自 rapier 自身
+    // （稳态 6 次/帧 + 第 58/64 帧宽相区域预热 74 次），XGC 层为 0（精确归因见
+    // `steady_state_allocations_are_exactly_rapier_residual`）；预算保持 720 不抬线。
     let budget = 60 * 12;
     assert!(
         allocations <= budget,
         "稳态帧分配超预算：60 帧分配了 {allocations} 次（{bytes} 字节），预算 {budget} 次"
     );
+}
+
+/// 严格归因门禁：`step` / `advance_with` 稳态 60 帧的分配必须**精确等于**
+/// rapier 自身残量——XGC 自有层（trace 记录、世界计划/事件、回写）必须为 0。
+///
+/// 为什么是 434 次 / 37,744 B（逐次抓栈证据见 `tmp/xgc-m2-s1/t15-trace2.log`）：
+/// - 360 次 / 26,880 B = rapier `PhysicsPipeline::step` 每帧 6 次局部 Vec：
+///   3 次 `NarrowPhase::select_active_contacts`（`manifolds`：32/64/128 B）加
+///   3 次 `RigidBodyColliders::update_positions`（`modified_colliders`：
+///   32/64/128 B）。两者都在 `step` 内部 `Vec::new()` 后丢弃容量，rapier 没有
+///   公开钩子可注入复用缓冲，XGC 层消除不了（不 patch/vendor 上游）。
+/// - 74 次 / 10,864 B = 10 个动态盒在第 58/64 帧下落到 y≈0.4/−0.6 时穿过
+///   rapier Multi-SAP 宽相区域边界，触发区域/代理创建（`SAPRegion`、`SAPProxies`、
+///   `SAPAxis` 等）；属一次性区域结构预热，之后区域被回收池复用，不再增长。
+/// - 原 438 次中另有 4 次 / 7,680 B 来自 `Trace.frames` 空 Vec 扩容；首次写入时
+///   预留 1024 帧（32 KiB）后归零，`step` 与 `advance_with` 剩余分配因此相同。
+///
+/// 为什么钉精确值而不是只设上限：上限 720 区分不出「rapier 残量」与「XGC 层回归」；
+/// 钉死后，任何自有层新增分配或 rapier 稳态行为变化都会红，迫使更新归因。
+#[test]
+fn steady_state_allocations_are_exactly_rapier_residual() {
+    // 纯速度实体（无刚体）：XGC 自有层走完整 `step`（世界计划/调度/回写/trace）
+    // 必须严格 0 分配，同时证明 trace 预留对 60 帧回放足够。
+    let mut world = World::new();
+    for index in 0..200 {
+        world.spawn((
+            Transform {
+                position: [index as f32 * 0.5, 0.0, 0.0],
+                ..Transform::default()
+            },
+            Velocity::default(),
+            Name {
+                value: format!("walker_{index}"),
+            },
+        ));
+    }
+    let mut pure = Simulation::new(world);
+    for _ in 0..8 {
+        pure.step(Vec::new()).expect("预热帧必须成功");
+    }
+    reset_counter();
+    measure_frames(&mut pure, 60);
+    assert_eq!(
+        snapshot().expect("量测线程的计数器"),
+        (0, 0),
+        "无刚体世界的整帧稳态必须零分配（XGC 自有层含 trace 预留）"
+    );
+    assert_eq!(
+        pure.trace().frames.len(),
+        68,
+        "60 帧回放应记录 68 条（预热 8 + 测量 60）"
+    );
+
+    // 完整世界 + `advance_with`（宿主/固定步路径，不写 trace）：精确等于 rapier 残量。
+    let mut simulation = Simulation::new(demo_world());
+    for _ in 0..8 {
+        simulation
+            .advance_with(Vec::new(), |_| {})
+            .expect("预热帧必须成功");
+    }
+    reset_counter();
+    for _ in 0..60 {
+        simulation
+            .advance_with(Vec::new(), |_| {})
+            .expect("稳态帧必须成功");
+    }
+    let (advance_allocations, advance_bytes) = snapshot().expect("量测线程的计数器");
+    assert_eq!(
+        (advance_allocations, advance_bytes),
+        (434, 37_744),
+        "advance_with 稳态 60 帧应精确等于 rapier 残量（360 稳态 + 74 宽相预热）"
+    );
+    assert!(
+        simulation.trace().frames.is_empty(),
+        "advance_with 不应写回放记录"
+    );
+    assert_eq!(
+        simulation.trace().frames.capacity(),
+        0,
+        "不记录 trace 的宿主不应分配回放缓冲"
+    );
+
+    // 完整世界 + `step`（写 trace，已预留）：与 advance_with 相同，证明 trace 0 分配。
+    let mut simulation = warmed();
+    reset_counter();
+    measure_frames(&mut simulation, 60);
+    let (step_allocations, step_bytes) = snapshot().expect("量测线程的计数器");
+    assert_eq!(
+        (step_allocations, step_bytes),
+        (434, 37_744),
+        "step 稳态 60 帧应精确等于 rapier 残量；trace 预留后不再多出 4 次 / 7,680 B"
+    );
+    assert_eq!(simulation.trace().frames.len(), 68);
 }
 
 #[test]

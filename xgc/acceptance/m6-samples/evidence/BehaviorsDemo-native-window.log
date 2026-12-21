@@ -1,0 +1,3 @@
+native: behaviors.bobber entity=3 hook=Start Bobber 已接管这个实体的 Y 轴
+replay window: elapsed_s=6.952 renders=307 audio_active=false
+native: behaviors.bobber entity=3 hook=Destroy Bobber 交还了这个实体

@@ -1,0 +1,12 @@
+new-depth2-r1: raw_sha256=1025254db52a3c2312628c44dfd8eff46562cae5c36d2c1f3481d8ae19953069 p99=2.7651 ms above4ms=6 peak=844824576 B; 3600 steps / 2830 draws / 128 colors; budget=PASS
+new-depth2-r2: raw_sha256=3e9458b2713d2adcc4962adf504aaa642d1965b8b0f3b5d79e980d2810e75b6a p99=2.9051 ms above4ms=5 peak=789565440 B; 3600 steps / 2830 draws / 128 colors; budget=PASS
+new-depth2-r3: raw_sha256=1c705f936b130192fbde8bef3218c96055a42cc02638aa7d396a1906d75bb347 p99=2.7261 ms above4ms=5 peak=787464192 B; 3600 steps / 2830 draws / 128 colors; budget=PASS
+new-depth2-r4: raw_sha256=3c4f8b9520bf87f706d197c621f978c685f1dbe799483dbb52c48961e91b7c7d p99=2.6114 ms above4ms=6 peak=789991424 B; 3600 steps / 2830 draws / 128 colors; budget=PASS
+new-depth2-r5: raw_sha256=8444ea0b28f36cbd65cf631e01ef8c97ed8faaf5a2a3e111dd34caeaeb953e35 p99=2.9371 ms above4ms=5 peak=804347904 B; 3600 steps / 2830 draws / 128 colors; budget=PASS
+old-depth1-r1: raw_sha256=54674a56275cdc99b5d0b190a6f54fb9b74545e49027933336609f6c25d75005 p99=5.2985 ms above4ms=145 peak=804274176 B; 3600 steps / 2830 draws / 128 colors; budget=FAIL
+old-depth1-r2: raw_sha256=46d303973d100274636d44928d84c2f0e058ba2c20fa5d09d2c7edf4ad3b1da3 p99=5.0799 ms above4ms=138 peak=803856384 B; 3600 steps / 2830 draws / 128 colors; budget=FAIL
+old-depth1-r3: raw_sha256=5f7f70436ded3b4ecb151cea5e8b102eb17d34a35ade8441fcaed4caa771ec88 p99=5.2599 ms above4ms=150 peak=803528704 B; 3600 steps / 2830 draws / 128 colors; budget=FAIL
+old-depth1-r4: raw_sha256=19dbd9896f13a5ec06b9701a4a07f1f657577fb6d9fe2638400301ebd98a279c p99=5.0295 ms above4ms=116 peak=804311040 B; 3600 steps / 2830 draws / 128 colors; budget=FAIL
+old-depth1-r5: raw_sha256=e37402508c05a4e8574993d3ced3f017850c7572d30e96b48f8d2109adabd9a9 p99=5.2005 ms above4ms=134 peak=804270080 B; 3600 steps / 2830 draws / 128 colors; budget=FAIL
+PASS: 10/10 frame summaries, probes and replay hashes
+5/5 new rounds within latency and memory budgets

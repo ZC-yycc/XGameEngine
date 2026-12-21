@@ -1,0 +1,35 @@
+
+running 11 tests
+test revert_empty_asset_leaves_world_unchanged ... ok
+test structural_apply_accepts_component_addition_on_member ... ok
+test structural_apply_accepts_component_removal_on_member ... ok
+test revert_parent_walk_stops_at_source_boundary ... ok
+test revert_plan_rejects_empty_asset_and_outsiders_without_side_effects ... ok
+test structural_apply_accepts_script_path_change_on_member ... ok
+test apply_values_rejects_structure_and_bad_asset_identity ... ok
+test apply_values_preserves_source_identity_and_asset_space ... ok
+test revert_isolates_same_source_instances ... ok
+test revert_restores_child_poses_in_the_instance_parent_chain ... ok
+test revert_plan_previews_without_side_effects_and_matches_direct_revert ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 13 tests
+test add_set_and_revert_keep_entity_identity_and_use_stored_f32 ... ok
+test typed_spawn_and_registration_cannot_replace_project_columns ... ok
+test prefab_preflights_project_components_before_reserving_ids ... ok
+test zero_field_components_occupy_rows ... ok
+test structural_apply_accepts_plugin_registration_key_change_on_member ... ok
+test prefab_clone_and_revert_keep_project_rows_and_persistent_identity ... ok
+test invalid_f32_data_is_rejected_without_mutation_or_unload ... ok
+test structural_prefab_apply_reads_project_columns_in_saved_scene ... ok
+test empty_project_snapshot_guards_future_journal_changes ... ok
+test variant_override_uses_registered_f32_factory_and_range ... ok
+test entity_and_world_snapshots_preflight_columns ... ok
+test invalid_declarations_never_publish_a_catalog ... ok
+test schema_defaults_hash_and_replay_share_one_declaration ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+prefab exit=0; project_components exit=0

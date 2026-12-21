@@ -1,0 +1,16 @@
+
+running 1 test
+
+thread 'prefetch::tests::waiting_for_second_model_keeps_first_result_inflight' (20980) panicked at crates\xgc-render\src\prefetch\tests.rs:28:5:
+assertion failed: prefetch.is_inflight("first")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test prefetch::tests::waiting_for_second_model_keeps_first_result_inflight ... FAILED
+
+failures:
+
+failures:
+    prefetch::tests::waiting_for_second_model_keeps_first_result_inflight
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 105 filtered out; finished in 0.45s
+
+exit=101

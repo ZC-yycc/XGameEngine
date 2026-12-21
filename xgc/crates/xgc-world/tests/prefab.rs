@@ -562,10 +562,8 @@ fn revert_plan_rejects_empty_asset_and_outsiders_without_side_effects() {
     assert_eq!(world.next_entity_id(), next);
 }
 
-/// 缺口②：成员的组件增删在值 Apply 里被明确拒绝；结构性 Apply 应把它投影回资产
-/// （保留成员 `source_id`，只改组件集合与值）。当前实现见 apply.rs:320。
+/// 成员的新组件由结构性 Apply 写回资产，原有来源 ID 继续有效。
 #[test]
-#[ignore = "M3 缺口②：组件增删的结构性 Apply 仍开放"]
 fn structural_apply_accepts_component_addition_on_member() {
     let mut prefab = World::new();
     let root = prefab.spawn((
@@ -610,9 +608,8 @@ fn structural_apply_accepts_component_addition_on_member() {
     );
 }
 
-/// 缺口②：成员的组件删除同理；现有值投影报“组件结构已变化，需要结构性 Apply”。
+/// 删除组件不应删除或重建它所属的来源实体。
 #[test]
-#[ignore = "M3 缺口②：组件增删的结构性 Apply 仍开放"]
 fn structural_apply_accepts_component_removal_on_member() {
     let mut prefab = World::new();
     let root = prefab.spawn((
@@ -657,10 +654,8 @@ fn structural_apply_accepts_component_removal_on_member() {
     );
 }
 
-/// 缺口②：脚本路径变化在值 Apply 里被当成“关联键已变化”拒绝；结构性 Apply 应把
-/// 新路径写回资产，而不是让用户删掉重建（那会丢实例 ID）。
+/// 脚本路径的关联键变化与组件增删使用同一结构性 Apply，保留实例 ID。
 #[test]
-#[ignore = "M3 缺口②：脚本路径变化的结构性 Apply 仍开放"]
 fn structural_apply_accepts_script_path_change_on_member() {
     let mut prefab = World::new();
     let root = prefab.spawn((

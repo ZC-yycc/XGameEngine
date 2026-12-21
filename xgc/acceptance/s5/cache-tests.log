@@ -1,0 +1,18 @@
+
+running 13 tests
+test assets::tests::current_frame_models_are_pinned_against_eviction ... ok
+test assets::tests::distance_eviction_applies_within_recent_window ... ok
+test assets::tests::distance_eviction_keeps_recent_near_model_while_old_far_one_goes ... ok
+test assets::tests::distance_eviction_never_evicts_pinned_models ... ok
+test assets::tests::distance_eviction_prefers_far_old_models_and_protects_recent_ones ... ok
+test assets::tests::distance_tie_falls_back_to_lru_when_everything_is_recent ... ok
+test assets::tests::evicts_least_recently_used_model_over_budget ... ok
+test assets::tests::footprint_counts_texture_vertices_and_animation ... ok
+test assets::tests::frame_insert_defers_eviction_until_renderer_trim ... ok
+test assets::tests::insert_prefetched_discards_duplicate_without_overwriting ... ok
+test assets::tests::inserting_over_budget_keeps_the_new_entry_even_if_it_is_oldest ... ok
+test assets::tests::pinned_set_larger_than_budget_does_not_evict_current_frame_models ... ok
+test assets::tests::shrinking_budget_trims_lru_and_reports_evictions ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 93 filtered out; finished in 0.00s
+

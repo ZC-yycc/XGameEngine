@@ -1,0 +1,117 @@
+{
+  "runs": {
+    "mcp": {
+      "transport": "mcp",
+      "methods": 24,
+      "scene_sha256": "58bc8f9e813b897e62977d49cf772ca8267616811be356d1f2545a3c8d04916f",
+      "prefab_sha256": "2b094a95216982cba11d3e44dd421c8f76665af87ec37b1fd5849c87fd7205f2",
+      "manifest_sha256": "74b04f7eb96eae62c5143b0a2ed217476cc2bc82be028d077947d83dabf2c4f0",
+      "watermark": 42,
+      "revision": 8,
+      "semantic": {
+        "revision": 8,
+        "entities": 27,
+        "member_components": [
+          257,
+          259,
+          260,
+          261,
+          513,
+          769,
+          2050
+        ],
+        "script_paths": [
+          "Scripts/Spinner.lua",
+          "Scripts/Jumper.lua"
+        ]
+      },
+      "changed_files": [
+        "scenes/showcase.json"
+      ],
+      "check": "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0\ncheck: OK"
+    },
+    "jsonrpc": {
+      "transport": "jsonrpc",
+      "methods": 24,
+      "scene_sha256": "58bc8f9e813b897e62977d49cf772ca8267616811be356d1f2545a3c8d04916f",
+      "prefab_sha256": "2b094a95216982cba11d3e44dd421c8f76665af87ec37b1fd5849c87fd7205f2",
+      "manifest_sha256": "74b04f7eb96eae62c5143b0a2ed217476cc2bc82be028d077947d83dabf2c4f0",
+      "watermark": 42,
+      "revision": 8,
+      "semantic": {
+        "revision": 8,
+        "entities": 27,
+        "member_components": [
+          257,
+          259,
+          260,
+          261,
+          513,
+          769,
+          2050
+        ],
+        "script_paths": [
+          "Scripts/Spinner.lua",
+          "Scripts/Jumper.lua"
+        ]
+      },
+      "changed_files": [
+        "scenes/showcase.json"
+      ],
+      "check": "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0\ncheck: OK"
+    },
+    "editor": {
+      "transport": "editor",
+      "entry": "工具栏 Apply/Save 真实按钮（egui 事件）",
+      "scene_sha256": "58bc8f9e813b897e62977d49cf772ca8267616811be356d1f2545a3c8d04916f",
+      "prefab_sha256": "25ec9072730b6684e0eb812e74060c28493616382afd3da12ddcaf8d0ea4d382",
+      "manifest_sha256": "74b04f7eb96eae62c5143b0a2ed217476cc2bc82be028d077947d83dabf2c4f0",
+      "watermark": 42,
+      "revision": 8,
+      "semantic": {
+        "revision": 8,
+        "entities": 27,
+        "member_components": [
+          257,
+          259,
+          260,
+          261,
+          513,
+          769,
+          2050
+        ],
+        "script_paths": [
+          "Scripts/Spinner.lua",
+          "Scripts/Jumper.lua"
+        ]
+      },
+      "asset_member_components": [
+        257,
+        259,
+        260,
+        261,
+        513,
+        769
+      ],
+      "asset_entity_ids": [
+        "36",
+        "37",
+        "38"
+      ],
+      "changed_files": [
+        "Prefabs/Pillar.prefab.json",
+        "scenes/showcase.json"
+      ],
+      "check": "check: project=XGame scenes=4 entities=38 prefabs=1 scripts=8 assets=18 problems=0\ncheck: OK"
+    }
+  },
+  "protocols_match": true,
+  "editor_matches": true,
+  "asset_boundary": {
+    "editor_writes_asset": true,
+    "protocols_write_asset": false,
+    "note": "MCP/JSON-RPC 当前没有 prefab Apply 方法；只有编辑器入口经 apply_prefab_if_unchanged 单锁事务写回资产"
+  },
+  "round1_revision": 5,
+  "round2_revision": 8
+}

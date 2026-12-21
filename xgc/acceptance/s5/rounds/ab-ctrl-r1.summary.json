@@ -1,0 +1,223 @@
+{
+  "label": "ab-ctrl-r1",
+  "profile": "2gib",
+  "started_utc": null,
+  "elapsed_s": 9.256,
+  "exit_code": 0,
+  "stop_reason": "ok",
+  "session": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203711-4fa5cb5aa56f460488bcbcbdf2363830",
+  "run_dir": "\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203711-4fa5cb5aa56f460488bcbcbdf2363830\\2gib-28308-1797539833982834800",
+  "fixture": {
+    "fixture": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "resolved": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "is_dir": true,
+    "ready_text": "xgc-s5-rgba8-v1",
+    "file_count": 130,
+    "session_junction": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203711-4fa5cb5aa56f460488bcbcbdf2363830\\assets-2gib",
+    "session_junction_target": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\assets-2gib",
+    "session_junction_ready": "xgc-s5-rgba8-v1",
+    "note": "XGC_S5_SESSION 使 workspace_root()=会话目录；<session>/assets-2gib 为指向 tmp/xgc-s5/assets-2gib 的 junction（不复制数据）"
+  },
+  "git": {
+    "head": "a6f4b247ab08c976ab142f7dc1fd6899e90baea5",
+    "status_short": "M xgc/CUTOVER.md\n M xgc/acceptance/README.md\n M xgc/crates/xgc-editor/src/app.rs\n M xgc/crates/xgc-editor/src/app/toolbar/tests.rs\n M xgc/crates/xgc-render/src/assets.rs\n M xgc/crates/xgc-render/src/prefetch.rs\n M xgc/crates/xgc-render/src/renderer.rs\n M xgc/crates/xgc-render/src/texture_data.rs\n M xgc/crates/xgc-sim/src/scenario.rs\n M xgc/crates/xgc-sim/tests/steady_state.rs\n M xgc/crates/xgc-world/src/prefab_ops/apply.rs\n M xgc/crates/xgc-world/tests/prefab.rs\n M xgc/crates/xgc-world/tests/project_components.rs\n?? xgc/acceptance/m3-mouse/\n?? xgc/crates/xgc-editor/src/app/gizmo_tests.rs\n?? xgc/crates/xgc-editor/tests/structural_apply.rs"
+  },
+  "observed_peak_working_set_bytes": 788336640,
+  "observed_peak_working_set_gib": 0.7342,
+  "test_printed_peak_working_set_bytes": 788336640,
+  "test_printed_peak_working_set_gib": 0.7342,
+  "observed_max_private_bytes": 1359880192,
+  "monitor_samples": 30,
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6222.202 journal_ms=10.380 peak_process_ram_bytes=Some(788336640) max_resident_models=31 max_gpu_meshes=31 frames_tsv=\\\\?\\E:\\GitHubClone\\XGameEngine\\tmp\\xgc-s5\\session-20261217-203711-4fa5cb5aa56f460488bcbcbdf2363830\\2gib-28308-1797539833982834800\\frames.tsv",
+  "analysis": {
+    "steps": 3600,
+    "phases": {
+      "outside": 770,
+      "first_use": 128,
+      "resident": 2575,
+      "revisit": 127
+    },
+    "frames_above_4ms": 13,
+    "above_4ms_steps": [
+      {
+        "step": 0,
+        "zone": null,
+        "phase": "outside",
+        "step_to_submit_ns": 27900700,
+        "render_to_submit_ns": 26311400
+      },
+      {
+        "step": 2,
+        "zone": null,
+        "phase": "outside",
+        "step_to_submit_ns": 4917800,
+        "render_to_submit_ns": 4856100
+      },
+      {
+        "step": 8,
+        "zone": 0,
+        "phase": "first_use",
+        "step_to_submit_ns": 10441100,
+        "render_to_submit_ns": 10372200
+      },
+      {
+        "step": 444,
+        "zone": 31,
+        "phase": "resident",
+        "step_to_submit_ns": 4329800,
+        "render_to_submit_ns": 4198200
+      },
+      {
+        "step": 472,
+        "zone": 33,
+        "phase": "resident",
+        "step_to_submit_ns": 5537900,
+        "render_to_submit_ns": 5437600
+      },
+      {
+        "step": 617,
+        "zone": 43,
+        "phase": "resident",
+        "step_to_submit_ns": 4054800,
+        "render_to_submit_ns": 3978900
+      },
+      {
+        "step": 1508,
+        "zone": 107,
+        "phase": "resident",
+        "step_to_submit_ns": 4377300,
+        "render_to_submit_ns": 4329300
+      },
+      {
+        "step": 1680,
+        "zone": 119,
+        "phase": "resident",
+        "step_to_submit_ns": 4155300,
+        "render_to_submit_ns": 3993600
+      },
+      {
+        "step": 2311,
+        "zone": 90,
+        "phase": "resident",
+        "step_to_submit_ns": 4523700,
+        "render_to_submit_ns": 4470400
+      },
+      {
+        "step": 2577,
+        "zone": 71,
+        "phase": "resident",
+        "step_to_submit_ns": 4231200,
+        "render_to_submit_ns": 4168300
+      },
+      {
+        "step": 2606,
+        "zone": 69,
+        "phase": "resident",
+        "step_to_submit_ns": 4260700,
+        "render_to_submit_ns": 4179800
+      },
+      {
+        "step": 3054,
+        "zone": 37,
+        "phase": "resident",
+        "step_to_submit_ns": 4055700,
+        "render_to_submit_ns": 4006600
+      },
+      {
+        "step": 3375,
+        "zone": 14,
+        "phase": "resident",
+        "step_to_submit_ns": 4352500,
+        "render_to_submit_ns": 4303100
+      }
+    ],
+    "first_use_step0_scan": [
+      8,
+      22,
+      36,
+      50
+    ],
+    "step_to_submit": {
+      "count": 3600,
+      "p50_ms": 0.2516,
+      "p95_ms": 2.2373,
+      "p99_ms": 3.5745,
+      "max_ms": 27.9007
+    },
+    "first_use_step_to_submit": {
+      "count": 128,
+      "p50_ms": 0.2831,
+      "p95_ms": 2.2563,
+      "p99_ms": 3.0976,
+      "max_ms": 10.4411
+    },
+    "resident_step_to_submit": {
+      "count": 2575,
+      "p50_ms": 0.2578,
+      "p95_ms": 2.462,
+      "p99_ms": 3.6545,
+      "max_ms": 5.5379
+    },
+    "revisit_step_to_submit": {
+      "count": 127,
+      "p50_ms": 0.2726,
+      "p95_ms": 0.7893,
+      "p99_ms": 2.651,
+      "max_ms": 3.3796
+    },
+    "outside_step_to_submit": {
+      "count": 770,
+      "p50_ms": 0.2283,
+      "p95_ms": 0.4996,
+      "p99_ms": 2.5914,
+      "max_ms": 27.9007
+    },
+    "render_to_submit_all": {
+      "count": 3600,
+      "p50_ms": 0.1968,
+      "p95_ms": 2.189,
+      "p99_ms": 3.4765,
+      "max_ms": 26.3114
+    },
+    "submit_to_readback_all": {
+      "count": 3600,
+      "p50_ms": 0.8394,
+      "p95_ms": 4.8871,
+      "p99_ms": 6.7377,
+      "max_ms": 59.6003
+    },
+    "allocation_calls": 586217,
+    "allocation_bytes": 264906162,
+    "allocation_by_phase": {
+      "outside": {
+        "calls": 98595,
+        "bytes": 52923977
+      },
+      "first_use": {
+        "calls": 26423,
+        "bytes": 11043295
+      },
+      "resident": {
+        "calls": 439595,
+        "bytes": 191470133
+      },
+      "revisit": {
+        "calls": 21604,
+        "bytes": 9468757
+      }
+    },
+    "distinct_center_colors": 128
+  },
+  "analysis_error": null,
+  "sha256": {
+    "exe": "b0452222c523610bf9d60942f15ec115d4932320f488a8e271e631ae2d003742",
+    "frames": "5b2f75e6545d0b40a58829ddbe1b6455598854ecd227702b15e6c0398e53e234",
+    "2gib.log": "678f2f6adccf3120bdb7139b9253e8325f03224587d5d2efedfabaf3916a987b",
+    "events.jsonl": "aa2776401833c972de4caf686b6c5ad1711163c64a971e0192aec92447cdae1c",
+    "process.jsonl": "e71436cd7bef252d707438c99645be37c094b8cd1d8aacc6c73a42dc01b8553b",
+    "session\\2gib.log": "678f2f6adccf3120bdb7139b9253e8325f03224587d5d2efedfabaf3916a987b",
+    "session\\2gib-28308-1797539833982834800\\frames.tsv": "5b2f75e6545d0b40a58829ddbe1b6455598854ecd227702b15e6c0398e53e234"
+  },
+  "evidence_dir": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m5-s5\\results\\ab-ctrl-r1",
+  "reproduce": "XGC_S5_PROFILE=2gib XGC_S5_SESSION=<session-name> <exe> streaming --exact --ignored --nocapture --test-threads=1"
+}

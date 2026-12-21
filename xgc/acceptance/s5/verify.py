@@ -1,0 +1,110 @@
+"""用原始 S5 帧表复核随仓库提交的摘要与逐帧语义。"""
+
+import argparse
+import csv
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+
+
+def verify(summary_path, results):
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    label = summary["label"]
+    if results is None:
+        raw = gzip.decompress(summary_path.with_name(f"{label}.frames.tsv.gz").read_bytes())
+    else:
+        path, = (results / label).rglob("frames.tsv")
+        raw = path.read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == summary["sha256"]["frames"]
+    assert summary["exit_code"] == 0
+    assert summary["profile"] == "2gib" and summary["analysis_error"] is None
+    rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8")), delimiter="\t"))
+    assert len(rows) == 3600
+
+    seen = set()
+    colors = {}
+    previous = None
+    semantic = []
+    for step, row in enumerate(rows):
+        assert int(row["step"]) == step
+        zone = int(row["zone"]) if row["zone"] else None
+        if zone is None:
+            phase = "outside"
+        elif zone not in seen:
+            assert zone == len(seen)
+            seen.add(zone)
+            phase = "first_use"
+        elif zone == previous:
+            phase = "resident"
+        else:
+            phase = "revisit"
+        previous = zone
+        assert row["phase"] == phase
+        assert int(row["cached_models"]) == len(seen)
+        assert int(row["draws"]) == int(row["draw_calls"]) == int(zone is not None)
+        assert int(row["logical_passes"]) > 0
+        render = int(row["render_to_submit_ns"])
+        submit = int(row["step_to_submit_ns"])
+        wait = int(row["submit_to_readback_ns"])
+        assert 0 <= render <= submit and 0 <= wait
+        assert int(row["step_to_readback_ns"]) == submit + wait
+        if zone is not None and float(row["camera_x"]) == zone * 16:
+            pixel = row["probe_rgba8"]
+            assert pixel != "000000ff" and colors.setdefault(zone, pixel) == pixel
+        semantic.append((zone, phase, row["draws"], row["camera_x"], row["probe_rgba8"]))
+
+    assert len(seen) == len(colors) == len(set(colors.values())) == 128
+    assert previous == 0
+    assert sum(int(row["draw_calls"]) for row in rows) == 2830
+    final = summary["final_line"]
+    assert "final_hash=10a0d1abf5619588" in final
+    assert "final_rgba8_hash=b4f069535f7d1645" in final
+
+    durations = sorted(int(row["step_to_submit_ns"]) for row in rows)
+    p99 = durations[(len(rows) * 99 + 99) // 100 - 1] / 1_000_000
+    slow = sum(ns > 4_000_000 for ns in durations)
+    peak = max(summary["observed_peak_working_set_bytes"], summary["test_printed_peak_working_set_bytes"])
+    assert abs(p99 - summary["analysis"]["step_to_submit"]["p99_ms"]) < 0.0001
+    assert slow == summary["analysis"]["frames_above_4ms"]
+    assert sum(int(row["allocation_calls"]) for row in rows) == summary["analysis"]["allocation_calls"]
+    assert sum(int(row["allocation_bytes"]) for row in rows) == summary["analysis"]["allocation_bytes"]
+    within_budget = p99 <= 4 and slow <= 36 and peak < 2_000_000_000
+    if not label.startswith("old-"):
+        for key in ("max_resident_models", "max_gpu_meshes"):
+            match = re.search(rf"\b{key}=(\d+)", final)
+            assert match is not None and 0 < int(match.group(1)) <= 32
+    print(f"{label}: raw_sha256={summary['sha256']['frames']} p99={p99:.4f} ms "
+          f"above4ms={slow} peak={peak} B; 3600 steps / 2830 draws / 128 colors; "
+          f"budget={'PASS' if within_budget else 'FAIL'}")
+    return semantic, within_budget, summary["sha256"]["exe"]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("results", type=Path, nargs="?", help="可选的本机原始帧表目录")
+    parser.add_argument("--summaries", type=Path, default=Path(__file__).resolve().parent / "rounds")
+    args = parser.parse_args()
+    summaries = sorted(args.summaries.glob("*.summary.json"))
+    reference = None
+    new_exes = set()
+    old_exes = set()
+    new_rounds = 0
+    new_passed = 0
+    for summary in summaries:
+        semantic, within_budget, exe_hash = verify(summary, args.results)
+        if reference is None:
+            reference = semantic
+        assert semantic == reference, summary.name
+        if summary.name.startswith("old-"):
+            old_exes.add(exe_hash)
+        else:
+            new_exes.add(exe_hash)
+            new_rounds += 1
+            new_passed += within_budget
+    assert new_rounds >= 5 and len(new_exes) == len(old_exes) == 1
+    print(f"PASS: {len(summaries)}/{len(summaries)} frame summaries, probes and replay hashes")
+    print(f"{new_passed}/{new_rounds} new rounds within latency and memory budgets")
+    raise SystemExit(0 if new_passed == new_rounds else 1)

@@ -16,7 +16,7 @@ use super::instanced::InstancedRequest;
 use super::pipeline::{RenderCache, TrianglePipeline};
 use super::prefetch::{
     model_distances, nearest_unloaded_model, ModelPrefetch, PrefetchGpu, PrefetchOutcome,
-    PREFETCH_RADIUS, PREFETCH_WORKERS,
+    PREFETCH_DEPTH, PREFETCH_RADIUS,
 };
 use super::texture::TexturePipeline;
 use xgc_world::{LodGroup, MeshRenderer, UiLayoutTree, World};
@@ -327,7 +327,7 @@ impl Renderer {
         if self.prefetch_scan == Some(self.prefetch_key(world, eye)) {
             return;
         }
-        while self.model_prefetch.inflight_len() < PREFETCH_WORKERS {
+        while self.model_prefetch.inflight_len() < PREFETCH_DEPTH {
             let Some(textures) = self.textures.as_ref() else {
                 return;
             };

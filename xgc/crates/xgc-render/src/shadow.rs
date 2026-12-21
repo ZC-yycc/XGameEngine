@@ -63,7 +63,7 @@ pub(crate) struct ShadowTarget {
     static_batches: Vec<Range<u32>>,
     /// 阴影实例缓冲与绑定组跨帧复用（容量够就只 `write_buffer`）：50k 投射体每帧
     /// 3.2MB 新建 buffer/bind 是纯开销；字节打包暂存一并复用。
-    instance_buffer: Option<(wgpu::Buffer, wgpu::BindGroup, u64)>,
+    instance_buffer: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     instance_bytes: Vec<u8>,
 }
 
@@ -301,16 +301,17 @@ impl ShadowTarget {
             let reusable = self
                 .instance_buffer
                 .as_ref()
-                .is_some_and(|(_, _, capacity)| *capacity >= need);
+                .is_some_and(|(buffer, _)| buffer.size() >= need);
             if reusable {
-                let (buffer, _, _) = self.instance_buffer.as_ref().unwrap();
+                let (buffer, _) = self.instance_buffer.as_ref().unwrap();
                 context
                     .queue()
                     .write_buffer(buffer, 0, &self.instance_bytes);
             } else {
+                // 扩容余量必须实际分配；复用只比较真实 buffer.size()，避免记账容量大于缓冲。
                 let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
                     label: Some("xgc-shadow-instances"),
-                    size: need,
+                    size: need.next_power_of_two().max(64),
                     usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 });
@@ -327,7 +328,7 @@ impl ShadowTarget {
                             resource: buffer.as_entire_binding(),
                         }],
                     });
-                self.instance_buffer = Some((buffer, bind, need.next_power_of_two().max(64)));
+                self.instance_buffer = Some((buffer, bind));
             }
         }
         let instance_bind = &self.instance_buffer.as_ref().unwrap().1;

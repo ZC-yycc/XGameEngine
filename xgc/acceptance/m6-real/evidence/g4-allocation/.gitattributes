@@ -1,0 +1,3 @@
+# 保留红绿日志和验收说明原件，以便跨平台核对 hashes.txt。
+** -text
+hashes.txt text eol=lf

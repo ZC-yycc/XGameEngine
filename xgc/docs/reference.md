@@ -89,7 +89,7 @@
 
 - **截至 2026-12-17 收尾为 24 项，含本次新增的 `edit_plan_prefab_revert`；00:00 重建 debug 后实测 `tools/list` = 24，已确认在列。以 `xgc mcp` 的 `tools/list` 实测为准。**
 - 本轮 23:38 用 `xgc/target/debug/xgc.exe mcp --project tmp/xgc-m6-docs/xgame` 实测为 **23 项**（当时 M3 的 `edit.plan_prefab_revert` 尚未落地；`edit_plan_prefab_field_revert` 已在）；00:00 M3 落地后重建 `xgc-cli` 重测为 **24 项**（新增 `edit_plan_prefab_revert`；原始回执存 `tmp/xgc-m6-docs/mcp-tools-final.jsonl`，不入库）。`CUTOVER.md` 里的“22 项工具目录”是更早的快照，已过时。
-- 若 M3 之后再加 transform 计划，可能到 25，**未定**；任何固定数字都应注明日期并用 `tools/list` 重测。
+- M3 的变换意图已通过现有 `edit.plan` 接入，工具清单没有新增独立变换方法。任何固定数字都应注明日期并用 `tools/list` 重测。
 
 重测命令（任选其一，一行一个 JSON）：
 
@@ -143,7 +143,7 @@ for line in p.stdout.splitlines():
 | `world.snapshot` | `world_snapshot` | 取 WorldData 快照（不改变磁盘登记） |
 | `world.restore` | `world_restore` | 恢复快照；恢复后会解绑磁盘登记场景，避免来源不明的快照写回项目 |
 | `world.explain` | `world_explain` | 解释实体/组件当前值或某字段的状态（参数见 `methods.rs`/`schemas.rs`） |
-| `edit.plan` | `edit_plan` | 把命令（SetField/AddComponent/RemoveComponent/Spawn/Despawn/Replace）推演成计划，不落盘 |
+| `edit.plan` | `edit_plan` | 把命令（SetField/AddComponent/RemoveComponent/Spawn/Despawn/Replace）推演成计划。单实体变换使用 `commands: []` 和 `transform` 对象，与 Gizmo / Inspector 共用计划，自动重算父链与子树全局变换。计划阶段不落盘 |
 | `edit.plan_prefab_instantiate` | `edit_plan_prefab_instantiate` | 预制体实例化计划（GUID/项目路径、位置、父节点、`field_overrides`） |
 | `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 字段级还原计划：`entity` + `component` + `field`（如 `events[0].time`），按来源 ID 读资产值预览 `SetField`，再交 `edit.apply` 提交；值一致时空计划不记撤销；来源不明/只读字段/引用无法对位时拒绝 |
 | `edit.plan_prefab_revert` | `edit_plan_prefab_revert` | **M3 新增（2026-12-17 收尾，00:00 实测在列）**：整树 Revert 计划；参数 `{entity}`（实例内任意持久实体 ID，必填），按来源还原整棵实例，预览后经 `edit.apply` 提交。回归见 `crates/xgc-agent/tests/project_authoring/prefab_revert.rs` 与 `tests/mcp.rs`；2026-12-18 收口：编辑器 / MCP / JSON-RPC 三入口字节一致、旧实现先红、世界变换与外部父节点保留，**整树 Revert 已达标**，证据 `tmp/xgc-m3-gaps/REPORT.md` 与 CUTOVER 复验纪要 |
@@ -265,7 +265,7 @@ for line in p.stdout.splitlines():
 | 测试门禁 | 本地：`RUST_TEST_THREADS=1 cargo test --manifest-path xgc/Cargo.toml --workspace --locked --offline -j 1`；CI：`.github/workflows/xgc.yml` | CI（`windows-latest`、Rust 1.95.0）跑 `fmt --check`、严格 Clippy、`xtask check`、CLI 冒烟（`check`/`run 60`/`plan`）、CPU crate 测试子集、`xgc-audio --lib`、`xgc-render` 的 CPU-only 目标；不跑 GPU 截图、性能基准、MCP 全量等（以 CI 文件为准）。**测试数随切片增长且 README/STATUS/CUTOVER 各记各的**：README“626 passed / 1 ignored”已过期；CUTOVER 最近记录为 2026-12-18 第二轮 234 个测试目标 / 1,202 通过 / 0 失败 / 39 默认忽略（`full-tests-r3.log`；此前 228/1,155/30 为 morph 切片）；以最新实跑日志为准，不把任何数字当常量。 |
 | 性能门禁 | `xgc-sim/tests/steady_state.rs`（默认不 ignore 的分配预算）、release 吞吐用例（默认 ignore）；`CUTOVER.md` S1–S6 分档记录 | M0 基础计量（字段读、层级、schema）已过；**分档预算仍有未达项**：S1（50k 实体）/ S2（中场景）/ S4（脚本 0.5 ms）/ S5（流式内存 2.47 GB 上限 2 GB）等记录在 CUTOVER 的 S1–S6；未能下“全档 60 FPS/预算内”的结论。`xgc bench` 与 release 吞吐用例只作测量，不是 CI 门禁。 |
 | 视觉/割接门禁 | `xgc gate`、`xgc parity`、`xgc run-cooked` 完整性校验、m2-course `verify.ps1` | 参考集在 `xgc/acceptance/`（trace + 4 帧 + 三关 golden）；CUTOVER 门槛矩阵 10 行已记通过（证据以 2026-12-03 联合复验为主，后续轮次补充）；跨 GPU/驱动/字体必须同机重生成参考图并写 `env.json`。 |
-| 冻结 / 发布 / 回滚 | 无独立 CLI | 发布 = `cook` + `pack`（+ `run-cooked`/播放器）；写入层回滚 = 项目事务回滚、`pack` 旧输出保留；**发布级冻结/回滚演练已在 LanternHarbor 上完成**（13 步 / 16 断言：冻结 → v2 → 回滚 → 重放 → 中断恢复 → 篡改拒载 → `check` 退出 2；`xgc/acceptance/m6-real/`），仍缺插件授权包与“新旧包实际并存替换”演练；G1 cooked 音频闭包、G2 编辑器截图、G3 严格 parity 未达。步骤见 [migration-guide.md](migration-guide.md) §8。 |
+| 冻结 / 发布 / 回滚 | 无独立 CLI | 发布 = `cook` + `pack`（+ `run-cooked`/播放器）；写入层回滚 = 项目事务回滚、`pack` 旧输出保留；**发布级冻结/回滚演练已在 LanternHarbor 上完成**（13 步 / 16 断言：冻结 → v2 → 回滚 → 重放 → 中断恢复 → 篡改拒载 → `check` 退出 2；`xgc/acceptance/m6-real/`），跨机回滚与插件授权包的端到端演练仍开放；G1 cooked 音频闭包与 G2 编辑器实窗证据已有复验。剩余门槛见 [CUTOVER.md](../CUTOVER.md)。步骤见 [migration-guide.md](migration-guide.md) §8。 |
 
 ---
 
@@ -299,14 +299,14 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 | 位置 | 旧 / 不一致写法 | 本轮实测 / 现状 |
 |---|---|---|
 | `xgc/README.md` “当前阶段” | 626 passed / 1 ignored、30 类型 / 38,848 字节、15 系统 | 测试数已远高于 626 且各轮不同；schema 31 类型 / 81,618 字节；`plan` 15 系统/11 批。README 的 15 系统与当前一致，但其余数字是历史切片。**README 未写“默认资产”决策**（见 user-guide §10 的说明）。 |
-| `xgc/CUTOVER.md` 标题/结论/末尾 | “未完成”“完整割接尚未达成”；旧 :508 “独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收” | 顶部“未完成”结论**保留**（S1/S2/S4/S5 性能、M3 结构 Apply/视口等价、M6 G1–G3 未达）；末尾已补“2026-12-18 M1–M6 复验纪要”，LanternHarbor 真实项目与冻结/发布/回滚演练已收口；旧“待验收”句由新纪要取代。 |
-| `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 22 项工具目录；16 系统 / 12 批；schema 81,617 字节；整树 Revert/结构 Apply/视口变换无头等价“待验收”；变体 Apply/结构覆盖/嵌套实例“待验收” | 历史段保留原文；复验纪要记录：工具 24（含 `edit_plan_prefab_revert`）；`plan` 15 系统/11 批；schema 31 类型/81,617 字节（含换行 81,618）；整树 Revert 三入口已达标；结构 Apply、视口变换、变体 Apply/结构覆盖/嵌套实例仍待验收。 |
+| `xgc/CUTOVER.md` 标题/结论/末尾 | “未完成”“完整割接尚未达成”；旧 :508 “独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收” | 顶部“未完成”结论**保留**（开放项以 CUTOVER 文末最新复验为准）；末尾已补“2026-12-18 M1–M6 复验纪要”，LanternHarbor 真实项目与冻结/发布/回滚演练已收口；旧“待验收”句由新纪要取代。 |
+| `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 22 项工具目录；16 系统 / 12 批；schema 81,617 字节；整树 Revert/结构 Apply/视口变换无头等价“待验收”；变体 Apply/结构覆盖/嵌套实例“待验收” | 历史段保留原文；复验纪要记录：工具 24（含 `edit_plan_prefab_revert`）；`plan` 15 系统/11 批；schema 31 类型/81,617 字节（含换行 81,618）；整树 Revert 与视口变换计划三入口已达标，普通结构性 Apply 编辑器入口已补测；资产 Apply 的协议提交、变体 Apply/结构覆盖/嵌套实例继续开放。 |
 | `xgc/CUTOVER.md` 测试/反兼容记录 | 948 / 1,090 / 1,132 / 1,148 / 1,155 / 1,182 / 1,202 等通过数；反兼容 471 命中 | 各轮记录都保留；最新实跑为准（2026-12-18 第二轮 234 目标 / 1,202 通过 / 39 忽略）。反兼容 471 在基线内（本轮收尾复跑确认）。 |
 | `xgc/STATUS.md` | 历史流水（轮次、626 passed / 1 ignored、30 类 38,848 字节等） | 仅作历史；不能作为现状引用。 |
 | `xgc --help` 顶层 usage | 21 个命令；缺 `migrate` 新参数、`mcp`、`cook`、`pack`、`run-cooked`、`verify-migration` 等 | 实际 35 个；以 `main.rs` 与 §2.2 为准。 |
 | 根 `Docs/README.md`、根 `README.md` | 原无 XGC 文档入口 | **已补**：`Docs/README.md` 增加 XGC 文档索引；根 `README.md` 增加 XGC 入口与“现状以 CUTOVER/STATUS/docs 为准”提示；`xgc/README.md` 顶部加口径指向；本轮 `check-docs.ps1 -Enforce` 0 错误 / 0 警告。 |
 | `xgc/acceptance/` | README 提到 `env.json` / `showcase.json`；本轮目录未见这两个文件 | 需本机按 README 脚本重生成后发布；`m1/`、`m6-real/`、`real-project/` 为 2026-12-17/18 收口的已提交验收证据，与旧参考集并存，不是原始同机参考集的一部分。 |
 
-**能力/验收限制**：分档性能预算有未达项（S1 50k 60 fps/6.7 ms 未达、S2 27.8 ms vs 6.7 ms、S4 70.1 ms vs 6.7 ms、S5 p99 4.72/4.03 ms vs 4 ms；S5 内存 ≤2 GiB 已达标）；2D/网络/地形等旧端“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件要重写；预制体结构 Apply、视口变换无头等价、变体 Apply/结构覆盖/嵌套实例仍待验收（整树 Revert 已达标）；冻结/发布/回滚包级演练已通过，插件包与新旧包实际替换并存未演练；G1 cooked 音频闭包、G2 编辑器无头/截图、G3 严格 parity 内部线未达；MCP 工具数 24（含 `edit_plan_prefab_revert`；若再加 transform 计划可能 25，未定）；`sim.run` 原生预览需要启动时授权、参数越界即拒绝；`xgc play` 是音频；`cook` 不是单参数；`export`/`import` 只服务内置演示世界；`xgc/docs` 不在文档门禁扫描内；本手册未逐字段抄录全部 MCP schema 与 182 个脚本 API（见 §3/§4.5 的源码指针，核对时以源码和实测为准）。
+**能力/验收限制**：分档性能预算与割接开放项统一见 [CUTOVER.md](../CUTOVER.md) 文末最新复验；2D/网络/地形等旧端“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件要重写；普通项目预制体的组件结构 Apply 和视口变换计划已接入；资产 Apply 的协议提交、变体 Apply/结构覆盖/嵌套实例仍开放；冻结/发布/回滚包级演练已通过，插件包与新旧包实际替换并存未演练；G1 cooked 音频闭包、G2 编辑器实窗与 G3 同取景严格 parity 已有复验证据；MCP 工具数 24（含 `edit_plan_prefab_revert`，变换复用 `edit_plan`）；`sim.run` 原生预览需要启动时授权、参数越界即拒绝；`xgc play` 是音频；`cook` 不是单参数；`export`/`import` 只服务内置演示世界；`xgc/docs` 不在文档门禁扫描内；本手册未逐字段抄录全部 MCP schema 与 182 个脚本 API（见 §3/§4.5 的源码指针，核对时以源码和实测为准）。
 
 **覆盖度声明**：本手册核对了 CLI 主入口/usage、`plan`/`schema`/`check`/`migrate`/`verify-migration`/`script-check`/MCP 的实测结果，以及格式常量、只读边界、Lua 审计与门禁口径；`cook`/`pack`/`run-cooked`/`gate`/`render-frame`/`run-world`/`trace` 等执行路径的**最终树**结果以 CUTOVER 复验纪要与 m6-real 回执为准（本轮复跑 `m6-real/repro.sh` 含 check/migrate 回执/打包/回放/回滚演练，exit 0）。

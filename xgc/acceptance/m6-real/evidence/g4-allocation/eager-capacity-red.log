@@ -1,0 +1,18 @@
+
+running 1 test
+
+thread 'steady_state_allocations_are_exactly_rapier_residual' (17684) panicked at crates\xgc-sim\tests\steady_state.rs:162:5:
+assertion `left == right` failed: 不记录 trace 的宿主不应分配回放缓冲
+  left: 1024
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test steady_state_allocations_are_exactly_rapier_residual ... FAILED
+
+failures:
+
+failures:
+    steady_state_allocations_are_exactly_rapier_residual
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.37s
+
+exit=101

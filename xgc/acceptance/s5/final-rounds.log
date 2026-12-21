@@ -1,0 +1,34 @@
+2026-12-21T11:23:04.1669196+08:00 final S5 measurement, 5 AB/BA pairs
+NVIDIA GeForce RTX 2060, 610.88, 6144 MiB, 698 MiB, 30 %
+Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz
+电源方案 GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (平衡)
+
+Path : E:\GitHubClone\XGameEngine\tmp\xgc-m5-s5\bin\streaming-m5-v2fix-w1-r1.exe
+Hash : 4A9A30B92F1738A8D7A0F689099DC578BB06D325014C3681F750313C7DCA476A
+
+Path : E:\GitHubClone\XGameEngine\tmp\xgc-m5-s5\bin\streaming-m5-final-20261221.exe
+Hash : DEEF196204D13E6C820A26A97C34DE098D257DB699DDDDF8CB8C44609518B981
+
+
+warmed_bytes=2148041728 elapsed=20.352s
+2026-12-21T11:23:25.7864908+08:00 start old-depth1-r1
+old-depth1-r1 exit=0 p99_ms=5.2985 above4ms=145 peak_bytes=804274176
+2026-12-21T11:23:36.3921397+08:00 start new-depth2-r1
+new-depth2-r1 exit=0 p99_ms=2.7651 above4ms=6 peak_bytes=844824576
+2026-12-21T11:23:46.5820008+08:00 start new-depth2-r2
+new-depth2-r2 exit=0 p99_ms=2.9051 above4ms=5 peak_bytes=789565440
+2026-12-21T11:23:56.4522416+08:00 start old-depth1-r2
+old-depth1-r2 exit=0 p99_ms=5.0799 above4ms=138 peak_bytes=803856384
+2026-12-21T11:24:06.8126379+08:00 start old-depth1-r3
+old-depth1-r3 exit=0 p99_ms=5.2599 above4ms=150 peak_bytes=803528704
+2026-12-21T11:24:17.2260890+08:00 start new-depth2-r3
+new-depth2-r3 exit=0 p99_ms=2.7261 above4ms=5 peak_bytes=787464192
+2026-12-21T11:24:27.0902359+08:00 start new-depth2-r4
+new-depth2-r4 exit=0 p99_ms=2.6114 above4ms=6 peak_bytes=789991424
+2026-12-21T11:24:36.7301038+08:00 start old-depth1-r4
+old-depth1-r4 exit=0 p99_ms=5.0295 above4ms=116 peak_bytes=804311040
+2026-12-21T11:24:47.1632805+08:00 start old-depth1-r5
+old-depth1-r5 exit=0 p99_ms=5.2005 above4ms=134 peak_bytes=804270080
+2026-12-21T11:24:57.5915409+08:00 start new-depth2-r5
+new-depth2-r5 exit=0 p99_ms=2.9371 above4ms=5 peak_bytes=804347904
+2026-12-21T11:25:07.4759182+08:00 all 10 rounds completed

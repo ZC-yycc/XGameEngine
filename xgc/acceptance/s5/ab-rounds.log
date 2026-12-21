@@ -1,0 +1,149 @@
+== [04:37:10] HEAD=a6f4b24 status:
+ M xgc/CUTOVER.md
+ M xgc/acceptance/README.md
+ M xgc/crates/xgc-editor/src/app.rs
+ M xgc/crates/xgc-editor/src/app/toolbar/tests.rs
+ M xgc/crates/xgc-render/src/assets.rs
+ M xgc/crates/xgc-render/src/prefetch.rs
+ M xgc/crates/xgc-render/src/renderer.rs
+ M xgc/crates/xgc-render/src/texture_data.rs
+ M xgc/crates/xgc-sim/src/scenario.rs
+ M xgc/crates/xgc-sim/tests/steady_state.rs
+ M xgc/crates/xgc-world/src/prefab_ops/apply.rs
+ M xgc/crates/xgc-world/tests/prefab.rs
+ M xgc/crates/xgc-world/tests/project_components.rs
+?? xgc/acceptance/m3-mouse/
+?? xgc/crates/xgc-editor/src/app/gizmo_tests.rs
+?? xgc/crates/xgc-editor/tests/structural_apply.rs
+== exe sha256:
+b0452222c523610bf9d60942f15ec115d4932320f488a8e271e631ae2d003742  tmp/xgc-m5-s5/bin/streaming-m5-ab-r1.exe
+38bc98673933c6b6101a4ab56f73af83394d983adbec978e11d35fa1d9a401c6  tmp/xgc-m5-s5/bin/streaming-head-a49f5b85.exe
+== warming page cache (read 130 GLB files) ...
+warmed bytes=2148041728 in 1.31s
+== [04:37:11] round start ab-ctrl-r1 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 37 %, 1887 MiB, 47
+procs: 
+gpu: 16 %, 1795 MiB, 50
+-- [done 12s] ab-ctrl-r1 exit=0 peak_ws=788336640 above4ms=13 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.252, 2.237, 3.575, 27.901]
+   first_use_step_to_submit p50/p95/p99/max [0.283, 2.256, 3.098, 10.441]
+   revisit_step_to_submit p50/p95/p99/max [0.273, 0.789, 2.651, 3.38]
+   outside_step_to_submit p50/p95/p99/max [0.228, 0.5, 2.591, 27.901]
+   resident_step_to_submit p50/p95/p99/max [0.258, 2.462, 3.655, 5.538]
+   alloc: 586217 264906162 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6222.202 journal_ms=10.380 peak_process_ram_bytes=Some(788336640) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 2, 'first_use': 1, 'resident': 10}
+== [04:37:23] round start ab-ctrl-r2 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 36 %, 1795 MiB, 50
+procs: 
+gpu: 21 %, 1802 MiB, 51
+-- [done 11s] ab-ctrl-r2 exit=0 peak_ws=804478976 above4ms=16 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.239, 2.059, 3.507, 25.538]
+   first_use_step_to_submit p50/p95/p99/max [0.264, 2.688, 3.723, 5.994]
+   revisit_step_to_submit p50/p95/p99/max [0.251, 2.181, 3.373, 21.497]
+   outside_step_to_submit p50/p95/p99/max [0.218, 0.402, 2.297, 25.538]
+   resident_step_to_submit p50/p95/p99/max [0.244, 2.211, 3.597, 4.694]
+   alloc: 586744 265147120 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6037.080 journal_ms=9.936 peak_process_ram_bytes=Some(804478976) max_resident_models=3
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 2, 'first_use': 1, 'resident': 12, 'revisit': 1}
+== [04:37:35] round start ab-ctrl-r3 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 21 %, 1802 MiB, 51
+procs: 
+gpu: 32 %, 1822 MiB, 52
+-- [done 11s] ab-ctrl-r3 exit=0 peak_ws=787984384 above4ms=8 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.238, 2.084, 3.282, 23.677]
+   first_use_step_to_submit p50/p95/p99/max [0.255, 0.974, 3.531, 6.294]
+   revisit_step_to_submit p50/p95/p99/max [0.249, 1.944, 3.819, 7.346]
+   outside_step_to_submit p50/p95/p99/max [0.218, 0.42, 2.468, 23.677]
+   resident_step_to_submit p50/p95/p99/max [0.242, 2.284, 3.376, 5.4]
+   alloc: 586737 265066130 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=5993.726 journal_ms=21.231 peak_process_ram_bytes=Some(787984384) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 2, 'first_use': 1, 'resident': 4, 'revisit': 1}
+== [04:37:46] round start ab-ctrl-r4 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 32 %, 1822 MiB, 52
+procs: 
+gpu: 32 %, 1829 MiB, 54
+-- [done 11s] ab-ctrl-r4 exit=0 peak_ws=804417536 above4ms=17 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.248, 2.158, 3.577, 30.096]
+   first_use_step_to_submit p50/p95/p99/max [0.266, 0.704, 2.914, 11.251]
+   revisit_step_to_submit p50/p95/p99/max [0.254, 1.914, 3.007, 30.096]
+   outside_step_to_submit p50/p95/p99/max [0.226, 0.501, 2.803, 24.179]
+   resident_step_to_submit p50/p95/p99/max [0.256, 2.461, 3.605, 5.661]
+   alloc: 586648 265108868 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6184.583 journal_ms=11.198 peak_process_ram_bytes=Some(804417536) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 3, 'first_use': 1, 'resident': 12, 'revisit': 1}
+== [04:37:58] round start ab-ctrl-r5 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 32 %, 1829 MiB, 54
+procs: 
+gpu: 33 %, 1819 MiB, 55
+-- [done 11s] ab-ctrl-r5 exit=0 peak_ws=804499456 above4ms=10 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.235, 2.06, 3.412, 24.829]
+   first_use_step_to_submit p50/p95/p99/max [0.252, 1.773, 2.596, 7.141]
+   revisit_step_to_submit p50/p95/p99/max [0.243, 0.685, 4.838, 24.829]
+   outside_step_to_submit p50/p95/p99/max [0.215, 0.423, 2.521, 23.27]
+   resident_step_to_submit p50/p95/p99/max [0.24, 2.312, 3.462, 5.33]
+   alloc: 586593 265124072 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=5993.996 journal_ms=10.051 peak_process_ram_bytes=Some(804499456) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 2, 'first_use': 1, 'resident': 5, 'revisit': 2}
+== [04:38:11] round start ab-ctrl-r6 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 33 %, 1819 MiB, 55
+procs: 
+gpu: 12 %, 1795 MiB, 56
+-- [done 11s] ab-ctrl-r6 exit=0 peak_ws=804274176 above4ms=13 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.238, 2.084, 3.411, 24.283]
+   first_use_step_to_submit p50/p95/p99/max [0.254, 1.006, 4.548, 7.764]
+   revisit_step_to_submit p50/p95/p99/max [0.25, 0.548, 4.644, 24.283]
+   outside_step_to_submit p50/p95/p99/max [0.219, 0.474, 2.394, 21.39]
+   resident_step_to_submit p50/p95/p99/max [0.243, 2.386, 3.476, 4.653]
+   alloc: 587298 265205910 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6027.772 journal_ms=10.004 peak_process_ram_bytes=Some(804274176) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 3, 'first_use': 2, 'resident': 6, 'revisit': 2}
+== [04:38:22] round start ab-ctrl-r7 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 34 %, 1794 MiB, 56
+procs: 
+gpu: 23 %, 1801 MiB, 57
+-- [done 11s] ab-ctrl-r7 exit=0 peak_ws=788303872 above4ms=12 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.235, 2.032, 3.465, 26.074]
+   first_use_step_to_submit p50/p95/p99/max [0.264, 2.47, 4.291, 7.064]
+   revisit_step_to_submit p50/p95/p99/max [0.239, 1.98, 3.139, 6.928]
+   outside_step_to_submit p50/p95/p99/max [0.216, 0.455, 1.92, 26.074]
+   resident_step_to_submit p50/p95/p99/max [0.24, 2.244, 3.548, 5.379]
+   alloc: 587742 265123072 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=6023.898 journal_ms=10.309 peak_process_ram_bytes=Some(788303872) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 3, 'first_use': 2, 'resident': 6, 'revisit': 1}
+== [04:38:34] round start ab-ctrl-r8 (streaming-m5-ab-r1.exe)
+procs: 
+gpu: 23 %, 1801 MiB, 57
+procs: 
+gpu: 14 %, 1823 MiB, 57
+-- [done 11s] ab-ctrl-r8 exit=0 peak_ws=788717568 above4ms=7 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.236, 2.061, 3.3, 25.298]
+   first_use_step_to_submit p50/p95/p99/max [0.247, 0.661, 2.647, 11.052]
+   revisit_step_to_submit p50/p95/p99/max [0.241, 0.552, 3.124, 5.097]
+   outside_step_to_submit p50/p95/p99/max [0.215, 0.451, 1.864, 25.298]
+   resident_step_to_submit p50/p95/p99/max [0.243, 2.375, 3.395, 4.542]
+   alloc: 587167 265066468 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=5975.624 journal_ms=10.538 peak_process_ram_bytes=Some(788717568) max_resident_models=
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 1, 'first_use': 1, 'resident': 4, 'revisit': 1}
+== [04:38:46] round start old-a-ab-r1 (streaming-head-a49f5b85.exe)
+procs: 
+gpu: 35 %, 1823 MiB, 57
+procs: 
+gpu: 35 %, 1810 MiB, 56
+-- [done 13s] old-a-ab-r1 exit=0 peak_ws=2415104000 above4ms=130 phases={'outside': 770, 'first_use': 128, 'resident': 2575, 'revisit': 127}
+   step_to_submit p50/p95/p99/max [0.222, 0.625, 20.523, 23.069]
+   first_use_step_to_submit p50/p95/p99/max [19.991, 21.69, 22.554, 22.992]
+   revisit_step_to_submit p50/p95/p99/max [0.217, 0.376, 0.731, 0.822]
+   outside_step_to_submit p50/p95/p99/max [0.182, 0.3, 0.544, 23.069]
+   resident_step_to_submit p50/p95/p99/max [0.23, 0.438, 0.702, 2.856]
+   alloc: 654159 6667976892 final: S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=7753.524 journal_ms=9.905 peak_process_ram_bytes=Some(2415104000) frames_tsv=\\?\E:\Gi
+   verify_frames exit=1 tail=
+   slow_by_phase={'outside': 2, 'first_use': 128}
+== [04:38:59] ab rounds done

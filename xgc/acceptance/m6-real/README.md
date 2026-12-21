@@ -4,18 +4,19 @@
 > 独立项目本身见 [`../real-project/README.md`](../real-project/README.md)。
 > 对应共享任务：`task-5`（M6 主任务）与 `task-10`（M6 G1 音频闭包修复）；对应设计 [`§15.5 割接门禁`](../../../Docs/引擎框架设计.md) 与 [`§15.6 回滚`](../../../Docs/引擎框架设计.md)，以及 [`CUTOVER.md`](../../CUTOVER.md) 494–508（三个独立迁移样例，末尾声明「独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收」）与 653–708（三关回放 / 打包依赖 / 回滚机制）。
 > **2026-12-18 02:28–02:48（task-10）更新**：G1「`xgc pack` 不收录仅被脚本字符串引用的 WAV」已在 `xgc/crates/xgc-asset/src/cook.rs` 修复并完成红→绿与整包回放复验；本文件 §0/§1/§3/§5/§6/§7/§8/§9 已同步为修复后的数字。修复前证据保留在 `evidence/task10-g1/red-old/`、`evidence/cooked/`、`evidence/drill-pre-g1/`。
-> **G4 补测说明**：本文件 §1 的「零分配 / G4」行保留 task-5/task-10 视角；G4 的 `steady_state`/`hash_allocation` 零分配回归与三示例 CPU 重跑由 m6-docs 在 `tmp/xgc-m6-g4/REPORT.md` 完成，m2-course headless golden 重录由 lead 完成；汇总与残余见 [`CUTOVER.md`](../../CUTOVER.md) §10.4–§10.5。
+> **2026-12-18 G4 补测**：`steady_state`/`hash_allocation` 零分配回归与三示例 CPU 重跑记录在 `tmp/xgc-m6-g4/REPORT.md`，m2-course headless golden 已重录，详见 [`CUTOVER.md`](../../CUTOVER.md) §10.4–§10.5。
+> **2026-12-21 复验**：G3 严格同取景对照两帧均通过（内部 0.0009% / 0.0002%），并修复切关后的阴影实例缓冲越界，895 步轨迹逐字节不变；证据和复跑方法见 [G3](evidence/g3-strict-parity/README.md)。G4 固定仿真 Debug / Release 完成 trace 懒预留及 Rapier 残量归因（434 次 / 37,744 B，自有层在该夹具下为 0），完整整帧零分配仍开放，见 [G4](evidence/g4-allocation/README.md)。本文件 §0/§1 为当前结论，§2–§9 保留 2026-12-18 原始回执与旧取景口径结果。
 
 ## 0. 结论摘要
 
 - **独立真实项目 `LanternHarbor`**（灯港夜航）是为 M6 从零创作的 2 场景、43 实体的完整小游戏：旧 XGameEngine 格式源 → `migrate --dry-run` → `migrate` → `xgc check` **全退出 0**；不是从 XGame / 三个样例 / m2-course 复制（项目构成、玩法与生成器见 [`../real-project/README.md`](../real-project/README.md)）。
-- **可玩与可观察结果**：895 步输入（WASD + E）完成两场景，第 545 步启航切入灯塔，终态 19 实体 / 2 脚本 / 哈希 `ae1dbd92756eec12`；HUD 文案、Lua 路标、PCM 采样、世界轨迹均可核对。旧端同机对照两张 1280×720 图**过 `xgc gate` 口径**（总差异 0.28% / 0.41%，结构 0.0813% / 0.0353%）；`xgc parity` 严格内部线（≤0.01%）**未达**（0.0190% / 0.0128%），未调阈值，差异归因见 §4。
+- **可玩与可观察结果**：895 步输入（WASD + E）完成两场景，第 545 步启航切入灯塔，终态 19 实体 / 2 脚本 / 哈希 `ae1dbd92756eec12`；HUD 文案、Lua 路标、PCM 采样、世界轨迹均可核对。2026-12-18 游戏相机回放对照旧端截图过 `xgc gate`（总差异 0.28% / 0.41%，结构 0.0813% / 0.0353%），严格内部线超限（0.0190% / 0.0128%）。2026-12-21 共用旧端同口径截图路径后总差异为 0.1962% / 0.2875%，结构 0.0237% / 0.0056%，内部 0.0009% / 0.0002%，两帧**严格通过**；历史阈值保持不变。见 [G3 复验](evidence/g3-strict-parity/README.md)及 §4 原始对照。
 - **G1 音频闭包已修复（task-10）**：`cook`/`pack` 依赖闭包现在扫描运行时脚本字符串里的项目相对资产路径。`LanternHarbor` 的 `pack` 从 35 个内容文件（无 Audio）变为 **39 个**（包清单 40 文件，含 `bell.wav`/`tide.wav` 及 `.meta`）；**整包 CPU 回放与原生 CPU 回放 trace 逐字节全等**（895 行、SHA-256 `7e0f9409…`，含 PCM 列；非零区间 `[35,82] [153,200] [278,325] [615,658] [735,778] [875,895]`，`sum(pcm_nonzero)=201703`），cooked 日志 **0 条 `audio:` 失败**，世界哈希 `ae1dbd92756eec12` 与 PNG/HUD 不变。旧实现先红（`red-old/`：35 文件 / PCM 全零 / 2 条 audio 失败；3 个新测试失败）后绿（10/10 通过）；受影响 crate 聚焦 clippy（`-D warnings`）exit 0、`check-no-compat -Enforce` 无新增。
 - **冻结 / 发布 / 回滚 / 篡改拒绝演练全部通过**：13 步、16 条断言全过（`evidence/drill/drill-summary.json`，2026-12-18 02:47:41–02:47:47）：冻结 v1 包 `7fbb0473…`（40 文件，含 2 WAV）→ 发布 v2 `81c63dac…`（回放 `8e7aad9759e1b36a`）→ 回滚冻结包（回到 `7fbb0473…` / `ae1dbd92…`）→ 模拟中断后坏源打包失败并自动恢复上一版 → 篡改包内脚本/世界被播放器退出 1 拒绝 → 删模型后 `check` 退出 2。无原生插件，插件 SHA-256 授权**不适用**。
 - **已记录缺口（不伪造通过）**：
   - **G2 编辑器**：XGC 版 `xgc-editor` 仍没有 `--headless` / `--ui-shot` / 截图参数（**无头与编辑态截图仍缺**）；已补**实窗打开 + 渲染**证据：2026-12-18 02:24 用 debug `xgc-editor.exe` 打开 `LanternHarbor-xgc` 实窗（标题 `XGC Editor`，窗口 1296×759），编辑态显示 Scenes `harbor`/`lighthouse`、Hierarchy 21+ 实体、视口渲染 harbor、状态栏项目路径（`evidence/g2-editor-window/`；边界见 §3 A19）。
-  - **G3 严格 parity 内部线**未达（不抬线）；**G4 零分配 / XG-Bench** 未在本任务运行（由 m2 / m5 / 引擎回归负责）。
-  - **task-10 遗留（不阻塞 G1 结论）**：`xgc-player.exe` 未重建（被另一 agent 的 37255 步 probe 占用；本轮未改 player/读包路径，沿用 02:06 构建）；G1 修复后未重拍 GPU 截图 / 未重跑整包 GPU 回放（GPU 窗口已结束；音频闭包不影响渲染/HUD，原生 GPU trace 与修复后的原生/整包 CPU trace 同为 `7e0f9409…`，旧整包 GPU trace `f7228764…` 仅 PCM 列为 0）。
+  - **G4 完整整帧零分配 / XG-Bench** 仍开放：Debug、Release 固定仿真已验证自有层 0、Rapier 残量 434 次 / 37,744 B；综合性能门槛见 CUTOVER，[分配复测](evidence/g4-allocation/README.md)。
+  - **G1 修复后整包 GPU 回放** 原始验收未重跑（原生 GPU trace 与修复后的原生/整包 CPU trace 同为 `7e0f9409…`，旧整包 GPU trace `f7228764…` 仅 PCM 列为 0）。2026-12-21 已重建播放器并完成真实项目原生同取景 GPU 回放，完整 895 步 trace 不变，见 [G3 复验](evidence/g3-strict-parity/README.md)。
 - **复跑**：`bash xgc/acceptance/m6-real/repro.sh`（纯 CPU；task-10 后已实测 `TS=task10-g1b`，退出 0，含整包回放与 WAV 闭包断言）；此前基线为 `repro-20261218-001329`；`--with-gpu` 追加旧/新截图对照，见 §9。
 - **task-10 复跑（2026-12-18 02:47）**：`TS=task10-g1b bash xgc/acceptance/m6-real/repro.sh` 全步 exit 0（`tmp/xgc-m6-real/repro-task10-g1b/exit-codes.txt`：9 条命令 `exit=0` + 3 条断言 `OK`，SHA-256 `b767dc6b…`）；`lua-api: legacy=182 registered=182 missing=0 standard_only=0 extra=0`（M4 收口后）；`check: scenes=2 entities=43 prefabs=1 scripts=3 assets=18 problems=0`；`pack: 39 个文件（含 2 个 XGCB 世界）`；native 与 cooked 全 trace（含 PCM）逐字节相同；drill 13 步 / 16 断言全过。红/绿与 xgc-asset 测试见 §3 A21。首次取证（23:48/00:13）使用 21:30 构建（M4 前，`real-project/migration/` 原始回执为 `legacy=182 registered=180 missing=2`），该旧回执按原样保留。
 
@@ -24,13 +25,13 @@
 | # | §15.5 要求 | 本任务结论 | 证据 / 说明 |
 |---|---|---|---|
 | 1 | P0 能力全 ✅、P1 差距有明确排期 | **不适用 / 依赖全局** | 能力状态与排期由 `xgc/STATUS.md`、`Docs/差距分析.md` 与 CUTOVER 门槛矩阵负责；本任务未重新评估 P0/P1。 |
-| 2 | 3 个示例项目 + 1 个真实项目迁移后 `check` 0 问题、可玩、golden 通过 | **真实项目部分通过（有保留）**：`check` 0 问题 ✅、可玩 ✅、旧/新同机对照过 `gate` ✅、G1 后整包与原生回放一致 ✅；严格 parity 内部线未达（诊断）；3 个示例沿用 m6-samples / CUTOVER 494–508 证据，本任务**未重跑** | 迁移与 `check`：§3 A2–A5；可玩：§3 A9/A14/A15；对照：§4；示例见 `tmp/xgc-m6-samples-next/` 与 CUTOVER。golden 口径：旧端同机渲染对比 + `xgc gate`；`xgc parity` 默认硬线未过如实列 G3。 |
-| 3 | XG-Bench 中档预算全绿，且不劣于旧引擎同场景 | **不适用 / 未验证** | 由 m2（S1 静态城）与 m5（性能）负责；按 lead 要求本任务未运行任何 release 基准或 `m2-s1`/`m5-cpu` 基准。本任务只用 debug 构建做功能/回放/截图，不代表性能结论。 |
-| 4 | 确定性 / 截图 / 零分配 / 回放四条门禁全绿 | **部分通过（有保留）** | 确定性 ✅（同机重复、跨时间复跑、旧/新重复 PNG、多次迁移产物、多次 pack 摘要逐字节一致）；截图：`gate` ✅ / 严格 `parity` 内部线 ❌（G3）；回放 ✅（旧/新状态与 PCM 对照；G1 修复后原生 CPU 与整包 CPU 全 trace 逐字节一致，原生 GPU trace 亦为 `7e0f9409…`；整包 GPU 为修复前取证，仅 PCM 列为 0）；**零分配**：本任务未跑（归引擎 `steady_state` / `hash_allocation` 回归与 CI）；示例三关的 37,255 步 golden 沿用 m2-course 记录，未重跑。 |
+| 2 | 3 个示例项目 + 1 个真实项目迁移后 `check` 0 问题、可玩、golden 通过 | **真实项目通过已测门槛**：`check` 0 问题 ✅、可玩 ✅、`gate` ✅、严格同取景 ✅、G1 后整包与原生 CPU 回放一致 ✅；三示例的组合验收见全局记录 | 迁移与 `check`：§3 A2–A5；可玩：§3 A9/A14/A15；原始游戏相机对照：§4；严格同取景：[G3](evidence/g3-strict-parity/README.md)；三个示例见 [m6-samples](../m6-samples/README.md) 与 CUTOVER。 |
+| 3 | XG-Bench 中档预算全绿，且不劣于旧引擎同场景 | **仍开放** | S1/S2/S4 等预算、S5 流式复验与其余负载的当前状态统一见 CUTOVER；本文件的截图与分配用例只证明相应功能和分配次数。 |
+| 4 | 确定性 / 截图 / 零分配 / 回放四条门禁全绿 | **部分通过，完整零分配仍开放** | 确定性 ✅（同机重复、多次迁移产物与 pack 摘要逐字节一致）；截图：`gate` ✅ / 严格同取景 ✅（[G3](evidence/g3-strict-parity/README.md)，旧游戏相机超限结果见 §4）；回放 ✅（G1 修复后原生 CPU、整包 CPU 与原生 GPU 895 步 trace 均为 `7e0f9409…`；修复后整包 GPU 回放未在本项目复测）；[G4 仿真 Debug/Release](evidence/g4-allocation/README.md)各 11 通过 / 1 忽略，该夹具中自有层 0，仍有 434 次 / 37,744 B Rapier 残量且未覆盖全帧；示例三关 37,255 步 golden 见 CUTOVER。 |
 | 5 | 发布 / 回滚 / 迁移三条演练成功 | **通过** | 迁移：§3 A2–A5（`unmatched=0`，43 实体 1:1 映射）；发布：§6 冻结 v1（40 文件 `7fbb0473…`）→ v2 替换（`81c63dac…` / `8e7aad97…`）；回滚：§6 回滚冻结包→回放回 `7fbb0473…` / `ae1dbd92…`；另加中断恢复与 3 项篡改拒绝。插件授权 N/A（无原生插件，既有插件证据见 `examples/behaviors-plugin/README.md` 与 CUTOVER 693–699）。 |
 | 6 | 文档（用户指南 / 参考 / 迁移指南）齐备 | **不适用 / 依赖文档任务** | 本任务交付两份中文 README（`real-project/README.md`、本文件）、G1 修复证据（`evidence/task10-g1/`）与 CUTOVER 建议文本（§8）；用户指南 / 参考 / 迁移指南的齐备性由文档任务与 lead 判定，不构成本任务单独结论。 |
 
-**总体**：§15.5 第 2、5 条在「独立真实项目」维度上取得可复现闭环，G1 修复后整包音频闭包与回放一致性已闭环；第 4 条在确定性 / 回放 / `gate` 口径通过，但严格 parity、零分配与第 1/3/6 条仍需全局收口。**不宣称 §15.5 整体已通过。**
+**总体**：§15.5 第 2、5 条在独立真实项目维度的已测入口取得可复现闭环，G1 音频闭包与 CPU 回放一致性、G3 严格同取景截图均通过；第 4 条的完整整帧零分配与第 1/3/6 条的全局结论见 CUTOVER，§15.5 尚未整体通过。
 
 ## 2. 环境、构建与时间窗
 

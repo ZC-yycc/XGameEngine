@@ -11,8 +11,14 @@
 //! p99 4.033 ms；2 worker 5 轮 p99 4.02–4.38 ms、>4 ms 38–59 步（仅诊断轮 3.712/28）；
 //! 1 worker 5 轮里 4 轮 p99 3.47–3.65 ms、>4 ms 16–22 步（首轮 r1 4.227 ms / 45 步未达：
 //! 单 worker 在一段分区连续落后时 12 个 first_use 各等 4.3–13.4 ms）。单 worker 的
-//! 中位与达标率最好，故保留 1；同时在飞的上限=1，常驻占用有界；残余抖动与未达轮次
-//! 见 report.md 与 CUTOVER。
+//! 中位与达标率最好，故保留 1；残余抖动与未达轮次见 report.md 与 CUTOVER。
+//!
+//! 2026-12-18 04:xx 稳定化（task-16）：worker 仍只有 1 个，但把「在飞上限」与 worker
+//! 数拆开（`PREFETCH_DEPTH = 2`）：worker 做完当前单后立刻做队列里的下一单，不等主线程
+//! 帧末补单（trace 实测 done→补单空档 0.5–4 ms/分区）；配合 `TextureData::from_png`
+//! 的 RGBA8 零拷贝（单次读盘+解码约省 2.5–3.5 ms），把预取周期压到 14 步≈20 ms 提前量
+//! 以内。同时在飞仍有 1 个解码/上传串行、最多多 1 个已就绪模型（≈17 MiB + 16 MiB 显存），
+//! 常驻占用仍有界。
 //!
 //! 约束：
 //! - 预取半径 `PREFETCH_RADIUS`：只预取相机附近的未驻留模型，不预取远处或 builtin；
@@ -22,15 +28,16 @@
 //! - worker 用 `Arc<Device>` / `Arc<Queue>` 在后台建贴图与缓冲（wgpu 句柄是
 //!   `Send + Sync`），回传已建好的资源，主线程不做 GPU 上传；
 //! - 预取只在第 1 帧渲染完成（管线创建、首帧上传都做完）后才启动，避免和首帧
-//!   争 wgpu 锁 / CPU 把首帧 27 ms 拖成 100+ ms；
+//!   争 wgpu 锁 / CPU 把首帧 27 ms 拖成 100+ ms；此后帧末 `fill_prefetch` 按
+//!   `PREFETCH_DEPTH` 补满队列（1 个在解码/上传 + 至多 1 个排队/待取回）；
 //! - worker 线程随 `ModelPrefetch` 的 `Drop` 退出（丢 sender → `recv` 返回 `Err`
 //!   → 线程结束并 join），不会泄漏后台线程。
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use xgc_asset::AssetPaths;
 use xgc_base::EntityKey;
@@ -42,13 +49,46 @@ use super::gpu_mesh::{build_gpu_mesh, GpuMesh};
 use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
 
-/// 预取 worker 数量，也是同时在飞的模型数上限。
+#[cfg(test)]
+mod tests;
+
+/// 预取诊断跟踪开关：仅在 `XGC_S5_PREFETCH_TRACE` 置位时向 stderr 打事件行，用来
+/// 区分"worker 落后 / 结果被淘汰 / 同步兜底"和"worker 上传与主线程争用"。
+/// 正式测量不设该环境变量，判定只做一次，零输出、无额外分配。
+pub(crate) fn trace_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("XGC_S5_PREFETCH_TRACE").is_some())
+}
+
+/// 打印一条预取诊断事件（毫秒时间戳为 UNIX 纪元，便于与主线程日志/帧表对齐）。
+pub(crate) fn trace(message: impl FnOnce() -> String) {
+    if trace_enabled() {
+        eprintln!("[prefetch] {}", message());
+    }
+}
+
+pub(crate) fn trace_wall_ms() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis())
+        .unwrap_or(0)
+}
+
+/// 预取 worker 数量：始终 1 个后台线程串行完成「读盘 + 解码 + GPU 上传」，不并发上传。
 pub(crate) const PREFETCH_WORKERS: usize = 1;
+
+/// 在飞（排队 + 解码/上传中 + 待取回）模型上限，与 worker 数解耦。
+///
+/// 1 个 worker 时多出的 1 个名额让 worker 做完当前模型后立刻从队列取下一单，不必等
+/// 主线程帧末 `fill_prefetch` 补单（trace 实测 done→补单交接空档 0.5–4 ms，每分区
+/// 一次；S5 14 步≈20 ms 的提前量里这是最直接的纯调度损失）。同时仍只有 1 个解码/
+/// 上传在跑，内存上界只多 1 个已就绪模型（≈17 MiB + 16 MiB 显存）。
+pub(crate) const PREFETCH_DEPTH: usize = 2;
 
 /// 只预取相机 `PREFETCH_RADIUS` 米内的未驻留模型。
 ///
 /// S5 分区中心间距 16、可见半径约 5.7：96 = 6 个分区间距，保证去程/回程的下一
-/// 分区都在候选半径内（1 worker 时实际在飞 1 个任务，由 `PREFETCH_WORKERS` 限制），
+/// 分区都在候选半径内（1 个 worker 串行处理，在飞上限由 `PREFETCH_DEPTH` 限制），
 /// 又不会把远处模型提前拉进来挤占 512 MiB 预算（31 个模型）。
 pub(crate) const PREFETCH_RADIUS: f32 = 96.0;
 
@@ -114,7 +154,7 @@ impl ModelPrefetch {
         self.inflight.contains(model)
     }
 
-    /// 当前在飞的模型数；达到 [`PREFETCH_WORKERS`] 时不再排新任务。
+    /// 当前在飞的模型数；达到 [`PREFETCH_DEPTH`] 时不再排新任务。
     pub(crate) fn inflight_len(&self) -> usize {
         self.inflight.len()
     }
@@ -128,7 +168,7 @@ impl ModelPrefetch {
 
     /// 发起一次预取；在飞已满或模型已在飞时返回 `false`。
     pub(crate) fn start(&mut self, model: String, assets: AssetPaths, gpu: PrefetchGpu) -> bool {
-        if self.inflight.len() >= PREFETCH_WORKERS
+        if self.inflight.len() >= PREFETCH_DEPTH
             || self.inflight.contains(&model)
             || self.failed_recently(&model)
         {
@@ -151,6 +191,7 @@ impl ModelPrefetch {
             self.drop_workers();
             return false;
         }
+        trace(|| format!("wall={} start model={model}", trace_wall_ms()));
         self.inflight.insert(model);
         true
     }
@@ -161,17 +202,23 @@ impl ModelPrefetch {
     /// `get` 会按原路径报错，预取失败本身不是错误。
     pub(crate) fn try_take(&mut self) -> Option<PrefetchOutcome> {
         if let Some(outcome) = self.completed.pop_front() {
-            self.inflight.remove(&outcome.model);
-            self.note_failure(&outcome);
-            return Some(outcome);
+            return Some(self.finish(outcome));
         }
         loop {
             match self.rx.try_recv() {
                 Ok(outcome) => {
                     let outcome = self.finish(outcome);
                     if outcome.result.is_ok() {
+                        trace(|| format!("wall={} take model={}", trace_wall_ms(), outcome.model));
                         return Some(outcome);
                     }
+                    trace(|| {
+                        format!(
+                            "wall={} take-failed model={}",
+                            trace_wall_ms(),
+                            outcome.model
+                        )
+                    });
                 }
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => {
@@ -190,31 +237,53 @@ impl ModelPrefetch {
     /// 走同步加载）。等待期间先到的其它模型结果成功则放进 `completed` 供后续
     /// `try_take` 取走，失败则直接记账丢弃。
     pub(crate) fn wait_for(&mut self, model: &str) -> Option<PrefetchOutcome> {
+        let wait_begin = trace_enabled().then(Instant::now);
+        trace(|| format!("wall={} wait-begin model={model}", trace_wall_ms()));
         if let Some(index) = self
             .completed
             .iter()
             .position(|outcome| outcome.model == model)
         {
             let outcome = self.completed.remove(index)?;
-            self.inflight.remove(&outcome.model);
-            self.note_failure(&outcome);
-            return Some(outcome);
+            trace(|| format!("wall={} wait-hit-completed model={model}", trace_wall_ms()));
+            return Some(self.finish(outcome));
         }
         if !self.inflight.contains(model) {
+            trace(|| format!("wall={} wait-miss model={model}", trace_wall_ms()));
             return None;
         }
         loop {
             match self.rx.recv() {
                 Ok(outcome) => {
-                    let outcome = self.finish(outcome);
                     if outcome.model == model {
-                        return Some(outcome);
+                        if let Some(wait_begin) = wait_begin {
+                            trace(|| {
+                                format!(
+                                    "wall={} wait-done model={model} blocked_ms={:.2}",
+                                    trace_wall_ms(),
+                                    wait_begin.elapsed().as_secs_f64() * 1_000.0
+                                )
+                            });
+                        }
+                        return Some(self.finish(outcome));
                     }
+                    trace(|| {
+                        format!(
+                            "wall={} wait-other model={} for={model}",
+                            trace_wall_ms(),
+                            outcome.model
+                        )
+                    });
                     if outcome.result.is_ok() {
+                        // 等待第二个模型时先取到了第一个的结果，它仍占在飞名额。
+                        // 否则同帧又需要第一个时会误走同步加载，重复解码及上传。
                         self.completed.push_back(outcome);
+                    } else {
+                        self.finish(outcome);
                     }
                 }
                 Err(_) => {
+                    trace(|| format!("wall={} wait-failed model={model}", trace_wall_ms()));
                     self.drop_workers();
                     return None;
                 }
@@ -222,7 +291,7 @@ impl ModelPrefetch {
         }
     }
 
-    /// 把一条结果从在飞集合里移除并记账失败；调用方随后决定返回还是暂存。
+    /// 结果交给调用方或失败丢弃时才出账；`completed` 中待消费的结果仍占在飞名额。
     fn finish(&mut self, outcome: PrefetchOutcome) -> PrefetchOutcome {
         self.inflight.remove(&outcome.model);
         self.note_failure(&outcome);
@@ -265,7 +334,9 @@ impl ModelPrefetch {
         for worker in self.workers.drain(..) {
             let _ = worker.join();
         }
-        self.inflight.clear();
+        // worker 退出只使尚未完成的任务失效；已收到的成功结果仍可直接消费。
+        self.inflight
+            .retain(|model| self.completed.iter().any(|outcome| outcome.model == *model));
     }
 }
 
@@ -299,12 +370,26 @@ fn worker_loop(jobs: Receiver<PrefetchJob>, results: Sender<PrefetchOutcome>) {
 /// 与主线程同步路径 `MeshCache::get` + `GpuMeshCache::upload` 走同一份
 /// `load_model` / `build_gpu_mesh`，所以预取与非预取的贴图、顶点与绑定组逐字节同源。
 fn prefetch_model(job: &PrefetchJob) -> Result<PrefetchedModel, MeshError> {
+    let begin = trace_enabled().then(Instant::now);
     let path = match job.assets.resolve(&job.model) {
         Ok(path) => path,
         Err(err) => return Err(mesh_path_error(err)),
     };
     let mesh = load_model(&path)?;
+    let loaded = begin.map(|begin| begin.elapsed());
     let gpu = build_gpu_mesh(&job.gpu.device, &job.gpu.queue, &mesh, &job.gpu.textures);
+    if let (Some(begin), Some(loaded)) = (begin, loaded) {
+        let uploaded = begin.elapsed();
+        trace(|| {
+            format!(
+                "wall={} done model={} load_ms={:.2} gpu_ms={:.2}",
+                trace_wall_ms(),
+                job.model,
+                loaded.as_secs_f64() * 1_000.0,
+                (uploaded - loaded).as_secs_f64() * 1_000.0
+            )
+        });
+    }
     Ok(PrefetchedModel { mesh, gpu })
 }
 

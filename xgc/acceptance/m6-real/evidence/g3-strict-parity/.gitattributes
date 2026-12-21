@@ -1,0 +1,3 @@
+# 原始验收文件采用 hashes.txt 中记录的字节，检出时不要换行转换。
+** -text
+hashes.txt text eol=lf

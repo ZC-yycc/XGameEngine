@@ -1,0 +1,132 @@
+{
+  "audio": {
+    "active": 3,
+    "available": false,
+    "cached_clips": 1,
+    "failed_clips": 0
+  },
+  "bodies": 3,
+  "colliders": 3,
+  "dt": 0.01666666753590107,
+  "engine_version": "0.1.0",
+  "entities": 18,
+  "error_samples": [],
+  "fixed_dt": 0.01666666753590107,
+  "fixed_steps": 300,
+  "frame_us": {
+    "max": 47359.6,
+    "mean": 260.67333333333306,
+    "min": 18.7,
+    "p50": 23.099999999999998,
+    "p95": 28.099999999999998,
+    "p99": 75.5
+  },
+  "frames": 300,
+  "input_events": 7,
+  "logs": {
+    "error": 0,
+    "info": 4,
+    "warn": 0
+  },
+  "non_finite_transforms": 0,
+  "ok": true,
+  "particles": {
+    "alive": 0,
+    "capacity": 0,
+    "emitters": 0
+  },
+  "project": "LanternHarbor",
+  "render": {
+    "bloom": {
+      "intensity": 0.0,
+      "knee": 0.6000000238418579,
+      "threshold": 1.0
+    },
+    "exposure": 1.0,
+    "fxaa": {
+      "enabled": false
+    },
+    "sky": {
+      "enabled": true,
+      "ground": [
+        0.11999999731779099,
+        0.12999999523162842,
+        0.15000000596046448
+      ],
+      "horizon": [
+        0.949999988079071,
+        0.6200000047683716,
+        0.3799999952316284
+      ],
+      "intensity": 1.0,
+      "sun_intensity": 1.2000000476837158,
+      "sun_size": 2.0,
+      "zenith": [
+        0.10000000149011612,
+        0.20000000298023224,
+        0.41999998688697815
+      ]
+    },
+    "ssao": {
+      "bias": 0.02500000037252903,
+      "enabled": false,
+      "radius": 0.5,
+      "strength": 1.0
+    },
+    "taa": {
+      "enabled": false,
+      "history_weight": 0.8999999761581421
+    },
+    "tone_map": "Aces"
+  },
+  "root": "E:\\GitHubClone\\XGameEngine\\xgc\\acceptance\\real-project\\LanternHarbor",
+  "run_ms": 79.5883,
+  "scene": "Scenes/harbor.ron",
+  "scene_current": "Scenes/harbor.ron",
+  "scene_dump": null,
+  "scene_loads": 0,
+  "scene_name": "Lantern Harbor",
+  "screenshot": {
+    "adapter": {
+      "backend": "Vulkan",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "gpu": "NVIDIA GeForce RTX 2060"
+    },
+    "camera": {
+      "eye": [
+        0.0,
+        6.5,
+        -10.5
+      ],
+      "mode": "scene",
+      "target": [
+        0.016430463641881943,
+        6.02351713180542,
+        -9.620969772338867
+      ]
+    },
+    "height": 720,
+    "path": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-g3-research\\aligned-20261221-112603\\legacy\\harbor-300-r1.png",
+    "render_stats": {
+      "blended_draws": 0,
+      "cull_ratio": 0.0,
+      "culled_entities": 0,
+      "culled_instances": 0,
+      "draw_calls": 7,
+      "opaque_batches": 7,
+      "opaque_instances": 12,
+      "shadow_only_instances": 0,
+      "ui": {
+        "draws": 1,
+        "elements": 5,
+        "quads": 2,
+        "sprites": 63
+      }
+    },
+    "width": 1280
+  },
+  "setup_ms": 551.0368,
+  "time_scale": 1.0,
+  "total_time": 5.000010013580322
+}

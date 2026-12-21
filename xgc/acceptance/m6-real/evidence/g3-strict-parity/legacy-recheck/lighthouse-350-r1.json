@@ -1,0 +1,132 @@
+{
+  "audio": {
+    "active": 3,
+    "available": false,
+    "cached_clips": 1,
+    "failed_clips": 0
+  },
+  "bodies": 1,
+  "colliders": 1,
+  "dt": 0.01666666753590107,
+  "engine_version": "0.1.0",
+  "entities": 19,
+  "error_samples": [],
+  "fixed_dt": 0.01666666753590107,
+  "fixed_steps": 350,
+  "frame_us": {
+    "max": 45594.299999999996,
+    "mean": 151.98971428571429,
+    "min": 16.900000000000002,
+    "p50": 21.8,
+    "p95": 24.2,
+    "p99": 61.60000000000001
+  },
+  "frames": 350,
+  "input_events": 12,
+  "logs": {
+    "error": 0,
+    "info": 4,
+    "warn": 0
+  },
+  "non_finite_transforms": 0,
+  "ok": true,
+  "particles": {
+    "alive": 0,
+    "capacity": 0,
+    "emitters": 0
+  },
+  "project": "LanternHarbor",
+  "render": {
+    "bloom": {
+      "intensity": 0.0,
+      "knee": 0.6000000238418579,
+      "threshold": 1.0
+    },
+    "exposure": 1.0,
+    "fxaa": {
+      "enabled": false
+    },
+    "sky": {
+      "enabled": true,
+      "ground": [
+        0.11999999731779099,
+        0.12999999523162842,
+        0.15000000596046448
+      ],
+      "horizon": [
+        0.949999988079071,
+        0.6200000047683716,
+        0.3799999952316284
+      ],
+      "intensity": 1.0,
+      "sun_intensity": 1.2000000476837158,
+      "sun_size": 2.0,
+      "zenith": [
+        0.10000000149011612,
+        0.20000000298023224,
+        0.41999998688697815
+      ]
+    },
+    "ssao": {
+      "bias": 0.02500000037252903,
+      "enabled": false,
+      "radius": 0.5,
+      "strength": 1.0
+    },
+    "taa": {
+      "enabled": false,
+      "history_weight": 0.8999999761581421
+    },
+    "tone_map": "Aces"
+  },
+  "root": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-m6-real\\20261217-2348\\legacy-lighthouse-entry",
+  "run_ms": 53.235,
+  "scene": "Scenes/lighthouse.ron",
+  "scene_current": "Scenes/lighthouse.ron",
+  "scene_dump": null,
+  "scene_loads": 0,
+  "scene_name": "Lighthouse Point",
+  "screenshot": {
+    "adapter": {
+      "backend": "Vulkan",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "gpu": "NVIDIA GeForce RTX 2060"
+    },
+    "camera": {
+      "eye": [
+        8.0,
+        6.0,
+        -12.0
+      ],
+      "mode": "scene",
+      "target": [
+        8.0,
+        5.772770881652832,
+        -11.026158332824707
+      ]
+    },
+    "height": 720,
+    "path": "E:\\GitHubClone\\XGameEngine\\tmp\\xgc-g3-research\\aligned-20261221-112603\\legacy\\lighthouse-350-r1.png",
+    "render_stats": {
+      "blended_draws": 0,
+      "cull_ratio": 0.0,
+      "culled_entities": 0,
+      "culled_instances": 0,
+      "draw_calls": 9,
+      "opaque_batches": 9,
+      "opaque_instances": 13,
+      "shadow_only_instances": 0,
+      "ui": {
+        "draws": 1,
+        "elements": 5,
+        "quads": 2,
+        "sprites": 87
+      }
+    },
+    "width": 1280
+  },
+  "setup_ms": 154.8812,
+  "time_scale": 1.0,
+  "total_time": 5.833354473114014
+}

@@ -1,0 +1,15 @@
+﻿{
+    "pid":  12392,
+    "rect":  {
+                 "left":  0,
+                 "width":  1296,
+                 "top":  120,
+                 "height":  759
+             },
+    "exited":  false,
+    "captures":  [
+                     "selected.png",
+                     "dragged.png",
+                     "saved.png"
+                 ]
+}

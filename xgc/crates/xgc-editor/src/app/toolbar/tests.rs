@@ -12,6 +12,8 @@ use xgc_world::{
 use super::{egui, EditorApp};
 use crate::EditorState;
 
+mod structural_apply;
+
 const PILLAR_PREFAB: &str = "Prefabs/Pillar.prefab.json";
 const PLACEMENT: [f32; 3] = [7.0, 2.0, -4.0];
 

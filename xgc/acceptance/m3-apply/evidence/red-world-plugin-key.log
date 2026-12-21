@@ -1,0 +1,26 @@
+    Blocking waiting for file lock on build directory
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 24s
+     Running tests\project_components.rs (target\debug\deps\project_components-71b615d70bbcc5e3.exe)
+
+running 1 test
+
+thread 'structural_apply_accepts_plugin_registration_key_change_on_member' (29264) panicked at crates\xgc-world\tests\project_components.rs:545:33:
+插件注册键变化应走结构性 Apply：预制体实体 2 的组件结构已变化，需要结构性 Apply
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test structural_apply_accepts_plugin_registration_key_change_on_member ... FAILED
+
+failures:
+
+failures:
+    structural_apply_accepts_plugin_registration_key_change_on_member
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p xgc-world --test project_components`
+exit=101

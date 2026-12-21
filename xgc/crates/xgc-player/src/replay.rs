@@ -212,8 +212,19 @@ fn trace_error(err: std::io::Error) -> String {
 pub fn run_headless(
     path: &Path,
     scene: Option<&str>,
+    replay: Replay,
+    trust: NativePluginTrust<'_>,
+) -> Result<PlayerStats, String> {
+    run_headless_with_capture(path, scene, replay, trust, SceneView::render)
+}
+
+// 严格旧端截图验收只换取景矩阵，不能另跑一套输入与逐步状态采集。
+fn run_headless_with_capture(
+    path: &Path,
+    scene: Option<&str>,
     mut replay: Replay,
     trust: NativePluginTrust<'_>,
+    mut render: impl FnMut(&mut SceneView, &ScriptedRunner) -> Result<(), String>,
 ) -> Result<PlayerStats, String> {
     let loaded = load_scene(path, scene)?;
     let PlayingScene {
@@ -245,7 +256,7 @@ pub fn run_headless(
                 view.reset_history();
             }
             if replay.captures(step) {
-                view.render(runner)?;
+                render(view, runner)?;
                 replay.capture(step, view, runner)?;
             }
         }
@@ -254,6 +265,9 @@ pub fn run_headless(
     replay.finish()?;
     Ok(stats)
 }
+
+#[cfg(all(test, windows))]
+mod shot_evidence;
 
 #[cfg(test)]
 mod tests {
