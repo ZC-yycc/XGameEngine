@@ -8,6 +8,7 @@ M3 普通预制体结构 Apply 见 [m3-apply/README.md](m3-apply/README.md)，�
 M6 独立真实项目与迁移/冻结/发布/回滚演练见 [m6-real/README.md](m6-real/README.md)，旧格式项目源见 [real-project/README.md](real-project/README.md)。
 三个独立迁移示例的整包与实窗复验见 [m6-samples/README.md](m6-samples/README.md)，S5 流式基准证据见 [s5/README.md](s5/README.md)。
 M4 场景装载失败回滚回归见 [m4-scene-failure/README.md](m4-scene-failure/README.md)。
+2026-12-22 工作区库与集成测试收据见 [full-tests-20261222.log](full-tests-20261222.log)，234 个测试目标共 1,230 项通过、0 失败、37 项 ignored，退出码 0。
 
 在 `xgc/` 下迁移当前 showcase，再用仓库参考运行门禁：
 
