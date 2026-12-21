@@ -1,0 +1,25 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\debug\deps\xgc_reflect_derive-8a2befa02b716c8e.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.88s
+     Running tests\project_authoring.rs (xgc\target\debug\deps\project_authoring-8e1b74421167f969.exe)
+
+running 1 test
+
+thread 'prefab_apply::standalone_protocol_structural_apply_adds_and_removes_source_members' (21712) panicked at crates\xgc-agent\tests\project_authoring.rs:319:5:
+edit.plan_prefab_apply: {"error":{"code":-32000,"message":"增删预制体成员需要登记场景及项目 ID 水位"},"id":1,"jsonrpc":"2.0"}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test prefab_apply::standalone_protocol_structural_apply_adds_and_removes_source_members ... FAILED
+
+failures:
+
+failures:
+    prefab_apply::standalone_protocol_structural_apply_adds_and_removes_source_members
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p xgc-agent --test project_authoring`

@@ -7,7 +7,8 @@ use xgc_agent::Agent;
 use xgc_base::EntityId;
 use xgc_store::{load_prefab, load_world};
 use xgc_world::{
-    Command, Component, ComponentData, EntityData, Parent, PrefabInstance, Transform, Velocity,
+    Command, Component, ComponentData, EntityData, Name, Parent, PrefabInstance, Transform,
+    Velocity,
 };
 
 use super::prefab_revert::{place, write_asset, GUID, PATH};
@@ -73,6 +74,117 @@ fn standalone_prefab_apply_uses_the_loaded_file_and_preserves_document_guards() 
     let rejected = response(&mut agent, "edit.apply", json!({"plan_id":plan["plan_id"]}));
     assert_eq!(rejected["error"]["code"], -32000);
     assert_eq!(fs::read(&scene).unwrap(), changed);
+}
+
+#[test]
+fn standalone_protocol_structural_apply_adds_and_removes_source_members() {
+    let (fixture, _) = prepared();
+    let scene = fixture.path("standalone-structural.json");
+    let asset_root = std::env::temp_dir().join(format!(
+        "xgc-agent-standalone-structural-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&asset_root);
+    fs::create_dir_all(&asset_root).unwrap();
+    let asset = asset_root.join("pillar.prefab.json");
+    fs::copy(fixture.path(PATH), &asset).unwrap();
+    let asset = asset.canonicalize().unwrap();
+    let mut world = xgc_world::World::new();
+    world
+        .restore_world_data(&load_world(&fixture.path(FIRST)).unwrap())
+        .unwrap();
+    for id in [10, 11] {
+        let key = world.key(EntityId::from_raw(id)).unwrap();
+        world.get_mut::<PrefabInstance>(key).unwrap().source = asset.to_str().unwrap().into();
+    }
+    xgc_store::save_world(&scene, &world.world_data()).unwrap();
+    let mut agent = Agent::new();
+    super::load(&mut agent, &scene);
+
+    edit(
+        &mut agent,
+        Command::Despawn {
+            entity: EntityId::from_raw(11),
+        },
+    );
+    let plan = preview(&mut agent);
+    let receipt = result(
+        &mut agent,
+        "edit.apply",
+        json!({"plan_id": plan["plan_id"]}),
+    );
+    assert_eq!(receipt["prefab"]["members"], 1);
+    assert_eq!(
+        load_prefab(&asset)
+            .unwrap()
+            .into_flat()
+            .unwrap()
+            .entities
+            .len(),
+        1
+    );
+    save(&mut agent, &scene);
+
+    let mut leaf = EntityData::new(EntityId::from_raw(12));
+    leaf.components.push(ComponentData::from_component(&Name {
+        value: "new child".into(),
+    }));
+    leaf.components.push(ComponentData::from_component(&Parent {
+        entity: EntityId::from_raw(10),
+    }));
+    leaf.components
+        .push(ComponentData::from_component(&Transform::default()));
+    edit(&mut agent, Command::Spawn { data: leaf });
+    save(&mut agent, &scene);
+
+    let plan = preview(&mut agent);
+    let source_id = plan["preview"][0]["added_source"]
+        .as_str()
+        .expect("独立协议预览应提供新增来源 ID")
+        .parse::<u64>()
+        .unwrap();
+    let receipt = result(
+        &mut agent,
+        "edit.apply",
+        json!({"plan_id": plan["plan_id"]}),
+    );
+    assert_eq!(receipt["prefab"]["members"], 2);
+    let flat = load_prefab(&asset).unwrap().into_flat().unwrap();
+    assert!(flat
+        .entities
+        .iter()
+        .any(|entity| entity.id.raw() == source_id));
+    let snapshot = result(&mut agent, "world.snapshot", Json::Null);
+    let added = snapshot["data"]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entity| entity["id"] == "12")
+        .unwrap();
+    assert!(added["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|component| component["component"] == PrefabInstance::ID.0));
+    save(&mut agent, &scene);
+    let updated = fs::read(&scene).unwrap();
+
+    let undo = result(&mut agent, "edit.undo", Json::Null);
+    assert!(undo["revision"].is_u64());
+    assert_eq!(fs::read(&scene).unwrap(), updated);
+    let undone = result(&mut agent, "world.snapshot", Json::Null);
+    let added = undone["data"]["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entity| entity["id"] == "12")
+        .unwrap();
+    assert!(added["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|component| component["component"] != PrefabInstance::ID.0));
+    fs::remove_dir_all(asset_root).unwrap();
 }
 
 fn preview(agent: &mut Agent) -> Json {

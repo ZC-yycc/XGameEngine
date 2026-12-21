@@ -74,7 +74,7 @@ python -X utf8 xgc/acceptance/m3-apply/verify.py $map tmp/xgc-apply-verify
 
 ### 回归与边界
 
-旧代码在 4 个新增协议事务用例中报告未知方法，MCP 工具和输入目录的两条断言也失败。变体自身 Apply、独立场景组件 Apply、独立场景协议写回分别复现了旧路径的明确拒绝。修后定向回归覆盖真实场景原文冲突、GUID 改动、草稿过期、保存基准更新、领取来源 ID、重复提交、删除后撤销与回放，以及同场景另一实例的来源清理。跨场景变体依赖和提交中断恢复仍由 Store 与编辑器回归覆盖。
+旧代码在 4 个新增协议事务用例中报告未知方法，MCP 工具和输入目录的两条断言也失败。初次复验时，变体自身 Apply、独立场景组件 Apply、独立场景协议结构写回分别复现了旧路径的明确拒绝。后续定向回归已覆盖真实场景原文冲突、GUID 改动、草稿过期、保存基准更新、领取来源 ID、重复提交、删除后撤销与回放，同场景另一实例的来源清理，以及项目外独立场景的协议结构 Apply。跨场景变体依赖和提交中断恢复仍由 Store 与编辑器回归覆盖。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-agent --test mcp --test project_authoring
@@ -95,5 +95,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --tes
 ```
 
 变体结构覆盖和嵌套实例仍开放。
+
+同一独立场景结构序列也通过了 Agent 的 JSON-RPC `edit.plan_prefab_apply` / `edit.apply` 入口。回归把预制体资产放在项目目录外，覆盖删除来源成员、显式保存、增加一个带父节点的叶实体、预览来源 ID、提交后场景关联、再次保存和撤销。旧实现先在 [协议红灯日志](evidence/red-standalone-protocol-structural-20261221.log) 中拒绝，修复后的 [协议绿灯日志](evidence/standalone-protocol-structural-20261221.log) 为 1 passed。项目目录内的资产仍按登记项目规则要求走已登记场景事务，这不是独立场景协议的夹具。
 
 本轮结构性 Apply 改动完成后执行了 `cargo test --manifest-path xgc/Cargo.toml --locked --offline --workspace --all-targets -j 2 -- --test-threads=1`，235 个 `test result: ok`、0 个失败，完整日志为 [full-test-m3-20261221.log](../../tmp/xgc-goal-1221/full-test-m3-20261221.log)，SHA-256 为 `ce24403d6fd30c4e600f67282a5f763b0ac9f4ee0a6b55dedeb6ee432cfd08e3`。
