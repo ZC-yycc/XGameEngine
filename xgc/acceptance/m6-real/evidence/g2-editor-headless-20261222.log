@@ -1,0 +1,7 @@
+XGC editor headless acceptance receipt
+日期：2026-12-22
+命令：cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor -- --headless xgc/acceptance/real-project/LanternHarbor-xgc
+结果：exit=0
+输出：xgc-editor headless entities=21 state_hash=f40ed748b8d66dd4 project=LanternHarbor scene=\\?\E:\GitHubClone\XGameEngine\xgc\acceptance\real-project\LanternHarbor-xgc\scenes\harbor.json
+含义：复用 EditorState::open 只读打开迁出项目入口场景，不创建原生窗口，不写项目文件。
+边界：这只关闭通用编辑器无头打开检查，不能替代 --ui-shot、三档真实窗口截图或 M3 复杂结构 Apply。

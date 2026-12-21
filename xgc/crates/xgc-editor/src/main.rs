@@ -7,15 +7,21 @@ use std::process::ExitCode;
 use xgc_host::native::NativePluginTrust;
 use xgc_store::NativePluginGrant;
 
-const USAGE: &str = "用法：xgc-editor [项目目录 | project.xgc | 世界.json] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
+const USAGE: &str = "用法：xgc-editor [项目目录 | project.xgc | 世界.json] [--headless] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
 
 fn parse(
     mut args: impl Iterator<Item = OsString>,
-) -> Result<(Option<PathBuf>, Vec<NativePluginGrant>), String> {
+) -> Result<(Option<PathBuf>, bool, Vec<NativePluginGrant>), String> {
     let mut path = None;
+    let mut headless = false;
     let mut grants = Vec::new();
     while let Some(arg) = args.next() {
-        if arg == "--trust-native-plugin" {
+        if arg == "--headless" {
+            if headless {
+                return Err("--headless 只能指定一次".into());
+            }
+            headless = true;
+        } else if arg == "--trust-native-plugin" {
             let value = args
                 .next()
                 .ok_or("--trust-native-plugin 需要 DLL 和描述的 SHA-256")?;
@@ -35,17 +41,29 @@ fn parse(
     if path.is_none() && !grants.is_empty() {
         return Err("--trust-native-plugin 需要打开项目或登记场景".into());
     }
-    Ok((path, grants))
+    Ok((path, headless, grants))
 }
 
 fn main() -> ExitCode {
-    let (path, grants) = match parse(std::env::args_os().skip(1)) {
+    let (path, headless, grants) = match parse(std::env::args_os().skip(1)) {
         Ok(options) => options,
         Err(err) => {
             eprintln!("{err}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
+    if headless {
+        match xgc_editor::headless_check(path) {
+            Ok(report) => {
+                println!("xgc-editor headless {report}");
+                return ExitCode::SUCCESS;
+            }
+            Err(err) => {
+                eprintln!("编辑器无头检查失败：{err}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     // SAFETY: 摘要仅来自启动者的显式参数，项目文件和编辑器状态不授予权限。
     let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
     match xgc_editor::run(path, trust) {
@@ -64,19 +82,22 @@ mod tests {
     #[test]
     fn startup_requires_explicit_digest_pairs_and_one_path() {
         let parse_args = |args: &[&str]| parse(args.iter().copied().map(OsString::from));
-        let (path, grants) = parse_args(&[]).unwrap();
-        assert!(path.is_none() && grants.is_empty());
+        let (path, headless, grants) = parse_args(&[]).unwrap();
+        assert!(path.is_none() && !headless && grants.is_empty());
         let first = format!("{}:{}", "a".repeat(64), "b".repeat(64));
         let second = format!("{}:{}", "c".repeat(64), "d".repeat(64));
         let flag = "--trust-native-plugin";
-        let (path, grants) = parse_args(&[flag, &first, "一个 项目", flag, &second]).unwrap();
+        let (path, headless, grants) =
+            parse_args(&["--headless", flag, &first, "一个 项目", flag, &second]).unwrap();
         assert_eq!(path, Some(PathBuf::from("一个 项目")));
+        assert!(headless);
         assert_eq!(grants, [first.parse().unwrap(), second.parse().unwrap()]);
         for args in [
             &["project.xgc", flag][..],
             &["project.xgc", flag, "not-a-pair"][..],
             &[flag, &first][..],
             &["project.xgc", "unexpected.json"][..],
+            &["--headless", "--headless"][..],
         ] {
             assert!(parse_args(args).is_err(), "{args:?}");
         }

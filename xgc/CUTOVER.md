@@ -3,7 +3,9 @@
 > 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
 >
-> 现行开放出口见文末「2026-12-21 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
+> 现行开放出口见文末「2026-12-22 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
+>
+> **2026-12-22 继续收口**：`xgc-editor --headless` 已接入，复用 `EditorState::open` 对迁出项目做只读打开检查。`LanternHarbor-xgc` 实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，回执见 [`acceptance/m6-real/evidence/g2-editor-headless-20261222.log`](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)。这项证据只补通用无头入口，不能代替 `--ui-shot`、三档编辑态截图、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 
 ## 门槛矩阵
 
@@ -1438,6 +1440,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - 2026-12-22 以 Release 独立进程复跑 S6 项目打开子项，5 次暖缓存打开 p99 **305.555 ms**，世界哈希 `ac57d14b6fbfaecc`，低于 500 ms。该轮只复测项目打开，不替代既有 UI 与 GPU 时间戳收据。[S6 项目打开复测](acceptance/s6/README.md)
 - 2026-12-22 为 S3 生产蒙皮 pass 接入已有 GPU 时间戳接口并完成单轮探针。`xgc-skin-pass` p99 **0.870 ms**，tone-map p99 **0.051 ms**，三 pass 总和 p99 **0.927 ms**，GPU 首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms，但固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体仍开放。[S3 GPU 时间戳探针](acceptance/s3/README.md)
 - 2026-12-22 用当前工作区再次独立复跑 S2 中档三轮。完整固定步 p99 为 4.977 / 5.351 / 4.988 ms，中位 4.988 ms；Rapier prepare+run p99 为 0.235 / 0.230 / 0.242 ms，中位 0.235 ms；首步中位 107.931 ms；三轮采样均为 0 次 / 0 B，哈希与 2026-12-21 收据一致，退出码均为 0。S2 当前收据与逐轮日志见 `acceptance/s2/s2-current-20261222.json` 和 `acceptance/s2/evidence/s2-current-20261222/`，当前开放表中的 S2 保持已通过。
+- 2026-12-22 增加 `xgc-editor --headless [项目]` 只读入口，复用 `EditorState::open`，不创建窗口、不写项目文件。`LanternHarbor-xgc` 实测退出 0，21 个实体的状态哈希为 `f40ed748b8d66dd4`。这只补通用编辑器打开检查，`--ui-shot`、三档编辑态截图、窗口 present 以及 M3 结构增量仍开放。[编辑器无头回执](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)
 
 #### 结构性预制体门槛的下一次实现边界
 

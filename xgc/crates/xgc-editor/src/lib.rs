@@ -46,6 +46,26 @@ pub struct ComponentRow {
     pub fields: Vec<FieldRow>,
 }
 
+/// 只读打开编辑器状态，供 CI 与 Agent 验证编辑器入口不依赖原生窗口。
+/// 这里复用 `EditorState::open`，不创建 eframe 视口，也不写项目文件。
+pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
+    let state = match path {
+        Some(path) => EditorState::open(path)?,
+        None => EditorState::demo(),
+    };
+    let project = state.project_name().unwrap_or("-");
+    let scene_path = state
+        .path()
+        .map_or_else(|| "-".to_owned(), |path| path.display().to_string());
+    Ok(format!(
+        "entities={} state_hash={:016x} project={} scene={}",
+        state.world().len(),
+        state.world().state_hash(),
+        project,
+        scene_path,
+    ))
+}
+
 struct PlaySession {
     selected: Option<EntityId>,
     runner: ScriptedRunner,
