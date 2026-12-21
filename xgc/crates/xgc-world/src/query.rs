@@ -156,12 +156,43 @@ impl World {
         if A::ID == Parent::ID || B::ID == Parent::ID {
             self.bump_hierarchy_epoch();
         }
+        if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
         if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
             self.transform_dirty_all = true;
             self.invalidate_transform_cache();
         }
         for arch in &mut self.archetypes {
             apply2_mut_arch(arch, &mut f);
+        }
+    }
+
+    /// 双组件可变遍历，但跳过已由物理后端标记为睡眠的刚体实体。
+    ///
+    /// 睡眠列表是瞬态运行时提示，不进世界数据或哈希。专用入口让默认物理 / 速度系统
+    /// 不必为已静止的 5k 刚体重复写重力和位移，同时保留普通 `for_each2_mut` 的完整语义。
+    pub fn for_each2_mut_skipping_physics_sleep<A: Component, B: Component>(
+        &mut self,
+        mut f: impl FnMut(EntityKey, &mut A, &mut B),
+    ) {
+        assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
+        if A::ID == Parent::ID || B::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        let sleeping = &self.physics_sleeping;
+        let mut touched = false;
+        for arch in &mut self.archetypes {
+            apply2_mut_arch(arch, &mut |key, a, b| {
+                if sleeping.binary_search(&key).is_err() {
+                    touched = true;
+                    f(key, a, b);
+                }
+            });
+        }
+        if touched && (A::ID == crate::Transform::ID || B::ID == crate::Transform::ID) {
+            self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
         }
     }
 
@@ -181,6 +212,12 @@ impl World {
         if A::ID == Parent::ID || B::ID == Parent::ID || C::ID == Parent::ID {
             self.bump_hierarchy_epoch();
         }
+        if A::ID == crate::PhysicsBody::ID
+            || B::ID == crate::PhysicsBody::ID
+            || C::ID == crate::PhysicsBody::ID
+        {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
         if A::ID == crate::Transform::ID
             || B::ID == crate::Transform::ID
             || C::ID == crate::Transform::ID
@@ -193,6 +230,38 @@ impl World {
         }
     }
 
+    /// 三组件版本的睡眠刚体过滤入口，供地面碰撞系统复用。
+    pub fn for_each3_mut_skipping_physics_sleep<A: Component, B: Component, C: Component>(
+        &mut self,
+        mut f: impl FnMut(EntityKey, &mut A, &mut B, &mut C),
+    ) {
+        assert!(
+            A::ID != B::ID && A::ID != C::ID && B::ID != C::ID,
+            "for_each3_mut 的三个组件必须互不相同"
+        );
+        if A::ID == Parent::ID || B::ID == Parent::ID || C::ID == Parent::ID {
+            self.bump_hierarchy_epoch();
+        }
+        let sleeping = &self.physics_sleeping;
+        let mut touched = false;
+        for arch in &mut self.archetypes {
+            apply3_mut_arch(arch, &mut |key, a, b, c| {
+                if sleeping.binary_search(&key).is_err() {
+                    touched = true;
+                    f(key, a, b, c);
+                }
+            });
+        }
+        if touched
+            && (A::ID == crate::Transform::ID
+                || B::ID == crate::Transform::ID
+                || C::ID == crate::Transform::ID)
+        {
+            self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
+        }
+    }
+
     pub fn par_for_each2_mut<A: Component, B: Component>(
         &mut self,
         threads: usize,
@@ -201,6 +270,9 @@ impl World {
         assert_ne!(A::ID, B::ID, "par_for_each2_mut 的两个组件不能相同");
         if A::ID == Parent::ID || B::ID == Parent::ID {
             self.bump_hierarchy_epoch();
+        }
+        if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
         if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
             self.transform_dirty_all = true;

@@ -1,0 +1,103 @@
+{
+  "date": "2026-12-21",
+  "fixture": "physics_yard_mid",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz",
+    "cores": 8,
+    "logical_processors": 16,
+    "memory_bytes": 34262626304,
+    "os": "Microsoft Windows 10 专业版 10.0.19045",
+    "rust": "1.98.1 MSVC"
+  },
+  "workload": {
+    "dynamic_boxes": 5000,
+    "static_boxes": 20000,
+    "entities": 25000,
+    "dt_seconds": 0.016666668,
+    "warmup_steps": 18,
+    "samples_per_round": 24,
+    "rounds": 5
+  },
+  "metrics": {
+    "full_step_ms": {
+      "p50_median": 4.991,
+      "p95_median": 5.626,
+      "p99_median": 6.635,
+      "p50_range": [4.912, 5.712],
+      "p95_range": [5.111, 8.643],
+      "p99_range": [5.176, 8.989]
+    },
+    "rapier_prepare_run_ms": {
+      "p50_median": 0.249,
+      "p95_median": 0.257,
+      "p99_median": 0.267,
+      "p50_range": [0.226, 0.295],
+      "p95_range": [0.228, 0.301],
+      "p99_range": [0.242, 0.305]
+    },
+    "setup_ms": {
+      "median": 11.404,
+      "range": [10.403, 12.746]
+    },
+    "first_step_ms": {
+      "median": 124.363,
+      "range": [112.279, 147.790]
+    },
+    "sample_allocations": {
+      "calls": 0,
+      "bytes": 0,
+      "every_round_exact": true
+    },
+    "memory_run_peak_working_set_bytes": 110444544,
+    "memory_run_peak_working_set_mib": 105.328
+  },
+  "state": {
+    "initial_hash": "7918e27c891574d5",
+    "warmup_hash": "d7fe20bac91574d5",
+    "end_hash": "d7fe20bac91574d5",
+    "first_box_y": 0.496847,
+    "pipeline_skip_regression": "passed",
+    "settled_sleep_allocation_regression": "debug_and_release_0_calls_0_bytes"
+  },
+  "budgets": {
+    "full_step_p99_ms": 6.7,
+    "rapier_prepare_run_p99_ms": 4.0,
+    "working_set_bytes": 1073741824,
+    "load_ms": 200
+  },
+  "result": {
+    "formal_median_gate": "pass",
+    "raw_round_p99_over_budget": [1, 2],
+    "gpu": "not_applicable_to_the_cpu_physics_yard_fixture",
+    "open": [
+      "strict every-round p99 interpretation requires an isolated acceptance host"
+    ]
+  },
+  "logs": {
+    "round_1": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/round-1.log",
+      "sha256": "1f65a15717761fa78f81d679c5bc4f0db44e45382d65a35855da963aebfc3af2"
+    },
+    "round_2": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/round-2.log",
+      "sha256": "2e0db702a7c123f0421d2593dce852969a582ff1b3ec01635ef03c64e158bc61"
+    },
+    "round_3": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/round-3.log",
+      "sha256": "50b7d1a2d6bd9420ccfb3764e1296222a75cf5ba48856b99fecae5ac2dbe2877"
+    },
+    "round_4": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/round-4.log",
+      "sha256": "27c35372b33d9c9868f5b6a38af620106eef0439a6f9d269c68aee82625c08ca"
+    },
+    "round_5": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/round-5.log",
+      "sha256": "fd36d852ed7dc684fa764e7fa35aac437cbcda14336b84259fac0e5cc30c4b5e"
+    },
+    "memory": {
+      "path": "tmp/xgc-goal-1221/s2-physics-final/memory-run.log",
+      "sha256": "9c3c6961c1ed88a2e648f6ef5f320e7efb96ac210323e3f365fda3bac36d2de7"
+    }
+  },
+  "source": "five formal Release rounds and one dedicated memory process immediately before the evidence commit"
+}

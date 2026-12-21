@@ -52,6 +52,12 @@ impl RapierWorld {
     /// rapier 的岛屿构建顺序与插入顺序有关，整表重建会让所有刚体的 handle 重排、
     /// 在飞的速度与接触缓存全丢；增量修补保留未变化刚体的 handle，只替换真的变了的那几个。
     pub fn ensure_built(&mut self, world: &World) {
+        if self.built_signature.is_some()
+            && self.built_world_revision == world.revision()
+            && self.built_physics_body_epoch == world.physics_body_epoch()
+        {
+            return;
+        }
         let mut probe = std::mem::take(&mut self.body_probe);
         probe.clear();
         world.for_each::<PhysicsBody>(|key, def| {
@@ -73,9 +79,13 @@ impl RapierWorld {
         }
         if self.built_signature.is_none() {
             self.rebuild(world, probe);
+            self.built_world_revision = world.revision();
+            self.built_physics_body_epoch = world.physics_body_epoch();
             return;
         }
         self.patch_bodies(world, probe);
+        self.built_world_revision = world.revision();
+        self.built_physics_body_epoch = world.physics_body_epoch();
     }
 
     /// 建体表整份重建过多少次（累计）；稳态下只应增长一次。
@@ -98,6 +108,8 @@ impl RapierWorld {
         self.bodies = RigidBodySet::new();
         self.colliders = ColliderSet::new();
         self.links.clear();
+        self.pipeline_initialized = false;
+        self.settled_frames = 0;
         self.rebuilds += 1;
         // 刚体表整份换新，角色刚体也随之消失，签名清掉让 `ensure_characters` 重建。
         self.characters.clear();
@@ -207,6 +219,8 @@ impl RapierWorld {
         self.body_probe = old_signature;
         if changed {
             self.body_patches += 1;
+            self.pipeline_initialized = false;
+            self.settled_frames = 0;
             // 碰撞体增删后查询结构必须显式重建，否则射线 / 形状查询继续用旧 BVH。
             self.query.update(&self.colliders);
         }

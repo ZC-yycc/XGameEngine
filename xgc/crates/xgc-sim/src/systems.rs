@@ -37,7 +37,7 @@ impl System for PhysicsSystem {
 
     fn run(&mut self, world: &mut World, dt: f32) {
         let gravity = self.gravity;
-        world.for_each2_mut::<Velocity, PhysicsBody>(|_, velocity, body| {
+        world.for_each2_mut_skipping_physics_sleep::<Velocity, PhysicsBody>(|_, velocity, body| {
             if !body.is_dynamic() {
                 return;
             }
@@ -74,18 +74,20 @@ impl System for GroundCollisionSystem {
 
     fn run(&mut self, world: &mut World, _dt: f32) {
         let ground = self.ground_y;
-        world.for_each3_mut::<Transform, Velocity, PhysicsBody>(|_, transform, velocity, body| {
-            if !body.is_dynamic() {
-                return;
-            }
-            let half = support_half(body);
-            if transform.position[1] - half < ground {
-                transform.position[1] = ground + half;
-                if velocity.linear[1] < 0.0 {
-                    velocity.linear[1] = 0.0;
+        world.for_each3_mut_skipping_physics_sleep::<Transform, Velocity, PhysicsBody>(
+            |_, transform, velocity, body| {
+                if !body.is_dynamic() {
+                    return;
                 }
-            }
-        });
+                let half = support_half(body);
+                if transform.position[1] - half < ground {
+                    transform.position[1] = ground + half;
+                    if velocity.linear[1] < 0.0 {
+                        velocity.linear[1] = 0.0;
+                    }
+                }
+            },
+        );
     }
 }
 
@@ -285,14 +287,30 @@ impl System for VelocitySystem {
         // 动态体的回写下一帧又把 Transform 覆盖回去）。
         world.for_each::<CharacterController>(|key, _| characters.push(key));
         characters.sort_unstable();
-        world.par_for_each2_mut::<Transform, Velocity>(self.threads, |key, transform, velocity| {
-            if characters.binary_search(&key).is_ok() {
-                return;
-            }
-            for axis in 0..3 {
-                transform.position[axis] += velocity.linear[axis] * dt;
-            }
-        });
+        if self.threads == 1 {
+            world.for_each2_mut_skipping_physics_sleep::<Transform, Velocity>(
+                |key, transform, velocity| {
+                    if characters.binary_search(&key).is_ok() {
+                        return;
+                    }
+                    for axis in 0..3 {
+                        transform.position[axis] += velocity.linear[axis] * dt;
+                    }
+                },
+            );
+        } else {
+            world.par_for_each2_mut::<Transform, Velocity>(
+                self.threads,
+                |key, transform, velocity| {
+                    if characters.binary_search(&key).is_ok() {
+                        return;
+                    }
+                    for axis in 0..3 {
+                        transform.position[axis] += velocity.linear[axis] * dt;
+                    }
+                },
+            );
+        }
         self.characters = characters;
     }
 }

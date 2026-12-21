@@ -360,6 +360,10 @@ pub struct World {
     body_motion_handle: BodyMotionHandle,
     /// 读档后的刚体恢复队列；下一物理步求解前消费，恢复世界时清空。
     body_restores: Vec<BodyRestore>,
+    /// 直接借用 `PhysicsBody` 后的变更代际；物理建体缓存用它跳过稳态全量探针。
+    physics_body_epoch: u64,
+    /// 物理后端标记的睡眠刚体句柄，纯瞬态，按 `EntityKey` 排序供系统二分查询。
+    physics_sleeping: Vec<EntityKey>,
 }
 
 impl Default for World {
@@ -399,6 +403,8 @@ impl World {
             raycast_handle: RaycastHandle::default(),
             body_motion_handle: BodyMotionHandle::default(),
             body_restores: Vec::new(),
+            physics_body_epoch: 0,
+            physics_sleeping: Vec::new(),
         };
         world.register_builtin_components();
         world
@@ -484,6 +490,9 @@ impl World {
             self.mark_transform_dirty(key);
             self.invalidate_transform_cache();
         }
+        if T::ID == PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
         let meta = self.meta(key)?;
         let arch = self.archetypes.get_mut(meta.archetype as usize)?;
         let column = arch.columns.get_mut(&T::ID)?;
@@ -531,6 +540,9 @@ impl World {
         if T::ID == Transform::ID {
             self.transform_dirty_all = true;
             self.invalidate_transform_cache();
+        }
+        if T::ID == PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
         for arch in &mut self.archetypes {
             let Archetype {
@@ -588,6 +600,33 @@ impl World {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// 直接借用 `PhysicsBody` 的变更代际。它是运行时缓存判据，不进世界数据 / 哈希。
+    pub fn physics_body_epoch(&self) -> u64 {
+        self.physics_body_epoch
+    }
+
+    /// 当前由物理后端标记为睡眠的刚体句柄，供固定步系统跳过无效写入。
+    pub fn physics_sleeping(&self) -> &[EntityKey] {
+        &self.physics_sleeping
+    }
+
+    pub fn is_physics_sleeping(&self, key: EntityKey) -> bool {
+        self.physics_sleeping.binary_search(&key).is_ok()
+    }
+
+    /// 更新睡眠刚体提示。调用方须传入当前有效句柄，列表会复用已有容量并保持有序。
+    pub fn set_physics_sleeping(&mut self, sleeping: impl IntoIterator<Item = EntityKey>) {
+        self.physics_sleeping.clear();
+        self.physics_sleeping.extend(sleeping);
+        self.physics_sleeping.sort_unstable();
+        self.physics_sleeping.dedup();
+    }
+
+    /// 清除物理睡眠提示（切场景 / 恢复快照时使用）。
+    pub fn clear_physics_sleeping(&mut self) {
+        self.physics_sleeping.clear();
     }
 
     /// 层级输入的拓扑代际：只增不减，供派生系统判断能否复用节点表。

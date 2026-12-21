@@ -242,6 +242,7 @@ impl World {
         self.clear_raycast_handle();
         self.clear_body_motion_handle();
         self.body_restores.clear();
+        self.physics_sleeping.clear();
         self.clear_collision_events();
         self.clear_animation_events();
         self.body_velocities.clear();

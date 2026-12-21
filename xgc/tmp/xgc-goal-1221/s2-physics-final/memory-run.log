@@ -1,0 +1,12 @@
+
+running 2 tests
+test physics_yard_mid ... ok
+test physics_yard_mid_systems ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 1.35s
+
+
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=14.420 first_step_ms=143.552 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=6.547 p95_ms=7.573 p99_ms=9.246 allocations=0 bytes=0
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.293 p95_ms=0.326 p99_ms=0.336 allocations=0 bytes=0
+

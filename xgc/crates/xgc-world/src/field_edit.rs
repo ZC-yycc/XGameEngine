@@ -4,7 +4,7 @@ use xgc_base::EntityId;
 use xgc_reflect::Component;
 use xgc_reflect::{ComponentId, FieldPath, Value};
 
-use crate::{Column, Parent, World};
+use crate::{Column, Parent, PhysicsBody, World};
 
 pub(crate) enum FieldEditError {
     Path(String),
@@ -97,6 +97,10 @@ impl World {
         if component == crate::Transform::ID {
             self.mark_transform_dirty_by_id(id);
             self.invalidate_transform_cache();
+            self.physics_sleeping.clear();
+        }
+        if component == PhysicsBody::ID {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
         let (_, meta) = self
             .meta_by_id(id)

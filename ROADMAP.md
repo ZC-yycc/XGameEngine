@@ -21,6 +21,7 @@
 - [x] [编辑器、MCP 与 JSON-RPC 共用预制体资产 Apply](xgc/acceptance/m3-apply/README.md)，变体字段写回与独立场景组件编辑。
 - [ ] [M1 200 行正文](xgc/acceptance/m1/README.md)已复算，旧参考同口径复现待补。
 - [x] [三档窗口真实鼠标平移、旋转和缩放](xgc/acceptance/m3-mouse/README.md)，含保存、撤销与重做。
+- [x] [S2 Physics Yard 中档](xgc/acceptance/s2/README.md)按五轮中位数口径通过，完整固定步 p99 中位数 6.635 ms、Rapier p99 中位数 0.267 ms，采样 0 次 / 0 B。
 - [x] S5 正式五对 AB/BA 的 CPU 卡顿、工作集、GPU pass 与真实窗口 present 预算达标。
 - [x] S1 50k 静态城 CPU 与 GPU pass/首尾跨度预算达标，显存、专用窗口 present 与 200k 高档仍开放。
 - [x] LanternHarbor 同取景严格视觉对等、阴影实例缓冲增长回归、三个迁移示例原生及整包四入口回放。

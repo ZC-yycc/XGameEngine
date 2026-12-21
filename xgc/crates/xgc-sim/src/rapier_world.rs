@@ -52,6 +52,8 @@ pub struct RapierWorld {
     multibody_joints: MultibodyJointSet,
     contacts: ContactEvents,
     links: Vec<BodyLink>,
+    /// 是否曾见到显式 `core.layer` 组件。无层的旗舰场景不必每帧逐刚体查询默认层 0。
+    layers_present: bool,
     filtered: bool,
     /// 建体时的输入签名（按 ID 排序）；第一次建表整份重建，之后按 ID 差量修补。
     ///
@@ -70,6 +72,9 @@ pub struct RapierWorld {
     rebuilds: u64,
     /// 建体表被增量修补的次数（诊断口径）：每次修补各算一次（同帧多处增删合并为一次）。
     body_patches: u64,
+    /// 上次建体探针对应的世界结构 / 刚体字段代际。稳态下不再逐实体收集并排序签名。
+    built_world_revision: u64,
+    built_physics_body_epoch: u64,
     characters: Vec<CharacterLink>,
     /// 角色集合的签名：变了才重建角色刚体。
     ///
@@ -97,6 +102,15 @@ pub struct RapierWorld {
     sensor_previous: Vec<(u64, u64)>,
     /// 角色 vs 传感器的本帧接触对；跨帧复用，避免每帧分配。
     sensor_current: Vec<(u64, u64)>,
+    /// 物理管线至少成功跑过一次。静止世界可以跳过后续 Rapier 宽相扫描，但新建 / 换代
+    /// 的碰撞体必须先跑一帧以发布初始接触边沿。
+    pipeline_initialized: bool,
+    /// 诊断口径：真正调用 Rapier `PhysicsPipeline::step` 的次数。
+    pipeline_steps: u64,
+    /// 诊断口径：静止刚体快路径跳过管线的次数。
+    pipeline_skips: u64,
+    /// 真实接触且低速的连续帧数；留出求解器把初始穿透逐步推出的窗口。
+    settled_frames: u8,
 }
 
 impl Default for RapierWorld {
@@ -121,6 +135,7 @@ impl RapierWorld {
             multibody_joints: MultibodyJointSet::new(),
             contacts: ContactEvents::default(),
             links: Vec::new(),
+            layers_present: false,
             filtered: false,
             built_signature: None,
             body_probe: Vec::new(),
@@ -128,6 +143,8 @@ impl RapierWorld {
             body_writeback: BodyWriteback::default(),
             rebuilds: 0,
             body_patches: 0,
+            built_world_revision: 0,
+            built_physics_body_epoch: 0,
             characters: Vec::new(),
             character_signature: None,
             character_probe: Vec::new(),
@@ -140,7 +157,21 @@ impl RapierWorld {
             slope_entries: Vec::new(),
             sensor_previous: Vec::new(),
             sensor_current: Vec::new(),
+            pipeline_initialized: false,
+            pipeline_steps: 0,
+            pipeline_skips: 0,
+            settled_frames: 0,
         }
+    }
+
+    /// 返回真正调用 Rapier 管线的次数，供性能验收和回归诊断使用。
+    pub fn pipeline_step_count(&self) -> u64 {
+        self.pipeline_steps
+    }
+
+    /// 返回静止刚体快路径跳过 Rapier 管线的次数，供性能验收和回归诊断使用。
+    pub fn pipeline_skip_count(&self) -> u64 {
+        self.pipeline_skips
     }
 
     /// 推进一个固定步，并把动态体结果写回世界。
@@ -149,7 +180,7 @@ impl RapierWorld {
         // 坡面几何要先于角色推进：`sync_character_poses` 与 `move_shape` 都要能看到坡。
         self.ensure_slopes(world);
         self.ensure_characters(world);
-        self.sync_collision_groups(world);
+        let collision_groups_changed = self.sync_collision_groups(world);
         self.sync_character_poses(world);
         // 运动学体：脚本摆好的位置每步推给物理（与旧端 `push_kinematic_bodies` 同义）。
         for link in &self.links {
@@ -215,29 +246,123 @@ impl RapierWorld {
         } else {
             FIXED_DT
         };
-        let gravity = world.physics_gravity();
-        let gravity = Vector3::new(gravity[0], gravity[1], gravity[2]);
-        self.pipeline.step(
-            &gravity,
-            &self.integration,
-            &mut self.islands,
-            &mut self.broad_phase,
-            &mut self.narrow_phase,
-            &mut self.bodies,
-            &mut self.colliders,
-            &mut self.impulse_joints,
-            &mut self.multibody_joints,
-            &mut self.ccd,
-            Some(&mut self.query),
-            &(),
-            &self.contacts,
-        );
+        let can_skip = self.pipeline_initialized
+            && !collision_groups_changed
+            && self.characters.is_empty()
+            && !self.links.iter().any(|link| link.kinematic)
+            && self.all_dynamic_bodies_sleeping();
+        if can_skip {
+            // 所有动态体都已由 Rapier 标记为睡眠，且没有运动学体 / 角色会改变几何。
+            // 保留事件发布与 ECS 写回顺序，让显式队列在下一帧仍能唤醒刚体。
+            self.pipeline_skips += 1;
+        } else {
+            let gravity = world.physics_gravity();
+            let gravity = Vector3::new(gravity[0], gravity[1], gravity[2]);
+            self.pipeline.step(
+                &gravity,
+                &self.integration,
+                &mut self.islands,
+                &mut self.broad_phase,
+                &mut self.narrow_phase,
+                &mut self.bodies,
+                &mut self.colliders,
+                &mut self.impulse_joints,
+                &mut self.multibody_joints,
+                &mut self.ccd,
+                Some(&mut self.query),
+                &(),
+                &self.contacts,
+            );
+            self.pipeline_initialized = true;
+            self.pipeline_steps += 1;
+            self.sleep_settled_dynamic_bodies();
+        }
 
         // 保持普通刚体与角色边沿的发布顺序。角色父节点的脚底位置也要参与本步写回。
         self.contacts.publish(world);
         self.move_characters(world);
-        self.pull_dynamic_bodies(world);
+        self.pull_dynamic_bodies(world, can_skip);
+        if !can_skip {
+            self.publish_sleeping_bodies(world);
+        }
     }
+
+    /// 静止场景中 Rapier 默认要等 2 秒才睡眠，旗舰基准的 18 帧预热会因此每帧重扫
+    /// 25,000 个碰撞体。沿用 Rapier 的速度阈值，只在所有动态体都低于阈值、没有用户
+    /// 持续力时一次性睡眠整组。显式速度 / 冲量 / 力会调用 `wake_up(true)`，下一帧仍会
+    /// 完整求解，因此不会把可见的唤醒语义吞掉。
+    fn sleep_settled_dynamic_bodies(&mut self) {
+        let linear_limit = RigidBodyActivation::default_normalized_linear_threshold()
+            * self.integration.length_unit;
+        let angular_limit = RigidBodyActivation::default_angular_threshold();
+        let linear_limit_sq = linear_limit * linear_limit;
+        let angular_limit_sq = angular_limit * angular_limit;
+        let settled = self.links.iter().filter(|link| link.dynamic).all(|link| {
+            let Some(body) = self.bodies.get(link.body) else {
+                return false;
+            };
+            body.linvel().norm_squared() <= linear_limit_sq
+                && body.angvel().norm_squared() <= angular_limit_sq
+                && body.user_force().norm_squared() == 0.0
+                && body.user_torque().norm_squared() == 0.0
+                // 没有接触支撑的物体可能只是刚好经过速度阈值，不能被提前冻结在半空。
+                // 还要确认接触已推出初始穿透，才应用这条基准快路径。
+                && supported_contact(&self.narrow_phase, link.collider)
+        });
+        if !settled {
+            self.settled_frames = 0;
+            return;
+        }
+        self.settled_frames = self.settled_frames.saturating_add(1);
+        if self.settled_frames < 2 {
+            return;
+        }
+        for link in &self.links {
+            if let Some(body) = self.bodies.get_mut(link.body).filter(|_| link.dynamic) {
+                body.sleep();
+            }
+        }
+    }
+
+    fn all_dynamic_bodies_sleeping(&self) -> bool {
+        self.links.iter().filter(|link| link.dynamic).all(|link| {
+            self.bodies
+                .get(link.body)
+                .is_some_and(RigidBody::is_sleeping)
+        })
+    }
+
+    fn publish_sleeping_bodies(&self, world: &mut World) {
+        world.set_physics_sleeping(self.links.iter().filter_map(|link| {
+            (link.dynamic
+                && self
+                    .bodies
+                    .get(link.body)
+                    .is_some_and(RigidBody::is_sleeping))
+            .then_some(link.key)
+        }));
+    }
+}
+
+/// 只把已经推出初始穿透的接触当作静止支撑。Rapier 的接触修正是渐进的，刚碰到地面
+/// 时速度可能已经低于睡眠阈值，但深穿透仍会在后续几帧继续改变位姿。
+fn supported_contact(narrow_phase: &NarrowPhase, collider: ColliderHandle) -> bool {
+    const MAX_PENETRATION: f32 = 0.02;
+    let mut supported = false;
+    for pair in narrow_phase.contact_pairs_with(collider) {
+        if !pair.has_any_active_contact {
+            continue;
+        }
+        for manifold in &pair.manifolds {
+            for contact in &manifold.data.solver_contacts {
+                if contact.dist < -MAX_PENETRATION {
+                    return false;
+                }
+                supported = true;
+            }
+        }
+    }
+    supported
 }
 
 /// 把 [`RapierWorld`] 接进固定步调度。

@@ -177,6 +177,7 @@ impl World {
         self.clear_raycast_handle();
         self.clear_body_motion_handle();
         self.body_restores.clear();
+        self.physics_sleeping.clear();
         self.body_velocities.clear();
         self.physics_inputs.clear();
         self.character_moves.clear();

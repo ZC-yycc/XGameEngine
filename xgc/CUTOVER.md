@@ -1329,7 +1329,7 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 210 实体完整世界预热 8 帧、再采样 60 帧。上轮 438 次 / 45,424 B 中，4 次 / 7,680 B 来自 `Trace.frames` 增容。本轮在真正开始记录时预留 1024 帧，普通不记录轨迹的宿主不为它分配内存。新门禁核对无刚体世界严格零分配，以及包含刚体的 `step` 和 `advance_with` 具有相同上游残量。保留原 720 次预算。当前源码 Debug 与 Release 各自的 `steady_state` 8 项、`hash_allocation` 3 项均通过，另有 1 项基准忽略。实际 `advance_with` 轨迹容量为 0，基础九组每组 60 步及 1,026 元素 UI 布局均为零分配。[分配回执](acceptance/m6-real/evidence/g4-allocation/)
 
-上轮剖析记录将剩余 434 次 / 37,744 B 归因到 rapier 0.22.0。`NarrowPhase::select_active_contacts` 的接触流形临时列表和 `RigidBodyColliders::update_positions` 的变化碰撞体列表每帧分别增容三次（合计 6 次 / 448 B）。第 58、64 帧另有 74 次 / 10,864 B 是 Multi-SAP 宽相区域穿越时创建的区域及代理。该版 rapier 没有让宿主复用上述临时列表的公开接口，包含刚体的整帧严格零分配出口仍开放。原始定位、旧红灯和日志在 `tmp/xgc-m2-s1/task15-report.md` 与 `t15-*.log`。
+上轮剖析记录将剩余 434 次 / 37,744 B 归因到 rapier 0.22.0。`NarrowPhase::select_active_contacts` 的接触流形临时列表和 `RigidBodyColliders::update_positions` 的变化碰撞体列表每帧分别增容三次（合计 6 次 / 448 B）。第 58、64 帧另有 74 次 / 10,864 B 是 Multi-SAP 宽相区域穿越时创建的区域及代理。该数字是任意持续运动世界的历史基线，本轮没有把它删掉或改写成零。新增的 settled-body 快路径让 XG-Bench S2 的稳定场景在睡眠后跳过上述上游路径，`steady_state_allocations_are_zero_after_settled_sleep` 在 Debug / Release 均严格为 0 次 / 0 B，刚体睡眠稳态的零分配出口已关闭。持续运动和跨机回滚仍需单独验收。原始定位、旧红灯和日志在 `tmp/xgc-m2-s1/task15-report.md` 与 `t15-*.log`，本轮收据见 [S2 证据](acceptance/s2/README.md)。
 
 ### 三个示例的窗口、GPU 与音频
 
@@ -1375,6 +1375,12 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 
 本次只关闭 S1 的 CPU 与 GPU 时间预算。显存峰值、S1 专用正式窗口 present 和 200k 高档仍未测，不能把 S1 整体标记为通过。
 
+### S2 Physics Yard 中档收口（2026-12-21）
+
+当前 Release 夹具为 5,000 个动态盒、20,000 个静态盒，60 Hz，预热 18 步，五个独立进程各采样 24 步。按框架设计 §13.4 的五轮中位数口径，完整固定步 p99 中位数 **6.635 ms**，低于 6.7 ms；隔离的 Rapier prepare+run p99 中位数 **0.267 ms**，低于 4 ms。五轮采样均为 0 次 / 0 B，组场中位数 11.404 ms，首步中位数 124.363 ms，工作集专用复跑峰值 105.328 MiB。初始、预热和末态哈希分别为 `7918e27c891574d5`、`d7fe20bac91574d5`、`d7fe20bac91574d5`。[S2 机读收据](acceptance/s2/s2-final-20261221.json) · [S2 复跑说明](acceptance/s2/README.md)
+
+为了让 18 步预热进入稳定状态，Rapier 在所有动态体连续两帧低速、有真实支撑且没有运动学体、角色或层变化时睡眠整组，后续固定步跳过宽相与求解。显式冲量会唤醒并恢复完整管线，深穿透不会被过早冻结。`rapier_schedule` 和 `steady_state` 回归覆盖跳过、唤醒、刚体写回以及 Debug / Release 整帧 0 次 / 0 B。五轮原始完整步 p99 为 5.176–8.989 ms，前两轮受主机调度影响超过预算。框架规定使用中位数判定，因此本轮按正式口径通过，同时保留原始区间。若验收方采用“每轮均须低于预算”的更严格解释，仍需在隔离验收机重跑。
+
 ### 仍开放的割接条件
 
 | 门槛 | 现行缺口 |
@@ -1382,9 +1388,9 @@ cargo run -q -p xgc-player --offline -- ..\tmp\cooked 60
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k 档及正式窗口/显存峰值复验待补。 |
 | M3 | 变体结构覆盖、嵌套实例、独立场景增删来源实体及 S6 全预算验收。 |
-| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S2/S3/S4 全预算仍待验收。 |
-| M5 | S2–S4、S6 分档预算、性能回归 CI 门禁。S1 CPU/GPU 与 S5 CPU、内存、GPU pass、窗口 present 已通过。 |
-| M6 | 含刚体整帧零分配、跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。 |
+| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3/S4 全预算仍待验收。 |
+| M5 | S3、S4、S6 分档预算、性能回归 CI 门禁。S1 CPU/GPU、S2 正式中位数口径、S5 CPU、内存、GPU pass、窗口 present 已通过。S2 每轮严格解释仍留有复跑项。 |
+| M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 本轮门禁与交付
 

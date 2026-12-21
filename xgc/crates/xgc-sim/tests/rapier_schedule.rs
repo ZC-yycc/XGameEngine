@@ -2,7 +2,7 @@
 //! 落地并翻滚（旧引擎同一条 rapier 求解路径），而不是停在半空。
 
 use xgc_sim::{RapierWorld, Schedule, Simulation, FIXED_DT};
-use xgc_world::{Command, GlobalTransform, PhysicsBody, Transform, Velocity, World};
+use xgc_world::{Command, GlobalTransform, PhysicsBody, PhysicsInput, Transform, Velocity, World};
 
 fn body(kind: &str) -> PhysicsBody {
     PhysicsBody {
@@ -54,6 +54,52 @@ fn default_schedule_lands_a_dynamic_cube_with_rapier() {
     assert!(
         (rotation[0] - angle.sin()).abs() > 1e-3 || rotation[2].abs() > 1e-3,
         "落地后姿态应被接触力矩改变：{rotation:?}"
+    );
+}
+
+/// 落地后的整组刚体应跳过宽相扫描，显式冲量仍要在下一步唤醒并推进。
+#[test]
+fn settled_bodies_skip_pipeline_but_impulse_wakes_them() {
+    let mut world = World::new();
+    world.spawn((
+        Transform {
+            position: [0.0, -0.5, 0.0],
+            scale: [20.0, 1.0, 20.0],
+            ..Transform::default()
+        },
+        body("static"),
+    ));
+    let cube = world.spawn((
+        Transform {
+            position: [0.0, 0.5, 0.0],
+            ..Transform::default()
+        },
+        Velocity::default(),
+        body("dynamic"),
+    ));
+    let id = world.entity(cube).unwrap();
+    let mut physics = RapierWorld::new();
+    physics.step(&mut world, FIXED_DT);
+    assert_eq!(physics.pipeline_step_count(), 1);
+    for _ in 0..16 {
+        physics.step(&mut world, FIXED_DT);
+        if physics.pipeline_skip_count() > 0 {
+            break;
+        }
+    }
+    assert!(physics.pipeline_skip_count() > 0);
+    let skips_before = physics.pipeline_skip_count();
+    let steps_before = physics.pipeline_step_count();
+    let before = world.get::<Transform>(cube).unwrap().position;
+
+    world.queue_physics_input(id, PhysicsInput::Impulse([1.0, 0.0, 0.0]));
+    physics.step(&mut world, FIXED_DT);
+    let after = world.get::<Transform>(cube).unwrap().position;
+    assert_eq!(physics.pipeline_step_count(), steps_before + 1);
+    assert_eq!(physics.pipeline_skip_count(), skips_before);
+    assert!(
+        after[0] > before[0],
+        "冲量必须唤醒睡眠刚体：{before:?} -> {after:?}"
     );
 }
 

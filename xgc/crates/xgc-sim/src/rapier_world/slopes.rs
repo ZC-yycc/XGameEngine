@@ -90,6 +90,8 @@ impl RapierWorld {
             return;
         }
         // 只重排坡面这一片：`physics.body` 与角色的刚体都不动。
+        self.pipeline_initialized = false;
+        self.settled_frames = 0;
         for link in std::mem::take(&mut self.slopes) {
             self.remove_contact_body(link.body, link.collider);
         }

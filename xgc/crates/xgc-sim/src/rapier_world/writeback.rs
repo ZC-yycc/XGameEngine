@@ -24,10 +24,13 @@ enum PoseState {
 }
 
 impl RapierWorld {
-    pub(super) fn pull_dynamic_bodies(&mut self, world: &mut World) {
+    pub(super) fn pull_dynamic_bodies(&mut self, world: &mut World, skip_sleeping: bool) {
         self.body_writeback.parented.clear();
         for link in &self.links {
             if !link.dynamic {
+                continue;
+            }
+            if skip_sleeping && world.is_physics_sleeping(link.key) {
                 continue;
             }
             if link.has_parent {

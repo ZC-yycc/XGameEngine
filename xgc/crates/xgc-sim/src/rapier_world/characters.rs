@@ -74,6 +74,8 @@ impl RapierWorld {
             return;
         }
         // 只重排角色这一片：`physics.body` 的刚体表不动。
+        self.pipeline_initialized = false;
+        self.settled_frames = 0;
         for link in std::mem::take(&mut self.characters) {
             self.bodies.remove(
                 link.body,
