@@ -159,6 +159,22 @@ impl PoseCache {
             else {
                 continue;
             };
+
+            // 形变权重只由基础剪辑驱动（旧端 `sample_morph_weights` 只取第一权重轨道，
+            // 不随交叉淡入 / 叠加层混合）。它与骨骼姿态是两条独立路径，所以没有
+            // `skin` 的模型也必须在这里得到动画权重，不能等到姿态求解成功后再写回。
+            if let (Some(sample), Some(animations)) = (
+                list.items[index].animation.as_ref(),
+                mesh.animations.as_ref(),
+            ) {
+                if !sample.clip.is_empty() {
+                    if let Some(weights) =
+                        animations.morph_weights(&sample.clip, sample.time, sample.looping)
+                    {
+                        list.items[index].animated_morph = Some(weights);
+                    }
+                }
+            }
             let (Some(skin), Some(animations)) = (&mesh.skin, &mesh.animations) else {
                 continue;
             };
@@ -252,21 +268,6 @@ impl PoseCache {
             output.extend_from_slice(&entry.pose);
             list.items[index].pose = Some(output);
             self.groups.insert(list.items[index].entity, entry_index);
-
-            // 形变权重只由基础剪辑驱动（旧端 sample_morph_weights 只取第一权重轨道，
-            // 不随交叉淡入 / 叠加层混合）。没有权重通道时这里不创建任何 Vec。
-            if let (Some(sample), Some(animations)) = (
-                list.items[index].animation.as_ref(),
-                mesh.animations.as_ref(),
-            ) {
-                if !sample.clip.is_empty() {
-                    if let Some(weights) =
-                        animations.morph_weights(&sample.clip, sample.time, sample.looping)
-                    {
-                        list.items[index].animated_morph = Some(weights);
-                    }
-                }
-            }
         }
         list.refresh_pose_metadata();
         Ok(())
