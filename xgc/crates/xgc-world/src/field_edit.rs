@@ -97,13 +97,41 @@ impl World {
             self.invalidate_transform_cache();
             self.physics_sleeping.clear();
             let revision = self.bump_revision();
-            for (row, value) in values
-                .iter()
-                .enumerate()
-                .take(self.batch_meta_scratch.len())
-            {
-                let (key, meta) = self.batch_meta_scratch[row];
-                {
+            let archetype = self
+                .batch_meta_scratch
+                .first()
+                .map(|(_, meta)| meta.archetype);
+            let homogeneous = archetype.is_some_and(|archetype| {
+                self.batch_meta_scratch
+                    .iter()
+                    .all(|(_, meta)| meta.archetype == archetype)
+            });
+            if let Some(archetype) = archetype.filter(|_| homogeneous) {
+                // 静态批脚本通常命中同一 archetype。把列借用提升到整批，避免每行重复
+                // 查 HashMap、做 trait downcast 和建立临时列借用。元数据位于不同字段，
+                // 可以与列同时借用，脏键仍按实体输入顺序登记。
+                let column = self.archetypes[archetype as usize]
+                    .columns
+                    .get_mut(&component)
+                    .expect("已校验批字段组件");
+                let transforms = column
+                    .as_any_mut()
+                    .downcast_mut::<Vec<Transform>>()
+                    .expect("内建 Transform 列类型不匹配");
+                let metas = &mut self.metas;
+                let dirty_keys = &mut self.transform_dirty_keys;
+                for ((key, meta), value) in self.batch_meta_scratch.iter().zip(values) {
+                    transforms[meta.row as usize].position =
+                        [value[0] as f32, value[1] as f32, value[2] as f32];
+                    let index = key.index() as usize;
+                    if !metas[index].transform_dirty {
+                        metas[index].transform_dirty = true;
+                        dirty_keys.push(*key);
+                    }
+                    metas[index].revision = revision;
+                }
+            } else {
+                for ((key, meta), value) in self.batch_meta_scratch.iter().zip(values) {
                     let column = self.archetypes[meta.archetype as usize]
                         .columns
                         .get_mut(&component)
@@ -114,13 +142,13 @@ impl World {
                         .expect("内建 Transform 列类型不匹配");
                     transforms[meta.row as usize].position =
                         [value[0] as f32, value[1] as f32, value[2] as f32];
+                    let index = key.index() as usize;
+                    if !self.metas[index].transform_dirty {
+                        self.metas[index].transform_dirty = true;
+                        self.transform_dirty_keys.push(*key);
+                    }
+                    self.metas[index].revision = revision;
                 }
-                let index = key.index() as usize;
-                if !self.metas[index].transform_dirty {
-                    self.metas[index].transform_dirty = true;
-                    self.transform_dirty_keys.push(key);
-                }
-                self.metas[index].revision = revision;
             }
             return Ok(true);
         }

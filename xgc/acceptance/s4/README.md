@@ -26,3 +26,9 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test script_city scri
 在保留同一 10,000 实体、32 步预热、240 步采样、脚本源码和终态判据的前提下，`try_apply_batch_vec3` 复用实体定位暂存。校验阶段只解析一次 `EntityKey + EntityMeta`，写入阶段直接复用定位结果并更新 dirty / revision。`batch:set_vec3` 的数组元素读取改用 Lua 数值转换入口，整数和浮点输入及错误信息保持不变。
 
 优化后的单次 Release 复测为 `script_phase p50/p95/p99 = 2.286/2.395/2.623 ms`，`host_step p99 = 2.704 ms`，首步加载 `29.793 ms`，分配仍为 `87 次 / 1,575,168 B 每帧`，终态脚本哈希仍为 `ddb35c3a8cba6fe5`。该收据只证明优化有效，尚未替代五轮正式统计，也没有达到脚本阶段 0.5 ms 门槛。原始输出见 [`s4-batch-optimized-20261221.log`](evidence/s4-batch-optimized-20261221.log)，SHA-256 为 `1e8ab437cd5a39a6e50e00904325eb7b001d4cb15b3ddcfb7bb8c5b8864bc42c`。
+
+## 2026-12-22 同 archetype 批写复测
+
+`try_apply_batch_vec3` 在实体都属于同一 archetype 时把 Transform 列借用提升到整批，避免每行重复查列和 downcast。混合 archetype 仍走原有逐行路径，脏键顺序、revision 和失败校验保持不变。
+
+同一夹具的单次 Release 复测为 `script_phase p50/p95/p99 = 2.178/2.261/2.325 ms`，`host_step p99 = 2.272 ms`，分配为 `87 次 / 1,575,168 B 每帧`，终态脚本哈希仍为 `ddb35c3a8cba6fe5`。该结果仍是单次复测，不能替代五轮正式统计，也没有达到 0.5 ms 门槛。原始输出见 [`s4-batch-homogeneous-20261222.log`](evidence/s4-batch-homogeneous-20261222.log)，SHA-256 为 `60d374b0ff609990518c1d7abecc8262f55554fd136764a5427fca9a922ae4fe`。

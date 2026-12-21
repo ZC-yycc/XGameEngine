@@ -1425,6 +1425,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
 - 2026-12-22 补做 cooked 包搬迁隔离复验。验收机现有构建生成的 LanternHarbor 39 文件包复制到更深的独立根后，原包与搬迁包的 895 步终态摘要、逐帧 trace 和文件表均逐字节一致，原包回放后未改变。该收据证明包内相对路径不依赖原包根目录，但 `cross_machine_gate_closed=false`，第二台机器的驱动、文件系统和回滚实测仍缺，不能替代跨机门槛。[搬迁复验](acceptance/m6-real/evidence/portable-relocation/README.md)
 - S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，S4 门槛继续开放。
+- 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，单次 Release `script_phase` p99 降为 2.325 ms，`host_step` p99 为 2.272 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这仍是单次收据，S4 的五轮正式统计和 0.5 ms 子预算继续开放。[S4 复测](acceptance/s4/README.md)
 
 #### 结构性预制体门槛的下一次实现边界
 
