@@ -24,3 +24,10 @@ trace 的宿主继续使用零容量 `Vec`，超过 1024 条的回放按原规�
 2026-12-21 [Debug](lazy-debug.log) 与 [Release](lazy-release.log) 复验各为 `steady_state`
 8 通过 / 1 忽略、`hash_allocation` 3 通过。无刚体 200 实体的 `step` 量测为 0/0，完整世界
 `step` 与 `advance_with` 均为 434 次 / 37,744 B，且 `advance_with` 的回放缓冲容量为 0。
+
+2026-12-22 以当前工作区再次执行 Release `steady_state`（`--include-ignored`、单线程、离线锁定）。
+9 项全部通过，其中基础世界、刚体睡眠稳态和 UI 60 帧均为 0 次 / 0 B；运动学父链保持已知的
+180 次 / 5,760 B 正向分配。600 帧吞吐为 13.7026 ms（0.023 ms/帧）。完整整帧和持续运动
+的 Rapier 上游残量未改变，因此本收据只补充本机 Release 复跑，不关闭完整 G4 或 XG-Bench。
+原始日志为 [steady-state-release-current-20261222.log](steady-state-release-current-20261222.log)，
+SHA-256 `9936BA51E7EAA2951190579B572540ABB771C270DDB8C4E81A8FD3ECFC202263`。

@@ -1,0 +1,27 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Finished `release` profile [optimized] target(s) in 52.73s
+     Running tests\steady_state.rs (xgc\target\release\deps\steady_state-9cdf8c67877e3d0c.exe)
+
+running 9 tests
+M0 foundation_world entities=256 warmup=8 frames_per_sample=60 child_x=549 calls_median=0 calls_range=0..0 bytes_median=0 bytes_range=0..0 samples=[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]
+test foundation_world_loop_has_no_allocations ... ok
+test hashing_many_entities_reuses_the_sort_buffer ... ok
+test hashing_numeric_and_string_fields_does_not_allocate ... ok
+kinematic parent chain: 60 帧 180 次分配 / 5760 字节
+test kinematic_parent_chain_reuses_working_storage ... ok
+test steady_state_allocations_are_zero_after_settled_sleep ... ok
+steady-state: 60 帧 0 次分配 / 0 字节，实体 210
+test steady_state_frames_stay_within_the_allocation_budget ... ok
+throughput: 600 帧 13.7026ms，0.023 ms/帧，实体 210
+test steady_state_throughput ... ok
+test ui_layout_reuses_buffers_across_worlds ... ok
+UI layout: 60 帧 / 1026 个元素 / 0 次分配 / 0 字节 / 4.8279ms
+test ui_layout_reuses_working_storage ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
