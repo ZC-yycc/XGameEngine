@@ -194,6 +194,8 @@ pub(crate) struct PoseScratch {
     pub(crate) third: Vec<LocalPose>,
     pub(crate) globals: Vec<Option<Mat4>>,
     pub(crate) chain: Vec<usize>,
+    /// 节点父项全部位于自身之前时可直接按索引合成，避免每个节点重复构造链。
+    fast_topology: bool,
 }
 
 pub(crate) struct JointPoseInputs<'a> {
@@ -232,6 +234,10 @@ impl PoseScratch {
         if self.globals.len() != count {
             self.globals.resize(count, None);
         }
+        self.fast_topology = nodes
+            .iter()
+            .enumerate()
+            .all(|(index, node)| node.parent.is_none_or(|parent| parent < index));
         self.chain.clear();
     }
 }
@@ -507,6 +513,19 @@ impl AnimationSet {
     }
 
     fn global_transforms_into(&self, scratch: &mut PoseScratch) -> Option<()> {
+        if scratch.fast_topology {
+            scratch.globals.fill(None);
+            for (index, node) in self.nodes.iter().enumerate() {
+                let pose = scratch.locals.get(index)?;
+                let local = compose(pose.translation, pose.rotation, pose.scale);
+                let global = match node.parent {
+                    Some(parent) => mul(scratch.globals.get(parent).copied().flatten()?, local),
+                    None => local,
+                };
+                *scratch.globals.get_mut(index)? = Some(global);
+            }
+            return Some(());
+        }
         scratch.globals.fill(None);
         for start in 0..self.nodes.len() {
             if scratch.globals[start].is_some() {
