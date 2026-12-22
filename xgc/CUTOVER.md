@@ -5,7 +5,7 @@
 >
 > 现行开放出口见文末「2026-12-22 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
-> **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读面板截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。面板截图不能代替完整 3D 编辑态窗口、视口操作、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
+> **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板及生产 Renderer 视口绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读视口截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。该收据关闭无头视口渲染子项，不能代替原生窗口交换链、真实鼠标操控、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 
 ## 门槛矩阵
 
@@ -1442,7 +1442,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - 2026-12-22 以 Release 独立进程复跑 S6 项目打开子项，5 次暖缓存打开 p99 **305.555 ms**，世界哈希 `ac57d14b6fbfaecc`，低于 500 ms。该轮只复测项目打开，不替代既有 UI 与 GPU 时间戳收据。[S6 项目打开复测](acceptance/s6/README.md)
 - 2026-12-22 为 S3 生产蒙皮 pass 接入已有 GPU 时间戳接口并完成单轮探针。`xgc-skin-pass` p99 **0.870 ms**，tone-map p99 **0.051 ms**，三 pass 总和 p99 **0.927 ms**，GPU 首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms，但固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体仍开放。[S3 GPU 时间戳探针](acceptance/s3/README.md)
 - 2026-12-22 用当前工作区再次独立复跑 S2 中档三轮。完整固定步 p99 为 4.977 / 5.351 / 4.988 ms，中位 4.988 ms；Rapier prepare+run p99 为 0.235 / 0.230 / 0.242 ms，中位 0.235 ms；首步中位 107.931 ms；三轮采样均为 0 次 / 0 B，哈希与 2026-12-21 收据一致，退出码均为 0。S2 当前收据与逐轮日志见 `acceptance/s2/s2-current-20261222.json` 和 `acceptance/s2/evidence/s2-current-20261222/`，当前开放表中的 S2 保持已通过。
-- 2026-12-22 增加 `xgc-editor --headless [项目]` 只读入口，复用 `EditorState::open`，不创建窗口、不写项目文件。`LanternHarbor-xgc` 实测退出 0，21 个实体的状态哈希为 `f40ed748b8d66dd4`。这只补通用编辑器打开检查，`--ui-shot`、三档编辑态截图、窗口 present 以及 M3 结构增量仍开放。[编辑器无头回执](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)
+- 2026-12-22 增加 `xgc-editor --headless [项目]` 只读入口，复用 `EditorState::open`，不创建窗口、不写项目文件。`LanternHarbor-xgc` 实测退出 0，21 个实体的状态哈希为 `f40ed748b8d66dd4`。随后 `--ui-shot` 在三档宽度用生产 Renderer 绘制真实场景视口，PNG 哈希见 [G2 视口收据](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。原生窗口交换链、真实鼠标操控、窗口 present 以及 M3 结构增量仍开放。[编辑器无头回执](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)
 - 2026-12-22 修复 `xgc-store` native plugin 回归夹具的 Windows 并行目录碰撞。夹具目录在进程号和时间戳之外加入进程内原子序号，避免并行测试的 Drop 误删另一用例目录或改写其 manifest。默认并发的 `cargo test --workspace --all-targets --locked --offline` 复跑退出 0，运行时契约与验收预算没有变化。
 
 #### 结构性预制体门槛的下一次实现边界
@@ -1487,14 +1487,14 @@ Showcase 的仓库旧轨迹从第 0 步分叉。冻结 `7da5eba` 对当前同一
 
 该结果关闭 S4 脚本阶段、固定步和加载预算门槛。S3、S1 200k GPU、M3 结构性预制体、M1 同口径旧参考和 M6 跨机隔离仍保持开放，顶部全量割接结论不变。
 
-### 2026-12-22 编辑器无头面板截图入口
+### 2026-12-22 编辑器无头视口截图入口
 
-`xgc-editor --ui-shot <PNG> --ui-size WxH <项目>` 现在复用编辑器自身的工具栏、层级与 Inspector
-绘制路径，在不创建原生窗口且不写项目文件的条件下生成只读面板截图。`LanternHarbor-xgc`
+`xgc-editor --ui-shot <PNG> --ui-size WxH <项目>` 现在复用编辑器自身的工具栏、层级、Inspector
+和生产 Renderer 视口绘制路径，在不创建原生窗口且不写项目文件的条件下生成只读视口截图。`LanternHarbor-xgc`
 在 1280×720、1440×720、1920×720 三档均退出 0，PNG 与 SHA-256 见
 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。
-该入口关闭通用 `--ui-shot` 与三档面板排版子项，中央区域仍不冒充完整 3D 视口，M6 的真实编辑态
-窗口、视口操作和 present 门槛继续开放。
+该入口关闭通用 `--ui-shot`、三档面板排版和无头视口渲染子项。原生窗口交换链、真实编辑态
+操控和 present 门槛继续开放。
 
 ### 2026-12-22 S3 无脚本世界快路径
 

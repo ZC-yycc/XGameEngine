@@ -25,7 +25,9 @@ use eframe::wgpu;
 use xgc_host::native::NativePluginTrust;
 use xgc_host::window::{fit_viewport, WindowInput};
 use xgc_host::WindowAudio;
+use xgc_reflect::Component;
 use xgc_sim::DEFAULT_UI_VIEWPORT;
+use xgc_world::MeshRenderer;
 
 use xgc_render::{GpuContext, MeshCache, Renderer};
 
@@ -92,11 +94,11 @@ pub struct EditorApp<'a> {
     hierarchy_keys: Vec<(EntityId, EntityKey)>,
 }
 
-/// 在不创建原生窗口的情况下合成编辑器面板截图。
+/// 在不创建原生窗口的情况下合成编辑器视口截图。
 ///
 /// 这个入口复用编辑器自己的工具栏、层级和 Inspector 绘制函数，便于 CI 和验收机
-/// 对真实项目做三档宽度的只读截图检查。3D 视口需要 eframe 的渲染状态，因此这里
-/// 保持面板截图的职责边界，不触碰项目文件或编辑器偏好。
+/// 对真实项目做三档宽度的只读截图检查。中央区域使用生产 Renderer 绘制实际场景，
+/// 面板仍由编辑器自己的 egui 绘制函数负责，不触碰项目文件或编辑器偏好。
 pub(crate) fn render_ui_shot(
     state: EditorState,
     width: u32,
@@ -111,10 +113,47 @@ pub(crate) fn render_ui_shot(
     install_fonts(&ctx);
     ctx.style_mut(|style| style.animation_time = 0.0);
     let mut app = EditorApp::new(state, NativePluginTrust::default());
-    let first_entity = { app.state.world().entity_ids(None).next() };
+    let first_entity = { app.state.world().entity_ids(Some(MeshRenderer::ID)).next() };
     if let Some(entity) = first_entity {
         app.state.select(Some(entity));
     }
+    // 无头入口与真实编辑器共用生产 Renderer。这样截图中的中央区域会显示实际
+    // 场景视口，面板仍由同一套 egui 绘制函数负责，避免验收图只证明面板存在。
+    const VIEWPORT_SIZE: [u32; 2] = [800, 450];
+    let viewport_texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("xgc-editor-ui-shot-viewport"),
+        size: wgpu::Extent3d {
+            width: VIEWPORT_SIZE[0],
+            height: VIEWPORT_SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let mut viewport_renderer = Renderer::new(app.viewport_meshes());
+    if let Some(project) = &app.state.project {
+        let manifest = project.manifest();
+        viewport_renderer.apply_project_settings(&gpu, manifest.render, manifest.quality);
+    }
+    viewport_renderer
+        .render_selected(
+            &gpu,
+            &viewport_texture,
+            app.state.world(),
+            app.state.selected(),
+        )
+        .map_err(|err| format!("渲染编辑器截图视口失败：{err}"))?;
+
+    let (device, queue) = (gpu.device(), gpu.queue());
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+    let viewport_view = viewport_texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let viewport_id =
+        renderer.register_native_texture(device, &viewport_view, wgpu::FilterMode::Linear);
     let output = ctx.run(
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -143,17 +182,16 @@ pub(crate) fn render_ui_shot(
                     app.inspector(ui);
                 });
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.centered_and_justified(|ui| ui.allocate_space(ui.available_size()));
+                if let Some(rect) = fit_viewport(ui.available_rect_before_wrap(), VIEWPORT_SIZE) {
+                    ui.put(rect, egui::Image::new((viewport_id, rect.size())));
+                }
             });
         },
     );
-    let (device, queue) = (gpu.device(), gpu.queue());
-    let format = wgpu::TextureFormat::Rgba8Unorm;
     let dimensions = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width, height],
         pixels_per_point: output.pixels_per_point,
     };
-    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
     for (id, delta) in &output.textures_delta.set {
         renderer.update_texture(device, queue, *id, delta);
     }
