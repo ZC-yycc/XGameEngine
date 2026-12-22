@@ -6,6 +6,8 @@
 > 现行开放出口见文末「2026-12-22 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
 > **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板及生产 Renderer 视口绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读视口截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。该收据关闭无头视口渲染子项，不能代替原生窗口交换链、真实鼠标操控、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
+>
+> **2026-12-22 工作区回归**：在当前提交以默认并行线程执行 `cargo test --manifest-path xgc/Cargo.toml --workspace --all-targets --locked --offline`，235 个测试目标均报告 `ok`，失败数为 0，命令退出码为 0。完整输出保存在 [`acceptance/workspace-test-20261222.log`](acceptance/workspace-test-20261222.log)，SHA-256 为 `562D9B56A2F11E9A49FAD23A47CD32C2BFCEFBC1CCF50ACD6EB81FDBA4F43A77`。
 
 ## 门槛矩阵
 
