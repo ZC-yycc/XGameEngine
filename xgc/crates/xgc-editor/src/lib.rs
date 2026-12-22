@@ -66,6 +66,26 @@ pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     ))
 }
 
+/// 只读合成编辑器面板截图。截图尺寸和输出路径由调用方明确提供，过程不写项目状态。
+pub fn ui_shot(
+    path: Option<PathBuf>,
+    width: u32,
+    height: u32,
+    output: PathBuf,
+) -> Result<String, String> {
+    let state = match path {
+        Some(path) => EditorState::open(path)?,
+        None => EditorState::demo(),
+    };
+    app::render_ui_shot(state, width, height, &output)?;
+    Ok(format!(
+        "xgc-editor ui-shot {}x{} {}",
+        width,
+        height,
+        output.display()
+    ))
+}
+
 struct PlaySession {
     selected: Option<EntityId>,
     runner: ScriptedRunner,

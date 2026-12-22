@@ -7,7 +7,7 @@
 > **2026-12-18 G4 补测**：`steady_state`/`hash_allocation` 零分配回归与三示例 CPU 重跑记录在 `tmp/xgc-m6-g4/REPORT.md`，m2-course headless golden 已重录，详见 [`CUTOVER.md`](../../CUTOVER.md) §10.4–§10.5。
 > **2026-12-21 复验**：G3 严格同取景对照两帧均通过（内部 0.0009% / 0.0002%），并修复切关后的阴影实例缓冲越界，895 步轨迹逐字节不变；证据和复跑方法见 [G3](evidence/g3-strict-parity/README.md)。G4 固定仿真 Debug / Release 完成 trace 懒预留及 Rapier 残量归因（434 次 / 37,744 B，自有层在该夹具下为 0），完整整帧零分配仍开放，见 [G4](evidence/g4-allocation/README.md)。本文件 §0/§1 为当前结论，§2–§9 保留 2026-12-18 原始回执与旧取景口径结果。
 > **2026-12-22 Release 复测**：`xgc-sim` 的 `steady_state` 目标 8 项中 8 项通过，基础世界、刚体睡眠稳态和 UI 60 帧均为 0 次 / 0 B，运动学父链用例保持 180 次 / 5,760 B 的已知正向分配。`hash_allocation` 3 项全部通过，动画层、状态和 LOD 路径均为 0 次分配。完整整帧与持续运动的零分配门槛仍按 CUTOVER 保持开放。日志见 [`evidence/g4-allocation/steady-state-release-20261222-rerun.log`](evidence/g4-allocation/steady-state-release-20261222-rerun.log)（SHA-256 `0E93BF4B98E3904F18768D173B8819E2E17EAB57E362E907F83A5A1C7B466B36`）和 [`evidence/g4-allocation/hash-allocation-release-20261222-rerun.log`](evidence/g4-allocation/hash-allocation-release-20261222-rerun.log)（SHA-256 `EED0EAB39FB19032F0DB4FD9F43DF969F326127CBE9909DE141CF8E1910FAF06`）。
-> **2026-12-22 编辑器无头入口**：`xgc-editor --headless xgc/acceptance/real-project/LanternHarbor-xgc` 以 Release 之外的本地 debug 构建复验退出 0，读出 `entities=21`、状态哈希 `f40ed748b8d66dd4`、项目 `LanternHarbor` 和入口场景 `harbor`。该入口复用 `EditorState::open`，只读、不创建原生窗口、不写项目文件。回执见 [`evidence/g2-editor-headless-20261222.log`](evidence/g2-editor-headless-20261222.log)，SHA-256 `CB91EFB9587469C27B7ABEAC6AD88B99CD12283855F85B92ED957C540415A951`。它补上通用无头打开检查，`--ui-shot`、三档编辑态截图与复杂结构 Apply 仍开放。
+> **2026-12-22 编辑器无头入口**：`xgc-editor --headless xgc/acceptance/real-project/LanternHarbor-xgc` 以 Release 之外的本地 debug 构建复验退出 0，读出 `entities=21`、状态哈希 `f40ed748b8d66dd4`、项目 `LanternHarbor` 和入口场景 `harbor`。该入口复用 `EditorState::open`，只读、不创建原生窗口、不写项目文件。回执见 [`evidence/g2-editor-headless-20261222.log`](evidence/g2-editor-headless-20261222.log)，SHA-256 `CB91EFB9587469C27B7ABEAC6AD88B99CD12283855F85B92ED957C540415A951`。`--ui-shot <PNG> --ui-size WxH` 也已补上，三档只读面板截图见 [`evidence/g2-editor-ui-shot/README.md`](evidence/g2-editor-ui-shot/README.md)。完整 3D 编辑态窗口、视口操作和 present 仍开放。
 
 ## 0. 结论摘要
 
@@ -16,7 +16,7 @@
 - **G1 音频闭包已修复（task-10）**：`cook`/`pack` 依赖闭包现在扫描运行时脚本字符串里的项目相对资产路径。`LanternHarbor` 的 `pack` 从 35 个内容文件（无 Audio）变为 **39 个**（包清单 40 文件，含 `bell.wav`/`tide.wav` 及 `.meta`）；**整包 CPU 回放与原生 CPU 回放 trace 逐字节全等**（895 行、SHA-256 `7e0f9409…`，含 PCM 列；非零区间 `[35,82] [153,200] [278,325] [615,658] [735,778] [875,895]`，`sum(pcm_nonzero)=201703`），cooked 日志 **0 条 `audio:` 失败**，世界哈希 `ae1dbd92756eec12` 与 PNG/HUD 不变。旧实现先红（`red-old/`：35 文件 / PCM 全零 / 2 条 audio 失败；3 个新测试失败）后绿（10/10 通过）；受影响 crate 聚焦 clippy（`-D warnings`）exit 0、`check-no-compat -Enforce` 无新增。
 - **冻结 / 发布 / 回滚 / 篡改拒绝演练全部通过**：13 步、16 条断言全过（`evidence/drill/drill-summary.json`，2026-12-18 02:47:41–02:47:47）：冻结 v1 包 `7fbb0473…`（40 文件，含 2 WAV）→ 发布 v2 `81c63dac…`（回放 `8e7aad9759e1b36a`）→ 回滚冻结包（回到 `7fbb0473…` / `ae1dbd92…`）→ 模拟中断后坏源打包失败并自动恢复上一版 → 篡改包内脚本/世界被播放器退出 1 拒绝 → 删模型后 `check` 退出 2。无原生插件，插件 SHA-256 授权**不适用**。
 - **已记录缺口（不伪造通过）**：
-  - **G2 编辑器**：已补通用只读 `--headless` 打开检查，复验回执见 `evidence/g2-editor-headless-20261222.log`。`--ui-shot`、三档编辑态截图与完整实窗退出回执仍开放。此前实窗打开 + 渲染证据保留在 `evidence/g2-editor-window/`，边界见 §3 A19。
+  - **G2 编辑器**：已补通用只读 `--headless` 打开检查与 `--ui-shot` 面板截图，三档复验见 `evidence/g2-editor-ui-shot/README.md`。完整 3D 编辑态窗口、视口操作与 present 仍开放。此前实窗打开 + 渲染证据保留在 `evidence/g2-editor-window/`，边界见 §3 A19。
   - **G4 完整整帧零分配 / XG-Bench** 仍开放：Debug、Release 固定仿真已验证自有层 0、Rapier 残量 434 次 / 37,744 B；综合性能门槛见 CUTOVER，[分配复测](evidence/g4-allocation/README.md)。
   - **G1 修复后整包 GPU 回放** 原始验收未重跑（原生 GPU trace 与修复后的原生/整包 CPU trace 同为 `7e0f9409…`，旧整包 GPU trace `f7228764…` 仅 PCM 列为 0）。2026-12-21 已重建播放器并完成真实项目原生同取景 GPU 回放，完整 895 步 trace 不变，见 [G3 复验](evidence/g3-strict-parity/README.md)。
 
@@ -178,7 +178,7 @@
 | 编号 | 缺口 | 最小复现 / 证据 | 影响 | 处置 |
 |---|---|---|---|---|
 | G1 | ~~`pack` 不收录脚本字符串引用的 WAV~~ **已修复（task-10，2026-12-18）**；残留边界：仅字面量 + 资产扩展名白名单，动态拼接路径 / 非资产扩展名不扫描 | 修复前红例：`EV/task10-g1/red-old/`（`pack: 35 个文件`、PCM 全 0、2 条 audio 失败）、`red-test.log`（3 失败）；修复后：`green-test.log`（10 通过）、`pack: 39 个文件`、`EV/task10-g1/`、§5。残留边界可把 `play_sound("Resources/Audio/" .. name)` 改为动态拼接后 `pack` 验证（本任务未另写自动化测试）；`--check` 仍不校验脚本字符串存在性 | 修复前：整包无事件音；修复后：真实项目音频闭包完整，PCM 与原生逐行相等、0 条 audio 失败 | 修复代码：`xgc/crates/xgc-asset/src/cook.rs`；测试：`xgc/crates/xgc-cli/tests/cooked_publish.rs:406–568`；说明见 §5。动态拼接/显式清单留作后续增强（未改运行时解析） |
-| G2 | XGC 编辑器无 `--headless` / `--ui-shot` / 截图参数；无通用项目编辑态截图入口（**实窗证据已补**，见 §3 A19） | `xgc-editor.exe --help`；`crates/xgc-editor/src/main.rs` 仅解析项目路径与 `--trust-native-plugin`；现有截图测试（`hierarchy_tests.rs:211`、`native_play.rs:371`、`project_plugins.rs:124`）绑定特定样例/夹具；实窗复跑脚本 `tmp/xgc-m6-g2/capture.ps1` | 独立项目的「编辑器无头 / `--ui-shot`」验收项**仍缺**；已取得实窗打开 + 渲染证据（非无头、无退出码、非 `--ui-shot`，左上角有 DSH 悬浮层）；未用旧端 `--ui-shot` 冒充 XGC 编辑器 | 如实列缺口；建议在 XGC 编辑器加只读 `--ui-shot`/`--headless`（或通用环境变量钩子）后补测 |
+| G2 | 通用 `--headless` 与只读 `--ui-shot --ui-size WxH` 面板截图已补，完整 3D 编辑态窗口、视口操作和 present 仍开放（实窗证据见 §3 A19） | `xgc-editor.exe <项目> --ui-shot <PNG> --ui-size WxH`；三档迁出项目截图与哈希见 `evidence/g2-editor-ui-shot/README.md` | 通用无头打开与三档面板排版已实测退出 0；中央区域未冒充 3D 视口，完整窗口与 present 尚未关闭 | 保留现有实窗证据，后续补完整 3D 编辑态窗口与 present |
 | G3 | 严格 parity 内部线未达 | `xgc parity <old> <new>` → exit 1；内部 175（0.0190%）/ 118（0.0128%）> 0.01% | 严格视觉对等诊断不通过；`gate` 端到端口径通过；差异为 HUD 文字边与动态物/阴影 1–2 px 带 | 不抬线；§4 归因；待渲染侧评估 MSAA/软阴影差异是否需进一步对齐 |
 | G4 | 零分配 / XG-Bench 中档预算未在本任务运行 | — | §15.5 第 3、4 条（零分配 / bench 部分）不由本任务证明 | 依赖 m2 / m5 / 引擎回归与 CI 记录；本任务未跑任何 release 基准 |
 | G5 | 旧端无 `--scene`，lighthouse 对照用临时改 `entry_scene` 的副本 | `T/legacy-lighthouse-entry/`；XGC 取 895 步中的灯塔段（相对第 351 步，船静止） | 对照存在 1 个静止步差；旧/新构图与 HUD 一致，差异 0.41% | 方法已记录，不冒充同帧；旧端源码未改 |
@@ -187,7 +187,7 @@
 | G8 | 旧端 `--check`/`--headless` 写仓库外 `%APPDATA%\XGameEngine\logs\Editor.log` | 旧引擎行为 | 不影响仓库状态；复跑会写用户目录日志 | 如实记录；未改旧端 |
 | G9 | `xgc-player.exe` 在 task-10 未重建 | `cargo build -p xgc-player` → `failed to remove xgc/target/debug/xgc-player.exe: 拒绝访问`（另一 agent 的 37255 步 probe 占用）；`EV/task10-g1/build-player.log` | 本轮未改 `xgc-player`/`xgc-host` 读包路径；现有 player 读新包、验 SHA、回放均正常 | 已如实记录；不影响 G1 结论（WAV 闭包由包清单与 CPU 回放验证） |
 
-**明确未做**：未改旧引擎 / `CUTOVER.md` / 现有文档；未 `git commit/push`；未跑 release 基准与零分配测试；未做旧引擎产物包与 XGC 包的同位切换；未取得编辑器无头或 `--ui-shot` 截图（仅有实窗）；未做原生插件授权（项目无插件）；未重跑 3 个示例项目与 m2-course（沿用既有证据）；G1 修复后未重跑 GPU。
+**明确未做**：未改旧引擎；未做旧引擎产物包与 XGC 包的同位切换；完整 3D 编辑态窗口、视口操作和 present 仍未取得正式门槛证据；未做原生插件授权（项目无插件）；未重跑 3 个示例项目与 m2-course（沿用既有证据）；G1 修复后未重跑 GPU。通用 `--headless` 与 `--ui-shot` 面板截图已在本轮补齐，代码和证据会随本轮提交推送。
 
 ## 8. 与 CUTOVER 的差异、建议更新文本
 
@@ -219,7 +219,7 @@
 
 发布、冻结与回滚演练（`acceptance/m6-real/publish_rollback_drill.py`，13 步、16 条断言全过）：冻结前 `check` 退出 0 → `pack` 退出 0（包清单 40 文件，含 2 WAV，摘要 `7fbb0473…`）并保留独立冻结副本 → 冻结包 CPU 回放（`ae1dbd92…` / `7e0f9409…`）→ 候选 v2（仅改灯塔完成文案与 HUD）`pack` 退出 0（`81c63dac…`，回放 `8e7aad9759e1b36a` / `49aa44a6…`）→ 替换发布 v2（旧包按事务回收，无 marker/previous 残留）→ 用冻结包回滚 v1（摘要与回放回到 `7fbb0473…` / `ae1dbd92…` / `7e0f9409…`）→ 模拟中断（output 缺失 + previous + 事务标记）后坏源打包退出 1 并自动恢复上一版，回放通过 → 篡改包内脚本/世界分别被播放器以退出 1 拒绝（`cooked 文件校验失败：文件内容变化：…`），删模型后 `check` 退出 2（6 条 `[asset.missing]`）。项目无原生插件，插件 SHA-256 授权不适用；既有插件证据见 `examples/behaviors-plugin/README.md`。
 
-编辑器：XGC 版 `xgc-editor --headless` 已补独立项目只读打开检查，退出码 0，回执见 `evidence/g2-editor-headless-20261222.log`。`--ui-shot`、编辑态截图与完整实窗退出回执仍开放。实窗打开证据保留在 `evidence/g2-editor-window/`。未完成项：严格 parity 内部线；`--ui-shot` 与编辑态截图；G1 修复后整包 GPU 回放的独立重拍；零分配与 XG-Bench 由引擎回归 / m2 / m5 负责。详细验收矩阵、哈希与复跑说明见 [`acceptance/m6-real/README.md`](acceptance/m6-real/README.md)。
+编辑器：XGC 版 `xgc-editor --headless` 与 `--ui-shot --ui-size` 已补独立项目只读检查和三档面板截图，回执见 `evidence/g2-editor-headless-20261222.log` 与 `evidence/g2-editor-ui-shot/README.md`。完整 3D 编辑态窗口、视口操作和 present 仍开放。实窗打开证据保留在 `evidence/g2-editor-window/`。未完成项：严格 parity 内部线；完整编辑态窗口门槛；G1 修复后整包 GPU 回放的独立重拍；零分配与 XG-Bench 由引擎回归 / m2 / m5 负责。详细验收矩阵、哈希与复跑说明见 [`acceptance/m6-real/README.md`](acceptance/m6-real/README.md)。
 ```
 
 **给 CUTOVER 669 的补充句建议**（可选）：

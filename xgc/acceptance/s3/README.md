@@ -46,3 +46,21 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 ## 2026-12-22 GPU 时间戳探针
 
 在同一 500×200 夹具上启用 `XGC_S3_GPU_TIMESTAMPS=1`，并将生产蒙皮 pass 接入已有时间戳接口。单轮 Release / RTX 2060 / Vulkan 复测得到 `xgc-skin-pass` p99 **0.870 ms**、tone-map p99 **0.051 ms**、三 pass 总和 p99 **0.927 ms**、首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms 预算，整帧跨度受清屏、队列和读回路径影响，不能替代完整 CPU 帧门槛。该轮仍显示固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体继续开放。进程峰值工作集为 **311,758,848 B**，仍不是独占显存。完整日志及 SHA-256 见 [`evidence/s3-gpu-timestamps-20261222.log`](evidence/s3-gpu-timestamps-20261222.log) 与 `4479073E06DFEA5BB7516E183C3090648DD04C907B4ED7355F44FF6361A1B2B6`。
+
+## 2026-12-22 无脚本世界快路径复测
+
+`ScriptRuntime::run_frame` 在没有挂载条目且世界没有 `Script` 组件时，保留时间倍率推进和输入边沿清理，跳过无用的 `ScriptView` 全世界扫描。该条件只影响空脚本世界，存在脚本组件或挂载条目时仍走完整路径。新增回归覆盖时间倍率和按键边沿。
+
+当前 500 角色、每角色 200 骨骼、2,000 动画实例夹具以 Release、单线程、五个独立轮次复测。固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5.729 / 5.755 ms**，五轮均低于 6.7 ms。宿主固定步 p99 为 **0.070 / 0.074 / 0.068 / 0.071 / 0.064 ms**，渲染入口到提交 p99 为 **5.759 / 5.952 / 5.986 / 5.690 / 5.692 ms**。终态脚本哈希均为 `4e517021916bf134`，角色、骨骼、动画实例和主蒙皮 draw 数未变。逐角色姿态隔离诊断仍为 **20.242–20.526 ms**，GPU、显存和冷加载门槛仍开放。
+
+原始五轮收据见 [`evidence/s3-empty-runtime-fastpath-20261222.log`](evidence/s3-empty-runtime-fastpath-20261222.log)，SHA-256 为 `2C0A557188EA2FC426E2449A921AD11EDAEDE31175DCBD27F84E98D2433F95E2`。
+
+## 2026-12-22 GPU 时间戳复测
+
+同一快路径夹具启用 `XGC_S3_GPU_TIMESTAMPS=1` 后，五个独立 Release 进程的 `gpu_pass_sum` p99 为
+**1.108 / 1.059 / 1.105 / 1.093 / 1.092 ms**，`xgc-skin-pass` p99 为 **1.042 / 0.993 /
+1.038 / 1.026 / 1.025 ms**，均低于 10 ms GPU 子预算。终态哈希和角色规模与 CPU 收据一致。
+该收据第 3 轮的 CPU fixed-step-to-submit p99 为 6.816 ms，因此 GPU 复测只关闭 GPU pass 子项，
+不把 CPU 与 GPU 宣称为同轮全过。进程独占显存和冷加载仍没有正式收据。
+
+原始日志见 [`evidence/s3-empty-runtime-fastpath-gpu-20261222.log`](evidence/s3-empty-runtime-fastpath-gpu-20261222.log)，日志内 `receipt_sha256` 为 `6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81`。

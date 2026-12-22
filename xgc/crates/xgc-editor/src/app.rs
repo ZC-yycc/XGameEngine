@@ -1,6 +1,6 @@
 //! eframe 编辑器窗口：工具栏、层级、Inspector 和 3D 视口。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 mod assets_panel;
@@ -19,7 +19,8 @@ mod hud_tests;
 mod reload_tests;
 
 use eframe::egui;
-use eframe::egui_wgpu::RenderState;
+use eframe::egui_wgpu::{self, RenderState};
+use eframe::icon_data::IconDataExt;
 use eframe::wgpu;
 use xgc_host::native::NativePluginTrust;
 use xgc_host::window::{fit_viewport, WindowInput};
@@ -89,6 +90,123 @@ pub struct EditorApp<'a> {
     assets: Option<Vec<AssetEntry>>,
     selected_asset: Option<String>,
     hierarchy_keys: Vec<(EntityId, EntityKey)>,
+}
+
+/// 在不创建原生窗口的情况下合成编辑器面板截图。
+///
+/// 这个入口复用编辑器自己的工具栏、层级和 Inspector 绘制函数，便于 CI 和验收机
+/// 对真实项目做三档宽度的只读截图检查。3D 视口需要 eframe 的渲染状态，因此这里
+/// 保持面板截图的职责边界，不触碰项目文件或编辑器偏好。
+pub(crate) fn render_ui_shot(
+    state: EditorState,
+    width: u32,
+    height: u32,
+    path: &Path,
+) -> Result<(), String> {
+    if width == 0 || height == 0 {
+        return Err("--ui-size 必须是正整数".to_string());
+    }
+    let gpu = GpuContext::headless().map_err(|err| format!("创建无头 GPU 失败：{err}"))?;
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    let mut app = EditorApp::new(state, NativePluginTrust::default());
+    let first_entity = { app.state.world().entity_ids(None).next() };
+    if let Some(entity) = first_entity {
+        app.state.select(Some(entity));
+    }
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width as f32, height as f32),
+            )),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| app.toolbar(ui));
+            egui::TopBottomPanel::bottom("xgc-status").show(ctx, |ui| {
+                ui.strong("EDIT");
+                ui.separator();
+                ui.label(app.state.path().map_or("未打开场景", |path| {
+                    path.to_str().unwrap_or("未打开场景")
+                }));
+            });
+            egui::SidePanel::left("xgc-hierarchy")
+                .default_width(260.0)
+                .show(ctx, |ui| app.hierarchy(ui));
+            egui::SidePanel::right("xgc-inspector")
+                .default_width(360.0)
+                .width_range(280.0..=460.0)
+                .show(ctx, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    app.inspector(ui);
+                });
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| ui.allocate_space(ui.available_size()));
+            });
+        },
+    );
+    let (device, queue) = (gpu.device(), gpu.queue());
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let dimensions = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [width, height],
+        pixels_per_point: output.pixels_per_point,
+    };
+    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+    for (id, delta) in &output.textures_delta.set {
+        renderer.update_texture(device, queue, *id, delta);
+    }
+    let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("xgc-editor-ui-shot"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("xgc-editor-ui-shot-encoder"),
+    });
+    let cmd = renderer.update_buffers(device, queue, &mut encoder, &primitives, &dimensions);
+    {
+        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("xgc-editor-ui-shot-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        renderer.render(&mut pass.forget_lifetime(), &primitives, &dimensions);
+    }
+    queue.submit(cmd.into_iter().chain([encoder.finish()]));
+    let rgba = gpu
+        .read_texture_rgba8(&target, width, height)
+        .map_err(|err| format!("读取无头截图失败：{err}"))?;
+    let png = egui::IconData {
+        rgba,
+        width,
+        height,
+    }
+    .to_png_bytes()
+    .map_err(|err| format!("编码编辑器截图失败：{err}"))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| format!("创建截图目录失败：{err}"))?;
+    }
+    std::fs::write(path, png).map_err(|err| format!("写入编辑器截图失败：{err}"))
 }
 
 impl<'a> EditorApp<'a> {

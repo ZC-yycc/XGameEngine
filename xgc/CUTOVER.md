@@ -5,7 +5,7 @@
 >
 > 现行开放出口见文末「2026-12-22 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
-> **2026-12-22 继续收口**：`xgc-editor --headless` 已接入，复用 `EditorState::open` 对迁出项目做只读打开检查。`LanternHarbor-xgc` 实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，回执见 [`acceptance/m6-real/evidence/g2-editor-headless-20261222.log`](acceptance/m6-real/evidence/g2-editor-headless-20261222.log)。这项证据只补通用无头入口，不能代替 `--ui-shot`、三档编辑态截图、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
+> **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读面板截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。面板截图不能代替完整 3D 编辑态窗口、视口操作、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 
 ## 门槛矩阵
 
@@ -1416,8 +1416,8 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达但当前 GPU pass 总和 p99 **22.392000 ms** 仍超过 11 ms，正式窗口/显存峰值复验待补。 |
 | M3 | 变体结构覆盖、嵌套实例仍待验收。独立场景增删来源实体已通过编辑器和 Agent JSON-RPC 回归，原生窗口合成仍有开放边界。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3 全预算仍待验收。S3 宿主与渲染入口子项已达，完整固定步和隔离姿态诊断仍未达。S4 五轮脚本阶段与宿主固定步、加载预算均已达。 |
-| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 宿主与渲染入口子项已达，GPU、显存和冷加载仍开放。S4 五个独立 Release 进程的脚本 p99 均低于 0.5 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
+| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 五轮脚本阶段与宿主固定步、加载预算均已达。 |
+| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 五个独立 Release 进程的脚本 p99 均低于 0.5 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
@@ -1485,3 +1485,22 @@ Showcase 的仓库旧轨迹从第 0 步分叉。冻结 `7da5eba` 对当前同一
 五个独立 Release 进程均通过。`host_step` p99 为 **0.260 / 0.258 / 0.267 / 0.280 / 0.287 ms**，`script_phase` p99 为 **0.225 / 0.249 / 0.233 / 0.263 / 0.250 ms**，首步加载为 **27.265 / 27.208 / 27.277 / 26.840 / 27.960 ms**。每轮 10,000 实体、272 步、终态脚本哈希均为 `ddb35c3a8cba6fe5`，分配计数均为 49 次 / 2,648 B 每帧。收据原文见 [`s4-formula-formal-20261222.log`](acceptance/s4/evidence/s4-formula-formal-20261222.log)，SHA-256 为 `7DA1F02963DA4AD53B426541ADF75A811BCCD3505EFD253B511115696B236CCF`。`script_batch` 8 项定向回归全部通过，包含公式与普通行写入混合时的惰性物化回退。
 
 该结果关闭 S4 脚本阶段、固定步和加载预算门槛。S3、S1 200k GPU、M3 结构性预制体、M1 同口径旧参考和 M6 跨机隔离仍保持开放，顶部全量割接结论不变。
+
+### 2026-12-22 编辑器无头面板截图入口
+
+`xgc-editor --ui-shot <PNG> --ui-size WxH <项目>` 现在复用编辑器自身的工具栏、层级与 Inspector
+绘制路径，在不创建原生窗口且不写项目文件的条件下生成只读面板截图。`LanternHarbor-xgc`
+在 1280×720、1440×720、1920×720 三档均退出 0，PNG 与 SHA-256 见
+[`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。
+该入口关闭通用 `--ui-shot` 与三档面板排版子项，中央区域仍不冒充完整 3D 视口，M6 的真实编辑态
+窗口、视口操作和 present 门槛继续开放。
+
+### 2026-12-22 S3 无脚本世界快路径
+
+`ScriptRuntime::run_frame` 在没有挂载条目且世界没有 `Script` 组件时，保留时间倍率推进和输入边沿
+清理，跳过无用的 `ScriptView` 全世界扫描。500 个角色、每角色 200 骨骼、2,000 个动画实例的五轮
+Release 收据显示完整固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5.729 / 5.755 ms**，均低于
+6.7 ms，终态脚本哈希均为 `4e517021916bf134`。回归覆盖时间倍率和输入边沿。逐角色姿态隔离、GPU、
+显存和冷加载仍保持开放，原始收据见 [`s3-empty-runtime-fastpath-20261222.log`](acceptance/s3/evidence/s3-empty-runtime-fastpath-20261222.log)，SHA-256 为 `2C0A557188EA2FC426E2449A921AD11EDAEDE31175DCBD27F84E98D2433F95E2`。
+
+同一夹具启用 GPU 时间戳后的五轮 `gpu_pass_sum` p99 为 **1.108 / 1.059 / 1.105 / 1.093 / 1.092 ms**，均低于 10 ms GPU 子预算。第 3 轮 CPU fixed-step-to-submit p99 为 6.816 ms，因此只关闭 GPU pass 子项，显存、冷加载和隔离姿态仍开放。日志内 `receipt_sha256` 为 `6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81`，见 [`s3-empty-runtime-fastpath-gpu-20261222.log`](acceptance/s3/evidence/s3-empty-runtime-fastpath-gpu-20261222.log)。
