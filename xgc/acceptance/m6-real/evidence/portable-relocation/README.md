@@ -10,6 +10,8 @@
 
 `7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39`。
 
+当前复跑另外保留了 [`portable-relocation-20261222-env.json`](portable-relocation-20261222-env.json)。回执记录播放器 SHA-256、系统版本、处理器以及可用的 NVIDIA 驱动摘要，方便第二台验收机逐项对照。该环境指纹来自本机，不能当作跨机结果。
+
 ## 复跑
 
 先准备一个已经成功生成的 cooked 包，输出目录必须不存在。命令只写 `--out`。
@@ -23,4 +25,4 @@ python xgc/acceptance/m6-real/portable_relocation.py `
   --out tmp/xgc-m6-portable/<timestamp>
 ```
 
-脚本会在输出目录下建立更深的 `relocated-package/nested/package`，分别回放原包和搬迁包，保存 stdout、stderr、trace 和机读回执。它只证明包内路径不依赖原包根目录，不能证明另一台机器的驱动、文件系统、显存或发布回滚行为。因此 `cross_machine_gate_closed` 明确保持 `false`，跨机门槛仍需第二台验收机执行同一回放并保留独立环境摘要。
+脚本会在输出目录下建立更深的 `relocated-package/nested/package`，分别回放原包和搬迁包，保存 stdout、stderr、trace 和机读回执。它只证明包内路径不依赖原包根目录，不能证明另一台机器的驱动、文件系统、显存或发布回滚行为。因此 `cross_machine_gate_closed` 明确保持 `false`，跨机门槛仍需第二台验收机执行同一回放并保留独立环境摘要。新版脚本会在回执的 `environment` 字段中写入本机指纹。

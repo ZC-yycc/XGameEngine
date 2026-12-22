@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,6 +53,48 @@ def run_replay(player: Path, package: Path, frames: int, replay: Path, output: P
         raise SystemExit(f"回放未生成 trace.txt：{output}")
     summary = result.stdout.strip()
     return sha256_file(trace), summary, trace.read_text(encoding="utf-8")
+
+
+def environment_summary(player: Path) -> dict[str, object]:
+    """记录跨机复跑需要对照的环境和播放器指纹。
+
+    这里的摘要只用于对照，不能把单机搬迁复验升级为跨机通过。GPU 查询是可选的，
+    因为没有 NVIDIA 驱动或在非 NVIDIA 验收机上运行时仍应生成完整回执。
+    """
+    gpu: dict[str, object] = {"available": False, "rows": []}
+    try:
+        result = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,driver_version,pci.bus_id,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError as error:
+        gpu["error"] = str(error)
+    else:
+        rows = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        gpu["available"] = result.returncode == 0
+        gpu["returncode"] = result.returncode
+        gpu["rows"] = rows
+        if result.stderr.strip():
+            gpu["stderr"] = result.stderr.strip()
+    return {
+        "platform": platform.platform(),
+        "system": platform.system(),
+        "release": platform.release(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
+        "python": platform.python_version(),
+        "player_sha256": sha256_file(player),
+        "player_size": player.stat().st_size,
+        "gpu": gpu,
+    }
 
 
 def parse_args() -> argparse.Namespace:
@@ -102,6 +145,7 @@ def main() -> None:
 
     receipt = {
         "frames": args.frames,
+        "environment": environment_summary(player),
         "package_manifest_sha256": before_digest,
         "relocated_manifest_sha256": copied_digest,
         "package_unchanged_after_replay": before == after,

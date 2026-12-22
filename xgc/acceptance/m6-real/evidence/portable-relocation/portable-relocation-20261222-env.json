@@ -1,0 +1,30 @@
+{
+  "frames": 895,
+  "environment": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "system": "Windows",
+    "release": "10",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 165 Stepping 5, GenuineIntel",
+    "python": "3.12.10",
+    "player_sha256": "73132c7a6d56516803d6ea6d4a78415ad9cb9c633c02d81d1199af05d53e1e6c",
+    "player_size": 40141824,
+    "gpu": {
+      "available": true,
+      "rows": [
+        "NVIDIA GeForce RTX 2060, 610.88, 00000000:01:00.0, 6144"
+      ],
+      "returncode": 0
+    }
+  },
+  "package_manifest_sha256": "d2fbc31c603c060c6a8baba6a70410e47faf3c7967484e17c1c7f19db8b1b6a7",
+  "relocated_manifest_sha256": "d2fbc31c603c060c6a8baba6a70410e47faf3c7967484e17c1c7f19db8b1b6a7",
+  "package_unchanged_after_replay": true,
+  "original_trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+  "relocated_trace_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+  "trace_equal": true,
+  "original_summary": "xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12",
+  "relocated_summary": "xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12",
+  "second_machine_required": true,
+  "cross_machine_gate_closed": false
+}
