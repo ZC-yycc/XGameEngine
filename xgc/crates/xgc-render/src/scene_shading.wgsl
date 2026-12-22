@@ -2,6 +2,9 @@
 // 单帧最多参与着色的光源数；与 CPU 侧 `lights::MAX_LIGHTS` 一致。
 const MAX_LIGHTS: u32 = 8u;
 
+// 由带法线的专用管线在编译期置真。默认值保留没有法线时的导数回退路径。
+override HAS_VERTEX_NORMALS: bool = false;
+
 // 一盏灯：与旧端 `GpuLight` 逐字段对应，也与 `lights.rs` 的打包顺序一致。
 struct GpuLight {
     // 方向光：xyz = 光线传播方向（归一化）、w = 0；点光：xyz = 世界坐标、w = 1
@@ -343,15 +346,20 @@ struct SceneVsOut {
 fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
     // 法线：模型导了 NORMAL 就用插值后的顶点法线（旧端同路径、不按视线翻号）；
     // 没导则退回屏幕导数叉积，它的符号是任意的，按"朝向相机"归一才让闭合网格的
-    // 可见面受光。两支都先把候选值算出来再选，避免在非一致控制流里求导数。
+    // 可见面受光。默认管线保留导数回退，带法线专用管线在编译期移除导数路径。
     let to_camera = normalize(frame.eye.xyz - input.world);
-    var normal = cross(dpdx(input.world), dpdy(input.world));
-    normal = normalize(normal + vec3<f32>(0.0, 0.0, 1e-9));
-    if (dot(normal, to_camera) < 0.0) {
-        normal = -normal;
-    }
-    if (dot(input.normal, input.normal) > 1e-12) {
+    var normal: vec3<f32>;
+    if (HAS_VERTEX_NORMALS) {
         normal = normalize(input.normal);
+    } else {
+        normal = cross(dpdx(input.world), dpdy(input.world));
+        normal = normalize(normal + vec3<f32>(0.0, 0.0, 1e-9));
+        if (dot(normal, to_camera) < 0.0) {
+            normal = -normal;
+        }
+        if (dot(input.normal, input.normal) > 1e-12) {
+            normal = normalize(input.normal);
+        }
     }
     // 反照率 = 基色因子 × 实体颜色 × 贴图（没贴图时采样 1×1 白纹理）。
     let albedo = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;

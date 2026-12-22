@@ -17,6 +17,8 @@ pub struct GpuMesh {
     pub uv_buffer: wgpu::Buffer,
     /// 每顶点法线（模型空间）；模型没导法线时灌全零，片元着色据此退回屏幕导数。
     pub normal_buffer: wgpu::Buffer,
+    /// 模型是否提供真实顶点法线。专用主场景管线据此在编译期省掉导数回退。
+    pub has_normals: bool,
     pub index_buffer: Option<wgpu::Buffer>,
     /// 按模型上传时建好的贴图绑定组（没贴图时指向白纹理）。
     pub texture_group: wgpu::BindGroup,
@@ -107,7 +109,7 @@ impl GpuMeshCache {
     ) -> &GpuMesh {
         let provided =
             normals.filter(|values| values.len() == positions.len() && !values.is_empty());
-        if let Some(mesh) = self.meshes.get(key) {
+        if let Some(mesh) = self.meshes.get_mut(key) {
             if mesh.vertices as usize == positions.len() {
                 context
                     .queue()
@@ -119,6 +121,7 @@ impl GpuMeshCache {
                 context
                     .queue()
                     .write_buffer(&mesh.normal_buffer, 0, &normal_bytes);
+                mesh.has_normals = provided.is_some();
                 return self.meshes.get(key).unwrap();
             }
         }
@@ -169,6 +172,7 @@ pub(crate) fn build_gpu_mesh(
         vertex_buffer,
         uv_buffer,
         normal_buffer,
+        has_normals: mesh.normals.len() == mesh.positions.len() && !mesh.normals.is_empty(),
         index_buffer,
         texture_group,
         vertices: mesh.positions.len() as u32,

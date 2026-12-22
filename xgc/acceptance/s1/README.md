@@ -51,3 +51,11 @@ cargo test --locked --offline -j 2 --release -p xgc-render --test static_city st
 随后把预热提高到 20 步再取 20 个样本。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 **13.603264 ms**，全部 GPU pass 总和 p99 **19.056384 ms**，首尾跨度 p99 **19.183104 ms**。前两次采样仍处于设备热身区间，去除热身后稳定段约 13 ms，仍超过 11 ms。该轮进程峰值工作集为 524,636,160 B，`nvidia-smi` 仍无法提供 Vulkan 进程独占显存，不能替代显存门槛。完整日志和 SHA-256 见 [`evidence/s1-shadow-frame-cache-20261222-formal-200k-warm20.log`](evidence/s1-shadow-frame-cache-20261222-formal-200k-warm20.log) 与 `30D0D6D5A111A9AA7783D5C0E498914DFFA2D56ACA95EA70FD0C4003A038CAAD`。
 
 再把预热提高到 100 步做设备热身探针。前四个样本仍在 16.6 ms，后续稳定段约 13.0–13.4 ms，20 样本 p99 为 **16.613728 ms**，首尾跨度 p99 为 **16.744160 ms**。这说明超预算不是简单的首次管线编译延迟。日志 SHA-256 为 `1547648BF035ED03F49B121CA34F319218493D0FD60CBBDC99766CB1051910F1`，见 [`evidence/s1-shadow-frame-cache-20261222-probe-200k-warm100.log`](evidence/s1-shadow-frame-cache-20261222-probe-200k-warm100.log)。
+
+## 2026-12-22 顶点法线专用管线复测
+
+主实例化管线增加了编译期 `HAS_VERTEX_NORMALS` 专门化。提供顶点法线的网格使用没有屏幕导数回退的专用片元管线，没有法线的网格继续使用原管线。`GpuMesh` 在上传和形变更新时记录法线存在性，默认管线和缺失法线的导数语义未改动。
+
+50k 夹具的画面哈希仍为 `14d291c3ed90bc3f`，主实例化 pass p50 为 **3.866624 ms**。200k 夹具两次独立 Release、RTX 2060、Vulkan、预热 100 步、采样 20 步均保持画面哈希 `c405258dbb22d4e3`，GPU pass 总和 p99 分别为 **20.867488 ms** 和 **20.380672 ms**，仍超过 11 ms。冷渲染到队列完成分别为 **217.9092 ms** 和 **212.7525 ms**，低于 300 ms，但不替代正式磁盘场景加载门槛。
+
+该改动保持 S1 200k GPU 门槛开放。原始日志见 [`evidence/s1-specialized-normals-20261222.log`](evidence/s1-specialized-normals-20261222.log)（SHA-256 `587E6AC8E6C1EFD37B71A65DE46B04B3B81192F7CEB2367590C6FEDD0EC72693`）和 [`evidence/s1-specialized-normals-20261222-rerun.log`](evidence/s1-specialized-normals-20261222-rerun.log)（SHA-256 `3055E0F8B26C8262047669ED54A035FDDA68F456594B442E0E8F68E4FAD5EE52`）。

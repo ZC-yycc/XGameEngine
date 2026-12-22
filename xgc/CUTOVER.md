@@ -1532,3 +1532,21 @@ Release 收据显示完整固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5
 在新增共享时间轴段定位及其回归测试后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重跑 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-shared-times-20261222.log`](acceptance/full-tests-shared-times-20261222.log)，SHA-256 `E132D4FFA2A1BA7365C8C2AA009670B3DD8EFFA5BD4B2CEB499B068A1E9B3993`。
 
 该收据只证明工作区测试和新增采样等价性回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
+
+### 2026-12-22 S1 顶点法线专用管线复测
+
+主实例化管线增加编译期 `HAS_VERTEX_NORMALS` 专门化。提供顶点法线的网格使用不含屏幕导数回退的专用片元管线，缺失法线的网格继续使用原管线。`GpuMesh` 在上传和形变更新时维护法线存在性，未改变默认管线的导数回退语义。
+
+50k 夹具画面哈希仍为 `14d291c3ed90bc3f`，主实例化 pass p50 为 **3.866624 ms**。200k 两次独立 Release、RTX 2060、Vulkan、预热 100 步、采样 20 步均保持画面哈希 `c405258dbb22d4e3`，GPU pass 总和 p99 分别为 **20.867488 ms** 和 **20.380672 ms**，仍超过 11 ms。该优化未关闭 S1 200k GPU 门槛，原始收据和哈希见 [`acceptance/s1/README.md`](acceptance/s1/README.md)。
+
+### 2026-12-22 顶点法线专用管线后的工作区全量测试
+
+在 S1 顶点法线专用管线改动后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重跑 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-specialized-normals-20261222.log`](acceptance/full-tests-specialized-normals-20261222.log)，SHA-256 `276CD7A9165AA51C40AF42FADBA2A77E72F40A30AC8C9061F0E54A3D7CD7BECB`。
+
+该收据只证明工作区测试和专用管线回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
+
+### 2026-12-22 顶点法线标记修正后的全量测试
+
+在法线存在性判断收紧为位置与法线数量一致后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重新执行 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-specialized-normals-final-20261222.log`](acceptance/full-tests-specialized-normals-final-20261222.log)，SHA-256 `85650F75741DFDB64FC9E55D6CD2488DABF1996C97F3F8770B1FC25767128A82`。
+
+该收据只证明当前源代码的全工作区回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。

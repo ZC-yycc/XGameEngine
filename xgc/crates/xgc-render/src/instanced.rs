@@ -15,6 +15,7 @@ use super::texture_bind::TextureBinding;
 
 pub struct InstancedPipeline {
     pipeline: wgpu::RenderPipeline,
+    normal_pipeline: wgpu::RenderPipeline,
     camera_layout: wgpu::BindGroupLayout,
     instance_layout: wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
@@ -33,6 +34,10 @@ pub struct InstancedPipeline {
 impl InstancedPipeline {
     pub(crate) fn raw(&self) -> &wgpu::RenderPipeline {
         &self.pipeline
+    }
+
+    pub(crate) fn raw_with_normals(&self) -> &wgpu::RenderPipeline {
+        &self.normal_pipeline
     }
 
     pub(crate) fn camera_layout(&self) -> &wgpu::BindGroupLayout {
@@ -92,61 +97,72 @@ impl GpuContext {
                     bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout],
                     push_constant_ranges: &[],
                 });
-        let pipeline = self
-            .device()
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("xgc-instanced-pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[
-                        wgpu::VertexBufferLayout {
-                            array_stride: 12,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                        },
-                        wgpu::VertexBufferLayout {
-                            array_stride: 8,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![1 => Float32x2],
-                        },
-                        // 法线流：模型没导法线时缓冲里是全零（片元退回导数叉积）。
-                        wgpu::VertexBufferLayout {
-                            array_stride: 12,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![2 => Float32x3],
-                        },
-                    ],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: depth.then_some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::Less,
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState::REPLACE),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview: None,
-                cache: None,
-            });
+        let default_constants = HashMap::new();
+        let mut normal_constants = HashMap::new();
+        normal_constants.insert("HAS_VERTEX_NORMALS".to_string(), 1.0);
+        let create_pipeline = |label: &'static str, constants: &HashMap<String, f64>| {
+            let compilation_options = || wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            };
+            self.device()
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs"),
+                        compilation_options: compilation_options(),
+                        buffers: &[
+                            wgpu::VertexBufferLayout {
+                                array_stride: 12,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                            },
+                            wgpu::VertexBufferLayout {
+                                array_stride: 8,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![1 => Float32x2],
+                            },
+                            // 法线流：模型没导法线时缓冲里是全零（片元退回导数叉积）。
+                            wgpu::VertexBufferLayout {
+                                array_stride: 12,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &wgpu::vertex_attr_array![2 => Float32x3],
+                            },
+                        ],
+                    },
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: depth.then_some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: true,
+                        depth_compare: wgpu::CompareFunction::Less,
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: sample_count,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some("fs"),
+                        compilation_options: compilation_options(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format,
+                            blend: Some(wgpu::BlendState::REPLACE),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview: None,
+                    cache: None,
+                })
+        };
+        let pipeline = create_pipeline("xgc-instanced-pipeline", &default_constants);
+        let normal_pipeline = create_pipeline("xgc-instanced-normals-pipeline", &normal_constants);
         InstancedPipeline {
             pipeline,
+            normal_pipeline,
             camera_layout,
             instance_layout,
             format,
@@ -482,13 +498,17 @@ impl RenderCache {
                 timestamp_writes: context.pass_timestamps(label),
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(pipeline.raw());
-            pass.set_bind_group(0, &camera_bind, &[]);
             for draw in &prepared {
-                pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
                 let Some(mesh) = gpu_meshes.get(draw.mesh_key.as_ref()) else {
                     continue;
                 };
+                if mesh.has_normals {
+                    pass.set_pipeline(pipeline.raw_with_normals());
+                } else {
+                    pass.set_pipeline(pipeline.raw());
+                }
+                pass.set_bind_group(0, &camera_bind, &[]);
+                pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, mesh.uv_buffer.slice(..));
                 pass.set_vertex_buffer(2, mesh.normal_buffer.slice(..));
