@@ -1416,8 +1416,8 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达但当前 GPU pass 总和 p99 **22.392000 ms** 仍超过 11 ms，正式窗口/显存峰值复验待补。 |
 | M3 | 变体结构覆盖、嵌套实例仍待验收。独立场景增删来源实体已通过编辑器和 Agent JSON-RPC 回归，原生窗口合成仍有开放边界。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 五轮脚本阶段与宿主固定步、加载预算均已达。 |
-| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 五个独立 Release 进程的脚本 p99 均低于 0.5 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
+| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。复杂预制体和 S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
+| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
@@ -1425,14 +1425,15 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 - M6 G3 后续使用同一旧端截图路径完成严格同取景复验，Harbor 内部差异 8（0.0009%）、Lighthouse 2（0.0002%），两帧均通过内部 ≤0.01% 门槛。旧取景的 0.0190% / 0.0128% 只保留为历史诊断，不能继续作为现行开放项。证据为 `acceptance/m6-real/evidence/g3-strict-parity/shot-fixed/`。
 
 - M3 的变体结构覆盖和嵌套实例不是缺少一条普通回归。变体落盘模型只有 `base + overrides`，`variant::definition()` 通过字段集合反证拒绝实体或组件增删。嵌套资产则由 `asset_parents()` 遇到 `PrefabInstance` 直接拒绝。放宽任一拒绝会改变继承、来源 ID 和磁盘契约，必须先设计一次性新格式与实例语义，当前仍保持开放。
-- M4/M5 的 S4 脚本阶段 p99 中位已降至 2.203 ms，仍高于 0.5 ms；S1 200k GPU pass 总和 p99 在延长预热探针中仍为 16.613728 ms。这些差距需要完整的脚本边界或渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
+- S4 先前的数组批写收据中脚本阶段 p99 中位为 2.203 ms，仍高于 0.5 ms。随后无表公式批写在同一规模和预算下把五轮 p99 降至 0.225–0.263 ms，已由后文收据替代。S1 200k GPU pass 总和 p99 在延长预热探针中仍为 16.613728 ms，S1 差距需要渲染架构专项，不能通过改变夹具、提高预算或删减采样关闭。
 - M6 G4 的 434 次 / 37,744 B 残余已经归因到 rapier 0.22.0 的私有局部 `Vec` 和 Multi-SAP 边界路径。XGC 自有层与睡眠稳态均为零分配，公开 API 没有复用这些缓冲的钩子。跨机隔离与回滚还缺第二台机器的实测证据，现有单机演练不替代该门槛。
 - 2026-12-22 Release 复测 `xgc-sim` 的 `steady_state` 8 项全部通过，基础世界、刚体睡眠稳态和 UI 60 帧均为 0 次 / 0 B，运动学父链保持 180 次 / 5,760 B 的已知正向分配；`hash_allocation` 3 项全部通过，动画层、状态和 LOD 路径均为 0 次分配。完整整帧与持续运动的零分配门槛仍保持开放。[G4 Release 复测](acceptance/m6-real/README.md)
+- 2026-12-22 再以 Release 独立进程复跑 `steady_state` 全部 9 项，9 项全部通过。基础世界、刚体睡眠稳态、UI 布局和哈希路径均为 0 次 / 0 字节分配，600 帧吞吐为 13.7026 ms（0.023 ms/帧），运动学父链保持 180 次 / 5,760 B 的已知正向分配。原始日志为 [`steady-state-release-current-20261222.log`](acceptance/m6-real/evidence/g4-allocation/steady-state-release-current-20261222.log)，连续运动的 Rapier 残量、完整 XG-Bench 和跨机回滚仍开放。
 - 2026-12-22 补做 cooked 包搬迁隔离复验。验收机现有构建生成的 LanternHarbor 39 文件包复制到更深的独立根后，原包与搬迁包的 895 步终态摘要、逐帧 trace 和文件表均逐字节一致，原包回放后未改变。该收据证明包内相对路径不依赖原包根目录，但 `cross_machine_gate_closed=false`，第二台机器的驱动、文件系统和回滚实测仍缺，不能替代跨机门槛。[搬迁复验](acceptance/m6-real/evidence/portable-relocation/README.md)
-- S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，S4 门槛继续开放。
-- 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算继续开放。[S4 五轮复测](acceptance/s4/README.md)
-- 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。优化有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
-- 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过。[S4 整段数组迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222-for-each.log`。
+- S4 热路径随后完成一次保持契约的优化复测。`try_apply_batch_vec3` 复用实体定位暂存，数组取值走同一 Lua 数值转换入口，单次 Release 复测的 `script_phase` p99 为 2.623 ms，终态哈希仍为 `ddb35c3a8cba6fe5`。这不是五轮正式收据，也没有达到 0.5 ms，属于后续无表公式批写收口前的阶段性结果。
+- 2026-12-22 再次复测同 archetype 批写路径。Transform 列借用提升到整批后，五个独立 Release 进程的 `host_step` p99 中位为 2.424 ms，`script_phase` p99 中位为 2.444 ms，首步加载中位 28.283 ms，五轮分配均为 87 次 / 1,575,168 B，终态哈希均为 `ddb35c3a8cba6fe5`。固定步与加载子项通过，0.5 ms 脚本子预算仍未通过，属于阶段性结果。[S4 五轮复测](acceptance/s4/README.md)
+- 随后把 `batch:set_vec3` 的三组 Lua 数组读取改为 `sequence_values` 顺序迭代，缺项 / 非数字错误与旧行为一致。五个独立 Release 进程的 `host_step` p99 中位为 2.374 ms，`script_phase` p99 中位为 2.296 ms，首步加载中位 29.154 ms，分配和终态哈希保持不变。该阶段优化有实测收益，但脚本 0.5 ms 子预算仍未通过，后续已由无表公式批写收口替代。[S4 序列迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222.log`。
+- 2026-12-22 在同一夹具上把紧凑 `batch:set_vec3` 数组读取提升为 `Table::for_each_value` 整段迭代，非紧凑数组保留原逐项回退。五个独立 Release 进程的 `host_step` p99 中位为 2.197 ms，`script_phase` p99 中位为 2.203 ms，首步加载中位 29.145 ms，分配和终态哈希保持不变。该阶段优化保持缺项 / 非数字错误语义并有实测收益，但脚本 0.5 ms 子预算仍未通过，后续已由无表公式批写收口替代。[S4 整段数组迭代复测](acceptance/s4/README.md) 定向 xgc-script / xgc-host 库与集成回归随后串行通过，退出码 0，日志为 `acceptance/s4/evidence/s4-script-host-tests-20261222-for-each.log`。
 - 2026-12-22 对 S4 脚本阶段做 Release 下界拆分。空批回调 p50 为 0.072 ms，逐行 `batch:entity` 迭代 p50 为 1.336 ms。临时探针显示每帧构造三组 Lua 数组 p50 为 1.980 ms，预构造数组后仅 `batch:set_vec3` p50 为 1.064 ms，空批仍为 0.072 ms。数组构造与宿主写回各自已超过 0.5 ms 子预算可用空间，达到门槛需要减少 Lua 表边界的数据导向 API。本次不改变脚本源码、夹具或预算。[S4 下界拆分](acceptance/s4/evidence/s4-floor-probe-20261222.log)
 - 2026-12-22 为 S1 阴影 pass 增加四级 CSM 与六个点光面共十个常驻 64 B uniform buffer / bind group，逐帧只上传矩阵。50k RTX 2060 / Vulkan / Release / 1920×1080 / MSAA 4×复测画面哈希仍为 `14d291c3ed90bc3f`，GPU pass 总和 p99 **5.600320 ms**，首尾跨度 p99 **5.766784 ms**，CPU 提交 p99 **0.4416 ms**。该缓存保持确定性并消除重复资源创建，200k 主实例化 pass 仍超过 11 ms，S1 200k GPU 门槛继续开放。[S1 缓存复测](acceptance/s1/README.md)
 - 同一提交按正式 20 次时间戳采样复跑 200k。画面哈希仍为 `c405258dbb22d4e3`，主实例化 pass p99 **15.976032 ms**，全部 GPU pass 总和 p99 **22.392000 ms**，首尾跨度 p99 **22.632000 ms**。前 9 个样本高于后续稳定样本，当前收据仍不能关闭 11 ms 预算。[S1 200k 正式复测](acceptance/s1/README.md)
