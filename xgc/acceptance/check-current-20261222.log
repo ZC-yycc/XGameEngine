@@ -1,0 +1,19 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Checking xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+    Checking xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+    Checking xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Checking xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+    Checking xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Checking xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+    Checking xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+    Checking xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+    Checking xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+    Checking xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Checking xgc-player v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-player)
+    Checking xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Checking xgc-xtask v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-xtask)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7m 11s

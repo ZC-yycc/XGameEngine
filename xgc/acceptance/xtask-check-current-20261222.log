@@ -1,0 +1,35 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-xtask v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-xtask)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 21.06s
+     Running `target\debug\xtask.exe check`
+WARN    865  crates\xgc-script\src\batch.rs
+WARN    860  crates\xgc-render\src\glb\animation.rs
+WARN    832  crates\xgc-render\src\renderer.rs
+WARN    789  crates\xgc-world\src\lib.rs
+WARN    779  crates\xgc-editor\src\app.rs
+WARN    778  crates\xgc-script\src\runtime.rs
+WARN    747  crates\xgc-script\src\view.rs
+WARN    735  crates\xgc-world\tests\prefab.rs
+WARN    721  crates\xgc-agent\src\lib.rs
+WARN    709  crates\xgc-cli\tests\cooked_publish.rs
+WARN    691  crates\xgc-render\src\assets.rs
+WARN    689  crates\xgc-asset\src\cook.rs
+WARN    685  crates\xgc-editor\tests\transform_ops.rs
+WARN    650  crates\xgc-script\src\engine_api.rs
+WARN    638  crates\xgc-migrate\src\lib.rs
+WARN    628  crates\xgc-cli\tests\native_project_check.rs
+WARN    626  crates\xgc-render\src\shadow.rs
+WARN    625  crates\xgc-render\tests\renderer.rs
+WARN    619  crates\xgc-sim\src\rapier_world.rs
+WARN    617  crates\xgc-editor\tests\project_ids.rs
+WARN    607  crates\xgc-sim\src\rapier_world\bodies.rs
+WARN    602  crates\xgc-store\tests\native_plugins.rs
+size: 589 个 Rust 文件，最大 865 行（软 600 / 硬 1000）
+deps: 17 个 crate 的依赖方向正确
+schema: 31 个类型，81617 字节，两次导出逐字节相同
+xtask check: OK

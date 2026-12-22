@@ -1507,3 +1507,15 @@ Release 收据显示完整固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5
 显存和冷加载仍保持开放，原始收据见 [`s3-empty-runtime-fastpath-20261222.log`](acceptance/s3/evidence/s3-empty-runtime-fastpath-20261222.log)，SHA-256 为 `2C0A557188EA2FC426E2449A921AD11EDAEDE31175DCBD27F84E98D2433F95E2`。
 
 同一夹具启用 GPU 时间戳后的五轮 `gpu_pass_sum` p99 为 **1.108 / 1.059 / 1.105 / 1.093 / 1.092 ms**，均低于 10 ms GPU 子预算。第 3 轮 CPU fixed-step-to-submit p99 为 6.816 ms，因此只关闭 GPU pass 子项，显存、冷加载和隔离姿态仍开放。日志内 `receipt_sha256` 为 `6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81`，见 [`s3-empty-runtime-fastpath-gpu-20261222.log`](acceptance/s3/evidence/s3-empty-runtime-fastpath-gpu-20261222.log)。
+
+### 2026-12-22 生产姿态拓扑快路径复测
+
+提交 `9f1bf0e` 为生产姿态采样增加父索引有序快路径。`xgc-host` 的 S3 Release 夹具按 `WARMUP=24`、`SAMPLES=120`、单线程复跑一次，`cpu_step_and_renderer_through_submit` p99 为 **6.147 ms**，`cpu_renderer_entry_through_submit` p99 为 **6.083 ms**，宿主固定步 p99 为 **0.094 ms**。初始、暖态和终态世界哈希仍为 `237957b9916bf134`、`c48bae55116bf134`、`4e517021916bf134`，暖态画面哈希仍为 `e3d4bea8181935aa`。独立逐角色姿态采样 p99 为 **20.727 ms**，所以该复测只证明生产固定步子项低于 6.7 ms，不能关闭 2 ms 姿态、GPU、显存或冷加载门槛。
+- 当前工作树的 `ordered_globals` 姿态暂存优化通过 xgc-render 109 个定向测试，随后 S3 Release 生产夹具复跑退出 0。`cpu_renderer_entry_through_submit` p99 **6.666 ms**，`cpu_step_and_renderer_through_submit` p99 **6.739 ms**，宿主固定步 p99 **0.083 ms**，逐角色姿态隔离 p99 **20.174 ms**，世界/画面哈希与既有收据一致。该轮只证明实现语义和渲染入口子项，姿态 2 ms、GPU、显存和冷加载仍开放。[S3 ordered_globals 收据](acceptance/s3/README.md)
+- 独立第二轮复跑同一夹具退出 0，渲染入口、整步和宿主固定步 p99 分别为 **6.365 / 6.429 / 0.092 ms**，逐角色姿态隔离 p99 为 **21.501 ms**，哈希保持一致。该轮原始收据 SHA-256 为 `392D13A0BAE8116DBE11661AF410FAEBD743A3E3AFE9A37486AA8EA2E6C946DA`，继续保持未闭合项开放。[独立 S3 收据](acceptance/s3/evidence/s3-ordered-globals-fastpath-20261222.log)
+
+### 2026-12-22 工作区严格验证复跑
+
+在 `ordered_globals` 改动后使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`--locked --offline -j 1` 重跑 workspace 全目标测试。235 个测试结果目标行共 **1,235 passed、0 failed、37 ignored**，日志 SHA-256 为 `BCC4F9ED82190D818E9E7A6CCEEB60DBE00AFA3049EE929F1A40EDEC01178341`，原文见 [`full-tests-current-20261222-rerun.log`](acceptance/full-tests-current-20261222-rerun.log)。该验证收据不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
+
+同一工作区的 `cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline -j 1`、`cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings`、`cargo run --locked --offline -p xgc-xtask -- check`、`check-docs.ps1 -Enforce`、`check-no-compat.ps1 -Enforce` 和 `git diff --check` 均通过。对应可复跑输出分别留在 [`check-current-20261222.log`](acceptance/check-current-20261222.log)、[`clippy-current-20261222.log`](acceptance/clippy-current-20261222.log)、[`xtask-check-current-20261222.log`](acceptance/xtask-check-current-20261222.log)、[`check-docs-current-20261222.log`](acceptance/check-docs-current-20261222.log) 和 [`check-no-compat-current-20261222.log`](acceptance/check-no-compat-current-20261222.log)。`check-no-compat` 仍为基线 471 项，没有新增债务。

@@ -1,0 +1,5 @@
+check-docs: root E:\GitHubClone\XGameEngine
+  root docs: AGENTS.md, FLOW.md, README.md, ROADMAP.md
+
+check-docs: 0 hard failure(s), 0 warning(s)
+check-docs: OK.

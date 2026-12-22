@@ -64,3 +64,11 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 不把 CPU 与 GPU 宣称为同轮全过。进程独占显存和冷加载仍没有正式收据。
 
 原始日志见 [`evidence/s3-empty-runtime-fastpath-gpu-20261222.log`](evidence/s3-empty-runtime-fastpath-gpu-20261222.log)，日志内 `receipt_sha256` 为 `6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81`。
+
+## 2026-12-22 ordered_globals 复测
+
+`PoseScratch` 的有序父层级路径新增 `ordered_globals` 矩阵列，保留无序拓扑回退，计算顺序和输出哈希不变。当前源码以 Release、RTX 2060、Vulkan、单线程、`WARMUP=24`、`SAMPLES=120` 复跑生产夹具，退出码 0。固定步到提交 p99 **6.739 ms**，渲染入口到提交 p99 **6.666 ms**，宿主固定步 p99 **0.083 ms**，逐角色姿态隔离 p99 **20.174 ms**。暖态画面哈希 `e3d4bea8181935aa`，初始/暖态/终态世界哈希为 `237957b9916bf134`、`c48bae55116bf134`、`4e517021916bf134`。固定步本轮在 6.7 ms 边界上略超，姿态 2 ms 门槛仍明显未达，GPU、独占显存与冷项目加载仍缺正式收据。
+
+原始日志见 [`evidence/s3-ordered-globals-release-20261222.log`](evidence/s3-ordered-globals-release-20261222.log)，SHA-256 为 `262190AD086B6715307EBFE7378C01C465E14D592FA7A67E4BAEE4D7DF44D8C6`。
+
+同一工作树由独立进程再次复跑，入口、整步和宿主固定步 p99 分别为 **6.365 / 6.429 / 0.092 ms**，逐角色姿态隔离 p99 为 **21.501 ms**，暖态画面及三段世界哈希仍一致。原始日志见 [`evidence/s3-ordered-globals-fastpath-20261222.log`](evidence/s3-ordered-globals-fastpath-20261222.log)，SHA-256 为 `392D13A0BAE8116DBE11661AF410FAEBD743A3E3AFE9A37486AA8EA2E6C946DA`。两轮均只支持实现语义和生产渲染入口子项，姿态 2 ms、GPU、独占显存与冷项目加载仍开放。

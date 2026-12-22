@@ -193,6 +193,9 @@ pub(crate) struct PoseScratch {
     pub(crate) second: Vec<LocalPose>,
     pub(crate) third: Vec<LocalPose>,
     pub(crate) globals: Vec<Option<Mat4>>,
+    /// 有序父层级专用的全局矩阵列。父项在前时直接按索引写入，避免每个节点
+    /// 先清空 `Option` 再做一次解包；无序数据仍使用 `globals` 的回退路径。
+    ordered_globals: Vec<Mat4>,
     pub(crate) chain: Vec<usize>,
     /// 节点父项全部位于自身之前时可直接按索引合成，避免每个节点重复构造链。
     fast_topology: bool,
@@ -233,6 +236,7 @@ impl PoseScratch {
         }
         if self.globals.len() != count {
             self.globals.resize(count, None);
+            self.ordered_globals.resize(count, [0.0; 16]);
         }
         self.fast_topology = nodes
             .iter()
@@ -507,22 +511,25 @@ impl AnimationSet {
         output.clear();
         output.reserve(joint_nodes.len().saturating_sub(output.capacity()));
         for node in joint_nodes {
-            output.push(*scratch.globals.get(*node)?.as_ref()?);
+            if scratch.fast_topology {
+                output.push(*scratch.ordered_globals.get(*node)?);
+            } else {
+                output.push(*scratch.globals.get(*node)?.as_ref()?);
+            }
         }
         Some(())
     }
 
     fn global_transforms_into(&self, scratch: &mut PoseScratch) -> Option<()> {
         if scratch.fast_topology {
-            scratch.globals.fill(None);
             for (index, node) in self.nodes.iter().enumerate() {
                 let pose = scratch.locals.get(index)?;
                 let local = compose(pose.translation, pose.rotation, pose.scale);
                 let global = match node.parent {
-                    Some(parent) => mul(scratch.globals.get(parent).copied().flatten()?, local),
+                    Some(parent) => mul(*scratch.ordered_globals.get(parent)?, local),
                     None => local,
                 };
-                *scratch.globals.get_mut(index)? = Some(global);
+                *scratch.ordered_globals.get_mut(index)? = global;
             }
             return Some(());
         }
