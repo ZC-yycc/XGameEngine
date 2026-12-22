@@ -79,3 +79,9 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 当前源码在同一 500×200 夹具上以 Release、RTX 2060、Vulkan、单线程、预热 24 步、采样 120 步复测。固定步到提交 p99 为 **6.058 ms**，渲染入口到提交 p99 为 **6.001 ms**，宿主固定步 p99 为 **0.077 ms**，首帧完整加载为 **37.914 ms**。暖态画面哈希仍为 `e3d4bea8181935aa`，初始 / 暖态 / 终态世界哈希仍为 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。逐角色姿态隔离诊断 p99 为 **19.910 ms**，所以该优化没有改变诊断口径，也不能关闭 2 ms 姿态门槛。GPU、独占显存和冷文件系统加载仍开放。
 
 完整日志见 [`evidence/s3-shared-times-release-20261222.log`](evidence/s3-shared-times-release-20261222.log)，SHA-256 为 `35112531A270F0493768F22DC850E55ABAF7A700EED64E3F4940295516A38D0D`。
+
+## 2026-12-22 可复用姿态采样器复测
+
+独立姿态诊断改用渲染器同源的 `AnimationSampler`，跨角色复用局部 TRS、全局矩阵和输出缓冲。生产姿态语义、逐角色控制画面和世界哈希保持不变。Release、RTX 2060、Vulkan、单线程、预热 24 步、采样 120 步复测中，生产渲染入口 p99 **5.581 ms**，完整固定步到提交 p99 **5.638 ms**，宿主固定步 p99 **0.066 ms**，暖态画面哈希 `e3d4bea8181935aa`，初始 / 暖态 / 终态世界哈希仍为 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。
+
+逐角色姿态采样隔离 p99 **12.168 ms**，较此前约 20 ms 有真实下降，但仍超过 2 ms，因此 S3 姿态门槛保持开放。完整日志见 [`evidence/s3-animation-sampler-final-20261222.log`](evidence/s3-animation-sampler-final-20261222.log)，SHA-256 `936D274F9203FF8C1F7D5E931EFC7BE358EA57D1E447EDCF59263C45CA32B643`。GPU、独占显存和冷项目加载仍缺正式收据。

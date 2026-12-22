@@ -1,0 +1,36 @@
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+    Finished `release` profile [optimized] target(s) in 47.79s
+     Running tests\crowd.rs (xgc\target\release\deps\crowd-786c3cf2a76ea578.exe)
+
+running 1 test
+test crowd_500x200 ... S3 characters=500 joints_per_character=200 animation_instances=2000 vertices_per_character=800 triangles_per_character=1580 asset_bytes=271428 resolution=1920x1080 msaa=1 fixed_dt_s=0.016666668 warmup=24 samples=120 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } features=Features(0x0)
+S3 fixture_ms=41.468 device_and_target_ms=437.376 restore_world_ms=4.489 host_setup_ms=0.344 renderer_setup_ms=0.009 first_cpu_render_with_import_ms=30.123 first_render_with_import_through_fence_ms=33.264 in_memory_world_to_first_frame_with_import_and_fence_ms=38.105 load_budget_ms=300.000
+S3 cpu_host_step samples=120 p50_ms=0.056 p95_ms=0.060 p99_ms=0.066 min_ms=0.040 max_ms=0.067
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.154 p95_ms=5.361 p99_ms=5.581 min_ms=5.070 max_ms=5.714
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.210 p95_ms=5.418 p99_ms=5.638 min_ms=5.125 max_ms=5.754
+S3 host_post_submit_to_readback_fence samples=120 p50_ms=3.893 p95_ms=4.130 p99_ms=4.183 min_ms=3.749 max_ms=4.188
+S3 wall_step_through_readback_fence samples=120 p50_ms=9.125 p95_ms=9.528 p99_ms=9.664 min_ms=8.944 max_ms=9.831
+S3 rust_test_thread_alloc frames=8 host=[Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }] renderer=[Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }, Allocations { calls: 4917, bytes: 1544231 }] peak_process_working_set_bytes=Some(265445376)
+S3 warm_rgba8_hash=e3d4bea8181935aa
+S3 image_check=stride checked_characters=500 changed_rgb_pixels=31834 rgba8_hash=0c79d88fdecf0f6c
+S3 image_check=lift checked_characters=500 changed_rgb_pixels=25709 rgba8_hash=274c91847424635f
+S3 image_check=lean checked_characters=500 changed_rgb_pixels=77212 rgba8_hash=2d7e86cdb5992e9a
+S3 image_check=balance checked_characters=500 changed_rgb_pixels=101697 rgba8_hash=e3e517a14a784e8d
+S3 image_check=after_steady_state checked_characters=500 changed_rgb_pixels=50501 rgba8_hash=27e5e293dc1500ae
+S3 gltf_cache_fill_warm_filesystem_ms=1.892
+S3 cpu_animation_clocks_isolated samples=120 p50_ms=0.011 p95_ms=0.020 p99_ms=0.023 min_ms=0.010 max_ms=0.026
+S3 cpu_draw_list_extract_isolated samples=120 p50_ms=0.226 p95_ms=0.236 p99_ms=0.269 min_ms=0.223 max_ms=0.275
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=11.564 p95_ms=11.768 p99_ms=12.168 min_ms=11.420 max_ms=12.185
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+S3 budgets cpu_ms=6.7 animation_ms=2.0 gpu_ms=10.0 memory_gb=2.0 load_ms=300.0
+S3 missing=GPU 帧及逐 pass 时间戳、独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载；主机读回围栏时间含复制及同步；素材为共享合成角色，单采样 1080p 环境光，无阴影、状态机转移与根运动
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.10s
+

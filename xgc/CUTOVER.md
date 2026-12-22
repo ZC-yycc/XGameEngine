@@ -1550,3 +1550,15 @@ Release 收据显示完整固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5
 在法线存在性判断收紧为位置与法线数量一致后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重新执行 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-specialized-normals-final-20261222.log`](acceptance/full-tests-specialized-normals-final-20261222.log)，SHA-256 `85650F75741DFDB64FC9E55D6CD2488DABF1996C97F3F8770B1FC25767128A82`。
 
 该收据只证明当前源代码的全工作区回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
+
+### 2026-12-22 可复用姿态采样器复测
+
+S3 隔离姿态诊断改用生产同源的 `AnimationSampler`，复用局部 TRS、全局矩阵和输出缓冲。当前源代码以 Release、RTX 2060、Vulkan、单线程、预热 24 步、采样 120 步复跑，生产渲染入口 p99 **5.581 ms**，完整固定步到提交 p99 **5.638 ms**，宿主固定步 p99 **0.066 ms**，暖态画面哈希 `e3d4bea8181935aa`，世界哈希保持 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。
+
+逐角色姿态采样隔离 p99 **12.168 ms**，较此前约 20 ms 下降，但仍超过 2 ms。该收据不关闭 S3 姿态、独占显存和冷加载门槛。原始日志 [`acceptance/s3/evidence/s3-animation-sampler-final-20261222.log`](acceptance/s3/evidence/s3-animation-sampler-final-20261222.log)，SHA-256 `936D274F9203FF8C1F7D5E931EFC7BE358EA57D1E447EDCF59263C45CA32B643`。
+
+### 2026-12-22 可复用姿态采样器后的工作区全量测试
+
+在生产 `AnimationSampler` 和姿态拓扑快路径改动后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重跑 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-animation-sampler-20261222.log`](acceptance/full-tests-animation-sampler-20261222.log)，SHA-256 `6826BBE2E87282B3D338E1DC2B8B4AF84734881DCDEFA9B10ABF82CEA7A0D32E`。
+
+该收据证明当前源代码的全工作区回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。

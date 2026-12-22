@@ -30,6 +30,7 @@ pub use animation::{
     MorphWeightChannel,
 };
 pub(crate) use animation::{JointPoseInputs, PoseScratch};
+pub use crossfade::AnimationSampler;
 pub use crossfade::{CrossfadeLayer, PlayedClip};
 pub use layers::LayerSample;
 

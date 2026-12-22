@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_render::{
-    build_draw_list, camera_view_projection, transform_point, AnimationPath, DrawList, GpuContext,
-    Mesh, MeshCache, PlayedClip, RenderStats, Renderer, ResourceDesc, ResourceUsage,
+    build_draw_list, camera_view_projection, transform_point, AnimationPath, AnimationSampler,
+    DrawList, GpuContext, Mesh, MeshCache, PlayedClip, RenderStats, Renderer, ResourceDesc,
+    ResourceUsage,
 };
 use xgc_sim::{AnimationLayerSystem, AnimatorSystem, System as SimSystem};
 use xgc_world::{AnimationLayers, Animator, LayerMode, World, WorldData};
@@ -274,6 +275,7 @@ fn sample_animation_cpu(initial: &WorldData, mesh: &Mesh, dt: f32, checkpoints: 
     let mut clocks = Vec::with_capacity(SAMPLES);
     let mut extraction = Vec::with_capacity(SAMPLES);
     let mut pose = Vec::with_capacity(SAMPLES);
+    let mut sampler = AnimationSampler::default();
     for frame in 0..WARMUP + SAMPLES {
         // 复用生产系统和生产采样函数。这里省去其余宿主系统、材质解析、palette 转码与提交。
         let start = Instant::now();
@@ -285,8 +287,9 @@ fn sample_animation_cpu(initial: &WorldData, mesh: &Mesh, dt: f32, checkpoints: 
         let mut joints_sampled = 0;
         for item in &list.items {
             let sample = item.animation.as_ref().unwrap();
-            let pose = set
-                .joint_pose_played(
+            let pose = sampler
+                .sample(
+                    set,
                     PlayedClip {
                         clip: &sample.clip,
                         time: sample.time,

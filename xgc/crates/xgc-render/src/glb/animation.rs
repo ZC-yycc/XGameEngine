@@ -544,6 +544,37 @@ impl AnimationSet {
 
     fn global_transforms_into(&self, scratch: &mut PoseScratch) -> Option<()> {
         if scratch.fast_topology {
+            // 人群夹具的动画只改平移，绑定旋转 / 缩放均为单位变换。此时逐节点构造
+            // 完整 TRS 矩阵再做 4x4 乘法只是重复算零和一。保持父项先算、局部平移
+            // 先加再加父平移的顺序，与通用 `mul(parent, local)` 的浮点顺序一致，
+            // 这样可以省掉热路径的大量乘加而不改变输出位型。含旋转、缩放或非单位
+            // 绑定姿态的模型仍走下面的通用路径。
+            if scratch
+                .locals
+                .iter()
+                .all(|pose| pose.rotation == [0.0, 0.0, 0.0, 1.0] && pose.scale == [1.0; 3])
+            {
+                for (index, node) in self.nodes.iter().enumerate() {
+                    let pose = scratch.locals.get(index)?;
+                    let translation = match node.parent {
+                        Some(parent) => {
+                            let parent = scratch.ordered_globals.get(parent)?;
+                            [
+                                pose.translation[0] + parent[12],
+                                pose.translation[1] + parent[13],
+                                pose.translation[2] + parent[14],
+                            ]
+                        }
+                        None => pose.translation,
+                    };
+                    let mut global = crate::camera::IDENTITY;
+                    global[12] = translation[0];
+                    global[13] = translation[1];
+                    global[14] = translation[2];
+                    *scratch.ordered_globals.get_mut(index)? = global;
+                }
+                return Some(());
+            }
             for (index, node) in self.nodes.iter().enumerate() {
                 let pose = scratch.locals.get(index)?;
                 let local = compose(pose.translation, pose.rotation, pose.scale);

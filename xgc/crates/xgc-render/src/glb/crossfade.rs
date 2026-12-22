@@ -7,7 +7,7 @@
 //! Walk→Run 淡出的那半边仍是 Walk 的步态。混完再交给叠加层，最后统一算关节矩阵。
 
 use super::additive::AdditiveLayer;
-use super::animation::{slerp, AnimationSet, LocalPose};
+use super::animation::{slerp, AnimationSet, LocalPose, PoseScratch};
 use super::layers::LayerSample;
 use crate::camera::Mat4;
 
@@ -28,6 +28,43 @@ pub struct CrossfadeLayer<'a> {
     pub looping: bool,
     /// 0 = 纯旧剪辑，1 = 淡入完成。
     pub alpha: f32,
+}
+
+/// 可复用的姿态采样器。
+///
+/// 生产渲染器按姿态组复用这块暂存区。把同一入口暴露给独立采样调用方，避免
+/// 每个角色重新分配局部 TRS、全局矩阵和关节输出，同时保持 `joint_pose_played`
+/// 的拥有返回值接口供短生命周期调用继续使用。
+#[derive(Default)]
+pub struct AnimationSampler {
+    scratch: PoseScratch,
+    output: Vec<Mat4>,
+}
+
+impl AnimationSampler {
+    /// 用可复用暂存区采样一次姿态，返回的切片只在下一次 `sample` 前有效。
+    pub fn sample<'a>(
+        &'a mut self,
+        animations: &AnimationSet,
+        played: PlayedClip<'_>,
+        crossfade: Option<CrossfadeLayer<'_>>,
+        additive: Option<AdditiveLayer<'_>>,
+        layers: &[LayerSample],
+        joint_nodes: &[usize],
+    ) -> Option<&'a [Mat4]> {
+        animations.joint_pose_played_into(
+            super::animation::JointPoseInputs {
+                played,
+                crossfade,
+                additive,
+                layers,
+                joint_nodes,
+            },
+            &mut self.scratch,
+            &mut self.output,
+        )?;
+        Some(&self.output)
+    }
 }
 
 impl AnimationSet {

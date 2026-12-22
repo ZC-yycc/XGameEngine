@@ -70,8 +70,9 @@ pub use draw::{
 pub use font::{load_system_cjk_font, FontAtlas, GlyphQuad};
 pub use glb::{
     load_glb, load_glb_skeleton, load_gltf, load_model, AdditiveLayer, AnimationClip,
-    AnimationNode, AnimationPath, AnimationSet, CrossfadeLayer, Interpolation, LayerSample,
-    LocalPose, MeshError, MorphWeightChannel, PlayedClip, SkeletonGraph, SkeletonJoint,
+    AnimationNode, AnimationPath, AnimationSampler, AnimationSet, CrossfadeLayer, Interpolation,
+    LayerSample, LocalPose, MeshError, MorphWeightChannel, PlayedClip, SkeletonGraph,
+    SkeletonJoint,
 };
 pub use gpu::{GpuContext, GpuError, GpuPassTiming, GpuResource, GpuResourceTable};
 pub use gpu_mesh::{GpuMesh, GpuMeshCache};
