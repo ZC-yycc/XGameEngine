@@ -1519,3 +1519,16 @@ Release 收据显示完整固定步到提交 p99 为 **5.819 / 6.013 / 6.052 / 5
 在 `ordered_globals` 改动后使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`--locked --offline -j 1` 重跑 workspace 全目标测试。235 个测试结果目标行共 **1,235 passed、0 failed、37 ignored**，日志 SHA-256 为 `BCC4F9ED82190D818E9E7A6CCEEB60DBE00AFA3049EE929F1A40EDEC01178341`，原文见 [`full-tests-current-20261222-rerun.log`](acceptance/full-tests-current-20261222-rerun.log)。该验证收据不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
 
 同一工作区的 `cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline -j 1`、`cargo clippy --workspace --all-targets --locked --offline -j 1 -- -D warnings`、`cargo run --locked --offline -p xgc-xtask -- check`、`check-docs.ps1 -Enforce`、`check-no-compat.ps1 -Enforce` 和 `git diff --check` 均通过。对应可复跑输出分别留在 [`check-current-20261222.log`](acceptance/check-current-20261222.log)、[`clippy-current-20261222.log`](acceptance/clippy-current-20261222.log)、[`xtask-check-current-20261222.log`](acceptance/xtask-check-current-20261222.log)、[`check-docs-current-20261222.log`](acceptance/check-docs-current-20261222.log) 和 [`check-no-compat-current-20261222.log`](acceptance/check-no-compat-current-20261222.log)。`check-no-compat` 仍为基线 471 项，没有新增债务。
+### 2026-12-22 S3 共享时间轴段定位
+
+动画剪辑在所有 TRS 通道共用严格递增时间轴时，每帧只定位一次关键帧段，通道继续使用原有插值和数据校验。时间轴不一致或含重复时刻时回退逐通道路径。新增回归覆盖共享时间轴判定以及 LINEAR、STEP、CUBICSPLINE 的端点和中间采样等价性。
+
+同一 500×200、Release、RTX 2060、Vulkan、预热 24 步、采样 120 步夹具复测得到固定步到提交 p99 **6.058 ms**、渲染入口到提交 p99 **6.001 ms**、宿主固定步 p99 **0.077 ms**，首帧完整加载 **37.914 ms**。暖态画面哈希 `e3d4bea8181935aa`，初始 / 暖态 / 终态世界哈希 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134` 均保持不变。逐角色姿态隔离诊断 p99 **19.910 ms**，不能关闭 2 ms 姿态门槛，GPU、独占显存与冷文件系统加载仍开放。
+
+完整日志 [`acceptance/s3/evidence/s3-shared-times-release-20261222.log`](acceptance/s3/evidence/s3-shared-times-release-20261222.log)，SHA-256 `35112531A270F0493768F22DC850E55ABAF7A700EED64E3F4940295516A38D0D`。
+
+### 2026-12-22 共享时间轴改动后的工作区全量测试
+
+在新增共享时间轴段定位及其回归测试后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重跑 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-shared-times-20261222.log`](acceptance/full-tests-shared-times-20261222.log)，SHA-256 `E132D4FFA2A1BA7365C8C2AA009670B3DD8EFFA5BD4B2CEB499B068A1E9B3993`。
+
+该收据只证明工作区测试和新增采样等价性回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。

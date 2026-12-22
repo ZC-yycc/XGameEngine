@@ -16,6 +16,7 @@
 //! 未知 path 跳过而不是让整个模型加载失败。
 
 use serde::Deserialize;
+use xgc_world::CubicSplineSegment;
 
 use crate::camera::{mul, Mat4};
 
@@ -170,6 +171,9 @@ pub struct AnimationClip {
     pub duration: f32,
     pub channels: Vec<AnimationChannel>,
     pub weights: Vec<MorphWeightChannel>,
+    /// 所有 TRS 通道共用严格递增时间轴时，只需为整条剪辑定位一次关键帧段。
+    /// 时间轴不一致或含重复时刻时保留旧的逐通道定位，避免改变边界语义。
+    shared_times: bool,
 }
 
 /// 一个节点的局部 TRS。叠加层在**局部空间**混合后再统一算全局矩阵。
@@ -330,11 +334,20 @@ impl AnimationSet {
                 scale: node.scale,
             })
             .collect();
+        let shared_segment = clip
+            .shared_times
+            .then(|| clip.channels.first())
+            .flatten()
+            .map(|channel| CubicSplineSegment::at(&channel.times, time));
         for channel in &clip.channels {
             let Some(node) = locals.get_mut(channel.node) else {
                 continue;
             };
-            let Some(value) = channel.sample(time) else {
+            let value = match shared_segment.as_ref() {
+                Some(segment) => channel.sample_segment(segment),
+                None => channel.sample(time),
+            };
+            let Some(value) = value else {
                 continue;
             };
             match channel.path {
@@ -485,11 +498,20 @@ impl AnimationSet {
         } else {
             time.clamp(0.0, clip.duration)
         };
+        let shared_segment = clip
+            .shared_times
+            .then(|| clip.channels.first())
+            .flatten()
+            .map(|channel| CubicSplineSegment::at(&channel.times, time));
         for channel in &clip.channels {
             let Some(node) = output.get_mut(channel.node) else {
                 continue;
             };
-            let Some(value) = channel.sample(time) else {
+            let value = match shared_segment.as_ref() {
+                Some(segment) => channel.sample_segment(segment),
+                None => channel.sample(time),
+            };
+            let Some(value) = value else {
                 continue;
             };
             match channel.path {
@@ -660,14 +682,33 @@ pub(super) fn parse(
                 values,
             });
         }
+        let shared_times = shared_time_axis(&channels);
         clips.push(AnimationClip {
             name,
             duration,
             channels,
             weights,
+            shared_times,
         });
     }
     Ok(Some(AnimationSet { nodes, clips }))
+}
+
+fn shared_time_axis(channels: &[AnimationChannel]) -> bool {
+    let Some(first) = channels.first() else {
+        return false;
+    };
+    if first.times.len() < 2 || first.times.windows(2).any(|pair| pair[1] <= pair[0]) {
+        return false;
+    }
+    channels.iter().all(|channel| {
+        channel.times.len() == first.times.len()
+            && channel
+                .times
+                .iter()
+                .zip(&first.times)
+                .all(|(actual, expected)| actual.to_bits() == expected.to_bits())
+    })
 }
 
 fn node_hierarchy(root: &Root) -> Vec<AnimationNode> {
@@ -857,4 +898,36 @@ pub(crate) fn slerp(a: [f32; 4], b: [f32; 4], u: f32) -> [f32; 4] {
         a[2] * weight_a + b[2] * weight_b,
         a[3] * weight_a + b[3] * weight_b,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{shared_time_axis, AnimationChannel, AnimationPath, Interpolation};
+
+    fn channel(times: &[f32]) -> AnimationChannel {
+        AnimationChannel {
+            node: 0,
+            path: AnimationPath::Translation,
+            interpolation: Interpolation::Linear,
+            times: times.to_vec(),
+            values: vec![0.0; times.len() * 3],
+        }
+    }
+
+    #[test]
+    fn shared_time_axis_requires_strictly_increasing_equal_axes() {
+        assert!(shared_time_axis(&[
+            channel(&[0.0, 1.0]),
+            channel(&[0.0, 1.0])
+        ]));
+        assert!(!shared_time_axis(&[
+            channel(&[0.0, 1.0]),
+            channel(&[0.0, 2.0])
+        ]));
+        assert!(!shared_time_axis(&[
+            channel(&[0.0, 0.0]),
+            channel(&[0.0, 0.0])
+        ]));
+        assert!(!shared_time_axis(&[]));
+    }
 }

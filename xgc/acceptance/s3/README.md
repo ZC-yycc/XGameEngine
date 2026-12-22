@@ -72,3 +72,10 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 原始日志见 [`evidence/s3-ordered-globals-release-20261222.log`](evidence/s3-ordered-globals-release-20261222.log)，SHA-256 为 `262190AD086B6715307EBFE7378C01C465E14D592FA7A67E4BAEE4D7DF44D8C6`。
 
 同一工作树由独立进程再次复跑，入口、整步和宿主固定步 p99 分别为 **6.365 / 6.429 / 0.092 ms**，逐角色姿态隔离 p99 为 **21.501 ms**，暖态画面及三段世界哈希仍一致。原始日志见 [`evidence/s3-ordered-globals-fastpath-20261222.log`](evidence/s3-ordered-globals-fastpath-20261222.log)，SHA-256 为 `392D13A0BAE8116DBE11661AF410FAEBD743A3E3AFE9A37486AA8EA2E6C946DA`。两轮均只支持实现语义和生产渲染入口子项，姿态 2 ms、GPU、独占显存与冷项目加载仍开放。
+## 2026-12-22 共享时间轴段定位
+
+动画剪辑在所有 TRS 通道共用严格递增时间轴时，每帧只定位一次关键帧段，通道仍复用原有插值和数据完整性检查。时间轴不一致或包含重复时刻时自动走逐通道路径，避免改变边界语义。新增回归覆盖共享时间轴判定，以及 LINEAR、STEP、CUBICSPLINE 端点和中间采样与原路径逐值一致。
+
+当前源码在同一 500×200 夹具上以 Release、RTX 2060、Vulkan、单线程、预热 24 步、采样 120 步复测。固定步到提交 p99 为 **6.058 ms**，渲染入口到提交 p99 为 **6.001 ms**，宿主固定步 p99 为 **0.077 ms**，首帧完整加载为 **37.914 ms**。暖态画面哈希仍为 `e3d4bea8181935aa`，初始 / 暖态 / 终态世界哈希仍为 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。逐角色姿态隔离诊断 p99 为 **19.910 ms**，所以该优化没有改变诊断口径，也不能关闭 2 ms 姿态门槛。GPU、独占显存和冷文件系统加载仍开放。
+
+完整日志见 [`evidence/s3-shared-times-release-20261222.log`](evidence/s3-shared-times-release-20261222.log)，SHA-256 为 `35112531A270F0493768F22DC850E55ABAF7A700EED64E3F4940295516A38D0D`。

@@ -87,8 +87,40 @@ impl AnimationChannel {
         })
     }
 
+    /// 使用调用方已经为同一时间轴定位好的关键帧段采样。
+    ///
+    /// 共享时间轴的剪辑会在每帧只做一次段定位，其余通道仍沿用这里的逐通道
+    /// 插值和数据校验。时间轴不共享时继续走 [`Self::sample`]。
+    pub(super) fn sample_segment(&self, segment: &CubicSplineSegment) -> Option<[f32; 4]> {
+        if !self.has_complete_keys() {
+            return None;
+        }
+        if self.interpolation == Interpolation::CubicSpline {
+            return Some(self.sample_cubic_segment(segment));
+        }
+        let a = self.key_value(segment.lower);
+        if segment.lower == segment.upper || self.interpolation == Interpolation::Step {
+            return Some(a);
+        }
+        let b = self.key_value(segment.upper);
+        let u = segment.fraction;
+        Some(match self.path {
+            AnimationPath::Rotation => slerp(a, b, u),
+            _ => [
+                lerp(a[0], b[0], u),
+                lerp(a[1], b[1], u),
+                lerp(a[2], b[2], u),
+                0.0,
+            ],
+        })
+    }
+
     fn sample_cubic(&self, time: f32) -> [f32; 4] {
         let segment = CubicSplineSegment::at(&self.times, time);
+        self.sample_cubic_segment(&segment)
+    }
+
+    fn sample_cubic_segment(&self, segment: &CubicSplineSegment) -> [f32; 4] {
         let a = self.key_value(segment.lower);
         if segment.lower == segment.upper {
             return match self.path {
@@ -209,5 +241,57 @@ impl MorphWeightChannel {
             );
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AnimationChannel, AnimationPath, CubicSplineSegment, Interpolation};
+
+    fn channel(interpolation: Interpolation, path: AnimationPath) -> AnimationChannel {
+        let components = path.components();
+        let values = match interpolation {
+            Interpolation::Linear | Interpolation::Step => {
+                (0..2 * components).map(|index| index as f32).collect()
+            }
+            Interpolation::CubicSpline => {
+                vec![0.0; 2 * interpolation.values_per_key() * components]
+            }
+        };
+        AnimationChannel {
+            node: 0,
+            path,
+            interpolation,
+            times: vec![0.0, 1.0],
+            values,
+        }
+    }
+
+    #[test]
+    fn shared_segment_matches_channel_sampling_for_linear_and_step() {
+        for interpolation in [Interpolation::Linear, Interpolation::Step] {
+            let channel = channel(interpolation, AnimationPath::Translation);
+            for time in [-1.0, 0.0, 0.25, 1.0, 2.0] {
+                let segment = CubicSplineSegment::at(&channel.times, time);
+                assert_eq!(
+                    channel.sample(time),
+                    channel.sample_segment(&segment),
+                    "{interpolation:?} at {time}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_segment_matches_channel_sampling_for_cubic_rotation() {
+        let channel = channel(Interpolation::CubicSpline, AnimationPath::Rotation);
+        for time in [-1.0, 0.0, 0.25, 1.0, 2.0] {
+            let segment = CubicSplineSegment::at(&channel.times, time);
+            assert_eq!(
+                channel.sample(time),
+                channel.sample_segment(&segment),
+                "cubic rotation at {time}"
+            );
+        }
     }
 }
