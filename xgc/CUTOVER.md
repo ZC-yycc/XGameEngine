@@ -3,7 +3,7 @@
 > 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
 >
-> 现行开放出口见文末「2026-12-22 继续收口复验」。2026-12-18 两轮收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
+> 现行开放出口与最新全量复测见文末「2026-12-25 全量复测校准」；2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
 > **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板及生产 Renderer 视口绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读视口截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。该收据关闭无头视口渲染子项，不能代替原生窗口交换链、真实鼠标操控、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 >
@@ -1562,3 +1562,54 @@ S3 隔离姿态诊断改用生产同源的 `AnimationSampler`，复用局部 TRS
 在生产 `AnimationSampler` 和姿态拓扑快路径改动后，使用 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`cargo test --locked --offline --workspace --all-targets -j 1 -- --test-threads=1` 重跑 235 个测试目标。结果为 **1,238 passed、0 failed、37 ignored**，进程退出码 0。原始日志见 [`acceptance/full-tests-animation-sampler-20261222.log`](acceptance/full-tests-animation-sampler-20261222.log)，SHA-256 `6826BBE2E87282B3D338E1DC2B8B4AF84734881DCDEFA9B10ABF82CEA7A0D32E`。
 
 该收据证明当前源代码的全工作区回归通过，不改变 M1、S1 200k GPU、M3 结构性预制体、S3 姿态/显存/冷加载和 M6 跨机隔离的开放状态。
+
+### 2026-12-25 全量复测校准
+
+在 HEAD `f54db28`（工作区干净、与 `origin/master` 同步）上，按仓库约定 `CARGO_INCREMENTAL=0`、串行测试与 Release 口径复跑静态门禁、全量测试、CLI 事实与 M0/S1/S2/S3/S4/S6 基准，并按实测修订文档过期数字。**未关闭任何割接门槛**，开放项仍以「仍开放的割接条件」为准。收据目录：[`acceptance/calibration-20261225/`](acceptance/calibration-20261225/README.md)。
+
+环境：i7-10700 / 32 GiB / Windows 10 19045 / rustc + cargo 1.98.1 MSVC / RTX 2060 6 GB / Vulkan / NVIDIA 610.88；测量窗口 2026-12-25 18:31–19:17 CST。共享机器上另有其它进程负载，性能 p99 可能高于独占收据；所有判定仍按原预算执行。
+
+#### 静态门禁与全量测试
+
+- `cargo fmt --all -- --check` exit 0；`cargo check --locked --offline --workspace --all-targets -j 2` exit 0；`cargo clippy --locked --offline --workspace --all-targets -j 2 -- -D warnings` exit 0（`xgc-reflect-derive` 的 `linker_messages` 为 MSVC 链接器输出提示）。
+- `cargo run --locked --offline -p xgc-xtask -- check` exit 0：**589 个 Rust 文件，最大 964 行**（`crates/xgc-render/src/glb/animation.rs`）；**22 个文件超出 600 行软上限**（仅 WARN，硬上限 1000 未触发）；17 个 crate 依赖方向正确；schema 31 类型 / 81,617 字节（不含末尾换行），两次导出逐字节相同。
+- 根文档门禁 `tools/check-docs.ps1 -Enforce`：0 错误 / 0 警告；反兼容 `tools/check-no-compat.ps1 -Enforce`：471 命中、在基线内。
+- 全量测试：`CARGO_INCREMENTAL=0 RUST_TEST_THREADS=1 cargo test --locked --offline --workspace --all-targets -j 2 -- --test-threads=1`，**235 个测试目标：1,238 passed / 0 failed / 37 ignored，exit 0**（18:54:40–19:06:32，含构建），复现 2026-12-22 收据。日志见 [`acceptance/calibration-20261225/full-tests.log`](acceptance/calibration-20261225/full-tests.log)。
+
+#### CLI 与工具面事实
+
+| 命令 | 2026-12-25 实测 |
+|---|---|
+| `xgc schema` | 31 类型；81,618 字节（含末尾换行；去换行 81,617） |
+| `xgc plan` | `systems=15`、`stages=12`（11 `batch` + 1 `host`）；两次输出逐字节相同（SHA-256 `a307b057…`） |
+| `xgc run 60` | `frames=60 entities=3 revision=3 hash=f4bc029f5f995b91` |
+| `xgc check`（无参） | 31 个组件、schema 语义 OK，exit 0 |
+| `xgc check ..\projects\XGame` | `scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0`，exit 0 |
+| `xgc mcp` `tools/list` | **25 个工具**（含 `edit_plan_prefab_apply`）；`initialize` + `tools/list` exit 0 |
+| `xgc migrate … --dry-run`（LanternHarbor） | exit 0 且不写盘；`lua-api: legacy=182 registered=182 missing=0 standard_only=0 extra=0` |
+| 子命令面 | 源码注册 35 个；未知参数 / 无参时 usage 只列 21 个，`--help` 按未知命令处理（exit 2） |
+
+#### 性能复测（Release）
+
+- **M0**：百万字段读 median **876.8 µs**（≤1 ms；样本 872.7–924.4 µs）；十万实体层级传播 median **1.1802 ms**（≤2 ms；1.158–1.2902 ms）；全量 schema 导出 median **394.4 µs**（≤50 ms）。基础固定步 0 次 / 0 B；210 实体稳态 0 次 / 0 B，600 帧 **13.5908 ms（0.023 ms/帧）**；UI 布局 1,026 元素 0 次 / 0 B；`hash_allocation` 3 项均 0 分配。
+- **S2 Physics Yard 中档**（3 个独立 Release 进程）：完整固定步 p99 **5.138 / 5.101 / 5.240 ms**（中位 5.138 ≤6.7）；Rapier prepare+run p99 **0.252 / 0.240 / 0.256 ms**（中位 0.252 ≤4）；首步 **108.168 / 108.286 / 108.427 ms**（≤200）；采样分配均 0 次 / 0 B；哈希初始 `7918e27c891574d5`、预热与末态 `d7fe20bac91574d5`、`first_box_y=0.496847` 与既有收据一致。
+- **S1 50k CPU**（预热 3、7 样本）：`renderer_entry_through_submit` p50 **0.5291 ms** / p99 **0.6199 ms**（≤6.7）；帧哈希 `14d291c3ed90bc3f`、世界哈希 `749182ba5e12d040`；关阴影 / 去点光改变像素 20,041 / 226,410；峰值工作集 305,741,824 B。
+- **S1 50k GPU 时间戳**（预热 3、5 样本）：GPU pass 总和 p99 **6.755968 ms**（≤11），首个 pass 开始到最后一个结束 p99 **8.040320 ms**（≤11）；帧哈希不变。含 2 个偏高样本（共享机干扰），仍达标；12-22 独占收据为 5.600320 ms。
+- **S1 200k GPU 时间戳**（预热 100、20 样本）：GPU pass 总和 p99 **21.190816 ms**（**>11 ms，开放**），稳定段约 13.2–14.9 ms；首个到最后一个 pass 结束 p99 **22.356672 ms**；主实例化 pass p99 **15.133248 ms**；CPU 入口到提交 p50 **1.2747 ms** / p99 **5.2788 ms**（≤6.7）；帧哈希 `c405258dbb22d4e3`、世界哈希 `1b48721164396680`；峰值工作集 528,764,928 B；冷渲染 197.44 ms / 队列完成 208.27 ms。**S1 200k GPU 门槛确认开放**，与 12-22 结论一致。
+- **S3 Crowd**（Release 单轮）：宿主固定步 p99 0.104 ms；渲染入口到提交 p99 **6.289 ms**、固定步到提交 p99 **6.351 ms**（均 ≤6.7）；逐角色姿态采样隔离 p99 **13.040 ms**（**>2 ms，开放**）；首帧含导入到围栏 49.828 ms，内存世界到首帧+围栏 133.979 ms（≤300，非冷磁盘收据）；峰值工作集 268,005,376 B；渲染线程 4,917 次 / 1,544,231 B 每帧；暖态画面哈希 `e3d4bea8181935aa`；世界哈希 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。仅 1 轮，不替代五轮正式统计；结论与 12-22 一致。
+- **S4 Script City**（3 个独立 Release 进程）：`host_step` p99 **0.281 / 0.288 / 0.277 ms**（中位 0.281 ≤6.7）；`script_phase` p99 **0.247 / 0.260 / 0.248 ms**（中位 0.248 **≤0.5**）；首步加载 **32.794 / 31.402 / 28.469 ms**（≤200）；分配 49 次 / 2,648 B 每帧；终态脚本哈希 `ddb35c3a8cba6fe5`、`end_hash=95151c3a8cba6fe5`。S4 达标确认。
+- **S6 Editor City**（Release，启用 GPU 时间戳，单轮）：暖缓存项目打开 p50 290.936 / p95 295.017 / p99 **295.017 ms**（≤500）；UI CPU p99 空闲 **0.483**、选择 **0.336**、Inspector **0.368**、Undo **0.399**、Redo **0.400 ms**（均 ≤8）；视口提交 p99 2.756 ms；GPU pass 合计 p99 **0.209 ms**（≤4）、首 pass 到末结束 p99 **1.634 ms**（≤4）；峰值工作集 402,780,160 B（<1 GiB）；终态哈希 `ac57d14b6fbfaecc`、覆盖像素 52,493；`egui_gpu_compositor=unmeasured` / `native_surface=unmeasured` 不变。
+
+#### 未重跑项
+
+S5 流式（需 2 GiB 夹具、3,600 步）、M3 实窗鼠标 / Gizmo 演练、M6 `repro.sh` / 冻结回滚演练、M1 Agent 旧参考复现、跨机隔离未在本轮重跑，保留原收据与开放状态；原生窗口交换链 / 真实编辑态操控 / present 与进程独占显存仍无正式收据。
+
+#### 文档校准（本轮随代码提交）
+
+- `xgc/STATUS.md`：指标表改为本次实测；进度百分比保留并注明是第 211 轮主观估计、未重评。
+- `xgc/AGENTS.md`：删除过期“最大 Rust 文件 597 行”和旧“当前下一步”，同步为 CUTOVER 当前开放项；CI 条目更新为 13 个 CPU 包 + audio + 14 个 CPU-only render 目标，记录 toolchain 漂移。
+- `.github/workflows/xgc.yml`：注释“15 个 crate”→“17 个 crate”；toolchain 注释记录 CI 固定 1.95.0、本机 1.98.1（本轮**未改 pin**，需先用目标版本验证后再对齐）。
+- `xgc/docs/{README,reference,user-guide}.md`：测试数、MCP 工具数、子命令面、schema 字节口径、plan 计数、文件行数告警、toolchain 漂移与 `--help` 实测行为同步；`xgc/README.md` 顶部补充校准指针。
+- 发现但未改代码：22 个文件超出 600 行软上限（max 964），`xtask check` 仅告警；如需恢复软上限约束应另开重构任务。
+
+**结论**：全量测试与静态门禁复现既有收据；M0、S2、S4、S6 与 S1 50k 在预算内；S1 200k GPU、S3 姿态隔离、跨机回滚等开放项保持不变；**完整割接仍未达成**。

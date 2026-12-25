@@ -1,0 +1,34 @@
+
+running 1 test
+test transform_100k ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+
+running 1 test
+test query_1m_reads ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+
+running 1 test
+test schema_export ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-xtask v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-xtask)
+    Finished `release` profile [optimized] target(s) in 55.17s
+     Running tests\m0_bench.rs (target\release\deps\m0_bench-f0e4565f1725ccb1.exe)
+M0 transform_100k entities=100000 max_depth=16 threads=1 median=1.1802ms min=1.158ms max=1.2902ms samples=[1.158ms, 1.1581ms, 1.1627ms, 1.1758ms, 1.1802ms, 1.2ms, 1.2094ms, 1.2115ms, 1.2902ms]
+     Running tests\m0_bench.rs (target\release\deps\m0_bench-2dc8ca0c7c5d9393.exe)
+M0 query_1m_reads reads=1000000 sum=499999500000 median=876.8µs min=872.7µs max=924.4µs samples=[872.7µs, 873µs, 873.2µs, 873.7µs, 876.8µs, 878.7µs, 885.2µs, 920.4µs, 924.4µs]
+     Running tests\m0_bench.rs (target\release\deps\m0_bench-5244972846c189d7.exe)
+M0 schema_export types=31 bytes=81617 median=394.4µs min=329.8µs max=432.5µs samples=[329.8µs, 364.3µs, 374.5µs, 378.4µs, 394.4µs, 395.3µs, 399.6µs, 409.9µs, 432.5µs]

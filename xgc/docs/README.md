@@ -1,6 +1,6 @@
 # XGC 文档索引
 
-> **定位与读者**：本目录是 XGC（XGame Core，独立 workspace `xgc/`）的**用户文档集**：面向使用/迁移/验收 XGC 的开发者、脚本作者与割接验收人。这里不重复 [CUTOVER.md](../CUTOVER.md) 的逐轮流水账，也不复制 [README.md](../README.md) 的全部命令；每篇只负责一个问题域，冲突时以源码/实测与 lead 收口后的 CUTOVER 为准。**状态提醒**：XGC 割接尚未最终收口，`xgc/STATUS.md` 与 `xgc/README.md` 里的测试数、类型数、工具数可能停留在旧切片；本文档中的数字已尽量按 2026-12-17 实测/源码核对并注明差异，未验收项一律标“待验收/以 CUTOVER 为准”。
+> **定位与读者**：本目录是 XGC（XGame Core，独立 workspace `xgc/`）的**用户文档集**：面向使用/迁移/验收 XGC 的开发者、脚本作者与割接验收人。这里不重复 [CUTOVER.md](../CUTOVER.md) 的逐轮流水账，也不复制 [README.md](../README.md) 的全部命令；每篇只负责一个问题域，冲突时以源码/实测与 lead 收口后的 CUTOVER 为准。**状态提醒**：XGC 割接尚未最终收口，`xgc/STATUS.md` 与 `xgc/README.md` 里的测试数、类型数、工具数可能停留在旧切片；本文档中的数字已尽量按 2026-12-17 实测/源码核对并注明差异，**2026-12-25 已按当前 HEAD `f54db28` 全量复测校准**（见 [CUTOVER.md](../CUTOVER.md) 文末与 [`acceptance/calibration-20261225/`](../acceptance/calibration-20261225/README.md)），未验收项一律标“待验收/以 CUTOVER 为准”。
 
 ---
 
@@ -37,11 +37,12 @@
 
 - 本目录是 **M6 文档交付**：用户指南、参考、迁移指南、索引。它**不**替代 CUTOVER 的验收证据；性能分档、冻结/发布/回滚、独立真实项目等状态已由 2026-12-18 复验纪要收口，仍以 [CUTOVER.md](../CUTOVER.md) 为准。
 - **收口后核对到的数字/差异**：
-  - `xgc plan`：实测 **15 个系统 / 11 批 + 宿主**；CUTOVER 旧段写 16 系统/12 批，README 写 15 系统；复验纪要已记 15/11。
-  - `xgc schema`：实测 **31 个内建类型 / 81,618 字节**（含结尾换行；JSON 语义 28,661 字节）；CUTOVER 记 81,617 字节（不含末尾换行）、README 写 30 类型/38,848 字节（旧切片）；口径已在 [reference.md](reference.md) §4.1 说明。
-  - MCP 与 JSON-RPC 的工具发现、预制体写回与撤销语义见 [reference.md](reference.md) §3。
-  - 测试数：2026-12-17 基线 228 目标 / 1,159 通过 / 30 忽略；2026-12-18 收口全量见 CUTOVER 复验纪要；STATUS/README 的 626 通过 / 1 忽略为历史切片；文档不写死“当前测试数”，以实跑为准。
-  - `xgc/acceptance/` 仍没有 `env.json` / `showcase.json`（旧参考集 README 引用）；`m1/`、`m6-real/`、`real-project/` 已是 2026-12-17/18 收口的已提交验收证据。
+  - `xgc plan`：2026-12-25 复测 **15 个系统 / 11 批 + 宿主**（`system` 15、`stages` 12 = 11 `batch` + 1 `host`，两次输出逐字节相同）；CUTOVER 旧段写 16 系统/12 批，README 写 15 系统。
+  - `xgc schema`：2026-12-25 复测 **31 个内建类型 / 81,618 字节**（含结尾换行；去换行 81,617 字节）；README 写 30 类型/38,848 字节、STATUS 旧快照写 30 类均为历史切片；口径已在 [reference.md](reference.md) §4.1 说明。
+  - MCP 与 JSON-RPC：2026-12-25 `tools/list` 实测 **25 个工具**（含 `edit_plan_prefab_apply`）；CLI 源码注册 **35 个子命令**（顶层 usage 仍只列 21 个）。语义见 [reference.md](reference.md) §3。
+  - 测试数：2026-12-25 全量实测 **235 个测试目标 / 1,238 通过 / 0 失败 / 37 默认忽略**（`--workspace --all-targets -- --test-threads=1`，exit 0）；与 CUTOVER 2026-12-22 收据一致。STATUS/README 的 626 通过 / 1 忽略为第 211 轮历史切片；文档不写死“当前测试数”，以最新实跑为准。
+  - 源码规模：2026-12-25 `xtask check` 实测 **589 个 Rust 文件，最大 964 行**（`crates/xgc-render/src/glb/animation.rs`）；**22 个文件超出 600 行软上限**（`xtask` 只打印 WARN，硬上限 1000 未触发）；STATUS 旧快照“293 文件 / 最大 597 行”已过时。
+  - `xgc/acceptance/` 仍没有 `env.json` / `showcase.json`（旧参考集 README 引用；`xgc gpu-env` 缺省会生成 `acceptance/env.json`，本机复测后已清理未入库）；`m1/`、`m6-real/`、`real-project/` 已是 2026-12-17/18 收口的已提交验收证据，本轮新增 `calibration-20261225/`。
 - 核对新行为前先从当前源码重建二进制。各轮实测环境与修订号见相应验收记录。
 - 割接未完成。各项未达预算、预制体编辑范围及跨机回滚进度见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
 

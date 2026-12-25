@@ -289,7 +289,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/src/render.rs` | `render-frame <世界> <PPM> [资产根] [宽] [高] [帧数]`，缺省 0 帧，最后刷新场景的全局变换。HUD 由渲染器按输出尺寸求解。与窗口共用 `Renderer::apply_project_settings`，设置来自原生清单或已验证的 cooked 清单 |
 | `crates/xgc-cli/src/project_render.rs` | 对比旧项目截图时，通过迁移入口只读 `project.ron` 的画面设置 |
 | `crates/xgc-xtask/src/main.rs` | `xtask check` / `size` / `deps` / `schema` |
-| `.github/workflows/xgc.yml` | XGC CI：`check`（fmt / clippy / xtask / CLI 冒烟）+ `test`（12 个不碰 GPU 的包 + 14 个 CPU-only render 目标 + release 基线）；toolchain 钉 1.95.0 |
+| `.github/workflows/xgc.yml` | XGC CI：`check`（fmt / clippy / xtask / CLI 冒烟）+ `test`（13 个不碰 GPU 的包 + `xgc-audio --lib` + 14 个 CPU-only render 目标 + release 基线）；toolchain 钉 1.95.0（本机 2026-12-25 为 1.98.1，存在漂移） |
 
 ## 不变量（改代码前先看）
 
@@ -315,7 +315,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 - **glTF 动画**：剪辑挂 `Mesh.animations`（模型内部节点层级），`animated_pose::resolve` 按 `Animator.clip` / `time` 采样成 pose 喂蒙皮路径，不为迁移世界伪造骨骼实体；旧状态机迁移成 `animation.state`（sim / migrate 共用 `StateMachine`；`AnimationStateSystem` 支持 `AtLeast` / `Below` + 迟滞、时长缺省 `fade_time`）。`additive`（参考 = 叠加剪辑第 0 帧、权重 0 逐位等于基础）、`layers`（`animation.layers` 结构化层栈；mask 沿 parent 链匹配节点名；基础 + crossfade + additive 之后叠 Override / Additive）、渲染侧交叉淡入（`Animator.blend_from*` 定格旧剪辑时钟 + `glb/crossfade.rs` 局部 TRS 按 alpha 混合）、`root_motion` 均已迁移；宿主阶段夹在固定步与动画之间（脚本当帧参数当帧生效）；渲染侧在 crossfade 后 additive 前剥离根轴；CLI / editor / player 三宿主均已接根运动。细节 / 逐刀数字见 STATUS / CUTOVER。
 - **根运动**：`Animator.root_motion` 是 RON 快照（`(node:"b_Hip_01", axes:(true,false,true))`，空 = 关；节点名必须显式写，不能猜根节点）；world 侧 `root_motion.rs` 是纯函数（循环剪辑用展开轨迹算跨度增量、fade 按 alpha 混两段增量、轴过滤）；实体位移由宿主在 `step_with` 之后调 `apply_root_motion`（不进默认调度：轨道表来自模型资产，默认调度保持零资产依赖）；轨道表统一由 `MeshCache::root_motion_library` 建一次、CLI / editor / player 同源（去掉任一宿主的应用行都会让该宿主的哈希 / 位移回归变红）；渲染侧在基础 + crossfade 之后、additive/layers 之前把开关轴平移换回绑定值（否则蒙皮与实体双倍前进）；local→world 用 TRS 线性部分（无剪切项）近似，父级非均匀缩放 + 子级旋转与旧端完整矩阵有细微差。
 - 热路径先保证正确；性能数字必须写进 README / 基准，不许凭感觉写"更快"。
-- **CI**：`.github/workflows/xgc.yml` 只跑不碰 wgpu 的测试，GPU 集成测试留在带显卡机器；release 基线只记数字不设阈值；toolchain 钉 1.95.0（stable 漂移会让新 lint 变红）。
+- **CI**：`.github/workflows/xgc.yml` 只跑不碰 wgpu 的测试，GPU 集成测试留在带显卡机器；release 基线只记数字不设阈值；toolchain 钉 1.95.0（本机当前 1.98.1，存在漂移；stable 漂移会让新 lint 变红，升级 pin 前后要用同一版本本地复跑）。
 - 核心 crate 默认 `#![deny(unsafe_code)]`；加 unsafe 必须单独说明调用窗口。
 
 - **UI 脚本 API**：29 个函数分在 `crates/xgc-script/src/{ui_api,ui_focus_api,ui_spawn_api}.rs`（`legacy.rs` 只留注册）；语义以旧端 `ui_ctx.rs` 为准：`ui_set_size` 写 `offset_max = offset_min + size`（丢 offset_min 会让血条宽高各小 2 px）、`ui_set_pos` 保持尺寸、文本尺寸 clamp 1..512、半径 max 0、对齐小写匹配、颜色 sRGB→线性（`srgb_to_linear`，alpha 不转）、缺 `ui.element` 的 setter no-op；同帧多次写先读命令队列未结算 `SetField` 再退回 view 快照。焦点三件套只写组件帧末结算，目标非 Button / 隐藏 / 禁用 no-op。图像三件套：`image_tint` 线性、`image_fill` 0..=1 与九宫格互斥（fill<1 矩形与 UV 一起左裁）、`keep_aspect` 复用 `image_mode="preserve"`；旧 `slice` 四值仍单值简化。`ui_spawn_*` 走 `Command::Spawn`（六件套、id 用 `WorldData::next_id`、同帧靠 `ScriptView::pending_spawns`、失败返 0；焦点排他要算 pending）。回归 `crates/xgc-script/tests/{ui_layout,ui_focus,ui_image,ui_spawn}.rs` 与 `crates/xgc-render/tests/ui_image_fill.rs`。
@@ -330,11 +330,16 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 ## 当前下一步（按顺序）
 
-1. 割接视觉：已接项见 STATUS / CUTOVER；逐帧 trace（`xgc trace`）与割接门禁（`xgc gate`）已建。视觉第 150 帧 **1.01% / mean_abs 0.02 / 结构性 0.08%**（第 1 帧 0.48%、第 200 / 300 帧结构性 0.13% / 0.26%）；动态体状态差 1e-5 级、Fox 位置差 4e-7。下一刀收狐狸位姿残差（第 150 帧 244 / 第 300 帧 664）；图像 tint·fill 与运行时创建已接（第 206 / 207 轮，UI 脚本 API 29 个与旧端对齐）；视觉对等判定已工具化（第 211 轮：`xgc parity` 拆轮廓 / 内部，门槛内部 ≤ 0.01% 且总 ≤ 0.1%，状态对齐帧逐帧通过）；跨系统并行已收口（第 210 轮）；关节 / CCD 排后面。逐刀数字见 STATUS.md / CUTOVER.md。
-2. 跨系统并行与脚本生命周期：分区执行已收口（第 210 轮：`supports_parted` 子系统并行、其余串行，`skeleton_pose` / `audio_mixer` 入批，1/2/8 线程 parity 与 CLI 线程数进门禁；默认串行守零分配门禁）；剩余为常驻线程池、`HierarchySystem` 的 `set_field` revision 语义与脚本生命周期（`ScriptRuntime` 是 `!Send`，依赖门禁也不许 `xgc-script → xgc-sim`）。
-3. 割接：旧新逐帧 trace 的 XGC 侧（`xgc trace`）已建、脚本帧也已纳入；旧端用 `--headless --dump-scene` + `xgc run-scripts … <输出.json>` 做逐 checkpoint 状态对表（Spinner 全等、物理差 g·dt²≈2.7 mm 落地收敛、相机 4e-6），截图阈值门禁已建（`xgc gate`：逐帧 trace 151 个 checkpoint + 4 张截图全过，参考在 `xgc/acceptance/`；退出码 0/1/2）；视觉余差归因工具 `image-diff … report` 已建（0.72% 只差 1 LSB、结构性 0.08%、总差异 1.01%），收窄待旧端逐帧截图；性能门禁的 XGC 侧热路径分配门禁已建；CI release 基线已建（`.github/workflows/xgc.yml` 的 `test` job 跑 `steady_state --ignored`，只记数字）。
-4. 资产：密码学签名 / 跨机器增量。
-5. 推送与 CI 已建（`.github/workflows/xgc.yml`）；最大 Rust 文件 597 行。
+> 2026-12-25 校准：现状唯一真相源仍是 `CUTOVER.md` 的「仍开放的割接条件」与文末「2026-12-25 全量复测校准」。下列顺序已按当前开放项同步；切勿再引用第 211 轮 STATUS/README 快照里的测试数、行数或「下一刀」。
+
+1. **M3 结构性预制体**：变体结构覆盖（新增 / 删除源实体、组件增删、重挂父节点）与嵌套实例需要一次性磁盘格式变更，按 CUTOVER「结构性预制体门槛的下一次实现边界」的 4 步闭环整体落地（有序结构增量 + 独立嵌套资产引用 + 共享展开索引 + 编辑器 / MCP / JSON-RPC / 独立场景四入口红绿回归）。闭环前继续拒绝，不放宽任何入口。
+2. **S1 200k GPU 预算**：主实例化 pass 与全部 GPU pass 总和 p99 仍高于 11 ms（2026-12-25 实测 pass 总和 p99 21.19 ms、稳定段约 13–15 ms），需要渲染架构专项，不能靠调夹具 / 阈值关闭。
+3. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
+4. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
+5. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
+
+已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、正式调度（`xgc plan` 15 系统 / 11 批 + 宿主）、跨系统并行、M0、M1 功能、M3 普通预制体 Apply / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、S2、S4、S5、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
+
    角色回归分三个文件：`crates/xgc-sim/tests/character_kcc.rs`（水平 KCC + 台阶 + 陡坡挤入 + 顶着墙起跳 / 贴墙下落：撞墙 / 斜墙滑 / 球体阻挡 / 刚体优先 / `Replace` 换代后仍移动 / 默认调度陡坡不挤入 / 小半径胶囊上台阶 / 低台阶抬升 / 带刚体不被角色系统写 / 确定性）、
    `crates/xgc-sim/tests/character_ground.rs`（竖直 / 地面 / 坡：自由落体 / 跳跃弧线 / 站地不沉 / 站坡不滑 / 走上 30° 坡 / 走下 30° 坡贴地吸附 / 走出坡沿落地 / 落到箱顶 / 60° 坡上会滑下去 / 50° 迟滞带内站得住 / 地面法线与下滑标志回填 / 瞬态位移跳过重力并写三轴速度 / 确定性）、
    `crates/xgc-sim/tests/rapier_schedule.rs`（刚体表：默认调度动态体落地 / `Replace` 换代后仍移动 / 改 `PhysicsBody` 参数会重建 / 稳态帧不重建 / 缩放动画不重建 / 逐字段表驱动（`half_extents` 三个分量各一条）/ `kind` 拼错仍按动态体回写 / 运行期增删只增量修补 / 增量修补不扰动已有刚体）、

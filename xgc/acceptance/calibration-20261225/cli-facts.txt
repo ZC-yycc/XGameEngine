@@ -1,0 +1,53 @@
+== schema ==
+81618
+7ddc09398d1d10c73f70d653d743369711ae02a6af0112a11dc5a2145c5910ca *tmp/calib-20261225/schema.json
+
+== plan ==
+a307b057794b769d61f3f41cf3902d57d9cdc5bd4b9e2fa4e9e5c8a14376da10 *tmp/calib-20261225/plan1.json
+a307b057794b769d61f3f41cf3902d57d9cdc5bd4b9e2fa4e9e5c8a14376da10 *tmp/calib-20261225/plan2.json
+systems 15 stages 12 ['batch', 'batch', 'batch', 'batch', 'batch', 'batch', 'batch', 'host', 'batch', 'batch', 'batch', 'batch']
+
+== run 60 ==
+run: frames=60 entities=3 revision=3 hash=f4bc029f5f995b91
+
+== check XGame ==
+check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0
+check: OK
+
+== gpu-env ==
+gpu-env: NVIDIA GeForce RTX 2060 / Vulkan / NVIDIA / 610.88 -> acceptance\env.json
+
+== mcp tools ==
+25
+engine_describe,engine_diagnostics,engine_history,engine_replay,world_query,world_get,world_digest,world_stats,world_validate,world_load,world_save,world_snapshot,world_restore,edit_plan,edit_plan_prefab_instantiate,edit_plan_prefab_field_revert,edit_plan_prefab_revert,edit_plan_prefab_apply,edit_apply,edit_revert,edit_undo,script_check,world_explain,sim_run,sim_replay
+
+== xtask check ==
+WARN    964  crates\xgc-render\src\glb\animation.rs
+WARN    865  crates\xgc-script\src\batch.rs
+WARN    832  crates\xgc-render\src\renderer.rs
+WARN    789  crates\xgc-world\src\lib.rs
+WARN    779  crates\xgc-editor\src\app.rs
+WARN    778  crates\xgc-script\src\runtime.rs
+WARN    747  crates\xgc-script\src\view.rs
+WARN    735  crates\xgc-world\tests\prefab.rs
+WARN    721  crates\xgc-agent\src\lib.rs
+WARN    709  crates\xgc-cli\tests\cooked_publish.rs
+WARN    691  crates\xgc-render\src\assets.rs
+WARN    689  crates\xgc-asset\src\cook.rs
+WARN    685  crates\xgc-editor\tests\transform_ops.rs
+WARN    650  crates\xgc-script\src\engine_api.rs
+WARN    638  crates\xgc-migrate\src\lib.rs
+WARN    628  crates\xgc-cli\tests\native_project_check.rs
+WARN    626  crates\xgc-render\src\shadow.rs
+WARN    625  crates\xgc-render\tests\renderer.rs
+WARN    619  crates\xgc-sim\src\rapier_world.rs
+WARN    617  crates\xgc-editor\tests\project_ids.rs
+WARN    607  crates\xgc-sim\src\rapier_world\bodies.rs
+WARN    602  crates\xgc-store\tests\native_plugins.rs
+size: 589 个 Rust 文件，最大 964 行（软 600 / 硬 1000）
+deps: 17 个 crate 的依赖方向正确
+schema: 31 个类型，81617 字节，两次导出逐字节相同
+xtask check: OK
+
+== tests summary ==
+blocks 235 passed 1238 failed 0 ignored 37

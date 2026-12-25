@@ -2,7 +2,7 @@ name: XGC
 
 # XGC 是 `xgc/` 下的独立 cargo workspace（不是根 workspace 的 member，也不依赖
 # 根仓库的 `xgame-*` crate）：两套产品路径各自验证，根 CI 只跑旧引擎，这里只跑
-# XGC 的 15 个 crate。割接前两边都要绿，但相互不阻塞对方的构建缓存。
+# XGC 的 17 个 crate。割接前两边都要绿，但相互不阻塞对方的构建缓存。
 on:
   push:
     branches: [master]
@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust 1.95.0 + clippy + rustfmt
-        # 钉住与开发机一致的 clippy（stable 漂移会让新 lint 把无关改动变红；升级前先本地跑同一版本）。
+        # CI 固定 1.95.0；本机 2026-12-25 实测为 1.98.1，存在版本漂移。stable 漂移会让新 lint 把无关改动变红，升级 pin 前后先本地用目标版本复跑。
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.95.0"
@@ -87,7 +87,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Rust 1.95.0
-        # 钉住与开发机一致的 clippy（stable 漂移会让新 lint 把无关改动变红；升级前先本地跑同一版本）。
+        # CI 固定 1.95.0；本机 2026-12-25 实测为 1.98.1，存在版本漂移。stable 漂移会让新 lint 把无关改动变红，升级 pin 前后先本地用目标版本复跑。
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.95.0"

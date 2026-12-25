@@ -1,0 +1,74 @@
+
+running 1 test
+test app::editor_city_tests::editor_city_50k ... s6 start process_working_set_bytes=8982528 process_lifetime_peak_working_set_bytes=8986624 process_lifetime_peak_commit_bytes=2412544
+s6 fixture=C:\Users\ADMINI~1\AppData\Local\Temp\xgc-s6\project-14592 entities=50000 parents=49949 mesh_entities=2000 scene_file_bytes=75489520 initial_hash=ac57d14b6fbfaecc
+s6 after_fixture process_working_set_bytes=11472896 process_lifetime_peak_working_set_bytes=208486400 process_lifetime_peak_commit_bytes=272920576
+s6 project_open_post_write_and_warm_cache n=5 p50_ms=290.936 p95_ms=295.017 p99_ms=295.017 raw_us=[294534, 290501, 295017, 290400, 290935]
+s6 project_open rust_test_thread_alloc_calls=1471013 rust_requested_bytes=191872133
+s6 after_load process_working_set_bytes=99921920 process_lifetime_peak_working_set_bytes=208486400 process_lifetime_peak_commit_bytes=272920576
+s6 idle_cpu n=32 p50_ms=0.299 p95_ms=0.429 p99_ms=0.483 raw_us=[483, 428, 353, 306, 298, 303, 291, 287, 293, 288, 300, 290, 336, 293, 290, 385, 327, 313, 312, 304, 298, 300, 294, 290, 292, 311, 291, 292, 300, 294, 292, 294]
+s6 idle_layout n=32 p50_ms=0.242 p95_ms=0.361 p99_ms=0.391 raw_us=[390, 360, 291, 248, 243, 248, 238, 235, 234, 235, 235, 236, 242, 236, 234, 327, 267, 256, 253, 250, 243, 247, 240, 236, 235, 253, 237, 237, 246, 241, 236, 241]
+s6 idle_tessellation n=32 p50_ms=0.055 p95_ms=0.092 p99_ms=0.094 raw_us=[92, 67, 62, 57, 54, 54, 53, 52, 58, 52, 65, 53, 94, 56, 55, 58, 60, 57, 58, 54, 55, 53, 54, 53, 56, 57, 53, 55, 54, 53, 56, 53]
+s6 idle_layout rust_test_thread_alloc_calls=622 rust_requested_bytes=66041
+s6 idle_tessellation rust_test_thread_alloc_calls=192 rust_requested_bytes=365440
+s6 select_cpu n=10 p50_ms=0.313 p95_ms=0.336 p99_ms=0.336 raw_us=[327, 335, 305, 317, 306, 314, 322, 313, 312, 304]
+s6 select_layout n=10 p50_ms=0.254 p95_ms=0.264 p99_ms=0.264 raw_us=[264, 254, 248, 255, 249, 250, 262, 253, 254, 246]
+s6 select_tessellation n=10 p50_ms=0.060 p95_ms=0.081 p99_ms=0.081 raw_us=[63, 80, 57, 61, 56, 63, 59, 59, 58, 58]
+s6 select_layout rust_test_thread_alloc_calls=645 rust_requested_bytes=76072
+s6 select_tessellation rust_test_thread_alloc_calls=200 rust_requested_bytes=367232
+s6 inspector_edit_cpu n=10 p50_ms=0.316 p95_ms=0.368 p99_ms=0.368 raw_us=[317, 310, 316, 312, 359, 317, 343, 313, 368, 309]
+s6 inspector_edit_layout n=10 p50_ms=0.257 p95_ms=0.300 p99_ms=0.300 raw_us=[256, 255, 255, 256, 290, 259, 269, 257, 300, 253]
+s6 inspector_edit_tessellation n=10 p50_ms=0.058 p95_ms=0.073 p99_ms=0.073 raw_us=[60, 55, 60, 56, 69, 58, 73, 56, 68, 55]
+s6 inspector_edit_layout rust_test_thread_alloc_calls=688 rust_requested_bytes=79761
+s6 inspector_edit_tessellation rust_test_thread_alloc_calls=193 rust_requested_bytes=445944
+s6 undo_cpu n=10 p50_ms=0.344 p95_ms=0.399 p99_ms=0.399 raw_us=[398, 336, 392, 338, 382, 336, 378, 343, 357, 339]
+s6 undo_layout n=10 p50_ms=0.286 p95_ms=0.327 p99_ms=0.327 raw_us=[326, 280, 323, 281, 308, 279, 311, 286, 292, 281]
+s6 undo_tessellation n=10 p50_ms=0.058 p95_ms=0.074 p99_ms=0.074 raw_us=[72, 56, 68, 57, 74, 57, 66, 57, 65, 58]
+s6 undo_layout rust_test_thread_alloc_calls=691 rust_requested_bytes=83440
+s6 undo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442288
+s6 redo_cpu n=10 p50_ms=0.357 p95_ms=0.400 p99_ms=0.400 raw_us=[331, 399, 333, 379, 357, 373, 339, 371, 350, 357]
+s6 redo_layout n=10 p50_ms=0.288 p95_ms=0.325 p99_ms=0.325 raw_us=[271, 325, 271, 314, 281, 311, 277, 309, 288, 294]
+s6 redo_tessellation n=10 p50_ms=0.062 p95_ms=0.076 p99_ms=0.076 raw_us=[60, 74, 62, 64, 76, 62, 61, 62, 62, 62]
+s6 redo_layout rust_test_thread_alloc_calls=692 rust_requested_bytes=85707
+s6 redo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442392
+s6 after_ui process_working_set_bytes=143601664 process_lifetime_peak_working_set_bytes=208486400 process_lifetime_peak_commit_bytes=272920576
+s6 viewport_fingerprint=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan }
+s6 viewport_adapter="NVIDIA GeForce RTX 2060" backend=Vulkan device_type=DiscreteGpu msaa=4
+s6 viewport_gpu_adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } resolved_msaa=4 shadow_resolution=2048 timestamp_period_ns=1
+s6 viewport=800x450 covered_pixels=52493 stats=RenderStats { draws: 2000, draw_calls: 1, ui_draws: 0, passes: 2, skin_uniform_buffers: 0, shadow_skin_uniform_buffers: 0, directional_shadow_passes: 4, directional_shadow_draw_calls: 4, point_shadow_draw_calls: 0, env_map_passes: 0 }
+s6 viewport_timestamped_cpu_submit n=30 p50_ms=1.951 p95_ms=2.710 p99_ms=2.756 raw_us=[2756, 2710, 2341, 2302, 1681, 1689, 1648, 1731, 1895, 1959, 2137, 1932, 1892, 1896, 1951, 1944, 1932, 2134, 2282, 1988, 1967, 2025, 1927, 1899, 1908, 2043, 2254, 1969, 1881, 1975]
+s6 viewport_timestamped_submit_through_queue_completion_wall n=30 p50_ms=2.007 p95_ms=2.779 p99_ms=3.773 raw_us=[2778, 2736, 3772, 2558, 1852, 1809, 1826, 1799, 1939, 1987, 2378, 2007, 1975, 1979, 2035, 2020, 2006, 2158, 2559, 2065, 2045, 2108, 2002, 1983, 1991, 2075, 2540, 1989, 1964, 2053]
+s6 viewport_gpu_shadow_cascade_0 n=30 p50_ms=0.021 p95_ms=0.022 p99_ms=0.023 raw_us=[21, 21, 22, 21, 20, 20, 21, 21, 21, 20, 21, 20, 21, 21, 20, 21, 21, 20, 21, 21, 21, 20, 20, 20, 22, 20, 22, 20, 20, 20]
+s6 viewport_gpu_shadow_cascade_1 n=30 p50_ms=0.012 p95_ms=0.016 p99_ms=0.016 raw_us=[16, 16, 16, 16, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12, 12]
+s6 viewport_gpu_shadow_cascade_2 n=30 p50_ms=0.013 p95_ms=0.016 p99_ms=0.016 raw_us=[16, 14, 16, 16, 13, 12, 12, 12, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12]
+s6 viewport_gpu_shadow_cascade_3 n=30 p50_ms=0.059 p95_ms=0.059 p99_ms=0.060 raw_us=[58, 58, 59, 58, 59, 59, 59, 59, 58, 59, 58, 59, 59, 59, 58, 59, 58, 59, 59, 58, 59, 59, 58, 57, 57, 58, 58, 59, 59, 58]
+s6 viewport_gpu_instanced n=30 p50_ms=0.056 p95_ms=0.057 p99_ms=0.059 raw_us=[55, 57, 55, 57, 56, 55, 55, 56, 54, 57, 57, 56, 56, 55, 55, 55, 57, 56, 55, 55, 55, 57, 55, 56, 55, 59, 55, 57, 54, 55]
+s6 viewport_gpu_msaa_resolve n=30 p50_ms=0.023 p95_ms=0.025 p99_ms=0.025 raw_us=[23, 23, 24, 22, 23, 24, 23, 24, 24, 23, 22, 24, 23, 23, 23, 23, 24, 23, 22, 22, 24, 23, 23, 23, 23, 24, 23, 23, 24, 23]
+s6 viewport_gpu_tone_map n=30 p50_ms=0.012 p95_ms=0.013 p99_ms=0.015 raw_us=[12, 12, 14, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12]
+s6 viewport_gpu_pass_sum n=30 p50_ms=0.198 p95_ms=0.205 p99_ms=0.209 raw_us=[203, 204, 208, 205, 198, 197, 196, 198, 195, 197, 197, 198, 198, 197, 194, 197, 198, 197, 197, 195, 198, 197, 194, 196, 196, 200, 198, 198, 195, 194]
+s6 viewport_gpu_first_begin_to_last_end n=30 p50_ms=0.364 p95_ms=0.513 p99_ms=1.634 raw_us=[512, 421, 1634, 368, 368, 362, 362, 364, 359, 362, 364, 361, 360, 364, 365, 370, 355, 364, 360, 364, 356, 370, 358, 364, 359, 374, 363, 368, 358, 360]
+s6 viewport_gpu_timestamp=measured capture_off_on_rgba_equal_bytes=1440000 egui_gpu_compositor=unmeasured native_surface=unmeasured
+s6 viewport_cpu_submit rust_test_thread_alloc_calls=2309 rust_requested_bytes=2383032
+s6 after_viewport process_working_set_bytes=399892480 process_lifetime_peak_working_set_bytes=402780160 process_lifetime_peak_commit_bytes=513847296
+s6 final_hash=ac57d14b6fbfaecc
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 36 filtered out; finished in 4.32s
+
+
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Finished `release` profile [optimized] target(s) in 3m 47s
+     Running unittests src\lib.rs (target\release\deps\xgc_editor-95f7111a5d2f53e1.exe)

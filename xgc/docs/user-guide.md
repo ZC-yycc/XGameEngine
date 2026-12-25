@@ -1,6 +1,6 @@
 # XGC 用户指南
 
-> **定位与读者**：写给第一次在 Windows 上构建、检查、运行、编辑、打包或验收 XGC 的开发者与验收执行者。这里只讲“怎么用、为什么这样用、出错先看哪里”；命令全表、JSON 字段、格式版本和契约细节放在 [reference.md](reference.md)，从旧引擎迁入的步骤放在 [migration-guide.md](migration-guide.md)。文档基准时间为 2026-12-17；割接整体状态与最新证据始终以 [CUTOVER.md](../CUTOVER.md) 和 [STATUS.md](../STATUS.md) 为准。
+> **定位与读者**：写给第一次在 Windows 上构建、检查、运行、编辑、打包或验收 XGC 的开发者与验收执行者。这里只讲“怎么用、为什么这样用、出错先看哪里”；命令全表、JSON 字段、格式版本和契约细节放在 [reference.md](reference.md)，从旧引擎迁入的步骤放在 [migration-guide.md](migration-guide.md)。文档基准时间为 2026-12-17；关键计数与门禁于 2026-12-25 按当前源码复测校准（见 [CUTOVER.md](../CUTOVER.md)「2026-12-25 全量复测校准」）；割接整体状态与最新证据始终以 [CUTOVER.md](../CUTOVER.md) 和 [STATUS.md](../STATUS.md) 为准。
 
 XGC 是 XGameEngine 仓库里的独立 Rust workspace（`xgc/`），不是旧 `xgame-*` crate 的改名。它有自己的项目清单、场景/预制体格式、CLI、MCP 工具面和验收目录；旧端仍在旧 workspace 里，两者在割接完成前并存。理解这一点，后面许多“为什么”就顺了：**两套实现不并行进同一个运行时，迁移是一次性写新目录，回滚靠保留旧端与旧包。**
 
@@ -11,14 +11,14 @@ XGC 是 XGameEngine 仓库里的独立 Rust workspace（`xgc/`），不是旧 `x
 | 项 | 要求 / 本仓库事实 |
 |---|---|
 | 操作系统 | Windows 10/11 x64（MSVC 工具链，`x86_64-pc-windows-msvc`）。CI 固定 `windows-latest`。 |
-| Rust | 稳定版；CI 固定 `1.95.0`（见 [xgc.yml](../../.github/workflows/xgc.yml)）。`xgc/` 下没有 `rust-toolchain.toml`，本地版本以能通过 `--locked` 构建为准。 |
+| Rust | 稳定版；CI 固定 `1.95.0`（见 [xgc.yml](../../.github/workflows/xgc.yml)）。`xgc/` 下没有 `rust-toolchain.toml`，本地版本以能通过 `--locked` 构建为准；**2026-12-25 本机实测为 `rustc 1.98.1`，与 CI pin 存在漂移**。 |
 | Cargo | 本机实测使用 `C:\Users\Administrator\.cargo\bin\cargo.exe`；命令示例默认从仓库根目录执行。 |
 | 网络/依赖 | 本仓库使用 `--locked --offline`：`--locked` 保证不改 `Cargo.lock`，`--offline` 只用本机已缓存的 crate。CI 有网络，命令只带 `--locked`（见 CI 文件）。 |
 | GPU | 无头渲染、截图、`gate`、`run`/`trace`/`render-frame` 和 GPU 集成测试需要可用的图形适配器（wgpu / DX12 或 Vulkan）。`xgc gpu-env` 可探测当前适配器。 |
 | 串行测试 | 本机 GPU 集成测试必须限制并发（仓库约定 `RUST_TEST_THREADS=1`：并行建两个 headless GPU 设备会死锁）；CPU 测试可以在 CI 里并行跑。 |
 | 工作区 | `xgc/` 独立 workspace，共 17 个成员 crate（`xgc-base` / `xgc-reflect` / `xgc-reflect-derive` / `xgc-world` / `xgc-store` / `xgc-sim` / `xgc-agent` / `xgc-asset` / `xgc-render` / `xgc-migrate` / `xgc-script` / `xgc-editor` / `xgc-host` / `xgc-audio` / `xgc-cli` / `xgc-player` / `xgc-xtask`）。 |
 
-CI 文件头部注释仍写“15 个 crate”，那是旧注释；以 `xgc/Cargo.toml` 的成员表为准。仓库没有为 XGC 提供 `一键构建.cmd` 一类总构建脚本；发布产物通过 `xgc cook` / `xgc pack` 生成（见 §9）。
+CI 文件头部注释已在 2026-12-25 校准为“17 个 crate”，与 `xgc/Cargo.toml` 成员表一致；CI 仍固定 `1.95.0`，与当前开发机 `1.98.1` 不同，升级 pin 前需本地用目标版本复跑。仓库没有为 XGC 提供 `一键构建.cmd` 一类总构建脚本；发布产物通过 `xgc cook` / `xgc pack` 生成（见 §9）。
 
 ---
 
@@ -62,9 +62,9 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 .\xgc\target\debug\xgc.exe check projects\XGame
 ```
 
-- `xgc schema` 打印当前场景 schema（31 个内建类型，本轮实测输出 81,618 字节，含末尾换行）；是 `--export-schema` 在旧端做过的事在 XGC 的唯一入口。它不接受旧端 `xgame-editor --export-schema` 那种参数。
-- `xgc plan` 打印默认调度：本轮实测 **15 个系统 / 11 个批 + 宿主阶段**（两个本轮二进制一致）。`CUTOVER.md` 里还留着“16 系统 / 12 批”的旧记录，`README.md` 的 15 个系统与现状一致但其他数字滞后，见 [reference.md](reference.md) §8。
-- 顶层 `xgc --help` 只列了 21 个子命令，落后于源码（实际注册 35 个）；**不要用顶层 help 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。`--help` 与无参调用都以退出码 2 结束。
+- `xgc schema` 打印当前场景 schema（31 个内建类型，2026-12-25 复测输出 81,618 字节，含末尾换行；去换行 81,617 字节）；是 `--export-schema` 在旧端做过的事在 XGC 的唯一入口。它不接受旧端 `xgame-editor --export-schema` 那种参数。
+- `xgc plan` 打印默认调度：2026-12-25 复测 **15 个系统 / 11 个批 + 宿主阶段**（两次输出逐字节相同）；`CUTOVER.md` 里还留着“16 系统 / 12 批”的旧记录，`README.md` 的 15 个系统与现状一致但其他数字滞后，见 [reference.md](reference.md) §8。
+- `--help` 不是已注册子命令：会打印“未知命令”与 usage 并以退出码 2 结束；该 usage 只列 21 个子命令，落后于源码（实际注册 35 个）；**不要用顶层 usage 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。无参调用同样打印 usage 并以退出码 2 结束。
 
 ---
 

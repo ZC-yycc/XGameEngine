@@ -1,0 +1,40 @@
+
+running 3 tests
+test hash_animation_layers ... ok
+test hash_animation_states ... ok
+test hash_lod_levels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+
+
+running 9 tests
+test foundation_world_loop_has_no_allocations ... ok
+test hashing_many_entities_reuses_the_sort_buffer ... ok
+test hashing_numeric_and_string_fields_does_not_allocate ... ok
+test kinematic_parent_chain_reuses_working_storage ... ok
+test steady_state_allocations_are_zero_after_settled_sleep ... ok
+test steady_state_frames_stay_within_the_allocation_budget ... ok
+test steady_state_throughput ... ok
+test ui_layout_reuses_buffers_across_worlds ... ok
+test ui_layout_reuses_working_storage ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.00s
+
+
+warning: linker stdout: 正在创建库 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.lib 和对象 E:/GitHubClone/XGameEngine/xgc/target\release\deps\xgc_reflect_derive-178c5e36bcfd5a35.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Finished `release` profile [optimized] target(s) in 12.45s
+     Running tests\hash_allocation.rs (target\release\deps\hash_allocation-03d0656c215d8cff.exe)
+animation.layers: hash=7ad25120368a8169, 128 entities × 60 hashes, 0 allocations, 0 bytes, 15.5012ms
+animation.state: hash=95a1837ce6c4a925, 128 entities × 60 hashes, 0 allocations, 0 bytes, 4.7629ms
+render.lod: hash=e5b155b5f041e325, 128 entities × 60 hashes, 0 allocations, 0 bytes, 1.3405ms
+     Running tests\steady_state.rs (target\release\deps\steady_state-9cdf8c67877e3d0c.exe)
+M0 foundation_world entities=256 warmup=8 frames_per_sample=60 child_x=549 calls_median=0 calls_range=0..0 bytes_median=0 bytes_range=0..0 samples=[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]
+kinematic parent chain: 60 帧 180 次分配 / 5760 字节
+steady-state: 60 帧 0 次分配 / 0 字节，实体 210
+throughput: 600 帧 13.5908ms，0.023 ms/帧，实体 210
+UI layout: 60 帧 / 1026 个元素 / 0 次分配 / 0 字节 / 4.9321ms

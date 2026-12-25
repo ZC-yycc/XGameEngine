@@ -1,6 +1,6 @@
 # XGC 参考手册
 
-> **定位与读者**：写给要接 XGC 的工具作者、集成方与维护者。这里集中放**可核对的事实**：CLI 子命令与退出码、MCP/JSON-RPC 工具面与关键字段、磁盘格式版本与只读边界、`guid://`/项目相对路径、实体 ID 跨进程语义、脚本 API 清单与指针、验收门禁和已知限制。使用步骤与“为什么”优先看 [user-guide.md](user-guide.md)；从旧引擎迁入看 [migration-guide.md](migration-guide.md)。**文档基准：2026-12-17 晚**；本轮命令用 `xgc/target/debug/xgc.exe` 实测（源码同期），未重跑的分支明确标注“源码/usage”或“以 CUTOVER 为准”。割接最终状态以 [CUTOVER.md](../CUTOVER.md) 与 lead 收口为准。
+> **定位与读者**：写给要接 XGC 的工具作者、集成方与维护者。这里集中放**可核对的事实**：CLI 子命令与退出码、MCP/JSON-RPC 工具面与关键字段、磁盘格式版本与只读边界、`guid://`/项目相对路径、实体 ID 跨进程语义、脚本 API 清单与指针、验收门禁和已知限制。使用步骤与“为什么”优先看 [user-guide.md](user-guide.md)；从旧引擎迁入看 [migration-guide.md](migration-guide.md)。**文档基准：2026-12-17 晚；2026-12-25 已按 HEAD `f54db28` 复测校准关键计数**（测试 235 目标 / 1,238 通过 / 37 忽略，`plan` 15 系统 / 11 批 + 宿主，schema 31 类型 / 81,617 字节（去换行），MCP 25 工具，CLI 注册 35 子命令；见 [CUTOVER.md](../CUTOVER.md)「2026-12-25 全量复测校准」）。未重跑的分支明确标注“源码/usage”或“以 CUTOVER 为准”。割接最终状态以 [CUTOVER.md](../CUTOVER.md) 与 lead 收口为准。
 
 ## 1. 契约稳定性分层（先看这一节）
 
@@ -87,7 +87,7 @@
 
 ### 3.1 工具数量与实测口径
 
-2026-12-21 用同一次构建的 `xgc mcp` 和 `xgc serve` 核对了 25 项业务方法，包含 `edit_plan_prefab_apply`。见[三入口验收回执](../acceptance/m3-apply/evidence/asset-apply.json)。集成时按 `tools/list` 发现，变换计划复用 `edit_plan`。
+2026-12-21 用同一次构建的 `xgc mcp` 和 `xgc serve` 核对了 25 项业务方法，包含 `edit_plan_prefab_apply`。见[三入口验收回执](../acceptance/m3-apply/evidence/asset-apply.json)。2026-12-25 用当前 HEAD 的 `xgc mcp --project acceptance/real-project/LanternHarbor-xgc` 复测 `tools/list` 仍为 **25 个工具**。集成时按 `tools/list` 发现，变换计划复用 `edit_plan`。
 - M3 的变换意图已通过现有 `edit.plan` 接入，工具清单没有新增独立变换方法。任何固定数字都应注明日期并用 `tools/list` 重测。
 
 重测命令（任选其一，一行一个 JSON）：
@@ -268,7 +268,7 @@ for line in p.stdout.splitlines():
 |---|---|---|
 | 文档门禁 | `powershell -File tools/check-docs.ps1 -Enforce`（仓库根） | 检查根 `*.md` 白名单、活跃文档不得带 `YYYY-MM-DD` 文件名、根文档/`Docs/*.md` 相对链接可达、`Docs/*.md` 体裁横幅（仅警告）。**本轮写完后实测 0 错误 / 0 警告**，日志在 `tmp/xgc-m6-docs/docs-gate.log`。**注意：它不扫描 `xgc/docs/*.md`**，因此本目录四份文件的相对链接由临时脚本另行核对（见 §6），不能拿 docs gate 通过当作本目录链接已验。 |
 | 反兼容门禁 | `powershell -File tools/check-no-compat.ps1 -Enforce`（仓库根） | 扫描 V2/legacy/shim/serde alias/deprecated 等残骸；基线**只许降不许升**。CUTOVER 最新记录 471 处命中、在基线内；本轮收尾再跑一次并记录。新增命中必须在 PR 解释或删除。 |
-| 测试门禁 | 本地：`RUST_TEST_THREADS=1 cargo test --manifest-path xgc/Cargo.toml --workspace --locked --offline -j 1`；CI：`.github/workflows/xgc.yml` | CI（`windows-latest`、Rust 1.95.0）跑 `fmt --check`、严格 Clippy、`xtask check`、CLI 冒烟（`check`/`run 60`/`plan`）、CPU crate 测试子集、`xgc-audio --lib`、`xgc-render` 的 CPU-only 目标；不跑 GPU 截图、性能基准、MCP 全量等（以 CI 文件为准）。**测试数随切片增长且 README/STATUS/CUTOVER 各记各的**：README“626 passed / 1 ignored”已过期；CUTOVER 文末记录最新全量复验（2026-12-21，235 个测试目标 / 1,213 通过 / 0 失败 / 37 默认忽略）；以最新实跑日志为准。 |
+| 测试门禁 | 本地：`RUST_TEST_THREADS=1 cargo test --manifest-path xgc/Cargo.toml --workspace --locked --offline -j 1`；CI：`.github/workflows/xgc.yml` | CI（`windows-latest`、Rust 1.95.0）跑 `fmt --check`、严格 Clippy、`xtask check`、CLI 冒烟（`check`/`run 60`/`plan`）、CPU crate 测试子集、`xgc-audio --lib`、`xgc-render` 的 CPU-only 目标；不跑 GPU 截图、性能基准、MCP 全量等（以 CI 文件为准）。**测试数随切片增长且 README/STATUS/CUTOVER 各记各的**：README“626 passed / 1 ignored”已过期；CUTOVER 2026-12-22 与 2026-12-25 两次全量复验一致（**235 个测试目标 / 1,238 通过 / 0 失败 / 37 默认忽略**）；以最新实跑日志为准（2026-12-25 校准日志在 `acceptance/calibration-20261225/`）。 |
 | 性能门禁 | `xgc-sim/tests/steady_state.rs`（默认不 ignore 的分配预算）、release 吞吐用例（默认 ignore）；`CUTOVER.md` S1–S6 分档记录 | M0 基础计量（字段读、层级、schema）已过；**分档预算仍有未达项**：S1（50k 实体）/ S2（中场景）/ S3（姿态与 GPU）等记录在 CUTOVER 的 S1–S6，S4 批脚本 0.5 ms 子预算已由五轮无表公式批写收口。未能下“全档 60 FPS/预算内”的结论。`xgc bench` 与 release 吞吐用例只作测量，不是 CI 门禁。 |
 | 视觉/割接门禁 | `xgc gate`、`xgc parity`、`xgc run-cooked` 完整性校验、m2-course `verify.ps1` | 参考集在 `xgc/acceptance/`（trace + 4 帧 + 三关 golden）；CUTOVER 门槛矩阵 10 行已记通过（证据以 2026-12-03 联合复验为主，后续轮次补充）；跨 GPU/驱动/字体必须同机重生成参考图并写 `env.json`。 |
 | 冻结 / 发布 / 回滚 | 无独立 CLI | 发布 = `cook` + `pack`（+ `run-cooked`/播放器）；写入层回滚 = 项目事务回滚、`pack` 旧输出保留；**发布级冻结/回滚演练已在 LanternHarbor 上完成**（13 步 / 16 断言：冻结 → v2 → 回滚 → 重放 → 中断恢复 → 篡改拒载 → `check` 退出 2；`xgc/acceptance/m6-real/`），跨机回滚与插件授权包的端到端演练仍开放；G1 cooked 音频闭包与 G2 编辑器实窗证据已有复验。剩余门槛见 [CUTOVER.md](../CUTOVER.md)。步骤见 [migration-guide.md](migration-guide.md) §8。 |

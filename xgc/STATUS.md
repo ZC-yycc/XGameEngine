@@ -1,18 +1,19 @@
 # XGC 状态与割接验收
 
-> 本文保留第 211 轮的能力快照。当前割接门槛、最新实测和未满足项统一见
-> [CUTOVER.md](CUTOVER.md)。XGameEngine → XGC 的完整割接尚未达成。
+> 本文保留第 211 轮的能力快照；**指标表已按 2026-12-25 全量复测校准**（原始流程见
+> [CUTOVER.md](CUTOVER.md) 文末「2026-12-25 全量复测校准」），「进度评估」仍为第 211 轮主观估计、未重评。
+> 当前割接门槛、最新实测和未满足项统一见 [CUTOVER.md](CUTOVER.md)。XGameEngine → XGC 的完整割接尚未达成。
 
-## 指标（第 211 轮）
+## 指标（2026-12-25 实测校准）
 
 | 项 | 值 |
 |---|---|
-| Rust 文件 | 293 个文件，最大 597 行（软上限 600） |
-| 测试 | 626 通过 / 1 ignored（`cargo test --workspace`；本机 GPU 集成测试须 `RUST_TEST_THREADS=1`——并行建两个 headless GPU 设备会死锁） |
-| 内建组件 schema | 30 类 / 38848 字节，两次导出逐字节相同 |
-| 默认系统 | 16 个 |
-| 门禁 | fmt / clippy `-D warnings` / xtask check 全绿；CI（`.github/workflows/xgc.yml`，toolchain 钉 1.95.0）在 push / PR 上跑同一套门禁 + CPU 测试 + release 吞吐基线（运行 45245793893 结论 成功）；割接门禁命令 `xgc gate`（逐帧 trace 对表 + 截图阈值判定）已建，见 CUTOVER |
-| CLI 冒烟 | `check` 30 组件 OK；`run 60` frames=60 entities=3 revision=3 hash=`f4bc029f5f995b91`；`plan` 16 系统 / 12 批 + 宿主阶段，两次输出逐字节相同；`run-scripts` 第 4 参数把终态世界写成 JSON（同形 `{format_version, kind:"world", payload}` 包络） |
+| Rust 文件 | 589 个文件，最大 964 行（`crates/xgc-render/src/glb/animation.rs`）；软上限 600 已有 **22 个文件超出**（xtask 仅 WARN），硬上限 1000 未触发 |
+| 测试 | **235 个测试目标：1,238 通过 / 0 失败 / 37 默认忽略**（`cargo test --locked --offline --workspace --all-targets -j 2 -- --test-threads=1`，exit 0；日志见 `acceptance/calibration-20261225/`；本机 GPU 集成测试仍须串行——并行建两个 headless GPU 设备会死锁） |
+| 内建组件 schema | 31 类 / 81,617 字节（不含末尾换行；含换行为 81,618 字节），两次导出逐字节相同 |
+| 默认系统 | **15 个系统 / 11 个批 + 宿主阶段**（`xgc plan`：`systems` 15、`stages` 12 = 11 `batch` + 1 `host`；两次输出逐字节相同，SHA-256 `a307b057…`） |
+| 门禁 | 2026-12-25 复跑：fmt / `check --all-targets` / 严格 Clippy `-D warnings` / xtask check / `check-docs.ps1 -Enforce`（0 错误 0 警告）/ `check-no-compat.ps1 -Enforce`（471 命中，基线内）全部 exit 0；MCP `tools/list` 25 个工具；CLI 注册 35 个子命令（顶层 usage 仍只列 21 个）；CI 工作流 `.github/workflows/xgc.yml` 钉 toolchain 1.95.0（本机当前 1.98.1，存在漂移，见 CUTOVER 校准节） |
+| CLI 冒烟 | `check` 31 个组件 schema 语义 OK；`run 60` frames=60 entities=3 revision=3 hash=`f4bc029f5f995b91`；`plan` 15 系统 / 11 批 + 宿主阶段；`check projects\XGame` scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0；`migrate --dry-run` LanternHarbor：`lua-api: legacy=182 registered=182 missing=0 standard_only=0 extra=0`；`run-scripts` 第 4 参数把终态世界写成 JSON（同形 `{format_version, kind:"world", payload}` 包络） |
 
 ## 已具备
 
@@ -36,7 +37,7 @@
 | 资产 / 迁移 | `.meta` 扫描、旧 SceneV2 全组件映射（含 UI / Particle / Rust 插件）、场景级光源 / 环境光迁移与验收、`.mat` 材质资产引用迁移与渲染期解析、动态刚体补零速度（旧引擎速度由物理后端持有）、目录批量迁移 |
 | CLI | schema / check / bench / export / import / run / serve / plan / migrate / assets / clips（目录 / .glb / .gltf）/ audio / mix / render-graph / gpu-probe / mesh-probe / render-frame / trace |
 
-## 进度评估（主观加权，非指标）
+## 进度评估（第 211 轮主观加权，非指标；2026-12-25 未重评）
 
 | 子系统 | 估计完成度 | 依据 |
 |---|---:|---|

@@ -7,8 +7,8 @@
 > 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
 >
 > 面向使用者的独立文档在 [`docs/README.md`](docs/README.md)（用户指南 / 参考 / 迁移指南）；
-> 本文件下方的「当前阶段」与历史切片流水账只作演进记录，命令、工具数、格式与验收口径以
-> `docs/`、`CUTOVER.md` 与源码实测为准。
+> 本文件下方的「当前阶段」与历史切片流水账只作演进记录（其中的测试数、类型数、工具数与性能数字均属旧切片，勿作现状引用），命令、工具数、格式与验收口径以
+> `docs/`、`CUTOVER.md` 与源码实测为准。**2026-12-25 全量复测校准**（静态门禁、235 个测试目标 / 1,238 通过 / 37 忽略、CLI 事实与 M0/S1/S2/S3/S4/S6 复跑）见 [`CUTOVER.md`](CUTOVER.md) 文末与 [`acceptance/calibration-20261225/`](acceptance/calibration-20261225/README.md)。
 
 [远岸接力](acceptance/m2-course/README.md)包含三关角色游玩及原生、整包播放器的回放验收。
 [BehaviorsDemo](examples/behaviors-plugin/README.md#迁移-xgame-项目)给出离线迁移 Rust 附件、整项目打包和显式授权运行的步骤。
