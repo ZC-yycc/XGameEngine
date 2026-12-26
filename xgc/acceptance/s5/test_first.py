@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import capture_first
-from first import GPU, HERE, check_round, check_series
+from first import FIXTURE, GPU, HERE, check_pairs, check_round, check_series, load_series
 from verify import verify
 
 
@@ -82,7 +82,7 @@ class EvidenceTests(unittest.TestCase):
             (HERE / "rounds-release/new-window-r1.summary.json").read_text(encoding="utf8"))
         self.assertEqual(records[0]["exe_sha256"], golden["sha256"]["exe"])
         self.assertEqual(records[0]["fixture_sha256"],
-                         "bc77fb4e92ca836b2365a6c2d7e88b573b39c38df170a74c7fa11ac6679762fa")
+                         FIXTURE)
         with self.assertRaises(AssertionError):
             check_series(records[:-1], "window")
         for key in ("session", "run", "exe_sha256", "fixture_sha256", "profile"):
@@ -95,6 +95,45 @@ class EvidenceTests(unittest.TestCase):
                                                        {table: records[1]["sha256"][table]}):
                 with self.assertRaises(AssertionError):
                     check_series(records, "window")
+
+    def test_shared_wrong_fixture_cannot_stand_in_for_the_reference(self):
+        records = [load(folder) for folder in (EVIDENCE / "window").iterdir() if folder.is_dir()]
+        for record in records:
+            record["fixture_sha256"] = "0" * 64
+        with self.assertRaises(AssertionError):
+            check_series(records, "window")
+
+    def test_pairing_detects_shared_artifacts_and_out_of_order_runs(self):
+        root = EVIDENCE / "read-ahead" / "nvme"
+        base, head = [[load(folder) for folder in sorted((root / side).glob("session-*"))]
+                      for side in ("base", "head")]
+        check_pairs(base, head, "headless")
+        for changed in ({"session": base[0]["session"]}, {"profile": "other"},
+                        {"exe_sha256": base[0]["exe_sha256"]}, {"sha256": base[0]["sha256"]},
+                        {"run": "2gib-1-1"}, {"run": base[0]["run"]}):
+            with self.subTest(field=next(iter(changed))), patch.dict(head[0], changed):
+                with self.assertRaises(AssertionError):
+                    check_pairs(base, head, "headless")
+
+    def test_disk_bound_runs_still_fail_the_same_budget(self):
+        # 两块盘必须使用同一对程序。机械盘十轮都应报告 CPU 超时，
+        # 不能因为逐帧语义和 GPU 时间吻合就让负样本通过。
+        root = EVIDENCE / "read-ahead"
+        reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
+        groups = []
+        for side in ("base", "head"):
+            runs = load_series(root / "hdd" / side, "headless")
+            groups.append([record for _, record in runs])
+            ssd = load(next((root / "nvme" / side).glob("session-*")))
+            for folder, record in runs:
+                self.assertEqual(record["exe_sha256"], ssd["exe_sha256"])
+                self.assertEqual(record["drive"], "hdd")
+                self.assertEqual(ssd["drive"], "nvme")
+                metrics = check_round(folder, record, "headless", reference)
+                self.assertFalse(metrics["passed"])
+                self.assertGreater(metrics["p99_ms"], 4)
+                self.assertGreater(metrics["first_use_above_4ms"], 36)
+        check_pairs(*groups, "headless")
 
     def test_diagnostic_samples_are_not_in_the_five(self):
         runs = EVIDENCE / "diagnostics"

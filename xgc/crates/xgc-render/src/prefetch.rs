@@ -1,42 +1,14 @@
-//! 模型预取：后台线程池按"离相机最近且尚未驻留"的模型提前读盘、解码并上传 GPU。
+//! 只在首帧渲染结束后预取附近尚未驻留的模型。单独的读盘线程可在前一个
+//! 模型解码、上传时读取下一份。两份输入通过零容量通道交接，不堆积原始文件。
+//! 上传始终串行，避免多个后台线程同时争用 wgpu（S5 实测见验收记录）。
 //!
-//! 为什么要有它：有界缓存（见 `assets.rs`）把 2 GiB 场景的常驻内存压到 512 MiB
-//! 后，回访分区需要重新读盘 + PNG 解码（S5 实测约 15 ms），若放在首个可见帧同步做，
-//! 流式遍历仍会每 14 步卡一次。预取把这份工作挪到后台线程，主线程在模型真正可见
-//! 时（多数已就绪）直接命中缓存；没赶上时照旧同步读盘，语义与无预取一致。
-//!
-//! 为什么最终是 1 个 worker（2026-12-18 02:30 定稿）：S5 每 14 步（约 25 ms）就有一个
-//! 新分区首次可见，单个任务（读盘 + 解码 + 2048² 贴图上传）约 19–23 ms；并发 worker
-//! 会把解码/上传抖动带进 1.8 ms/帧 的主循环。同机实测：3 worker 诊断 37 步 >4 ms /
-//! p99 4.033 ms；2 worker 5 轮 p99 4.02–4.38 ms、>4 ms 38–59 步（仅诊断轮 3.712/28）；
-//! 1 worker 5 轮里 4 轮 p99 3.47–3.65 ms、>4 ms 16–22 步（首轮 r1 4.227 ms / 45 步未达：
-//! 单 worker 在一段分区连续落后时 12 个 first_use 各等 4.3–13.4 ms）。单 worker 的
-//! 中位与达标率最好，故保留 1；残余抖动与未达轮次见 report.md 与 CUTOVER。
-//!
-//! 2026-12-18 04:xx 稳定化（task-16）：worker 仍只有 1 个，但把「在飞上限」与 worker
-//! 数拆开（`PREFETCH_DEPTH = 2`）：worker 做完当前单后立刻做队列里的下一单，不等主线程
-//! 帧末补单（trace 实测 done→补单空档 0.5–4 ms/分区）；配合 `TextureData::from_png`
-//! 的 RGBA8 零拷贝（单次读盘+解码约省 2.5–3.5 ms），把预取周期压到 14 步≈20 ms 提前量
-//! 以内。同时在飞仍有 1 个解码/上传串行、最多多 1 个已就绪模型（≈17 MiB + 16 MiB 显存），
-//! 常驻占用仍有界。
-//!
-//! 约束：
-//! - 预取半径 `PREFETCH_RADIUS`：只预取相机附近的未驻留模型，不预取远处或 builtin；
-//!   半径 96 = 6 个 S5 分区间距，够 worker 池提前 3–4 个分区排产；
-//! - 预取结果只是缓存项：CPU 侧 `insert_prefetched` 发现已驻留就丢弃；GPU 侧
-//!   `insert_prepared` 不覆盖已有条目；淘汰 / 生命周期仍由 `MeshCache` + Renderer 负责；
-//! - worker 用 `Arc<Device>` / `Arc<Queue>` 在后台建贴图与缓冲（wgpu 句柄是
-//!   `Send + Sync`），回传已建好的资源，主线程不做 GPU 上传；
-//! - 预取只在第 1 帧渲染完成（管线创建、首帧上传都做完）后才启动，避免和首帧
-//!   争 wgpu 锁 / CPU 把首帧 27 ms 拖成 100+ ms；此后帧末 `fill_prefetch` 按
-//!   `PREFETCH_DEPTH` 补满队列（1 个在解码/上传 + 至多 1 个排队/待取回）；
-//! - worker 线程随 `ModelPrefetch` 的 `Drop` 退出（丢 sender → `recv` 返回 `Err`
-//!   → 线程结束并 join），不会泄漏后台线程。
+//! 主线程按原顺序接收，已驻留的结果不覆盖。首次可见时等待同名任务，
+//! 失败则交回同步入口报告，不能用空帧或替代纹理掩盖超时。回收和 GPU 缓存
+//! 淘汰统一由 MeshCache 和 Renderer 管理。
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, OnceLock};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use xgc_asset::AssetPaths;
@@ -44,10 +16,13 @@ use xgc_base::EntityKey;
 use xgc_world::{GlobalTransform, LodGroup, MeshRenderer, World};
 
 use super::assets::{mesh_path_error, MeshCache};
-use super::glb::{load_model, MeshError};
+use super::glb::{MeshError, ModelSource};
 use super::gpu_mesh::{build_gpu_mesh, GpuMesh};
 use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
+
+mod pipeline;
+use pipeline::Pipeline;
 
 #[cfg(test)]
 mod tests;
@@ -74,21 +49,14 @@ pub(crate) fn trace_wall_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// 预取 worker 数量：始终 1 个后台线程串行完成「读盘 + 解码 + GPU 上传」，不并发上传。
-pub(crate) const PREFETCH_WORKERS: usize = 1;
-
-/// 在飞（排队 + 解码/上传中 + 待取回）模型上限，与 worker 数解耦。
-///
-/// 1 个 worker 时多出的 1 个名额让 worker 做完当前模型后立刻从队列取下一单，不必等
-/// 主线程帧末 `fill_prefetch` 补单（trace 实测 done→补单交接空档 0.5–4 ms，每分区
-/// 一次；S5 14 步≈20 ms 的提前量里这是最直接的纯调度损失）。同时仍只有 1 个解码/
-/// 上传在跑，内存上界只多 1 个已就绪模型（≈17 MiB + 16 MiB 显存）。
-pub(crate) const PREFETCH_DEPTH: usize = 2;
+/// 在飞总数包含排队、读盘、解码上传和已完成但尚未交付的模型。两级各有一份
+/// 工作时仍允许排两单，首个可见帧等待期间读盘不必等主线程补单。
+pub(crate) const PREFETCH_DEPTH: usize = 4;
 
 /// 只预取相机 `PREFETCH_RADIUS` 米内的未驻留模型。
 ///
 /// S5 分区中心间距 16、可见半径约 5.7：96 = 6 个分区间距，保证去程/回程的下一
-/// 分区都在候选半径内（1 个 worker 串行处理，在飞上限由 `PREFETCH_DEPTH` 限制），
+/// 分区都在候选半径内（在飞上限由 `PREFETCH_DEPTH` 限制），
 /// 又不会把远处模型提前拉进来挤占 512 MiB 预算（31 个模型）。
 pub(crate) const PREFETCH_RADIUS: f32 = 96.0;
 
@@ -125,10 +93,8 @@ pub(crate) struct PrefetchOutcome {
 /// `wait_for` 期间先取到、但不是目标模型的成功结果（等下一次 `try_take` 收走）；
 /// `failed` 记录最近失败的模型，冷却期内不再作为候选。
 pub(crate) struct ModelPrefetch {
-    tx: Vec<Sender<PrefetchJob>>,
+    pipeline: Option<Pipeline<PrefetchJob>>,
     rx: Receiver<PrefetchOutcome>,
-    workers: Vec<JoinHandle<()>>,
-    next_worker: usize,
     inflight: HashSet<String>,
     completed: VecDeque<PrefetchOutcome>,
     failed: HashMap<String, Instant>,
@@ -140,10 +106,8 @@ impl ModelPrefetch {
         // （没有模型可预取的场景不付线程开销）。
         let (_tx, rx) = mpsc::channel();
         Self {
-            tx: Vec::new(),
+            pipeline: None,
             rx,
-            workers: Vec::new(),
-            next_worker: 0,
             inflight: HashSet::new(),
             completed: VecDeque::new(),
             failed: HashMap::new(),
@@ -174,20 +138,21 @@ impl ModelPrefetch {
         {
             return false;
         }
-        self.ensure_workers();
-        if self.tx.is_empty() {
-            return false;
+        if self.pipeline.is_none() {
+            let (tx, rx) = mpsc::channel();
+            let Ok(pipeline) = Pipeline::spawn(read_source, upload_model, tx) else {
+                // 线程资源不足时让可见项按需加载，不能留下无人消费的在飞记录。
+                return false;
+            };
+            self.rx = rx;
+            self.pipeline = Some(pipeline);
         }
-        let index = self.next_worker % self.tx.len();
-        self.next_worker = self.next_worker.wrapping_add(1);
-        if self.tx[index]
-            .send(PrefetchJob {
-                model: model.clone(),
-                assets,
-                gpu,
-            })
-            .is_err()
-        {
+        let job = PrefetchJob {
+            model: model.clone(),
+            assets,
+            gpu,
+        };
+        if !self.pipeline.as_ref().unwrap().send(job) {
             self.drop_workers();
             return false;
         }
@@ -309,88 +274,61 @@ impl ModelPrefetch {
             .retain(|_, at| at.elapsed() < PREFETCH_FAILURE_COOLDOWN);
     }
 
-    fn ensure_workers(&mut self) {
-        if !self.workers.is_empty() {
-            return;
-        }
-        // 结果通道在构造时已建好；worker 线程各自一条任务队列（避免锁），结果共用 rx。
-        let (result_tx, result_rx) = mpsc::channel::<PrefetchOutcome>();
-        self.rx = result_rx;
-        for index in 0..PREFETCH_WORKERS {
-            let (job_tx, job_rx) = mpsc::channel::<PrefetchJob>();
-            let result_tx = result_tx.clone();
-            self.tx.push(job_tx);
-            self.workers.push(
-                std::thread::Builder::new()
-                    .name(format!("xgc-prefetch-{index}"))
-                    .spawn(move || worker_loop(job_rx, result_tx))
-                    .expect("xgc 预取线程创建失败"),
-            );
-        }
-    }
-
     fn drop_workers(&mut self) {
-        self.tx.clear();
-        for worker in self.workers.drain(..) {
-            let _ = worker.join();
-        }
+        self.pipeline = None;
         // worker 退出只使尚未完成的任务失效；已收到的成功结果仍可直接消费。
         self.inflight
             .retain(|model| self.completed.iter().any(|outcome| outcome.model == *model));
     }
 }
 
-impl Drop for ModelPrefetch {
-    fn drop(&mut self) {
-        // 丢 sender 让 worker 的 recv 返回 Err 后退出；再 join，保证线程不泄漏。
-        self.tx.clear();
-        for worker in self.workers.drain(..) {
-            let _ = worker.join();
-        }
-    }
+struct ModelRead {
+    model: String,
+    gpu: PrefetchGpu,
+    source: Result<ModelSource, MeshError>,
+    io: Option<Duration>,
 }
 
-fn worker_loop(jobs: Receiver<PrefetchJob>, results: Sender<PrefetchOutcome>) {
-    while let Ok(job) = jobs.recv() {
-        let result = prefetch_model(&job);
-        if results
-            .send(PrefetchOutcome {
-                model: job.model,
-                result,
-            })
-            .is_err()
-        {
-            break;
-        }
-    }
-}
-
-/// 在后台线程上完成一条模型的全部加载：路径解析 → GLB 读盘 + PNG 解码 → GPU 上传。
-///
-/// 与主线程同步路径 `MeshCache::get` + `GpuMeshCache::upload` 走同一份
-/// `load_model` / `build_gpu_mesh`，所以预取与非预取的贴图、顶点与绑定组逐字节同源。
-fn prefetch_model(job: &PrefetchJob) -> Result<PrefetchedModel, MeshError> {
+fn read_source(job: PrefetchJob) -> ModelRead {
     let begin = trace_enabled().then(Instant::now);
-    let path = match job.assets.resolve(&job.model) {
-        Ok(path) => path,
-        Err(err) => return Err(mesh_path_error(err)),
-    };
-    let mesh = load_model(&path)?;
-    let loaded = begin.map(|begin| begin.elapsed());
-    let gpu = build_gpu_mesh(&job.gpu.device, &job.gpu.queue, &mesh, &job.gpu.textures);
-    if let (Some(begin), Some(loaded)) = (begin, loaded) {
-        let uploaded = begin.elapsed();
-        trace(|| {
-            format!(
-                "wall={} done model={} load_ms={:.2} gpu_ms={:.2}",
-                trace_wall_ms(),
-                job.model,
-                loaded.as_secs_f64() * 1_000.0,
-                (uploaded - loaded).as_secs_f64() * 1_000.0
-            )
-        });
+    let source = job
+        .assets
+        .resolve(&job.model)
+        .map_err(mesh_path_error)
+        .and_then(|path| ModelSource::read(&path));
+    ModelRead {
+        model: job.model,
+        gpu: job.gpu,
+        source,
+        io: begin.map(|t| t.elapsed()),
     }
-    Ok(PrefetchedModel { mesh, gpu })
+}
+
+fn upload_model(job: ModelRead) -> PrefetchOutcome {
+    let result = job.source.and_then(|source| {
+        let begin = trace_enabled().then(Instant::now);
+        let mesh = source.decode()?;
+        let decoded = begin.map(|t| t.elapsed());
+        let gpu = build_gpu_mesh(&job.gpu.device, &job.gpu.queue, &mesh, &job.gpu.textures);
+        if let (Some(io), Some(begin), Some(decoded)) = (job.io, begin, decoded) {
+            let uploaded = begin.elapsed() - decoded;
+            trace(|| {
+                format!(
+                    "wall={} done model={} io_ms={:.2} decode_ms={:.2} gpu_ms={:.2}",
+                    trace_wall_ms(),
+                    job.model,
+                    io.as_secs_f64() * 1_000.0,
+                    decoded.as_secs_f64() * 1_000.0,
+                    uploaded.as_secs_f64() * 1_000.0
+                )
+            });
+        }
+        Ok(PrefetchedModel { mesh, gpu })
+    });
+    PrefetchOutcome {
+        model: job.model,
+        result,
+    }
 }
 
 /// 选出"离相机最近、值得预取"的未驻留模型：距离 ≤ `radius`，跳过已驻留、正在

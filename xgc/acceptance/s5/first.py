@@ -9,16 +9,20 @@ import json
 from pathlib import Path
 import re
 import runpy
+import statistics
 
 from verify import analyze, verify
 
 HERE = Path(__file__).resolve().parent
 GPU = runpy.run_path(str(HERE / "verify-gpu.py"))["verify_tables"]
+# 必须与原始夹具相同。五轮取自同一份错误的目录也会得到彼此一致的摘要。
+FIXTURE = "bc77fb4e92ca836b2365a6c2d7e88b573b39c38df170a74c7fa11ac6679762fa"
 WINDOW = "XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo"
 
 
 def check_series(receipts, mode):
     assert len(receipts) == 5
+    assert receipts[0]["fixture_sha256"] == FIXTURE
     for field in ("session", "run"):
         assert len({r[field] for r in receipts}) == 5, field
     tables = ("frames", "gpu", "present") if mode == "window" else ("frames", "gpu")
@@ -63,25 +67,54 @@ def check_round(folder, receipt, mode, reference):
     return metrics
 
 
-def verify_series(root, mode):
+def load_series(root, mode):
+    folders = sorted(p for p in root.iterdir() if p.is_dir())
+    records = [json.loads((p / "receipt.json").read_text(encoding="utf8")) for p in folders]
+    check_series(records, mode)
+    return list(zip(folders, records))
+
+
+def check_pairs(base, head, mode):
+    # run 的末尾是进程在遍历前写入的时间。按它核对实际交替顺序，不依赖归档目录排序。
+    records = [(int(record["run"].split("-")[-1]), side, record)
+               for side, group in (("base", base), ("head", head)) for record in group]
+    assert len({t for t, _, _ in records}) == 10
+    assert len({r["session"] for _, _, r in records}) == 10
+    assert len({r["profile"].split(" setup_ms=")[0] for _, _, r in records}) == 1
+    assert base[0]["exe_sha256"] != head[0]["exe_sha256"]
+    for table in (("frames", "gpu", "present") if mode == "window" else ("frames", "gpu")):
+        assert len({r["sha256"][table] for _, _, r in records}) == 10
+    order = [side for _, side, _ in sorted(records)]
+    assert order == ["base", "head", "head", "base"] * 2 + ["base", "head"]
+
+
+def verify_series(root, mode, paired=False):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
-    folders = sorted(p for p in root.iterdir() if p.is_dir())
-    receipts = [json.loads((p / "receipt.json").read_text(encoding="utf8")) for p in folders]
-    check_series(receipts, mode)
+    if paired:
+        groups = {side: load_series(root / side, mode) for side in ("base", "head")}
+        check_pairs([r for _, r in groups["base"]], [r for _, r in groups["head"]], mode)
+    else:
+        groups = {"head": load_series(root, mode)}
     reference, _, _ = verify(HERE / "rounds-release" / f"new-{mode}-r1.summary.json", None)
-    passed = 0
-    for folder, receipt in zip(folders, receipts):
-        metrics = check_round(folder, receipt, mode, reference)
-        print(folder.name, json.dumps(metrics))
-        passed += metrics["passed"]
-    print(f"{mode} {passed}/5")
-    return passed == 5
+    samples = {}
+    for side, group in groups.items():
+        values = []
+        for folder, receipt in group:
+            metrics = check_round(folder, receipt, mode, reference)
+            print(folder.name, json.dumps(metrics))
+            values.append(metrics)
+        samples[side] = values
+        passed = sum(row["passed"] for row in values)
+        median = statistics.median(row["p99_ms"] for row in values)
+        print(f"{mode} {side} {passed}/5 p99 中位 {median:.4f} ms")
+    return all(row["passed"] for row in samples["head"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--mode", choices=["window", "headless"], required=True)
+    parser.add_argument("--paired", action="store_true", help="按时间复核 base 和 head 五对交替采样")
     args = parser.parse_args()
-    raise SystemExit(0 if verify_series(args.root, args.mode) else 1)
+    raise SystemExit(0 if verify_series(args.root, args.mode, args.paired) else 1)

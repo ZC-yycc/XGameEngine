@@ -27,7 +27,8 @@
 - [x] [S2 物理场、S4 脚本城中档离屏 GPU 和内存验收，五轮采集与离线复核](xgc/acceptance/README.md#物理场与脚本城中档复测)。
 - [x] [S5 流式遍历预热后实窗与离屏提交、内存和回放复验](xgc/acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)。
 - [x] [S5 未预热首遍 60 Hz 实窗五轮提交、GPU 和工作集预算](xgc/acceptance/s5/README.md#未预热首遍的实窗与离屏)。
-- [ ] [S5 未预热离屏首遍提交耗时和实窗长卡顿](xgc/acceptance/s5/README.md#未预热首遍的实窗与离屏)。
+- [x] [S5 未预热 NVMe 离屏首遍五对实测与离线复核](xgc/acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。
+- [ ] [S5 机械盘未预热离屏首遍](xgc/acceptance/s5/README.md#2026-12-27-读盘与解码重叠)和[实窗长卡顿](xgc/acceptance/s5/README.md#未预热首遍的实窗与离屏)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [x] [M5 十万实体无写入状态哈希、并行借列完整性与配对回归检查](xgc/bench/README.md#无写入时的状态哈希)。
 - [x] [M5 一万条字段命令规划、应用与配对回归检查](xgc/bench/README.md#一万条字段命令)。

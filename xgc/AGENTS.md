@@ -251,6 +251,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/mesh.rs` | `Mesh` 位置 + 索引 + 顶点法线（可为空：空 = 模型没导 `NORMAL`）+ `SkinData` + `base_color_factor` + `uvs` + 基色贴图（`Arc<TextureData>`）+ 模型材质因子 `metallic` / `roughness`（glTF spec 缺省 1.0，内建图元用旧端 `MaterialParams::default` 的 0.0 / 0.45）；builtin quad / cube / sphere / plane / cylinder 为真实几何；与旧端 `crates/xgame-render/src/mesh.rs` 逐顶点一致（cube 24 顶点带面法线 / UV、`sphere(0.5, 24, 32)` 平滑法线、cylinder 32 段、plane +Y 法线） |
 | `crates/xgc-render/src/glb/attributes.rs` | 首图元属性装配：`NORMAL`（调 `glb/normals.rs` 并校验条数）+ JOINTS_0 / WEIGHTS_0 + 逆绑定矩阵，从 `glb.rs` 按行数预算拆出；缺 `NORMAL` 时调 `face_normals` 按几何生成面积加权顶点法线（旧端 `compute_face_normals` 同式） |
 | `crates/xgc-render/src/glb/normals.rs` | `NORMAL` 访问器读取：只接受 float VEC3、逐顶点三份、不提前归一（归一在片元）；读之前按 `checked_add` / `saturating_mul` 校验偏移与 BIN 长度（JSON 的 `count` 不可信，坏资产必须是 `MeshError` 而不是 panic）；另含 `face_normals`（缺 `NORMAL` 时的生成算法：逐三角形叉积 · 长度即两倍面积 · 累加到三顶点再归一，非索引图元按 `POSITION` 顺序展开）与 4 条纯函数单测 |
+| `crates/xgc-render/src/prefetch.rs` / `prefetch/pipeline.rs` | S5 流式预取，后台读盘和解码上传重叠，交接通道容量为零，单路上传。在飞上限包含已完成待交付的模型。首遍分盘复核见 [S5](acceptance/s5/README.md#2026-12-27-读盘与解码重叠) |
 | `crates/xgc-render/src/glb.rs` | GLB / GLTF 解析：POSITION / 索引 / `NORMAL`（装配在 `glb/attributes.rs`，条数必须与 POSITION 一致）/ JOINTS_0 / WEIGHTS_0 / 首图元材质 / `load_glb_skeleton`；`.gltf` + 外部 bin 经内存 GLB 合并；缺 `NORMAL` 的模型加载期会补齐顶点法线（不再是空），片元导数回退只剩内建图元 / 手工构造 |
 | `crates/xgc-render/src/glb/animation.rs` | glTF 动画解析：node 层级 / 默认 TRS、channel 时间与值、LINEAR / STEP 采样（CUBICSPLINE 明确 Unsupported）、`AnimationSet::joint_pose` 沿 parent 链算关节全局矩阵；`AnimationNode.name` 供遮罩匹配、`bind_locals` 给空基础剪辑当基底；叠加层混合在 `glb/additive.rs`（见下），`root_motion_set` 在 `glb/root_motion.rs` |
 | `crates/xgc-render/src/glb/additive.rs` | additive 叠加层混合：局部空间平移 / 缩放差 + `ref⁻¹·current` 旋转增量向单位四元数 slerp（weight clamp [0,1]，权重 0 逐位等于基础姿势），参考 = 叠加剪辑第 0 帧；层栈的 Additive 层复用同一份 `blend_additive` |
@@ -336,7 +337,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 已通过，继续处理离屏首次加载与实窗长卡顿，补齐全套中档自动验收与发布档。
+1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，继续处理机械盘离屏首次加载与实窗长卡顿，补齐全套中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 

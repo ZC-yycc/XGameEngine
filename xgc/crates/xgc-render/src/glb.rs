@@ -175,43 +175,68 @@ fn default_mode() -> u32 {
     MODE_TRIANGLES
 }
 
+/// 同步加载和后台读盘共用一份输入。外部贴图仍相对于原 .gltf 目录查找。
+pub(crate) struct ModelSource {
+    bytes: Vec<u8>,
+    base: Option<std::path::PathBuf>,
+}
+
+impl ModelSource {
+    pub(crate) fn read(path: &Path) -> Result<Self, MeshError> {
+        if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("gltf"))
+        {
+            Self::gltf(path)
+        } else {
+            Self::glb(path)
+        }
+    }
+
+    fn glb(path: &Path) -> Result<Self, MeshError> {
+        let bytes = std::fs::read(path).map_err(|err| MeshError::Io(err.to_string()))?;
+        Ok(Self { bytes, base: None })
+    }
+
+    // JSON 和外部 .bin 先拼成内存 GLB，后续只需一套解析。
+    fn gltf(path: &Path) -> Result<Self, MeshError> {
+        let text = std::fs::read_to_string(path).map_err(|err| MeshError::Io(err.to_string()))?;
+        let root: Root =
+            serde_json::from_str(&text).map_err(|err| MeshError::Json(err.to_string()))?;
+        let uri = root
+            .buffers
+            .first()
+            .and_then(|buffer| buffer.uri.as_deref())
+            .ok_or_else(|| MeshError::Missing("buffers[0].uri".into()))?;
+        if uri.starts_with("data:") {
+            return Err(MeshError::Unsupported("data URI buffer".into()));
+        }
+        let uri = uri.strip_prefix("file://").unwrap_or(uri);
+        let base = path.parent().unwrap_or_else(|| Path::new("."));
+        let bin = std::fs::read(base.join(uri)).map_err(|err| MeshError::Io(err.to_string()))?;
+        Ok(Self {
+            bytes: encode_glb(&text, &bin),
+            base: Some(base.to_owned()),
+        })
+    }
+
+    pub(crate) fn decode(self) -> Result<Mesh, MeshError> {
+        load_glb_bytes(&self.bytes, self.base.as_deref())
+    }
+}
+
 pub fn load_glb(path: &Path) -> Result<Mesh, MeshError> {
-    let bytes = std::fs::read(path).map_err(|err| MeshError::Io(err.to_string()))?;
-    load_glb_bytes(&bytes, None)
+    ModelSource::glb(path)?.decode()
 }
 
-/// `.gltf`：JSON + 外部 `.bin`，先拼成内存 GLB 再走同一条解析。
 pub fn load_gltf(path: &Path) -> Result<Mesh, MeshError> {
-    let text = std::fs::read_to_string(path).map_err(|err| MeshError::Io(err.to_string()))?;
-    let root: Root = serde_json::from_str(&text).map_err(|err| MeshError::Json(err.to_string()))?;
-    let uri = root
-        .buffers
-        .first()
-        .and_then(|buffer| buffer.uri.as_deref())
-        .ok_or_else(|| MeshError::Missing("buffers[0].uri".into()))?;
-    if uri.starts_with("data:") {
-        return Err(MeshError::Unsupported("data URI buffer".into()));
-    }
-    let uri = uri.strip_prefix("file://").unwrap_or(uri);
-    let base = path.parent().unwrap_or_else(|| Path::new("."));
-    let bin = std::fs::read(base.join(uri)).map_err(|err| MeshError::Io(err.to_string()))?;
-    let glb = encode_glb(&text, &bin);
-    // 贴图 uri 相对模型目录解析（Fox 的 Texture.png 与 .gltf 同目录）。
-    load_glb_bytes(&glb, Some(base))
+    ModelSource::gltf(path)?.decode()
 }
 
-/// 按扩展名分派 `.glb` / `.gltf`。
+/// 按扩展名分派 .glb / .gltf。
 pub fn load_model(path: &Path) -> Result<Mesh, MeshError> {
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if extension == "gltf" {
-        load_gltf(path)
-    } else {
-        load_glb(path)
-    }
+    ModelSource::read(path)?.decode()
 }
 
 fn encode_glb(json: &str, bin: &[u8]) -> Vec<u8> {
