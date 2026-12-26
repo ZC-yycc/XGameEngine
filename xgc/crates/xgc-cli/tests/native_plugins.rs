@@ -143,16 +143,16 @@ fn cook_and_single_world_pack_refuse_plugins_without_replacing_published_output(
     }
     assert!(assets.join(COOK_MANIFEST).is_file() && playable.join(COOK_MANIFEST).is_file());
     let native = project.pack("native-no-plugins");
-    // 冻结接入插件前的 v3 夹具字节，不能以重新打包的结果充当旧基准。
+    // 冻结无插件的 v3 清单与 XGCB v9 单实体样本，不能拿本次打包结果作基准。
     let old_manifest = fs::read(native.join(COOK_MANIFEST)).unwrap();
     let old_world = fs::read(native.join("Worlds/scenes/main.xgcb")).unwrap();
     assert_eq!(
         sha256_hex(&old_manifest),
-        "951856ea56aa84c7e5ef06ba6a6d0311a17fa129ccacf583fd51cf67d8cfe0c2"
+        "dd817b4573560a302f80c00660cfa22abf8c130b8c8af9bd017315df3e0f9cd7"
     );
     assert_eq!(
         sha256_hex(&old_world),
-        "c61970a64e028d032d3915ee10af774566d4c6054d3b547be678a57377526f6c"
+        "2f96ef3091d4cbf825878b6eceaba7d66db1ce48a63177476bc194aefe060a8e"
     );
     assert_eq!(snapshot(&native), snapshot(&playable));
 

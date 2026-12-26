@@ -56,8 +56,8 @@
 | 11 | `trace` | `<世界.json> [帧数] [资产根] [线程数]` | 逐帧 `frame/entities/revision/hash` 与汇总行 | usage；CUTOVER |
 | 12 | `gate` | `<世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]` | trace 逐帧对表 + 参考帧差异门禁 | usage/README；CUTOVER |
 | 13 | `render-frame` | `<世界.json> <out.ppm> [资产根] [宽] [高] [帧数]` | 渲染单帧到 PPM（与门禁共用渲染路径） | usage；CUTOVER |
-| 14 | `cook` | `<项目根> <输出目录>` | 烹饪项目（`cook.json` v3、XGCB v8 等） | usage；CUTOVER |
-| 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>` | 打成自包含包（含清单/哈希/原生插件文件） | usage；CUTOVER |
+| 14 | `cook` | `<项目根> <输出目录>` | 复制运行时资产并生成资产清单 `cook.json` v3 | usage；CUTOVER |
+| 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>` | 生成可运行的自包含包，含二进制世界、清单、哈希和声明的原生插件文件 | usage；CUTOVER |
 | 16 | `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--trust-native-plugin …]…` | 无头/有头运行整包并校验完整性/授权 | usage；CUTOVER |
 | 17 | `gpu-env` | `[参考目录]` | 探测/对照 GPU 适配器与驱动指纹（供 `gate` 参考） | usage；README |
 | 18 | `gpu-probe` | 无参数（见源码） | GPU 能力探测诊断 | 源码 |
@@ -248,7 +248,7 @@ for line in p.stdout.splitlines():
 | 原生项目清单 `project.xgc` | **4** | `xgc-store` 项目模块；`next_entity_id`、`scene_catalog` 必填，`native_plugins` 可选。只读写 v4。 |
 | 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。保存时每个实体占一行，字段值与字符串转义规则不变。读取不依赖换行位置。 |
 | 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
-| 二进制世界 `XGCB` | **8** | `xgc-store/src/binary.rs`，magic `XGCB`，固定小端；`cook`/`pack` 生成到 `Worlds/`。 |
+| 二进制世界 `XGCB` | **9** | [格式入口](../crates/xgc-store/src/binary.rs)与[实体行](../crates/xgc-store/src/binary/rows.rs)。`pack` 输出到 `Worlds/*.xgcb`，固定小端。每 32 行的首行写全量，后续同布局行可沿用上一行的组件和字段顺序。ID 和修订号逐行独立，组件数最高位置位时低 31 位标记变更字段。组件或字段总数超过 31 时写全量。 |
 | 烹饪产物 `cook.json` | **3** | `CUTOVER.md` 打包/清单记录；包清单签场景目录、ID 水位、输入、渲染、碰撞、文件表。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | trace（`sim.run`/回放记录） | **1** | `TRACE_FORMAT_VERSION`（`xgc-agent`/`xgc-base` 相关模块；本轮未在产物中复核）。 |

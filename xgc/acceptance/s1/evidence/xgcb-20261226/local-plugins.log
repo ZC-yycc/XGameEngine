@@ -1,0 +1,36 @@
+Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-reflect v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-reflect)
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling wgpu-hal v23.0.1
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling wgpu-core v23.0.1
+   Compiling wgpu v23.0.1
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 52s
+     Running tests\native_plugins.rs (target\debug\deps\native_plugins-7d8cae2acf4872b1.exe)
+
+running 9 tests
+test check_accepts_declared_fields_without_loading_the_dll_byte_sentinel ... ok
+test check_keeps_bad_plugin_declarations_in_the_manifest_error_category ... ok
+test check_rejects_changed_metadata_or_library_as_manifest_errors ... ok
+test check_reports_undeclared_components_in_scene_and_prefab ... ok
+test cook_and_single_world_pack_refuse_plugins_without_replacing_published_output ... ok
+test failed_native_repack_preserves_a_package_independent_from_changed_sources ... ok
+test pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_without_loading ... ok
+test run_cooked_rejects_modified_plugin_bytes_even_with_recomputed_file_index ... ok
+test run_cooked_requires_exact_plugin_authorization_before_loading ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.93s

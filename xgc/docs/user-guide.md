@@ -266,11 +266,12 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 - **不要引用固定的“通过测试数”**：`xgc/README.md` 的“626 passed / 1 ignored”、`STATUS.md` 的流水、`CUTOVER.md` 不同轮次的 948/1,090/1,132/1,148/1,155 都是各自时间点的数字，互相不一致。文档基准时刻的最新记录是 `CUTOVER.md` 的 2026-12-18 第二轮 234 个测试目标 / 1,202 通过 / 0 失败 / 39 默认忽略（`full-tests-r3.log`），实际以最新一次实跑日志为准。
 - 仓库门禁当前实测（2026-12-17 晚）：`check-docs.ps1 -Enforce` 0 错误 0 警告；`check-no-compat.ps1 -Enforce` 471 处命中、在基线内（CUTOVER 记录的最近值，基线只许降）。
-- 文档门禁只扫描根 `*.md` 与 `Docs/*.md`；`xgc/docs/*.md` 不在它的扫描范围内，因此本目录的相对链接由本轮临时脚本另行核对（见 [README.md](README.md) 的维护说明）。CI 的 `xgc.yml` 只跑 CPU 子集与少量 CLI 冒烟，不跑 GPU 截图、性能基准和 `fmt`（[CUTOVER.md](../CUTOVER.md)“CI 门禁”）。
+- 文档门禁只扫描根 `*.md` 与 `Docs/*.md`；`xgc/docs/*.md` 不在它的扫描范围内，因此本目录的相对链接由本轮临时脚本另行核对（见 [README.md](README.md) 的维护说明）。CI 的 `xgc.yml` 检查格式和 Clippy，运行 CPU 测试、CLI 冒烟和记录吞吐的 Release 基准，GPU 截图留给验收机（[CUTOVER.md](../CUTOVER.md)“CI 门禁”）。
 
 ### 9.4 打包与发布
 
-- `xgc cook <项目根> <输出目录>`：生成构建产物（`cook.json` 格式 3，世界编成 `Worlds/*.xgb` 的 XGCB v8 等；**两个位置参数**，不是单参数）；`xgc pack <项目目录或 project.xgc> <输出目录>`：把 cook 产物、资产、脚本、输入、清单与原生插件打成自包含包；也支持单世界形式 `xgc pack <世界.json> <项目根> <输出目录>`。
+- `xgc cook <项目根> <输出目录>` 复制运行时资产并写入 `cook.json`。单独的资产目录没有入口场景。
+- `xgc pack <项目目录或 project.xgc> <输出目录>` 生成可运行包，包含 `Worlds/*.xgcb`、依赖资产、脚本、输入、清单与声明的原生插件。指定独立世界用 `xgc pack <世界.json> <项目根> <输出目录>`。升级播放器后，旧版二进制世界须从原生项目重新打包。
 - 包内清单/哈希覆盖场景目录、ID 水位、输入、渲染、碰撞与文件表；完整性或授权失败退出 1，CLI 参数/场景/步数错误退出 2。**打包失败会保留上一次的输出**；重复打包时按“事务标记 / 正式输出 / previous”恢复，不能手动删同名目录绕过事务（[CUTOVER.md](../CUTOVER.md)“两个打包入口共用同一暂存与锁”与“原生行为整项目包”）。
 - 原生行为包收录行为 DLL 与**原始**插件描述 JSON，二者哈希都进清单；运行整包时必须提供与清单一致的 `--trust-native-plugin` 哈希。构建/打包只读插件文件，不加载 DLL。
 - **冻结/发布/回滚没有独立 CLI**：没有 `xgc freeze` / `xgc rollback` 子命令；“回滚”在工程上是保留旧端仓库/tag 与上一份可运行包（或直接切回旧端），在写入层是项目事务回滚与 `xgc pack` 的旧输出保留。**包级演练已在 LanternHarbor 上通过**（冻结包 → 发布 v2 → 回滚冻结包 → 重放 → 中断恢复 → 篡改拒载 → `check` 退出 2，13 步 / 16 断言；[m6-real README](../acceptance/m6-real/README.md)）；仍缺插件授权包与“新旧包实际替换并存”演练，且 G1 cooked 音频闭包、G2 编辑器无头/截图、G3 严格 parity 未达。演练步骤与边界见 [migration-guide.md](migration-guide.md) §8。
@@ -279,7 +280,7 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 ## 10. 设计取舍：为什么这样用
 
-**为什么没有运行时旧格式兼容？** 这是仓库的硬规则（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与根 [AGENTS.md](../../AGENTS.md)）：一个概念只允许一个类型、一个真相源；数据文件一次性重写，完成即删旧读取路径；禁止双读/双写/自动迁移/`serde alias`/`V2` 别名。`xgc-store` 只认当前版本（项目 v4、世界 v7、预制体 v9、XGCB v8、存档 v1），旧格式只在 `xgc migrate` 中出现；`xgc check` 遇到未知字段严格拒绝。代价是旧项目必须迁一次，收益是运行时不会出现“同一份场景两套语义”、也不会让兼容分支悄悄改变新数据的行为。旧端与旧包继续留在旧 workspace/tag 里承担回滚，不进入 XGC 运行时。
+**为什么没有运行时旧格式兼容？** 这是仓库的硬规则（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与根 [AGENTS.md](../../AGENTS.md)）：一个概念只允许一个类型、一个真相源；数据文件一次性重写，完成即删旧读取路径；禁止双读/双写/自动迁移/`serde alias`/`V2` 别名。`xgc-store` 只认当前版本（项目 v4、世界 v7、预制体 v9、XGCB v9、存档 v1），旧格式只在 `xgc migrate` 中出现；`xgc check` 遇到未知字段严格拒绝。代价是旧项目必须迁一次，收益是运行时不会出现“同一份场景两套语义”、也不会让兼容分支悄悄改变新数据的行为。旧端与旧包继续留在旧 workspace/tag 里承担回滚，不进入 XGC 运行时。
 
 **为什么没有默认资产/默认项目（以及这条口径的出处说明）？** 本仓库的现状是：`xgc/` workspace 不携带游戏资产目录或默认示例场景；资产身份是项目内 `.meta` + `guid://`，引用解析只认项目清单的 `content` 目录与 `search_paths`，缺失就报错，没有“回退到内置资产”的分支。因此 `xgc check` 能明确把缺资产列为问题，迁移/打包也必须把资产随项目带齐，不会出现“本机恰好有默认资产所以能跑、换机就缺图”的假通过。需要说明：**当前 `xgc/README.md`、`CUTOVER.md` 与 `Docs/决策记录.md` 中没有找到“去掉默认资产”的成文决策记录**（`git log -S'默认资产'` 只命中过 S5 流式样本路径中的“默认资产路径”），上面的说法是按当前可验证行为解释的边界，不是对历史动机的补写；若 lead 有原始决策出处，应在 CUTOVER/README 里补一句指针。旧端内置图元（如 `builtin://cube`）是代码生成的几何图元，不等同于项目资产。
 

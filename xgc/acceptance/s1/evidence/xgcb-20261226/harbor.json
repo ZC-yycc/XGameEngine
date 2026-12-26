@@ -1,0 +1,50 @@
+{
+  "frame-300.hud.txt": {
+    "bytes": 135,
+    "native_and_package_sha256": "e1fb631e06480b2785f1a463eef0152fe42ac6e2ae757377c1b272da88312d98",
+    "ref_sha256": "e1fb631e06480b2785f1a463eef0152fe42ac6e2ae757377c1b272da88312d98",
+    "same_after_eol": true
+  },
+  "frame-300.png": {
+    "bytes": 101852,
+    "native_and_package_sha256": "c24c0df569d9ebae56dab279da0a570184ec5b3e8e3025e867a595e02deabd72",
+    "ref_sha256": "c24c0df569d9ebae56dab279da0a570184ec5b3e8e3025e867a595e02deabd72",
+    "same_after_eol": true
+  },
+  "frame-560.hud.txt": {
+    "bytes": 186,
+    "native_and_package_sha256": "2fa1d9dd9d8841d622fd4e45605600194c0af10376fac98bbbcf816d768bd44b",
+    "ref_sha256": "2fa1d9dd9d8841d622fd4e45605600194c0af10376fac98bbbcf816d768bd44b",
+    "same_after_eol": true
+  },
+  "frame-560.png": {
+    "bytes": 190200,
+    "native_and_package_sha256": "5d97652e6184f72f60709f1f2503d2e40a02e034f575161c74333412ccdab614",
+    "ref_sha256": "5d97652e6184f72f60709f1f2503d2e40a02e034f575161c74333412ccdab614",
+    "same_after_eol": true
+  },
+  "frame-895.hud.txt": {
+    "bytes": 160,
+    "native_and_package_sha256": "baceda07a5710dee5be399c16830d50e010d4b8086e4d18fedf0fdeeeded50a6",
+    "ref_sha256": "baceda07a5710dee5be399c16830d50e010d4b8086e4d18fedf0fdeeeded50a6",
+    "same_after_eol": true
+  },
+  "frame-895.png": {
+    "bytes": 172260,
+    "native_and_package_sha256": "ac4db8752b462937b01f6917c1df5cba94d9fe05931a4fb0cb44b89680a8ad1f",
+    "ref_sha256": "ac4db8752b462937b01f6917c1df5cba94d9fe05931a4fb0cb44b89680a8ad1f",
+    "same_after_eol": true
+  },
+  "gpu.txt": {
+    "bytes": 45,
+    "native_and_package_sha256": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+    "ref_sha256": "2fcbdab6cbd282e26a5cc971ee0e2205dca57a3223fab3d13ed4d535571618d1",
+    "same_after_eol": true
+  },
+  "trace.txt": {
+    "bytes": 63632,
+    "native_and_package_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+    "ref_sha256": "7e0f94097acbe9750bc9560c54e09c72da5e34d7ef1f842f14ad4d7cdd933b39",
+    "same_after_eol": true
+  }
+}

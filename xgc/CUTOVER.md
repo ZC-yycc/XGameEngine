@@ -1416,7 +1416,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生有一轮首帧渲染提交超时，200k 两种入口均超 300 ms。最新一组 20 份世界、画面和提交数均匹配。 |
+| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载复验](acceptance/s1/README.md#xgcb-v9-发布包)中 50k 原生和两档发布包均通过，200k 原生五轮均超 300 ms。20 份世界、画面和提交数均匹配。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
 | M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
@@ -1667,3 +1667,13 @@ CLI 的 check、run 60 和 plan 均通过，XGame 和 LanternHarbor 体检均为
 
 - 根仓库 stable（本轮 1.101.0）报告三处多余切片转换。反射列表和切片的读写方法同名，直接改成 `self.get` 会回到反射方法。改用切片的关联函数，同时移除渲染库未使用的 `env_logger` 直接依赖。
 - XGC 固定 Rust 1.95.0，复跑命令见 [Agent 指南](AGENTS.md#命令)。材质组件判定、实体缺失、原生预览授权与迁移资产引用计数共触发七处告警。仍按同帧命令顺序推演材质，预览仍须取得授权并匹配启动项目，空引用和内建模型仍不计入资产文件。
+
+### 2026-12-26 S1 发布包世界与真实项目回放
+
+[XGCB v9 冷加载五轮](acceptance/s1/README.md#xgcb-v9-发布包)中，50k 两种入口和 200k 发布包均通过，200k 原生仍超 300 ms。原生项目、世界 JSON 与发布清单版本不变，原包须从项目重新 `pack`。LanternHarbor 两关的[原生与整包 GPU 回放](acceptance/m6-real/README.md)共用 895 步输入，轨迹含音频，三份 HUD、三张图、设备信息和轨迹均逐字节复现原生参考。
+
+首次[测试编译](acceptance/s1/evidence/xgcb-20261226/local-compile.log)在 `xgc-editor` 的 `project_components` 目标遇到 `0xc0000005`，本次编译进程限定 `0xff00` 后通过。首次全量执行的[无插件单实体回归](acceptance/s1/evidence/xgcb-20261226/fixture-red.log)仍引用旧版固定摘要。独立重建 219 字节样本，单独改版本字并重算文件摘要和清单签名后，精确复现[两组固定值](acceptance/s1/evidence/xgcb-20261226/fixture.json)。更新常量后[插件专项](acceptance/s1/evidence/xgcb-20261226/local-plugins.log)九项通过，拒绝覆盖旧输出的断言未变。
+
+[全量复跑](acceptance/s1/evidence/xgcb-20261226/local-workspace.log)共 239 个测试目标，1,269 项通过、0 失败、41 项默认忽略。格式、全目标 check、两版严格 Clippy、xtask 与 CLI 基础命令通过，调试链接仍有 MSVC 建库提示。XGame、LanternHarbor 均为 0 问题。[两档同包冒烟](acceptance/s1/evidence/xgcb-20261226/smoke.log)首步哈希一致，Showcase 的 151 帧、同机严格门禁、仓库四图门禁输出均与[参考](acceptance/showcase-trace-refresh/README.md)一致。
+
+`5506128` 的 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51939878403)通过。[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51939878404)通过 Clippy 和插件构建，Test 失败，公开注释只给出退出码。本机 Rust 1.98.1 首两次根构建分别在 `windows` 和 `png` / `wgpu-core` 遇到访问冲突或堆损坏，限制编译进程为 `0xff00`、单任务后通过。根工作区串行含 GPU 测试 1,405 项通过、21 项默认忽略，按 hosted 环境复跑也通过。三关发布包、示例检查、无头 30 帧、两份 JSON 导出通过。后续根工作流保留原退出码并在失败时摘录测试名和诊断位置。

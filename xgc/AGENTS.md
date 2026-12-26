@@ -82,7 +82,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-host/src/prefab.rs` | 项目预制体装载的唯一来源 `ProjectPrefabs`：项目内路径归一、变体来源识别与 `resolve_prefab` 调用；宿主编辑器 / Agent 与脚本运行时通过 `ScriptedRunner` 注入的加载回调共用这一份规则，脚本 crate 不反向依赖宿主或存储层 |
 | `crates/xgc-host/src/save.rs` | 宿主读档 / 存档帧末结算：`save_game` 先读 `BodyMotionHandle` 取动态体线 / 角速度再捕获局部变换与变量并落盘，日志 `已存档: {path}` / `存档失败 '{slot}': {err}`；`load_game` 先读并校验文件（坏存档不动旧世界），`save.scene` 非空且与当前场景不同时先切场景（失败保持旧状态），再写入已有实体的局部变换 / 归四元数、替换存档变量并只保留存活实体 ID、重置角色 KIN 运行时状态，父链实体先按世界位姿入 `BodyRestore` 队列（角色按胶囊中心高度），最后日志 `已读档 '{slot}': 套用 {applied} 个实体，跳过 {missing} 个（存档里多出来的），切换场景={scene_switched}` / `读档失败 '{slot}': {err}`；同一帧读档与显式切场景都请求时先警告并先读档，保留显式切场景帧末覆盖 |
 | `crates/xgc-host/tests/savegame.rs` | 存档宿主回归：脚本 `save_game` / `load_game` 往返恢复变换与变量、`save_game` 日志 / 坏槽名 / 切场景先读档后替换变量并清旧实体变量、动态体读档后不额外积分（位姿与 12 个物理步前参考逐位对齐，速度保留） |
-| `crates/xgc-store/src/binary.rs` | `XGCB` v8 二进制世界：encode / decode / save / load；固定小端、递归值带标签；映射和枚举分别用 11 和 12，沿用原有递归深度限额 |
+| `crates/xgc-store/src/binary.rs` | `XGCB` v9 二进制世界，固定小端，递归值深度上限 64。[行编解码](crates/xgc-store/src/binary/rows.rs)供文档和播放器共用，布局和块边界见[格式表](docs/reference.md) |
 | `crates/xgc-sim/src/schedule.rs` | 执行计划与调度器：连续分批、宿主阶段、`run_plan_threaded` / 分区执行（`supports_parted` 的系统并行、其余串行；默认 1 线程）；回归 `crates/xgc-sim/tests/parallel_batch.rs` |
 | `crates/xgc-sim/src/lib.rs` | `Simulation` / `Trace` / `play` / `verify` / `set_ui_input` / `step_with`（调度器 / 场景 / 错误已拆到 `schedule.rs` / `scenario.rs` / `error.rs`） |
 | `crates/xgc-sim/tests/schedule_plan.rs` | 执行计划回归：连续批次、同批两两无冲突、摊平 == 注册顺序、宿主阶段位置（插在首个 `runs_after_host` 系统之前）、构造时固化计划 |
@@ -336,7 +336,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生首轮渲染提交超时，200k 两种入口仍超 300 ms。优先看渲染首次提交、原生读取与解码、发布包核验与恢复。重启前有独立读盘不一致，仍需关注。
+1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#xgcb-v9-发布包)中 50k 两种入口和 200k 发布包五轮均通过，200k 原生五轮均超 300 ms。优先看原生读取、解码与建列。重启前有独立读盘不一致，仍需关注。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

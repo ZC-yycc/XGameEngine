@@ -12,8 +12,10 @@ use xgc_world::{
 use crate::{write_atomic, Result, StoreError};
 
 const MAGIC: &[u8; 4] = b"XGCB";
-/// 8：配合世界移除惰性 Rust 附件，旧包由项目重新生成。
-const VERSION: u32 = 8;
+/// 9：相邻同布局实体只记录变化值。发布包须从项目重新生成。
+const VERSION: u32 = 9;
+
+mod rows;
 const MAP_TAG: u8 = 11;
 const ENUM_TAG: u8 = 12;
 // 读写共用限制，防止深层反射值耗尽线程栈。
@@ -27,20 +29,7 @@ pub fn encode_world(data: &WorldData) -> std::result::Result<Vec<u8>, String> {
     writer.u64(data.next_id);
     write_environment(&mut writer, &data.environment)?;
     writer.length(data.entities.len())?;
-    for entity in &data.entities {
-        entity.id.validate().map_err(|error| error.to_string())?;
-        writer.u64(entity.id.raw());
-        writer.u64(entity.revision);
-        writer.length(entity.components.len())?;
-        for component in &entity.components {
-            writer.u32(component.component.0);
-            writer.length(component.fields.len())?;
-            for (name, value) in &component.fields {
-                writer.string(name)?;
-                writer.value(value, MAX_VALUE_DEPTH)?;
-            }
-        }
-    }
+    writer.rows(&data.entities)?;
     Ok(writer.bytes)
 }
 
@@ -48,16 +37,13 @@ pub fn decode_world(bytes: &[u8]) -> std::result::Result<WorldData, String> {
     let (reader, header, count) = Reader::open(bytes)?;
     let mut entities = Vec::with_capacity(count);
     reader.rows(count, |row| {
-        entities.push(std::mem::replace(
-            row,
-            EntityData::new(EntityId::from_raw(0)),
-        ));
+        entities.push(row.clone());
         Ok(())
     })?;
     Ok(header.with_entities(entities))
 }
 
-/// 播放器与文档读取共用同一份格式判定，只有需要交回文档时才转移每一行的所有权。
+/// 播放器与文档读取共用同一份格式判定，只有交回完整文档时才复制行。
 pub fn restore_world_binary(world: &mut World, bytes: &[u8]) -> std::result::Result<(), String> {
     let (reader, header, count) = Reader::open(bytes)?;
     world.restore_world_from(
@@ -314,48 +300,6 @@ impl<'a> Reader<'a> {
         ))
     }
 
-    fn rows(
-        mut self,
-        count: usize,
-        mut push: impl FnMut(&mut EntityData) -> std::result::Result<(), String>,
-    ) -> std::result::Result<(), String> {
-        let mut row = EntityData::new(EntityId::from_raw(0));
-        for _ in 0..count {
-            row.id = EntityId::from_raw(self.u64()?);
-            row.id.validate().map_err(|error| error.to_string())?;
-            row.revision = self.u64()?;
-            let components = self.count(4 + 4)?;
-            row.components.resize_with(components, || ComponentData {
-                component: ComponentId(0),
-                fields: Vec::new(),
-            });
-            for component in &mut row.components {
-                component.component = ComponentId(self.u32()?);
-                let fields = self.count(4 + 2)?;
-                component
-                    .fields
-                    .resize_with(fields, || (String::new(), Value::Bool(false)));
-                for (name, value) in &mut component.fields {
-                    self.read_string(name)?;
-                    let tag = self.u8()?;
-                    if let (3, Value::String(text)) = (tag, &mut *value) {
-                        self.read_string(text)?;
-                    } else {
-                        *value = self.tagged_value(tag, MAX_VALUE_DEPTH)?;
-                    }
-                }
-            }
-            push(&mut row)?;
-        }
-        if self.cursor != self.bytes.len() {
-            return Err(format!(
-                "XGCB 尾部有 {} 字节多余数据",
-                self.bytes.len() - self.cursor
-            ));
-        }
-        Ok(())
-    }
-
     fn take(&mut self, length: usize) -> std::result::Result<&'a [u8], String> {
         let end = self
             .cursor
@@ -407,6 +351,14 @@ impl<'a> Reader<'a> {
 
     fn count(&mut self, min_entry_size: usize) -> std::result::Result<usize, String> {
         let count = self.u32()? as usize;
+        self.check_count(count, min_entry_size)
+    }
+
+    fn check_count(
+        &self,
+        count: usize,
+        min_entry_size: usize,
+    ) -> std::result::Result<usize, String> {
         // 在分配前确认剩余数据至少能容纳声明的条目数。
         if count > (self.bytes.len() - self.cursor) / min_entry_size {
             return Err("XGCB 条目数量超过剩余数据长度".to_string());

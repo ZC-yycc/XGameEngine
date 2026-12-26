@@ -1,0 +1,4 @@
+50000 cli exit=0 run-cooked: frames=1 entities=50001 scripts=0 hash=749182ba5e12d040
+50000 player exit=0 xgc-player: frames=1 entities=50001 scripts=0 hash=749182ba5e12d040
+200000 cli exit=0 run-cooked: frames=1 entities=200001 scripts=0 hash=1b48721164396680
+200000 player exit=0 xgc-player: frames=1 entities=200001 scripts=0 hash=1b48721164396680
