@@ -80,9 +80,18 @@ def verify_tables(gpu, present, frames=None):
             int(present[i]["end_ns"]) - int(present[i - 1]["end_ns"])
             for i in range(1, len(present))
         ]
+        # 间隔以相邻两次 present 返回为界。前段包含上一帧回读与检查点，
+        # 后段才包括本帧场景提交。两段都计入总间隔，平手取时间最早的一帧。
+        worst = gaps.index(max(gaps)) + 1
+        start = int(present[worst]["start_ns"])
+        before = start - int(present[worst - 1]["end_ns"])
+        frame = int(present[worst]["end_ns"]) - start
         result.update(
             present_frames=len(present),
-            present_gap_max_ms=max(gaps) / 1e6,
+            present_gap_max_ms=gaps[worst - 1] / 1e6,
+            present_gap_max_step=worst,
+            gap_before_start_ms=before / 1e6,
+            gap_start_to_end_ms=frame / 1e6,
             present_p99_ms=percentile(
                 [int(row["present_ns"]) for row in present], 99
             )

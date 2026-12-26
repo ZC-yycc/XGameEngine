@@ -33,6 +33,17 @@ class CaptureTests(unittest.TestCase):
     def test_valid_window(self):
         self.assertEqual(self.verify()["present_frames"], 3600)
 
+    def test_slowest_gap_is_split_at_frame_start(self):
+        # 第 119 步结束后 2 ns 才开始下一帧，再额外插入 1 s，两部分相加应保留整段停顿。
+        for row in self.present[120:]:
+            for key in ("start_ns", "end_ns"):
+                row[key] = str(int(row[key]) + 1_000_000_000)
+        report = self.verify()
+        self.assertEqual(report["present_gap_max_step"], 120)
+        self.assertEqual(report["present_gap_max_ms"], 1000.000020)
+        self.assertEqual(report["gap_before_start_ms"], 1000.000002)
+        self.assertEqual(report["gap_start_to_end_ms"], 0.000018)
+
     def test_missing_composition_replaced_by_another_tone_map(self):
         self.gpu[2]["pass"] = self.gpu[1]["pass"]
         with self.assertRaises((AssertionError, ValueError)):
@@ -114,6 +125,21 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(field=next(iter(changed))), patch.dict(head[0], changed):
                 with self.assertRaises(AssertionError):
                     check_pairs(base, head, "headless")
+
+    def test_long_window_gap_precedes_the_next_submission(self):
+        root = EVIDENCE / "read-ahead"
+        records = load_series(root / "window", "window")
+        stage = load(next((root / "hdd" / "head").glob("session-*")))
+        for _, record in records:
+            self.assertEqual(record["exe_sha256"], stage["exe_sha256"])
+        folder, record = records[1]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        metrics = check_round(folder, record, "window", reference)
+        self.assertTrue(metrics["passed"])
+        self.assertEqual(metrics["present_gap_max_step"], 120)
+        self.assertEqual(metrics["present_gap_max_ms"], 1142.2921)
+        self.assertEqual(metrics["gap_before_start_ms"], 1141.6959)
+        self.assertEqual(metrics["gap_start_to_end_ms"], 0.5962)
 
     def test_disk_bound_runs_still_fail_the_same_budget(self):
         # 两块盘必须使用同一对程序。机械盘十轮都应报告 CPU 超时，
