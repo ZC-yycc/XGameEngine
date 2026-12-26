@@ -154,6 +154,8 @@ jobs:
         run: |
           python -B -X utf8 bench/test_gate.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s1/submit.py acceptance/s1/evidence/submit-20261226/render
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_cold.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226

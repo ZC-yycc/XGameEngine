@@ -3,10 +3,14 @@
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from statistics import median
 
-from cold import HERE, record
+# S1 和 S3 共用上一级的日志解析器。可见性基线仍由本目录维护。
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from cold import record
 
 
 def verify(directory):
