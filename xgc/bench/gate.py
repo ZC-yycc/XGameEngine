@@ -11,9 +11,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 WORKLOADS = {
-    "query_1m_reads": ("xgc-world", r"reads=1000000 sum=499999500000"),
-    "transform_100k": ("xgc-sim", r"entities=100000 max_depth=16 threads=1"),
-    "schema_export": ("xgc-xtask", r"types=[1-9]\d* bytes=[1-9]\d*"),
+    "query_1m_reads": ("xgc-world", "m0_bench", r"reads=1000000 sum=499999500000"),
+    "transform_100k": ("xgc-sim", "m0_bench", r"entities=100000 max_depth=16 threads=1"),
+    "schema_export": ("xgc-xtask", "m0_bench", r"types=[1-9]\d* bytes=[1-9]\d*"),
+    "hash_100k": ("xgc-world", "hash_100k", r"entities=100000 original=([0-9a-f]{16}) modified=([0-9a-f]{16})"),
 }
 
 
@@ -26,12 +27,28 @@ def duration_ns(value):
 
 
 def parse(name, text):
-    marker = f"M0 {name} "
+    _, target, workload = WORKLOADS[name]
+    marker = f"M0 {name} " if target == "m0_bench" else f"M5 {name} "
     if text.count(marker) != 1 or "test result: ok. 1 passed; 0 failed; 0 ignored;" not in text:
         raise ValueError(f"{name} 没有唯一的成功结果")
     line = text.split(marker)[1].splitlines()[0]
+    if name == "hash_100k":
+        match = re.fullmatch(r"(.+) reads=(\d+) samples_ns=(\[.*?\]) dirty_ns=(\[.*?\])", line)
+        hashes = match and re.fullmatch(workload, match[1])
+        if not hashes or hashes[1] == hashes[2]:
+            raise ValueError(f"{name} 规模或状态哈希变化 {line}")
+        reads = int(match[2])
+        if not 1 <= reads <= 1 << 20 or reads & (reads - 1):
+            raise ValueError(f"{name} 读取批次异常")
+        samples, dirty = json.loads(match[3]), json.loads(match[4])
+        for values in (samples, dirty):
+            if (len(values) != 9 or not all(type(t) is int and t > 0 for t in values)
+                    or values != sorted(values)):
+                raise ValueError(f"{name} 计时样本异常")
+        return {"workload": match[1], "reads": reads, "median_ns": samples[4] / reads,
+                "batch_ns": samples, "dirty_ns": dirty}
     match = re.fullmatch(r"(.+) median=(\S+) min=(\S+) max=(\S+) samples=\[(.+)\]", line)
-    if not match or not re.fullmatch(WORKLOADS[name][1], match[1]):
+    if not match or not re.fullmatch(workload, match[1]):
         raise ValueError(f"{name} 规模或输出变化 {line}")
     samples = [duration_ns(t) for t in match[5].split(", ")]
     if (len(samples) != 9 or samples != sorted(samples) or samples[0] <= 0
@@ -41,18 +58,23 @@ def parse(name, text):
 
 
 def build(root):
+    probe = Path("crates/xgc-world/tests/hash_100k.rs")
+    if not (root / probe).is_file() or (root / probe).read_text(encoding="utf8") != (HERE / probe).read_text(encoding="utf8"):
+        raise ValueError(f"请在独立的基线检出中放入同一份 {probe}")
     args = ["cargo", "test", "--locked", "--release", "--no-run", "--message-format=json"]
-    for package, _ in WORKLOADS.values():
+    for package in sorted({w[0] for w in WORKLOADS.values()}):
         args.extend(["-p", package])
-    run = subprocess.run([*args, "--test", "m0_bench"], cwd=root, check=True,
+    for target in sorted({w[1] for w in WORKLOADS.values()}):
+        args.extend(["--test", target])
+    run = subprocess.run(args, cwd=root, check=True,
                          stdout=subprocess.PIPE, encoding="utf8")
     binaries = {}
     for line in run.stdout.splitlines():
         item = json.loads(line)
-        if item.get("executable") and item["target"]["name"] == "m0_bench":
+        if item.get("executable"):
             package = Path(item["target"]["src_path"]).parents[1].name
-            binaries[package] = Path(item["executable"])
-    if set(binaries) != {package for package, _ in WORKLOADS.values()}:
+            binaries[package, item["target"]["name"]] = Path(item["executable"])
+    if not {w[:2] for w in WORKLOADS.values()}.issubset(binaries):
         raise ValueError(f"未生成全部基准 {root}")
     return binaries
 
@@ -79,7 +101,9 @@ def compare(name, sample):
         if blocks[-1] <= 1.05:
             break
     return {
-        "failed": all(ratio > 1.05 for ratio in blocks),
+        "failed": all(ratio > 1.05 for ratio in blocks) or (
+            name == "hash_100k" and statistics.median(p["head"]["median_ns"] for p in pairs) > 1_000_000
+        ),
         "block_ratios": blocks,
         "pairs": pairs,
     }
@@ -90,12 +114,12 @@ def run(base, out):
     commits = {side: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
                                              encoding="utf8").strip() for side, root in roots.items()}
     binaries = {side: build(root) for side, root in roots.items()}
-    for package, _ in WORKLOADS.values():
-        if binaries["base"][package].samefile(binaries["head"][package]):
+    for package, target, _ in WORKLOADS.values():
+        if binaries["base"][package, target].samefile(binaries["head"][package, target]):
             raise ValueError("改前与改后不能共用产物，请使用独立工作树并取消 CARGO_TARGET_DIR")
 
     def sample(side, name):
-        return measure(binaries[side][WORKLOADS[name][0]], name)
+        return measure(binaries[side][WORKLOADS[name][:2]], name)
 
     rows = {}
     for name in WORKLOADS:
@@ -104,7 +128,7 @@ def run(base, out):
         summary = []
         for side in ("base", "head"):
             times = [p[side]["median_ns"] / 1e6 for p in row["pairs"]]
-            summary.append(f"{side} {statistics.median(times):.4f} [{min(times):.4f}, {max(times):.4f}] ms")
+            summary.append(f"{side} {statistics.median(times):.7g} [{min(times):.7g}, {max(times):.7g}] ms")
         message = f"{name} {', '.join(summary)}, paired {change}"
         print(message, flush=True)
         if row["failed"] and os.environ.get("GITHUB_ACTIONS"):
@@ -116,7 +140,7 @@ def run(base, out):
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     print(path)
     if any(row["failed"] for row in rows.values()):
-        raise SystemExit("微基准同机复测仍退化超过 5%，请检查分项记录")
+        raise SystemExit("微基准超出预算或同机复测仍退化超过 5%，请检查分项记录")
 
 
 if __name__ == "__main__":

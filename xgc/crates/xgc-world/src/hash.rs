@@ -3,11 +3,35 @@
 //! 只要求“同输入同输出”，不做密码学。实体按 `EntityId` 排序，组件 ID 升序、
 //! 字段声明序；因此 `swap_remove` 的行序变化不会影响哈希。
 
-use std::sync::Arc;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, OnceLock};
 
 use xgc_reflect::ComponentSchema;
 
 use super::{Archetype, World};
+
+/// 实体增删、换行和所有组件写入都要独占访问列存储。把失效放在交出可变
+/// 引用之前，避免各查询入口重复记账。类型化访问和并行写入都不推进 revision。
+#[derive(Default)]
+pub(super) struct Archetypes {
+    storage: Vec<Archetype>,
+    clean_hash: OnceLock<u64>,
+}
+
+impl Deref for Archetypes {
+    type Target = Vec<Archetype>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.storage
+    }
+}
+
+impl DerefMut for Archetypes {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.clean_hash.take();
+        &mut self.storage
+    }
+}
 
 pub(super) enum HashFields {
     Typed(Vec<&'static str>),
@@ -23,7 +47,7 @@ thread_local! {
 }
 
 impl Archetype {
-    fn hash_layout(&self) -> &[(super::ComponentId, HashFields)] {
+    pub(super) fn hash_layout(&self) -> &[(super::ComponentId, HashFields)] {
         let layout = self.hash_layout.get_or_init(|| {
             let mut components: Vec<_> = self.columns.iter().collect();
             components.sort_by_key(|(component, _)| component.0);
@@ -38,20 +62,37 @@ impl Archetype {
                 })
                 .collect()
         });
-        // 布局在第一次哈希时定型：archetype 的列只在 spawn / 快照恢复时整份建好，
-        // 查询只是把同一列临时取出再放回（且需要 &mut World），所以缓存与列数必须
-        // 一致；漂移会让哈希静默漏掉组件。
-        debug_assert_eq!(
-            layout.len(),
-            self.columns.len(),
-            "哈希布局必须覆盖 archetype 的全部列"
-        );
+        // 并行写视图可暂时取走部分列。提取前已记下完整布局，归还后无需重建。
+        debug_assert!(layout.len() >= self.columns.len());
         layout
     }
 }
 
 impl World {
     pub fn state_hash(&self) -> u64 {
+        if let Some(&hash) = self.archetypes.clean_hash.get() {
+            return hash;
+        }
+        // 外部列允许通过共享引用改变值。只凭组件 ID 或字段名无法证明列由世界独占。
+        // 对这类世界每次重算，并保留并发只读调用各自的观察结果。
+        let cacheable = self.archetypes.iter().all(|arch| {
+            arch.entities.is_empty()
+                || arch
+                    .columns
+                    .values()
+                    .all(|column| super::registry::is_value_column(column.as_ref().type_id()))
+        });
+        if cacheable {
+            *self
+                .archetypes
+                .clean_hash
+                .get_or_init(|| self.compute_state_hash())
+        } else {
+            self.compute_state_hash()
+        }
+    }
+
+    fn compute_state_hash(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         // 以下持着 `SORTED_ROWS` 的借用，禁止在哈希路径里回调 `state_hash`
         // （树内没有任何组件实现会在 `get_field` / `hash_into` 里碰 `World`）。
@@ -73,10 +114,10 @@ impl World {
                     continue;
                 };
                 for (component, names) in arch.hash_layout() {
-                    mix(&mut hash, u64::from(component.0));
                     let Some(column) = arch.columns.get(component) else {
                         continue;
                     };
+                    mix(&mut hash, u64::from(component.0));
                     let mut mix_field = |name: &str| {
                         mix_str(&mut hash, name);
                         column.hash_field_into(row as usize, name, &mut hash);

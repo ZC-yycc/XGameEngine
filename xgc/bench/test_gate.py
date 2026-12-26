@@ -13,6 +13,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("bench/gate.py", workflow)
         self.assertIn("github.event.pull_request.base.sha", workflow)
         self.assertIn("github.event.before", workflow)
+        self.assertIn("crates/xgc-world/tests/hash_100k.rs", workflow)
 
 
 class Gate(unittest.TestCase):
@@ -28,6 +29,39 @@ class Gate(unittest.TestCase):
                        result.replace("800µs, ", ""), result.replace("2ms]", "0ns]")]:
             with self.assertRaises(ValueError):
                 gate.parse("query_1m_reads", broken)
+
+    def test_hash_batch_keeps_real_count_and_dirty_cost_separate(self):
+        import gate
+        result = ("M5 hash_100k entities=100000 original=e1a6b7aab1ec4865 modified=fd36b7aab1ec4865 "
+                  "reads=524288 samples_ns=[1500000, 1500001, 1500002, 1500003, 1500004, "
+                  "1500005, 1500006, 1500007, 1500008] dirty_ns=[6000000, 6000010, 6000020, "
+                  "6000030, 6000040, 6000050, 6000060, 6000070, 6000080]\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        measurement = gate.parse("hash_100k", result)
+        self.assertEqual(measurement["median_ns"], 1500004 / 524288)
+        self.assertEqual(measurement["dirty_ns"][4], 6000040)
+        for broken in [result.replace("100000 ", "1000 "), result.replace("fd36", "e1a6"),
+                       result.replace("524288", "524287"), result.replace("524288", "0"),
+                       result.replace("1500001, ", ""), result.replace("6000040", "0")]:
+            with self.assertRaises(ValueError):
+                gate.parse("hash_100k", broken)
+
+    def test_different_probes_cannot_be_compared(self):
+        import gate
+        with tempfile.TemporaryDirectory() as directory, patch.object(gate.subprocess, "run") as build:
+            root = Path(directory)
+            probe = root / "crates/xgc-world/tests/hash_100k.rs"
+            probe.parent.mkdir(parents=True)
+            probe.write_text("fn hash_100k() {}", encoding="utf8")
+            with self.assertRaises(ValueError):
+                gate.build(root)
+            build.assert_not_called()
+
+    def test_hash_still_requires_one_ms_when_both_sides_are_slow(self):
+        import gate
+        for elapsed, failed in [(1_000_000, False), (1_000_001, True)]:
+            result = gate.compare("hash_100k", lambda *_: {"median_ns": elapsed})
+            self.assertEqual(result["failed"], failed)
 
     def test_alternation_and_repeated_slowdown(self):
         import gate
@@ -51,7 +85,7 @@ class Gate(unittest.TestCase):
 
             def binaries(workspace):
                 side = "head" if workspace == gate.HERE else "base"
-                return {package: root / side for package, _ in gate.WORKLOADS.values()}
+                return {workload[:2]: root / side for workload in gate.WORKLOADS.values()}
 
             def sample(exe, name):
                 return {"median_ns": 120 if exe.name == "head" else 100}

@@ -127,6 +127,13 @@ impl World {
 
 macro_rules! builtin_components {
     ($($component:ty),+ $(,)?) => {
+        // 内建组件和项目标量列都是值存储。若引入可经共享引用改写的字段，须排除该列。
+        pub(super) fn is_value_column(id: std::any::TypeId) -> bool {
+            use std::any::TypeId;
+            id == TypeId::of::<super::f32_column::F32Column>()
+                $(|| id == TypeId::of::<Vec<$component>>())+
+        }
+
         pub fn builtin_registry() -> Registry {
             let mut registry = Registry::new();
             $(

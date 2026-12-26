@@ -338,7 +338,7 @@ pub struct World {
     metas: Vec<EntityMeta>,
     free: Vec<u32>,
     by_id: HashMap<EntityId, EntityKey>,
-    archetypes: Vec<Archetype>,
+    archetypes: hash::Archetypes,
     archetype_index: HashMap<Vec<ComponentId>, u32>,
     factories: HashMap<ComponentId, ComponentFactory>,
     attachments: Option<Box<attachment::Attachments>>,
@@ -401,7 +401,7 @@ impl World {
             metas: Vec::new(),
             free: Vec::new(),
             by_id: HashMap::new(),
-            archetypes: Vec::new(),
+            archetypes: hash::Archetypes::default(),
             archetype_index: HashMap::new(),
             factories: HashMap::new(),
             attachments: None,
@@ -587,7 +587,7 @@ impl World {
         if T::ID == Script::ID {
             self.script_epoch = self.script_epoch.wrapping_add(1);
         }
-        for arch in &mut self.archetypes {
+        for arch in self.archetypes.iter_mut() {
             let Archetype {
                 entities, columns, ..
             } = arch;

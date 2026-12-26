@@ -13,7 +13,7 @@ impl World {
         &self,
         mut visit: impl FnMut(EntityKey, Option<&Parent>, Option<&Transform>),
     ) {
-        for archetype in &self.archetypes {
+        for archetype in self.archetypes.iter() {
             let Some(globals) = archetype.columns.get(&GlobalTransform::ID) else {
                 continue;
             };
@@ -67,7 +67,7 @@ impl World {
     /// 只访问派生的全局变换与局部变换，省掉稳态下的拓扑内存流量。
     #[doc(hidden)]
     pub fn for_each_hierarchy_local(&self, mut visit: impl FnMut(Option<&Transform>)) {
-        for archetype in &self.archetypes {
+        for archetype in self.archetypes.iter() {
             let Some(globals) = archetype
                 .columns
                 .get(&GlobalTransform::ID)

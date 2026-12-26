@@ -133,7 +133,7 @@ impl World {
         &'a self,
         mut f: impl FnMut(EntityKey, &'a A, &'a B),
     ) {
-        for arch in &self.archetypes {
+        for arch in self.archetypes.iter() {
             let (Some(a), Some(b)) = (arch.columns.get(&A::ID), arch.columns.get(&B::ID)) else {
                 continue;
             };
@@ -166,7 +166,7 @@ impl World {
             self.transform_dirty_all = true;
             self.invalidate_transform_cache();
         }
-        for arch in &mut self.archetypes {
+        for arch in self.archetypes.iter_mut() {
             apply2_mut_arch(arch, &mut f);
         }
     }
@@ -185,7 +185,7 @@ impl World {
         }
         let sleeping = &self.physics_sleeping;
         let mut touched = false;
-        for arch in &mut self.archetypes {
+        for arch in self.archetypes.iter_mut() {
             apply2_mut_arch(arch, &mut |key, a, b| {
                 if sleeping.binary_search(&key).is_err() {
                     touched = true;
@@ -228,7 +228,7 @@ impl World {
             self.transform_dirty_all = true;
             self.invalidate_transform_cache();
         }
-        for arch in &mut self.archetypes {
+        for arch in self.archetypes.iter_mut() {
             apply3_mut_arch(arch, &mut f);
         }
     }
@@ -247,7 +247,7 @@ impl World {
         }
         let sleeping = &self.physics_sleeping;
         let mut touched = false;
-        for arch in &mut self.archetypes {
+        for arch in self.archetypes.iter_mut() {
             apply3_mut_arch(arch, &mut |key, a, b, c| {
                 if sleeping.binary_search(&key).is_err() {
                     touched = true;

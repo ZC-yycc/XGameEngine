@@ -102,7 +102,12 @@ impl World {
             let mut parts = Vec::with_capacity(archetypes);
             let mut index = HashMap::new();
             for (archetype, keys) in entities.iter().enumerate() {
-                let part = self.archetypes[archetype].columns.remove(&component);
+                let arch = &mut self.archetypes[archetype];
+                // 首次求哈希可能恰在列借出期间，不能把残缺的字段布局永久记下来。
+                if arch.columns.contains_key(&component) {
+                    arch.hash_layout();
+                }
+                let part = arch.columns.remove(&component);
                 if part.is_some() {
                     for (row, key) in keys.iter().copied().enumerate() {
                         index.insert(key, (archetype, row));

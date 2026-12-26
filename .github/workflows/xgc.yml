@@ -172,7 +172,11 @@ jobs:
 
       - name: Compare Release microbenchmarks
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
-        run: python -B -X utf8 bench/gate.py --base ../.xgc-baseline/xgc
+        run: |
+          # 两端以同一份十万实体探针编译，基线只改独立检出的测试文件。
+          $probe = 'crates/xgc-world/tests/hash_100k.rs'
+          Copy-Item -LiteralPath $probe -Destination "../.xgc-baseline/xgc/$probe" -ErrorAction Stop
+          python -B -X utf8 bench/gate.py --base ../.xgc-baseline/xgc
 
       - name: Keep paired measurements
         if: always() && hashFiles('xgc/bench/results/*.json') != ''
