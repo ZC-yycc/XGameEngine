@@ -13,10 +13,26 @@
 | [snapshot_10k](../crates/xgc-store/tests/snapshot_10k.rs) | 20 ms | 一万实体、三万组件、902,113 字节，逐字节核对并恢复全部实体 |
 | [script_dispatch_10k](../crates/xgc-script/tests/script_dispatch_10k.rs) | 500 µs | 一万实体各挂载一次同一 Lua 批模块，逐帧核对位置、修订号和变换脏键数 |
 | [physics_5k](../crates/xgc-sim/tests/physics_5k.rs) | 4 ms | 5,000 个动态盒逐步验位移和速度，25 次求解、零跳过、零睡眠 |
+| [import_1gb](../crates/xgc-render/tests/import_1gb.rs) | 60 s、四线程 | 64 个 GLB 共 1,074,020,864 B，核对几何和 1 GiB 解码像素，实测四个解码线程 |
 | [render_submit_100k](../crates/xgc-render/tests/render_submit_100k.rs) | 1.5 ms、最多 500 次绘制 | 真机移动相机，十万实例全可见，主场景和色调映射各画一次，核对两机位回读 |
 | [hash_100k](../crates/xgc-world/tests/hash_100k.rs) | 1 ms | 十万实体各有变换和速度，核对初值与修改末行后的旧版哈希 |
 
-本机绝对目标见[设计 §13](../../Docs/引擎框架设计.md)。托管 CI 运行八项 CPU 基准，显卡机另跑渲染提交。两组均用同机配对变化判回归，另对各项 M5 检查候选各进程中位数的中位数，超过表中预算即失败。报告写在 `bench/results/<候选提交>.json`，包含实际提交号、编译器、各轮原始纳秒数与复测结论。工作流保留报告供下载，包括因持续退化而失败的结果。中档显卡场景、其他微基准与发布档仍需另验。
+本机绝对目标见[设计 §13](../../Docs/引擎框架设计.md)。托管 CI 运行九项 CPU 基准，显卡机另跑渲染提交。两组均用同机配对变化判回归，另对各项 M5 检查候选各进程中位数的中位数，超过表中预算即失败。报告写在 `bench/results/<候选提交>.json`，包含实际提交号、编译器、各轮原始纳秒数与复测结论。工作流保留报告供下载，包括因持续退化而失败的结果。十项微基准的结果与中档场景、发布档分开验收。
+
+## 四线程资产导入
+
+2026-12-27 在 Windows、Rust 1.95.0、Release、相同 CPU 亲和掩码 `0xf000` 下交替运行 `06a1eca` 和 `e54329c`。两边共用 [S5 的 GLB 生成器](../crates/xgc-render/tests/support/textured_glb.rs)。每轮只生成一次 64 个独立模型，内嵌 2048×2048 PNG。实际源文件合计 1,074,020,864 B，解码后 1,073,741,824 B。每个进程执行九次，每次新建空 `MeshCache`，计时从 `scene_bounds` 入口到返回，包含路径解析、读盘、网格解析、法线生成、PNG 解码、缓存写入和包围盒合并。文件系统缓存未清空。
+
+| 同机对照 | 改前中位与区间（ms） | 改后中位与区间（ms） | 改后最长一次（ms） | 配对变化 |
+|---|---:|---:|---:|---:|
+| [第一轮五对](evidence/e54329c.json) | 715.71（711.39–952.57） | 387.30（385.69–391.52） | 575.02 | −45.94% |
+| [第二轮五对](evidence/e54329c-repeat.json) | 718.81（711.02–1,039.71） | 387.46（384.57–396.74） | 854.82 | −46.13% |
+
+读盘和解码按首次出现顺序分给最多四个工作线程。每个线程通过零容量通道交付结果，缓存按原调用顺序接收。这样能保留首个错误、帧内固定和淘汰顺序，提前返回也能关闭所有通道。场景取景、绘制前材质合成和根运动库共用这一入口。只有一个待导入模型时直接读取。后台流式预取与 GPU 上传不参与这次并行。
+
+计时外检查每份网格的顶点、索引、UV、法线和所有像素。探针为回读暂时调大缓存预算，确认未淘汰，产品仍用默认预算。用实际 RGBA8 缓冲分配记录线程数，每次要求恰好 64 次，旧版实测一线程，候选必须为四线程。源文件生成、GPU 上传、离线压缩转码和发布包写盘不计入模型导入。第一次准备时两张 PNG 未通过校验，整批废弃，原因未确定。重新生成的 64 份输入通过独立的 PNG 数据块 CRC 和 zlib 解压检查。两轮正式对照各自重新生成，导入后逐像素验算。文中只列完整通过的两轮数据。
+
+按[本机复跑](#本机复跑)操作，在两次 `bench/gate.py` 调用都加 `--import-only` 可只跑本项。需要约 1.1 GB 临时磁盘空间。未带筛选时默认执行九项 CPU 基准。
 
 ## 十万实例渲染提交
 
@@ -137,6 +153,7 @@ $env:CARGO_NET_OFFLINE = 'true'
 $probes = python -B -X utf8 bench/gate.py --list-probes
 if ($LASTEXITCODE) { throw '探针清单读取失败' }
 foreach ($probe in $probes) {
+    [void][System.IO.Directory]::CreateDirectory((Split-Path "../../baseline/xgc/$probe" -Parent))
     Copy-Item -LiteralPath $probe -Destination "../../baseline/xgc/$probe" -ErrorAction Stop
 }
 python -B -X utf8 bench/gate.py --base ../../baseline/xgc
