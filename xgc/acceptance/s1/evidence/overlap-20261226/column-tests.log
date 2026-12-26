@@ -1,0 +1,122 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.59s
+     Running unittests src\lib.rs (target\debug\deps\xgc_store-223fbada34b59a83.exe)
+
+running 8 tests
+test savegame::tests::slot_normalization_and_rejections ... ok
+test world_rows::tests::batch_and_document_reject_the_same_recursive_depth ... ok
+test world_rows::tests::batch_guesses_cannot_substitute_a_different_array ... ok
+test world_rows::tests::batches_preserve_order_across_partial_rounds_and_empty_arrays ... ok
+test world_rows::tests::large_scene_writes_the_first_batch_before_eof ... ok
+test world_rows::tests::native_restore_cost ... ignored, S1 原生项目恢复分段计时，须使用独立 Release 进程
+test world_rows::tests::saved_world_keeps_one_entity_per_line_without_reformatting_literals ... ok
+test world_rows::tests::short_reads_bad_batches_and_io_errors_never_publish_a_prefix ... ok
+
+test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests\binary.rs (target\debug\deps\binary-2daed5f288b820c0.exe)
+
+running 9 tests
+test binary_world_bounds_nested_values_on_read_and_write ... ok
+test binary_world_counts_map_entries_and_enum_payloads_toward_depth_limit ... ok
+test binary_world_distinguishes_the_final_id_from_the_exhausted_cursor ... ok
+test binary_world_rejects_corruption ... ok
+test binary_world_rejects_invalid_nested_lengths_and_duplicate_keys ... ok
+test binary_world_rejects_previous_version ... ok
+test binary_world_roundtrips_and_is_deterministic ... ok
+test binary_world_roundtrips_mixed_containers ... ok
+test binary_world_roundtrips_nested_values ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\binary_rows.rs (target\debug\deps\binary_rows-f5f91fdb61aea06c.exe)
+
+running 4 tests
+test changed_layout_and_signed_zeros_are_not_lost ... ok
+test invalid_inheritance_never_replaces_the_old_world ... ok
+test layouts_wider_than_the_mask_always_round_trip ... ok
+test same_layout_uses_changed_values_and_restarts_each_block ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\native_plugins.rs (target\debug\deps\native_plugins-e86240f68544764e.exe)
+
+running 13 tests
+test an_empty_project_accepts_no_grants ... ok
+test declaration_round_trips_strictly_without_opening_files ... ok
+test grants_parse_only_two_exact_lowercase_sha256_digests ... ok
+test manifest_rejects_noncanonical_digests_and_unsafe_or_duplicate_paths ... ok
+test manifest_v4_defaults_to_shared_builtins_and_rejects_previous_versions ... ok
+test session_without_plugins_rejects_new_declaration_before_writing ... ok
+test windows::different_paths_to_the_same_file_are_rejected ... ok
+test windows::duplicate_plugin_ids_and_component_names_or_ids_are_rejected ... ok
+test windows::grants_match_the_exact_pairs_and_hold_original_files_until_dropped ... ok
+test windows::opening_declared_plugins_is_read_only_and_builds_real_columns_without_loading ... ok
+test windows::rejects_library_symlink_to_outside_project ... ok
+test windows::stale_plugin_bytes_block_scene_ids_apply_and_recovery_before_writes ... ok
+test windows::verifies_actual_digests_bounds_regular_files_and_io_errors ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests\prefab_apply.rs (target\debug\deps\prefab_apply-9f6ecce91721af62.exe)
+
+running 4 tests
+test interrupted_apply_preflights_recovery_and_next_scene_write_restores_exact_originals ... ok
+test scene_replacement_failure_rolls_back_prior_asset_write ... ok
+test structural_apply_checks_latest_scene_coverage_and_preserves_exact_guard_bytes ... ok
+test value_apply_uses_one_guard_and_empty_recovery_creates_no_lock ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests\project_session.rs (target\debug\deps\project_session-14b9ab9a012e8504.exe)
+
+running 8 tests
+test authoring_load_checks_the_latest_scene_registration ... ok
+test distinguishes_scene_paths_from_build_order_and_world_files ... ok
+test manifest_preserves_collision_overrides ... ok
+test manifest_roundtrips_through_disk ... ok
+test opens_a_directory_and_rejects_unregistered_scenes ... ok
+test rejects_out_of_range_layers_at_manifest_boundaries ... ok
+test reservations_from_concurrent_sessions_are_disjoint_and_preserve_project_changes ... ok
+test reserves_last_id_and_rejects_exhaustion_without_advancing ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests\savegame.rs (target\debug\deps\savegame-18ebfee56bee2371.exe)
+
+running 4 tests
+test invalid_slots_and_bad_files_are_rejected_without_side_effects ... ok
+test list_exists_and_delete_only_see_direct_save_files ... ok
+test locked_target_fails_and_leaves_old_save_intact ... ok
+test save_roundtrip_is_deterministic_and_lossless ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\store.rs (target\debug\deps\store-9178c7d8df8a9a47.exe)
+
+running 6 tests
+test journal_roundtrip_and_replay ... ok
+test json_world_distinguishes_the_final_id_from_the_exhausted_cursor ... ok
+test prefab_uses_its_own_envelope_kind ... ok
+test previous_json_envelope_version_is_rejected ... ok
+test unsupported_version_is_rejected ... ok
+test world_data_roundtrip_and_no_rewrite ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests\world_rows.rs (target\debug\deps\world_rows-a8c5765de1cddb64.exe)
+
+running 5 tests
+test errors_after_good_rows_never_commit_a_partial_world ... ok
+test ignoring_a_row_error_cannot_publish_columns_of_different_lengths ... ok
+test large_world_reports_the_first_bad_row_without_publishing_earlier_batches ... ok
+test reordered_columns_and_late_id_inversions_keep_every_row_aligned ... ok
+test row_buffers_preserve_layout_changes_ids_and_environment ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.47s

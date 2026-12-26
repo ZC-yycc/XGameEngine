@@ -1411,15 +1411,16 @@ S3 整体仍开放。完整 CPU 帧、2 ms 姿态隔离诊断、GPU pass 时间�
 
 S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 `egui_gpu_compositor=unmeasured` 与 `native_surface=unmeasured`，根窗口交换链的实际显示时刻仍由独立窗口门槛负责，不在本收据中冒充通过。完整命令、原始日志哈希和机读结果见 [S6 收据](acceptance/s6/README.md)。
 
+M2 的[远岸接力四路回放](acceptance/m2-course/README.md)与 [S1 两档](acceptance/s1/README.md)均已通过本机验收，包含 60 Hz 实窗、专用显存采样和[磁盘首帧](acceptance/s1/README.md#读盘与建列重叠)。
+
 ### 仍开放的割接条件
 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载复验](acceptance/s1/README.md#xgcb-v9-发布包)中 50k 原生和两档发布包均通过，200k 原生五轮均超 300 ms。20 份世界、画面和提交数均匹配。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
-| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
+| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
@@ -1677,3 +1678,13 @@ CLI 的 check、run 60 和 plan 均通过，XGame 和 LanternHarbor 体检均为
 [全量复跑](acceptance/s1/evidence/xgcb-20261226/local-workspace.log)共 239 个测试目标，1,269 项通过、0 失败、41 项默认忽略。格式、全目标 check、两版严格 Clippy、xtask 与 CLI 基础命令通过，调试链接仍有 MSVC 建库提示。XGame、LanternHarbor 均为 0 问题。[两档同包冒烟](acceptance/s1/evidence/xgcb-20261226/smoke.log)首步哈希一致，Showcase 的 151 帧、同机严格门禁、仓库四图门禁输出均与[参考](acceptance/showcase-trace-refresh/README.md)一致。
 
 `5506128` 的 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51939878403)通过。[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51939878404)通过 Clippy 和插件构建，Test 失败，公开注释只给出退出码。本机 Rust 1.98.1 首两次根构建分别在 `windows` 和 `png` / `wgpu-core` 遇到访问冲突或堆损坏，限制编译进程为 `0xff00`、单任务后通过。根工作区串行含 GPU 测试 1,405 项通过、21 项默认忽略，按 hosted 环境复跑也通过。三关发布包、示例检查、无头 30 帧、两份 JSON 导出通过。后续根工作流保留原退出码并在失败时摘录测试名和诊断位置。
+
+### 2026-12-26 S1 原生项目加载与测试环境复核
+
+[读盘与建列重叠](acceptance/s1/README.md#读盘与建列重叠)记录改前、分批读取和共用列构造的独立进程实测。原生 JSON 和 XGCB v9 格式不变。最终组两档各两种入口，20 次均在 300 ms 内完成首帧。原生项目的场景读取移入宿主准备，跨版本比较须看读盘到就绪或首帧总耗时。
+
+[工作区回归](acceptance/s1/evidence/overlap-20261226/local-workspace.log)覆盖 239 个目标，1,274 项通过、0 失败、41 项默认忽略。格式、全部目标检查、严格 Clippy、xtask、CLI 的 check / run 60 / plan 通过。Rust 1.95.0 同样通过格式与严格 Clippy。MSVC 调试链接设置沿用上轮，仍有建库提示，xtask 仍有 22 个文件超过 600 行软上限。XGame 和 LanternHarbor 体检均为 0 问题。[两档发布包冒烟](acceptance/s1/evidence/overlap-20261226/smoke.log)、Showcase 的 151 个检查点和两组截图门禁均复现上轮输出。LanternHarbor [原生](acceptance/s1/evidence/overlap-20261226/harbor-native.log)与[整包](acceptance/s1/evidence/overlap-20261226/harbor-package.log)重跑 895 步，八份文件与[前次摘要](acceptance/s1/evidence/xgcb-20261226/harbor.json)逐一匹配。
+
+`f98c96c` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51942907943)暴露了测试程序路径深度变化，修复见[决策记录](../Docs/决策记录.md)。Rust 1.101.0 按 hosted 条件和本机 1.98.1 含 GPU 串行复跑均为 1,407 项通过、21 项默认忽略。三关发布包和示例冒烟通过。`6bc55b2` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51945265349)已通过 Test、发布包和 CLI 验收。
+
+`f98c96c` 的 [XGC CPU 测试](https://github.com/ZC-yycc/XGameEngine/actions/runs/51942907973)只有退出码。本机在隔离目录复跑该提交出现 LNK1169，后续两次链接分别在 `s4_floor` 和 `collision_hook` 崩溃，结束本次链接的错误报告进程和快照后，XGCB 与插件专项 35 项通过。新增检查注释后，`6bc55b2` 的 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51945265384)定位到 MCP 预览夹具创建目录失败。固定同一个时钟读数[复现目录重名](acceptance/s1/evidence/overlap-20261226/mcp-red.log)，对已经存在的目录改用新序号重试。并发用例在 [1.98.1](acceptance/s1/evidence/overlap-20261226/mcp-green.log) 与 [1.95.0](acceptance/s1/evidence/overlap-20261226/pin-mcp.log) 下各 8 项通过。远端测试保留并发执行。

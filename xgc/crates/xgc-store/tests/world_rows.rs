@@ -201,3 +201,56 @@ fn large_world_reports_the_first_bad_row_without_publishing_earlier_batches() {
     assert!(error.contains("第 4097 个实体"), "{error}");
     assert_eq!(original.world_data(), before);
 }
+
+#[test]
+fn reordered_columns_and_late_id_inversions_keep_every_row_aligned() {
+    let mut source = World::new();
+    for i in 0..8 {
+        source.spawn((
+            Name {
+                value: format!("实体 {i}"),
+            },
+            Transform {
+                position: [i as f32, 0., 0.],
+                ..Default::default()
+            },
+            Material {
+                metallic: i as f32 * 0.1,
+                ..Default::default()
+            },
+        ));
+    }
+    let mut data = source.world_data();
+    let mut expected = World::new();
+    expected.restore_world_data(&data).unwrap();
+    data.entities[0].components.reverse();
+    data.entities[1].components.rotate_left(1);
+    data.entities.swap(4, 6);
+    data.entities[6].components.rotate_right(1);
+    let mut world = World::new();
+    for binary in [false, true] {
+        let load = |world: &mut World, data: &WorldData| {
+            if binary {
+                restore_world_binary(world, &encode_world(data).unwrap())
+            } else {
+                restore_world_json(world, &document(data))
+            }
+        };
+        load(&mut world, &data).unwrap();
+        assert_eq!(world.world_data(), expected.world_data());
+        let mut invalid = data.clone();
+        // 第一次逆序之后再碰到前缀里的 ID，不能只从发生逆序的地方开始查重。
+        invalid.entities[7].id = invalid.entities[1].id;
+        assert!(load(&mut world, &invalid)
+            .unwrap_err()
+            .contains("ID 已被占用"));
+        assert_eq!(world.world_data(), expected.world_data());
+        let mut duplicate = data.clone();
+        duplicate.entities[4].components[1].component =
+            duplicate.entities[4].components[0].component;
+        assert!(load(&mut world, &duplicate)
+            .unwrap_err()
+            .contains("组件重复"));
+        assert_eq!(world.world_data(), expected.world_data());
+    }
+}

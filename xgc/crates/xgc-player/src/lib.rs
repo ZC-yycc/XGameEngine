@@ -33,8 +33,8 @@ pub fn load_world_dir(path: &Path) -> Result<WorldData, String> {
 /// 原生项目和游戏包都可以按清单登记名或唯一文件名主干选场景。
 pub fn load_world_dir_scene(path: &Path, scene: Option<&str>) -> Result<WorldData, String> {
     match load_scene(path, scene)?.source {
-        SceneSource::Project(_, text) => {
-            xgc_store::decode_world_json(text.as_bytes()).map_err(|err| err.to_string())
+        SceneSource::Project(project, file) => {
+            project.load_scene(&file).map_err(|err| err.to_string())
         }
         SceneSource::Cooked(session) => session.entry_data(),
     }
@@ -57,8 +57,8 @@ impl LoadedScene {
         trust: NativePluginTrust<'_>,
         uses_input: bool,
     ) -> Result<PlayingScene, String> {
-        let (session, text) = match &self.source {
-            SceneSource::Project(session, text) => (session, text),
+        let (session, file) = match &self.source {
+            SceneSource::Project(session, file) => (session, file),
             SceneSource::Cooked(session) => {
                 let world = session.restore_world()?;
                 let (runner, meshes, input) =
@@ -76,8 +76,7 @@ impl LoadedScene {
         } else {
             session.project_components().create_world()
         };
-        xgc_store::restore_world_json(&mut world, text)
-            .map_err(|err| format!("恢复世界失败：{err}"))?;
+        session.restore_scene(file, &mut world)?;
         // 有原生代码时，即使无头不采样输入也要先拒绝坏映射，不能先执行 DLL 初始化。
         let input = if uses_input || !manifest.native_plugins.is_empty() {
             project_input_map(session)?
@@ -137,12 +136,10 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
     {
         let project = ProjectSession::open(path).map_err(|err| format!("读取项目失败：{err}"))?;
         let (file, identity) = project.manifest().scene_catalog.select(scene)?;
-        let text = project
-            .read_scene_text(&file.world)
-            .map_err(|err| format!("读取场景 {} 失败：{err}", file.world))?;
+        let world = file.world.clone();
         return Ok(LoadedScene {
             scene: identity.to_owned(),
-            source: SceneSource::Project(Box::new(project), text),
+            source: SceneSource::Project(Box::new(project), world),
         });
     }
     let (session, scene) = CookedSession::open(path, scene).map_err(|err| match err {

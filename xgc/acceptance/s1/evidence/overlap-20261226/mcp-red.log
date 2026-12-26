@@ -1,0 +1,39 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 03s
+     Running tests\mcp_sim_run.rs (target\debug\deps\mcp_sim_run-9358b2b987565eb6.exe)
+
+running 1 test
+test concurrent_previews_with_the_same_clock_tick_keep_separate_directories ... FAILED
+
+failures:
+
+---- concurrent_previews_with_the_same_clock_tick_keep_separate_directories stdout ----
+
+thread 'concurrent_previews_with_the_same_clock_tick_keep_separate_directories' (12700) panicked at crates\xgc-cli\tests\mcp_sim_run.rs:28:30:
+called `Result::unwrap()` on an `Err` value: Os { code: 183, kind: AlreadyExists, message: "当文件已存在时，无法创建该文件。" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    concurrent_previews_with_the_same_clock_tick_keep_separate_directories
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p xgc-cli --test mcp_sim_run`
+::error::test concurrent_previews_with_the_same_clock_tick_keep_separate_directories ... FAILED
+::error::thread 'concurrent_previews_with_the_same_clock_tick_keep_separate_directories' (12700) panicked at crates\xgc-cli\tests\mcp_sim_run.rs:28:30:
+::error::error: test failed, to rerun pass `-p xgc-cli --test mcp_sim_run`

@@ -61,6 +61,17 @@ fn opens_a_directory_and_rejects_unregistered_scenes() {
     assert_eq!(session.root(), dir.as_path());
     assert_eq!(session.load_entry().unwrap().entities.len(), 1);
 
+    let mut active = World::new();
+    session
+        .restore_scene("scenes/main.json", &mut active)
+        .unwrap();
+    assert_eq!(active.world_data(), world.world_data());
+    let error = session
+        .restore_scene("scenes/other.json", &mut active)
+        .unwrap_err();
+    assert!(error.contains("没有登记"), "{error}");
+    assert_eq!(active.world_data(), world.world_data());
+
     let err = session.load_scene("scenes/other.json").unwrap_err();
     assert!(err.to_string().contains("没有登记"), "{err}");
     let err = session.scene_path("../escape.json").unwrap_err();

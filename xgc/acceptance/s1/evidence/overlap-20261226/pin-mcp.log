@@ -1,0 +1,28 @@
+Compiling serde_json v1.0.154
+   Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+   Compiling xgc-reflect v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-reflect)
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 07s
+     Running tests\mcp_sim_run.rs (E:\GitHubClone\XGameEngine\tmp\xgc-ci-1.95.0\target\debug\deps\mcp_sim_run-3f427d0ab4b1a557.exe)
+
+running 8 tests
+test concurrent_previews_with_the_same_clock_tick_keep_separate_directories ... ok
+test native_plugins::native_preview_checks_input_and_all_plugin_files_before_first_load ... ok
+test sim_preview_runs_in_real_mcp_stdio_without_leaking_script_output ... ok
+test replay_reports_the_first_actual_script_divergence_in_mcp ... ok
+test project_scenes::paired_scene_preview_matches_native_trace_and_replays_from_its_own_origin ... ok
+test native_plugins::native_preview_needs_the_pinned_canonical_manifest_and_a_registered_edit_scene ... ok
+test native_plugins::malformed_native_preview_flags_exit_two_without_protocol_output ... ok
+test native_plugins::native_preview_requires_the_exact_startup_grant_set ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s

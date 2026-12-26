@@ -1,0 +1,20 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.86s
+     Running tests\mcp_sim_run.rs (target\debug\deps\mcp_sim_run-9358b2b987565eb6.exe)
+
+running 8 tests
+test concurrent_previews_with_the_same_clock_tick_keep_separate_directories ... ok
+test replay_reports_the_first_actual_script_divergence_in_mcp ... ok
+test native_plugins::native_preview_checks_input_and_all_plugin_files_before_first_load ... ok
+test sim_preview_runs_in_real_mcp_stdio_without_leaking_script_output ... ok
+test project_scenes::paired_scene_preview_matches_native_trace_and_replays_from_its_own_origin ... ok
+test native_plugins::native_preview_needs_the_pinned_canonical_manifest_and_a_registered_edit_scene ... ok
+test native_plugins::malformed_native_preview_flags_exit_two_without_protocol_output ... ok
+test native_plugins::native_preview_requires_the_exact_startup_grant_set ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s

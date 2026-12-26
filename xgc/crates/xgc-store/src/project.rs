@@ -513,9 +513,17 @@ impl ProjectSession {
         Ok((path, data, bytes))
     }
 
-    /// 播放器把原文交给世界逐行消费，路径仍由项目会话审核。
-    pub fn read_scene_text(&self, scene: &str) -> Result<String> {
-        Ok(std::fs::read_to_string(self.canonical_scene_path(scene)?)?)
+    /// 先审查登记路径。读取、解码和建列共用同一个文件句柄。
+    pub fn restore_scene(
+        &self,
+        scene: &str,
+        world: &mut xgc_world::World,
+    ) -> std::result::Result<(), String> {
+        let path = self
+            .canonical_scene_path(scene)
+            .map_err(|err| format!("读取场景 {scene} 失败：{err}"))?;
+        let file = File::open(path).map_err(|err| format!("读取场景 {scene} 失败：{err}"))?;
+        crate::world_rows::restore_file(world, file).map_err(|err| format!("恢复世界失败：{err}"))
     }
 
     pub fn load_scene(&self, scene: &str) -> Result<WorldData> {

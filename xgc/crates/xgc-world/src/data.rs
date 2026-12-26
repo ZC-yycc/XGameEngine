@@ -239,9 +239,12 @@ impl World {
     ) -> Result<(), String> {
         // 暂存整列而非逐实体快照。旧世界在最后一行及挂载标记都通过前仍可供卸载回调读取。
         let mut layouts = self.archetype_index.clone();
+        // 在提交之前只需按组件号找到正在写的列。连续同布局实体共用已排好的位置，
+        // 不必为每个字段组再查一次原型和列的哈希表。
         let mut staged: Vec<_> = self.archetypes.iter().map(|_| None).collect();
+        let mut previous = None;
         let mut rows = Vec::with_capacity(capacity);
-        let mut ids = HashSet::with_capacity(capacity);
+        let mut ids = None;
         let mut components = Vec::new();
         let mut mounts = Vec::new();
         let mut failed = false;
@@ -252,42 +255,70 @@ impl World {
             }
             failed = true;
             entity.id.validate().map_err(|error| error.to_string())?;
-            if !ids.insert(entity.id) {
+            // 保存器按 ID 递增写入。首次遇到乱序才回填前缀，仍在重复行当场报错。
+            if ids.is_none() && rows.last().is_some_and(|(id, _, _)| *id >= entity.id) {
+                let mut seen = HashSet::with_capacity(capacity.max(rows.len()));
+                seen.extend(rows.iter().map(|&(id, _, _)| id));
+                ids = Some(seen);
+            }
+            if ids.as_mut().is_some_and(|seen| !seen.insert(entity.id)) {
                 return Err(format!("实体 ID 已被占用：{}", entity.id));
             }
-            components.clear();
-            components.extend(entity.components.iter().map(|c| c.component));
-            components.sort_unstable_by_key(|id| id.0);
-            if let Some(pair) = components.windows(2).find(|pair| pair[0] == pair[1]) {
-                return Err(format!("组件重复：{}", pair[0]));
-            }
-            let index = if let Some(&index) = layouts.get(&components) {
+            let index = if let Some(index) = previous.filter(|_| {
+                entity
+                    .components
+                    .iter()
+                    .map(|c| c.component)
+                    .eq(components.iter().copied())
+            }) {
                 index
             } else {
-                let index = staged.len() as u32;
-                staged.push(None);
-                layouts.insert(components.clone(), index);
+                components.clear();
+                components.extend(entity.components.iter().map(|c| c.component));
+                components.sort_unstable_by_key(|id| id.0);
+                if let Some(pair) = components.windows(2).find(|pair| pair[0] == pair[1]) {
+                    return Err(format!("组件重复：{}", pair[0]));
+                }
+                let index = if let Some(&index) = layouts.get(&components) {
+                    index
+                } else {
+                    let index = staged.len() as u32;
+                    staged.push(None);
+                    layouts.insert(components.clone(), index);
+                    index
+                };
+                previous = Some(index);
                 index
             };
-            let arch =
-                staged[index as usize].get_or_insert_with(|| Archetype::new(components.clone()));
-            for component in &entity.components {
+            let columns =
+                staged[index as usize].get_or_insert_with(|| Vec::with_capacity(components.len()));
+            let first = columns.is_empty();
+            for (pos, component) in entity.components.iter().enumerate() {
                 component.validate_unique_fields()?;
-                let column = match arch.columns.entry(component.component) {
-                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(self.factory(component.component)?.empty_column())
-                    }
+                let id = component.component;
+                // 首行按文件顺序建列以保留首错，之后允许同一组组件任意排列。
+                if first {
+                    columns.push((id, self.factory(id)?.empty_column()));
+                }
+                let slot = if columns[pos].0 == id {
+                    pos
+                } else {
+                    components
+                        .binary_search_by_key(&id.0, |c| c.0)
+                        .expect("原型包含当前组件")
                 };
-                column.push_fields(&component.fields)?;
+                columns[slot].1.push_fields(&component.fields)?;
+            }
+            if first {
+                columns.sort_unstable_by_key(|(id, _)| id.0);
             }
             if self.attachments.is_some() {
-                // 挂载顺序与原先快照相同，同一实体内按组件 ID 升序发号。
+                // 仍按组件 ID 升序发号，与源文件中的排列无关。
                 mounts.extend(
-                    components
+                    columns
                         .iter()
-                        .filter(|id| arch.columns[id].f32_schema().is_some())
-                        .map(|&id| (entity.id, id)),
+                        .filter(|(_, col)| col.f32_schema().is_some())
+                        .map(|(id, _)| (entity.id, *id)),
                 );
             }
             rows.push((entity.id, entity.revision, index));
@@ -323,8 +354,13 @@ impl World {
         self.next_id = data.next_id;
         self.environment = data.environment;
         self.archetype_index = layouts;
-        for (index, arch) in staged.into_iter().enumerate() {
-            if let Some(arch) = arch {
+        for (index, columns) in staged.into_iter().enumerate() {
+            if let Some(columns) = columns {
+                let arch = Archetype {
+                    entities: Vec::new(),
+                    columns: columns.into_iter().collect(),
+                    hash_layout: Default::default(),
+                };
                 if index == self.archetypes.len() {
                     self.archetypes.push(arch);
                 } else {

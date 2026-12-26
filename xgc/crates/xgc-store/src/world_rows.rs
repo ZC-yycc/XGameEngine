@@ -12,8 +12,45 @@ use xgc_world::{EntityData, World, WorldData};
 
 use crate::{checked_payload, Envelope};
 
-/// 字段顺序不受限制，包括实体数组出现在版本和环境之前。完整文件校验失败不提交任何列。
+/// 包络、所有实体和尾部校验通过之后才提交。任意字段顺序和缩进都合法。
 pub fn restore_world_json(world: &mut World, text: &str) -> Result<(), String> {
+    restore(world, batch::Input::Memory(text.as_bytes()), text.len())
+}
+
+pub(super) fn restore_file(world: &mut World, mut file: std::fs::File) -> Result<(), String> {
+    let size = file.metadata().map_err(|err| err.to_string())?.len() as usize;
+    let bytes = Vec::with_capacity(size.min(256 * 1024 * 1024) + 1);
+    restore(world, batch::Input::Stream(&mut file, bytes), size)
+}
+
+fn restore(world: &mut World, mut input: batch::Input<'_>, size: usize) -> Result<(), String> {
+    if size >= 2 * 1024 * 1024 {
+        let count =
+            std::thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(2).min(12));
+        if count > 0 {
+            let mut retry = false;
+            let result = world.restore_world_from(
+                0,
+                |push| {
+                    let Some(decoded) =
+                        batch::restore(&mut input, count, push).map_err(|err| err.to_string())?
+                    else {
+                        retry = true;
+                        return Err("需要按原文逐行解析".into());
+                    };
+                    decoded.check("world").map_err(|err| err.to_string())?;
+                    Ok(decoded.payload)
+                },
+                |_| {},
+            );
+            // I/O、版本或挂载错误都不能重试。只有无法确认分批结果时才按文件顺序诊断。
+            if !retry {
+                return result;
+            }
+        }
+    }
+    let bytes = input.prefix(usize::MAX).map_err(|err| err.to_string())?;
+    let text = std::str::from_utf8(bytes).map_err(|err| err.to_string())?;
     world.restore_world_from(0, |push| read_rows(text, push), |_| {})
 }
 
@@ -21,18 +58,7 @@ fn read_rows(
     text: &str,
     push: &mut dyn FnMut(&EntityData) -> Result<(), String>,
 ) -> Result<WorldData<()>, String> {
-    // 每批解码与写列并行，给读取和写入各留一个逻辑处理器。
-    let workers = if text.len() >= 2 * 1024 * 1024 {
-        std::thread::available_parallelism().map_or(0, |n| n.get().saturating_sub(2).min(4))
-    } else {
-        0
-    };
-    let decoded = if workers == 0 {
-        read_envelope(text, Rows::Direct(push))
-    } else {
-        batch::restore(text, workers, push)
-    };
-    // 必须等解码与建列的结果都返回，再用同一个入口判断包络及错误优先级。
+    let decoded = read_envelope(text, Rows::Direct(push));
     checked_payload(text.as_bytes(), "world", decoded).map_err(|err| err.to_string())
 }
 
@@ -56,7 +82,7 @@ fn read_envelope<'de>(text: &'de str, rows: Rows<'_, 'de>) -> Decoded {
 
 enum Rows<'a, 'de> {
     Direct(&'a mut dyn FnMut(&EntityData) -> Result<(), String>),
-    Batches(&'a [batch::Jobs<'de>]),
+    Marker(&'de str),
 }
 
 fn empty_row() -> EntityData {
@@ -76,6 +102,15 @@ impl<'de> Deserialize<'de> for Rows<'_, 'de> {
     }
 
     fn deserialize_in_place<D: Deserializer<'de>>(de: D, place: &mut Self) -> Result<(), D::Error> {
+        if let Self::Marker(expected) = place {
+            // 只认反序列化器从指定位置原样借出的字符串。即使未知字段里嵌着同名数组，
+            // 或预先写了相同内容的字符串，也不能冒充世界的实体字段。
+            let actual = <&str>::deserialize(de)?;
+            if !std::ptr::eq(actual, *expected) {
+                return Err(D::Error::custom("实体数组位置不符"));
+            }
+            return Ok(());
+        }
         de.deserialize_seq(place)
     }
 }
@@ -90,7 +125,7 @@ impl<'de> Visitor<'de> for &mut Rows<'_, 'de> {
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
         let push = match self {
             Rows::Direct(push) => push,
-            Rows::Batches(jobs) => return batch::split(seq, jobs),
+            Rows::Marker(_) => return Err(A::Error::custom("实体数组位置不符")),
         };
         let mut row = empty_row();
         let mut index = 0;
@@ -239,7 +274,7 @@ mod tests {
         let mut world = World::new();
         for i in 0..513 {
             world.spawn((xgc_world::Name {
-                value: format!("行 {i}：[]}}, {{ \\\"\n"),
+                value: format!("行 {i}{}：[]}}, {{ \\\"\n", "界".repeat(400)),
             },));
         }
         let mut data = world.world_data();
@@ -248,12 +283,19 @@ mod tests {
             data.entities.truncate(len);
             let text = String::from_utf8(crate::encode("world", &data).unwrap()).unwrap();
             let mut rows = Vec::new();
-            let read = batch::restore(&text, 4, &mut |row| {
+            let read = batch::restore(&mut batch::Input::Memory(text.as_bytes()), 4, &mut |row| {
                 rows.push(row.clone());
                 Ok(())
             })
             .unwrap();
-            assert_eq!(read.payload.with_entities(rows), data);
+            if len == 0 {
+                assert!(read.is_none());
+                let mut restored = World::new();
+                restore_world_json(&mut restored, &text).unwrap();
+                assert!(restored.is_empty());
+            } else {
+                assert_eq!(read.unwrap().payload.with_entities(rows), data);
+            }
         }
     }
 
@@ -278,8 +320,11 @@ mod tests {
             data.entities[0].components[0].fields[0].1 = value.clone();
             let text = String::from_utf8(crate::encode("world", &data).unwrap()).unwrap();
             let expected = crate::decode_world_json(text.as_bytes()).is_ok();
-            let result = batch::restore(&text, 2, &mut |_| Ok(()));
-            assert_eq!(result.is_ok(), expected, "嵌套层数 {depth}");
+            let result = batch::restore(&mut batch::Input::Memory(text.as_bytes()), 2, &mut |_| {
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(result.is_some(), expected, "嵌套层数 {depth}");
             if expected {
                 accepted += 1;
             } else {
@@ -317,5 +362,162 @@ mod tests {
         let decoded = crate::decode_world_json(&bytes).unwrap();
         assert_eq!(data, decoded);
         assert_eq!(bytes, crate::encode("world", &decoded).unwrap());
+    }
+
+    #[test]
+    fn large_scene_writes_the_first_batch_before_eof() {
+        use std::io::Read;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Meter<'a>(&'a [u8], &'a AtomicUsize);
+        impl Read for Meter<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                let size = self.0.read(buf)?;
+                self.1.fetch_add(size, Ordering::Relaxed);
+                Ok(size)
+            }
+        }
+        let mut world = World::new();
+        for n in 0..8192 {
+            world.spawn((xgc_world::Name {
+                value: format!("{n}{}", "界".repeat(100)),
+            },));
+        }
+        let data = world.world_data();
+        let bytes = crate::encode("world", &data).unwrap();
+        let consumed = AtomicUsize::new(0);
+        let mut reader = Meter(&bytes, &consumed);
+        let mut first = None;
+        let mut rows = Vec::new();
+        let mut input = batch::Input::Stream(&mut reader, Vec::new());
+        let header = batch::restore(&mut input, 2, &mut |row| {
+            first.get_or_insert_with(|| consumed.load(Ordering::Relaxed));
+            rows.push(row.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(header.unwrap().payload.with_entities(rows), data);
+        assert_eq!(consumed.load(Ordering::Relaxed), bytes.len());
+        assert!(
+            first.unwrap() < bytes.len(),
+            "写入首批前已读 {} / {} 字节",
+            first.unwrap(),
+            bytes.len()
+        );
+    }
+
+    #[test]
+    fn batch_guesses_cannot_substitute_a_different_array() {
+        let mut world = World::new();
+        world.spawn((xgc_world::Name {
+            value: "原文".into(),
+        },));
+        let data = world.world_data();
+        let text = String::from_utf8(crate::encode("world", &data).unwrap()).unwrap();
+        let field = "\n    \"entities\": [";
+        let wrong = text
+            .replace(field, &format!("\n    \"other\": {{{field}"))
+            .replace("\n    ]", "\n    ]},\n    \"entities\": \"x\"");
+        // 同名字段内确实有合法实体，真正的 entities 恰好写了同形的字符串。
+        for bad in [
+            &wrong,
+            &text.replace("\n    ]", ",\n    ]"),
+            &text.replace("\n    ]", "\n    ],\"entities\":[]"),
+            &format!("{text}[]"),
+        ] {
+            assert!(crate::decode_world_json(bad.as_bytes()).is_err());
+            let mut input = batch::Input::Memory(bad.as_bytes());
+            assert!(batch::restore(&mut input, 2, &mut |_| Ok(()))
+                .unwrap()
+                .is_none());
+        }
+        let alternate = wrong.replace("\"entities\": \"x\"", "\"entities\": []");
+        let mut input = batch::Input::Memory(alternate.as_bytes());
+        assert!(batch::restore(&mut input, 2, &mut |_| Ok(()))
+            .unwrap()
+            .is_none());
+        restore_world_json(&mut world, &alternate).unwrap();
+        assert!(world.is_empty());
+    }
+
+    #[test]
+    fn short_reads_bad_batches_and_io_errors_never_publish_a_prefix() {
+        use std::io::Read;
+        struct Short<'a> {
+            remaining: &'a [u8],
+            fail: bool,
+        }
+        impl Read for Short<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.fail && self.remaining.is_empty() {
+                    self.fail = false;
+                    return Err(io::Error::other("文件流中断"));
+                }
+                let n = buf.len().min(8191);
+                self.remaining.read(&mut buf[..n])
+            }
+        }
+        let mut world = World::new();
+        let key = world.spawn((xgc_world::Name::default(),));
+        let before = world.world_data();
+        let mut data = before.clone();
+        data.entities.clear();
+        let mut row = before.entities[0].clone();
+        row.components[0].fields[0].1 = xgc_world::Value::String("分块".repeat(2048));
+        for i in 0..185 {
+            row.id = EntityId::from_raw(i);
+            data.entities.push(row.clone());
+        }
+        data.next_id = 185;
+        let text = String::from_utf8(crate::encode("world", &data).unwrap()).unwrap();
+        let size = text.len();
+        assert!(size > 2 * 1024 * 1024);
+        for (bytes, io, reason) in [
+            (text.as_bytes(), true, "文件流中断"),
+            (
+                text.replace(r#""id":"144""#, r#""id":"0""#).as_bytes(),
+                false,
+                "第 145 个实体",
+            ),
+            (
+                text.replace(r#""id":"182""#, r#""id":182"#).as_bytes(),
+                false,
+                "第 183 个实体",
+            ),
+            (
+                text.replace("\"entities\": [", "\"entities\": [\n")
+                    .replace("\n    ]", ",\n    ]")
+                    .as_bytes(),
+                false,
+                "JSON 错误",
+            ),
+        ] {
+            let mut reader = Short {
+                remaining: bytes,
+                fail: io,
+            };
+            let error = restore(
+                &mut world,
+                batch::Input::Stream(&mut reader, Vec::new()),
+                size,
+            )
+            .unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            assert_eq!(world.world_data(), before);
+            assert_eq!(world.entity(key), Some(before.entities[0].id));
+        }
+
+        // 末批遇到不同缩进，已写入暂存列的前几批不能再追加到逐项读取的完整世界。
+        let unaligned = text.replace("\n    ]", "\r\n  ]");
+        let mut reader = Short {
+            remaining: unaligned.as_bytes(),
+            fail: false,
+        };
+        restore(
+            &mut world,
+            batch::Input::Stream(&mut reader, Vec::new()),
+            size,
+        )
+        .unwrap();
+        assert_eq!(world.world_data(), data);
     }
 }

@@ -20,7 +20,7 @@
 - [x] [S1 静态城 50k 与 200k 的 CPU、离屏 GPU 和进程专用显存采样预算](xgc/acceptance/s1/README.md)。
 - [x] [S1 两档 60 Hz 真实窗口呈现](xgc/acceptance/s1/README.md#2026-12-26-真实窗口呈现)。
 - [x] [S1 50k 原生项目与发布包读盘到首帧五轮均达标](xgc/acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)。
-- [ ] S1 200k 原生项目与发布包读盘到首帧达到 300 ms 预算。
+- [x] [S1 200k 原生项目与发布包读盘到首帧五轮均在 300 ms 内](xgc/acceptance/s1/README.md#读盘与建列重叠)。
 - [x] [M3 变体结构覆盖、嵌套实例与四入口回归](xgc/acceptance/m3-apply/README.md)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 

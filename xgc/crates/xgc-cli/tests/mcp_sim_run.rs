@@ -19,13 +19,22 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("xgc-mcp-sim-{}-{nonce}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
+        Self::at(SystemTime::now())
+    }
+
+    fn at(now: SystemTime) -> Self {
+        let nonce = now.duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        // Windows 上多个测试能读到同一时钟值。只清理自己创建成功的目录。
+        let root = std::env::temp_dir();
+        for n in 0_u64.. {
+            let dir = root.join(format!("xgc-mcp-sim-{}-{nonce}-{n}", std::process::id()));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => panic!("创建 {} 失败，{err}", dir.display()),
+            }
+        }
+        unreachable!()
     }
 }
 
@@ -33,6 +42,22 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn concurrent_previews_with_the_same_clock_tick_keep_separate_directories() {
+    let now = SystemTime::now();
+    let first = Scratch::at(now);
+    fs::write(first.0.join("marker"), "第一份").unwrap();
+    {
+        let other = Scratch::at(now);
+        assert_ne!(first.0, other.0);
+        assert!(!other.0.join("marker").exists());
+    }
+    assert_eq!(
+        fs::read_to_string(first.0.join("marker")).unwrap(),
+        "第一份"
+    );
 }
 
 fn project(root: &Path, first_script: &str) {

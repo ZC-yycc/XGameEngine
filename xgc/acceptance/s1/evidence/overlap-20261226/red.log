@@ -1,0 +1,29 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.05s
+     Running unittests src\lib.rs (target\debug\deps\xgc_store-87d8df61d5460125.exe)
+
+running 1 test
+test world_rows::tests::large_scene_writes_the_first_batch_before_eof ... FAILED
+
+failures:
+
+---- world_rows::tests::large_scene_writes_the_first_batch_before_eof stdout ----
+
+thread 'world_rows::tests::large_scene_writes_the_first_batch_before_eof' (13844) panicked at crates\xgc-store\src\world_rows.rs:352:9:
+写入首批前已读 3470211 / 3470211 字节
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    world_rows::tests::large_scene_writes_the_first_batch_before_eof
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.25s
+
+error: test failed, to rerun pass `-p xgc-store --lib`
+error: 1 target failed:
+    `-p xgc-store --lib`
