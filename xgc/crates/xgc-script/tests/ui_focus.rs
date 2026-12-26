@@ -10,18 +10,9 @@
 
 use xgc_world::{Name, Script, Transform, UiElement, UiInteraction, World};
 
-fn temp_dir(label: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_focus_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 fn write_script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
     let path = dir.join("focus.lua");
@@ -58,8 +49,9 @@ fn spawn_ui(
 /// 一个「按钮 a 带脚本」+「按钮 b（初始有焦点）」+「文本 c」+「隐藏按钮 d」+「禁用按钮 e」
 /// +「没挂 ui.interaction 的按钮 f」的世界。
 fn run(body: &str) -> (World, Vec<xgc_base::EntityKey>, Option<String>) {
-    let dir = temp_dir("world");
-    write_script(&dir, body);
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    write_script(dir, body);
     let mut world = World::new();
     let a = spawn_ui(&mut world, "a", "button", true, true, false);
     let b = spawn_ui(&mut world, "b", "button", true, true, true);
@@ -86,7 +78,7 @@ fn run(body: &str) -> (World, Vec<xgc_base::EntityKey>, Option<String>) {
             paths: vec!["focus.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(dir);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     (world, vec![a, b, c, d, e, f], error)
@@ -132,9 +124,10 @@ fn ui_set_focus_ignores_non_buttons_hidden_and_disabled_elements() {
 
 #[test]
 fn ui_set_focus_survives_into_the_next_frame_view() {
-    let dir = temp_dir("next_frame");
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
     write_script(
-        &dir,
+        dir,
         r#"
         local a = entity_id(ctx, "a")
         if time(ctx) < 0.02 then
@@ -156,7 +149,7 @@ fn ui_set_focus_survives_into_the_next_frame_view() {
             paths: vec!["focus.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(dir);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none(), "第一帧不该报错");
     runtime.run_frame(&mut world, 1.0 / 60.0);

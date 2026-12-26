@@ -15,18 +15,9 @@ use xgc_world::{
     GlobalTransform, Name, Script, Transform, UiElement, UiInteraction, UiLayout, World,
 };
 
-fn temp_dir(label: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_spawn_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 fn write_script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
     let path = dir.join("spawn.lua");
@@ -36,8 +27,9 @@ fn write_script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
 
 /// 只有一台驱动脚本的世界（没有预置 UI），跑 `frames` 帧。
 fn run(body: &str, frames: usize) -> (World, Option<String>) {
-    let dir = temp_dir("world");
-    write_script(&dir, body);
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
+    write_script(dir, body);
     let mut world = World::new();
     world.spawn((
         Transform::default(),
@@ -48,7 +40,7 @@ fn run(body: &str, frames: usize) -> (World, Option<String>) {
             paths: vec!["spawn.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(dir);
     for _ in 0..frames {
         runtime.run_frame(&mut world, 1.0 / 60.0);
     }
@@ -230,4 +222,19 @@ fn spawned_entities_enter_the_next_frame_snapshot() {
     );
     assert!(error.is_none(), "脚本报错：{error:?}");
     assert_eq!(world.len(), 2, "驱动 + 一个面板");
+}
+
+#[test]
+fn same_tick_ui_worlds_read_only_their_own_spawn_script() {
+    let now = std::time::SystemTime::now();
+    let first = Scratch::at(now);
+    let first_path = write_script(&first.0, "ui_spawn_button(ctx, 'First', 1, 2, 3, 4)");
+    let second = Scratch::at(now);
+    write_script(&second.0, "ui_spawn_label(ctx, 'Second', 1, 2, 3)");
+    assert!(
+        std::fs::read_to_string(&first_path)
+            .unwrap()
+            .contains("First"),
+        "spawn.lua 被另一份世界改写"
+    );
 }

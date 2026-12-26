@@ -10,18 +10,9 @@
 
 use xgc_world::{Name, Script, Transform, UiElement, World};
 
-fn temp_dir(label: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_image_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 /// 一个「图片元素 bar」+「没有 ui.element 的 plain」+「驱动脚本」的世界。
 fn run(
@@ -32,7 +23,8 @@ fn run(
     xgc_base::EntityKey,
     Option<String>,
 ) {
-    let dir = temp_dir("world");
+    let scratch = Scratch::new();
+    let dir = &scratch.0;
     std::fs::write(
         dir.join("image.lua"),
         format!("function update(ctx) {body} end\n"),
@@ -64,7 +56,7 @@ fn run(
             paths: vec!["image.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(dir);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     (world, image, plain, error)
