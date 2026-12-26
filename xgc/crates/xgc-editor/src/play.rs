@@ -244,8 +244,8 @@ mod tests {
 
     #[test]
     fn submitting_audio_delivers_each_catch_up_step_in_order() {
-        let root = std::env::temp_dir().join(format!("xgc_play_pcm_{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        let scratch = crate::scratch::Scratch::new();
+        let root = &scratch.0;
         let wave = root.join("tone.wav");
         xgc_sim::write_wav_mono(&wave, AUDIO_SAMPLE_RATE, &[0.5; 2400]).unwrap();
         let sample = xgc_sim::load_wav(&wave).unwrap().samples[0];
@@ -285,6 +285,5 @@ mod tests {
             Ok(None)
         );
         editor.stop();
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

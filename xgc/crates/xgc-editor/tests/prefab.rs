@@ -1,8 +1,11 @@
 //! 原生预制体编辑的文件和场景边界回归。
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
+
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 use xgc_editor::EditorState;
 use xgc_store::{
@@ -13,7 +16,7 @@ use xgc_world::{Component, Name, Parent, PrefabInstance, Transform, Value, World
 
 #[test]
 fn applies_native_prefab_values_to_moved_guid_asset() {
-    let temp = Temp::new();
+    let temp = Scratch::new();
     let scene_path = temp.0.join("scenes/main.json");
     let original = temp.0.join("Prefabs/pillar.prefab.json");
     let moved = temp.0.join("Prefabs/moved.prefab.json");
@@ -95,7 +98,7 @@ fn applies_native_prefab_values_to_moved_guid_asset() {
 
 #[test]
 fn standalone_apply_updates_components_but_rejects_stale_scene_and_play() {
-    let temp = Temp::new();
+    let temp = Scratch::new();
     let asset = temp.0.join("pillar.prefab.json");
     let scene = temp.0.join("scene.json");
     write_asset(&asset);
@@ -137,7 +140,7 @@ fn standalone_apply_updates_components_but_rejects_stale_scene_and_play() {
 
 #[test]
 fn standalone_structural_apply_adds_and_removes_source_members() {
-    let temp = Temp::new();
+    let temp = Scratch::new();
     let asset = temp.0.join("pillar.prefab.json");
     let scene = temp.0.join("scene.json");
     let mut source = World::new();
@@ -220,7 +223,7 @@ fn standalone_structural_apply_adds_and_removes_source_members() {
 
 #[test]
 fn conditional_prefab_save_preserves_external_edits_and_rejects_bad_values() {
-    let temp = Temp::new();
+    let temp = Scratch::new();
     let path = temp.0.join("pillar.prefab.json");
     write_asset(&path);
     let (definition, expected) = xgc_store::load_prefab_with_bytes(&path).unwrap();
@@ -285,33 +288,10 @@ fn write_asset(path: &Path) {
     .unwrap();
 }
 
-struct Temp(PathBuf);
-
-impl Temp {
-    fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "xgc-editor-prefab-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for Temp {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
 #[test]
 fn instantiates_native_prefab_and_selects_root() {
-    let path = std::env::temp_dir().join(format!(
-        "xgc_editor_native_{}.prefab.json",
-        std::process::id()
-    ));
+    let temp = Scratch::new();
+    let path = temp.0.join("native.prefab.json");
     let mut asset = World::new();
     asset.spawn(());
     save_prefab(
@@ -324,7 +304,6 @@ fn instantiates_native_prefab_and_selects_root() {
     let mut editor = EditorState::demo();
     let before = editor.entities().len();
     let result = editor.instantiate_prefab_file(&path, None);
-    std::fs::remove_file(path).unwrap();
     let root = result.unwrap();
     assert_eq!(editor.entities().len(), before + 1);
     assert_eq!(editor.selected(), Some(root));
@@ -333,10 +312,8 @@ fn instantiates_native_prefab_and_selects_root() {
 
 #[test]
 fn reverts_standalone_prefab_from_its_local_path() {
-    let path = std::env::temp_dir().join(format!(
-        "xgc_editor_revert_{}.prefab.json",
-        std::process::id()
-    ));
+    let temp = Scratch::new();
+    let path = temp.0.join("revert.prefab.json");
     let mut asset = World::new();
     let asset_key = asset.spawn((
         Name {
@@ -366,7 +343,6 @@ fn reverts_standalone_prefab_from_its_local_path() {
     .unwrap();
 
     let reverted = editor.revert_selected_prefab();
-    std::fs::remove_file(path).unwrap();
     assert_eq!(reverted.unwrap(), 1);
     assert_eq!(editor.entities().len(), count);
     assert_eq!(editor.selected(), Some(root));

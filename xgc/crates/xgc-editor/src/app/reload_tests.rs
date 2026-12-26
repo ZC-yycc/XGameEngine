@@ -1,21 +1,12 @@
 //! 用可控时钟检查窗口 Play 对外部脚本保存的处理。
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use super::*;
 use xgc_world::{Component, Script, Transform, Value, World};
 
 #[test]
 fn playing_editor_reloads_changed_scripts_between_steps() {
-    let root = std::env::temp_dir().join(format!(
-        "xgc_play_reload_{}_{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let scratch = crate::scratch::Scratch::new();
+    let root = &scratch.0;
     let script = root.join("counter.lua");
     std::fs::write(root.join("counter.lua.meta"), r#"(guid: "counter")"#).unwrap();
     std::fs::write(
@@ -111,5 +102,4 @@ fn playing_editor_reloads_changed_scripts_between_steps() {
     assert!(app.state.is_dirty());
     assert_eq!(app.state.selected(), Some(entity));
     assert_eq!(std::fs::read(&scene).unwrap(), original);
-    std::fs::remove_dir_all(root).unwrap();
 }

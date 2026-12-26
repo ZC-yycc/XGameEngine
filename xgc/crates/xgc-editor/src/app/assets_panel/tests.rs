@@ -1,6 +1,7 @@
 //! 从项目文件到资产点选的回归；确认浏览不会生成元数据或修改场景。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::time::SystemTime;
 
 use eframe::egui::{self, epaint::Shape};
 use xgc_store::{save_prefab, save_project, PrefabDefinition, ProjectContent, ProjectManifest};
@@ -9,18 +10,18 @@ use xgc_world::{Name, Parent, PrefabInstance, Transform, World};
 use super::super::EditorApp;
 use crate::{assets_ops::MAX_ASSETS, AssetKind, EditorState};
 
-struct Project(PathBuf);
+struct Project {
+    scratch: crate::scratch::Scratch,
+}
 
 impl Project {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "xgc_asset_panel_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        Self::at(SystemTime::now())
+    }
+
+    fn at(now: SystemTime) -> Self {
+        let scratch = crate::scratch::Scratch::at(now);
+        let root = &scratch.0;
         std::fs::create_dir_all(root.join("Assets/nested")).unwrap();
         xgc_store::save_world(
             &root.join("main.json"),
@@ -54,21 +55,19 @@ impl Project {
             },
         )
         .unwrap();
-        Self(root)
+        Self { scratch }
+    }
+
+    fn root(&self) -> &Path {
+        &self.scratch.0
     }
 
     fn write(&self, path: &str) {
-        std::fs::write(self.0.join(path), b"fixture").unwrap();
+        std::fs::write(self.root().join(path), b"fixture").unwrap();
     }
 
     fn app(&self) -> EditorApp<'static> {
-        EditorApp::new(EditorState::open(&self.0).unwrap(), Default::default())
-    }
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).unwrap();
+        EditorApp::new(EditorState::open(self.root()).unwrap(), Default::default())
     }
 }
 
@@ -76,10 +75,14 @@ impl Drop for Project {
 fn viewport_resolves_guid_models_from_the_open_project() {
     let project = Project::new();
     let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame/Resources");
-    std::fs::copy(resources.join("box.glb"), project.0.join("Assets/box.glb")).unwrap();
+    std::fs::copy(
+        resources.join("box.glb"),
+        project.root().join("Assets/box.glb"),
+    )
+    .unwrap();
     std::fs::copy(
         resources.join("box.glb.meta"),
-        project.0.join("Assets/box.glb.meta"),
+        project.root().join("Assets/box.glb.meta"),
     )
     .unwrap();
 
@@ -88,7 +91,7 @@ fn viewport_resolves_guid_models_from_the_open_project() {
         .get("guid://43b41a2008432f77ca7fbca93854f890")
         .unwrap()
         .is_some());
-    assert_eq!(meshes.root(), project.0);
+    assert_eq!(meshes.root(), project.root());
 }
 
 fn render(app: &mut EditorApp, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
@@ -145,13 +148,13 @@ fn assets_scan_is_bounded_deterministic_and_read_only() {
     let project = Project::new();
     project.write("Assets/.hidden.lua");
     project.write("Assets/model.GLB.META");
-    std::fs::create_dir(project.0.join("Assets/.cache")).unwrap();
+    std::fs::create_dir(project.root().join("Assets/.cache")).unwrap();
     project.write("Assets/.cache/hidden.glb");
     // 倒序创建让文件系统枚举顺序不能冒充排序；最后两条必须被截断。
     for index in (0..MAX_ASSETS + 2).rev() {
         project.write(&format!("Assets/model-{index:04}.GLB"));
     }
-    let sample = project.0.join("Assets/model-0000.GLB");
+    let sample = project.root().join("Assets/model-0000.GLB");
     let modified = sample.metadata().unwrap().modified().unwrap();
     let app = project.app();
     let assets = app.state.assets();
@@ -192,13 +195,13 @@ fn assets_skip_windows_hidden_files_directories_and_content_roots() {
             .unwrap()
             .success());
     };
-    hide(&project.0.join("Assets/hidden.lua"));
-    hide(&project.0.join("Assets/nested"));
+    hide(&project.root().join("Assets/hidden.lua"));
+    hide(&project.root().join("Assets/nested"));
     let app = project.app();
     let assets = app.state.assets();
     assert_eq!(assets.len(), 1, "Windows 隐藏属性也必须排除");
     assert_eq!(assets[0].path, "Assets/visible.lua");
-    hide(&project.0.join("Assets"));
+    hide(&project.root().join("Assets"));
     assert!(app.state.assets().is_empty(), "内容根不能绕过隐藏检查");
 }
 
@@ -209,7 +212,7 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     let mut asset = World::new();
     asset.spawn((Transform::default(),));
     save_prefab(
-        &project.0.join(prefab),
+        &project.root().join(prefab),
         &PrefabDefinition::Flat {
             world: asset.world_data(),
         },
@@ -242,7 +245,7 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     assert_eq!(app.state.world().len(), 0, "选择预制体不能自动实例化");
     assert!(!app.state.is_dirty());
 
-    std::fs::remove_file(project.0.join(prefab)).unwrap();
+    std::fs::remove_file(project.root().join(prefab)).unwrap();
     project.write("Assets/move.lua");
     let output = render(&mut app, &ctx, Vec::new());
     assert_eq!(app.assets.as_ref().unwrap()[0].path, prefab, "重绘使用缓存");
@@ -275,7 +278,7 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
     ));
     let mut app = project.app();
     save_prefab(
-        &project.0.join(path),
+        &project.root().join(path),
         &PrefabDefinition::Flat {
             world: asset.world_data(),
         },
@@ -290,7 +293,7 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
             .clone()
     };
     std::fs::write(
-        project.0.join(format!("{path}.meta")),
+        project.root().join(format!("{path}.meta")),
         format!("(guid: \"{guid}\")"),
     )
     .unwrap();
@@ -300,7 +303,7 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
         .unwrap();
     let second = app
         .state
-        .instantiate_prefab_file(&project.0.join(path), None)
+        .instantiate_prefab_file(&project.root().join(path), None)
         .unwrap();
     assert_eq!(source(&app.state, first), format!("guid://{guid}"));
     assert_eq!(source(&app.state, first), source(&app.state, second));
@@ -321,15 +324,15 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
         .unwrap();
     app.state.save().unwrap();
     app = project.app();
-    std::fs::rename(project.0.join(path), project.0.join(moved)).unwrap();
+    std::fs::rename(project.root().join(path), project.root().join(moved)).unwrap();
     std::fs::rename(
-        project.0.join(format!("{path}.meta")),
-        project.0.join(format!("{moved}.meta")),
+        project.root().join(format!("{path}.meta")),
+        project.root().join(format!("{moved}.meta")),
     )
     .unwrap();
     asset.get_mut::<Name>(asset_child).unwrap().value = "Renamed Child".into();
     save_prefab(
-        &project.0.join(moved),
+        &project.root().join(moved),
         &PrefabDefinition::Flat {
             world: asset.world_data(),
         },
@@ -388,4 +391,18 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
     assert_eq!(name(&app.state, second_child), "Child");
     assert!(app.state.redo().unwrap());
     assert_eq!(name(&app.state, second_child), "Renamed Child");
+}
+
+#[test]
+fn projects_opened_on_one_clock_tick_do_not_mix_assets() {
+    let now = SystemTime::now();
+    let first = Project::at(now);
+    first.write("Assets/private.lua");
+    let second = Project::at(now);
+    assert!(
+        !second.root().join("Assets/private.lua").exists(),
+        "两个并发资产面板看见了同一份脚本"
+    );
+    drop(second);
+    assert!(first.root().join("Assets/private.lua").is_file());
 }

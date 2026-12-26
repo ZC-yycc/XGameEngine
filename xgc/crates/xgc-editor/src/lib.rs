@@ -10,6 +10,9 @@ mod history;
 mod play;
 mod prefab_ops;
 mod scene_ops;
+#[cfg(test)]
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 mod transform_ops;
 pub use app::run;
 pub use assets_ops::{AssetEntry, AssetKind};

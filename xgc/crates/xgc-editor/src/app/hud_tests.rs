@@ -5,15 +5,8 @@ use xgc_world::{
 
 #[test]
 fn hud_click_between_fixed_steps_reaches_the_script_once() {
-    let root = std::env::temp_dir().join(format!(
-        "xgc_play_hud_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let scratch = crate::scratch::Scratch::new();
+    let root = &scratch.0;
     std::fs::write(
         root.join("input.ron"),
         r#"InputMap(actions: {"Jump": [Key(KeyJ)]})"#,
@@ -215,5 +208,4 @@ fn hud_click_between_fixed_steps_reaches_the_script_once() {
     repaint(&mut app, start + fixed * 16, Vec::new());
     assert_eq!(text(&app), "0");
     assert_eq!(app.state.entity_position(entity), Some([0.0; 3]));
-    std::fs::remove_dir_all(root).unwrap();
 }

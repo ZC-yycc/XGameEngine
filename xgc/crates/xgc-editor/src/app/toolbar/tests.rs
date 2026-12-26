@@ -111,29 +111,16 @@ fn toolbar_controls_drive_the_play_clock() {
     assert_eq!(position(&app), 0.0);
 }
 
-struct PrefabFile(PathBuf);
-
-impl PrefabFile {
-    fn save(label: &str, asset: &World) -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "xgc_toolbar_prefab_{}_{label}.prefab.json",
-            std::process::id()
-        ));
-        save_prefab(
-            &path,
-            &PrefabDefinition::Flat {
-                world: asset.world_data(),
-            },
-        )
-        .unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for PrefabFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
+fn save_test_prefab(root: &Path, label: &str, asset: &World) -> PathBuf {
+    let path = root.join(format!("{label}.prefab.json"));
+    save_prefab(
+        &path,
+        &PrefabDefinition::Flat {
+            world: asset.world_data(),
+        },
+    )
+    .unwrap();
+    path
 }
 
 fn prefab_app(state: EditorState, path: &Path) -> EditorApp<'static> {
@@ -244,8 +231,9 @@ fn toolbar_prefab_placement_is_one_edit() {
             entity: asset.entity(child).unwrap(),
         },
     ));
-    let prefab = PrefabFile::save("tree", &asset);
-    let mut app = prefab_app(EditorState::demo(), &prefab.0);
+    let scratch = crate::scratch::Scratch::new();
+    let prefab = save_test_prefab(&scratch.0, "tree", &asset);
+    let mut app = prefab_app(EditorState::demo(), &prefab);
 
     place_and_replay_prefab(
         &mut app,
@@ -261,8 +249,9 @@ fn toolbar_prefab_placement_without_transform_is_rejected() {
     asset.spawn((Name {
         value: "Empty root".into(),
     },));
-    let prefab = PrefabFile::save("missing_transform", &asset);
-    let mut app = prefab_app(EditorState::demo(), &prefab.0);
+    let scratch = crate::scratch::Scratch::new();
+    let prefab = save_test_prefab(&scratch.0, "missing_transform", &asset);
+    let mut app = prefab_app(EditorState::demo(), &prefab);
     let ctx = egui::Context::default();
     let now = Instant::now();
     let before = app.state.world().world_data();

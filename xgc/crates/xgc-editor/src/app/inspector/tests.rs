@@ -147,10 +147,9 @@ fn inspector_reverts_a_nested_prefab_field_from_its_context_menu() {
         events: vec![AnimEvent::new("source", 0.75)],
         ..Animator::default()
     },));
-    let path = std::env::temp_dir().join(format!(
-        "xgc-inspector-field-revert-{}.prefab.json",
-        std::process::id()
-    ));
+    // 预制体会扫描父目录解析 GUID，不能让它扫描整个系统临时目录。
+    let scratch = crate::scratch::Scratch::new();
+    let path = scratch.0.join("field-revert.prefab.json");
     xgc_store::save_prefab(
         &path,
         &xgc_store::PrefabDefinition::Flat {
@@ -178,7 +177,6 @@ fn inspector_reverts_a_nested_prefab_field_from_its_context_menu() {
     let revert = inspector.open_event_time_revert_menu();
     assert_eq!(inspector.app.state.world().world_data(), before);
     inspector.click(revert);
-    std::fs::remove_file(&path).unwrap();
     assert_eq!(inspector.events(), &[AnimEvent::new("draft", 0.75)]);
     assert!(inspector.app.state.undo().unwrap());
     assert_eq!(inspector.app.state.world().world_data(), before);
