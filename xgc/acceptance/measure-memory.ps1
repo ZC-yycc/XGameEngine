@@ -4,14 +4,16 @@
 param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(ParameterSetName = 'City')][ValidateSet(50000, 200000)][int]$Instances = 200000,
-    [Parameter(Mandatory, ParameterSetName = 'Crowd')][switch]$Crowd
+    [Parameter(Mandatory, ParameterSetName = 'Crowd')][switch]$Crowd,
+    [Parameter(Mandatory, ParameterSetName = 'System')]
+    [ValidateSet('physics_yard_gpu', 'script_city_gpu')][string]$SystemTest
 )
 $ErrorActionPreference = 'Stop'
 $category = [Diagnostics.PerformanceCounterCategory]::new('GPU Process Memory')
 if (-not $category.ReadCategory().Contains('Dedicated Usage')) {
     throw '本机未提供 WDDM 进程专用内存计数器'
 }
-$test = if ($Crowd) { 'crowd_500x200' } else { 'static_city' }
+$test = if ($Crowd) { 'crowd_500x200' } elseif ($SystemTest) { $SystemTest.ToLowerInvariant() } else { 'static_city' }
 $start = [Diagnostics.ProcessStartInfo]::new(
     (Resolve-Path -LiteralPath $Executable).Path,
     "$test --exact --ignored --nocapture --test-threads=1"
@@ -22,7 +24,7 @@ $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
 if ($Crowd) {
     $start.Environment['XGC_S3_GPU_TIMESTAMPS'] = '1'
-} else {
+} elseif (-not $SystemTest) {
     $start.Environment['XGC_S1_INSTANCES'] = "$Instances"
     $start.Environment['XGC_S1_WARMUP'] = '100'
     $start.Environment['XGC_S1_SAMPLES'] = '20'
@@ -45,7 +47,7 @@ try {
     $prefix = "pid_$($process.Id)_luid_"
     $last = 0
     do {
-        if ($Crowd) {
+        if ($Crowd -or $SystemTest) {
             # 基准内的工作集读数在画面对照前，外层继续观测到进程结束。
             $process.Refresh()
             try {
@@ -79,18 +81,34 @@ try {
     if ($output -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored;') {
         throw "未实际执行预期的单项基准 $test"
     }
-    if ($Crowd) {
-        if ($output -notmatch 'S3 characters=500 joints_per_character=200 animation_instances=2000 .*resolution=1920x1080 msaa=1 ' -or
-            $output -notmatch 'S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 ' -or
-            $output -notmatch 'initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134\b' -or
-            $output -notmatch 'S3 gpu_timestamp_period_ns=\S+ passes_per_frame=3\b' -or
-            $output -notmatch 'S3 gpu_pass_sum samples=120 ' -or
-            $output -notmatch 'S3 warm_rgba8_hash=[0-9a-f]{16}\b' -or
-            $output -notmatch 'peak_process_working_set_bytes=Some\(([1-9][0-9]*)\)') {
-            throw '人群场景、哈希、工作集或绘制通道与验收口径不一致'
+    if ($Crowd -or $SystemTest) {
+        if ($Crowd) {
+            if ($output -notmatch 'S3 characters=500 joints_per_character=200 animation_instances=2000 .*resolution=1920x1080 msaa=1 ' -or
+                $output -notmatch 'S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 ' -or
+                $output -notmatch 'initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134\b' -or
+                $output -notmatch 'S3 gpu_timestamp_period_ns=\S+ passes_per_frame=3\b' -or
+                $output -notmatch 'S3 gpu_pass_sum samples=120 ' -or
+                $output -notmatch 'S3 warm_rgba8_hash=[0-9a-f]{16}\b' -or
+                $output -notmatch 'peak_process_working_set_bytes=Some\(([1-9][0-9]*)\)') {
+                throw '人群场景、哈希、工作集或绘制通道与验收口径不一致'
+            }
+            $budget = 2000000000L
+        } else {
+            if ($test -eq 'physics_yard_gpu') {
+                $workload = 'GPU Yard instances=25000 draw_calls=1 warmup=18 samples=24 '
+                $result = 'S2 verified dynamic=5000 static=20000 .*hash=d7fe20bac91574d5\b'
+            } else {
+                $workload = 'GPU City instances=10000 draw_calls=1 warmup=32 samples=240 '
+                $result = 'S4 verified scripts=10000 hash=ddb35c3a8cba6fe5\b'
+            }
+            if ($output -notmatch ($workload + 'size=1920x1080 msaa=1 ') -or
+                $output -notmatch $result -or $output -notmatch 'GPU pass_sum p50_ms=' -or
+                $output -notmatch 'GPU peak_working_set_bytes=Some\(([1-9][0-9]*)\)') {
+                throw "$test 规模、渲染通道、世界哈希或工作集异常"
+            }
+            $budget = 1000000000L
         }
         $workingSet = [Math]::Max($workingSet, [long]$Matches[1])
-        $budget = 2000000000L
         $evidence = [ordered]@{
             peak_working_set_bytes = $workingSet
             benchmark_log = $output -split "\r?\n"
@@ -124,7 +142,7 @@ try {
         changes = $changes
     }
     ($receipt + $evidence) | ConvertTo-Json -Depth 6
-    # S1 只约束显存。S3 只有总预算，保守地把两个峰值相加。
+    # S1 只约束显存。S2 至 S4 只有总预算，保守地把两个峰值相加。
     if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }
 } finally {
     $process.Dispose()

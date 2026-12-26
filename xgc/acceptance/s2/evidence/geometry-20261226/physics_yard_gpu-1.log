@@ -1,0 +1,12 @@
+
+running 1 test
+test physics_yard_gpu ... GPU Yard instances=25000 draw_calls=1 warmup=18 samples=24 size=1920x1080 msaa=1 pixels=924833 rgba8=76d7c7d3cc0ef5a5 period_ns=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan }
+GPU geometry p50_ms=0.345216 p95_ms=0.350208 p99_ms=0.350208
+GPU pass_sum p50_ms=0.406464 p95_ms=0.411648 p99_ms=0.411904
+GPU span p50_ms=0.438400 p95_ms=0.442336 p99_ms=0.451136
+GPU peak_working_set_bytes=Some(368627712)
+S2 verified dynamic=5000 static=20000 y=0.496847 hash=d7fe20bac91574d5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.23s
+

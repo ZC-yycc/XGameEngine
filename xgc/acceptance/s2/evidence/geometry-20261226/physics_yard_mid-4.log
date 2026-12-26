@@ -1,0 +1,8 @@
+
+running 1 test
+test physics_yard_mid ... S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.699 first_step_ms=108.756 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.629 p95_ms=4.783 p99_ms=5.380 allocations=0 bytes=0
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.63s
+

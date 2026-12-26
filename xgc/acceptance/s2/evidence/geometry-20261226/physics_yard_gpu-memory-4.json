@@ -1,0 +1,120 @@
+{
+  "counter": "GPU Process Memory\\Dedicated Usage",
+  "pid": 3092,
+  "polls": 81,
+  "nonzero_polls": 73,
+  "max_poll_gap_ms": 33,
+  "duration_ms": 1367,
+  "peak_sampled_bytes": 118927360,
+  "budget_bytes": 1000000000,
+  "changes": [
+    {
+      "elapsed_ms": 14,
+      "dedicated_bytes": 0
+    },
+    {
+      "elapsed_ms": 139,
+      "dedicated_bytes": 24576
+    },
+    {
+      "elapsed_ms": 203,
+      "dedicated_bytes": 1224704
+    },
+    {
+      "elapsed_ms": 221,
+      "dedicated_bytes": 2404352
+    },
+    {
+      "elapsed_ms": 330,
+      "dedicated_bytes": 8728576
+    },
+    {
+      "elapsed_ms": 346,
+      "dedicated_bytes": 9990144
+    },
+    {
+      "elapsed_ms": 362,
+      "dedicated_bytes": 10854400
+    },
+    {
+      "elapsed_ms": 378,
+      "dedicated_bytes": 17170432
+    },
+    {
+      "elapsed_ms": 393,
+      "dedicated_bytes": 19296256
+    },
+    {
+      "elapsed_ms": 409,
+      "dedicated_bytes": 5230592
+    },
+    {
+      "elapsed_ms": 426,
+      "dedicated_bytes": 3674112
+    },
+    {
+      "elapsed_ms": 441,
+      "dedicated_bytes": 6377472
+    },
+    {
+      "elapsed_ms": 457,
+      "dedicated_bytes": 49328128
+    },
+    {
+      "elapsed_ms": 568,
+      "dedicated_bytes": 49348608
+    },
+    {
+      "elapsed_ms": 600,
+      "dedicated_bytes": 118890496
+    },
+    {
+      "elapsed_ms": 649,
+      "dedicated_bytes": 118894592
+    },
+    {
+      "elapsed_ms": 1206,
+      "dedicated_bytes": 118927360
+    },
+    {
+      "elapsed_ms": 1222,
+      "dedicated_bytes": 18141184
+    },
+    {
+      "elapsed_ms": 1238,
+      "dedicated_bytes": 2207744
+    },
+    {
+      "elapsed_ms": 1271,
+      "dedicated_bytes": 1224704
+    },
+    {
+      "elapsed_ms": 1286,
+      "dedicated_bytes": 32768
+    },
+    {
+      "elapsed_ms": 1334,
+      "dedicated_bytes": 24576
+    },
+    {
+      "elapsed_ms": 1350,
+      "dedicated_bytes": 0
+    }
+  ],
+  "peak_working_set_bytes": 367984640,
+  "benchmark_log": [
+    "",
+    "running 1 test",
+    "test physics_yard_gpu ... GPU Yard instances=25000 draw_calls=1 warmup=18 samples=24 size=1920x1080 msaa=1 pixels=924833 rgba8=76d7c7d3cc0ef5a5 period_ns=1 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+    "GPU geometry p50_ms=0.345760 p95_ms=0.351744 p99_ms=0.352160",
+    "GPU pass_sum p50_ms=0.407200 p95_ms=0.412768 p99_ms=0.413472",
+    "GPU span p50_ms=0.438272 p95_ms=0.760256 p99_ms=0.765600",
+    "GPU peak_working_set_bytes=Some(367980544)",
+    "S2 verified dynamic=5000 static=20000 y=0.496847 hash=d7fe20bac91574d5",
+    "ok",
+    "",
+    "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.25s",
+    "",
+    ""
+  ]
+}

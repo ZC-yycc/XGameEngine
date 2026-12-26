@@ -59,3 +59,21 @@ cargo run --locked --manifest-path xgc/Cargo.toml -p xgc-cli -- gate tmp/xgc-acc
 截图判定要建 wgpu 设备，hosted runner 没有显卡。CI 只跑 `cargo test -p xgc-cli`
 里的 `tests/gate.rs`（用 `trace` 参考做通过 / 不通过 / 配置错误三条断言，不碰 GPU）；
 完整门禁在带显卡的验收机上本地跑。
+
+## 物理场与脚本城中档复测
+
+[S2 物理场](s2/README.md#2026-12-26-带几何的中档复测)和 [S4 脚本城](s4/README.md#2026-12-26-带几何的中档复测)共用[五轮采集和复核脚本](systems.py)。在 `xgc/` 目录执行，采集要求 Windows、PowerShell 7、已缓存的 Cargo 依赖、支持时间戳的硬件显卡与 WDDM 进程计数器。不要并行编译或计量其他程序。采集目录必须尚未创建，进程失败时保留现场。
+
+```powershell
+python -B -X utf8 acceptance/systems.py --capture ../tmp/systems-mid
+python -B -X utf8 acceptance/systems.py ../tmp/systems-mid
+python -B -X utf8 acceptance/systems.py
+```
+
+最后一行在托管 CI 上复核仓库收据。前两行供验收机生成与复查新结果。每轮三个 CPU 测试、两个 GPU 测试，另起两个进程监测内存。每个指标取五轮 p99 中位，加载取五轮单次耗时的中位，内存按五轮最大值判定。每轮须有唯一成功结果，工作量、末态哈希、分位顺序和适配器均须一致。同一夹具的十次 GPU 运行逐次核对画面哈希。另有[故障注入回归](test_systems.py)验证缺测、画面不一致、无效采样和预算超限。
+
+原 CPU 场景保留无网格的运行方式。[离屏测量](../crates/xgc-host/tests/system_gpu.rs)逐步读取同一套夹具的运行结果，独立构造只用于绘制的视图。使用 1920×1080、1× MSAA、环境光，每帧一次实例化绘制，自带清屏，随后做色调映射。设备时间戳分别统计两个通道，相加作为 GPU 预算值，另列从首个通道开始到末通道结束的跨度。两项均排除 CPU 组装、读回和窗口呈现。世界哈希与覆盖像素同时校验，避免空场景计时。
+
+内存探针在计时之外运行。[进程内计数](../tests/support/process_memory.rs)直接读取 Windows 自进程峰值工作集。[外部轮询](measure-memory.ps1)按 PID 汇总同一时刻各适配器的专用显存并观测工作集到进程结束。两项各自取峰后相加，以十进制 1 GB 判定。专用显存仅代表采样峰值，间隔内的瞬时尖峰无法排除。
+
+2026-12-26 本机使用 i7-10700、RTX 2060、驱动 610.88、Vulkan、Rust 1.98.1 MSVC Release。早期自动采集第二轮的 Windows PowerShell 工作集子进程在 `clr.dll` 中异常退出。脱离解释器搜索路径可复现工作集缺失。S1 至 S6 共用原 S6 的进程内查询后重新完成整组采集，归档只用修复后的一组。

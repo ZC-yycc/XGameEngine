@@ -93,32 +93,9 @@ fn distribution(samples: &[Duration]) -> Value {
         "samples": samples.iter().copied().map(ms).collect::<Vec<_>>() })
 }
 
-#[cfg(windows)]
-fn peak_working_set() -> Option<u64> {
-    // 进程峰值包含渲染及驱动的宿主内存，不代表设备显存。查询放在采样以外。
-    let query = format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id());
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &query])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        eprintln!(
-            "读取峰值工作集失败：{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return None;
-    }
-    std::str::from_utf8(&output.stdout)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-#[cfg(not(windows))]
-fn peak_working_set() -> Option<u64> {
-    None
-}
+#[path = "../../../tests/support/working_set.rs"]
+mod working_set;
+use working_set::peak_working_set;
 
 #[test]
 fn repeated_model_and_material_names_do_not_allocate_per_instance() {

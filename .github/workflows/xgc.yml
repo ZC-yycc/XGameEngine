@@ -144,6 +144,10 @@ jobs:
           python -B -X utf8 acceptance/test_cold.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/test_systems.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/systems.py
 
       - name: Checkout comparison revision
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')

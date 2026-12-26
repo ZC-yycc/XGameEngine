@@ -1,0 +1,12 @@
+
+running 1 test
+test script_city_gpu ... GPU City instances=10000 draw_calls=1 warmup=32 samples=240 size=1920x1080 msaa=1 pixels=578510 rgba8=c858ea998b7bda08 period_ns=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan }
+GPU geometry p50_ms=0.155744 p95_ms=0.158816 p99_ms=0.159808
+GPU pass_sum p50_ms=0.215136 p95_ms=0.218752 p99_ms=0.219840
+GPU span p50_ms=0.245760 p95_ms=0.252224 p99_ms=0.574048
+GPU peak_working_set_bytes=Some(276156416)
+S4 verified scripts=10000 hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.87s
+

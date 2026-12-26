@@ -9,13 +9,12 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use xgc_base::EntityKey;
 use xgc_sim::{RapierPhysicsSystem, Simulation, System, FIXED_DT};
-use xgc_world::{BodyKind, GlobalTransform, PhysicsBody, Transform, Velocity, World};
+use xgc_world::{BodyKind, PhysicsBody, Transform};
 
-const WARMUP_STEPS: u64 = 18;
-const MID_BOXES: usize = 5000;
-const MID_COLUMNS: usize = 100;
+#[path = "physics_yard/fixture.rs"]
+mod fixture;
+use fixture::{yard, MID_BOXES, MID_COLUMNS, WARMUP_STEPS};
 
 #[test]
 #[ignore = "需要 Release；每个档位有独立的 CPU 计时"]
@@ -98,52 +97,6 @@ fn measure_yard(tier: &str, dynamic: usize, columns: usize, samples: usize) {
         world.len(), counts.0, counts.1, ms(setup), ms(first_step)
     );
     measured.report(&format!("S2 {tier} default step"));
-}
-
-fn yard(dynamic: usize, columns: usize) -> (World, EntityKey) {
-    let mut world = World::new();
-    let mut first_box = None;
-    let fixed = PhysicsBody {
-        kind: "static".into(),
-        shape: "cuboid".into(),
-        half_extents: [1.25, 0.25, 1.25],
-        ..PhysicsBody::default()
-    };
-    let obstacle = PhysicsBody {
-        half_extents: [0.2, 0.4, 0.2],
-        ..fixed.clone()
-    };
-    let moving = PhysicsBody {
-        shape: "cuboid".into(),
-        ..PhysicsBody::default()
-    };
-
-    // 按格子登记，固定实体 ID 和碰撞体插入顺序。盒子离开地面落下，避免量到空接触场景。
-    for index in 0..dynamic {
-        let x = (index % columns) as f32 * 3.0;
-        let z = (index / columns) as f32 * 3.0;
-        spawn_fixed(&mut world, [x, -0.25, z], &fixed);
-        for [dx, dz] in [[-1.0, -1.0], [-1.0, 1.0], [1.0, -1.0]] {
-            spawn_fixed(&mut world, [x + dx, 0.4, z + dz], &obstacle);
-        }
-        let transform = Transform {
-            position: [x, 0.63 + (index % 7) as f32 * 0.013, z],
-            ..Transform::default()
-        };
-        let global = GlobalTransform::from_local(&transform);
-        let key = world.spawn((transform, global, Velocity::default(), moving.clone()));
-        first_box.get_or_insert(key);
-    }
-    (world, first_box.unwrap())
-}
-
-fn spawn_fixed(world: &mut World, position: [f32; 3], body: &PhysicsBody) {
-    let transform = Transform {
-        position,
-        ..Transform::default()
-    };
-    let global = GlobalTransform::from_local(&transform);
-    world.spawn((transform, global, body.clone()));
 }
 
 fn sample_count(default: usize) -> usize {

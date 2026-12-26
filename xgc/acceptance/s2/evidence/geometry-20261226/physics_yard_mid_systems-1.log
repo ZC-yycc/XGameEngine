@@ -1,0 +1,7 @@
+
+running 1 test
+test physics_yard_mid_systems ... S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.231 p95_ms=0.233 p99_ms=0.250 allocations=0 bytes=0
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.41s
+

@@ -21,6 +21,9 @@ use xgc_world::{AnimationLayers, Animator, LayerMode, World, WorldData};
 
 #[path = "crowd/fixture.rs"]
 mod fixture;
+#[path = "../../../tests/support/working_set.rs"]
+mod working_set;
+use working_set::peak_working_set;
 
 use fixture::{
     assert_frame, assert_mesh, fixture_assets, fixture_world, frame_hash, phase, restore, speed,
@@ -161,28 +164,6 @@ fn latency(label: &str, samples: &mut [Duration]) {
         ms(samples[0]),
         rank(100),
     );
-}
-
-#[cfg(windows)]
-fn peak_working_set() -> Option<u64> {
-    use std::process;
-
-    let query = format!("(Get-Process -Id {}).PeakWorkingSet64", process::id());
-    let output = process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &query])
-        .output()
-        .ok()?;
-    output.status.success().then_some(())?;
-    std::str::from_utf8(&output.stdout)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-#[cfg(not(windows))]
-fn peak_working_set() -> Option<u64> {
-    None
 }
 
 fn verify_pixels(reference: &[u8], comparison: &[u8], world: &World, list: &DrawList, label: &str) {

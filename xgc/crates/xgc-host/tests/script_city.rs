@@ -3,22 +3,20 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use xgc_asset::AssetPaths;
-use xgc_host::{asset_paths, ScriptedRunner};
+use xgc_host::ScriptedRunner;
 use xgc_script::ScriptRuntime;
-use xgc_world::{Script, Transform, World, WorldData};
+#[path = "script_city/fixture.rs"]
+mod fixture;
+#[path = "../../../tests/support/working_set.rs"]
+mod working_set;
+use fixture::{ScriptCity, BATCH_SOURCE, ENTITIES, SAMPLES, WARMUP};
 
-const ENTITIES: usize = 10_000;
-const WARMUP: usize = 32;
-const SAMPLES: usize = 240;
 const ALLOC_SAMPLES: usize = 30;
 const CPU_MS: f64 = 6.7;
 const SCRIPT_MS: f64 = 0.5;
 const LOAD_MS: f64 = 200.0;
-const SCRIPT_PATH: &str = "city.lua";
 const SCRIPT_SOURCE: &str = r#"
 local id
 function start(ctx)
@@ -32,25 +30,6 @@ function update(ctx)
     set_pos(ctx, id, updates, id % 17 + updates * 2)
 end
 "#;
-const BATCH_SOURCE: &str = r#"
-local M = {}
-local updates = 0
-local field = "core.transform.position"
-
-function M.update(batch)
-    updates = updates + 1
-    local offset = updates * 2
-    batch:set_vec3_formula(
-        field,
-        "linear", 0, 1, 0,
-        "constant", updates, 0, 0,
-        "modulo", offset, 1, 17
-    )
-end
-
-return M
-"#;
-
 thread_local! {
     static ALLOCATIONS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
 }
@@ -89,76 +68,6 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
-
-struct ScriptCity {
-    root: PathBuf,
-    world_data: WorldData,
-    initial_hash: u64,
-}
-
-impl ScriptCity {
-    fn new(source: &str) -> Self {
-        let mut world = World::new();
-        for _ in 0..ENTITIES {
-            world.spawn((
-                Transform::default(),
-                Script {
-                    paths: vec![SCRIPT_PATH.into()],
-                },
-            ));
-        }
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("xgc_s4_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let city = Self {
-            root,
-            world_data: world.world_data(),
-            initial_hash: world.state_hash(),
-        };
-        std::fs::write(city.root.join(SCRIPT_PATH), source).unwrap();
-        city
-    }
-
-    fn restore_world(&self) -> World {
-        let mut world = World::new();
-        world.restore_world_data(&self.world_data).unwrap();
-        world
-    }
-
-    fn assets(&self) -> AssetPaths {
-        asset_paths(Some(&self.root), &[])
-    }
-
-    fn assert_batch(&self, world: &World, updates: usize) {
-        // 只有脚本能写该场景，单步应只有一次非空事务，所有实体得到同一个修订号。
-        let revision = self.world_data.revision + updates as u64;
-        assert_eq!(world.revision(), revision, "第 {updates} 步事务数");
-        assert_eq!(world.len(), ENTITIES);
-        let mut checked = 0;
-        world.for_each::<Transform>(|key, transform| {
-            let id = world.entity(key).unwrap();
-            let count = updates as f32;
-            let expected = [id.raw() as f32, count, (id.raw() % 17) as f32 + count * 2.0];
-            assert_eq!(transform.position, expected, "第 {updates} 步实体 {id}");
-            assert_eq!(
-                world.entity_revision(id),
-                Some(revision),
-                "实体 {id} 修订号"
-            );
-            checked += 1;
-        });
-        assert_eq!(checked, ENTITIES);
-    }
-}
-
-impl Drop for ScriptCity {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
 
 fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1_000.0
@@ -267,5 +176,9 @@ fn measure_script_city(source: &str) {
     city.assert_batch(&world, steps);
     assert_eq!(world.state_hash(), host_hash);
     report_latency("script_phase", &mut samples, SCRIPT_MS);
+    println!(
+        "S4 peak_working_set_bytes={:?}",
+        working_set::peak_working_set()
+    );
     println!("S4 verified entities={ENTITIES} steps={steps} host_script_hash={host_hash:016x}");
 }

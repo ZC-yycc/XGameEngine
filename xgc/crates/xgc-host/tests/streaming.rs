@@ -90,45 +90,9 @@ fn hash_pixels(pixels: &[u8]) -> u64 {
     })
 }
 
-#[cfg(windows)]
-fn peak_working_set() -> Option<u64> {
-    // 包括进程及驱动在进程内的 RAM。设备显存没有从这个值推断。
-    let query = format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id());
-    let output = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &query])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        eprintln!(
-            "读取峰值工作集失败：{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        return None;
-    }
-    std::str::from_utf8(&output.stdout)
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
-#[cfg(target_os = "linux")]
-fn peak_working_set() -> Option<u64> {
-    let status = fs::read_to_string("/proc/self/status").ok()?;
-    let kib = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?
-        .split_whitespace()
-        .next()?
-        .parse::<u64>()
-        .ok()?;
-    Some(kib * 1024)
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn peak_working_set() -> Option<u64> {
-    None
-}
+#[path = "../../../tests/support/working_set.rs"]
+mod working_set;
+use working_set::peak_working_set;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Phase {
