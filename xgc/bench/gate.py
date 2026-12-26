@@ -16,8 +16,9 @@ WORKLOADS = {
     "schema_export": ("xgc-xtask", "m0_bench", r"types=[1-9]\d* bytes=[1-9]\d*"),
     "hash_100k": ("xgc-world", "hash_100k", r"entities=100000 original=([0-9a-f]{16}) modified=([0-9a-f]{16})"),
     "command_10k": ("xgc-world", "command_10k", r"entities=10000 commands=10000 inverses=10000"),
+    "snapshot_10k": ("xgc-store", "snapshot_10k", r"entities=10000 components=30000 bytes=902113"),
 }
-BUDGETS_NS = {"hash_100k": 1_000_000, "command_10k": 5_000_000}
+BUDGETS_NS = {"hash_100k": 1_000_000, "command_10k": 5_000_000, "snapshot_10k": 20_000_000}
 # M5 新增的探针在基线中可能还不存在，复测与签入验证共用这份清单。
 PROBES = sorted({Path("crates", package, "tests", target + ".rs")
                  for package, target, _ in WORKLOADS.values() if target != "m0_bench"})

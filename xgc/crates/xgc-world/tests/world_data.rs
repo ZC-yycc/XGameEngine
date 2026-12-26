@@ -132,3 +132,65 @@ fn bulk_restore_builds_each_component_once_before_unload() {
         .collect::<Vec<_>>();
     assert_eq!(ids, [17, 3, 25, 11, 1]);
 }
+
+#[test]
+fn export_reads_each_layout_once_without_cloning_component_rows() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use xgc_reflect::{Component, ComponentId, FieldDescriptor, FieldType, Value};
+
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
+    static LAYOUTS: AtomicUsize = AtomicUsize::new(0);
+    struct Label(u32);
+    impl Clone for Label {
+        fn clone(&self) -> Self {
+            COPIES.fetch_add(1, Ordering::Relaxed);
+            Self(self.0)
+        }
+    }
+    impl Component for Label {
+        const ID: ComponentId = ComponentId(0xfff1);
+        const NAME: &'static str = "test.label";
+        fn default_value() -> Self {
+            Self(0)
+        }
+        fn fields() -> Vec<FieldDescriptor> {
+            LAYOUTS.fetch_add(1, Ordering::Relaxed);
+            vec![FieldDescriptor::new("label", FieldType::U32, Value::I64(0))]
+        }
+        fn state_fields() -> Vec<FieldDescriptor> {
+            // 作者字段要保存，但不进状态哈希。
+            Vec::new()
+        }
+        fn get_field(&self, field: &str) -> Option<Value> {
+            (field == "label").then_some(Value::I64(self.0.into()))
+        }
+    }
+
+    let mut world = World::new();
+    let removed = world.spawn((Label(0),));
+    for i in 1..=15 {
+        if i % 2 == 0 {
+            world.spawn((Label(i), Transform::default()));
+        } else {
+            world.spawn((Label(i),));
+        }
+    }
+    // 交换删除再复用槽位，使实体 ID、列行号和句柄顺序各不相同。
+    assert!(world.despawn(removed));
+    world.spawn((Label(16),));
+    let data = world.world_data();
+    assert_eq!(data.entities.len(), 16);
+    let bulk = (
+        COPIES.load(Ordering::Relaxed),
+        LAYOUTS.load(Ordering::Relaxed),
+    );
+    for (i, entity) in data.entities.iter().enumerate() {
+        assert_eq!(entity.id.raw(), i as u64 + 1);
+        let label = entity.components.last().unwrap();
+        assert_eq!(label.component, Label::ID);
+        assert_eq!(label.fields, [("label".into(), Value::I64(i as i64 + 1))]);
+        assert_eq!(world.entity_data(entity.id).as_ref(), Some(entity));
+    }
+    assert_eq!(bulk, (0, 2), "整世界导出的组件复制次数与字段布局读取次数");
+    assert_eq!(COPIES.load(Ordering::Relaxed), 0, "单行导出也不应复制列");
+}

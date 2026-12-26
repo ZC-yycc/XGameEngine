@@ -17,6 +17,7 @@ class Workflow(unittest.TestCase):
         self.assertIn("bench/gate.py --list-probes", workflow)
         for name in ("hash_100k", "command_10k"):
             self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.PROBES)
+        self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.PROBES)
 
 
 class Gate(unittest.TestCase):
@@ -60,6 +61,19 @@ class Gate(unittest.TestCase):
                 gate.parse("command_10k", result.replace(field + "=10000", field + "=9999"))
         for elapsed, failed in [(5_000_000, False), (5_000_001, True)]:
             row = gate.compare("command_10k", lambda *_: {"median_ns": elapsed})
+            self.assertEqual(row["failed"], failed)
+
+    def test_binary_snapshot_requires_all_entities_and_twenty_ms(self):
+        import gate
+        result = ("M5 snapshot_10k entities=10000 components=30000 bytes=902113 "
+                  "median=16ms min=12ms max=20ms samples=[12ms, 13ms, 14ms, 15ms, 16ms, 17ms, 18ms, 19ms, 20ms]\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        self.assertEqual(gate.parse("snapshot_10k", result)["median_ns"], 16_000_000)
+        for value in ("10000", "30000", "902113"):
+            with self.assertRaises(ValueError):
+                gate.parse("snapshot_10k", result.replace(value, str(int(value) - 1)))
+        for elapsed, failed in [(20_000_000, False), (20_000_001, True)]:
+            row = gate.compare("snapshot_10k", lambda *_: {"median_ns": elapsed})
             self.assertEqual(row["failed"], failed)
 
     def test_different_probes_cannot_be_compared(self):

@@ -12,7 +12,7 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_reflect::{Component, ComponentId, ComponentSchema, Value};
 
 use super::f32_column::F32Column;
-use super::{Archetype, Column, EntitySnapshot, SceneEnvironment, World};
+use super::{Archetype, Column, EntityMeta, EntitySnapshot, SceneEnvironment, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntityData {
@@ -138,6 +138,53 @@ impl ComponentFactory {
     }
 }
 
+// 仅在本次导出内借列。并行写视图可以暂时移走列，作者字段也可能不参与哈希，
+// 因此这里按实际可见的列和完整字段声明取布局。
+struct ExportColumn<'a> {
+    component: ComponentId,
+    column: &'a dyn Column,
+    names: Vec<&'a str>,
+}
+
+impl Archetype {
+    fn export_columns(&self) -> Vec<ExportColumn<'_>> {
+        let mut columns: Vec<_> = self
+            .columns
+            .iter()
+            .map(|(&component, column)| ExportColumn {
+                component,
+                column: column.as_ref(),
+                names: column.field_names(),
+            })
+            .collect();
+        columns.sort_unstable_by_key(|c| c.component);
+        columns
+    }
+}
+
+fn export_row(meta: &EntityMeta, columns: &[ExportColumn<'_>]) -> EntityData {
+    let components = columns
+        .iter()
+        .map(|c| {
+            let mut fields = Vec::with_capacity(c.names.len());
+            for &name in &c.names {
+                if let Some(value) = c.column.get_field(meta.row as usize, name) {
+                    fields.push((name.to_owned(), value));
+                }
+            }
+            ComponentData {
+                component: c.component,
+                fields,
+            }
+        })
+        .collect();
+    EntityData {
+        id: meta.id,
+        revision: meta.revision,
+        components,
+    }
+}
+
 impl World {
     pub fn register_component<T: Component>(&mut self) {
         if self.attachments.is_some() {
@@ -170,28 +217,22 @@ impl World {
 
     /// 把实体转成可序列化的稳定形态。
     pub fn entity_data(&self, id: EntityId) -> Option<EntityData> {
-        let snapshot = self.capture_entity(id)?;
-        let mut components = Vec::with_capacity(snapshot.component_ids().len());
-        for component in snapshot.component_ids() {
-            let fields = snapshot.fields(component)?;
-            components.push(ComponentData { component, fields });
-        }
-        Some(EntityData {
-            id,
-            revision: snapshot.revision(),
-            components,
-        })
+        let (_, meta) = self.meta_by_id(id)?;
+        let arch = self.archetypes.get(meta.archetype as usize)?;
+        Some(export_row(&meta, &arch.export_columns()))
     }
 
     /// 整个世界转成可序列化形态；实体按 `EntityId` 排序。
     pub fn world_data(&self) -> WorldData {
-        let mut entities: Vec<_> = self
-            .metas
-            .iter()
-            .filter(|meta| meta.alive)
-            .filter_map(|meta| self.entity_data(meta.id))
-            .collect();
-        entities.sort_by_key(|entity| entity.id.raw());
+        let mut entities = Vec::with_capacity(self.len());
+        for arch in self.archetypes.iter().filter(|a| !a.entities.is_empty()) {
+            // 同布局只排序和读取一次字段声明，避免为每个实体复制单行组件列。
+            let columns = arch.export_columns();
+            for key in &arch.entities {
+                entities.push(export_row(&self.metas[key.index() as usize], &columns));
+            }
+        }
+        entities.sort_unstable_by_key(|entity| entity.id);
         WorldData {
             revision: self.revision,
             next_id: self.next_id,
