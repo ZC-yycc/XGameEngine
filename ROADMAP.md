@@ -30,6 +30,7 @@
 - [ ] [S5 未预热离屏首遍提交耗时和实窗长卡顿](xgc/acceptance/s5/README.md#未预热首遍的实窗与离屏)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [x] [M5 十万实体无写入状态哈希、并行借列完整性与配对回归检查](xgc/bench/README.md#无写入时的状态哈希)。
+- [x] [M5 一万条字段命令规划、应用与配对回归检查](xgc/bench/README.md#一万条字段命令)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 
 ### 2026-12-21 XGC 割接复验
