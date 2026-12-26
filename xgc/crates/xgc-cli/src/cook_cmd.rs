@@ -398,18 +398,18 @@ fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandRes
             _ => return Err((2, format!("无法识别的 run-cooked 参数：{arg}"))),
         }
     }
-    let (session, data, scene) =
-        CookedSession::open(dir, scene.as_deref()).map_err(|err| match err {
-            CookedOpenError::Verification(differences) => (1, differences.join("\n")),
-            err => (2, err.to_string()),
-        })?;
+    let (session, scene) = CookedSession::open(dir, scene.as_deref()).map_err(|err| match err {
+        CookedOpenError::Verification(differences) => (1, differences.join("\n")),
+        err => (2, err.to_string()),
+    })?;
     let frames = frames.unwrap_or(60);
-    let world = session.restore_world(&data).map_err(|err| (2, err))?;
+    let world = session.restore_world().map_err(|err| (2, err))?;
     // SAFETY: 只用启动者显式给出的 CLI 许可；不能从已经通过校验的包构造许可。
     let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
     let (mut runner, _, _) = session
         .runner(world, scene, trust, false)
         .map_err(|err| (1, err))?;
+    drop(session);
     for _ in 0..frames {
         runner.step().map_err(|err| (2, err))?;
     }

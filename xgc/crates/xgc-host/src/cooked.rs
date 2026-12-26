@@ -38,6 +38,8 @@ pub struct CookedSession {
     root: PathBuf,
     manifest: Rc<CookManifest>,
     native: Option<CookedPlugins>,
+    entry_path: String,
+    entry_bytes: Vec<u8>,
 }
 
 struct CookedPlugins {
@@ -67,10 +69,7 @@ impl CookedPlugins {
 
 impl CookedSession {
     /// 启动场景的原文只打开一次。选关错误延后到整包核验之后，保留 CLI 的错误优先级。
-    pub fn open(
-        root: &Path,
-        requested: Option<&str>,
-    ) -> Result<(Self, WorldData, String), CookedOpenError> {
+    pub fn open(root: &Path, requested: Option<&str>) -> Result<(Self, String), CookedOpenError> {
         let mut selected = Err(CookedOpenError::AssetsOnly);
         let xgc_asset::VerifiedPackage {
             manifest,
@@ -98,13 +97,14 @@ impl CookedSession {
         let bytes = selected_bytes.ok_or_else(|| {
             CookedOpenError::Verification(vec![format!("manifest 未登记文件：{path}")])
         })?;
-        let data = decode_scene(&path, &bytes).map_err(CookedOpenError::Scene)?;
         let session = Self {
             root: root.to_path_buf(),
             manifest: Rc::new(manifest),
             native,
+            entry_path: path,
+            entry_bytes: bytes,
         };
-        Ok((session, data, scene))
+        Ok((session, scene))
     }
 
     pub fn root(&self) -> &Path {
@@ -126,14 +126,18 @@ impl CookedSession {
             .map_err(|err| format!("输入映射 {path}：{err}"))
     }
 
-    pub fn restore_world(&self, data: &WorldData) -> Result<World, String> {
+    /// 只有调用方要求交回完整文档时才保留所有实体。
+    pub fn entry_data(&self) -> Result<WorldData, String> {
+        decode_scene(&self.entry_path, &self.entry_bytes)
+    }
+
+    pub fn restore_world(&self) -> Result<World, String> {
         let mut world = self
             .native
             .as_ref()
             .map_or_else(World::new, |native| native.components.create_world());
-        world
-            .restore_world_data(data)
-            .map_err(|err| format!("恢复世界失败：{err}"))?;
+        xgc_store::restore_world_binary(&mut world, &self.entry_bytes)
+            .map_err(|err| format!("读取 cooked 世界 {} 失败：{err}", self.entry_path))?;
         Ok(world)
     }
 

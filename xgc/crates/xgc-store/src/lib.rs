@@ -18,8 +18,12 @@ use xgc_world::{Journal, WorldData};
 pub const WORLD_FORMAT_VERSION: u32 = 7;
 
 mod binary;
+mod world_rows;
+pub use world_rows::restore_world_json;
 mod savegame;
-pub use binary::{decode_world, encode_world, load_world_binary, save_world_binary};
+pub use binary::{
+    decode_world, encode_world, load_world_binary, restore_world_binary, save_world_binary,
+};
 pub use savegame::{
     delete_save, list_saves, read_save, save_exists, save_slot_path, save_slot_relative,
     write_save, SaveError, SAVE_DIR, SAVE_EXTENSION,
@@ -150,11 +154,21 @@ fn save<T: Serialize>(path: &Path, kind: &str, payload: &T) -> Result<Vec<u8>> {
 }
 
 fn encode<T: Serialize>(kind: &str, payload: &T) -> Result<Vec<u8>> {
-    Ok(serde_json::to_vec_pretty(&Envelope {
+    let envelope = Envelope {
         format_version: document_version(kind),
         kind: kind.to_string(),
         payload,
-    })?)
+    };
+    if kind == "world" {
+        let mut serializer = serde_json::Serializer::with_formatter(
+            Vec::new(),
+            world_rows::WorldFormatter::default(),
+        );
+        envelope.serialize(&mut serializer)?;
+        Ok(serializer.into_inner())
+    } else {
+        Ok(serde_json::to_vec_pretty(&envelope)?)
+    }
 }
 
 fn checked_document_bytes(kind: &str, data: &WorldData) -> Result<Vec<u8>> {
@@ -171,7 +185,15 @@ fn load_with_bytes<T: DeserializeOwned>(path: &Path, expected_kind: &str) -> Res
 }
 
 fn decode<T: DeserializeOwned>(bytes: &[u8], expected_kind: &str) -> Result<T> {
-    let envelope: Envelope<T> = match serde_json::from_slice(bytes) {
+    checked_payload(bytes, expected_kind, serde_json::from_slice(bytes))
+}
+
+fn checked_payload<T>(
+    bytes: &[u8],
+    expected_kind: &str,
+    decoded: serde_json::Result<Envelope<T>>,
+) -> Result<T> {
+    let envelope = match decoded {
         Ok(envelope) => envelope,
         Err(error) => {
             // 旧 payload 不能构造当前类型，仍要用包络给出准确的版本或类型诊断。

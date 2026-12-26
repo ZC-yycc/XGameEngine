@@ -1,0 +1,34 @@
+{
+  "50000/Scenes/city.json": {
+    "bytes": 176361223,
+    "sha256": "5b1d459255412c6c6a853f64698535934ac966dda32f3ec3671b9663ffad5071"
+  },
+  "50000/project.xgc": {
+    "bytes": 605,
+    "sha256": "94103f18a291947a2ddc698e2a289c4a1edf68612c07c72f5158eb060ae824c0"
+  },
+  "50000/Worlds/Scenes/city.xgcb": {
+    "bytes": 24351367,
+    "sha256": "c9c63c0c5c108786ec30833c5f1a197ebecf1e8ac7875534ebde853a929fe521"
+  },
+  "50000/cook.json": {
+    "bytes": 1437,
+    "sha256": "752b33d8b5941ca5401010983f1f6b9b71eee8615a395bd1f5cfa9dd21698ddc"
+  },
+  "200000/Scenes/city.json": {
+    "bytes": 705568532,
+    "sha256": "096a144ead4c484eebb49b8000735d6d8dff16ea861aac4e887f1c0b856742b2"
+  },
+  "200000/project.xgc": {
+    "bytes": 606,
+    "sha256": "85f0fdbed4ad25fefd02e67393925c7757f8a4aa1dd08eabca7f880c34ccd364"
+  },
+  "200000/Worlds/Scenes/city.xgcb": {
+    "bytes": 97401367,
+    "sha256": "6e89e2eeef8a2fda426cb933a4ad527a431862cbf3a8532c7452a76de51c7f6e"
+  },
+  "200000/cook.json": {
+    "bytes": 1438,
+    "sha256": "3232a8189a79b8f609f2c0e50b926b2ad109687c9b7bf96eea3b4e97668aaae2"
+  }
+}

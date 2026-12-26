@@ -84,14 +84,43 @@ impl ComponentData {
 /// 可序列化的整个世界：实体按 `EntityId` 排序，便于逐字节比较。
 ///
 /// `environment` 是场景级环境（光 / 环境光）；缺省环境不落盘，因此没有光源的
-/// 世界文件与接入环境之前逐字节相同。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct WorldData {
+/// 世界文件与接入环境之前逐字节相同。默认保存实体列表；播放器可用同一字段声明逐行消费。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldData<Entities = Vec<EntityData>> {
     pub revision: u64,
     pub next_id: u64,
-    pub entities: Vec<EntityData>,
+    pub entities: Entities,
     #[serde(default, skip_serializing_if = "SceneEnvironment::is_default")]
     pub environment: SceneEnvironment,
+}
+
+// 只有完整文档能凭空创建。流式接收方必须由加载者指定。
+impl Default for WorldData {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            next_id: 0,
+            entities: Vec::new(),
+            environment: SceneEnvironment::default(),
+        }
+    }
+}
+
+impl<E> WorldData<E> {
+    pub fn with_entities<T>(self, entities: T) -> WorldData<T> {
+        let Self {
+            revision,
+            next_id,
+            environment,
+            entities: _,
+        } = self;
+        WorldData {
+            revision,
+            next_id,
+            environment,
+            entities,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -182,14 +211,46 @@ impl World {
         data: &WorldData,
         before_replace: impl FnOnce(&World),
     ) -> Result<(), String> {
+        self.restore_world_from(
+            data.entities.len(),
+            |push| {
+                for entity in &data.entities {
+                    push(entity)?;
+                }
+                Ok(WorldData {
+                    revision: data.revision,
+                    next_id: data.next_id,
+                    environment: data.environment.clone(),
+                    entities: (),
+                })
+            },
+            before_replace,
+        )
+    }
+
+    /// 文件读取方只需保留当前行。完整包络、尾部和所有字段验证完毕才提交，失败时旧句柄仍有效。
+    pub fn restore_world_from(
+        &mut self,
+        capacity: usize,
+        read: impl FnOnce(
+            &mut dyn FnMut(&EntityData) -> Result<(), String>,
+        ) -> Result<WorldData<()>, String>,
+        before_replace: impl FnOnce(&World),
+    ) -> Result<(), String> {
         // 暂存整列而非逐实体快照。旧世界在最后一行及挂载标记都通过前仍可供卸载回调读取。
         let mut layouts = self.archetype_index.clone();
         let mut staged: Vec<_> = self.archetypes.iter().map(|_| None).collect();
-        let mut rows = Vec::with_capacity(data.entities.len());
-        let mut ids = HashSet::with_capacity(data.entities.len());
+        let mut rows = Vec::with_capacity(capacity);
+        let mut ids = HashSet::with_capacity(capacity);
         let mut components = Vec::new();
         let mut mounts = Vec::new();
-        for entity in &data.entities {
+        let mut failed = false;
+        let data = read(&mut |entity| {
+            // 一行可能只写完部分列。即使读取方忽略错误，也不能让列长不一致的世界生效。
+            if failed {
+                return Err("先前的实体写入失败".into());
+            }
+            failed = true;
             entity.id.validate().map_err(|error| error.to_string())?;
             if !ids.insert(entity.id) {
                 return Err(format!("实体 ID 已被占用：{}", entity.id));
@@ -229,7 +290,12 @@ impl World {
                         .map(|&id| (entity.id, id)),
                 );
             }
-            rows.push(index);
+            rows.push((entity.id, entity.revision, index));
+            failed = false;
+            Ok(())
+        })?;
+        if failed {
+            return Err("实体写入失败，不能提交世界".into());
         }
 
         let attachments = self.fresh_attachments(mounts.into_iter())?;
@@ -255,7 +321,7 @@ impl World {
         self.free.sort_unstable_by(|a, b| b.cmp(a));
         self.revision = data.revision;
         self.next_id = data.next_id;
-        self.environment = data.environment.clone();
+        self.environment = data.environment;
         self.archetype_index = layouts;
         for (index, arch) in staged.into_iter().enumerate() {
             if let Some(arch) = arch {
@@ -269,17 +335,17 @@ impl World {
         self.by_id.reserve(rows.len());
         self.metas
             .reserve(rows.len().saturating_sub(self.metas.len()));
-        for (entity, archetype) in data.entities.iter().zip(rows) {
+        for (id, revision, archetype) in rows {
             let key = self.alloc_key();
-            self.by_id.insert(entity.id, key);
+            self.by_id.insert(id, key);
             let arch = &mut self.archetypes[archetype as usize];
             let meta = &mut self.metas[key.index() as usize];
-            meta.id = entity.id;
-            meta.revision = entity.revision;
+            meta.id = id;
+            meta.revision = revision;
             meta.archetype = archetype;
             meta.row = arch.entities.len() as u32;
             arch.entities.push(key);
-            self.next_id = self.next_id.max(entity.id.raw() + 1);
+            self.next_id = self.next_id.max(id.raw() + 1);
             if arch.columns.contains_key(&super::Script::ID) {
                 self.script_epoch = self.script_epoch.wrapping_add(1);
             }

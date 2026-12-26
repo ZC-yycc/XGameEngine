@@ -215,9 +215,9 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
     }
 
     // 仅从包内描述建目录，证明读出的世界和变体能还原项目字段，而非只把未知列抄进包。
-    let (session, data, _) = CookedSession::open(&packed, Some(SCENE)).unwrap();
-    assert_eq!(data, scene);
-    let world = session.restore_world(&data).unwrap();
+    let (session, _) = CookedSession::open(&packed, Some(SCENE)).unwrap();
+    assert_eq!(session.entry_data().unwrap(), scene);
+    let world = session.restore_world().unwrap();
     assert_eq!(
         world.get_field(EntityId::from_raw(SCENE_ID), GAIN, "gain"),
         Some(Value::F64(0.75))
@@ -234,7 +234,8 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
         |path| Ok(fs::read(path)?),
     )
     .unwrap();
-    let world = session.restore_world(&variant.world).unwrap();
+    let mut world = components.create_world();
+    world.restore_world_data(&variant.world).unwrap();
     assert_eq!(
         world.get_field(EntityId::from_raw(PREFAB_ID), GAIN, "gain"),
         Some(Value::F64(0.875))

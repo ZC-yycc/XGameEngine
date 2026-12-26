@@ -1,0 +1,142 @@
+//! 同一组实体通过文档和逐行入口，验证复用缓冲不会把前一行带到下一行。
+use xgc_base::EntityId;
+use xgc_store::{
+    decode_world_json, encode_world, restore_world_binary, restore_world_json, WORLD_FORMAT_VERSION,
+};
+use xgc_world::{EntityData, Material, Name, Script, Transform, World, WorldData};
+
+fn fixture() -> WorldData {
+    let mut world = World::new();
+    for name in ["含\\转义与换行\n", "", "短名"] {
+        world.spawn((
+            Name { value: name.into() },
+            Transform::default(),
+            Material {
+                metallic: 0.75,
+                ..Default::default()
+            },
+        ));
+    }
+    world.spawn((Script {
+        paths: vec!["a.lua".into(), "b.lua".into()],
+    },));
+    world.spawn((Name {
+        value: "末行".into(),
+    },));
+    let mut data = world.world_data();
+    data.entities
+        .push(EntityData::new(EntityId::from_raw(u64::MAX - 1)));
+    data.next_id = u64::MAX;
+    data.revision = 97;
+    data.environment.ambient = [0.2, 0.3, 0.4];
+    data
+}
+
+fn document(data: &WorldData) -> String {
+    // 包络的版本故意放在末尾，强制先暂存全部行。
+    format!(
+        r#"{{"payload":{},"kind":"world","format_version":{WORLD_FORMAT_VERSION}}}"#,
+        serde_json::to_string(data).unwrap()
+    )
+}
+
+#[test]
+fn row_buffers_preserve_layout_changes_ids_and_environment() {
+    let mut data = fixture();
+    data.entities[1].components.reverse();
+    let text = document(&data).replace(r#""id":"0""#, r#""id":"\u0030""#);
+    assert!(text.contains(r#"\u0030"#));
+    let mut expected = World::new();
+    expected
+        .restore_world_data(&decode_world_json(text.as_bytes()).unwrap())
+        .unwrap();
+    let mut world = World::new();
+    let stale = world.spawn((Name::default(),));
+    restore_world_json(&mut world, &text).unwrap();
+    assert!(world.entity(stale).is_none());
+    assert_eq!(world.world_data(), expected.world_data());
+    let bytes = encode_world(&data).unwrap();
+    restore_world_binary(&mut world, &bytes).unwrap();
+    assert_eq!(world.world_data(), expected.world_data());
+    assert_eq!(world.state_hash(), expected.state_hash());
+}
+
+#[test]
+fn errors_after_good_rows_never_commit_a_partial_world() {
+    let mut world = World::new();
+    let key = world.spawn((Name {
+        value: "原世界".into(),
+    },));
+    let before = world.world_data();
+    let data = fixture();
+    let text = document(&data);
+    let mut missing = serde_json::to_value(&data).unwrap();
+    missing["entities"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("revision");
+    for bad in [
+        format!("{text} []"),
+        text.replace(r#""kind":"world""#, r#""kind":"journal""#),
+        text.replace(
+            &format!(r#""format_version":{WORLD_FORMAT_VERSION}"#),
+            r#""format_version":0"#,
+        ),
+        text.replace(r#""entities":["#, r#""entities":[],"entities":["#),
+        text.replace(r#""id":"1""#, r#""id":"0""#),
+        text.replace(r#""id":"1""#, r#""id":1"#),
+        text.replace(&serde_json::to_string(&data).unwrap(), &missing.to_string()),
+    ] {
+        assert!(restore_world_json(&mut world, &bad).is_err(), "{bad}");
+        assert_eq!(world.world_data(), before);
+        assert_eq!(world.entity(key), Some(before.entities[0].id));
+    }
+    let bytes = encode_world(&data).unwrap();
+    let mut trailing = bytes.clone();
+    trailing.push(1);
+    let mut invalid = bytes.clone();
+    let start = invalid
+        .windows("末行".len())
+        .position(|s| s == "末行".as_bytes())
+        .unwrap();
+    invalid[start] = 0xff;
+    for bad in [&bytes[..bytes.len() - 1], &trailing, &invalid] {
+        assert!(restore_world_binary(&mut world, bad).is_err());
+        assert_eq!(world.world_data(), before);
+        assert_eq!(world.entity(key), Some(before.entities[0].id));
+    }
+
+    let mut duplicate = data;
+    let fields = &mut duplicate.entities[2].components[1].fields;
+    fields.push(fields[0].clone());
+    assert!(restore_world_json(&mut world, &document(&duplicate))
+        .unwrap_err()
+        .contains("字段重复"));
+    assert!(
+        restore_world_binary(&mut world, &encode_world(&duplicate).unwrap())
+            .unwrap_err()
+            .contains("字段重复")
+    );
+    assert_eq!(world.world_data(), before);
+    assert_eq!(world.entity(key), Some(before.entities[0].id));
+}
+
+#[test]
+fn ignoring_a_row_error_cannot_publish_columns_of_different_lengths() {
+    let mut world = World::new();
+    let mut data = fixture();
+    let fields = &mut data.entities[1].components[1].fields;
+    fields.push(fields[0].clone());
+    let result = world.restore_world_from(
+        2,
+        |push| {
+            push(&data.entities[0])?;
+            assert!(push(&data.entities[1]).is_err());
+            assert!(push(&data.entities[2]).is_err());
+            Ok(WorldData::default().with_entities(()))
+        },
+        |_| panic!("失败时不能卸载旧世界"),
+    );
+    assert!(result.is_err());
+    assert!(world.is_empty());
+}

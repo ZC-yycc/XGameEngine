@@ -21,6 +21,8 @@ fn sample_hud_frame() {
     );
     let scene = load_scene(&project, Some("showcase")).unwrap();
     let mut player = scene.runner(NativePluginTrust::default(), false).unwrap();
+    let settings = scene.source.render_settings();
+    drop(scene);
     player.runner.step().unwrap();
     let world = player.runner.world();
     assert_eq!((world.len(), world.count::<UiElement>()), (24, 7));
@@ -39,7 +41,7 @@ fn sample_hud_frame() {
 
     let gpu = GpuContext::headless().expect("HUD 基准需要真实 GPU");
     assert_ne!(gpu.adapter_info().device_type, wgpu::DeviceType::Cpu);
-    let mut view = SceneView::new(gpu, player.meshes, scene.source.render_settings(), true);
+    let mut view = SceneView::new(gpu, player.meshes, settings, true);
     let context = &view.context;
     let target = &view.texture;
     let mut submit_ns = Vec::with_capacity(60);

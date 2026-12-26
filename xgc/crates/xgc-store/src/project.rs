@@ -513,6 +513,11 @@ impl ProjectSession {
         Ok((path, data, bytes))
     }
 
+    /// 播放器把原文交给世界逐行消费，路径仍由项目会话审核。
+    pub fn read_scene_text(&self, scene: &str) -> Result<String> {
+        Ok(std::fs::read_to_string(self.canonical_scene_path(scene)?)?)
+    }
+
     pub fn load_scene(&self, scene: &str) -> Result<WorldData> {
         load_world(&self.canonical_scene_path(scene)?)
     }

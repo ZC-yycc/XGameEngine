@@ -1,0 +1,38 @@
+Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-reflect v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-reflect)
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling glam v0.29.3
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 26s
+     Running tests\upgrade_project.rs (target\debug\deps\upgrade_project-c1647ac51632c985.exe)
+
+running 13 tests
+test check_reports_entity_ids_and_document_cursors_above_project_watermark ... ok
+test field_prefabs::upgrades_field_only_prefabs_offline_and_rejects_ambiguous_sources ... ok
+test invalid_prefab_and_pending_apply_leave_projects_untouched ... ok
+test native_behavior::rejects_invalid_v7_overrides_and_guid_chains_before_staging ... ok
+test native_behavior::rejects_missing_unknown_and_conflicting_bundle_before_staging ... ok
+test native_behavior::world_and_nested_variants_share_typed_ids_and_keep_source_guids ... ok
+test rejects_duplicate_ids_and_unsafe_output_paths_without_writes ... ok
+test snapshot_commands_cannot_overwrite_a_registered_scene ... ok
+test upgrades_native_project_without_rewriting_worlds_or_guids ... ok
+test upgrades_only_v6_prefabs_in_a_current_project_and_preserves_current_assets ... ok
+test upgrades_v2_scene_catalog_without_reissuing_ids_or_rewriting_assets ... ok
+test upgrades_v3_preserving_logical_scene_names_build_order_and_asset_bytes ... ok
+test upgrades_v6_world_without_rounding_unrelated_numeric_fields ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.10s

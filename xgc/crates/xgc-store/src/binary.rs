@@ -5,7 +5,7 @@ use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_world::{
-    ComponentData, ComponentId, EntityData, LightKind, SceneEnvironment, SceneLight, Value,
+    ComponentData, ComponentId, EntityData, LightKind, SceneEnvironment, SceneLight, Value, World,
     WorldData,
 };
 
@@ -45,53 +45,29 @@ pub fn encode_world(data: &WorldData) -> std::result::Result<Vec<u8>, String> {
 }
 
 pub fn decode_world(bytes: &[u8]) -> std::result::Result<WorldData, String> {
-    let mut reader = Reader { bytes, cursor: 0 };
-    if reader.take(4)? != MAGIC {
-        return Err("magic 不是 XGCB".to_string());
-    }
-    let version = reader.u32()?;
-    if version != VERSION {
-        return Err(format!("不支持的 XGCB 版本：{version}"));
-    }
-    let revision = reader.u64()?;
-    let next_id = reader.u64()?;
-    let environment = read_environment(&mut reader)?;
-    let entity_count = reader.count(8 + 8 + 4)?;
-    let mut entities = Vec::with_capacity(entity_count);
-    for _ in 0..entity_count {
-        let id = EntityId::from_raw(reader.u64()?);
-        id.validate().map_err(|error| error.to_string())?;
-        let revision = reader.u64()?;
-        let component_count = reader.count(4 + 4)?;
-        let mut components = Vec::with_capacity(component_count);
-        for _ in 0..component_count {
-            let component = ComponentId(reader.u32()?);
-            let field_count = reader.count(4 + 2)?;
-            let mut fields = Vec::with_capacity(field_count);
-            for _ in 0..field_count {
-                let name = reader.string()?;
-                fields.push((name, reader.value(MAX_VALUE_DEPTH)?));
-            }
-            components.push(ComponentData { component, fields });
-        }
-        entities.push(EntityData {
-            id,
-            revision,
-            components,
-        });
-    }
-    if reader.cursor != bytes.len() {
-        return Err(format!(
-            "XGCB 尾部有 {} 字节多余数据",
-            bytes.len() - reader.cursor
+    let (reader, header, count) = Reader::open(bytes)?;
+    let mut entities = Vec::with_capacity(count);
+    reader.rows(count, |row| {
+        entities.push(std::mem::replace(
+            row,
+            EntityData::new(EntityId::from_raw(0)),
         ));
-    }
-    Ok(WorldData {
-        revision,
-        next_id,
-        entities,
-        environment,
-    })
+        Ok(())
+    })?;
+    Ok(header.with_entities(entities))
+}
+
+/// 播放器与文档读取共用同一份格式判定，只有需要交回文档时才转移每一行的所有权。
+pub fn restore_world_binary(world: &mut World, bytes: &[u8]) -> std::result::Result<(), String> {
+    let (reader, header, count) = Reader::open(bytes)?;
+    world.restore_world_from(
+        count,
+        |push| {
+            reader.rows(count, |row| push(row))?;
+            Ok(header)
+        },
+        |_| {},
+    )
 }
 
 fn write_environment(
@@ -313,6 +289,73 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    fn open(bytes: &'a [u8]) -> std::result::Result<(Self, WorldData<()>, usize), String> {
+        let mut reader = Self { bytes, cursor: 0 };
+        if reader.take(4)? != MAGIC {
+            return Err("magic 不是 XGCB".to_string());
+        }
+        let version = reader.u32()?;
+        if version != VERSION {
+            return Err(format!("不支持的 XGCB 版本：{version}"));
+        }
+        let revision = reader.u64()?;
+        let next_id = reader.u64()?;
+        let environment = read_environment(&mut reader)?;
+        let entity_count = reader.count(8 + 8 + 4)?;
+        Ok((
+            reader,
+            WorldData {
+                revision,
+                next_id,
+                entities: (),
+                environment,
+            },
+            entity_count,
+        ))
+    }
+
+    fn rows(
+        mut self,
+        count: usize,
+        mut push: impl FnMut(&mut EntityData) -> std::result::Result<(), String>,
+    ) -> std::result::Result<(), String> {
+        let mut row = EntityData::new(EntityId::from_raw(0));
+        for _ in 0..count {
+            row.id = EntityId::from_raw(self.u64()?);
+            row.id.validate().map_err(|error| error.to_string())?;
+            row.revision = self.u64()?;
+            let components = self.count(4 + 4)?;
+            row.components.resize_with(components, || ComponentData {
+                component: ComponentId(0),
+                fields: Vec::new(),
+            });
+            for component in &mut row.components {
+                component.component = ComponentId(self.u32()?);
+                let fields = self.count(4 + 2)?;
+                component
+                    .fields
+                    .resize_with(fields, || (String::new(), Value::Bool(false)));
+                for (name, value) in &mut component.fields {
+                    self.read_string(name)?;
+                    let tag = self.u8()?;
+                    if let (3, Value::String(text)) = (tag, &mut *value) {
+                        self.read_string(text)?;
+                    } else {
+                        *value = self.tagged_value(tag, MAX_VALUE_DEPTH)?;
+                    }
+                }
+            }
+            push(&mut row)?;
+        }
+        if self.cursor != self.bytes.len() {
+            return Err(format!(
+                "XGCB 尾部有 {} 字节多余数据",
+                self.bytes.len() - self.cursor
+            ));
+        }
+        Ok(())
+    }
+
     fn take(&mut self, length: usize) -> std::result::Result<&'a [u8], String> {
         let end = self
             .cursor
@@ -345,9 +388,21 @@ impl<'a> Reader<'a> {
     }
 
     fn string(&mut self) -> std::result::Result<String, String> {
+        let mut text = String::new();
+        self.read_string(&mut text)?;
+        Ok(text)
+    }
+
+    fn read_string(&mut self, text: &mut String) -> std::result::Result<(), String> {
         let length = self.u32()? as usize;
         let bytes = self.take(length)?;
-        String::from_utf8(bytes.to_vec()).map_err(|err| format!("XGCB 字符串不是 UTF-8：{err}"))
+        if text.as_bytes() != bytes {
+            let decoded = std::str::from_utf8(bytes)
+                .map_err(|err| format!("XGCB 字符串不是 UTF-8：{err}"))?;
+            text.clear();
+            text.push_str(decoded);
+        }
+        Ok(())
     }
 
     fn count(&mut self, min_entry_size: usize) -> std::result::Result<usize, String> {
@@ -384,7 +439,12 @@ impl<'a> Reader<'a> {
         if levels == 0 {
             return Err(format!("XGCB 值嵌套超过 {MAX_VALUE_DEPTH} 层"));
         }
-        Ok(match self.u8()? {
+        let tag = self.u8()?;
+        self.tagged_value(tag, levels)
+    }
+
+    fn tagged_value(&mut self, tag: u8, levels: usize) -> std::result::Result<Value, String> {
+        Ok(match tag {
             0 => Value::Bool(self.u8()? != 0),
             1 => Value::I64(self.u64()? as i64),
             2 => Value::F64(self.f64()?),

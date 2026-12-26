@@ -1,0 +1,27 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.61s
+     Running unittests src\lib.rs (target\debug\deps\xgc_store-223fbada34b59a83.exe)
+
+running 1 test
+
+thread 'world_rows::tests::saved_world_keeps_one_entity_per_line_without_reformatting_literals' (6120) panicked at crates\xgc-store\src\world_rows.rs:90:13:
+assertion `left == right` failed
+  left: "\"id\": \"0\""
+ right: "{\"id\":\"0\",\"revision\":1,\"components\":[{\"component\":257,\"fields\":[[\"position\",{\"kind\":\"vec3\",\"value\":[0.0,0.0,0.0]}],[\"rotation\",{\"kind\":\"quat\",\"value\":[0.0,0.0,0.0,1.0]}],[\"scale\",{\"kind\":\"vec3\",\"value\":[1.0,1.0,1.0]}]]},{\"component\":259,\"fields\":[[\"value\",{\"kind\":\"string\",\"value\":\"换行\\n  空格\"}]]}]}"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test world_rows::tests::saved_world_keeps_one_entity_per_line_without_reformatting_literals ... FAILED
+
+failures:
+
+failures:
+    world_rows::tests::saved_world_keeps_one_entity_per_line_without_reformatting_literals
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p xgc-store --lib`

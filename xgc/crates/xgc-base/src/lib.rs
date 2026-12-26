@@ -97,13 +97,24 @@ impl Serialize for EntityId {
 
 impl<'de> Deserialize<'de> for EntityId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        let id = text
-            .parse::<u64>()
-            .map(Self)
-            .map_err(|err| D::Error::custom(format!("实体 ID 不是十进制 u64：{err}")))?;
-        id.validate().map_err(D::Error::custom)?;
-        Ok(id)
+        // JSON 通常能借用十进制原文；含转义符时也可从反序列化器的临时缓冲解析。
+        struct Decimal;
+        impl serde::de::Visitor<'_> for Decimal {
+            type Value = EntityId;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string")
+            }
+
+            fn visit_str<E: DeError>(self, text: &str) -> Result<EntityId, E> {
+                let raw = text
+                    .parse::<u64>()
+                    .map_err(|err| E::custom(format!("实体 ID 不是十进制 u64：{err}")))?;
+                EntityId(raw).validate().map_err(E::custom)?;
+                Ok(EntityId(raw))
+            }
+        }
+        deserializer.deserialize_str(Decimal)
     }
 }
 

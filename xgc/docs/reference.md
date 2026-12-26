@@ -246,7 +246,7 @@ for line in p.stdout.splitlines():
 | 数据 | 版本 | 位置 / 备注 |
 |---|---|---|
 | 原生项目清单 `project.xgc` | **4** | `xgc-store` 项目模块；`next_entity_id`、`scene_catalog` 必填，`native_plugins` 可选。只读写 v4。 |
-| 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。 |
+| 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。保存时每个实体占一行，字段值与字符串转义规则不变。读取不依赖换行位置。 |
 | 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
 | 二进制世界 `XGCB` | **8** | `xgc-store/src/binary.rs`，magic `XGCB`，固定小端；`cook`/`pack` 生成到 `Worlds/`。 |
 | 烹饪产物 `cook.json` | **3** | `CUTOVER.md` 打包/清单记录；包清单签场景目录、ID 水位、输入、渲染、碰撞、文件表。 |

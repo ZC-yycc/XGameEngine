@@ -1,0 +1,13 @@
+running 1 test
+test static_city_load::cold ...
+thread 'static_city_load::cold' (17284) panicked at crates\xgc-player\src\static_city_load.rs:94:59:
+called `Result::unwrap()` on an `Err` value: "恢复世界失败：JSON 错误：trailing characters at line 29371186 column 15"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    static_city_load::cold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 2.67s

@@ -343,18 +343,27 @@ fn upgrades_v6_world_without_rounding_unrelated_numeric_fields() {
     write_current_manifest(&source, 2);
     let current = fs::read_to_string(&main).unwrap();
     // 这是实际角色场景中的粗糙度，默认 f64 JSON 解析会把最后一位读错。
-    let field = "\"value\": 0.9200000166893005";
-    assert!(current.contains(field));
-    let old = current.replacen("\"format_version\": 7", "\"format_version\": 6", 1);
+    let check_roughness = |text: &str| {
+        let document: serde_json::Value = serde_json::from_str(text).unwrap();
+        let fields = document["payload"]["entities"][0]["components"][0]["fields"]
+            .as_array()
+            .unwrap();
+        let field = fields.iter().find(|pair| pair[0] == "roughness").unwrap();
+        assert_eq!(field[1]["value"].as_f64(), Some(f64::from(0.92_f32)));
+        assert!(text.contains("0.9200000166893005"));
+        document
+    };
+    // 旧输入沿用多行缩进。升级后的整份文件仍须与正式保存器逐字节一致。
+    let mut prior = check_roughness(&current);
+    prior["format_version"] = 6.into();
+    let old = serde_json::to_string_pretty(&prior).unwrap();
+    check_roughness(&old);
     assert_ne!(old, current);
     fs::write(&main, &old).unwrap();
 
     status(&migrate(&source, &target, false), 0);
     let migrated = fs::read_to_string(target.join(MAIN_WORLD)).unwrap();
-    assert!(
-        migrated.contains(field),
-        "迁移不得改写无关材质值：{migrated}"
-    );
+    check_roughness(&migrated);
     assert_eq!(migrated, current);
     assert_eq!(fs::read_to_string(main).unwrap(), old);
 }

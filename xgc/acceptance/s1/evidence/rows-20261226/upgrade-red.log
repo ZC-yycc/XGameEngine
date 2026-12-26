@@ -1,0 +1,32 @@
+Running tests\upgrade_project.rs (target\debug\deps\upgrade_project-d681ebd5195cd52e.exe)
+
+running 13 tests
+test check_reports_entity_ids_and_document_cursors_above_project_watermark ... ok
+test field_prefabs::upgrades_field_only_prefabs_offline_and_rejects_ambiguous_sources ... ok
+test invalid_prefab_and_pending_apply_leave_projects_untouched ... ok
+test native_behavior::rejects_invalid_v7_overrides_and_guid_chains_before_staging ... ok
+test native_behavior::rejects_missing_unknown_and_conflicting_bundle_before_staging ... ok
+test native_behavior::world_and_nested_variants_share_typed_ids_and_keep_source_guids ... ok
+test rejects_duplicate_ids_and_unsafe_output_paths_without_writes ... ok
+test snapshot_commands_cannot_overwrite_a_registered_scene ... ok
+test upgrades_native_project_without_rewriting_worlds_or_guids ... ok
+test upgrades_only_v6_prefabs_in_a_current_project_and_preserves_current_assets ... ok
+test upgrades_v2_scene_catalog_without_reissuing_ids_or_rewriting_assets ... ok
+test upgrades_v3_preserving_logical_scene_names_build_order_and_asset_bytes ... ok
+test upgrades_v6_world_without_rounding_unrelated_numeric_fields ... FAILED
+
+failures:
+
+---- upgrades_v6_world_without_rounding_unrelated_numeric_fields stdout ----
+
+thread 'upgrades_v6_world_without_rounding_unrelated_numeric_fields' (24812) panicked at crates\xgc-cli\tests\upgrade_project.rs:347:5:
+assertion failed: current.contains(field)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    upgrades_v6_world_without_rounding_unrelated_numeric_fields
+
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.92s
+
+error: test failed, to rerun pass `-p xgc-cli --test upgrade_project`

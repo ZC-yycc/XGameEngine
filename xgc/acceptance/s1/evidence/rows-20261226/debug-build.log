@@ -1,0 +1,14 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+error: linking with `link.exe` failed: exit code: 1120
+  |
+  = note: some arguments are omitted. use `--verbose` to show all linker arguments
+  = note: libwgpu_hal-52310c0b1ad57059.rlib(wgpu_hal-52310c0b1ad57059.wgpu_hal.373e2169fa754e0d-cgu.08.rcgu.o) : error LNK2019: 无法解析的外部符号 _RNvXs0_NtNtNtCs8xEFJqa6dYS_4core4iter8adapters3mapINtB5_3MapINtNtNtBb_5slice4iter4IterNtCs4XUoX5VvQ74_10wgpu_types13TextureFormatENCNvMs1_NtNtCs4K3rEGLm8e7_8wgpu_hcl6vulkan6deviceNtB2e_6Device16create_swapchain0ENtNtNtB9_6traits8iterator8Iterator9size_hintB2g_，函数 _RINvMsj_NtCsfQUUnEvlYZE_5alloc3vecINtB6_3VecNtNtNtCsg8AMba2zETu_3ash2vk5enums6FormatE14extend_trustedINtNtNtNtCs8xEFJqa6dYS_4core4iter8adapters3map3MapINtNtNtB1K_5slice4iter4IterNtCs4XUoX5VvQ74_10wgpu_types13TextureFormatENCNvMs1_NtNtCs4K3rEGLm8e7_8wgpu_hal6vulkan6deviceNtB3I_6Device16create_swapchain0EEB3K_ 中引用了该符号
+          E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc.exe : fatal error LNK1120: 1 个无法解析的外部命令
+
+
+error: could not compile `xgc-cli` (bin "xgc") due to 1 previous error

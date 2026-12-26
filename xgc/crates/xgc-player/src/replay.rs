@@ -245,6 +245,7 @@ fn run_headless_with_capture(
     } else {
         None
     };
+    drop(loaded);
     let mut input = WindowInput::default();
     let stats = run_headless_steps(runner, replay.frames(), |runner, step| {
         replay.feed(step, &mut input);

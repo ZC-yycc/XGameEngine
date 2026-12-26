@@ -1416,7 +1416,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包五轮达标，50k 和 200k 原生项目、200k 发布包仍超过 300 ms。 |
+| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中当前保存器生成的 50k 原生项目与发布包各五轮达标，200k 两种入口仍超过 300 ms。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
 | M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
@@ -1636,3 +1636,11 @@ S5 与 S1 共用窗口合成路径。[2 GiB 实窗复跑](acceptance/s1/evidence
 构建环境出现三次中断。[并发构建](acceptance/s1/evidence/cold-20261226/link-failure.log)在编译 `mounts` 时 rustc 报堆损坏。[串行构建](acceptance/s1/evidence/cold-20261226/msvc-serial-failure.log)中 MSVC 链接 `entity_ids` 时发生访问冲突，结束已报错的链接进程后其错误报告快照还占用输出文件，触发 [LNK1104](acceptance/s1/evidence/cold-20261226/locked-after-crash.log)。释放该构建的错误报告快照后，仅本次进程设置 `_LINK_=/DEBUG:NONE /INCREMENTAL:NO`，保持测试配置、断言和目标范围不变。
 
 [全工作区](acceptance/s1/evidence/cold-20261226/workspace.log)使用 `cargo test --offline --locked --workspace --all-targets --no-fail-fast -j 1 -- --test-threads=1`。237 个目标共 1,254 项通过、0 失败、40 项默认忽略。格式、全目标 check、严格 Clippy 与 xtask 通过。MSVC 建库提示仍显示为 `linker_messages`。CLI 的 check、run 60、plan 通过，XGame 与 LanternHarbor 均为 0 问题。[独立播放器与 CLI](acceptance/s1/evidence/cold-20261226/smoke.log)分别按入口与文件名主干加载两档发布包，首步哈希一致。Showcase 的 151 个检查点、同机严格截图和仓库截图均复现[已归档记录](acceptance/showcase-trace-refresh/README.md)。
+
+### 2026-12-26 S1 原生项目和发布包逐行恢复
+
+播放器和 `run-cooked` 启动共用逐行恢复。实体出现错误、文件未结束或挂载失败时不得替换旧世界。世界 JSON 保存改为每个实体一行，事务日志、预制体、实体身份和字段顺序保持原约定。两档新生成的 XGCB 与 `4123119` 的输入逐字节相同。[各阶段对照](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)记录了同输入读取、排版对照和重新生成后的正式五轮。当前 50k 两种入口均达标，200k 两种入口仍超预算。原缩进文件没有自动改写，50k 原缩进输入仍超预算。
+
+Release 首次并发构建中 rustc 在编译 `xgc-host` 时出现内部错误，串行重试编译 `xgc-player` 测试目标时以 `0xc0000005` 退出。后续使用原 Release 配置、`-j 4` 完成播放器测试程序和 CLI 构建。对照期间的两次进程异常与正式复核结果已分开归档。首次全量测试中[升级用例](acceptance/s1/evidence/rows-20261226/upgrade-red.log)将缩进空格写进了粗糙度判断。改用多行 v6 输入、校验精确浮点值和十进制字面量，再与当前保存器逐字节比对，[升级专项 13 项](acceptance/s1/evidence/rows-20261226/upgrade.log)通过。
+
+[全量回归](acceptance/s1/evidence/rows-20261226/workspace.log)按 `cargo test --offline --locked --workspace --all-targets --no-fail-fast -j 1 -- --test-threads=1` 复跑，238 个目标共 1,259 项通过、0 失败、40 项默认忽略。格式、全目标 check、Clippy `-D warnings` 和 xtask 通过。调试构建沿用本进程的 `_LINK_=/DEBUG:NONE /INCREMENTAL:NO`，MSVC 建库提示仍显示为 `linker_messages`。单独构建 CLI 两次报告 [wgpu-hal 链接失败](acceptance/s1/evidence/rows-20261226/debug-build.log)，先仅对该依赖关闭调试信息重编通过。随后只清理本工作区该依赖的 dev 编译缓存，[按原配置重建](acceptance/s1/evidence/rows-20261226/debug-normal.log)并复跑下列检查，未改仓库构建选项。CLI 的 check、run 60、plan 通过，XGame 和 LanternHarbor 均为 0 问题。[两档发布包冒烟](acceptance/s1/evidence/rows-20261226/smoke.log)的 CLI 和独立播放器首步哈希均一致。Showcase 的 151 个检查点和四图同机严格门禁、仓库门禁输出逐字节复现[归档记录](acceptance/showcase-trace-refresh/README.md)。

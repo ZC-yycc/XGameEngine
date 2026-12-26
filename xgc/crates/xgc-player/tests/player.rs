@@ -184,8 +184,6 @@ fn player_applies_root_motion_in_the_same_order_as_the_cli() {
 
 #[test]
 fn selects_a_named_scene_from_the_project_manifest() {
-    use xgc_store::{save_project, ProjectContent, ProjectManifest};
-
     let dir = std::env::temp_dir().join(format!(
         "xgc_player_project_{}_{}",
         std::process::id(),
@@ -212,43 +210,7 @@ fn selects_a_named_scene_from_the_project_manifest() {
     extra.spawn((Transform::default(),));
     extra.spawn((Transform::default(),));
     xgc_store::save_world(&dir.join("scenes/extra.json"), &extra.world_data()).unwrap();
-    save_project(
-        &dir.join("project.xgc"),
-        &ProjectManifest {
-            format_version: xgc_store::PROJECT_FORMAT_VERSION,
-            native_plugins: Vec::new(),
-            next_entity_id: extra.next_entity_id().raw(),
-            name: "demo".to_string(),
-            scene_catalog: xgc_store::SceneCatalog {
-                entry_scene: "Scenes/Main.ron".into(),
-                build_order: vec!["Scenes/Extra.ron".into()],
-                files: vec![
-                    xgc_store::SceneFile {
-                        scene: "Scenes/Main.ron".into(),
-                        world: "scenes/main.json".into(),
-                    },
-                    xgc_store::SceneFile {
-                        scene: "Scenes/Extra.ron".into(),
-                        world: "scenes/extra.json".into(),
-                    },
-                ],
-            },
-            content: ProjectContent {
-                models: "Resources".to_string(),
-                textures: "Resources".to_string(),
-                audio: "Resources".to_string(),
-                shaders: None,
-                prefabs: "Prefabs".to_string(),
-                scripts: "Scripts".to_string(),
-            },
-            search_paths: vec!["Shared".into()],
-            input: None,
-            render: Default::default(),
-            quality: Default::default(),
-            layers: Default::default(),
-        },
-    )
-    .unwrap();
+    write_test_project(&dir, extra.next_entity_id().raw());
 
     let trust = NativePluginTrust::default();
     let stats = run_headless(&dir, 3, None, trust).unwrap();
@@ -287,4 +249,90 @@ fn selects_a_named_scene_from_the_project_manifest() {
     );
     std::fs::remove_dir_all(&cooked).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn write_test_project(dir: &Path, next_entity_id: u64) {
+    use xgc_store::{save_project, ProjectContent, ProjectManifest};
+    save_project(
+        &dir.join("project.xgc"),
+        &ProjectManifest {
+            format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            native_plugins: Vec::new(),
+            next_entity_id,
+            name: "demo".to_string(),
+            scene_catalog: xgc_store::SceneCatalog {
+                entry_scene: "Scenes/Main.ron".into(),
+                build_order: vec!["Scenes/Extra.ron".into()],
+                files: vec![
+                    xgc_store::SceneFile {
+                        scene: "Scenes/Main.ron".into(),
+                        world: "scenes/main.json".into(),
+                    },
+                    xgc_store::SceneFile {
+                        scene: "Scenes/Extra.ron".into(),
+                        world: "scenes/extra.json".into(),
+                    },
+                ],
+            },
+            content: ProjectContent {
+                models: "Resources".to_string(),
+                textures: "Resources".to_string(),
+                audio: "Resources".to_string(),
+                shaders: None,
+                prefabs: "Prefabs".to_string(),
+                scripts: "Scripts".to_string(),
+            },
+            search_paths: vec!["Shared".into()],
+            input: None,
+            render: Default::default(),
+            quality: Default::default(),
+            layers: Default::default(),
+        },
+    )
+    .unwrap();
+}
+
+#[path = "../../xgc-sim/tests/support/mod.rs"]
+mod allocations;
+
+#[test]
+fn startup_reuses_entity_storage_for_both_world_formats() {
+    fn measure(count: usize) -> [u64; 2] {
+        let root =
+            std::env::temp_dir().join(format!("xgc_player_rows_{}_{}", std::process::id(), count));
+        std::fs::create_dir(&root).unwrap();
+        let mut world = World::new();
+        for index in 0..count {
+            world.spawn((Transform {
+                position: [index as f32, 0.0, 0.0],
+                ..Default::default()
+            },));
+        }
+        let data = world.world_data();
+        xgc_store::save_world(&root.join("scenes/main.json"), &data).unwrap();
+        xgc_store::save_world(&root.join("scenes/extra.json"), &data).unwrap();
+        write_test_project(&root, data.next_id);
+        let cooked = package(&root, &world, &[]);
+        let calls = [&root, &cooked].map(|path| {
+            allocations::reset_counter();
+            let stats = run_headless(path, 0, None, NativePluginTrust::default()).unwrap();
+            let calls = allocations::snapshot().unwrap().0;
+            assert_eq!(stats.entities, count);
+            assert_eq!(stats.state_hash, world.state_hash());
+            calls
+        });
+        std::fs::remove_dir_all(root).unwrap();
+        calls
+    }
+
+    // 扣掉宿主固定开销。数值组件无需逐行分配组件表、字段表或字段名。
+    let small = measure(64);
+    let large = measure(4096);
+    println!("startup allocations [JSON, XGCB] 64={small:?} 4096={large:?}");
+    for (format, i) in [("JSON", 0), ("XGCB", 1)] {
+        assert!(
+            large[i] <= small[i] + 512,
+            "{format}: {small:?} -> {large:?}"
+        );
+    }
 }

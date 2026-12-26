@@ -32,11 +32,15 @@ pub fn load_world_dir(path: &Path) -> Result<WorldData, String> {
 
 /// 原生项目和游戏包都可以按清单登记名或唯一文件名主干选场景。
 pub fn load_world_dir_scene(path: &Path, scene: Option<&str>) -> Result<WorldData, String> {
-    Ok(load_scene(path, scene)?.data)
+    match load_scene(path, scene)?.source {
+        SceneSource::Project(_, text) => {
+            xgc_store::decode_world_json(text.as_bytes()).map_err(|err| err.to_string())
+        }
+        SceneSource::Cooked(session) => session.entry_data(),
+    }
 }
 
 struct LoadedScene {
-    data: WorldData,
     source: SceneSource,
     scene: String,
 }
@@ -53,10 +57,10 @@ impl LoadedScene {
         trust: NativePluginTrust<'_>,
         uses_input: bool,
     ) -> Result<PlayingScene, String> {
-        let session = match &self.source {
-            SceneSource::Project(session) => session,
+        let (session, text) = match &self.source {
+            SceneSource::Project(session, text) => (session, text),
             SceneSource::Cooked(session) => {
-                let world = session.restore_world(&self.data)?;
+                let world = session.restore_world()?;
                 let (runner, meshes, input) =
                     session.runner(world, self.scene.clone(), trust, uses_input)?;
                 return Ok(PlayingScene {
@@ -72,8 +76,7 @@ impl LoadedScene {
         } else {
             session.project_components().create_world()
         };
-        world
-            .restore_world_data(&self.data)
+        xgc_store::restore_world_json(&mut world, text)
             .map_err(|err| format!("恢复世界失败：{err}"))?;
         // 有原生代码时，即使无头不采样输入也要先拒绝坏映射，不能先执行 DLL 初始化。
         let input = if uses_input || !manifest.native_plugins.is_empty() {
@@ -102,21 +105,21 @@ impl LoadedScene {
 }
 
 enum SceneSource {
-    Project(Box<ProjectSession>),
+    Project(Box<ProjectSession>, String),
     Cooked(CookedSession),
 }
 
 impl SceneSource {
     fn root(&self) -> &Path {
         match self {
-            Self::Project(project) => project.root(),
+            Self::Project(project, _) => project.root(),
             Self::Cooked(session) => session.root(),
         }
     }
 
     fn render_settings(&self) -> (RenderSettings, RenderQuality) {
         match self {
-            Self::Project(project) => {
+            Self::Project(project, _) => {
                 let manifest = project.manifest();
                 (manifest.render, manifest.quality)
             }
@@ -134,21 +137,19 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
     {
         let project = ProjectSession::open(path).map_err(|err| format!("读取项目失败：{err}"))?;
         let (file, identity) = project.manifest().scene_catalog.select(scene)?;
-        let data = project
-            .load_scene(&file.world)
+        let text = project
+            .read_scene_text(&file.world)
             .map_err(|err| format!("读取场景 {} 失败：{err}", file.world))?;
         return Ok(LoadedScene {
-            data,
             scene: identity.to_owned(),
-            source: SceneSource::Project(Box::new(project)),
+            source: SceneSource::Project(Box::new(project), text),
         });
     }
-    let (session, data, scene) = CookedSession::open(path, scene).map_err(|err| match err {
+    let (session, scene) = CookedSession::open(path, scene).map_err(|err| match err {
         CookedOpenError::Verification(_) => format!("cooked 文件校验失败：{err}"),
         _ => err.to_string(),
     })?;
     Ok(LoadedScene {
-        data,
         scene,
         source: SceneSource::Cooked(session),
     })
@@ -163,6 +164,7 @@ pub fn run_headless(
 ) -> Result<PlayerStats, String> {
     let loaded = load_scene(path, scene)?;
     let PlayingScene { runner, .. } = loaded.runner(trust, false)?;
+    drop(loaded);
     run_headless_steps(runner, frames, |runner, _| runner.step().map(|_| ()))
 }
 
