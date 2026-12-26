@@ -125,6 +125,35 @@ class Gate(unittest.TestCase):
         for elapsed, failed in [(1_500_000, False), (1_500_001, True)]:
             self.assertEqual(gate.compare(name, lambda *_: dict(row, median_ns=elapsed))["failed"], failed)
 
+    def test_recorded_render_submit_pairs(self):
+        # 托管机只复核采集结果。按实际进程顺序重放判定，防止报告摘要与原始帧脱节。
+        import gate
+        name = "render_submit_100k"
+        head = "f46dfbcd48a6d850be7a21f42739d0f03d401e17"
+        base = "732974f95f51cd611a964b70e2554a4a5a871b5f"
+        reference = None
+        for suffix in ("", "-repeat"):
+            path = gate.HERE / "bench" / "evidence" / f"{head[:7]}{suffix}.json"
+            report = json.loads(path.read_text(encoding="utf8"))
+            self.assertEqual(report["commits"], {"base": base, "head": head})
+            result = report["results"][name]
+            samples = []
+            for index, pair in enumerate(result["pairs"]):
+                sides = ["head", "base"] if index % 2 else ["base", "head"]
+                self.assertEqual(list(pair), sides + ["ratio"])
+                for side in sides:
+                    row = pair[side]
+                    reference = reference or row["workload"]
+                    self.assertEqual(row["workload"], reference)
+                    values = [f"{ns}ns" for ns in row["samples_ns"]]
+                    line = (f"M5 {name} {reference} median={row['median_ns']}ns "
+                            f"min={values[0]} max={values[-1]} samples=[{', '.join(values)}]\n"
+                            "test result: ok. 1 passed; 0 failed; 0 ignored;")
+                    samples.append(gate.parse(name, line))
+            sequence = iter(samples)
+            self.assertEqual(gate.compare(name, lambda *_: next(sequence)), result)
+            self.assertFalse(result["failed"])
+
     def test_different_probes_cannot_be_compared(self):
         import gate
         with tempfile.TemporaryDirectory() as directory, patch.object(gate.subprocess, "run") as build:

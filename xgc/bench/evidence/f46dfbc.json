@@ -1,0 +1,183 @@
+{
+  "commits": {
+    "base": "732974f95f51cd611a964b70e2554a4a5a871b5f",
+    "head": "f46dfbcd48a6d850be7a21f42739d0f03d401e17"
+  },
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "runner": "local",
+  "results": {
+    "render_submit_100k": {
+      "failed": false,
+      "block_ratios": [
+        0.009857570565737328
+      ],
+      "pairs": [
+        {
+          "base": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 29596600,
+            "samples_ns": [
+              28911300,
+              29075400,
+              29216200,
+              29327900,
+              29596600,
+              29649400,
+              29675500,
+              29812600,
+              32538700
+            ]
+          },
+          "head": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 315500,
+            "samples_ns": [
+              312200,
+              312600,
+              314000,
+              314600,
+              315500,
+              318700,
+              320900,
+              321900,
+              345500
+            ]
+          },
+          "ratio": 0.010660008244190212
+        },
+        {
+          "head": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 326500,
+            "samples_ns": [
+              316300,
+              319000,
+              321500,
+              324000,
+              326500,
+              332300,
+              332500,
+              335400,
+              347200
+            ]
+          },
+          "base": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 29012600,
+            "samples_ns": [
+              28702500,
+              28828700,
+              28871200,
+              28890800,
+              29012600,
+              29058500,
+              29087100,
+              29110900,
+              29137000
+            ]
+          },
+          "ratio": 0.011253731137505774
+        },
+        {
+          "base": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 28891500,
+            "samples_ns": [
+              28744300,
+              28770900,
+              28831100,
+              28863500,
+              28891500,
+              28952600,
+              29099800,
+              29120400,
+              29216300
+            ]
+          },
+          "head": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 284800,
+            "samples_ns": [
+              270600,
+              274000,
+              277000,
+              284200,
+              284800,
+              287000,
+              308100,
+              312500,
+              350000
+            ]
+          },
+          "ratio": 0.009857570565737328
+        },
+        {
+          "head": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 279900,
+            "samples_ns": [
+              270200,
+              274600,
+              277700,
+              278700,
+              279900,
+              282400,
+              284500,
+              288300,
+              305000
+            ]
+          },
+          "base": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 29154200,
+            "samples_ns": [
+              28838200,
+              28898700,
+              28915200,
+              28968800,
+              29154200,
+              29187500,
+              29271400,
+              29435000,
+              29807700
+            ]
+          },
+          "ratio": 0.009600675031384844
+        },
+        {
+          "base": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 29244000,
+            "samples_ns": [
+              28829800,
+              29093900,
+              29146300,
+              29181700,
+              29244000,
+              29325500,
+              29361000,
+              29372500,
+              29468300
+            ]
+          },
+          "head": {
+            "workload": "submitted=100000 culled=0 draws=2 pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/NVIDIA GeForce RTX 2060",
+            "median_ns": 283200,
+            "samples_ns": [
+              274500,
+              276100,
+              277500,
+              282100,
+              283200,
+              284400,
+              285000,
+              312800,
+              356600
+            ]
+          },
+          "ratio": 0.009684037751333608
+        }
+      ]
+    }
+  }
+}
