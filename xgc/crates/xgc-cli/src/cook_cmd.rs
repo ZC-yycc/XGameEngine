@@ -19,11 +19,7 @@ use xgc_store::{
 };
 use xgc_world::{builtin_registry, ProjectComponents, World, WorldData};
 
-use crate::runtime_cmd::{load_native_runtime, native_runtime, read_native_manifest};
-
-fn cook_runtime(root: &Path) -> Result<CookRuntime, String> {
-    Ok(load_native_runtime(root, "xgc cook")?.unwrap_or_else(|| CookRuntime::standalone(root)))
-}
+use crate::runtime_cmd::{native_runtime, read_native_manifest};
 
 pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
     let (Some(root), Some(out)) = (root, out) else {
@@ -31,30 +27,25 @@ pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
         return ExitCode::from(2);
     };
     let root = Path::new(root);
-    let runtime = match cook_runtime(root) {
+    let project = match read_native_manifest(&root.join("project.xgc"), "xgc cook") {
         Ok(runtime) => runtime,
         Err(err) => {
             eprintln!("{err}");
             return ExitCode::from(2);
         }
     };
+    let runtime = project
+        .as_ref()
+        .map_or_else(|| CookRuntime::standalone(root), native_runtime);
     let search = SearchPaths::new(&runtime.search_paths);
     let registry = builtin_registry();
-    let mut prefab_bytes = BTreeMap::new();
+    let mut prefabs = PrefabInputs::new(project.as_ref().map(|m| m.next_entity_id));
     match xgc_asset::cook_project_with_prefab_dependencies(
         root,
         Path::new(out),
         runtime,
         |root, catalog, path| {
-            read_prefab_dependencies(
-                root,
-                catalog,
-                path,
-                &search,
-                &registry,
-                &mut prefab_bytes,
-                false,
-            )
+            read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefabs, false)
         },
     ) {
         Ok(manifest) => {
@@ -159,6 +150,7 @@ fn pack_native(path: &Path, out: &Path) -> CommandResult {
         PackInput {
             runtime: native_runtime(manifest),
             catalog: catalog.clone(),
+            project_watermark: Some(manifest.next_entity_id),
             next_entity_id: manifest.next_entity_id,
             worlds,
             require_dependencies: true,
@@ -188,6 +180,7 @@ fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
         .transpose()
         .map_err(|err| (2, err.to_string()))?
         .flatten();
+    let project_watermark = registered.as_ref().map(|s| s.manifest().next_entity_id);
     let (catalog, next_entity_id) = if let (Some(session), Some(file)) = (&registered, file) {
         let manifest = session.manifest();
         let source = &manifest.scene_catalog;
@@ -232,6 +225,7 @@ fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
         PackInput {
             runtime,
             catalog,
+            project_watermark,
             next_entity_id,
             worlds: BTreeMap::from([(scene, data)]),
             require_dependencies: false,
@@ -262,6 +256,7 @@ struct PackInput<'a> {
     runtime: CookRuntime,
     catalog: SceneCatalog,
     next_entity_id: u64,
+    project_watermark: Option<u64>,
     worlds: BTreeMap<String, WorldData>,
     require_dependencies: bool,
     components: Option<&'a ProjectComponents>,
@@ -280,6 +275,7 @@ fn publish_pack(
         runtime,
         mut catalog,
         next_entity_id,
+        project_watermark,
         worlds,
         require_dependencies,
         components,
@@ -299,7 +295,14 @@ fn publish_pack(
             &builtins
         }
     };
-    let mut prefab_bytes = BTreeMap::new();
+    let mut prefabs = PrefabInputs::new(project_watermark);
+    if project_watermark.is_some() {
+        for (name, data) in &worlds {
+            for row in &data.entities {
+                prefabs.owners.insert(row.id, PathBuf::from(name));
+            }
+        }
+    }
     let (manifest, warning) = xgc_asset::pack_project(
         &target,
         runtime,
@@ -326,7 +329,7 @@ fn publish_pack(
                 path,
                 &search,
                 registry,
-                &mut prefab_bytes,
+                &mut prefabs,
                 require_dependencies,
             )
         },
@@ -422,13 +425,30 @@ fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandRes
     Ok(())
 }
 
+// 校验与发布必须消费同一批原文。继承层共享来源，但挂载映射和新增行属于当前文件。
+#[derive(Default)]
+struct PrefabInputs {
+    bytes: BTreeMap<PathBuf, Vec<u8>>,
+    owners: BTreeMap<xgc_base::EntityId, PathBuf>,
+    watermark: Option<u64>,
+}
+
+impl PrefabInputs {
+    fn new(watermark: Option<u64>) -> Self {
+        Self {
+            watermark,
+            ..Self::default()
+        }
+    }
+}
+
 fn read_prefab_dependencies(
     root: &Path,
     catalog: &AssetCatalog,
     path: &Path,
     search: &SearchPaths,
     registry: &Registry,
-    prefab_bytes: &mut BTreeMap<PathBuf, Vec<u8>>,
+    prefabs: &mut PrefabInputs,
     require_dependencies: bool,
 ) -> Result<PrefabDependencies, String> {
     let prefab = resolve_prefab(
@@ -437,7 +457,7 @@ fn read_prefab_dependencies(
         registry,
         |reference| catalog.resolve_unique(reference).map(Path::to_path_buf),
         |path| catalog.unique_reference_for_path(path),
-        |path| match prefab_bytes.entry(path.to_path_buf()) {
+        |path| match prefabs.bytes.entry(path.to_path_buf()) {
             std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.get().clone()),
             std::collections::btree_map::Entry::Vacant(entry) => {
                 // 基资产可能先被变体读取，随后才被选入包。校验和复制始终使用首次读取的原文。
@@ -449,6 +469,18 @@ fn read_prefab_dependencies(
         let relative = path.strip_prefix(root).unwrap_or(path);
         format!("读取预制体 {} 失败：{err}", relative.display())
     })?;
+    if let Some(next) = prefabs.watermark {
+        check_project_watermark(&path.display().to_string(), &prefab.world, next)?;
+    }
+    for id in prefab.owned {
+        if let Some(first) = prefabs.owners.insert(id, path.to_path_buf()) {
+            return Err(format!(
+                "{}：实体 ID {id} 已出现在 {}",
+                path.display(),
+                first.display()
+            ));
+        }
+    }
     let mut paths = referenced_paths(
         root,
         &prefab.world,
@@ -465,7 +497,11 @@ fn read_prefab_dependencies(
             .ok_or_else(|| format!("预制体基资产 {} 不是可组包的项目路径", layer.path.display()))?;
         paths.insert(relative);
     }
-    Ok(PrefabDependencies { paths, bytes })
+    Ok(PrefabDependencies {
+        paths,
+        bytes,
+        next_entity_id: prefab.world.next_id,
+    })
 }
 
 fn referenced_paths(

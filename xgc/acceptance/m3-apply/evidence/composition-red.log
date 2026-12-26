@@ -1,0 +1,61 @@
+     Running tests\project_authoring.rs (target\debug\deps\project_authoring-c8a5a84fb8d0876d.exe)
+
+running 2 tests
+test composition::mcp_composition ... FAILED
+test composition::rpc_composition ... FAILED
+
+failures:
+
+---- composition::mcp_composition stdout ----
+
+thread 'composition::mcp_composition' (16444) panicked at crates\xgc-agent\tests\project_authoring\composition.rs:52:5:
+assertion `left == right` failed: {"failure":{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-agent-project-16860-0\\Prefabs\\variant.prefab.json 失败：格式错误：读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-agent-project-16860-0\\Prefabs\\variant.prefab.json 失败：JSON 错误：unknown field `structure`, expected `base` or `overrides` at line 1 column 253","type":"text"}],"isError":true}}}
+  left: Null
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- composition::rpc_composition stdout ----
+
+thread 'composition::rpc_composition' (22508) panicked at crates\xgc-agent\tests\project_authoring\composition.rs:52:5:
+assertion `left == right` failed: {"failure":{"code":-32000,"message":"读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-agent-project-16860-1\\Prefabs\\variant.prefab.json 失败：格式错误：读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-agent-project-16860-1\\Prefabs\\variant.prefab.json 失败：JSON 错误：unknown field `structure`, expected `base` or `overrides` at line 1 column 253"}}
+  left: Null
+ right: true
+
+
+failures:
+    composition::mcp_composition
+    composition::rpc_composition
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p xgc-agent --test project_authoring`
+     Running tests\prefab_variants.rs (target\debug\deps\prefab_variants-f598b94acac87d20.exe)
+
+running 2 tests
+test composition::project_composition ... FAILED
+test composition::standalone_composition ... FAILED
+
+failures:
+
+---- composition::project_composition stdout ----
+
+thread 'composition::project_composition' (8828) panicked at crates\xgc-editor\tests\prefab_variants\composition.rs:31:60:
+called `Result::unwrap()` on an `Err` value: "读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-prefab-variant-25648-0\\Prefabs\\variant.prefab.json 失败：格式错误：读取预制体 \\\\?\\C:\\Users\\Administrator\\AppData\\Local\\Temp\\xgc-prefab-variant-25648-0\\Prefabs\\variant.prefab.json 失败：JSON 错误：unknown field `structure`, expected `base` or `overrides` at line 1 column 263"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- composition::standalone_composition stdout ----
+
+thread 'composition::standalone_composition' (26832) panicked at crates\xgc-editor\tests\prefab_variants\composition.rs:31:60:
+called `Result::unwrap()` on an `Err` value: "读取预制体失败：JSON 错误：unknown field `structure`, expected `base` or `overrides` at line 1 column 263"
+
+
+failures:
+    composition::project_composition
+    composition::standalone_composition
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p xgc-editor --test prefab_variants`
+error: 2 targets failed:
+    `-p xgc-agent --test project_authoring`
+    `-p xgc-editor --test prefab_variants`

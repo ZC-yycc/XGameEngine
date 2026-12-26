@@ -110,33 +110,52 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
         "(guid: \"feedface\")",
     )
     .unwrap();
-    fs::write(
-        assets.join("Prefabs/first.prefab.json.meta"),
-        "(guid: \"aabbccdd\")",
+    let id = xgc_base::EntityId::from_raw;
+    let parent_path = "Prefabs/first.prefab.json";
+    let child_path = "Prefabs/Nested/second.prefab.json";
+    let base_path = "Prefabs/base.prefab.json";
+    let mut base = World::new();
+    base.reserve_entity_ids(0);
+    base.spawn((xgc_world::Transform::default(),));
+    save_prefab(
+        &assets.join(base_path),
+        &PrefabDefinition::Flat {
+            world: base.world_data(),
+        },
     )
     .unwrap();
-
-    let mut first = World::new();
-    first.spawn((PrefabInstance {
-        source: "Prefabs/Nested/second.prefab.json".into(),
-        source_id: 1,
-        root: true,
-    },));
+    let root_guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let parent_guid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let nested_guid = "cccccccccccccccccccccccccccccccc";
+    for (file, guid) in [
+        (base_path, root_guid),
+        (parent_path, parent_guid),
+        (child_path, nested_guid),
+    ] {
+        fs::write(
+            assets.join(format!("{file}.meta")),
+            format!("(guid: {guid:?})"),
+        )
+        .unwrap();
+    }
     save_prefab(
-        &assets.join("Prefabs/first.prefab.json"),
-        &PrefabDefinition::Flat {
-            world: first.world_data(),
+        &assets.join(parent_path),
+        &PrefabDefinition::Variant {
+            base: format!("guid://{root_guid}"),
+            structure: vec![xgc_store::PrefabOp::Mount {
+                nested: xgc_store::NestedPrefab {
+                    guid: format!("guid://{nested_guid}"),
+                    parent: id(0),
+                    members: vec![(id(1), id(5))],
+                },
+            }],
+            overrides: vec![],
         },
     )
     .unwrap();
     let mut second = World::new();
     second.reserve_entity_ids(1);
     second.spawn((
-        PrefabInstance {
-            source: "guid://aabbccdd".into(),
-            source_id: 0,
-            root: true,
-        },
         Material {
             asset: "guid://feedface".into(),
             ..Material::default()
@@ -163,7 +182,7 @@ fn pack_follows_native_prefabs_and_keeps_material_assets() {
     let mut scene = World::new();
     scene.reserve_entity_ids(2);
     scene.spawn((PrefabInstance {
-        source: "guid://aabbccdd".into(),
+        source: format!("guid://{parent_guid}"),
         source_id: 0,
         root: true,
     },));

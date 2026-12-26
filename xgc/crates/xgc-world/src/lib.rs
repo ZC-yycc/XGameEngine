@@ -76,7 +76,7 @@ pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
     apply_prefab_overrides, detach_prefab_sources, instantiate_prefab, instantiate_prefab_with_ids,
     plan_prefab_apply, remap_parent, revert_prefab, revert_prefab_with_ids, PrefabApplyPlan,
-    PrefabFieldOverride,
+    PrefabAttachment, PrefabFieldOverride,
 };
 pub use raycast::{RaycastHandle, RaycastHit, RaycastProvider, RaycastQuery};
 pub use registry::{builtin_registry, ProjectComponents};

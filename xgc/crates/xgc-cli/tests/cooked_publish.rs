@@ -195,26 +195,51 @@ fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
     let source = fixture.source();
     let cooked = fixture.cooked();
     fs::create_dir_all(source.join("Prefabs/Nested")).unwrap();
-    fs::write(source.join(PARENT_META), r#"(guid: "aabbccdd")"#).unwrap();
-    fs::write(source.join(CHILD_META), r#"(guid: "eeff0011")"#).unwrap();
+
     fs::write(source.join(UNUSED), b"{ broken").unwrap();
     fs::write(source.join(CHILD_SCRIPT), "return 1").unwrap();
     fs::write(source.join("Scripts/a.lua"), first_script(1)).unwrap();
 
-    let mut parent = World::new();
-    parent.reserve_entity_ids(1);
-    parent.spawn((
-        PrefabInstance {
-            source: "guid://eeff0011".into(),
-            source_id: 2,
-            root: true,
-        },
-        Transform::default(),
-    ));
+    let id = xgc_base::EntityId::from_raw;
+    let parent_path = PARENT;
+    let child_path = CHILD;
+    let base_path = "Prefabs/base.prefab.json";
+    let mut base = World::new();
+    base.reserve_entity_ids(1);
+    base.spawn((xgc_world::Transform::default(),));
     save_prefab(
-        &source.join(PARENT),
+        &source.join(base_path),
         &PrefabDefinition::Flat {
-            world: parent.world_data(),
+            world: base.world_data(),
+        },
+    )
+    .unwrap();
+    let root_guid = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let parent_guid = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let nested_guid = "cccccccccccccccccccccccccccccccc";
+    for (file, guid) in [
+        (base_path, root_guid),
+        (parent_path, parent_guid),
+        (child_path, nested_guid),
+    ] {
+        fs::write(
+            source.join(format!("{file}.meta")),
+            format!("(guid: {guid:?})"),
+        )
+        .unwrap();
+    }
+    save_prefab(
+        &source.join(parent_path),
+        &PrefabDefinition::Variant {
+            base: format!("guid://{root_guid}"),
+            structure: vec![xgc_store::PrefabOp::Mount {
+                nested: xgc_store::NestedPrefab {
+                    guid: format!("guid://{nested_guid}"),
+                    parent: id(1),
+                    members: vec![(id(2), id(5))],
+                },
+            }],
+            overrides: vec![],
         },
     )
     .unwrap();
@@ -236,7 +261,7 @@ fn a_failed_transitive_prefab_read_keeps_the_previous_package() {
     let mut scene = World::new();
     scene.spawn((
         PrefabInstance {
-            source: "guid://aabbccdd".into(),
+            source: format!("guid://{parent_guid}"),
             source_id: 1,
             root: true,
         },
@@ -341,6 +366,7 @@ fn pack_and_cook_read_the_same_variant_chain_before_publishing() {
     )
     .unwrap();
     let variant = |base: &str, x| PrefabDefinition::Variant {
+        structure: vec![],
         base: format!("guid://{base}"),
         overrides: vec![PrefabFieldOverride {
             source_id,

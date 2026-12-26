@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{json, Value as Json};
+#[path = "project_authoring/composition.rs"]
+mod composition;
 use xgc_agent::Agent;
 use xgc_base::EntityId;
 use xgc_store::{
@@ -250,6 +252,7 @@ fn field_revert_plan_uses_variant_guid_and_project_duplicate_checks() {
     )
     .unwrap();
     let definition = PrefabDefinition::Variant {
+        structure: vec![],
         base: format!("guid://{base_guid}"),
         overrides: vec![PrefabFieldOverride {
             source_id,

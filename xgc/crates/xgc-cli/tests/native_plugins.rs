@@ -415,11 +415,8 @@ impl Fixture {
 
     fn save_documents(&self, scene: WorldData, prefab: WorldData) {
         save_world(&self.0.join(SCENE), &scene).unwrap();
-        save_prefab(
-            &self.0.join(PREFAB),
-            &PrefabDefinition::Flat { world: prefab },
-        )
-        .unwrap();
+        let asset = PrefabDefinition::Flat { world: prefab };
+        save_prefab(&self.0.join(PREFAB), &asset).unwrap();
     }
 
     fn write_gain_variant(&self) {
@@ -434,6 +431,7 @@ impl Fixture {
         save_prefab(
             &self.0.join(VARIANT),
             &PrefabDefinition::Variant {
+                structure: vec![],
                 base: format!("guid://{BASE_GUID}"),
                 overrides: vec![PrefabFieldOverride {
                     source_id: EntityId::from_raw(PREFAB_ID),

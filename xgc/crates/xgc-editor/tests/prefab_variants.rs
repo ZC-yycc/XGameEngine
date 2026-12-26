@@ -1,6 +1,8 @@
 //! 从编辑器入口验证变体继承、来源身份和整树 Revert。
 
 use std::fs;
+#[path = "prefab_variants/composition.rs"]
+mod composition;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -487,6 +489,7 @@ fn write_variant_layer(path: &Path, base: &str, overrides: Vec<PrefabFieldOverri
     save_prefab(
         path,
         &PrefabDefinition::Variant {
+            structure: vec![],
             base: format!("guid://{base}"),
             overrides,
         },

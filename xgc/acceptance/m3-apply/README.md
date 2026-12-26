@@ -1,4 +1,43 @@
-# M3 普通预制体结构性 Apply 验收
+# M3 预制体结构性 Apply 验收
+
+## 2026-12-26 变体结构和嵌套实例
+
+格式与写回步骤见[预制体格式与挂载](../../docs/reference.md#预制体格式与挂载)，旧项目升级见[迁移指南](../../docs/migration-guide.md#7-预制体与变体)。交付范围是变体的结构编辑和嵌套资产生命周期。实窗合成和 present 另行验收。
+
+| 路径 | 复验内容 |
+|---|---|
+| 编辑器项目、独立场景 | 同一资产同时作为基资产和挂载实例，增删成员与组件、重挂父节点、字段与整树还原。引入挂载环后，拒绝写回并保持草稿和场景原文。 |
+| JSON-RPC、MCP | 新增叶节点、删除来源、保留组件覆盖、继承内层改动。预览后外部改动依赖时拒绝提交，场景、资产及草稿保持原状。 |
+| 项目领号、撤销与重做 | 将另一棵独立实例挂到变体，连续领取外层来源 ID。撤销恢复独立关联。重做和重开保留来源，内层位置继续继承。 |
+| Lua | 两层挂载共享同一基资产，展开得到三份去重原文。验证两级来源链，生成后销毁中间根，外层存活且内层分支完整消失。 |
+| 体检与打包 | 继承的行不重复占号。挂载分配的 ID 参与项目水位和重复检查。超水位时 cook、pack 都拒绝替换已有发布目录。 |
+
+第一次在旧代码上运行四入口用例时，均报 `unknown field structure`，见[旧实现日志](evidence/composition-red.log)。加入项目水位测试时，错误的来源 ID 仍能 cook 成功，见[发布回归日志](evidence/watermark-red.log)。随后在港口副本上发现，原来已有关联的实体 48 无法作为新挂载写回。修复后两种协议的复验均通过。
+
+### 旧工程迁移和普通资产复验
+
+使用仓库内的 BehaviorsDemo 源码构建插件，按下方三入口步骤重新运行 `verify.py`。XGame 迁出后执行两轮普通预制体编辑，工具栏、MCP、JSON-RPC 的场景、预制体、侧车与清单四组字节摘要一致，三个项目均为 4 场景、38 实体、0 问题。见[三入口 v9 收据](evidence/three-entry-v9.json)。
+
+另取 LanternHarbor 的临时副本，使用一份 v8 普通资产和一份 v8 字段变体验证离线升级。普通体检退出 2，升级预演未创建目录，正式升级保留源目录，只改写这两份预制体，项目锁文件不复制。新目录体检通过，39 个打包文件包含两个世界，整包运行 60 帧得到 `4949c91b38d66dd4`。向旧资产注入场景实例标记后升级退出 2，未创建目标目录。
+
+### 港口项目复验
+
+[复跑脚本](composition.py) 用两份临时的 LanternHarbor 项目，分别通过 `serve`、`mcp` 挂载箱子并保存，再从磁盘重开，从子节点 49 触发整树 Revert。内层 44、45 映射为外层 50、51，项目下一 ID 为 52。变体、场景和清单逐字节一致，原箱子资产未被写回。两次体检均为 2 场景、47 实体、2 个预制体、0 问题，两个包都包含两份资产与侧车。各运行 60 帧后均为 25 实体、2 脚本、哈希 `758eb1f38676eb36`。缺行、内层重复、外层重复三种错误映射均触发体检退出码 2。见[实跑输出](evidence/composition-harbor.log)。
+
+在 `xgc/` 下复跑，脚本只修改临时副本。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:CARGO_INCREMENTAL = '0'
+cargo build --locked --offline -p xgc-cli
+python -B acceptance/m3-apply/composition.py
+cargo test --locked --offline -p xgc-editor --test prefab_variants composition
+cargo test --locked --offline -p xgc-agent --test project_authoring composition
+cargo test --locked --offline -p xgc-host --test prefab_api nested_instances
+cargo test --locked --offline -p xgc-cli --test native_project_check --test upgrade_project
+```
+
+## 2026-12-18 普通预制体
 
 2026-12-18 在 XGame 真实迁出项目上验收了普通预制体的组件增删、脚本路径与插件注册键变化。这些操作在已登记的项目场景中可通过工具栏 `Apply` 写回共享资产。来源实体 ID、GUID、项目水位及根资产摆放保持原值。场景草稿由显式 `Save` 落盘。
 
@@ -82,7 +121,7 @@ cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-editor --tes
 cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-store --test prefab_apply --test native_plugins
 ```
 
-变体写回只修改本层的字段覆盖。将值设回直属基资产的值即可重新继承。修改 `events[0].time` 保留事件名称的继承。预览后任何基资产原文变化都拒绝提交。独立场景支持普通资产的组件增删与脚本路径变更。
+这轮字段写回只修改本层的字段覆盖。将值设回直属基资产的值即可重新继承。修改 `events[0].time` 保留事件名称的继承。预览后任何基资产原文变化都拒绝提交。独立场景支持普通资产的组件增删与脚本路径变更。
 
 ### 独立场景结构性 Apply 回归
 
@@ -93,8 +132,6 @@ cargo test --manifest-path xgc/Cargo.toml --offline --locked -p xgc-store --test
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --test prefab standalone_structural_apply_adds_and_removes_source_members -- --nocapture --test-threads=1
 ```
-
-变体结构覆盖和嵌套实例仍开放。
 
 同一独立场景结构序列也通过了 Agent 的 JSON-RPC `edit.plan_prefab_apply` / `edit.apply` 入口。回归把预制体资产放在项目目录外，覆盖删除来源成员、显式保存、增加一个带父节点的叶实体、预览来源 ID、提交后场景关联、再次保存和撤销。旧实现先在 [协议红灯日志](evidence/red-standalone-protocol-structural-20261221.log) 中拒绝，修复后的 [协议绿灯日志](evidence/standalone-protocol-structural-20261221.log) 为 1 passed。项目目录内的资产仍按登记项目规则要求走已登记场景事务，这不是独立场景协议的夹具。
 

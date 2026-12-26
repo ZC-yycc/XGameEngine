@@ -200,7 +200,7 @@ tmp/xgc-m6-docs/xgame/
 │   ├── character.json
 │   ├── components.json
 │   └── sandbox.json
-├── Prefabs/Pillar.prefab.json  # 预制体，格式版本 8（+ .meta）
+├── Prefabs/Pillar.prefab.json  # 预制体，格式版本 9（+ .meta）
 ├── Scripts/*.lua               # 旧端脚本原样迁入（+ .meta）
 ├── Resources/                  # 模型 / 纹理 / 音频（+ .meta）
 ├── Plugins/                    # 原生行为：behaviors.json + behaviors.dll
@@ -279,7 +279,7 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 ## 10. 设计取舍：为什么这样用
 
-**为什么没有运行时旧格式兼容？** 这是仓库的硬规则（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与根 [AGENTS.md](../../AGENTS.md)）：一个概念只允许一个类型、一个真相源；数据文件一次性重写，完成即删旧读取路径；禁止双读/双写/自动迁移/`serde alias`/`V2` 别名。`xgc-store` 只认当前版本（项目 v4、世界 v7、预制体 v8、XGCB v8、存档 v1），旧格式只在 `xgc migrate` 中出现；`xgc check` 遇到未知字段严格拒绝。代价是旧项目必须迁一次，收益是运行时不会出现“同一份场景两套语义”、也不会让兼容分支悄悄改变新数据的行为。旧端与旧包继续留在旧 workspace/tag 里承担回滚，不进入 XGC 运行时。
+**为什么没有运行时旧格式兼容？** 这是仓库的硬规则（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与根 [AGENTS.md](../../AGENTS.md)）：一个概念只允许一个类型、一个真相源；数据文件一次性重写，完成即删旧读取路径；禁止双读/双写/自动迁移/`serde alias`/`V2` 别名。`xgc-store` 只认当前版本（项目 v4、世界 v7、预制体 v9、XGCB v8、存档 v1），旧格式只在 `xgc migrate` 中出现；`xgc check` 遇到未知字段严格拒绝。代价是旧项目必须迁一次，收益是运行时不会出现“同一份场景两套语义”、也不会让兼容分支悄悄改变新数据的行为。旧端与旧包继续留在旧 workspace/tag 里承担回滚，不进入 XGC 运行时。
 
 **为什么没有默认资产/默认项目（以及这条口径的出处说明）？** 本仓库的现状是：`xgc/` workspace 不携带游戏资产目录或默认示例场景；资产身份是项目内 `.meta` + `guid://`，引用解析只认项目清单的 `content` 目录与 `search_paths`，缺失就报错，没有“回退到内置资产”的分支。因此 `xgc check` 能明确把缺资产列为问题，迁移/打包也必须把资产随项目带齐，不会出现“本机恰好有默认资产所以能跑、换机就缺图”的假通过。需要说明：**当前 `xgc/README.md`、`CUTOVER.md` 与 `Docs/决策记录.md` 中没有找到“去掉默认资产”的成文决策记录**（`git log -S'默认资产'` 只命中过 S5 流式样本路径中的“默认资产路径”），上面的说法是按当前可验证行为解释的边界，不是对历史动机的补写；若 lead 有原始决策出处，应在 CUTOVER/README 里补一句指针。旧端内置图元（如 `builtin://cube`）是代码生成的几何图元，不等同于项目资产。
 
@@ -320,7 +320,7 @@ MCP 侧的错误语义不同：JSON-RPC 层错误（`-32700` 解析、`-32601` �
 
 - 完整割接尚未达成，当前开放项与各档性能结果见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
 - **性能**：分档性能预算仍有未达项。S1 200k GPU、S2 中场景、S3 姿态与 GPU、S5 稳定性及跨档窗口门槛仍以 [CUTOVER.md](../CUTOVER.md) 为准。S4 10,000 实体批脚本已通过五个独立 Release 进程，脚本阶段 p99 为 0.225–0.263 ms，宿主固定步 p99 为 0.258–0.287 ms，首步加载低于 200 ms。基础计量（M0）四项达标。
-- 写回变体仅修改本层字段覆盖，设回直属基资产的值即可恢复继承。结构覆盖和嵌套实例尚待验收。
+- 结构性 Apply 每次可新增一个叶节点或挂载一棵完整实例树。变体只写本层，操作方法和冲突处理见[资产写回](reference.md#将实例写回预制体资产)。
 - **旧端专属形态**：2D、网络、地形等旧的“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件需要按新模型重写；旧 `layers` 等已知差异见 CUTOVER。
 - `STATUS.md` 与 `README.md` 中的阶段计数为历史快照。复核当前构建时运行 `tools/list`、`plan`、`schema` 与全量测试。
 - **证据目录**：`acceptance/` 的 `env.json`/`showcase.json` 不在当前提交里；`m1/`、`m6-real/`、`real-project/` 已作为 2026-12-17/18 收口证据提交（旧参考集仍缺同机 `env.json`）；三关回放重跑耗时较长且需要图形桌面与音频设备。

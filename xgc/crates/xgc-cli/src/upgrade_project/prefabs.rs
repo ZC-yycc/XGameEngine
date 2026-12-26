@@ -7,7 +7,7 @@ use std::rc::Rc;
 use xgc_asset::AssetCatalog;
 use xgc_migrate::{PluginMigration, INACTIVE_PLUGIN_COMPONENT};
 use xgc_store::{encode_prefab, is_prefab_path, PrefabDefinition};
-use xgc_world::{apply_prefab_overrides, PrefabFieldOverride, Registry, Value, WorldData};
+use xgc_world::{PrefabFieldOverride, Value};
 
 use super::documents::{
     convert_rust_components, read_prefab_import, read_source_document, require_mapping,
@@ -35,14 +35,12 @@ struct Source {
 
 struct Converted {
     file: PrefabImport,
-    effective: WorldData,
     rust_names: Rc<RustNames>,
 }
 
 pub(super) fn prefab_imports(
     root: &Path,
     entries: &[CopyEntry],
-    registry: &Registry,
     plugins: Option<&PluginMigration>,
 ) -> Result<BTreeMap<PathBuf, PrefabImport>, UpgradeError> {
     let catalog = xgc_asset::scan(root).map_err(|err| UpgradeError::Failed(err.to_string()))?;
@@ -80,7 +78,7 @@ pub(super) fn prefab_imports(
             let source = unread.remove(&path).expect("链中只保留尚未转换的文件");
             let relative = path.strip_prefix(root).unwrap_or(&path);
             let parent = source.parent.as_ref().map(|path| &converted[path]);
-            let candidate = convert_layer(source, parent, relative, registry, plugins)?;
+            let candidate = convert_layer(source, parent, relative, plugins)?;
             converted.insert(path, candidate);
         }
     }
@@ -148,7 +146,6 @@ fn convert_layer(
     source: Source,
     parent: Option<&Converted>,
     path: &Path,
-    registry: &Registry,
     plugins: Option<&PluginMigration>,
 ) -> Result<Converted, UpgradeError> {
     let Source {
@@ -157,14 +154,14 @@ fn convert_layer(
         rewrite,
         ..
     } = source;
-    let (effective, rust_names) = match &mut definition {
+    let rust_names = match &mut definition {
         PrefabDefinition::Flat { world } => {
             let names = if rewrite {
                 convert_rust_components(world, path, plugins)?
             } else {
                 RustNames::new()
             };
-            (world.clone(), Rc::new(names))
+            Rc::new(names)
         }
         PrefabDefinition::Variant { overrides, .. } => {
             let parent = parent.expect("变体的基资产已先转换");
@@ -176,10 +173,8 @@ fn convert_layer(
                     plugins,
                 )?;
             }
-            // 每一层使用真实组件应用覆盖。未显式覆盖的字段从直属基资产继承。
-            let effective = apply_prefab_overrides(&parent.effective, overrides, registry)
-                .map_err(|err| prefab_problem(path, &err))?;
-            (effective, Rc::clone(&parent.rust_names))
+            // 所有候选原文齐全后由项目体检统一展开，包括内容目录外的嵌套依赖。
+            Rc::clone(&parent.rust_names)
         }
     };
     let replacement = rewrite
@@ -191,7 +186,6 @@ fn convert_layer(
             original,
             replacement,
         },
-        effective,
         rust_names,
     })
 }

@@ -14,6 +14,8 @@ use xgc_store::{
 };
 use xgc_world::{Name, PrefabInstance, World, WorldData};
 
+#[path = "upgrade_project/field_prefabs.rs"]
+mod field_prefabs;
 #[cfg(windows)]
 #[path = "upgrade_project/native_behavior.rs"]
 mod native_behavior;
@@ -69,19 +71,24 @@ fn fixture(root: &Path) -> [(PathBuf, WorldData); 2] {
     save_world(&root.join("scenes/main.json"), &main.world_data()).unwrap();
     let mut other = World::new();
     other.reserve_entity_ids(1);
-    other.spawn((Name {
-        value: "other".into(),
-    },));
+    other.spawn((
+        Name {
+            value: "other".into(),
+        },
+        PrefabInstance {
+            source: NESTED_PREFAB.into(),
+            source_id: 70,
+            root: true,
+        },
+    ));
     save_world(&root.join("scenes/other.json"), &other.world_data()).unwrap();
 
     let mut prefab = World::new();
     prefab.reserve_entity_ids(2);
-    prefab.spawn((PrefabInstance {
-        source: NESTED_PREFAB.into(),
-        source_id: 70,
-        root: true,
+    prefab.spawn((Name {
+        value: "top".into(),
     },));
-    // 只被另一个资产引用的预制体也被扫描，水位还要记住删除实体留过的 ID。
+    // 内容目录外的预制体也要校验，水位还要记住删除实体留过的 ID。
     let mut nested = World::new();
     nested.reserve_entity_ids(70);
     nested.spawn((Name {

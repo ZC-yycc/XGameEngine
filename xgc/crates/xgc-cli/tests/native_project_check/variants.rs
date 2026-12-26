@@ -31,6 +31,7 @@ fn checks_variant_sources_and_assets_without_counting_inherited_ids_as_owned() {
         MeshRenderer::default(),
     ));
     let variant = PrefabDefinition::Variant {
+        structure: vec![],
         base: format!("guid://{MIDDLE_GUID}"),
         overrides: vec![PrefabFieldOverride {
             source_id: EntityId::from_raw(101),
@@ -51,6 +52,7 @@ fn checks_variant_sources_and_assets_without_counting_inherited_ids_as_owned() {
             MIDDLE,
             MIDDLE_GUID,
             PrefabDefinition::Variant {
+                structure: vec![],
                 base: format!("guid://{BASE_GUID}"),
                 overrides: Vec::new(),
             },
@@ -135,6 +137,7 @@ fn checks_variant_sources_and_assets_without_counting_inherited_ids_as_owned() {
     save_prefab(
         &root.join(MIDDLE),
         &PrefabDefinition::Variant {
+            structure: vec![],
             base: format!("guid://{VARIANT_GUID}"),
             overrides: Vec::new(),
         },
@@ -147,4 +150,94 @@ fn checks_variant_sources_and_assets_without_counting_inherited_ids_as_owned() {
         "{text}"
     );
     assert_eq!(snapshot(root), before);
+}
+
+#[test]
+fn composition_checks_source_ownership_and_watermark_before_publishing() {
+    use xgc_store::{NestedPrefab, PrefabOp};
+    let fixture = Temp::new("nested-watermark");
+    let root = &fixture.0;
+    let mut manifest = manifest(root);
+    manifest.input = None;
+    save_project(&root.join("project.xgc"), &manifest).unwrap();
+    let mut scene = World::new();
+    let guid = "guid://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    scene.spawn((PrefabInstance {
+        source: guid.into(),
+        source_id: 20,
+        root: true,
+    },));
+    save_world(&root.join(MAIN_WORLD), &scene.world_data()).unwrap();
+    save_world(&root.join(OTHER_WORLD), &World::new().world_data()).unwrap();
+    let base = "guid://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let top = "Prefabs/top.prefab.json";
+    let bottom = "Extras/child.prefab.json";
+    let mut w = World::new();
+    w.reserve_entity_ids(20);
+    w.spawn((Name::default(),));
+    save_prefab(
+        &root.join(bottom),
+        &PrefabDefinition::Flat {
+            world: w.world_data(),
+        },
+    )
+    .unwrap();
+    for (path, reference) in [(top, guid), (bottom, base)] {
+        fs::write(
+            root.join(format!("{path}.meta")),
+            format!("(guid: {:?})", &reference[7..]),
+        )
+        .unwrap();
+    }
+    let write = |id| {
+        save_prefab(
+            &root.join(top),
+            &PrefabDefinition::Variant {
+                base: base.into(),
+                structure: vec![PrefabOp::Mount {
+                    nested: NestedPrefab {
+                        guid: base.into(),
+                        parent: EntityId::from_raw(20),
+                        members: vec![(EntityId::from_raw(20), EntityId::from_raw(id))],
+                    },
+                }],
+                overrides: vec![],
+            },
+        )
+        .unwrap()
+    };
+    write(21);
+    check(root, 0);
+    let output = Temp::new("nested-output");
+    for command in ["cook", "pack"] {
+        let dest = output.0.join(command);
+        let run = || {
+            super::xgc()
+                .arg(command)
+                .args([root, &dest])
+                .output()
+                .unwrap()
+        };
+        let result = run();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            fs::read(dest.join(bottom)).unwrap(),
+            fs::read(root.join(bottom)).unwrap()
+        );
+        let original = snapshot(&dest);
+        write(1000);
+        let report = String::from_utf8(check(root, 2).stdout).unwrap();
+        assert!(report.contains("project.id_watermark"), "{report}");
+        let result = run();
+        assert!(
+            !result.status.success()
+                && String::from_utf8_lossy(&result.stderr).contains("next_entity_id"),
+            "{result:?}"
+        );
+        assert_eq!(snapshot(&dest), original);
+        write(21);
+    }
+    write(0);
+    let report = String::from_utf8(check(root, 2).stdout).unwrap();
+    assert!(report.contains("project.duplicate_id"), "{report}");
 }

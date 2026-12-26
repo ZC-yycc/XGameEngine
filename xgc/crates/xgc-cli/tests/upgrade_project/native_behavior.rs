@@ -290,7 +290,9 @@ fn world_and_nested_variants_share_typed_ids_and_keep_source_guids() {
             world: flat.clone()
         }
     );
-    let PrefabDefinition::Variant { base, overrides } = load_prefab(&output.join(MIDDLE)).unwrap()
+    let PrefabDefinition::Variant {
+        base, overrides, ..
+    } = load_prefab(&output.join(MIDDLE)).unwrap()
     else {
         panic!("迁移没有保留变体")
     };

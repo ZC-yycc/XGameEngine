@@ -37,7 +37,7 @@ impl EditorState {
                     .to_str()
                     .ok_or_else(|| format!("预制体路径无法编码为 UTF-8：{}", path.display()))?
                     .to_owned();
-                (load_standalone(&path)?, source)
+                (load_standalone(&path, self.component_registry())?, source)
             }
         };
         let local = self.world.next_entity_id();

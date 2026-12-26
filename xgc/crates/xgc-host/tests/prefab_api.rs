@@ -135,3 +135,98 @@ end
     );
     assert!(runner.world().key(EntityId::from_raw(3)).is_none());
 }
+
+#[test]
+fn nested_instances_preserve_both_source_levels_and_destroy_the_whole_branch() {
+    use xgc_host::prefab::ProjectPrefabs;
+    use xgc_store::{NestedPrefab, PrefabOp};
+    let root = ProjectRoot::new("nested");
+    let guid = |i| format!("guid://{i:032x}");
+    let path = |i| root.0.join(format!("prefabs/{i}.prefab.json"));
+    let id = EntityId::from_raw;
+    save_prefab(
+        &path(1),
+        &PrefabDefinition::Flat {
+            world: WorldData {
+                next_id: 11,
+                entities: vec![entity(10, "root", [1.0; 3], None)],
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap();
+    for (i, members) in [
+        (2, vec![(id(10), id(20))]),
+        (3, vec![(id(10), id(30)), (id(20), id(31))]),
+    ] {
+        save_prefab(
+            &path(i),
+            &PrefabDefinition::Variant {
+                base: guid(1),
+                overrides: vec![],
+                structure: vec![PrefabOp::Mount {
+                    nested: NestedPrefab {
+                        guid: guid(i - 1),
+                        parent: id(10),
+                        members,
+                    },
+                }],
+            },
+        )
+        .unwrap();
+    }
+    for i in 1..=3 {
+        std::fs::write(
+            root.0.join(format!("prefabs/{i}.prefab.json.meta")),
+            format!("(guid: \"{i:032x}\")"),
+        )
+        .unwrap();
+    }
+    let resolved = ProjectPrefabs::new(&root.0)
+        .unwrap()
+        .load(&path(3), &xgc_world::builtin_registry())
+        .unwrap();
+    assert_eq!(resolved.layers.len(), 3);
+    assert_eq!(
+        resolved.sources[&id(31)],
+        vec![(guid(2), id(20)), (guid(1), id(10))]
+    );
+    assert_eq!(
+        resolved.owned.into_iter().collect::<Vec<_>>(),
+        [id(30), id(31)]
+    );
+    std::fs::write(
+        root.0.join("nested.lua"),
+        r#"
+local step=0
+function update(ctx)
+    step=step+1
+    if step==1 then assert(spawn_prefab(ctx, "prefabs/3.prefab.json", 0, 0, 0)==1) end
+    if step==2 then destroy(ctx,2) end
+end
+"#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    world.spawn((Script {
+        paths: vec!["nested.lua".into()],
+    },));
+    let (mut runner, _) =
+        ScriptedRunner::with_assets(world, xgc_host::asset_paths(Some(&root.0), &[]));
+    runner.step().unwrap();
+    let w = runner.world();
+    let leaf = w.key(id(3)).unwrap();
+    assert_eq!(w.get::<Parent>(leaf).unwrap().entity, id(2));
+    assert_eq!(
+        w.get::<PrefabInstance>(leaf).unwrap(),
+        &PrefabInstance {
+            source: guid(3),
+            source_id: 31,
+            root: false
+        }
+    );
+    runner.step().unwrap();
+    assert!(runner.world().key(id(1)).is_some());
+    assert!(runner.world().key(id(2)).is_none());
+    assert!(runner.world().key(id(3)).is_none());
+}

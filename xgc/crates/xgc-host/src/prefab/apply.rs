@@ -7,15 +7,17 @@ use xgc_base::EntityId;
 use xgc_reflect::Registry;
 use xgc_store::project::PrefabSceneChange;
 use xgc_store::{
-    is_prefab_path, load_prefab, load_prefab_with_bytes, load_world, load_world_with_bytes,
-    save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ProjectSession, StoreError,
+    is_prefab_path, load_prefab, load_world, load_world_with_bytes, save_prefab_if_unchanged,
+    PrefabDefinition, PrefabLayer, ProjectSession, StoreError,
 };
 use xgc_world::{
-    detach_prefab_sources, plan_prefab_apply, Applied, Command, ComponentData, EntityData, Plan,
-    PrefabInstance, World, WorldData,
+    detach_prefab_sources, Applied, EntityData, Plan, PrefabInstance, World, WorldData,
 };
 
-use super::ProjectPrefabs;
+use super::{
+    projection::{Authoring, Bindings, Projection},
+    ProjectPrefabs,
+};
 
 /// 来源、草稿和涉及的场景原文共同定义一份计划。不允许在提交时换用新的资产内容。
 pub struct PrefabApply {
@@ -26,7 +28,7 @@ pub struct PrefabApply {
     candidate: PrefabDefinition,
     members: usize,
     layers: Vec<PrefabLayer>,
-    binding: Option<(EntityId, PrefabInstance)>,
+    binding: Option<Bindings>,
     removed: BTreeSet<EntityId>,
     guards: Guards,
 }
@@ -58,113 +60,86 @@ impl PrefabApply {
             .and_then(|key| world.get::<PrefabInstance>(key))
             .ok_or("选中的实体没有预制体来源")?
             .source;
-        let (Some(project), Some(scene)) = (project, scene) else {
-            let path = match project {
-                Some(project) => ProjectPrefabs::new(project.root())?.source_path(source)?,
-                None => super::canonical_prefab_path(Path::new(source))?,
-            };
-            let (asset, original) = load_apply_asset(&path)?;
-            let (saved, bytes) = load_world_with_bytes(file).map_err(|err| err.to_string())?;
-            check_scene_baseline(baseline, &bytes)?;
-            let plan = plan_prefab_apply(world, &saved, &asset, selected)?;
-            let source_id = match (project, plan.source_id_minimum()) {
-                (Some(project), Some(minimum)) => Some(
-                    project
-                        .authoring_entity_id_start(minimum)
-                        .map_err(|err| err.to_string())?,
-                ),
-                (_, source_id) => source_id,
-            };
-            let removed = plan.removed_sources().clone();
-            let (candidate, binding) = plan.finish(source_id)?;
-            return Ok(Self {
-                revision: world.revision(),
-                source: source.clone(),
-                path,
-                original,
-                members: candidate.entities.len(),
-                candidate: PrefabDefinition::Flat { world: candidate },
-                binding,
-                removed,
-                layers: Vec::new(),
-                guards: Guards::Standalone {
-                    file: file.to_owned(),
-                    baseline: bytes,
-                },
-            });
-        };
-        let current =
-            ProjectSession::open(project.manifest_path()).map_err(|err| err.to_string())?;
-        if current.manifest().native_plugins != project.manifest().native_plugins {
-            return Err("native_plugins 声明已变；请重新打开项目".into());
-        }
-        let catalog = ProjectPrefabs::new(project.root())?;
-        let path = catalog.source_path(source)?;
-        let registry = project.project_components().registry();
-        let asset = catalog.load(&path, registry)?;
-        if asset
-            .variant_source
-            .as_ref()
-            .is_some_and(|guid| guid != source)
-        {
-            return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
-        }
-        let (saved, bytes) = load_world_with_bytes(file).map_err(|err| err.to_string())?;
-        check_scene_baseline(baseline, &bytes)?;
-        let plan = plan_prefab_apply(world, &saved, &asset.world, selected)?;
-        let removed = plan.removed_sources().clone();
-        let minimum = plan.source_id_minimum();
-        if asset.variant_source.is_some() && (minimum.is_some() || !removed.is_empty()) {
-            return Err("变体字段 Apply 不能增删来源实体".into());
-        }
-        let mut sources = if removed.is_empty() {
-            None
+        let (catalog, path) = if let Some(project) = project {
+            let catalog = ProjectPrefabs::new(project.root())?;
+            let path = catalog.source_path(source)?;
+            (catalog, path)
         } else {
-            Some(Sources::new(project.root(), &path)?)
+            let path = super::canonical_prefab_path(Path::new(source))?;
+            (super::standalone_catalog(&path)?, path)
         };
-        let mut scenes = vec![SceneEdit::new(
-            scene.to_owned(),
-            file.to_owned(),
-            bytes,
-            saved,
-            sources.as_mut(),
-            &removed,
-        )?];
-        if minimum.is_some() || !removed.is_empty() {
-            for other in current
-                .manifest()
-                .scene_catalog
-                .files
-                .iter()
-                .map(|file| &file.world)
-            {
-                if other == scene {
-                    continue;
-                }
-                let path = current
-                    .canonical_scene_path(other)
-                    .map_err(|err| err.to_string())?;
-                let (saved, bytes) = load_world_with_bytes(&path).map_err(|err| err.to_string())?;
-                scenes.push(SceneEdit::new(
-                    other.clone(),
-                    path,
-                    bytes,
-                    saved,
-                    sources.as_mut(),
-                    &removed,
-                )?);
-            }
+        let (saved, bytes) = load_world_with_bytes(file).map_err(|e| e.to_string())?;
+        check_scene_baseline(baseline, &bytes)?;
+        let registry = world.registry();
+        let registry = project.map_or(&registry, |p| p.project_components().registry());
+        let Projection {
+            members,
+            candidate,
+            binding,
+            removed,
+            layers,
+            original,
+        } = Authoring {
+            catalog: &catalog,
+            project,
+            registry,
+            world,
+            selected,
+            source,
         }
-        // 与实例化共用只读水位。其他作者抢先领号时必须重新预览，不能静默换号。
-        let source_id = minimum
-            .map(|id| project.authoring_entity_id_start(id))
-            .transpose()
-            .map_err(|err| err.to_string())?;
-        let (candidate, binding) = plan.finish(source_id)?;
-        let members = candidate.entities.len();
-        let candidate = super::variant::definition(&catalog, &asset, candidate, registry)?;
-        let mut layers = asset.layers;
-        let original = layers.remove(0).bytes;
+        .project_instance(&path, &saved)?;
+        let guards = if let (Some(project), Some(scene)) = (project, scene) {
+            let current =
+                ProjectSession::open(project.manifest_path()).map_err(|err| err.to_string())?;
+            if current.manifest().native_plugins != project.manifest().native_plugins {
+                return Err("native_plugins 声明已变；请重新打开项目".into());
+            }
+            let mut sources = if removed.is_empty() {
+                None
+            } else {
+                Some(Sources::new(project.root(), &path)?)
+            };
+            let mut scenes = vec![SceneEdit::new(
+                scene.to_owned(),
+                file.to_owned(),
+                bytes,
+                saved,
+                sources.as_mut(),
+                &removed,
+            )?];
+            if binding.is_some() || !removed.is_empty() {
+                for other in current
+                    .manifest()
+                    .scene_catalog
+                    .files
+                    .iter()
+                    .map(|file| &file.world)
+                {
+                    if other == scene {
+                        continue;
+                    }
+                    let path = current
+                        .canonical_scene_path(other)
+                        .map_err(|err| err.to_string())?;
+                    let (saved, bytes) =
+                        load_world_with_bytes(&path).map_err(|err| err.to_string())?;
+                    scenes.push(SceneEdit::new(
+                        other.clone(),
+                        path,
+                        bytes,
+                        saved,
+                        sources.as_mut(),
+                        &removed,
+                    )?);
+                }
+            }
+            Guards::Registered(scenes)
+        } else {
+            Guards::Standalone {
+                file: file.to_owned(),
+                baseline: bytes,
+            }
+        };
         Ok(Self {
             revision: world.revision(),
             source: source.clone(),
@@ -175,7 +150,7 @@ impl PrefabApply {
             layers,
             binding,
             removed,
-            guards: Guards::Registered(scenes),
+            guards,
         })
     }
 
@@ -188,9 +163,7 @@ impl PrefabApply {
     }
 
     pub fn added_source(&self) -> Option<EntityId> {
-        self.binding
-            .as_ref()
-            .map(|(_, link)| EntityId::from_raw(link.source_id))
+        self.binding.as_ref().map(|binding| binding.first)
     }
 
     pub fn removed_sources(&self) -> &BTreeSet<EntityId> {
@@ -207,53 +180,58 @@ impl PrefabApply {
         if world.revision() != self.revision {
             return Err("预制体 Apply 计划的世界版本已过期，请重新规划".into());
         }
-        let scenes = match &self.guards {
-            Guards::Registered(scenes) => scenes,
+        let mut updated_world = None;
+        let mut added = None;
+        let active = match &self.guards {
+            Guards::Registered(scenes) => {
+                Some((scenes[0].scene.as_str(), scenes[0].path.as_path()))
+            }
             Guards::Standalone { file, baseline } => {
-                let bytes =
-                    std::fs::read(file).map_err(|err| format!("读取当前场景失败：{err}"))?;
+                let bytes = std::fs::read(file).map_err(|e| format!("读取当前场景失败：{e}"))?;
                 check_scene_baseline(baseline, &bytes)?;
                 if super::canonical_prefab_path(&self.path)? != self.path {
                     return Err("预制体路径已变化，请重新规划".into());
                 }
-                let candidate = self.candidate.into_flat().map_err(|err| err.to_string())?;
-                // 独立场景没有项目级领号器，但 `plan_prefab_apply` 已按当前世界和资产
-                // 高水位给新增叶节点分配了不冲突的来源 ID。资产写回成功后同步草稿中的
-                // 来源组件，删除来源则只解除当前文件里的关联，行为与登记场景一致。
-                let mut updated_world = None;
-                let mut added = None;
-                if self.binding.is_some() || !self.removed.is_empty() {
-                    let mut next = world.empty_with_same_components();
-                    next.restore_world_data(&world.world_data())?;
-                    if let Some((entity, binding)) = &self.binding {
-                        if let Some(project) = project {
-                            let id = EntityId::from_raw(binding.source_id);
-                            project
-                                .clone()
-                                .claim_entity_ids(None, id, id, world.next_entity_id())
-                                .map_err(|err| format!("新增预制体叶节点领号失败：{err}"))?;
-                        }
-                        let bind = next.plan(vec![Command::AddComponent {
-                            entity: *entity,
-                            component: ComponentData::from_component(binding),
-                        }]);
-                        let applied = next
-                            .apply(&bind)
-                            .map_err(|err| format!("无法添加预制体来源关联：{err:?}"))?;
-                        added = Some((bind, applied));
-                    }
-                    if !self.removed.is_empty() {
-                        let mut draft = next.world_data();
-                        detach_prefab_sources(&mut draft.entities, &self.removed, |source| {
-                            Ok(source == self.source)
-                        })?;
-                        next.restore_world_data(&draft)?;
-                    }
-                    updated_world = Some(next);
+                None
+            }
+        };
+        if let Some(binding) = &self.binding {
+            let (next, plan, applied) = binding.apply(world)?;
+            if let Some(project) = project {
+                // 按预览的连续区间一次发行，提交冲突后也不回收，避免跨场景重用。
+                project
+                    .clone()
+                    .claim_entity_ids(active, binding.first, binding.last, world.next_entity_id())
+                    .map_err(|e| format!("预制体领号失败：{e}"))?;
+            }
+            updated_world = Some(next);
+            added = Some((plan, applied));
+        } else if !self.removed.is_empty() {
+            let mut sources = project
+                .map(|p| Sources::new(p.root(), &self.path))
+                .transpose()?;
+            let mut detach = |rows: &mut [EntityData]| match &mut sources {
+                Some(s) => s.detach(rows, &self.removed),
+                None => {
+                    detach_prefab_sources(rows, &self.removed, |source| Ok(source == self.source))
                 }
+            };
+            let mut draft = world.world_data();
+            if detach(&mut draft.entities)? {
+                let mut next = world.empty_with_same_components();
+                next.restore_world_data(&draft)?;
+                updated_world = Some(next);
+            }
+            for state in history.iter_mut() {
+                detach(state)?;
+            }
+        }
+        let scenes = match &self.guards {
+            Guards::Registered(scenes) => scenes,
+            Guards::Standalone { baseline, .. } => {
                 save_prefab_if_unchanged(
                     &self.path,
-                    &candidate,
+                    &self.candidate,
                     &self.original,
                     |root, target, bytes| {
                         // 另存为独立文件后仍可能引用项目资产，须在项目锁内复核原来的组件声明。
@@ -269,6 +247,15 @@ impl PrefabApply {
                                 ));
                             }
                         }
+                        let catalog = ProjectPrefabs::new(root).map_err(StoreError::Format)?;
+                        super::variant::check_layers(
+                            &catalog,
+                            target,
+                            bytes,
+                            &self.layers,
+                            &world.registry(),
+                        )
+                        .map_err(StoreError::Format)?;
                         check_dependencies(
                             root,
                             target,
@@ -283,51 +270,13 @@ impl PrefabApply {
                 .map_err(|err| format!("写回预制体失败：{err}"))?;
                 return Ok(ApplyResult {
                     members: self.members,
-                    scene_bytes: bytes,
+                    scene_bytes: baseline.clone(),
                     world: updated_world,
                     added,
                 });
             }
         };
         let project = project.ok_or("已登记场景缺少项目会话")?;
-        let mut updated_world = None;
-        let mut added = None;
-        if let Some((entity, binding)) = &self.binding {
-            let mut next = world.empty_with_same_components();
-            next.restore_world_data(&world.world_data())?;
-            let bind = next.plan(vec![Command::AddComponent {
-                entity: *entity,
-                component: ComponentData::from_component(binding),
-            }]);
-            let applied = next
-                .apply(&bind)
-                .map_err(|err| format!("无法添加预制体来源关联：{err:?}"))?;
-            updated_world = Some(next);
-            added = Some((bind, applied));
-            // 只发行一次。即使后续原文比对失败也不回收已经发行的号。
-            let active = &scenes[0];
-            let id = EntityId::from_raw(binding.source_id);
-            project
-                .clone()
-                .claim_entity_ids(
-                    Some((&active.scene, &active.path)),
-                    id,
-                    id,
-                    world.next_entity_id(),
-                )
-                .map_err(|err| format!("新增预制体叶节点领号失败：{err}"))?;
-        } else if !self.removed.is_empty() {
-            let mut sources = Sources::new(project.root(), &self.path)?;
-            let mut draft = world.world_data();
-            if sources.detach(&mut draft.entities, &self.removed)? {
-                let mut next = world.empty_with_same_components();
-                next.restore_world_data(&draft)?;
-                updated_world = Some(next);
-            }
-            for state in history.iter_mut() {
-                sources.detach(state, &self.removed)?;
-            }
-        }
         let changes: Vec<_> = scenes.iter().map(SceneEdit::change).collect();
         let bytes = project
             .apply_prefab_if_unchanged(
@@ -362,16 +311,6 @@ impl PrefabApply {
             added,
         })
     }
-}
-
-fn load_apply_asset(path: &Path) -> Result<(WorldData, Vec<u8>), String> {
-    let (definition, bytes) =
-        load_prefab_with_bytes(path).map_err(|err| format!("读取预制体失败：{err}"))?;
-    if matches!(&definition, PrefabDefinition::Variant { .. }) {
-        return Err("变体 Apply 需要已登记的项目场景".into());
-    }
-    let asset = definition.into_flat().map_err(|err| err.to_string())?;
-    Ok((asset, bytes))
 }
 
 fn check_scene_baseline(baseline: &[u8], bytes: &[u8]) -> Result<(), String> {
@@ -480,38 +419,16 @@ fn check_dependencies(
     let prefabs = xgc_asset::find_files(sources.project.root(), is_prefab_path)
         .map_err(|err| format!("读取项目预制体失败：{err}"))?;
     let mut dependents = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
-    let mut nested_sources = BTreeMap::<PathBuf, PathBuf>::new();
     for path in prefabs {
         let path = sources.project.path(&path)?;
         if path == target {
             continue;
         }
-        match load_prefab(&path)
-            .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?
-        {
-            PrefabDefinition::Flat { mut world } if !removed.is_empty() => {
-                let direct = detach_prefab_sources(&mut world.entities, removed, |source| {
-                    let Some(link) = sources.path(source) else {
-                        return Ok(false);
-                    };
-                    if link == target {
-                        return Ok(true);
-                    }
-                    if !nested_sources.contains_key(link) {
-                        nested_sources.insert(link.to_path_buf(), path.clone());
-                    }
-                    Ok(false)
-                })?;
-                if direct {
-                    return Err(format!("预制体 {} 仍引用将删除的来源实体", path.display()));
-                }
-            }
-            PrefabDefinition::Flat { .. } => {}
-            PrefabDefinition::Variant { base, .. } => {
-                // 无法唯一定位的基引用已失效。候选只改资产字节，不能改变这条边。
-                if let Ok(base) = sources.project.base_path(&base) {
-                    dependents.entry(base).or_default().push(path);
-                }
+        let definition = load_prefab(&path)
+            .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?;
+        for reference in definition.dependencies() {
+            if let Ok(base) = sources.project.base_path(reference) {
+                dependents.entry(base).or_default().push(path.clone());
             }
         }
     }
@@ -520,6 +437,9 @@ fn check_dependencies(
     let mut pending = vec![target.to_path_buf()];
     while let Some(base) = pending.pop() {
         for variant in dependents.remove(&base).into_iter().flatten() {
+            if !affected.insert(variant.clone()) {
+                continue;
+            }
             sources
                 .project
                 .resolve(&variant, registry, |path| {
@@ -533,16 +453,9 @@ fn check_dependencies(
                     format!("Apply 后预制体变体 {} 无法解析：{err}", variant.display())
                 })?;
             pending.push(variant.clone());
-            affected.insert(variant);
         }
     }
     if !removed.is_empty() && !affected.is_empty() {
-        if let Some(path) = affected.iter().find_map(|path| nested_sources.get(path)) {
-            return Err(format!(
-                "预制体 {} 的变体来源仍引用将删除的来源实体",
-                path.display()
-            ));
-        }
         let draft = draft.ok_or("结构性 Apply 缺少场景基准")?;
         check_variant_sources(&mut sources, &affected, removed, draft)?;
     }

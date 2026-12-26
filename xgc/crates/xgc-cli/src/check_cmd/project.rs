@@ -241,13 +241,17 @@ impl Audit<'_> {
                     world,
                     variant_source,
                     layers,
+                    sources,
+                    owned,
                 }) => {
-                    let ids = world.entities.iter().map(|entity| entity.id).collect();
-                    if let Some(base) = layers.into_iter().nth(1) {
-                        // 基层也可能在内容目录外。各文件走同一缓存；只有末层普通资产拥有实体。
+                    let ids = sources.into_keys().collect();
+                    if variant_source.is_some() {
+                        self.record_ids(&name, &owned);
                         self.pending.push(PendingPrefab::Inherited(name, world));
-                        if !self.prefabs.contains_key(&base.path) {
-                            self.pending.push(PendingPrefab::Base(base.path));
+                        for layer in layers.into_iter().skip(1) {
+                            if !self.prefabs.contains_key(&layer.path) {
+                                self.pending.push(PendingPrefab::Base(layer.path));
+                            }
                         }
                     } else {
                         self.pending.push(PendingPrefab::Owned(name, world));
@@ -291,24 +295,7 @@ impl Audit<'_> {
         self.document(document, "scene", data);
     }
 
-    fn document(&mut self, document: &str, kind: &str, data: &WorldData) {
-        for diagnostic in World::validate_data(data, self.registry) {
-            self.report
-                .problems
-                .push(format!("{document}：{diagnostic}"));
-        }
-        self.next_entity_id = self.next_entity_id.max(data.next_id);
-        if data.next_id > self.project_next_id {
-            self.problem(
-                "project.id_watermark",
-                document,
-                &format!(
-                    "文件 ID 水位 {} 超出项目 next_entity_id {}",
-                    data.next_id, self.project_next_id
-                ),
-            );
-        }
-        let ids: BTreeSet<_> = data.entities.iter().map(|entity| entity.id).collect();
+    fn record_ids(&mut self, document: &str, ids: &BTreeSet<EntityId>) {
         for id in ids.iter().copied() {
             if id.validate().is_ok() {
                 self.next_entity_id = self.next_entity_id.max(id.raw() + 1);
@@ -330,6 +317,27 @@ impl Audit<'_> {
                 self.seen_ids.insert(id, document.to_string());
             }
         }
+    }
+
+    fn document(&mut self, document: &str, kind: &str, data: &WorldData) {
+        for diagnostic in World::validate_data(data, self.registry) {
+            self.report
+                .problems
+                .push(format!("{document}：{diagnostic}"));
+        }
+        self.next_entity_id = self.next_entity_id.max(data.next_id);
+        if data.next_id > self.project_next_id {
+            self.problem(
+                "project.id_watermark",
+                document,
+                &format!(
+                    "文件 ID 水位 {} 超出项目 next_entity_id {}",
+                    data.next_id, self.project_next_id
+                ),
+            );
+        }
+        let ids: BTreeSet<_> = data.entities.iter().map(|entity| entity.id).collect();
+        self.record_ids(document, &ids);
         let mut parents = BTreeMap::new();
         for entity in &data.entities {
             let location = format!("{document} 实体 {}", entity.id);

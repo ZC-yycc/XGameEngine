@@ -16,6 +16,7 @@ use super::{io_error, source_entry, FormatVersion, UpgradeError};
 const IMPORT_WORLD: u32 = 6;
 const IMPORT_FLAT_PREFAB: u32 = 6;
 const IMPORT_VARIANT_PREFAB: u32 = 7;
+const IMPORT_FIELD_PREFAB: u32 = 8;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,8 +69,16 @@ pub(super) fn read_prefab_import(bytes: &[u8]) -> Result<(PrefabDefinition, bool
             let world = read_import::<FlatPayload>(bytes, IMPORT_FLAT_PREFAB, "prefab")?.into();
             Ok((PrefabDefinition::Flat { world }, true))
         }
-        IMPORT_VARIANT_PREFAB => {
-            read_import(bytes, IMPORT_VARIANT_PREFAB, "prefab").map(|data| (data, true))
+        IMPORT_VARIANT_PREFAB | IMPORT_FIELD_PREFAB => {
+            // 仅离线工具补齐结构表。旧包意外包含结构指令时拒绝，不能借升级绕过版本检查。
+            let mut data: serde_json::Value = read_import(bytes, header.format_version, "prefab")?;
+            if data["form"] == "variant" {
+                if data.get("structure").is_some() {
+                    return Err(StoreError::Format("旧预制体不能包含结构增量".into()));
+                }
+                data["structure"] = serde_json::json!([]);
+            }
+            Ok((serde_json::from_value(data)?, true))
         }
         _ => decode_prefab(bytes).map(|data| (data, false)),
     }

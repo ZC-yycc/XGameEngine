@@ -1,6 +1,7 @@
 //! 编辑宿主共用的预制体来源解析与写回事务。
 
 mod apply;
+mod projection;
 mod variant;
 pub use apply::{ApplyResult, PrefabApply};
 
@@ -8,9 +9,7 @@ use std::path::{Path, PathBuf};
 
 use xgc_asset::AssetCatalog;
 use xgc_base::path::{normalize_project_relative, parse_guid_reference};
-use xgc_store::{
-    is_prefab_path, load_prefab, resolve_prefab, PrefabDefinition, ResolvedPrefab, StoreError,
-};
+use xgc_store::{is_prefab_path, resolve_prefab, ResolvedPrefab, StoreError};
 use xgc_world::{Registry, WorldData};
 
 /// 实例持久化的来源决定读取哪个资产，变体一律从自身 GUID 开始解析。
@@ -20,7 +19,7 @@ pub fn load_instance_prefab(
     registry: &Registry,
 ) -> Result<WorldData, String> {
     let Some(root) = root else {
-        return load_standalone(&canonical_prefab_path(Path::new(source))?);
+        return load_standalone(&canonical_prefab_path(Path::new(source))?, registry);
     };
     let project = ProjectPrefabs::new(root)?;
     let path = project.source_path(source)?;
@@ -35,12 +34,20 @@ pub fn load_instance_prefab(
     Ok(prefab.world)
 }
 
-pub fn load_standalone(path: &Path) -> Result<WorldData, String> {
-    let prefab = load_prefab(path).map_err(|err| format!("读取预制体失败：{err}"))?;
-    if matches!(&prefab, PrefabDefinition::Variant { .. }) {
-        return Err("预制体变体需要在原生项目中打开".into());
-    }
-    prefab.into_flat().map_err(|err| err.to_string())
+pub fn load_standalone(path: &Path, registry: &Registry) -> Result<WorldData, String> {
+    let path = canonical_prefab_path(path)?;
+    Ok(standalone_catalog(&path)?.load(&path, registry)?.world)
+}
+
+// 独立场景以绝对路径保存外层来源。无项目清单时，GUID 只允许指向资产所在目录树。
+fn standalone_catalog(path: &Path) -> Result<ProjectPrefabs, String> {
+    let root = path
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.join("project.xgc").is_file())
+        .or_else(|| path.parent())
+        .ok_or("预制体没有父目录")?;
+    ProjectPrefabs::new(root)
 }
 
 fn path_text(path: &Path) -> Result<&str, String> {

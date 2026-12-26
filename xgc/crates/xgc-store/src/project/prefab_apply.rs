@@ -50,12 +50,12 @@ struct FileChange {
 
 pub(crate) fn save_value_prefab_if_unchanged(
     path: &Path,
-    asset: &WorldData,
+    asset: &PrefabDefinition,
     original: &[u8],
     check_dependencies: impl FnOnce(&Path, &Path, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let canonical = path.canonicalize()?;
-    let bytes = flat_bytes(asset)?;
+    let bytes = encode_prefab(asset)?;
     for root in canonical.ancestors().skip(1) {
         let manifest_path = root.join(PROJECT_FILE);
         match fs::symlink_metadata(&manifest_path) {
@@ -67,20 +67,24 @@ pub(crate) fn save_value_prefab_if_unchanged(
         let current = read_current_project(&manifest_path, None)?;
         recover_pending(root)?;
         check_bytes(&canonical, original, ASSET_CONFLICT)?;
-        let previous = decode_prefab(original)?.into_flat()?;
-        if entity_ids(&previous) != entity_ids(asset) {
+        if decode_prefab(original)?.changes_ids(asset)? {
             return Err(StoreError::Format(
                 "结构性 Apply 需要已登记场景的磁盘基准".into(),
             ));
         }
-        check_reserved_ids(asset, &current.manifest, "预制体")?;
-        if bytes != original {
-            check_dependencies(root, &canonical, &bytes)?;
-        }
+        check_asset_ids(asset, &current.manifest)?;
+        check_dependencies(root, &canonical, &bytes)?;
         return write_atomic_checked(&canonical, &bytes, Some((original, ASSET_CONFLICT)));
     }
     check_bytes(&canonical, original, ASSET_CONFLICT)?;
-    decode_prefab(original)?.into_flat()?;
+    decode_prefab(original)?.changes_ids(asset)?;
+    if matches!(asset, PrefabDefinition::Variant { .. }) {
+        check_dependencies(
+            canonical.parent().expect("文件有父目录"),
+            &canonical,
+            &bytes,
+        )?;
+    }
     write_atomic_checked(&canonical, &bytes, Some((original, ASSET_CONFLICT)))
 }
 
@@ -103,21 +107,8 @@ impl ProjectSession {
         require_prefab_name(&prefab_path)?;
         check_bytes(&prefab_path, original, ASSET_CONFLICT)?;
         let previous = decode_prefab(original)?;
-        let changes_ids = match (&previous, asset) {
-            (PrefabDefinition::Flat { world: before }, PrefabDefinition::Flat { world: after }) => {
-                check_reserved_ids(after, manifest, "预制体")?;
-                entity_ids(before) != entity_ids(after)
-            }
-            (
-                PrefabDefinition::Variant { base: before, .. },
-                PrefabDefinition::Variant { base: after, .. },
-            ) if before == after => false,
-            _ => {
-                return Err(StoreError::Format(
-                    "Apply 不能改变预制体类型或基资产".into(),
-                ))
-            }
-        };
+        let changes_ids = previous.changes_ids(asset)?;
+        check_asset_ids(asset, manifest)?;
         let prefab_bytes = encode_prefab(asset)?;
         let mut pending = PendingApply {
             prefab: FileChange::new(root, &prefab_path, original, &prefab_bytes)?,
@@ -215,14 +206,16 @@ impl FileChange {
     }
 }
 
-fn flat_bytes(data: &WorldData) -> Result<Vec<u8>> {
-    encode_prefab(&PrefabDefinition::Flat {
-        world: data.clone(),
-    })
-}
-
-fn entity_ids(data: &WorldData) -> BTreeSet<xgc_base::EntityId> {
-    data.entities.iter().map(|entity| entity.id).collect()
+fn check_asset_ids(asset: &PrefabDefinition, manifest: &super::ProjectManifest) -> Result<()> {
+    if let PrefabDefinition::Flat { world } = asset {
+        return check_reserved_ids(world, manifest, "预制体");
+    }
+    for id in asset.owned_ids() {
+        if id.validate().is_err() || id.raw() >= manifest.next_entity_id {
+            return Err(StoreError::Format(format!("预制体来源 ID {id} 未发行")));
+        }
+    }
+    Ok(())
 }
 
 fn document_text(bytes: &[u8]) -> Result<String> {

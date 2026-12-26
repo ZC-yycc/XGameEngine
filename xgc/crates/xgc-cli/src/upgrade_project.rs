@@ -128,7 +128,7 @@ fn upgrade_project(
     // 在解析 GUID 之前记录侧车原文。整理出的世界和预制体都来自同批源原文。
     let metas = meta_files(&root, &entries)?;
     let worlds = world_imports(&root, &project, plugins)?;
-    let prefabs = prefab_imports(&root, &entries, registry, plugins)?;
+    let prefabs = prefab_imports(&root, &entries, plugins)?;
     if !upgrade_manifest
         && worlds.values().all(|world| !world.rewrite)
         && prefabs.values().all(|prefab| prefab.replacement.is_none())

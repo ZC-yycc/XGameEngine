@@ -506,3 +506,47 @@ fn apply_plan(world: &mut World, plan: &Plan, operation: &str) -> Result<(), Str
         .map(|_| ())
         .map_err(|diagnostics| format!("{operation}应用失败：{diagnostics:?}"))
 }
+
+/// 场景里的独立子实例在 Apply 后才开始使用外层的来源。这里只读识别边界，
+/// 不能提前覆盖原关联，否则预览失败或撤销时就无法取回原来的实例。
+pub struct PrefabAttachment {
+    pub parent: EntityId,
+    pub source: String,
+    pub members: BTreeMap<EntityId, EntityId>,
+}
+
+impl World {
+    pub fn prefab_attachment(
+        &self,
+        selected: EntityId,
+    ) -> Result<Option<PrefabAttachment>, String> {
+        let (root, instance) = find_root(self, selected)?;
+        let outer: BTreeMap<_, _> = instance_entities(self, root, instance)?
+            .into_iter()
+            .map(|(source, id)| (id, source))
+            .collect();
+        let mut attachments = Vec::new();
+        self.for_each2::<PrefabInstance, Parent>(|key, link, parent| {
+            if link.root {
+                if let (Some(&parent), Some(id)) = (outer.get(&parent.entity), self.entity(key)) {
+                    attachments.push((parent, id));
+                }
+            }
+        });
+        let [(parent, id)] = attachments.as_slice() else {
+            if attachments.is_empty() {
+                return Ok(None);
+            }
+            return Err("一次 Apply 只能挂载一个独立实例".into());
+        };
+        let (child, link) = find_root(self, *id)?;
+        if child == root {
+            return Err("不能把实例挂到自身".into());
+        }
+        Ok(Some(PrefabAttachment {
+            parent: *parent,
+            source: link.source.clone(),
+            members: instance_entities(self, child, link)?,
+        }))
+    }
+}

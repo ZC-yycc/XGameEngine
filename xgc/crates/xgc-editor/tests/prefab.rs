@@ -230,8 +230,15 @@ fn conditional_prefab_save_preserves_external_edits_and_rejects_bad_values() {
     fs::write(&path, &edited).unwrap();
     proposed.revision += 1;
 
-    let error = xgc_store::save_prefab_if_unchanged(&path, &proposed, &expected, |_, _, _| Ok(()))
-        .unwrap_err();
+    let error = xgc_store::save_prefab_if_unchanged(
+        &path,
+        &PrefabDefinition::Flat {
+            world: proposed.clone(),
+        },
+        &expected,
+        |_, _, _| Ok(()),
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("已被外部修改"), "{error}");
     assert_eq!(fs::read(&path).unwrap(), edited);
 
@@ -246,9 +253,15 @@ fn conditional_prefab_save_preserves_external_edits_and_rejects_bad_values() {
         .find(|(name, _)| name == "position")
         .unwrap();
     *position = Value::Vec3([f64::NAN, 0.0, 0.0]);
-    assert!(
-        xgc_store::save_prefab_if_unchanged(&path, &proposed, &edited, |_, _, _| Ok(())).is_err()
-    );
+    assert!(xgc_store::save_prefab_if_unchanged(
+        &path,
+        &PrefabDefinition::Flat {
+            world: proposed.clone()
+        },
+        &edited,
+        |_, _, _| Ok(())
+    )
+    .is_err());
     assert_eq!(fs::read(&path).unwrap(), edited);
 }
 

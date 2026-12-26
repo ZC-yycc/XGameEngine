@@ -1,0 +1,11 @@
+serve
+[{'op': 'mount', 'nested': {'guid': 'guid://108cf2d47eb160dd8aed5928c254bdae', 'parent': '44', 'members': [['44', '50'], ['45', '51']]}}]
+check: project=LanternHarbor scenes=2 entities=47 prefabs=2 scripts=3 assets=19 problems=0
+check: OK
+run-cooked: frames=60 entities=25 scripts=2 hash=758eb1f38676eb36
+mcp
+[{'op': 'mount', 'nested': {'guid': 'guid://108cf2d47eb160dd8aed5928c254bdae', 'parent': '44', 'members': [['44', '50'], ['45', '51']]}}]
+check: project=LanternHarbor scenes=2 entities=47 prefabs=2 scripts=3 assets=19 problems=0
+check: OK
+run-cooked: frames=60 entities=25 scripts=2 hash=758eb1f38676eb36
+JSON-RPC 与 MCP 写出的变体、场景和清单逐字节一致。

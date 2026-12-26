@@ -182,11 +182,47 @@ for line in p.stdout.splitlines():
 - 同一会话内，以同一 `plan_id` 和 `idempotency_key` 重试 `edit.apply` 可取回原回执。键与计划不符则拒绝。
 #### 将实例写回预制体资产
 
-1. 从已加载场景选择实例成员，调用 `edit.plan_prefab_apply`。只读预览在 `preview[0]` 返回 `source`、成员数 `members`、拟分配的 `added_source` 和拟删除的 `removed_sources`。预览不领取 ID。
+1. 从已加载场景选择实例成员，调用 `edit.plan_prefab_apply`。只读预览在 `preview[0]` 返回 `source`、成员数 `members`、首个待分配的来源 ID `added_source` 和拟删除的 `removed_sources`。挂载会为所有新成员连续领号，预览不领取 ID。
 2. 将返回的 `plan_id`、`base_revision` 连同唯一的 `idempotency_key` 交给 `edit.apply`。提交复核草稿、场景和资产原文。项目写入还在锁内核对清单、GUID、变体继承链和受影响场景。冲突后重新加载并预览。
-3. 成功回执包含 `prefab: {source, members}`。纯资产写入的 `tx_id` 为 `null`，`inverse` 为空。新增叶节点时可通过返回的事务撤销草稿中的来源关联。撤销不会回滚已发布的资产或重新绑定已删除的来源。需要保留场景编辑时另调 `world.save`。
+3. 成功回执包含 `prefab: {source, members}`。纯资产写入的 `tx_id` 为 `null`，`inverse` 为空。新增叶节点或挂载时可通过返回的事务撤销草稿中的来源关联。撤销不会回滚已发布的资产或重新绑定已删除的来源。需要保留场景编辑时另调 `world.save`。
 
-普通项目预制体支持组件增删、脚本路径变更、单个新叶节点及来源分支删除。删除会同步解除跨场景实例中相关来源关联。独立场景支持组件与脚本变更，增删来源实体需项目登记。变体只写本层字段差异，设回直属基资产的值即可恢复继承。变体结构覆盖与嵌套实例仍待验收。见[三入口复跑步骤](../acceptance/m3-apply/README.md)。
+普通资产和变体都可增删组件、重挂成员、添加单个叶节点或删除来源分支。先保存已实例化的场景，再修改结构。删除时只解除指向该资产和该源 ID 的关联，其他场景的实体保留。变体只写本层的结构操作与字段差异。字段恢复到直属基资产与本层结构共同给出的值后，会恢复继承。
+
+要在变体里挂载另一份预制体，先实例化内层资产，再把它的根通过 `core.parent.entity` 挂到外层成员下，选中外层实例执行 Apply。一次挂载一棵完整实例树，其他实体增删分开提交。保存草稿后再改下一次结构。项目会为每个新成员发行外层源 ID，撤销只还原草稿上的绑定，已发行的 ID 不回收。操作时若来源或场景原文发生变化，请重新打开并预览。
+
+独立场景以外层资产绝对路径作为来源。在没有项目清单时，GUID 在该资产所在目录树内解析，新增来源按场景与资产水位分配。独立文件不能绕开项目登记去改动项目资产的 ID 集合。
+
+#### 预制体格式与挂载
+
+普通预制体使用 `form=flat` 和 `world`。变体使用 `form=variant`，先展开 `base`，顺序执行 `structure`，最后投影 `overrides`。基资产和每次挂载都用完整的唯一 GUID。以下示例把一个有两个成员的资产挂到父源 4 下。内层来源 10、20 分别映射到外层 31、32。实际写回由项目领号，示例 ID 只用于说明。
+
+```json
+{
+  "format_version": 9,
+  "kind": "prefab",
+  "payload": {
+    "form": "variant",
+    "base": "guid://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "structure": [
+      {"op":"mount","nested":{
+        "guid":"guid://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "parent":"4","members":[["10","31"],["20","32"]]
+      }}
+    ],
+    "overrides": []
+  }
+}
+```
+
+| 操作 | 数据与约束 |
+|---|---|
+| `add` | `entity` 包含新源 ID、修订号和完整组件，父源由 Parent 组件指定 |
+| `remove` | `source_id` 指定要删的成员，不能删除资产根 |
+| `reparent` | `source_id` 与新父源 `parent`，提交后必须仍为一棵树 |
+| `add_component` / `remove_component` | `source_id` 与 `component`，添加时带组件数据，删除时用组件 ID |
+| `mount` | `nested` 包含内层 GUID、挂载父源与完整的一一映射。同一资产可挂载多次，各次外层 ID 独立 |
+
+场景组件 `prefab.instance` 只标记外层实例。资产的映射保存每层身份，整树还原按外层源 ID 认回已有场景实体。检查与打包统计各文件发行的 ID，继承行不会重复占号。循环、重复映射、失效的字段覆盖和不完整的映射都会被拒绝。内层成员集合发生变化时，需要同步更新挂载映射，不能靠文件顺序推断。
 
 **`sim.run`**（字段来自 `schemas.rs` / `methods.rs`）：
 
@@ -211,7 +247,7 @@ for line in p.stdout.splitlines():
 |---|---|---|
 | 原生项目清单 `project.xgc` | **4** | `xgc-store` 项目模块；`next_entity_id`、`scene_catalog` 必填，`native_plugins` 可选。只读写 v4。 |
 | 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。 |
-| 预制体 `*.prefab.json` | **8** | `xgc-store/src/prefab.rs`（含 GUID 基链/变体继承解析）。 |
+| 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
 | 二进制世界 `XGCB` | **8** | `xgc-store/src/binary.rs`，magic `XGCB`，固定小端；`cook`/`pack` 生成到 `Worlds/`。 |
 | 烹饪产物 `cook.json` | **3** | `CUTOVER.md` 打包/清单记录；包清单签场景目录、ID 水位、输入、渲染、碰撞、文件表。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |

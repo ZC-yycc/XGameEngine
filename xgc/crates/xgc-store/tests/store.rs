@@ -104,7 +104,7 @@ fn prefab_uses_its_own_envelope_kind() {
     save_prefab(&prefab, &definition).unwrap();
     save_world(&scene, &data).unwrap();
     let document: serde_json::Value = serde_json::from_slice(&fs::read(&prefab).unwrap()).unwrap();
-    assert_eq!(document["format_version"], 8);
+    assert_eq!(document["format_version"], xgc_store::PREFAB_FORMAT_VERSION);
     assert_eq!(document["kind"], "prefab");
     assert_eq!(document["payload"]["form"], "flat");
     assert_eq!(load_prefab(&prefab).unwrap(), definition);
@@ -162,7 +162,7 @@ fn previous_json_envelope_version_is_rejected() {
     };
     save_prefab(&prefab, &definition).unwrap();
     save_journal(&journal, &Journal::new()).unwrap();
-    for (path, previous) in [(&world, 6), (&prefab, 7), (&journal, 6)] {
+    for (path, previous) in [(&world, 6), (&prefab, 8), (&journal, 6)] {
         let mut document: serde_json::Value =
             serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         assert_eq!(document["format_version"], previous + 1);
@@ -175,7 +175,7 @@ fn previous_json_envelope_version_is_rejected() {
         load_journal(&journal).unwrap_err(),
     ];
     fs::remove_dir_all(dir).unwrap();
-    for ((kind, previous), error) in [("world", 6), ("prefab", 7), ("journal", 6)]
+    for ((kind, previous), error) in [("world", 6), ("prefab", 8), ("journal", 6)]
         .into_iter()
         .zip(errors)
     {

@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,7 +53,8 @@ def commands():
            {"RemoveComponent": {"entity": "40", "component": SPINNER}}]
 
 
-def protocol(project, mode):
+@contextmanager
+def session(project, mode):
     argv = [CLI, mode, "--project", project / "project.xgc"]
     with (project.parent / (mode + ".jsonl")).open("w", encoding="utf-8") as wire, \
             subprocess.Popen(argv, cwd=XGC, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -87,6 +89,15 @@ def protocol(project, mode):
         else:
             names = call("engine.describe")["methods"]
             assert "edit.plan_prefab_apply" in names
+        try:
+            yield call, names
+        finally:
+            proc.stdin.close()
+            assert proc.wait(timeout=30) == 0
+
+
+def protocol(project, mode):
+    with session(project, mode) as (call, names):
         scene = str(project / SCENE)
         loaded = call("world.load", path=scene)
         assert loaded == {"entities": 27, "revision": 1, "next_entity_id": "42"}, loaded
@@ -115,8 +126,6 @@ def protocol(project, mode):
             assert [k for k in FILES if saved[k] != after[k]] == [SCENE]
             proofs.append({"revision": revision, "asset": after[ASSET], "scene": saved[SCENE],
                            "receipt": receipt})
-        proc.stdin.close()
-        assert proc.wait(timeout=30) == 0
     return {"methods": len(names), "rounds": proofs}
 
 

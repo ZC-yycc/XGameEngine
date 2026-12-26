@@ -1,4 +1,4 @@
-//! 变体只覆盖已有字段，实体、组件和父子关系继续由基资产定义。
+//! 在结构增量执行后的有效实体上应用字段，避免把父链和来源当作一般字段修改。
 
 use std::collections::BTreeMap;
 
@@ -7,9 +7,7 @@ use xgc_base::EntityId;
 use xgc_reflect::{ComponentId, FieldPath, FieldSchema, Registry, Value};
 
 use super::{apply::asset_parents, rebuild_globals};
-use crate::{
-    Component, GlobalTransform, Parent, PrefabInstance, Script, Transform, World, WorldData,
-};
+use crate::{Component, GlobalTransform, Parent, PrefabInstance, Script, World, WorldData};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,9 +62,6 @@ pub fn apply_prefab_overrides(
         .enumerate()
         .map(|(index, row)| (row.id, index))
         .collect();
-    let changes_transform = entries
-        .iter()
-        .any(|((_, component, _), _)| *component == Transform::ID);
     for ((entity, component, path), entry) in entries {
         let invalid = |error| {
             format!(
@@ -100,9 +95,8 @@ pub fn apply_prefab_overrides(
             data.fields.push((path.root().to_string(), value));
         }
     }
-    if changes_transform {
-        rebuild_globals(&mut result.entities, None, &[], None)?;
-    }
+    // 即使没有字段覆盖，结构增量也可能改变父链。
+    rebuild_globals(&mut result.entities, None, &[], None)?;
     if let Some(problem) = World::validate_data(&result, registry).into_iter().next() {
         return Err(format!("预制体变体的有效数据无效：{}", problem.message));
     }

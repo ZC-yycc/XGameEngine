@@ -15,6 +15,11 @@
 
 ## 整体路线图
 
+### 2026-12-26 XGC 预制体割接
+
+- [x] [M3 变体结构覆盖、嵌套实例与四入口回归](xgc/acceptance/m3-apply/README.md)。
+- [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
+
 ### 2026-12-21 XGC 割接复验
 
 - [x] [远岸接力四入口回放](xgc/acceptance/m2-course/README.md)，含两次实窗音频与六帧视口、HUD 对表。
@@ -28,7 +33,6 @@
 - [x] S6 Editor City 的 UI、离屏 GPU、内存与加载预算通过，根窗口合成仍按独立门槛留有边界，见 [S6 收据](xgc/acceptance/s6/README.md)。
 - [x] LanternHarbor 同取景严格视觉对等、阴影实例缓冲增长回归、三个迁移示例原生及整包四入口回放。
 - [x] 仿真自有层稳态分配归因、showcase 轨迹参考与同机严格截图门禁复验。
-- [ ] 完整割接未完成，现行未满足条件见 [XGC 割接验收](xgc/CUTOVER.md#2026-12-21-继续收口复验)。
 
 ### 2026-11-25 XGC 编辑器资产浏览
 

@@ -267,15 +267,25 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
     first.select(Some(root));
 
     let dependent_path = fixture.0.join("Prefabs/dependent.prefab.json");
-    let mut dependent = document(5);
-    dependent.entities[0].components = vec![ComponentData::from_component(&PrefabInstance {
-        source: format!("guid://{GUID}"),
-        source_id: source_child.raw(),
-        root: true,
-    })];
+    // 另一资产通过持久映射挂载了本来源，不能在它不知情时抽走一个成员。
+    let meta_path = fixture.0.join("Prefabs/dependent.prefab.json.meta");
+    fs::write(&meta_path, r#"(guid: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")"#).unwrap();
     save_prefab(
         &dependent_path,
-        &PrefabDefinition::Flat { world: dependent },
+        &PrefabDefinition::Variant {
+            base: format!("guid://{GUID}"),
+            structure: vec![xgc_store::PrefabOp::Mount {
+                nested: xgc_store::NestedPrefab {
+                    guid: format!("guid://{GUID}"),
+                    parent: EntityId::from_raw(3),
+                    members: vec![
+                        (EntityId::from_raw(3), EntityId::from_raw(5)),
+                        (source_child, EntityId::from_raw(6)),
+                    ],
+                },
+            }],
+            overrides: vec![],
+        },
     )
     .unwrap();
     let files = [&path, &a, &b, &dependent_path];
@@ -287,6 +297,7 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
     assert_eq!(first.world().world_data(), draft);
     assert!(!fixture.0.join(".xgc-prefab-apply.pending").exists());
     fs::remove_file(dependent_path).unwrap();
+    fs::remove_file(meta_path).unwrap();
 
     assert_eq!(first.apply_selected_prefab().unwrap(), 1);
     let applied = load_prefab(&path).unwrap().into_flat().unwrap();

@@ -1,0 +1,20 @@
+     Running tests\native_project_check.rs (target\debug\deps\native_project_check-831139a38e043946.exe)
+
+running 1 test
+test variants::composition_checks_source_ownership_and_watermark_before_publishing ... FAILED
+
+failures:
+
+---- variants::composition_checks_source_ownership_and_watermark_before_publishing stdout ----
+
+thread 'variants::composition_checks_source_ownership_and_watermark_before_publishing' (16668) panicked at crates\xgc-cli\tests\native_project_check\variants.rs:198:9:
+Output { status: ExitStatus(ExitStatus(0)), stdout: "cook: 4 个文件，1089 字节 -> C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\xgc-native-check-10668-nested-output\\cook\n", stderr: "" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    variants::composition_checks_source_ownership_and_watermark_before_publishing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.33s
+
+error: test failed, to rerun pass `-p xgc-cli --test native_project_check`

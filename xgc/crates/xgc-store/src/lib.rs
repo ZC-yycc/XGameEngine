@@ -28,7 +28,8 @@ pub use savegame::{
 mod prefab;
 pub use prefab::{
     decode_prefab, encode_prefab, load_prefab, load_prefab_with_bytes, resolve_prefab, save_prefab,
-    save_prefab_if_unchanged, PrefabDefinition, PrefabLayer, ResolvedPrefab, PREFAB_FORMAT_VERSION,
+    save_prefab_if_unchanged, NestedPrefab, PrefabDefinition, PrefabLayer, PrefabOp,
+    ResolvedPrefab, PREFAB_FORMAT_VERSION,
 };
 pub use xgc_base::path::is_prefab_path;
 pub use xgc_base::scene_catalog::{SceneCatalog, SceneFile};

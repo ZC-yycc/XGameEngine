@@ -64,6 +64,7 @@ pub fn cook_project_with_runtime(
 
 /// 依赖列表必须对应同次读取的字节，复制时沿用这份内容。
 pub struct PrefabDependencies {
+    pub next_entity_id: u64,
     pub bytes: Vec<u8>,
     pub paths: BTreeSet<String>,
 }
@@ -121,7 +122,7 @@ fn cook_project_with_selection(
 pub fn pack_project(
     target: &PackTarget,
     runtime: CookRuntime,
-    content: CookContent,
+    mut content: CookContent,
     native_files: BTreeMap<String, Vec<u8>>,
     world_dependencies: impl FnOnce(&Path, &AssetCatalog) -> Result<BTreeSet<String>, String>,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
@@ -155,7 +156,14 @@ pub fn pack_project(
             sources,
             DependencyRoots::Required(&keep),
             &search,
-            |path| read_prefab(source_root, &catalog, path).map(Some),
+            |path| {
+                let prefab = read_prefab(source_root, &catalog, path)?;
+                // 单世界打包没有 project.xgc，也要避开嵌套预制体已经发行的来源 ID。
+                if let CookContent::Playable { next_entity_id, .. } = &mut content {
+                    *next_entity_id = (*next_entity_id).max(prefab.next_entity_id);
+                }
+                Ok(Some(prefab))
+            },
         )
     })?;
     validate_paths(

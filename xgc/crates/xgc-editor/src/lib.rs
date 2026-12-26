@@ -360,8 +360,30 @@ impl EditorState {
             .world
             .key(id)
             .ok_or_else(|| format!("实体 {} 不存在", id.raw()))?;
+        // 挂载展开后属于同一棵实例树。只删根会留下不可 Revert 的悬空来源。
+        let mut order = vec![id];
+        if self.world.get::<xgc_world::PrefabInstance>(key).is_some() {
+            let mut children = std::collections::HashMap::<_, Vec<_>>::new();
+            self.world.for_each::<Parent>(|key, parent| {
+                if let Some(child) = self.world.entity(key) {
+                    children.entry(parent.entity).or_default().push(child);
+                }
+            });
+            let mut seen = std::collections::BTreeSet::from([id]);
+            let mut index = 0;
+            while index < order.len() {
+                if let Some(branch) = children.remove(&order[index]) {
+                    order.extend(branch.into_iter().filter(|child| seen.insert(*child)));
+                }
+                index += 1;
+            }
+        }
         self.push_undo();
-        self.world.despawn(key);
+        for member in order.into_iter().rev() {
+            if let Some(key) = self.world.key(member) {
+                self.world.despawn(key);
+            }
+        }
         self.selected = None;
         self.dirty = true;
         Ok(())

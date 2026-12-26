@@ -73,7 +73,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/tests/gate.rs` | 割接门禁集成回归：参考匹配通过 / 哈希分歧退出码 1 并点名帧 / 空参考目录退出码 2 / 参考帧号不从 0 开始退出码 2 |
 | `crates/xgc-sim/tests/steady_state.rs` | 线程本地分配计数：仿真整帧预算、刚体接触、名字与刚体哈希、1 万乱序实体哈希。实测见 [CUTOVER.md](CUTOVER.md)。另有一条 release 吞吐用例默认 `#[ignore]` |
 | `crates/xgc-store/src/lib.rs` | JSON 包络与原子写，世界和事务日志使用 v7 |
-| `crates/xgc-store/src/prefab.rs` | v8 预制体定义、GUID 基链及共享继承解析。升级入口见 [CUTOVER.md](CUTOVER.md) |
+| `crates/xgc-store/src/prefab.rs` | v9 预制体定义、GUID 基链和挂载展开，结构增量在 `prefab/structure.rs`。升级入口见[迁移指南](docs/migration-guide.md) |
 | `crates/xgc-store/src/savegame.rs` | 存档文件读写：槽名清洗 / 项目相对路径校验（`Saves/<slot>.sav`）、pretty RON 落盘 + 原子写、只读解析与合法性校验、存在 / 删除 / 按名排序列出；`SaveError` 文案沿用旧端契约，写前先校验克隆，锁文件冲突时旧存档保持不动 |
 | `crates/xgc-store/tests/savegame.rs` | 存档存储回归：确定性无损往返 / 非法槽名与坏文件不产生副作用 / 只列直接 `.sav` 文件且忽略子目录与非存档 / Windows 锁定目标写入失败且旧存档逐字节保持 |
 | `crates/xgc-host/src/prefab.rs` | 项目预制体装载的唯一来源 `ProjectPrefabs`：项目内路径归一、变体来源识别与 `resolve_prefab` 调用；宿主编辑器 / Agent 与脚本运行时通过 `ScriptedRunner` 注入的加载回调共用这一份规则，脚本 crate 不反向依赖宿主或存储层 |
@@ -330,15 +330,14 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 ## 当前下一步（按顺序）
 
-> 2026-12-25 校准：现状唯一真相源仍是 `CUTOVER.md` 的「仍开放的割接条件」与文末「2026-12-25 全量复测校准」。下列顺序已按当前开放项同步；切勿再引用第 211 轮 STATUS/README 快照里的测试数、行数或「下一刀」。
+> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。性能读数沿用 12 月 25 日全量复测。
 
-1. **M3 结构性预制体**：变体结构覆盖（新增 / 删除源实体、组件增删、重挂父节点）与嵌套实例需要一次性磁盘格式变更，按 CUTOVER「结构性预制体门槛的下一次实现边界」的 4 步闭环整体落地（有序结构增量 + 独立嵌套资产引用 + 共享展开索引 + 编辑器 / MCP / JSON-RPC / 独立场景四入口红绿回归）。闭环前继续拒绝，不放宽任何入口。
-2. **S1 200k GPU 预算**：主实例化 pass 与全部 GPU pass 总和 p99 仍高于 11 ms（2026-12-25 实测 pass 总和 p99 21.19 ms、稳定段约 13–15 ms），需要渲染架构专项，不能靠调夹具 / 阈值关闭。
-3. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
-4. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
-5. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
+1. **S1 200k GPU 预算**：主实例化 pass 与全部 GPU pass 总和 p99 仍高于 11 ms（2026-12-25 实测 pass 总和 p99 21.19 ms、稳定段约 13–15 ms），需要渲染架构专项，不能靠调夹具 / 阈值关闭。
+2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
+3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
+4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 
-已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、正式调度（`xgc plan` 15 系统 / 11 批 + 宿主）、跨系统并行、M0、M1 功能、M3 普通预制体 Apply / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、S2、S4、S5、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
+已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、正式调度（`xgc plan` 15 系统 / 11 批 + 宿主）、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、S2、S4、S5、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
 
    角色回归分三个文件：`crates/xgc-sim/tests/character_kcc.rs`（水平 KCC + 台阶 + 陡坡挤入 + 顶着墙起跳 / 贴墙下落：撞墙 / 斜墙滑 / 球体阻挡 / 刚体优先 / `Replace` 换代后仍移动 / 默认调度陡坡不挤入 / 小半径胶囊上台阶 / 低台阶抬升 / 带刚体不被角色系统写 / 确定性）、
    `crates/xgc-sim/tests/character_ground.rs`（竖直 / 地面 / 坡：自由落体 / 跳跃弧线 / 站地不沉 / 站坡不滑 / 走上 30° 坡 / 走下 30° 坡贴地吸附 / 走出坡沿落地 / 落到箱顶 / 60° 坡上会滑下去 / 50° 迟滞带内站得住 / 地面法线与下滑标志回填 / 瞬态位移跳过重力并写三轴速度 / 确定性）、

@@ -6,7 +6,7 @@
 
 ## 0. 先记住三条边界
 
-1. **迁移是一次性的，不是运行时兼容。** XGC 运行时只认新格式（项目 v4、世界 v7、预制体 v8、XGCB v8）；旧 RON 只在 `xgc migrate` 里被读一次，迁完写进**新目录**。旧项目原样保留，旧引擎/tag 是回滚资产，不是 XGC 的兼容层。仓库硬规则见 [Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与 [xgc/AGENTS.md](../AGENTS.md)。
+1. **迁移是一次性的，不是运行时兼容。** XGC 运行时只认新格式（项目 v4、世界 v7、预制体 v9、XGCB v8）；旧 RON 只在 `xgc migrate` 里被读一次，迁完写进**新目录**。旧项目原样保留，旧引擎/tag 是回滚资产，不是 XGC 的兼容层。仓库硬规则见 [Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与 [xgc/AGENTS.md](../AGENTS.md)。
 2. **离线完成。** 迁移、体检、播放、打包都不需要网络；构建用 `--locked --offline`。原生行为组件必须显式提供 `--plugin-map`（组件/字段到插件描述的映射）与哈希，不会去猜、也不会在体检/迁移时加载 DLL。
 3. **没验过的不要写“已验收”。** 旧的 RON 项目迁移、原生项目升级、预制体升级与 XGame 样例有实测/回归证据；**发布级冻结、整包回滚与独立真实项目**仍以 CUTOVER 收口为准（[CUTOVER.md](../CUTOVER.md)）。本指南 §8 给的是演练步骤与现状，不冒充实测通过。
 
@@ -98,7 +98,7 @@ MIGRATE.PLUGIN_MAPPING_MISSING … Scenes/components.ron:3 … Bobber
 <新目录>/
 ├── project.xgc              # v4；scene_catalog（entry_scene + build_order + files）、content、search_paths、input、render、native_plugins
 ├── scenes/*.json            # 世界 v7（JSON 包络，format_version 7 / kind "world"）
-├── Prefabs/*.prefab.json    # 预制体 v8（+ .meta）
+├── Prefabs/*.prefab.json    # 预制体 v9（+ .meta）
 ├── Scripts/*.lua            # 旧脚本原样迁入（+ .meta）
 ├── Resources/               # 模型/纹理/音频（+ .meta；保留 glTF 外链）
 ├── Plugins/                 # 原生行为描述 JSON + DLL（带哈希登记）
@@ -210,12 +210,13 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 
 ## 7. 预制体与变体
 
-- 旧 RON 预制体（v6）→ XGC `Prefabs/*.prefab.json`（v8，+ `.meta`）。本轮 XGame 迁移：1 个预制体 / 3 个预制体实体（`Pillar`），映射 3 个旧 ID；场景通过 `prefab.instance` 的 `source_id` 引用，跨文件引用随迁移重写。
-- 变体：通过唯一 `guid://` 引用继承普通资产或另一变体，按基资产 → 当前资产顺序应用字段覆盖；编辑器实例化与整树 Revert 使用变体自身 GUID 与继承的源 ID；覆盖通过注册表和世界字段编辑入口校验，拒绝缺失字段、只读字段、重复/重叠地址。编辑器、原生体检、`cook` 与 `pack` 共用继承解析；体检只把普通资产的拥有行计入项目 ID 和水位，打包保留可达基链的原文件与侧车。
+- 旧 RON 预制体（v6）→ XGC `Prefabs/*.prefab.json`（v9，+ `.meta`）。本轮 XGame 迁移：1 个预制体 / 3 个预制体实体（`Pillar`），映射 3 个旧 ID；场景通过 `prefab.instance` 的 `source_id` 引用，跨文件引用随迁移重写。
+- 原生项目中的 v8 普通预制体和字段变体通过上一节的离线升级命令写入新目录。v9 变体必须有 `structure`，原有字段变体的初始结构表为空。含场景来源标记的旧资产缺少每次挂载的 ID 映射，升级会拒绝，需从独立资产重新建立挂载。旧游戏包需重新构建。
+- 解析、ID 所有权和嵌套实例的约束见[预制体格式](reference.md#预制体格式与挂载)。
 - 普通基资产 Apply 在项目锁内校验受影响的变体；覆盖失效或来源悬空时拒绝写入。
 - **字段级还原**：Inspector 字段右键 `Revert field`，无头对应 MCP `edit_plan_prefab_field_revert`（参数 `entity`、`component`、`field`，如 `events[0].time`）：按来源 ID 读取资产值，预览 `SetField`，再 `edit.apply` 提交；实体引用映射到当前实例，保留实例持久 ID、来源与相邻覆盖；值一致时为空计划（不增加撤销记录）；来源不明、只读字段或引用无法对位时拒绝。
 - 整树 Revert 使用 `edit.plan_prefab_revert` 和 `edit.apply`，保留已有成员的 ID、世界变换和外部父节点。
-- 编辑器、MCP 和 JSON-RPC 共用资产 Apply。检查项目是否登记、变体继承链是否完整，再按[写回流程](reference.md#将实例写回预制体资产)预览与提交。普通项目预制体可增删组件、添加单个叶节点或删除来源分支。变体当前仅能写回字段差异。
+- 编辑器、MCP 和 JSON-RPC 共用资产 Apply。检查项目是否登记、变体继承链是否完整，再按[写回流程](reference.md#将实例写回预制体资产)预览与提交。
 
 ---
 
@@ -276,7 +277,7 @@ git -C <repo> rev-parse HEAD
 | `unresolved` 非空 / 缺资产/脚本 | 0 干跑也会列；`check` 为 2 | 补齐旧项目资产与脚本，或修正 `search_paths`（只影响读）；不要跳过问题继续打包。 |
 | 目标目录已存在 / 重复升级 | 2 | 迁移只写新目录；换目录，别手改目标或清空后复用。 |
 | 原生行为迁移成功但运行报授权/加载失败 | 1 | 核对 `project.xgc.native_plugins` 与 `--trust-native-plugin` 的两段哈希（DLL 与描述 JSON），以及与 `--plugin-map` 时使用的哈希一致；缺一段或大小写不对都会被拒。 |
-| 旧项目有变体/嵌套预制体，迁移后编辑报拒绝 | 1/2 或工具 `isError` | 先检查直接基资产、覆盖路径与 GUID。变体结构覆盖和嵌套实例仍待验收，见 §7。 |
+| 旧项目有变体/嵌套预制体，迁移后编辑报拒绝 | 1/2 或工具 `isError` | 检查基资产、挂载 GUID、内外层来源映射和覆盖路径，见 §7。 |
 | `xgc migrate` 成功但 `check` 报 `duplicate_ids` | 2 | 旧项目可能存在跨文件/重复 ID；迁移会做映射，但旧 RON 内重复且不可消解时需先在旧项目修正或按 CUTOVER 的 ID 规则处理；不要手改 `entity-id-map.json`。 |
 | `xgc pack` 失败后目录里多了 previous/标记 | 1/2 | 设计行为：旧输出保留，下一次打包自动恢复；不要手工删 previous/标记目录。 |
 | 迁移脚本里用到 `error`/`warn` | — | 两者已按旧签名重新绑定（`warn(ctx,msg)`/`error(ctx,msg)` 写 stderr 不抛错；非表首参回退 Lua 标准语义），审计 `registered=182`、`missing=0`，无需处理。 |
@@ -287,8 +288,8 @@ git -C <repo> rev-parse HEAD
 
 - **迁移 = 替换 + 拆除**：一个概念一个类型、一个真相源；旧类型/旧文件/旧测试/旧文档不和新实现并存；禁止 `V2`/`legacy`/shim/`#[deprecated]` 别名/`serde(alias)`/双读双写/“暂时保留”。XGC 运行时只认当前版本；未知字段严格拒绝；旧格式只在 `migrate` 里出现。`tools/check-no-compat.ps1 -Enforce` 守住这条基线（只许降，不许升；本轮 471 处在基线内）。
 - **一次性迁入的边界**：
-  - 输入：旧 RON 项目（`project.ron` + 场景 v2 + 预制体 v6 + 资产/脚本/输入）、旧原生 `project.xgc` v1–v3 及其登记世界/预制体、显式 `--plugin-map` 与旧行为 DLL/描述。
-  - 输出：全新目录（v4/v7/v8 + `.meta` + `entity-id-map.json`）；旧项目不原地改、不双写、不被 XGC 运行时读取。
+  - 输入：旧 RON 项目（`project.ron` + 场景 v2 + 预制体 v6 + 资产/脚本/输入）、原生 `project.xgc` v1–v4 及其登记世界/预制体、显式 `--plugin-map` 与旧行为 DLL/描述。
+  - 输出：全新目录（v4/v7/v9 + `.meta` + `entity-id-map.json`）；旧项目不原地改、不双写、不被 XGC 运行时读取。
   - 工具：`xgc migrate`（旧 RON/原生升级）、`xgc check`（只读体检，可读旧项目作迁移前体检；也用于 `unsafe_paths`/`duplicate_ids`）、`xgc verify-migration`（单场景逐字段比对）、`xgc script-check`（脚本预检）。
   - 回滚：靠旧端仓库/tag、旧项目和旧包并存，以及写入层事务/打包 previous；**不靠** XGC 运行时读旧格式或兼容层。
   - 离线：整个迁移/体检/播放/打包流程不需要网络；`--offline` 构建；插件执行需要显式授权，但迁移/体检/打包只读插件文件。

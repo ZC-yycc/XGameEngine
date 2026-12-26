@@ -32,6 +32,7 @@ fn apply_changes_only_the_variant_and_can_resume_inheritance() {
     assert_eq!(
         definition,
         PrefabDefinition::Variant {
+            structure: vec![],
             base: format!("guid://{BASE_GUID}"),
             overrides: vec![PrefabFieldOverride {
                 source_id: EntityId::from_raw(SOURCE_CHILD),
@@ -56,6 +57,7 @@ fn apply_changes_only_the_variant_and_can_resume_inheritance() {
     assert_eq!(
         xgc_store::load_prefab(&fixture.0.join(VARIANT)).unwrap(),
         PrefabDefinition::Variant {
+            structure: vec![],
             base: format!("guid://{BASE_GUID}"),
             overrides: vec![],
         }
@@ -101,6 +103,7 @@ fn apply_inherits_unchanged_nested_fields_and_preserves_override_addresses() {
     assert_eq!(
         definition,
         PrefabDefinition::Variant {
+            structure: vec![],
             base: format!("guid://{VARIANT_GUID}"),
             overrides: vec![PrefabFieldOverride {
                 source_id: EntityId::from_raw(SOURCE_ROOT),
