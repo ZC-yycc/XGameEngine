@@ -111,8 +111,8 @@ fn assert_mesh(mesh: &Mesh) {
     for name in CLIPS {
         let clip = set.clip(name).unwrap();
         assert_eq!(clip.duration, DURATION);
-        assert_eq!(clip.channels.len(), JOINTS);
-        for (joint, channel) in clip.channels.iter().enumerate() {
+        assert_eq!(clip.channels().len(), JOINTS);
+        for (joint, channel) in clip.channels().iter().enumerate() {
             assert_eq!(channel.node, joint);
             assert_eq!(channel.path, AnimationPath::Translation);
             assert_eq!(channel.times.len(), 3);

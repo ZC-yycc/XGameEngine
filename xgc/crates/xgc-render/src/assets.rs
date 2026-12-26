@@ -429,8 +429,8 @@ pub(crate) fn mesh_footprint_bytes(mesh: &Mesh) -> usize {
             .map(|node| node.name.len() + 8 * std::mem::size_of::<f32>())
             .sum::<usize>();
         for clip in &animations.clips {
-            bytes += clip.name.len();
-            for channel in &clip.channels {
+            bytes += clip.name.len() + clip.sample_table_bytes();
+            for channel in clip.channels() {
                 bytes += (channel.times.len() + channel.values.len()) * std::mem::size_of::<f32>();
             }
             for weights in &clip.weights {

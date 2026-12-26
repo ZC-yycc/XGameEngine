@@ -72,7 +72,7 @@ fn clips_model(path: &Path) -> ExitCode {
                     println!(
                         "clips: {name} duration={:.3} channels={}",
                         clip.duration,
-                        clip.channels.len()
+                        clip.channels().len()
                     );
                 }
             }

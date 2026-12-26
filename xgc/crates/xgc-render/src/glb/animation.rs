@@ -16,13 +16,16 @@
 //! 未知 path 跳过而不是让整个模型加载失败。
 
 use serde::Deserialize;
-use xgc_world::CubicSplineSegment;
 
 use crate::camera::{mul, Mat4};
 
 use super::{accessor_layout, read_f32, Accessor, MeshError, Root};
 
 mod sample;
+mod translation;
+use translation::ChannelLayout;
+#[cfg(test)]
+mod translation_tests;
 
 const COMPONENT_F32: u32 = 5126;
 
@@ -169,11 +172,9 @@ pub struct AnimationClip {
     pub name: String,
     /// 最大关键帧时间（秒）；0 表示没有可用通道。
     pub duration: f32,
-    pub channels: Vec<AnimationChannel>,
+    channels: Vec<AnimationChannel>,
     pub weights: Vec<MorphWeightChannel>,
-    /// 所有 TRS 通道共用严格递增时间轴时，只需为整条剪辑定位一次关键帧段。
-    /// 时间轴不一致或含重复时刻时保留旧的逐通道定位，避免改变边界语义。
-    shared_times: bool,
+    layout: ChannelLayout,
 }
 
 /// 一个节点的局部 TRS。叠加层在**局部空间**混合后再统一算全局矩阵。
@@ -192,6 +193,7 @@ pub struct LocalPose {
 /// `DrawItem` 仍须拥有自己的最终关节矩阵。
 #[derive(Default)]
 pub(crate) struct PoseScratch {
+    translations: Vec<f32>,
     pub(crate) locals: Vec<LocalPose>,
     pub(crate) first: Vec<LocalPose>,
     pub(crate) second: Vec<LocalPose>,
@@ -214,8 +216,7 @@ pub(crate) struct JointPoseInputs<'a> {
 }
 
 impl PoseScratch {
-    pub(crate) fn prepare(&mut self, nodes: &[AnimationNode]) {
-        let count = nodes.len();
+    fn prepare_trs(&mut self, count: usize) {
         if self.locals.len() != count {
             self.locals.resize_with(count, || LocalPose {
                 translation: [0.0; 3],
@@ -240,13 +241,16 @@ impl PoseScratch {
         }
         if self.globals.len() != count {
             self.globals.resize(count, None);
-            self.ordered_globals.resize(count, [0.0; 16]);
         }
+        self.chain.clear();
+    }
+
+    fn prepare_topology(&mut self, nodes: &[AnimationNode]) {
+        self.ordered_globals.resize(nodes.len(), [0.0; 16]);
         self.fast_topology = nodes
             .iter()
             .enumerate()
             .all(|(index, node)| node.parent.is_none_or(|parent| parent < index));
-        self.chain.clear();
     }
 }
 
@@ -334,11 +338,7 @@ impl AnimationSet {
                 scale: node.scale,
             })
             .collect();
-        let shared_segment = clip
-            .shared_times
-            .then(|| clip.channels.first())
-            .flatten()
-            .map(|channel| CubicSplineSegment::at(&channel.times, time));
+        let shared_segment = clip.shared_segment(time);
         for channel in &clip.channels {
             let Some(node) = locals.get_mut(channel.node) else {
                 continue;
@@ -398,6 +398,24 @@ impl AnimationSet {
         scratch: &mut PoseScratch,
         output: &mut Vec<Mat4>,
     ) -> Option<()> {
+        if inputs.joint_nodes.is_empty() {
+            return None;
+        }
+        scratch.prepare_topology(&self.nodes);
+        if scratch.fast_topology
+            && self
+                .sample_translations(&inputs, &mut scratch.translations)
+                .is_some()
+        {
+            self.translation_globals(
+                scratch
+                    .translations
+                    .chunks_exact(3)
+                    .map(|xyz| [xyz[0], xyz[1], xyz[2]]),
+                &mut scratch.ordered_globals,
+            );
+            return collect_ordered(&scratch.ordered_globals, inputs.joint_nodes, output);
+        }
         let JointPoseInputs {
             played,
             crossfade,
@@ -405,10 +423,7 @@ impl AnimationSet {
             layers,
             joint_nodes,
         } = inputs;
-        if joint_nodes.is_empty() {
-            return None;
-        }
-        scratch.prepare(&self.nodes);
+        scratch.prepare_trs(self.nodes.len());
         if played.clip.is_empty() {
             self.bind_locals_into(&mut scratch.locals);
         } else {
@@ -498,11 +513,7 @@ impl AnimationSet {
         } else {
             time.clamp(0.0, clip.duration)
         };
-        let shared_segment = clip
-            .shared_times
-            .then(|| clip.channels.first())
-            .flatten()
-            .map(|channel| CubicSplineSegment::at(&channel.times, time));
+        let shared_segment = clip.shared_segment(time);
         for channel in &clip.channels {
             let Some(node) = output.get_mut(channel.node) else {
                 continue;
@@ -530,16 +541,34 @@ impl AnimationSet {
         output: &mut Vec<Mat4>,
     ) -> Option<()> {
         self.global_transforms_into(scratch)?;
+        if scratch.fast_topology {
+            return collect_ordered(&scratch.ordered_globals, joint_nodes, output);
+        }
         output.clear();
-        output.reserve(joint_nodes.len().saturating_sub(output.capacity()));
+        output.reserve(joint_nodes.len());
         for node in joint_nodes {
-            if scratch.fast_topology {
-                output.push(*scratch.ordered_globals.get(*node)?);
-            } else {
-                output.push(*scratch.globals.get(*node)?.as_ref()?);
-            }
+            output.push(*scratch.globals.get(*node)?.as_ref()?);
         }
         Some(())
+    }
+
+    fn translation_globals(&self, locals: impl Iterator<Item = [f32; 3]>, globals: &mut [Mat4]) {
+        for (index, (node, local)) in self.nodes.iter().zip(locals).enumerate() {
+            let mut global = crate::camera::IDENTITY;
+            let translation = match node.parent {
+                Some(parent) => {
+                    let parent = &globals[parent];
+                    [
+                        local[0] + parent[12],
+                        local[1] + parent[13],
+                        local[2] + parent[14],
+                    ]
+                }
+                None => local,
+            };
+            global[12..15].copy_from_slice(&translation);
+            globals[index] = global;
+        }
     }
 
     fn global_transforms_into(&self, scratch: &mut PoseScratch) -> Option<()> {
@@ -554,25 +583,10 @@ impl AnimationSet {
                 .iter()
                 .all(|pose| pose.rotation == [0.0, 0.0, 0.0, 1.0] && pose.scale == [1.0; 3])
             {
-                for (index, node) in self.nodes.iter().enumerate() {
-                    let pose = scratch.locals.get(index)?;
-                    let translation = match node.parent {
-                        Some(parent) => {
-                            let parent = scratch.ordered_globals.get(parent)?;
-                            [
-                                pose.translation[0] + parent[12],
-                                pose.translation[1] + parent[13],
-                                pose.translation[2] + parent[14],
-                            ]
-                        }
-                        None => pose.translation,
-                    };
-                    let mut global = crate::camera::IDENTITY;
-                    global[12] = translation[0];
-                    global[13] = translation[1];
-                    global[14] = translation[2];
-                    *scratch.ordered_globals.get_mut(index)? = global;
-                }
+                self.translation_globals(
+                    scratch.locals.iter().map(|pose| pose.translation),
+                    &mut scratch.ordered_globals,
+                );
                 return Some(());
             }
             for (index, node) in self.nodes.iter().enumerate() {
@@ -615,6 +629,23 @@ impl AnimationSet {
         }
         Some(())
     }
+}
+
+fn collect_ordered(globals: &[Mat4], joints: &[usize], output: &mut Vec<Mat4>) -> Option<()> {
+    output.clear();
+    if joints
+        .iter()
+        .enumerate()
+        .all(|(index, &node)| index == node)
+    {
+        output.extend_from_slice(globals.get(..joints.len())?);
+    } else {
+        output.reserve(joints.len());
+        for node in joints {
+            output.push(*globals.get(*node)?);
+        }
+    }
+    Some(())
 }
 
 fn blend_local_into(base: &mut [LocalPose], target: &[LocalPose], alpha: f32) {
@@ -713,13 +744,13 @@ pub(super) fn parse(
                 values,
             });
         }
-        let shared_times = shared_time_axis(&channels);
+        let layout = ChannelLayout::new(&channels);
         clips.push(AnimationClip {
             name,
             duration,
             channels,
             weights,
-            shared_times,
+            layout,
         });
     }
     Ok(Some(AnimationSet { nodes, clips }))

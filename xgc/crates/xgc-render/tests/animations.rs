@@ -26,9 +26,9 @@ fn fox_gltf_exposes_survey_walk_and_run_clips() {
             .clip(name)
             .unwrap_or_else(|| panic!("缺剪辑 {name}"));
         assert!(clip.duration.is_finite() && clip.duration > 0.0);
-        assert_eq!(clip.channels.len(), 21, "旧端 Fox 的每个剪辑 21 条通道");
+        assert_eq!(clip.channels().len(), 21, "旧端 Fox 的每个剪辑 21 条通道");
         assert!(clip
-            .channels
+            .channels()
             .iter()
             .all(|channel| channel.interpolation == Interpolation::Linear));
     }
@@ -178,15 +178,15 @@ fn cubic_gltf_samples_trs_from_the_output_accessors() {
     let animations = mesh.animations.unwrap();
     let clip = animations.clip("Spline").unwrap();
     assert_eq!(clip.duration, 2.25);
-    assert_eq!(clip.channels.len(), 4);
+    assert_eq!(clip.channels().len(), 4);
     assert!(clip
-        .channels
+        .channels()
         .iter()
         .all(|channel| channel.interpolation.name() == "CUBICSPLINE"));
     // 首帧的进切线和末帧的出切线不参与段内采样，仍须保留在模型里。
-    assert_eq!(clip.channels[0].values.len(), 18);
-    assert_eq!(&clip.channels[0].values[..3], &[7.0, 8.0, 9.0]);
-    assert_eq!(&clip.channels[0].values[15..], &[9.0, 8.0, 7.0]);
+    assert_eq!(clip.channels()[0].values.len(), 18);
+    assert_eq!(&clip.channels()[0].values[..3], &[7.0, 8.0, 9.0]);
+    assert_eq!(&clip.channels()[0].values[15..], &[9.0, 8.0, 7.0]);
 
     let start = animations.local_pose("Spline", -1.0, false).unwrap();
     assert_eq!(start[0].translation, [2.0, -1.0, 4.0]);

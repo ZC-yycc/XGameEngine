@@ -48,7 +48,7 @@ impl AnimationSet {
         let mut clips = Vec::new();
         for clip in &self.clips {
             let mut tracks = Vec::new();
-            for channel in &clip.channels {
+            for channel in clip.channels() {
                 if channel.path != AnimationPath::Translation || !channel.has_complete_keys() {
                     continue;
                 }
