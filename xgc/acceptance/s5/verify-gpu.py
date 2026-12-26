@@ -17,25 +17,38 @@ def read_rows(path):
 
 
 def verify(run, window):
-    gpu = read_rows(run / "gpu.tsv")
-    assert len(gpu) == 3600 * (3 if window else 2)
-    assert len({int(row["step"]) for row in gpu}) == 3600
-    expected = {"xgc-clear-scene-pass", "xgc-instanced-pass", "xgc-tone-map-pass"}
-    if window:
-        expected.add("xgc-s5-window-pass")
-    assert {row["pass"] for row in gpu} == expected
+    return verify_tables(read_rows(run / "gpu.tsv"),
+                         read_rows(run / "present.tsv") if window else None)
+
+
+def verify_tables(gpu, present, frames=None):
+    if not __debug__:
+        raise RuntimeError("验收必须启用 Python 断言")
+    window = present is not None
+    stride = 3 if window else 2
+    assert len(gpu) == 3600 * stride
     spans = []
     sums = []
+    scenes = set()
     for step in range(3600):
-        rows = [row for row in gpu if int(row["step"]) == step]
-        assert len(rows) == (3 if window else 2)
-        durations = [
-            int(row["end_ns"]) - int(row["begin_ns"])
-            for row in rows
-        ]
-        assert all(duration >= 0 for duration in durations)
-        spans.append(int(rows[-1]["end_ns"]) - int(rows[0]["begin_ns"]))
+        # 时间戳按命令录制顺序落表。逐步检查通道和帧号，整张表的名字集合无法检出串帧。
+        rows = gpu[step * stride:(step + 1) * stride]
+        assert all(int(row["step"]) == step for row in rows), step
+        scene = rows[0]["pass"]
+        scenes.add(scene)
+        if frames is not None:
+            drawn = int(frames[step]["draws"])
+            assert scene == ("xgc-instanced-pass" if drawn else "xgc-clear-scene-pass"), step
+        assert rows[1]["pass"] == "xgc-tone-map-pass", step
+        if window:
+            assert rows[2]["pass"] == "xgc-s5-window-pass", step
+        starts = [int(row["begin_ns"]) for row in rows]
+        ends = [int(row["end_ns"]) for row in rows]
+        durations = [end - start for start, end in zip(starts, ends)]
+        assert min(starts) >= 0 and min(durations) >= 0 and sum(durations) > 0, step
+        spans.append(max(ends) - min(starts))
         sums.append(sum(durations))
+    assert scenes == {"xgc-clear-scene-pass", "xgc-instanced-pass"}
     result = {
         "steps": 3600,
         "passes_per_frame": 3 if window else 2,
@@ -47,14 +60,29 @@ def verify(run, window):
     }
     assert result["gpu_pass_sum_p99_ms"] <= result["gpu_pass_budget_ms"]
     if window:
-        present = read_rows(run / "present.tsv")
         assert len(present) == 3600
+        last = 0
+        for step, row in enumerate(present):
+            assert int(row["step"]) == step, step
+            start, end = int(row["start_ns"]), int(row["end_ns"])
+            assert last <= start < end, step
+            costs = [int(row[k]) for k in ("acquire_ns", "compose_submit_ns", "present_ns")]
+            assert min(costs) >= 0 and sum(costs) <= end - start, step
+            # 这个夹具的取帧在场景提交之后，回读在 present 之后，下一帧等回读结束。
+            if frames is not None:
+                submit = int(frames[step]["step_to_submit_ns"])
+                readback = int(frames[step]["step_to_readback_ns"])
+                assert submit + sum(costs) <= min(end - start, readback), step
+                if step + 1 < len(present):
+                    assert start + readback <= int(present[step + 1]["start_ns"]), step
+            last = end
         gaps = [
             int(present[i]["end_ns"]) - int(present[i - 1]["end_ns"])
             for i in range(1, len(present))
         ]
         result.update(
             present_frames=len(present),
+            present_gap_max_ms=max(gaps) / 1e6,
             present_p99_ms=percentile(
                 [int(row["present_ns"]) for row in present], 99
             )

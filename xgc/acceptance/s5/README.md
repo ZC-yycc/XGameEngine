@@ -22,9 +22,45 @@ python -B -X utf8 acceptance/s5/verify.py --summaries acceptance/s5/rounds-relea
 cargo test -p xgc-render --locked --lib assets::release::
 ```
 
-### 未预热的首遍仍开放
+### 未预热首遍的实窗与离屏
 
-同一台机器用 A 初次离屏遍历已有资产，未主动预热、未清系统缓存。提交 p99 为 114.4524 ms，131 帧超过 4 ms，其中 128 帧为首次进入分区。[该轮记录](first-traversal-20261226.json)单列。随后五轮同目录离屏遍历的 p99 中位为 2.5485 ms。实窗用另一会话目录，其目录联接指向同一批已读资产。上述改动只针对淘汰时的释放成本，尚未证明首次读取达标。
+B 的同一份 Release 测试程序在本机 SATA 机械盘上运行。每次先用 `robocopy /J` 无缓冲复制到全新目录，再启动新进程。用例在遍历前核对夹具版本、相机脚本、文件尺寸和 GLB 头部，没有预读整份模型。未清系统缓存，无法证明每个字节都来自物理盘。测量结束后，逐文件核对源目录和七份副本的文件身份互不重复、内容摘要一致。每份含 128 个 GLB，共 2,148,041,728 B，另有脚本和标记。
+
+[五轮 60 Hz FIFO 实窗](first-traversal/window/)每轮 3,600 步、2,830 次绘制、3,600 次呈现。提交 p99 中位为 1.7363 ms。五轮均在 4 ms 提交、11 ms GPU 通道总和和 2 GB 进程工作集预算内。下表耗时单位为 ms，超时统计覆盖全程，括号内是首次进入分区的超时帧数。
+
+| 会话 | 提交 p99 | 超过 4 ms | 最慢提交 | GPU 合计 p99 | 呈现间隔 p99 | 最长呈现间隔 |
+|---|---:|---:|---:|---:|---:|---:|
+| probe-window | 1.7197 | 11（10） | 1228.7763 | 2.7804 | 26.9467 | 1243.7178 |
+| window-3 | 1.7424 | 2（1） | 206.4144 | 2.7705 | 21.6906 | 328.3124 |
+| window-4 | 1.7363 | 10（9） | 244.6424 | 2.7821 | 30.2312 | 259.4755 |
+| window-5 | 1.7214 | 3（2） | 277.8129 | 2.7684 | 20.7916 | 293.7734 |
+| window-6 | 1.7374 | 4（3） | 288.3138 | 2.7647 | 23.7958 | 304.2353 |
+
+每轮的进程内工作集峰值为 851,386,368–858,501,120 B。实窗全程 p99 达标仍有明显卡顿，五轮最慢提交都发生在首次进入分区时。第 8 步首次进入分区在五轮都超时，首轮最慢提交出现在第 190 步，最长呈现间隔为 1.244 秒。帧间隔包含系统调度、FIFO 等待与探针回读，不能用 GPU 通道耗时替代。
+
+[单列的两轮](first-traversal/diagnostics/)保留相同原始表。`window-2` 与校验器回归测试有重叠，提交 p99 为 1.7275 ms，超时 2 帧，另取 window-6 补足五轮。`probe-headless` 无窗口限速，60 秒模拟遍历用了 29.833 秒，提交 p99 为 **205.5321 ms**，130 帧超过 4 ms，其中 128 帧是每区首次可见。GPU 合计 p99 为 3.6227 ms，峰值工作集 789,430,272 B。离屏首遍提交未通过，后续须继续检查预取等待和读盘吞吐。
+
+此前同一台机器用 A 初次离屏遍历已有资产，未主动预热、未清系统缓存。提交 p99 为 114.4524 ms，131 帧超过 4 ms，其中 128 帧为首次进入分区。[该轮记录](first-traversal-20261226.json)单列。随后五轮同目录离屏遍历的 p99 中位为 2.5485 ms。此前预热组的实窗会话目录通过联接访问同一批已读资产，两次离屏首遍的文件缓存条件不同，不能作为释放改动的配对对照。
+
+#### 复核与重新采集
+
+在 `xgc/` 运行。CI 从压缩原表核算五轮，要求每轮通过。复核器逐步比对预热版相机、分区、像素和终态，按 CPU 绘制次数检查 GPU 清屏或实例通道，再核对色调映射和窗口合成。每次提交和呈现的耗时之和必须落在对应帧内，回读必须在下一帧开始前结束。单独的离屏样本由回归测试确认仍会被拒绝。
+
+```powershell
+python -B -X utf8 acceptance/s5/test_first.py
+python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/window --mode window
+```
+
+重新采集需 Windows、Python 3.11 以上、支持 GPU 时间戳的设备和至少 11 GiB 可用空间。先按[夹具准备步骤](../../CUTOVER.md#s5-流式遍历基线)生成默认目录的资产。以下命令从 Cargo 构建消息取得可执行文件。用 `--mode headless` 和另一个新输出目录可测不限速离屏。每轮保留临时副本和日志，失败也不覆盖已有证据。
+
+```powershell
+$build = cargo test --locked --release -p xgc-host --test streaming --no-run --message-format=json
+if ($LASTEXITCODE) { throw '构建失败' }
+$exe = $build | ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object { $_.target.name -eq 'streaming' -and $_.executable } |
+    Select-Object -ExpandProperty executable
+python -B -X utf8 acceptance/s5/capture_first.py $exe ../tmp/s5-first-window --mode window
+```
 
 ## 2026-12-21 最终实现，五对 AB/BA
 
