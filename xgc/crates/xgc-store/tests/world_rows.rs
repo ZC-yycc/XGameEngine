@@ -140,3 +140,64 @@ fn ignoring_a_row_error_cannot_publish_columns_of_different_lengths() {
     assert!(result.is_err());
     assert!(world.is_empty());
 }
+
+#[test]
+fn large_world_reports_the_first_bad_row_without_publishing_earlier_batches() {
+    let mut original = World::new();
+    let key = original.spawn((Name {
+        value: "保留".into(),
+    },));
+    let before = original.world_data();
+    let mut data = WorldData::default();
+    let mut entity = fixture().entities.remove(0);
+    for n in 0..8192 {
+        entity.id = EntityId::from_raw(n);
+        data.entities.push(entity.clone());
+    }
+    let text = document(&data);
+    let mut restored = World::new();
+    restore_world_json(&mut restored, &text).unwrap();
+    let mut expected = World::new();
+    expected.restore_world_data(&data).unwrap();
+    assert_eq!(restored.world_data(), expected.world_data());
+    assert_eq!(restored.state_hash(), expected.state_hash());
+
+    data.entities[2048].id = data.entities[0].id;
+    data.entities[3072].components[0].fields[0].0 = "bad".into();
+    let bad = document(&data);
+    let error = restore_world_json(&mut original, &bad).unwrap_err();
+    assert!(
+        error.contains("第 2049 个实体") && error.contains("ID 已被占用"),
+        "{error}"
+    );
+    assert_eq!(original.world_data(), before);
+    assert_eq!(original.entity(key), Some(before.entities[0].id));
+
+    // 文件版本比实体错误优先，不能因为后台线程还没走到尾部就换了诊断。
+    let obsolete = bad.replace(
+        &format!(r#""format_version":{WORLD_FORMAT_VERSION}"#),
+        r#""format_version":0"#,
+    );
+    let error = restore_world_json(&mut original, &obsolete).unwrap_err();
+    assert!(error.contains("格式版本 0 不受支持"), "{error}");
+    let syntax = bad.replacen(r#""id":"2050""#, r#""id":}"#, 1);
+    let error = restore_world_json(&mut original, &syntax).unwrap_err();
+    assert!(
+        error.contains("第 2049 个实体") && error.contains("ID 已被占用"),
+        "{error}"
+    );
+
+    data.entities[2048].id = EntityId::from_raw(2048);
+    let bad = document(&data).replacen(r#""id":"4096""#, r#""id":4096"#, 1);
+    let error = restore_world_json(&mut original, &bad).unwrap_err();
+    assert!(
+        error.contains("第 3073 个实体") && error.contains("bad"),
+        "{error}"
+    );
+    assert_eq!(original.world_data(), before);
+    data.entities[3072].components = data.entities[0].components.clone();
+    let bad = document(&data).replacen(r#""id":"4096""#, r#""id":4096"#, 1);
+    let error = restore_world_json(&mut original, &bad).unwrap_err();
+    assert!(error.contains("第 4097 个实体"), "{error}");
+    assert_eq!(original.world_data(), before);
+}

@@ -1416,7 +1416,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生在重启后首次打开超时，200k 两种入口均超 300 ms。重启前三组各有一次异常，须在稳定环境复核。 |
+| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过。[磁盘加载](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生有一轮首帧渲染提交超时，200k 两种入口均超 300 ms。最新一组 20 份世界、画面和提交数均匹配。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
 | M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
@@ -1652,3 +1652,11 @@ Release 首次并发构建中 rustc 在编译 `xgc-host` 时出现内部错误�
 [全量回归](acceptance/s1/evidence/submit-20261226/workspace.log)覆盖 XGC 工作区 238 个测试目标，1,262 项通过，0 失败，40 项默认忽略。格式、全目标 check、Clippy `-D warnings`、xtask 和验包专项 9 项均通过。沿用上一轮调试链接设置，MSVC 建库提示仍显示为 `linker_messages`。首次 [Clippy](acceptance/s1/evidence/submit-20261226/clippy-interrupted.log) 与 [Release 重编](acceptance/s1/evidence/submit-20261226/release-interrupted2.log)出现访问异常，[全量编译](acceptance/s1/evidence/submit-20261226/workspace-interrupted1.log)也曾中断。播放器 Release 复编时仅对编译进程限制处理器掩码为 `0x00ff`，随后恢复，仓库构建设置未变。
 
 CLI 的 check、run 60 和 plan 均通过，XGame 和 LanternHarbor 体检均为 0 问题。Showcase 151 帧、四图同机严格门禁和仓库门禁输出与[此前记录](acceptance/showcase-trace-refresh/README.md)一致。发布包首次冒烟有一次文件校验失败。系统重启后[两档 CLI 与独立播放器](acceptance/s1/evidence/submit-20261226/smoke.log)的首步哈希全部匹配。整包校验保持启用。
+
+### 2026-12-26 S1 大型原生场景解码
+
+[分批与冷启动对照](acceptance/s1/README.md#大型原生世界分批解码)覆盖同输入恢复、递归深度、文件首错、旧世界保留与两档首帧。五轮共 20 个独立进程，世界与像素哈希均一致，11 次超过 300 ms，加载门槛仍开放。
+
+[全工作区测试](acceptance/s1/evidence/parse-20261226/workspace.log)共 238 个目标，1,265 项通过，0 失败，41 项默认忽略。本机 Rust 1.98.1 的全目标 check、格式、Clippy `-D warnings` 与 xtask 通过，调试链接沿用前述设置，MSVC 建库提示仍显示为 `linker_messages`。CLI 的 check、run 60、plan 通过，XGame 和 LanternHarbor 体检均为 0 问题。[同包冒烟](acceptance/s1/evidence/parse-20261226/smoke.log)中 CLI 和独立播放器的首步哈希两档都一致。Showcase 151 帧和四图的同机严格、仓库两种门禁均复现[归档结果](acceptance/showcase-trace-refresh/README.md)。
+
+前一提交 `29681c6` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51935196498)和 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51935196317)都在 Clippy 步骤失败，XGC 的 CPU 测试通过。远端两套工具链的结果与本机分开记录。

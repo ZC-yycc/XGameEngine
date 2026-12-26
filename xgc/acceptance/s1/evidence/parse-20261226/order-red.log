@@ -1,0 +1,30 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.96s
+     Running tests\world_rows.rs (target\debug\deps\world_rows-2efb717e25e96e40.exe)
+
+running 4 tests
+test errors_after_good_rows_never_commit_a_partial_world ... ok
+test ignoring_a_row_error_cannot_publish_columns_of_different_lengths ... ok
+test large_world_reports_the_first_bad_row_without_publishing_earlier_batches ... FAILED
+test row_buffers_preserve_layout_changes_ids_and_environment ... ok
+
+failures:
+
+---- large_world_reports_the_first_bad_row_without_publishing_earlier_batches stdout ----
+
+thread 'large_world_reports_the_first_bad_row_without_publishing_earlier_batches' (15640) panicked at crates\xgc-store\tests\world_rows.rs:182:5:
+第 2049 个实体：实体 ID 已被占用：0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    large_world_reports_the_first_bad_row_without_publishing_earlier_batches
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.26s
+
+error: test failed, to rerun pass `-p xgc-store --test world_rows`

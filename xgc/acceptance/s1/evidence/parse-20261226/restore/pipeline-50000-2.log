@@ -1,0 +1,5 @@
+running 1 test
+test world_rows::tests::native_restore_cost ... S1_RESTORE n=50001 world=749182ba5e12d040 total=63.4666 outside_push=30.9452 push=25.6512 finish=2.9528
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.19s

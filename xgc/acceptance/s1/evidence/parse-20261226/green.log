@@ -1,0 +1,16 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.79s
+     Running tests\world_rows.rs (target\debug\deps\world_rows-2efb717e25e96e40.exe)
+
+running 4 tests
+test errors_after_good_rows_never_commit_a_partial_world ... ok
+test ignoring_a_row_error_cannot_publish_columns_of_different_lengths ... ok
+test large_world_reports_the_first_bad_row_without_publishing_earlier_batches ... ok
+test row_buffers_preserve_layout_changes_ids_and_environment ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.25s

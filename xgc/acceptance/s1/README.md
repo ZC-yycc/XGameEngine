@@ -4,6 +4,43 @@
 
 ## 2026-12-26 磁盘加载与首帧
 
+### 大型原生世界分批解码
+
+**[同一组输入的 20 个独立进程](evidence/parse-20261226/measure/)均匹配世界、画面和提交数，11 次读盘到首帧超出 300 ms。** 两档发布包仍走 XGCB。只改动原生项目的 JSON 解码，未改变磁盘格式。未清空系统和驱动缓存，设备初始化和回读另计。
+
+| 入口 | 读盘到就绪 ms | 渲染提交 ms | 读盘到首帧 ms | 首帧范围 ms | 通过 |
+|---|---:|---:|---:|---:|---:|
+| 50k 原生 | 80.16 | 44.02 | 131.58 | 127.39–396.38 | 4/5 |
+| 50k 发布包 | 66.35 | 41.36 | 117.51 | 114.53–125.17 | 5/5 |
+| 200k 原生 | 320.88 | 99.04 | 450.22 | 441.32–465.39 | 0/5 |
+| 200k 发布包 | 263.25 | 99.98 | 399.72 | 392.54–410.36 | 0/5 |
+
+各列除范围外取五轮中位数，[场景与清单摘要](evidence/parse-20261226/measure/inputs.json)与上一轮相同。50k 原生[首轮](evidence/parse-20261226/measure/native-50000-1.log)就绪 87.73 ms，首帧渲染提交 302.62 ms，保留这次超时。200k 原生读取与选关 69.79 ms，解码、建列与宿主准备 246.76 ms。200k 发布包的读取与核验 115.02 ms，恢复及宿主准备 145.27 ms。仍按每轮实测判定，复核返回 1。
+
+#### 内存恢复对照
+
+[分段实测](evidence/parse-20261226/restore/)只量已读入内存的原生 JSON 到世界提交。两档交替各三轮独立 Release 进程，改前基于 `29681c6` 加同一计时入口。每个进程先计正式入口，再对相同原文逐行计量调用线程写列的时间，校验两次实体数和世界哈希。表中是第一次正式入口的中位数。第二次的 `outside_push` 包括等待工作线程与调度开销，不能当成所有线程的解码工时。
+
+| 实例 | 改前 ms | 只并行解码 ms | 分离读取与写列 ms | 加入深度及错误顺序校验后 ms |
+|---|---:|---:|---:|---:|
+| 50k | 166.60 | 82.29 | 60.94 | 59.25 |
+| 200k | 668.57 | 331.86 | 242.41 | 240.45 |
+
+[解析入口](../../crates/xgc-store/src/world_rows.rs)对小文件在调用线程复用单行。文件达到 2 MiB 且至少有三个可用逻辑处理器时，[分批处理](../../crates/xgc-store/src/world_rows/batch.rs)由 JSON 解析器切出原始值，最多四个解码线程各复用 128 行，调用线程按原顺序写入暂存列。阈值用于限制线程开销，不改变字段和格式校验。不能按换行符切实体，合法输入允许行内空白、缩进与不同字段顺序。
+
+- [旧入口](evidence/parse-20261226/red.log)在单行大文件中只报列号。现在额外报告从 1 开始的实体序号。[8,192 实体回归](evidence/parse-20261226/green.log)还检查跨批首错、旧世界与旧句柄。
+- 从大数组单独取出实体会重置递归深度，[第 60 层反射列表](evidence/parse-20261226/depth-red.log)曾被误接收。解码时补回外层已经占用的三个容器，和完整文档[按同一深度边界拒绝](evidence/parse-20261226/depth-green.log)。
+- [异步读取曾掩盖版本错误](evidence/parse-20261226/order-red.log)。现在所有结果都先经 `checked_payload` 判定，版本和种类优先。合法版本的实体错误按文件顺序报告，不能因后面的语法错误提前停止消费前面已读的半批。[批次边界测试](evidence/parse-20261226/unit.log)覆盖空数组、逆序实体、整批和尾批。
+
+在 `xgc/` 下设置 `XGC_S1_WORLD` 为 50k 或 200k 夹具的 `Scenes/city.json` 路径，然后运行以下命令。分段对照不替代播放器读盘测试。
+
+```powershell
+cargo test --release --locked --offline -p xgc-store --lib native_restore_cost -- --ignored --nocapture --test-threads=1
+python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/measure
+```
+
+### 首帧提交改造后的重启复验
+
 **重启后复验仅 50k 发布包五轮全部通过。50k 原生首次超时，200k 两种入口均未达标。**
 
 主机运行时间显示两次验证之间发生过系统重启。[重启后的五轮实测](evidence/submit-20261226/reboot/)使用同一 Release 程序与同一组文件。复核确认 20 个进程的世界、画面和提交数全部匹配，11 个进程超过 300 ms，退出 1。设备初始化和回读另计。
@@ -111,7 +148,7 @@
 在 `xgc/` 下用 Python 3.11 或更新版运行。第一条命令只读取仓库中的五轮实测。其余命令从头生成两个原生项目并用 `xgc pack` 发布，随后每轮启动四个独立进程，奇偶轮交替正序与倒序。需要空输出目录、约 1 GB 夹具空间以及可独占的硬件 GPU。
 
 ```powershell
-python -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/rows-20261226/saved
+python -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/measure
 $env:CARGO_INCREMENTAL = '0'
 $env:RUST_TEST_THREADS = '1'
 cargo build --release --locked --offline -p xgc-cli

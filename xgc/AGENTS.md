@@ -72,7 +72,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/tests/trace.rs` | 逐帧 trace 集成回归：与进程内重放逐步对表 / 两次运行逐字节相同 / 不同世界第 0 帧即不同 / 参数错误退出码 2 / 汇总行与 `run-world` 末行逐字一致 / 带资产根时第 1 帧起与无脚本路径分叉且汇总行与 `run-scripts` 末行逐字一致 / 坏脚本与 `update` 期抛错都退出码 2 且点名出错帧 |
 | `crates/xgc-cli/tests/gate.rs` | 割接门禁集成回归：参考匹配通过 / 哈希分歧退出码 1 并点名帧 / 空参考目录退出码 2 / 参考帧号不从 0 开始退出码 2 |
 | `crates/xgc-sim/tests/steady_state.rs` | 线程本地分配计数：仿真整帧预算、刚体接触、名字与刚体哈希、1 万乱序实体哈希。实测见 [CUTOVER.md](CUTOVER.md)。另有一条 release 吞吐用例默认 `#[ignore]` |
-| `crates/xgc-store/src/lib.rs` | JSON 包络与原子写，世界和事务日志使用 v7。世界保存采用实体分行，`world_rows.rs` 复用同一包络和实体定义将原生场景逐行写入暂存列。二进制与原生启动共用 `World::restore_world_from`，校验完成后才能卸载旧世界 |
+| `crates/xgc-store/src/lib.rs` | JSON 包络与原子写，世界和事务日志使用 v7。世界保存采用实体分行，`world_rows.rs` 共用包络与实体定义。`world_rows/batch.rs` 只并行解码大型原生 JSON，按文件顺序写入暂存列，保持错误优先级和递归深度。二进制与原生启动共用 `World::restore_world_from`，校验完成后才能卸载旧世界 |
 | `crates/xgc-store/src/prefab.rs` | v9 预制体定义、GUID 基链和挂载展开，结构增量在 `prefab/structure.rs`。升级入口见[迁移指南](docs/migration-guide.md) |
 | `crates/xgc-store/src/savegame.rs` | 存档文件读写：槽名清洗 / 项目相对路径校验（`Saves/<slot>.sav`）、pretty RON 落盘 + 原子写、只读解析与合法性校验、存在 / 删除 / 按名排序列出；`SaveError` 文案沿用旧端契约，写前先校验克隆，锁文件冲突时旧存档保持不动 |
 | `crates/xgc-store/tests/savegame.rs` | 存档存储回归：确定性无损往返 / 非法槽名与坏文件不产生副作用 / 只列直接 `.sav` 文件且忽略子目录与非存档 / Windows 锁定目标写入失败且旧存档逐字节保持 |
@@ -333,7 +333,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生在重启后首次打开超时，200k 两种入口仍超 300 ms。优先看原生读取、解码与建列、整包读取与核验。重启前有独立读盘不一致，须在稳定环境复核。
+1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生首轮渲染提交超时，200k 两种入口仍超 300 ms。优先看渲染首次提交、原生读取与解码、发布包核验与恢复。重启前有独立读盘不一致，仍需关注。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

@@ -1,0 +1,16 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.38s
+     Running unittests src\lib.rs (target\debug\deps\xgc_store-87d8df61d5460125.exe)
+
+running 4 tests
+test world_rows::tests::batch_and_document_reject_the_same_recursive_depth ... ok
+test world_rows::tests::batches_preserve_order_across_partial_rounds_and_empty_arrays ... ok
+test world_rows::tests::native_restore_cost ... ignored, S1 原生项目恢复分段计时，须使用独立 Release 进程
+test world_rows::tests::saved_world_keeps_one_entity_per_line_without_reformatting_literals ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out; finished in 0.04s
