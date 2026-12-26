@@ -1,13 +1,12 @@
-//! 两种 S1 测量使用同一个场景和渲染入口，只在提交视口以后区分离屏与交换链。
+//! S1 离屏、交换链和磁盘加载使用同一个场景、材质和画质。
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use xgc_base::render_settings::ResolvedQuality;
 use xgc_render::{
     camera_view_projection, transform_point, DrawList, GpuContext, GpuResource, MeshCache,
-    QualityPreset, RenderQuality, RenderSettings, RenderStats, Renderer, ResourceDesc,
-    ResourceUsage, SHADOW_RESOLUTION,
+    QualityPreset, RenderQuality, RenderSettings, RenderStats, Renderer, ResolvedQuality,
+    ResourceDesc, ResourceUsage, SHADOW_RESOLUTION,
 };
 use xgc_world::{
     Camera, GlobalTransform, LightKind, Material, MeshRenderer, SceneEnvironment, SceneLight,

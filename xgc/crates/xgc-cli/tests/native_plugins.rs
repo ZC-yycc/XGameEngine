@@ -215,8 +215,7 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
     }
 
     // 仅从包内描述建目录，证明读出的世界和变体能还原项目字段，而非只把未知列抄进包。
-    let session = CookedSession::open(&packed).unwrap();
-    let (data, _) = session.load_start(Some(SCENE)).unwrap();
+    let (session, data, _) = CookedSession::open(&packed, Some(SCENE)).unwrap();
     assert_eq!(data, scene);
     let world = session.restore_world(&data).unwrap();
     assert_eq!(

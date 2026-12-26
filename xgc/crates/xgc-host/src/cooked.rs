@@ -18,12 +18,14 @@ pub enum CookedOpenError {
     Verification(Vec<String>),
     MissingManifest,
     AssetsOnly,
+    Scene(String),
 }
 
 impl fmt::Display for CookedOpenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Verification(differences) => write!(f, "{}", differences.join("；")),
+            Self::Scene(message) => f.write_str(message),
             Self::MissingManifest => f.write_str("缺少 cooked 游戏包清单 cook.json"),
             Self::AssetsOnly => f.write_str("cooked 资产目录没有入口场景"),
         }
@@ -64,20 +66,45 @@ impl CookedPlugins {
 }
 
 impl CookedSession {
-    pub fn open(root: &Path) -> Result<Self, CookedOpenError> {
-        let manifest = xgc_asset::verify_manifest(root)
-            .map_err(CookedOpenError::Verification)?
-            .ok_or(CookedOpenError::MissingManifest)?;
-        if matches!(manifest.content, CookContent::Assets {}) {
-            return Err(CookedOpenError::AssetsOnly);
-        }
+    /// 启动场景的原文只打开一次。选关错误延后到整包核验之后，保留 CLI 的错误优先级。
+    pub fn open(
+        root: &Path,
+        requested: Option<&str>,
+    ) -> Result<(Self, WorldData, String), CookedOpenError> {
+        let mut selected = Err(CookedOpenError::AssetsOnly);
+        let xgc_asset::VerifiedPackage {
+            manifest,
+            selected_bytes,
+        } = xgc_asset::verify_manifest_with_file(root, |manifest| {
+            let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
+                return None;
+            };
+            match scene_catalog.select(requested) {
+                Ok((file, identity)) => {
+                    selected = Ok((file.world.clone(), identity.to_owned()));
+                    Some(&file.world)
+                }
+                Err(error) => {
+                    selected = Err(CookedOpenError::Scene(error));
+                    None
+                }
+            }
+        })
+        .map_err(CookedOpenError::Verification)?
+        .ok_or(CookedOpenError::MissingManifest)?;
         let native = CookedPlugins::audit(root, &manifest)
             .map_err(|err| CookedOpenError::Verification(vec![err]))?;
-        Ok(Self {
+        let (path, scene) = selected?;
+        let bytes = selected_bytes.ok_or_else(|| {
+            CookedOpenError::Verification(vec![format!("manifest 未登记文件：{path}")])
+        })?;
+        let data = decode_scene(&path, &bytes).map_err(CookedOpenError::Scene)?;
+        let session = Self {
             root: root.to_path_buf(),
             manifest: Rc::new(manifest),
             native,
-        })
+        };
+        Ok((session, data, scene))
     }
 
     pub fn root(&self) -> &Path {
@@ -97,17 +124,6 @@ impl CookedSession {
         InputMap::parse_ron(text)
             .map(Some)
             .map_err(|err| format!("输入映射 {path}：{err}"))
-    }
-
-    pub fn load_start(&self, requested: Option<&str>) -> Result<(WorldData, String), String> {
-        let CookContent::Playable { scene_catalog, .. } = &self.manifest.content else {
-            unreachable!("资产目录不能建立游戏包会话");
-        };
-        let (file, identity) = scene_catalog.select(requested)?;
-        Ok((
-            load_scene(&self.root, &self.manifest, file)?,
-            identity.to_owned(),
-        ))
     }
 
     pub fn restore_world(&self, data: &WorldData) -> Result<World, String> {
@@ -162,6 +178,9 @@ impl CookedSession {
 fn load_scene(root: &Path, manifest: &CookManifest, file: &SceneFile) -> Result<WorldData, String> {
     // 读取时核对本次字节，校验后被改写的世界也不能进入固定步。
     let bytes = manifest.read_verified_file(root, &file.world)?;
-    xgc_store::decode_world(&bytes)
-        .map_err(|err| format!("读取 cooked 世界 {} 失败：{err}", file.world))
+    decode_scene(&file.world, &bytes)
+}
+
+fn decode_scene(path: &str, bytes: &[u8]) -> Result<WorldData, String> {
+    xgc_store::decode_world(bytes).map_err(|err| format!("读取 cooked 世界 {path} 失败：{err}"))
 }

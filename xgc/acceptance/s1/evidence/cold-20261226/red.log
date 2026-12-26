@@ -1,0 +1,26 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.14s
+     Running tests\world_data.rs (target\debug\deps\world_data-d6bfaf425f8b29c3.exe)
+
+running 1 test
+
+thread 'bulk_restore_builds_each_component_once_before_unload' (12120) panicked at crates\xgc-world\tests\world_data.rs:116:5:
+assertion `left == right` failed: 整世界恢复不应逐行复制临时组件列
+  left: 5
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test bulk_restore_builds_each_component_once_before_unload ... FAILED
+
+failures:
+
+failures:
+    bulk_restore_builds_each_component_once_before_unload
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p xgc-world --test world_data`

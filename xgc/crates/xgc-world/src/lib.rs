@@ -109,6 +109,8 @@ pub trait Column: Any + Send + Sync {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
+    /// 从持久字段直接追加一行。待构造的列仅在整批校验成功后才会对外可见。
+    fn push_fields(&mut self, fields: &[(String, Value)]) -> Result<(), String>;
     fn swap_remove(&mut self, index: usize);
     fn get_field(&self, row: usize, field: &str) -> Option<Value>;
     fn hash_field_into(&self, row: usize, field: &str, hash: &mut u64);
@@ -136,6 +138,18 @@ impl<T: Component> Column for Vec<T> {
 
     fn len(&self) -> usize {
         Vec::len(self)
+    }
+
+    fn push_fields(&mut self, fields: &[(String, Value)]) -> Result<(), String> {
+        let mut value = T::default_value();
+        // 属性可以设置关联标志，必须保持原字段写入顺序。
+        for (field, field_value) in fields {
+            value
+                .set_field(field, field_value)
+                .map_err(|message| format!("{}: {message}", T::NAME))?;
+        }
+        self.push(value);
+        Ok(())
     }
 
     fn swap_remove(&mut self, index: usize) {

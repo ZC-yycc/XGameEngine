@@ -522,3 +522,28 @@ fn asset_packages_reuse_no_change_and_rebuild_after_source_removal() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn startup_consumes_the_verified_bytes_and_switches_recheck_disk() {
+    let fixture = Fixture::with_scene_scripts();
+    let out = fixture.output();
+    let scenes = catalog();
+    pack_fixture(&fixture, scenes.clone(), write_world).unwrap();
+    let path = &scenes.files[0].world;
+    let start = || {
+        xgc_asset::verify_manifest_with_file(&out, |manifest| {
+            let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
+                panic!()
+            };
+            Some(&scene_catalog.select(Some("crossing")).unwrap().0.world)
+        })
+    };
+    let package = start().unwrap().unwrap();
+    // 验包后被替换的启动文件不能流入本次启动，下次切关仍须看到文件已变。
+    fs::write(out.join(path), b"changed").unwrap();
+    assert_eq!(package.selected_bytes.unwrap(), B.as_bytes());
+    assert!(package.manifest.read_verified_file(&out, path).is_err());
+    fs::write(out.join(path), B).unwrap();
+    fs::write(out.join(&scenes.files[1].world), b"changed").unwrap();
+    assert!(start().is_err(), "未选中的世界损坏也必须拒绝启动");
+}

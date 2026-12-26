@@ -39,19 +39,8 @@ impl F32Column {
         schema: Arc<ComponentSchema>,
         fields: &[(String, Value)],
     ) -> Result<Self, String> {
-        let values = schema
-            .fields
-            .iter()
-            .map(|field| field.default.as_f32().expect("已校验的 f32 默认值"))
-            .collect();
-        let mut column = Self {
-            schema,
-            values,
-            len: 1,
-        };
-        for (field, value) in fields {
-            column.set_field(0, field, value)?;
-        }
+        let mut column = Self::empty(schema);
+        column.push_fields(fields)?;
         Ok(column)
     }
 
@@ -87,6 +76,26 @@ impl Column for F32Column {
 
     fn len(&self) -> usize {
         self.len
+    }
+
+    fn push_fields(&mut self, fields: &[(String, Value)]) -> Result<(), String> {
+        let row = self.len;
+        let offset = self.values.len();
+        self.values.extend(
+            self.schema
+                .fields
+                .iter()
+                .map(|field| field.default.as_f32().expect("已校验的 f32 默认值")),
+        );
+        self.len += 1;
+        for (field, value) in fields {
+            if let Err(err) = self.set_field(row, field, value) {
+                self.values.truncate(offset);
+                self.len = row;
+                return Err(err);
+            }
+        }
+        Ok(())
     }
 
     fn swap_remove(&mut self, row: usize) {

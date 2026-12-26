@@ -1,0 +1,23 @@
+Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.82s
+     Running tests\cook.rs (target\debug\deps\cook-c4548738f7951a14.exe)
+
+running 1 test
+test startup_consumes_the_verified_bytes_and_switches_recheck_disk ... FAILED
+
+failures:
+
+---- startup_consumes_the_verified_bytes_and_switches_recheck_disk stdout ----
+
+thread 'startup_consumes_the_verified_bytes_and_switches_recheck_disk' (2280) panicked at crates\xgc-asset\tests\cook.rs:537:57:
+called `Result::unwrap()` on an `Err` value: "文件内容变化：Worlds/scenes/deep/crossing.xgcb"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    startup_consumes_the_verified_bytes_and_switches_recheck_disk
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p xgc-asset --test cook`

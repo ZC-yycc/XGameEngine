@@ -62,7 +62,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-world/src/animation_events.rs` | 瞬态动画事件 `FiredAnimEvent { entity, name }`：`Animator.events` 由 `AnimatorSystem` 跨帧穿越判定后写入，脚本宿主下一步消费；**不进 `WorldData` / 快照 / `state_hash`**。`AnimEvent { time, name }` 与反射结构相互投影，编辑时检查时间和名称 |
 | `crates/xgc-world/src/command.rs` | `Command` / `Plan` / `Applied`：apply / revert / Replace；`command/plan.rs` 对有顺序依赖的命令在实体快照上推演，`field_edit.rs` 共用动态路径读写 |
 | `crates/xgc-world/src/command/replace.rs` | 回滚与实体整份替换内部实现 |
-| `crates/xgc-world/src/data.rs` | `EntityData` / `ComponentData` / 组件工厂 |
+| `crates/xgc-world/src/data.rs` | `EntityData` / `ComponentData` / 组件工厂。整世界恢复先构造完整列并校验挂载，再卸载旧世界并按原顺序分配句柄 |
 | `crates/xgc-world/src/journal.rs` | `Journal` / `TxRecord`：事务日志与重放 |
 | `crates/xgc-world/src/snapshot.rs` | `EntitySnapshot` / `WorldSnapshot` / 恢复 |
 | `crates/xgc-world/src/validate.rs` | `World::validate_data`：组件 / 字段 / 类型 / 重复项体检 |
@@ -265,7 +265,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/assets.rs` | `MeshCache`：builtin / 相对路径 GLB / AssetCatalog `guid://` 解析 / 越界拒绝；`.mat` 材质按引用缓存，读不到退回模型材质；`root_motion_library` 建根运动轨道表（CLI / editor / player 三宿主共用） |
 | `crates/xgc-render/src/resources.rs` | `ResourceDesc` / `ResourceKind` / `ResourceUsage` / `ResourceTable` |
 | `crates/xgc-world/tests/` | world / commands / journal / query / snapshot 回归 |
-| `crates/xgc-host/src/cooked.rs` | `CookedSession` 校验 `cook.json`，按场景目录读经校验的 XGCB 和输入映射，共用 `ScriptedRunner` |
+| `crates/xgc-host/src/cooked.rs` | `CookedSession::open` 校验整包并消费本次验证的启动 XGCB 原文，切关与输入映射按清单重新校验，共用 `ScriptedRunner` |
 | `crates/xgc-player/src/lib.rs` | 窗口与无头的原生及 cooked 入口。场景选择共用 `SceneCatalog::select` |
 | `crates/xgc-player/src/window.rs` | eframe + wgpu 视口。模型与根运动共用网格缓存，切关时清空音频队列和 TAA 历史 |
 | `crates/xgc-player/src/input.rs` | 播放器输入桥：`egui::Key` / `PointerButton` → `InputState`，每固定步重写全部动作 / 轴 |
@@ -331,9 +331,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 ## 当前下一步（按顺序）
 
-> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链和进程专用显存读数。
+> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。磁盘反序列化及完整项目冷加载仍待复验。
+1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包达标。两档原生项目和 200k 发布包仍超 300 ms，先看读取解码、临时文档释放和首次渲染。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

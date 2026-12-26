@@ -1,0 +1,23 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+   Compiling xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+   Compiling xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+   Compiling xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+   Compiling xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+   Compiling xgc-player v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-player)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+error: could not compile `xgc-script` (test "mounts")
+
+Caused by:
+  process didn't exit successfully: `C:\Users\Administrator\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name mounts --edition=2021 crates\xgc-script\tests\mounts.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --test --check-cfg cfg(docsrs,test) --check-cfg "cfg(feature, values())" -C metadata=ee1005a7a1b613ca -C extra-filename=-2803df3960eb5a36 --out-dir E:\GitHubClone\XGameEngine\xgc\target\debug\deps -L dependency=E:\GitHubClone\XGameEngine\xgc\target\debug\deps --extern glam=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libglam-eda48c96874db995.rlib --extern mlua=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libmlua-d56f729dfd0eff01.rlib --extern xgc_asset=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_asset-7363b60a37dd1ebc.rlib --extern xgc_base=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_base-52d5854f0a06d061.rlib --extern xgc_script=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_script-d4b400487122bfca.rlib --extern xgc_world=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_world-2fec1391cea1f5c6.rlib -L native=E:\GitHubClone\XGameEngine\xgc\target\debug\build\xgc-script-f537270007cd0e86\out -L native=E:\GitHubClone\XGameEngine\xgc\target\debug\build\mlua-sys-d64ab98802826608\out\lua-build\lib` (exit code: 0xc0000374, STATUS_HEAP_CORRUPTION)
+warning: build failed, waiting for other jobs to finish...

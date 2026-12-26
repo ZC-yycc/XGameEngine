@@ -2,9 +2,51 @@
 
 本目录记录 50,000 实例和 200,000 实例高档的 S1 CPU 与 GPU 实测。夹具仍使用生产渲染路径，窗口尺寸为 1920×1080，MSAA 4×，四级 CSM，八盏配置点光中七盏进入渲染灯槽。机器为 RTX 2060、Vulkan、NVIDIA 610.88。
 
+## 2026-12-26 磁盘加载与首帧
+
+**50k 发布包五轮均在 300 ms 内。50k 原生项目、200k 原生项目和 200k 发布包五轮均超预算。** [框架设计 §13.2](../../../Docs/引擎框架设计.md#132-预算)给定加载上限。本次把「加载就绪」和「读盘到首帧」同时列出，用后者逐轮判定。全组 20 次有 15 次超限，复核脚本退出 1。
+
+[播放器测试](../../crates/xgc-player/src/static_city_load.rs)在独立进程打开 `project.xgc` 或 `cook.json`，与窗口共用选关、读取、恢复和宿主初始化。计时从首次探测项目路径开始。「就绪」包含读取、反序列化、整包核验、构造世界、输入与脚本宿主准备、释放中间文档。「首帧」再加首个固定步、创建 1080p 目标、应用项目画质、`render_game` 提交和等待 GPU 队列完成。每次都是新设备和空进程缓存。未清空操作系统文件缓存或驱动缓存，不能推断机器重启后的用时。设备初始化、回读分别计时，窗口呈现见下一节。
+
+| 入口 | 改前首帧 | 改后就绪 | 改后首帧 | 改后首帧范围 | 含设备初始化到首帧 |
+|---|---:|---:|---:|---:|---:|
+| 50k 原生 | 657.79 | 464.09 | 537.20 | 535.61–779.06 | 970.97 |
+| 50k 发布包 | 389.88 | 167.29 | 243.50 | 239.13–257.46 | 669.43 |
+| 200k 原生 | 2628.25 | 1870.08 | 2103.34 | 2072.66–2115.70 | 2531.39 |
+| 200k 发布包 | 1492.45 | 667.05 | 895.18 | 880.73–899.93 | 1316.72 |
+
+表中单位 ms，除范围外取各列中位数。改前基于 `2660a30` 加同一测量入口，跑两轮。改后跑五轮，保留 50k 原生首轮渲染耗时 312.74 ms 的样本。[生成和打包日志](evidence/cold-20261226/fixtures/)与[实测文件大小和 SHA-256](evidence/cold-20261226/after/inputs.json)对应同一组输入。每档用一个入口世界、八份实际材质和内建立方体。两档首个固定步的状态哈希、画面哈希、主通道和四级阴影的提交量均与本页离屏结果一致。
+
+- [改前复制回归](evidence/cold-20261226/red.log)测到五个标记组件被复制五次。整世界恢复改为直接写入待提交的列，所有字段、ID 和项目挂载校验成功后才调用旧世界的卸载钩子。200k 发布包的世界恢复与宿主准备中位数从 595.73 降到 123.39 ms。
+- [改前验包回归](evidence/cold-20261226/verify-red.log)在校验后替换入口文件，旧流程第二次打开时已拿不到通过校验的字节。启动现在直接消费整包核验时读到的原文。其他文件的校验不跳过，切关必须重新读盘和校验。200k 发布包的读取与解码从 533.64 降到 411.14 ms。
+- 200k 原生 JSON 为 705,568,532 B，读取与解码中位数 1,586.66 ms。200k 发布包 XGCB 为 97,401,367 B，释放中间文档仍需 129.24 ms，首次渲染提交另需 205.76 ms。下一步优先减少解码时的中间对象和逐字段分配。
+
+### 缩进对照
+
+另用临时副本对照，保留清单、材质和所有 JSON 值的字面量，逐行仅去掉前导空格及换行。两档均按原文、去缩进、去缩进、原文的顺序测量，每次独立进程。[首次对照进程的输出](evidence/cold-20261226/control-native-0.log)止于测试入口，进程退出码 `0xc0000005`，原因未确定。[重新采集的八次结果](evidence/cold-20261226/indentation.json)全部通过画面和状态核对，不计入正式五轮。
+
+200k 文件从 705,568,532 B 缩至 209,964,074 B，读取与解码用时从 1,604–1,658 ms 降至 1,064–1,081 ms，读盘到首帧仍需 1,575–1,593 ms。50k 去缩进后读盘到首帧为 407–416 ms。两档均超预算，保留原生世界的可读排版。
+
+### 复核磁盘加载
+
+在 `xgc/` 下用 Python 3.11 或更新版运行。第一条命令只读取仓库中的五轮实测。其余命令从头生成两个原生项目并用 `xgc pack` 发布，随后每轮启动四个独立进程，奇偶轮交替正序与倒序。需要空输出目录、约 1 GB 夹具空间以及可独占的硬件 GPU。
+
+```powershell
+python -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/cold-20261226/after
+$env:CARGO_INCREMENTAL = '0'
+$env:RUST_TEST_THREADS = '1'
+cargo build --release --locked --offline -p xgc-cli
+$build = cargo test --release --locked --offline -p xgc-player --lib --no-run --message-format=json
+$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'xgc_player' -and $_.executable }).executable
+python -X utf8 acceptance/s1/cold.py ../tmp/s1-cold/fixtures --player-test $exe --prepare ./target/release/xgc.exe
+python -X utf8 acceptance/s1/cold.py ../tmp/s1-cold/results --player-test $exe --capture ../tmp/s1-cold/fixtures
+```
+
+[复核脚本](cold.py)检查每轮测试退出、硬件、读取来源、世界和画面哈希、主通道和阴影提交实例数以及分段计时之和。任一轮读盘至首帧超过 300 ms 就返回非零。对 [改前两轮](evidence/cold-20261226/before/) 用 `--rounds 2`，对[只改世界恢复的中间结果](evidence/cold-20261226/inline/) 用 `--rounds 1`。
+
 ## 2026-12-26 真实窗口呈现
 
-**50k 和 200k 均通过 60 Hz 专用窗口验收。** 磁盘反序列化与完整项目冷加载仍待实测。实窗入口为 [static_city_window](../../crates/xgc-host/tests/static_city_window.rs)，与离屏测试共用[同一场景、材质、相机和画质](../../crates/xgc-render/tests/static_city/fixture.rs)，与 S5 共用[取帧、原生纹理合成和呈现](../../crates/xgc-host/tests/support/display.rs)。Windows 桌面以 1920×1080 客户区、Vulkan、`Bgra8Unorm`、FIFO 运行，显示器报告 60 Hz。只计到 `present()` 返回，不推断显示器扫描完成时间或输入延迟。
+**50k 和 200k 均通过 60 Hz 专用窗口验收。** 磁盘加载结果见上文。实窗入口为 [static_city_window](../../crates/xgc-host/tests/static_city_window.rs)，与离屏测试共用[同一场景、材质、相机和画质](../../crates/xgc-render/tests/static_city/fixture.rs)，与 S5 共用[取帧、原生纹理合成和呈现](../../crates/xgc-host/tests/support/display.rs)。Windows 桌面以 1920×1080 客户区、Vulkan、`Bgra8Unorm`、FIFO 运行，显示器报告 60 Hz。只计到 `present()` 返回，不推断显示器扫描完成时间或输入延迟。
 
 两个档位交替运行五对独立 Release 进程。每轮预热 100 帧，记录 240 帧。2,400 帧全部取帧并呈现，均在该固定步的下一个期限前返回。表中为各档五轮中最高的 p99，单位 ms。固定步起点、取帧、提交、返回和八个 GPU 通道的时间戳都可从[逐帧原始记录](evidence/window-20261226/)复算。
 

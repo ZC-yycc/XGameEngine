@@ -22,7 +22,8 @@ mod manifest;
 mod publish;
 
 pub use manifest::{
-    cooked_world_path, verify_manifest, CookContent, CookManifest, CookRuntime, CookedFile,
+    cooked_world_path, verify_manifest, verify_manifest_with_file, CookContent, CookManifest,
+    CookRuntime, CookedFile, VerifiedPackage,
 };
 pub use publish::PackTarget;
 

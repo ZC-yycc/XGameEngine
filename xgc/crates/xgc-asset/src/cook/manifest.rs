@@ -310,12 +310,31 @@ pub(super) fn write_manifest(out: &Path, manifest: &mut CookManifest) -> Result<
 
 /// 显式世界工具可以使用无清单的资产根；可运行包入口要求 `Some(Playable)`。
 pub fn verify_manifest(out: &Path) -> Result<Option<CookManifest>, Vec<String>> {
+    Ok(verify_manifest_with_file(out, |_| None)?.map(|package| package.manifest))
+}
+
+/// 整包校验成功后的清单，以及选中项在同一轮校验中的原文。
+#[derive(Debug)]
+pub struct VerifiedPackage {
+    pub manifest: CookManifest,
+    pub selected_bytes: Option<Vec<u8>>,
+}
+
+/// 验包时可指定要立即消费的文件。只交付本次逐项核验过的字节，其他文件仍逐个检查、释放。
+/// 启动完成后不缓存文件，下次读取仍须按清单校验新打开的内容。
+pub fn verify_manifest_with_file(
+    out: &Path,
+    select: impl FnOnce(&CookManifest) -> Option<&str>,
+) -> Result<Option<VerifiedPackage>, Vec<String>> {
     let Some(manifest) = read_manifest(out).map_err(|err| vec![err])? else {
         return Ok(None);
     };
     check_package_entries(out, &manifest).map_err(|err| vec![err])?;
-    verify_files(out, &manifest)?;
-    Ok(Some(manifest))
+    let selected_bytes = verify_files_selecting(out, &manifest, select(&manifest))?;
+    Ok(Some(VerifiedPackage {
+        manifest,
+        selected_bytes,
+    }))
 }
 
 pub(super) fn read_manifest(out: &Path) -> Result<Option<CookManifest>, String> {
@@ -371,13 +390,25 @@ fn signature(manifest: &CookManifest) -> String {
 }
 
 pub(super) fn verify_files(out: &Path, manifest: &CookManifest) -> Result<(), Vec<String>> {
-    let differences: Vec<_> = manifest
-        .files
-        .iter()
-        .filter_map(|file| file.read_verified(out).err())
-        .collect();
+    verify_files_selecting(out, manifest, None).map(drop)
+}
+
+fn verify_files_selecting(
+    out: &Path,
+    manifest: &CookManifest,
+    selected: Option<&str>,
+) -> Result<Option<Vec<u8>>, Vec<String>> {
+    let mut differences = Vec::new();
+    let mut retained = None;
+    for file in &manifest.files {
+        match file.read_verified(out) {
+            Ok(bytes) if Some(file.path.as_str()) == selected => retained = Some(bytes),
+            Ok(_) => {}
+            Err(error) => differences.push(error),
+        }
+    }
     if differences.is_empty() {
-        Ok(())
+        Ok(retained)
     } else {
         Err(differences)
     }

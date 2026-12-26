@@ -12,6 +12,8 @@ use xgc_world::{World, WorldData};
 #[cfg(all(test, windows))]
 mod native_evidence;
 pub mod replay;
+#[cfg(test)]
+mod static_city_load;
 mod view;
 pub mod window;
 
@@ -141,11 +143,10 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
             source: SceneSource::Project(Box::new(project)),
         });
     }
-    let session = CookedSession::open(path).map_err(|err| match err {
+    let (session, data, scene) = CookedSession::open(path, scene).map_err(|err| match err {
         CookedOpenError::Verification(_) => format!("cooked 文件校验失败：{err}"),
         _ => err.to_string(),
     })?;
-    let (data, scene) = session.load_start(scene)?;
     Ok(LoadedScene {
         data,
         scene,

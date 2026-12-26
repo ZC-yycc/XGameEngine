@@ -104,8 +104,8 @@ pub use tone::{
 pub use ui_draw::{cover_uv, quad_matrix};
 pub use xgc_base::render_settings::{
     sanitize_exposure, BloomSettings, FxaaSettings, QualityPreset, RenderQuality, RenderSettings,
-    ShadowSettings, SkySettings, SsaoSettings, TaaSettings, ToneMapMode, DEFAULT_HISTORY_WEIGHT,
-    EXPOSURE_DEFAULT, MAX_EXPOSURE, MAX_HISTORY_WEIGHT, MIN_EXPOSURE,
+    ResolvedQuality, ShadowSettings, SkySettings, SsaoSettings, TaaSettings, ToneMapMode,
+    DEFAULT_HISTORY_WEIGHT, EXPOSURE_DEFAULT, MAX_EXPOSURE, MAX_HISTORY_WEIGHT, MIN_EXPOSURE,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

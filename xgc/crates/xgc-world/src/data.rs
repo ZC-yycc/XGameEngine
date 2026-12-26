@@ -4,7 +4,6 @@
 //! 由 [`ComponentFactory`] 构造真实组件列；这样 `Command` 可以序列化，而不需要
 //! 把类型擦除列写进 JSON。
 
-use std::any::Any;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -13,7 +12,7 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_reflect::{Component, ComponentId, ComponentSchema, Value};
 
 use super::f32_column::F32Column;
-use super::{Column, EntitySnapshot, SceneEnvironment, World};
+use super::{Archetype, Column, EntitySnapshot, SceneEnvironment, World};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EntityData {
@@ -63,6 +62,15 @@ impl ComponentData {
     }
 
     fn validate_unique_fields(&self) -> Result<(), String> {
+        // 常见固定布局只含少数字段。大对象仍用集合限制最坏复杂度。
+        if self.fields.len() <= 12 {
+            for (i, (name, _)) in self.fields.iter().enumerate() {
+                if self.fields[..i].iter().any(|(other, _)| other == name) {
+                    return Err(format!("字段重复：{}.{name}", self.component));
+                }
+            }
+            return Ok(());
+        }
         let mut names = HashSet::new();
         for (name, _) in &self.fields {
             if !names.insert(name.as_str()) {
@@ -86,72 +94,19 @@ pub struct WorldData {
     pub environment: SceneEnvironment,
 }
 
-type CreateFn = fn(&[(String, Value)]) -> Result<Box<dyn Any>, String>;
-type EmptyColumnFn = fn() -> Box<dyn Column>;
-type PushAnyFn = fn(&mut Box<dyn Column>, Box<dyn Any>) -> Result<(), String>;
-
 #[derive(Clone)]
 pub(crate) enum ComponentFactory {
-    Typed(TypedFactory),
+    Typed(fn() -> Box<dyn Column>),
     F32(Arc<ComponentSchema>),
 }
 
-#[derive(Clone)]
-pub(crate) struct TypedFactory {
-    create: CreateFn,
-    empty_column: EmptyColumnFn,
-    push_any: PushAnyFn,
-}
-
-impl TypedFactory {
-    fn new<T: Component>() -> Self {
-        Self {
-            create: create_component::<T>,
-            empty_column: empty_column::<T>,
-            push_any: push_component::<T>,
+impl ComponentFactory {
+    fn empty_column(&self) -> Box<dyn Column> {
+        match self {
+            Self::Typed(make) => make(),
+            Self::F32(schema) => Box::new(F32Column::empty(Arc::clone(schema))),
         }
     }
-
-    fn create(&self, fields: &[(String, Value)]) -> Result<Box<dyn Any>, String> {
-        (self.create)(fields)
-    }
-
-    fn empty_column(&self) -> Box<dyn Column> {
-        (self.empty_column)()
-    }
-
-    fn push_any(&self, column: &mut Box<dyn Column>, value: Box<dyn Any>) -> Result<(), String> {
-        (self.push_any)(column, value)
-    }
-}
-
-fn create_component<T: Component>(fields: &[(String, Value)]) -> Result<Box<dyn Any>, String> {
-    let mut value = T::default_value();
-    for (field, field_value) in fields {
-        value
-            .set_field(field, field_value)
-            .map_err(|message| format!("{}: {message}", T::NAME))?;
-    }
-    Ok(Box::new(value))
-}
-
-fn empty_column<T: Component>() -> Box<dyn Column> {
-    Box::new(Vec::<T>::new())
-}
-
-fn push_component<T: Component>(
-    column: &mut Box<dyn Column>,
-    value: Box<dyn Any>,
-) -> Result<(), String> {
-    let value = value
-        .downcast::<T>()
-        .map_err(|_| format!("{} 组件类型不匹配", T::NAME))?;
-    let values = column
-        .as_any_mut()
-        .downcast_mut::<Vec<T>>()
-        .ok_or_else(|| format!("{} 列类型不匹配", T::NAME))?;
-    values.push(*value);
-    Ok(())
 }
 
 impl World {
@@ -167,7 +122,7 @@ impl World {
             );
         }
         self.factories
-            .insert(T::ID, ComponentFactory::Typed(TypedFactory::new::<T>()));
+            .insert(T::ID, ComponentFactory::Typed(|| Box::new(Vec::<T>::new())));
     }
 
     /// 只读遍历存活实体及其当前句柄，顺序随运行时槽位变化。
@@ -227,16 +182,57 @@ impl World {
         data: &WorldData,
         before_replace: impl FnOnce(&World),
     ) -> Result<(), String> {
+        // 暂存整列而非逐实体快照。旧世界在最后一行及挂载标记都通过前仍可供卸载回调读取。
+        let mut layouts = self.archetype_index.clone();
+        let mut staged: Vec<_> = self.archetypes.iter().map(|_| None).collect();
+        let mut rows = Vec::with_capacity(data.entities.len());
         let mut ids = HashSet::with_capacity(data.entities.len());
-        let mut snapshots = Vec::with_capacity(data.entities.len());
+        let mut components = Vec::new();
+        let mut mounts = Vec::new();
         for entity in &data.entities {
+            entity.id.validate().map_err(|error| error.to_string())?;
             if !ids.insert(entity.id) {
                 return Err(format!("实体 ID 已被占用：{}", entity.id));
             }
-            snapshots.push(self.snapshot_from_data(entity)?);
+            components.clear();
+            components.extend(entity.components.iter().map(|c| c.component));
+            components.sort_unstable_by_key(|id| id.0);
+            if let Some(pair) = components.windows(2).find(|pair| pair[0] == pair[1]) {
+                return Err(format!("组件重复：{}", pair[0]));
+            }
+            let index = if let Some(&index) = layouts.get(&components) {
+                index
+            } else {
+                let index = staged.len() as u32;
+                staged.push(None);
+                layouts.insert(components.clone(), index);
+                index
+            };
+            let arch =
+                staged[index as usize].get_or_insert_with(|| Archetype::new(components.clone()));
+            for component in &entity.components {
+                component.validate_unique_fields()?;
+                let column = match arch.columns.entry(component.component) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(self.factory(component.component)?.empty_column())
+                    }
+                };
+                column.push_fields(&component.fields)?;
+            }
+            if self.attachments.is_some() {
+                // 挂载顺序与原先快照相同，同一实体内按组件 ID 升序发号。
+                mounts.extend(
+                    components
+                        .iter()
+                        .filter(|id| arch.columns[id].f32_schema().is_some())
+                        .map(|&id| (entity.id, id)),
+                );
+            }
+            rows.push(index);
         }
 
-        let attachments = self.refreshed_f32_attachments(&snapshots)?;
+        let attachments = self.fresh_attachments(mounts.into_iter())?;
         before_replace(self);
         self.host_ui_input = None;
         self.clear_raycast_handle();
@@ -260,8 +256,35 @@ impl World {
         self.revision = data.revision;
         self.next_id = data.next_id;
         self.environment = data.environment.clone();
-        for snapshot in snapshots {
-            self.restore_validated_entity_raw(snapshot);
+        self.archetype_index = layouts;
+        for (index, arch) in staged.into_iter().enumerate() {
+            if let Some(arch) = arch {
+                if index == self.archetypes.len() {
+                    self.archetypes.push(arch);
+                } else {
+                    self.archetypes[index] = arch;
+                }
+            }
+        }
+        self.by_id.reserve(rows.len());
+        self.metas
+            .reserve(rows.len().saturating_sub(self.metas.len()));
+        for (entity, archetype) in data.entities.iter().zip(rows) {
+            let key = self.alloc_key();
+            self.by_id.insert(entity.id, key);
+            let arch = &mut self.archetypes[archetype as usize];
+            let meta = &mut self.metas[key.index() as usize];
+            meta.id = entity.id;
+            meta.revision = entity.revision;
+            meta.archetype = archetype;
+            meta.row = arch.entities.len() as u32;
+            arch.entities.push(key);
+            self.next_id = self.next_id.max(entity.id.raw() + 1);
+            if arch.columns.contains_key(&super::Script::ID) {
+                self.script_epoch = self.script_epoch.wrapping_add(1);
+            }
+            self.bump_hierarchy_epoch();
+            self.invalidate_transform_cache();
         }
         self.attachments = attachments;
         Ok(())
@@ -302,17 +325,8 @@ impl World {
                 return Err(format!("组件重复：{}", component.component));
             }
             component.validate_unique_fields()?;
-            let column = match self.factory(component.component)? {
-                ComponentFactory::Typed(factory) => {
-                    let value = factory.create(&component.fields)?;
-                    let mut column = factory.empty_column();
-                    factory.push_any(&mut column, value)?;
-                    column
-                }
-                ComponentFactory::F32(schema) => {
-                    Box::new(F32Column::new_row(Arc::clone(schema), &component.fields)?)
-                }
-            };
+            let mut column = self.factory(component.component)?.empty_column();
+            column.push_fields(&component.fields)?;
             components.push((component.component, column));
         }
 

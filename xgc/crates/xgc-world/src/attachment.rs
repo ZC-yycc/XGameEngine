@@ -172,6 +172,15 @@ impl World {
         &self,
         snapshots: &[EntitySnapshot],
     ) -> Result<Option<Box<Attachments>>, String> {
+        self.fresh_attachments(snapshots.iter().flat_map(|snapshot| {
+            snapshot_f32_ids(snapshot).map(|component| (snapshot.id(), component))
+        }))
+    }
+
+    pub(super) fn fresh_attachments(
+        &self,
+        rows: impl Iterator<Item = (EntityId, ComponentId)>,
+    ) -> Result<Option<Box<Attachments>>, String> {
         let Some(index) = &self.attachments else {
             return Ok(None);
         };
@@ -179,11 +188,9 @@ impl World {
             last: index.last,
             ..Attachments::default()
         });
-        for snapshot in snapshots {
-            for component in snapshot_f32_ids(snapshot) {
-                next.check_available(1)?;
-                next.attach(snapshot.id(), component);
-            }
+        for (entity, component) in rows {
+            next.check_available(1)?;
+            next.attach(entity, component);
         }
         Ok(Some(next))
     }
