@@ -535,11 +535,7 @@ fn script_membership_is_invalidated_for_all_writable_queries() {
         assert_ne!(world.script_epoch(), epoch);
     };
     check(|w| w.for_each2_mut::<Transform, Script>(|_, _, _| {}));
-    check(|w| w.for_each2_mut_skipping_physics_sleep::<Script, Transform>(|_, _, _| {}));
     check(|w| w.for_each3_mut::<Transform, Velocity, Script>(|_, _, _, _| {}));
-    check(|w| {
-        w.for_each3_mut_skipping_physics_sleep::<Velocity, Script, Transform>(|_, _, _, _| {})
-    });
     check(|w| w.par_for_each2_mut::<Script, Transform>(2, |_, _, _| {}));
     check(|w| {
         let before = w.script_epoch();

@@ -125,10 +125,7 @@ fn a_dynamic_body_keeps_moving_after_its_entity_key_changes() {
         },
         body("static"),
     ));
-    // 刻意**不给** `Velocity`：默认调度里的 `VelocitySystem` 会给任何带
-    // `Velocity + Transform` 的实体积分位置，有它的话"y 在下降"根本分不清是 rapier
-    // 回写还是 ECS 积分。没有 `Velocity` 时只有 rapier 的 `BodyLink` 会写这个 Transform，
-    // 换代后回写是否还生效就看这条断言。
+    // 不挂 Velocity，确认换代后只靠求解器的位姿回写也能继续下落。
     let cube = world.spawn((
         Transform {
             position: [0.0, 6.0, 0.0],

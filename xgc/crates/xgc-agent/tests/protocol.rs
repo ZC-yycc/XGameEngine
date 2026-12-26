@@ -74,10 +74,8 @@ fn describe_lists_protocol_components_and_world_state() {
     assert_eq!(
         response["capabilities"]["sim"],
         Json::from(vec![
-            "physics",
             "character_jump",
             "velocity",
-            "ground",
             "rapier",
             "ui_layout",
             "ui_interaction",

@@ -72,9 +72,10 @@ pub struct RapierWorld {
     rebuilds: u64,
     /// 建体表被增量修补的次数（诊断口径）：每次修补各算一次（同帧多处增删合并为一次）。
     body_patches: u64,
-    /// 上次建体探针对应的世界结构 / 刚体字段代际。稳态下不再逐实体收集并排序签名。
-    built_world_revision: u64,
-    built_physics_body_epoch: u64,
+    /// 世界修订号可由快照回拨，实体行和刚体列的代际才反映建体输入是否仍然有效。
+    built_epochs: (u64, u64),
+    /// Rapier 的睡眠体不会自行感知世界重力改变。
+    last_gravity: [f32; 3],
     characters: Vec<CharacterLink>,
     /// 角色集合的签名：变了才重建角色刚体。
     ///
@@ -143,8 +144,8 @@ impl RapierWorld {
             body_writeback: BodyWriteback::default(),
             rebuilds: 0,
             body_patches: 0,
-            built_world_revision: 0,
-            built_physics_body_epoch: 0,
+            built_epochs: (0, 0),
+            last_gravity: xgc_world::DEFAULT_GRAVITY,
             characters: Vec::new(),
             character_signature: None,
             character_probe: Vec::new(),
@@ -201,7 +202,7 @@ impl RapierWorld {
         // 后面的队列覆盖存档速度，与「读档先套状态、本帧后续指令继续生效」一致。
         self.restore_bodies(world);
 
-        // 只结算显式脚本指令，避免把 ECS 在本步临时积分的速度重新注入 Rapier。
+        // 只结算显式脚本指令。Velocity 是上一步的写回结果，不应每帧重新注入。
         let signatures = self.built_signature.as_deref().unwrap_or_default();
         for (entity, key, linear) in world.drain_body_velocities() {
             let Ok(index) = signatures.binary_search_by_key(&entity.raw(), |signature| signature.0)
@@ -246,6 +247,18 @@ impl RapierWorld {
         } else {
             FIXED_DT
         };
+        let gravity = world.physics_gravity();
+        if gravity != self.last_gravity {
+            self.last_gravity = gravity;
+            self.settled_frames = 0;
+            // 变更方向后，原本支撑刚体的接触面未必还能承重。只唤醒睡眠体，
+            // 不能覆盖同一步已经提交的显式速度、冲量或读档运动状态。
+            for link in self.links.iter().filter(|link| link.dynamic) {
+                if self.bodies[link.body].is_sleeping() {
+                    self.bodies[link.body].wake_up(true);
+                }
+            }
+        }
         let can_skip = self.pipeline_initialized
             && !collision_groups_changed
             && self.characters.is_empty()
@@ -256,8 +269,7 @@ impl RapierWorld {
             // 保留事件发布与 ECS 写回顺序，让显式队列在下一帧仍能唤醒刚体。
             self.pipeline_skips += 1;
         } else {
-            let gravity = world.physics_gravity();
-            let gravity = Vector3::new(gravity[0], gravity[1], gravity[2]);
+            let gravity = Vector3::from(gravity);
             self.pipeline.step(
                 &gravity,
                 &self.integration,
@@ -410,9 +422,8 @@ impl System for RapierPhysicsSystem {
     }
 
     fn prepare(&mut self, world: &World) {
-        // 建体必须发生在本帧速度积分之前：旧端 `sync_bodies()` 在固定步内先建
-        // 刚体，再把本步结果写回；这里换成帧首只读准备，避免新刚体把
-        // `VelocitySystem` 本帧的位移当成场景位姿（整条轨迹会多出 g·dt²）。
+        // 新刚体按场景位姿建体。父节点可能由速度系统驱动，等到 run
+        // 才组装世界矩阵会把父节点本步的位移算进初始位置。
         self.world
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

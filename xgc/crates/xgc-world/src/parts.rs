@@ -95,6 +95,11 @@ impl World {
         if components.contains(&crate::Script::ID) {
             self.script_epoch = self.script_epoch.wrapping_add(1);
         }
+        if components.contains(&crate::PhysicsBody::ID)
+            || components.contains(&crate::Transform::ID)
+        {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
         if components.contains(&crate::Transform::ID) {
             // 借列不改层级，但已验证的位置列在归还前不再可用。
             self.batch_meta_epochs = None;
@@ -137,6 +142,9 @@ impl World {
         }
         if set.contains(crate::Parent::ID) {
             self.bump_hierarchy_epoch();
+        }
+        if set.contains(crate::PhysicsBody::ID) || set.contains(crate::Transform::ID) {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
         if set.contains(crate::Transform::ID) {
             self.transform_dirty_all = true;

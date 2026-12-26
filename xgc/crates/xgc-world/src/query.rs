@@ -1,46 +1,15 @@
 use xgc_base::{EntityId, EntityKey};
 use xgc_reflect::{Component, ComponentId};
 
-use super::{Archetype, Parent, World};
+use super::{
+    Archetype, BodyKind, CharacterController, Parent, PhysicsBody, Transform, Velocity, World,
+};
 
 mod hierarchy;
 
 pub(crate) fn apply2_mut_arch<A: Component, B: Component>(
     arch: &mut Archetype,
     f: &mut impl FnMut(EntityKey, &mut A, &mut B),
-) {
-    if !arch.columns.contains_key(&A::ID) || !arch.columns.contains_key(&B::ID) {
-        return;
-    }
-    let Some(mut a) = arch.columns.remove(&A::ID) else {
-        return;
-    };
-    let Some(mut b) = arch.columns.remove(&B::ID) else {
-        arch.columns.insert(A::ID, a);
-        return;
-    };
-    {
-        let a_values = a.as_any_mut().downcast_mut::<Vec<A>>();
-        let b_values = b.as_any_mut().downcast_mut::<Vec<B>>();
-        if let (Some(a_values), Some(b_values)) = (a_values, b_values) {
-            for ((key, a), b) in arch
-                .entities
-                .iter()
-                .copied()
-                .zip(a_values.iter_mut())
-                .zip(b_values.iter_mut())
-            {
-                f(key, a, b);
-            }
-        }
-    }
-    arch.columns.insert(A::ID, a);
-    arch.columns.insert(B::ID, b);
-}
-
-pub(crate) fn apply2_mut_arch_sync<A: Component, B: Component>(
-    arch: &mut Archetype,
-    f: &impl Fn(EntityKey, &mut A, &mut B),
 ) {
     if !arch.columns.contains_key(&A::ID) || !arch.columns.contains_key(&B::ID) {
         return;
@@ -149,8 +118,15 @@ impl World {
         }
     }
 
-    // 可变查询不推进世界修订号。挂载和父链都可能在闭包内改变。
+    // 可变查询不推进世界修订号。建体参数、挂载和父链都可能在闭包内改变。
     fn invalidate_query_inputs(&mut self, components: &[ComponentId]) {
+        if components.contains(&Transform::ID) {
+            self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
+        }
+        if components.contains(&PhysicsBody::ID) {
+            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
+        }
         if components.contains(&Parent::ID) {
             self.bump_hierarchy_epoch();
         }
@@ -167,48 +143,11 @@ impl World {
     ) {
         assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
         self.invalidate_query_inputs(&[A::ID, B::ID]);
-        if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
-            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
-        }
-        if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
-            self.transform_dirty_all = true;
-            self.invalidate_transform_cache();
-        }
         for arch in self.archetypes.iter_mut() {
             apply2_mut_arch(arch, &mut f);
         }
     }
 
-    /// 双组件可变遍历，但跳过已由物理后端标记为睡眠的刚体实体。
-    ///
-    /// 睡眠列表是瞬态运行时提示，不进世界数据或哈希。专用入口让默认物理 / 速度系统
-    /// 不必为已静止的 5k 刚体重复写重力和位移，同时保留普通 `for_each2_mut` 的完整语义。
-    pub fn for_each2_mut_skipping_physics_sleep<A: Component, B: Component>(
-        &mut self,
-        mut f: impl FnMut(EntityKey, &mut A, &mut B),
-    ) {
-        assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
-        self.invalidate_query_inputs(&[A::ID, B::ID]);
-        let sleeping = &self.physics_sleeping;
-        let mut touched = false;
-        for arch in self.archetypes.iter_mut() {
-            apply2_mut_arch(arch, &mut |key, a, b| {
-                if sleeping.binary_search(&key).is_err() {
-                    touched = true;
-                    f(key, a, b);
-                }
-            });
-        }
-        if touched && (A::ID == crate::Transform::ID || B::ID == crate::Transform::ID) {
-            self.transform_dirty_all = true;
-            self.invalidate_transform_cache();
-        }
-    }
-
-    /// 按 archetype 分片的并行双组件遍历。
-    ///
-    /// 每个 archetype 只由一个线程处理，实体之间互不重叠，所以线程数不改变结果；
-    /// 顺序仍按 archetype / 行序，`state_hash` 与单线程逐位一致。
     /// 三组件可变查询；三个 ComponentId 必须互不相同。
     pub fn for_each3_mut<A: Component, B: Component, C: Component>(
         &mut self,
@@ -219,84 +158,82 @@ impl World {
             "for_each3_mut 的三个组件必须互不相同"
         );
         self.invalidate_query_inputs(&[A::ID, B::ID, C::ID]);
-        if A::ID == crate::PhysicsBody::ID
-            || B::ID == crate::PhysicsBody::ID
-            || C::ID == crate::PhysicsBody::ID
-        {
-            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
-        }
-        if A::ID == crate::Transform::ID
-            || B::ID == crate::Transform::ID
-            || C::ID == crate::Transform::ID
-        {
-            self.transform_dirty_all = true;
-            self.invalidate_transform_cache();
-        }
         for arch in self.archetypes.iter_mut() {
             apply3_mut_arch(arch, &mut f);
         }
     }
 
-    /// 三组件版本的睡眠刚体过滤入口，供地面碰撞系统复用。
-    pub fn for_each3_mut_skipping_physics_sleep<A: Component, B: Component, C: Component>(
-        &mut self,
-        mut f: impl FnMut(EntityKey, &mut A, &mut B, &mut C),
-    ) {
-        assert!(
-            A::ID != B::ID && A::ID != C::ID && B::ID != C::ID,
-            "for_each3_mut 的三个组件必须互不相同"
-        );
-        self.invalidate_query_inputs(&[A::ID, B::ID, C::ID]);
-        let sleeping = &self.physics_sleeping;
-        let mut touched = false;
-        for arch in self.archetypes.iter_mut() {
-            apply3_mut_arch(arch, &mut |key, a, b, c| {
-                if sleeping.binary_search(&key).is_err() {
-                    touched = true;
-                    f(key, a, b, c);
-                }
-            });
-        }
-        if touched
-            && (A::ID == crate::Transform::ID
-                || B::ID == crate::Transform::ID
-                || C::ID == crate::Transform::ID)
-        {
-            self.transform_dirty_all = true;
-            self.invalidate_transform_cache();
-        }
-    }
-
+    /// 按原型分片，同一行永远只交给一个线程。
     pub fn par_for_each2_mut<A: Component, B: Component>(
         &mut self,
         threads: usize,
         f: impl Fn(EntityKey, &mut A, &mut B) + Sync,
     ) {
         assert_ne!(A::ID, B::ID, "par_for_each2_mut 的两个组件不能相同");
-        let threads = threads.max(1);
-        if threads == 1 || self.archetypes.len() <= 1 {
-            self.for_each2_mut(|key, a, b| f(key, a, b));
-            return;
-        }
-
         self.invalidate_query_inputs(&[A::ID, B::ID]);
-        if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
-            self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
-        }
-        if A::ID == crate::Transform::ID || B::ID == crate::Transform::ID {
-            self.transform_dirty_all = true;
-            self.invalidate_transform_cache();
+        self.for_each_archetype(threads, |arch| {
+            apply2_mut_arch(arch, &mut |key, a, b| f(key, a, b));
+        });
+    }
+
+    fn for_each_archetype(&mut self, threads: usize, f: impl Fn(&mut Archetype) + Sync) {
+        if threads <= 1 || self.archetypes.len() <= 1 {
+            self.archetypes.iter_mut().for_each(f);
+            return;
         }
         let chunk_size = self.archetypes.len().div_ceil(threads);
         std::thread::scope(|scope| {
             for chunk in self.archetypes.chunks_mut(chunk_size) {
                 let f = &f;
-                scope.spawn(move || {
-                    for arch in chunk {
-                        apply2_mut_arch_sync(arch, f);
-                    }
-                });
+                scope.spawn(move || chunk.iter_mut().for_each(f));
             }
         });
+    }
+
+    /// 按原型排除角色，按行排除受求解器管理的刚体。只借出可写变换，
+    /// 读取速度和运动学标记不会让刚体签名失效。
+    pub fn for_each_velocity_target(
+        &mut self,
+        threads: usize,
+        f: impl Fn(&mut Transform, &Velocity) + Sync,
+    ) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let touched = AtomicBool::new(false);
+        self.for_each_archetype(threads, |arch| {
+            if arch.entities.is_empty()
+                || arch.columns.contains_key(&CharacterController::ID)
+                || !arch.columns.contains_key(&Velocity::ID)
+            {
+                return;
+            }
+            // 同一次迭代拿到互不相交的引用，不移出列，也不必逐行查找实体。
+            let (mut poses, mut speeds, mut bodies) = (None, None, None);
+            for (&id, column) in &mut arch.columns {
+                match id {
+                    Transform::ID => poses = column.as_any_mut().downcast_mut::<Vec<Transform>>(),
+                    Velocity::ID => speeds = column.as_any().downcast_ref::<Vec<Velocity>>(),
+                    PhysicsBody::ID => bodies = column.as_any().downcast_ref::<Vec<PhysicsBody>>(),
+                    _ => {}
+                }
+            }
+            let (Some(poses), Some(speeds)) = (poses, speeds) else {
+                return;
+            };
+            let mut wrote = false;
+            for (row, (pose, speed)) in poses.iter_mut().zip(speeds).enumerate() {
+                if bodies.is_some_and(|values| values[row].kind() != BodyKind::Kinematic) {
+                    continue;
+                }
+                f(pose, speed);
+                wrote = true;
+            }
+            if wrote {
+                touched.store(true, Ordering::Relaxed);
+            }
+        });
+        if touched.into_inner() {
+            self.transform_dirty_all = true;
+            self.invalidate_transform_cache();
+        }
     }
 }

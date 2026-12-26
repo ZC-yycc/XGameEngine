@@ -643,12 +643,12 @@ impl World {
         self.revision
     }
 
-    /// 直接借用 `PhysicsBody` 的变更代际。它是运行时缓存判据，不进世界数据 / 哈希。
+    /// 刚体字段写入与建体所需列借出、归还的代际。它是运行时缓存判据，不进世界数据 / 哈希。
     pub fn physics_body_epoch(&self) -> u64 {
         self.physics_body_epoch
     }
 
-    /// 当前由物理后端标记为睡眠的刚体句柄，供固定步系统跳过无效写入。
+    /// 当前由物理后端标记为睡眠的刚体句柄，供物理回写和诊断使用。
     pub fn physics_sleeping(&self) -> &[EntityKey] {
         &self.physics_sleeping
     }

@@ -2,9 +2,8 @@
 
 use xgc_base::EntityId;
 use xgc_sim::{
-    play, verify, AnimatorSystem, CharacterJumpSystem, FrameCommands, GravitySystem,
-    GroundCollisionSystem, HierarchySystem, PhysicsSystem, PlanStage, Scenario, Schedule, SimError,
-    Simulation, System, SystemAccess, VelocitySystem,
+    play, verify, AnimatorSystem, CharacterJumpSystem, FrameCommands, HierarchySystem, PlanStage,
+    Scenario, Schedule, SimError, Simulation, System, SystemAccess, VelocitySystem,
 };
 use xgc_world::{
     Animator, CharacterController, Command, Component, ComponentId, GlobalTransform, Name, Parent,
@@ -113,10 +112,8 @@ fn velocity_system_moves_transform() {
     assert_eq!(
         simulation.schedule().names(),
         vec![
-            "physics",
             "character_jump",
             "velocity",
-            "ground",
             "rapier",
             "ui_layout",
             "ui_interaction",
@@ -142,9 +139,17 @@ fn velocity_system_moves_transform() {
 #[test]
 fn velocity_system_declares_access_and_parallel_hash_matches() {
     let simulation = Simulation::new(World::new());
-    let access = &simulation.schedule().accesses()[2];
-    // 读 `Velocity` + 读 `CharacterController`（角色水平位移归 KCC，这里要跳过它）。
-    assert_eq!(access.reads, vec![ComponentId(0x0102), ComponentId(0x0402)]);
+    let index = simulation
+        .schedule()
+        .names()
+        .iter()
+        .position(|name| *name == "velocity")
+        .unwrap();
+    let access = &simulation.schedule().accesses()[index];
+    assert_eq!(
+        access.reads,
+        vec![Velocity::ID, CharacterController::ID, PhysicsBody::ID]
+    );
     assert_eq!(access.writes, vec![ComponentId(0x0101)]);
 
     fn run(threads: usize) -> (u64, f64) {
@@ -211,7 +216,7 @@ fn plan_groups_only_non_conflicting_consecutive_systems() {
     let mut schedule = Schedule::new();
     schedule.add(VelocitySystem::default());
     schedule.add(NameSystem);
-    schedule.add(GravitySystem::new([0.0, -9.81, 0.0]));
+    schedule.add(CharacterJumpSystem);
 
     let plan = schedule.plan();
     assert_eq!(
@@ -225,19 +230,6 @@ fn plan_groups_only_non_conflicting_consecutive_systems() {
     assert_eq!(plan.system_order(), vec![0, 1, 2]);
     assert!(schedule.accesses()[0].conflicts_with(&schedule.accesses()[2]));
     assert!(!schedule.accesses()[0].conflicts_with(&schedule.accesses()[1]));
-}
-
-#[test]
-fn gravity_system_writes_velocity() {
-    let mut world = World::new();
-    world.spawn((Velocity::default(),));
-    let mut schedule = Schedule::new();
-    schedule.add(GravitySystem::new([0.0, -2.0, 0.0]));
-    schedule.run(&mut world, 1.0);
-
-    let mut found = None;
-    world.for_each::<Velocity>(|_, velocity| found = Some(velocity.linear[1]));
-    assert_eq!(found, Some(-2.0));
 }
 
 #[test]
@@ -363,63 +355,6 @@ fn animation_system_advances_and_loops() {
     assert!((world.get::<Animator>(entity).unwrap().time - 0.6).abs() < 1e-5);
     schedule.run(&mut world, 0.3);
     assert!((world.get::<Animator>(entity).unwrap().time - 0.2).abs() < 1e-5);
-}
-
-#[test]
-fn physics_only_dynamic_bodies_fall() {
-    let mut world = World::new();
-    let dynamic = world.spawn((
-        Velocity::default(),
-        PhysicsBody {
-            kind: "dynamic".to_string(),
-            gravity_scale: 1.0,
-            ..PhysicsBody::default()
-        },
-    ));
-    let static_body = world.spawn((
-        Velocity::default(),
-        PhysicsBody {
-            kind: "static".to_string(),
-            gravity_scale: 1.0,
-            ..PhysicsBody::default()
-        },
-    ));
-    let mut schedule = Schedule::new();
-    schedule.add(PhysicsSystem::default());
-    schedule.run(&mut world, 0.5);
-    let dynamic = world.get::<Velocity>(dynamic).unwrap();
-    let static_body = world.get::<Velocity>(static_body).unwrap();
-    assert!((dynamic.linear[1] + 4.905).abs() < 1e-4, "{dynamic:?}");
-    assert_eq!(static_body.linear, [0.0; 3]);
-}
-
-#[test]
-fn ground_collision_stops_dynamic_body() {
-    let mut world = World::new();
-    let entity = world.spawn((
-        Transform {
-            position: [0.0, 5.0, 0.0],
-            ..Transform::default()
-        },
-        Velocity {
-            linear: [0.0, -10.0, 0.0],
-        },
-        PhysicsBody {
-            shape: "cuboid".to_string(),
-            half_extents: [0.5, 0.5, 0.5],
-            ..PhysicsBody::default()
-        },
-    ));
-    let mut schedule = Schedule::new();
-    schedule.add(VelocitySystem::new(1));
-    schedule.add(GroundCollisionSystem::default());
-    for _ in 0..20 {
-        schedule.run(&mut world, 0.1);
-    }
-    let transform = world.get::<Transform>(entity).unwrap();
-    let velocity = world.get::<Velocity>(entity).unwrap();
-    assert!((transform.position[1] - 0.5).abs() < 1e-4);
-    assert_eq!(velocity.linear[1], 0.0);
 }
 
 #[test]

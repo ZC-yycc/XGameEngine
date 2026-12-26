@@ -1,7 +1,5 @@
-//! 首帧建体口径：刚体表必须在**本帧速度积分之前**建立，否则新建的刚体会把
-//! 本帧 ECS 积分（`VelocitySystem` 的 `transform += velocity * dt`）当成场景位姿，
-//! 整条轨迹比旧端多出 g·dt²。旧端 `sync_bodies()` 在固定步内先建体、再推进物理，
-//! 这里用默认调度把它钉死。
+//! 首帧建体沿用场景位姿。动态体只由 Rapier 积分，首帧和后续帧都要
+//! 对照旧端的解析轨迹，防止重复加重力或提前推进位置。
 
 use xgc_sim::{default_system_names, Simulation};
 use xgc_world::{GlobalTransform, PhysicsBody, Transform, Velocity, World};

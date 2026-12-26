@@ -8,9 +8,8 @@ use xgc_world::{ComponentId, World, WriteSet};
 
 use crate::{
     AnimationLayerSystem, AnimationPlaybackSystem, AnimationStateSystem, AnimatorSystem,
-    AudioMixerSystem, CharacterJumpSystem, GroundCollisionSystem, HierarchySystem, PhysicsSystem,
-    RapierPhysicsSystem, SkeletonPoseSystem, UiFocusSystem, UiInteractionSystem, UiLayoutSystem,
-    VelocitySystem,
+    AudioMixerSystem, CharacterJumpSystem, HierarchySystem, RapierPhysicsSystem,
+    SkeletonPoseSystem, UiFocusSystem, UiInteractionSystem, UiLayoutSystem, VelocitySystem,
 };
 
 /// 默认系统名；Agent 能力清单直接复用，避免手写两份。
@@ -54,9 +53,8 @@ pub trait System: Send {
     /// 帧首准备：命令结算之后、执行计划之前，按注册顺序调用一次。
     ///
     /// 只拿到只读世界：这里只允许重建派生缓存（刚体表 / 骨架表等），不能改
-    /// 世界语义。刚体表必须在本帧速度积分之前建好——旧端 `sync_bodies()` 也是
-    /// 先建体再推进物理；挪进 `run` 会让新刚体吃到本帧 `VelocitySystem` 的积分，
-    /// 整条轨迹多出 g·dt²。
+    /// 世界语义。按帧首父链建立刚体表，避免把普通父节点本帧的速度位移
+    /// 算进新刚体的初始世界位姿。
     fn prepare(&mut self, _world: &World) {}
 
     /// 是否必须排在**宿主阶段之后**执行。
@@ -136,12 +134,9 @@ impl Schedule {
     /// 默认系统顺序；Agent 能力清单与 Simulation 共用同一份。
     pub fn default_schedule(threads: usize) -> Self {
         let mut schedule = Self::new();
-        schedule.add(PhysicsSystem::default());
         schedule.add(CharacterJumpSystem);
         schedule.add(VelocitySystem::new(threads));
-        schedule.add(GroundCollisionSystem::default());
-        // 刚体表由 prepare 在速度积分前建好，否则 Rapier 会把本步临时积分的位移
-        // 当成新刚体的初始位置。接触边沿和动体回写由同一步 Rapier 求解提供。
+        // 接触、重力和动体位姿由同一物理步决定，碰撞只认场景里的几何。
         schedule.add(RapierPhysicsSystem::default());
         // UI 布局 / 命中在宿主阶段之前（旧端 `update_ui()` 排在 Update 钩子之前）。
         schedule.add(UiLayoutSystem::default());

@@ -19,6 +19,7 @@ class Workflow(unittest.TestCase):
             self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.PROBES)
         self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.PROBES)
         self.assertIn(Path("crates/xgc-script/tests/script_dispatch_10k.rs"), gate.PROBES)
+        self.assertIn(Path("crates/xgc-sim/tests/physics_5k.rs"), gate.PROBES)
 
 
 class Gate(unittest.TestCase):
@@ -88,6 +89,19 @@ class Gate(unittest.TestCase):
                 gate.parse("script_dispatch_10k", result.replace(field, field[:-1]))
         for elapsed, failed in [(500_000, False), (500_001, True)]:
             row = gate.compare("script_dispatch_10k", lambda *_: {"median_ns": elapsed})
+            self.assertEqual(row["failed"], failed)
+
+    def test_physics_requires_five_thousand_awake_boxes_and_four_ms(self):
+        import gate
+        result = ("M5 physics_5k dynamic=5000 awake=5000 steps=25 skips=0 "
+                  "median=3ms min=1ms max=5ms samples=[1ms, 2ms, 2ms, 3ms, 3ms, 3ms, 4ms, 4ms, 5ms]\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        self.assertEqual(gate.parse("physics_5k", result)["median_ns"], 3_000_000)
+        for field in ("dynamic=5000", "awake=5000", "steps=25", "skips=0"):
+            with self.assertRaises(ValueError):
+                gate.parse("physics_5k", result.replace(field, field[:-1] + "1"))
+        for elapsed, failed in [(4_000_000, False), (4_000_001, True)]:
+            row = gate.compare("physics_5k", lambda *_: {"median_ns": elapsed})
             self.assertEqual(row["failed"], failed)
 
     def test_different_probes_cannot_be_compared(self):

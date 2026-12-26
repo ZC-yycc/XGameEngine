@@ -17,6 +17,7 @@ WORKLOADS = {
     "hash_100k": ("xgc-world", "hash_100k", r"entities=100000 original=([0-9a-f]{16}) modified=([0-9a-f]{16})"),
     "command_10k": ("xgc-world", "command_10k", r"entities=10000 commands=10000 inverses=10000"),
     "snapshot_10k": ("xgc-store", "snapshot_10k", r"entities=10000 components=30000 bytes=902113"),
+    "physics_5k": ("xgc-sim", "physics_5k", r"dynamic=5000 awake=5000 steps=25 skips=0"),
     "script_dispatch_10k": ("xgc-script", "script_dispatch_10k",
                             r"entities=10000 mounts=10000 frames=16 writes=160000"),
 }
@@ -25,6 +26,7 @@ BUDGETS_NS = {
     "command_10k": 5_000_000,
     "snapshot_10k": 20_000_000,
     "script_dispatch_10k": 500_000,
+    "physics_5k": 4_000_000,
 }
 # M5 新增的探针在基线中可能还不存在，复测与签入验证共用这份清单。
 PROBES = sorted({Path("crates", package, "tests", target + ".rs")

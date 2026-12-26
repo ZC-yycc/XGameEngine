@@ -52,10 +52,8 @@ impl RapierWorld {
     /// rapier 的岛屿构建顺序与插入顺序有关，整表重建会让所有刚体的 handle 重排、
     /// 在飞的速度与接触缓存全丢；增量修补保留未变化刚体的 handle，只替换真的变了的那几个。
     pub fn ensure_built(&mut self, world: &World) {
-        if self.built_signature.is_some()
-            && self.built_world_revision == world.revision()
-            && self.built_physics_body_epoch == world.physics_body_epoch()
-        {
+        let epochs = (world.hierarchy_epoch(), world.physics_body_epoch());
+        if self.built_signature.is_some() && self.built_epochs == epochs {
             return;
         }
         let mut probe = std::mem::take(&mut self.body_probe);
@@ -73,19 +71,14 @@ impl RapierWorld {
             }
         });
         probe.sort_unstable_by_key(|(id, _, _)| *id);
-        if self.built_signature.as_ref() == Some(&probe) {
-            self.body_probe = probe;
-            return;
+        match &self.built_signature {
+            None => self.rebuild(world, probe),
+            Some(current) if *current == probe => self.body_probe = probe,
+            Some(_) => self.patch_bodies(world, probe),
         }
-        if self.built_signature.is_none() {
-            self.rebuild(world, probe);
-            self.built_world_revision = world.revision();
-            self.built_physics_body_epoch = world.physics_body_epoch();
-            return;
-        }
-        self.patch_bodies(world, probe);
-        self.built_world_revision = world.revision();
-        self.built_physics_body_epoch = world.physics_body_epoch();
+        // 不相关的结构编辑也可能触发检查。签名一致同样要记住本次代际，
+        // 否则帧首 prepare 和每一步都会重新扫描并排序全部刚体。
+        self.built_epochs = epochs;
     }
 
     /// 建体表整份重建过多少次（累计）；稳态下只应增长一次。
