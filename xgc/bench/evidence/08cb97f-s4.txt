@@ -1,0 +1,59 @@
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=3.215 first_step_ms=11.329 load_to_first_step_ms=14.544 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=0.083 p95_ms=0.084 p99_ms=0.151 budget_ms=6.700
+S4 rust_alloc frames=30 calls=1470 bytes=79440 calls_per_frame=49.00 bytes_per_frame=2648.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=0.061 p95_ms=0.063 p99_ms=0.125 budget_ms=0.500
+S4 peak_working_set_bytes=Some(24510464)
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.09s
+
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=3.195 first_step_ms=10.554 load_to_first_step_ms=13.749 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=0.083 p95_ms=0.085 p99_ms=0.150 budget_ms=6.700
+S4 rust_alloc frames=30 calls=1470 bytes=79440 calls_per_frame=49.00 bytes_per_frame=2648.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=0.061 p95_ms=0.063 p99_ms=0.126 budget_ms=0.500
+S4 peak_working_set_bytes=Some(24539136)
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.09s
+
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=3.360 first_step_ms=10.584 load_to_first_step_ms=13.944 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=0.083 p95_ms=0.155 p99_ms=0.163 budget_ms=6.700
+S4 rust_alloc frames=30 calls=1470 bytes=79440 calls_per_frame=49.00 bytes_per_frame=2648.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=0.062 p95_ms=0.063 p99_ms=0.128 budget_ms=0.500
+S4 peak_working_set_bytes=Some(24543232)
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.10s
+
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=3.523 first_step_ms=10.377 load_to_first_step_ms=13.900 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=0.083 p95_ms=0.084 p99_ms=0.151 budget_ms=6.700
+S4 rust_alloc frames=30 calls=1470 bytes=79440 calls_per_frame=49.00 bytes_per_frame=2648.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=0.061 p95_ms=0.063 p99_ms=0.128 budget_ms=0.500
+S4 peak_working_set_bytes=Some(24567808)
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.09s
+
+running 1 test
+test script_city_batch_10k ... S4 entities=10000 warmup=32 debug_assertions=false initial_hash=f803073a8cba6fe5
+S4 mounted=10000 fixed_dt_s=0.016666668 setup_ms=3.357 first_step_ms=10.563 load_to_first_step_ms=13.921 load_budget_ms=200.000
+S4 host_step samples=240 p50_ms=0.083 p95_ms=0.088 p99_ms=0.156 budget_ms=6.700
+S4 rust_alloc frames=30 calls=1470 bytes=79440 calls_per_frame=49.00 bytes_per_frame=2648.00 end_hash=95151c3a8cba6fe5
+S4 script_phase samples=240 p50_ms=0.062 p95_ms=0.064 p99_ms=0.131 budget_ms=0.500
+S4 peak_working_set_bytes=Some(24477696)
+S4 verified entities=10000 steps=272 host_script_hash=ddb35c3a8cba6fe5
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.09s
