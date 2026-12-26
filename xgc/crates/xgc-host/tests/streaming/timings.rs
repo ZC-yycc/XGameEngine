@@ -16,13 +16,22 @@ pub(super) const COMPOSE: &str = "xgc-s5-window-pass";
 
 pub(super) struct Capture {
     stride: usize,
-    output: Option<BufWriter<File>>,
+    enabled: bool,
+    gpu_begin: Duration,
+    tails: Vec<Tail>,
     spans: Vec<Duration>,
     pass_sums: Vec<Duration>,
     #[cfg(windows)]
     display: Option<Display>,
     presentation: Vec<Frame>,
     clock: Option<Instant>,
+}
+
+struct Tail {
+    readback_end: Instant,
+    checkpoint_end: Instant,
+    gpu_finish: Duration,
+    gpu_begin: Duration,
 }
 
 struct Frame {
@@ -42,12 +51,14 @@ fn flag(name: &str) -> bool {
 }
 
 impl Capture {
-    pub(super) fn new(run: &Path, steps: i32) -> (Self, GpuContext) {
+    pub(super) fn new(steps: i32) -> (Self, GpuContext) {
         let windowed = flag("XGC_S5_WINDOW");
         let enabled = flag("XGC_S5_GPU_TIMESTAMPS") || windowed;
         let mut this = Self {
             stride: if windowed { 3 } else { 2 },
-            output: None,
+            enabled,
+            gpu_begin: Duration::ZERO,
+            tails: Vec::new(),
             spans: Vec::new(),
             pass_sums: Vec::new(),
             #[cfg(windows)]
@@ -61,6 +72,7 @@ impl Capture {
                 let (display, gpu) = Display::open("XGC S5", COMPOSE, false);
                 this.display = Some(display);
                 this.presentation.reserve(steps as usize);
+                this.tails.reserve(steps as usize);
                 gpu
             }
             #[cfg(not(windows))]
@@ -71,9 +83,6 @@ impl Capture {
             GpuContext::headless().expect("S5 需要可用的 wgpu 适配器")
         };
         if enabled {
-            let mut out = BufWriter::new(File::create_new(run.join("gpu.tsv")).unwrap());
-            writeln!(out, "step\tpass\tbegin_ns\tend_ns").unwrap();
-            this.output = Some(out);
             this.spans.reserve(steps as usize);
             this.pass_sums.reserve(steps as usize);
             println!(
@@ -85,14 +94,21 @@ impl Capture {
         (this, gpu)
     }
 
+    pub(super) fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     pub(super) fn windowed(&self) -> bool {
         self.stride == 3
     }
 
     pub(super) fn start(&mut self, gpu: &mut GpuContext, step: i32) -> Option<Instant> {
-        if self.output.is_some() && step as usize % BATCH == 0 {
+        self.gpu_begin = Duration::ZERO;
+        if self.enabled && step as usize % BATCH == 0 {
+            let start = Instant::now();
             gpu.begin_pass_timings((self.stride * BATCH) as u32)
                 .unwrap();
+            self.gpu_begin = start.elapsed();
         }
         #[cfg(windows)]
         if let Some(display) = &mut self.display {
@@ -123,12 +139,19 @@ impl Capture {
         let _ = (gpu, target, start);
     }
 
-    pub(super) fn checkpoint(&mut self, gpu: &mut GpuContext, samples: &[Sample], last: bool) {
-        let Some(out) = &mut self.output else { return };
-        if !last && samples.len() % BATCH != 0 {
-            return;
+    pub(super) fn checkpoint(
+        &mut self,
+        gpu: &mut GpuContext,
+        samples: &[Sample],
+        last: bool,
+        out: &mut Vec<u8>,
+    ) -> Duration {
+        if !self.enabled || (!last && samples.len() % BATCH != 0) {
+            return Duration::ZERO;
         }
+        let start = Instant::now();
         let passes = gpu.finish_pass_timings().unwrap();
+        let elapsed = start.elapsed();
         let batch = &samples[self.spans.len()..];
         assert_eq!(passes.len(), batch.len() * self.stride, "实际 pass 数不符");
         for (sample, frame) in batch.iter().zip(passes.chunks_exact(self.stride)) {
@@ -159,11 +182,22 @@ impl Capture {
             self.spans.push(last - first);
             self.pass_sums.push(pass_sum);
         }
-        out.flush().unwrap();
+        elapsed
     }
 
-    pub(super) fn report(&self, run: &Path, samples: &[Sample]) {
-        if self.output.is_none() {
+    pub(super) fn frame_tail(&mut self, readback_end: Instant, gpu_finish: Duration) {
+        if self.windowed() {
+            self.tails.push(Tail {
+                readback_end,
+                checkpoint_end: Instant::now(),
+                gpu_finish,
+                gpu_begin: self.gpu_begin,
+            });
+        }
+    }
+
+    pub(super) fn report(&self, run: &Path, samples: &[Sample], writer: &[Duration]) {
+        if !self.enabled {
             return;
         }
         assert_eq!(self.spans.len(), samples.len());
@@ -181,23 +215,31 @@ impl Capture {
             return;
         }
         assert_eq!(self.presentation.len(), samples.len());
+        assert_eq!(self.tails.len(), samples.len());
+        assert_eq!(writer.len(), samples.len());
         let zero = self.clock.unwrap();
         let mut out = BufWriter::new(File::create_new(run.join("present.tsv")).unwrap());
         writeln!(
             out,
-            "step\tstart_ns\tacquire_ns\tcompose_submit_ns\tpresent_ns\tend_ns"
+            "step\tstart_ns\tacquire_ns\tcompose_submit_ns\tpresent_ns\tend_ns\treadback_end_ns\tcheckpoint_end_ns\tgpu_finish_ns\tgpu_begin_ns\twriter_ns"
         )
         .unwrap();
         for (sample, row) in samples.iter().zip(&self.presentation) {
+            let tail = &self.tails[sample.step as usize];
             writeln!(
                 out,
-                "{}\t{}\t{}\t{}\t{}\t{}",
+                "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 sample.step,
                 (row.start - zero).as_nanos(),
                 row.acquire.as_nanos(),
                 row.composite.as_nanos(),
                 row.present.as_nanos(),
-                (row.end - zero).as_nanos()
+                (row.end - zero).as_nanos(),
+                (tail.readback_end - zero).as_nanos(),
+                (tail.checkpoint_end - zero).as_nanos(),
+                tail.gpu_finish.as_nanos(),
+                tail.gpu_begin.as_nanos(),
+                writer[sample.step as usize].as_nanos()
             )
             .unwrap();
         }

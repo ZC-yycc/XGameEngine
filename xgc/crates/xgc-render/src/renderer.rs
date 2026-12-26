@@ -90,6 +90,7 @@ pub struct Renderer {
     skin_meshes: GpuSkinMeshCache,
     /// 后台预取池：把"接下来最可能可见"的模型提前读盘 / 解码 / 上传。
     model_prefetch: ModelPrefetch,
+    prefetch_wait: std::time::Duration,
     /// 最近一次"扫描后已无候选"的输入指纹；命中则跳过全量世界扫描。
     prefetch_scan: Option<PrefetchScan>,
     static_draw_cache: Option<StaticDrawCache>,
@@ -184,6 +185,7 @@ impl Renderer {
             gpu_meshes: GpuMeshCache::new(),
             skin_meshes: GpuSkinMeshCache::new(),
             model_prefetch: ModelPrefetch::new(),
+            prefetch_wait: std::time::Duration::ZERO,
             prefetch_scan: None,
             static_draw_cache: None,
             static_generation: 0,
@@ -238,6 +240,13 @@ impl Renderer {
     pub fn meshes(&self) -> &MeshCache {
         &self.meshes
     }
+
+    /// 上一帧因可见模型尚在预取而等待结果的总时间，含交接，不含入缓存。
+    /// 无等待的帧不读时钟。单列耗时，保持 RenderStats 的逐次相等语义。
+    pub fn visible_prefetch_wait(&self) -> std::time::Duration {
+        self.prefetch_wait
+    }
+
     pub fn gpu_mesh_count(&self) -> usize {
         self.gpu_meshes.len()
     }
@@ -342,7 +351,10 @@ impl Renderer {
         }
         for item in &list.items {
             if self.model_prefetch.is_inflight(&item.model) {
-                if let Some(outcome) = self.model_prefetch.wait_for(&item.model) {
+                let start = std::time::Instant::now();
+                let result = self.model_prefetch.wait_for(&item.model);
+                self.prefetch_wait += start.elapsed();
+                if let Some(outcome) = result {
                     self.accept_prefetch(outcome);
                 }
             }
@@ -411,6 +423,7 @@ impl Renderer {
     /// 预取发起只在帧末做一次（`end_model_frame`）：首帧渲染完才发第一批任务，
     /// 避免 worker 和首帧管线创建争 wgpu 设备锁 / CPU。
     fn begin_model_frame(&mut self, world: &World, eye: [f32; 3]) {
+        self.prefetch_wait = std::time::Duration::ZERO;
         self.meshes.begin_frame();
         self.drain_prefetch();
         self.trim_models(world, eye);

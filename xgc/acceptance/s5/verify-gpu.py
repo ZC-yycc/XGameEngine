@@ -18,7 +18,55 @@ def read_rows(path):
 
 def verify(run, window):
     return verify_tables(read_rows(run / "gpu.tsv"),
-                         read_rows(run / "present.tsv") if window else None)
+                         read_rows(run / "present.tsv") if window else None,
+                         read_rows(run / "frames.tsv") if window else None)
+
+
+TAIL = {"readback_end_ns", "checkpoint_end_ns", "gpu_finish_ns", "gpu_begin_ns", "writer_ns"}
+
+
+def check_tail(present, frames, worst):
+    """分段以同一份主线程时钟为准。写线程的并发耗时不能加到呈现间隔。"""
+    assert len(frames) == len(present)
+    first_draw = next(i for i, frame in enumerate(frames) if int(frame["draws"]))
+    waits, tails, starts, finishes, writes = [], [], [], [], []
+    previous = None
+    for step, (row, frame) in enumerate(zip(present, frames)):
+        assert TAIL <= row.keys() and "prefetch_wait_ns" in frame, step
+        start, end = int(row["start_ns"]), int(row["end_ns"])
+        readback, done = int(row["readback_end_ns"]), int(row["checkpoint_end_ns"])
+        begin, finish, writer = (int(row[k]) for k in ("gpu_begin_ns", "gpu_finish_ns", "writer_ns"))
+        wait = int(frame["prefetch_wait_ns"])
+        assert 0 <= wait <= int(frame["render_to_submit_ns"]), step
+        assert int(frame["draws"]) or not wait, step
+        assert end <= readback <= done, step
+        # 同一时钟上从回读结束倒推固定步入口。窗口事件泵在入口前，不能占用提交与取帧的时间。
+        step_start = readback - int(frame["step_to_readback_ns"])
+        display = sum(int(row[k]) for k in ("acquire_ns", "compose_submit_ns", "present_ns"))
+        assert start <= step_start <= end - display - int(frame["step_to_submit_ns"]), step
+        if previous is not None:
+            assert previous + begin <= start, step
+        assert min(begin, finish, writer) >= 0 and finish <= done - readback, step
+        last = step == len(present) - 1
+        assert bool(begin) == (step % 120 == 0), step
+        assert bool(finish) == (last or (step+1) % 120 == 0), step
+        assert bool(writer) == (last or step in (0, first_draw) or (step+1) % 60 == 0), step
+        previous = done
+        waits.append(wait)
+        tails.append(done - readback)
+        starts.append(begin)
+        finishes.append(finish)
+        writes.append(writer)
+    return dict(
+        prefetch_wait_max_ms=max(waits) / 1e6,
+        prefetch_wait_above_4ms=sum(wait > 4_000_000 for wait in waits),
+        checkpoint_max_ms=max(tails) / 1e6,
+        gpu_begin_max_ms=max(starts) / 1e6, gpu_finish_max_ms=max(finishes) / 1e6,
+        writer_max_ms=max(writes) / 1e6, writer_total_ms=sum(writes) / 1e6,
+        last_checkpoint_ms=previous / 1e6,
+        gap_prefetch_wait_ms=waits[worst] / 1e6,
+        gap_previous_checkpoint_ms=tails[worst - 1] / 1e6,
+    )
 
 
 def verify_tables(gpu, present, frames=None):
@@ -86,8 +134,18 @@ def verify_tables(gpu, present, frames=None):
         start = int(present[worst]["start_ns"])
         before = start - int(present[worst - 1]["end_ns"])
         frame = int(present[worst]["end_ns"]) - start
+        # 每 120 步切换一批时间戳。前后两种记录都能复核批次边界，到本帧开始为止。
+        def before_start(i):
+            return int(present[i]["start_ns"]) - int(present[i-1]["end_ns"])
+
+        boundary = max(range(120, len(present), 120), key=before_start)
+        if TAIL.intersection(present[0]) or (frames and "prefetch_wait_ns" in frames[0]):
+            assert frames is not None
+            result.update(check_tail(present, frames, worst))
         result.update(
             present_frames=len(present),
+            batch_before_start_max_step=boundary,
+            batch_before_start_max_ms=before_start(boundary) / 1e6,
             present_gap_max_ms=gaps[worst - 1] / 1e6,
             present_gap_max_step=worst,
             gap_before_start_ms=before / 1e6,

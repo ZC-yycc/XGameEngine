@@ -1423,7 +1423,7 @@ P0/P1、182 个 Lua 绑定、两层挂载的脚本生成与分支销毁，以及
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S2、S4 中档采集与离线复核](acceptance/README.md#物理场与脚本城中档复测)已接入本机和 CI。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。机械盘离屏提交、[实窗长卡顿](acceptance/s5/README.md#机械盘实窗长帧)、全套中档自动验收与发布档仍开放。窗口编辑操作与根窗口呈现单列在 M3。 |
+| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S2、S4 中档采集与离线复核](acceptance/README.md#物理场与脚本城中档复测)已接入本机和 CI。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。机械盘离屏提交、首次进入分区的实窗长卡顿、全套中档自动验收与发布档仍开放。窗口编辑操作与根窗口呈现单列在 M3。 |
 | M6 | 跨机隔离回滚仍待第二台物理验收机，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论

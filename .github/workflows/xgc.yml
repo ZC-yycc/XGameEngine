@@ -136,6 +136,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/verify.py --summaries acceptance/s5/rounds-release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-host --test streaming journal::tests::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_first.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/window --mode window
@@ -143,6 +145,8 @@ jobs:
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/read-ahead/nvme --mode headless --paired
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/read-ahead/window --mode window
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/journal --mode window --paired
 
       - name: Layered translation sampling
         run: '../tools/test-ci.ps1 -p xgc-render --lib glb::animation::translation_tests::'

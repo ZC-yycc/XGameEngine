@@ -1,0 +1,15 @@
+{
+  "session": "session-first-window-369310a5e10d4b66b176c61205d348c9-5-base",
+  "run": "2gib-2080-1798318910429099600",
+  "exe_sha256": "6bb6a82dbfd31e19885430868be138de181d0ecbaab2d4fbd5a4be9088c7a1ad",
+  "fixture_sha256": "bc77fb4e92ca836b2365a6c2d7e88b573b39c38df170a74c7fa11ac6679762fa",
+  "copy": "robocopy /J",
+  "sha256": {
+    "frames": "194f24fb4b18721efb9a63a337db15994ce24e6e0d99467a1e76d6f82cff9ddd",
+    "gpu": "8fbcf070ab19c20df745c56f246304d93e6f5e6d5508dfe2fe2c6b43adea430a",
+    "present": "7e088f928449299042d184c715c94e6e1afeac891c7217e8585e73b211d8ff2f"
+  },
+  "profile": "S5 profile=2gib steps=3600 simulated_seconds=60.000 zones=128 viewport=1280x720 msaa=1 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan } fixture_disk_bytes=2148041728 fixture_rgba8_bytes=2147483648 setup_ms=0.636",
+  "surface": "XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo",
+  "final": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=60160.196 journal_ms=85.667 peak_process_ram_bytes=Some(867905536) max_resident_models=31 max_gpu_meshes=31"
+}

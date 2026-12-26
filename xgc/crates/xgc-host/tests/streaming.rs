@@ -11,8 +11,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,8 @@ use xgc_world::{GlobalTransform, WorldData};
 mod display;
 #[path = "streaming/fixture.rs"]
 mod fixture;
+#[path = "streaming/journal.rs"]
+mod journal;
 #[path = "streaming/timings.rs"]
 mod timings;
 
@@ -117,6 +119,7 @@ struct Sample {
     step: i32,
     zone: Option<usize>,
     phase: Phase,
+    prefetch_wait: Duration,
     render_to_submit: Duration,
     step_to_submit: Duration,
     submit_to_readback: Duration,
@@ -150,23 +153,14 @@ fn report_latency(label: &str, samples: impl Iterator<Item = Duration>) {
     );
 }
 
-const CHECKPOINT_STEPS: i32 = 60;
-
-fn open_samples(path: &Path) -> BufWriter<File> {
-    let mut out = BufWriter::with_capacity(16 * 1024, File::create_new(path).unwrap());
-    writeln!(out, "step\tzone\tphase\trender_to_submit_ns\tstep_to_submit_ns\tsubmit_to_readback_ns\tstep_to_readback_ns\tallocation_calls\tallocation_bytes\tdraws\tdraw_calls\tlogical_passes\tcached_models\tcamera_x\tprobe_rgba8").unwrap();
-    out.flush().unwrap();
-    out
-}
-
-fn write_sample(out: &mut BufWriter<File>, sample: &Sample) {
+fn write_sample(out: &mut Vec<u8>, sample: &Sample) {
     write!(out, "{}\t", sample.step).unwrap();
     if let Some(zone) = sample.zone {
         write!(out, "{zone}").unwrap();
     }
     writeln!(
         out,
-        "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{camera_x}\t{probe_rgba8:08x}",
+        "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{camera_x}\t{probe_rgba8:08x}\t{prefetch_wait}",
         sample.phase.label(),
         sample.render_to_submit.as_nanos(),
         sample.step_to_submit.as_nanos(),
@@ -178,6 +172,7 @@ fn write_sample(out: &mut BufWriter<File>, sample: &Sample) {
         sample.draw_calls,
         sample.logical_passes,
         sample.cached_models,
+        prefetch_wait = sample.prefetch_wait.as_nanos(),
         camera_x = sample.camera_x,
         probe_rgba8 = u32::from_be_bytes(sample.probe_rgba8),
     )
@@ -266,7 +261,6 @@ fn streaming() {
     };
     println!("S5 run_dir={}", run.display());
     let samples_path = run.join("frames.tsv");
-    let mut samples_file = open_samples(&samples_path);
     let disk_bytes = verify_assets(&assets_root, profile);
     let rgba8_bytes = profile.rgba8_bytes();
     if mode == "2gib" {
@@ -275,7 +269,8 @@ fn streaming() {
         assert_eq!(profile.steps, 3_600);
     }
     let (data, camera) = scene(profile);
-    let (mut capture, mut context) = timings::Capture::new(&run, profile.steps);
+    let (mut capture, mut context) = timings::Capture::new(profile.steps);
+    let mut journal = journal::Journal::open(&run, profile.steps as usize, capture.enabled());
     let adapter = context.adapter_info();
     assert!(
         matches!(
@@ -323,7 +318,7 @@ fn streaming() {
     let mut max_gpu_resident = 0usize;
     let mut visited_first_again = false;
     let mut clear = None;
-    let mut journal_time = Duration::ZERO;
+    let mut dispatch_time = Duration::ZERO;
     let traversal = Instant::now();
     for step in 0..profile.steps {
         let start = capture.start(&mut context, step);
@@ -406,6 +401,7 @@ fn streaming() {
             step,
             zone,
             phase,
+            prefetch_wait: renderer.visible_prefetch_wait(),
             render_to_submit: submitted - render_begin,
             step_to_submit: submitted - begin,
             submit_to_readback: completed - submitted,
@@ -419,19 +415,17 @@ fn streaming() {
             camera_x: pose.position[0],
             probe_rgba8: pixel,
         };
-        // 只在完整验证后记帧。保留进程退出前已刷的检查点，计时与分配窗口已结束。
-        let journal_begin = Instant::now();
-        write_sample(&mut samples_file, &sample);
+        assert!(sample.prefetch_wait <= sample.render_to_submit);
+        assert!(draws != 0 || sample.prefetch_wait.is_zero());
         let first_draw = phase == Phase::FirstUse && cached == 1;
-        let steps_done = step + 1;
-        if step == 0
-            || first_draw
-            || steps_done % CHECKPOINT_STEPS == 0
-            || steps_done == profile.steps
-        {
-            samples_file.flush().unwrap();
-        }
-        journal_time += journal_begin.elapsed();
+        let last = step + 1 == profile.steps;
+        samples.push(sample);
+        let gpu_finish = capture.checkpoint(&mut context, &samples, last, &mut journal.passes);
+        let journal_begin = Instant::now();
+        write_sample(&mut journal.frames, samples.last().unwrap());
+        journal.checkpoint(step as usize, first_draw, last).unwrap();
+        dispatch_time += journal_begin.elapsed();
+        capture.frame_tail(completed, gpu_finish);
         if step == 0 || first_draw {
             println!(
                 "S5 checkpoint step={step} phase={} cached_models={cached} draw_calls={}",
@@ -439,13 +433,21 @@ fn streaming() {
                 stats.draw_calls
             );
         }
-        samples.push(sample);
-        capture.checkpoint(&mut context, &samples, steps_done == profile.steps);
     }
+    // 尾批不可藏在计量窗口外。写错、遗漏或线程退出都在报告成功前失败。
+    let drain = Instant::now();
+    let writer = journal.finish().unwrap();
+    let drain_time = drain.elapsed();
     let traversal_wall = traversal.elapsed();
+    let journal_time = writer.iter().sum::<Duration>();
+    println!(
+        "S5 dispatch_ms={:.3} writer_drain_ms={:.3}",
+        dispatch_time.as_secs_f64() * 1000.0,
+        drain_time.as_secs_f64() * 1000.0
+    );
     assert_eq!(samples.len(), profile.steps as usize);
     let peak_ram = peak_working_set();
-    capture.report(&run, &samples);
+    capture.report(&run, &samples, &writer);
     drop(capture);
     // 2 GiB 预算的硬门禁：旧"全量常驻"实现峰值约 2.45 GB，超线 0.55 GB；有界缓存后须留余量。
     assert!(

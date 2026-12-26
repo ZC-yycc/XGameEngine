@@ -64,6 +64,11 @@ def check_round(folder, receipt, mode, reference):
         return list(csv.DictReader(io.StringIO(raw[name].decode()), delimiter="\t"))
 
     metrics.update(GPU(table("gpu"), table("present") if mode == "window" else None, rows))
+    if "writer_total_ms" in metrics:
+        reported = float(re.search(r"\bjournal_ms=([\d.]+)", final)[1])
+        wall = float(re.search(r"\btraversal_wall_ms=([\d.]+)", final)[1])
+        assert abs(metrics["writer_total_ms"] - reported) <= 0.00051
+        assert max(metrics["writer_total_ms"], metrics["last_checkpoint_ms"]) <= wall + 0.00051
     return metrics
 
 
@@ -102,6 +107,8 @@ def verify_series(root, mode, paired=False):
         values = []
         for folder, receipt in group:
             metrics = check_round(folder, receipt, mode, reference)
+            if paired and side == "head" and mode == "window":
+                assert "writer_total_ms" in metrics, "候选缺少窗口检查点记录"
             print(folder.name, json.dumps(metrics))
             values.append(metrics)
         samples[side] = values

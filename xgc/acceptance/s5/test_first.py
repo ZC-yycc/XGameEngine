@@ -43,6 +43,8 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(report["present_gap_max_ms"], 1000.000020)
         self.assertEqual(report["gap_before_start_ms"], 1000.000002)
         self.assertEqual(report["gap_start_to_end_ms"], 0.000018)
+        self.assertEqual(report["batch_before_start_max_step"], 120)
+        self.assertEqual(report["batch_before_start_max_ms"], 1000.000002)
 
     def test_missing_composition_replaced_by_another_tone_map(self):
         self.gpu[2]["pass"] = self.gpu[1]["pass"]
@@ -63,6 +65,35 @@ class CaptureTests(unittest.TestCase):
         self.gpu[0]["pass"], self.gpu[3]["pass"] = self.gpu[3]["pass"], self.gpu[0]["pass"]
         with self.assertRaises(AssertionError):
             GPU(self.gpu, self.present, [dict(draws=i % 2) for i in range(3600)])
+
+    def test_checkpoints_cannot_outlive_the_next_start(self):
+        # 本帧的回读、时间戳回收、投递都要在下一帧前完成。后台写盘可跨帧。
+        frames = [dict(draws=i % 2, step_to_submit_ns=4, step_to_readback_ns=18,
+                       render_to_submit_ns=3, prefetch_wait_ns=2*(i % 2)) for i in range(3600)]
+        for step, row in enumerate(self.present):
+            row.update(readback_end_ns=step*20+18, checkpoint_end_ns=step*20+19,
+                       gpu_finish_ns=int(step % 120 == 119), gpu_begin_ns=int(step % 120 == 0),
+                       writer_ns=900 if (step+1) % 60 == 0 or step in (0, 1) else 0)
+        report = GPU(self.gpu, self.present, frames)
+        self.assertEqual(report["writer_max_ms"], 0.0009)
+        self.assertEqual(report["checkpoint_max_ms"], 0.000001)
+        # 回读结束比呈现晚 1 ns 时，步进到回读的 16 ns 不可能全部花在呈现前。
+        with patch.dict(self.present[118], readback_end_ns=2379), \
+                patch.dict(frames[118], step_to_readback_ns=16):
+            with self.assertRaises(AssertionError):
+                GPU(self.gpu, self.present, frames)
+        for row, key, value in [
+            (self.present[119], "checkpoint_end_ns", 2401),
+            (self.present[119], "readback_end_ns", 2397),
+            (self.present[119], "gpu_finish_ns", 2),
+            (self.present[120], "gpu_begin_ns", 2),
+            (self.present[119], "writer_ns", 0),
+            (self.present[118], "writer_ns", 900),
+            (frames[119], "prefetch_wait_ns", 4),
+        ]:
+            with self.subTest(field=key), patch.dict(row, {key: value}):
+                with self.assertRaises(AssertionError):
+                    GPU(self.gpu, self.present, frames)
 
     def test_submit_must_fit_in_its_own_present_interval(self):
         # 将一个长提交错配到短帧时，两张表分别看，帧号和耗时仍合法。
@@ -140,6 +171,25 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(metrics["present_gap_max_ms"], 1142.2921)
         self.assertEqual(metrics["gap_before_start_ms"], 1141.6959)
         self.assertEqual(metrics["gap_start_to_end_ms"], 0.5962)
+
+    def test_window_journal_is_bound_to_its_writer_and_traversal(self):
+        root = EVIDENCE / "journal"
+        prior = load(next((EVIDENCE / "read-ahead/window").glob("session-*")))
+        for _, record in load_series(root / "base", "window"):
+            self.assertEqual(record["exe_sha256"], prior["exe_sha256"])
+        folder, record = load_series(root / "head", "window")[0]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        metrics = check_round(folder, record, "window", reference)
+        # 这轮实际有一次写盘跨越了多个刷新周期。峰值写盘耗时不能计作主线程停顿。
+        self.assertGreater(metrics["writer_max_ms"], metrics["checkpoint_max_ms"])
+        self.assertGreater(metrics["gap_prefetch_wait_ms"], 300)
+        self.assertLessEqual(metrics["gap_prefetch_wait_ms"], metrics["gap_start_to_end_ms"])
+        for key in ("journal_ms", "traversal_wall_ms"):
+            final = record["final"]
+            field = next(field for field in final.split() if field.startswith(key + "="))
+            with self.subTest(field=key), patch.dict(record, final=final.replace(field, key + "=0.001")):
+                with self.assertRaises(AssertionError):
+                    check_round(folder, record, "window", reference)
 
     def test_disk_bound_runs_still_fail_the_same_budget(self):
         # 两块盘必须使用同一对程序。机械盘十轮都应报告 CPU 超时，
