@@ -4,6 +4,7 @@
 > [CUTOVER.md](CUTOVER.md) 文末「2026-12-25 全量复测校准」），「进度评估」仍为第 211 轮主观估计、未重评。
 > 2026-12-26 的[预制体割接复验](acceptance/m3-apply/README.md)覆盖变体结构和嵌套实例。
 > 同日的[S1 静态城复验](acceptance/s1/README.md)覆盖 50k 与 200k 的 CPU、离屏 GPU、60 Hz 真实窗口呈现、进程专用显存采样和读盘到首帧。[两档原生项目和发布包](acceptance/s1/README.md#读盘与建列重叠)均通过 300 ms 首帧门槛。此前的[独立读盘异常](acceptance/s1/README.md#采集异常与独立读盘对照)仍需关注。
+> 下表调度是 12 月 25 日快照。12 月 27 日已[统一刚体物理步](bench/README.md#五千动态盒物理步)，[当前计划](docs/reference.md)以 `xgc plan` 为准。
 > 当前割接门槛、最新实测和未满足项统一见 [CUTOVER.md](CUTOVER.md)。XGameEngine → XGC 的完整割接尚未达成。
 
 ## 指标（2026-12-25 实测校准）

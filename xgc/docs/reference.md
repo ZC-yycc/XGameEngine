@@ -1,6 +1,6 @@
 # XGC 参考手册
 
-> **定位与读者**：写给要接 XGC 的工具作者、集成方与维护者。这里集中放**可核对的事实**：CLI 子命令与退出码、MCP/JSON-RPC 工具面与关键字段、磁盘格式版本与只读边界、`guid://`/项目相对路径、实体 ID 跨进程语义、脚本 API 清单与指针、验收门禁和已知限制。使用步骤与“为什么”优先看 [user-guide.md](user-guide.md)；从旧引擎迁入看 [migration-guide.md](migration-guide.md)。**文档基准：2026-12-17 晚；2026-12-25 已按 HEAD `f54db28` 复测校准关键计数**（测试 235 目标 / 1,238 通过 / 37 忽略，`plan` 15 系统 / 11 批 + 宿主，schema 31 类型 / 81,617 字节（去换行），MCP 25 工具，CLI 注册 35 子命令；见 [CUTOVER.md](../CUTOVER.md)「2026-12-25 全量复测校准」）。未重跑的分支明确标注“源码/usage”或“以 CUTOVER 为准”。割接最终状态以 [CUTOVER.md](../CUTOVER.md) 与 lead 收口为准。
+> **定位与读者**：写给要接 XGC 的工具作者、集成方与维护者。这里集中放**可核对的事实**：CLI 子命令与退出码、MCP/JSON-RPC 工具面与关键字段、磁盘格式版本与只读边界、`guid://`/项目相对路径、实体 ID 跨进程语义、脚本 API 清单与指针、验收门禁和已知限制。使用步骤与“为什么”优先看 [user-guide.md](user-guide.md)；从旧引擎迁入看 [migration-guide.md](migration-guide.md)。**文档基准：2026-12-17 晚；2026-12-25 已按 HEAD `f54db28` 复测校准关键计数**（测试 235 目标 / 1,238 通过 / 37 忽略，schema 31 类型 / 81,617 字节（去换行），MCP 25 工具，CLI 注册 35 子命令；见 [CUTOVER.md](../CUTOVER.md)「2026-12-25 全量复测校准」）。未重跑的分支明确标注“源码/usage”或“以 CUTOVER 为准”。割接最终状态以 [CUTOVER.md](../CUTOVER.md) 与 lead 收口为准。
 
 ## 1. 契约稳定性分层（先看这一节）
 
@@ -24,7 +24,7 @@
 |---|---|---|
 | `xgc --help`、无参数、未知子命令 | 2 | 顶层 usage 只列 21 个旧命令（过时）；实际注册 35 个（`crates/xgc-cli/src/main.rs`）。help 退出 2 是既定行为。 |
 | `xgc schema` | 0 | 输出 31 个内建类型；**81,618 字节（含末尾换行）**。`CUTOVER.md` 的 81,617 应为不含末尾换行的计数口径；类型数一致。`--out <文件>` 存在于早期 usage，以当前源码为准。 |
-| `xgc plan` | 0 | 默认调度 **15 个系统 / 11 个批 + 宿主阶段**；同一轮 `debug` 与旧 `release` 二进制结果一致。`CUTOVER.md` 的“16 系统 / 12 批”与 `xgc/README.md` 的“15 个系统”分别对应旧快照/计数；以本命令与 `xgc-sim` 源码为准。 |
+| `xgc plan` | 0 | 13 个系统按注册顺序分为 9 批，另有 1 个宿主阶段。2026-12-27 在 Windows 两次输出逐字节一致（SHA-256 `40c4b7c173c3fbb0bfc9d4387a086caac3c96578ccba8648b8011d5295eb8664`）。`ui_focus` 之后执行脚本，再由 `animation_state` 读取参数。`engine.describe` 的 `capabilities.sim` 复用同一份系统名。|
 | `xgc check tmp/xgc-m6-docs/xgame` | 0 | `check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0`，随后 `check: OK`。 |
 | `xgc migrate projects/XGame <新目录> --dry-run`（无 `--plugin-map`） | 2 | 旧项目体检未通过：`problems=2`，`MIGRATE.PLUGIN_MAPPING_MISSING` 点名 `Scenes/components.ron:2` 的 `Spinner` 与 `:3` 的 `Bobber`；**不创建目标目录**。 |
 | `xgc migrate projects/XGame <新目录> --dry-run --plugin-map <map>` | 0 | 干跑不写盘；输出 `scenes=4 entities=35 copied=39 prefabs=1 prefab_entities=3 components=230 asset_references=26 entity_references=16 unmatched=0`；Lua 审计（M4 前旧切片）`legacy=182 registered=180 missing=2 standard_only=2 extra=0`、`standard_only=[error,warn]`、`extra=[]`；M4 接通 `warn`/`error` 旧签名后的最新审计为 `182/182/0/0/0`，以重建后的迁移回执与 `tmp/xgc-m4-audit/final.md` 为准。 |
@@ -329,7 +329,7 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 ```
 
 - **schema 字节口径**：`xgc schema` 的 stdout 末尾有一个换行；`81,618` 是含换行的 `len`，`81,617` 是去掉末尾换行的内容长度。两者类型数都为 31；比较时先统一口径。
-- **`plan` 计数口径**：`plan` 输出 `systems` 15 项、`stages` 12 项（11 个 `batch` + 1 个 `host`）；CUTOVER 旧记录的 16 系统/12 批对应更早的系统划分（`CharacterSystem`/`CharacterStepSystem` 并入 rapier 角色阶段前的快照）。以实时 `xgc plan` 为准。
+- **`plan` 计数口径**以 `systems` 为系统清单，`stages` 中的 `batch` 给出连续系统下标，`host` 单独计数。2026-12-27 移除重复的重力和地面夹持后，旧下标发生变化。接入工具应按名称定位系统，详见[物理固定步](../bench/README.md#五千动态盒物理步)。
 - **相对链接核对**：本轮用临时 Python 脚本检查 `xgc/docs/*.md` 中所有非 `http(s)`、非锚点链接的目标存在（去掉 `#fragment` 后解析相对路径）；脚本放在 `tmp/xgc-m6-docs/`，**不入库**。结果见交付汇报与 `tmp/xgc-m6-docs/link-check.log`（若已生成；以最终汇报为准）。
 
 ---
@@ -340,7 +340,7 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 
 | 位置 | 旧 / 不一致写法 | 本轮实测 / 现状 |
 |---|---|---|
-| `xgc/README.md` “当前阶段” | 626 passed / 1 ignored、30 类型 / 38,848 字节、15 系统 | 测试数已远高于 626 且各轮不同；schema 31 类型 / 81,618 字节；`plan` 15 系统/11 批。README 的 15 系统与当前一致，但其余数字是历史切片。**README 未写“默认资产”决策**（见 user-guide §10 的说明）。 |
+| `xgc/README.md` “当前阶段” | 626 passed / 1 ignored、30 类型 / 38,848 字节 | 测试数已远高于 626 且各轮不同；schema 31 类型 / 81,618 字节。**README 未写“默认资产”决策**（见 user-guide §10 的说明）。 |
 | `xgc/CUTOVER.md` 标题/结论/末尾 | “未完成”“完整割接尚未达成”；旧 :508 “独立真实项目、完整迁移和冻结、发布及回滚演练仍待验收” | 顶部“未完成”结论**保留**（开放项以 CUTOVER 文末最新复验为准）；末尾已补“2026-12-18 M1–M6 复验纪要”，LanternHarbor 真实项目与冻结/发布/回滚演练已收口；旧“待验收”句由新纪要取代。 |
 | `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 历史系统数、工具清单与待验收项 | 复核当前命令用 `plan`、`tools/list` 和 `schema`。预制体写回边界见 §3.4。 |
 | `xgc/CUTOVER.md` 测试/反兼容记录 | 948 / 1,090 / 1,132 / 1,148 / 1,155 / 1,182 / 1,202 等通过数；反兼容 471 命中 | 各轮记录都保留；最新实跑以 CUTOVER 文末复验为准。反兼容 471 在基线内（本轮收尾复跑确认）。 |

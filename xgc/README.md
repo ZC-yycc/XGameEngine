@@ -28,7 +28,7 @@
 `xgc-sim`（Scenario / Trace / 固定步 `Schedule` / `SystemAccess` 冲突判定 /
 `Schedule::plan`（连续批次 + 宿主阶段）/ `RapierPhysicsSystem`（刚体位姿回写、普通刚体和坡面的接触边沿、
 角色水平 collide-and-slide 与竖直重力 / 地面探测 / 贴地吸附 / 台阶）/
-UI 布局与交互 / 动画 / 音频 / `HierarchySystem`（默认调度共 15 个系统） /
+UI 布局与交互 / 动画 / 音频 / `HierarchySystem`（[当前调度](docs/reference.md)） /
 `AnimationClip` 平移 / 旋转 slerp / 缩放关键帧采样（边界钳制 / 循环取模）/ RON 剪辑加载 /
 `AnimationPlaybackSystem` 把采样结果叠加 `Animator.base_*` 写回 `Transform` /
 `SkeletonPoseSystem` 合成关节世界矩阵到 `animation.pose` / GLB `JOINTS_0` + `WEIGHTS_0`
@@ -193,9 +193,9 @@ apply / revert 各只推进一个 revision，回滚后状态哈希回到原值�
 销毁回滚恢复**原 EntityId 与全部组件**；组件增删同样保留 EntityId，回滚后
 archetype 与 state hash 回到原样。`WorldData` 可把整个世界落盘再恢复，
 `state_hash` / 实体 ID / revision 一致；`Journal` 可从初始快照重放并校验 revision。
-`xgc run 60` 在固定步开始时结算命令，再运行系统并输出快照或 trace。`PhysicsSystem` 加重力，
-`CharacterJumpSystem` 消费起跳请求，`VelocitySystem` 积分 `position += linear * dt`，
-`GroundCollisionSystem` 做地面夹持。`RapierPhysicsSystem` 用 rapier3d 0.22 解算并回写动态刚体，发布
+`xgc run 60` 在固定步开始时结算命令，再运行系统并输出快照或 trace。
+`CharacterJumpSystem` 消费起跳请求，`VelocitySystem` 推进普通实体和运动学体。
+`RapierPhysicsSystem` 用 rapier3d 0.22 解算并回写动态刚体，发布
 普通刚体和坡面的接触边沿。带 `CharacterController` 的实体由其角色阶段推进三轴位移。
 UI 在宿主阶段前更新布局、命中和焦点，`Simulation::set_ui_input` 提供输入。动画在宿主阶段后推进时钟
 并应用姿态，`AudioMixerSystem` 按监听者距离与 `audio.mixer` 总线写 `audio.gain`，

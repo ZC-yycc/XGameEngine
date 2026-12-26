@@ -37,7 +37,7 @@
 
 - 本目录是 **M6 文档交付**：用户指南、参考、迁移指南、索引。它**不**替代 CUTOVER 的验收证据；性能分档、冻结/发布/回滚、独立真实项目等状态已由 2026-12-18 复验纪要收口，仍以 [CUTOVER.md](../CUTOVER.md) 为准。
 - **收口后核对到的数字/差异**：
-  - `xgc plan`：2026-12-25 复测 **15 个系统 / 11 批 + 宿主**（`system` 15、`stages` 12 = 11 `batch` + 1 `host`，两次输出逐字节相同）；CUTOVER 旧段写 16 系统/12 批，README 写 15 系统。
+  - [默认调度](reference.md)由 `xgc plan` 输出，系统列表与 Agent 能力清单同源。
   - `xgc schema`：2026-12-25 复测 **31 个内建类型 / 81,618 字节**（含结尾换行；去换行 81,617 字节）；README 写 30 类型/38,848 字节、STATUS 旧快照写 30 类均为历史切片；口径已在 [reference.md](reference.md) §4.1 说明。
   - MCP 与 JSON-RPC：2026-12-25 `tools/list` 实测 **25 个工具**（含 `edit_plan_prefab_apply`）；CLI 源码注册 **35 个子命令**（顶层 usage 仍只列 21 个）。语义见 [reference.md](reference.md) §3。
   - 测试数：2026-12-25 全量实测 **235 个测试目标 / 1,238 通过 / 0 失败 / 37 默认忽略**（`--workspace --all-targets -- --test-threads=1`，exit 0）；与 CUTOVER 2026-12-22 收据一致。STATUS/README 的 626 通过 / 1 忽略为第 211 轮历史切片；文档不写死“当前测试数”，以最新实跑为准。

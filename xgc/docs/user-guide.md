@@ -63,7 +63,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ```
 
 - `xgc schema` 打印当前场景 schema（31 个内建类型，2026-12-25 复测输出 81,618 字节，含末尾换行；去换行 81,617 字节）；是 `--export-schema` 在旧端做过的事在 XGC 的唯一入口。它不接受旧端 `xgame-editor --export-schema` 那种参数。
-- `xgc plan` 打印默认调度：2026-12-25 复测 **15 个系统 / 11 个批 + 宿主阶段**（两次输出逐字节相同）；`CUTOVER.md` 里还留着“16 系统 / 12 批”的旧记录，`README.md` 的 15 个系统与现状一致但其他数字滞后，见 [reference.md](reference.md) §8。
+- 用 `xgc plan` 查看[默认调度](reference.md)的系统、访问声明和执行顺序。刚体按会话重力和自身 `gravity_scale` 推进。要让箱子落在平台上，场景里需要有带碰撞体的平台。
 - `--help` 不是已注册子命令：会打印“未知命令”与 usage 并以退出码 2 结束；该 usage 只列 21 个子命令，落后于源码（实际注册 35 个）；**不要用顶层 usage 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。无参调用同样打印 usage 并以退出码 2 结束。
 
 ---
@@ -103,7 +103,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ```
 
 - 参数只有“项目目录 / `project.xgc` / 世界 `.json`”与可重复的 `--trust-native-plugin`；**旧端的 `--check`、`--export-schema`、`--export-script-api`、`--migrate-assets` 等参数已不在 XGC 编辑器上**，对应能力分别归 `xgc check`、`xgc schema`、`xgc migrate`。
-- 编辑器与独立播放器跑同一段 `World::update`（`xgc-runtime`/`xgc-world` 的默认调度）——因此 Play 里看到的行为与独立游戏一致，不要期待在编辑器里另有一条“编辑器物理”。
+- 编辑器 Play 与独立播放器使用同一份[运行时调度](reference.md)，物理、角色和脚本按相同顺序执行。
 - Inspector 由反射 schema 生成：字段边界、默认值、单位、步长、分组、只读标记来自组件声明，与 MCP 的 `engine.describe`、查询和命令计划同源。只读字段（例如动画转场运行态）只能看，不能通过面板写入。
 - 编辑写盘走“项目锁 + 原文件备份 + 逐文件替换”的事务；中断后重新进入会先恢复未完成事务。跨文件写入失败（例如场景文件被占用）会回滚已写文件（[CUTOVER.md](../CUTOVER.md)“事务回滚”）。**取消登记的场景即使文件仍在，也会被作者入口拒绝**——删场景要走编辑器/Agent 的登记流程，不能只在磁盘上删文件。
 - 原生插件：编辑入口**不装载 DLL**（只读插件文件，用来展示组件与执行打包/体检）；只有进入播放/预览/独立播放器/Agent 预览时才校验显式授权。授权参数是 `--trust-native-plugin <DLL SHA-256>:<元数据 SHA-256>`，两段都是小写十六进制，缺一不可；没有授权时预览原生行为会失败，而不是静默跳过组件。
@@ -284,7 +284,7 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 **为什么没有默认资产/默认项目（以及这条口径的出处说明）？** 本仓库的现状是：`xgc/` workspace 不携带游戏资产目录或默认示例场景；资产身份是项目内 `.meta` + `guid://`，引用解析只认项目清单的 `content` 目录与 `search_paths`，缺失就报错，没有“回退到内置资产”的分支。因此 `xgc check` 能明确把缺资产列为问题，迁移/打包也必须把资产随项目带齐，不会出现“本机恰好有默认资产所以能跑、换机就缺图”的假通过。需要说明：**当前 `xgc/README.md`、`CUTOVER.md` 与 `Docs/决策记录.md` 中没有找到“去掉默认资产”的成文决策记录**（`git log -S'默认资产'` 只命中过 S5 流式样本路径中的“默认资产路径”），上面的说法是按当前可验证行为解释的边界，不是对历史动机的补写；若 lead 有原始决策出处，应在 CUTOVER/README 里补一句指针。旧端内置图元（如 `builtin://cube`）是代码生成的几何图元，不等同于项目资产。
 
-**为什么编辑器和播放器跑同一段 `World::update`？** 编辑器 Play、独立播放器和无头运行共用 `xgc-world`/默认调度；差别只在宿主是否收集输入、是否渲染以及是否显示 UI。这样 Play 里验证过的行为不会在独立包中漂移，也避免“编辑器能过、播放器炸”的两套逻辑（[CUTOVER.md](../CUTOVER.md) 的“默认调度”与“独立调度”记录）。代价是编辑器不能靠改宿主代码“修”某个只在 Play 出现的问题；要改就改共享的 World/系统层。
+**为什么编辑器和播放器能复用物理回归？** [编辑器 Play](../crates/xgc-editor/src/play.rs) 和[独立播放器](../crates/xgc-player/src/lib.rs) 都由 [`ScriptedRunner`](../crates/xgc-host/src/lib.rs) 调用 `Simulation::advance_with`。固定步内的运动由 `xgc-sim` 统一处理。检查两端差异时，还要核对宿主传入的场景、输入与帧数。
 
 **为什么磁盘存 `guid://`、内存存项目相对路径？** GUID 是资产身份（重命名/移动文件不变），项目相对路径是热路径与渲染/脚本读取的形态；转换只在项目边界（`load_scene` / `write_scene` / `load_prefab` / `write_prefab`）发生，避免把 GUID 带进运行时与 243 个消费点。`.meta` 由显式资产操作/迁移生成，**`--check` 不生成 `.meta`**（检查必须只读）。迁移只替换字面量、不吃注释；保存会吃掉注释是已知取舍，需要保注释时走 `--migrate-assets`（旧端入口，见 CUTOVER/决策记录）。在本轮 XGC 命令面里对应的是 `xgc migrate` 读旧 RON 并写新项目，而不是在运行时替换字面量。
 

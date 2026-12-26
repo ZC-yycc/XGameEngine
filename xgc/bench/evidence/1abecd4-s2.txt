@@ -1,0 +1,149 @@
+1 base
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.895 first_step_ms=106.609 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.697 p95_ms=4.861 p99_ms=4.901 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.64s
+
+1 base
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.314 p95_ms=0.318 p99_ms=0.322 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.41s
+
+1 head
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=10.491 first_step_ms=106.799 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=0.589 p95_ms=0.679 p99_ms=0.682 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.46s
+
+1 head
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.221 p95_ms=0.223 p99_ms=0.224 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.39s
+
+2 head
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.754 first_step_ms=106.658 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=0.574 p95_ms=0.654 p99_ms=0.700 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.46s
+
+2 head
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.217 p95_ms=0.221 p99_ms=0.223 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s
+
+2 base
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.631 first_step_ms=103.865 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.651 p95_ms=4.811 p99_ms=5.138 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.63s
+
+2 base
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.222 p95_ms=0.226 p99_ms=0.226 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s
+
+3 base
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.680 first_step_ms=104.570 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.606 p95_ms=4.771 p99_ms=4.892 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.63s
+
+3 base
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.218 p95_ms=0.221 p99_ms=0.221 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s
+
+3 head
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.828 first_step_ms=105.994 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=0.558 p95_ms=0.730 p99_ms=0.834 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.44s
+
+3 head
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.221 p95_ms=0.226 p99_ms=0.264 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.41s
+
+4 head
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.836 first_step_ms=105.244 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=0.570 p95_ms=0.609 p99_ms=0.637 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.45s
+
+4 head
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.221 p95_ms=0.223 p99_ms=0.231 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s
+
+4 base
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.970 first_step_ms=104.358 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.676 p95_ms=4.885 p99_ms=4.911 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.64s
+
+4 base
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.221 p95_ms=0.223 p99_ms=0.223 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s
+
+5 base
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=17.110 first_step_ms=104.767 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=4.656 p95_ms=5.268 p99_ms=5.309 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.64s
+
+5 base
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.221 p95_ms=0.223 p99_ms=0.223 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.39s
+
+5 head
+running 1 test
+S2 mid: entities=25000 dynamic=5000 static=20000 dt=0.016666668 setup_ms=9.746 first_step_ms=116.015 warmup=18 initial_hash=7918e27c891574d5 warmup_hash=d7fe20bac91574d5 end_hash=d7fe20bac91574d5 first_box_y=0.496847
+S2 mid default step: samples=24 p50_ms=0.569 p95_ms=0.640 p99_ms=0.696 allocations=0 bytes=0
+test physics_yard_mid ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.47s
+
+5 head
+running 1 test
+S2 mid Rapier prepare+run isolated: samples=24 p50_ms=0.218 p95_ms=0.221 p99_ms=0.222 allocations=0 bytes=0
+test physics_yard_mid_systems ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.40s

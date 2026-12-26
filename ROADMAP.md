@@ -33,6 +33,7 @@
 - [x] [M5 一万条字段命令规划、应用与配对回归检查](xgc/bench/README.md#一万条字段命令)。
 - [x] [M5 万实体二进制快照、逐字节与恢复校验](xgc/bench/README.md#万实体二进制快照)。
 - [x] [M5 万实体 Lua 批脚本分发、挂载与写入一致性](xgc/bench/README.md#万实体脚本分发)。
+- [x] [M5 五千动态盒物理步、统一刚体求解与 S2 复测](xgc/bench/README.md#五千动态盒物理步)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 
 ### 2026-12-21 XGC 割接复验
