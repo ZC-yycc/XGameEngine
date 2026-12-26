@@ -87,7 +87,6 @@ impl Renderer {
                     scene: scene_view_proj,
                     shadow: view_proj,
                 },
-                selected,
                 lighting,
             )?;
             let resolved = self.taa_resolve(context, &scene, view_proj, eye, &mut stats);

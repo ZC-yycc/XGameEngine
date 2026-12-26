@@ -92,12 +92,9 @@ pub struct Renderer {
     model_prefetch: ModelPrefetch,
     /// 最近一次"扫描后已无候选"的输入指纹；命中则跳过全量世界扫描。
     prefetch_scan: Option<PrefetchScan>,
-    /// 没有运行态组件的大静态场景复用已合成的 DrawList。S1 的 50k 实例共享同一
-    /// 模型，逐帧重建 50k 个字符串 / 变换只会挤占提交预算；世界 revision、机位和
-    /// 选择项任一变化都会使条目失效。
-    static_draw_cache: Option<(StaticDrawKey, Arc<DrawList>)>,
-    /// 方向光阴影拟合复用静态场景的包围盒，避免每个级联前重新遍历 50k 项。
-    static_bounds_cache: Option<(u64, Option<crate::shot::Bounds>)>,
+    static_draw_cache: Option<StaticDrawCache>,
+    /// 每次重建都换代，主场景与阴影即使隔帧才启用，也能识别旧实例缓冲。
+    static_generation: u64,
     animated_poses: super::animated_pose::PoseCache,
     skin_palette_scratch: Vec<Vec<u8>>,
     skinned: Option<(wgpu::TextureFormat, u32, SkinnedPipeline)>,
@@ -147,12 +144,11 @@ pub struct Renderer {
     env_map: Option<crate::env_map::EnvMapStage>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct StaticDrawKey {
-    revision: u64,
-    eye: [u32; 3],
-    lod_bias: u32,
+struct StaticDrawCache {
+    versions: Vec<u64>,
     selected: Option<xgc_base::EntityId>,
+    list: Arc<DrawList>,
+    bounds: Option<crate::shot::Bounds>,
 }
 
 fn static_draw_world(world: &World) -> bool {
@@ -163,8 +159,7 @@ fn static_draw_world(world: &World) -> bool {
         && world.count::<SkeletonPose>() == 0
         && world.count::<Morph>() == 0
         && world.count::<Parent>() == 0
-        // LOD 由距离和可变的 level 表直接决定，编辑器与验收夹具可能会原地改写它。
-        // 只靠 revision 不能观察这种直接组件写入，因此让它走完整准备路径。
+        // 只有 LOD 需要按机位和距离偏置重选模型。
         && world.count::<LodGroup>() == 0
 }
 
@@ -191,7 +186,7 @@ impl Renderer {
             model_prefetch: ModelPrefetch::new(),
             prefetch_scan: None,
             static_draw_cache: None,
-            static_bounds_cache: None,
+            static_generation: 0,
             animated_poses: super::animated_pose::PoseCache::default(),
             skin_palette_scratch: Vec::new(),
             skinned: None,
@@ -306,6 +301,13 @@ impl Renderer {
     fn sync_gpu_evictions(&mut self) {
         for model in self.meshes.drain_evicted() {
             // 同一帧里刚淘汰又被预取插回的模型不能再删一次。
+            if self
+                .static_draw_cache
+                .as_ref()
+                .is_some_and(|cache| cache.list.items[0].model.as_ref() == model)
+            {
+                self.static_draw_cache = None;
+            }
             if !self.meshes.contains(&model) {
                 self.gpu_meshes.remove_model(&model);
                 self.skin_meshes.remove(&model);
@@ -365,7 +367,13 @@ impl Renderer {
     /// 指纹未变时直接返回：50k 静态单模型场景首帧扫一次后稳态零扫描；流式场景
     /// 相机每帧移动，指纹变化照常扫描（S5 仅 128 个实体）。
     fn fill_prefetch(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
-        if self.prefetch_scan == Some(self.prefetch_key(world, eye)) {
+        // 无 LOD，所有候选都指向同一已驻留模型，移动相机也不会产生预取项。
+        if self
+            .static_draw_cache
+            .as_ref()
+            .is_some_and(|cache| cache.list.len() == world.count::<MeshRenderer>())
+            || self.prefetch_scan == Some(self.prefetch_key(world, eye))
+        {
             return;
         }
         while self.model_prefetch.inflight_len() < PREFETCH_DEPTH {
@@ -423,22 +431,20 @@ impl Renderer {
         eye: [f32; 3],
         selected: Option<xgc_base::EntityId>,
     ) -> Result<Arc<DrawList>, GpuError> {
-        let static_key = StaticDrawKey {
-            revision: world.revision(),
-            eye: eye.map(f32::to_bits),
-            lod_bias: self.lod_bias.to_bits(),
-            selected,
-        };
         let cacheable = static_draw_world(world);
-        if cacheable {
-            if let Some((key, list)) = self.static_draw_cache.as_ref() {
-                if *key == static_key {
-                    return Ok(Arc::clone(list));
-                }
+        if let Some(cache) = &self.static_draw_cache {
+            if cacheable
+                && cache.selected == selected
+                && world
+                    .archetype_versions::<MeshRenderer>()
+                    .eq(cache.versions.iter().copied())
+            {
+                return Ok(Arc::clone(&cache.list));
             }
-        } else {
-            self.static_draw_cache = None;
-            self.static_bounds_cache = None;
+        }
+        // 加载失败也不能让帧末预取沿用前一个世界的驻留判断。
+        if self.static_draw_cache.take().is_some() {
+            self.prefetch_scan = None;
         }
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
         // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
@@ -463,16 +469,29 @@ impl Renderer {
             None
         };
         self.visibility.rebuild(&list, mesh);
-        // 无 LOD、完整覆盖且唯一的模型已驻留，任意预取半径内都没有待加载项。
-        if mesh.is_some() && list.len() == world.count::<MeshRenderer>() {
-            self.prefetch_scan = Some(self.prefetch_key(world, eye));
-        }
         let list = Arc::new(list);
-        self.static_draw_cache = None;
-        if cacheable && list.single_model() {
-            self.static_draw_cache = Some((static_key, Arc::clone(&list)));
+        if cacheable
+            && list.single_model()
+            && list
+                .items
+                .first()
+                .is_some_and(|item| self.meshes.contains(&item.model))
+        {
+            self.static_generation = self.static_generation.wrapping_add(1);
+            self.static_draw_cache = Some(StaticDrawCache {
+                versions: world.archetype_versions::<MeshRenderer>().collect(),
+                selected,
+                list: Arc::clone(&list),
+                bounds: None,
+            });
         }
         Ok(list)
+    }
+
+    fn static_instance_key(&self) -> Option<u64> {
+        self.static_draw_cache
+            .as_ref()
+            .map(|_| self.static_generation)
     }
 
     fn draw_particles(
@@ -524,7 +543,6 @@ impl Renderer {
         Ok(drawn)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_list(
         &mut self,
         context: &GpuContext,
@@ -532,7 +550,6 @@ impl Renderer {
         world: &World,
         list: &DrawList,
         cameras: CameraMatrices,
-        selected: Option<xgc_base::EntityId>,
         mut lighting: FrameLighting,
     ) -> Result<RenderStats, GpuError> {
         let CameraMatrices {
@@ -557,6 +574,7 @@ impl Renderer {
             lighting.eye,
             self.shadow_settings.cascade_blend,
         )?;
+        let static_instance_key = self.static_instance_key();
         let textures = self.textures.as_ref().unwrap();
         let shadow_matrix = prepared.cascades;
         let point_shadow = prepared.point;
@@ -626,13 +644,6 @@ impl Renderer {
             Some(super::draw::DrawList::from_sorted_items(cpu_items))
         };
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
-        let static_instance_key = (static_draw_world(world) && !has_pose && list.single_model())
-            .then(|| {
-                world.revision().wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                // `None` 与第一个实体的 raw id 可能同为 0，必须保留 Some/None 的区别，
-                // 否则选择高亮会错误复用未选中的实例颜色缓冲。
-                ^ selected.map_or(0, |id| xgc_base::EntityId::raw(id).wrapping_add(1))
-            });
         let mut request = InstancedRequest {
             view: scene_view,
             sample_count,
@@ -861,3 +872,6 @@ mod tests {
         assert!(!static_draw_world(&world));
     }
 }
+
+#[cfg(test)]
+mod static_tests;

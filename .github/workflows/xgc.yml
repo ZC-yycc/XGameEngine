@@ -123,7 +123,10 @@ jobs:
 
       # 只用 CPU 验证包围盒裁剪与深度顺序。逐像素和时间戳仍在带 GPU 的验收机跑。
       - name: Static instance visibility
-        run: '../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::'
+        run: |
+          ../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib renderer::static_tests::
 
       - name: Texture eviction and recorded streaming frames
         run: |

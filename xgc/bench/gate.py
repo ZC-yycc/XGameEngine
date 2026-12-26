@@ -21,16 +21,26 @@ WORKLOADS = {
     "script_dispatch_10k": ("xgc-script", "script_dispatch_10k",
                             r"entities=10000 mounts=10000 frames=16 writes=160000"),
 }
+# 托管机没有可计量的真实显卡。显卡机显式选这组，同样独立构建和交替执行。
+GPU_WORKLOADS = {
+    "render_submit_100k": ("xgc-render", "render_submit_100k",
+                            r"submitted=100000 culled=0 draws=2 pixels=([0-9a-f]{16}),(?!\1)[0-9a-f]{16} "
+                            r"gpu=\w+/(?:DiscreteGpu|IntegratedGpu)/.+"),
+}
 BUDGETS_NS = {
+    "render_submit_100k": 1_500_000,
     "hash_100k": 1_000_000,
     "command_10k": 5_000_000,
     "snapshot_10k": 20_000_000,
     "script_dispatch_10k": 500_000,
     "physics_5k": 4_000_000,
 }
+
+
 # M5 新增的探针在基线中可能还不存在，复测与签入验证共用这份清单。
-PROBES = sorted({Path("crates", package, "tests", target + ".rs")
-                 for package, target, _ in WORKLOADS.values() if target != "m0_bench"})
+def probes(workloads):
+    return sorted({Path("crates", package, "tests", target + ".rs")
+                   for package, target, _ in workloads.values() if target != "m0_bench"})
 
 
 def duration_ns(value):
@@ -42,7 +52,7 @@ def duration_ns(value):
 
 
 def parse(name, text):
-    _, target, workload = WORKLOADS[name]
+    _, target, workload = (WORKLOADS | GPU_WORKLOADS)[name]
     marker = f"M0 {name} " if target == "m0_bench" else f"M5 {name} "
     if text.count(marker) != 1 or "test result: ok. 1 passed; 0 failed; 0 ignored;" not in text:
         raise ValueError(f"{name} 没有唯一的成功结果")
@@ -72,15 +82,15 @@ def parse(name, text):
     return {"workload": match[1], "median_ns": samples[4], "samples_ns": samples}
 
 
-def build(root):
-    for probe in PROBES:
+def build(root, workloads):
+    for probe in probes(workloads):
         source = root / probe
         if not source.is_file() or source.read_text(encoding="utf8") != (HERE / probe).read_text(encoding="utf8"):
             raise ValueError(f"请在独立的基线检出中放入同一份 {probe}")
     args = ["cargo", "test", "--locked", "--release", "--no-run", "--message-format=json"]
-    for package in sorted({w[0] for w in WORKLOADS.values()}):
+    for package in sorted({w[0] for w in workloads.values()}):
         args.extend(["-p", package])
-    for target in sorted({w[1] for w in WORKLOADS.values()}):
+    for target in sorted({w[1] for w in workloads.values()}):
         args.extend(["--test", target])
     run = subprocess.run(args, cwd=root, check=True,
                          stdout=subprocess.PIPE, encoding="utf8")
@@ -90,7 +100,7 @@ def build(root):
         if item.get("executable"):
             package = Path(item["target"]["src_path"]).parents[1].name
             binaries[package, item["target"]["name"]] = Path(item["executable"])
-    if not {w[:2] for w in WORKLOADS.values()}.issubset(binaries):
+    if not {w[:2] for w in workloads.values()}.issubset(binaries):
         raise ValueError(f"未生成全部基准 {root}")
     return binaries
 
@@ -107,10 +117,15 @@ def compare(name, sample):
     # 先跑完两份构建，再独占计量。每对取相对变化，抵消机器速度及缓慢的频率漂移。
     pairs = []
     blocks = []
+    reference = None
     for _ in range(2):
         for _ in range(5):
             order = ("base", "head") if len(pairs) % 2 == 0 else ("head", "base")
             pair = {side: sample(side, name) for side in order}
+            if name in GPU_WORKLOADS:
+                reference = reference or pair["base"]["workload"]
+                if any(pair[side]["workload"] != reference for side in order):
+                    raise ValueError(f"{name} 显卡、提交规模或画面回读不一致")
             pair["ratio"] = pair["head"]["median_ns"] / pair["base"]["median_ns"]
             pairs.append(pair)
         blocks.append(statistics.median(p["ratio"] for p in pairs[-5:]))
@@ -131,20 +146,20 @@ def change_text(ratio):
     return f"×{ratio:.5g}" if percentage == "-100.00%" else percentage
 
 
-def run(base, out):
+def run(base, out, workloads):
     roots = {"base": base.resolve(), "head": HERE}
     commits = {side: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
                                              encoding="utf8").strip() for side, root in roots.items()}
-    binaries = {side: build(root) for side, root in roots.items()}
-    for package, target, _ in WORKLOADS.values():
+    binaries = {side: build(root, workloads) for side, root in roots.items()}
+    for package, target, _ in workloads.values():
         if binaries["base"][package, target].samefile(binaries["head"][package, target]):
             raise ValueError("改前与改后不能共用产物，请使用独立工作树并取消 CARGO_TARGET_DIR")
 
     def sample(side, name):
-        return measure(binaries[side][WORKLOADS[name][:2]], name)
+        return measure(binaries[side][workloads[name][:2]], name)
 
     rows = {}
-    for name in WORKLOADS:
+    for name in workloads:
         row = rows[name] = compare(name, sample)
         change = " / ".join(change_text(ratio) for ratio in row["block_ratios"])
         summary = []
@@ -171,9 +186,11 @@ if __name__ == "__main__":
     mode.add_argument("--base", type=Path, help="改前工作树的 xgc 目录")
     mode.add_argument("--list-probes", action="store_true", help="列出基线检出需要同步的探针")
     parser.add_argument("--out", type=Path, default=HERE / "bench" / "results")
+    parser.add_argument("--render-submit", action="store_true", help="只在真实显卡上对照 CPU 渲染提交")
     args = parser.parse_args()
+    workloads = GPU_WORKLOADS if args.render_submit else WORKLOADS
     if args.list_probes:
-        for probe in PROBES:
+        for probe in probes(workloads):
             print(probe.as_posix())
     else:
-        run(args.base, args.out)
+        run(args.base, args.out, workloads)

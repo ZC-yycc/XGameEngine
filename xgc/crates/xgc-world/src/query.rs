@@ -208,7 +208,7 @@ impl World {
             }
             // 同一次迭代拿到互不相交的引用，不移出列，也不必逐行查找实体。
             let (mut poses, mut speeds, mut bodies) = (None, None, None);
-            for (&id, column) in &mut arch.columns {
+            for (&id, column) in arch.columns.iter_mut() {
                 match id {
                     Transform::ID => poses = column.as_any_mut().downcast_mut::<Vec<Transform>>(),
                     Velocity::ID => speeds = column.as_any().downcast_ref::<Vec<Velocity>>(),

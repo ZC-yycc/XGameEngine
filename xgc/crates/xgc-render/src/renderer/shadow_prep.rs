@@ -85,20 +85,25 @@ impl super::Renderer {
         );
         let mut prepared =
             PreparedShadows::none(point.map(|light| point_shadow::plan(light, sizes[1])));
-        let cacheable = super::static_draw_world(world);
-        let static_cache_key = (cacheable && list.single_model()).then(|| world.revision());
+        let static_cache_key = self.static_instance_key();
         // 拟合需使用实际纹理尺寸，否则纹素吸附与采样会对不上。
         if let Some(light) = sun {
-            let bounds = match self.static_bounds_cache {
-                Some((revision, bounds)) if cacheable && revision == world.revision() => bounds,
-                _ => {
+            let bounds = match self
+                .static_draw_cache
+                .as_ref()
+                .and_then(|cache| cache.bounds)
+            {
+                Some(bounds) => Some(bounds),
+                None => {
                     // 静态单模型已逐项求过相同的世界盒，未分组的列表仍走通用取景。
                     let bounds = match self.visibility.scene_bounds() {
                         Some(bounds) => Some(bounds),
                         None => crate::shot::scene_bounds(world, &mut self.meshes)
                             .map_err(|err| GpuError::Mesh(err.to_string()))?,
                     };
-                    self.static_bounds_cache = cacheable.then(|| (world.revision(), bounds));
+                    if let Some(cache) = self.static_draw_cache.as_mut() {
+                        cache.bounds = bounds;
+                    }
                     bounds
                 }
             };

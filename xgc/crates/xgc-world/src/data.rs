@@ -399,7 +399,7 @@ impl World {
             if let Some(columns) = columns {
                 let arch = Archetype {
                     entities: Vec::new(),
-                    columns: columns.into_iter().collect(),
+                    columns: super::columns::Columns::new(columns.into_iter().collect()),
                     hash_layout: Default::default(),
                 };
                 if index == self.archetypes.len() {

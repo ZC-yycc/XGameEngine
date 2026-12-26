@@ -16,10 +16,10 @@ class Workflow(unittest.TestCase):
         import gate
         self.assertIn("bench/gate.py --list-probes", workflow)
         for name in ("hash_100k", "command_10k"):
-            self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.PROBES)
-        self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.PROBES)
-        self.assertIn(Path("crates/xgc-script/tests/script_dispatch_10k.rs"), gate.PROBES)
-        self.assertIn(Path("crates/xgc-sim/tests/physics_5k.rs"), gate.PROBES)
+            self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.probes(gate.WORKLOADS))
+        self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.probes(gate.WORKLOADS))
+        self.assertIn(Path("crates/xgc-script/tests/script_dispatch_10k.rs"), gate.probes(gate.WORKLOADS))
+        self.assertIn(Path("crates/xgc-sim/tests/physics_5k.rs"), gate.probes(gate.WORKLOADS))
 
 
 class Gate(unittest.TestCase):
@@ -104,18 +104,39 @@ class Gate(unittest.TestCase):
             row = gate.compare("physics_5k", lambda *_: {"median_ns": elapsed})
             self.assertEqual(row["failed"], failed)
 
+    def test_render_submit_requires_all_instances_matching_images_and_device(self):
+        import gate
+        name = "render_submit_100k"
+        result = ("M5 render_submit_100k submitted=100000 culled=0 draws=2 "
+                  "pixels=57299397d45141f0,350c110916b1ee3a gpu=Vulkan/DiscreteGpu/Example GPU "
+                  "median=1ms min=800us max=2ms "
+                  "samples=[800us, 900us, 950us, 990us, 1ms, 1.2ms, 1.3ms, 1.4ms, 2ms]\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        row = gate.parse(name, result)
+        self.assertEqual(row["median_ns"], 1_000_000)
+        for old, new in [("100000 ", "99999 "), ("culled=0", "culled=1"), ("draws=2", "draws=501"),
+                         ("DiscreteGpu", "Cpu"), ("57299397d45141f0", "350c110916b1ee3a")]:
+            with self.assertRaises(ValueError):
+                gate.parse(name, result.replace(old, new))
+        for old, new in [("5729", "4729"), ("Example", "Other")]:
+            changed = gate.parse(name, result.replace(old, new))
+            with self.assertRaises(ValueError):
+                gate.compare(name, lambda side, _: row if side == "base" else changed)
+        for elapsed, failed in [(1_500_000, False), (1_500_001, True)]:
+            self.assertEqual(gate.compare(name, lambda *_: dict(row, median_ns=elapsed))["failed"], failed)
+
     def test_different_probes_cannot_be_compared(self):
         import gate
         with tempfile.TemporaryDirectory() as directory, patch.object(gate.subprocess, "run") as build:
             root = Path(directory)
-            for probe in gate.PROBES:
+            for probe in gate.probes(gate.WORKLOADS | gate.GPU_WORKLOADS):
                 (root / probe).parent.mkdir(parents=True, exist_ok=True)
                 (root / probe).write_bytes((gate.HERE / probe).read_bytes())
-            for probe in gate.PROBES:
+            for probe in gate.probes(gate.WORKLOADS | gate.GPU_WORKLOADS):
                 with self.subTest(probe=probe):
                     (root / probe).write_text("fn different() {}", encoding="utf8")
                     with self.assertRaises(ValueError):
-                        gate.build(root)
+                        gate.build(root, gate.WORKLOADS | gate.GPU_WORKLOADS)
                     (root / probe).write_bytes((gate.HERE / probe).read_bytes())
             build.assert_not_called()
 
@@ -150,7 +171,7 @@ class Gate(unittest.TestCase):
             for side in ("base", "head"):
                 (root / side).touch()
 
-            def binaries(workspace):
+            def binaries(workspace, workloads):
                 side = "head" if workspace == gate.HERE else "base"
                 return {workload[:2]: root / side for workload in gate.WORKLOADS.values()}
 
@@ -161,7 +182,7 @@ class Gate(unittest.TestCase):
                     patch.object(gate.subprocess, "check_output", return_value="test"), \
                     patch.dict(gate.os.environ, {"GITHUB_ACTIONS": ""}), patch("builtins.print"):
                 with self.assertRaises(SystemExit):
-                    gate.run(root, root)
+                    gate.run(root, root, gate.WORKLOADS)
             rows = json.loads((root / "test.json").read_text(encoding="utf8"))["results"]
             self.assertEqual(set(rows), set(gate.WORKLOADS))
             self.assertTrue(all(row["failed"] and len(row["pairs"]) == 10 for row in rows.values()))
