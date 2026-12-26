@@ -63,7 +63,20 @@ jobs:
           -p xgame-project -p spinner-plugin
 
       - name: Test
-        run: cargo test --locked --workspace --all-targets
+        # 未登录时只能读取检查注释。沿用 Cargo 的退出码，失败时补充目标名和诊断位置。
+        run: |
+          cargo test --locked --workspace --all-targets --color never 2>&1 | Tee-Object -Variable testLog
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $testLog | ForEach-Object { "$_" } |
+              Where-Object { $_ -match '^test [\w:.-]+ \.\.\. FAILED$|^thread .+ panicked at |^error(\[E\d+\])?: |^\s+--> |fatal error LNK\d+' } |
+              Select-Object -First 8 | ForEach-Object {
+                $msg = $_.Substring(0, [Math]::Min($_.Length, 300))
+                $msg = $msg.Replace('%', '%25').Replace([string][char]13, '%0D').Replace([string][char]10, '%0A')
+                Write-Output "::error::$msg"
+              }
+          }
+          exit $code
         env:
           # 上一步成功才会到这里；测试仍检查产物存在，插件还会校验构建指纹。
           XGAME_TEST_PREBUILT_ARTIFACTS: "1"
