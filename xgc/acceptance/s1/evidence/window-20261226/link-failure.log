@@ -1,0 +1,17 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+   Compiling xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+   Compiling xgc-player v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-player)
+   Compiling xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+   Compiling xgc-xtask v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-xtask)
+error: could not compile `xgc-render` (lib test)
+
+Caused by:
+  process didn't exit successfully: `C:\Users\Administrator\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name xgc_render --edition=2021 crates\xgc-render\src\lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --test --check-cfg cfg(docsrs,test) --check-cfg "cfg(feature, values())" -C metadata=e1ec851b62dcc7d1 -C extra-filename=-3bfc5fa651447d09 --out-dir E:\GitHubClone\XGameEngine\xgc\target\debug\deps -L dependency=E:\GitHubClone\XGameEngine\xgc\target\debug\deps --extern ab_glyph=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libab_glyph-5c91e5bb24ffa343.rlib --extern png=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libpng-6938f90ca639ee8f.rlib --extern pollster=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libpollster-a45da452233d94af.rlib --extern ron=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libron-48375a366d076ec5.rlib --extern serde=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libserde-9cdde99c475d44fa.rlib --extern serde_json=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libserde_json-a739f6353e5c06d4.rlib --extern wgpu=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libwgpu-d2679a06fe178f49.rlib --extern xgc_asset=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_asset-7363b60a37dd1ebc.rlib --extern xgc_base=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_base-52d5854f0a06d061.rlib --extern xgc_world=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_world-2fec1391cea1f5c6.rlib -L native=C:\Users\Administrator\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\windows_x86_64_msvc-0.52.6\lib` (exit code: 0xc0000005, STATUS_ACCESS_VIOLATION)
+warning: build failed, waiting for other jobs to finish...

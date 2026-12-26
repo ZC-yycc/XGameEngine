@@ -22,7 +22,7 @@ use xgc_render::{Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{GlobalTransform, WorldData};
 
 #[cfg(windows)]
-#[path = "streaming/display.rs"]
+#[path = "support/display.rs"]
 mod display;
 #[path = "streaming/fixture.rs"]
 mod fixture;

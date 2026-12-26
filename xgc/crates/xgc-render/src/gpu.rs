@@ -364,22 +364,22 @@ impl GpuContext {
         Ok(())
     }
 
-    /// 回读 RGBA8 线性 / sRGB 纹理为紧凑字节；行对齐在内部处理。
+    /// 回读 RGBA8 / BGRA8 为紧凑 RGBA 字节。交换链的 sRGB 编码保持原样，避免二次转色。
     pub fn read_texture_rgba8(
         &self,
         texture: &wgpu::Texture,
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>, GpuError> {
-        if !matches!(
-            texture.format(),
-            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb
-        ) {
-            return Err(GpuError::Readback(format!(
-                "只支持 rgba8unorm / rgba8unorm-srgb 回读，实际 {:?}",
-                texture.format()
-            )));
-        }
+        let bgra = match texture.format() {
+            wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => false,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => true,
+            format => {
+                return Err(GpuError::Readback(format!(
+                    "只支持 RGBA8 / BGRA8 线性或 sRGB 回读，实际 {format:?}"
+                )))
+            }
+        };
         let bytes_per_row = width * 4;
         let padded_row = bytes_per_row.div_ceil(256) * 256;
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -424,6 +424,11 @@ impl GpuContext {
         }
         drop(data);
         buffer.unmap();
+        if bgra {
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
         Ok(pixels)
     }
 

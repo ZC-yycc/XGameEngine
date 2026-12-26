@@ -8,44 +8,26 @@ mod gpu_timings;
 #[path = "static_city/scene_bounds_probe.rs"]
 mod scene_bounds_probe;
 
+#[path = "static_city/fixture.rs"]
+mod fixture;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::fs;
 use std::hint::black_box;
-use std::ops::Range;
-use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use xgc_render::{
-    build_draw_list, camera_view_projection, transform_point, DrawList, GpuContext, MeshCache,
-    QualityPreset, RenderQuality, RenderSettings, RenderStats, Renderer, SHADOW_RESOLUTION,
-};
-use xgc_world::{
-    Camera, GlobalTransform, LightKind, Material, MeshRenderer, SceneEnvironment, SceneLight,
-    Transform, World,
+use xgc_render::{build_draw_list, GpuContext};
+
+use fixture::{
+    assert_cascades, assert_frame, assert_world, image_hash, target, City, Workload, CSM_CASCADES,
+    HEIGHT, PACKED_LIGHT_LIMIT, POINT_LIGHTS, WIDTH,
 };
 
-const POINT_LIGHTS: usize = 8;
-// 现有实现中 lights.rs 的 uniform 和 shadow_csm.rs 的固定层数；渲染统计没有这两个计数。
-const PACKED_LIGHT_LIMIT: usize = 8;
-const CSM_CASCADES: usize = 4;
-const WIDTH: u32 = 1920;
-const HEIGHT: u32 = 1080;
-const MODEL: &str = "builtin://cube";
 const DEFAULT_WARMUP: usize = 3;
 const DEFAULT_SAMPLES: usize = 20;
 const ALLOCATION_SAMPLES: usize = 3;
-const MATERIAL_COLORS: [[f32; 4]; 8] = [
-    [0.75, 0.25, 0.125, 1.0],
-    [0.75, 0.5, 0.125, 1.0],
-    [0.75, 0.75, 0.25, 1.0],
-    [0.25, 0.625, 0.125, 1.0],
-    [0.125, 0.625, 0.625, 1.0],
-    [0.25, 0.375, 0.75, 1.0],
-    [0.625, 0.25, 0.75, 1.0],
-    [0.625, 0.625, 0.625, 1.0],
-];
 
 thread_local! {
     static ALLOCATIONS: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
@@ -86,226 +68,6 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-struct Workload {
-    columns: Range<usize>,
-    rows: Range<usize>,
-    instances: usize,
-    assets_subdir: &'static str,
-}
-
-impl Workload {
-    fn from_env() -> Self {
-        match std::env::var("XGC_S1_INSTANCES").as_deref() {
-            Ok("50000") => Self {
-                // 取原网格中心，坐标、间距、房高和材质分配沿用同一生成式。
-                columns: 125..375,
-                rows: 100..300,
-                instances: 50_000,
-                assets_subdir: "xgc-s1-m2",
-            },
-            Ok("200000") | Err(std::env::VarError::NotPresent) => Self {
-                columns: 0..500,
-                rows: 0..400,
-                instances: 200_000,
-                assets_subdir: "xgc-s1",
-            },
-            Ok(value) => panic!("XGC_S1_INSTANCES 只接受 50000 或 200000，实际为 {value:?}"),
-            Err(error) => panic!("读取 XGC_S1_INSTANCES 失败：{error}"),
-        }
-    }
-}
-
-struct City {
-    root: PathBuf,
-    materials: [Material; MATERIAL_COLORS.len()],
-}
-
-impl City {
-    fn write_assets(assets_subdir: &str) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tmp")
-            .join(assets_subdir)
-            .join(format!("assets-{}", std::process::id()));
-        fs::create_dir_all(root.join("Materials")).unwrap();
-        let materials = std::array::from_fn(|index| {
-            let asset = format!("Materials/building-{index}.mat");
-            let [r, g, b, a] = MATERIAL_COLORS[index];
-            let roughness = 0.25 + index as f32 / 16.0;
-            let metallic = index as f32 / 16.0;
-            fs::write(
-                root.join(&asset),
-                format!(
-                    "(base_color: ({r:?}, {g:?}, {b:?}, {a:?}), metallic: {metallic:?}, roughness: {roughness:?})"
-                ),
-            )
-            .unwrap();
-            Material {
-                asset,
-                roughness,
-                ..Material::default()
-            }
-        });
-        Self { root, materials }
-    }
-
-    fn world(&self, workload: &Workload) -> World {
-        let mut world = World::new();
-        let half_pitch = -0.14_f32;
-        let camera = Transform {
-            position: [0.0, 10.0, 68.0],
-            rotation: [half_pitch.sin(), 0.0, 0.0, half_pitch.cos()],
-            ..Transform::default()
-        };
-        world.spawn((
-            camera,
-            GlobalTransform::from_local(&camera),
-            Camera {
-                fov_y_deg: 65.0,
-                near: 0.25,
-                far: 220.0,
-                active: true,
-            },
-        ));
-        for z in workload.rows.clone() {
-            for x in workload.columns.clone() {
-                let material = (x + 3 * z) % self.materials.len();
-                let height = 0.45 + ((x * 13 + z * 17) % 19) as f32 * 0.125;
-                let local = Transform {
-                    position: [
-                        (x as f32 - 250.0) * 0.32,
-                        height * 0.5,
-                        z as f32 * 0.32 - 65.0,
-                    ],
-                    scale: [0.23, height, 0.23],
-                    ..Transform::default()
-                };
-                world.spawn((
-                    local,
-                    GlobalTransform::from_local(&local),
-                    MeshRenderer {
-                        model: MODEL.into(),
-                    },
-                    self.materials[material].clone(),
-                ));
-            }
-        }
-        let mut lights = vec![SceneLight {
-            casts_shadow: true,
-            ..SceneLight::directional("S1 Sun", [0.6, -1.0, 0.45], [1.0, 0.94, 0.86], 0.9)
-        }];
-        lights.extend((0..POINT_LIGHTS).map(|index| SceneLight {
-            name: format!("S1 Point {}", index + 1),
-            kind: LightKind::Point,
-            position: [
-                (index % 4) as f32 * 18.0 - 27.0,
-                3.0,
-                44.0 - (index / 4) as f32 * 42.0,
-            ],
-            color: [0.65, 0.78, 1.0],
-            intensity: 1.25,
-            range: 40.0,
-            casts_shadow: false,
-            ..SceneLight::default()
-        }));
-        world.set_environment(SceneEnvironment {
-            lights,
-            ambient: [0.08, 0.09, 0.12],
-        });
-        world
-    }
-
-    fn assert_extraction(
-        &self,
-        draw_list: &DrawList,
-        instances: usize,
-    ) -> [usize; MATERIAL_COLORS.len()] {
-        assert_eq!(draw_list.len(), instances);
-        let mut material_counts = [0; MATERIAL_COLORS.len()];
-        for item in &draw_list.items {
-            assert_eq!(item.model, MODEL);
-            assert!(item.has_material);
-            assert!(item.pose.is_none() && item.animation.is_none());
-            let index = self
-                .materials
-                .iter()
-                .position(|mat| mat.asset == item.material_asset)
-                .expect("DrawList 引用必须指向 S1 的八份材质之一");
-            assert_eq!(item.roughness, self.materials[index].roughness);
-            material_counts[index] += 1;
-        }
-        assert_eq!(
-            material_counts,
-            [instances / MATERIAL_COLORS.len(); MATERIAL_COLORS.len()]
-        );
-        material_counts
-    }
-
-    fn assert_assets(&self) -> Duration {
-        // 渲染后用空 MeshCache 单独读一遍；文件由同一进程生成，操作系统页缓存已热。
-        let mut cache = MeshCache::new(&self.root);
-        let start = Instant::now();
-        let mesh = cache.get(MODEL).unwrap().expect("立方体必须进入 MeshCache");
-        let mut load = start.elapsed();
-        assert_eq!(mesh.indices.len(), 36);
-        for (index, material) in self.materials.iter().enumerate() {
-            let start = Instant::now();
-            let loaded = cache
-                .material(&material.asset)
-                .unwrap()
-                .expect("S1 材质资产必须可加载");
-            load += start.elapsed();
-            assert_eq!(loaded.base_color, MATERIAL_COLORS[index]);
-            assert_eq!(loaded.roughness, material.roughness);
-            assert_eq!(loaded.metallic, index as f32 / 16.0);
-        }
-        load
-    }
-}
-
-fn assert_world(world: &World, instances: usize) {
-    assert_eq!(world.len(), instances + 1);
-    let lights = &world.environment().lights;
-    assert_eq!(lights.len(), 1 + POINT_LIGHTS);
-    assert_eq!(lights[0].kind, LightKind::Directional);
-    assert!(lights[0].is_active() && lights[0].casts_shadow);
-    assert!(lights[1..].iter().all(|light| {
-        light.kind == LightKind::Point
-            && light.is_active()
-            && light.range > 0.0
-            && !light.casts_shadow
-    }));
-    let view_proj = camera_view_projection(world, WIDTH, HEIGHT).expect("必须使用场景相机");
-    let [x, y, z, w] = transform_point(view_proj, [0.0, 1.0, 30.0, 1.0]);
-    assert!(w > 0.0 && x.abs() < w && y.abs() < w && 0.0 < z && z < w);
-}
-
-fn assert_frame(stats: RenderStats, instances: usize) {
-    assert_eq!(stats.draws, instances);
-    // 静态实例按模型合批，八份材质通过实例流传入。方向阴影与全屏 pass 另计。
-    assert_eq!(stats.draw_calls, 1);
-    assert_eq!(stats.passes, 2);
-    assert!(stats.culled_instances < instances, "主通道必须提交可见实例");
-    assert_eq!(stats.point_shadow_draw_calls, 0);
-    assert_eq!(stats.ui_draws, 0);
-}
-
-fn target(context: &GpuContext) -> wgpu::Texture {
-    context.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("xgc-s1-display"),
-        size: wgpu::Extent3d {
-            width: WIDTH,
-            height: HEIGHT,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    })
-}
-
 fn sample_count(name: &str, default: usize) -> usize {
     match std::env::var(name) {
         Ok(raw) => raw
@@ -329,13 +91,6 @@ fn distribution(samples: &[Duration]) -> Value {
     json!({ "p50": rank(50), "p95": rank(95), "p99": rank(99),
         "min": ms(sorted[0]), "max": rank(100),
         "samples": samples.iter().copied().map(ms).collect::<Vec<_>>() })
-}
-
-fn image_hash(pixels: &[u8]) -> String {
-    let hash = pixels.iter().fold(0xcbf29ce484222325_u64, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
-    });
-    format!("{hash:016x}")
 }
 
 #[cfg(windows)]
@@ -398,17 +153,9 @@ fn static_city() {
         wgpu::DeviceType::Cpu,
         "S1 须使用真实 GPU"
     );
-    let target = target(&context);
+    let target = target(&context).into_texture().unwrap();
     assert_eq!((target.width(), target.height()), (WIDTH, HEIGHT));
-    let quality = RenderQuality {
-        preset: Some(QualityPreset::Medium),
-        ..RenderQuality::default()
-    };
-    let device_msaa = context.scene_sample_count();
-    let resolved = quality.resolve(device_msaa);
-    assert_eq!(resolved.shadow_resolution, SHADOW_RESOLUTION);
-    let mut renderer = Renderer::new(MeshCache::new(&city.root));
-    renderer.apply_project_settings(&context, RenderSettings::default(), quality);
+    let (mut renderer, resolved) = city.renderer(&context);
     println!("S1 adapter={adapter:?} device_features={:?} warmup={warmup} samples={samples} fixture_build_ms={:.3}",
         context.device().features(), ms(fixture_build));
 
@@ -418,12 +165,7 @@ fn static_city() {
     context.device().poll(wgpu::Maintain::Wait);
     let cold_complete = start.elapsed();
     assert_frame(cold, instances);
-    assert_eq!(cold.directional_shadow_passes, CSM_CASCADES);
-    assert_eq!(cold.directional_shadow_draw_calls, CSM_CASCADES);
-    if instances == 200_000 {
-        assert!(cold.culled_instances > 0);
-    }
-    assert!((1..instances * CSM_CASCADES).contains(&cold.culled_shadow_instances));
+    assert_cascades(cold, instances);
     assert_eq!(renderer.meshes().len(), 1);
     assert_eq!(renderer.gpu_mesh_count(), 1);
     println!(
@@ -582,4 +324,17 @@ fn static_city() {
         "missing": missing
     });
     println!("S1_RESULT {}", result);
+}
+
+#[test]
+fn window_compositor_can_sample_and_check_the_s1_frame() {
+    let Ok(gpu) = GpuContext::headless() else {
+        return;
+    };
+    let viewport = target(&gpu).into_texture().unwrap();
+    assert!(viewport.usage().contains(
+        wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
+    ));
 }

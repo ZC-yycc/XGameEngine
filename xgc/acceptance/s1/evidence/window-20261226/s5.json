@@ -1,0 +1,13 @@
+{
+  "steps": 3600,
+  "passes_per_frame": 3,
+  "gpu_pass_sum_p50_ms": 0.110688,
+  "gpu_pass_sum_p95_ms": 0.131584,
+  "gpu_pass_sum_p99_ms": 0.13408,
+  "gpu_span_p99_ms": 15.970816,
+  "gpu_pass_budget_ms": 11.0,
+  "present_frames": 3600,
+  "present_p99_ms": 0.154,
+  "present_gap_p99_ms": 19.7764,
+  "start_to_present_p99_ms": 2.441
+}

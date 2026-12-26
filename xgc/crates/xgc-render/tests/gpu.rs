@@ -150,3 +150,45 @@ fn unsupported_format_is_reported() {
     );
     assert!(context.create_resource(&texture).is_err());
 }
+
+#[test]
+fn window_readback_preserves_rows_and_normalizes_bgra_without_gamma_conversion() {
+    let Ok(gpu) = GpuContext::headless() else {
+        return;
+    };
+    // 两行均短于拷贝对齐粒度，刻意让四个分量不同，以免通道互换或重复转色蒙混过关。
+    for format in [
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Bgra8UnormSrgb,
+    ] {
+        let size = wgpu::Extent3d {
+            width: 1,
+            height: 2,
+            depth_or_array_layers: 1,
+        };
+        let image = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("window-readback"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue().write_texture(
+            image.as_image_copy(),
+            &[30, 20, 10, 40, 70, 60, 50, 80],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(2),
+            },
+            size,
+        );
+        assert_eq!(
+            gpu.read_texture_rgba8(&image, 1, 2).unwrap(),
+            [10, 20, 30, 40, 50, 60, 70, 80]
+        );
+    }
+}

@@ -18,7 +18,8 @@
 ### 2026-12-26 XGC 割接
 
 - [x] [S1 静态城 50k 与 200k 的 CPU、离屏 GPU 和进程专用显存采样预算](xgc/acceptance/s1/README.md)。
-- [ ] S1 专用窗口 present 与完整项目冷加载。
+- [x] [S1 两档 60 Hz 真实窗口呈现](xgc/acceptance/s1/README.md#2026-12-26-真实窗口呈现)。
+- [ ] S1 磁盘反序列化与完整项目冷加载。
 - [x] [M3 变体结构覆盖、嵌套实例与四入口回归](xgc/acceptance/m3-apply/README.md)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 

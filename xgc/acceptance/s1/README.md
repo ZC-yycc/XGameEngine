@@ -2,9 +2,45 @@
 
 本目录记录 50,000 实例和 200,000 实例高档的 S1 CPU 与 GPU 实测。夹具仍使用生产渲染路径，窗口尺寸为 1920×1080，MSAA 4×，四级 CSM，八盏配置点光中七盏进入渲染灯槽。机器为 RTX 2060、Vulkan、NVIDIA 610.88。
 
+## 2026-12-26 真实窗口呈现
+
+**50k 和 200k 均通过 60 Hz 专用窗口验收。** 磁盘反序列化与完整项目冷加载仍待实测。实窗入口为 [static_city_window](../../crates/xgc-host/tests/static_city_window.rs)，与离屏测试共用[同一场景、材质、相机和画质](../../crates/xgc-render/tests/static_city/fixture.rs)，与 S5 共用[取帧、原生纹理合成和呈现](../../crates/xgc-host/tests/support/display.rs)。Windows 桌面以 1920×1080 客户区、Vulkan、`Bgra8Unorm`、FIFO 运行，显示器报告 60 Hz。只计到 `present()` 返回，不推断显示器扫描完成时间或输入延迟。
+
+两个档位交替运行五对独立 Release 进程。每轮预热 100 帧，记录 240 帧。2,400 帧全部取帧并呈现，均在该固定步的下一个期限前返回。表中为各档五轮中最高的 p99，单位 ms。固定步起点、取帧、提交、返回和八个 GPU 通道的时间戳都可从[逐帧原始记录](evidence/window-20261226/)复算。
+
+| 测量区间 | 50k | 200k |
+|---|---:|---:|
+| 渲染入口到提交 | 1.8011 | 1.6873 |
+| 实际开始处理事件到 present 返回，含取帧 | 2.2724 | 1.9185 |
+| 交换链取帧 | 0.0716 | 0.0692 |
+| 合成命令提交 | 0.1256 | 0.0954 |
+| present 调用 | 0.1216 | 0.0925 |
+| GPU 八个通道合计 | 2.9066 | 5.5454 |
+| GPU 首尾跨度 | 4.3176 | 6.8527 |
+| 相邻 present 返回间隔，含定时等待 | 17.9594 | 17.7119 |
+
+**计时边界。** [不限速提交的 200k 探针](evidence/window-20261226/probe.log)中，GPU 通道合计 p99 为 5.76 ms，首尾跨度 p99 却达到 50.08 ms。设备时间戳显示色调映射与窗口合成之间出现约 44 ms 的间隔。正式实窗测试沿用 S5 的绝对时间 60 Hz 调度，预热和计量接续，不跳步、不移动落后帧的期限。先取交换链图像再渲染场景。每帧包含四级阴影、主实例化、MSAA 解析、色调映射和窗口合成。预算同时检查 CPU 帧 6.7 ms、GPU 合计与跨度各 11 ms，以及四秒内全部 240 帧的呈现返回。上述结果只覆盖这一固定步口径。
+
+**画面核验。** [改前两条回归](evidence/window-20261226/red.log)分别暴露了 S1 纹理缺少合成采样权限、交换链 BGRA 拒绝回读。现由同一个回读函数处理行对齐和红蓝通道顺序。预热前和计量后分别读取场景及合成后的交换链，回读等待不计入帧时间。两档场景哈希与下方离屏收据一致。窗口 RGB 与源纹理逐通道最大差均为 1，符合合成抖动的量化范围。50k 和 200k 的窗口哈希分别为 `1516e13a5e43c9d3` 和 `7983d7c0a09c1059`，各自五轮稳定。
+
+### 复核窗口数据
+
+在 `xgc/` 下执行第一条命令可直接重算每轮 p50、p95 和 p99。后续命令在 Windows 桌面重新采集，会短暂打开十次测试窗口。请使用未占用的输出目录。
+
+```powershell
+python -X utf8 acceptance/s1/window.py acceptance/s1/evidence/window-20261226
+$env:CARGO_INCREMENTAL = '0'
+$env:RUST_TEST_THREADS = '1'
+$build = cargo test --release --locked --offline -p xgc-host --test static_city_window --no-run --message-format=json
+$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'static_city_window' -and $_.executable }).executable
+python -X utf8 acceptance/s1/window.py tmp/s1-window --capture $exe
+```
+
+`S1_FRAME` 每行依次记录帧序号、起点、取帧耗时、渲染起止、合成提交耗时、呈现耗时、返回时间，以及按上文顺序排列的八对 GPU 起止时间戳。单位均为 ns。主机与设备各自使用独立的时钟原点。[复核脚本](window.py)逐行检查序号、计时边界、实窗配置、绘制数量、视口哈希和首末图像差，再核对每轮预算。
+
 ## 2026-12-26 静态实例剔除与提交顺序
 
-**50k、200k 离屏计时和按进程采样的专用显存均在预算内。** 仍缺静态城专用窗口 present、磁盘场景反序列化和完整项目冷加载。场景保持 8 盏点光，其中 7 盏实际入槽，未改变灯槽上限。
+**50k、200k 离屏计时和按进程采样的专用显存均在预算内。** 窗口结果见上文。场景保持 8 盏点光，其中 7 盏实际入槽，未改变灯槽上限。
 
 ### 对照结果
 

@@ -331,9 +331,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 ## 当前下一步（按顺序）
 
-> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU 和进程专用显存读数。
+> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链和进程专用显存读数。
 
-1. **S1 静态城** 50k、200k 离屏 CPU / GPU 和按进程采样的显存预算已达。专用窗口 present 与磁盘反序列化及完整项目冷加载仍待复验。
+1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。磁盘反序列化及完整项目冷加载仍待复验。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

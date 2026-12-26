@@ -58,7 +58,7 @@ impl Capture {
         let gpu = if windowed {
             #[cfg(windows)]
             {
-                let (display, gpu) = Display::open();
+                let (display, gpu) = Display::open("XGC S5", COMPOSE, false);
                 this.display = Some(display);
                 this.presentation.reserve(steps as usize);
                 gpu
@@ -96,13 +96,8 @@ impl Capture {
         }
         #[cfg(windows)]
         if let Some(display) = &mut self.display {
-            // 以绝对时间定位每个固定步。慢帧不丢步，也不把后续帧的目标时间整体后移。
             let zero = *self.clock.get_or_insert_with(Instant::now);
-            let deadline = zero + Duration::from_secs_f64(f64::from(step) / 60.0);
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-            let start = Instant::now();
-            display.pump();
-            return Some(start);
+            return Some(display.start_frame(zero, step as usize));
         }
         None
     }
@@ -115,7 +110,7 @@ impl Capture {
     ) {
         #[cfg(windows)]
         if let Some(display) = &mut self.display {
-            let p = display.present(gpu, target.as_texture().unwrap());
+            let p = display.present(gpu, target.as_texture().unwrap(), None, None);
             self.presentation.push(Frame {
                 start: start.unwrap(),
                 acquire: p.acquire,

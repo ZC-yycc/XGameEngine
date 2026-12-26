@@ -1,0 +1,43 @@
+running 1 test
+test window_readback_preserves_rows_and_normalizes_bgra_without_gamma_conversion ... FAILED
+
+failures:
+
+---- window_readback_preserves_rows_and_normalizes_bgra_without_gamma_conversion stdout ----
+
+thread 'window_readback_preserves_rows_and_normalizes_bgra_without_gamma_conversion' (24720) panicked at crates\xgc-render\tests\gpu.rs:190:50:
+called `Result::unwrap()` on an `Err` value: Readback("只支持 rgba8unorm / rgba8unorm-srgb 回读，实际 Bgra8Unorm")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    window_readback_preserves_rows_and_normalizes_bgra_without_gamma_conversion
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.45s
+
+error: test failed, to rerun pass `-p xgc-render --test gpu`
+     Running tests\static_city.rs (target\debug\deps\static_city-2e8340c0930a15d9.exe)
+
+running 1 test
+test window_compositor_can_sample_and_check_the_s1_frame ... FAILED
+
+failures:
+
+---- window_compositor_can_sample_and_check_the_s1_frame stdout ----
+
+thread 'window_compositor_can_sample_and_check_the_s1_frame' (11676) panicked at crates\xgc-render\tests\static_city.rs:593:5:
+assertion failed: viewport.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING |
+            wgpu::TextureUsages::COPY_SRC |
+        wgpu::TextureUsages::RENDER_ATTACHMENT)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    window_compositor_can_sample_and_check_the_s1_frame
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.49s
+
+error: test failed, to rerun pass `-p xgc-render --test static_city`
+error: 2 targets failed:
+    `-p xgc-render --test gpu`
+    `-p xgc-render --test static_city`

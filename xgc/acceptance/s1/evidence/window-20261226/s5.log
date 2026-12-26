@@ -1,0 +1,35 @@
+
+running 1 test
+test streaming ... S5 run_dir=\\?\E:\GitHubClone\XGameEngine\tmp\xgc-s5\2gib-26664-1798273545770346100
+XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo
+S5 gpu_timestamp_period_ns=1 passes_per_frame=3
+S5 profile=2gib steps=3600 simulated_seconds=60.000 zones=128 viewport=1280x720 msaa=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } fixture_disk_bytes=2148041728 fixture_rgba8_bytes=2147483648 setup_ms=1.208
+S5 checkpoint step=0 phase=outside cached_models=0 draw_calls=0
+S5 checkpoint step=8 phase=first_use cached_models=1 draw_calls=1
+S5 gpu_pass_sum samples=3600 p50_ms=0.111 p95_ms=0.132 p99_ms=0.134 max_ms=0.140
+S5 gpu_span samples=3600 p50_ms=15.344 p95_ms=15.799 p99_ms=15.971 max_ms=42.592
+S5 start_to_present samples=3600 p50_ms=0.495 p95_ms=1.605 p99_ms=2.441 max_ms=248.746
+S5 present_gap samples=3599 p50_ms=16.674 p95_ms=17.767 p99_ms=19.776 max_ms=265.215
+S5 outside render_to_submit samples=770 p50_ms=0.230 p95_ms=1.346 p99_ms=2.205 max_ms=37.332
+S5 outside step_to_submit samples=770 p50_ms=0.293 p95_ms=1.415 p99_ms=2.321 max_ms=39.063
+S5 outside submit_to_readback samples=770 p50_ms=16.331 p95_ms=16.840 p99_ms=17.797 max_ms=22.688
+S5 outside step_to_readback samples=770 p50_ms=16.651 p95_ms=17.173 p99_ms=18.198 max_ms=43.485
+S5 first_use render_to_submit samples=128 p50_ms=0.274 p95_ms=1.364 p99_ms=1.524 max_ms=248.460
+S5 first_use step_to_submit samples=128 p50_ms=0.338 p95_ms=1.457 p99_ms=1.647 max_ms=248.528
+S5 first_use submit_to_readback samples=128 p50_ms=16.310 p95_ms=16.816 p99_ms=16.916 max_ms=16.959
+S5 first_use step_to_readback samples=128 p50_ms=16.676 p95_ms=17.164 p99_ms=17.325 max_ms=260.998
+S5 resident render_to_submit samples=2575 p50_ms=0.274 p95_ms=1.366 p99_ms=1.503 max_ms=5.572
+S5 resident step_to_submit samples=2575 p50_ms=0.337 p95_ms=1.439 p99_ms=1.695 max_ms=5.855
+S5 resident submit_to_readback samples=2575 p50_ms=16.299 p95_ms=16.780 p99_ms=17.487 max_ms=43.608
+S5 resident step_to_readback samples=2575 p50_ms=16.648 p95_ms=17.134 p99_ms=17.929 max_ms=43.944
+S5 revisit render_to_submit samples=127 p50_ms=0.261 p95_ms=0.309 p99_ms=1.465 max_ms=1.533
+S5 revisit step_to_submit samples=127 p50_ms=0.323 p95_ms=0.374 p99_ms=1.713 max_ms=1.802
+S5 revisit submit_to_readback samples=127 p50_ms=16.325 p95_ms=16.808 p99_ms=16.856 max_ms=16.974
+S5 revisit step_to_readback samples=127 p50_ms=16.643 p95_ms=17.122 p99_ms=17.276 max_ms=17.298
+S5 all render_to_submit samples=3600 p50_ms=0.268 p95_ms=1.353 p99_ms=1.523 max_ms=248.460
+S5 all step_to_readback samples=3600 p50_ms=16.650 p95_ms=17.144 p99_ms=17.970 max_ms=260.998
+S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=60334.963 journal_ms=141.021 peak_process_ram_bytes=Some(890753024) max_resident_models=31 max_gpu_meshes=31 frames_tsv=\\?\E:\GitHubClone\XGameEngine\tmp\xgc-s5\2gib-26664-1798273545770346100\frames.tsv
+S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至场景提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。启用窗口时帧尾在 present 返回后取样，探针放在其后。GPU 时间戳按批次回读，独立于 CPU 帧分位。
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.33s

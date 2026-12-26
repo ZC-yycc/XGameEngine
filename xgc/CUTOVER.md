@@ -1416,7 +1416,7 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。正式窗口 present、磁盘反序列化与完整项目冷加载待补。 |
+| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。[60 Hz 实窗呈现](acceptance/s1/README.md#2026-12-26-真实窗口呈现)已通过，磁盘反序列化与完整项目冷加载待补。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
 | M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
@@ -1615,8 +1615,16 @@ S5 流式（需 2 GiB 夹具、3,600 步）、M3 实窗鼠标 / Gizmo 演练、M
 
 ### 2026-12-26 S1 静态城 GPU 复验
 
-[S1 静态城收据和复跑命令](acceptance/s1/README.md)记录了工作负载、改前失败用例、五对交替测试和按 PID 单独采集的 WDDM 专用内存。200k 每轮 GPU 总和及首尾跨度 p99 均低于 11 ms。50k 和 200k 帧缓冲各自与改前逐字节一致。窗口呈现和完整项目冷加载仍按[开放条件](#仍开放的割接条件)跟踪。
+[S1 静态城收据和复跑命令](acceptance/s1/README.md)记录了工作负载、改前失败用例、五对交替测试和按 PID 单独采集的 WDDM 专用内存。200k 每轮 GPU 总和及首尾跨度 p99 均低于 11 ms。50k 和 200k 帧缓冲各自与改前逐字节一致。窗口呈现见下文，完整项目冷加载仍按[开放条件](#仍开放的割接条件)跟踪。
 
 [全工作区测试](acceptance/s1/evidence/workspace-20261226.log)使用 `cargo test --offline --locked --workspace --all-targets --no-fail-fast -j 3 -- --test-threads=1`，236 个目标共 1,250 项通过、0 失败、37 项默认忽略。格式、全目标检查、严格 Clippy、xtask、CLI 的 check / run 60 / plan 与两个项目体检均通过。MSVC 的建库提示仍显示为 `linker_messages`，xtask 报告 596 个 Rust 文件，其中 22 个超过 600 行软上限，最大 964 行。两条 CPU 几何回归已单独加入 XGC 工作流并在本机复跑。
 
 [Showcase 门禁](acceptance/s1/evidence/showcase-20261226.log)的 151 个检查点均通过。首次对无设备指纹的仓库图强制判总差异，四张均超过 2%。按[既有截图流程](acceptance/README.md)复验，仓库图结构性差异最高 0.06%，同机旧端参考严格比较总差异最高 0.78%，结构性最高 0.06%。均复现[12 月 21 日的结果](acceptance/showcase-trace-refresh/README.md)，未修改截图参考和阈值。
+
+### 2026-12-26 S1 实窗呈现复验
+
+[S1 两档实窗收据](acceptance/s1/README.md#2026-12-26-真实窗口呈现)记录了不限速探针的 FIFO 等待和 60 Hz 固定步的逐帧结果。共用场景夹具后复测的 [50k](acceptance/s1/evidence/window-20261226/off-50000.log) 与 [200k](acceptance/s1/evidence/window-20261226/off-200000.log) 离屏画面哈希、绘制数量和提交实例数均与 `8aab3eb` 的同档收据一致。磁盘项目加载和 M3 编辑器操作另行验收。
+
+S5 与 S1 共用窗口合成路径。[2 GiB 实窗复跑](acceptance/s1/evidence/window-20261226/s5.log)完成 3,600 帧，无头回放终态一致。[S5 原门禁](acceptance/s1/evidence/window-20261226/s5.json)按 GPU 通道合计判定，p99 为 0.1341 ms。含通道间等待的首尾跨度 p99 为 15.9708 ms，单列诊断，不计作 11 ms 内通过。
+
+首次 `-j 3` [编译测试目标](acceptance/s1/evidence/window-20261226/link-failure.log)时 rustc 报 `0xc0000005`。改用 `cargo test --offline --locked --workspace --all-targets --no-fail-fast -j 1 -- --test-threads=1` [串行复跑](acceptance/s1/evidence/window-20261226/workspace.log)，237 个目标共 1,252 项通过、0 失败、38 项默认忽略。上述 Release 验收单独计数。格式、全目标 check、严格 Clippy、xtask 和 CLI 冒烟均通过。XGame 与 LanternHarbor 体检均为 0 问题。Showcase 的 151 个检查点、同机严格截图与仓库截图门禁输出均与[已归档记录](acceptance/showcase-trace-refresh/README.md)一致。

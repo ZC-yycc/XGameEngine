@@ -1,4 +1,4 @@
-//! 只给显式选择的 S5 窗口测量建立交换链。视口渲染仍由同一条 ScriptedRunner → Renderer 路径完成。
+//! S1 与 S5 显式选择实窗测量时共用一条交换链合成路径。
 //! 用与播放器相同的 egui-wgpu 原生纹理合成，直接观测交换链获取与 present 返回两个边界。
 
 use std::sync::Arc;
@@ -18,12 +18,13 @@ use winit::{
 };
 use xgc_render::GpuContext;
 
-use super::{timings::COMPOSE, HEIGHT, WIDTH};
+use super::{HEIGHT, WIDTH};
 
 const SIZE: PhysicalSize<u32> = PhysicalSize::new(WIDTH, HEIGHT);
 
 #[derive(Default)]
 struct App {
+    title: &'static str,
     window: Option<Arc<Window>>,
     unavailable: bool,
 }
@@ -32,11 +33,11 @@ impl ApplicationHandler for App {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         self.window.get_or_insert_with(|| {
             let attr = Window::default_attributes()
-                .with_title("XGC S5")
+                .with_title(self.title)
                 .with_active(false)
                 .with_inner_size(SIZE)
                 .with_resizable(false);
-            Arc::new(events.create_window(attr).expect("无法打开 S5 窗口"))
+            Arc::new(events.create_window(attr).expect("无法打开测量窗口"))
         });
     }
 
@@ -51,11 +52,17 @@ impl ApplicationHandler for App {
 
 pub(super) struct Display {
     surface: wgpu::Surface<'static>,
+    compose_label: &'static str,
     events: EventLoop<()>,
     app: App,
     painter: Renderer,
     ui: egui::Context,
     image: Option<egui::TextureId>,
+}
+
+pub(super) struct Acquired {
+    frame: wgpu::SurfaceTexture,
+    wait: Duration,
 }
 
 pub(super) struct Presentation {
@@ -66,9 +73,16 @@ pub(super) struct Presentation {
 }
 
 impl Display {
-    pub(super) fn open() -> (Self, GpuContext) {
+    pub(super) fn open(
+        title: &'static str,
+        compose_label: &'static str,
+        capture: bool,
+    ) -> (Self, GpuContext) {
         let mut events = EventLoop::builder().with_any_thread(true).build().unwrap();
-        let mut app = App::default();
+        let mut app = App {
+            title,
+            ..Default::default()
+        };
         events.pump_app_events(Some(Duration::ZERO), &mut app);
         let window = app.window.as_ref().expect("未收到窗口恢复事件");
         assert_eq!(window.inner_size(), SIZE);
@@ -79,20 +93,27 @@ impl Display {
             compatible_surface: Some(&surface),
             force_fallback_adapter: false,
         }))
-        .expect("S5 需要支持交换链的 GPU");
+        .expect("实窗测量需要支持交换链的 GPU");
         let mut config = surface.get_default_config(&adapter, WIDTH, HEIGHT).unwrap();
         let caps = surface.get_capabilities(&adapter);
         config.format = egui_wgpu::preferred_framebuffer_format(&caps.formats).unwrap();
         config.present_mode = wgpu::PresentMode::Fifo;
+        if capture {
+            assert!(
+                caps.usages.contains(wgpu::TextureUsages::COPY_SRC),
+                "当前交换链无法回读合成结果"
+            );
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
-                label: Some("xgc-s5-surface"),
+                label: Some("xgc-bench-surface"),
                 required_features: wgpu::Features::TIMESTAMP_QUERY,
                 ..Default::default()
             },
             None,
         ))
-        .expect("S5 窗口测量要求设备时间戳");
+        .expect("窗口测量要求设备时间戳");
         surface.configure(&device, &config);
         let painter = Renderer::new(&device, config.format, None, 1, true);
         let gpu = GpuContext::from_arc(
@@ -101,12 +122,16 @@ impl Display {
             adapter.get_info(),
             xgc_render::preferred_sample_count(&adapter),
         );
+        let refresh = window
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz());
         println!(
-            "S5 window={WIDTH}x{HEIGHT} surface={:?} present_mode={:?}",
+            "{title} refresh_millihertz={refresh:?} window={WIDTH}x{HEIGHT} surface={:?} present_mode={:?}",
             config.format, config.present_mode
         );
         let display = Self {
             surface,
+            compose_label,
             events,
             app,
             painter,
@@ -114,6 +139,15 @@ impl Display {
             image: None,
         };
         (display, gpu)
+    }
+
+    // 保持与播放器相同的 60 Hz 固定步节奏。慢帧不丢步，也不把后续目标整体后移。
+    pub(super) fn start_frame(&mut self, zero: Instant, step: usize) -> Instant {
+        let deadline = zero + Duration::from_secs_f64(step as f64 / 60.0);
+        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        let start = Instant::now();
+        self.pump();
+        start
     }
 
     pub(super) fn pump(&mut self) {
@@ -124,12 +158,34 @@ impl Display {
         let window = self.app.window.as_ref().unwrap();
         assert_eq!(window.inner_size(), SIZE, "客户区改变");
         assert!(
-            !self.app.unavailable && window.is_minimized() != Some(true),
+            !self.app.unavailable
+                && window.is_visible() != Some(false)
+                && window.is_minimized() != Some(true),
             "窗口不可见"
         );
     }
 
-    pub(super) fn present(&mut self, gpu: &GpuContext, scene: &wgpu::Texture) -> Presentation {
+    // 连续渲染时可提前取帧，避免把等待上一轮刷新计入本轮 GPU 首尾跨度。
+    pub(super) fn acquire(&self) -> Acquired {
+        let start = Instant::now();
+        let frame = self
+            .surface
+            .get_current_texture()
+            .expect("获取交换链图像失败");
+        Acquired {
+            frame,
+            wait: start.elapsed(),
+        }
+    }
+
+    pub(super) fn present(
+        &mut self,
+        gpu: &GpuContext,
+        scene: &wgpu::Texture,
+        ready: Option<Acquired>,
+        readback: Option<&mut Vec<u8>>,
+    ) -> Presentation {
+        assert_eq!((scene.width(), scene.height()), (WIDTH, HEIGHT));
         let device = gpu.device();
         let image = *self.image.get_or_insert_with(|| {
             self.painter.register_native_texture(
@@ -165,16 +221,12 @@ impl Display {
         let commands =
             self.painter
                 .update_buffers(device, gpu.queue(), &mut encoder, &jobs, &screen);
-        let start = Instant::now();
-        let frame = self
-            .surface
-            .get_current_texture()
-            .expect("获取交换链图像失败");
+        let Acquired { frame, wait } = ready.unwrap_or_else(|| self.acquire());
         let acquired = Instant::now();
         let view = frame.texture.create_view(&Default::default());
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some(COMPOSE),
+                label: Some(self.compose_label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
@@ -184,7 +236,7 @@ impl Display {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: gpu.pass_timestamps(COMPOSE),
+                timestamp_writes: gpu.pass_timestamps(self.compose_label),
                 occlusion_query_set: None,
             });
             self.painter
@@ -195,12 +247,18 @@ impl Display {
         for id in output.textures_delta.free {
             self.painter.free_texture(&id);
         }
+        // 只在计量区间外读取真正的交换链图像，不用输入纹理替代窗口输出。
+        if let Some(pixels) = readback {
+            *pixels = gpu
+                .read_texture_rgba8(&frame.texture, WIDTH, HEIGHT)
+                .unwrap();
+        }
         self.app.window.as_ref().unwrap().pre_present_notify();
         let submitted = Instant::now();
         frame.present();
         let end = Instant::now();
         Presentation {
-            acquire: acquired - start,
+            acquire: wait,
             composite: submitted - acquired,
             present: end - submitted,
             end,
