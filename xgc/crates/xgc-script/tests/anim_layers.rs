@@ -3,16 +3,25 @@
 use xgc_base::EntityKey;
 use xgc_world::{AnimLayer, AnimationLayers, Animator, Script, StateMachine, Transform, World};
 
+mod support;
+
+#[test]
+fn repeated_directory_names_cannot_share_lua_sources() {
+    let a = support::script_dir("collision");
+    let b = support::script_dir("collision");
+    assert_ne!(a, b, "相同目录名会复用其他用例的脚本路径");
+    std::fs::write(a.join("layers.lua"), "first").unwrap();
+    std::fs::write(b.join("layers.lua"), "second").unwrap();
+    std::fs::remove_dir_all(&a).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(b.join("layers.lua")).unwrap(),
+        "second"
+    );
+    std::fs::remove_dir_all(&b).unwrap();
+}
+
 fn run_script(body: &str) -> Vec<AnimLayer> {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_layers_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = support::script_dir("lua_layers");
     std::fs::write(
         dir.join("layers.lua"),
         format!("function update(ctx) {body} end\n"),

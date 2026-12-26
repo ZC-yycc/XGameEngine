@@ -1,7 +1,8 @@
 //! 旧相机 API 的挂载回归：从 Lua 真正调用，经帧内视图和 World 计划提交。
 
+mod support;
+
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use glam::{Quat, Vec3};
 use xgc_script::ScriptRuntime;
@@ -11,12 +12,7 @@ struct ScriptRoot(PathBuf);
 
 impl ScriptRoot {
     fn new(sources: &[(&str, &str)]) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("xgc_camera_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
+        let path = support::script_dir("camera");
         for &(name, source) in sources {
             std::fs::write(path.join(name), source).unwrap();
         }

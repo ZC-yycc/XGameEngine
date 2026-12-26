@@ -3,6 +3,8 @@
 //! 之前的实现把俯仰塞进欧拉角的 Z 分量，结果变成绕自身视轴的滚转：相机只转
 //! yaw、俯仰为 0，画面整体歪斜（showcase 第 150 帧截图因此整帧偏移）。
 
+mod support;
+
 use xgc_world::{Script, Transform, World};
 
 /// `look_at` 必须真的把 -Z 朝向对准目标，且不引入滚转（up 仍朝 +Y）。
@@ -100,13 +102,7 @@ struct ScriptDir(std::path::PathBuf);
 
 impl ScriptDir {
     fn with_source(source: &str) -> Self {
-        let time = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir =
-            std::env::temp_dir().join(format!("xgc_lua_look_at_{}_{time}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
+        let dir = support::script_dir("lua_look_at");
         std::fs::write(dir.join("aim.lua"), source).unwrap();
         Self(dir)
     }
