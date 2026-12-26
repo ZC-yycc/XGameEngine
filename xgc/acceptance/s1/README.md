@@ -2,7 +2,68 @@
 
 本目录记录 50,000 实例和 200,000 实例高档的 S1 CPU 与 GPU 实测。夹具仍使用生产渲染路径，窗口尺寸为 1920×1080，MSAA 4×，四级 CSM，八盏配置点光中七盏进入渲染灯槽。机器为 RTX 2060、Vulkan、NVIDIA 610.88。
 
-## 复跑
+## 2026-12-26 静态实例剔除与提交顺序
+
+**50k、200k 离屏计时和按进程采样的专用显存均在预算内。** 仍缺静态城专用窗口 present、磁盘场景反序列化和完整项目冷加载。场景保持 8 盏点光，其中 7 盏实际入槽，未改变灯槽上限。
+
+### 对照结果
+
+[原始样本、运行顺序与 RGBA8 对照](evidence/s1-visibility-20261226.json)以 `59a213c` 为改前版本。200k 在同一台 RTX 2060 上交替运行五对独立 Release 进程，顺序 AB、BA、AB、BA、AB。每进程预热 100 帧，采集 20 帧 GPU 时间戳。表中先取各进程 p99，再汇总五轮，保留全部样本。
+
+| 200k GPU（ms） | 改前 p99 中位数 | 改后 p99 中位数 | 改后各轮 p99 范围 |
+|---|---:|---:|---:|
+| 主实例化 | 16.171008 | 3.391584 | 3.252416–3.601152 |
+| 七个 pass 耗时之和 | 21.663904 | 7.635808 | 7.480896–7.935424 |
+| 第一个 pass 开始到最后一个结束 | 22.889056 | 8.894880 | 8.538112–9.087488 |
+
+50k 使用预热 3 帧、采样 5 帧的时间戳口径，改后总和与跨度 p99 分别为 2.529472 / 2.628320 ms。两档另用独立进程关闭时间戳，预热 3 帧、采样 7 帧，50k / 200k 渲染入口到提交的 CPU p99 为 0.5223 / 1.3912 ms。200k 五轮首次渲染到队列完成耗时 211.78–452.81 ms，有一轮超过 300 ms。该区间从已组好的世界起算，未覆盖项目读取。
+
+两档各自对照的 8,294,400 字节 RGBA8 均完全相同，世界哈希、画面哈希及关闭点光和方向阴影的像素差数也相同。四级 2048² 阴影各绘制一次，主通道仍绘制一次，随后完成 MSAA 解析和色调映射。200k 主通道实际提交 160,472 个实例，四级阴影合计 333,376 个，改前分别为 200,000 和 800,000。50k 的相应提交数为 50,000 和 137,502。
+
+使用下方脚本[独立复跑全部 16 个进程](evidence/s1-replay-20261226.json)，200k 的五轮中总和 p99 最高 8.12 ms，跨度 p99 最高 9.37 ms。两档帧哈希和逐字节对照均复现。复跑单独存档，未混入上表。
+
+### 回归与适用范围
+
+[旧版失败记录](evidence/s1-visibility-red.log)中，窄视口外的全部实例仍提交了一次绘制。[GPU 回归](../../crates/xgc-render/tests/static_visibility.rs)覆盖窄宽视口切换、方向光变化、屏幕外投影物、等深度异色物体与全量绘制逐像素对照。50k 首次复验还发现一个级联完全判空后只剩三次阴影绘制。现在判空的级联保守提交完整投射体，保留四次真实绘制的原断言。
+
+[可见列表](../../crates/xgc-render/src/visibility.rs)只为至少 2,048 项的单模型静态批次分组，每组最多 32 项。相机和每级阴影由各自矩阵筛选，每实例传递一个 32 位槽号。仅对透视相机主轴区间分离并留有深度误差余量的组调整顺序。相交、贴边与可能打平的区间保留实体原序。点光、带姿态或形变的网格、小批次与多模型列表取顺序索引。
+
+### 独立复跑
+
+[对照工具](compare.py)按实际样本重算每个通道、总和与跨度的 p99，核对每帧总和、世界与画面、提交数和预算。只读复核使用已有收据中的像素对照记录。生成新收据时工具会逐字节对照实际帧缓冲，任一轮不达标即失败。两份可执行文件均为 `static_city` 的 Release 测试产物，需分别在基线版本与待验版本编译，输出收据路径须未占用。
+
+```powershell
+python -X utf8 acceptance/s1/compare.py acceptance/s1/evidence/s1-visibility-20261226.json
+python -X utf8 acceptance/s1/compare.py s1-run.json --capture $beforeExe $afterExe $beforeCommit
+```
+
+在 `xgc/` 下运行下方 12 月 21 日的两档 CPU 和 50k GPU 命令。200k GPU 使用以下参数。两版本分别编译并按上表顺序运行，逐次更换 `XGC_S1_RGBA8_OUT` 的保存路径。测试只在 GPU 空闲时串行运行。
+
+```powershell
+$env:CARGO_INCREMENTAL = '0'
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_S1_INSTANCES = '200000'
+$env:XGC_S1_WARMUP = '100'
+$env:XGC_S1_SAMPLES = '20'
+$env:XGC_S1_GPU_TIMESTAMPS = '1'
+$env:XGC_S1_RGBA8_OUT = Join-Path $PWD 's1-frame.raw'
+cargo test --locked --offline -j 3 --release -p xgc-render --test static_city static_city -- --ignored --nocapture --test-threads=1
+```
+
+[进程专用显存采样](evidence/s1-wddm-20261226.json)按测试 PID 汇总同一时刻 WDDM 的 `GPU Process Memory\Dedicated Usage`。每档独立运行三次，50k 最高 253,009,920 B，200k 三次均为 353,677,312 B。最长轮询间隔 31 ms，极短暂的峰值可能落在采样之间。该收据只记录进程专用内存采样峰值，未把整卡占用、进程工作集或共享内存计入。轮询时的帧耗时不参加上表统计。
+
+Windows 上使用 PowerShell 7 运行[独立采样脚本](measure-memory.ps1)，通过 Cargo 的构建结果定位可执行文件。缺少进程计数器或有效采样时脚本会报错。
+
+```powershell
+$build = cargo test --locked --offline --release -p xgc-render --test static_city --no-run --message-format=json
+$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'static_city' -and $_.executable }).executable
+1..3 | ForEach-Object {
+    ./acceptance/s1/measure-memory.ps1 -Executable $exe -Instances 200000
+    ./acceptance/s1/measure-memory.ps1 -Executable $exe -Instances 50000
+}
+```
+
+## 2026-12-21 复跑
 
 在仓库根目录执行 50k CPU 收据
 
@@ -28,7 +89,7 @@ cargo test --locked --offline -j 2 --release -p xgc-render --test static_city st
 
 200k 高档收据使用同一命令，将 `XGC_S1_INSTANCES` 改为 `200000`。本轮的原始日志在 `tmp/xgc-goal-1221/s1-static-final/`。
 
-## 结果
+## 2026-12-21 结果
 
 机读收据见 [`s1-final-20261221.json`](s1-final-20261221.json)。50k CPU `renderer_entry_through_submit` 的 p50 / p99 为 0.6771 / 0.7749 ms，GPU pass 总和 p99 为 5.958624 ms，首个 pass 开始到最后一个 pass 结束的 p99 为 6.698528 ms。200k CPU p50 / p99 为 1.3885 / 2.1009 ms，达到 6.7 ms 预算。200k GPU pass 总和 p99 为 14.450368 ms，首个 pass 开始到最后一个 pass 结束的 p99 为 14.549984 ms，超过 11 ms 预算。50k 实例画面哈希为 `14d291c3ed90bc3f`，200k 实例画面哈希为 `c405258dbb22d4e3`。
 

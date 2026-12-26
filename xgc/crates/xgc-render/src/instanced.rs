@@ -130,6 +130,11 @@ impl GpuContext {
                                 step_mode: wgpu::VertexStepMode::Vertex,
                                 attributes: &wgpu::vertex_attr_array![2 => Float32x3],
                             },
+                            wgpu::VertexBufferLayout {
+                                array_stride: 4,
+                                step_mode: wgpu::VertexStepMode::Instance,
+                                attributes: &wgpu::vertex_attr_array![3 => Uint32],
+                            },
                         ],
                     },
                     primitive: wgpu::PrimitiveState::default(),
@@ -213,6 +218,7 @@ pub(crate) struct InstancedRequest<'a> {
     pub(crate) textures: &'a TextureBinding,
     /// 仅无姿态、单模型静态场景提供。键变化时必须重新写实例流。
     pub(crate) static_cache_key: Option<u64>,
+    pub(crate) indices: &'a super::visibility::Indices,
 }
 
 #[derive(Clone)]
@@ -469,6 +475,11 @@ impl RenderCache {
             }
         }
 
+        // 可见数不写入常驻分组，相机转回时仍须能取回全部实例。
+        for draw in &mut prepared {
+            draw.count = draw.count.min(request.indices.count);
+        }
+        prepared.retain(|draw| draw.count > 0);
         let mut encoder =
             context
                 .device()
@@ -512,6 +523,7 @@ impl RenderCache {
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, mesh.uv_buffer.slice(..));
                 pass.set_vertex_buffer(2, mesh.normal_buffer.slice(..));
+                pass.set_vertex_buffer(3, request.indices.slice());
                 pass.set_bind_group(2, &mesh.texture_group, &[]);
                 if let Some(indices) = &mesh.index_buffer {
                     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);

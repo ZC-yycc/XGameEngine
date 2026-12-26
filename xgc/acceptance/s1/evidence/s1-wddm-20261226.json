@@ -1,0 +1,812 @@
+[
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 4612,
+    "instances": 200000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "c405258dbb22d4e3",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 979631,
+      "shadow_changed_pixels": 120477,
+      "world_state_hash": "1b48721164396680"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 247,
+    "nonzero_polls": 230,
+    "max_poll_gap_ms": 31,
+    "duration_ms": 4001,
+    "peak_sampled_bytes": 353677312,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 13,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 276,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 339,
+        "dedicated_bytes": 1224704
+      },
+      {
+        "elapsed_ms": 355,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 465,
+        "dedicated_bytes": 3592192
+      },
+      {
+        "elapsed_ms": 481,
+        "dedicated_bytes": 9977856
+      },
+      {
+        "elapsed_ms": 496,
+        "dedicated_bytes": 10854400
+      },
+      {
+        "elapsed_ms": 512,
+        "dedicated_bytes": 12038144
+      },
+      {
+        "elapsed_ms": 528,
+        "dedicated_bytes": 19296256
+      },
+      {
+        "elapsed_ms": 543,
+        "dedicated_bytes": 9588736
+      },
+      {
+        "elapsed_ms": 559,
+        "dedicated_bytes": 3592192
+      },
+      {
+        "elapsed_ms": 575,
+        "dedicated_bytes": 5181440
+      },
+      {
+        "elapsed_ms": 591,
+        "dedicated_bytes": 15699968
+      },
+      {
+        "elapsed_ms": 605,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 621,
+        "dedicated_bytes": 116707328
+      },
+      {
+        "elapsed_ms": 700,
+        "dedicated_bytes": 183689216
+      },
+      {
+        "elapsed_ms": 747,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 779,
+        "dedicated_bytes": 320073728
+      },
+      {
+        "elapsed_ms": 809,
+        "dedicated_bytes": 353628160
+      },
+      {
+        "elapsed_ms": 825,
+        "dedicated_bytes": 353636352
+      },
+      {
+        "elapsed_ms": 3517,
+        "dedicated_bytes": 353669120
+      },
+      {
+        "elapsed_ms": 3533,
+        "dedicated_bytes": 353648640
+      },
+      {
+        "elapsed_ms": 3549,
+        "dedicated_bytes": 353677312
+      },
+      {
+        "elapsed_ms": 3581,
+        "dedicated_bytes": 353648640
+      },
+      {
+        "elapsed_ms": 3831,
+        "dedicated_bytes": 320094208
+      },
+      {
+        "elapsed_ms": 3847,
+        "dedicated_bytes": 186007552
+      },
+      {
+        "elapsed_ms": 3863,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 3879,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 3895,
+        "dedicated_bytes": 32768
+      },
+      {
+        "elapsed_ms": 3959,
+        "dedicated_bytes": 0
+      }
+    ]
+  },
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 16740,
+    "instances": 200000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "c405258dbb22d4e3",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 979631,
+      "shadow_changed_pixels": 120477,
+      "world_state_hash": "1b48721164396680"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 245,
+    "nonzero_polls": 226,
+    "max_poll_gap_ms": 31,
+    "duration_ms": 3892,
+    "peak_sampled_bytes": 353677312,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 1,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 287,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 350,
+        "dedicated_bytes": 1228800
+      },
+      {
+        "elapsed_ms": 366,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 476,
+        "dedicated_bytes": 3608576
+      },
+      {
+        "elapsed_ms": 492,
+        "dedicated_bytes": 9986048
+      },
+      {
+        "elapsed_ms": 508,
+        "dedicated_bytes": 10854400
+      },
+      {
+        "elapsed_ms": 524,
+        "dedicated_bytes": 12058624
+      },
+      {
+        "elapsed_ms": 540,
+        "dedicated_bytes": 19296256
+      },
+      {
+        "elapsed_ms": 556,
+        "dedicated_bytes": 10862592
+      },
+      {
+        "elapsed_ms": 572,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 588,
+        "dedicated_bytes": 4435968
+      },
+      {
+        "elapsed_ms": 604,
+        "dedicated_bytes": 7290880
+      },
+      {
+        "elapsed_ms": 620,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 636,
+        "dedicated_bytes": 116707328
+      },
+      {
+        "elapsed_ms": 730,
+        "dedicated_bytes": 183689216
+      },
+      {
+        "elapsed_ms": 762,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 793,
+        "dedicated_bytes": 286453760
+      },
+      {
+        "elapsed_ms": 809,
+        "dedicated_bytes": 320073728
+      },
+      {
+        "elapsed_ms": 825,
+        "dedicated_bytes": 353628160
+      },
+      {
+        "elapsed_ms": 840,
+        "dedicated_bytes": 353636352
+      },
+      {
+        "elapsed_ms": 3459,
+        "dedicated_bytes": 353677312
+      },
+      {
+        "elapsed_ms": 3491,
+        "dedicated_bytes": 353648640
+      },
+      {
+        "elapsed_ms": 3727,
+        "dedicated_bytes": 353677312
+      },
+      {
+        "elapsed_ms": 3743,
+        "dedicated_bytes": 320094208
+      },
+      {
+        "elapsed_ms": 3775,
+        "dedicated_bytes": 9531392
+      },
+      {
+        "elapsed_ms": 3791,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 3807,
+        "dedicated_bytes": 1216512
+      },
+      {
+        "elapsed_ms": 3822,
+        "dedicated_bytes": 32768
+      },
+      {
+        "elapsed_ms": 3886,
+        "dedicated_bytes": 0
+      }
+    ]
+  },
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 6768,
+    "instances": 200000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "c405258dbb22d4e3",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 979631,
+      "shadow_changed_pixels": 120477,
+      "world_state_hash": "1b48721164396680"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 243,
+    "nonzero_polls": 224,
+    "max_poll_gap_ms": 31,
+    "duration_ms": 3862,
+    "peak_sampled_bytes": 353677312,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 1,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 289,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 337,
+        "dedicated_bytes": 28672
+      },
+      {
+        "elapsed_ms": 353,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 369,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 480,
+        "dedicated_bytes": 3608576
+      },
+      {
+        "elapsed_ms": 496,
+        "dedicated_bytes": 9986048
+      },
+      {
+        "elapsed_ms": 512,
+        "dedicated_bytes": 10854400
+      },
+      {
+        "elapsed_ms": 528,
+        "dedicated_bytes": 12132352
+      },
+      {
+        "elapsed_ms": 544,
+        "dedicated_bytes": 19296256
+      },
+      {
+        "elapsed_ms": 560,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 575,
+        "dedicated_bytes": 3600384
+      },
+      {
+        "elapsed_ms": 591,
+        "dedicated_bytes": 6385664
+      },
+      {
+        "elapsed_ms": 607,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 623,
+        "dedicated_bytes": 116707328
+      },
+      {
+        "elapsed_ms": 702,
+        "dedicated_bytes": 183689216
+      },
+      {
+        "elapsed_ms": 733,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 780,
+        "dedicated_bytes": 320073728
+      },
+      {
+        "elapsed_ms": 795,
+        "dedicated_bytes": 353628160
+      },
+      {
+        "elapsed_ms": 827,
+        "dedicated_bytes": 353636352
+      },
+      {
+        "elapsed_ms": 3414,
+        "dedicated_bytes": 353677312
+      },
+      {
+        "elapsed_ms": 3446,
+        "dedicated_bytes": 353665024
+      },
+      {
+        "elapsed_ms": 3461,
+        "dedicated_bytes": 353677312
+      },
+      {
+        "elapsed_ms": 3477,
+        "dedicated_bytes": 353648640
+      },
+      {
+        "elapsed_ms": 3730,
+        "dedicated_bytes": 320094208
+      },
+      {
+        "elapsed_ms": 3746,
+        "dedicated_bytes": 252985344
+      },
+      {
+        "elapsed_ms": 3762,
+        "dedicated_bytes": 6799360
+      },
+      {
+        "elapsed_ms": 3778,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 3794,
+        "dedicated_bytes": 32768
+      },
+      {
+        "elapsed_ms": 3857,
+        "dedicated_bytes": 0
+      }
+    ]
+  },
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 28980,
+    "instances": 50000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "14d291c3ed90bc3f",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 226410,
+      "shadow_changed_pixels": 20041,
+      "world_state_hash": "749182ba5e12d040"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 101,
+    "nonzero_polls": 91,
+    "max_poll_gap_ms": 29,
+    "duration_ms": 1630,
+    "peak_sampled_bytes": 253009920,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 1,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 167,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 230,
+        "dedicated_bytes": 2076672
+      },
+      {
+        "elapsed_ms": 245,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 356,
+        "dedicated_bytes": 8728576
+      },
+      {
+        "elapsed_ms": 372,
+        "dedicated_bytes": 9990144
+      },
+      {
+        "elapsed_ms": 388,
+        "dedicated_bytes": 10854400
+      },
+      {
+        "elapsed_ms": 404,
+        "dedicated_bytes": 18432000
+      },
+      {
+        "elapsed_ms": 420,
+        "dedicated_bytes": 10862592
+      },
+      {
+        "elapsed_ms": 436,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 451,
+        "dedicated_bytes": 4513792
+      },
+      {
+        "elapsed_ms": 467,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 483,
+        "dedicated_bytes": 116707328
+      },
+      {
+        "elapsed_ms": 499,
+        "dedicated_bytes": 183689216
+      },
+      {
+        "elapsed_ms": 515,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 531,
+        "dedicated_bytes": 252964864
+      },
+      {
+        "elapsed_ms": 547,
+        "dedicated_bytes": 252968960
+      },
+      {
+        "elapsed_ms": 1400,
+        "dedicated_bytes": 253009920
+      },
+      {
+        "elapsed_ms": 1431,
+        "dedicated_bytes": 252977152
+      },
+      {
+        "elapsed_ms": 1495,
+        "dedicated_bytes": 252993536
+      },
+      {
+        "elapsed_ms": 1511,
+        "dedicated_bytes": 252977152
+      },
+      {
+        "elapsed_ms": 1527,
+        "dedicated_bytes": 7622656
+      },
+      {
+        "elapsed_ms": 1543,
+        "dedicated_bytes": 32768
+      }
+    ]
+  },
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 19484,
+    "instances": 50000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "14d291c3ed90bc3f",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 226410,
+      "shadow_changed_pixels": 20041,
+      "world_state_hash": "749182ba5e12d040"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 101,
+    "nonzero_polls": 90,
+    "max_poll_gap_ms": 31,
+    "duration_ms": 1610,
+    "peak_sampled_bytes": 253009920,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 1,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 163,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 211,
+        "dedicated_bytes": 28672
+      },
+      {
+        "elapsed_ms": 227,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 243,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 339,
+        "dedicated_bytes": 3592192
+      },
+      {
+        "elapsed_ms": 355,
+        "dedicated_bytes": 8728576
+      },
+      {
+        "elapsed_ms": 371,
+        "dedicated_bytes": 10784768
+      },
+      {
+        "elapsed_ms": 387,
+        "dedicated_bytes": 12038144
+      },
+      {
+        "elapsed_ms": 403,
+        "dedicated_bytes": 18563072
+      },
+      {
+        "elapsed_ms": 419,
+        "dedicated_bytes": 10862592
+      },
+      {
+        "elapsed_ms": 434,
+        "dedicated_bytes": 2408448
+      },
+      {
+        "elapsed_ms": 449,
+        "dedicated_bytes": 4435968
+      },
+      {
+        "elapsed_ms": 480,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 512,
+        "dedicated_bytes": 183689216
+      },
+      {
+        "elapsed_ms": 528,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 544,
+        "dedicated_bytes": 252964864
+      },
+      {
+        "elapsed_ms": 560,
+        "dedicated_bytes": 252968960
+      },
+      {
+        "elapsed_ms": 1382,
+        "dedicated_bytes": 253001728
+      },
+      {
+        "elapsed_ms": 1397,
+        "dedicated_bytes": 253009920
+      },
+      {
+        "elapsed_ms": 1429,
+        "dedicated_bytes": 252977152
+      },
+      {
+        "elapsed_ms": 1509,
+        "dedicated_bytes": 118956032
+      },
+      {
+        "elapsed_ms": 1524,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 1539,
+        "dedicated_bytes": 32768
+      },
+      {
+        "elapsed_ms": 1602,
+        "dedicated_bytes": 0
+      }
+    ]
+  },
+  {
+    "counter": "GPU Process Memory\\Dedicated Usage",
+    "pid": 25320,
+    "instances": 50000,
+    "adapter": {
+      "backend": "Vulkan",
+      "device_type": "DiscreteGpu",
+      "driver": "NVIDIA",
+      "driver_info": "610.88",
+      "name": "NVIDIA GeForce RTX 2060"
+    },
+    "evidence": {
+      "frame_rgba8_hash": "14d291c3ed90bc3f",
+      "identical_without_ninth_light": true,
+      "points_changed_pixels": 226410,
+      "shadow_changed_pixels": 20041,
+      "world_state_hash": "749182ba5e12d040"
+    },
+    "warmup": 100,
+    "samples": 20,
+    "polls": 99,
+    "nonzero_polls": 88,
+    "max_poll_gap_ms": 31,
+    "duration_ms": 1609,
+    "peak_sampled_bytes": 252977152,
+    "budget_bytes": 3000000000,
+    "changes": [
+      {
+        "elapsed_ms": 1,
+        "dedicated_bytes": 0
+      },
+      {
+        "elapsed_ms": 165,
+        "dedicated_bytes": 24576
+      },
+      {
+        "elapsed_ms": 229,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 245,
+        "dedicated_bytes": 2404352
+      },
+      {
+        "elapsed_ms": 341,
+        "dedicated_bytes": 3592192
+      },
+      {
+        "elapsed_ms": 357,
+        "dedicated_bytes": 8728576
+      },
+      {
+        "elapsed_ms": 373,
+        "dedicated_bytes": 10784768
+      },
+      {
+        "elapsed_ms": 389,
+        "dedicated_bytes": 12038144
+      },
+      {
+        "elapsed_ms": 404,
+        "dedicated_bytes": 18563072
+      },
+      {
+        "elapsed_ms": 420,
+        "dedicated_bytes": 10862592
+      },
+      {
+        "elapsed_ms": 436,
+        "dedicated_bytes": 2408448
+      },
+      {
+        "elapsed_ms": 467,
+        "dedicated_bytes": 116441088
+      },
+      {
+        "elapsed_ms": 483,
+        "dedicated_bytes": 116707328
+      },
+      {
+        "elapsed_ms": 514,
+        "dedicated_bytes": 252899328
+      },
+      {
+        "elapsed_ms": 529,
+        "dedicated_bytes": 252964864
+      },
+      {
+        "elapsed_ms": 545,
+        "dedicated_bytes": 252968960
+      },
+      {
+        "elapsed_ms": 1397,
+        "dedicated_bytes": 252977152
+      },
+      {
+        "elapsed_ms": 1508,
+        "dedicated_bytes": 51773440
+      },
+      {
+        "elapsed_ms": 1524,
+        "dedicated_bytes": 2207744
+      },
+      {
+        "elapsed_ms": 1540,
+        "dedicated_bytes": 32768
+      },
+      {
+        "elapsed_ms": 1603,
+        "dedicated_bytes": 0
+      }
+    ]
+  }
+]

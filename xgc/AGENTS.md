@@ -210,6 +210,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/tone.rs` | ACES 曲线 CPU 镜像与 8 位对表辅助；另含着色器平光口径的 CPU 镜像（`ambient_light` / `fresnel_schlick` / `sky_kd_env`），平光测试期望值由它现算；`env_brdf_approx` / `env_specular` 已随预过滤环境 IBL 删除——镜像必须镜像着色器，留着就是死代码 |
 | `crates/xgc-base/src/render_settings.rs` | 项目画面与画质的类型、缺省值和消毒规则。迁移、原生清单、cooked 签名和渲染宿主共用，各宿主通过 `Renderer::apply_project_settings` 生效。MSAA 按设备支持降档，有效 LOD 偏置乘画质缩放，灯的分辨率覆盖画质档 |
 | `crates/xgc-render/src/shadow_csm.rs` | 方向光阴影 CPU 侧：单级拟合 `fit_directional_shadow`（关 CSM 的等价退路）+ **4 级 CSM** `cascade_splits`（λ=0.7）/ `cascade_shadow_matrices`（逐级紧致正交拟合、纹素吸附防抖；带 `overlap` 把非 0 级拟合框近端多铺 `overlap × 本级跨度`，并回填 `view_range` 的相机深度范围），与旧端逐行同式 |
+| `crates/xgc-render/src/visibility.rs` | 单模型静态批次的可见实例槽号。相机与每个方向光级联独立裁剪，主通道只重排深度区间分离的组。整级判空保留完整投射体，点光使用完整列表。回归见 `tests/static_visibility.rs` |
 | `crates/xgc-render/src/shadow.rs` | 方向光阴影 GPU 侧：2048² 深度**数组**（每层一级）+ 逐级深度 pass；静态与蒙皮投射体共用同一支 pass 与同一套 depth bias；接收端按视线深度选层 + 3×3 PCF（`render.shadow` 开时可切 PCSS + 级间混合）、偏置随 N·L 放大；另持 `PointShadowTarget`，点光六面复用同一支深度管线与实例缓冲（`ShadowStats::point_draw_calls` 是诊断口径）；`render` 同时接受方向光级联与点光计划，两者可以只有一个 |
 | `crates/xgc-render/src/sky_draw.rs` | 天空盒 pass：全屏三角形 + 解析天空逐像素求值（远平面 / `LessEqual` / 不写深度），`inv_view_proj` 反推视线方向；着色器 = `sky_common.wgsl`（公式唯一一份、不声明绑定）+ 本地 `SkyFrame`（`inv_view_proj` / `eye` / 嵌套 `SkyUniform`，160B 布局不变） |
 | `crates/xgc-render/src/renderer/hdr.rs` | HDR 中间目标与呈现：按尺寸缓存 `Rgba16Float` 场景纹理（采样数 > 1 时另有一张多采样纹理，`SceneViews` 每帧给场景 pass 与收尾 resolve 的视图），按输出格式缓存全屏 tone-map pipeline；tone pass 的 6 个绑定里带三级光晕输入（关闭时绑场景纹理占位）；tone-map 输入由调用方给的视图决定（HDR 场景或 TAA 解析结果），`present(..., scene, format, Look { bloom, exposure }, glow)` 每帧建绑定组；tone-map 之后可选跑一趟 FXAA（`crates/xgc-render/src/fxaa.rs`，落点由调用方给的视图决定），TAA 开着时 FXAA 让位 |
@@ -330,9 +331,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 ## 当前下一步（按顺序）
 
-> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。性能读数沿用 12 月 25 日全量复测。
+> 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU 和进程专用显存读数。
 
-1. **S1 200k GPU 预算**：主实例化 pass 与全部 GPU pass 总和 p99 仍高于 11 ms（2026-12-25 实测 pass 总和 p99 21.19 ms、稳定段约 13–15 ms），需要渲染架构专项，不能靠调夹具 / 阈值关闭。
+1. **S1 静态城** 50k、200k 离屏 CPU / GPU 和按进程采样的显存预算已达。专用窗口 present 与磁盘反序列化及完整项目冷加载仍待复验。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

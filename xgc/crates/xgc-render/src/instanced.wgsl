@@ -15,7 +15,7 @@ fn vs(
     @location(1) uv: vec2<f32>,
     // 模型空间法线；全零 = 模型没导法线（片元退回屏幕导数）。
     @location(2) normal: vec3<f32>,
-    @builtin(instance_index) index: u32,
+    @location(3) index: u32,
 ) -> SceneVsOut {
     let instance = instances[index];
     var out: SceneVsOut;

@@ -143,6 +143,9 @@ impl super::Renderer {
                 previous[1]
             },
         ];
+        if let Some(cascades) = prepared.cascades.as_ref() {
+            self.visibility.shadows(context, cascades);
+        }
         let target = self
             .shadow
             .get_or_insert_with(|| crate::shadow::ShadowTarget::new(context, sizes));
@@ -152,6 +155,7 @@ impl super::Renderer {
         }
         // 蒙皮投射体的 palette / model 并进阴影自己的竞技场，所以这里要可变的 target。
         let mut sources = crate::shadow_skin::CasterSources {
+            visibility: &self.visibility,
             meshes: &mut self.meshes,
             gpu_meshes: &mut self.gpu_meshes,
             skin_meshes: &mut self.skin_meshes,

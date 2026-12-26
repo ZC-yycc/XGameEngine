@@ -3,7 +3,7 @@
 > 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
 >
-> 现行门槛见[仍开放的割接条件](#仍开放的割接条件)，预制体见[12 月 26 日复验](acceptance/m3-apply/README.md)，性能数字见[12 月 25 日全量复测](#2026-12-25-全量复测校准)。2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
+> 现行门槛见[仍开放的割接条件](#仍开放的割接条件)，预制体见[12 月 26 日复验](acceptance/m3-apply/README.md)，静态城见[12 月 26 日 S1 复验](acceptance/s1/README.md)，其余性能数字见[12 月 25 日全量复测](#2026-12-25-全量复测校准)。2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
 > **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板及生产 Renderer 视口绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读视口截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。该收据关闭无头视口渲染子项，不能代替原生窗口交换链、真实鼠标操控、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 >
@@ -1416,10 +1416,10 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M2 | 远岸接力四路回放已通过。S1 50k 的 CPU 6.7 ms 与 GPU pass 总和、首尾跨度预算已达，200k CPU 已达，12 月 25 日 GPU pass 总和 p99 **21.190816 ms** 仍超过 11 ms，正式窗口/显存峰值复验待补。 |
+| M2 | 远岸接力四路回放已通过。[S1 两档](acceptance/s1/README.md)的 CPU、GPU pass 总和与首尾跨度、按进程采样的专用显存均在预算内。正式窗口 present、磁盘反序列化与完整项目冷加载待补。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
 | M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 无脚本世界快路径后，五轮完整固定步到提交均低于 6.7 ms，隔离姿态诊断仍未达。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
-| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 50k CPU/GPU 和 200k CPU 已达，200k GPU仍未达。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
+| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S1 剩余条件见 M2。S3 五轮完整固定步到提交已达，GPU pass 子项已达，显存、冷加载和隔离姿态仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
 | M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
@@ -1612,3 +1612,11 @@ S5 流式（需 2 GiB 夹具、3,600 步）、M3 实窗鼠标 / Gizmo 演练、M
 在 `xgc/` 下以 `CARGO_INCREMENTAL=0`、`RUST_TEST_THREADS=1`、`--locked --offline` 运行。格式检查、全目标 check、严格 Clippy 和 xtask 均退出 0。MSVC 的建库提示仍显示为 `linker_messages`。xtask 检查 594 个 Rust 文件，22 个超过 600 行软上限，最大 964 行。17 个 crate 依赖方向正确，31 个类型的 schema 两次导出均为 81,617 字节且内容相同。CLI 的 `check`、`plan`、`run 60` 通过，60 帧哈希为 `f4bc029f5f995b91`。原始 XGame 和 LanternHarbor 项目体检均为 0 问题。
 
 初次测试与另一轮链接共用输出目录，Windows 拒绝启动占用中的 `project_components`。一次并发链接另报 LNK1120。降低并发后，完整工作区复跑的 235 个目标共 1,246 项通过、0 失败、37 项忽略。针对新增迁移断言与插件测试另行复跑的 35 项全部通过，不重复计入总数。 最终用 `cargo test --workspace --all-targets --locked --offline --no-fail-fast -j 3 -- --test-threads=1` 统一复核，见[全量测试日志](acceptance/m3-apply/evidence/workspace-20261226.log)。
+
+### 2026-12-26 S1 静态城 GPU 复验
+
+[S1 静态城收据和复跑命令](acceptance/s1/README.md)记录了工作负载、改前失败用例、五对交替测试和按 PID 单独采集的 WDDM 专用内存。200k 每轮 GPU 总和及首尾跨度 p99 均低于 11 ms。50k 和 200k 帧缓冲各自与改前逐字节一致。窗口呈现和完整项目冷加载仍按[开放条件](#仍开放的割接条件)跟踪。
+
+[全工作区测试](acceptance/s1/evidence/workspace-20261226.log)使用 `cargo test --offline --locked --workspace --all-targets --no-fail-fast -j 3 -- --test-threads=1`，236 个目标共 1,250 项通过、0 失败、37 项默认忽略。格式、全目标检查、严格 Clippy、xtask、CLI 的 check / run 60 / plan 与两个项目体检均通过。MSVC 的建库提示仍显示为 `linker_messages`，xtask 报告 596 个 Rust 文件，其中 22 个超过 600 行软上限，最大 964 行。两条 CPU 几何回归已单独加入 XGC 工作流并在本机复跑。
+
+[Showcase 门禁](acceptance/s1/evidence/showcase-20261226.log)的 151 个检查点均通过。首次对无设备指纹的仓库图强制判总差异，四张均超过 2%。按[既有截图流程](acceptance/README.md)复验，仓库图结构性差异最高 0.06%，同机旧端参考严格比较总差异最高 0.78%，结构性最高 0.06%。均复现[12 月 21 日的结果](acceptance/showcase-trace-refresh/README.md)，未修改截图参考和阈值。

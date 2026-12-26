@@ -63,6 +63,7 @@ pub(super) struct SkinnedShadow {
 /// 阴影 pass 要用的网格来源：三份缓存 + 贴图绑定。打成一个结构避免 `render`
 /// 参数爆表，也让"哪些缓存是投影必需的"在一处写清。
 pub(super) struct CasterSources<'a> {
+    pub(super) visibility: &'a super::visibility::Visibility,
     pub(super) meshes: &'a mut MeshCache,
     pub(super) gpu_meshes: &'a mut GpuMeshCache,
     pub(super) skin_meshes: &'a mut GpuSkinMeshCache,

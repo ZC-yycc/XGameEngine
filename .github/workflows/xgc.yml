@@ -119,6 +119,10 @@ jobs:
           --test layers --test mesh --test root_motion_library
           --test skeleton --test skinning
 
+      # 只用 CPU 验证包围盒裁剪与深度顺序。逐像素和时间戳仍在带 GPU 的验收机跑。
+      - name: Static instance visibility
+        run: 'cargo test --locked -p xgc-render --lib visibility::tests::'
+
       # release 吞吐只打印不设阈值（见 `crates/xgc-sim/tests/steady_state.rs` 的
       # 模块文档：CI 机器与开发机差异太大，写死阈值等于给机器调验收线）。
       # 这一步的价值是把「CI 上跑得动、数字留在日志里」变成一条可追溯基线。

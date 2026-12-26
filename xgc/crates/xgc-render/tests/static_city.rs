@@ -284,6 +284,7 @@ fn assert_frame(stats: RenderStats, instances: usize) {
     // 静态实例按模型合批，八份材质通过实例流传入。方向阴影与全屏 pass 另计。
     assert_eq!(stats.draw_calls, 1);
     assert_eq!(stats.passes, 2);
+    assert!(stats.culled_instances < instances, "主通道必须提交可见实例");
     assert_eq!(stats.point_shadow_draw_calls, 0);
     assert_eq!(stats.ui_draws, 0);
 }
@@ -419,6 +420,10 @@ fn static_city() {
     assert_frame(cold, instances);
     assert_eq!(cold.directional_shadow_passes, CSM_CASCADES);
     assert_eq!(cold.directional_shadow_draw_calls, CSM_CASCADES);
+    if instances == 200_000 {
+        assert!(cold.culled_instances > 0);
+    }
+    assert!((1..instances * CSM_CASCADES).contains(&cold.culled_shadow_instances));
     assert_eq!(renderer.meshes().len(), 1);
     assert_eq!(renderer.gpu_mesh_count(), 1);
     println!(
@@ -563,6 +568,8 @@ fn static_city() {
             "mesh_and_material_cache_fill_with_warm_filesystem": ms(asset_cache_fill),
             "cold_renderer_entry_through_submit": ms(cold_render),
             "cold_renderer_entry_through_queue_complete": ms(cold_complete) },
+        "submitted_instances": { "main": instances - cold.culled_instances,
+            "directional_total": instances * CSM_CASCADES - cold.culled_shadow_instances },
         "draw_calls": { "main_geometry": cold.draw_calls, "point_shadow": cold.point_shadow_draw_calls,
             "ui": cold.ui_draws, "directional_shadow": cold.directional_shadow_draw_calls,
             "tone_map_from_source": 1, "logical_passes": cold.passes },

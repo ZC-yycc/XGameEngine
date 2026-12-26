@@ -46,6 +46,9 @@ mod view;
 pub struct RenderStats {
     pub draws: usize,
     pub draw_calls: usize,
+    /// 由相机和各级方向光视锥实际省下的实例数，后者按级累加。
+    pub culled_instances: usize,
+    pub culled_shadow_instances: usize,
     pub ui_draws: usize,
     /// 逻辑渲染阶段数；不等于底层 wgpu RenderPass 个数。
     pub passes: usize,
@@ -81,6 +84,7 @@ struct PrefetchScan {
 
 pub struct Renderer {
     cache: RenderCache,
+    visibility: super::visibility::Visibility,
     meshes: MeshCache,
     gpu_meshes: GpuMeshCache,
     skin_meshes: GpuSkinMeshCache,
@@ -180,6 +184,7 @@ impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
             cache: RenderCache::new(),
+            visibility: Default::default(),
             meshes,
             gpu_meshes: GpuMeshCache::new(),
             skin_meshes: GpuSkinMeshCache::new(),
@@ -444,7 +449,20 @@ impl Renderer {
         // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
         // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
         self.trim_models(world, eye);
+        let mesh = if cacheable
+            && list.single_model()
+            && !list.has_pose()
+            && list.len() >= super::visibility::MIN_INSTANCES
+        {
+            self.meshes
+                .get(&list.items[0].model)
+                .map_err(|err| GpuError::Mesh(err.to_string()))?
+        } else {
+            None
+        };
+        self.visibility.rebuild(&list, mesh);
         let list = Arc::new(list);
+        self.static_draw_cache = None;
         if cacheable && list.single_model() {
             self.static_draw_cache = Some((static_key, Arc::clone(&list)));
         }
@@ -522,8 +540,9 @@ impl Renderer {
         let sample_count = views.sample_count;
         let scene_view = &views.view;
         let resolve_view = views.resolve.as_ref();
-        // 阴影投射体 = 全部 draw：旧端蒙皮网格与静态网格一样进阴影批次。
+        // 阴影从完整列表独立筛选，不用相机可见集排除画面外投射体。
         // 拟合用**未抖动**矩阵（TAA 的抖动只叠在相机上，见 `taa_pass.rs`）。
+        self.visibility.prepare(context, list.len(), view_proj);
         let prepared = self.prepare_shadow(
             context,
             world,
@@ -627,6 +646,7 @@ impl Renderer {
             clear_color,
             textures,
             static_cache_key: static_instance_key,
+            indices: self.visibility.main(),
         };
         let mut draw_calls = self.cache.draw_list_instanced(context, &mut request)?;
         let mut skin_uniform_buffers = 0usize;
@@ -758,7 +778,12 @@ impl Renderer {
         if let Some(resolve) = resolve_view {
             context.resolve_scene_view(scene_view, resolve);
         }
+        let (culled_instances, culled_shadow_instances) = self
+            .visibility
+            .culled(draws, prepared.stats.directional_passes);
         Ok(RenderStats {
+            culled_instances,
+            culled_shadow_instances,
             draws,
             draw_calls,
             ui_draws: 0,

@@ -1,0 +1,32 @@
+参考集 acceptance --strict-total
+gate: gpu=NVIDIA GeForce RTX 2060 backend=Vulkan driver=NVIDIA driver_info=610.88
+gate: 参考目录没有 env.json
+gate: 总差异按阈值判定
+gate: trace 逐帧对照通过（151 帧）
+gate: frame-1 差异 15.88%（限 2.00%） 结构性 0.03%（限 0.50%）mean_abs 0.05 max 38 -> 未通过
+gate: frame-150 差异 16.00%（限 2.00%） 结构性 0.02%（限 0.50%）mean_abs 0.05 max 78 -> 未通过
+gate: frame-200 差异 15.81%（限 2.00%） 结构性 0.06%（限 0.50%）mean_abs 0.05 max 129 -> 未通过
+gate: frame-300 差异 16.25%（限 2.00%） 结构性 0.06%（限 0.50%）mean_abs 0.05 max 124 -> 未通过
+gate: 4 项未通过
+
+参考集 ../tmp/xgc-cutover-20261221/showcase-reference --strict-total
+gate: gpu=NVIDIA GeForce RTX 2060 backend=Vulkan driver=NVIDIA driver_info=610.88
+gate: 参考环境指纹一致
+gate: 总差异按阈值判定
+gate: trace 逐帧对照通过（151 帧）
+gate: frame-1 差异 0.49%（限 2.00%） 结构性 0.03%（限 0.50%）mean_abs 0.01 max 38 -> 通过
+gate: frame-150 差异 0.50%（限 2.00%） 结构性 0.02%（限 0.50%）mean_abs 0.00 max 51 -> 通过
+gate: frame-200 差异 0.78%（限 2.00%） 结构性 0.06%（限 0.50%）mean_abs 0.01 max 129 -> 通过
+gate: frame-300 差异 0.65%（限 2.00%） 结构性 0.06%（限 0.50%）mean_abs 0.01 max 124 -> 通过
+gate: 全部通过
+
+参考集 acceptance
+gate: gpu=NVIDIA GeForce RTX 2060 backend=Vulkan driver=NVIDIA driver_info=610.88
+gate: 参考目录没有 env.json
+gate: 总差异仅诊断（要强制请加 --strict-total）
+gate: trace 逐帧对照通过（151 帧）
+gate: frame-1 差异 15.88%（仅诊断，未判） 结构性 0.03%（限 0.50%）mean_abs 0.05 max 38 -> 通过
+gate: frame-150 差异 16.00%（仅诊断，未判） 结构性 0.02%（限 0.50%）mean_abs 0.05 max 78 -> 通过
+gate: frame-200 差异 15.81%（仅诊断，未判） 结构性 0.06%（限 0.50%）mean_abs 0.05 max 129 -> 通过
+gate: frame-300 差异 16.25%（仅诊断，未判） 结构性 0.06%（限 0.50%）mean_abs 0.05 max 124 -> 通过
+gate: 全部通过

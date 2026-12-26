@@ -1,0 +1,400 @@
+//! 单模型静态批次的实例索引。相机和每个方向光级联各自筛选，只更新 4 字节槽号，
+//! 保留原始矩阵与材质缓冲。点光、动态、形变与小批次共用顺序索引。
+
+use super::camera::Mat4;
+use super::draw::DrawList;
+use super::gpu::GpuContext;
+use super::mesh::Mesh;
+use super::shadow::{ShadowCascades, SHADOW_CASCADES};
+use super::shot::Bounds;
+use std::ops::Range;
+
+// 对大批次按连续实例合并包围盒，机位变化时不再逐实例投影。
+// 空间相距很远的相邻行提前分组，避免一条横跨整个场景的盒子挡住剔除。
+pub(super) const MIN_INSTANCES: usize = 2048;
+const GROUP_SIZE: u32 = 32;
+
+struct Cluster {
+    bounds: Bounds,
+    slots: Range<u32>,
+}
+
+impl Cluster {
+    fn build(list: &DrawList, mesh: &Mesh) -> Vec<Self> {
+        if mesh.positions.iter().flatten().any(|v| !v.is_finite()) {
+            return Vec::new();
+        }
+        let Some(local) = Bounds::from_mesh(mesh) else {
+            return Vec::new();
+        };
+        let mut groups: Vec<Cluster> = Vec::new();
+        for (index, item) in list.items.iter().enumerate() {
+            let model = item.transform;
+            if !model.iter().all(|x| x.is_finite())
+                || model[3] != 0.0
+                || model[7] != 0.0
+                || model[11] != 0.0
+                || model[15] != 1.0
+            {
+                return Vec::new();
+            }
+            let bounds = local.transformed(model);
+            if !bounds.min.iter().chain(&bounds.max).all(|x| x.is_finite()) {
+                return Vec::new();
+            }
+            if let Some(last) = groups.last_mut() {
+                if last.slots.end - last.slots.start < GROUP_SIZE
+                    && (0..3).all(|a| {
+                        let padding = (bounds.max[a] - bounds.min[a])
+                            .max(last.bounds.max[a] - last.bounds.min[a]);
+                        bounds.min[a] <= last.bounds.max[a] + padding
+                            && bounds.max[a] >= last.bounds.min[a] - padding
+                    })
+                {
+                    last.bounds.union_point(bounds.min);
+                    last.bounds.union_point(bounds.max);
+                    last.slots.end += 1;
+                    continue;
+                }
+            }
+            groups.push(Self {
+                bounds,
+                slots: index as u32..index as u32 + 1,
+            });
+        }
+        groups
+    }
+}
+
+// WebGPU 齐次裁剪的六个半空间。只有最大支撑点也严格落在平面外才丢整组。
+// 在消去大坐标前预留浮点运算误差，非有限输入和贴边盒一律保留。
+struct Frustum {
+    planes: [[f32; 4]; 6],
+    scale: [f32; 4],
+}
+
+impl Frustum {
+    fn new(matrix: Mat4) -> Self {
+        let row = |i: usize| [matrix[i], matrix[i + 4], matrix[i + 8], matrix[i + 12]];
+        let w = row(3);
+        let plane = |i: usize, sign: f32| std::array::from_fn(|j| w[j] + sign * row(i)[j]);
+        let scale = std::array::from_fn(|j| (0..4).map(|i| row(i)[j].abs()).fold(0.0, f32::max));
+        Self {
+            scale,
+            planes: [
+                plane(0, 1.0),
+                plane(0, -1.0),
+                plane(1, 1.0),
+                plane(1, -1.0),
+                row(2),
+                plane(2, -1.0),
+            ],
+        }
+    }
+
+    fn intersects(&self, bounds: &Bounds) -> bool {
+        // 远平面 w-z 的两项可能相消，不能用相减之后的系数估算舍入误差。
+        let mut scale = self.scale[3] + 1.0;
+        for a in 0..3 {
+            scale += self.scale[a] * bounds.min[a].abs().max(bounds.max[a].abs());
+        }
+        !self.planes.iter().any(|p| {
+            let mut distance = p[3];
+            for (axis, &coefficient) in p[..3].iter().enumerate() {
+                let support = if coefficient < 0.0 {
+                    bounds.min[axis]
+                } else {
+                    bounds.max[axis]
+                };
+                distance += support * coefficient;
+            }
+            distance < -32.0 * f32::EPSILON * scale
+        })
+    }
+}
+
+struct Band {
+    start: usize,
+    near: f32,
+    far: f32,
+}
+
+// 透视投影的 w 行给出相机前向。仅交换主轴上完全分离且远近相反的区间。
+// 有重叠或深度量化可能打平时合回原序，保住 Less 下同深度的首个实体。
+fn front_to_back(visible: &mut [usize], groups: &[Cluster], matrix: Mat4, bands: &mut Vec<Band>) {
+    let forward = [matrix[3], matrix[7], matrix[11]];
+    let axis = (0..3)
+        .max_by(|&a, &b| forward[a].abs().total_cmp(&forward[b].abs()))
+        .unwrap();
+    if forward[axis].abs() < 0.5 || !matrix.iter().all(|x| x.is_finite()) {
+        return;
+    }
+    let direction = forward[axis].signum();
+    let projection_scale = matrix[2 + axis * 4] / forward[axis];
+    let z_offset = (matrix[14] - projection_scale * matrix[15]).abs();
+    if z_offset <= f32::EPSILON {
+        return;
+    }
+    bands.clear();
+    for (i, &index) in visible.iter().enumerate() {
+        let bounds = &groups[index].bounds;
+        let mut w = matrix[15];
+        for (a, &f) in forward.iter().enumerate() {
+            w += (f * bounds.min[a]).max(f * bounds.max[a]);
+        }
+        // 透视深度 a + b/w 的导数绝对值为 |b|/w²，用组内最远点放大深度误差。
+        let padding = 4.0
+            * f32::EPSILON
+            * (w * w / z_offset + bounds.min[axis].abs() + bounds.max[axis].abs() + 1.0);
+        let a = direction * bounds.min[axis];
+        let b = direction * bounds.max[axis];
+        let mut band = Band {
+            start: i,
+            near: a.min(b) - padding,
+            far: a.max(b) + padding,
+        };
+        while bands.last().is_some_and(|prev| prev.near <= band.far) {
+            let prev = bands.pop().unwrap();
+            band.start = prev.start;
+            band.near = prev.near.min(band.near);
+            band.far = prev.far.max(band.far);
+        }
+        bands.push(band);
+    }
+    if bands.len() < 2 {
+        return;
+    }
+    let mut end = visible.len();
+    for band in bands.iter().rev() {
+        visible[band.start..end].reverse();
+        end = band.start;
+    }
+    visible.reverse();
+}
+
+#[derive(Default)]
+struct Scratch {
+    groups: Vec<usize>,
+    bands: Vec<Band>,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+pub(super) struct Indices {
+    buffer: Option<wgpu::Buffer>,
+    matrix: Option<[u32; 16]>,
+    pub count: u32,
+}
+
+impl Indices {
+    pub fn slice(&self) -> wgpu::BufferSlice<'_> {
+        self.buffer.as_ref().expect("实例索引已经上传").slice(..)
+    }
+
+    fn upload(&mut self, context: &GpuContext, bytes: &[u8]) {
+        self.count = (bytes.len() / 4) as u32;
+        let size = bytes.len().max(4) as u64;
+        if self.buffer.as_ref().is_none_or(|b| b.size() < size) {
+            self.buffer = Some(context.device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("xgc-visible-instances"),
+                size: size.next_power_of_two(),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
+                mapped_at_creation: false,
+            }));
+        }
+        if !bytes.is_empty() {
+            context
+                .queue()
+                .write_buffer(self.buffer.as_ref().unwrap(), 0, bytes);
+        }
+    }
+
+    fn update(
+        &mut self,
+        context: &GpuContext,
+        groups: &[Cluster],
+        matrix: Mat4,
+        sort: bool,
+        scratch: &mut Scratch,
+    ) {
+        let key = matrix.map(f32::to_bits);
+        if self.matrix == Some(key) {
+            return;
+        }
+        let frustum = Frustum::new(matrix);
+        let finite = matrix.iter().all(|x| x.is_finite());
+        let visible = &mut scratch.groups;
+        visible.clear();
+        visible.extend(
+            (0..groups.len()).filter(|&i| !finite || frustum.intersects(&groups[i].bounds)),
+        );
+        if sort {
+            front_to_back(visible, groups, matrix, &mut scratch.bands)
+        }
+        scratch.bytes.clear();
+        for &index in visible.iter() {
+            scratch
+                .bytes
+                .extend(groups[index].slots.clone().flat_map(u32::to_le_bytes));
+        }
+        self.upload(context, &scratch.bytes);
+        self.matrix = Some(key);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Visibility {
+    groups: Vec<Cluster>,
+    direct: Indices,
+    main: Indices,
+    sun: [Indices; SHADOW_CASCADES],
+    scratch: Scratch,
+}
+
+impl Visibility {
+    pub fn rebuild(&mut self, list: &DrawList, mesh: Option<&Mesh>) {
+        self.groups.clear();
+        if let Some(mesh) = mesh.filter(|mesh| mesh.morph.is_none()) {
+            self.groups = Cluster::build(list, mesh);
+        }
+        self.main.matrix = None;
+        for layer in &mut self.sun {
+            layer.matrix = None
+        }
+    }
+
+    pub fn prepare(&mut self, context: &GpuContext, count: usize, matrix: Mat4) {
+        if self.direct.count < count as u32 {
+            self.scratch.bytes.clear();
+            self.scratch
+                .bytes
+                .extend((0..(count as u32).next_power_of_two()).flat_map(u32::to_le_bytes));
+            self.direct.upload(context, &self.scratch.bytes);
+        }
+        if !self.groups.is_empty() {
+            self.main
+                .update(context, &self.groups, matrix, true, &mut self.scratch);
+        }
+    }
+
+    pub fn shadows(&mut self, context: &GpuContext, cascades: &ShadowCascades) {
+        if self.groups.is_empty() {
+            return;
+        }
+        for (slots, matrix) in self
+            .sun
+            .iter_mut()
+            .zip(cascades.view_proj)
+            .take(cascades.count)
+        {
+            slots.update(context, &self.groups, matrix, false, &mut self.scratch);
+        }
+    }
+
+    pub fn main(&self) -> &Indices {
+        if self.groups.is_empty() {
+            &self.direct
+        } else {
+            &self.main
+        }
+    }
+
+    pub fn shadow(&self, level: Option<usize>) -> &Indices {
+        // 每个有效级联保留真实的投射体绘制。整级判空时保守提交完整列表，
+        // 不用空 draw 冒充投射体，也不把相机列表借给阴影。
+        if let Some(i) = level.filter(|&i| !self.groups.is_empty() && self.sun[i].count > 0) {
+            &self.sun[i]
+        } else {
+            &self.direct
+        }
+    }
+
+    pub fn culled(&self, count: usize, levels: usize) -> (usize, usize) {
+        if self.groups.is_empty() {
+            return (0, 0);
+        }
+        (
+            count - self.main.count as usize,
+            self.sun
+                .iter()
+                .take(levels)
+                .filter(|v| v.count > 0)
+                .map(|v| count - v.count as usize)
+                .sum(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::{look_at_rh, mul, orthographic_rh, perspective_rh_zo, transform_point};
+
+    #[test]
+    fn culling_requires_all_eight_corners_outside_one_clip_plane() {
+        let view = look_at_rh([2.0, 3.0, 5.0], [0.0; 3], [0.0, 1.0, 0.0]);
+        for projection in [
+            perspective_rh_zo(1.1, 1.7, 0.1, 30.0),
+            orthographic_rh(-4.0, 4.0, -3.0, 3.0, 0.2, 20.0),
+        ] {
+            let matrix = mul(projection, view);
+            let frustum = Frustum::new(matrix);
+            let mut culled = 0;
+            for i in 0..4096 {
+                let min = [i % 16, i / 16 % 16, i / 256].map(|d| d as f32 - 8.5);
+                let bounds = Bounds {
+                    min,
+                    max: min.map(|a| a + 1.0),
+                };
+                if frustum.intersects(&bounds) {
+                    continue;
+                }
+                culled += 1;
+                let distances = bounds.corners().map(|[x, y, z]| {
+                    let [x, y, z, w] = transform_point(matrix, [x, y, z, 1.0]);
+                    [w + x, w - x, w + y, w - y, z, w - z]
+                });
+                assert!((0..6).any(|p| distances.iter().all(|d| d[p] < 0.0)));
+            }
+            assert!((1..4096).contains(&culled));
+        }
+        let frustum = Frustum::new(perspective_rh_zo(1.1, 1.0, 0.1, 10000.0));
+        for z in [-0.1, -10000.0] {
+            let p = [0.0, 0.0, z];
+            assert!(frustum.intersects(&Bounds { min: p, max: p }));
+        }
+    }
+
+    #[test]
+    fn only_separated_bands_change_order() {
+        let groups = [
+            (80.0, 81.0),
+            (79.9999, 79.9999),
+            (7.0, 9.0),
+            (6.0, 7.0),
+            (2.0, 3.0),
+        ]
+        .map(|(near, far)| Cluster {
+            bounds: Bounds {
+                min: [-1.0, -1.0, -far],
+                max: [1.0, 1.0, -near],
+            },
+            slots: 0..1,
+        });
+        let mut visible = [0, 1, 2, 3, 4];
+        front_to_back(
+            &mut visible,
+            &groups,
+            orthographic_rh(-2.0, 2.0, -2.0, 2.0, 0.1, 100.0),
+            &mut Vec::new(),
+        );
+        assert_eq!(visible, [0, 1, 2, 3, 4]);
+        front_to_back(
+            &mut visible,
+            &groups,
+            perspective_rh_zo(1.0, 1.0, 0.1, 100.0),
+            &mut Vec::new(),
+        );
+        assert_eq!(visible, [4, 2, 3, 0, 1]);
+    }
+}

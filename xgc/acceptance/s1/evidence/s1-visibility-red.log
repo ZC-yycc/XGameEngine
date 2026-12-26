@@ -1,0 +1,20 @@
+running 1 test
+test changing_aspect_recomputes_visibility_before_reusing_the_instance_stream ... FAILED
+
+failures:
+
+---- changing_aspect_recomputes_visibility_before_reusing_the_instance_stream stdout ----
+
+thread 'changing_aspect_recomputes_visibility_before_reusing_the_instance_stream' (11936) panicked at crates\xgc-render\tests\static_visibility.rs:35:13:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    changing_aspect_recomputes_visibility_before_reusing_the_instance_stream
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+error: test failed, to rerun pass `-p xgc-render --test static_visibility`

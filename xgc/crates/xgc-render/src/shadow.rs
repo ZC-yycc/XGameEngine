@@ -30,7 +30,7 @@ struct Instance {
 var<storage, read> instances: array<Instance>;
 
 @vertex
-fn vs(@location(0) position: vec3<f32>, @builtin(instance_index) index: u32) -> @builtin(position) vec4<f32> {
+fn vs(@location(0) position: vec3<f32>, @location(1) index: u32) -> @builtin(position) vec4<f32> {
     let world = instances[index].model * vec4<f32>(position, 1.0);
     return frame.light_view_proj * world;
 }
@@ -211,11 +211,18 @@ impl ShadowTarget {
                 module: &shader,
                 entry_point: Some("vs"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 12,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                }],
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: 4,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![1 => Uint32],
+                    },
+                ],
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -419,7 +426,6 @@ impl ShadowTarget {
                 self.instance_buffer = Some((buffer, bind));
             }
         }
-        let instance_bind = &self.instance_buffer.as_ref().unwrap().1;
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("xgc-shadow-encoder"),
@@ -444,13 +450,11 @@ impl ShadowTarget {
                     timestamp_writes: context.pass_timestamps(label),
                     occlusion_query_set: None,
                 });
-                directional_draw_calls += draw_casters(
+                directional_draw_calls += self.draw_casters(
                     &mut pass,
-                    &self.pipeline,
                     frame_bind,
-                    instance_bind,
                     casters,
-                    &self.static_batches,
+                    sources.visibility.shadow(Some(cascade)),
                     gpu_meshes,
                 );
                 directional_draw_calls +=
@@ -479,13 +483,11 @@ impl ShadowTarget {
                         timestamp_writes: context.pass_timestamps(label),
                         occlusion_query_set: None,
                     });
-                    draw_casters(
+                    self.draw_casters(
                         &mut pass,
-                        &self.pipeline,
                         frame_bind,
-                        instance_bind,
                         casters,
-                        &self.static_batches,
+                        sources.visibility.shadow(None),
                         gpu_meshes,
                     );
                     self.skin
@@ -508,6 +510,39 @@ impl ShadowTarget {
             point_draw_calls,
         })
     }
+    fn draw_casters(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        frame_bind: &wgpu::BindGroup,
+        casters: &[super::shadow_skin::Caster<'_>],
+        indices: &super::visibility::Indices,
+        gpu_meshes: &GpuMeshCache,
+    ) -> usize {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(1, indices.slice());
+        pass.set_bind_group(0, frame_bind, &[]);
+        pass.set_bind_group(1, &self.instance_buffer.as_ref().unwrap().1, &[]);
+        let mut draw_calls = 0;
+        for slots in &self.static_batches {
+            let slots = slots.start..slots.end.min(indices.count);
+            if slots.is_empty() {
+                continue;
+            }
+            let caster = &casters[slots.start as usize];
+            let Some(gpu) = gpu_meshes.get(caster.mesh_key.as_ref()) else {
+                continue;
+            };
+            pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
+            if let Some(indices) = &gpu.index_buffer {
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..gpu.indices, 0, slots);
+            } else {
+                pass.draw(0..gpu.vertices, slots);
+            }
+            draw_calls += 1;
+        }
+        draw_calls
+    }
 }
 
 /// 一帧实际执行的方向光阴影阶段与提交数、点光逐面投射体数和蒙皮缓冲分配数。
@@ -519,7 +554,7 @@ pub(crate) struct ShadowStats {
     pub(crate) point_draw_calls: usize,
 }
 
-/// 只合并同网格的连续槽位。`instance_index` 仍直接查原顺序的模型矩阵，
+/// 只合并同网格的连续槽位。实例流中的槽号仍查原顺序的模型矩阵，
 /// CPU 蒙皮按实体区分网格，GPU 蒙皮由另一条管线绘制并保留自己的槽位。
 fn batch_static_casters(casters: &[super::shadow_skin::Caster<'_>], batches: &mut Vec<Range<u32>>) {
     batches.clear();
@@ -533,36 +568,6 @@ fn batch_static_casters(casters: &[super::shadow_skin::Caster<'_>], batches: &mu
         }
         start = end;
     }
-}
-
-fn draw_casters(
-    pass: &mut wgpu::RenderPass<'_>,
-    pipeline: &wgpu::RenderPipeline,
-    frame_bind: &wgpu::BindGroup,
-    instance_bind: &wgpu::BindGroup,
-    casters: &[super::shadow_skin::Caster<'_>],
-    batches: &[Range<u32>],
-    gpu_meshes: &GpuMeshCache,
-) -> usize {
-    pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, frame_bind, &[]);
-    pass.set_bind_group(1, instance_bind, &[]);
-    let mut draw_calls = 0;
-    for slots in batches {
-        let caster = &casters[slots.start as usize];
-        let Some(gpu) = gpu_meshes.get(caster.mesh_key.as_ref()) else {
-            continue;
-        };
-        pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
-        if let Some(indices) = &gpu.index_buffer {
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..gpu.indices, 0, slots.clone());
-        } else {
-            pass.draw(0..gpu.vertices, slots.clone());
-        }
-        draw_calls += 1;
-    }
-    draw_calls
 }
 
 #[cfg(test)]
