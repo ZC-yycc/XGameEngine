@@ -1,0 +1,7 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-b24f0c275de38855.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-b24f0c275de38855.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+  = note: the `linker_messages` lint ignores `-D warnings`
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.49s

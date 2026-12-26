@@ -85,30 +85,22 @@ impl super::Renderer {
         );
         let mut prepared =
             PreparedShadows::none(point.map(|light| point_shadow::plan(light, sizes[1])));
-        let static_cache_key =
-            (super::static_draw_world(world) && list.single_model()).then(|| world.revision());
+        let cacheable = super::static_draw_world(world);
+        let static_cache_key = (cacheable && list.single_model()).then(|| world.revision());
         // 拟合需使用实际纹理尺寸，否则纹素吸附与采样会对不上。
         if let Some(light) = sun {
-            let bounds = if super::static_draw_world(world) {
-                let revision = world.revision();
-                if let Some((cached_revision, bounds)) = self.static_bounds_cache.as_ref() {
-                    if *cached_revision == revision {
-                        *bounds
-                    } else {
-                        let bounds = crate::shot::scene_bounds(world, &mut self.meshes)
-                            .map_err(|err| GpuError::Mesh(err.to_string()))?;
-                        self.static_bounds_cache = Some((revision, bounds));
-                        bounds
-                    }
-                } else {
-                    let bounds = crate::shot::scene_bounds(world, &mut self.meshes)
-                        .map_err(|err| GpuError::Mesh(err.to_string()))?;
-                    self.static_bounds_cache = Some((revision, bounds));
+            let bounds = match self.static_bounds_cache {
+                Some((revision, bounds)) if cacheable && revision == world.revision() => bounds,
+                _ => {
+                    // 静态单模型已逐项求过相同的世界盒，未分组的列表仍走通用取景。
+                    let bounds = match self.visibility.scene_bounds() {
+                        Some(bounds) => Some(bounds),
+                        None => crate::shot::scene_bounds(world, &mut self.meshes)
+                            .map_err(|err| GpuError::Mesh(err.to_string()))?,
+                    };
+                    self.static_bounds_cache = cacheable.then(|| (world.revision(), bounds));
                     bounds
                 }
-            } else {
-                crate::shot::scene_bounds(world, &mut self.meshes)
-                    .map_err(|err| GpuError::Mesh(err.to_string()))?
             };
             if let Some(bounds) = bounds {
                 if let Some(inverse) = invert(view_proj) {

@@ -445,7 +445,9 @@ impl Renderer {
         self.await_visible_prefetch(&list);
         compose_colors(&mut self.meshes, &mut list, selected)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
-        super::animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
+        if !cacheable {
+            super::animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
+        }
         // 本帧可见模型已全部 `get` 并固定；此刻收敛预算，只淘汰本帧没用到且
         // 离相机远的旧模型（含被预取挤出来的条目），不会踢到正在画的模型。
         self.trim_models(world, eye);
@@ -461,6 +463,10 @@ impl Renderer {
             None
         };
         self.visibility.rebuild(&list, mesh);
+        // 无 LOD、完整覆盖且唯一的模型已驻留，任意预取半径内都没有待加载项。
+        if mesh.is_some() && list.len() == world.count::<MeshRenderer>() {
+            self.prefetch_scan = Some(self.prefetch_key(world, eye));
+        }
         let list = Arc::new(list);
         self.static_draw_cache = None;
         if cacheable && list.single_model() {

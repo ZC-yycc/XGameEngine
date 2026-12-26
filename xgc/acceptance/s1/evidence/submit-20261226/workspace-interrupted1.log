@@ -1,0 +1,14 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling wgpu-hal v23.0.1
+   Compiling wgpu-core v23.0.1
+   Compiling wgpu v23.0.1
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+   Compiling xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+error: expected relocatable expression
+
+error: could not compile `xgc-sim` (lib) due to 1 previous error

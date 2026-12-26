@@ -1,0 +1,19 @@
+native-50000-1.log {'configure': 0.26990000000000003, 'device': 443.9272, 'drop_document': 3.4347000000000003, 'load': 185.7649, 'queue': 1.7483, 'read_decode': 17.3282, 'render': 41.016, 'restore_host': 165.002, 'step': 5.316999999999999, 'to_first_frame': 234.1161, 'to_readback': 239.8322, 'with_device': 678.0433}
+pack-50000-1.log {'configure': 0.3031, 'device': 423.402, 'drop_document': 1.4661, 'load': 66.90859999999999, 'queue': 1.6561, 'read_decode': 29.6143, 'render': 39.3827, 'restore_host': 35.828199999999995, 'step': 5.2446, 'to_first_frame': 113.49510000000001, 'to_readback': 119.897, 'with_device': 536.8971}
+native-200000-1.log {'configure': 0.2621, 'device': 418.1638, 'drop_document': 12.208699999999999, 'load': 759.4161, 'queue': 8.1835, 'read_decode': 85.2547, 'render': 105.4597, 'restore_host': 661.9526999999999, 'step': 20.3245, 'to_first_frame': 893.6459, 'to_readback': 899.4058, 'with_device': 1311.8097}
+pack-200000-1.log {'configure': 0.24689999999999998, 'device': 428.9927, 'drop_document': 7.377, 'load': 266.7844, 'queue': 9.729800000000001, 'read_decode': 113.7869, 'render': 102.6976, 'restore_host': 145.62050000000002, 'step': 23.6469, 'to_first_frame': 403.1056, 'to_readback': 409.8174, 'with_device': 832.0983}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 19, in run
+    subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '[WindowsPath('E:/GitHubClone/XGameEngine/xgc/target/release/deps/xgc_player-41c820cf04628baf.exe'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 3221225477.
+
+pack-200000-2.log
+
+running 1 test
+test static_city_load::cold ...

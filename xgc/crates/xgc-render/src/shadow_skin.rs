@@ -5,10 +5,9 @@
 //! `skin_vertex.wgsl`、palette 来自 `skinned::palette_bytes`，都与主场景同一份；
 //! 这里只管阴影用的资源与绘制。
 
-use std::borrow::Cow;
+use std::{ops::Range, sync::Arc};
 
 use super::assets::MeshCache;
-use super::camera::Mat4;
 use super::draw::DrawItem;
 use super::gpu::GpuContext;
 use super::gpu_mesh::GpuMeshCache;
@@ -23,18 +22,15 @@ const SHADOW_SKIN_WGSL: &str = concat!(
 /// 阴影投射体只需要模型矩阵，比主场景的实例 uniform（96 B）小。
 const SHADOW_MODEL_UNIFORM_BYTES: u64 = 64;
 
-/// 一个阴影投射体：`gpu_meshes` 里已就绪的网格键 + 模型矩阵。
-///
-/// `palette` 有值 = 这一条走 GPU 蒙皮管线；否则按实例化顶点流画（静态网格与
-/// CPU 回退的已变形顶点都在这一类）。
-pub(super) struct Caster<'a> {
-    /// 静态 / CPU 回退投射体借用 draw list 的模型路径；形变键（`deform:实体:模型`）才拥有。
-    pub(super) mesh_key: Cow<'a, str>,
-    pub(super) model: Mat4,
+/// 连续槽号直接指向绘制列表，缺网格留下空位。GPU 蒙皮独占一个槽，
+/// CPU 变形的网格键含实体 ID，均不会混进同模型的静态批次。
+pub(super) struct CasterBatch {
+    pub(super) mesh_key: Arc<str>,
+    pub(super) slots: Range<u32>,
     pub(super) palette: Option<Vec<u8>>,
 }
 
-impl Caster<'_> {
+impl CasterBatch {
     /// GPU 蒙皮投射体由 palette 管线画，实例化那支要跳过它们。
     pub(super) fn skins_here(&self) -> bool {
         self.palette.is_some()
@@ -72,25 +68,26 @@ pub(super) struct CasterSources<'a> {
 
 /// 把 draw list 解析成阴影投射体：静态网格原样上传，CPU 回退蒙皮在这里先算一遍
 /// 变形顶点（阴影 pass 排在主 pass 之前，不能等主 pass 上传）。
-pub(super) fn prepare<'a>(
+pub(super) fn prepare(
     context: &GpuContext,
-    items: &'a [DrawItem],
+    items: &[DrawItem],
     sources: &mut CasterSources<'_>,
-) -> Result<Vec<Caster<'a>>, String> {
-    let mut casters = Vec::with_capacity(items.len());
-    // 上一项静态投射体缓存：50k 同模型场景里每项都命中，省掉每项两次 MeshCache
-    // 查找、gpu_meshes 上传去重与 String 键克隆；静态 `mesh_key` 直接借用 draw list。
-    let mut last_static: Option<&'a str> = None;
-    for item in items {
-        let model: &'a str = item.model.as_str();
-        if item.pose.is_none() && last_static == Some(model) {
-            casters.push(Caster {
-                mesh_key: Cow::Borrowed(model),
-                model: item.transform,
-                palette: None,
-            });
-            continue;
+) -> Result<Vec<CasterBatch>, String> {
+    let mut casters: Vec<CasterBatch> = Vec::new();
+    // 前一项权重为零并不保证下一项也为零，只有无形变目标的模型才能跳过解析。
+    let mut reusable = false;
+    for (index, item) in items.iter().enumerate() {
+        let slot = index as u32;
+        if reusable && item.pose.is_none() {
+            if let Some(last) = casters
+                .last_mut()
+                .filter(|last| last.mesh_key == item.model)
+            {
+                last.slots.end += 1;
+                continue;
+            }
         }
+        reusable = false;
         let Some(mesh) = sources
             .meshes
             .get(&item.model)
@@ -121,7 +118,7 @@ pub(super) fn prepare<'a>(
                     .map(|skin| skin.inverse_bind.as_slice())
                     .unwrap_or(&[]);
                 (
-                    Cow::Borrowed(model),
+                    Arc::clone(&item.model),
                     Some(skinned::palette_bytes(pose, inverse_bind)),
                 )
             }
@@ -139,7 +136,7 @@ pub(super) fn prepare<'a>(
                     normals.as_deref(),
                     sources.textures,
                 );
-                (Cow::Owned(key), None)
+                (Arc::from(key), None)
             }
             None if morph_active => {
                 let key = format!("deform:{}:{}", item.entity.raw(), item.model);
@@ -153,22 +150,27 @@ pub(super) fn prepare<'a>(
                     normals.as_deref(),
                     sources.textures,
                 );
-                (Cow::Owned(key), None)
+                (Arc::from(key), None)
             }
             None => {
                 sources
                     .gpu_meshes
                     .upload(context, &item.model, mesh, sources.textures);
-                (Cow::Borrowed(model), None)
+                (Arc::clone(&item.model), None)
             }
         };
-        // 只有静态项能进入下一项的快速路径；蒙皮 / 形变项照旧完整解析。
-        if item.pose.is_none() && !morph_active {
-            last_static = Some(model);
+        reusable = item.pose.is_none() && mesh.morph.is_none();
+        if palette.is_none() {
+            if let Some(last) = casters.last_mut().filter(|last| {
+                !last.skins_here() && last.slots.end == slot && last.mesh_key == mesh_key
+            }) {
+                last.slots.end += 1;
+                continue;
+            }
         }
-        casters.push(Caster {
+        casters.push(CasterBatch {
             mesh_key,
-            model: item.transform,
+            slots: slot..slot + 1,
             palette,
         });
     }
@@ -269,9 +271,10 @@ impl SkinnedShadow {
     pub(super) fn bindings(
         &mut self,
         context: &GpuContext,
-        casters: &[Caster],
+        casters: &[CasterBatch],
+        items: &[DrawItem],
     ) -> (Vec<SkinnedBinding>, usize) {
-        let skinned: Vec<&Caster> = casters
+        let skinned: Vec<&CasterBatch> = casters
             .iter()
             .filter(|caster| caster.skins_here())
             .collect();
@@ -295,7 +298,7 @@ impl SkinnedShadow {
         }
         for (bytes, caster) in models.iter_mut().take(skinned.len()).zip(&skinned) {
             bytes.clear();
-            for value in caster.model {
+            for value in items[caster.slots.start as usize].transform {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }

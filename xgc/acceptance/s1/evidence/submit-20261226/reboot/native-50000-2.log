@@ -1,0 +1,5 @@
+running 1 test
+test static_city_load::cold ... S1_COLD {"adapter":"AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }","cooked":false,"instances":50000,"main":50000,"ms":{"configure":0.2567,"device":430.1083,"drop_document":1.1708999999999998,"load":182.8319,"queue":1.6634,"read_decode":17.4253,"render":40.7467,"restore_host":164.2357,"step":4.9902,"to_first_frame":230.4889,"to_readback":235.87050000000002,"with_device":660.5972},"rgba8":"14d291c3ed90bc3f","shadow":137502,"world":"749182ba5e12d040"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.72s

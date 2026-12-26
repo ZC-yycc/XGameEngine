@@ -1,0 +1,13 @@
+running 1 test
+test static_city_load::cold ...
+thread 'static_city_load::cold' (23464) panicked at crates\xgc-player\src\static_city_load.rs:88:42:
+called `Result::unwrap()` on an `Err` value: "cooked 文件校验失败：文件内容变化：Worlds/Scenes/city.xgcb"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    static_city_load::cold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.56s

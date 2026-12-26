@@ -1,5 +1,7 @@
 //! 从世界抽取网格、材质和变换，主绘制与阴影共用选定的网格。
 
+use std::{collections::HashSet, sync::Arc};
+
 use xgc_base::{EntityId, EntityKey};
 use xgc_world::{
     AnimationLayers, Animator, GlobalTransform, LodGroup, Material, MeshRenderer, Morph, Parent,
@@ -40,7 +42,7 @@ pub struct AnimatorSample {
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrawItem {
     pub entity: EntityId,
-    pub model: String,
+    pub model: Arc<str>,
     /// 实体覆盖的基色乘子（`render.material` 缺省 = 白）。
     pub color: [f32; 4],
     /// 有效粗糙度。`compose_colors` 之前的值只在**实体带 `render.material`**
@@ -49,7 +51,7 @@ pub struct DrawItem {
     /// 有效金属度，由 `compose_colors` 从模型材质 / `.mat` 资产解析。
     pub metallic: f32,
     /// `.mat` 资产引用（空串 = 不用资产）；渲染时与模型材质因子一起乘进 `color`。
-    pub material_asset: String,
+    pub material_asset: Arc<str>,
     /// 实体是否带 `render.material` 组件。
     ///
     /// 旧端叠加顺序是 `模型材质 → .mat 资产 → 实体覆盖`：没有组件时模型材质的
@@ -182,6 +184,17 @@ fn visit_draw_candidates<'a>(
     camera: Option<([f32; 3], f32)>,
     mut visit: impl FnMut(EntityKey, EntityId, &'a GlobalTransform, &'a str),
 ) {
+    // 无 LOD 时直接成对借用两列。不按实体回查已知的模型，也不计算距离。
+    if world.count::<LodGroup>() == 0 {
+        world.for_each2::<MeshRenderer, GlobalTransform>(|key, mesh, transform| {
+            if !mesh.model.is_empty() {
+                if let Some(id) = world.entity(key) {
+                    visit(key, id, transform, &mesh.model);
+                }
+            }
+        });
+        return;
+    }
     let mut visit_key = |key: EntityKey| {
         let Some(entity) = world.entity(key) else {
             return;
@@ -226,25 +239,49 @@ pub(crate) fn collect_bounds_inputs(world: &World) -> Vec<BoundsInput<'_>> {
     inputs
 }
 
+/// 名字只在抽取的一帧内驻留。列表可以比世界活得久，离开列表的路径不会跨场景累积。
+fn shared_path(paths: &mut HashSet<Arc<str>>, path: &str) -> Arc<str> {
+    if let Some(cached) = paths.get(path) {
+        return Arc::clone(cached);
+    }
+    let owned = Arc::<str>::from(path);
+    paths.insert(Arc::clone(&owned));
+    owned
+}
+
 fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList {
     // 预分配避免 4→65536 的反复扩容与 50k 项搬移（大场景里两者都是可见开销）。
     let mut items = Vec::with_capacity(world.count::<MeshRenderer>() + world.count::<LodGroup>());
+    let mut paths = HashSet::new();
+    // 整个世界没有这种列时，逐实体查找必然失败。
+    let has_morph = world.count::<Morph>() != 0;
+    let has_skeleton = world.count::<Skeleton>() != 0;
+    let has_layers = world.count::<AnimationLayers>() != 0;
+    let has_animator = world.count::<Animator>() != 0;
     visit_draw_candidates(world, camera, |key, entity, transform, model| {
         let material = world.get::<Material>(key);
-        let morph_weights = world
-            .get::<Morph>(key)
-            .map(|morph| morph.weights.clone())
-            .unwrap_or_default();
-        let pose = skeleton_pose(world, key);
+        let morph_weights = if has_morph {
+            world
+                .get::<Morph>(key)
+                .map(|morph| morph.weights.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let pose = if has_skeleton {
+            skeleton_pose(world, key)
+        } else {
+            None
+        };
         // 场景骨骼姿态优先：迁移过来的 glTF 角色没有 Skeleton 实体，走模型自带动画。
         // 混合层：状态机 / 时钟已由 `AnimationLayerSystem` 推进，这里只把组件
         // 投影成渲染侧参数；场景骨骼姿态（SkeletonPose）路径不消费模型层栈。
-        let layers = if pose.is_some() {
+        let layers = if !has_layers || pose.is_some() {
             Vec::new()
         } else {
             build_layers(world, key)
         };
-        let animation = if pose.is_some() {
+        let animation = if !has_animator || pose.is_some() {
             None
         } else {
             world
@@ -278,13 +315,14 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
         };
         items.push(DrawItem {
             entity,
-            model: model.to_owned(),
+            model: shared_path(&mut paths, model),
             color: material.map_or([1.0; 4], |material| material.base_color),
             roughness: material.map_or(0.0, |material| material.roughness),
             metallic: material.map_or(0.0, |material| material.metallic),
-            material_asset: material
-                .map(|material| material.asset.clone())
-                .unwrap_or_default(),
+            material_asset: shared_path(
+                &mut paths,
+                material.map_or("", |material| &material.asset),
+            ),
             has_material: material.is_some(),
             metallic_override: material.is_some_and(|material| material.metallic_override),
             roughness_override: material.is_some_and(|material| material.roughness_override),
@@ -296,7 +334,8 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
             animated_morph: None,
         });
     });
-    items.sort_by_key(|item| item.entity);
+    // 持久 ID 在世界内唯一，排序没有同键次序可保留，避免申请与整个列表等大的暂存。
+    items.sort_unstable_by_key(|item| item.entity);
     DrawList::from_sorted_items(items)
 }
 

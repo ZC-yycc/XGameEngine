@@ -2,8 +2,6 @@
 //!
 //! CPU 侧的级联拟合在 `shadow_csm`（纯函数、可单测）；这里只负责资源与绘制。
 
-use std::ops::Range;
-
 use super::draw::DrawItem;
 use super::gpu::GpuContext;
 use super::gpu_mesh::GpuMeshCache;
@@ -65,14 +63,14 @@ pub(crate) struct ShadowTarget {
     /// 点光立方体阴影的六面深度图与面视图。
     point: PointShadowTarget,
     instance_layout: wgpu::BindGroupLayout,
-    static_batches: Vec<Range<u32>>,
+    batches: Vec<super::shadow_skin::CasterBatch>,
     /// 阴影实例缓冲与绑定组跨帧复用（容量够就只 `write_buffer`）：50k 投射体每帧
     /// 3.2MB 新建 buffer/bind 是纯开销；字节打包暂存一并复用。
     instance_buffer: Option<(wgpu::Buffer, wgpu::BindGroup)>,
     instance_bytes: Vec<u8>,
     /// 无姿态静态场景的投射体列表。模型矩阵和批次不随光视图矩阵变化，按世界
     /// revision 复用，避免每帧重扫 50k DrawItem 并重新打包 3.2 MiB。
-    static_casters: Option<(u64, Vec<super::shadow_skin::Caster<'static>>)>,
+    static_key: Option<u64>,
     /// 每级 / 每面复用的光视图 uniform。每帧只覆写 64 字节矩阵，避免在 S1 的
     /// 十个阴影 pass 上重复创建 GPU buffer 和 bind group。
     frame_slots: [ShadowFrameSlot; SHADOW_CASCADES + POINT_SHADOW_FACES],
@@ -259,10 +257,10 @@ impl ShadowTarget {
             skin,
             point: PointShadowTarget::new(context, point),
             instance_layout,
-            static_batches: Vec::new(),
+            batches: Vec::new(),
             instance_buffer: None,
             instance_bytes: Vec::new(),
-            static_casters: None,
+            static_key: None,
             frame_slots,
         }
     }
@@ -335,57 +333,30 @@ impl ShadowTarget {
         if items.is_empty() || (directional_passes == 0 && point.is_none()) {
             return Ok(ShadowStats::default());
         }
-        let cache_hit = static_cache_key.is_some_and(|key| {
-            self.static_casters
-                .as_ref()
-                .is_some_and(|(cached, _)| *cached == key)
-        });
-        let cached_casters = cache_hit.then(|| self.static_casters.take().unwrap().1);
-        let fresh_casters;
-        let casters = if cache_hit {
-            cached_casters.as_ref().unwrap()
-        } else {
-            fresh_casters = super::shadow_skin::prepare(context, items, sources)?;
-            &fresh_casters
-        };
-        if casters.is_empty() {
-            if let (Some(key), Some(casters)) = (static_cache_key, cached_casters) {
-                self.static_casters = Some((key, casters));
-            }
-            return Ok(ShadowStats::default());
-        }
+        let cache_hit = static_cache_key.is_some() && self.static_key == static_cache_key;
         if !cache_hit {
-            batch_static_casters(casters, &mut self.static_batches);
-            if let Some(key) = static_cache_key {
-                if casters.iter().all(|caster| !caster.skins_here()) {
-                    let owned = casters
-                        .iter()
-                        .map(|caster| super::shadow_skin::Caster {
-                            mesh_key: std::borrow::Cow::Owned(caster.mesh_key.to_string()),
-                            model: caster.model,
-                            palette: None,
-                        })
-                        .collect();
-                    self.static_casters = Some((key, owned));
-                } else {
-                    self.static_casters = None;
-                }
-            } else {
-                self.static_casters = None;
+            self.static_key = None;
+            self.batches = super::shadow_skin::prepare(context, items, sources)?;
+            if self.batches.is_empty() {
+                return Ok(ShadowStats::default());
+            }
+            if self.batches.iter().all(|batch| !batch.skins_here()) {
+                self.static_key = static_cache_key;
             }
         }
         // 蒙皮绑定每帧只传一次、只建一次（全部级联与六个面复用），不在 pass 里重建。
-        let (skin_bindings, skin_uniform_buffers) = { self.skin.bindings(context, casters) };
+        let (skin_bindings, skin_uniform_buffers) =
+            self.skin.bindings(context, &self.batches, items);
         let skin_meshes = &*sources.skin_meshes;
         let gpu_meshes = &*sources.gpu_meshes;
         let device = context.device();
         {
-            let count = casters.len();
+            let count = items.len();
             if !cache_hit {
                 self.instance_bytes.clear();
                 self.instance_bytes.resize(count * 64, 0);
-                for (record, caster) in self.instance_bytes.chunks_exact_mut(64).zip(casters) {
-                    for (word, value) in record.chunks_exact_mut(4).zip(caster.model.iter()) {
+                for (record, item) in self.instance_bytes.chunks_exact_mut(64).zip(items) {
+                    for (word, value) in record.chunks_exact_mut(4).zip(item.transform.iter()) {
                         word.copy_from_slice(&value.to_le_bytes());
                     }
                 }
@@ -453,7 +424,6 @@ impl ShadowTarget {
                 directional_draw_calls += self.draw_casters(
                     &mut pass,
                     frame_bind,
-                    casters,
                     sources.visibility.shadow(Some(cascade)),
                     gpu_meshes,
                 );
@@ -464,6 +434,7 @@ impl ShadowTarget {
         }
         let mut point_draw_calls = 0usize;
         if let Some(point) = point {
+            let caster_count: usize = self.batches.iter().map(|batch| batch.slots.len()).sum();
             for face in 0..POINT_SHADOW_FACES {
                 let frame_bind =
                     self.write_frame(context, SHADOW_CASCADES + face, point.matrices()[face]);
@@ -486,22 +457,18 @@ impl ShadowTarget {
                     self.draw_casters(
                         &mut pass,
                         frame_bind,
-                        casters,
                         sources.visibility.shadow(None),
                         gpu_meshes,
                     );
                     self.skin
                         .draw(&mut pass, frame_bind, &skin_bindings, skin_meshes);
                     // 每个面都画一遍全部投射体：这就是"逐面剔除还没做"的可观测口径。
-                    point_draw_calls += casters.len();
+                    point_draw_calls += caster_count;
                 }
             }
         }
         {
             context.queue().submit(Some(encoder.finish()));
-        }
-        if let (Some(key), Some(casters)) = (static_cache_key, cached_casters) {
-            self.static_casters = Some((key, casters));
         }
         Ok(ShadowStats {
             skin_uniform_buffers,
@@ -514,7 +481,6 @@ impl ShadowTarget {
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         frame_bind: &wgpu::BindGroup,
-        casters: &[super::shadow_skin::Caster<'_>],
         indices: &super::visibility::Indices,
         gpu_meshes: &GpuMeshCache,
     ) -> usize {
@@ -523,12 +489,11 @@ impl ShadowTarget {
         pass.set_bind_group(0, frame_bind, &[]);
         pass.set_bind_group(1, &self.instance_buffer.as_ref().unwrap().1, &[]);
         let mut draw_calls = 0;
-        for slots in &self.static_batches {
-            let slots = slots.start..slots.end.min(indices.count);
+        for caster in self.batches.iter().filter(|batch| !batch.skins_here()) {
+            let slots = caster.slots.start..caster.slots.end.min(indices.count);
             if slots.is_empty() {
                 continue;
             }
-            let caster = &casters[slots.start as usize];
             let Some(gpu) = gpu_meshes.get(caster.mesh_key.as_ref()) else {
                 continue;
             };
@@ -552,22 +517,6 @@ pub(crate) struct ShadowStats {
     pub(crate) directional_passes: usize,
     pub(crate) directional_draw_calls: usize,
     pub(crate) point_draw_calls: usize,
-}
-
-/// 只合并同网格的连续槽位。实例流中的槽号仍查原顺序的模型矩阵，
-/// CPU 蒙皮按实体区分网格，GPU 蒙皮由另一条管线绘制并保留自己的槽位。
-fn batch_static_casters(casters: &[super::shadow_skin::Caster<'_>], batches: &mut Vec<Range<u32>>) {
-    batches.clear();
-    let mut start = 0;
-    for group in
-        casters.chunk_by(|a, b| a.skins_here() == b.skins_here() && a.mesh_key == b.mesh_key)
-    {
-        let end = start + group.len() as u32;
-        if !group[0].skins_here() {
-            batches.push(start..end);
-        }
-        start = end;
-    }
 }
 
 #[cfg(test)]

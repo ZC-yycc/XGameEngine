@@ -263,6 +263,17 @@ impl Visibility {
         }
     }
 
+    /// 方向光拟合必须包含视锥外的投影物。分组覆盖完整绘制列表，否则整批回退。
+    pub fn scene_bounds(&self) -> Option<Bounds> {
+        let (first, rest) = self.groups.split_first()?;
+        let mut bounds = first.bounds;
+        for group in rest {
+            bounds.union_point(group.bounds.min);
+            bounds.union_point(group.bounds.max);
+        }
+        Some(bounds)
+    }
+
     pub fn prepare(&mut self, context: &GpuContext, count: usize, matrix: Mat4) {
         if self.direct.count < count as u32 {
             self.scratch.bytes.clear();
@@ -329,6 +340,35 @@ impl Visibility {
 mod tests {
     use super::*;
     use crate::camera::{look_at_rh, mul, orthographic_rh, perspective_rh_zo, transform_point};
+
+    #[test]
+    fn whole_scene_bounds_include_distant_clusters_and_reject_invalid_transforms() {
+        use xgc_world::{GlobalTransform, MeshRenderer, World};
+        let mut world = World::new();
+        for n in 0..65 {
+            world.spawn((
+                GlobalTransform {
+                    position: [if n == 64 { -300.0 } else { n as f32 }, 1.0, 2.0],
+                    rotation: [0.0, 0.6, 0.0, 0.8],
+                    scale: [-1.0, 1.5, 2.5],
+                },
+                MeshRenderer {
+                    model: "builtin://cube".to_owned(),
+                },
+            ));
+        }
+        let mut list = crate::build_draw_list(&world);
+        let mut meshes = crate::MeshCache::new(".");
+        let expected = crate::scene_bounds(&world, &mut meshes).unwrap().unwrap();
+        let mesh = meshes.get(&list.items[0].model).unwrap().unwrap();
+        let mut visibility = Visibility::default();
+        visibility.rebuild(&list, Some(mesh));
+        assert!(visibility.groups.len() >= 3);
+        assert_eq!(visibility.scene_bounds(), Some(expected));
+        list.items[1].transform[0] = f32::NAN;
+        visibility.rebuild(&list, Some(mesh));
+        assert_eq!(visibility.scene_bounds(), None);
+    }
 
     #[test]
     fn culling_requires_all_eight_corners_outside_one_clip_plane() {

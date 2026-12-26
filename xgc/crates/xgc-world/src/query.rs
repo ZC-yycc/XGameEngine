@@ -129,7 +129,10 @@ impl World {
     }
 
     /// 双组件不可变遍历；只访问同时含 `A`、`B` 的 archetype。
-    pub fn for_each2<A: Component, B: Component>(&self, mut f: impl FnMut(EntityKey, &A, &B)) {
+    pub fn for_each2<'a, A: Component, B: Component>(
+        &'a self,
+        mut f: impl FnMut(EntityKey, &'a A, &'a B),
+    ) {
         for arch in &self.archetypes {
             let (Some(a), Some(b)) = (arch.columns.get(&A::ID), arch.columns.get(&B::ID)) else {
                 continue;

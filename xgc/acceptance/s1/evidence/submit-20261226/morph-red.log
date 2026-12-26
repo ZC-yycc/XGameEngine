@@ -1,0 +1,34 @@
+Compiling xgc-base v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-base)
+   Compiling wgpu-hal v23.0.1
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-1ea28292919fcf2c.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+   Compiling xgc-reflect v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-reflect)
+   Compiling xgc-world v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-world)
+   Compiling wgpu-core v23.0.1
+   Compiling xgc-asset v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-asset)
+   Compiling wgpu v23.0.1
+   Compiling xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 32.24s
+     Running tests\morph.rs (target\debug\deps\morph-5f0dfc6b82b359f9.exe)
+
+running 1 test
+test zero_weight_does_not_hide_the_next_instances_deformation ... mixed main=1 shadow=4 center=[88, 199, 42]
+
+thread 'zero_weight_does_not_hide_the_next_instances_deformation' (8000) panicked at crates\xgc-render\tests\morph.rs:394:5:
+assertion `left == right` failed: 主通道必须按是否形变分组
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    zero_weight_does_not_hide_the_next_instances_deformation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+
+error: test failed, to rerun pass `-p xgc-render --test morph`

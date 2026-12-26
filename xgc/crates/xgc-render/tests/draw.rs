@@ -39,7 +39,7 @@ fn draw_list_extracts_mesh_material_and_skips_missing_global() {
     assert_eq!(list.len(), 2);
     assert_eq!(list.items[0].entity, world.entity(first).unwrap());
     assert_eq!(list.items[1].entity, world.entity(second).unwrap());
-    assert_eq!(list.items[0].model, "builtin://cube");
+    assert_eq!(list.items[0].model.as_ref(), "builtin://cube");
     assert_eq!(list.items[0].color, [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(list.items[1].roughness, 0.8);
 }
@@ -109,7 +109,7 @@ fn first_lod_supplies_geometry_and_bounds_with_no_base_mesh() {
     let models: Vec<_> = list
         .items
         .iter()
-        .map(|item| (item.entity, item.model.as_str()))
+        .map(|item| (item.entity, item.model.as_ref()))
         .collect();
     assert_eq!(
         models,

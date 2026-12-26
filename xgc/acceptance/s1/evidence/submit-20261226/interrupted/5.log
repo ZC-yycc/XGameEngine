@@ -1,0 +1,24 @@
+native-50000-1.log {'configure': 0.22619999999999998, 'device': 430.22090000000003, 'drop_document': 3.1272, 'load': 184.6275, 'queue': 1.7489000000000001, 'read_decode': 17.0623, 'render': 39.455, 'restore_host': 164.438, 'step': 5.426, 'to_first_frame': 231.48360000000002, 'to_readback': 237.2024, 'with_device': 661.7045}
+pack-50000-1.log {'configure': 0.2326, 'device': 418.38, 'drop_document': 1.577, 'load': 67.07509999999999, 'queue': 1.6727999999999998, 'read_decode': 29.4923, 'render': 40.595800000000004, 'restore_host': 36.0058, 'step': 5.6944, 'to_first_frame': 115.2707, 'to_readback': 121.7173, 'with_device': 533.6507}
+native-200000-1.log {'configure': 0.2504, 'device': 416.9509, 'drop_document': 12.199399999999999, 'load': 731.4457, 'queue': 8.8179, 'read_decode': 65.8175, 'render': 102.1423, 'restore_host': 653.4288, 'step': 21.7899, 'to_first_frame': 864.4462000000001, 'to_readback': 870.0962, 'with_device': 1281.3971}
+pack-200000-1.log {'configure': 0.2526, 'device': 401.9219, 'drop_document': 5.854500000000001, 'load': 262.7702, 'queue': 10.026399999999999, 'read_decode': 114.7321, 'render': 99.30369999999999, 'restore_host': 142.18359999999998, 'step': 20.6167, 'to_first_frame': 392.96959999999996, 'to_readback': 398.8721, 'with_device': 794.8915}
+pack-200000-2.log {'configure': 0.2364, 'device': 422.73929999999996, 'drop_document': 5.8778, 'load': 264.1531, 'queue': 10.669400000000001, 'read_decode': 114.7523, 'render': 97.181, 'restore_host': 143.52300000000002, 'step': 20.612499999999997, 'to_first_frame': 392.8524, 'to_readback': 398.8082, 'with_device': 815.5917000000001}
+native-200000-2.log {'configure': 0.27, 'device': 411.6367, 'drop_document': 12.279, 'load': 738.6721, 'queue': 9.6025, 'read_decode': 72.6386, 'render': 99.0278, 'restore_host': 653.7545, 'step': 20.7252, 'to_first_frame': 868.2976, 'to_readback': 874.3322999999999, 'with_device': 1279.9343000000001}
+pack-50000-2.log {'configure': 0.2698, 'device': 419.0064, 'drop_document': 1.7898, 'load': 67.35480000000001, 'queue': 1.6836, 'read_decode': 29.5303, 'render': 42.686, 'restore_host': 36.0347, 'step': 5.616099999999999, 'to_first_frame': 117.6103, 'to_readback': 123.9361, 'with_device': 536.6166999999999}
+native-50000-2.log {'configure': 0.2522, 'device': 419.6047, 'drop_document': 3.1023, 'load': 192.7905, 'queue': 2.3343000000000003, 'read_decode': 18.8461, 'render': 39.819399999999995, 'restore_host': 170.8421, 'step': 5.9719999999999995, 'to_first_frame': 241.1684, 'to_readback': 246.7534, 'with_device': 660.7731}
+native-50000-3.log {'configure': 0.236, 'device': 409.7261, 'drop_document': 3.0897, 'load': 193.86249999999998, 'queue': 1.7998999999999998, 'read_decode': 19.2056, 'render': 40.1306, 'restore_host': 171.5672, 'step': 6.3718, 'to_first_frame': 242.4008, 'to_readback': 248.29899999999998, 'with_device': 652.1269}
+pack-50000-3.log {'configure': 0.2736, 'device': 421.74240000000003, 'drop_document': 1.479, 'load': 67.3257, 'queue': 1.6608, 'read_decode': 29.9903, 'render': 39.743, 'restore_host': 35.856399999999994, 'step': 6.7071, 'to_first_frame': 115.7102, 'to_readback': 121.796, 'with_device': 537.4526}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 77, in capture
+    raise ValueError(f"{log} 与生成时的源世界或画面不符")
+ValueError: ..\tmp\xgc-s1-submit-1226\limited\native-200000-3.log 与生成时的源世界或画面不符
+
+native-200000-3.log
+
+running 1 test
+test static_city_load::cold ... S1_COLD {"adapter":"AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }","cooked":false,"instances":200000,"main":160472,"ms":{"configure":0.2386,"device":425.241,"drop_document":12.2369,"load":736.5206,"queue":19.922800000000002,"read_decode":71.7048,"render":112.2968,"restore_host":652.5789,"step":25.488899999999997,"to_first_frame":894.4676999999999,"to_readback":900.1698,"with_device":1319.7087000000001},"rgba8":"c405258dbb22d4e3","shadow":333376,"world":"f3b16a96ef1d5d54"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 1.46s

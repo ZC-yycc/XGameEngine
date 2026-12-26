@@ -181,13 +181,13 @@ impl City {
         assert_eq!(draw_list.len(), instances);
         let mut material_counts = [0; MATERIAL_COLORS.len()];
         for item in &draw_list.items {
-            assert_eq!(item.model, MODEL);
+            assert_eq!(item.model.as_ref(), MODEL);
             assert!(item.has_material);
             assert!(item.pose.is_none() && item.animation.is_none());
             let index = self
                 .materials
                 .iter()
-                .position(|mat| mat.asset == item.material_asset)
+                .position(|mat| mat.asset == item.material_asset.as_ref())
                 .expect("DrawList 引用必须指向 S1 的八份材质之一");
             assert_eq!(item.roughness, self.materials[index].roughness);
             material_counts[index] += 1;

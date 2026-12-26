@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use super::assets::MeshCache;
 use super::camera::Mat4;
-use super::draw::DrawList;
+use super::draw::{DrawItem, DrawList};
 use super::frame_uniform::{create_frame_bind, create_frame_layout, FrameLighting, FrameTextures};
 use super::gpu::{GpuContext, GpuError};
 use super::gpu_mesh::GpuMeshCache;
@@ -186,8 +186,8 @@ struct Group<'a> {
     source: &'a str,
     pose: Option<Vec<[f32; 16]>>,
     morph_weights: Option<Vec<f32>>,
-    /// (模型矩阵, 颜色, 材质参数 [metallic, roughness])。
-    instances: Vec<(Mat4, [f32; 4], [f32; 2])>,
+    /// 只收集顺序，写入实例缓冲时再从绘制列表读取矩阵和材质。
+    instances: Vec<&'a DrawItem>,
 }
 
 struct Prepared<'a> {
@@ -283,24 +283,24 @@ impl RenderCache {
             // 查找、String 分配与 HashMap 哈希；分组键与首次出现顺序完全不变。
             let mut last_static: Option<(&'a str, usize)> = None;
             for item in &list.items {
-                let model = item.model.as_str();
+                let model = item.model.as_ref();
                 if item.pose.is_none() {
                     if let Some((last_model, index)) = last_static {
                         if last_model == model {
-                            buckets[index].instances.push((
-                                item.transform,
-                                item.color,
-                                [item.metallic, item.roughness],
-                            ));
+                            buckets[index].instances.push(item);
                             continue;
                         }
                     }
                 }
-                let effective = {
+                let (effective, reusable) = {
                     let loaded = meshes
                         .get(model)
                         .map_err(|err| GpuError::Mesh(err.to_string()))?;
-                    loaded.and_then(|mesh| super::morph::effective_weights(mesh, item))
+                    // 同模型的下一项可能使用不同的权重，不能凭本项零位移跳过解析。
+                    (
+                        loaded.and_then(|mesh| super::morph::effective_weights(mesh, item)),
+                        loaded.is_some_and(|mesh| mesh.morph.is_none()),
+                    )
                 };
                 let morph_active = super::morph::has_displacement(effective.as_deref());
                 let deform = item.pose.is_some() || morph_active;
@@ -321,19 +321,19 @@ impl RenderCache {
                             pose: item.pose.clone(),
                             morph_weights: effective
                                 .filter(|weights| super::morph::has_displacement(Some(weights))),
-                            instances: Vec::new(),
+                            instances: if !deform && reusable && list.single_model() {
+                                Vec::with_capacity(list.len())
+                            } else {
+                                Vec::new()
+                            },
                         });
                         index
                     }
                 };
-                if !deform {
+                if !deform && reusable {
                     last_static = Some((model, index));
                 }
-                buckets[index].instances.push((
-                    item.transform,
-                    item.color,
-                    [item.metallic, item.roughness],
-                ));
+                buckets[index].instances.push(item);
             }
             buckets
         };
@@ -402,11 +402,13 @@ impl RenderCache {
                 // 然后只写缓冲不重建；槽位按分组序稳定复用。
                 pipeline.scratch.clear();
                 pipeline.scratch.resize(count * 96, 0);
-                for (record, (model, color, material)) in
-                    pipeline.scratch.chunks_exact_mut(96).zip(&group.instances)
-                {
-                    let tail = [material[0], material[1], 0.0, 0.0];
-                    let values = model.iter().chain(color.iter()).chain(tail.iter());
+                for (record, item) in pipeline.scratch.chunks_exact_mut(96).zip(&group.instances) {
+                    let tail = [item.metallic, item.roughness, 0.0, 0.0];
+                    let values = item
+                        .transform
+                        .iter()
+                        .chain(item.color.iter())
+                        .chain(tail.iter());
                     for (word, value) in record.chunks_exact_mut(4).zip(values) {
                         word.copy_from_slice(&value.to_le_bytes());
                     }

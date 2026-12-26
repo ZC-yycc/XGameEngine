@@ -1,0 +1,21 @@
+warning: linker stdout: 正在创建库 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-b24f0c275de38855.dll.lib 和对象 E:\GitHubClone\XGameEngine\xgc\target\debug\deps\xgc_reflect_derive-b24f0c275de38855.dll.exp
+  |
+  = note: `#[warn(linker_messages)]` on by default
+  = note: the `linker_messages` lint ignores `-D warnings`
+
+warning: `xgc-reflect-derive` (lib) generated 1 warning
+    Checking xgc-render v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-render)
+    Checking xgc-sim v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-sim)
+    Checking xgc-script v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-script)
+    Checking xgc-store v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-store)
+    Checking xgc-audio v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-audio)
+    Checking xgc-host v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-host)
+    Checking xgc-agent v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-agent)
+    Checking xgc-migrate v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-migrate)
+    Checking xgc-editor v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-editor)
+    Checking xgc-player v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-player)
+    Checking xgc-cli v0.1.0 (E:\GitHubClone\XGameEngine\xgc\crates\xgc-cli)
+error: could not compile `xgc-sim` (lib test)
+
+Caused by:
+  process didn't exit successfully: `C:\Users\Administrator\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\clippy-driver.exe C:\Users\Administrator\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name xgc_sim --edition=2021 crates\xgc-sim\src\lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=dep-info,metadata -C embed-bitcode=no -C debuginfo=2 --test --check-cfg cfg(docsrs,test) --check-cfg "cfg(feature, values())" -C metadata=5cdff4125d1247c1 -C extra-filename=-fd5215fe1d1ab051 --out-dir E:\GitHubClone\XGameEngine\xgc\target\debug\deps -L dependency=E:\GitHubClone\XGameEngine\xgc\target\debug\deps --extern rapier3d=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\librapier3d-bcb1c910fd483ec3.rmeta --extern ron=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libron-b4bb7f5f6ab0a484.rmeta --extern serde=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libserde-89f98467b6ea2b43.rmeta --extern serde_json=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libserde_json-e68d4d46e232ce18.rmeta --extern xgc_base=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_base-bf2b71524b2cd73a.rmeta --extern xgc_world=E:\GitHubClone\XGameEngine\xgc\target\debug\deps\libxgc_world-197da3ad804ffcf1.rmeta` (exit code: 0xc0000005, STATUS_ACCESS_VIOLATION)

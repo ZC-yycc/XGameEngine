@@ -3,6 +3,8 @@
 //! 全部在静态 / GPU 蒙皮分流**之前**做完，两条路径共享同一份逐 draw 颜色；
 //! 选择高亮放在最后**替换**颜色，不会再被资产里的零通道吞掉。
 
+use std::{collections::HashMap, sync::Arc};
+
 use xgc_base::EntityId;
 
 use super::assets::MeshCache;
@@ -28,15 +30,14 @@ pub(crate) fn compose_colors(
     // 50k 实例只来自 1 个模型 + 8 份 `.mat`：每项重查 `MeshCache`（命中也要两次哈希）
     // 是重复功。按模型缓存 tint / metallic / roughness、按资产路径缓存解析结果，
     // 数值与叠加顺序逐位不变；缓存键只在首次遇到时克隆一次。
-    let mut mesh_cache: std::collections::HashMap<String, Option<([f32; 4], f32, f32)>> =
-        std::collections::HashMap::new();
-    let mut material_cache: std::collections::HashMap<String, Option<MaterialAsset>> =
-        std::collections::HashMap::new();
+    type MeshFactors = ([f32; 4], f32, f32);
+    let mut mesh_cache = HashMap::<Arc<str>, Option<MeshFactors>>::new();
+    let mut material_cache = HashMap::<Arc<str>, Option<MaterialAsset>>::new();
     for item in &mut list.items {
         let asset = if item.material_asset.is_empty() {
             None
         } else {
-            let cached = material_cache.get(item.material_asset.as_str()).cloned();
+            let cached = material_cache.get(item.material_asset.as_ref()).cloned();
             match cached {
                 Some(entry) => entry,
                 None => {
@@ -46,7 +47,7 @@ pub(crate) fn compose_colors(
                 }
             }
         };
-        let cached_mesh = mesh_cache.get(item.model.as_str()).copied();
+        let cached_mesh = mesh_cache.get(item.model.as_ref()).copied();
         let (tint, model_metallic, model_roughness) = match cached_mesh {
             Some(entry) => entry.unwrap_or(([1.0; 4], 0.0, 0.45)),
             None => {

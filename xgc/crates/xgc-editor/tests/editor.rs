@@ -201,7 +201,7 @@ fn demo_scene_has_camera_and_drawable() {
     assert!(xgc_render::camera_view_projection(editor.world(), 800, 450).is_some());
     let list = xgc_render::build_draw_list(editor.world());
     assert_eq!(list.items.len(), 1);
-    assert_eq!(list.items[0].model, "builtin://quad");
+    assert_eq!(list.items[0].model.as_ref(), "builtin://quad");
 }
 
 #[test]

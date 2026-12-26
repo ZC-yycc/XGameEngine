@@ -66,17 +66,28 @@ def inputs(fixtures):
 
 def capture(out, exe, fixtures, rounds):
     out.mkdir(parents=True, exist_ok=False)
+    # 不用补跑替换失败进程。每个计划内样本只执行一次，整组保留后再报错。
+    failures = {}
     for i in range(rounds):
         for count, cooked in ORDER[::(-1 if i % 2 else 1)]:
             project = record(fixtures / f"prepare-{count}.log", "S1_PROJECT ")
             root = fixtures.resolve() / f"pack-{count}" if cooked else Path(project["root"])
             log = out / filename(i, count, cooked)
-            run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
-            row = record(log, "S1_COLD ")
-            if row["world"] != project["world"] or row["rgba8"] != project["rgba8"]:
-                raise ValueError(f"{log} 与生成时的源世界或画面不符")
-            print(log.name, row["ms"], flush=True)
+            try:
+                run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+                row = record(log, "S1_COLD ")
+                if row["world"] != project["world"] or row["rgba8"] != project["rgba8"]:
+                    raise ValueError("与生成时的源世界或画面不符")
+                print(log.name, row["ms"], flush=True)
+            except subprocess.CalledProcessError as error:
+                failures[log.name] = f"进程退出码 {error.returncode}"
+            except (ValueError, KeyError) as error:
+                failures[log.name] = str(error)
     (out / "inputs.json").write_text(json.dumps(inputs(fixtures), indent=2) + "\n", encoding="utf8")
+    if failures:
+        (out / "failures.json").write_text(
+            json.dumps(failures, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
+        raise ValueError(f"冷加载采集失败 {failures}")
 
 
 def filename(i, count, cooked):
@@ -84,6 +95,8 @@ def filename(i, count, cooked):
 
 
 def verify(out, rounds):
+    if (out / "failures.json").exists():
+        raise ValueError(f"{out} 含失败样本，请查看 failures.json")
     baseline = json.loads((HERE / "evidence/s1-visibility-20261226.json").read_text(encoding="utf8"))
     failures = []
     adapter = None

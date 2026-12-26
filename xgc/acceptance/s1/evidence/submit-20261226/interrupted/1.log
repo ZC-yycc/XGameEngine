@@ -1,0 +1,30 @@
+native-50000-1.log {'configure': 0.3285, 'device': 430.0234, 'drop_document': 3.1677, 'load': 187.7226, 'queue': 1.7461, 'read_decode': 18.9317, 'render': 44.350500000000004, 'restore_host': 165.6232, 'step': 5.4043, 'to_first_frame': 239.552, 'to_readback': 245.3404, 'with_device': 669.5754000000001}
+pack-50000-1.log {'configure': 0.3055, 'device': 434.18649999999997, 'drop_document': 1.8487, 'load': 68.0522, 'queue': 1.7635999999999998, 'read_decode': 30.1534, 'render': 42.6646, 'restore_host': 36.0501, 'step': 5.7783, 'to_first_frame': 118.5642, 'to_readback': 125.45490000000001, 'with_device': 552.7507}
+native-200000-1.log {'configure': 0.2703, 'device': 428.39110000000005, 'drop_document': 12.4192, 'load': 743.4142, 'queue': 8.1084, 'read_decode': 77.49839999999999, 'render': 100.1846, 'restore_host': 653.4966, 'step': 25.7048, 'to_first_frame': 877.6823, 'to_readback': 883.3867, 'with_device': 1306.0734}
+pack-200000-1.log {'configure': 0.2548, 'device': 422.509, 'drop_document': 5.9967, 'load': 291.1444, 'queue': 8.7989, 'read_decode': 120.3443, 'render': 101.3844, 'restore_host': 164.80339999999998, 'step': 22.0641, 'to_first_frame': 423.6466, 'to_readback': 429.422, 'with_device': 846.1556}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 19, in run
+    subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '[WindowsPath('E:/GitHubClone/XGameEngine/xgc/target/release/deps/xgc_player-41c820cf04628baf.exe'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 101.
+
+pack-200000-2.log
+
+running 1 test
+test static_city_load::cold ...
+thread 'static_city_load::cold' (30320) panicked at crates\xgc-player\src\static_city_load.rs:88:42:
+called `Result::unwrap()` on an `Err` value: "cooked 文件校验失败：文件内容变化：Worlds/Scenes/city.xgcb"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    static_city_load::cold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.56s

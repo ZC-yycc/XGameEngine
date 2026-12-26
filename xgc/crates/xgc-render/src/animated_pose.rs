@@ -20,7 +20,7 @@ use super::glb::{
 use super::gpu::GpuError;
 
 struct PoseEntry {
-    model: String,
+    model: std::sync::Arc<str>,
     animation: Option<super::draw::AnimatorSample>,
     layers: Vec<LayerSample>,
     pose: Vec<[f32; 16]>,
@@ -152,7 +152,7 @@ impl PoseCache {
             if !has_animation && !has_layers {
                 continue;
             }
-            let model = list.items[index].model.as_str();
+            let model = list.items[index].model.as_ref();
             let Some(mesh) = meshes
                 .get(model)
                 .map_err(|err| GpuError::Mesh(err.to_string()))?
@@ -195,7 +195,7 @@ impl PoseCache {
                     self.used += 1;
                     if slot == self.entries.len() {
                         self.entries.push(PoseEntry {
-                            model: String::new(),
+                            model: std::sync::Arc::clone(&list.items[index].model),
                             animation: None,
                             layers: Vec::new(),
                             pose: Vec::new(),

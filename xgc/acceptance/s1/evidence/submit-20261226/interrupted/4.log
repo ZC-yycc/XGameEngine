@@ -1,0 +1,18 @@
+native-50000-1.log {'configure': 0.2431, 'device': 426.4694, 'drop_document': 3.099, 'load': 183.86430000000001, 'queue': 1.7538, 'read_decode': 16.965, 'render': 42.823600000000006, 'restore_host': 163.80030000000002, 'step': 4.959, 'to_first_frame': 233.6438, 'to_readback': 240.0078, 'with_device': 660.1132}
+pack-50000-1.log {'configure': 0.3, 'device': 420.7821, 'drop_document': 2.2538, 'load': 67.911, 'queue': 2.1848, 'read_decode': 29.546499999999998, 'render': 43.02460000000001, 'restore_host': 36.1107, 'step': 6.2353, 'to_first_frame': 119.65570000000001, 'to_readback': 126.39139999999999, 'with_device': 540.4377999999999}
+native-200000-1.log {'configure': 0.27240000000000003, 'device': 424.4818, 'drop_document': 12.3672, 'load': 761.5407, 'queue': 10.640500000000001, 'read_decode': 79.5163, 'render': 102.5662, 'restore_host': 669.6572, 'step': 20.5838, 'to_first_frame': 895.6036, 'to_readback': 905.5933, 'with_device': 1320.0854}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 19, in run
+    subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '[WindowsPath('E:/GitHubClone/XGameEngine/xgc/target/release/deps/xgc_player-41c820cf04628baf.exe'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 3221225477.
+
+pack-200000-1.log
+
+running 1 test
+test static_city_load::cold ...

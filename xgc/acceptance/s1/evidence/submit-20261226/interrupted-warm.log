@@ -1,0 +1,3 @@
+running 1 test
+test static_city ... S1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } device_features=Features(TIMESTAMP_QUERY) warmup=100 samples=20 fixture_build_ms=80.222
+S1 cold_cpu_render_ms=105.645 cold_queue_complete_ms=112.936

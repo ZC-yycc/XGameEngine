@@ -136,7 +136,7 @@ fn assert_playback(world: &World, steps: usize, dt: f32) -> DrawList {
     assert_eq!(list.len(), CHARACTERS);
     let mut playing = 0;
     for (character, item) in list.items.iter().enumerate() {
-        assert_eq!(item.model, MODEL);
+        assert_eq!(item.model.as_ref(), MODEL);
         assert!(item.pose.is_none(), "基准只走模型动画入口");
         let expected_time = |clip: usize| {
             (0..steps).fold(phase(character, clip), |time, _| {

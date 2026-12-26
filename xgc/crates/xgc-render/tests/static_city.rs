@@ -121,6 +121,38 @@ fn peak_working_set() -> Option<u64> {
 }
 
 #[test]
+fn repeated_model_and_material_names_do_not_allocate_per_instance() {
+    use xgc_world::{GlobalTransform, Material, MeshRenderer, World};
+    let mut world = World::new();
+    for i in 0..4096 {
+        world.spawn((
+            GlobalTransform::default(),
+            MeshRenderer {
+                model: format!("mesh-{}", i % 3),
+            },
+            Material {
+                asset: format!("asset-{}.mat", i % 8),
+                ..Default::default()
+            },
+        ));
+    }
+    ALLOCATIONS.set(Some((0, 0)));
+    let list = build_draw_list(&world);
+    let (calls, bytes) = ALLOCATIONS.take().unwrap();
+    drop(world);
+    assert_eq!(list.len(), 4096);
+    for (i, item) in list.items.iter().enumerate() {
+        assert_eq!(item.model.as_bytes(), format!("mesh-{}", i % 3).as_bytes());
+        assert_eq!(
+            item.material_asset.as_bytes(),
+            format!("asset-{}.mat", i % 8).as_bytes()
+        );
+    }
+    println!("S1_NAMES calls={calls} bytes={bytes}");
+    assert!(calls < 128, "重复的资源路径分配了 {calls} 次");
+}
+
+#[test]
 #[ignore = "S1 Release 中档基线需要独占 CPU / GPU"]
 fn static_city() {
     if cfg!(debug_assertions) {
@@ -160,8 +192,10 @@ fn static_city() {
         context.device().features(), ms(fixture_build));
 
     let start = Instant::now();
+    ALLOCATIONS.set(Some((0, 0)));
     let cold = renderer.render(&context, &target, &world).unwrap();
     let cold_render = start.elapsed();
+    let (cold_calls, cold_bytes) = ALLOCATIONS.take().unwrap();
     context.device().poll(wgpu::Maintain::Wait);
     let cold_complete = start.elapsed();
     assert_frame(cold, instances);
@@ -316,6 +350,7 @@ fn static_city() {
             "ui": cold.ui_draws, "directional_shadow": cold.directional_shadow_draw_calls,
             "tone_map_from_source": 1, "logical_passes": cold.passes },
         "memory": { "test_thread_allocation_samples": allocations,
+            "cold_test_thread_allocations": { "calls": cold_calls, "bytes": cold_bytes },
             "process_peak_working_set_bytes_before_readback": rss, "peak_vram_bytes": null },
         "evidence": { "world_state_hash": format!("{before_hash:016x}"), "frame_rgba8_hash": image_hash(&lit),
             "shadow_changed_pixels": shadow_changed_pixels, "points_changed_pixels": point_changed_pixels,

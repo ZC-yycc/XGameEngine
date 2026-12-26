@@ -1,0 +1,28 @@
+native-50000-1.log {'configure': 0.29050000000000004, 'device': 417.4464, 'drop_document': 3.1014, 'load': 184.7481, 'queue': 1.7203, 'read_decode': 18.0379, 'render': 40.88399999999999, 'restore_host': 163.6088, 'step': 4.960100000000001, 'to_first_frame': 232.603, 'to_readback': 238.3101, 'with_device': 650.0494}
+pack-50000-1.log {'configure': 0.2459, 'device': 420.53810000000004, 'drop_document': 1.4985, 'load': 66.844, 'queue': 1.7139, 'read_decode': 29.575400000000002, 'render': 42.9379, 'restore_host': 35.7701, 'step': 5.3109, 'to_first_frame': 117.05260000000001, 'to_readback': 125.79950000000001, 'with_device': 537.5907}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 19, in run
+    subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '[WindowsPath('E:/GitHubClone/XGameEngine/xgc/target/release/deps/xgc_player-41c820cf04628baf.exe'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 101.
+
+native-200000-1.log
+
+running 1 test
+test static_city_load::cold ...
+thread 'static_city_load::cold' (6576) panicked at crates\xgc-player\src\static_city_load.rs:94:59:
+called `Result::unwrap()` on an `Err` value: "恢复世界失败：JSON 错误：unknown variant `jool`, expected one of `bool`, `i64`, `f64`, `string`, `vec2`, `vec3`, `vec4`, `quat`, `entity`, `list`, `struct`, `map`, `enum` at line 145336 column 937"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    static_city_load::cold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 1.32s

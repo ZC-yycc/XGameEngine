@@ -1,0 +1,14 @@
+running 1 test
+test repeated_model_and_material_names_do_not_allocate_per_instance ... S1_NAMES calls=8194 bytes=3149824
+
+thread 'repeated_model_and_material_names_do_not_allocate_per_instance' (6956) panicked at crates\xgc-render\tests\static_city.rs:152:5:
+重复的资源路径分配了 8194 次
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    repeated_model_and_material_names_do_not_allocate_per_instance
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.01s

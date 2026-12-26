@@ -1,0 +1,17 @@
+E
+======================================================================
+ERROR: test_failed_process_and_mismatch_still_fail_the_complete_batch (__main__.ColdCapture.test_failed_process_and_mismatch_still_fail_the_complete_batch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\test_cold.py", line 35, in test_failed_process_and_mismatch_still_fail_the_complete_batch
+    cold.capture(out, Path("test"), fixtures, 1)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\test_cold.py", line 22, in sample
+    raise subprocess.CalledProcessError(101, command)
+subprocess.CalledProcessError: Command '[WindowsPath('test'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 101.
+
+----------------------------------------------------------------------
+Ran 1 test in 0.004s
+
+FAILED (errors=1)

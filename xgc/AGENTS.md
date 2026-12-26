@@ -196,7 +196,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/skinned.rs` | GPU 蒙皮顶点入口：256 关节 uniform（16 KiB，对齐旧端 `BONES_PER_SLOT`）、权重归一、palette 可表示性路由 + 设备 binding 上限判定；UV / 基色贴图绑定后与静态实例共享主场景 PBR；>256 或不完整 palette 回退 CPU；`palette_bytes` 是 `pose × inverse_bind` 的唯一 CPU 计算处，`posed_bounds` 给取景 / 级联提供当前姿态包围盒（单元回归在 `skinned/tests.rs`）；`draw_batch` 的 palette / model 走竞技场（`&mut self`，返回 `SkinnedBatchOutcome`） |
 | `crates/xgc-render/src/skinned/arena.rs` | 蒙皮 uniform 竞技场：palette / model 并进常驻缓冲按 dynamic offset 分槽，槽距按设备 `min_uniform_buffer_offset_alignment` 向上取整、容量按 2 的幂扩容，同尺寸跨帧不建缓冲（`RenderStats::skin_uniform_buffers` / `shadow_skin_uniform_buffers` 是口径：各首批 2 张、之后 0） |
 | `crates/xgc-render/src/skin_vertex.wgsl` | GPU 蒙皮顶点变形唯一真相源：palette 绑定 + `Σwₖ·palette·pos` 与权重归一；主场景与阴影入口都 include 这一份 |
-| `crates/xgc-render/src/shadow_skin.rs` | 阴影 pass 的蒙皮投射体：把 draw 解析成 caster（GPU palette / CPU 回退已变形顶点 / 静态），每帧把 palette+model 传进阴影自己的两张 `UniformArena`、`SkinnedBinding` 只记槽号，4 级级联只换 dynamic offset（`SkinnedShadow::bindings` 返回本帧新建缓冲数） |
+| `crates/xgc-render/src/shadow_skin.rs` | 阴影 pass 的蒙皮投射体：按绘制列表连续槽号生成投射批次（GPU palette 独占槽位 / CPU 回退已变形顶点 / 静态），同模型带形变目标时逐实例解析权重，每帧把 palette+model 传进阴影自己的两张 `UniformArena`、`SkinnedBinding` 只记槽号，4 级级联只换 dynamic offset（`SkinnedShadow::bindings` 返回本帧新建缓冲数） |
 | `crates/xgc-render/src/shadow_skin.wgsl` | 蒙皮阴影顶点入口：只复用 `skin_vertex.wgsl` 的变形公式与光视图投影，纯深度 pass 不着色 |
 | `crates/xgc-render/src/texture.rs` | RGBA8 纹理四边形管线（UI 图片） |
 | `crates/xgc-render/src/text.rs` | 5x7 位图字体 → NDC 文本网格（保留给纯位图调试文本；UI 文本已走 `font.rs`） |
@@ -204,13 +204,13 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/text_draw.rs` | 文本绘制管线：一次 draw 画一批字形四边形（alpha 混合、不写深度），图集变动才重传 |
 | `crates/xgc-render/src/camera.rs` | `render.camera` + `GlobalTransform` → view-projection / 模型矩阵 / MVP；列主序 4x4 求逆与正交投影（天空盒 / 阴影视锥） |
 | `crates/xgc-render/src/pipeline.rs` | `TrianglePipeline` / `RenderCache`：单 draw 路径、颜色 / 深度管线、scissor / 圆角 SDF 裁剪（WGSL 在 `triangle.wgsl`；`Material` uniform 128 字节 = color / mvp / rect / border_color / radius / border_width / pad，圆角与边框都为 0 时片元直接返回实例色）、实例化缓存 |
-| `crates/xgc-render/src/draw.rs` | 从 `render.mesh` + `render.material` + `GlobalTransform` 抽 `DrawList`（含模型矩阵、材质资产引用与祖先骨架姿态）；`DrawItem` 记录材质资产的 base_color / metallic / roughness 与 `metallic_override` / `roughness_override` 两个覆盖标志，带资产但没有覆盖标志时保留资产值；`DrawItem.layers` 带模型动画层栈（无基础 pose 时也参与） |
+| `crates/xgc-render/src/draw.rs` | 从 `render.mesh` + `render.material` + `GlobalTransform` 抽 `DrawList`（含模型矩阵、列表内共享的模型与材质路径、祖先骨架姿态）；`DrawItem` 记录材质资产的 base_color / metallic / roughness 与 `metallic_override` / `roughness_override` 两个覆盖标志，带资产但没有覆盖标志时保留资产值；`DrawItem.layers` 带模型动画层栈（无基础 pose 时也参与） |
 | `crates/xgc-render/src/frame_color.rs` | 逐 draw 颜色合成：`模型基色因子 + 模型材质因子 → .mat 资产 → 实体覆盖（base_color 总相乘，metallic / roughness 只在对应覆盖标志为真时替换）→ 选择高亮`（分流前一次做完；模型材质在 mesh 上，别拿 `Material::default()` 顶） |
 | `crates/xgc-render/src/material.rs` | `.mat` 材质资产解析（基色乘子 + metallic / roughness，加载边界清洗） |
 | `crates/xgc-render/src/tone.rs` | ACES 曲线 CPU 镜像与 8 位对表辅助；另含着色器平光口径的 CPU 镜像（`ambient_light` / `fresnel_schlick` / `sky_kd_env`），平光测试期望值由它现算；`env_brdf_approx` / `env_specular` 已随预过滤环境 IBL 删除——镜像必须镜像着色器，留着就是死代码 |
 | `crates/xgc-base/src/render_settings.rs` | 项目画面与画质的类型、缺省值和消毒规则。迁移、原生清单、cooked 签名和渲染宿主共用，各宿主通过 `Renderer::apply_project_settings` 生效。MSAA 按设备支持降档，有效 LOD 偏置乘画质缩放，灯的分辨率覆盖画质档 |
 | `crates/xgc-render/src/shadow_csm.rs` | 方向光阴影 CPU 侧：单级拟合 `fit_directional_shadow`（关 CSM 的等价退路）+ **4 级 CSM** `cascade_splits`（λ=0.7）/ `cascade_shadow_matrices`（逐级紧致正交拟合、纹素吸附防抖；带 `overlap` 把非 0 级拟合框近端多铺 `overlap × 本级跨度`，并回填 `view_range` 的相机深度范围），与旧端逐行同式 |
-| `crates/xgc-render/src/visibility.rs` | 单模型静态批次的可见实例槽号。相机与每个方向光级联独立裁剪，主通道只重排深度区间分离的组。整级判空保留完整投射体，点光使用完整列表。回归见 `tests/static_visibility.rs` |
+| `crates/xgc-render/src/visibility.rs` | 单模型静态批次的可见实例槽号。完整分组的并集供方向光拟合，必须包含相机外的投影物。相机与每个方向光级联独立裁剪，主通道只重排深度区间分离的组。整级判空保留完整投射体，点光使用完整列表。回归见 `tests/static_visibility.rs` |
 | `crates/xgc-render/src/shadow.rs` | 方向光阴影 GPU 侧：2048² 深度**数组**（每层一级）+ 逐级深度 pass；静态与蒙皮投射体共用同一支 pass 与同一套 depth bias；接收端按视线深度选层 + 3×3 PCF（`render.shadow` 开时可切 PCSS + 级间混合）、偏置随 N·L 放大；另持 `PointShadowTarget`，点光六面复用同一支深度管线与实例缓冲（`ShadowStats::point_draw_calls` 是诊断口径）；`render` 同时接受方向光级联与点光计划，两者可以只有一个 |
 | `crates/xgc-render/src/sky_draw.rs` | 天空盒 pass：全屏三角形 + 解析天空逐像素求值（远平面 / `LessEqual` / 不写深度），`inv_view_proj` 反推视线方向；着色器 = `sky_common.wgsl`（公式唯一一份、不声明绑定）+ 本地 `SkyFrame`（`inv_view_proj` / `eye` / 嵌套 `SkyUniform`，160B 布局不变） |
 | `crates/xgc-render/src/renderer/hdr.rs` | HDR 中间目标与呈现：按尺寸缓存 `Rgba16Float` 场景纹理（采样数 > 1 时另有一张多采样纹理，`SceneViews` 每帧给场景 pass 与收尾 resolve 的视图），按输出格式缓存全屏 tone-map pipeline；tone pass 的 6 个绑定里带三级光晕输入（关闭时绑场景纹理占位）；tone-map 输入由调用方给的视图决定（HDR 场景或 TAA 解析结果），`present(..., scene, format, Look { bloom, exposure }, glow)` 每帧建绑定组；tone-map 之后可选跑一趟 FXAA（`crates/xgc-render/src/fxaa.rs`，落点由调用方给的视图决定），TAA 开着时 FXAA 让位 |
@@ -333,7 +333,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 两种入口均已达标。200k 原生项目与发布包均超 300 ms，优先看原生解码与建列、整包核验、首次渲染提交。
+1. **S1 静态城** 50k、200k 的离屏和 60 Hz 窗口 CPU / GPU、按进程采样的显存预算已达。[冷加载实测](acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)中 50k 发布包通过，50k 原生在重启后首次打开超时，200k 两种入口仍超 300 ms。优先看原生读取、解码与建列、整包读取与核验。重启前有独立读盘不一致，须在稳定环境复核。
 2. **S3 姿态隔离与显存 / 冷加载**：生产渲染入口与完整固定步 p99 已达 6.7 ms；逐角色姿态采样隔离 p99 约 13 ms 仍远高于 2 ms，独占显存与冷项目加载缺正式收据。
 3. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 4. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。

@@ -1,0 +1,41 @@
+native-50000-1.log {'configure': 0.2535, 'device': 435.39489999999995, 'drop_document': 3.1017, 'load': 186.2711, 'queue': 1.7009, 'read_decode': 18.805, 'render': 41.277300000000004, 'restore_host': 164.3644, 'step': 4.9939, 'to_first_frame': 234.4967, 'to_readback': 240.28179999999998, 'with_device': 669.8916}
+pack-50000-1.log {'configure': 0.2498, 'device': 427.314, 'drop_document': 1.544, 'load': 67.1318, 'queue': 2.3432, 'read_decode': 30.0094, 'render': 43.711, 'restore_host': 35.5784, 'step': 5.3974, 'to_first_frame': 118.8332, 'to_readback': 124.61659999999999, 'with_device': 546.1472000000001}
+native-200000-1.log {'configure': 0.2571, 'device': 411.5754, 'drop_document': 12.3698, 'load': 737.4177, 'queue': 8.088899999999999, 'read_decode': 73.5945, 'render': 101.08300000000001, 'restore_host': 651.4534, 'step': 20.3692, 'to_first_frame': 867.2159, 'to_readback': 873.8831, 'with_device': 1278.7912999999999}
+pack-200000-1.log {'configure': 0.257, 'device': 427.5715, 'drop_document': 5.9863, 'load': 265.1979, 'queue': 8.0881, 'read_decode': 115.9052, 'render': 99.1636, 'restore_host': 143.3064, 'step': 21.075, 'to_first_frame': 393.7816, 'to_readback': 399.5944, 'with_device': 821.3530999999999}
+pack-200000-2.log {'configure': 0.27090000000000003, 'device': 424.52410000000003, 'drop_document': 5.9613000000000005, 'load': 276.9278, 'queue': 9.5521, 'read_decode': 120.532, 'render': 100.1368, 'restore_host': 150.43449999999999, 'step': 23.482499999999998, 'to_first_frame': 410.37010000000004, 'to_readback': 416.0783, 'with_device': 834.8942000000001}
+native-200000-2.log {'configure': 0.2825, 'device': 425.657, 'drop_document': 12.4277, 'load': 772.7278, 'queue': 10.5088, 'read_decode': 78.56150000000001, 'render': 100.6088, 'restore_host': 681.7386, 'step': 23.2712, 'to_first_frame': 907.3991, 'to_readback': 913.2565999999999, 'with_device': 1333.0561}
+pack-50000-2.log {'configure': 0.2328, 'device': 425.5408, 'drop_document': 1.4951, 'load': 66.6002, 'queue': 1.6997, 'read_decode': 29.311799999999998, 'render': 43.629599999999996, 'restore_host': 35.7933, 'step': 5.1502, 'to_first_frame': 117.3125, 'to_readback': 123.37689999999999, 'with_device': 542.8533}
+native-50000-2.log {'configure': 0.24580000000000002, 'device': 417.978, 'drop_document': 3.0688999999999997, 'load': 184.562, 'queue': 1.7685000000000002, 'read_decode': 17.7333, 'render': 42.698100000000004, 'restore_host': 163.7598, 'step': 5.1526000000000005, 'to_first_frame': 234.427, 'to_readback': 240.6473, 'with_device': 652.405}
+native-50000-3.log {'configure': 0.2697, 'device': 415.7896, 'drop_document': 3.0969, 'load': 185.815, 'queue': 1.6692, 'read_decode': 18.9758, 'render': 42.6323, 'restore_host': 163.7423, 'step': 5.2931, 'to_first_frame': 235.6793, 'to_readback': 241.8823, 'with_device': 651.4689}
+pack-50000-3.log {'configure': 0.2751, 'device': 420.47069999999997, 'drop_document': 1.4908000000000001, 'load': 69.0619, 'queue': 1.7839, 'read_decode': 29.4254, 'render': 43.0009, 'restore_host': 38.1457, 'step': 5.2402999999999995, 'to_first_frame': 119.3621, 'to_readback': 125.0656, 'with_device': 539.8328}
+native-200000-3.log {'configure': 0.2788, 'device': 414.3114, 'drop_document': 12.3822, 'load': 735.8683, 'queue': 8.0846, 'read_decode': 67.7102, 'render': 109.4352, 'restore_host': 655.7759, 'step': 21.256400000000003, 'to_first_frame': 874.9232999999999, 'to_readback': 881.3192, 'with_device': 1289.2347}
+pack-200000-3.log {'configure': 0.2702, 'device': 411.7445, 'drop_document': 6.1562, 'load': 276.00219999999996, 'queue': 8.8323, 'read_decode': 118.904, 'render': 100.292, 'restore_host': 150.94199999999998, 'step': 24.440199999999997, 'to_first_frame': 409.8369, 'to_readback': 415.512, 'with_device': 821.5814}
+pack-200000-4.log {'configure': 0.256, 'device': 423.78290000000004, 'drop_document': 5.9169, 'load': 281.5949, 'queue': 8.0797, 'read_decode': 118.3357, 'render': 99.8632, 'restore_host': 157.3423, 'step': 28.4171, 'to_first_frame': 418.2109, 'to_readback': 423.95349999999996, 'with_device': 841.9938}
+native-200000-4.log {'configure': 0.2439, 'device': 429.37219999999996, 'drop_document': 12.3897, 'load': 764.558, 'queue': 7.8972999999999995, 'read_decode': 82.189, 'render': 101.4113, 'restore_host': 669.9793000000001, 'step': 20.7648, 'to_first_frame': 894.8753, 'to_readback': 901.2272, 'with_device': 1324.2475}
+pack-50000-4.log {'configure': 0.2418, 'device': 422.3245, 'drop_document': 1.4967, 'load': 66.7889, 'queue': 2.4464, 'read_decode': 29.451999999999998, 'render': 43.4977, 'restore_host': 35.8402, 'step': 5.2974, 'to_first_frame': 118.2722, 'to_readback': 124.2895, 'with_device': 540.5967}
+Traceback (most recent call last):
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 144, in <module>
+    capture(args.directory, args.player_test.resolve(), args.capture, args.rounds)
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 74, in capture
+    run(log, test(exe, "cold"), XGC_S1_INSTANCES=str(count), XGC_S1_PROJECT=str(root))
+  File "E:\GitHubClone\XGameEngine\xgc\acceptance\s1\cold.py", line 19, in run
+    subprocess.run(command, stdout=out, stderr=subprocess.STDOUT,
+  File "C:\Users\Administrator\AppData\Local\Programs\Python\Python312\Lib\subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '[WindowsPath('E:/GitHubClone/XGameEngine/xgc/target/release/deps/xgc_player-41c820cf04628baf.exe'), 'static_city_load::cold', '--exact', '--ignored', '--nocapture', '--test-threads=1']' returned non-zero exit status 101.
+
+native-50000-4.log
+
+running 1 test
+test static_city_load::cold ...
+thread 'static_city_load::cold' (5036) panicked at crates\xgc-player\src\static_city_load.rs:94:59:
+called `Result::unwrap()` on an `Err` value: "恢复世界失败：JSON 错误：render.mesh: render.mesh 没有字段 molel at line 47383 column 6"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    static_city_load::cold
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.68s

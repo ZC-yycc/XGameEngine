@@ -333,3 +333,70 @@ fn morph_deformation_changes_rendered_pixels() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn zero_weight_does_not_hide_the_next_instances_deformation() {
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let (dir, _) = morph_fixture("mixed");
+    let target = context
+        .create_resource(&ResourceDesc::texture2d(
+            "mixed-morph",
+            "rgba8unorm",
+            64,
+            64,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    let mut world = World::new();
+    world.set_environment(SceneEnvironment {
+        lights: vec![xgc_world::SceneLight {
+            casts_shadow: true,
+            shadow_resolution: 128,
+            ..xgc_world::SceneLight::directional("Sun", [0.2, -1.0, 0.5], [1.0; 3], 0.8)
+        }],
+        ambient: [1.0; 3],
+    });
+    world.spawn((
+        GlobalTransform {
+            position: [0.0, 0.0, 3.0],
+            ..Default::default()
+        },
+        Camera::default(),
+    ));
+    // 同模型的零权重实例在视野外。中间一行的形变应把绿色方块移出画面。
+    for (x, weight) in [(-5.0, 0.0), (0.0, 1.0), (5.0, 0.0)] {
+        world.spawn((
+            GlobalTransform {
+                position: [x, 0.0, 0.0],
+                ..Default::default()
+            },
+            MeshRenderer {
+                model: "morph.glb".into(),
+            },
+            Morph {
+                weights: vec![weight],
+            },
+        ));
+    }
+    let mut renderer = Renderer::new(MeshCache::new(&dir));
+    let stats = renderer.render(&context, texture, &world).unwrap();
+    let pixels = context.read_texture_rgba8(texture, 64, 64).unwrap();
+    let center = 4 * (32 * 64 + 32);
+    let rgb = &pixels[center..center + 3];
+    println!(
+        "mixed main={} shadow={} center={rgb:?}",
+        stats.draw_calls, stats.directional_shadow_draw_calls
+    );
+    assert_eq!(stats.draw_calls, 2, "主通道必须按是否形变分组");
+    assert_eq!(stats.directional_shadow_passes, 4);
+    assert_eq!(
+        stats.directional_shadow_draw_calls, 12,
+        "阴影只能合并连续的同网格槽位"
+    );
+    assert!(rgb[1] <= rgb[0].max(rgb[2]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
