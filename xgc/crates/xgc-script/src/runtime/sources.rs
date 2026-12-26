@@ -181,10 +181,6 @@ impl BatchSources {
         Ok(MountVm::Entity(Box::new(vm)))
     }
 
-    pub(super) fn begin_frame(&mut self) {
-        // 成员在挂载建立或移除时增删，稳定批次不再每帧清空并重扫 10k 实体。
-    }
-
     pub(super) fn add_member(&mut self, path: &Path, entity: EntityId) {
         let members = &mut self
             .active

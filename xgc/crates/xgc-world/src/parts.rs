@@ -92,7 +92,12 @@ impl World {
         let archetypes = self.archetypes.len();
         let mut columns = BTreeMap::new();
         let mut rows = BTreeMap::new();
+        if components.contains(&crate::Script::ID) {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
         if components.contains(&crate::Transform::ID) {
+            // 借列不改层级，但已验证的位置列在归还前不再可用。
+            self.batch_meta_epochs = None;
             self.invalidate_transform_cache();
         }
         for &component in components {
@@ -127,6 +132,9 @@ impl World {
 
     /// 把写视图塞回世界。要求提取期间实体表只被写过值、没有增删。
     pub fn restore_writes(&mut self, set: WriteSet) {
+        if set.contains(crate::Script::ID) {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
         if set.contains(crate::Parent::ID) {
             self.bump_hierarchy_epoch();
         }

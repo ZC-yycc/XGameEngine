@@ -26,7 +26,6 @@ use sources::{BatchSources, MountVm};
 struct Mount {
     path: String,
     vm: Option<MountVm>,
-    batch_registered: bool,
 }
 
 impl Mount {
@@ -84,14 +83,16 @@ impl EntityScripts {
                 Mount {
                     path: path.to_owned(),
                     vm: None,
-                    batch_registered: false,
                 }
             }
         }));
         let mut removed_batches = Vec::new();
         for mount in previous {
             if let Some(MountVm::Batch(path)) = &mount.vm {
-                removed_batches.push(Rc::clone(path));
+                // 同一模块可由重复路径或 GUID 和路径同时挂载，成员只登记一次。
+                if !self.batch_paths().any(|kept| kept == *path) {
+                    removed_batches.push(Rc::clone(path));
+                }
             }
             mount.dispatch(entity, LuaHost::destroy, error);
         }
@@ -109,14 +110,13 @@ impl EntityScripts {
         for mount in &mut self.mounts {
             if mount.vm.is_none() {
                 match batches.load(assets, view, entity, &mount.path, &self.commands) {
-                    Ok(vm) => mount.vm = Some(vm),
+                    Ok(vm) => {
+                        if let MountVm::Batch(path) = &vm {
+                            batches.add_member(path, entity);
+                        }
+                        mount.vm = Some(vm);
+                    }
                     Err(err) => note_error(error, mount_error(&mount.path, entity, err)),
-                }
-            }
-            if !mount.batch_registered {
-                if let Some(MountVm::Batch(path)) = &mount.vm {
-                    batches.add_member(path, entity);
-                    mount.batch_registered = true;
                 }
             }
         }
@@ -159,7 +159,6 @@ pub struct ScriptRuntime {
     entity_keys: Vec<(EntityId, EntityKey)>,
     script_keys: Vec<(EntityId, EntityKey)>,
     /// 纯批挂载在脚本代际未变时无需重扫 10k 个实体。
-    batch_only: bool,
     batch_script_epoch: Option<u64>,
     time: f32,
     /// 脚本时间倍率；默认 1.0，由 `set_time_scale` 在帧末提交、下一帧生效。
@@ -206,7 +205,6 @@ impl ScriptRuntime {
             view: Rc::new(RefCell::new(view)),
             entity_keys: Vec::new(),
             script_keys: Vec::new(),
-            batch_only: false,
             batch_script_epoch: None,
             time: 0.0,
             time_scale: 1.0,
@@ -237,10 +235,7 @@ impl ScriptRuntime {
         let paused = self.time_scale == 0.0;
         let dt = dt * self.time_scale;
         self.time += dt;
-        let fast_batch = self.batch_only
-            && self
-                .batch_script_epoch
-                .is_some_and(|epoch| epoch == world.script_epoch());
+        let fast_batch = self.batch_script_epoch == Some(world.script_epoch());
         if fast_batch {
             self.refresh_view(world, dt, false);
         } else {
@@ -259,7 +254,6 @@ impl ScriptRuntime {
 
         let mut pending = Vec::new();
         let error = &mut self.frame_error;
-        self.batches.begin_frame();
         if !fast_batch {
             let mut removed_batch_members = Vec::new();
             self.entries.retain(|&entity, scripts| {
@@ -356,15 +350,16 @@ impl ScriptRuntime {
                     scripts.drain_into(&mut pending);
                 }
             }
+            // 只有挂载变化时才需认定是否全为批模块。稳定帧不重复遍历所有挂载。
+            let batch_only = !self.entries.is_empty()
+                && self.entries.values().all(|scripts| {
+                    scripts
+                        .mounts
+                        .iter()
+                        .all(|mount| matches!(mount.vm, Some(MountVm::Batch(_))))
+                });
+            self.batch_script_epoch = batch_only.then_some(world.script_epoch());
         }
-        self.batch_only = !self.entries.is_empty()
-            && self.entries.values().all(|scripts| {
-                scripts
-                    .mounts
-                    .iter()
-                    .all(|mount| matches!(mount.vm, Some(MountVm::Batch(_))))
-            });
-        self.batch_script_epoch = self.batch_only.then_some(world.script_epoch());
         // 批回调读本步物理完成后的世界，成功写入排在同一步的挂载钩子之后。
         self.batches.run(world, &mut pending, error);
         let fast_applied = if pending.is_empty() {
@@ -512,7 +507,6 @@ impl ScriptRuntime {
         self.batches = BatchSources::default();
         self.entity_keys.clear();
         self.script_keys.clear();
-        self.batch_only = false;
         self.batch_script_epoch = None;
 
         let mut view = self.view.borrow_mut();

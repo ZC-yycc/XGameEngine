@@ -383,10 +383,9 @@ pub struct World {
     physics_sleeping: Vec<EntityKey>,
     /// 批量 vec3 写入复用的实体定位暂存。批脚本每帧都会按持久 ID 找到同一组实体，
     /// 这里保留一次解析结果，避免校验、写入和脏登记分别重复查哈希表。
-    batch_meta_scratch: Vec<(EntityKey, EntityMeta)>,
+    batch_meta_scratch: Vec<(EntityKey, u32, u32)>,
     batch_meta_members: Vec<EntityId>,
-    batch_meta_hierarchy_epoch: u64,
-    batch_meta_script_epoch: u64,
+    batch_meta_epochs: Option<(u64, u64)>,
 }
 
 impl Default for World {
@@ -431,8 +430,7 @@ impl World {
             physics_sleeping: Vec::new(),
             batch_meta_scratch: Vec::new(),
             batch_meta_members: Vec::new(),
-            batch_meta_hierarchy_epoch: u64::MAX,
-            batch_meta_script_epoch: u64::MAX,
+            batch_meta_epochs: None,
         };
         world.register_builtin_components();
         world

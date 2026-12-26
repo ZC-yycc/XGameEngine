@@ -109,83 +109,7 @@ impl World {
             return Ok(false);
         }
         if component == Transform::ID && field == "position" {
-            self.batch_meta_scratch.clear();
-            if self.batch_meta_scratch.capacity() < entities.len() {
-                self.batch_meta_scratch
-                    .reserve(entities.len() - self.batch_meta_scratch.capacity());
-            }
-            for entity in entities {
-                let key = self
-                    .key(*entity)
-                    .ok_or_else(|| format!("实体不存在：{entity}"))?;
-                let meta = self
-                    .meta(key)
-                    .ok_or_else(|| format!("实体不存在：{entity}"))?;
-                if !self.archetypes[meta.archetype as usize]
-                    .columns
-                    .contains_key(&component)
-                {
-                    return Err(format!("实体 {entity} 没有组件 {component}"));
-                }
-                self.batch_meta_scratch.push((key, meta));
-            }
-            self.invalidate_transform_cache();
-            self.physics_sleeping.clear();
-            let revision = self.bump_revision();
-            let archetype = self
-                .batch_meta_scratch
-                .first()
-                .map(|(_, meta)| meta.archetype);
-            let homogeneous = archetype.is_some_and(|archetype| {
-                self.batch_meta_scratch
-                    .iter()
-                    .all(|(_, meta)| meta.archetype == archetype)
-            });
-            if let Some(archetype) = archetype.filter(|_| homogeneous) {
-                // 静态批脚本通常命中同一 archetype。把列借用提升到整批，避免每行重复
-                // 查 HashMap、做 trait downcast 和建立临时列借用。元数据位于不同字段，
-                // 可以与列同时借用，脏键仍按实体输入顺序登记。
-                let column = self.archetypes[archetype as usize]
-                    .columns
-                    .get_mut(&component)
-                    .expect("已校验批字段组件");
-                let transforms = column
-                    .as_any_mut()
-                    .downcast_mut::<Vec<Transform>>()
-                    .expect("内建 Transform 列类型不匹配");
-                let metas = &mut self.metas;
-                let dirty_keys = &mut self.transform_dirty_keys;
-                for ((key, meta), value) in self.batch_meta_scratch.iter().zip(values) {
-                    transforms[meta.row as usize].position =
-                        [value[0] as f32, value[1] as f32, value[2] as f32];
-                    let index = key.index() as usize;
-                    if !metas[index].transform_dirty {
-                        metas[index].transform_dirty = true;
-                        dirty_keys.push(*key);
-                    }
-                    metas[index].revision = revision;
-                }
-            } else {
-                for ((key, meta), value) in self.batch_meta_scratch.iter().zip(values) {
-                    let column = self.archetypes[meta.archetype as usize]
-                        .columns
-                        .get_mut(&component)
-                        .expect("已校验批字段组件");
-                    let transforms = column
-                        .as_any_mut()
-                        .downcast_mut::<Vec<Transform>>()
-                        .expect("内建 Transform 列类型不匹配");
-                    transforms[meta.row as usize].position =
-                        [value[0] as f32, value[1] as f32, value[2] as f32];
-                    let index = key.index() as usize;
-                    if !self.metas[index].transform_dirty {
-                        self.metas[index].transform_dirty = true;
-                        self.transform_dirty_keys.push(*key);
-                    }
-                    self.metas[index].revision = revision;
-                }
-            }
-            return Ok(true);
+            return self.apply_positions(entities, |row| values[row]);
         }
         for (entity, value) in entities.iter().zip(values) {
             let (_, meta) = self
@@ -240,88 +164,63 @@ impl World {
         if component != Transform::ID || field != "position" || self.attachments.is_some() {
             return Ok(false);
         }
-        let cache_valid = self.batch_meta_hierarchy_epoch == self.hierarchy_epoch
-            && self.batch_meta_script_epoch == self.script_epoch
-            && self.batch_meta_members == entities;
-        if !cache_valid {
-            self.batch_meta_members.clear();
-            self.batch_meta_members.extend_from_slice(entities);
+        self.apply_positions(entities, |row| formula.value(row))
+    }
+
+    // 数组和公式共用成员顺序与定位结果。校验中途失败时整份定位无效，
+    // 下次即使收到相同的成员表也要重新校验，不能只提交前几行。
+    fn apply_positions(
+        &mut self,
+        entities: &[EntityId],
+        value_at: impl Fn(usize) -> [f64; 3],
+    ) -> Result<bool, String> {
+        let epochs = (self.hierarchy_epoch, self.script_epoch);
+        if self.batch_meta_epochs != Some(epochs) || self.batch_meta_members != entities {
+            self.batch_meta_epochs = None;
             self.batch_meta_scratch.clear();
-            if self.batch_meta_scratch.capacity() < entities.len() {
-                self.batch_meta_scratch
-                    .reserve(entities.len() - self.batch_meta_scratch.capacity());
-            }
-            for entity in entities {
+            self.batch_meta_scratch.reserve(entities.len());
+            for &entity in entities {
                 let key = self
-                    .key(*entity)
+                    .key(entity)
                     .ok_or_else(|| format!("实体不存在：{entity}"))?;
                 let meta = self
                     .meta(key)
                     .ok_or_else(|| format!("实体不存在：{entity}"))?;
                 if !self.archetypes[meta.archetype as usize]
                     .columns
-                    .contains_key(&component)
+                    .contains_key(&Transform::ID)
                 {
-                    return Err(format!("实体 {entity} 没有组件 {component}"));
+                    return Err(format!("实体 {entity} 没有组件 {}", Transform::ID));
                 }
-                self.batch_meta_scratch.push((key, meta));
+                self.batch_meta_scratch
+                    .push((key, meta.archetype, meta.row));
             }
-            self.batch_meta_hierarchy_epoch = self.hierarchy_epoch;
-            self.batch_meta_script_epoch = self.script_epoch;
+            self.batch_meta_members.clear();
+            self.batch_meta_members.extend_from_slice(entities);
+            self.batch_meta_epochs = Some(epochs);
         }
         self.invalidate_transform_cache();
         self.physics_sleeping.clear();
         let revision = self.bump_revision();
-        let archetype = self
-            .batch_meta_scratch
-            .first()
-            .map(|(_, meta)| meta.archetype);
-        let homogeneous = archetype.is_some_and(|archetype| {
-            self.batch_meta_scratch
-                .iter()
-                .all(|(_, meta)| meta.archetype == archetype)
-        });
-        if let Some(archetype) = archetype.filter(|_| homogeneous) {
-            let column = self.archetypes[archetype as usize]
+        // 同一原型的连续行共用一次列借用。跨原型时也不能改变公式下标或脏键顺序。
+        let mut offset = 0;
+        for run in self.batch_meta_scratch.chunk_by(|a, b| a.1 == b.1) {
+            let transforms = self.archetypes[run[0].1 as usize]
                 .columns
-                .get_mut(&component)
-                .expect("已校验批字段组件");
-            let transforms = column
+                .get_mut(&Transform::ID)
+                .expect("已校验批字段组件")
                 .as_any_mut()
                 .downcast_mut::<Vec<Transform>>()
                 .expect("内建 Transform 列类型不匹配");
-            let metas = &mut self.metas;
-            let dirty_keys = &mut self.transform_dirty_keys;
-            for (row, (key, meta)) in self.batch_meta_scratch.iter().enumerate() {
-                let value = formula.value(row);
-                transforms[meta.row as usize].position =
-                    [value[0] as f32, value[1] as f32, value[2] as f32];
-                let index = key.index() as usize;
-                if !metas[index].transform_dirty {
-                    metas[index].transform_dirty = true;
-                    dirty_keys.push(*key);
+            for &(key, _, row) in run {
+                transforms[row as usize].position = value_at(offset).map(|v| v as f32);
+                offset += 1;
+                let meta = &mut self.metas[key.index() as usize];
+                if !meta.transform_dirty {
+                    meta.transform_dirty = true;
+                    self.transform_dirty_keys.push(key);
                 }
-                metas[index].revision = revision;
-            }
-        } else {
-            for (row, (key, meta)) in self.batch_meta_scratch.iter().enumerate() {
-                let value = formula.value(row);
-                let column = self.archetypes[meta.archetype as usize]
-                    .columns
-                    .get_mut(&component)
-                    .expect("已校验批字段组件");
-                let transforms = column
-                    .as_any_mut()
-                    .downcast_mut::<Vec<Transform>>()
-                    .expect("内建 Transform 列类型不匹配");
-                transforms[meta.row as usize].position =
-                    [value[0] as f32, value[1] as f32, value[2] as f32];
-                let index = key.index() as usize;
-                if !self.metas[index].transform_dirty {
-                    self.metas[index].transform_dirty = true;
-                    self.transform_dirty_keys.push(*key);
-                }
-                self.metas[index].revision = revision;
+                meta.revision = revision;
             }
         }
         Ok(true)

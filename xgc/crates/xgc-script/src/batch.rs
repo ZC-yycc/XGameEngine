@@ -1,6 +1,7 @@
 //! 批回调只在当前固定步内借用同一份世界，字段写入交给常规事务。
 
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     rc::Rc,
@@ -63,15 +64,9 @@ struct BatchWrites {
 }
 
 impl BatchWrites {
-    fn new(
-        member_count: usize,
-        mut fast_values: Vec<Option<Value>>,
-        mut fast_vec3_values: Vec<[f64; 3]>,
-    ) -> Self {
+    fn new(mut fast_values: Vec<Option<Value>>, mut fast_vec3_values: Vec<[f64; 3]>) -> Self {
         fast_values.clear();
-        fast_values.resize_with(member_count, || None);
         fast_vec3_values.clear();
-        fast_vec3_values.resize(member_count, [0.0; 3]);
         Self {
             generic: BTreeMap::new(),
             fast_key: None,
@@ -83,22 +78,18 @@ impl BatchWrites {
         }
     }
 
-    fn get(&mut self, row: usize, key: BatchKey) -> Option<&Value> {
+    fn get(&self, row: usize, key: BatchKey) -> Option<Cow<'_, Value>> {
         if self.fast_key == Some((key.1, key.2)) {
             if let Some(formula) = self.fast_vec3_formula {
-                let value = formula.value(row);
-                self.fast_vec3_values[row] = value;
-                self.fast_values[row] = Some(Value::Vec3(value));
+                return Some(Cow::Owned(Value::Vec3(formula.value(row))));
             }
+            return self.fast_values[row].as_ref().map(Cow::Borrowed);
         }
-        if !self.fast_disabled && self.fast_key == Some((key.1, key.2)) {
-            return self.fast_values[row].as_ref();
-        }
-        self.generic.get(&key)
+        self.generic.get(&key).map(Cow::Borrowed)
     }
 
     fn promote_fast(&mut self, members: &[EntityId]) {
-        self.materialize_formula_values();
+        self.materialize_formula_values(members.len());
         self.fast_vec3_key = None;
         self.fast_vec3_formula = None;
         let Some((component, field)) = self.fast_key.take() else {
@@ -122,7 +113,7 @@ impl BatchWrites {
         members: &[EntityId],
     ) {
         if self.fast_vec3_formula.is_some() {
-            self.materialize_formula_values();
+            self.materialize_formula_values(members.len());
         }
         self.fast_vec3_key = None;
         self.fast_vec3_formula = None;
@@ -133,6 +124,7 @@ impl BatchWrites {
                 self.fast_key = Some(fast_key);
             }
             if self.fast_key == Some(fast_key) {
+                self.fast_values.resize_with(members.len(), || None);
                 self.fast_values[row] = Some(value);
                 return;
             }
@@ -143,74 +135,38 @@ impl BatchWrites {
         self.generic.insert(key, value);
     }
 
-    fn insert_vec3(
+    // 表模式和无表模式共用位置公式。只在混写或需要生成逐条命令时展开。
+    fn set_vec3(
         &mut self,
-        row: usize,
-        entity: EntityId,
         field: &BatchField<'static>,
-        value: [f64; 3],
         members: &[EntityId],
+        formula: Option<BatchVec3Formula>,
     ) {
-        self.insert(row, entity, field, Value::Vec3(value), members);
-        if !self.fast_disabled
-            && self.generic.is_empty()
-            && self.fast_key == Some((field.component, &field.root.name))
-        {
-            self.fast_vec3_key = Some((field.component, &field.root.name));
-            self.fast_vec3_values[row] = value;
-        }
-    }
-
-    fn replace_fast_vec3(&mut self, field: &BatchField<'static>, members: &[EntityId]) -> bool {
-        if field.path.is_some() || self.fast_disabled || !self.generic.is_empty() {
-            return false;
-        }
         let key = (field.component, field.root.name.as_str());
-        match self.fast_key {
-            None => self.fast_key = Some(key),
-            Some(current) if current != key => {
-                self.promote_fast(members);
-                return false;
+        if self.fast_key.is_some_and(|current| current != key) {
+            self.promote_fast(members);
+        }
+        if self.fast_disabled {
+            for (row, &entity) in members.iter().enumerate() {
+                let value = formula.map_or_else(|| self.fast_vec3_values[row], |f| f.value(row));
+                self.generic.insert(field.key(entity), Value::Vec3(value));
             }
-            Some(_) => {}
-        }
-        self.fast_vec3_key = Some(key);
-        self.fast_vec3_formula = None;
-        for (slot, value) in self.fast_vec3_values.iter().copied().enumerate() {
-            self.fast_values[slot] = Some(Value::Vec3(value));
-        }
-        true
-    }
-
-    fn replace_fast_vec3_formula(
-        &mut self,
-        field: &BatchField<'static>,
-        members: &[EntityId],
-        formula: BatchVec3Formula,
-    ) -> bool {
-        if field.path.is_some() || self.fast_disabled || !self.generic.is_empty() {
-            return false;
-        }
-        let key = (field.component, field.root.name.as_str());
-        match self.fast_key {
-            None => self.fast_key = Some(key),
-            Some(current) if current != key => {
-                self.promote_fast(members);
-                return false;
-            }
-            Some(_) => {}
-        }
-        self.fast_vec3_key = Some(key);
-        self.fast_vec3_formula = Some(formula);
-        true
-    }
-
-    fn materialize_formula_values(&mut self) {
-        let Some(formula) = self.fast_vec3_formula.take() else {
             return;
-        };
-        for (row, value) in self.fast_values.iter_mut().enumerate() {
-            *value = Some(Value::Vec3(formula.value(row)));
+        }
+        self.fast_key = Some(key);
+        self.fast_vec3_key = Some(key);
+        self.fast_vec3_formula = formula;
+        self.fast_values.clear();
+        if formula.is_none() {
+            self.fast_values
+                .extend(self.fast_vec3_values.iter().map(|&v| Some(Value::Vec3(v))));
+        }
+    }
+
+    fn materialize_formula_values(&mut self, count: usize) {
+        if let Some(formula) = self.fast_vec3_formula.take() {
+            self.fast_values
+                .extend((0..count).map(|row| Some(Value::Vec3(formula.value(row)))));
         }
     }
 
@@ -219,7 +175,7 @@ impl BatchWrites {
         if self.fast_disabled || !self.generic.is_empty() || self.fast_key != Some(key) {
             return None;
         }
-        self.fast_values.fill(None);
+        self.fast_values.clear();
         Some((
             key,
             std::mem::take(&mut self.fast_vec3_values),
@@ -289,7 +245,6 @@ impl BatchModule {
         self.fast_vec3_key = None;
         self.fast_vec3_formula = None;
         let writes = RefCell::new(BatchWrites::new(
-            self.members.len(),
             std::mem::take(&mut self.fast_values),
             std::mem::take(&mut self.fast_vec3_values),
         ));
@@ -306,8 +261,8 @@ impl BatchModule {
                             let (row, entity) = active()?;
                             let name = name.to_str()?;
                             let field = resolve_batch_field(resolved, &name)?;
-                            if let Some(staged) = writes.borrow_mut().get(row, field.key(entity)) {
-                                return field.to_lua(lua, staged);
+                            if let Some(staged) = writes.borrow().get(row, field.key(entity)) {
+                                return field.to_lua(lua, &staged);
                             }
                             world
                                 .get_field(entity, field.component, &field.root.name)
@@ -325,7 +280,7 @@ impl BatchModule {
                                 // 整根覆盖才能让随后读写其他子路径也看见本次回调的改动。
                                 let mut root = writes
                                     .get(row, key)
-                                    .cloned()
+                                    .map(Cow::into_owned)
                                     .map_or_else(|| field.read_root(world, entity), Ok)?;
                                 path.replace(&mut root, value).map_err(runtime_error)?;
                                 root
@@ -357,71 +312,19 @@ impl BatchModule {
                                         name
                                     )));
                                 }
-                                // Lua 的 sequence_values 每个元素都会创建一次栈保护。批
-                                // 基准的三个数组都是紧凑序列时，for_each_value 可以把锁和
-                                // 栈保护提升到整段，避免在 3 万个元素上重复进入 C API。
-                                // raw_len 不足或超出成员数时保留旧的逐项读取语义，尤其是
-                                // 额外元素仍然被忽略，缺项和非数字仍报告原错误。
-                                let fast_sequence = xs.raw_len() == members.len()
-                                    && ys.raw_len() == members.len()
-                                    && zs.raw_len() == members.len();
                                 let mut writes = writes.borrow_mut();
-                                if fast_sequence {
-                                    let mut read_axis = |table: &Table, axis: usize| {
-                                        let mut row = 0;
-                                        table
-                                            .for_each_value(|value: f64| {
-                                                writes.fast_vec3_values[row][axis] = value;
-                                                row += 1;
-                                                Ok(())
-                                            })
-                                            .map_err(|_| runtime_error("批 vec3 数组必须只含数字"))
-                                    };
-                                    read_axis(&xs, 0)?;
-                                    read_axis(&ys, 1)?;
-                                    read_axis(&zs, 2)?;
-                                    if !writes.replace_fast_vec3(&field, members) {
-                                        for row in 0..members.len() {
-                                            let entity = members[row];
-                                            let value = writes.fast_vec3_values[row];
-                                            writes.insert_vec3(row, entity, &field, value, members);
-                                        }
-                                    }
+                                // Lua 可用 pcall 捕获错误继续执行。三列读完之前不能破坏
+                                // 本次回调上一次成功的整列写入，也不能提交数组前缀。
+                                let mut values = if writes.fast_vec3_key.is_some()
+                                    && writes.fast_vec3_formula.is_none()
+                                {
+                                    Vec::new()
                                 } else {
-                                    let mut xs = xs.sequence_values::<f64>();
-                                    let mut ys = ys.sequence_values::<f64>();
-                                    let mut zs = zs.sequence_values::<f64>();
-                                    for row in 0..members.len() {
-                                        let value = [
-                                            xs.next()
-                                                .transpose()
-                                                .map_err(|_| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?
-                                                .ok_or_else(|| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?,
-                                            ys.next()
-                                                .transpose()
-                                                .map_err(|_| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?
-                                                .ok_or_else(|| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?,
-                                            zs.next()
-                                                .transpose()
-                                                .map_err(|_| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?
-                                                .ok_or_else(|| {
-                                                    runtime_error("批 vec3 数组必须只含数字")
-                                                })?,
-                                        ];
-                                        let entity = members[row];
-                                        writes.insert_vec3(row, entity, &field, value, members);
-                                    }
-                                }
+                                    std::mem::take(&mut writes.fast_vec3_values)
+                                };
+                                read_vec3_arrays([xs, ys, zs], members.len(), &mut values)?;
+                                writes.fast_vec3_values = values;
+                                writes.set_vec3(&field, members, None);
                                 Ok(())
                             },
                         )?;
@@ -435,21 +338,14 @@ impl BatchModule {
                                     name
                                 )));
                             }
-                            let x = Vec3Pattern::read(&pattern, "x")?;
-                            let y = Vec3Pattern::read(&pattern, "y")?;
-                            let z = Vec3Pattern::read(&pattern, "z")?;
-                            let mut writes = writes.borrow_mut();
-                            for row in 0..members.len() {
-                                writes.fast_vec3_values[row] =
-                                    [x.value(row), y.value(row), z.value(row)];
-                            }
-                            if !writes.replace_fast_vec3(&field, members) {
-                                for row in 0..members.len() {
-                                    let entity = members[row];
-                                    let value = writes.fast_vec3_values[row];
-                                    writes.insert_vec3(row, entity, &field, value, members);
-                                }
-                            }
+                            let formula = BatchVec3Formula {
+                                axes: [
+                                    read_axis(&pattern, "x")?,
+                                    read_axis(&pattern, "y")?,
+                                    read_axis(&pattern, "z")?,
+                                ],
+                            };
+                            writes.borrow_mut().set_vec3(&field, members, Some(formula));
                             Ok(())
                         },
                     )?;
@@ -471,24 +367,9 @@ impl BatchModule {
                             z_b,
                             z_period,
                         ): Vec3FormulaArgs| {
-                            let x = Vec3Pattern::from_parts(
-                                x_kind.to_str()?.as_ref(),
-                                x_a,
-                                x_b,
-                                x_period,
-                            )?;
-                            let y = Vec3Pattern::from_parts(
-                                y_kind.to_str()?.as_ref(),
-                                y_a,
-                                y_b,
-                                y_period,
-                            )?;
-                            let z = Vec3Pattern::from_parts(
-                                z_kind.to_str()?.as_ref(),
-                                z_a,
-                                z_b,
-                                z_period,
-                            )?;
+                            let x = formula_axis(x_kind.to_str()?.as_ref(), x_a, x_b, x_period)?;
+                            let y = formula_axis(y_kind.to_str()?.as_ref(), y_a, y_b, y_period)?;
+                            let z = formula_axis(z_kind.to_str()?.as_ref(), z_a, z_b, z_period)?;
                             let name = name.to_str()?;
                             let field = resolve_batch_field(resolved, &name)?;
                             if field.path.is_some() || field.schema.ty != "vec3" {
@@ -497,18 +378,8 @@ impl BatchModule {
                                     name
                                 )));
                             }
-                            let formula = BatchVec3Formula {
-                                axes: [x.axis(), y.axis(), z.axis()],
-                            };
-                            let mut writes = writes.borrow_mut();
-                            if !writes.replace_fast_vec3_formula(&field, members, formula) {
-                                for row in 0..members.len() {
-                                    let entity = members[row];
-                                    let value = formula.value(row);
-                                    writes.fast_vec3_values[row] = value;
-                                    writes.insert_vec3(row, entity, &field, value, members);
-                                }
-                            }
+                            let formula = BatchVec3Formula { axes: [x, y, z] };
+                            writes.borrow_mut().set_vec3(&field, members, Some(formula));
                             Ok(())
                         },
                     )?;
@@ -586,104 +457,104 @@ impl BatchModule {
         let Some((component, field)) = self.fast_vec3_key else {
             return;
         };
-        if let Some(formula) = self.fast_vec3_formula {
-            for (row, value) in self.fast_vec3_values.iter_mut().enumerate() {
-                *value = formula.value(row);
-            }
-        }
-        for (entity, value) in self.members.iter().copied().zip(&self.fast_vec3_values) {
+        for (row, &entity) in self.members.iter().enumerate() {
+            let value = self
+                .fast_vec3_formula
+                .map_or_else(|| self.fast_vec3_values[row], |formula| formula.value(row));
             commands.push(Command::SetField {
                 entity,
                 component,
                 field: field.to_owned(),
-                value: Value::Vec3(*value),
+                value: Value::Vec3(value),
             });
         }
         self.clear_fast_vec3();
     }
 }
 
-/// 批量 vec3 的列模式。脚本把同一列的数值生成描述一次交给宿主，宿主按成员
-/// 顺序直接填充列暂存，避免在 10k 行上创建 Lua 表和逐项跨边界调用。模式只
-/// 生成数值，不改变成员集合、字段校验或事务提交语义。
-#[derive(Clone, Copy)]
-enum Vec3Pattern {
-    Constant(f64),
-    Linear { start: f64, step: f64 },
-    Modulo { base: f64, step: f64, period: usize },
+// 紧凑数组按整列读，避免每个数值重复取得 Lua 锁。额外元素仍忽略，缺项拒绝。
+fn read_vec3_arrays(
+    axes: [Table; 3],
+    count: usize,
+    values: &mut Vec<[f64; 3]>,
+) -> mlua::Result<()> {
+    let invalid = || runtime_error("批 vec3 数组必须只含数字");
+    values.resize(count, [0.0; 3]);
+    for (axis, table) in axes.into_iter().enumerate() {
+        if table.raw_len() == count {
+            let mut rows = values.iter_mut();
+            table
+                .for_each_value(|v: f64| {
+                    rows.next().ok_or_else(invalid)?[axis] = v;
+                    Ok(())
+                })
+                .map_err(|_| invalid())?;
+            if rows.next().is_some() {
+                return Err(invalid());
+            }
+        } else {
+            let mut numbers = table.sequence_values::<f64>();
+            for row in values.iter_mut() {
+                row[axis] = numbers.next().ok_or_else(invalid)?.map_err(|_| invalid())?;
+            }
+        }
+    }
+    Ok(())
 }
 
-impl Vec3Pattern {
-    fn from_parts(kind: &str, a: f64, b: f64, period: usize) -> mlua::Result<Self> {
-        match kind {
-            "constant" => Ok(Self::Constant(a)),
-            "linear" => Ok(Self::Linear { start: a, step: b }),
-            "modulo" if period > 0 => Ok(Self::Modulo {
-                base: a,
-                step: b,
-                period,
-            }),
-            "modulo" => Err(runtime_error("批 vec3 formula 的 modulo period 必须大于零")),
-            _ => Err(runtime_error(format!("批 vec3 formula 模式未知：{kind}"))),
-        }
+fn formula_axis(kind: &str, a: f64, b: f64, period: usize) -> mlua::Result<BatchVec3Axis> {
+    match kind {
+        "constant" => Ok(BatchVec3Axis::Constant(a)),
+        "linear" => Ok(BatchVec3Axis::Linear { start: a, step: b }),
+        "modulo" if period > 0 => Ok(BatchVec3Axis::Modulo {
+            base: a,
+            step: b,
+            period,
+        }),
+        "modulo" => Err(runtime_error("批 vec3 formula 的 modulo period 必须大于零")),
+        _ => Err(runtime_error(format!("批 vec3 formula 模式未知：{kind}"))),
     }
+}
 
-    fn read(pattern: &Table, axis: &str) -> mlua::Result<Self> {
-        let spec: Table = pattern
-            .get(axis)
-            .map_err(|_| runtime_error(format!("批 vec3 模式缺少 {axis} 列")))?;
-        let kind: String = spec
-            .get("kind")
-            .map_err(|_| runtime_error(format!("批 vec3 {axis} 列缺少 kind")))?;
-        match kind.as_str() {
-            "constant" => Ok(Self::Constant(spec.get("value").map_err(|_| {
-                runtime_error(format!("批 vec3 {axis} constant 缺少 value"))
-            })?)),
-            "linear" => Ok(Self::Linear {
-                start: spec
-                    .get("start")
-                    .map_err(|_| runtime_error(format!("批 vec3 {axis} linear 缺少 start")))?,
+fn read_axis(pattern: &Table, axis: &str) -> mlua::Result<BatchVec3Axis> {
+    let spec: Table = pattern
+        .get(axis)
+        .map_err(|_| runtime_error(format!("批 vec3 模式缺少 {axis} 列")))?;
+    let kind: String = spec
+        .get("kind")
+        .map_err(|_| runtime_error(format!("批 vec3 {axis} 列缺少 kind")))?;
+    match kind.as_str() {
+        "constant" => Ok(BatchVec3Axis::Constant(spec.get("value").map_err(
+            |_| runtime_error(format!("批 vec3 {axis} constant 缺少 value")),
+        )?)),
+        "linear" => Ok(BatchVec3Axis::Linear {
+            start: spec
+                .get("start")
+                .map_err(|_| runtime_error(format!("批 vec3 {axis} linear 缺少 start")))?,
+            step: spec
+                .get("step")
+                .map_err(|_| runtime_error(format!("批 vec3 {axis} linear 缺少 step")))?,
+        }),
+        "modulo" => {
+            let period: usize = spec
+                .get("period")
+                .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 period")))?;
+            if period == 0 {
+                return Err(runtime_error(format!(
+                    "批 vec3 {axis} modulo 的 period 必须大于零"
+                )));
+            }
+            Ok(BatchVec3Axis::Modulo {
+                base: spec
+                    .get("base")
+                    .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 base")))?,
                 step: spec
                     .get("step")
-                    .map_err(|_| runtime_error(format!("批 vec3 {axis} linear 缺少 step")))?,
-            }),
-            "modulo" => {
-                let period: usize = spec
-                    .get("period")
-                    .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 period")))?;
-                if period == 0 {
-                    return Err(runtime_error(format!(
-                        "批 vec3 {axis} modulo 的 period 必须大于零"
-                    )));
-                }
-                Ok(Self::Modulo {
-                    base: spec
-                        .get("base")
-                        .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 base")))?,
-                    step: spec
-                        .get("step")
-                        .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 step")))?,
-                    period,
-                })
-            }
-            _ => Err(runtime_error(format!("批 vec3 {axis} 模式未知：{kind}"))),
+                    .map_err(|_| runtime_error(format!("批 vec3 {axis} modulo 缺少 step")))?,
+                period,
+            })
         }
-    }
-
-    fn value(self, row: usize) -> f64 {
-        match self {
-            Self::Constant(value) => value,
-            Self::Linear { start, step } => start + step * row as f64,
-            Self::Modulo { base, step, period } => base + step * (row % period) as f64,
-        }
-    }
-
-    fn axis(self) -> BatchVec3Axis {
-        match self {
-            Self::Constant(value) => BatchVec3Axis::Constant(value),
-            Self::Linear { start, step } => BatchVec3Axis::Linear { start, step },
-            Self::Modulo { base, step, period } => BatchVec3Axis::Modulo { base, step, period },
-        }
+        _ => Err(runtime_error(format!("批 vec3 {axis} 模式未知：{kind}"))),
     }
 }
 
@@ -799,7 +670,7 @@ mod tests {
     fn single_root_field_uses_member_order_without_map_nodes() {
         let members = [EntityId::from_raw(4), EntityId::from_raw(8)];
         let field = BatchField::resolve("core.transform.position").unwrap();
-        let mut writes = BatchWrites::new(members.len(), Vec::new(), Vec::new());
+        let mut writes = BatchWrites::new(Vec::new(), Vec::new());
         writes.insert(
             0,
             members[0],
@@ -835,7 +706,7 @@ mod tests {
         let members = [EntityId::from_raw(4)];
         let position = BatchField::resolve("core.transform.position").unwrap();
         let rotation = BatchField::resolve("core.transform.rotation").unwrap();
-        let mut writes = BatchWrites::new(members.len(), Vec::new(), Vec::new());
+        let mut writes = BatchWrites::new(Vec::new(), Vec::new());
         writes.insert(
             0,
             members[0],

@@ -522,3 +522,31 @@ fn replace_command_swaps_and_reverts() {
     let key_reverted = world.key(id).unwrap();
     assert_eq!(world.get::<Name>(key_reverted).unwrap().value, "before");
 }
+
+#[test]
+fn script_membership_is_invalidated_for_all_writable_queries() {
+    use xgc_world::{Component, Script};
+    let mut world = World::new();
+    world.spawn((Transform::default(), Script::default(), Velocity::default()));
+    world.spawn((Transform::default(), Script::default()));
+    let mut check = |edit: fn(&mut World)| {
+        let epoch = world.script_epoch();
+        edit(&mut world);
+        assert_ne!(world.script_epoch(), epoch);
+    };
+    check(|w| w.for_each2_mut::<Transform, Script>(|_, _, _| {}));
+    check(|w| w.for_each2_mut_skipping_physics_sleep::<Script, Transform>(|_, _, _| {}));
+    check(|w| w.for_each3_mut::<Transform, Velocity, Script>(|_, _, _, _| {}));
+    check(|w| {
+        w.for_each3_mut_skipping_physics_sleep::<Velocity, Script, Transform>(|_, _, _, _| {})
+    });
+    check(|w| w.par_for_each2_mut::<Script, Transform>(2, |_, _, _| {}));
+    check(|w| {
+        let before = w.script_epoch();
+        let writes = w.extract_writes(&[Script::ID]);
+        let detached = w.script_epoch();
+        w.restore_writes(writes);
+        assert_ne!(before, detached);
+        assert_ne!(w.script_epoch(), detached);
+    });
+}

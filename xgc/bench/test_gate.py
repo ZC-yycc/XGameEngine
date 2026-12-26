@@ -18,6 +18,7 @@ class Workflow(unittest.TestCase):
         for name in ("hash_100k", "command_10k"):
             self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.PROBES)
         self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.PROBES)
+        self.assertIn(Path("crates/xgc-script/tests/script_dispatch_10k.rs"), gate.PROBES)
 
 
 class Gate(unittest.TestCase):
@@ -74,6 +75,19 @@ class Gate(unittest.TestCase):
                 gate.parse("snapshot_10k", result.replace(value, str(int(value) - 1)))
         for elapsed, failed in [(20_000_000, False), (20_000_001, True)]:
             row = gate.compare("snapshot_10k", lambda *_: {"median_ns": elapsed})
+            self.assertEqual(row["failed"], failed)
+
+    def test_lua_dispatch_requires_a_full_batch_each_frame(self):
+        import gate
+        result = ("M5 script_dispatch_10k entities=10000 mounts=10000 frames=16 writes=160000 "
+                  "median=100µs min=80µs max=120µs samples=[80µs, 85µs, 90µs, 95µs, 100µs, "
+                  "105µs, 110µs, 115µs, 120µs]\ntest result: ok. 1 passed; 0 failed; 0 ignored;")
+        self.assertEqual(gate.parse("script_dispatch_10k", result)["median_ns"], 100_000)
+        for field in ("entities=10000", "mounts=10000", "frames=16", "writes=160000"):
+            with self.assertRaises(ValueError):
+                gate.parse("script_dispatch_10k", result.replace(field, field[:-1]))
+        for elapsed, failed in [(500_000, False), (500_001, True)]:
+            row = gate.compare("script_dispatch_10k", lambda *_: {"median_ns": elapsed})
             self.assertEqual(row["failed"], failed)
 
     def test_different_probes_cannot_be_compared(self):

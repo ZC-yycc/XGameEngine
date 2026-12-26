@@ -149,6 +149,16 @@ impl World {
         }
     }
 
+    // 可变查询不推进世界修订号。挂载和父链都可能在闭包内改变。
+    fn invalidate_query_inputs(&mut self, components: &[ComponentId]) {
+        if components.contains(&Parent::ID) {
+            self.bump_hierarchy_epoch();
+        }
+        if components.contains(&crate::Script::ID) {
+            self.script_epoch = self.script_epoch.wrapping_add(1);
+        }
+    }
+
     /// 双组件可变遍历。实现上临时移出两列，遍历后放回；`f` 里不要让 panic
     /// 逃逸，否则列会留在局部变量里。
     pub fn for_each2_mut<A: Component, B: Component>(
@@ -156,9 +166,7 @@ impl World {
         mut f: impl FnMut(EntityKey, &mut A, &mut B),
     ) {
         assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
-        if A::ID == Parent::ID || B::ID == Parent::ID {
-            self.bump_hierarchy_epoch();
-        }
+        self.invalidate_query_inputs(&[A::ID, B::ID]);
         if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
             self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
@@ -180,9 +188,7 @@ impl World {
         mut f: impl FnMut(EntityKey, &mut A, &mut B),
     ) {
         assert_ne!(A::ID, B::ID, "for_each2_mut 的两个组件不能相同");
-        if A::ID == Parent::ID || B::ID == Parent::ID {
-            self.bump_hierarchy_epoch();
-        }
+        self.invalidate_query_inputs(&[A::ID, B::ID]);
         let sleeping = &self.physics_sleeping;
         let mut touched = false;
         for arch in self.archetypes.iter_mut() {
@@ -212,9 +218,7 @@ impl World {
             A::ID != B::ID && A::ID != C::ID && B::ID != C::ID,
             "for_each3_mut 的三个组件必须互不相同"
         );
-        if A::ID == Parent::ID || B::ID == Parent::ID || C::ID == Parent::ID {
-            self.bump_hierarchy_epoch();
-        }
+        self.invalidate_query_inputs(&[A::ID, B::ID, C::ID]);
         if A::ID == crate::PhysicsBody::ID
             || B::ID == crate::PhysicsBody::ID
             || C::ID == crate::PhysicsBody::ID
@@ -242,9 +246,7 @@ impl World {
             A::ID != B::ID && A::ID != C::ID && B::ID != C::ID,
             "for_each3_mut 的三个组件必须互不相同"
         );
-        if A::ID == Parent::ID || B::ID == Parent::ID || C::ID == Parent::ID {
-            self.bump_hierarchy_epoch();
-        }
+        self.invalidate_query_inputs(&[A::ID, B::ID, C::ID]);
         let sleeping = &self.physics_sleeping;
         let mut touched = false;
         for arch in self.archetypes.iter_mut() {
@@ -271,9 +273,13 @@ impl World {
         f: impl Fn(EntityKey, &mut A, &mut B) + Sync,
     ) {
         assert_ne!(A::ID, B::ID, "par_for_each2_mut 的两个组件不能相同");
-        if A::ID == Parent::ID || B::ID == Parent::ID {
-            self.bump_hierarchy_epoch();
+        let threads = threads.max(1);
+        if threads == 1 || self.archetypes.len() <= 1 {
+            self.for_each2_mut(|key, a, b| f(key, a, b));
+            return;
         }
+
+        self.invalidate_query_inputs(&[A::ID, B::ID]);
         if A::ID == crate::PhysicsBody::ID || B::ID == crate::PhysicsBody::ID {
             self.physics_body_epoch = self.physics_body_epoch.wrapping_add(1);
         }
@@ -281,12 +287,6 @@ impl World {
             self.transform_dirty_all = true;
             self.invalidate_transform_cache();
         }
-        let threads = threads.max(1);
-        if threads == 1 || self.archetypes.len() <= 1 {
-            self.for_each2_mut(|key, a, b| f(key, a, b));
-            return;
-        }
-
         let chunk_size = self.archetypes.len().div_ceil(threads);
         std::thread::scope(|scope| {
             for chunk in self.archetypes.chunks_mut(chunk_size) {
