@@ -1,0 +1,30 @@
+running 1 test
+test crowd_500x200 ... S3 characters=500 joints_per_character=200 animation_instances=2000 vertices_per_character=800 triangles_per_character=1580 asset_bytes=271428 resolution=1920x1080 msaa=1 fixed_dt_s=0.016666668 warmup=24 samples=120 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } features=Features(TIMESTAMP_QUERY)
+S3 fixture_ms=42.887 device_and_target_ms=403.521 restore_world_ms=2.674 host_setup_ms=0.377 renderer_setup_ms=0.007 first_cpu_render_with_import_ms=28.723 first_render_with_import_through_fence_ms=31.533 in_memory_world_to_first_frame_with_import_and_fence_ms=34.591 load_budget_ms=300.000
+S3 cpu_host_step samples=120 p50_ms=0.062 p95_ms=0.074 p99_ms=0.087 min_ms=0.038 max_ms=0.087
+S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.177 p95_ms=5.424 p99_ms=5.623 min_ms=5.019 max_ms=5.696
+S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.240 p95_ms=5.483 p99_ms=5.685 min_ms=5.078 max_ms=5.734
+S3 host_post_submit_to_readback_fence samples=120 p50_ms=3.761 p95_ms=4.455 p99_ms=4.594 min_ms=3.560 max_ms=4.667
+S3 wall_step_through_readback_fence samples=120 p50_ms=9.043 p95_ms=9.620 p99_ms=9.902 min_ms=8.703 max_ms=9.990
+S3 gpu_timestamp_period_ns=1 passes_per_frame=3
+S3 gpu_skin_pass samples=120 p50_ms=0.691 p95_ms=0.966 p99_ms=0.982 min_ms=0.676 max_ms=1.014
+S3 gpu_tone_map_pass samples=120 p50_ms=0.044 p95_ms=0.045 p99_ms=0.045 min_ms=0.043 max_ms=0.045
+S3 gpu_pass_sum samples=120 p50_ms=0.745 p95_ms=1.018 p99_ms=1.035 min_ms=0.729 max_ms=1.066
+S3 gpu_frame_span samples=120 p50_ms=5.055 p95_ms=5.574 p99_ms=5.778 min_ms=4.930 max_ms=5.930
+S3 rust_test_thread_alloc frames=8 host=[Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }] renderer=[Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }] peak_process_working_set_bytes=Some(265191424)
+S3 warm_rgba8_hash=e3d4bea8181935aa
+S3 image_check=stride checked_characters=500 changed_rgb_pixels=31834 rgba8_hash=0c79d88fdecf0f6c
+S3 image_check=lift checked_characters=500 changed_rgb_pixels=25709 rgba8_hash=274c91847424635f
+S3 image_check=lean checked_characters=500 changed_rgb_pixels=77212 rgba8_hash=2d7e86cdb5992e9a
+S3 image_check=balance checked_characters=500 changed_rgb_pixels=101697 rgba8_hash=e3e517a14a784e8d
+S3 image_check=after_steady_state checked_characters=500 changed_rgb_pixels=50501 rgba8_hash=27e5e293dc1500ae
+S3 gltf_cache_fill_warm_filesystem_ms=1.930
+S3 cpu_animation_clocks_isolated samples=120 p50_ms=0.015 p95_ms=0.022 p99_ms=0.032 min_ms=0.011 max_ms=0.034
+S3 cpu_draw_list_extract_isolated samples=120 p50_ms=0.194 p95_ms=0.208 p99_ms=0.235 min_ms=0.190 max_ms=0.270
+S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=11.627 p95_ms=11.782 p99_ms=11.920 min_ms=11.445 max_ms=11.926
+S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134
+S3 budgets cpu_ms=6.7 animation_ms=2.0 gpu_ms=10.0 memory_gb=2.0 load_ms=300.0
+S3 missing=独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载；主机读回围栏时间含复制及同步；素材为共享合成角色，单采样 1080p 环境光，无阴影、状态机转移与根运动
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.95s
