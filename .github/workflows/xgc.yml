@@ -125,6 +125,9 @@ jobs:
       - name: Static instance visibility
         run: '../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::'
 
+      - name: Layered translation sampling
+        run: '../tools/test-ci.ps1 -p xgc-render --lib glb::animation::translation_tests::'
+
       # release 吞吐只打印不设阈值（见 `crates/xgc-sim/tests/steady_state.rs` 的
       # 模块文档：CI 机器与开发机差异太大，写死阈值等于给机器调验收线）。
       # 这一步的价值是把「CI 上跑得动、数字留在日志里」变成一条可追溯基线。
@@ -132,3 +135,34 @@ jobs:
         run: >-
           cargo test --release --locked -p xgc-sim
           --test steady_state -- --ignored --nocapture
+
+      # 计量只比较本次 runner 的独立产物。手动工作流和首次建分支没有前一提交。
+      - name: Validate benchmark and loading checks
+        run: |
+          python -B -X utf8 bench/test_gate.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/test_cold.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226
+
+      - name: Checkout comparison revision
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
+          path: .xgc-baseline
+          persist-credentials: false
+          sparse-checkout: |
+            xgc/crates
+            xgc/vendor
+
+      - name: Compare Release microbenchmarks
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')
+        run: python -B -X utf8 bench/gate.py --base ../.xgc-baseline/xgc
+
+      - name: Keep paired measurements
+        if: always() && hashFiles('xgc/bench/results/*.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgc-bench-${{ github.sha }}
+          path: xgc/bench/results/*.json

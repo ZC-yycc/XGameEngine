@@ -1,0 +1,127 @@
+"""同机交替复测两个提交现有的 Release 微基准。仅比较本次两份进程的结果。"""
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+WORKLOADS = {
+    "query_1m_reads": ("xgc-world", r"reads=1000000 sum=499999500000"),
+    "transform_100k": ("xgc-sim", r"entities=100000 max_depth=16 threads=1"),
+    "schema_export": ("xgc-xtask", r"types=[1-9]\d* bytes=[1-9]\d*"),
+}
+
+
+def duration_ns(value):
+    duration = re.fullmatch(r"(\d+(?:\.\d+)?)(ns|µs|us|ms|s)", value)
+    if not duration:
+        raise ValueError(f"无法识别计时 {value}")
+    unit = {"ns": 1, "µs": 1000, "us": 1000, "ms": 10**6, "s": 10**9}
+    return int(Decimal(duration[1]) * unit[duration[2]])
+
+
+def parse(name, text):
+    marker = f"M0 {name} "
+    if text.count(marker) != 1 or "test result: ok. 1 passed; 0 failed; 0 ignored;" not in text:
+        raise ValueError(f"{name} 没有唯一的成功结果")
+    line = text.split(marker)[1].splitlines()[0]
+    match = re.fullmatch(r"(.+) median=(\S+) min=(\S+) max=(\S+) samples=\[(.+)\]", line)
+    if not match or not re.fullmatch(WORKLOADS[name][1], match[1]):
+        raise ValueError(f"{name} 规模或输出变化 {line}")
+    samples = [duration_ns(t) for t in match[5].split(", ")]
+    if (len(samples) != 9 or samples != sorted(samples) or samples[0] <= 0
+            or [samples[4], samples[0], samples[-1]] != list(map(duration_ns, match.group(2, 3, 4)))):
+        raise ValueError(f"{name} 采样数、区间或中位数不一致")
+    return {"workload": match[1], "median_ns": samples[4], "samples_ns": samples}
+
+
+def build(root):
+    args = ["cargo", "test", "--locked", "--release", "--no-run", "--message-format=json"]
+    for package, _ in WORKLOADS.values():
+        args.extend(["-p", package])
+    run = subprocess.run([*args, "--test", "m0_bench"], cwd=root, check=True,
+                         stdout=subprocess.PIPE, encoding="utf8")
+    binaries = {}
+    for line in run.stdout.splitlines():
+        item = json.loads(line)
+        if item.get("executable") and item["target"]["name"] == "m0_bench":
+            package = Path(item["target"]["src_path"]).parents[1].name
+            binaries[package] = Path(item["executable"])
+    if set(binaries) != {package for package, _ in WORKLOADS.values()}:
+        raise ValueError(f"未生成全部基准 {root}")
+    return binaries
+
+
+def measure(exe, name):
+    result = subprocess.run([exe, name, "--exact", "--ignored", "--nocapture", "--test-threads=1"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8")
+    if result.returncode:
+        raise RuntimeError(f"{name} 执行失败 {result.stdout}")
+    return parse(name, result.stdout)
+
+
+def compare(name, sample):
+    # 先跑完两份构建，再独占计量。每对取相对变化，抵消机器速度及缓慢的频率漂移。
+    pairs = []
+    blocks = []
+    for _ in range(2):
+        for _ in range(5):
+            order = ("base", "head") if len(pairs) % 2 == 0 else ("head", "base")
+            pair = {side: sample(side, name) for side in order}
+            pair["ratio"] = pair["head"]["median_ns"] / pair["base"]["median_ns"]
+            pairs.append(pair)
+        blocks.append(statistics.median(p["ratio"] for p in pairs[-5:]))
+        if blocks[-1] <= 1.05:
+            break
+    return {
+        "failed": all(ratio > 1.05 for ratio in blocks),
+        "block_ratios": blocks,
+        "pairs": pairs,
+    }
+
+
+def run(base, out):
+    roots = {"base": base.resolve(), "head": HERE}
+    commits = {side: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
+                                             encoding="utf8").strip() for side, root in roots.items()}
+    binaries = {side: build(root) for side, root in roots.items()}
+    for package, _ in WORKLOADS.values():
+        if binaries["base"][package].samefile(binaries["head"][package]):
+            raise ValueError("改前与改后不能共用产物，请使用独立工作树并取消 CARGO_TARGET_DIR")
+
+    def sample(side, name):
+        return measure(binaries[side][WORKLOADS[name][0]], name)
+
+    rows = {}
+    for name in WORKLOADS:
+        row = rows[name] = compare(name, sample)
+        change = " / ".join(f"{(ratio - 1) * 100:+.2f}%" for ratio in row["block_ratios"])
+        summary = []
+        for side in ("base", "head"):
+            times = [p[side]["median_ns"] / 1e6 for p in row["pairs"]]
+            summary.append(f"{side} {statistics.median(times):.4f} [{min(times):.4f}, {max(times):.4f}] ms")
+        message = f"{name} {', '.join(summary)}, paired {change}"
+        print(message, flush=True)
+        if row["failed"] and os.environ.get("GITHUB_ACTIONS"):
+            print(f"::error::{message}")
+    report = {"commits": commits, "rustc": subprocess.check_output(["rustc", "-V"], encoding="utf8").strip(),
+              "runner": os.getenv("RUNNER_OS", "local"), "results": rows}
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{commits['head']}.json"
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+    print(path)
+    if any(row["failed"] for row in rows.values()):
+        raise SystemExit("微基准同机复测仍退化超过 5%，请检查分项记录")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", type=Path, required=True, help="改前工作树的 xgc 目录")
+    parser.add_argument("--out", type=Path, default=HERE / "bench" / "results")
+    args = parser.parse_args()
+    run(args.base, args.out)

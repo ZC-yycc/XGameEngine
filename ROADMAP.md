@@ -24,6 +24,7 @@
 - [x] [M3 变体结构覆盖、嵌套实例与四入口回归](xgc/acceptance/m3-apply/README.md)。
 - [x] [S3 骨骼人群完整固定步、逐角色姿态、GPU pass、进程内存、原生与发布包首帧](xgc/acceptance/s3/README.md)。
 - [x] [M4 玩法回归与本机夹具验收](xgc/CUTOVER.md#m4-本机玩法验收)。
+- [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 
 ### 2026-12-21 XGC 割接复验

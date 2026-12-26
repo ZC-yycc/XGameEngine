@@ -293,7 +293,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-cli/src/render.rs` | `render-frame <世界> <PPM> [资产根] [宽] [高] [帧数]`，缺省 0 帧，最后刷新场景的全局变换。HUD 由渲染器按输出尺寸求解。与窗口共用 `Renderer::apply_project_settings`，设置来自原生清单或已验证的 cooked 清单 |
 | `crates/xgc-cli/src/project_render.rs` | 对比旧项目截图时，通过迁移入口只读 `project.ron` 的画面设置 |
 | `crates/xgc-xtask/src/main.rs` | `xtask check` / `size` / `deps` / `schema` |
-| `.github/workflows/xgc.yml` | XGC CI：`check`（fmt / clippy / xtask / CLI 冒烟）+ `test`（13 个不碰 GPU 的包 + `xgc-audio --lib` + 14 个 CPU-only render 目标 + release 基线）；toolchain 钉 1.95.0（本机 2026-12-25 为 1.98.1，存在漂移） |
+| `.github/workflows/xgc.yml` | XGC CI：`check`（fmt / clippy / xtask / CLI 冒烟）+ `test`（13 个不碰 GPU 的包 + `xgc-audio --lib` + 14 个 CPU-only render 目标、可见性与位移层回归、release 基线和 [M0 配对门禁](bench/README.md)）；toolchain 钉 1.95.0（本机 2026-12-25 为 1.98.1，存在漂移） |
 
 ## 不变量（改代码前先看）
 
@@ -336,7 +336,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 性能回归 CI 门禁**。保留有 GPU 的验收机实测与托管机 CPU 测试的分工，核实 S2、S4 分项。
+1. **M5 完整矩阵**。三个 M0 微基准已接入[同机配对门禁](bench/README.md)。核实 S2、S4 分项与其余微基准，保留显卡验收机与托管机的分工。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 
