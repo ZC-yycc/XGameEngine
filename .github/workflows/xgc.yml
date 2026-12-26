@@ -9,10 +9,12 @@ on:
     paths:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
+      - "tools/test-ci.ps1"
   pull_request:
     paths:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
+      - "tools/test-ci.ps1"
   workflow_dispatch:
 
 permissions:
@@ -103,17 +105,17 @@ jobs:
       # CPU-only 测试目标（资源解析 / 余差归因 / 绘制列表 / 取景 / 动画采样）。
       - name: CPU test crates
         run: >-
-          cargo test --locked
+          ../tools/test-ci.ps1
           -p xgc-base -p xgc-reflect -p xgc-world -p xgc-store
           -p xgc-sim -p xgc-agent -p xgc-asset -p xgc-migrate
           -p xgc-script -p xgc-host -p xgc-cli -p xgc-editor -p xgc-player
 
       - name: PCM buffer tests
-        run: cargo test --locked -p xgc-audio --lib
+        run: ../tools/test-ci.ps1 -p xgc-audio --lib
 
       - name: Render cpu-only test targets
         run: >-
-          cargo test --locked -p xgc-render
+          ../tools/test-ci.ps1 -p xgc-render
           --test animations --test assets --test camera --test crossfade
           --test diff --test draw --test draw_pose --test glb --test graph
           --test layers --test mesh --test root_motion_library
@@ -121,7 +123,7 @@ jobs:
 
       # 只用 CPU 验证包围盒裁剪与深度顺序。逐像素和时间戳仍在带 GPU 的验收机跑。
       - name: Static instance visibility
-        run: 'cargo test --locked -p xgc-render --lib visibility::tests::'
+        run: '../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::'
 
       # release 吞吐只打印不设阈值（见 `crates/xgc-sim/tests/steady_state.rs` 的
       # 模块文档：CI 机器与开发机差异太大，写死阈值等于给机器调验收线）。

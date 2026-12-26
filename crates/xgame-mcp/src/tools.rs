@@ -1158,6 +1158,9 @@ fn asset_move(args: &Value) -> Result<String, CallError> {
 /// 这里只做 JSON 类型检查 —— 两处都做校验必然漂移，报错文案也会不同步。
 fn run_headless(args: &Value) -> Result<ToolOutput, CallError> {
     let root = require_str(args, "project")?;
+    #[cfg(test)]
+    let exe_dir = test_artifacts::profile_dir();
+    #[cfg(not(test))]
     let exe_dir = std::env::current_exe()
         .map_err(|e| fail(format!("拿不到 server 可执行文件路径: {e}")))?
         .parent()
@@ -1165,7 +1168,7 @@ fn run_headless(args: &Value) -> Result<ToolOutput, CallError> {
         .ok_or_else(|| fail("server 可执行文件没有上级目录（不该发生）"))?;
     let exe = find_editor_exe(&exe_dir).ok_or_else(|| {
         fail(format!(
-            "找不到 xgame-editor 可执行文件（找过 {} 及其上一级）—— 它应与 xgame-mcp 装在同一目录（target/debug 或 dist/）",
+            "找不到 xgame-editor 可执行文件（找过 {}）—— 它应与 xgame-mcp 装在同一目录（target/debug 或 dist/）",
             exe_dir.display()
         ))
     })?;
@@ -1251,19 +1254,14 @@ fn run_headless(args: &Value) -> Result<ToolOutput, CallError> {
     })
 }
 
-/// 在 `dir` 及其上一级找 `xgame-editor` 可执行文件。
-///
-/// 上一级是给 `cargo test` 兜底：测试二进制在 `target/<profile>/deps/` 下跑，
-/// 编辑器 exe 在它的上一级（`cargo build` 的常规产物布局）。
+#[cfg(test)]
+#[path = "../../../tools/test_artifacts.rs"]
+mod test_artifacts;
+
+/// 安装目录就是编辑器所在目录。测试由调用方传同一构建配置的输出目录。
 fn find_editor_exe(dir: &std::path::Path) -> Option<std::path::PathBuf> {
-    let name = format!("xgame-editor{}", std::env::consts::EXE_SUFFIX);
-    for base in [dir.to_path_buf(), dir.join("..")] {
-        let candidate = base.join(&name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    let candidate = dir.join(format!("xgame-editor{}", std::env::consts::EXE_SUFFIX));
+    candidate.is_file().then_some(candidate)
 }
 
 /// 进程内唯一的临时文件路径（pid + 纳秒）；调用方读完即删。
@@ -2235,7 +2233,7 @@ mod tests {
                 .current_dir(repo_root)
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
-            if !cfg!(debug_assertions) {
+            if test_artifacts::profile_dir().ends_with("release") {
                 cmd.arg("--release");
             }
             let mut child = cmd
@@ -2262,19 +2260,10 @@ mod tests {
             }
         });
 
-        // 测试二进制在 target/<profile>/deps/ 下，编辑器 exe 在其上一级。
-        let exe = std::env::current_exe()
-            .expect("拿测试可执行文件路径")
-            .parent()
-            .expect("测试二进制有上级目录")
-            .join("..")
-            .join(format!("xgame-editor{}", std::env::consts::EXE_SUFFIX));
-        assert!(
-            exe.is_file(),
-            "准备后仍未找到编辑器：{}（{PREBUILT_ARTIFACTS_ENV}=1 时 CI 必须先构建）",
-            exe.display()
-        );
-        exe
+        let dir = test_artifacts::profile_dir();
+        find_editor_exe(&dir).unwrap_or_else(|| {
+            panic!("准备后仍未在 {} 找到编辑器（{PREBUILT_ARTIFACTS_ENV}=1 时 CI 必须先构建）",dir.display())
+        })
     }
 
     /// run_headless 干净跑：信封 = 退出码 0 + 报告 ok + 帧数透传；默认不带场景快照。
@@ -2517,9 +2506,8 @@ mod tests {
         cleanup(&project);
     }
 
-    /// 可执行文件搜索：空目录树找不到；同目录命中；`deps/` 下跑时上一级命中。
     #[test]
-    fn editor_exe_search_covers_same_and_parent_dir() {
+    fn editor_exe_must_share_the_install_directory() {
         let dir = std::env::temp_dir().join(format!(
             "xgame_mcp_exe_{}_{}",
             std::process::id(),
@@ -2535,13 +2523,7 @@ mod tests {
         let fake = dir.join(format!("xgame-editor{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&fake, b"stub").expect("放桩文件");
         assert_eq!(find_editor_exe(&dir), Some(fake.clone()), "同目录应命中");
-        // 上一级命中的路径拼写带 `..`（`deps/../xgame-editor.exe`）——按解析后
-        // 的同一文件断言，别锁死字节拼写（那是 `join` 的实现细节）。
-        let found = find_editor_exe(&deps).expect("上一级应命中");
-        assert_eq!(
-            found.canonicalize().expect("解析命中路径"),
-            fake.canonicalize().expect("解析桩路径"),
-        );
+        assert_eq!(find_editor_exe(&deps), None, "不能启动安装目录之外的同名程序");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

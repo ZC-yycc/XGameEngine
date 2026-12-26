@@ -33,6 +33,9 @@
 //! 相同，但"用户项目"这一侧还需要确认：workspace 成员产出的产物名、
 //! `crate-type = ["cdylib", "rlib"]` 时的文件名，都与示例不同。
 
+#[path = "../../../tools/test_artifacts.rs"]
+mod test_artifacts;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -73,9 +76,7 @@ fn workspace_plugin_dll(lib_name: &str, package: &str) -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let repo_root = manifest.parent().unwrap().parent().unwrap().to_owned();
     // 只接受本测试所在 profile 的产物，绝不回退到另一 profile 的旧 DLL。
-    let exe = std::env::current_exe().unwrap();
-    let profile_dir = exe.parent().unwrap().parent().unwrap();
-    let candidates = vec![profile_dir.join(&file)];
+    let dll = test_artifacts::profile_dir().join(&file);
 
     // **先保证产物与源码一致，再找产物** —— 顺序反了就会捡到一个"存在但过期"
     // 的 DLL，而过期的插件会把测试进程打崩（见 `build_package_once`）。CI 的显式
@@ -85,21 +86,13 @@ fn workspace_plugin_dll(lib_name: &str, package: &str) -> PathBuf {
         build_package_once(&repo_root, package);
     }
 
-    candidates
-        .into_iter()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| {
-            let preparation = if prebuilt {
-                "显式预构建"
-            } else {
-                "嵌套构建"
-            };
-            panic!(
-                "{preparation}后仍未找到插件动态库 {file}；请手动运行 \
-                 `cargo build -p {package}` \
-                 并检查 target 目录布局"
-            )
-        })
+    let preparation = if prebuilt { "显式预构建" } else { "嵌套构建" };
+    assert!(
+        dll.is_file(),
+        "{preparation}后仍未找到插件动态库 {}，请检查 cargo build -p {package} 的输出",
+        dll.display()
+    );
+    dll
 }
 
 /// 嵌套构建一个插件包，**每个包每进程至多一次**（并发的其余测试等它建完）。
@@ -148,8 +141,7 @@ fn build_plugin_package(repo_root: &std::path::Path, package: &str) {
         .current_dir(repo_root)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    let exe = std::env::current_exe().unwrap();
-    let profile_dir = exe.parent().unwrap().parent().unwrap();
+    let profile_dir = test_artifacts::profile_dir();
     let profile = profile_dir.file_name().unwrap().to_str().unwrap();
     cmd.args([
         "--profile",
