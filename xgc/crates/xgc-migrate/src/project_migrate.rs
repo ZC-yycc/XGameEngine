@@ -253,11 +253,12 @@ impl Plan<'_> {
                     .count();
                 if let Some(schema) = registry.get(component.component) {
                     schema.visit_asset_references(&component.fields, |kind, _, reference| {
-                        if !reference.is_empty()
-                            && !(kind == AssetKind::Model && reference.starts_with("builtin://"))
+                        if reference.is_empty()
+                            || (kind == AssetKind::Model && reference.starts_with("builtin://"))
                         {
-                            report.asset_references += 1;
+                            return;
                         }
+                        report.asset_references += 1;
                     });
                 }
             }

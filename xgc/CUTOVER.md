@@ -1660,3 +1660,10 @@ CLI 的 check、run 60 和 plan 均通过，XGame 和 LanternHarbor 体检均为
 [全工作区测试](acceptance/s1/evidence/parse-20261226/workspace.log)共 238 个目标，1,265 项通过，0 失败，41 项默认忽略。本机 Rust 1.98.1 的全目标 check、格式、Clippy `-D warnings` 与 xtask 通过，调试链接沿用前述设置，MSVC 建库提示仍显示为 `linker_messages`。CLI 的 check、run 60、plan 通过，XGame 和 LanternHarbor 体检均为 0 问题。[同包冒烟](acceptance/s1/evidence/parse-20261226/smoke.log)中 CLI 和独立播放器的首步哈希两档都一致。Showcase 151 帧和四图的同机严格、仓库两种门禁均复现[归档结果](acceptance/showcase-trace-refresh/README.md)。
 
 前一提交 `29681c6` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51935196498)和 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51935196317)都在 Clippy 步骤失败，XGC 的 CPU 测试通过。远端两套工具链的结果与本机分开记录。
+
+### 2026-12-26 两套工作区的 Clippy 复核
+
+`0475b98` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51938505288)与 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51938505352)仍在 Clippy 步骤失败。本机默认 Rust 1.98.1 未报出这些问题。按各自工具链复现后以 `--locked --workspace --all-targets -- -D warnings` 复核，两套工作区均通过。保留原工作流、版本和告警级别。
+
+- 根仓库 stable（本轮 1.101.0）报告三处多余切片转换。反射列表和切片的读写方法同名，直接改成 `self.get` 会回到反射方法。改用切片的关联函数，同时移除渲染库未使用的 `env_logger` 直接依赖。
+- XGC 固定 Rust 1.95.0，复跑命令见 [Agent 指南](AGENTS.md#命令)。材质组件判定、实体缺失、原生预览授权与迁移资产引用计数共触发七处告警。仍按同帧命令顺序推演材质，预览仍须取得授权并匹配启动项目，空引用和内建模型仍不计入资产文件。

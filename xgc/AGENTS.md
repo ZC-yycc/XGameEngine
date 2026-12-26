@@ -12,6 +12,9 @@ members，也不要在 `xgc` 里依赖根仓库的 `xgame-*` crate。旧引擎�
 cd xgc
 cargo test --workspace --offline
 cargo clippy --workspace --all-targets --offline -- -D warnings
+# 复核 XGC CI 时使用工作流指定的 Rust 版本，避免本机默认版本漏报。
+cargo +1.95.0 fmt --all --check
+cargo +1.95.0 clippy --locked --workspace --all-targets --offline -- -D warnings
 cargo run -q -p xgc-xtask --offline -- check
 cargo run -q -p xgc-cli --offline -- check
 cargo run -q -p xgc-cli --offline -- run 60

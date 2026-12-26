@@ -37,7 +37,7 @@ impl<'trust> NativePreview<'trust> {
         trust
             .check(&project.manifest().native_plugins)
             .map_err(|err| format!("Agent 预览 native_plugins 授权失败：{err}"))?;
-        if !permission.is_some_and(|context| project.manifest_path() == context.manifest) {
+        if permission.is_none_or(|context| project.manifest_path() != context.manifest) {
             return Err("native_plugins 预览必须使用启动项目的规范清单".into());
         }
         Ok(trust)

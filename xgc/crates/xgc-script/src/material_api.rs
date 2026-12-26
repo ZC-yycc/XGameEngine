@@ -131,14 +131,12 @@ fn current_material(view: &View, commands: &Commands, id: u64) -> Option<Materia
             Command::AddComponent {
                 entity: target,
                 component,
-            } if *target == entity => {
-                if component.component == Material::ID {
-                    let mut added = MaterialState::default();
-                    for (field, value) in &component.fields {
-                        added.apply_field(field, value);
-                    }
-                    state = Some(added);
+            } if *target == entity && component.component == Material::ID => {
+                let mut added = MaterialState::default();
+                for (field, value) in &component.fields {
+                    added.apply_field(field, value);
                 }
+                state = Some(added);
             }
             Command::RemoveComponent {
                 entity: target,
@@ -258,7 +256,7 @@ pub(crate) fn register(
                 let Some(id) = raw_id(id) else {
                     return Ok(());
                 };
-                if !set_asset_view.borrow().entity(id).is_some() {
+                if set_asset_view.borrow().entity(id).is_none() {
                     return Ok(());
                 }
                 let mut state = current_material(&set_asset_view, &set_asset_commands, id);
@@ -328,7 +326,7 @@ pub(crate) fn register(
                     let Some(id) = raw_id(id) else {
                         return Ok(());
                     };
-                    if !set_view.borrow().entity(id).is_some() {
+                    if set_view.borrow().entity(id).is_none() {
                         return Ok(());
                     }
                     let base_color = [
@@ -397,7 +395,7 @@ pub(crate) fn register(
                 let Some(id) = raw_id(id) else {
                     return Ok(());
                 };
-                if !clear_view.borrow().entity(id).is_some() {
+                if clear_view.borrow().entity(id).is_none() {
                     return Ok(());
                 }
                 let Some(current) = current_material(&clear_view, &clear_commands, id) else {

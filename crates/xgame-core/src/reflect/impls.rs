@@ -86,15 +86,12 @@ impl<T: ReflectItem + Default + DeserializeOwned> ReflectList for Vec<T> {
     }
 
     fn get(&self, index: usize) -> Option<ValueRef<'_>> {
-        // 用闭包而不是 `map(ReflectItem::as_value)`：后者作为函数值使用时，
-        // 高阶生命周期（`for<'a> fn(&'a T) -> ValueRef<'a>`）推不出来，会报 E0631。
-        self.as_slice().get(index).map(|item| item.as_value())
+        // 直接写 self.get 会优先命中 ReflectList 自身，显式选用切片方法。
+        <[T]>::get(self, index).map(|item| item.as_value())
     }
 
     fn get_mut(&mut self, index: usize) -> Option<ValueRefMut<'_>> {
-        self.as_mut_slice()
-            .get_mut(index)
-            .map(|item| item.as_value_mut())
+        <[T]>::get_mut(self, index).map(|item| item.as_value_mut())
     }
 
     fn insert_default(&mut self, index: usize) -> bool {
@@ -115,7 +112,7 @@ impl<T: ReflectItem + Default + DeserializeOwned> ReflectList for Vec<T> {
     }
 
     fn set_json(&mut self, index: usize, value: Value) -> Result<(), ReflectError> {
-        let Some(slot) = self.as_mut_slice().get_mut(index) else {
+        let Some(slot) = <[T]>::get_mut(self, index) else {
             return Err(ReflectError::IndexOutOfRange {
                 index,
                 len: self.len(),

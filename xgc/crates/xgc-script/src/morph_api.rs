@@ -159,7 +159,7 @@ pub(crate) fn register(
                     if target >= MAX_MORPH_TARGETS {
                         return Ok(false);
                     }
-                    if !set_view.borrow().entity(id).is_some() {
+                    if set_view.borrow().entity(id).is_none() {
                         return Ok(false);
                     }
                     let value = value.clamp(0.0, 1.0);
