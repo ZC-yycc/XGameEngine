@@ -17,7 +17,7 @@ struct Planner<'a> {
 }
 
 impl World {
-    pub fn plan(&self, commands: Vec<Command>) -> Plan {
+    pub fn plan(&self, mut commands: Vec<Command>) -> Plan {
         let mut planner = Planner {
             world: self,
             staged: HashMap::new(),
@@ -35,16 +35,17 @@ impl World {
                 }));
         }
         let mut diagnostics = Vec::new();
-        let mut accepted = Vec::with_capacity(commands.len());
-        for command in commands {
-            match planner.check(&command) {
-                Ok(()) => accepted.push(command),
-                Err(error) => diagnostics.push(error),
+        // 按提交顺序预演并原地筛选，避免为整批命令再分配一份存储。
+        commands.retain(|command| match planner.check(command) {
+            Ok(()) => true,
+            Err(error) => {
+                diagnostics.push(error);
+                false
             }
-        }
+        });
         Plan {
             base_revision: self.revision(),
-            commands: accepted,
+            commands,
             diagnostics,
         }
     }
@@ -137,7 +138,7 @@ impl Planner<'_> {
                 Ok(())
             }
             Command::Despawn { entity } => {
-                self.require_alive(*entity)?;
+                self.reject_despawned(*entity)?;
                 if !self.world.by_id.contains_key(entity) {
                     return Err(unknown_entity(*entity));
                 }
@@ -153,7 +154,9 @@ impl Planner<'_> {
             && (self.staged.contains_key(&id) || self.world.by_id.contains_key(&id))
     }
 
-    fn require_alive(&self, id: EntityId) -> Result<(), Diagnostic> {
+    // 调用方随后都要查实体或预演快照，在取值时判不存在即可。
+    // 计划内已删除的实体仍留在世界中，必须优先给出单独的诊断。
+    fn reject_despawned(&self, id: EntityId) -> Result<(), Diagnostic> {
         if self.dead.contains(&id) {
             return Err(diag(
                 codes::EDIT_ENTITY_DEAD_IN_PLAN,
@@ -161,14 +164,11 @@ impl Planner<'_> {
                 format!("实体 {id} 在同一计划里已被销毁"),
             ));
         }
-        if !self.exists(id) {
-            return Err(unknown_entity(id));
-        }
         Ok(())
     }
 
     fn stage(&mut self, id: EntityId) -> Result<&mut EntitySnapshot, Diagnostic> {
-        self.require_alive(id)?;
+        self.reject_despawned(id)?;
         match self.staged.entry(id) {
             std::collections::hash_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
             std::collections::hash_map::Entry::Vacant(entry) => {
@@ -219,7 +219,7 @@ impl Planner<'_> {
                 .map_err(invalid);
         }
 
-        self.require_alive(id)?;
+        self.reject_despawned(id)?;
         let (_, meta) = self
             .world
             .meta_by_id(id)

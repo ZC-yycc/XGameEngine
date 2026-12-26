@@ -13,7 +13,10 @@ class Workflow(unittest.TestCase):
         self.assertIn("bench/gate.py", workflow)
         self.assertIn("github.event.pull_request.base.sha", workflow)
         self.assertIn("github.event.before", workflow)
-        self.assertIn("crates/xgc-world/tests/hash_100k.rs", workflow)
+        import gate
+        self.assertIn("bench/gate.py --list-probes", workflow)
+        for name in ("hash_100k", "command_10k"):
+            self.assertIn(Path(f"crates/xgc-world/tests/{name}.rs"), gate.PROBES)
 
 
 class Gate(unittest.TestCase):
@@ -46,15 +49,32 @@ class Gate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.parse("hash_100k", broken)
 
+    def test_command_requires_full_transaction_and_five_ms(self):
+        import gate
+        result = ("M5 command_10k entities=10000 commands=10000 inverses=10000 "
+                  "median=4ms min=1ms max=7ms samples=[1ms, 2ms, 3ms, 4ms, 4ms, 5ms, 6ms, 6ms, 7ms]\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        self.assertEqual(gate.parse("command_10k", result)["median_ns"], 4_000_000)
+        for field in ("entities", "commands", "inverses"):
+            with self.assertRaises(ValueError):
+                gate.parse("command_10k", result.replace(field + "=10000", field + "=9999"))
+        for elapsed, failed in [(5_000_000, False), (5_000_001, True)]:
+            row = gate.compare("command_10k", lambda *_: {"median_ns": elapsed})
+            self.assertEqual(row["failed"], failed)
+
     def test_different_probes_cannot_be_compared(self):
         import gate
         with tempfile.TemporaryDirectory() as directory, patch.object(gate.subprocess, "run") as build:
             root = Path(directory)
-            probe = root / "crates/xgc-world/tests/hash_100k.rs"
-            probe.parent.mkdir(parents=True)
-            probe.write_text("fn hash_100k() {}", encoding="utf8")
-            with self.assertRaises(ValueError):
-                gate.build(root)
+            for probe in gate.PROBES:
+                (root / probe).parent.mkdir(parents=True, exist_ok=True)
+                (root / probe).write_bytes((gate.HERE / probe).read_bytes())
+            for probe in gate.PROBES:
+                with self.subTest(probe=probe):
+                    (root / probe).write_text("fn different() {}", encoding="utf8")
+                    with self.assertRaises(ValueError):
+                        gate.build(root)
+                    (root / probe).write_bytes((gate.HERE / probe).read_bytes())
             build.assert_not_called()
 
     def test_cached_readout_never_rounds_to_a_free_operation(self):

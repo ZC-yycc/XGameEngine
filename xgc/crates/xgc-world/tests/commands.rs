@@ -95,6 +95,34 @@ fn invalid_plan_is_rejected_without_writing() {
 }
 
 #[test]
+fn planning_filters_in_place_without_reordering_commands_or_errors() {
+    let (mut world, id) = world_with_one();
+    let before = world.world_data();
+    let first = set_position(id, 1.0);
+    let second = set_position(id, 2.0);
+    let commands = vec![
+        first.clone(),
+        set_position(EntityId::from_raw(999), 9.0),
+        second.clone(),
+        Command::Despawn { entity: id },
+        set_position(id, 3.0),
+    ];
+    // 规划器已经接管整批命令，不能再分配一份同等大小的缓冲。
+    let storage = commands.as_ptr();
+    let plan = world.plan(commands);
+    assert_eq!(
+        plan.commands,
+        [first, second, Command::Despawn { entity: id }]
+    );
+    assert_eq!(plan.diagnostics.len(), 2);
+    assert_eq!(plan.diagnostics[0].code, "EDIT.UNKNOWN_ENTITY");
+    assert_eq!(plan.diagnostics[1].code, "EDIT.ENTITY_DEAD_IN_PLAN");
+    assert_eq!(world.apply(&plan).unwrap_err(), plan.diagnostics);
+    assert_eq!(world.world_data(), before);
+    assert_eq!(plan.commands.as_ptr(), storage);
+}
+
+#[test]
 fn unknown_field_and_type_mismatch_are_reported() {
     let (world, id) = world_with_one();
 

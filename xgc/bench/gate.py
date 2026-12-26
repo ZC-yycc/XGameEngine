@@ -15,7 +15,12 @@ WORKLOADS = {
     "transform_100k": ("xgc-sim", "m0_bench", r"entities=100000 max_depth=16 threads=1"),
     "schema_export": ("xgc-xtask", "m0_bench", r"types=[1-9]\d* bytes=[1-9]\d*"),
     "hash_100k": ("xgc-world", "hash_100k", r"entities=100000 original=([0-9a-f]{16}) modified=([0-9a-f]{16})"),
+    "command_10k": ("xgc-world", "command_10k", r"entities=10000 commands=10000 inverses=10000"),
 }
+BUDGETS_NS = {"hash_100k": 1_000_000, "command_10k": 5_000_000}
+# M5 新增的探针在基线中可能还不存在，复测与签入验证共用这份清单。
+PROBES = sorted({Path("crates", package, "tests", target + ".rs")
+                 for package, target, _ in WORKLOADS.values() if target != "m0_bench"})
 
 
 def duration_ns(value):
@@ -58,9 +63,10 @@ def parse(name, text):
 
 
 def build(root):
-    probe = Path("crates/xgc-world/tests/hash_100k.rs")
-    if not (root / probe).is_file() or (root / probe).read_text(encoding="utf8") != (HERE / probe).read_text(encoding="utf8"):
-        raise ValueError(f"请在独立的基线检出中放入同一份 {probe}")
+    for probe in PROBES:
+        source = root / probe
+        if not source.is_file() or source.read_text(encoding="utf8") != (HERE / probe).read_text(encoding="utf8"):
+            raise ValueError(f"请在独立的基线检出中放入同一份 {probe}")
     args = ["cargo", "test", "--locked", "--release", "--no-run", "--message-format=json"]
     for package in sorted({w[0] for w in WORKLOADS.values()}):
         args.extend(["-p", package])
@@ -102,7 +108,7 @@ def compare(name, sample):
             break
     return {
         "failed": all(ratio > 1.05 for ratio in blocks) or (
-            name == "hash_100k" and statistics.median(p["head"]["median_ns"] for p in pairs) > 1_000_000
+            name in BUDGETS_NS and statistics.median(p["head"]["median_ns"] for p in pairs) > BUDGETS_NS[name]
         ),
         "block_ratios": blocks,
         "pairs": pairs,
@@ -151,7 +157,13 @@ def run(base, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, required=True, help="改前工作树的 xgc 目录")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--base", type=Path, help="改前工作树的 xgc 目录")
+    mode.add_argument("--list-probes", action="store_true", help="列出基线检出需要同步的探针")
     parser.add_argument("--out", type=Path, default=HERE / "bench" / "results")
     args = parser.parse_args()
-    run(args.base, args.out)
+    if args.list_probes:
+        for probe in PROBES:
+            print(probe.as_posix())
+    else:
+        run(args.base, args.out)
