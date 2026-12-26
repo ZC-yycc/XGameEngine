@@ -6,11 +6,14 @@ import os
 import re
 import statistics
 import subprocess
+import tempfile
 from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 WORKLOADS = {
+    "import_1gb": ("xgc-render", "import_1gb",
+                   r"models=64 source=1074020864 rgba=1073741824 workers=[14]"),
     "query_1m_reads": ("xgc-world", "m0_bench", r"reads=1000000 sum=499999500000"),
     "transform_100k": ("xgc-sim", "m0_bench", r"entities=100000 max_depth=16 threads=1"),
     "schema_export": ("xgc-xtask", "m0_bench", r"types=[1-9]\d* bytes=[1-9]\d*"),
@@ -28,6 +31,7 @@ GPU_WORKLOADS = {
                             r"gpu=\w+/(?:DiscreteGpu|IntegratedGpu)/.+"),
 }
 BUDGETS_NS = {
+    "import_1gb": 60_000_000_000,
     "render_submit_100k": 1_500_000,
     "hash_100k": 1_000_000,
     "command_10k": 5_000_000,
@@ -39,8 +43,11 @@ BUDGETS_NS = {
 
 # M5 新增的探针在基线中可能还不存在，复测与签入验证共用这份清单。
 def probes(workloads):
-    return sorted({Path("crates", package, "tests", target + ".rs")
-                   for package, target, _ in workloads.values() if target != "m0_bench"})
+    files = {Path("crates", package, "tests", target + ".rs")
+             for package, target, _ in workloads.values() if target != "m0_bench"}
+    if "import_1gb" in workloads:
+        files.add(Path("crates/xgc-render/tests/support/textured_glb.rs"))
+    return sorted(files)
 
 
 def duration_ns(value):
@@ -105,12 +112,16 @@ def build(root, workloads):
     return binaries
 
 
-def measure(exe, name):
+def run_probe(exe, name, env):
     result = subprocess.run([exe, name, "--exact", "--ignored", "--nocapture", "--test-threads=1"],
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8")
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf8", env=env)
     if result.returncode:
         raise RuntimeError(f"{name} 执行失败 {result.stdout}")
-    return parse(name, result.stdout)
+    return result.stdout
+
+
+def measure(exe, name, env):
+    return parse(name, run_probe(exe, name, env))
 
 
 def compare(name, sample):
@@ -131,10 +142,14 @@ def compare(name, sample):
         blocks.append(statistics.median(p["ratio"] for p in pairs[-5:]))
         if blocks[-1] <= 1.05:
             break
+    wrong_workers = name == "import_1gb" and any(
+        not p["head"]["workload"].endswith(" workers=4") for p in pairs
+    )
+    over_budget = name in BUDGETS_NS and statistics.median(
+        p["head"]["median_ns"] for p in pairs
+    ) > BUDGETS_NS[name]
     return {
-        "failed": all(ratio > 1.05 for ratio in blocks) or (
-            name in BUDGETS_NS and statistics.median(p["head"]["median_ns"] for p in pairs) > BUDGETS_NS[name]
-        ),
+        "failed": wrong_workers or over_budget or all(ratio > 1.05 for ratio in blocks),
         "block_ratios": blocks,
         "pairs": pairs,
     }
@@ -155,12 +170,21 @@ def run(base, out, workloads):
         if binaries["base"][package, target].samefile(binaries["head"][package, target]):
             raise ValueError("改前与改后不能共用产物，请使用独立工作树并取消 CARGO_TARGET_DIR")
 
-    def sample(side, name):
-        return measure(binaries[side][workloads[name][:2]], name)
+    def compare_workload(name):
+        key = workloads[name][:2]
+        if name != "import_1gb":
+            return compare(name, lambda side, test: measure(binaries[side][key], test, None))
+        # 两边共用同一批只读输入。独立临时目录保证准备失败或计量错误时只回收本轮数据。
+        with tempfile.TemporaryDirectory(prefix="xgc-import-") as folder:
+            env = dict(os.environ, XGC_IMPORT_FIXTURE=str(Path(folder) / "models"))
+            output = run_probe(binaries["head"][key], "prepare_import_assets", env)
+            if "test result: ok. 1 passed; 0 failed; 0 ignored;" not in output:
+                raise ValueError("导入夹具没有唯一成功的生成记录")
+            return compare(name, lambda side, test: measure(binaries[side][key], test, env))
 
     rows = {}
     for name in workloads:
-        row = rows[name] = compare(name, sample)
+        row = rows[name] = compare_workload(name)
         change = " / ".join(change_text(ratio) for ratio in row["block_ratios"])
         summary = []
         for side in ("base", "head"):
@@ -177,7 +201,7 @@ def run(base, out, workloads):
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     print(path)
     if any(row["failed"] for row in rows.values()):
-        raise SystemExit("微基准超出预算或同机复测仍退化超过 5%，请检查分项记录")
+        raise SystemExit("微基准线程数不符、超出预算或同机复测仍退化超过 5%，请检查分项记录")
 
 
 if __name__ == "__main__":
@@ -186,9 +210,13 @@ if __name__ == "__main__":
     mode.add_argument("--base", type=Path, help="改前工作树的 xgc 目录")
     mode.add_argument("--list-probes", action="store_true", help="列出基线检出需要同步的探针")
     parser.add_argument("--out", type=Path, default=HERE / "bench" / "results")
-    parser.add_argument("--render-submit", action="store_true", help="只在真实显卡上对照 CPU 渲染提交")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--import-only", action="store_true", help="只对照四线程模型导入")
+    group.add_argument("--render-submit", action="store_true", help="只在真实显卡上对照 CPU 渲染提交")
     args = parser.parse_args()
     workloads = GPU_WORKLOADS if args.render_submit else WORKLOADS
+    if args.import_only:
+        workloads = {"import_1gb": WORKLOADS["import_1gb"]}
     if args.list_probes:
         for probe in probes(workloads):
             print(probe.as_posix())

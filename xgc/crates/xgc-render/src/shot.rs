@@ -12,7 +12,7 @@
 
 use xgc_world::{SceneEnvironment, World};
 
-use super::assets::MeshCache;
+use super::assets::{Batch, MeshCache};
 use super::camera::{
     length, look_at_rh, model_matrix, mul, perspective_rh_zo, quat_rotate, sub, transform_point,
     Mat4,
@@ -220,14 +220,22 @@ pub fn clip_planes(camera: &ShotCamera, scene_radius: f32) -> (f32, f32) {
 /// 蒙皮实体必须用**当前姿态**的包围盒：绑定姿态的盒子会把被关节移出去的顶点漏在
 /// 取景 / 级联拟合之外（旧端同样把 posed bounds 与保守盒求并后使用）。
 pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Bounds>, MeshError> {
-    let mut bounds = Bounds::EMPTY;
     let inputs = collect_bounds_inputs(world);
+    let pending = meshes.pending_models(inputs.iter().map(|item| item.model));
+    meshes.import_ordered(&pending, |batch| merge_bounds(&inputs, batch))
+}
+
+fn merge_bounds(
+    inputs: &[super::draw::BoundsInput<'_>],
+    meshes: &mut Batch<'_>,
+) -> Result<Option<Bounds>, MeshError> {
+    let mut bounds = Bounds::EMPTY;
     // 静态实例的局部 AABB 只由模型决定（24 顶点逐点并）；50k 同模型场景里逐项
     // 重算、再走 8 角点 union 是重复功。按模型缓存局部盒，无姿态 / 无 morph 的静态
     // 项直接按 AABB 合并 min/max —— 与 `Bounds::union` 对 8 角点取极值逐位等价。
     let mut local_cache: std::collections::HashMap<&str, Option<(Bounds, bool)>> =
         std::collections::HashMap::new();
-    for item in &inputs {
+    for item in inputs {
         if item.pose.is_none() {
             let cached = match local_cache.get(item.model) {
                 Some(cached) => *cached,

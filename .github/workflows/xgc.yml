@@ -119,7 +119,7 @@ jobs:
           --test animations --test assets --test camera --test crossfade
           --test diff --test draw --test draw_pose --test glb --test graph
           --test layers --test mesh --test root_motion_library
-          --test skeleton --test skinning
+          --test skeleton --test skinning --test import_1gb
 
       # 只用 CPU 验证包围盒裁剪与深度顺序。逐像素和时间戳仍在带 GPU 的验收机跑。
       - name: Static instance visibility
@@ -182,6 +182,7 @@ jobs:
           $probes = python -B -X utf8 bench/gate.py --list-probes
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($probe in $probes) {
+            [void][System.IO.Directory]::CreateDirectory((Split-Path "../.xgc-baseline/xgc/$probe" -Parent))
             Copy-Item -LiteralPath $probe -Destination "../.xgc-baseline/xgc/$probe" -ErrorAction Stop
           }
           python -B -X utf8 bench/gate.py --base ../.xgc-baseline/xgc

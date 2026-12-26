@@ -7,7 +7,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use xgc_base::EntityId;
 
-use super::assets::MeshCache;
+use super::assets::{Batch, MeshCache};
 use super::draw::DrawList;
 use super::glb::MeshError;
 use super::material::MaterialAsset;
@@ -27,6 +27,19 @@ pub(crate) fn compose_colors(
     list: &mut DrawList,
     selected: Option<EntityId>,
 ) -> Result<(), MeshError> {
+    let pending = if list.single_model() {
+        Vec::new()
+    } else {
+        meshes.pending_models(list.items.iter().map(|item| item.model.as_ref()))
+    };
+    meshes.import_ordered(&pending, |batch| apply_colors(batch, list, selected))
+}
+
+fn apply_colors(
+    meshes: &mut Batch<'_>,
+    list: &mut DrawList,
+    selected: Option<EntityId>,
+) -> Result<(), MeshError> {
     // 50k 实例只来自 1 个模型 + 8 份 `.mat`：每项重查 `MeshCache`（命中也要两次哈希）
     // 是重复功。按模型缓存 tint / metallic / roughness、按资产路径缓存解析结果，
     // 数值与叠加顺序逐位不变；缓存键只在首次遇到时克隆一次。
@@ -41,7 +54,7 @@ pub(crate) fn compose_colors(
             match cached {
                 Some(entry) => entry,
                 None => {
-                    let loaded = meshes.material(&item.material_asset)?.cloned();
+                    let loaded = meshes.cache.material(&item.material_asset)?.cloned();
                     material_cache.insert(item.material_asset.clone(), loaded.clone());
                     loaded
                 }

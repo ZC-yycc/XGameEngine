@@ -23,6 +23,8 @@ use super::material::MaterialAsset;
 use super::mesh::{builtin_mesh, Mesh};
 use super::prefetch::{trace, trace_wall_ms};
 
+mod import;
+pub(crate) use import::Batch;
 mod release;
 use release::TextureRelease;
 
@@ -151,22 +153,15 @@ impl MeshCache {
             self.touch(model);
             return Ok(self.meshes.get(model).map(|entry| &entry.mesh));
         }
-        if model.starts_with("builtin://") {
-            let Some(mesh) = builtin_mesh(model) else {
-                return Ok(None);
-            };
-            self.insert_loaded(model.to_string(), mesh);
-            return Ok(self.meshes.get(model).map(|entry| &entry.mesh));
-        }
-        trace(|| format!("wall={} get-miss model={model}", trace_wall_ms()));
-        let path = match self.assets.resolve(model) {
-            Ok(path) => path,
-            Err(ReadPathError::Missing { .. }) => return Ok(None),
-            Err(err) => return Err(mesh_path_error(err)),
+        let Some(mesh) = read_model(&self.assets, model)? else {
+            return Ok(None);
         };
-        let mesh = load_model(&path)?;
-        self.insert_loaded(model.to_string(), mesh);
-        Ok(self.meshes.get(model).map(|entry| &entry.mesh))
+        Ok(self.install(model, mesh))
+    }
+
+    fn install(&mut self, model: &str, mesh: Mesh) -> Option<&Mesh> {
+        self.insert_loaded(model.to_owned(), mesh);
+        self.meshes.get(model).map(|entry| &entry.mesh)
     }
 
     /// 插入预取完成的模型（CPU 侧）。已驻留则保留旧条目并返回 `false`，
@@ -253,20 +248,23 @@ impl MeshCache {
                 }
             }
         });
-        let mut library = RootMotionLibrary::new();
-        for model in models {
-            let Ok(Some(mesh)) = self.get(model) else {
-                continue;
-            };
-            let Some(animations) = mesh.animations.as_ref() else {
-                continue;
-            };
-            let set = animations.root_motion_set();
-            if !set.is_empty() {
-                library.insert(model.to_owned(), set);
+        let pending = self.pending_models(models.iter().copied());
+        self.import_ordered(&pending, |batch| {
+            let mut library = RootMotionLibrary::new();
+            for model in models {
+                let Ok(Some(mesh)) = batch.get(model) else {
+                    continue;
+                };
+                let Some(animations) = mesh.animations.as_ref() else {
+                    continue;
+                };
+                let set = animations.root_motion_set();
+                if !set.is_empty() {
+                    library.insert(model.to_owned(), set);
+                }
             }
-        }
-        library
+            library
+        })
     }
 
     /// 记一次访问：推进逻辑时钟、刷新 LRU 与帧号；帧内访问同时把模型固定住。
@@ -446,6 +444,17 @@ pub(crate) fn mesh_footprint_bytes(mesh: &Mesh) -> usize {
         }
     }
     bytes
+}
+
+fn read_model(assets: &AssetPaths, model: &str) -> Result<Option<Mesh>, MeshError> {
+    if model.starts_with("builtin://") {
+        return Ok(builtin_mesh(model));
+    }
+    match assets.resolve(model) {
+        Ok(path) => load_model(&path).map(Some),
+        Err(ReadPathError::Missing { .. }) => Ok(None),
+        Err(err) => Err(mesh_path_error(err)),
+    }
 }
 
 pub(crate) fn mesh_path_error(err: ReadPathError) -> MeshError {

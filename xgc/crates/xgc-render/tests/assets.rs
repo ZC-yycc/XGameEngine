@@ -73,3 +73,78 @@ fn resolves_guid_through_asset_catalog() {
     assert_eq!(mesh.positions.len(), 24);
     assert_eq!(mesh.indices.len(), 36);
 }
+
+#[test]
+fn batch_commits_in_entity_order_even_when_resident_models_are_evicted() {
+    use xgc_world::{GlobalTransform, MeshRenderer, World};
+
+    let dir = std::env::temp_dir().join(format!("xgc-import-order-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::create_dir(dir.join("Models")).unwrap();
+    let files = ["z.glb", "a.glb", "b.glb", "c.glb", "d.glb", "e.glb"];
+    for path in files {
+        std::fs::copy(
+            "../../../projects/XGame/Resources/Box.glb",
+            dir.join("Models").join(path),
+        )
+        .unwrap();
+    }
+    let mut cache = MeshCache::with_assets(AssetPaths::new(
+        &dir,
+        SearchPaths::new(&["Models".into()]),
+        None,
+    ));
+    let world = |names: &[&str]| {
+        let mut world = World::new();
+        for &model in names {
+            world.spawn((
+                GlobalTransform::default(),
+                MeshRenderer {
+                    model: model.into(),
+                },
+            ));
+        }
+        world
+    };
+    cache.set_budget_bytes(1);
+    assert!(cache.get("b.glb").unwrap().is_some());
+    // b 在计划阶段已驻留，轮到它时已被驱逐。重复的静态 z 只应参与一次导入。
+    let all = world(&[
+        "z.glb",
+        "missing.glb",
+        "a.glb",
+        "z.glb",
+        "b.glb",
+        "c.glb",
+        "d.glb",
+        "e.glb",
+    ]);
+    assert!(xgc_render::scene_bounds(&all, &mut cache)
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        cache.drain_evicted(),
+        ["b.glb", "z.glb", "a.glb", "b.glb", "c.glb", "d.glb"]
+    );
+    assert_eq!(cache.len(), 1);
+
+    // 后面的非法路径可先失败，但交给用户的应是更早的坏文件，之后的结果一律丢弃。
+    std::fs::write(dir.join("bad.glb"), b"bad").unwrap();
+    let bad = world(&[
+        "a.glb",
+        "bad.glb",
+        "../escape.glb",
+        "c.glb",
+        "d.glb",
+        "z.glb",
+        "b.glb",
+    ]);
+    let err = xgc_render::scene_bounds(&bad, &mut cache).unwrap_err();
+    assert!(matches!(err, xgc_render::MeshError::Glb(_)));
+    assert_eq!(cache.drain_evicted(), ["e.glb"]);
+    assert_eq!(cache.len(), 1);
+    assert!(xgc_render::scene_bounds(&all, &mut cache)
+        .unwrap()
+        .is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}

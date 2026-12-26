@@ -104,6 +104,26 @@ class Gate(unittest.TestCase):
             row = gate.compare("physics_5k", lambda *_: {"median_ns": elapsed})
             self.assertEqual(row["failed"], failed)
 
+    def test_import_requires_full_input_and_four_candidate_decoders(self):
+        import gate
+        name = "import_1gb"
+        text = ("M5 import_1gb models=64 source=1074020864 rgba=1073741824 workers=4 "
+                "median=1s min=800ms max=2s "
+                "samples=[800ms, 900ms, 950ms, 990ms, 1s, 1.2s, 1.3s, 1.4s, 2s]\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored;")
+        new = gate.parse(name, text)
+        old = gate.parse(name, text.replace("workers=4", "workers=1"))
+        for field in ("models=64", "source=1074020864", "rgba=1073741824", "workers=4"):
+            with self.assertRaises(ValueError):
+                gate.parse(name, text.replace(field, field[:-1] + "3"))
+        self.assertTrue(gate.compare(name, lambda *_: old)["failed"])
+        for ns, failed in [(60_000_000_000, False), (60_000_000_001, True)]:
+            row = gate.compare(name, lambda side, _: dict(new if side == "head" else old, median_ns=ns))
+            self.assertEqual(row["failed"], failed)
+        probes = gate.probes(gate.WORKLOADS)
+        self.assertIn(Path("crates/xgc-render/tests/import_1gb.rs"), probes)
+        self.assertIn(Path("crates/xgc-render/tests/support/textured_glb.rs"), probes)
+
     def test_render_submit_requires_all_instances_matching_images_and_device(self):
         import gate
         name = "render_submit_100k"
@@ -204,10 +224,13 @@ class Gate(unittest.TestCase):
                 side = "head" if workspace == gate.HERE else "base"
                 return {workload[:2]: root / side for workload in gate.WORKLOADS.values()}
 
-            def sample(exe, name):
-                return {"median_ns": 120 if exe.name == "head" else 100}
+            def sample(exe, name, env):
+                if name == "import_1gb":
+                    self.assertIn("XGC_IMPORT_FIXTURE", env)
+                return {"median_ns": 120 if exe.name == "head" else 100, "workload": "test workers=4"}
 
-            with patch.object(gate, "build", binaries), patch.object(gate, "measure", sample), \
+            with patch.object(gate, "run_probe", return_value="test result: ok. 1 passed; 0 failed; 0 ignored;"), \
+                    patch.object(gate, "build", binaries), patch.object(gate, "measure", sample), \
                     patch.object(gate.subprocess, "check_output", return_value="test"), \
                     patch.dict(gate.os.environ, {"GITHUB_ACTIONS": ""}), patch("builtins.print"):
                 with self.assertRaises(SystemExit):
