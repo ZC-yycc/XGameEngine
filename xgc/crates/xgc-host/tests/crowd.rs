@@ -7,13 +7,14 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
-use std::time::{Duration, Instant};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::{fs, process};
 
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_render::{
-    build_draw_list, camera_view_projection, transform_point, AnimationPath, AnimationSampler,
-    DrawList, GpuContext, Mesh, MeshCache, PlayedClip, RenderStats, Renderer, ResourceDesc,
-    ResourceUsage,
+    build_draw_list, camera_view_projection, transform_point, AnimationSampler, DrawList,
+    GpuContext, Mesh, MeshCache, PlayedClip, Renderer,
 };
 use xgc_sim::{AnimationLayerSystem, AnimatorSystem, System as SimSystem};
 use xgc_world::{AnimationLayers, Animator, LayerMode, World, WorldData};
@@ -22,10 +23,32 @@ use xgc_world::{AnimationLayers, Animator, LayerMode, World, WorldData};
 mod fixture;
 
 use fixture::{
-    fixture_assets, fixture_world, phase, restore, speed, FixtureDir, ANIMATION_INSTANCES,
-    CAMERA_Z, CELL_SIZE, CHARACTERS, CLIPS, DURATION, FOV_DEG, HEIGHT, JOINTS, LAYER_WEIGHTS,
-    MODEL, TRIANGLES, VERTICES, WIDTH,
+    assert_frame, assert_mesh, fixture_assets, fixture_world, frame_hash, phase, restore, speed,
+    ANIMATION_INSTANCES, CAMERA_Z, CELL_SIZE, CHARACTERS, CLIPS, DURATION, FOV_DEG, HEIGHT, JOINTS,
+    LAYER_WEIGHTS, MODEL, TRIANGLES, VERTICES, WIDTH,
 };
+
+struct FixtureDir(PathBuf);
+
+impl FixtureDir {
+    fn new() -> Self {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tmp/xgc-s3");
+        fs::create_dir_all(&root).unwrap();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = root.join(format!("fixture-{}-{nonce}", process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for FixtureDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 const WARMUP: usize = 24;
 const SAMPLES: usize = 120;
@@ -84,52 +107,6 @@ fn allocations<T>(work: impl FnOnce() -> T) -> (T, Allocations) {
     (result, ALLOCATIONS.take().unwrap())
 }
 
-fn assert_mesh(mesh: &Mesh) {
-    assert_eq!(mesh.positions.len(), VERTICES);
-    assert_eq!(mesh.indices.len(), TRIANGLES * 3);
-    let skin = mesh.skin.as_ref().expect("导入网格必须带蒙皮");
-    assert_eq!(skin.joint_nodes.len(), JOINTS);
-    assert_eq!(skin.inverse_bind.len(), JOINTS);
-    assert!(skin
-        .inverse_bind
-        .iter()
-        .any(|matrix| matrix[12] != 0.0 || matrix[13] != 0.0));
-    assert_eq!(skin.joints.len(), VERTICES);
-    assert_eq!(skin.weights.len(), VERTICES);
-    let mut covered = [false; JOINTS];
-    for (joints, weights) in skin.joints.iter().zip(&skin.weights) {
-        for (&joint, &weight) in joints.iter().zip(weights) {
-            if weight > 0.0 {
-                covered[usize::from(joint)] = true;
-            }
-        }
-    }
-    assert!(covered.into_iter().all(|used| used));
-    let set = mesh.animations.as_ref().unwrap();
-    assert_eq!(set.clips.len(), CLIPS.len());
-    assert_eq!(set.nodes.len(), JOINTS + 1);
-    for name in CLIPS {
-        let clip = set.clip(name).unwrap();
-        assert_eq!(clip.duration, DURATION);
-        assert_eq!(clip.channels().len(), JOINTS);
-        for (joint, channel) in clip.channels().iter().enumerate() {
-            assert_eq!(channel.node, joint);
-            assert_eq!(channel.path, AnimationPath::Translation);
-            assert_eq!(channel.times.len(), 3);
-        }
-        let rest = set.joint_pose(name, 0.0, false, &skin.joint_nodes).unwrap();
-        let peak = set
-            .joint_pose(name, DURATION * 0.5, false, &skin.joint_nodes)
-            .unwrap();
-        assert_eq!(rest.len(), JOINTS);
-        assert_eq!(peak.len(), JOINTS);
-        assert!(
-            rest.iter().zip(&peak).all(|(a, b)| a != b),
-            "剪辑 {name} 必须驱动每个关节"
-        );
-    }
-}
-
 fn assert_playback(world: &World, steps: usize, dt: f32) -> DrawList {
     let list = build_draw_list(world);
     assert_eq!(world.len(), CHARACTERS + 1);
@@ -166,23 +143,6 @@ fn assert_playback(world: &World, steps: usize, dt: f32) -> DrawList {
     }
     assert_eq!(playing, ANIMATION_INSTANCES);
     list
-}
-
-fn assert_frame(stats: RenderStats, cold: bool) {
-    assert_eq!(stats.draws, CHARACTERS);
-    assert_eq!(stats.draw_calls, CHARACTERS);
-    // 现行 GPU 蒙皮首次分配 palette 和 model 两张竞技场，稳态应复用。
-    assert_eq!(stats.skin_uniform_buffers, if cold { 2 } else { 0 });
-    assert_eq!(stats.point_shadow_draw_calls, 0);
-    assert_eq!(stats.shadow_skin_uniform_buffers, 0);
-    assert_eq!(stats.ui_draws, 0);
-    assert_eq!(stats.passes, 2, "HDR 主场景与 tone-map");
-}
-
-fn frame_hash(pixels: &[u8]) -> u64 {
-    pixels.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3)
-    })
 }
 
 fn ms(duration: Duration) -> f64 {
@@ -343,15 +303,7 @@ fn crowd_500x200() {
     } else {
         GpuContext::headless().expect("S3 需要可用的 wgpu 设备")
     };
-    let resource = context
-        .create_resource(&ResourceDesc::texture2d(
-            "xgc-s3-display",
-            "rgba8unorm-srgb",
-            WIDTH,
-            HEIGHT,
-            vec![ResourceUsage::ColorAttachment],
-        ))
-        .unwrap();
+    let resource = fixture::target(&context);
     let target = resource.as_texture().unwrap();
     let device_ms = ms(started.elapsed());
     let adapter = context.adapter_info().clone();

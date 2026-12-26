@@ -2,6 +2,30 @@
 
 S3 夹具保持 500 个同屏角色、每角色 200 个有效骨骼、2,000 个动画实例、1920×1080、MSAA 1×、Release 和单测试线程。每轮预热 24 步、采样 120 步，使用生产 `ScriptedRunner` 与 `Renderer`。角色仍逐条绘制，画面逐角色控制试验保持不变。
 
+## 原生项目与发布包首帧
+
+2026-12-26 本机按设计 §13.2 完成 S3 分项复验。下文分别记录逐角色姿态、完整固定步、GPU 与进程内存。此处沿用 [S1 的首帧边界](../../crates/xgc-player/src/project_load.rs)，从首次探测项目路径到首个固定步的实际渲染及 GPU 队列完成。每轮启动新的 Release 播放器测试进程，独立创建设备，交替交换两种输入的先后顺序。设备初始化和回读分别计时，未主动清空系统文件或驱动缓存。没有计入桌面窗口呈现。
+
+| 入口 | 加载就绪中位 ms | 读盘到首帧五轮 ms | 中位 ms | 含设备初始化中位 ms | 300 ms 预算内 |
+|---|---:|---|---:|---:|---:|
+| 原生 | 7.844 | 41.774 / 39.847 / 41.930 / 41.099 / 43.307 | 41.774 | 462.162 | 5/5 |
+| XGCB v9 | 8.796 | 41.790 / 41.151 / 41.459 / 41.582 / 41.787 | 41.582 | 459.320 | 5/5 |
+
+[生成进程](../../crates/xgc-player/src/crowd_load.rs)与宿主基准共用[角色夹具](../../crates/xgc-host/tests/crowd/fixture.rs)，检查四段剪辑均驱动全部 200 个关节，直接从内存世界推进首步并生成[独立参考](evidence/shared-load-20261226/source.json)。实测时播放器从清单打开世界，解析 `Models` 搜索路径，提交 500 条主绘制。十次都上传一份 GPU 蒙皮网格，首步世界为 `da5001a0716bf134`，画面为 `603ef47da4c96cb6`。glTF 和外部缓冲的[文件摘要](evidence/shared-load-20261226/inputs.json)打包前后一致。启动脚本检查唯一成功结果、场景规模、输入类型、分段计时与预算，子进程失败仍保留整轮记录。
+
+在 `xgc/` 复核[全部十次原始结果](evidence/shared-load-20261226/)或重新采集。生成和采集目录须未被使用，避免覆盖旧记录。CLI 只负责打包。
+
+```powershell
+python -B -X utf8 acceptance/test_cold.py
+python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226
+$env:CARGO_INCREMENTAL = '0'
+cargo build --locked --offline -p xgc-cli
+$build = cargo test --locked --offline --release -p xgc-player --lib --no-run --message-format=json
+$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'xgc_player' -and $_.executable }).executable
+python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/fixtures --player-test $exe --prepare ./target/debug/xgc.exe
+python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/results --player-test $exe --capture ../tmp/s3-cold/fixtures
+```
+
 ## 逐角色姿态验收
 
 2026-12-26 在下节同机、同一角色夹具与循环上复测。仍逐个调用 500 次生产 `AnimationSampler::sample`，每帧采样 100,000 个关节。五个独立 Release 进程的 p99 如下，单位 ms。原始数据见[逐轮日志](evidence/translation-20261226/)。

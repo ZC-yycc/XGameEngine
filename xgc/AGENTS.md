@@ -336,11 +336,11 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **S3 冷项目加载**。生产完整固定步、GPU pass、进程内存与[逐角色姿态](acceptance/s3/README.md#逐角色姿态验收)通过，冷项目加载缺正式收据。
+1. **M5 性能回归 CI 门禁**。保留有 GPU 的验收机实测与托管机 CPU 测试的分工，核实 S2、S4 分项。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 
-已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、正式调度（`xgc plan` 15 系统 / 11 批 + 宿主）、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、[S1 两档首帧](acceptance/s1/README.md#读盘与建列重叠)、S2、S4、S5、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
+已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、正式调度（`xgc plan` 15 系统 / 11 批 + 宿主）、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、[S1 两档首帧](acceptance/s1/README.md#读盘与建列重叠)、S2、[S3](acceptance/s3/README.md)、S4、S5、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
 
    角色回归分三个文件：`crates/xgc-sim/tests/character_kcc.rs`（水平 KCC + 台阶 + 陡坡挤入 + 顶着墙起跳 / 贴墙下落：撞墙 / 斜墙滑 / 球体阻挡 / 刚体优先 / `Replace` 换代后仍移动 / 默认调度陡坡不挤入 / 小半径胶囊上台阶 / 低台阶抬升 / 带刚体不被角色系统写 / 确定性）、
    `crates/xgc-sim/tests/character_ground.rs`（竖直 / 地面 / 坡：自由落体 / 跳跃弧线 / 站地不沉 / 站坡不滑 / 走上 30° 坡 / 走下 30° 坡贴地吸附 / 走出坡沿落地 / 落到箱顶 / 60° 坡上会滑下去 / 50° 迟滞带内站得住 / 地面法线与下滑标志回填 / 瞬态位移跳过重力并写三轴速度 / 确定性）、

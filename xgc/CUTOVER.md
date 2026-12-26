@@ -3,7 +3,7 @@
 > 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
 >
-> 现行门槛见[仍开放的割接条件](#仍开放的割接条件)，预制体见[12 月 26 日复验](acceptance/m3-apply/README.md)，静态城见[12 月 26 日 S1 复验](acceptance/s1/README.md)，其余性能数字见[12 月 25 日全量复测](#2026-12-25-全量复测校准)。2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
+> 现行门槛见[仍开放的割接条件](#仍开放的割接条件)，预制体见[12 月 26 日复验](acceptance/m3-apply/README.md)，静态城与骨骼人群见 [S1 复验](acceptance/s1/README.md)和 [S3 复验](acceptance/s3/README.md)，其余性能数字见[12 月 25 日全量复测](#2026-12-25-全量复测校准)。2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
 >
 > **2026-12-22 继续收口**：`xgc-editor --headless` 与 `--ui-shot --ui-size WxH` 已接入，分别复用 `EditorState::open` 和编辑器自身的面板及生产 Renderer 视口绘制路径。`LanternHarbor-xgc` 无头打开实测退出 0，读出 21 个实体与状态哈希 `f40ed748b8d66dd4`，三档只读视口截图和哈希见 [`acceptance/m6-real/evidence/g2-editor-ui-shot/README.md`](acceptance/m6-real/evidence/g2-editor-ui-shot/README.md)。该收据关闭无头视口渲染子项，不能代替原生窗口交换链、真实鼠标操控、M3 结构增量、M5 GPU/窗口预算或 M6 跨机回滚。
 >
@@ -1413,15 +1413,18 @@ S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 
 
 M2 的[远岸接力四路回放](acceptance/m2-course/README.md)与 [S1 两档](acceptance/s1/README.md)均已通过本机验收，包含 60 Hz 实窗、专用显存采样和[磁盘首帧](acceptance/s1/README.md#读盘与建列重叠)。
 
+### M4 本机玩法验收
+
+P0/P1、182 个 Lua 绑定、两层挂载的脚本生成与分支销毁，以及预制体 Apply / Revert 已通过回归。[S2 物理](acceptance/s2/README.md)的固定步、物理、加载和工作集通过，[S4 无表公式批写](acceptance/s4/README.md)的脚本、固定步和加载通过。[S3 骨骼人群](acceptance/s3/README.md)的完整固定步、逐角色独立姿态、GPU pass、进程内存、原生和发布包读盘到首帧通过。冷加载按独立进程执行，设备初始化单列，未清空系统文件缓存。
+
 ### 仍开放的割接条件
 
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M4 | P0/P1 及 182 个 Lua 绑定既有功能回归通过。两层挂载的 Lua 生成与分支销毁已通过，S3 全预算仍待验收。S3 五轮完整固定步和[逐角色姿态隔离](acceptance/s3/README.md#逐角色姿态验收)均通过。S4 无表公式批写五轮的脚本阶段、宿主固定步和加载预算均已达。 |
-| M5 | S3 分档预算与性能回归 CI 门禁仍开放。S3 五轮完整固定步到提交、GPU pass 与[进程内存](acceptance/s3/README.md#逐角色采样基线与进程内存)通过，逐角色姿态通过，冷加载仍开放。S4 无表公式批写五个独立 Release 进程的脚本 p99 为 0.225–0.263 ms，固定步、加载与结果哈希均通过。S6 UI、离屏 GPU、内存和加载预算已通过。S2 正式中位数口径、逐轮严格复验、S5 CPU、内存、GPU pass、窗口 present 已通过。 |
-| M6 | 跨机隔离回滚与所有 XG-Bench 中档预算仍需通过。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
+| M5 | 性能回归 CI 门禁仍开放。各场景已按当前夹具复验。设计 §13.2 的完整矩阵还需核实 S2、S4 的 GPU 读数及 S4 峰值内存，不能从纯宿主测试推断。窗口编辑操作与根窗口呈现单列在 M3。 |
+| M6 | 跨机隔离回滚仍待第二台物理验收机，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
 

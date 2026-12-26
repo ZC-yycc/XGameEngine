@@ -4,7 +4,11 @@
 
 ## 2026-12-26 磁盘加载与首帧
 
-### 读盘与建列重叠
+### 与 S3 共用播放器首帧计时
+
+12 月 26 日将读盘、建世界、固定步、渲染提交与 GPU 等待统一到[同一播放器测试入口](../../crates/xgc-player/src/project_load.rs)。原有八个输入文件逐个核对 SHA-256 一致。50k 原生 / 发布包五轮中位 88.920 / 83.971 ms，200k 为 267.956 / 268.280 ms，20 次中最长 281.331 ms。运行 `python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/shared-load-20261226` 可复核[逐轮记录](evidence/shared-load-20261226/)。
+
+## 读盘与建列重叠
 
 **50k 和 200k 的原生项目、发布包均在 300 ms 内完成首帧，各通过 5/5。** [20 份独立 Release 进程记录](evidence/overlap-20261226/columns/)均匹配世界与像素哈希、主通道与四级阴影提交数。[八个输入文件](evidence/overlap-20261226/columns/inputs.json)与下方 XGCB v9 的五轮记录逐项同摘要。设备初始化与回读另计，未主动清空系统或驱动缓存。本机的[早期读盘异常](#采集异常与独立读盘对照)原因仍未确认，本轮只验收这台机器上的实测。
 
@@ -21,7 +25,7 @@
 - [首次对照](evidence/overlap-20261226/measure/)只改读取和解码，200k 原生 0/5，发布包 2/5。随后同机先跑[改前](evidence/overlap-20261226/before/)再跑[只重叠读盘与解码](evidence/overlap-20261226/after/)，200k 原生首帧中位数从 462.46 ms 降至 300.56 ms，仍有三次超时。发布包分别为 299.03 ms 和 296.17 ms，也有超时。三组复核均返回 1，全量保留。
 - 两种入口共用的[列构造](../../crates/xgc-world/src/data.rs)在连续同布局行间复用列位置，按首次出现的原始字段顺序校验。实体 ID 严格递增时只比前一行，首次乱序立即补查全部前缀。[存储层回归](evidence/overlap-20261226/column-tests.log)覆盖组件顺序变化、乱序后的重复 ID、同名字段、任意缩进、深度边界、短读、读盘失败和旧句柄保留。
 
-在 `xgc/` 下运行 `python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/overlap-20261226/columns` 复核。采集方法与下文相同，使用同一组原生项目和 XGCB v9 包。
+在 `xgc/` 下运行 `python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/overlap-20261226/columns` 复核。采集方法与下文相同，使用同一组原生项目和 XGCB v9 包。
 
 ### XGCB v9 发布包
 
@@ -45,7 +49,7 @@
 
 [逐文件摘要](evidence/xgcb-20261226/packages.json)显示两档都只有世界文件和 `cook.json` 改变。首次打包 50k 成功，200k 进程在发布前以 `0xc0000005` 退出，输出日志为空。随后在独立目录对[打包进程限制核心](evidence/xgcb-20261226/again/exit.log)为 `0xff00`，再用[默认核心](evidence/xgcb-20261226/confirm/exit.log)重做两档。两次完整构建逐文件相同。正式五轮使用默认核心构建的包及默认进程设置。[单次试跑](evidence/xgcb-20261226/probe.log)另存，不混入正式测量。本机曾有[读取不一致](#采集异常与独立读盘对照)，本轮不能代替跨机复验。
 
-在 `xgc/` 下运行 `python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/xgcb-20261226/measure` 复核。重新采集时使用同一原生项目及生成记录，按当前版本重新输出 `pack-50000` 和 `pack-200000`，再运行下文的采集命令。
+在 `xgc/` 下运行 `python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/xgcb-20261226/measure` 复核。重新采集时使用同一原生项目及生成记录，按当前版本重新输出 `pack-50000` 和 `pack-200000`，再运行下文的采集命令。
 
 ### 大型原生世界分批解码
 
@@ -79,7 +83,7 @@
 
 ```powershell
 cargo test --release --locked --offline -p xgc-store --lib native_restore_cost -- --ignored --nocapture --test-threads=1
-python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/measure
+python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/parse-20261226/measure
 ```
 
 ### 首帧提交改造后的重启复验
@@ -95,7 +99,7 @@ python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/me
 | 200k 原生 | 882.34 | 2403.75 | 0/5 |
 | 200k 发布包 | 409.99 | 423.05 | 0/5 |
 
-两档原生项目的最大值均出现在重启后本组首次打开时，打开项目、选关与读取场景合计分别用去 640.64 ms 和 1,363.24 ms。此前已跑过两档发布包的冒烟，未主动清空系统或驱动缓存，不能直接用两种入口的首轮差值衡量格式开销。[随后独立读取的 20 对文件](evidence/submit-20261226/reboot/reboot-pairs.json)均逐字节一致，全部匹配原始 SHA-256。先前间歇性异常的原因仍未确定。复核用 `python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/submit-20261226/reboot`。
+两档原生项目的最大值均出现在重启后本组首次打开时，打开项目、选关与读取场景合计分别用去 640.64 ms 和 1,363.24 ms。此前已跑过两档发布包的冒烟，未主动清空系统或驱动缓存，不能直接用两种入口的首轮差值衡量格式开销。[随后独立读取的 20 对文件](evidence/submit-20261226/reboot/reboot-pairs.json)均逐字节一致，全部匹配原始 SHA-256。先前间歇性异常的原因仍未确定。复核用 `python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/submit-20261226/reboot`。
 
 ### 重启前三组诊断
 
@@ -117,7 +121,7 @@ python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/me
 - 第一组 200k 发布包第 4 次[进程退出](evidence/submit-20261226/run-1/failures.json)，退出码 `0xc0000005`。第二组同档第 3 次[文件校验失败](evidence/submit-20261226/run-2/pack-200000-3.log)。第三组 200k 原生第 4 次[世界哈希一致、画面哈希不符](evidence/submit-20261226/run-3/native-200000-4.log)。这三组测量都使用默认进程亲和性。
 - 独立 Python 进程用 `Path.read_bytes()` 对两档原生场景与发布包世界文件各做五对连续读取，每对保留两个字节串，比对内容和各自 SHA-256。[20 对记录](evidence/submit-20261226/input-pairs.json)中 19 对均匹配。200k XGCB 第三对的首个差异在从零起算的偏移 8,050,580，先读到 15，再读到 7，后一次匹配归档摘要。该现象可在引擎之外复现，原因未定位，无法据此断定所有异常同源。换稳定环境后需重新验收。
 - [此前中断的六次采集](evidence/submit-20261226/interrupted/)没有混入统计，其中第 3、5 次仅对采集进程指定了处理器掩码 `0x00ff`、`0x0f00`，仍有异常。[失败用例](evidence/submit-20261226/capture-red.log)证明原采集器在首次失败时中断。[修复后](evidence/submit-20261226/capture-green.log)按计划执行剩余进程，失败清单写入 `failures.json`，采集与离线复核都拒绝放行。
-- 在 `xgc/` 下运行 `python -B -X utf8 acceptance/s1/test_cold.py` 验证采集器。执行 `python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/submit-20261226/run-1` 复核第一组，另两组替换为 `run-2`、`run-3`。三组都应返回非零。
+- 在 `xgc/` 下运行 `python -B -X utf8 acceptance/test_cold.py` 验证采集器。执行 `python -B -X utf8 acceptance/cold.py acceptance/s1/evidence/submit-20261226/run-1` 复核第一组，另两组替换为 `run-2`、`run-3`。三组都应返回非零。
 
 ### 首帧渲染提交对照
 
@@ -191,17 +195,17 @@ python -B -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/me
 在 `xgc/` 下用 Python 3.11 或更新版运行。第一条命令只读取仓库中的五轮实测。其余命令从头生成两个原生项目并用 `xgc pack` 发布，随后每轮启动四个独立进程，奇偶轮交替正序与倒序。需要空输出目录、约 1 GB 夹具空间以及可独占的硬件 GPU。
 
 ```powershell
-python -X utf8 acceptance/s1/cold.py acceptance/s1/evidence/parse-20261226/measure
+python -X utf8 acceptance/cold.py acceptance/s1/evidence/parse-20261226/measure
 $env:CARGO_INCREMENTAL = '0'
 $env:RUST_TEST_THREADS = '1'
 cargo build --release --locked --offline -p xgc-cli
 $build = cargo test --release --locked --offline -p xgc-player --lib --no-run --message-format=json
 $exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'xgc_player' -and $_.executable }).executable
-python -X utf8 acceptance/s1/cold.py ../tmp/s1-cold/fixtures --player-test $exe --prepare ./target/release/xgc.exe
-python -X utf8 acceptance/s1/cold.py ../tmp/s1-cold/results --player-test $exe --capture ../tmp/s1-cold/fixtures
+python -X utf8 acceptance/cold.py ../tmp/s1-cold/fixtures --player-test $exe --prepare ./target/release/xgc.exe
+python -X utf8 acceptance/cold.py ../tmp/s1-cold/results --player-test $exe --capture ../tmp/s1-cold/fixtures
 ```
 
-[复核脚本](cold.py)检查每轮测试退出、硬件、读取来源、世界和画面哈希、主通道和阴影提交实例数以及分段计时之和。任一轮读盘至首帧超过 300 ms 就返回非零。对 [改前两轮](evidence/cold-20261226/before/) 用 `--rounds 2`，对[只改世界恢复的中间结果](evidence/cold-20261226/inline/) 用 `--rounds 1`。
+[复核脚本](../cold.py)检查每轮测试退出、硬件、读取来源、世界和画面哈希、主通道和阴影提交实例数以及分段计时之和。任一轮读盘至首帧超过 300 ms 就返回非零。对 [改前两轮](evidence/cold-20261226/before/) 用 `--rounds 2`，对[只改世界恢复的中间结果](evidence/cold-20261226/inline/) 用 `--rounds 1`。
 
 ## 2026-12-26 真实窗口呈现
 

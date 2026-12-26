@@ -1,0 +1,34 @@
+{
+  "native/500/Scenes/crowd.json": {
+    "bytes": 2173525,
+    "sha256": "073b0e3dba6a53899805cc330c1a4946ba2f7c9b2b1f72ce89f022c6bc018e7d"
+  },
+  "native/500/project.xgc": {
+    "bytes": 624,
+    "sha256": "8ae1599bb1076e672663892074ff8fc2f81491be36e7bc4bec4b826d33acd50b"
+  },
+  "native/500/Models/crowd.bin": {
+    "bytes": 79892,
+    "sha256": "3adf4f00f126e3756c8c9881dc378269c75ab1e9a0eb303681fc9fbfaf260310"
+  },
+  "native/500/Models/crowd.gltf": {
+    "bytes": 191536,
+    "sha256": "7189671ad6266514c35cedcaff7ae91488b32337325b1add6cf8583ab5de6318"
+  },
+  "pack/500/Worlds/Scenes/crowd.xgcb": {
+    "bytes": 629215,
+    "sha256": "fe6fb160506a8812d161fb1cd8b427cc7f795e4ab4c9fc1bcb5c5b2138c3f4a1"
+  },
+  "pack/500/cook.json": {
+    "bytes": 804,
+    "sha256": "58271fbf1e8d83d1f1477717b5eb687610c4443bc90a9c92a50eef72079aeb6c"
+  },
+  "pack/500/Models/crowd.bin": {
+    "bytes": 79892,
+    "sha256": "3adf4f00f126e3756c8c9881dc378269c75ab1e9a0eb303681fc9fbfaf260310"
+  },
+  "pack/500/Models/crowd.gltf": {
+    "bytes": 191536,
+    "sha256": "7189671ad6266514c35cedcaff7ae91488b32337325b1add6cf8583ab5de6318"
+  }
+}

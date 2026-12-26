@@ -40,5 +40,34 @@ class ColdCapture(unittest.TestCase):
                 cold.verify(out, 1)
 
 
+class CrowdCapture(unittest.TestCase):
+    def test_zero_tests_is_never_a_receipt(self):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "empty.log"
+            log.write_text("S3_COLD {}\\ntest result: ok. 0 passed; 0 failed", encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "唯一成功记录"):
+                cold.record(log, "S3_COLD ")
+
+    def test_source_scale_and_packaged_assets_must_match(self):
+        source = {"instances": 500, "joints": 200, "animations": 2000, "asset_bytes": 271428}
+        files = {}
+        for kind, scene, manifest in (("native", "Scenes/crowd.json", "project.xgc"),
+                                      ("pack", "Worlds/Scenes/crowd.xgcb", "cook.json")):
+            for name, size in ((scene, 2), (manifest, 4), ("Models/crowd.gltf", 71428),
+                               ("Models/crowd.bin", 200000)):
+                files[f"{kind}/500/{name}"] = {"bytes": size, "sha256": "a" * 64}
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root)
+            path = out / "inputs.json"
+            path.write_text(json.dumps(files), encoding="utf8")
+            cold.verify_crowd_inputs(out, source)
+            with self.assertRaisesRegex(ValueError, "骨骼或动画规模"):
+                cold.verify_crowd_inputs(out, dict(source, joints=199))
+            files["pack/500/Models/crowd.bin"]["sha256"] = "b" * 64
+            path.write_text(json.dumps(files), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "打包改变"):
+                cold.verify_crowd_inputs(out, source)
+
+
 if __name__ == "__main__":
     unittest.main()

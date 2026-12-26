@@ -9,8 +9,12 @@ use xgc_sim::InputMap;
 use xgc_store::ProjectSession;
 use xgc_world::{World, WorldData};
 
+#[cfg(test)]
+mod crowd_load;
 #[cfg(all(test, windows))]
 mod native_evidence;
+#[cfg(test)]
+mod project_load;
 pub mod replay;
 #[cfg(test)]
 mod static_city_load;
