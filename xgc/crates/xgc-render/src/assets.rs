@@ -23,6 +23,9 @@ use super::material::MaterialAsset;
 use super::mesh::{builtin_mesh, Mesh};
 use super::prefetch::{trace, trace_wall_ms};
 
+mod release;
+use release::TextureRelease;
+
 /// 模型缓存默认预算：512 MiB。
 ///
 /// 流式遍历的峰值工作集上限由它决定：S5 夹具单个 2048² RGBA8 贴图模型约
@@ -55,6 +58,7 @@ pub struct MeshCache {
     in_frame: bool,
     /// 自上次 `drain_evicted` 以来被淘汰的模型名；Renderer 据此同步清 GPU 侧。
     evicted: Vec<String>,
+    release: TextureRelease,
 }
 
 impl MeshCache {
@@ -78,6 +82,7 @@ impl MeshCache {
             pinned: HashSet::new(),
             in_frame: false,
             evicted: Vec::new(),
+            release: TextureRelease::default(),
         }
     }
 
@@ -321,6 +326,7 @@ impl MeshCache {
             if let Some(entry) = self.meshes.remove(&victim) {
                 self.bytes = self.bytes.saturating_sub(entry.bytes);
                 self.evicted.push(victim);
+                self.release.discard(entry.mesh.texture, self.budget_bytes);
             }
         }
     }
@@ -384,6 +390,7 @@ impl MeshCache {
                     )
                 });
                 self.evicted.push(victim);
+                self.release.discard(entry.mesh.texture, self.budget_bytes);
             }
         }
     }

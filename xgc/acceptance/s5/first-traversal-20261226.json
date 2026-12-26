@@ -1,0 +1,36 @@
+{
+  "round": 1,
+  "window": false,
+  "prewarmed": false,
+  "first_use_over_4ms": 128,
+  "cpu_budget_pass": false,
+  "label": "full-stream-1",
+  "exit_code": 0,
+  "profile": "2gib",
+  "analysis_error": null,
+  "sha256": {
+    "frames": "cd5c71666f996244b0b337e305a977b73b2cc707045a2ca1282f6250bc57f5fc",
+    "exe": "de2e5689fc57dcbc1ec9ccd6ecf5738eb455371a4f76bf6774b2d8fac4c80901"
+  },
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=19915.606 journal_ms=64.840 peak_process_ram_bytes=Some(789704704) max_resident_models=31 max_gpu_meshes=31",
+  "observed_peak_working_set_bytes": 0,
+  "test_printed_peak_working_set_bytes": 789704704,
+  "analysis": {
+    "step_to_submit": {
+      "p99_ms": 114.4524
+    },
+    "frames_above_4ms": 131,
+    "allocation_calls": 623953,
+    "allocation_bytes": 265954671
+  },
+  "steps": 3600,
+  "passes_per_frame": 2,
+  "gpu_pass_sum_p50_ms": 0.112672,
+  "gpu_pass_sum_p95_ms": 1.228448,
+  "gpu_pass_sum_p99_ms": 2.238848,
+  "gpu_span_p99_ms": 3.63104,
+  "gpu_pass_budget_ms": 11.0,
+  "revision": "4a0886ffae63a00fb4ca536e110338c732eb90d6",
+  "notes": "未主动预热，未清空文件缓存，外部工作集未采集。未通过轮次独立保存。",
+  "monitor_samples": 0
+}

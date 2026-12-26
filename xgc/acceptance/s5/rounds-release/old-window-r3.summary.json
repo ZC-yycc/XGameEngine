@@ -1,0 +1,36 @@
+{
+  "label": "old-window-r3",
+  "profile": "2gib",
+  "exit_code": 0,
+  "analysis_error": null,
+  "mode": "window",
+  "order": "AB",
+  "base": "4a0886ffae63a00fb4ca536e110338c732eb90d6",
+  "sha256": {
+    "frames": "90808598761ee97006632cf80e4328985b4e231e2569e0943e88ae67de82139b",
+    "exe": "de2e5689fc57dcbc1ec9ccd6ecf5738eb455371a4f76bf6774b2d8fac4c80901",
+    "gpu": "20d0307e0a3e05df9ff1bf1b03946c46e67c5e449dd09ca7d0e7c0272baa175c",
+    "present": "2e54905b4e07459e1f9beb94ec0017f5dc03ed7504915e52a939ab85e519a7eb"
+  },
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=60253.745 journal_ms=25.983 peak_process_ram_bytes=Some(856588288) max_resident_models=31 max_gpu_meshes=31",
+  "observed_peak_working_set_bytes": 0,
+  "test_printed_peak_working_set_bytes": 856588288,
+  "monitor_samples": 0,
+  "analysis": {
+    "step_to_submit": {
+      "p99_ms": 4.3585
+    },
+    "frames_above_4ms": 39,
+    "slow_phases": {
+      "outside": 1,
+      "first_use": 1,
+      "resident": 37
+    },
+    "gpu_pass_sum_p99_ms": 2.77056,
+    "allocation_calls": 634912,
+    "allocation_bytes": 270150078,
+    "present_frames": 3600,
+    "present_gap_p99_ms": 23.6956,
+    "present_p99_ms": 0.2068
+  }
+}

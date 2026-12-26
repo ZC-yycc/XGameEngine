@@ -125,6 +125,12 @@ jobs:
       - name: Static instance visibility
         run: '../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::'
 
+      - name: Texture eviction and recorded streaming frames
+        run: |
+          ../tools/test-ci.ps1 -p xgc-render --lib assets::release::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/verify.py --summaries acceptance/s5/rounds-release
+
       - name: Layered translation sampling
         run: '../tools/test-ci.ps1 -p xgc-render --lib glb::animation::translation_tests::'
 

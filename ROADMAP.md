@@ -25,6 +25,8 @@
 - [x] [S3 骨骼人群完整固定步、逐角色姿态、GPU pass、进程内存、原生与发布包首帧](xgc/acceptance/s3/README.md)。
 - [x] [M4 玩法回归与本机夹具验收](xgc/CUTOVER.md#m4-本机玩法验收)。
 - [x] [S2 物理场、S4 脚本城中档离屏 GPU 和内存验收，五轮采集与离线复核](xgc/acceptance/README.md#物理场与脚本城中档复测)。
+- [x] [S5 流式遍历预热后实窗与离屏提交、内存和回放复验](xgc/acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)。
+- [ ] [S5 未预热的首遍遍历提交耗时](xgc/acceptance/s5/README.md#未预热的首遍仍开放)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 

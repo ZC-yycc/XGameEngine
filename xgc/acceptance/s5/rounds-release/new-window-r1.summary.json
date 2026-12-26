@@ -1,0 +1,39 @@
+{
+  "label": "new-window-r1",
+  "profile": "2gib",
+  "exit_code": 0,
+  "analysis_error": null,
+  "mode": "window",
+  "order": "AB",
+  "base": "4a0886ffae63a00fb4ca536e110338c732eb90d6",
+  "sha256": {
+    "frames": "e6111856bf529a5ad56908c6aecf3f4df93fb91a2a22420a53a6f54d7571100a",
+    "exe": "6893c37c0ba4d6cae4317f7641ddf7568334cbaa8598565c023de9c2388bc75e",
+    "gpu": "9c14a1d96dc8442e3ce831b62954610d1bf8cef7c2c6ebd260956667d28b8855",
+    "source_lf": {
+      "crates/xgc-render/src/assets.rs": "31e0b7b1b8da5c42782904d5e5abaef1a0a698a16529a3aa26f78ca375dfb79e",
+      "crates/xgc-render/src/assets/release.rs": "f2d98a14e1d8050f9816eeb08f5cef5ab51b5ae0a3c83d66a1236fde398d0d4b"
+    },
+    "present": "4ce50e94d7e99fcb6145c3c006f4a5cd1f60e439f53e1035111ee7022768c5c9"
+  },
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=60130.021 journal_ms=25.588 peak_process_ram_bytes=Some(889663488) max_resident_models=31 max_gpu_meshes=31",
+  "observed_peak_working_set_bytes": 0,
+  "test_printed_peak_working_set_bytes": 889663488,
+  "monitor_samples": 0,
+  "analysis": {
+    "step_to_submit": {
+      "p99_ms": 1.7358
+    },
+    "frames_above_4ms": 2,
+    "slow_phases": {
+      "outside": 1,
+      "first_use": 1
+    },
+    "gpu_pass_sum_p99_ms": 2.765312,
+    "allocation_calls": 634923,
+    "allocation_bytes": 270154753,
+    "present_frames": 3600,
+    "present_gap_p99_ms": 21.5942,
+    "present_p99_ms": 0.2129
+  }
+}

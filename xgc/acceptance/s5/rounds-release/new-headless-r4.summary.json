@@ -1,0 +1,36 @@
+{
+  "label": "new-headless-r4",
+  "profile": "2gib",
+  "exit_code": 0,
+  "analysis_error": null,
+  "mode": "headless",
+  "order": "BA",
+  "base": "4a0886ffae63a00fb4ca536e110338c732eb90d6",
+  "sha256": {
+    "frames": "68ebd077852755734b8147e99fc59ed3961a29433190079c85e0d6fa81013220",
+    "exe": "6893c37c0ba4d6cae4317f7641ddf7568334cbaa8598565c023de9c2388bc75e",
+    "gpu": "ad7623673c8dd8079a8346670e24c1c511fae4599770ec4461c974b20870fc42",
+    "source_lf": {
+      "crates/xgc-render/src/assets.rs": "31e0b7b1b8da5c42782904d5e5abaef1a0a698a16529a3aa26f78ca375dfb79e",
+      "crates/xgc-render/src/assets/release.rs": "f2d98a14e1d8050f9816eeb08f5cef5ab51b5ae0a3c83d66a1236fde398d0d4b"
+    }
+  },
+  "final_line": "S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 final_hash=10a0d1abf5619588 final_rgba8_hash=b4f069535f7d1645 traversal_wall_ms=4843.927 journal_ms=16.810 peak_process_ram_bytes=Some(812904448) max_resident_models=31 max_gpu_meshes=31",
+  "observed_peak_working_set_bytes": 0,
+  "test_printed_peak_working_set_bytes": 812904448,
+  "monitor_samples": 0,
+  "analysis": {
+    "step_to_submit": {
+      "p99_ms": 1.5361
+    },
+    "frames_above_4ms": 5,
+    "slow_phases": {
+      "outside": 2,
+      "first_use": 1,
+      "revisit": 2
+    },
+    "gpu_pass_sum_p99_ms": 0.087968,
+    "allocation_calls": 611585,
+    "allocation_bytes": 299001987
+  }
+}
