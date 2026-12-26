@@ -289,14 +289,14 @@ cargo test --locked --offline -j 3 --release -p xgc-render --test static_city st
 
 [进程专用显存采样](evidence/s1-wddm-20261226.json)按测试 PID 汇总同一时刻 WDDM 的 `GPU Process Memory\Dedicated Usage`。每档独立运行三次，50k 最高 253,009,920 B，200k 三次均为 353,677,312 B。最长轮询间隔 31 ms，极短暂的峰值可能落在采样之间。该收据只记录进程专用内存采样峰值，未把整卡占用、进程工作集或共享内存计入。轮询时的帧耗时不参加上表统计。
 
-Windows 上使用 PowerShell 7 运行[独立采样脚本](measure-memory.ps1)，通过 Cargo 的构建结果定位可执行文件。缺少进程计数器或有效采样时脚本会报错。
+Windows 上使用 PowerShell 7 运行[独立采样脚本](../measure-memory.ps1)，通过 Cargo 的构建结果定位可执行文件。缺少进程计数器或有效采样时脚本会报错。
 
 ```powershell
 $build = cargo test --locked --offline --release -p xgc-render --test static_city --no-run --message-format=json
 $exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'static_city' -and $_.executable }).executable
 1..3 | ForEach-Object {
-    ./acceptance/s1/measure-memory.ps1 -Executable $exe -Instances 200000
-    ./acceptance/s1/measure-memory.ps1 -Executable $exe -Instances 50000
+    ./acceptance/measure-memory.ps1 -Executable $exe -Instances 200000
+    ./acceptance/measure-memory.ps1 -Executable $exe -Instances 50000
 }
 ```
 

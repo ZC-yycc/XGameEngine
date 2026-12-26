@@ -32,7 +32,7 @@
 - [x] [三档窗口真实鼠标平移、旋转和缩放](xgc/acceptance/m3-mouse/README.md)，含保存、撤销与重做。
 - [x] [S2 Physics Yard 中档](xgc/acceptance/s2/README.md)按五轮中位数口径通过，完整固定步 p99 中位数 6.635 ms、Rapier p99 中位数 0.267 ms，采样 0 次 / 0 B。
 - [x] S5 正式五对 AB/BA 的 CPU 卡顿、工作集、GPU pass 与真实窗口 present 预算达标。
-- [ ] S3 Crowd 宿主固定步与渲染入口子项已达，完整固定步、姿态隔离、GPU、显存与冷项目加载仍开放，见 [S3 收据](xgc/acceptance/s3/README.md)。
+- [ ] S3 Crowd 完整固定步、GPU pass 和进程内存已达，逐角色姿态隔离与冷项目加载仍开放，见 [S3 收据](xgc/acceptance/s3/README.md)。
 - [x] S6 Editor City 的 UI、离屏 GPU、内存与加载预算通过，根窗口合成仍按独立门槛留有边界，见 [S6 收据](xgc/acceptance/s6/README.md)。
 - [x] LanternHarbor 同取景严格视觉对等、阴影实例缓冲增长回归、三个迁移示例原生及整包四入口回放。
 - [x] 仿真自有层稳态分配归因、showcase 轨迹参考与同机严格截图门禁复验。

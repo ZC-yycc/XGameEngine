@@ -1,0 +1,131 @@
+#requires -Version 7.0
+# 单独起进程按 PID 观测 WDDM，不把轮询开销混进 CPU / GPU 计时收据。
+[CmdletBinding(DefaultParameterSetName = 'City')]
+param(
+    [Parameter(Mandatory)][string]$Executable,
+    [Parameter(ParameterSetName = 'City')][ValidateSet(50000, 200000)][int]$Instances = 200000,
+    [Parameter(Mandatory, ParameterSetName = 'Crowd')][switch]$Crowd
+)
+$ErrorActionPreference = 'Stop'
+$category = [Diagnostics.PerformanceCounterCategory]::new('GPU Process Memory')
+if (-not $category.ReadCategory().Contains('Dedicated Usage')) {
+    throw '本机未提供 WDDM 进程专用内存计数器'
+}
+$test = if ($Crowd) { 'crowd_500x200' } else { 'static_city' }
+$start = [Diagnostics.ProcessStartInfo]::new(
+    (Resolve-Path -LiteralPath $Executable).Path,
+    "$test --exact --ignored --nocapture --test-threads=1"
+)
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
+if ($Crowd) {
+    $start.Environment['XGC_S3_GPU_TIMESTAMPS'] = '1'
+} else {
+    $start.Environment['XGC_S1_INSTANCES'] = "$Instances"
+    $start.Environment['XGC_S1_WARMUP'] = '100'
+    $start.Environment['XGC_S1_SAMPLES'] = '20'
+    $start.Environment['XGC_S1_GPU_TIMESTAMPS'] = '1'
+    [void]$start.Environment.Remove('XGC_S1_RGBA8_OUT')
+}
+
+$changes = [Collections.Generic.List[object]]::new()
+$polls = 0
+$active = 0
+$peak = 0L
+$workingSet = 0L
+$previous = -1L
+$maxGap = 0
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$process = [Diagnostics.Process]::Start($start)
+try {
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    $prefix = "pid_$($process.Id)_luid_"
+    $last = 0
+    do {
+        if ($Crowd) {
+            # 基准内的工作集读数在画面对照前，外层继续观测到进程结束。
+            $process.Refresh()
+            try {
+                $workingSet = [Math]::Max($workingSet, $process.PeakWorkingSet64)
+            } catch {
+                if (-not $process.HasExited) { throw }
+            }
+        }
+        $readings = $category.ReadCategory()
+        $now = $clock.ElapsedMilliseconds
+        $maxGap = [Math]::Max([long]$maxGap, ($now - $last))
+        $last = $now
+        $polls++
+        # 同一时刻按适配器求和，不能把各适配器不同时间的峰值相加。
+        $bytes = 0L
+        foreach ($counter in $readings['Dedicated Usage'].Values) {
+            if ($counter.InstanceName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $bytes += $counter.RawValue
+            }
+        }
+        if ($bytes -gt 0) { $active++ }
+        if ($bytes -gt $peak) { $peak = $bytes }
+        if ($bytes -ne $previous) {
+            $changes.Add([ordered]@{elapsed_ms = $now; dedicated_bytes = $bytes})
+            $previous = $bytes
+        }
+    } until ($process.WaitForExit(10))
+    $output = $stdout.GetAwaiter().GetResult()
+    $errors = $stderr.GetAwaiter().GetResult()
+    if ($process.ExitCode -ne 0) { throw "$output $errors" }
+    if ($output -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored;') {
+        throw "未实际执行预期的单项基准 $test"
+    }
+    if ($Crowd) {
+        if ($output -notmatch 'S3 characters=500 joints_per_character=200 animation_instances=2000 .*resolution=1920x1080 msaa=1 ' -or
+            $output -notmatch 'S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 ' -or
+            $output -notmatch 'initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134\b' -or
+            $output -notmatch 'S3 gpu_timestamp_period_ns=\S+ passes_per_frame=3\b' -or
+            $output -notmatch 'S3 gpu_pass_sum samples=120 ' -or
+            $output -notmatch 'S3 warm_rgba8_hash=[0-9a-f]{16}\b' -or
+            $output -notmatch 'peak_process_working_set_bytes=Some\(([1-9][0-9]*)\)') {
+            throw '人群场景、哈希、工作集或绘制通道与验收口径不一致'
+        }
+        $workingSet = [Math]::Max($workingSet, [long]$Matches[1])
+        $budget = 2000000000L
+        $evidence = [ordered]@{
+            peak_working_set_bytes = $workingSet
+            benchmark_log = $output -split "\r?\n"
+        }
+    } else {
+        if ($output -notmatch '(?m)^S1_RESULT (.+)$') { throw '未得到静态城实测结果' }
+        $result = $Matches[1] | ConvertFrom-Json
+        if ($result.workload.instances -ne $Instances -or $result.gpu.passes_per_frame -ne 7 -or
+            $result.draw_calls.directional_shadow -ne 4 -or $result.draw_calls.main_geometry -ne 1) {
+            throw '静态城场景或绘制通道与验收口径不一致'
+        }
+        $budget = 3000000000L
+        $evidence = [ordered]@{
+            instances = $Instances
+            adapter = $result.adapter
+            evidence = $result.evidence
+            warmup = $result.warmup
+            samples = $result.samples
+        }
+    }
+    if ($active -lt 10) { throw '缺少有效的进程专用内存采样' }
+    $receipt = [ordered]@{
+        counter = 'GPU Process Memory\Dedicated Usage'
+        pid = $process.Id
+        polls = $polls
+        nonzero_polls = $active
+        max_poll_gap_ms = $maxGap
+        duration_ms = $clock.ElapsedMilliseconds
+        peak_sampled_bytes = $peak
+        budget_bytes = $budget
+        changes = $changes
+    }
+    ($receipt + $evidence) | ConvertTo-Json -Depth 6
+    # S1 只约束显存。S3 只有总预算，保守地把两个峰值相加。
+    if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }
+} finally {
+    $process.Dispose()
+}

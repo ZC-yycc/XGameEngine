@@ -1,0 +1,408 @@
+{
+  "counter": "GPU Process Memory\\Dedicated Usage",
+  "pid": 4236,
+  "polls": 252,
+  "nonzero_polls": 243,
+  "max_poll_gap_ms": 36,
+  "duration_ms": 4204,
+  "peak_sampled_bytes": 118931456,
+  "budget_bytes": 2000000000,
+  "changes": [
+    {
+      "elapsed_ms": 14,
+      "dedicated_bytes": 0
+    },
+    {
+      "elapsed_ms": 162,
+      "dedicated_bytes": 24576
+    },
+    {
+      "elapsed_ms": 242,
+      "dedicated_bytes": 2072576
+    },
+    {
+      "elapsed_ms": 258,
+      "dedicated_bytes": 2404352
+    },
+    {
+      "elapsed_ms": 369,
+      "dedicated_bytes": 8728576
+    },
+    {
+      "elapsed_ms": 385,
+      "dedicated_bytes": 9990144
+    },
+    {
+      "elapsed_ms": 401,
+      "dedicated_bytes": 10854400
+    },
+    {
+      "elapsed_ms": 417,
+      "dedicated_bytes": 18432000
+    },
+    {
+      "elapsed_ms": 432,
+      "dedicated_bytes": 19296256
+    },
+    {
+      "elapsed_ms": 449,
+      "dedicated_bytes": 10862592
+    },
+    {
+      "elapsed_ms": 464,
+      "dedicated_bytes": 2404352
+    },
+    {
+      "elapsed_ms": 480,
+      "dedicated_bytes": 4435968
+    },
+    {
+      "elapsed_ms": 495,
+      "dedicated_bytes": 7290880
+    },
+    {
+      "elapsed_ms": 511,
+      "dedicated_bytes": 49348608
+    },
+    {
+      "elapsed_ms": 526,
+      "dedicated_bytes": 116727808
+    },
+    {
+      "elapsed_ms": 542,
+      "dedicated_bytes": 118910976
+    },
+    {
+      "elapsed_ms": 574,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 606,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 621,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 653,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 669,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 685,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 701,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 734,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 749,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 765,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 781,
+      "dedicated_bytes": 118906880
+    },
+    {
+      "elapsed_ms": 797,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 828,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 844,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 906,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 922,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 938,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 954,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 986,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1002,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1034,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1049,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1065,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1097,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1113,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1128,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1144,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1160,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1191,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1207,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1222,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1238,
+      "dedicated_bytes": 118906880
+    },
+    {
+      "elapsed_ms": 1254,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1269,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1285,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1317,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1333,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1348,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1364,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1396,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1412,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1443,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1459,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1522,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1537,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1568,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1592,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1615,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1630,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1646,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1678,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1709,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1725,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1756,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1772,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1804,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1820,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1851,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1882,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1898,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 1929,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 1945,
+      "dedicated_bytes": 118915072
+    },
+    {
+      "elapsed_ms": 2008,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 2181,
+      "dedicated_bytes": 118931456
+    },
+    {
+      "elapsed_ms": 2212,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 2275,
+      "dedicated_bytes": 118931456
+    },
+    {
+      "elapsed_ms": 2291,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 2307,
+      "dedicated_bytes": 118931456
+    },
+    {
+      "elapsed_ms": 2322,
+      "dedicated_bytes": 118898688
+    },
+    {
+      "elapsed_ms": 2353,
+      "dedicated_bytes": 6787072
+    },
+    {
+      "elapsed_ms": 2369,
+      "dedicated_bytes": 2207744
+    },
+    {
+      "elapsed_ms": 4106,
+      "dedicated_bytes": 2011136
+    },
+    {
+      "elapsed_ms": 4124,
+      "dedicated_bytes": 32768
+    },
+    {
+      "elapsed_ms": 4186,
+      "dedicated_bytes": 0
+    }
+  ],
+  "peak_working_set_bytes": 300429312,
+  "benchmark_log": [
+    "",
+    "running 1 test",
+    "test crowd_500x200 ... S3 characters=500 joints_per_character=200 animation_instances=2000 vertices_per_character=800 triangles_per_character=1580 asset_bytes=271428 resolution=1920x1080 msaa=1 fixed_dt_s=0.016666668 warmup=24 samples=120 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan } features=Features(TIMESTAMP_QUERY)",
+    "S3 fixture_ms=40.398 device_and_target_ms=444.310 restore_world_ms=2.694 host_setup_ms=0.378 renderer_setup_ms=0.007 first_cpu_render_with_import_ms=33.722 first_render_with_import_through_fence_ms=36.991 in_memory_world_to_first_frame_with_import_and_fence_ms=40.070 load_budget_ms=300.000",
+    "S3 cpu_host_step samples=120 p50_ms=0.066 p95_ms=0.075 p99_ms=0.084 min_ms=0.042 max_ms=0.091",
+    "S3 cpu_renderer_entry_through_submit samples=120 p50_ms=5.452 p95_ms=5.856 p99_ms=6.209 min_ms=5.082 max_ms=6.425",
+    "S3 cpu_step_and_renderer_through_submit samples=120 p50_ms=5.522 p95_ms=5.920 p99_ms=6.279 min_ms=5.145 max_ms=6.492",
+    "S3 host_post_submit_to_readback_fence samples=120 p50_ms=3.897 p95_ms=4.906 p99_ms=5.206 min_ms=3.591 max_ms=5.254",
+    "S3 wall_step_through_readback_fence samples=120 p50_ms=9.470 p95_ms=10.634 p99_ms=10.914 min_ms=9.022 max_ms=11.254",
+    "S3 gpu_timestamp_period_ns=1 passes_per_frame=3",
+    "S3 gpu_skin_pass samples=120 p50_ms=0.798 p95_ms=1.205 p99_ms=1.260 min_ms=0.676 max_ms=1.272",
+    "S3 gpu_tone_map_pass samples=120 p50_ms=0.047 p95_ms=0.053 p99_ms=0.054 min_ms=0.043 max_ms=0.055",
+    "S3 gpu_pass_sum samples=120 p50_ms=0.858 p95_ms=1.266 p99_ms=1.322 min_ms=0.728 max_ms=1.332",
+    "S3 gpu_frame_span samples=120 p50_ms=5.278 p95_ms=6.269 p99_ms=6.543 min_ms=4.999 max_ms=6.552",
+    "S3 rust_test_thread_alloc frames=8 host=[Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }, Allocations { calls: 0, bytes: 0 }] renderer=[Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }, Allocations { calls: 4418, bytes: 1335357 }] peak_process_working_set_bytes=Some(265146368)",
+    "S3 warm_rgba8_hash=e3d4bea8181935aa",
+    "S3 image_check=stride checked_characters=500 changed_rgb_pixels=31834 rgba8_hash=0c79d88fdecf0f6c",
+    "S3 image_check=lift checked_characters=500 changed_rgb_pixels=25709 rgba8_hash=274c91847424635f",
+    "S3 image_check=lean checked_characters=500 changed_rgb_pixels=77212 rgba8_hash=2d7e86cdb5992e9a",
+    "S3 image_check=balance checked_characters=500 changed_rgb_pixels=101697 rgba8_hash=e3e517a14a784e8d",
+    "S3 image_check=after_steady_state checked_characters=500 changed_rgb_pixels=50501 rgba8_hash=27e5e293dc1500ae",
+    "S3 gltf_cache_fill_warm_filesystem_ms=1.816",
+    "S3 cpu_animation_clocks_isolated samples=120 p50_ms=0.022 p95_ms=0.031 p99_ms=0.034 min_ms=0.011 max_ms=0.036",
+    "S3 cpu_draw_list_extract_isolated samples=120 p50_ms=0.200 p95_ms=0.220 p99_ms=0.253 min_ms=0.188 max_ms=0.273",
+    "S3 cpu_joint_pose_sampling_isolated samples=120 p50_ms=11.744 p95_ms=11.968 p99_ms=12.196 min_ms=11.458 max_ms=12.276",
+    "S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 palette_bytes_per_frame_from_source=8192000 initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134",
+    "S3 budgets cpu_ms=6.7 animation_ms=2.0 gpu_ms=10.0 memory_gb=2.0 load_ms=300.0",
+    "S3 missing=独立 palette 转码/上传计时、GPU 显存峰值、冷文件系统及完整项目加载；主机读回围栏时间含复制及同步；素材为共享合成角色，单采样 1080p 环境光，无阴影、状态机转移与根运动",
+    "ok",
+    "",
+    "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.09s",
+    "",
+    ""
+  ]
+}

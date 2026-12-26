@@ -2,7 +2,41 @@
 
 S3 夹具保持 500 个同屏角色、每角色 200 个有效骨骼、2,000 个动画实例、1920×1080、MSAA 1×、Release 和单测试线程。每轮预热 24 步、采样 120 步，使用生产 `ScriptedRunner` 与 `Renderer`。角色仍逐条绘制，画面逐角色控制试验保持不变。
 
-## 复跑
+## 逐角色采样基线与进程内存
+
+2026-12-26 在 `99b3417` 上使用 RTX 2060、610.88、Vulkan。五个独立进程启用 GPU 时间戳，未并行轮询显存。下表为 p99，单位 ms，逐轮日志见 [base-1 至 base-5](evidence/20261226/)。
+
+| 指标 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 第 4 轮 | 第 5 轮 | 中位 | 预算 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 固定步至提交 | 5.782 | 5.889 | 5.853 | 5.832 | 5.986 | 5.853 | 6.7 |
+| 三个 GPU pass 之和 | 1.383 | 1.469 | 1.457 | 1.319 | 1.401 | 1.401 | 10 |
+| 逐角色独立姿态采样 | 12.394 | 11.979 | 11.851 | 12.129 | 15.586 | 12.129 | 2 |
+
+另启三个进程运行[共用采样脚本](../measure-memory.ps1)。按 PID 汇总同一时刻所有适配器的 WDDM 专用显存。工作集取基准内读数和外层进程峰值读数的较大值。S3 只有总内存预算，按两个峰值之和与 2,000,000,000 B 比较。轮询可能遗漏采样间的短峰。下列收据保留子进程日志与显存变化序列，子进程自身未测显存，计时结论只取上表。
+
+| 原始记录 | 非零采样 | 最长间隔 ms | 工作集 B | 专用显存 B | 合计 B |
+|---|---:|---:|---:|---:|---:|
+| [1](evidence/20261226/memory-1.json) | 243 | 36 | 300429312 | 118931456 | 419360768 |
+| [2](evidence/20261226/memory-2.json) | 243 | 32 | 300351488 | 118931456 | 419282944 |
+| [3](evidence/20261226/memory-3.json) | 237 | 32 | 300666880 | 118931456 | 419598336 |
+
+八轮均核对了每帧 100,000 个关节、500 次主蒙皮绘制、暖态图 `e3d4bea8181935aa`、五张逐角色对照图及三段世界哈希。内存子项通过。内存世界的首帧时间不能用于完整项目冷加载验收。
+
+在 `xgc/` 用 PowerShell 7 复跑。独立进程串行运行，机器没有进程专用计数器时显存验收报错。
+
+```powershell
+$env:CARGO_INCREMENTAL = '0'
+$env:XGC_S3_GPU_TIMESTAMPS = '1'
+$build = cargo test --locked --offline --release -p xgc-host --test crowd --no-run --message-format=json
+$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'crowd' -and $_.executable }).executable
+1..5 | ForEach-Object {
+    & $exe crowd_500x200 --exact --ignored --nocapture --test-threads=1
+    if ($LASTEXITCODE) { throw 'S3 基准失败' }
+}
+1..3 | ForEach-Object { ./acceptance/measure-memory.ps1 -Executable $exe -Crowd }
+```
+
+## 2026-12-21 复跑
 
 ```powershell
 Set-Location xgc
@@ -29,7 +63,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 | 姿态采样隔离旧口径 | 19.824 / 20.259 / 20.384 | ≤ 2.0 ms |
 | 首帧到读回围栏 | 33.148 / — / — | ≤ 300 ms |
 
-当前生产渲染入口已经低于 6.7 ms，宿主固定步也低于该门槛。完整固定步到提交仍超过 6.7 ms，现有隔离姿态采样诊断仍使用逐角色独立采样口径，未达到 2 ms。GPU pass 时间戳、进程独占显存和冷项目加载还没有正式收据，因此 S3 整体仍保持开放。
+该轮生产渲染入口已经低于 6.7 ms，宿主固定步也低于该门槛。完整固定步到提交仍超过 6.7 ms，现有隔离姿态采样诊断仍使用逐角色独立采样口径，未达到 2 ms。GPU pass 时间戳、进程独占显存和冷项目加载还没有正式收据，因此 S3 整体仍保持开放。
 
 ## 本轮代码收口
 
