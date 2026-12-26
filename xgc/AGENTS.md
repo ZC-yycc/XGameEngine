@@ -65,7 +65,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-world/src/animation_events.rs` | 瞬态动画事件 `FiredAnimEvent { entity, name }`：`Animator.events` 由 `AnimatorSystem` 跨帧穿越判定后写入，脚本宿主下一步消费；**不进 `WorldData` / 快照 / `state_hash`**。`AnimEvent { time, name }` 与反射结构相互投影，编辑时检查时间和名称 |
 | `crates/xgc-world/src/command.rs` | `Command` / `Plan` / `Applied`：apply / revert / Replace；`command/plan.rs` 对有顺序依赖的命令在实体快照上推演，`field_edit.rs` 共用动态路径读写 |
 | `crates/xgc-world/src/command/replace.rs` | 回滚与实体整份替换内部实现 |
-| `crates/xgc-world/src/data.rs` | `EntityData` / `ComponentData` / 组件工厂。整世界恢复先构造完整列并校验挂载，再卸载旧世界并按原顺序分配句柄 |
+| `crates/xgc-world/src/data.rs` | `EntityData` / `ComponentData` / 组件工厂。[按列导出](bench/README.md#万实体二进制快照)共用完整持久字段声明。整世界恢复先构造完整列并校验挂载，再卸载旧世界并按原顺序分配句柄 |
 | `crates/xgc-world/src/journal.rs` | `Journal` / `TxRecord`：事务日志与重放 |
 | `crates/xgc-world/src/snapshot.rs` | `EntitySnapshot` / `WorldSnapshot` / 恢复 |
 | `crates/xgc-world/src/validate.rs` | `World::validate_data`：组件 / 字段 / 类型 / 重复项体检 |
@@ -336,7 +336,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。三个 M0 微基准和 M5 的 `hash_100k`、`command_10k` 已接入[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 已通过，继续处理离屏首次加载与实窗长卡顿，补齐其余微基准、中档自动验收与发布档。
+1. **M5 完整矩阵**。三个 M0 微基准和 M5 的 `hash_100k`、`command_10k`、`snapshot_10k` 已接入[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 已通过，继续处理离屏首次加载与实窗长卡顿，补齐其余微基准、中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 

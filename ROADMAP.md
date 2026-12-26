@@ -15,7 +15,7 @@
 
 ## 整体路线图
 
-### 2026-12-26 XGC 割接
+### 2026-12-27 XGC 割接
 
 - [x] [S1 静态城 50k 与 200k 的 CPU、离屏 GPU 和进程专用显存采样预算](xgc/acceptance/s1/README.md)。
 - [x] [S1 两档 60 Hz 真实窗口呈现](xgc/acceptance/s1/README.md#2026-12-26-真实窗口呈现)。
@@ -31,6 +31,7 @@
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [x] [M5 十万实体无写入状态哈希、并行借列完整性与配对回归检查](xgc/bench/README.md#无写入时的状态哈希)。
 - [x] [M5 一万条字段命令规划、应用与配对回归检查](xgc/bench/README.md#一万条字段命令)。
+- [x] [M5 万实体二进制快照、逐字节与恢复校验](xgc/bench/README.md#万实体二进制快照)。
 - [ ] [XGC 剩余割接门槛](xgc/CUTOVER.md#仍开放的割接条件)。
 
 ### 2026-12-21 XGC 割接复验
