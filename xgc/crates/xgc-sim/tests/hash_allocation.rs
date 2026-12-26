@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use support::{reset_counter, snapshot};
 use xgc_world::{
-    AnimLayer, AnimationLayers, AnimationState, LayerMode, LodGroup, LodLevel, StateDef,
+    AnimLayer, AnimationLayers, AnimationState, Component, LayerMode, LodGroup, LodLevel, StateDef,
     StateMachine, TransitionCondition, TransitionDef, World,
 };
 
@@ -125,33 +125,64 @@ fn lods() -> World {
     world
 }
 
-fn measure(label: &str, world: &World, expected: u64) {
+fn measure<T: Component>(
+    label: &str,
+    mut world: World,
+    expected: u64,
+    field: fn(&mut T) -> &mut f32,
+) {
     const HASHES: u64 = 60;
+    let mut last = None;
+    world.for_each::<T>(|key, _| last = Some(key));
+    let key = last.expect("夹具必须包含待测列");
     assert_eq!(world.state_hash(), expected, "{label} 的旧哈希应保持不变");
+    // 每次交换末行的一个字段，偶数次后精确还原。连续只读会命中缓存，漏掉整表重算的分配。
+    let mut alternate = 0.25;
     reset_counter();
     let start = Instant::now();
-    let mut hashes = 0u64;
-    for _ in 0..HASHES {
-        hashes = hashes.wrapping_add(black_box(world).state_hash());
+    let mut previous = expected;
+    for i in 0..HASHES {
+        std::mem::swap(field(world.get_mut::<T>(key).unwrap()), &mut alternate);
+        let hash = black_box(&world).state_hash();
+        assert_ne!(hash, previous, "只读到了缓存，未覆盖修改后的重算");
+        assert_eq!(black_box(&world).state_hash(), hash);
+        if i % 2 == 1 {
+            assert_eq!(hash, expected);
+        }
+        previous = hash;
     }
     let elapsed = start.elapsed();
     let (allocations, bytes) = snapshot().expect("量测线程的计数器");
-    eprintln!("{label}: hash={expected:016x}, {} entities × {HASHES} hashes, {allocations} allocations, {bytes} bytes, {elapsed:?}", world.len());
-    assert_eq!(hashes, expected.wrapping_mul(HASHES));
+    eprintln!("{label}: hash={expected:016x}, {} entities × {HASHES} 次重算和复用, {allocations} allocations, {bytes} bytes, {elapsed:?}", world.len());
     assert_eq!((allocations, bytes), (0, 0), "{label} 的稳态哈希分配");
 }
 
 #[test]
 fn hash_animation_layers() {
-    measure("animation.layers", &animation_layers(), 0x7ad25120368a8169);
+    measure(
+        "animation.layers",
+        animation_layers(),
+        0x7ad25120368a8169,
+        |v: &mut AnimationLayers| &mut v.layers[0].weight,
+    );
 }
 
 #[test]
 fn hash_animation_states() {
-    measure("animation.state", &animation_states(), 0x95a1837ce6c4a925);
+    measure(
+        "animation.state",
+        animation_states(),
+        0x95a1837ce6c4a925,
+        |v: &mut AnimationState| &mut v.time,
+    );
 }
 
 #[test]
 fn hash_lod_levels() {
-    measure("render.lod", &lods(), 0xe5b155b5f041e325);
+    measure(
+        "render.lod",
+        lods(),
+        0xe5b155b5f041e325,
+        |v: &mut LodGroup| &mut v.levels[0].max_distance,
+    );
 }
