@@ -69,7 +69,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-world/src/journal.rs` | `Journal` / `TxRecord`：事务日志与重放 |
 | `crates/xgc-world/src/snapshot.rs` | `EntitySnapshot` / `WorldSnapshot` / 恢复 |
 | `crates/xgc-world/src/validate.rs` | `World::validate_data`：组件 / 字段 / 类型 / 重复项体检 |
-| `crates/xgc-world/src/hash.rs` | `World::state_hash`：实体按 ID、组件按 ID、字段按声明序混入；字段名取 `Column::state_field_names()`（`Component::state_fields()`，缺省 = `fields()`），作者数据字段（如 `Animator.events`）在这里排除 ⇒ 加作者字段不改老场景哈希；`Component::hash_field_into` 混入反射值，派生组件的字符串与 `PhysicsBody` 的类型和形状可直接借用。实体 ID 唯一，复用 `thread_local` 行号缓冲并用原地排序，组件 / 字段布局缓存在 `Archetype::hash_layout` |
+| `crates/xgc-world/src/hash.rs` | `World::state_hash`：实体按 ID、组件按 ID、字段按声明序混入；字段名取 `Column::state_field_names()`（`Component::state_fields()`，缺省 = `fields()`），作者数据字段（如 `Animator.events`）在这里排除 ⇒ 加作者字段不改老场景哈希；`Component::hash_field_into` 混入反射值，派生组件的字符串与 `PhysicsBody` 的类型和形状可直接借用。实体 ID 唯一，复用 `thread_local` 行号缓冲并用原地排序，组件 / 字段布局缓存在 `Archetype::hash_layout`。无写入时复用结果的条件和失效规则见[状态哈希](bench/README.md#无写入时的状态哈希) |
 | `crates/xgc-world/tests/hash.rs` | 作者字段与状态哈希的分离回归：`Animator.events` 变化不改 `state_hash`，但 `WorldData` 仍落盘、恢复后事件仍在 |
 | `crates/xgc-cli/tests/image_diff.rs` | `image-diff … report` 集成回归：真实 PPM 的分桶与通道均值 / 不写 report 时保持旧输出 / 未知第四参数退出码 2 |
 | `crates/xgc-cli/tests/trace.rs` | 逐帧 trace 集成回归：与进程内重放逐步对表 / 两次运行逐字节相同 / 不同世界第 0 帧即不同 / 参数错误退出码 2 / 汇总行与 `run-world` 末行逐字一致 / 带资产根时第 1 帧起与无脚本路径分叉且汇总行与 `run-scripts` 末行逐字一致 / 坏脚本与 `update` 期抛错都退出码 2 且点名出错帧 |
@@ -336,7 +336,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。三个 M0 微基准已接入[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 已通过，继续处理离屏首次加载与实窗长卡顿，补齐其余微基准、中档自动验收与发布档。
+1. **M5 完整矩阵**。三个 M0 微基准和 M5 的 `hash_100k` 已接入[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 已通过，继续处理离屏首次加载与实窗长卡顿，补齐其余微基准、中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 

@@ -109,6 +109,12 @@ def compare(name, sample):
     }
 
 
+def change_text(ratio):
+    # 毫秒级重算与纳秒级命中相比，保留两位百分数会误报耗时已归零。
+    percentage = f"{(ratio - 1) * 100:+.2f}%"
+    return f"×{ratio:.5g}" if percentage == "-100.00%" else percentage
+
+
 def run(base, out):
     roots = {"base": base.resolve(), "head": HERE}
     commits = {side: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root,
@@ -124,7 +130,7 @@ def run(base, out):
     rows = {}
     for name in WORKLOADS:
         row = rows[name] = compare(name, sample)
-        change = " / ".join(f"{(ratio - 1) * 100:+.2f}%" for ratio in row["block_ratios"])
+        change = " / ".join(change_text(ratio) for ratio in row["block_ratios"])
         summary = []
         for side in ("base", "head"):
             times = [p[side]["median_ns"] / 1e6 for p in row["pairs"]]

@@ -57,6 +57,11 @@ class Gate(unittest.TestCase):
                 gate.build(root)
             build.assert_not_called()
 
+    def test_cached_readout_never_rounds_to_a_free_operation(self):
+        import gate
+        self.assertEqual(gate.change_text(1.01), "+1.00%")
+        self.assertEqual(gate.change_text(0.00000042), "×4.2e-07")
+
     def test_hash_still_requires_one_ms_when_both_sides_are_slow(self):
         import gate
         for elapsed, failed in [(1_000_000, False), (1_000_001, True)]:
