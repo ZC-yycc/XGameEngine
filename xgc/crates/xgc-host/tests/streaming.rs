@@ -269,6 +269,18 @@ fn streaming() {
         assert_eq!(profile.steps, 3_600);
     }
     let (data, camera) = scene(profile);
+    // 同一时间原点覆盖设备、世界、预取及提交，不能把首帧等待藏进启动期。
+    let startup = Instant::now();
+    let mut first_visible = None;
+    let start = Instant::now();
+    let assets = asset_paths(Some(&assets_root), &[]);
+    let (mut runner, meshes) = ScriptedRunner::with_assets(restore(&data), assets.clone());
+    assert!(meshes.is_empty(), "没有根运动时启动不应预读模型");
+    let mut renderer = Renderer::for_game(meshes, runner.world(), Default::default());
+    renderer.set_sample_count(1);
+    assert_eq!(runner.fixed_dt(), 1.0_f32 / 60.0);
+    assert_eq!(renderer.gpu_mesh_count(), 0);
+    let setup = start.elapsed();
     let (mut capture, mut context) = timings::Capture::new(profile.steps);
     let mut journal = journal::Journal::open(&run, profile.steps as usize, capture.enabled());
     let adapter = context.adapter_info();
@@ -293,15 +305,6 @@ fn streaming() {
         ))
         .unwrap();
     let texture = target.as_texture().unwrap();
-    let start = Instant::now();
-    let assets = asset_paths(Some(&assets_root), &[]);
-    let (mut runner, meshes) = ScriptedRunner::with_assets(restore(&data), assets.clone());
-    assert!(meshes.is_empty(), "没有根运动时启动不应预读模型");
-    let mut renderer = Renderer::new(meshes);
-    renderer.set_sample_count(1);
-    assert_eq!(runner.fixed_dt(), 1.0_f32 / 60.0);
-    assert_eq!(renderer.gpu_mesh_count(), 0);
-    let setup = start.elapsed();
     let initial_hash = runner.world().state_hash();
     println!(
         "S5 profile={mode} steps={} simulated_seconds={:.3} zones={} viewport={WIDTH}x{HEIGHT} msaa=1 adapter={adapter:?} fixture_disk_bytes={disk_bytes} fixture_rgba8_bytes={rgba8_bytes} setup_ms={:.3}",
@@ -358,6 +361,7 @@ fn streaming() {
         let phase = match zone {
             None => Phase::Outside,
             Some(zone) if !seen[zone] => {
+                first_visible.get_or_insert((step, completed.duration_since(startup)));
                 seen[zone] = true;
                 cached += 1;
                 Phase::FirstUse
@@ -439,6 +443,12 @@ fn streaming() {
     let writer = journal.finish().unwrap();
     let drain_time = drain.elapsed();
     let traversal_wall = traversal.elapsed();
+    let (first_step, first_readback) = first_visible.unwrap();
+    println!(
+        "S5 startup_ns={} first_visible_step={first_step} first_readback_ns={} through_traversal_ns={}",
+        traversal.duration_since(startup).as_nanos(), first_readback.as_nanos(),
+        startup.elapsed().as_nanos()
+    );
     let journal_time = writer.iter().sum::<Duration>();
     println!(
         "S5 dispatch_ms={:.3} writer_drain_ms={:.3}",

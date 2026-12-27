@@ -131,12 +131,29 @@ impl Renderer {
         }
     }
 
-    /// 把在飞名额补满：按"离相机最近且尚未驻留"依次交给后台 worker 池。
-    ///
-    /// 每帧只在 `end_model_frame` 调一次。上次扫描已确认半径内没有候选、且输入
-    /// 指纹未变时直接返回：50k 静态单模型场景首帧扫一次后稳态零扫描；流式场景
-    /// 相机每帧移动，指纹变化照常扫描（S5 仅 128 个实体）。
-    fn fill_prefetch(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
+    /// 只在有活动相机的流式场景提前排入两个候选，分别供解码和读盘。
+    /// 此时没有设备，不等模型，也不向 CPU 或 GPU 驻留表塞占位条目。
+    pub(super) fn start_streaming(&mut self, world: &World) {
+        if world.count::<LodGroup>() == 0 {
+            return;
+        }
+        if let Some((_, _, camera)) = world.active_camera() {
+            self.fill_prefetch(world, camera.position, 2);
+        }
+    }
+
+    fn bind_prefetch(&mut self, context: &GpuContext) {
+        let textures = &self.textures;
+        self.model_prefetch.bind_gpu(|| PrefetchGpu {
+            device: context.device_handle(),
+            queue: context.queue_handle(),
+            textures: textures.as_ref().expect("帧目标已创建").clone(),
+        });
+    }
+
+    /// 启动和帧末共用距离、在飞去重和预算。上次扫描已确认半径内没有候选时，
+    /// 仅在输入变化后重扫，避免逐帧扫描静态世界。
+    fn fill_prefetch(&mut self, world: &World, eye: [f32; 3], limit: usize) {
         if self.model_prefetch.expire_failures() {
             self.prefetch_scan.invalidate();
         }
@@ -149,10 +166,7 @@ impl Renderer {
         {
             return;
         }
-        while self.model_prefetch.inflight_len() < PREFETCH_DEPTH {
-            let Some(textures) = self.textures.as_ref() else {
-                return;
-            };
+        while self.model_prefetch.inflight_len() < limit {
             let Some(model) = nearest_unloaded_model(
                 world,
                 eye,
@@ -166,12 +180,7 @@ impl Renderer {
                 return;
             };
             let assets = self.meshes.assets();
-            let gpu = PrefetchGpu {
-                device: context.device_handle(),
-                queue: context.queue_handle(),
-                textures: textures.clone(),
-            };
-            if !self.model_prefetch.start(model, assets, gpu) {
+            if !self.model_prefetch.start(model, assets) {
                 return;
             }
         }
@@ -180,10 +189,9 @@ impl Renderer {
     }
 
     /// 帧开始：清本帧驻留标记、接收已完成的预取、按预算收敛。
-    ///
-    /// 预取发起只在帧末做一次（`end_model_frame`）：首帧渲染完才发第一批任务，
-    /// 避免 worker 和首帧管线创建争 wgpu 设备锁 / CPU。
-    pub(super) fn begin_model_frame(&mut self, world: &World, eye: [f32; 3]) {
+    /// 首帧先交接设备，再等可见资产。反过来会与等设备的上传线程互锁。
+    pub(super) fn begin_model_frame(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
+        self.bind_prefetch(context);
         self.prefetch_wait = std::time::Duration::ZERO;
         self.meshes.begin_frame();
         self.drain_prefetch();
@@ -195,6 +203,76 @@ impl Renderer {
         self.meshes.end_frame();
         self.drain_prefetch();
         self.trim_models(world, eye);
-        self.fill_prefetch(context, world, eye);
+        self.fill_prefetch(world, eye, PREFETCH_DEPTH);
+        self.bind_prefetch(context);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MeshCache;
+    use xgc_world::{Camera, GlobalTransform, LodLevel};
+
+    #[test]
+    fn game_launch_queues_nearest_models_before_device_creation() {
+        let mut world = World::new();
+        world.spawn((GlobalTransform::default(), Camera::default()));
+        for (name, z) in [("third", 30.0), ("first", 10.0), ("second", 20.0)] {
+            world.spawn((
+                GlobalTransform {
+                    position: [0.0, 0.0, -z],
+                    ..Default::default()
+                },
+                LodGroup {
+                    levels: vec![LodLevel {
+                        model: name.into(),
+                        max_distance: 6.0,
+                    }],
+                },
+            ));
+        }
+        let renderer = Renderer::for_game(MeshCache::new("."), &world, Default::default());
+        assert!(renderer.meshes().is_empty());
+        assert_eq!(renderer.gpu_mesh_count(), 0);
+        assert!(renderer.model_prefetch.is_inflight("first"));
+        assert!(renderer.model_prefetch.is_inflight("second"));
+        assert!(!renderer.model_prefetch.is_inflight("third"));
+    }
+
+    #[test]
+    fn game_launch_respects_quality_and_requires_an_active_camera() {
+        let mut world = World::new();
+        world.spawn((
+            GlobalTransform {
+                position: [0.0, 0.0, -12.0],
+                ..Default::default()
+            },
+            LodGroup {
+                levels: vec![
+                    LodLevel {
+                        model: "near".into(),
+                        max_distance: 6.0,
+                    },
+                    LodLevel {
+                        model: "far".into(),
+                        max_distance: 15.0,
+                    },
+                ],
+            },
+        ));
+        let settings = (
+            crate::RenderSettings::default(),
+            crate::RenderQuality {
+                lod_scale: Some(0.5),
+                ..Default::default()
+            },
+        );
+        let launch = |world: &World| Renderer::for_game(MeshCache::new("."), world, settings);
+        assert_eq!(launch(&world).model_prefetch.inflight_len(), 0);
+        world.spawn((GlobalTransform::default(), Camera::default()));
+        let renderer = launch(&world);
+        assert!(renderer.model_prefetch.is_inflight("far"));
+        assert!(!renderer.model_prefetch.is_inflight("near"));
     }
 }

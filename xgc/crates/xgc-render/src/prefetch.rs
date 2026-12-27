@@ -1,4 +1,4 @@
-//! 只在首帧渲染结束后预取附近尚未驻留的模型。单独的读盘线程可在前一个
+//! 游戏启动时读盘和解码可与设备创建重叠，后续在帧末补单。单独的读盘线程可在前一个
 //! 模型解码、上传时读取下一份。两份输入通过零容量通道交接，不堆积原始文件。
 //! 上传始终串行，避免多个后台线程同时争用 wgpu（S5 实测见验收记录）。
 //!
@@ -67,7 +67,6 @@ pub(crate) const PREFETCH_RADIUS: f32 = 96.0;
 const PREFETCH_FAILURE_COOLDOWN: Duration = Duration::from_secs(5);
 
 /// 预取 worker 在后台线程上建 GPU 资源所需的共享句柄。
-#[derive(Clone)]
 pub(crate) struct PrefetchGpu {
     pub(crate) device: Arc<wgpu::Device>,
     pub(crate) queue: Arc<wgpu::Queue>,
@@ -77,7 +76,6 @@ pub(crate) struct PrefetchGpu {
 struct PrefetchJob {
     model: String,
     assets: AssetPaths,
-    gpu: PrefetchGpu,
 }
 
 /// 预取完成、尚未挂进缓存的一条模型（CPU + GPU 资源都已就绪）。
@@ -95,6 +93,9 @@ pub(crate) struct PrefetchOutcome {
 /// `wait_for` 期间先取到、但不是目标模型的成功结果（等下一次 `try_take` 收走）；
 /// `failed` 记录最近失败的模型，冷却期内不再作为候选。
 pub(crate) struct ModelPrefetch {
+    // 每代流水线只交一次设备。先断开设备通道再 join，否则创窗失败时上传线程
+    // 可能还在等第一个设备。手动重启走 drop_workers，同样保持这个顺序。
+    device: Option<mpsc::Sender<PrefetchGpu>>,
     pipeline: Option<Pipeline<PrefetchJob>>,
     rx: Receiver<PrefetchOutcome>,
     inflight: HashSet<String>,
@@ -108,6 +109,7 @@ impl ModelPrefetch {
         // （没有模型可预取的场景不付线程开销）。
         let (_tx, rx) = mpsc::channel();
         Self {
+            device: None,
             pipeline: None,
             rx,
             inflight: HashSet::new(),
@@ -133,7 +135,7 @@ impl ModelPrefetch {
     }
 
     /// 发起一次预取；在飞已满或模型已在飞时返回 `false`。
-    pub(crate) fn start(&mut self, model: String, assets: AssetPaths, gpu: PrefetchGpu) -> bool {
+    pub(crate) fn start(&mut self, model: String, assets: AssetPaths) -> bool {
         if self.inflight.len() >= PREFETCH_DEPTH
             || self.inflight.contains(&model)
             || self.failed_recently(&model)
@@ -142,17 +144,20 @@ impl ModelPrefetch {
         }
         if self.pipeline.is_none() {
             let (tx, rx) = mpsc::channel();
-            let Ok(pipeline) = Pipeline::spawn(read_source, upload_model, tx) else {
+            let (device, ready) = mpsc::channel();
+            let mut gpu = None;
+            let upload = move |job| upload_model(job, &mut gpu, &ready);
+            let Ok(pipeline) = Pipeline::spawn(read_source, upload, tx) else {
                 // 线程资源不足时让可见项按需加载，不能留下无人消费的在飞记录。
                 return false;
             };
             self.rx = rx;
+            self.device = Some(device);
             self.pipeline = Some(pipeline);
         }
         let job = PrefetchJob {
             model: model.clone(),
             assets,
-            gpu,
         };
         if !self.pipeline.as_ref().unwrap().send(job) {
             self.drop_workers();
@@ -161,6 +166,15 @@ impl ModelPrefetch {
         trace(|| format!("wall={} start model={model}", trace_wall_ms()));
         self.inflight.insert(model);
         true
+    }
+
+    /// 只在流水线新建或重启后交接。设备可能晚于第一份模型到达。
+    pub(crate) fn bind_gpu(&mut self, handles: impl FnOnce() -> PrefetchGpu) {
+        if let Some(device) = self.device.take() {
+            if device.send(handles()).is_err() {
+                self.drop_workers();
+            }
+        }
     }
 
     /// 非阻塞取回一个已完成的成功结果（有就返回；空则 `None`）。
@@ -282,6 +296,7 @@ impl ModelPrefetch {
     }
 
     fn drop_workers(&mut self) {
+        self.device = None;
         self.pipeline = None;
         // worker 退出只使尚未完成的任务失效；已收到的成功结果仍可直接消费。
         self.inflight
@@ -291,7 +306,6 @@ impl ModelPrefetch {
 
 struct ModelRead {
     model: String,
-    gpu: PrefetchGpu,
     source: Result<ModelSource, MeshError>,
     io: Option<Duration>,
 }
@@ -305,20 +319,31 @@ fn read_source(job: PrefetchJob) -> ModelRead {
         .and_then(|path| ModelSource::read(&path));
     ModelRead {
         model: job.model,
-        gpu: job.gpu,
         source,
         io: begin.map(|t| t.elapsed()),
     }
 }
 
-fn upload_model(job: ModelRead) -> PrefetchOutcome {
+fn upload_model(
+    job: ModelRead,
+    gpu: &mut Option<PrefetchGpu>,
+    ready: &Receiver<PrefetchGpu>,
+) -> PrefetchOutcome {
     let result = job.source.and_then(|source| {
         let begin = trace_enabled().then(Instant::now);
         let mesh = source.decode()?;
         let decoded = begin.map(|t| t.elapsed());
-        let gpu = build_gpu_mesh(&job.gpu.device, &job.gpu.queue, &mesh, &job.gpu.textures);
-        if let (Some(io), Some(begin), Some(decoded)) = (job.io, begin, decoded) {
-            let uploaded = begin.elapsed() - decoded;
+        // 解码也先做。拿不到设备时只占用一份解码结果和读线程手中的下一份输入。
+        if gpu.is_none() {
+            *gpu = ready.recv().ok();
+        }
+        let handles = gpu
+            .as_ref()
+            .ok_or_else(|| MeshError::Io("渲染器已关闭".into()))?;
+        let upload_start = trace_enabled().then(Instant::now);
+        let gpu = build_gpu_mesh(&handles.device, &handles.queue, &mesh, &handles.textures);
+        if let (Some(io), Some(start), Some(decoded)) = (job.io, upload_start, decoded) {
+            let uploaded = start.elapsed();
             trace(|| {
                 format!(
                     "wall={} done model={} io_ms={:.2} decode_ms={:.2} gpu_ms={:.2}",

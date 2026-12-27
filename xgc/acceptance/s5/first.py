@@ -44,6 +44,31 @@ def read_payload(path, expected):
     return raw
 
 
+def check_startup(line, rows, present, final, setup_ms):
+    match = re.fullmatch(
+        r"S5 startup_ns=([1-9]\d*) first_visible_step=(\d+) first_readback_ns=([1-9]\d*) "
+        r"through_traversal_ns=([1-9]\d*)", line)
+    assert match
+    startup, step, first, end = map(int, match.groups())
+    assert step == next(i for i, row in enumerate(rows) if row["phase"] == "first_use")
+    assert startup + 500 >= setup_ms * 1e6 and startup < first < end
+    wall_ms = float(re.search(r"\btraversal_wall_ms=([\d.]+)", final)[1])
+    # 总墙钟读数在结束计时和打印之间获取，不能短于启动与整个遍历之和。
+    assert end - startup + 501 >= wall_ms * 1e6
+    assert first - startup >= sum(int(row["step_to_readback_ns"]) for row in rows[:step + 1])
+    if present:
+        # 交换链时间原点在第 0 步开启 GPU 计时之后。用同一帧读回时刻求两钟偏移，
+        # 反推整个时间轴，拒绝把提前读取的模型从启动计时中扣掉。
+        offset = first - int(present[step]["readback_end_ns"])
+        assert offset >= startup + int(present[0]["gpu_begin_ns"])
+        assert offset + int(present[-1]["checkpoint_end_ns"]) <= end
+    return dict(startup_ms=startup / 1e6, through_traversal_ms=end / 1e6,
+                first_readback_ms=first / 1e6, first_visible_step=step,
+                first_submit_ms=int(rows[step]["step_to_submit_ns"]) / 1e6,
+                first_wait_ms=int(rows[step]["prefetch_wait_ns"]) / 1e6,
+                later_wait_max_ms=max(int(row["prefetch_wait_ns"]) for row in rows[step + 1:]) / 1e6)
+
+
 def check_round(folder, receipt, mode, reference, *, polled=False):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
@@ -74,7 +99,10 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
     def table(name):
         return list(csv.DictReader(io.StringIO(raw[name].decode()), delimiter="\t"))
 
-    metrics.update(GPU(table("gpu"), table("present") if mode == "window" else None, rows))
+    present = table("present") if mode == "window" else None
+    metrics.update(GPU(table("gpu"), present, rows))
+    if "startup" in receipt:
+        metrics.update(check_startup(receipt["startup"], rows, present, final, metrics["setup_ms"]))
     if "writer_total_ms" in metrics:
         reported = float(re.search(r"\bjournal_ms=([\d.]+)", final)[1])
         wall = float(re.search(r"\btraversal_wall_ms=([\d.]+)", final)[1])
@@ -101,7 +129,7 @@ def check_pairs(base, head, mode):
     assert order == ["base", "head", "head", "base"] * 2 + ["base", "head"]
 
 
-def verify_series(root, mode, paired=False):
+def verify_series(root, mode, paired=False, *, startup=False):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
     if paired:
@@ -117,12 +145,23 @@ def verify_series(root, mode, paired=False):
             metrics = check_round(folder, receipt, mode, reference)
             if paired and side == "head" and mode == "window":
                 assert "writer_total_ms" in metrics, "候选缺少窗口检查点记录"
+            if startup:
+                assert "first_wait_ms" in metrics, "缺少从启动开始的实测时间"
             print(folder.name, json.dumps(metrics))
             values.append(metrics)
         samples[side] = values
         passed = sum(row["passed"] for row in values)
         median = statistics.median(row["p99_ms"] for row in values)
         print(f"{mode} {side} {passed}/5 p99 中位 {median:.4f} ms")
+        if startup:
+            for key in ("startup_ms", "first_readback_ms", "first_submit_ms", "first_wait_ms",
+                        "later_wait_max_ms", "through_traversal_ms"):
+                print(side, key, statistics.median(row[key] for row in values))
+    if startup and paired and mode == "window":
+        assert all(row["first_wait_ms"] == 0 for row in samples["head"]), "首区仍在等预取"
+        for key in ("first_submit_ms", "first_readback_ms"):
+            assert statistics.median(row[key] for row in samples["head"]) < statistics.median(
+                row[key] for row in samples["base"]), key
     return all(row["passed"] for row in samples["head"])
 
 
@@ -131,5 +170,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--mode", choices=["window", "headless"], required=True)
     parser.add_argument("--paired", action="store_true", help="按时间复核 base 和 head 五对交替采样")
+    parser.add_argument("--startup", action="store_true", help="要求从设备和场景创建前开始计时")
     args = parser.parse_args()
-    raise SystemExit(0 if verify_series(args.root, args.mode, args.paired) else 1)
+    raise SystemExit(0 if verify_series(args.root, args.mode, args.paired, startup=args.startup) else 1)

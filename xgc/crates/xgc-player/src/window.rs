@@ -9,7 +9,7 @@ use eframe::egui;
 use eframe::egui_wgpu::RenderState;
 use xgc_host::window::{fit_viewport, WindowInput};
 use xgc_host::{FixedStepClock, ScriptedRunner, WindowAudio};
-use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings};
+use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
 
 use crate::{
@@ -39,7 +39,7 @@ struct PlayerApp {
     clock: Option<FixedStepClock>,
     last_update: Option<Instant>,
     failed: bool,
-    meshes: Option<MeshCache>,
+    renderer: Option<Renderer>,
     render_settings: (RenderSettings, RenderQuality),
     input_map: Option<InputMap>,
     input: WindowInput,
@@ -59,7 +59,7 @@ impl PlayerApp {
             clock: None,
             last_update: None,
             failed: false,
-            meshes: None,
+            renderer: None,
             render_settings: Default::default(),
             input_map: None,
             input: WindowInput::default(),
@@ -91,14 +91,18 @@ impl PlayerApp {
         self.dir = loaded.source.root().to_path_buf();
         self.render_settings = loaded.source.render_settings();
         self.input_map = input;
-        self.meshes = Some(meshes);
+        self.renderer = Some(Renderer::for_game(
+            meshes,
+            runner.world(),
+            self.render_settings,
+        ));
         self.clock = Some(FixedStepClock::new(runner.fixed_dt()));
         self.runner = Some(runner);
         Ok(())
     }
 
     fn ensure_viewport(&mut self, render_state: &RenderState) {
-        let Some(meshes) = self.meshes.take() else {
+        let Some(renderer) = self.renderer.take() else {
             return;
         };
         let context = GpuContext::from_arc(
@@ -115,7 +119,7 @@ impl PlayerApp {
             }
             capture = replay.state.has_captures();
         }
-        let view = SceneView::new(context, meshes, self.render_settings, capture);
+        let view = SceneView::new(context, renderer, self.render_settings, capture);
         let texture_view = view.texture.create_view(&Default::default());
         let id = render_state.renderer.write().register_native_texture(
             view.context.device(),
@@ -338,16 +342,13 @@ fn run_window(
         viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
         ..Default::default()
     };
-    let dir = dir.to_path_buf();
-    let scene = scene.map(str::to_string);
+    // 原生设备由 eframe 创建。在这之前交出首批读盘任务，首个回调只接管同一世界。
+    let mut app = PlayerApp::new(dir, scene, trust);
+    app.replay = replay;
     eframe::run_native(
         "XGC Player",
         options,
-        Box::new(move |_cc| {
-            let mut app = PlayerApp::new(&dir, scene.as_deref(), trust);
-            app.replay = replay;
-            Ok(Box::new(app))
-        }),
+        Box::new(move |_cc| Ok(Box::new(app))),
     )
 }
 

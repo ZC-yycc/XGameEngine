@@ -47,22 +47,20 @@ fn read_ahead_is_bounded_and_drains_failures_before_visible_model() {
     let mut prefetch = ModelPrefetch::new();
     // 读盘和解码各一单，允许再排两单。完成但没交付的错误同样占名额。
     for name in ["missing-a", "missing-b", "missing-c", "missing-d"] {
-        assert!(
-            prefetch.start(name.into(), assets.clone(), gpu.clone()),
-            "{name}"
-        );
-        assert!(!prefetch.start(name.into(), assets.clone(), gpu.clone()));
+        assert!(prefetch.start(name.into(), assets.clone()), "{name}");
+        assert!(!prefetch.start(name.into(), assets.clone()));
     }
-    assert!(!prefetch.start("overflow".into(), assets.clone(), gpu.clone()));
+    assert!(!prefetch.start("overflow".into(), assets.clone()));
+    prefetch.bind_gpu(|| gpu);
     let visible = prefetch.wait_for("missing-d").unwrap();
     assert!(matches!(visible.result, Err(MeshError::Missing(_))));
     assert_eq!(prefetch.inflight_len(), 0);
     assert!(prefetch.try_take().is_none());
     for name in ["missing-a", "missing-b", "missing-c", "missing-d"] {
         assert!(prefetch.failed_recently(name));
-        assert!(!prefetch.start(name.into(), assets.clone(), gpu.clone()));
+        assert!(!prefetch.start(name.into(), assets.clone()));
     }
-    assert!(prefetch.start("overflow".into(), assets, gpu));
+    assert!(prefetch.start("overflow".into(), assets));
 }
 
 /// 解码故意停在第一单，第二份原文件必须已经读到，第三份还不能开始读。
@@ -103,4 +101,45 @@ fn read_ahead_overlaps_upload_by_one_source_and_keeps_order() {
     drop(pipeline);
     assert_eq!(observed.into_iter().collect::<Vec<_>>(), [3]);
     assert_eq!(output.try_recv(), Err(TryRecvError::Disconnected));
+}
+
+#[test]
+fn startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop() {
+    let mut queue = ModelPrefetch::new();
+    let assets = MeshCache::new(env!("CARGO_MANIFEST_DIR")).assets();
+    // 用现有文本文件区分“确实解码到格式错误”和“文件都没打开”。
+    assert!(queue.start("Cargo.toml".into(), assets));
+    let outcome = queue.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(outcome.result, Err(MeshError::Glb(_))));
+    drop(queue);
+
+    // 窗口创建失败时不会有设备。确定上传线程已经进入交接，再销毁预取池。
+    let (device, ready) = mpsc::channel();
+    let (waiting, entered) = mpsc::channel();
+    let (done, closed) = mpsc::channel();
+    let mut queue = ModelPrefetch::new();
+    queue.device = Some(device);
+    queue.pipeline = Some(
+        Pipeline::spawn(
+            |job| job,
+            move |job: PrefetchJob| {
+                waiting.send(()).unwrap();
+                assert!(ready.recv().is_err());
+                PrefetchOutcome {
+                    model: job.model,
+                    result: Err(MeshError::Io("创窗取消".into())),
+                }
+            },
+            done,
+        )
+        .unwrap(),
+    );
+    assert!(queue.start("cancel".into(), MeshCache::new(".").assets()));
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    let owner = std::thread::spawn(move || drop(queue));
+    assert_eq!(
+        closed.recv_timeout(Duration::from_secs(5)).unwrap().model,
+        "cancel"
+    );
+    owner.join().unwrap();
 }

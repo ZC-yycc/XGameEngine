@@ -6,14 +6,31 @@ use crate::{
 };
 
 impl super::Renderer {
+    /// 带流式模型的游戏可先交出初始世界，让首批 CPU 任务与创窗、设备初始化并行。
+    /// MSAA 仍在设备就绪后按实际支持值确定，LOD 倍率不依赖设备。
+    pub fn for_game(
+        meshes: crate::MeshCache,
+        world: &xgc_world::World,
+        (render, quality): (RenderSettings, RenderQuality),
+    ) -> Self {
+        let mut renderer = Self::new(meshes);
+        renderer.apply_settings(render, quality, 1);
+        renderer.start_streaming(world);
+        renderer
+    }
+
     pub fn apply_project_settings(
         &mut self,
         context: &GpuContext,
         render: RenderSettings,
         quality: RenderQuality,
     ) {
+        self.apply_settings(render, quality, context.scene_sample_count());
+    }
+
+    fn apply_settings(&mut self, render: RenderSettings, quality: RenderQuality, device_msaa: u32) {
         let render = render.sanitized();
-        let quality = quality.resolve(context.scene_sample_count());
+        let quality = quality.resolve(device_msaa);
         self.set_sample_count(quality.msaa);
         self.shadow_resolution = quality.shadow_resolution;
         self.lod_bias = render.lod_bias * quality.lod_scale;

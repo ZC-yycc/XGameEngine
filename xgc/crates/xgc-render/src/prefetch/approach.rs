@@ -347,3 +347,59 @@ fn stationary_camera_tracks_moving_and_replaced_levels() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn first_visible_frame_finishes_after_device_handoff() {
+    let dir = std::env::temp_dir().join(format!(
+        "xgc-launch-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    write_models(&dir, 1, 32);
+    let mut world = World::new();
+    world.set_environment(SceneEnvironment {
+        lights: Vec::new(),
+        ambient: [1.0; 3],
+    });
+    world.spawn((
+        GlobalTransform {
+            position: [0.0, 0.0, 4.0],
+            ..Default::default()
+        },
+        Camera::default(),
+    ));
+    world.spawn((
+        GlobalTransform::default(),
+        LodGroup {
+            levels: vec![level(&model(0), 8.0)],
+        },
+    ));
+    let mut renderer = Renderer::for_game(MeshCache::new(&dir), &world, Default::default());
+    let Ok(context) = GpuContext::headless() else {
+        drop(renderer);
+        std::fs::remove_dir_all(dir).unwrap();
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let target = context
+        .create_resource(&ResourceDesc::texture2d(
+            "lod-first-frame",
+            "rgba8unorm",
+            128,
+            72,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    assert_eq!(renderer.render(&context, texture, &world).unwrap().draws, 1);
+    assert!(renderer.meshes().contains(&model(0)));
+    assert_eq!(renderer.gpu_mesh_count(), 1);
+    let rgba = context.read_texture_rgba8(texture, 128, 72).unwrap();
+    let center = 4 * (36 * 128 + 64);
+    assert_ne!(rgba[center..center + 4], [0, 0, 0, 255]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

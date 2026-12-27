@@ -172,6 +172,45 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(metrics["gap_before_start_ms"], 1141.6959)
         self.assertEqual(metrics["gap_start_to_end_ms"], 0.5962)
 
+    def test_startup_must_include_wait_for_the_actual_first_visible_frame(self):
+        folder, record = load_series(EVIDENCE / "journal" / "head", "window")[0]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        # 一纳秒不可能容下八帧空景和首份真模型，不能把准备时间从统计里剔除。
+        record["startup"] = ("S5 startup_ns=1000000 first_visible_step=8 "
+                             "first_readback_ns=1000001 through_traversal_ns=65000000000")
+        with self.assertRaises(AssertionError):
+            check_round(folder, record, "window", reference)
+
+    def test_startup_is_bound_to_the_first_zone_and_whole_traversal(self):
+        folder, record = load_series(EVIDENCE / "startup" / "head", "window")[0]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        result = check_round(folder, record, "window", reference)
+        self.assertEqual(result["first_visible_step"], 8)
+        self.assertEqual(result["first_wait_ms"], 0)
+        self.assertLess(result["startup_ms"], result["first_readback_ms"])
+        original = record["startup"]
+        for key, new in (("first_visible_step", 9), ("through_traversal_ns", 2000000000),
+                         ("first_readback_ns", 5000000000)):
+            prior = next(s for s in original.split() if s.startswith(key + "="))
+            with self.subTest(key=key), patch.dict(
+                    record, startup=original.replace(prior, f"{key}={new}")):
+                with self.assertRaises(AssertionError):
+                    check_round(folder, record, "window", reference)
+
+    def test_first_zone_hit_is_not_a_passing_unpaced_traversal(self):
+        # 锁住这份失败样本的判定口径。首区命中不能盖掉后面 126 次等盘。
+        folder = EVIDENCE / "session-startup-1227-unpaced"
+        record = load(folder)
+        trial = load_series(EVIDENCE / "startup" / "head", "window")[0][1]
+        for field in ("fixture_sha256", "exe_sha256"):
+            self.assertEqual(record[field], trial[field])
+        reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
+        report = check_round(folder, record, "headless", reference)
+        self.assertEqual(report["first_wait_ms"], 0)
+        self.assertEqual(report["p99_ms"], 198.3602)
+        self.assertEqual(report["above_4ms"], 129)
+        self.assertFalse(report["passed"])
+
     def test_window_report_covers_medium_workload(self):
         folder, record = load_series(EVIDENCE / "journal" / "head", "window")[0]
         reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)

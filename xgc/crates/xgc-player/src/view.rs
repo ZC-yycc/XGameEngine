@@ -6,7 +6,7 @@ use std::path::Path;
 
 use eframe::wgpu;
 use xgc_host::ScriptedRunner;
-use xgc_render::{GpuContext, MeshCache, RenderQuality, RenderSettings, Renderer};
+use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::DEFAULT_UI_VIEWPORT;
 
 pub(crate) struct SceneView {
@@ -18,7 +18,7 @@ pub(crate) struct SceneView {
 impl SceneView {
     pub(crate) fn new(
         context: GpuContext,
-        meshes: MeshCache,
+        mut renderer: Renderer,
         (render, quality): (RenderSettings, RenderQuality),
         capture: bool,
     ) -> Self {
@@ -42,7 +42,6 @@ impl SceneView {
             },
             view_formats: &[],
         });
-        let mut renderer = Renderer::new(meshes);
         renderer.apply_project_settings(&context, render, quality);
         Self {
             texture,
@@ -150,7 +149,12 @@ mod tests {
         };
         explicit.spawn((pose, GlobalTransform::from_local(&pose), Camera::default()));
         let (runner, meshes) = ScriptedRunner::with_assets(world_with_plane(), assets.clone());
-        let mut view = SceneView::new(gpu, meshes, Default::default(), true);
+        let mut view = SceneView::new(
+            gpu,
+            Renderer::for_game(meshes, runner.world(), Default::default()),
+            Default::default(),
+            true,
+        );
 
         let (empty, _) = ScriptedRunner::with_assets(World::new(), assets.clone());
         let (explicit, _) = ScriptedRunner::with_assets(explicit, assets);

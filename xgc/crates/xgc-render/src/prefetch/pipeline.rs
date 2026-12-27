@@ -15,7 +15,7 @@ pub(super) struct Pipeline<Job> {
 impl<Job: Send + 'static> Pipeline<Job> {
     pub(super) fn spawn<Input: Send + 'static, Output: Send + 'static>(
         read: impl Fn(Job) -> Input + Send + 'static,
-        prepare: impl Fn(Input) -> Output + Send + 'static,
+        mut prepare: impl FnMut(Input) -> Output + Send + 'static,
         results: Sender<Output>,
     ) -> std::io::Result<Self> {
         let (tx, jobs) = mpsc::channel();

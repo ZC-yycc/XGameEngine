@@ -41,7 +41,12 @@ fn sample_hud_frame() {
 
     let gpu = GpuContext::headless().expect("HUD 基准需要真实 GPU");
     assert_ne!(gpu.adapter_info().device_type, wgpu::DeviceType::Cpu);
-    let mut view = SceneView::new(gpu, player.meshes, settings, true);
+    let mut view = SceneView::new(
+        gpu,
+        xgc_render::Renderer::for_game(player.meshes, world, settings),
+        settings,
+        true,
+    );
     let context = &view.context;
     let target = &view.texture;
     let mut submit_ns = Vec::with_capacity(60);

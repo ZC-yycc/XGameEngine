@@ -134,6 +134,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::read_ahead_overlaps_upload_by_one_source_and_keeps_order
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib renderer::residency::tests::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::approach::cpu_
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_lod.py
@@ -153,6 +157,8 @@ jobs:
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/read-ahead/window --mode window
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/journal --mode window --paired
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/startup --mode window --paired --startup
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_memory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

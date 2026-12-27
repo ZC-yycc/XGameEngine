@@ -68,7 +68,12 @@ fn actual_behaviors_old_visual_evidence() {
     ) = open_fixture(&path, &trusted_pair);
     let msaa = settings.1.resolve(gpu.scene_sample_count()).msaa;
     assert_eq!(msaa, 4, "冻结的旧样例使用 4× MSAA");
-    let mut view = SceneView::new(gpu, meshes, settings, true);
+    let mut view = SceneView::new(
+        gpu,
+        xgc_render::Renderer::for_game(meshes, runner.world(), settings),
+        settings,
+        true,
+    );
     let mut device_input = WindowInput::default();
     let mut report = String::from(
         "step\tworld_hash\ttotal_pct\tstructural_pct\tinterior_pct\tmean_abs\tmax_delta\tpassed\n",

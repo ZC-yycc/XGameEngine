@@ -106,6 +106,9 @@ def archive_round(run, log, dest, exe_sha, source, *, memory=None):
                    profile=re.search(r"^S5 profile=.+", log, re.M)[0],
                    surface=next((s for s in log.splitlines() if s.startswith("XGC S5 ")), None),
                    final=final)
+    startup = [line for line in log.splitlines() if line.startswith("S5 startup_ns=")]
+    if startup:
+        receipt["startup"], = startup
     tables = ["frames", "gpu"]
     if receipt["surface"]:
         tables.append("present")

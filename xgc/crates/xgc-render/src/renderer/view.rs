@@ -72,7 +72,7 @@ impl Renderer {
         let height = target.height();
         // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
         self.ensure_frame_targets(context, target)?;
-        self.begin_model_frame(world, eye);
+        self.begin_model_frame(context, world, eye);
         let result = (|| -> Result<RenderStats, GpuError> {
             let list = self.prepared_list(world, eye, selected)?;
             let lighting = self.frame_lighting(world, eye);

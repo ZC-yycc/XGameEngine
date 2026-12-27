@@ -233,15 +233,12 @@ fn run_headless_with_capture(
         input: map,
     } = loaded.runner(trust, true)?;
     let mut view = if replay.has_captures() {
+        let settings = loaded.source.render_settings();
+        let renderer = xgc_render::Renderer::for_game(meshes, runner.world(), settings);
         let context =
             GpuContext::headless().map_err(|err| format!("无头 GPU 初始化失败：{err}"))?;
         replay.record_gpu(&context)?;
-        Some(SceneView::new(
-            context,
-            meshes,
-            loaded.source.render_settings(),
-            true,
-        ))
+        Some(SceneView::new(context, renderer, settings, true))
     } else {
         None
     };
