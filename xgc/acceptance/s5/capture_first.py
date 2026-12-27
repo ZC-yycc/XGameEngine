@@ -28,7 +28,7 @@ def environment(window):
     return env
 
 
-def capture(exe, window, session):
+def prepare(window, session):
     work = ROOT / session
     work.mkdir()
     target = work / ASSETS
@@ -45,6 +45,11 @@ def capture(exe, window, session):
         raise ValueError("夹具不完整")
     env = environment(window)
     env["XGC_S5_SESSION"] = session
+    return work, env
+
+
+def capture(exe, window, session):
+    work, env = prepare(window, session)
     log = work / "streaming.log"
     with log.open("xb") as output:
         subprocess.run([exe, "streaming", "--exact", "--ignored", "--nocapture",
@@ -53,27 +58,37 @@ def capture(exe, window, session):
     return work, log.read_text(encoding="utf8")
 
 
-def fixture_digest(directory, identities):
-    fingerprint = hashlib.sha256()
-    files = sorted(directory.iterdir())
-    assert len(files) == 130 and sum(p.stat().st_size for p in files) == 2_148_041_944
-    for path in files:
+def manifest(directory):
+    rows = []
+    for path in sorted(directory.iterdir()):
         info = path.stat()
-        key = info.st_dev, info.st_ino
-        if not info.st_ino or key in identities:
-            raise ValueError(f"夹具没有独立文件身份 {path}")
+        sha = digest(path)
+        after = path.stat()
+        if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != (
+                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
+            raise ValueError(f"校验期间夹具发生变化 {path}")
+        rows.append([path.name, info.st_size, sha, f"{info.st_dev:x}:{info.st_ino:x}"])
+    return rows
+
+
+def fingerprint(rows, identities):
+    assert len(rows) == 130 and sum(row[1] for row in rows) == 2_148_041_944
+    result = hashlib.sha256()
+    for name, size, sha, key in rows:
+        if not re.fullmatch(r"(?:0|[1-9a-f][0-9a-f]*):[1-9a-f][0-9a-f]*", key) or key in identities:
+            raise ValueError(f"夹具没有独立文件身份 {name}")
         identities.add(key)
-        fingerprint.update(f"{path.name} {info.st_size} {digest(path)}\n".encode())
-    return fingerprint.hexdigest()
+        result.update(f"{name} {size} {sha}\n".encode())
+    return result.hexdigest()
 
 
 def archive(captures):
     identities = set()
-    source = fixture_digest(ROOT / ASSETS, identities)
+    source = fingerprint(manifest(ROOT / ASSETS), identities)
     for work, log, output, exe_sha in captures:
-        assert fixture_digest(work / ASSETS, identities) == source
+        assert fingerprint(manifest(work / ASSETS), identities) == source
         run, = work.glob("2gib-*")
-        archive_round(run, log, output / work.name, exe_sha, source, "robocopy /J")
+        archive_round(run, log, output / work.name, exe_sha, source)
 
 
 def write_payload(path, raw):
@@ -81,13 +96,13 @@ def write_payload(path, raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def archive_round(run, log, dest, exe_sha, source, copy, *, memory=None):
+def archive_round(run, log, dest, exe_sha, source, *, memory=None):
     assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in log
     assert Path(re.search(r"frames_tsv=(.+)", log)[1]).samefile(run / "frames.tsv")
     dest.mkdir()
     final = re.search(r"^(S5 first_use_zones=.+?) frames_tsv=", log, re.M)[1]
     receipt = dict(session=dest.name, run=run.name, exe_sha256=exe_sha,
-                   fixture_sha256=source, copy=copy, sha256={},
+                   fixture_sha256=source, copy="robocopy /J", sha256={},
                    profile=re.search(r"^S5 profile=.+", log, re.M)[0],
                    surface=next((s for s in log.splitlines() if s.startswith("XGC S5 ")), None),
                    final=final)
@@ -99,7 +114,8 @@ def archive_round(run, log, dest, exe_sha, source, copy, *, memory=None):
         receipt["sha256"][name] = write_payload(dest / f"{name}.tsv.gz", raw)
     if memory is not None:
         # 使用原始绝对路径匹配帧表后再去掉机器名和目录，保留运行标识。
-        memory["benchmark_log"] = log.replace(str(run), run.name).splitlines()
+        relative = f"{dest.name}\\{run.name}"
+        memory["benchmark_log"] = log.replace(str(run), relative).splitlines()
         raw = (json.dumps(memory, ensure_ascii=False, indent=2) + "\n").encode()
         receipt["memory_sha256"] = write_payload(dest / "memory.json.gz", raw)
     (dest / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",

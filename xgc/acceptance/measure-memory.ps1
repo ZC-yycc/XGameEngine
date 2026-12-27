@@ -34,10 +34,11 @@ $start.RedirectStandardError = $true
 if ($Streaming) {
     # 由采集器核对输入指纹。拒绝用默认小样本或离屏进程替代实窗。
     if ($env:XGC_S5_PROFILE -ne '2gib' -or $env:XGC_S5_WINDOW -ne '1' -or
-        $env:XGC_S5_GPU_TIMESTAMPS -ne '1') {
+        $env:XGC_S5_GPU_TIMESTAMPS -ne '1' -or $env:XGC_S5_SESSION -cnotmatch '^session-memory-[a-f0-9]{32}-[1-5]$') {
         throw '请通过 S5 内存采集器启动实窗观测'
     }
     $ticks = [Collections.Generic.List[long]]::new()
+    $mask = [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
 } elseif ($Crowd) {
     $start.Environment['XGC_S3_GPU_TIMESTAMPS'] = '1'
 } elseif (-not $SystemTest) {
@@ -58,6 +59,9 @@ $maxGap = 0
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $process = [Diagnostics.Process]::Start($start)
 try {
+    if ($Streaming -and $process.ProcessorAffinity.ToInt64() -ne $mask) {
+        throw '子进程没有继承采集器的处理器掩码'
+    }
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
     $prefix = "pid_$($process.Id)_luid_"
@@ -166,7 +170,10 @@ try {
         budget_bytes = $budget
         changes = $changes
     }
-    if ($Streaming) { $receipt.poll_ms = $ticks }
+    if ($Streaming) {
+        $receipt.poll_ms = $ticks
+        $receipt.affinity = $mask
+    }
     ($receipt + $evidence) | ConvertTo-Json -Depth 6
     # S1 只约束显存。S2 至 S5 只有总预算，保守地把两个峰值相加。
     if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }

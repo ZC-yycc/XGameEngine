@@ -44,10 +44,12 @@ def read_payload(path, expected):
     return raw
 
 
-def check_round(folder, receipt, mode, reference, *, copy="robocopy /J"):
+def check_round(folder, receipt, mode, reference, *, polled=False):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
-    assert folder.name == receipt["session"] and receipt["copy"] == copy
+    assert folder.name == receipt["session"] and receipt["copy"] == "robocopy /J"
+    assert ("memory_sha256" in receipt) == polled
+    assert (folder / "memory.json.gz").is_file() == polled
     assert re.fullmatch(r"2gib-\d+-\d+", receipt["run"])
     assert re.fullmatch(
         r"S5 profile=2gib steps=3600 simulated_seconds=60\.000 zones=128 viewport=1280x720 "
