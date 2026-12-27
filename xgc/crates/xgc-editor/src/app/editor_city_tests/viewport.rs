@@ -19,7 +19,7 @@ const PASSES: [(&str, &str); 7] = [
     ("tone_map", "xgc-tone-map-pass"),
 ];
 
-pub(super) fn benchmark_viewport(ui: &CityUi) {
+pub(super) fn benchmark_viewport(ui: &CityUi, root: &std::path::Path) {
     let capture_gpu = std::env::var("XGC_S6_GPU_TIMESTAMPS").as_deref() == Ok("1");
     let mut context = if capture_gpu {
         GpuContext::headless_with_timestamps()
@@ -134,6 +134,8 @@ pub(super) fn benchmark_viewport(ui: &CityUi) {
             &completion_times,
         );
         report_gpu_passes(&timings);
+        // 只在计时结束后写出，供外层逐字节比较不同进程的整张视口。
+        std::fs::write(root.join("viewport.rgba8"), &pixels).unwrap();
         println!(
             "s6 viewport_gpu_timestamp=measured capture_off_on_rgba_equal_bytes={} egui_gpu_compositor=unmeasured native_surface=unmeasured",
             pixels.len()
@@ -159,6 +161,7 @@ fn report_gpu_passes(timings: &[GpuPassTiming]) {
         std::array::from_fn(|_| Vec::with_capacity(SAMPLES));
     let mut sums = Vec::with_capacity(SAMPLES);
     let mut spans = Vec::with_capacity(SAMPLES);
+    let mut offsets: Vec<[u128; PASSES.len()]> = Vec::with_capacity(SAMPLES);
     for frame in timings.chunks_exact(PASSES.len()) {
         let mut sum = Duration::ZERO;
         for ((timing, (_, label)), durations) in frame.iter().zip(PASSES).zip(&mut passes) {
@@ -173,7 +176,10 @@ fn report_gpu_passes(timings: &[GpuPassTiming]) {
         let first = frame.iter().map(|timing| timing.start).min().unwrap();
         let last = frame.iter().map(|timing| timing.end).max().unwrap();
         spans.push(last - first);
+        // 只保存帧内相对起点，与各通道时长一起还原重叠区间。
+        offsets.push(std::array::from_fn(|i| (frame[i].start - first).as_nanos()));
     }
+    println!("s6 viewport_gpu_offsets_ns={offsets:?}");
     for ((name, _), durations) in PASSES.into_iter().zip(passes) {
         report(&format!("viewport_gpu_{name}"), &durations);
     }

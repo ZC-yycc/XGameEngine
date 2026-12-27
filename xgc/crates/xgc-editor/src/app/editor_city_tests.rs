@@ -92,12 +92,12 @@ fn report(label: &str, samples: &[Duration]) {
     let percentile =
         |p: usize| sorted[(sorted.len() * p).div_ceil(100) - 1].as_secs_f64() * 1_000.0;
     println!(
-        "s6 {label} n={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} raw_us={:?}",
+        "s6 {label} n={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} raw_ns={:?}",
         sorted.len(),
         percentile(50),
         percentile(95),
         percentile(99),
-        samples.iter().map(Duration::as_micros).collect::<Vec<_>>()
+        samples.iter().map(Duration::as_nanos).collect::<Vec<_>>()
     );
 }
 
@@ -174,9 +174,16 @@ impl Fixture {
         assert_eq!(world.count::<Parent>(), ENTITIES - DISTRICTS - 1);
         assert_eq!(world.count::<MeshRenderer>(), MESHES);
 
-        let root = std::env::var_os("XGC_S6_OUTPUT_ROOT")
-            .map_or_else(|| std::env::temp_dir().join("xgc-s6"), PathBuf::from)
-            .join(format!("project-{}", std::process::id()));
+        // PID 可能被 Windows 复用。每轮必须从独立目录写出项目，不能借用上一轮的产物。
+        let parent = std::env::var_os("XGC_S6_OUTPUT_ROOT")
+            .map_or_else(|| std::env::temp_dir().join("xgc-s6"), PathBuf::from);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = parent.join(format!("project-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir(&root).unwrap();
         save_world(&root.join(SCENE), &world.world_data()).unwrap();
         save_project(
             &root.join("project.xgc"),
@@ -441,7 +448,7 @@ fn benchmark_project_open() -> (Fixture, EditorState) {
     let fixture = Fixture::write();
     let fixture_bytes = std::fs::metadata(fixture.root.join(SCENE)).unwrap().len();
     println!("s6 fixture={} entities={ENTITIES} parents={} mesh_entities={MESHES} scene_file_bytes={fixture_bytes} initial_hash={:016x}",
-        fixture.root.display(), ENTITIES - DISTRICTS - 1, fixture.initial_hash);
+        fixture.root.file_name().unwrap().to_string_lossy(), ENTITIES - DISTRICTS - 1, fixture.initial_hash);
     report_process_memory("after_fixture");
 
     // 生成和保存已结束。第一轮是刚写盘后的项目打开，不声称已经清空系统缓存。
@@ -474,7 +481,7 @@ fn editor_city_50k() {
     let mut ui = CityUi::new(state);
     benchmark_ui(&mut ui, &fixture);
     report_process_memory("after_ui");
-    viewport::benchmark_viewport(&ui);
+    viewport::benchmark_viewport(&ui, &fixture.root);
     assert_eq!(ui.world().state_hash(), fixture.initial_hash);
     println!("s6 final_hash={:016x}", fixture.initial_hash);
 }

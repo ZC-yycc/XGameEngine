@@ -1,0 +1,146 @@
+{
+  "counter": "GPU Process Memory\\Dedicated Usage",
+  "pid": 6344,
+  "polls": 121,
+  "nonzero_polls": 32,
+  "max_poll_gap_ms": 32,
+  "duration_ms": 2081,
+  "peak_sampled_bytes": 135700480,
+  "budget_bytes": 1000000000,
+  "changes": [
+    {
+      "elapsed_ms": 14,
+      "dedicated_bytes": 0
+    },
+    {
+      "elapsed_ms": 1525,
+      "dedicated_bytes": 24576
+    },
+    {
+      "elapsed_ms": 1605,
+      "dedicated_bytes": 1224704
+    },
+    {
+      "elapsed_ms": 1622,
+      "dedicated_bytes": 2404352
+    },
+    {
+      "elapsed_ms": 1733,
+      "dedicated_bytes": 8663040
+    },
+    {
+      "elapsed_ms": 1750,
+      "dedicated_bytes": 9986048
+    },
+    {
+      "elapsed_ms": 1765,
+      "dedicated_bytes": 10854400
+    },
+    {
+      "elapsed_ms": 1781,
+      "dedicated_bytes": 12132352
+    },
+    {
+      "elapsed_ms": 1797,
+      "dedicated_bytes": 18046976
+    },
+    {
+      "elapsed_ms": 1814,
+      "dedicated_bytes": 10862592
+    },
+    {
+      "elapsed_ms": 1829,
+      "dedicated_bytes": 2408448
+    },
+    {
+      "elapsed_ms": 1845,
+      "dedicated_bytes": 6373376
+    },
+    {
+      "elapsed_ms": 1861,
+      "dedicated_bytes": 32530432
+    },
+    {
+      "elapsed_ms": 1877,
+      "dedicated_bytes": 135626752
+    },
+    {
+      "elapsed_ms": 1893,
+      "dedicated_bytes": 135700480
+    },
+    {
+      "elapsed_ms": 1956,
+      "dedicated_bytes": 5566464
+    },
+    {
+      "elapsed_ms": 1972,
+      "dedicated_bytes": 32768
+    },
+    {
+      "elapsed_ms": 2053,
+      "dedicated_bytes": 0
+    }
+  ],
+  "peak_working_set_bytes": 307408896,
+  "benchmark_log": [
+    "",
+    "running 1 test",
+    "test app::editor_city_tests::editor_city_50k ... s6 start process_working_set_bytes=7053312 process_lifetime_peak_working_set_bytes=7057408 process_lifetime_peak_commit_bytes=1855488",
+    "s6 fixture=project-6344-1798390931236994300 entities=50000 parents=49949 mesh_entities=2000 scene_file_bytes=19780357 initial_hash=ac57d14b6fbfaecc",
+    "s6 after_fixture process_working_set_bytes=9703424 process_lifetime_peak_working_set_bytes=69672960 process_lifetime_peak_commit_bytes=77176832",
+    "s6 project_open_post_write_and_warm_cache n=5 p50_ms=149.078 p95_ms=149.774 p99_ms=149.774 raw_ns=[149518900, 148588200, 149077700, 149773800, 149057400]",
+    "s6 project_open rust_test_thread_alloc_calls=559185 rust_requested_bytes=88575463",
+    "s6 after_load process_working_set_bytes=40804352 process_lifetime_peak_working_set_bytes=97746944 process_lifetime_peak_commit_bytes=95875072",
+    "s6 idle_cpu n=32 p50_ms=0.282 p95_ms=0.329 p99_ms=0.370 raw_ns=[370000, 329000, 323000, 287300, 286900, 286200, 285700, 283000, 281700, 284000, 281200, 282100, 283600, 284700, 282200, 282200, 283600, 281400, 281200, 282400, 281000, 280800, 280900, 283500, 285300, 282200, 283300, 281200, 281400, 280300, 282300, 281800]",
+    "s6 idle_layout n=32 p50_ms=0.231 p95_ms=0.258 p99_ms=0.300 raw_ns=[300300, 258400, 255700, 233500, 231700, 233700, 230600, 231300, 229800, 232900, 230100, 230600, 232300, 231000, 230900, 231000, 232000, 230600, 230000, 231300, 230100, 229800, 230100, 232200, 230000, 230900, 232500, 230100, 230900, 229800, 232000, 230600]",
+    "s6 idle_tessellation n=32 p50_ms=0.051 p95_ms=0.070 p99_ms=0.071 raw_ns=[69700, 70600, 67300, 53800, 55200, 52500, 55100, 51700, 51900, 51100, 51100, 51500, 51300, 53700, 51300, 51200, 51600, 50800, 51200, 51100, 50900, 51000, 50800, 51300, 55300, 51300, 50800, 51100, 50500, 50500, 50300, 51200]",
+    "s6 idle_layout rust_test_thread_alloc_calls=612 rust_requested_bytes=65297",
+    "s6 idle_tessellation rust_test_thread_alloc_calls=192 rust_requested_bytes=365440",
+    "s6 select_cpu n=10 p50_ms=0.302 p95_ms=0.351 p99_ms=0.351 raw_ns=[326000, 309500, 321100, 302400, 301900, 301100, 308500, 302200, 351500, 298400]",
+    "s6 select_layout n=10 p50_ms=0.245 p95_ms=0.290 p99_ms=0.290 raw_ns=[257000, 245000, 259900, 245400, 245200, 243700, 250500, 245000, 290000, 242500]",
+    "s6 select_tessellation n=10 p50_ms=0.057 p95_ms=0.069 p99_ms=0.069 raw_ns=[69000, 64500, 61200, 57000, 56700, 57400, 58000, 57200, 61500, 55900]",
+    "s6 select_layout rust_test_thread_alloc_calls=635 rust_requested_bytes=75328",
+    "s6 select_tessellation rust_test_thread_alloc_calls=200 rust_requested_bytes=367232",
+    "s6 inspector_edit_cpu n=10 p50_ms=0.310 p95_ms=0.349 p99_ms=0.349 raw_ns=[320500, 308600, 349100, 308800, 318500, 307200, 316400, 306400, 310000, 321400]",
+    "s6 inspector_edit_layout n=10 p50_ms=0.252 p95_ms=0.286 p99_ms=0.286 raw_ns=[255400, 252300, 286000, 254200, 250200, 251300, 255700, 250800, 251600, 263600]",
+    "s6 inspector_edit_tessellation n=10 p50_ms=0.058 p95_ms=0.068 p99_ms=0.068 raw_ns=[65100, 56300, 63100, 54600, 68300, 55900, 60700, 55600, 58400, 57800]",
+    "s6 inspector_edit_layout rust_test_thread_alloc_calls=667 rust_requested_bytes=78193",
+    "s6 inspector_edit_tessellation rust_test_thread_alloc_calls=193 rust_requested_bytes=445944",
+    "s6 undo_cpu n=10 p50_ms=0.326 p95_ms=0.372 p99_ms=0.372 raw_ns=[350600, 320400, 325600, 372300, 317400, 331500, 357700, 341100, 316800, 314800]",
+    "s6 undo_layout n=10 p50_ms=0.267 p95_ms=0.309 p99_ms=0.309 raw_ns=[285200, 262700, 267400, 309200, 259000, 274400, 294700, 283900, 261000, 261000]",
+    "s6 undo_tessellation n=10 p50_ms=0.058 p95_ms=0.065 p99_ms=0.065 raw_ns=[65400, 57700, 58200, 63100, 58400, 57100, 63000, 57200, 55800, 53800]",
+    "s6 undo_layout rust_test_thread_alloc_calls=665 rust_requested_bytes=81627",
+    "s6 undo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442288",
+    "s6 redo_cpu n=10 p50_ms=0.333 p95_ms=0.382 p99_ms=0.382 raw_ns=[322000, 364500, 320800, 381600, 347200, 328000, 349200, 352200, 332700, 328400]",
+    "s6 redo_layout n=10 p50_ms=0.271 p95_ms=0.316 p99_ms=0.316 raw_ns=[260600, 300700, 256400, 315900, 286500, 268000, 288100, 293000, 270700, 271400]",
+    "s6 redo_tessellation n=10 p50_ms=0.061 p95_ms=0.066 p99_ms=0.066 raw_ns=[61400, 63800, 64400, 65700, 60700, 60000, 61100, 59200, 62000, 57000]",
+    "s6 redo_layout rust_test_thread_alloc_calls=666 rust_requested_bytes=83894",
+    "s6 redo_tessellation rust_test_thread_alloc_calls=190 rust_requested_bytes=442392",
+    "s6 after_ui process_working_set_bytes=83947520 process_lifetime_peak_working_set_bytes=97746944 process_lifetime_peak_commit_bytes=95875072",
+    "s6 viewport_fingerprint=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+    "s6 viewport_adapter=\"NVIDIA GeForce RTX 2060\" backend=Vulkan device_type=DiscreteGpu msaa=4",
+    "s6 viewport_gpu_adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan } resolved_msaa=4 shadow_resolution=2048 timestamp_period_ns=1",
+    "s6 viewport=800x450 covered_pixels=52493 stats=RenderStats { draws: 2000, draw_calls: 1, culled_instances: 0, culled_shadow_instances: 0, ui_draws: 0, passes: 2, skin_uniform_buffers: 0, shadow_skin_uniform_buffers: 0, directional_shadow_passes: 4, directional_shadow_draw_calls: 4, point_shadow_draw_calls: 0, env_map_passes: 0 }",
+    "s6 viewport_timestamped_cpu_submit n=30 p50_ms=1.274 p95_ms=1.344 p99_ms=1.357 raw_ns=[1293100, 1269200, 1274500, 1313200, 1294000, 1235300, 1220100, 1271500, 1299900, 1308200, 1226300, 1209800, 1243300, 1194800, 1216300, 1224200, 1197600, 1187400, 1208200, 1222100, 1323700, 1357500, 1291600, 1296100, 1343500, 1317600, 1304300, 1299100, 1291200, 1314500]",
+    "s6 viewport_timestamped_submit_through_queue_completion_wall n=30 p50_ms=1.455 p95_ms=1.635 p99_ms=2.100 raw_ns=[1440700, 1451300, 1477200, 1507300, 1448000, 1433800, 1405000, 2100200, 1634600, 1457500, 1425000, 1402800, 1388100, 1386800, 1398900, 1367600, 1382400, 1389700, 1393400, 1594000, 1619400, 1530100, 1485900, 1489700, 1519700, 1507900, 1494800, 1455300, 1476700, 1465100]",
+    "s6 viewport_gpu_offsets_ns=[[0, 34464, 56448, 79456, 237664, 313440, 362592], [0, 34784, 56992, 79712, 235520, 307200, 350176], [0, 34816, 57056, 79808, 238176, 315200, 360064], [0, 34496, 55840, 79392, 237984, 315040, 363040], [0, 34816, 53216, 71680, 229376, 306208, 349856], [0, 34400, 51648, 71392, 229376, 305600, 354752], [0, 34816, 53216, 71680, 225280, 301056, 344064], [0, 34816, 52960, 71680, 229376, 638976, 1005568], [0, 34688, 52992, 71264, 228544, 303104, 353280], [0, 34816, 53248, 71680, 225280, 306336, 355328], [0, 33792, 52224, 70656, 229856, 306080, 351232], [0, 34816, 53248, 71680, 228544, 304480, 352256], [0, 34816, 52832, 71680, 229376, 305152, 349696], [0, 34752, 52768, 71680, 229376, 307104, 349856], [0, 34816, 53184, 71680, 229376, 308992, 356352], [0, 34400, 52416, 71200, 223040, 294912, 337920], [0, 34784, 51968, 71936, 228096, 299776, 346880], [0, 34816, 53248, 71680, 229152, 305152, 353536], [0, 34752, 52704, 71552, 228608, 305152, 350016], [0, 34688, 52864, 70144, 221504, 297248, 342528], [0, 34496, 53184, 71264, 226976, 306592, 374464], [0, 33792, 52224, 70656, 224256, 301888, 346496], [0, 34336, 52736, 72000, 231744, 310944, 360416], [0, 34400, 52768, 71584, 231904, 307232, 356832], [0, 34464, 51808, 71296, 223840, 302944, 348768], [0, 34752, 53088, 71680, 231328, 307040, 350208], [0, 34336, 51360, 71104, 229024, 304864, 354464], [0, 34816, 53248, 71680, 230592, 306688, 350208], [0, 34816, 52800, 70880, 230432, 303104, 353792], [0, 34720, 53088, 71680, 229376, 307104, 356352]]",
+    "s6 viewport_gpu_shadow_cascade_0 n=30 p50_ms=0.022 p95_ms=0.022 p99_ms=0.023 raw_ns=[21600, 21888, 21088, 21024, 22048, 20928, 22304, 21952, 21792, 21696, 21504, 22528, 21920, 21760, 22400, 21600, 21248, 22464, 21856, 20992, 20864, 21504, 20800, 20960, 21088, 21824, 20640, 22400, 22112, 21920]",
+    "s6 viewport_gpu_shadow_cascade_1 n=30 p50_ms=0.013 p95_ms=0.017 p99_ms=0.017 raw_ns=[16672, 16416, 16544, 16544, 12288, 12704, 12288, 12288, 12416, 13376, 13632, 12288, 12288, 12352, 12288, 12704, 12736, 13376, 12352, 12736, 12704, 13504, 12736, 12704, 12704, 12352, 12640, 12288, 12288, 12384]",
+    "s6 viewport_gpu_shadow_cascade_2 n=30 p50_ms=0.013 p95_ms=0.017 p99_ms=0.017 raw_ns=[16640, 16608, 16672, 17440, 12320, 13728, 12320, 12576, 12544, 12288, 12288, 12288, 12704, 12768, 12352, 12768, 13664, 12288, 12800, 12704, 12736, 12288, 13056, 12768, 13376, 12448, 13696, 12288, 12736, 12448]",
+    "s6 viewport_gpu_shadow_cascade_3 n=30 p50_ms=0.058 p95_ms=0.059 p99_ms=0.059 raw_ns=[57856, 58720, 58016, 58176, 58688, 58080, 59392, 58592, 57760, 58784, 59232, 58880, 57344, 57344, 58464, 57824, 57856, 58976, 57472, 58912, 58144, 59104, 58848, 57920, 58272, 58496, 58080, 58816, 58144, 58400]",
+    "s6 viewport_gpu_instanced n=30 p50_ms=0.054 p95_ms=0.055 p99_ms=0.055 raw_ns=[54848, 52832, 54816, 53376, 54560, 55392, 53248, 53248, 54080, 55296, 55072, 53344, 53248, 55296, 55296, 53312, 53248, 53472, 54016, 54496, 53984, 55104, 53248, 53248, 54528, 54400, 53408, 53920, 52192, 53248]",
+    "s6 viewport_gpu_msaa_resolve n=30 p50_ms=0.023 p95_ms=0.025 p99_ms=0.026 raw_ns=[23968, 23712, 23328, 23392, 23392, 24416, 24448, 26080, 23968, 23392, 23712, 23200, 24352, 22624, 22784, 24000, 23840, 24544, 24288, 22752, 23520, 22720, 23200, 22976, 23296, 22688, 22976, 23040, 23584, 23808]",
+    "s6 viewport_gpu_tone_map n=30 p50_ms=0.012 p95_ms=0.013 p99_ms=0.016 raw_ns=[12288, 12320, 12256, 12288, 12448, 12288, 13440, 15680, 12288, 12352, 12288, 13472, 12160, 12064, 12288, 12288, 12288, 12640, 12448, 12288, 12608, 12512, 12448, 12288, 12288, 12288, 12288, 12288, 12416, 12288]",
+    "s6 viewport_gpu_pass_sum n=30 p50_ms=0.195 p95_ms=0.203 p99_ms=0.204 raw_ns=[203872, 202496, 202720, 202240, 195744, 197536, 197440, 200416, 194848, 197184, 197728, 196000, 194016, 194208, 195872, 194496, 194880, 197760, 195232, 194880, 194560, 196736, 194336, 192864, 195552, 194496, 193728, 195040, 193472, 194496]",
+    "s6 viewport_gpu_first_begin_to_last_end n=30 p50_ms=0.366 p95_ms=0.387 p99_ms=1.021 raw_ns=[374880, 362496, 372320, 375328, 362304, 367040, 357504, 1021248, 365568, 367680, 363520, 365728, 361856, 361920, 368640, 350208, 359168, 366176, 362464, 354816, 387072, 359008, 372864, 369120, 361056, 362496, 366752, 362496, 366208, 368640]",
+    "s6 viewport_gpu_timestamp=measured capture_off_on_rgba_equal_bytes=1440000 egui_gpu_compositor=unmeasured native_surface=unmeasured",
+    "s6 viewport_cpu_submit rust_test_thread_alloc_calls=301 rust_requested_bytes=1003262",
+    "s6 after_viewport process_working_set_bytes=305364992 process_lifetime_peak_working_set_bytes=307408896 process_lifetime_peak_commit_bytes=434499584",
+    "s6 final_hash=ac57d14b6fbfaecc",
+    "ok",
+    "",
+    "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 37 filtered out; finished in 1.95s",
+    "",
+    ""
+  ]
+}

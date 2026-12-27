@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName = 'City')][ValidateSet(50000, 200000)][int]$Instances = 200000,
     [Parameter(Mandatory, ParameterSetName = 'Crowd')][switch]$Crowd,
     [Parameter(Mandatory, ParameterSetName = 'Stream')][switch]$Streaming,
+    [Parameter(Mandatory, ParameterSetName = 'Editor')][switch]$Editor,
     [Parameter(Mandatory, ParameterSetName = 'System')]
     [ValidateSet('physics_yard_gpu', 'script_city_gpu')][string]$SystemTest
 )
@@ -14,7 +15,9 @@ $category = [Diagnostics.PerformanceCounterCategory]::new('GPU Process Memory')
 if (-not $category.ReadCategory().Contains('Dedicated Usage')) {
     throw '本机未提供 WDDM 进程专用内存计数器'
 }
-$test = if ($Streaming) {
+$test = if ($Editor) {
+    'app::editor_city_tests::editor_city_50k'
+} elseif ($Streaming) {
     'streaming'
 } elseif ($Crowd) {
     'crowd_500x200'
@@ -31,7 +34,9 @@ $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
-if ($Streaming) {
+if ($Editor) {
+    $start.Environment['XGC_S6_GPU_TIMESTAMPS'] = '1'
+} elseif ($Streaming) {
     # 由采集器核对输入指纹。拒绝用默认小样本或离屏进程替代实窗。
     if ($env:XGC_S5_PROFILE -ne '2gib' -or $env:XGC_S5_WINDOW -ne '1' -or
         $env:XGC_S5_GPU_TIMESTAMPS -ne '1' -or $env:XGC_S5_SESSION -cnotmatch '^session-memory-[a-f0-9]{32}-[1-5]$') {
@@ -67,7 +72,7 @@ try {
     $prefix = "pid_$($process.Id)_luid_"
     $last = 0
     do {
-        if ($Crowd -or $SystemTest -or $Streaming) {
+        if ($PSCmdlet.ParameterSetName -ne 'City') {
             # 基准内的工作集读数在画面对照前，外层继续观测到进程结束。
             $process.Refresh()
             try {
@@ -102,8 +107,15 @@ try {
     if ($output -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored;') {
         throw "未实际执行预期的单项基准 $test"
     }
-    if ($Crowd -or $SystemTest -or $Streaming) {
-        if ($Streaming) {
+    if ($PSCmdlet.ParameterSetName -ne 'City') {
+        if ($Editor) {
+            if ($output -notmatch "s6 fixture=project-$($process.Id)-\d+ entities=50000 parents=49949 mesh_entities=2000 " -or
+                $output -notmatch 's6 viewport_gpu_timestamp=measured capture_off_on_rgba_equal_bytes=1440000 ' -or
+                $output -notmatch 's6 after_viewport process_working_set_bytes=\d+ process_lifetime_peak_working_set_bytes=([1-9]\d*) ') {
+                throw '编辑器工作量、视口计时或工作集异常'
+            }
+            $budget = 1000000000L
+        } elseif ($Streaming) {
             if ($output -notmatch "S5 run_dir=.*\\2gib-$($process.Id)-\d+" -or
                 $output -notmatch 'S5 profile=2gib steps=3600 simulated_seconds=60\.000 zones=128 ' -or
                 $output -notmatch 'S5 gpu_pass_sum samples=3600 ' -or
@@ -175,7 +187,7 @@ try {
         $receipt.affinity = $mask
     }
     ($receipt + $evidence) | ConvertTo-Json -Depth 6
-    # S1 只约束显存。S2 至 S5 只有总预算，保守地把两个峰值相加。
+    # S1 只约束显存。S2 至 S6 只有总预算，保守地把两个峰值相加。
     if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }
 } finally {
     $process.Dispose()
