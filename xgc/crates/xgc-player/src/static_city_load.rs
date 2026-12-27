@@ -65,6 +65,8 @@ fn cold() {
     assert_world(runner.world(), count);
     assert_frame(stats, count);
     assert_cascades(stats, count);
+    let image = std::env::current_exe().unwrap();
+    record["image"] = json!(image.file_name().unwrap().to_str().unwrap());
     record["instances"] = json!(count);
     record["main"] = json!(count - stats.culled_instances);
     record["shadow"] = json!(count * fixture::CSM_CASCADES - stats.culled_shadow_instances);

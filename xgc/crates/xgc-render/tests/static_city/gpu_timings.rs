@@ -41,6 +41,7 @@ pub(super) fn measure(
     let timings = context.finish_pass_timings().unwrap();
     assert_eq!(timings.len(), pass_count);
     let mut by_pass = vec![Vec::with_capacity(samples); stride];
+    let mut offsets = Vec::with_capacity(samples);
     let mut sums = Vec::with_capacity(samples);
     let mut spans = Vec::with_capacity(samples);
     for frame in timings.chunks_exact(stride) {
@@ -55,6 +56,13 @@ pub(super) fn measure(
         sums.push(sum);
         let start = frame.iter().map(|timing| timing.start).min().unwrap();
         let end = frame.iter().map(|timing| timing.end).max().unwrap();
+        // 仅有各通道时长无法复核通道间隙或重叠。按实际编码顺序保留相对起点。
+        offsets.push(
+            frame
+                .iter()
+                .map(|timing| (timing.start - start).as_nanos())
+                .collect::<Vec<_>>(),
+        );
         spans.push(end - start);
     }
     let passes: BTreeMap<_, _> = expected
@@ -65,6 +73,7 @@ pub(super) fn measure(
     json!({
         "timestamp_period_ns": context.queue().get_timestamp_period(),
         "passes_per_frame": stride,
+        "offsets_ns": offsets,
         "pass_ms": passes,
         "pass_sum_ms": distribution(&sums),
         "first_begin_to_last_end_ms": distribution(&spans),

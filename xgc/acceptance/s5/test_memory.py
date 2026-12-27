@@ -18,7 +18,7 @@ import memory
 from capture_first import fingerprint
 from first import FIXTURE, HERE, check_round, load_series, read_payload
 from verify import verify
-from memory import BUDGET, check_affinity, check_batch, check_inputs, check_memory, check_samples, review
+from memory import BUDGET, WDDM, check_affinity, check_batch, check_inputs, check_memory, review
 
 
 ROOT = HERE / "first-traversal" / "journal"
@@ -293,7 +293,7 @@ class MemoryTests(unittest.TestCase):
                        dict(elapsed_ms=30_000, dedicated_bytes=0),
                        dict(elapsed_ms=30_020, dedicated_bytes=300)])
         with self.assertRaises(AssertionError):
-            check_samples(row, 60_000)
+            WDDM["check_samples"](row, 60_000)
 
 
 if __name__ == "__main__":

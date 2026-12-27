@@ -94,9 +94,6 @@ fn cold() {
     assert_eq!(record["skin_meshes"], 1);
     assert_playing(runner.world());
     assert_frame(stats, true);
-    // 在首帧计量之外记录进程与轮次，复核原生和发布包交替执行的顺序。
-    record["pid"] = json!(std::process::id());
-    record["finished_ns"] = json!(std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos());
     record["instances"] = json!(CHARACTERS);
     record["joints"] = json!(JOINTS);
     record["animations"] = json!(ANIMATION_INSTANCES);

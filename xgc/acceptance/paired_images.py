@@ -1,7 +1,6 @@
 """S1 同机交替首帧测量。每个入口用新文件名启动，再用原名启动，分开保留两次读数。"""
 
 import argparse
-import hashlib
 import json
 import shutil
 import subprocess
@@ -10,18 +9,14 @@ from pathlib import Path
 from uuid import uuid4
 
 import cold
-
-
-def digest(exe):
-    with exe.open("rb") as src:
-        return hashlib.file_digest(src, "sha256").hexdigest()
+from series import digest
 
 
 def capture(out, fixtures, base, head):
     out.mkdir(parents=True, exist_ok=False)
-    executables = {"base": base, "head": head}
+    executables = {"base": base, "head": head} if base is not None else {"head": head}
     hashes = {key: digest(exe) for key, exe in executables.items()}
-    if hashes["base"] == hashes["head"]:
+    if base is not None and hashes["base"] == hashes["head"]:
         raise ValueError("两版播放器相同")
     runs = []
     failures = {}
@@ -56,6 +51,7 @@ def capture(out, fixtures, base, head):
     if failures:
         (out / "failures.json").write_text(json.dumps(failures, ensure_ascii=False, indent=2), encoding="utf8")
         raise ValueError(f"采集失败 {failures}")
+    return metadata
 
 
 if __name__ == "__main__":
@@ -63,13 +59,13 @@ if __name__ == "__main__":
     for arg in ("out", "fixtures", "base", "head"):
         parser.add_argument(arg, type=Path)
     args = parser.parse_args()
-    capture(args.out, args.fixtures.resolve(), args.base, args.head)
+    metadata = capture(args.out, args.fixtures.resolve(), args.base, args.head)
     missed = []
     for side in ("base", "head"):
         for phase in ("first", "repeat"):
             print(side, phase)
             try:
-                cold.verify(args.out / side / phase, 5)
+                cold.verify(args.out / side / phase, 5, city_inputs=metadata["inputs"])
             except SystemExit as error:
                 print(error)
                 if side == "head":

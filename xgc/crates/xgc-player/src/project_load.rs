@@ -99,6 +99,8 @@ pub(super) fn first_frame(
     let ms = |a: Instant, b: Instant| (b - a).as_secs_f64() * 1000.0;
     FirstFrame {
         record: json!({
+            // 计时结束后记录，便于 S1 和 S3 复核原生和发布包的实际启动顺序。
+            "pid":std::process::id(), "finished_ns":std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos(),
             "cooked":cooked, "skin_meshes":renderer.gpu_skin_mesh_count(), "static_meshes":renderer.gpu_mesh_count(),
             "adapter":format!("{:?}", gpu.adapter_info()),
             "world":format!("{:016x}",runner.world().state_hash()),"rgba8":image_hash(&pixels),

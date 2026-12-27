@@ -190,6 +190,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_cold.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/test_city.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/city.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_crowd.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/crowd.py

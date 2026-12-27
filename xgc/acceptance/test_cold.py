@@ -137,6 +137,17 @@ class PackageDigest(unittest.TestCase):
 
 
 class InstancedPipelines(unittest.TestCase):
+    def test_wrong_world_digest_invalidates_even_twenty_fast_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "load"
+            shutil.copytree(cold.HERE / "s1/evidence/shared-load-20261226", out)
+            path = out / "inputs.json"
+            files = json.loads(path.read_bytes())
+            files["200000/Scenes/city.json"]["sha256"] = "0" * 64
+            path.write_text(json.dumps(files), encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "静态城输入"):
+                cold.verify(out, 5)
+
     def test_paired_capture_finishes_after_failure_and_rejects_an_adapter_change(self):
         seen = []
 
@@ -192,10 +203,10 @@ class InstancedPipelines(unittest.TestCase):
         for side, counts in missed_counts.items():
             if counts:
                 with self.assertRaisesRegex(SystemExit, f"超过 .* 的记录有 {10 * len(counts)} 份"):
-                    cold.verify(pairs / side / "first", 5)
+                    cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"])
             else:
-                cold.verify(pairs / side / "first", 5)
-            cold.verify(pairs / side / "repeat", 5)
+                cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"])
+            cold.verify(pairs / side / "repeat", 5, city_inputs=metadata["inputs"])
         cold.verify(root / "s1", 5)
         cold.verify(root / "s3", 5, cold.CROWD_ORDER)
         return metadata

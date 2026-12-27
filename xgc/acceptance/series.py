@@ -141,3 +141,11 @@ def review(root, receipt, *, inspect, budget, limits, inputs, rgba_sha):
             require(median <= limits[name] * 1_000_000, f"{name} p99 超预算，五轮纳秒值 {values}")
         summary[name] = {"min": min(values) / 1e6, "median": median / 1e6, "max": max(values) / 1e6}
     return {"peak_bytes": peaks, "p99_ms": summary}, frames.pop()
+
+
+def frame_hash(rgba):
+    # 与宿主逐字节 FNV-1a 对照。不能仅核对十条日志中的字符串相同。
+    value = 0xcbf29ce484222325
+    for byte in rgba:
+        value = ((value ^ byte) * 0x100000001b3) & 0xffffffffffffffff
+    return f"{value:016x}"

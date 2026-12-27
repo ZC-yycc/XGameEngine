@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
 import subprocess
 from pathlib import Path
@@ -41,7 +42,8 @@ def prepare(out, exe, cli, counts):
         if count == 500:
             run(log, test(exe, "prepare", count), XGC_S3_PROJECT=str(out.resolve() / "native-500"))
         else:
-            run(log, test(exe, "prepare", count), XGC_S1_INSTANCES=str(count))
+            run(log, test(exe, "prepare", count), XGC_S1_INSTANCES=str(count),
+                XGC_S1_ASSET_ROOT=str(out.resolve()))
         project = source(out, count)
         native = Path(project["root"])
         package = out.resolve() / f"pack-{count}"
@@ -144,11 +146,27 @@ def verify_crowd_inputs(out, source_row):
     return files
 
 
-def verify(out, rounds, order=ORDER):
+def verify_city_inputs(files):
+    # 新旧发布清单的内容随打包实现而变化，原生项目与 XGCB 世界应始终是同一份夹具。
+    source = HERE / "s1/evidence/shared-load-20261226/inputs.json"
+    reference = json.loads(source.read_bytes())
+    if set(files) != set(reference):
+        raise ValueError("静态城输入清单不完整")
+    for key, expected in reference.items():
+        entry = files[key]
+        if (entry["bytes"] <= 0 or not re.fullmatch("[a-f0-9]{64}", entry["sha256"])
+                or (not key.endswith("/cook.json") and entry != expected)):
+            raise ValueError(f"静态城输入与基线不符 {key}")
+    return files
+
+
+def verify(out, rounds, order=ORDER, *, city_inputs=None):
     if (out / "failures.json").exists():
         raise ValueError(f"{out} 含失败样本，请查看 failures.json")
-    files = None
     if order == ORDER:
+        # 新文件名与同名再次启动共用一份输入清单，存放在同一轮的 pairs.json 里。
+        files = verify_city_inputs(city_inputs if city_inputs is not None else
+                                   json.loads((out / "inputs.json").read_bytes()))
         baseline = json.loads((HERE / "s1/evidence/s1-visibility-20261226.json").read_text(encoding="utf8"))
     else:
         source_row = json.loads((out / "source.json").read_text(encoding="utf8"))

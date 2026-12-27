@@ -234,7 +234,8 @@ fn static_city() {
     let pixels = || context.read_texture_rgba8(&target, WIDTH, HEIGHT).unwrap();
     let lit = pixels();
     assert_eq!(lit.len(), (WIDTH * HEIGHT * 4) as usize);
-    if let Some(path) = std::env::var_os("XGC_S1_RGBA8_OUT") {
+    let output = std::env::var_os("XGC_S1_RGBA8_OUT").map(std::path::PathBuf::from);
+    if let Some(path) = &output {
         fs::write(path, &lit).expect("写 S1 同机 RGBA8 对照失败");
     }
     assert_frame(
@@ -258,11 +259,17 @@ fn static_city() {
         renderer.render(&context, &target, &world).unwrap(),
         instances,
     );
-    let shadow_changed_pixels = lit
-        .chunks_exact(4)
-        .zip(pixels().chunks_exact(4))
-        .filter(|(a, b)| a != b)
-        .count();
+    let changed = |label: &str| {
+        let other = pixels();
+        if let Some(path) = &output {
+            fs::write(path.with_extension(label), &other).expect("保存 S1 灯光对照失败");
+        }
+        lit.chunks_exact(4)
+            .zip(other.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count()
+    };
+    let shadow_changed_pixels = changed("no-shadow");
     assert!(shadow_changed_pixels > 0, "关闭方向光阴影必须改变输出");
     let mut without_points = original_env.clone();
     without_points.lights.truncate(1);
@@ -271,11 +278,7 @@ fn static_city() {
         renderer.render(&context, &target, &world).unwrap(),
         instances,
     );
-    let point_changed_pixels = lit
-        .chunks_exact(4)
-        .zip(pixels().chunks_exact(4))
-        .filter(|(a, b)| a != b)
-        .count();
+    let point_changed_pixels = changed("no-points");
     assert!(point_changed_pixels > 0, "移除点光必须改变输出");
     world.set_environment(original_env);
     assert_eq!(world.state_hash(), before_hash);
@@ -309,6 +312,7 @@ fn static_city() {
             "authored_directional": 1, "authored_points": POINT_LIGHTS,
             "packed_directional_from_source": 1, "packed_points_from_source": PACKED_LIGHT_LIMIT - 1,
             "csm_cascades": cold.directional_shadow_passes, "csm_resolution": resolved.shadow_resolution },
+        "adapter_info": format!("{adapter:?}"),
         "adapter": { "name": adapter.name, "backend": format!("{:?}", adapter.backend),
             "device_type": format!("{:?}", adapter.device_type), "driver": adapter.driver,
             "driver_info": adapter.driver_info },

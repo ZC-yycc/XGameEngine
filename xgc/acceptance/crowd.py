@@ -11,7 +11,7 @@ import tempfile
 import cold
 import series
 import systems
-from series import digest, require, sha
+from series import digest, frame_hash, require, sha
 from systems import check_case, single
 
 HERE = Path(__file__).resolve().parent
@@ -131,14 +131,6 @@ def loads(folder):
     payload = json.dumps([files, rows], sort_keys=True, separators=(",", ":")).encode()
     models = {p: files[f"native/500/Models/{p}"]["sha256"] for p in MODELS}
     return row["adapter"], models, sha(payload)
-
-
-def frame_hash(rgba):
-    # 与宿主逐字节 FNV-1a 对照。不能仅核对十条日志中的字符串相同。
-    value = 0xcbf29ce484222325
-    for byte in rgba:
-        value = ((value ^ byte) * 0x100000001b3) & 0xffffffffffffffff
-    return f"{value:016x}"
 
 
 def changed_pixels(reference, comparison, label):

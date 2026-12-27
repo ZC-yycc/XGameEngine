@@ -19,12 +19,11 @@ def percentiles(values):
     return [ordered[(len(values) * rank + 99) // 100 - 1] / 1e6 for rank in (50, 95, 99)]
 
 
-def verify(path, count, reference):
-    text = path.read_text(encoding="utf8")
+def verify(text, name, count, reference):
 
     def require(valid, reason):
         if not valid:
-            raise ValueError(f"{path.name} 未通过{reason}")
+            raise ValueError(f"{name} 未通过{reason}")
 
     require("test result: ok. 1 passed; 0 failed" in text, "实窗测试")
     require("window=1920x1080 surface=" in text and "present_mode=Fifo" in text, "交换链规格")
@@ -62,9 +61,9 @@ def verify(path, count, reference):
         ns["present"].append(present)
         ns["start_to_present"].append(end - start)
         ns["step_to_present"].append(end - deadline)
-        for name, a, b in zip(PASSES, ticks[::2], ticks[1::2]):
-            require(0 <= a < b, f"第 {i} 帧 {name} 设备时钟")
-            ns[name].append(b - a)
+        for label, a, b in zip(PASSES, ticks[::2], ticks[1::2]):
+            require(0 <= a < b, f"第 {i} 帧 {label} 设备时钟")
+            ns[label].append(b - a)
         ns["gpu_sum"].append(sum(ticks[1::2]) - sum(ticks[::2]))
         ns["gpu_span"].append(max(ticks[1::2]) - min(ticks[::2]))
     ms = {key: percentiles(values) for key, values in ns.items()}
@@ -73,6 +72,22 @@ def verify(path, count, reference):
         "elapsed_ms": last / 1e6, "missed_slots": sum(t * 60 > 1e9 for t in ns["step_to_present"]),
         "ms_p50_p95_p99": ms,
     }
+
+
+def sample(path, exe, count, env):
+    with path.open("xb") as out:
+        subprocess.run(
+            [exe.resolve(), "static_city_window", "--exact", "--ignored",
+             "--nocapture", "--test-threads=1"], check=True, stdout=out,
+            stderr=subprocess.STDOUT, env=dict(env, XGC_S1_INSTANCES=str(count)))
+
+
+def check_budget(results):
+    for i, result in enumerate(results, 1):
+        ms = result["ms_p50_p95_p99"]
+        if (result["elapsed_ms"] > FRAMES * 1000 / 60 or ms["start_to_present"][2] > 6.7
+                or ms["gpu_sum"][2] > 11 or ms["gpu_span"][2] > 11):
+            raise SystemExit(f"第 {i} 轮未达固定步吞吐或 CPU / GPU 预算")
 
 
 def main():
@@ -88,19 +103,11 @@ def main():
     for i, count in enumerate(ORDER, 1):
         path = args.directory / f"run-{i}.log"
         if args.capture:
-            with path.open("xb") as out:
-                subprocess.run(
-                    [args.capture.resolve(), "static_city_window", "--exact", "--ignored",
-                     "--nocapture", "--test-threads=1"], check=True, stdout=out,
-                    stderr=subprocess.STDOUT, env=dict(os.environ, XGC_S1_INSTANCES=str(count)))
+            sample(path, args.capture, count, os.environ)
         reference = references["after1" if count == 200000 else "after50g"]
-        results.append(verify(path, count, reference))
+        results.append(verify(path.read_text(encoding="utf8"), path.name, count, reference))
     print(json.dumps(results, indent=2))
-    for i, result in enumerate(results, 1):
-        ms = result["ms_p50_p95_p99"]
-        if (result["elapsed_ms"] > FRAMES * 1000 / 60 or ms["start_to_present"][2] > 6.7
-                or ms["gpu_sum"][2] > 11 or ms["gpu_span"][2] > 11):
-            raise SystemExit(f"第 {i} 轮未达固定步吞吐或 CPU / GPU 预算")
+    check_budget(results)
 
 
 if __name__ == "__main__":

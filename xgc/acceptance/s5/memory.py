@@ -12,7 +12,7 @@ from capture_first import ASSETS, HERE, ROOT, archive_round, digest, fingerprint
 from first import FIXTURE, check_distinct, check_round, load_series, read_payload
 from verify import verify
 
-COMBINED_PEAK = runpy.run_path(str(HERE.parent / "wddm.py"))["combined_peak"]
+WDDM = runpy.run_path(str(HERE.parent / "wddm.py"))
 BUDGET = 2_000_000_000
 
 
@@ -55,29 +55,6 @@ def capture(exe, output, timed):
         print(row["peak_working_set_bytes"], row["peak_sampled_bytes"], row["polls"], flush=True)
 
 
-def check_samples(row, wall):
-    """用每次轮询的时间恢复计数。零值也要保留，不能把两段零散记录拼成完整遍历。"""
-    times = row["poll_ms"]
-    assert len(times) == row["polls"] and all(type(t) is int for t in times)
-    assert 0 <= times[0] and times[-1] <= row["duration_ms"]
-    gaps = [end - start for start, end in zip(times, times[1:])]
-    assert min(gaps) > 0 and max(times[0], max(gaps)) == row["max_poll_gap_ms"]
-    values = {point["elapsed_ms"]: point["dedicated_bytes"] for point in row["changes"]}
-    assert times[0] in values and values.keys() <= set(times)
-    since = None
-    active = longest = 0
-    for ms in times:
-        if ms in values:
-            if values[ms] == 0:
-                since = None
-            elif since is None:
-                since = ms
-        if since is not None:
-            active += 1
-            longest = max(longest, ms - since)
-    assert active == row["nonzero_polls"] and longest >= wall
-
-
 def check_memory(row, record, metrics):
     log = row["benchmark_log"]
     run = record["run"]
@@ -92,9 +69,9 @@ def check_memory(row, record, metrics):
         reported = float(re.search(rf"\b{field}=(\d+\.\d{{3}})\b", gpu)[1])
         assert abs(metrics["gpu_pass_sum_" + field] - reported) <= 0.00051, field
     inner = int(re.search(r"\bpeak_process_ram_bytes=Some\((\d+)\)", record["final"])[1])
-    total = COMBINED_PEAK(row, inner, BUDGET, run)
+    total = WDDM["combined_peak"](row, inner, BUDGET, run)
     wall = float(re.search(r"\btraversal_wall_ms=([\d.]+)", record["final"])[1])
-    check_samples(row, wall)
+    WDDM["check_samples"](row, wall)
     if total > BUDGET:
         raise ValueError(f"{run} 工作集与专用显存的峰值之和 {total} 超出 {BUDGET} B")
     return total

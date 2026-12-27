@@ -42,7 +42,6 @@ if ($Editor) {
         $env:XGC_S5_GPU_TIMESTAMPS -ne '1' -or $env:XGC_S5_SESSION -cnotmatch '^session-memory-[a-f0-9]{32}-[1-5]$') {
         throw '请通过 S5 内存采集器启动实窗观测'
     }
-    $ticks = [Collections.Generic.List[long]]::new()
     $mask = [Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity.ToInt64()
 } elseif ($Crowd) {
     $start.Environment['XGC_S3_GPU_TIMESTAMPS'] = '1'
@@ -54,6 +53,8 @@ if ($Editor) {
     [void]$start.Environment.Remove('XGC_S1_RGBA8_OUT')
 }
 
+$recordTimes = $Streaming -or $PSCmdlet.ParameterSetName -eq 'City'
+if ($recordTimes) { $ticks = [Collections.Generic.List[long]]::new() }
 $changes = [Collections.Generic.List[object]]::new()
 $polls = 0
 $active = 0
@@ -86,7 +87,7 @@ try {
         $maxGap = [Math]::Max([long]$maxGap, ($now - $last))
         $last = $now
         $polls++
-        if ($Streaming) { $ticks.Add($now) }
+        if ($recordTimes) { $ticks.Add($now) }
         # 同一时刻按适配器求和，不能把各适配器不同时间的峰值相加。
         $bytes = 0L
         foreach ($counter in $readings['Dedicated Usage'].Values) {
@@ -157,17 +158,15 @@ try {
     } else {
         if ($output -notmatch '(?m)^S1_RESULT (.+)$') { throw '未得到静态城实测结果' }
         $result = $Matches[1] | ConvertFrom-Json
-        if ($result.workload.instances -ne $Instances -or $result.gpu.passes_per_frame -ne 7 -or
+        if ($output -notmatch "S1_FIXTURE assets-$($process.Id)-\d+" -or
+            $result.workload.instances -ne $Instances -or $result.gpu.passes_per_frame -ne 7 -or
             $result.draw_calls.directional_shadow -ne 4 -or $result.draw_calls.main_geometry -ne 1) {
             throw '静态城场景或绘制通道与验收口径不一致'
         }
         $budget = 3000000000L
         $evidence = [ordered]@{
-            instances = $Instances
-            adapter = $result.adapter
-            evidence = $result.evidence
-            warmup = $result.warmup
-            samples = $result.samples
+            # 保留逐帧样本及实际进程身份，让离线复核能排除错档和漏绘。
+            benchmark_log = $output -split "\r?\n"
         }
     }
     if ($active -lt 10) { throw '缺少有效的进程专用内存采样' }
@@ -182,10 +181,8 @@ try {
         budget_bytes = $budget
         changes = $changes
     }
-    if ($Streaming) {
-        $receipt.poll_ms = $ticks
-        $receipt.affinity = $mask
-    }
+    if ($recordTimes) { $receipt.poll_ms = $ticks }
+    if ($Streaming) { $receipt.affinity = $mask }
     ($receipt + $evidence) | ConvertTo-Json -Depth 6
     # S1 只约束显存。S2 至 S6 只有总预算，保守地把两个峰值相加。
     if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }

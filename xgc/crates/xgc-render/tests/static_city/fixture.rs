@@ -81,11 +81,18 @@ impl City {
     }
 
     pub(super) fn write_assets(assets_subdir: &str) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../tmp")
-            .join(assets_subdir)
-            .join(format!("assets-{}", std::process::id()));
-        fs::create_dir_all(root.join("Materials")).unwrap();
+        // 同批会反复拉起进程，PID 可能复用。独占新目录，不能读到上一轮的项目清单。
+        let parent = std::env::var_os("XGC_S1_ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tmp"))
+            .join(assets_subdir);
+        fs::create_dir_all(&parent).unwrap();
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let name = format!("assets-{}-{nonce}", std::process::id());
+        let root = parent.join(&name);
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(root.join("Materials")).unwrap();
+        println!("S1_FIXTURE {name}");
         let materials = std::array::from_fn(|index| {
             let asset = format!("Materials/building-{index}.mat");
             let [r, g, b, a] = MATERIAL_COLORS[index];
