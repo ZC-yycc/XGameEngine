@@ -152,6 +152,29 @@ class MemoryTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             review(self.timed, ROOT / "memory", ROOT / "memory")
 
+    def test_polling_rejects_changed_program_despite_cached_digest(self):
+        source = [[*r[:3], key] for r, key in zip(self.row["inputs"], self.row["source_ids"])]
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            exe = work / "probe"
+            exe.write_bytes(b"abc")
+            expected = memory.digest(exe)
+
+            def prepare(*_):
+                exe.write_bytes(b"abC")
+                return work, {}
+
+            with patch.object(memory, "manifest", return_value=source), \
+                    patch.object(memory, "prepare", prepare), \
+                    patch.dict(self.timed[0][1], exe_sha256=expected), \
+                    patch.object(memory, "digest", return_value=expected), \
+                    patch("program_image.digest", return_value=expected), \
+                    patch.object(memory.subprocess, "run", side_effect=AssertionError("启动了显存采样")), \
+                    self.assertRaisesRegex(ValueError, "程序"):
+                memory.capture(exe, work / "out", self.timed)
+            self.assertTrue((work / "image-check.json").is_file())
+            self.assertFalse((work / "memory.json").exists())
+
     def test_memory_cannot_mix_cpu_masks(self):
         mask = self.row["affinity"]
         check_affinity([mask] * 5)
@@ -223,7 +246,7 @@ class MemoryTests(unittest.TestCase):
             with patch.object(memory, "manifest", scan), \
                     patch("capture_first.manifest", scan), \
                     patch.object(memory, "prepare", return_value=(work, {})), \
-                    patch.object(memory, "digest", return_value=self.record["exe_sha256"]), \
+                    patch.dict(self.timed[0][1], exe_sha256=memory.digest(Path(__file__))), \
                     patch.object(memory.subprocess, "run", fail), \
                     self.assertRaises(subprocess.CalledProcessError) as error:
                 memory.capture(Path(__file__), base / "out", self.timed)
@@ -262,7 +285,7 @@ class MemoryTests(unittest.TestCase):
 
             with patch.object(memory, "manifest", return_value=original), \
                     patch.object(memory, "prepare", return_value=(work, {})), \
-                    patch.object(memory, "digest", return_value=self.record["exe_sha256"]), \
+                    patch.dict(self.timed[0][1], exe_sha256=memory.digest(Path(__file__))), \
                     patch.object(memory.subprocess, "run", run), \
                     self.assertRaises(subprocess.CalledProcessError) as error:
                 memory.capture(Path(__file__), Path(temp) / "out", self.timed)

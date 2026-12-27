@@ -1,9 +1,13 @@
 """只修改现有回执里的单项，防止不完整或错配的对照被当成通过。"""
 
 import json
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from lod import RECEIPT, verify
+from lod import RECEIPT, capture, verify
 
 
 class LodEvidence(unittest.TestCase):
@@ -12,6 +16,22 @@ class LodEvidence(unittest.TestCase):
 
     def test_missing_pair(self):
         self.assertRaises(AssertionError, verify, self.runs[:-2])
+
+    def test_executable_is_pinned_before_first_asset_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            programs = {name: root / name for name in ("base", "head")}
+            for name, exe in programs.items():
+                exe.write_bytes(name.encode())
+
+            def run(cmd, **_):
+                if cmd[0] != "robocopy.exe":
+                    self.fail("启动了与本批基线不符的程序")
+                programs["base"].write_bytes(b"Base")
+                return subprocess.CompletedProcess(cmd, 1, b"")
+
+            with patch.object(subprocess, "run", run), self.assertRaisesRegex(ValueError, "程序"):
+                capture(root / "out", programs)
 
     def test_same_inputs(self):
         self.runs[1]["files"] = self.runs[0]["files"]

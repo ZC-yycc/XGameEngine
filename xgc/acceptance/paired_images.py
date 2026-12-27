@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import cold
+from program_image import checked_image
 from series import digest
 
 
@@ -32,20 +33,19 @@ def capture(out, fixtures, base, head):
                 with tempfile.TemporaryDirectory(dir=out) as tmp:
                     image = Path(tmp).resolve() / f"s1-{uuid4().hex}.exe"
                     shutil.copyfile(executables[side], image)
-                    if digest(image) != hashes[side]:
-                        raise ValueError("播放器副本摘要不一致")
                     runs.append({"log": name, "side": side, "image": image.name})
                     for phase in ("first", "repeat"):
                         log = out / side / phase / name
-                        try:
-                            row = cold.sample(log, image, fixtures, count, cooked)
-                            if adapter is None:
-                                adapter = row["adapter"]
-                            if row["adapter"] != adapter:
-                                raise ValueError("两版全部样本须使用同一显卡和驱动")
-                            print(side, phase, name, row["ms"]["to_first_frame"], flush=True)
-                        except (subprocess.CalledProcessError, ValueError, KeyError) as error:
-                            failures[log.relative_to(out).as_posix()] = str(error)
+                        with checked_image(image, hashes[side], log.parent / "image-check.json"):
+                            try:
+                                row = cold.sample(log, image, fixtures, count, cooked)
+                                if adapter is None:
+                                    adapter = row["adapter"]
+                                if row["adapter"] != adapter:
+                                    raise ValueError("两版全部样本须使用同一显卡和驱动")
+                                print(side, phase, name, row["ms"]["to_first_frame"], flush=True)
+                            except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+                                failures[log.relative_to(out).as_posix()] = str(error)
     metadata = {"sha256": hashes, "runs": runs, "inputs": cold.inputs(fixtures, [50000, 200000])}
     (out / "pairs.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf8")
     if failures:

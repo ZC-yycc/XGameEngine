@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import zipfile
 
+from program_image import checked_image
 from s1 import startup, window
 from series import check_passes, digest, executable, frame_hash, percentile, require, sha
 from systems import check_case, single
@@ -62,19 +63,21 @@ def capture(out):
     }
     cli = executable(["build", "-p", "xgc-cli"], "xgc")
     binaries = {k: digest(p) for k, p in programs.items()}
-    startup.capture(out / "load", programs["player"], cli)
+    with checked_image(programs["player"], binaries["player"], out / "player-check.json"), \
+            checked_image(cli, digest(cli), out / "cli-check.json"):
+        startup.capture(out / "load", programs["player"], cli)
     runs = {}
     for kind, count, name in protocol():
         print(name, count, flush=True)
         key = "window" if kind == "window" else "render"
         exe = programs[key]
-        require(digest(exe) == binaries[key], f"{name} 程序改变")
         with tempfile.TemporaryDirectory(prefix="xgc-s1-") as tmp:
             env = dict(os.environ, XGC_S1_ASSET_ROOT=tmp, XGC_S1_INSTANCES=str(count))
             for var in ("XGC_S1_GPU_TIMESTAMPS", "XGC_S1_RGBA8_OUT"):
                 env.pop(var, None)
             path = out / name
-            sample(path, exe, kind, count, env)
+            with checked_image(exe, binaries[key], out / f"{name}.image-check.json"):
+                sample(path, exe, kind, count, env)
             fixture, = Path(tmp).glob("*/assets-*")
             images = {}
             if kind in ("cpu", "gpu"):

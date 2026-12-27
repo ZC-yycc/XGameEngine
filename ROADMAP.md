@@ -17,6 +17,8 @@
 
 ### 2026-12-28 XGC 割接
 
+- [x] [S1 与 S5 采集程序启动校验、异常副本拦截与回归](xgc/acceptance/s5/README.md#2026-12-28-验收机与程序校验)。
+- [ ] [验收机内存故障检修与稳定性复测](xgc/acceptance/s5/README.md#恢复采集)。
 - [x] [M3 五万实体原生窗口合成、编辑操作与 present 返回](xgc/acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)。
 
 - [x] [S5 实窗、离屏、显存联合采集入口和历史长帧分段复核](xgc/acceptance/s5/README.md#2026-12-28-中档联合采集)。

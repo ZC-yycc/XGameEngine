@@ -10,7 +10,7 @@ from statistics import median
 import subprocess
 import time
 
-from capture_first import ASSETS, ROOT, digest, manifest
+from capture_first import ASSETS, ROOT, checked_image, digest, manifest
 
 HERE = Path(__file__).resolve().parent
 RECEIPT = HERE / "lod.json"
@@ -25,6 +25,7 @@ ROW = re.compile(r"LOD zone=(\d+) far_ready=(true|false) near_ready=(true|false)
 
 def capture(directory, executables):
     directory.mkdir()
+    hashes = {side: digest(exe) for side, exe in executables.items()}
     env = {k: v for k, v in os.environ.items() if not k.startswith("XGC_S5_")}
     runs = []
     for n, side in enumerate(ORDER):
@@ -37,13 +38,14 @@ def capture(directory, executables):
             raise RuntimeError(f"新目录复制失败 {n}，退出码 {copy.returncode}")
         env["XGC_LOD_ASSETS"] = str(root.resolve())
         exe = executables[side]
-        sha = digest(exe)
+        sha = hashes[side]
         path = directory / f"{n}.log"
-        start = time.time_ns()
-        with path.open("xb") as log:
-            subprocess.run([exe, TEST, "--exact", "--ignored", "--nocapture", "--test-threads=1"],
-                           env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
-        stop = time.time_ns()
+        with checked_image(exe, sha, directory / f"{n}.image-check.json"):
+            start = time.time_ns()
+            with path.open("xb") as log:
+                subprocess.run([exe, TEST, "--exact", "--ignored", "--nocapture", "--test-threads=1"],
+                               env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+            stop = time.time_ns()
         rows = manifest(root)
         body = path.read_text(encoding="utf8").splitlines()
         runs.append(dict(side=side, exe_sha256=sha, start=start, stop=stop, copy="robocopy /J",

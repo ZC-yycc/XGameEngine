@@ -8,16 +8,16 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import uuid
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from program_image import checked_image
+from series import digest
+
 ROOT = HERE.parents[2] / "tmp" / "xgc-s5"
 ASSETS = "assets-2gib"
-
-
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def environment(window):
@@ -48,11 +48,11 @@ def prepare(window, session):
     return work, env
 
 
-def capture(exe, window, session):
+def capture(exe, window, session, expected):
     work, env = prepare(window, session)
     log = work / "streaming.log"
     try:
-        with log.open("xb") as output:
+        with checked_image(exe, expected, work / "image-check.json"), log.open("xb") as output:
             subprocess.run([exe, "streaming", "--exact", "--ignored", "--nocapture",
                             "--test-threads=1"], env=env, stdout=output,
                            stderr=subprocess.STDOUT, check=True)
@@ -207,9 +207,7 @@ if __name__ == "__main__":
             name = f"{prefix}-{i}-{side}"
             print(name, flush=True)
             exe = binaries[side]
-            assert digest(exe) == hashes[side]
-            work, log = capture(exe, args.mode == "window", name)
-            assert digest(exe) == hashes[side]
+            work, log = capture(exe, args.mode == "window", name, hashes[side])
             runs.append((work, log, args.output / side if args.base else args.output, hashes[side]))
     archive(runs)
     raise SystemExit(0 if verify_series(args.output, args.mode, bool(args.base)) else 1)

@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import city
@@ -14,6 +15,27 @@ from s1 import startup, window
 
 
 class CityReceipts(unittest.TestCase):
+    def test_changed_renderer_never_runs_even_if_cached_hash_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "city"
+            exe.write_bytes(b"abc")
+            player = root / "player"
+            player.write_bytes(b"abc")
+            expected = city.digest(exe)
+
+            def startup_done(*_):
+                exe.write_bytes(b"abC")
+
+            with patch.object(city, "executable", side_effect=[player, exe, exe, player]), \
+                    patch.object(city, "digest", return_value=expected), \
+                    patch("program_image.digest", return_value=expected), \
+                    patch.object(startup, "capture", startup_done), \
+                    patch.object(city, "sample", side_effect=AssertionError("执行了错误的渲染程序")), \
+                    self.assertRaisesRegex(ValueError, "程序"):
+                city.capture(root / "out")
+            self.assertFalse((root / "out/receipt.json").exists())
+
     @classmethod
     def setUpClass(cls):
         archive = zipfile.ZipFile(city.EVIDENCE)

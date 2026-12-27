@@ -8,7 +8,7 @@ import runpy
 import subprocess
 import uuid
 
-from capture_first import (ASSETS, HERE, ROOT, archive_round, digest, fingerprint, manifest,
+from capture_first import (ASSETS, HERE, ROOT, archive_round, checked_image, digest, fingerprint, manifest,
                            prepare, preserve_failed_read)
 from first import FIXTURE, check_distinct, check_log, check_round, load_series, read_payload
 from verify import verify
@@ -20,7 +20,8 @@ BUDGET = 2_000_000_000
 def capture(exe, output, timed, *, batch=None):
     exe = exe.resolve(strict=True)
     exe_sha = digest(exe)
-    assert exe_sha == timed[0][1]["exe_sha256"], "计时与内存采样须使用同一份程序"
+    if exe_sha != timed[0][1]["exe_sha256"]:
+        raise ValueError("计时与内存采样须使用同一份程序")
     output.mkdir()
     prefix = f"session-memory-{batch or uuid.uuid4().hex}"
     identities = set()
@@ -30,12 +31,12 @@ def capture(exe, output, timed, *, batch=None):
         session = f"{prefix}-{i}"
         print(session, flush=True)
         work, env = prepare(True, session)
-        assert digest(exe) == exe_sha
-        with (work / "memory.json").open("xb") as out, (work / "measure.log").open("xb") as err:
-            result = subprocess.run(["pwsh", "-NoProfile", "-File", HERE.parent / "measure-memory.ps1",
-                                     "-Executable", exe, "-Streaming"], env=env, stdout=out, stderr=err)
         try:
-            result.check_returncode()
+            with checked_image(exe, exe_sha, work / "image-check.json"), \
+                    (work / "memory.json").open("xb") as out, (work / "measure.log").open("xb") as err:
+                result = subprocess.run(["pwsh", "-NoProfile", "-File", HERE.parent / "measure-memory.ps1",
+                                         "-Executable", exe, "-Streaming"], env=env, stdout=out, stderr=err)
+                result.check_returncode()
         except subprocess.CalledProcessError as failure:
             try:
                 log = (work / "measure.log").read_text(encoding="utf8", errors="replace")
@@ -53,7 +54,6 @@ def capture(exe, output, timed, *, batch=None):
         if different:
             raise ValueError(f"{work} 副本与源文件不符 {different}")
         assert fingerprint(files, identities) == FIXTURE
-        assert digest(exe) == exe_sha
         row = json.loads((work / "memory.json").read_bytes())
         row["inputs"] = files
         row["source_ids"] = [r[3] for r in source]

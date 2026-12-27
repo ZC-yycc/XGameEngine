@@ -6,6 +6,7 @@ import statistics
 import shutil
 import zipfile
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 import cold
 import paired_images
+import program_image
 
 
 class ColdCapture(unittest.TestCase):
@@ -136,7 +138,95 @@ class PackageDigest(unittest.TestCase):
             self.assertLess(statistics.median(pair["head"]), statistics.median(pair["base"]))
 
 
+class ProgramImageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.image = Path(tmp.name) / "probe.bin"
+        self.issue = Path(tmp.name) / "image-check.json"
+
+    def test_partial_and_aligned_reads_hold_file_until_exit(self):
+        for length in (1, 512, 4096, 1048576, 1048579):
+            with self.subTest(length=length):
+                raw = b"a" * (length - 1) + b"b"
+                self.image.write_bytes(raw)
+                with program_image.checked_image(self.image, hashlib.sha256(raw).hexdigest(), self.issue):
+                    with self.assertRaises(PermissionError):
+                        self.image.write_bytes(b"changed")
+                self.assertEqual(self.image.read_bytes(), raw)
+        self.assertFalse(self.issue.exists())
+
+    def test_locked_program_can_start(self):
+        exe = Path(sys.executable)
+        with program_image.checked_image(exe, program_image.digest(exe), self.issue):
+            subprocess.run([exe, "-I", "-S", "-B", "-c", "pass"], check=True, timeout=15)
+        self.assertFalse(self.issue.exists())
+
+    def test_direct_read_failure_preserves_first_observation_and_stops(self):
+        self.image.write_bytes(b"cached")
+        expected = program_image.digest(self.image)
+        error = OSError("无法无缓冲读取")
+        with patch.object(program_image, "_locked_digest", side_effect=error), \
+                self.assertRaises(OSError) as failed:
+            with program_image.checked_image(self.image, expected, self.issue):
+                self.fail("无缓冲读取失败后仍然启动")
+        self.assertIs(failed.exception, error)
+        row = json.loads(self.issue.read_bytes())
+        self.assertEqual(row["before"], expected)
+        self.assertNotIn("unbuffered", row)
+        self.assertEqual(row["stage"], "launch")
+
+    def test_transient_difference_cannot_be_cleared_by_rereading(self):
+        self.image.write_bytes(b"correct")
+        expected = program_image.digest(self.image)
+        for stage in ("before", "after", "exit"):
+            issue = self.issue.with_name(stage + ".json")
+            values = ["0" * 64 if name == stage else expected for name in ("before", "after", "exit")]
+            with self.subTest(stage=stage), patch.object(program_image, "digest", side_effect=values), \
+                    self.assertRaisesRegex(ValueError, "程序"):
+                with program_image.checked_image(self.image, expected, issue):
+                    self.assertEqual(stage, "exit")
+            row = json.loads(issue.read_bytes())
+            self.assertEqual(row[stage], "0" * 64)
+            self.assertEqual(row["unbuffered"], expected)
+            self.assertEqual(row["stage"], "exit" if stage == "exit" else "launch")
+
+    def test_original_process_failure_survives_a_second_error(self):
+        self.image.write_bytes(b"correct")
+        expected = program_image.digest(self.image)
+        failure = subprocess.CalledProcessError(101, "test")
+        with patch.object(program_image, "digest", side_effect=[expected, expected, "0" * 64]), \
+                self.assertRaises(subprocess.CalledProcessError) as error:
+            with program_image.checked_image(self.image, expected, self.issue):
+                raise failure
+        self.assertIs(error.exception, failure)
+        self.assertIn("程序", failure.__notes__[0])
+        self.assertEqual(json.loads(self.issue.read_bytes())["stage"], "exit")
+
+
 class InstancedPipelines(unittest.TestCase):
+    def test_matching_cached_digest_cannot_authorize_a_damaged_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "player"
+            source.write_bytes(b"player")
+            expected = paired_images.digest(source)
+
+            def damaged_copy(_, image):
+                image.write_bytes(b"Player")
+
+            with patch.object(shutil, "copyfile", damaged_copy), \
+                    patch.object(paired_images, "digest", return_value=expected), \
+                    patch.object(program_image, "digest", return_value=expected), \
+                    patch.object(cold, "sample", side_effect=AssertionError("执行了错误副本")) as sample, \
+                    self.assertRaisesRegex(ValueError, "程序"):
+                paired_images.capture(root / "out", root, None, source)
+            sample.assert_not_called()
+            row = json.loads((root / "out/head/first/image-check.json").read_bytes())
+            self.assertEqual(row["before"], expected)
+            self.assertEqual(row["unbuffered"], hashlib.sha256(b"Player").hexdigest())
+            self.assertFalse((root / "out/pairs.json").exists())
+
     def test_wrong_world_digest_invalidates_even_twenty_fast_frames(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "load"

@@ -39,9 +39,7 @@ def capture(exe, output):
     for mode, i in order():
         name = session(batch, mode, i)
         print(name, flush=True)
-        assert capture_first.digest(exe) == binary
-        work, log = capture_first.capture(exe, mode == "window", name)
-        assert capture_first.digest(exe) == binary
+        work, log = capture_first.capture(exe, mode == "window", name, binary)
         trials.append((work, log, output / mode, binary))
     # 完成十次计时后才读回副本做指纹。预算统一在末尾判定，进程错误仍立即中止。
     capture_first.archive(trials)

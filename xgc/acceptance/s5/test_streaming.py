@@ -252,6 +252,27 @@ class RecordedTrials(unittest.TestCase):
 
 
 class JointTests(unittest.TestCase):
+    def test_changed_program_during_asset_copy_never_runs(self):
+        # 原路径核对摘要后还要复制 2 GiB。让副本在这段时间里只翻一个比特。
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            exe = root / "probe.exe"
+            exe.write_bytes(b"abc")
+            work = root / "trial"
+            work.mkdir()
+
+            def prepare(*_):
+                exe.write_bytes(b"abC")
+                return work, {}
+
+            with patch.object(capture_first, "prepare", prepare), \
+                    patch.object(subprocess, "run", side_effect=AssertionError("启动了变化的程序")) as run, \
+                    self.assertRaisesRegex(ValueError, "程序"):
+                streaming.capture(exe, root / "out")
+            run.assert_not_called()
+            self.assertFalse((work / "streaming.log").exists())
+            self.assertFalse(any((root / "out").rglob("receipt.json")))
+
     def test_first_process_failure_stops_before_memory_and_archive(self):
         error = subprocess.CalledProcessError(101, "streaming")
         with tempfile.TemporaryDirectory() as tmp, \

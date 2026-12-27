@@ -137,7 +137,7 @@ class CaptureTests(unittest.TestCase):
 
             def run(argv, **kwargs):
                 calls.append(argv[0])
-                if argv[0] == "streaming.exe":
+                if argv[0] == Path(__file__):
                     kwargs["stdout"].write((
                         "S5 decode_failed model=zone-062.glb worker=xgc-upload error=PNG 解码失败：CRC error\n"
                         "第 2696 步渲染失败：PNG 解码失败：CRC error: expected 0x1 have 0x2"
@@ -155,9 +155,9 @@ class CaptureTests(unittest.TestCase):
             with patch.object(capture_first, "prepare", return_value=(work, {})), \
                     patch.object(capture_first.subprocess, "run", run), \
                     self.assertRaises(subprocess.CalledProcessError) as failed:
-                capture_first.capture("streaming.exe", True, "unused")
+                capture_first.capture(Path(__file__), True, "unused", capture_first.digest(Path(__file__)))
             self.assertEqual(failed.exception.returncode, 101)
-            self.assertEqual(calls, ["streaming.exe", "robocopy.exe"])
+            self.assertEqual(calls, [Path(__file__), "robocopy.exe"])
             self.assertEqual(gzip.decompress((work / "direct" / f"{file.name}.gz").read_bytes()), b"direct")
             self.assertFalse((work / "receipt.json").exists())
 
@@ -224,7 +224,7 @@ class CaptureTests(unittest.TestCase):
                     patch.object(capture_first.subprocess, "run", side_effect=failure), \
                     patch.object(capture_first, "preserve_failed_read", side_effect=OSError("磁盘忙")), \
                     self.assertRaises(subprocess.CalledProcessError) as raised:
-                capture_first.capture("streaming.exe", False, "unused")
+                capture_first.capture(Path(__file__), False, "unused", capture_first.digest(Path(__file__)))
             self.assertIs(raised.exception, failure)
             self.assertIn("磁盘忙", failure.__notes__[0])
 
@@ -233,7 +233,7 @@ class CaptureTests(unittest.TestCase):
             (Path(root) / "existing").mkdir()
             with patch.object(capture_first.subprocess, "run") as run:
                 with self.assertRaises(FileExistsError):
-                    capture_first.capture("streaming.exe", True, "existing")
+                    capture_first.capture(Path(__file__), True, "existing", "unused")
                 run.assert_not_called()
 
 
