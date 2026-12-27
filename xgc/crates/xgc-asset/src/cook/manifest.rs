@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use xgc_base::layer::CollisionLayers;
@@ -11,7 +12,7 @@ use xgc_base::plugin_metadata::NativePluginDeclaration;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
 use xgc_base::scene_catalog::SceneCatalog;
 
-use crate::is_link;
+use crate::{is_link, is_meta_path, AssetCatalog, AssetPaths};
 
 use super::publish::{conflict, directory_exists, marker_exists, metadata, MARKER};
 
@@ -183,7 +184,7 @@ impl CookManifest {
             .check_bytes(bytes)
     }
 
-    fn file(&self, relative: &str) -> Option<&CookedFile> {
+    pub(crate) fn file(&self, relative: &str) -> Option<&CookedFile> {
         self.files
             .binary_search_by(|file| file.path.as_str().cmp(relative))
             .ok()
@@ -318,6 +319,18 @@ pub fn verify_manifest(out: &Path) -> Result<Option<CookManifest>, Vec<String>> 
 pub struct VerifiedPackage {
     pub manifest: CookManifest,
     pub selected_bytes: Option<Vec<u8>>,
+    root: PathBuf,
+    catalog: AssetCatalog,
+}
+
+impl VerifiedPackage {
+    /// 所有后续读取都绑定同一次验包的根、清单和 GUID 目录。
+    /// 启动世界的原文只交给调用者，不让预取线程长期持有。
+    pub fn into_runtime(self) -> (Arc<CookManifest>, AssetPaths, Option<Vec<u8>>) {
+        let manifest = Arc::new(self.manifest);
+        let assets = AssetPaths::from_package(self.root, Arc::clone(&manifest), self.catalog);
+        (manifest, assets, self.selected_bytes)
+    }
 }
 
 /// 验包时可指定要立即消费的文件。只交付本次逐项核验过的字节，其他文件仍逐个检查、释放。
@@ -330,10 +343,14 @@ pub fn verify_manifest_with_file(
         return Ok(None);
     };
     check_package_entries(out, &manifest).map_err(|err| vec![err])?;
-    let selected_bytes = verify_files_selecting(out, &manifest, select(&manifest))?;
+    let mut catalog = AssetCatalog::default();
+    let selected_bytes =
+        verify_files_selecting(out, &manifest, select(&manifest), Some(&mut catalog))?;
     Ok(Some(VerifiedPackage {
         manifest,
         selected_bytes,
+        root: out.to_path_buf(),
+        catalog,
     }))
 }
 
@@ -390,20 +407,37 @@ fn signature(manifest: &CookManifest) -> String {
 }
 
 pub(super) fn verify_files(out: &Path, manifest: &CookManifest) -> Result<(), Vec<String>> {
-    verify_files_selecting(out, manifest, None).map(drop)
+    verify_files_selecting(out, manifest, None, None).map(drop)
 }
 
 fn verify_files_selecting(
     out: &Path,
     manifest: &CookManifest,
     selected: Option<&str>,
+    mut catalog: Option<&mut AssetCatalog>,
 ) -> Result<Option<Vec<u8>>, Vec<String>> {
     let mut differences = Vec::new();
     let mut retained = None;
     for file in &manifest.files {
         match file.read_verified(out) {
-            Ok(bytes) if Some(file.path.as_str()) == selected => retained = Some(bytes),
-            Ok(_) => {}
+            Ok(bytes) => {
+                // 直接消费同一次校验的原文。验包后重扫磁盘会使改名的 .meta 改写既有引用。
+                if let Some(catalog) = catalog
+                    .as_deref_mut()
+                    .filter(|_| is_meta_path(Path::new(&file.path)))
+                {
+                    let path = out.join(&file.path);
+                    match std::str::from_utf8(&bytes) {
+                        Ok(text) => catalog.register(&path, text),
+                        Err(err) => catalog
+                            .issues
+                            .push(format!("{}：读取失败 {err}", path.display())),
+                    }
+                }
+                if Some(file.path.as_str()) == selected {
+                    retained = Some(bytes);
+                }
+            }
             Err(error) => differences.push(error),
         }
     }

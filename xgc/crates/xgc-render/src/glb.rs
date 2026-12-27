@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
+use xgc_asset::AssetPaths;
 
 use self::material::MaterialDef;
 use self::texture::{ImageDef, TextureDef};
@@ -178,30 +179,48 @@ fn default_mode() -> u32 {
 /// 同步加载和后台读盘共用一份输入。外部贴图仍相对于原 .gltf 目录查找。
 pub(crate) struct ModelSource {
     bytes: Vec<u8>,
-    base: Option<std::path::PathBuf>,
+    external: Option<ExternalFiles>,
+}
+
+// 解码可以在另一条线程发生。外部图片仍要落回原模型的目录和同一次验包的清单。
+struct ExternalFiles {
+    model: std::path::PathBuf,
+    assets: AssetPaths,
+}
+
+impl ExternalFiles {
+    fn read(&self, uri: &str) -> Result<Vec<u8>, MeshError> {
+        self.assets
+            .read_model_dependency(&self.model, uri)
+            .map_err(MeshError::Io)
+    }
 }
 
 impl ModelSource {
-    pub(crate) fn read(path: &Path) -> Result<Self, MeshError> {
+    pub(crate) fn read(assets: &AssetPaths, path: &Path) -> Result<Self, MeshError> {
         if path
             .extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("gltf"))
         {
-            Self::gltf(path)
+            Self::gltf(assets, path)
         } else {
-            Self::glb(path)
+            Self::glb(assets, path)
         }
     }
 
-    fn glb(path: &Path) -> Result<Self, MeshError> {
-        let bytes = std::fs::read(path).map_err(|err| MeshError::Io(err.to_string()))?;
-        Ok(Self { bytes, base: None })
+    fn glb(assets: &AssetPaths, path: &Path) -> Result<Self, MeshError> {
+        let bytes = assets.read_file(path).map_err(MeshError::Io)?;
+        Ok(Self {
+            bytes,
+            external: None,
+        })
     }
 
     // JSON 和外部 .bin 先拼成内存 GLB，后续只需一套解析。
-    fn gltf(path: &Path) -> Result<Self, MeshError> {
-        let text = std::fs::read_to_string(path).map_err(|err| MeshError::Io(err.to_string()))?;
+    fn gltf(assets: &AssetPaths, path: &Path) -> Result<Self, MeshError> {
+        let text = String::from_utf8(assets.read_file(path).map_err(MeshError::Io)?)
+            .map_err(|err| MeshError::Io(err.to_string()))?;
         let root: Root =
             serde_json::from_str(&text).map_err(|err| MeshError::Json(err.to_string()))?;
         let uri = root
@@ -212,31 +231,33 @@ impl ModelSource {
         if uri.starts_with("data:") {
             return Err(MeshError::Unsupported("data URI buffer".into()));
         }
-        let uri = uri.strip_prefix("file://").unwrap_or(uri);
-        let base = path.parent().unwrap_or_else(|| Path::new("."));
-        let bin = std::fs::read(base.join(uri)).map_err(|err| MeshError::Io(err.to_string()))?;
+        let external = ExternalFiles {
+            model: path.to_owned(),
+            assets: assets.clone(),
+        };
+        let bin = external.read(uri)?;
         Ok(Self {
             bytes: encode_glb(&text, &bin),
-            base: Some(base.to_owned()),
+            external: Some(external),
         })
     }
 
     pub(crate) fn decode(self) -> Result<Mesh, MeshError> {
-        load_glb_bytes(&self.bytes, self.base.as_deref())
+        load_glb_bytes(&self.bytes, self.external.as_ref())
     }
 }
 
 pub fn load_glb(path: &Path) -> Result<Mesh, MeshError> {
-    ModelSource::glb(path)?.decode()
+    ModelSource::glb(&AssetPaths::default(), path)?.decode()
 }
 
 pub fn load_gltf(path: &Path) -> Result<Mesh, MeshError> {
-    ModelSource::gltf(path)?.decode()
+    ModelSource::gltf(&AssetPaths::default(), path)?.decode()
 }
 
 /// 按扩展名分派 .glb / .gltf。
 pub fn load_model(path: &Path) -> Result<Mesh, MeshError> {
-    ModelSource::read(path)?.decode()
+    ModelSource::read(&AssetPaths::default(), path)?.decode()
 }
 
 fn encode_glb(json: &str, bin: &[u8]) -> Vec<u8> {
@@ -258,7 +279,7 @@ fn encode_glb(json: &str, bin: &[u8]) -> Vec<u8> {
     glb
 }
 
-fn load_glb_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<Mesh, MeshError> {
+fn load_glb_bytes(bytes: &[u8], external: Option<&ExternalFiles>) -> Result<Mesh, MeshError> {
     let (json, bin) = split_glb(bytes)?;
     let root: Root =
         serde_json::from_slice(json).map_err(|err| MeshError::Json(err.to_string()))?;
@@ -304,7 +325,7 @@ fn load_glb_bytes(bytes: &[u8], base_dir: Option<&Path>) -> Result<Mesh, MeshErr
         mesh.metallic = def.pbr_metallic_roughness.metallic_factor;
         mesh.roughness = def.pbr_metallic_roughness.roughness_factor;
     }
-    mesh.texture = texture::base_color(&root, primitive, bin, base_dir)?;
+    mesh.texture = texture::base_color(&root, primitive, bin, external)?;
     attributes::attach(&root, primitive, bin, &mut mesh)?;
     mesh.morph = morph::parse(&root, mesh_def, primitive, bin)?;
     let morph_targets = mesh

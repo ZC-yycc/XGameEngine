@@ -269,7 +269,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/assets.rs` | `MeshCache`：builtin / 相对路径 GLB / AssetCatalog `guid://` 解析 / 越界拒绝；`.mat` 材质按引用缓存，读不到退回模型材质；`root_motion_library` 建根运动轨道表（CLI / editor / player 三宿主共用） |
 | `crates/xgc-render/src/resources.rs` | `ResourceDesc` / `ResourceKind` / `ResourceUsage` / `ResourceTable` |
 | `crates/xgc-world/tests/` | world / commands / journal / query / snapshot 回归 |
-| `crates/xgc-host/src/cooked.rs` | `CookedSession::open` 校验整包并消费本次验证的启动 XGCB 原文，切关与输入映射按清单重新校验，共用 `ScriptedRunner` |
+| `crates/xgc-host/src/cooked.rs` | `CookedSession::open` 校验整包并消费本次验证的启动 XGCB 原文，切关与输入映射按清单重新校验，共用 `ScriptedRunner`。模型读取由 [AssetPaths](crates/xgc-asset/src/read_path.rs) 持有本次验包的文件表和 GUID 目录，见[发布包重读测试](acceptance/s5/README.md#2026-12-27-发布包模型重读) |
 | `crates/xgc-player/src/lib.rs` | 窗口与无头的原生及 cooked 入口。场景选择共用 `SceneCatalog::select` |
 | `crates/xgc-player/src/window.rs` | eframe + wgpu 视口。模型与根运动共用网格缓存，切关时清空音频队列和 TAA 历史 |
 | `crates/xgc-player/src/input.rs` | 播放器输入桥：`egui::Key` / `PointerButton` → `InputState`，每固定步重写全部动作 / 轴 |
@@ -337,7 +337,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)实窗五轮首区等待为零。[机械盘离屏等待已分段](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)，继续处理模型读取与实窗后续分区长卡顿，补齐全套中档自动验收与发布档。
+1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)实窗五轮首区等待为零。[机械盘离屏等待已分段](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)，继续处理机械盘首遍、发布包模型重读成本与实窗后续分区长卡顿，补齐全套中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 

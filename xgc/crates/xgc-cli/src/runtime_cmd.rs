@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_asset::CookRuntime;
+use xgc_asset::{AssetPaths, CookRuntime, SearchPaths};
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_store::{load_project, save_snapshot, ProjectManifest, ProjectSession, StoreError};
 use xgc_world::World;
@@ -46,17 +46,30 @@ pub(crate) fn load_native_runtime(
         .map(native_runtime))
 }
 
-pub(crate) fn load_runtime(root: &Path) -> Result<Option<CookRuntime>, String> {
-    if let Some(runtime) = load_native_runtime(root, "xgc 渲染")? {
-        return Ok(Some(runtime));
+/// 交给截图渲染的配置和资产必须来自同一次验包，不能再扫描一次磁盘生成目录。
+pub(crate) fn load_runtime(root: &Path) -> Result<(Option<CookRuntime>, AssetPaths), String> {
+    let runtime = load_native_runtime(root, "xgc 渲染")?;
+    if runtime.is_none() {
+        if let Some((runtime, assets)) = load_cooked_runtime(root)? {
+            return Ok((Some(runtime), assets));
+        }
     }
-    load_cooked_runtime(root)
+    let search = runtime
+        .as_ref()
+        .map_or_else(SearchPaths::default, |runtime| {
+            SearchPaths::new(&runtime.search_paths)
+        });
+    let catalog = xgc_asset::scan(root).map_err(|err| format!("扫描资产失败：{err}"))?;
+    Ok((runtime, AssetPaths::new(root, search, Some(catalog))))
 }
 
-fn load_cooked_runtime(root: &Path) -> Result<Option<CookRuntime>, String> {
-    xgc_asset::verify_manifest(root)
-        .map(|manifest| manifest.map(|manifest| manifest.runtime))
-        .map_err(|differences| format!("cooked 文件校验失败：{}", differences.join("；")))
+fn load_cooked_runtime(root: &Path) -> Result<Option<(CookRuntime, AssetPaths)>, String> {
+    let package = xgc_asset::verify_manifest_with_file(root, |_| None)
+        .map_err(|differences| format!("cooked 文件校验失败：{}", differences.join("；")))?;
+    Ok(package.map(|package| {
+        let (manifest, assets, _) = package.into_runtime();
+        (manifest.runtime.clone(), assets)
+    }))
 }
 
 pub(crate) fn scripted_runner(
@@ -66,10 +79,12 @@ pub(crate) fn scripted_runner(
 ) -> Result<ScriptedRunner, String> {
     let path = root.join("project.xgc");
     let Some(manifest) = read_native_manifest(&path, "xgc 运行")? else {
-        let runtime = load_cooked_runtime(root)?.unwrap_or_default();
-        return Ok(runner_with_runtime(world, root, &runtime));
+        let (runtime, assets) = load_cooked_runtime(root)?
+            .unwrap_or_else(|| (CookRuntime::default(), asset_paths(Some(root), &[])));
+        return Ok(runner_with_runtime(world, assets, &runtime));
     };
-    let mut runner = runner_with_runtime(world, root, &native_runtime(&manifest));
+    let assets = asset_paths(Some(root), &manifest.search_paths);
+    let mut runner = runner_with_runtime(world, assets, &native_runtime(&manifest));
     if let Some(path_in_project) = world_path {
         let session = ProjectSession::from_manifest(&path, manifest)
             .map_err(|err| format!("打开项目失败：{err}"))?;
@@ -99,9 +114,12 @@ pub(crate) fn scripted_runner(
     Ok(runner)
 }
 
-fn runner_with_runtime(mut world: World, root: &Path, runtime: &CookRuntime) -> ScriptedRunner {
+fn runner_with_runtime(
+    mut world: World,
+    assets: AssetPaths,
+    runtime: &CookRuntime,
+) -> ScriptedRunner {
     world.set_collision_layers(&runtime.layers);
-    let assets = asset_paths(Some(root), &runtime.search_paths);
     ScriptedRunner::with_assets(world, assets).0
 }
 

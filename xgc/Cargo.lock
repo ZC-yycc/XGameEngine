@@ -3356,6 +3356,7 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "egui-wgpu",
+ "flate2",
  "libloading",
  "pollster",
  "windows-sys 0.61.2",

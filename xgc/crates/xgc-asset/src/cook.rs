@@ -481,7 +481,7 @@ fn gltf_dependencies(model: &str, bytes: &[u8], required: bool) -> Result<Vec<St
     Ok(paths)
 }
 
-fn external_path(model: &str, uri: &str) -> Option<String> {
+pub(crate) fn external_path(model: &str, uri: &str) -> Option<String> {
     let uri = uri.strip_prefix("file://").unwrap_or(uri);
     if uri.starts_with(['/', '\\']) || uri.contains(':') {
         return None;

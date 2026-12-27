@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use xgc_base::path::{normalize_project_relative, PathDefect};
 
-use crate::AssetCatalog;
+use crate::{cook::external_path, AssetCatalog, CookManifest};
 
-/// 清单声明的读取兜底根。宿主打开项目时准备一次，查找时只探测磁盘。
+/// 清单声明的读取兜底根。宿主启动时准备一次，按来源探测项目磁盘或包内登记表。
 #[derive(Clone, Debug, Default)]
 pub struct SearchPaths {
     directories: Vec<String>,
@@ -27,11 +27,12 @@ impl SearchPaths {
 }
 
 /// 宿主加载模型与脚本时共享一个 GUID 目录，解析本身仍走同一入口。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct AssetPaths {
     root: PathBuf,
     search: SearchPaths,
     catalog: Option<Arc<AssetCatalog>>,
+    manifest: Option<Arc<CookManifest>>,
 }
 
 impl AssetPaths {
@@ -44,20 +45,76 @@ impl AssetPaths {
             root: root.into(),
             search,
             catalog: catalog.map(Arc::new),
+            manifest: None,
+        }
+    }
+
+    pub(crate) fn from_package(
+        root: PathBuf,
+        manifest: Arc<CookManifest>,
+        catalog: AssetCatalog,
+    ) -> Self {
+        Self {
+            root,
+            search: SearchPaths::new(&manifest.runtime.search_paths),
+            catalog: Some(Arc::new(catalog)),
+            manifest: Some(manifest),
         }
     }
 
     pub fn resolve(&self, reference: &str) -> Result<PathBuf, ReadPathError> {
-        resolve_read_path(&self.root, reference, &self.search, self.catalog.as_deref())
+        self.find(reference, &self.search)
     }
 
     pub fn resolve_direct(&self, reference: &str) -> Result<PathBuf, ReadPathError> {
-        resolve_read_path(
+        self.find(reference, &SearchPaths::default())
+    }
+
+    fn find(&self, reference: &str, search: &SearchPaths) -> Result<PathBuf, ReadPathError> {
+        // 包内只探测登记表。后来新增的同名直达文件不能抢先命中，丢失的登记项
+        // 也不能被另一个搜索目录悄悄顶替，实际打开时由验包入口报错。
+        resolve_with(
             &self.root,
             reference,
-            &SearchPaths::default(),
+            search,
             self.catalog.as_deref(),
+            |path| match &self.manifest {
+                Some(manifest) => self
+                    .relative(path)
+                    .is_ok_and(|name| manifest.file(&name).is_some()),
+                None => path.is_file(),
+            },
         )
+    }
+
+    fn relative(&self, path: &Path) -> Result<String, String> {
+        path.strip_prefix(&self.root)
+            .ok()
+            .and_then(Path::to_str)
+            .map(|name| name.replace('\\', "/"))
+            .ok_or_else(|| format!("不是包内路径：{}", path.display()))
+    }
+
+    /// 读取已经解析出的物理路径。验包时只确认了当时的原文，不能替代本次读取。
+    pub fn read_file(&self, path: &Path) -> Result<Vec<u8>, String> {
+        if let Some(manifest) = &self.manifest {
+            manifest.read_verified_file(&self.root, &self.relative(path)?)
+        } else {
+            std::fs::read(path).map_err(|err| err.to_string())
+        }
+    }
+
+    /// 外链相对于模型所在目录，不走搜索路径。包内与组包阶段共用同一套 URI 折叠规则。
+    pub fn read_model_dependency(&self, model: &Path, uri: &str) -> Result<Vec<u8>, String> {
+        if let Some(manifest) = &self.manifest {
+            let model = self.relative(model)?;
+            let relative = external_path(&model, uri)
+                .ok_or_else(|| format!("{model}：外链不是项目内的文件路径 {uri}"))?;
+            manifest.read_verified_file(&self.root, &relative)
+        } else {
+            let base = model.parent().unwrap_or_else(|| Path::new("."));
+            self.read_file(&base.join(uri.strip_prefix("file://").unwrap_or(uri)))
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -122,12 +179,22 @@ pub fn resolve_read_path(
     search_paths: &SearchPaths,
     catalog: Option<&AssetCatalog>,
 ) -> Result<PathBuf, ReadPathError> {
+    resolve_with(root, reference, search_paths, catalog, Path::is_file)
+}
+
+fn resolve_with(
+    root: &Path,
+    reference: &str,
+    search_paths: &SearchPaths,
+    catalog: Option<&AssetCatalog>,
+    exists: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, ReadPathError> {
     if reference.starts_with("guid://") {
         let catalog = catalog.ok_or(ReadPathError::GuidRequiresCatalog)?;
         let path = catalog
             .resolve(reference)
             .ok_or_else(|| ReadPathError::UnknownGuid(reference.to_string()))?;
-        return if path.is_file() {
+        return if exists(path) {
             Ok(path.to_path_buf())
         } else {
             Err(ReadPathError::MissingGuidFile {
@@ -139,7 +206,7 @@ pub fn resolve_read_path(
 
     let relative = normalize_project_relative(reference).map_err(ReadPathError::Invalid)?;
     let mut path = root.join(&relative);
-    if path.is_file() {
+    if exists(&path) {
         return Ok(path);
     }
     for directory in &search_paths.directories {
@@ -147,7 +214,7 @@ pub fn resolve_read_path(
         path.push(root);
         path.push(directory);
         path.push(&relative);
-        if path.is_file() {
+        if exists(&path) {
             return Ok(path);
         }
     }

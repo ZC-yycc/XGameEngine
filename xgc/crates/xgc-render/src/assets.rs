@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use xgc_asset::{AssetCatalog, AssetPaths, ReadPathError, SearchPaths};
 use xgc_world::{Animator, RootMotion, RootMotionLibrary, World};
 
-use super::glb::{load_model, MeshError};
+use super::glb::{MeshError, ModelSource};
 use super::image::ImageData;
 use super::material::MaterialAsset;
 use super::mesh::{builtin_mesh, Mesh};
@@ -451,7 +451,7 @@ fn read_model(assets: &AssetPaths, model: &str) -> Result<Option<Mesh>, MeshErro
         return Ok(builtin_mesh(model));
     }
     match assets.resolve(model) {
-        Ok(path) => load_model(&path).map(Some),
+        Ok(path) => ModelSource::read(assets, &path)?.decode().map(Some),
         Err(ReadPathError::Missing { .. }) => Ok(None),
         Err(err) => Err(mesh_path_error(err)),
     }

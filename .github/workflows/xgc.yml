@@ -132,6 +132,8 @@ jobs:
         run: |
           ../tools/test-ci.ps1 -p xgc-render --lib assets::release::
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::cooked_read_failure
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::read_ahead_overlaps_upload_by_one_source_and_keeps_order
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib renderer::residency::tests::

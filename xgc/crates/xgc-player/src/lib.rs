@@ -109,7 +109,7 @@ impl LoadedScene {
 
 enum SceneSource {
     Project(Box<ProjectSession>, String),
-    Cooked(CookedSession),
+    Cooked(Box<CookedSession>),
 }
 
 impl SceneSource {
@@ -152,7 +152,7 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
     })?;
     Ok(LoadedScene {
         scene,
-        source: SceneSource::Cooked(session),
+        source: SceneSource::Cooked(Box::new(session)),
     })
 }
 

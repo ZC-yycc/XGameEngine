@@ -320,7 +320,7 @@ fn read_source(job: PrefetchJob) -> ModelRead {
         .assets
         .resolve(&job.model)
         .map_err(mesh_path_error)
-        .and_then(|path| ModelSource::read(&path));
+        .and_then(|path| ModelSource::read(&job.assets, &path));
     ModelRead {
         model: job.model,
         source,

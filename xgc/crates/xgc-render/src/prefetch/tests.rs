@@ -1,6 +1,31 @@
 use super::*;
 use crate::gpu::GpuContext;
 
+#[path = "../../../../tests/support/scratch.rs"]
+mod scratch;
+
+#[test]
+fn cooked_read_failure_reaches_worker_before_decode_and_gpu_binding() {
+    let root = scratch::Scratch::new();
+    let out = root.0.join("game");
+    let name = "mesh.glb";
+    std::fs::write(root.0.join(name), b"aaaa").unwrap();
+    xgc_asset::cook_project(&root.0, &out).unwrap();
+    let (_, assets, _) = xgc_asset::verify_manifest_with_file(&out, |_| None)
+        .unwrap()
+        .unwrap()
+        .into_runtime();
+    std::fs::write(out.join(name), b"bbbb").unwrap();
+    let mut queue = ModelPrefetch::new();
+    assert!(queue.start(name.into(), assets));
+    let outcome = queue.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(
+        matches!(outcome.result, Err(MeshError::Io(msg)) if msg.contains("文件内容变化：mesh.glb"))
+    );
+    assert!(outcome.stages.decode.is_none());
+    assert!(outcome.stages.upload.is_none());
+}
+
 fn empty_stages() -> Stages {
     let now = Instant::now();
     Stages {

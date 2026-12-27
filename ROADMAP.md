@@ -33,6 +33,7 @@
 - [x] [S5 多级 LOD 首次可见预取、静止相机回归与五对离线复核](xgc/acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)。
 - [x] [S5 首区预取与设备初始化并行，60 Hz 实窗五对计时和逐帧复核](xgc/acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)。
 - [x] [S5 首遍预取等待分段、实窗与离屏各五轮逐帧复核](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
+- [x] [S5 发布包模型懒读与预取校验、两份故障样本回放和五对重读计时](xgc/acceptance/s5/README.md#2026-12-27-发布包模型重读)。
 - [ ] [S5 独立副本偶发 CRC 异常的根因与稳定性复验](xgc/acceptance/s5/README.md#首次进入和回访的读取异常)。
 - [ ] [S5 机械盘未预热离屏首遍和后续分区实窗长卡顿](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。

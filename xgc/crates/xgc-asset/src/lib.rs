@@ -46,6 +46,29 @@ pub struct AssetCatalog {
 }
 
 impl AssetCatalog {
+    fn register(&mut self, meta_path: &Path, text: &str) {
+        let meta: MetaFile = match ron::from_str(text) {
+            Ok(meta) => meta,
+            Err(err) => {
+                self.issues
+                    .push(format!("{}：解析失败 {err}", meta_path.display()));
+                return;
+            }
+        };
+        let asset_path = meta_path.with_extension("");
+        if let Some(existing) = self.by_guid.get(&meta.guid) {
+            self.duplicate_guids.insert(meta.guid.clone());
+            self.issues.push(format!(
+                "GUID {} 重复：{} 与 {}",
+                meta.guid,
+                existing.display(),
+                asset_path.display()
+            ));
+            return;
+        }
+        self.by_guid.insert(meta.guid, asset_path);
+    }
+
     pub fn len(&self) -> usize {
         self.by_guid.len()
     }
@@ -123,27 +146,7 @@ fn catalog_from_metas<'a>(metas: impl IntoIterator<Item = &'a Path>) -> AssetCat
                 continue;
             }
         };
-        let meta: MetaFile = match ron::from_str(&text) {
-            Ok(meta) => meta,
-            Err(err) => {
-                catalog
-                    .issues
-                    .push(format!("{}：解析失败 {err}", meta_path.display()));
-                continue;
-            }
-        };
-        let asset_path = meta_path.with_extension("");
-        if let Some(existing) = catalog.by_guid.get(&meta.guid) {
-            catalog.duplicate_guids.insert(meta.guid.clone());
-            catalog.issues.push(format!(
-                "GUID {} 重复：{} 与 {}",
-                meta.guid,
-                existing.display(),
-                asset_path.display()
-            ));
-            continue;
-        }
-        catalog.by_guid.insert(meta.guid, asset_path);
+        catalog.register(meta_path, &text);
     }
     catalog
 }

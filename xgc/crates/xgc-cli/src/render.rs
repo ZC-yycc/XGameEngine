@@ -1,7 +1,6 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_asset::{scan as scan_assets, AssetPaths, SearchPaths};
 use xgc_render::{
     build_draw_list, load_glb, GpuContext, MeshCache, Pass, RenderGraph, Renderer, ResourceDesc,
     ResourceUsage,
@@ -66,19 +65,13 @@ pub(crate) fn render_world_rgba(
         None => return Err("渲染目标不是纹理".to_string()),
     };
     let root = Path::new(assets_root.unwrap_or("."));
-    let runtime = load_runtime(root)?;
-    let search = runtime
-        .as_ref()
-        .map_or_else(SearchPaths::default, |runtime| {
-            SearchPaths::new(&runtime.search_paths)
-        });
+    let (runtime, assets) = load_runtime(root)?;
     let settings = runtime
         .as_ref()
         .map(|runtime| (runtime.render, runtime.quality))
         .or_else(|| load_legacy_render(root))
         .unwrap_or_default();
-    let catalog = scan_assets(root).map_err(|err| format!("扫描资产失败：{err}"))?;
-    let meshes = MeshCache::with_assets(AssetPaths::new(root, search, Some(catalog)));
+    let meshes = MeshCache::with_assets(assets);
     let mut renderer = Renderer::new(meshes);
     renderer.set_particles(particles);
     renderer.set_clear_color([0.62, 0.72, 0.84, 1.0]);
@@ -339,6 +332,10 @@ pub(crate) fn render_frame(
 }
 
 #[cfg(test)]
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
 
@@ -346,6 +343,29 @@ mod tests {
     use xgc_world::{
         GlobalTransform, Name, Parent, Script, Transform, UiElement, UiLayout, Velocity, World,
     };
+
+    #[test]
+    fn frame_assets_keep_the_verified_package_but_native_files_can_change() {
+        let root = super::scratch::Scratch::new();
+        let game = root.0.join("game");
+        let model = "mesh.glb";
+        std::fs::write(root.0.join(model), b"aaa").unwrap();
+        xgc_asset::cook_project(&root.0, &game).unwrap();
+        let (_, native) = super::load_runtime(&root.0).unwrap();
+        let (_, packaged) = super::load_runtime(&game).unwrap();
+        for dir in [&root.0, &game] {
+            std::fs::write(dir.join(model), b"bbb").unwrap();
+        }
+        assert_eq!(
+            native.read_file(&native.resolve(model).unwrap()).unwrap(),
+            b"bbb"
+        );
+        let mut cache = xgc_render::MeshCache::with_assets(packaged);
+        let Err(err) = cache.get(model) else {
+            panic!("截图忽略了验包后的模型替换")
+        };
+        assert!(err.to_string().contains("文件内容变化：mesh.glb"), "{err}");
+    }
 
     #[test]
     fn frame_count_defaults_to_zero_and_rejects_invalid_values() {

@@ -1,5 +1,36 @@
 # S5 流式遍历复验
 
+## 2026-12-27 发布包模型重读
+
+发布包通过启动校验后，模型可能很久才首次可见，或者已被缓存淘汰。旧实现会重新扫描 `.meta`，随后直接从磁盘读取模型。对 `1453bd3` 先跑[宿主回归](../../crates/xgc-host/tests/cooked_models.rs)，三个用例都失败。同长且可解码的 GLB 和外链 `points.bin` 替换后均被接受。把 GUID 对应的 `.meta` 移给另一份模型后，首像素红通道从 50 变成 102。
+
+现在[验包](../../crates/xgc-asset/src/cook/manifest.rs)直接用本轮核验的元数据建立 GUID 目录。独立播放器、CLI 和预取线程按同一份文件表解析模型。直达路径、搜索目录和 GUID 都不能被随后新增的文件抢占。同步和后台读取共用 [ModelSource](../../crates/xgc-render/src/glb.rs)，每次实际读入 GLB、glTF 文本、外链缓冲或贴图时，先按登记路径、大小和原有 FNV 摘要核验，解析器消费这次核验的同一份字节。外链与组包共用相对模型目录的路径规则。命中驻留缓存不重新打开文件，原生项目继续按磁盘内容读取。清单格式和 PNG CRC 检查不变。
+
+[分区 59 和 62 的两次故障](#首次进入和回访的读取异常)分别以无缓冲副本组包，首次解码通过后淘汰模型，再换入故障原文。直接读均复现 PNG 的 IDAT CRC 错误，包内均在解码前报告登记文件内容变化，缓存为空。[后台用例](../../crates/xgc-render/src/prefetch/tests.rs)验证失败任务没有解码和上传区间。预取失败仍沿用既有冷却策略，可见时同步打开也会重新核验。这里验证的是每次读取的内容一致性，无法据此定位异常发生在哪一层，也没有关闭机械盘稳定性门槛。
+
+本机 `cargo test --locked --offline --workspace --all-targets --no-fail-fast -- --test-threads=1` 在编译脚本测试时遇到一次 rustc 访问冲突。切换进程亲和掩码后全量重跑，251 个目标共 1,330 项通过、0 失败、55 项默认忽略。5 万与 20 万实体的[同包首步](../s1/evidence/overlap-20261226/smoke.log)在 CLI 与独立播放器分别复现 `749182ba5e12d040` 和 `1b48721164396680`。重新打包 LanternHarbor 后，原生项目和游戏包都跑完 895 步，终态均为 `ae1dbd92756eec12`，轨迹、GPU 信息及三组截图和 HUD 共八份文件逐一匹配[原收据](../s1/evidence/xgcb-20261226/harbor.json)。
+
+### 发布包重读成本
+
+[五对原始纳秒与可执行文件摘要](cooked-read.json)来自 Windows、i7-10700、Rust 1.98.1 MSVC Release，进程亲和掩码 `0x3000`。A 为 `1453bd3` 加计时用例，B 为本次实现。每侧每轮新进程在 C 盘临时目录创建真实游戏包和两份 S5 模型，启动验包后立即交替读取 11 次。每次先将缓存预算置零并断言为空，读完检查 2048² RGBA8 长度和首像素颜色。只计同步 `MeshCache::get`，含读取、校验、解码与入缓存，不含组包、初次验包、淘汰和 GPU 上传。文件缓存已热，不能与机械盘未预热首遍的逐帧提交 p99 合并。
+
+| 轮次 | 顺序 | A 中位 ms | B 中位 ms | 增加 ms |
+|---|---|---:|---:|---:|
+| 1 | AB | 14.4986 | 29.6402 | 15.1416 |
+| 2 | BA | 10.8683 | 29.8757 | 19.0074 |
+| 3 | AB | 10.6985 | 25.6261 | 14.9276 |
+| 4 | BA | 10.6699 | 25.5429 | 14.8730 |
+| 5 | AB | 10.8204 | 25.5448 | 14.7244 |
+
+五轮中位从 **10.8204 ms** 增至 **25.6261 ms**，配对差值中位增加 **14.9276 ms**。这是发布包大模型重新读取的成本。后续优化需保留同长替换和两份故障样本的拒绝判据。可在 `xgc/` 复跑当前侧。
+
+```powershell
+cargo test --locked --offline -p xgc-host --test cooked_models
+cargo test --locked --offline -p xgc-render --lib prefetch::tests::cooked_read_failure
+cargo test --locked --offline -p xgc-cli frame_assets_keep_the_verified_package
+cargo test --locked --offline --release -p xgc-host --test cooked_models cooked_model_read_cost -- --ignored --exact --nocapture --test-threads=1
+```
+
 ## 2026-12-27 首遍预取等待分段
 
 机械盘不限速离屏五轮，CPU 提交 p99 中位为 **195.9989 ms**，每轮都超过 4 ms。逐帧复算 627 次等待，**路径解析和模型源文件读取占总等待的 94.31%**，解码占 4.75%，构造 GPU 资源和提交上传占 0.88%，其余交接占 0.05%。五轮都没等该模型的读任务启动，继续增加排队名额不能加快正在读取的文件。文件读取区间包含操作系统调度、文件缓存等时间，不能把它全算作磁头工作。

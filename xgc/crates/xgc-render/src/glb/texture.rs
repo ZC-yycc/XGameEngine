@@ -5,9 +5,8 @@
 //! 不做静默降级 —— 贴图静默丢失比报错难查。
 
 use std::borrow::Cow;
-use std::path::Path;
 
-use super::{accessor_layout, read_f32, MeshError, Primitive, Root};
+use super::{accessor_layout, read_f32, ExternalFiles, MeshError, Primitive, Root};
 
 /// glTF `textures[i]` 的最小投影（本模块专用，`Root` 也用它）。
 #[derive(Debug, serde::Deserialize)]
@@ -57,7 +56,7 @@ pub(super) fn base_color(
     root: &Root,
     primitive: &Primitive,
     bin: &[u8],
-    base_dir: Option<&Path>,
+    external: Option<&ExternalFiles>,
 ) -> Result<Option<std::sync::Arc<TextureData>>, MeshError> {
     let Some(material) = primitive.material else {
         return Ok(None);
@@ -80,7 +79,7 @@ pub(super) fn base_color(
         .images
         .get(source)
         .ok_or_else(|| MeshError::Missing(format!("images[{source}]")))?;
-    let bytes = read_image(root, image, bin, base_dir)?;
+    let bytes = read_image(root, image, bin, external)?;
     let data = TextureData::from_png(&bytes).map_err(MeshError::Unsupported)?;
     Ok(Some(std::sync::Arc::new(data)))
 }
@@ -89,18 +88,15 @@ fn read_image<'a>(
     root: &Root,
     image: &ImageDef,
     bin: &'a [u8],
-    base_dir: Option<&Path>,
+    external: Option<&ExternalFiles>,
 ) -> Result<Cow<'a, [u8]>, MeshError> {
     if let Some(uri) = image.uri.as_deref() {
         if uri.starts_with("data:") {
             return Err(MeshError::Unsupported("data URI 贴图".into()));
         }
-        let base_dir = base_dir
+        let files = external
             .ok_or_else(|| MeshError::Unsupported("模型没有文件目录，无法解析贴图 uri".into()))?;
-        let uri = uri.strip_prefix("file://").unwrap_or(uri);
-        return std::fs::read(base_dir.join(uri))
-            .map(Cow::Owned)
-            .map_err(|err| MeshError::Io(err.to_string()));
+        return files.read(uri).map(Cow::Owned);
     }
     if let Some(view) = image.buffer_view {
         let view = root

@@ -22,6 +22,10 @@ xgc-sim = { path = "../xgc-sim" }
 xgc-store = { path = "../xgc-store" }
 xgc-world = { path = "../xgc-world" }
 
+[dev-dependencies]
+# 从入库的 S5 原始故障样本回放，不把十几 MiB 的解压结果写入版本库。
+flate2 = "1"
+
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8.9"
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }

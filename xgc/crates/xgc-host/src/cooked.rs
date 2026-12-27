@@ -1,17 +1,17 @@
 //! 由签名清单定位并读取游戏包中的世界。窗口、命令行和切关使用同一路径。
 
 use std::fmt;
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::path::Path;
+use std::sync::Arc;
 
-use xgc_asset::{CookContent, CookManifest, CookRuntime};
+use xgc_asset::{AssetPaths, CookContent, CookManifest, CookRuntime};
 use xgc_base::scene_catalog::SceneFile;
 use xgc_render::MeshCache;
 use xgc_sim::InputMap;
 use xgc_store::{audit_native_plugin_files, VerifiedNativePlugin};
 use xgc_world::{ProjectComponents, World, WorldData};
 
-use crate::{asset_paths, native::NativePluginTrust, ScriptedRunner};
+use crate::{native::NativePluginTrust, ScriptedRunner};
 
 #[derive(Debug)]
 pub enum CookedOpenError {
@@ -35,8 +35,8 @@ impl fmt::Display for CookedOpenError {
 impl std::error::Error for CookedOpenError {}
 
 pub struct CookedSession {
-    root: PathBuf,
-    manifest: Rc<CookManifest>,
+    assets: AssetPaths,
+    manifest: Arc<CookManifest>,
     native: Option<CookedPlugins>,
     entry_path: String,
     entry_bytes: Vec<u8>,
@@ -71,26 +71,25 @@ impl CookedSession {
     /// 启动场景的原文只打开一次。选关错误延后到整包核验之后，保留 CLI 的错误优先级。
     pub fn open(root: &Path, requested: Option<&str>) -> Result<(Self, String), CookedOpenError> {
         let mut selected = Err(CookedOpenError::AssetsOnly);
-        let xgc_asset::VerifiedPackage {
-            manifest,
-            selected_bytes,
-        } = xgc_asset::verify_manifest_with_file(root, |manifest| {
-            let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
-                return None;
-            };
-            match scene_catalog.select(requested) {
-                Ok((file, identity)) => {
-                    selected = Ok((file.world.clone(), identity.to_owned()));
-                    Some(&file.world)
+        let (manifest, assets, selected_bytes) =
+            xgc_asset::verify_manifest_with_file(root, |manifest| {
+                let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
+                    return None;
+                };
+                match scene_catalog.select(requested) {
+                    Ok((file, identity)) => {
+                        selected = Ok((file.world.clone(), identity.to_owned()));
+                        Some(&file.world)
+                    }
+                    Err(error) => {
+                        selected = Err(CookedOpenError::Scene(error));
+                        None
+                    }
                 }
-                Err(error) => {
-                    selected = Err(CookedOpenError::Scene(error));
-                    None
-                }
-            }
-        })
-        .map_err(CookedOpenError::Verification)?
-        .ok_or(CookedOpenError::MissingManifest)?;
+            })
+            .map_err(CookedOpenError::Verification)?
+            .ok_or(CookedOpenError::MissingManifest)?
+            .into_runtime();
         let native = CookedPlugins::audit(root, &manifest)
             .map_err(|err| CookedOpenError::Verification(vec![err]))?;
         let (path, scene) = selected?;
@@ -98,8 +97,8 @@ impl CookedSession {
             CookedOpenError::Verification(vec![format!("manifest 未登记文件：{path}")])
         })?;
         let session = Self {
-            root: root.to_path_buf(),
-            manifest: Rc::new(manifest),
+            assets,
+            manifest,
             native,
             entry_path: path,
             entry_bytes: bytes,
@@ -108,7 +107,7 @@ impl CookedSession {
     }
 
     pub fn root(&self) -> &Path {
-        &self.root
+        self.assets.root()
     }
 
     pub fn runtime(&self) -> &CookRuntime {
@@ -119,7 +118,7 @@ impl CookedSession {
         let Some(path) = &self.runtime().input else {
             return Ok(None);
         };
-        let bytes = self.manifest.read_verified_file(&self.root, path)?;
+        let bytes = self.manifest.read_verified_file(self.root(), path)?;
         let text = std::str::from_utf8(&bytes).map_err(|err| format!("输入映射 {path}：{err}"))?;
         InputMap::parse_ron(text)
             .map(Some)
@@ -155,8 +154,7 @@ impl CookedSession {
             None
         };
         world.set_collision_layers(&self.runtime().layers);
-        let assets = asset_paths(Some(&self.root), &self.runtime().search_paths);
-        let (mut runner, meshes) = ScriptedRunner::with_assets(world, assets);
+        let (mut runner, meshes) = ScriptedRunner::with_assets(world, self.assets.clone());
         let CookContent::Playable {
             next_entity_id,
             scene_catalog,
@@ -170,8 +168,8 @@ impl CookedSession {
             .as_ref()
             .map_or(&[][..], |native| native.files.as_slice());
         trust.attach_cooked(&mut runner, native_plugins, files)?;
-        let manifest = Rc::clone(&self.manifest);
-        let root = self.root.clone();
+        let manifest = Arc::clone(&self.manifest);
+        let root = self.root().to_owned();
         runner.set_scene_source(scene_catalog.clone(), scene, *next_entity_id, move |file| {
             load_scene(&root, &manifest, file)
         });
