@@ -13,9 +13,7 @@ use crate::{
     catalog_from_metas, find_files_in, is_meta_path, resolve_read_path, AssetCatalog, SearchPaths,
 };
 
-use self::manifest::{
-    file_entry, fnv_hex, validate_asset_path, validate_paths, write_manifest, MANIFEST,
-};
+use self::manifest::{file_entry, validate_asset_path, validate_paths, write_manifest, MANIFEST};
 use self::publish::Staging;
 
 mod manifest;
@@ -274,8 +272,7 @@ fn assets_unchanged(
         if file.relative != expected.path {
             return Ok(false);
         }
-        let bytes = file.read()?;
-        if bytes.len() as u64 != expected.size || fnv_hex(&bytes) != expected.hash {
+        if !expected.matches_bytes(&file.read()?) {
             return Ok(false);
         }
     }
@@ -305,11 +302,7 @@ fn write_asset(
     fs::create_dir_all(parent).map_err(|err| format!("创建目录失败：{err}"))?;
     fs::write(&destination, bytes)
         .map_err(|err| format!("写入 {} 失败：{err}", destination.display()))?;
-    manifest.files.push(CookedFile {
-        path: relative.into(),
-        size: bytes.len() as u64,
-        hash: fnv_hex(bytes),
-    });
+    manifest.files.push(CookedFile::from_bytes(relative, bytes));
     Ok(())
 }
 

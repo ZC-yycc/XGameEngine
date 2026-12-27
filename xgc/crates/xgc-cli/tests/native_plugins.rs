@@ -143,15 +143,15 @@ fn cook_and_single_world_pack_refuse_plugins_without_replacing_published_output(
     }
     assert!(assets.join(COOK_MANIFEST).is_file() && playable.join(COOK_MANIFEST).is_file());
     let native = project.pack("native-no-plugins");
-    // 冻结无插件的 v3 清单与 XGCB v9 单实体样本，不能拿本次打包结果作基准。
-    let old_manifest = fs::read(native.join(COOK_MANIFEST)).unwrap();
-    let old_world = fs::read(native.join("Worlds/scenes/main.xgcb")).unwrap();
+    // 用冻结的 XGCB v9 单实体原文独立复算第 4 版清单，不能拿本次打包结果作基准。
+    let packed_manifest = fs::read(native.join(COOK_MANIFEST)).unwrap();
+    let packed_world = fs::read(native.join("Worlds/scenes/main.xgcb")).unwrap();
     assert_eq!(
-        sha256_hex(&old_manifest),
-        "dd817b4573560a302f80c00660cfa22abf8c130b8c8af9bd017315df3e0f9cd7"
+        sha256_hex(&packed_manifest),
+        "bd11b20c790735bf4e300706da85091443d7459a5ee0a238a23b8548342127d3"
     );
     assert_eq!(
-        sha256_hex(&old_world),
+        sha256_hex(&packed_world),
         "2f96ef3091d4cbf825878b6eceaba7d66db1ce48a63177476bc194aefe060a8e"
     );
     assert_eq!(snapshot(&native), snapshot(&playable));
@@ -197,7 +197,7 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
     assert_eq!(declarations.len(), 1);
     let json: serde_json::Value =
         serde_json::from_slice(&fs::read(packed.join(COOK_MANIFEST)).unwrap()).unwrap();
-    assert_eq!(json["version"], 3);
+    assert_eq!(json["version"], 4);
     assert_eq!(json["content"]["kind"], "playable");
     assert_eq!(
         json["content"]["native_plugins"],
@@ -298,7 +298,7 @@ fn run_cooked_rejects_modified_plugin_bytes_even_with_recomputed_file_index() {
             .position(|entry| entry.path == file)
             .unwrap();
         manifest.files[index].size = changed.len() as u64;
-        manifest.files[index].hash = fnv_hex(&changed);
+        manifest.files[index].hash = blake3::hash(&changed).to_hex().to_string();
         write_reindexed_manifest(&manifest_path, &mut manifest);
         verify_manifest(&packed).unwrap().unwrap();
         assert_cooked_error(&packed, &args, 1, &[digest_field, "SHA-256", file]);
@@ -539,15 +539,8 @@ fn write_reindexed_manifest(path: &Path, manifest: &mut CookManifest) {
         &manifest.files,
     ))
     .unwrap();
-    manifest.signature = fnv_hex(&signed);
+    manifest.signature = blake3::hash(&signed).to_hex().to_string();
     fs::write(path, serde_json::to_vec_pretty(manifest).unwrap()).unwrap();
-}
-
-fn fnv_hex(bytes: &[u8]) -> String {
-    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, &byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    });
-    format!("{hash:016x}")
 }
 
 fn gain_world(id: u64, gain: f64) -> WorldData {

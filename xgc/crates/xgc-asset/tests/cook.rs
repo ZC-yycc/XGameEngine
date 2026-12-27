@@ -294,6 +294,46 @@ fn write_world(scene: &SceneFile, path: &Path) -> Result<(), String> {
 }
 
 #[test]
+fn package_digest_covers_the_bytes_and_rejects_same_size_edits() {
+    let fixture = Fixture::new();
+    let source = fixture.source().join("model.glb");
+    let out = fixture.output();
+    fs::write(&source, b"abc").unwrap();
+    let manifest = cook_project(&fixture.source(), &out).unwrap();
+    // 固定字节向量独立于写入和复核两端，防止两端同时改错仍能往返。
+    assert_eq!(
+        manifest.files[0].hash,
+        "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+    );
+    assert_eq!(manifest.version, 4);
+    assert_eq!(manifest.signature.len(), 64);
+    assert!(manifest.check_file_bytes("model.glb", b"abd").is_err());
+    fs::write(&source, b"abd").unwrap();
+    let changed = cook_project(&fixture.source(), &out).unwrap();
+    assert_ne!(manifest.signature, changed.signature);
+    assert_eq!(
+        changed.read_verified_file(&out, "model.glb").unwrap(),
+        b"abd"
+    );
+    assert!(manifest.read_verified_file(&out, "model.glb").is_err());
+}
+
+#[test]
+fn package_digest_change_rejects_previous_version_without_touching_it() {
+    let fixture = Fixture::with_scene_scripts();
+    let out = fixture.output();
+    let mut manifest = pack_fixture(&fixture, catalog(), write_world).unwrap();
+    manifest.version = 3;
+    let bytes = serde_json::to_vec_pretty(&manifest).unwrap();
+    let path = out.join("cook.json");
+    fs::write(&path, &bytes).unwrap();
+    let err = verify_manifest(&out).unwrap_err();
+    assert!(err[0].contains("cook.json 版本 3 不受支持"), "{err:?}");
+    assert!(PackTarget::prepare(&fixture.source(), &[], &out).is_err());
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
 fn playable_catalog_and_worlds_are_signed_and_verified() {
     let fixture = Fixture::with_scene_scripts();
     let catalog = catalog();
@@ -306,7 +346,7 @@ fn playable_catalog_and_worlds_are_signed_and_verified() {
     })
     .unwrap();
     assert_eq!(calls, [B, A]);
-    assert_eq!(first.version, 3);
+    assert_eq!(first.version, 4);
     assert_eq!(
         first.content,
         CookContent::Playable {

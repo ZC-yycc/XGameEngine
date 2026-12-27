@@ -56,7 +56,7 @@
 | 11 | `trace` | `<世界.json> [帧数] [资产根] [线程数]` | 逐帧 `frame/entities/revision/hash` 与汇总行 | usage；CUTOVER |
 | 12 | `gate` | `<世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]` | trace 逐帧对表 + 参考帧差异门禁 | usage/README；CUTOVER |
 | 13 | `render-frame` | `<世界.json> <out.ppm> [资产根] [宽] [高] [帧数]` | 渲染单帧到 PPM（与门禁共用渲染路径） | usage；CUTOVER |
-| 14 | `cook` | `<项目根> <输出目录>` | 复制运行时资产并生成资产清单 `cook.json` v3 | usage；CUTOVER |
+| 14 | `cook` | `<项目根> <输出目录>` | 复制运行时资产并生成[资产清单](#包清单摘要) | usage；CUTOVER |
 | 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>` | 生成可运行的自包含包，含二进制世界、清单、哈希和声明的原生插件文件 | usage；CUTOVER |
 | 16 | `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--trust-native-plugin …]…` | 无头/有头运行整包并校验完整性/授权 | usage；CUTOVER |
 | 17 | `gpu-env` | `[参考目录]` | 探测/对照 GPU 适配器与驱动指纹（供 `gate` 参考） | usage；README |
@@ -249,7 +249,7 @@ for line in p.stdout.splitlines():
 | 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。保存时每个实体占一行，字段值与字符串转义规则不变。读取不依赖换行位置。 |
 | 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
 | 二进制世界 `XGCB` | **9** | [格式入口](../crates/xgc-store/src/binary.rs)与[实体行](../crates/xgc-store/src/binary/rows.rs)。`pack` 输出到 `Worlds/*.xgcb`，固定小端。每 32 行的首行写全量，后续同布局行可沿用上一行的组件和字段顺序。ID 和修订号逐行独立，组件数最高位置位时低 31 位标记变更字段。组件或字段总数超过 31 时写全量。 |
-| 烹饪产物 `cook.json` | **3** | `CUTOVER.md` 打包/清单记录；包清单签场景目录、ID 水位、输入、渲染、碰撞、文件表。 |
+| 烹饪产物 `cook.json` | **4** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | trace（`sim.run`/回放记录） | **1** | `TRACE_FORMAT_VERSION`（`xgc-agent`/`xgc-base` 相关模块；本轮未在产物中复核）。 |
 | `entity-id-map.json` | **1** | 迁移输出实测：`{"format_version":1,"files":[{"source":"Scenes/…","target":"scenes/…","ids":{"旧":"新"}}]}`。 |
@@ -259,6 +259,10 @@ for line in p.stdout.splitlines():
 | 旧端预制体 RON | **6** | 仅作为 `xgc migrate` 输入；CUTOVER 记录 v6 预制体升级（`Pillar.prefab.json`）验证。 |
 
 设计规则：**只读写当前版本；旧格式只在迁移工具里出现**；未知字段严格拒绝；版本号上调/旧插件拒载是正常操作（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md)、[xgc/AGENTS.md](../AGENTS.md)）。
+
+#### 包清单摘要
+
+[`cook.json` 第 4 版](../crates/xgc-asset/src/cook/manifest.rs)的 `files[].hash` 是文件完整原文的 BLAKE3 摘要，编码为 64 个小写十六进制字符。`signature` 对 `[version, content, runtime, files]` 的紧凑 JSON 使用同一算法，嵌套对象采用清单类型的序列化字段顺序。文件表按路径严格递增。无密钥摘要用于检测内容变化，发布者身份仍需独立验证。原生插件继续要求 DLL 与描述文件的 SHA-256 成对授权。[旧包重建](user-guide.md#94-打包与发布)。
 
 ### 4.2 只读边界
 

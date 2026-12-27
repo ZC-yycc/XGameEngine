@@ -16,7 +16,8 @@ use crate::{is_link, is_meta_path, AssetCatalog, AssetPaths};
 
 use super::publish::{conflict, directory_exists, marker_exists, metadata, MARKER};
 
-const COOK_VERSION: u32 = 3;
+// 文件与清单都要用同一版摘要。旧包只允许从源码项目重建到新目录。
+const COOK_VERSION: u32 = 4;
 pub(super) const MANIFEST: &str = "cook.json";
 const WORLD_DIR: &str = "Worlds";
 
@@ -29,6 +30,19 @@ pub struct CookedFile {
 }
 
 impl CookedFile {
+    pub(super) fn from_bytes(path: &str, bytes: &[u8]) -> Self {
+        Self {
+            path: path.to_owned(),
+            size: bytes.len() as u64,
+            hash: digest(bytes),
+        }
+    }
+
+    // 增量复用与运行时读盘都必须核对原文，只比大小会漏掉等长替换。
+    pub(super) fn matches_bytes(&self, bytes: &[u8]) -> bool {
+        bytes.len() as u64 == self.size && digest(bytes) == self.hash
+    }
+
     fn read_verified(&self, dir: &Path) -> Result<Vec<u8>, String> {
         let bytes = read_package_file(dir, &self.path)?;
         self.check_bytes(&bytes)?;
@@ -36,7 +50,7 @@ impl CookedFile {
     }
 
     fn check_bytes(&self, bytes: &[u8]) -> Result<(), String> {
-        if bytes.len() as u64 != self.size || fnv_hex(bytes) != self.hash {
+        if !self.matches_bytes(bytes) {
             return Err(format!("文件内容变化：{}", self.path));
         }
         Ok(())
@@ -294,11 +308,7 @@ pub(super) fn validate_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Re
 
 pub(super) fn file_entry(out: &Path, relative: &str) -> Result<CookedFile, String> {
     let bytes = read_package_file(out, relative)?;
-    Ok(CookedFile {
-        path: relative.into(),
-        size: bytes.len() as u64,
-        hash: fnv_hex(&bytes),
-    })
+    Ok(CookedFile::from_bytes(relative, &bytes))
 }
 
 pub(super) fn write_manifest(out: &Path, manifest: &mut CookManifest) -> Result<(), String> {
@@ -403,7 +413,7 @@ fn signature(manifest: &CookManifest) -> String {
         &manifest.files,
     ))
     .expect("清单的所有字段都可序列化");
-    fnv_hex(&data)
+    digest(&data)
 }
 
 pub(super) fn verify_files(out: &Path, manifest: &CookManifest) -> Result<(), Vec<String>> {
@@ -513,11 +523,8 @@ pub(super) fn check_package_entries(out: &Path, manifest: &CookManifest) -> Resu
     Ok(())
 }
 
-pub(super) fn fnv_hex(bytes: &[u8]) -> String {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+// 大模型被淘汰后每次重读都要复核。让库按 CPU 选择向量化实现，避免逐字节串行累乘。
+// 这里的无密钥摘要检测内容变化，不能代替原生插件的独立授权。
+fn digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
 }

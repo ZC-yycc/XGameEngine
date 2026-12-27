@@ -700,9 +700,9 @@ Windows MSVC 离线全目标检查、严格 Clippy、格式、xtask 及文档门
 
 ## 打包依赖
 
-无插件项目中，`xgc pack <项目目录或 project.xgc> <输出目录>` 组包全部登记场景，包括未列入构建顺序的场景。`xgc pack <世界.json> <项目根> <输出目录>` 组包单个世界。`cook.json` 第 3 版的完整性签名涵盖场景目录、持久 ID 水位、输入、画面、碰撞设置和文件表。世界以 `Worlds/` 下的 XGCB 存放。旧包请从项目重新生成到新目录。`xgc run-cooked <目录> [帧数] [--scene <场景名>]` 和播放器共用场景选择及切关逻辑，每次读取世界时核对实际字节。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [共用包入口](crates/xgc-host/src/cooked.rs)
+无插件项目中，`xgc pack <项目目录或 project.xgc> <输出目录>` 组包全部登记场景，包括未列入构建顺序的场景。`xgc pack <世界.json> <项目根> <输出目录>` 组包单个世界。`cook.json` 第 4 版的[完整性摘要](docs/reference.md#包清单摘要)涵盖场景目录、持久 ID 水位、输入、画面、碰撞设置和文件表。世界以 `Worlds/` 下的 XGCB 存放。旧包请从项目重新生成到新目录。`xgc run-cooked <目录> [帧数] [--scene <场景名>]` 和播放器共用场景选择及切关逻辑，每次读取世界时核对实际字节。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [共用包入口](crates/xgc-host/src/cooked.rs)
 
-依赖从组件 schema 的资产引用出发，递归收录预制体、材质、glTF 外部缓冲和贴图及对应的 `.meta`。模型、脚本和音频按项目根与 `search_paths` 的顺序解析，组包保留实际命中的位置；**仅组件 schema 引用的音频会入包，脚本字符串 `play_sound("Resources/Audio/…")` 引用的 WAV 目前不入包**（LanternHarbor 实测 G1，见[独立真实项目 LanternHarbor](#独立真实项目-lanternharbor)）。整项目组包预检每个世界的必需依赖。回归分别从构建关卡引用被源扫描排除的 `target/b.lua`、删除实际 Fox 模型的外链缓冲。修复前两者均误发布，修复后均退出 1，点名缺失文件并保留上一版可运行的包。预制体和 glTF 的依赖扫描与复制使用同一次读取的原文。[搜索根回归](crates/xgc-cli/tests/cooked_search_paths.rs) · [整项目回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [预制体回归](crates/xgc-cli/tests/cooked_publish.rs)
+依赖从组件 schema 的资产引用出发，递归收录预制体、材质、glTF 外部缓冲和贴图及对应的 `.meta`。模型、脚本和音频按项目根与 `search_paths` 的顺序解析，组包保留实际命中的位置。脚本内可解析的 WAV 项目相对路径字面量也会收录，见 [LanternHarbor 整包回放](acceptance/m6-real/README.md)。整项目组包预检每个世界的必需依赖。回归分别从构建关卡引用被源扫描排除的 `target/b.lua`、删除实际 Fox 模型的外链缓冲。修复前两者均误发布，修复后均退出 1，点名缺失文件并保留上一版可运行的包。预制体和 glTF 的依赖扫描与复制使用同一次读取的原文。[搜索根回归](crates/xgc-cli/tests/cooked_search_paths.rs) · [整项目回归](crates/xgc-cli/tests/cooked_scene_flow.rs) · [预制体回归](crates/xgc-cli/tests/cooked_publish.rs)
 
 `cook` 和 `pack` 共享同级暂存、清单及文件校验、父目录发布锁和事务恢复。资产型 `cook` 在完整清单及文件一致时复用已发布产物。`pack` 在发布前回读 XGCB，核对世界内容和组件构造。失败时保留上一版。回归覆盖并发发布、三个中断边界、无归属目录保护和包文件篡改。恢复验收使用预置目录状态，适用范围是本地文件系统上的协作发布。[发布回归](crates/xgc-cli/tests/cooked_publish.rs)
 
@@ -712,13 +712,13 @@ Windows MSVC 离线全目标检查、严格 Clippy、格式、xtask 及文档门
 
 ### 带原生行为的整项目游戏包
 
-整项目 `pack` 把项目声明及 Store 核验过的 DLL 和原始描述一起发布。场景、预制体依赖和变体覆盖使用同一项目组件目录，发布前按该目录回读所有 XGCB。`cook.json` 仍为第 3 版，只有带插件的包才写入 `content.native_plugins`。无插件夹具的旧版清单及世界摘要未变。资产型 `cook` 和单世界 `pack` 仍不收录原生插件。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [跨进程回归](crates/xgc-cli/tests/native_plugins.rs)
+整项目 `pack` 把项目声明及 Store 核验过的 DLL 和原始描述一起发布。场景、预制体依赖和变体覆盖使用同一项目组件目录，发布前按该目录回读所有 XGCB。只有带插件的包才写入 `content.native_plugins`。无插件夹具也使用相同版本的清单。资产型 `cook` 和单世界 `pack` 仍不收录原生插件。[包清单](crates/xgc-asset/src/cook/manifest.rs) · [跨进程回归](crates/xgc-cli/tests/native_plugins.rs)
 
-包内 FNV 完整性检查不能代替执行授权。Windows 的 cooked Player 和 `run-cooked` 与原生 Player 共用固定步宿主和显式双 SHA-256 授权。包内的原始描述和 DLL 在同一批已打开的文件上通过摘要校验，许可仍由启动者从可信构建取得。CLI 的参数、场景或步进错误退出 2，包文件完整性、授权和装载失败退出 1。[共用包入口](crates/xgc-host/src/cooked.rs) · [授权命令](examples/behaviors-plugin/README.md#迁移-xgame-项目)
+包内完整性检查和原生执行授权分别校验。Windows 的 cooked Player 和 `run-cooked` 与原生 Player 共用固定步宿主和显式双 SHA-256 授权。包内的原始描述和 DLL 在同一批已打开的文件上通过摘要校验，许可仍由启动者从可信构建取得。CLI 的参数、场景或步进错误退出 2，包文件完整性、授权和装载失败退出 1。[共用包入口](crates/xgc-host/src/cooked.rs) · [授权命令](examples/behaviors-plugin/README.md#迁移-xgame-项目)
 
 同一份实际 XGame RON 迁出物在 `81d45be` 上打包退出 2。现版包收录 44 个登记文件，含 4 个 XGCB 与两份原始插件文件。将打包输入副本移开后，从无关工作目录启动。300 步的原生／整包窗口、原生／整包无头分别通过整段轨迹、7 张 1280×720 PNG、7 份 HUD 与 GPU 指纹的逐字节对表。四路回放及整包 CLI 的终态均为 4 实体、1 Lua 脚本、`24cbb54fb1a09fc6`。Bobber 在四路播放器及 CLI 各启动和销毁一次。该场景无音源或 HUD 内容，画面对表只比较 XGC 各入口，不是旧端同机画面验收。
 
-实机 CLI 与 Player 均拒绝缺授权、错误 DLL 摘要、错误原始描述摘要，以及包内两种文件的篡改（10 次，均退出 1）。改变源声明、删除源 DLL 或只改源描述原文，三个重打包命令均退出 2，已发布包逐文件不变且仍能运行。进程回归额外验证重算 FNV 文件表也过不了 SHA-256，连声明一起改也不能沿用原授权。实测回执位于验收机 `tmp/xgc-m6-cooked-plugin/plugin-6r0n2xnt/`，含两份实际窗口的绘制次数 320／314 及 RTX 2060 / Vulkan / 610.88 指纹。
+实机 CLI 与 Player 均拒绝缺授权、错误 DLL 摘要、错误原始描述摘要，以及包内两种文件的篡改（10 次，均退出 1）。改变源声明、删除源 DLL 或只改源描述原文，三个重打包命令均退出 2，已发布包逐文件不变且仍能运行。进程回归额外验证重算包文件表和清单摘要也过不了 SHA-256，连声明一起改也不能沿用原授权。实测回执位于验收机 `tmp/xgc-m6-cooked-plugin/plugin-6r0n2xnt/`，含两份实际窗口的绘制次数 320／314 及 RTX 2060 / Vulkan / 610.88 指纹。
 
 Windows MSVC 离线全目标检查、严格 Clippy、格式和 xtask 通过。210 个测试目标共 1,077 项通过，23 项默认忽略。30 个内建 schema 两次导出与上一轮逐字节相同，含尾换行 80,037 B。Showcase 通过 151 个状态点和四张同机严格图。无插件的远岸接力原生与整包无头各跑 37,255 步，各自 14 份回放文件与 golden 逐字节相同。文档门禁零错误、零警告。反兼容门禁仍为 481 处，比原基线多 10 处，本轮未改基线。集成回执在验收机 `tmp/xgc-m6-cooked-plugin/gates.j2hvwc/`。
 
@@ -1423,7 +1423,7 @@ P0/P1、182 个 Lua 绑定、两层挂载的脚本生成与分支销毁，以及
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S2、S4 中档采集与离线复核](acceptance/README.md#物理场与脚本城中档复测)已接入本机和 CI。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。[独立副本实窗工作集与专用显存](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)两组各五轮通过。[多级 LOD 进入边界的预取](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已通过五对复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)后，实窗五轮首区等待均为零。[预取等待已逐帧分段，机械盘离屏五轮均未通过](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。[发布包已在解码前拒绝两份异常模型，重读成本仍待优化](acceptance/s5/README.md#2026-12-27-发布包模型重读)。[两次新增读取异常](acceptance/s5/README.md#首次进入和回访的读取异常)与[早前三批](acceptance/s5/README.md#独立副本读取异常)的根因和稳定性、机械盘离屏提交、首次进入后续分区的实窗长卡顿、全套中档自动验收与发布档仍开放。窗口编辑操作与根窗口呈现单列在 M3。 |
+| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S2、S4 中档采集与离线复核](acceptance/README.md#物理场与脚本城中档复测)已接入本机和 CI。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。[独立副本实窗工作集与专用显存](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)两组各五轮通过。[多级 LOD 进入边界的预取](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已通过五对复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)后，实窗五轮首区等待均为零。[预取等待已逐帧分段，机械盘离屏五轮均未通过](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。[发布包模型重读与三档发布包首帧已复测，S1 原生 50k 首轮在两侧各有一次渲染超限](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)。[两次新增读取异常](acceptance/s5/README.md#首次进入和回访的读取异常)与[早前三批](acceptance/s5/README.md#独立副本读取异常)的根因和稳定性、机械盘离屏提交、首次进入后续分区的实窗长卡顿、全套中档自动验收与发布档仍开放。窗口编辑操作与根窗口呈现单列在 M3。 |
 | M6 | 跨机隔离回滚仍待第二台物理验收机，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论

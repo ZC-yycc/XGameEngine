@@ -254,11 +254,14 @@ fn assert_package(
 ) {
     let manifest: Value = serde_json::from_slice(&actual[Path::new("cook.json")]).unwrap();
     let content = &manifest["content"];
-    assert_eq!(manifest["version"], 3);
+    assert_eq!(manifest["version"], 4);
     assert_eq!(content["kind"], "playable");
     assert_eq!(content["next_entity_id"], 100);
     let signature = manifest["signature"].as_str().unwrap();
-    assert!(signature.len() == 16 && signature.bytes().all(|ch| ch.is_ascii_hexdigit()));
+    assert_eq!(
+        blake3::Hash::from_hex(signature).unwrap().to_hex().as_str(),
+        signature
+    );
     let catalog: SceneCatalog = serde_json::from_value(content["scene_catalog"].clone()).unwrap();
     assert_eq!(catalog.entry_scene, A.key);
     assert_eq!(
@@ -295,6 +298,11 @@ fn assert_package(
         assert!(manifest_names.insert(path.to_owned()), "{path}");
         let bytes = &actual[Path::new(path)];
         assert_eq!(file["size"].as_u64(), Some(bytes.len() as u64), "{path}");
+        assert_eq!(
+            file["hash"],
+            blake3::hash(bytes).to_hex().as_str(),
+            "{path}"
+        );
         if !path.ends_with(".xgcb") {
             assert_eq!(bytes, &fs::read(root.join(path)).unwrap(), "{path}");
         }
@@ -322,7 +330,7 @@ fn assert_manifest_mutations_rejected(package: &Path) {
             json!([C.key, B.key, A.key]),
         ),
         ("/runtime/search_paths", json!(["Scripts"])),
-        ("/files/0/hash", json!("0000000000000000")),
+        ("/files/0/hash", json!("0".repeat(64))),
     ] {
         let mut changed = manifest.clone();
         let field = changed.pointer_mut(pointer).unwrap();
