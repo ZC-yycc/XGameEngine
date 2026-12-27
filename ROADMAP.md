@@ -20,7 +20,7 @@
 - [x] [S1 静态城 50k 与 200k 的 CPU、离屏 GPU 和进程专用显存采样预算](xgc/acceptance/s1/README.md)。
 - [x] [S1 两档 60 Hz 真实窗口呈现](xgc/acceptance/s1/README.md#2026-12-26-真实窗口呈现)。
 - [x] [S1 50k 原生项目与发布包 12 月 26 日首帧五轮复验](xgc/acceptance/s1/README.md#2026-12-26-磁盘加载与首帧)。
-- [x] [S1 200k 原生项目与发布包读盘到首帧五轮均在 300 ms 内](xgc/acceptance/s1/README.md#读盘与建列重叠)。
+- [x] [S1 200k 原生项目与发布包 12 月 26 日固定文件名首帧复验](xgc/acceptance/s1/README.md#读盘与建列重叠)。
 - [x] [M3 变体结构覆盖、嵌套实例与四入口回归](xgc/acceptance/m3-apply/README.md)。
 - [x] [S3 骨骼人群完整固定步、逐角色姿态、GPU pass、进程内存、原生与发布包首帧](xgc/acceptance/s3/README.md)。
 - [x] [M4 玩法回归与本机夹具验收](xgc/CUTOVER.md#m4-本机玩法验收)。
@@ -35,7 +35,8 @@
 - [x] [S5 首遍预取等待分段、实窗与离屏各五轮逐帧复核](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
 - [x] [S5 发布包模型懒读与预取校验、两份故障样本回放和五对重读计时](xgc/acceptance/s5/README.md#2026-12-27-发布包模型重读)。
 - [x] [S5 第 4 版发布包摘要切换、模型重读五对计时与三档发布包首帧复测](xgc/acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)。
-- [ ] [S1 原生 50k 首轮渲染超限的定位与稳定性复验](xgc/acceptance/s5/README.md#发布包与原生项目首帧)。
+- [x] [S1 50k 原生项目与发布包按需编译实例化管线，新文件名首次启动五对复验](xgc/acceptance/s1/README.md#2026-12-27-实例化管线首次编译)。
+- [ ] [S1 200k 原生项目与发布包新文件名首次启动 300 ms 预算](xgc/acceptance/s1/README.md#2026-12-27-实例化管线首次编译)。
 - [ ] [S5 独立副本偶发 CRC 异常的根因与稳定性复验](xgc/acceptance/s5/README.md#首次进入和回访的读取异常)。
 - [ ] [S5 机械盘未预热离屏首遍和后续分区实窗长卡顿](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。

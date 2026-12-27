@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use super::assets::MeshCache;
 use super::camera::Mat4;
@@ -14,8 +15,11 @@ use super::pipeline::RenderCache;
 use super::texture_bind::TextureBinding;
 
 pub struct InstancedPipeline {
-    pipeline: wgpu::RenderPipeline,
-    normal_pipeline: wgpu::RenderPipeline,
+    // 顶点法线是着色器编译常量。共用布局，只有可见的批次才触发对应管线编译。
+    variants: [OnceLock<wgpu::RenderPipeline>; 2],
+    shader: wgpu::ShaderModule,
+    layout: wgpu::PipelineLayout,
+    depth: bool,
     camera_layout: wgpu::BindGroupLayout,
     instance_layout: wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
@@ -29,20 +33,6 @@ pub struct InstancedPipeline {
     /// 避免每帧重新遍历 50k 项并打包 96 B 记录。
     static_key: Option<u64>,
     static_prepared: Vec<StaticPrepared>,
-}
-
-impl InstancedPipeline {
-    pub(crate) fn raw(&self) -> &wgpu::RenderPipeline {
-        &self.pipeline
-    }
-
-    pub(crate) fn raw_with_normals(&self) -> &wgpu::RenderPipeline {
-        &self.normal_pipeline
-    }
-
-    pub(crate) fn camera_layout(&self) -> &wgpu::BindGroupLayout {
-        &self.camera_layout
-    }
 }
 
 const INSTANCED_WGSL: &str = concat!(
@@ -97,20 +87,50 @@ impl GpuContext {
                     bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout],
                     push_constant_ranges: &[],
                 });
-        let default_constants = HashMap::new();
-        let mut normal_constants = HashMap::new();
-        normal_constants.insert("HAS_VERTEX_NORMALS".to_string(), 1.0);
-        let create_pipeline = |label: &'static str, constants: &HashMap<String, f64>| {
+        InstancedPipeline {
+            variants: Default::default(),
+            shader,
+            layout: pipeline_layout,
+            depth,
+            camera_layout,
+            instance_layout,
+            format,
+            sample_count,
+            instance_slots: Vec::new(),
+            scratch: Vec::new(),
+            static_key: None,
+            static_prepared: Vec::new(),
+        }
+    }
+}
+
+impl InstancedPipeline {
+    fn for_mesh(&self, context: &GpuContext, has_normals: bool) -> &wgpu::RenderPipeline {
+        self.variants[usize::from(has_normals)].get_or_init(|| {
+            let mut constants = HashMap::new();
+            let label = if has_normals {
+                constants.insert("HAS_VERTEX_NORMALS".to_string(), 1.0);
+                "xgc-instanced-normals-pipeline"
+            } else {
+                "xgc-instanced-pipeline"
+            };
+            #[cfg(test)]
+            {
+                let mut counts = tests::CREATED.get();
+                counts[usize::from(has_normals)] += 1;
+                tests::CREATED.set(counts);
+            }
             let compilation_options = || wgpu::PipelineCompilationOptions {
-                constants,
+                constants: &constants,
                 ..Default::default()
             };
-            self.device()
+            context
+                .device()
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
-                    layout: Some(&pipeline_layout),
+                    layout: Some(&self.layout),
                     vertex: wgpu::VertexState {
-                        module: &shader,
+                        module: &self.shader,
                         entry_point: Some("vs"),
                         compilation_options: compilation_options(),
                         buffers: &[
@@ -138,7 +158,7 @@ impl GpuContext {
                         ],
                     },
                     primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: depth.then_some(wgpu::DepthStencilState {
+                    depth_stencil: self.depth.then_some(wgpu::DepthStencilState {
                         format: wgpu::TextureFormat::Depth32Float,
                         depth_write_enabled: true,
                         depth_compare: wgpu::CompareFunction::Less,
@@ -146,15 +166,15 @@ impl GpuContext {
                         bias: wgpu::DepthBiasState::default(),
                     }),
                     multisample: wgpu::MultisampleState {
-                        count: sample_count,
+                        count: self.sample_count,
                         ..Default::default()
                     },
                     fragment: Some(wgpu::FragmentState {
-                        module: &shader,
+                        module: &self.shader,
                         entry_point: Some("fs"),
                         compilation_options: compilation_options(),
                         targets: &[Some(wgpu::ColorTargetState {
-                            format,
+                            format: self.format,
                             blend: Some(wgpu::BlendState::REPLACE),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
@@ -162,21 +182,7 @@ impl GpuContext {
                     multiview: None,
                     cache: None,
                 })
-        };
-        let pipeline = create_pipeline("xgc-instanced-pipeline", &default_constants);
-        let normal_pipeline = create_pipeline("xgc-instanced-normals-pipeline", &normal_constants);
-        InstancedPipeline {
-            pipeline,
-            normal_pipeline,
-            camera_layout,
-            instance_layout,
-            format,
-            sample_count,
-            instance_slots: Vec::new(),
-            scratch: Vec::new(),
-            static_key: None,
-            static_prepared: Vec::new(),
-        }
+        })
     }
 }
 
@@ -251,20 +257,16 @@ impl RenderCache {
         if self
             .instanced
             .as_ref()
-            .is_none_or(|(current, count, _)| *current != format || *count != sample_count)
+            .is_none_or(|p| p.format != format || p.sample_count != sample_count)
         {
-            self.instanced = Some((
+            self.instanced = Some(context.create_instanced_pipeline(
                 format,
+                true,
+                textures.layout(),
                 sample_count,
-                context.create_instanced_pipeline(format, true, textures.layout(), sample_count),
             ));
         }
-        let pipeline = &mut self.instanced.as_mut().unwrap().2;
-        if pipeline.format != format || pipeline.sample_count != sample_count {
-            return Err(GpuError::Pipeline(
-                "实例化管线格式 / 采样数不一致".to_string(),
-            ));
-        }
+        let pipeline = self.instanced.as_mut().unwrap();
 
         let static_hit = request.static_cache_key.is_some_and(|key| {
             pipeline.static_key == Some(key) && !pipeline.static_prepared.is_empty()
@@ -341,7 +343,7 @@ impl RenderCache {
         let camera_bind = {
             create_frame_bind(
                 context,
-                pipeline.camera_layout(),
+                &pipeline.camera_layout,
                 view_proj,
                 &request.lighting,
                 FrameTextures {
@@ -515,11 +517,7 @@ impl RenderCache {
                 let Some(mesh) = gpu_meshes.get(draw.mesh_key.as_ref()) else {
                     continue;
                 };
-                if mesh.has_normals {
-                    pass.set_pipeline(pipeline.raw_with_normals());
-                } else {
-                    pass.set_pipeline(pipeline.raw());
-                }
+                pass.set_pipeline(pipeline.for_mesh(context, mesh.has_normals));
                 pass.set_bind_group(0, &camera_bind, &[]);
                 pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
@@ -543,23 +541,4 @@ impl RenderCache {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::instance_buffer_capacity;
-
-    #[test]
-    fn instance_buffer_capacity_covers_power_of_two_growth() {
-        // 13→16 实例（1248→1536 B）必须落在同一个 2048 B 槽位缓冲里；缓冲按容量分配，
-        // 容量按同一函数记账，复用判据才与实际写入范围一致。
-        assert_eq!(instance_buffer_capacity(0), 96);
-        assert_eq!(instance_buffer_capacity(1), 96);
-        assert_eq!(instance_buffer_capacity(96), 128);
-        assert_eq!(instance_buffer_capacity(97), 128);
-        assert_eq!(instance_buffer_capacity(1248), 2048);
-        assert_eq!(instance_buffer_capacity(1536), 2048);
-        assert_eq!(instance_buffer_capacity(2048), 2048);
-        assert_eq!(instance_buffer_capacity(2049), 4096);
-        for need in [96, 1248, 1536, 1920, 2048, 2049, 3072, 4800] {
-            assert!(instance_buffer_capacity(need) >= need);
-        }
-    }
-}
+mod tests;

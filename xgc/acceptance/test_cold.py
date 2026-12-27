@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cold
+import paired_images
 
 
 class ColdCapture(unittest.TestCase):
@@ -124,6 +125,68 @@ class PackageDigest(unittest.TestCase):
                 self.assertEqual(len(times), 11)
                 self.assertTrue(all(type(t) is int and t > 0 for t in times))
             self.assertLess(statistics.median(pair["head"]), statistics.median(pair["base"]))
+
+
+class InstancedPipelines(unittest.TestCase):
+    def test_paired_capture_finishes_after_failure_and_rejects_an_adapter_change(self):
+        seen = []
+
+        def sample(log, image, *_):
+            seen.append(image.name)
+            if len(seen) == 1:
+                raise subprocess.CalledProcessError(101, [image])
+            return {"adapter": "other" if len(seen) == 3 else "gpu", "ms": {"to_first_frame": 1}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "out"
+            base, head = root / "base", root / "head"
+            base.write_bytes(b"base")
+            head.write_bytes(b"head")
+            with patch.object(cold, "sample", sample), patch.object(cold, "inputs", return_value={}), \
+                    patch("builtins.print"):
+                with self.assertRaisesRegex(ValueError, "采集失败"):
+                    paired_images.capture(out, root, base, head)
+            self.assertEqual(len(seen), 80)
+            self.assertEqual(seen[::2], seen[1::2])
+            self.assertEqual(len(set(seen)), 40)
+            failed = json.loads((out / "failures.json").read_bytes())
+            self.assertEqual(set(failed), {"base/first/native-50000-1.log", "head/first/native-50000-1.log"})
+
+    def test_new_image_and_same_image_are_separate_batches(self):
+        with zipfile.ZipFile(cold.HERE / "s1/evidence/variants-20261227.zip") as archive:
+            root = zipfile.Path(archive)
+            pairs = root / "pairs"
+            self.assertFalse((pairs / "failures.json").exists())
+            metadata = json.loads((pairs / "pairs.json").read_bytes())
+            self.assertNotEqual(metadata["sha256"]["base"], metadata["sha256"]["head"])
+            with zipfile.ZipFile(PackageDigest.evidence / "frames.zip") as previous:
+                self.assertEqual(metadata["inputs"], json.loads(previous.read("s1-confirm/inputs.json")))
+            self.assertEqual(metadata["inputs"], json.loads((root / "s1/inputs.json").read_bytes()))
+            expected = []
+            for i in range(5):
+                step = -1 if i % 2 else 1
+                for count, cooked in cold.ORDER[::step]:
+                    for side in ("base", "head")[::step]:
+                        expected.append((cold.filename(i, count, cooked), side))
+            runs = metadata["runs"]
+            self.assertEqual([(run["log"], run["side"]) for run in runs], expected)
+            self.assertEqual(len({run["image"].lower() for run in runs}), len(expected))
+            adapters = set()
+            for name, side in expected:
+                for phase in ("first", "repeat"):
+                    row = cold.record(pairs / side / phase / name, "S1_COLD ")
+                    adapters.add(row["adapter"])
+                    passed = row["ms"]["to_first_frame"] <= cold.BUDGET
+                    # 固定本批测量的正负样本，不能用同名第二次进程覆盖首次超限。
+                    self.assertEqual(passed, phase == "repeat" or (side == "head" and row["instances"] == 50000))
+            self.assertEqual(len(adapters), 1)
+            for side, misses in (("base", 20), ("head", 10)):
+                with self.assertRaisesRegex(SystemExit, f"超过 .* 的记录有 {misses} 份"):
+                    cold.verify(pairs / side / "first", 5)
+                cold.verify(pairs / side / "repeat", 5)
+            cold.verify(root / "s1", 5)
+            cold.verify(root / "s3", 5, cold.CROWD_ORDER)
 
 
 if __name__ == "__main__":

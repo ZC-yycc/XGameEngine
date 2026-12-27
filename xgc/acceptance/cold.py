@@ -82,22 +82,27 @@ def inputs(fixtures, counts):
     return files
 
 
+def sample(log, exe, fixtures, count, cooked):
+    project = source(fixtures, count)
+    root = fixtures.resolve() / f"pack-{count}" if cooked else Path(project["root"])
+    env = ({"XGC_S3_PROJECT": str(root)} if count == 500 else
+           {"XGC_S1_INSTANCES": str(count), "XGC_S1_PROJECT": str(root)})
+    run(log, test(exe, "cold", count), **env)
+    row = record(log, "S3_COLD " if count == 500 else "S1_COLD ")
+    if row["world"] != project["world"] or row["rgba8"] != project["rgba8"]:
+        raise ValueError("与生成时的源世界或画面不符")
+    return row
+
+
 def capture(out, exe, fixtures, rounds, order=ORDER):
     out.mkdir(parents=True, exist_ok=False)
     # 不用补跑替换失败进程。每个计划内样本只执行一次，整组保留后再报错。
     failures = {}
     for i in range(rounds):
         for count, cooked in order[::(-1 if i % 2 else 1)]:
-            project = source(fixtures, count)
-            root = fixtures.resolve() / f"pack-{count}" if cooked else Path(project["root"])
             log = out / filename(i, count, cooked)
             try:
-                env = ({"XGC_S3_PROJECT": str(root)} if count == 500 else
-                       {"XGC_S1_INSTANCES": str(count), "XGC_S1_PROJECT": str(root)})
-                run(log, test(exe, "cold", count), **env)
-                row = record(log, "S3_COLD " if count == 500 else "S1_COLD ")
-                if row["world"] != project["world"] or row["rgba8"] != project["rgba8"]:
-                    raise ValueError("与生成时的源世界或画面不符")
+                row = sample(log, exe, fixtures, count, cooked)
                 print(log.name, row["ms"], flush=True)
             except subprocess.CalledProcessError as error:
                 failures[log.name] = f"进程退出码 {error.returncode}"
