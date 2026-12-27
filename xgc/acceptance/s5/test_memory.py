@@ -270,7 +270,8 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(calls, ["pwsh", "robocopy.exe"])
             inventory, = json.loads((work / "inputs.json").read_bytes())
             self.assertEqual(inventory[2], hashlib.sha256(b"ordinary").hexdigest())
-            for directory, value in (("post-failure", b"ordinary"), ("direct", b"direct")):
+            for directory, value in (("post-failure", b"ordinary"), ("direct", b"direct"),
+                                     ("after-direct", b"changed")):
                 self.assertEqual(gzip.decompress((work / directory / (name + ".gz")).read_bytes()), value)
 
     def test_rejects_recovered_error_and_false_gpu_span_even_if_pass_sum_matches(self):

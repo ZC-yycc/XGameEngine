@@ -1,7 +1,9 @@
 """联合采集不能把不同程序、不同轮次或重复副本拼成一批通过记录。"""
 
 from contextlib import redirect_stdout
+import csv
 import gzip
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,11 +13,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+import zlib
 
 import capture_first
 import memory
 import streaming
-from first import HERE, check_log, check_round, load_series, read_payload
+from first import FIXTURE, HERE, check_distinct, check_log, check_round, load_series, read_payload
 from verify import verify
 
 
@@ -35,6 +38,108 @@ def restore_tables(folder, log, temp):
 
 
 class RecordedTrials(unittest.TestCase):
+    def test_joint_failure_is_not_a_complete_batch(self):
+        archive = DATA / "diagnostics/joint-20261228.zip"
+        self.assertEqual(capture_first.digest(archive),
+                         "06912dcc5493dfa8b567662826f7e46d905607fa341cdb22b553c95db78c3c51")
+        with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as z:
+            root = Path(tmp)
+            z.extractall(root)
+            with self.assertRaisesRegex(AssertionError, "memory.*5.*4"):
+                streaming.report(root)
+            self.check_completed_trials(root)
+
+    def check_completed_trials(self, root):
+        # 用采集器实际写出的进程次序核对。缺少第 15 份收据，不补造统计值。
+        batch = "4fd07e72770742519ad7df912f09a3dc"
+        schedule = [*streaming.order(), *(("memory", i) for i in range(1, 6))]
+        names = [streaming.session(batch, kind, i) for kind, i in schedule]
+        log = (root / "joint.log").read_text(encoding="utf8").splitlines()
+        self.assertEqual([line for line in log if re.fullmatch(r"session-\S+", line)], names)
+        reference = {mode: verify(HERE / "rounds-release" / f"new-{mode}-r1.summary.json", None)[0]
+                     for mode in ("window", "headless")}
+        records = []
+        seen = set()
+        source_ids = None
+        end = 0
+        peaks, p99 = [], {"window": [], "headless": []}
+        for (kind, _), name in zip(schedule[:-1], names[:-1]):
+            folder = root / kind / name
+            record = json.loads((folder / "receipt.json").read_bytes())
+            records.append(record)
+            self.assertEqual(record["exe_sha256"],
+                             "ea47455e7b24ff1773731ca00fd8467ec60700eda1ccd37973622a2a31047fcf")
+            self.assertEqual(record["fixture_sha256"], FIXTURE)
+            start = int(record["run"].split("-")[-1])
+            self.assertGreater(start, end)
+            metrics, row = streaming.check_trial(kind, folder, record, reference)
+            end = start + int(record["startup"].split("through_traversal_ns=")[1])
+            source_ids = source_ids or row["source_ids"]
+            memory.check_inputs(row, source_ids, seen)
+            if kind == "memory":
+                peaks.append(metrics["combined_peak_bytes"])
+            else:
+                self.assertEqual(metrics["passed"], kind == "window")
+                p99[kind].append(metrics["p99_ms"])
+        check_distinct(records, "headless")
+        check_distinct([r for r in records if r["surface"]], "window")
+        self.assertEqual(sorted(p99["headless"])[2], 171.1561)
+        self.assertEqual(sorted(p99["window"])[2], 1.5981)
+        self.assertEqual(max(peaks), 1_488_486_400)
+        self.assertEqual(len(seen), 15 * 130)
+        self.assertIn("non-zero exit status 101", (root / "joint.err").read_text(encoding="utf8"))
+        self.check_failed_process(root / "failure", names[-1], end, reference["window"], row["inputs"], seen)
+
+    def check_failed_process(self, folder, name, end, reference, healthy, seen):
+        log = (folder / "measure.log").read_text(encoding="utf8")
+        self.assertIn("test result: FAILED", log)
+        self.assertNotIn("S5 first_use_zones=", log)
+        run = re.search(r"S5 run_dir=(.+)", log)[1]
+        self.assertEqual(run.split("\\")[0], name)
+        self.assertGreater(int(run.split("-")[-1]), end)
+        self.assertEqual(reference[946][:2], (67, "first_use"))
+        # 只核对已写出的 900 帧和 7 批 GPU 时间戳，不推断最后 46 步的画面。
+        def table(key):
+            return list(csv.DictReader(io.StringIO((folder / f"{key}.tsv").read_text()), delimiter="\t"))
+
+        frames, gpu = table("frames"), table("gpu")
+        self.assertEqual((len(frames), len(gpu)), (900, 840 * 3))
+        for i, frame in enumerate(frames):
+            self.assertEqual(int(frame["step"]), i)
+            self.assertEqual((int(frame["zone"]) if frame["zone"] else None, frame["phase"],
+                              frame["draws"], frame["camera_x"], frame["probe_rgba8"]), reference[i])
+        for i, timing in enumerate(gpu):
+            self.assertEqual(int(timing["step"]), i // 3)
+            self.assertGreaterEqual(int(timing["end_ns"]), int(timing["begin_ns"]))
+
+        files = json.loads((folder / "inputs.json").read_bytes())
+        self.assertNotEqual(capture_first.fingerprint(files, seen), FIXTURE)
+        self.assertEqual(len(seen), 16 * 130)
+        self.assertEqual([a[0] for a, b in zip(files, healthy) if a[:3] != b[:3]], ["zone-067.glb"])
+        expected, = [r[2] for r in healthy if r[0] == "zone-067.glb"]
+        observed, = [r[2] for r in files if r[0] == "zone-067.glb"]
+        clean = (folder / "direct.glb").read_bytes()
+        self.assertEqual(hashlib.sha256(clean).hexdigest(), expected)
+        self.assertTrue(clean == (folder / "after-direct.glb").read_bytes())
+        start = clean.index(b"IDAT")
+        stop = start + 4 + int.from_bytes(clean[start-4:start], "big")
+        crc = int.from_bytes(clean[stop:stop + 4], "big")
+        self.assertEqual(zlib.crc32(clean[start:stop]), crc)
+        for key, offset, bit, prefix in [
+            ("decode-input", 16_189_364, 8, "S5 decode_failed model=zone-067.glb worker=xgc-upload"),
+            ("post-failure", 1_838_908, 16, "第 946 步渲染失败"),
+        ]:
+            raw = bytearray((folder / (key + ".glb")).read_bytes())
+            if key == "post-failure":
+                self.assertEqual(hashlib.sha256(raw).hexdigest(), observed)
+            # 普通复读的 CRC 与同步错误吻合，但当时只有预取保存了解码原文。
+            actual = zlib.crc32(raw[start:stop])
+            line, = [s for s in log.splitlines() if s.startswith(prefix)]
+            self.assertIn(f"CRC error: expected {crc:#x} have {actual:#x}", line)
+            for index, mask in [(1_836_092, 16), (1_836_900, 16), (offset, bit)]:
+                raw[index] ^= mask
+            self.assertTrue(raw == clean, f"{key} 还有未记录的差异")
+
     def test_ten_real_logs_match_their_own_tables(self):
         with zipfile.ZipFile(STAGES / "logs.zip") as logs:
             self.assertEqual(len(logs.namelist()), 10)

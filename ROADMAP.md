@@ -18,7 +18,8 @@
 ### 2026-12-28 XGC 割接
 
 - [x] [S5 实窗、离屏、显存联合采集入口和历史长帧分段复核](xgc/acceptance/s5/README.md#2026-12-28-中档联合采集)。
-- [ ] [S5 同一程序、同一批次的 15 个独立进程实测](xgc/acceptance/s5/README.md#联合复验步骤)。
+- [x] [S5 同批 15 个进程首次实测、分区 67 失败回放与两条解码路径分别留样](xgc/acceptance/s5/README.md#2026-12-28-联合实测与分区-67)。
+- [ ] [S5 全部 15 个进程同批通过](xgc/acceptance/s5/README.md#联合复验步骤)。
 - [x] [S1 静态城 50k / 200k 首帧、离屏、显存及实窗联合自动验收](xgc/acceptance/s1/README.md#2026-12-28-两档自动验收)。
 - [ ] [S1 初测 200k 原生首帧偶发超限与验收机重启原因](xgc/acceptance/s1/README.md#中断与超限记录)。
 - [x] [S3 骨骼人群原生与发布包首帧、逐角色动画与画面、GPU 和内存中档自动验收](xgc/acceptance/s3/README.md#2026-12-28-中档自动验收)。

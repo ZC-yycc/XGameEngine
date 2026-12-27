@@ -31,8 +31,8 @@ def check_distinct(receipts, mode):
     assert len({r["profile"].split(" setup_ms=")[0] for r in receipts}) == 1
 
 
-def check_series(receipts, mode):
-    assert len(receipts) == 5
+def check_series(receipts, mode, *, group=None):
+    assert len(receipts) == 5, f"{group or mode} 组需要 5 份完整收据，实际 {len(receipts)} 份"
     assert receipts[0]["fixture_sha256"] == FIXTURE
     check_distinct(receipts, mode)
     for field in ("exe_sha256", "fixture_sha256"):
@@ -161,7 +161,7 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
 def load_series(root, mode):
     folders = sorted(p for p in root.iterdir() if p.is_dir())
     records = [json.loads((p / "receipt.json").read_text(encoding="utf8")) for p in folders]
-    check_series(records, mode)
+    check_series(records, mode, group=root.name)
     return list(zip(folders, records))
 
 

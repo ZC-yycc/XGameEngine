@@ -93,6 +93,11 @@ def preserve_failed_read(work, log, *, inventory=False):
             if result.returncode != 1:
                 raise ValueError(f"无缓冲复制 {name} 退出码 {result.returncode}")
             write_payload(direct / f"{name}.gz", (direct / name).read_bytes())
+    # 分区 67 的普通复读在 /J 前后不同。留住最后一次观察，不以它回填原清单或重试。
+    after = work / "after-direct"
+    after.mkdir()
+    for name in names:
+        inspect_file(source / name, after / f"{name}.gz")
 
 
 def inspect_file(path, snapshot=None):

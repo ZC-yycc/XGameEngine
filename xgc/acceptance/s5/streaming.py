@@ -70,6 +70,24 @@ def sequence(groups):
         yield mode, path, record
 
 
+def check_trial(group, path, record, reference):
+    """完整批次和故障现场中的已完成进程共用逐帧、日志和显存复核。"""
+    polled = group == "memory"
+    mode = "window" if polled else group
+    metrics = check_round(path, record, mode, reference[mode], polled=polled)
+    assert "wait_totals_ns" in metrics and "first_readback_ms" in metrics, "缺少首帧或预取分段"
+    key = "memory" if polled else "trace"
+    assert (path / "trace.json.gz").exists() != polled
+    assert ("trace_sha256" in record) != polled
+    row = json.loads(read_payload(path / f"{key}.json.gz", record[key + "_sha256"]))
+    if polled:
+        metrics = dict(metrics, combined_peak_bytes=memory.check_memory(row, record, metrics))
+    else:
+        assert set(row) == {"inputs", "source_ids", "benchmark_log"}
+        check_log(row["benchmark_log"], record, metrics)
+    return metrics, row
+
+
 def report(root):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
@@ -83,25 +101,14 @@ def report(root):
     masks = []
     failures = []
     for group, path, record in runs:
-        polled = group == "memory"
-        mode = "window" if polled else group
-        metrics = check_round(path, record, mode, reference[mode], polled=polled)
-        assert "wait_totals_ns" in metrics and "first_readback_ms" in metrics, "缺少首帧或预取分段"
-        key = "memory" if polled else "trace"
-        assert (path / "trace.json.gz").exists() != polled
-        assert ("trace_sha256" in record) != polled
-        raw = read_payload(path / f"{key}.json.gz", record[key + "_sha256"])
-        row = json.loads(raw)
+        metrics, row = check_trial(group, path, record, reference)
         if source_ids is None:
             source_ids = row["source_ids"]
         memory.check_inputs(row, source_ids, seen)
-        if polled:
+        if group == "memory":
             masks.append(row["affinity"])
-            peak = memory.check_memory(row, record, metrics)
-            print(path.name, "工作集与显存峰值之和", peak, "B")
+            print(path.name, "工作集与显存峰值之和", metrics["combined_peak_bytes"], "B")
         else:
-            assert set(row) == {"inputs", "source_ids", "benchmark_log"}
-            check_log(row["benchmark_log"], record, metrics)
             print(path.name, json.dumps(metrics, ensure_ascii=False))
             if not metrics["passed"]:
                 failures.append(path.name)

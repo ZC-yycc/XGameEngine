@@ -1,5 +1,5 @@
 //! 只在 S5 启用。预取失败后同步再读可能成功，进程退出后的复读也可能已变。
-//! 每个分区限留第一份失败输入，诊断落盘失败不能覆盖解码错误。
+//! 每个分区各留首次预取、首次同步解码的失败输入，诊断落盘失败不能覆盖解码错误。
 
 use super::{restore, scene, write_assets, SMOKE};
 use std::collections::BTreeMap;
@@ -9,33 +9,59 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use xgc_render::{MeshCache, Renderer};
 
-pub(super) type Failures = Arc<Mutex<BTreeMap<String, String>>>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Source {
+    Prefetch,
+    Sync,
+}
+
+impl Source {
+    fn directory(self) -> &'static str {
+        match self {
+            Self::Prefetch => "prefetch",
+            Self::Sync => "sync",
+        }
+    }
+}
+
+pub(super) type Failures = Arc<Mutex<BTreeMap<(String, Source), String>>>;
 
 pub(super) fn watch(meshes: &mut MeshCache, run: &Path) -> Failures {
     let failures = Failures::default();
     let observed = failures.clone();
     let inputs = run.join("decode-input");
+    // S5 在本线程创建缓存并执行所有可见模型的同步读取。预取线程的名字只供诊断。
+    let owner = std::thread::current().id();
     meshes.on_glb_decode_error(move |model, bytes, error| {
-        // 同一分区的同步重读可能报另一个错。另一分区的首错仍要单独保留。
+        let thread = std::thread::current();
+        let source = if thread.id() == owner {
+            Source::Sync
+        } else {
+            Source::Prefetch
+        };
         observed
             .lock()
             .unwrap()
-            .entry(model.to_owned())
+            .entry((model.to_owned(), source))
             .or_insert_with(|| {
-                let thread = std::thread::current();
                 let worker = thread.name().unwrap_or("unnamed");
-                let detail = format!("worker={worker} error={error}");
+                let stage = source.directory();
+                let detail = format!("worker={worker} stage={stage} error={error}");
                 let _ = writeln!(std::io::stderr(), "S5 decode_failed model={model} {detail}");
                 // S5 夹具只会生成独立文件名。磁盘满时仍要让原始错误进入验收结果。
                 let save = || {
-                    fs::create_dir_all(&inputs)?;
+                    let directory = inputs.join(stage);
+                    fs::create_dir_all(&directory)?;
                     let name = Path::new(model)
                         .file_name()
                         .ok_or(std::io::ErrorKind::InvalidInput)?;
-                    fs::File::create_new(inputs.join(name))?.write_all(bytes)
+                    fs::File::create_new(directory.join(name))?.write_all(bytes)
                 };
                 if let Err(err) = save() {
-                    let _ = writeln!(std::io::stderr(), "S5 保存首次解码输入失败：{err}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "S5 保存 {model} 的 {stage} 原文失败：{err}"
+                    );
                 }
                 detail
             });
@@ -71,12 +97,12 @@ fn prefetch_failure_is_visible_before_gpu_binding() {
     drop(renderer);
     let errors = failure.lock().unwrap();
     let log = errors
-        .get("zone-000.glb")
+        .get(&("zone-000.glb".into(), Source::Prefetch))
         .expect("后台读到的坏模型不能被冷却记账吞掉");
     assert!(log.contains("worker=xgc-upload"), "{log}");
     assert!(log.contains("CRC error"), "{log}");
     assert_eq!(
-        fs::read(dir.0.join("decode-input/zone-000.glb")).unwrap(),
+        fs::read(dir.0.join("decode-input/prefetch/zone-000.glb")).unwrap(),
         bytes
     );
 }
@@ -104,17 +130,41 @@ fn later_reads_cannot_replace_the_first_decode_or_hide_its_failure() {
     let errors = failure.lock().unwrap();
     assert_eq!(errors.len(), 2);
     assert_eq!(
-        fs::read(dir.0.join("decode-input").join(other)).unwrap(),
+        fs::read(dir.0.join("decode-input/sync").join(other)).unwrap(),
         b"second zone"
     );
     let log = errors
-        .get("zone-000.glb")
+        .get(&("zone-000.glb".into(), Source::Sync))
         .expect("同步读恢复后本轮仍须失败");
     assert!(log.contains("CRC error"), "{log}");
     assert_eq!(
-        fs::read(dir.0.join("decode-input/zone-000.glb")).unwrap(),
+        fs::read(dir.0.join("decode-input/sync/zone-000.glb")).unwrap(),
         bytes
     );
+}
+
+#[test]
+fn prefetch_and_sync_keep_separate_inputs_for_the_same_zone() {
+    let dir = scratch::Scratch::new();
+    let (mut meshes, first) = damaged_fixture(&dir.0);
+    let failure = watch(&mut meshes, &dir.0);
+    let model = "zone-000.glb";
+    let path = meshes.root().join(model);
+    // 分区 67 的预取与同步解码报了两个 CRC。让同一缓存先后读到两份不同的坏输入。
+    std::thread::scope(|scope| {
+        scope.spawn(|| assert!(meshes.get(model).is_err()));
+    });
+    let mut second = first.clone();
+    let idat = second.windows(4).position(|part| part == b"IDAT").unwrap();
+    second[idat + 129] ^= 16;
+    fs::write(&path, &second).unwrap();
+    assert!(meshes.get(model).is_err());
+    fs::write(&path, b"third failure").unwrap();
+    assert!(meshes.get(model).is_err());
+    assert_eq!(failure.lock().unwrap().len(), 2);
+    let root = dir.0.join("decode-input");
+    assert_eq!(fs::read(root.join("prefetch").join(model)).unwrap(), first);
+    assert_eq!(fs::read(root.join("sync").join(model)).unwrap(), second);
 }
 
 #[test]
@@ -126,6 +176,6 @@ fn unavailable_diagnostic_path_preserves_the_decode_error() {
     fs::write(&path, b"occupied").unwrap();
     let err = meshes.get("zone-000.glb").err().unwrap().to_string();
     assert!(err.contains("CRC error"), "{err}");
-    assert!(failure.lock().unwrap()["zone-000.glb"].ends_with(&err));
+    assert!(failure.lock().unwrap()[&("zone-000.glb".into(), Source::Sync)].ends_with(&err));
     assert_eq!(fs::read(path).unwrap(), b"occupied");
 }
