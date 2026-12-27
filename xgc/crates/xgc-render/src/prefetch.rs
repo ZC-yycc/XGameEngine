@@ -25,6 +25,8 @@ mod pipeline;
 use pipeline::Pipeline;
 
 #[cfg(test)]
+mod approach;
+#[cfg(test)]
 mod tests;
 
 /// 预取诊断跟踪开关：仅在 `XGC_S5_PREFETCH_TRACE` 置位时向 stderr 打事件行，用来
@@ -269,9 +271,14 @@ impl ModelPrefetch {
         } else {
             self.failed.remove(&outcome.model);
         }
-        // 顺手清掉过期的失败记录，避免长时间运行的场景里只增不减。
+    }
+
+    /// 冷却到期也会产生新候选。没有新任务完成时，静止的世界也要能重新扫描。
+    pub(crate) fn expire_failures(&mut self) -> bool {
+        let before = self.failed.len();
         self.failed
             .retain(|_, at| at.elapsed() < PREFETCH_FAILURE_COOLDOWN);
+        self.failed.len() < before
     }
 
     fn drop_workers(&mut self) {
@@ -331,12 +338,47 @@ fn upload_model(job: ModelRead) -> PrefetchOutcome {
     }
 }
 
-/// 选出"离相机最近、值得预取"的未驻留模型：距离 ≤ `radius`，跳过已驻留、正在
-/// 预取、失败冷却中与 builtin 模型。
-///
-/// 候选集合与绘制候选一致：`MeshRenderer` 实体 + 只挂 `LodGroup` 的实体；模型取
-/// 当前距离下的 LOD 选择，尚未进入任何 LOD 距离时退回首个非空级（靠近后最先
-/// 显示的模型）——预取发生在这之前。
+/// 预取与淘汰只看同一批模型，双组件实体只访问一次。半径过滤放在选级之前，
+/// 避免每帧为远处的候选查找、遍历整份层级表。
+fn for_each_model(
+    world: &World,
+    eye: [f32; 3],
+    lod_bias: f32,
+    radius: f32,
+    mut visit: impl FnMut(&str, f32),
+) {
+    let mut record = |key: EntityKey| {
+        let Some(transform) = world.get::<GlobalTransform>(key) else {
+            return;
+        };
+        let [x, y, z] = transform.position;
+        let dx = x - eye[0];
+        let dy = y - eye[1];
+        let dz = z - eye[2];
+        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+        let distance = if distance.is_finite() {
+            distance
+        } else {
+            f32::INFINITY
+        };
+        if distance > radius {
+            return;
+        }
+        for model in world.models_for_approach(key, distance, lod_bias) {
+            if !model.starts_with("builtin://") {
+                visit(model, distance);
+            }
+        }
+    };
+    world.for_each::<MeshRenderer>(|key, _| record(key));
+    world.for_each::<LodGroup>(|key, _| {
+        if world.get::<MeshRenderer>(key).is_none() {
+            record(key);
+        }
+    });
+}
+
+/// 距离相同保留先遇到的候选，因此同一实体先保证当前级，再加载临近级。
 pub(crate) fn nearest_unloaded_model(
     world: &World,
     eye: [f32; 3],
@@ -346,112 +388,26 @@ pub(crate) fn nearest_unloaded_model(
     prefetch: &ModelPrefetch,
 ) -> Option<String> {
     let mut best: Option<(f32, String)> = None;
-    world.for_each::<MeshRenderer>(|key, _| {
-        consider_candidate(
-            world, key, eye, lod_bias, radius, cache, prefetch, &mut best,
-        );
-    });
-    world.for_each::<LodGroup>(|key, _| {
-        if world.get::<MeshRenderer>(key).is_some() {
-            return;
+    for_each_model(world, eye, lod_bias, radius, |model, distance| {
+        if best.as_ref().is_none_or(|(nearest, _)| distance < *nearest)
+            && !cache.contains(model)
+            && !prefetch.is_inflight(model)
+            && !prefetch.failed_recently(model)
+        {
+            best = Some((distance, model.to_owned()));
         }
-        consider_candidate(
-            world, key, eye, lod_bias, radius, cache, prefetch, &mut best,
-        );
     });
     best.map(|(_, model)| model)
 }
 
-/// 世界内每个模型到相机的最近距离（`model -> distance`），供 Renderer 的
-/// 距离优先淘汰使用；不在世界里的模型由调用方按 `INFINITY` 处理。
-///
-/// 与 `nearest_unloaded_model` 同一套候选：`MeshRenderer` 实体 + 只挂 `LodGroup`
-/// 的实体；当前 LOD 选中的模型与首个非空 LOD 的模型都记距离（见下方注释）。
+/// 当前级与即将显示的一级都要计入淘汰距离，避免刚预取的模型被当成无引用。
 pub(crate) fn model_distances(world: &World, eye: [f32; 3], lod_bias: f32) -> HashMap<String, f32> {
-    let mut distances = HashMap::new();
-    let record = |key: EntityKey, distances: &mut HashMap<String, f32>| {
-        let Some(transform) = world.get::<GlobalTransform>(key) else {
-            return;
-        };
-        let position = transform.position;
-        let dx = position[0] - eye[0];
-        let dy = position[1] - eye[1];
-        let dz = position[2] - eye[2];
-        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-        let distance = if distance.is_finite() {
-            distance
-        } else {
-            f32::INFINITY
-        };
-        // 当前 LOD 选中的模型与"靠近后最先显示的模型"都记距离：前者保护正在
-        // 用的 LOD，后者保护预取目标（预取发生在实体进入可见距离之前，此时
-        // `model_at_distance` 还返回 `None`）。
-        let current = world.model_at_distance(key, || distance, lod_bias);
-        let primary = world.primary_model(key);
-        for model in [current, primary].into_iter().flatten() {
-            if model.starts_with("builtin://") {
-                continue;
-            }
-            distances
-                .entry(model.to_owned())
-                .and_modify(|nearest| {
-                    if distance < *nearest {
-                        *nearest = distance;
-                    }
-                })
-                .or_insert(distance);
-        }
-    };
-    world.for_each::<MeshRenderer>(|key, _| record(key, &mut distances));
-    world.for_each::<LodGroup>(|key, _| {
-        if world.get::<MeshRenderer>(key).is_some() {
-            return;
-        }
-        record(key, &mut distances);
+    let mut distances = HashMap::<String, f32>::new();
+    for_each_model(world, eye, lod_bias, f32::INFINITY, |model, distance| {
+        distances
+            .entry(model.to_owned())
+            .and_modify(|nearest| *nearest = nearest.min(distance))
+            .or_insert(distance);
     });
     distances
-}
-
-#[allow(clippy::too_many_arguments)]
-fn consider_candidate(
-    world: &World,
-    key: EntityKey,
-    eye: [f32; 3],
-    lod_bias: f32,
-    radius: f32,
-    cache: &MeshCache,
-    prefetch: &ModelPrefetch,
-    best: &mut Option<(f32, String)>,
-) {
-    let Some(transform) = world.get::<GlobalTransform>(key) else {
-        return;
-    };
-    let position = transform.position;
-    let dx = position[0] - eye[0];
-    let dy = position[1] - eye[1];
-    let dz = position[2] - eye[2];
-    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-    if !distance.is_finite() || distance > radius {
-        return;
-    }
-    // `model_at_distance` 只在实体进入某个 LOD 距离内才返回模型；预取恰好在
-    // "还没进可见距离"时提前加载，所以门限外退回首个非空 LOD（它靠近后最先
-    // 显示的模型）。少了这个回退，预取半径内恒为空：S5 模型距相机 15–96 m、
-    // LOD 可见半径 7 m，预取从未启动。
-    let Some(model) = world
-        .model_at_distance(key, || distance, lod_bias)
-        .or_else(|| world.primary_model(key))
-    else {
-        return;
-    };
-    if model.starts_with("builtin://")
-        || cache.contains(model)
-        || prefetch.is_inflight(model)
-        || prefetch.failed_recently(model)
-    {
-        return;
-    }
-    if best.as_ref().is_none_or(|(nearest, _)| distance < *nearest) {
-        *best = Some((distance, model.to_owned()));
-    }
 }

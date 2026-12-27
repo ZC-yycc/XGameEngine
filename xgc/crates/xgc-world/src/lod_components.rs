@@ -38,20 +38,45 @@ impl World {
         distance: impl FnOnce() -> f32,
         bias: f32,
     ) -> Option<&str> {
+        self.lod_selection(key, distance, bias)[0]
+    }
+
+    /// 从远处靠近时依次需要的两个模型。越过边界前就能加载下一级；
+    /// 即使当前级已驻留或使用内建图元，也不能漏掉紧邻的切换。
+    pub fn models_for_approach(
+        &self,
+        key: EntityKey,
+        distance: f32,
+        bias: f32,
+    ) -> impl Iterator<Item = &str> {
+        self.lod_selection(key, || distance, bias)
+            .into_iter()
+            .flatten()
+    }
+
+    /// 距离落在两条边界之间。上界决定本帧绘制，下界决定继续靠近时的预取。
+    /// 不依赖编辑器里的排列顺序，等距时两者均取先声明的级。
+    fn lod_selection(
+        &self,
+        key: EntityKey,
+        distance: impl FnOnce() -> f32,
+        bias: f32,
+    ) -> [Option<&str>; 2] {
         let mut levels = self
             .get::<LodGroup>(key)
             .into_iter()
             .flat_map(|lod| &lod.levels)
             .filter(|level| !level.model.is_empty());
         let Some(first) = levels.next() else {
-            return self
+            let model = self
                 .get::<MeshRenderer>(key)
                 .map(|mesh| mesh.model.as_str())
                 .filter(|model| !model.is_empty());
+            return [model, None];
         };
         let bias = if bias.is_finite() { bias } else { 1.0 };
         if bias <= 0.0 {
-            return Some(first.model.as_str());
+            return [Some(first.model.as_str()), None];
         }
 
         let distance = distance();
@@ -61,6 +86,7 @@ impl World {
             0.0
         };
         let mut best: Option<(&str, f32)> = None;
+        let mut next: Option<(&str, f32)> = None;
         let mut unlimited = None;
         for level in std::iter::once(first).chain(levels) {
             let model = level.model.as_str();
@@ -68,11 +94,15 @@ impl World {
                 let limit = level.max_distance * bias;
                 if distance <= limit && best.is_none_or(|(_, current)| limit < current) {
                     best = Some((model, limit));
+                } else if distance > limit && next.is_none_or(|(_, current)| limit > current) {
+                    next = Some((model, limit));
                 }
             } else {
                 unlimited.get_or_insert(model);
             }
         }
-        best.map(|(model, _)| model).or(unlimited)
+        let visible = best.map(|(model, _)| model).or(unlimited);
+        let approaching = next.map(|(model, _)| model).filter(|m| Some(*m) != visible);
+        [visible, approaching]
     }
 }

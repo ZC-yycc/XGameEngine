@@ -134,6 +134,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::read_ahead_overlaps_upload_by_one_source_and_keeps_order
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib prefetch::approach::cpu_
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/test_lod.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/lod.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/verify.py --summaries acceptance/s5/rounds-release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-host --test streaming journal::tests::

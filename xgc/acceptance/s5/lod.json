@@ -1,0 +1,1752 @@
+[
+  {
+    "side": "base",
+    "exe_sha256": "95b7fd591600bf6ac1315fbf70dd2e91f8fed66555036d46d9b133bfd70d3479",
+    "start": 1798363198155636600,
+    "stop": 1798363206360300000,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:b000000104ada"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:b000000104adb"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:b000000104adc"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:b000000104add"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:b000000104ade"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:b000000104adf"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:b000000104ae0"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:9000000104ae1"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:9000000104ae2"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104ae4"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:7000000104ae5"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104ae6"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104ae7"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104ae8"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104ae9"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104aea"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104aeb"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104aec"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104aed"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104aee"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:7000000104aef"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104af0"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104af1"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104af2"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=false near_ready=true far_ns=169671000 near_ns=227900 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=false near_ready=true far_ns=992816700 near_ns=179600 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=false near_ready=true far_ns=279055000 near_ns=177600 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=false near_ready=true far_ns=127468700 near_ns=181900 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=false near_ready=true far_ns=121683100 near_ns=200600 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=false near_ready=true far_ns=123686700 near_ns=211700 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=false near_ready=true far_ns=117993400 near_ns=202000 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=false near_ready=true far_ns=173205200 near_ns=238700 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=false near_ready=true far_ns=353866800 near_ns=188100 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=false near_ready=true far_ns=214524700 near_ns=1294300 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=false near_ready=true far_ns=321427200 near_ns=204900 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=false near_ready=true far_ns=290679900 near_ns=210300 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=6476897400",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 8.06s",
+      ""
+    ]
+  },
+  {
+    "side": "head",
+    "exe_sha256": "9a8c94b8dfa4d962cc6d80584cfe28409ec1619681258cddf0b3ee0498d04f52",
+    "start": 1798363217605855800,
+    "stop": 1798363225436121900,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104af6"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104af7"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:7000000104af8"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104af9"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104afa"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:7000000104afb"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:7000000104afc"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:7000000104afd"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:7000000104afe"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104aff"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:7000000104b00"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104b01"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104b02"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104b03"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104b04"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104b05"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104b06"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104b07"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104b08"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104b09"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:7000000104b0a"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104b0b"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104b0c"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104b0d"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=true near_ready=true far_ns=4689300 near_ns=176200 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=true near_ready=true far_ns=175300 near_ns=175100 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=true near_ready=true far_ns=176000 near_ns=161700 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=true near_ready=true far_ns=173400 near_ns=153100 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=true near_ready=true far_ns=204000 near_ns=160000 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=true near_ready=true far_ns=243700 near_ns=150500 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=true near_ready=true far_ns=200300 near_ns=155500 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=true near_ready=true far_ns=169600 near_ns=243500 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=true near_ready=true far_ns=258100 near_ns=190100 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=true near_ready=true far_ns=202200 near_ns=184400 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=true near_ready=true far_ns=275000 near_ns=174200 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=true near_ready=true far_ns=177200 near_ns=154900 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=4845927400",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 7.72s",
+      ""
+    ]
+  },
+  {
+    "side": "head",
+    "exe_sha256": "9a8c94b8dfa4d962cc6d80584cfe28409ec1619681258cddf0b3ee0498d04f52",
+    "start": 1798363238002753000,
+    "stop": 1798363244972183400,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104b11"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104b12"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:8000000104b13"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104b14"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104b15"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:7000000104b16"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:7000000104b17"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:7000000104b18"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:7000000104b19"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104b1a"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:7000000104b1b"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104b1c"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104b1d"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104b1e"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104b1f"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104b20"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104b21"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104b22"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104b23"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104b24"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:63000000104b25"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104b26"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104b27"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104b28"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=true near_ready=true far_ns=4462700 near_ns=149700 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=true near_ready=true far_ns=172800 near_ns=155500 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=true near_ready=true far_ns=179800 near_ns=151300 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=true near_ready=true far_ns=170500 near_ns=181600 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=true near_ready=true far_ns=312700 near_ns=191400 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=true near_ready=true far_ns=175600 near_ns=155400 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=true near_ready=true far_ns=215800 near_ns=179700 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=true near_ready=true far_ns=222500 near_ns=157200 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=true near_ready=true far_ns=185700 near_ns=159100 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=true near_ready=true far_ns=172000 near_ns=295800 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=true near_ready=true far_ns=179100 near_ns=164900 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=true near_ready=true far_ns=192600 near_ns=164700 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=5938669400",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 6.88s",
+      ""
+    ]
+  },
+  {
+    "side": "base",
+    "exe_sha256": "95b7fd591600bf6ac1315fbf70dd2e91f8fed66555036d46d9b133bfd70d3479",
+    "start": 1798363258172586100,
+    "stop": 1798363263793229800,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104b2c"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104b2d"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:7000000104b2e"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104b2f"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104b30"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:7000000104b31"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:7000000104b32"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:7000000104b33"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:7000000104b34"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104b35"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:63000000104b36"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104b37"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104b38"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104b39"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104b3a"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104b3b"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104b3c"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104b3d"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104b3e"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104b3f"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:7000000104b40"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104b41"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104b42"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104b43"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=false near_ready=true far_ns=111731200 near_ns=184400 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=false near_ready=true far_ns=162836400 near_ns=209700 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=false near_ready=true far_ns=107731100 near_ns=279000 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=false near_ready=true far_ns=116512800 near_ns=217400 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=false near_ready=true far_ns=294536600 near_ns=200200 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=false near_ready=true far_ns=191990200 near_ns=183200 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=false near_ready=true far_ns=117875700 near_ns=215100 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=false near_ready=true far_ns=357112600 near_ns=194500 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=false near_ready=true far_ns=227467300 near_ns=193300 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=false near_ready=true far_ns=109048600 near_ns=269000 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=false near_ready=true far_ns=326951700 near_ns=198500 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=false near_ready=true far_ns=208676000 near_ns=179500 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=4594045000",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 5.52s",
+      ""
+    ]
+  },
+  {
+    "side": "base",
+    "exe_sha256": "95b7fd591600bf6ac1315fbf70dd2e91f8fed66555036d46d9b133bfd70d3479",
+    "start": 1798363277619010000,
+    "stop": 1798363283688920000,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104b47"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104b48"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:7000000104b49"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104b4a"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104b4b"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:7000000104b4c"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:7000000104b4d"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:7000000104b4e"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:7000000104b4f"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104b50"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:7000000104b51"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104b52"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104b53"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104b54"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104b55"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104b56"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104b57"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104b58"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104b59"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104b5a"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:7000000104b5b"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104b5c"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104b5d"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104b5e"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=false near_ready=true far_ns=218123800 near_ns=192700 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=false near_ready=true far_ns=212771800 near_ns=199700 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=false near_ready=true far_ns=267541800 near_ns=196500 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=false near_ready=true far_ns=239806500 near_ns=193800 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=false near_ready=true far_ns=158504800 near_ns=262300 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=false near_ready=true far_ns=116488900 near_ns=206100 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=false near_ready=true far_ns=119432600 near_ns=215700 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=false near_ready=true far_ns=101588100 near_ns=220200 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=false near_ready=true far_ns=130585400 near_ns=217500 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=false near_ready=true far_ns=109043400 near_ns=213000 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=false near_ready=true far_ns=112103300 near_ns=197100 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=false near_ready=true far_ns=196139700 near_ns=182700 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=4986273100",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 5.87s",
+      ""
+    ]
+  },
+  {
+    "side": "head",
+    "exe_sha256": "9a8c94b8dfa4d962cc6d80584cfe28409ec1619681258cddf0b3ee0498d04f52",
+    "start": 1798363297283142200,
+    "stop": 1798363304482750200,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104b62"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104b63"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:7000000104b64"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104b65"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104b66"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:7000000104b67"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:7000000104b68"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:7000000104b69"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:7000000104b6a"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:7000000104b6b"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:7000000104b6c"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:7000000104b6d"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:7000000104b6e"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:7000000104b6f"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:7000000104b70"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:7000000104b71"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:7000000104b72"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:7000000104b73"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:7000000104b74"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:7000000104b75"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:7000000104b76"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:7000000104b77"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:7000000104b78"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:7000000104b79"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=true near_ready=true far_ns=4459800 near_ns=245600 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=true near_ready=true far_ns=278100 near_ns=150300 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=true near_ready=true far_ns=171400 near_ns=166500 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=true near_ready=true far_ns=258300 near_ns=150300 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=true near_ready=true far_ns=174500 near_ns=189300 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=true near_ready=true far_ns=271500 near_ns=171900 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=true near_ready=true far_ns=186600 near_ns=161500 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=true near_ready=true far_ns=182100 near_ns=174300 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=true near_ready=true far_ns=181100 near_ns=168900 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=true near_ready=true far_ns=191000 near_ns=154900 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=true near_ready=true far_ns=169600 near_ns=158100 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=true near_ready=true far_ns=191400 near_ns=163300 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=6228378500",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 7.09s",
+      ""
+    ]
+  },
+  {
+    "side": "head",
+    "exe_sha256": "9a8c94b8dfa4d962cc6d80584cfe28409ec1619681258cddf0b3ee0498d04f52",
+    "start": 1798363317893832600,
+    "stop": 1798363323332050300,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:7000000104b7d"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:7000000104b7e"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:7000000104b7f"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:7000000104b80"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:7000000104b81"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:6000000104b84"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:6000000104b85"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:6000000104b86"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:6000000104b87"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:6000000104b88"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:6000000104b89"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:6000000104b8a"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:6000000104b8b"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:6000000104b8c"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:6000000104b8d"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:6000000104b8e"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:6000000104b8f"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:6000000104b90"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:6000000104b91"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:6000000104b92"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:6000000104b93"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:6000000104b94"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:5000000104b95"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:5000000104b96"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=true near_ready=true far_ns=4464100 near_ns=162700 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=true near_ready=true far_ns=181600 near_ns=157600 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=true near_ready=true far_ns=214500 near_ns=150300 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=true near_ready=true far_ns=287200 near_ns=172500 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=true near_ready=true far_ns=195300 near_ns=152100 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=true near_ready=true far_ns=245800 near_ns=163100 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=true near_ready=true far_ns=169500 near_ns=163700 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=true near_ready=true far_ns=188200 near_ns=148900 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=true near_ready=true far_ns=186500 near_ns=171200 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=true near_ready=true far_ns=268700 near_ns=167300 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=true near_ready=true far_ns=299200 near_ns=188000 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=true near_ready=true far_ns=178400 near_ns=193600 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=4349642600",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 5.27s",
+      ""
+    ]
+  },
+  {
+    "side": "base",
+    "exe_sha256": "95b7fd591600bf6ac1315fbf70dd2e91f8fed66555036d46d9b133bfd70d3479",
+    "start": 1798363336305565800,
+    "stop": 1798363344013330900,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:5000000104b9a"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:5000000104b9b"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:5000000104b9c"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:5000000104b9d"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:5000000104b9e"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:5000000104b9f"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:5000000104ba0"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:5000000104ba1"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:5000000104ba2"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:5000000104ba3"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:5000000104ba4"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:5000000104ba5"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:5000000104ba6"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:5000000104ba7"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:5000000104ba8"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:5000000104ba9"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:5000000104baa"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:5000000104bab"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:5000000104bac"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:5000000104bad"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:5000000104bae"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:5000000104baf"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:5000000104bb0"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:5000000104bb1"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=false near_ready=true far_ns=216675100 near_ns=224800 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=false near_ready=true far_ns=339306900 near_ns=180000 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=false near_ready=true far_ns=228620400 near_ns=199600 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=false near_ready=true far_ns=271074800 near_ns=177900 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=false near_ready=true far_ns=233611400 near_ns=178600 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=false near_ready=true far_ns=1327760100 near_ns=220000 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=false near_ready=true far_ns=108558200 near_ns=4432700 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=false near_ready=true far_ns=106747900 near_ns=249800 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=false near_ready=true far_ns=109392900 near_ns=1094600 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=false near_ready=true far_ns=104852300 near_ns=279300 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=false near_ready=true far_ns=328763200 near_ns=226500 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=false near_ready=true far_ns=156460800 near_ns=271000 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=6532725400",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 7.61s",
+      ""
+    ]
+  },
+  {
+    "side": "base",
+    "exe_sha256": "95b7fd591600bf6ac1315fbf70dd2e91f8fed66555036d46d9b133bfd70d3479",
+    "start": 1798363356548513900,
+    "stop": 1798363363919563300,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:5000000104bb5"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:5000000104bb6"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:5000000104bb7"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:5000000104bb8"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:5000000104bb9"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:5000000104bba"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:5000000104bbb"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:5000000104bbc"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:5000000104bbd"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:5000000104bbe"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:5000000104bbf"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:5000000104bc0"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:5000000104bc1"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:5000000104bc2"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:5000000104bc3"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:5000000104bc4"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:5000000104bc5"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:5000000104bc6"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:5000000104bc7"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:5000000104bc8"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:5000000104bc9"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:5000000104bca"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:5000000104bcb"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:5000000104bcc"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=false near_ready=true far_ns=1559546400 near_ns=255300 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=false near_ready=true far_ns=264209100 near_ns=215000 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=false near_ready=true far_ns=117625400 near_ns=202400 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=false near_ready=true far_ns=249102400 near_ns=186200 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=false near_ready=true far_ns=235474300 near_ns=248700 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=false near_ready=true far_ns=164832800 near_ns=1005300 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=false near_ready=true far_ns=111033500 near_ns=273400 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=false near_ready=true far_ns=182967900 near_ns=220300 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=false near_ready=true far_ns=168343400 near_ns=194500 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=false near_ready=true far_ns=147991300 near_ns=199100 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=false near_ready=true far_ns=121804800 near_ns=222600 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=false near_ready=true far_ns=176247500 near_ns=317500 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=5950742300",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 129 filtered out; finished in 7.17s",
+      ""
+    ]
+  },
+  {
+    "side": "head",
+    "exe_sha256": "9a8c94b8dfa4d962cc6d80584cfe28409ec1619681258cddf0b3ee0498d04f52",
+    "start": 1798363377146454300,
+    "stop": 1798363382807223000,
+    "copy": "robocopy /J",
+    "files": [
+      [
+        "zone-000.glb",
+        16781576,
+        "d305a6d5cac4051896db4296df7f32f0972269c6d29f5829f267cda9aad0712b",
+        "2a91ae41e471d09:5000000104bd0"
+      ],
+      [
+        "zone-001.glb",
+        16781576,
+        "0d712dc61e04a29cec6f30bf901fe017d8d2ba9dc7624f8cb2f11ffcd3a65468",
+        "2a91ae41e471d09:5000000104bd1"
+      ],
+      [
+        "zone-002.glb",
+        16781576,
+        "9778b341015751de3a562cfbb22afc934e69a43ce122aa618286624e51d4f823",
+        "2a91ae41e471d09:5000000104bd2"
+      ],
+      [
+        "zone-003.glb",
+        16781576,
+        "7328baa850881eb4d19940a28b686f6bdf6c85c4cc9c6847492923ed66c51e8b",
+        "2a91ae41e471d09:5000000104bd3"
+      ],
+      [
+        "zone-004.glb",
+        16781576,
+        "d26a87199b34d28d8224dc1acfcbe90256def5bda216561c35dd25007faf3955",
+        "2a91ae41e471d09:5000000104bd4"
+      ],
+      [
+        "zone-005.glb",
+        16781576,
+        "2383ca41e8a592386f90da5fe36b7bbe231338cadb4eb6f89bfec5d60760f1e9",
+        "2a91ae41e471d09:5000000104bd5"
+      ],
+      [
+        "zone-006.glb",
+        16781576,
+        "05c3c55c29f6d4150b8ba2dc75388f8f04359942b55098b06a96f33c532e42b9",
+        "2a91ae41e471d09:5000000104bd6"
+      ],
+      [
+        "zone-007.glb",
+        16781576,
+        "38a474e33e257906962f662fe835f36401e66160e9eb963aa6371e457e23462f",
+        "2a91ae41e471d09:5000000104bd7"
+      ],
+      [
+        "zone-008.glb",
+        16781576,
+        "e1484e2d65018c606b4cdd1ba4ed581570421e08bde81ee8280d195a5049aa8b",
+        "2a91ae41e471d09:6000000104bd8"
+      ],
+      [
+        "zone-009.glb",
+        16781576,
+        "5b824a03cc2689f0c1fbdcd9dda32be11f3858393f8d187ed03e9e4a7c046c94",
+        "2a91ae41e471d09:5000000104bd9"
+      ],
+      [
+        "zone-010.glb",
+        16781576,
+        "93add6ffaeb8c9cbabbd8cdadbf6b50b9af602d2cae5c5ebc5fabfbe7eea478c",
+        "2a91ae41e471d09:6000000104bda"
+      ],
+      [
+        "zone-011.glb",
+        16781576,
+        "a3463c1632cca9ca91c3d8ca2a081c47f261a88bf8e90ba6c4d1fee268fcbf17",
+        "2a91ae41e471d09:6000000104bdb"
+      ],
+      [
+        "zone-012.glb",
+        16781576,
+        "850ab5a41b64005aef5bea34c71fe934c13d32592f55b665978c6ae45de56a8f",
+        "2a91ae41e471d09:6000000104bdc"
+      ],
+      [
+        "zone-013.glb",
+        16781576,
+        "f22c6a15950000c3d4882128bb6eab6080a8766500f8808608d5cf44eabb22c0",
+        "2a91ae41e471d09:6000000104bdd"
+      ],
+      [
+        "zone-014.glb",
+        16781576,
+        "d592e03274fbd469655e8debb63ec8326072c1463fa25a4c1fcc341ffae6fe31",
+        "2a91ae41e471d09:6000000104bde"
+      ],
+      [
+        "zone-015.glb",
+        16781576,
+        "6e41918758eecf2b20274d9110c71a25cab814baaaed873251498114ec9bb0e4",
+        "2a91ae41e471d09:6000000104bdf"
+      ],
+      [
+        "zone-016.glb",
+        16781576,
+        "3f1bb2a400a6eb3935279a026485f9ef6a664b06fe53d9d7afe90f913df2afd0",
+        "2a91ae41e471d09:6000000104be0"
+      ],
+      [
+        "zone-017.glb",
+        16781576,
+        "983d797b2c6a890012f388efeb4515c058774514e7b862bbe33032f34ef1cd7e",
+        "2a91ae41e471d09:6000000104be1"
+      ],
+      [
+        "zone-018.glb",
+        16781576,
+        "7f54fe9bc8edc17eba433c1dbae68c19677046eea8437b215c0d5f78c72c623f",
+        "2a91ae41e471d09:6000000104be2"
+      ],
+      [
+        "zone-019.glb",
+        16781576,
+        "3db39441e43b310563f397b9e98b828b5a617ca7a602aa0ec036c2effa4af3fb",
+        "2a91ae41e471d09:6000000104be3"
+      ],
+      [
+        "zone-020.glb",
+        16781576,
+        "ea8094f7d2c17eae436f3324dba08c784f10c94c6cf1eaf216920926f0aab69e",
+        "2a91ae41e471d09:6000000104be4"
+      ],
+      [
+        "zone-021.glb",
+        16781576,
+        "263e2d42e25c53a0aa2396ba59675033ac200ea648c8aaf0a5cca0cb85842f7e",
+        "2a91ae41e471d09:6000000104be5"
+      ],
+      [
+        "zone-022.glb",
+        16781576,
+        "e7ac7dfcd104cb9bdd4f82de89145237126453c53fbb47d7dd9586afc74e1929",
+        "2a91ae41e471d09:6000000104be6"
+      ],
+      [
+        "zone-023.glb",
+        16781576,
+        "5196a4f039000eb89f9a0c957176e938df3656cae11aef5b590ff57e49552c49",
+        "2a91ae41e471d09:6000000104be7"
+      ]
+    ],
+    "log": [
+      "",
+      "running 1 test",
+      "test prefetch::approach::measure_entry ... LOD bytes=402757824 adapter=AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }",
+      "LOD zone=0 far_ready=true near_ready=true far_ns=4489200 near_ns=152200 far_rgba=331010ff near_rgba=10100fff",
+      "LOD zone=1 far_ready=true near_ready=true far_ns=173700 near_ns=158600 far_rgba=be1613ff near_rgba=751211ff",
+      "LOD zone=2 far_ready=true near_ready=true far_ns=180100 near_ns=147800 far_rgba=373712ff near_rgba=123611ff",
+      "LOD zone=3 far_ready=true near_ready=true far_ns=167300 near_ns=254300 far_rgba=b63d16ff near_rgba=743914ff",
+      "LOD zone=4 far_ready=true near_ready=true far_ns=166000 near_ns=235900 far_rgba=407318ff near_rgba=1c7317ff",
+      "LOD zone=5 far_ready=true near_ready=true far_ns=172100 near_ns=269800 far_rgba=ad761dff near_rgba=75741aff",
+      "LOD zone=6 far_ready=true near_ready=true far_ns=231300 near_ns=197800 far_rgba=57a825ff near_rgba=3ba924ff",
+      "LOD zone=7 far_ready=true near_ready=true far_ns=194300 near_ns=170600 far_rgba=aba82aff near_rgba=80a727ff",
+      "LOD zone=8 far_ready=true near_ready=true far_ns=196100 near_ns=161300 far_rgba=33101bff near_rgba=10101bff",
+      "LOD zone=9 far_ready=true near_ready=true far_ns=182800 near_ns=165200 far_rgba=bd1620ff near_rgba=75121dff",
+      "LOD zone=10 far_ready=true near_ready=true far_ns=270200 near_ns=251700 far_rgba=37371eff near_rgba=12361eff",
+      "LOD zone=11 far_ready=true near_ready=true far_ns=281300 near_ns=150500 far_rgba=b53e23ff near_rgba=743920ff",
+      "LOD meshes=24 colors=24 wall_ns=4640592100",
+      "ok",
+      "",
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 131 filtered out; finished in 5.44s",
+      ""
+    ]
+  }
+]

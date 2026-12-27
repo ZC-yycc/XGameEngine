@@ -337,7 +337,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。继续处理机械盘离屏首次加载与实窗首次进入分区等待可见模型的长卡顿，补齐全套中档自动验收与发布档。
+1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。继续处理单级分区的机械盘离屏首次加载与实窗首次进入分区等待可见模型的长卡顿，补齐全套中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 

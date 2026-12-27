@@ -30,6 +30,7 @@
 - [x] [S5 未预热 NVMe 离屏首遍五对实测与离线复核](xgc/acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。
 - [x] [S5 机械盘实窗后台写入与五对分段计时复核](xgc/acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。
 - [x] [S5 独立副本实窗工作集与专用显存两组各五轮、离线复核](xgc/acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)。
+- [x] [S5 多级 LOD 首次可见预取、静止相机回归与五对离线复核](xgc/acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)。
 - [ ] [S5 独立副本偶发 CRC 异常的根因与稳定性复验](xgc/acceptance/s5/README.md#独立副本读取异常)。
 - [ ] [S5 机械盘未预热离屏首遍](xgc/acceptance/s5/README.md#2026-12-27-读盘与解码重叠)和[首次进入分区的实窗长卡顿](xgc/acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
