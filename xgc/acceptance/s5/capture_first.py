@@ -13,8 +13,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from program_image import checked_image
-from series import digest
+from program_image import checked_image, digest
 
 ROOT = HERE.parents[2] / "tmp" / "xgc-s5"
 ASSETS = "assets-2gib"
@@ -26,6 +25,14 @@ def environment(window):
     if window:
         env["XGC_S5_WINDOW"] = "1"
     return env
+
+
+def check_fixture_size(directory):
+    # 联合采集开跑前和每份副本启动前都只查元数据，避免预读污染首次遍历。
+    files = list(directory.iterdir())
+    expected = {"camera.lua", "fixture-ready", *(f"zone-{n:03}.glb" for n in range(128))}
+    if {f.name for f in files} != expected or sum(f.stat().st_size for f in files) != 2_148_041_944:
+        raise ValueError(f"夹具不完整 {directory}")
 
 
 def prepare(window, session):
@@ -40,9 +47,7 @@ def prepare(window, session):
     # 只接受全部文件均为新增，不能将跳过旧文件、额外文件或不匹配视作新样本。
     if copy.returncode != 1:
         raise RuntimeError(f"复制退出码 {copy.returncode}，请查 {work / 'copy.log'}")
-    files = list(target.iterdir())
-    if len(files) != 130 or sum(f.stat().st_size for f in files) != 2_148_041_944:
-        raise ValueError("夹具不完整")
+    check_fixture_size(target)
     env = environment(window)
     env["XGC_S5_SESSION"] = session
     return work, env

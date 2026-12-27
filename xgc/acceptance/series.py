@@ -10,6 +10,7 @@ import statistics
 import subprocess
 import tempfile
 
+from program_image import checked_image, digest
 from wddm import combined_peak
 
 HERE = Path(__file__).resolve().parent
@@ -60,17 +61,37 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def executable(args, target):
     cmd = ["cargo", *args, "--locked", "--offline", "--message-format=json"]
     output = subprocess.check_output(cmd, cwd=HERE.parent, encoding="utf8")
     exe, = [msg["executable"] for msg in map(json.loads, output.splitlines())
             if msg.get("executable") and msg["target"]["name"] == target]
     return Path(exe)
+
+
+def build(names):
+    # 整批编译结束后才开始首帧采集。S1、S3 复用同一个播放器和打包工具。
+    tests = {
+        "render": ("xgc-render", "static_city"),
+        "window": ("xgc-host", "static_city_window"),
+        "player": ("xgc-player", None),
+        "physics_yard": ("xgc-sim", "physics_yard"),
+        "system_gpu": ("xgc-host", "system_gpu"),
+        "script_city": ("xgc-host", "script_city"),
+        "crowd": ("xgc-host", "crowd"),
+        "streaming": ("xgc-host", "streaming"),
+        "editor": ("xgc-editor", None),
+    }
+    programs = {}
+    for name in dict.fromkeys(names):
+        if name == "cli":
+            programs[name] = executable(["build", "-p", "xgc-cli"], "xgc")
+        else:
+            package, target = tests[name]
+            test = ["--test", target] if target else ["--lib"]
+            programs[name] = executable(["test", "-p", package, "--release", "--no-run", *test],
+                                        target or package.replace("-", "_"))
+    return programs
 
 
 def logs(out):
@@ -92,7 +113,6 @@ def capture(out, exe, *, scene, case, switch, inspect, collect):
     records = {}
     for polled, path in logs(out):
         print(path.name, flush=True)
-        require(digest(exe) == binary, "采集期间测试程序改变")
         with tempfile.TemporaryDirectory(prefix=f"xgc-{scene}-") as temp:
             env = dict(os.environ)
             env[f"XGC_{scene}_GPU_TIMESTAMPS"] = "1"
@@ -102,11 +122,10 @@ def capture(out, exe, *, scene, case, switch, inspect, collect):
                        "-Executable", exe, switch]
             else:
                 cmd = [exe, case, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
-            with path.open("xb") as log:
+            with checked_image(exe, binary, out / "image-check.json"), path.open("xb") as log:
                 subprocess.run(cmd, cwd=HERE.parent, stdout=log, env=env, check=True)
             log_sha, _, ((pid, nonce), _, _, _) = read_run(path, polled, inspect)
             records[path.name] = dict(log_sha256=log_sha, **collect(Path(temp), pid, nonce))
-    require(digest(exe) == binary, "最后一轮测试程序改变")
     return dict(exe_sha256=binary, runs=records)
 
 
@@ -114,12 +133,12 @@ def review(root, receipt, *, inspect, budget, limits, inputs, rgba_sha):
     require(re.fullmatch(r"[0-9a-f]{64}", receipt["exe_sha256"]), "缺少程序摘要")
     require(set(receipt["runs"]) == {path.name for _, path in logs(root)}, "需要五轮计时及五轮内存")
     frames, peaks, timed = set(), [], []
-    previous = 0
+    starts = []
     for polled, path in logs(root):
         entry = receipt["runs"][path.name]
         log_sha, memory, ((pid, nonce), frame, inner, data) = read_run(path, polled, inspect)
-        require(previous < nonce, f"{path.name} 进程重复或乱序")
-        previous = nonce
+        require(nonce > (starts[-1] if starts else 0), f"{path.name} 进程重复或乱序")
+        starts.append(nonce)
         require(entry["inputs"] == inputs and entry["rgba8_sha256"] == rgba_sha, f"{path.name} 夹具或画面不符")
         frames.add(frame)
         if polled:
@@ -140,7 +159,7 @@ def review(root, receipt, *, inspect, budget, limits, inputs, rgba_sha):
         if name in limits:
             require(median <= limits[name] * 1_000_000, f"{name} p99 超预算，五轮纳秒值 {values}")
         summary[name] = {"min": min(values) / 1e6, "median": median / 1e6, "max": max(values) / 1e6}
-    return {"peak_bytes": peaks, "p99_ms": summary}, frames.pop()
+    return {"peak_bytes": peaks, "p99_ms": summary, "observed_ns": starts}, frames.pop()
 
 
 def frame_hash(rgba):

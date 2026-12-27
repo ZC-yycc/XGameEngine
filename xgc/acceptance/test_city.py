@@ -27,13 +27,12 @@ class CityReceipts(unittest.TestCase):
             def startup_done(*_):
                 exe.write_bytes(b"abC")
 
-            with patch.object(city, "executable", side_effect=[player, exe, exe, player]), \
-                    patch.object(city, "digest", return_value=expected), \
+            with patch.object(city, "digest", return_value=expected), \
                     patch("program_image.digest", return_value=expected), \
                     patch.object(startup, "capture", startup_done), \
                     patch.object(city, "sample", side_effect=AssertionError("执行了错误的渲染程序")), \
                     self.assertRaisesRegex(ValueError, "程序"):
-                city.capture(root / "out")
+                city.capture(root / "out", dict(player=player, render=exe, window=exe, cli=player))
             self.assertFalse((root / "out/receipt.json").exists())
 
     @classmethod

@@ -300,7 +300,8 @@ class JointTests(unittest.TestCase):
             i = len(groups[mode]) + 1
             name = streaming.session(batch, mode, i)
             record = dict(run=f"2gib-{n}-{n*100}", session=name, exe_sha256="test",
-                          startup="through_traversal_ns=99", profile="device_type: DiscreteGpu",
+                          startup="through_traversal_ns=99",
+                          profile="adapter=AdapterInfo { device_type: DiscreteGpu } fixture_disk_bytes=1",
                           sha256={k: str(n) for k in ("present", "frames", "gpu")})
             key = "memory" if mode == "memory" else "trace"
             record[key + "_sha256"] = name
@@ -323,9 +324,13 @@ class JointTests(unittest.TestCase):
                 patch.object(Path, "exists", lambda path: not path.parent.name.startswith("session-memory-")), \
                 patch.object(streaming, "read_payload", lambda path, key: json.dumps(inputs[key])), \
                 redirect_stdout(io.StringIO()):
-            self.assertEqual(streaming.report(DATA), [])
+            result = streaming.report(DATA)
+            self.assertEqual(result["failures"], [])
+            self.assertEqual(result["batch"], batch)
+            self.assertEqual(result["adapter"], "AdapterInfo { device_type: DiscreteGpu }")
+            self.assertEqual(len(result["observed_ns"]), 15)
             check.side_effect = [metrics] * 9 + [dict(metrics, passed=False)] * 6
-            self.assertEqual(streaming.report(DATA), [groups[timing[-1]][-1][1]["session"]])
+            self.assertEqual(streaming.report(DATA)["failures"], [groups[timing[-1]][-1][1]["session"]])
             check.side_effect = None
             inputs[groups["memory"][4][1]["session"]]["inputs"] = inputs[first["session"]]["inputs"]
             with self.assertRaisesRegex(ValueError, "独立文件身份"):

@@ -11,14 +11,15 @@ import subprocess
 import tempfile
 import zipfile
 
-from program_image import checked_image
+from program_image import checked_image, digest
 from s1 import startup, window
-from series import check_passes, digest, executable, frame_hash, percentile, require, sha
+from series import build, check_passes, frame_hash, percentile, require, sha
 from systems import check_case, single
 from wddm import check_samples, dedicated_peak
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "s1/evidence/city-20261228.zip"
+PROGRAMS = ("player", "render", "window", "cli")
 VRAM_BUDGET = 3_000_000_000
 SAMPLES = 20
 PASSES = (*(f"directional_cascade_{i}" for i in range(4)), "instanced", "msaa_resolve", "tone_map")
@@ -52,16 +53,10 @@ def sample(path, exe, kind, count, env):
         subprocess.run(cmd, cwd=HERE.parent, stdout=log, env=env, check=True)
 
 
-def capture(out):
+def capture(out, programs):
     out.mkdir(parents=True, exist_ok=False)
-    programs = {
-        "player": executable(["test", "-p", "xgc-player", "--release", "--lib", "--no-run"], "xgc_player"),
-        "render": executable(["test", "-p", "xgc-render", "--release", "--test", "static_city",
-                              "--no-run"], "static_city"),
-        "window": executable(["test", "-p", "xgc-host", "--release", "--test", "static_city_window",
-                              "--no-run"], "static_city_window"),
-    }
-    cli = executable(["build", "-p", "xgc-cli"], "xgc")
+    programs = dict(programs)
+    cli = programs.pop("cli")
     binaries = {k: digest(p) for k, p in programs.items()}
     with checked_image(programs["player"], binaries["player"], out / "player-check.json"), \
             checked_image(cli, digest(cli), out / "cli-check.json"):
@@ -193,7 +188,7 @@ def verify(root):
     require(set(binaries) == {"render", "window", "player"} and len(set(binaries.values())) == 3
             and all(re.fullmatch("[0-9a-f]{64}", h) for h in binaries.values()), "程序摘要异常")
     require(receipt["load"] == load_files(root / "load"), "启动记录或文件摘要改变")
-    adapter, materials, last = startup.verify(root / "load", binaries["player"])
+    adapter, materials, first, last = startup.verify(root / "load", binaries["player"])
     baseline = json.loads((HERE / "s1/evidence/s1-visibility-20261226.json").read_bytes())
     refs = {50000: baseline["runs"]["after50g"], 200000: baseline["runs"]["after1"]}
     images = {n: pixels(root, n, ref["evidence"], baseline["comparison"][str(n)]) for n, ref in refs.items()}
@@ -235,7 +230,7 @@ def verify(root):
                   "median", statistics.median(values) / divisor)
     print("实窗帧数", sum(row["frames"] for row in windows),
           "超过下一次固定步期限", sum(row["missed_slots"] for row in windows))
-    return stats
+    return dict(adapter=adapter, binaries=binaries, observed_ns=[first, last], stats=stats)
 
 
 def review(path):
@@ -254,5 +249,5 @@ if __name__ == "__main__":
     if args.capture:
         if not args.path:
             parser.error("采集须指定新目录")
-        capture(args.path.resolve())
+        capture(args.path.resolve(), build(PROGRAMS))
     review(args.path or EVIDENCE)

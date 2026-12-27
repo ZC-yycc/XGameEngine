@@ -7,7 +7,8 @@ import tempfile
 
 import cold
 import paired_images
-from series import ROUNDS, digest, require, sha
+from program_image import digest
+from series import ROUNDS, require, sha
 
 SIZES = (50000, 200000)
 MATERIALS = tuple(f"Materials/building-{i}.mat" for i in range(8))
@@ -87,4 +88,4 @@ def verify(root, player_sha):
         require(set(hashes) == set(MATERIALS) and (expected is None or hashes == expected),
                 "两档材质不一致")
         expected = hashes
-    return adapter, expected, last
+    return adapter, expected, sequence[0]["finished_ns"], last

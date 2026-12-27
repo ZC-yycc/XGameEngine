@@ -7,9 +7,11 @@ import os
 import re
 import statistics
 import subprocess
+import time
 from pathlib import Path
 
-from series import executable
+from program_image import checked_image, digest
+from series import build, require
 from wddm import combined_peak
 
 HERE = Path(__file__).resolve().parent
@@ -24,29 +26,37 @@ BUDGET = {"step_ms": 6.7, "physics_ms": 4, "script_ms": 0.5, "gpu_ms": 4,
           "peak_bytes": 1_000_000_000, "cpu_working_set": 1_000_000_000, "load_ms": 200}
 
 
-def build(target):
-    package = "xgc-sim" if target == "physics_yard" else "xgc-host"
-    return executable(["test", "--release", "--no-run", "-p", package, "--test", target], target)
-
-
-def capture(out):
-    # 先完成所有编译。计时进程和轮询进程分开，任何进程失败均保留文件并阻止放行。
-    out.mkdir(parents=True, exist_ok=False)
-    bins = {target: build(target) for target in CASES}
-    env = dict(os.environ, XGC_S2_SAMPLES="24")
+def schedule():
     for i in ROUNDS:
         for target, cases in CASES.items():
             for case in cases:
-                with (out / f"{case}-{i}.log").open("xb") as log:
-                    subprocess.run([bins[target], case, "--exact", "--ignored", "--nocapture",
-                                    "--test-threads=1"], cwd=HERE.parent, env=env, stdout=log,
-                                   stderr=subprocess.STDOUT, check=True)
+                yield target, case, f"{case}-{i}.log", False
     for i in ROUNDS:
         for case in GPU:
-            with (out / f"{case}-memory-{i}.json").open("xb") as log:
-                subprocess.run(["pwsh", "-NoProfile", "-File", HERE / "measure-memory.ps1",
-                                "-Executable", bins["system_gpu"], "-SystemTest", case],
-                               cwd=HERE.parent, stdout=log, check=True)
+            yield "system_gpu", case, f"{case}-memory-{i}.json", True
+
+
+def capture(out, programs):
+    out.mkdir(parents=True, exist_ok=False)
+    hashes = {target: digest(programs[target]) for target in CASES}
+    env = dict(os.environ, XGC_S2_SAMPLES="24")
+    # 两个场景的旧日志不含绝对时刻。联合验收另记进程区间和实际调用的程序。
+    processes = []
+    for target, case, name, polled in schedule():
+        exe = programs[target]
+        if polled:
+            cmd = ["pwsh", "-NoProfile", "-File", HERE / "measure-memory.ps1",
+                   "-Executable", exe, "-SystemTest", case]
+        else:
+            cmd = [exe, case, "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+        with checked_image(exe, hashes[target], out / "image-check.json"), (out / name).open("xb") as log:
+            start = time.time_ns()
+            subprocess.run(cmd, cwd=HERE.parent, env=env, stdout=log,
+                           stderr=None if polled else subprocess.STDOUT, check=True)
+            end = time.time_ns()
+        processes.append(dict(log=name, start_ns=start, end_ns=end, exe_sha256=hashes[target],
+                              log_sha256=digest(out / name)))
+    return processes
 
 
 def single(text, pattern):
@@ -111,14 +121,23 @@ def review(folder, yard, adapters):
     case = GPU[0 if yard else 1]
     frames = set()
     runs = []
+    seen = set()
+
+    def distinct(text):
+        # 同一条原始进程记录换个文件名，不能再算一轮。显存组也检查子进程原文。
+        body = text.strip()
+        require(body not in seen, f"{case} 进程记录重复")
+        seen.add(body)
+        return text
+
     for i in ROUNDS:
         def log(name):
-            return check_case((folder / f"{name}-{i}.log").read_text(encoding="utf8"), name)
+            return distinct(check_case((folder / f"{name}-{i}.log").read_text(encoding="utf8"), name))
 
         row = cpu(log, yard)
         gpu = log(case)
         memory = json.loads((folder / f"{case}-memory-{i}.json").read_text(encoding="utf8"))
-        replay = check_case("\n".join(memory["benchmark_log"]), case)
+        replay = distinct(check_case("\n".join(memory["benchmark_log"]), case))
         frames.update((frame(gpu, yard), frame(replay, yard)))
         inner = int(single(replay, r"GPU peak_working_set_bytes=Some\(([1-9]\d*)\)"))
         total = combined_peak(memory, inner, BUDGET["peak_bytes"], f"{case} 第 {i} 轮")
@@ -147,7 +166,7 @@ def verify(root=None):
                              scene == "s2", adapters) for scene in ("s2", "s4")}
     if len(adapters) != 1:
         raise ValueError("两组使用了不同的适配器")
-    return results
+    return dict(results, adapter=adapters.pop())
 
 
 if __name__ == "__main__":
@@ -158,5 +177,5 @@ if __name__ == "__main__":
     if args.capture:
         if not args.folder:
             parser.error("采样需指定新目录")
-        capture(args.folder)
+        capture(args.folder, build(CASES))
     print(json.dumps(verify(args.folder), indent=2))

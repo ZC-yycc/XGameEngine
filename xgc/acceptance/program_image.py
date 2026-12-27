@@ -6,7 +6,10 @@ from ctypes import wintypes as win
 import hashlib
 import json
 
-from series import digest
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 @contextmanager

@@ -17,6 +17,8 @@
 
 ### 2026-12-28 XGC 割接
 
+- [x] [M5 六场景中档联合采集、交叉核对与离线回归](xgc/acceptance/README.md#六场景中档联合验收)。
+- [ ] [M5 六场景中档同批实测全部达标](xgc/acceptance/README.md#本轮核对)。
 - [x] [S1 与 S5 采集程序启动校验、异常副本拦截与回归](xgc/acceptance/s5/README.md#2026-12-28-验收机与程序校验)。
 - [ ] [验收机内存故障检修与稳定性复测](xgc/acceptance/s5/README.md#恢复采集)。
 - [x] [M3 五万实体原生窗口合成、编辑操作与 present 返回](xgc/acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)。

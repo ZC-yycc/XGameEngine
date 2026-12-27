@@ -21,7 +21,7 @@ SOURCE = ROOT / "xgc"
 OUTPUTS = ROOT / "tmp/xgc-s6-native"
 sys.path.insert(0, str(HERE.parents[1]))
 from editor import INPUTS
-from series import digest as sha256_file
+from program_image import digest as sha256_file
 from series import executable
 
 CRATE = "egui-wgpu-0.30.0"

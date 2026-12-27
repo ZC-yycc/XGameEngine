@@ -26,12 +26,12 @@ def session(batch, mode, i):
     return f"session-first-{mode}-{batch}-{i}-head"
 
 
-def capture(exe, output):
+def capture(exe, output, *, batch=None):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
     exe = exe.resolve(strict=True)
     binary = capture_first.digest(exe)
-    batch = uuid.uuid4().hex
+    batch = batch or uuid.uuid4().hex
     output.mkdir()
     for mode in ("window", "headless"):
         (output / mode).mkdir()
@@ -112,7 +112,11 @@ def report(root):
                 failures.append(path.name)
     memory.check_affinity(masks)
     assert len(seen) == 16 * 130 and len({key.split(":")[0] for key in seen}) == 1, "夹具跨卷或重复"
-    return failures
+    first = runs[0][2]
+    return dict(failures=failures, batch=first["session"].split("-")[3],
+                adapter=re.search(r"adapter=(AdapterInfo \{ .+ \}) fixture_disk_bytes=", first["profile"])[1],
+                observed_ns=[int(record["run"].split("-")[-1]) for _, _, record in runs],
+                binaries={"streaming": first["exe_sha256"]})
 
 
 def main():
@@ -122,7 +126,7 @@ def main():
     args = parser.parse_args()
     if args.capture:
         capture(args.capture, args.directory)
-    failures = report(args.directory)
+    failures = report(args.directory)["failures"]
     if failures:
         raise SystemExit("S5 未通过预算 " + ", ".join(failures))
     print("S5 两种计时及独立内存采集均通过，15 个进程，54,000 步")

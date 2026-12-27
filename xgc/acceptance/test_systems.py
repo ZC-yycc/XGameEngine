@@ -41,6 +41,20 @@ class SystemReceipts(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             systems.verify(self.root)
 
+    def test_one_run_cannot_replace_another_round(self):
+        for stem, suffix in (("script_city_batch_10k", "log"), ("physics_yard_gpu", "log"),
+                             ("script_city_gpu-memory", "json")):
+            first = self.root / f"{stem}-1.{suffix}"
+            second = self.root / f"{stem}-2.{suffix}"
+            with self.subTest(stem=stem):
+                prior = second.read_bytes()
+                try:
+                    shutil.copyfile(first, second)
+                    with self.assertRaisesRegex(ValueError, "重复"):
+                        systems.verify(self.root)
+                finally:
+                    second.write_bytes(prior)
+
     def test_cannot_mix_frames_or_memory_from_another_view(self):
         self.edit("physics_yard_gpu-memory-4.json", "76d7c7d3cc0ef5a5", "0000000000000001")
         with self.assertRaises(ValueError):

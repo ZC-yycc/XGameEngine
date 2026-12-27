@@ -9,10 +9,12 @@ import re
 
 from systems import check_case, single
 import series
-from series import digest, require, sha
+from program_image import digest
+from series import require, sha
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "s6/evidence/editor-20261228"
+PROGRAMS = ("editor",)
 CASE = "app::editor_city_tests::editor_city_50k"
 UI = ("idle", "select", "inspector_edit", "undo", "redo")
 PASSES = ("shadow_cascade_0", "shadow_cascade_1", "shadow_cascade_2", "shadow_cascade_3",
@@ -79,7 +81,7 @@ INPUTS = {"project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34
           "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"}
 
 
-def capture(out):
+def capture(out, programs):
     out.mkdir(parents=True, exist_ok=False)
     control = None
 
@@ -95,8 +97,7 @@ def capture(out):
         require(control == rgba, "视口逐字节比对失败")
         return dict(inputs=inputs, rgba8_sha256=sha(rgba))
 
-    exe = series.executable(["test", "-p", "xgc-editor", "--release", "--lib", "--no-run"], "xgc_editor")
-    receipt = series.capture(out, exe, scene="S6", case=CASE, switch="-Editor",
+    receipt = series.capture(out, programs["editor"], scene="S6", case=CASE, switch="-Editor",
                              inspect=inspect, collect=collect)
     (out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
 
@@ -110,7 +111,7 @@ def verify(root=EVIDENCE):
     summary, frame = series.review(root, receipt, inspect=inspect, budget=BUDGET, limits=LIMIT_MS,
                                    inputs=INPUTS, rgba_sha=sha(rgba))
     require(frame[2] == coverage, "覆盖像素数与画面不符")
-    return dict(summary, covered_pixels=coverage)
+    return dict(summary, covered_pixels=coverage, adapter=frame[0], binaries=dict(editor=receipt["exe_sha256"]))
 
 
 if __name__ == "__main__":
@@ -121,5 +122,5 @@ if __name__ == "__main__":
     if args.capture:
         if not args.folder:
             parser.error("采集须指定新目录")
-        capture(args.folder.resolve())
+        capture(args.folder.resolve(), series.build(PROGRAMS))
     print(json.dumps(verify(args.folder or EVIDENCE), indent=2))

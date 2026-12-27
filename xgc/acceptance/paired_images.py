@@ -9,8 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import cold
-from program_image import checked_image
-from series import digest
+from program_image import checked_image, digest
 
 
 def capture(out, fixtures, base, head):

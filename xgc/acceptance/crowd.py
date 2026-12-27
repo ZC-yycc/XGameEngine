@@ -10,12 +10,13 @@ import tempfile
 
 import cold
 import series
-import systems
-from series import digest, frame_hash, require, sha
+from program_image import checked_image, digest
+from series import frame_hash, require, sha
 from systems import check_case, single
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "s3/evidence/crowd-20261228"
+PROGRAMS = ("crowd", "player", "cli")
 CASE = "crowd_500x200"
 BUDGET = 2_000_000_000
 CONTROLS = ("stride", "lift", "lean", "balance", "after_steady_state")
@@ -76,18 +77,17 @@ def inspect(log):
     return (int(pid), int(nonce)), (adapter, period, warm, checks), int(peak), timings(text)
 
 
-def capture(out):
+def capture(out, programs):
     # 三份程序全部编译好再开始计量。打包工具不参与任何一段首帧计时。
     out.mkdir(parents=True, exist_ok=False)
-    exe = systems.build("crowd")
-    player = series.executable(["test", "-p", "xgc-player", "--release", "--lib", "--no-run"], "xgc_player")
-    cli = series.executable(["build", "-p", "xgc-cli"], "xgc")
+    exe, player, cli = (programs[name] for name in PROGRAMS)
     player_sha = digest(player)
-    with tempfile.TemporaryDirectory(dir=out.parent, prefix="s3-load-") as tmp:
+    with checked_image(player, player_sha, out / "player-check.json"), \
+            checked_image(cli, digest(cli), out / "cli-check.json"), \
+            tempfile.TemporaryDirectory(dir=out.parent, prefix="s3-load-") as tmp:
         fixtures = Path(tmp) / "fixtures"
         cold.prepare(fixtures, player, cli, [500])
         cold.capture(out / "load", player, fixtures, len(series.ROUNDS), cold.CROWD_ORDER)
-    require(player_sha == digest(player), "首帧采集期间播放器改变")
     load_sha = loads(out / "load")[2]
     reference = {}
 
@@ -130,7 +130,7 @@ def loads(folder):
     # 对已复核的数据直接求摘要。替换首帧组或另一个构建的发布清单，都要整批重测。
     payload = json.dumps([files, rows], sort_keys=True, separators=(",", ":")).encode()
     models = {p: files[f"native/500/Models/{p}"]["sha256"] for p in MODELS}
-    return row["adapter"], models, sha(payload)
+    return row["adapter"], models, sha(payload), sorted(r["finished_ns"] for r in rows.values())
 
 
 def changed_pixels(reference, comparison, label):
@@ -156,7 +156,7 @@ def changed_pixels(reference, comparison, label):
 def verify(root=EVIDENCE):
     receipt = json.loads((root / "receipt.json").read_bytes())
     require(re.fullmatch("[a-f0-9]{64}", receipt["player_sha256"]), "缺少播放器摘要")
-    adapter, inputs, load_sha = loads(root / "load")
+    adapter, inputs, load_sha, finished = loads(root / "load")
     require(receipt["load_sha256"] == load_sha, "首帧记录或发布文件摘要不符")
     images = {name: gzip.decompress((root / f"{name}.rgba8.gz").read_bytes()) for name in IMAGES}
     require(all(len(image) == 1920 * 1080 * 4 for image in images.values()), "人群画面尺寸错误")
@@ -169,7 +169,9 @@ def verify(root=EVIDENCE):
         rgba = images[label]
         require(frame_hash(rgba) == expected, f"{label} 画面哈希不符")
         require(changed_pixels(images["warm"], rgba, label) == int(count), f"{label} 变化像素数不符")
-    return summary
+    require(finished[-1] < summary["observed_ns"][0], "人群首帧和稳态运行顺序异常")
+    return dict(summary, adapter=gpu, observed_ns=finished + summary["observed_ns"],
+                binaries=dict(player=receipt["player_sha256"], crowd=receipt["exe_sha256"]))
 
 
 if __name__ == "__main__":
@@ -180,5 +182,5 @@ if __name__ == "__main__":
     if args.capture:
         if not args.folder:
             parser.error("采集须指定新目录")
-        capture(args.folder.resolve())
+        capture(args.folder.resolve(), series.build(PROGRAMS))
     print(json.dumps(verify(args.folder or EVIDENCE), indent=2))
