@@ -25,32 +25,52 @@ ROOT = HERE / "first-traversal" / "journal"
 
 
 class ReadFailureTests(unittest.TestCase):
-    def test_failed_revisit_matches_the_first_reread_only(self):
-        root = HERE / "first-traversal/diagnostics/revisit-006"
+    def test_failed_reads_match_the_logged_crc(self):
+        for zone, first, step, saved, offset, changed in [
+            (6, 92, 3480, 3480, 1_762_486, (0x6e, 0x66)),
+            (62, 876, 2696, 2640, 6_413_748, (0xa9, 0xa1)),
+            (59, 834, 834, 780, 13_835_700, (0xd8, 0xd0)),
+        ]:
+            with self.subTest(zone=zone):
+                self.check_failure(zone, first, step, saved, offset, changed)
+
+    def check_failure(self, zone, first, step, saved, offset, changed):
+        phase = "first" if first == step else "revisit"
+        root = HERE / f"first-traversal/diagnostics/{phase}-{zone:03}"
         log = (root / "failure.log").read_text(encoding="utf8")
-        self.assertIn("第 3480 步渲染失败", log)
+        self.assertIn(f"第 {step} 步渲染失败", log)
         self.assertIn("test result: FAILED", log)
 
-        # 先核对全部已落盘的画面。首次进入和遍历中途都成功，出错步在折返途中。
         def trajectory(path):
             raw = gzip.decompress((path / "frames.tsv.gz").read_bytes())
             rows = csv.DictReader(io.StringIO(raw.decode()), delimiter="\t")
             return [(int(r["step"]), r["zone"], r["phase"], r["probe_rgba8"]) for r in rows]
 
+        # 失败步不一定是检查点，严格比对全部落盘帧，不推断未写出的尾段。
         reference = trajectory(load_series(ROOT / "head", "window")[0][0])
-        self.assertEqual(trajectory(root), reference[:3480])
-        self.assertEqual(reference[92][1:3], ("6", "first_use"))
-        self.assertEqual(reference[3480][1:3], ("6", "revisit"))
+        self.assertEqual(trajectory(root), reference[:saved])
+        self.assertEqual(reference[first][1:3], (str(zone), "first_use"))
+        self.assertEqual(reference[step][1:3], (str(zone), "first_use" if first == step else "revisit"))
 
-        files = json.loads(gzip.decompress((root / "inputs.json.gz").read_bytes()))
-        entry, = [f for f in files if f[0] == "zone-006.glb"]
-        cached = read_payload(root / "post-failure.glb.gz", entry[2])
-        self.assertNotEqual(fingerprint(files, set()), FIXTURE)
-        direct = gzip.decompress((root / "unbuffered.glb.gz").read_bytes())
-        entry[2] = hashlib.sha256(direct).hexdigest()
+        # 仅内存轮询组保留整份失败清单，计时组只采集出错模型。
+        filename = f"zone-{zone:03}.glb"
+        folder, record = load_series(ROOT / "memory", "window")[0]
+        files = json.loads(read_payload(folder / "memory.json.gz", record["memory_sha256"]))["inputs"]
         self.assertEqual(fingerprint(files, set()), FIXTURE)
-        offset = 1_762_486
-        self.assertEqual((cached[offset], direct[offset]), (0x6e, 0x66))
+        expected_file, = [f for f in files if f[0] == filename]
+        direct = read_payload(root / "unbuffered.glb.gz", expected_file[2])
+        cached = gzip.decompress((root / "post-failure.glb.gz").read_bytes())
+        if zone == 6:
+            failed = json.loads(gzip.decompress((root / "inputs.json.gz").read_bytes()))
+            entry, = [f for f in failed if f[0] == filename]
+            self.assertEqual(hashlib.sha256(cached).hexdigest(), entry[2])
+            self.assertNotEqual(fingerprint(failed, set()), FIXTURE)
+            entry[2] = expected_file[2]
+            self.assertEqual(fingerprint(failed, set()), FIXTURE)
+        else:
+            self.assertEqual(offset % 4096, 3508)
+            self.assertEqual(cached[offset] ^ direct[offset], 0x08)
+        self.assertEqual((cached[offset], direct[offset]), changed)
         self.assertTrue(cached[:offset] == direct[:offset] and cached[offset+1:] == direct[offset+1:])
 
         # 只复核已知夹具的单个 IDAT。用真实的两份读取结果独立计算报错中的数值。

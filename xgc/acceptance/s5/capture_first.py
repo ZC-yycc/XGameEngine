@@ -51,11 +51,44 @@ def prepare(window, session):
 def capture(exe, window, session):
     work, env = prepare(window, session)
     log = work / "streaming.log"
-    with log.open("xb") as output:
-        subprocess.run([exe, "streaming", "--exact", "--ignored", "--nocapture",
-                        "--test-threads=1"], env=env, stdout=output,
-                       stderr=subprocess.STDOUT, check=True)
+    try:
+        with log.open("xb") as output:
+            subprocess.run([exe, "streaming", "--exact", "--ignored", "--nocapture",
+                            "--test-threads=1"], env=env, stdout=output,
+                           stderr=subprocess.STDOUT, check=True)
+    except subprocess.CalledProcessError as failure:
+        try:
+            preserve_failed_read(work, log.read_text(encoding="utf8", errors="replace"), window)
+        except (OSError, ValueError, AssertionError) as error:
+            failure.add_note(f"未完成读取取证 {error}")
+        raise
     return work, log.read_text(encoding="utf8")
+
+
+def preserve_failed_read(work, log, window):
+    """先留住缓存中的原样字节。无缓冲复制可能改变随后普通读取的结果。"""
+    match = re.search(r"第 (\d+) 步渲染失败[^\n]*PNG 解码失败[^\n]*CRC error", log)
+    if not match:
+        return
+    from verify import verify
+
+    mode = "window" if window else "headless"
+    # 出错时末批逐帧记录可能尚未落盘，用已验证的固定轨迹定位本步可见模型。
+    reference, _, _ = verify(HERE / "rounds-release" / f"new-{mode}-r1.summary.json", None)
+    step = int(match[1])
+    if step >= len(reference) or reference[step][0] is None:
+        raise ValueError(f"第 {step} 步没有可见分区")
+    name = f"zone-{reference[step][0]:03}.glb"
+    source = work / ASSETS
+    write_payload(work / "post-failure.glb.gz", (source / name).read_bytes())
+    direct = work / "direct"
+    direct.mkdir()
+    with (work / "direct-copy.log").open("xb") as output:
+        result = subprocess.run(["robocopy.exe", source, direct, name, "/J", "/R:0", "/W:0",
+                                 "/NP", "/NFL", "/NDL"], stdout=output, stderr=subprocess.STDOUT)
+    if result.returncode != 1:
+        raise ValueError(f"无缓冲复制 {name} 退出码 {result.returncode}")
+    write_payload(work / "unbuffered.glb.gz", (direct / name).read_bytes())
 
 
 def manifest(directory):

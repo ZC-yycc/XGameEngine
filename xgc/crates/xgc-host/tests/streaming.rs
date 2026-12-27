@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use xgc_asset::AssetPaths;
 use xgc_host::{asset_paths, ScriptedRunner};
-use xgc_render::{Renderer, ResourceDesc, ResourceUsage};
+use xgc_render::{PrefetchWait, Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{GlobalTransform, WorldData};
 
 #[cfg(windows)]
@@ -119,7 +119,7 @@ struct Sample {
     step: i32,
     zone: Option<usize>,
     phase: Phase,
-    prefetch_wait: Duration,
+    prefetch_wait: PrefetchWait,
     render_to_submit: Duration,
     step_to_submit: Duration,
     submit_to_readback: Duration,
@@ -160,7 +160,7 @@ fn write_sample(out: &mut Vec<u8>, sample: &Sample) {
     }
     writeln!(
         out,
-        "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{camera_x}\t{probe_rgba8:08x}\t{prefetch_wait}",
+        "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{camera_x}\t{probe_rgba8:08x}\t{prefetch_wait}\t{before_read}\t{read}\t{decode}\t{upload}\t{other}",
         sample.phase.label(),
         sample.render_to_submit.as_nanos(),
         sample.step_to_submit.as_nanos(),
@@ -172,7 +172,12 @@ fn write_sample(out: &mut Vec<u8>, sample: &Sample) {
         sample.draw_calls,
         sample.logical_passes,
         sample.cached_models,
-        prefetch_wait = sample.prefetch_wait.as_nanos(),
+        prefetch_wait = sample.prefetch_wait.total.as_nanos(),
+        before_read = sample.prefetch_wait.before_read.as_nanos(),
+        read = sample.prefetch_wait.read.as_nanos(),
+        decode = sample.prefetch_wait.decode.as_nanos(),
+        upload = sample.prefetch_wait.upload.as_nanos(),
+        other = sample.prefetch_wait.other().as_nanos(),
         camera_x = sample.camera_x,
         probe_rgba8 = u32::from_be_bytes(sample.probe_rgba8),
     )
@@ -419,8 +424,8 @@ fn streaming() {
             camera_x: pose.position[0],
             probe_rgba8: pixel,
         };
-        assert!(sample.prefetch_wait <= sample.render_to_submit);
-        assert!(draws != 0 || sample.prefetch_wait.is_zero());
+        assert!(sample.prefetch_wait.total <= sample.render_to_submit);
+        assert!(draws != 0 || sample.prefetch_wait.total.is_zero());
         let first_draw = phase == Phase::FirstUse && cached == 1;
         let last = step + 1 == profile.steps;
         samples.push(sample);
@@ -520,4 +525,34 @@ fn streaming() {
         journal_time.as_secs_f64() * 1_000.0, samples_path.display(),
     );
     println!("S5 RAM 取回访整帧回读和无头回放前的进程峰值。分配只计测试线程步进入口至场景提交的请求，包含重分配。队列按帧串行，墙钟含回读探针。启用窗口时帧尾在 present 返回后取样，探针放在其后。GPU 时间戳按批次回读，独立于 CPU 帧分位。");
+}
+
+/// 未等模型时仍需输出全部分段，不能把缺失观测当成零等待。
+#[test]
+fn streaming_wait_columns_include_all_stages_on_empty_frames() {
+    let mut line = Vec::new();
+    write_sample(
+        &mut line,
+        &Sample {
+            step: 0,
+            zone: None,
+            phase: Phase::Outside,
+            prefetch_wait: Default::default(),
+            render_to_submit: Duration::ZERO,
+            step_to_submit: Duration::ZERO,
+            submit_to_readback: Duration::ZERO,
+            step_to_readback: Duration::ZERO,
+            allocation_calls: 0,
+            allocation_bytes: 0,
+            draws: 0,
+            draw_calls: 0,
+            logical_passes: 0,
+            cached_models: 0,
+            camera_x: 0.0,
+            probe_rgba8: [0; 4],
+        },
+    );
+    let text = String::from_utf8(line).unwrap();
+    let waits: Vec<_> = text.trim_end().split('\t').skip(15).collect();
+    assert_eq!(waits, ["0"; 6]);
 }

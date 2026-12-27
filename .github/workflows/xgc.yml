@@ -136,6 +136,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib renderer::residency::tests::
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/test-ci.ps1 -p xgc-render --lib prefetch::wait::tests::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::tests::startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib prefetch::approach::cpu_
@@ -146,7 +148,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/verify.py --summaries acceptance/s5/rounds-release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ../tools/test-ci.ps1 -p xgc-host --test streaming journal::tests::
+          ../tools/test-ci.ps1 -p xgc-host --test streaming
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_first.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -159,6 +161,8 @@ jobs:
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/journal --mode window --paired
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/startup --mode window --paired --startup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/stages/window --mode window --startup
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_memory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

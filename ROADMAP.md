@@ -32,8 +32,9 @@
 - [x] [S5 独立副本实窗工作集与专用显存两组各五轮、离线复核](xgc/acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)。
 - [x] [S5 多级 LOD 首次可见预取、静止相机回归与五对离线复核](xgc/acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)。
 - [x] [S5 首区预取与设备初始化并行，60 Hz 实窗五对计时和逐帧复核](xgc/acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)。
-- [ ] [S5 独立副本偶发 CRC 异常的根因与稳定性复验](xgc/acceptance/s5/README.md#独立副本读取异常)。
-- [ ] [S5 机械盘未预热离屏首遍](xgc/acceptance/s5/README.md#2026-12-27-读盘与解码重叠)和[后续分区的实窗长卡顿](xgc/acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)。
+- [x] [S5 首遍预取等待分段、实窗与离屏各五轮逐帧复核](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
+- [ ] [S5 独立副本偶发 CRC 异常的根因与稳定性复验](xgc/acceptance/s5/README.md#首次进入和回访的读取异常)。
+- [ ] [S5 机械盘未预热离屏首遍和后续分区实窗长卡顿](xgc/acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。
 - [x] [XGC 三项 M0 微基准同机配对回归检查](xgc/bench/README.md)。
 - [x] [M5 十万实体无写入状态哈希、并行借列完整性与配对回归检查](xgc/bench/README.md#无写入时的状态哈希)。
 - [x] [M5 一万条字段命令规划、应用与配对回归检查](xgc/bench/README.md#一万条字段命令)。

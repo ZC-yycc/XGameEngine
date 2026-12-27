@@ -19,7 +19,7 @@ def read_rows(path):
 def verify(run, window):
     return verify_tables(read_rows(run / "gpu.tsv"),
                          read_rows(run / "present.tsv") if window else None,
-                         read_rows(run / "frames.tsv") if window else None)
+                         read_rows(run / "frames.tsv"))
 
 
 TAIL = {"readback_end_ns", "checkpoint_end_ns", "gpu_finish_ns", "gpu_begin_ns", "writer_ns"}
@@ -37,8 +37,6 @@ def check_tail(present, frames, worst):
         readback, done = int(row["readback_end_ns"]), int(row["checkpoint_end_ns"])
         begin, finish, writer = (int(row[k]) for k in ("gpu_begin_ns", "gpu_finish_ns", "writer_ns"))
         wait = int(frame["prefetch_wait_ns"])
-        assert 0 <= wait <= int(frame["render_to_submit_ns"]), step
-        assert int(frame["draws"]) or not wait, step
         assert end <= readback <= done, step
         # 同一时钟上从回读结束倒推固定步入口。窗口事件泵在入口前，不能占用提交与取帧的时间。
         step_start = readback - int(frame["step_to_readback_ns"])
@@ -69,12 +67,37 @@ def check_tail(present, frames, worst):
     )
 
 
+STAGES = ("prefetch_queue_ns", "prefetch_read_ns", "prefetch_decode_ns",
+          "prefetch_upload_ns", "prefetch_other_ns")
+
+
+def wait_breakdown(frames):
+    # 一次只等一个可见模型，多个等待也不能让各阶段相加超过本帧等待。
+    # 历史归档只提供总量，不为缺失的分段补零。
+    if not frames or not any(key in row for row in frames for key in STAGES):
+        return {}
+    totals = dict.fromkeys(STAGES, 0)
+    longest = None
+    for step, frame in enumerate(frames):
+        assert all(k in frame for k in STAGES) and "prefetch_wait_ns" in frame, step
+        parts = {key: int(frame[key]) for key in STAGES}
+        wait = int(frame["prefetch_wait_ns"])
+        assert min(parts.values()) >= 0 and sum(parts.values()) == wait, step
+        for key, value in parts.items():
+            totals[key] += value
+        if wait and (longest is None or wait > longest["wait_ns"]):
+            longest = dict(step=step, wait_ns=wait, **parts)
+    return dict(wait_totals_ns=totals, longest_wait=longest)
+
+
 def verify_tables(gpu, present, frames=None):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
     window = present is not None
     stride = 3 if window else 2
     assert len(gpu) == 3600 * stride
+    if frames is not None:
+        assert len(frames) == 3600
     spans = []
     sums = []
     by_pass = {}
@@ -85,6 +108,11 @@ def verify_tables(gpu, present, frames=None):
         scene = rows[0]["pass"]
         if frames is not None:
             drawn = int(frames[step]["draws"])
+            # 等模型属于场景提交，离屏没有呈现表也要核对同一上限。
+            if "prefetch_wait_ns" in frames[step]:
+                wait = int(frames[step]["prefetch_wait_ns"])
+                assert 0 <= wait <= int(frames[step]["render_to_submit_ns"]), step
+                assert drawn or not wait, step
             assert scene == ("xgc-instanced-pass" if drawn else "xgc-clear-scene-pass"), step
         assert rows[1]["pass"] == "xgc-tone-map-pass", step
         if window:
@@ -117,6 +145,7 @@ def verify_tables(gpu, present, frames=None):
         "gpu_pass_budget_ms": 11.0,
     }
     assert result["gpu_pass_sum_p99_ms"] <= result["gpu_pass_budget_ms"]
+    result.update(wait_breakdown(frames))
     if window:
         assert len(present) == 3600
         last = 0

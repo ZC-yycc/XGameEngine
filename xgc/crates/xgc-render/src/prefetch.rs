@@ -22,7 +22,10 @@ use super::mesh::Mesh;
 use super::texture_bind::TextureBinding;
 
 mod pipeline;
+mod wait;
 use pipeline::Pipeline;
+pub use wait::PrefetchWait;
+use wait::Stages;
 
 #[cfg(test)]
 mod approach;
@@ -85,6 +88,7 @@ pub(crate) struct PrefetchedModel {
 }
 
 pub(crate) struct PrefetchOutcome {
+    stages: Stages,
     pub(crate) model: String,
     pub(crate) result: Result<PrefetchedModel, MeshError>,
 }
@@ -307,11 +311,11 @@ impl ModelPrefetch {
 struct ModelRead {
     model: String,
     source: Result<ModelSource, MeshError>,
-    io: Option<Duration>,
+    read: std::ops::Range<Instant>,
 }
 
 fn read_source(job: PrefetchJob) -> ModelRead {
-    let begin = trace_enabled().then(Instant::now);
+    let begin = Instant::now();
     let source = job
         .assets
         .resolve(&job.model)
@@ -320,7 +324,7 @@ fn read_source(job: PrefetchJob) -> ModelRead {
     ModelRead {
         model: job.model,
         source,
-        io: begin.map(|t| t.elapsed()),
+        read: begin..Instant::now(),
     }
 }
 
@@ -329,10 +333,17 @@ fn upload_model(
     gpu: &mut Option<PrefetchGpu>,
     ready: &Receiver<PrefetchGpu>,
 ) -> PrefetchOutcome {
+    let mut stages = Stages {
+        read: job.read,
+        decode: None,
+        upload: None,
+    };
     let result = job.source.and_then(|source| {
-        let begin = trace_enabled().then(Instant::now);
-        let mesh = source.decode()?;
-        let decoded = begin.map(|t| t.elapsed());
+        let begin = Instant::now();
+        let mesh = source.decode();
+        let decoded = Instant::now();
+        stages.decode = Some(begin..decoded);
+        let mesh = mesh?;
         // 解码也先做。拿不到设备时只占用一份解码结果和读线程手中的下一份输入。
         if gpu.is_none() {
             *gpu = ready.recv().ok();
@@ -340,24 +351,24 @@ fn upload_model(
         let handles = gpu
             .as_ref()
             .ok_or_else(|| MeshError::Io("渲染器已关闭".into()))?;
-        let upload_start = trace_enabled().then(Instant::now);
+        let upload_start = Instant::now();
         let gpu = build_gpu_mesh(&handles.device, &handles.queue, &mesh, &handles.textures);
-        if let (Some(io), Some(start), Some(decoded)) = (job.io, upload_start, decoded) {
-            let uploaded = start.elapsed();
-            trace(|| {
-                format!(
-                    "wall={} done model={} io_ms={:.2} decode_ms={:.2} gpu_ms={:.2}",
-                    trace_wall_ms(),
-                    job.model,
-                    io.as_secs_f64() * 1_000.0,
-                    decoded.as_secs_f64() * 1_000.0,
-                    uploaded.as_secs_f64() * 1_000.0
-                )
-            });
-        }
+        let uploaded = Instant::now();
+        stages.upload = Some(upload_start..uploaded);
+        trace(|| {
+            format!(
+                "wall={} done model={} io_ms={:.2} decode_ms={:.2} gpu_ms={:.2}",
+                trace_wall_ms(),
+                job.model,
+                (stages.read.end - stages.read.start).as_secs_f64() * 1_000.0,
+                (decoded - begin).as_secs_f64() * 1_000.0,
+                (uploaded - upload_start).as_secs_f64() * 1_000.0,
+            )
+        });
         Ok(PrefetchedModel { mesh, gpu })
     });
     PrefetchOutcome {
+        stages,
         model: job.model,
         result,
     }

@@ -14,7 +14,7 @@ use super::gpu_mesh::GpuMeshCache;
 use super::image::ImageData;
 use super::instanced::InstancedRequest;
 use super::pipeline::{RenderCache, TrianglePipeline};
-use super::prefetch::ModelPrefetch;
+use super::prefetch::{ModelPrefetch, PrefetchWait};
 use super::texture::TexturePipeline;
 use xgc_world::{
     AnimationLayers, Animator, LodGroup, MeshRenderer, Morph, Parent, Skeleton, SkeletonPose,
@@ -73,7 +73,7 @@ pub struct Renderer {
     skin_meshes: GpuSkinMeshCache,
     /// 后台预取池：把"接下来最可能可见"的模型提前读盘 / 解码 / 上传。
     model_prefetch: ModelPrefetch,
-    prefetch_wait: std::time::Duration,
+    prefetch_wait: PrefetchWait,
     /// 最近一次"扫描后已无候选"的输入指纹；命中则跳过全量世界扫描。
     prefetch_scan: residency::PrefetchScan,
     static_draw_cache: Option<StaticDrawCache>,
@@ -168,7 +168,7 @@ impl Renderer {
             gpu_meshes: GpuMeshCache::new(),
             skin_meshes: GpuSkinMeshCache::new(),
             model_prefetch: ModelPrefetch::new(),
-            prefetch_wait: std::time::Duration::ZERO,
+            prefetch_wait: PrefetchWait::default(),
             prefetch_scan: Default::default(),
             static_draw_cache: None,
             static_generation: 0,
@@ -224,9 +224,9 @@ impl Renderer {
         &self.meshes
     }
 
-    /// 上一帧因可见模型尚在预取而等待结果的总时间，含交接，不含入缓存。
-    /// 无等待的帧不读时钟。单列耗时，保持 RenderStats 的逐次相等语义。
-    pub fn visible_prefetch_wait(&self) -> std::time::Duration {
+    /// 上一帧等待可见模型的各段阻塞时间，含交接，不含入缓存。
+    /// 无等待的帧主线程不为此读时钟。单列耗时，保持 RenderStats 的逐次相等语义。
+    pub fn visible_prefetch_wait(&self) -> PrefetchWait {
         self.prefetch_wait
     }
 

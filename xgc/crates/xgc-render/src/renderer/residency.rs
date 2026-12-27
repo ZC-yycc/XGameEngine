@@ -56,7 +56,7 @@ impl Renderer {
 
     /// 接收一条预取结果：CPU 侧插入缓存（已驻留则丢弃），GPU 侧替换 / 插入。
     fn accept_prefetch(&mut self, outcome: PrefetchOutcome) {
-        let PrefetchOutcome { model, result } = outcome;
+        let PrefetchOutcome { model, result, .. } = outcome;
         let Ok(prefetched) = result else {
             // 失败不在这里报错：模型真正可见时同步 `get` 会按原路径给出错误。
             return;
@@ -123,7 +123,8 @@ impl Renderer {
             if self.model_prefetch.is_inflight(&item.model) {
                 let start = std::time::Instant::now();
                 let result = self.model_prefetch.wait_for(&item.model);
-                self.prefetch_wait += start.elapsed();
+                self.prefetch_wait
+                    .record(start..std::time::Instant::now(), result.as_ref());
                 if let Some(outcome) = result {
                     self.accept_prefetch(outcome);
                 }
@@ -192,7 +193,7 @@ impl Renderer {
     /// 首帧先交接设备，再等可见资产。反过来会与等设备的上传线程互锁。
     pub(super) fn begin_model_frame(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
         self.bind_prefetch(context);
-        self.prefetch_wait = std::time::Duration::ZERO;
+        self.prefetch_wait = Default::default();
         self.meshes.begin_frame();
         self.drain_prefetch();
         self.trim_models(world, eye);

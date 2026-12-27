@@ -26,7 +26,7 @@ pub(super) struct Journal {
 impl Journal {
     pub fn open(run: &Path, steps: usize, gpu: bool) -> Self {
         let mut frames = File::create_new(run.join("frames.tsv")).unwrap();
-        writeln!(frames, "step\tzone\tphase\trender_to_submit_ns\tstep_to_submit_ns\tsubmit_to_readback_ns\tstep_to_readback_ns\tallocation_calls\tallocation_bytes\tdraws\tdraw_calls\tlogical_passes\tcached_models\tcamera_x\tprobe_rgba8\tprefetch_wait_ns").unwrap();
+        writeln!(frames, "step\tzone\tphase\trender_to_submit_ns\tstep_to_submit_ns\tsubmit_to_readback_ns\tstep_to_readback_ns\tallocation_calls\tallocation_bytes\tdraws\tdraw_calls\tlogical_passes\tcached_models\tcamera_x\tprobe_rgba8\tprefetch_wait_ns\tprefetch_queue_ns\tprefetch_read_ns\tprefetch_decode_ns\tprefetch_upload_ns\tprefetch_other_ns").unwrap();
         let passes = gpu.then(|| {
             let mut file = File::create_new(run.join("gpu.tsv")).unwrap();
             writeln!(file, "step\tpass\tbegin_ns\tend_ns").unwrap();

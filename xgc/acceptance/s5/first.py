@@ -62,7 +62,14 @@ def check_startup(line, rows, present, final, setup_ms):
         offset = first - int(present[step]["readback_end_ns"])
         assert offset >= startup + int(present[0]["gpu_begin_ns"])
         assert offset + int(present[-1]["checkpoint_end_ns"]) <= end
-    return dict(startup_ms=startup / 1e6, through_traversal_ms=end / 1e6,
+    # 只按首次进入取样。cached_models 是见过的分区数，不能推算后台到达时刻。
+    waits = [int(r["prefetch_wait_ns"]) for r in rows if r["phase"] == "first_use"]
+    assert len(waits) == 128
+    return dict(launch_wait_ms=[w / 1e6 for w in waits[:4]],
+                launch_wait_sum_ms=sum(waits[:4]) / 1e6,
+                remaining_waits=sum(w > 0 for w in waits[4:]),
+                remaining_wait_max_ms=max(waits[4:]) / 1e6,
+                startup_ms=startup / 1e6, through_traversal_ms=end / 1e6,
                 first_readback_ms=first / 1e6, first_visible_step=step,
                 first_submit_ms=int(rows[step]["step_to_submit_ns"]) / 1e6,
                 first_wait_ms=int(rows[step]["prefetch_wait_ns"]) / 1e6,
@@ -155,7 +162,8 @@ def verify_series(root, mode, paired=False, *, startup=False):
         print(f"{mode} {side} {passed}/5 p99 中位 {median:.4f} ms")
         if startup:
             for key in ("startup_ms", "first_readback_ms", "first_submit_ms", "first_wait_ms",
-                        "later_wait_max_ms", "through_traversal_ms"):
+                        "later_wait_max_ms", "through_traversal_ms", "launch_wait_sum_ms",
+                        "remaining_waits", "remaining_wait_max_ms"):
                 print(side, key, statistics.median(row[key] for row in values))
     if startup and paired and mode == "window":
         assert all(row["first_wait_ms"] == 0 for row in samples["head"]), "首区仍在等预取"

@@ -1,6 +1,10 @@
 """缺帧、错序或同一帧重复通道均不可充当实窗收据。"""
 
+import csv
+import gzip
+import io
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -95,6 +99,24 @@ class CaptureTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     GPU(self.gpu, self.present, frames)
 
+    def test_wait_stages_cannot_exceed_or_hide_the_blocked_interval(self):
+        frames = [dict(draws=i % 2, render_to_submit_ns=20, prefetch_wait_ns=10*(i % 2),
+                       prefetch_queue_ns=i % 2, prefetch_read_ns=4*(i % 2),
+                       prefetch_decode_ns=2*(i % 2), prefetch_upload_ns=2*(i % 2),
+                       prefetch_other_ns=i % 2) for i in range(3600)]
+        gpu = [row for row in self.gpu if row["pass"] != "xgc-s5-window-pass"]
+        result = GPU(gpu, None, frames)
+        self.assertEqual(result["wait_totals_ns"]["prefetch_read_ns"], 7200)
+        self.assertEqual(result["longest_wait"]["step"], 1)
+        for fields in ({"prefetch_read_ns": 5}, {"prefetch_queue_ns": 0},
+                       {"prefetch_decode_ns": -1, "prefetch_upload_ns": 5}):
+            with self.subTest(fields=fields), patch.dict(frames[1], fields):
+                with self.assertRaises(AssertionError):
+                    GPU(gpu, None, frames)
+        del frames[0]["prefetch_other_ns"]
+        with self.assertRaises(AssertionError):
+            GPU(gpu, None, frames)
+
     def test_submit_must_fit_in_its_own_present_interval(self):
         # 将一个长提交错配到短帧时，两张表分别看，帧号和耗时仍合法。
         frames = [dict(draws=i % 2, step_to_submit_ns=4, step_to_readback_ns=18)
@@ -102,6 +124,50 @@ class CaptureTests(unittest.TestCase):
         frames[8]["step_to_submit_ns"] = 15
         with self.assertRaises(AssertionError):
             GPU(self.gpu, self.present, frames)
+
+    def test_failed_capture_preserves_cached_read_before_direct_copy_and_stops(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = work / capture_first.ASSETS
+            source.mkdir()
+            file = source / "zone-062.glb"
+            file.write_bytes(b"first")
+            calls = []
+
+            def run(argv, **kwargs):
+                calls.append(argv[0])
+                if argv[0] == "streaming.exe":
+                    kwargs["stdout"].write("第 2696 步渲染失败：PNG 解码失败：CRC error: expected 0x1 have 0x2".encode())
+                    raise subprocess.CalledProcessError(101, argv)
+                self.assertEqual(argv[0], "robocopy.exe")
+                self.assertEqual(argv[1], source)
+                self.assertEqual(argv[3], file.name)
+                self.assertIn("/J", argv)
+                self.assertEqual(gzip.decompress((work / "post-failure.glb.gz").read_bytes()), b"first")
+                file.write_bytes(b"after")
+                (argv[2] / file.name).write_bytes(b"direct")
+                return subprocess.CompletedProcess(argv, 1)
+
+            with patch.object(capture_first, "prepare", return_value=(work, {})), \
+                    patch.object(capture_first.subprocess, "run", run), \
+                    self.assertRaises(subprocess.CalledProcessError) as failed:
+                capture_first.capture("streaming.exe", True, "unused")
+            self.assertEqual(failed.exception.returncode, 101)
+            self.assertEqual(calls, ["streaming.exe", "robocopy.exe"])
+            self.assertEqual(gzip.decompress((work / "unbuffered.glb.gz").read_bytes()), b"direct")
+            self.assertFalse((work / "receipt.json").exists())
+
+    def test_failed_diagnostic_copy_does_not_replace_the_original_error(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            failure = subprocess.CalledProcessError(101, "streaming")
+            with patch.object(capture_first, "prepare", return_value=(work, {})), \
+                    patch.object(capture_first.subprocess, "run", side_effect=failure), \
+                    patch.object(capture_first, "preserve_failed_read", side_effect=OSError("磁盘忙")), \
+                    self.assertRaises(subprocess.CalledProcessError) as raised:
+                capture_first.capture("streaming.exe", False, "unused")
+            self.assertIs(raised.exception, failure)
+            self.assertIn("磁盘忙", failure.__notes__[0])
 
     def test_reused_directory_never_reaches_copy(self):
         with tempfile.TemporaryDirectory() as root, patch.object(capture_first, "ROOT", Path(root)):
@@ -197,6 +263,76 @@ class EvidenceTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     check_round(folder, record, "window", reference)
 
+    def test_headless_wait_cannot_be_longer_than_render_or_occur_outside(self):
+        # 离屏没有呈现表，也必须校验等待确实落在对应模型的提交段内。
+        folder = EVIDENCE / "session-startup-1227-unpaced"
+        record = load(folder)
+        reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
+        raw = gzip.decompress((folder / "frames.tsv.gz").read_bytes())
+        rows = list(csv.DictReader(io.StringIO(raw.decode()), delimiter="\t"))
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / folder.name
+            sample.mkdir()
+            (sample / "gpu.tsv.gz").write_bytes((folder / "gpu.tsv.gz").read_bytes())
+            for step, value in [(36, -1), (36, int(rows[36]["render_to_submit_ns"]) + 1),
+                                (0, 1)]:
+                with self.subTest(step=step, wait=value), patch.dict(rows[step], prefetch_wait_ns=value):
+                    out = io.StringIO()
+                    writer = csv.DictWriter(out, fieldnames=rows[0].keys(), delimiter="\t")
+                    writer.writeheader()
+                    writer.writerows(rows)
+                    record["sha256"]["frames"] = capture_first.write_payload(
+                        sample / "frames.tsv.gz", out.getvalue().encode())
+                    with self.assertRaises(AssertionError):
+                        check_round(sample, record, "headless", reference)
+
+    def test_recorded_window_has_all_stages_even_without_a_wait(self):
+        root = EVIDENCE / "stages"
+        binary = load_series(root / "headless", "headless")[0][1]["exe_sha256"]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        for folder, record in load_series(root / "window", "window"):
+            self.assertEqual(record["exe_sha256"], binary)
+            report = check_round(folder, record, "window", reference)
+            self.assertTrue(report["passed"])
+            self.assertEqual(len(report["wait_totals_ns"]), 5)
+            self.assertEqual(sum(report["wait_totals_ns"].values()), 0)
+            self.assertIsNone(report["longest_wait"])
+
+    def test_recorded_headless_waits_account_for_the_blocked_time(self):
+        trials = load_series(EVIDENCE / "stages/headless", "headless")
+        reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
+        blocked = reading = waits = 0
+        for folder, record in trials:
+            report = check_round(folder, record, "headless", reference)
+            self.assertFalse(report["passed"])
+            self.assertGreater(report["p99_ms"], 4)
+            totals = report["wait_totals_ns"]
+            self.assertEqual(totals["prefetch_queue_ns"], 0)
+            self.assertGreater(min(totals[k] for k in totals if k != "prefetch_queue_ns"), 0)
+            blocked += sum(totals.values())
+            reading += totals["prefetch_read_ns"]
+            waits += report["remaining_waits"] + sum(t > 0 for t in report["launch_wait_ms"])
+            longest = report["longest_wait"]
+            self.assertGreater(longest["prefetch_read_ns"], longest["wait_ns"] * 0.95)
+        self.assertEqual(waits, 627)
+        self.assertEqual(round(reading / blocked * 100, 2), 94.31)
+
+    def test_extra_staging_did_not_clear_the_mechanical_disk_budget(self):
+        groups = []
+        reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
+        for side in ("base", "head"):
+            trials = load_series(EVIDENCE / "diagnostics/launch-depth" / side, "headless")
+            groups.append([record for _, record in trials])
+            for folder, record in trials:
+                report = check_round(folder, record, "headless", reference)
+                self.assertNotIn("wait_totals_ns", report)
+                self.assertFalse(report["passed"])
+                self.assertGreater(report["p99_ms"], 4)
+                self.assertGreaterEqual(report["remaining_waits"], 123)
+        check_pairs(*groups, "headless")
+        starting_exe = load_series(EVIDENCE / "startup/head", "window")[0][1]["exe_sha256"]
+        self.assertEqual(groups[0][0]["exe_sha256"], starting_exe)
+
     def test_first_zone_hit_is_not_a_passing_unpaced_traversal(self):
         # 锁住这份失败样本的判定口径。首区命中不能盖掉后面 126 次等盘。
         folder = EVIDENCE / "session-startup-1227-unpaced"
@@ -207,6 +343,9 @@ class EvidenceTests(unittest.TestCase):
         reference, _, _ = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)
         report = check_round(folder, record, "headless", reference)
         self.assertEqual(report["first_wait_ms"], 0)
+        self.assertEqual(report["launch_wait_ms"][:2], [0, 0])
+        self.assertTrue(all(wait > 4 for wait in report["launch_wait_ms"][2:]))
+        self.assertEqual(report["remaining_waits"], 124)
         self.assertEqual(report["p99_ms"], 198.3602)
         self.assertEqual(report["above_4ms"], 129)
         self.assertFalse(report["passed"])

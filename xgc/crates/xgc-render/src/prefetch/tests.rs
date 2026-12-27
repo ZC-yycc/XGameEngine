@@ -1,6 +1,15 @@
 use super::*;
 use crate::gpu::GpuContext;
 
+fn empty_stages() -> Stages {
+    let now = Instant::now();
+    Stages {
+        read: now..now,
+        decode: None,
+        upload: None,
+    }
+}
+
 /// 先等队列里第二个模型，会先收到第一个模型的结果。它要继续占用在飞名额，
 /// 否则同帧第一个模型也可见时会误走同步加载，造成重复的解码和 GPU 上传。
 #[test]
@@ -18,6 +27,7 @@ fn waiting_for_second_model_keeps_first_result_inflight() {
         let gpu = build_gpu_mesh(context.device(), context.queue(), &mesh, &textures);
         prefetch.inflight.insert(model.to_owned());
         tx.send(PrefetchOutcome {
+            stages: empty_stages(),
             model: model.to_owned(),
             result: Ok(PrefetchedModel { mesh, gpu }),
         })
@@ -126,6 +136,7 @@ fn startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop() {
                 waiting.send(()).unwrap();
                 assert!(ready.recv().is_err());
                 PrefetchOutcome {
+                    stages: empty_stages(),
                     model: job.model,
                     result: Err(MeshError::Io("创窗取消".into())),
                 }
