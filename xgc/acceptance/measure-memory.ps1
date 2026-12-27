@@ -104,6 +104,12 @@ try {
     } until ($process.WaitForExit(10))
     $output = $stdout.GetAwaiter().GetResult()
     $errors = $stderr.GetAwaiter().GetResult()
+    if ($Streaming -and $process.ExitCode -ne 0) {
+        # PowerShell 的异常格式化会折行并添加前缀。Python 按 Rust 原始行首识别失败分区。
+        [Console]::Error.WriteLine($output)
+        [Console]::Error.WriteLine($errors)
+        exit $process.ExitCode
+    }
     if ($process.ExitCode -ne 0) { throw "$output $errors" }
     if ($output -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored;') {
         throw "未实际执行预期的单项基准 $test"

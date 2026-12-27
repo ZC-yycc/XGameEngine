@@ -221,11 +221,14 @@ class MemoryTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 1)
 
             with patch.object(memory, "manifest", scan), \
+                    patch("capture_first.manifest", scan), \
                     patch.object(memory, "prepare", return_value=(work, {})), \
                     patch.object(memory, "digest", return_value=self.record["exe_sha256"]), \
                     patch.object(memory.subprocess, "run", fail), \
-                    self.assertRaisesRegex(ValueError, "zone-044.glb"):
+                    self.assertRaises(subprocess.CalledProcessError) as error:
                 memory.capture(Path(__file__), base / "out", self.timed)
+            self.assertEqual(error.exception.returncode, 1)
+            self.assertIn("zone-044.glb", error.exception.__notes__[0])
             self.assertEqual(events, ["源", "实窗", "副本"])
             self.assertEqual(json.loads((work / "inputs.json").read_bytes()), damaged)
             self.assertEqual((work / "measure.log").read_bytes(), b"CRC error")
@@ -235,6 +238,48 @@ class MemoryTests(unittest.TestCase):
         path, _ = self.measured[1]
         with self.assertRaises(AssertionError):
             read_payload(path / "memory.json.gz", self.record["memory_sha256"])
+
+    def test_recovered_decode_during_polling_preserves_first_bytes_and_exit(self):
+        # 即使进程退出后文件已恢复，实窗轮询也须保留两种复读并让原始错误传到上层。
+        original = [[*r[:3], key] for r, key in zip(self.row["inputs"], self.row["source_ids"])]
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp) / "work"
+            assets = work / memory.ASSETS
+            assets.mkdir(parents=True)
+            name = "zone-059.glb"
+            (assets / name).write_bytes(b"ordinary")
+            calls = []
+
+            def run(cmd, **kwargs):
+                calls.append(cmd[0])
+                if cmd[0] == "pwsh":
+                    kwargs["stderr"].write(b"S5 decode_failed model=zone-059.glb worker=xgc-upload\n")
+                    return subprocess.CompletedProcess(cmd, 101)
+                self.assertIn("/J", cmd)
+                (cmd[2] / name).write_bytes(b"direct")
+                (assets / name).write_bytes(b"changed")
+                return subprocess.CompletedProcess(cmd, 1)
+
+            with patch.object(memory, "manifest", return_value=original), \
+                    patch.object(memory, "prepare", return_value=(work, {})), \
+                    patch.object(memory, "digest", return_value=self.record["exe_sha256"]), \
+                    patch.object(memory.subprocess, "run", run), \
+                    self.assertRaises(subprocess.CalledProcessError) as error:
+                memory.capture(Path(__file__), Path(temp) / "out", self.timed)
+            self.assertEqual(error.exception.returncode, 101)
+            self.assertEqual(calls, ["pwsh", "robocopy.exe"])
+            inventory, = json.loads((work / "inputs.json").read_bytes())
+            self.assertEqual(inventory[2], hashlib.sha256(b"ordinary").hexdigest())
+            for directory, value in (("post-failure", b"ordinary"), ("direct", b"direct")):
+                self.assertEqual(gzip.decompress((work / directory / (name + ".gz")).read_bytes()), value)
+
+    def test_rejects_recovered_error_and_false_gpu_span_even_if_pass_sum_matches(self):
+        log = self.row["benchmark_log"]
+        for altered in (log + ["S5 decode_failed model=zone-059.glb worker=xgc-upload"],
+                        [re.sub(r"p99_ms=[0-9.]+", "p99_ms=999.000", line)
+                         if line.startswith("S5 gpu_span ") else line for line in log]):
+            with patch.dict(self.row, benchmark_log=altered), self.assertRaises(AssertionError):
+                check_memory(self.row, self.record, self.metrics)
 
     def test_budget_is_inclusive_without_averaging(self):
         self.row["peak_working_set_bytes"] = BUDGET - self.row["peak_sampled_bytes"]

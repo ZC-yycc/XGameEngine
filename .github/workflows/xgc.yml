@@ -168,6 +168,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/test_memory.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/s5/test_streaming.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/s5/memory.py acceptance/s5/first-traversal/journal/head acceptance/s5/first-traversal/journal/memory --control acceptance/s5/first-traversal/journal/control
 
       - name: Layered translation sampling

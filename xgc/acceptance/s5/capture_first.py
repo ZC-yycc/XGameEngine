@@ -65,19 +65,25 @@ def capture(exe, window, session):
     return work, log.read_text(encoding="utf8")
 
 
-def preserve_failed_read(work, log):
+def preserve_failed_read(work, log, *, inventory=False):
     """先留住普通复读的结果。无缓冲复制可能改变随后读取的内容。"""
     # 预取的模型可能不在报错帧内，甚至该次遍历没有任何可见帧报错。
     # 只认本轮解码器点名的分区，不把日志中的任意路径交给复制程序。
     matches = re.findall(r"^S5 decode_failed model=(zone-([0-9]{3})\.glb) worker=", log, re.M)
     names = dict.fromkeys(name for name, zone in matches if int(zone) < 128)
+    source = work / ASSETS
+    observed = {}
+    if names:
+        cached = work / "post-failure"
+        cached.mkdir()
+        for name in names:
+            observed[name] = inspect_file(source / name, cached / f"{name}.gz")
+    if inventory:
+        # 显存组还需整份清单。直接复用已留样的原文摘要，不能再读一次覆盖第一次的结果。
+        files = manifest(source, observed) if observed else manifest(source)
+        (work / "inputs.json").write_text(json.dumps(files, indent=2), encoding="utf8")
     if not names:
         return
-    source = work / ASSETS
-    cached = work / "post-failure"
-    cached.mkdir()
-    for name in names:
-        write_payload(cached / f"{name}.gz", (source / name).read_bytes())
     direct = work / "direct"
     direct.mkdir()
     with (work / "direct-copy.log").open("xb") as output:
@@ -89,17 +95,19 @@ def preserve_failed_read(work, log):
             write_payload(direct / f"{name}.gz", (direct / name).read_bytes())
 
 
-def manifest(directory):
-    rows = []
-    for path in sorted(directory.iterdir()):
-        info = path.stat()
-        sha = digest(path)
-        after = path.stat()
-        if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != (
-                after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
-            raise ValueError(f"校验期间夹具发生变化 {path}")
-        rows.append([path.name, info.st_size, sha, f"{info.st_dev:x}:{info.st_ino:x}"])
-    return rows
+def inspect_file(path, snapshot=None):
+    info = path.stat()
+    sha = digest(path) if snapshot is None else write_payload(snapshot, path.read_bytes())
+    after = path.stat()
+    if (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != (
+            after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns):
+        raise ValueError(f"校验期间夹具发生变化 {path}")
+    return [path.name, info.st_size, sha, f"{info.st_dev:x}:{info.st_ino:x}"]
+
+
+def manifest(directory, observed=None):
+    return [observed[p.name] if observed and p.name in observed else inspect_file(p)
+            for p in sorted(directory.iterdir())]
 
 
 def fingerprint(rows, identities):
@@ -115,11 +123,14 @@ def fingerprint(rows, identities):
 
 def archive(captures):
     identities = set()
-    source = fingerprint(manifest(ROOT / ASSETS), identities)
+    originals = manifest(ROOT / ASSETS)
+    source = fingerprint(originals, identities)
     for work, log, output, exe_sha in captures:
-        assert fingerprint(manifest(work / ASSETS), identities) == source
+        files = manifest(work / ASSETS)
+        assert fingerprint(files, identities) == source
         run, = work.glob("2gib-*")
-        archive_round(run, log, output / work.name, exe_sha, source)
+        trace = dict(inputs=files, source_ids=[r[3] for r in originals])
+        archive_round(run, log, output / work.name, exe_sha, source, trace=trace)
 
 
 def write_payload(path, raw):
@@ -127,8 +138,11 @@ def write_payload(path, raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def archive_round(run, log, dest, exe_sha, source, *, memory=None):
+def archive_round(run, log, dest, exe_sha, source, *, trace, polled=False):
     assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in log
+    assert "S5 decode_failed" not in log
+    reported = Path(re.search(r"S5 run_dir=(.+)", log)[1])
+    assert reported.samefile(run) and reported.name == run.name
     assert Path(re.search(r"frames_tsv=(.+)", log)[1]).samefile(run / "frames.tsv")
     dest.mkdir()
     final = re.search(r"^(S5 first_use_zones=.+?) frames_tsv=", log, re.M)[1]
@@ -146,12 +160,12 @@ def archive_round(run, log, dest, exe_sha, source, *, memory=None):
     for name in tables:
         raw = (run / f"{name}.tsv").read_bytes()
         receipt["sha256"][name] = write_payload(dest / f"{name}.tsv.gz", raw)
-    if memory is not None:
-        # 使用原始绝对路径匹配帧表后再去掉机器名和目录，保留运行标识。
-        relative = f"{dest.name}\\{run.name}"
-        memory["benchmark_log"] = log.replace(str(run), relative).splitlines()
-        raw = (json.dumps(memory, ensure_ascii=False, indent=2) + "\n").encode()
-        receipt["memory_sha256"] = write_payload(dest / "memory.json.gz", raw)
+    # Rust 可能输出含 Windows 长路径前缀的目录。先对照文件身份，再按日志里的原写法脱敏。
+    relative = f"{dest.name}\\{run.name}"
+    trace["benchmark_log"] = log.replace(str(reported), relative).splitlines()
+    kind = "memory" if polled else "trace"
+    raw = (json.dumps(trace, ensure_ascii=False, indent=2) + "\n").encode()
+    receipt[f"{kind}_sha256"] = write_payload(dest / f"{kind}.json.gz", raw)
     (dest / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
                                        encoding="utf8", newline="\n")
     print(dest.name, source, flush=True)

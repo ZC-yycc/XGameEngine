@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import math
 from pathlib import Path
 import re
 import runpy
@@ -14,7 +15,8 @@ import statistics
 from verify import analyze, verify
 
 HERE = Path(__file__).resolve().parent
-GPU = runpy.run_path(str(HERE / "verify-gpu.py"))["verify_tables"]
+TIMING = runpy.run_path(str(HERE / "verify-gpu.py"))
+GPU = TIMING["verify_tables"]
 # 必须与原始夹具相同。五轮取自同一份错误的目录也会得到彼此一致的摘要。
 FIXTURE = "bc77fb4e92ca836b2365a6c2d7e88b573b39c38df170a74c7fa11ac6679762fa"
 WINDOW = "XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo"
@@ -42,6 +44,43 @@ def read_payload(path, expected):
     raw = gzip.decompress(path.read_bytes())
     assert hashlib.sha256(raw).hexdigest() == expected, path
     return raw
+
+
+def check_log(log, record, metrics):
+    """将计时与轮询两种原始进程日志绑定到同一轮帧表。"""
+    relative = f'{record["session"]}\\{record["run"]}'
+    assert not any("S5 decode_failed" in line or "test result: FAILED" in line for line in log)
+    for prefix, line in (
+        ("test streaming ... S5 run_dir=", f"test streaming ... S5 run_dir={relative}"),
+        ("XGC S5 ", record["surface"]),
+        ("S5 profile=", record["profile"]),
+        ("S5 startup_ns=", record.get("startup")),
+        ("S5 first_use_zones=", record["final"] + f" frames_tsv={relative}\\frames.tsv"),
+    ):
+        assert [s for s in log if s.startswith(prefix)] == ([] if line is None else [line]), prefix
+    assert sum(line.startswith("test result: ok. 1 passed; 0 failed; 0 ignored;") for line in log) == 1
+    clock, = [s for s in log if s.startswith("S5 gpu_timestamp_period_ns=")]
+    period, count = re.fullmatch(r"S5 gpu_timestamp_period_ns=(\S+) passes_per_frame=(\d+)", clock).groups()
+    assert 0 < float(period) < math.inf and int(count) == metrics["passes_per_frame"]
+    for key, expected in metrics["latency"].items():
+        line, = [s for s in log if s.startswith(f"S5 {key} samples=")]
+        assert line.startswith(f"S5 {key} samples={expected['samples']} "), key
+        for field in ("p50_ms", "p95_ms", "p99_ms", "max_ms"):
+            reported = float(re.search(rf"\b{field}=(\d+\.\d{{3}})\b", line)[1])
+            assert abs(expected[field] - reported) <= 0.00051, f"{key} {field}"
+
+
+def host_latencies(rows):
+    # Rust 按首次进入、回访等四个阶段分别打印。整段达标不代表分区归因正确。
+    phases = {}
+    for row in rows:
+        phases.setdefault(row["phase"], []).append(row)
+    for phase, group in [*phases.items(), ("all", rows)]:
+        fields = ("render_to_submit", "step_to_readback")
+        if phase != "all":
+            fields += ("step_to_submit", "submit_to_readback")
+        for field in fields:
+            yield f"{phase} {field}", TIMING["distribution"](int(r[field + "_ns"]) for r in group)
 
 
 def check_startup(line, rows, present, final, setup_ms):
@@ -108,6 +147,7 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
 
     present = table("present") if mode == "window" else None
     metrics.update(GPU(table("gpu"), present, rows))
+    metrics["latency"].update(host_latencies(rows))
     if "startup" in receipt:
         metrics.update(check_startup(receipt["startup"], rows, present, final, metrics["setup_ms"]))
     if "writer_total_ms" in metrics:

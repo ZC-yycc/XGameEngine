@@ -72,7 +72,8 @@ class CaptureTests(unittest.TestCase):
 
     def test_checkpoints_cannot_outlive_the_next_start(self):
         # 本帧的回读、时间戳回收、投递都要在下一帧前完成。后台写盘可跨帧。
-        frames = [dict(draws=i % 2, step_to_submit_ns=4, step_to_readback_ns=18,
+        frames = [dict(draws=i % 2, zone="0" if i % 2 else "", phase="revisit" if i % 2 else "outside",
+                       step_to_submit_ns=4, step_to_readback_ns=18,
                        render_to_submit_ns=3, prefetch_wait_ns=2*(i % 2)) for i in range(3600)]
         for step, row in enumerate(self.present):
             row.update(readback_end_ns=step*20+18, checkpoint_end_ns=step*20+19,
@@ -355,6 +356,22 @@ class EvidenceTests(unittest.TestCase):
             self.assertEqual(len(report["wait_totals_ns"]), 5)
             self.assertEqual(sum(report["wait_totals_ns"].values()), 0)
             self.assertIsNone(report["longest_wait"])
+
+    def test_later_gap_includes_previous_readback_and_current_wait_only_once(self):
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        for group, zone, step, waited in (("startup/head", 4, 64, True), ("stages/window", 12, 3396, False)):
+            folder, record = load_series(EVIDENCE / group, "window")[0]
+            report = check_round(folder, record, "window", reference)
+            self.assertTrue(report["passed"])
+            gap = report["later_gap"]
+            self.assertEqual((gap["zone"], gap["step"]), (zone, step))
+            self.assertEqual(gap["ns"], sum(gap["parts_ns"].values()))
+            self.assertGreaterEqual(min(gap["parts_ns"].values()), 0)
+            if waited:
+                self.assertGreater(gap["parts_ns"]["prefetch"], 1_600_000_000)
+            else:
+                self.assertEqual(gap["parts_ns"]["prefetch"], 0)
+                self.assertGreater(gap["parts_ns"]["previous_readback"], 0)
 
     def test_recorded_headless_waits_account_for_the_blocked_time(self):
         trials = load_series(EVIDENCE / "stages/headless", "headless")

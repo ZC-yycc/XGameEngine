@@ -8,20 +8,21 @@ import runpy
 import subprocess
 import uuid
 
-from capture_first import ASSETS, HERE, ROOT, archive_round, digest, fingerprint, manifest, prepare
-from first import FIXTURE, check_distinct, check_round, load_series, read_payload
+from capture_first import (ASSETS, HERE, ROOT, archive_round, digest, fingerprint, manifest,
+                           prepare, preserve_failed_read)
+from first import FIXTURE, check_distinct, check_log, check_round, load_series, read_payload
 from verify import verify
 
 WDDM = runpy.run_path(str(HERE.parent / "wddm.py"))
 BUDGET = 2_000_000_000
 
 
-def capture(exe, output, timed):
+def capture(exe, output, timed, *, batch=None):
     exe = exe.resolve(strict=True)
     exe_sha = digest(exe)
     assert exe_sha == timed[0][1]["exe_sha256"], "计时与内存采样须使用同一份程序"
     output.mkdir()
-    prefix = f"session-memory-{uuid.uuid4().hex}"
+    prefix = f"session-memory-{batch or uuid.uuid4().hex}"
     identities = set()
     source = manifest(ROOT / ASSETS)
     assert fingerprint(source, identities) == FIXTURE
@@ -33,13 +34,24 @@ def capture(exe, output, timed):
         with (work / "memory.json").open("xb") as out, (work / "measure.log").open("xb") as err:
             result = subprocess.run(["pwsh", "-NoProfile", "-File", HERE.parent / "measure-memory.ps1",
                                      "-Executable", exe, "-Streaming"], env=env, stdout=out, stderr=err)
-        # 进程退出后再读副本，即使解码失败也保留首次复读的文件摘要。
+        try:
+            result.check_returncode()
+        except subprocess.CalledProcessError as failure:
+            try:
+                log = (work / "measure.log").read_text(encoding="utf8", errors="replace")
+                preserve_failed_read(work, log, inventory=True)
+                files = json.loads((work / "inputs.json").read_bytes())
+                changed = [a[0] for a, b in zip(files, source) if a[:3] != b[:3]]
+                if changed:
+                    failure.add_note(f"{work} 副本与源文件不符 {changed}")
+            except (OSError, ValueError, AssertionError) as error:
+                failure.add_note(f"未完成读取取证 {error}")
+            raise
         files = manifest(work / ASSETS)
         (work / "inputs.json").write_text(json.dumps(files, indent=2), encoding="utf8")
         different = [a[0] for a, b in zip(files, source) if a[:3] != b[:3]]
         if different:
             raise ValueError(f"{work} 副本与源文件不符 {different}")
-        result.check_returncode()
         assert fingerprint(files, identities) == FIXTURE
         assert digest(exe) == exe_sha
         row = json.loads((work / "memory.json").read_bytes())
@@ -51,23 +63,14 @@ def capture(exe, output, timed):
         # 最后一轮归档意味着目录可供 CI 独立复算，不能把源校验拖到目录完整之后。
         if i == 5:
             assert manifest(ROOT / ASSETS) == source, "采样期间源夹具发生变化"
-        archive_round(run, log, output / session, exe_sha, FIXTURE, memory=row)
+        archive_round(run, log, output / session, exe_sha, FIXTURE, trace=row, polled=True)
         print(row["peak_working_set_bytes"], row["peak_sampled_bytes"], row["polls"], flush=True)
 
 
 def check_memory(row, record, metrics):
-    log = row["benchmark_log"]
     run = record["run"]
-    relative = f'{record["session"]}\\{run}'
     assert run.split("-")[1] == str(row["pid"])
-    for line in (f"test streaming ... S5 run_dir={relative}", record["surface"], record["profile"],
-                 record["final"] + f" frames_tsv={relative}\\frames.tsv"):
-        assert log.count(line) == 1, line
-    assert sum(line.startswith("test result: ok. 1 passed; 0 failed; 0 ignored;") for line in log) == 1
-    gpu, = [line for line in log if line.startswith("S5 gpu_pass_sum samples=3600 ")]
-    for field in ("p50_ms", "p95_ms", "p99_ms", "max_ms"):
-        reported = float(re.search(rf"\b{field}=(\d+\.\d{{3}})\b", gpu)[1])
-        assert abs(metrics["gpu_pass_sum_" + field] - reported) <= 0.00051, field
+    check_log(row["benchmark_log"], record, metrics)
     inner = int(re.search(r"\bpeak_process_ram_bytes=Some\((\d+)\)", record["final"])[1])
     total = WDDM["combined_peak"](row, inner, BUDGET, run)
     wall = float(re.search(r"\btraversal_wall_ms=([\d.]+)", record["final"])[1])

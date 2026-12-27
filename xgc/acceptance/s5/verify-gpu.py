@@ -11,6 +11,12 @@ def percentile(values, rank):
     return values[(len(values) * rank + 99) // 100 - 1]
 
 
+def distribution(values):
+    ordered = sorted(values)
+    return dict(samples=len(ordered), max_ms=ordered[-1] / 1e6,
+                **{f"p{p}_ms": ordered[(len(ordered) * p + 99) // 100 - 1] / 1e6 for p in (50, 95, 99)})
+
+
 def read_rows(path):
     with path.open(encoding="utf8", newline="") as stream:
         return list(csv.DictReader(stream, delimiter="\t"))
@@ -23,6 +29,31 @@ def verify(run, window):
 
 
 TAIL = {"readback_end_ns", "checkpoint_end_ns", "gpu_finish_ns", "gpu_begin_ns", "writer_ns"}
+
+
+def later_gap(present, frames, first_draw):
+    """从首次可见之后取最长相邻呈现间隔，单列预取，避免它与提交重复计时。"""
+    def interval(step):
+        return int(present[step]["end_ns"]) - int(present[step - 1]["end_ns"])
+
+    step = max(range(first_draw + 1, len(frames)), key=interval)
+    before, now, frame = present[step - 1], present[step], frames[step]
+    # 全部使用主线程时钟。上一帧异步日志写入、GPU 时间戳与这段时间重叠。
+    submit = int(frame["step_to_submit_ns"])
+    wait = int(frame["prefetch_wait_ns"])
+    step_start = int(now["readback_end_ns"]) - int(frame["step_to_readback_ns"])
+    display = {k: int(now[k + "_ns"]) for k in ("acquire", "compose_submit", "present")}
+    parts = dict(
+        previous_readback=int(before["readback_end_ns"]) - int(before["end_ns"]),
+        previous_checkpoint=int(before["checkpoint_end_ns"]) - int(before["readback_end_ns"]),
+        between_frames=int(now["start_ns"]) - int(before["checkpoint_end_ns"]),
+        before_step=step_start - int(now["start_ns"]),
+        prefetch=wait, other_submit=submit - wait, **display,
+        remainder=int(now["end_ns"]) - step_start - submit - sum(display.values()),
+    )
+    assert min(parts.values()) >= 0 and sum(parts.values()) == interval(step)
+    return dict(step=step, zone=int(frame["zone"]) if frame["zone"] else None,
+                phase=frame["phase"], ns=interval(step), parts_ns=parts)
 
 
 def check_tail(present, frames, worst):
@@ -64,6 +95,7 @@ def check_tail(present, frames, worst):
         last_checkpoint_ms=previous / 1e6,
         gap_prefetch_wait_ms=waits[worst] / 1e6,
         gap_previous_checkpoint_ms=tails[worst - 1] / 1e6,
+        later_gap=later_gap(present, frames, first_draw),
     )
 
 
@@ -137,13 +169,11 @@ def verify_tables(gpu, present, frames=None):
                         p95_ms=percentile(ns, 95) / 1e6, p99_ms=percentile(ns, 99) / 1e6)
             for label, ns in by_pass.items()
         },
-        "gpu_pass_sum_max_ms": max(sums) / 1e6,
-        "gpu_pass_sum_p50_ms": percentile(sums, 50) / 1e6,
-        "gpu_pass_sum_p95_ms": percentile(sums, 95) / 1e6,
-        "gpu_pass_sum_p99_ms": percentile(sums, 99) / 1e6,
-        "gpu_span_p99_ms": percentile(spans, 99) / 1e6,
         "gpu_pass_budget_ms": 11.0,
     }
+    result["latency"] = {"gpu_pass_sum": distribution(sums), "gpu_span": distribution(spans)}
+    for name, fields in result["latency"].items():
+        result.update({f"{name}_{key}": value for key, value in fields.items() if key != "samples"})
     assert result["gpu_pass_sum_p99_ms"] <= result["gpu_pass_budget_ms"]
     result.update(wait_breakdown(frames))
     if window:
@@ -181,6 +211,9 @@ def verify_tables(gpu, present, frames=None):
         if TAIL.intersection(present[0]) or (frames and "prefetch_wait_ns" in frames[0]):
             assert frames is not None
             result.update(check_tail(present, frames, worst))
+        result["latency"]["present_gap"] = distribution(gaps)
+        result["latency"]["start_to_present"] = distribution(
+            int(row["end_ns"]) - int(row["start_ns"]) for row in present)
         result.update(
             present_frames=len(present),
             batch_before_start_max_step=boundary,
@@ -193,15 +226,8 @@ def verify_tables(gpu, present, frames=None):
                 [int(row["present_ns"]) for row in present], 99
             )
             / 1e6,
-            present_gap_p99_ms=percentile(gaps, 99) / 1e6,
-            start_to_present_p99_ms=percentile(
-                [
-                    int(row["end_ns"]) - int(row["start_ns"])
-                    for row in present
-                ],
-                99,
-            )
-            / 1e6,
+            present_gap_p99_ms=result["latency"]["present_gap"]["p99_ms"],
+            start_to_present_p99_ms=result["latency"]["start_to_present"]["p99_ms"],
         )
     return result
 

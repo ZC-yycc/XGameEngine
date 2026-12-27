@@ -1,5 +1,41 @@
 # S5 流式遍历复验
 
+## 2026-12-28 中档联合采集
+
+**联合入口已接通，15 个进程的同批实测仍待完成。** [计时组](first-traversal/stages/)和[内存组](first-traversal/journal/memory/)使用的测试程序不同。验收机发生[两次意外重启](../s1/README.md#中断与超限记录)后，本轮只做离线复核和轻量进程测试。机械盘不限速离屏的五轮仍全部超预算。
+
+[联合采集器](streaming.py)固定一份 Release 程序、显卡、驱动和 2 GiB 源夹具。五轮实窗与不限速离屏交替先后顺序，随后五个独立实窗进程测工作集与 WDDM 专用显存。每次使用 `robocopy /J` 新副本。联合复核按同一批号、运行目录的进程号与时间、启动至遍历结束的实测时长排除混批、乱序和重叠。源目录和 15 份副本共 2,080 个文件身份须同卷且互不重复。校验内容仍以固定夹具指纹为准，不能用一组内容相同的错误副本替代。
+
+每个计时进程都保存去掉本机目录前缀的原始日志和文件清单。复核按步重算各阶段的 CPU 分布、GPU 通道总和与跨提交跨度、实窗呈现间隔，核对日志中的样本数、p50、p95、p99 和最大值。每轮独立判定[预算](../../../Docs/引擎框架设计.md#132-预算)。CPU 取固定步入口至场景提交，GPU 取通道耗时之和，跨提交跨度另报。轮询进程只判内存预算，任何解码失败均中止整批。[显存采样器](../measure-memory.ps1)直接转发出错进程的错误原文与退出码，点名的分区按[同一顺序取证](#2026-12-28-分区解码失败取证)，副本清单复用首次普通读取的摘要。
+
+### 首次可见之后的最长呈现间隔
+
+两次 `present` 返回之间包括上一帧的读回和检查点、帧间空档以及本帧的固定步、提交与交换链操作。新报告的 `later_gap` 从第一个可见帧之后取最大间隔。预取等待从提交中单列，各段相加必须等于完整间隔。后台写入和 GPU 时间戳与主线程区间有重叠，不再相加。
+
+| 记录 | 步与分区 | 呈现间隔 ms | 预取等待 ms | 观测范围 |
+|---|---|---:|---:|---|
+| [启动组首轮](first-traversal/startup/head/) | 64，首次进入 4 | 1,644.1325 | 1,627.9661 | 当时没有预取分段，无法确定哪一步拖慢了预取。 |
+| [分段组首轮](first-traversal/stages/window/) | 3396，回访 12 | 54.4035 | 0 | 上一帧呈现返回至读回结束占 52.1747 ms。该组其他四轮的最长间隔也主要发生在此处。 |
+| [单次显存诊断](first-traversal/diagnostics/session-memory-c5c8d8187cf44f7587eb51facaffed90-1/) | 36，首次进入 2 | 410.9529 | 393.8793 | 读取占 384.1446 ms，解码占 8.0327 ms，上传占 1.6052 ms，交接余量 0.0968 ms。该次没有程序摘要和独立副本清单，仅供故障定位。 |
+
+[十份计时日志](first-traversal/stages/logs.zip)与已入库的 25 张原始表逐一核对。分段组和启动组的最长间隔发生在不同环节，不能从分段组的读取耗时倒推启动组的秒级长帧。提交 p99 达标仍可能有个别长帧。
+
+### 联合复验步骤
+
+在 `xgc/` 下运行。前两行无需 GPU。采集要求 Windows、Python 3.11 以上、PowerShell 7、支持时间戳的硬件 GPU、60 Hz 桌面和 WDDM 计数器。先按[准备步骤](../../CUTOVER.md#s5-流式遍历基线)生成默认夹具，另留至少 31 GiB 存放副本及原始表。使用全新输出目录，独占 GPU。进程失败保留会话，不补跑替换样本。
+
+```powershell
+python -B -X utf8 acceptance/s5/test_streaming.py
+python -B -X utf8 acceptance/s5/test_memory.py
+$build = cargo test --locked --offline --release -p xgc-host --test streaming --no-run --message-format=json
+if ($LASTEXITCODE) { throw '构建失败' }
+$exe = $build | ForEach-Object { $_ | ConvertFrom-Json } |
+    Where-Object { $_.target.name -eq 'streaming' -and $_.executable } |
+    Select-Object -ExpandProperty executable
+python -B -X utf8 acceptance/s5/streaming.py ../tmp/s5-mid --capture $exe
+python -B -X utf8 acceptance/s5/streaming.py ../tmp/s5-mid
+```
+
 ## 2026-12-28 分区解码失败取证
 
 **一次预取解码失败就使本轮 S5 失败。** 预取线程和同步导入共用 [GLB 解码入口](../../crates/xgc-render/src/glb.rs)。只有 [S5 测试](../../crates/xgc-host/tests/streaming/decode.rs)注册回调，按模型名保存第一次解码失败时仍在内存中的原文和错误。正常游戏仍按原来的冷却规则在可见时加载。测试等渲染器回收预取线程后才判定，不能靠同步重读恢复把一轮计为成功。外部 glTF 组装的临时容器不作为原文件保存。
@@ -442,14 +478,9 @@ python -B -X utf8 acceptance/s5/test_first.py
 python -B -X utf8 acceptance/s5/first.py acceptance/s5/first-traversal/window --mode window
 ```
 
-重新采集需 Windows、Python 3.11 以上、支持 GPU 时间戳的设备和至少 11 GiB 可用空间。先按[夹具准备步骤](../../CUTOVER.md#s5-流式遍历基线)生成默认目录的资产。以下命令从 Cargo 构建消息取得可执行文件。用 `--mode headless` 和另一个新输出目录可测不限速离屏。每轮保留临时副本和日志，失败也不覆盖已有证据。
+单独重测一组时按[联合复验步骤](#联合复验步骤)准备默认夹具和 `$exe`，五份副本需至少 11 GiB 可用空间。用 `--mode headless` 和另一个新输出目录可测不限速离屏。每轮保留临时副本和日志，失败也不覆盖已有证据。
 
 ```powershell
-$build = cargo test --locked --release -p xgc-host --test streaming --no-run --message-format=json
-if ($LASTEXITCODE) { throw '构建失败' }
-$exe = $build | ForEach-Object { $_ | ConvertFrom-Json } |
-    Where-Object { $_.target.name -eq 'streaming' -and $_.executable } |
-    Select-Object -ExpandProperty executable
 python -B -X utf8 acceptance/s5/capture_first.py $exe ../tmp/s5-first-window --mode window
 ```
 
