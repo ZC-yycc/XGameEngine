@@ -327,6 +327,8 @@ RUST_TEST_THREADS=1 XGC_S6_GPU_TIMESTAMPS=1 cargo test --locked --offline --rele
 
 ### 原生窗口合成与交换链
 
+> 下文是旧工况。当前 19,780,357 B 场景、操作帧和新版呈现配置见 [12 月 28 日复测](acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)。
+
 在 `fdeb6c4` 的隔离 MSVC Release 构建中，沿生产 `EditorApp` 和 eframe 根窗口采样。对锁版 `egui-wgpu` 0.30.0 的 `egui_render` 交换链 pass 加入起止时间戳，渲染和读取查询分批完成。实际 HWND 客户区为 1280×720、100% 缩放，交换链为单采样 `Bgra8Unorm`，wgpu 23.0.1 从 `AutoVsync` 选择 `FifoRelaxed`。逐帧确认合成使用了 800×450 视口纹理及 17 份 egui 网格。视口仍用 4× MSAA、2,000 个绘制项和四级阴影，50,000 个实体及 49,949 条父边的世界哈希为 `ac57d14b6fbfaecc`，项目清单和 75,489,520 B 场景逐字节一致。
 
 同一插桩二进制按 AB / BA / AB / BA / AB 运行。A 组关闭 GPU 查询，B 组开启。每进程预热 12 帧，再测 30 帧，两组各有 150 帧。均使用 RTX 2060 / Vulkan / 610.88。
@@ -1409,7 +1411,7 @@ S3 整体仍开放。完整 CPU 帧、2 ms 姿态隔离诊断、GPU pass 时间�
 
 本轮按生产 `EditorState`、egui 控件和真实 `Renderer` 复跑 50,000 个实体、49,949 条父子关系、2,000 个绘制项。Release、单线程、RTX 2060 Vulkan、800×450、4× MSAA，启用 GPU 设备时间戳。项目暖缓存打开 p50 / p95 / p99 为 **280.779 / 283.531 / 283.531 ms**。空闲 UI、层级选择、Inspector、Undo、Redo 的 CPU p99 分别为 **0.325 / 0.425 / 0.325 / 0.329 / 0.336 ms**，均低于 8 ms。GPU 七个 pass 合计 p99 **0.205 ms**，首个 pass 到最后结束 p99 **0.395 ms**，低于 4 ms。项目哈希为 `ac57d14b6fbfaecc`，视口覆盖像素 52,493，峰值工作集 `404,393,984` B，均满足 S6 §13.2。
 
-S6 的 UI、离屏 GPU、内存和加载预算本轮通过。日志明确记录 `egui_gpu_compositor=unmeasured` 与 `native_surface=unmeasured`，根窗口交换链的实际显示时刻仍由独立窗口门槛负责，不在本收据中冒充通过。完整命令、原始日志哈希和机读结果见 [S6 收据](acceptance/s6/README.md)。
+S6 的 [UI、离屏 GPU、内存和加载预算](acceptance/s6/README.md#2026-12-28-中档自动验收)已通过。[原生窗口合成、Win32 编辑操作与呈现](acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)另测，五对稳态和五轮编辑通过。
 
 M2 的[远岸接力四路回放](acceptance/m2-course/README.md)与 [S1 两档](acceptance/s1/README.md)均已通过本机验收，包含 60 Hz 实窗、专用显存采样和[磁盘首帧](acceptance/s1/README.md#2026-12-27-首帧管线与静态列表并行准备)。
 
@@ -1422,8 +1424,8 @@ P0/P1、182 个 Lua 绑定、两层挂载的脚本生成与分支销毁，以及
 | 门槛 | 现行缺口 |
 |---|---|
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
-| M3 | [变体结构覆盖、嵌套实例和独立场景写回](acceptance/m3-apply/README.md)已通过。原生窗口合成、实机编辑操作与 present 仍待验收。S6 的 UI、离屏 GPU、内存和加载预算已达。 |
-| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S1 两档静态城](acceptance/s1/README.md#2026-12-28-两档自动验收)、[S2、S4 物理场与脚本城](acceptance/README.md#物理场与脚本城中档复测)、[S3 骨骼人群](acceptance/s3/README.md#2026-12-28-中档自动验收)和 [S6 五万实体编辑器](acceptance/s6/README.md#2026-12-28-中档自动验收)均已接入本机中档采集和 CI 离线复核。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。[独立副本实窗工作集与专用显存](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)两组各五轮通过。[多级 LOD 进入边界的预取](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已通过五对复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)后，实窗五轮首区等待均为零。[预取等待已逐帧分段，机械盘离屏五轮均未通过](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。[发布包模型重读与三档发布包首帧已复测](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)。S1 完整批次通过，[初测 200k 原生首帧超限与验收机重启](acceptance/s1/README.md#中断与超限记录)原因仍待查。[预取失败后重读恢复也会使本轮失败，分区 35 和 124 的新样本已复核](acceptance/s5/README.md#2026-12-28-分区解码失败取证)。[S5 联合实测](acceptance/s5/README.md#2026-12-28-联合实测与分区-67)的五轮实窗提交达标，机械盘离屏五轮超限，显存第 5 轮因分区 67 的 CRC 错误失败。[首区后台编译与超距分区排除](acceptance/s5/README.md#2026-12-28-首区编译与阴影拟合)已接入，实窗第二对因分区 85 解码失败中断。读取异常根因及稳定性、机械盘离屏提交、首次进入后续分区的实窗长卡顿、同批复验、全套中档自动验收与发布档仍开放。窗口编辑操作与根窗口呈现单列在 M3。 |
+| M3 | [预制体写回](acceptance/m3-apply/README.md)、[三档实窗操作](acceptance/m3-mouse/README.md)和 [S6 原生窗口](acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)已复核到 GPU 合成与 CPU `present` 返回。桌面合成器实际显示时刻尚未测得。 |
+| M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S1 两档静态城](acceptance/s1/README.md#2026-12-28-两档自动验收)、[S2、S4 物理场与脚本城](acceptance/README.md#物理场与脚本城中档复测)、[S3 骨骼人群](acceptance/s3/README.md#2026-12-28-中档自动验收)和 [S6 五万实体编辑器](acceptance/s6/README.md#2026-12-28-中档自动验收)均已接入本机中档采集和 CI 离线复核。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。[独立副本实窗工作集与专用显存](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)两组各五轮通过。[多级 LOD 进入边界的预取](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已通过五对复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)后，实窗五轮首区等待均为零。[预取等待已逐帧分段，机械盘离屏五轮均未通过](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。[发布包模型重读与三档发布包首帧已复测](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)。S1 完整批次通过，[初测 200k 原生首帧超限与验收机重启](acceptance/s1/README.md#中断与超限记录)原因仍待查。[预取失败后重读恢复也会使本轮失败，分区 35 和 124 的新样本已复核](acceptance/s5/README.md#2026-12-28-分区解码失败取证)。[S5 联合实测](acceptance/s5/README.md#2026-12-28-联合实测与分区-67)的五轮实窗提交达标，机械盘离屏五轮超限，显存第 5 轮因分区 67 的 CRC 错误失败。[首区后台编译与超距分区排除](acceptance/s5/README.md#2026-12-28-首区编译与阴影拟合)已接入，实窗第二对因分区 85 解码失败中断。读取异常根因及稳定性、机械盘离屏提交、首次进入后续分区的实窗长卡顿、同批复验、全套中档自动验收与发布档仍开放。根窗口实测范围见 M3。 |
 | M6 | 跨机隔离回滚仍待第二台物理验收机，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论

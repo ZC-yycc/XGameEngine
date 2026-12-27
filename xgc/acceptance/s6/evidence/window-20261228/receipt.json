@@ -1,0 +1,34 @@
+{
+  "fixture": {
+    "project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34a913c105d0",
+    "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"
+  },
+  "source_base": "b2e8cb6c701d94ac15c63185244a0a4dfdea8e38",
+  "compiler": "rustc 1.98.1 (48a229cea 2026-09-01) x86_64-pc-windows-msvc",
+  "binary_sha256": {
+    "base": "eaf111800f8b7d2ec5317183292974303e3fa0eacd41b6b920964880454fd690",
+    "head": "20599c6210a534f93dcad9184a6fe769182303911c3fa3854a04c670e58e7a96",
+    "act": "7df27b141dcb5c2d9e8289d3cb5509af560577df94e4ba687833ddf0ea2af363"
+  },
+  "app_sha256": {
+    "base": "9aa2fb2890aca7cd47dd79faed09d4a3e852304d0b024f92468ec9236f89cef8",
+    "head": "7c60dea61593b459133ed43a6e8e257c61d32fa12b4bffa1ca31d830e6424b47"
+  },
+  "sha256": {
+    "base-1.log": "c032788b761d4b9bf5913e729c0748538ce66eda86db9cca806b287e4305c3df",
+    "base-2.log": "7c4d0fd19bdfc8ec4c86414f372818e35f32815118ee0f2a4b1d5caf12ded9bd",
+    "base-3.log": "b781feb5cd05002f43e0791928d9e8ef91f1c1c517e52047285dce29490efb53",
+    "base-4.log": "7e69f01137fd1bddeac95561c09d4f01a8554395434384201c6bb0975beb9b44",
+    "base-5.log": "3b260076b2ed3f5a8718b93567e0fbf589468ec40ad7ba31b00aa9ba1138ec29",
+    "head-1.log": "d5377b386e2355592f24a7fd4c5a31e3de682cc227d9c384abc39b72e743c07b",
+    "head-2.log": "d2e1443d35e4f833f7ebf99f1586748dc435f64b64a6af77bfa92899b748e1aa",
+    "head-3.log": "1970f32a5772a224fbf407011866134dac5ef1a66778adda072e44c113fb2da9",
+    "head-4.log": "3e8fd5fa99f3b33c2ac6138d7289c95b0b53ccb9361849a34861ef95545afeb5",
+    "head-5.log": "7eb86c659729a2d6cc32c17ebee79bbaa4fde2050d41b24be7ec44dde7655ad8",
+    "act-1.log": "8220e3371d1efffa156dc57371d9f8b9e37e14744eb413c05725d4cc02d5fe13",
+    "act-2.log": "886682d6d853322967f9dc447f2c850e034a14394d977a4b8472dedd3df57fa9",
+    "act-3.log": "2c06926fb3f6bbeb86d20793a7bd13b1446cb6b340baa400327426de16c03f9a",
+    "act-4.log": "c113f12d1a1c4edcb3e08fee5c02faa23a5b9f8d75034b608391a3ec73f5ff3f",
+    "act-5.log": "174d5c27bd5a5abb82c43c1dea17a53be54756e76c101a21fe2d0f2dbc8735c2"
+  }
+}

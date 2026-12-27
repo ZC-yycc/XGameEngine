@@ -756,6 +756,29 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+fn native_options() -> eframe::NativeOptions {
+    eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
+        // 取交换链图像也会阻塞事件循环。编辑器优先响应下一次输入，平台按能力回退。
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            present_mode: wgpu::PresentMode::AutoNoVsync,
+            desired_maximum_frame_latency: Some(1),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn native_editor_requests_one_frame_without_vsync() {
+    let options = native_options();
+    assert_eq!(
+        options.wgpu_options.present_mode,
+        wgpu::PresentMode::AutoNoVsync
+    );
+    assert_eq!(options.wgpu_options.desired_maximum_frame_latency, Some(1));
+}
+
 pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Result {
     let state = match path {
         Some(path) => match EditorState::open(&path) {
@@ -767,13 +790,9 @@ pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Resul
         },
         None => EditorState::demo(),
     };
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
-        ..Default::default()
-    };
     eframe::run_native(
         "XGC Editor",
-        options,
+        native_options(),
         Box::new(move |_cc| Ok(Box::new(EditorApp::new(state, trust)))),
     )
 }

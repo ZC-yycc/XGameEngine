@@ -340,9 +340,9 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S1](acceptance/s1/README.md#2026-12-28-两档自动验收)、[S2、S4](acceptance/README.md#物理场与脚本城中档复测)、[S3](acceptance/s3/README.md#2026-12-28-中档自动验收) 和 [S6](acceptance/s6/README.md#2026-12-28-中档自动验收)已接入本机中档采集和托管机离线复核。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区解码失败取证](acceptance/s5/README.md#2026-12-28-分区解码失败取证)覆盖同步恢复和多分区异常。读取差异根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)实窗五轮首区等待为零。[机械盘离屏等待已分段](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)，[发布包摘要和首帧](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)已复测。[S5 同批 15 个进程首次实测](acceptance/s5/README.md#2026-12-28-联合实测与分区-67)在显存第 5 轮遇到分区 67 校验错误。继续处理读取异常、机械盘首遍和实窗后续分区长卡顿，完成同批复验与发布档。[S1 初测偶发首帧超限与重启](acceptance/s1/README.md#中断与超限记录)仍需查明原因。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
-3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
+3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口实际显示时刻。
 
-已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、[正式调度](docs/reference.md)、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、S2、[S3](acceptance/s3/README.md)、S4、S5 预热后遍历、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
+已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、[正式调度](docs/reference.md)、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、S2、[S3](acceptance/s3/README.md)、S4、S5 预热后遍历、[S6 原生窗口合成与编辑操作](acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)（计到 present 返回）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
 
    角色回归分三个文件：`crates/xgc-sim/tests/character_kcc.rs`（水平 KCC + 台阶 + 陡坡挤入 + 顶着墙起跳 / 贴墙下落：撞墙 / 斜墙滑 / 球体阻挡 / 刚体优先 / `Replace` 换代后仍移动 / 默认调度陡坡不挤入 / 小半径胶囊上台阶 / 低台阶抬升 / 带刚体不被角色系统写 / 确定性）、
    `crates/xgc-sim/tests/character_ground.rs`（竖直 / 地面 / 坡：自由落体 / 跳跃弧线 / 站地不沉 / 站坡不滑 / 走上 30° 坡 / 走下 30° 坡贴地吸附 / 走出坡沿落地 / 落到箱顶 / 60° 坡上会滑下去 / 50° 迟滞带内站得住 / 地面法线与下滑标志回填 / 瞬态位移跳过重力并写三轴速度 / 确定性）、

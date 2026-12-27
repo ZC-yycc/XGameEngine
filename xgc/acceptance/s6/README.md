@@ -40,4 +40,68 @@ i7-10700、RTX 2060、Vulkan 610.88、Windows、Rust 1.98.1 MSVC Release。UI 12
 
 ### 边界与历史
 
-项目打开使用刚写盘后的文件缓存。UI 操作与视口提交分开计量，未测原生窗口合成与实际显示时间，M3 仍按[独立门槛](../../CUTOVER.md#仍开放的割接条件)验收。[12 月 21 日汇总](s6-final-20261221.json)和[12 月 22 日项目打开日志](s6-project-open-release-20261222-rerun.log)记录的是此前的 75,489,520 B 场景，只作历史参考。
+项目打开使用刚写盘后的文件缓存。UI 操作与视口提交分开计量，原生窗口的合成、交互与呈现见[实窗复测](#2026-12-28-原生根窗口与编辑操作)。[12 月 21 日汇总](s6-final-20261221.json)和[12 月 22 日项目打开日志](s6-project-open-release-20261222-rerun.log)记录的是此前的 75,489,520 B 场景，只作历史参考。
+
+## 2026-12-28 原生根窗口与编辑操作
+
+XGC 编辑器按[上屏与延迟约定](../../../Docs/引擎框架设计.md)请求 `AutoNoVsync`，最大在途帧数请求为 1。播放器不变。旧配置直接采用 eframe 的 `AutoVsync` 和未指定的在途帧数。[入口回归](../../crates/xgc-editor/src/app.rs)先读到 `AutoVsync` 失败，改动后通过。改前首个 30 帧进程的取图 p99 为 48.4763 ms，`present` 调用为 0.1682 ms。该进程只作定位，不计入配对。
+
+### 同机五对
+
+使用上文同一 v7 项目、同一机器与 Rust 1.98.1 MSVC Release。A、B 的 706 个工作区源文件和清单只有 `app.rs` 不同，均已抽出同一个 `native_options()` 入口。顺序为 AB / BA / AB / BA / AB。每进程预热 12 帧，稳定采集 30 帧。五轮各算 p99 后取中位数，单位为毫秒，括号内是五轮的范围。每项直接用逐帧值计算。
+
+| 项目 | A 默认配置 | B 编辑器配置 |
+|---|---:|---:|
+| UI 更新含视口提交，加同帧网格生成 | 8.0837（3.9524–10.8247） | 2.0675（1.9097–2.2049） |
+| Painter 合计 | 49.3849 | 0.6333 |
+| 获取交换链图像 | 48.4843（46.3509–49.0298） | 0.0194（0.0173–0.0342） |
+| 队列提交 | 0.4460 | 0.0661 |
+| `present` 调用 | 0.2570（0.2065–0.4649） | 0.5117（0.3898–0.6322） |
+| 相邻返回间隔，每进程 29 个 | 51.1518 | 2.7242 |
+| GPU 根窗口合成 | 0.042592 | 0.038912 |
+| GPU 视口跨度加合成 | 1.713728 | 1.411840 |
+| GPU 从视口到合成结束，含两次提交间隔 | 50.117600 | 1.796096 |
+
+单独看 `present` 调用耗时有所增加。取图等待下降后，相邻返回间隔和含提交间隔的 GPU 总跨度均缩短。B 的 UI 五轮均在 8 ms 内，两种 GPU 计时五轮均在 4 ms 内。原生窗口仅测了此设备与驱动。由同一表面的能力列表按锁版 wgpu-core 的选择次序推得 A 为 `FifoRelaxed`、B 为 `Immediate`，其他设备可能回退。关闭垂直同步可能出现撕裂。查询覆盖同一设备队列上的七个生产视口 pass 和根窗口 `egui_render`。最后一帧返回后才读回时间戳。CPU 返回和 GPU 合成均不能证明桌面合成器的实际显示时刻。
+
+### 控件操作
+
+[实窗操作程序](native/actions.rs)在同一原生窗口单独测量，关闭时间戳查询。每进程先验证 30 帧稳态和回执，再做十轮操作，交替选择实体 1 和 2。按生产图元文字中心定位，等指针稳定 60 ms，仅向本进程根窗口投递 Win32 消息。系统补发桌面坐标时只重新悬停。按下和松开各一次，均须命中预定位置。输入走 End 与 X 的键盘消息，文本由窗口系统生成。测试程序不移动系统光标。正式操作组在隔离入口将松开后紧跟的一串纯移动事件原样放到下一帧开头，记录顺延数量。按下与松开的坐标都从 winit 送到 egui 的事件核验。前置的选中实体 2、改名、撤销、重做、撤销由状态 API 准备，均不算入操作样本。
+
+计时帧取点击或收到字符的那次生产更新和网格生成。下一帧先收齐相同 HWND 的呈现回执，再核对名字、选中实体、撤销栈、重做栈和世界哈希。输入与重做的值必须相同，撤销与最终恢复必须回到 `ac57d14b6fbfaecc`。悬停等待和核对用时均在操作帧之外。每次启动前后核验程序和项目摘要。
+
+五轮共 300 个操作帧，均取得对应的 `present` 返回回执。下表为每进程十次同类操作的 UI p99，单位为毫秒。
+
+| 操作 | 五轮中位数 | 范围 |
+|---|---:|---:|
+| 选择 | 1.7034 | 1.5079–1.9336 |
+| 名称框聚焦 | 2.0381 | 1.7655–2.1255 |
+| 名称输入 | 1.8114 | 1.7405–1.9178 |
+| 撤销 | 1.6141 | 1.5111–2.1295 |
+| 重做 | 1.6271 | 1.5319–2.1017 |
+| 恢复原名 | 1.8902 | 1.7399–2.0586 |
+
+试跑曾在输入超时、失焦或未改名、选中项未切换、恢复点到上一个按钮、窗口不在前台和悬停位置偏离时停止。另一次完成 60 步后把关窗释放设备的回调计为失败。修正后直接投递的[对照进程](evidence/window-20261228/control.log)完成了 60 步。随后[首轮失败](evidence/window-20261228/after-release.log)在第 29 步按下和松开均为 (367, 11)，同一帧末指针已在 (770, 327)，该组终止。加入松开后移动分帧的正式组使用五个新进程，收齐操作后先等设备完成，此时发生任何设备回调都拒绝。窗口销毁后再检查回调原因，驱动异常和回调被替换均拒绝。五个进程的关窗回调均为 `Dropped`，`after_release_moves` 均为 0。正式组没有事件被顺延。[离线复核](../window.py)拒绝任何发生顺延的样本。上述输入由 Win32 消息驱动，真实鼠标拖动和三档控件截图另见 [Gizmo 验收](../m3-mouse/README.md)。
+
+### 复跑
+
+[原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。托管机从帧号、设备时钟和操作前后状态重算。以下命令在 `xgc/` 下运行。
+
+```powershell
+python -B -X utf8 acceptance/test_window.py
+python -B -X utf8 acceptance/window.py
+```
+
+在 64 位 Windows 上使用 100% 缩放、Vulkan 和同款测试显卡。先用项目打开测试生成独立项目。构建需要已缓存的锁版依赖，指定未占用的实验名。请在测试窗口自动关闭前保持桌面空闲。
+
+```powershell
+$env:XGC_S6_OUTPUT_ROOT = Join-Path $PWD "../tmp/s6-window-city"
+cargo test --release --locked --offline -p xgc-editor --lib -- app::editor_city_tests::editor_city_50k_project_open --exact --ignored --test-threads=1
+$city = (Get-ChildItem $env:XGC_S6_OUTPUT_ROOT -Directory -Filter "project-*" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+python -B -X utf8 acceptance/s6/native/prepare.py --city $city --prepare sample --build
+$sample = "../tmp/xgc-s6-native/sample"
+python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/timing.log" "$sample/window.exe" timestamps
+python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/actions.log" "$sample/window.exe" actions
+```
+
+[生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

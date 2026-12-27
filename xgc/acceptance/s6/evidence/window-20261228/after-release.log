@@ -1,0 +1,35 @@
+s6 window_mode=actions requested_present_mode=AutoNoVsync max_latency=Some(1)
+s6 action=0 round=0 kind=select selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=96 y=176 update_ns=1592200 tessellation_ns=105800 painter_ns=355900 acquire_ns=14500 submit_ns=38200 present_ns=254800
+s6 action=1 round=0 kind=focus selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=1059 y=230 update_ns=1426500 tessellation_ns=204800 painter_ns=260000 acquire_ns=16300 submit_ns=60200 present_ns=127400
+s6 action=2 round=0 kind=edit selected=1 name=building-000-001x hash=9ea948915bafe634 undo=true redo=false hwnd=0x1f04fa x=0 y=0 update_ns=1685100 tessellation_ns=116900 painter_ns=236200 acquire_ns=14000 submit_ns=59000 present_ns=116900
+s6 action=3 round=0 kind=undo selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1578600 tessellation_ns=73600 painter_ns=593600 acquire_ns=14100 submit_ns=52400 present_ns=478300
+s6 action=4 round=0 kind=redo selected=1 name=building-000-001x hash=9ea948915bafe634 undo=true redo=false hwnd=0x1f04fa x=367 y=11 update_ns=1469900 tessellation_ns=104900 painter_ns=218200 acquire_ns=14000 submit_ns=40300 present_ns=106400
+s6 action=5 round=0 kind=restore selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1460200 tessellation_ns=92200 painter_ns=252400 acquire_ns=17000 submit_ns=40400 present_ns=143800
+s6 action=6 round=1 kind=select selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=96 y=197 update_ns=1397000 tessellation_ns=75000 painter_ns=200500 acquire_ns=13100 submit_ns=37300 present_ns=107400
+s6 action=7 round=1 kind=focus selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=1059 y=230 update_ns=1642400 tessellation_ns=148900 painter_ns=270900 acquire_ns=17200 submit_ns=64700 present_ns=133600
+s6 action=8 round=1 kind=edit selected=2 name=building-000-002x hash=baa12ac7fbf7365a undo=true redo=false hwnd=0x1f04fa x=0 y=0 update_ns=1529700 tessellation_ns=82500 painter_ns=209200 acquire_ns=12900 submit_ns=44300 present_ns=108300
+s6 action=9 round=1 kind=undo selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1615700 tessellation_ns=144000 painter_ns=264800 acquire_ns=15800 submit_ns=62900 present_ns=130500
+s6 action=10 round=1 kind=redo selected=2 name=building-000-002x hash=baa12ac7fbf7365a undo=true redo=false hwnd=0x1f04fa x=367 y=11 update_ns=1426400 tessellation_ns=83700 painter_ns=197000 acquire_ns=14000 submit_ns=37600 present_ns=101600
+s6 action=11 round=1 kind=restore selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1680100 tessellation_ns=125400 painter_ns=215900 acquire_ns=15400 submit_ns=36800 present_ns=116800
+s6 action=12 round=2 kind=select selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=96 y=176 update_ns=1361800 tessellation_ns=80000 painter_ns=196200 acquire_ns=13500 submit_ns=37000 present_ns=103800
+s6 action=13 round=2 kind=focus selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=1059 y=230 update_ns=1905900 tessellation_ns=101300 painter_ns=252100 acquire_ns=17000 submit_ns=42400 present_ns=141200
+s6 action=14 round=2 kind=edit selected=1 name=building-000-001x hash=9ea948915bafe634 undo=true redo=false hwnd=0x1f04fa x=0 y=0 update_ns=1364700 tessellation_ns=72800 painter_ns=206000 acquire_ns=13100 submit_ns=42000 present_ns=108000
+s6 action=15 round=2 kind=undo selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1399800 tessellation_ns=73700 painter_ns=230600 acquire_ns=13500 submit_ns=51900 present_ns=121000
+s6 action=16 round=2 kind=redo selected=1 name=building-000-001x hash=9ea948915bafe634 undo=true redo=false hwnd=0x1f04fa x=367 y=11 update_ns=1475500 tessellation_ns=74800 painter_ns=196600 acquire_ns=13900 submit_ns=36700 present_ns=103000
+s6 action=17 round=2 kind=restore selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1420500 tessellation_ns=109300 painter_ns=233000 acquire_ns=13500 submit_ns=42100 present_ns=133000
+s6 action=18 round=3 kind=select selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=96 y=197 update_ns=1435200 tessellation_ns=76900 painter_ns=205900 acquire_ns=13800 submit_ns=40500 present_ns=108000
+s6 action=19 round=3 kind=focus selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=1059 y=230 update_ns=1609400 tessellation_ns=88600 painter_ns=248600 acquire_ns=15700 submit_ns=56600 present_ns=123200
+s6 action=20 round=3 kind=edit selected=2 name=building-000-002x hash=baa12ac7fbf7365a undo=true redo=false hwnd=0x1f04fa x=0 y=0 update_ns=1340400 tessellation_ns=71800 painter_ns=223900 acquire_ns=12600 submit_ns=62700 present_ns=106900
+s6 action=21 round=3 kind=undo selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1707100 tessellation_ns=95500 painter_ns=265300 acquire_ns=16600 submit_ns=58500 present_ns=140200
+s6 action=22 round=3 kind=redo selected=2 name=building-000-002x hash=baa12ac7fbf7365a undo=true redo=false hwnd=0x1f04fa x=367 y=11 update_ns=1413700 tessellation_ns=84800 painter_ns=214500 acquire_ns=15800 submit_ns=39100 present_ns=113000
+s6 action=23 round=3 kind=restore selected=2 name=building-000-002 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1490000 tessellation_ns=117900 painter_ns=206400 acquire_ns=13900 submit_ns=41000 present_ns=106700
+s6 action=24 round=4 kind=select selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=96 y=176 update_ns=1496800 tessellation_ns=88600 painter_ns=250700 acquire_ns=15600 submit_ns=54600 present_ns=131900
+s6 action=25 round=4 kind=focus selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=1059 y=230 update_ns=1503100 tessellation_ns=122100 painter_ns=235400 acquire_ns=15600 submit_ns=50600 present_ns=119400
+s6 action=26 round=4 kind=edit selected=1 name=building-000-001x hash=9ea948915bafe634 undo=true redo=false hwnd=0x1f04fa x=0 y=0 update_ns=1332500 tessellation_ns=76300 painter_ns=228700 acquire_ns=12800 submit_ns=64600 present_ns=107800
+s6 action=27 round=4 kind=undo selected=1 name=building-000-001 hash=ac57d14b6fbfaecc undo=false redo=true hwnd=0x1f04fa x=322 y=11 update_ns=1698000 tessellation_ns=80600 painter_ns=225900 acquire_ns=14100 submit_ns=53600 present_ns=113000
+
+thread 'main' (10064) panicked at crates\xgc-editor\src\app\native_s6\actions.rs:114:17:
+assertion `left == right` failed: 点击位置漂移
+  left: Some([367.0 11.0])
+ right: Some([770.0 327.0])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
