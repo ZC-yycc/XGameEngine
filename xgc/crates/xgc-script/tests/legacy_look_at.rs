@@ -3,7 +3,9 @@
 //! 之前的实现把俯仰塞进欧拉角的 Z 分量，结果变成绕自身视轴的滚转：相机只转
 //! yaw、俯仰为 0，画面整体歪斜（showcase 第 150 帧截图因此整帧偏移）。
 
-mod support;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 use xgc_world::{Script, Transform, World};
 
@@ -13,7 +15,7 @@ use xgc_world::{Script, Transform, World};
 /// 相机只转 yaw、俯仰为 0，画面整体歪斜（showcase 截图因此整帧偏移）。
 #[test]
 fn legacy_look_at_aims_forward_without_roll() {
-    let dir = ScriptDir::with_source("function update(ctx) look_at(ctx, 0.0, 1.0, 1.8) end");
+    let dir = aim_script("function update(ctx) look_at(ctx, 0.0, 1.0, 1.8) end");
     let mut world = World::new();
     let camera = world.spawn((
         Transform {
@@ -50,7 +52,7 @@ fn legacy_look_at_aims_forward_without_roll() {
 
 #[test]
 fn look_at_reads_the_position_written_earlier_in_the_hook() {
-    let dir = ScriptDir::with_source(
+    let dir = aim_script(
         r#"
 local frame = 0
 function update(ctx)
@@ -98,20 +100,10 @@ end
     }
 }
 
-struct ScriptDir(std::path::PathBuf);
-
-impl ScriptDir {
-    fn with_source(source: &str) -> Self {
-        let dir = support::script_dir("lua_look_at");
-        std::fs::write(dir.join("aim.lua"), source).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for ScriptDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn aim_script(source: &str) -> Scratch {
+    let dir = Scratch::new();
+    std::fs::write(dir.0.join("aim.lua"), source).unwrap();
+    dir
 }
 
 fn rotate(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {

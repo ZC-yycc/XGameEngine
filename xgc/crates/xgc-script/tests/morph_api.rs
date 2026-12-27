@@ -4,23 +4,12 @@
 //! “缺组件读 0、首次写自动补组件、clamp 0..1、非有限拒绝、忽略 256 之后的
 //! 下标，以及同帧 add + set_morph 不重复建组件”。
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 use xgc_script::ScriptRuntime;
 use xgc_world::{Morph, Name, Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_morph_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn id_of(world: &World, name: &str) -> xgc_base::EntityId {
     let mut found = None;
@@ -41,9 +30,9 @@ fn weights(world: &World, id: xgc_base::EntityId) -> Option<Vec<f32>> {
 
 #[test]
 fn morph_api_roundtrips_weights_and_same_frame_commands() {
-    let dir = temp_dir("roundtrip");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("morph.lua"),
+        dir.0.join("morph.lua"),
         r#"local frame = 0
 function update(ctx)
     frame = frame + 1
@@ -124,7 +113,7 @@ end
         }
     }
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     for _ in 0..2 {
         runtime.run_frame(&mut world, 1.0 / 60.0);
         assert!(runtime.take_error().is_none(), "脚本报错");
@@ -136,6 +125,4 @@ end
     assert_eq!(weights(&world, empty), Some(vec![0.25, 0.0, 0.0, 0.375]));
     let added = id_of(&world, "added");
     assert_eq!(weights(&world, added), Some(vec![0.625]));
-
-    std::fs::remove_dir_all(&dir).unwrap();
 }

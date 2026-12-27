@@ -5,20 +5,11 @@
 //! 2. 同帧 `ui_set_size` + `ui_set_pos` 互相看见对方的本帧写入（顺序无关）；
 //! 3. 颜色 sRGB→线性、字号 / 圆角钳制、对齐字符串映射、getter 同帧可见。
 
-use xgc_world::{Name, Script, Transform, UiElement, World};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
-fn temp_dir(label: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_ui_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use xgc_world::{Name, Script, Transform, UiElement, World};
 
 fn write_script(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
     let path = dir.join("ui.lua");
@@ -61,12 +52,12 @@ fn assert_close(actual: f32, expected: f32, label: &str) {
 
 #[test]
 fn ui_set_size_keeps_the_top_left_corner() {
-    let dir = temp_dir("size");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local id = entity_id(ctx, "bar") ui_set_size(ctx, id, 48.17, 14.0)"#,
     );
-    let (world, key, error) = run(&dir);
+    let (world, key, error) = run(&dir.0);
     assert!(error.is_none(), "脚本报错：{error:?}");
     let ui = world.get::<UiElement>(key).unwrap();
     assert_eq!(ui.offset_min, [2.0, 2.0], "左上角必须不动");
@@ -86,9 +77,9 @@ fn same_frame_size_and_position_compose_in_either_order() {
             r#"local id = entity_id(ctx, "bar") ui_set_pos(ctx, id, 5.0, 7.0) ui_set_size(ctx, id, 10.0, 6.0)"#,
         ),
     ] {
-        let dir = temp_dir(label);
-        write_script(&dir, body);
-        let (world, key, error) = run(&dir);
+        let dir = Scratch::new();
+        write_script(&dir.0, body);
+        let (world, key, error) = run(&dir.0);
         assert!(error.is_none(), "{label} 脚本报错：{error:?}");
         let ui = world.get::<UiElement>(key).unwrap();
         assert_close(ui.offset_min[0], 5.0, &format!("{label} min.x"));
@@ -100,9 +91,9 @@ fn same_frame_size_and_position_compose_in_either_order() {
 
 #[test]
 fn text_style_and_state_setters_match_old_semantics() {
-    let dir = temp_dir("style");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local id = entity_id(ctx, "bar")
             ui_set_text_size(ctx, id, 0.2)
             ui_set_radius(ctx, id, -5.0)
@@ -112,7 +103,7 @@ fn text_style_and_state_setters_match_old_semantics() {
             ui_set_text_align(ctx, id, "Centre")
             ui_set_text_align(ctx, id, "bogus")"#,
     );
-    let (world, key, error) = run(&dir);
+    let (world, key, error) = run(&dir.0);
     assert!(error.is_none(), "脚本报错：{error:?}");
     let ui = world.get::<UiElement>(key).unwrap();
     assert_close(ui.text_size, 1.0, "字号下限钳到 1");
@@ -125,9 +116,9 @@ fn text_style_and_state_setters_match_old_semantics() {
 
 #[test]
 fn getters_see_same_frame_writes_and_absent_elements_are_no_ops() {
-    let dir = temp_dir("getters");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local id = entity_id(ctx, "bar")
             if not ui_has(ctx, id) then error("ui_has") end
             ui_set_text(ctx, id, "Ping")
@@ -141,7 +132,7 @@ fn getters_see_same_frame_writes_and_absent_elements_are_no_ops() {
             ui_set_size(ctx, missing, 10.0, 10.0)
             ui_set_text(ctx, missing, "ignored")"#,
     );
-    let (world, key, error) = run(&dir);
+    let (world, key, error) = run(&dir.0);
     assert!(error.is_none(), "脚本报错：{error:?}");
     let ui = world.get::<UiElement>(key).unwrap();
     assert_eq!(ui.text, "Ping");

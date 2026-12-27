@@ -3,24 +3,15 @@
 //! 旧端 `ctx.rs` 直接改运行时 `Scene`，XGC 全部落到帧末命令队列；
 //! 这里既断言同一帧内的视图语义，也断言结算后的世界组件字段。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_base::{EntityId, EntityKey};
 use xgc_script::ScriptRuntime;
 use xgc_world::{BodyKind, MeshRenderer, Name, Parent, PhysicsBody, Script, Transform, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_entity_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, body: &str) {
     std::fs::write(
@@ -53,9 +44,9 @@ fn close(a: f32, b: f32) -> bool {
 
 #[test]
 fn self_transform_api_converts_world_and_local_like_the_old_context() {
-    let dir = temp_dir("self");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local p = pos(ctx)
 assert(math.abs(p.x - 10) < 1e-4 and math.abs(p.z + 2) < 1e-4, "world pos")
@@ -95,7 +86,7 @@ assert(math.abs(lp2.x + 0.5) < 1e-4 and math.abs(lp2.y - 1) < 1e-4 and math.abs(
         },
     ));
     let driver = entity_id(&world, "driver");
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none());
     let key = world.key(driver).unwrap();
@@ -116,14 +107,13 @@ assert(math.abs(lp2.x + 0.5) < 1e-4 and math.abs(lp2.y - 1) < 1e-4 and math.abs(
         transform.position
     );
     assert_eq!(transform.scale, [2.0, 2.0, 2.0]);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn entity_api_spawns_queries_and_updates_entities() {
-    let dir = temp_dir("spawn");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local a = spawn_entity(ctx, "empty", "builtin://cube")
 local b = spawn_entity_at(ctx, "moved", "Models/a.glb", 3, 0, 4)
@@ -163,7 +153,7 @@ assert(entity_count(ctx) == 5)
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -200,14 +190,13 @@ assert(entity_count(ctx) == 5)
         world.get::<MeshRenderer>(box_id).unwrap().model,
         "builtin://cube"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn destroy_removes_the_subtree_and_pending_spawns_in_the_same_frame() {
-    let dir = temp_dir("destroy");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local victim = entity_id(ctx, "victim")
 local child = entity_id(ctx, "child")
@@ -246,7 +235,7 @@ assert(entity_count(ctx) == 1)
         },
         Parent { entity: victim_id },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -254,14 +243,13 @@ assert(entity_count(ctx) == 1)
     assert!(by_name(&world, "child").is_none());
     assert!(by_name(&world, "ghost").is_none());
     assert_eq!(world.len(), 1);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn set_parent_preserves_world_transform_and_rejects_cycles() {
-    let dir = temp_dir("parent");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local c = entity_id(ctx, "child")
 local p = entity_id(ctx, "parent")
@@ -312,7 +300,7 @@ assert(math.abs(entity_rot(ctx, c).y) < 1e-3, "unparent world rot")
         },
     ));
     let parent_id0 = parent_id;
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -334,5 +322,4 @@ assert(math.abs(entity_rot(ctx, c).y) < 1e-3, "unparent world rot")
     assert_eq!(child_transform.scale, [2.0, 2.0, 2.0]);
     let rot = xgc_script::quat_to_euler(child_transform.rotation);
     assert!(close(rot[1], 0.0), "{rot:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -3,23 +3,14 @@
 //! 未接入宿主输入时，键鼠名必须能安全查询并返回 false，而不是把名字解析
 //! 失败抛给脚本；未知键名同样静默返回 false。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_script::ScriptRuntime;
 use xgc_world::{Animator, Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_input_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, body: &str) {
     std::fs::write(dir.join("test.lua"), body).unwrap();
@@ -27,9 +18,9 @@ fn write_script(dir: &Path, body: &str) {
 
 #[test]
 fn input_api_without_a_host_reports_released_keys_and_buttons() {
-    let dir = temp_dir("idle");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 function start(ctx)
     if key_down(ctx, "w") or key_pressed(ctx, "w") then
@@ -56,7 +47,7 @@ end
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -66,9 +57,9 @@ end
 
 #[test]
 fn raw_input_snapshot_supplies_keys_edges_and_pointer() {
-    let dir = temp_dir("snapshot");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 function update(ctx)
     local pos = mouse_pos(ctx)
@@ -95,7 +86,7 @@ end
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.set_raw_input(xgc_script::RawInput {
         keys: vec!["KeyW".into(), "ArrowUp".into()],
         key_presses: vec!["Space".into()],
@@ -120,9 +111,9 @@ end
 
 #[test]
 fn raw_input_snapshot_supplies_gamepad_and_touch_queries() {
-    let dir = temp_dir("pad_touch");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 function start(ctx)
     local speed = 0
@@ -158,7 +149,7 @@ end
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.set_raw_input(xgc_script::RawInput {
         pads: vec![
             xgc_script::PadInput {
@@ -205,9 +196,9 @@ end
 
 #[test]
 fn gamepad_axes_are_sanitized_and_finished_touches_still_queryable() {
-    let dir = temp_dir("pad_sanitize");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 function start(ctx)
     local speed = 0
@@ -233,7 +224,7 @@ end
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.set_raw_input(xgc_script::RawInput {
         pads: vec![xgc_script::PadInput {
             buttons: Vec::new(),

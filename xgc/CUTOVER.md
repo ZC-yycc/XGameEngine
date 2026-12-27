@@ -1691,3 +1691,11 @@ CLI 的 check、run 60 和 plan 均通过，XGame 和 LanternHarbor 体检均为
 `f98c96c` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51942907943)暴露了测试程序路径深度变化，修复见[决策记录](../Docs/决策记录.md)。Rust 1.101.0 按 hosted 条件和本机 1.98.1 含 GPU 串行复跑均为 1,407 项通过、21 项默认忽略。三关发布包和示例冒烟通过。`6bc55b2` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51945265349)已通过 Test、发布包和 CLI 验收。
 
 `f98c96c` 的 [XGC CPU 测试](https://github.com/ZC-yycc/XGameEngine/actions/runs/51942907973)只有退出码。本机在隔离目录复跑该提交出现 LNK1169，后续两次链接分别在 `s4_floor` 和 `collision_hook` 崩溃，结束本次链接的错误报告进程和快照后，XGCB 与插件专项 35 项通过。新增检查注释后，`6bc55b2` 的 [XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/51945265384)定位到 MCP 预览夹具创建目录失败。固定同一个时钟读数[复现目录重名](acceptance/s1/evidence/overlap-20261226/mcp-red.log)，对已经存在的目录改用新序号重试。并发用例在 [1.98.1](acceptance/s1/evidence/overlap-20261226/mcp-green.log) 与 [1.95.0](acceptance/s1/evidence/overlap-20261226/pin-mcp.log) 下各 8 项通过。远端测试保留并发执行。
+
+### 2026-12-27 脚本测试的并发隔离
+
+`2c452f0` 的[根工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/52011102337)通过，[XGC 工作流](https://github.com/ZC-yycc/XGameEngine/actions/runs/52011102423)在 `view_allocations.rs` 创建目录时失败，尚未执行 S5 帧表复核。固定两个线程的时钟读数，在 Rust 1.95.0 上复现了 Windows 错误 183。只用时间戳和进程号命名时，独占创建会重名失败，递归建目录还会让两个测试共用同一份 Lua 文件。
+
+脚本集成测试全部使用工作区的 [Scratch](tests/support/scratch.rs)。它独占创建，遇到已存在的目录才换序号，退出时只清理自己的目录。[并发回归](crates/xgc-script/tests/view_allocations.rs)让两个线程同时写各自的 `inspect.lua`，释放一份后核对另一份的内容。CI 并发度、分配窗口和预算均未修改。
+
+1.95.0 与 1.98.1 上分别用八线程运行脚本包，各 129 项通过、3 项默认忽略。另用 1.95.0 在独立临时根下运行 33 个集成测试目标，其中 `view_allocations` 共运行十次，42 次进程退出后均无目录残留。十次 4,096 背景实体、60 帧各 1,320 次分配，共 78,840 字节。1.98.1 首次单包链接报告 LNK4003，隔离该份无效构建缓存后重新构建通过。全工作区 250 个目标共 1,312 项通过、0 失败、53 项默认忽略。

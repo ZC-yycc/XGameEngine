@@ -4,23 +4,14 @@
 //! `clear_material` 只清覆盖，`set_material_asset` 只改资产引用；缺失实体全部静默。
 //! 测试同时钉住同帧读回、非有限值兜底 / 钳位，以及 `xgc.add` 后同一帧写资产。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_script::ScriptRuntime;
 use xgc_world::{Material, Name, Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_material_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, source: &str) {
     std::fs::write(dir.join("material.lua"), source).unwrap();
@@ -42,9 +33,9 @@ fn material(world: &World, id: xgc_base::EntityId) -> Option<&Material> {
 
 #[test]
 fn material_api_preserves_asset_and_override_controls() {
-    let dir = temp_dir("controls");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local frame = 0
 function update(ctx)
     frame = frame + 1
@@ -153,7 +144,7 @@ end
     spawn("added", None);
     spawn("empty_only", None);
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     for _ in 0..3 {
         runtime.run_frame(&mut world, 1.0 / 60.0);
         assert!(runtime.take_error().is_none(), "脚本报错");
@@ -194,15 +185,13 @@ end
         material(&world, id_of(&world, "empty_only")).is_none(),
         "空资产写空不应创建材质组件"
     );
-
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn material_api_clear_keeps_asset_and_explicit_empty_asset_removes_component() {
-    let dir = temp_dir("clear");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local frame = 0
 function update(ctx)
     frame = frame + 1
@@ -235,7 +224,7 @@ end
             paths: vec!["material.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none());
     let id = id_of(&world, "keep");
@@ -249,5 +238,4 @@ end
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none());
     assert!(material(&world, id).is_none());
-    std::fs::remove_dir_all(&dir).unwrap();
 }

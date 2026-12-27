@@ -5,23 +5,14 @@
 //! 倍率忽略，合法值夹在 `[0, 100]`。XGC 的固定步宿主把一帧固定步当作脚本帧，
 //! 这里钉住脚本可见时钟的同口径语义。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_script::ScriptRuntime;
 use xgc_world::{Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_time_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, source: &str) {
     std::fs::write(dir.join("time.lua"), source).unwrap();
@@ -37,9 +28,9 @@ fn runtime_with_script(dir: &Path) -> (World, ScriptRuntime) {
 
 #[test]
 fn time_scale_round_trip_and_next_frame_scaling() {
-    let dir = temp_dir("round_trip");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local frame = 0
 function update(ctx)
@@ -69,7 +60,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir);
+    let (mut world, mut runtime) = runtime_with_script(&dir.0);
     for _ in 0..4 {
         runtime.run_frame(&mut world, 0.5);
         assert!(runtime.take_error().is_none());
@@ -78,9 +69,9 @@ end
 
 #[test]
 fn zero_time_scale_pauses_clock_and_fixed_update_but_keeps_update_running() {
-    let dir = temp_dir("pause");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local updates = 0
 local fixed = 0
@@ -110,7 +101,7 @@ function fixed_update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir);
+    let (mut world, mut runtime) = runtime_with_script(&dir.0);
     for _ in 0..4 {
         runtime.run_frame(&mut world, 0.5);
         assert!(runtime.take_error().is_none());
@@ -119,9 +110,9 @@ end
 
 #[test]
 fn time_scale_ignores_non_finite_and_clamps() {
-    let dir = temp_dir("clamp");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local frame = 0
 function update(ctx)
@@ -141,7 +132,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir);
+    let (mut world, mut runtime) = runtime_with_script(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none());
 }

@@ -3,24 +3,15 @@
 //! 旧端直接改运行时 `Animator`，没挂组件静默 no-op；XGC 写入走 `SetField` 命令，
 //! 动画系统在宿主之后读取，因此这里同时断言命令结算后的世界字段与无组件实体不报错。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_script::ScriptRuntime;
 use xgc_world::{AnimLayer, AnimationLayers, Animator, Name, Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_animation_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, body: &str) {
     std::fs::write(
@@ -51,9 +42,9 @@ fn layer(name: &str, clip: &str) -> AnimLayer {
 
 #[test]
 fn animation_control_api_clamps_values_and_keeps_legacy_noops() {
-    let dir = temp_dir("controls");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local name = entity_name(ctx, self_id(ctx))
 if name == "animated" then
@@ -127,7 +118,7 @@ end
         },
     ));
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -156,5 +147,4 @@ end
     let plain = world.key(entity_id(&world, "plain")).unwrap();
     assert!(world.get::<Animator>(plain).is_none());
     assert!(world.get::<AnimationLayers>(plain).is_none());
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -3,7 +3,7 @@ use std::rc::Rc;
 use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 use xgc_world::{AudioMixer, PhysicsBody, Transform, World};
 
-use super::{mounts, step, Scripts};
+use super::{mounts, step, Scratch};
 
 const HUB: &str = "Scenes/Hub.ron";
 const FINAL: &str = "Scenes/Final.ron";
@@ -26,7 +26,7 @@ fn catalog() -> Rc<SceneCatalog> {
 
 #[test]
 fn scene_api_is_available_without_a_catalog() {
-    let scripts = Scripts::new("scene_without_catalog");
+    let scripts = Scratch::new();
     scripts.write(
         "scene.lua",
         r#"
@@ -55,7 +55,7 @@ fn scene_api_is_available_without_a_catalog() {
 
 #[test]
 fn scene_order_uses_legacy_path_identity_and_requests_keep_raw_paths() {
-    let scripts = Scripts::new("scene_order");
+    let scripts = Scratch::new();
     scripts.write(
         "scene.lua",
         r#"
@@ -100,7 +100,7 @@ fn scene_order_uses_legacy_path_identity_and_requests_keep_raw_paths() {
 
 #[test]
 fn scene_requests_roll_back_on_failed_mount_and_all_reload_preflights() {
-    let scripts = Scripts::new("scene_request_rollback");
+    let scripts = Scratch::new();
     scripts.write(
         "first.lua",
         "load_scene(nil, 'initial.ron'); function update(ctx) end",
@@ -139,7 +139,7 @@ fn scene_requests_roll_back_on_failed_mount_and_all_reload_preflights() {
 
 #[test]
 fn scene_unload_runs_in_order_with_old_snapshot_and_discards_old_work() {
-    let scripts = Scripts::new("scene_unload");
+    let scripts = Scratch::new();
     scripts.write(
         "actor.lua",
         r#"

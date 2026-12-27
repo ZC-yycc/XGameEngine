@@ -6,8 +6,12 @@
 //! 失败路径（缺装载器、路径越界、坏文件、空预制体、非有限位置）返回 nil 且不推进
 //! 游标，后续成功调用仍从原游标发号。
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use xgc_asset::{AssetPaths, SearchPaths};
@@ -17,19 +21,6 @@ use xgc_world::{
     builtin_registry, ComponentData, EntityData, GlobalTransform, Name, Parent, PrefabInstance,
     Script, Transform, World, WorldData,
 };
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_prefab_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn transform(position: [f32; 3]) -> Transform {
     Transform {
@@ -89,9 +80,9 @@ fn entity_key(world: &World, id: u64) -> xgc_base::EntityKey {
 
 #[test]
 fn prefab_api_spawns_same_frame_and_commits_world_entities() {
-    let dir = temp_dir("spawn");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"
 local frame = 0
 function update(ctx)
@@ -145,7 +136,7 @@ end
             paths: vec!["prefab.lua".into()],
         },
     ));
-    let assets = AssetPaths::new(&dir, SearchPaths::default(), None);
+    let assets = AssetPaths::new(&dir.0, SearchPaths::default(), None);
     let mut runtime = ScriptRuntime::with_prefab_source(assets, prefab_source());
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none(), "首帧脚本失败");
@@ -221,12 +212,10 @@ end
         [2.0, 4.0, 4.0]
     );
     assert!(world.key(EntityId::from_raw(9)).is_none());
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
 fn prefab_api_without_loader_returns_nil_without_touching_cursor() {
-    let dir = temp_dir("no_loader");
     let view = Rc::new(RefCell::new(ScriptView::default()));
     let commands = Rc::new(RefCell::new(Vec::new()));
     let host = LuaHost::with_commands_and_view(Rc::clone(&commands), Rc::clone(&view), 0).unwrap();
@@ -240,5 +229,4 @@ fn prefab_api_without_loader_returns_nil_without_touching_cursor() {
     assert!(b.is_none());
     assert!(commands.borrow().is_empty());
     assert!(view.borrow().pending_spawns.is_empty());
-    let _ = std::fs::remove_dir_all(dir);
 }

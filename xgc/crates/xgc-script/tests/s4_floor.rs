@@ -4,6 +4,10 @@
 //! `cargo test --release -p xgc-script --test s4_floor -- --ignored --nocapture --test-threads=1`
 //! 不改任何生产路径，不参与验收。
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use std::time::{Duration, Instant};
 
 use xgc_asset::{AssetPaths, SearchPaths};
@@ -113,12 +117,7 @@ fn run(label: &str, entities: usize, source: Option<&str>) {
             }
         }
     }
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("xgc_s4_floor_{}_{nonce}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let root = Scratch::new();
     let script = match label {
         "empty" => Some(SRC_EMPTY),
         "len" => Some(SRC_LEN),
@@ -130,9 +129,9 @@ fn run(label: &str, entities: usize, source: Option<&str>) {
         _ => None,
     };
     if let Some(source) = script {
-        std::fs::write(root.join("city.lua"), source).unwrap();
+        std::fs::write(root.0.join("city.lua"), source).unwrap();
     }
-    let assets = AssetPaths::new(&root, SearchPaths::default(), None);
+    let assets = AssetPaths::new(&root.0, SearchPaths::default(), None);
     let mut runtime = ScriptRuntime::with_assets(assets);
     let dt = 1.0 / 60.0;
 
@@ -161,7 +160,6 @@ fn run(label: &str, entities: usize, source: Option<&str>) {
         pct(&samples, 95),
         ms(samples[0]),
     );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// 单独测量批模块每步 10k 条 `SetField` 在事务层的成本：`world.plan`（校验+暂存）

@@ -1,40 +1,11 @@
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+mod support;
+use support::Scratch;
 
 use xgc_script::ScriptRuntime;
 use xgc_world::{CollisionEvent, FiredAnimEvent, PhysicsBody, Script, Transform, UiElement, World};
 
 #[path = "mounts/scene_switch.rs"]
 mod scene_switch;
-
-struct Scripts(PathBuf);
-
-impl Scripts {
-    fn new(label: &str) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("xgc_script_{label}_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-
-    fn write(&self, path: &str, source: &str) {
-        std::fs::write(self.0.join(path), source).unwrap();
-    }
-
-    fn runtime(&self) -> ScriptRuntime {
-        ScriptRuntime::new(&self.0)
-    }
-}
-
-impl Drop for Scripts {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn mounts(paths: &[&str]) -> Script {
     Script {
@@ -49,9 +20,10 @@ fn step(runtime: &mut ScriptRuntime, world: &mut World) {
 
 #[test]
 fn replacing_a_path_retires_the_old_vm_and_starts_the_new_one() {
-    let scripts = Scripts::new("replace_mount");
-    scripts.write("old.lua", "function update(ctx) set_pos(ctx, 1, 0, 0) end");
-    scripts.write("new.lua", "function start(ctx) set_pos(ctx, 2, 0, 0) end");
+    let scripts = Scratch::with_sources(&[
+        ("old.lua", "function update(ctx) set_pos(ctx, 1, 0, 0) end"),
+        ("new.lua", "function start(ctx) set_pos(ctx, 2, 0, 0) end"),
+    ]);
     let mut world = World::new();
     let entity = world.spawn((Transform::default(), mounts(&["old.lua"])));
     let mut runtime = scripts.runtime();
@@ -65,7 +37,7 @@ fn replacing_a_path_retires_the_old_vm_and_starts_the_new_one() {
 
 #[test]
 fn destroy_uses_the_removed_entity_context_and_commits_commands() {
-    let scripts = Scripts::new("destroy_mount");
+    let scripts = Scratch::new();
     let mut world = World::new();
     let survivor = world.spawn((Transform::default(),));
     let target = world.entity(survivor).unwrap().raw();
@@ -95,7 +67,7 @@ fn destroy_uses_the_removed_entity_context_and_commits_commands() {
 
 #[test]
 fn mounts_dispatch_in_order_with_shared_pending_writes() {
-    let scripts = Scripts::new("mount_order");
+    let scripts = Scratch::new();
     for label in ["a", "b"] {
         scripts.write(
             &format!("{label}.lua"),
@@ -174,7 +146,7 @@ fn mounts_dispatch_in_order_with_shared_pending_writes() {
 
 #[test]
 fn reorder_keeps_vm_states_by_path_and_occurrence() {
-    let scripts = Scripts::new("reorder_mounts");
+    let scripts = Scratch::new();
     for label in ["a", "b", "c"] {
         scripts.write(
             &format!("{label}.lua"),
@@ -227,7 +199,7 @@ fn reorder_keeps_vm_states_by_path_and_occurrence() {
 
 #[test]
 fn state_keys_are_removed_or_cleared_only_for_the_current_entity_and_mount() {
-    let scripts = Scripts::new("state_keys");
+    let scripts = Scratch::new();
     scripts.write(
         "remove.lua",
         r#"
@@ -306,7 +278,7 @@ fn state_keys_are_removed_or_cleared_only_for_the_current_entity_and_mount() {
 
 #[test]
 fn failed_reload_keeps_the_live_module_and_its_state() {
-    let scripts = Scripts::new("failed_reload");
+    let scripts = Scratch::new();
     scripts.write(
         "reload.lua",
         r#"
@@ -354,7 +326,7 @@ fn failed_reload_keeps_the_live_module_and_its_state() {
 
 #[test]
 fn successful_reload_removes_old_hooks_and_keeps_persistent_state() {
-    let scripts = Scripts::new("remove_hooks");
+    let scripts = Scratch::new();
     scripts.write(
         "reload.lua",
         r#"
@@ -398,7 +370,7 @@ fn successful_reload_removes_old_hooks_and_keeps_persistent_state() {
 
 #[test]
 fn reload_replaces_all_mounts_together_without_publishing_initializer_effects() {
-    let scripts = Scripts::new("reload_mounts_together");
+    let scripts = Scratch::new();
     for label in ["a", "b"] {
         scripts.write(
             &format!("{label}.lua"),
@@ -478,7 +450,7 @@ fn reload_replaces_all_mounts_together_without_publishing_initializer_effects() 
 
 #[test]
 fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
-    let scripts = Scripts::new("poll_reload");
+    let scripts = Scratch::new();
     let append = |label: &str| {
         format!(
             "function update(ctx) local id = self_id(ctx); \
@@ -526,7 +498,7 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
 
 #[test]
 fn failed_mount_does_not_overwrite_the_other_mounts_commands() {
-    let scripts = Scripts::new("failed_mount");
+    let scripts = Scratch::new();
     scripts.write("first.lua", "ui_set_text(nil, self_id(nil), 'ready')");
     scripts.write(
         "bad.lua",

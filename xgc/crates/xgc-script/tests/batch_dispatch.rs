@@ -1,28 +1,10 @@
 //! 批脚本只有在成员和可写列都没有变化时才能复用上一帧的定位结果。
 
 mod support;
+use support::Scratch;
 
-use std::path::PathBuf;
 use xgc_script::ScriptRuntime;
 use xgc_world::{Component, Script, Transform, World};
-
-struct Scripts(PathBuf);
-
-impl Scripts {
-    fn new(files: &[(&str, &str)]) -> Self {
-        let dir = support::script_dir("batch_dispatch");
-        for (name, source) in files {
-            std::fs::write(dir.join(name), source).unwrap();
-        }
-        Self(dir)
-    }
-}
-
-impl Drop for Scripts {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn mount(path: &str) -> Script {
     Script {
@@ -46,7 +28,7 @@ end}
 
 #[test]
 fn alternating_arrays_and_formulas_write_their_own_members() {
-    let scripts = Scripts::new(&[
+    let scripts = Scratch::with_sources(&[
         (
             "odd.lua",
             &FORMULA.replace(
@@ -67,7 +49,7 @@ fn alternating_arrays_and_formulas_write_their_own_members() {
         "#,
         ),
     ]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     let a = world.spawn((Transform::default(), mount("odd.lua")));
     let b = world.spawn((Transform::default(), mount("even.lua")));
@@ -84,7 +66,7 @@ fn alternating_arrays_and_formulas_write_their_own_members() {
 
 #[test]
 fn a_failed_member_check_cannot_publish_a_partial_batch_on_retry() {
-    let scripts = Scripts::new(&[
+    let scripts = Scratch::with_sources(&[
         (
             "initial.lua",
             &FORMULA.replace(
@@ -100,7 +82,7 @@ fn a_failed_member_check_cannot_publish_a_partial_batch_on_retry() {
             ),
         ),
     ]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     world.spawn((Transform::default(), mount("initial.lua")));
     world.spawn((Transform::default(), mount("missing.lua")));
@@ -116,8 +98,8 @@ fn a_failed_member_check_cannot_publish_a_partial_batch_on_retry() {
 
 #[test]
 fn temporarily_detached_transforms_never_use_cached_rows() {
-    let scripts = Scripts::new(&[("update.lua", FORMULA)]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let scripts = Scratch::with_sources(&[("update.lua", FORMULA)]);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     let key = world.spawn((Transform::default(), mount("update.lua")));
     step(&mut runtime, &mut world);
@@ -134,8 +116,8 @@ fn temporarily_detached_transforms_never_use_cached_rows() {
 
 #[test]
 fn removing_one_of_two_mounts_keeps_the_shared_member() {
-    let scripts = Scripts::new(&[("update.lua", FORMULA)]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let scripts = Scratch::with_sources(&[("update.lua", FORMULA)]);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     let mut script = mount("update.lua");
     script.paths.push("update.lua".into());
@@ -150,8 +132,8 @@ fn removing_one_of_two_mounts_keeps_the_shared_member() {
 
 #[test]
 fn multi_column_edits_refresh_stable_batch_mounts() {
-    let scripts = Scripts::new(&[("update.lua", FORMULA)]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let scripts = Scratch::with_sources(&[("update.lua", FORMULA)]);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     let key = world.spawn((Transform::default(), mount("update.lua")));
     step(&mut runtime, &mut world);
@@ -163,7 +145,7 @@ fn multi_column_edits_refresh_stable_batch_mounts() {
 
 #[test]
 fn caught_array_errors_must_not_replace_an_earlier_batch_or_publish_a_prefix() {
-    let scripts = Scripts::new(&[(
+    let scripts = Scratch::with_sources(&[(
         "update.lua",
         r#"
         local field = "core.transform.position"
@@ -174,7 +156,7 @@ fn caught_array_errors_must_not_replace_an_earlier_batch_or_publish_a_prefix() {
         end}
     "#,
     )]);
-    let mut runtime = ScriptRuntime::new(&scripts.0);
+    let mut runtime = scripts.runtime();
     let mut world = World::new();
     let a = world.spawn((Transform::default(), mount("update.lua")));
     let b = world.spawn((Transform::default(), mount("update.lua")));

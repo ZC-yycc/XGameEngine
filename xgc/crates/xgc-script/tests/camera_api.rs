@@ -1,34 +1,16 @@
 //! 旧相机 API 的挂载回归：从 Lua 真正调用，经帧内视图和 World 计划提交。
 
 mod support;
-
-use std::path::PathBuf;
+use support::Scratch;
 
 use glam::{Quat, Vec3};
-use xgc_script::ScriptRuntime;
 use xgc_world::{Camera, GlobalTransform, Name, Parent, Script, Transform, World};
 
-struct ScriptRoot(PathBuf);
-
-impl ScriptRoot {
-    fn new(sources: &[(&str, &str)]) -> Self {
-        let path = support::script_dir("camera");
-        for &(name, source) in sources {
-            std::fs::write(path.join(name), source).unwrap();
-        }
-        Self(path)
-    }
-
+impl Scratch {
     fn run(&self, world: &mut World) -> Option<String> {
-        let mut runtime = ScriptRuntime::new(&self.0);
+        let mut runtime = self.runtime();
         runtime.run_frame(world, 1.0 / 60.0);
         runtime.take_error()
-    }
-}
-
-impl Drop for ScriptRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -46,7 +28,7 @@ fn scripts(paths: &[&str]) -> Script {
 
 #[test]
 fn camera_switch_selects_the_smallest_renderable_id_and_reads_pending_writes() {
-    let root = ScriptRoot::new(&[(
+    let root = Scratch::with_sources(&[(
         "switch.lua",
         r#"
 function update(ctx)
@@ -120,7 +102,7 @@ end
 
 #[test]
 fn invalid_camera_targets_preserve_the_world() {
-    let root = ScriptRoot::new(&[(
+    let root = Scratch::with_sources(&[(
         "invalid.lua",
         r#"
 function update(ctx)
@@ -162,7 +144,7 @@ end
 
 #[test]
 fn failed_mount_restores_pending_camera_values_and_discards_its_commands() {
-    let root = ScriptRoot::new(&[
+    let root = Scratch::with_sources(&[
         (
             "before.lua",
             "set_camera_fov(nil, entity_id(nil, 'initial'), 42)",
@@ -219,7 +201,7 @@ end
 
 #[test]
 fn look_at_entity_reads_the_current_target_and_camera_parent_chains() {
-    let root = ScriptRoot::new(&[(
+    let root = Scratch::with_sources(&[(
         "aim.lua",
         r#"
 function update(ctx)

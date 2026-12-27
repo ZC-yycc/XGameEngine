@@ -1,9 +1,12 @@
 //! 脚本读写路径的帧预算，使用固定世界和每帧变化的目标防止空跑。
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::path::PathBuf;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, UNIX_EPOCH};
 
 use xgc_base::EntityId;
 use xgc_script::ScriptRuntime;
@@ -50,24 +53,33 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-struct ScriptDir(PathBuf);
-
-impl ScriptDir {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("xgc_view_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-}
-
-impl Drop for ScriptDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+#[test]
+fn same_tick_view_workers_own_their_lua_sources() {
+    // CI 两个测试线程可能在同一时钟刻度启动。两个目录须同时存活，
+    // 释放其中一个后，另一个仍能读到自己写的同名脚本。固定时刻还能避免
+    // 其他用例恰好在清理与断言之间重新拿到同一路径。
+    let start = std::sync::Barrier::new(2);
+    let dirs = std::thread::scope(|scope| {
+        let workers = ["first", "second"].map(|source| {
+            let start = &start;
+            scope.spawn(move || {
+                start.wait();
+                let dir = Scratch::at(UNIX_EPOCH);
+                std::fs::write(dir.0.join("inspect.lua"), source).unwrap();
+                dir
+            })
+        });
+        workers.map(|worker| worker.join().unwrap())
+    });
+    let [first, second] = dirs;
+    assert_ne!(first.0, second.0);
+    let path = first.0.clone();
+    drop(first);
+    assert!(!path.exists());
+    assert_eq!(
+        std::fs::read_to_string(second.0.join("inspect.lua")).unwrap(),
+        "second"
+    );
 }
 
 #[test]
@@ -75,7 +87,7 @@ fn script_reads_live_pose_and_name_with_bounded_frame_allocations() {
     const BACKGROUND: usize = 4096;
     const WARM: usize = 8;
     const MEASURED: usize = 60;
-    let dir = ScriptDir::new();
+    let dir = Scratch::new();
     let mut world = World::new();
     for index in 0..BACKGROUND {
         world.spawn((
@@ -170,7 +182,7 @@ end
 
 #[test]
 fn refreshed_rows_clear_removed_components_and_use_the_reserved_cursor() {
-    let dir = ScriptDir::new();
+    let dir = Scratch::new();
     let mut world = World::new();
     let target = world.spawn((
         Name {

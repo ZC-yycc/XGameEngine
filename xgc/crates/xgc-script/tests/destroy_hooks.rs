@@ -5,41 +5,11 @@
 //! 自身组件不可读，观察者存活）；`on_destroy` / `on_anim_event` 追加到日志实体。
 //! 每个观察者只有一个写者，避免跨实体同帧追加时各自命令队列互相覆盖。
 
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+mod support;
+use support::Scratch;
 
 use xgc_base::EntityKey;
-use xgc_script::ScriptRuntime;
 use xgc_world::{CollisionEvent, FiredAnimEvent, Script, Transform, UiElement, World};
-
-struct Scripts(PathBuf);
-
-impl Scripts {
-    fn new(label: &str) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("xgc_script_{label}_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-
-    fn write(&self, path: &str, source: &str) {
-        std::fs::write(self.0.join(path), source).unwrap();
-    }
-
-    fn runtime(&self) -> ScriptRuntime {
-        ScriptRuntime::new(&self.0)
-    }
-}
-
-impl Drop for Scripts {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
 
 fn mounts(paths: &[&str]) -> Script {
     Script {
@@ -56,7 +26,6 @@ fn self_text(world: &World, key: EntityKey) -> String {
 
 #[test]
 fn residual_hooks_are_skipped_and_chain_fires_once_in_order() {
-    let scripts = Scripts::new("destroy_chain_hooks");
     let mut world = World::new();
     let log = world.spawn((UiElement::default(),));
     let log_id = world.entity(log).unwrap().raw();
@@ -85,7 +54,7 @@ fn residual_hooks_are_skipped_and_chain_fires_once_in_order() {
     let last = ids[7];
     let observer_base = world.entity(observers[0]).unwrap().raw();
 
-    scripts.write(
+    let scripts = Scratch::with_sources(&[(
         "chain.lua",
         &format!(
             r#"
@@ -122,7 +91,7 @@ function on_destroy(ctx)
 end
 "#
         ),
-    );
+    )]);
     let mut runtime = scripts.runtime();
     // 第一条 start 已销毁第二个链接；同一帧给它排碰撞与动画事件，验证残余钩子同样跳过。
     world.push_collision_event(CollisionEvent {
@@ -197,7 +166,6 @@ fn destroyed<'a>(tokens: &'a [&'a str]) -> Vec<&'a str> {
 
 #[test]
 fn duplicate_destroy_notifies_once_and_skips_the_targets_hooks() {
-    let scripts = Scripts::new("duplicate_destroy");
     let mut world = World::new();
     let log = world.spawn((UiElement::default(),));
     let log_id = world.entity(log).unwrap().raw();
@@ -220,7 +188,7 @@ fn duplicate_destroy_notifies_once_and_skips_the_targets_hooks() {
     let (first, second, last) = (ids[0], ids[1], ids[2]);
     let observer_base = world.entity(observers[0]).unwrap().raw();
 
-    scripts.write(
+    let scripts = Scratch::with_sources(&[(
         "double.lua",
         &format!(
             r#"
@@ -246,7 +214,7 @@ function on_destroy(ctx)
 end
 "#
         ),
-    );
+    )]);
     let mut runtime = scripts.runtime();
     for frame in 1..=4 {
         runtime.run_frame(&mut world, 1.0 / 60.0);

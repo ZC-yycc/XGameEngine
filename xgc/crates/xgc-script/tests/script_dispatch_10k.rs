@@ -1,6 +1,8 @@
 //! M5 批脚本分发。计时覆盖完整脚本帧，逐行核对放在各帧计时之外。
 
-mod support;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 use std::time::{Duration, Instant};
 use xgc_script::ScriptRuntime;
@@ -26,11 +28,11 @@ fn script_dispatch_10k() {
     if cfg!(debug_assertions) {
         panic!("必须使用 Release");
     }
-    let root = support::script_dir("dispatch");
-    let path = root.join("dispatch.lua");
+    let root = Scratch::new();
+    let path = root.0.join("dispatch.lua");
     std::fs::write(&path, SOURCE).unwrap();
     let mut world = World::new();
-    let mut runtime = ScriptRuntime::new(&root);
+    let mut runtime = ScriptRuntime::new(&root.0);
     let mut rows = Vec::with_capacity(COUNT);
     for _ in 0..COUNT {
         let key = world.spawn((
@@ -80,8 +82,6 @@ fn script_dispatch_10k() {
     assert_eq!(world.len(), COUNT);
     assert_eq!(runtime.entity_count(), COUNT);
     assert_eq!(runtime.script_count(), COUNT);
-    std::fs::remove_file(path).unwrap();
-    std::fs::remove_dir(root).unwrap();
     samples.sort_unstable();
     assert!(!samples[0].is_zero());
     eprintln!(

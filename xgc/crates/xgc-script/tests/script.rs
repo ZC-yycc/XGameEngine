@@ -1,5 +1,9 @@
 //! Lua 宿主回归：安全标准库、执行、函数调用。
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use xgc_script::LuaHost;
 
 #[test]
@@ -179,16 +183,8 @@ fn scripts_can_spawn_and_despawn_entities() {
 fn runtime_drives_script_entities_and_reloads() {
     use xgc_world::{Script, Transform, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_runtime_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("move.lua");
+    let dir = Scratch::new();
+    let path = dir.0.join("move.lua");
     std::fs::write(
         &path,
         "function on_update(dt)\n  xgc.set(0, 'core.transform', 'position', {x=2.0, y=3.0, z=4.0})\nend\n",
@@ -201,7 +197,7 @@ fn runtime_drives_script_entities_and_reloads() {
             paths: vec!["move.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert_eq!(
         world.get::<Transform>(entity).unwrap().position,
@@ -220,24 +216,15 @@ fn runtime_drives_script_entities_and_reloads() {
         world.get::<Transform>(entity).unwrap().position,
         [9.0, 0.0, 0.0]
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn animation_parameter_writes_accumulate_and_skip_missing_components() {
     use xgc_world::{AnimationState, FiredAnimEvent, Name, Script, Transform, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_optional_anim_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("anim.lua"),
+        dir.0.join("anim.lua"),
         r#"function update(ctx)
             set_anim_param(ctx, 'speed', 1.0)
             set_anim_param(ctx, 'turn', -0.5)
@@ -254,7 +241,7 @@ fn animation_parameter_writes_accumulate_and_skip_missing_components() {
     )
     .unwrap();
     std::fs::write(
-        dir.join("move.lua"),
+        dir.0.join("move.lua"),
         "function update(ctx) set_pos(ctx, 7.0, 0.0, 0.0) end\n",
     )
     .unwrap();
@@ -289,7 +276,7 @@ fn animation_parameter_writes_accumulate_and_skip_missing_components() {
         entity: world.entity(animated).unwrap(),
         name: "landed".into(),
     });
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
 
     runtime.run_frame(&mut world, 1.0 / 60.0);
 
@@ -306,7 +293,6 @@ fn animation_parameter_writes_accumulate_and_skip_missing_components() {
         ]
         .into()
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -329,17 +315,9 @@ fn memory_limit_rejects_large_allocation() {
 fn runtime_destroys_scripts_when_entity_is_removed() {
     use xgc_world::{Script, Transform, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_destroy_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("idle.lua"),
+        dir.0.join("idle.lua"),
         "destroyed = false\nfunction on_destroy() destroyed = true end\n",
     )
     .unwrap();
@@ -351,30 +329,21 @@ fn runtime_destroys_scripts_when_entity_is_removed() {
         },
     ));
     let id = world.entity(entity).unwrap();
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert_eq!(runtime.entity_count(), 1);
     let key = world.key(id).unwrap();
     world.despawn(key);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert_eq!(runtime.entity_count(), 0);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn runtime_adds_and_removes_components_via_commands() {
     use xgc_world::{Script, Transform, Velocity, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_components_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("components.lua");
+    let dir = Scratch::new();
+    let path = dir.0.join("components.lua");
     std::fs::write(
         &path,
         "function on_update(dt) xgc.add(0, 'core.velocity') end\n",
@@ -388,7 +357,7 @@ fn runtime_adds_and_removes_components_via_commands() {
         },
     ));
     let id = world.entity(entity).unwrap();
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(world.get::<Velocity>(world.key(id).unwrap()).is_some());
 
@@ -400,23 +369,14 @@ fn runtime_adds_and_removes_components_via_commands() {
     runtime.reload_all().unwrap();
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(world.get::<Velocity>(world.key(id).unwrap()).is_none());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn legacy_update_rotates_with_delta() {
     use xgc_world::{Script, Transform, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_legacy_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("spin.lua");
+    let dir = Scratch::new();
+    let path = dir.0.join("spin.lua");
     std::fs::write(
         &path,
         "function update(ctx)\n  local r = rot(ctx)\n  set_rot(ctx, r.x, r.y + 90.0 * delta(ctx), r.z)\nend\n",
@@ -429,29 +389,20 @@ fn legacy_update_rotates_with_delta() {
             paths: vec!["spin.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 0.1);
     let rotation = world.get::<Transform>(key).unwrap().rotation;
     let yaw = 2.0 * rotation[1].atan2(rotation[3]).to_degrees();
     assert!((yaw - 9.0).abs() < 0.01, "yaw={yaw}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn legacy_entity_lookup_and_set_pos() {
     use xgc_world::{Name, Script, Transform, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_legacy_pos_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("follow.lua"),
+        dir.0.join("follow.lua"),
         "function update(ctx)\n  local target = entity_id(ctx, 'target')\n  local p = entity_pos(ctx, target)\n  set_pos(ctx, p.x + 1.0, p.y, p.z)\nend\n",
     )
     .unwrap();
@@ -472,30 +423,21 @@ fn legacy_entity_lookup_and_set_pos() {
             paths: vec!["follow.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert_eq!(
         world.get::<Transform>(mover).unwrap().position,
         [4.0, 0.0, 0.0]
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn legacy_ui_api_writes_element_fields() {
     use xgc_world::{Script, UiElement, UiInteraction, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_legacy_ui_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("hud.lua"),
+        dir.0.join("hud.lua"),
         "function update(ctx)\n  if ui_clicked(ctx, self_id(ctx)) then\n    ui_set_text(ctx, self_id(ctx), 'hit')\n    ui_set_size(ctx, self_id(ctx), 42.0, 14.0)\n    ui_set_bg_color(ctx, self_id(ctx), 1.0, 0.0, 0.0, 1.0)\n  end\nend\n",
     )
     .unwrap();
@@ -511,13 +453,12 @@ fn legacy_ui_api_writes_element_fields() {
         },
     ));
     let id = world.entity(entity).unwrap();
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let element = world.get::<UiElement>(world.key(id).unwrap()).unwrap();
     assert_eq!(element.text, "hit");
     assert_eq!(element.offset_max, [42.0, 14.0]);
     assert_eq!(element.background, [1.0, 0.0, 0.0, 1.0]);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -525,17 +466,9 @@ fn legacy_ui_color_arguments_are_srgb() {
     use xgc_world::{Script, UiElement, World};
 
     // 脚本给的是 sRGB（美术直觉）：组件里必须存线性值，渲染端才不会被编码两次。
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_legacy_ui_color_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("color.lua"),
+        dir.0.join("color.lua"),
         "function update(ctx)\n  ui_set_bg_color(ctx, self_id(ctx), 0.5, 0.25, 0.04045, 0.6)\nend\n",
     )
     .unwrap();
@@ -547,7 +480,7 @@ fn legacy_ui_color_arguments_are_srgb() {
         },
     ));
     let id = world.entity(entity).unwrap();
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let element = world.get::<UiElement>(world.key(id).unwrap()).unwrap();
     let expected = [0.214_041_14, 0.050_876_09, 0.003_130_80, 0.6];
@@ -557,24 +490,15 @@ fn legacy_ui_color_arguments_are_srgb() {
             "脚本给的 sRGB 必须在线性空间落地：实际 {actual} 期望 {expected}"
         );
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn legacy_input_action_sets_velocity() {
     use xgc_world::{Script, Transform, Velocity, World};
 
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_legacy_action_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("jump.lua"),
+        dir.0.join("jump.lua"),
         "function update(ctx)\n  if action_pressed(ctx, 'Jump') then\n    local me = self_id(ctx)\n    local v = velocity(ctx, me)\n    set_velocity(ctx, me, v.x, 6.5, v.z)\n  end\nend\n",
     )
     .unwrap();
@@ -586,7 +510,7 @@ fn legacy_input_action_sets_velocity() {
             paths: vec!["jump.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.set_action("Jump", true);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert_eq!(
@@ -596,5 +520,4 @@ fn legacy_input_action_sets_velocity() {
             .linear,
         [0.0, 6.5, 0.0]
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }

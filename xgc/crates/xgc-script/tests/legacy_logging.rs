@@ -1,45 +1,15 @@
 //! 旧端 `warn(ctx, msg)` / `error(ctx, msg)` 是非抛出日志；标准库 `error('msg')`
 //! 与 `warn('@on')` 的既有语义必须保留。
 
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+mod support;
+use support::Scratch;
 
 use xgc_base::EntityKey;
 use xgc_script::ScriptRuntime;
 use xgc_world::{Script, Transform, World};
 
-struct Scripts(PathBuf);
-
-impl Scripts {
-    fn new(label: &str) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("xgc_script_{label}_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        Self(root)
-    }
-
-    fn write(&self, path: &str, source: &str) {
-        std::fs::write(self.0.join(path), source).unwrap();
-    }
-
-    fn runtime(&self) -> ScriptRuntime {
-        ScriptRuntime::new(&self.0)
-    }
-}
-
-impl Drop for Scripts {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn run_single(label: &str, source: &str) -> (ScriptRuntime, World, EntityKey, Option<String>) {
-    let scripts = Scripts::new(label);
-    scripts.write("legacy.lua", source);
+fn run_single(source: &str) -> (ScriptRuntime, World, EntityKey, Option<String>) {
+    let scripts = Scratch::with_sources(&[("legacy.lua", source)]);
     let mut world = World::new();
     let entity = world.spawn((
         Transform::default(),
@@ -63,7 +33,6 @@ fn position(world: &World, entity: EntityKey) -> [f32; 3] {
 #[test]
 fn legacy_warn_and_error_log_without_raising() {
     let (runtime, world, entity, error) = run_single(
-        "legacy_messages_ok",
         r#"
         function start(ctx)
             warn(ctx, 'legacy-warn-msg')
@@ -88,7 +57,6 @@ fn legacy_warn_and_error_log_without_raising() {
 #[test]
 fn standard_error_still_raises_after_the_legacy_wrapper() {
     let (_runtime, world, entity, error) = run_single(
-        "standard_error_raises",
         r#"
         function start(ctx)
             error('standard-boom')
@@ -108,7 +76,6 @@ fn standard_error_still_raises_after_the_legacy_wrapper() {
 #[test]
 fn standard_warn_control_and_messages_are_preserved() {
     let (_runtime, world, entity, error) = run_single(
-        "standard_warn_ok",
         r#"
         function start(ctx)
             warn('@on')

@@ -1,28 +1,17 @@
 //! 动画事件钩子：`on_anim_event(ctx, name)` 必须收到剪辑事件名。
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 use xgc_script::{LuaHost, ScriptRuntime};
 use xgc_world::{AnimEvent, Animator, FiredAnimEvent, Script, Transform, Velocity, World};
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_{name}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 #[test]
 fn animation_events_reach_the_script_hook() {
-    let dir = temp_dir("anim_event");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("anim.lua"),
+        dir.0.join("anim.lua"),
         "function on_anim_event(ctx, name)\n  if name == 'hit' then\n    set_velocity(ctx, self_id(ctx), 5.0, 0.0, 0.0)\n  end\nend\n",
     )
     .unwrap();
@@ -36,7 +25,7 @@ fn animation_events_reach_the_script_hook() {
     ));
     let id = world.entity(entity).unwrap();
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     world.push_animation_event(FiredAnimEvent {
         entity: id,
@@ -60,7 +49,6 @@ fn animation_events_reach_the_script_hook() {
         world.get::<Velocity>(entity).unwrap().linear,
         [5.0, 0.0, 0.0]
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

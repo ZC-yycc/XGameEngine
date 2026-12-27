@@ -1,29 +1,31 @@
 //! 按名 setter 与动态字段写入按脚本调用顺序落到同一层栈。
 
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use xgc_base::EntityKey;
 use xgc_world::{AnimLayer, AnimationLayers, Animator, Script, StateMachine, Transform, World};
 
-mod support;
-
 #[test]
 fn repeated_directory_names_cannot_share_lua_sources() {
-    let a = support::script_dir("collision");
-    let b = support::script_dir("collision");
-    assert_ne!(a, b, "相同目录名会复用其他用例的脚本路径");
-    std::fs::write(a.join("layers.lua"), "first").unwrap();
-    std::fs::write(b.join("layers.lua"), "second").unwrap();
-    std::fs::remove_dir_all(&a).unwrap();
+    let now = std::time::SystemTime::now();
+    let a = Scratch::at(now);
+    let b = Scratch::at(now);
+    assert_ne!(a.0, b.0, "相同目录名会复用其他用例的脚本路径");
+    std::fs::write(a.0.join("layers.lua"), "first").unwrap();
+    std::fs::write(b.0.join("layers.lua"), "second").unwrap();
+    drop(a);
     assert_eq!(
-        std::fs::read_to_string(b.join("layers.lua")).unwrap(),
+        std::fs::read_to_string(b.0.join("layers.lua")).unwrap(),
         "second"
     );
-    std::fs::remove_dir_all(&b).unwrap();
 }
 
 fn run_script(body: &str) -> Vec<AnimLayer> {
-    let dir = support::script_dir("lua_layers");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("layers.lua"),
+        dir.0.join("layers.lua"),
         format!("function update(ctx) {body} end\n"),
     )
     .unwrap();
@@ -50,9 +52,8 @@ fn run_script(body: &str) -> Vec<AnimLayer> {
             paths: vec!["layers.lua".into()],
         },
     ));
-    let mut runtime = xgc_script::ScriptRuntime::new(&dir);
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(runtime.take_error(), None);
     world.get::<AnimationLayers>(key).unwrap().layers.clone()
 }

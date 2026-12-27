@@ -1,22 +1,17 @@
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use xgc_script::{LuaHost, ScriptRuntime, ScriptView};
 use xgc_world::{Script, Transform, Velocity, World};
 
 #[test]
 fn runtime_limits_each_hook_and_reuses_the_vm_after_a_failure() {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_sandbox_{}_{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("budget.lua");
+    let dir = Scratch::new();
+    let source = dir.0.join("budget.lua");
     std::fs::write(
         &source,
         r#"
@@ -45,14 +40,13 @@ fn runtime_limits_each_hook_and_reuses_the_vm_after_a_failure() {
             paths: vec!["budget.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     let dt = 1.0 / 60.0;
     runtime.run_frame(&mut world, dt);
     let first_error = runtime.take_error();
     let first_position = world.get::<Transform>(key).unwrap().position;
     let first_velocity = world.get::<Velocity>(key).unwrap().linear;
     runtime.run_frame(&mut world, dt);
-    std::fs::remove_dir_all(dir).unwrap();
 
     let error = first_error.expect("项目脚本的 update 应有默认指令预算");
     assert!(

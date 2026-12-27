@@ -4,7 +4,10 @@
 //! 下一固定步的瞬态队列。测试同时钉住缺席实体静默 no-op、非有限值忽略和
 //! 同帧 `xgc.add("core.layer")` 后立即 `set_layer` 不产生重复组件命令。
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 use std::sync::{Arc, Mutex};
 
 use xgc_base::layer::LayerIndex;
@@ -14,19 +17,6 @@ use xgc_world::{
     CollisionLayer, Name, PhysicsBody, PhysicsInput, RaycastHandle, RaycastHit, RaycastProvider,
     RaycastQuery, Script, World, DEFAULT_GRAVITY,
 };
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_physics_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn entity_id(world: &World, name: &str) -> EntityId {
     let mut found = None;
@@ -67,9 +57,9 @@ impl RaycastProvider for RecordingProvider {
 
 #[test]
 fn physics_api_raycast_tables_and_queries_are_forwarded() {
-    let dir = temp_dir("raycast_bridge");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("test.lua"),
+        dir.0.join("test.lua"),
         r#"function update(ctx)
     local h = raycast(ctx, 1, 2, 3, 0, -2, 0, 10)
     assert(h.hit == true)
@@ -106,7 +96,7 @@ end
     ));
     world.set_raycast_handle(RaycastHandle::new(provider.clone()));
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -121,14 +111,13 @@ end
     assert_eq!(queries[1].layer_mask, Some(0x10));
     assert_eq!(queries[1].max_distance, 5.5);
     assert_eq!(queries[1].exclude_entity, Some(EntityId::from_raw(0)));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn physics_api_without_provider_returns_miss_sentinel() {
-    let dir = temp_dir("raycast_miss");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("test.lua"),
+        dir.0.join("test.lua"),
         r#"function update(ctx)
     local h = raycast(ctx, 0, 10, 0, 0, -1, 0, 100)
     assert(h.hit == false)
@@ -150,18 +139,17 @@ end
             paths: vec!["test.lua".into()],
         },
     ));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn physics_api_stages_gravity_forces_and_layer_commands() {
-    let dir = temp_dir("controls");
+    let dir = Scratch::new();
     std::fs::write(
-        dir.join("test.lua"),
+        dir.0.join("test.lua"),
         r#"local frame = 0
 function update(ctx)
     local me = self_id(ctx)
@@ -250,7 +238,7 @@ end
     ));
     let body_id = entity_id(&world, "body");
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -285,5 +273,4 @@ end
     assert!(world.drain_physics_inputs().next().is_none());
     assert_eq!(world.physics_gravity(), [1.0, -2.5, 3.0]);
     assert_ne!(DEFAULT_GRAVITY, world.physics_gravity());
-    let _ = std::fs::remove_dir_all(&dir);
 }

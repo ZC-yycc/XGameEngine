@@ -3,24 +3,15 @@
 //! 断言了旧端语义：没挂 `particle.emitter` 的设置与爆发静默 no-op，
 //! `xgc.add` 同帧补上的组件下一帧才可见，爆发不受发射开关影响。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_script::ScriptRuntime;
 use xgc_world::{Name, ParticleEmitter, Script, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_particle_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, source: &str) {
     std::fs::write(dir.join("test.lua"), source).unwrap();
@@ -39,9 +30,9 @@ fn entity_id(world: &World, name: &str) -> EntityId {
 
 #[test]
 fn particle_api_keeps_missing_component_noops_and_accumulates_bursts() {
-    let dir = temp_dir("controls");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         r#"local frame = 0
 function update(ctx)
     local name = entity_name(ctx, self_id(ctx))
@@ -142,7 +133,7 @@ end
         }
     }
 
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.run_frame(&mut world, 1.0 / 60.0);
     let error = runtime.take_error();
     assert!(error.is_none(), "{error:?}");
@@ -199,5 +190,4 @@ end
     let added_key = world.key(entity_id(&world, "added")).unwrap();
     assert!(!world.get::<ParticleEmitter>(added_key).unwrap().emitting);
     assert!(runtime.take_particle_bursts().is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }

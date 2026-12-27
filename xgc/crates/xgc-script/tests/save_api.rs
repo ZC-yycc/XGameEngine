@@ -3,24 +3,15 @@
 //! `xgc-script` 不依赖存储层：槽查询走宿主注入的 `SaveSource`，变量表是共享活状态；
 //! 每个挂载的顶层初始化若失败，它改过的变量与登记过的请求都必须按检查点回滚。
 
-use std::path::{Path, PathBuf};
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_script::{SaveSource, ScriptRuntime};
 use xgc_world::{Name, SaveValue, Script, Transform, World};
-
-fn temp_dir(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "xgc_lua_save_{label}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write_script(dir: &Path, name: &str, source: &str) {
     std::fs::write(dir.join(name), source).unwrap();
@@ -43,9 +34,9 @@ fn source() -> SaveSource {
 
 #[test]
 fn save_api_without_injected_source_rejects_queries_and_variables() {
-    let dir = temp_dir("no_source");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         "no_source.lua",
         r#"
 function update(ctx)
@@ -63,7 +54,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir, "no_source.lua");
+    let (mut world, mut runtime) = runtime_with_script(&dir.0, "no_source.lua");
     runtime.run_frame(&mut world, 0.5);
     assert!(runtime.take_error().is_none());
     // 请求本身与有没有文件来源无关；宿主帧末才会解析槽名。
@@ -75,9 +66,9 @@ end
 
 #[test]
 fn injected_source_queries_slots_and_requests_last_one_wins() {
-    let dir = temp_dir("source");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         "source.lua",
         r#"
 local frame = 0
@@ -96,7 +87,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir, "source.lua");
+    let (mut world, mut runtime) = runtime_with_script(&dir.0, "source.lua");
     runtime.set_save_source(source());
     runtime.run_frame(&mut world, 0.5);
     assert!(runtime.take_error().is_none());
@@ -111,9 +102,9 @@ end
 
 #[test]
 fn save_variables_convert_scalars_reject_other_lua_values_and_persist() {
-    let dir = temp_dir("vars");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         "vars.lua",
         r#"
 local frame = 0
@@ -154,7 +145,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir, "vars.lua");
+    let (mut world, mut runtime) = runtime_with_script(&dir.0, "vars.lua");
     runtime.set_save_source(source());
     runtime.run_frame(&mut world, 0.5);
     assert!(runtime.take_error().is_none());
@@ -184,9 +175,9 @@ end
 
 #[test]
 fn failed_top_level_initialization_rolls_back_save_vars_and_requests() {
-    let dir = temp_dir("rollback");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         "bad.lua",
         r#"
 save_set(nil, "leak", 1)
@@ -197,7 +188,7 @@ load_game(nil, "slot2")
 error("boom")
 "#,
     );
-    let (mut world, mut runtime) = runtime_with_script(&dir, "bad.lua");
+    let (mut world, mut runtime) = runtime_with_script(&dir.0, "bad.lua");
     runtime.set_save_source(source());
     runtime.run_frame(&mut world, 0.5);
     let error = runtime.take_error().expect("顶层初始化失败必须报错");
@@ -214,9 +205,9 @@ error("boom")
 
 #[test]
 fn destroy_clears_entity_vars_and_scene_switch_keeps_global_vars() {
-    let dir = temp_dir("lifecycle");
+    let dir = Scratch::new();
     write_script(
-        &dir,
+        &dir.0,
         "lifecycle.lua",
         r#"
 local frame = 0
@@ -247,7 +238,7 @@ end
     world.spawn((Script {
         paths: vec!["lifecycle.lua".into()],
     },));
-    let mut runtime = ScriptRuntime::new(&dir);
+    let mut runtime = ScriptRuntime::new(&dir.0);
     runtime.set_save_source(source());
     runtime.run_frame(&mut world, 0.5);
     assert!(runtime.take_error().is_none());
@@ -258,9 +249,9 @@ end
     );
 
     // 单独验证切场景清空每实体变量、保留全局变量。
-    let dir2 = temp_dir("scene_vars");
+    let dir2 = Scratch::new();
     write_script(
-        &dir2,
+        &dir2.0,
         "set.lua",
         r#"
 function update(ctx)
@@ -268,7 +259,7 @@ function update(ctx)
 end
 "#,
     );
-    let (mut world2, mut runtime2) = runtime_with_script(&dir2, "set.lua");
+    let (mut world2, mut runtime2) = runtime_with_script(&dir2.0, "set.lua");
     runtime2.set_save_source(source());
     let mut catalog = xgc_base::scene_catalog::SceneCatalog::from_world_paths(
         "Scenes/Start.ron",

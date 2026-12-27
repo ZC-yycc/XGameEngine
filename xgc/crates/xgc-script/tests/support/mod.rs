@@ -1,17 +1,22 @@
-use std::io::ErrorKind;
-use std::path::PathBuf;
+//! 真实挂载脚本的测试共用工作区提供的独占临时目录，目录与清理权归同一个所有者。
+#[path = "../../../../tests/support/scratch.rs"]
+mod scratch;
+pub(crate) use scratch::Scratch;
 
-/// 同一进程的并行测试可能读到相同时间。独占创建才取得清理权，旧目录也不能复用。
-pub fn script_dir(label: &str) -> PathBuf {
-    let root = std::env::temp_dir();
-    let pid = std::process::id();
-    let mut slot = 0u64;
-    loop {
-        let dir = root.join(format!("xgc_{label}_{pid}_{slot}"));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return dir,
-            Err(err) if err.kind() == ErrorKind::AlreadyExists => slot += 1,
-            Err(err) => panic!("创建脚本测试目录 {} 失败：{err}", dir.display()),
+impl Scratch {
+    pub(crate) fn with_sources(files: &[(&str, &str)]) -> Self {
+        let scripts = Self::new();
+        for &(name, source) in files {
+            scripts.write(name, source);
         }
+        scripts
+    }
+
+    pub(crate) fn write(&self, path: &str, source: &str) {
+        std::fs::write(self.0.join(path), source).unwrap();
+    }
+
+    pub(crate) fn runtime(&self) -> xgc_script::ScriptRuntime {
+        xgc_script::ScriptRuntime::new(&self.0)
     }
 }
