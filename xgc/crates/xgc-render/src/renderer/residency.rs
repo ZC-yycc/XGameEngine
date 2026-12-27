@@ -180,8 +180,7 @@ impl Renderer {
                 self.prefetch_scan.record(self.prefetch_key(eye), world);
                 return;
             };
-            let assets = self.meshes.assets();
-            if !self.model_prefetch.start(model, assets) {
+            if !self.model_prefetch.start(model, self.meshes.reader.clone()) {
                 return;
             }
         }

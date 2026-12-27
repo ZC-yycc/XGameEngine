@@ -17,7 +17,7 @@ fn cooked_read_failure_reaches_worker_before_decode_and_gpu_binding() {
         .into_runtime();
     std::fs::write(out.join(name), b"bbbb").unwrap();
     let mut queue = ModelPrefetch::new();
-    assert!(queue.start(name.into(), assets));
+    assert!(queue.start(name.into(), MeshCache::with_assets(assets).reader));
     let outcome = queue.rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(
         matches!(outcome.result, Err(MeshError::Io(msg)) if msg.contains("文件内容变化：mesh.glb"))
@@ -78,14 +78,14 @@ fn read_ahead_is_bounded_and_drains_failures_before_visible_model() {
         queue: context.queue_handle(),
         textures: TextureBinding::new(&context),
     };
-    let assets = MeshCache::new(".").assets();
+    let reader = MeshCache::new(".").reader;
     let mut prefetch = ModelPrefetch::new();
     // 读盘和解码各一单，允许再排两单。完成但没交付的错误同样占名额。
     for name in ["missing-a", "missing-b", "missing-c", "missing-d"] {
-        assert!(prefetch.start(name.into(), assets.clone()), "{name}");
-        assert!(!prefetch.start(name.into(), assets.clone()));
+        assert!(prefetch.start(name.into(), reader.clone()), "{name}");
+        assert!(!prefetch.start(name.into(), reader.clone()));
     }
-    assert!(!prefetch.start("overflow".into(), assets.clone()));
+    assert!(!prefetch.start("overflow".into(), reader.clone()));
     prefetch.bind_gpu(|| gpu);
     let visible = prefetch.wait_for("missing-d").unwrap();
     assert!(matches!(visible.result, Err(MeshError::Missing(_))));
@@ -93,9 +93,9 @@ fn read_ahead_is_bounded_and_drains_failures_before_visible_model() {
     assert!(prefetch.try_take().is_none());
     for name in ["missing-a", "missing-b", "missing-c", "missing-d"] {
         assert!(prefetch.failed_recently(name));
-        assert!(!prefetch.start(name.into(), assets.clone()));
+        assert!(!prefetch.start(name.into(), reader.clone()));
     }
-    assert!(prefetch.start("overflow".into(), assets));
+    assert!(prefetch.start("overflow".into(), reader));
 }
 
 /// 解码故意停在第一单，第二份原文件必须已经读到，第三份还不能开始读。
@@ -141,9 +141,9 @@ fn read_ahead_overlaps_upload_by_one_source_and_keeps_order() {
 #[test]
 fn startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop() {
     let mut queue = ModelPrefetch::new();
-    let assets = MeshCache::new(env!("CARGO_MANIFEST_DIR")).assets();
+    let reader = MeshCache::new(env!("CARGO_MANIFEST_DIR")).reader;
     // 用现有文本文件区分“确实解码到格式错误”和“文件都没打开”。
-    assert!(queue.start("Cargo.toml".into(), assets));
+    assert!(queue.start("Cargo.toml".into(), reader));
     let outcome = queue.rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(matches!(outcome.result, Err(MeshError::Glb(_))));
     drop(queue);
@@ -170,7 +170,7 @@ fn startup_decodes_before_gpu_and_cancels_waiting_upload_on_drop() {
         )
         .unwrap(),
     );
-    assert!(queue.start("cancel".into(), MeshCache::new(".").assets()));
+    assert!(queue.start("cancel".into(), MeshCache::new(".").reader));
     entered.recv_timeout(Duration::from_secs(5)).unwrap();
     let owner = std::thread::spawn(move || drop(queue));
     assert_eq!(

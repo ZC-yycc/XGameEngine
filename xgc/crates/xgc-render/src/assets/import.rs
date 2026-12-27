@@ -1,7 +1,7 @@
 //! 批量导入只并行读盘与解码。消费方按原顺序取件，首次报错、缓存时钟、
 //! 帧内固定和预算淘汰都由调用线程决定。独立于 GPU 预取，不在工作线程上传。
 
-use super::{read_model, Mesh, MeshCache, MeshError};
+use super::{Mesh, MeshCache, MeshError};
 use std::collections::HashSet;
 use std::sync::mpsc::{sync_channel, Receiver};
 
@@ -47,19 +47,19 @@ impl MeshCache {
         if models.len() < 2 {
             return visit(&mut batch);
         }
-        let assets = batch.cache.assets();
+        let reader = batch.cache.reader.clone();
         let n = models.len().min(WORKERS);
         std::thread::scope(move |scope| {
             for i in 0..n {
                 // 每个线程只持一份待交付结果。提前返回时先释放接收端，工作线程
                 // 随即退出，不能在等待 join 的同时还握着它们等待的接收端。
                 let (tx, rx) = sync_channel(0);
-                let assets = assets.clone();
+                let reader = reader.clone();
                 let worker = std::thread::Builder::new()
                     .name(format!("xgc-import-{i}"))
                     .spawn_scoped(scope, move || {
                         for model in models[i..].iter().step_by(n) {
-                            if tx.send(read_model(&assets, model)).is_err() {
+                            if tx.send(reader.load(model)).is_err() {
                                 break;
                             }
                         }

@@ -137,13 +137,16 @@ class CaptureTests(unittest.TestCase):
             def run(argv, **kwargs):
                 calls.append(argv[0])
                 if argv[0] == "streaming.exe":
-                    kwargs["stdout"].write("第 2696 步渲染失败：PNG 解码失败：CRC error: expected 0x1 have 0x2".encode())
+                    kwargs["stdout"].write((
+                        "S5 decode_failed model=zone-062.glb worker=xgc-upload error=PNG 解码失败：CRC error\n"
+                        "第 2696 步渲染失败：PNG 解码失败：CRC error: expected 0x1 have 0x2"
+                    ).encode())
                     raise subprocess.CalledProcessError(101, argv)
                 self.assertEqual(argv[0], "robocopy.exe")
                 self.assertEqual(argv[1], source)
                 self.assertEqual(argv[3], file.name)
                 self.assertIn("/J", argv)
-                self.assertEqual(gzip.decompress((work / "post-failure.glb.gz").read_bytes()), b"first")
+                self.assertEqual(gzip.decompress((work / "post-failure" / f"{file.name}.gz").read_bytes()), b"first")
                 file.write_bytes(b"after")
                 (argv[2] / file.name).write_bytes(b"direct")
                 return subprocess.CompletedProcess(argv, 1)
@@ -154,8 +157,63 @@ class CaptureTests(unittest.TestCase):
                 capture_first.capture("streaming.exe", True, "unused")
             self.assertEqual(failed.exception.returncode, 101)
             self.assertEqual(calls, ["streaming.exe", "robocopy.exe"])
-            self.assertEqual(gzip.decompress((work / "unbuffered.glb.gz").read_bytes()), b"direct")
+            self.assertEqual(gzip.decompress((work / "direct" / f"{file.name}.gz").read_bytes()), b"direct")
             self.assertFalse((work / "receipt.json").exists())
+
+    def test_failed_prefetch_is_preserved_even_if_visible_read_recovers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = work / capture_first.ASSETS
+            source.mkdir()
+            file = source / "zone-059.glb"
+            file.write_bytes(b"recovered")
+            log = "S5 decode_failed model=zone-059.glb worker=xgc-upload error=PNG 解码失败：CRC error\n"
+
+            def copy(argv, **kwargs):
+                self.assertEqual(argv[1], source)
+                self.assertEqual(argv[3], file.name)
+                self.assertEqual(gzip.decompress((work / "post-failure" / f"{file.name}.gz").read_bytes()), b"recovered")
+                (argv[2] / file.name).write_bytes(b"direct")
+                return subprocess.CompletedProcess(argv, 1)
+
+            with patch.object(capture_first.subprocess, "run", side_effect=copy) as run:
+                capture_first.preserve_failed_read(work, log)
+                run.assert_called_once()
+            self.assertEqual(gzip.decompress((work / "direct" / f"{file.name}.gz").read_bytes()), b"direct")
+
+    def test_preserve_all_cached_reads_before_any_direct_copy(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            source = work / capture_first.ASSETS
+            source.mkdir()
+            files = ["zone-059.glb", "zone-124.glb"]
+            for name in files:
+                (source / name).write_bytes(name.encode())
+            log = "".join(f"S5 decode_failed model={name} worker=xgc-upload error=bad\n"
+                          for name in [files[0], files[0], files[1]])
+            calls = []
+
+            def copy(argv, **kwargs):
+                calls.append(argv[3])
+                (source / files[1]).write_bytes(b"changed")
+                (argv[2] / argv[3]).write_bytes(b"direct")
+                return subprocess.CompletedProcess(argv, 1)
+
+            with patch.object(capture_first.subprocess, "run", side_effect=copy):
+                capture_first.preserve_failed_read(work, log)
+            self.assertEqual(calls, files)
+            for name in files:
+                cached = work / "post-failure" / f"{name}.gz"
+                self.assertEqual(gzip.decompress(cached.read_bytes()), name.encode())
+
+    def test_only_fixture_models_can_select_a_post_failure_read(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            with patch.object(capture_first.subprocess, "run") as run:
+                for model in ("../outside.glb", "zone-128.glb", "zone-001.glb.extra"):
+                    log = f"S5 decode_failed model={model} worker=xgc-upload error=bad"
+                    capture_first.preserve_failed_read(work, log)
+                run.assert_not_called()
 
     def test_failed_diagnostic_copy_does_not_replace_the_original_error(self):
         with tempfile.TemporaryDirectory() as temp:

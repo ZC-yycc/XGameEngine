@@ -1,0 +1,20 @@
+running 1 test
+test streaming ... S5 run_dir=session-restore-f1d2f808e9c74cf2a127ebccb2f8718b\2gib-16260-1798388113134614900
+XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo
+S5 gpu_timestamp_period_ns=1 passes_per_frame=3
+S5 profile=2gib steps=3600 simulated_seconds=60.000 zones=128 viewport=1280x720 msaa=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } fixture_disk_bytes=2148041728 fixture_rgba8_bytes=2147483648 setup_ms=0.757
+S5 checkpoint step=0 phase=outside cached_models=0 draw_calls=0
+S5 checkpoint step=8 phase=first_use cached_models=1 draw_calls=1
+S5 decode_failed model=zone-059.glb worker=xgc-upload error=不支持的网格：PNG 解码失败：CRC error: expected 0x303aead0 have 0x20d77d6b while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk.
+
+thread 'streaming' (15676) panicked at crates\xgc-host\tests\streaming.rs:345:35:
+第 1744 步渲染失败：网格加载失败：不支持的网格：PNG 解码失败：CRC error: expected 0x6f3b984c have 0x855c1af7 while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    streaming
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 32.88s

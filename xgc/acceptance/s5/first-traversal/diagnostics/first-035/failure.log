@@ -1,0 +1,19 @@
+running 1 test
+test streaming ... S5 run_dir=session-fault-183f2dcd057f4a389fe449e0e7c1f0ec\2gib-14784-1798388105011653000
+S5 gpu_timestamp_period_ns=1 passes_per_frame=2
+S5 profile=2gib steps=3600 simulated_seconds=60.000 zones=128 viewport=1280x720 msaa=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } fixture_disk_bytes=2148041728 fixture_rgba8_bytes=2147483648 setup_ms=1.075
+S5 checkpoint step=0 phase=outside cached_models=0 draw_calls=0
+S5 checkpoint step=8 phase=first_use cached_models=1 draw_calls=1
+S5 decode_failed model=zone-035.glb worker=xgc-upload error=不支持的网格：PNG 解码失败：CRC error: expected 0x4a77127d have 0x5e4cd7d9 while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk.
+
+thread 'streaming' (14712) panicked at crates\xgc-host\tests\streaming.rs:345:35:
+第 498 步渲染失败：网格加载失败：不支持的网格：PNG 解码失败：CRC error: expected 0x4a77127d have 0x5e4cd7d9 while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    streaming
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 1.60s

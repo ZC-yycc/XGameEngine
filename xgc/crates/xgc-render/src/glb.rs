@@ -242,8 +242,20 @@ impl ModelSource {
         })
     }
 
-    pub(crate) fn decode(self) -> Result<Mesh, MeshError> {
-        load_glb_bytes(&self.bytes, self.external.as_ref())
+    fn decode(self) -> Result<Mesh, MeshError> {
+        self.decode_with(|_, _| {})
+    }
+
+    /// 失败时仍持有解码器实际收到的输入。外部 glTF 拼装的临时容器不能当作原文件。
+    pub(crate) fn decode_with(
+        self,
+        failed: impl FnOnce(&[u8], &MeshError),
+    ) -> Result<Mesh, MeshError> {
+        load_glb_bytes(&self.bytes, self.external.as_ref()).inspect_err(|err| {
+            if self.external.is_none() {
+                failed(&self.bytes, err);
+            }
+        })
     }
 }
 

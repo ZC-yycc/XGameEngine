@@ -21,6 +21,8 @@ use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_render::{PrefetchWait, Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{GlobalTransform, WorldData};
 
+#[path = "streaming/decode.rs"]
+mod decode;
 #[cfg(windows)]
 #[path = "support/display.rs"]
 mod display;
@@ -279,8 +281,9 @@ fn streaming() {
     let mut first_visible = None;
     let start = Instant::now();
     let assets = asset_paths(Some(&assets_root), &[]);
-    let (mut runner, meshes) = ScriptedRunner::with_assets(restore(&data), assets.clone());
+    let (mut runner, mut meshes) = ScriptedRunner::with_assets(restore(&data), assets.clone());
     assert!(meshes.is_empty(), "没有根运动时启动不应预读模型");
+    let decode_failure = decode::watch(&mut meshes, &run);
     let mut renderer = Renderer::for_game(meshes, runner.world(), Default::default());
     renderer.set_sample_count(1);
     assert_eq!(runner.fixed_dt(), 1.0_f32 / 60.0);
@@ -484,6 +487,9 @@ fn streaming() {
         "回访首区的整帧 RGBA 哈希应与首次一致"
     );
     drop((renderer, target, context, runner));
+    // 先等预取线程退出，以免漏掉最后一个在飞任务。同步重读成功也不能算干净的一轮。
+    let failures = decode_failure.lock().unwrap();
+    assert!(failures.is_empty(), "S5 遍历期间模型解码失败：{failures:?}");
     assert_eq!(world_hash, headless_hash(&data, assets, profile.steps));
 
     for phase in [

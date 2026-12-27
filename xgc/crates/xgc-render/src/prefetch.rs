@@ -11,11 +11,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use xgc_asset::AssetPaths;
 use xgc_base::EntityKey;
 use xgc_world::{GlobalTransform, LodGroup, MeshRenderer, World};
 
-use super::assets::{mesh_path_error, MeshCache};
+use super::assets::{mesh_path_error, MeshCache, ModelReader};
 use super::glb::{MeshError, ModelSource};
 use super::gpu_mesh::{build_gpu_mesh, GpuMesh};
 use super::mesh::Mesh;
@@ -78,7 +77,7 @@ pub(crate) struct PrefetchGpu {
 
 struct PrefetchJob {
     model: String,
-    assets: AssetPaths,
+    reader: ModelReader,
 }
 
 /// 预取完成、尚未挂进缓存的一条模型（CPU + GPU 资源都已就绪）。
@@ -139,7 +138,7 @@ impl ModelPrefetch {
     }
 
     /// 发起一次预取；在飞已满或模型已在飞时返回 `false`。
-    pub(crate) fn start(&mut self, model: String, assets: AssetPaths) -> bool {
+    pub(crate) fn start(&mut self, model: String, reader: ModelReader) -> bool {
         if self.inflight.len() >= PREFETCH_DEPTH
             || self.inflight.contains(&model)
             || self.failed_recently(&model)
@@ -161,7 +160,7 @@ impl ModelPrefetch {
         }
         let job = PrefetchJob {
             model: model.clone(),
-            assets,
+            reader,
         };
         if !self.pipeline.as_ref().unwrap().send(job) {
             self.drop_workers();
@@ -309,7 +308,7 @@ impl ModelPrefetch {
 }
 
 struct ModelRead {
-    model: String,
+    job: PrefetchJob,
     source: Result<ModelSource, MeshError>,
     read: std::ops::Range<Instant>,
 }
@@ -317,30 +316,32 @@ struct ModelRead {
 fn read_source(job: PrefetchJob) -> ModelRead {
     let begin = Instant::now();
     let source = job
-        .assets
+        .reader
+        .paths
         .resolve(&job.model)
         .map_err(mesh_path_error)
-        .and_then(|path| ModelSource::read(&job.assets, &path));
+        .and_then(|path| ModelSource::read(&job.reader.paths, &path));
     ModelRead {
-        model: job.model,
+        job,
         source,
         read: begin..Instant::now(),
     }
 }
 
 fn upload_model(
-    job: ModelRead,
+    input: ModelRead,
     gpu: &mut Option<PrefetchGpu>,
     ready: &Receiver<PrefetchGpu>,
 ) -> PrefetchOutcome {
+    let ModelRead { job, source, read } = input;
     let mut stages = Stages {
-        read: job.read,
+        read,
         decode: None,
         upload: None,
     };
-    let result = job.source.and_then(|source| {
+    let result = source.and_then(|source| {
         let begin = Instant::now();
-        let mesh = source.decode();
+        let mesh = job.reader.decode(&job.model, source);
         let decoded = Instant::now();
         stages.decode = Some(begin..decoded);
         let mesh = mesh?;

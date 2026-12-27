@@ -25,30 +25,59 @@ ROOT = HERE / "first-traversal" / "journal"
 
 
 class ReadFailureTests(unittest.TestCase):
+    @staticmethod
+    def trajectory(path):
+        raw = gzip.decompress((path / "frames.tsv.gz").read_bytes())
+        rows = csv.DictReader(io.StringIO(raw.decode()), delimiter="\t")
+        return [(int(r["step"]), r["zone"], r["phase"], r["probe_rgba8"]) for r in rows]
+
+    def test_recovered_prefetch_failure_still_invalidates_the_complete_run(self):
+        # 对照组只在预取报错后修复第 59 区的一个字节。整段画面与健康组一致，
+        # 两次复读也都正常，只有解码原文与进程失败能排除把它计为一次通过。
+        root = HERE / "first-traversal/diagnostics/recovered-059"
+        injected = root.parent / "first-059"
+        log = (root / "failure.log").read_text(encoding="utf8")
+        self.assertEqual(log.count("S5 decode_failed model=zone-059.glb worker=xgc-upload"), 1)
+        self.assertIn("S5 遍历期间模型解码失败", log)
+        self.assertIn("test result: FAILED", log)
+        self.assertNotIn("步渲染失败", log)
+        self.assertNotIn("S5 first_use_zones=", log)
+        trace = self.trajectory(root)
+        self.assertEqual(len(trace), 3600)
+        control, = root.parent.glob("session-clean-*")
+        receipt = json.loads((control / "receipt.json").read_bytes())
+        self.assertEqual(receipt["fixture_sha256"], FIXTURE)
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        check_round(control, receipt, "window", reference)
+        self.assertEqual(trace, self.trajectory(control))
+        failed = gzip.decompress((injected / "post-failure.glb.gz").read_bytes())
+        clean = gzip.decompress((injected / "unbuffered.glb.gz").read_bytes())
+        self.assertNotEqual(failed, clean)
+        self.assertTrue(gzip.decompress((root / "decode-input.glb.gz").read_bytes()) == failed)
+        for name in ("post-failure", "unbuffered"):
+            self.assertTrue(gzip.decompress((root / f"{name}.glb.gz").read_bytes()) == clean)
+
     def test_failed_reads_match_the_logged_crc(self):
-        for zone, first, step, saved, offset, changed in [
-            (6, 92, 3480, 3480, 1_762_486, (0x6e, 0x66)),
-            (62, 876, 2696, 2640, 6_413_748, (0xa9, 0xa1)),
-            (59, 834, 834, 780, 13_835_700, (0xd8, 0xd0)),
+        for zone, first, step, saved, changes in [
+            (6, 92, 3480, 3480, [(1_762_486, 0x6e, 0x66)]),
+            (62, 876, 2696, 2640, [(6_413_748, 0xa9, 0xa1)]),
+            (59, 834, 834, 780, [(13_835_700, 0xd8, 0xd0)]),
+            (35, 498, 498, 480, [(12_322_293, 0xe3, 0x63), (12_322_301, 0xe7, 0x67)]),
+            (124, 1744, 1744, 1740, [(5_150_452, 0xc7, 0xcf)]),
         ]:
             with self.subTest(zone=zone):
-                self.check_failure(zone, first, step, saved, offset, changed)
+                self.check_failure(zone, first, step, saved, changes)
 
-    def check_failure(self, zone, first, step, saved, offset, changed):
+    def check_failure(self, zone, first, step, saved, changes):
         phase = "first" if first == step else "revisit"
         root = HERE / f"first-traversal/diagnostics/{phase}-{zone:03}"
         log = (root / "failure.log").read_text(encoding="utf8")
         self.assertIn(f"第 {step} 步渲染失败", log)
         self.assertIn("test result: FAILED", log)
 
-        def trajectory(path):
-            raw = gzip.decompress((path / "frames.tsv.gz").read_bytes())
-            rows = csv.DictReader(io.StringIO(raw.decode()), delimiter="\t")
-            return [(int(r["step"]), r["zone"], r["phase"], r["probe_rgba8"]) for r in rows]
-
         # 失败步不一定是检查点，严格比对全部落盘帧，不推断未写出的尾段。
-        reference = trajectory(load_series(ROOT / "head", "window")[0][0])
-        self.assertEqual(trajectory(root), reference[:saved])
+        reference = self.trajectory(load_series(ROOT / "head", "window")[0][0])
+        self.assertEqual(self.trajectory(root), reference[:saved])
         self.assertEqual(reference[first][1:3], (str(zone), "first_use"))
         self.assertEqual(reference[step][1:3], (str(zone), "first_use" if first == step else "revisit"))
 
@@ -67,22 +96,38 @@ class ReadFailureTests(unittest.TestCase):
             self.assertNotEqual(fingerprint(failed, set()), FIXTURE)
             entry[2] = expected_file[2]
             self.assertEqual(fingerprint(failed, set()), FIXTURE)
-        else:
-            self.assertEqual(offset % 4096, 3508)
-            self.assertEqual(cached[offset] ^ direct[offset], 0x08)
-        self.assertEqual((cached[offset], direct[offset]), changed)
-        self.assertTrue(cached[:offset] == direct[:offset] and cached[offset+1:] == direct[offset+1:])
+        elif zone == 35:
+            # 显式放入的坏样本是 59，实际先报错的是 35。确认渲染线程报的 CRC
+            # 确实来自后台解码器最早拿到的内容，且与进程退出后普通复读逐字节相同。
+            self.assertIn("S5 decode_failed model=zone-035.glb worker=xgc-upload", log)
+            self.assertTrue(gzip.decompress((root / "decode-input.glb.gz").read_bytes()) == cached)
+        elif zone == 124:
+            # 采集当时只能留下一份解码原文。第 834 步已成功绘制，第二次
+            # 故障的直接证据限于进程退出后的两种读取，不能把前一份归给分区 124。
+            self.assertIn("S5 decode_failed model=zone-059.glb worker=xgc-upload", log)
+            self.assertEqual(reference[834][1:3], ("59", "first_use"))
+            injected = gzip.decompress((root.parent / "first-059/post-failure.glb.gz").read_bytes())
+            self.assertTrue(gzip.decompress((root / "decode-059.glb.gz").read_bytes()) == injected)
 
         # 只复核已知夹具的单个 IDAT。用真实的两份读取结果独立计算报错中的数值。
         start = direct.index(b"IDAT")
         end = start + 4 + int.from_bytes(direct[start-4:start], "big")
-        self.assertLess(start, offset)
-        self.assertLess(offset, end)
+        restored = bytearray(cached)
+        for offset, actual, reference_byte in changes:
+            self.assertLess(start, offset)
+            self.assertLess(offset, end)
+            self.assertEqual((cached[offset], direct[offset]), (actual, reference_byte))
+            self.assertEqual((actual ^ reference_byte).bit_count(), 1)
+            restored[offset] = reference_byte
+        self.assertTrue(restored == direct, "还有未记入的差异")
         expected = int.from_bytes(direct[end:end+4], "big")
         self.assertEqual(zlib.crc32(direct[start:end]), expected)
         observed = zlib.crc32(cached[start:end])
         self.assertNotEqual(observed, expected)
-        self.assertIn(f"CRC error: expected {expected:#x} have {observed:#x}", log)
+        crc = f"CRC error: expected {expected:#x} have {observed:#x}"
+        self.assertIn(crc, next(line for line in log.splitlines() if f"第 {step} 步渲染失败" in line))
+        if zone == 35:
+            self.assertIn(crc, next(line for line in log.splitlines() if line.startswith("S5 decode_failed")))
 
 
 class MemoryTests(unittest.TestCase):

@@ -46,8 +46,40 @@ struct CachedMesh {
     last_frame: u64,
 }
 
+type DecodeFailure = std::sync::Arc<dyn Fn(&str, &[u8], &MeshError) + Send + Sync>;
+
+/// 同步导入、并行导入和预取共享读路径与诊断，工作线程不持有缓存。
+#[derive(Clone)]
+pub(crate) struct ModelReader {
+    pub(crate) paths: AssetPaths,
+    failure: Option<DecodeFailure>,
+}
+
+impl ModelReader {
+    fn load(&self, model: &str) -> Result<Option<Mesh>, MeshError> {
+        if model.starts_with("builtin://") {
+            return Ok(builtin_mesh(model));
+        }
+        match self.paths.resolve(model) {
+            Ok(path) => self
+                .decode(model, ModelSource::read(&self.paths, &path)?)
+                .map(Some),
+            Err(ReadPathError::Missing { .. }) => Ok(None),
+            Err(err) => Err(mesh_path_error(err)),
+        }
+    }
+
+    pub(crate) fn decode(&self, model: &str, source: ModelSource) -> Result<Mesh, MeshError> {
+        source.decode_with(|bytes, err| {
+            if let Some(report) = &self.failure {
+                report(model, bytes, err);
+            }
+        })
+    }
+}
+
 pub struct MeshCache {
-    assets: AssetPaths,
+    pub(crate) reader: ModelReader,
     meshes: HashMap<String, CachedMesh>,
     materials: HashMap<String, MaterialAsset>,
     budget_bytes: usize,
@@ -74,7 +106,10 @@ impl MeshCache {
 
     pub fn with_assets(assets: AssetPaths) -> Self {
         Self {
-            assets,
+            reader: ModelReader {
+                paths: assets,
+                failure: None,
+            },
             meshes: HashMap::new(),
             materials: HashMap::new(),
             budget_bytes: MODEL_CACHE_BUDGET_BYTES,
@@ -88,13 +123,17 @@ impl MeshCache {
         }
     }
 
-    /// 预取 worker 要的读路径表（根 + `search_paths` 兜底）；`AssetPaths` 是轻量值。
-    pub(crate) fn assets(&self) -> AssetPaths {
-        self.assets.clone()
+    /// 在启动导入前注册。只在 GLB 解码失败的线程上借出模型名和原始字节，
+    /// 不重读、不改变错误传播和预取冷却。回调应自行处理诊断写入失败。
+    pub fn on_glb_decode_error(
+        &mut self,
+        report: impl Fn(&str, &[u8], &MeshError) + Send + Sync + 'static,
+    ) {
+        self.reader.failure = Some(std::sync::Arc::new(report));
     }
 
     pub fn root(&self) -> &Path {
-        self.assets.root()
+        self.reader.paths.root()
     }
 
     pub fn len(&self) -> usize {
@@ -157,7 +196,7 @@ impl MeshCache {
             self.touch(model);
             return Ok(self.resident(model));
         }
-        let Some(mesh) = read_model(&self.assets, model)? else {
+        let Some(mesh) = self.reader.load(model)? else {
             return Ok(None);
         };
         Ok(self.install(model, mesh))
@@ -212,7 +251,7 @@ impl MeshCache {
     /// 不让整个实体从画面消失（`--check` 才负责把悬空引用点名）。
     pub fn material(&mut self, reference: &str) -> Result<Option<&MaterialAsset>, MeshError> {
         if !self.materials.contains_key(reference) {
-            let path = match self.assets.resolve_direct(reference) {
+            let path = match self.reader.paths.resolve_direct(reference) {
                 Ok(path) => path,
                 Err(err) => match mesh_path_error(err) {
                     // 悬空引用由体检点名，渲染仍保留模型材质。
@@ -234,7 +273,7 @@ impl MeshCache {
 
     /// HUD 与体检、打包共用项目直达规则，解析和解码的结果由 Renderer 缓存。
     pub(crate) fn load_ui_image(&self, reference: &str) -> Option<ImageData> {
-        let path = self.assets.resolve_direct(reference).ok()?;
+        let path = self.reader.paths.resolve_direct(reference).ok()?;
         ImageData::load(&path).ok()
     }
 
@@ -448,17 +487,6 @@ pub(crate) fn mesh_footprint_bytes(mesh: &Mesh) -> usize {
         }
     }
     bytes
-}
-
-fn read_model(assets: &AssetPaths, model: &str) -> Result<Option<Mesh>, MeshError> {
-    if model.starts_with("builtin://") {
-        return Ok(builtin_mesh(model));
-    }
-    match assets.resolve(model) {
-        Ok(path) => ModelSource::read(assets, &path)?.decode().map(Some),
-        Err(ReadPathError::Missing { .. }) => Ok(None),
-        Err(err) => Err(mesh_path_error(err)),
-    }
 }
 
 pub(crate) fn mesh_path_error(err: ReadPathError) -> MeshError {

@@ -1,0 +1,26 @@
+running 1 test
+test streaming ... S5 run_dir=session-decoder-f074711556ee45feb11b93d3965f0693\2gib-15956-1798388437942070000
+XGC S5 refresh_millihertz=Some(60000) window=1280x720 surface=Bgra8Unorm present_mode=Fifo
+S5 gpu_timestamp_period_ns=1 passes_per_frame=3
+S5 profile=2gib steps=3600 simulated_seconds=60.000 zones=128 viewport=1280x720 msaa=1 adapter=AdapterInfo { name: "NVIDIA GeForce RTX 2060", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: "NVIDIA", driver_info: "610.88", backend: Vulkan } fixture_disk_bytes=2148041728 fixture_rgba8_bytes=2147483648 setup_ms=1.026
+S5 checkpoint step=0 phase=outside cached_models=0 draw_calls=0
+S5 checkpoint step=8 phase=first_use cached_models=1 draw_calls=1
+S5 decode_failed model=zone-059.glb worker=xgc-upload error=不支持的网格：PNG 解码失败：CRC error: expected 0x303aead0 have 0x20d77d6b while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk.
+S5 startup_ns=770436700 first_visible_step=8 first_readback_ns=1045030800 through_traversal_ns=61100098000
+S5 dispatch_ms=14.826 writer_drain_ms=0.308
+S5 gpu_pass_sum samples=3600 p50_ms=0.686 p95_ms=1.208 p99_ms=2.780 max_ms=4.664
+S5 gpu_span samples=3600 p50_ms=14.860 p95_ms=15.630 p99_ms=15.976 max_ms=49.766
+S5 start_to_present samples=3600 p50_ms=0.541 p95_ms=0.636 p99_ms=2.159 max_ms=101.911
+S5 present_gap samples=3599 p50_ms=16.679 p95_ms=17.762 p99_ms=20.088 max_ms=117.635
+
+thread 'streaming' (960) panicked at crates\xgc-host\tests\streaming.rs:492:5:
+S5 遍历期间模型解码失败：{"zone-059.glb": "worker=xgc-upload error=不支持的网格：PNG 解码失败：CRC error: expected 0x303aead0 have 0x20d77d6b while decoding ChunkType { type: IDAT, critical: true, private: false, reserved: false, safecopy: false } chunk."}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    streaming
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 64.70s
