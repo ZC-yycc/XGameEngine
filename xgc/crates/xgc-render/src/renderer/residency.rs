@@ -55,22 +55,33 @@ impl Renderer {
     }
 
     /// 接收一条预取结果：CPU 侧插入缓存（已驻留则丢弃），GPU 侧替换 / 插入。
-    fn accept_prefetch(&mut self, outcome: PrefetchOutcome) {
+    fn accept_prefetch(&mut self, outcome: PrefetchOutcome, ahead: Option<&GpuContext>) {
         let PrefetchOutcome { model, result, .. } = outcome;
         let Ok(prefetched) = result else {
             // 失败不在这里报错：模型真正可见时同步 `get` 会按原路径给出错误。
             return;
         };
+        let rigid = prefetched.mesh.skin.is_none() && prefetched.mesh.morph.is_none();
         if self.meshes.insert_prefetched(&model, prefetched.mesh) {
+            // 只在提前到达时编译。主线程已在等可见模型时，直接走本次绘制的按需路径。
+            if let Some(context) = ahead.filter(|_| rigid) {
+                self.cache.instanced.prepare(
+                    context,
+                    super::hdr::HDR_FORMAT,
+                    self.textures.as_ref().expect("已绑定预取设备"),
+                    self.scene_sample_count(context),
+                    prefetched.gpu.has_normals,
+                );
+            }
             // 同一个模型可能刚从 CPU 缓存淘汰、旧 GPU 资源还在；先清再挂新的。
             self.gpu_meshes.remove_model(&model);
             self.gpu_meshes.insert_prepared(model, prefetched.gpu);
         }
     }
 
-    fn drain_prefetch(&mut self) {
+    fn drain_prefetch(&mut self, context: &GpuContext) {
         while let Some(outcome) = self.model_prefetch.try_take() {
-            self.accept_prefetch(outcome);
+            self.accept_prefetch(outcome, Some(context));
         }
     }
 
@@ -126,7 +137,7 @@ impl Renderer {
                 self.prefetch_wait
                     .record(start..std::time::Instant::now(), result.as_ref());
                 if let Some(outcome) = result {
-                    self.accept_prefetch(outcome);
+                    self.accept_prefetch(outcome, None);
                 }
             }
         }
@@ -194,14 +205,14 @@ impl Renderer {
         self.bind_prefetch(context);
         self.prefetch_wait = Default::default();
         self.meshes.begin_frame();
-        self.drain_prefetch();
+        self.drain_prefetch(context);
         self.trim_models(world, eye);
     }
 
     /// 帧结束：解除固定、收预取结果、按距离 + 预算淘汰、补满预取名额。
     pub(super) fn end_model_frame(&mut self, context: &GpuContext, world: &World, eye: [f32; 3]) {
         self.meshes.end_frame();
-        self.drain_prefetch();
+        self.drain_prefetch(context);
         self.trim_models(world, eye);
         self.fill_prefetch(world, eye, PREFETCH_DEPTH);
         self.bind_prefetch(context);
@@ -213,6 +224,50 @@ mod tests {
     use super::*;
     use crate::MeshCache;
     use xgc_world::{Camera, GlobalTransform, LodLevel};
+
+    #[test]
+    fn shadow_bounds_follow_distance_but_keep_offscreen_primary_geometry() {
+        let mut world = World::new();
+        for x in [20.0, 120.0] {
+            world.spawn((
+                GlobalTransform {
+                    position: [x, 0.0, 0.0],
+                    ..Default::default()
+                },
+                LodGroup {
+                    levels: vec![
+                        LodLevel {
+                            model: "builtin://cube".into(),
+                            max_distance: 5.0,
+                        },
+                        LodLevel {
+                            model: "builtin://triangle".into(),
+                            max_distance: 10.0,
+                        },
+                    ],
+                },
+            ));
+        }
+        // 相机向 -Z 看，右侧实体也可能把影子投进视口。偏置恰好让它落在远级上界。
+        let list = crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 2.0);
+        assert_eq!(list.len(), 1);
+        assert_eq!(&*list.items[0].model, "builtin://triangle");
+        let mut meshes = MeshCache::new(".");
+        let fit = crate::shot::model_bounds(&world, &mut meshes, Some(&list))
+            .unwrap()
+            .unwrap();
+        assert_eq!(fit.min, [19.5, -0.5, -0.5]);
+        assert_eq!(fit.max, [20.5, 0.5, 0.5]);
+        // 截图取景仍需覆盖整个场景；不能让上面的子集污染完整世界的包围盒。
+        let full = crate::shot::scene_bounds(&world, &mut meshes)
+            .unwrap()
+            .unwrap();
+        assert_eq!(full.max, [120.5, 0.5, 0.5]);
+        let empty = crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 1.0);
+        assert!(crate::shot::model_bounds(&world, &mut meshes, Some(&empty))
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn game_launch_queues_nearest_models_before_device_creation() {

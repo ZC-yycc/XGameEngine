@@ -1,8 +1,7 @@
 use super::*;
 use crate::gpu::GpuContext;
 
-#[path = "../../../../tests/support/scratch.rs"]
-mod scratch;
+use crate::scratch;
 
 #[test]
 fn cooked_read_failure_reaches_worker_before_decode_and_gpu_binding() {

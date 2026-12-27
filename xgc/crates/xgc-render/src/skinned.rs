@@ -302,7 +302,7 @@ impl GpuContext {
             },
             count: None,
         };
-        let frame_layout = create_frame_layout(self, "xgc-skin-frame");
+        let frame_layout = create_frame_layout(self.device(), "xgc-skin-frame");
         let joints_layout =
             self.device()
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

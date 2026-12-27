@@ -6,9 +6,7 @@ use crate::{GpuContext, Renderer, ResourceDesc, ResourceUsage};
 use std::path::Path;
 use xgc_world::{Camera, LodLevel, SceneEnvironment};
 
-#[path = "../../tests/support/textured_glb.rs"]
-mod textured_glb;
-use textured_glb::{model, verify_models, write_models};
+use crate::textured_glb::{model, verify_models, write_models};
 
 fn level(name: &str, max_distance: f32) -> LodLevel {
     LodLevel {

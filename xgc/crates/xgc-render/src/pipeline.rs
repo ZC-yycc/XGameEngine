@@ -4,7 +4,7 @@ use super::assets::MeshCache;
 use super::camera::{mul, IDENTITY};
 use super::draw::DrawList;
 use super::gpu::{GpuContext, GpuError};
-use super::instanced::InstancedPipeline;
+use super::instanced::InstanceCache;
 use super::mesh::{builtin_mesh, Mesh};
 
 impl GpuContext {
@@ -418,7 +418,7 @@ impl TrianglePipeline {
 pub struct RenderCache {
     pipeline: Option<(wgpu::TextureFormat, TrianglePipeline)>,
     depth_pipeline: Option<(wgpu::TextureFormat, TrianglePipeline)>,
-    pub(crate) instanced: Option<InstancedPipeline>,
+    pub(crate) instanced: InstanceCache,
 }
 
 impl RenderCache {

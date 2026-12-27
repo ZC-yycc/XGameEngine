@@ -220,7 +220,15 @@ pub fn clip_planes(camera: &ShotCamera, scene_radius: f32) -> (f32, f32) {
 /// 蒙皮实体必须用**当前姿态**的包围盒：绑定姿态的盒子会把被关节移出去的顶点漏在
 /// 取景 / 级联拟合之外（旧端同样把 posed bounds 与保守盒求并后使用）。
 pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Bounds>, MeshError> {
-    let inputs = collect_bounds_inputs(world);
+    model_bounds(world, meshes, None)
+}
+
+pub(crate) fn model_bounds(
+    world: &World,
+    meshes: &mut MeshCache,
+    casters: Option<&super::draw::DrawList>,
+) -> Result<Option<Bounds>, MeshError> {
+    let inputs = collect_bounds_inputs(world, casters);
     let pending = meshes.pending_models(inputs.iter().map(|item| item.model));
     meshes.import_ordered(&pending, |batch| merge_bounds(&inputs, batch))
 }

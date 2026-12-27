@@ -38,6 +38,56 @@ def restore_tables(folder, log, temp):
 
 
 class RecordedTrials(unittest.TestCase):
+    def test_first_pipeline_pair_and_failed_second_launch(self):
+        archive = DATA / "diagnostics/first-pipeline-20261228.zip"
+        self.assertEqual(capture_first.digest(archive),
+                         "6cca385d6fff2f22994170bf7ca0440319ddcbebbb05078318d9b0c39d114eb1")
+        with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(archive) as z:
+            root = Path(tmp)
+            z.extractall(root)
+            reference = {"window": verify(HERE / "rounds-release/new-window-r1.summary.json", None)[0]}
+            prefix = "session-first-window-208429b416c344feb9e0058d89d18b6a"
+            source_ids, seen = None, set()
+            records = []
+            for side, first_ms, waits, thread in [("base", 95.7392, 0, "streaming"),
+                                                  ("head", 1.9322, 7, "xgc-instance")]:
+                folder = root / f"{prefix}-1-{side}"
+                record = json.loads((folder / "receipt.json").read_bytes())
+                records.append(record)
+                metrics, row = streaming.check_trial("window", folder, record, reference)
+                source_ids = source_ids or row["source_ids"]
+                memory.check_inputs(row, source_ids, seen)
+                self.assertEqual(record["fixture_sha256"], FIXTURE)
+                self.assertEqual(metrics["first_submit_ms"], first_ms)
+                self.assertEqual(metrics["first_wait_ms"], 0)
+                self.assertEqual(metrics["remaining_waits"], waits)
+                smoke = (root / f"smoke-{side}/streaming.log").read_text(encoding="utf8")
+                compile_line, = [line for line in smoke.splitlines() if "instance-compile" in line]
+                self.assertIn(f'thread=Some("{thread}")', compile_line)
+            self.assertNotEqual(records[0]["exe_sha256"], records[1]["exe_sha256"])
+            # 两次成功收据只是首对。下一次首次可见时，预取与同步都拿到了同一个坏字节。
+            folder = root / "failure"
+            log = (folder / "streaming.log").read_text(encoding="utf8")
+            self.assertIn(f"S5 run_dir={prefix}-2-head", log)
+            self.assertIn("第 1198 步渲染失败", log)
+            self.assertIn("test result: FAILED", log)
+            self.assertEqual(reference["window"][1198][:2], (85, "first_use"))
+            self.check_partial_frames(folder, reference["window"], 1140, 1080)
+            expected, = [f[2] for f in row["inputs"] if f[0] == "zone-085.glb"]
+            clean = (folder / "direct.glb").read_bytes()
+            self.assertEqual(hashlib.sha256(clean).hexdigest(), expected)
+            self.assertTrue(clean == (folder / "after-direct.glb").read_bytes())
+            changed = bytearray(clean)
+            changed[10_163_709] ^= 0x80
+            start = clean.index(b"IDAT")
+            end = start + 4 + int.from_bytes(clean[start-4:start], "big")
+            for stage in ("prefetch", "sync"):
+                self.assertTrue(changed == (folder / f"{stage}.glb").read_bytes())
+                line, = [s for s in log.splitlines() if f"stage={stage} " in s]
+                self.assertIn(f"have {zlib.crc32(changed[start:end]):#x}", line)
+            changed[10_163_701] ^= 0x80
+            self.assertTrue(changed == (folder / "post-failure.glb").read_bytes())
+
     def test_joint_failure_is_not_a_complete_batch(self):
         archive = DATA / "diagnostics/joint-20261228.zip"
         self.assertEqual(capture_first.digest(archive),
@@ -90,20 +140,13 @@ class RecordedTrials(unittest.TestCase):
         self.assertIn("non-zero exit status 101", (root / "joint.err").read_text(encoding="utf8"))
         self.check_failed_process(root / "failure", names[-1], end, reference["window"], row["inputs"], seen)
 
-    def check_failed_process(self, folder, name, end, reference, healthy, seen):
-        log = (folder / "measure.log").read_text(encoding="utf8")
-        self.assertIn("test result: FAILED", log)
-        self.assertNotIn("S5 first_use_zones=", log)
-        run = re.search(r"S5 run_dir=(.+)", log)[1]
-        self.assertEqual(run.split("\\")[0], name)
-        self.assertGreater(int(run.split("-")[-1]), end)
-        self.assertEqual(reference[946][:2], (67, "first_use"))
-        # 只核对已写出的 900 帧和 7 批 GPU 时间戳，不推断最后 46 步的画面。
+    def check_partial_frames(self, folder, reference, steps, timed):
+        # 日志与 GPU 时间戳按不同批次落盘，不推断失败之前尚未写出的画面。
         def table(key):
             return list(csv.DictReader(io.StringIO((folder / f"{key}.tsv").read_text()), delimiter="\t"))
 
         frames, gpu = table("frames"), table("gpu")
-        self.assertEqual((len(frames), len(gpu)), (900, 840 * 3))
+        self.assertEqual((len(frames), len(gpu)), (steps, timed * 3))
         for i, frame in enumerate(frames):
             self.assertEqual(int(frame["step"]), i)
             self.assertEqual((int(frame["zone"]) if frame["zone"] else None, frame["phase"],
@@ -112,6 +155,15 @@ class RecordedTrials(unittest.TestCase):
             self.assertEqual(int(timing["step"]), i // 3)
             self.assertGreaterEqual(int(timing["end_ns"]), int(timing["begin_ns"]))
 
+    def check_failed_process(self, folder, name, end, reference, healthy, seen):
+        log = (folder / "measure.log").read_text(encoding="utf8")
+        self.assertIn("test result: FAILED", log)
+        self.assertNotIn("S5 first_use_zones=", log)
+        run = re.search(r"S5 run_dir=(.+)", log)[1]
+        self.assertEqual(run.split("\\")[0], name)
+        self.assertGreater(int(run.split("-")[-1]), end)
+        self.assertEqual(reference[946][:2], (67, "first_use"))
+        self.check_partial_frames(folder, reference, 900, 840)
         files = json.loads((folder / "inputs.json").read_bytes())
         self.assertNotEqual(capture_first.fingerprint(files, seen), FIXTURE)
         self.assertEqual(len(seen), 16 * 130)

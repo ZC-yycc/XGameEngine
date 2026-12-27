@@ -61,6 +61,7 @@ impl Renderer {
     ) -> Result<T, GpuError> {
         // 稳态只查一次 HDR 目标。TAA 抖动在抽取成功后才推进，不能拿未抖动矩阵预判。
         let parallel = self.hdr.is_none()
+            && self.cache.instanced.is_empty()
             && !self.taa.is_enabled()
             && world.count::<MeshRenderer>() >= MIN_INSTANCES
             && static_draw_world(world);
@@ -83,7 +84,7 @@ impl Renderer {
             // 线程资源不足时，未创建的阶段仍由正常的按需入口补齐。
             // 主通道与阴影、实例上传重叠；共享的 OnceLock 负责在真正绑定时会合。
             let _compile = std::thread::Builder::new().spawn_scoped(scope, move || {
-                programs.for_mesh(context, normals);
+                programs.for_mesh(context.device(), normals);
             });
             // 阴影尺寸要等拟合结果，先用无投影时的最小占位，实际绘制沿用 ensure_sizes。
             let shadow = std::thread::Builder::new()
@@ -98,7 +99,7 @@ impl Renderer {
             self.shadow = shadow.ok().map(|job| job.join().unwrap());
             self.env_map = env.ok().map(|job| job.join().unwrap());
             self.hdr = hdr.ok().map(|job| job.join().unwrap());
-            self.cache.instanced = Some(pipeline);
+            self.cache.instanced.install(pipeline);
             render(self, list)
         })
     }

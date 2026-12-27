@@ -224,7 +224,25 @@ pub(crate) struct BoundsInput<'a> {
     pub(crate) pose: Option<Vec<[f32; 16]>>,
 }
 
-pub(crate) fn collect_bounds_inputs(world: &World) -> Vec<BoundsInput<'_>> {
+pub(crate) fn collect_bounds_inputs<'a>(
+    world: &'a World,
+    casters: Option<&DrawList>,
+) -> Vec<BoundsInput<'a>> {
+    // 绘制列表按持久 ID 排好序，已排除超距实体，尚未做相机视锥剔除。
+    // 只借它的成员资格。级联拟合仍取主 LOD，不能随相机切换成低模的盒子。
+    if let Some(list) = casters.filter(|_| world.count::<LodGroup>() != 0) {
+        let mut inputs = Vec::with_capacity(list.len());
+        for item in &list.items {
+            let key = world.key(item.entity).expect("本帧绘制项仍属于当前世界");
+            inputs.push(BoundsInput {
+                entity: item.entity,
+                model: world.primary_model(key).expect("已选级实体有主模型"),
+                transform: world.get::<GlobalTransform>(key).expect("绘制项有世界变换"),
+                pose: skeleton_pose(world, key),
+            });
+        }
+        return inputs;
+    }
     let mut inputs = Vec::with_capacity(world.count::<MeshRenderer>() + world.count::<LodGroup>());
     visit_draw_candidates(world, None, |key, entity, transform, model| {
         inputs.push(BoundsInput {

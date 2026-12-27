@@ -95,10 +95,10 @@ impl super::Renderer {
             {
                 Some(bounds) => Some(bounds),
                 None => {
-                    // 静态单模型已逐项求过相同的世界盒，未分组的列表仍走通用取景。
+                    // 未分组时也只拟合本帧投射体，避免取景路径把超距分区同步读进缓存。
                     let bounds = match self.visibility.scene_bounds() {
                         Some(bounds) => Some(bounds),
-                        None => crate::shot::scene_bounds(world, &mut self.meshes)
+                        None => crate::shot::model_bounds(world, &mut self.meshes, Some(list))
                             .map_err(|err| GpuError::Mesh(err.to_string()))?,
                     };
                     if let Some(cache) = self.static_draw_cache.as_mut() {

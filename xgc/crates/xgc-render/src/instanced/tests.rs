@@ -1,5 +1,5 @@
 use super::instance_buffer_capacity;
-use crate::{GpuContext, MeshCache, Renderer, ResourceDesc, ResourceUsage};
+use crate::{scratch, textured_glb, GpuContext, MeshCache, Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{GlobalTransform, MeshRenderer, Transform, World};
 
 fn target(gpu: &GpuContext) -> wgpu::Texture {
@@ -173,6 +173,151 @@ fn invisible_first_batch_waits_for_a_real_draw() {
             renderer.render(&gpu, &texture, &world).unwrap().draw_calls,
             1
         );
+        assert_eq!(CREATED.get(), [0, 1]);
+    }
+}
+
+// 首个分区在预取半径内、绘制距离外。等真实 GLB 到达再移近，避免把 IO 竞态
+// 当成编译回归。首次绘制不能在主线程编译，没用到的另一种变体仍须按需创建。
+#[test]
+fn streamed_lod_prepares_only_its_first_variant_off_the_render_thread() {
+    use std::time::{Duration, Instant};
+    use xgc_world::{Camera, LodGroup, LodLevel};
+
+    let Ok(gpu) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let root = scratch::Scratch::new();
+    textured_glb::write_models(&root.0, 1, 32);
+    assert!(textured_glb::verify_models(&root.0, 1, 32) > 0);
+    let texture = target(&gpu);
+    let mut world = World::new();
+    world.set_environment(xgc_world::SceneEnvironment {
+        lights: Vec::new(),
+        ambient: [1.0; 3],
+    });
+    world.spawn((GlobalTransform::default(), Camera::default()));
+    let key = world.spawn((
+        GlobalTransform {
+            position: [0.0, 0.0, -12.0],
+            ..Default::default()
+        },
+        LodGroup {
+            levels: vec![LodLevel {
+                model: textured_glb::model(0),
+                max_distance: 6.0,
+            }],
+        },
+    ));
+    let mut renderer = Renderer::for_game(MeshCache::new(&root.0), &world, Default::default());
+    renderer.set_sample_count(1);
+    CREATED.set([0, 0]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while renderer.gpu_mesh_count() == 0 {
+        assert_eq!(
+            renderer
+                .render_game(&gpu, &texture, &world)
+                .unwrap()
+                .draw_calls,
+            0
+        );
+        assert!(Instant::now() < deadline, "未收到首个分区");
+    }
+    world.get_mut::<GlobalTransform>(key).unwrap().position[2] = -4.0;
+    for _ in 0..2 {
+        assert_eq!(
+            renderer
+                .render_game(&gpu, &texture, &world)
+                .unwrap()
+                .draw_calls,
+            1
+        );
+        assert_eq!(CREATED.get(), [0, 0], "首区在绘制线程编译");
+    }
+    world.spawn((
+        GlobalTransform::default(),
+        MeshRenderer {
+            model: "builtin://triangle".into(),
+        },
+    ));
+    assert_eq!(
+        renderer
+            .render_game(&gpu, &texture, &world)
+            .unwrap()
+            .draw_calls,
+        2
+    );
+    assert_eq!(CREATED.get(), [1, 0]);
+}
+
+#[test]
+fn streamed_lod_shadow_fit_does_not_import_distant_zones() {
+    use xgc_world::{Camera, LodGroup, LodLevel};
+
+    let Ok(gpu) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let root = scratch::Scratch::new();
+    textured_glb::write_models(&root.0, 8, 256);
+    let texture = target(&gpu);
+    let mut world = World::new();
+    world.spawn((GlobalTransform::default(), Camera::default()));
+    // 保留真正的阴影投射体，防止只跳过没有几何的空帧就通过。
+    world.spawn((
+        GlobalTransform {
+            position: [0.0, 0.0, -4.0],
+            ..Default::default()
+        },
+        MeshRenderer {
+            model: "builtin://cube".into(),
+        },
+    ));
+    for zone in 0..8 {
+        world.spawn((
+            GlobalTransform {
+                position: [128.0 + zone as f32, 0.0, -4.0],
+                ..Default::default()
+            },
+            LodGroup {
+                levels: vec![LodLevel {
+                    model: textured_glb::model(zone),
+                    max_distance: 6.0,
+                }],
+            },
+        ));
+    }
+    let mut renderer = Renderer::for_game(MeshCache::new(&root.0), &world, Default::default());
+    let stats = renderer.render_game(&gpu, &texture, &world).unwrap();
+    assert_eq!(stats.draws, 1);
+    assert_eq!(stats.directional_shadow_passes, 4);
+    assert!(renderer.meshes().contains("builtin://cube"));
+    assert_eq!(
+        renderer.meshes().len(),
+        1,
+        "首帧驻留 {} 字节",
+        renderer.meshes().bytes()
+    );
+}
+
+#[test]
+fn streamed_lod_rechecks_the_target_after_background_compilation() {
+    let Ok(gpu) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let textures = super::TextureBinding::new(&gpu);
+    let format = wgpu::TextureFormat::Rgba16Float;
+    let mut cache = super::InstanceCache::default();
+    cache.prepare(&gpu, format, &textures, 1, true);
+    assert!(!cache.is_empty());
+    // 模拟交接之前切换 MSAA。旧变体不能用于 4× 附件，下一次访问应复用重建的管线。
+    CREATED.set([0, 0]);
+    for _ in 0..2 {
+        let pipeline = cache.get(&gpu, format, &textures, 4);
+        assert_eq!(pipeline.programs.sample_count, 4);
+        pipeline.programs.for_mesh(gpu.device(), true);
         assert_eq!(CREATED.get(), [0, 1]);
     }
 }

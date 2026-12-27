@@ -9,6 +9,13 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::fmt;
 
+#[cfg(test)]
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
+#[cfg(test)]
+#[path = "../tests/support/textured_glb.rs"]
+mod textured_glb;
+
 mod animated_pose;
 mod assets;
 mod bloom;

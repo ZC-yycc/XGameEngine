@@ -14,10 +14,13 @@ use super::mesh::Mesh;
 use super::pipeline::RenderCache;
 use super::texture_bind::TextureBinding;
 
+mod cache;
+pub(crate) use cache::InstanceCache;
+
 // 只有不可变的编译输入和一次性初始化槽可以跨线程共享。
 // 实例字节、分组与绑定组仍由绘制线程独占，直到 set_pipeline 才需要等待编译完成。
 pub(crate) struct InstanceVariants {
-    // 顶点法线是着色器编译常量。共用布局，只有可见的批次才触发对应管线编译。
+    // 顶点法线是着色器编译常量。首次流式预取只准备已上传模型对应的那一条。
     variants: [OnceLock<wgpu::RenderPipeline>; 2],
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -63,36 +66,52 @@ impl GpuContext {
         texture_layout: &wgpu::BindGroupLayout,
         sample_count: u32,
     ) -> InstancedPipeline {
-        let shader = self
-            .device()
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("xgc-instanced"),
-                source: wgpu::ShaderSource::Wgsl(INSTANCED_WGSL.into()),
+        InstancedPipeline::new(self.device(), format, depth, texture_layout, sample_count)
+    }
+}
+
+impl InstancedPipeline {
+    fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth: bool,
+        texture_layout: &wgpu::BindGroupLayout,
+        sample_count: u32,
+    ) -> Self {
+        let start = crate::prefetch::trace_enabled().then(std::time::Instant::now);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("xgc-instanced"),
+            source: wgpu::ShaderSource::Wgsl(INSTANCED_WGSL.into()),
+        });
+        let camera_layout = create_frame_layout(device, "xgc-instanced-camera");
+        let instance_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("xgc-instanced-models"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    // 模型矩阵 64B + 颜色 16B + 材质（metallic / roughness）16B。
+                    min_binding_size: wgpu::BufferSize::new(96),
+                },
+                count: None,
+            }],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("xgc-instanced-layout"),
+            bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout],
+            push_constant_ranges: &[],
+        });
+        if let Some(start) = start {
+            crate::prefetch::trace(|| {
+                format!(
+                    "wall={} instance-layout us={}",
+                    crate::prefetch::trace_wall_ms(),
+                    start.elapsed().as_micros()
+                )
             });
-        let camera_layout = create_frame_layout(self, "xgc-instanced-camera");
-        let instance_layout =
-            self.device()
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("xgc-instanced-models"),
-                    entries: &[wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::VERTEX,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Storage { read_only: true },
-                            has_dynamic_offset: false,
-                            // 模型矩阵 64B + 颜色 16B + 材质（metallic / roughness）16B。
-                            min_binding_size: wgpu::BufferSize::new(96),
-                        },
-                        count: None,
-                    }],
-                });
-        let pipeline_layout =
-            self.device()
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("xgc-instanced-layout"),
-                    bind_group_layouts: &[&camera_layout, &instance_layout, texture_layout],
-                    push_constant_ranges: &[],
-                });
+        }
         InstancedPipeline {
             programs: Arc::new(InstanceVariants {
                 variants: Default::default(),
@@ -115,7 +134,7 @@ impl GpuContext {
 impl InstanceVariants {
     pub(crate) fn for_mesh(
         &self,
-        context: &GpuContext,
+        device: &wgpu::Device,
         has_normals: bool,
     ) -> &wgpu::RenderPipeline {
         self.variants[usize::from(has_normals)].get_or_init(|| {
@@ -136,64 +155,74 @@ impl InstanceVariants {
                 constants: &constants,
                 ..Default::default()
             };
-            context
-                .device()
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&self.layout),
-                    vertex: wgpu::VertexState {
-                        module: &self.shader,
-                        entry_point: Some("vs"),
-                        compilation_options: compilation_options(),
-                        buffers: &[
-                            wgpu::VertexBufferLayout {
-                                array_stride: 12,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
-                            },
-                            wgpu::VertexBufferLayout {
-                                array_stride: 8,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![1 => Float32x2],
-                            },
-                            // 法线流：模型没导法线时缓冲里是全零（片元退回导数叉积）。
-                            wgpu::VertexBufferLayout {
-                                array_stride: 12,
-                                step_mode: wgpu::VertexStepMode::Vertex,
-                                attributes: &wgpu::vertex_attr_array![2 => Float32x3],
-                            },
-                            wgpu::VertexBufferLayout {
-                                array_stride: 4,
-                                step_mode: wgpu::VertexStepMode::Instance,
-                                attributes: &wgpu::vertex_attr_array![3 => Uint32],
-                            },
-                        ],
-                    },
-                    primitive: wgpu::PrimitiveState::default(),
-                    depth_stencil: self.depth.then_some(wgpu::DepthStencilState {
-                        format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: true,
-                        depth_compare: wgpu::CompareFunction::Less,
-                        stencil: wgpu::StencilState::default(),
-                        bias: wgpu::DepthBiasState::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count: self.sample_count,
-                        ..Default::default()
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &self.shader,
-                        entry_point: Some("fs"),
-                        compilation_options: compilation_options(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: self.format,
-                            blend: Some(wgpu::BlendState::REPLACE),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview: None,
-                    cache: None,
-                })
+            let start = crate::prefetch::trace_enabled().then(std::time::Instant::now);
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&self.layout),
+                vertex: wgpu::VertexState {
+                    module: &self.shader,
+                    entry_point: Some("vs"),
+                    compilation_options: compilation_options(),
+                    buffers: &[
+                        wgpu::VertexBufferLayout {
+                            array_stride: 12,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: 8,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![1 => Float32x2],
+                        },
+                        // 法线流：模型没导法线时缓冲里是全零（片元退回导数叉积）。
+                        wgpu::VertexBufferLayout {
+                            array_stride: 12,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![2 => Float32x3],
+                        },
+                        wgpu::VertexBufferLayout {
+                            array_stride: 4,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![3 => Uint32],
+                        },
+                    ],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: self.depth.then_some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: self.sample_count,
+                    ..Default::default()
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &self.shader,
+                    entry_point: Some("fs"),
+                    compilation_options: compilation_options(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: Some(wgpu::BlendState::REPLACE),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview: None,
+                cache: None,
+            });
+            if let Some(start) = start {
+                crate::prefetch::trace(|| {
+                    format!(
+                        "wall={} instance-compile normals={has_normals} us={} thread={:?}",
+                        crate::prefetch::trace_wall_ms(),
+                        start.elapsed().as_micros(),
+                        std::thread::current().name()
+                    )
+                });
+            }
+            pipeline
         })
     }
 }
@@ -266,19 +295,7 @@ impl RenderCache {
             context.clear_scene_view(view, request.clear_color)?;
             return Ok(0);
         }
-        if self
-            .instanced
-            .as_ref()
-            .is_none_or(|p| p.programs.format != format || p.programs.sample_count != sample_count)
-        {
-            self.instanced = Some(context.create_instanced_pipeline(
-                format,
-                true,
-                textures.layout(),
-                sample_count,
-            ));
-        }
-        let pipeline = self.instanced.as_mut().unwrap();
+        let pipeline = self.instanced.get(context, format, textures, sample_count);
 
         let static_hit = request.static_cache_key.is_some_and(|key| {
             pipeline.static_key == Some(key) && !pipeline.static_prepared.is_empty()
@@ -529,7 +546,11 @@ impl RenderCache {
                 let Some(mesh) = gpu_meshes.get(draw.mesh_key.as_ref()) else {
                     continue;
                 };
-                pass.set_pipeline(pipeline.programs.for_mesh(context, mesh.has_normals));
+                pass.set_pipeline(
+                    pipeline
+                        .programs
+                        .for_mesh(context.device(), mesh.has_normals),
+                );
                 pass.set_bind_group(0, &camera_bind, &[]);
                 pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));

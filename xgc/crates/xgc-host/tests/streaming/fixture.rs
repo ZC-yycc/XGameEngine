@@ -106,7 +106,7 @@ pub(super) fn verify_assets(root: &Path, profile: Profile) -> u64 {
 
 pub(super) fn scene(profile: Profile) -> (WorldData, EntityId) {
     let mut world = World::new();
-    // 方向光的阴影包围盒会提前导入全部分区。均匀光照也让探针区分不同贴图。
+    // 均匀光照让探针区分不同贴图，方向光下的分区读取由渲染器回归单独覆盖。
     world.set_environment(SceneEnvironment {
         lights: Vec::new(),
         ambient: [1.0; 3],
