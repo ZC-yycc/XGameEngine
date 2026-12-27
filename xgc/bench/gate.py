@@ -47,6 +47,8 @@ def probes(workloads):
              for package, target, _ in workloads.values() if target != "m0_bench"}
     if "import_1gb" in workloads:
         files.add(Path("crates/xgc-render/tests/support/textured_glb.rs"))
+    if "script_dispatch_10k" in workloads:
+        files.add(Path("tests/support/scratch.rs"))
     return sorted(files)
 
 

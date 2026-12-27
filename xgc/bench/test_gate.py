@@ -1,5 +1,6 @@
 """回归门禁必须拒绝漏测、缩小规模和可重复的退化。"""
 import json
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,19 @@ class Workflow(unittest.TestCase):
         self.assertIn(Path("crates/xgc-store/tests/snapshot_10k.rs"), gate.probes(gate.WORKLOADS))
         self.assertIn(Path("crates/xgc-script/tests/script_dispatch_10k.rs"), gate.probes(gate.WORKLOADS))
         self.assertIn(Path("crates/xgc-sim/tests/physics_5k.rs"), gate.probes(gate.WORKLOADS))
+
+    def test_sparse_baseline_includes_files_referenced_by_each_probe(self):
+        import gate
+        # 基线只检出 crates 和 vendor。即使本机工作树里碰巧有同名文件，
+        # 每个探针也要把 #[path] 引用的测试代码列入同源校验和复制清单。
+        for name, workload in (gate.WORKLOADS | gate.GPU_WORKLOADS).items():
+            files = set(gate.probes({name: workload}))
+            for probe in files:
+                source = (gate.HERE / probe).read_text(encoding="utf8")
+                for relative in re.findall(r'(?m)^\s*#\[path\s*=\s*"([^"]+)"\]', source):
+                    dependency = (gate.HERE / probe.parent / relative).resolve()
+                    with self.subTest(workload=name, dependency=relative):
+                        self.assertIn(dependency.relative_to(gate.HERE), files)
 
 
 class Gate(unittest.TestCase):
