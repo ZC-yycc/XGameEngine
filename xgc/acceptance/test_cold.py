@@ -153,40 +153,64 @@ class InstancedPipelines(unittest.TestCase):
             failed = json.loads((out / "failures.json").read_bytes())
             self.assertEqual(set(failed), {"base/first/native-50000-1.log", "head/first/native-50000-1.log"})
 
+    def check_paired_images(self, archive, missed_counts):
+        root = zipfile.Path(archive)
+        pairs = root / "pairs"
+        self.assertFalse((pairs / "failures.json").exists())
+        metadata = json.loads((pairs / "pairs.json").read_bytes())
+        self.assertNotEqual(metadata["sha256"]["base"], metadata["sha256"]["head"])
+        with zipfile.ZipFile(PackageDigest.evidence / "frames.zip") as previous:
+            self.assertEqual(metadata["inputs"], json.loads(previous.read("s1-confirm/inputs.json")))
+        self.assertEqual(metadata["inputs"], json.loads((root / "s1/inputs.json").read_bytes()))
+        expected = []
+        for i in range(5):
+            step = -1 if i % 2 else 1
+            for count, cooked in cold.ORDER[::step]:
+                for side in ("base", "head")[::step]:
+                    expected.append((cold.filename(i, count, cooked), side))
+        runs = metadata["runs"]
+        self.assertEqual([(run["log"], run["side"]) for run in runs], expected)
+        self.assertEqual(len({run["image"].lower() for run in runs}), len(expected))
+        adapters = set()
+        for name, side in expected:
+            for phase in ("first", "repeat"):
+                row = cold.record(pairs / side / phase / name, "S1_COLD ")
+                adapters.add(row["adapter"])
+                passed = row["ms"]["to_first_frame"] <= cold.BUDGET
+                # 旧收据保留每一份负样本，不允许用同名第二次进程覆盖首次超限。
+                self.assertEqual(passed, phase == "repeat" or row["instances"] not in missed_counts[side])
+        self.assertEqual(len(adapters), 1)
+        for side, counts in missed_counts.items():
+            if counts:
+                with self.assertRaisesRegex(SystemExit, f"超过 .* 的记录有 {10 * len(counts)} 份"):
+                    cold.verify(pairs / side / "first", 5)
+            else:
+                cold.verify(pairs / side / "first", 5)
+            cold.verify(pairs / side / "repeat", 5)
+        cold.verify(root / "s1", 5)
+        cold.verify(root / "s3", 5, cold.CROWD_ORDER)
+        return metadata
+
     def test_new_image_and_same_image_are_separate_batches(self):
         with zipfile.ZipFile(cold.HERE / "s1/evidence/variants-20261227.zip") as archive:
-            root = zipfile.Path(archive)
-            pairs = root / "pairs"
-            self.assertFalse((pairs / "failures.json").exists())
-            metadata = json.loads((pairs / "pairs.json").read_bytes())
-            self.assertNotEqual(metadata["sha256"]["base"], metadata["sha256"]["head"])
-            with zipfile.ZipFile(PackageDigest.evidence / "frames.zip") as previous:
-                self.assertEqual(metadata["inputs"], json.loads(previous.read("s1-confirm/inputs.json")))
-            self.assertEqual(metadata["inputs"], json.loads((root / "s1/inputs.json").read_bytes()))
-            expected = []
-            for i in range(5):
-                step = -1 if i % 2 else 1
-                for count, cooked in cold.ORDER[::step]:
-                    for side in ("base", "head")[::step]:
-                        expected.append((cold.filename(i, count, cooked), side))
-            runs = metadata["runs"]
-            self.assertEqual([(run["log"], run["side"]) for run in runs], expected)
-            self.assertEqual(len({run["image"].lower() for run in runs}), len(expected))
-            adapters = set()
-            for name, side in expected:
-                for phase in ("first", "repeat"):
-                    row = cold.record(pairs / side / phase / name, "S1_COLD ")
-                    adapters.add(row["adapter"])
-                    passed = row["ms"]["to_first_frame"] <= cold.BUDGET
-                    # 固定本批测量的正负样本，不能用同名第二次进程覆盖首次超限。
-                    self.assertEqual(passed, phase == "repeat" or (side == "head" and row["instances"] == 50000))
-            self.assertEqual(len(adapters), 1)
-            for side, misses in (("base", 20), ("head", 10)):
-                with self.assertRaisesRegex(SystemExit, f"超过 .* 的记录有 {misses} 份"):
-                    cold.verify(pairs / side / "first", 5)
-                cold.verify(pairs / side / "repeat", 5)
-            cold.verify(root / "s1", 5)
-            cold.verify(root / "s3", 5, cold.CROWD_ORDER)
+            self.check_paired_images(archive, {"base": {50000, 200000}, "head": {200000}})
+
+    def test_first_view_reuses_previous_binary_and_all_inputs(self):
+        with zipfile.ZipFile(cold.HERE / "s1/evidence/first-view-20261227.zip") as archive:
+            metadata = self.check_paired_images(archive, {"base": {200000}, "head": set()})
+            with zipfile.ZipFile(cold.HERE / "s1/evidence/variants-20261227.zip") as previous:
+                baseline = json.loads(previous.read("pairs/pairs.json"))
+            self.assertEqual(metadata["sha256"]["base"], baseline["sha256"]["head"])
+            self.assertEqual(metadata["inputs"], baseline["inputs"])
+            self.assertTrue({item["image"] for item in metadata["runs"]}.isdisjoint(
+                item["image"] for item in baseline["runs"]))
+            # 首次创建的成本必须真实下降。仅比较总时间会混入磁盘与建世界的波动。
+            for count, cooked in cold.ORDER:
+                for i in range(5):
+                    name = cold.filename(i, count, cooked)
+                    records = [cold.record(zipfile.Path(archive) / "pairs" / side / "first" / name,
+                                           "S1_COLD ") for side in ("base", "head")]
+                    self.assertLess(records[1]["ms"]["render"], records[0]["ms"]["render"])
 
 
 if __name__ == "__main__":

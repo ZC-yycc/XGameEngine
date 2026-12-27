@@ -221,6 +221,7 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-render/src/bloom.wgsl` | 光晕三个片元入口：`fs_bright`（软膝式取亮部）/ `fs_down`（一次双线性降采样）/ `fs_blur`（9 抽头二项核，方向由参数给横或纵） |
 | `crates/xgc-render/src/taa.rs` | 时间抗锯齿（旧端 `taa.rs` 同口径）：`TaaSettings`（`enabled` / `history_weight`，默认关、上界 0.98）+ 8 相 Halton(2,3) 抖动（帧号纯函数）、像素→裁剪 / 纹理两套换算、`jitter_projection`；`TaaStage` 管两张 `Rgba16Float` 历史乒乓与上一帧未抖动视图投影（`set_sample_count` 换档重建管线并清历史），深度反投影重投影 + 3×3 邻域钳制后 `mix`，换尺寸重建、关掉即释放；`reset_history()` 清重投影状态（相机瞬移 / 切场景帧调用，历史纹理保留） |
 | `crates/xgc-render/src/taa.wgsl` | TAA 解析着色器：当前色 + 深度 + 历史，`blend <= 0` / 相机背后 / 越界直通当前帧，天空按视线推 1e4 只保留旋转视差 |
+| `crates/xgc-render/src/renderer/first_view.rs` | 静态大批次首帧并行准备。只读驻留或内建几何，主通道到绑定管线时才等待，模型读取与提交顺序不变 |
 | `crates/xgc-render/src/renderer/settings.rs` | 画面设置入口：`set_sky` / `set_exposure` / `set_bloom` / `set_fxaa` / `set_shadow_settings` / `set_taa` / `set_ssao`（都经各自的 `sanitized()`），从 `renderer.rs` 按行数预算拆出 |
 | `crates/xgc-render/src/renderer/taa_pass.rs` | TAA 的每帧编排：`taa_begin` 返回抖动后的场景矩阵、`taa_resolve` 解析成可采样纹理并计 pass、`taa_history_size` 是诊断口径；关着两步都原样返回 |
 | `crates/xgc-render/src/ssao.rs` | 环境光遮蔽（旧端 `ssao.rs` 同口径）：`SsaoSettings`（`enabled` / `strength` / `radius` / `bias`，默认关；`strength <= 0` 与关等价）+ 固定种子 LCG 的 16 抽头半球核 + 半分辨率 AO → [1,4,6,4,1]/16 可分离模糊 → 全分辨率乘算四趟 pass；`SsaoParams` 448 字节，退化矩阵把强度写 0（画面逐位不变），换尺寸重建、关掉释放；深度绑定与着色器声明随场景采样数切换（`set_sample_count`） |
@@ -337,11 +338,11 @@ cargo run -q --release -p xgc-cli --offline -- bench
 
 > 当前门槛以 [CUTOVER.md](CUTOVER.md#仍开放的割接条件) 为准。12 月 26 日已完成 [M3 变体结构覆盖和嵌套实例](acceptance/m3-apply/README.md)。[S1 静态城复验](acceptance/s1/README.md)更新了 GPU、交换链、进程专用显存和磁盘加载读数。
 
-1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)实窗五轮首区等待为零。[机械盘离屏等待已分段](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)，[发布包摘要和首帧](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)已复测。[S1 新文件名首次启动](acceptance/s1/README.md#2026-12-27-实例化管线首次编译)已分开复核，50k 两个入口各通过五轮。继续处理机械盘首遍、S1 200k 原生与发布包首次超限和实窗后续分区长卡顿，补齐全套中档自动验收与发布档。
+1. **M5 完整矩阵**。十项微基准已覆盖，见[同机配对门禁](bench/README.md)。[S2、S4](acceptance/README.md#物理场与脚本城中档复测)已完成本机采集和托管机离线复核接入。[S5 未预热首遍](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)实窗和 NVMe 离屏五轮 p99 已通过，[实窗检查点](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)已改为后台写入。[实窗内存组](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)已改为独立副本，两组各五轮通过。[分区 6 回访 CRC 异常](acceptance/s5/README.md#独立副本读取异常)可离线复核，根因尚未确定。[多级 LOD 首次可见](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)实窗五轮首区等待为零。[机械盘离屏等待已分段](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)，[发布包摘要和首帧](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)已复测。继续处理机械盘首遍和实窗后续分区长卡顿，补齐全套中档自动验收与发布档。
 2. **M6 跨机隔离回滚**（需第二台验收机；本机搬迁隔离复验已过）+ 打包密码学签名 / 跨机器增量。
 3. **收尾项**：M1 200 行正文旧参考（5,973 B / 2,770 token）同口径复现；原生窗口交换链 / 真实编辑态操控与 present 收据。
 
-已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、[正式调度](docs/reference.md)、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、[S1 固定文件名两档与新文件名 50k 首帧](acceptance/s1/README.md#2026-12-27-实例化管线首次编译)、S2、[S3](acceptance/s3/README.md)、S4、S5 预热后遍历、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
+已收口项：视觉对等（`xgc gate` 151 checkpoint + 四图、`xgc parity` 严格线）、逐帧 trace、[正式调度](docs/reference.md)、跨系统并行、M0、M1 功能、M3 普通预制体与变体 Apply / 嵌套实例 / 实窗 Gizmo、M4 P0/P1 与 182 Lua 绑定、[S1 两档原生与发布包的首次、同名再次及固定文件名首帧](acceptance/s1/README.md#2026-12-27-首帧管线与静态列表并行准备)、S2、[S3](acceptance/s3/README.md)、S4、S5 预热后遍历、S6（根窗口 present 仍留独立边界）、稳态零分配（Rapier 运动残量另计）。逐轮证据见 CUTOVER.md。
 
    角色回归分三个文件：`crates/xgc-sim/tests/character_kcc.rs`（水平 KCC + 台阶 + 陡坡挤入 + 顶着墙起跳 / 贴墙下落：撞墙 / 斜墙滑 / 球体阻挡 / 刚体优先 / `Replace` 换代后仍移动 / 默认调度陡坡不挤入 / 小半径胶囊上台阶 / 低台阶抬升 / 带刚体不被角色系统写 / 确定性）、
    `crates/xgc-sim/tests/character_ground.rs`（竖直 / 地面 / 坡：自由落体 / 跳跃弧线 / 站地不沉 / 站坡不滑 / 走上 30° 坡 / 走下 30° 坡贴地吸附 / 走出坡沿落地 / 落到箱顶 / 60° 坡上会滑下去 / 50° 迟滞带内站得住 / 地面法线与下滑标志回填 / 瞬态位移跳过重力并写三轴速度 / 确定性）、

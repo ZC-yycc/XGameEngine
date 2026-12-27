@@ -12,7 +12,7 @@ use crate::gpu::GpuContext;
 use crate::{BloomSettings, FxaaSettings, ToneMapMode};
 
 const TONE_MAP_WGSL: &str = include_str!("../tone_map.wgsl");
-const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub(super) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// 曝光、光晕强度、三级权重和曲线开关，与 `ToneParams` 的 32 字节布局一致。
 const TONE_PARAMS_BYTES: usize = 32;
 
@@ -259,13 +259,7 @@ impl HdrStage {
             exposure,
             tone_map,
         } = look;
-        if self
-            .pipeline
-            .as_ref()
-            .is_none_or(|(current, _)| *current != format)
-        {
-            self.pipeline = Some((format, self.create_pipeline(context, format)));
-        }
+        self.ensure_pipeline(context, format);
         let pipeline = &self.pipeline.as_ref().unwrap().1;
         let bits = [
             exposure.to_bits(),
@@ -324,6 +318,16 @@ impl HdrStage {
             pass.draw(0..3, 0..1);
         }
         context.queue().submit(Some(encoder.finish()));
+    }
+
+    pub(super) fn ensure_pipeline(&mut self, context: &GpuContext, format: wgpu::TextureFormat) {
+        if self
+            .pipeline
+            .as_ref()
+            .is_none_or(|(current, _)| *current != format)
+        {
+            self.pipeline = Some((format, self.create_pipeline(context, format)));
+        }
     }
 
     fn create_pipeline(

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use super::assets::MeshCache;
 use super::camera::Mat4;
@@ -14,16 +14,22 @@ use super::mesh::Mesh;
 use super::pipeline::RenderCache;
 use super::texture_bind::TextureBinding;
 
-pub struct InstancedPipeline {
+// 只有不可变的编译输入和一次性初始化槽可以跨线程共享。
+// 实例字节、分组与绑定组仍由绘制线程独占，直到 set_pipeline 才需要等待编译完成。
+pub(crate) struct InstanceVariants {
     // 顶点法线是着色器编译常量。共用布局，只有可见的批次才触发对应管线编译。
     variants: [OnceLock<wgpu::RenderPipeline>; 2],
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
     depth: bool,
-    camera_layout: wgpu::BindGroupLayout,
-    instance_layout: wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
     sample_count: u32,
+}
+
+pub struct InstancedPipeline {
+    pub(crate) programs: Arc<InstanceVariants>,
+    camera_layout: wgpu::BindGroupLayout,
+    instance_layout: wgpu::BindGroupLayout,
     /// 实例缓冲与绑定组跨帧复用（只增不减）：50k 实例每帧 4.8MB 新建 buffer/bind
     /// 是纯开销，稳态只需 `write_buffer` 覆盖。
     instance_slots: Vec<(wgpu::Buffer, wgpu::BindGroup, u64)>,
@@ -88,14 +94,16 @@ impl GpuContext {
                     push_constant_ranges: &[],
                 });
         InstancedPipeline {
-            variants: Default::default(),
-            shader,
-            layout: pipeline_layout,
-            depth,
+            programs: Arc::new(InstanceVariants {
+                variants: Default::default(),
+                shader,
+                layout: pipeline_layout,
+                depth,
+                format,
+                sample_count,
+            }),
             camera_layout,
             instance_layout,
-            format,
-            sample_count,
             instance_slots: Vec::new(),
             scratch: Vec::new(),
             static_key: None,
@@ -104,8 +112,12 @@ impl GpuContext {
     }
 }
 
-impl InstancedPipeline {
-    fn for_mesh(&self, context: &GpuContext, has_normals: bool) -> &wgpu::RenderPipeline {
+impl InstanceVariants {
+    pub(crate) fn for_mesh(
+        &self,
+        context: &GpuContext,
+        has_normals: bool,
+    ) -> &wgpu::RenderPipeline {
         self.variants[usize::from(has_normals)].get_or_init(|| {
             let mut constants = HashMap::new();
             let label = if has_normals {
@@ -257,7 +269,7 @@ impl RenderCache {
         if self
             .instanced
             .as_ref()
-            .is_none_or(|p| p.format != format || p.sample_count != sample_count)
+            .is_none_or(|p| p.programs.format != format || p.programs.sample_count != sample_count)
         {
             self.instanced = Some(context.create_instanced_pipeline(
                 format,
@@ -517,7 +529,7 @@ impl RenderCache {
                 let Some(mesh) = gpu_meshes.get(draw.mesh_key.as_ref()) else {
                     continue;
                 };
-                pass.set_pipeline(pipeline.for_mesh(context, mesh.has_normals));
+                pass.set_pipeline(pipeline.programs.for_mesh(context, mesh.has_normals));
                 pass.set_bind_group(0, &camera_bind, &[]);
                 pass.set_bind_group(1, &pipeline.instance_slots[draw.slot].1, &[]);
                 pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));

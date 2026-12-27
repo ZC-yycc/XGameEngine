@@ -68,13 +68,13 @@ impl Cluster {
 
 // WebGPU 齐次裁剪的六个半空间。只有最大支撑点也严格落在平面外才丢整组。
 // 在消去大坐标前预留浮点运算误差，非有限输入和贴边盒一律保留。
-struct Frustum {
+pub(super) struct Frustum {
     planes: [[f32; 4]; 6],
     scale: [f32; 4],
 }
 
 impl Frustum {
-    fn new(matrix: Mat4) -> Self {
+    pub(super) fn new(matrix: Mat4) -> Self {
         let row = |i: usize| [matrix[i], matrix[i + 4], matrix[i + 8], matrix[i + 12]];
         let w = row(3);
         let plane = |i: usize, sign: f32| std::array::from_fn(|j| w[j] + sign * row(i)[j]);
@@ -92,7 +92,7 @@ impl Frustum {
         }
     }
 
-    fn intersects(&self, bounds: &Bounds) -> bool {
+    pub(super) fn intersects(&self, bounds: &Bounds) -> bool {
         // 远平面 w-z 的两项可能相消，不能用相减之后的系数估算舍入误差。
         let mut scale = self.scale[3] + 1.0;
         for a in 0..3 {

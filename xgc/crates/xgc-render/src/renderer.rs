@@ -28,6 +28,7 @@ use xgc_base::render_settings::{
     BloomSettings, FxaaSettings, ShadowSettings, SkySettings, SsaoSettings, TaaSettings,
     ToneMapMode, DEFAULT_SHADOW_RESOLUTION, EXPOSURE_DEFAULT,
 };
+mod first_view;
 mod hdr;
 mod residency;
 mod scene_target;

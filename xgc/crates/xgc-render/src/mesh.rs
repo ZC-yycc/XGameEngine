@@ -55,6 +55,10 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    pub(crate) fn has_vertex_normals(&self) -> bool {
+        self.normals.len() == self.positions.len() && !self.normals.is_empty()
+    }
+
     pub fn new(positions: Vec<[f32; 3]>, indices: Vec<u32>) -> Self {
         Self {
             positions,

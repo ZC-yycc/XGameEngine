@@ -172,7 +172,7 @@ pub(crate) fn build_gpu_mesh(
         vertex_buffer,
         uv_buffer,
         normal_buffer,
-        has_normals: mesh.normals.len() == mesh.positions.len() && !mesh.normals.is_empty(),
+        has_normals: mesh.has_vertex_normals(),
         index_buffer,
         texture_group,
         vertices: mesh.positions.len() as u32,

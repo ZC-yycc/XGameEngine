@@ -129,6 +129,10 @@ impl MeshCache {
         std::mem::take(&mut self.evicted)
     }
 
+    pub(crate) fn resident(&self, model: &str) -> Option<&Mesh> {
+        self.meshes.get(model).map(|entry| &entry.mesh)
+    }
+
     pub(crate) fn contains(&self, model: &str) -> bool {
         self.meshes.contains_key(model)
     }
@@ -151,7 +155,7 @@ impl MeshCache {
     pub fn get(&mut self, model: &str) -> Result<Option<&Mesh>, MeshError> {
         if self.meshes.contains_key(model) {
             self.touch(model);
-            return Ok(self.meshes.get(model).map(|entry| &entry.mesh));
+            return Ok(self.resident(model));
         }
         let Some(mesh) = read_model(&self.assets, model)? else {
             return Ok(None);
