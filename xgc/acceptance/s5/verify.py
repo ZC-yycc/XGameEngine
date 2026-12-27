@@ -17,6 +17,7 @@ def analyze(raw, final, peak, *, bounded=True):
     rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8")), delimiter="\t"))
     assert len(rows) == 3600
 
+    draw_calls = allocation_calls = allocation_bytes = 0
     seen = set()
     colors = {}
     previous = None
@@ -39,6 +40,11 @@ def analyze(raw, final, peak, *, bounded=True):
         assert int(row["cached_models"]) == len(seen)
         assert int(row["draws"]) == int(row["draw_calls"]) == int(zone is not None)
         assert int(row["logical_passes"]) > 0
+        draw_calls += int(row["draw_calls"])
+        calls, size = int(row["allocation_calls"]), int(row["allocation_bytes"])
+        assert calls >= 0 and size >= 0
+        allocation_calls += calls
+        allocation_bytes += size
         render = int(row["render_to_submit_ns"])
         submit = int(row["step_to_submit_ns"])
         wait = int(row["submit_to_readback_ns"])
@@ -51,19 +57,23 @@ def analyze(raw, final, peak, *, bounded=True):
 
     assert len(seen) == len(colors) == len(set(colors.values())) == 128
     assert previous == 0
-    assert sum(int(row["draw_calls"]) for row in rows) == 2830
-    assert re.search(r"\bfinal_hash=10a0d1abf5619588\b", final)
+    assert draw_calls == 2830
+    state_hash = re.search(r"\bfinal_hash=([a-f0-9]{16})\b", final)[1]
+    assert state_hash == "10a0d1abf5619588"
     assert re.search(r"\bfinal_rgba8_hash=b4f069535f7d1645\b", final)
 
     durations = sorted(int(row["step_to_submit_ns"]) for row in rows)
-    p99 = durations[(len(rows) * 99 + 99) // 100 - 1] / 1_000_000
+    p50, p95, p99 = (durations[(len(rows) * rank + 99) // 100 - 1] / 1_000_000
+                     for rank in (50, 95, 99))
     slow = sum(ns > 4_000_000 for ns in durations)
     if bounded:
         for key in ("max_resident_models", "max_gpu_meshes"):
             match = re.search(rf"\b{key}=(\d+)", final)
             assert match is not None and 0 < int(match.group(1)) <= 32
     worst = max(rows, key=lambda row: int(row["step_to_submit_ns"]))
-    metrics = dict(p99_ms=p99, max_ms=durations[-1] / 1e6, above_4ms=slow,
+    metrics = dict(p50_ms=p50, p95_ms=p95, p99_ms=p99, max_ms=durations[-1] / 1e6,
+                   above_4ms=slow, draw_calls=draw_calls, state_hash=state_hash,
+                   allocation_calls=allocation_calls, allocation_bytes=allocation_bytes,
                    worst_step=int(worst["step"]), worst_phase=worst["phase"],
                    first_use_above_4ms=sum(row["phase"] == "first_use" and
                                            int(row["step_to_submit_ns"]) > 4_000_000
@@ -84,13 +94,13 @@ def verify(summary_path, results):
     assert summary["exit_code"] == 0
     assert summary["profile"] == "2gib" and summary["analysis_error"] is None
     peak = max(summary["observed_peak_working_set_bytes"], summary["test_printed_peak_working_set_bytes"])
-    semantic, rows, metrics = analyze(raw, summary["final_line"], peak,
-                                      bounded=not label.startswith("old-"))
+    semantic, _, metrics = analyze(raw, summary["final_line"], peak,
+                                   bounded=not label.startswith("old-"))
     p99, slow = metrics["p99_ms"], metrics["above_4ms"]
     assert abs(p99 - summary["analysis"]["step_to_submit"]["p99_ms"]) < 0.0001
     assert slow == summary["analysis"]["frames_above_4ms"]
-    assert sum(int(row["allocation_calls"]) for row in rows) == summary["analysis"]["allocation_calls"]
-    assert sum(int(row["allocation_bytes"]) for row in rows) == summary["analysis"]["allocation_bytes"]
+    assert metrics["allocation_calls"] == summary["analysis"]["allocation_calls"]
+    assert metrics["allocation_bytes"] == summary["analysis"]["allocation_bytes"]
     within_budget = metrics["passed"]
     print(f"{label}: raw_sha256={summary['sha256']['frames']} p99={p99:.4f} ms "
           f"above4ms={slow} peak={peak} B; 3600 steps / 2830 draws / 128 colors; "

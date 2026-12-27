@@ -172,6 +172,27 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(metrics["gap_before_start_ms"], 1141.6959)
         self.assertEqual(metrics["gap_start_to_end_ms"], 0.5962)
 
+    def test_window_report_covers_medium_workload(self):
+        folder, record = load_series(EVIDENCE / "journal" / "head", "window")[0]
+        reference, _, _ = verify(HERE / "rounds-release/new-window-r1.summary.json", None)
+        report = check_round(folder, record, "window", reference)
+        self.assertEqual(report["draw_calls"], 2830)
+        self.assertLess(report["p50_ms"], report["p95_ms"])
+        self.assertLess(report["p95_ms"], report["p99_ms"])
+        self.assertGreater(report["allocation_calls"], 0)
+        self.assertGreater(report["allocation_bytes"], report["allocation_calls"])
+        self.assertEqual(report["state_hash"], "10a0d1abf5619588")
+        self.assertEqual(report["setup_ms"], 0.628)
+        passes = report["gpu_passes"]
+        self.assertEqual(set(passes), {"xgc-clear-scene-pass", "xgc-instanced-pass",
+                                       "xgc-tone-map-pass", "xgc-s5-window-pass"})
+        self.assertEqual(passes["xgc-instanced-pass"]["samples"], 2830)
+        self.assertEqual(passes["xgc-clear-scene-pass"]["samples"], 770)
+        for stats in passes.values():
+            self.assertLessEqual(stats["p50_ms"], stats["p95_ms"])
+            self.assertLessEqual(stats["p95_ms"], stats["p99_ms"])
+            self.assertGreater(stats["p99_ms"], 0)
+
     def test_window_journal_is_bound_to_its_writer_and_traversal(self):
         root = EVIDENCE / "journal"
         prior = load(next((EVIDENCE / "read-ahead/window").glob("session-*")))

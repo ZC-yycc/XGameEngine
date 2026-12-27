@@ -20,6 +20,14 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def environment(window):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("XGC_S5_")}
+    env.update(XGC_S5_PROFILE="2gib", XGC_S5_GPU_TIMESTAMPS="1")
+    if window:
+        env["XGC_S5_WINDOW"] = "1"
+    return env
+
+
 def capture(exe, window, session):
     work = ROOT / session
     work.mkdir()
@@ -35,10 +43,8 @@ def capture(exe, window, session):
     files = list(target.iterdir())
     if len(files) != 130 or sum(f.stat().st_size for f in files) != 2_148_041_944:
         raise ValueError("夹具不完整")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("XGC_S5_")}
-    env.update(XGC_S5_PROFILE="2gib", XGC_S5_GPU_TIMESTAMPS="1", XGC_S5_SESSION=session)
-    if window:
-        env["XGC_S5_WINDOW"] = "1"
+    env = environment(window)
+    env["XGC_S5_SESSION"] = session
     log = work / "streaming.log"
     with log.open("xb") as output:
         subprocess.run([exe, "streaming", "--exact", "--ignored", "--nocapture",
@@ -66,27 +72,39 @@ def archive(captures):
     source = fixture_digest(ROOT / ASSETS, identities)
     for work, log, output, exe_sha in captures:
         assert fixture_digest(work / ASSETS, identities) == source
-        assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in log
         run, = work.glob("2gib-*")
-        assert Path(re.search(r"frames_tsv=(.+)", log)[1]).samefile(run / "frames.tsv")
-        dest = output / work.name
-        dest.mkdir()
-        final = re.search(r"^(S5 first_use_zones=.+?) frames_tsv=", log, re.M)[1]
-        receipt = dict(session=work.name, run=run.name, exe_sha256=exe_sha,
-                       fixture_sha256=source, copy="robocopy /J", sha256={},
-                       profile=re.search(r"^S5 profile=.+", log, re.M)[0],
-                       surface=next((s for s in log.splitlines() if s.startswith("XGC S5 ")), None),
-                       final=final)
-        tables = ["frames", "gpu"]
-        if receipt["surface"]:
-            tables.append("present")
-        for name in tables:
-            raw = (run / f"{name}.tsv").read_bytes()
-            receipt["sha256"][name] = hashlib.sha256(raw).hexdigest()
-            (dest / f"{name}.tsv.gz").write_bytes(gzip.compress(raw, mtime=0))
-        (dest / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
-                                           encoding="utf8", newline="\n")
-        print(work.name, source, flush=True)
+        archive_round(run, log, output / work.name, exe_sha, source, "robocopy /J")
+
+
+def write_payload(path, raw):
+    path.write_bytes(gzip.compress(raw, mtime=0))
+    return hashlib.sha256(raw).hexdigest()
+
+
+def archive_round(run, log, dest, exe_sha, source, copy, *, memory=None):
+    assert "test result: ok. 1 passed; 0 failed; 0 ignored;" in log
+    assert Path(re.search(r"frames_tsv=(.+)", log)[1]).samefile(run / "frames.tsv")
+    dest.mkdir()
+    final = re.search(r"^(S5 first_use_zones=.+?) frames_tsv=", log, re.M)[1]
+    receipt = dict(session=dest.name, run=run.name, exe_sha256=exe_sha,
+                   fixture_sha256=source, copy=copy, sha256={},
+                   profile=re.search(r"^S5 profile=.+", log, re.M)[0],
+                   surface=next((s for s in log.splitlines() if s.startswith("XGC S5 ")), None),
+                   final=final)
+    tables = ["frames", "gpu"]
+    if receipt["surface"]:
+        tables.append("present")
+    for name in tables:
+        raw = (run / f"{name}.tsv").read_bytes()
+        receipt["sha256"][name] = write_payload(dest / f"{name}.tsv.gz", raw)
+    if memory is not None:
+        # 使用原始绝对路径匹配帧表后再去掉机器名和目录，保留运行标识。
+        memory["benchmark_log"] = log.replace(str(run), run.name).splitlines()
+        raw = (json.dumps(memory, ensure_ascii=False, indent=2) + "\n").encode()
+        receipt["memory_sha256"] = write_payload(dest / "memory.json.gz", raw)
+    (dest / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n",
+                                       encoding="utf8", newline="\n")
+    print(dest.name, source, flush=True)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ import statistics
 import subprocess
 from pathlib import Path
 
+from wddm import combined_peak
+
 HERE = Path(__file__).resolve().parent
 ROUNDS = range(1, 6)
 GPU = ("physics_yard_gpu", "script_city_gpu")
@@ -122,16 +124,10 @@ def review(folder, yard, adapters):
         memory = json.loads((folder / f"{case}-memory-{i}.json").read_text(encoding="utf8"))
         replay = check_case("\n".join(memory["benchmark_log"]), case)
         frames.update((frame(gpu, yard), frame(replay, yard)))
-        dedicated = memory["peak_sampled_bytes"]
-        working = memory["peak_working_set_bytes"]
         inner = int(single(replay, r"GPU peak_working_set_bytes=Some\(([1-9]\d*)\)"))
-        if (memory["counter"] != r"GPU Process Memory\Dedicated Usage" or
-                not 10 <= memory["nonzero_polls"] <= memory["polls"] or
-                dedicated != max(delta["dedicated_bytes"] for delta in memory["changes"]) or
-                not dedicated > 0 or working < inner):
-            raise ValueError(f"{case} 第 {i} 轮内存记录无效")
+        total = combined_peak(memory, inner, BUDGET["peak_bytes"], f"{case} 第 {i} 轮")
         row.update(gpu_ms=timing(gpu, "GPU pass_sum"), span_ms=timing(gpu, "GPU span"),
-                   geometry_ms=timing(gpu, "GPU geometry"), peak_bytes=working + dedicated)
+                   geometry_ms=timing(gpu, "GPU geometry"), peak_bytes=total)
         if not all(math.isfinite(value) and value > 0 for value in row.values()):
             raise ValueError(f"{case} 第 {i} 轮数据无效")
         runs.append(row)

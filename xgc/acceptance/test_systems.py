@@ -54,6 +54,25 @@ class SystemReceipts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "内存记录无效"):
             systems.verify(self.root)
 
+    def test_inconsistent_counter_history_must_fail(self):
+        path = self.root / "physics_yard_gpu-memory-1.json"
+        raw = path.read_text(encoding="utf8")
+        for key in ("order", "duration", "budget", "negative", "polls"):
+            row = json.loads(raw)
+            if key == "order":
+                row["changes"].reverse()
+            elif key == "duration":
+                row["duration_ms"] = row["changes"][-1]["elapsed_ms"] - 1
+            elif key == "budget":
+                row["budget_bytes"] *= 2
+            elif key == "negative":
+                row["changes"][0]["dedicated_bytes"] = -1
+            else:
+                row["polls"] = row["nonzero_polls"] = 10
+            path.write_text(json.dumps(row), encoding="utf8")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "内存记录无效"):
+                systems.verify(self.root)
+
     def test_one_memory_overrun_must_fail(self):
         path = self.root / "script_city_gpu-memory-2.json"
         row = json.loads(path.read_text(encoding="utf8"))

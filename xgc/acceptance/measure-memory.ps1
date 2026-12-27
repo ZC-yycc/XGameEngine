@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Executable,
     [Parameter(ParameterSetName = 'City')][ValidateSet(50000, 200000)][int]$Instances = 200000,
     [Parameter(Mandatory, ParameterSetName = 'Crowd')][switch]$Crowd,
+    [Parameter(Mandatory, ParameterSetName = 'Stream')][switch]$Streaming,
     [Parameter(Mandatory, ParameterSetName = 'System')]
     [ValidateSet('physics_yard_gpu', 'script_city_gpu')][string]$SystemTest
 )
@@ -13,7 +14,15 @@ $category = [Diagnostics.PerformanceCounterCategory]::new('GPU Process Memory')
 if (-not $category.ReadCategory().Contains('Dedicated Usage')) {
     throw '本机未提供 WDDM 进程专用内存计数器'
 }
-$test = if ($Crowd) { 'crowd_500x200' } elseif ($SystemTest) { $SystemTest.ToLowerInvariant() } else { 'static_city' }
+$test = if ($Streaming) {
+    'streaming'
+} elseif ($Crowd) {
+    'crowd_500x200'
+} elseif ($SystemTest) {
+    $SystemTest.ToLowerInvariant()
+} else {
+    'static_city'
+}
 $start = [Diagnostics.ProcessStartInfo]::new(
     (Resolve-Path -LiteralPath $Executable).Path,
     "$test --exact --ignored --nocapture --test-threads=1"
@@ -22,7 +31,14 @@ $start.UseShellExecute = $false
 $start.CreateNoWindow = $true
 $start.RedirectStandardOutput = $true
 $start.RedirectStandardError = $true
-if ($Crowd) {
+if ($Streaming) {
+    # 由采集器核对输入指纹。拒绝用默认小样本或离屏进程替代实窗。
+    if ($env:XGC_S5_PROFILE -ne '2gib' -or $env:XGC_S5_WINDOW -ne '1' -or
+        $env:XGC_S5_GPU_TIMESTAMPS -ne '1') {
+        throw '请通过 S5 内存采集器启动实窗观测'
+    }
+    $ticks = [Collections.Generic.List[long]]::new()
+} elseif ($Crowd) {
     $start.Environment['XGC_S3_GPU_TIMESTAMPS'] = '1'
 } elseif (-not $SystemTest) {
     $start.Environment['XGC_S1_INSTANCES'] = "$Instances"
@@ -47,7 +63,7 @@ try {
     $prefix = "pid_$($process.Id)_luid_"
     $last = 0
     do {
-        if ($Crowd -or $SystemTest) {
+        if ($Crowd -or $SystemTest -or $Streaming) {
             # 基准内的工作集读数在画面对照前，外层继续观测到进程结束。
             $process.Refresh()
             try {
@@ -61,6 +77,7 @@ try {
         $maxGap = [Math]::Max([long]$maxGap, ($now - $last))
         $last = $now
         $polls++
+        if ($Streaming) { $ticks.Add($now) }
         # 同一时刻按适配器求和，不能把各适配器不同时间的峰值相加。
         $bytes = 0L
         foreach ($counter in $readings['Dedicated Usage'].Values) {
@@ -81,8 +98,16 @@ try {
     if ($output -notmatch 'test result: ok\. 1 passed; 0 failed; 0 ignored;') {
         throw "未实际执行预期的单项基准 $test"
     }
-    if ($Crowd -or $SystemTest) {
-        if ($Crowd) {
+    if ($Crowd -or $SystemTest -or $Streaming) {
+        if ($Streaming) {
+            if ($output -notmatch "S5 run_dir=.*\\2gib-$($process.Id)-\d+" -or
+                $output -notmatch 'S5 profile=2gib steps=3600 simulated_seconds=60\.000 zones=128 ' -or
+                $output -notmatch 'S5 gpu_pass_sum samples=3600 ' -or
+                $output -notmatch 'S5 first_use_zones=128 visible_zone_colors=128 final_frame=3599 .*peak_process_ram_bytes=Some\(([1-9][0-9]*)\)') {
+                throw '流式基准的进程、窗口、帧数或工作集异常'
+            }
+            $budget = 2000000000L
+        } elseif ($Crowd) {
             if ($output -notmatch 'S3 characters=500 joints_per_character=200 animation_instances=2000 .*resolution=1920x1080 msaa=1 ' -or
                 $output -notmatch 'S3 verified characters=500 sampled_joints_per_frame=100000 animation_instances=2000 main_skin_draws=500 logical_passes=2 ' -or
                 $output -notmatch 'initial_state_hash=237957b9916bf134 warm_state_hash=c48bae55116bf134 steady_end_state_hash=4e517021916bf134\b' -or
@@ -141,8 +166,9 @@ try {
         budget_bytes = $budget
         changes = $changes
     }
+    if ($Streaming) { $receipt.poll_ms = $ticks }
     ($receipt + $evidence) | ConvertTo-Json -Depth 6
-    # S1 只约束显存。S2 至 S4 只有总预算，保守地把两个峰值相加。
+    # S1 只约束显存。S2 至 S5 只有总预算，保守地把两个峰值相加。
     if ($peak + $workingSet -gt $budget) { throw "$test 超过内存预算 $budget B" }
 } finally {
     $process.Dispose()

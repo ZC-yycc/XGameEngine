@@ -77,13 +77,12 @@ def verify_tables(gpu, present, frames=None):
     assert len(gpu) == 3600 * stride
     spans = []
     sums = []
-    scenes = set()
+    by_pass = {}
     for step in range(3600):
         # 时间戳按命令录制顺序落表。逐步检查通道和帧号，整张表的名字集合无法检出串帧。
         rows = gpu[step * stride:(step + 1) * stride]
         assert all(int(row["step"]) == step for row in rows), step
         scene = rows[0]["pass"]
-        scenes.add(scene)
         if frames is not None:
             drawn = int(frames[step]["draws"])
             assert scene == ("xgc-instanced-pass" if drawn else "xgc-clear-scene-pass"), step
@@ -96,10 +95,21 @@ def verify_tables(gpu, present, frames=None):
         assert min(starts) >= 0 and min(durations) >= 0 and sum(durations) > 0, step
         spans.append(max(ends) - min(starts))
         sums.append(sum(durations))
-    assert scenes == {"xgc-clear-scene-pass", "xgc-instanced-pass"}
+        for row, ns in zip(rows, durations):
+            by_pass.setdefault(row["pass"], []).append(ns)
+    expected = {"xgc-clear-scene-pass", "xgc-instanced-pass", "xgc-tone-map-pass"}
+    if window:
+        expected.add("xgc-s5-window-pass")
+    assert by_pass.keys() == expected
     result = {
         "steps": 3600,
         "passes_per_frame": 3 if window else 2,
+        "gpu_passes": {
+            label: dict(samples=len(ns), p50_ms=percentile(ns, 50) / 1e6,
+                        p95_ms=percentile(ns, 95) / 1e6, p99_ms=percentile(ns, 99) / 1e6)
+            for label, ns in by_pass.items()
+        },
+        "gpu_pass_sum_max_ms": max(sums) / 1e6,
         "gpu_pass_sum_p50_ms": percentile(sums, 50) / 1e6,
         "gpu_pass_sum_p95_ms": percentile(sums, 95) / 1e6,
         "gpu_pass_sum_p99_ms": percentile(sums, 99) / 1e6,
