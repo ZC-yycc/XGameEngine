@@ -1,5 +1,6 @@
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+#[path = "support/scripts.rs"]
+mod scripts;
+use scripts::Scratch;
 
 use xgc_base::EntityId;
 use xgc_host::{asset_paths, ScriptedRunner};
@@ -10,23 +11,7 @@ const HIGH_ID: u64 = 40;
 const BATCH_PATH: &str = "batch.lua";
 const BATCH_GUID: &str = "guid://f1e2d3c4b5a69788796a5b4c3d2e1f00";
 
-struct ScriptRoot(PathBuf);
-
-impl ScriptRoot {
-    fn new(scripts: &[(&str, &str)]) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            Self(std::env::temp_dir().join(format!("xgc_batch_{}_{nonce}", std::process::id())));
-        std::fs::create_dir(&root.0).unwrap();
-        for &(path, source) in scripts {
-            std::fs::write(root.0.join(path), source).unwrap();
-        }
-        root
-    }
-
+impl Scratch {
     fn runner(&self, high_mounts: &[&str]) -> ScriptedRunner {
         let entity = |id, transform, paths: &[&str]| EntityData {
             id: EntityId::from_raw(id),
@@ -69,12 +54,6 @@ impl ScriptRoot {
     }
 }
 
-impl Drop for ScriptRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn transform(world: &World, id: u64) -> &Transform {
     let key = world.key(EntityId::from_raw(id)).unwrap();
     world.get::<Transform>(key).unwrap()
@@ -103,7 +82,7 @@ fn assert_batch_step(world: &World, revision: u64) {
 
 #[test]
 fn returned_module_updates_both_mounts_once_per_fixed_step() {
-    let scripts = ScriptRoot::new(&[
+    let scripts = Scratch::new().with_scripts(&[
         (
             BATCH_PATH,
             r#"
@@ -173,7 +152,7 @@ fn returned_module_updates_both_mounts_once_per_fixed_step() {
 
 #[test]
 fn batch_vec3_pattern_writes_columns_in_member_order() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         return { update = function(batch)
@@ -199,7 +178,7 @@ fn batch_vec3_pattern_writes_columns_in_member_order() {
 
 #[test]
 fn batch_vec3_formula_writes_columns_without_lua_tables() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         return { update = function(batch)
@@ -226,7 +205,7 @@ fn batch_vec3_formula_writes_columns_without_lua_tables() {
 
 #[test]
 fn batch_vec3_formula_materializes_before_mixed_row_write() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         return { update = function(batch)
@@ -254,7 +233,7 @@ fn batch_vec3_formula_materializes_before_mixed_row_write() {
 
 #[test]
 fn failed_batch_callback_leaves_all_its_queued_writes_uncommitted() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         local M = {}
@@ -295,7 +274,7 @@ fn failed_batch_callback_leaves_all_its_queued_writes_uncommitted() {
 
 #[test]
 fn batch_field_paths_read_the_current_callback_overlay() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         return { update = function(batch)
@@ -327,7 +306,7 @@ fn batch_field_paths_read_the_current_callback_overlay() {
 
 #[test]
 fn batch_initialization_cannot_keep_a_mounted_entity_binding() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         BATCH_PATH,
         r#"
         local setter = _G.set_pos
@@ -364,7 +343,8 @@ fn batch_and_entity_callbacks_reload_as_one_group() {
     let legacy = |scale| {
         format!("function update(ctx) xgc.set(self_id(ctx), 'core.transform', 'scale', {{x={scale}, y=2, z=3}}) end")
     };
-    let scripts = ScriptRoot::new(&[(BATCH_PATH, &batch(1)), (legacy_path, &legacy(4))]);
+    let scripts =
+        Scratch::new().with_scripts(&[(BATCH_PATH, &batch(1)), (legacy_path, &legacy(4))]);
     let legacy_file = scripts.0.join(legacy_path);
     let batch_file = scripts.0.join(BATCH_PATH);
     let mut runner = scripts.runner(&[BATCH_PATH, legacy_path]);

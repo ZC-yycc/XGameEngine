@@ -1,36 +1,34 @@
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+#[path = "support/scripts.rs"]
+mod scripts;
+use scripts::Scratch;
+use std::time::SystemTime;
 
 use xgc_base::EntityId;
 use xgc_host::{asset_paths, ScriptedRunner};
 use xgc_world::{GlobalTransform, Parent, Script, Transform, World};
 
-struct ScriptRoot(PathBuf);
-
-impl ScriptRoot {
-    fn new(sources: &[(&str, &str)]) -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("xgc_script_pose_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        for &(path, source) in sources {
-            std::fs::write(root.join(path), source).unwrap();
-        }
-        Self(root)
-    }
-
+impl Scratch {
     fn runner(&self, world: World) -> ScriptedRunner {
         ScriptedRunner::with_assets(world, asset_paths(Some(&self.0), &[])).0
     }
 }
 
-impl Drop for ScriptRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// Windows 并行测试可能拿到同一时刻。两组同名脚本必须能各自写入并独立回收。
+#[test]
+fn script_roots_are_independent_with_identical_timestamps() {
+    let now = SystemTime::now();
+    let first = Scratch::at(now).with_scripts(&[("pose.lua", "return 1")]);
+    let second = Scratch::at(now).with_scripts(&[("pose.lua", "return 2")]);
+    assert_ne!(first.0, second.0);
+    assert_eq!(
+        std::fs::read_to_string(first.0.join("pose.lua")).unwrap(),
+        "return 1"
+    );
+    drop(first);
+    assert_eq!(
+        std::fs::read_to_string(second.0.join("pose.lua")).unwrap(),
+        "return 2"
+    );
 }
 
 fn assert_vector(actual: [f32; 3], expected: [f32; 3]) {
@@ -45,7 +43,7 @@ fn assert_vector(actual: [f32; 3], expected: [f32; 3]) {
 
 #[test]
 fn mounted_camera_aims_from_its_latest_world_position() {
-    let scripts = ScriptRoot::new(&[
+    let scripts = Scratch::new().with_scripts(&[
         (
             "pivot.lua",
             "function update(ctx) set_rot(ctx, 0, 0, 90) end",
@@ -144,7 +142,7 @@ end
 
 #[test]
 fn mounted_positions_preserve_the_affine_parent_chain() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         "point.lua",
         r#"
 function update(ctx)
@@ -197,7 +195,7 @@ end
 
 #[test]
 fn mounted_position_falls_back_when_the_parent_chain_cannot_be_inverted() {
-    let scripts = ScriptRoot::new(&[
+    let scripts = Scratch::new().with_scripts(&[
         (
             "cycle.lua",
             r#"
@@ -266,7 +264,7 @@ end
 
 #[test]
 fn mounted_rot_reads_local_yxz_and_staged_writes() {
-    let scripts = ScriptRoot::new(&[(
+    let scripts = Scratch::new().with_scripts(&[(
         "rotation.lua",
         r#"
 local function check(label, x, y, z, ctx)

@@ -2,8 +2,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::path::PathBuf;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
+
+#[path = "support/scripts.rs"]
+mod scripts;
+use scripts::Scratch;
 
 use xgc_base::{scene_catalog::SceneCatalog, EntityId};
 use xgc_host::{asset_paths, ScriptedRunner};
@@ -67,29 +70,6 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-struct ScriptRoot(PathBuf);
-
-impl ScriptRoot {
-    fn new() -> Self {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("xgc_scene_idle_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&path).unwrap();
-        let root = Self(path);
-        std::fs::write(root.0.join(SCRIPT_PATH), SOURCE).unwrap();
-        root
-    }
-}
-
-impl Drop for ScriptRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 fn make_world() -> World {
     let mut world = World::new();
     for index in 0..ENTITIES {
@@ -132,7 +112,7 @@ fn assert_checkpoint(
 }
 
 fn compare_windows<T>(mut measure: impl FnMut(&mut ScriptedRunner, u64) -> T) -> Vec<[T; 2]> {
-    let root = ScriptRoot::new();
+    let root = Scratch::new().with_scripts(&[(SCRIPT_PATH, SOURCE)]);
     let assets = asset_paths(Some(&root.0), &[]);
     let (mut unbound, _) = ScriptedRunner::with_assets(make_world(), assets.clone());
     let (mut bound, _) = ScriptedRunner::with_assets(make_world(), assets);

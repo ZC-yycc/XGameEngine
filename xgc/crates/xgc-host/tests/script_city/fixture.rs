@@ -1,6 +1,7 @@
 //! S4 的脚本、实体顺序与逐行结果检查必须在 CPU 和 GPU 采集间保持一致。
-use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+#[path = "../support/scripts.rs"]
+mod scripts;
+use scripts::Scratch;
 use xgc_asset::AssetPaths;
 use xgc_host::asset_paths;
 use xgc_world::{Script, Transform, World, WorldData};
@@ -29,7 +30,7 @@ return M
 "#;
 
 pub(super) struct ScriptCity {
-    root: PathBuf,
+    root: Scratch,
     pub(super) world_data: WorldData,
     pub(super) initial_hash: u64,
 }
@@ -45,19 +46,11 @@ impl ScriptCity {
                 },
             ));
         }
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("xgc_s4_{}_{nonce}", std::process::id()));
-        std::fs::create_dir(&root).unwrap();
-        let city = Self {
-            root,
+        Self {
+            root: Scratch::new().with_scripts(&[(SCRIPT_PATH, source)]),
             world_data: world.world_data(),
             initial_hash: world.state_hash(),
-        };
-        std::fs::write(city.root.join(SCRIPT_PATH), source).unwrap();
-        city
+        }
     }
 
     pub(super) fn restore_world(&self) -> World {
@@ -67,7 +60,7 @@ impl ScriptCity {
     }
 
     pub(super) fn assets(&self) -> AssetPaths {
-        asset_paths(Some(&self.root), &[])
+        asset_paths(Some(&self.root.0), &[])
     }
 
     pub(super) fn assert_batch(&self, world: &World, updates: usize) {
@@ -89,11 +82,5 @@ impl ScriptCity {
             checked += 1;
         });
         assert_eq!(checked, ENTITIES);
-    }
-}
-
-impl Drop for ScriptCity {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
