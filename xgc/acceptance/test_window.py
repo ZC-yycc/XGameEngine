@@ -62,6 +62,18 @@ class NativeWindowTests(unittest.TestCase):
                 budgets(batch)
             batch[group][key] = prior
 
+    def test_independent_capture_explains_rejected_frames(self):
+        # 正式五轮后另开项目复跑。完成行、世界哈希都正确也不能吞掉输入边界的变化。
+        with ZipFile(EVIDENCE / "independent.zip") as archive:
+            inspect(archive.read("timing.log"), "head")
+            for i in (1, 2, 3, 4):
+                inspect(archive.read(f"fresh-{i}.log"), "act")
+            for name, count in (("actions.log", 2), ("fresh-5.log", 1)):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"顺延了 {count} 条"):
+                    inspect(archive.read(name), "act")
+            with self.assertRaisesRegex(ValueError, "未收到完整返回"):
+                inspect(archive.read("desk-1.log"), "act")
+
 
 if __name__ == "__main__":
     unittest.main()

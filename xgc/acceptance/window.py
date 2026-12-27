@@ -96,7 +96,8 @@ def gpu(text, data):
 def actions(text, hwnd, data):
     single(text, r"(?m)^s6 actions_completed=60$")
     # 诊断程序会数出松开后同帧追加的桌面移动。只接受完全没有调整帧边界的正式样本。
-    single(text, r"(?m)^s6 after_release_moves=0$")
+    moved = int(single(text, r"(?m)^s6 after_release_moves=(\d+)$"))
+    require(moved == 0, f"松开鼠标后顺延了 {moved} 条指针移动，操作帧边界变化，本次采集无效")
     single(text, r"(?m)^s6 device_callback_after_close=(?:Dropped|Destroyed|None)$")
     single(text, r"(?m)^s6 native_gpu_timestamps=control_disabled$")
     require("native_gpu_frame=" not in text, "操作组混入 GPU 查询")
