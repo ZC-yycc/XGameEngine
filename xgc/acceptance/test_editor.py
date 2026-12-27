@@ -73,7 +73,7 @@ class EditorReceipts(unittest.TestCase):
 
     def test_permuted_frame_keeps_percentiles_but_breaks_totals(self):
         log = (self.root / "timing-2.log").read_text(encoding="utf8")
-        for key, expected in (("select_layout", "布局"), ("viewport_gpu_instanced", "七个通道")):
+        for key, expected in (("select_layout", "布局"), ("viewport_gpu_instanced", "通道之和")):
             values = editor.samples(log, key, 10 if key.startswith("select") else 30)
             start = json.dumps(values)
             values.append(values.pop(0))

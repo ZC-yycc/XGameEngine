@@ -190,7 +190,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_cold.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226
+          python -B -X utf8 acceptance/test_crowd.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/crowd.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_systems.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

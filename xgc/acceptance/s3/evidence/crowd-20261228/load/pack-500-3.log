@@ -1,0 +1,7 @@
+
+running 1 test
+test crowd_load::cold ... S3_COLD {"adapter":"AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }","animations":2000,"cooked":true,"finished_ns":1798392457801235100,"instances":500,"joints":200,"main":500,"ms":{"configure":0.1739,"device":427.1525,"drop_document":0.058,"load":8.0995,"queue":2.9556,"read_decode":1.24,"render":28.9738,"restore_host":6.8015,"step":0.2006,"to_first_frame":40.4034,"to_readback":46.397800000000004,"with_device":467.5559},"msaa":1,"pid":9712,"rgba8":"603ef47da4c96cb6","skin_meshes":1,"static_meshes":0,"world":"da5001a0716bf134"}
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.50s
+

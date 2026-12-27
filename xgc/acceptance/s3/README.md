@@ -2,7 +2,44 @@
 
 S3 夹具保持 500 个同屏角色、每角色 200 个有效骨骼、2,000 个动画实例、1920×1080、MSAA 1×、Release 和单测试线程。每轮预热 24 步、采样 120 步，使用生产 `ScriptedRunner` 与 `Renderer`。角色仍逐条绘制，画面逐角色控制试验保持不变。
 
-## 原生项目与发布包首帧
+## 2026-12-28 中档自动验收
+
+[整批收据](evidence/crowd-20261228/)来自 i7-10700、RTX 2060、驱动 610.88、Vulkan、Windows、Rust 1.98.1 MSVC。使用同一模型的三条入口。先由生成进程独立建立首帧对照，再交替启动五对原生项目与发布包播放器。随后同一份宿主程序开五个计时进程，再开五个由 [WDDM](../measure-memory.ps1) 观测的进程。打包工具只生成输入。
+
+在 `xgc/` 下执行。前两条可在无显卡的 CI 复核。后两条用于新批次，要求 Python 3.11 以上、PowerShell 7、离线 Cargo 依赖、支持时间戳的硬件显卡和 Windows 进程专用内存计数器。输出目录必须尚未创建，按顺序独占 CPU 和 GPU。
+
+```powershell
+python -B -X utf8 acceptance/test_crowd.py
+python -B -X utf8 acceptance/crowd.py
+python -B -X utf8 acceptance/crowd.py --capture ../tmp/s3-mid
+python -B -X utf8 acceptance/crowd.py ../tmp/s3-mid
+```
+
+### 预算与边界
+
+下表按[中档预算](../../../Docs/引擎框架设计.md#132-预算)复算。稳态项取五轮各自 p99 的中位数与范围，单位为毫秒。首帧按单次启动统计，十次都须通过。
+
+| 项目 | 中位数 | 范围 | 上限 |
+|---|---:|---:|---:|
+| 固定步至渲染提交 | 4.7534 | 4.6298–4.7540 | 6.7 |
+| 动画时钟推进与逐角色姿态采样 | 1.0206 | 0.9988–1.0396 | 2 |
+| GPU 清屏、蒙皮和色调映射之和 | 1.0551 | 1.0348–1.4221 | 10 |
+| GPU 首尾跨度 | 5.9337 | 5.7329–6.1220 | 10 |
+| 原生项目读盘至首帧 | 40.570 | 39.763–43.314 | 300 |
+| 发布包读盘至首帧 | 40.367 | 39.792–41.274 | 300 |
+
+内存五轮按工作集峰值加进程专用显存采样峰值逐轮判定，最高 **419,041,280 B**（300,109,824 + 118,931,456），预算 2,000,000,000 B。每轮 121–133 次非零显存采样，最长轮询间隔 39 ms，采样之间的短峰可能漏计。
+
+- [宿主](../../crates/xgc-host/tests/crowd.rs)按原始帧序保留纳秒数。动画单独调用生产系统和采样器，每帧实际求解 100,000 个关节，时钟和姿态同帧相加后再取分位数。绘制列表提取单列，上传随完整渲染计量。每轮另测八帧测试线程的分配次数和字节，宿主固定步均为零，渲染器仍有分配。
+- [首帧](../../crates/xgc-player/src/crowd_load.rs)从首次探测项目到首步渲染队列完成。设备初始化与像素读回单列，不主动清空文件或驱动缓存。这里测离屏画面，未计桌面窗口呈现。
+- [复核脚本](../crowd.py)绑定播放器、宿主程序、首帧记录和项目文件摘要。十份宿主记录逐一核对模型、配置、三段世界哈希和六张 1080p 画面。每张对照图重新投影到 25×20 个格子，逐个验证关闭基础剪辑或任一覆盖层、以及继续推进后，每名角色的 RGB 像素都有变化。
+- [回归](../test_crowd.py)覆盖错帧、单角色冻结、调换采集顺序、更换发布摘要与超预算等情况。[加载测试](../test_cold.py)另行验证，重复使用同一份启动记录会导致整组失败。
+
+## 历次实测
+
+以下保留当次口径和结论。现行验收以本页上方的整批复核为准。
+
+### 原生项目与发布包首帧
 
 2026-12-26 本机按设计 §13.2 完成 S3 分项复验。下文分别记录逐角色姿态、完整固定步、GPU 与进程内存。此处沿用 [S1 的首帧边界](../../crates/xgc-player/src/project_load.rs)，从首次探测项目路径到首个固定步的实际渲染及 GPU 队列完成。每轮启动新的 Release 播放器测试进程，独立创建设备，交替交换两种输入的先后顺序。设备初始化和回读分别计时，未主动清空系统文件或驱动缓存。没有计入桌面窗口呈现。
 
@@ -13,20 +50,7 @@ S3 夹具保持 500 个同屏角色、每角色 200 个有效骨骼、2,000 个�
 
 [生成进程](../../crates/xgc-player/src/crowd_load.rs)与宿主基准共用[角色夹具](../../crates/xgc-host/tests/crowd/fixture.rs)，检查四段剪辑均驱动全部 200 个关节，直接从内存世界推进首步并生成[独立参考](evidence/shared-load-20261226/source.json)。实测时播放器从清单打开世界，解析 `Models` 搜索路径，提交 500 条主绘制。十次都上传一份 GPU 蒙皮网格，首步世界为 `da5001a0716bf134`，画面为 `603ef47da4c96cb6`。glTF 和外部缓冲的[文件摘要](evidence/shared-load-20261226/inputs.json)打包前后一致。启动脚本检查唯一成功结果、场景规模、输入类型、分段计时与预算，子进程失败仍保留整轮记录。
 
-在 `xgc/` 复核[全部十次原始结果](evidence/shared-load-20261226/)或重新采集。生成和采集目录须未被使用，避免覆盖旧记录。CLI 只负责打包。
-
-```powershell
-python -B -X utf8 acceptance/test_cold.py
-python -B -X utf8 acceptance/cold.py --crowd acceptance/s3/evidence/shared-load-20261226
-$env:CARGO_INCREMENTAL = '0'
-cargo build --locked --offline -p xgc-cli
-$build = cargo test --locked --offline --release -p xgc-player --lib --no-run --message-format=json
-$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'xgc_player' -and $_.executable }).executable
-python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/fixtures --player-test $exe --prepare ./target/debug/xgc.exe
-python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/results --player-test $exe --capture ../tmp/s3-cold/fixtures
-```
-
-## 同机交替复测
+### 同机交替复测
 
 为排除先跑完旧版再跑新版的顺序影响，按设计 §13.4 用 `bce3f3d` 和 `16742b7` 的两份 Release 可执行文件分别代表改前与改后，在同一验收机串行执行五对。奇数轮先旧后新，偶数轮先新后旧。下表为 p99 的五轮中位与范围，单位 ms。十份[原始日志](evidence/paired-20261226/)均通过角色规模、六张画面与三段世界哈希核对。比较新旧版本采用这组交替结果，首轮独立计量保留在下节。
 
@@ -36,7 +60,7 @@ python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/results --player-tes
 | 固定步至提交 | 5.685 | 5.608–5.827 | 4.695 | 4.533–4.753 |
 | 三个 GPU pass 之和 | 1.318 | 1.035–1.432 | 1.081 | 1.046–1.227 |
 
-## 逐角色姿态验收
+### 逐角色姿态验收
 
 2026-12-26 在下节同机、同一角色夹具与循环上复测。仍逐个调用 500 次生产 `AnimationSampler::sample`，每帧采样 100,000 个关节。五个独立 Release 进程的 p99 如下，单位 ms。原始数据见[逐轮日志](evidence/translation-20261226/)。
 
@@ -50,7 +74,7 @@ python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/results --player-tes
 
 [采样实现](../../crates/xgc-render/src/glb/animation/translation.rs)将同时间轴、节点从零连续、仅 LINEAR 平移的通道转置成按帧连续的只读表。S3 每份共享模型增加 28,800 B 关键帧数据，计入网格缓存。各层按自己的时钟定位，按原顺序插值，缺轨尾节点取绑定平移。任一层需要遮罩、淡入或叠加等通用行为时，从基础层重算，防止半成品被重复混合。通道通过 `AnimationClip::channels()` 只读访问，防止外部就地改键导致帧表失效。[回归](../../crates/xgc-render/src/glb/animation/translation_tests.rs)逐位对照普通采样，覆盖重复与越界关节、循环边界、尾节点和混合层。
 
-## 逐角色采样基线与进程内存
+### 逐角色采样基线与进程内存
 
 2026-12-26 在 `99b3417` 上使用 RTX 2060、610.88、Vulkan。五个独立进程启用 GPU 时间戳，未并行轮询显存。下表为 p99，单位 ms，逐轮日志见 [base-1 至 base-5](evidence/20261226/)。
 
@@ -70,28 +94,7 @@ python -B -X utf8 acceptance/cold.py --crowd ../tmp/s3-cold/results --player-tes
 
 八轮均核对了每帧 100,000 个关节、500 次主蒙皮绘制、暖态图 `e3d4bea8181935aa`、五张逐角色对照图及三段世界哈希。内存子项通过。内存世界的首帧时间不能用于完整项目冷加载验收。
 
-在 `xgc/` 用 PowerShell 7 复跑。独立进程串行运行，机器没有进程专用计数器时显存验收报错。
-
-```powershell
-$env:CARGO_INCREMENTAL = '0'
-$env:XGC_S3_GPU_TIMESTAMPS = '1'
-$build = cargo test --locked --offline --release -p xgc-host --test crowd --no-run --message-format=json
-$exe = ($build | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.target.name -eq 'crowd' -and $_.executable }).executable
-1..5 | ForEach-Object {
-    & $exe crowd_500x200 --exact --ignored --nocapture --test-threads=1
-    if ($LASTEXITCODE) { throw 'S3 基准失败' }
-}
-1..3 | ForEach-Object { ./acceptance/measure-memory.ps1 -Executable $exe -Crowd }
-```
-
-## 2026-12-21 复跑
-
-```powershell
-Set-Location xgc
-$env:CARGO_INCREMENTAL = '0'
-$env:RUST_TEST_THREADS = '1'
-cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignored --nocapture --test-threads=1
-```
+### 2026-12-21 复跑
 
 三轮原始日志位于 [`tmp/xgc-goal-1221/s3-final/`](../../tmp/xgc-goal-1221/s3-final/)。
 
@@ -101,7 +104,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 | round-2.log | `1ac3e441b1d9ae076dff19a868ea41521159beacbd160babb19857f486ff5151` |
 | round-3.log | `a0a53950ca5d54c512e5951c6fd02ab0bf64cb79e650d6de49a9687fe06441ce` |
 
-## 三轮中位收据
+### 三轮中位收据
 
 | 项目 | 中位 p50 / p95 / p99 ms | 门槛 |
 |---|---:|---:|
@@ -113,7 +116,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 
 该轮生产渲染入口已经低于 6.7 ms，宿主固定步也低于该门槛。完整固定步到提交仍超过 6.7 ms，现有隔离姿态采样诊断仍使用逐角色独立采样口径，未达到 2 ms。GPU pass 时间戳、进程独占显存和冷项目加载还没有正式收据，因此 S3 整体仍保持开放。
 
-## 本轮代码收口
+### 本轮代码收口
 
 - `AnimationSet` 增加可复用局部姿态 / 全局矩阵暂存区，层混合不再为每个角色创建中间 Vec。
 - 同一帧输入完全相同的角色共享一次姿态求解，实体仍各自保有最终矩阵，状态哈希和六条角色画面控制均保持原值。
@@ -125,11 +128,11 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 
 本收据不把已通过的渲染入口子项写成 S3 总体通过。GPU、显存、完整 CPU 帧和动画隔离门槛仍需后续独立验收。
 
-## 2026-12-22 GPU 时间戳探针
+### 2026-12-22 GPU 时间戳探针
 
 在同一 500×200 夹具上启用 `XGC_S3_GPU_TIMESTAMPS=1`，并将生产蒙皮 pass 接入已有时间戳接口。单轮 Release / RTX 2060 / Vulkan 复测得到 `xgc-skin-pass` p99 **0.870 ms**、tone-map p99 **0.051 ms**、三 pass 总和 p99 **0.927 ms**、首个 pass 到最后结束 p99 **10.258 ms**。GPU pass 总和低于 10 ms 预算，整帧跨度受清屏、队列和读回路径影响，不能替代完整 CPU 帧门槛。该轮仍显示固定步到提交 p99 **35.111 ms**、逐角色姿态采样 p99 **20.619 ms**，S3 整体继续开放。进程峰值工作集为 **311,758,848 B**，仍不是独占显存。完整日志及 SHA-256 见 [`evidence/s3-gpu-timestamps-20261222.log`](evidence/s3-gpu-timestamps-20261222.log) 与 `4479073E06DFEA5BB7516E183C3090648DD04C907B4ED7355F44FF6361A1B2B6`。
 
-## 2026-12-22 无脚本世界快路径复测
+### 2026-12-22 无脚本世界快路径复测
 
 `ScriptRuntime::run_frame` 在没有挂载条目且世界没有 `Script` 组件时，保留时间倍率推进和输入边沿清理，跳过无用的 `ScriptView` 全世界扫描。该条件只影响空脚本世界，存在脚本组件或挂载条目时仍走完整路径。新增回归覆盖时间倍率和按键边沿。
 
@@ -137,7 +140,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 
 原始五轮收据见 [`evidence/s3-empty-runtime-fastpath-20261222.log`](evidence/s3-empty-runtime-fastpath-20261222.log)，SHA-256 为 `2C0A557188EA2FC426E2449A921AD11EDAEDE31175DCBD27F84E98D2433F95E2`。
 
-## 2026-12-22 GPU 时间戳复测
+### 2026-12-22 GPU 时间戳复测
 
 同一快路径夹具启用 `XGC_S3_GPU_TIMESTAMPS=1` 后，五个独立 Release 进程的 `gpu_pass_sum` p99 为
 **1.108 / 1.059 / 1.105 / 1.093 / 1.092 ms**，`xgc-skin-pass` p99 为 **1.042 / 0.993 /
@@ -147,14 +150,14 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 
 原始日志见 [`evidence/s3-empty-runtime-fastpath-gpu-20261222.log`](evidence/s3-empty-runtime-fastpath-gpu-20261222.log)，日志内 `receipt_sha256` 为 `6450273A3B82D62D02C26F100D626DDF326ABEFDCC84A1671E9F696E67A2CF81`。
 
-## 2026-12-22 ordered_globals 复测
+### 2026-12-22 ordered_globals 复测
 
 `PoseScratch` 的有序父层级路径新增 `ordered_globals` 矩阵列，保留无序拓扑回退，计算顺序和输出哈希不变。当前源码以 Release、RTX 2060、Vulkan、单线程、`WARMUP=24`、`SAMPLES=120` 复跑生产夹具，退出码 0。固定步到提交 p99 **6.739 ms**，渲染入口到提交 p99 **6.666 ms**，宿主固定步 p99 **0.083 ms**，逐角色姿态隔离 p99 **20.174 ms**。暖态画面哈希 `e3d4bea8181935aa`，初始/暖态/终态世界哈希为 `237957b9916bf134`、`c48bae55116bf134`、`4e517021916bf134`。固定步本轮在 6.7 ms 边界上略超，姿态 2 ms 门槛仍明显未达，GPU、独占显存与冷项目加载仍缺正式收据。
 
 原始日志见 [`evidence/s3-ordered-globals-release-20261222.log`](evidence/s3-ordered-globals-release-20261222.log)，SHA-256 为 `262190AD086B6715307EBFE7378C01C465E14D592FA7A67E4BAEE4D7DF44D8C6`。
 
 同一工作树由独立进程再次复跑，入口、整步和宿主固定步 p99 分别为 **6.365 / 6.429 / 0.092 ms**，逐角色姿态隔离 p99 为 **21.501 ms**，暖态画面及三段世界哈希仍一致。原始日志见 [`evidence/s3-ordered-globals-fastpath-20261222.log`](evidence/s3-ordered-globals-fastpath-20261222.log)，SHA-256 为 `392D13A0BAE8116DBE11661AF410FAEBD743A3E3AFE9A37486AA8EA2E6C946DA`。两轮均只支持实现语义和生产渲染入口子项，姿态 2 ms、GPU、独占显存与冷项目加载仍开放。
-## 2026-12-22 共享时间轴段定位
+### 2026-12-22 共享时间轴段定位
 
 动画剪辑在所有 TRS 通道共用严格递增时间轴时，每帧只定位一次关键帧段，通道仍复用原有插值和数据完整性检查。时间轴不一致或包含重复时刻时自动走逐通道路径，避免改变边界语义。新增回归覆盖共享时间轴判定，以及 LINEAR、STEP、CUBICSPLINE 端点和中间采样与原路径逐值一致。
 
@@ -162,7 +165,7 @@ cargo test --locked --offline -j 2 --release -p xgc-host --test crowd -- --ignor
 
 完整日志见 [`evidence/s3-shared-times-release-20261222.log`](evidence/s3-shared-times-release-20261222.log)，SHA-256 为 `35112531A270F0493768F22DC850E55ABAF7A700EED64E3F4940295516A38D0D`。
 
-## 2026-12-22 可复用姿态采样器复测
+### 2026-12-22 可复用姿态采样器复测
 
 独立姿态诊断改用渲染器同源的 `AnimationSampler`，跨角色复用局部 TRS、全局矩阵和输出缓冲。生产姿态语义、逐角色控制画面和世界哈希保持不变。Release、RTX 2060、Vulkan、单线程、预热 24 步、采样 120 步复测中，生产渲染入口 p99 **5.581 ms**，完整固定步到提交 p99 **5.638 ms**，宿主固定步 p99 **0.066 ms**，暖态画面哈希 `e3d4bea8181935aa`，初始 / 暖态 / 终态世界哈希仍为 `237957b9916bf134` / `c48bae55116bf134` / `4e517021916bf134`。
 

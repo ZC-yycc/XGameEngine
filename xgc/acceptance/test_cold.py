@@ -3,6 +3,7 @@
 import hashlib
 import json
 import statistics
+import shutil
 import zipfile
 import subprocess
 import tempfile
@@ -45,6 +46,14 @@ class ColdCapture(unittest.TestCase):
 
 
 class CrowdCapture(unittest.TestCase):
+    def test_repeated_round_cannot_replace_an_independent_load(self):
+        with tempfile.TemporaryDirectory() as root:
+            out = Path(root) / "batch"
+            shutil.copytree(cold.HERE / "s3/evidence/shared-load-20261226", out)
+            shutil.copyfile(out / "native-500-1.log", out / "native-500-5.log")
+            with self.assertRaisesRegex(ValueError, "重复"):
+                cold.verify(out, 5, cold.CROWD_ORDER)
+
     def test_zero_tests_is_never_a_receipt(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "empty.log"

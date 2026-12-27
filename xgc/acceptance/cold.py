@@ -141,18 +141,22 @@ def verify_crowd_inputs(out, source_row):
     if source_row["asset_bytes"] != sum(files["native/500/Models/crowd" + ext]["bytes"]
                                          for ext in (".gltf", ".bin")):
         raise ValueError("网格与动画规模不符")
+    return files
 
 
 def verify(out, rounds, order=ORDER):
     if (out / "failures.json").exists():
         raise ValueError(f"{out} 含失败样本，请查看 failures.json")
+    files = None
     if order == ORDER:
         baseline = json.loads((HERE / "s1/evidence/s1-visibility-20261226.json").read_text(encoding="utf8"))
     else:
         source_row = json.loads((out / "source.json").read_text(encoding="utf8"))
-        verify_crowd_inputs(out, source_row)
+        files = verify_crowd_inputs(out, source_row)
     failures = []
     adapter = None
+    rows = {}
+    seen = set()
     for count, cooked in order:
         if count == 500:
             world, image = source_row["world"], source_row["rgba8"]
@@ -176,6 +180,12 @@ def verify(out, rounds, order=ORDER):
                     or row["world"] != world or row["rgba8"] != image):
                 raise ValueError(f"{path} 的世界、画面或提交量不一致")
             ms = row["ms"]
+            # 同一次读盘的所有分段都相同，不能据此证明又开过一个独立进程。
+            key = tuple(sorted(ms.items()))
+            if key in seen:
+                raise ValueError(f"{path} 重复使用首帧计时")
+            seen.add(key)
+            rows[path.name] = row
             load = ms["read_decode"] + ms["restore_host"] + ms["drop_document"]
             frame = load + ms["step"] + ms["configure"] + ms["render"] + ms["queue"]
             if (any(not math.isfinite(v) or v < 0 for v in ms.values())
@@ -195,6 +205,7 @@ def verify(out, rounds, order=ORDER):
               f" passed={sum(frame <= BUDGET for frame in frames)}/{rounds}")
     if failures:
         raise SystemExit(f"读盘到首帧超过 {BUDGET} ms 的记录有 {len(failures)} 份")
+    return rows, files
 
 
 if __name__ == "__main__":

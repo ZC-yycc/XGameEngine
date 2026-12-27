@@ -31,25 +31,43 @@ use fixture::{
     LAYER_WEIGHTS, MODEL, TRIANGLES, VERTICES, WIDTH,
 };
 
-struct FixtureDir(PathBuf);
+struct FixtureDir {
+    path: PathBuf,
+    export: bool,
+}
 
 impl FixtureDir {
     fn new() -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tmp/xgc-s3");
+        let output = std::env::var_os("XGC_S3_OUTPUT_ROOT");
+        let export = output.is_some();
+        let root = output
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tmp/xgc-s3"));
         fs::create_dir_all(&root).unwrap();
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = root.join(format!("fixture-{}-{nonce}", process::id()));
+        let name = format!("fixture-{}-{nonce}", process::id());
+        let path = root.join(&name);
         fs::create_dir(&path).unwrap();
-        Self(path)
+        println!("S3 fixture={name}");
+        Self { path, export }
+    }
+
+    // 只在计时结束后写回读结果。采集器逐一比对，再随临时目录一起回收。
+    fn record(&self, label: &str, pixels: &[u8]) {
+        if self.export {
+            fs::write(self.path.join(format!("{label}.rgba8")), pixels).unwrap();
+        }
     }
 }
 
 impl Drop for FixtureDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if !self.export {
+            let _ = fs::remove_dir_all(&self.path);
+        }
     }
 }
 
@@ -153,10 +171,12 @@ fn ms(duration: Duration) -> f64 {
 }
 
 fn latency(label: &str, samples: &mut [Duration]) {
+    // 排序之前保留帧序，才能独立复算同一帧的各段之和。
+    let raw_ns: Vec<_> = samples.iter().map(Duration::as_nanos).collect();
     samples.sort_unstable();
     let rank = |p: usize| ms(samples[(samples.len() * p).div_ceil(100) - 1]);
     println!(
-        "S3 {label} samples={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} min_ms={:.3} max_ms={:.3}",
+        "S3 {label} samples={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} min_ms={:.3} max_ms={:.3} raw_ns={raw_ns:?}",
         samples.len(),
         rank(50),
         rank(95),
@@ -257,6 +277,9 @@ fn sample_animation_cpu(initial: &WorldData, mesh: &Mesh, dt: f32, checkpoints: 
         }
     }
     assert_eq!(world.state_hash(), checkpoints[1]);
+    // 动画预算含时钟推进和关节采样。取同帧和的分位数，避免把两次峰值错配。
+    let mut animation: Vec<_> = clocks.iter().zip(&pose).map(|(a, b)| *a + *b).collect();
+    latency("cpu_animation_clocks_and_pose_isolated", &mut animation);
     latency("cpu_animation_clocks_isolated", &mut clocks);
     latency("cpu_draw_list_extract_isolated", &mut extraction);
     latency("cpu_joint_pose_sampling_isolated", &mut pose);
@@ -270,7 +293,7 @@ fn crowd_500x200() {
     }
     let fixture = FixtureDir::new();
     let started = Instant::now();
-    let asset_bytes = fixture_assets(&fixture.0);
+    let asset_bytes = fixture_assets(&fixture.path);
     let authored = fixture_world();
     let initial_hash = authored.state_hash();
     let snapshot = authored.world_data();
@@ -301,7 +324,7 @@ fn crowd_500x200() {
     let world = restore(&snapshot);
     let restored = Instant::now();
     let (mut runner, meshes) =
-        ScriptedRunner::with_assets(world, asset_paths(Some(&fixture.0), &[]));
+        ScriptedRunner::with_assets(world, asset_paths(Some(&fixture.path), &[]));
     let host_ready = Instant::now();
     assert!(meshes.is_empty());
     let mut renderer = Renderer::new(meshes);
@@ -381,6 +404,8 @@ fn crowd_500x200() {
             .finish_pass_timings()
             .expect("S3 GPU 时间戳回读失败");
         assert_eq!(timings.len(), SAMPLES * 3);
+        let mut offsets = Vec::with_capacity(SAMPLES);
+        let mut clear = Vec::with_capacity(SAMPLES);
         let mut skin = Vec::with_capacity(SAMPLES);
         let mut tone_map = Vec::with_capacity(SAMPLES);
         let mut sums = Vec::with_capacity(SAMPLES);
@@ -389,6 +414,7 @@ fn crowd_500x200() {
             assert_eq!(frame[0].label, "xgc-clear-scene-pass");
             assert_eq!(frame[1].label, "xgc-skin-pass");
             assert_eq!(frame[2].label, "xgc-tone-map-pass");
+            clear.push(frame[0].end - frame[0].start);
             let skin_duration = frame[1].end - frame[1].start;
             let tone_map_duration = frame[2].end - frame[2].start;
             skin.push(skin_duration);
@@ -396,12 +422,17 @@ fn crowd_500x200() {
             sums.push(frame.iter().map(|timing| timing.end - timing.start).sum());
             let begin = frame.iter().map(|timing| timing.start).min().unwrap();
             let end = frame.iter().map(|timing| timing.end).max().unwrap();
+            offsets.push(std::array::from_fn::<_, 3, _>(|i| {
+                (frame[i].start - begin).as_nanos()
+            }));
             spans.push(end - begin);
         }
         println!(
             "S3 gpu_timestamp_period_ns={} passes_per_frame=3",
             context.queue().get_timestamp_period()
         );
+        println!("S3 gpu_offsets_ns={offsets:?}");
+        latency("gpu_clear_pass", &mut clear);
         latency("gpu_skin_pass", &mut skin);
         latency("gpu_tone_map_pass", &mut tone_map);
         latency("gpu_pass_sum", &mut sums);
@@ -436,6 +467,7 @@ fn crowd_500x200() {
         reference == pixels(&mut renderer, &warm),
         "固定状态重复渲染须逐字节相同"
     );
+    fixture.record("warm", &reference);
     println!("S3 warm_rgba8_hash={:016x}", frame_hash(&reference));
     for (slot, name) in CLIPS.into_iter().enumerate() {
         let mut control = restore(&warm_state);
@@ -445,15 +477,12 @@ fn crowd_500x200() {
             control
                 .for_each_mut::<AnimationLayers>(|_, layers| layers.layers[slot - 1].weight = 0.0);
         }
-        verify_pixels(
-            &reference,
-            &pixels(&mut renderer, &control),
-            &warm,
-            &warm_list,
-            name,
-        );
+        let comparison = pixels(&mut renderer, &control);
+        fixture.record(name, &comparison);
+        verify_pixels(&reference, &comparison, &warm, &warm_list, name);
     }
     let after_alloc = pixels(&mut renderer, runner.world());
+    fixture.record("after_steady_state", &after_alloc);
     verify_pixels(
         &reference,
         &after_alloc,
@@ -469,7 +498,7 @@ fn crowd_500x200() {
     drop(context);
 
     // 再用空网格缓存单量模型导入。文件已由本测试写出并读过，属于热文件系统口径。
-    let mut meshes = MeshCache::with_assets(asset_paths(Some(&fixture.0), &[]));
+    let mut meshes = MeshCache::with_assets(asset_paths(Some(&fixture.path), &[]));
     let import_start = Instant::now();
     let mesh = meshes.get(MODEL).unwrap().unwrap();
     let import = import_start.elapsed();

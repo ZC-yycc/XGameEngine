@@ -9,6 +9,7 @@ import statistics
 import subprocess
 from pathlib import Path
 
+from series import executable
 from wddm import combined_peak
 
 HERE = Path(__file__).resolve().parent
@@ -25,12 +26,7 @@ BUDGET = {"step_ms": 6.7, "physics_ms": 4, "script_ms": 0.5, "gpu_ms": 4,
 
 def build(target):
     package = "xgc-sim" if target == "physics_yard" else "xgc-host"
-    cmd = ["cargo", "test", "--release", "--locked", "--offline", "--no-run",
-           "-p", package, "--test", target, "--message-format=json"]
-    messages = subprocess.check_output(cmd, cwd=HERE.parent, encoding="utf8")
-    (exe,) = [row["executable"] for row in map(json.loads, messages.splitlines())
-              if row.get("executable") and row["target"]["name"] == target]
-    return exe
+    return executable(["test", "--release", "--no-run", "-p", package, "--test", target], target)
 
 
 def capture(out):
