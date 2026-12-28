@@ -267,6 +267,9 @@ pub(super) fn run(
     check_city(&state);
     select_city_building(&mut state);
     let mut options = super::native_options();
+    if mode == "actions" {
+        surface::install_input(&mut options);
+    }
     assert!(options.multisampling <= 1, "egui 需直接绘到原生交换链");
     let WgpuSetup::CreateNew {
         supported_backends,

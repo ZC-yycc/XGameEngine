@@ -1,24 +1,23 @@
 """仅启动本次独立构建的编辑器，核对输入、程序摘要和进程返回值，保留每次原始输出。"""
 
 import argparse
-import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from prepare import verify_city, sha256_file
-from window import inspect
+from prepare import INPUTS, verify_city
+from program_image import checked_image
+from series import sha
+from window import inspect, inspect_clicks, verify_click_batch
 
 
-def capture(exe, city, mode, output):
-    exe = exe.resolve(strict=True)
-    expected = exe.with_suffix(".sha").read_text(encoding="utf-8-sig").strip().lower()
+def capture(exe, city, mode, output, expected):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("XGC_", "WGPU_", "RUST_LOG"))}
     env["XGC_S6_WINDOW_MODE"] = mode
     verify_city(city)
-    if sha256_file(exe) != expected:
-        raise ValueError(f"运行前程序摘要不符 {exe}")
-    with output.open("xb") as stream:
+    with checked_image(exe, expected, output.with_suffix(".image-check.json")), output.open("xb") as stream:
         with subprocess.Popen([exe, city], env=env, stdout=stream, stderr=subprocess.STDOUT) as child:
             try:
                 rc = child.wait(timeout=65)
@@ -26,16 +25,40 @@ def capture(exe, city, mode, output):
                 child.kill()
                 raise
     verify_city(city)
-    if rc or sha256_file(exe) != expected:
-        raise ValueError(f"进程失败或程序摘要不符 {output} exit={rc}")
+    if rc:
+        raise ValueError(f"进程失败 {output} exit={rc}")
     raw = output.read_bytes()
-    if f"pid={child.pid} ".encode() not in raw or not raw.rstrip().endswith(b"s6 native_completed_frames=30"):
+    if not raw.rstrip().endswith(b"s6 native_completed_frames=30"):
         raise ValueError(f"窗口记录不完整 {output}")
     if mode != "control":
-        group = "act" if mode == "actions" else "head"
-        _, _, values = inspect(raw, group)
+        pid, _, values = inspect_clicks(raw) if mode == "actions" else inspect(raw, "head")
+        if int(pid) != child.pid:
+            raise ValueError("窗口记录的进程与本次启动不同")
         print("UI p99 (ns)", {k: v for k, v in values.items() if k.endswith("ui")})
-    print(f"{output.name} pid={child.pid} {hashlib.sha256(raw).hexdigest()}", flush=True)
+    elif f"pid={child.pid} ".encode() not in raw:
+        raise ValueError("对照记录的进程与本次启动不同")
+    print(f"{output.name} pid={child.pid} {sha(raw)}", flush=True)
+    return {"pid": child.pid, "sha256": sha(raw)}
+
+
+def archive(output, expected, runs):
+    # 从进程返回时的摘要复核归档，不能把写盘后变化的日志重新算作基准。
+    path = output / "paint.zip"
+    with ZipFile(path, "x", compression=ZIP_DEFLATED) as logs:
+        for name in runs:
+            logs.write(output / name, name)
+        logs.writestr("receipt.json", json.dumps(dict(fixture=INPUTS, binary_sha256=expected,
+                                                     runs=runs), indent=2))
+    return verify_click_batch(path)
+
+
+def batch(exe, city, output, expected):
+    output.mkdir()
+    runs = {}
+    for i in range(1, 6):
+        name = f"act-{i}.log"
+        runs[name] = capture(exe, city, "actions", output / name, expected)
+    return archive(output, expected, runs)
 
 
 if __name__ == "__main__":
@@ -44,5 +67,14 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("binary", type=Path)
     parser.add_argument("mode", choices=("timestamps", "control", "actions"))
+    parser.add_argument("--batch", action="store_true", help="实窗操作连续五轮，输出到新目录")
     args = parser.parse_args()
-    capture(args.binary, args.city.resolve(strict=True), args.mode, args.output)
+    exe = args.binary.resolve(strict=True)
+    expected = exe.with_suffix(".sha").read_text(encoding="utf-8-sig").strip().lower()
+    city = args.city.resolve(strict=True)
+    if args.batch:
+        if args.mode != "actions":
+            parser.error("--batch 只用于 actions")
+        print(batch(exe, city, args.output, expected))
+    else:
+        capture(exe, city, args.mode, args.output, expected)

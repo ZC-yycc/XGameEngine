@@ -150,10 +150,59 @@ def inspect(raw, group):
     return pid, adapter, {k: percentile(v, 99) for k, v in data.items()}
 
 
+def inspect_clicks(raw):
+    """新采集须有五十次原生发送回执，逐项绑定紧接着的实际操作结果。"""
+    report = inspect(raw, "act")
+    rows = [line for line in raw.decode("utf8").splitlines()
+            if line.startswith(("s6 paint_click=", "s6 action="))]
+    expected = []
+    for row in rows:
+        if row.startswith("s6 action="):
+            # inspect 已核过操作序号、类型、坐标和呈现该帧的 HWND。
+            index, kind, target = single(row, r"^s6 action=(\d+) round=\d+ kind=(\w+) .* (hwnd=\w+ x=\d+ y=\d+) ")
+            if kind != "edit":
+                expected.append(f"s6 paint_click={index} {target}")
+            expected.append(row)
+    require(rows == expected, "点击回执缺失、错序或与呈现操作的根窗口和坐标不同")
+    return report
+
+
+def action_budgets(metrics):
+    for key in ACTIONS:
+        values = metrics[key + "_ui"]
+        require(len(values) == 5 and median(values) <= 8_000_000, f"{key} 操作缺测或超出 8 ms")
+
+
+def verify_click_batch(path):
+    names = [f"act-{i}.log" for i in range(1, 6)]
+    seen = set()
+    configs = set()
+    result = defaultdict(list)
+    with ZipFile(path) as logs:
+        require(sorted(logs.namelist()) == [*names, "receipt.json"], "五轮点击日志缺失或重复")
+        record = json.loads(logs.read("receipt.json"))
+        require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
+                "工况或程序摘要异常")
+        require(sorted(record["runs"]) == names, "操作进程清单不完整")
+        for name in names:
+            raw = logs.read(name)
+            pid, config, data = inspect_clicks(raw)
+            require(record["runs"][name] == {"pid": int(pid), "sha256": sha(raw)}, f"{name} 来源不符")
+            require(pid not in seen, f"{name} 进程重复")
+            seen.add(pid)
+            configs.add(config)
+            for metric, value in data.items():
+                if metric.endswith("_ui"):
+                    result[metric].append(value)
+    require(len(configs) == 1, "五轮的设备或视口不同")
+    action_budgets(result)
+    return result
+
+
 def budgets(batch):
-    for group, metric, limit in [("head", "ui", 8), ("head", "gpu", 4),
-                                 *(("act", k + "_ui", 8) for k in ACTIONS)]:
+    for group, metric, limit in [("head", "ui", 8), ("head", "gpu", 4)]:
         require(median(batch[group][metric]) <= limit * 1_000_000, f"{group} {metric} 超出 {limit} ms")
+    action_budgets(batch["act"])
 
 
 def verify(root):
@@ -185,7 +234,10 @@ def verify(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, nargs="?", default=EVIDENCE)
-    for group, metrics in verify(parser.parse_args().root).items():
+    root = parser.parse_args().root
+    batches = verify(root)
+    batches["paint"] = verify_click_batch(root / "paint.zip")
+    for group, metrics in batches.items():
         for label, values in metrics.items():
             if group == "act" and not label.endswith("_ui"):
                 continue

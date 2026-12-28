@@ -1,6 +1,7 @@
 //! 只用于 S6 隔离构建。核验根窗口和原生产图元，原样交给 Painter。
 #![allow(missing_docs)]
 
+use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -191,6 +192,75 @@ pub fn target(ctx: &egui::Context) -> egui::Pos2 {
     egui::pos2((xy & 0xffff) as f32, (xy >> 16) as f32)
 }
 
+#[derive(Clone, Copy)]
+struct Pointer {
+    hwnd: isize,
+    xy: isize,
+    click: bool,
+}
+
+thread_local! {
+    static POINTER: Cell<Option<Pointer>> = const { Cell::new(None) };
+    static CLICK: Cell<Option<(isize, egui::Pos2)>> = const { Cell::new(None) };
+}
+
+pub fn take_click() -> Option<(isize, egui::Pos2)> {
+    CLICK.with(Cell::take)
+}
+
+#[allow(unsafe_code)]
+pub fn install_input(options: &mut crate::NativeOptions) {
+    use winapi::um::winuser::{
+        GetWindowThreadProcessId, SendMessageW, MSG, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WM_PAINT,
+    };
+    use winit::platform::windows::EventLoopBuilderExtWindows as _;
+
+    assert!(options.event_loop_builder.is_none());
+    options.event_loop_builder = Some(Box::new(|builder| {
+        builder.with_msg_hook(|message| {
+            // SAFETY: winit 在 PeekMessageW 取出 MSG 后、分派前调用。只复制两个字段，
+            // 不修改原消息，不持有跨回调引用。返回 false 让原来的重绘照常执行。
+            let (window, kind) = unsafe {
+                let msg = &*message.cast::<MSG>();
+                (msg.hwnd, msg.message)
+            };
+            if kind != WM_PAINT {
+                return false;
+            }
+            let Some(pointer) = POINTER.with(Cell::get) else {
+                return false;
+            };
+            if window as isize != pointer.hwnd {
+                return false;
+            }
+            POINTER.with(Cell::take);
+            let mut pid = 0;
+            // SAFETY: 只对当前消息线程取到的根窗口发送整数坐标。发送前再核对进程，
+            // 同线程 SendMessageW 直接调用窗口过程，期间不持有 egui 或应用的借用。
+            unsafe {
+                assert_ne!(GetWindowThreadProcessId(window, &mut pid), 0);
+                assert_eq!(pid, std::process::id());
+                SendMessageW(window, WM_MOUSEMOVE, 0, pointer.xy);
+                if pointer.click {
+                    SendMessageW(window, WM_LBUTTONDOWN, 1, pointer.xy);
+                    SendMessageW(window, WM_LBUTTONUP, 0, pointer.xy);
+                    let pos = egui::pos2((pointer.xy & 0xffff) as f32, (pointer.xy >> 16) as f32);
+                    assert!(CLICK
+                        .with(|slot| slot.replace(Some((pointer.hwnd, pos))))
+                        .is_none());
+                }
+            }
+            false
+        });
+    }));
+}
+
+fn schedule(hwnd: isize, xy: isize, click: bool) {
+    let pointer = Pointer { hwnd, xy, click };
+    assert!(POINTER.with(|slot| slot.replace(Some(pointer))).is_none());
+}
+
 #[allow(unsafe_code)]
 pub(crate) fn dispatch(
     ctx: &egui::Context,
@@ -232,16 +302,14 @@ pub(crate) fn dispatch(
     let press = egui::Id::new("s6_pointer_down");
     if label == "hover" {
         let xy = ctx.data(|d| d.get_temp::<isize>(press)).unwrap();
-        send(0x200, 0, xy);
+        schedule(hwnd, xy, false);
         return;
     }
     if label == "click" {
         let xy = ctx
             .data_mut(|d| d.remove_temp::<isize>(press))
             .expect("缺少点击位置");
-        send(0x200, 0, xy);
-        send(0x201, 1, xy);
-        send(0x202, 0, xy);
+        schedule(hwnd, xy, true);
         return;
     }
     let pos = shapes
@@ -258,5 +326,5 @@ pub(crate) fn dispatch(
     assert!((0..1280).contains(&x) && (0..720).contains(&y));
     let xy = x | (y << 16);
     ctx.data_mut(|d| d.insert_temp(press, xy));
-    send(0x200, 0, xy);
+    schedule(hwnd, xy, false);
 }

@@ -1,10 +1,20 @@
 """对原始帧做单点扰动，不能靠文件摘要或日志末行过关。"""
 
+from pathlib import Path
 import re
+from statistics import median
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, verify
+from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_click_batch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
+import capture
+from program_image import digest
 
 
 class NativeWindowTests(unittest.TestCase):
@@ -73,6 +83,67 @@ class NativeWindowTests(unittest.TestCase):
                     inspect(archive.read(name), "act")
             with self.assertRaisesRegex(ValueError, "未收到完整返回"):
                 inspect(archive.read("desk-1.log"), "act")
+
+    def test_new_capture_requires_proof_of_each_native_click(self):
+        # 旧样本的顺延计数为零，但没有保留投递时机，不能当作新入口的复验。
+        raw = self.logs["act"]
+        pid = inspect(raw, "act")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "test.exe"
+            exe.write_bytes(b"probe")
+            log = root / "trial.log"
+            with patch.object(capture, "verify_city"), patch.object(subprocess, "Popen") as start:
+                child = start.return_value.__enter__.return_value
+                child.pid = int(pid)
+
+                def write_log(**_):
+                    start.call_args.kwargs["stdout"].write(raw)
+                    return 0
+
+                child.wait.side_effect = write_log
+                with self.assertRaisesRegex(ValueError, "点击回执"):
+                    capture.capture(exe, root, "actions", log, digest(exe))
+                start.assert_called_once()
+                self.assertEqual(log.read_bytes(), raw)
+
+    def test_five_paint_runs_and_click_receipts(self):
+        archive = EVIDENCE / "paint.zip"
+        self.assertEqual(digest(archive), "491ce564facdbff0fe521abc0ba9029a18cc5cb7536d6cf3fdc6bae13b8d96b6")
+        results = verify_click_batch(archive)
+        self.assertEqual({k: median(v) for k, v in results.items()}, {
+            "select_ui": 1949300, "focus_ui": 2046800, "edit_ui": 1808500,
+            "undo_ui": 1800200, "redo_ui": 1733500, "restore_ui": 1943000,
+        })
+        with ZipFile(archive) as logs:
+            raw = logs.read("act-1.log")
+        line = re.search(rb"(?m)^s6 paint_click=0 .+\n", raw)[0]
+        for altered in (b"", line * 2, line.replace(b"click=0", b"click=1"),
+                        re.sub(rb"hwnd=\w+", b"hwnd=0xff", line), re.sub(rb"x=\d+", b"x=11", line)):
+            with self.subTest(record=altered), self.assertRaisesRegex(ValueError, "点击回执"):
+                inspect_clicks(raw.replace(line, altered))
+
+    def test_interruption_preserves_raw_logs_without_completing_batch(self):
+        with tempfile.TemporaryDirectory() as tmp, ZipFile(EVIDENCE / "paint.zip") as logs:
+            root = Path(tmp) / "run"
+            raw = logs.read("act-1.log")
+
+            def process(exe, city, mode, output, expected):
+                if output.name == "act-1.log":
+                    output.write_bytes(raw)
+                    return {}
+                output.write_bytes(b"incomplete")
+                raise ValueError("采集提前终止")
+
+            with patch.object(capture, "capture", side_effect=process) as launch:
+                with self.assertRaisesRegex(ValueError, "提前终止"):
+                    capture.batch(None, None, root, "unused")
+                with self.assertRaises(FileExistsError):
+                    capture.batch(None, None, root, "unused")
+                self.assertEqual(launch.call_count, 2)
+                self.assertEqual((root / "act-1.log").read_bytes(), raw)
+                self.assertEqual((root / "act-2.log").read_bytes(), b"incomplete")
+                self.assertFalse((root / "paint.zip").exists())
 
 
 if __name__ == "__main__":

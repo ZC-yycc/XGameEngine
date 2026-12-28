@@ -14,40 +14,37 @@ pub(super) struct Session {
     edited: u64,
     position: Option<egui::Pos2>,
     arrived: Option<std::time::Instant>,
-    after_release: Vec<egui::Event>,
-    deferred_moves: usize,
+    click: Option<(isize, egui::Pos2)>,
+    after_release_moves: usize,
 }
 
 impl Session {
-    pub(super) fn input(&mut self, input: &mut egui::RawInput) {
-        if !self.after_release.is_empty() {
-            input.events.splice(0..0, self.after_release.drain(..));
-        }
-        if self.position.is_none() {
+    pub(super) fn input(&mut self, input: &egui::RawInput) {
+        let Some(click) = surface::take_click() else {
             return;
-        }
-        // 释放捕获后 Windows 有时立即补送桌面光标的位置。egui 按整帧末位置
-        // 命中控件。把松开之后单独到达的移动放在下一帧开头，事件和值均原样保留。
-        if let Some(up) = input.events.iter().position(|e| {
-            matches!(
-                e,
+        };
+        assert_eq!(self.position, Some(click.1));
+        assert!(self.click.replace(click).is_none());
+        // 只读检查原始帧。松开后若已出现桌面移动，整次采集作废，不能改写事件队列。
+        let mut edges = 0;
+        for event in &input.events {
+            match event {
                 egui::Event::PointerButton {
                     button: egui::PointerButton::Primary,
-                    pressed: false,
+                    pos,
+                    pressed,
                     ..
+                } => {
+                    assert_eq!(*pos, click.1);
+                    assert_eq!(*pressed, edges == 0);
+                    edges += 1;
                 }
-            )
-        }) {
-            let rest = &input.events[up + 1..];
-            if !rest.is_empty()
-                && rest
-                    .iter()
-                    .all(|e| matches!(e, egui::Event::PointerMoved(_)))
-            {
-                self.deferred_moves += rest.len();
-                self.after_release = input.events.split_off(up + 1);
+                egui::Event::PointerMoved(_) if edges == 2 => self.after_release_moves += 1,
+                _ => {}
             }
         }
+        assert_eq!(edges, 2, "按下和松开必须在同一帧到达");
+        assert_eq!(self.after_release_moves, 0, "松开后同帧出现额外移动");
     }
 
     pub(super) fn update(
@@ -69,8 +66,7 @@ impl Session {
             self.arrived = None;
             if self.index == STEPS.len() * ROUNDS {
                 super::check_city(&app.state);
-                assert!(self.after_release.is_empty());
-                println!("s6 after_release_moves={}", self.deferred_moves);
+                println!("s6 after_release_moves={}", self.after_release_moves);
                 println!("s6 actions_completed={}", self.index);
                 return true;
             }
@@ -223,6 +219,15 @@ impl Session {
             }
         }
         let sw = frame.surface;
+        if step != 2 {
+            let (hwnd, pos) = self.click.take().expect("缺少根窗口点击回执");
+            assert_eq!(hwnd, frame.hwnd);
+            assert_eq!(Some(pos), self.position);
+            println!(
+                "s6 paint_click={} hwnd=0x{hwnd:x} x={} y={}",
+                self.index, pos.x as i32, pos.y as i32
+            );
+        }
         println!(
             "s6 action={} round={round} kind={} selected={id} name={name} hash={hash:016x} undo={} redo={} hwnd=0x{:x} x={} y={} update_ns={} tessellation_ns={} painter_ns={} acquire_ns={} submit_ns={} present_ns={}",
             self.index, STEPS[step], state.can_undo(), state.can_redo(), frame.hwnd, self.position.map_or(0, |p| p.x as i32), self.position.map_or(0, |p| p.y as i32),
