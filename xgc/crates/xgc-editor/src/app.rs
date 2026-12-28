@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 mod apply_prompt;
 mod assets_panel;
 mod inspector;
+mod material_picker;
 mod navigation;
 mod outliner;
 mod project;
@@ -92,6 +93,8 @@ pub struct EditorApp<'a> {
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
+    reveal_material_field: bool,
+    material_color: Option<EntityId>,
     asset_query: String,
     asset_kind: Option<crate::AssetKind>,
     content_open: Option<bool>,
@@ -111,6 +114,7 @@ pub struct EditorApp<'a> {
     play_input: WindowInput,
     play_audio: WindowAudio,
     assets: Option<Vec<AssetEntry>>,
+    materials: Option<crate::material_ops::Materials>,
     selected_asset: Option<String>,
     tree: outliner::Tree,
 }
@@ -257,6 +261,8 @@ impl<'a> EditorApp<'a> {
             viewport: None,
             object_query: String::new(),
             field_query: String::new(),
+            reveal_material_field: false,
+            material_color: None,
             asset_query: String::new(),
             asset_kind: None,
             content_open: None,
@@ -276,6 +282,7 @@ impl<'a> EditorApp<'a> {
             play_input: WindowInput::default(),
             play_audio: WindowAudio::default(),
             assets: None,
+            materials: None,
             selected_asset: None,
             tree: outliner::Tree::default(),
         }
@@ -344,6 +351,7 @@ impl<'a> EditorApp<'a> {
     }
 
     fn render_viewport(&mut self) -> Result<(), String> {
+        let highlighted = self.highlighted_entity();
         let particles = self.state.particle_quads().to_vec();
         let viewport = self
             .viewport
@@ -368,7 +376,7 @@ impl<'a> EditorApp<'a> {
                 &viewport.texture,
                 self.state.world(),
                 self.orbit.view(viewport.size),
-                self.state.selected(),
+                highlighted,
             )
         };
         result

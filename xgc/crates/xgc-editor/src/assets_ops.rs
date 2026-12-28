@@ -97,6 +97,20 @@ impl EditorState {
     }
 }
 
+/// 选择后文件或父目录仍可能被换成链接，预览和提交前重新检查。
+pub(super) fn visible_file(root: &Path, relative: &str) -> bool {
+    if normalize_project_relative(relative).ok().as_deref() != Some(relative) {
+        return false;
+    }
+    let (dir, name) = relative.rsplit_once('/').unwrap_or(("", relative));
+    !name.starts_with('.')
+        && (dir.is_empty() || plain_directory(root, dir))
+        && root
+            .join(relative)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && !is_hidden_or_link(&m))
+}
+
 fn plain_directory(root: &Path, relative: &str) -> bool {
     let mut path = root.to_path_buf();
     for part in relative.split('/') {

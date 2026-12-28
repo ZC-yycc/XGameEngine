@@ -1,0 +1,372 @@
+//! 用实际 Ground 和材质文件驱动工程属性面板，每个用例只编辑临时工程。
+use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
+use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use std::{fs, path::Path};
+use xgc_world::Material;
+
+const BLUE: &str = "guid://17e23593a51c476c2f1047b0ca0c4389";
+const GROUND: EntityId = EntityId::from_raw(12);
+
+fn fixture() -> (Scratch, HierarchyUi<'static>) {
+    let tmp = static_project();
+    let root = &tmp.0;
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
+    data.entities.retain(|e| e.id == GROUND);
+    xgc_store::save_world(&root.join("showcase.json"), &data).unwrap();
+    fs::create_dir_all(root.join("Resources")).unwrap();
+    for file in [
+        "Concrete.mat",
+        "Concrete.mat.meta",
+        "BlueGloss.mat",
+        "BlueGloss.mat.meta",
+    ] {
+        fs::copy(
+            src.join("Resources/Materials").join(file),
+            root.join("Resources").join(file),
+        )
+        .unwrap();
+    }
+    fs::write(root.join("Resources/wrong.lua"), "return {}").unwrap();
+    let mut state = EditorState::open(root).unwrap();
+    state.select(Some(GROUND));
+    let mut ui = HierarchyUi::with_state(state, 1280);
+    ui.app.field_query = "render.material".into();
+    (tmp, ui)
+}
+
+fn ground(state: &EditorState) -> &Material {
+    let world = state.world();
+    world.get::<Material>(world.key(GROUND).unwrap()).unwrap()
+}
+
+#[test]
+fn pick_preview_cancel_and_preserve_overrides_through_history_and_reload() {
+    let (tmp, mut ui) = fixture();
+    let original = ground(&ui.app.state).clone();
+    let before = fs::read(tmp.0.join("showcase.json")).unwrap();
+    click(&mut ui, "Concrete.mat");
+    let out = ui.frame(vec![]);
+    text(&out, "选择材质");
+    assert!(visible_text(&out, "wrong.lua").is_none());
+    click(&mut ui, "BlueGloss.mat");
+    let out = ui.frame(vec![]);
+    text(&out, "Resources/BlueGloss.mat");
+    text(&out, "粗糙度 0.35");
+    text(&out, "实体覆盖 0.90");
+    click(&mut ui, "取消");
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+    click(&mut ui, "Concrete.mat");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    let expected = Material {
+        asset: BLUE.into(),
+        ..original.clone()
+    };
+    assert_eq!(ground(&ui.app.state), &expected);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(ground(&ui.app.state), &original);
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+    assert!(ui.app.state.redo().unwrap());
+    assert_eq!(fs::read(tmp.0.join("showcase.json")).unwrap(), before);
+    click(&mut ui, "Save");
+    assert_eq!(ground(&EditorState::open(&tmp.0).unwrap()), &expected);
+}
+
+fn drag(ui: &mut HierarchyUi<'_>, from: &str, to: &str) {
+    ui.app.content_open = Some(true);
+    ui.frame(vec![]);
+    let frame = ui.frame(vec![]);
+    let src = text(&frame, from);
+    let dst = text(&frame, to);
+    assert!(src.y > 500. && dst.x > 920., "{src:?} → {dst:?}");
+    ui.button(src, true);
+    for pos in [src - egui::vec2(0., 18.), dst, dst] {
+        ui.frame(vec![egui::Event::PointerMoved(pos)]);
+    }
+    ui.button(dst, false);
+}
+
+#[test]
+fn dragging_a_script_is_rejected_and_material_drag_is_one_edit() {
+    let (_tmp, mut ui) = fixture();
+    drag(&mut ui, "wrong.lua", "Concrete.mat");
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap_or_default()
+        .contains(".mat"));
+    assert!(!ui.app.state.can_undo());
+    drag(&mut ui, "BlueGloss.mat", "Concrete.mat");
+    assert_eq!(ground(&ui.app.state).asset, BLUE);
+    assert!(ui.app.state.undo().unwrap() && !ui.app.state.can_undo());
+}
+
+#[test]
+fn picker_rechecks_file_and_identity_before_committing() {
+    for file in ["BlueGloss.mat", "BlueGloss.mat.meta"] {
+        let (tmp, mut ui) = fixture();
+        click(&mut ui, "Concrete.mat");
+        click(&mut ui, "BlueGloss.mat");
+        fs::remove_file(tmp.0.join("Resources").join(file)).unwrap();
+        click(&mut ui, "应用材质");
+        assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+        text(&ui.frame(vec![]), "选择材质");
+        click(&mut ui, "取消");
+    }
+}
+
+#[test]
+fn missing_material_shows_entity_and_field_without_repairing_files() {
+    let (tmp, mut ui) = fixture();
+    let path = tmp.0.join("Resources/Concrete.mat");
+    fs::remove_file(&path).unwrap();
+    click(&mut ui, "引用异常");
+    text(&ui.frame(vec![]), "#12 Ground · render.material.asset");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    assert_eq!(ground(&ui.app.state).asset, BLUE);
+    assert!(!path.exists());
+}
+
+#[test]
+#[ignore = "需要 GPU 和已准备的 XGC_SAVE_PROJECT，输出到 XGC_MATERIAL_OUTPUT 下的新目录"]
+fn xgame_picker_at_three_widths() {
+    let source = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_MATERIAL_OUTPUT").unwrap());
+    for width in [1280, 1440, 1920] {
+        let target = out.join(format!("材质 试作 {width}"));
+        let mut state = EditorState::load(&source, false).unwrap();
+        state.save_project_as(&target).unwrap();
+        state.select(Some(GROUND));
+        let original = ground(&state).clone();
+        let expected = Material {
+            asset: BLUE.into(),
+            ..original.clone()
+        };
+        let mut app = super::EditorApp::new(state, Default::default());
+        let mut frame = super::gpu::frames(width);
+        let mut press =
+            |app: &mut super::EditorApp<'_>, label: &str, shot: Option<&str>, filter: bool| {
+                frame(app, vec![], None);
+                if filter {
+                    frame(app, vec![egui::Event::Text("render.material".into())], None);
+                }
+                frame(app, vec![], None);
+                let path = shot.map(|step| out.join(format!("{step}-{width}.png")));
+                let (screen, _) = frame(app, vec![], path.as_deref());
+                let pos = text(&screen, label);
+                assert!(pos.x < width as f32 && pos.y < 710., "{label} 越界");
+                frame(app, vec![egui::Event::PointerMoved(pos)], None);
+                for pressed in [true, false] {
+                    frame(
+                        app,
+                        vec![egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        }],
+                        None,
+                    );
+                }
+            };
+        press(&mut app, "Search properties", None, false);
+        press(&mut app, "Concrete.mat", Some("original"), true);
+        press(&mut app, "BlueGloss.mat", None, false);
+        press(&mut app, "应用材质", Some("preview"), false);
+        assert_eq!(ground(&app.state), &expected);
+        press(&mut app, "Undo", Some("bound"), false);
+        assert_eq!(ground(&app.state), &original);
+        press(&mut app, "Redo", None, false);
+        assert_eq!(ground(&app.state), &expected);
+        press(&mut app, "Save", None, false);
+        assert!(!app.state.is_dirty());
+        app.state = EditorState::open(&target).unwrap();
+        assert_eq!(ground(&app.state), &expected);
+        app.state.select(Some(GROUND));
+        press(&mut app, "BlueGloss.mat", None, false);
+        press(
+            &mut app,
+            "scenes/showcase.json · #12 Ground",
+            Some("references"),
+            false,
+        );
+        assert!(app.prompt.is_none());
+        assert_eq!(app.state.selected(), Some(GROUND));
+    }
+}
+
+#[test]
+fn filtering_material_does_not_push_the_inspector_into_the_viewport() {
+    let (_tmp, mut ui) = fixture();
+    ui.frame(vec![]);
+    let first = text(&ui.frame(vec![]), "Inspector");
+    for _ in 0..24 {
+        ui.frame(vec![]);
+    }
+    let last = text(&ui.frame(vec![]), "Inspector");
+    assert!(
+        (first.x - last.x).abs() < 1.,
+        "Inspector 随帧漂移 {first:?} → {last:?}"
+    );
+}
+
+#[test]
+fn real_color_can_be_checked_without_deselecting_or_editing() {
+    let (_tmp, mut ui) = fixture();
+    click(&mut ui, "原色");
+    assert_eq!(ui.app.highlighted_entity(), None);
+    assert_eq!(ui.app.state.selected(), Some(GROUND));
+    assert!(!ui.app.state.is_dirty());
+    click(&mut ui, "原色");
+    assert_eq!(ui.app.highlighted_entity(), Some(GROUND));
+    click(&mut ui, "Concrete.mat");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    assert_eq!(ui.app.state.selected(), Some(GROUND));
+    assert_eq!(ui.app.highlighted_entity(), None);
+    click(&mut ui, "原色");
+    ui.app.state.undo().unwrap();
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+fn references_follow_drafts_prefabs_and_confirm_before_switching_scenes() {
+    let (tmp, mut ui) = fixture();
+    let mut data = ui.app.state.world().world_data();
+    data.entities[0].id = EntityId::from_raw(23);
+    xgc_store::save_world(&tmp.0.join("empty.json"), &data).unwrap();
+    xgc_store::save_prefab(
+        &tmp.0.join("Resources/plate.prefab.json"),
+        &xgc_store::PrefabDefinition::Flat { world: data },
+    )
+    .unwrap();
+    click(&mut ui, "Concrete.mat");
+    let out = ui.frame(vec![]);
+    text(&out, "引用位置 · 3");
+    text(&out, "Resources/plate.prefab.json · #23 Ground");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    click(&mut ui, "Content Browser");
+    let out = ui.frame(vec![]);
+    let pos = text(&out, "Concrete.mat");
+    ui.click(pos);
+    click(&mut ui, "材质引用");
+    text(&ui.frame(vec![]), "引用位置 · 2");
+    click(&mut ui, "empty.json · #23 Ground");
+    click(&mut ui, "取消");
+    assert!(ui.app.state.is_dirty());
+    assert_eq!(ui.app.state.selected(), Some(GROUND));
+    click(&mut ui, "材质引用");
+    click(&mut ui, "empty.json · #23 Ground");
+    click(&mut ui, "保存并打开");
+    assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
+    assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(23)));
+    assert_eq!(ui.app.field_query, "render.material");
+    assert_eq!(ground(&EditorState::open(&tmp.0).unwrap()).asset, BLUE);
+}
+
+#[test]
+fn find_missing_material_without_prior_selection_or_project_writes() {
+    let (tmp, mut ui) = fixture();
+    let root = &tmp.0;
+    fs::remove_file(root.join("Resources/Concrete.mat")).unwrap();
+    let lock = root.join(".xgc-project.lock");
+    if lock.exists() {
+        fs::remove_file(&lock).unwrap();
+    }
+    let snapshot = || {
+        xgc_asset::find_files(root, |_| true)
+            .unwrap()
+            .into_iter()
+            .map(|p| {
+                (
+                    fs::metadata(&p).unwrap().modified().unwrap(),
+                    fs::read(&p).unwrap(),
+                    p,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = snapshot();
+    ui.app.state.select(None);
+    ui.app.field_query.clear();
+    click(&mut ui, "Content Browser");
+    click(&mut ui, "材质引用");
+    text(&ui.frame(vec![]), "异常引用 · 1");
+    click(&mut ui, "showcase.json · #12 Ground");
+    assert_eq!(ui.app.state.selected(), Some(GROUND));
+    click(&mut ui, "引用异常");
+    click(&mut ui, "搜索材质路径");
+    ui.frame(vec![egui::Event::Text("bluegloss".into())]);
+    let out = ui.frame(vec![]);
+    assert!(visible_text(&out, "wrong.lua").is_some()); // 浏览器仍保留完整清单
+    click(&mut ui, "取消");
+    assert_eq!(snapshot(), before);
+    assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn malformed_asset_and_duplicate_guid_cannot_be_applied() {
+    for duplicate in [true, false] {
+        let (tmp, mut ui) = fixture();
+        let files = tmp.0.join("Resources");
+        if duplicate {
+            fs::copy(files.join("BlueGloss.mat.meta"), files.join("z.mat.meta")).unwrap();
+        } else {
+            fs::write(files.join("BlueGloss.mat"), "not a material").unwrap();
+        }
+        click(&mut ui, "Concrete.mat");
+        click(&mut ui, "BlueGloss.mat");
+        click(&mut ui, "应用材质");
+        assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
+        click(&mut ui, "取消");
+        drag(&mut ui, "BlueGloss.mat", "Concrete.mat");
+        assert!(!ui.app.state.can_undo() && ui.app.status.is_some());
+    }
+}
+
+#[test]
+fn clearing_and_using_a_relative_material_without_creating_metadata() {
+    let (tmp, mut ui) = fixture();
+    let path = tmp.0.join("Resources/BlueGloss.mat.meta");
+    fs::remove_file(&path).unwrap();
+    click(&mut ui, "Concrete.mat");
+    click(&mut ui, "清除引用");
+    assert!(ground(&ui.app.state).asset.is_empty());
+    click(&mut ui, "选择材质");
+    click(&mut ui, "搜索材质路径");
+    ui.frame(vec![egui::Event::Text("eGlOs".into())]);
+    let frame = ui.frame(vec![]);
+    assert!(visible_text(&frame, "Concrete.mat").is_none());
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    assert_eq!(ground(&ui.app.state).asset, "Resources/BlueGloss.mat");
+    assert!(!path.exists());
+    ui.app.state.undo().unwrap();
+    assert!(ground(&ui.app.state).asset.is_empty());
+    ui.app.state.undo().unwrap();
+    assert!(!ui.app.state.is_dirty());
+    ui.app.state.play(Default::default()).unwrap();
+    assert!(ui.app.state.bind_material(GROUND, None).is_err());
+    ui.app.state.stop();
+    assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn material_binding_is_visible_on_ground_before_filtering() {
+    let (_tmp, mut ui) = fixture();
+    ui.app.field_query.clear();
+    for width in [1280, 1440, 1920] {
+        ui.width = width;
+        ui.frame(vec![]);
+        let out = ui.frame(vec![]);
+        let pos = text(&out, "Concrete.mat");
+        assert!(
+            pos.y < 678. && pos.x < width as f32 - 40.,
+            "{width} {pos:?}"
+        );
+    }
+}

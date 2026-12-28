@@ -51,6 +51,27 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CR
 
 [复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 材质绑定与引用定位
+
+在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::materials::
+```
+
+下列复验需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。三档各另存一份工程，保留应用前、预览、应用后与重开的截图。检查 Inspector 第一行能直接选择材质、搜索时视口宽度稳定、预览显示实体覆盖，应用后仍选中 Ground 且地面呈蓝色。撤销应恢复 Concrete，重做、保存并重开后，BlueGloss 应列出 Ground 和 Spinner 两处引用。
+
+```powershell
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_MATERIAL_OUTPUT = (New-Item -ItemType Directory -Path "tmp/materials-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_picker_at_three_widths -- --ignored
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_materials.py "$env:XGC_MATERIAL_OUTPUT-windows"
+```
+
+最后一行是独立的 [Windows 实窗复验](scripts/verify_materials.py)，需要 Pillow 和 100% 缩放。只向脚本启动的两个编辑器窗口投递消息。先换为 BlueGloss，再从新进程换回 Concrete，两次都验证取消、保存前文件不变、保存后材质的其他字段不变、正常关闭和体检。结果见输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
 ## Windows 关窗确认
 
 完成上面的 Debug 构建后，在 100% 缩放的 Windows 桌面从仓库根目录运行。指定一个尚不存在的输出目录。

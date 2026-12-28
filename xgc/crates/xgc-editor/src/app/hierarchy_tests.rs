@@ -12,6 +12,7 @@ use super::{EditorApp, EditorState};
 mod apply;
 mod focus;
 mod gpu;
+mod materials;
 #[cfg(windows)]
 mod native_play;
 mod project_copy;

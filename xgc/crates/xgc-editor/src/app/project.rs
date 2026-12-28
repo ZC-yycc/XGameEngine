@@ -137,6 +137,8 @@ impl EditorApp<'_> {
         self.field_query.clear();
         self.tree = Default::default();
         self.last_selection = None;
+        self.material_color = None;
+        self.reveal_material_field = false;
         self.gizmo = None;
         self.orbit = Orbit::from_world(self.state.world());
     }
@@ -170,16 +172,21 @@ impl EditorApp<'_> {
         self.asset_query.clear();
         self.asset_kind = None;
         self.assets = None;
+        self.materials = None;
         self.selected_asset = None;
         self.prefab_open = false;
         self.prefab_path.clear();
         self.prefab_position = [0.; 3];
+        self.reset_asset_renderer();
+        self.remember_project(replaced);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
+    }
+
+    pub(super) fn reset_asset_renderer(&mut self) {
         // 纹理与 GPU 连接可复用，但模型缓存和资源解析器绑定工程根，窗口尺寸不变也要替换。
         if let Some(mut v) = self.viewport.take() {
             v.renderer = self.project_renderer(&v.context);
             self.viewport = Some(v);
         }
-        self.remember_project(replaced);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
     }
 }

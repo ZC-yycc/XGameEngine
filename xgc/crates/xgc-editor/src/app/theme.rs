@@ -327,7 +327,8 @@ pub fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
                     egui::TextEdit::singleline(query)
                         .frame(false)
                         .hint_text(hint)
-                        .desired_width((ui.available_width() - 23.).max(15.)),
+                        // 输入框内边距、清除按钮与间隔必须同时留出，避免侧栏每帧变宽。
+                        .desired_width((ui.available_width() - 40.).max(15.)),
                 );
                 if !query.is_empty() && ui.small_button("×").clicked() {
                     query.clear();

@@ -9,6 +9,7 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
+    Materials(Box<super::material_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
     Projects(Box<ProjectManager>),
@@ -17,7 +18,7 @@ pub(super) enum Prompt {
 
 enum Destination {
     Stay,
-    Scene(String),
+    Scene(String, Option<xgc_base::EntityId>),
     ProjectCopy,
     Switch(ProjectRequest),
     Close,
@@ -84,7 +85,7 @@ impl ScenePrompt {
                 let (title, save, discard) = match self.destination {
                     Destination::Stay => ("保存场景", "保存", None),
                     Destination::ProjectCopy => ("另存为独立工程", "保存并切换", None),
-                    Destination::Scene(_) | Destination::Switch(_) => {
+                    Destination::Scene(..) | Destination::Switch(_) => {
                         ("有未保存的改动", "保存并打开", Some("放弃并打开"))
                     }
                     Destination::Close => ("有未保存的改动", "保存并关闭", Some("放弃并关闭")),
@@ -135,7 +136,7 @@ impl ScenePrompt {
                     ui.label("输入新场景的 .json 文件路径，已有文件不会被覆盖。");
                     self.path_input(ui, r"D:\MyGame\scene.json");
                 }
-                if let Destination::Scene(path) = &self.destination {
+                if let Destination::Scene(path, _) = &self.destination {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(MUTED, "即将打开");
                         ui.strong(path);
@@ -191,20 +192,38 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn request_scene(&mut self, path: String) {
+        self.request_scene_selection(path, None);
+    }
+
+    pub(super) fn request_scene_selection(
+        &mut self,
+        path: String,
+        material: Option<xgc_base::EntityId>,
+    ) {
         if self.state.is_dirty() && !self.state.is_playing() {
-            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(path))));
-        } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean) {
+            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(
+                path, material,
+            ))));
+        } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean, material) {
             self.status = Some(err);
         }
     }
 
-    fn switch_scene(&mut self, path: &str, choice: LeaveScene) -> Result<(), String> {
+    fn switch_scene(
+        &mut self,
+        path: &str,
+        choice: LeaveScene,
+        material: Option<xgc_base::EntityId>,
+    ) -> Result<(), String> {
         self.state.replace_scene(path, choice)?;
         self.reset_scene_panels();
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
         }
         self.status = Some(format!("已打开场景 {path}"));
+        if let Some(id) = material {
+            self.reveal_material(id);
+        }
         Ok(())
     }
 
@@ -237,6 +256,7 @@ impl EditorApp<'_> {
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
+            Some(Prompt::Materials(panel)) => return self.show_materials(ctx, panel),
             None => return,
         };
         let Some(choice) = prompt.show(ctx, &self.state) else {
@@ -256,7 +276,7 @@ impl EditorApp<'_> {
                 request,
                 (leave == LeaveScene::Save).then_some(prompt.path.as_str()),
             ),
-            Destination::Scene(path) => self.switch_scene(path, leave),
+            Destination::Scene(path, id) => self.switch_scene(path, leave, *id),
             Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
                 self.save_draft(&prompt.path)
             }

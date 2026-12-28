@@ -7,6 +7,7 @@ mod assets_ops;
 mod authoring;
 mod gizmo;
 mod history;
+mod material_ops;
 mod play;
 mod prefab_ops;
 mod scene_ops;

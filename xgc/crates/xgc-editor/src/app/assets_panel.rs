@@ -1,4 +1,4 @@
-//! 项目资产浏览只回填预制体路径；选中条目不修改世界，不自动实例化。
+//! 点选资产不修改世界。拖放交给目标字段校验，预制体仍由工具栏实例化。
 
 use eframe::egui;
 
@@ -50,6 +50,17 @@ impl EditorApp<'_> {
                 });
             if tool(ui, Icon::Refresh, "Refresh", INK, false).clicked() {
                 self.refresh_assets();
+                self.reset_asset_renderer();
+            }
+            if tool(ui, Icon::Details, "材质引用", BLUE, false)
+                .on_hover_text("查看所选材质的引用，未选材质时列出异常引用")
+                .clicked()
+            {
+                let path = self
+                    .selected_asset
+                    .clone()
+                    .filter(|p| AssetKind::from_path(p) == AssetKind::Material);
+                self.open_materials(None, path);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
@@ -110,9 +121,33 @@ impl EditorApp<'_> {
                                 .interact(
                                     r,
                                     ui.make_persistent_id(&asset.path),
-                                    egui::Sense::click(),
+                                    egui::Sense::click_and_drag(),
                                 )
                                 .on_hover_text(&asset.path);
+                            if res.drag_started() && !self.state.is_playing() {
+                                res.dnd_set_drag_payload((*asset).clone());
+                            }
+                            if res.dragged() && !self.state.is_playing() {
+                                if let Some(pos) = ui.ctx().pointer_interact_pos() {
+                                    let layer = egui::LayerId::new(egui::Order::Tooltip, res.id);
+                                    let painter = ui.ctx().layer_painter(layer);
+                                    let name = asset.path.rsplit('/').next().unwrap_or_default();
+                                    let mut job = egui::text::LayoutJob::simple_singleline(
+                                        name.into(),
+                                        egui::FontId::proportional(13.),
+                                        INK,
+                                    );
+                                    job.wrap = egui::text::TextWrapping::truncate_at_width(220.);
+                                    let text = painter.layout_job(job);
+                                    let at = pos + egui::vec2(15., 15.);
+                                    painter.rect_filled(
+                                        egui::Rect::from_min_size(at, text.size()).expand(5.),
+                                        4.,
+                                        ACTIVE,
+                                    );
+                                    painter.galley(at, text, INK);
+                                }
+                            }
                             let p = ui.painter();
                             p.rect_filled(
                                 r,
@@ -171,7 +206,8 @@ impl EditorApp<'_> {
             });
     }
 
-    fn refresh_assets(&mut self) {
+    pub(super) fn refresh_assets(&mut self) {
+        self.materials = None;
         let assets = self.state.assets();
         if self
             .selected_asset
