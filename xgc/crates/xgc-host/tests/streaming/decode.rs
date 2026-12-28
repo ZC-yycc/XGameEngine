@@ -1,7 +1,7 @@
 //! 只在 S5 启用。预取失败后同步再读可能成功，进程退出后的复读也可能已变。
 //! 每个分区各留首次预取、首次同步解码的失败输入，诊断落盘失败不能覆盖解码错误。
 
-use super::{restore, scene, write_assets, SMOKE};
+use super::{restore, scene, scratch, write_assets, SMOKE};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -68,9 +68,6 @@ pub(super) fn watch(meshes: &mut MeshCache, run: &Path) -> Failures {
     });
     failures
 }
-
-#[path = "../../../../tests/support/scratch.rs"]
-mod scratch;
 
 fn damaged_fixture(run: &Path) -> (MeshCache, Vec<u8>) {
     let root = run.join("assets");

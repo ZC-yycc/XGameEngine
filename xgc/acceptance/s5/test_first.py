@@ -236,6 +236,17 @@ class CaptureTests(unittest.TestCase):
                     capture_first.capture(Path(__file__), True, "existing", "unused")
                 run.assert_not_called()
 
+    def test_relocated_root_reaches_both_captures_without_inheriting_profile(self):
+        with tempfile.TemporaryDirectory(prefix="S5 root ") as root, \
+                patch.object(capture_first, "ROOT", Path(root)), \
+                patch.dict(capture_first.os.environ, {"XGC_S5_ROOT": "unrelated", "XGC_S5_SESSION": "old",
+                                                      "XGC_S5_WINDOW": "1", "XGC_S5_PROFILE": "smoke"}):
+            for window in (True, False):
+                env = capture_first.environment(window)
+                self.assertEqual(env.get("XGC_S5_ROOT"), root)
+                self.assertNotIn("XGC_S5_SESSION", env)
+                self.assertEqual(env["XGC_S5_PROFILE"], "2gib")
+                self.assertEqual("XGC_S5_WINDOW" in env, window)
 
 def load(folder):
     return json.loads((folder / "receipt.json").read_text(encoding="utf8"))

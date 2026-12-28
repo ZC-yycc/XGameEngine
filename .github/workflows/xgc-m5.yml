@@ -1,0 +1,101 @@
+name: XGC M5
+
+# 测试和验收入口改变时重发，其他提交可手动按指定分支构建。
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/xgc-m5.yml"
+      - "xgc/acceptance/*.py"
+      - "xgc/acceptance/README.md"
+      - "xgc/acceptance/measure-memory.ps1"
+      - "xgc/acceptance/s1/*.py"
+      - "xgc/acceptance/s5/*.py"
+      - "xgc/crates/xgc-host/tests/**"
+      - "xgc/crates/xgc-render/tests/static_city*"
+      - "xgc/crates/xgc-render/tests/static_city/**"
+      - "xgc/crates/xgc-sim/tests/physics_yard*"
+      - "xgc/crates/xgc-sim/tests/physics_yard/**"
+      - "xgc/crates/xgc-editor/src/app/editor_city_tests.rs"
+      - "xgc/crates/xgc-player/src/*_load.rs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xgc-m5-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: windows-latest
+    timeout-minutes: 100
+    env:
+      CARGO_INCREMENTAL: 0
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: xgc -> target
+          key: xgc-m5
+      - name: Fetch locked dependencies
+        working-directory: xgc
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Build the same programs as the local matrix
+        id: package
+        working-directory: xgc
+        run: |
+          python -I -B -X utf8 acceptance/portable.py --build "$env:RUNNER_TEMP/XGC-M5.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash "$env:RUNNER_TEMP/XGC-M5.zip").Hash
+          "XGC-M5.zip SHA-256 $hash" | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m5-kit-${{ github.sha }}
+          path: ${{ runner.temp }}/XGC-M5.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  offline:
+    # 不检出代码。只核对可执行入口、CPU 负载和完整源夹具，不用托管显卡充当中档实测。
+    needs: bundle
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xgc-m5-kit-${{ github.sha }}
+          path: ${{ runner.temp }}/transfer
+      - name: Verify archive and prepare assets outside the checkout
+        env:
+          EXPECTED: ${{ needs.bundle.outputs.sha256 }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'transfer/XGC-M5.zip'
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $env:EXPECTED) { throw 'ZIP digest mismatch' }
+          $kit = Join-Path $env:RUNNER_TEMP 'M5 kit'
+          $work = Join-Path $env:RUNNER_TEMP 'M5 check'
+          Expand-Archive -LiteralPath $archive -DestinationPath $kit
+          python -I -B -X utf8 "$kit/acceptance/portable.py" --prepare $work
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ready = Get-Content -Raw -LiteralPath "$work/ready.json" | ConvertFrom-Json
+          if ($ready.commit -ne $env:GITHUB_SHA -or (Test-Path "$work/evidence")) { throw 'Unexpected receipt' }
+      - name: Keep CPU probe logs and preparation receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m5-preparation-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/M5 check/*.log
+            ${{ runner.temp }}/M5 check/*.json
+          if-no-files-found: error
+          overwrite: true

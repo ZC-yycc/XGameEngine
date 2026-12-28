@@ -78,6 +78,24 @@ python -B -X utf8 acceptance/matrix.py ../tmp/xgc-mid
 - S2 与 S4 交错运行，25 个计时进程和 10 个显存采集进程逐个记起止时刻、程序和日志摘要。S1 用首帧完成和末次夹具创建时刻约束整组，S3 用首帧完成及稳态进程时刻，S6 用项目创建时刻。S5 的 15 个进程还须与联合批号一致。五组按顺序执行，不能重叠。
 - 每组封存其原始文件清单。进程失败立即停止，保留此前文件，禁止补跑替换。全部采集完才写 `matrix.json`。该清单只供交叉核对，超预算的完整批次也可以有清单。复核重新计算每组指标，拒绝日志替换、混用构建、适配器或驱动不同、任一场景未通过。只有联合复核退出 0 才表示中档同批通过。
 
+### 六场景离线包
+
+没有 Rust 和仓库的验收机可使用[独立构建任务](../../.github/workflows/xgc-m5.yml)的 `xgc-m5-kit-<提交号>` 产物。入口和相关测试修改后在 master 构建，其他提交可手动触发。构建任务使用上面的[同一份程序清单](series.py)。另一台 Windows 运行器不检出仓库，校验 ZIP 后执行准备步骤，保留 `xgc-m5-preparation-<运行编号>`。也可在构建机的 `xgc/` 下执行 `python -I -B -X utf8 acceptance/portable.py --build XGC-M5.zip`，单独记录它打印的 SHA-256。
+
+#### 接收机操作
+
+先确认机器健康。使用 Windows x64、Python 3.11 以上、PowerShell 7，保持可写的临时目录。先取出产物内的 `XGC-M5.zip`，核对它与构建摘要中的 SHA-256，再解压到全新目录。以下命令在含 `bin` 和 `acceptance` 的解压目录内执行。工作目录与解压目录分开，使用短路径，下面以 `D:\M5\run01` 为例。工作卷需为 2 GiB 源夹具、15 份独立副本、其他场景和记录预留空间，建议至少 40 GiB。
+
+```powershell
+python -I -B -X utf8 acceptance/portable.py --prepare D:\M5\run01
+python -I -B -X utf8 acceptance/portable.py --capture D:\M5\run01
+python -I -B -X utf8 acceptance/portable.py --verify D:\M5\run01\evidence
+```
+
+1. 准备只用 CPU。核对十份程序、脚本和参考文件，枚举九份 Release 测试入口，执行 CLI 体检、S2 和 S4 的三个 CPU 用例，核对实际工作量和哈希。在工作目录的 `tmp/xgc-s5` 生成 128 个分区并检查整套源文件指纹。成功后写 `ready.json`。这一步不判定性能达标。
+2. 采集要求独占支持时间戳的硬件显卡、1920×1080 的 60 Hz 桌面和 WDDM 专用显存计数器。程序由准备时的清单固定，使用同一套六场景联合采集和预算。S5 的 15 份副本仍在启动各自进程前用无缓冲复制新建，避免提前预热。S1 仍检查既有参考图像哈希，换显卡或驱动出现差异时保留失败原件。
+3. 采集完成时自动复核。第三条命令可用同一离线包单独复核搬走的 `evidence` 目录，拒绝其他构建的程序摘要。只有复核退出 0 才表示同批通过。中断或超限时保留现场，复测另起工作目录。
+
 ### 本轮核对
 
 2026-12-28 用 [S1](s1/evidence/city-20261228.zip)、[S2](s2/evidence/geometry-20261226/)、[S3](s3/evidence/crowd-20261228/)、[S4](s4/evidence/geometry-20261226/) 和 [S6](s6/evidence/editor-20261228/) 原件分别复核。五个场景的适配器均为 RTX 2060、Vulkan、610.88。S1 播放器摘要前缀为 `3523e29d`，S3 为 `5e54bf8b`，交叉核对拒绝合并。另有 [S5 首批实测](s5/README.md#2026-12-28-联合实测与分区-67)缺一份显存收据，机械盘离屏五轮超限。

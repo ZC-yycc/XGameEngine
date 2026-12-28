@@ -3,7 +3,8 @@
 //! `XGC_S5_PROFILE=prepare-2gib` 单独生成大档资产，无需初始化 GPU；
 //! `XGC_S5_PROFILE=2gib` 在新进程测 3,600 固定步，避免把生成计入进程峰值。
 //! `XGC_S5_GPU_TIMESTAMPS=1` 记录逐 pass 设备时间戳，`XGC_S5_WINDOW=1` 另开实窗并包含时间戳。
-//! 可用 `XGC_S5_SESSION` 将两个进程隔离在 `tmp/xgc-s5` 下同一个已创建的会话目录。
+//! 离线运行时可将 `XGC_S5_ROOT` 设为已建夹具根目录的绝对路径，避免访问编译机目录。
+//! 可用 `XGC_S5_SESSION` 将两个进程隔离在夹具根下同一个已创建的会话目录。
 //! 两档均使用实际脚本步进、视距选择、GLB 导入、纹理上传和 Renderer 提交。
 //! 2 GiB 资产不可能全量常驻：模型缓存按 512 MiB 预算（最近使用保留、其余淘汰）约束，
 //! 断言只要求"有界且不超预算"，画面 / draws / 颜色 / 回放 / 首末帧哈希仍逐字节一致。
@@ -13,7 +14,6 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
-use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use xgc_asset::AssetPaths;
@@ -30,8 +30,12 @@ mod display;
 mod fixture;
 #[path = "streaming/journal.rs"]
 mod journal;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 #[path = "streaming/timings.rs"]
 mod timings;
+#[path = "streaming/workspace.rs"]
+mod workspace;
 
 use fixture::{
     restore, scene, verify_assets, write_assets, CAMERA_Z, FULL, FULL_RGBA8_BYTES, SMOKE,
@@ -186,30 +190,6 @@ fn write_sample(out: &mut Vec<u8>, sample: &Sample) {
     .unwrap();
 }
 
-fn workspace_root() -> std::path::PathBuf {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tmp/xgc-s5");
-    fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
-    match std::env::var("XGC_S5_SESSION") {
-        Ok(name) => {
-            assert!(name.starts_with("session-") && name.len() <= 80);
-            assert!(name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'));
-            let directory = root.join(name);
-            assert!(directory.is_dir(), "会话目录必须已创建");
-            assert_eq!(
-                directory.canonicalize().unwrap(),
-                directory,
-                "会话目录须在临时根内"
-            );
-            directory
-        }
-        Err(std::env::VarError::NotPresent) => root,
-        Err(error) => panic!("读取 XGC_S5_SESSION 失败：{error}"),
-    }
-}
-
 fn headless_hash(data: &WorldData, assets: AssetPaths, steps: i32) -> u64 {
     let (mut runner, meshes) = ScriptedRunner::with_assets(restore(data), assets);
     assert!(meshes.is_empty());
@@ -226,7 +206,7 @@ fn streaming() {
     if cfg!(debug_assertions) {
         panic!("S5 基线须使用 --release");
     }
-    let root = workspace_root();
+    let root = workspace::workspace_root();
     let full_root = root.join("assets-2gib");
     let mode = std::env::var("XGC_S5_PROFILE").unwrap_or_else(|error| match error {
         std::env::VarError::NotPresent => "smoke".into(),

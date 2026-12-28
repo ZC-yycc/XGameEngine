@@ -104,6 +104,21 @@ class MatrixTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, message):
                 matrix.verify(self.root)
 
+    def test_prebuilt_capture_never_builds_or_accepts_a_replaced_program(self):
+        paths = series.build(matrix.PROGRAMS)
+        pins = {key: digest(path) for key, path in paths.items()}
+        with patch.object(matrix.capture_first, "check_fixture_size"), \
+                patch.object(matrix, "build", side_effect=AssertionError("离线验收不能构建")):
+            matrix.capture(self.root, supplied=(paths, pins))
+            self.assertEqual(self.run.call_count, 35)
+            self.assertEqual(matrix.verify(self.root, expected=pins)["scenes"], 6)
+            with self.assertRaisesRegex(ValueError, "程序"):
+                matrix.verify(self.root, expected=pins | {"cli": "a" * 64})
+            paths["editor"].write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "程序"):
+                matrix.capture(self.root.parent / "bad", supplied=(paths, pins))
+            self.assertEqual(self.run.call_count, 35)
+
     def test_interrupted_batch_preserves_evidence_and_never_retries(self):
         error = subprocess.CalledProcessError(101, "streaming")
         with patch.object(streaming, "capture", side_effect=error) as start, \

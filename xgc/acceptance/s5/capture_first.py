@@ -15,13 +15,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from program_image import checked_image, digest
 
-ROOT = HERE.parents[2] / "tmp" / "xgc-s5"
+ROOT = Path(os.environ["XGC_S5_ROOT"]) if "XGC_S5_ROOT" in os.environ else HERE.parents[2] / "tmp" / "xgc-s5"
+if not ROOT.is_absolute():
+    raise ValueError("XGC_S5_ROOT 必须为绝对路径")
 ASSETS = "assets-2gib"
 
 
 def environment(window):
     env = {k: v for k, v in os.environ.items() if not k.startswith("XGC_S5_")}
-    env.update(XGC_S5_PROFILE="2gib", XGC_S5_GPU_TIMESTAMPS="1")
+    # 新进程不会从 Cargo 推断接收机路径。源夹具、独立副本和 Rust 会话共用采集器的根目录。
+    env.update(XGC_S5_ROOT=str(ROOT), XGC_S5_PROFILE="2gib", XGC_S5_GPU_TIMESTAMPS="1")
     if window:
         env["XGC_S5_WINDOW"] = "1"
     return env

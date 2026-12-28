@@ -38,13 +38,18 @@ def inventory(folder):
     return files
 
 
-def capture(root):
+def capture(root, *, supplied=None):
     require(__debug__, "验收必须启用 Python 断言")
     root.mkdir(parents=True, exist_ok=False)
     capture_first.check_fixture_size(capture_first.ROOT / capture_first.ASSETS)
     batch = uuid.uuid4().hex
-    paths = build(PROGRAMS)
-    binaries = {key: digest(path) for key, path in paths.items()}
+    if supplied is None:
+        paths = build(PROGRAMS)
+        binaries = {key: digest(path) for key, path in paths.items()}
+    else:
+        # 异机构建时，必须用发送端给出的摘要锁定程序。不能把接收后第一次读数当基准。
+        paths, binaries = supplied
+        require(set(paths) == set(binaries) == set(PROGRAMS), "离线程序清单不完整")
     groups = []
     with ExitStack() as locks:
         # 同一目录可能有其他构建。单进程校验之外，持有本批全部程序直到最后一轮结束。
@@ -97,11 +102,13 @@ def check_group(group, result, manifest):
         require(not result["failures"], f"S5 超预算 {result['failures']}")
 
 
-def verify(root):
+def verify(root, *, expected=None):
     require(__debug__, "验收必须启用 Python 断言")
     manifest = json.loads((root / "matrix.json").read_bytes())
     require(re.fullmatch("[a-f0-9]{32}", manifest["batch"]), "采集批号无效")
     binaries = manifest["binaries"]
+    if expected is not None:
+        require(binaries == expected, "采集程序与离线交付物不符")
     require(set(binaries) == set(PROGRAMS) and len(set(binaries.values())) == len(PROGRAMS)
             and all(re.fullmatch("[a-f0-9]{64}", h) for h in binaries.values()), "程序清单不完整或重复")
     groups = manifest["groups"]
