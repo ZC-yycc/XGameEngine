@@ -1,0 +1,412 @@
+//! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
+use super::{
+    resource_picker::{source, ResourceAction},
+    scene_prompt::Prompt,
+    theme::*,
+    EditorApp,
+};
+use crate::{
+    play_log::{Issue, Kind},
+    resource_ops::ScriptPreview,
+    EditorState,
+};
+use eframe::egui::{self, Align, Layout, RichText, Ui};
+use std::collections::HashMap;
+
+pub(super) struct Panel {
+    pub open: bool,
+    query: String,
+    fold: bool,
+    errors: bool,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self {
+            open: false,
+            query: String::new(),
+            fold: true,
+            errors: false,
+        }
+    }
+}
+
+pub(super) enum Detail {
+    Plugin,
+    Source {
+        path: String,
+        script: Box<ScriptPreview>,
+        line: Option<usize>,
+        reveal: bool,
+    },
+}
+
+enum Action {
+    Locate,
+    Scene,
+    Repair,
+    Source,
+    Plugin,
+}
+
+impl Panel {
+    pub fn reset_filter(&mut self) {
+        self.query.clear();
+        self.errors = false;
+    }
+
+    fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) -> Option<(Action, Issue)> {
+        let entries = &state.play_log.entries;
+        let mut clear = false;
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Search, MUTED);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text("搜索诊断")
+                    .desired_width((ui.available_width() - 410.).clamp(100., 320.)),
+            )
+            .on_hover_text("场景、步号、#实体、路径、GUID 或错误内容");
+            ui.checkbox(&mut self.fold, "合并重复");
+            ui.checkbox(&mut self.errors, "仅错误");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if tool(ui, Icon::Close, "", MUTED, false)
+                    .on_hover_text("收起诊断")
+                    .clicked()
+                {
+                    self.open = false;
+                }
+                clear = tool(ui, Icon::Delete, "清空", MUTED, false).clicked();
+                ui.colored_label(MUTED, format!("{} / 256", entries.len()))
+                    .on_hover_text("保留最近 256 条。Stop 后可查，下次 Play 重新记录");
+            });
+        });
+        ui.separator();
+        if clear {
+            self.reset_filter();
+            state.play_log.entries.clear();
+            return None;
+        }
+        let query = self.query.trim().to_lowercase();
+        let mut folded = HashMap::<&Issue, usize>::new();
+        let mut rows = Vec::<(&Issue, String, String, usize)>::new();
+        for (step, issue) in entries.iter().rev() {
+            if self.errors && !issue.kind.error() {
+                continue;
+            }
+            let mut location = format!("{} · 步 {step}", issue.scene);
+            if let Some(id) = issue.entity {
+                location.push_str(&format!(" · #{id}"));
+            }
+            let mut path = issue.source.as_ref().unwrap_or(&issue.reference).clone();
+            if let Some(n) = issue.line {
+                path.push_str(&format!(" · 第 {n} 行"));
+            }
+            if !query.is_empty()
+                && ![
+                    issue.kind.label(),
+                    &issue.reference,
+                    &issue.message,
+                    &location,
+                    &path,
+                ]
+                .iter()
+                .any(|s| s.to_lowercase().contains(&query))
+            {
+                continue;
+            }
+            if self.fold {
+                if let Some(&i) = folded.get(issue) {
+                    rows[i].3 += 1;
+                    continue;
+                }
+                folded.insert(issue, rows.len());
+            }
+            rows.push((issue, location, path, 1));
+        }
+        let mut clicked = None;
+        if rows.is_empty() {
+            ui.colored_label(
+                MUTED,
+                if entries.is_empty() {
+                    "暂无 Play 记录"
+                } else {
+                    "没有匹配的诊断"
+                },
+            );
+        } else {
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show_rows(ui, 58., rows.len(), |ui, range| {
+                    for (issue, location, path, n) in &rows[range] {
+                        ui.allocate_ui(egui::vec2(ui.available_width(), 58.), |ui| {
+                            ui.spacing_mut().item_spacing.y = 1.;
+                            ui.horizontal(|ui| {
+                                let color = if issue.kind.error() { AXES[0] } else { GREEN };
+                                ui.allocate_ui(egui::vec2(98., 23.), |ui| {
+                                    ui.set_width(98.);
+                                    ui.colored_label(color, issue.kind.label());
+                                    if *n > 1 {
+                                        ui.colored_label(GOLD, format!("×{n}"));
+                                    }
+                                });
+                                let room = ui.available_width() - 211.;
+                                let left = (room * 0.45).clamp(118., 320.);
+                                column(ui, left, location, INK).on_hover_text(location);
+                                column(ui, (room - left).max(65.), path, BLUE)
+                                    .on_hover_text(format!("{path}\n{}", issue.reference));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if let Some(action) = actions(ui, state, issue) {
+                                        clicked = Some((action, (*issue).clone()));
+                                    }
+                                });
+                            });
+                            if ui
+                                .add(
+                                    egui::Label::new(RichText::new(summary(issue)).color(MUTED))
+                                        .truncate()
+                                        .sense(egui::Sense::click()),
+                                )
+                                .on_hover_text(format!("{}\n\n点击复制完整记录", issue.message))
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(format!(
+                                    "{location} · {path}\n{}\n{}",
+                                    issue.reference, issue.message
+                                ));
+                            }
+                            ui.separator();
+                        });
+                    }
+                });
+        }
+        clicked
+    }
+}
+
+// 行首已有路径和行号，长 GUID 再显示两遍会把真正的语法提示挤出窄窗口。
+// 这里只缩短展示文本，筛选、悬停与复制保留完整错误。
+fn summary(issue: &Issue) -> std::borrow::Cow<'_, str> {
+    let first = issue.message.lines().next().unwrap_or_default();
+    if let Some(line) = issue.line {
+        if let Some((_, detail)) = first.split_once(&format!("\"]:{line}: ")) {
+            if first.contains("syntax error:") {
+                let hint = if issue.kind == Kind::Script(xgc_host::ScriptPhase::ReloadFailed) {
+                    "继续使用原脚本 · "
+                } else {
+                    ""
+                };
+                return format!("{hint}语法错误 · {detail}").into();
+            }
+        }
+    }
+    first.into()
+}
+
+fn column(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) -> egui::Response {
+    ui.allocate_ui(egui::vec2(width, 23.), |ui| {
+        ui.set_width(width);
+        ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
+    })
+    .inner
+}
+
+fn actions(ui: &mut Ui, state: &EditorState, issue: &Issue) -> Option<Action> {
+    if issue.kind == Kind::Plugin && tool(ui, Icon::Details, "授权说明", GOLD, false).clicked()
+    {
+        return Some(Action::Plugin);
+    }
+    if issue.source.is_some() && tool(ui, Icon::Code, "查看源码", BLUE, false).clicked() {
+        return Some(Action::Source);
+    }
+    if issue.scene == state.diagnostic_scene() {
+        if issue.source.is_none()
+            && !state.is_playing()
+            && state.current_scene().is_some()
+            && issue.binding(state).is_some()
+            && issue.kind.error()
+            && tool(ui, Icon::Refresh, "修复引用", GOLD, false).clicked()
+        {
+            return Some(Action::Repair);
+        }
+        if issue
+            .entity
+            .is_some_and(|id| state.world().key(id).is_some())
+            && tool(ui, Icon::Focus, "定位实体", BLUE, false).clicked()
+        {
+            return Some(Action::Locate);
+        }
+    } else if !state.is_playing()
+        && state.scenes().any(|name| name == issue.scene)
+        && tool(ui, Icon::Layers, "打开场景", BLUE, false).clicked()
+    {
+        return Some(Action::Scene);
+    }
+    None
+}
+
+impl EditorApp<'_> {
+    pub(super) fn diagnostics_button(&mut self, ui: &mut Ui) {
+        let errors = self
+            .state
+            .play_log
+            .entries
+            .iter()
+            .filter(|(_, i)| i.kind.error())
+            .count();
+        if tool(
+            ui,
+            Icon::Details,
+            "Play 诊断",
+            if errors > 0 { AXES[0] } else { BLUE },
+            self.diagnostics.open,
+        )
+        .on_hover_text("查看本次 Play 的错误与脚本重载结果")
+        .clicked()
+        {
+            self.immersive = false;
+            self.diagnostics.open = !self.diagnostics.open;
+        }
+        if errors > 0 {
+            ui.colored_label(AXES[0], format!("{errors} 条错误"))
+                .on_hover_text("保留记录中的错误次数，包含已修复的错误");
+        }
+        ui.separator();
+    }
+
+    pub(super) fn diagnostics_panel(&mut self, ui: &mut Ui) {
+        let Some((action, issue)) = self.diagnostics.draw(ui, &mut self.state) else {
+            return;
+        };
+        if let Err(err) = self.diagnostic_action(action, issue) {
+            self.status = Some(err);
+        }
+    }
+
+    fn diagnostic_action(&mut self, action: Action, issue: Issue) -> Result<(), String> {
+        if matches!(action, Action::Plugin) {
+            self.prompt = Some(Prompt::Diagnostic(Detail::Plugin));
+            return Ok(());
+        }
+        if matches!(action, Action::Scene) {
+            self.request_scene(issue.scene);
+            return Ok(());
+        }
+        if issue.scene == self.state.diagnostic_scene() {
+            if let Some((id, slot)) = issue.binding(&self.state) {
+                self.reveal_resource(id, slot);
+                if matches!(action, Action::Repair) {
+                    self.refresh_assets();
+                    self.ensure_resources();
+                    return self.resource_action(id, slot, ResourceAction::Pick);
+                }
+            } else if let Some(id) = issue
+                .entity
+                .filter(|id| self.state.world().key(*id).is_some())
+            {
+                self.state.select(Some(id));
+                self.object_query.clear();
+                self.field_query.clear();
+                self.last_selection = None;
+            }
+        }
+        if let Action::Source = action {
+            let path = issue.source.ok_or("没有可读的脚本位置")?;
+            let root = self.state.asset_root().ok_or("没有资源根目录")?;
+            if !crate::assets_ops::visible_file(root, &path) {
+                return Err(format!("{path} 已移走或不在可读工程文件中"));
+            }
+            let script = ScriptPreview::read(&path, &root.join(&path))?;
+            self.prompt = Some(Prompt::Diagnostic(Detail::Source {
+                path,
+                script: Box::new(script),
+                line: issue.line,
+                reveal: true,
+            }));
+        }
+        Ok(())
+    }
+
+    pub(super) fn show_diagnostic(&mut self, ctx: &egui::Context, mut detail: Detail) {
+        let dialog = egui::Modal::new(egui::Id::new("play-detail"))
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 9.;
+                match &mut detail {
+                    Detail::Plugin => self.plugin_help(ui),
+                    Detail::Source {
+                        path,
+                        script,
+                        line,
+                        reveal,
+                    } => {
+                        let close = self.source_detail(ui, path, script, *line, *reveal);
+                        *reveal = false;
+                        close
+                    }
+                }
+            });
+        if !dialog.inner && !dialog.should_close() {
+            self.prompt = Some(Prompt::Diagnostic(detail));
+        }
+    }
+
+    fn plugin_help(&mut self, ui: &mut Ui) -> bool {
+        ui.set_width(500.);
+        ui.heading("原生插件授权");
+        ui.label("先确认当前场景已登记，并核对 DLL、依赖和插件描述的来源。");
+        ui.label("只在信任这些文件时用以下参数重启编辑器。每个插件各传一对小写摘要。");
+        ui.monospace("--trust-native-plugin DLL_SHA256:METADATA_SHA256");
+        ui.colored_label(GOLD, "请向发布者独立核实摘要。不要直接使用工程自报的值。");
+        ui.horizontal(|ui| {
+            if let Some(location) = &self.location {
+                if tool(ui, Icon::Folder, "打开工程目录", GOLD, false).clicked() {
+                    if let Err(err) = location.reveal() {
+                        self.status = Some(err);
+                    }
+                }
+            }
+            tool(ui, Icon::Close, "知道了", BLUE, false).clicked()
+        })
+        .inner
+    }
+
+    fn source_detail(
+        &self,
+        ui: &mut Ui,
+        path: &str,
+        script: &ScriptPreview,
+        line: Option<usize>,
+        reveal: bool,
+    ) -> bool {
+        ui.set_width((ui.ctx().screen_rect().width() - 86.).clamp(240., 820.));
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Code, BLUE);
+            ui.strong("当前磁盘源码 · 只读");
+            if let Some(n) = line {
+                ui.colored_label(GOLD, format!("记录行 {n}"));
+            }
+            if let Some(n) = line.filter(|n| *n > script.lines.len()) {
+                ui.colored_label(AXES[0], format!("文件已变，当前没有第 {n} 行"));
+            }
+        });
+        ui.add(egui::Label::new(path).truncate())
+            .on_hover_text(path);
+        let rows = ((ui.ctx().screen_rect().height() - 220.) / 20.).clamp(5., 22.);
+        source::lines(ui, path, script, line, reveal, rows);
+
+        ui.horizontal(|ui| {
+            if tool(ui, Icon::File, "复制位置", BLUE, false).clicked() {
+                if let Some(root) = self.state.asset_root() {
+                    let file = super::project::display_path(&root.join(path));
+                    ui.ctx().copy_text(if let Some(n) = line {
+                        format!("{file}:{n}")
+                    } else {
+                        file
+                    });
+                }
+            }
+            tool(ui, Icon::Close, "关闭源码", MUTED, false).clicked()
+        })
+        .inner
+    }
+}

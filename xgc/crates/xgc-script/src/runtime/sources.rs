@@ -18,7 +18,7 @@ use crate::engine_api::Commands;
 use crate::module::PreparedModule;
 use crate::{sandbox, LuaHost, ScriptView};
 
-use super::note_error;
+use super::{note_error, Reports, ScriptPhase};
 
 pub(super) enum MountVm {
     Entity(Box<MountedVm>),
@@ -42,7 +42,7 @@ impl From<Metadata> for SourceStamp {
 
 pub(super) struct MountedVm {
     pub(super) host: LuaHost,
-    source: PathBuf,
+    pub(super) source: PathBuf,
     active: Option<SourceStamp>,
     observed: Option<SourceStamp>,
 }
@@ -202,18 +202,20 @@ impl BatchSources {
         }
     }
 
-    pub(super) fn run(
-        &mut self,
-        world: &World,
-        commands: &mut Vec<Command>,
-        error: &mut Option<String>,
-    ) {
+    pub(super) fn run(&mut self, world: &World, commands: &mut Vec<Command>, error: &mut Reports) {
         let before = self.active.len();
         self.active.retain(|_, batch| {
             if batch.module.members.is_empty() {
                 return false;
             }
             if let Err(err) = batch.module.run(&batch.vm.host, world, commands) {
+                error.record(
+                    ScriptPhase::Hook,
+                    None,
+                    &batch.module.name,
+                    Some(&batch.vm.source),
+                    &err,
+                );
                 note_error(error, err);
             }
             true
@@ -281,6 +283,7 @@ impl BatchSources {
         &mut self,
         changed_only: bool,
         view: &Rc<RefCell<ScriptView>>,
+        reports: &mut Reports,
     ) -> Result<Vec<(&mut ActiveBatch, Reload)>, String> {
         let mut pending = Vec::new();
         for batch in self.active.values_mut() {
@@ -288,7 +291,16 @@ impl BatchSources {
             if let Some(reload) = batch
                 .vm
                 .prepare_reload(name, changed_only, view, &batch.commands, Some(&batch.base))
-                .map_err(|err| format!("批脚本 {name}：{err}"))?
+                .map_err(|err| {
+                    reports.record(
+                        ScriptPhase::ReloadFailed,
+                        None,
+                        name,
+                        Some(&batch.vm.source),
+                        &err,
+                    );
+                    format!("批脚本 {name}：{err}")
+                })?
             {
                 pending.push((batch, reload));
             }
@@ -298,9 +310,16 @@ impl BatchSources {
 }
 
 impl ActiveBatch {
-    pub(super) fn commit_reload(&mut self, mut reload: Reload) -> usize {
+    pub(super) fn commit_reload(&mut self, mut reload: Reload, reports: &mut Reports) -> usize {
         self.module.update = reload.module.batch_update.take().expect("候选仍使用批回调");
         self.vm.commit_reload(reload);
+        reports.record(
+            ScriptPhase::Reloaded,
+            None,
+            &self.module.name,
+            Some(&self.vm.source),
+            "",
+        );
         self.module.members.len()
     }
 }

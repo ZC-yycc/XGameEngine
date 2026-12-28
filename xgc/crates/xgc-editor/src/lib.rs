@@ -8,6 +8,7 @@ mod authoring;
 mod gizmo;
 mod history;
 mod play;
+mod play_log;
 mod prefab_ops;
 mod resource_ops;
 mod scene_ops;
@@ -93,6 +94,7 @@ pub fn ui_shot(
 }
 
 struct PlaySession {
+    assets: xgc_asset::AssetPaths,
     selected: Option<EntityId>,
     runner: ScriptedRunner,
     input: Option<InputMap>,
@@ -117,6 +119,7 @@ pub struct EditorState {
     scene: Option<String>,
     selected: Option<EntityId>,
     play: Option<PlaySession>,
+    play_log: play_log::PlayLog,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
     /// 保存点在当前历史分支的步数。被新分支覆盖或被历史上限裁掉时为 None。
@@ -142,6 +145,7 @@ impl EditorState {
             saved_at: Some(0),
             checkpoint_pending: false,
             play: None,
+            play_log: Default::default(),
             undo: Vec::new(),
             redo: Vec::new(),
         }

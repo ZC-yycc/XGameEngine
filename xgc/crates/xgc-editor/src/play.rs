@@ -8,7 +8,10 @@ use xgc_host::{native::NativePluginTrust, window::WindowInput};
 use xgc_sim::{FrameRecord, InputMap, InputState};
 use xgc_world::World;
 
-use crate::{EditorState, PlaySession};
+use crate::{
+    play_log::{Kind, PlayLog},
+    EditorState, PlaySession,
+};
 
 impl EditorState {
     pub(crate) fn asset_root(&self) -> Option<&Path> {
@@ -34,16 +37,33 @@ impl EditorState {
         if self.is_playing() {
             return Ok(());
         }
+        self.play_log = PlayLog {
+            scene: self.diagnostic_scene().to_owned(),
+            ..Default::default()
+        };
+        let result = self.begin_play(trust);
+        if let Err(err) = &result {
+            if self.play_log.entries.is_empty() {
+                self.play_log.failure(Kind::Startup, err);
+            }
+        }
+        result
+    }
+
+    fn begin_play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
         let declarations = self.project.as_ref().map_or(&[][..], |project| {
             project.manifest().native_plugins.as_slice()
         });
         // 另存的独立世界仍可借用资产根，但不能继承登记场景的执行入口。
         if self.scene.is_none() && !declarations.is_empty() {
-            return Err("Editor Play：未登记场景不能运行 native_plugins".to_string());
+            let err = "Editor Play：未登记场景不能运行 native_plugins";
+            self.play_log.failure(Kind::Plugin, err);
+            return Err(err.into());
         }
         trust
             .check(declarations)
-            .map_err(|err| format!("Editor Play 授权原生插件失败：{err}"))?;
+            .map_err(|err| format!("Editor Play 授权原生插件失败：{err}"))
+            .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
         let asset_root = self.asset_root();
         let root = asset_root.unwrap_or_else(|| Path::new("."));
         let input = if let Some(project) = &self.project {
@@ -69,7 +89,8 @@ impl EditorState {
         if let Some(project) = &self.project {
             world.set_collision_layers(&project.manifest().layers);
         }
-        let (mut runner, _) = ScriptedRunner::with_assets(world, self.asset_paths());
+        let assets = self.asset_paths();
+        let (mut runner, _) = ScriptedRunner::with_assets(world, assets.clone());
         if let (Some(project), Some(world_path)) = (&self.project, &self.scene) {
             let manifest = project.manifest();
             let catalog = &manifest.scene_catalog;
@@ -95,9 +116,13 @@ impl EditorState {
             // 直到输入、草稿及场景源都可用，才用当前磁盘文件复核授权并装载 DLL。
             trust
                 .attach_project(&mut runner, project)
-                .map_err(|err| format!("Editor Play：{err}"))?;
+                .map_err(|err| format!("Editor Play：{err}"))
+                .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
         }
+        runner.enable_script_notices();
+        self.play_log.check_resources(runner.world(), &assets);
         self.play = Some(PlaySession {
+            assets,
             selected: self.selected,
             clock: FixedStepClock::new(runner.fixed_dt()),
             runner,
@@ -132,7 +157,11 @@ impl EditorState {
 
     pub(crate) fn poll_script_reload(&mut self) -> Result<usize, String> {
         match &mut self.play {
-            Some(session) => session.runner.poll_script_reload(),
+            Some(session) => {
+                let result = session.runner.poll_script_reload();
+                self.play_log.collect(session, &result);
+                result
+            }
             None => Ok(0),
         }
     }
@@ -183,11 +212,16 @@ impl EditorState {
                 Some(input) => session.runner.step_window(session.input.as_ref(), input),
                 None => session.runner.step(),
             };
+            let switched = session.after_step(
+                generation,
+                &result,
+                &mut self.play_log,
+                self.project.as_ref(),
+            );
             if let Err(err) = result {
                 self.pause();
                 return Err(err);
             }
-            let switched = session.after_step(generation);
             audio(session.runner.audio_samples(), switched);
         }
         Ok(Some(wait))
@@ -202,8 +236,14 @@ impl EditorState {
         }
         session.runner.discard_action_edges();
         let generation = session.runner.scene_generation();
-        let frame = session.runner.step()?;
-        session.after_step(generation);
+        let result = session.runner.step();
+        session.after_step(
+            generation,
+            &result,
+            &mut self.play_log,
+            self.project.as_ref(),
+        );
+        let frame = result?;
         let world = session.runner.world();
         Ok(Some(FrameRecord {
             frame,
@@ -220,10 +260,29 @@ impl EditorState {
 }
 
 impl PlaySession {
-    fn after_step(&mut self, generation: u64) -> bool {
+    fn after_step(
+        &mut self,
+        generation: u64,
+        result: &Result<u64, String>,
+        log: &mut PlayLog,
+        project: Option<&xgc_store::ProjectSession>,
+    ) -> bool {
+        // 切场卸载错误仍属于来源场景。先记本步，再切换后续记录的场景名。
+        log.step = result.as_ref().map_or(log.step + 1, |frame| frame + 1);
+        log.collect(self, result);
         let switched = self.runner.scene_generation() != generation;
         if switched {
             self.selected = None;
+            if let (Some(project), Some(name)) = (project, self.runner.current_scene()) {
+                log.scene = project
+                    .manifest()
+                    .scene_catalog
+                    .find_scene(&name)
+                    .ok()
+                    .flatten()
+                    .map_or_else(|| name.to_string(), |scene| scene.world.clone());
+            }
+            log.check_resources(self.runner.world(), &self.assets);
         }
         switched
     }

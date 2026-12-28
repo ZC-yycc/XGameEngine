@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 mod apply_prompt;
 mod assets_panel;
+mod diagnostics;
 mod inspector;
 mod navigation;
 mod outliner;
@@ -110,6 +111,7 @@ pub struct EditorApp<'a> {
     prefab_path: String,
     prefab_position: [f32; 3],
     last_play_update: Option<Instant>,
+    diagnostics: diagnostics::Panel,
     next_script_scan: Option<Instant>,
     play_input: WindowInput,
     play_audio: WindowAudio,
@@ -278,6 +280,7 @@ impl<'a> EditorApp<'a> {
             prefab_path: String::new(),
             prefab_position: [0.0; 3],
             last_play_update: None,
+            diagnostics: Default::default(),
             next_script_scan: None,
             play_input: WindowInput::default(),
             play_audio: WindowAudio::default(),

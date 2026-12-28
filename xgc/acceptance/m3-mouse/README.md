@@ -124,6 +124,31 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_script_scene.py "$env:X
 
 [引用复验](scripts/verify_resources.py)从资源浏览器定位 Spinner 的第二个挂载项。两次启动分别切到 A_Mid 和 Jumper，逐次核对其他字段、保存和体检。[无插件切场复验](scripts/verify_script_scene.py)只在副本中创建 `Scripts/Finish.lua`，通过窗口为实体添加脚本组件并挂载。比较挂载前两个入口的状态，再检查挂载后工程与包从默认入口、跳台关和通关场景各运行 60 帧的结果。自动切场只验证脚本链路，首款游戏仍需玩家实际完成关卡。结果见各输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## Play 诊断与热重载
+
+在仓库根目录运行。先用[工作区回归](../../crates/xgc-editor/src/app/hierarchy_tests/play_diagnostics.rs)验证首次挂载、运行时错误、切场、热重载、资源缺失和原生插件拒载。[多挂载回归](../../crates/xgc-script/tests/mounts.rs)检查第二个文件失败时，第一个候选也不能报告成功。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::play_diagnostics::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-script --test mounts changed_mounts_retry_together
+```
+
+GPU 测试需要[已准备的示例工程](../../../README.md#编辑项目源码)。不传插件授权。观察三档 `plugin`、`trust` 的拒载说明，以及临时脚本工程的 `error`、`line`、`fixed`、`stopped`。另用只读截图检查初始布局。实窗需要 Windows、Pillow 和 100% 缩放。
+
+```powershell
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_PLAY_OUTPUT = (New-Item -ItemType Directory -Path "tmp/play-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib play_log_and_source_at_three_widths -- --ignored
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+foreach ($w in 1280,1440,1920) {
+    & xgc/target/debug/xgc-editor.exe $env:XGC_SAVE_PROJECT --ui-shot "$env:XGC_PLAY_OUTPUT/source-$w.png" --ui-size "${w}x720"
+}
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_play_log.py "$env:XGC_PLAY_OUTPUT/windows"
+```
+
+[实窗脚本](scripts/verify_play_log.py)在展示场景的独立副本中保留地面、Spinner 和相机，临时新建第四个实体。暂停后从外部保存错误脚本，再单步。核对旧错误、实体 #16 和第 37 行。修复后的更新函数先检查旧状态，再移动方块。检查新旧记录同时可见，停止后第四个实体仍在，撤销后恢复三个实体。核对正常退出、两份场景原文与 `results.json`。操作说明见[查看 Play 诊断](../../docs/user-guide.md#查看-play-诊断)。
+
 ## Windows 关窗确认
 
 完成上面的 Debug 构建后，在 100% 缩放的 Windows 桌面从仓库根目录运行。指定一个尚不存在的输出目录。

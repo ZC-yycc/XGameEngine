@@ -23,7 +23,7 @@ pub use window_audio::WindowAudio;
 #[cfg(feature = "window-audio")]
 pub use xgc_audio::{play_clip, Player as ClipPlayer};
 /// 供编辑器复用运行时的文本编译器，不建立挂载，也不执行脚本。
-pub use xgc_script::check_source;
+pub use xgc_script::{check_source, ScriptNotice, ScriptPhase};
 
 use std::path::Path;
 
@@ -201,6 +201,14 @@ impl ScriptedRunner {
 
     pub fn script_count(&self) -> usize {
         self.runtime.script_count()
+    }
+
+    pub fn enable_script_notices(&mut self) {
+        self.runtime.enable_script_notices();
+    }
+
+    pub fn drain_script_notices(&mut self) -> impl Iterator<Item = ScriptNotice> + '_ {
+        self.runtime.drain_script_notices()
     }
 
     /// 编辑器在运行步之间检查已挂载的脚本，模拟帧本身不轮询磁盘。

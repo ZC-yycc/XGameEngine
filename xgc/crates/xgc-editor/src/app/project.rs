@@ -64,7 +64,7 @@ impl Location {
         })
     }
 
-    fn reveal(&self) -> Result<(), String> {
+    pub(super) fn reveal(&self) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         let program = "explorer.exe";
         #[cfg(target_os = "macos")]
@@ -167,6 +167,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn project_changed(&mut self, ctx: &egui::Context, replaced: Option<&Path>) {
+        self.diagnostics = Default::default();
         self.location = Location::read(&self.state);
         self.reset_scene_panels();
         self.asset_query.clear();

@@ -25,7 +25,7 @@
 - [x] [模型选择、几何预览、引用定位与换模后拾取](xgc/acceptance/m3-mouse/README.md#模型绑定与几何复验)
 - [x] [Lua 脚本挂载、排序、源码预览与逐项反查](xgc/acceptance/m3-mouse/README.md#脚本挂载与切场)
 - [x] [音频绑定、试听和引用追踪](xgc/acceptance/m3-mouse/README.md#音频绑定与独立试听)
-- [ ] [Play 错误诊断](Docs/差距分析.md#5-让-play-中的错误能追到具体对象)
+- [x] [Play 错误定位、修复与热重载](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [ ] [玩家数据和预览数据隔离](Docs/差距分析.md#6-分开安装内容玩家数据和编辑预览数据)
 - [ ] [六语、字形与界面操作](Docs/差距分析.md#7-把六语字体与界面操作作为一组验收)
 - [ ] [独立导出与干净 Windows 环境通关、存档和续玩](Docs/差距分析.md#8-从通用工具包导出玩家能双击的游戏)

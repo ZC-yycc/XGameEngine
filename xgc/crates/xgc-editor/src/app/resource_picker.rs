@@ -10,7 +10,7 @@ use xgc_base::EntityId;
 use xgc_world::Material;
 mod audio;
 mod geometry;
-mod source;
+pub(super) mod source;
 
 pub(super) enum ResourceAction {
     ToggleColor,

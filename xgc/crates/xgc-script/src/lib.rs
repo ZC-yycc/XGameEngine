@@ -54,7 +54,7 @@ pub use input_api::{PadInput, RawInput, TouchInput};
 pub use pose::{local_position, world_position};
 pub use prefab_source::PrefabSource;
 pub use rotation::{euler_to_quat, quat_to_euler};
-pub use runtime::ScriptRuntime;
+pub use runtime::{ScriptNotice, ScriptPhase, ScriptRuntime};
 pub use save_source::SaveSource;
 pub use scene_api::same_scene_path;
 pub use view::{EntityView, ScriptView, UiElementView};

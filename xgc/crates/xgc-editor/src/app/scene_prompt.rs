@@ -9,6 +9,7 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
+    Diagnostic(super::diagnostics::Detail),
     Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
@@ -260,6 +261,7 @@ impl EditorApp<'_> {
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
+            Some(Prompt::Diagnostic(detail)) => return self.show_diagnostic(ctx, detail),
             Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
             None => return,
         };

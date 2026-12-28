@@ -5,6 +5,7 @@ use eframe::egui::{self, vec2, Align, Frame, Layout, Margin, RichText, Ui};
 impl EditorApp<'_> {
     pub(super) fn content_visible(&self, ctx: &egui::Context) -> bool {
         !self.immersive
+            && !self.diagnostics.open
             && self
                 .content_open
                 .unwrap_or_else(|| ctx.screen_rect().height() >= 800.)
@@ -42,7 +43,14 @@ impl EditorApp<'_> {
                     ui.set_min_width(ui.available_width());
                     self.inspector(ui);
                 });
-            if self.content_visible(ctx) && self.state.project_root().is_some() {
+            if self.diagnostics.open {
+                egui::TopBottomPanel::bottom("play-log")
+                    .frame(frame(PANEL, 9., 5.))
+                    .resizable(true)
+                    .height_range(125.0..=(ctx.available_rect().height() * 0.55).max(145.))
+                    .default_height(203.)
+                    .show(ctx, |ui| self.diagnostics_panel(ui));
+            } else if self.content_visible(ctx) && self.state.project_root().is_some() {
                 egui::TopBottomPanel::bottom("content")
                     .frame(frame(PANEL, 9., 5.))
                     .resizable(true)
@@ -153,10 +161,12 @@ impl EditorApp<'_> {
                 .clicked()
                 {
                     self.content_open = Some(!self.content_visible(ui.ctx()));
+                    self.diagnostics.open = false;
                     self.immersive = false;
                 }
                 ui.separator();
             }
+            self.diagnostics_button(ui);
             let (mode, color) = if self.state.is_paused() {
                 ("PAUSED", GOLD)
             } else if self.state.is_playing() {
@@ -173,10 +183,11 @@ impl EditorApp<'_> {
                 .or(self.state.current_scene())
                 .or(path.as_deref())
                 .unwrap_or("Untitled");
+            let text = text.lines().next().unwrap_or_default();
             let room = (ui.available_width() - 200.).max(50.);
             ui.allocate_ui(vec2(room, 24.), |ui| {
                 ui.add(egui::Label::new(RichText::new(text).color(MUTED)).truncate())
-                    .on_hover_text(text);
+                    .on_hover_text(self.status.as_deref().unwrap_or(text));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if self.state.is_dirty() {

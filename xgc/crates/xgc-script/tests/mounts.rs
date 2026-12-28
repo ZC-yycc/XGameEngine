@@ -478,10 +478,18 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
     let mut runtime = scripts.runtime();
     step(&mut runtime, &mut world);
     assert_eq!(runtime.poll_reload(), Ok(0));
+    runtime.enable_script_notices();
 
     scripts.write("a.lua", &append("first"));
     std::fs::remove_file(scripts.0.join("b.lua")).unwrap();
     assert!(runtime.poll_reload().unwrap_err().contains("b.lua"));
+    // 第一个模块只通过了预检，还不能给编辑器发送已重载。
+    let failed = runtime.drain_script_notices().collect::<Vec<_>>();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].phase, xgc_script::ScriptPhase::ReloadFailed);
+    assert_eq!(failed[0].entity, world.entity(entity));
+    assert_eq!(failed[0].reference, "b.lua");
+    assert_eq!(failed[0].line, None);
     assert_eq!(runtime.poll_reload(), Ok(0));
     step(&mut runtime, &mut world);
     assert_eq!(world.get::<UiElement>(entity).unwrap().text, "ab1ab2");
@@ -489,6 +497,14 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
     scripts.write("b.lua", &append("second"));
     assert_eq!(runtime.poll_reload(), Ok(2));
     assert_eq!(runtime.poll_reload(), Ok(0));
+    let committed = runtime
+        .drain_script_notices()
+        .map(|n| {
+            assert_eq!(n.phase, xgc_script::ScriptPhase::Reloaded);
+            n.reference
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(committed, ["a.lua", "b.lua"]);
     step(&mut runtime, &mut world);
     assert_eq!(
         world.get::<UiElement>(entity).unwrap().text,

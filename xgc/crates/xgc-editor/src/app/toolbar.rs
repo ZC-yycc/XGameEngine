@@ -74,6 +74,7 @@ impl EditorApp<'_> {
         if m.command && !m.alt {
             if pressed(Key::Space) && self.state.project_root().is_some() {
                 self.content_open = Some(!self.content_visible(ctx));
+                self.diagnostics.open = false;
                 self.immersive = false;
             }
             if pressed(Key::S) && !m.shift {
@@ -234,6 +235,7 @@ impl EditorApp<'_> {
             .clicked()
         {
             self.next_script_scan = None;
+            self.diagnostics.reset_filter();
             self.status = Some(match self.state.play(self.play_trust) {
                 Ok(()) => "Play".to_string(),
                 Err(err) => err,

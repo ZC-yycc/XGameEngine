@@ -1,0 +1,416 @@
+//! 通过真实工具栏和可控的脚本扫描时钟复验 Play 错误与作者草稿的边界。
+use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
+use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use std::{fs, path::Path, time::Instant};
+use xgc_reflect::{Component, Value};
+use xgc_world::{AudioSource, Script, Transform, World};
+
+const SCRIPT: &str = "Scripts/计数.lua";
+const REFERENCE: &str = "guid://aabbccdd11223344556677889900eeff";
+const ID: EntityId = EntityId::from_raw(1);
+const START: &str = r#"function start(ctx) state_set(ctx, 'n', 0) end
+function update(ctx)
+ local n = state_get(ctx, 'n') + 1
+ state_set(ctx, 'n', n)
+ set_pos(ctx, n, 0, 0)
+end"#;
+const FIXED: &str = r#"function start(ctx) state_set(ctx, 'n', 999) end
+function update(ctx)
+ local n = state_get(ctx, 'n') + 10
+ state_set(ctx, 'n', n)
+ set_pos(ctx, n, 0, 0)
+end"#;
+
+fn fixture(root: &Path, code: &str) {
+    fs::create_dir_all(root.join("Scripts")).unwrap();
+    fs::write(root.join(SCRIPT), code).unwrap();
+    fs::write(
+        root.join(format!("{SCRIPT}.meta")),
+        r#"(guid: "aabbccdd11223344556677889900eeff")"#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    world.reserve_entity_ids(1);
+    let key = world.spawn((
+        Transform::default(),
+        Script {
+            paths: vec![REFERENCE.into()],
+        },
+    ));
+    assert_eq!(world.entity(key), Some(ID));
+    xgc_store::save_world(&root.join("showcase.json"), &world.world_data()).unwrap();
+}
+
+fn editor(code: &str) -> (Scratch, HierarchyUi<'static>) {
+    let tmp = static_project();
+    fixture(&tmp.0, code);
+    let state = EditorState::open(&tmp.0).unwrap();
+    (tmp, HierarchyUi::with_state(state, 1280))
+}
+
+fn paused(ui: &mut HierarchyUi<'_>) {
+    click(ui, "Play");
+    click(ui, "Pause");
+    click(ui, "Step");
+    assert!(ui.app.state.is_paused());
+}
+
+fn scan(ui: &mut HierarchyUi<'_>) {
+    let now = Instant::now();
+    ui.app.next_script_scan = Some(now);
+    ui.app.poll_play_scripts(&ui.ctx, now);
+}
+
+fn broken() -> String {
+    format!("{}local = 10\n", "-- 上一行\n".repeat(36))
+}
+
+#[test]
+fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
+    let (tmp, mut ui) = editor(START);
+    let scene = tmp.0.join("showcase.json");
+    let before = fs::read(&scene).unwrap();
+    ui.app
+        .state
+        .edit_field(ID, Transform::ID.0, "position", Value::Vec3([7., 0., 0.]))
+        .unwrap();
+    ui.app.state.select(None);
+    paused(&mut ui);
+    let x = |ui: &HierarchyUi<'_>| ui.app.state.entity_position(ID).unwrap()[0];
+    assert_eq!(x(&ui), 1.);
+    fs::write(tmp.0.join(SCRIPT), broken()).unwrap();
+    scan(&mut ui);
+    assert!(ui.app.status.as_deref().unwrap().contains("脚本重载失败"));
+    click(&mut ui, "Step");
+    assert_eq!(x(&ui), 2.);
+    assert!(ui.app.status.as_deref().unwrap().contains("frame="));
+    click(&mut ui, "Play 诊断");
+    let log = ui.frame(vec![]);
+    text(&log, "重载失败");
+    text(&log, "showcase.json · 步 1 · #1");
+    text(&log, "Scripts/计数.lua · 第 37 行");
+    click(&mut ui, "查看源码");
+    assert_eq!(ui.app.state.selected(), Some(ID));
+    text(&ui.frame(vec![]), "local = 10");
+    click(&mut ui, "关闭源码");
+    fs::write(tmp.0.join(SCRIPT), FIXED).unwrap();
+    scan(&mut ui);
+    let log = ui.frame(vec![]);
+    text(&log, "计数.lua");
+    text(&log, "已重载");
+    text(&log, "重载失败");
+    text(&log, "保留 state 与生命周期进度，不重复执行 start");
+    click(&mut ui, "Step");
+    assert_eq!(x(&ui), 12.);
+    click(&mut ui, "仅错误");
+    let filtered = ui.frame(vec![]);
+    text(&filtered, "重载失败");
+    assert!(visible_text(&filtered, "已重载").is_none());
+    click(&mut ui, "查看源码");
+    text(&ui.frame(vec![]), "文件已变，当前没有第 37 行");
+    click(&mut ui, "关闭源码");
+    click(&mut ui, "Stop");
+    assert_eq!(x(&ui), 7.);
+    assert!(ui.app.state.selected().is_none());
+    assert!(ui.app.state.is_dirty());
+    text(&ui.frame(vec![]), "重载失败");
+    click(&mut ui, "Undo");
+    assert_eq!(x(&ui), 0.);
+    assert!(!ui.app.state.is_dirty());
+    assert_eq!(before, fs::read(&scene).unwrap());
+}
+
+#[test]
+fn initial_error_is_folded_searchable_and_recoverable() {
+    let (tmp, mut ui) = editor(&broken());
+    paused(&mut ui);
+    click(&mut ui, "Step");
+    click(&mut ui, "Play 诊断");
+    let output = ui.frame(vec![]);
+    text(&output, "挂载失败");
+    text(&output, "×2");
+    text(&output, "showcase.json · 步 2 · #1");
+    click(&mut ui, "合并重复");
+    text(&ui.frame(vec![]), "showcase.json · 步 1 · #1");
+    click(&mut ui, "搜索诊断");
+    ui.frame(vec![egui::Event::Text("not-found".into())]);
+    text(&ui.frame(vec![]), "没有匹配的诊断");
+    fs::write(tmp.0.join(SCRIPT), START).unwrap();
+    click(&mut ui, "Step");
+    assert_eq!(ui.app.state.entity_position(ID).unwrap()[0], 1.);
+    click(&mut ui, "清空");
+    text(&ui.frame(vec![]), "暂无 Play 记录");
+}
+
+#[test]
+fn runtime_error_pauses_the_clock_and_links_the_hook_line() {
+    let (_tmp, mut ui) = editor("function update(ctx)\n error('hook failed')\nend");
+    click(&mut ui, "Play");
+    let start = Instant::now();
+    for t in [0, 20] {
+        ui.app
+            .tick_play(&ui.ctx, start + std::time::Duration::from_millis(t), None);
+    }
+    assert!(ui.app.state.is_paused());
+    click(&mut ui, "Play 诊断");
+    let screen = ui.frame(vec![]);
+    text(&screen, "运行错误");
+    text(&screen, "Scripts/计数.lua · 第 2 行");
+    click(&mut ui, "查看源码");
+    text(&ui.frame(vec![]), " error('hook failed')");
+}
+
+#[test]
+fn missing_clip_opens_the_original_field_only_after_stop() {
+    let tmp = static_project();
+    let mut world = World::new();
+    world.reserve_entity_ids(1);
+    world.spawn((AudioSource {
+        clip: "gone.wav".into(),
+        ..Default::default()
+    },));
+    xgc_store::save_world(&tmp.0.join("showcase.json"), &world.world_data()).unwrap();
+    fs::create_dir_all(tmp.0.join("Resources")).unwrap();
+    xgc_sim::write_wav_mono(&tmp.0.join("Resources/ok.wav"), 8000, &[0.; 16]).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    paused(&mut ui);
+    click(&mut ui, "Play 诊断");
+    let out = ui.frame(vec![]);
+    text(&out, "资源缺失");
+    assert!(visible_text(&out, "修复引用").is_none());
+    click(&mut ui, "定位实体");
+    assert_eq!(ui.app.state.selected(), Some(ID));
+    click(&mut ui, "Stop");
+    click(&mut ui, "修复引用");
+    click(&mut ui, "Resources/ok.wav");
+    click(&mut ui, "应用音频");
+    let clip = |ui: &HierarchyUi<'_>| {
+        crate::resource_ops::Binding::Audio
+            .current(&ui.app.state, ID)
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(clip(&ui), "Resources/ok.wav");
+    assert!(visible_text(&ui.frame(vec![]), "修复引用").is_none());
+    click(&mut ui, "Undo");
+    assert_eq!(clip(&ui), "gone.wav");
+}
+
+#[test]
+fn untrusted_plugin_explains_how_to_restart_without_granting_access() {
+    let tmp = static_project();
+    let manifest = tmp.0.join("project.xgc");
+    let mut project = xgc_store::load_project(&manifest).unwrap();
+    let metadata = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/behaviors-plugin/plugin.json"
+    ));
+    fs::write(tmp.0.join("plugin.json"), metadata).unwrap();
+    let digest = |bytes: &[u8]| {
+        xgc_base::sha256(bytes)
+            .unwrap()
+            .iter()
+            .fold(String::new(), |mut s, b| {
+                use std::fmt::Write;
+                write!(s, "{b:02x}").unwrap();
+                s
+            })
+    };
+    let dll = b"invalid library";
+    fs::write(tmp.0.join("fixture.dll"), dll).unwrap();
+    project
+        .native_plugins
+        .push(xgc_store::NativePluginDeclaration {
+            metadata: "plugin.json".into(),
+            metadata_sha256: digest(metadata),
+            library: "fixture.dll".into(),
+            library_sha256: digest(dll),
+        });
+    xgc_store::save_project(&manifest, &project).unwrap();
+    let before = fs::read(&manifest).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "Play");
+    assert!(!ui.app.state.is_playing());
+    assert!(ui.app.status.as_deref().unwrap().contains("native_plugins"));
+    click(&mut ui, "Play 诊断");
+    text(&ui.frame(vec![]), "原生插件");
+    click(&mut ui, "授权说明");
+    text(
+        &ui.frame(vec![]),
+        "--trust-native-plugin DLL_SHA256:METADATA_SHA256",
+    );
+    click(&mut ui, "知道了");
+    click(&mut ui, "Play");
+    assert!(!ui.app.state.is_playing());
+    assert_eq!(before, fs::read(manifest).unwrap());
+}
+
+#[test]
+fn scene_switch_keeps_the_origin_of_each_error_and_respects_a_dirty_draft() {
+    let tmp = static_project();
+    fixture(&tmp.0,"function update(ctx) load_scene(ctx,'empty.json') end\nfunction on_destroy(ctx) error('leaving') end");
+    let mut target = World::new();
+    target.reserve_entity_ids(2);
+    target.spawn((Script {
+        paths: vec!["Scripts/missing.lua".into()],
+    },));
+    xgc_store::save_world(&tmp.0.join("empty.json"), &target.world_data()).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    ui.app
+        .state
+        .edit_field(ID, Transform::ID.0, "position", Value::Vec3([9., 0., 0.]))
+        .unwrap();
+    paused(&mut ui);
+    click(&mut ui, "Step");
+    click(&mut ui, "Play 诊断");
+    let screen = ui.frame(vec![]);
+    text(&screen, "empty.json · 步 2 · #2");
+    text(&screen, "showcase.json · 步 1 · #1");
+    click(&mut ui, "Stop");
+    click(&mut ui, "打开场景");
+    click(&mut ui, "取消");
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+    assert_eq!(ui.app.state.current_scene(), Some("showcase.json"));
+    click(&mut ui, "打开场景");
+    click(&mut ui, "保存并打开");
+    assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
+    click(&mut ui, "修复引用");
+    assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(2)));
+    assert!(ui.app.prompt.is_some());
+}
+
+#[test]
+fn batch_error_does_not_blame_an_arbitrary_member() {
+    let (tmp, mut ui) =
+        editor("local M={}\nfunction M.update(batch) error('batch failed') end\nreturn M");
+    paused(&mut ui);
+    click(&mut ui, "Play 诊断");
+    let out = ui.frame(vec![]);
+    text(&out, "showcase.json · 步 1");
+    text(&out, "Scripts/计数.lua · 第 2 行");
+    assert!(visible_text(&out, "定位实体").is_none());
+    fs::write(tmp.0.join(SCRIPT), broken()).unwrap();
+    scan(&mut ui);
+    text(&ui.frame(vec![]), "重载失败");
+    fs::write(
+        tmp.0.join(SCRIPT),
+        "local M={}\nfunction M.update(batch) end\nreturn M",
+    )
+    .unwrap();
+    scan(&mut ui);
+    text(&ui.frame(vec![]), "已切换批回调，保留模块状态与成员");
+    click(&mut ui, "Step");
+    assert!(ui.app.status.as_deref().unwrap().contains("frame="));
+}
+
+#[test]
+#[ignore = "需要 GPU、已准备的 XGC_SAVE_PROJECT 和可写的 XGC_PLAY_OUTPUT"]
+fn play_log_and_source_at_three_widths() {
+    use super::{gpu::press, EditorApp};
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_PLAY_OUTPUT").unwrap());
+    for width in [1280, 1440, 1920] {
+        let shot = |name: &str| out.join(format!("{name}-{width}.png"));
+        {
+            let mut app =
+                EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+            let mut frame = super::gpu::frames(width);
+            press(width, &mut frame, &mut app, "Play", None);
+            assert!(!app.state.is_playing());
+            press(width, &mut frame, &mut app, "Play 诊断", None);
+            press(
+                width,
+                &mut frame,
+                &mut app,
+                "授权说明",
+                Some(&shot("plugin")),
+            );
+            press(width, &mut frame, &mut app, "知道了", Some(&shot("trust")));
+        }
+        let tmp = static_project();
+        fixture(&tmp.0, START);
+        let mut app = EditorApp::new(EditorState::open(&tmp.0).unwrap(), Default::default());
+        app.state.play(Default::default()).unwrap();
+        app.state.pause();
+        let mut frame = super::gpu::frames(width);
+        press(width, &mut frame, &mut app, "Step", None);
+        let reload = |app: &mut EditorApp<'_>, code: &str| {
+            fs::write(tmp.0.join(SCRIPT), code).unwrap();
+            let now = Instant::now();
+            app.next_script_scan = Some(now);
+            app.poll_play_scripts(&egui::Context::default(), now);
+        };
+        reload(&mut app, &broken());
+        press(width, &mut frame, &mut app, "Step", None);
+        press(width, &mut frame, &mut app, "Play 诊断", None);
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "查看源码",
+            Some(&shot("error")),
+        );
+        let (output, _) = frame(&mut app, vec![], None);
+        text(&output, "local = 10");
+        press(width, &mut frame, &mut app, "关闭源码", Some(&shot("line")));
+        assert_eq!(app.state.selected(), Some(ID));
+        reload(&mut app, FIXED);
+        press(width, &mut frame, &mut app, "Step", None);
+        assert_eq!(app.state.entity_position(ID).unwrap()[0], 12.);
+        press(width, &mut frame, &mut app, "Stop", Some(&shot("fixed")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "仅错误",
+            Some(&shot("stopped")),
+        );
+    }
+}
+
+#[test]
+fn model_and_material_errors_are_bounded_and_reset_on_the_next_play() {
+    use xgc_world::{Material, MeshRenderer};
+    let mut world = World::new();
+    world.spawn((
+        MeshRenderer {
+            model: "builtin://cube".into(),
+        },
+        Material::default(),
+    ));
+    world.spawn((
+        MeshRenderer {
+            model: "lost.glb".into(),
+        },
+        Material {
+            asset: "lost.mat".into(),
+            ..Default::default()
+        },
+    ));
+    let mut state = EditorState::new(world);
+    state.play(Default::default()).unwrap();
+    assert_eq!(state.play_log.entries.len(), 2);
+    for ((step, issue), path) in state.play_log.entries.iter().zip(["lost.glb", "lost.mat"]) {
+        assert_eq!(*step, 0);
+        assert_eq!(issue.reference, path);
+        assert!(issue.binding(&state).is_some());
+    }
+    state.stop();
+    for _ in 0..260 {
+        state.world.spawn((AudioSource {
+            clip: "missing.wav".into(),
+            ..Default::default()
+        },));
+    }
+    state.play(Default::default()).unwrap();
+    assert_eq!(state.play_log.entries.len(), 256);
+    assert!(state
+        .play_log
+        .entries
+        .iter()
+        .all(|(_, issue)| issue.reference == "missing.wav"));
+    state.stop();
+    state.world = World::new();
+    state.play(Default::default()).unwrap();
+    assert!(state.play_log.entries.is_empty());
+}

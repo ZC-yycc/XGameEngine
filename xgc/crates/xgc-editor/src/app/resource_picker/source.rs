@@ -23,6 +23,17 @@ pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool
             ui.colored_label(MUTED, format!("{} 行", script.lines.len()));
         }
     });
+    lines(ui, path, script, line, reveal, 5.);
+}
+
+pub(in crate::app) fn lines(
+    ui: &mut Ui,
+    path: &str,
+    script: &ScriptPreview,
+    line: Option<usize>,
+    reveal: bool,
+    rows: f32,
+) {
     egui::Frame::none()
         .fill(FIELD)
         .inner_margin(4.)
@@ -34,9 +45,9 @@ pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool
             let mut scroll = egui::ScrollArea::both()
                 .id_salt(("script-preview", path))
                 .auto_shrink([false, false])
-                .max_height((height + 2.) * 5. - 2.);
+                .max_height((height + 2.) * rows - 2.);
             if reveal {
-                let start = line.unwrap_or(1).saturating_sub(3);
+                let start = line.unwrap_or(1).min(script.lines.len()).saturating_sub(3);
                 scroll = scroll.scroll_offset(egui::vec2(
                     0.,
                     start as f32 * (height + ui.spacing().item_spacing.y),

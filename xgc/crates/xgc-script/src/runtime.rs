@@ -1,6 +1,9 @@
 //! 按固定顺序派发 Lua 挂载与模块批回调，帧末统一结算命令。
 
+mod reports;
 mod sources;
+use reports::Reports;
+pub use reports::{ScriptNotice, ScriptPhase};
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
@@ -33,11 +36,18 @@ impl Mount {
         &self,
         entity: EntityId,
         hook: impl FnOnce(&LuaHost) -> Result<bool, String>,
-        frame_error: &mut Option<String>,
+        reports: &mut Reports,
     ) {
         if let Some(MountVm::Entity(vm)) = &self.vm {
             if let Err(err) = hook(&vm.host) {
-                note_error(frame_error, mount_error(&self.path, entity, err));
+                let err = reports.mount_error(
+                    ScriptPhase::Hook,
+                    &self.path,
+                    entity,
+                    Some(&vm.source),
+                    err,
+                );
+                note_error(reports, err);
             }
         }
     }
@@ -62,7 +72,7 @@ impl EntityScripts {
         &mut self,
         entity: EntityId,
         script: &Script,
-        error: &mut Option<String>,
+        error: &mut Reports,
     ) -> Vec<Rc<std::path::Path>> {
         let paths = mounted_paths(script);
         if self
@@ -105,7 +115,7 @@ impl EntityScripts {
         view: &Rc<RefCell<ScriptView>>,
         batches: &mut BatchSources,
         entity: EntityId,
-        error: &mut Option<String>,
+        error: &mut Reports,
     ) {
         for mount in &mut self.mounts {
             if mount.vm.is_none() {
@@ -116,7 +126,11 @@ impl EntityScripts {
                         }
                         mount.vm = Some(vm);
                     }
-                    Err(err) => note_error(error, mount_error(&mount.path, entity, err)),
+                    Err(err) => {
+                        let err =
+                            error.mount_error(ScriptPhase::Mount, &mount.path, entity, None, err);
+                        note_error(error, err);
+                    }
                 }
             }
         }
@@ -126,7 +140,7 @@ impl EntityScripts {
         &self,
         entity: EntityId,
         hook: impl Fn(&LuaHost) -> Result<bool, String>,
-        error: &mut Option<String>,
+        error: &mut Reports,
     ) {
         for mount in &self.mounts {
             mount.dispatch(entity, &hook, error);
@@ -166,7 +180,7 @@ pub struct ScriptRuntime {
     /// 时间倍率从下一帧起影响时间推进，不得改写本帧已刷入 `ScriptView` 的 `delta` 和 `time`。
     time_scale: f32,
     /// 本帧第一处脚本错误。宿主（`run-scripts` / `trace`）据此标记帧失败。
-    frame_error: Option<String>,
+    reports: Reports,
 }
 
 impl ScriptRuntime {
@@ -206,16 +220,16 @@ impl ScriptRuntime {
             batch_script_epoch: None,
             time: 0.0,
             time_scale: 1.0,
-            frame_error: None,
+            reports: Reports::default(),
         }
     }
 
     /// 执行一帧脚本；脚本写入的命令在帧末统一 plan / apply。
     ///
-    /// 单帧内第一处错误记在 `frame_error` 里，由 [`Self::take_error`] 取走：命令行的
+    /// 单帧内第一处错误记在 `reports` 里，由 [`Self::take_error`] 取走：命令行的
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
-        self.frame_error = None;
+        self.reports.first = None;
         // 没有任何 Script 组件时，帧宿主仍需推进脚本时钟和清理输入边沿，
         // 但不需要为每个实体重建 ScriptView、扫描挂载或整理批次。这个快路径
         // 保留 time_scale 语义，等项目之后挂载脚本时下一帧仍走完整初始化流程。
@@ -250,7 +264,7 @@ impl ScriptRuntime {
         }
 
         let mut pending = Vec::new();
-        let error = &mut self.frame_error;
+        let error = &mut self.reports;
         if !fast_batch {
             let mut removed_batch_members = Vec::new();
             self.entries.retain(|&entity, scripts| {
@@ -358,7 +372,7 @@ impl ScriptRuntime {
             match self.batches.try_apply_fast_vec3(world) {
                 Ok(applied) => applied,
                 Err(message) => {
-                    note_error(&mut self.frame_error, format!("命令应用失败：{message}"));
+                    note_error(&mut self.reports, format!("命令应用失败：{message}"));
                     return;
                 }
             }
@@ -387,21 +401,18 @@ impl ScriptRuntime {
                     let plan = world.plan(pending);
                     if !plan.is_valid() {
                         note_error(
-                            &mut self.frame_error,
+                            &mut self.reports,
                             format!("命令计划无效：{:?}", plan.diagnostics),
                         );
                         return;
                     }
                     if let Err(diagnostics) = world.apply(&plan) {
-                        note_error(
-                            &mut self.frame_error,
-                            format!("命令应用失败：{diagnostics:?}"),
-                        );
+                        note_error(&mut self.reports, format!("命令应用失败：{diagnostics:?}"));
                         return;
                     }
                 }
                 Err(message) => {
-                    note_error(&mut self.frame_error, format!("命令应用失败：{message}"));
+                    note_error(&mut self.reports, format!("命令应用失败：{message}"));
                     return;
                 }
             }
@@ -491,10 +502,14 @@ impl ScriptRuntime {
     pub fn complete_scene_switch(&mut self, previous: &World, path: String) -> u64 {
         self.refresh_view(previous, 0.0, true);
         // 卸载错误仍进 stderr，局部错误槽让它们不会把已装载的目标判成脚本帧失败。
-        let mut unload_error = None;
+        let mut unload_error = Reports {
+            first: None,
+            pending: self.reports.pending.take(),
+        };
         for (&entity, scripts) in &self.entries {
             scripts.dispatch(entity, LuaHost::destroy, &mut unload_error);
         }
+        self.reports.pending = unload_error.pending;
         self.entries.clear();
         self.batches = BatchSources::default();
         self.entity_keys.clear();
@@ -523,14 +538,26 @@ impl ScriptRuntime {
         view.spawn_cursor
     }
 
+    /// 仅打开的调试会话收集明细，避免 Player 为每条错误额外构造副本。
+    pub fn enable_script_notices(&mut self) {
+        self.reports.pending.get_or_insert_with(Default::default);
+    }
+
+    pub fn drain_script_notices(&mut self) -> impl Iterator<Item = ScriptNotice> + '_ {
+        self.reports
+            .pending
+            .iter_mut()
+            .flat_map(|items| items.drain(..))
+    }
+
     /// 宿主可以在当前调度阶段检查 Lua 是否成功，再消费步末诊断。
     pub fn has_frame_error(&self) -> bool {
-        self.frame_error.is_some()
+        self.reports.first.is_some()
     }
 
     /// 取走本帧第一处脚本错误（没有则 `None`）。
     pub fn take_error(&mut self) -> Option<String> {
-        self.frame_error.take()
+        self.reports.first.take()
     }
 
     /// 帧末结算播放命令，保留队列容量。脚本设置的音量覆盖作者缺省值。
@@ -636,19 +663,36 @@ impl ScriptRuntime {
                 };
                 if let Some(candidate) = vm
                     .prepare_reload(path, changed_only, &self.view, &scripts.commands, None)
-                    .map_err(|err| mount_error(path, entity, err))?
+                    .map_err(|err| {
+                        self.reports.mount_error(
+                            ScriptPhase::ReloadFailed,
+                            path,
+                            entity,
+                            Some(&vm.source),
+                            err,
+                        )
+                    })?
                 {
-                    modules.push((vm, candidate));
+                    modules.push((vm, candidate, entity, path));
                 }
             }
         }
-        let batches = self.batches.prepare_reloads(changed_only, &self.view)?;
+        let batches = self
+            .batches
+            .prepare_reloads(changed_only, &self.view, &mut self.reports)?;
         let mut count = modules.len();
-        for (vm, candidate) in modules {
+        for (vm, candidate, entity, path) in modules {
             vm.commit_reload(candidate);
+            self.reports.record(
+                ScriptPhase::Reloaded,
+                Some(entity),
+                path,
+                Some(&vm.source),
+                "",
+            );
         }
         for (batch, candidate) in batches {
-            count += batch.commit_reload(candidate);
+            count += batch.commit_reload(candidate, &mut self.reports);
         }
         Ok(count)
     }
@@ -730,13 +774,9 @@ fn mounted_paths(script: &Script) -> impl Iterator<Item = &str> + Clone {
         .filter(|path| !path.is_empty())
 }
 
-fn mount_error(path: &str, entity: EntityId, err: String) -> String {
-    format!("脚本 {path} 实体 {entity}：{err}")
-}
-
-fn note_error(frame_error: &mut Option<String>, err: String) {
+fn note_error(reports: &mut Reports, err: String) {
     eprintln!("script: {err}");
-    frame_error.get_or_insert(err);
+    reports.first.get_or_insert(err);
 }
 
 #[cfg(test)]
