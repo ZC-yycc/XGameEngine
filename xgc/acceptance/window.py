@@ -1,7 +1,9 @@
 """复算 S6 原生窗口的同机五对、逐帧 GPU 合成、Win32 控件操作和首像素输出。"""
 
 import argparse
+from bisect import bisect_left
 from collections import defaultdict
+from typing import NamedTuple
 import json
 from pathlib import Path
 import re
@@ -31,7 +33,8 @@ def cpu(data, values, prefix=""):
 def surface(text, group, data):
     requested, chosen, latency = (("AutoVsync", "FifoRelaxed", "None") if group == "base"
                                   else ("AutoNoVsync", "Immediate", "Some(1)"))
-    mode = {"act": "actions", "base": "timestamps", "head": "timestamps", "display": "display"}[group]
+    mode = {"act": "actions", "base": "timestamps", "head": "timestamps",
+            "display": "display", "stages": "display"}[group]
     header = f"s6 window_mode={mode} requested_present_mode={requested} max_latency={latency}"
     require(text.splitlines()[0] == header, "程序的呈现配置错误")
     adapter, fmt, features, period, pid, hwnd, rect, stats = single(
@@ -74,6 +77,7 @@ def gpu(text, data):
     rows = [line for line in text.splitlines() if line.startswith("s6 native_gpu_frame=")]
     require(len(rows) == 30, "GPU 帧数不符")
     last = 0
+    ends = []
     for i, row in enumerate(rows):
         scene, surface_ticks = single(
             row, rf"^s6 native_gpu_frame={i} viewport_pass_ticks=(\[.+\]) surface_pass_ticks=(\[\d+, \d+\])$")
@@ -88,9 +92,11 @@ def gpu(text, data):
         require(last <= start < finish <= begin < end and start > 0 and
                 all(a <= b <= finish for a, b in ticks), "视口和合成时间戳倒序")
         last = end
+        ends.append(end)
         data["composition"].append(end - begin)
         data["gpu"].append(finish - start + end - begin)
         data["through"].append(end - start)
+    return ends
 
 
 def actions(text, hwnd, data):
@@ -137,7 +143,65 @@ def actions(text, hwnd, data):
         cpu(data, [int(v) for v in match.groups()[4:]], kind + "_")
 
 
-def display(text, hwnd, data):
+class Anchor(NamedTuple):
+    before: int
+    qpc: int
+    pixel: int
+    queue: int
+    gpu: int
+    after: int
+    deviation: int
+
+
+def stage_anchors(text, endpoints, data, ns):
+    rows = [s for s in text.splitlines() if s.startswith("s6 stage_")]
+    # 最后一帧预热，30 对 vkQueuePresentKHR 前后，回读前、回读后。
+    require(len(rows) == 65, "显示阶段校时次数不符")
+    settings = []
+    for pos, point in enumerate(("start", "end")):
+        fields = re.fullmatch(rf"s6 stage_refresh={point} refresh_ns=(\d+) interval_ns=(\d+) "
+                              r"generation=(\d+) images=([1-9]\d*)", rows[pos])
+        require(fields, f"显示阶段校时缺少交换链配置 {point}")
+        settings.append(tuple(map(int, fields.groups())))
+    refresh, interval, _, images = settings[0]
+    require(settings[0] == settings[1], "显示计时期间刷新配置变化")
+    require(refresh == interval and refresh > 0, "未确认固定刷新周期")
+    data["refresh"].append(refresh)
+    data["images"].append(images)
+
+    anchors = []
+    for index, row in enumerate(rows[2:]):
+        fields = re.fullmatch(rf"s6 stage_sync={index} before_qpc=(\d+) qpc=(\d+) pixel_ns=(\d+) "
+                              r"queue_ns=(\d+) gpu_tick=(\d+) after_qpc=(\d+) deviation_ns=(\d+)", row)
+        require(fields, f"显示阶段校时 {index} 不完整")
+        anchor = Anchor(*map(int, fields.groups()))
+        require(min(anchor) > 0 and anchor.before <= anchor.qpc <= anchor.after, "阶段校时超出主机调用范围")
+        if anchors:
+            last = anchors[-1]
+            require(last.after <= anchor.before and last.queue < anchor.queue and last.gpu < anchor.gpu
+                    and last.pixel < anchor.pixel, f"显示阶段校时 {index} 倒序")
+        anchors.append(anchor)
+    for a, endpoint in zip((anchors[0], anchors[-1]), endpoints):
+        require((a.before, a.qpc, a.pixel, a.after, a.deviation) == endpoint, "阶段校时与首像素校时不符")
+    # 允许时钟漂移，但连最短的两个邻点都无法区分时，不再做阶段定位。
+    # 设备周期已在 surface 核实为 1 ns。单看递增会漏掉首个校时读数损坏。
+    spacing = min(ns(b.before - a.after) for a, b in zip(anchors, anchors[1:]))
+    for clock in ("gpu", "queue"):
+        offsets = [getattr(a, clock) - ns(a.qpc) for a in anchors]
+        require(max(offsets) - min(offsets) < spacing, f"{clock} 漂移跨过相邻校时点")
+    return anchors
+
+
+def bracket(anchors, clock, timestamp, ns, tick, label):
+    # 两台时钟并非匀速同步。只用同一时钟内的先后关系找邻点，
+    # 再用邻点两端的主机实际读数，不能假定与像素时钟同源或做线性外推。
+    pos = bisect_left(anchors, timestamp, key=clock)
+    require(0 < pos < len(anchors), f"{label}不在校时范围内")
+    left, right = anchors[pos - 1], anchors[pos]
+    return ns(left.before) - left.deviation - tick, ns(right.after) + right.deviation + tick
+
+
+def display(text, hwnd, data, gpu_ends):
     """按交换链的 presentId 复算首像素输出间隔。时间为零只说明该阶段不可用。"""
     rows = [s for s in text.splitlines() if s.startswith("s6 display_")]
     require(len(rows) == 33, "显示时钟或三十次提交的回报不完整")
@@ -158,13 +222,25 @@ def display(text, hwnd, data):
         # QPC 与该阶段校时可能在调用内不同位置取样。直接用宿主实测两端，
         # 另计驱动报告的最大偏差及两次主机读数各一格的量化误差。
         error = deviation + 2 * tick
-        return before, after, pixel - ns(after) - error, pixel - ns(before) + error
+        return (before, qpc, pixel, after, deviation), pixel - ns(after) - error, pixel - ns(before) + error
 
-    _, start, low, high = sync(rows[0], "start")
-    end, _, final_low, final_high = sync(rows[-1], "end")
+    first, low, high = sync(rows[0], "start")
+    final, final_low, final_high = sync(rows[-1], "end")
+    start, end = first[3], final[0]
     require(max(low, final_low) <= min(high, final_high), "显示时钟前后偏移区间不相交")
-    # 两次校时必须相容，报告耗时取覆盖两次测量的范围，不能取交集缩窄不确定性。
     low, high = min(low, final_low), max(high, final_high)
+    if gpu_ends:
+        anchors = stage_anchors(text, (first, final), data, ns)
+        for a in anchors:
+            error = a.deviation + 2 * tick
+            lo, hi = a.pixel - ns(a.after) - error, a.pixel - ns(a.before) + error
+            require(lo <= high and low <= hi, "帧内首像素时钟偏移与首尾不符")
+        # 以覆盖所有校时读数的外沿计算时延范围。
+        low = min(a.pixel - ns(a.after) - a.deviation - 2 * tick for a in anchors)
+        high = max(a.pixel - ns(a.before) + a.deviation + 2 * tick for a in anchors)
+    else:
+        require("s6 stage_" not in text, "历史样本中混入显示阶段校时")
+
     pattern = (rf"s6 display_frame=(\d+) hwnd={hwnd} present_id=(\d+) before_qpc=(\d+) after_qpc=(\d+) "
                rf"domain=1000208000 domain_id={identity} complete=1 queue_end=(\d+) first_pixel_out=(\d+)")
     returned = [int(t) for t in re.findall(r"(?m)^s6 native_frame=\d+ returned_ns=(\d+) ", text)]
@@ -172,6 +248,8 @@ def display(text, hwnd, data):
     earliest, latest = 0, ns(end)
     last_queue = last_pixel = 0
     missing = 0
+    outputs = []
+    longer_after_queue = 0
     for i, row in enumerate(rows[2:-1]):
         fields = re.fullmatch(pattern, row)
         require(fields, f"显示帧 {i} 的窗口、时钟或完成标志错误")
@@ -187,22 +265,49 @@ def display(text, hwnd, data):
         latest = min(latest, ns(before) + room - returned[i] + tick)
         require(earliest <= latest, f"显示帧 {i} 与 CPU 返回时间不一致")
         previous, last_queue = after, queue
+        if gpu_ends:
+            left, right = anchors[2 * i + 1:2 * i + 3]
+            require(left.after <= before <= after <= right.before, f"显示帧 {i} 与提交前后校时不符")
+            q_min, q_max = bracket(anchors, lambda a: a.queue, queue, ns, tick, "队列完成")
+            g_min, g_max = bracket(anchors, lambda a: a.gpu, gpu_ends[i], ns, tick, "合成完成")
+            require(q_max >= max(g_min, ns(before)) and q_min <= ns(end),
+                    f"显示帧 {i} 的队列完成早于合成、提交或晚于读回")
+            require(g_max >= ns(before) - room - data["submit"][i] - tick,
+                    f"显示帧 {i} 的合成完成早于 Painter")
+            data["present_to_queue_upper"].append(q_max - ns(before))
+            data["composition_to_queue_upper"].append(q_max - g_min)
         if not pixel:
             missing += 1
             continue
-        require(pixel > last_pixel and ns(before) < pixel - high and pixel - low <= ns(end),
+        p_min, p_max = pixel - high, pixel - low
+        require(pixel > last_pixel and ns(before) < p_min and p_max <= ns(end),
                 f"显示帧 {i} 的首像素输出时刻倒序或越界")
-        data["present_to_output_lower"].append(pixel - high - ns(before))
-        data["present_to_output_upper"].append(pixel - low - ns(before))
+        data["present_to_output_lower"].append(p_min - ns(before))
+        data["present_to_output_upper"].append(p_max - ns(before))
+        if gpu_ends:
+            require(q_min <= p_max, f"显示帧 {i} 的队列完成晚于输出")
+            data["queue_to_output_lower"].append(max(0, p_min - q_max))
+            data["queue_to_output_upper"].append(p_max - q_min)
+            longer_after_queue += p_min - q_max > q_max - ns(before)
         if last_pixel:
             data["output_interval"].append(pixel - last_pixel)
         last_pixel = pixel
+        outputs.append((before, queue, pixel))
     require(last_pixel and data["output_interval"], "显示时刻不足以计算间隔")
+    # 旧批次也可比较末两次有效输出的各自间隔。只在同阶段做差，
+    # 没有队列校时就不能求单帧从队列完成到首像素的绝对时长。
+    (b1, q1, p1), (b2, q2, p2) = outputs[-2:]
+    data["tail_submit_gap"].append(ns(b2 - b1))
+    data["tail_queue_gap"].append(q2 - q1)
+    data["tail_output_gap"].append(p2 - p1)
     data["unavailable"].append(missing)
-    # 有效输出可能已跳过某次刷新。只点名下界仍超过本轮最长间隔两倍的提交，
-    # 未超出不能反推没有排队，不能把缺时刻的帧算进分母。
-    limit = 2 * max(data["output_interval"])
+    # 没有驱动刷新配置的历史组只能按最长实测间隔点名，不能反推没有排队。
+    limit = 2 * (data["refresh"][0] if gpu_ends else max(data["output_interval"]))
     data["long_outputs"].append(sum(value > limit for value in data["present_to_output_lower"]))
+    if gpu_ends:
+        data["long_after_queue"].append(sum(value > limit for value in data["queue_to_output_lower"]))
+        data["longer_after_queue"].append(longer_after_queue)
+        data["min_after_queue"].append(min(data["queue_to_output_lower"]))
 
 
 def inspect(raw, group):
@@ -214,9 +319,9 @@ def inspect(raw, group):
         actions(text, hwnd, data)
     else:
         require("s6 action" not in text, "稳态组混入操作")
-        gpu(text, data)
-        if group == "display":
-            display(text, hwnd, data)
+        ends = gpu(text, data)
+        if group in ("display", "stages"):
+            display(text, hwnd, data, ends if group == "stages" else None)
     return pid, adapter, {k: percentile(v, 99) for k, v in data.items()}
 
 
@@ -243,14 +348,23 @@ def action_budgets(metrics):
         require(len(values) == 5 and median(values) <= 8_000_000, f"{key} 操作缺测或超出 8 ms")
 
 
-def verify_window_batch(path, group):
+def verify_stage_pair(first, second):
+    # 复测要用同一程序、设备和交换链设置，但不能重放同一批进程。
+    seen, configs = set(), set()
+    return tuple(verify_window_batch(path, "stages", seen=seen, configs=configs)
+                 for path in (first, second))
+
+
+def verify_window_batch(path, group, *, seen=None, configs=None):
     names = [f"{group}-{i}.log" for i in range(1, 6)]
-    require(group in ("act", "display"), "未知实窗组")
-    seen = set()
-    configs = set()
+    require(group in ("act", "display", "stages"), "未知实窗组")
+    if seen is None:
+        seen = set()
+    if configs is None:
+        configs = set()
     result = defaultdict(list)
     with ZipFile(path) as logs:
-        require(sorted(logs.namelist()) == [*names, "receipt.json"], "五轮实窗日志缺失或重复")
+        require(sorted(logs.namelist()) == sorted([*names, "receipt.json"]), "五轮实窗日志缺失或重复")
         record = json.loads(logs.read("receipt.json"))
         require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
                 "工况或程序摘要异常")
@@ -261,13 +375,19 @@ def verify_window_batch(path, group):
             require(record["runs"][name] == {"pid": int(pid), "sha256": sha(raw)}, f"{name} 来源不符")
             require(pid not in seen, f"{name} 进程重复")
             seen.add(pid)
+            if group == "stages":
+                config += (record["binary_sha256"], data["refresh"], data["images"])
             configs.add(config)
             for metric, value in data.items():
                 if metric.endswith("_ui") or metric in (
-                        "output_interval", "unavailable", "long_outputs",
+                        "output_interval", "unavailable", "long_outputs", "long_after_queue",
+                        "longer_after_queue", "min_after_queue",
+                        "tail_submit_gap", "tail_queue_gap", "tail_output_gap",
+                        "refresh", "images", "present_to_queue_upper", "composition_to_queue_upper",
+                        "queue_to_output_lower", "queue_to_output_upper",
                         "present_to_output_lower", "present_to_output_upper"):
                     result[metric].append(value)
-    require(len(configs) == 1, "五轮的设备或视口不同")
+    require(len(configs) == 1, "各轮设备、视口、程序或显示配置不同")
     if group == "act":
         action_budgets(result)
     return result
@@ -307,18 +427,34 @@ def verify(root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path, nargs="?", default=EVIDENCE)
-    root = parser.parse_args().root
-    batches = verify(root)
-    batches["paint"] = verify_window_batch(root / "paint.zip", "act")
-    batches["display"] = verify_window_batch(root / "display.zip", "display")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("root", type=Path, nargs="?", default=EVIDENCE)
+    source.add_argument("--stage-pair", type=Path, nargs=2, metavar=("FIRST", "REPEAT"),
+                        help="仅复核同一程序独立采集的两份阶段计时包")
+    args = parser.parse_args()
+    if args.stage_pair:
+        batches = {}
+        paths = args.stage_pair
+    else:
+        root = args.root
+        batches = verify(root)
+        batches["paint"] = verify_window_batch(root / "paint.zip", "act")
+        batches["display"] = verify_window_batch(root / "display.zip", "display")
+        paths = root / "stages.zip", root / "repeat.zip"
+    batches["stages"], batches["repeat"] = verify_stage_pair(*paths)
     for group, metrics in batches.items():
         for label, values in metrics.items():
-            if label in ("unavailable", "long_outputs"):
+            if label in ("refresh", "images"):
+                print(f"{group} {label}={values[0]}")
+                continue
+            if label in ("unavailable", "long_outputs", "long_after_queue", "longer_after_queue"):
                 total = 30 * len(values)
-                if label == "long_outputs":
+                if label != "unavailable":
                     total -= sum(metrics["unavailable"])
                 print(f"{group} {label}={sum(values)}/{total}")
+                continue
+            if label.startswith("tail_") or label == "min_after_queue":
+                print(f"{group} {label}_ms=" + ",".join(f"{v/1e6:.6f}" for v in values))
                 continue
             if group == "act" and not label.endswith("_ui"):
                 continue

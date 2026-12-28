@@ -123,6 +123,23 @@ XGC 编辑器按[上屏与延迟约定](../../../Docs/引擎框架设计.md)请�
 
 150 次提交回报全部完整，126 次首像素时间不可用。第五轮除末帧之外的四次有效输出也都超过两个实测间隔。[上屏目标](../../../Docs/引擎框架设计.md)仍待复验。最长输出间隔可能跨过多个刷新周期，因此只标记明显超出的样本。其他轮次不能据此判定达标。现有数据无法定位延迟发生在驱动还是桌面合成器，也不能外推为点击到像素的耗时。
 
+### 队列完成后的等待
+
+**主要等待发生在呈现队列操作完成之后。** 12 月 28 日继续用同一 50,000 实体项目和原生窗口配置。两批各五轮，每进程重新预热 12 帧并采 30 帧。实际交换链图像数为 2，按[交换链计时属性](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainTimingPropertiesEXT.html)核实每轮首尾均为固定刷新，周期 16,666,666 ns。以下为毫秒，取该批全部样本的极值。后两列只对首像素时刻非零的帧计算。
+
+| 原件 | 有时刻 / 提交 | 提交到队列完成最大上界 | 合成结束到队列完成最大上界 | 队列完成到输出最小下界 | 提交到输出最大上界 |
+|---|---:|---:|---:|---:|---:|
+| [第一批](evidence/window-20261228/stages.zip) | 24 / 150 | 5.393061 | 5.395482 | 15.238640 | 29.571763 |
+| [独立复测](evidence/window-20261228/repeat.zip) | 21 / 150 | 4.155422 | 4.038443 | 15.421848 | 30.399960 |
+
+两批 45 个有效输出逐帧比较，全都满足**队列完成后等待的下界大于该帧提交至队列完成的上界**。其余 255 次首像素时间不可用。两批均未复现此前第五轮 48.41 ms 峰值。复算此前第五轮的第 27、29 帧，两次提交相隔 3.666700 ms，队列完成相隔 4.970976 ms，首像素输出相隔 16.666600 ms。末帧比前一次有效输出多等约 13 ms，其中队列完成间隔和输出间隔相差约 11.70 ms。每个间隔只在本阶段内相减，旧样本不能给出单帧的队列后绝对耗时。首像素完成前的等待还可能涉及窗口合成、驱动和刷新调度，目前无法再分。采集未改生产呈现策略，超限项继续开放。
+
+[首次分段试跑](evidence/window-20261228/stage-drift.log)只在采样两端校时，约 88 ms 内 GPU 和队列时钟相对主机分别漂移约 6 µs，固定偏移区间不相交。该次未计入两批。[采集器](native/display.rs)改为同时读取 QPC、设备、队列操作结束、首像素输出四个时钟。[设备 tick](https://docs.vulkan.org/refpages/latest/refpages/source/VkTimeDomainKHR.html)比对 GPU 合成 pass 末戳，两个[呈现阶段](https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCalibratedTimestampInfoEXT.html)分别绑定同一条交换链。保留最后一帧预热、每次提交前后、读回前后共 63 个校时点。使用预分配缓冲，在样本外输出逐帧校时记录。校时本身会增加 CPU 工作，不能用来替代前文无插桩性能对照。
+
+[复算](../window.py)先检查有序性、各点与对应提交的关系和最短校时间隔能否分辨漂移。对 GPU 合成和队列结束，分别在各自时钟中找相邻校时点，以两端 QPC 调用范围、驱动偏差和主机量化误差限定完成时刻。首像素继续核验偏移范围，逐点复核并取覆盖所有读数的外沿。每帧先计算上下界，再汇总。新样本按两个固定刷新周期统计超限。历史样本仍只按最长实测间隔点名。
+
+第一批采完后，归档清单按文件名字母排序时将 `receipt.json` 放在 `stages-1.log` 前面，旧检查误报缺文件。修正两边排序后直接复核原包和五份原始日志，未改包或补轮。[回归测试](../test_window.py)锁定两个包的摘要，并拒绝用同一批进程充当复测。机器健康限制同上。
+
 ### 复跑
 
 [原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。托管机从帧号、设备时钟和操作前后状态重算。以下命令在 `xgc/` 下运行。
@@ -144,12 +161,14 @@ python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/timing.log" "$s
 python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/actions" "$sample/window.exe" actions --batch
 ```
 
-显示计时单独构建。需设备和窗口支持 [VK_EXT_present_timing](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_present_timing.html)、呈现编号、上述两种阶段和首像素本地时钟到 QPC 的校准。能力不足会中止。下列批次写入未使用的新目录，解读时同时看 `unavailable` 和 `long_outputs`。离线校验通过只表示能重算原始记录。
+显示计时单独构建。需设备和窗口支持 [VK_EXT_present_timing](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_present_timing.html)、呈现编号、固定刷新周期、设备时钟及两个呈现阶段本地时钟到 QPC 的校准。能力不足会中止。使用同一程序写到两个未占用的新目录，分别检查 `unavailable`、`long_outputs` 和 `long_after_queue`。离线校验通过只表示能重算原始记录。
 
 ```powershell
 python -B -X utf8 acceptance/s6/native/prepare.py --display --city $city --prepare desktop --build
 $desktop = "../tmp/xgc-s6-native/desktop"
 python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/runs" "$desktop/window.exe" display --batch
+python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/repeat" "$desktop/window.exe" display --batch
+python -B -X utf8 acceptance/window.py --stage-pair "$desktop/runs/stages.zip" "$desktop/repeat/stages.zip"
 ```
 
 [生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

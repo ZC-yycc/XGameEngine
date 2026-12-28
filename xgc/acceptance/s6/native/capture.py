@@ -31,7 +31,7 @@ def capture(exe, city, mode, output, expected):
     if not raw.rstrip().endswith(b"s6 native_completed_frames=30"):
         raise ValueError(f"窗口记录不完整 {output}")
     if mode != "control":
-        group = "display" if mode == "display" else "head"
+        group = "stages" if mode == "display" else "head"
         pid, _, values = inspect_clicks(raw) if mode == "actions" else inspect(raw, group)
         if int(pid) != child.pid:
             raise ValueError("窗口记录的进程与本次启动不同")
@@ -44,7 +44,7 @@ def capture(exe, city, mode, output, expected):
 
 def archive(output, expected, runs, group):
     # 从进程返回时的摘要复核归档，不能把写盘后变化的日志重新算作基准。
-    path = output / ("paint.zip" if group == "act" else "display.zip")
+    path = output / ("paint.zip" if group == "act" else "stages.zip")
     with ZipFile(path, "x", compression=ZIP_DEFLATED) as logs:
         for name in runs:
             logs.write(output / name, name)
@@ -54,7 +54,7 @@ def archive(output, expected, runs, group):
 
 
 def batch(exe, city, output, expected, mode):
-    group = {"actions": "act", "display": "display"}[mode]
+    group = {"actions": "act", "display": "stages"}[mode]
     output.mkdir()
     runs = {}
     for i in range(1, 6):

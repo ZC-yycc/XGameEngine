@@ -160,6 +160,12 @@ const _: () = {
 type Resize = unsafe extern "system" fn(vk::Device, vk::SwapchainKHR, u32) -> vk::Result;
 type GetDomains =
     unsafe extern "system" fn(vk::Device, vk::SwapchainKHR, *mut Node<Domains>) -> vk::Result;
+type GetRefresh = unsafe extern "system" fn(
+    vk::Device,
+    vk::SwapchainKHR,
+    *mut Node<[u64; 2]>,
+    *mut u64,
+) -> vk::Result;
 type GetPast =
     unsafe extern "system" fn(vk::Device, *const Node<Query>, *mut Node<Reports>) -> vk::Result;
 
@@ -185,46 +191,112 @@ pub fn arm(index: u32, hwnd: isize) {
     assert!(REQUEST.replace(Some((index, hwnd))).is_none());
 }
 
-// 阶段本地时钟之间不能相减。单独把首像素输出校准到主机 QPC，
-// 同时保留调用两端实测值，防止误认 tick 单位或时间域。
-fn calibrate(device: &DeviceShared, swapchain: vk::SwapchainKHR, domain_id: u64, point: &str) {
-    let api = khr::calibrated_timestamps::Device::new(&device.instance.raw, &device.raw);
-    let stage = Node::new(
-        1000208009,
-        Calibration {
-            swapchain,
-            stage: FIRST_PIXEL_OUT,
-            domain_id,
-        },
-    );
+#[derive(Debug)]
+struct Anchor {
+    before: i64,
+    after: i64,
+    times: [u64; 4],
+    deviation: u64,
+}
+
+// GPU 时钟会相对主机漂移。以提交前后的校时点夹住事件，不外推固定偏移。
+fn calibrate(
+    device: &DeviceShared,
+    swapchain: vk::SwapchainKHR,
+    domain_id: u64,
+    sample: vk::PFN_vkGetCalibratedTimestampsKHR,
+) -> Anchor {
+    let stage = |stage| {
+        Node::new(
+            1000208009,
+            Calibration {
+                swapchain,
+                stage,
+                domain_id,
+            },
+        )
+    };
+    let pixel = stage(FIRST_PIXEL_OUT);
+    let queue = stage(QUEUE_END);
+    let local = |node: &Node<Calibration>| vk::CalibratedTimestampInfoKHR {
+        p_next: node.ptr(),
+        time_domain: vk::TimeDomainKHR::from_raw(STAGE_LOCAL),
+        ..Default::default()
+    };
     let info = [
         vk::CalibratedTimestampInfoKHR::default()
             .time_domain(vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER),
-        vk::CalibratedTimestampInfoKHR {
-            p_next: stage.ptr(),
-            time_domain: vk::TimeDomainKHR::from_raw(STAGE_LOCAL),
-            ..Default::default()
-        },
+        local(&pixel),
+        local(&queue),
+        vk::CalibratedTimestampInfoKHR::default().time_domain(vk::TimeDomainKHR::DEVICE),
     ];
+    let mut times = [0; 4];
+    let mut deviation = 0;
     let before = counter(QueryPerformanceCounter);
-    // SAFETY: 两个时间域均由设备报告，扩展节点绑定当前交换链的一项已支持阶段。
-    let (times, deviation) =
-        unsafe { api.get_calibrated_timestamps(&info) }.expect("首像素时钟校准");
+    // SAFETY: 四个输入和输出一一对应。只有阶段本地时钟出现两次，
+    // 两条独立 pNext 分别绑定本交换链的一项已支持阶段。只写栈上数组。
+    let status = unsafe {
+        sample(
+            device.raw.handle(),
+            info.len() as u32,
+            info.as_ptr(),
+            times.as_mut_ptr(),
+            &mut deviation,
+        )
+    };
     let after = counter(QueryPerformanceCounter);
-    println!("s6 display_sync={point} domain_id={domain_id} before_qpc={before} qpc={} pixel_ns={} after_qpc={after} deviation_ns={deviation}",
-        times[0], times[1]);
+    assert_eq!(status, vk::Result::SUCCESS);
+    Anchor {
+        before,
+        after,
+        times,
+        deviation,
+    }
+}
+
+fn refresh_info(device: &DeviceShared, swapchain: vk::SwapchainKHR, point: &str, images: usize) {
+    let mut refresh = Node::new(1000208001, [0u64; 2]);
+    let mut generation = 0;
+    let raw = device.raw.handle();
+    // SAFETY: 交换链写锁仍在，按 PFN_vkGetSwapchainTimingPropertiesEXT 的签名
+    // 读取 refreshDuration 和 refreshInterval。两者均由驱动填写，零也须保留。
+    unsafe {
+        let get: GetRefresh = std::mem::transmute(
+            device
+                .instance
+                .raw
+                .get_device_proc_addr(raw, c"vkGetSwapchainTimingPropertiesEXT".as_ptr())
+                .expect("缺少交换链刷新周期查询"),
+        );
+        assert_eq!(
+            get(raw, swapchain, &mut refresh, &mut generation),
+            vk::Result::SUCCESS
+        );
+    }
+    println!("s6 stage_refresh={point} refresh_ns={} interval_ns={} generation={generation} images={images}",
+        refresh.fields[0], refresh.fields[1]);
+}
+
+impl Anchor {
+    fn pixel_clock(&self, domain_id: u64, point: &str) {
+        println!("s6 display_sync={point} domain_id={domain_id} before_qpc={} qpc={} pixel_ns={} after_qpc={} deviation_ns={}",
+            self.before, self.times[0], self.times[1], self.after, self.deviation);
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct Display {
+    images: usize,
     domain_id: u64,
     get_past: GetPast,
+    sample: vk::PFN_vkGetCalibratedTimestampsKHR,
+    anchors: Vec<Anchor>,
     frames: Vec<(isize, i64, i64)>,
     read: bool,
 }
 
 impl Display {
-    pub(super) fn new(device: &DeviceShared, swapchain: vk::SwapchainKHR) -> Self {
+    pub(super) fn new(device: &DeviceShared, swapchain: vk::SwapchainKHR, images: usize) -> Self {
         let raw = device.raw.handle();
         // SAFETY: 扩展已在当前逻辑设备启用。三个入口按同名 Vulkan PFN 签名转换，
         // 函数指针只存放在持有该设备的交换链中，数据指针限同步调用期间有效。
@@ -267,10 +339,17 @@ impl Display {
             unsafe { api.get_physical_device_calibrateable_time_domains(device.physical_device) }
                 .expect("枚举设备校时能力");
         assert!(clocks.contains(&vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER));
+        assert!(clocks.contains(&vk::TimeDomainKHR::DEVICE));
         assert!(clocks.contains(&vk::TimeDomainKHR::from_raw(STAGE_LOCAL)));
+        let sample = khr::calibrated_timestamps::Device::new(&instance.raw, &device.raw)
+            .fp()
+            .get_calibrated_timestamps_khr;
         Self {
+            images,
             domain_id: ids[i],
             get_past,
+            sample,
+            anchors: Vec::with_capacity(2 * COUNT + 3),
             frames: Vec::with_capacity(COUNT),
             read: false,
         }
@@ -286,10 +365,26 @@ impl Display {
     ) -> Result<bool, vk::Result> {
         let Some((index, hwnd)) = REQUEST.take() else {
             // 预热和收尾不计样本。收齐后到下一帧才轮询，不能让读回拖长采样帧。
-            if !self.frames.is_empty() && !self.read {
+            if self.frames.is_empty() {
+                // 只保留最后一次预热，给首帧 GPU 合成时间一个更早的边界。
+                self.anchors.clear();
+                self.anchors
+                    .push(calibrate(device, swapchain, self.domain_id, self.sample));
+            } else if !self.read {
                 assert_eq!(self.frames.len(), COUNT);
+                self.anchors
+                    .push(calibrate(device, swapchain, self.domain_id, self.sample));
+                self.anchors[0].pixel_clock(self.domain_id, "start");
                 self.drain(device.raw.handle(), swapchain);
-                calibrate(device, swapchain, self.domain_id, "end");
+                let end = calibrate(device, swapchain, self.domain_id, self.sample);
+                end.pixel_clock(self.domain_id, "end");
+                self.anchors.push(end);
+                refresh_info(device, swapchain, "end", self.images);
+                for (i, a) in self.anchors.iter().enumerate() {
+                    let [qpc, pixel, queue, gpu] = a.times;
+                    println!("s6 stage_sync={i} before_qpc={} qpc={qpc} pixel_ns={pixel} queue_ns={queue} gpu_tick={gpu} after_qpc={} deviation_ns={}",
+                        a.before, a.after, a.deviation);
+                }
                 self.read = true;
             }
             // SAFETY: 原封不动转发 HAL 在交换链写锁内准备的提交。
@@ -297,7 +392,8 @@ impl Display {
         };
         assert_eq!(index as usize, self.frames.len());
         if index == 0 {
-            calibrate(device, swapchain, self.domain_id, "start");
+            assert_eq!(self.anchors.len(), 1, "缺少原生窗口预热");
+            refresh_info(device, swapchain, "start", self.images);
         }
         assert_eq!(info.swapchain_count, 1);
         let id = u64::from(index) + 1;
@@ -328,11 +424,15 @@ impl Display {
         );
         list.next = ids.ptr();
         info.p_next = list.ptr();
+        self.anchors
+            .push(calibrate(device, swapchain, self.domain_id, self.sample));
         let begin = counter(QueryPerformanceCounter);
         // SAFETY: 单交换链。两个列表各一项，原始信号量、图像索引和 pNext 均保留。
         let result = unsafe { api.queue_present(queue, &info) }?;
         self.frames
             .push((hwnd, begin, counter(QueryPerformanceCounter)));
+        self.anchors
+            .push(calibrate(device, swapchain, self.domain_id, self.sample));
         assert!(!result, "呈现期间交换链已失配");
         Ok(result)
     }

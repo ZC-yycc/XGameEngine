@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_window_batch
+from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_stage_pair, verify_window_batch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
 import capture
@@ -34,6 +34,8 @@ class NativeWindowTests(unittest.TestCase):
     def test_baseline_cannot_replace_editor(self):
         with self.assertRaises(ValueError):
             inspect(self.logs["base"], "head")
+        self.change("head", rb"max_latency=Some\(1\)", b"max_latency=None")
+        self.change("head", rb"surface_present_mode_wgpu=Immediate", b"surface_present_mode_wgpu=Fifo")
 
     def test_present_return_is_not_display_evidence(self):
         # 即使 CPU 和 GPU 的三十帧均完整，也不能替代驱动的逐帧回报。
@@ -108,8 +110,103 @@ class NativeWindowTests(unittest.TestCase):
                          lambda m: m[1] + str(int(m[2]) + 1_000_000_000).encode(), raw)
         with self.assertRaisesRegex(ValueError, "CPU 返回时间"):
             inspect(changed, "display")
-        self.change("head", rb"max_latency=Some\(1\)", b"max_latency=None")
-        self.change("head", rb"surface_present_mode_wgpu=Immediate", b"surface_present_mode_wgpu=Fifo")
+
+    def test_stage_clocks_are_bound_to_the_same_submit(self):
+        # 仅起止两次全域校时的试跑中，GPU 和队列时钟均存在可测漂移。
+        drift = (EVIDENCE / "stage-drift.log").read_bytes()
+        with self.assertRaisesRegex(ValueError, "阶段校时"):
+            inspect(drift, "stages")
+        with ZipFile(EVIDENCE / "stages.zip") as archive:
+            raw = archive.read("stages-1.log")
+        inspect(raw, "stages")
+        for pattern, change in (
+            (rb"stage_sync=62 before_qpc=\d+ qpc=\d+", b"stage_sync=62 before_qpc=2 qpc=1"),
+            (rb"queue_ns=\d+", b"queue_ns=1"),
+            (rb"gpu_tick=\d+", b"gpu_tick=1"),
+            (rb"generation=\d+", b"generation=18446744073709551615"),
+            (rb"images=\d+", b"images=0"),
+            (rb"refresh_ns=\d+", b"refresh_ns=0"),
+            (rb"interval_ns=\d+", b"interval_ns=0"),
+            (rb"s6 stage_sync=12 .+\n", b""),
+            (rb"stage_sync=11 ", b"stage_sync=10 "),
+            (rb"stage_sync=7 ([^\n]+) queue_ns=\d+", rb"stage_sync=7 \1 queue_ns=1"),
+            (rb"stage_sync=4 ([^\n]+) gpu_tick=\d+", rb"stage_sync=4 \1 gpu_tick=1"),
+        ):
+            changed = re.sub(pattern, change, raw, count=1)
+            self.assertNotEqual(raw, changed)
+            with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                inspect(changed, "stages")
+        # 两次校时一起改，偏移仍自洽，但队列完成不再落在提交和输出之间。
+        changed = re.sub(rb"queue_ns=(\d+)",
+                         lambda m: f"queue_ns={int(m[1]) + 1_000_000_000}".encode(), raw)
+        with self.assertRaisesRegex(ValueError, "队列完成"):
+            inspect(changed, "stages")
+        # 交换链时钟和所有回报仍完整，跨批次拼接的 GPU 时钟必须被拒绝。
+        changed = re.sub(rb"gpu_tick=(\d+)",
+                         lambda m: f"gpu_tick={int(m[1]) + 1_000_000_000}".encode(), raw)
+        with self.assertRaisesRegex(ValueError, "合成完成"):
+            inspect(changed, "stages")
+
+    def test_stage_batch_keeps_every_run_and_driver_period(self):
+        archive = EVIDENCE / "stages.zip"
+        self.assertEqual(digest(archive), "5dd609d5f5420af5418e5f67ee5ca7a6f87ab3a5a7d69a7833488d49952a4958")
+        data = verify_window_batch(archive, "stages")
+        self.assertEqual(data["unavailable"], [25, 25, 25, 25, 26])
+        self.assertEqual(data["refresh"], [16_666_666] * 5)
+        self.assertEqual(data["images"], [2] * 5)
+        self.assertEqual(max(data["present_to_queue_upper"]), 5_393_061)
+        self.assertEqual(max(data["queue_to_output_lower"]), 27_264_855)
+        self.assertEqual(data["long_after_queue"], [0] * 5)
+
+    def test_prior_peak_separates_queue_and_output_intervals(self):
+        with ZipFile(EVIDENCE / "display.zip") as archive:
+            old = inspect(archive.read("display-5.log"), "display")[2]
+        self.assertEqual(old["tail_submit_gap"], 3_666_700)
+        self.assertEqual(old["tail_queue_gap"], 4_970_976)
+        self.assertEqual(old["tail_output_gap"], 16_666_600)
+        self.assertNotIn("queue_to_output_lower", old)
+
+    def test_stage_repetition_is_independent_and_keeps_bounds(self):
+        first = EVIDENCE / "stages.zip"
+        second = EVIDENCE / "repeat.zip"
+        self.assertEqual(digest(second), "8477d0ac7b057c024d917250ccc44d4da05d3e8f138c6e4fb44cd3d89f4de767")
+        with self.assertRaisesRegex(ValueError, "进程重复"):
+            verify_stage_pair(first, first)
+        a, b = verify_stage_pair(first, second)
+        self.assertEqual(sum(a["unavailable"]) + sum(b["unavailable"]), 255)
+        self.assertEqual(min(a["min_after_queue"] + b["min_after_queue"]), 15_238_640)
+        self.assertEqual(max(a["present_to_output_upper"] + b["present_to_output_upper"]), 30_399_960)
+        self.assertEqual(sum(a["longer_after_queue"] + b["longer_after_queue"]), 45)
+
+    def test_independent_stage_archives_do_not_need_an_existing_baseline(self):
+        command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("window.py")),
+                   "--stage-pair", str(EVIDENCE / "stages.zip"), str(EVIDENCE / "repeat.zip")]
+        run = subprocess.run(command, capture_output=True, encoding="utf8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("stages longer_after_queue=24/24", run.stdout)
+        self.assertIn("repeat longer_after_queue=21/21", run.stdout)
+        self.assertNotIn("display unavailable=", run.stdout)
+
+    def test_capture_requires_calibrated_queue_and_device(self):
+        # 旧样本有队列结束时刻，但只有首像素做过校时，不能分解两者之间的延迟。
+        with ZipFile(EVIDENCE / "display.zip") as logs:
+            raw = logs.read("display-5.log")
+        pid = inspect(raw, "display")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exe = root / "sample.exe"
+            exe.write_bytes(b"probe")
+            with patch.object(capture, "verify_city"), patch.object(subprocess, "Popen") as start:
+                child = start.return_value.__enter__.return_value
+                child.pid = int(pid)
+
+                def write_log(**_):
+                    start.call_args.kwargs["stdout"].write(raw)
+                    return 0
+
+                child.wait.side_effect = write_log
+                with self.assertRaisesRegex(ValueError, "阶段校时"):
+                    capture.capture(exe, root, "display", root / "old.log", digest(exe))
 
     def test_missing_or_reordered_frame(self):
         self.change("head", rb"s6 native_frame=7 .+\n", b"")

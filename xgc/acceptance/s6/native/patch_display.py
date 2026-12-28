@@ -59,9 +59,10 @@ def patch_display(edits, vendored, source):
            ("Iterator<Item = vk::MappedMemoryRange>>", "Iterator<Item = vk::MappedMemoryRange<'_>>>"),
            ("let mut raw_flags = vk::SwapchainCreateFlagsKHR::empty();",
             "let mut raw_flags = super::xgc_display::flags(&self.shared, surface.raw);"),
-           ("            next_present_time: None,",
-            """            display: super::xgc_display::Display::new(&self.shared, raw),
-            next_present_time: None,"""))
+           ("        Ok(super::Swapchain {\n            raw,",
+            """        Ok(super::Swapchain {
+            display: super::xgc_display::Display::new(&self.shared, raw, images.len()),
+            raw,"""))
     change("mod",
            ("mod instance;", "mod instance;\npub mod xgc_display;"),
            ("struct Swapchain {", "struct Swapchain {\n    display: xgc_display::Display,"),
