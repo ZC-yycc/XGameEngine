@@ -20,22 +20,22 @@ function start(ctx)
 end
 function fixed_update(ctx)
     tick = tick + 1
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == 0)
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == 0)
     local p = pos(ctx)
     set_pos(ctx, p.x + 1, p.y, p.z)
     log(ctx, 'SCENE_FLOW A fixed tick=' .. tick)
     load_scene_at(ctx, 2)
     if tick == 1 then
-        load_scene(ctx, 'Scenes/Missing.ron')
+        load_scene(ctx, 'Scenes/Missing.json')
     elseif tick == 2 then
-        load_scene(ctx, 'Scenes/zone/B.ron')
+        load_scene(ctx, 'Scenes/zone/B.json')
     else
         load_scene_at(ctx, -1)
         load_scene_at(ctx, 3)
     end
 end
 function on_destroy(ctx)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron')
+    assert(current_scene(ctx) == 'Scenes/Hub.json')
     log(ctx, 'SCENE_FLOW A destroy id=' .. self_id(ctx))
 end
 "#;
@@ -108,9 +108,9 @@ fn failed_loads_leave_the_old_scene_running_and_bad_indices_leave_its_request_in
         assert_eq!(run.markers(), &markers[..marker_count], "{}", run.stderr);
         let failures = run.scene_failures();
         assert_eq!(failures.len(), (index + 1).min(2), "{}", run.stderr);
-        assert!(failures[0].contains("切换场景 'Scenes/Missing.ron' 失败"));
+        assert!(failures[0].contains("切换场景 'Scenes/Missing.json' 失败"));
         if let Some(failure) = failures.get(1) {
-            assert!(failure.contains("切换场景 'Scenes/zone/B.ron' 失败"));
+            assert!(failure.contains("切换场景 'Scenes/zone/B.json' 失败"));
             assert!(failure.contains("组件未注册：60000"), "{failure}");
         }
         if index >= 2 {
@@ -138,10 +138,10 @@ end
     );
     let manifest_path = project.path().join("project.xgc");
     let mut manifest = load_project(&manifest_path).unwrap();
-    manifest.input = Some("input.ron".into());
+    manifest.input = Some("input.json".into());
     save_project(&manifest_path, &manifest).unwrap();
     fs::write(
-        project.path().join("input.ron"),
+        project.path().join("input.json"),
         r#"InputMap(actions: {"Gate": [Key(Enter)]})"#,
     )
     .unwrap();

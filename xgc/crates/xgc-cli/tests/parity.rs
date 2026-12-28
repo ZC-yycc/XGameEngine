@@ -1,7 +1,7 @@
 //! `xgc parity`：把结构性差异拆成轮廓 1px 带与内部两部分，并按门槛判定。
 //!
-//! 这里只钉 CLI 的判定逻辑与退出码；验收数字由 `xgc parity acceptance/frame-N.png
-//! <render-frame 输出>` 在验收机上跑（旧端参考图必须在那台机器重新生成）。
+//! 这里只钉 CLI 的判定逻辑与退出码；验收数字由 `xgc parity <参考图>
+//! <render-frame 输出>` 在验收机上跑（参考图必须在那台机器重新生成）。
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

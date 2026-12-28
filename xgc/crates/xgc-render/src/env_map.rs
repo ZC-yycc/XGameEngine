@@ -1,9 +1,9 @@
-//! 环境立方体的预过滤（GGX 5 级）+ BRDF 积分表：旧端 `sky.rs` 的逐行移植。
+//! 环境立方体预过滤（GGX 5 级）与 BRDF 积分表。
 //!
 //! 为什么要有这一层：场景的环境镜面项如果只用 L2 球谐近似，高光会被抹成一大片钝
-//! 光，彩色介质面上会浮出偏蓝的假高光（第 52 轮像素对照实测的正是这个）。旧端用
-//! split-sum 的预过滤立方体 + BRDF LUT，这里保持同一套数字，让环境镜面项与旧端
-//! 收敛到同一画面。
+//! 光。第 52 轮像素对照还测到彩色介质面上会浮出偏蓝的假高光。
+//! 因此镜面项通过 split-sum 组合预过滤的环境立方体和 BRDF LUT，
+//! 保留反射方向与粗糙度对高光的影响。
 //!
 //! 关键约束：
 //! - 全部采样方向来自固定 Hammersley 序列，没有随机数 ⇒ 同一帧反复渲染逐字节相同；
@@ -33,8 +33,8 @@ const ENV_WGSL: &str = concat!(
 
 /// 某一级的预过滤采样数：粗糙度越大，积分类越宽、越需要更多样本。
 ///
-/// 表与旧端 `prefilter_samples` 逐项相同（96 / 48 / 24 / 16 / 12）——它决定了
-/// 高光边缘的噪声形态，换样本数会让画面与旧端不可比。
+/// 固定各级采样数（96 / 48 / 24 / 16 / 12）。这组数决定了
+/// 高光边缘的噪声形态，更改后像素对照会失去可比性。
 pub(crate) fn prefilter_samples(level: u32) -> u32 {
     match level {
         0 => 96,
@@ -48,7 +48,7 @@ pub(crate) fn prefilter_samples(level: u32) -> u32 {
 /// 立方体一面的 (forward, right, up) 基向量，面序 = WebGPU 层序（+X, −X, +Y, −Y, +Z, −Z）。
 ///
 /// 方向、y 轴朝向都与 `wgpu` 的立方体贴图约定一致，这样采样端 `textureSampleLevel`
-/// 拿到的就是写进去的同一方向；与旧端 `cpu::cube_face_basis` 逐项相同。
+/// 拿到的就是写进去的同一方向。
 pub(crate) fn cube_face_basis(face: u32) -> ([f32; 3], [f32; 3], [f32; 3]) {
     match face {
         0 => ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
@@ -98,7 +98,7 @@ impl EnvMapStage {
             mapped_at_creation: false,
         });
         // 30 个 (level, face) 各一份参数，按设备的 uniform 偏移对齐要求分槽 ——
-        // 与旧端一样用 dynamic offset，不为每个面各建一张缓冲与绑定组。
+        // 用 dynamic offset 选面，避免为每个面单独创建缓冲与绑定组。
         let alignment = device.limits().min_uniform_buffer_offset_alignment.max(1) as u64;
         let params_stride = PREFILTER_PARAMS_BYTES.div_ceil(alignment) * alignment;
         let params_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -395,7 +395,7 @@ fn brdf_texture(device: &wgpu::Device) -> wgpu::Texture {
     })
 }
 
-/// FNV-1a：只需要"变了没有"，不需要抗碰撞（与旧端同一算法）。
+/// FNV-1a 只用于检测变化，不要求抗碰撞。
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
     for byte in bytes {
@@ -437,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn prefilter_samples_follow_the_old_engine_table() {
+    fn prefilter_sample_counts_are_fixed_per_mip() {
         let table = [96, 48, 24, 16, 12];
         for (level, want) in table.into_iter().enumerate() {
             assert_eq!(prefilter_samples(level as u32), want);

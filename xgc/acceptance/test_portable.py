@@ -27,7 +27,6 @@ class StartupTests(unittest.TestCase):
             for name in ("scratch.rs", "working_set.rs", "process_memory.rs"):
                 path = Path("tests/support") / name
                 self.assertEqual((root / path).read_bytes(), (portable.HERE.parent / path).read_bytes())
-            self.assertFalse((root / "tests/support/migration.rs").exists())
 
         # 用与本次编译相关的已跟踪文件模拟 git ls-files，测试本身无需干净的 Git 工作树。
         def tracked(cmd, cwd):

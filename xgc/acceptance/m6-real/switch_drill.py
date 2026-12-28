@@ -31,17 +31,17 @@ def interruptible(drill, args, out):
         return moved
 
     with patch.object(Path, "rename", checkpoint):
-        drill.exercise(args.kit, out, args.frozen_sha256, args.xgc_sha256)
+        drill.exercise(args.kit, out, args.base_sha256, args.current_sha256)
     raise RuntimeError("未到达预定目录交换位置")
 
 
 def cut_and_recover(drill, args, index, root):
     source, target = MOVES[index]
     out = root / f"{source}-{target}"
-    common = ["--kit", args.kit, "--out", out, "--frozen-sha256", args.frozen_sha256,
-              "--xgc-sha256", args.xgc_sha256]
+    common = ["--kit", args.kit, "--out", out, "--base-sha256", args.base_sha256,
+              "--current-sha256", args.current_sha256]
     child = [*PYTHON, Path(__file__).resolve(), "--cut", str(index), *common]
-    recover = [*PYTHON, args.kit / "xgc/isolation.py", "--recover", *common]
+    recover = [*PYTHON, args.kit / "current/isolation.py", "--recover", *common]
     with subprocess.Popen(child, stdin=subprocess.PIPE, cwd=root) as process:
         try:
             deadline = time.monotonic() + 300
@@ -69,11 +69,11 @@ def cut_and_recover(drill, args, index, root):
                       and receipt["recovered_only"] is True and receipt["cross_machine_gate_closed"] is False
                       and not (out / "result.json").exists(), "恢复回执缺失或冒充完整验收")
         drill.require(receipt["before"] == receipt["after"]
-                      and (evidence / "scene.ron").read_bytes() == (out / "before/scene.ron").read_bytes(),
+                      and (evidence / "play/trace.txt").read_bytes() == (out / "before/play/trace.txt").read_bytes(),
                       "恢复回放终态不一致")
-        drill.verify(out / "live", args.frozen_sha256)
-        drill.verify(out / ("next" if target == "held" else "retired"), args.xgc_sha256)
-        drill.require(not (out / "held").exists(), "旧包尚未还原")
+        drill.verify(out / "live", args.base_sha256)
+        drill.verify(out / ("next" if target == "held" else "retired"), args.current_sha256)
+        drill.require(not (out / "held").exists(), "基包尚未还原")
         attempts.append(evidence.name)
     drill.require(len(set(attempts)) == 2, "重复恢复覆盖了上次回执")
     return dict(move=out.name, attempts=attempts, active_lock_refused=True, restored=receipt["after"])
@@ -83,15 +83,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kit", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--frozen-sha256", required=True)
-    parser.add_argument("--xgc-sha256", required=True)
+    parser.add_argument("--base-sha256", required=True)
+    parser.add_argument("--current-sha256", required=True)
     parser.add_argument("--cut", type=int, choices=range(len(MOVES)), help=argparse.SUPPRESS)
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     args.kit = args.kit.resolve(strict=True)
     # 入口由调用方核验，加载同包的切换脚本前再对照独立清单摘要。
     header = (here / "delivery.json").read_bytes()
-    if here != args.kit / "xgc" or sha256(header).hexdigest() != args.xgc_sha256:
+    if here != args.kit / "current" or sha256(header).hexdigest() != args.current_sha256:
         raise ValueError("请从已核验的交付包运行")
     if sha256((here / "isolation.py").read_bytes()).hexdigest() != json.loads(header)["files"]["isolation.py"]:
         raise ValueError("切换脚本与交付清单不一致")
@@ -103,9 +103,9 @@ def main():
         interruptible(drill, args, out)
     out.mkdir(parents=True)
     results = [cut_and_recover(drill, args, i, out) for i in range(len(MOVES))]
-    drill.verify(kit / "frozen", args.frozen_sha256)
-    drill.verify(kit / "xgc", args.xgc_sha256)
-    summary = dict(results=results, frozen_sha256=args.frozen_sha256, xgc_sha256=args.xgc_sha256,
+    drill.verify(kit / "base", args.base_sha256)
+    drill.verify(kit / "current", args.current_sha256)
+    summary = dict(results=results, base_sha256=args.base_sha256, current_sha256=args.current_sha256,
                    cross_machine_gate_closed=False)
     drill.write_json(out / "summary.json", summary)
     print(json.dumps(summary, ensure_ascii=False))

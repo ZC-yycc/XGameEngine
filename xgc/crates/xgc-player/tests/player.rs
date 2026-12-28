@@ -400,7 +400,7 @@ fn selects_a_named_scene_from_the_project_manifest() {
     .unwrap();
     assert_eq!(exact.entities, 2);
     let logical = run_headless(
-        Launch::new(&dir, Some(r" Scenes\Extra.ron "), None).unwrap(),
+        Launch::new(&dir, Some(r" Scenes\Extra.json "), None).unwrap(),
         3,
         trust,
     )
@@ -448,15 +448,15 @@ fn write_test_project(dir: &Path, next_entity_id: u64) {
             next_entity_id,
             name: "demo".to_string(),
             scene_catalog: xgc_store::SceneCatalog {
-                entry_scene: "Scenes/Main.ron".into(),
-                build_order: vec!["Scenes/Extra.ron".into()],
+                entry_scene: "Scenes/Main.json".into(),
+                build_order: vec!["Scenes/Extra.json".into()],
                 files: vec![
                     xgc_store::SceneFile {
-                        scene: "Scenes/Main.ron".into(),
+                        scene: "Scenes/Main.json".into(),
                         world: "scenes/main.json".into(),
                     },
                     xgc_store::SceneFile {
-                        scene: "Scenes/Extra.ron".into(),
+                        scene: "Scenes/Extra.json".into(),
                         world: "scenes/extra.json".into(),
                     },
                 ],

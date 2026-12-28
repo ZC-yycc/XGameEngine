@@ -1,9 +1,6 @@
 //! 场景级环境：光源与环境光。
 //!
-//! 旧引擎把光源放在场景顶层（实体组件不落盘），XGC 同样把环境放在**世界级数据**里，
-//! 而不是伪造出一批光源实体——那会改变实体计数与身份，让 `compare-headless` 与
-//! `verify-migration` 失真。字段名与缺省值逐项对齐旧 `Light` / `Scene`，迁移只做
-//! 搬运，不做二次解释。
+//! 光源与环境光直接存入世界级数据。额外生成光源实体会改变项目身份分配与场景实体数。
 
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +43,7 @@ pub struct SceneLight {
 }
 
 impl Default for SceneLight {
-    /// 与旧 `Light::default` 同款：右上方向的白光，一眼能看出立体感。
+    /// 默认从右上方投射白光，便于区分物体表面朝向。
     fn default() -> Self {
         Self {
             name: "Directional Light".to_string(),
@@ -105,8 +102,7 @@ pub struct SceneEnvironment {
 }
 
 impl Default for SceneEnvironment {
-    /// 与旧 `Scene::new` 一致：自带一盏默认方向光和一点环境光。全黑空场景既劝退
-    /// 新手，也会让人误判成相机 / 管线坏了。
+    /// 默认方向光和少量环境光让空场景也能看清物体，避免把全黑画面误判为相机或管线故障。
     fn default() -> Self {
         Self {
             lights: default_lights(),
@@ -116,8 +112,7 @@ impl Default for SceneEnvironment {
 }
 
 impl SceneEnvironment {
-    /// 缺省环境不落盘：旧世界文件的字节保持不变，读到没有 `environment` 的旧文件
-    /// 时也得到与旧引擎相同的缺省光照。
+    /// 缺省环境省略 `environment` 字段。读入时按相同缺省值还原光照。
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }

@@ -168,11 +168,11 @@ fn project_vm_installs_memory_limit_and_recovers_after_rejection() {
         "#,
     )
     .unwrap();
-    let error = host.update_legacy(1.0 / 60.0).unwrap_err();
+    let error = host.update().unwrap_err();
     assert!(
         error.contains("脚本内存超限") && error.contains("512 KiB"),
         "{error}"
     );
-    assert!(host.update_legacy(1.0 / 60.0).unwrap());
+    assert!(host.update().unwrap());
     assert_eq!(host.call::<u32>("count", ()).unwrap(), 2);
 }

@@ -276,7 +276,7 @@ end
 function start(ctx)
     check('读取局部混轴姿态', 39.7918195, 38.6598083, -38.6598083, ctx)
     set_rot(ctx, 90, 50, -15)
-    check('万向锁使用旧端的等价解', 90, 65, 0, ctx)
+    check('万向锁取滚转角为零的等价解', 90, 65, 0, ctx)
     set_rot(ctx, 23, 41, -17)
     check('同钩子读取新姿态', 23, 41, -17, ctx)
 end

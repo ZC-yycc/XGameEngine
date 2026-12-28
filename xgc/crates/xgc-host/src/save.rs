@@ -1,7 +1,7 @@
 //! 存档的帧末执行器：捕获 / 套用世界状态并与脚本共享变量表对接。
 //!
-//! 顺序照旧端 `World::update` 的帧末：先 `save_game`，再 `load_game`（读档先切场景
-//! 再套状态），最后才是显式的场景切换请求（同帧显式请求覆盖读档切出的场景）。
+//! 帧末先保存，再读档并在目标场景套用状态。最后处理显式切场景请求，
+//! 这样同帧的显式请求仍能覆盖读档选择的场景。
 //! 槽名、文件布局与校验统一走 `xgc-store`，这里只负责把世界 / 脚本 / 物理状态接起来。
 
 use std::collections::{BTreeSet, HashMap};
@@ -118,8 +118,7 @@ impl ScriptedRunner {
 
     fn apply_save(&mut self, save: &SaveGame) -> SaveApplyReport {
         let world = self.simulation.world_mut();
-        // 与旧端 `find_entity` 一致：重复 ID 取第一个；XGC 世界本身不变量保证唯一，
-        // 但这里仍按首次出现建索引，保证读档按旧规则解析。
+        // 世界保证 ID 唯一。索引按首次出现建表，避免条目被重复覆盖。
         let mut first_seen: HashMap<EntityId, EntityKey> = HashMap::new();
         let mut live = BTreeSet::new();
         for (id, key) in world.entity_keys() {
@@ -176,7 +175,7 @@ impl ScriptedRunner {
     }
 }
 
-/// 把存档里的四元数归一化；校验已保证接近单位长度，这里按旧端 `glam` 口径归一。
+/// 校验只保证接近单位长度，恢复刚体前还要把四元数归一化。
 fn normalized_rotation(rotation: [f32; 4]) -> [f32; 4] {
     let len_sq = rotation.iter().map(|value| value * value).sum::<f32>();
     let len = len_sq.sqrt();

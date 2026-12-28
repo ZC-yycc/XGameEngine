@@ -1,9 +1,7 @@
-//! 旧端预制体生成脚本 API：`spawn_prefab` / `spawn_prefab_under`。
+//! 预制体生成脚本 API：`spawn_prefab` / `spawn_prefab_under`。
 //!
-//! 旧端由 `SceneLoader` 直接读预制体并同步追加场景实体；XGC 只能经帧末命令
-//! 落盘，所以这里先把整棵子树构造成 `Command::Spawn`，并同帧写入
-//! `ScriptView.pending_spawns`，让返回的根 ID 与所有子节点立刻可读。
-//! 失败时保持旧端契约：返回 nil、留日志、游标和待结算状态一个字节都不动。
+//! 预制体子树的 `Command::Spawn` 到帧末才结算。同步写入 `ScriptView.pending_spawns`，
+//! 让脚本立即读到返回的根 ID 和所有子节点。失败时记录日志并返回 nil，游标与待结算状态均不变。
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
@@ -296,10 +294,7 @@ fn spawn(
     let source = match view.borrow().prefab_source.clone() {
         Some(source) => source,
         None => {
-            return log_failure(
-                path,
-                "宿主没有接入资产装载器（World 需要 with_scene_loader）",
-            );
+            return log_failure(path, "宿主没有接入资产装载器");
         }
     };
     let mut parent_entity = None;

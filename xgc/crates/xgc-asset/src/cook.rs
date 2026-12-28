@@ -284,7 +284,7 @@ fn collect_sources(root: &Path, out: &Path) -> Result<BTreeMap<String, PathBuf>,
         .filter_map(|path| {
             let relative = path.strip_prefix(root).ok()?.to_str()?;
             let key = normalize_project_relative(relative).ok()?;
-            // 清单和旧版输出的顶层世界镜像不能被外链重新解释为源资产。
+            // 清单和顶层世界镜像属于构建保留文件名，禁止外链将其解释为源资产。
             if [MANIFEST, "world.json", "world.xgcb"]
                 .iter()
                 .any(|name| key.eq_ignore_ascii_case(name))

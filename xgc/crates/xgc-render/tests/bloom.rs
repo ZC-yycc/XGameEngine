@@ -1,7 +1,7 @@
 //! HDR 光晕链回归：关闭态逐位不变、阈值门限、亮度叠加、尺寸变化与确定性。
 //!
 //! 场景用"整屏清屏色"构造：光晕链把常量场模糊回常量，所以合成结果仍是常量，
-//! 期望值可以按旧端公式手算，不必依赖图像比对阈值。
+//! 期望值可以按合成公式手算，不必依赖图像比对阈值。
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -284,7 +284,7 @@ fn turning_bloom_off_restores_the_disabled_frame() {
     let on = renderer.render(&context, &texture, &world).unwrap();
     assert_eq!(on.passes, 11, "打开后多跑 9 个光晕阶段");
 
-    // 开过再关：链必须整份释放（旧端同合同），画面回到"从没开过"的逐字节状态。
+    // 开启再关闭后必须释放整条链，画面与从未开启时逐字节一致。
     renderer.set_bloom(BloomSettings {
         intensity: 0.0,
         ..BloomSettings::default()

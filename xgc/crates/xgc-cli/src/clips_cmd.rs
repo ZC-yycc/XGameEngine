@@ -1,7 +1,6 @@
 //! `xgc clips`：列 `.ron` 剪辑目录或 glTF 模型自带的动画剪辑。
 //!
-//! 模型分支是切片 192 加的：旧引擎把动画挂在模型节点层级上，XGC 迁移后的世界
-//! 只有 `animation.animator`，剪辑得从模型文件读。两条路都输出同样的
+//! 场景中的 `animation.animator` 只选择剪辑，实际关键帧从资产读取。两条路都输出同样的
 //! `clips: <名字> duration=…` 行，便于跨端对照。
 
 use std::path::Path;
@@ -17,7 +16,7 @@ pub(crate) fn clips(target: Option<&str>) -> ExitCode {
         return ExitCode::from(2);
     };
     let path = Path::new(target);
-    // 模型文件：打印 glTF 自带的动画剪辑（旧引擎动画挂在模型节点层级上）。
+    // 模型文件：打印 glTF 自带的动画剪辑。
     if path.is_file()
         && path
             .extension()

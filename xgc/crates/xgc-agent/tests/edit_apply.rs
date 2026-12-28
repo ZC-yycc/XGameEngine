@@ -241,10 +241,13 @@ fn empty_plans_keep_their_receipts_and_unkeyed_applies_are_single_use() {
         json!({"plan_id": empty["plan_id"], "idempotency_key": "empty", "base_revision": null});
     let receipt = result(&mut agent, "edit.apply", params.clone());
     assert_eq!(receipt, json!({"tx_id": 0, "revision": 0, "inverse": []}));
-    let legacy_plan = spawn_plan(&mut agent, 1);
-    let legacy = json!({"plan_id": format!("+{legacy_plan}")});
-    assert_eq!(result(&mut agent, "edit.apply", legacy.clone())["tx_id"], 1);
-    assert!(error(&mut agent, "edit.apply", legacy).contains("未知 plan_id"));
+    let without_key_plan = spawn_plan(&mut agent, 1);
+    let without_key = json!({"plan_id": format!("+{without_key_plan}")});
+    assert_eq!(
+        result(&mut agent, "edit.apply", without_key.clone())["tx_id"],
+        1
+    );
+    assert!(error(&mut agent, "edit.apply", without_key).contains("未知 plan_id"));
     assert_eq!(result(&mut agent, "edit.apply", params), receipt);
     assert_eq!(result(&mut agent, "engine.history", Json::Null)["count"], 2);
 }

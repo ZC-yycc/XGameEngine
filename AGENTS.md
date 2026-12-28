@@ -31,7 +31,7 @@
 
 ## 常用命令
 
-在仓库根目录执行。工具链与 CI 一致，使用 Rust 1.95.0，缓存完整时可加 `--offline`。迁移回归从冻结标签取样，浅克隆先按[产品切换](Docs/决策记录.md#产品切换)准备数据。
+在仓库根目录执行。工具链与 CI 一致，使用 Rust 1.95.0，缓存完整时可加 `--offline`。CI 和本地测试都只使用当前检出的原生数据。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -69,7 +69,7 @@ powershell -File tools/test-release.ps1
 
 - [xgc/crates](xgc/crates) 存放引擎与工具。模块边界和测试入口见 [xgc/AGENTS.md](xgc/AGENTS.md)。
 - [projects/XGame](projects/XGame) 是 XGC 原生项目。[行为插件](xgc/examples/behaviors-plugin) 使用独立锁文件。
-- [tools](tools) 存放一键构建、门禁和冻结输入提取工具。工作流见 [.github/workflows](.github/workflows)。
+- [tools](tools) 存放一键构建、发布验证和门禁工具。工作流见 [.github/workflows](.github/workflows)。
 - [xgc/acceptance](xgc/acceptance/README.md) 存放验收与复核入口。
 
 ### 文档分工（新增内容只写一遍）

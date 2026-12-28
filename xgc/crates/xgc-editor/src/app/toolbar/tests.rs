@@ -274,10 +274,10 @@ fn toolbar_prefab_placement_without_transform_is_rejected() {
 }
 
 #[test]
-#[ignore = "会通过工具栏保存场景，须用 XGC_PREFAB_EDIT_PROJECT 指向迁出项目副本"]
-fn toolbar_prefab_edit_migrated_project() {
+#[ignore = "会通过工具栏保存场景，须用 XGC_PREFAB_EDIT_PROJECT 指向 XGame 项目副本"]
+fn toolbar_prefab_edit_native_project() {
     let project =
-        PathBuf::from(std::env::var_os("XGC_PREFAB_EDIT_PROJECT").expect("须指定真实迁出项目副本"));
+        PathBuf::from(std::env::var_os("XGC_PREFAB_EDIT_PROJECT").expect("须指定 XGame 项目副本"));
     let asset_path = project.join(PILLAR_PREFAB);
     let asset_bytes = std::fs::read(&asset_path).unwrap();
     let mut app = prefab_app(
@@ -332,13 +332,13 @@ fn instance_root(world: &World, entity: EntityId) -> EntityId {
     }
 }
 
-/// 真实迁出物上的整树 Revert：工具栏按钮 → 保留实例 ID / 根摆放 / 外部父 → Save 落盘。
+/// XGame 项目副本上的整树 Revert：工具栏按钮 → 保留实例 ID / 根摆放 / 外部父 → Save 落盘。
 /// 与 MCP / JSON-RPC 三入口验收脚本共用同一份「资产已变更」的副本，保存结果逐字节对表。
 #[test]
-#[ignore = "会通过工具栏保存场景，须用 XGC_PREFAB_REVERT_PROJECT 指向迁出项目副本，XGC_PREFAB_REVERT_ENTITY 指定实例成员"]
-fn toolbar_prefab_revert_migrated_project() {
+#[ignore = "会通过工具栏保存场景，须用 XGC_PREFAB_REVERT_PROJECT 指向 XGame 项目副本，XGC_PREFAB_REVERT_ENTITY 指定实例成员"]
+fn toolbar_prefab_revert_native_project() {
     let project = PathBuf::from(
-        std::env::var_os("XGC_PREFAB_REVERT_PROJECT").expect("须指定真实迁出项目副本"),
+        std::env::var_os("XGC_PREFAB_REVERT_PROJECT").expect("须指定 XGame 项目副本"),
     );
     let entity = EntityId::from_raw(
         std::env::var("XGC_PREFAB_REVERT_ENTITY")

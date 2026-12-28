@@ -12,7 +12,7 @@ use xgc_world::{Command, Component, ComponentData, Morph, Value as FieldValue};
 
 use crate::engine_api::{push_set, Commands, View};
 
-/// 旧脚本层对目标下标的上限；超过一律拒绝，避免脚本把场景文件写成巨数组。
+/// 限制目标下标，避免稀疏写入把场景文件扩展成巨型数组。
 const MAX_MORPH_TARGETS: usize = 256;
 
 fn raw_id(id: i64) -> Option<u64> {

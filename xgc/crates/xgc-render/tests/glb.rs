@@ -16,7 +16,7 @@ fn loads_box_glb() {
     assert!(!mesh.indices.is_empty());
     assert_eq!(mesh.base_color_factor, [0.8, 0.0, 0.0, 1.0]);
     // 材质 JSON 只写了 metallicFactor（其余吃 glTF spec 缺省）：
-    // roughnessFactor 缺省 1.0、metallicFactor 显式 0.0 —— 与旧端 `read_material` 同口径。
+    // roughnessFactor 缺省 1.0，metallicFactor 显式为 0.0。
     assert_eq!(mesh.metallic, 0.0);
     assert_eq!(mesh.roughness, 1.0);
     let max_index = mesh.indices.iter().copied().max().unwrap_or(0) as usize;
@@ -181,7 +181,7 @@ fn write_triangle_glb(tag: &str, materials: Option<Value>, material: Option<usiz
     write_glb(tag, &json, bin)
 }
 
-/// Fox.gltf：TEXCOORD_0 与 baseColorTexture 都要真的解析出来（旧引擎 PBR 的 albedo 贴图）。
+/// Fox.gltf 的 TEXCOORD_0 与 baseColorTexture 都要解析出来，才能正确采样基色贴图。
 #[test]
 fn fox_gltf_carries_uv_and_base_color_texture() {
     let path = std::path::Path::new("../../../projects/XGame/Resources/Fox.gltf");
@@ -199,7 +199,7 @@ fn fox_gltf_carries_uv_and_base_color_texture() {
 }
 
 /// 真实 Fox.gltf 的模型材质：`metallicFactor: 0` / `roughnessFactor: 0.58`。
-/// 实体没有 `render.material` 时这两个值就是有效材质（旧端 `read_material` 同口径）。
+/// 实体没有 `render.material` 时这两个值就是有效材质。
 #[test]
 fn fox_gltf_carries_model_metallic_and_roughness() {
     let root = Path::new("../../../projects/XGame/Resources");

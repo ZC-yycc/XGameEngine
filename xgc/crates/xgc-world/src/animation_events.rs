@@ -10,8 +10,7 @@ use xgc_reflect::{FieldDescriptor, FieldType, Value};
 
 /// 作者写下的动画事件：从剪辑 0 起算的秒数 + 事件名。
 ///
-/// 越界、非有限、负时间、空名一律由运行时跳过（与旧端 `crossed_events`
-/// 同一口径）：宁可这条事件不触发，也不猜作者想要"下一圈的同一相位"。
+/// 运行时跳过越界、非有限、负时间和空名事件，避免误把无效时间折回下一圈的同一相位。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimEvent {
     /// 触发时刻（秒）。

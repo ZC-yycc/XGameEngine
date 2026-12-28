@@ -43,7 +43,7 @@ impl TextureBinding {
                     },
                 ],
             });
-        // 与旧引擎一致：线性过滤 + 各向异性交给 mip（这里只做 2D 基础路径）。
+        // 二维纹理放大和缩小时均使用线性过滤。
         let sampler = context.device().create_sampler(&wgpu::SamplerDescriptor {
             label: Some("xgc-texture-sampler"),
             address_mode_u: wgpu::AddressMode::Repeat,

@@ -1,23 +1,15 @@
-//! 旧端 `ui_spawn_*`：运行时创建 UI 实体。
+//! `ui_spawn_*` 在运行时创建 UI 实体。
 //!
-//! 旧端 `ui_ctx::ui_spawn` 直接往场景里塞实体、再发一条 `EntitySpawned` 命令；
-//! XGC 没有"直接塞场景"的入口，走 `Command::Spawn`（帧末统一结算，与其它脚本
-//! 写操作同一事务）。代价是"同帧看得见"要自己补：实体先记进
-//! `ScriptView::pending_spawns`，于是同一帧接着调 `ui_has` / setter / `ui_set_focus`
-//! 都能按 id 找到它；命令结算后下一帧从世界重建快照，pending 清空。
+//! `Command::Spawn` 与其他脚本写入在帧末统一结算。为让 `ui_has`、样式设置和
+//! 焦点请求立即找到新实体，先把它记入 `ScriptView::pending_spawns`。
+//! 下一帧从世界重建快照后即可清空待生成记录。
 //!
-//! ID 用 `WorldData::next_id` 派生的游标分配（旧端 `EntityId::new()` 同语义：
-//! 单调递增、不复用）。四个函数返回 `id as i64`，失败返回 0（旧端 Lua 绑定同
-//! 约定）。
+//! 源自 `WorldData::next_id` 的游标单调分配 ID，使用过的值不复用。
+//! 四个创建函数成功时返回 `id as i64`，失败时返回 0。
 //!
-//! 组件集合固定六件、无父节点（旧端四函数传 `parent = None`）：
-//! `core.transform` / `core.name` / `core.global_transform` / `ui.element` /
-//! `ui.layout` / `ui.interaction`。默认值照旧端四个构造器逐字段抄：
-//! `UiElement::text` 透明底 + 白字；`panel` 深灰底 `rgba8(28,30,36,216)` + 内边距 6；
-//! `button` 蓝底 `rgba8(38,92,168,255)` + 1px 亮边 + 圆角 6 + 内边距 6；
-//! `image` 透明底、`keep_aspect = false`（=`image_mode = "stretch"`）。
-//! 注意 XGC 的 `ui.element.interactable` schema 缺省是 true，而旧端 panel / text /
-//! image 构造器都是 false，所以这里必须显式写回。
+//! 每个 UI 实体无父节点，并带有 `core.transform`、`core.name`、`core.global_transform`、
+//! `ui.element`、`ui.layout` 和 `ui.interaction`。`ui.element.interactable` 默认是 true，
+//! 因此文本、面板和图片必须显式关闭交互。
 
 use std::rc::Rc;
 
@@ -28,7 +20,7 @@ use xgc_world::{Command, ComponentData, EntityData, Value as FieldValue};
 use crate::engine_api::{srgb_to_linear, Commands, View};
 use crate::view::{EntityView, UiElementView};
 
-/// 旧端 `ui_ctx.rs` 里交给 `ui_spawn` 的实体名（不是显示文本，是 `core.name`）。
+/// 写入 `core.name` 的实体名，与界面上显示的文字相互独立。
 const LABEL_NAME: &str = "Label";
 const BUTTON_NAME: &str = "Button";
 const PANEL_NAME: &str = "Panel";
@@ -38,7 +30,7 @@ fn linear(channel: f32) -> f64 {
     f64::from(srgb_to_linear(channel))
 }
 
-/// 旧端 `Color::from_rgba8`：rgb 先归一化再 sRGB→线性，alpha 直接除 255。
+/// RGB 先归一化再从 sRGB 转成线性，alpha 只需除以 255。
 fn color8(rgb: [f32; 3], alpha: f32) -> FieldValue {
     FieldValue::Vec4([
         linear(rgb[0] / 255.0),
@@ -65,7 +57,7 @@ fn set_field(data: &mut ComponentData, field: &str, value: FieldValue) {
     data.fields.push((field.to_string(), value));
 }
 
-/// 旧端 `UiElement::at([0,0], x, y, w, h)`：anchor 固定左上，offset 存左上 / 右下。
+/// 锚点固定在左上角，两个偏移量分别存左上角和右下角的位置。
 fn base_element(kind: &str, rect: [f32; 4]) -> ComponentData {
     let mut data = component("ui.element");
     set_field(&mut data, "kind", FieldValue::String(kind.to_string()));
@@ -77,7 +69,7 @@ fn base_element(kind: &str, rect: [f32; 4]) -> ComponentData {
         "offset_max",
         vec2([rect[0] + rect[2], rect[1] + rect[3]]),
     );
-    // 旧端 text / panel / image 的 interactable 都从 panel 构造器继承 false。
+    // 文本、面板和图片默认不响应交互，只有按钮会重新开启。
     set_field(&mut data, "interactable", FieldValue::Bool(false));
     data
 }
@@ -95,9 +87,8 @@ fn element_view(kind: &str, rect: [f32; 4], text: &str, interactable: bool) -> U
     }
 }
 
-/// 旧端 `UiElement::text` + `ui_spawn_label`：宽度按"一个字符一个字号宽"估，
-/// 字高取 `size * 1.4`。`size` 只有写进 `text_size` 时钳到 1..=512，估算宽度 /
-/// 高度用的是原始入参（与旧端一致）。
+/// 用原始字号估算矩形，每个字符宽一个字号，高度为字号的 1.4 倍。
+/// 仅在写入 `text_size` 时才钳制到 1..=512。
 fn label(text: &str, x: f32, y: f32, size: f32) -> (ComponentData, UiElementView) {
     let width = (text.chars().count() as f32 * size).max(size);
     let rect = [x, y, width, size * 1.4];
@@ -111,7 +102,7 @@ fn label(text: &str, x: f32, y: f32, size: f32) -> (ComponentData, UiElementView
     (data, element_view("text", rect, text, false))
 }
 
-/// 旧端 `UiElement::button`：蓝底 + 1px 亮边 + 圆角 6 + 内边距 6，文字居中。
+/// 按钮使用蓝底、1px 亮边、圆角 6、内边距 6，文字居中。
 fn button(text: &str, x: f32, y: f32, width: f32, height: f32) -> (ComponentData, UiElementView) {
     let rect = [x, y, width, height];
     let mut data = base_element("button", rect);
@@ -139,7 +130,7 @@ fn button(text: &str, x: f32, y: f32, width: f32, height: f32) -> (ComponentData
     (data, element_view("button", rect, text, true))
 }
 
-/// 旧端 `UiElement::panel`：深灰底 + 内边距 6。
+/// 面板使用深灰底，内边距为 6。
 fn panel(x: f32, y: f32, width: f32, height: f32) -> (ComponentData, UiElementView) {
     let rect = [x, y, width, height];
     let mut data = base_element("panel", rect);
@@ -148,7 +139,7 @@ fn panel(x: f32, y: f32, width: f32, height: f32) -> (ComponentData, UiElementVi
     (data, element_view("panel", rect, "", false))
 }
 
-/// 旧端 `UiElement::image`：透明底、`keep_aspect = false`（XGC 的 `"stretch"`）。
+/// 图片使用透明底，按矩形拉伸。
 fn image(path: &str, x: f32, y: f32, width: f32, height: f32) -> (ComponentData, UiElementView) {
     let rect = [x, y, width, height];
     let mut data = base_element("image", rect);

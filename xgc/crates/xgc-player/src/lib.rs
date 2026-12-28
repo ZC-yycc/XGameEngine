@@ -14,6 +14,27 @@ use xgc_world::{World, WorldData};
 mod crowd_load;
 #[cfg(all(test, windows))]
 mod native_evidence;
+
+#[cfg(test)]
+struct TestPluginGrant(xgc_store::NativePluginGrant);
+
+#[cfg(test)]
+impl TestPluginGrant {
+    fn from_env() -> Self {
+        Self(
+            std::env::var("XGC_PLAYER_PLUGIN_TRUST")
+                .expect("需要从可信构建单独提供行为插件授权")
+                .parse()
+                .expect("可信 DLL 和原始描述摘要对"),
+        )
+    }
+
+    fn trust(&self) -> NativePluginTrust<'_> {
+        // SAFETY: 仅限验收人显式启动的测试。授权从环境取得，不从被测项目或包读取。
+        unsafe { NativePluginTrust::from_explicit_grants(std::slice::from_ref(&self.0)) }
+    }
+}
+
 #[cfg(test)]
 mod project_load;
 pub mod replay;

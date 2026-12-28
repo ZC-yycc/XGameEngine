@@ -42,7 +42,7 @@ impl System for CharacterJumpSystem {
 ///
 /// 时钟推进后立刻做一次事件穿越判定（`from → to` 用**钳制前**的原始时间），
 /// 命中写进 `World` 的瞬态动画事件队列。宿主阶段在动画系统之前，所以这批
-/// 事件由**下一个固定步**的宿主消费——与旧端"动画 tick 后当帧派发"差一帧。
+/// 事件由**下一个固定步**的宿主消费。
 /// 调度里没有第二个宿主阶段；把动画系统挪到宿主前会反过来打乱脚本驱动的
 /// 状态机时序，代价更大，因此接受这一帧延迟并写进不变量。
 #[derive(Clone, Debug, Default)]
@@ -82,15 +82,13 @@ impl System for AnimatorSystem {
             }
             let from = animator.time;
             let to = from + animator.speed * dt;
-            // 叠加层有自己的时钟：基础层速度被冻住时呼吸 / 弹跳仍按自己的速度走，
-            // 与旧端 `AnimatorSystem` 的 additive 通道一致。
+            // 叠加层有独立时钟，即使基础层速度为零，呼吸和弹跳仍按自己的速度播放。
             if !animator.additive_clip.is_empty() && animator.additive_speed > 0.0 {
                 animator.additive_time += animator.additive_speed * dt;
             }
             if animator.blend_duration > 0.0 {
                 animator.blend_elapsed += dt;
-                // 淡出的那半边也继续走自己的时钟（旧端 `prev.t += dt * prev.speed`）：
-                // 定格会让混合姿势在过渡中「粘住」一下。
+                // 淡出剪辑继续按自己的时钟播放，避免混合姿势在过渡期间停顿。
                 animator.blend_from_time += dt * animator.blend_from_speed;
                 if animator.blend_elapsed >= animator.blend_duration {
                     animator.blend_duration = 0.0;

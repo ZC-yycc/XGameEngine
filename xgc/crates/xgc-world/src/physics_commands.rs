@@ -49,7 +49,7 @@ impl World {
 
     /// 脚本登记的一次性角色位移；下一物理固定步由 KCC 消费，不经过速度积分。
     ///
-    /// 旧脚本 `character_move` 语义是「按米位移、不加重力」，若改写成速度会在
+    /// `character_move` 按米位移且不加重力。若改写成速度，会在
     /// 腾空时多出重力加速度、向下位移被着地清掉。这里保存与速度/力同级的瞬态
     /// 输入，同样带实体句柄代际，换代后的实体不接收旧位移。
     pub fn queue_character_move(&mut self, entity: EntityId, displacement: [f32; 3]) {

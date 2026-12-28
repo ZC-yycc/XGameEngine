@@ -1,11 +1,11 @@
 //! 时间抗锯齿（TAA）：8 相 Halton 抖动 + 深度反投影 + 邻域钳制的历史混合。
 //!
-//! 口径与旧端 `xgame-render/src/taa.rs` 逐行对齐：
+//! 历史输入的有效性取决于以下不变量。
 //!
 //! - 抖动是**纯函数**（Halton(2,3) 前 8 项的固定循环，无随机数），所以同一帧号永远
 //!   得到同一偏移 —— 截图与回归才能逐字节比对。
 //! - 抖动**只**叠在相机投影上：阴影拟合、剔除、自动取景全部用未抖动矩阵，否则阴影
-//!   会随帧抖动（旧端同一纪律）。
+//!   会随帧抖动。
 //! - 历史先被当前帧 3×3 邻域钳制再按 `history_weight` 混合，抑制拖影；首帧 / 重建后
 //!   第一帧 / 重投影越界 / 相机背后一律直通当前帧（`blend = 0`）。
 //! - **默认关闭**：关着时不建历史纹理、不跑 pass、投影不抖动，帧输出与引入本切片前
@@ -25,7 +25,7 @@ use super::gpu::GpuContext;
 const TAA_WGSL: &str = include_str!("taa.wgsl");
 const HISTORY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// 抖动相位个数：旧端同为 8（Halton(2,3) 的前 8 项）。
+/// 抖动周期取 Halton(2,3) 的前 8 项。
 pub const JITTER_SAMPLES: u32 = 8;
 /// 邻域钳制的放大量：1.0 = 恰好用当前帧 3×3 的最小 / 最大通道包住历史。
 const NEIGHBORHOOD_SCALE: f32 = 1.0;
@@ -75,8 +75,7 @@ pub(crate) fn jitter_to_uv(jitter: [f32; 2], size: (u32, u32)) -> [f32; 2] {
 /// `col.y += ndc.y * col.w`（等价于透视矩阵只动 `[2][0]` / `[2][1]`，
 /// 但写成一般形式对任何投影都成立）。`Mat4` 是列主序 `[f32; 16]`。
 pub fn jitter_projection(projection: Mat4, ndc: [f32; 2]) -> Mat4 {
-    // 零抖动直接原样返回：`+= 0.0 * w` 会把 `-0.0` 规整成 `+0.0`，破坏
-    // "零抖动逐位不变"（旧端同样有这条早退）。
+    // 零抖动直接返回，确保矩阵逐位不变。否则 `+= 0.0 * w` 会把 `-0.0` 规整成 `+0.0`。
     if ndc == [0.0, 0.0] {
         return projection;
     }
@@ -108,7 +107,7 @@ fn params_bytes(
     for value in prev_view_proj {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
-    // w = 1：旧端写 1.0，着色器只读 `.xyz`，但口径保持一致。
+    // 相机位置的齐次分量为 1，着色器只读 `.xyz`。
     for value in [camera_pos[0], camera_pos[1], camera_pos[2], 1.0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
@@ -251,7 +250,7 @@ impl TaaStage {
     /// 解析：读当前帧颜色与深度，反投影上一帧，混合历史后写进乒乓的另一张。
     ///
     /// `view_proj` 必须是**未抖动**的相机矩阵：反投影要把它还原成"上一帧真实相机"，
-    /// 抖动偏移单独以 `prev_jitter_uv` 补进纹理坐标（旧端同式）。
+    /// 抖动偏移单独以 `prev_jitter_uv` 补进纹理坐标。
     /// 返回本帧写好的 HDR 纹理与逻辑 pass 数（1）。
     pub(crate) fn resolve(
         &mut self,

@@ -1,6 +1,6 @@
 name: XGC
 
-# 主线只构建 XGC。M6 的旧端回滚对照来自割接前的冻结提交，始终独立检出。
+# 只构建当前 XGC。两个构建任务独立签发内容不同的包，接收端不检出代码。
 on:
   push:
     branches: [master]
@@ -8,15 +8,15 @@ on:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
       - "tools/test-ci.ps1"
-      - "tools/restore-migration-inputs.ps1"
       - "projects/XGame/**"
+      - "Docs/脚本API.md"
   pull_request:
     paths:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
       - "tools/test-ci.ps1"
-      - "tools/restore-migration-inputs.ps1"
       - "projects/XGame/**"
+      - "Docs/脚本API.md"
   workflow_dispatch:
 
 permissions:
@@ -93,50 +93,14 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      - name: Migrate, check and sign the XGC delivery
+      - name: Check and sign the XGC candidate
         id: delivery
         run: >-
-          python -B -X utf8 acceptance/m6-real/delivery.py xgc
-          --work "$env:RUNNER_TEMP/migrate" --dest "$env:RUNNER_TEMP/ship"
+          python -B -X utf8 acceptance/m6-real/delivery.py current
+          --work "$env:RUNNER_TEMP/candidate" --dest "$env:RUNNER_TEMP/ship"
       - uses: actions/upload-artifact@v4
         with:
           name: xgc-m6-current-${{ github.run_id }}
-          path: ${{ runner.temp }}/ship
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  # 只把验收脚本和场景取自本次提交，旧版编辑器和播放器来自固定提交。
-  frozen:
-    name: Windows / frozen delivery
-    runs-on: windows-latest
-    timeout-minutes: 60
-    outputs:
-      delivery: ${{ steps.delivery.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            xgc/acceptance/m6-real
-            xgc/acceptance/real-project
-      - uses: actions/checkout@v4
-        with:
-          ref: 1734c51274954fe6c8e78453755a16d57de23fb8
-          path: frozen-engine
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: frozen-engine -> target
-          key: m6-frozen
-      - name: Build and package frozen game
-        id: delivery
-        run: >-
-          python -B -X utf8 xgc/acceptance/m6-real/delivery.py frozen
-          --frozen-root frozen-engine --work "$env:RUNNER_TEMP/freeze" --dest "$env:RUNNER_TEMP/ship"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xgc-m6-frozen-${{ github.run_id }}
           path: ${{ runner.temp }}/ship
           if-no-files-found: error
           retention-days: 7
@@ -145,34 +109,34 @@ jobs:
   # 不检出仓库，不安装 Rust。独立传递清单摘要，在加载随包脚本前先核对入口。
   rollback:
     name: Windows / isolated rollback
-    needs: [check, frozen]
+    needs: [check, delta]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: xgc-m6-frozen-${{ github.run_id }}
-          path: ${{ runner.temp }}/kit/frozen
+          name: xgc-m6-base-${{ github.run_id }}
+          path: ${{ runner.temp }}/kit/base
       - uses: actions/download-artifact@v4
         with:
           name: xgc-m6-current-${{ github.run_id }}
-          path: ${{ runner.temp }}/kit/xgc
-      - name: Replay frozen, publish XGC and restore frozen
+          path: ${{ runner.temp }}/kit/current
+      - name: Switch signed XGC packages and restore the base
         env:
-          OLD_SHA: ${{ needs.frozen.outputs.delivery }}
-          XGC_SHA: ${{ needs.check.outputs.delivery }}
+          BASE_SHA: ${{ needs.delta.outputs.delivery }}
+          CURRENT_SHA: ${{ needs.check.outputs.delivery }}
         run: |
           $kit = Join-Path $env:RUNNER_TEMP 'kit'
-          $manifest = Join-Path $kit 'xgc/delivery.json'
-          if ((Get-FileHash -LiteralPath $manifest).Hash -ne $env:XGC_SHA) { throw 'XGC delivery mismatch' }
-          $script = Join-Path $kit 'xgc/isolation.py'
+          $manifest = Join-Path $kit 'current/delivery.json'
+          if ((Get-FileHash -LiteralPath $manifest).Hash -ne $env:CURRENT_SHA) { throw 'XGC delivery mismatch' }
+          $script = Join-Path $kit 'current/isolation.py'
           $files = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).files
           if ((Get-FileHash -LiteralPath $script).Hash -ne $files.'isolation.py') { throw 'Entry mismatch' }
-          python -I -B -X utf8 $script --kit $kit --out "$env:RUNNER_TEMP/trial" --frozen-sha256 $env:OLD_SHA --xgc-sha256 $env:XGC_SHA
+          python -I -B -X utf8 $script --kit $kit --out "$env:RUNNER_TEMP/trial" --base-sha256 $env:BASE_SHA --current-sha256 $env:CURRENT_SHA
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $drill = Join-Path $kit 'xgc/switch_drill.py'
+          $drill = Join-Path $kit 'current/switch_drill.py'
           if ((Get-FileHash -LiteralPath $drill).Hash -ne $files.'switch_drill.py') { throw 'Drill mismatch' }
-          python -I -B -X utf8 $drill --kit $kit --out "$env:RUNNER_TEMP/trial/cuts" --frozen-sha256 $env:OLD_SHA --xgc-sha256 $env:XGC_SHA
+          python -I -B -X utf8 $drill --kit $kit --out "$env:RUNNER_TEMP/trial/cuts" --base-sha256 $env:BASE_SHA --current-sha256 $env:CURRENT_SHA
       - name: Preserve isolated replay evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -195,6 +159,8 @@ jobs:
     needs: check
     runs-on: windows-latest
     timeout-minutes: 45
+    outputs:
+      delivery: ${{ steps.delivery.outputs.sha256 }}
     defaults:
       run:
         working-directory: xgc
@@ -223,6 +189,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Independently build and sign the XGC base
+        id: delivery
+        run: >-
+          python -B -X utf8 acceptance/m6-real/delivery.py base
+          --work "$env:RUNNER_TEMP/base" --dest "$env:RUNNER_TEMP/ship"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m6-base-${{ github.run_id }}
+          path: ${{ runner.temp }}/ship
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   test:
     name: Windows / cpu tests
     runs-on: windows-latest
@@ -234,12 +213,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Restore only the frozen migration test inputs
-        run: |
-          git fetch --depth=1 origin tag xgame-freeze-2026-12-28
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ../tools/restore-migration-inputs.ps1
 
       - name: Install Rust 1.95.0
         # CI 固定 1.95.0；本机 2026-12-25 实测为 1.98.1，存在版本漂移。stable 漂移会让新 lint 把无关改动变红，升级 pin 前后先本地用目标版本复跑。
@@ -260,7 +233,7 @@ jobs:
         run: >-
           ../tools/test-ci.ps1
           -p xgc-base -p xgc-reflect -p xgc-world -p xgc-store
-          -p xgc-sim -p xgc-agent -p xgc-asset -p xgc-migrate
+          -p xgc-sim -p xgc-agent -p xgc-asset
           -p xgc-script -p xgc-host -p xgc-cli -p xgc-editor -p xgc-player
 
       - name: PCM buffer tests
@@ -368,8 +341,6 @@ jobs:
           python -B -X utf8 acceptance/test_portable.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/m6-real/test_portable_relocation.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B -X utf8 acceptance/m6-real/test_frozen_player.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/m6-real/test_isolation.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -76,7 +76,7 @@ fn character_stops_at_a_wall_instead_of_passing_through() {
         "角色根本没走到墙边：x={}",
         transform.position[0]
     );
-    // 撞墙后水平速度回写成"实际位移 / dt"，与旧端口径一致。KCC 的
+    // 撞墙后水平速度按实际位移除以 dt 回写。KCC 的
     // `normal_nudge_factor` 每帧把角色沿墙法线推离一点点，反向分量在
     // "实际位移 / dt" 里会留成极小的负值（缺省 skin 0.02 时约 -0.002），
     // 所以这里钉"不再前进"而不是"精确等于 0"。
@@ -91,10 +91,8 @@ fn character_stops_at_a_wall_instead_of_passing_through() {
     assert!(vx <= 1e-3, "撞墙后不许再保留朝墙的推进分量：vx={vx}");
 }
 
-/// 斜放（20°）的墙必须让角色**沿墙面滑开**，不能像旧 AABB 推出那样顶死在最近轴上。
-///
-/// 旧实现（`CharacterBlockSystem`）只看 `PhysicsBody.half_extents` 的轴对齐盒，斜墙的
-/// AABB 面比真实表面更靠外，角色一碰就被按最近轴推回并清掉该轴速度，z 永远不会变。
+/// 斜放 20° 的墙必须让角色沿墙面滑开。若只按最近的 AABB 轴推出，
+/// 倾斜墙面的切向位移就会丢失，z 坐标不再变化。
 #[test]
 fn character_slides_along_a_rotated_wall() {
     let mut world = World::new();
@@ -118,9 +116,8 @@ fn character_slides_along_a_rotated_wall() {
 
 /// `VelocitySystem` 必须**整份跳过**角色：角色的三轴位移全归 KCC 的角色阶段。
 ///
-/// 以前它给角色积分竖直（水平已交给 KCC），竖直搬进 KCC 之后同一帧会算两遍
-/// （落下 2× `vy·dt`、跳起高度翻倍）。这里用一个非角色实体当对照，确保它仍然
-/// 正常三轴积分 —— 判据是"挂了 `physics.character`"，不是"有 `Velocity`"。
+/// 若重复积分竖直速度，每帧位移就会累计两次 `vy·dt`。
+/// 用非角色实体作对照，确保只有挂载 `physics.character` 的实体跳过三轴积分。
 #[test]
 fn velocity_system_leaves_characters_alone() {
     let mut world = World::new();
@@ -182,12 +179,11 @@ fn a_character_with_a_rigid_body_is_owned_by_the_body() {
 /// 同时挂 `physics.body` 与 `physics.character` 的实体由刚体表全权托管：
 /// KCC 不给它建胶囊，`VelocitySystem` 也不碰它，位置只能由刚体表 / 脚本写。
 ///
-/// 以前角色 ECS 系统（已删除的 `CharacterSystem` / `CharacterStepSystem`）会写这种组合的
-/// `Transform`，新调度里 rapier 先跑，写落在刚体回写之后、下一帧又被覆盖 —— 脚下每帧抖一次。
+/// 若角色阶段在刚体回写后又修改 `Transform`，下一帧刚体会再次覆盖位置，导致角色抖动。
 #[test]
 fn a_character_with_a_rigid_body_is_left_alone_by_the_character_systems() {
     let mut world = World::new();
-    // ① 站在 0.2 m 低箱上的"刚体 + 角色"实体：台阶系统会把它抬到箱顶。
+    // ① 带刚体的角色不能被低箱的台阶判定抬高。
     world.spawn(static_box([0.0, -0.3, 0.0], [0.5, 0.5, 0.5], yaw(0.0)));
     let stepped = world.spawn((
         Transform::default(),
@@ -195,7 +191,7 @@ fn a_character_with_a_rigid_body_is_left_alone_by_the_character_systems() {
         CharacterController::default(),
         static_body([0.5, 0.5, 0.5]),
     ));
-    // ② 陷在 60° 陡坡里的"刚体 + 角色"实体：坡面系统会把它推到坡外。
+    // ② 带刚体的角色不能被 60° 陡坡的角色阻挡判定推出。
     world.spawn((Slope {
         origin: [10.0, 0.0, 0.0],
         size: [10.0, 10.0],
@@ -275,8 +271,7 @@ fn character_motion_is_deterministic() {
     assert_eq!(run(), run());
 }
 
-/// 球体静态碰撞体也是 KCC 的阻挡面（旧 `CharacterBlockSystem` 有自己的球体分支；
-/// 本用例钉的是删掉那套实现之后，球面仍然挡人）。
+/// 球形静态碰撞体同样需要阻挡角色移动。
 #[test]
 fn character_is_blocked_by_a_ball_collider() {
     let mut world = World::new();
@@ -340,7 +335,7 @@ fn a_character_does_not_creep_into_a_steep_slope_under_the_default_schedule() {
     },));
     let mut schedule = Schedule::default_schedule(1);
     for frame in 0..60 {
-        // 模拟脚本每帧写一次速度（`legacy::set_velocity` 的行为）。
+        // 模拟脚本每帧写一次速度（`set_velocity` 的行为）。
         if let Some(velocity) = world.get_mut::<Velocity>(character) {
             velocity.linear[0] = 3.0;
         }
@@ -361,9 +356,6 @@ fn a_character_does_not_creep_into_a_steep_slope_under_the_default_schedule() {
 }
 
 /// 实体键换代（`Replace` / 组件增删 / 快照恢复）后角色必须继续被 KCC 驱动。
-///
-/// 注意：这条在切片**之前**的旧实现下也是绿的（那时角色根本没有胶囊，也就没有签名问题）；
-/// 它的红灯来自把签名改回"只看实体 ID"这一种变异，钉的是本切片第一版的 bug，不是旧行为回归。
 ///
 /// `xgc-world` 的 `replace_entity_raw` 会 `despawn + restore`，**实体 ID 不变、`EntityKey`
 /// 换代**。角色托管表若只按 ID 做签名就会提前返回，`CharacterLink.key` 停在旧代际：
@@ -409,16 +401,9 @@ fn a_character_keeps_moving_after_its_entity_key_changes() {
 
 /// 默认调度下角色必须能踏上 `0 < 台阶 <= snap_to_ground` 的低台阶。
 ///
-/// `CharacterSystem` 的贴地吸附会把 `y - ground <= snap_to_ground` 的离地高度吸回地面
-/// （它的 `ground` 只含坡面与 y=0，不含箱子顶面），而 0.05~0.2 m 的台阶恰好落在吸附
-/// 窗口里：`CharacterStepSystem` 排在吸附**之前**的话每帧抬起又被吸回 0，默认调度下
-/// 角色再也上不去（旧顺序是"吸附 → 抬台阶"，抬起的 y 留到帧末）。
-/// 速度每帧重写，模拟旧脚本 `character_simple_move` 每帧写一次速度：KCC 撞到箱侧时会把
-/// 水平速度回写成实际位移 / dt（撞住即 0），只写一次速度的话台阶系统的预测位移也会归零。
-///
-/// 注意：旧实现（切片前）下这条也是绿的 —— 旧 `CharacterBlockSystem` 对 `rise <= step` 的
-/// 低矮实体直接放行，角色穿过箱子后照样被台阶系统抬到 0.2。红灯来自把两个系统的顺序
-/// 换回去，钉的是本切片第一版的调序 bug。
+/// 低台阶在贴地吸附范围内，若把刚抬起的角色又吸回地面，就永远爬不上台面。
+/// 这里模拟 `character_simple_move` 每帧写入水平速度。KCC 撞到箱侧时会把水平速度
+/// 回写为实际位移除以 dt，仅提交一次移动可能在撞墙后归零，无法覆盖连续上台阶的情形。
 #[test]
 fn character_steps_onto_a_low_box_under_the_default_schedule() {
     let mut world = World::new();
@@ -432,7 +417,7 @@ fn character_steps_onto_a_low_box_under_the_default_schedule() {
         },
         CharacterController::default(),
     ));
-    // 顶面 0.2 = 默认 `snap_to_ground`，正是会被吸附吃掉的那一档。
+    // 顶面 0.2 m 位于默认 `snap_to_ground` 范围内。
     let (box_transform, box_body) = static_box([0.0, 0.1, 0.0], [1.0, 0.1, 1.0], yaw(0.0));
     world.spawn((box_transform, box_body));
     let mut schedule = Schedule::default_schedule(1);

@@ -95,7 +95,7 @@ fn fixture_with_chain() -> Project {
 }
 
 fn editor_intent() -> Json {
-    // 与编辑器视口 / `verify_m3_transform.py` 的编辑器入口同一组变换意图。
+    // 与编辑器视口 / `transform_parity_native_project` 的编辑器入口同一组变换意图。
     json!({
         "entity": "1",
         "position": [2.5, 1.5, -4.0],

@@ -1,9 +1,7 @@
 //! 动画混合层：推进每层自己的状态机 / 时钟 / 淡入，把结果写回组件。
 //!
-//! 旧端层栈在 `Animator.layers` 里由 `AnimationDriver` 逐层 tick：独立状态机、
-//! 独立时钟、转移淡入按本层 `fade_time` 兜底；脚本按层名写权重与参数。XGC 的
-//! 组件同时存配置与运行时状态。这里原地推进层栈，姿势合成在渲染侧按模型
-//! 关节遮罩完成，实体 `Transform` 不受混合层影响。
+//! 组件同时保存配置与运行状态。每层有独立状态机和时钟，脚本按层名修改权重与参数。
+//! 这里原地推进层栈，渲染侧按关节遮罩合成姿势，实体 `Transform` 不受混合层影响。
 
 use xgc_world::{AnimLayer, AnimationLayers, Animator, Component, World, WriteSet};
 
@@ -57,10 +55,8 @@ fn advance_layers(layers: &mut AnimationLayers, autoplay: bool, dt: f32) {
     }
 }
 
-/// 推进一层：状态转移（旧端命中即切、当帧就开始走新状态时钟）→ 时钟 → 淡入。
-///
-/// 顺序与旧端 `AnimationDriver::tick` 一致：先 sync 状态机 / 建 `Prev`，再推进
-/// 时钟与淡入；转移当帧 `alpha = dt/duration`（旧端同款，切换帧已淡出一小步）。
+/// 先切换状态并记录淡出来源，再推进时钟和混合。切换当帧就开始推进新状态，
+/// 淡入权重为 `dt/duration`，否则过渡会延迟一帧。
 fn advance_layer(layer: &mut AnimLayer, autoplay: bool, dt: f32) {
     if layer.name.is_empty() && layer.clip.is_empty() && layer.machine.is_none() {
         return;
@@ -79,8 +75,7 @@ fn advance_layer(layer: &mut AnimLayer, autoplay: bool, dt: f32) {
     }
     if let Some(transition) = machine.transition_for(&layer.state, &layer.parameters) {
         if transition.to != layer.state {
-            // 旧端：转移没写 duration 时用本层 `fade_time` 兜底；旧侧时钟 / 速度 /
-            // 循环方式在切换那一刻定格（淡出的那半边按旧状态节奏走）。
+            // 转移未指定时长时用本层 `fade_time`。淡出部分继续使用切换时的时钟、速度和循环方式。
             let duration = if transition.duration > 0.0 {
                 transition.duration
             } else {

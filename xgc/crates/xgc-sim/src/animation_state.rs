@@ -35,15 +35,13 @@ impl System for AnimationStateSystem {
             let current = state.state.as_str();
             if let Some(transition) = machine.transition_for(current, &state.parameters) {
                 if transition.to != current {
-                    // 旧端：转移没写 duration 时用 Animator.fade_time 兜底——两者都是
-                    // "这一刀换剪辑的淡入时长"，只是作用域不同。
+                    // 转移可以单独指定时长，未指定时使用 Animator.fade_time。
                     let duration = if transition.duration > 0.0 {
                         transition.duration
                     } else {
                         animator.fade_time
                     };
-                    // 旧端 `Prev` 把旧剪辑的时钟 / 速度 / 循环方式一起定格：淡出的
-                    // 那半边按旧状态自己的节奏走，不跟新状态事后调速。
+                    // 淡出部分继续使用切换时的时钟、速度和循环方式，避免受新状态调速影响。
                     let from = machine
                         .state_def(current)
                         .map(|definition| definition.clip.clone())
@@ -66,8 +64,7 @@ impl System for AnimationStateSystem {
                     }
                     state.state.clone_from(&transition.to);
                     state.time = 0.0;
-                    // 新剪辑从第 0 帧起播：旧端换状态后播放相位重置，否则同一个
-                    // Walk 循环会从旧剪辑的相位中途接上。
+                    // 切换后将新剪辑相位归零，避免从前一剪辑的相位中途接入。
                     animator.time = 0.0;
                 }
             }

@@ -1,4 +1,4 @@
-//! 用真实 XGame 角色迁出产物对表。窗口侧通过 egui 事件驱动实际固定步。
+//! 用真实 XGame 角色场景对表。窗口侧通过 egui 事件驱动实际固定步。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,7 +10,7 @@ use xgc_sim::{InputState, KeyCode};
 use xgc_world::{CharacterController, Name, Transform, Velocity};
 
 use super::PlayerApp;
-use crate::{NativePluginTrust, PlayerStats, PlayingScene};
+use crate::{PlayerStats, PlayingScene, TestPluginGrant};
 
 const FRAMES: usize = 264;
 const HOLD_JUMP: usize = 84;
@@ -162,10 +162,9 @@ fn run_window(
     steps: &[Vec<InputState>],
     catch_up: bool,
 ) -> Run {
-    let mut app = PlayerApp::new(
-        crate::Launch::new(path, scene, None).unwrap(),
-        NativePluginTrust::default(),
-    );
+    let grant = TestPluginGrant::from_env();
+    let trust = grant.trust();
+    let mut app = PlayerApp::new(crate::Launch::new(path, scene, None).unwrap(), trust);
     assert!(app.error.is_none(), "[BOOT] {label} {:?}", app.error);
     assert!(app.input_map.is_some(), "[BOOT] {label} 缺少清单输入");
     let dt = Duration::from_secs_f32(app.runner.as_ref().expect("runner").fixed_dt());
@@ -232,10 +231,12 @@ fn run_window(
 }
 
 fn run_headless(path: &Path, scene: Option<&str>, label: &str, steps: &[Vec<InputState>]) -> Run {
+    let grant = TestPluginGrant::from_env();
+    let trust = grant.trust();
     let loaded =
         crate::load_scene(path, scene).unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
     let PlayingScene { runner, input, .. } = loaded
-        .runner(NativePluginTrust::default(), true)
+        .runner(trust, true)
         .unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
     let map = input.unwrap_or_else(|| panic!("[BOOT] {label} 缺少清单输入"));
     let mut samples = Vec::with_capacity(steps.len());
@@ -438,8 +439,12 @@ fn check_fixtures(native: &Path, cooked: &Path) {
         panic!("[FIXTURE] 角色测试需要可运行的游戏包");
     };
     assert_eq!(
-        scene_catalog.select(None).unwrap().0.scene,
-        "Scenes/character.ron"
+        scene_catalog
+            .select(Some("scenes/character.json"))
+            .unwrap()
+            .0
+            .scene,
+        "scenes/character.json"
     );
     for name in [
         "input.ron",
@@ -529,7 +534,7 @@ fn assert_lua_logs() {
 }
 
 #[test]
-#[ignore = "需要实项目 migrate/check/pack 产物"]
+#[ignore = "需要原生 XGame 项目、包与明确的插件授权"]
 fn real_character_input_matches() {
     if std::env::var_os(CHILD_ENV).is_none() {
         assert_lua_logs();
@@ -542,8 +547,8 @@ fn real_character_input_matches() {
     let steps = replay_steps();
     let mut reference = None;
     for (source, path, scene) in [
-        ("native", native.as_path(), Some("character")),
-        ("cooked", cooked.as_path(), None),
+        ("native", native.as_path(), Some("scenes/character.json")),
+        ("cooked", cooked.as_path(), Some("scenes/character.json")),
     ] {
         for host in ["headless", "window"] {
             let mut first = None;

@@ -1,4 +1,4 @@
-//! Fox.gltf 自带动画的解析与采样回归：迁移世界的狐狸没有骨骼实体，
+//! Fox.gltf 自带动画的解析与采样回归。狐狸没有场景骨骼实体，
 //! 动画只能从模型里读；这里钉住剪辑清单与采样行为，防止解析悄悄退化。
 
 use std::fs;
@@ -22,7 +22,7 @@ fn fox_gltf_exposes_survey_walk_and_run_clips() {
             .clip(name)
             .unwrap_or_else(|| panic!("缺剪辑 {name}"));
         assert!(clip.duration.is_finite() && clip.duration > 0.0);
-        assert_eq!(clip.channels().len(), 21, "旧端 Fox 的每个剪辑 21 条通道");
+        assert_eq!(clip.channels().len(), 21, "Fox 的每个剪辑应有 21 条通道");
         assert!(clip
             .channels()
             .iter()
@@ -83,7 +83,7 @@ fn additive_layer_adds_delta_on_top_of_the_base_pose() {
     let base = animations
         .joint_pose("Walk", 0.4, true, joints)
         .expect("Walk 可采样");
-    // 权重 0：增量被完全乘掉，必须与纯基础姿势逐位一致（旧端 blend_additive 同式）。
+    // 权重为 0 时增量被完全乘掉，必须与纯基础姿势逐位一致。
     let zero = animations
         .joint_pose_with_additive(
             "Walk",

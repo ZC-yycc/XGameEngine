@@ -211,18 +211,8 @@ fn trace_error(err: std::io::Error) -> String {
 
 pub fn run_headless(
     launch: Launch<'_>,
-    replay: Replay,
-    trust: NativePluginTrust<'_>,
-) -> Result<PlayerStats, String> {
-    run_headless_with_capture(launch, replay, trust, SceneView::render)
-}
-
-// 严格旧端截图验收只换取景矩阵，不能另跑一套输入与逐步状态采集。
-fn run_headless_with_capture(
-    launch: Launch<'_>,
     mut replay: Replay,
     trust: NativePluginTrust<'_>,
-    mut render: impl FnMut(&mut SceneView, &ScriptedRunner) -> Result<(), String>,
 ) -> Result<PlayerStats, String> {
     let loaded = launch.load()?;
     let PlayingScene {
@@ -252,7 +242,7 @@ fn run_headless_with_capture(
                 view.reset_history();
             }
             if replay.captures(step) {
-                render(view, runner)?;
+                view.render(runner)?;
                 replay.capture(step, view, runner)?;
             }
         }
@@ -261,9 +251,6 @@ fn run_headless_with_capture(
     replay.finish()?;
     Ok(stats)
 }
-
-#[cfg(all(test, windows))]
-mod shot_evidence;
 
 #[cfg(test)]
 mod tests {

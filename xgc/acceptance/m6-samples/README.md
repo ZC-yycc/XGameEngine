@@ -1,39 +1,35 @@
-# M6 三个迁移示例的实窗与整包复验
+# M6 原生项目与整包的四场景复验
 
-复用 2026-12-18 从 `projects/XGame` 分别迁出的 SampleScene、CharacterDemo 和 BehaviorsDemo。每个示例执行四个真实播放器入口（原生无头 GPU、原生窗口、整包无头 GPU、整包窗口）。由同一固定步输入录制驱动，逐帧世界及 PCM 轨迹与既有 CPU 参考逐字节比较，再比较各入口采样 PNG、HUD 文本和 GPU 指纹。
+一键构建成功后，从仓库根运行 [verify.py](verify.py)。脚本只使用发布目录中的 `xgc-player.exe`、`projects/XGame`、`package` 和随仓库保存的 [固定步录制](inputs/)。两种来源均通过 `--scene` 显式选择场景。
 
-## 2026-12-21 基线复验
+| 场景 | 录制文件 | 固定步 | 图形采样步 |
+|---|---|---:|---|
+| `scenes/showcase.json` | [showcase.input.txt](inputs/showcase.input.txt) | 300 | 1、150、200、300 |
+| `scenes/character.json` | [character.input.txt](inputs/character.input.txt) | 264 | 1、85、105、179、264 |
+| `scenes/components.json` | [components.input.txt](inputs/components.input.txt) | 300 | 1、60、150、300 |
+| `scenes/sandbox.json` | [sandbox.input.txt](inputs/sandbox.input.txt) | 300 | 1、150、300 |
 
-RTX 2060 / Vulkan / 610.88，实际运行 12/12 次均通过。此次首先复跑 12-18 留存的播放器（二进制 SHA-256 `ceeb92bda0d781f358c82e7e5f03b0bab2b15521564c2eabf60972c5ec7e4b35`），用于验证复跑工具和同机的既有基线。
+## 运行
 
-| 示例 | 固定步 | 原生窗口（秒 / 绘制帧） | 整包窗口（秒 / 绘制帧） | 采样图 |
-|---|---:|---:|---:|---|
-| SampleScene | 300 | 7.201 / 229 | 6.732 / 231 | [第 300 步](evidence/SampleScene-300.png) |
-| CharacterDemo | 264 | 6.334 / 275 | 5.961 / 274 | [第 105 步](evidence/CharacterDemo-105.png) |
-| BehaviorsDemo | 300 | 6.952 / 307 | 6.949 / 309 | [第 300 步](evidence/BehaviorsDemo-300.png) |
-
-SampleScene 的两个窗口均报告 `audio_active=true`。CharacterDemo 的两个窗口均记录进入和离开触发区。后两个示例窗口的音频设备标志为 `false`。完整逐帧轨迹、13 个采样步的四入口 PNG/HUD 摘要及窗口计时见 [基线回执](evidence/baseline-receipt.json)，原受测器日志为同目录的 `*-window.log`。
-
-## 当前源码复验
-
-预取和阴影实例缓冲修复后的播放器 SHA-256 `75ea213ea506791d089dd1ec97fb6a828577de966f4e6386e2332d8788286f33`，同一输入与 GPU 上十二次入口均通过。每个入口的轨迹、GPU 指纹、13 个采样步的 PNG 和 HUD 摘要与上面的基线逐字节一致，代表截图直接复用。
-
-| 示例 | 原生窗口（秒 / 绘制帧） | 整包窗口（秒 / 绘制帧） | 两窗口音频设备启用 |
-|---|---:|---:|---|
-| SampleScene | 37.989 / 160 | 9.365 / 132 | 是 |
-| CharacterDemo | 9.694 / 268 | 11.240 / 271 | 否 |
-| BehaviorsDemo | 8.706 / 304 | 7.364 / 310 | 否 |
-
-本轮窗口同时运行于全量测试构建期间，墙钟仅供功能回放时长核验。SampleScene 仍在两个窗口启用真实音频设备，三个示例的全步 PCM 轨迹均与 CPU 基准一致。完整 [当前源码回执](evidence/final-receipt.json) 及 `*-window-final.log` 记录了每次运行。
-
-## 复跑
-
-准备一个此前按独立示例迁移、`check`、`pack` 及 CPU 回放流程生成的目录。每个示例的项目、包和 CPU 轨迹分别命名为 `<示例>-native/`、`<示例>-cooked/` 和 `<示例>-native-cpu/trace.txt`。固定步输入录制随本目录 [inputs](inputs/) 保存，和原复跑输入逐字节一致。本轮使用验收机已有的 `tmp/xgc-m6-g4/samples/g4-20261218r3/` 输入目录。BehaviorsDemo 的插件授权摘要必须与此前确认的 DLL 与对应描述文件一致。
-
-从仓库根串行执行，输出目录须尚未创建：
+先核对构建来源和行为插件，按 `behaviors.dll`、`behaviors.json` 的顺序输入两份已确认的 SHA-256，小写十六进制，以英文冒号分隔。脚本把调用者的 `--plugin-grant` 传给每次回放的 `--trust-native-plugin`。请勿直接把待验文件自行声明的摘要作为授权。
 
 ```powershell
-python xgc/acceptance/m6-samples/verify.py <准备目录> <新输出目录> --player xgc/target/debug/xgc-player.exe --plugin-grant <已确认的DLL_SHA256:描述_SHA256>
+$grant = Read-Host '已确认的 DLL_SHA256:描述_SHA256'
+$run = [guid]::NewGuid().ToString('N')
+python -B -X utf8 xgc/acceptance/m6-samples/verify.py dist/XGC "tmp/m6-$run" --plugin-grant $grant
 ```
 
-该复跑读取已有迁出项目和包，保存完整日志、逐步轨迹、采样图及 `receipt.json`。真实跨机源工程隔离和完整 37,255 步的远岸接力另有各自的验收门槛。
+无屏幕时可单独执行 CPU 复验，沿用上面已核对的 `$grant`。
+
+```powershell
+$run = [guid]::NewGuid().ToString('N')
+python -B -X utf8 xgc/acceptance/m6-samples/verify.py dist/XGC "tmp/m6-cpu-$run" --plugin-grant $grant --cpu-only
+```
+
+## 判定
+
+- 每个场景先跑原生项目 CPU，再跑整包 CPU。检查首轮轨迹中的场景、步号、实体和 PCM 采样，要求展示场景有非零音频。各次回放还要确认角色进出触发区、行为插件在同一实体上依次启动和销毁各一次。每个场景的后续逐步世界及 PCM 轨迹必须与本轮第一份 CPU 轨迹逐字节一致。
+- 完整复验共 24 次，含 8 次 CPU、8 次无头 GPU 和 8 次实窗。每个场景的四次图形回放还要逐项比较 GPU 指纹、采样 PNG 和 HUD 文本。窗口至少跑满录制时长（每秒 60 步），绘制帧数至少为步数的四分之一，展示场景须启用真实音频设备。
+- `--cpu-only` 共 8 次，不初始化图形和实窗。此模式通过仅说明本轮两种来源的 CPU 回放一致，图形、实窗和音频设备仍需完整复验。
+
+输出必须是发布目录外尚不存在的目录。每次保留标准输出、错误日志与回放文件，`receipt.json` 记录 `modes`、`passed`、播放器及输入摘要、逐次结果和失败原因。退出码 0 表示所选模式全部通过，1 表示复验失败，2 表示参数或输出目录错误。

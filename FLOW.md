@@ -6,7 +6,7 @@
 
 1. `tools/build-release.ps1` 调用 Cargo，分别构建 [XGC 工作区](xgc/Cargo.toml) 和[原生行为库](xgc/examples/behaviors-plugin/Cargo.toml)。项目源码没有独立的 Rust 引擎依赖。
 2. `-PrepareProject` 在源码项目生成原生清单和插件文件。默认构建在暂存目录准备发布副本。两者共用 [release.ps1](tools/release.ps1)，把库和描述的 SHA-256 写进清单。宿主只读已生成的清单。
-3. 原生清单中的 `scene_catalog` 将关卡逻辑名映射到 JSON 世界文件。逻辑名中的 `.ron` 保留脚本契约，场景数据只从登记的 JSON 文件读取。迁移时的 ID 对照见 [entity-id-map.json](projects/XGame/entity-id-map.json)。
+3. 项目在 `scene_catalog` 中按构建顺序登记关卡。XGame 的关卡名与文件名一致，例如 `scenes/components.json`。实体身份由文件内的 ID 和项目下一可用 ID 决定。
 4. 组件描述供编辑和体检使用。加载原生代码时，宿主还要求调用者提供 DLL 和描述两个摘要，逐项核对后才可执行。
 
 ## 从固定步到呈现
@@ -19,4 +19,4 @@
 
 双击入口运行 [构建脚本](tools/build-release.ps1)，完成原生项目体检、整包生成、可选签发和切换前回放。只有验证成功才替换 `dist/XGC`。发布目录含编辑用项目副本、独立游戏包、编辑器、播放器、CLI 和明确授权的启动脚本。构建失败、旧目录归属不明或回放不一致时不可把暂存目录当作交付物。
 
-[产品构建工作流](.github/workflows/ci.yml) 使用桌面同一入口，另测搬迁回放及源码项目初始化。[XGC 工作流](.github/workflows/xgc.yml) 负责代码检查、回归、性能对照和隔离回滚。旧引擎只在独立检出的冻结版本中构建，迁移回归只在临时目录读取原始输入。
+[产品构建工作流](.github/workflows/ci.yml) 使用桌面同一入口，另测搬迁回放及源码项目初始化。[XGC 工作流](.github/workflows/xgc.yml) 负责代码检查、回归、性能对照和隔离回滚。[隔离回滚](xgc/acceptance/m6-real/README.md#原生签名包隔离回滚)在两个独立签发的原生包之间演练。

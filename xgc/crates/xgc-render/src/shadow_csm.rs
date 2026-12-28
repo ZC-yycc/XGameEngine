@@ -1,4 +1,4 @@
-//! 方向光阴影的 CPU 侧拟合：单级基线 + 4 级 CSM（与旧端逐行同式）。
+//! 方向光阴影的 CPU 侧拟合包含单级基线和 4 级 CSM。
 //!
 //! 从 `shadow.rs` 拆出来只为守住 600 行预算：这里是纯函数（可单测），
 //! `shadow.rs` 只剩 GPU 深度图 / 管线。
@@ -7,18 +7,18 @@ use super::camera::{look_at_rh, mul, orthographic_rh, Mat4};
 use super::shot::Bounds;
 
 pub use xgc_base::render_settings::DEFAULT_SHADOW_RESOLUTION as SHADOW_RESOLUTION;
-/// 接收端深度偏置（NDC 深度单位），旧引擎同名常量。
+/// 接收端深度偏置，单位为 NDC 深度。
 pub const SHADOW_DEPTH_BIAS: f32 = 0.0022;
 /// 拟合半径上限：防止"有物体飞出视野"把深度精度吃光。
 const MAX_SHADOW_DISTANCE: f32 = 120.0;
-/// 级联层数（与旧端 `SHADOW_CASCADES` 一致）。
+/// 级联层数。
 pub const SHADOW_CASCADES: usize = 4;
-/// 级联切分的"对数 / 均匀"混合系数（practical split scheme），旧端同值。
+/// 级联切分的对数与均匀混合系数（practical split scheme）。
 const SHADOW_SPLIT_LAMBDA: f32 = 0.7;
 
 /// 由光线传播方向 + 场景包围盒拟合正交光视图投影；空场景返回 `None`。
 ///
-/// 与旧引擎逐行同式：光源在场景中心**逆着光**退开 `2r+1`，正交半宽 `r × 1.02`，
+/// 光源从场景中心**逆着光**退开 `2r+1`，正交半宽 `r × 1.02`，
 /// near / far 罩住整球。
 pub fn fit_directional_shadow(direction: [f32; 3], bounds: &Bounds) -> Option<Mat4> {
     if bounds.is_empty() {
@@ -151,7 +151,7 @@ fn frustum_corners(inv_view_proj: Mat4) -> Option<FrustumQuads> {
     Some((near, far))
 }
 
-/// 按旧端同式算 4 级级联：相机视锥沿视线切 4 段，逐段拟合紧致正交光视锥。
+/// 沿视线将相机视锥切成 4 段，逐段拟合紧致正交光视锥。
 ///
 /// `overlap`（0.0~1.0）是**级间混合**的重叠量：非零时每一级（第 0 级除外）的
 /// 近端往前多铺 `overlap × 本级跨度`，于是切分前那条混合带里的片元在两级里都
@@ -186,7 +186,7 @@ pub fn cascade_shadow_matrices(
     if !far_plane_d.is_finite() || far_plane_d <= near_d + 1e-3 {
         return None;
     }
-    // 覆盖距离：场景在视线方向上用到的最远处（旧端同式）。
+    // 覆盖距离取场景在视线方向上用到的最远处。
     let mut scene_far = f32::NEG_INFINITY;
     for corner in scene.corners() {
         scene_far = scene_far.max(dot(sub(corner, camera_pos), forward));
@@ -347,7 +347,7 @@ mod tests {
     /// `overlap = 0`（老路径）时近端不动 —— 这条严格不等式在恒 0 的实现下是红的。
     #[test]
     fn cascade_overlap_extends_the_fit_toward_the_camera() {
-        // 相机在场景外俯视（与旧端同名用例同一组探针）：视线深度全为正，
+        // 相机在场景外俯视时，视线深度全为正，
         // 拟合框近端的变化才不会被"框伸到相机背后"的角点盖住。
         let eye = [0.0, 6.0, 24.0];
         let view = super::super::camera::look_at_rh(eye, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
@@ -390,8 +390,8 @@ mod tests {
         }
     }
 
-    /// **重叠量的垃圾值当 0**：负数 / NaN / 无穷与 `0.0` 逐位一致（旧端
-    /// `cascade_overlap_garbage_is_treated_as_zero` 同口径）。少了 `is_finite` 这半个守卫，
+    /// 重叠量为负数、NaN 或无穷时，应与 `0.0` 逐位一致。
+    /// 缺少 `is_finite` 检查时，
     /// `+inf` 会把近端推到 0（NaN 要整层守卫都缺了才会漏进来），画面出现整条假阴影。
     #[test]
     fn cascade_overlap_garbage_is_treated_as_zero() {

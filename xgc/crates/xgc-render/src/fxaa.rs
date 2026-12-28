@@ -1,6 +1,6 @@
 //! FXAA（显示空间抗锯齿）：tone-map 之后、UI 之前的一趟全屏平滑。
 //!
-//! 与旧端 `xgame-render/src/postfx.rs` 同一条管线位置：
+//! FXAA 必须在显示空间执行。
 //! `HDR 场景 ──tone-map──▶ LDR scratch ──FXAA──▶ 显示目标`。UI 由调用方在
 //! `present_scene` 之后直接画到显示目标，所以 HUD 文字不会被抗锯齿柔化。
 //!
@@ -78,7 +78,7 @@ impl FxaaStage {
         let sampler = context.device().create_sampler(&wgpu::SamplerDescriptor {
             label: Some("xgc-fxaa-sampler"),
             // 沿边搜索在 texel 之间有小数偏移，必须线性过滤；边界夹住，
-            // 屏幕边缘的邻居退化成自己（旧端同款 ClampToEdge）。
+            // ClampToEdge 让屏幕边缘以自身代替越界的邻居。
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
@@ -101,7 +101,7 @@ impl FxaaStage {
         }
     }
 
-    /// 丢弃 LDR scratch：关闭态不养显存（旧端 `fxaa_on == false` 时同款）。
+    /// 关闭 FXAA 后丢弃 LDR 临时纹理，释放显存。
     pub(crate) fn release(&mut self) {
         self.scratch = None;
     }
@@ -216,7 +216,7 @@ impl FxaaStage {
                     resolve_target: None,
                     ops: wgpu::Operations {
                         // FXAA 每个像素都写，load 内容不会被读；Clear 是为了让
-                        // 驱动不必先保存上一位图（旧端同款）。
+                        // 驱动不必先保存上一位图。
                         load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
                         store: wgpu::StoreOp::Store,
                     },

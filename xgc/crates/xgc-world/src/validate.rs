@@ -13,7 +13,7 @@ impl World {
         Self::validate_data(&self.world_data(), registry)
     }
 
-    /// 不依赖活动世界，直接体检可序列化数据；CLI / Agent / 迁移都走这里。
+    /// CLI 和 Agent 共用此入口，直接检查可序列化数据，无需活动世界。
     pub fn validate_data(data: &WorldData, registry: &Registry) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
         let mut entity_ids = HashSet::new();

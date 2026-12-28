@@ -46,9 +46,9 @@ fn project(root: &Path, first_script: &str) {
             next_entity_id: 1,
             name: "MCP preview",
             scene_catalog: (
-                entry_scene: "Levels/unused.ron",
+                entry_scene: "Levels/unused.json",
                 build_order: [],
-                files: [(scene: "Levels/unused.ron", world: "scenes/unused.json")],
+                files: [(scene: "Levels/unused.json", world: "scenes/unused.json")],
             ),
             content: (models: "Models", textures: "Textures", audio: "Audio",
                       prefabs: "Prefabs", scripts: "Scripts"),

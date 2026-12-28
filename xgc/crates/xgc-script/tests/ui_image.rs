@@ -1,12 +1,8 @@
-//! 图片三件套（`ui_set_image` / `ui_set_image_tint` / `ui_set_fill`）与旧端语义对齐。
+//! 脚本设置图片资源、着色与填充比例。
 //!
-//! 旧端 `crates/xgame-script/src/ui_ctx.rs`：
-//! - `ui_set_image` 换路径（不存在 image 时创建）；
-//! - `ui_set_image_tint` 收 **sRGB** 颜色，组件里存线性（`color_srgb` 唯一转换点）；
-//! - `ui_set_fill` 把填充比例 clamp 到 `0..=1`。
-//!
-//! XGC 侧三个函数写 `ui.element` 的 `image_path` / `image_tint` / `image_fill`，
-//! 随脚本命令在帧末统一结算；这里用世界状态断言最终结果。
+//! `ui_set_image` 仅修改已有元素的图片路径。`ui_set_image_tint` 将 sRGB 颜色转换为
+//! 线性值，`ui_set_fill` 把填充比例限制在 `0..=1`。帧末结算后从 `ui.element` 读取字段，
+//! 并验证缺少该组件时不会自动创建。
 
 use xgc_world::{Name, Script, Transform, UiElement, World};
 

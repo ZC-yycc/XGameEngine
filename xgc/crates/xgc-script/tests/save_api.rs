@@ -1,4 +1,4 @@
-//! 旧脚本存档 API 回归：9 个名字、标量转换、挂载初始化回滚与实体生命周期。
+//! 存档脚本接口的九个函数、标量转换、挂载初始化回滚与实体生命周期。
 //!
 //! `xgc-script` 不依赖存储层：槽查询走宿主注入的 `SaveSource`，变量表是共享活状态；
 //! 每个挂载的顶层初始化若失败，它改过的变量与登记过的请求都必须按检查点回滚。
@@ -227,7 +227,7 @@ end
 "#,
     );
     let mut world = World::new();
-    // 占两个 ID：0 是空实体，1 是具名目标，脚本实体拿 2（旧端 API 的 id 0 视为无效目标）。
+    // 分配 ID 0 给空实体、1 给具名目标、2 给脚本实体，确保脚本与目标各有独立的存档变量。
     world.spawn((Transform::default(),));
     world.spawn((
         Transform::default(),
@@ -262,12 +262,12 @@ end
     let (mut world2, mut runtime2) = runtime_with_script(&dir2.0, "set.lua");
     runtime2.set_save_source(source());
     let mut catalog = xgc_base::scene_catalog::SceneCatalog::from_world_paths(
-        "Scenes/Start.ron",
-        ["Scenes/Start.ron", "Scenes/Next.ron"],
+        "Scenes/Start.json",
+        ["Scenes/Start.json", "Scenes/Next.json"],
     );
-    catalog.build_order.push("Scenes/Start.ron".into());
+    catalog.build_order.push("Scenes/Start.json".into());
     catalog.validate().unwrap();
-    runtime2.set_scene_context(std::rc::Rc::new(catalog), "Scenes/Start.ron".into());
+    runtime2.set_scene_context(std::rc::Rc::new(catalog), "Scenes/Start.json".into());
     runtime2.run_frame(&mut world2, 0.5);
     assert!(runtime2.take_error().is_none());
     assert!(runtime2
@@ -275,7 +275,7 @@ end
         .entity(EntityId::from_raw(3), "tag")
         .is_some());
     let previous = World::new();
-    runtime2.complete_scene_switch(&previous, "Scenes/Next.ron".into());
+    runtime2.complete_scene_switch(&previous, "Scenes/Next.json".into());
     assert!(runtime2.save_vars().per_entity.is_empty());
-    assert_eq!(&*runtime2.current_scene().unwrap(), "Scenes/Next.ron");
+    assert_eq!(&*runtime2.current_scene().unwrap(), "Scenes/Next.json");
 }

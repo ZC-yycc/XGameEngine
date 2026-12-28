@@ -1,10 +1,10 @@
 // 环境立方体的 GPU 预过滤：解析天空 → 5 级 GGX 预过滤立方体 + 一张 BRDF 积分表。
 //
 // 为什么不用解析球谐近似：镜面反射是**方向性**的，L2 球谐（9 个系数）把高光抹成
-// 一大片钝光，彩色介质面上会浮出偏蓝的假高光 —— 旧端用预过滤立方体 + BRDF LUT
-// 的 split-sum 正是为了避免这一点，这里逐行移植同一套数学。
+// 一大片钝光，彩色介质面上还会浮出偏蓝的假高光。用预过滤立方体和
+// BRDF LUT 做 split-sum，保留方向性反射。
 //
-// 与旧端 `sky.rs` 一致的两条纪律：
+// 预过滤的两条约束
 // 1. 采样方向全部来自固定 Hammersley 序列（无随机数），所以同一帧反复渲染逐字节
 //    相同、帧 150 截图可复现；
 // 2. 采样数按级数由 CPU 通过 uniform 传入（96 / 48 / 24 / 16 / 12），不是编译期常量。
@@ -31,7 +31,7 @@ struct VsOut {
     @location(0) uv: vec2<f32>,
 };
 
-// 全屏三角形：与旧端同式（uv 的 y 翻过，所以插值出的 uv 直接是纹理坐标）。
+// 全屏三角形的 uv 已翻转 y 轴，插值结果可直接用作纹理坐标。
 @vertex
 fn vs(@builtin(vertex_index) index: u32) -> VsOut {
     let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
@@ -107,12 +107,12 @@ fn fs_prefilter(input: VsOut) -> @location(0) vec4<f32> {
 }
 
 // BRDF LUT：x = N·V、y = roughness；输出 (A, B)，着色端按 f0·A + B 组合。
-// 256 个固定样本的 Karis 积分，与旧端逐式一致（所以 LUT 不需要每一帧重建）。
+// Karis 积分固定用 256 个样本，LUT 无需逐帧重建。
 @fragment
 fn fs_brdf(input: VsOut) -> @location(0) vec4<f32> {
     let n_dot_v = clamp(input.uv.x, 0.001, 1.0);
     let roughness = clamp(input.uv.y, 0.001, 1.0);
-    // N·V 夹到 1 时 1-(N·V)² 可能因舍入变负，旧端同样夹 0 再开根。
+    // N·V 夹到 1 时 1-(N·V)² 可能因舍入变负，先夹到 0 再开根。
     let v = vec3<f32>(sqrt(max(1.0 - n_dot_v * n_dot_v, 0.0)), 0.0, n_dot_v);
     let n = vec3<f32>(0.0, 0.0, 1.0);
     var a = 0.0;

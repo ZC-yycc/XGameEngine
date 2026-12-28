@@ -1,8 +1,8 @@
-//! 三入口字节对表（编辑器侧）：在真实迁出项目副本上，走视口 Gizmo / Inspector 背后的
+//! 三入口字节对表（编辑器侧）：在 XGame 项目副本上，走视口 Gizmo / Inspector 背后的
 //! `transform_ops` 入口对同一父实体做移动 → 旋转 → 缩放三步并保存；脚本把保存后的场景字节
 //! 与 MCP `edit.plan`+apply、JSON-RPC 的结果逐字节比对。
 //!
-//! 需要真实迁出副本，故默认 ignore；由 `tmp/xgc-m3-gaps/acceptance/verify_m3_transform.py` 驱动。
+//! 需要 XGame 项目副本，故默认 ignore；由 XGC_TRANSFORM_PARITY_PROJECT 指定副本。
 
 use std::path::PathBuf;
 
@@ -17,10 +17,10 @@ const MOVE: [f32; 3] = [2.5, 1.5, -4.0];
 const SCALE: [f32; 3] = [1.5, 2.0, 0.75];
 
 #[test]
-#[ignore = "会保存真实迁出项目副本；由 verify_m3_transform.py 以 XGC_TRANSFORM_PARITY_PROJECT 驱动"]
-fn transform_parity_migrated_project() {
+#[ignore = "会保存 XGame 项目副本；须设置 XGC_TRANSFORM_PARITY_PROJECT"]
+fn transform_parity_native_project() {
     let project = PathBuf::from(
-        std::env::var_os("XGC_TRANSFORM_PARITY_PROJECT").expect("须指定真实迁出项目副本"),
+        std::env::var_os("XGC_TRANSFORM_PARITY_PROJECT").expect("须指定 XGame 项目副本"),
     );
     let mut state = EditorState::open(&project).unwrap();
     let parent = EntityId::from_raw(PARENT);
@@ -46,7 +46,7 @@ fn transform_parity_migrated_project() {
     assert_eq!(
         state.world().revision(),
         1,
-        "真实迁出副本应从 revision 1 开始"
+        "XGame 项目副本应从 revision 1 开始"
     );
 
     state.select(Some(parent));

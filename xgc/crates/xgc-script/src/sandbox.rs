@@ -17,13 +17,11 @@ pub(super) fn log(_: &Lua, message: LuaString) -> mlua::Result<()> {
     Ok(())
 }
 
-/// 旧端 `warn(ctx, msg)` / `error(ctx, msg)` 是写 Console 的非抛出日志。
+/// `warn(ctx, msg)` / `error(ctx, msg)` 是写 Console 的非抛出日志。
 ///
-/// `ctx` 在旧脚本里是表（本仓库还有少量测试把 `ctx` 当 userdata 透传），而标准库的
-/// `error('msg')` 与 `warn('@on')` / `warn('msg')` 首参是字符串或数字。这里按首参是否为
-/// 表 / userdata 分派：旧签名只写 stderr（`warning:` / `error:`），其余参数原样交回标准
-/// 函数，保住 XGC 现有测试对标准 `error` 抛错与 `warn` 开关的依赖。
-pub(super) fn bind_legacy_messages(lua: &Lua) -> mlua::Result<()> {
+/// 首参为表或 userdata 时按 `ctx` 处理，只写 stderr。其余参数原样传给 Lua 标准函数，
+/// 让 `error('msg')` 正常抛错、`warn('@on')` 正常打开警告。
+pub(super) fn bind_log_functions(lua: &Lua) -> mlua::Result<()> {
     let globals = lua.globals();
     let standard_warn: Function = globals.get("warn")?;
     let standard_error: Function = globals.get("error")?;
@@ -141,7 +139,7 @@ impl MountEnvironment {
         let globals = lua.globals();
         for pair in mounted.pairs::<Value, Value>() {
             let (key, value) = pair?;
-            let is_legacy_message = match &key {
+            let is_log_function = match &key {
                 Value::String(name) => match name.to_str() {
                     Ok(name) => {
                         let name: &str = &name;
@@ -151,10 +149,10 @@ impl MountEnvironment {
                 },
                 _ => false,
             };
-            if is_legacy_message {
-                // 包装函数要计入挂载视图（旧脚本按 `warn(ctx, msg)` / `error(ctx, msg)`
-                // 调用），但批模块只允许标准库：把 `base` 里的原函数放进 `standard`，
-                // 且不进 `bindings`（否则批模块用它们就会被判成用了引擎绑定）。
+            if is_log_function {
+                // 实体挂载需要带 ctx 的日志包装函数，批模块只能调用标准库。
+                // 用 base 中的原函数构造 standard，并跳过 bindings 标记，
+                // 避免批模块调用标准日志时被误判为访问实体绑定。
                 standard.raw_set(key.clone(), base.raw_get::<Value>(key.clone())?)?;
                 continue;
             }

@@ -212,8 +212,8 @@ fn cooked_signature_covers_the_collision_layers() {
 }
 
 const MARKER: &str = ".xgc-pack-transaction";
-const A: &str = "Scenes/Hub.ron";
-const B: &str = "Scenes/zone/B.ron";
+const A: &str = "Scenes/Hub.json";
+const B: &str = "Scenes/zone/B.json";
 
 struct Fixture(PathBuf);
 

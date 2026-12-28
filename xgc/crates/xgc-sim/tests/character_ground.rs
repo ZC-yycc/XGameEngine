@@ -1,16 +1,13 @@
 //! 角色的竖直 / 地面 / 坡面回归：竖直自由落体、跳跃弧线、贴地不沉、可行走坡、平台边缘、
 //! 落到箱顶、斜坡站立不滑、确定性。
 //!
-//! 背景：这一刀把角色竖直（重力、地面探测、抬离地面、贴地吸附、台阶）从 ECS 的
-//! `CharacterSystem` / `CharacterStepSystem` 搬进 rapier 角色阶段，所以断言口径从"解析坡面
-//! 高度函数 + y=0"变成"碰撞体 + 隐式 y=0 平面"：坡面用 `physics.slope` 的静态楔形碰撞体，
-//! 平地仍是 `y = 0`（XGC 还没有地面碰撞体）。摆这类用例时给每帧重写速度，模拟脚本的输入。
+//! 角色探地需要同时考虑碰撞体和隐式 `y = 0` 平面。斜坡用 `physics.slope` 的
+//! 静态碰撞体模拟，连续移动的用例每帧重写速度，模拟脚本输入。
 //!
 //! 坡面上的**静息脚底高度**比解析坡面高 `(radius + rest_gap)·(sec θ − 1)`：胶囊是圆柱侧壁 +
 //! 半球底，沿法线保持 `rest_gap` 的间隙时，脚底（胶囊中心减 `center_height` 再减 `rest_gap`）
 //! 就会比坡面高出这一段 —— 30° 坡约 5.0 cm、45° 坡约 13.3 cm，平地（θ = 0）为 0。
-//! 这是"胶囊 + 间隙"几何的固有量，不是误差：旧端也保留同样的 `rest_gap` 间隙（它的间隙公式
-//! 少算了半高在法线上的投影，实际悬空更高，约 14 cm），所以断言按公式钉住而不是钉在解析坡面上。
+//! 据此计算期望脚底高度，不能假定脚底贴在解析坡面上。
 
 use xgc_sim::{Schedule, FIXED_DT};
 use xgc_world::{CharacterController, PhysicsBody, Slope, Transform, Velocity, World};
@@ -335,9 +332,8 @@ fn a_character_walking_down_a_slope_stays_on_the_ground() {
 
 /// 陡坡站不住：坡度超过 `slope_limit + 10°` 时角色沿坡面滑下去，而不是钉在坡面上。
 ///
-/// 这对应旧端的 `min_slope_slide_angle = (slope_limit + 10).min(89)`：`slope_limit` 以内能爬，
-/// `slope_limit..+10°` 是迟滞带（爬不上去也不主动下滑），再陡才滑。修之前这里着地就把竖直
-/// 速度清零，重力进不来，角色会永远"站"在 60° 坡面上。
+/// `slope_limit` 以内可攀爬，至 `(slope_limit + 10).min(89)` 之间不能上爬也不主动下滑。
+/// 更陡的坡面必须允许下滑。若一接地就清空竖直速度，重力会失效，角色便能一直站在 60° 坡面。
 #[test]
 fn a_character_standing_on_a_steep_slope_slides_down() {
     let mut world = World::new();

@@ -1,7 +1,6 @@
 //! 交叉淡入：基础层用「旧剪辑 → 新剪辑」两份局部姿势按 alpha 混合。
 //!
-//! 与旧端 `compute_bones_composed` 的 fade 分支同一拍
-//! （`crates/xgame-core/src/animation_runtime.rs`）：先采旧剪辑到姿势，再采新剪辑，
+//! 先采旧剪辑到姿势，再采新剪辑，
 //! `blend_into(pose, new_pose, alpha)`（平移 / 缩放 lerp、旋转 slerp）；alpha =
 //! `min(fade_t / duration, 1)`。旧剪辑按**它自己**的时钟与循环方式采样 ——
 //! Walk→Run 淡出的那半边仍是 Walk 的步态。混完再交给叠加层，最后统一算关节矩阵。
@@ -70,7 +69,7 @@ impl AnimationSampler {
 impl AnimationSet {
     /// 采样「基础剪辑（可带交叉淡入）+ 可选叠加层」得到关节全局矩阵。
     ///
-    /// 旧剪辑缺失 / 采样失败时静默退回新剪辑（旧端缺剪辑同样是跳过旧侧）。
+    /// 旧剪辑缺失或采样失败时退回新剪辑。
     pub fn joint_pose_played(
         &self,
         played: PlayedClip<'_>,
@@ -82,8 +81,8 @@ impl AnimationSet {
         if joint_nodes.is_empty() {
             return None;
         }
-        // 层栈可以单独生效（基础剪辑为空时从绑定姿态起算），旧的「层改根
-        // Transform」语义已删除：层只作用于模型内部节点姿势。
+        // 层栈只改变模型内部节点姿势，可以独立生效。
+        // 基础剪辑为空时从绑定姿态起算。
         let mut locals = if played.clip.is_empty() {
             self.bind_locals()
         } else {
@@ -99,18 +98,18 @@ impl AnimationSet {
             }
         }
         // 根运动：实体已经在世界空间前进，蒙皮里的根节点平移要回到绑定姿态，
-        // 顺序与旧端一致（基础 + 淡入之后、叠加层之前）。
+        // 基础姿态和淡入求解后、叠加层之前应用。
         if let Some((node, axes)) = played.root_motion {
             super::root_motion::strip(&mut locals, &self.nodes, node, axes);
         }
         self.apply_additive_into(&mut locals, additive);
-        // 层栈在 additive 之后按顺序叠加（后层盖前层，旧端同序）。
+        // 在 additive 之后按顺序叠加层栈，后层覆盖前层。
         self.apply_layers_into(&mut locals, layers);
         self.joint_matrices(&locals, joint_nodes)
     }
 }
 
-/// 把 `new_pose` 按 `alpha` 混进 `pose`（就地）—— 与旧端 `blend_into` 逐行同式。
+/// 把 `new_pose` 按 `alpha` 就地混入 `pose`。
 pub(crate) fn blend_into(pose: &mut [LocalPose], new_pose: &[LocalPose], alpha: f32) {
     for (base, target) in pose.iter_mut().zip(new_pose) {
         for axis in 0..3 {

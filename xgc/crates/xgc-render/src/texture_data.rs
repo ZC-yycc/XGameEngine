@@ -99,8 +99,8 @@ mod tests {
         out
     }
 
-    /// RGBA8 零拷贝分支必须与旧路径逐字节一致：含 alpha 非 255 的像素，防止把
-    /// RGBA 误当 RGB 展开或丢 alpha；旧路径是 `extend_from_slice(pixels)`。
+    /// RGBA8 零拷贝必须逐字节保留输入，包括 alpha 非 255 的像素，
+    /// 防止把 RGBA 误当 RGB 展开或丢失 alpha。
     #[test]
     fn from_png_rgba8_is_byte_exact() {
         let pixels = vec![

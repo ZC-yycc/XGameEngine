@@ -121,7 +121,7 @@ fn register_vectors(lua: &Lua, globals: &Table) -> mlua::Result<()> {
 }
 
 fn read_vec3(table: &Table) -> Vec3 {
-    // 旧脚本的向量表允许缺分量，投影到 Vec3 时缺值按零处理。
+    // 脚本向量表允许省略分量，转换为 Vec3 时以零补齐。
     Vec3::new(
         table.get::<f32>("x").unwrap_or(0.0),
         table.get::<f32>("y").unwrap_or(0.0),

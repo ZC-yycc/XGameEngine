@@ -1,13 +1,12 @@
 //! 动画混合层：在基础姿势 + additive 之后按遮罩叠加 RON 层栈。
 //!
-//! 语义与旧端 `compute_bones_composed_with_root_motion` 的 layers 段逐条对齐
-//! （`crates/xgame-core/src/animation_runtime.rs:576-660`）：
+//! 分层采样顺序影响最终姿势。
 //! - 每层先按自己的 `weight` 钳到 [0,1]；0 或剪辑为空直接跳过；
 //! - Additive：在**局部空间**把「层剪辑当前帧 − 该剪辑第 0 帧」的增量加上去
 //!   （复用 `additive::blend_additive`，与快捷 additive 层同一份数学）；
 //! - Override：对遮罩命中节点做 `blend_override`（平移 / 缩放 lerp、旋转 slerp）；
-//! - 遮罩是**子树根名单**：空名单 = 整副骨架；节点名命中或沿 parent 链上某个
-//!   祖先命中即作用（与旧端 `mask_covers` 同口径；匿名节点永远匹配不到）；
+//! - 遮罩是**子树根名单**。空名单覆盖整副骨架，节点本身或沿 parent 链的任一
+//!   祖先命中即作用，匿名节点本身无法匹配。
 //! - 每层可带自己的淡入（旧剪辑 + 旧时钟 + alpha）：先按 alpha 混出层姿势再用，
 //!   Additive 的参考姿势（剪辑第 0 帧）也按同一 alpha 从旧剪辑第 0 帧混过来。
 //!
@@ -51,8 +50,8 @@ impl AnimationSet {
             };
             match layer.mode {
                 LayerMode::Additive => {
-                    // 参考 = 同一剪辑第 0 帧；淡入时参考同样从旧剪辑第 0 帧混过来
-                    // （旧端 `ref_fade` 语义），否则权重中途会跳一下。
+                    // 参考姿势取同一剪辑第 0 帧，淡入时也要从旧剪辑的第 0 帧混过来，
+                    // 否则权重中途会跳变。
                     let ref_fade = fade.map(|(clip, _, _, alpha)| (clip, 0.0, false, alpha));
                     let Some(reference) = self.sample_with_fade(&layer.clip, 0.0, false, ref_fade)
                     else {
@@ -211,8 +210,7 @@ impl AnimationSet {
     }
 }
 
-/// 单节点 Override：把基础姿势按权重 lerp / slerp 向层姿势 —— 与旧端
-/// `blend_override` 逐行同式。
+/// 单节点 Override 将基础姿势按权重通过 lerp / slerp 混向层姿势。
 fn blend_override(base: &mut LocalPose, target: &LocalPose, weight: f32) {
     for axis in 0..3 {
         base.translation[axis] += (target.translation[axis] - base.translation[axis]) * weight;

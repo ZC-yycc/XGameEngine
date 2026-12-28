@@ -451,7 +451,7 @@ impl RenderCache {
                     .is_some_and(|(_, _, capacity)| *capacity >= need);
                 if reusable {
                     let (buffer, _, capacity) = &pipeline.instance_slots[slot];
-                    // 容量记账必须与缓冲实际大小一致：旧实现按 `need` 建缓冲却按 2 的幂记容量，
+                    // 容量记账必须与缓冲实际大小一致。若按 `need` 建缓冲却按 2 的幂记容量，
                     // 同槽位实例数在 13→16 这类幂次余量内增长时 `write_buffer` 直接越界。
                     debug_assert!(
                         buffer.size() == *capacity && *capacity >= need,

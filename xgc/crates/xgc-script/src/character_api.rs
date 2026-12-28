@@ -2,12 +2,10 @@
 //!
 //! 写操作全部走命令或场景队列：`character_simple_move` 只写 `Velocity.linear` 的水平
 //! 两轴，竖直分量保留（重力由物理侧维护）；`character_jump` 写 `CharacterController`
-//! 的起跳请求，真正的离地发生在下一次 KCC 移动；旧 `character_move` 的语义是「按米
-//! 一次性位移、不施加重力」，所以走世界瞬态位移队列，由下一 KCC 固定步直接消费。
+//! 的起跳请求，真正的离地发生在下一次 KCC 移动。`character_move` 只按给定米数
+//! 移动一次且不施加重力，写入世界瞬态位移队列，由下一 KCC 固定步消费。
 //!
-//! 读数来自每帧快照 `ScriptView`，所以同一帧内先写再读仍是上一固定步结束时的值——
-//! 与 XGC 其余脚本 API 的「读帧首快照、写队列、下一帧生效」时序一致；与旧端的差别
-//! 在迁移说明里写明。
+//! 角色读数来自帧首的 `ScriptView` 快照。同帧写后再读仍得到上一固定步结束时的值。
 
 use std::rc::Rc;
 
@@ -17,9 +15,8 @@ use xgc_world::{CharacterController, Command, Component, Velocity};
 
 use crate::engine_api::{push_set, vector_table, Commands, View};
 
-/// 只有角色控制器自己托管的实体（有 `physics.character` 且没有 `physics.body`）才按
-/// 旧端角色状态读写。带刚体的组合实体会走动态体路径，若还往 `Velocity` 写角色输入
-/// 会真的推动刚体，产生旧端不存在的物理副作用。
+/// 只有挂载 `physics.character` 且没有 `physics.body` 的实体由角色控制器托管。
+/// 带刚体的组合实体走动态体路径，向 `Velocity` 写角色输入会意外推动刚体。
 fn is_character(view: &crate::view::ScriptView, self_id: u64) -> bool {
     view.entity(self_id)
         .is_some_and(|entity| entity.has_character && !entity.has_physics)
@@ -29,9 +26,8 @@ fn finite_vec3(values: [f32; 3]) -> bool {
     values.iter().all(|value| value.is_finite())
 }
 
-/// 旧场景里的 Player 只有 `physics.character`，没有 `core.velocity`；旧引擎会在第一次
-/// 移动时补运动状态。同一帧第二次写会看到旧快照仍没有 Velocity，先查队列去重，
-/// 避免重复 `AddComponent` 让整条计划变无效。
+/// 单独挂载 `physics.character` 的实体在第一次移动时需要补 `core.velocity`。
+/// 同帧再次写入时快照仍显示缺失，须先检查队列，避免重复 `AddComponent` 使整条计划失效。
 fn ensure_velocity(commands: &Commands, has_velocity: bool, self_id: u64) -> mlua::Result<()> {
     if has_velocity {
         return Ok(());
@@ -143,8 +139,7 @@ pub(crate) fn register(
         .set(
             "character_simple_move",
             lua.create_function(move |_, (_ctx, x, y, z): (LuaValue, f32, f32, f32)| {
-                // 旧端签名是 `(ctx, vx, vy, vz)`，但 `vy` 被忽略：竖直方向
-                // 只由重力 / 跳跃维护。这里保留参数位以避免脚本调用错位。
+                // 签名中的 `vy` 占位，确保 `vz` 参数不会错位。竖直速度只由重力和跳跃维护。
                 let _ = y;
                 if !x.is_finite() || !z.is_finite() {
                     return Ok(());
@@ -189,8 +184,7 @@ pub(crate) fn register(
                         .is_some_and(|entity| entity.has_velocity)
                 };
                 ensure_velocity(&set_velocity_commands, has_velocity, self_id)?;
-                // 旧端 `character_set_velocity` 把三轴原样写进角色状态，不立即移动；
-                // XGC 写 `Velocity.linear`，由下一物理固定步的 KCC 消费。
+                // `character_set_velocity` 只写 `Velocity.linear` 的三个分量，下一固定步才由 KCC 移动。
                 push_set(
                     &set_velocity_commands,
                     self_id,
@@ -251,8 +245,7 @@ pub(crate) fn register(
                 if !grounded {
                     return Ok(false);
                 }
-                // 与旧端 `velocity.y = speed.max(0.0)` 同口径：负值 / NaN 归零，
-                // +inf 原样保留（旧端同样没有有限值拦截）。
+                // `max` 将负值和 NaN 归零，正无穷仍会原样保留。
                 let speed = speed.max(0.0);
                 push_set(
                     &jump_commands,

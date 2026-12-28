@@ -283,10 +283,10 @@ mod tests {
             Subject::Entity(EntityId::from_raw(7)),
             "实体 ID 重复",
         )
-        .with_span(Span::new("scenes/a.scene.ron", 3, 9));
+        .with_span(Span::new("scenes/a.scene.json", 3, 9));
         let text = diag.to_string();
         assert!(text.contains("WORLD.DUP_ID"));
         assert!(text.contains("entity:7"));
-        assert!(text.contains("scenes/a.scene.ron:3:9"));
+        assert!(text.contains("scenes/a.scene.json:3:9"));
     }
 }

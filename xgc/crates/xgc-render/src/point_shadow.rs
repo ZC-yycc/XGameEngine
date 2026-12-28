@@ -1,13 +1,13 @@
-//! 点光立方体阴影：6 面深度图 + 主轴参考深度（与旧端 `scene_pipeline.rs` 同口径）。
+//! 点光立方体阴影由六面深度图和主轴参考深度共同决定。
 //!
-//! 旧端只认「第一盏 `casts_shadow` 且 `range > 0` 的点光」，六面各跑一次 depth-only
+//! 只处理第一盏 `casts_shadow` 且 `range > 0` 的点光，六面各跑一次 depth-only
 //! pass，主着色器再用 `texture_depth_cube` + `textureSampleCompareLevel` 做 3×3 PCF。
 //! 这里把 CPU 侧（矩阵 / 参考深度 / uniform 打包）与 GPU 资源（立方体深度图 + 面视图）
 //! 放在一处：主着色器与 XGC 的 `shadow.rs` 都只消费这里的产物。
 //!
 //! 关键口径：参考深度用**主轴分量** `max(|dx|,|dy|,|dz|)` 而不是欧氏距离。
-//! 立方体投影的 z/w 恰好是 `axis` 的函数，用 `length()` 会让斜面/角落整片变黑
-//! （旧端踩过、注释里写明）；另外六面的 u 轴都要镜像（`scale(-1,1,1)`），否则
+//! 立方体投影的 z/w 是 `axis` 的函数，用 `length()` 会让斜面和角落整片变黑。
+//! 六面的 u 轴都要镜像（`scale(-1,1,1)`），否则
 //! 影子会翻到光源的另一侧。
 
 use super::camera::{self, Mat4};
@@ -18,14 +18,13 @@ use xgc_world::{LightKind, SceneEnvironment, SceneLight};
 /// 立方体面数：+X / −X / +Y / −Y / +Z / −Z。
 pub(crate) const POINT_SHADOW_FACES: usize = 6;
 
-/// 采样比较偏置：旧端 `POINT_SHADOW_DEPTH_BIAS`。
+/// 采样比较偏置。
 pub(crate) const POINT_SHADOW_DEPTH_BIAS: f32 = 0.0035;
 
 /// 帧 uniform 里的点光阴影段：光位置（16 B）+ 参数（16 B）。
 ///
 /// 六面视图投影**不进**主帧 uniform：接收端只按方向选面采样，直接吃矩阵的只有阴影 pass，
-/// 那里每个面一张 64 B 的帧缓冲。旧端把矩阵塞进光照 uniform 是因为阴影 pass 复用同一个
-/// buffer（按 `face * 步长` 取段），XGC 拆出独立阴影帧后再带一份就是每帧白传 384 B。
+/// 每个面使用独立的 64 B 帧缓冲，再把矩阵传给主帧会每帧多传 384 B。
 pub(crate) const POINT_SHADOW_UNIFORM_BYTES: u64 = 32;
 
 /// 本帧要投影的那盏点光：六面矩阵 + 光位置 + 近远平面。
@@ -53,7 +52,7 @@ impl PointShadow {
         ] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        // x = near，y = 纹理步长（与旧端 `2.0 / resolution` 同义），z = 启用标记，
+        // x = near，y = 纹理步长（`2.0 / resolution`），z = 启用标记，
         // w = 比较偏置。
         for value in [
             self.near,
@@ -75,7 +74,7 @@ impl PointShadow {
 
 /// 从环境里挑出本帧投射立方体阴影的点光。
 ///
-/// 判据与旧端 `pick_point_shadow_slot` 一致，且**只在前 8 盏有效灯里找**：打包表之外
+/// **只在前 8 盏有效灯里找**。打包表之外
 /// 的灯根本不参与着色，为它跑 6 个 pass 是纯浪费（与 `primary_shadow_light` 同理）。
 pub(crate) fn pick_light(environment: &SceneEnvironment) -> Option<&SceneLight> {
     environment
@@ -91,7 +90,7 @@ pub(crate) fn pick_light(environment: &SceneEnvironment) -> Option<&SceneLight> 
         })
 }
 
-/// 由灯参数推出六面矩阵与近远平面（旧端 `render` 里的每帧准备同式）。
+/// 由灯参数推出六面矩阵与近远平面。
 pub(crate) fn plan(light: &SceneLight, resolution: u32) -> PointShadow {
     let far = if light.range.is_finite() {
         light.range.max(0.05)
@@ -110,7 +109,7 @@ pub(crate) fn plan(light: &SceneLight, resolution: u32) -> PointShadow {
 
 /// 六面视图投影：`flip_u * perspective * look_at`。
 ///
-/// 方向 / up 向量照 WebGPU 的立方体贴图映射表挑（旧端 `DIRS` / `UPS` 同表）；
+/// 方向和 up 向量按 WebGPU 的立方体贴图映射表选取，
 /// up 不能与视线共线，否则 `look_at` 退化，所以 ±Y 面用 ∓Z 当 up。
 pub(crate) fn point_shadow_matrices(
     center: [f32; 3],
@@ -378,7 +377,7 @@ mod tests {
         // 方向 → (应当命中的面, sc / tc 的线性轴)。这正是 WebGPU / D3D 的立方体贴图
         // 查表：u = 0.5·(sc/ma + 1)、v = 0.5·(tc/ma + 1)，ma = 主轴分量。
         // 任意 up 表互换、或漏掉 `flip_u`，都会让某个方向落到别的面、或镜像到另一侧；
-        // 只断言轴上点落在视锥内是抓不到的（旧端同样用这张表做回归）。
+        // 只断言轴上点落在视锥内无法发现这类错误。
         let cases: [LookupCase; 8] = [
             // +X：sc = -z、tc = -y
             ([1.0, 0.4, -0.2], 0, [0.0, 0.0, -1.0], [0.0, -1.0, 0.0]),
@@ -458,8 +457,8 @@ mod tests {
                 );
             }
         }
-        // 离轴点：主轴距离 6、欧氏距离 ≈ 6.403。参考深度必须走**主轴分量**——旧端注释
-        // 记录过用欧氏距离会让斜面整片压黑的真实事故。
+        // 离轴点的主轴距离为 6，欧氏距离约 6.403。参考深度必须用**主轴分量**，
+        // 实测使用欧氏距离会让斜面整片压黑。
         let off_axis = [6.0f32, 2.0, -1.0];
         let point = [
             center[0] + off_axis[0],

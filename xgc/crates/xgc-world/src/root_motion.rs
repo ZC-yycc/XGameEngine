@@ -1,7 +1,6 @@
 //! 根运动：把基础剪辑里某个显式节点的平移增量交给实体位置。
 //!
-//! 语义逐条对齐旧端 `crates/xgame-core/src/animation.rs` 的 `RootMotion` 与
-//! `crates/xgame-core/src/animation_runtime.rs::root_motion_delta`：
+//! 根运动在模拟和渲染两侧遵循相同约定。
 //!
 //! - 节点名由场景显式写（glTF 常同时有场景根 / 骨架包装根 / 髋骨，猜第一个根
 //!   节点会把不同 DCC 导出的资产解释成不同结果）。
@@ -53,7 +52,7 @@ impl RootMotion {
         Some(motion)
     }
 
-    /// 序列化成组件字段的 RON 形状（与旧端 `RootMotion` 同布局）。
+    /// 将根运动配置序列化为组件字段使用的 RON 文本。
     pub fn to_ron(&self) -> Result<String, String> {
         ron::ser::to_string(self).map_err(|err| format!("根运动配置序列化失败：{err}"))
     }
@@ -340,8 +339,7 @@ pub fn to_local_position(parent: &crate::GlobalTransform, world: [f32; 3]) -> [f
 /// 模型局部位移 → 世界位移（近似 `R_global × (S_global × local)`）。
 ///
 /// `GlobalTransform` 只有 TRS，没有剪切项；祖先「非均匀缩放 + 子级旋转」的精确
-/// 线性部分无法表示。旧端用完整世界矩阵，这里接受这处近似（现代场景的父级缩放
-/// 基本都是均匀的），并在文档里写明。
+/// 线性部分无法表示，因此带剪切的父链在这里会产生近似误差。
 pub fn to_world_delta(global: &crate::GlobalTransform, local: [f32; 3]) -> [f32; 3] {
     let scaled = [
         local[0] * global.scale[0],

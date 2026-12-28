@@ -13,6 +13,7 @@ use xgc_world::{builtin_registry, Command, Transform, World};
 
 use lua_value::{lua_to_value, value_to_lua};
 
+#[cfg(test)]
 mod api;
 mod audio_api;
 mod batch;
@@ -47,7 +48,6 @@ mod ui_api;
 mod ui_focus_api;
 mod ui_spawn_api;
 mod view;
-pub use api::{mounted_lua_api, MountedLuaApi};
 pub use audio_api::ScriptAudio;
 pub use compile::check_source;
 pub use input_api::{PadInput, RawInput, TouchInput};
@@ -145,8 +145,7 @@ impl LuaHost {
         commands: &Rc<RefCell<Vec<Command>>>,
         view: Option<Rc<RefCell<ScriptView>>>,
     ) -> Result<(), String> {
-        sandbox::bind_legacy_messages(&self.lua)
-            .map_err(|err| format!("注册旧端日志函数失败：{err}"))?;
+        sandbox::bind_log_functions(&self.lua).map_err(|err| format!("注册日志函数失败：{err}"))?;
         let api = self
             .lua
             .create_table()
@@ -278,36 +277,6 @@ impl LuaHost {
                 _ => return error.to_string(),
             }
         }
-    }
-
-    /// 调用生命周期钩子；脚本没有该函数时返回 false。
-    pub fn call_hook(&self, name: &str, dt: f32) -> Result<bool, String> {
-        self.with_budget(
-            || format!("Lua 钩子 {name} 失败"),
-            || {
-                let LuaValue::Function(function) = self.environment().get::<LuaValue>(name)? else {
-                    return Ok(false);
-                };
-                if name == "on_update" {
-                    function.call::<()>(dt)?;
-                } else {
-                    function.call::<()>(())?;
-                }
-                Ok(true)
-            },
-        )
-    }
-
-    /// 首次调用触发 `on_start`；重复调用返回 false。
-    pub fn start(&self) -> Result<bool, String> {
-        if self.started.replace(true) {
-            return Ok(false);
-        }
-        self.call_hook("on_start", 0.0)
-    }
-
-    pub fn update(&self, dt: f32) -> Result<bool, String> {
-        self.call_hook("on_update", dt)
     }
 
     fn register_world(&self, world: &Rc<RefCell<World>>) -> Result<(), String> {

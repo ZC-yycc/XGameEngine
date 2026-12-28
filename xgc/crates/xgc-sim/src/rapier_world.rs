@@ -1,4 +1,4 @@
-//! Rapier 刚体后端：与旧引擎同一套求解器与参数（rapier3d 0.22 + `simd-stable`）。
+//! 刚体后端使用 rapier3d 0.22 和 `simd-stable`。
 //!
 //! 普通刚体和坡面的接触事件从同一次物理步的窄相收集，触发依赖真实形状，固体依赖
 //! 活跃接触。角色有皮肤间隙，需要自己的扫掠和传感器查询，见 `character_kcc` 模块。
@@ -34,7 +34,7 @@ use motion::RapierMotionProvider;
 use slopes::{SlopeEntry, SlopeLink, SlopeSignature};
 use writeback::BodyWriteback;
 
-/// 旧引擎 `PhysicsConfig::default()` 的单步时长；`Simulation` 也用它。
+/// 物理求解与 `Simulation` 共用固定步长。
 pub const FIXED_DT: f32 = 1.0 / 60.0;
 
 /// 一套 rapier 世界 + 实体映射。
@@ -183,13 +183,12 @@ impl RapierWorld {
         self.ensure_characters(world);
         let collision_groups_changed = self.sync_collision_groups(world);
         self.sync_character_poses(world);
-        // 运动学体：脚本摆好的位置每步推给物理（与旧端 `push_kinematic_bodies` 同义）。
+        // 运动学体每步都要把脚本设置的位姿同步到物理后端。
         for link in &self.links {
             if !link.kinematic {
                 continue;
             }
-            // 旧端 `push_kinematic_bodies` 用的是世界矩阵；子实体的运动学体只有按世界
-            // 变换推才算对位置（局部推等于把子物体瞬移回父节点坐标系）。
+            // 子实体必须使用合成后的世界变换，否则会被移回父节点的局部坐标系。
             let Some(transform) = world_transform(world, link.key, &mut self.body_transform_chain)
             else {
                 continue;
@@ -498,7 +497,7 @@ mod tests {
         ))
     }
 
-    /// 旧端行为：动态立方体落到静态地面上，y = 半高、速度归零。
+    /// 动态立方体在静态地面上停稳后，中心高度应为半高，速度应归零。
     #[test]
     fn dynamic_cube_lands_on_static_ground() {
         let mut world = World::new();
@@ -599,7 +598,7 @@ mod tests {
         assert!(changed, "落地后姿态应被接触力矩改变：{rotation:?}");
     }
 
-    /// 同一场景两次运行必须逐位一致（截图 / 割接可比的前提）。
+    /// 同一场景两次运行必须逐位一致，才能比较渲染截图。
     #[test]
     fn stepping_is_deterministic() {
         let run = || {

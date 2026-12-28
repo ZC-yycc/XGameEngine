@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $command = Join-Path $root '一键构建.cmd'
 $body = [IO.File]::ReadAllText($command)
-if ($body -match '[^\x00-\x7f]|xgame-editor\.exe' -or $body -notmatch 'exit /b %EXITCODE%') {
+if ($body -match '[^\x00-\x7f]' -or $body -notmatch 'exit /b %EXITCODE%') {
     throw '一键构建入口必须用 ASCII 且原样传回构建失败。'
 }
 . (Join-Path $PSScriptRoot 'release.ps1')

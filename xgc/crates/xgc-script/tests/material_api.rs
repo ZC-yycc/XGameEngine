@@ -1,6 +1,6 @@
-//! 旧脚本材质 API：`material_asset` / `set_material_asset` / `set_material` / `clear_material`。
+//! 材质脚本接口 `material_asset` / `set_material_asset` / `set_material` / `clear_material`。
 //!
-//! 旧端契约：共享 `.mat` 资产引用与逐实体覆盖互相独立；`set_material` 只改覆盖，
+//! 共享 `.mat` 资产引用与逐实体覆盖互相独立。`set_material` 只改覆盖，
 //! `clear_material` 只清覆盖，`set_material_asset` 只改资产引用；缺失实体全部静默。
 //! 测试同时钉住同帧读回、非有限值兜底 / 钳位，以及 `xgc.add` 后同一帧写资产。
 

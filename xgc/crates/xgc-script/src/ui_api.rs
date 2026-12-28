@@ -1,6 +1,6 @@
-//! 旧引擎 UI 脚本 API：布局 / 文本 / 样式的 setter 与 getter。
+//! 脚本读写 UI 布局、文本和样式。
 //!
-//! 语义与旧端 `xgame-script/src/ui_ctx.rs` 逐条对齐：
+//! 下面的约定同时适用于编辑器 Play 和独立播放器。
 //!
 //! - `ui_set_size` 保持 `offset_min`（左上角）不动，只改 `offset_max`；
 //! - `ui_set_pos` 保持尺寸，平移 `offset_min` / `offset_max`；
@@ -10,10 +10,8 @@
 //!
 //! # 同帧写入必须互相看见
 //!
-//! 脚本一帧内可能先 `ui_set_size` 再 `ui_set_pos`（或反过来）。旧端 setter 直接
-//! 改运行时 `UiElement`，第二次调用看到的是第一次改完的值；这里写操作走命令队列，
-//! 所以读「当前值」先看队列里同实体 / 同字段尚未结算的 `SetField`，没有才退回帧首
-//! 快照。少了这一步，后一次调用会拿帧首的旧矩形覆盖前一次的结果。
+//! 同帧可交替调用 `ui_set_size` 和 `ui_set_pos`。读取当前值时须先查同实体、同字段
+//! 尚未结算的 `SetField` 命令，缺失时才用帧首快照，防止第二次调用用过期矩形覆盖第一次修改。
 //!
 //! 焦点三件套（`ui_focused` / `ui_set_focus` / `ui_clear_focus`）在
 //! `ui_focus_api`：写 `ui.interaction.focused`，不需要新组件字段。
@@ -22,7 +20,7 @@
 //!
 //! 运行时创建四函数（`ui_spawn_label` / `ui_spawn_button` / `ui_spawn_panel` /
 //! `ui_spawn_image`）在 `ui_spawn_api`：走 `Command::Spawn` 生成六件套组件，
-//! 同帧就能对新 id 调 setter / 焦点（旧端同样是「先建元素再改」）。
+//! 同帧即可用返回的 ID 设置样式和焦点。
 
 use mlua::Lua;
 use std::rc::Rc;
@@ -134,7 +132,7 @@ fn color(r: f32, g: f32, b: f32, a: f32) -> FieldValue {
     FieldValue::Vec4([linear(r), linear(g), linear(b), f64::from(a)])
 }
 
-/// 注册全部 UI 脚本函数。`legacy::register` 里一行调用。
+/// 注册全部 UI 脚本函数。`register` 里一行调用。
 pub fn register(lua: &Lua, commands: &Commands, view: &View) -> Result<(), String> {
     let globals = lua.globals();
 

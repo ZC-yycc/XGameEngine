@@ -151,14 +151,14 @@ fn lifecycle_hooks_run_once_and_update() {
     host.run(
         "life",
         "value = 0
-         function on_start() value = 1 end
-         function on_update(dt) value = value + dt end
+         function start(ctx) assert(type(ctx) == 'table'); value = 1 end
+         function update(ctx) assert(type(ctx) == 'table'); value = value + 0.5 end
          function on_destroy() value = -1 end",
     )
     .unwrap();
     assert!(host.start().unwrap());
-    assert!(!host.start().unwrap(), "on_start 只触发一次");
-    assert!(host.update(0.5).unwrap());
+    assert!(!host.start().unwrap(), "start 只触发一次");
+    assert!(host.update().unwrap());
     assert_eq!(host.eval::<f64>("return value").unwrap(), 1.5);
     assert!(host.destroy().unwrap());
     assert_eq!(host.eval::<f64>("return value").unwrap(), -1.0);
@@ -180,6 +180,34 @@ fn scripts_can_spawn_and_despawn_entities() {
 }
 
 #[test]
+fn mounted_entities_dispatch_only_the_documented_hooks() {
+    use xgc_world::{Script, Transform, World};
+
+    let dir = Scratch::new();
+    std::fs::write(
+        dir.0.join("names.lua"),
+        r#"
+        function on_start() xgc.add(0, "core.velocity") end
+        function on_update() xgc.set(0, "core.transform", "position", {x=9,y=0,z=0}) end
+        "#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    let entity = world.spawn((
+        Transform::default(),
+        Script {
+            paths: vec!["names.lua".into()],
+        },
+    ));
+    let id = world.entity(entity).unwrap();
+    let mut runtime = xgc_script::ScriptRuntime::new(&dir.0);
+    runtime.run_frame(&mut world, 1.0 / 60.0);
+    let entity = world.key(id).unwrap();
+    assert!(world.get::<xgc_world::Velocity>(entity).is_none());
+    assert_eq!(world.get::<Transform>(entity).unwrap().position, [0.0; 3]);
+}
+
+#[test]
 fn runtime_drives_script_entities_and_reloads() {
     use xgc_world::{Script, Transform, World};
 
@@ -187,7 +215,7 @@ fn runtime_drives_script_entities_and_reloads() {
     let path = dir.0.join("move.lua");
     std::fs::write(
         &path,
-        "function on_update(dt)\n  xgc.set(0, 'core.transform', 'position', {x=2.0, y=3.0, z=4.0})\nend\n",
+        "function update(ctx)\n  xgc.set(0, 'core.transform', 'position', {x=2.0, y=3.0, z=4.0})\nend\n",
     )
     .unwrap();
     let mut world = World::new();
@@ -207,7 +235,7 @@ fn runtime_drives_script_entities_and_reloads() {
 
     std::fs::write(
         &path,
-        "function on_update(dt)\n  xgc.set(0, 'core.transform', 'position', {x=9.0, y=0.0, z=0.0})\nend\n",
+        "function update(ctx)\n  xgc.set(0, 'core.transform', 'position', {x=9.0, y=0.0, z=0.0})\nend\n",
     )
     .unwrap();
     runtime.reload_all().unwrap();
@@ -346,7 +374,7 @@ fn runtime_adds_and_removes_components_via_commands() {
     let path = dir.0.join("components.lua");
     std::fs::write(
         &path,
-        "function on_update(dt) xgc.add(0, 'core.velocity') end\n",
+        "function update(ctx) xgc.add(0, 'core.velocity') end\n",
     )
     .unwrap();
     let mut world = World::new();
@@ -363,7 +391,7 @@ fn runtime_adds_and_removes_components_via_commands() {
 
     std::fs::write(
         &path,
-        "function on_update(dt) xgc.remove(0, 'core.velocity') end\n",
+        "function update(ctx) xgc.remove(0, 'core.velocity') end\n",
     )
     .unwrap();
     runtime.reload_all().unwrap();
@@ -372,7 +400,7 @@ fn runtime_adds_and_removes_components_via_commands() {
 }
 
 #[test]
-fn legacy_update_rotates_with_delta() {
+fn update_rotates_with_delta() {
     use xgc_world::{Script, Transform, World};
 
     let dir = Scratch::new();
@@ -397,7 +425,7 @@ fn legacy_update_rotates_with_delta() {
 }
 
 #[test]
-fn legacy_entity_lookup_and_set_pos() {
+fn entity_lookup_and_set_pos() {
     use xgc_world::{Name, Script, Transform, World};
 
     let dir = Scratch::new();
@@ -432,7 +460,7 @@ fn legacy_entity_lookup_and_set_pos() {
 }
 
 #[test]
-fn legacy_ui_api_writes_element_fields() {
+fn ui_api_writes_element_fields() {
     use xgc_world::{Script, UiElement, UiInteraction, World};
 
     let dir = Scratch::new();
@@ -462,7 +490,7 @@ fn legacy_ui_api_writes_element_fields() {
 }
 
 #[test]
-fn legacy_ui_color_arguments_are_srgb() {
+fn ui_color_arguments_are_srgb() {
     use xgc_world::{Script, UiElement, World};
 
     // 脚本给的是 sRGB（美术直觉）：组件里必须存线性值，渲染端才不会被编码两次。
@@ -493,7 +521,7 @@ fn legacy_ui_color_arguments_are_srgb() {
 }
 
 #[test]
-fn legacy_input_action_sets_velocity() {
+fn input_action_sets_velocity() {
     use xgc_world::{Script, Transform, Velocity, World};
 
     let dir = Scratch::new();

@@ -1,60 +1,11 @@
-//! `xgc compare-headless <旧 headless.json> <世界.json>`：统计对照。
+//! PNG / PPM 的逐像素对照及余差分析。
 
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_migrate::compare_headless;
 use xgc_render::{diff_breakdown, diff_images, ImageData};
-use xgc_store::load_world;
 
-pub fn compare(old: Option<&str>, world: Option<&str>) -> ExitCode {
-    let (Some(old), Some(world)) = (old, world) else {
-        eprintln!("用法：xgc compare-headless <旧 headless.json> <世界.json>");
-        return ExitCode::from(2);
-    };
-    let text = match std::fs::read_to_string(Path::new(old)) {
-        Ok(text) => text,
-        Err(err) => {
-            eprintln!("读取旧 headless JSON 失败：{err}");
-            return ExitCode::from(2);
-        }
-    };
-    let data = match load_world(Path::new(world)) {
-        Ok(data) => data,
-        Err(err) => {
-            eprintln!("读取世界失败：{err}");
-            return ExitCode::from(2);
-        }
-    };
-    match compare_headless(&text, &data) {
-        Ok(report) => {
-            println!(
-                "compare-headless: entities {} / bodies {} / colliders {} / emitters {} / audio {}",
-                report.new.entities,
-                report.new.bodies,
-                report.new.colliders,
-                report.new.emitters,
-                report.new.audio_active
-            );
-            for line in &report.differences {
-                eprintln!("差异：{line}");
-            }
-            if report.differences.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }
-        Err(errors) => {
-            for line in errors {
-                eprintln!("{line}");
-            }
-            ExitCode::from(1)
-        }
-    }
-}
-
-/// `xgc image-diff <旧图> <新图> [阈值] [report]`：PNG / PPM 逐像素差异。
+/// `xgc image-diff <参考图> <待测图> [阈值] [report]`：PNG / PPM 逐像素差异。
 ///
 /// 第四个参数写 `report` 时额外打印「余差归因」：按最大通道差把像素分成
 /// 相同 / ±1 / 2-3 / 4-7 / >=8 五桶，再给三通道均值与最差的 16×9 块。
@@ -71,11 +22,11 @@ pub fn image(
     report: Option<&str>,
 ) -> ExitCode {
     let (Some(old), Some(new)) = (old, new) else {
-        eprintln!("用法：xgc image-diff <旧图> <新图> [阈值] [report]");
+        eprintln!("用法：xgc image-diff <参考图> <待测图> [阈值] [report]");
         return ExitCode::from(2);
     };
     if !matches!(report, None | Some("report")) {
-        eprintln!("用法：xgc image-diff <旧图> <新图> [阈值] [report]");
+        eprintln!("用法：xgc image-diff <参考图> <待测图> [阈值] [report]");
         return ExitCode::from(2);
     }
     let threshold = threshold

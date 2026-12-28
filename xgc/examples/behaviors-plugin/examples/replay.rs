@@ -1,8 +1,7 @@
 //! 用共用脚本帧宿主回放本机构建的可信 DLL。样例只负责构造夹具与核对结果。
 
 use glam::{DMat4, DQuat, DVec3, EulerRot, Quat};
-use serde::Deserialize;
-use std::{cell::RefCell, collections::BTreeMap, error::Error, ffi::OsStr, fs, path::Path, rc::Rc};
+use std::{cell::RefCell, error::Error, ffi::OsStr, fs, path::Path, rc::Rc};
 use xgc_base::{plugin_metadata::Hook, EntityId};
 use xgc_host::{
     asset_paths,
@@ -15,33 +14,16 @@ use xgc_world::{
     Value, World, WorldData,
 };
 
-const FRAMES: [u32; 7] = [1, 30, 60, 90, 120, 150, 300];
+#[path = "../fixtures/poses.rs"]
+mod poses;
+
+const STEP: f32 = 1.0 / 60.0;
 const ROTATION_TOLERANCE: f32 = 3e-6;
 const HEIGHT_TOLERANCE: f32 = 5e-5;
 const SPINNER: &str = "behaviors.spinner";
 const BOBBER: &str = "behaviors.bobber";
 const START_LOG: &str = "Bobber 已接管这个实体的 Y 轴";
 const DESTROY_LOG: &str = "Bobber 交还了这个实体";
-
-#[derive(Deserialize)]
-struct Samples {
-    dt: f32,
-    initial: BTreeMap<String, Pose>,
-    checkpoints: BTreeMap<u32, Checkpoint>,
-}
-
-#[derive(Deserialize)]
-struct Pose {
-    id: u64,
-    position: [f32; 3],
-    rotation: [f32; 4],
-}
-
-#[derive(Deserialize)]
-struct Checkpoint {
-    spinner_rotation: [f32; 4],
-    bobber_position: [f32; 3],
-}
 
 #[derive(Clone, Copy)]
 struct Actor {
@@ -57,12 +39,11 @@ impl Actor {
         }
     }
 
-    fn entity_data(self, pose: &Pose) -> EntityData {
+    fn entity_data(self, position: [f32; 3]) -> EntityData {
         let mut data = transform_entity(
             self.entity,
             Transform {
-                position: pose.position,
-                rotation: pose.rotation,
+                position,
                 ..Default::default()
             },
         );
@@ -190,9 +171,9 @@ fn assert_xz(got: [f32; 3], expected: [f32; 3]) {
     }
 }
 
-fn actors(plugins: &NativePlugins, samples: &Samples) -> [Actor; 2] {
-    [(SPINNER, "RustSpinner"), (BOBBER, "RustBobber")].map(|(name, label)| Actor {
-        entity: EntityId::from_raw(samples.initial[label].id),
+fn actors(plugins: &NativePlugins) -> [Actor; 2] {
+    [(SPINNER, 2), (BOBBER, 3)].map(|(name, id)| Actor {
+        entity: EntityId::from_raw(id),
         component: ComponentId(
             plugins
                 .components()
@@ -204,14 +185,14 @@ fn actors(plugins: &NativePlugins, samples: &Samples) -> [Actor; 2] {
     })
 }
 
-fn init_world(plugins: &NativePlugins, [spinner, bobber]: [Actor; 2], samples: &Samples) -> World {
+fn init_world(plugins: &NativePlugins, [spinner, bobber]: [Actor; 2]) -> World {
     let mut world = plugins.components().create_world();
     world
         .restore_world_data(&WorldData {
             next_id: 4,
             entities: vec![
-                spinner.entity_data(&samples.initial["RustSpinner"]),
-                bobber.entity_data(&samples.initial["RustBobber"]),
+                spinner.entity_data([-3.0, 1.5, 0.0]),
+                bobber.entity_data(poses::expected(0).1),
             ],
             ..Default::default()
         })
@@ -228,41 +209,35 @@ fn init_world(plugins: &NativePlugins, [spinner, bobber]: [Actor; 2], samples: &
     world
 }
 
-fn inert_spinner(plugins: &NativePlugins, actors: [Actor; 2], samples: &Samples) {
+fn inert_spinner(plugins: &NativePlugins, actors: [Actor; 2]) {
     let [spinner, _] = actors;
-    let world = init_world(plugins, actors, samples);
-    let mut runner = runner(world, samples.dt, None);
+    let world = init_world(plugins, actors);
+    let mut runner = runner(world, STEP, None);
     runner.step().expect("未启用原生插件也能固定步进");
     let actual = pose(runner.world(), spinner.entity).rotation;
-    assert_eq!(actual, samples.initial["RustSpinner"].rotation);
-    assert!(quat_error(actual, samples.checkpoints[&1].spinner_rotation) > ROTATION_TOLERANCE);
+    assert_eq!(actual, poses::expected(0).0);
+    assert!(quat_error(actual, poses::expected(1).0) > ROTATION_TOLERANCE);
 }
 
-fn old_checkpoints(
-    plugins: &NativePlugins,
-    actors: [Actor; 2],
-    samples: &Samples,
-    report: bool,
-) -> Vec<u64> {
+fn replay(plugins: &NativePlugins, actors: [Actor; 2], report: bool) -> Vec<u64> {
     let [spinner, bobber] = actors;
-    let mut runner = runner(init_world(plugins, actors, samples), samples.dt, None);
+    let mut runner = runner(init_world(plugins, actors), STEP, None);
     let logs = enable_native(&mut runner, plugins);
     assert_bobber_logs(&logs, bobber, &[]);
     let mut hashes = vec![runner.world().state_hash()];
-    for step in 1..=FRAMES[FRAMES.len() - 1] {
+    for step in 1..=300 {
         assert_eq!(
             runner.step().expect("执行原生行为固定步"),
             u64::from(step - 1)
         );
         let world = runner.world();
         hashes.push(world.state_hash());
-        if let Some(reference) = samples.checkpoints.get(&step) {
+        if poses::FRAMES.contains(&step) {
+            let (expected_rotation, expected_position) = poses::expected(step);
             let position = pose(world, bobber.entity).position;
-            let rotation_error = quat_error(
-                pose(world, spinner.entity).rotation,
-                reference.spinner_rotation,
-            );
-            let height_error = (position[1] - reference.bobber_position[1]).abs();
+            let rotation_error =
+                quat_error(pose(world, spinner.entity).rotation, expected_rotation);
+            let height_error = (position[1] - expected_position[1]).abs();
             assert!(
                 rotation_error <= ROTATION_TOLERANCE,
                 "步 {step}: quat {rotation_error:e}"
@@ -271,7 +246,7 @@ fn old_checkpoints(
                 height_error <= HEIGHT_TOLERANCE,
                 "步 {step}: Y {height_error:e}"
             );
-            assert_xz(position, reference.bobber_position);
+            assert_xz(position, expected_position);
             if report {
                 println!("步 {step:3} | Spinner 四元数误差 {rotation_error:.3e} | Bobber Y 误差 {height_error:.3e} m");
             }
@@ -284,10 +259,10 @@ fn old_checkpoints(
     hashes
 }
 
-fn expanded_boundaries(plugins: &NativePlugins, actors: [Actor; 2], samples: &Samples) {
+fn expanded_boundaries(plugins: &NativePlugins, actors: [Actor; 2]) {
     let [spinner, bobber] = actors;
     let entity = bobber.entity;
-    let mut runner = runner(init_world(plugins, actors, samples), 0.25, None);
+    let mut runner = runner(init_world(plugins, actors), 0.25, None);
     let logs = enable_native(&mut runner, plugins);
     let rotation = yxz([21.5, 37.0, -18.25]).to_array().map(f64::from);
     let initial = [10.0, 4.0, -20.0];
@@ -372,7 +347,7 @@ fn matrix(transform: Transform) -> DMat4 {
     )
 }
 
-fn affine_after_lua(plugins: &NativePlugins, actors: [Actor; 2], samples: &Samples) {
+fn affine_after_lua(plugins: &NativePlugins, actors: [Actor; 2]) {
     let [_, bobber] = actors;
     let root = Transform {
         position: [5.0, 3.0, -2.0],
@@ -386,7 +361,7 @@ fn affine_after_lua(plugins: &NativePlugins, actors: [Actor; 2], samples: &Sampl
     };
     let root_id = EntityId::from_raw(4);
     let middle_id = EntityId::from_raw(5);
-    let mut world = init_world(plugins, actors, samples);
+    let mut world = init_world(plugins, actors);
     let mut data = world.world_data();
     data.next_id = 6;
     let bobber_data = data
@@ -460,23 +435,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             verified_library: None,
         }])?
     };
-    let samples: Samples = serde_json::from_str(include_str!("../fixtures/old-checkpoints.json"))?;
-    assert_eq!(
-        samples.checkpoints.keys().copied().collect::<Vec<_>>(),
-        FRAMES
-    );
-    assert_eq!(samples.dt, 1.0 / 60.0);
-    let actors = actors(&plugins, &samples);
-    inert_spinner(&plugins, actors, &samples);
-    let hashes = old_checkpoints(&plugins, actors, &samples, true);
+    let actors = actors(&plugins);
+    inert_spinner(&plugins, actors);
+    let hashes = replay(&plugins, actors, true);
     assert_eq!(hashes.len(), 301);
-    assert_eq!(hashes, old_checkpoints(&plugins, actors, &samples, false));
+    assert_eq!(hashes, replay(&plugins, actors, false));
     println!(
         "两次 DLL 回放的 {} 个世界摘要一致，末步 {:016x}",
         hashes.len(),
         hashes.last().unwrap()
     );
-    expanded_boundaries(&plugins, actors, &samples);
-    affine_after_lua(&plugins, actors, &samples);
+    expanded_boundaries(&plugins, actors);
+    affine_after_lua(&plugins, actors);
     Ok(())
 }

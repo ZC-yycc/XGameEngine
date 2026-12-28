@@ -461,8 +461,8 @@ impl super::Renderer {
                 .get_or_insert_with(|| crate::bloom::BloomStage::new(context));
             stats.passes += stage.render(context, scene, bloom, exposure);
         } else if let Some(stage) = self.bloom_stage.as_mut() {
-            // 旧端在 `intensity == 0` 时把链整份丢掉：留着就白占显存，
-            // 关闭态还会把上一轮的残留视图绑进 tone-map。
+            // 当 `intensity == 0` 时释放整条链，避免占用显存，
+            // 也避免把上一轮的残留视图绑进 tone-map。
             stage.release();
         }
         // 关着时链已被释放（`views()` 回 `None`），这里退化成绑场景纹理占位：
@@ -470,7 +470,7 @@ impl super::Renderer {
         let glow = self.bloom_stage.as_ref().and_then(|stage| stage.views());
         let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
         let format = output.format();
-        // 旧端纪律：开着 TAA 时 FXAA 让位（显示空间只保留一种抗锯齿）。
+        // 开启 TAA 时关闭 FXAA，显示空间只保留一种抗锯齿。
         let fxaa = if self.taa.enabled {
             FxaaSettings::default()
         } else {
@@ -522,7 +522,7 @@ impl super::Renderer {
 
 #[cfg(test)]
 impl super::Renderer {
-    /// 只给测试：关掉光晕后链必须整份释放（旧端 `intensity == 0` 丢链的合同）。
+    /// 测试检查关闭光晕后中间链是否完整释放。
     pub(crate) fn bloom_chain_size(&self) -> Option<(u32, u32)> {
         self.bloom_stage
             .as_ref()

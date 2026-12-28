@@ -1,16 +1,13 @@
-//! `xgc check` 只读：按输入选择 schema、单世界、旧迁移源或原生项目。
+//! `xgc check` 只读：按输入选择 schema、单世界或原生项目。
 
-use std::fs;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_migrate::{check_old_project, ProjectCheckReport};
 use xgc_reflect::Registry;
 use xgc_store::load_world;
 use xgc_world::World;
 
-pub(crate) mod project;
+mod project;
 
 pub fn check(path: Option<&str>) -> ExitCode {
     let registry = xgc_world::builtin_registry();
@@ -31,33 +28,48 @@ pub fn check(path: Option<&str>) -> ExitCode {
         return print_project(project::check(target));
     }
     if target.is_dir() {
-        let manifest = target.join("project.xgc");
-        // 只有确知原生清单不存在才把目录当作迁移源，坏清单必须报错。
-        return match fs::symlink_metadata(&manifest) {
-            Err(err) if err.kind() == ErrorKind::NotFound => {
-                print_project(check_old_project(target).map_err(|err| err.to_string()))
-            }
-            _ => print_project(project::check(&manifest)),
-        };
+        return print_project(project::check(&target.join("project.xgc")));
     }
     check_world(target, &registry)
 }
 
+#[derive(Default)]
+struct ProjectCheckReport {
+    name: String,
+    scenes: usize,
+    entities: usize,
+    prefabs: usize,
+    scripts: usize,
+    assets: usize,
+    problems: Vec<String>,
+}
+
 fn print_project(result: Result<ProjectCheckReport, String>) -> ExitCode {
-    match result {
-        Ok(report) => {
-            println!("{}", report.render());
-            if report.has_problems() {
-                ExitCode::from(2)
-            } else {
-                ExitCode::SUCCESS
-            }
-        }
+    let report = match result {
+        Ok(report) => report,
         Err(err) => {
             eprintln!("项目检查失败：{err}");
-            ExitCode::from(1)
+            return ExitCode::from(1);
         }
+    };
+    println!(
+        "check: project={} scenes={} entities={} prefabs={} scripts={} assets={} problems={}",
+        report.name,
+        report.scenes,
+        report.entities,
+        report.prefabs,
+        report.scripts,
+        report.assets,
+        report.problems.len()
+    );
+    if report.problems.is_empty() {
+        println!("check: OK");
+        return ExitCode::SUCCESS;
     }
+    for problem in report.problems {
+        println!("  problem: {problem}");
+    }
+    ExitCode::from(2)
 }
 
 fn check_world(path: &Path, registry: &Registry) -> ExitCode {

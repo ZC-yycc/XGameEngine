@@ -35,7 +35,6 @@ Scripts/Jumper.lua
 Scripts/Jumper.lua.meta
 Scripts/Spinner.lua
 Scripts/Spinner.lua.meta
-entity-id-map.json
 input.ron
 scenes/character.json
 scenes/components.json

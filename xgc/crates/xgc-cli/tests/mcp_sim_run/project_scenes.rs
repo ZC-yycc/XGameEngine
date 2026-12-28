@@ -14,12 +14,12 @@ const MANIFEST: &str = r#"(
     next_entity_id: 100,
     name: "Agent scene preview",
     scene_catalog: (
-        entry_scene: "  Levels\\Workshop.ron  ",
-        build_order: ["Levels/Workshop.ron", "Levels/Annex.ron", "Levels/Roof.ron"],
+        entry_scene: "  Levels\\Workshop.json  ",
+        build_order: ["Levels/Workshop.json", "Levels/Annex.json", "Levels/Roof.json"],
         files: [
-            (scene: "Levels/Roof.ron", world: "maps/tower.json"),
-            (scene: "Levels/Workshop.ron", world: "maps/entry.json"),
-            (scene: "Levels/Annex.ron", world: "maps/bridge.json"),
+            (scene: "Levels/Roof.json", world: "maps/tower.json"),
+            (scene: "Levels/Workshop.json", world: "maps/entry.json"),
+            (scene: "Levels/Annex.json", world: "maps/bridge.json"),
         ],
     ),
     content: (models: "Models", textures: "Textures", audio: "Audio",
@@ -27,7 +27,7 @@ const MANIFEST: &str = r#"(
 )"#;
 
 const WORKSHOP: &str = r#"
-    local here = [[  Levels\Workshop.ron  ]]
+    local here = [[  Levels\Workshop.json  ]]
     function update(ctx)
         if scene_count(ctx) == 0 then
             assert(current_scene(ctx) == "" and scene_index(ctx) == nil)
@@ -38,7 +38,7 @@ const WORKSHOP: &str = r#"
         assert(current_scene(ctx) == here)
         assert(pos(ctx).x == 10 or pos(ctx).x == 41)
         load_scene_at(ctx, 2)
-        load_scene(ctx, [[  Levels\Annex.ron  ]])
+        load_scene(ctx, [[  Levels\Annex.json  ]])
         assert(current_scene(ctx) == here)
     end
 "#;
@@ -46,14 +46,14 @@ const WORKSHOP: &str = r#"
 const ANNEX: &str = r#"
     function start(ctx)
         assert(pos(ctx).x == 20, "replay continued after the first changed checkpoint")
-        assert(current_scene(ctx) == [[  Levels\Annex.ron  ]] and scene_index(ctx) == 1)
+        assert(current_scene(ctx) == [[  Levels\Annex.json  ]] and scene_index(ctx) == 1)
         load_scene_at(ctx, 2)
     end
 "#;
 
 const ROOF: &str = r#"
     function start(ctx)
-        assert(current_scene(ctx) == 'Levels/Roof.ron' and scene_index(ctx) == 2)
+        assert(current_scene(ctx) == 'Levels/Roof.json' and scene_index(ctx) == 2)
         assert(ui_spawn_panel(ctx, 0, 0, 4, 4) ~= 0)
         set_pos(ctx, delta(ctx) == 0.25 and 33 or 34, 0, 0)
     end

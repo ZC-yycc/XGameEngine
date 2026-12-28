@@ -149,7 +149,7 @@ impl RapierWorld {
 
     /// 角色每帧移动：探地 → 竖直重力 → collide-and-slide → 台阶试探 → 贴地吸附 → 写回。
     ///
-    /// 顺序照着旧端 `move_character`（`xgame-physics/src/world.rs`）：KCC 只给
+    /// KCC 只给
     /// `EffectiveCharacterMovement.translation`，`grounded` / `autostep` / `snap_to_ground`
     /// 全部自实现，因为 rapier 0.22 在胶囊角色上这几项都不可用（见 `character_kcc` 模块文档）。
     pub(super) fn move_characters(&mut self, world: &mut World) {
@@ -225,13 +225,13 @@ impl RapierWorld {
             });
             let steep = before.as_ref().is_some_and(|hit| hit.normal.y < limit_cos);
             // 迟滞带：坡度超过 `slope_limit + 10°` 的坡站不住，角色会沿坡面滑下去；
-            // `slope_limit..+10°` 之内只"爬不上去"，不主动下滑（旧端 `min_slope_slide_angle` 同式）。
+            // 在迟滞带内无法上爬，但也不会主动下滑。
             let slip_cos = character_kcc::slip_limit(&def).to_radians().cos();
             let slipping =
                 grounded_at_start && before.as_ref().is_some_and(|hit| hit.normal.y < slip_cos);
 
-            // ② 竖直速度：着地清掉向下分量，腾空按重力累加（旧端脚本层同口径、无终端速度）。
-            // 一次性位移（旧 `character_move`）不经过这条：它只按给定米数移动，旧速度不参与。
+            // ② 着地时清掉向下的竖直速度，腾空时按重力累加，不限制终端速度。
+            // 一次性 `character_move` 只按给定米数移动，先前的速度不参与。
             if !has_move {
                 if grounded_at_start {
                     // 站不住的陡坡别清速度：清了就永远"站"在坡面上，重力再也进不来。
@@ -281,15 +281,13 @@ impl RapierWorld {
             );
             let mut next = translate(&start, moved.translation);
 
-            // ④ 陡坡当墙：水平顶陡坡时 KCC 会把接触切向当成"想爬坡"而放行，这里按旧 XGC 合同
-            // 降级成竖直墙 —— 去掉抬升、消掉朝墙里的水平分量，角色沿墙横向滑。可行走坡的
-            // 法线余弦高于 `slope_limit`，不会走到这里。
+            // ④ 角色水平顶向陡坡时，KCC 可能沿接触切向抬升。将不可攀爬的坡面当作墙，
+            // 去掉抬升并消除朝墙内的水平分量，只保留沿墙滑动。
             //
             // 两个门禁缺一不可：接触列表里也混着**普通竖直墙**（`n.y ≈ 0`）与天花板。
             // 一旦无条件清竖直位移，跳跃会被吞掉（起跳帧位移被清零、`grounded` 又写成 true，
             // 速度却留着，松开墙才突然弹起），下落会被挂在墙上（`vy` 每帧累加却在释放时
-            // 一次性放行）。旧端同样只在 `grounded_at_start && is_steep && desired.y < 0`
-            // 时才做坡面投影（`crates/xgame-physics/src/world.rs:571-582`）。
+            // 一次性放行）。仅在起步着地且没有向上意图时处理陡坡接触。
             // 正在沿陡坡下滑时不能走这条分支：把竖直位移清零等于又"站住"了。
             let steep_contact = !has_move
                 && grounded_at_start
@@ -329,9 +327,8 @@ impl RapierWorld {
                 && !self.wall_normals.is_empty()
             {
                 let dir = wanted / want_len;
-                // 扫掠距离是 `want_len + radius + 0.02`（旧端同式）：必须越过台阶前沿多一个
-                // 半径，落点才在台面上而不是立面里；因此采纳后这一帧会拿到比请求更大的水平
-                // 位移（最多 `radius + 0.02`），这是上台阶的固有代价，不是滑动速度失控。
+                // 扫掠距离为 `want_len + radius + 0.02`。多越过台阶前沿一个半径，
+                // 胶囊才能落在台面上。成功时本帧水平位移可能比请求值多 `radius + 0.02`。
                 if let Some(stepped) = character_kcc::try_step_up(
                     &self.bodies,
                     &self.colliders,
@@ -397,8 +394,8 @@ impl RapierWorld {
             }
 
             // ⑦ 终局地面判定：写回 `grounded` / `ground_normal` / `sliding_down_slope`。
-            // 探地距离用 `snap + prediction` 与起始探地与旧端终局探地一致：角色站在坡边
-            // 半悬空时 `grounded` 仍按严格 `prediction` 判，但法线能读到下面坡面的真实方向。
+            // 起始和结束探地都使用 `snap + prediction`。在坡边半悬空时仍能读到坡面法线，
+            // 但着地判定依然使用更严格的 `prediction`。
             let after = character_kcc::probe_ground(
                 &self.bodies,
                 &self.colliders,
@@ -425,8 +422,7 @@ impl RapierWorld {
             velocity.linear[0] = (next.translation.x - start.translation.x) / dt;
             velocity.linear[2] = (next.translation.z - start.translation.z) / dt;
             if has_move {
-                // 一次性位移把三轴实际位移都写回速度，与旧端 `move_character_internal`
-                // 的 `effective / dt` 同口径；下一帧没有新位移时再按常规速度/重力推进。
+                // 一次性位移按三轴实际位移除以 dt 回写速度。下一帧没有新位移时再按速度和重力推进。
                 velocity.linear[1] = (next.translation.y - start.translation.y) / dt;
             }
             if let Some(body) = self.bodies.get_mut(link.body) {

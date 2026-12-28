@@ -1,19 +1,19 @@
-//! builtin 网格必须是真实几何，且与旧端 `crates/xgame-render/src/mesh.rs` 的生成器逐顶点一致。
+//! 内建网格须有真实几何，逐顶点验证面法线与拓扑。
 
 use xgc_render::builtin_mesh;
 
 #[test]
 fn builtin_models_have_real_geometry() {
     let cube = builtin_mesh("builtin://cube").unwrap();
-    // 旧端 cube 每面 4 个角（24 顶点）、6 面各 2 个三角形。
+    // 立方体每面 4 个角（24 顶点），6 面各 2 个三角形。
     assert_eq!(cube.positions.len(), 24);
     assert_eq!(cube.indices.len(), 36);
     let sphere = builtin_mesh("builtin://sphere").unwrap();
-    // 旧端 sphere(0.5, 24, 32)：(rings+1) × (sectors+1) 个顶点。
+    // 球体按 24 圈、32 段生成，共 (rings+1) × (sectors+1) 个顶点。
     assert_eq!(sphere.positions.len(), 25 * 33);
     assert_eq!(sphere.indices.len(), 24 * 32 * 6);
     let cylinder = builtin_mesh("builtin://cylinder").unwrap();
-    // 旧端 cylinder(0.5, 1.0, 32)：侧面 33 × 2 + 顶盖 34 + 底盖 34。
+    // 32 段圆柱的顶点包括侧面 33 × 2、顶盖 34 和底盖 34。
     assert_eq!(cylinder.positions.len(), 66 + 34 + 34);
     assert_eq!(cylinder.indices.len(), 32 * 6 + 32 * 3 + 32 * 3);
     let plane = builtin_mesh("builtin://plane").unwrap();
@@ -24,7 +24,7 @@ fn builtin_models_have_real_geometry() {
     assert!(builtin_mesh("builtin://unknown").is_none());
 }
 
-/// 内建图元与旧端一样自带顶点法线与 UV：缺法线会退回屏幕导数（分面着色），
+/// 内建图元自带顶点法线与 UV。缺法线会退回屏幕导数（分面着色），
 /// 红球就会重新出现「高光位置不对 + 横向条带」。
 #[test]
 fn builtin_models_carry_vertex_normals_and_uvs() {
@@ -61,7 +61,7 @@ fn builtin_models_carry_vertex_normals_and_uvs() {
     }
 }
 
-/// 旧端 cube 的 24 个顶点按面分组：每个面的 4 个顶点共享同一法线，6 个面法线覆盖 ±X/Y/Z。
+/// 立方体的 24 个顶点按面分组，每面 4 个顶点共享同一法线，6 个面法线覆盖 ±X/Y/Z。
 #[test]
 fn cube_faces_are_axis_aligned_with_four_shared_corners() {
     let cube = builtin_mesh("builtin://cube").unwrap();
@@ -93,7 +93,7 @@ fn cube_faces_are_axis_aligned_with_four_shared_corners() {
     }
 }
 
-/// 旧端球体的顶点法线就是归一化位置（平滑着色），UV 按经纬度铺满 0..1。
+/// 球体的顶点法线就是归一化位置（平滑着色），UV 按经纬度铺满 0..1。
 #[test]
 fn sphere_normals_follow_positions_and_uvs_span_the_sphere() {
     let sphere = builtin_mesh("builtin://sphere").unwrap();
@@ -111,7 +111,7 @@ fn sphere_normals_follow_positions_and_uvs_span_the_sphere() {
     assert_eq!(sphere.uvs.last().copied(), Some([1.0, 1.0]));
 }
 
-/// 旧端圆柱：侧面法线沿径向、顶盖 +Y、底盖 -Y；UV 也在 0..1。
+/// 圆柱侧面法线沿径向，顶盖 +Y、底盖 -Y，UV 也在 0..1。
 #[test]
 fn cylinder_side_normals_are_radial_and_caps_are_flat() {
     let cylinder = builtin_mesh("builtin://cylinder").unwrap();
@@ -131,10 +131,10 @@ fn cylinder_side_normals_are_radial_and_caps_are_flat() {
     assert_eq!(cylinder.normals[100], [0.0, -1.0, 0.0], "底盖中心法线 -Y");
 }
 
-/// 内建图元的模型材质 = 旧端 `MaterialParams::default()`（metallic 0.0 / roughness 0.45）；
+/// 内建图元默认 metallic 0.0、roughness 0.45，
 /// 改了会让"没有 `render.material` 的实体"画面漂移。
 #[test]
-fn builtin_meshes_use_old_engine_default_material_params() {
+fn builtin_meshes_default_to_non_metallic_with_045_roughness() {
     for model in [
         "builtin://cube",
         "builtin://sphere",

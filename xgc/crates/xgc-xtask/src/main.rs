@@ -170,10 +170,6 @@ fn deps(root: &Path) -> Result<(), String> {
         ),
         ("xgc-render", &["xgc-asset", "xgc-base", "xgc-world"]),
         ("xgc-asset", &["xgc-base"]),
-        (
-            "xgc-migrate",
-            &["xgc-asset", "xgc-base", "xgc-world", "xgc-store"],
-        ),
         ("xgc-audio", &["xgc-sim"]),
         (
             "xgc-player",
@@ -197,7 +193,6 @@ fn deps(root: &Path) -> Result<(), String> {
                 "xgc-agent",
                 "xgc-asset",
                 "xgc-render",
-                "xgc-migrate",
                 "xgc-host",
                 "xgc-script",
                 "xgc-audio",
@@ -212,9 +207,7 @@ fn deps(root: &Path) -> Result<(), String> {
             .map_err(|err| format!("读不了 {}: {err}", manifest.display()))?;
         for (section, dep) in manifest_deps(&text) {
             if dep.starts_with("xgame-") {
-                return Err(format!(
-                    "{crate_name} 依赖了旧仓库的 {dep}；XGC 不许反向依赖旧引擎"
-                ));
+                return Err(format!("{crate_name} 不能依赖已移除的工作区包 {dep}"));
             }
             // 真实入口对表由编辑器单元测试调用 MCP。
             let editor_mcp_test =

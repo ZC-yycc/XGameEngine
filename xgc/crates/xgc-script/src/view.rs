@@ -30,7 +30,7 @@ use cameras::CameraView;
 /// 做增量修改，getter 需要文本 / 可见 / 可交互。
 #[derive(Clone, Debug, Default)]
 pub struct UiElementView {
-    /// `panel` / `text` / `image` / `button`。焦点 setter 只认 `button`（旧端同）。
+    /// `panel`、`text`、`image`、`button` 中只有 `button` 能设置焦点。
     pub kind: String,
     pub anchor_min: [f32; 2],
     pub anchor_max: [f32; 2],
@@ -81,11 +81,11 @@ pub struct EntityView {
     /// 最近一次 KCC 移动是否处于下滑状态。
     pub sliding_down_slope: bool,
     pub anim_parameters: Option<Value>,
-    /// 是否挂着 `animation.animator`；旧端所有基础动画 setter 在没挂时静默 no-op。
+    /// 是否挂载 `animation.animator`。未挂载时静默跳过基础动画写入。
     pub has_animator: bool,
-    /// 叠加层是否已配置（旧端 `Animator.additive: Option`；XGC 以空剪辑名表示未配置）。
+    /// 是否配置叠加层。空剪辑名表示未配置。
     pub has_additive: bool,
-    /// 是否挂着 `particle.emitter`；未挂时旧端粒子设置静默 no-op。
+    /// 是否挂载 `particle.emitter`。未挂载时静默跳过粒子设置。
     pub has_particle: bool,
     /// 发射开关的帧内快照；setter 同帧读回新值。
     pub particle_emitting: bool,
@@ -267,12 +267,11 @@ pub struct ScriptView {
     pub(crate) particle_bursts: Vec<(EntityId, u32)>,
     /// 下一帧可用的实体 ID（每帧从世界的 ID 分配游标重置）。
     ///
-    /// 旧端 `ui_spawn` 用 `EntityId::new()` 单调分配；这里用世界计数器派生，
-    /// 保证同一帧多次 spawn 与已有的待结算实体不撞号。
+    /// 共用世界计数器派生的游标，避免同帧多次生成时与待结算实体撞号。
     pub spawn_cursor: u64,
-    /// 宿主注入的预制体来源；独立 `LuaHost` 不注入时为 `None`，按旧端「没有装载器」报错。
+    /// 宿主注入的预制体来源。独立 `LuaHost` 未注入时无法加载预制体。
     pub(crate) prefab_source: Option<std::rc::Rc<PrefabSource>>,
-    /// 宿主注入的存档来源；没有注入时按旧端「没有存档上下文」拒绝文件查询与变量读写。
+    /// 宿主注入的存档来源。缺少来源时禁止文件查询与变量读写。
     pub(crate) save_source: Option<std::rc::Rc<SaveSource>>,
     /// 跨脚本共享的存档变量表（全局跨场景保留；每实体变量跟实体走）。
     pub(crate) save_vars: SaveVars,
@@ -281,9 +280,8 @@ pub struct ScriptView {
     pub(crate) load_request: Option<String>,
     /// 本帧 `ui_spawn_*` 生成、命令还没结算的实体。
     ///
-    /// 同帧要能对新 id 接着调 `ui_has` / setter / `ui_set_focus`（旧端 spawn 后
-    /// 直接改运行时元素，天然可见）。命令在帧末才 apply，所以这里补一份快照，
-    /// 结算后下一帧由 `refresh_view` 从世界重建、清空。
+    /// 命令到帧末才结算。这里补一份快照，供同帧的 `ui_has`、样式设置和
+    /// `ui_set_focus` 按新 ID 查找。下一帧的 `refresh_view` 从世界重建视图并清空记录。
     pub pending_spawns: BTreeMap<u64, EntityView>,
     /// 本帧已被 `destroy` 标记、命令尚未结算的实体；同帧查找必须看不见。
     pending_destroy: BTreeSet<u64>,
@@ -365,7 +363,7 @@ impl ScriptView {
         result
     }
 
-    /// 脚本读到的会话时间倍率；尚未刷新时按旧端时钟默认值 1.0。
+    /// 脚本可读的会话时间倍率，首次刷新前默认为 1.0。
     pub(crate) fn time_scale(&self) -> f32 {
         self.time_scale.unwrap_or(1.0)
     }

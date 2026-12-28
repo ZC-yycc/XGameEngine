@@ -1,4 +1,4 @@
-//! BehaviorsDemo 的原生 XGC V1 示例。回调描述从回放器读取的同一份作者文件生成。
+//! XGame 行为插件 的原生 XGC V1 示例。回调描述从回放器读取的同一份作者文件生成。
 
 use std::mem::size_of;
 use std::panic::catch_unwind;

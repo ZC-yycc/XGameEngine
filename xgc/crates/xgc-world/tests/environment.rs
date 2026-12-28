@@ -1,6 +1,6 @@
 //! 场景环境：世界 / 世界数据的往返与落盘形态。
 //!
-//! 环境不是实体，因此必须单独验证：默认环境不落盘（旧世界文件字节不变），
+//! 环境独立于实体，需单独验证默认环境不落盘，
 //! 非默认环境随 `WorldData` 存取，且 `sun()` 只认可用的方向光。
 
 use xgc_world::{LightKind, SceneEnvironment, SceneLight, World, WorldData};
@@ -14,12 +14,12 @@ fn default_environment_is_not_serialized() {
         "缺省环境不应落盘，实际 {json}"
     );
 
-    // 读到没有 environment 字段的旧世界：拿到与旧引擎相同的缺省光照。
-    let legacy: WorldData = serde_json::from_str(r#"{"revision":0,"next_id":0,"entities":[]}"#)
-        .expect("旧世界 JSON 必须仍然可读");
-    assert_eq!(legacy.environment, SceneEnvironment::default());
-    assert_eq!(legacy.environment.ambient, [0.06, 0.06, 0.08]);
-    assert_eq!(legacy.environment.lights.len(), 1);
+    // 省略 environment 字段的世界应恢复缺省光照。
+    let minimal: WorldData = serde_json::from_str(r#"{"revision":0,"next_id":0,"entities":[]}"#)
+        .expect("省略 environment 的世界 JSON 应能读取");
+    assert_eq!(minimal.environment, SceneEnvironment::default());
+    assert_eq!(minimal.environment.ambient, [0.06, 0.06, 0.08]);
+    assert_eq!(minimal.environment.lights.len(), 1);
 }
 
 #[test]

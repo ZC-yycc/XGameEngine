@@ -1,8 +1,8 @@
 //! 金属 / 电介质在**预过滤环境 IBL** 下的口径：金属把基色当 F0（环境反射被染色、没有
 //! 漫反射），电介质保留漫反射。
 //!
-//! 期望值不再由 CPU 镜像现算：环境镜面项现在是 GPU 上烘焙的预过滤立方体 + BRDF 积分表，
-//! CPU 侧没有同口径镜像（旧的 Lazarov 解析近似已随切片删除，留着就是"镜像不再镜像"）。
+//! 环境镜面项由 GPU 烘焙的预过滤立方体和 BRDF 积分表决定，
+//! 没有逐像素等价的 CPU 实现。
 //! 这里改成**相对判据**：同一片天空下只换 F0 / metallic，比较通道关系与亮度差——钉住的
 //! 正是"金属反射被 F0 染色""电介质还有漫反射"这两条行为，而不是某次烘焙的数值。
 
@@ -16,7 +16,7 @@ static GPU_LOCK: Mutex<()> = Mutex::new(());
 
 const SIZE: u32 = 32;
 
-/// 项目 `project.ron` 里的那片天空（太阳盘关掉，只看天空本身的辐射）。
+/// 项目 `project.xgc` 里的那片天空（太阳盘关掉，只看天空本身的辐射）。
 fn project_sky() -> SkySettings {
     SkySettings {
         enabled: true,
@@ -30,7 +30,7 @@ fn project_sky() -> SkySettings {
 }
 
 /// 临时项目目录 + 若干 `.mat`：`MeshCache` 解析资产用相对路径，所以资产必须落在
-/// 项目根下（与迁移出来的项目同一路径规则）。
+/// 项目根下。
 fn material_project(tag: &str, materials: &[(&str, &str)]) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "xgc_material_{tag}_{}_{}",

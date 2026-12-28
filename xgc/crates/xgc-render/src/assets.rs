@@ -247,7 +247,7 @@ impl MeshCache {
 
     /// 按引用加载 `.mat`；解析不了（文件不存在 / 不是合法 RON）返回 `None`。
     ///
-    /// 与旧引擎一致：材质资产只是**加一层乘子**，读不到就退回模型材质，
+    /// 材质资产给基色加一层乘子，读不到就退回模型材质，
     /// 不让整个实体从画面消失（`--check` 才负责把悬空引用点名）。
     pub fn material(&mut self, reference: &str) -> Result<Option<&MaterialAsset>, MeshError> {
         if !self.materials.contains_key(reference) {

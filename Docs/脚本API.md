@@ -1,6 +1,6 @@
 # 脚本 API 参考
 
-> **体裁为 Lua 脚本参考。** 本文保留 182 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径引用 `.lua` 文件。
+> **体裁为 Lua 脚本参考。** 本文保留 182 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
 
 ---
 
@@ -16,8 +16,7 @@ function update(ctx)
 end
 ```
 
-挂到实体上：编辑器里选中实体 → Inspector 的 **Scripts** 区 → `+ Add Script`
-（或直接改场景文件里的 `scripts: ["Scripts/Spinner.lua"]`）。
+在实体的 [`script.lua` 组件](../xgc/crates/xgc-world/src/gameplay_components.rs)中，把 `Scripts/Spinner.lua` 或它的 GUID 加到 `paths` 列表。运行时按列表顺序派发同一阶段的钩子。[XGame 展示场景](../projects/XGame/scenes/showcase.json)中的 Spinner 使用[脚本元数据](../projects/XGame/Scripts/Spinner.lua.meta)记录的 GUID。
 
 ---
 
@@ -28,41 +27,36 @@ end
 | 钩子 | 时机 | 典型用途 |
 |---|---|---|
 | `function start(ctx)` | 实体进入运行时后**一次** | 初始化状态、找别的实体 |
-| `function update(ctx)` | **每个渲染帧**一次 | 视觉、UI、非物理逻辑 |
-| `function fixed_update(ctx)` | **每个物理固定步长**一次（60 Hz） | 与物理交互的逻辑 |
+| `function update(ctx)` | **每个模拟步**一次，脚本时钟暂停时仍调用 | 视觉、UI、非物理逻辑 |
+| `function fixed_update(ctx)` | **每个未暂停的模拟步**一次，在 `update` 之后 | 与物理交互的逻辑 |
 | `function on_collision_enter(ctx, other)` | 与另一个实体**开始**接触时一次 | 拾取、伤害、触发器 |
 | `function on_collision_exit(ctx, other)` | **结束**接触时一次 | 离开触发区、停止持续伤害 |
 | `function on_anim_event(ctx, name)` | 基础通道剪辑跨过事件时刻时一次 | 脚步声、打击判定、特效挂点 |
-| `function on_destroy(ctx)` | 实体被销毁**之前**一次 | 清理、生成特效 |
+| `function on_destroy(ctx)` | 运行时移除脚本挂载时调用 | 清理、生成特效 |
 
-`name` 是**动画事件名**（`animator.events` 里写的字符串）。事件表挂在 `Animator`
-上，时间按**基础通道当前剪辑**的本地时间轴解释：换剪辑 / 换状态时归零重新计时；
+`name` 是**动画事件名**（`animation.animator` 组件的 `events` 表中登记的字符串）。时间按**基础通道当前剪辑**的本地时间轴解释：换剪辑 / 换状态时归零重新计时；
 循环剪辑每圈到点各来一次，一帧跨多个事件时按时间轴顺序派发。分层与叠加层不触发。
 静帧（`autoplay = false`）不派发；速度为 0 的剪辑在**起步那一帧**仍会派发
 `time = 0` 的事件。
 
-`other` 是**对方的实体 id**（整数，与 `self_id()` / `find_entity()` 同一种值）。
+`other` 是**对方的实体 id**（整数，与 `self_id(ctx)` / `entity_id(ctx, name)` 同一种值）。
 碰撞事件**双方各收一次**（Unity 的 `OnCollisionEnter` 同款语义），持续接触
 不会每帧刷。对瞬时的"穿过就触发"，在 `on_collision_enter` 里判断
 `entity_name(ctx, other)` 即可。
 
-> `update` 的 `delta(ctx)` 是**真实帧间隔**，`fixed_update` 的 `delta(ctx)` 是
-> **固定步长**。做匀速运动请在 `update` 里乘 `delta`；做物理相关的请在
-> `fixed_update` 里做。
+> [宿主](../xgc/crates/xgc-host/src/lib.rs)按固定步运行脚本。`update` 和 `fixed_update` 拿到相同的 `delta(ctx)`，即固定步长乘以本步开始时的脚本时间倍率。渲染帧和模拟步的次数可以不同。
 
 ---
 
 ## 三、两个必须知道的语义
 
-### 1. 顶层 `local` 是**脚本级共享**的
+### 1. 顶层 `local` 的作用域
 
 ```lua
-local speed = 5.0          -- 同一份脚本的所有实体看到同一个值（模块级静态）
+local speed = 5.0
 ```
 
-顶层 `local` 在函数体里天然可见（upvalue），也可以被函数改写 —— 但它是
-**这份脚本共享**的，不是每实体一份。想给"每个实体独立"的可变状态，
-用下一节的 `state_*`。
+钩子通过 Lua 闭包访问顶层变量。脚本重载时会重新执行顶层代码，因此建议把常量、辅助函数放在顶层，按实体保存的可变状态交给 `state_*`。
 
 ### 2. 想存"每实体的状态"用 `state_*`，别用顶层变量
 
@@ -99,7 +93,7 @@ end
 | `local_pos(ctx)` / `set_local_pos(ctx, x, y, z)` | **局部**坐标 |
 | `translate(ctx, dx, dy, dz)` | 世界空间平移增量 |
 | `rot(ctx)` | 自身**局部**欧拉角（度），顺序 Y-X-Z → `{x, y, z}` 表 |
-| `set_rot(ctx, x, y, z)` | 设置局部欧拉角（度，顺序同 `rot`：Y-X-Z；与 Inspector / MCP 同一约定） |
+| `set_rot(ctx, x, y, z)` | 设置局部欧拉角（度，顺序同 `rot`：Y-X-Z） |
 | `rotate(ctx, dx, dy, dz)` | 叠加旋转增量（度） |
 | `scale(ctx)` / `set_scale(ctx, x, y, z)` | 局部缩放 |
 | `forward(ctx)` / `right(ctx)` / `up(ctx)` | 世界空间的朝向向量 |
@@ -145,7 +139,7 @@ end
 ```lua
 -- 敌人 / 子弹 / 掉落物：预制体里有什么就生成什么（层级 / 变换 / 物理 /
 -- 粒子 / 音频 / 相机 / UI 全带上），子节点相对位置原样保留。
-local e = spawn_prefab(ctx, "Prefabs/Enemy.prefab.ron", 0.0, 1.0, 0.0)
+local e = spawn_prefab(ctx, "Prefabs/Pillar.prefab.json", 0.0, 1.0, 0.0)
 if e ~= nil then
     set_entity_pos(ctx, e, 4.0, 1.0, 0.0)      -- 立刻可用
 else
@@ -153,17 +147,13 @@ else
 end
 
 -- 挂在玩家手上的子弹：跟着玩家走，不用每帧自己追。
-spawn_prefab_under(ctx, "Prefabs/Bullet.prefab.ron", self_id(ctx), 0.0, 1.5, 0.0)
+spawn_prefab_under(ctx, "Prefabs/Pillar.prefab.json", self_id(ctx), 0.0, 1.5, 0.0)
 ```
 
 - **位置语义**：`spawn_prefab` 的坐标**覆盖**根的**世界**位置（Unity
   `Instantiate(prefab, pos, rot)` 同款）；`spawn_prefab_under` 的坐标是**局部**
   偏移。两者都不会叠加到预制体自己写的位置上。
-- **失败三种，日志分开说**：宿主没接装载器（`World` 没 `with_scene_loader`，
-  只有自建宿主 / 单测会碰到）、文件读不到或 RON 坏、预制体是空的。三种都返回
-  `nil` 并留一条日志 —— 不静默、不生成半个实例。
-- 每个新实体的刚体由运行时自动补建（与 `spawn_ball` 同一条路径），脚本侧
-  不需要任何额外调用。
+- 缺少资产装载器、预制体 JSON 无法读取或解析、没有可实例化实体时返回 `nil`，错误原因写入日志。示例使用 [XGame 预制体](../projects/XGame/Prefabs/Pillar.prefab.json)。
 
 ### 4.4 物理
 
@@ -172,7 +162,7 @@ spawn_prefab_under(ctx, "Prefabs/Bullet.prefab.ron", self_id(ctx), 0.0, 1.5, 0.0
 | `has_physics(ctx, id)` | 这个实体有没有刚体 |
 | `raycast(ctx, ox, oy, oz, dx, dy, dz, max_dist)` | 射线检测，返回一个表 |
 | `raycast_masked(ctx, ox, oy, oz, dx, dy, dz, max_dist, layer_mask)` | 只命中 `layer_mask` 里那些层（第 N 位 = 第 N 层）；**不看碰撞矩阵** |
-| `set_layer(ctx, id, layer)` | 把实体换到某一层（0–31，越界取模）；碰撞组当场改写 |
+| `set_layer(ctx, id, layer)` | 更新实体碰撞层（0–31，越界取模），返回是否成功 |
 | `layer(ctx, id)` | 实体所在的层；实体不存在返回 `nil` |
 | `apply_force(ctx, id, x, y, z)` | 施力（持续，下一帧清零） |
 | `apply_impulse(ctx, id, x, y, z)` | 施冲量（瞬间改速度） |
@@ -206,14 +196,11 @@ end
 local r = raycast_masked(ctx, p.x, p.y, p.z, 0.0, -1.0, 0.0, 5.0, 0xA)
 ```
 
-`set_layer` 改的是**实体属性**：场景里 `layer` 字段立刻写入，物理侧碰撞组由运行时
-消费 `Relayered` 通知后立刻改写（同一帧内，不必等下一帧）。层号与"谁和谁碰"的
-矩阵在 `project.ron` 的 `layers` 节，编辑器「⚙ 项目设置 → 层与碰撞矩阵」可改。
+`set_layer` 将碰撞层组件的变更加入命令队列。若同一步已经排队添加该组件，再次设置只改初值，避免重复添加。实体不存在时返回 `false`。
 
 ### 4.4.1 角色控制器
 
-给实体挂上 `CharacterController`（场景里 `controller` 字段，或在编辑器
-Inspector 的 **Character** 区块勾选）之后，用这组 API 驱动它：
+挂载 `physics.character` 组件后，用下列函数驱动角色控制器。
 
 | 函数 | 说明 |
 |---|---|
@@ -263,25 +250,24 @@ end
 | `mouse_down(ctx, "Left")` / `mouse_pressed(ctx, "Left")` | 鼠标按键 |
 | `mouse_pos(ctx)` / `mouse_delta(ctx)` / `scroll(ctx)` | 指针状态 → `{x, y}` 表 |
 
-动作名来自项目根目录的 **`input.ron`**（见下一节）。改按键不用改脚本。
+动作名来自项目清单登记的输入映射（见第五节）。改按键不用改脚本。
 
 ### 4.6 时间与日志
 
 | 函数 | 说明 |
 |---|---|
-| `delta(ctx)` | 到上一帧的时间（秒，**已按时间缩放**；暂停时恒为 0） |
+| `delta(ctx)` | 本次脚本步长（秒，已按时间缩放，暂停时为 0） |
 | `time(ctx)` | 游戏已运行的总时长（秒，同样已缩放；暂停时不增长） |
 | `time_scale(ctx)` | 当前时间缩放系数（默认 `1.0`） |
-| `set_time_scale(ctx, scale)` | 设置时间缩放；`0` = 暂停模拟，`0.3` = 慢动作，`2.0` = 二倍速 |
-| `log(ctx, msg)` / `warn(ctx, msg)` / `error(ctx, msg)` | 写进编辑器 Console |
+| `set_time_scale(ctx, scale)` | 设置脚本时间缩放，`0` = 暂停脚本时钟，`0.3` = 慢动作，`2.0` = 二倍速 |
+| `log(ctx, msg)` / `warn(ctx, msg)` / `error(ctx, msg)` | 写入脚本日志 |
 
 #### 时间缩放（`set_time_scale`）
 
-一次设置，**物理固定步 / `delta` / `time` / 粒子模拟 / 动画钟**同帧同源变慢，
-和 Unity `Time.timeScale` 一个意思：
+脚本时间倍率控制 `delta(ctx)`、`time(ctx)` 和 `fixed_update` 的派发。宿主仍按固定步推进物理、粒子和音频，需要暂停这些系统时应单独处理。
 
 ```lua
--- 按 Esc 暂停：模拟停住，但 update 仍然在跑（所以还能按键恢复）
+-- 按 Esc 暂停脚本时钟，update 仍能接收恢复按键
 function update(ctx)
     if key_pressed(ctx, "Escape") then
         set_time_scale(ctx, 1.0 - time_scale(ctx))   -- 0 ↔ 1 切换
@@ -289,18 +275,8 @@ function update(ctx)
 end
 ```
 
-四条语义要记清：
-
-1. **`0` 只是停模拟，不是停引擎**：`update` 照旧每帧调用、`delta` 恒为 0，
-   而 `fixed_update` **一次都不调用**（没有固定步可跑，物理也不步进）。
-   所以暂停菜单的输入、UI、`load_scene` 都还能用 —— 这就是暂停菜单能工作的原因。
-   与编辑器 Play 工具栏的 Pause 不同：那个是干脆不推进整个 `World`（连 `update`
-   都不跑），属于调试器语义。
-2. **生效在下一帧**：本帧的固定步循环已经跑完，写进去的系数从下一个 `update` 起算。
-3. **不动音频与 UI**：音频走自己的时钟，UI 交互不受影响。想暂停 BGM 请显式调
-   `stop_sound`。
-4. **口径是"游戏时间"**：暂停菜单里要做呼吸动画这类"照常走"的效果，别用 `time(ctx)`，
-   自己累加未缩放的墙钟差值。
+- 倍率为 0 时，`update` 照常执行，`delta(ctx)` 为 0，`time(ctx)` 停止增长，运行时跳过 `fixed_update`。
+- 在钩子里调用 `set_time_scale` 后可立即读到新倍率。它从下一个模拟步开始影响时间推进。
 
 非法值处理：负值钳到 `0`，超过 `100` 钳到 `100`，`NaN` / `∞` 直接忽略（保住上一档，
 不会把游戏静默冻住）。
@@ -336,7 +312,7 @@ end
 
 | 函数 | 说明 |
 |---|---|
-| `set_anim_clip(ctx, clip)` | 直接切**基础层**剪辑（走与 Inspector / RON 相同的交叉淡入路径） |
+| `set_anim_clip(ctx, clip)` | 直接切**基础层**剪辑（使用动画组件的交叉淡入配置） |
 | `set_anim_speed(ctx, speed)` | 基础层倍率（钳在 0~100；0 = 冻结；状态机模式下由状态表覆盖） |
 | `set_anim_looping(ctx, looping)` | 基础层是否循环（状态机模式下由状态表覆盖） |
 | `set_anim_fade_time(ctx, seconds)` | 换剪辑 / 换状态的淡入时长（钳在 0~10；0 = 硬切） |
@@ -344,16 +320,15 @@ end
 | `set_anim_additive_clip(ctx, clip)` | 切叠加层剪辑（硬切；没配叠加层 = no-op） |
 | `set_anim_additive_weight(ctx, value)` | 写**自己实体**叠加层的权重（自动钳在 0~1） |
 
-**直接控制 vs 状态机**：配了可用状态机（`Animator.machine` 的 entry 指得到状态）
+**直接控制 vs 状态机**：配了可用状态机（`animation.state` 组件的 `machine` 的 entry 指得到状态）
 时，`clip` / `speed` / `looping` 由状态表决定 —— 前四个 setter 仍会写字段，但
-实际播放不跟着变（与 Inspector 的语义一致）。要让脚本驱动状态机，用
+实际播放不跟着变。要让脚本驱动状态机，用
 `set_anim_param` 推转移条件；要直接切剪辑，先把机器配置去掉。
 
 `set_anim_clip` 只改**基础层剪辑**，不碰 `autoplay` / `speed` / `looping`，所以
 `autoplay = false` 的实体会切完仍停在第一帧。淡入时长统一由 `fade_time` 决定
 （`set_anim_fade_time` 写的就是它）：下一帧动画钟看到剪辑名变化，就从旧剪辑交叉
-淡入；`fade_time = 0` 或切换时没在播 → 硬切。这是一条**与编辑器 / RON 完全同源**
-的路径，脚本层不自己算混合。
+淡入；`fade_time = 0` 或切换时没在播 → 硬切。混合由动画系统计算。
 
 所有 setter 只作用于**调用者自己**的实体；没挂动画组件 → 静默 no-op（通用移动
 脚本可以挂在任意实体上，不用先探测组件）。`speed` / `fade_time` 的越界值会被钳住，
@@ -379,18 +354,18 @@ function update(ctx)
 end
 ```
 
-状态机（`Animator.machine`）的转移求值在引擎侧每帧自动跑；脚本只负责把
+状态机（`animation.state` 组件的 `machine`）的转移求值在引擎侧每帧自动跑；脚本只负责把
 "现在多快 / 要不要攻击"这类**信号**推进参数表。没挂动画组件或没配机器时
 `set_anim_param` **静默无操作** —— 通用移动脚本可以挂在任意实体上，不用先探测组件。
 
-叠加层（`Animator.additive`）是叠在基础姿势上的一层**增量**（增量 = 叠加剪辑
+叠加层（`animation.animator` 的 `additive_clip` 等字段）是叠在基础姿势上的一层**增量**（增量 = 叠加剪辑
 当前帧 − 它的第 0 帧），`weight` 决定幅度：`set_anim_additive_weight` 同样在
 没配叠加层时**静默无操作**。经典用法是"受击晃动淡入再淡出"：平时 0，挨打瞬间
 拉到 1 再随时间衰减回去。`set_anim_additive_clip` 换叠加剪辑是**硬切**（叠加层
 没有交叉淡入）；想平滑就先拉权重到 0、换好再拉回。
 
 ```lua
--- 速度驱动 Idle/Walk/Run（阈值见场景 RON 里的 transitions），
+-- 速度驱动 Idle/Walk/Run（阈值见场景 JSON 里的 transitions），
 -- 叠加层权重按 sin 波起伏（走动时的"呼吸/弹跳幅度"看得见地变化）
 function update(ctx)
     set_anim_param(ctx, "speed", vlength(velocity(ctx, self_id(ctx))))
@@ -398,7 +373,7 @@ function update(ctx)
 end
 ```
 
-示例见 `projects/XGame/Scripts/FoxLocomotion.lua`。
+示例见 [FoxLocomotion.lua](../projects/XGame/Scripts/FoxLocomotion.lua)。
 
 ### 4.10 混合层栈
 
@@ -416,14 +391,13 @@ end
 | `set_morph(ctx, id, target, value)` | 写形变目标权重（钳在 0~1，可稀疏写；返回是否写入） |
 
 形变目标（blend shape）是顶点级的表情 / 形变：`0` = 基准形状，`1` = 完全变成
-那个目标。`target` 是**下标**，顺序与模型里 `targets[]` 一致（Inspector 的 Morph
-区块按同样的顺序列出名字，照那边数）。
+那个目标。`target` 是**下标**，顺序与模型里 `targets[]` 一致。
 
 - **钳位**：写 `5.0` 存 `1.0`，`NaN` / `inf` 直接拒绝（返回 `false`），
   越界下标（≥256）也拒绝 —— 脚本算错不该把场景文件撑爆。
 - **稀疏写**：`set_morph(ctx, id, 5, 1.0)` 会把 0..5 补成 0，其余表达式不用先
   把整张表铺平。
-- **立刻生效**：渲染每帧读场景里的权重，不走命令队列（与 `set_layer` 不同）。
+- 权重存放在 `render.morph` 的 `weights` 列表中，写入通过命令队列结算。
 - **动画优先**：剪辑里带权重轨道时（口型 / 表情动画），动画值**覆盖**这里写的
   值 —— 与 Unity 一致，被动画驱动的属性不听手动覆盖。要"动画之上再叠一层"，
   把这个目标做成单独的剪辑，别指望手动相加。
@@ -440,7 +414,7 @@ function update(ctx)
 end
 ```
 
-层栈（`Animator.layers`）里每层可以是 Additive（加增量）或 Override（整段覆盖），
+层栈（`animation.layers` 组件）里每层可以是 Additive（加增量）或 Override（整段覆盖），
 配**骨骼遮罩**后就是"只管某个部位"的层（如只盖上半身、腿照走）。每层还可配
 自己的 `machine`：参数、当前状态、播放时钟与交叉淡入都互相独立；基础机器管腿，
 `upper` 机器可以单独在 Aim / Fire 间转移。脚本用
@@ -454,7 +428,7 @@ end
 
 ```lua
 -- 走路段把 "upper" 层（Override + 遮罩 = 上半身）开到 0.6，其他段归 0 ——
--- 走路上半身张望、跑动时恢复自然摆臂（层配置见场景 RON 的 animator.layers）
+-- 走路上半身张望、跑动时恢复自然摆臂（层配置见场景 JSON 的 animation.layers）
 function update(ctx)
     local t = time(ctx) % 7.5
     if t >= 2.5 and t < 5.0 then
@@ -465,7 +439,7 @@ function update(ctx)
 end
 ```
 
-示例见 `projects/XGame/Scripts/FoxLocomotion.lua`（按时间分段推
+示例见 [FoxLocomotion.lua](../projects/XGame/Scripts/FoxLocomotion.lua)（按时间分段推
 `"upper"` 层权重）。
 
 ### 4.11 音频
@@ -497,13 +471,11 @@ end
 
 **音量总线**：声音按用途分三组（`sfx` 音效 / `bgm` 背景音乐 / `voice` 对白），
 一组一个旋钮。`set_bus_volume` 立即作用于该组**已在响**的声音（游戏设置菜单里
-"音乐音量"滑条要的就是这个）；主音量是所有组之上再乘一次。`AudioSource` 组件
-在 Inspector 里也能选总线（缺省 `sfx`）。总线名大小写不敏感，`music` 是 `bgm`
+"音乐音量"滑条要的就是这个）；主音量是所有组之上再乘一次。`audio.source` 组件通过 `bus` 选择总线（缺省 `sfx`）。总线名大小写不敏感，`music` 是 `bgm`
 的别名；未知名字会告警并**忽略**（不会悄悄归到 `sfx`）。
 
 > 没有音频设备时这些调用照样安全（引擎无声降级、照常受理），脚本不必探测。
-> 听者默认跟随编辑器相机；纯脚本驱动的听者一般用在顶视角 / 固定机位玩法。
-> 环境音 / 机关音更推荐挂 `AudioSource` 组件（Inspector 的 Audio 区块可视化配置），
+> 可用 `audio.listener` 组件指定听者。环境音和机关音可挂载 `audio.source` 组件，
 > `play_sound` 系列适合"事件驱动"的一次性音效。
 
 ### 4.12 材质
@@ -511,7 +483,7 @@ end
 材质分两层，互相正交：
 
 - **共享资产**（`.mat`）：颜色 / 金属度 / 粗糙度 / albedo，跨实体复用；
-- **实体覆盖**（`Entity.material`）：只对这个实例逐字段打补丁，在资产结果之上生效。
+- **实体覆盖**（`render.material`）：只对这个实例逐字段打补丁，在资产结果之上生效。
 
 | 函数 | 说明 |
 |---|---|
@@ -530,7 +502,7 @@ function start(ctx)
 end
 ```
 
-> 资产不存在不会报错：渲染侧退回模型材质，`--check` 会把悬空引用点名。
+> 资产引用失效时，用 `xgc check <项目目录>` 检查资产和 GUID。
 > 共享资产负责"这是什么材质"，覆盖负责"这个实例怎么微调"；调
 > `set_material` 不会清掉 `set_material_asset` 设过的资产。
 
@@ -560,11 +532,11 @@ end
 
 > 没挂发射器时全部静默 no-op（不会凭空创建组件）。`burst` 是**一次性**请求位：
 > 模拟层当帧消费后清零，所以"按下开火键 → 这一帧看见火花"。参数在场景里调，
-> 运行期改请改字段本身（`Entity::particle`）。
+> 运行期改请改字段本身（`particle.emitter`）。
 
 ### 4.14 游戏 UI
 
-UI 元素也是实体（`Entity::ui`），id 与其它实体通用。颜色参数是 **sRGB 0..1**
+UI 元素也是实体（`ui.element`），id 与其它实体通用。颜色参数是 **sRGB 0..1**
 （引擎内部转线性）；坐标是**视口物理像素**，锚点是父矩形的归一化坐标（0..1）。
 
 | 函数 | 说明 |
@@ -633,9 +605,7 @@ end
 
 ### 4.15 相机与朝向
 
-相机是**普通实体组件**（`Entity::camera`），不是引擎特例：位置走 `set_pos` /
-`set_entity_pos`，朝向走 `look_at`。宿主（独立游戏 / 编辑器 Play / 无头截图）
-从同一处解析主相机，所以"你在这里看到的就是玩家看到的"。
+挂载 `render.camera` 组件后，用 `set_pos` 或 `set_entity_pos` 移动相机，用 `look_at` 调整朝向。
 
 | 函数 | 说明 |
 |---|---|
@@ -671,7 +641,7 @@ function update(ctx)
 end
 ```
 
-完整样例见 `projects/XGame/Scripts/CameraFollow.lua`（场景里的 "Main Camera"
+完整样例见 [CameraFollow.lua](../projects/XGame/Scripts/CameraFollow.lua)（场景里的 "Main Camera"
 实体就是它驱动的，Play 态视口显示的正是这台相机）。
 
 > **想让相机绕到角色背后**（真正的第三人称）：把偏移换成"朝向的反方向"——
@@ -685,73 +655,36 @@ end
 
 | 函数 | 说明 |
 |---|---|
-| `current_scene(ctx)` | 当前场景的**项目相对路径**（如 `"Scenes/Level2.ron"`；`""` = 宿主没告诉运行时） |
+| `current_scene(ctx)` | 当前场景的**项目相对路径**（如 `"scenes/showcase.json"`；`""` = 宿主没告诉运行时） |
 | `load_scene(ctx, path)` | 请求切换到 `path`（项目相对路径）。**本帧末尾**才生效 |
 | `scene_count(ctx)` | 发布清单里的关卡数（`0` = 没配清单） |
 | `scene_index(ctx)` | 当前场景在清单里的下标（**0 起**；`nil` = 没配清单，或当前场景不在清单里） |
-| `load_scene_at(ctx, i)` | 切到清单里的第 `i` 关（**0 起**）。越界记一条 error，场景不动 |
+| `load_scene_at(ctx, i)` | 切到清单里的第 `i` 关（**0 起**）。越界时报告错误，不提交切换请求 |
 
-语义要点（这几条决定了它能不能用来做"菜单 → 关卡"）：
+在 [XGame 清单模板](../projects/XGame/project.xgc.in)中，`scene_catalog.files` 登记场景键和来源。切场使用已登记的项目相对 JSON 路径，烘焙后沿用相同的场景键。`entry_scene` 决定启动场景，`scene_count`、`scene_index` 和 `load_scene_at` 按 `build_order` 计算。下标从 0 开始，不应假定启动场景排在首位。
 
-- **参数是项目相对路径**，不是场景的 `name`。写 `"Level2"` 会找不到文件并记一条
-  错误日志 —— 不做"猜扩展名 / 猜目录"的模糊匹配，因为那会给 CI 与智能体埋不确定性。
-- **不在调用点生效**。钩子执行期间场景正被可变借用，请求只是登记；`World::update`
-  在**本帧末尾**统一应用（此时所有钩子已返回、固定步长循环也已结束）。
-  新场景的 `start` 在**下一帧**才跑（与"脚本刚生成出来的实体"同一时机）。
-- **切换会重置与实体绑定的运行时状态**：物理刚体、粒子、音频 autoplay 记录、
-  UI 悬停/按下捕获、组件的 `start` 标记、每实体 `state_*`。脚本的**模块级全局
-  变量保留**（Unity 不重载 domain 的语义），"随实体走"的数据请用 `state_*` 或
-  存进场景。
-- **一帧只切一次**：同一帧多次请求，只有最后一个生效。
-- **装载失败不换场景**，记一条 error 日志后继续跑旧场景 —— 路径写错不该让游戏停摆。
-  `--headless` 会把这条错误计入 `logs.error` 并用退出码 2 报出来。
-- **运行期切换不写项目文件**：编辑器 Play 里切过去的场景在 Stop 时随
-  `play_snapshot` 一起丢弃，磁盘上的场景文件一个字节都不动。
-
-### 关卡顺序：把"下一关"变成数据
-
-`project.ron` 的 `build.scenes` 是一份**有序**清单（`⚙ 项目设置 → 构建` 里上下移
-就能改），顺序即关卡索引。于是"进下一关"不需要在每张关卡的脚本里写死路径：
+下面的脚本在展示场景按 Enter 进入角色场景。
 
 ```lua
 function update(ctx)
-    if reached_goal and key_pressed(ctx, "Confirm") then
-        local i = scene_index(ctx)          -- 当前是第几关（0 起）
-        if i then load_scene_at(ctx, i + 1) end   -- 下一关；越界会记 error
+    if current_scene(ctx) == "scenes/showcase.json" and key_pressed(ctx, "Enter") then
+        load_scene(ctx, "scenes/character.json")
     end
 end
 ```
 
-几条必须知道的语义：
-
-- **下标 0 起**，与 `load_scene_at` 直接配对（`scene_index(ctx) + 1` 就是下一关）。
-  Lua 惯例是 1 起，这里故意不折 —— 折一次就要在每个调用点 `+1 / -1` 往返。
-- **未配置清单时 `scene_count` 是 0、`scene_index` 是 `nil`**，`load_scene_at` 任何
-  下标都算越界。单场景项目不要指望拿到 `0`。
-- **入口场景可以不在清单里**（比如入口是个"启动器"场景），此时它的
-  `scene_index` 也是 `nil`。`--check` 只提示不报错。
-- 顺序**不会自动推进**：它只是数据，"什么时候进下一关"永远由脚本决定。
-- 越界（比如最后一关 `i + 1`）记一条 **error** 日志、场景原地不动 —— 别让它
-  表现成"卡在关底不动"。
-
-菜单 → 关卡的最小写法：
+按索引进入下一关前，先检查当前场景是否在列表里，以及下一关是否存在。
 
 ```lua
--- Scripts/Menu.lua（挂在按钮所在实体上）
-function start(ctx)
-    log(ctx, "当前场景：" .. current_scene(ctx))
-end
-
 function update(ctx)
-    if key_pressed(ctx, "Confirm") then
-        load_scene(ctx, "Scenes/Level1.ron")
+    local i = scene_index(ctx)
+    if i ~= nil and i + 1 < scene_count(ctx) and key_pressed(ctx, "Enter") then
+        load_scene_at(ctx, i + 1)
     end
 end
 ```
 
-> 宿主必须接入**场景装载器**才会真的换场景（独立游戏 / 编辑器 Play / 无头运行
-> 都已接）。没接的运行时（例如单元测试直接 `World::new`）会记一条
-> "宿主没有接入场景装载器"的错误 —— 静默失败会让人以为脚本写错了。
+[运行宿主](../xgc/crates/xgc-host/src/save.rs)在模拟步末依次处理存档、读档和显式切场，每类只取最后一次登记的请求。不要在同一步同时请求读档和切场，否则显式切场会覆盖刚刚读档的场景。目标加载失败时输出诊断并保留当前场景。运行期切场不会重写项目文件。
 
 ### 4.17 存档与变量（SaveGame）
 
@@ -798,7 +731,7 @@ end
 - **全局变量跨场景保留**（与脚本全局变量同款语义），**实体变量跟着实体走**：
   切场景、实体销毁时清空。
 - **读档是替换不是合并**：存档里没有的键会被清掉（否则"读档后血条显示上一次的数"）。
-- **实体对不上就跳过**，数量写进日志（`跳过 N 个`）和无头报告；不会生成新实体。
+- **实体对不上就跳过**，数量写进日志（`跳过 N 个`）；不会生成新实体。
 - 存档路径同样**只认项目相对路径**：`slot` 里写 `../x`、盘符、`a:b`、`CON`
   会被拒绝（错误日志），`slot1` 与 `slot1.sav` 落到同一个文件。
 
@@ -807,7 +740,7 @@ end
 
 ## 五、输入映射（`input.ron`）
 
-放在**项目根目录**，编辑器 Play 与打包出去的游戏都会读它；没有就用引擎内置默认表。
+在 `project.xgc` 的 `input` 字段登记项目相对路径。XGame 使用 `input: Some("input.ron")`，完整示例见[输入映射](../projects/XGame/input.ron)。
 
 ```ron
 InputMap(
@@ -832,16 +765,10 @@ InputMap(
 
 ## 六、引擎的容错行为
 
-脚本是用户内容，一个笔误不该让游戏挂掉：
-
-| 情况 | 表现 |
-|---|---|
-| 语法错误 | 编译失败，Console 报错；该脚本整个不生效，游戏继续 |
-| 顶层语句抛错 | 同上 |
-| 运行时错误（如除零、索引 nil） | **这一帧**这个钩子不生效，Console 报错，游戏继续 |
-| 死循环 / 运算爆炸 | 单次钩子调用的**指令预算**（20 万条）耗尽后被强制中断（记一条错误），游戏继续 |
-
-**热重载**：Play 模式下点工具栏的 `⟳ Scripts`，全部脚本重新编译，不用重启。
+- `xgc check <项目目录>` 检查脚本语法。实例化挂载时还会执行顶层代码，顶层抛错会导致装载失败。
+- [脚本运行时](../xgc/crates/xgc-script/src/runtime.rs)记录钩子错误。发生脚本错误时，宿主返回带帧号的错误，并丢弃本步未执行的切场、存读档和粒子发射请求。
+- 死循环受[指令预算](../xgc/crates/xgc-script/src/budget.rs)限制，默认 20 万条指令。超限会中断调用并报告错误。
+- 编辑器通过 `poll_script_reload` 在模拟步之间检查已挂载脚本的变化。写完脚本后先用项目检查命令确认语法，再运行场景检查顶层初始化和钩子行为。
 
 ---
 
@@ -851,4 +778,4 @@ InputMap(
   想影响动态体用 `set_velocity` / `apply_impulse` / `apply_force`。
 - **运动学刚体由脚本驱动**：`set_pos` / `set_rot` 每帧推给物理，它再去推动别人。
   想让脚本控制位置，就把实体的物理类型设成 `Kinematic`。
-- **纯视觉实体**（`physics: None`）**不被物理碰**：脚本想怎么摆就怎么摆。
+- **纯视觉实体**（无物理组件）**不被物理碰**：脚本想怎么摆就怎么摆。

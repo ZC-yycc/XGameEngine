@@ -154,9 +154,9 @@ fn short_window_press_survives_multiple_repaints_and_runs_once() {
 }
 
 #[test]
-fn headless_input_snapshot_reaches_legacy_key_and_mouse_api() {
+fn headless_input_snapshot_reaches_entity_key_and_mouse_api() {
     let mut fixture = InputScript::new(
-        "legacy_keys",
+        "entity_keys",
         r#"
         function update(ctx)
             local w = key_down(ctx, 'W') and 1 or 0
@@ -194,7 +194,7 @@ fn headless_input_snapshot_reaches_legacy_key_and_mouse_api() {
 
 #[cfg(feature = "window-input")]
 #[test]
-fn window_pointer_delta_and_wheel_reach_legacy_mouse_api() {
+fn window_pointer_delta_and_wheel_reach_entity_mouse_api() {
     use egui::{Context, Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2};
     use xgc_host::window::{fit_viewport, WindowInput};
     use xgc_sim::DEFAULT_UI_VIEWPORT;

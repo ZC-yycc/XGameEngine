@@ -1,4 +1,4 @@
-//! SampleScene 首步已提交的 HUD，按同一世界和目标重复测 CPU 提交与队列完成墙钟。
+//! XGame 展示场景 首步已提交的 HUD，按同一世界和目标重复测 CPU 提交与队列完成墙钟。
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -8,19 +8,20 @@ use xgc_render::GpuContext;
 use xgc_world::{Name, UiElement, UiLayout};
 
 use super::SceneView;
-use crate::{load_scene, NativePluginTrust};
+use crate::{load_scene, TestPluginGrant};
 
 #[test]
-#[ignore = "实测 SampleScene 首帧 HUD，需 Release、迁出项目和独占 GPU"]
+#[ignore = "实测 XGame 展示场景 首帧 HUD，需 Release、原生项目和独占 GPU"]
 fn sample_hud_frame() {
     if cfg!(debug_assertions) {
         panic!("HUD 基准须使用 --release");
     }
     let project = PathBuf::from(
-        std::env::var_os("XGC_SAMPLESCENE_NATIVE").expect("指定 SampleScene 迁出目录"),
+        std::env::var_os("XGC_PLAYER_PLUGIN_PROJECT").expect("指定原生 XGame 项目目录"),
     );
-    let scene = load_scene(&project, Some("showcase")).unwrap();
-    let mut player = scene.runner(NativePluginTrust::default(), false).unwrap();
+    let grant = TestPluginGrant::from_env();
+    let scene = load_scene(&project, Some("scenes/showcase.json")).unwrap();
+    let mut player = scene.runner(grant.trust(), false).unwrap();
     let settings = scene.source.render_settings();
     drop(scene);
     player.runner.step().unwrap();

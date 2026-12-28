@@ -1,12 +1,8 @@
 # XGame Core·AI 操作面（提案）
 
-> **体裁：设计提案（未实施，实施后归档）。** 本文是《[引擎框架设计](引擎框架设计.md)》的
-> AI 分册，只回答 §10–§12：Agent 协议（查询 / 事务 / 仿真 / 诊断 / 视觉）、编辑器、
-> 代码库如何让 AI 可维护。
-> **不回答：** 数据模型 / 调度 / 渲染（见[运行时](引擎框架设计-运行时.md)）；
-> 性能目标 / 路线 / 迁移（见[主文档](引擎框架设计.md)）。
-> **真相源：** 协议方法名与 JSON 字段以本文为准；与主文档冲突时以主文档的决策为准。
-> **分册导航：** [主文档](引擎框架设计.md) ｜ [运行时](引擎框架设计-运行时.md)
+> **体裁为设计档案，已归档。** “当前”和“目标”均指 2026-11-16 的提案基线。保留当时的推理、指标和备选方案，过期操作示例已整理。完整提案见[原稿](https://github.com/ZC-yycc/XGameEngine/blob/5999f028b578facf2f90500ec2324182918f0021/Docs/引擎框架设计-AI操作面.md)。
+> 当前接口与操作步骤见 [XGC 参考](../xgc/docs/reference.md)，开发约束见[决策记录](决策记录.md)。
+> 分册导航包括[总览](引擎框架设计.md)、[运行时](引擎框架设计-运行时.md)和 [AI 操作面](引擎框架设计-AI操作面.md)。
 
 ## 10. AI 操作面
 
@@ -14,7 +10,7 @@
 它能不能独立完成"看见 → 修改 → 验证 → 回滚"？**
 
 当前引擎的答案是"部分能"：能读 schema / 脚本契约、能整文件写场景、能单实体
-upsert、能跑 `--check` 与 300 帧无头。但**没有查询、没有批量事务、没有回滚、
+upsert、能跑 项目检查 与 300 帧无头。但**没有查询、没有批量事务、没有回滚、
 没有 diff、错误只有文本**（当前 15 个 MCP 工具的实际能力边界）。新框架把这条链路补齐，
 并且把它做成引擎的**一等接口**，而不是 MCP 层外挂的一组工具。
 
@@ -81,7 +77,7 @@ L0–L5 是**无状态也成立**的（每次调用可以打开项目、执行�
 ```json
 // world.query
 {
-  "scene": "scenes/level1.scene.ron",
+  "scene": "scenes/level1.json",
   "select": ["entity.id", "entity.name", "core.transform.position", "game.health.hp"],
   "filter": {"and": [
     {"has": "game.health"},
@@ -173,7 +169,7 @@ L0–L5 是**无状态也成立**的（每次调用可以打开项目、执行�
   "predicted_diff": {
     "entities_created": 2,
     "entities_modified": 0,
-    "files": ["scenes/level1.scene.ron"],
+    "files": ["scenes/level1.json"],
     "bytes": 812
   },
   "affected": {"entities": ["tmp:door", "91"], "assets": ["guid://0190…"]}
@@ -257,7 +253,7 @@ L0–L5 是**无状态也成立**的（每次调用可以打开项目、执行�
   "code": "WORLD.DUP_ENTITY_ID",
   "severity": "error",
   "subject": {"kind": "entity", "id": "18446744073709551615"},
-  "span": {"file": "scenes/level1.scene.ron", "line": 42, "column": 3},
+  "span": {"file": "scenes/level1.json", "line": 42, "column": 3},
   "message": "实体 ID 重复：两个实体使用同一 ID",
   "details": {"duplicates": ["17", "17"]},
   "fix": {"kind": "rename_id", "value": "18"},
@@ -302,15 +298,13 @@ L0–L5 是**无状态也成立**的（每次调用可以打开项目、执行�
 
 ### 10.9 L6：会话与并发
 
-```text
-xgc serve --project . --transport stdio|tcp --mode read|edit|admin
-```
+提案设想通过标准输入输出或 TCP 提供会话，按读、写与管理操作分配权限。当前命令与权限见 [XGC 参考](../xgc/docs/reference.md)。
 
 - **单写者**：命令队列串行结算；查询在安全点执行；不会有两个线程同时改世界。
 - **订阅**：`session.subscribe {topics:["revision","diag","log","frame"]}`，
   服务端推送 JSON-RPC notification；AI 可以"等世界变了再读"，不用轮询。
 - **会话状态**：当前项目 / 场景 / revision / 快照 / 租约 / 订阅；断线重连可恢复。
-- **无状态模式**：`--transport stdio` 一次性执行（CI / MCP 兼容），每次调用打开项目；
+- **无状态模式**：标准输入输出 一次性执行（CI / MCP 兼容），每次调用打开项目；
   大项目冷启动慢，但无状态、可并发、可容器化。
 - **权限模式**：`read`（只读）/ `edit`（可改场景与资产）/ `admin`（可构建 / 删除 /
   导入）；默认 `read`，破坏性操作要显式升级。TCP 默认只绑 `127.0.0.1`，启动时生成
@@ -338,7 +332,7 @@ xgc serve --project . --transport stdio|tcp --mode read|edit|admin
 | 按名字找实体 | 读整文件 / 线性扫 | O(1) + 唯一性诊断 | NameIndex |
 | 改一个字段 | 整文件重写 / 单实体 upsert | 单字段 patch，~100 B | 字段级命令 |
 | 批量 100 处修改 | 100 次调用 / 100 次写盘 | 1 次 plan + 1 次 apply | 事务 |
-| 验证改动 | 全项目 `--check` + 300 帧无头 | 定向 sim 60 帧 + hash + capture | 会话 + 快照 |
+| 验证改动 | 全项目 项目检查 + 300 帧无头 | 定向 sim 60 帧 + hash + capture | 会话 + 快照 |
 | 回滚 | 无 / 手动反向改 | `revert(tx_id)` | 逆命令 |
 | 排"为什么没画" | 读日志 / 猜 | `world.explain` 一次调用 | 逐级可见性原因 |
 | 能力发现 | 读源码 / 文档 | `engine.describe` 一节 | 注册表 |
@@ -399,7 +393,7 @@ xgc serve --project . --transport stdio|tcp --mode read|edit|admin
 
 | 编辑器动作 | Headless 等价 |
 |---|---|
-| 打开项目 | `xgc project.open` |
+| 打开项目 | 项目打开请求 |
 | 改字段 | `edit.apply` |
 | 保存 | `project.save` |
 | Play | `sim.run` |
@@ -558,7 +552,7 @@ pub struct Simulation {
 ```json
 // 请求
 {"jsonrpc":"2.0","id":7,"method":"world.query",
- "params":{"scene":"scenes/level1.scene.ron","select":["entity.id","entity.name"],
+ "params":{"scene":"scenes/level1.json","select":["entity.id","entity.name"],
            "filter":{"has":"game.health"},"limit":10}}
 ```
 

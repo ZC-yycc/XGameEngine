@@ -6,7 +6,7 @@ use xgc_base::{Diagnostic, Severity, Subject};
 use super::value::struct_fits;
 use super::{ComponentSchema, FieldDescriptor, FieldPath, FieldType, Value};
 
-/// 资产字段的用途由声明处标记，检查、迁移和打包共用同一目录。
+/// 资产字段的用途由声明处标记，检查与打包共用同一目录。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {

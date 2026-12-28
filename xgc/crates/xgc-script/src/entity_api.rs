@@ -1,8 +1,8 @@
-//! 旧端实体 / 变换脚本 API：自变换、实体查询、生成、销毁与改父。
+//! 实体脚本接口，覆盖变换、查询、生成、销毁和改父。
 //!
-//! 旧端脚本直接改运行时 `Scene`，XGC 的写操作必须先进入帧末命令队列；
+//! 写操作进入帧末命令队列，
 //! 帧内视图 `ScriptView` 同步更新，保证同一帧后续调用读得到最新值。
-//! 查找不到实体时沿用旧端口径：向量返回零 / 单位值、字符串返回空串、
+//! 找不到实体时，向量返回零或单位值，字符串返回空串，
 //! 写操作静默 no-op，不抛 Lua 错误。
 
 use std::collections::BTreeSet;
@@ -312,7 +312,7 @@ fn axis_direction(view: &mut ScriptView, id: u64, axis: Vec3) -> [f32; 3] {
     (Quat::from_array(rotation) * axis).to_array()
 }
 
-/// 注册本批旧脚本全局函数；在 `engine_api::register` 末尾调用。
+/// 由 `engine_api::register` 统一注册实体和变换函数。
 pub fn register(lua: &Lua, commands: &Commands, view: &View, self_id: u64) -> Result<(), String> {
     transform::register(lua, commands, view, self_id)?;
     entity::register(lua, commands, view, self_id)?;

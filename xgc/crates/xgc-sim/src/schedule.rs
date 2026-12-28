@@ -59,8 +59,8 @@ pub trait System: Send {
 
     /// 是否必须排在**宿主阶段之后**执行。
     ///
-    /// 旧端帧序是「固定步 → `Update` 钩子 → 动画 tick」：脚本本帧写的动画参数，
-    /// 状态机同帧就要看到。执行计划把宿主阶段插在第一个 `runs_after_host()`
+    /// 固定步结束后先运行脚本，再推进动画，保证状态机能读到本帧写入的动画参数。
+    /// 执行计划把宿主阶段插在第一个 `runs_after_host()`
     /// 系统之前，默认调度里就是动画系统之前；不参与宿主阶段的系统保持注册顺序。
     fn runs_after_host(&self) -> bool {
         false
@@ -138,12 +138,11 @@ impl Schedule {
         schedule.add(VelocitySystem::new(threads));
         // 接触、重力和动体位姿由同一物理步决定，碰撞只认场景里的几何。
         schedule.add(RapierPhysicsSystem::default());
-        // UI 布局 / 命中在宿主阶段之前（旧端 `update_ui()` 排在 Update 钩子之前）。
+        // 先计算 UI 布局和命中，让脚本本帧就能读取交互结果。
         schedule.add(UiLayoutSystem::default());
         schedule.add(UiInteractionSystem);
         schedule.add(UiFocusSystem);
-        // 宿主阶段在这里：脚本本帧写的动画参数，状态机同帧就要看到（旧端
-        // `Update` 钩子先于动画 tick）。下面这些系统都声明 runs_after_host()。
+        // 在此运行宿主，下面的系统声明 runs_after_host()，让动画状态机看到本帧脚本写入。
         schedule.add(AnimationStateSystem);
         schedule.add(AnimatorSystem::default());
         schedule.add(AnimationPlaybackSystem::default());
@@ -189,7 +188,7 @@ impl Schedule {
     ///
     /// 连续性让「计划摊平后 == 注册顺序」：计划即执行顺序，分批怎么合并不改变
     /// 语义，只是给将来同批并行留的确定性切分。宿主阶段的位置是语义的一部分：
-    /// 旧端「固定步 → Update 钩子 → 动画 tick」，脚本写的动画参数要当帧生效。
+    /// 固定步之后、动画推进之前运行宿主，确保脚本写入的动画参数当帧生效。
     pub fn plan(&self) -> Plan {
         let mut stages = Vec::new();
         let mut batch: Vec<usize> = Vec::new();

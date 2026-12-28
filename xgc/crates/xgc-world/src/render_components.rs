@@ -71,14 +71,14 @@ pub struct Morph {
 
 /// 内建：材质参数 = 共享材质资产引用（可空）+ 逐实体覆盖。
 ///
-/// 旧端的 `MaterialOverride` 每个字段都是 `Option`：只设置粗糙度时不能顺带把金属度
-/// 钉在缺省值，只引用 `.mat` 时也不能顶掉模型自带的 metallic / roughness。因此
+/// 只设置粗糙度时，金属度仍应取模型值。只引用 `.mat` 时也要保留模型自带的
+/// metallic 和 roughness。因此
 /// `metallic_override` / `roughness_override` 显式记录「是否覆盖」，默认 `false`；
 /// 基色是乘子，白色即恒等，所以不需要存在位。`asset` 与覆盖互相独立。
 ///
 /// 显式通过反射写 `metallic` / `roughness` 时会顺手置上对应存在位，保持
 /// `xgc.set("render.material", "roughness", ...)` 的直观行为；要构造纯资产组件时
-/// 先写值再写存在位，或在迁移里按字段顺序写 `false`。
+/// 先写值，再将对应存在位置为 `false`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     pub base_color: [f32; 4],

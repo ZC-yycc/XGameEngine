@@ -1,4 +1,4 @@
-//! 截图取景：顺光视轴、包围盒拟合与"不用场景相机"三条判据。
+//! 截图取景验证场景相机优先、自动取景时顺光以及按包围盒拟合视野。
 
 use xgc_render::{
     default_shot_direction, frame_bounds, frame_scene, scene_bounds, shot_direction, shot_frame,
@@ -202,7 +202,7 @@ fn frame_scene_uses_scene_lighting_direction() {
     }
 }
 
-/// 相机优先级与旧端 `--screenshot` 一致：**有场景相机就用场景相机**，
+/// 未指定机位时优先使用场景相机，
 /// 只有场景没有相机时才顺光自动取景。
 #[test]
 fn render_shot_prefers_scene_camera_then_frames_the_scene() {
@@ -259,7 +259,7 @@ fn render_shot_prefers_scene_camera_then_frames_the_scene() {
     );
 }
 
-/// 场景相机的近 / 远裁剪面必须按场景包围球重算（旧端 `clip_planes` 口径），
+/// 场景相机的近、远裁剪面必须按场景包围球重算，
 /// 而不是相机组件里的 near / far —— 差的这 0.08 会把高处投射体裁出级联深度图，
 /// 画面上就是「盒子悬在半空、地上却没有影子」（帧 1 三角阴影缺失的根因）。
 #[test]
@@ -289,7 +289,7 @@ fn scene_camera_shot_frame_derives_clip_planes_from_the_bounds() {
     ));
     let mut meshes = MeshCache::new(".");
     let frame = shot_frame(&world, &mut meshes, 1280, 720).unwrap();
-    // 相机优先级：有场景相机就用它（eye/target 与旧端 headless 的转换同式）。
+    // 未指定机位时，eye 和 target 应来自场景相机。
     assert_eq!(frame.camera.eye, [0.0, 0.0, 10.0]);
     assert_eq!(frame.camera.target, [0.0, 0.0, 9.0]);
     // 半径来自场景包围盒（24³ 立方体 → 半对角线 ≈ 17.0）。

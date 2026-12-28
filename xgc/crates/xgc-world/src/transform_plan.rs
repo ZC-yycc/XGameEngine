@@ -8,9 +8,9 @@
 //! 欧拉角不在本层换算：XGC 唯一的 `YXZ` 换算是 `xgc_script::rotation::euler_to_quat`，
 //! 无头入口在协议边界上调用它后把局部四元数交给这里；本层只接收局部四元数或世界轴增量。
 //!
-//! 语义与旧 `xgc-editor::transform_ops` 对齐：
+//! 视口和无头入口共用以下变换规则。
 //! - 世界位置（`position`）按父全局变换的逆换算成局部位置，根节点直接就是局部位置；
-//! - 世界轴增量（`rotate`）在根节点上左乘局部四元数（与旧 `rotate_entity` 逐位一致），
+//! - 世界轴增量（`rotate`）在根节点上左乘局部四元数，
 //!   在子节点上先换算到父旋转空间再落局部；
 //! - 只写 `Transform` 与已有 `GlobalTransform` 的字段，不凭空给资产加 `GlobalTransform`。
 
@@ -210,7 +210,7 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
     }
     if let Some(rotate) = intent.rotate {
         let delta = axis_angle(rotate.axis, rotate.degrees);
-        // 零轴沿用旧 rotate_entity 的静默 no-op 语义（返回单位四元数），避免无意义地重写局部旋转。
+        // 零轴对应单位四元数，可直接跳过，避免无意义地重写局部旋转。
         if delta[3] != 1.0 || delta[0] != 0.0 || delta[1] != 0.0 || delta[2] != 0.0 {
             local.rotation = match target_parent_global {
                 None => quat_mul(delta, local.rotation),
@@ -418,7 +418,7 @@ fn world_to_local_position(
     Ok(local)
 }
 
-/// 世界轴角 → 四元数；零轴返回单位四元数（与旧 `transform_ops::axis_angle` 同式）。
+/// 世界轴角转四元数。零轴返回单位四元数。
 fn axis_angle(axis: [f32; 3], degrees: f32) -> [f32; 4] {
     let length = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
     if !length.is_finite() || length <= 1e-8 {

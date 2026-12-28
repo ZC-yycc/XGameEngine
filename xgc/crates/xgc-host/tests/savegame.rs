@@ -1,7 +1,7 @@
 //! 宿主存档帧末执行器的整合回归：脚本变量 / 变换往返、跨场景读档与动态刚体恢复。
 //!
 //! 这些用例只走公开入口（`ScriptedRunner::step` + `xgc_store::read_save`），
-//! 钉住旧端的三条硬约束：存档先于读档、读档先切场景再套状态、物理恢复必须用
+//! 验证存档先于读档、读档先切场景再套状态，且物理恢复必须用
 //! 存档时的世界位姿而不是下一物理步被速度积分后的 ECS 位姿。
 
 use std::fs;
@@ -113,14 +113,14 @@ fn load_game_switches_scene_first_and_replaces_variables() {
         local frame = 0
         function update(ctx)
             frame = frame + 1
-            if current_scene(ctx) == "Scenes/A.ron" then
+            if current_scene(ctx) == "Scenes/A.json" then
                 if frame == 1 and save_get(ctx, "chapter") == nil then
                     assert(save_set(ctx, "chapter", 5) == true)
                     assert(entity_save_set(ctx, entity_id(ctx, "crate"), "tag", "A") == true)
                     assert(save_game(ctx, "a_save") == nil)
                 elseif frame == 2 then
                     assert(has_save(ctx, "a_save") == true)
-                    assert(load_scene(ctx, "Scenes/B.ron") == nil)
+                    assert(load_scene(ctx, "Scenes/B.json") == nil)
                 elseif frame == 1 then
                     assert(math.abs(save_get(ctx, "chapter") - 5) < 1e-9)
                     assert(entity_save_get(ctx, entity_id(ctx, "crate"), "tag") == "A")
@@ -162,16 +162,16 @@ fn load_game_switches_scene_first_and_replaces_variables() {
 
     let mut runner = root.runner(world_a);
     let mut catalog =
-        SceneCatalog::from_world_paths("Scenes/A.ron", ["Scenes/A.ron", "Scenes/B.ron"]);
-    catalog.build_order.push("Scenes/A.ron".into());
+        SceneCatalog::from_world_paths("Scenes/A.json", ["Scenes/A.json", "Scenes/B.json"]);
+    catalog.build_order.push("Scenes/A.json".into());
     catalog.validate().unwrap();
     let data_a_clone = data_a.clone();
     let data_b_clone = data_b.clone();
-    runner.set_scene_source(catalog, "Scenes/A.ron".into(), 100, move |file| {
-        if file.scene == "Scenes/A.ron" {
+    runner.set_scene_source(catalog, "Scenes/A.json".into(), 100, move |file| {
+        if file.scene == "Scenes/A.json" {
             Ok(data_a_clone.clone())
         } else {
-            assert_eq!(file.scene, "Scenes/B.ron");
+            assert_eq!(file.scene, "Scenes/B.json");
             Ok(data_b_clone.clone())
         }
     });
@@ -180,12 +180,12 @@ fn load_game_switches_scene_first_and_replaces_variables() {
     for expected in 0..4 {
         assert_eq!(runner.step().unwrap(), expected);
     }
-    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/A.ron");
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/A.json");
     assert_eq!(runner.scene_generation(), 2);
     assert_eq!(runner.script_count(), 1);
 
     let after = xgc_store::read_save(&root.0, "after").unwrap();
-    assert_eq!(after.scene, "Scenes/A.ron");
+    assert_eq!(after.scene, "Scenes/A.json");
     assert_eq!(after.vars.get("chapter"), Some(&SaveValue::Number(5.0)));
     let crate_state = after.entity(EntityId::from_raw(1)).unwrap();
     assert_eq!(crate_state.position, [4.0, 5.0, 6.0]);

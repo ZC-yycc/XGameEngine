@@ -47,7 +47,7 @@ pub enum BodyKind {
 }
 
 impl BodyKind {
-    /// 未知字符串一律按 `Dynamic` 处理（与旧端 `body_from_scene` 的兜底一致）。
+    /// 未知字符串一律按 `Dynamic` 处理。
     pub fn parse(kind: &str) -> Self {
         match kind {
             "static" => BodyKind::Static,
@@ -243,12 +243,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn body_kind_parsing_follows_the_old_engine_fallback() {
+    fn unknown_body_kinds_fall_back_to_dynamic() {
         assert_eq!(BodyKind::parse("static"), BodyKind::Static);
         assert_eq!(BodyKind::parse("kinematic"), BodyKind::Kinematic);
         assert_eq!(BodyKind::parse("dynamic"), BodyKind::Dynamic);
-        // 旧端 `body_from_scene` 的兜底：不认识的一律当动态体，别让拼错的字符串
-        // 变成「建了刚体但不回写」的半托管状态。
+        // 拼错的类型同样要走动态体分支，避免建了刚体却不回写位姿。
         assert_eq!(BodyKind::parse("Dynamic"), BodyKind::Dynamic);
         assert_eq!(BodyKind::parse(""), BodyKind::Dynamic);
     }

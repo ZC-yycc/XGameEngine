@@ -1,6 +1,6 @@
 //! 解析天空 + 漫反射环境照明（L2 球谐，E/π 口径）。
 //!
-//! 与旧引擎同一条解析函数：天顶 / 地平线 / 地面三段渐变 + 太阳盘 + 光晕，直接对
+//! 用天顶、地平线、地面三段渐变叠加太阳盘和光晕，直接对
 //! **方向**求值。背景色、物体环境照明都从这同一个函数取 —— "背景是蓝天、物体却按
 //! 另一套环境光照明"的分叉从根上不存在。
 //!
@@ -39,8 +39,7 @@ pub(crate) struct SkyUniform {
 impl SkyUniform {
     /// 从设置 + 场景太阳装配；没有方向光时太阳强度写 0（"没有灯就没有太阳"）。
     ///
-    /// `sun` 是 `(指向太阳的单位向量, 灯光颜色)` —— 颜色取首盏方向光的颜色，
-    /// 与旧引擎 `sun_from_lights` 同源。
+    /// `sun` 是 `(指向太阳的单位向量, 灯光颜色)`，颜色取自首盏方向光。
     pub(crate) fn build(settings: &SkySettings, sun: Option<([f32; 3], [f32; 3])>) -> Self {
         let (dir, color, sun_intensity) = match sun {
             Some((toward, color)) => (normalize_or_zero(toward), color, settings.sun_intensity),

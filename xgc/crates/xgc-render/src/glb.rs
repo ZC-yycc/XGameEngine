@@ -331,7 +331,7 @@ fn load_glb_bytes(bytes: &[u8], external: Option<&ExternalFiles>) -> Result<Mesh
             .materials
             .get(material)
             .ok_or_else(|| MeshError::Missing(format!("material {material}")))?;
-        // glTF 省略因子时 spec 缺省 1.0（旧端 `read_material` 同口径）；
+        // glTF 省略因子时按规范取 1.0，
         // 没有 material 的图元保持 `Mesh::new` 的 `MaterialParams::default()`。
         mesh.base_color_factor = def.pbr_metallic_roughness.base_color_factor;
         mesh.metallic = def.pbr_metallic_roughness.metallic_factor;

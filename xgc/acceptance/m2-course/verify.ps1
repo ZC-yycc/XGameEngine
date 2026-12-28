@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)]
     [string]$OutDir,
     [string]$BinDir = 'xgc/target/debug',
-    [string]$PluginMap,
+    [string]$SourceProject = (Join-Path $PSScriptRoot "../../../projects/XGame"),
     [switch]$CompareOnly
 )
 
@@ -50,8 +50,10 @@ function Read-Hash([string]$Path) {
 }
 
 if (!$CompareOnly) {
-    if (!$PluginMap) { throw 'Provide -PluginMap from the BehaviorsDemo prepare-migration.ps1 script.' }
-    $map = (Resolve-Path -LiteralPath $PluginMap).Path
+    $source = (Resolve-Path -LiteralPath $SourceProject).Path
+    if (!(Test-Path -LiteralPath (Join-Path $source 'project.xgc'))) {
+        throw 'Prepare the source project with -PrepareProject first.'
+    }
     $bin = (Resolve-Path -LiteralPath $BinDir).Path
     $cli = Join-Path $bin 'xgc.exe'
     $player = Join-Path $bin 'xgc-player.exe'
@@ -60,22 +62,18 @@ if (!$CompareOnly) {
         if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "Missing executable: $program" }
     }
     if (Test-Path -LiteralPath $out) { throw "Output already exists: $out" }
-    $legacy = & (Join-Path $PSScriptRoot '../../../tools/restore-migration-inputs.ps1')
     [void][IO.Directory]::CreateDirectory($out)
-    $migrated = Join-Path $out 'migrated'
     $project = Join-Path $out 'project'
     $package = Join-Path $out 'package'
-    Invoke-Logged $cli 'migrate' @('migrate', $legacy, $migrated, '--plugin-map', $map)
-    Invoke-Logged $cli 'check-migrated' @('check', $migrated)
-    Invoke-Logged $author 'create-course' @($migrated, $project)
+    Invoke-Logged $cli 'check-source' @('check', $source)
+    Invoke-Logged $author 'create-course' @($source, $project)
     Invoke-Logged $cli 'check-course' @('check', $project)
     Invoke-Logged $cli 'pack' @('pack', $project, $package)
 
-    # GPU use is sequential. Neither project directory is at its former path in the cooked runs.
+    # Run serially. Move only the generated course before opening the package.
     Invoke-Logged $player 'native-headless' @($project, "$frames", '--replay', $recording, (Join-Path $out 'native-headless'), '--capture', $captures)
     Invoke-Logged $player 'native-window' @($project, '--replay', $recording, (Join-Path $out 'native-window'), '--capture', $captures)
     [IO.Directory]::Move($project, (Join-Path $out 'source-course'))
-    [IO.Directory]::Move($migrated, (Join-Path $out 'source-migrated'))
     Invoke-Logged $player 'cooked-headless' @($package, "$frames", '--replay', $recording, (Join-Path $out 'cooked-headless'), '--capture', $captures)
     Invoke-Logged $player 'cooked-window' @($package, '--replay', $recording, (Join-Path $out 'cooked-window'), '--capture', $captures)
 }

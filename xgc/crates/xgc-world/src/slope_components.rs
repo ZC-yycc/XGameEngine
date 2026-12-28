@@ -35,9 +35,8 @@ impl Slope {
 
     /// 坡面倾角（度）：沿 +X 每行进 `size[0]` 抬升 `rise`，所以倾角就是 `atan(rise / size[0])`。
     ///
-    /// 角色控制器拿它和 `physics.character.slope_limit` 比：超过上限的上升坡按墙处理，
-    /// 而不是可站立地面——旧引擎同一档位语义（`KinematicCharacterController.max_slope_climb_angle`），
-    /// 但旧端在坡面上会沿坡面下滑，本系统只做到"挡在立面之前"，见 STATUS 的未闭环。
+    /// 超过 `physics.character.slope_limit` 的上升坡不能攀爬。
+    /// 下滑另有阈值，不能用攀爬上限直接判断是否下滑。
     pub fn degrees(&self) -> f32 {
         if self.size[0] <= 0.0 {
             return 0.0;

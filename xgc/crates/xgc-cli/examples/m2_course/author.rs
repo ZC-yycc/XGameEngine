@@ -1,4 +1,4 @@
-//! 用原生组件布局世界。角色、碰撞参数与 HUD 层级从迁出物复制。
+//! 用原生组件布局世界。角色、碰撞参数与 HUD 层级从原生项目复制。
 
 use std::collections::BTreeMap;
 
@@ -40,16 +40,20 @@ impl Templates {
                         .iter()
                         .find(|entity| entity_name(entity) == Some(name))
                         .cloned()
-                        .ok_or_else(|| format!("XGame 迁出物缺少模板实体 {name}"))
+                        .ok_or_else(|| format!("XGame 原生项目缺少模板实体 {name}"))
                 })
                 .collect()
         }
         let character = project
             .manifest()
             .scene_catalog
-            .select(Some("character"))?
+            .select(Some("scenes/character.json"))?
             .0;
-        let showcase = project.manifest().scene_catalog.select(Some("showcase"))?.0;
+        let showcase = project
+            .manifest()
+            .scene_catalog
+            .select(Some("scenes/showcase.json"))?
+            .0;
         Ok(Self {
             character: select(
                 &project.load_scene(&character.world)?,

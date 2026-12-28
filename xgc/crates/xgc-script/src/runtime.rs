@@ -163,8 +163,7 @@ pub struct ScriptRuntime {
     time: f32,
     /// 脚本时间倍率；默认 1.0，由 `set_time_scale` 在帧末提交、下一帧生效。
     ///
-    /// 旧端 `GameClock` 的倍率对下一帧 tick 生效，所以不能在写入当帧改变已经
-    /// 刷新到 `ScriptView` 的 `delta` / `time`。
+    /// 时间倍率从下一帧起影响时间推进，不得改写本帧已刷入 `ScriptView` 的 `delta` 和 `time`。
     time_scale: f32,
     /// 本帧第一处脚本错误。宿主（`run-scripts` / `trace`）据此标记帧失败。
     frame_error: Option<String>,
@@ -184,13 +183,12 @@ impl ScriptRuntime {
     }
 
     /// 注入宿主提供的预制体来源与组件目录；独立运行时没有装载器，
-    /// `spawn_prefab` 按旧端「宿主没有接入资产装载器」返回 `nil`。
+    /// `spawn_prefab` 会返回 `nil`。
     pub fn with_prefab_source(assets: AssetPaths, source: PrefabSource) -> Self {
         Self::build(assets, Some(Rc::new(source)))
     }
 
-    /// 注入宿主提供的存档来源；没有注入时存档文件查询与变量 API 按旧端
-    /// 「没有存档上下文」拒绝。
+    /// 注入宿主提供的存档来源。缺少来源时禁止存档文件查询与变量读写。
     pub fn set_save_source(&mut self, source: SaveSource) {
         self.view.borrow_mut().save_source = Some(Rc::new(source));
     }
@@ -229,9 +227,8 @@ impl ScriptRuntime {
             self.discard_action_edges();
             return;
         }
-        // 本帧统一使用帧首倍率：帧内 `set_time_scale` 只更新下一帧倍率，与旧端
-        // 「写入当帧可读、下一帧 tick 才生效」一致。倍率为 0 时旧端不再消费固定步，
-        // 这里保留 `update` 但跳过 `fixed_update` 派发。
+        // 本帧统一使用帧首倍率。`set_time_scale` 写入后立即可读，下一帧才影响时间推进。
+        // 倍率为 0 时仍派发 `update`，跳过 `fixed_update`。
         let paused = self.time_scale == 0.0;
         let dt = dt * self.time_scale;
         self.time += dt;
@@ -276,7 +273,7 @@ impl ScriptRuntime {
                     scripts.dispatch(entity, LuaHost::destroy, error);
                 }
                 if world.key(entity).is_none() {
-                    // 旧端已删除实体的自身 setter 是空操作，不能因此连带拒绝对其他实体的写入。
+                    // 对已删除实体自身的写入应被忽略，不能因此连带拒绝对其他实体的写入。
                     scripts
                         .commands
                         .borrow_mut()
@@ -302,17 +299,16 @@ impl ScriptRuntime {
                     self.batches.remove_member(&path, entity);
                 }
                 scripts.prepare_mounts(&self.assets, &self.view, &mut self.batches, entity, error);
-                // 同一步更早的钩子可能已经销毁了本实体。旧端 `run_hook` 对不在 Scene 里的实体
-                // 跳过非 Destroy 阶段；这里仍先建好挂载，下一帧由 entries.retain 按序补 on_destroy，
-                // 但不再向已标记待销毁的实体派发 start / update / fixed_update。
+                // 同一步更早的钩子可能已经销毁了本实体。此时跳过 start、update 和 fixed_update，
+                // 仍要保留挂载，让下一帧的 entries.retain 能按顺序派发 on_destroy。
                 let destroyed = self.view.borrow().is_destroyed(entity.raw());
                 if !destroyed {
                     // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
                     if scripts.has_entity_mounts() {
-                        scripts.dispatch(entity, LuaHost::start_legacy, error);
-                        scripts.dispatch(entity, |host| host.update_legacy(dt), error);
+                        scripts.dispatch(entity, LuaHost::start, error);
+                        scripts.dispatch(entity, LuaHost::update, error);
                         if !paused {
-                            scripts.dispatch(entity, LuaHost::fixed_legacy, error);
+                            scripts.dispatch(entity, LuaHost::fixed_update, error);
                         }
                     }
                 }
@@ -328,7 +324,7 @@ impl ScriptRuntime {
                     if scripts.has_entity_mounts() {
                         scripts.dispatch(
                             event.entity,
-                            |host| host.collision_legacy(event.enter, event.other),
+                            |host| host.collision(event.enter, event.other),
                             error,
                         );
                     }
@@ -341,11 +337,7 @@ impl ScriptRuntime {
                 }
                 if let Some(scripts) = self.entries.get(&event.entity) {
                     if scripts.has_entity_mounts() {
-                        scripts.dispatch(
-                            event.entity,
-                            |host| host.anim_event_legacy(&event.name),
-                            error,
-                        );
+                        scripts.dispatch(event.entity, |host| host.anim_event(&event.name), error);
                     }
                     scripts.drain_into(&mut pending);
                 }
@@ -441,7 +433,7 @@ impl ScriptRuntime {
         .ok()
     }
 
-    /// 脚本可见的累计时间（经 `time_scale` 推进），与旧端写进存档的 `game_time` 同口径。
+    /// 以 `time_scale` 推进的脚本累计时间，存档用 `game_time` 记录同一数值。
     pub fn time(&self) -> f32 {
         self.time
     }
@@ -456,7 +448,7 @@ impl ScriptRuntime {
         std::mem::take(&mut self.view.borrow_mut().particle_bursts)
     }
 
-    /// 取走本帧最后一次存档请求（多条只保留最后一条，与旧端命令报告一致）。
+    /// 同帧多次存档仅保留最后一次请求，供宿主取走。
     pub fn take_save_request(&mut self) -> Option<String> {
         self.view.borrow_mut().take_save_request()
     }
@@ -486,7 +478,7 @@ impl ScriptRuntime {
         Ref::map(self.view.borrow(), |view| view.save_vars())
     }
 
-    /// 读档套用变量后清掉已不在世界里的实体变量（旧端 `apply_save` 的收口语义）。
+    /// 读档套用变量后清掉已不在世界里的实体变量。
     pub fn retain_save_entities(&mut self, live: &std::collections::BTreeSet<EntityId>) {
         self.view
             .borrow_mut()

@@ -49,6 +49,12 @@ jobs:
           git diff --exit-code -- projects/XGame
       - name: Verify the assembled release after relocation
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-release.ps1 -Release dist/XGC
+      - name: Compare all XGame scene and package traces
+        run: |
+          $dll = (Get-FileHash xgc/target/release/xgc_behaviors_demo.dll).Hash
+          $descriptor = (Get-FileHash xgc/examples/behaviors-plugin/plugin.json).Hash
+          $grant = ($dll + ':' + $descriptor).ToLowerInvariant()
+          python -B -X utf8 xgc/acceptance/m6-samples/verify.py dist/XGC "$env:RUNNER_TEMP/XGame-scenes" --plugin-grant $grant --cpu-only
       - name: Initialize and reopen the source project without rewriting authored data
         run: |
           foreach ($attempt in 1,2) {

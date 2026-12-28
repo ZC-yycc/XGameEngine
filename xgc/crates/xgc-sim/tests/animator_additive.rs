@@ -1,5 +1,4 @@
-//! 叠加层时钟：基础层与叠加层各自推进（旧端 additive 与基础共享 autoplay 总闸，
-//! 但时间按各自的 speed 走）。
+//! 基础层与叠加层共用 autoplay 开关，时钟按各自的 speed 推进。
 
 use xgc_sim::{AnimatorSystem, System};
 use xgc_world::{Animator, Transform, World};

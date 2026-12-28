@@ -1,6 +1,6 @@
-//! UI 图片渲染：着色乘子（tint）与填充裁剪（fill）与旧端语义对齐。
+//! UI 图片渲染验证着色乘子（tint）与填充裁剪（fill）。
 //!
-//! 旧端 `crates/xgame-ui/src/draw.rs`：
+//! 下面的约定同时适用于编辑器 Play 和独立播放器。
 //! - `color = image.tint`（线性乘色）；
 //! - `fill < 1` 时矩形与 UV 同步收窄（从左往右裁，图案保持比例）；
 //! - `fill == 0` 或路径空时一个 sprite 都不画。

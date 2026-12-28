@@ -51,7 +51,7 @@ impl CollisionLayers {
         Ok(())
     }
 
-    /// 旧项目读入时的既有清洗规则。掩码两侧允许各自独立表达。
+    /// 掩码两侧允许各自独立表达。
     pub fn sanitized(&self) -> Self {
         let names = self.names.iter().filter_map(|(&index, name)| {
             let name = name.trim();

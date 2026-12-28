@@ -1,9 +1,7 @@
-//! 旧端粒子脚本 API：发射开关、速率与一次性爆发。
+//! 粒子脚本接口，控制发射开关、速率与一次性爆发。
 //!
-//! 旧端直接改 `ParticleEmitter` 并向粒子系统登记 `burst`；XGC 的设置走
-//! 帧末 `SetField` 命令，爆发请求攒进 `ScriptView`，由宿主在粒子推进前取走。
-//! 没挂 `particle.emitter` 时保持旧端静默 no-op；同帧 `xgc.add` 补上的新组件
-//! 也要到下一帧才按快照可见，和其他组件 API 的时序一致。
+//! 设置经帧末 `SetField` 命令提交，爆发请求暂存到 `ScriptView`，由宿主在粒子推进前取走。
+//! 未挂载 `particle.emitter` 时静默跳过。同帧 `xgc.add` 补上的组件要到下一帧的快照才可见。
 
 use std::rc::Rc;
 
@@ -14,7 +12,7 @@ use xgc_world::{Component, ParticleEmitter, Value as FieldValue};
 use crate::engine_api::{push_set, Commands, View};
 
 fn raw_id(id: i64) -> Option<u64> {
-    // 旧端 id_of 允许 0 号实体；负数是缺失哨兵。
+    // 0 是合法实体 ID，负数表示缺失。
     (id >= 0).then_some(id as u64)
 }
 

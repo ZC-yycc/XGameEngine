@@ -3,18 +3,18 @@
     next_entity_id: 46,
     name: "LanternHarbor",
     scene_catalog: (
-        entry_scene: "Scenes/harbor.ron",
+        entry_scene: "scenes/harbor.json",
         build_order: [
-            "Scenes/harbor.ron",
-            "Scenes/lighthouse.ron",
+            "scenes/harbor.json",
+            "scenes/lighthouse.json",
         ],
         files: [
             (
-                scene: "Scenes/harbor.ron",
+                scene: "scenes/harbor.json",
                 world: "scenes/harbor.json",
             ),
             (
-                scene: "Scenes/lighthouse.ron",
+                scene: "scenes/lighthouse.json",
                 world: "scenes/lighthouse.json",
             ),
         ],

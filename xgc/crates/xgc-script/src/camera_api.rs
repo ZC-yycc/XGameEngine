@@ -1,4 +1,4 @@
-//! 旧 Lua 相机函数沿用帧内姿态视图及 World 字段命令。
+//! Lua 相机接口读取帧内姿态视图，通过世界字段命令写入。
 
 use std::rc::Rc;
 
@@ -111,7 +111,7 @@ pub(crate) fn register(
 }
 
 fn target_id(id: i64) -> Option<EntityId> {
-    // 旧 entity_id 找不到时返回 0。保留哨兵，避免查找失败时误改原生 ID 0。
+    // `entity_id` 查找失败时返回 0。相机设置须忽略该哨兵，避免误改 ID 为 0 的实体。
     (id > 0).then_some(EntityId::from_raw(id as u64))
 }
 

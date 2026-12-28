@@ -1,9 +1,5 @@
 //! 原生项目验收走与宿主相同的清单及世界读取边界。
 
-#[cfg(windows)]
-#[path = "../../../tests/support/migration.rs"]
-mod migration;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -15,16 +11,26 @@ use xgc_store::{
 };
 use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, Script, World};
 
-#[cfg(windows)]
-#[path = "support/behaviors_map.rs"]
-mod behaviors_map;
 #[path = "native_project_check/catalog.rs"]
 mod catalog;
+#[path = "native_project_check/snapshots.rs"]
+mod snapshots;
 #[path = "native_project_check/variants.rs"]
 mod variants;
+#[cfg(windows)]
+#[path = "support/xgame.rs"]
+mod xgame;
 
 const MAIN_WORLD: &str = "scenes/main.json";
 const OTHER_WORLD: &str = "scenes/other.json";
+
+#[test]
+fn missing_manifest_reports_native_path_without_writing() {
+    let root = Temp::new("missing-manifest");
+    let output = check(&root.0, 1);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("project.xgc"));
+    assert_eq!(fs::read_dir(&root.0).unwrap().count(), 0);
+}
 
 #[test]
 fn pack_uses_schema_to_find_model_references() {
@@ -383,23 +389,29 @@ fn check(path: &Path, code: i32) -> Output {
 }
 
 fn manifest(root: &Path) -> ProjectManifest {
+    let manifest = project_settings(root);
+    save_project(&root.join("project.xgc"), &manifest).unwrap();
+    manifest
+}
+
+fn project_settings(root: &Path) -> ProjectManifest {
     fs::create_dir(root.join("scenes")).unwrap();
     fs::create_dir_all(root.join("Prefabs/Nested")).unwrap();
-    let manifest = ProjectManifest {
+    ProjectManifest {
         format_version: xgc_store::PROJECT_FORMAT_VERSION,
         native_plugins: Vec::new(),
         next_entity_id: 1_000,
         name: "Fixture".into(),
         scene_catalog: SceneCatalog {
-            entry_scene: "Levels/start.ron".into(),
+            entry_scene: "Levels/start.json".into(),
             build_order: Vec::new(),
             files: vec![
                 SceneFile {
-                    scene: "Levels/start.ron".into(),
+                    scene: "Levels/start.json".into(),
                     world: MAIN_WORLD.into(),
                 },
                 SceneFile {
-                    scene: "Levels/side.ron".into(),
+                    scene: "Levels/side.json".into(),
                     world: OTHER_WORLD.into(),
                 },
             ],
@@ -417,28 +429,38 @@ fn manifest(root: &Path) -> ProjectManifest {
         render: Default::default(),
         quality: Default::default(),
         layers: Default::default(),
-    };
-    save_project(&root.join("project.xgc"), &manifest).unwrap();
-    manifest
+    }
 }
 
 #[cfg(windows)]
 #[test]
-fn checks_real_migration_by_directory_and_manifest_without_writing() {
-    let root = Temp::new("migrated");
-    let original = migration::root();
+fn checks_sample_by_directory_and_manifest_without_writing() {
+    let root = Temp::new("sample");
     let out = root.0.join("project");
-    let map = behaviors_map::prepare(&root.0.join("bundle"));
-    let migration = xgc()
-        .arg("migrate")
-        .arg(original)
-        .arg(&out)
-        .arg("--plugin-map")
-        .arg(map)
-        .output()
-        .unwrap();
-    assert!(migration.status.success(), "{:?}", migration);
+    xgame::prepare(&out);
     let manifest_path = out.join("project.xgc");
+    let settings = xgc_store::load_project(&manifest_path).unwrap().render;
+    let (sky, bloom, fxaa) = (settings.sky, settings.bloom, settings.fxaa);
+    let exposure = settings.exposure;
+    assert!(sky.enabled, "项目里天空是开着的");
+    assert_eq!(sky.intensity, 1.0);
+    assert_eq!(sky.zenith, [0.09, 0.26, 0.60]);
+    assert_eq!(sky.horizon, [0.62, 0.72, 0.88]);
+    assert_eq!(sky.ground, [0.15, 0.14, 0.13]);
+    assert_eq!(sky.sun_size, 2.0);
+    assert_eq!(sky.sun_intensity, 1.0);
+    assert_eq!(bloom, xgc_render::BloomSettings::default());
+    assert!(!bloom.is_enabled());
+    assert_eq!(fxaa, xgc_render::FxaaSettings::default());
+    assert!(!fxaa.is_enabled());
+
+    assert_eq!(exposure, xgc_render::EXPOSURE_DEFAULT);
+    assert_eq!(settings.shadow, xgc_render::ShadowSettings::default());
+    assert!(!settings.shadow.is_enabled());
+    assert_eq!(settings.taa, xgc_render::TaaSettings::default());
+    assert!(!settings.taa.is_enabled());
+    assert_eq!(settings.ssao, xgc_render::SsaoSettings::default());
+    assert!(!settings.ssao.is_enabled());
     let before = snapshot(&out);
     for path in [&out, &manifest_path] {
         let output = check(path, 0);
@@ -580,19 +602,9 @@ fn checks_each_referenced_lua_file_once_without_running_it() {
 }
 
 #[test]
-fn entry_read_failure_is_fatal_and_manifest_selection_does_not_fall_back() {
+fn entry_and_manifest_read_failures_are_fatal() {
     let root = Temp::new("bad-entry");
     manifest(&root.0);
-    fs::write(
-        root.0.join("project.ron"),
-        "(format_version:1,name:\"old\",entry_scene:\"old.ron\")",
-    )
-    .unwrap();
-    fs::write(
-        root.0.join("old.ron"),
-        "(format_version:2,name:\"old\",entities:[])",
-    )
-    .unwrap();
     let output = check(&root.0, 1);
     assert!(String::from_utf8_lossy(&output.stderr).contains(MAIN_WORLD));
     fs::write(root.0.join("project.xgc"), "bad manifest").unwrap();

@@ -1,4 +1,4 @@
-//! 从 XGame 原生迁出物派生三关接力。源工程只读，目标目录要求全新。
+//! 从 XGame 原生项目派生三关接力。源工程只读，目标目录要求全新。
 
 mod author;
 mod layout;
@@ -38,7 +38,7 @@ const INPUT: &str = r#"InputMap(
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [source, target] = args.as_slice() else {
-        return Err("用法：m2_course <XGame 原生迁出目录> <全新目标目录>".into());
+        return Err("用法：m2_course <XGame 原生项目目录> <全新目标目录>".into());
     };
     generate(Path::new(source), Path::new(target))
 }
@@ -81,7 +81,7 @@ fn generate(source: &Path, target: &Path) -> Result<(), Box<dyn Error>> {
     manifest.render.exposure = 1.0;
     manifest.render.taa.enabled = false;
     manifest.quality.msaa = Some(1);
-    // 只从迁出物取角色和 HUD；独立接力工程既不复制 DLL，也不声明源项目的插件。
+    // 只从源项目取角色和 HUD；独立接力工程既不复制 DLL，也不声明源项目的插件。
     manifest.native_plugins.clear();
     let registry = xgc_world::builtin_registry();
     for (path, world) in paths.iter().zip(&worlds) {

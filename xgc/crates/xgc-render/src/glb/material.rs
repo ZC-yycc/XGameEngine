@@ -14,13 +14,13 @@ pub(super) struct MaterialDef {
 pub(super) struct PbrMetallicRoughness {
     #[serde(default = "white_base_color")]
     pub(super) base_color_factor: [f32; 4],
-    /// 基色贴图索引；旧引擎 PBR 的 albedo 贴图。
+    /// PBR 基色贴图索引。
     #[serde(default)]
     pub(super) base_color_texture: Option<TextureRef>,
-    /// 金属度因子；glTF 规范缺省 1.0（旧端 `read_material` 同口径）。
+    /// 金属度因子，glTF 规范缺省 1.0。
     #[serde(default = "default_metallic_factor")]
     pub(super) metallic_factor: f32,
-    /// 粗糙度因子；glTF 规范缺省 1.0（旧端 `read_material` 同口径）。
+    /// 粗糙度因子，glTF 规范缺省 1.0。
     #[serde(default = "default_roughness_factor")]
     pub(super) roughness_factor: f32,
 }

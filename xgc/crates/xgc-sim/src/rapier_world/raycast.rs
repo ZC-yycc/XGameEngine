@@ -1,5 +1,4 @@
-//! 射线查询：与旧端 `PhysicsWorld::raycast_with_filter` 同口径（忽略传感器、成员位过滤、
-//! 可选排除自身刚体），但读的是 XGC 每个托管碰撞体记录的实体与层号。
+//! 射线查询读取托管碰撞体记录的实体和层号，忽略传感器，按成员位过滤并可排除自身刚体。
 
 use rapier3d::na::{Point3, Vector3};
 use rapier3d::prelude::*;
@@ -29,7 +28,7 @@ impl RapierWorld {
         let ray = Ray::new(origin, direction);
 
         // 自身排除按刚体句柄走，避免在谓词里反复比对实体；层过滤仍只看成员位，
-        // 与碰撞求解的碰撞矩阵无关（旧端射线掩码同义）。
+        // 与碰撞求解使用的碰撞矩阵无关。
         let mut filter = QueryFilter::default().exclude_sensors();
         if let Some(entity) = query.exclude_entity {
             if let Some(body) = self.body_of_entity(entity) {

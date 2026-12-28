@@ -116,7 +116,7 @@ fn gltf_base_color_factor_tints_skinned_mesh() {
         Camera::default(),
     ));
 
-    // 先把网格读进缓存，临时目录就能在断言前删掉——旧实现上跑红也不留残渣。
+    // 先把网格读进缓存，断言前即可删除临时目录，避免失败时留下残渣。
     let mut cache = MeshCache::new(&root);
     cache.get("skin.glb").unwrap();
     std::fs::remove_dir_all(&root).unwrap();

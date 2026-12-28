@@ -1,11 +1,10 @@
-//! 旧端存档脚本 API（9 个全局名）。
+//! 存档脚本接口包含九个全局函数。
 //!
 //! `save_game` / `load_game` 只登记本帧请求（宿主在帧末执行，保留“读档先切场景
 //! 再套状态”的顺序）；`has_save` / `save_slots` 立即查宿主注入的 `SaveSource`；
 //! 变量表 `save_set/get/remove`、`entity_save_set/get` 直接读写共享的
 //! `SaveVars`（所有挂载共用同一张表，初始化预检失败会按检查点回滚）。
-//! 值只收有限数字 / 布尔 / UTF-8 字符串；表、函数、实体引用一律拒绝（返回
-//! false 或不写入），与旧端 `save_value_of` 一致。
+//! 存档值仅接受有限数字、布尔值和 UTF-8 字符串。表、函数与实体引用均被拒绝。
 
 use std::rc::Rc;
 
@@ -140,8 +139,7 @@ pub(crate) fn register(lua: &Lua, view: &View) -> Result<(), String> {
                     let Some(value) = save_value_of(value) else {
                         return Ok(false);
                     };
-                    // 旧端 id_of 直接按位转为无符号：0 是合法实体，负数按原值映射
-                    // （存档变量表允许悬空 ID，读档时找不到实体再跳过）。
+                    // ID 按位转成无符号整数，0 是合法实体。变量表可暂存尚未匹配的 ID，读档时跳过缺失实体。
                     let id = EntityId::from_raw(id as u64);
                     Ok(eset_view.borrow_mut().set_entity_save_var(id, &key, value))
                 },

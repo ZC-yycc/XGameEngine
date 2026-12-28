@@ -1853,8 +1853,6 @@ name = "xgc-behaviors-demo"
 version = "0.1.0"
 dependencies = [
  "glam",
- "serde",
- "serde_json",
  "xgc-base",
  "xgc-host",
  "xgc-sim",

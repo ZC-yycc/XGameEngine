@@ -5,9 +5,9 @@ use xgc_world::{AudioMixer, PhysicsBody, Transform, World};
 
 use super::{mounts, step, Scratch};
 
-const HUB: &str = "Scenes/Hub.ron";
-const FINAL: &str = "Scenes/Final.ron";
-const RAW_HUB: &str = r"  Scenes\Hub.ron  ";
+const HUB: &str = "Scenes/Hub.json";
+const FINAL: &str = "Scenes/Final.json";
+const RAW_HUB: &str = r"  Scenes\Hub.json  ";
 
 fn catalog() -> Rc<SceneCatalog> {
     let catalog = SceneCatalog {
@@ -34,7 +34,7 @@ fn scene_api_is_available_without_a_catalog() {
             assert(current_scene(ctx) == '')
             assert(scene_count(ctx) == 0)
             assert(scene_index(ctx) == nil)
-            load_scene(ctx, [[ Scenes\Missing.ron ]])
+            load_scene(ctx, [[ Scenes\Missing.json ]])
             load_scene_at(ctx, 0)
             set_pos(ctx, 2, 0, 0)
         end
@@ -54,20 +54,20 @@ fn scene_api_is_available_without_a_catalog() {
 }
 
 #[test]
-fn scene_order_uses_legacy_path_identity_and_requests_keep_raw_paths() {
+fn scene_order_uses_entity_path_identity_and_requests_keep_raw_paths() {
     let scripts = Scratch::new();
     scripts.write(
         "scene.lua",
         r#"
         function start(ctx)
             assert(scene_count(ctx) == 2)
-            load_scene(ctx, 'unlisted.ron')
-            if current_scene(ctx) == 'Scenes/Hub.ron' then
+            load_scene(ctx, 'unlisted.json')
+            if current_scene(ctx) == 'Scenes/Hub.json' then
                 assert(scene_index(ctx) == 1)
                 load_scene_at(ctx, 0)
-                load_scene(ctx, [[ ../unlisted.ron ]])
+                load_scene(ctx, [[ ../unlisted.json ]])
             else
-                assert(current_scene(ctx) == [[ ./Scenes//Hub.ron ]])
+                assert(current_scene(ctx) == [[ ./Scenes//Hub.json ]])
                 assert(scene_index(ctx) == nil)
                 load_scene_at(ctx, 1)
             end
@@ -80,14 +80,14 @@ fn scene_order_uses_legacy_path_identity_and_requests_keep_raw_paths() {
     world.spawn((mounts(&["scene.lua"]),));
     let mut runtime = scripts.runtime();
     let catalog = catalog();
-    let alias = " ./Scenes//Hub.ron ";
+    let alias = " ./Scenes//Hub.json ";
     assert_eq!(catalog.find_scene(alias).unwrap().unwrap().scene, HUB);
     runtime.set_scene_context(catalog, HUB.into());
     assert_eq!(runtime.current_scene().as_deref(), Some(HUB));
     step(&mut runtime, &mut world);
     assert_eq!(
         runtime.take_scene_request().as_deref(),
-        Some(" ../unlisted.ron ")
+        Some(" ../unlisted.json ")
     );
     assert_eq!(runtime.take_scene_request(), None);
 
@@ -103,11 +103,11 @@ fn scene_requests_roll_back_on_failed_mount_and_all_reload_preflights() {
     let scripts = Scratch::new();
     scripts.write(
         "first.lua",
-        "load_scene(nil, 'initial.ron'); function update(ctx) end",
+        "load_scene(nil, 'initial.json'); function update(ctx) end",
     );
     scripts.write(
         "other.lua",
-        "load_scene_at(nil, 0); load_scene(nil, 'discard.ron'); error('mount failed')",
+        "load_scene_at(nil, 0); load_scene(nil, 'discard.json'); error('mount failed')",
     );
     let mut world = World::new();
     world.spawn((mounts(&["first.lua", "other.lua"]),));
@@ -119,7 +119,7 @@ fn scene_requests_roll_back_on_failed_mount_and_all_reload_preflights() {
 
     scripts.write(
         "first.lua",
-        "load_scene(nil, 'rejected.ron'); error('reload failed')",
+        "load_scene(nil, 'rejected.json'); error('reload failed')",
     );
     let error = runtime.reload_all().unwrap_err();
     assert!(error.contains("first.lua") && error.contains("reload failed"));
@@ -128,7 +128,10 @@ fn scene_requests_roll_back_on_failed_mount_and_all_reload_preflights() {
         "load_scene_at(nil, 1); function update(ctx) load_scene_at(ctx, 0) end",
     );
     runtime.reload_all().unwrap();
-    assert_eq!(runtime.take_scene_request().as_deref(), Some("initial.ron"));
+    assert_eq!(
+        runtime.take_scene_request().as_deref(),
+        Some("initial.json")
+    );
     assert_eq!(runtime.take_scene_request(), None);
 
     scripts.write("other.lua", "function update(ctx) end");
@@ -144,14 +147,14 @@ fn scene_unload_runs_in_order_with_old_snapshot_and_discards_old_work() {
         "actor.lua",
         r#"
         function start(ctx)
-            if current_scene(ctx) == 'Scenes/Hub.ron' then
+            if current_scene(ctx) == 'Scenes/Hub.json' then
                 state_set(ctx, 'old', true)
                 set_bus_volume(ctx, 'bgm', 0.125)
                 set_listener(ctx, 1, 2, 3, 0, 0, -1)
                 play_sound(ctx, 'old.wav', 1, 1)
                 load_scene_at(ctx, 0)
             else
-                assert(current_scene(ctx) == 'Scenes/Final.ron' and scene_index(ctx) == 0)
+                assert(current_scene(ctx) == 'Scenes/Final.json' and scene_index(ctx) == 0)
                 assert(state_get(ctx, 'old') == nil and pos(ctx).x == 30)
                 assert(delta(ctx) == 0.25 and time(ctx) == 0.5)
                 assert(action_down(ctx, 'Hold') and axis(ctx, 'Aim') == 0.25)
@@ -161,7 +164,7 @@ fn scene_unload_runs_in_order_with_old_snapshot_and_discards_old_work() {
         end
 
         function on_destroy(ctx)
-            assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == 1)
+            assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == 1)
             assert(state_get(ctx, 'old') and pos(ctx).x == 10)
             assert(delta(ctx) == 0 and time(ctx) == 0.25)
             assert(action_down(ctx, 'Hold') and axis(ctx, 'Aim') == 0.25)
@@ -171,7 +174,7 @@ fn scene_unload_runs_in_order_with_old_snapshot_and_discards_old_work() {
             assert(ui_spawn_label(ctx, 'obsolete', 0, 0, 20) > 0)
             play_sound(ctx, 'unload.wav', 1, 1)
             set_bus_volume(ctx, 'bgm', 0.25)
-            load_scene(ctx, 'discard.ron')
+            load_scene(ctx, 'discard.json')
         end
         "#,
     );

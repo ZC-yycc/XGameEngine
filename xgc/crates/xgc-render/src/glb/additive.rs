@@ -1,6 +1,6 @@
 //! additive 叠加层：在基础姿势的**局部空间**加一层剪辑增量。
 //!
-//! 与旧端 `blend_additive` 逐行同式（`crates/xgame-core/src/animation_runtime.rs`）：
+//! 以叠加剪辑的首帧为参考，保留当前姿势的基础运动。
 //! 平移 / 缩放做线性差，旋转算 `reference⁻¹ · current` 的局部增量再向单位四元数
 //! slerp；权重 0 时逐位等于基础姿势。参考姿势是叠加剪辑**自己的第 0 帧**。
 //!
@@ -12,7 +12,7 @@ use crate::camera::Mat4;
 
 /// 叠加层采样参数：`weight` 钳在 [0,1]，增量为「剪辑当前帧 − 该剪辑第 0 帧」。
 ///
-/// 与旧端 `AnimAdditive` / `blend_additive` 同口径：平移 / 缩放做线性差，旋转在
+/// 平移和缩放取线性差，旋转在
 /// 局部空间算 `ref⁻¹·current` 再按权重向单位四元数 slerp 收；权重 0 逐位等于
 /// 基础姿势。
 pub struct AdditiveLayer<'a> {
@@ -25,8 +25,7 @@ pub struct AdditiveLayer<'a> {
 impl AnimationSet {
     /// 采样「基础剪辑 + 可选叠加层」得到关节全局矩阵。
     ///
-    /// 叠加剪辑不存在 / 时间非有限时静默退回基础姿势——旧端「空剪辑 = 不生效」
-    /// 也是这个口径。
+    /// 叠加剪辑不存在或时间非有限时退回基础姿势。
     pub fn joint_pose_with_additive(
         &self,
         clip_name: &str,
@@ -71,7 +70,7 @@ impl AnimationSet {
     }
 
     /// `apply_additive_into` 的复用版。中间两份局部姿态来自同一帧工作区，
-    /// 只保留数学结果与旧入口一致。
+    /// 复用工作区时仍应得到相同的局部姿态。
     pub(crate) fn apply_additive_into_reuse(
         &self,
         additive: Option<AdditiveLayer<'_>>,
@@ -118,7 +117,7 @@ fn quat_inverse(q: [f32; 4]) -> [f32; 4] {
 }
 
 /// 单节点 additive：`b += w × (a − r)`；旋转在**局部空间**算增量 `r⁻¹·a`，
-/// 再按权重向单位四元数 slerp —— 与旧端 `blend_additive` 逐行同式。
+/// 再按权重向单位四元数 slerp。
 ///
 /// w=0 时平移 / 缩放逐位不变、旋转 slerp 回原值；中间权重走最短弧，
 /// 直接对四元数分量 lerp 会走反向长弧。

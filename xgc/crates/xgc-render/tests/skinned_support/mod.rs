@@ -13,7 +13,7 @@ pub fn write_textured_skin_gltf() -> PathBuf {
 }
 
 /// 四个顶点的权重等分到 `joint` 槽；骨架声明 `joint_count` 根骨头（各一份单位逆绑定）。
-/// 槽位上限（旧端 256）就是靠"骨架比槽位多一根"来钉的。
+/// 用比 256 个槽位多一个关节的骨架验证回退边界。
 pub fn write_textured_skin_gltf_with_joint(joint: u16, joint_count: u16) -> PathBuf {
     let root = temp_root("xgc_skinned_pbr");
     let mut bin = Vec::new();

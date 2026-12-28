@@ -39,7 +39,7 @@ impl Drop for TempRoot {
 
 fn sample_save() -> SaveGame {
     let mut save = SaveGame::new();
-    save.scene = "Scenes/Level.ron".into();
+    save.scene = "Scenes/Level.json".into();
     save.game_time = 12.5;
     save.vars.insert("chapter".into(), SaveValue::Number(2.0));
     save.entities.push(EntityState {
@@ -92,7 +92,7 @@ fn save_roundtrip_is_deterministic_and_lossless() {
     assert_eq!(loaded.entities[0].id, 2);
     assert_eq!(loaded.entities[1].id, 9);
     assert_eq!(loaded.vars.get("chapter"), Some(&SaveValue::Number(2.0)));
-    assert_eq!(loaded.scene, "Scenes/Level.ron");
+    assert_eq!(loaded.scene, "Scenes/Level.json");
 
     // 同槽后缀、子目录与路径分隔符归一。
     assert_eq!(
@@ -216,7 +216,7 @@ fn locked_target_fails_and_leaves_old_save_intact() {
         .open(&path)
         .unwrap();
     let mut changed = save.clone();
-    changed.scene = "Scenes/Other.ron".into();
+    changed.scene = "Scenes/Other.json".into();
     let err = write_save(root.path(), "slot1", &changed).unwrap_err();
     drop(handle);
     assert!(matches!(err, SaveError::Io { .. }), "{err}");

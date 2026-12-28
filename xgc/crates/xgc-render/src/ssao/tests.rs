@@ -49,7 +49,7 @@ fn params_match_the_wgsl_layout() {
     assert_eq!(floats[0], 1.0, "偏移 0 = 逆视图投影第一项");
     assert_eq!(floats[16], 2.0, "偏移 64 = 视图投影第一项");
     assert_eq!(floats[32], 3.0, "偏移 128 = 相机 x");
-    assert_eq!(floats[35], 1.0, "相机 w 固定 1.0（旧端同式）");
+    assert_eq!(floats[35], 1.0, "相机 w 固定 1.0");
     // kernel 从第 36 个 f32 起，共 16 × 4。
     assert_eq!(floats[36], kernel[0][0], "偏移 144 = kernel 第一个分量");
     assert_eq!(floats[36 + 63], kernel[15][3], "kernel 末项");
@@ -62,10 +62,10 @@ fn params_match_the_wgsl_layout() {
     assert_eq!(floats[111], 1.0 / 180.0, "偏移 444 = 半分辨率 1/h");
 }
 
-/// 旧端 `SsaoConfig::sanitized` 同口径：非有限落回对应字段默认、合法值夹范围，
+/// 非有限值回落到对应字段默认值，有限值夹到允许范围内，
 /// `enabled` 原样保留。
 #[test]
-fn sanitize_matches_the_old_engine_contract() {
+fn sanitize_defaults_non_finite_fields_and_preserves_enabled() {
     let defaults = SsaoSettings::default();
     assert!(!defaults.is_enabled(), "默认必须关");
     assert!(SsaoSettings::default().is_default());
@@ -107,8 +107,8 @@ fn sanitize_matches_the_old_engine_contract() {
 }
 
 /// 反投影守卫：`camera::invert` 只挡奇异矩阵，NaN / Inf 的行列式比较为假，
-/// 会照样返回一张 NaN 矩阵。SSAO 必须自己把非有限也判成不可用（旧端
-/// `determinant().is_finite() && != 0.0` 同式），否则遮蔽可能变 NaN。
+/// 会照样返回一张 NaN 矩阵。SSAO 必须额外排除非有限的反投影矩阵，
+/// 否则遮蔽可能变成 NaN。
 #[test]
 fn only_finite_invertible_matrices_allow_occlusion() {
     let projection = crate::camera::perspective_rh_zo(60f32.to_radians(), 1.0, 0.1, 100.0);

@@ -1,9 +1,7 @@
-//! 坡面（`physics.slope`）在 rapier 里的几何：静态楔形碰撞体。
+//! 坡面 `physics.slope` 在 Rapier 中的静态碰撞几何。
 //!
-//! `Slope` 本身是**纯解析高度函数**（`Slope::height_at`），角色贴地与陡坡判定都读它，
-//! 那也是 ECS 侧唯一的口径。但 rapier 侧（KCC 的水平扫掠、动态刚体、以及下一片要把
-//! 角色竖直搬进 KCC 之后的自实现探地）看不见解析函数，只会看到碰撞体——所以这里按同
-//! 一个坡面参数补一份薄壳楔形碰撞体，让两套口径落在同一个形状上。
+//! `Slope::height_at` 提供解析高度。KCC 的水平扫掠、地面探测和动态刚体只接触
+//! 物理碰撞体，所以需用同一组坡面参数构造薄壳，保证接触面与解析高度一致。
 //!
 //! 形状：坡面沿 +X 抬升 `rise`，于是取一个**绕 Z 轴旋转**的长方体——局部 +X 指向坡面
 //! 上升方向（长度 = 斜长 `hypot(size[0], rise)`），局部 +Y 是坡面法线（厚度
@@ -99,7 +97,7 @@ impl RapierWorld {
             let body = self.bodies.insert(RigidBodyBuilder::fixed().build());
             let collider = self.colliders.insert_with_parent(
                 // 摩擦取大值：坡面是地面，站在上面不该被微小水平力推走；
-                // 反弹为 0，与旧端地形碰撞体的默认口径一致。
+                // 反弹为 0，防止角色落地后被弹起。
                 ColliderBuilder::cuboid(half_length(def), SLOPE_THICKNESS * 0.5, def.size[1] * 0.5)
                     .friction(1.0)
                     .restitution(0.0)
@@ -130,13 +128,9 @@ impl RapierWorld {
 
     /// 从 `(x, from_y, z)` 竖直向下打一条射线，返回命中点的 `y`。
     ///
-    /// 给测试（把碰撞体高度与 `Slope::height_at` 对齐）与下一片自实现的探地
-    /// （`probe_ground`）共用：旧端也是"从胶囊中心竖直向下打射线取法向间隙"。
-    ///
-    /// 注意这里用的是 `QueryFilter::default()`：**任何**碰撞体都会命中，包括传感器与
-    /// 调用者自己的胶囊（射线从体内出发时 `solid = true` 会直接返回 `toi = 0`）。
-    /// 变成真正的 `probe_ground` 时必须换成排除自身 / 传感器的过滤器，否则会探到
-    /// 自己身上。
+    /// 测试用此查询对照碰撞体高度与 `Slope::height_at`。默认过滤器会命中传感器
+    /// 和自身胶囊，射线从体内出发且 `solid = true` 时还会得到 `toi = 0`。
+    /// 角色探地须使用排除自身和传感器的 `probe_ground`。
     pub fn ground_under(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
         let ray = Ray::new(Point3::new(x, from_y, z), Vector3::new(0.0, -1.0, 0.0));
         self.query

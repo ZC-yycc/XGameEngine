@@ -9,7 +9,6 @@ use xgc_sim::{HierarchySystem, System};
 use xgc_store::load_world;
 use xgc_world::World;
 
-use crate::project_render::load_legacy_render;
 use crate::runtime_cmd::{advance_world_with_particles, load_runtime};
 
 fn parse_frame_count(value: Option<&str>) -> Result<u64, &'static str> {
@@ -69,7 +68,6 @@ pub(crate) fn render_world_rgba(
     let settings = runtime
         .as_ref()
         .map(|runtime| (runtime.render, runtime.quality))
-        .or_else(|| load_legacy_render(root))
         .unwrap_or_default();
     let meshes = MeshCache::with_assets(assets);
     let mut renderer = Renderer::new(meshes);
@@ -498,3 +496,6 @@ mod tests {
         assert!((actual - expected).abs() < 1e-6, "actual={actual}");
     }
 }
+
+#[cfg(test)]
+mod settings_tests;

@@ -17,7 +17,7 @@ fn vs(@location(0) position: vec3<f32>) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    // 与旧端 `ui_renderer` 的圆角矩形同一套 SDF：1px 过渡带做抗锯齿（UI 是像素
+    // 圆角矩形 SDF 使用 1px 过渡带做抗锯齿（UI 是像素
     // 对齐的，宽带只会糊）；`border_width > 0` 时把内缩后的环带混成边框色。
     // 圆角与边框都为 0 时直接返回实例色：全屏三角形 / 清屏这些路径行为不变。
     if (material.radius > 0.0 || material.border_width > 0.0) {

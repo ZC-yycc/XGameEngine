@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::StateMachine;
 
-/// 一层的混合模式。默认与旧端一致：加增量。
+/// 动画层的混合模式，默认叠加增量。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum LayerMode {
     #[default]
@@ -33,7 +33,7 @@ pub struct AnimLayer {
     /// 本层状态切换未写 `duration` 时的兜底淡入时长（秒）。
     pub fade_time: f32,
     /// 骨骼遮罩 = **子树根名单**：节点名等于名单里任一名字、或其某个祖先等于，
-    /// 则这层作用于它；空名单 = 整副骨架（旧端同一口径，匿名节点匹配不到）。
+    /// 则这层作用于它。空名单覆盖整副骨架，非空名单无法直接匹配匿名节点。
     pub mask: Vec<String>,
     /// 本层自己的状态机；可用时覆盖 `clip` / `speed` / `looping`。
     pub machine: Option<StateMachine>,

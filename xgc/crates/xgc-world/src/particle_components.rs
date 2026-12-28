@@ -12,7 +12,7 @@ pub struct ParticleEmitter {
     pub gravity: [f32; 3],
     pub start_color: [f32; 4],
     pub seed: u64,
-    /// 完整配置的 RON 快照（旧场景参数远多于上面的展示字段，见 `ParticleConfig`）。
+    /// 完整配置的 RON 快照。标量字段仅覆盖常用参数，详见 `ParticleConfig`。
     pub config: String,
 }
 
@@ -59,7 +59,7 @@ impl Component for ParticleEmitter {
             ),
             FieldDescriptor::new("seed", FieldType::I64, Value::I64(0)),
             FieldDescriptor::new("config", FieldType::String, Value::String(String::new()))
-                .doc("完整粒子配置的 RON 快照（旧场景迁移而来）"),
+                .doc("完整粒子配置的 RON 快照"),
         ]
     }
 
@@ -158,10 +158,10 @@ fn vec4_f64(value: [f32; 4]) -> [f64; 4] {
 }
 
 // ---------------------------------------------------------------------------
-// 与旧端粒子配置对齐的完整快照（模拟 / 渲染共用）
+// 模拟和渲染共用的完整粒子配置
 // ---------------------------------------------------------------------------
 
-/// 粒子混合方式（旧端 `ParticleBlend`）。
+/// 粒子混合方式。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ParticleBlend {
     /// 直通 alpha（`src*a + dst*(1-a)`）：烟、尘。
@@ -171,7 +171,7 @@ pub enum ParticleBlend {
     Additive,
 }
 
-/// 发射体积（旧端 `EmissionShape`）：只决定出生位置，方向归 `direction` / `spread`。
+/// 发射体积只决定出生位置，方向由 `direction` 和 `spread` 控制。
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum EmissionShape {
     /// 实体原点一个点。
@@ -183,12 +183,9 @@ pub enum EmissionShape {
     Box { half_extents: [f32; 3] },
 }
 
-/// 旧端 `ParticleEmitter` 的完整配置快照。
-///
-/// `particle.emitter.config` 存它的 RON 序列化文本：旧场景的粒子参数远多于
-/// 组件里的展示字段（尺寸 / 颜色插值 / 发射形状 / 混合方式…），一比一摊成
-/// 组件字段会把 schema 撑爆；模拟与渲染需要的完整语义放这一份快照里，
-/// 组件上的标量字段仍保留（编辑器 / Agent / 脚本要能直接读改常用项）。
+/// `particle.emitter.config` 存放完整配置的 RON 文本。尺寸、颜色插值、
+/// 发射形状和混合方式由模拟与渲染共用。常用标量保留独立组件字段，
+/// 让编辑器、Agent 和脚本可以直接修改，无需解析整份配置。
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ParticleConfig {
@@ -237,11 +234,11 @@ impl Default for ParticleConfig {
     }
 }
 
-/// 同时存活粒子的硬上限：与旧端一致，挡住手写配置造成的无界增长。
+/// 限制同时存活的粒子数，避免手写配置造成无界增长。
 pub const MAX_PARTICLES_LIMIT: u32 = 200_000;
 
 impl ParticleConfig {
-    /// 加载 / 运行边界清洗：非有限值不准进入模拟与 GPU，范围与旧端一致。
+    /// 在加载和运行边界清洗输入，防止非有限值进入模拟与 GPU。
     pub fn sanitized(mut self) -> Self {
         self.rate = sane(self.rate, 0.0, 1.0e5, 0.0);
         self.max_particles = self.max_particles.min(MAX_PARTICLES_LIMIT);
@@ -283,7 +280,7 @@ impl ParticleConfig {
         self
     }
 
-    /// 单位化的发射方向；零向量退化成 +Y（与旧端 `direction_vec` 一致）。
+    /// 单位化的发射方向，零向量回退到 +Y。
     pub fn direction_vec(&self) -> [f32; 3] {
         let [x, y, z] = self.direction;
         let len = (x * x + y * y + z * z).sqrt();
@@ -366,7 +363,7 @@ impl ParticleEmitter {
         .sanitized()
     }
 
-    /// 完整配置的 RON 文本（迁移 / 编辑器保存用）。
+    /// 编辑器保存完整配置时使用的 RON 文本。
     pub fn config_ron(config: &ParticleConfig) -> String {
         ron::ser::to_string(&config.sanitized()).expect("ParticleConfig 必须可序列化")
     }

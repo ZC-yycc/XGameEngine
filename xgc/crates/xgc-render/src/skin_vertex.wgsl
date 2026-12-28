@@ -4,7 +4,7 @@
 // 这里只放 palette 绑定与变形函数：光 / 相机矩阵由各自的入口声明，因为主场景的
 // group(0) 是 Frame、阴影 pass 的 group(0) 是光视图投影，两者不能共用。
 
-// 与 skinned.rs 的 MAX_JOINTS 同值：256 槽对齐旧引擎 BONES_PER_SLOT。
+// palette 容量必须与 skinned.rs 的 MAX_JOINTS 一致，每槽 256 个关节。
 const MAX_JOINTS: u32 = 256u;
 
 struct SkinPalette {
@@ -33,7 +33,7 @@ fn skin_deformed(position: vec3<f32>, joint_index: vec4<u32>, weights: vec4<f32>
     return position;
 }
 
-// 法线走同一套 palette（旧端 `nrm = (skin * vec4(input.normal, 0.0)).xyz` 同式）：
+// 法线共用位置的 palette，齐次分量为 0，排除平移影响。
 // 方向只吃矩阵的旋转部分，权重归一后不额外归一 —— 归一化留到片元，避免在顶点
 // 之间插值时又被拉长 / 缩短。
 fn skin_deformed_normal(

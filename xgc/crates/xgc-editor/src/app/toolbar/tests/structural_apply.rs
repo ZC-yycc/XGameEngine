@@ -9,14 +9,14 @@ use xgc_world::{Component, Parent, PrefabInstance, Script, Transform, Value, Vel
 
 use super::{click, egui, EditorApp, EditorState, PILLAR_PREFAB};
 
-/// 真实迁出副本上的结构性 Apply：成员 40（资产成员 37）先加组件（Velocity、插件注册键
+/// XGame 项目副本上的结构性 Apply：成员 40（资产成员 37）先加组件（Velocity、插件注册键
 /// behaviors.spinner、Script 路径），再改 Script 路径并删掉两个组件；两轮都走工具栏
-/// Apply/Save 真实按钮。三入口字节对表由 `verify_m3_apply.py` 比较。
+/// Apply/Save 真实按钮。三入口字节对表由 `acceptance/m3-apply/verify.py` 比较。
 #[test]
-#[ignore = "需 XGC_APPLY_PROJECT 指向真实迁出项目副本"]
-fn toolbar_structural_apply_migrated_project() {
+#[ignore = "需 XGC_APPLY_PROJECT 指向 XGame 项目副本"]
+fn toolbar_structural_apply_native_project() {
     let project =
-        PathBuf::from(std::env::var_os("XGC_APPLY_PROJECT").expect("须指定真实迁出项目副本"));
+        PathBuf::from(std::env::var_os("XGC_APPLY_PROJECT").expect("须指定 XGame 项目副本"));
     let entity = EntityId::from_raw(
         std::env::var("XGC_APPLY_ENTITY")
             .unwrap_or_else(|_| "40".into())

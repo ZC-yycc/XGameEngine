@@ -2,7 +2,7 @@
 //!
 //! 事件是**有向**的：一对接触会分别给 `a` 记 `other = b`、给 `b` 记 `other = a`，
 //! 这样脚本按自己的实体查事件时不用再做方向判断。持续接触只在接触开始/结束那帧
-//! 出现，中间帧不刷新（与旧端 `on_collision_enter/exit` 同义）。
+//! 出现，中间帧不会重复派发 `on_collision_enter` 或 `on_collision_exit`。
 
 use xgc_base::{
     layer::{CollisionLayers, CollisionMasks, LayerIndex},

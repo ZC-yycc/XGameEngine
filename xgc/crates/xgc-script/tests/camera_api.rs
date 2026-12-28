@@ -1,4 +1,4 @@
-//! 旧相机 API 的挂载回归：从 Lua 真正调用，经帧内视图和 World 计划提交。
+//! 通过实际挂载的 Lua 调用相机接口，验证帧内视图和世界命令结算。
 
 mod support;
 use support::Scratch;
@@ -119,7 +119,7 @@ end
 "#,
     )]);
     let mut world = World::new();
-    // 原生世界允许 ID 0；旧脚本里查找失败得到的 0 仍不能指向它。
+    // 世界允许 ID 0，但查找失败返回的 0 不能被当作相机目标。
     world.spawn((
         Camera {
             active: false,

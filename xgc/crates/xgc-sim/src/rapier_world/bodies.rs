@@ -18,9 +18,8 @@ use super::RapierWorld;
 /// 尺寸 / 质量 / 摩擦 / 传感器都不会重建，编辑静默不生效（`Replace` 换代那条已经靠
 /// `EntityKey` 抓住了，但字段编辑不换代）。
 ///
-/// 位置 / 旋转 / 缩放**都不进**签名：位置与旋转动态体每帧都在动，进了签名等于每帧整表重建；
-/// 缩放不进是沿用旧端的取舍 —— Auto 形状只在建体时读一次缩放，而脚本常用缩放做脉冲动画
-/// （证据世界里的展示盒就在动缩放），把缩放算进签名会变成「动画期间每帧重建 + 每帧清速度」。
+/// 位置与旋转每帧都可能变化，不能参与签名。Auto 形状仅在建体时读取缩放，
+/// 缩放也不参与签名，否则脚本驱动的脉冲动画会导致每帧重建刚体并清掉速度。
 /// 所以「运行期换几何」只有一条路：先把 `shape` 从缺省的 `"auto"` 改成显式形状
 /// （`shape` 在签名里，会触发重建），再改 `half_extents` / `radius` / `half_height`；
 /// `"auto"` 的几何只由缩放决定，改那三个字段只会白白重建一次、形状不变。
@@ -124,11 +123,9 @@ impl RapierWorld {
 
     /// 按当前世界状态给一个实体建刚体 + 碰撞体，返回映射（没有 `Transform` 时为空）。
     ///
-    /// 位置 / 旋转 / Auto 尺寸一律按**世界变换**建体（旧端 `body_from_scene(def, world)`）；
-    /// 世界变换由父链现算再经矩阵分解，因此非单位四元数在这里被归一化 —— 旧端同样
-    /// 走 `Transform::from_matrix`（glam 的 `to_scale_rotation_translation`），
-    /// 场景里手写的 `(0.2, 0, 0, 0.98)` 这类非单位旋转到旧端是合法姿态、到 rapier
-    /// 直接当 `UnitQuaternion` 用会得到非正交矩阵（落地接触分叉的根因）。
+    /// 位置、旋转和 Auto 尺寸由父链合成的世界矩阵分解得到。这样可以将旋转归一化，
+    /// 避免把场景中 `(0.2, 0, 0, 0.98)` 这样的非单位四元数直接当作 `UnitQuaternion`，
+    /// 否则非正交矩阵会使落地接触出现偏差。
     pub(super) fn insert_body(&mut self, world: &World, key: EntityKey) -> Option<BodyLink> {
         let entity = world.entity(key)?;
         let def = world.get::<PhysicsBody>(key)?.clone();
@@ -255,7 +252,7 @@ fn body_signature(id: u64, key: EntityKey, def: &PhysicsBody) -> BodySignature {
     (id, key, bits)
 }
 
-/// 场景声明 → rapier 刚体 + 碰撞体；逐项对齐旧端 `body_from_scene`。
+/// 按场景中的刚体声明构建 Rapier 刚体和碰撞体。
 ///
 /// `world` 是父链合成并分解过的世界变换（见 [`world_transform`]）：位置、旋转与
 /// `Auto` 形状尺寸都取它，不再用局部 `Transform`。
@@ -267,8 +264,8 @@ fn build_body(def: &PhysicsBody, world: &Transform) -> (RigidBody, Collider) {
     };
     let dynamic = body_type == RigidBodyType::Dynamic;
     let (shape, unit_mass) = collider_shape(def, world.scale);
-    // 旧端语义：场景 mass 是总质量，优先按"体积 × 密度"兑现；mass 为空 / 0 时
-    // 密度取 1（几何质量）。角惯量始终由同一形状算出。
+    // mass 表示总质量，用体积反推密度。未指定质量或值为 0 时取单位密度，
+    // 始终使用同一形状计算角惯量。
     let (density, extra_mass) = if dynamic && def.mass.is_finite() && def.mass > 0.0 {
         let density = def.mass / unit_mass;
         if unit_mass.is_finite() && unit_mass > 0.0 && density.is_finite() {
@@ -309,15 +306,11 @@ pub(super) fn parent_key(world: &World, key: EntityKey) -> Option<EntityKey> {
     (parent != key).then_some(parent)
 }
 
-/// 沿父链把局部变换合成世界变换，再按旧端 `Transform::from_matrix` 的口径分解回 TRS。
-///
-/// 为什么不用实体的 `GlobalTransform`：迁移世界里子实体的那份派生数据初始等于局部值
-/// （`HierarchySystem` 还没跑过），建体若读它会退化成"局部位置建体"；而且旧端建体读的
-/// 是当场算出来的世界矩阵（`Scene::world_transform`），不是缓存。
+/// 沿父链合成世界变换，再分解为 TRS。首次 `HierarchySystem` 更新前，
+/// 子实体缓存的 `GlobalTransform` 可能仍是局部值，直接用它建体会忽略父节点变换。
 ///
 /// 分解按 glam 语义：平移取第四列；缩放取三列长度（行列式为负时翻转 X 轴缩放）；
-/// 旋转 = 归一化后的列基（`Rotation3` → 单位四元数）。这一步顺带把非单位四元数
-/// 归一化，与旧端建体口径一致。
+/// 旋转取归一化的列基，再由 `Rotation3` 转成单位四元数。
 pub(super) fn world_transform(
     world: &World,
     key: EntityKey,
@@ -355,8 +348,7 @@ pub(super) fn world_transform(
     Some(decompose(&matrix))
 }
 
-/// 局部 TRS → 4x4 矩阵；四元数 → 旋转基的公式与 glam `Mat3::from_quat` 同式
-/// （旧端 `Transform::local_matrix` 用的就是 glam）。
+/// 局部 TRS 转为 4×4 矩阵，四元数转旋转基的公式与 glam `Mat3::from_quat` 一致。
 pub(super) fn local_matrix(transform: &Transform) -> Matrix4<f32> {
     let [x, y, z, w] = transform.rotation;
     let x2 = x + x;
@@ -460,7 +452,7 @@ pub(super) fn isometry(transform: &Transform) -> Isometry3<f32> {
     )
 }
 
-/// 形状 + 单位密度质量（旧端用 `mass_properties(1.0).mass()`，这里解析求解）。
+/// 解析求出形状和单位密度下的质量。
 fn collider_shape(def: &PhysicsBody, scale: [f32; 3]) -> (SharedShape, f32) {
     match def.shape.as_str() {
         "ball" => {
@@ -484,7 +476,7 @@ fn collider_shape(def: &PhysicsBody, scale: [f32; 3]) -> (SharedShape, f32) {
             let shape = SharedShape::cuboid(hx, hy, hz);
             (shape, 8.0 * hx * hy * hz)
         }
-        // `Auto`：用世界缩放（绝对值，兜 1e-3）当边长的一半，与旧端同式。
+        // Auto 形状取各轴世界缩放绝对值作为半边长，下限为 1e-3。
         _ => {
             let half = [
                 scale[0].abs().max(1e-3) * 0.5,
@@ -557,10 +549,9 @@ mod tests {
         );
     }
 
-    /// 非单位四元数经矩阵分解后旋转是单位四元数，缩放带上 |q| 的污染 —— 这是旧端
-    /// `Transform::from_matrix` 的口径（不是"直接把四元数归一化"）。
+    /// 非单位四元数会影响矩阵列长。分解后旋转应为单位四元数，缩放应反映列长的变化。
     #[test]
-    fn decompose_normalizes_a_non_unit_rotation_like_the_old_engine() {
+    fn decomposition_normalizes_rotation_and_extracts_axis_scales() {
         let near_unit = local_matrix(&Transform {
             position: [1.0, 2.0, 3.0],
             rotation: [0.2, 0.0, 0.0, 0.98],
@@ -580,8 +571,8 @@ mod tests {
             "{decomposed:?}"
         );
 
-        // 极端非单位四元数：旧端分解出的旋转角 ≈41°、Y/Z 缩放 ≈1.2192，
-        // 而不是"归一化四元数"的 11.4° —— 钉住这层语义。
+        // 极端非单位四元数经矩阵分解后旋转角约 41°、Y/Z 缩放约 1.2192。
+        // 若在构造矩阵前直接将四元数归一化，只会得到约 11.4°。
         let far = local_matrix(&Transform {
             position: [0.0; 3],
             rotation: [0.2, 0.0, 0.0, 2.0],

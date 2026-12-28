@@ -1,8 +1,7 @@
 //! 根运动的渲染侧：把根节点的位移轴改回**绑定姿态**。
 //!
 //! 运行时（`xgc-sim/src/root_motion.rs`）已经把根位移交给实体世界位置；如果蒙皮
-//! 再保留一次髋骨平移，角色会前进两次。旧端同口径函数是
-//! `crates/xgame-core/src/animation_runtime.rs::compute_bones_composed_with_root_motion`：
+//! 再保留一次髋骨平移，角色会前进两次。
 //! 基础姿势（含交叉淡入）采完后、additive / layers 之前，按节点名找到根节点，
 //! 把它 `translation` 的开关轴替换成绑定姿态值；additive / layers 属于骨架姿势，
 //! 不动。

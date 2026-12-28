@@ -1,4 +1,4 @@
-# 冻结输入由 Git 直接导出，脚本和输入映射在 Windows 检出后也须逐字节一致。
+# 脚本、输入映射和项目模板会进入发布回放，Windows 检出后也须逐字节一致。
 Scripts/**/*.lua text eol=lf
 input.ron text eol=lf
 project.xgc.in text eol=lf

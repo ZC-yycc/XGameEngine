@@ -1,5 +1,5 @@
 -- Fox 状态机 + 叠加层 + 层栈演示：
--- 1) 按时间分段推 `speed` 参数，引擎侧的状态机（见 scene.ron 里 Fox 的
+-- 1) 按时间分段推 `speed` 参数，引擎侧的状态机（见 scenes/showcase.json 里 Fox 的
 --    animator.machine）自己在 Idle/Walk/Run 间切换；
 -- 2) 振荡叠加层权重 —— Run 剪辑的**增量**（相对它第 0 帧的奔跑弹跳）按
 --    sin 波叠在当前基础姿势上，"呼吸/弹跳幅度"看得见地起伏；

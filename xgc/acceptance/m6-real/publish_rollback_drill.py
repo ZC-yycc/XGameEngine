@@ -1,29 +1,7 @@
 #!/usr/bin/env python3
-"""LanternHarbor 冻结 / 发布替换 / 回滚 / 篡改拒绝演练（纯 CPU，可复跑）。
+"""验证 LanternHarbor 基包发布、候选替换、事务恢复、回放和拒绝篡改。
 
-前置：已由 `generate.py` 生成旧格式项目并经 `xgc migrate` 得到 XGC 项目
-（`--migrated tmp/xgc-m6-real/<ts>/migrated/LanternHarbor`，只读复制到 `--work`）。
-本脚本只写 `--work` 目录（默认 `tmp/xgc-m6-real/<ts>/drill/`），不覆盖历史回执、
-不写仓库外位置、不改源项目。
-
-演练内容（对应设计 §15.6 与任务书第 4 项）：
-  1. 冻结前检查 + 冻结 v1：`xgc check` → `xgc pack` → 包清单 SHA-256 → 包回放
-     （CPU，无 `--capture`）→ 冻结清单 `freeze-v1.{manifest.json,sha256}` + `frozen/package`。
-  2. 候选 v2：复制项目并改一处 HUD 文案/日志（可观察差异）→ `xgc pack` 到候选目录
-     → 回放验证 v2 生效。
-  3. 发布 v2（替换现有稳定包）：`xgc pack v2-src <release>/package`（输出已存在，
-     走 previous/marker/release 事务）→ 校验：旧包已回收、无 marker/previous 残留、
-     回放输出为 v2。
-  4. 回滚到 v1：用冻结产物 `frozen/package` 恢复 `<release>/package` → 回放 + 清单
-     哈希 = 冻结值。
-  5. 工具级自动恢复：模拟「发布中断在旧包已移出、新包未就位」状态（output 缺失、
-     `.xgc-pack-previous-package` 带 `.xgc-pack-transaction` 标记），跑一次必然失败的
-     `xgc pack`（源项目缺模型 → 依赖闭包失败）；`PackTarget::prepare/recover_locked`
-     应先把 previous 换回 output，再报错；校验恢复后的包 = 冻结 v1 且可回放。
-  6. 篡改拒绝：a) 包内改脚本字节（不更新 cook.json）→ 期望 `xgc-player` 拒绝；
-     b) 包内改 XGCB 世界字节 → 期望 `xgc-player` 拒绝；c) 项目删掉被引用模型 →
-     `xgc check` 非 0 并在 problems 里点名。
-     原生插件授权不再演练：LanternHarbor 无原生插件（`--trust-native-plugin` 不适用）。
+原生项目只读。候选只在临时副本的通关日志中添加标记，确保能观察到切换且不改变玩法。
 """
 import argparse
 import hashlib
@@ -36,9 +14,13 @@ from datetime import datetime
 
 V2_LOG_FROM = "Lighthouse: beacon lit! voyage complete"
 V2_LOG_TO = "Lighthouse: beacon lit! voyage complete [v2]"
-V2_HUD_FROM = "Voyage complete. The harbor is safe tonight."
-V2_HUD_TO = "Voyage complete. The harbor is safe tonight. [v2]"
 MARKER = ".xgc-pack-transaction"
+
+
+def candidate_script(lua):
+    if lua.count(V2_LOG_FROM) != 1 or V2_LOG_TO in lua:
+        raise ValueError("灯塔通关日志锚点不唯一")
+    return lua.replace(V2_LOG_FROM, V2_LOG_TO)
 
 
 def sha256_file(path):
@@ -82,7 +64,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--xgc", default="xgc/target/debug/xgc.exe")
     ap.add_argument("--player", default="xgc/target/debug/xgc-player.exe")
-    ap.add_argument("--migrated", required=True, help="已迁移的 XGC 项目目录（只读）")
+    ap.add_argument("--project", required=True, help="XGC 原生项目目录（只读）")
     ap.add_argument("--inputs", required=True, help="inputs/ 目录（含 voyage-895.input）")
     ap.add_argument("--work", required=True, help="演练输出目录（必须不存在，防覆盖历史回执）")
     args = ap.parse_args()
@@ -172,10 +154,10 @@ def main():
         print(f"  ASSERT {key}: {'PASS' if cond else 'FAIL'} — {detail}")
         return bool(cond)
 
-    migrated = os.path.abspath(args.migrated)
+    project = os.path.abspath(args.project)
     inputs = os.path.abspath(args.inputs)
     src_v1 = os.path.join(args.work, "source-v1")
-    shutil.copytree(migrated, src_v1)
+    shutil.copytree(project, src_v1, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     release_parent = os.path.join(args.work, "release")
     os.makedirs(release_parent)
     release_pkg = os.path.join(release_parent, "package")
@@ -207,8 +189,7 @@ def main():
     lu = os.path.join(src_v2, "Scripts", "lighthouse.lua")
     with open(lu, encoding="utf-8") as f:
         lua = f.read()
-    assert V2_LOG_FROM in lua and V2_HUD_FROM in lua, "v2 编辑锚点未找到（脚本已变更？）"
-    lua = lua.replace(V2_LOG_FROM, V2_LOG_TO).replace(V2_HUD_FROM, V2_HUD_TO)
+    lua = candidate_script(lua)
     with open(lu, "w", encoding="utf-8", newline="\n") as f:
         f.write(lua)
     candidate_pkg = os.path.join(args.work, "candidate-v2", "package")

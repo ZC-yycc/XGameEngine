@@ -1,4 +1,4 @@
-//! 旧脚本生命周期与角色 API：`fixed_update`、`character_*`、`axis`、`state_*`。
+//! 角色控制器在 `fixed_update` 中通过 `axis`、`state_*` 和 `character_*` 处理移动。
 
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
@@ -38,7 +38,7 @@ fn character_api_drives_velocity_and_jump() {
     )
     .unwrap();
     let mut world = World::new();
-    // 旧 character 场景的 Player 只有 Character + Lua，没有 core.velocity；
+    // 给角色挂载控制器和脚本，刻意省略 `core.velocity`。
     // `character_simple_move` 必须自己补组件，否则第一帧就会 EDIT.UNKNOWN_COMPONENT。
     let entity = world.spawn((
         Transform::default(),

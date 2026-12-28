@@ -26,7 +26,7 @@ fn animation_events_are_authoring_data_not_state() {
         .expect("实体应携带 Animator");
     assert!(
         animator.fields.iter().any(|(name, _)| name == "events"),
-        "非空事件表必须落进 WorldData，否则保存 / 迁移会静默丢掉"
+        "非空事件表必须写入 WorldData，否则重新加载后事件会丢失"
     );
 
     let mut restored = World::new();

@@ -1,17 +1,13 @@
 //! 项目内相对路径的**唯一**校验入口。
 //!
-//! 旧端把这条规则放在 `xgame-core::project::normalize_project_relative`，场景 /
-//! 预制体 / 资产 / 脚本四条读路径共用。XGC 之前只有资产目录扫描，没有这条纪律；
-//! 项目级 `check` 一接旧工程，`Scenes/Level:1.ron` 这种写法就会**通过**检查、
-//! 但盘上根本不存在（Windows 把 `:1` 当成 NTFS 备用数据流）。所以先在
-//! `xgc-base` 落一份，所有宿主的读 / 写边界都从这里过。
+//! 场景、预制体、资产和脚本共用同一校验。Windows 会把冒号后缀视为 NTFS 备用数据流，必须在碰盘前拒绝。
 //!
 //! 规则分两类，理由都是"Windows 会**静默**改写，写下的字符串和盘上的文件不是
 //! 同一个"：
 //! - **越界**：绝对路径 / 盘符 / UNC / `..`。`root.join(..)` 遇到绝对路径会整个
 //!   替换掉根，读文件变成读机器上的任意位置；
 //! - **Windows 不认**：冒号、结尾空格与点、控制字符与 `< > " | ? *`、保留设备名
-//!   （`CON` / `NUL` / `COM1` …，`File::create("CON.ron")` 打开的是控制台）。
+//!   （`CON` / `NUL` / `COM1` …，`File::create("CON.json")` 打开的是控制台）。
 //!
 //! 返回正斜杠、已去掉开头 `./` 与空组件的相对路径。**不检查**扩展名与目录白名单
 //! —— 那是场景 / 预制体 / 资产各自的事。
@@ -102,8 +98,8 @@ impl std::error::Error for PathDefect {}
 
 /// 校验并规范化一条项目相对路径。
 ///
-/// 接受 `Scenes\showcase.ron`（Windows 写法）、`./Scenes//showcase.ron`；
-/// 输出固定是 `Scenes/showcase.ron`。空路径、越界、Windows 不认的写法一律拒绝，
+/// 接受 `Scenes\showcase.json`（Windows 写法）、`./Scenes//showcase.json`；
+/// 输出固定是 `Scenes/showcase.json`。空路径、越界、Windows 不认的写法一律拒绝，
 /// 错误里带**具体组件**，方便 `--check` 点名到文件。
 pub fn normalize_project_relative(raw: &str) -> Result<String, PathDefect> {
     let trimmed = raw.trim();
@@ -148,7 +144,7 @@ const RESERVED_DEVICE_NAMES: &[&str] = &[
 
 /// 这个名字是不是 Windows 保留设备名（只看第一个 `.` 之前的部分）。
 ///
-/// `CON` / `con.ron` 都算；`CONSOLE` / `console.ron` / `COM10` 不算 —— 保留的是
+/// `CON` / `con.json` 都算；`CONSOLE` / `console.json` / `COM10` 不算 —— 保留的是
 /// **整名相等**（且大小写不敏感），别按前缀匹配，否则正常的词会被误杀。
 fn is_reserved_device_name(part: &str) -> bool {
     let base = part.split('.').next().unwrap_or(part);
@@ -192,39 +188,39 @@ mod tests {
     #[test]
     fn keeps_a_normal_relative_path() {
         assert_eq!(
-            normalize_project_relative("Scenes/showcase.ron").unwrap(),
-            "Scenes/showcase.ron"
+            normalize_project_relative("Scenes/showcase.json").unwrap(),
+            "Scenes/showcase.json"
         );
     }
 
     #[test]
     fn normalizes_backslashes_and_redundant_dots() {
         assert_eq!(
-            normalize_project_relative(r".\Scenes\\showcase.ron").unwrap(),
-            "Scenes/showcase.ron"
+            normalize_project_relative(r".\Scenes\\showcase.json").unwrap(),
+            "Scenes/showcase.json"
         );
         assert_eq!(
-            normalize_project_relative("Scenes/./showcase.ron").unwrap(),
-            "Scenes/showcase.ron"
+            normalize_project_relative("Scenes/./showcase.json").unwrap(),
+            "Scenes/showcase.json"
         );
         assert_eq!(
-            normalize_project_relative("Scenes//showcase.ron").unwrap(),
-            "Scenes/showcase.ron"
+            normalize_project_relative("Scenes//showcase.json").unwrap(),
+            "Scenes/showcase.json"
         );
     }
 
     #[test]
     fn rejects_absolute_paths_and_drive_prefixes() {
         assert_eq!(
-            normalize_project_relative("/Scenes/showcase.ron").unwrap_err(),
+            normalize_project_relative("/Scenes/showcase.json").unwrap_err(),
             PathDefect::Absolute
         );
         assert_eq!(
-            normalize_project_relative(r"C:\Scenes\showcase.ron").unwrap_err(),
+            normalize_project_relative(r"C:\Scenes\showcase.json").unwrap_err(),
             PathDefect::Absolute
         );
         assert_eq!(
-            normalize_project_relative(r"\\server\share\showcase.ron").unwrap_err(),
+            normalize_project_relative(r"\\server\share\showcase.json").unwrap_err(),
             PathDefect::Absolute
         );
     }
@@ -232,11 +228,11 @@ mod tests {
     #[test]
     fn rejects_parent_escape() {
         assert_eq!(
-            normalize_project_relative("../showcase.ron").unwrap_err(),
+            normalize_project_relative("../showcase.json").unwrap_err(),
             PathDefect::ParentEscape
         );
         assert_eq!(
-            normalize_project_relative("Scenes/../../showcase.ron").unwrap_err(),
+            normalize_project_relative("Scenes/../../showcase.json").unwrap_err(),
             PathDefect::ParentEscape
         );
     }
@@ -244,23 +240,23 @@ mod tests {
     #[test]
     fn rejects_windows_silent_rewrites() {
         assert!(matches!(
-            normalize_project_relative("Scenes/Level:1.ron").unwrap_err(),
+            normalize_project_relative("Scenes/Level:1.json").unwrap_err(),
             PathDefect::Colon { .. }
         ));
         assert!(matches!(
-            normalize_project_relative("Scenes/Level /x.ron").unwrap_err(),
+            normalize_project_relative("Scenes/Level /x.json").unwrap_err(),
             PathDefect::TrailingSpaceOrDot { .. }
         ));
         assert!(matches!(
-            normalize_project_relative("Scenes/Level.ron.").unwrap_err(),
+            normalize_project_relative("Scenes/Level.json.").unwrap_err(),
             PathDefect::TrailingSpaceOrDot { .. }
         ));
         assert!(matches!(
-            normalize_project_relative("Scenes/Level?.ron").unwrap_err(),
+            normalize_project_relative("Scenes/Level?.json").unwrap_err(),
             PathDefect::IllegalChar { .. }
         ));
         assert!(matches!(
-            normalize_project_relative("Scenes/CON.ron").unwrap_err(),
+            normalize_project_relative("Scenes/CON.json").unwrap_err(),
             PathDefect::ReservedName { .. }
         ));
         assert!(matches!(

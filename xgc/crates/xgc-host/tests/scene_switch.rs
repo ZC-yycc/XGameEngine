@@ -65,11 +65,11 @@ fn reloading_the_current_scene_starts_fresh_voices_particles_and_handles() {
     world.apply(&plan).unwrap();
     let scene_data = world.world_data();
     let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
-    let mut catalog = SceneCatalog::from_world_paths("Scenes/room.ron", ["Scenes/room.ron"]);
-    catalog.build_order.push("Scenes/room.ron".into());
+    let mut catalog = SceneCatalog::from_world_paths("Scenes/room.json", ["Scenes/room.json"]);
+    catalog.build_order.push("Scenes/room.json".into());
     catalog.validate().unwrap();
-    runner.set_scene_source(catalog, "Scenes/room.ron".into(), 100, move |file| {
-        assert_eq!(file.scene, "Scenes/room.ron");
+    runner.set_scene_source(catalog, "Scenes/room.json".into(), 100, move |file| {
+        assert_eq!(file.scene, "Scenes/room.json");
         Ok(scene_data.clone())
     });
 
@@ -82,7 +82,7 @@ fn reloading_the_current_scene_starts_fresh_voices_particles_and_handles() {
 
     assert_eq!(runner.step().unwrap(), 1);
     assert_eq!(runner.scene_generation(), 1);
-    assert_eq!(&*runner.current_scene().unwrap(), r"  Scenes\room.ron  ");
+    assert_eq!(&*runner.current_scene().unwrap(), r"  Scenes\room.json  ");
     assert_eq!(runner.script_count(), 0);
     assert_eq!(runner.world().len(), 1);
     assert!(!runner.world().is_alive(old_key));
@@ -104,7 +104,7 @@ const SOURCE: &str = r#"
 local step = 0
 function start(ctx)
     assert(scene_index(ctx) == 0)
-    if current_scene(ctx) == 'Scenes/room.ron' then
+    if current_scene(ctx) == 'Scenes/room.json' then
         set_master_volume(ctx, 0.5)
         set_bus_volume(ctx, 'sfx', 0.5)
     else
@@ -115,11 +115,11 @@ end
 function update(ctx)
     step = step + 1
     if step == 2 then
-        load_scene(ctx, [[  Scenes\room.ron  ]])
+        load_scene(ctx, [[  Scenes\room.json  ]])
     end
 end
 function on_destroy(ctx)
-    assert(current_scene(ctx) == 'Scenes/room.ron' and delta(ctx) == 0)
+    assert(current_scene(ctx) == 'Scenes/room.json' and delta(ctx) == 0)
     assert(ui_spawn_label(ctx, 'old world', 0, 0, 12) == 100)
     play_sound(ctx, 'tone.wav', 1, 1)
     load_scene_at(ctx, 0)
@@ -144,9 +144,9 @@ local frame = 0
 function update(ctx)
     frame = frame + 1
     if frame == 1 then
-        load_scene(ctx, 'Scenes/missing.ron')
+        load_scene(ctx, 'Scenes/missing.json')
     else
-        assert(current_scene(ctx) == 'Scenes/room.ron')
+        assert(current_scene(ctx) == 'Scenes/room.json')
         assert(pos(ctx).x == 7)
     end
 end
@@ -168,21 +168,21 @@ end
     let id = world.entity(key).unwrap();
     let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
     let catalog = SceneCatalog::from_world_paths(
-        "Scenes/room.ron",
-        ["Scenes/room.ron", "Scenes/missing.ron"],
+        "Scenes/room.json",
+        ["Scenes/room.json", "Scenes/missing.json"],
     );
     catalog.validate().unwrap();
     let requests = Rc::new(RefCell::new(Vec::new()));
     let observed = requests.clone();
-    runner.set_scene_source(catalog, "Scenes/room.ron".into(), 100, move |file| {
+    runner.set_scene_source(catalog, "Scenes/room.json".into(), 100, move |file| {
         observed.borrow_mut().push(file.scene.clone());
         Err(format!("测试装载失败：{}", file.scene))
     });
 
     assert_eq!(runner.step().unwrap(), 0);
-    assert_eq!(&*requests.borrow(), &["Scenes/missing.ron"]);
+    assert_eq!(&*requests.borrow(), &["Scenes/missing.json"]);
     assert_eq!(runner.scene_generation(), 0);
-    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/room.ron");
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/room.json");
     assert_eq!(runner.world().key(id), Some(key));
     assert_eq!(
         runner.world().get::<Transform>(key).unwrap().position,

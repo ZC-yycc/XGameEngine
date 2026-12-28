@@ -109,7 +109,7 @@ fn gpu_skin_requires_a_fully_representable_palette() {
     empty.skin.as_mut().unwrap().weights.clear();
     assert!(!supports_gpu_skin(&empty, &[identity()]));
     assert!(!supports_gpu_skin(&mesh(1), &[identity()]));
-    // 256 槽（旧端 BONES_PER_SLOT 同容量）以内仍走 GPU；257 才回退。
+    // 256 个关节以内仍走 GPU，257 才回退。
     assert!(supports_gpu_skin(&mesh(0), &vec![identity(); MAX_JOINTS]));
     assert!(!supports_gpu_skin(
         &mesh(0),

@@ -20,7 +20,7 @@ pub struct SceneCatalog {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneFile {
-    /// 规范化的项目相对身份。迁入项目沿用旧脚本引用的场景路径。
+    /// 规范化的项目相对身份。脚本通过此名称请求切关。
     pub scene: String,
     /// 规范化的相对文件路径。在项目清单和发布包中指向各自的世界文件。
     pub world: String,

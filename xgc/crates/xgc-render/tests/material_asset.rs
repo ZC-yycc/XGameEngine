@@ -110,7 +110,7 @@ fn parses_real_material_files_and_sanitizes() {
     assert!((wood.roughness - 0.8).abs() < 1e-6);
     assert!((wood.metallic).abs() < 1e-6);
 
-    // 缺字段回落到旧引擎缺省值（白 / 绝缘 / 0.45），坏数值不变量化。
+    // 缺字段时使用白色、非金属、粗糙度 0.45，非有限值需回落，越界值需夹紧。
     let partial = MaterialAsset::from_ron("(base_color: (1.0, 0.0, 0.0, 1.0))").unwrap();
     assert_eq!(partial.roughness, 0.45);
     let broken = MaterialAsset::from_ron("(roughness: 0.4)").unwrap();

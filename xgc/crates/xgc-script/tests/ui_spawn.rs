@@ -1,14 +1,12 @@
-//! 旧端 `ui_spawn_*`（运行时创建 UI 实体）语义对齐。
+//! `ui_spawn_*` 在运行时创建 UI 实体。
 //!
-//! 旧端 `xgame-script/src/ui_ctx.rs`：
-//! - `ui_ctx.ui_spawn` 直接建实体、发 `EntitySpawned`，返回 `id.raw()`；
-//! - `ui_spawn_label(text,x,y,size)`：文本元素，宽 = `max(字数×size, size)`、高 = `size*1.4`；
-//! - `ui_spawn_button(text,x,y,w,h)`：蓝底 + 1px 边框 + 圆角 6 + 内边距 6、文字居中、可交互；
-//! - `ui_spawn_panel(x,y,w,h)`：深灰底 `rgba8(28,30,36,216)` + 内边距 6、不可交互；
-//! - `ui_spawn_image(path,x,y,w,h)`：透明底、`keep_aspect = false`。
+//! `Command::Spawn` 在帧末结算，`ScriptView::pending_spawns` 让脚本立即通过返回的 ID
+//! 设置样式和焦点。Lua 断言检查同帧可见性，世界断言检查结算后六个组件的字段。
 //!
-//! XGC 侧走 `Command::Spawn`（帧末结算），`ScriptView::pending_spawns` 让同一帧就能
-//! 接着调 setter / 焦点。这里既断言**同帧可见**（Lua `assert`），也断言结算后的世界字段。
+//! - 标签宽度为 `max(字数 × size, size)`，高度为 `size × 1.4`。
+//! - 按钮默认可交互，蓝底、1px 边框、圆角 6、内边距 6，文字居中。
+//! - 面板使用深灰底 `rgba8(28,30,36,216)` 和内边距 6，默认不可交互。
+//! - 图片使用透明底，默认 `image_mode = "stretch"`。
 
 use xgc_base::EntityKey;
 use xgc_world::{
@@ -63,7 +61,7 @@ fn element<'a>(world: &'a World, name: &str) -> &'a UiElement {
 }
 
 #[test]
-fn ui_spawn_creates_the_six_components_like_the_old_engine() {
+fn ui_spawn_creates_six_components_with_control_specific_defaults() {
     let (world, error) = run(
         r#"
         ui_spawn_label(ctx, "你好", 10, 20, 30)
@@ -98,12 +96,12 @@ fn ui_spawn_creates_the_six_components_like_the_old_engine() {
         [10.0 + 60.0, 20.0 + 42.0],
         "宽 = 字数×字号，高 = 字号×1.4"
     );
-    assert!(!label.interactable, "旧端文本元素不可交互");
+    assert!(!label.interactable, "文本元素默认不可交互");
 
     let button = element(&world, "Button");
     assert_eq!(button.kind, "button");
     assert_eq!(button.text, "开始");
-    assert!(button.interactable, "旧端按钮可交互");
+    assert!(button.interactable, "按钮默认可交互");
     assert_eq!(button.border_width, 1.0);
     assert_eq!(button.corner_radius, 6.0);
     assert_eq!(button.padding, 6.0);
@@ -122,10 +120,7 @@ fn ui_spawn_creates_the_six_components_like_the_old_engine() {
     let image = element(&world, "Image");
     assert_eq!(image.kind, "image");
     assert_eq!(image.image_path, "Resources/Textures/bar.png");
-    assert_eq!(
-        image.image_mode, "stretch",
-        "旧端 ui_spawn_image 固定 keep_aspect = false"
-    );
+    assert_eq!(image.image_mode, "stretch", "ui_spawn_image 默认拉伸图片");
 
     // 四个实体 + 一台驱动脚本。
     assert_eq!(world.len(), 5, "只该多出四个 UI 实体");

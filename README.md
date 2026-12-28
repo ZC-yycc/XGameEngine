@@ -36,9 +36,9 @@ cargo run --manifest-path xgc/Cargo.toml --locked -p xgc-editor -- projects/XGam
 
 只授权自己核实过的构建。项目清单包含本机 DLL 摘要，不能直接提交。修改需要共享的清单字段时，同步修改模板并保留两个摘要占位符。新增内容文件须登记到 [files.txt](projects/XGame/files.txt)。编辑发布副本不会改动源码。
 
-## 开发和迁移
+## 开发和验证
 
 - [运行流程](FLOW.md)与[开发约定](AGENTS.md)
-- [命令、协议和数据格式](xgc/docs/reference.md)与[迁移指南](xgc/docs/migration-guide.md)
-- [回滚与冻结点](Docs/决策记录.md#产品切换)和[阶段状态](ROADMAP.md)
+- [命令、协议和数据格式](xgc/docs/reference.md)与[使用指南](xgc/docs/user-guide.md)
+- [原生包回滚](xgc/acceptance/m6-real/README.md#原生签名包隔离回滚)和[阶段状态](ROADMAP.md)
 - [文档索引](Docs/README.md)

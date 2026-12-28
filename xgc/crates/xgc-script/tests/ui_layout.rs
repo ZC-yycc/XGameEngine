@@ -1,4 +1,4 @@
-//! 脚本侧 UI 布局 / 文本 / 样式 setter 与旧端语义对齐。
+//! 脚本对 UI 布局、文本和样式的同帧读写。
 //!
 //! 重点钉住三件事：
 //! 1. `ui_set_size` 保持 `offset_min` 不动（血条 bug 的根因）；
@@ -90,7 +90,7 @@ fn same_frame_size_and_position_compose_in_either_order() {
 }
 
 #[test]
-fn text_style_and_state_setters_match_old_semantics() {
+fn ui_setters_clamp_sizes_convert_color_and_update_state() {
     let dir = Scratch::new();
     write_script(
         &dir.0,

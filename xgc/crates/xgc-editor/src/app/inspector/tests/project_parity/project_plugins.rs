@@ -121,7 +121,7 @@ fn registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll(
 }
 
 #[test]
-#[ignore = "使用预先复制的迁出 XGame v4 项目及真实 DLL，输出编辑证据和三档 GPU 面板"]
+#[ignore = "使用原生 XGame 项目副本及真实 DLL，输出编辑证据和三档 GPU 面板"]
 fn actual_xgame_plugin_inspector_evidence() {
     let root = PathBuf::from(std::env::var_os("XGC_EDITOR_PLUGIN_EVIDENCE").unwrap());
     let scene = root.join("editor/scenes/components.json");

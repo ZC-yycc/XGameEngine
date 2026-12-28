@@ -1,0 +1,17 @@
+# XGame 角色场景，固定步编号从 1 开始。
+frames 264
+11 W down
+17 W up
+21 S down
+27 S up
+31 A down
+37 A up
+41 D down
+78 D up
+85 Space down
+167 Space down
+171 Space up
+179 Space down
+179 Space up
+196 Space down
+196 Space up

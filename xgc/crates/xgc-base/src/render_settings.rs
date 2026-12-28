@@ -1,4 +1,4 @@
-//! 项目级画面设置供迁移、打包与各宿主共用，不持有渲染资源。
+//! 项目级画面设置供打包与各宿主共用，不持有渲染资源。
 
 use serde::{Deserialize, Serialize};
 
@@ -190,7 +190,7 @@ pub const MIN_EXPOSURE: f32 = 0.05;
 /// 曝光上限：再大只会把整幅画推到纯白。
 pub const MAX_EXPOSURE: f32 = 20.0;
 
-/// 按旧端 `RenderConfig::sanitized` 的口径消毒一个曝光值。
+/// 限制曝光范围，防止非法值进入着色器。
 ///
 /// 清单是手改的文本：`NaN` / 无穷 / 非正值直接落回缺省（`f32::clamp` 对 NaN
 /// 原样返回，不能靠它兜）；合法但越界的量级再夹进安全范围。
@@ -231,7 +231,7 @@ mod exposure_tests {
     }
 }
 
-/// 光晕参数：与旧端 `BloomConfig` 逐字段、逐缺省值一致。
+/// 光晕参数，缺省不改变画面。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BloomSettings {
@@ -261,7 +261,7 @@ impl BloomSettings {
     /// 软膝半宽上限（线性亮度单位）。
     pub const MAX_KNEE: f32 = 4.0;
 
-    /// 容错读取（同旧端 `BloomConfig::sanitized` 的契约）：NaN / 无穷 / 负数
+    /// 容错读取：NaN / 无穷 / 负数
     /// 落回默认值，合法但离谱的量级夹进安全范围。
     pub fn sanitized(self) -> Self {
         let fallback = Self::default();
@@ -285,7 +285,7 @@ impl BloomSettings {
     }
 }
 
-/// 画面设置里的 FXAA 节：逐项对应旧端 `render.fxaa.enabled`。
+/// 画面设置里的 FXAA 节：对应 `render.fxaa.enabled`。
 ///
 /// 默认关：项目可以省略这一节。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -302,12 +302,12 @@ impl FxaaSettings {
     }
 }
 
-/// 历史权重上限。1.0 会把历史冻住（画面再也不更新），旧端同样在 0.98 封顶。
+/// 历史权重上限。1.0 会把历史冻住（画面再也不更新），因此在 0.98 封顶。
 pub const MAX_HISTORY_WEIGHT: f32 = 0.98;
 /// 历史权重的缺省值：本帧颜色只占 10%。
 pub const DEFAULT_HISTORY_WEIGHT: f32 = 0.9;
 
-/// TAA 设置：与旧端 `TaaConfig` 逐字段、逐缺省值一致（落盘位置 `render.taa`）。
+/// TAA 设置（落盘位置 `render.taa`）。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TaaSettings {
@@ -327,7 +327,7 @@ impl Default for TaaSettings {
 }
 
 impl TaaSettings {
-    /// 容错读取（同旧端 `TaaConfig::sanitized`）：非有限权重落回缺省值，
+    /// 容错读取：非有限权重落回缺省值，
     /// 合法值夹进 `[0, 0.98]`。
     pub fn sanitized(self) -> Self {
         let history_weight = if self.history_weight.is_finite() {
@@ -358,7 +358,7 @@ pub const MAX_SUN_INTENSITY: f32 = 10.0;
 pub const MIN_SUN_SIZE: f32 = 0.1;
 pub const MAX_SUN_SIZE: f32 = 12.0;
 
-/// 画面设置里的天空节（对应旧 `project.ron` 的 `render.sky`）。
+/// 画面设置里的天空节（对应`project.xgc` 的 `render.sky`）。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkySettings {
@@ -461,8 +461,7 @@ impl SsaoSettings {
         *self == Self::default()
     }
 
-    /// 容错读取：非有限字段落回默认，合法但离谱的量级夹进安全范围（旧端
-    /// `SsaoConfig::sanitized` 同式）。
+    /// 容错读取：非有限字段落回默认，合法但离谱的量级夹进安全范围。
     pub fn sanitized(self) -> Self {
         let clean = |value: f32, default: f32, max: f32| {
             if value.is_finite() {
@@ -497,7 +496,7 @@ pub struct ShadowSettings {
 }
 
 impl ShadowSettings {
-    /// 与默认值整体相等 = 关（旧端 `ShadowConfig::is_default` 同口径）。
+    /// 与默认值整体相等 = 关。
     pub fn is_default(&self) -> bool {
         *self == Self::default()
     }
@@ -507,12 +506,11 @@ impl ShadowSettings {
         self.softness > 0.0 || self.cascade_blend > 0.0
     }
 
-    /// 容错读取：`project.ron` 是**手改的文本**，负数 / NaN / 无穷不能直接交给
+    /// 容错读取：`project.xgc` 是**手改的文本**，负数 / NaN / 无穷不能直接交给
     /// 着色器（负半径会让 PCF 的采样点绕到反方向，NaN 会让整片影子消失）。
     ///
     /// 非有限值与负值一律当 0（= 该子项关），**不夹上界** —— 上界没有物理意义，
-    /// 太大了只会糊成一片，不该由引擎替作者决定（与旧端 `ShadowConfig::sanitized`
-    /// 逐项同口径）。
+    /// 太大了只会糊成一片，不该由引擎替作者决定。
     pub fn sanitized(self) -> Self {
         let clean = |value: f32| {
             if value.is_finite() && value > 0.0 {
@@ -543,7 +541,7 @@ mod shadow_tests {
 
     #[test]
     fn illegal_values_fall_back_to_off() {
-        // 旧端 `ShadowConfig::sanitized` 的单测逐条对过来：NaN / 无穷 / 负数
+        // NaN / 无穷 / 负数
         // 都必须是"关"，而不是把 NaN 灌进着色器的盘半径。
         let garbage = ShadowSettings {
             softness: f32::NAN,
@@ -571,7 +569,7 @@ mod shadow_tests {
         assert_eq!(settings.cascade_blend, 0.05);
         assert!(!settings.is_default());
         assert!(settings.is_enabled());
-        // 上界刻意不夹：旧端认为"糊成一片"是作者的自由。
+        // 上界刻意不夹："糊成一片"是作者的自由。
         assert_eq!(
             ShadowSettings {
                 softness: 12.0,

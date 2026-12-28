@@ -1,6 +1,6 @@
 //! 天空漫反射 IBL：解析天空投到 L2 球谐后必须真的照亮物体。
 //!
-//! 判据用 CPU 镜像对表（与旧引擎 `sky.rs` 的 `sh_project` / `sh_eval` 同式），
+//! 期望值由 CPU 侧球谐投影和求值计算，
 //! 不手抄像素魔数。天空关着时画面必须与"只有 ambient"一致。
 
 use xgc_render::{
@@ -9,7 +9,7 @@ use xgc_render::{
 };
 use xgc_world::{Camera, GlobalTransform, Material, MeshRenderer, SceneEnvironment, World};
 
-/// 项目 `project.ron` 里那份天空参数（太阳关掉，只看环境半球）。
+/// 项目 `project.xgc` 里那份天空参数（太阳关掉，只看环境半球）。
 fn project_sky() -> SkySettings {
     SkySettings {
         enabled: true,

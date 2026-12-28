@@ -1,72 +1,74 @@
-//! 从真正的挂载环境读取接口，区分 Lua 自带函数和引擎绑定。
+//! 用脚本手册核对实体挂载环境，避免维护第二份函数清单。
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use mlua::{Function, Table, Value};
 
-use crate::{sandbox, LuaHost, ScriptView};
+use crate::{sandbox, LuaHost};
 
-/// 项目 Lua 模块可见的函数名，按名称排序。
-#[derive(Debug)]
-pub struct MountedLuaApi {
-    pub globals: BTreeSet<String>,
-    pub standard_globals: BTreeSet<String>,
-    pub namespace: BTreeSet<String>,
+fn documented_functions(reference: &str) -> BTreeSet<&str> {
+    let mut names = BTreeSet::new();
+    // 同一行可能列出多组签名。只看首列，跳过说明里的调用示例和 function 开头的钩子。
+    for row in reference.lines() {
+        let Some((column, _)) = row.strip_prefix('|').and_then(|row| row.split_once('|')) else {
+            continue;
+        };
+        for signature in column.split('`').skip(1).step_by(2) {
+            let Some((name, _)) = signature.split_once('(') else {
+                continue;
+            };
+            if !name.starts_with("function ") {
+                assert!(names.insert(name), "脚本手册重复声明 {name}");
+            }
+        }
+    }
+    names
 }
 
-/// 只启动空沙箱和生产绑定，无需装载项目或运行其脚本。
-pub fn mounted_lua_api() -> Result<MountedLuaApi, String> {
-    let mut host = LuaHost::new()?;
-    let standard = functions(&host.lua.globals()).map_err(inspect_error)?;
-    host.register_mounted(
-        Default::default(),
-        Rc::new(RefCell::new(ScriptView::default())),
-        0,
+#[test]
+fn mounted_globals_match_script_reference() -> Result<(), Box<dyn std::error::Error>> {
+    let reference = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Docs/脚本API.md"),
     )?;
-    inspect(&host, &standard).map_err(inspect_error)
-}
+    let expected = documented_functions(&reference);
+    assert_eq!(expected.len(), 182, "脚本手册的全局函数数量变化");
 
-fn inspect(host: &LuaHost, standard: &BTreeMap<String, Function>) -> mlua::Result<MountedLuaApi> {
-    let environment = sandbox::module_environment(&host.lua, &host.load_factory)?;
-    let mut api = MountedLuaApi {
-        globals: BTreeSet::new(),
-        standard_globals: BTreeSet::new(),
-        namespace: BTreeSet::new(),
-    };
-    for (name, installed) in functions(&host.lua.globals())? {
-        if !matches!(environment.get::<Value>(name.as_str())?, Value::Function(_)) {
+    let mut host = LuaHost::new()?;
+    let base = sandbox::globals_before_mount(&host.lua)?;
+    host.register_mounted(Default::default(), Default::default(), 0)?;
+    let module = host.prepare_mount("probe.lua", "function start(ctx) end", Some(&base))?;
+    host.commit_module(module);
+    let environment = host.environment();
+    let mut mounted = BTreeSet::new();
+    for pair in host.lua.globals().pairs::<String, Value>() {
+        let (name, value) = pair?;
+        // 比较同一 VM 内的函数身份，确保 warn 和 error 确实注册了引擎日志入口。
+        if !matches!(value, Value::Function(_)) || base.raw_get::<Value>(name.as_str())? == value {
             continue;
         }
-        // 用同一 VM 中安装前后的函数身份判定，覆盖标准函数的新绑定也应计入引擎接口。
-        // 从模块查可见性时不能用 pairs(_G)，绑定通过其元表查找。
-        if standard
-            .get(&name)
-            .is_some_and(|original| original.to_pointer() == installed.to_pointer())
-        {
-            api.standard_globals.insert(name);
-        } else {
-            api.globals.insert(name);
-        }
+        // 模块通过元表读取绑定，直接枚举 _G 无法确认脚本实际可见的函数。
+        assert_eq!(
+            environment.get::<Value>(name.as_str())?,
+            value,
+            "实体模块无法访问绑定 {name}"
+        );
+        mounted.insert(name);
     }
-    if let Value::Table(namespace) = environment.get::<Value>("xgc")? {
-        api.namespace = functions(&namespace)?.into_keys().collect();
-    }
-    Ok(api)
-}
+    let actual = mounted.iter().map(String::as_str).collect::<BTreeSet<_>>();
+    assert!(
+        actual == expected,
+        "缺少的绑定 {:?}，手册未列出的绑定 {:?}",
+        expected.difference(&actual).collect::<Vec<_>>(),
+        actual.difference(&expected).collect::<Vec<_>>()
+    );
 
-fn functions(table: &Table) -> mlua::Result<BTreeMap<String, Function>> {
-    let mut functions = BTreeMap::new();
-    for pair in table.pairs::<String, Value>() {
-        let (name, value) = pair?;
-        if let Value::Function(function) = value {
-            functions.insert(name, function);
-        }
-    }
-    Ok(functions)
-}
-
-fn inspect_error(error: mlua::Error) -> String {
-    format!("读取项目 Lua 接口失败：{error}")
+    let mut commands = environment
+        .get::<Table>("xgc")?
+        .pairs::<String, Function>()
+        .map(|pair| pair.map(|(name, _)| name))
+        .collect::<mlua::Result<Vec<_>>>()?;
+    commands.sort();
+    assert_eq!(commands, ["add", "log", "remove", "set"]);
+    Ok(())
 }

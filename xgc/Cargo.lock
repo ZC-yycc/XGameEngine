@@ -882,9 +882,6 @@ name = "glam"
 version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "glow"
@@ -3384,7 +3381,6 @@ name = "xgc-cli"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "ron",
  "serde",
  "serde_json",
  "xgc-agent",
@@ -3392,7 +3388,6 @@ dependencies = [
  "xgc-audio",
  "xgc-base",
  "xgc-host",
- "xgc-migrate",
  "xgc-reflect",
  "xgc-render",
  "xgc-script",
@@ -3437,20 +3432,6 @@ dependencies = [
  "xgc-render",
  "xgc-script",
  "xgc-sim",
- "xgc-store",
- "xgc-world",
-]
-
-[[package]]
-name = "xgc-migrate"
-version = "0.1.0"
-dependencies = [
- "glam",
- "ron",
- "serde",
- "serde_json",
- "xgc-asset",
- "xgc-base",
  "xgc-store",
  "xgc-world",
 ]

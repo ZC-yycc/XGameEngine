@@ -21,21 +21,21 @@ pub struct Scene {
 }
 
 pub const A: Scene = Scene {
-    key: "Scenes/Hub.ron",
+    key: "Scenes/Hub.json",
     file: "scenes/landing.json",
     script: "Scripts/a.lua",
     id: 11,
     x: 10.0,
 };
 pub const B: Scene = Scene {
-    key: "Scenes/zone/B.ron",
+    key: "Scenes/zone/B.json",
     file: "scenes/maps/crossing.json",
     script: "Scripts/b.lua",
     id: 22,
     x: 20.0,
 };
 pub const C: Scene = Scene {
-    key: "Scenes/final/C.ron",
+    key: "Scenes/final/C.json",
     file: "scenes/end.json",
     script: "Scripts/c.lua",
     id: 33,
@@ -46,16 +46,16 @@ pub const FLOW_A: &str = r#"
 function start(ctx)
     log(ctx, 'SCENE_FLOW A start id=' .. self_id(ctx))
     assert(scene_count(ctx) == 3 and scene_index(ctx) == 0)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron')
+    assert(current_scene(ctx) == 'Scenes/Hub.json')
 end
 function update(ctx)
-    load_scene(ctx, 'Scenes/final/C.ron')
-    load_scene(ctx, [[  Scenes\zone\B.ron  ]])
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == 0)
+    load_scene(ctx, 'Scenes/final/C.json')
+    load_scene(ctx, [[  Scenes\zone\B.json  ]])
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == 0)
     log(ctx, 'SCENE_FLOW A queued')
 end
 function on_destroy(ctx)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron')
+    assert(current_scene(ctx) == 'Scenes/Hub.json')
     log(ctx, 'SCENE_FLOW A destroy id=' .. self_id(ctx))
 end
 "#;
@@ -64,13 +64,13 @@ pub static FLOW_MARKERS: [&str; 7] = [
     "A start id=11",
     "A queued",
     "A destroy id=11",
-    r"B start id=22 current=[  Scenes\zone\B.ron  ] index=1",
+    r"B start id=22 current=[  Scenes\zone\B.json  ] index=1",
     "B destroy id=22",
     "C start id=33",
     "C fixed id=33",
 ];
 pub const SELECTED_B_MARKERS: &[&str] = &[
-    "B start id=22 current=[Scenes/zone/B.ron] index=1",
+    "B start id=22 current=[Scenes/zone/B.json] index=1",
     "B destroy id=22",
 ];
 
@@ -93,7 +93,7 @@ end
 const FLOW_C: &str = r#"
 function start(ctx)
     assert(scene_count(ctx) == 3 and scene_index(ctx) == 2)
-    assert(current_scene(ctx) == 'Scenes/final/C.ron')
+    assert(current_scene(ctx) == 'Scenes/final/C.json')
     log(ctx, 'SCENE_FLOW C start id=' .. self_id(ctx))
 end
 function fixed_update(ctx)

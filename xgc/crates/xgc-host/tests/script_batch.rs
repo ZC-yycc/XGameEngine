@@ -115,7 +115,7 @@ fn returned_module_updates_both_mounts_once_per_fixed_step() {
             r#"(guid: "f1e2d3c4b5a69788796a5b4c3d2e1f00")"#,
         ),
         (
-            "legacy.lua",
+            "entity.lua",
             r#"
             local id = self_id(nil)
             assert(id == 40)
@@ -133,11 +133,11 @@ fn returned_module_updates_both_mounts_once_per_fixed_step() {
                 xgc.set(id, "core.transform", "scale", {x = 2 + tick, y = 3, z = 4})
             end
 
-            return { label = "legacy metadata", update = function() error("wrong hook") end }
+            return { label = "entity metadata", update = function() error("wrong hook") end }
             "#,
         ),
     ]);
-    let mut runner = scripts.runner(&[BATCH_GUID, BATCH_PATH, "legacy.lua"]);
+    let mut runner = scripts.runner(&[BATCH_GUID, BATCH_PATH, "entity.lua"]);
     for revision in 1..=2 {
         assert_eq!(runner.step().unwrap(), revision - 1);
         let world = runner.world();
@@ -338,16 +338,16 @@ fn batch_and_entity_callbacks_reload_as_one_group() {
             "#
         )
     };
-    let legacy_path = "legacy.lua";
-    // 旧钩子写 scale，让两组回调各自有一个可以观测的结果。
-    let legacy = |scale| {
+    let entity_path = "entity.lua";
+    // 让实体钩子写 scale，便于与批回调写入的位置分别核对。
+    let entity = |scale| {
         format!("function update(ctx) xgc.set(self_id(ctx), 'core.transform', 'scale', {{x={scale}, y=2, z=3}}) end")
     };
     let scripts =
-        Scratch::new().with_scripts(&[(BATCH_PATH, &batch(1)), (legacy_path, &legacy(4))]);
-    let legacy_file = scripts.0.join(legacy_path);
+        Scratch::new().with_scripts(&[(BATCH_PATH, &batch(1)), (entity_path, &entity(4))]);
+    let entity_file = scripts.0.join(entity_path);
     let batch_file = scripts.0.join(BATCH_PATH);
-    let mut runner = scripts.runner(&[BATCH_PATH, legacy_path]);
+    let mut runner = scripts.runner(&[BATCH_PATH, entity_path]);
     let assert_step = |runner: &mut ScriptedRunner, expected_x: f32, expected_scale: f32| {
         runner.step().unwrap();
         assert_eq!(transform(runner.world(), LOW_ID).position[0], expected_x);
@@ -363,14 +363,14 @@ fn batch_and_entity_callbacks_reload_as_one_group() {
     assert_step(&mut runner, 101.0, 4.0);
 
     std::fs::write(batch_file, batch(10)).unwrap();
-    std::fs::write(&legacy_file, "error('rejected candidate')").unwrap();
+    std::fs::write(&entity_file, "error('rejected candidate')").unwrap();
     assert!(runner
         .poll_script_reload()
         .unwrap_err()
         .contains("rejected candidate"));
     assert_step(&mut runner, 102.0, 4.0);
 
-    std::fs::write(legacy_file, legacy(50)).unwrap();
+    std::fs::write(entity_file, entity(50)).unwrap();
     assert_eq!(runner.poll_script_reload(), Ok(3));
     assert_step(&mut runner, 112.0, 50.0);
 }

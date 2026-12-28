@@ -10,14 +10,8 @@ import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
-from delivery import XGC, build_bins
-from publish_rollback_drill import (
-    V2_HUD_FROM, V2_HUD_TO, V2_LOG_FROM, V2_LOG_TO, manifest, sha256_file,
-)
-
-PROJECT = Path(__file__).resolve().parents[1] / "real-project/LanternHarbor-xgc"
-SCRIPT = "Scripts/lighthouse.lua"
-
+from delivery import XGC, build_bins, PROJECT, SCRIPT, prepare_project
+from publish_rollback_drill import manifest, sha256_file
 
 def require(condition, reason):
     if not condition:
@@ -28,20 +22,6 @@ def write_json(path, data):
     with path.open("x", encoding="utf8", newline="\n") as stream:
         json.dump(data, stream, ensure_ascii=False, indent=2, sort_keys=True)
         stream.write("\n")
-
-
-def prepare_project(destination):
-    # Windows 两次检出的 core.autocrlf 可能不同。只在项目副本中规整已知文本，
-    # 即使音频和模型的原文也含 CRLF，二进制内容仍须保持原样。
-    shutil.copytree(PROJECT, destination, ignore=shutil.ignore_patterns(".xgc-project.lock"))
-    for path in destination.rglob("*"):
-        if path.suffix in (".lua", ".ron", ".xgc", ".meta", ".json", ".mat") and path.is_file():
-            path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
-    text = (destination / SCRIPT).read_text(encoding="utf8")
-    for old, new in [(V2_LOG_FROM, V2_LOG_TO), (V2_HUD_FROM, V2_HUD_TO)]:
-        require(text.count(old) == 1 and new not in text, "灯塔脚本与冻结演练的修改锚点不符")
-        text = text.replace(old, new)
-    return text.encode("utf8")
 
 
 def check_tree(root, files):

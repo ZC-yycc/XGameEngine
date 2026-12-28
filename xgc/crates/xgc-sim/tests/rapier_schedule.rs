@@ -1,5 +1,4 @@
-//! 默认调度接入 rapier 的门禁：`Simulation` 走默认系统表时，动态刚体必须真的
-//! 落地并翻滚（旧引擎同一条 rapier 求解路径），而不是停在半空。
+//! 默认调度中的动态刚体必须经 Rapier 求解后落地并翻滚。
 
 use xgc_sim::{RapierWorld, Schedule, Simulation, FIXED_DT};
 use xgc_world::{Command, GlobalTransform, PhysicsBody, PhysicsInput, Transform, Velocity, World};

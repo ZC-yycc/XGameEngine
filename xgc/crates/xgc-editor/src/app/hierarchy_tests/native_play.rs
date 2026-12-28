@@ -15,14 +15,13 @@ use xgc_store::NativePluginGrant;
 use super::{text, write_panel_screenshot, HierarchyUi};
 use crate::EditorState;
 
-const SCENE: &str = "Scenes/components.ron";
-const SCENE_FILE: &str = "scenes/components.json";
-const SPINNER: EntityId = EntityId::from_raw(2);
-const BOBBER: EntityId = EntityId::from_raw(3);
-const LUA_SPINNER: EntityId = EntityId::from_raw(4);
+const SCENE: &str = "scenes/components.json";
+const SPINNER: EntityId = EntityId::from_raw(8);
+const BOBBER: EntityId = EntityId::from_raw(9);
+const LUA_SPINNER: EntityId = EntityId::from_raw(10);
 const STEPS: usize = 300;
 const ENTITIES: usize = 4;
-const FINAL_HASH: u64 = 0xc0c2_31e0_607f_e8d2;
+const FINAL_HASH: u64 = 0x24cb_b54f_b1a0_9fc6;
 const TRACE_HEADER: &str =
     "step\tgeneration\tscene\tentities\tworld_hash\tpcm_samples\tpcm_nonzero\tpcm_hash";
 
@@ -158,16 +157,16 @@ fn assert_sample_step(state: &EditorState, host: &str, step: usize, expected: u6
 fn native_plugin_editor_play_matches_player() {
     let root = env_path("XGC_EDITOR_PLUGIN_SAMPLE");
     let hashes = player_hashes(&env_path("XGC_EDITOR_PLUGIN_TRACE"));
-    let state = EditorState::open(&root).unwrap();
-    let mut headless = EditorState::open(&root).unwrap();
+    let state = EditorState::open(root.join(SCENE)).unwrap();
+    let mut headless = EditorState::open(root.join(SCENE)).unwrap();
     // 打开作者场景会取得 Store 项目锁。快照钉住的是打开之后 Play/Stop 不写盘。
     let files = project_files(&root);
     let author_path = state.path().unwrap().to_owned();
-    assert!(author_path.ends_with(SCENE_FILE));
+    assert!(author_path.ends_with(SCENE));
     let original_hash = state.world().state_hash();
 
     let mut author = HierarchyUi::with_state(state, 1280);
-    click(&mut author, "3  RustBobber");
+    click(&mut author, "9  RustBobber");
     assert_eq!(author.app.state.selected(), Some(BOBBER));
     let bobber = author
         .app
@@ -265,7 +264,7 @@ fn native_plugin_editor_play_matches_player() {
         tick(&mut ui, now);
         assert_sample_step(&ui.app.state, "egui", index + 1, hash);
     }
-    click(&mut ui, "2  RustSpinner");
+    click(&mut ui, "8  RustSpinner");
     assert_eq!(ui.app.state.selected(), Some(SPINNER));
     click(&mut ui, "Stop");
     tick(&mut ui, now);
@@ -306,7 +305,7 @@ fn native_plugin_editor_play_matches_player() {
 fn native_plugin_editor_play_scene_transition() {
     let root = env_path("XGC_EDITOR_PLUGIN_TRANSITION");
     // 项目清单的默认入口并不是 components，必须从已登记的世界文件打开。
-    let mut editor = EditorState::open(root.join(SCENE_FILE)).unwrap();
+    let mut editor = EditorState::open(root.join(SCENE)).unwrap();
     let files = project_files(&root);
     let author_path = editor.path().unwrap().to_owned();
     let draft = editor.world().world_data();
@@ -382,7 +381,7 @@ fn native_plugin_editor_play_panel_screenshots() {
             ("play", true, false),
             ("paused", true, true),
         ] {
-            let mut state = EditorState::open(&root).unwrap();
+            let mut state = EditorState::open(root.join(SCENE)).unwrap();
             state.select(Some(BOBBER));
             if running {
                 state.play(trust).unwrap();

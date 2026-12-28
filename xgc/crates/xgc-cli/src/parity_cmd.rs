@@ -1,4 +1,4 @@
-//! `xgc parity <旧图> <新图> [结构性上限%] [内部结构性上限%]`：视觉对等判定。
+//! `xgc parity <参考图> <待测图> [结构性上限%] [内部结构性上限%]`：视觉对等判定。
 //!
 //! `image-diff` 只报"有多少像素不同"，但两个独立渲染器在同一台机器上也不可能做到
 //! 逐字节一致：±1 LSB 是浮点 → 8 位编码的舍入，轮廓附近的 ≥8 差是 MSAA 覆盖差
@@ -13,7 +13,7 @@
 //! `mean_abs` 与 `max` 只打印不判定（它们是水位不是契约）。`PARITY_EDGE_THRESHOLD`
 //! 在 `xgc_render` 里定义，与"结构性 ≥8"是两个独立口径。
 //!
-//! 旧端参考图必须在验收机重新生成（别的 GPU / 驱动环境的舍入不同，即使轮廓带口径
+//! 参考图必须在验收机重新生成（别的 GPU / 驱动环境的舍入不同，即使轮廓带口径
 //! 也可能把整幅画面顶出 ±1 噪声），规则写在 `xgc/acceptance/README.md`。
 
 use std::path::Path;
@@ -34,7 +34,7 @@ pub fn parity(
     max_interior: Option<&str>,
 ) -> ExitCode {
     let (Some(old), Some(new)) = (old, new) else {
-        eprintln!("用法：xgc parity <旧图> <新图> [结构性上限%] [内部结构性上限%]");
+        eprintln!("用法：xgc parity <参考图> <待测图> [结构性上限%] [内部结构性上限%]");
         return ExitCode::from(2);
     };
     let max_structural = match parse_limit(max_structural, DEFAULT_MAX_STRUCTURAL_PCT) {

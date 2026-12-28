@@ -1,12 +1,10 @@
-//! 旧引擎 UI 焦点脚本 API：`ui_focused` / `ui_set_focus` / `ui_clear_focus`。
+//! 脚本焦点接口 `ui_focused` / `ui_set_focus` / `ui_clear_focus`。
 //!
-//! 语义照旧端 `xgame-script/src/ui_ctx.rs`：
+//! 下面的约定同时适用于编辑器 Play 和独立播放器。
 //!
-//! - `ui_focused(id)` 读焦点标志；同帧刚 `ui_set_focus` 过的元素必须立刻读到 `true`
-//!   （旧端直接改运行时状态，这里读命令队列里未结算的写入）；
-//! - `ui_set_focus(id)` 只认 `kind == "button"` 且当前 `visible && interactable` 的元素，
-//!   否则彻底 no-op（不写半截命令）；成功时先清其它元素、再置目标，
-//!   与旧端「一帧只有最后一次请求生效」一致；
+//! - `ui_focused(id)` 读取命令队列中未结算的焦点标志，保证当前帧的修改立即可见。
+//! - `ui_set_focus(id)` 只接受可见且可交互的按钮，其余请求不写入任何命令。
+//!   成功时先清除其他元素焦点再设置目标，以同帧最后一次有效请求为准。
 //! - `ui_clear_focus()` 清掉所有元素的焦点标志。
 //!
 //! 焦点标志落在 `ui.interaction.focused`（comp `0x0603`）。这里不新增命令类型：
@@ -96,8 +94,7 @@ fn focusable(commands: &Commands, view: &crate::view::ScriptView, id: u64) -> bo
 
 /// 快照里所有 UI 实体的 id（焦点是排他的：置新焦点要清掉其它元素）。
 fn ui_entities(view: &crate::view::ScriptView) -> Vec<u64> {
-    // 同帧 `ui_spawn_*` 生成、命令还没结算的实体也参与排他清焦点：否则
-    // 「spawn 一个按钮再给它设焦点」会漏掉目标本身（旧端两者都直接改运行时）。
+    // 同帧新建的按钮尚未结算，必须把待生成实体也纳入清除范围，避免留下多个焦点。
     let mut entities: Vec<u64> = view
         .entities
         .iter()

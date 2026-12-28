@@ -3,7 +3,7 @@
 //! `xgc-script` 不依赖 `xgc-store`，脚本层不自己碰文件系统；宿主（`xgc-host`）
 //! 用 `xgc_store::{save_exists, list_saves}` 构造这里的来源并注入 `ScriptRuntime`。
 //! 这样槽名校验、`Saves/` 目录布局和“存档是否存在”只有一份实现。独立运行时
-//! 没有注入来源时按旧端“没有存档上下文”处理：`has_save` 返回 false，
+//! 没有注入来源时，`has_save` 返回 false，
 //! `save_slots` 返回空表。
 
 use std::fmt;

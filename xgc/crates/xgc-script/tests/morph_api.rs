@@ -1,8 +1,7 @@
 //! 形变目标脚本 API：`morph` / `set_morph` 的读写、稀疏补零、上限与同帧语义。
 //!
-//! 旧端把权重放在 Mesh 上，组件化后允许实体没有 `render.morph`；这里钉住
-//! “缺组件读 0、首次写自动补组件、clamp 0..1、非有限拒绝、忽略 256 之后的
-//! 下标，以及同帧 add + set_morph 不重复建组件”。
+//! 未挂 `render.morph` 时读取返回 0，首次写入自动补组件。同帧的 add 与 set_morph
+//! 不能重复创建组件。权重钳制到 0..1，拒绝非有限值并忽略超出上限的下标。
 
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;

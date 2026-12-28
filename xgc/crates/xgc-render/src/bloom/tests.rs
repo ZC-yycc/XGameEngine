@@ -25,7 +25,7 @@ fn source(context: &GpuContext, width: u32, height: u32) -> wgpu::Texture {
 }
 
 #[test]
-fn sanitized_matches_the_old_engine_contract() {
+fn sanitized_defaults_non_finite_fields_and_clamps_ranges() {
     let garbage = BloomSettings {
         intensity: f32::NAN,
         threshold: f32::INFINITY,

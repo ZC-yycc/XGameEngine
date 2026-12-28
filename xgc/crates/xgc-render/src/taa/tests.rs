@@ -66,9 +66,9 @@ fn jitter_projection_shifts_the_clip_space() {
     assert!((shifted[2] / shifted[3] - plain[2] / plain[3]).abs() < 1e-6);
 }
 
-/// 容错口径与旧端一致：非有限权重落回缺省，合法值夹进 [0, 0.98]。
+/// 非有限权重回落到缺省值，有限值夹进 [0, 0.98]。
 #[test]
-fn settings_follow_the_old_engine_contract() {
+fn history_weight_defaults_non_finite_values_and_clamps_range() {
     assert!(TaaSettings::default().is_default());
     assert!(!TaaSettings::default().is_enabled());
     assert_eq!(

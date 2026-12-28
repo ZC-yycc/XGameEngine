@@ -1,4 +1,4 @@
-"""从同一迁出物运行工具栏、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
+"""从同一原生项目运行工具栏、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
 
 import argparse
 import hashlib
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 XGC = ROOT / "xgc"
-CLI = XGC / "target/debug/xgc.exe"
+CLI = Path(os.environ.get("CARGO_TARGET_DIR", XGC / "target")) / "debug/xgc.exe"
 SCENE = "scenes/showcase.json"
 ASSET = "Prefabs/Pillar.prefab.json"
 FILES = [SCENE, ASSET, ASSET + ".meta", "project.xgc"]
@@ -129,27 +129,64 @@ def protocol(project, mode):
     return {"methods": len(names), "rounds": proofs}
 
 
+def transform_parity(base, out):
+    """在已放好第二个实例的 revision 1 上单独测父子变换，三端都从同一份副本开始。"""
+    out.mkdir()
+    results = {}
+    for mode in ("editor", "mcp", "serve"):
+        project = out / mode
+        shutil.copytree(base, project)
+        if mode == "editor":
+            log = run(out, mode, ["cargo", "test", "--locked", "--offline", "-p", "xgc-editor",
+                                  "--test", "transform_parity", "--", "--ignored"],
+                      XGC_TRANSFORM_PARITY_PROJECT=str(project))
+            assert "1 passed; 0 failed" in log and "transform_parity_native_project" in log, log
+        else:
+            with session(project, mode) as (call, _):
+                scene = str(project / SCENE)
+                assert call("world.load", path=scene)["revision"] == 1
+                for revision, change in enumerate([
+                    {"position": [2.5, 1.5, -4.0]},
+                    {"rotate": {"axis": [0, 1, 0], "degrees": 90}},
+                    {"scale": [1.5, 2.0, 0.75]},
+                ], 1):
+                    plan = call("edit.plan", commands=[], transform={"entity": "13", **change})
+                    assert plan["valid"] and plan["base_revision"] == revision, plan
+                    result = call("edit.apply", plan_id=plan["plan_id"], base_revision=revision)
+                    assert result["revision"] == revision + 1, result
+                assert call("world.validate")["valid"]
+                assert call("world.save", path=scene)["revision"] == 4
+        results[mode] = digests(project)
+    before = digests(base)
+    assert [k for k in FILES if before[k] != results["editor"][k]] == [SCENE]
+    assert results["editor"] == results["mcp"] == results["serve"], results
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plugin_map", type=Path)
+    parser.add_argument("--project", type=Path, default=ROOT / "projects/XGame")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True)
     base = out / "base"
-    run(out, "restore", ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                        ROOT / "tools/restore-migration-inputs.ps1"])
+    source = args.project.resolve(strict=True)
+    if not (source / "project.xgc").is_file():
+        raise SystemExit("请先运行一键构建 -PrepareProject")
+    if source == out or source in out.parents:
+        raise SystemExit("证据目录必须位于被测项目之外")
+    shutil.copytree(source, base, ignore=shutil.ignore_patterns(".xgc-project.lock", "Saves"))
     run(out, "build", ["cargo", "build", "--offline", "--locked", "-p", "xgc-cli"])
-    run(out, "migrate", [CLI, "migrate", ROOT / "tmp/xgc-migration-inputs/XGame", base,
-                        "--plugin-map", args.plugin_map.resolve()])
-    toolbar(out, "toolbar_prefab_edit_migrated_project", XGC_PREFAB_EDIT_PROJECT=str(base))
+    run(out, "check-base", [CLI, "check", base])
+    toolbar(out, "toolbar_prefab_edit_native_project", XGC_PREFAB_EDIT_PROJECT=str(base))
     initial = digests(base)
     report = {"cli_sha256": hashlib.sha256(CLI.read_bytes()).hexdigest(), "baseline": initial}
     for mode in ["editor", "mcp", "serve"]:
         project = out / mode
         shutil.copytree(base, project)
         if mode == "editor":
-            toolbar(out, "toolbar_structural_apply_migrated_project",
+            toolbar(out, "toolbar_structural_apply_native_project",
                     XGC_APPLY_PROJECT=str(project), XGC_APPLY_ENTITY="40")
             record = {}
         else:
@@ -161,6 +198,8 @@ def main():
         report[mode] = {**record, "final": final, "check": check.strip().splitlines()}
     assert report["mcp"] == report["serve"]
     assert report["editor"]["final"] == report["mcp"]["final"]
+    report["transform"] = transform_parity(base, out / "transform")
+    assert initial == digests(base)
     text = json.dumps(report, ensure_ascii=False, indent=2)
     (out / "report.json").write_text(text + "\n", encoding="utf-8", newline="\n")
     print(text)

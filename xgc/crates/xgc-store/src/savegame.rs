@@ -42,7 +42,7 @@ impl std::error::Error for SaveError {}
 /// `slot` → 项目相对路径（`Saves/<slot>.sav`）。
 ///
 /// 允许子目录，但整条路径必须过项目相对路径校验；结尾的 `/`、`\` 和 `.sav`
-/// 都吃掉，`slot1` 与 `slot1.sav` 是同一个槽。判断顺序与报错文案沿用旧端契约。
+/// 都吃掉，`slot1` 与 `slot1.sav` 是同一个槽。
 pub fn save_slot_relative(slot: &str) -> Result<String, SaveError> {
     let trimmed = slot.trim();
     if trimmed.is_empty() {

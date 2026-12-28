@@ -14,8 +14,7 @@
 //!
 //! 没有 G-buffer，法线由深度梯度重建（每轴取深度差更小的一侧，跨轮廓不把
 //! 远处表面拉进来）。代价写清楚：平滑曲面上法线有梯度噪声（靠半分辨率 +
-//! 模糊压掉），遮蔽是屏幕空间的（遮挡物移出屏幕贡献当场消失）。这是旧端
-//! `crates/xgame-render/src/ssao.rs` 的同一取舍，换 G-buffer 之前无解。
+//! 模糊压掉），遮蔽只在屏幕空间计算，遮挡物移出屏幕后贡献立即消失。
 //!
 //! # 确定性噪声
 //!
@@ -48,7 +47,7 @@ use xgc_base::render_settings::SsaoSettings;
 
 /// 固定种子 LCG 生成半球 kernel（同一构建在任何机器上都是同一组向量）。
 ///
-/// 与旧端 `hemisphere_kernel` 逐运算相同：种子 / 乘加常量写死，向 +z 半球
+/// 固定种子和乘加常量，向 +z 半球
 /// 取点，再按二次分布向原点聚拢（近处样本密，遮蔽边缘的渐变更稳）。
 fn hemisphere_kernel() -> [[f32; 4]; KERNEL_SAMPLES] {
     let mut state: u32 = 0x2545_F491;
@@ -62,7 +61,7 @@ fn hemisphere_kernel() -> [[f32; 4]; KERNEL_SAMPLES] {
         let y = (next() as f32 / u32::MAX as f32) * 2.0 - 1.0;
         let z = next() as f32 / u32::MAX as f32;
         let length = (x * x + y * y + z * z).sqrt();
-        // 旧端用 `normalize_or_zero`：退化成长度 0 时直接取 +Z。
+        // 长度退化到 0 时取 +Z，避免归一化除零。
         let (mut vx, mut vy, mut vz) = (0.0, 0.0, 1.0);
         if length > 0.0 {
             vx = x / length;
@@ -77,8 +76,8 @@ fn hemisphere_kernel() -> [[f32; 4]; KERNEL_SAMPLES] {
 }
 
 /// 只有「可逆且所有元素有限」的视图投影才允许真正乘遮蔽：`camera::invert`
-/// 只挡奇异矩阵（NaN / Inf 的行列式比较为假），旧端 `determinant().is_finite()`
-/// 这道守卫不能省，否则 `fs_ao` 的遮蔽值可能变成 NaN 再乘到源色上。退化时
+/// 只挡奇异矩阵，无法排除 NaN 或 Inf。反投影还需检查所有元素有限，
+/// 否则 `fs_ao` 的遮蔽值可能变成 NaN 再乘到源色上。退化时
 /// 强度按 0 写进 uniform：AO 全 1，乘算等于抄源色，画面逐位不变。
 fn invertible_view_projection(view_projection: Mat4) -> bool {
     view_projection.iter().all(|value| value.is_finite())
@@ -384,7 +383,7 @@ impl SsaoStage {
         let device = context.device();
         // 场景 pass 开 MSAA 时深度附件是多采样纹理：声明换
         // `texture_depth_multisampled_2d`，`textureLoad(depth, pixel, 0)` 第三参
-        // 在多采样下就是 sample index（旧端同样在源码里替换这一行）。
+        // 在多采样下就是 sample index。
         let depth_sample_count = self.depth_sample_count;
         let source = if depth_sample_count > 1 {
             SSAO_WGSL.replace("texture_depth_2d", "texture_depth_multisampled_2d")

@@ -1,4 +1,4 @@
-"""隔离回执只接受同一项目的两份冻结实物，并且两次旧端终态必须相同。"""
+"""验证基包和候选包各自的签名、脚本差异与回滚后的逐帧轨迹。"""
 
 import hashlib
 import json
@@ -23,55 +23,85 @@ class Isolation(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.kit = self.root / "kit"
         self.out = self.root / "trial"
-        self.old = self.kit / "frozen"
-        self.new = self.kit / "xgc"
+        self.old = self.kit / "base"
+        self.new = self.kit / "current"
         self.source = "a" * 64
-        for root, files in [
-            (self.old, ["xgame-editor.exe", "package/project.ron", "package/LanternHarbor.exe"]),
-            (self.new, ["xgc-player.exe", "xgc.exe", "package/cook.json", "release.sig", "isolation.py",
-                        "frozen_player.py", "voyage-895.input"]),
-        ]:
-            (root / "package").mkdir(parents=True)
-            for name in files:
+        for root in (self.old, self.new):
+            (root / "package/Scripts").mkdir(parents=True)
+            for name in ("xgc-player.exe", "xgc.exe", "release.sig", "voyage-895.input"):
                 (root / name).write_bytes(name.encode())
-        self.frozen = drill.seal(self.old, self.source, "f" * 40)
-        self.xgc = drill.seal(self.new, self.source, "e" * 40, "d" * 64)
-        self.old_state = {"dump_sha256": "c" * 64}
+            for name in ("package/cook.json", "package/Scripts/lighthouse.lua"):
+                (root / name).write_bytes(root.name.encode())
+        for name in ("isolation.py", "switch_drill.py"):
+            (self.new / name).write_bytes(name.encode())
+        self.base = drill.seal(self.old, self.source, "e" * 40, "c" * 64)
+        self.current = self.seal_candidate()
+        self.old_state = {"trace_sha256": "c" * 64}
+
+    def seal_candidate(self):
+        (self.new / drill.HEADER).unlink(missing_ok=True)
+        return drill.seal(self.new, self.source, "e" * 40, "d" * 64)
+
+    def test_same_content_or_spurious_differences_cannot_prove_a_switch(self):
+        for name in ("package/cook.json", "package/Scripts/lighthouse.lua", "voyage-895.input"):
+            with self.subTest(name=name):
+                path = self.new / name
+                data = path.read_bytes()
+                path.write_bytes(b"changed" if name.endswith(".input") else (self.old / name).read_bytes())
+                self.current = self.seal_candidate()
+                with self.assertRaisesRegex(ValueError, "航程|灯塔"):
+                    self.run_kit()
+                self.assertFalse(self.out.exists())
+                path.write_bytes(data)
+        (self.new / "package/unexpected").touch()
+        self.current = self.seal_candidate()
+        with self.assertRaisesRegex(ValueError, "灯塔"):
+            self.run_kit()
+        self.assertFalse(self.out.exists())
+
+    def test_native_scene_ids_are_the_actual_world_paths(self):
+        fixture = Path(__file__).resolve().parents[1] / "real-project/LanternHarbor-xgc"
+        project = (fixture / "project.xgc").read_text(encoding="utf8")
+        for scene in ("scenes/harbor.json", "scenes/lighthouse.json"):
+            self.assertIn(f'scene: "{scene}"', project)
+            self.assertTrue((fixture / scene).is_file())
+        lua = (fixture / "Scripts/harbor.lua").read_text(encoding="utf8")
+        self.assertIn('load_scene(ctx, "scenes/lighthouse.json")', lua)
 
     def run_kit(self):
-        return drill.exercise(self.kit, self.out, self.frozen, self.xgc)
+        return drill.exercise(self.kit, self.out, self.base, self.current)
 
     def interrupted(self):
-        # 旧端已腾出正式路径，模拟退回旧端时目录仍被占用。下次恢复须从实物判断进度。
-        def baseline(live, voyage, output):
-            output.mkdir()
-            scene = output / "scene.ron"
-            scene.write_bytes(b"frozen")
-            return {"dump_sha256": drill.sha(scene)}
+        # 基包已腾出正式路径，模拟退回基包时目录仍被占用。下次恢复须从实物判断进度。
+        def baseline(live, voyage, output, public):
+            (output / "play").mkdir(parents=True)
+            scene = output / "play/trace.txt"
+            scene.write_bytes(b"base")
+            return {"trace_sha256": drill.sha(scene)}
 
         rename = Path.rename
 
         def occupied(path, target):
             if path == self.out / "held":
-                raise OSError("旧包被占用")
+                raise OSError("基包被占用")
             return rename(path, target)
 
-        with patch.object(Path, "rename", occupied), patch.object(drill, "run_frozen", baseline), \
-                patch.object(drill, "run_xgc", return_value={}):
+        with patch.object(Path, "rename", occupied), patch.object(drill, "run_base", baseline), \
+                patch.object(drill, "run_candidate", return_value={}):
             with self.assertRaisesRegex(OSError, "被占用"):
                 self.run_kit()
         self.assertFalse((self.out / "live").exists())
-        return {"dump_sha256": drill.sha(self.out / "before/scene.ron")}
+        return {"trace_sha256": drill.sha(self.out / "before/play/trace.txt")}
 
     def resume(self):
-        return drill.recover(self.kit, self.out, self.frozen, self.xgc)
+        return drill.recover(self.kit, self.out, self.base, self.current)
 
     def test_resume_requires_the_original_trial_packages_and_record(self):
         self.interrupted()
         held, retired = self.out / "held", self.out / "retired"
-        with patch.object(drill, "run_frozen") as launch:
+        with patch.object(drill, "run_base") as launch:
             with self.assertRaises(ValueError):
-                drill.recover(self.kit, self.out, "b" * 64, self.xgc)
+                drill.recover(self.kit, self.out, "b" * 64, self.current)
             # 即使换来清单相同的目录，也不能移动它。
             held.rename(self.out / "saved")
             shutil.copytree(self.old, held)
@@ -79,10 +109,10 @@ class Isolation(unittest.TestCase):
                 self.resume()
             held.rename(self.out / "other")
             (self.out / "saved").rename(held)
-            (held / "package/project.ron").write_bytes(b"changed")
+            (held / "package/cook.json").write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 self.resume()
-            (held / "package/project.ron").write_bytes(b"package/project.ron")
+            (held / "package/cook.json").write_bytes(b"base")
             (self.out / "switch.json").unlink()
             with self.assertRaises(ValueError):
                 self.resume()
@@ -96,22 +126,22 @@ class Isolation(unittest.TestCase):
         live = self.out / "live"
         live.mkdir()
         (live / "mine").write_bytes(b"untouched")
-        with patch.object(drill, "run_frozen") as launch:
+        with patch.object(drill, "run_base") as launch:
             with self.assertRaises(ValueError):
                 self.resume()
             launch.assert_not_called()
         self.assertEqual((live / "mine").read_bytes(), b"untouched")
         live.rename(self.out / "unrelated")
-        with patch.object(drill, "run_frozen", return_value=self.old_state):
+        with patch.object(drill, "run_base", return_value=self.old_state):
             with self.assertRaisesRegex(ValueError, "终态"):
                 self.resume()
-        self.assertTrue((live / "package/project.ron").is_file())
+        self.assertTrue((live / "package/cook.json").is_file())
         self.assertFalse(list(self.out.rglob("result.json")))
-        def replay(live, voyage, output):
+        def replay(live, voyage, output, public):
             output.mkdir()
             return before
 
-        with patch.object(drill, "run_frozen", side_effect=replay):
+        with patch.object(drill, "run_base", side_effect=replay):
             receipt = self.resume()
         self.assertTrue(receipt["recovered_only"])
         self.assertFalse(receipt["cross_machine_gate_closed"])
@@ -119,12 +149,12 @@ class Isolation(unittest.TestCase):
 
     def test_completed_trial_and_replaced_baseline_are_never_resumed(self):
         self.interrupted()
-        scene = self.out / "before/scene.ron"
+        scene = self.out / "before/play/trace.txt"
         scene.write_bytes(b"changed")
-        with patch.object(drill, "run_frozen") as launch:
+        with patch.object(drill, "run_base") as launch:
             with self.assertRaises(ValueError):
                 self.resume()
-            scene.write_bytes(b"frozen")
+            scene.write_bytes(b"base")
             (self.out / "result.json").write_bytes(b"preserved")
             with self.assertRaises(ValueError):
                 self.resume()
@@ -133,21 +163,22 @@ class Isolation(unittest.TestCase):
         self.assertTrue((self.out / "held").is_dir())
 
     def test_exact_release_and_rollback_with_distinct_live_packages(self):
-        def frozen(live, voyage, output):
+        def base(live, voyage, output, public):
             self.assertEqual(live, self.out / "live")
-            self.assertTrue((live / "package/project.ron").exists())
-            self.assertFalse((live / "package/cook.json").exists())
+            self.assertTrue((live / "package/cook.json").exists())
+            self.assertEqual((live / "package/cook.json").read_bytes(), b"base")
+            self.assertEqual(public, "c" * 64)
             return self.old_state
 
         def current(live, *args):
             self.assertEqual(live, self.out / "live")
-            self.assertFalse((live / "package/project.ron").exists())
-            self.assertTrue((live / "package/cook.json").exists())
-            self.assertTrue((self.out / "held/package/project.ron").exists())
+            self.assertEqual((live / "package/cook.json").read_bytes(), b"current")
+            self.assertEqual(args[-1], "d" * 64)
+            self.assertTrue((self.out / "held/package/cook.json").exists())
             return {"trace_sha256": "b" * 64}
 
-        with patch.object(drill, "run_frozen", side_effect=frozen) as called, \
-                patch.object(drill, "run_xgc", side_effect=current) as played:
+        with patch.object(drill, "run_base", side_effect=base) as called, \
+                patch.object(drill, "run_candidate", side_effect=current) as played:
             self.run_kit()
         self.assertEqual(called.call_count, 2)
         self.assertEqual(played.call_count, 1)
@@ -156,18 +187,18 @@ class Isolation(unittest.TestCase):
         self.assertFalse(receipt["cross_machine_gate_closed"])
 
     def test_bad_pin_extra_file_and_tampering_are_blocked_before_launch(self):
-        with patch.object(drill, "run_frozen") as launch:
-            good = self.xgc
-            self.xgc = "0" * 64
+        with patch.object(drill, "run_base") as launch:
+            good = self.current
+            self.current = "0" * 64
             with self.assertRaises(ValueError):
                 self.run_kit()
-            self.xgc = good
+            self.current = good
             extra = self.new / "unknown"
             extra.write_bytes(b"unexpected")
             with self.assertRaises(ValueError):
                 self.run_kit()
             extra.unlink()
-            (self.old / "xgame-editor.exe").write_bytes(b"changed")
+            (self.old / "xgc-player.exe").write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 self.run_kit()
             launch.assert_not_called()
@@ -190,11 +221,11 @@ class Isolation(unittest.TestCase):
 
                 with patch.object(drill, "sha", side_effect=once):
                     with self.assertRaises(ValueError) as failure:
-                        drill.verify(self.new, self.xgc)
+                        drill.verify(self.new, self.current)
                 self.assertEqual(reads, [path])
                 for text in [str(self.new), relative, expected, "0" * 64]:
                     self.assertIn(text, str(failure.exception))
-                drill.verify(self.new, self.xgc)
+                drill.verify(self.new, self.current)
 
     def test_only_the_authenticated_header_bytes_are_parsed(self):
         header = self.new / "delivery.json"
@@ -212,48 +243,48 @@ class Isolation(unittest.TestCase):
 
         with patch.object(Path, "read_bytes", read_once):
             with self.assertRaises(ValueError) as failure:
-                drill.verify(self.new, self.xgc)
+                drill.verify(self.new, self.current)
         self.assertEqual(reads, [header])
-        for text in [str(self.new), "delivery.json", self.xgc, digest]:
+        for text in [str(self.new), "delivery.json", self.current, digest]:
             self.assertIn(text, str(failure.exception))
-        drill.verify(self.new, self.xgc)
+        drill.verify(self.new, self.current)
 
-    def test_failed_candidate_still_restores_and_replays_frozen_package(self):
-        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
-                patch.object(drill, "run_xgc", side_effect=ValueError("候选失败")):
+    def test_failed_candidate_still_restores_and_replays_base_package(self):
+        with patch.object(drill, "run_base", return_value=self.old_state) as old, \
+                patch.object(drill, "run_candidate", side_effect=ValueError("候选失败")):
             with self.assertRaisesRegex(ValueError, "候选失败"):
                 self.run_kit()
         self.assertEqual(old.call_count, 2)
-        self.assertTrue((self.out / "live/package/project.ron").is_file())
+        self.assertTrue((self.out / "live/package/cook.json").is_file())
         self.assertFalse((self.out / "result.json").exists())
 
-    def test_modified_candidate_is_preserved_but_cannot_block_the_frozen_copy(self):
+    def test_modified_candidate_is_preserved_but_cannot_block_the_base_copy(self):
         def damaged(live, *args):
             (live / "package/cook.json").write_bytes(b"broken")
             return {}
 
-        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
-                patch.object(drill, "run_xgc", side_effect=damaged):
+        with patch.object(drill, "run_base", return_value=self.old_state) as old, \
+                patch.object(drill, "run_candidate", side_effect=damaged):
             with self.assertRaisesRegex(ValueError, "变化"):
                 self.run_kit()
         self.assertEqual(old.call_count, 2)
-        drill.verify(self.out / "live", self.frozen)
+        drill.verify(self.out / "live", self.base)
         self.assertEqual((self.out / "retired/package/cook.json").read_bytes(), b"broken")
         self.assertFalse((self.out / "result.json").exists())
 
     def test_no_success_receipt_if_rollback_state_changed(self):
-        with patch.object(drill, "run_frozen", side_effect=[self.old_state, {"dump_sha256": "e"*64}]), \
-                patch.object(drill, "run_xgc", return_value={}):
+        with patch.object(drill, "run_base", side_effect=[self.old_state, {"trace_sha256": "e"*64}]), \
+                patch.object(drill, "run_candidate", return_value={}):
             with self.assertRaisesRegex(ValueError, "终态"):
                 self.run_kit()
         self.assertFalse((self.out / "result.json").exists())
 
     def test_mutated_held_package_is_never_launched(self):
         def mutate(*args):
-            (self.out / "held/package/project.ron").write_bytes(b"changed")
+            (self.out / "held/package/cook.json").write_bytes(b"changed")
             return {}
-        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
-                patch.object(drill, "run_xgc", side_effect=mutate):
+        with patch.object(drill, "run_base", return_value=self.old_state) as old, \
+                patch.object(drill, "run_candidate", side_effect=mutate):
             with self.assertRaisesRegex(ValueError, "变化"):
                 self.run_kit()
         self.assertEqual(old.call_count, 1)
@@ -262,19 +293,31 @@ class Isolation(unittest.TestCase):
     def test_same_summary_with_different_pcm_is_rejected(self):
         def corrupt(cmd, **kwargs):
             self.assertEqual(cmd[-3:], ["--publisher", "d" * 64, self.new / "release.sig"])
-            trace = Path(__file__).parent / "evidence/drill/replays/v1/trace.txt"
+            trace = Path(__file__).parent / "../real-project/inputs/voyage-895.trace"
             raw = trace.read_bytes().replace(b"\r\n", b"\n")
             play = kwargs["cwd"] / "play"
             play.mkdir()
             (play / "trace.txt").write_bytes(raw[:-2] + b"0\n")
             summary = b"xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12\n"
-            return subprocess.CompletedProcess(cmd, 0, summary, b"")
+            return subprocess.CompletedProcess(cmd, 0, summary, b"[lua] Lighthouse: beacon lit! voyage complete [v2]\n")
         with patch.object(drill.subprocess, "run", side_effect=corrupt):
             with self.assertRaisesRegex(ValueError, "PCM"):
-                drill.run_xgc(self.new, self.new / "voyage-895.input", self.out, "d"*64)
+                drill.run_candidate(self.new, self.new / "voyage-895.input", self.out, "d"*64)
+
+    def test_candidate_must_reach_its_own_completion_log(self):
+        def unmodified(cmd, **kwargs):
+            play = kwargs["cwd"] / "play"
+            play.mkdir()
+            shutil.copyfile(Path(__file__).parent / "../real-project/inputs/voyage-895.trace", play / "trace.txt")
+            summary = b"xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12\n"
+            return subprocess.CompletedProcess(cmd, 0, summary, b"[lua] Lighthouse: beacon lit! voyage complete\n")
+
+        with patch.object(drill.subprocess, "run", side_effect=unmodified):
+            with self.assertRaisesRegex(ValueError, "日志"):
+                drill.run_candidate(self.new, self.new / "voyage-895.input", self.out, "d" * 64)
 
     def test_receiver_requires_signed_restore_and_replays_the_recovered_copy(self):
-        trace = Path(__file__).parent / "evidence/drill/replays/v1/trace.txt"
+        trace = Path(__file__).parent / "../real-project/inputs/voyage-895.trace"
         expected = trace.read_bytes().replace(b"\r\n", b"\n")
         public = "d" * 64
         restored = self.out / "recovery/package"
@@ -295,27 +338,27 @@ class Isolation(unittest.TestCase):
             play.mkdir()
             (play / "trace.txt").write_bytes(expected)
             summary = b"xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12\n"
-            return subprocess.CompletedProcess(cmd, 0, summary, b"")
+            return subprocess.CompletedProcess(cmd, 0, summary, b"[lua] Lighthouse: beacon lit! voyage complete [v2]\n")
 
         with patch.object(drill.subprocess, "run", side_effect=execute):
-            receipt = drill.run_xgc(self.new, self.new / "voyage-895.input", self.out, public)
+            receipt = drill.run_candidate(self.new, self.new / "voyage-895.input", self.out, public)
         self.assertEqual(issued, [self.new / "package", "recover", "recover", restored])
         self.assertEqual(receipt["recovered"]["trace_sha256"], receipt["trace_sha256"])
 
     def test_recovery_cli_must_be_in_the_sealed_delivery(self):
         (self.new / drill.HEADER).unlink()
         (self.new / "xgc.exe").unlink()
-        self.xgc = drill.seal(self.new, self.source, "e"*40, "d"*64)
-        with patch.object(drill, "run_frozen", return_value=self.old_state) as launch, \
-                patch.object(drill, "run_xgc", return_value={}):
+        self.current = drill.seal(self.new, self.source, "e"*40, "d"*64)
+        with patch.object(drill, "run_base", return_value=self.old_state) as launch, \
+                patch.object(drill, "run_candidate", return_value={}):
             with self.assertRaisesRegex(ValueError, "缺少 XGC"):
                 self.run_kit()
             launch.assert_not_called()
 
     def test_rejects_deliveries_from_different_project_bytes(self):
         (self.new / drill.HEADER).unlink()
-        self.xgc = drill.seal(self.new, "b"*64, "e"*40, "d"*64)
-        with self.assertRaisesRegex(ValueError, "同一份旧项目"):
+        self.current = drill.seal(self.new, "b"*64, "e"*40, "d"*64)
+        with self.assertRaisesRegex(ValueError, "同一份原生项目"):
             self.run_kit()
         self.assertFalse(self.out.exists())
 
@@ -340,7 +383,7 @@ class Isolation(unittest.TestCase):
 
     def test_hosted_receipt_rejects_missing_or_reused_job_identity(self):
         with patch.dict("os.environ", {"GITHUB_WORKSPACE": str(self.root), "GITHUB_JOB": "receiver"}), \
-                patch.object(drill, "run_frozen") as launch:
+                patch.object(drill, "run_base") as launch:
             with self.assertRaisesRegex(ValueError, "来源"):
                 self.run_kit()
             launch.assert_not_called()

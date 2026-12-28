@@ -1,8 +1,7 @@
 //! 真字体文本：`ab_glyph` 光栅化 + shelf 字形图集 + 逐字形四边形。
 //!
-//! 旧端 UI 文本走 `xgame-ui` 的 `ab_glyph` + 系统字体（微软雅黑等候选）；这里
-//! 用**同一份字体候选与同一个栅格化库**，字形形状 / 抗锯齿才能和旧图对上。
-//! 排版只做短文本：换行、对齐、等宽推进，不做复杂文字整形（与旧端同样的已知限制）。
+//! 使用 `ab_glyph` 和固定顺序的系统字体候选。字形与抗锯齿取决于实际选中的字体。
+//! 排版只支持短文本的换行、对齐和等宽推进，不做复杂文字整形。
 //!
 //! 图集是 RGBA8：rgb 恒为 255、alpha 存覆盖率，绘制时乘文本颜色即可。
 
@@ -10,7 +9,7 @@ use std::collections::HashMap;
 
 use ab_glyph::{Font, FontRef, FontVec, PxScale, ScaleFont};
 
-/// 中文字体候选，与旧端 `xgame-ui::text` 同一套（找不到时不崩，只是不画字）。
+/// 中文字体候选（找不到时不崩，只是不画字）。
 const FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\Deng.ttf",
@@ -24,7 +23,7 @@ const FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
 
-/// 粗体候选（缺省时退回常规字重，不报错 —— 与旧端同一条约定）。
+/// 粗体缺失时退回常规字重。
 const BOLD_FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\msyhbd.ttc",
     r"C:\Windows\Fonts\Dengb.ttf",
@@ -73,7 +72,7 @@ pub struct FontAtlas {
 }
 
 impl FontAtlas {
-    /// 按旧端同一套候选加载系统字体；都找不到时返回 `None`（调用方跳过文本）。
+    /// 按候选顺序加载系统字体，都找不到时返回 `None`，由调用方跳过文本。
     pub fn load() -> Option<Self> {
         let font = load_face(FONT_CANDIDATES)?;
         let bold = load_face(BOLD_FONT_CANDIDATES);
@@ -108,7 +107,7 @@ impl FontAtlas {
         self.version
     }
 
-    /// 行高（像素）：与旧端同为 ascent - descent + line_gap。
+    /// 行高以像素为单位，取 ascent - descent + line_gap。
     pub fn line_height(&self, size_px: f32) -> f32 {
         let scaled = self.face(false).as_scaled(PxScale::from(size_px));
         (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(1.0)
@@ -169,7 +168,7 @@ impl FontAtlas {
             let mut previous: Option<ab_glyph::GlyphId> = None;
             for ch in line {
                 if let Some(prev) = previous {
-                    // 负字距也要应用（旧端直接用字体 kerning），否则拉丁字母偏宽。
+                    // 负字距也要应用，否则拉丁字母偏宽。
                     pen_x += self.kern(prev, self.face(bold).glyph_id(*ch), size_px, bold);
                 }
                 let slot = match self.glyph(*ch, size_px, bold) {
@@ -182,7 +181,7 @@ impl FontAtlas {
                 };
                 if slot.width > 0.0 && slot.height > 0.0 {
                     // 字形位图是 1:1 光栅化的：落点吸到整数像素，线性采样才不会
-                    // 把每个字形糊成两份（旧端同样是像素对齐的文本）。
+                    // 把每个字形糊成两份。
                     quads.push(GlyphQuad {
                         x: (origin[0] + pen_x + slot.left).round(),
                         y: (baseline + slot.top).round(),
@@ -198,7 +197,7 @@ impl FontAtlas {
         quads
     }
 
-    /// 粗体字面是否可用（不可用时静默退回常规字重，与旧端一致）。
+    /// 粗体字面是否可用。不可用时退回常规字重。
     pub fn has_bold(&self) -> bool {
         self.bold.is_some()
     }
@@ -353,7 +352,7 @@ fn load_face(candidates: &[&str]) -> Option<FontVec> {
     font_candidates(candidates).find_map(|bytes| FontVec::try_from_vec_and_index(bytes, 0).ok())
 }
 
-/// 贪心换行：CJK 按字断行，ASCII 尽量在空格处断（不追求旧端的全部细节）。
+/// 贪心换行。CJK 按字断行，ASCII 尽量在空格处断。
 fn wrap_line(text: &str, width: f32, advance: &impl Fn(char) -> f32) -> Vec<Vec<char>> {
     let mut lines = Vec::new();
     let mut current: Vec<char> = Vec::new();

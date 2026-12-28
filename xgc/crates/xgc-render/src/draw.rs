@@ -13,8 +13,7 @@ use super::glb::LayerSample;
 
 /// 实体要播的 glTF 剪辑（`animation.animator` 的渲染侧投影）。
 ///
-/// 只有实体**没有**场景骨骼姿态（`SkeletonPose`）时才带上它：场景里自己搭的
-/// 骨骼走原生 `.ron` 剪辑路径，模型自带动画只服务迁移过来的 glTF 角色。
+/// 场景骨骼姿态（`SkeletonPose`）优先。仅在实体缺少该姿态时才从 glTF 模型采样。
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnimatorSample {
     pub clip: String,
@@ -30,7 +29,7 @@ pub struct AnimatorSample {
     pub blend_duration: f32,
     /// 叠加层剪辑名（空 = 没有叠加层）。
     pub additive_clip: String,
-    /// 叠加层权重；0 时渲染侧直接跳过采样（与旧端零权重逐位一致）。
+    /// 叠加层权重。零权重跳过采样，保持基础姿态逐位不变。
     pub additive_weight: f32,
     /// 叠加层自己的时钟（由 `AnimatorSystem` 按 `additive_speed` 推进）。
     pub additive_time: f32,
@@ -54,7 +53,7 @@ pub struct DrawItem {
     pub material_asset: Arc<str>,
     /// 实体是否带 `render.material` 组件。
     ///
-    /// 旧端叠加顺序是 `模型材质 → .mat 资产 → 实体覆盖`：没有组件时模型材质的
+    /// 叠加顺序为 `模型材质 → .mat 资产 → 实体覆盖`。没有组件时模型材质的
     /// metallic / roughness 必须保留，不能被 `Material::default()` 顶掉。
     /// 有组件但只引用 `.mat` 资产时同样不能把 roughness 顶成组件缺省值，是否覆盖
     /// 由下面两个存在位决定。
@@ -71,7 +70,7 @@ pub struct DrawItem {
     pub layers: Vec<LayerSample>,
     /// 实体 `render.morph.weights`；空 = 使用模型默认权重。
     pub morph_weights: Vec<f32>,
-    /// 剪辑 `weights` 通道采样结果；`Some` 覆盖实体权重（旧端优先级同款）。
+    /// 剪辑 `weights` 通道采样结果，`Some` 覆盖实体权重。
     pub animated_morph: Option<Vec<f32>>,
 }
 
@@ -210,7 +209,7 @@ fn visit_draw_candidates<'a>(
     };
     world.for_each::<MeshRenderer>(|key, _| visit_key(key));
     world.for_each::<LodGroup>(|key, _| {
-        // 迁移时可能只带 LOD；有基础模型的实体已在上一趟处理。
+        // 这里处理只有 LOD 的实体，有基础模型的实体已在上一趟处理。
         if world.get::<MeshRenderer>(key).is_none() {
             visit_key(key);
         }
@@ -291,7 +290,7 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
         } else {
             None
         };
-        // 场景骨骼姿态优先：迁移过来的 glTF 角色没有 Skeleton 实体，走模型自带动画。
+        // 场景骨骼姿态优先。没有 Skeleton 实体时才采样模型自带动画。
         // 混合层：状态机 / 时钟已由 `AnimationLayerSystem` 推进，这里只把组件
         // 投影成渲染侧参数；场景骨骼姿态（SkeletonPose）路径不消费模型层栈。
         let layers = if !has_layers || pose.is_some() {
@@ -306,7 +305,7 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
                 .get::<Animator>(key)
                 .filter(|animator| !animator.clip.is_empty())
                 .map(|animator| {
-                    // 根运动配置只在迁入时写一次；这里解析一次，热路径不重复读 RON。
+                    // 根运动配置在收集时解析，避免热路径重复读 RON。
                     let root_motion = xgc_world::RootMotion::parse(&animator.root_motion);
                     AnimatorSample {
                         clip: animator.clip.clone(),

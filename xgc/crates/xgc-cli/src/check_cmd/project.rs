@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use xgc_asset::{find_files, resolve_read_path, AssetCatalog, SearchPaths};
 use xgc_base::{path::normalize_project_relative, EntityId};
-use xgc_migrate::ProjectCheckReport;
 use xgc_reflect::{AssetKind, Component, Registry, Value};
 use xgc_sim::InputMap;
 use xgc_store::{
@@ -15,39 +14,19 @@ use xgc_store::{
 };
 use xgc_world::{ComponentData, Parent, PrefabInstance, World, WorldData};
 
+use super::ProjectCheckReport;
+
 pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
     let project = ProjectSession::open(path).map_err(|err| format!("{}：{err}", path.display()))?;
-    check_session_with_documents(
-        &project,
-        project.project_components().registry(),
-        [],
-        load_world,
-        |path| Ok(fs::read(path)?),
-    )
-    .map(|audit| audit.report)
-}
-
-pub(crate) struct ProjectAudit {
-    pub report: ProjectCheckReport,
-    pub next_entity_id: u64,
-}
-
-/// 同一体检可消费离线迁移的预发布文档；普通检查仍从正式读盘边界取值。
-pub(crate) fn check_session_with_documents(
-    project: &ProjectSession,
-    registry: &Registry,
-    extra_prefabs: impl IntoIterator<Item = PathBuf>,
-    mut read_world: impl FnMut(&Path) -> Result<WorldData, StoreError>,
-    mut read_prefab: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
-) -> Result<ProjectAudit, String> {
+    let registry = project.project_components().registry();
     let manifest = project.manifest();
     let root = project
         .root()
         .canonicalize()
         .map_err(|err| err.to_string())?;
     let entry = project.entry_scene();
-    let (entry_path, entry_data) = load_scene(project, entry, &mut read_world)
-        .map_err(|err| format!("入口场景 {entry}：{err}"))?;
+    let (entry_path, entry_data) =
+        load_scene(&project, entry).map_err(|err| format!("入口场景 {entry}：{err}"))?;
 
     let mut report = ProjectCheckReport {
         name: manifest.name.clone(),
@@ -74,24 +53,19 @@ pub(crate) fn check_session_with_documents(
         search_paths: SearchPaths::new(&manifest.search_paths),
         report,
         project_next_id: manifest.next_entity_id,
-        next_entity_id: 1,
         scripts: BTreeSet::new(),
         seen_ids: BTreeMap::new(),
         prefabs: BTreeMap::new(),
-        read_prefab: &mut read_prefab,
         pending: Vec::new(),
     };
     audit.discover_prefabs(&manifest.content.prefabs);
-    for path in extra_prefabs {
-        audit.check_prefab_file(&path);
-    }
     audit.scene(entry, &entry_data);
     let mut scenes = BTreeSet::from([entry_path]);
     for scene in manifest.scene_catalog.files.iter().map(|file| &file.world) {
         if scene == entry {
             continue;
         }
-        match load_scene(project, scene, &mut read_world) {
+        match load_scene(&project, scene) {
             Ok((path, data)) => {
                 if scenes.insert(path) {
                     audit.scene(scene, &data);
@@ -122,19 +96,12 @@ pub(crate) fn check_session_with_documents(
         audit.input(input, project.input_path());
     }
     audit.check_scripts();
-    Ok(ProjectAudit {
-        report: audit.report,
-        next_entity_id: audit.next_entity_id,
-    })
+    Ok(audit.report)
 }
 
-fn load_scene(
-    project: &ProjectSession,
-    scene: &str,
-    read_world: &mut impl FnMut(&Path) -> Result<WorldData, StoreError>,
-) -> Result<(PathBuf, WorldData), StoreError> {
+fn load_scene(project: &ProjectSession, scene: &str) -> Result<(PathBuf, WorldData), StoreError> {
     let path = project.canonical_scene_path(scene)?;
-    let data = read_world(&path)?;
+    let data = load_world(&path)?;
     Ok((path, data))
 }
 
@@ -145,11 +112,9 @@ struct Audit<'a> {
     search_paths: SearchPaths,
     report: ProjectCheckReport,
     project_next_id: u64,
-    next_entity_id: u64,
     scripts: BTreeSet<PathBuf>,
     seen_ids: BTreeMap<EntityId, String>,
     prefabs: BTreeMap<PathBuf, Option<PrefabSources>>,
-    read_prefab: &'a mut dyn FnMut(&Path) -> Result<Vec<u8>, StoreError>,
     pending: Vec<PendingPrefab>,
 }
 
@@ -234,7 +199,7 @@ impl Audit<'_> {
                         .map(Path::to_path_buf)
                 },
                 |path| self.catalog.unique_reference_for_path(path),
-                &mut *self.read_prefab,
+                |path| Ok(fs::read(path)?),
             );
             let sources = match resolved {
                 Ok(ResolvedPrefab {
@@ -297,18 +262,15 @@ impl Audit<'_> {
 
     fn record_ids(&mut self, document: &str, ids: &BTreeSet<EntityId>) {
         for id in ids.iter().copied() {
-            if id.validate().is_ok() {
-                self.next_entity_id = self.next_entity_id.max(id.raw() + 1);
-                if id.raw() >= self.project_next_id {
-                    self.problem(
-                        "project.id_watermark",
-                        document,
-                        &format!(
-                            "实体 ID {id} 未低于项目 next_entity_id {}",
-                            self.project_next_id
-                        ),
-                    );
-                }
+            if id.validate().is_ok() && id.raw() >= self.project_next_id {
+                self.problem(
+                    "project.id_watermark",
+                    document,
+                    &format!(
+                        "实体 ID {id} 未低于项目 next_entity_id {}",
+                        self.project_next_id
+                    ),
+                );
             }
             if let Some(first) = self.seen_ids.get(&id) {
                 let message = format!("实体 ID {id} 已出现在 {first}");
@@ -325,7 +287,6 @@ impl Audit<'_> {
                 .problems
                 .push(format!("{document}：{diagnostic}"));
         }
-        self.next_entity_id = self.next_entity_id.max(data.next_id);
         if data.next_id > self.project_next_id {
             self.problem(
                 "project.id_watermark",

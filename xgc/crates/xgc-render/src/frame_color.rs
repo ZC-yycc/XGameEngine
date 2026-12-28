@@ -14,10 +14,9 @@ use super::material::MaterialAsset;
 
 /// 依次乘进 `item.color`，最后按需替换选择高亮。
 ///
-/// 叠加顺序与旧端 `MaterialParams` 完全一致：**模型材质 → `.mat` 资产 → 实体覆盖**。
-/// - 基色：三者都是乘子；
-/// - metallic / roughness：模型材质给底值，资产**替换**，实体覆盖按存在位再替换
-///   （旧端 `with_asset` / `merged_with` 同语义）。
+/// 材质求值顺序为**模型材质 → `.mat` 资产 → 实体覆盖**。
+/// - 基色由三者相乘得到。
+/// - metallic / roughness 先取模型底值，再由资产替换，最后按实体覆盖位分别替换。
 ///
 /// 实体没有 `render.material` 组件时必须保留模型材质的 metallic / roughness ——
 /// 用 `Material::default()` 顶掉会让 Box.glb（glTF roughness 缺省 1.0）多出镜面高光。
@@ -121,8 +120,8 @@ mod tests {
 
     /// 实体没有 `render.material` 时，材质参数必须退回**模型自带材质**：
     /// `Box.glb` 的 glTF `roughnessFactor` 缺省 = 1.0、`metallicFactor` = 0.0。
-    /// 旧实现把 `Material::default().roughness = 0.5` 当成模型材质，红方块
-    /// 因此比旧端多出环境镜面高光。
+    /// 如果错用 `Material::default().roughness = 0.5`，红方块
+    /// 会多出环境镜面高光。
     #[test]
     fn model_material_fills_in_when_entity_has_no_material_component() {
         let root = resources();
@@ -141,7 +140,7 @@ mod tests {
         assert_eq!(list.items[0].roughness, 1.0);
     }
 
-    /// 实体带 `render.material` 时覆盖值替换模型材质（旧端 `merged_with` 同语义）。
+    /// 实体带 `render.material` 且设了覆盖位时，用覆盖值替换模型材质。
     #[test]
     fn entity_material_component_overrides_model_roughness() {
         let root = resources();
@@ -168,7 +167,7 @@ mod tests {
         assert_eq!(list.items[0].roughness, 0.2);
     }
 
-    /// `.mat` 资产替换模型材质的 metallic / roughness（旧端 `with_asset` 同语义）；
+    /// `.mat` 资产替换模型材质的 metallic / roughness，
     /// Box.glb 模型 metallic = 0.0，资产 PolishedMetal 是 1.0。
     #[test]
     fn material_asset_replaces_model_metallic() {
@@ -193,12 +192,12 @@ mod tests {
         let mut meshes = MeshCache::new(root);
         compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 1.0);
-        // 实体覆盖仍然最后生效（旧端叠加顺序：模型 → 资产 → 覆盖）。
+        // 实体覆盖最后生效。
         assert_eq!(list.items[0].roughness, 0.9);
     }
 
     /// 只有资产、没有覆盖位时，组件里的默认 roughness = 0.5 绝不能再顶掉资产值。
-    /// 旧端把「组件存在」当「覆盖存在」，迁移来的 asset-only 实体因此被压平。
+    /// 只检查组件是否存在会抹掉这类实体的资产差异。
     #[test]
     fn asset_only_material_keeps_asset_roughness_and_metallic() {
         let root = resources();

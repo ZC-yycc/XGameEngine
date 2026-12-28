@@ -1,7 +1,7 @@
 //! 把 `animation.animator` 采样成蒙皮 palette 输入（`DrawItem.pose`）。
 //!
-//! 旧引擎的 glTF 动画在渲染内部的节点层级上；XGC 的迁移世界只有
-//! `animation.animator`，没有骨骼实体。这里按 `Animator.clip` / `Animator.time`
+//! glTF 剪辑依赖模型内部的节点层级。没有场景骨骼的角色只需
+//! `animation.animator`。这里按 `Animator.clip` / `Animator.time`
 //! 在模型自带的剪辑里采样，关节全局矩阵直接写回 `pose`——`palette_bytes` 会再乘
 //! 逆绑定矩阵，与场景骨骼路径共用同一套 GPU 蒙皮。
 //!
@@ -160,8 +160,8 @@ impl PoseCache {
                 continue;
             };
 
-            // 形变权重只由基础剪辑驱动（旧端 `sample_morph_weights` 只取第一权重轨道，
-            // 不随交叉淡入 / 叠加层混合）。它与骨骼姿态是两条独立路径，所以没有
+            // 形变权重只取基础剪辑的第一条权重轨道，
+            // 不随交叉淡入或叠加层混合。它与骨骼姿态相互独立，所以没有
             // `skin` 的模型也必须在这里得到动画权重，不能等到姿态求解成功后再写回。
             if let (Some(sample), Some(animations)) = (
                 list.items[index].animation.as_ref(),

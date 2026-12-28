@@ -1,9 +1,9 @@
 //! 形变目标（morph target）数据与 CPU 形变。
 //!
-//! 为什么放在 CPU：旧端的形变目标就是 CPU 加权后整批重写顶点缓冲，权重不变时
-//! 零开销；这里沿用同一策略，顶点数不变时只写法线 / 位置流，且只有权重确实
-//! 产生位移时才把实体从静态实例化组里拆出来。GPU 蒙皮管线不接收形变后的顶点，
-//! 因此带有效形变权重的实体走 CPU 路径（形变后再蒙皮，顺序与旧端一致）。
+//! CPU 负责按权重计算形变，顶点数不变时只重写法线和位置流。
+//! 只有在权重确实产生位移时才把实体移出静态实例化组。
+//! GPU 蒙皮管线不接收形变后的顶点，
+//! 因此具有有效形变权重的实体先在 CPU 上做形变，再蒙皮。
 
 use super::draw::DrawItem;
 use super::mesh::Mesh;
@@ -37,7 +37,7 @@ pub(crate) fn sanitize_weight(weight: f32) -> f32 {
 
 /// 按「动画 > 实体组件 > 模型默认」解析出与目标数等长的有效权重。
 ///
-/// 空实体权重表示沿用模型默认（旧端 `morph_weights.is_empty()` 同语义）；
+/// 空实体权重表示沿用模型默认，
 /// 非空时超出目标数的部分丢弃、缺少的目标按 0，越界与非有限值一律钳到 0..1。
 pub(crate) fn effective_weights(mesh: &Mesh, item: &DrawItem) -> Option<Vec<f32>> {
     let targets = mesh.morph.as_ref()?;
@@ -126,8 +126,8 @@ pub(crate) fn deform_geometry(
     }
     match pose {
         Some(pose) => {
-            // 蒙皮后法线本应由逆绑定 / 关节旋转重算；XGC 的 CPU 蒙皮回退与旧端
-            // `skin_positions` 只重算位置，这里继续清空法线让片元走几何导数。
+            // CPU 蒙皮回退只重算位置。绑定姿态法线没有随关节旋转，
+            // 需清空法线，让片元通过几何导数重建。
             let positions = super::skinning::skin_positions_with_base(mesh, &positions, pose);
             (positions, None)
         }

@@ -1,5 +1,5 @@
 //! 首帧建体沿用场景位姿。动态体只由 Rapier 积分，首帧和后续帧都要
-//! 对照旧端的解析轨迹，防止重复加重力或提前推进位置。
+//! 对照解析轨迹，防止重复加重力或提前推进位置。
 
 use xgc_sim::{default_system_names, Simulation};
 use xgc_world::{GlobalTransform, PhysicsBody, Transform, Velocity, World};
@@ -28,8 +28,7 @@ fn dynamic_cube(y: f32) -> (World, xgc_base::EntityKey) {
     (world, key)
 }
 
-/// 解析口径：旧端 `PhysicsWorld::step(1/60)` 的位姿等于每个固定步 4 个子步
-/// symplectic Euler 的结果，第 N 帧累计位移 = g·dt²·N(4N+1)/8。
+/// 每个 1/60 秒的固定步含 4 次辛欧拉积分，第 N 帧累计位移为 g·dt²·N(4N+1)/8。
 fn expected_drop(frame: i32) -> f32 {
     let k = G * DT * DT;
     k * (frame as f32) * (4.0 * frame as f32 + 1.0) / 8.0
@@ -49,7 +48,7 @@ fn first_fixed_step_starts_from_the_scene_pose() {
         let expected = 7.0 - expected_drop(frame);
         assert!(
             (y - expected).abs() < 1e-5,
-            "第 {frame} 帧 y 应为 {expected}（旧端口径），实际 {y}：建体时可能吃到了本帧的速度积分"
+            "第 {frame} 帧 y 应为 {expected}，实际 {y}：建体时可能吃到了本帧的速度积分"
         );
         let velocity = world.get::<Velocity>(key).unwrap();
         assert!(

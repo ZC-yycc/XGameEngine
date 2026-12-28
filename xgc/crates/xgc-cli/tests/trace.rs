@@ -1,6 +1,5 @@
 //! `xgc trace`：逐帧状态哈希必须确定、可复现，并与进程内重放逐步一致。
 //!
-//! 这里不 spawn 旧引擎（它没有逐帧 trace），只钉住 XGC 侧合同：
 //! 同一世界 + 同一帧数 ⇒ 同一串输出；换一个世界 ⇒ 第 0 帧就不同。
 
 use std::path::{Path, PathBuf};
@@ -269,7 +268,7 @@ fn lua_diagnostics_leave_the_frame_trace_on_stdout() {
         r#"
         function update(ctx)
             print('fixture print', 7, nil)
-            log(ctx, 'fixture legacy log')
+            log(ctx, 'fixture script log')
             xgc.log('fixture xgc log')
             warn('@on')
             warn('fixture ', 'warning')
@@ -291,7 +290,7 @@ fn lua_diagnostics_leave_the_frame_trace_on_stdout() {
     assert!(lines[2].starts_with("trace: frames=1 "));
     for message in [
         "fixture print\t7\tnil",
-        "fixture legacy log",
+        "fixture script log",
         "fixture xgc log",
         "fixture warning",
     ] {
@@ -405,8 +404,7 @@ fn run_cooked_reports_script_errors_as_exit_code_two() {
 
 #[test]
 fn run_scripts_can_write_the_final_world() {
-    // 割接对表的入口：旧端用 `--dump-scene` 落终态，XGC 侧必须能在同一条
-    // 「系统 → 脚本 → 粒子」路径跑完后把世界原样落盘，否则只能比截图。
+    // 通过同一路径落盘终态，便于区分逻辑差异与渲染差异。
     let (path, assets) = scripted_world("dump");
     let dir = path.parent().unwrap();
     let first_out = dir.join("final-a.json");

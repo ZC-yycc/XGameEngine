@@ -1,7 +1,7 @@
 //! UI 覆盖层：背景矩形 / 焦点环 / 真字体文本 / 图片画在已渲染画面之上（不写深度）。
 //!
-//! 从 `renderer.rs` 拆出来只为守住 600 行预算。文本这一层从 5x7 位图换成
-//! `ab_glyph` 真字体（与旧端同一套系统字体候选），对齐方式来自 `ui.element` 的
+//! 文本通过 `ab_glyph` 光栅化系统字体，
+//! 对齐方式来自 `ui.element` 的
 //! `text_align` / `text_valign`，字形覆盖率走 alpha 混合的独立管线。
 
 use crate::font::{FontAtlas, GlyphQuad};
@@ -375,7 +375,7 @@ impl Renderer {
         let Some(font) = self.font.as_mut() else {
             return Ok(0);
         };
-        // 与旧端一致：内容区扣掉 padding **和**边框。
+        // 内容区同时扣掉 padding 和边框。
         let inset = item.padding.max(0.0) + item.border_width.max(0.0);
         let content = [
             (item.rect[2] - inset * 2.0).max(1.0),

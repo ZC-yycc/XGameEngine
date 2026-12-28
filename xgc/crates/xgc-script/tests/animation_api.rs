@@ -1,7 +1,6 @@
-//! 旧脚本基础动画控制 API：剪辑 / 速度 / 循环 / 淡入 / 叠加层 / 层栈剪辑。
+//! 脚本控制动画剪辑、速度、循环、淡入、叠加层和层栈剪辑。
 //!
-//! 旧端直接改运行时 `Animator`，没挂组件静默 no-op；XGC 写入走 `SetField` 命令，
-//! 动画系统在宿主之后读取，因此这里同时断言命令结算后的世界字段与无组件实体不报错。
+//! 动画系统在宿主结算 `SetField` 后读取字段。验证写入能生效，且缺少动画组件时静默跳过。
 
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
@@ -41,7 +40,7 @@ fn layer(name: &str, clip: &str) -> AnimLayer {
 }
 
 #[test]
-fn animation_control_api_clamps_values_and_keeps_legacy_noops() {
+fn animation_control_api_clamps_values_and_keeps_entity_noops() {
     let dir = Scratch::new();
     write_script(
         &dir.0,

@@ -187,10 +187,10 @@ fn distinguishes_scene_paths_from_build_order_and_world_files() {
     let path = dir.join("project.xgc");
     let mut project = manifest();
     let catalog = &mut project.scene_catalog;
-    catalog.entry_scene = r" Scenes\Main.ron ".into();
-    catalog.files[0].scene = "Scenes/Main.ron".into();
+    catalog.entry_scene = r" Scenes\Main.json ".into();
+    catalog.files[0].scene = "Scenes/Main.json".into();
     catalog.files.push(SceneFile {
-        scene: "Scenes/Other.ron".into(),
+        scene: "Scenes/Other.json".into(),
         world: "scenes/other.json".into(),
     });
     // 入口与文件登记独立，空关卡列表也应逐字保留。
@@ -203,15 +203,15 @@ fn distinguishes_scene_paths_from_build_order_and_world_files() {
         session.scene_path(r"./scenes\other.json").unwrap(),
         dir.join("scenes/other.json")
     );
-    assert!(session.scene_path("Scenes/Other.ron").is_err());
+    assert!(session.scene_path("Scenes/Other.json").is_err());
 
-    project.scene_catalog.build_order = vec!["Scenes/Other.ron".into()];
+    project.scene_catalog.build_order = vec!["Scenes/Other.json".into()];
     save_project(&path, &project).unwrap();
     let original = std::fs::read(&path).unwrap();
     let mut duplicate = project.clone();
     duplicate.scene_catalog.files[1].world = "Scenes/MAIN.json".into();
     let mut unregistered = project.clone();
-    unregistered.scene_catalog.build_order[0] = "Scenes/Absent.ron".into();
+    unregistered.scene_catalog.build_order[0] = "Scenes/Absent.json".into();
     let mut escape = project.clone();
     escape.scene_catalog.files[1].world = "../outside.json".into();
     for (invalid, diagnosis) in [

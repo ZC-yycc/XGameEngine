@@ -1,8 +1,7 @@
 //! glTF 动画剪辑：节点层级 + TRS 关键帧采样。
 //!
-//! 为什么在**模型**上而不是场景里：旧引擎把 glTF 动画放在渲染内部的节点层级上
-//! （`gltf_loader.rs` 解析 animations，`animation_runtime.rs` 采样后算关节矩阵），
-//! 场景里没有骨骼实体；XGC 的迁移世界同样只有 `animation.animator`，没有
+//! glTF 动画依赖模型内部的节点层级。只带 `animation.animator` 的实体
+//! 不要求在场景里重建这棵节点树，也可以不附加
 //! `animation.skeleton` / `bone`。所以 glTF 剪辑挂在 `Mesh` 上，由渲染侧按
 //! `Animator` 的剪辑名与时间采样，算出的关节全局矩阵正好是现有蒙皮 palette
 //! 路径要的 `pose`（`palette_bytes` 再乘逆绑定矩阵）。
@@ -12,7 +11,7 @@
 //! 取模或钳制。
 //!
 //! 节点 TRS 通道驱动关节姿态；morph target 的 `weights` 通道单独挂在剪辑的
-//! `weights` 上，只取第一条完整通道并在渲染侧覆盖实体权重（旧端同口径），
+//! `weights` 上，只取第一条完整通道并在渲染侧覆盖实体权重，
 //! 未知 path 跳过而不是让整个模型加载失败。
 
 use serde::Deserialize;
@@ -302,7 +301,7 @@ impl AnimationSet {
     /// 每个节点的绑定（默认）局部 TRS：不含任何剪辑。
     ///
     /// 只有混合层、没有基础剪辑的实体（层权重 > 0 但 Animator.clip 为空）用这份
-    /// 姿态当基底；旧端同样从 `nodes` 的默认 TRS 起算。
+    /// 姿态当基底，从节点默认 TRS 起算。
     pub fn bind_locals(&self) -> Vec<LocalPose> {
         self.nodes
             .iter()
@@ -930,7 +929,7 @@ fn normalize_quat(value: [f32; 4]) -> [f32; 4] {
     }
 }
 
-/// 四元数球面插值；`dot` 为负时先翻号走短弧（与旧端 `q0.slerp(q1, u)` 同语义）。
+/// 四元数球面插值时，`dot` 为负就先翻号走短弧。
 pub(crate) fn slerp(a: [f32; 4], b: [f32; 4], u: f32) -> [f32; 4] {
     let mut b = b;
     let mut dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];

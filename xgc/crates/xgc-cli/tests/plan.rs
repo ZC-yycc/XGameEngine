@@ -77,7 +77,7 @@ fn plan_matches_default_schedule() {
     }
     assert_eq!(order, (0..systems.len()).collect::<Vec<_>>());
 
-    // 宿主阶段之后的第一个系统必须是 animation_state（旧端 Update 钩子先于动画 tick）。
+    // 宿主阶段之后的第一个系统必须是 animation_state（Update 钩子先于动画 tick）。
     let mut seen = 0usize;
     for stage in stages {
         if stage["kind"] == "host" {

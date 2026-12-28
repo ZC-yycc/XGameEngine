@@ -1,7 +1,6 @@
-//! 旧脚本实体 / 变换 API：自变换、查询、生成、销毁与改父。
+//! 脚本实体与变换接口，覆盖查询、生成、销毁和改父。
 //!
-//! 旧端 `ctx.rs` 直接改运行时 `Scene`，XGC 全部落到帧末命令队列；
-//! 这里既断言同一帧内的视图语义，也断言结算后的世界组件字段。
+//! 命令在帧末才结算，所以同帧脚本读取的视图和结算后的世界字段都要检查。
 
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
@@ -43,7 +42,7 @@ fn close(a: f32, b: f32) -> bool {
 }
 
 #[test]
-fn self_transform_api_converts_world_and_local_like_the_old_context() {
+fn self_transform_api_converts_between_world_and_local_space() {
     let dir = Scratch::new();
     write_script(
         &dir.0,

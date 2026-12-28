@@ -1,9 +1,8 @@
-//! 旧脚本时间接口：`time_scale` / `set_time_scale`。
+//! 脚本时间接口 `time_scale` / `set_time_scale`。
 //!
-//! 旧端把倍率存在 `GameClock` 上：写入当帧立即可读，下一次 tick 才影响
-//! `delta` / `time` 与固定步消费。XGC 在这里沿用同一条规则——写视图、由
-//! `ScriptRuntime` 在帧末提交，下一帧刷新视图时统一按倍率缩放并决定是否
-//! 派发固定步钩子；非有限值忽略、合法值夹在 `[0, 100]`。
+//! 修改倍率只写入视图，供同一帧的后续脚本读取。`ScriptRuntime` 在帧末提交，
+//! 下一帧刷新视图时才缩放 `delta` 和 `time` 并决定是否派发固定步钩子。
+//! 忽略非有限值，其余值钳制在 `[0, 100]`。
 
 use std::rc::Rc;
 
@@ -11,8 +10,7 @@ use mlua::{Lua, Value};
 
 use crate::engine_api::View;
 
-/// 旧端 `GameClock::MAX_TIME_SCALE`；超过这个倍率没有实际用途，还会让
-/// `delta` 失去时间尺度上的可调范围。
+/// 限制单帧 `delta` 的放大倍数，避免极端倍率让时间步长失去可调范围。
 const MAX_TIME_SCALE: f32 = 100.0;
 
 pub(crate) fn register(lua: &Lua, view: &View) -> Result<(), String> {

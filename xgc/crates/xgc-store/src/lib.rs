@@ -14,7 +14,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use xgc_world::{Journal, WorldData};
 
-// 移除只保存旧插件名的惰性组件。预制体定义单独版本化。
+// 预制体定义单独版本化。
 pub const WORLD_FORMAT_VERSION: u32 = 7;
 
 mod binary;
@@ -124,7 +124,7 @@ pub fn load_world_with_bytes(path: &Path) -> Result<(WorldData, Vec<u8>)> {
     load_with_bytes(path, "world")
 }
 
-/// 对已取得的原文使用正式版本与类型校验，无需在离线升级中重复打开源文件。
+/// 对内存中的原文执行与文件读取相同的版本和类型校验。
 pub fn decode_world_json(bytes: &[u8]) -> Result<WorldData> {
     decode(bytes, "world")
 }

@@ -42,9 +42,7 @@ impl Default for CharacterController {
 
 /// 总高度缺省（米，含两端半球）。
 ///
-/// 下面这组缺省值**逐项对齐旧引擎** `xgame_core::CharacterController`
-/// （`crates/xgame-core/src/character.rs` 的 `default_*`）：割接前两边读同一份
-/// 场景数据，缺省值不一致会让"没写这些字段"的角色在两个引擎里走出不同的轨迹。
+/// 控制器的缺省值会影响角色轨迹；省略字段时应与显式写入缺省值的行为一致。
 pub const HEIGHT_DEFAULT: f32 = 1.8;
 /// 胶囊半径缺省（米）。
 pub const RADIUS_DEFAULT: f32 = 0.3;
@@ -59,9 +57,8 @@ pub const SNAP_TO_GROUND_DEFAULT: f32 = 0.3;
 
 /// 非有限值（NaN / ±inf）兜底成 `fallback`。
 ///
-/// 与旧端同一理由：`f32::clamp` 对 NaN 的 self 原样返回 NaN，而 `sanitized`
-/// 里后一个字段的 clamp 下限由前一个字段算出，NaN 会一路漏到底限参数上触发
-/// clamp 自己的 panic —— 作者手滑写 nan 不能让装配期炸掉。
+/// `f32::clamp` 会原样返回 NaN。后续字段的钳制下限由前一字段推导，
+/// 必须先处理非有限值，避免把 NaN 当作下限触发 panic。
 fn finite_or(value: f32, fallback: f32) -> f32 {
     if value.is_finite() {
         value
@@ -83,9 +80,8 @@ impl CharacterController {
 
     /// 把作者可能写坏的值钳回合法区间（纯函数，返回清洗后的副本）。
     ///
-    /// 钳制策略与旧端逐条一致：非有限值落回缺省、负数归零、上界取"物理上仍
-    /// 稳定"的值。场景文件是手写的，`height < 2·radius` 会让胶囊线段长度为负、
-    /// 直接把 NaN 写进变换，整个模拟再也回不来。
+    /// 非有限值回退到缺省值，其余参数约束在物理上稳定的区间。
+    /// 例如 `height < 2·radius` 会让胶囊线段长度为负，导致 NaN 污染整帧变换。
     pub fn sanitized(&self) -> Self {
         let mut c = *self;
         c.radius = finite_or(c.radius, RADIUS_DEFAULT).clamp(RADIUS_MIN, RADIUS_MAX);
@@ -227,12 +223,9 @@ impl Component for CharacterController {
 mod tests {
     use super::*;
 
-    /// 缺省值必须逐项等于旧引擎 `CharacterController` 的 `default_*`。
-    ///
-    /// 割接前两个引擎读同一批场景数据，"没写这些字段"的角色必须走出同样的轨迹；
-    /// 缺省值一旦漂移，同一份场景在旧端与 XGC 里就是两个游戏。
+    /// 省略控制器字段的场景依赖这些缺省值。尺寸或贴地参数变化会改变角色轨迹。
     #[test]
-    fn defaults_match_the_old_engine() {
+    fn default_capsule_and_grounding_parameters_are_stable() {
         let c = CharacterController::default();
         assert_eq!(c.height, 1.8);
         assert_eq!(c.radius, 0.3);
@@ -264,7 +257,7 @@ mod tests {
         assert_eq!(c.snap_to_ground, SNAP_TO_GROUND_DEFAULT);
     }
 
-    /// 越界值按旧端区间钳制（负数归零、上界取"物理上仍稳定"的值）。
+    /// 越界值应钳制到允许的尺寸、角度和距离范围内。
     #[test]
     fn sanitized_clamps_out_of_range_values() {
         let clamped = CharacterController {
@@ -277,7 +270,7 @@ mod tests {
             ..CharacterController::default()
         }
         .sanitized();
-        // 期望值写旧端的区间字面值，不引用实现常量：常量本身被改错时这里也要红。
+        // 用字面值独立检查边界，避免实现常量改错后期望值也跟着改变。
         assert_eq!(clamped.radius, 0.05);
         assert_eq!(clamped.height, 5.0);
         assert_eq!(clamped.step_offset, 0.0);

@@ -1,7 +1,8 @@
-"""检查实际交付树。旧工程只允许通过冻结版本构建，迁移输入只作测试数据。"""
+"""主线只构建原生项目。把测试、文档和脚本也纳入检查，避免重新依赖仓库历史。"""
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import tomllib
 import unittest
@@ -11,7 +12,65 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "xgc"
 
 
+def repository_files():
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT
+    ).decode().split("\0")
+    return [name for name in paths if name and (ROOT / name).is_file()]
+
+
 class ProductTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.files = repository_files()
+
+    def test_repository_contains_no_retired_inputs_or_tools(self):
+        forbidden = re.compile(
+            r"(^|/)(project\.ron|entity-id-map\.json|[^/]+\.prefab\.ron(?:\.meta)?"
+            r"|xgc-migrate|restore-migration-inputs\.ps1|prepare-migration\.ps1"
+            r"|migration-components\.json|regenerate-xgc-acceptance\.ps1"
+            r"|migration-guide\.md|old-checkpoints\.json|frozen_player\.py)(/|$)"
+            r"|/scenes/[^/]+\.ron$|^xgc/tests/support/migration\.rs$", re.I)
+        # 原始测量回执保留当时的 ID 对照。任何可打开的项目都不应再携带此表。
+        retired = [p for p in self.files if forbidden.search(p)
+                   and p != "xgc/acceptance/real-project/migration/entity-id-map.json"]
+        self.assertFalse(retired, retired[:6])
+        binaries = [p for p in self.files if Path(p).suffix.lower() in
+                    {".dll", ".exe", ".pdb", ".so", ".dylib", ".lib"}]
+        self.assertFalse(binaries, binaries[:6])
+
+    def test_active_sources_do_not_reintroduce_the_frozen_engine(self):
+        forbidden = re.compile(
+            r"xgc[-_]migrate\b|restore-migration-inputs|prepare-migration\.ps1|--plugin-map\b"
+            r"|xgame-freeze-\d|\bxgame[-_](editor|game|mcp|core|render|runtime|script|physics|ui)\b"
+            r"|\b(?:SampleScene|CharacterDemo|BehaviorsDemo)\b|XGC_SAMPLESCENE_NATIVE|verify_m3_\w+\.py"
+            r"|all_old_component_types|\b(verify-migration|compare-headless)\b"
+            r"|\bScenes[/\\][\w/\\-]+\.ron\b|migration-guide\.md|regenerate-xgc-acceptance", re.I)
+        hits = []
+        for name in self.files:
+            path = ROOT / name
+            if (name.startswith("xgc/vendor/") or path == Path(__file__).resolve()
+                    or (name.startswith("Docs/历史/") and path.suffix == ".md")
+                    or name == "xgc/acceptance/m6-real/evidence/task10-g1/red-old/package/Scripts/harbor.lua"
+                    or path.suffix.lower() not in {".rs", ".py", ".ps1", ".toml", ".lock",
+                                                   ".yml", ".cmd", ".md", ".sh", ".lua", ".in", ".wgsl"}):
+                continue
+            match = forbidden.search(path.read_text(encoding="utf-8-sig"))
+            if match:
+                hits.append((name, match[0]))
+        self.assertFalse(hits, hits[:10])
+
+    def test_archived_results_are_not_build_inputs(self):
+        for name in self.files:
+            path = ROOT / name
+            if (path == Path(__file__).resolve() or name.startswith("xgc/vendor/")
+                    or path.suffix not in {".rs", ".py", ".cmd", ".ps1", ".yml", ".toml"}):
+                continue
+            source = path.read_text(encoding="utf-8-sig").replace("\\", "/")
+            for retired in ("m6-real/evidence/", "real-project/migration/", "Docs/历史/",
+                            "real-project/LanternHarbor/", "frozen-engine", "xgc-migration-inputs"):
+                self.assertNotIn(retired, source, f"{name} 仍依赖 {retired}")
+
     def test_single_engine(self):
         files = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "Cargo.toml", "Cargo.lock", "crates", "examples/spinner-plugin"],
@@ -37,9 +96,24 @@ class ProductTests(unittest.TestCase):
         self.assertIn("cdylib", plugin["lib"]["crate-type"])
         self.assertFalse((ENGINE / "tests/fixtures/XGame/project.ron").exists())
 
-    def test_migration_data_is_not_a_product(self):
-        scripts = ROOT / "tools/restore-migration-inputs.ps1"
-        self.assertTrue(scripts.is_file())
+    def test_native_scene_catalog_and_publish_list(self):
+        project = ROOT / "projects/XGame"
+        template = (project / "project.xgc.in").read_text(encoding="utf8")
+        worlds = re.findall(r'\bworld:\s*"([^"]+)"', template)
+        self.assertEqual(len(worlds), 4)
+        self.assertEqual(len(set(worlds)), 4)
+        for name in worlds:
+            self.assertRegex(name, r"^scenes/[a-z0-9_-]+\.json$")
+            self.assertFalse("XGameEngine" in (project / name).read_text(encoding="utf8"), name)
+            self.assertTrue((ENGINE / "acceptance/m6-samples/inputs" /
+                             f"{Path(name).stem}.input.txt").is_file(), name)
+        self.assertNotIn("entity-id-map.json", (project / "files.txt").read_text(encoding="utf8"))
+        self.assertEqual(re.findall(r'\bscene:\s*"([^"]+)"', template), worlds)
+        published = (project / "files.txt").read_text(encoding="utf8").splitlines()
+        self.assertEqual(len(published), len(set(published)))
+        self.assertTrue(set(worlds) <= set(published))
+        for name in published:
+            self.assertTrue((project / name).is_file(), name)
         self.assertFalse(subprocess.check_output(["git", "ls-files", "--", "tmp", "outputs"], cwd=ROOT))
 
     def test_default_entry_points_use_xgc(self):

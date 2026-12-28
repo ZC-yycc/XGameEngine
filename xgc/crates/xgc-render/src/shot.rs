@@ -1,14 +1,14 @@
-//! 截图取景：复刻旧引擎 `--screenshot` 的相机优先级与裁剪面口径。
+//! 截图取景使用统一的相机优先级和裁剪面计算。
 //!
-//! 旧端截图的相机优先级 = 显式机位 > **场景相机实体** > 顺光自动取景（整场景包围盒
+//! 相机优先级为显式机位 > **场景相机实体** > 顺光自动取景（整场景包围盒
 //! 拟合进 45° 视场，视轴由场景主方向光推出来）。无论走哪一条，**近 / 远裁剪面都由
 //! [`clip_planes`] 按场景包围球重算**——不是场景相机组件里的 near / far。这一条不能
 //! 省：CSM 的级联拟合吃 `inv_view_proj` 反推的近平面角点，近平面差 0.08（0.1 → 0.02）
 //! 就足以把高处投射体裁出第 0/1 级的深度图，画面上就是「盒子还悬在半空、地上却没有
-//! 影子」。XGC 的 `render-frame` 必须逐项同口径，否则两张图连构图 / 阴影覆盖都对不上。
+//! 影子」。因此 `render-frame` 取景时还要保证阴影覆盖。
 //!
-//! 参数与旧实现逐项一致（45° 视场、6% 余量、方位角偏 35°、仰角 0.45 rad、
-//! 空场景半径 5）。改这些常数等于改验收基线，必须连带更新 CUTOVER 的截图证据。
+//! 自动取景采用 45° 视场、6% 余量、方位角偏 35°、仰角 0.45 rad，
+//! 空场景半径为 5。更改这些常数会改变取景，必须同步复核截图基线。
 
 use xgc_world::{SceneEnvironment, World};
 
@@ -21,9 +21,9 @@ use super::draw::collect_bounds_inputs;
 use super::glb::MeshError;
 use super::mesh::Mesh;
 
-/// 截图视场角：与旧端 `DEFAULT_FOV_Y` 相同（π/4）。
+/// 截图垂直视场角为 π/4。
 pub const DEFAULT_FOV_Y: f32 = std::f32::consts::FRAC_PI_4;
-/// 空场景也要给出一台合法相机；半径与旧端一致。
+/// 空场景也要给出一台合法相机。
 const EMPTY_SCENE_FALLBACK_RADIUS: f32 = 5.0;
 /// 顺光视轴的仰角（弧度，≈26°）：既看得到地面又看得到立面。
 const SHOT_ELEVATION: f32 = 0.45;
@@ -218,7 +218,7 @@ pub fn clip_planes(camera: &ShotCamera, scene_radius: f32) -> (f32, f32) {
 /// 整场景包围盒：提取主 LOD，再把各网格的世界 AABB 并起来。
 ///
 /// 蒙皮实体必须用**当前姿态**的包围盒：绑定姿态的盒子会把被关节移出去的顶点漏在
-/// 取景 / 级联拟合之外（旧端同样把 posed bounds 与保守盒求并后使用）。
+/// 取景和级联拟合之外。
 pub fn scene_bounds(world: &World, meshes: &mut MeshCache) -> Result<Option<Bounds>, MeshError> {
     model_bounds(world, meshes, None)
 }
@@ -298,8 +298,8 @@ fn merge_bounds(
 
 /// 场景相机实体 → 截图相机（第一台 `active` 的，按 `EntityId` 升序取）。
 ///
-/// `target = eye + forward`、`up` 用实体自己的上方向 —— 与旧端 `headless.rs`
-/// 把 `camera_view()` 转成 `ShotCamera` 的写法逐项一致（带滚转的机位照原样截）。
+/// `target = eye + forward`，`up` 用实体自己的上方向，
+/// 确保转换到 `ShotCamera` 后保留相机滚转。
 fn scene_camera(world: &World) -> Option<ShotCamera> {
     let (_, camera, transform) = world.active_camera()?;
     let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);

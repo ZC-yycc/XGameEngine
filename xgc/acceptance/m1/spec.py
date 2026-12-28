@@ -42,7 +42,7 @@ SPAWN_REVISION = 0  # 计划里的新实体 revision 由 apply 时置为世界 r
 FINAL_REVISION = 3
 NEXT_ID_AFTER_SPAWN = 10001
 
-# 组件注册 ID（xgame-core 的 ComponentId，不是数组下标）。
+# 组件注册 ID（XGC 的 ComponentId，不是数组下标）。
 COMP_TRANSFORM = 257
 COMP_VELOCITY = 258
 COMP_NAME = 259

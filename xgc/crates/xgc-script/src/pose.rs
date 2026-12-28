@@ -58,7 +58,7 @@ pub(crate) fn world_point(local: [f32; 3], parents: &[GlobalTransform]) -> [f32;
 }
 
 pub(crate) fn local_point(world: [f32; 3], parents: &[GlobalTransform]) -> [f32; 3] {
-    // 和旧端的世界点逆变换同样处理奇异父链。用 f64 做判据，避免中间缩放的 f32 溢出。
+    // 用 f64 判断父链是否奇异，避免中间缩放的 f32 乘积溢出。
     let determinant: f64 = parents
         .iter()
         .flat_map(|pose| pose.scale)

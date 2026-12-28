@@ -5,7 +5,7 @@ const MAX_LIGHTS: u32 = 8u;
 // 由带法线的专用管线在编译期置真。默认值保留没有法线时的导数回退路径。
 override HAS_VERTEX_NORMALS: bool = false;
 
-// 一盏灯：与旧端 `GpuLight` 逐字段对应，也与 `lights.rs` 的打包顺序一致。
+// 光源字段必须与 lights.rs 的打包顺序一致。
 struct GpuLight {
     // 方向光：xyz = 光线传播方向（归一化）、w = 0；点光：xyz = 世界坐标、w = 1
     pos_type: vec4<f32>,
@@ -83,10 +83,10 @@ var albedo_sampler: sampler;
 
 // E/π 的球谐求值（系数里已折好余弦卷积）；基函数与 sky.rs 的 sh_basis 逐项一致。
 // 实现本体在 `sky_common.wgsl`（`sky_sh`），这里只保留调用点，避免公式两份。
-// 与旧引擎同一条下限：粗糙度太低时 GGX 的解析拟合会出 NaN / 过亮高光。
+// 限制粗糙度下限，避免 GGX 解析拟合出现 NaN 或过亮高光。
 const MIN_ROUGHNESS: f32 = 0.04;
 
-// --- Cook-Torrance 直接光三维项（与旧端 scene_pipeline 逐式一致）-------------
+// --- Cook-Torrance 直接光三项 ----------------------------------------------
 const PI: f32 = 3.141592653589793;
 
 fn distribution_ggx(n_dot_h: f32, alpha: f32) -> f32 {
@@ -234,7 +234,7 @@ fn cascade_shadow_at(world_pos: vec3<f32>, cascade: u32, ndotl: f32) -> vec2<f32
     return vec2<f32>(sum / 9.0, 1.0);
 }
 
-// 点光立方体阴影：与旧端 `point_shadow_factor` 逐行同式。
+// 点光阴影按主轴深度与立方体深度图比较。
 //
 // 参考深度必须按**主轴分量**（max(|dx|,|dy|,|dz|)）算，不能直接用欧氏距离：
 // 立方体深度图存的是 perspective 的 z/w，离开主轴越远同一个距离就越浅，
@@ -312,9 +312,8 @@ fn shadow_factor(world_pos: vec3<f32>, ndotl: f32) -> f32 {
     return a.x;
 }
 
-// 法线变换矩阵：逆转置。非均匀缩放（证据世界的展示盒会被脚本改缩放）下直接乘
-// model 会把法线拉歪、光照方向全错；旧端 scene_pipeline.rs 的
-// `normal_mat = transpose(mat3_inverse(model))` 同式，口径必须一字不差。
+// 法线使用逆转置矩阵。非均匀缩放下直接乘 model 会把法线拉歪，
+// 使光照方向出错。脚本改变展示盒缩放时也必须保持正确的变换。
 fn mat3_inverse(m: mat3x3<f32>) -> mat3x3<f32> {
     let a = m[0][0]; let b = m[0][1]; let c = m[0][2];
     let d = m[1][0]; let e = m[1][1]; let f = m[1][2];
@@ -344,7 +343,7 @@ struct SceneVsOut {
 
 @fragment
 fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
-    // 法线：模型导了 NORMAL 就用插值后的顶点法线（旧端同路径、不按视线翻号）；
+    // 模型带 NORMAL 时使用插值顶点法线，不按视线翻号，
     // 没导则退回屏幕导数叉积，它的符号是任意的，按"朝向相机"归一才让闭合网格的
     // 可见面受光。默认管线保留导数回退，带法线专用管线在编译期移除导数路径。
     let to_camera = normalize(frame.eye.xyz - input.world);
@@ -369,11 +368,11 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
     // 绝缘体的基础反射率 4%；金属的 F0 = 自身反照率（有色镜面反射）。
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let alpha_g = roughness * roughness;
-    // 环境项①：全局 ambient 当作均匀环境辐射，镜面按菲涅尔加权（旧端同式）。
+    // 环境项①把全局 ambient 当作均匀环境辐射，镜面按菲涅尔加权。
     let f_env = fresnel_schlick(n_dot_v, f0);
     var light = frame.ambient.rgb * (albedo * (1.0 - metallic) + f_env);
     if (frame.sky_params.x > 0.5) {
-        // 环境项②：天空 IBL。漫反射用 L2 球谐（E/π 口径）；镜面走旧端同款 split-sum
+        // 环境项②为天空 IBL。漫反射用 L2 球谐（E/π），镜面用 split-sum
         // —— 预过滤立方体（GGX 5 级，按粗糙度选 mip）+ BRDF 积分表。
         //
         // 为什么不用 SH 求反射：L2 球谐只有 9 个系数，高光会被抹成一大片钝光，
@@ -419,14 +418,14 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
             continue;
         }
         // 方向光阴影与点光阴影是两个独立标记：同一帧里最多一盏方向光查 CSM、
-        // 最多一盏点光查立方体图（旧端同口径）。
+        // 最多一盏点光查立方体图。
         var shade = 1.0;
         if (source.shadow_params.x > 0.5) {
             shade = shadow_factor(input.world, n_dot_l);
         } else if (source.shadow_params.z > 0.5) {
             shade = point_shadow_factor(input.world, n_dot_l);
         }
-        // π 校准（与旧端同一条）：场景 intensity 是按 Lambert 直乘手调的，
+        // π 校准。场景 intensity 是按 Lambert 直乘手调的，
         // 把 π 并进 radiance，漫反射回到「intensity × 白面 ≈ 1.0」的观感。
         let radiance = source.color_intensity.rgb * source.color_intensity.a * atten * PI;
         let half_dir = normalize(to_light + to_camera);

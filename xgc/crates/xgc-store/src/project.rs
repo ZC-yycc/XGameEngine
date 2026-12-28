@@ -1,4 +1,4 @@
-//! 项目清单 `project.xgc`：迁移产物与三个宿主的共同入口。
+//! 项目清单 `project.xgc`：三个宿主的共同入口。
 //!
 //! 这里只放**项目级**信息：入口场景、关卡顺序、内容目录、输入映射、画面设置和碰撞矩阵。
 //! 单个场景仍是 `scenes/*.json` 的 `WorldData`，两者各自版本化；清单不重复场景内容。
@@ -34,7 +34,7 @@ mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
 
-/// 清单格式版本。v4 增加声明式原生插件目录，旧版本必须离线升级。
+/// 清单格式版本。v4 包含声明式原生插件目录，只接受当前版本。
 pub const PROJECT_FORMAT_VERSION: u32 = 4;
 const PROJECT_FILE: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";

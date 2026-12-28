@@ -34,7 +34,7 @@ fn vs(@location(0) position: vec3<f32>, @location(1) index: u32) -> @builtin(pos
 }
 "#;
 
-/// 阴影 pass 与旧引擎同款：constant 2 / slope_scale 2 抵消自阴影条纹。
+/// 阴影 pass 用 constant 2 和 slope_scale 2 抵消自阴影条纹。
 /// 静态与 GPU 蒙皮投射体共用这一份，否则同一表面的条纹会分成两套。
 pub(super) const CASTER_DEPTH_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
     constant: 2,
@@ -315,8 +315,8 @@ impl ShadowTarget {
     ///
     /// 静态网格与蒙皮网格都要投射；蒙皮那支走 `shadow_skin` 的 palette 管线，palette /
     /// model 并进常驻竞技场（每个 pass 只换 dynamic offset）。两种阴影共用同一份
-    /// casters 与同一张实例缓冲：旧端也是「同一支 shadow pipeline，按光视图投影换
-    /// 段」，分开统计会让同一投射体上传两遍。
+    /// casters 与同一张实例缓冲，各自切换光源视图投影。
+    /// 分开统计会让同一投射体上传两遍。
     pub(crate) fn render(
         &mut self,
         context: &GpuContext,

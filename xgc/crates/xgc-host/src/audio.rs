@@ -72,7 +72,7 @@ impl AudioStage {
                 self.pending_sources.push((id, key));
             }
         });
-        // 声部以加入顺序累加。槽位回收与 archetype 迁移不应改变同帧的入队顺序。
+        // 声部按加入顺序累加。回收槽位或更换 archetype 都不应改变同帧的入队顺序。
         self.pending_sources.sort_unstable_by_key(|&(id, _)| id);
         for index in 0..self.pending_sources.len() {
             let (id, key) = self.pending_sources[index];

@@ -1,8 +1,7 @@
-//! 旧脚本材质 API：共享 `.mat` 资产引用与逐实体覆盖互相独立。
+//! 共享 `.mat` 资产引用与逐实体覆盖互相独立。
 //!
-//! 旧端 `Entity.material_asset` 与 `Entity.material: Option<MaterialOverride>` 是两个
-//! 互不影响的存储口：`set_material_asset` 只改资产、`set_material` / `clear_material`
-//! 只改覆盖。XGC 的 `render.material` 把两者放进同一个组件，所以写命令前必须读
+//! `set_material_asset` 只改资产，`set_material` 和 `clear_material` 只改覆盖。
+//! `render.material` 把两者放进同一个组件，所以写命令前必须读
 //! `ScriptView` 的镜像并叠加同帧未结算命令，才能决定是 `AddComponent`、`SetField`
 //! 还是清空后 `RemoveComponent`；否则同帧连写会生成重复增删让整批计划失效。
 
@@ -15,7 +14,7 @@ use xgc_world::{Command, Component, ComponentData, Material, Value as FieldValue
 use crate::engine_api::{push_set, Commands, View};
 
 fn raw_id(id: i64) -> Option<u64> {
-    // 旧端 id_of 允许 0 号实体；负数是缺失哨兵。
+    // 0 是合法实体 ID，负数表示缺失。
     (id >= 0).then_some(id as u64)
 }
 
@@ -267,8 +266,7 @@ pub(crate) fn register(
                     let mut cleared = current.clone();
                     cleared.asset.clear();
                     if cleared.is_inert() {
-                        // 旧端清空资产且没有覆盖时「材质组件」整体消失；显式
-                        // remove 也保证 `xgc.add` 后同帧清空不会留下空组件。
+                        // 资产和覆盖均为空时移除组件，避免同帧 `xgc.add` 后清空仍留下空组件。
                         push_remove(&set_asset_commands, id);
                         sync_view(&set_asset_view, id, None);
                     } else if !current.asset.is_empty() {
@@ -402,7 +400,7 @@ pub(crate) fn register(
                     return Ok(());
                 };
                 if current.is_inert() {
-                    // 只剩一个空的默认组件时，旧端 `clear_material` 会把它一并去掉。
+                    // 清除覆盖后若只剩空的默认组件，连同组件一起移除。
                     push_remove(&clear_commands, id);
                     sync_view(&clear_view, id, None);
                     return Ok(());

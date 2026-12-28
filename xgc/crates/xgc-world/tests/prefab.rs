@@ -293,7 +293,7 @@ fn revert_restores_child_poses_in_the_instance_parent_chain() {
         },
     ));
     let mut asset = prefab.world_data();
-    // 父链不能依赖文件的实体顺序，迁移后的全局值也可能只有局部变换。
+    // 父链不能依赖文件中的实体顺序，层级更新前全局变换可能仍是局部值。
     asset.entities.reverse();
 
     let mut world = World::new();

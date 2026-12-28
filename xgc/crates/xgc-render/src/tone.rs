@@ -1,10 +1,10 @@
-//! 色调映射：与旧引擎同一条 ACES 曲线（曝光后 → 曲线 → 钳制）。
+//! 色调映射按曝光、ACES 曲线、钳制的顺序执行。
 //!
 //! 几何、天空与粒子先在线性 `Rgba16Float` 中合成，帧末由 `tone_map.wgsl`
 //! 统一过曲线，再把 UI 叠到显示目标。这里是该 WGSL 的 CPU 镜像：改一边必须
-//! 改另一边，GPU 像素门禁用它对表（与旧引擎 `postfx::cpu` 的做法一致）。
+//! 改另一边，GPU 像素测试用它对表。
 //!
-//! 曲线本身是 ACES 的 RRT+ODT 拟合，`1/0.6` 的亮度基准确认与旧引擎一致：
+//! 曲线采用 ACES 的 RRT+ODT 拟合，亮度基准为 `1/0.6`，
 //! 它把中灰从 ~0.10 拉回 ~0.21，保住"白面 ≈ 1.0"的观感。
 
 const ACES_INPUT_MAT: [[f32; 3]; 3] = [
@@ -61,7 +61,7 @@ pub fn fresnel_schlick(cos_theta: f32, f0: [f32; 3]) -> [f32; 3] {
 
 /// 环境光项（与着色器 ambient 分支一致）：`ambient × (albedo·(1-metallic) + F_env)`。
 ///
-/// 旧端把菲涅尔反射也算进 ambient（均匀环境的镜面分量），这是平底测试里
+/// ambient 包含菲涅尔反射，即均匀环境的镜面分量。这是平底测试里
 /// 蓝色通道不为 0 的原因。
 pub fn ambient_light(albedo: [f32; 3], metallic: f32, ambient: [f32; 3], n_dot_v: f32) -> [f32; 3] {
     let f0: [f32; 3] =
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn aces_keeps_mid_tone_calibration() {
-        // 1/0.6 基准确认：中灰 0.18 进曲线后仍在中间调（旧引擎同一条判据）。
+        // 验证 1/0.6 基准下中灰 0.18 进曲线后仍在中间调。
         let mid = aces([0.18; 3])[0];
         assert!((0.2..0.45).contains(&mid), "中灰映射到 {mid}");
     }

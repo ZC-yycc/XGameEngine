@@ -246,7 +246,7 @@ pub(super) fn load_components(
     ))
 }
 
-/// 从已声明的目录读出同一套组件定义及校验过的句柄。离线迁移和项目打开共用，
+/// 从已声明的目录读出同一套组件定义及校验过的句柄。整包与原生项目共用，
 /// 不需要先写清单，也不会装载原生代码。
 pub fn audit_native_plugin_files(
     root: &Path,

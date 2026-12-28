@@ -13,15 +13,14 @@ pub struct UiElement {
     pub offset_max: [f32; 2],
     pub visible: bool,
     pub interactable: bool,
-    /// 背景色，**线性** RGB。旧脚本 UI 颜色 setter（`ui_set_bg_color`）收的是 sRGB、
+    /// 背景色使用**线性** RGB。脚本 `ui_set_bg_color` 接收 sRGB，
     /// 在入口转成线性；通用字段写入（`xgc` 表的组件字段 set）按线性原值落库；场景文件也存线性值。
     /// 渲染端把它写进 sRGB 目标，由硬件做最后一次编码（别在这里再手写 sRGB）。
     pub background: [f32; 4],
     /// 边框色，线性 RGB，口径同 `background`。
     ///
-    /// 已知偏差：缺省值仍是旧端 sRGB 数值（70/74/84 的编码值）而没换算成线性 ——
-    /// `border_width` 缺省 0 所以当前不可见；改缺省值会动迁移出来的世界哈希，
-    /// 留到专门对齐旧端 UI 缺省值的一刀。
+    /// 缺省边框色直接使用 70/74/84 的 sRGB 编码值，没有转成线性值。
+    /// 缺省 `border_width` 为 0，边框不可见，但修改其颜色仍会改变世界哈希。
     pub border_color: [f32; 4],
     pub border_width: f32,
     pub corner_radius: f32,
@@ -32,18 +31,18 @@ pub struct UiElement {
     pub text_color: [f32; 4],
     pub bold: bool,
     pub wrap: bool,
-    /// 水平对齐：left / center / right（旧端 `UiTextStyle.align`）。
+    /// 水平对齐可选 left / center / right。
     pub text_align: String,
-    /// 垂直对齐：top / middle / bottom（旧端 `UiTextStyle.valign`，缺省 middle）。
+    /// 垂直对齐可选 top / middle / bottom，缺省为 middle。
     pub text_valign: String,
     pub image_path: String,
     pub image_mode: String,
     pub image_slice: f32,
-    /// 图片着色乘子（**线性** RGBA，白 = 原图）。旧脚本 `ui_set_image_tint`
+    /// 图片着色乘子（**线性** RGBA，白 = 原图）。脚本 `ui_set_image_tint`
     /// 收 sRGB、入口转线性；通用字段写入按线性原值落库。
     pub image_tint: [f32; 4],
     /// 图片填充比例 `0..=1`：从左往右裁剪，做血条 / 进度条用。
-    /// 与九宫格边距互斥：`image_fill < 1` 时退回普通拉伸再裁剪（旧端同语义）。
+    /// 与九宫格边距互斥。`image_fill < 1` 时退回普通拉伸再裁剪。
     pub image_fill: f32,
     pub clip_children: bool,
 }

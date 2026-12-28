@@ -3,28 +3,28 @@
     next_entity_id: 39,
     name: "XGame",
     scene_catalog: (
-        entry_scene: "Scenes/showcase.ron",
+        entry_scene: "scenes/showcase.json",
         build_order: [
-            "Scenes/showcase.ron",
-            "Scenes/character.ron",
-            "Scenes/components.ron",
-            "Scenes/sandbox.ron",
+            "scenes/showcase.json",
+            "scenes/character.json",
+            "scenes/components.json",
+            "scenes/sandbox.json",
         ],
         files: [
             (
-                scene: "Scenes/showcase.ron",
+                scene: "scenes/showcase.json",
                 world: "scenes/showcase.json",
             ),
             (
-                scene: "Scenes/character.ron",
+                scene: "scenes/character.json",
                 world: "scenes/character.json",
             ),
             (
-                scene: "Scenes/components.ron",
+                scene: "scenes/components.json",
                 world: "scenes/components.json",
             ),
             (
-                scene: "Scenes/sandbox.ron",
+                scene: "scenes/sandbox.json",
                 world: "scenes/sandbox.json",
             ),
         ],

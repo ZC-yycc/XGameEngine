@@ -35,7 +35,7 @@ function Copy-XgcContents([string]$Source, [string]$Destination) {
     $files = [IO.File]::ReadAllLines($list, [Text.UTF8Encoding]::new($false, $true))
     if (!$files.Length) { throw "发布清单为空：$list" }
     foreach ($name in $files) {
-        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|input\.ron|entity-id-map\.json)$') {
+        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|input\.ron)$') {
             throw "发布清单路径无效：$name"
         }
         $path = $Source
@@ -139,7 +139,7 @@ function Write-XgcReceipt([string]$Dir, [string]$Id, [string]$Trust, [string]$Pu
     $record = [ordered]@{
         files = $files
         product = 'XGC'; release_id = $Id; plugin_trust = $Trust; publisher = $Publisher
-        scene = 'Scenes/components.ron'; frames = 300; state_hash = $Hash
+        scene = 'scenes/components.json'; frames = 300; state_hash = $Hash
     }
     [IO.File]::WriteAllText((Join-Path $Dir 'release.json'), ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 }
@@ -216,7 +216,7 @@ function Test-XgcGameReplay([string]$Dir, [string]$Trust, [string]$Publisher) {
         $null = Invoke-Xgc $cli (@('verify-package', $package) + $proof)
     }
     # 检验插件场景，不能只看默认入口。还要让独立播放器直接打开最终包。
-    $options = @('300', '--scene', 'Scenes/components.ron') + $auth
+    $options = @('300', '--scene', 'scenes/components.json') + $auth
     $rows = @(
         (Invoke-Xgc $player (@($source) + $options))
         (Invoke-Xgc $player (@($package) + $options + $proof))

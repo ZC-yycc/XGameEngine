@@ -92,7 +92,7 @@ function fixed_update(ctx)
         set_hint(ctx, "Casting off to the lighthouse...")
         play_sound(ctx, "Resources/Audio/tide.wav", 0.7, 0.8)
         log(ctx, "Harbor: cast off to the lighthouse")
-        load_scene(ctx, "Scenes/lighthouse.ron")
+        load_scene(ctx, "scenes/lighthouse.json")
         return
     end
     if pressed and in_dock and not all then

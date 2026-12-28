@@ -1,9 +1,8 @@
-//! 旧脚本键鼠、手柄与触摸输入 API。
+//! 键鼠、手柄与触摸输入脚本接口。
 //!
 //! 数据由宿主在每个固定步前写入 `ScriptRuntime::set_raw_input`：窗口侧提供
-//! 真实设备采样，无窗口侧默认空白。这里把旧端接受的各种键名折叠成固定
-//! 规范名，Lua 查询只做集合查找，未知名字静默返回 false（旧端 `key_pressed`
-//! / `mouse_*` 也如此；`key_down` 的未知警告依赖引擎日志缓冲，XGC 尚无等价物）。
+//! 真实设备采样，无窗口侧默认空白。按键名统一转换成规范名，
+//! 让 Lua 通过集合查询状态。未知按键静默返回 false。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -25,13 +24,13 @@ pub struct RawInput {
     pub mouse_pos: [f32; 2],
     pub mouse_delta: [f32; 2],
     pub scroll: [f32; 2],
-    /// 已连接手柄；空列表 = 没有手柄（旧端没有后端时的等价状态）。
+    /// 已连接的手柄。空列表表示没有手柄。
     pub pads: Vec<PadInput>,
     /// 当前仍在表里的触点（含 ended/cancelled 那一帧）。
     pub touches: Vec<TouchInput>,
 }
 
-/// 一台手柄的一帧原始状态；按钮与轴都使用旧端语义名。
+/// 一台手柄的一帧原始状态，按钮与轴以规范名标识。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PadInput {
     pub buttons: Vec<String>,
@@ -193,8 +192,7 @@ fn normalize(name: &str) -> String {
         .collect()
 }
 
-/// 把旧脚本键名折叠成规范名。规范名取 XGC `KeyCode` 变体的小写形式；
-/// 同时接受旧端 `KeyCode::from_name` 认的显示名（`W` / `Up` / `Left Shift`）。
+/// 键名统一为 `KeyCode` 变体的小写形式。脚本还可用 `W`、`Up`、`Left Shift` 等显示名。
 pub(crate) fn canonical_key(name: &str) -> Option<&'static str> {
     let normalized = normalize(name);
     if normalized.is_empty() {
@@ -280,8 +278,7 @@ pub(crate) fn canonical_key(name: &str) -> Option<&'static str> {
     Some(key)
 }
 
-/// 旧端 `GamepadButton::from_name` 的别名表：落盘规范名是 `left_bumper`
-/// 这一套，脚本入口额外接受 `lb` / `a` 等便利别名。
+/// 持久化使用 `left_bumper` 等规范名，脚本入口额外接受 `lb`、`a` 等简写。
 pub(crate) fn canonical_pad_button(name: &str) -> Option<&'static str> {
     match pad_key(name).as_str() {
         "south" | "a" => Some("south"),
@@ -321,7 +318,7 @@ fn pad_key(name: &str) -> String {
     name.trim().to_ascii_lowercase().replace(['-', ' '], "_")
 }
 
-/// 旧端 `PadState::handle_axis` 在入口消毒：扳机只保留 `[0,1]`，摇杆 `[-1,1]`，
+/// 输入采样时将扳机钳制到 `[0,1]`、摇杆钳制到 `[-1,1]`，
 /// 非有限值归零，否则 NaN 会沿输入流进角色位移和相机。
 fn sanitize_axis(axis: &str, value: f32) -> f32 {
     let value = if value.is_finite() { value } else { 0.0 };

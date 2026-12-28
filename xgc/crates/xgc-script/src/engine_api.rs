@@ -1,4 +1,4 @@
-//! 旧引擎公开脚本 API：`update(ctx)` + `rot/set_rot/delta` 等。
+//! 实体挂载脚本的全局函数与组件读写。
 //!
 //! 只读数据来自每帧快照 `ScriptView`，写操作一律进命令队列。
 
@@ -16,11 +16,10 @@ use crate::rotation::{euler_to_quat, quat_to_euler};
 use crate::view::ScriptView;
 
 /// 脚本 API 的颜色参数是 **sRGB 0..1**（美术 / CSS 的直觉：`0.5` 就是中灰），
-/// UI 组件里存的是**线性**值。这一处是唯一入口转换点，与旧引擎
-/// `xgame-script/src/ui_ctx.rs` 的 `color_srgb` 同一套公式与阈值。
+/// UI 组件存储线性值，所有脚本的 sRGB 参数只在这里转换一次。
 ///
 /// 少了这一步，脚本给的颜色会被当成线性值再经 sRGB 目标编码一次：
-/// HUD 血条 `(0.86, 0.33, 0.28)` 会从旧端的 `#DC5347` 变成 `#EF9A90`。
+/// HUD 血条 `(0.86, 0.33, 0.28)` 会从 `#DC5347` 变成 `#EF9A90`。
 pub(crate) fn srgb_to_linear(channel: f32) -> f32 {
     if channel <= 0.04045 {
         channel / 12.92
@@ -241,7 +240,7 @@ pub(crate) fn register(
         .set(
             "set_anim_additive_weight",
             lua.create_function(move |_, (_ctx, weight): (mlua::Value, f32)| {
-                // 旧端把权重钳在 [0,1]；NaN / ±inf 直接忽略，不许一次坏值污染姿势。
+                // 将权重钳制到 [0,1]。直接忽略 NaN 和无穷值，防止污染姿势。
                 let weight = if weight.is_finite() {
                     weight.clamp(0.0, 1.0)
                 } else {
@@ -260,8 +259,8 @@ pub(crate) fn register(
         )
         .map_err(|err| err.to_string())?;
 
-    // 基础层 / 叠加层 / 层栈剪辑控制：旧端直接写运行时 `Animator`，没挂组件静默 no-op。
-    // XGC 写入走 `SetField` 命令，动画系统在本步宿主之后读取，当帧生效。
+    // 基础层、叠加层和层栈通过 `SetField` 改剪辑，缺少 Animator 时静默跳过。
+    // 动画系统在本步宿主之后读取，修改当帧生效。
     let clip_view = Rc::clone(view);
     let clip_commands = Rc::clone(commands);
     globals
@@ -401,8 +400,7 @@ pub(crate) fn register(
             lua.create_function(
                 move |_, (_ctx, layer, clip): (mlua::Value, String, String)| {
                     let mut view = layer_clip_view.borrow_mut();
-                    // 旧端层栈挂在 `Animator` 下；只有层组件、没有 Animator 的实体
-                    // 在旧脚本里改不动任何层，保持同一判据。
+                    // 层栈依赖 Animator 播放，只有层组件时不能单独切换剪辑。
                     if !view.entity(self_id).is_some_and(|row| row.has_animator) {
                         return Ok(());
                     }
@@ -512,8 +510,7 @@ pub(crate) fn register(
             .map_err(|err| err.to_string())?;
     }
 
-    // `pos(ctx)` 与 `log(ctx, msg)` 是旧脚本最常用的两个全局函数；`xgc.pos`
-    // 不存在，别把新 API 的命名习惯带进来。
+    // `pos(ctx)` 与 `log(ctx, msg)` 直接注册为全局函数。
     let pos_view = Rc::clone(view);
     globals
         .set(
@@ -539,8 +536,8 @@ pub(crate) fn register(
         )
         .map_err(|err| err.to_string())?;
 
-    // `entity_name(ctx, id)`：`on_collision_*` 的 `other` 是数字 ID，旧脚本靠它认对面是谁。
-    // 实体已销毁 / 没有名字组件时返回空串（旧端同口径，不抛错）。
+    // 碰撞回调只提供对方的数字 ID，脚本可通过 `entity_name(ctx, id)` 查名字。
+    // 若目标已销毁或没有名字组件，返回空串。
     let name_view = Rc::clone(view);
     globals
         .set(

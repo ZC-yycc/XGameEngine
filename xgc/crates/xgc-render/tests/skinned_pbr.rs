@@ -86,7 +86,7 @@ fn oversized_pose_cpu_fallback_preserves_uv_and_texture() {
     };
     let root = write_textured_skin_gltf();
     let static_frame = render(&context, &root, None);
-    // 257 > 256 槽（旧引擎 BONES_PER_SLOT 同容量）才该掉回 CPU。
+    // 257 个关节超过 256 个槽位，应该回退 CPU。
     let fallback = render(&context, &root, Some(vec![identity(); 257]));
     std::fs::remove_dir_all(&root).unwrap();
 
@@ -449,7 +449,7 @@ fn batched_skinned_draws_keep_their_own_palettes() {
 
 /// 竞技场是常驻资源：同尺寸的第二帧不该再建蒙皮 uniform 缓冲。
 ///
-/// 旧实现逐 draw 各建一张 palette（16 KiB）+ 一张 model（96 B）缓冲，这个数会
+/// 如果逐 draw 各建一张 palette（16 KiB）和一张 model（96 B）缓冲，这个数会
 /// 随角色数线性涨；并进竞技场后只在扩容那一帧建（palette / model 各至多一张）。
 #[test]
 fn repeated_frames_reuse_the_skin_uniform_arenas() {

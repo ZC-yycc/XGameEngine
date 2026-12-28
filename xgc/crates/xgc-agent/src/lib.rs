@@ -156,7 +156,7 @@ impl<'trust> Agent<'trust> {
             "capabilities": {
                 "render": ["camera", "depth", "instancing", "glb", "lod"],
                 "sim": xgc_sim::default_system_names(),
-                "migration": ["all_old_component_types"],
+                "migration": [],
                 "agent": ["query", "plan", "apply", "revert", "save_load"],
             },
             "limits": {"query_default": QUERY_DEFAULT_LIMIT, "query_max": QUERY_MAX_LIMIT},

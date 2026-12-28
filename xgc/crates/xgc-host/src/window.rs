@@ -96,7 +96,7 @@ pub struct WindowInput {
     gameplay_edges: Vec<InputEdge>,
     pressed_mouse_in_viewport: [bool; MOUSE_BUTTONS.len()],
     pointer: Option<[f32; 2]>,
-    /// 脚本 `mouse_pos` 用的最后视口坐标；光标移出视口后保留最后一点（旧端同口径）。
+    /// 脚本 `mouse_pos` 在光标移出视口后仍返回最后一次视口内的坐标。
     script_pos: [f32; 2],
     pointer_delta: [f32; 2],
     scroll: [f32; 2],

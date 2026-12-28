@@ -6,7 +6,7 @@ use crate::{compile, sandbox, LuaHost};
 
 enum Preparation<'a> {
     Standalone,
-    LegacyMount,
+    EntityMount,
     DetectMount(&'a Table),
 }
 
@@ -55,7 +55,7 @@ impl LuaHost {
         source: &str,
         base: Option<&Table>,
     ) -> Result<PreparedModule, String> {
-        let preparation = base.map_or(Preparation::LegacyMount, Preparation::DetectMount);
+        let preparation = base.map_or(Preparation::EntityMount, Preparation::DetectMount);
         self.prepare(name, source, preparation)
     }
 
@@ -75,7 +75,7 @@ impl LuaHost {
                         &self.load_factory,
                         base,
                     )?),
-                    Preparation::Standalone | Preparation::LegacyMount => None,
+                    Preparation::Standalone | Preparation::EntityMount => None,
                 };
                 let environment = match &mount {
                     Some(mount) => mount.table(),
@@ -94,7 +94,7 @@ impl LuaHost {
                         let mount = mount.expect("已建立挂载环境");
                         Ok((mount.finish(update.is_some())?, update))
                     }
-                    Preparation::LegacyMount => {
+                    Preparation::EntityMount => {
                         if batch_update(&environment, returned)?.is_some() {
                             return Err(mlua::Error::RuntimeError(
                                 "切换到批回调后需要重新进入播放".into(),

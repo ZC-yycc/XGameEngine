@@ -1,6 +1,6 @@
 //! 环境镜面项：解析天空 → GGX 5 级预过滤立方体 + BRDF 积分表，供 split-sum 采样。
 //!
-//! 这一层的目的是把环境高光从"L2 球谐一大片钝光"换成旧端同款的方向性反射：
+//! 环境高光应随反射方向变化，不能被 L2 球谐抹平。
 //! 判据用**金属球**（F0 = 反照率、镜面项占绝对主导），换天顶色时球面颜色必须跟着变；
 //! 而天空关着时必须一趟 pass 都不跑、画面与切片前逐字节相同。
 
@@ -22,7 +22,7 @@ const FIRST_BUILD_PASSES: usize = 31;
 const ENV_ONLY_PASSES: usize = 30;
 
 /// 临时项目根 + 一份 `metallic = 1` 的材质资产（世界组件里的 `Material` 没有金属度，
-/// 金属度只来自 `.mat`，与迁入的旧项目同一路径）。
+/// 金属度只来自 `.mat`）。
 fn metal_project(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "xgc_envmap_{tag}_{}_{}",

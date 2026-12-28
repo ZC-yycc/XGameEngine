@@ -12,9 +12,9 @@ use xgc_sim::{InputState, KeyCode};
 use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest};
 use xgc_world::{Script, Transform, World};
 
-const A: &str = "Scenes/Hub.ron";
-const B: &str = "Scenes/zone/B.ron";
-const C: &str = "Scenes/final/C.ron";
+const A: &str = "Scenes/Hub.json";
+const B: &str = "Scenes/zone/B.json";
+const C: &str = "Scenes/final/C.json";
 
 type FileSnapshot = Vec<(PathBuf, Vec<u8>, SystemTime)>;
 
@@ -118,7 +118,7 @@ impl SceneProject {
         }
         fs::write(project.0.join(".xgc-project.lock"), []).unwrap();
         fs::write(
-            project.0.join("input.ron"),
+            project.0.join("input.json"),
             r#"InputMap(actions: {"Jump": [Key(Space)]}, axes: {"MoveX": (positive: [Key(KeyD)], negative: [Key(KeyA)])})"#,
         )
         .unwrap();
@@ -143,7 +143,7 @@ impl SceneProject {
                     scripts: "Scripts".into(),
                 },
                 search_paths: Vec::new(),
-                input: Some("input.ron".into()),
+                input: Some("input.json".into()),
                 render: Default::default(),
                 quality: Default::default(),
                 layers: Default::default(),
@@ -184,12 +184,12 @@ impl Drop for SceneProject {
 
 const START: &str = r#"
 function update(ctx)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == 0)
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == 0)
     assert(pos(ctx).x == 12 and action_down(ctx, 'Jump') and axis(ctx, 'MoveX') == 1)
     load_scene_at(ctx, 1)
 end
 function on_destroy(ctx)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and self_id(ctx) == 11 and delta(ctx) == 0)
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and self_id(ctx) == 11 and delta(ctx) == 0)
     assert(ui_spawn_label(ctx, 'unload only', 0, 0, 12) >= 100)
     load_scene_at(ctx, 2)
 end
@@ -197,7 +197,7 @@ end
 
 const CROSSING: &str = r#"
 function start(ctx)
-    assert(current_scene(ctx) == 'Scenes/zone/B.ron' and scene_index(ctx) == 1)
+    assert(current_scene(ctx) == 'Scenes/zone/B.json' and scene_index(ctx) == 1)
     assert(action_down(ctx, 'Jump') and not action_pressed(ctx, 'Jump'))
     assert(axis(ctx, 'MoveX') == 1)
     set_pos(ctx, 21, 0, 0)
@@ -212,7 +212,7 @@ end
 
 const FINISH: &str = r#"
 function start(ctx)
-    assert(current_scene(ctx) == 'Scenes/final/C.ron' and scene_index(ctx) == 2)
+    assert(current_scene(ctx) == 'Scenes/final/C.json' and scene_index(ctx) == 2)
     assert(not action_down(ctx, 'Jump') and not action_released(ctx, 'Jump'))
     assert(axis(ctx, 'MoveX') == 0)
     set_pos(ctx, 33, 0, 0)

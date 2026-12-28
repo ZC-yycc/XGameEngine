@@ -1,7 +1,7 @@
-//! UI 覆盖层的圆角抗锯齿与边框：旧端 `ui_renderer` 的圆角矩形用 1px 过渡带做
-//! 抗锯齿，并在 `border_width > 0` 时按 SDF 内缩把边框色混进填充色。XGC 之前
-//! 只有"距离 < 0 就画、否则 discard"的硬边，也没有边框——血条 / 按钮圆角边缘
-//! 与旧端差 1–2 px 的 AA，就是这条路径造成的。这里钉住这两条语义。
+//! UI 覆盖层的圆角矩形用 1px 过渡带做抗锯齿。
+//! 若 `border_width > 0`，还要按 SDF 内缩将边框色混入填充色。
+//! 血条和按钮的圆角边缘只有 1–2 px 差异，
+//! 需要分别验证部分覆盖和边框混色。
 
 use xgc_render::{GpuContext, GpuResource, MeshCache, Renderer, ResourceDesc, ResourceUsage};
 use xgc_world::{UiElement, UiLayout, World};
@@ -82,7 +82,7 @@ fn transparent_background_with_border_is_drawn() {
     assert_ne!(
         ring,
         pixel(&empty, 5, 16),
-        "只有边框、背景透明的元素也要画（旧端判据是 background.a > 0 || border_width > 0）"
+        "即使背景透明也要绘制边框，不能忽略 background.a > 0 || border_width > 0 的第二项"
     );
     assert!(ring[1] > 200, "边框色应可见，实际 {ring:?}");
 }
@@ -92,7 +92,7 @@ fn rounded_corner_is_antialiased() {
     let empty = render(&World::new(), "ui-aa-empty");
     let pixels = render(&rounded([0.0, 0.0, 1.0, 1.0], 0.0), "ui-aa-corner");
     // 像素中心 (5.5, 6.5) 到圆角圆心 (10, 10) 的距离 ≈ 5.70，比半径 6 小 0.3 ⇒
-    // 落在 1px 过渡带里，覆盖率 ≈ 0.9（旧端会按覆盖度混 alpha，XGC 之前是硬边）。
+    // 落在 1px 过渡带里，覆盖率约 0.9，应按覆盖率混合 alpha。
     let partial = pixel(&pixels, 5, 6);
     let full = pixel(&pixels, 16, 16);
     assert_ne!(partial, pixel(&empty, 6, 7), "圆角弧上的像素必须被部分覆盖");

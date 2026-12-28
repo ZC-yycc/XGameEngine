@@ -10,11 +10,11 @@ use super::texture_bind::TextureBinding;
 
 pub(crate) mod arena;
 
-/// palette 槽数：与旧引擎 `BONES_PER_SLOT = 256` 对齐，超出才回退 CPU。
+/// 每个 palette 槽最多容纳 256 个关节，超出时回退 CPU。
 ///
 /// 256 × 64B = 16 KiB 的 uniform 仍在 wgpu 默认 `max_uniform_buffer_binding_size`
 /// （64 KiB）之内；代价是每个蒙皮 draw 每帧要传 16 KiB palette，换来的是
-/// "65~256 关节不再静默掉到 CPU 慢路径"（旧端同容量）。
+/// 65 到 256 个关节的模型仍能走 GPU 蒙皮。
 const MAX_JOINTS: usize = 256;
 /// MAX_JOINTS × mat4x4<f32>：palette uniform 的字节数（主场景与阴影 pass 共用）。
 pub(crate) const MAX_JOINTS_BYTES: usize = MAX_JOINTS * 64;
@@ -170,8 +170,8 @@ pub(crate) fn palette_fits_device(max_uniform_binding: u64) -> bool {
 /// 1. **会动的顶点**：按顶点扫出"真的有 palette 项"的关节下标，再对每根关节把整网格
 ///    绑定 AABB 变换一次。逐顶点蒙皮结果是这些变换点的凸组合，而并集的 AABB 覆盖整条
 ///    凸包，所以盒子一定盖住它们；同一关节的盒对整张网格是常量，因此只需
-///    O(顶点 + 关节) 次变换。旧端在加载期按关节预计算**顶点范围**盒，这里用整网格
-///    AABB 近似，更松（骨架场景的自动取景会比旧端略远），但实现代价更低。
+///    O(顶点 + 关节) 次变换。各关节复用整网格 AABB，无需额外存储逐关节的顶点范围。
+///    盒子会偏松，因此骨架场景的自动取景可能略远。
 /// 2. **不动的顶点**：缺 JOINTS_0 / WEIGHTS_0、权重全零、或关节下标超出 pose /
 ///    逆绑定的顶点，`skin_positions` 与 shader 都让它们留在绑定姿态，这里按顶点
 ///    并进盒子——漏掉这一桶会让自动取景把这类顶点裁出画面。
@@ -428,8 +428,8 @@ pub(crate) struct SkinnedBatchRequest<'a> {
 
 /// 一批蒙皮 draw 的产物：画了几条、这一帧为 uniform 竞技场新建了几张 GPU 缓冲。
 ///
-/// `uniform_buffers` 只在"palette / model 竞技场扩过容量"时非零；它是"逐角色建
-/// 缓冲"这个旧代价是否真的消失的可观测口径（渲染统计里的 `skin_uniform_buffers`）。
+/// `uniform_buffers` 只在 palette 或 model 竞技场扩容时非零。
+/// 渲染统计里的 `skin_uniform_buffers` 用它检查是否出现逐角色分配。
 #[derive(Default)]
 pub(crate) struct SkinnedBatchOutcome {
     pub(crate) draws: usize,
@@ -439,7 +439,7 @@ pub(crate) struct SkinnedBatchOutcome {
 impl SkinnedPipeline {
     /// 一批蒙皮 draw 共用**一个** frame binding、**一个** pass、**一次** submit。
     ///
-    /// 旧端也是这样：palette 逐角色，提交不逐角色。此前 XGC 每条蒙皮 draw 各建
+    /// 每个角色拥有独立 palette，但共用一次提交。若每条蒙皮 draw 各建
     /// 一次 frame bind / encoder / submit，多角色场景下提交次数随角色数线性增长。
     ///
     /// `clear` 只有"本帧还没有任何 draw 写进这张目标"时才为真（与实例化 pass 同款），
@@ -454,7 +454,7 @@ impl SkinnedPipeline {
             return Ok(SkinnedBatchOutcome::default());
         }
         // 逐角色 palette / model 并进两张常驻缓冲：整批只写两次、绑定组只在扩容时建，
-        // 进 pass 之后每条 draw 只换 dynamic offset（旧实现是逐条建缓冲 + 建绑定组）。
+        // 进 pass 后每条 draw 只换 dynamic offset，避免重建缓冲和绑定组。
         let palettes: Vec<&[u8]> = draws.iter().map(|draw| draw.palette).collect();
         let mut uniform_buffers = self.palette.upload(context, &self.joints_layout, &palettes);
         // 打包暂存跨帧复用（只增不减，和竞技场同一条取舍）：稳态下这里不分配。

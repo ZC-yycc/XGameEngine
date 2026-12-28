@@ -1,6 +1,6 @@
 //! 时间抗锯齿的历史解析：当前帧颜色 + 深度反投影到上一帧 + 邻域钳制的历史混合。
 //!
-//! 与旧端 `xgame-render/src/taa.rs` 的 `TAA_WGSL` 同口径：反投影用上一帧**未抖动**的
+//! 反投影用上一帧**未抖动**的
 //! 视图投影，再补上上一帧的抖动偏移；深度 1 附近（天空）按视线方向推远，避免把天空
 //! 误判成静止几何；历史先被当前帧 3×3 邻域钳制再混合，抑制拖影。`blend = 0` 即直通
 //! 当前帧（首帧、重投影越界、相机背后），保证默认关 / 重置后的第一帧与不开 TAA 逐位
@@ -47,7 +47,7 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
         return current;
     }
     var world = h.xyz / h.w;
-    // 天空深度退到 1：按方向推到很远处，只保留旋转视差（与旧端同式）。
+    // 天空深度为 1 时按方向推到很远处，只保留旋转视差。
     if d >= 0.99999 {
         let direction = normalize(world - params.camera_pos.xyz);
         world = params.camera_pos.xyz + direction * 1.0e4;

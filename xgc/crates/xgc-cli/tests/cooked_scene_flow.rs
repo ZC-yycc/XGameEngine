@@ -17,7 +17,7 @@ use xgc_store::{
 use xgc_world::{Command as WorldCommand, ComponentData, MeshRenderer};
 
 const D: Scene = Scene {
-    key: "Scenes/extra/D.ron",
+    key: "Scenes/extra/D.json",
     file: "scenes/bonus/side.json",
     script: "Scripts/d.lua",
     id: 44,
@@ -35,22 +35,22 @@ const C_META: &str = "Scripts/c.lua.meta";
 const EMPTY_A: &str = r#"
 function start(ctx)
     assert(scene_count(ctx) == 0 and scene_index(ctx) == nil)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron')
+    assert(current_scene(ctx) == 'Scenes/Hub.json')
     log(ctx, 'SCENE_FLOW A empty id=' .. self_id(ctx))
 end
 function update(ctx)
-    load_scene(ctx, 'Scenes/extra/D.ron')
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == nil)
+    load_scene(ctx, 'Scenes/extra/D.json')
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == nil)
 end
 function on_destroy(ctx)
-    assert(current_scene(ctx) == 'Scenes/Hub.ron' and scene_index(ctx) == nil)
+    assert(current_scene(ctx) == 'Scenes/Hub.json' and scene_index(ctx) == nil)
     log(ctx, 'SCENE_FLOW A destroy id=' .. self_id(ctx))
 end
 "#;
 
 const UNLISTED_D: &str = r#"
 function start(ctx)
-    assert(current_scene(ctx) == 'Scenes/extra/D.ron' and scene_index(ctx) == nil)
+    assert(current_scene(ctx) == 'Scenes/extra/D.json' and scene_index(ctx) == nil)
     log(ctx, 'SCENE_FLOW D start id=' .. self_id(ctx) .. ' count=' .. scene_count(ctx))
 end
 function fixed_update(ctx)

@@ -1,12 +1,8 @@
-//! 焦点三件套（`ui_focused` / `ui_set_focus` / `ui_clear_focus`）与旧端语义对齐。
+//! 焦点查询、切换与清除必须反映同一帧尚未结算的请求。
 //!
-//! 旧端 `crates/xgame-script/src/ui_ctx.rs`：
-//! - `ui_set_focus` 只认 `kind == Button && visible && interactable`，否则彻底 no-op；
-//! - 成功时清其它元素、置目标，**同帧**就能被 `ui_focused` 读到 `true`；
-//! - `ui_clear_focus` 清所有焦点标志。
-//!
-//! XGC 侧写 `ui.interaction.focused`（comp `0x0603`），每个 UI 实体一条 `SetField`
-//! 随脚本命令在帧末统一结算；这里用世界状态断言最终结果，用 `assert` 钉同帧可读。
+//! 只有挂载交互组件且当前可见、可交互的按钮能获得焦点。成功时清除其他元素的焦点，
+//! 失败时不写命令。`ui_clear_focus` 清除全部焦点。
+//! Lua 断言检查同一帧的读取结果，结算后再检查 `ui.interaction.focused` 字段。
 
 use xgc_world::{Name, Script, Transform, UiElement, UiInteraction, World};
 

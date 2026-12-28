@@ -450,8 +450,8 @@ fn rejected_native_output_leaks_no_callback_state_pose_or_log() {
 fn native_scene_restore_rejects_before_teardown_and_restarts_same_id_after_commit() {
     use Hook::{Destroy, Start, Update};
 
-    const ROOM: &str = "Scenes/room.ron";
-    const BAD: &str = "Scenes/bad.ron";
+    const ROOM: &str = "Scenes/room.json";
+    const BAD: &str = "Scenes/bad.json";
     let plugins = plugins();
     let script = ScriptFile::new(
         r#"
@@ -459,9 +459,9 @@ local frame = 0
 function update(ctx)
     frame = frame + 1
     if frame == 1 then
-        load_scene(ctx, 'Scenes/bad.ron')
+        load_scene(ctx, 'Scenes/bad.json')
     elseif frame == 2 then
-        load_scene(ctx, 'Scenes/room.ron')
+        load_scene(ctx, 'Scenes/room.json')
     end
 end
 "#,

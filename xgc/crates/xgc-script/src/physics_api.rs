@@ -1,10 +1,9 @@
-//! 旧端物理脚本 API：刚体查询、碰撞层、会话重力、力 / 冲量 / 力矩与射线。
+//! 物理脚本接口，提供刚体查询、碰撞层、会话重力、力、冲量、力矩与射线。
 //!
-//! 旧端直接改运行时物理配置或向刚体句柄立即施力；XGC 的碰撞层走帧末
-//! `SetField` / `AddComponent` 命令，重力和冲量类输入先登记到 `ScriptView`，
-//! 由运行时在命令结算后交给下一次 Rapier 固定步。没有刚体的实体保持旧端
-//! 静默 no-op；射线查询必须当帧同步拿结果，所以物理系统在固定步后往世界装入
-//! 只读查询句柄，视图每帧复制该句柄，脚本阶段直接查最新碰撞体。
+//! 碰撞层通过帧末 `SetField` 或 `AddComponent` 命令提交。重力和冲量类输入暂存到
+//! `ScriptView`，命令结算后交给下一次 Rapier 固定步。对没有刚体的实体静默跳过。
+//! 射线查询必须同步返回结果，所以物理系统在固定步后将只读查询句柄放入世界，
+//! 视图每帧复制该句柄，脚本阶段直接查询最新碰撞体。
 
 use std::rc::Rc;
 
@@ -17,7 +16,7 @@ use xgc_world::{
 use crate::engine_api::{push_set, Commands, View};
 
 fn raw_id(id: i64) -> Option<u64> {
-    // 旧端 id_of 允许 0 号实体；负数是缺失哨兵。
+    // 0 是合法实体 ID，负数表示缺失。
     (id >= 0).then_some(id as u64)
 }
 
@@ -76,8 +75,7 @@ fn query_raycast(
 ) -> Option<RaycastHit> {
     let (handle, exclude_entity) = {
         let view = view.borrow();
-        // 旧端用 0 表示无实体上下文；XGC 的 0 号是合法实体，所以按“当前挂载实体
-        // 是否存在于视图”判断，避免 0 号实体脚本被自己的刚体挡住射线。
+        // 0 是合法实体 ID，须通过视图判断挂载实体是否存在，避免它自己的刚体挡住射线。
         let exclude = view.entity(self_id).map(|_| EntityId::from_raw(self_id));
         (view.raycast.clone(), exclude)
     };
@@ -101,7 +99,7 @@ fn ray_hit_table(lua: &Lua, hit: Option<RaycastHit>) -> mlua::Result<Table> {
             hit.entity.map_or(0, |id| id.raw() as i64),
             hit.is_sensor,
         ),
-        // 永远返回全部字段：旧端 miss 哨兵是零位置、+Y 法线、无实体，脚本可无判空读取。
+        // 未命中时也返回完整字段，包括零位置、+Y 法线和无实体标记，方便脚本直接读取。
         None => (false, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, 0, false),
     };
     table.set("hit", hit_flag)?;
@@ -163,7 +161,7 @@ pub(crate) fn register(
                     let Some(id) = raw_id(id) else {
                         return Ok(false);
                     };
-                    // 旧端 set_layer 先按 u8 截断再 sanitize_layer（& 31）。
+                    // 仅有 32 个碰撞层，截断到 u8 后再取低 5 位。
                     let layer = (layer as u8) & 31;
                     let has_layer = {
                         let view = set_layer_view.borrow();

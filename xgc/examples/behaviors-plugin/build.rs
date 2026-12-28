@@ -14,7 +14,7 @@ fn emit_component(out: &mut String, component: &BehaviorComponent) {
     let module = component
         .name
         .strip_prefix("behaviors.")
-        .expect("BehaviorsDemo 组件名必须使用 behaviors. 前缀");
+        .expect("XGame 行为插件 组件名必须使用 behaviors. 前缀");
     assert!(identifier(module), "组件名无法生成 Rust 模块：{module}");
 
     writeln!(out, "mod {module} {{").unwrap();
@@ -67,7 +67,7 @@ fn metadata_digest(bytes: &[u8]) -> [u8; 32] {
     #[cfg(not(windows))]
     {
         let _ = bytes;
-        panic!("BehaviorsDemo DLL 示例需在 Windows 上构建和回放");
+        panic!("XGame 行为插件 DLL 示例需在 Windows 上构建和回放");
     }
 }
 

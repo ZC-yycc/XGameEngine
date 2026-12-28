@@ -1,8 +1,7 @@
 //! `.mat` 材质资产：只解析渲染用得上的字段。
 //!
-//! 旧引擎的叠加顺序是「模型材质 → `MaterialAsset` → 逐实体覆盖」：基色都是
-//! **乘子**，metallic / roughness 是**替换**。XGC 目前只消费基色乘子，
-//! metallic / roughness 先原样解析出来（BRDF 切片接上时直接用），不做二次解释。
+//! 材质按「模型材质 → `MaterialAsset` → 逐实体覆盖」叠加。基色都是
+//! **乘子**，metallic / roughness 由资产替换模型值，再按实体的覆盖位分别替换。
 
 use serde::Deserialize;
 
@@ -46,7 +45,7 @@ impl MaterialAsset {
 
     /// 加载边界清洗：NaN / 无穷换成缺省值，金属度 / 粗糙度夹到 0..1。
     ///
-    /// 与旧引擎 `MaterialAsset::sanitized` 同一职责——坏数据不进 GPU；
+    /// 在上传前清理坏数值，避免传入 GPU，
     /// 存盘数据本身不在这里改写。
     pub fn sanitized(mut self) -> Self {
         for channel in &mut self.base_color {
