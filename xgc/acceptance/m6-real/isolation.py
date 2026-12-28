@@ -1,6 +1,7 @@
 """两份产物独立部署，旧端出航 → XGC 发布 → 还原旧端。接收端只需 Windows 与 Python。"""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from uuid import uuid4
 
 
 # 只固定原始回执摘要，不把参考轨迹或旧项目源码发给回放进程。
@@ -128,9 +130,88 @@ def replay_xgc(live, package, voyage, output, public):
     return dict(summary=summary, trace_sha256=TRACE_SHA256)
 
 
-def exercise(kit, out, frozen_sha256, xgc_sha256):
+@contextmanager
+def switch_record(out, *, create):
+    # 记录在第一次改名前写完，之后不再改写。锁随进程退出释放，不靠 PID 或时间猜测。
+    path = out / "switch.json"
+    if not create:
+        require(os.path.lexists(path) and stat.S_ISREG(regular(path)), "缺少原切换记录")
+    with path.open("x+b" if create else "r+b") as stream:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise ValueError("切换或恢复正在进行，不能并发接管") from error
+        yield stream
+
+
+def identity(path):
+    if not os.path.lexists(path):
+        return None
+    require(stat.S_ISDIR(regular(path)), f"切换位置不是普通目录：{path}")
+    info = path.lstat()
+    require(info.st_ino != 0, f"无法确认目录身份：{path}")
+    return [info.st_dev, info.st_ino]
+
+
+def restore(out, record, voyage, evidence):
+    # 只以两个独占副本的目录身份判断改名进度。候选即使在运行中被写坏也要保留现场。
+    live, held, pending, retired = [out / name for name in ("live", "held", "next", "retired")]
+    old, new = record["old_id"], record["new_id"]
+    require(old and new and old != new and identity(out) == record["trial_id"], "切换目录身份不符")
+    active, saved, ready, done = map(identity, (live, held, pending, retired))
+    require((active, saved, ready, done) in (
+        (old, None, new, None), (None, old, new, None),
+        (new, old, None, None),
+        (None, old, None, new), (old, None, None, new),
+    ), "切换目录归属冲突，保留全部现场")
+    pin = record["frozen_sha256"]
+    verify(held if saved else live, pin)
+    if active == new:
+        live.rename(retired)
+    if saved:
+        held.rename(live)
+    verify(live, pin)
+    after = run_frozen(live, voyage, evidence)
+    require(after == record["before"], "旧端回滚前后的终态不一致")
+    verify(live, pin)
+    return after
+
+
+def roots(kit, out):
     kit, out = kit.resolve(strict=True), out.resolve()
     require(not out.is_relative_to(kit) and not kit.is_relative_to(out), "证据目录与交付目录重叠")
+    return kit, out
+
+
+def recover(kit, out, frozen_sha256, xgc_sha256):
+    require(identity(out), "找不到原切换目录")
+    kit, out = roots(kit, out)
+    with switch_record(out, create=False) as stream:
+        require(not os.path.lexists(out / "result.json"), "已有演练回执，请保留原现场")
+        record = json.load(stream)
+        require(record["frozen_sha256"] == frozen_sha256 and record["xgc_sha256"] == xgc_sha256,
+                "恢复必须使用原切换的两份交付摘要")
+        before = out / "before"
+        scene = before / "scene.ron"
+        require(identity(before) and stat.S_ISREG(regular(scene))
+                and sha(scene) == record["before"]["dump_sha256"], "切换前场景与记录不一致")
+        # 回放脚本和输入来自核验过的交付目录。旧包必须来自现场，不从 kit 重新复制。
+        verify(kit / "xgc", xgc_sha256)
+        evidence = out / f"recovery-{uuid4().hex}"
+        after = restore(out, record, kit / "xgc/voyage-895.input", evidence)
+        result = dict(recovered_only=True, cross_machine_gate_closed=False, evidence=evidence.name,
+                      frozen_sha256=frozen_sha256, xgc_sha256=xgc_sha256, before=record["before"], after=after)
+        write_json(evidence / "result.json", result)
+        return result
+
+
+def exercise(kit, out, frozen_sha256, xgc_sha256):
+    kit, out = roots(kit, out)
     frozen, new = kit / "frozen", kit / "xgc"
     require({p.name for p in kit.iterdir()} == {"frozen", "xgc"}, "交付根目录含额外文件")
     old = verify(frozen, frozen_sha256)
@@ -161,32 +242,30 @@ def exercise(kit, out, frozen_sha256, xgc_sha256):
     voyage = new / "voyage-895.input"
     before = run_frozen(live, voyage, out / "before")
     verify(live, frozen_sha256)
-    live.rename(held)
-    try:
-        next_dir.rename(live)
-        verify(live, xgc_sha256)
-        current = run_xgc(live, voyage, out / "published", candidate["publisher"])
-        verify(live, xgc_sha256)
-    finally:
-        # 发布失败也实际恢复并启动旧包。失败现场和回滚证据保留，但绝不落成功回执。
-        if live.exists():
-            live.rename(retired)
-        held.rename(live)
-        verify(live, frozen_sha256)
-        after = run_frozen(live, voyage, out / "after")
-        require(after == before, "旧端回滚前后的终态不一致")
-        verify(live, frozen_sha256)
-    verify(retired, xgc_sha256)
-    verify(frozen, frozen_sha256)
-    verify(new, xgc_sha256)
-    result = dict(frozen_sha256=frozen_sha256, xgc_sha256=xgc_sha256, source=old["source"],
-                  frozen_revision=old["revision"], xgc_revision=candidate["revision"],
-                  producers=[old["producer"], candidate["producer"]], consumer=consumer,
-                  system=platform.platform(), processor=platform.processor(), python=platform.python_version(),
-                  before=before, published=current, after=after, second_machine_required=True,
-                  cross_machine_gate_closed=False)
-    write_json(out / "result.json", result)
-    return result
+    with switch_record(out, create=True) as stream:
+        record = dict(frozen_sha256=frozen_sha256, xgc_sha256=xgc_sha256, before=before,
+                      trial_id=identity(out), old_id=identity(live), new_id=identity(next_dir))
+        stream.write(json.dumps(record, sort_keys=True).encode())
+        stream.flush()
+        live.rename(held)
+        try:
+            next_dir.rename(live)
+            verify(live, xgc_sha256)
+            current = run_xgc(live, voyage, out / "published", candidate["publisher"])
+            verify(live, xgc_sha256)
+        finally:
+            after = restore(out, record, voyage, out / "after")
+        verify(retired, xgc_sha256)
+        verify(frozen, frozen_sha256)
+        verify(new, xgc_sha256)
+        result = dict(frozen_sha256=frozen_sha256, xgc_sha256=xgc_sha256, source=old["source"],
+                      frozen_revision=old["revision"], xgc_revision=candidate["revision"],
+                      producers=[old["producer"], candidate["producer"]], consumer=consumer,
+                      system=platform.platform(), processor=platform.processor(), python=platform.python_version(),
+                      before=before, published=current, after=after, second_machine_required=True,
+                      cross_machine_gate_closed=False)
+        write_json(out / "result.json", result)
+        return result
 
 
 def main():
@@ -195,12 +274,15 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--frozen-sha256", required=True)
     parser.add_argument("--xgc-sha256", required=True)
+    parser.add_argument("--recover", action="store_true", help="只恢复现有演练目录里的旧包并复验")
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     require(here == (args.kit / "xgc").resolve(), "请直接运行交付包中的验收脚本")
     # -I 隔离当前目录及用户模块。只在核验通过后导入经过清单登记的旧端回放器。
     sys.path.insert(0, str(here))
-    print(json.dumps(exercise(**vars(args)), ensure_ascii=False, sort_keys=True))
+    run = recover if args.recover else exercise
+    print(json.dumps(run(args.kit, args.out, args.frozen_sha256, args.xgc_sha256),
+                     ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == "__main__":

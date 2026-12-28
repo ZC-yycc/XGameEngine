@@ -76,7 +76,7 @@ python -B -X utf8 acceptance/m6-real/delta_transfer.py consume --work ..\tmp\con
 | XGC 接管 | 播放器验签后跑完 895 步，终态 `ae1dbd92756eec12`，世界与 PCM 完整轨迹和[冻结轨迹](evidence/drill/replays/v1/trace.txt)一致 |
 | 另一次演练只换错发布者公钥并重算交付清单摘要 | 播放器退出 1，未创建回放目录。旧包自动恢复并再次通关，场景文件不变，未生成成功回执 |
 
-[Windows CI](../../../.github/workflows/xgc.yml) 的 `frozen` 取固定提交的旧引擎，`check` 取本次提交的 XGC。两个任务用[同一构建脚本](delivery.py)封装产物并独立传递各自的清单摘要。第三个任务 `rollback` 不检出仓库，核对本次提交与运行编号，执行[隔离回放](isolation.py)，保存 `xgc-m6-rollback-<运行编号>`。这项演练覆盖无头回放和候选包启动失败，不涉及原生插件、显卡呈现、进程强制中断或生产发布。固定提交只用作演练基线，未创建正式冻结标签。
+[Windows CI](../../../.github/workflows/xgc.yml) 的 `frozen` 取固定提交的旧引擎，`check` 取本次提交的 XGC。两个任务用[同一构建脚本](delivery.py)封装产物并独立传递各自的清单摘要。第三个任务 `rollback` 不检出仓库，核对本次提交与运行编号，执行[隔离回放](isolation.py)和[切换脚本中断演练](switch_drill.py)，保存 `xgc-m6-rollback-<运行编号>`。本项覆盖无头回放，不涉及原生插件、显卡呈现或生产发布。固定提交只用作演练基线，未创建正式冻结标签。
 
 **物理机复跑**。在另一台 Windows x64 上准备 Python 3.10 或更高版本。将同次运行的 `xgc-m6-frozen-<运行编号>` 和 `xgc-m6-current-<运行编号>` 分别解压到新目录下的 `kit\frozen` 和 `kit\xgc`。从两个构建任务的日志单独取得 `sha256=` 后的值，分别赋给 `$oldHash` 和 `$xgcHash`。在含 `kit` 的目录执行下列命令，无需安装 Rust。
 
@@ -103,7 +103,27 @@ cargo test --locked -p xgc-cli --test publisher recover_
 1. [进程测试](../../crates/xgc-asset/src/cook/publish/crash.rs)用资产包原地应用真实增量。父进程确认发布锁被占用后，分别在打标、旧包移走、新包就位、旧包移入清理目录时强制终止子进程。每次都确认锁释放，移除源项目和增量目录，再恢复两次。前两次中断保留旧版，后两次保留新版。文件字节、完整清单、事务标记和私有暂存目录归属均已核对。中断点只编译进单元测试。
 2. [接收端演练](isolation.py)使用交付清单中的 `xgc.exe`。在独立目录复现正式路径为空、旧包仍在 previous 的现场，用包外签名恢复两次，再从恢复目录启动灯港项目。首次接管和恢复后均为 895 步、19 实体，896 行世界与 PCM 轨迹和[冻结记录](evidence/drill/replays/v1/trace.txt)逐字节一致。回执中的 `published.recovered` 记录第二次回放。另用错误公钥复验，命令退出 1，原包及标记未动。[拒绝路径测试](../../crates/xgc-cli/tests/publisher.rs)还覆盖新旧签名错用、包类型冲突和任一侧正文损坏。
 
-强制中断覆盖 XGC 包目录交换。外层新旧引擎切换仍只在正常执行或捕获错误时自动还原，不涵盖外层脚本强制终止、整机掉电或第二台物理机。
+### 切换脚本中断后恢复旧包
+
+如果 `isolation.py` 在新旧引擎切换期间被强制终止，保留本机原有的 `trial` 目录、交付包和两份独立摘要。按[物理机复跑步骤](#新旧引擎隔离回滚)重新核对入口脚本和清单，再执行下列命令。仅限本次演练原目录，复制到其他位置会改变目录身份。
+
+```powershell
+python -I -B -X utf8 $script --recover --kit .\kit --out .\trial --frozen-sha256 $oldHash --xgc-sha256 $xgcHash
+```
+
+首次改名前写入 `trial/switch.json`，锁一直持有到回放和记录结束。恢复与正常回滚共用同一段代码。先核对原目录身份、两份摘要和切换前的场景，再从 `held` 或 `live` 验证冻结实物。运行过的候选包即使被写坏也留在 `retired`，尚未接管时留在 `next`。切换仍在进行、身份冲突、旧包损坏或已有完整回执时拒绝接管。
+
+成功后从 `live` 回放旧端，新建 `trial/recovery-<编号>/result.json`，其中 `recovered_only=true`。重试会保留前次记录。要取得完整演练回执，须在全新目录重跑正常切换。这里验证进程中断，不保证整机断电后的持久性，也不改变物理机验收状态。
+
+**复现四处进程中断**。在已核对两份摘要的交付目录中运行下列命令，`cuts` 必须是新目录。[故障演练](switch_drill.py)只终止自己启动的隔离切换子进程。
+
+```powershell
+$drill = '.\kit\xgc\switch_drill.py'
+if ((Get-FileHash -LiteralPath $drill).Hash -ne $files.'switch_drill.py') { throw '演练入口不符' }
+python -I -B -X utf8 $drill --kit .\kit --out .\cuts --frozen-sha256 $oldHash --xgc-sha256 $xgcHash
+```
+
+2026-12-28 本机用真实交付物分别在 `live → held`、`next → live`、`live → retired`、`held → live` 完成后验证并发恢复被拒，终止进程，再独立恢复两次。八次旧端均跑完 895 步、26 个输入事件，灯塔终态 19 实体，场景与切换前逐字节一致，SHA-256 均为 `d788ac12ed22ee35a94139bef52c259e4f0236f0e39bed07812137bb494a0355`。核对 `cuts/summary.json`、各中断目录的 `before` 和两份 `recovery-*`。CI 把同一组证据保存在回滚产物的 `cuts/` 下。
 
 ## 1. §15.5 逐项验收（本任务视角）
 

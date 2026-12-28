@@ -88,7 +88,7 @@ def migrate(work, source, dest, bins):
             "冻结轨迹与隔离脚本预期不一致")
     shutil.copyfile(bins["xgc-player"], dest / "xgc-player.exe")
     shutil.copyfile(cli, dest / "xgc.exe")
-    for name in ("isolation.py", "frozen_player.py"):
+    for name in ("isolation.py", "frozen_player.py", "switch_drill.py"):
         shutil.copyfile(HERE / name, dest / name)
     voyage = FIXTURE / "inputs/voyage-895.input"
     (dest / voyage.name).write_bytes(voyage.read_bytes().replace(b"\r\n", b"\n"))

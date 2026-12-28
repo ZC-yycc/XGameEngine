@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -38,6 +39,97 @@ class Isolation(unittest.TestCase):
 
     def run_kit(self):
         return drill.exercise(self.kit, self.out, self.frozen, self.xgc)
+
+    def interrupted(self):
+        # 旧端已腾出正式路径，模拟退回旧端时目录仍被占用。下次恢复须从实物判断进度。
+        def baseline(live, voyage, output):
+            output.mkdir()
+            scene = output / "scene.ron"
+            scene.write_bytes(b"frozen")
+            return {"dump_sha256": drill.sha(scene)}
+
+        rename = Path.rename
+
+        def occupied(path, target):
+            if path == self.out / "held":
+                raise OSError("旧包被占用")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", occupied), patch.object(drill, "run_frozen", baseline), \
+                patch.object(drill, "run_xgc", return_value={}):
+            with self.assertRaisesRegex(OSError, "被占用"):
+                self.run_kit()
+        self.assertFalse((self.out / "live").exists())
+        return {"dump_sha256": drill.sha(self.out / "before/scene.ron")}
+
+    def resume(self):
+        return drill.recover(self.kit, self.out, self.frozen, self.xgc)
+
+    def test_resume_requires_the_original_trial_packages_and_record(self):
+        self.interrupted()
+        held, retired = self.out / "held", self.out / "retired"
+        with patch.object(drill, "run_frozen") as launch:
+            with self.assertRaises(ValueError):
+                drill.recover(self.kit, self.out, "b" * 64, self.xgc)
+            # 即使换来清单相同的目录，也不能移动它。
+            held.rename(self.out / "saved")
+            shutil.copytree(self.old, held)
+            with self.assertRaises(ValueError):
+                self.resume()
+            held.rename(self.out / "other")
+            (self.out / "saved").rename(held)
+            (held / "package/project.ron").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                self.resume()
+            (held / "package/project.ron").write_bytes(b"package/project.ron")
+            (self.out / "switch.json").unlink()
+            with self.assertRaises(ValueError):
+                self.resume()
+            launch.assert_not_called()
+        self.assertTrue(held.is_dir() and retired.is_dir())
+        self.assertFalse((self.out / "live").exists())
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_resume_preserves_conflicts_and_failed_replay_does_not_pass(self):
+        before = self.interrupted()
+        live = self.out / "live"
+        live.mkdir()
+        (live / "mine").write_bytes(b"untouched")
+        with patch.object(drill, "run_frozen") as launch:
+            with self.assertRaises(ValueError):
+                self.resume()
+            launch.assert_not_called()
+        self.assertEqual((live / "mine").read_bytes(), b"untouched")
+        live.rename(self.out / "unrelated")
+        with patch.object(drill, "run_frozen", return_value=self.old_state):
+            with self.assertRaisesRegex(ValueError, "终态"):
+                self.resume()
+        self.assertTrue((live / "package/project.ron").is_file())
+        self.assertFalse(list(self.out.rglob("result.json")))
+        def replay(live, voyage, output):
+            output.mkdir()
+            return before
+
+        with patch.object(drill, "run_frozen", side_effect=replay):
+            receipt = self.resume()
+        self.assertTrue(receipt["recovered_only"])
+        self.assertFalse(receipt["cross_machine_gate_closed"])
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_completed_trial_and_replaced_baseline_are_never_resumed(self):
+        self.interrupted()
+        scene = self.out / "before/scene.ron"
+        scene.write_bytes(b"changed")
+        with patch.object(drill, "run_frozen") as launch:
+            with self.assertRaises(ValueError):
+                self.resume()
+            scene.write_bytes(b"frozen")
+            (self.out / "result.json").write_bytes(b"preserved")
+            with self.assertRaises(ValueError):
+                self.resume()
+            launch.assert_not_called()
+        self.assertEqual((self.out / "result.json").read_bytes(), b"preserved")
+        self.assertTrue((self.out / "held").is_dir())
 
     def test_exact_release_and_rollback_with_distinct_live_packages(self):
         def frozen(live, voyage, output):
@@ -87,6 +179,20 @@ class Isolation(unittest.TestCase):
                 self.run_kit()
         self.assertEqual(old.call_count, 2)
         self.assertTrue((self.out / "live/package/project.ron").is_file())
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_modified_candidate_is_preserved_but_cannot_block_the_frozen_copy(self):
+        def damaged(live, *args):
+            (live / "package/cook.json").write_bytes(b"broken")
+            return {}
+
+        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
+                patch.object(drill, "run_xgc", side_effect=damaged):
+            with self.assertRaisesRegex(ValueError, "变化"):
+                self.run_kit()
+        self.assertEqual(old.call_count, 2)
+        drill.verify(self.out / "live", self.frozen)
+        self.assertEqual((self.out / "retired/package/cook.json").read_bytes(), b"broken")
         self.assertFalse((self.out / "result.json").exists())
 
     def test_no_success_receipt_if_rollback_state_changed(self):

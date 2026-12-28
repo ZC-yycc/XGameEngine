@@ -167,6 +167,10 @@ jobs:
           $files = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).files
           if ((Get-FileHash -LiteralPath $script).Hash -ne $files.'isolation.py') { throw 'Entry mismatch' }
           python -I -B -X utf8 $script --kit $kit --out "$env:RUNNER_TEMP/trial" --frozen-sha256 $env:OLD_SHA --xgc-sha256 $env:XGC_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $drill = Join-Path $kit 'xgc/switch_drill.py'
+          if ((Get-FileHash -LiteralPath $drill).Hash -ne $files.'switch_drill.py') { throw 'Drill mismatch' }
+          python -I -B -X utf8 $drill --kit $kit --out "$env:RUNNER_TEMP/trial/cuts" --frozen-sha256 $env:OLD_SHA --xgc-sha256 $env:XGC_SHA
       - name: Preserve isolated replay evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -177,6 +181,9 @@ jobs:
             ${{ runner.temp }}/trial/before
             ${{ runner.temp }}/trial/published
             ${{ runner.temp }}/trial/after
+            ${{ runner.temp }}/trial/cuts/summary.json
+            ${{ runner.temp }}/trial/cuts/*/before/**
+            ${{ runner.temp }}/trial/cuts/*/recovery-*/**
           if-no-files-found: error
           overwrite: true
 
