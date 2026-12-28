@@ -1,26 +1,35 @@
 //! 资源字段的只读目录和反查。浏览共享同一份目录，绑定重读目标后只发一条字段命令。
 use crate::{AssetEntry, AssetKind, EditorState};
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 use xgc_asset::{resolve_read_path, AssetCatalog, SearchPaths};
 use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
-use xgc_world::{ComponentData, Material, MeshRenderer, Name, Script, WorldData};
+use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Binding {
     Model,
     Material,
+    Audio,
     /// None 对应列表本身，应用选择时追加。已挂载项的下标从零开始。
     Script(Option<usize>),
 }
 
 impl Binding {
+    pub fn affects_viewport(self) -> bool {
+        matches!(self, Self::Model | Self::Material)
+    }
     pub fn component(self) -> ComponentId {
         match self {
             Self::Model => MeshRenderer::ID,
             Self::Material => Material::ID,
+            Self::Audio => AudioSource::ID,
             Self::Script(_) => Script::ID,
         }
     }
@@ -28,6 +37,7 @@ impl Binding {
         match self {
             Self::Model => MeshRenderer::NAME,
             Self::Material => Material::NAME,
+            Self::Audio => AudioSource::NAME,
             Self::Script(_) => Script::NAME,
         }
     }
@@ -35,6 +45,7 @@ impl Binding {
         match self {
             Self::Model => "model",
             Self::Material => "asset",
+            Self::Audio => "clip",
             Self::Script(_) => "paths",
         }
     }
@@ -42,6 +53,7 @@ impl Binding {
         match self {
             Self::Model => "模型",
             Self::Material => "材质",
+            Self::Audio => "音频",
             Self::Script(_) => "脚本",
         }
     }
@@ -49,6 +61,7 @@ impl Binding {
         match self {
             Self::Model => ".glb / .gltf",
             Self::Material => ".mat",
+            Self::Audio => ".wav",
             Self::Script(_) => ".lua",
         }
     }
@@ -56,6 +69,7 @@ impl Binding {
         match self {
             Self::Model => AssetKind::Model,
             Self::Material => AssetKind::Material,
+            Self::Audio => AssetKind::Audio,
             Self::Script(_) => AssetKind::Script,
         }
     }
@@ -63,6 +77,7 @@ impl Binding {
         match self {
             Self::Model => xgc_reflect::AssetKind::Model,
             Self::Material => xgc_reflect::AssetKind::Material,
+            Self::Audio => xgc_reflect::AssetKind::Audio,
             Self::Script(_) => xgc_reflect::AssetKind::Script,
         }
     }
@@ -76,7 +91,7 @@ impl Binding {
         format!("{}.{}", self.component_name(), self.field_path())
     }
     pub fn from_component(id: u32) -> Option<Self> {
-        [Self::Model, Self::Material, Self::Script(None)]
+        [Self::Model, Self::Material, Self::Audio, Self::Script(None)]
             .into_iter()
             .find(|b| b.component().0 == id)
     }
@@ -86,6 +101,7 @@ impl Binding {
         Some(match self {
             Self::Model => &world.get::<MeshRenderer>(key)?.model,
             Self::Material => &world.get::<Material>(key)?.asset,
+            Self::Audio => &world.get::<AudioSource>(key)?.clip,
             Self::Script(index) => {
                 let script = world.get::<Script>(key)?;
                 return match index {
@@ -118,7 +134,7 @@ impl Library {
         for file in assets.iter().filter(|a| {
             matches!(
                 a.kind,
-                AssetKind::Material | AssetKind::Model | AssetKind::Script
+                AssetKind::Material | AssetKind::Model | AssetKind::Script | AssetKind::Audio
             )
         }) {
             let path = &file.path;
@@ -131,7 +147,10 @@ impl Library {
                     result.guids.insert(guid.clone(), path.clone());
                 }
             }
-            if matches!(file.kind, AssetKind::Model | AssetKind::Script) {
+            if matches!(
+                file.kind,
+                AssetKind::Model | AssetKind::Script | AssetKind::Audio
+            ) {
                 for short in prefixes.iter().filter_map(|p| path.strip_prefix(p)) {
                     if let Ok(found) = resolve_read_path(root, short, &search_paths, None) {
                         if found == root.join(path) {
@@ -195,6 +214,27 @@ pub(crate) enum Preview {
     Material(MaterialAsset),
     Model(Box<Mesh>),
     Script(Box<ScriptPreview>),
+    Audio(Box<AudioPreview>),
+}
+
+#[derive(PartialEq)]
+pub(crate) struct AudioPreview {
+    pub clip: xgc_sim::AudioClip,
+    pub peaks: Vec<f32>,
+}
+
+impl AudioPreview {
+    fn read(path: &str, file: &Path) -> Result<Self, String> {
+        let clip = xgc_sim::load_wav(file).map_err(|e| format!("{path} · {e}"))?;
+        // 每列覆盖整数个采样帧，保留所有声道的绝对峰值。绘制时不再扫描整段音频。
+        let stride = clip.frames().div_ceil(384) * usize::from(clip.channels);
+        let peaks = clip
+            .samples
+            .chunks(stride)
+            .map(|chunk| chunk.iter().fold(0.0_f32, |peak, s| peak.max(s.abs())))
+            .collect();
+        Ok(Self { clip, peaks })
+    }
 }
 
 #[derive(PartialEq)]
@@ -259,6 +299,8 @@ pub(crate) struct References {
     // 空键收集未解析的引用，实际项目相对路径总是非空。
     by_path: BTreeMap<String, Vec<Usage>>,
     pub errors: Vec<String>,
+    mounted: BTreeSet<String>,
+    lua: BTreeMap<String, Vec<String>>,
 }
 
 fn field_value<'a>(
@@ -278,6 +320,51 @@ fn field_value<'a>(
 impl References {
     pub fn rows(&self, path: Option<&str>) -> &[Usage] {
         self.by_path
+            .get(path.unwrap_or_default())
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn mount(&mut self, library: &Library, reference: &str) {
+        if let Some(path) = library.resolve(Binding::Script(None), reference) {
+            self.mounted.insert(path.into());
+        }
+    }
+
+    // 只检查已挂载脚本的相对路径字面量。它们不对应可写回的音频源字段。
+    fn scan_lua_audio(&mut self, root: &Path, library: &Library) {
+        for script in &self.mounted {
+            if !crate::assets_ops::visible_file(root, script) {
+                self.errors.push(format!("脚本缺失或不可读 · {script}"));
+                continue;
+            }
+            let text = match fs::read_to_string(root.join(script)) {
+                Ok(text) => text,
+                Err(e) => {
+                    self.errors.push(format!("{script} · {e}"));
+                    continue;
+                }
+            };
+            let mut seen = BTreeSet::new();
+            for reference in xgc_asset::script_asset_references(&text) {
+                if AssetKind::from_path(&reference) != AssetKind::Audio {
+                    continue;
+                }
+                let resolved = library.resolve(Binding::Audio, &reference);
+                let key = resolved.unwrap_or_default();
+                if seen.insert(resolved.unwrap_or(&reference).to_owned()) {
+                    let label = if resolved.is_some() {
+                        script.clone()
+                    } else {
+                        format!("{script} → {reference}")
+                    };
+                    self.lua.entry(key.into()).or_default().push(label);
+                }
+            }
+        }
+    }
+
+    pub fn lua_rows(&self, path: Option<&str>) -> &[String] {
+        self.lua
             .get(path.unwrap_or_default())
             .map_or(&[], Vec::as_slice)
     }
@@ -305,6 +392,13 @@ impl References {
             }
         };
         for e in data.entities {
+            if slot == Binding::Audio {
+                if let Some(Value::List(items)) = field_value(&e.components, Script::ID, "paths") {
+                    for reference in items.iter().filter_map(Value::as_string) {
+                        self.mount(library, reference);
+                    }
+                }
+            }
             let Some(value) = field_value(&e.components, slot.component(), slot.field()) else {
                 continue;
             };
@@ -358,6 +452,13 @@ impl EditorState {
             return report;
         };
         for (id, key) in self.world().entity_keys() {
+            if slot == Binding::Audio {
+                if let Some(script) = self.world().get::<Script>(key) {
+                    for reference in &script.paths {
+                        report.mount(library, reference);
+                    }
+                }
+            }
             let mut add = |slot, reference: &str| {
                 if !reference.is_empty() {
                     report.add(
@@ -419,6 +520,9 @@ impl EditorState {
                 }
             }
         }
+        if slot == Binding::Audio {
+            report.scan_lua_audio(project.root(), library);
+        }
         report
     }
 
@@ -438,6 +542,7 @@ impl EditorState {
         }
         let file = root.join(path);
         match slot {
+            Binding::Audio => AudioPreview::read(path, &file).map(|p| Preview::Audio(Box::new(p))),
             Binding::Script(_) => {
                 ScriptPreview::read(path, &file).map(|p| Preview::Script(Box::new(p)))
             }

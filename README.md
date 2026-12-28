@@ -11,6 +11,7 @@
 | 换材质、查找哪些对象在用它 | [给 Ground 换材质并检查引用](xgc/docs/user-guide.md#给-ground-换材质并检查引用) |
 | 看模型、切换网格、定位引用 | [给 Bouncer 换模型](xgc/docs/user-guide.md#给-bouncer-换模型) |
 | 为实体挂载脚本、调整执行顺序 | [挂载和定位 Lua 脚本](xgc/docs/user-guide.md#挂载和定位-lua-脚本) |
+| 试听、替换音效，查找场景和脚本引用 | [试听和替换音频](xgc/docs/user-guide.md#试听和替换音频) |
 | 维护随引擎交付的示例 | 修改 [projects/XGame](projects/XGame)，先核对[项目与发布副本的区别](projects/README.md) |
 | 改引擎、插件或自动化 | 看[仓库约定](AGENTS.md)，按[模块索引](xgc/AGENTS.md#按任务查源码)定位实现与测试 |
 | 排查构建、回放或发布 | 看[工具与输出目录](tools/README.md)，再对照[运行流程](FLOW.md) |

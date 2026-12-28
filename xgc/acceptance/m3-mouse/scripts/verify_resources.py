@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from verify import XGC, require, write
 from verify_close import test_window
@@ -16,6 +17,7 @@ BOX = "guid://43b41a2008432f77ca7fbca93854f890"
 SPHERE = "builtin://sphere"
 SPINNER = "guid://3f3d4e9022e87bbfb39cb545d47fafa5"
 JUMPER = "guid://036592f00d77acad5ddd43913b3c90d8"
+BEEP = "guid://9b1f53440712e1c691708b1f952e9208"
 
 
 def script_list(middle):
@@ -35,14 +37,20 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--models", action="store_true", help="复验 Bouncer 的模型，默认复验 Ground 的材质")
     mode.add_argument("--scripts", type=Path, help="使用三档脚本验收生成的工程，复验第二个挂载项")
+    mode.add_argument("--audio", type=Path, help="使用三档音频验收生成的工程，复验音频源剪辑")
     args = parser.parse_args()
     binaries = args.bin.resolve()
-    source = args.scripts.resolve() if args.scripts else XGC.parent / "projects/XGame"
+    source = (args.audio or args.scripts or XGC.parent / "projects/XGame").resolve()
     out = args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在原工程内")
     out.mkdir(parents=True, exist_ok=False)
     field_y = 567
-    if args.scripts:
+    if args.audio:
+        project = out / "音频 复验"
+        entity, row_y, component, field = "16", 258, 770, "clip"
+        choices = [("Beep", BEEP, 236), ("Click", "Resources/Audio/Click.wav", 267)]
+        field_y = 219
+    elif args.scripts:
         project = out / "脚本 复验"
         entity, row_y, component, field = "16", 258, 769, "paths"
         choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 236), ("Jumper", script_list(JUMPER), 484)]
@@ -64,10 +72,17 @@ def main():
     for name, reference, y in choices:
         with test_window(binaries / "xgc-editor.exe", out, project) as (proc, _, _, post, click):
             initial = snapshot(project)
-            if args.scripts:
+            if args.audio:
+                # Click 由场景单独引用。Beep 还在 Jumper 中按路径引用，点音频源行定位。
+                click(80, 704)
+                click(813, 564)
+                click(420, 267 if name == "Beep" else 236)
+                click(730, 352 if name == "Beep" else 366)
+                click(80, 704)
+            elif args.scripts:
                 # 先从资源面板反查当前脚本。Jumper 多一行 GUID，首条引用的位置相应下移。
                 click(80, 704)
-                click(832, 564)
+                click(715, 564)
                 click(420, 484 if name == "A_Mid" else 236)
                 click(730, 391 if name == "A_Mid" else 376)
                 click(80, 704)
@@ -83,11 +98,19 @@ def main():
             click(107, 55)  # 撤销
             click(174, 55)  # 重做
             require(snapshot(project) == initial, "保存前已改写工程")
+            previous = scene.read_bytes()
+            start = time.monotonic()
             click(42, 55)
+            # 点击只投递消息，重负载下文件可能仍是上一版。第一次读到新原文就校验全部组件。
+            while scene.read_bytes() == previous:
+                require(proc.poll() is None and time.monotonic() - start < 10,
+                        f"保存 {name} 后没有读到新场景")
+                time.sleep(0.05)
             expected[component][field]["value"] = reference
             require(components(scene, entity) == expected, f"未绑定 {name} 或改变了实体其他属性")
             post(0x10)
             require(proc.wait(timeout=10) == 0, "编辑器未正常关闭")
+        require(components(scene, entity) == expected, f"关闭后 {name} 的实体内容改变")
         check = subprocess.run([binaries / "xgc.exe", "check", project], check=True,
                                capture_output=True, text=True, encoding="utf-8", timeout=90)
         require("problems=0" in check.stdout, check.stdout)

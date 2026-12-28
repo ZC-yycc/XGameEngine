@@ -33,7 +33,7 @@ impl AssetKind {
             Self::Material
         } else if path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") {
             Self::Texture
-        } else if path.ends_with(".wav") || path.ends_with(".ogg") {
+        } else if path.ends_with(".wav") {
             Self::Audio
         } else if path.ends_with(".lua") {
             Self::Script
@@ -68,7 +68,7 @@ impl EditorState {
         self.collect_assets(false)
     }
 
-    /// 选择模型和脚本时也列出清单搜索目录下的 GLB / glTF 和 Lua。搜索目录只用于读取。
+    /// 列出清单搜索目录下的 GLB / glTF、Lua 和 WAV。搜索目录只用于读取。
     pub(crate) fn browser_assets(&self) -> Vec<AssetEntry> {
         self.collect_assets(true)
     }
@@ -227,7 +227,12 @@ fn walk(
         } else if meta.is_file() {
             let relative = path.to_string_lossy().replace('\\', "/");
             let kind = AssetKind::from_path(&relative);
-            if search_only && !matches!(kind, AssetKind::Model | AssetKind::Script) {
+            if search_only
+                && !matches!(
+                    kind,
+                    AssetKind::Model | AssetKind::Script | AssetKind::Audio
+                )
+            {
                 continue;
             }
             out.push(AssetEntry {

@@ -115,6 +115,45 @@ fn wav_decoder_reads_pcm16_and_library() {
 }
 
 #[test]
+fn wav_rejects_invalid_playback_parameters_and_truncated_frames() {
+    let dir = std::env::temp_dir().join(format!("wav-invalid-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("invalid.wav");
+    xgc_sim::write_wav_mono(&path, 8000, &[0.5, -0.5]).unwrap();
+    let mut valid = std::fs::read(&path).unwrap();
+    let rejected = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        xgc_sim::load_wav(&path).is_err()
+    };
+    let mut errors = vec![];
+    for (offset, len, label) in [(22, 2, "声道数为零"), (24, 4, "采样率为零")] {
+        let mut bytes = valid.clone();
+        bytes[offset..offset + len].fill(0);
+        if !rejected(&bytes) {
+            errors.push(label);
+        }
+    }
+    valid[22] = 2;
+    valid[40] = 3;
+    if !rejected(&valid) {
+        errors.push("双声道不足一帧");
+    }
+    valid[40] = 4;
+    valid[22] = 1;
+    valid[20] = 3;
+    valid[34] = 32;
+    valid[44..48].copy_from_slice(&0.5f32.to_le_bytes());
+    assert!(!rejected(&valid));
+    valid[44..48].copy_from_slice(&f32::NAN.to_le_bytes());
+    if !rejected(&valid) {
+        errors.push("非有限浮点采样");
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert!(errors.is_empty(), "解码器放行了 {errors:?}");
+}
+
+#[test]
 fn software_mixer_applies_bus_and_master() {
     let clip = AudioClip {
         name: "tone".to_string(),

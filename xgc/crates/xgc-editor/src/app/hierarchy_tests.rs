@@ -10,6 +10,7 @@ use xgc_world::{Name, Parent, World};
 use super::{EditorApp, EditorState};
 
 mod apply;
+mod audio;
 mod focus;
 mod gpu;
 mod materials;

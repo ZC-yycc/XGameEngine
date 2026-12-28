@@ -459,9 +459,61 @@ fn script_audio_reference_is_packed_with_the_world() {
     assert!(fs::read_to_string(cooked.join("cook.json"))
         .unwrap()
         .contains("Resources/Audio/bell.wav"));
-    // run-cooked 的 ScriptedRunner 不做音频混音；这里只确认脚本仍能跑完，音频由 xgc-player 回放验证。
     let run = cooked_run(&cooked);
     assert!(run.status.success(), "{run:?}");
+}
+
+#[test]
+fn packed_scene_and_lua_audio_reach_different_mixer_frames() {
+    // 世界哈希不含混音。首步只有场景自动播放，第二步只有 Lua 路径触发的声音。
+    use xgc_host::{CookedSession, ScriptedRunner, AUDIO_SAMPLE_RATE};
+    let fixture = Fixture::new();
+    let root = fixture.source();
+    let package = fixture.cooked();
+    fs::create_dir_all(root.join("Resources/Audio")).unwrap();
+    let write = |file: &str, value| {
+        let path = root.join("Resources/Audio").join(file);
+        xgc_sim::write_wav_mono(&path, AUDIO_SAMPLE_RATE, &[value; 800]).unwrap();
+        xgc_sim::load_wav(&path).unwrap().samples
+    };
+    let scene_sound = write("Scene.wav", 0.25);
+    let lua_sound = write("Script.wav", -0.5);
+    write("Unused.wav", 0.75);
+    fs::write(
+        root.join("Scripts/a.lua"),
+        "local n = 0\nfunction update(ctx) n = n+1; if n == 2 then play_sound(ctx, 'Resources/Audio/Script.wav', 1, 1) end end",
+    ).unwrap();
+    let mut world = World::new();
+    world.spawn((
+        Script {
+            paths: vec!["Scripts/a.lua".into()],
+        },
+        xgc_world::AudioSource {
+            clip: "Resources/Audio/Scene.wav".into(),
+            spatial: false,
+            autoplay: true,
+            ..Default::default()
+        },
+    ));
+    save_world(&fixture.scene(), &world.world_data()).unwrap();
+    let check = |mut runner: ScriptedRunner| {
+        for expected in [&scene_sound[..], &lua_sound[..], &[0.; 800]] {
+            runner.step().unwrap();
+            assert_eq!(runner.audio_samples(), expected);
+        }
+    };
+    check(ScriptedRunner::with_assets(world, xgc_host::asset_paths(Some(&root), &[])).0);
+    success(fixture.pack(&package));
+    assert!(!package.join("Resources/Audio/Unused.wav").exists());
+    fs::rename(&root, fixture.0.join("offline")).unwrap();
+    let (session, scene) = CookedSession::open(&package, None, None).unwrap();
+    let world = session.restore_world().unwrap();
+    check(
+        session
+            .runner(world, scene, Default::default(), false)
+            .unwrap()
+            .0,
+    );
 }
 
 #[test]

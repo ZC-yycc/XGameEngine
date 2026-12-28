@@ -26,7 +26,7 @@ impl PcmStream {
         // 给渲染抖动留一点余量，长时间停帧后也不追播过时的音频。
         let capacity = output_rate.div_ceil(10) as usize;
         let queue = Arc::new(Mutex::new(PcmQueue::new(input_rate, output_rate, capacity)));
-        let stream = start_output(&device, config, &queue)?;
+        let stream = start_output(&device, config, super::Output::Live(Arc::clone(&queue)))?;
         Ok(Self {
             _stream: stream,
             queue,
@@ -66,17 +66,6 @@ impl PcmQueue {
             input_rate: u64::from(input_rate),
             output_rate: u64::from(output_rate),
             next_phase: u64::from(input_rate),
-            previous: None,
-        }
-    }
-
-    pub(super) fn from_device_samples(samples: Vec<f32>, sample_rate: u32) -> Self {
-        Self {
-            capacity: samples.len(),
-            samples: samples.into(),
-            input_rate: u64::from(sample_rate),
-            output_rate: u64::from(sample_rate),
-            next_phase: u64::from(sample_rate),
             previous: None,
         }
     }

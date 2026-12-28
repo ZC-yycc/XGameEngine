@@ -133,3 +133,44 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 ```
 
 [关窗脚本](scripts/verify_close.py)只向本次启动的编辑器窗口投递 Win32 消息，客户区固定为 1280×720。两份独立场景都先保存 3 个实体，再新建一个实体、请求关闭、取消并继续新建。第二次请求关闭后，保存组应有 5 个实体，放弃组应与 3 个实体的基准文件逐字节一致。两组均应正常退出。输出目录保留场景和 `results.json`。其他分支见[保存与离开场景](../../docs/modules/编辑器.md#保存与离开场景)。
+
+## 音频绑定与独立试听
+
+在仓库根目录执行。[编辑器用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio.rs)检查声源参数、短路径与 GUID、丢失剪辑修复、错误类型与损坏 WAV、选中后文件改变、撤销重做和重开。反查用例分别检查当前草稿、另一场景、预制体和挂载脚本。下列回归不需要输出设备。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::audio::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --test audio wav_rejects
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-audio --lib one_shot
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test cooked_publish packed_scene_and_lua_audio
+```
+
+[整包混音用例](../../crates/xgc-cli/tests/cooked_publish.rs)先运行源世界，打包后移走源码目录，再用宿主从包运行。逐样本对照首步的场景声源、第二步的脚本一次性声音和第三步的静音。检查未引用的第三段 WAV 没有入包。游戏状态哈希不能验证声音。
+
+**设备与 GPU 分开复验。** 第一条命令需要本机默认输出设备，会用低电平测试脉冲检查停止、切换、刷新、查找异常、取消和自然结束。第二组需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每次使用新的输出目录。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib audition_can_stop -- --ignored
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_AUDIO_OUTPUT = (New-Item -ItemType Directory -Path "tmp/audio-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_audio_picker_at_three_widths -- --ignored
+```
+
+分别检查 1280、1440、1920 档的 `source`、`shared`、`preview`、`replaced`、`browser`、`lua`、`locate` 截图。替换前 Beep 同时列出 Spinner 和 Jumper。替换后只列出 Jumper，Click 的声源行应能定位到 Spinner。对三份副本体检并打包，核对两段引用音频原文和未使用的 Unused 被剔除，再比较工程与包各运行 60 帧的状态。
+
+在 100% 缩放的 Windows 上安装 Pillow 后运行[实窗复验](scripts/verify_resources.py)。两次启动分别从资源浏览器定位 Click 和 Beep。取消、应用、撤销和重做前后核对工程快照，保存后核对实体全部组件并运行体检。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_AUDIO_OUTPUT-windows" --audio "$env:XGC_AUDIO_OUTPUT/音频 试作 1280"
+```
+
+[新增声源复验](scripts/verify_audio_scene.py)需要先按[双场景验收](#从空目录到两个场景)准备 `XGC_CREATE_OUTPUT`。对三档产出的工程分别使用独立副本，实窗均为 1280×720。只复制无元数据的 Click.wav，在跳台关给实体添加声源、绑定并开启自动播放。核对关窗后剪辑和其他组件，确认没有补写元数据，并对照工程与包的默认入口、显式入口和通关场景。
+
+```powershell
+foreach ($w in 1280,1440,1920) {
+    python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_audio_scene.py "$env:XGC_CREATE_OUTPUT/跳台 试作 $w" "$env:XGC_AUDIO_OUTPUT/音频 试作 $w" "$env:XGC_AUDIO_OUTPUT-flow-$w"
+    if ($LASTEXITCODE) { throw "新增声源复验失败，工程宽度 $w" }
+}
+```

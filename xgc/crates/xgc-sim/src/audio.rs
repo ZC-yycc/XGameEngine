@@ -145,18 +145,29 @@ fn parse_wav(data: &[u8]) -> Result<AudioClip, String> {
             .get(pos + 8..pos + 8 + size)
             .ok_or_else(|| "WAV 块越界".to_string())?;
         if id == b"fmt " {
+            if format.is_some() {
+                return Err("WAV 含多个 fmt 块".into());
+            }
             if body.len() < 16 {
                 return Err("WAV fmt 块过短".to_string());
             }
             let tag = u16::from_le_bytes(body[0..2].try_into().unwrap());
             channels = u16::from_le_bytes(body[2..4].try_into().unwrap());
             sample_rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
+            if channels == 0 || sample_rate == 0 {
+                return Err("WAV 声道数和采样率必须大于零".into());
+            }
             let bits = u16::from_le_bytes(body[14..16].try_into().unwrap());
             format = Some((tag, bits));
         } else if id == b"data" {
             let Some((tag, bits)) = format else {
                 return Err("WAV data 早于 fmt".to_string());
             };
+            if matches!((tag, bits), (1, 16) | (3, 32))
+                && size % (usize::from(channels) * usize::from(bits / 8)) != 0
+            {
+                return Err("WAV 采样帧不完整".into());
+            }
             match (tag, bits) {
                 (1, 16) => {
                     for chunk in body.chunks_exact(2) {
@@ -166,7 +177,11 @@ fn parse_wav(data: &[u8]) -> Result<AudioClip, String> {
                 }
                 (3, 32) => {
                     for chunk in body.chunks_exact(4) {
-                        samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                        let sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                        if !sample.is_finite() {
+                            return Err("WAV 采样值不是有限数".into());
+                        }
+                        samples.push(sample);
                     }
                 }
                 _ => {

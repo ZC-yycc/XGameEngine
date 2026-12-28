@@ -8,6 +8,7 @@ use eframe::egui::{self, vec2, RichText, Ui};
 use std::cell::Cell;
 use xgc_base::EntityId;
 use xgc_world::Material;
+mod audio;
 mod geometry;
 mod source;
 
@@ -38,6 +39,7 @@ fn icon_for(slot: Binding) -> Icon {
         Binding::Model => Icon::Cube,
         Binding::Material => Icon::Material,
         Binding::Script(_) => Icon::Code,
+        Binding::Audio => Icon::Sound,
     }
 }
 
@@ -51,8 +53,11 @@ impl ResourceField<'_> {
             None => ("引用异常".into(), AXES[0]),
         };
         let script = matches!(self.slot, Binding::Script(_));
-        let size = if script {
-            vec2(ui.available_width(), 25.)
+        let size = if !self.slot.affects_viewport() {
+            vec2(
+                ui.available_width(),
+                if script { 25. } else { ui.available_height() },
+            )
         } else {
             vec2((ui.available_width() - 52.).max(30.), ui.available_height())
         };
@@ -60,7 +65,7 @@ impl ResourceField<'_> {
             size,
             egui::Button::new(RichText::new(label).color(color)).truncate(),
         );
-        if script && self.reveal == Some(self.slot) {
+        if !self.slot.affects_viewport() && self.reveal == Some(self.slot) {
             res.scroll_to_me(Some(egui::Align::Center));
             res.request_focus();
         }
@@ -90,7 +95,7 @@ impl ResourceField<'_> {
             path.unwrap_or(self.slot.label()),
             self.slot.extensions()
         ));
-        if !script
+        if self.slot.affects_viewport()
             && ui
                 .add_sized(
                     vec2(44., size.y),
@@ -108,6 +113,7 @@ impl ResourceField<'_> {
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
+    audition: audio::Audition,
     reveal_source: bool,
     target: Option<EntityId>,
     path: Option<String>,
@@ -182,7 +188,7 @@ impl EditorApp<'_> {
                 let reference = library.reference(&path)?;
                 self.state
                     .bind_resource(slot, id, Some((&path, reference, None)))?;
-                if !matches!(slot, Binding::Script(_)) {
+                if slot.affects_viewport() {
                     self.original_color = Some(id);
                 }
                 Ok(())
@@ -203,6 +209,7 @@ impl EditorApp<'_> {
         let mut picker = Picker {
             slot,
             geometry: Default::default(),
+            audition: Default::default(),
             reveal_source: false,
             target,
             path: None,
@@ -276,7 +283,7 @@ impl EditorApp<'_> {
                 };
                 match result {
                     Ok(()) => {
-                        if !matches!(picker.slot, Binding::Script(_)) {
+                        if picker.slot.affects_viewport() {
                             self.original_color = Some(id);
                         }
                         self.status = Some(format!(
@@ -298,6 +305,7 @@ impl EditorApp<'_> {
 
 impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
+        self.audition = Default::default();
         self.geometry = Default::default();
         self.reveal_source = true;
         self.preview = Some(state.preview_resource(self.slot, &path));
@@ -367,7 +375,7 @@ impl Picker {
                                 let res = ui
                                     .add_sized(
                                         vec2(ui.available_width(), 27.),
-                                        egui::Button::new(if matches!(slot, Binding::Script(_)) {
+                                        egui::Button::new(if !slot.affects_viewport() {
                                             path.to_owned()
                                         } else {
                                             filename(path)
@@ -412,6 +420,7 @@ impl Picker {
             }
             if self.path.is_some() && tool(ui, Icon::Search, "查找异常", GOLD, false).clicked()
             {
+                self.audition = Default::default();
                 self.path = None;
                 self.preview = None;
                 self.error = None;
@@ -493,6 +502,7 @@ impl Picker {
             Err(e) => warning(ui, &e),
         }
         match &self.preview {
+            Some(Ok(Preview::Audio(audio))) => self.audition.draw(ui, audio),
             Some(Ok(Preview::Script(script))) => {
                 source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
             }
@@ -532,6 +542,7 @@ impl Picker {
         let mut next = None;
         ui.separator();
         let matches = self.report.rows(self.path.as_deref());
+        let lua = self.report.lua_rows(self.path.as_deref());
         ui.horizontal(|ui| {
             ui.strong(format!(
                 "{} · {}",
@@ -542,7 +553,12 @@ impl Picker {
                 },
                 matches.len()
             ));
-            ui.colored_label(MUTED, "场景草稿、其他场景与已收录预制体");
+            if self.slot == Binding::Audio {
+                ui.colored_label(MUTED,format!("音频源   /   Lua 路径 · {}",lua.len()))
+                    .on_hover_text("场景草稿、其他场景和已收录预制体的音频源及已挂载脚本。只检查 WAV 路径字面量。");
+            } else {
+                ui.colored_label(MUTED, "场景草稿、其他场景与已收录预制体");
+            }
         });
         egui::ScrollArea::vertical()
             .id_salt(("usage", &self.path))
@@ -555,7 +571,7 @@ impl Picker {
             .show_rows(
                 ui,
                 23.,
-                matches.len() + self.report.errors.len(),
+                matches.len() + self.report.errors.len() + lua.len(),
                 |ui, range| {
                     for index in range {
                         if let Some(error) = self.report.errors.get(index) {
@@ -564,10 +580,22 @@ impl Picker {
                             });
                             continue;
                         }
-                        let row = &matches[index - self.report.errors.len()];
+                        let i = index - self.report.errors.len();
+                        if i >= matches.len() {
+                            let label = format!("Lua 路径 · {}", lua[i - matches.len()]);
+                            ui.add_sized(
+                                vec2(ui.available_width(), 23.),
+                                egui::Label::new(&label).truncate(),
+                            )
+                            .on_hover_text(format!(
+                                "{label}\n在脚本中修改路径，使用「脚本引用」定位挂载实体。"
+                            ));
+                            continue;
+                        }
+                        let row = &matches[i];
                         let mut label =
                             format!("{} · #{} {}", row.source, row.entity.raw(), row.name);
-                        if matches!(row.slot, Binding::Script(_)) {
+                        if !row.slot.affects_viewport() {
                             label.push_str(&format!(" · {}", row.slot.field_path()));
                         }
                         let hint = format!("{label}\n{}\n{}", row.slot.qualified(), row.reference);

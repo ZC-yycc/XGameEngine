@@ -30,7 +30,7 @@ impl EditorApp<'_> {
             };
             ui.colored_label(MUTED, count);
             ui.allocate_ui(
-                egui::vec2((ui.available_width() - 508.).clamp(95., 320.), 27.),
+                egui::vec2((ui.available_width() - 598.).clamp(95., 320.), 27.),
                 |ui| search(ui, &mut self.asset_query, "Search assets"),
             );
             egui::ComboBox::from_id_salt("kind")
@@ -57,6 +57,7 @@ impl EditorApp<'_> {
                 (Binding::Material, Icon::Details),
                 (Binding::Model, Icon::Cube),
                 (Binding::Script(None), Icon::Code),
+                (Binding::Audio, Icon::Sound),
             ] {
                 let label = slot.label();
                 if tool(ui, icon, &format!("{label}引用"), BLUE, false)

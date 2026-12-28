@@ -473,6 +473,15 @@ fn script_reference_uses_search_paths(relative: &str) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("wav"))
 }
 
+/// 编辑器和打包共用同一套 Lua 字面量规则，只取可能指向资产的相对路径。
+/// 不推断运行分支或动态拼接的路径，是否命中实际文件由调用方检查。
+pub fn script_asset_references(text: &str) -> impl Iterator<Item = String> {
+    lua_string_literals(text)
+        .into_iter()
+        .filter_map(|s| normalize_project_relative(s.trim()).ok())
+        .filter(|path| is_script_asset_reference(path))
+}
+
 /// 收集一个脚本里按字符串引用的真实项目资产；缺失或非项目相对路径留给运行时按原语义报错。
 fn script_asset_dependencies(
     root: &Path,
@@ -488,15 +497,7 @@ fn script_asset_dependencies(
         Err(_) => return Ok(Vec::new()),
     };
     let mut paths = Vec::new();
-    for literal in lua_string_literals(&text) {
-        let reference = literal.trim();
-        // 只收项目相对路径：`guid://` 需要资产目录才能定位，脚本里也看不出它是不是资产引用。
-        let Ok(relative) = normalize_project_relative(reference) else {
-            continue;
-        };
-        if !is_script_asset_reference(&relative) {
-            continue;
-        }
+    for relative in script_asset_references(&text) {
         let direct = SearchPaths::default();
         let search = if script_reference_uses_search_paths(&relative) {
             search

@@ -1,0 +1,351 @@
+//! 资源预览和字段命令须独立于 Play。只有显式的设备测试会打开输出流。
+use super::{
+    egui, materials::drag, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi,
+};
+use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use std::{fs, path::Path};
+use xgc_reflect::{Component, Value};
+use xgc_world::{AudioSource, Script};
+
+const ID: EntityId = EntityId::from_raw(16);
+const BEEP: &str = "guid://9b1f53440712e1c691708b1f952e9208";
+const OLD: &str = "Resources/Beep.wav";
+const NEW: &str = "Resources/Click.wav";
+
+fn source(state: &EditorState) -> &AudioSource {
+    let w = state.world();
+    w.get(w.key(ID).unwrap()).unwrap()
+}
+
+fn pulse(path: &Path) {
+    let mut samples = vec![0.; 8000];
+    for (i, sample) in samples.iter_mut().take(500).enumerate() {
+        *sample = (if i % 2 == 0 { 0.01 } else { -0.01 }) * (1. - i as f32 / 500.);
+    }
+    xgc_sim::write_wav_mono(path, 8000, &samples).unwrap();
+}
+
+fn workspace(reference: &str) -> (Scratch, HierarchyUi<'static>) {
+    let tmp = static_project();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
+    data.entities.retain(|e| e.id == ID);
+    let field = |id| {
+        data.entities[0]
+            .components
+            .iter()
+            .position(|c| c.component == id)
+            .unwrap()
+    };
+    let (script, audio) = (field(Script::ID), field(AudioSource::ID));
+    data.entities[0].components[script].fields[0].1 =
+        Value::List(vec![Value::String("Scripts/fx.lua".into())]);
+    data.entities[0].components[audio].fields[0].1 = Value::String(reference.into());
+    xgc_store::save_world(&tmp.0.join("showcase.json"), &data).unwrap();
+    for dir in ["Resources", "Scripts", "Library"] {
+        fs::create_dir_all(tmp.0.join(dir)).unwrap();
+    }
+    for file in ["Beep.wav", "Beep.wav.meta"] {
+        fs::copy(
+            src.join("Resources/Audio").join(file),
+            tmp.0.join("Resources").join(file),
+        )
+        .unwrap();
+    }
+    pulse(&tmp.0.join(NEW));
+    fs::write(tmp.0.join("Resources/Bad.wav"), "bad").unwrap();
+    fs::write(tmp.0.join("Resources/Unsupported.ogg"), "bad").unwrap();
+    fs::write(
+        tmp.0.join("Scripts/fx.lua"),
+        "-- 'Click.wav'\nlocal fx = [[Beep.wav]]\nlocal also = 'Resources/Beep.wav'",
+    )
+    .unwrap();
+    fs::write(tmp.0.join("Scripts/unused.lua"), "local fx = 'Click.wav'").unwrap();
+    let manifest = tmp.0.join("project.xgc");
+    let mut project = xgc_store::load_project(&manifest).unwrap();
+    project.search_paths = vec!["Library".into(), "Resources".into()];
+    xgc_store::save_project(&manifest, &project).unwrap();
+    let mut state = EditorState::open(&tmp.0).unwrap();
+    state.select(Some(ID));
+    let mut ui = HierarchyUi::with_state(state, 1280);
+    ui.app.field_query = "audio.source".into();
+    (tmp, ui)
+}
+
+#[test]
+fn replace_clip_preserves_source_parameters_history_and_script_dependencies() {
+    let (tmp, mut ui) = workspace(BEEP);
+    let old = source(&ui.app.state).clone();
+    let scene = tmp.0.join("showcase.json");
+    let before = fs::read(&scene).unwrap();
+    click(&mut ui, "Beep.wav");
+    let out = ui.frame(vec![]);
+    text(&out, "#16 Spinner · audio.source.clip");
+    text(&out, "试听");
+    text(&out, "引用位置 · 1");
+    text(&out, "Lua 路径 · Scripts/fx.lua");
+    assert!(visible_text(&out, "Resources/Unsupported.ogg").is_none());
+    click(&mut ui, "搜索音频路径");
+    ui.frame(vec![egui::Event::Text("cLiCk".into())]);
+    assert!(visible_text(&ui.frame(vec![]), "Resources/Bad.wav").is_none());
+    click(&mut ui, NEW);
+    let out = ui.frame(vec![]);
+    text(&out, "1.000 秒 · 8000 Hz · 1 声道");
+    assert!(visible_text(&out, "Lua 路径 · Scripts/fx.lua").is_none());
+    assert!(visible_text(&out, "Lua 路径 · Scripts/unused.lua").is_none());
+    click(&mut ui, "应用音频");
+    let next = AudioSource {
+        clip: NEW.into(),
+        ..old.clone()
+    };
+    assert_eq!(source(&ui.app.state), &next);
+    assert_eq!(ui.app.original_color, None);
+    ui.app.state.undo().unwrap();
+    assert_eq!(source(&ui.app.state), &old);
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    ui.app.state.redo().unwrap();
+    assert_eq!(fs::read(&scene).unwrap(), before);
+    click(&mut ui, "Save");
+    assert_eq!(source(&EditorState::open(&tmp.0).unwrap()), &next);
+    assert!(!tmp.0.join("Resources/Click.wav.meta").exists());
+    click(&mut ui, "Click.wav");
+    click(&mut ui, OLD);
+    let out = ui.frame(vec![]);
+    text(&out, "引用位置 · 0");
+    text(&out, "Lua 路径 · Scripts/fx.lua");
+}
+
+#[test]
+fn missing_clip_can_be_located_repaired_and_cleared() {
+    let (_tmp, mut ui) = workspace("lost.wav");
+    ui.app.state.select(None);
+    click(&mut ui, "Content Browser");
+    click(&mut ui, "音频引用");
+    text(&ui.frame(vec![]), "异常引用 · 1");
+    click(&mut ui, "showcase.json · #16 Spinner · clip");
+    assert_eq!(ui.app.state.selected(), Some(ID));
+    assert_eq!(ui.app.field_query, "audio.source");
+    click(&mut ui, "引用异常");
+    click(&mut ui, OLD);
+    click(&mut ui, "应用音频");
+    assert_eq!(source(&ui.app.state).clip, BEEP);
+    click(&mut ui, "Beep.wav");
+    click(&mut ui, "清除引用");
+    assert!(source(&ui.app.state).clip.is_empty());
+    ui.app.state.undo().unwrap();
+    assert_eq!(source(&ui.app.state).clip, BEEP);
+    ui.app.state.undo().unwrap();
+    assert_eq!(source(&ui.app.state).clip, "lost.wav");
+}
+
+#[test]
+fn drag_rejects_wrong_types_and_invalid_wav() {
+    let (_tmp, mut ui) = workspace("lost.wav");
+    for bad in ["fx.lua", "Unsupported.ogg", "Bad.wav"] {
+        ui.app.status = None;
+        drag(&mut ui, bad, "引用异常");
+        assert!(!ui.app.state.can_undo());
+        assert!(ui.app.status.is_some(), "{bad} 未收到拖放");
+    }
+    ui.app.status = None;
+    drag(&mut ui, "Click.wav", "引用异常");
+    assert_eq!(source(&ui.app.state).clip, NEW, "{:?}", ui.app.status);
+    assert_eq!(ui.app.original_color, None);
+    ui.app.state.undo().unwrap();
+    assert_eq!(source(&ui.app.state).clip, "lost.wav");
+}
+
+#[test]
+fn reject_changed_samples_or_metadata_and_keep_search_path_precedence() {
+    let (tmp, mut ui) = workspace("Beep.wav");
+    click(&mut ui, "Beep.wav");
+    click(&mut ui, "应用音频");
+    assert_eq!(source(&ui.app.state).clip, "Beep.wav");
+    assert!(!ui.app.state.can_undo());
+    click(&mut ui, "Beep.wav");
+    click(&mut ui, NEW);
+    xgc_sim::write_wav_mono(&tmp.0.join(NEW), 8000, &[0.; 8000]).unwrap();
+    click(&mut ui, "应用音频");
+    assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
+    click(&mut ui, "取消");
+    pulse(&tmp.0.join("Library/Beep.wav"));
+    click(&mut ui, "Beep.wav");
+    click(&mut ui, "刷新");
+    text(&ui.frame(vec![]), "引用位置 · 0");
+    click(&mut ui, "取消");
+    click(&mut ui, "Beep.wav");
+    let out = ui.frame(vec![]);
+    text(&out, "Library/Beep.wav");
+    text(&out, "引用位置 · 1");
+    click(&mut ui, OLD);
+    fs::remove_file(tmp.0.join("Resources/Beep.wav.meta")).unwrap();
+    click(&mut ui, "应用音频");
+    assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
+}
+
+#[test]
+fn audio_report_separates_draft_other_scene_prefab_and_missing_lua_paths() {
+    let (tmp, mut ui) = workspace(BEEP);
+    let mut data = xgc_store::load_world(&tmp.0.join("showcase.json")).unwrap();
+    data.entities[0].id = EntityId::from_raw(23);
+    xgc_store::save_world(&tmp.0.join("empty.json"), &data).unwrap();
+    xgc_store::save_prefab(
+        &tmp.0.join("Resources/fx.prefab.json"),
+        &xgc_store::PrefabDefinition::Flat { world: data },
+    )
+    .unwrap();
+    fs::write(tmp.0.join("Scripts/fx.lua"), "local fx = 'gone.wav'").unwrap();
+    click(&mut ui, "Beep.wav");
+    click(&mut ui, NEW);
+    click(&mut ui, "应用音频");
+    click(&mut ui, "Click.wav");
+    click(&mut ui, OLD);
+    let out = ui.frame(vec![]);
+    text(&out, "引用位置 · 2");
+    text(&out, "empty.json · #23 Spinner · clip");
+    text(&out, "Resources/fx.prefab.json · #23 Spinner · clip");
+    click(&mut ui, "查找异常");
+    let out = ui.frame(vec![]);
+    text(&out, "异常引用 · 0");
+    text(&out, "Lua 路径 · Scripts/fx.lua → gone.wav");
+    click(&mut ui, "取消");
+    assert_eq!(source(&ui.app.state).clip, NEW);
+}
+
+#[test]
+fn dragging_from_filtered_browser_replaces_a_valid_clip() {
+    let (_tmp, mut ui) = workspace(BEEP);
+    ui.app.asset_query = "click.wav".into();
+    drag(&mut ui, "Click.wav", "Beep.wav");
+    assert_eq!(source(&ui.app.state).clip, NEW, "{:?}", ui.app.status);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(source(&ui.app.state).clip, BEEP);
+}
+
+#[test]
+#[ignore = "需要默认音频输出设备。只在独立临时工程里播放低电平测试脉冲"]
+fn audition_can_stop_switch_cancel_refresh_and_finish_on_device() {
+    let (tmp, mut ui) = workspace(NEW);
+    let scene = tmp.0.join("showcase.json");
+    let before = fs::read(&scene).unwrap();
+    let old = source(&ui.app.state).clone();
+    click(&mut ui, "Click.wav");
+    for action in ["停止试听", OLD, "刷新", "查找异常", "取消", "自然结束"] {
+        click(&mut ui, "试听");
+        text(&ui.frame(vec![]), "停止试听");
+        if action == "自然结束" {
+            let start = std::time::Instant::now();
+            while visible_text(&ui.frame(vec![]), "试听").is_none() {
+                assert!(start.elapsed().as_secs() < 5, "设备没有消费完 PCM");
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(start.elapsed().as_millis() >= 500, "过早关流");
+        } else {
+            click(&mut ui, action);
+            assert!(visible_text(&ui.frame(vec![]), "停止试听").is_none());
+            match action {
+                "取消" => {
+                    assert!(ui.app.prompt.is_none());
+                    click(&mut ui, "Click.wav");
+                }
+                "查找异常" | OLD => {
+                    click(&mut ui, NEW);
+                }
+                _ => {}
+            }
+        }
+        assert!(!ui.app.state.is_playing() && !ui.app.state.can_undo());
+        assert_eq!(source(&ui.app.state), &old);
+        assert_eq!(fs::read(&scene).unwrap(), before);
+    }
+}
+
+#[test]
+#[ignore = "需要 GPU 和已准备的 XGC_SAVE_PROJECT。使用全新的 XGC_AUDIO_OUTPUT 目录"]
+fn xgame_audio_picker_at_three_widths() {
+    use super::{gpu::press, EditorApp};
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_AUDIO_OUTPUT").unwrap());
+    for width in [1280, 1440, 1920] {
+        let target = out.join(format!("音频 试作 {width}"));
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.save_project_as(&target).unwrap();
+        let old = source(&state).clone();
+        assert_eq!(old.clip, BEEP);
+        let next = "Resources/Audio/Click.wav";
+        pulse(&target.join(next));
+        pulse(&target.join("Resources/Audio/Unused.wav"));
+        let mut app = EditorApp::new(state, Default::default());
+        let mut frame = super::gpu::frames(width);
+        let shot = |step: &str| out.join(format!("{step}-{width}.png"));
+        press(width, &mut frame, &mut app, "16  Spinner", None);
+        press(width, &mut frame, &mut app, "Search properties", None);
+        frame(
+            &mut app,
+            vec![egui::Event::Text("audio.source".into())],
+            None,
+        );
+        let scene = target.join("scenes/showcase.json");
+        let before = fs::read(&scene).unwrap();
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Beep.wav",
+            Some(&shot("source")),
+        );
+        let (screen, _) = frame(&mut app, vec![], None);
+        text(&screen, "Lua 路径 · Scripts/Jumper.lua");
+        press(width, &mut frame, &mut app, next, Some(&shot("shared")));
+        press(width, &mut frame, &mut app, "取消", Some(&shot("preview")));
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+        press(width, &mut frame, &mut app, "Beep.wav", None);
+        press(width, &mut frame, &mut app, next, None);
+        press(width, &mut frame, &mut app, "应用音频", None);
+        let expected = AudioSource {
+            clip: next.into(),
+            ..old.clone()
+        };
+        assert_eq!(source(&app.state), &expected);
+        assert_eq!(app.original_color, None);
+        press(width, &mut frame, &mut app, "Undo", Some(&shot("replaced")));
+        assert_eq!(source(&app.state), &old);
+        press(width, &mut frame, &mut app, "Redo", None);
+        assert_eq!(fs::read(&scene).unwrap(), before);
+        press(width, &mut frame, &mut app, "Save", None);
+        app.state = EditorState::open(&target).unwrap();
+        app.reset_scene_panels();
+        app.refresh_assets();
+        assert_eq!(source(&app.state), &expected);
+        press(width, &mut frame, &mut app, "Content Browser", None);
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "音频引用",
+            Some(&shot("browser")),
+        );
+        text(&frame(&mut app, vec![], None).0, "异常引用 · 0");
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Resources/Audio/Beep.wav",
+            None,
+        );
+        let (screen, _) = frame(&mut app, vec![], None);
+        text(&screen, "引用位置 · 0");
+        text(&screen, "Lua 路径 · Scripts/Jumper.lua");
+        press(width, &mut frame, &mut app, next, Some(&shot("lua")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "scenes/showcase.json · #16 Spinner · clip",
+            Some(&shot("locate")),
+        );
+        assert_eq!(app.state.selected(), Some(ID));
+        assert_eq!(app.field_query, "audio.source");
+        assert!(!app.state.is_dirty());
+    }
+}
