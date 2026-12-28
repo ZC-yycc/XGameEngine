@@ -2,12 +2,16 @@
 
 import argparse
 from contextlib import ExitStack
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
+import stat
 import sys
 import time
 import uuid
+import zipfile
 
 import city
 import crowd
@@ -27,15 +31,52 @@ GROUPS = {"s1": city.PROGRAMS, "s2-s4": tuple(systems.CASES), "s3": crowd.PROGRA
 PROGRAMS = tuple(dict.fromkeys(name for names in GROUPS.values() for name in names))
 
 
-def inventory(folder):
-    # 只包含原始证据。S5 的 15 份资产仍由各轮的源指纹和文件身份核对。
+def evidence_mode(path):
+    info = path.lstat()
+    require(not stat.S_ISLNK(info.st_mode) and not (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ), f"证据不能是链接 {path}")
+    return info.st_mode
+
+
+def evidence_paths(folder):
+    # 只遍历实际目录，不能按清单里的路径打开文件。先判定再下探，避免越过 Windows 联接。
     files = {}
-    for file in sorted(folder.rglob("*")):
-        require(not file.is_symlink(), f"证据不能是符号链接 {file.name}")
-        if file.is_file():
-            files[file.relative_to(folder).as_posix()] = digest(file)
-    require(files, f"{folder.name} 没有采集记录")
-    return files
+    pending = [folder]
+    while pending:
+        path = pending.pop()
+        mode = evidence_mode(path)
+        if stat.S_ISDIR(mode):
+            # 空轮次没有文件名可记，不能在生成快照时悄悄消失。
+            children = list(path.iterdir())
+            require(children, f"证据目录为空 {path}")
+            pending.extend(children)
+        else:
+            require(path != folder and stat.S_ISREG(mode), f"证据不是普通文件 {path}")
+            files[path.relative_to(folder).as_posix()] = path
+    return dict(sorted(files.items()))
+
+
+def inventory(folder):
+    return {name: digest(path) for name, path in evidence_paths(folder).items()}
+
+
+def review_snapshot(folder, expected, review):
+    # 同一文件两次打开可能得到不同内容。复算只用通过本批摘要核对的原文。
+    # 沿用静态城的只读 ZIP 入口，每组只保留一份未压缩证据，不装入 S5 的资产副本。
+    paths = evidence_paths(folder)
+    require(paths.keys() == expected.keys(), f"{folder.name} 文件清单与采集时不同")
+    with io.BytesIO() as image:
+        image.name = folder.as_posix()
+        with zipfile.ZipFile(image, "w") as archive:
+            for name, path in paths.items():
+                raw = path.read_bytes()
+                observed = hashlib.sha256(raw).hexdigest()
+                require(observed == expected[name],
+                        f"{path} 文件清单摘要不符，预期 {expected[name]}，实读 {observed}")
+                archive.writestr(name, raw)
+        with zipfile.ZipFile(image) as archive:
+            return review(zipfile.Path(archive))
 
 
 def capture(root, *, supplied=None):
@@ -104,7 +145,9 @@ def check_group(group, result, manifest):
 
 def verify(root, *, expected=None):
     require(__debug__, "验收必须启用 Python 断言")
-    manifest = json.loads((root / "matrix.json").read_bytes())
+    manifest_path = root / "matrix.json"
+    require(stat.S_ISREG(evidence_mode(manifest_path)), "批次清单不是普通文件")
+    manifest = json.loads(manifest_path.read_bytes())
     require(re.fullmatch("[a-f0-9]{32}", manifest["batch"]), "采集批号无效")
     binaries = manifest["binaries"]
     if expected is not None:
@@ -123,10 +166,8 @@ def verify(root, *, expected=None):
         start, end = group["start_ns"], group["end_ns"]
         require(type(start) is int and type(end) is int and previous <= start < end, f"{name} 采集区间异常")
         previous = end
-        folder = root / name
-        require(not folder.is_symlink() and inventory(folder) == group["files"], f"{name} 文件清单与采集时不同")
         # 清单只证明文件未变。必须重新走场景预算和画面检查，不读取任何汇总通过标志。
-        result = reviews[name](folder)
+        result = review_snapshot(root / name, group["files"], reviews[name])
         check_group(group, result, manifest)
         adapters.add(result["adapter"])
         require(len(adapters) == 1, f"{name} 显卡、驱动或后端不同")

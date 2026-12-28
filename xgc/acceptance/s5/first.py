@@ -120,7 +120,8 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
         raise RuntimeError("验收必须启用 Python 断言")
     assert folder.name == receipt["session"] and receipt["copy"] == "robocopy /J"
     assert ("memory_sha256" in receipt) == polled
-    assert (folder / "memory.json.gz").is_file() == polled
+    memory = folder / "memory.json.gz"
+    assert (memory.exists() and memory.is_file()) == polled
     assert re.fullmatch(r"2gib-\d+-\d+", receipt["run"])
     assert re.fullmatch(
         r"S5 profile=2gib steps=3600 simulated_seconds=60\.000 zones=128 viewport=1280x720 "
@@ -131,7 +132,9 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
     if mode == "window":
         expected.add("present")
     assert set(receipt["sha256"]) == expected
-    assert {p.name for p in folder.glob("*.tsv.gz")} == {f"{t}.tsv.gz" for t in expected}
+    # Python 3.11 的 zipfile.Path 没有 glob。只查看本轮直属表，仍拒绝额外表。
+    tables = {p.name for p in folder.iterdir() if p.name.lower().endswith(".tsv.gz")}
+    assert tables == {f"{t}.tsv.gz" for t in expected}
     raw = {}
     for name in expected:
         raw[name] = read_payload(folder / f"{name}.tsv.gz", receipt["sha256"][name])
@@ -159,7 +162,7 @@ def check_round(folder, receipt, mode, reference, *, polled=False):
 
 
 def load_series(root, mode):
-    folders = sorted(p for p in root.iterdir() if p.is_dir())
+    folders = sorted((p for p in root.iterdir() if p.is_dir()), key=lambda p: p.name)
     records = [json.loads((p / "receipt.json").read_text(encoding="utf8")) for p in folders]
     check_series(records, mode, group=root.name)
     return list(zip(folders, records))

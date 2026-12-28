@@ -5,9 +5,11 @@ import io
 import itertools
 import json
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -172,22 +174,100 @@ class MatrixTests(unittest.TestCase):
         memory = json.loads(path.read_bytes())
         memory["peak_working_set_bytes"] = systems.BUDGET["peak_bytes"]
         path.write_text(json.dumps(memory), encoding="utf8")
-        with self.assertRaisesRegex(ValueError, "文件清单"):
+        with self.assertRaisesRegex(ValueError, "文件清单") as failure:
             matrix.verify(self.root)
+        for detail in (row["log"], row["log_sha256"], digest(path)):
+            self.assertIn(detail, str(failure.exception))
         group["files"][row["log"]] = row["log_sha256"] = digest(path)
         self.save(data)
         with self.assertRaisesRegex(ValueError, "peak_bytes"):
             matrix.verify(self.root)
 
-    def test_existing_individual_results_use_different_players(self):
-        with zipfile.ZipFile(city.EVIDENCE) as archive:
-            player = json.loads(archive.read("receipt.json"))["binaries"]["player"]
-        other = json.loads((crowd.EVIDENCE / "receipt.json").read_bytes())
-        self.assertNotEqual(player, other["player_sha256"])
-        hashes = dict(player=other["player_sha256"], crowd=other["exe_sha256"])
+    def test_later_read_cannot_hide_a_sealed_over_budget_run(self):
+        self.capture()
+        data = self.manifest()
+        group = data["groups"][1]
+        row = group["processes"][-1]
+        path = self.root / "s2-s4" / row["log"]
+        original = path.read_bytes()
+        failed = json.loads(original)
+        failed["peak_working_set_bytes"] = systems.BUDGET["peak_bytes"]
+        path.write_bytes(json.dumps(failed).encode())
+        group["files"][row["log"]] = row["log_sha256"] = digest(path)
+        self.save(data)
+
+        # 复算开始前换回未超限的原件。只有封存的超限样本能代表本轮。
+        review = systems.verify
+
+        def replace_then_review(folder):
+            path.write_bytes(original)
+            return review(folder)
+
+        with patch.object(systems, "verify", side_effect=replace_then_review), \
+                self.assertRaisesRegex(ValueError, "peak_bytes"):
+            matrix.verify(self.root)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, "文件清单"):
+            matrix.verify(self.root)
+
+    def test_empty_extra_round_must_not_disappear_from_snapshot(self):
+        self.capture()
+        (self.root / "s5" / "extra-round").mkdir()
+        with self.assertRaisesRegex(ValueError, "extra-round"):
+            matrix.verify(self.root)
+
+    def test_manifest_and_groups_reject_windows_reparse_points(self):
+        self.capture()
+        original = Path.lstat
+
+        def reparse(path):
+            info = original(path)
+            if path == replaced:
+                return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return info
+
+        for name in ("matrix.json", "s5", "s6/fixture"):
+            replaced = self.root / name
+            with self.subTest(name=name), patch.object(Path, "lstat", reparse), \
+                    self.assertRaisesRegex(ValueError, "链接"):
+                matrix.verify(self.root)
+
+    def test_each_group_reads_the_bytes_matching_its_inventory_only_once(self):
+        self.capture()
+        opened = {}
+        original = Path.open
+
+        def observe(path, *args, **kwargs):
+            if path.is_relative_to(self.root):
+                key = path.relative_to(self.root).as_posix()
+                opened[key] = opened.get(key, 0) + 1
+            return original(path, *args, **kwargs)
+
+        expected = {"matrix.json": 1}
+        for group in self.manifest()["groups"]:
+            expected.update({f"{group['name']}/{name}": 1 for name in group["files"]})
+        with patch.object(Path, "open", observe):
+            self.assertEqual(matrix.verify(self.root)["scenes"], 6)
+        self.assertEqual(opened, expected)
+
+
+class RecordedSnapshots(unittest.TestCase):
+    def test_scene_evidence_still_uses_different_players_after_full_review(self):
+        # 三组原件分别跑完画面、进程和预算复核，再证明它们不能合成同一批。
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            root = Path(tmp) / "s1"
+            with zipfile.ZipFile(city.EVIDENCE) as archive:
+                archive.extractall(root)
+            static = matrix.review_snapshot(root, matrix.inventory(root), city.verify)
+            people = matrix.review_snapshot(crowd.EVIDENCE, matrix.inventory(crowd.EVIDENCE), crowd.verify)
+            ui = matrix.review_snapshot(editor.EVIDENCE, matrix.inventory(editor.EVIDENCE), editor.verify)
+        self.assertEqual(static["adapter"], people["adapter"])
+        self.assertEqual(people["adapter"], ui["adapter"])
+        self.assertEqual(ui["covered_pixels"], 52493)
+        player = static["binaries"]["player"]
+        self.assertNotEqual(player, people["binaries"]["player"])
         with self.assertRaisesRegex(ValueError, "程序"):
-            matrix.check_group({"name": "s3"}, {"binaries": hashes},
-                               {"binaries": hashes | {"player": player}})
+            matrix.check_group({"name": "s3"}, people, {"binaries": people["binaries"] | {"player": player}})
 
 
 if __name__ == "__main__":

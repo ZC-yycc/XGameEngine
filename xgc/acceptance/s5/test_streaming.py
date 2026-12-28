@@ -38,6 +38,34 @@ def restore_tables(folder, log, temp):
 
 
 class RecordedTrials(unittest.TestCase):
+    def test_snapshot_preserves_order_and_over_budget_round(self):
+        # 只取五份真实收据和首轮原表。归档故意逆序，不能以文件写入顺序替代采集轮次。
+        batch = "4fd07e72770742519ad7df912f09a3dc"
+        sessions = [streaming.session(batch, "headless", i) for i in range(1, 6)]
+        data = io.BytesIO()
+        with zipfile.ZipFile(DATA / "diagnostics/joint-20261228.zip") as source, \
+                zipfile.ZipFile(data, "w") as snapshot:
+            for name in reversed(source.namelist()):
+                if name.startswith(f"headless/{sessions[0]}/") or (
+                        name.startswith("headless/") and name.endswith("/receipt.json")):
+                    snapshot.writestr(name, source.read(name))
+        with zipfile.ZipFile(data) as snapshot:
+            root = zipfile.Path(snapshot) / "headless"
+            runs = load_series(root, "headless")
+            self.assertEqual([folder.name for folder, _ in runs], sessions)
+            reference = verify(HERE / "rounds-release/new-headless-r1.summary.json", None)[0]
+            metrics, _ = streaming.check_trial("headless", *runs[0], {"headless": reference})
+            self.assertFalse(metrics["passed"])
+            self.assertEqual(metrics["p99_ms"], 194.8854)
+            with self.assertRaises(AssertionError):
+                check_round(*runs[1], "headless", reference)
+        with zipfile.ZipFile(data, "a") as snapshot:
+            snapshot.writestr(f"headless/{sessions[0]}/extra.tsv.gz", b"")
+        with zipfile.ZipFile(data) as snapshot:
+            folder, record = load_series(zipfile.Path(snapshot) / "headless", "headless")[0]
+            with self.assertRaises(AssertionError):
+                check_round(folder, record, "headless", reference)
+
     def test_first_pipeline_pair_and_failed_second_launch(self):
         archive = DATA / "diagnostics/first-pipeline-20261228.zip"
         self.assertEqual(capture_first.digest(archive),

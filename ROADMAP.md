@@ -31,6 +31,7 @@
 - [ ] [M3 超过两个刷新周期的输出延迟消除与复验](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M5 六场景中档联合采集、交叉核对与离线回归](xgc/acceptance/README.md#六场景中档联合验收)。
 - [x] [M5 六场景中档离线包与异机准备](xgc/acceptance/README.md#六场景离线包)。
+- [x] [M5 六场景用同一份原始记录校验和复算](xgc/acceptance/README.md#联合复核的原始记录)。
 - [ ] [M5 六场景中档同批实测全部达标](xgc/acceptance/README.md#本轮核对)。
 - [x] [S1 与 S5 采集程序启动校验、异常副本拦截与回归](xgc/acceptance/s5/README.md#2026-12-28-验收机与程序校验)。
 - [ ] [验收机内存故障检修与稳定性复测](xgc/acceptance/s5/README.md#恢复采集)。
