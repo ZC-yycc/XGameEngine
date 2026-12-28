@@ -1,5 +1,6 @@
 """缺帧、错序或同一帧重复通道均不可充当实窗收据。"""
 
+from contextlib import redirect_stdout
 import csv
 import gzip
 import io
@@ -9,9 +10,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 import capture_first
-from first import FIXTURE, GPU, HERE, check_pairs, check_round, check_series, load_series
+from first import FIXTURE, GPU, HERE, check_pairs, check_round, check_series, load_series, verify_series
 from verify import verify
 
 
@@ -292,6 +294,54 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(field=next(iter(changed))), patch.dict(head[0], changed):
                 with self.assertRaises(AssertionError):
                     check_pairs(base, head, "headless")
+
+    def test_offline_startup_requires_one_batch_and_non_overlapping_pairs(self):
+        root = EVIDENCE / "startup"
+        base, head = [[r for _, r in load_series(root / side, "window")] for side in ("base", "head")]
+        expected = {"base": base[0]["exe_sha256"], "head": head[0]["exe_sha256"]}
+        # 封存的五对可复算原有对照，但不能充当新采集的一批。
+        check_pairs(base, head, "window")
+        with self.assertRaisesRegex(AssertionError, "批号"):
+            verify_series(root, "window", paired=True, startup=True, expected=expected)
+        prefix = "session-first-window-" + "a" * 32
+        for side, records in (("base", base), ("head", head)):
+            for i, record in enumerate(records, 1):
+                record["session"] = f"{prefix}-{i}-{side}"
+        check_pairs(base, head, "window", expected=expected)
+        first = int(base[0]["run"].split("-")[-1])
+        end = first + int(base[0]["startup"].split("=")[-1])
+        for change in ({"run": f"2gib-1-{end - 1}"}, {"run": "2gib-1-1"},
+                       {"exe_sha256": "b" * 64}, {"session": prefix.replace("a", "b") + "-1-head"}):
+            with self.subTest(change=change), patch.dict(head[0], change), self.assertRaises(AssertionError):
+                check_pairs(base, head, "window", expected=expected)
+        # 第 1 对的 B 与第 2 对的 B 交换后，按侧看仍是 ABBA。
+        head[0]["session"], head[1]["session"] = head[1]["session"], head[0]["session"]
+        with self.assertRaises(AssertionError):
+            check_pairs(base, head, "window", expected=expected)
+        head[0]["session"], head[1]["session"] = head[1]["session"], head[0]["session"]
+        for record in base + head:
+            record["profile"] = record["profile"].replace("DiscreteGpu", "Cpu")
+        with self.assertRaisesRegex(AssertionError, "硬件"):
+            check_pairs(base, head, "window", expected=expected)
+
+    def test_offline_startup_binds_trace_and_rejects_reused_copy(self):
+        # 诊断包只有首对。只模拟组装顺序，首轮从只读快照复算，第二轮不得再用同一副本。
+        archive = EVIDENCE / "diagnostics/first-pipeline-20261228.zip"
+        with zipfile.ZipFile(io.BytesIO(archive.read_bytes())) as snapshot, redirect_stdout(io.StringIO()):
+            root = zipfile.Path(snapshot)
+            prefix = "session-first-window-208429b416c344feb9e0058d89d18b6a"
+            base, head = [root / f"{prefix}-1-{side}" for side in ("base", "head")]
+            a, b = load(base), load(head)
+            expected = {"base": a["exe_sha256"], "head": b["exe_sha256"]}
+            groups = {"base": [(base, a)] * 5, "head": [(head, b)] * 5}
+            with patch("first.load_series", lambda p, _: groups[p.name]), patch("first.check_pairs"):
+                with patch.dict(a, trace_sha256=b["trace_sha256"]), self.assertRaisesRegex(
+                        AssertionError, "trace.json.gz"):
+                    verify_series(root, "window", paired=True, startup=True, expected=expected)
+                with patch.dict(a, run=b["run"]), self.assertRaisesRegex(AssertionError, "S5 run_dir"):
+                    verify_series(root, "window", paired=True, startup=True, expected=expected)
+                with self.assertRaisesRegex(ValueError, "独立文件身份"):
+                    verify_series(root, "window", paired=True, startup=True, expected=expected)
 
     def test_long_window_gap_precedes_the_next_submission(self):
         root = EVIDENCE / "read-ahead"

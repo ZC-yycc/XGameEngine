@@ -40,6 +40,7 @@
 - [x] [S5 实窗、离屏、显存联合采集入口和历史长帧分段复核](xgc/acceptance/s5/README.md#2026-12-28-中档联合采集)。
 - [x] [S5 同批 15 个进程首次实测、分区 67 失败回放与两条解码路径分别留样](xgc/acceptance/s5/README.md#2026-12-28-联合实测与分区-67)。
 - [x] [S5 首个预取模型的管线后台编译、方向光排除超距分区](xgc/acceptance/s5/README.md#2026-12-28-首区编译与阴影拟合)。
+- [x] [S5 首次启动五对实窗的离线对照程序和复核入口](xgc/acceptance/README.md#s5-首次启动对照)。
 - [ ] [S5 首次启动五对实窗对照与分区 85 读取异常排查](xgc/acceptance/s5/README.md#分区-85-和程序副本)。
 - [ ] [S5 全部 15 个进程同批通过](xgc/acceptance/s5/README.md#联合复验步骤)。
 - [x] [S1 静态城 50k / 200k 首帧、离屏、显存及实窗联合自动验收](xgc/acceptance/s1/README.md#2026-12-28-两档自动验收)。

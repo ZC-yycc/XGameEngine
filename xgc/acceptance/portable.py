@@ -10,9 +10,11 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+CONTROL = "streaming_base"
 # 不复制历史计时结果。只携带画面、资产和预热轨迹验收依赖的参考。
 SUPPORT = (
     "portable.py", "matrix.py", "program_image.py", "series.py", "measure-memory.ps1",
@@ -51,12 +53,45 @@ def write_kit(archive, paths, commit, compiler):
     return digest(archive)
 
 
+def control_source(source):
+    # 只让提前到达的模型走已有的按需编译路径。生产源码和其他预取行为不动。
+    call = b"self.accept_prefetch(outcome, Some(context));"
+    if source.count(call) != 1:
+        raise ValueError("首区编译调用点改变，请重新核对实验差异")
+    return source.replace(call, b"self.accept_prefetch(outcome, false.then_some(context));")
+
+
+def build_control(commit):
+    from series import executable
+
+    root = HERE.parent
+    inputs = ["Cargo.toml", "Cargo.lock", "crates", "vendor"]
+    subprocess.run(["git", "diff", "--quiet", commit, "--", *inputs], cwd=root, check=True)
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *inputs], cwd=root)
+    renderer = "crates/xgc-render/src/renderer/residency.rs"
+    files = tracked.decode("utf8").rstrip("\0").split("\0")
+    if renderer not in files:
+        raise ValueError("缺少首区编译源码")
+    # 逐字节复制当前检出，保留着色器换行。独立构建目录避免覆盖六场景程序。
+    with tempfile.TemporaryDirectory(prefix="xgc-s5-") as tmp:
+        isolated = Path(tmp)
+        for name in files:
+            dest = isolated / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            raw = (root / name).read_bytes()
+            dest.write_bytes(control_source(raw) if name == renderer else raw)
+        return executable(["test", "-p", "xgc-host", "--release", "--no-run", "--test", "streaming",
+                           "--manifest-path", isolated / "Cargo.toml",
+                           "--target-dir", root / "target/s5-startup-control"], "streaming")
+
+
 def build(archive):
     import matrix
 
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, encoding="utf8").strip()
     compiler = subprocess.check_output(["rustc", "-Vv"], cwd=HERE, encoding="utf8").strip()
     paths = matrix.build(matrix.PROGRAMS)
+    paths[CONTROL] = build_control(commit)
     sha = write_kit(archive, paths, commit, compiler)
     print(f"{archive.name} commit={commit} sha256={sha}")
     if os.getenv("GITHUB_OUTPUT"):
@@ -89,7 +124,7 @@ def inventory(kit):
         raise ValueError("离线包不完整")
 
     import matrix
-    paths = {key: kit / "bin" / f"{key}.exe" for key in matrix.PROGRAMS}
+    paths = {key: kit / "bin" / f"{key}.exe" for key in (*matrix.PROGRAMS, CONTROL)}
     if found != {"README.md", *(f"acceptance/{name}" for name in SUPPORT), *(f"bin/{k}.exe" for k in paths)}:
         raise ValueError("交付文件集合与六场景要求不符")
     pins = {key: files[f"bin/{key}.exe"] for key in paths}
@@ -140,6 +175,22 @@ def check_cpu(work, paths):
         systems.cpu(samples.__getitem__, yard)
 
 
+def check_startup_images(work, paths, pins):
+    from matrix import capture_first, systems
+    from program_image import checked_image
+
+    # 在无显卡接收机也实际执行两侧的新文件，不能只列出测试就算能启动。
+    case = "streaming_wait_columns_include_all_stages_on_empty_frames"
+    for key in (CONTROL, "streaming"):
+        with tempfile.TemporaryDirectory(prefix="launch-", dir=work) as tmp:
+            image = capture_first.fresh_image(paths[key], Path(tmp))
+            log = work / f"{key}.log"
+            with checked_image(image, pins[key], work / f"{key}-copy-check.json"), log.open("xb") as out:
+                subprocess.run([image, case, "--exact", "--test-threads=1"], cwd=work, stdout=out,
+                               stderr=subprocess.STDOUT, check=True)
+            systems.check_case(log.read_text(encoding="utf8"), case)
+
+
 def prepare_inputs(work, paths, pins):
     import cold
     import matrix
@@ -155,13 +206,14 @@ def prepare_inputs(work, paths, pins):
         "window": ["static_city_window"], "render": ["static_city"], "streaming": ["streaming"],
         "player": [cold.test(None, case, count)[1]
                    for count in (200000, 500) for case in ("prepare", "cold")],
-        "cli": [],
+        "cli": [], CONTROL: ["streaming"],
     }
     with ExitStack() as locks:
         for name, exe in paths.items():
             locks.enter_context(checked_image(exe, pins[name], work / f"{name}-check.json"))
             probe(exe, tests[name])
         check_cpu(work, paths)
+        check_startup_images(work, paths, pins)
         # 只生成源夹具。计时用的 15 份无缓冲副本仍须在各自进程启动前新建。
         env = dict(os.environ, XGC_S5_PROFILE="prepare-2gib")
         command = [paths["streaming"], "streaming", "--exact", "--ignored", "--nocapture", "--test-threads=1"]
@@ -183,15 +235,69 @@ def prepare(work, paths, pins, meta):
     print(f"已准备 {len(paths)} 份程序和 S5 源夹具，未执行六场景计时。{meta['commit']} {FIXTURE}")
 
 
-def capture(work, paths, pins, meta):
-    import matrix
+def check_ready(work, pins, meta):
     from first import FIXTURE
 
     if json.loads((work / "ready.json").read_bytes()) != dict(**meta, binaries=pins, fixture=FIXTURE):
         raise ValueError("准备记录与本次离线包不同")
+
+
+def programs(group):
+    import matrix
+
+    # 对照程序绝不能作为第十一份程序混入六场景批次。
+    return {key: group[key] for key in matrix.PROGRAMS}
+
+
+def capture(work, paths, pins, meta):
+    import matrix
+
+    check_ready(work, pins, meta)
     output = work / "evidence"
-    matrix.capture(output, supplied=(paths, pins))
-    return matrix.verify(output, expected=pins)
+    matrix.capture(output, supplied=(programs(paths), programs(pins)))
+    return matrix.verify(output, expected=programs(pins))
+
+
+def pair(group):
+    return {"base": group[CONTROL], "head": group["streaming"]}
+
+
+def startup(work, paths, pins, meta):
+    from matrix import capture_first as source, inventory as files
+    from program_image import checked_image
+
+    check_ready(work, pins, meta)
+    source.check_fixture_size(source.ROOT / source.ASSETS)
+    output = work / "startup"
+    output.mkdir()
+    with ExitStack() as locks:
+        for name, image in pair(paths).items():
+            locks.enter_context(checked_image(image, pair(pins)[name], output / f"{name}-check.json"))
+        source.capture_series(pair(paths), pair(pins), output / "runs", "window", fresh=True)
+    # 中断时只留现场。十个进程全部退出并核对原程序后才封存目录。
+    seal = dict(kit=meta["kit"], files=files(output / "runs"))
+    with (output / "pairs.json").open("x", encoding="utf8") as stream:
+        json.dump(seal, stream, indent=2)
+    return verify_startup(output, pins, meta)
+
+
+def verify_startup(output, pins, meta):
+    import matrix
+    from first import verify_series
+
+    manifest = output / "pairs.json"
+    if {p.name for p in output.iterdir()} != {"pairs.json", "runs"} or not stat.S_ISREG(matrix.evidence_mode(manifest)):
+        raise ValueError("首区对照未完整封存")
+    seal = json.loads(manifest.read_bytes())
+    if seal["kit"] != meta["kit"]:
+        raise ValueError("首区对照与离线包不同")
+
+    def review(root):
+        return verify_series(root, "window", paired=True, startup=True, expected=pair(pins))
+
+    if not matrix.review_snapshot(output / "runs", seal["files"], review):
+        raise ValueError("首区对照的候选程序超预算")
+    return dict(pairs=5, binaries=pair(pins))
 
 
 def main():
@@ -201,6 +307,8 @@ def main():
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--build", type=Path, metavar="ZIP")
     actions.add_argument("--prepare", type=Path, metavar="工作目录")
+    actions.add_argument("--startup", type=Path, metavar="工作目录", help="单独采集并复核 S5 实窗首次启动五对")
+    actions.add_argument("--verify-startup", type=Path, metavar="首区对照目录")
     actions.add_argument("--capture", type=Path, metavar="工作目录")
     actions.add_argument("--verify", type=Path, metavar="证据目录")
     args = parser.parse_args()
@@ -208,18 +316,22 @@ def main():
     if args.build:
         build(args.build)
         return
-    work = (args.prepare or args.capture or args.verify).resolve()
+    work = (args.prepare or args.startup or args.verify_startup or args.capture or args.verify).resolve()
     kit = HERE.parent
     configure(kit, work)
     paths, pins, meta = inventory(kit)
     if args.prepare:
         prepare(work, paths, pins, meta)
         return
-    if args.capture:
+    if args.startup:
+        result = startup(work, paths, pins, meta)
+    elif args.verify_startup:
+        result = verify_startup(work, pins, meta)
+    elif args.capture:
         result = capture(work, paths, pins, meta)
     else:
         import matrix
-        result = matrix.verify(work, expected=pins)
+        result = matrix.verify(work, expected=programs(pins))
     print(json.dumps(dict(**result, **meta), ensure_ascii=False))
 
 

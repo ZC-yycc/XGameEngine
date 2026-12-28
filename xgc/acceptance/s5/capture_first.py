@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -56,8 +57,18 @@ def prepare(window, session):
     return work, env
 
 
-def capture(exe, window, session, expected):
+def fresh_image(exe, work):
+    # 首次启动对照要求不同的文件名。新副本同样必须通过普通和无缓冲校验。
+    image = work / f"{work.name}.exe"
+    with exe.open("rb") as src, image.open("xb") as dst:
+        shutil.copyfileobj(src, dst)
+    return image
+
+
+def capture(exe, window, session, expected, *, fresh=False):
     work, env = prepare(window, session)
+    if fresh:
+        exe = fresh_image(exe, work)
     log = work / "streaming.log"
     try:
         with checked_image(exe, expected, work / "image-check.json"), log.open("xb") as output:
@@ -184,6 +195,28 @@ def archive_round(run, log, dest, exe_sha, source, *, trace, polled=False):
     print(dest.name, source, flush=True)
 
 
+def capture_series(binaries, hashes, output, mode, *, fresh=False):
+    paired = "base" in binaries
+    if set(binaries) != set(hashes) or len(set(hashes.values())) != len(binaries):
+        raise ValueError("两端程序内容相同或清单不符")
+    output.mkdir()
+    if paired:
+        for side in binaries:
+            (output / side).mkdir()
+    prefix = f"session-first-{mode}-{uuid.uuid4().hex}"
+    runs = []
+    for i in range(1, 6):
+        order = ("head",)
+        if paired:
+            order = ("base", "head") if i % 2 else ("head", "base")
+        for side in order:
+            name = f"{prefix}-{i}-{side}"
+            print(name, flush=True)
+            work, log = capture(binaries[side], mode == "window", name, hashes[side], fresh=fresh)
+            runs.append((work, log, output / side if paired else output, hashes[side]))
+    archive(runs)
+
+
 if __name__ == "__main__":
     from first import verify_series
 
@@ -199,23 +232,5 @@ if __name__ == "__main__":
     if args.base:
         binaries["base"] = args.base.resolve(strict=True)
     hashes = {side: digest(exe) for side, exe in binaries.items()}
-    if len(set(hashes.values())) != len(hashes):
-        parser.error("两端程序内容相同")
-    args.output.mkdir()
-    if args.base:
-        for side in binaries:
-            (args.output / side).mkdir()
-    prefix = f"session-first-{args.mode}-{uuid.uuid4().hex}"
-    runs = []
-    for i in range(1, 6):
-        order = ("head",)
-        if args.base:
-            order = ("base", "head") if i % 2 else ("head", "base")
-        for side in order:
-            name = f"{prefix}-{i}-{side}"
-            print(name, flush=True)
-            exe = binaries[side]
-            work, log = capture(exe, args.mode == "window", name, hashes[side])
-            runs.append((work, log, args.output / side if args.base else args.output, hashes[side]))
-    archive(runs)
+    capture_series(binaries, hashes, args.output, args.mode)
     raise SystemExit(0 if verify_series(args.output, args.mode, bool(args.base)) else 1)

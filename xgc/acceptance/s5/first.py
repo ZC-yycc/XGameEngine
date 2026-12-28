@@ -42,7 +42,8 @@ def check_series(receipts, mode, *, group=None):
 
 def read_payload(path, expected):
     raw = gzip.decompress(path.read_bytes())
-    assert hashlib.sha256(raw).hexdigest() == expected, path
+    # 内存快照没有磁盘路径，直接格式化 zipfile.Path 会盖掉摘要错误。
+    assert hashlib.sha256(raw).hexdigest() == expected, f"{path.parent.name}/{path.name} 摘要不符"
     return raw
 
 
@@ -168,23 +169,47 @@ def load_series(root, mode):
     return list(zip(folders, records))
 
 
-def check_pairs(base, head, mode):
+def check_pairs(base, head, mode, *, expected=None):
     # run 的末尾是进程在遍历前写入的时间。按它核对实际交替顺序，不依赖归档目录排序。
     records = [(int(record["run"].split("-")[-1]), side, record)
                for side, group in (("base", base), ("head", head)) for record in group]
     assert len({t for t, _, _ in records}) == 10
     check_distinct(base + head, mode)
     assert base[0]["exe_sha256"] != head[0]["exe_sha256"]
-    order = [side for _, side, _ in sorted(records)]
+    records.sort()
+    order = [side for _, side, _ in records]
     assert order == ["base", "head", "head", "base"] * 2 + ["base", "head"]
+    if expected is None:
+        return
+    assert mode == "window" and set(expected) == {"base", "head"}
+    assert re.search(r"device_type: (Discrete|Integrated)Gpu\b", base[0]["profile"]), "需要硬件显卡"
+    batch = re.fullmatch(r"(session-first-window-[0-9a-f]{32})-1-base", records[0][2]["session"])
+    assert batch, "缺少首遍实窗批号"
+    previous_end = 0
+    for i, (start, side, record) in enumerate(records):
+        assert record["session"] == f"{batch[1]}-{i // 2 + 1}-{side}", "批号、轮次或程序侧不同"
+        assert record["exe_sha256"] == expected[side], "程序摘要与对应侧不符"
+        # 两次相邻的同侧启动看不出错序。用进程实际起点和整段耗时排除交叠。
+        assert re.fullmatch(r"2gib-[1-9]\d*-[1-9]\d*", record["run"]), "进程号或时间无效"
+        duration = re.search(r" through_traversal_ns=([1-9]\d*)$", record.get("startup", ""))
+        assert duration and start >= previous_end, "进程乱序或遍历重叠"
+        previous_end = start + int(duration[1])
 
 
-def verify_series(root, mode, paired=False, *, startup=False):
+def verify_series(root, mode, paired=False, *, startup=False, expected=None):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言")
+    if expected is not None:
+        assert paired and startup and mode == "window", "首遍离线验收必须复核五对实窗启动"
+        # 两个模块也使用本文件的逐轮检查，等本模块初始化后再导入。
+        from memory import check_inputs
+        from streaming import check_trial
+
+        source_ids = None
+        seen = set()
     if paired:
         groups = {side: load_series(root / side, mode) for side in ("base", "head")}
-        check_pairs([r for _, r in groups["base"]], [r for _, r in groups["head"]], mode)
+        check_pairs([r for _, r in groups["base"]], [r for _, r in groups["head"]], mode, expected=expected)
     else:
         groups = {"head": load_series(root, mode)}
     reference, _, _ = verify(HERE / "rounds-release" / f"new-{mode}-r1.summary.json", None)
@@ -192,7 +217,13 @@ def verify_series(root, mode, paired=False, *, startup=False):
     for side, group in groups.items():
         values = []
         for folder, receipt in group:
-            metrics = check_round(folder, receipt, mode, reference)
+            if expected is None:
+                metrics = check_round(folder, receipt, mode, reference)
+            else:
+                metrics, row = check_trial(mode, folder, receipt, {mode: reference})
+                if source_ids is None:
+                    source_ids = row["source_ids"]
+                check_inputs(row, source_ids, seen)
             if paired and side == "head" and mode == "window":
                 assert "writer_total_ms" in metrics, "候选缺少窗口检查点记录"
             if startup:
@@ -208,6 +239,8 @@ def verify_series(root, mode, paired=False, *, startup=False):
                         "later_wait_max_ms", "through_traversal_ms", "launch_wait_sum_ms",
                         "remaining_waits", "remaining_wait_max_ms"):
                 print(side, key, statistics.median(row[key] for row in values))
+    if expected is not None:
+        assert len(seen) == 11 * 130 and len({key.split(":")[0] for key in seen}) == 1, "夹具跨卷或重复"
     if startup and paired and mode == "window":
         assert all(row["first_wait_ms"] == 0 for row in samples["head"]), "首区仍在等预取"
         for key in ("first_submit_ms", "first_readback_ms"):

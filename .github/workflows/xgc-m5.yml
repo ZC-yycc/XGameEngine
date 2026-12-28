@@ -15,6 +15,8 @@ on:
       - "xgc/crates/xgc-host/tests/**"
       - "xgc/crates/xgc-render/tests/static_city*"
       - "xgc/crates/xgc-render/tests/static_city/**"
+      - "xgc/crates/xgc-render/src/renderer/residency.rs"
+      - "xgc/crates/xgc-render/src/instanced/cache.rs"
       - "xgc/crates/xgc-sim/tests/physics_yard*"
       - "xgc/crates/xgc-sim/tests/physics_yard/**"
       - "xgc/crates/xgc-editor/src/app/editor_city_tests.rs"
@@ -88,7 +90,11 @@ jobs:
           python -I -B -X utf8 "$kit/acceptance/portable.py" --prepare $work
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $ready = Get-Content -Raw -LiteralPath "$work/ready.json" | ConvertFrom-Json
-          if ($ready.commit -ne $env:GITHUB_SHA -or (Test-Path "$work/evidence")) { throw 'Unexpected receipt' }
+          if ($ready.commit -ne $env:GITHUB_SHA -or (Test-Path "$work/evidence") -or (Test-Path "$work/startup")) { throw 'Unexpected receipt' }
+          if (!$ready.binaries.streaming_base -or $ready.binaries.streaming_base -eq $ready.binaries.streaming) { throw 'Missing distinct startup control' }
+          foreach ($key in 'streaming_base', 'streaming') {
+            if (!(Test-Path -LiteralPath "$work/$key.log" -PathType Leaf)) { throw "Missing $key launch log" }
+          }
       - name: Keep CPU probe logs and preparation receipt
         if: always()
         uses: actions/upload-artifact@v4
