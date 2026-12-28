@@ -207,13 +207,13 @@ impl EditorApp<'_> {
                                 .unwrap_or_else(|e| e),
                         );
                     }
-                    if self.state.can_apply_prefab() && ui.button("Apply").clicked() {
-                        self.status = Some(
-                            self.state
-                                .apply_selected_prefab()
-                                .map(|n| format!("已将 {n} 个实体的值写回预制体"))
-                                .unwrap_or_else(|e| e),
-                        );
+                    if self.state.can_apply_prefab()
+                        && ui
+                            .button("Apply")
+                            .on_hover_text("预览来源资产和受影响的场景，确认后写回")
+                            .clicked()
+                    {
+                        self.request_apply();
                     }
                 });
             });

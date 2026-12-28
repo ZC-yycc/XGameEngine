@@ -34,6 +34,7 @@ fn render(
         },
         |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app.toolbar(ui));
+            app.scene_prompt(ctx);
             app.tick_play(ctx, now, None);
         },
     )

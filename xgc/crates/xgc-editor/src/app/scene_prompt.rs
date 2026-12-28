@@ -1,8 +1,13 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
-use super::{project::display_path, theme::*, EditorApp};
+use super::{apply_prompt::ApplyPrompt, project::display_path, theme::*, EditorApp};
 use crate::{scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
+
+pub(super) enum Prompt {
+    Scene(ScenePrompt),
+    Apply(Box<ApplyPrompt>),
+}
 
 enum Destination {
     Stay,
@@ -148,16 +153,16 @@ impl ScenePrompt {
 
 impl EditorApp<'_> {
     pub(super) fn request_project_copy(&mut self) {
-        self.prompt = Some(ScenePrompt::new(Destination::ProjectCopy));
+        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::ProjectCopy)));
     }
 
     pub(super) fn request_first_save(&mut self) {
-        self.prompt = Some(ScenePrompt::new(Destination::Stay));
+        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Stay)));
     }
 
     pub(super) fn request_scene(&mut self, path: String) {
         if self.state.is_dirty() && !self.state.is_playing() {
-            self.prompt = Some(ScenePrompt::new(Destination::Scene(path)));
+            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(path))));
         } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean) {
             self.status = Some(err);
         }
@@ -177,23 +182,30 @@ impl EditorApp<'_> {
         if self.close_confirmed {
             return;
         }
-        if ctx.input(|i| i.viewport().close_requested()) && self.state.is_dirty() {
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        if closing && matches!(self.prompt, Some(Prompt::Apply(_))) {
+            self.prompt = None;
+        }
+        if closing && self.state.is_dirty() {
             // eframe 收到关闭事件默认会退出。即使对话框已打开，重复请求仍须取消。
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            let prompt = self
-                .prompt
-                .get_or_insert_with(|| ScenePrompt::new(Destination::Close));
-            if matches!(prompt.destination, Destination::ProjectCopy) {
-                prompt.path.clear();
-                prompt.error = None;
+            if let Some(Prompt::Scene(prompt)) = &mut self.prompt {
+                if matches!(prompt.destination, Destination::ProjectCopy) {
+                    prompt.path.clear();
+                    prompt.error = None;
+                }
+                prompt.destination = Destination::Close;
+            } else {
+                self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Close)));
             }
-            prompt.destination = Destination::Close;
         }
-        let Some(mut prompt) = self.prompt.take() else {
-            return;
+        let mut prompt = match self.prompt.take() {
+            Some(Prompt::Scene(prompt)) => prompt,
+            Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
+            None => return,
         };
         let Some(choice) = prompt.show(ctx, &self.state) else {
-            self.prompt = Some(prompt);
+            self.prompt = Some(Prompt::Scene(prompt));
             return;
         };
         ctx.request_repaint();
@@ -212,7 +224,7 @@ impl EditorApp<'_> {
         };
         if let Err(err) = result {
             prompt.error = Some(err);
-            self.prompt = Some(prompt);
+            self.prompt = Some(Prompt::Scene(prompt));
         } else if matches!(prompt.destination, Destination::Close) {
             self.close_confirmed = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);

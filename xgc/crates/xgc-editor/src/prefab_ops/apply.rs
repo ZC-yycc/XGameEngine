@@ -6,23 +6,29 @@ use crate::{EditorState, HistoryEntry};
 
 impl EditorState {
     pub fn apply_selected_prefab(&mut self) -> Result<usize, String> {
+        let plan = self.plan_selected_prefab()?;
+        self.commit_prefab(plan)
+    }
+
+    pub(crate) fn plan_selected_prefab(&self) -> Result<PrefabApply, String> {
         if self.is_playing() {
             return Err("Play 期间不能 Apply 预制体".into());
         }
         let file = self.file.as_ref().ok_or("请先保存场景再 Apply 预制体")?;
-        if let Some(project) = &self.project {
-            project
-                .recover_prefab_apply()
-                .map_err(|err| err.to_string())?;
-        }
-        let plan = PrefabApply::prepare(
+        PrefabApply::prepare(
             self.project.as_ref(),
             self.scene.as_deref(),
             &file.path,
             &file.bytes,
             &self.world,
             self.selected.ok_or("没有选中实体")?,
-        )?;
+        )
+    }
+
+    pub(crate) fn commit_prefab(&mut self, plan: PrefabApply) -> Result<usize, String> {
+        if self.is_playing() {
+            return Err("Play 期间不能 Apply 预制体".into());
+        }
         let mut history =
             (!plan.removed_sources().is_empty()).then(|| (self.undo.clone(), self.redo.clone()));
         let mut snapshots: Vec<_> = history

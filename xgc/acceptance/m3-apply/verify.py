@@ -114,6 +114,17 @@ def protocol(project, mode):
             assert call("world.validate")["valid"]
             plan = call("edit.plan_prefab_apply", entity="40")
             assert plan["valid"] and plan["base_revision"] == revision
+            preview, = plan["preview"]
+            assert preview["asset"] == ASSET and not preview["variant"]
+            assert not preview["writes_manifest"] and preview["scene_writes"] == []
+            rows = preview["changes"]
+            action = "add_component" if number == 1 else "remove_component"
+            assert any(row["kind"] == action and row["component"] == "core.velocity"
+                       and row["source_id"] == "37" for row in rows), rows
+            if number == 2:
+                paths, = [r for r in rows if r.get("path") == "paths"]
+                assert paths["before"]["value"] == paths["after"]["value"][:1]
+                assert paths["after"]["value"][1]["value"] == "Scripts/Jumper.lua"
             assert digests(project) == before
             params = dict(plan_id=plan["plan_id"], base_revision=revision, idempotency_key=f"pillar-{number}")
             receipt = call("edit.apply", **params)
@@ -125,7 +136,7 @@ def protocol(project, mode):
             saved = digests(project)
             assert [k for k in FILES if saved[k] != after[k]] == [SCENE]
             proofs.append({"revision": revision, "asset": after[ASSET], "scene": saved[SCENE],
-                           "receipt": receipt})
+                           "preview": preview, "receipt": receipt})
     return {"methods": len(names), "rounds": proofs}
 
 

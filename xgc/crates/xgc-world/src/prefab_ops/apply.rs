@@ -16,8 +16,9 @@ pub fn detach_prefab_sources(
     entities: &mut [EntityData],
     removed: &BTreeSet<EntityId>,
     mut matches_asset: impl FnMut(&str) -> Result<bool, String>,
-) -> Result<bool, String> {
-    let mut changed = false;
+) -> Result<Vec<EntityId>, String> {
+    // 返回实际解除关联的场景实体，预览无需另写一份来源匹配逻辑。
+    let mut changed = Vec::new();
     for entity in entities {
         let Some(index) = entity
             .components
@@ -31,7 +32,7 @@ pub fn detach_prefab_sources(
             && matches_asset(&instance.source)?
         {
             entity.components.remove(index);
-            changed = true;
+            changed.push(entity.id);
         }
     }
     Ok(changed)

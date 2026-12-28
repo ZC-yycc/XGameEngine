@@ -162,9 +162,16 @@ for line in p.stdout.splitlines():
 
 #### 将实例写回预制体资产
 
-1. 从已加载场景选择实例成员，调用 `edit.plan_prefab_apply`。只读预览在 `preview[0]` 返回 `source`、成员数 `members`、首个待分配的来源 ID `added_source` 和拟删除的 `removed_sources`。挂载会为所有新成员连续领号，预览不领取 ID。
+1. 从已加载场景选择实例成员，调用 `edit.plan_prefab_apply`。在 `preview[0]` 检查下表。预览不领取 ID，不恢复未完成的磁盘事务。取消时丢弃计划即可。
 2. 将返回的 `plan_id`、`base_revision` 连同唯一的 `idempotency_key` 交给 `edit.apply`。提交复核草稿、场景和资产原文。项目写入还在锁内核对清单、GUID、变体继承链和受影响场景。冲突后重新加载并预览。
 3. 成功回执包含 `prefab: {source, members}`。纯资产写入的 `tx_id` 为 `null`，`inverse` 为空。新增叶节点或挂载时可通过返回的事务撤销草稿中的来源关联。撤销不会回滚已发布的资产或重新绑定已删除的来源。需要保留场景编辑时另调 `world.save`。
+
+| 预览字段 | 读取方式 |
+|---|---|
+| `entity`、`source`、`asset`、`variant`、`members` | 所选场景实体、实例来源、目标文件、是否变体和写回后的成员数。工程内的文件路径相对工程根，独立来源使用绝对路径。 |
+| `changes[]` | 按来源编号 `source_id` 排列。`add_member` / `remove_member` 带名称与父来源编号。`add_component` / `remove_component` 带组件名和字段对列表。`set_field` 带组件名、相对路径 `path` 和反射值 `before`、`after`。根摆放和派生坐标不计入差异。 |
+| `added_source`、`last_added_source`、`removed_sources` | 新编号的闭区间及拟移除的来源编号列表。无新增时两个端点均为 `null`。编号使用十进制字符串。 |
+| `writes_manifest`、`scene_writes[]` | 是否更新清单水位，以及需要解除关联的场景 `scene` 和该场景中的实体编号 `entities`。只复核原文的场景不列入。提交时已发行的编号即使后续写入冲突也不会回收。 |
 
 普通资产和变体都可增删组件、重挂成员、添加单个叶节点或删除来源分支。先保存已实例化的场景，再修改结构。删除时只解除指向该资产和该源 ID 的关联，其他场景的实体保留。变体只写本层的结构操作与字段差异。字段恢复到直属基资产与本层结构共同给出的值后，会恢复继承。
 

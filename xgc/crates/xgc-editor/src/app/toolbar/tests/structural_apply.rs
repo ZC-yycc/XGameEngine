@@ -70,6 +70,8 @@ fn toolbar_structural_apply_native_project() {
     let ctx = egui::Context::default();
     let now = Instant::now();
     click(&mut app, &ctx, now, "Apply");
+    assert_eq!(std::fs::read(&asset_path).unwrap(), asset_before_bytes);
+    click(&mut app, &ctx, now, "确认写回");
     assert!(
         app.status
             .as_deref()
@@ -154,7 +156,10 @@ fn toolbar_structural_apply_native_project() {
         .unwrap();
     app.state.remove_component(entity, Velocity::ID.0).unwrap();
     app.state.remove_component(entity, 2147483649).unwrap();
+    let previous = std::fs::read(&asset_path).unwrap();
     click(&mut app, &ctx, now, "Apply");
+    assert_eq!(std::fs::read(&asset_path).unwrap(), previous);
+    click(&mut app, &ctx, now, "确认写回");
     assert!(
         app.status
             .as_deref()

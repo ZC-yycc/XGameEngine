@@ -1,7 +1,7 @@
 //! 把场景里刚挂接的独立实例投影成资产内引用。先在副本上绑定，再复用既有 Apply
 //! 投影本地字段差异，避免把整棵子树烘成一组不再继承的普通行。
 
-use super::ProjectPrefabs;
+use super::{preview, PrefabChange, ProjectPrefabs};
 use std::collections::BTreeSet;
 use std::path::Path;
 use xgc_base::EntityId;
@@ -36,6 +36,7 @@ impl Bindings {
 }
 
 pub(super) struct Projection {
+    pub changes: Vec<PrefabChange>,
     pub candidate: PrefabDefinition,
     pub members: usize,
     pub binding: Option<Bindings>,
@@ -74,6 +75,8 @@ impl Authoring<'_> {
             return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
         }
         let original = asset.layers[0].bytes.clone();
+        // 挂载会替换展开结果。预览基准必须取自挂载前的资产。
+        let before = preview::members(&asset.world, self.registry)?;
         let mounting = self.mount(&mut asset)?;
         let staged;
         let world = if let Some(bind) = &mounting {
@@ -106,8 +109,10 @@ impl Authoring<'_> {
             })
             .or(mounting);
         let members = candidate.entities.len();
+        let changes = preview::changes(before, &candidate, self.registry)?;
         let candidate = super::variant::definition(self.catalog, &asset, candidate, self.registry)?;
         Ok(Projection {
+            changes,
             candidate,
             members,
             binding,

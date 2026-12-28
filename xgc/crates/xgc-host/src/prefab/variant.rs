@@ -65,12 +65,12 @@ pub(super) fn definition(
         changed.insert(address.clone());
         let (entity, component, name) = address;
         let before = parent_fields.get(address).ok_or("结构增量缺少字段")?;
-        diff(name, before, value, &mut |path, value| {
+        diff(name, before, value, &mut |path, _, value| {
             projected.push(PrefabFieldOverride {
                 source_id: *entity,
                 component: *component,
                 field_path: path,
-                value,
+                value: value.clone(),
             })
         });
     }
@@ -172,7 +172,12 @@ fn fields(data: &WorldData, registry: &Registry) -> Result<Fields, String> {
 }
 
 // 相同形状的容器逐叶记录；增删槽位或切换枚举分支时才替换该容器。
-fn diff(name: &str, from: &Value, to: &Value, emit: &mut impl FnMut(String, Value)) {
+pub(super) fn diff(
+    name: &str,
+    from: &Value,
+    to: &Value,
+    emit: &mut impl FnMut(String, &Value, &Value),
+) {
     if from == to {
         return;
     }
@@ -206,7 +211,7 @@ fn diff(name: &str, from: &Value, to: &Value, emit: &mut impl FnMut(String, Valu
         ) if a == b => {
             diff(&format!("{name}.{a}"), old, new, emit);
         }
-        _ => emit(name.to_owned(), to.clone()),
+        _ => emit(name.to_owned(), from, to),
     }
 }
 

@@ -22,7 +22,7 @@ pub(super) fn click(ui: &mut HierarchyUi<'_>, label: &str) -> egui::FullOutput {
     ui.click(pos)
 }
 
-fn request_close(ui: &mut HierarchyUi<'_>) -> egui::FullOutput {
+pub(super) fn request_close(ui: &mut HierarchyUi<'_>) -> egui::FullOutput {
     let mut input = egui::RawInput::default();
     input
         .viewports

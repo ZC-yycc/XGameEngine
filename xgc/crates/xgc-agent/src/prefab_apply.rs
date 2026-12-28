@@ -4,10 +4,44 @@ use std::collections::BTreeSet;
 
 use serde_json::{json, Value as Json};
 use xgc_base::EntityId;
-use xgc_host::prefab::PrefabApply;
+use xgc_host::prefab::{PrefabApply, PrefabChange};
 use xgc_world::{Applied, Command, EntityData, World};
 
 use crate::{edit_apply::PendingPlan, required_u64, Agent, QueryEpoch};
+
+fn change_json(change: &PrefabChange) -> Json {
+    match change {
+        PrefabChange::Member {
+            source_id,
+            name,
+            parent,
+            added,
+        } => json!({
+            "kind": if *added { "add_member" } else { "remove_member" },
+            "source_id": source_id.to_string(), "name": name,
+            "parent": parent.map(|id| id.to_string()),
+        }),
+        PrefabChange::Component {
+            source_id,
+            component,
+            fields,
+            added,
+        } => json!({
+            "kind": if *added { "add_component" } else { "remove_component" },
+            "source_id": source_id.to_string(), "component": component, "fields": fields,
+        }),
+        PrefabChange::Field {
+            source_id,
+            component,
+            path,
+            before,
+            after,
+        } => json!({
+            "kind": "set_field", "source_id": source_id.to_string(),
+            "component": component, "path": path, "before": before, "after": after,
+        }),
+    }
+}
 
 impl Agent<'_> {
     pub(super) fn plan_prefab_apply(&mut self, params: &Json) -> Result<Json, String> {
@@ -26,7 +60,14 @@ impl Agent<'_> {
         let preview = json!({
             "kind": "prefab_apply", "entity": entity.to_string(),
             "source": plan.source(), "members": plan.members(),
+            "asset": plan.asset(), "variant": plan.is_variant(),
+            "changes": plan.changes().iter().map(change_json).collect::<Vec<_>>(),
+            "writes_manifest": plan.writes_manifest(),
+            "scene_writes": plan.scene_writes().map(|(scene, ids)| json!({
+                "scene": scene, "entities": ids.iter().map(EntityId::to_string).collect::<Vec<_>>()
+            })).collect::<Vec<_>>(),
             "added_source": plan.added_source().map(|id| id.to_string()),
+            "last_added_source": plan.last_added_source().map(|id| id.to_string()),
             "removed_sources": plan.removed_sources().iter().map(EntityId::to_string).collect::<Vec<_>>(),
         });
         let id = self.enqueue(PendingPlan::Prefab(Box::new(plan)));

@@ -42,8 +42,16 @@ def verify(out, mode):
         assert (outer, inner) == ("46", "48"), (outer, inner)
         parent = {"component": 260, "fields": [["entity", {"kind": "entity", "value": int(outer)}]]}
         apply("edit.plan", commands=[{"AddComponent": {"entity": inner, "component": parent}}])
+        originals = (variant.read_bytes(), (project / "project.xgc").read_bytes())
         plan = call("edit.plan_prefab_apply", entity=outer)
-        assert plan["valid"] and plan["preview"][0]["added_source"] == "50", plan
+        preview, = plan["preview"]
+        assert plan["valid"] and preview["variant"] and preview["asset"] == VARIANT
+        assert preview["writes_manifest"] and preview["scene_writes"] == []
+        assert (preview["added_source"], preview["last_added_source"]) == ("50", "51")
+        members = [(row["source_id"], row["parent"]) for row in preview["changes"]
+                   if row["kind"] == "add_member"]
+        assert members == [("50", "44"), ("51", "50")], members
+        assert originals == (variant.read_bytes(), (project / "project.xgc").read_bytes())
         args = dict(plan_id=plan["plan_id"], base_revision=plan["base_revision"],
                     idempotency_key="mount-crate")
         result = call("edit.apply", **args)

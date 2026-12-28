@@ -16,7 +16,7 @@ use xgc_world::{
 
 use super::{
     projection::{Authoring, Bindings, Projection},
-    ProjectPrefabs,
+    PrefabChange, ProjectPrefabs,
 };
 
 /// 来源、草稿和涉及的场景原文共同定义一份计划。不允许在提交时换用新的资产内容。
@@ -24,6 +24,9 @@ pub struct PrefabApply {
     revision: u64,
     source: String,
     path: PathBuf,
+    asset: String,
+    writes_manifest: bool,
+    changes: Vec<PrefabChange>,
     original: Vec<u8>,
     candidate: PrefabDefinition,
     members: usize,
@@ -61,6 +64,11 @@ impl PrefabApply {
             .ok_or("选中的实体没有预制体来源")?
             .source;
         let (catalog, path) = if let Some(project) = project {
+            if xgc_store::project::has_pending_prefab_apply(project.root())
+                .map_err(|e| e.to_string())?
+            {
+                return Err("预制体事务尚未恢复，请重新打开工程再预览".into());
+            }
             let catalog = ProjectPrefabs::new(project.root())?;
             let path = catalog.source_path(source)?;
             (catalog, path)
@@ -73,6 +81,7 @@ impl PrefabApply {
         let registry = world.registry();
         let registry = project.map_or(&registry, |p| p.project_components().registry());
         let Projection {
+            changes,
             members,
             candidate,
             binding,
@@ -143,7 +152,17 @@ impl PrefabApply {
         Ok(Self {
             revision: world.revision(),
             source: source.clone(),
+            asset: if project.is_some() {
+                path.strip_prefix(catalog.root())
+                    .map_err(|_| "预制体不在项目内")?
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            } else {
+                path.display().to_string()
+            },
             path,
+            writes_manifest: project.is_some() && binding.is_some(),
+            changes,
             original,
             candidate,
             members,
@@ -156,6 +175,39 @@ impl PrefabApply {
 
     pub fn source(&self) -> &str {
         &self.source
+    }
+
+    /// 项目内为规范相对路径，独立场景为实际来源路径。
+    pub fn asset(&self) -> &str {
+        &self.asset
+    }
+
+    pub fn changes(&self) -> &[PrefabChange] {
+        &self.changes
+    }
+
+    pub fn is_variant(&self) -> bool {
+        matches!(self.candidate, PrefabDefinition::Variant { .. })
+    }
+
+    pub fn writes_manifest(&self) -> bool {
+        self.writes_manifest
+    }
+
+    pub fn last_added_source(&self) -> Option<EntityId> {
+        self.binding.as_ref().map(|binding| binding.last)
+    }
+
+    /// 未发生解绑的场景只复核原文，不属于写入目标。
+    pub fn scene_writes(&self) -> impl Iterator<Item = (&str, &[EntityId])> {
+        let scenes: &[SceneEdit] = match &self.guards {
+            Guards::Registered(scenes) => scenes,
+            Guards::Standalone { .. } => &[],
+        };
+        scenes
+            .iter()
+            .filter(|s| s.replacement.is_some())
+            .map(|s| (s.scene.as_str(), s.detached.as_slice()))
     }
 
     pub fn members(&self) -> usize {
@@ -217,7 +269,7 @@ impl PrefabApply {
                 }
             };
             let mut draft = world.world_data();
-            if detach(&mut draft.entities)? {
+            if !detach(&mut draft.entities)?.is_empty() {
                 let mut next = world.empty_with_same_components();
                 next.restore_world_data(&draft)?;
                 updated_world = Some(next);
@@ -325,6 +377,7 @@ struct SceneEdit {
     path: PathBuf,
     original: Vec<u8>,
     replacement: Option<WorldData>,
+    detached: Vec<EntityId>,
 }
 
 impl SceneEdit {
@@ -336,15 +389,17 @@ impl SceneEdit {
         sources: Option<&mut Sources<'_>>,
         removed: &BTreeSet<EntityId>,
     ) -> Result<Self, String> {
-        let replacement = match sources {
-            Some(sources) => sources.detach(&mut data.entities, removed)?.then_some(data),
-            None => None,
+        let detached = match sources {
+            Some(sources) => sources.detach(&mut data.entities, removed)?,
+            None => Vec::new(),
         };
+        let replacement = (!detached.is_empty()).then_some(data);
         Ok(Self {
             scene,
             path,
             original,
             replacement,
+            detached,
         })
     }
 
@@ -385,7 +440,7 @@ impl<'a> Sources<'a> {
         &mut self,
         entities: &mut [EntityData],
         removed: &BTreeSet<EntityId>,
-    ) -> Result<bool, String> {
+    ) -> Result<Vec<EntityId>, String> {
         let target = self.target;
         detach_prefab_sources(entities, removed, |source| {
             Ok(self.path(source) == Some(target))
@@ -476,22 +531,24 @@ fn check_variant_sources(
     };
     for scene in draft.scenes {
         let mut data = load_world(&scene.path).map_err(|err| err.to_string())?;
-        if detach_prefab_sources(&mut data.entities, removed, &mut matches)? {
+        if !detach_prefab_sources(&mut data.entities, removed, &mut matches)?.is_empty() {
             return Err(format!(
                 "场景 {} 的预制体变体实例仍引用将删除的来源实体",
                 scene.scene
             ));
         }
     }
-    if detach_prefab_sources(
+    if !detach_prefab_sources(
         &mut draft.world.world_data().entities,
         removed,
         &mut matches,
-    )? {
+    )?
+    .is_empty()
+    {
         return Err("当前草稿的预制体变体实例仍引用将删除的来源实体".into());
     }
     for state in draft.history.iter_mut() {
-        if detach_prefab_sources(state, removed, &mut matches)? {
+        if !detach_prefab_sources(state, removed, &mut matches)?.is_empty() {
             return Err("撤销/重做历史的预制体变体实例仍引用将删除的来源实体".into());
         }
     }

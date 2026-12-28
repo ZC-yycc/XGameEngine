@@ -1,9 +1,11 @@
 //! 编辑宿主共用的预制体来源解析与写回事务。
 
 mod apply;
+mod preview;
 mod projection;
 mod variant;
 pub use apply::{ApplyResult, PrefabApply};
+pub use preview::PrefabChange;
 
 use std::path::{Path, PathBuf};
 

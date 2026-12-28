@@ -204,6 +204,15 @@ fn project_prefab_apply_is_read_only_until_commit_and_does_not_save_the_draft() 
     assert_eq!(plan["valid"], true);
     assert_eq!(plan["preview"][0]["source"], GUID);
     assert_eq!(plan["preview"][0]["members"], 2);
+    let preview = &plan["preview"][0];
+    assert_eq!(preview["asset"], PATH);
+    assert_eq!(preview["scene_writes"], json!([]));
+    assert_eq!(preview["writes_manifest"], false);
+    assert!(preview["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["kind"] == "add_component" && row["component"] == "core.velocity"));
     assert_eq!(fs::read(&asset).unwrap(), original);
     assert_eq!(result(&mut agent, "world.snapshot", Json::Null), draft);
     let request = json!({"plan_id":plan["plan_id"],"base_revision":5,"idempotency_key":"asset"});
@@ -278,6 +287,16 @@ fn project_prefab_apply_claims_a_leaf_once_and_replays_its_binding() {
     edit(&mut agent, Command::Spawn { data });
     let plan = preview(&mut agent);
     assert_eq!(fixture.next_id(), 13);
+    let changes = &plan["preview"][0];
+    assert_eq!(changes["writes_manifest"], true);
+    assert_eq!(changes["added_source"], "13");
+    assert_eq!(changes["last_added_source"], "13");
+    assert_eq!(changes["scene_writes"], json!([]));
+    assert!(changes["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["kind"] == "add_member" && row["source_id"] == "13"));
     let request = json!({"plan_id":plan["plan_id"],"idempotency_key":"leaf"});
     let receipt = result(&mut agent, "edit.apply", request.clone());
     assert_eq!(receipt["prefab"]["members"], 3);
@@ -303,6 +322,10 @@ fn project_prefab_apply_removal_detaches_deleted_sources_even_after_undo_and_rep
     let child = EntityId::from_raw(11);
     edit(&mut agent, Command::Despawn { entity: child });
     let plan = preview(&mut agent);
+    assert_eq!(
+        plan["preview"][0]["scene_writes"],
+        json!([{"scene": FIRST, "entities":["11"]}])
+    );
     let receipt = result(&mut agent, "edit.apply", json!({"plan_id":plan["plan_id"]}));
     assert_eq!(receipt["prefab"]["members"], 1);
     let saved = load_world(&fixture.path(FIRST)).unwrap();
@@ -348,6 +371,10 @@ fn project_prefab_apply_detaches_sibling_instances_without_reusing_stale_plans()
         json!({"entity":"12"}),
     );
     let plan = preview(&mut agent);
+    assert_eq!(
+        plan["preview"][0]["scene_writes"],
+        json!([{"scene": FIRST, "entities":["11","13"]}])
+    );
     let receipt = result(&mut agent, "edit.apply", json!({"plan_id":plan["plan_id"]}));
     assert_eq!(receipt["revision"], stale["base_revision"]);
     let key = agent.world().key(EntityId::from_raw(13)).unwrap();

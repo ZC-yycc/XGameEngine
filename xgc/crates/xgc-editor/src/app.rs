@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+mod apply_prompt;
 mod assets_panel;
 mod inspector;
 mod navigation;
@@ -80,7 +81,7 @@ pub struct EditorApp<'a> {
     location: Option<project::Location>,
     play_trust: NativePluginTrust<'a>,
     status: Option<String>,
-    prompt: Option<scene_prompt::ScenePrompt>,
+    prompt: Option<scene_prompt::Prompt>,
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
