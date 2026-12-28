@@ -18,7 +18,6 @@ use super::{egui, wgpu, EditorApp, EditorState, EntityId, NativePluginTrust};
 mod actions;
 
 const WARMUP: usize = 12;
-const SAMPLES: usize = 30;
 const HASH: u64 = 0xac57_d14b_6fbf_aecc;
 const BUILDING: EntityId = EntityId::from_raw(2);
 const VIEWPORT_PASSES: [&str; 7] = [
@@ -48,6 +47,7 @@ struct Report {
 struct NativeCity<'a> {
     app: EditorApp<'a>,
     timed: bool,
+    samples: usize,
     queries: Option<Arc<wgpu::QuerySet>>,
     output: Output,
     device_loss: DeviceLoss,
@@ -121,7 +121,7 @@ impl eframe::App for NativeCity<'_> {
             .wgpu_render_state()
             .expect("生产 wgpu backend")
             .clone();
-        if self.frames.len() == SAMPLES {
+        if self.frames.len() == self.samples {
             // 最后一帧的原生 submit 和 present 已返回，后续 GPU 等待在样本之外。
             check_city(&self.app.state);
             let viewport = self.app.viewport.as_mut().expect("原生生产视口");
@@ -131,9 +131,9 @@ impl eframe::App for NativeCity<'_> {
                 let scene = viewport.context.finish_pass_ticks().unwrap();
                 let window = viewport
                     .context
-                    .read_timestamps(&queries, (SAMPLES * 2) as u32)
+                    .read_timestamps(&queries, (self.samples * 2) as u32)
                     .unwrap();
-                validate_ticks(&scene, &window);
+                validate_ticks(&scene, &window, self.samples);
                 (scene, window)
             });
             assert_eq!(gpu.is_some(), self.timed);
@@ -167,13 +167,13 @@ impl eframe::App for NativeCity<'_> {
             let viewport = self.app.viewport.as_mut().expect("预热未生成视口");
             viewport
                 .context
-                .begin_pass_timings((SAMPLES * VIEWPORT_PASSES.len()) as u32)
+                .begin_pass_timings((self.samples * VIEWPORT_PASSES.len()) as u32)
                 .unwrap();
             self.queries = Some(Arc::new(render_state.device.create_query_set(
                 &wgpu::QuerySetDescriptor {
                     label: Some("xgc-s6-egui-surface-pass-ticks"),
                     ty: wgpu::QueryType::Timestamp,
-                    count: (SAMPLES * 2) as u32,
+                    count: (self.samples * 2) as u32,
                 },
             )));
         }
@@ -258,6 +258,7 @@ pub(super) fn run(
     mode: OsString,
 ) -> eframe::Result {
     assert!(!cfg!(debug_assertions), "S6 需要 Release");
+    let samples = 30;
     let timed = match mode.to_str() {
         Some("timestamps") => true,
         Some("control" | "actions") => false,
@@ -329,11 +330,12 @@ pub(super) fn run(
             Ok(Box::new(NativeCity {
                 app,
                 timed,
+                samples,
                 queries: None,
                 output: result,
                 device_loss,
                 pending: None,
-                frames: Vec::with_capacity(SAMPLES),
+                frames: Vec::with_capacity(samples),
                 frame_index: 0,
                 ui_calls: 0,
                 finished: false,
@@ -341,7 +343,8 @@ pub(super) fn run(
             }))
         }),
     )?;
-    let report = output.borrow_mut().take().expect("窗口在采完 30 帧前退出");
+    let report = output.borrow_mut().take().expect("窗口在采样完成前退出");
+    assert_eq!(report.frames.len(), samples);
     // wgpu 23 在最后一个句柄释放时也执行回调。采样和操作完成前已分别等待并拒绝任何回调。
     let loss = after.lock().unwrap().take();
     let reason = match loss {
@@ -355,9 +358,9 @@ pub(super) fn run(
     Ok(())
 }
 
-fn validate_ticks(scene: &[PassTicks], window: &[u64]) {
-    assert_eq!(scene.len(), VIEWPORT_PASSES.len() * SAMPLES);
-    assert_eq!(window.len(), SAMPLES * 2);
+fn validate_ticks(scene: &[PassTicks], window: &[u64], samples: usize) {
+    assert_eq!(scene.len(), VIEWPORT_PASSES.len() * samples);
+    assert_eq!(window.len(), samples * 2);
     let mut previous_surface_end = 0;
     for (passes, surface) in scene
         .chunks_exact(VIEWPORT_PASSES.len())
@@ -427,17 +430,18 @@ fn print_report(report: &Report) {
     } else {
         println!("s6 native_gpu_timestamps=control_disabled");
     }
-    println!("s6 native_completed_frames={SAMPLES}");
+    println!("s6 native_completed_frames={}", report.frames.len());
 }
 
 fn print_gpu(scene: &[PassTicks], window: &[u64], period: f64) {
     let ms = |ticks: u64| ticks as f64 * period * 1e-6;
-    let mut viewport_span = Vec::with_capacity(SAMPLES);
-    let mut surface_pass = Vec::with_capacity(SAMPLES);
-    let mut measured_sum = Vec::with_capacity(SAMPLES);
-    let mut through_surface = Vec::with_capacity(SAMPLES);
-    let mut queue_gap = Vec::with_capacity(SAMPLES);
-    let mut per_pass = [(); VIEWPORT_PASSES.len()].map(|()| Vec::with_capacity(SAMPLES));
+    let samples = window.len() / 2;
+    let mut viewport_span = Vec::with_capacity(samples);
+    let mut surface_pass = Vec::with_capacity(samples);
+    let mut measured_sum = Vec::with_capacity(samples);
+    let mut through_surface = Vec::with_capacity(samples);
+    let mut queue_gap = Vec::with_capacity(samples);
+    let mut per_pass = [(); VIEWPORT_PASSES.len()].map(|()| Vec::with_capacity(samples));
     for (index, (passes, surface)) in scene
         .chunks_exact(VIEWPORT_PASSES.len())
         .zip(window.chunks_exact(2))
@@ -477,7 +481,6 @@ fn print_gpu(scene: &[PassTicks], window: &[u64], period: f64) {
 }
 
 fn summarize(label: &str, mut ms: Vec<f64>) {
-    assert_eq!(ms.len(), SAMPLES);
     ms.sort_by(f64::total_cmp);
     let percentile = |p: usize| ms[(ms.len() * p).div_ceil(100) - 1];
     println!(

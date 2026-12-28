@@ -21,6 +21,7 @@
 - [x] [M3 原生窗口逐帧核对桌面首像素输出时刻与缺测数](xgc/acceptance/s6/README.md#桌面首像素输出)。
 - [x] [M3 合成、队列操作完成与首像素输出分段定位及两批复验](xgc/acceptance/s6/README.md#队列完成后的等待)。
 - [x] [M3 原生呈现模式两批交错对照与末帧复核](xgc/acceptance/s6/README.md#呈现模式对照与末帧)。
+- [x] [M3 连续提交五对实窗复现与逐帧超限定位](xgc/acceptance/s6/README.md#连续提交与超限复现)。
 - [ ] [M3 超过两个刷新周期的输出延迟消除与复验](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M5 六场景中档联合采集、交叉核对与离线回归](xgc/acceptance/README.md#六场景中档联合验收)。
 - [ ] [M5 六场景中档同批实测全部达标](xgc/acceptance/README.md#本轮核对)。

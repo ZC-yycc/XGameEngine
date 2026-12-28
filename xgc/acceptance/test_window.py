@@ -12,11 +12,12 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_modes, verify_stage_pair, verify_window_batch
+from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_pairs, verify_stage_pair, verify_window_batch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
 import capture
-from prepare import isolate_lock
+from patch_display import patch_display_app
+from prepare import HERE, isolate_lock
 from program_image import digest
 
 
@@ -45,6 +46,74 @@ class NativeWindowTests(unittest.TestCase):
         renamed = self.logs["head"].replace(b"window_mode=timestamps", b"window_mode=display")
         with self.assertRaisesRegex(ValueError, "显示"):
             inspect(renamed, "display")
+
+    def test_continuous_requires_a_second_half_in_the_same_run(self):
+        # 两个已验证的 30 帧进程不能靠改头尾、拼接冒充一次连续提交。
+        with ZipFile(EVIDENCE / "modes.zip") as archive:
+            a, b = (archive.read(f"immediate-{i}.log") for i in (1, 2))
+        for raw in (a, a + b):
+            renamed = raw.replace(b"window_mode=display", b"window_mode=continuous")
+            with self.assertRaisesRegex(ValueError, "完整返回"):
+                inspect(renamed, "continuous")
+            forged = renamed.replace(b"native_completed_frames=30", b"native_completed_frames=60")
+            with self.assertRaises(ValueError):
+                inspect(forged, "continuous")
+        # 声明另一轮启动或提前结束，也不能与前后帧拼成一份记录。
+        for marker in (a.splitlines()[0], b"s6 native_completed_frames=30"):
+            mixed = a.replace(b"s6 native_frame=15 ", marker + b"\ns6 native_frame=15 ")
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                inspect(mixed, "immediate")
+
+    def test_continuous_timeline_spans_the_midpoint(self):
+        with ZipFile(EVIDENCE / "continuity.zip") as archive:
+            raw = archive.read("continuous-1.log")
+        self.assertEqual(inspect(raw, "continuous")[2]["midpoint_gap"], 1_927_300)
+        for pattern, replacement in (
+            (rb"native_frame=30 ", b"native_frame=0 "),
+            (rb"native_gpu_frame=30 ", b"native_gpu_frame=0 "),
+            (rb"present_id=31 ", b"present_id=1 "),
+            (rb"stage_sync=61 ", b"stage_sync=1 "),
+            (rb"s6 stage_sync=122 .+\n", b""),
+            (rb"s6 vk_present_mode=0 .+\n", b""),
+        ):
+            changed = re.sub(pattern, replacement, raw, count=1)
+            self.assertNotEqual(raw, changed)
+            with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                inspect(changed, "continuous")
+        # 整段平移 1 ms 后两段内部依旧自洽，但第二段与第一段不能共用同一时间原点。
+        shifted = re.sub(rb"(native_frame=[345]\d returned_ns=)(\d+)",
+                         lambda m: m[1] + str(int(m[2]) + 1_000_000).encode(), raw)
+        with self.assertRaisesRegex(ValueError, "显示帧 30 与 CPU 返回时间不一致"):
+            inspect(shifted, "continuous")
+
+    def test_continuous_requires_two_observations_in_each_half(self):
+        with ZipFile(EVIDENCE / "continuity.zip") as archive:
+            raw = archive.read("continuous-1.log")
+        # 第一段只留第 0 号回报或第二段只留第 59 号回报，整趟仍能算出输出间隔。
+        for remove in (b"6|15|24", b"32|40|49|58"):
+            pattern = rb"(s6 display_frame=(?:" + remove + rb") .+ first_pixel_out=)\d+"
+            with self.subTest(remove=remove), self.assertRaisesRegex(ValueError, "每半段"):
+                inspect(re.sub(pattern, rb"\g<1>0", raw), "continuous")
+
+    def test_continuous_does_not_move_the_peak_to_the_last_available_frame(self):
+        with ZipFile(EVIDENCE / "continuity.zip") as archive:
+            raw = archive.read("continuous-1.log")
+            other = archive.read("continuous-3.log")
+        report = inspect(raw, "continuous")[2]
+        self.assertEqual(report["first_half_unavailable"], 26)
+        self.assertEqual(report["second_half_unavailable"], 25)
+        self.assertEqual(report["first_half_output_upper"], 26_927_211)
+        self.assertEqual(report["second_half_output_upper"], 33_452_811)
+        self.assertEqual((report["midpoint_unavailable"], report["midpoint_peak"]), (1, 0))
+        self.assertEqual((report["final_unavailable"], report["final_peak"]), (0, 1))
+        missing = re.sub(rb"(s6 display_frame=59 .+ first_pixel_out=)\d+", rb"\g<1>0", raw)
+        report = inspect(missing, "continuous")[2]
+        self.assertEqual((report["final_unavailable"], report["final_peak"]), (1, 0))
+        self.assertEqual(report["second_half_unavailable"], 26)
+        # 第三轮的末帧有回报，但峰值在前半段。
+        report = inspect(other, "continuous")[2]
+        self.assertEqual((report["final_unavailable"], report["final_peak"]), (0, 0))
+        self.assertGreater(report["first_half_output_upper"], report["second_half_output_upper"])
 
     def test_only_display_build_replaces_the_vulkan_backend(self):
         source = (Path(__file__).resolve().parents[1] / "Cargo.lock").read_text(encoding="utf-8")
@@ -227,10 +296,10 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(digest(first), "fb5efe2988b9078996f9be98c5cd5df41a1ce4217007208722c76daa27af6364")
         self.assertEqual(digest(repeat), "c8d7be6311b85a41f052cc8fa212689ae375de61014b764ad431dc7f31f5e13a")
         with self.assertRaisesRegex(ValueError, "进程重复"):
-            verify_modes(first, first)
+            verify_pairs(first, first, alternative="mailbox")
         with self.assertRaisesRegex(ValueError, "交错"):
-            verify_modes(repeat, first)
-        groups = verify_modes(first, repeat)
+            verify_pairs(repeat, first, alternative="mailbox")
+        groups = verify_pairs(first, repeat, alternative="mailbox")
         self.assertEqual([sum(d["unavailable"]) for d in groups.values()], [127, 130, 128, 127])
         for group in groups.values():
             self.assertEqual(group["final_peak"], [1] * 5)
@@ -267,7 +336,7 @@ class NativeWindowTests(unittest.TestCase):
                     archive.writestr(name, data)
                 archive.writestr("receipt.json", json.dumps(record))
             with self.assertRaisesRegex(ValueError, "交错"):
-                verify_modes(changed)
+                verify_pairs(changed, alternative="mailbox")
 
     def test_unavailable_final_frame_does_not_promote_an_earlier_output(self):
         with ZipFile(EVIDENCE / "modes.zip") as archive:
@@ -388,6 +457,64 @@ class NativeWindowTests(unittest.TestCase):
                 self.assertEqual((root / "act-1.log").read_bytes(), raw)
                 self.assertEqual((root / "act-2.log").read_bytes(), b"incomplete")
                 self.assertFalse((root / "paint.zip").exists())
+
+
+class ContinuityTests(unittest.TestCase):
+    def test_continuous_pair_keeps_every_overrun_and_counts_only_valid_pixels(self):
+        archive = EVIDENCE / "continuity.zip"
+        self.assertEqual(digest(archive), "19c1fd9fe8cb616a53264b9c11183281aac528f5b215b2897746f357961bee8f")
+        groups = verify_pairs(archive, alternative="continuous")
+        short, long = groups["control_30"], groups["continuous"]
+        self.assertEqual(short["long_outputs"], [3, 0, 5, 0, 0])
+        self.assertEqual(long["long_outputs"], [1, 0, 0, 0, 0])
+        self.assertEqual(short["long_nonfinal"], [2, 0, 5, 0, 0])
+        self.assertEqual(short["long_after_queue"], [1, 0, 2, 0, 0])
+        self.assertEqual(short["long_after_uncertain"], [2, 0, 1, 0, 0])
+        self.assertEqual(long["long_after_within"], [1, 0, 0, 0, 0])
+        for group in (short, long):
+            self.assertEqual(group["long_after_dominates"], group["long_outputs"])
+            for i, count in enumerate(group["long_outputs"]):
+                self.assertEqual(count, sum(group[k][i] for k in
+                                 ("long_after_queue", "long_after_within", "long_after_uncertain")))
+        self.assertEqual(max(short["present_to_output_upper"]), 55_978_149)
+        self.assertEqual(long["midpoint_unavailable"], [1] * 5)
+        self.assertEqual(max(long["midpoint_gap"]), 2_857_100)
+        self.assertEqual(sum(long["first_half_unavailable"]), 128)
+        self.assertEqual(sum(long["second_half_unavailable"]), 129)
+        command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("window.py")),
+                   "--continuity", str(archive)]
+        run = subprocess.run(command, capture_output=True, encoding="utf8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("control_30 long_outputs=8/29", run.stdout)
+        self.assertIn("control_30 long_after_uncertain=3/8", run.stdout)
+        self.assertIn("continuous long_outputs=1/43", run.stdout)
+        self.assertIn("continuous unavailable=257/300", run.stdout)
+        self.assertNotIn("mailbox unavailable=", run.stdout)
+
+    def test_generated_app_sets_one_readback_boundary(self):
+        # 托管机无需已有 Vulkan 设备或驱动缓存，也应当能验证生成的应用入口。
+        app = patch_display_app((HERE / "native_s6.rs").read_text(encoding="utf8"))
+        self.assertIn('Some("continuous") => 60,', app)
+        self.assertIn('Some("display" | "mailbox") => 30,', app)
+        self.assertEqual(app.count("wgpu::hal::vulkan::xgc_display::set_samples(samples);"), 1)
+        self.assertIn("if self.frames.len() == self.samples {", app)
+        self.assertIn("count: (self.samples * 2) as u32", app)
+        self.assertIn("self.samples * VIEWPORT_PASSES.len()", app)
+        hal = (HERE / "display.rs").read_text(encoding="utf8")
+        self.assertIn("resize(raw, swapchain, samples as u32)", hal)
+        self.assertIn("Vec::with_capacity(2 * samples + 3)", hal)
+        self.assertIn("assert_eq!(self.frames.len(), self.samples);", hal)
+
+    def test_collection_alternates_duration_and_never_reuses_a_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "pairs"
+            with patch.object(capture, "archive") as archive, patch.object(capture, "capture") as start:
+                capture.batch(None, None, out, "unused", "continuity")
+                self.assertEqual([call.args[2] for call in start.call_args_list],
+                                 ["display", "continuous", "continuous", "display"] * 2 + ["display", "continuous"])
+                self.assertEqual(len(archive.call_args.args[2]), 10)
+                with self.assertRaises(FileExistsError):
+                    capture.batch(None, None, out, "unused", "continuity")
 
 
 if __name__ == "__main__":

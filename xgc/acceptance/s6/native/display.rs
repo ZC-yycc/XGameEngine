@@ -7,9 +7,10 @@ use ash::{khr, vk};
 use std::cell::Cell;
 use std::ffi::{c_void, CStr};
 use std::mem::size_of;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-const COUNT: usize = 30;
+static SAMPLES: OnceLock<usize> = OnceLock::new();
 const QUEUE_END: u32 = 1;
 const FIRST_PIXEL_OUT: u32 = 4;
 const STAGES: u32 = QUEUE_END | FIRST_PIXEL_OUT;
@@ -186,6 +187,11 @@ thread_local! {
     static REQUEST: Cell<Option<(u32, isize)>> = const { Cell::new(None) };
 }
 
+/// 在创建窗口之前确定整批长度。连续提交时中途读回会重新引入末帧等待。
+pub fn set_samples(samples: usize) {
+    SAMPLES.set(samples).expect("每个采集进程只运行一批");
+}
+
 /// 由根窗口核验生产图元后调用，只有同线程紧随其后的 present 可以消费。
 pub fn arm(index: u32, hwnd: isize) {
     assert!(REQUEST.replace(Some((index, hwnd))).is_none());
@@ -286,6 +292,7 @@ impl Anchor {
 
 #[derive(Debug)]
 pub(super) struct Display {
+    samples: usize,
     images: usize,
     mode: vk::PresentModeKHR,
     min_images: u32,
@@ -304,6 +311,7 @@ impl Display {
         images: usize,
         info: &vk::SwapchainCreateInfoKHR<'_>,
     ) -> Self {
+        let samples = *SAMPLES.get().expect("创建交换链前须确定采集帧数");
         let raw = device.raw.handle();
         // SAFETY: 扩展已在当前逻辑设备启用。三个入口按同名 Vulkan PFN 签名转换，
         // 函数指针只存放在持有该设备的交换链中，数据指针限同步调用期间有效。
@@ -331,7 +339,7 @@ impl Display {
             let domains: GetDomains =
                 std::mem::transmute(load(c"vkGetSwapchainTimeDomainPropertiesEXT"));
             get_past = std::mem::transmute(load(c"vkGetPastPresentationTimingEXT"));
-            assert_eq!(resize(raw, swapchain, COUNT as u32), vk::Result::SUCCESS);
+            assert_eq!(resize(raw, swapchain, samples as u32), vk::Result::SUCCESS);
             assert_eq!(domains(raw, swapchain, &mut out), vk::Result::SUCCESS);
         }
         let types = &types[..out.fields.count as usize];
@@ -352,14 +360,15 @@ impl Display {
             .fp()
             .get_calibrated_timestamps_khr;
         Self {
+            samples,
             images,
             mode: info.present_mode,
             min_images: info.min_image_count,
             domain_id: ids[i],
             get_past,
             sample,
-            anchors: Vec::with_capacity(2 * COUNT + 3),
-            frames: Vec::with_capacity(COUNT),
+            anchors: Vec::with_capacity(2 * samples + 3),
+            frames: Vec::with_capacity(samples),
             read: false,
         }
     }
@@ -380,7 +389,7 @@ impl Display {
                 self.anchors
                     .push(calibrate(device, swapchain, self.domain_id, self.sample));
             } else if !self.read {
-                assert_eq!(self.frames.len(), COUNT);
+                assert_eq!(self.frames.len(), self.samples);
                 self.anchors
                     .push(calibrate(device, swapchain, self.domain_id, self.sample));
                 self.anchors[0].pixel_clock(self.domain_id, "start");
@@ -400,6 +409,7 @@ impl Display {
             return unsafe { api.queue_present(queue, &info) };
         };
         assert_eq!(index as usize, self.frames.len());
+        assert!(self.frames.len() < self.samples);
         if index == 0 {
             assert_eq!(self.anchors.len(), 1, "缺少原生窗口预热");
             refresh_info(device, swapchain, "start", self.images);

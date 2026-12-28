@@ -157,7 +157,30 @@ XGC 编辑器按[上屏与延迟约定](../../../Docs/引擎框架设计.md)请�
 
 第 30 帧之后，[采集器](native/display.rs)先轮询显示回报，再提交下一帧。20 轮中每轮末帧的延迟下界都超过此前所有有效回报的上界（`final_peak`）。主统计保留全部帧，额外给出前 29 帧的上界（`nonfinal_output_upper`）。末帧缺测单列为 `final_unavailable`，不能拿上一个回报替代。历史 [display.zip](evidence/window-20261228/display.zip) 第五轮前 29 帧的上界仍达到 36.247 ms，且有四个有效样本的下界超限，单凭末帧无法解释。
 
-这两批 88 次有效输出的最大上界为 32.972 ms，512 次缺测。没有复现历史超限，也无法据此判定延迟已消除。仍需在健康机器上保持后续提交连续，复核异常是否随读回时机变化。此项不包含输入到显示的全程测量。
+这两批 88 次有效输出的最大上界为 32.972 ms，512 次缺测。没有复现历史超限，也无法据此判定延迟已消除。此项不包含输入到显示的全程测量。
+
+### 连续提交与超限复现
+
+**超过两个刷新周期的延迟已复现，7 次发生在末帧之前。** 12 月 28 日以同一隔离程序按 AB、BA、AB、BA、AB 执行[五对实窗](evidence/window-20261228/continuity.zip)。两组均预热 12 帧，生产选项、工况、实际交换链模式（Immediate）、图像数（2）与固定刷新周期（16,666,666 ns）相同。A 在 30 帧后统一读回，B 连续提交 60 帧再读回。B 只在离线复核时分成两段，60 帧共用同一条 CPU、GPU 与交换链时间线，共 123 个校时点。
+
+| 组别 | 提交 | 有效回报 | 缺测 | 超过两周期 | 其中非末帧 | 请求到首像素最大上界 |
+|---|---:|---:|---:|---:|---:|---:|
+| A（30 帧） | 150 | 29 | 121 | 8 | 7 | 55.978 ms |
+| B（60 帧） | 300 | 43 | 257 | 1 | 0 | 33.453 ms |
+
+B 前后半段分别收到 22 和 21 个有效时刻。五轮第 30 到 31 帧的返回间隔为 1.827–2.857 ms，第 30 帧的首像素时刻全部缺测，不能直接比较同一帧在两种读回时机下的上屏延迟。两组各有三轮可确认峰值在末帧。此次 B 组不能证明连续提交能消除排队。
+
+先用每帧请求到首像素的耗时下界与 33,333,332 ns 严格比较，再按同一帧校时范围区分队列完成后的等待。以下编号是组别、轮次和从 1 起算的 `present_id`。[复核程序](../window.py)中 `long_outputs` 以有效回报数为分母，下列分项均以已确定超限的帧数为分母。
+
+| 队列完成到首像素 | 判定 | 对应提交 |
+|---|---|---|
+| 单段确定超限 | 下界超过两周期 | A1 #30、A3 #2、A3 #4 |
+| 单段确定在线内 | 上界不超过两周期 | A3 #1、A3 #13、B1 #60 |
+| 单段仍不确定 | 区间跨过判定线 | A1 #2、A1 #10、A3 #6 |
+
+9 次超限的队列后等待下界都大于请求到队列完成的耗时上界。最慢的是 A3 #4，全程 55.971–55.978 ms，队列完成后仍等了 37.373–39.831 ms。同帧 CPU `present` 用时 5.388 ms，距上次有效输出仅 16.674 ms。CPU 调用和相邻输出间隔都不能替代单帧延迟。现有时钟仍无法区分驱动与桌面合成器各自的等待。
+
+首次编译隔离程序时，`rustc` 在 `wgpu-hal` 上以 `0xc0000374`（堆损坏）退出。核对源码、依赖和插桩摘要后，换新隔离目录以相同输入单任务重建成功，单次 60 帧试跑未计入五对。鉴于[本机内存诊断失败](../s5/README.md#2026-12-28-验收机与程序校验)，本次仅作定位。仍须在健康机器上关联同帧的呈现与桌面合成事件，验证改动后能否消除超限。
 
 ### 复跑
 
@@ -196,6 +219,13 @@ python -B -X utf8 acceptance/window.py --stage-pair "$desktop/runs/stages.zip" "
 python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/pairs" "$desktop/window.exe" compare
 python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/recheck" "$desktop/window.exe" compare
 python -B -X utf8 acceptance/window.py --modes "$desktop/pairs/modes.zip" "$desktop/recheck/modes.zip"
+```
+
+连续提交对照用同一份 `--display` 程序，要求驱动支持保存 60 份计时回报。单进程试跑可使用 `continuous`，以下命令采集并复核五对。
+
+```powershell
+python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/sequence" "$desktop/window.exe" continuity
+python -B -X utf8 acceptance/window.py --continuity "$desktop/sequence/continuity.zip"
 ```
 
 [生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

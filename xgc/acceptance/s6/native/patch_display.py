@@ -3,18 +3,32 @@
 from patch_painter import once
 
 
-def patch_display(edits, vendored, source):
-    edits["Cargo.toml"] += 'wgpu-hal = { path = "vendor/wgpu-hal" }\n'
-    app = "crates/xgc-editor/src/app/native_s6.rs"
-    edits[app] = once(edits[app], '    let timed = match mode.to_str() {',
-                      '    assert!(mode == "display" || mode == "mailbox");\n    let timed = match mode.to_str() {')
-    edits[app] = once(edits[app], 'Some("timestamps") => true,', 'Some("display" | "mailbox") => true,')
-    # 两组都从生产选项出发，只允许实验组改动一次请求模式。
+def patch_display_app(source):
+    # 只在程序入口选择一次计数。采集端与交换链独立计数会在读回时相互等待。
+    source = once(source, '''    let samples = 30;
+    let timed = match mode.to_str() {
+        Some("timestamps") => true,
+        Some("control" | "actions") => false,
+        _ => panic!("XGC_S6_WINDOW_MODE 应为 control、actions 或 timestamps"),
+    };''', '''    let samples = match mode.to_str() {
+        Some("continuous") => 60,
+        Some("display" | "mailbox") => 30,
+        _ => panic!("显示验收需要 display、mailbox 或 continuous"),
+    };
+    wgpu::hal::vulkan::xgc_display::set_samples(samples);
+    let timed = true;''')
+    # 只有 Mailbox 对照偏离生产选项。连续提交只改变读回时机。
     options = "    let mut options = super::native_options();"
-    edits[app] = once(edits[app], options, options + '''
+    return once(source, options, options + '''
     if mode == "mailbox" {
         options.wgpu_options.present_mode = wgpu::PresentMode::Mailbox;
     }''')
+
+
+def patch_display(edits, vendored, source):
+    edits["Cargo.toml"] += 'wgpu-hal = { path = "vendor/wgpu-hal" }\n'
+    app = "crates/xgc-editor/src/app/native_s6.rs"
+    edits[app] = patch_display_app(edits[app])
     surface = "vendor/eframe/src/xgc_s6_surface.rs"
     edits[surface] = once(edits[surface], "        Some(wgpu::RenderPassTimestampWrites {",
                           """        wgpu::hal::vulkan::xgc_display::arm(self.request.index, self.hwnd);
