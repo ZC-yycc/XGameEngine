@@ -247,9 +247,11 @@ jobs:
           --test layers --test mesh --test root_motion_library
           --test skeleton --test skinning --test import_1gb
 
-      # 只用 CPU 验证包围盒裁剪与深度顺序。逐像素和时间戳仍在带 GPU 的验收机跑。
-      - name: Static instance visibility
+      # 字形光栅、包围盒裁剪与深度顺序只用 CPU。GPU 画面与时间戳另验。
+      - name: Font coverage and static instance visibility
         run: |
+          ../tools/test-ci.ps1 -p xgc-render --lib font::
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib visibility::tests::
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ../tools/test-ci.ps1 -p xgc-render --lib renderer::static_tests::

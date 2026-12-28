@@ -28,16 +28,28 @@ def capture(hwnd, guard, path, box=(32, 32, 380, 197)):
     guard()
     l, t, r, b = box
     # 把面板移到屏幕左上角，避开桌面中间的其他应用弹窗。
-    require(U.SetWindowPos(hwnd, -1, 8-l, 25-t, 0, 0, 0x51), "测试窗口定位失败")
+    frame, origin = W.RECT(), W.POINT()
+    require(U.GetWindowRect(hwnd, C.byref(frame)) and U.ClientToScreen(hwnd, C.byref(origin)),
+            "测试窗口边框定位失败")
+    x = frame.left - origin.x + 2 - l
+    y = frame.top - origin.y + 2 - t
+    require(U.SetWindowPos(hwnd, -1, x, y, 0, 0, 0x51), "测试窗口定位失败")
     try:
         time.sleep(0.3)
         guard()
         p = W.POINT()
         require(U.ClientToScreen(hwnd, C.byref(p)), "客户区定位失败")
-        for x in range(l, r, 9):
-            for y in range(t, b, 9):
-                owner = U.GetAncestor(U.WindowFromPoint(W.POINT(p.x+x, p.y+y)), 2)
-                require(owner == hwnd, f"{path.name} 被遮挡，请用空闲桌面复核")
+        def covered():
+            for x in range(l, r, 9):
+                for y in range(t, b, 9):
+                    if U.GetAncestor(U.WindowFromPoint(W.POINT(p.x+x, p.y+y)), 2) != hwnd:
+                        return x, y
+
+        deadline = time.monotonic() + 2
+        while (point := covered()) is not None:
+            guard()
+            require(time.monotonic() < deadline, f"{path.name} 在 {point} 被遮挡，请用空闲桌面复核")
+            time.sleep(0.1)
         ImageGrab.grab(bbox=(p.x+l, p.y+t, p.x+r, p.y+b)).save(path)
         with Image.open(path) as saved:
             saved.verify()
@@ -63,6 +75,16 @@ def run(exe, home, game_id, language):
         if actual != expected and proc.poll() is None:
             shot(f"failure-{actual}")
         require(actual == expected, f"{language} 预期进度 {expected}，实际为 {actual}")
+
+    def saved(expected):
+        # 输入投递后可能还在写临时文件。仅在主动保存设置、推进或重玩时等待。
+        start = time.perf_counter()
+        config = home / "XGC/Player" / game_id / "settings.json"
+        while (not config.exists() or progress() != expected) and time.perf_counter() - start < 2:
+            guard()
+            time.sleep(0.02)
+        check(expected)
+        print(language, f"确认进度 {expected} 等待 {time.perf_counter()-start:.3f} s", flush=True)
 
     def key(vk, down):
         guard()
@@ -117,12 +139,13 @@ def run(exe, home, game_id, language):
             if previous is None:
                 click(31, 11)
                 click(*LANGUAGES[language])
+                shot("settings", (362, 71, 918, 646))
                 click(840, 602)
-                check(None)
+                saved(None)
                 shot("start")
                 shot("keys", (331, 615, 964, 713))
                 forward(2)
-                check(1)
+                saved(1)
                 shot("beacon")
                 press(ord("D"), 0.54)
                 time.sleep(0.5)
@@ -134,6 +157,7 @@ def run(exe, home, game_id, language):
                 if previous < 3:
                     shot(f"resume-{previous}")
                     forward(((stop or 3) - previous) * 3)
+                    saved(stop or 3)
                 if not stop:
                     check(3)
                     shot("summit", (169, 224, 621, 507))
@@ -141,7 +165,7 @@ def run(exe, home, game_id, language):
                         press(ord("E"))
                     else:
                         click(395, 456)
-                    time.sleep(0.6)
+                    saved(0)
                     shot("restart")
             check(stop)
             post(0x10)

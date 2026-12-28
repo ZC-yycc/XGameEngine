@@ -67,7 +67,7 @@ fn localized_hud_fits_long_key_and_four_digits_on_a_bright_scene() {
     let brightness = |[r, g, b, _]: [f32; 4]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
     let on_white = brightness(panel) * panel[3] + (1. - panel[3]);
     let keys = std::collections::BTreeMap::from([("Interact".to_owned(), "ArrowRight".to_owned())]);
-    let mut font = FontAtlas::load().expect("需要系统字体");
+    let mut font = FontAtlas::load().expect("应能加载随包字库");
     for name in ["HUD.Title", "HUD.Hint", "HUD.Button", "HUD.ClickCount"] {
         let e = element(world, name);
         let background = if e.kind == "button" {

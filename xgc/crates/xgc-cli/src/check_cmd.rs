@@ -42,6 +42,7 @@ struct ProjectCheckReport {
     prefabs: usize,
     scripts: usize,
     assets: usize,
+    system_glyphs: std::collections::BTreeMap<char, String>,
     problems: Vec<String>,
 }
 
@@ -63,6 +64,13 @@ fn print_project(result: Result<ProjectCheckReport, String>) -> ExitCode {
         report.assets,
         report.problems.len()
     );
+    // 只提示每个码点的第一次使用，不改变问题计数和退出码。
+    for (ch, origin) in &report.system_glyphs {
+        println!(
+            "  warning: [text.system_font] {origin} U+{:04X} 依赖系统字体，请在目标机复核",
+            *ch as u32
+        );
+    }
     if report.problems.is_empty() {
         println!("check: OK");
         return ExitCode::SUCCESS;

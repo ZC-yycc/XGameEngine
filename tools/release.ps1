@@ -298,6 +298,9 @@ function Write-XgcLaunchers([string]$Dir, [string]$Trust, [string]$Publisher) {
     )
     if ($Publisher) { $help += "包签名使用发布者公钥 $Publisher，请通过独立渠道核对。" }
     else { $help += '本次未签发发布者签名。' }
+    # 工具和独立游戏均内嵌同一份字体，发布回执覆盖此说明文件。
+    $help += ''
+    $help += [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\xgc\crates\xgc-render\fonts\OFL.txt'))
     [IO.File]::WriteAllLines((Join-Path $Dir 'README.txt'), [string[]]$help, [Text.UTF8Encoding]::new($true))
 }
 

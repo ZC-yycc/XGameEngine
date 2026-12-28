@@ -9,17 +9,31 @@ pub use settings::{
     SettingsMenu,
 };
 
-/// 编辑器和播放器保留 egui 西文与符号字形，并按顺序追加系统回退字体。
+/// 编辑器和播放器先用 egui 的西文与符号，再用系统字体，最后补齐随包字形。
 pub fn install_fonts(ctx: &egui::Context) {
+    install_window_fonts(
+        ctx,
+        [
+            ("system-cjk", xgc_render::load_system_cjk_font()),
+            ("system-kr", xgc_render::load_system_korean_font()),
+        ],
+    );
+}
+
+fn install_window_fonts(
+    ctx: &egui::Context,
+    system: impl IntoIterator<Item = (&'static str, Option<Vec<u8>>)>,
+) {
     let mut fonts = egui::FontDefinitions::default();
-    for (name, bytes) in [
-        ("system-cjk", xgc_render::load_system_cjk_font()),
-        ("system-kr", xgc_render::load_system_korean_font()),
-    ] {
-        let Some(bytes) = bytes else { continue };
-        fonts
-            .font_data
-            .insert(name.to_owned(), egui::FontData::from_owned(bytes).into());
+    let available = system
+        .into_iter()
+        .filter_map(|(name, bytes)| bytes.map(|data| (name, egui::FontData::from_owned(data))));
+    let fallback = (
+        "xgc-ui",
+        egui::FontData::from_static(xgc_render::UI_FALLBACK),
+    );
+    for (name, data) in available.chain([fallback]) {
+        fonts.font_data.insert(name.to_owned(), data.into());
         for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
             fonts
                 .families

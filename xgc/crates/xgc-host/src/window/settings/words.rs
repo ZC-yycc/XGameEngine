@@ -11,6 +11,10 @@ const CONTROLS: &[(&str, Words)] = &[
     ("Fire", ["开火", "開火", "Fire", "射撃", "사격", "Выстрел"]),
     ("Aim", ["瞄准", "瞄準", "Aim", "照準", "조준", "Прицел"]),
     (
+        "Rescue",
+        ["返回", "返回", "Return", "復帰", "복귀", "Возврат"],
+    ),
+    (
         "Sprint",
         ["冲刺", "衝刺", "Sprint", "ダッシュ", "질주", "Бег"],
     ),
@@ -215,9 +219,34 @@ pub fn player_status(
 mod tests {
     use super::*;
     #[test]
+    fn dawnline_controls_have_translated_labels() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../projects/Dawnline/input.ron");
+        let input = xgc_sim::InputMap::parse_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for name in input.actions.keys().chain(input.axes.keys()) {
+            assert!(
+                CONTROLS.iter().any(|(key, _)| *key == name),
+                "{name} 缺少动作名翻译"
+            );
+            for lang in Language::ALL {
+                assert!(!control(lang, name).is_empty());
+            }
+        }
+    }
+
+    #[test]
     fn six_languages_have_complete_menu_glyphs() {
+        check_menu(crate::window::install_fonts);
+    }
+
+    #[test]
+    fn portable_menu_without_system_fonts() {
+        check_menu(|ctx| crate::window::install_window_fonts(ctx, []));
+    }
+
+    fn check_menu(install: impl FnOnce(&egui::Context)) {
         let ctx = egui::Context::default();
-        crate::window::install_fonts(&ctx);
+        install(&ctx);
         let _ = ctx.run(Default::default(), |ctx| {
             for lang in Language::ALL {
                 let mut all = vec![lang.native_name()];
@@ -231,17 +260,14 @@ mod tests {
                     assert!(!text.is_empty());
                     all.push(text);
                 }
-                // Windows 图形验收机必须同时装有中文、日文和韩文补充字体。
-                if cfg!(windows) {
-                    let id = egui::FontId::proportional(15.);
-                    ctx.fonts(|fonts| {
-                        for text in all {
-                            for c in text.chars() {
-                                assert!(fonts.has_glyph(&id, c), "{} 缺少字符 {c}", lang.code());
-                            }
+                let id = egui::FontId::proportional(15.);
+                ctx.fonts(|fonts| {
+                    for text in all {
+                        for c in text.chars() {
+                            assert!(fonts.has_glyph(&id, c), "{} 缺少字符 {c}", lang.code());
                         }
-                    });
-                }
+                    }
+                });
             }
         });
     }

@@ -161,7 +161,17 @@ impl EditorApp<'_> {
                                             .rev()
                                             .find_map(|l| l.strip_prefix("export-game: "))
                                             .ok_or("未收到导出路径")?;
-                                        Ok(format!("已通过启动复验\n{path}"))
+                                        let mut summary = format!("已通过启动复验\n{path}");
+                                        let mut warnings = stdout.lines().filter_map(|line| {
+                                            line.strip_prefix("  warning: [text.system_font] ")
+                                        });
+                                        if let Some(first) = warnings.next() {
+                                            let count = warnings.count() + 1;
+                                            summary.push_str(&format!(
+                                                "\n字体提示（{count} 字）\n{first}"
+                                            ));
+                                        }
+                                        Ok(summary)
                                     } else {
                                         Err(format!(
                                             "{}\n{stdout}",

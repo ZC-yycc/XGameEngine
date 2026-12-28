@@ -1,6 +1,6 @@
 //! 真字体文本：`ab_glyph` 光栅化 + shelf 字形图集 + 逐字形四边形。
 //!
-//! 使用 `ab_glyph` 和固定顺序的系统字体候选。字形与抗锯齿取决于实际选中的字体。
+//! 使用 `ab_glyph`，系统字体逐字缺失时与设置菜单共用内置字库。
 //! 排版只支持短文本的换行、对齐和等宽推进，不做复杂文字整形。
 //!
 //! 图集是 RGBA8：rgb 恒为 255、alpha 存覆盖率，绘制时乘文本颜色即可。
@@ -9,7 +9,18 @@ use std::collections::HashMap;
 
 use ab_glyph::{Font, FontRef, FontVec, PxScale, ScaleFont};
 
-/// 中文字体候选（找不到时不崩，只是不画字）。
+/// 仅收录随引擎交付的界面和示例所需字形。更新方法见 tools/subset-font.py。
+pub static UI_FALLBACK: &[u8] = include_bytes!("../fonts/XGCUIFallback.otf");
+
+/// 体检区分随包可用、仅本机可见和无法绘制三种情况。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlyphCoverage {
+    Bundled,
+    SystemOnly,
+    Missing,
+}
+
+/// 中文字体候选。
 const FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\msyh.ttc",
     r"C:\Windows\Fonts\Deng.ttf",
@@ -59,6 +70,7 @@ const JAPANESE_BOLD: &[&str] = &[
 struct Faces {
     regular: Vec<FontVec>,
     bold: Vec<FontVec>,
+    bundled: FontVec,
 }
 impl Faces {
     fn system() -> Option<&'static Self> {
@@ -83,9 +95,21 @@ impl Faces {
                 .into_iter()
                 .filter_map(load_face)
                 .collect();
-                (!regular.is_empty()).then_some(Self { regular, bold })
+                Self::assemble(regular, bold)
             })
             .as_ref()
+    }
+
+    fn assemble(regular: Vec<FontVec>, bold: Vec<FontVec>) -> Option<Self> {
+        Some(Self {
+            regular,
+            bold,
+            bundled: FontVec::try_from_vec(UI_FALLBACK.to_vec()).ok()?,
+        })
+    }
+
+    fn primary(&self) -> &FontVec {
+        self.regular.first().unwrap_or(&self.bundled)
     }
 
     fn find(&self, ch: char, bold: bool) -> Option<&FontVec> {
@@ -93,6 +117,7 @@ impl Faces {
             .iter()
             .filter(|_| bold)
             .chain(self.regular.iter())
+            .chain([&self.bundled])
             .find(|font| font.glyph_id(ch).0 != 0)
     }
 }
@@ -135,11 +160,15 @@ pub struct FontAtlas {
 }
 
 impl FontAtlas {
-    /// 按候选顺序加载系统字体，都找不到时返回 `None`，由调用方跳过文本。
+    /// 按候选顺序加载系统字体和内置字库。内置字库损坏时返回 `None`。
     pub fn load() -> Option<Self> {
+        Some(Self::with_faces(Faces::system()?))
+    }
+
+    fn with_faces(faces: &'static Faces) -> Self {
         let size = ATLAS_MIN;
-        Some(Self {
-            faces: Faces::system()?,
+        Self {
+            faces,
             size,
             pixels: vec![255; (size * size * 4) as usize],
             cursor_x: 0,
@@ -147,7 +176,7 @@ impl FontAtlas {
             row_height: 0,
             cache: HashMap::new(),
             version: 1,
-        })
+        }
     }
 
     pub fn size(&self) -> u32 {
@@ -165,7 +194,7 @@ impl FontAtlas {
 
     /// 行高以像素为单位，取 ascent - descent + line_gap。
     pub fn line_height(&self, size_px: f32) -> f32 {
-        let scaled = self.faces.regular[0].as_scaled(PxScale::from(size_px));
+        let scaled = self.faces.primary().as_scaled(PxScale::from(size_px));
         (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(1.0)
     }
 
@@ -199,7 +228,9 @@ impl FontAtlas {
             return Vec::new();
         }
         let line_height = self.line_height(size_px);
-        let ascent = self.faces.regular[0]
+        let ascent = self
+            .faces
+            .primary()
             .as_scaled(PxScale::from(size_px))
             .ascent();
         let total_height = line_height * lines.len() as f32;
@@ -264,13 +295,24 @@ impl FontAtlas {
         !self.faces.bold.is_empty()
     }
 
-    /// 体检与实际绘制使用相同的逐字形查找次序，缺字方框不算覆盖。
-    pub fn supports(ch: char, bold: bool) -> bool {
-        ch.is_whitespace() || Faces::system().is_some_and(|faces| faces.find(ch, bold).is_some())
+    /// 粗体可以回退到常规字面，只有粗体能画出的字符不满足常规要求。
+    pub fn coverage(ch: char) -> GlyphCoverage {
+        let Some(faces) = Faces::system() else {
+            return GlyphCoverage::Missing;
+        };
+        if ch.is_whitespace() || faces.bundled.glyph_id(ch).0 != 0 {
+            GlyphCoverage::Bundled
+        } else if faces.find(ch, false).is_some() {
+            GlyphCoverage::SystemOnly
+        } else {
+            GlyphCoverage::Missing
+        }
     }
 
     fn face(&self, ch: char, bold: bool) -> &'static FontVec {
-        self.faces.find(ch, bold).unwrap_or(&self.faces.regular[0])
+        self.faces
+            .find(ch, bold)
+            .unwrap_or_else(|| self.faces.primary())
     }
 
     fn advance(&self, ch: char, size_px: f32, bold: bool) -> f32 {
@@ -442,6 +484,10 @@ fn wrap_line(text: &str, width: f32, advance: &impl Fn(char) -> f32) -> Vec<Vec<
 }
 
 #[cfg(test)]
+#[path = "font/portable.rs"]
+mod portable;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -451,10 +497,6 @@ mod tests {
 
     #[test]
     fn korean_hud_rasterizes_distinct_glyphs_at_both_weights() {
-        if load_system_korean_font().is_none() {
-            eprintln!("skip: 本机无韩文字体");
-            return;
-        }
         let mut atlas = atlas().unwrap();
         for bold in [false, true] {
             let quads = atlas.layout(

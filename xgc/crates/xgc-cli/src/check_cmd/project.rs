@@ -463,16 +463,23 @@ impl Audit<'_> {
         let mut coverage = BTreeMap::new();
         for (name, code, value) in catalog.translations() {
             for ch in value.chars().collect::<BTreeSet<_>>() {
-                let available = *coverage.entry(ch).or_insert_with(|| {
-                    xgc_render::FontAtlas::supports(ch, false)
-                        && xgc_render::FontAtlas::supports(ch, true)
-                });
-                if !available {
-                    self.problem(
+                use xgc_render::GlyphCoverage;
+                match *coverage
+                    .entry(ch)
+                    .or_insert_with(|| xgc_render::FontAtlas::coverage(ch))
+                {
+                    GlyphCoverage::Bundled => {}
+                    GlyphCoverage::SystemOnly => {
+                        self.report
+                            .system_glyphs
+                            .entry(ch)
+                            .or_insert_with(|| format!("{name} {code}"));
+                    }
+                    GlyphCoverage::Missing => self.problem(
                         "text.glyph",
                         CATALOG,
                         &format!("{name} {code} 缺少字形 U+{:04X}", ch as u32),
-                    );
+                    ),
                 }
             }
         }

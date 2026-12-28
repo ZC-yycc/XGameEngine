@@ -29,6 +29,7 @@
 - [x] [游戏身份、正式与预览槽位隔离、只读安装续玩](xgc/acceptance/README.md#存档与续玩)
 - [x] [语言、音量、键位和画质按用户保存，回放与预览分区](xgc/acceptance/README.md#玩家设置)
 - [x] [六语、字形与界面操作](xgc/acceptance/README.md#六语界面)
+- [x] [内嵌六语回退字库与系统字体依赖提示](xgc/docs/user-guide.md#六语界面)
 - [x] [Windows 独立导出、启动复验与旧版保护](xgc/acceptance/README.md#独立游戏导出)
 - [x] [从空目录制作破晓航线、实窗续玩通关与独立导出](xgc/acceptance/dawnline/README.md)
 - [ ] [其他开发者独立制作与干净 Windows 双账户交接](xgc/acceptance/dawnline/README.md#目标机交接)

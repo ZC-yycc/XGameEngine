@@ -11,6 +11,7 @@ fn main() {
         "../../Cargo.lock",
         "../../Cargo.toml",
         "../xgc-player/Cargo.toml",
+        "../xgc-render/fonts/OFL.txt",
         "build.rs",
     ] {
         println!("cargo:rerun-if-changed={path}");
@@ -68,6 +69,8 @@ fn main() {
         }
     }
     let mut text = String::from("XGame Core (XGC) — MIT OR Apache-2.0\n\n");
+    text.push_str(include_str!("../xgc-render/fonts/OFL.txt"));
+    text.push('\n');
     let mut bodies = BTreeMap::<String, usize>::new();
     for p in packages {
         if !runtime.contains(p["id"].as_str().unwrap()) {

@@ -28,7 +28,7 @@ cargo test --locked -p xgc-store -p xgc-host --test savegame
 
 ## 玩家设置
 
-从 `xgc` 目录运行。实窗脚本要求 Windows、100% 缩放、Python 3.10 以上与 Pillow，输出目录必须不存在。以用户目录隔离进程，不修改真实账户设置。Windows 字形用例需要本机有中日韩字体。
+从 `xgc` 目录运行。实窗脚本要求 Windows、100% 缩放、Python 3.10 以上与 Pillow，输出目录必须不存在。以用户目录隔离进程，不修改真实账户设置。记录本机安装的补充语言和字体。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -49,7 +49,7 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_settings.py "../tmp/setting
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --locked -p xgc-asset -p xgc-render -p xgc-player -p xgc-cli --lib --test native_project_check -- localization localized_hud korean_hud
+cargo test --locked -p xgc-asset -p xgc-host -p xgc-render -p xgc-player -p xgc-cli --lib --test native_project_check -- localization localized_hud font:: settings::words::
 if ($LASTEXITCODE) { throw '词条、字形或排版回归失败' }
 cargo test --locked -p xgc-cli --bin xgc localized_shot -- --ignored --nocapture
 if ($LASTEXITCODE) { throw 'GPU 截图对照失败' }
@@ -65,9 +65,12 @@ if ($LASTEXITCODE) { throw '打包失败' }
 python -B -X utf8 acceptance/m3-mouse/scripts/verify_localization.py "$dir/proof" --project ../projects/XGame --package "$dir/package"
 ```
 
+- [关卡字形](../crates/xgc-render/src/font/portable.rs)和[设置菜单](../crates/xgc-host/src/window/settings/words.rs)在不加载系统字体的条件下检查两个工程的词条、六语设置和按键。对照[体检提示](../docs/user-guide.md#六语界面)，确认仅本机有字形时提示来源，实际缺字时仍报错。
 - [排版回归](../crates/xgc-player/src/window/localized_hud.rs)读取真实场景的 7 个 UI 实体和原脚本，对照六语、长键名、四位计数、文字边界与亮背景对比度。[截图回归](../crates/xgc-cli/src/render/settings_tests.rs)对比词条、预期文字和不同数字的 GPU 输出。
 - [窗口脚本](m3-mouse/scripts/verify_localization.py)核对保存后的语言、键位、工程与包内容，在 `proof` 下记录程序与图片摘要。实窗需无遮挡。人工逐张核对 `player` 和 `play` 各 8 张图，文件名前缀为预期计数。查标题、提示、按钮和计数有无缺字、遮挡、越界。
 - 简中默认提示 E。点按钮再点右侧计数只增加一次。切繁中并改成 J，按 E 仍为 1，按 J 变为 2。依次切英语、日语、韩语、俄语，每次点击一次，按钮与右侧计数均应从 3 增至 6。换语言不得重置计数，提示应保持 J。
+
+**扩充回退字库。** 普通构建直接嵌入仓库内的字库，无需联网。维护时使用 Python 3.12、fonttools 4.60.1 和 [Noto Sans CJK SC Regular 2.004 原件](https://github.com/notofonts/noto-cjk/blob/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf)。在 `xgc` 中运行 `python -B -X utf8 ../tools/subset-font.py <原件路径> [额外的 UTF-8 文本路径...]`。[脚本](../../tools/subset-font.py)核对原件摘要，收集当前界面与示例的字符，保留来源和许可，给裁剪结果改名。额外文本可包含新项目的词条和动态参数。更新后重跑本节回归并重建程序，在[关卡导出复验](dawnline/README.md)中核对程序仅嵌入一份字库和完整许可。
 
 ## 独立游戏导出
 

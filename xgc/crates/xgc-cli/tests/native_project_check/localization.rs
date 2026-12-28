@@ -47,6 +47,28 @@ fn localization_rejects_missing_and_mismatched_translations() {
 }
 
 #[test]
+#[cfg(windows)]
+fn localization_reports_a_system_only_glyph_without_blocking_export() {
+    let root = Temp::new("text-system");
+    fixture(&root.0);
+    let file = root.0.join("locales.ron");
+    // Segoe UI 提供希腊字母，六语界面子集并不包含整个希腊字母表。
+    let text = VALID.replace("{n} clicks", "{n} \u{03a9}\u{03a9}");
+    fs::write(&file, &text).unwrap();
+    let result = check(&root.0, 0);
+    let report = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        report.contains("[text.system_font]") && report.contains("hud.count ru"),
+        "{report}"
+    );
+    assert_eq!(report.matches("U+03A9").count(), 1, "{report}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    fs::write(&file, VALID).unwrap();
+    let result = check(&root.0, 0);
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("[text.system_font]"));
+}
+
+#[test]
 fn localization_packs_exact_catalog_and_rejects_bad_replacement() {
     let root = Temp::new("text-pack");
     let source = root.0.join("game");

@@ -215,6 +215,11 @@ Write-Host 'XGC 发布脚本回归通过。'
 if ($Release) {
     $dir = (Resolve-Path -LiteralPath $Release).Path
     $receipt = Read-XgcReceipt $dir
+    $notice = [IO.File]::ReadAllText((Join-Path $root 'xgc/crates/xgc-render/fonts/OFL.txt'))
+    if (!$notice.Contains('XGC UI Fallback') -or
+        ![IO.File]::ReadAllText((Join-Path $dir 'README.txt')).Contains($notice)) {
+        throw '工具包缺少回退字体的完整许可。'
+    }
     $relocated = Join-Path $test '移动 Release'
     Copy-Item -LiteralPath $dir -Destination $relocated -Recurse
     foreach ($item in $receipt.files.PSObject.Properties) {

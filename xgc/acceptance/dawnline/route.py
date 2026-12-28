@@ -20,6 +20,17 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def verify_font(export):
+    fonts = PROJECT.parents[1] / "xgc/crates/xgc-render/fonts"
+    data = (fonts / "XGCUIFallback.otf").read_bytes()
+    copies = (export / "Dawnline.exe").read_bytes().count(data)
+    require(copies == 1, f"启动程序应内嵌一份回退字库，实际 {copies} 份")
+    notice = (fonts / "OFL.txt").read_text(encoding="utf8")
+    notices = (export / "LICENSES.txt").read_text(encoding="utf8")
+    require("XGC UI Fallback" in notice and "SIL OPEN FONT LICENSE Version 1.1" in notice
+            and notice in notices, "玩家包缺少回退字体的来源、版权或完整许可")
+
+
 def files(root):
     return {p.relative_to(root): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in root.rglob("*") if p.is_file() and p.name != ".xgc-project.lock"}
@@ -143,6 +154,7 @@ def main():
             "游戏身份或入口不符")
     require({p.name for p in export.iterdir()} ==
             {"game.json", "Dawnline.exe", "LICENSES.txt", "package"}, "玩家包顶层有差异")
+    verify_font(export)
     install = files(export)
     require({p.as_posix() for p in install} == set(manifest["files"]) | {"game.json"},
             "文件清单和实际文件有差异")
