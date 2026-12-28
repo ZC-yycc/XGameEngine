@@ -1,5 +1,6 @@
 """隔离回执只接受同一项目的两份冻结实物，并且两次旧端终态必须相同。"""
 
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -171,6 +172,51 @@ class Isolation(unittest.TestCase):
                 self.run_kit()
             launch.assert_not_called()
         self.assertFalse((self.out / "result.json").exists())
+
+    def test_transient_difference_reports_the_first_read_without_retrying(self):
+        original = drill.sha
+        for relative in ["xgc.exe", "package/cook.json"]:
+            with self.subTest(relative=relative):
+                path = self.new / relative
+                expected = original(path)
+                reads = []
+
+                def once(file):
+                    if file == path:
+                        reads.append(file)
+                        if len(reads) == 1:
+                            return "0" * 64
+                    return original(file)
+
+                with patch.object(drill, "sha", side_effect=once):
+                    with self.assertRaises(ValueError) as failure:
+                        drill.verify(self.new, self.xgc)
+                self.assertEqual(reads, [path])
+                for text in [str(self.new), relative, expected, "0" * 64]:
+                    self.assertIn(text, str(failure.exception))
+                drill.verify(self.new, self.xgc)
+
+    def test_only_the_authenticated_header_bytes_are_parsed(self):
+        header = self.new / "delivery.json"
+        original = Path.read_bytes
+        damaged = b"invalid"
+        digest = hashlib.sha256(damaged).hexdigest()
+        reads = []
+
+        def read_once(path):
+            if path == header:
+                reads.append(path)
+                if len(reads) == 1:
+                    return damaged
+            return original(path)
+
+        with patch.object(Path, "read_bytes", read_once):
+            with self.assertRaises(ValueError) as failure:
+                drill.verify(self.new, self.xgc)
+        self.assertEqual(reads, [header])
+        for text in [str(self.new), "delivery.json", self.xgc, digest]:
+            self.assertIn(text, str(failure.exception))
+        drill.verify(self.new, self.xgc)
 
     def test_failed_candidate_still_restores_and_replays_frozen_package(self):
         with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \

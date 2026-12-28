@@ -45,7 +45,7 @@ def regular(path):
     return meta.st_mode
 
 
-def files(root):
+def file_paths(root):
     """逐项检查后才下探，避免递归时先跟随指向包外的 Windows 联接。"""
     require(stat.S_ISDIR(regular(root)), f"包根不是目录：{root}")
     result = {}
@@ -57,8 +57,12 @@ def files(root):
                 pending.append(path)
             else:
                 require(stat.S_ISREG(mode), f"不是普通文件：{path}")
-                result[path.relative_to(root).as_posix()] = sha(path)
+                result[path.relative_to(root).as_posix()] = path
     return result
+
+
+def files(root):
+    return {name: sha(path) for name, path in file_paths(root).items()}
 
 
 def job():
@@ -77,10 +81,21 @@ def seal(root, source, revision, public=None):
 
 
 def verify(root, expected):
-    actual = files(root)
-    require(actual.pop(HEADER, None) == expected, f"{root.name} 清单与独立记录的摘要不一致")
-    header = json.loads((root / HEADER).read_bytes())
-    require(actual == header["files"], f"{root.name} 的目录、程序或资产变化")
+    def compare(name, wanted, observed):
+        # 后续读取可能恢复正常，不能为了生成诊断重读并覆盖首个不同的摘要。
+        if observed is None or wanted != observed:
+            raise ValueError(f"{root} 交付内容变化，文件 {name}，"
+                             f"预期 SHA-256 {wanted or '未登记'}，实读 SHA-256 {observed or '缺失'}")
+
+    paths = file_paths(root)
+    manifest = paths.pop(HEADER, None)
+    require(manifest is not None, f"{root} 缺少 {HEADER}")
+    raw = manifest.read_bytes()
+    compare(HEADER, expected, hashlib.sha256(raw).hexdigest())
+    header = json.loads(raw)
+    payload = header["files"]
+    for name in sorted(payload.keys() | paths.keys()):
+        compare(name, payload.get(name), sha(paths[name]) if name in paths else None)
     return header
 
 
