@@ -114,13 +114,14 @@ impl LoadedScene {
         &self,
         trust: NativePluginTrust<'_>,
         uses_input: bool,
+        scope: xgc_store::DataScope,
     ) -> Result<PlayingScene, String> {
         let (session, file) = match &self.source {
             SceneSource::Project(session, file) => (session, file),
             SceneSource::Cooked(session) => {
                 let world = session.restore_world()?;
                 let (runner, meshes, input) =
-                    session.runner(world, self.scene.clone(), trust, uses_input)?;
+                    session.runner(world, self.scene.clone(), trust, uses_input, scope)?;
                 return Ok(PlayingScene {
                     runner,
                     meshes,
@@ -144,6 +145,11 @@ impl LoadedScene {
         world.set_collision_layers(&manifest.layers);
         let assets = asset_paths(Some(session.root()), &manifest.search_paths);
         let (mut runner, meshes) = ScriptedRunner::with_assets(world, assets);
+        runner.set_user_data(xgc_store::UserData::local(
+            scope,
+            Some(&manifest.game_id),
+            session.root(),
+        ));
         trust.attach_project(&mut runner, session)?;
         let catalog = manifest.scene_catalog.clone();
         let next_entity_id = manifest.next_entity_id;
@@ -226,7 +232,7 @@ pub fn run_headless(
     trust: NativePluginTrust<'_>,
 ) -> Result<PlayerStats, String> {
     let loaded = launch.load()?;
-    let PlayingScene { runner, .. } = loaded.runner(trust, false)?;
+    let PlayingScene { runner, .. } = loaded.runner(trust, false, xgc_store::DataScope::Player)?;
     drop(loaded);
     run_headless_steps(runner, frames, |runner, _| runner.step().map(|_| ()))
 }

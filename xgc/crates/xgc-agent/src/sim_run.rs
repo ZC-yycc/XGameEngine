@@ -313,6 +313,11 @@ impl Preview {
         }
         let assets = asset_paths(Some(project.root()), &project.manifest().search_paths);
         let (mut runner, _) = ScriptedRunner::with_simulation(simulation, assets);
+        runner.set_user_data(xgc_store::UserData::local(
+            xgc_store::DataScope::Automation,
+            Some(&project.manifest().game_id),
+            project.root(),
+        ));
         if let Some(scene) = scene {
             // 重放从记录的水位分配临时 ID，避免后来作者领号改变已有记录。
             let source = project.clone();

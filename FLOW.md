@@ -13,6 +13,7 @@
 
 - [xgc-store](xgc/crates/xgc-store/src) 读写项目与场景，[xgc-world](xgc/crates/xgc-world/src) 保存实体、组件和反射数据。
 - 编辑器 Play、播放器和无头回放共用 [xgc-host](xgc/crates/xgc-host/src) 的 `ScriptedRunner`。固定步执行计划可从 `xgc plan` 检查。脚本、原生组件和物理都通过宿主进入调度，帧末统一处理存读档和切关。
+- 启动宿主把清单的 `game_id` 与运行用途交给[用户目录解析器](xgc/crates/xgc-store/src/user_data.rs)。查槽与[帧末存读](xgc/crates/xgc-host/src/save.rs)共用该目录。读档先验槽，再按需切场并应用状态，失败写入错误输出和 Play 诊断。
 - [渲染器](xgc/crates/xgc-render/src) 负责可见性、模型预取、阴影与图形通道。无头逻辑回放检查状态哈希，窗口呈现与像素对照另有[验收入口](xgc/acceptance/README.md)。
 
 ## 构建和发布

@@ -29,6 +29,7 @@ mod authoring;
 mod copy;
 mod native_plugins;
 mod output;
+pub(crate) use output::is_link;
 mod recent;
 pub use native_plugins::{
     audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,
@@ -39,8 +40,8 @@ mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
 
-/// 清单格式版本。v4 包含声明式原生插件目录，只接受当前版本。
-pub const PROJECT_FORMAT_VERSION: u32 = 4;
+/// 第 5 版要求稳定的游戏身份。不能按展示名或路径推断缺失的身份。
+pub const PROJECT_FORMAT_VERSION: u32 = 5;
 const PROJECT_FILE: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
 const PROJECT_CONFLICT: &str = "项目清单已被外部修改；请重新打开项目";
@@ -49,6 +50,7 @@ const PROJECT_CONFLICT: &str = "项目清单已被外部修改；请重新打开
 #[serde(deny_unknown_fields)]
 pub struct ProjectManifest {
     pub format_version: u32,
+    pub game_id: xgc_base::GameId,
     /// 已承诺的项目 ID 区间的上界，`u64::MAX` 表示耗尽。
     pub next_entity_id: u64,
     pub name: String,
@@ -148,6 +150,11 @@ pub fn save_project(path: &Path, manifest: &ProjectManifest) -> Result<()> {
             let path = checked_manifest_path(path, root)?;
             let bytes = fs::read(&path)?;
             let current = decode_manifest(&bytes)?;
+            if manifest.game_id != current.game_id {
+                return Err(StoreError::Format(
+                    "保存不能更改游戏身份，请另存工程".into(),
+                ));
+            }
             if manifest.next_entity_id < current.next_entity_id {
                 return Err(StoreError::Format("项目 ID 水位不能回退".into()));
             }

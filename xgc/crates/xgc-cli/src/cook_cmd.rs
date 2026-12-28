@@ -395,7 +395,7 @@ fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandRes
     // SAFETY: 只用启动者显式给出的 CLI 许可；不能从已经通过校验的包构造许可。
     let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
     let (mut runner, _, _) = session
-        .runner(world, scene, trust, false)
+        .runner(world, scene, trust, false, xgc_store::DataScope::Automation)
         .map_err(|err| (1, err))?;
     drop(session);
     for _ in 0..frames {

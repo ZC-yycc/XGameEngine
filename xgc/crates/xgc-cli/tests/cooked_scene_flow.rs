@@ -254,7 +254,7 @@ fn assert_package(
 ) {
     let manifest: Value = serde_json::from_slice(&actual[Path::new("cook.json")]).unwrap();
     let content = &manifest["content"];
-    assert_eq!(manifest["version"], 4);
+    assert_eq!(manifest["version"], 5);
     assert_eq!(content["kind"], "playable");
     assert_eq!(content["next_entity_id"], 100);
     let signature = manifest["signature"].as_str().unwrap();

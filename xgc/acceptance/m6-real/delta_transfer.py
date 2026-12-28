@@ -39,7 +39,7 @@ def check_tree(root, files):
 
 def snapshot(package):
     cooked = json.loads((package / "cook.json").read_bytes())
-    require(cooked["version"] == 4, "本次验收需要 v4 清单")
+    require(cooked["version"] == 5, "本次验收需要 v5 清单")
     check_tree(package, ["cook.json", *(f["path"] for f in cooked["files"])])
     files, digest = manifest(package)
     # 沿用发布回滚演练的原文摘要，额外比较 cook.json 本身的字节和完整文件集合。

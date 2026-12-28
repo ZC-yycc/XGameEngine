@@ -23,6 +23,7 @@ pub(super) fn save_fixture(
 ) -> ProjectManifest {
     let manifest = ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
+        game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
         next_entity_id: world.next_entity_id().raw(),
         name: name.into(),
         scene_catalog: SceneCatalog::from_world_paths(scene, [scene]),
@@ -74,7 +75,13 @@ pub(super) fn first_frame(
     let cooked = matches!(loaded.source, SceneSource::Cooked(_));
     let PlayingScene {
         mut runner, meshes, ..
-    } = loaded.runner(NativePluginTrust::default(), true).unwrap();
+    } = loaded
+        .runner(
+            NativePluginTrust::default(),
+            true,
+            xgc_store::DataScope::Automation,
+        )
+        .unwrap();
     let restored = Instant::now();
     drop(loaded);
     let ready = Instant::now();

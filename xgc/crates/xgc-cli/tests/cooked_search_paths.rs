@@ -20,6 +20,7 @@ fn cooked_run_uses_the_same_ordered_search_roots_as_the_project() {
     let entry_scene = "scenes/entry.json";
     let project = ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,
+        game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
         native_plugins: Vec::new(),
         next_entity_id: 100,
         name: "Search fixture".into(),

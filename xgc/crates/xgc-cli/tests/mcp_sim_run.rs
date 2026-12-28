@@ -42,7 +42,7 @@ fn project(root: &Path, first_script: &str) {
     fs::write(
         root.join("project.xgc"),
         r#"(
-            format_version: 4,
+            format_version: 5, game_id: "ab1234567890abcdeffedcba09876543",
             next_entity_id: 1,
             name: "MCP preview",
             scene_catalog: (

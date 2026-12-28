@@ -76,9 +76,11 @@ def inspect(log):
     return (int(pid), int(nonce)), (adapter, period, int(covered)), peak, timings(text)
 
 
-# 原生世界 v7 与项目清单 v4，由未改计时器的 245c854 生成。
-INPUTS = {"project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34a913c105d0",
+# 原生世界 v7 与项目清单 v5。S6 固定 game_id，保证每轮输入摘要一致。
+INPUTS = {"project.xgc": "35a77667a2579a5169cea5e57d2512391c657fd21b9de5c2c6f1b727139ad8a7",
           "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"}
+# 只用于复算 2026-12-28 已归档的指定程序收据，采集始终要求 INPUTS。
+RECORDED_INPUTS = {**INPUTS, "project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34a913c105d0"}
 
 
 def capture(out, programs):
@@ -108,8 +110,11 @@ def verify(root=EVIDENCE):
     require(len(rgba) == 800 * 450 * 4, "视口尺寸不符")
     coverage = sum(rgba[i:i+4] != rgba[:4] for i in range(0, len(rgba), 4))
     require(coverage >= 2000, "覆盖像素过少")
+    inputs = INPUTS
+    if receipt["exe_sha256"] == "3c90fa3e9bd5ef45640a59af22eb1dc00973e05589988ab7fe3013adebe69f2c":
+        inputs = RECORDED_INPUTS
     summary, frame = series.review(root, receipt, inspect=inspect, budget=BUDGET, limits=LIMIT_MS,
-                                   inputs=INPUTS, rgba_sha=sha(rgba))
+                                   inputs=inputs, rgba_sha=sha(rgba))
     require(frame[2] == coverage, "覆盖像素数与画面不符")
     return dict(summary, covered_pixels=coverage, adapter=frame[0], binaries=dict(editor=receipt["exe_sha256"]))
 

@@ -298,6 +298,7 @@ fn write_project(root: &Path) {
         &root.join(MANIFEST),
         &ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id: PROJECT_NEXT_ID,
             name: "Inspector 与 MCP 字段还原".into(),

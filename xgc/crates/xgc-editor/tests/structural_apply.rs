@@ -28,6 +28,7 @@ fn project_structural_apply_adds_and_removes_components_and_keeps_identity() {
     save_world(&scene, &WorldData::default()).unwrap();
     let manifest = ProjectManifest {
         format_version: xgc_store::PROJECT_FORMAT_VERSION,
+        game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
         native_plugins: Vec::new(),
         next_entity_id: 10,
         name: "structural".into(),

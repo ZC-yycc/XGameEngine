@@ -236,7 +236,7 @@ fn run_headless(path: &Path, scene: Option<&str>, label: &str, steps: &[Vec<Inpu
     let loaded =
         crate::load_scene(path, scene).unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
     let PlayingScene { runner, input, .. } = loaded
-        .runner(trust, true)
+        .runner(trust, true, xgc_store::DataScope::Automation)
         .unwrap_or_else(|err| panic!("[BOOT] {label} {err}"));
     let map = input.unwrap_or_else(|| panic!("[BOOT] {label} 缺少清单输入"));
     let mut samples = Vec::with_capacity(steps.len());

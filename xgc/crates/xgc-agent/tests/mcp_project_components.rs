@@ -461,6 +461,7 @@ impl Project {
             &fixture.path("project.xgc"),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 native_plugins,
                 next_entity_id: NEXT_ID,
                 name: "Agent 行为组件".into(),

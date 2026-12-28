@@ -14,7 +14,9 @@ mod poses;
 fn open_fixture(path: &Path) -> PlayingScene {
     let grant = TestPluginGrant::from_env();
     let loaded = load_scene(path, Some("scenes/components.json")).unwrap();
-    loaded.runner(grant.trust(), true).unwrap()
+    loaded
+        .runner(grant.trust(), true, xgc_store::DataScope::Automation)
+        .unwrap()
 }
 
 #[test]

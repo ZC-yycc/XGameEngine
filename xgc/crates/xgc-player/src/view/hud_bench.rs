@@ -21,7 +21,9 @@ fn sample_hud_frame() {
     );
     let grant = TestPluginGrant::from_env();
     let scene = load_scene(&project, Some("scenes/showcase.json")).unwrap();
-    let mut player = scene.runner(grant.trust(), false).unwrap();
+    let mut player = scene
+        .runner(grant.trust(), false, xgc_store::DataScope::Automation)
+        .unwrap();
     let settings = scene.source.render_settings();
     drop(scene);
     player.runner.step().unwrap();

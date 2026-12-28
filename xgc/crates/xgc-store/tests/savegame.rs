@@ -37,6 +37,47 @@ impl Drop for TempRoot {
     }
 }
 
+#[test]
+fn profiles_are_lazy_and_refuse_relative_bases() {
+    use xgc_store::{DataScope, UserData};
+    let base = TempRoot::new("profiles");
+    let id = "1234567890abcdef1234567890abcdef".parse().unwrap();
+    let profile = UserData::at(base.path(), DataScope::Preview, &id);
+    let root = profile.root().unwrap();
+    assert!(list_saves(&root).is_empty());
+    assert!(!save_exists(&root, "missing"));
+    assert!(read_save(&root, "missing").is_err());
+    assert!(!base.path().join("XGC").exists());
+    assert!(UserData::at(Path::new("relative"), DataScope::Player, &id)
+        .root()
+        .is_err());
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn slot_queries_reads_writes_and_deletion_reject_redirected_directory() {
+    let base = TempRoot::new("redirect");
+    let target = TempRoot::new("outside");
+    let slot = target.path().join("outside.sav");
+    fs::write(&slot, b"untouched").unwrap();
+    let link = base.path().join(SAVE_DIR);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target.path(), &link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("powershell.exe")
+        .args(["-NoProfile","-NonInteractive","-Command","$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:XGC_TEST_LINK -Target $env:XGC_TEST_TARGET | Out-Null"])
+        .env("XGC_TEST_LINK",&link).env("XGC_TEST_TARGET",target.path()).status().unwrap().success());
+    assert!(list_saves(base.path()).is_empty());
+    assert!(!save_exists(base.path(), "outside"));
+    assert!(matches!(
+        read_save(base.path(), "outside"),
+        Err(SaveError::Io { .. })
+    ));
+    assert!(write_save(base.path(), "outside", &sample_save()).is_err());
+    assert!(delete_save(base.path(), "outside").is_err());
+    assert_eq!(fs::read(slot).unwrap(), b"untouched");
+}
+
 fn sample_save() -> SaveGame {
     let mut save = SaveGame::new();
     save.scene = "Scenes/Level.json".into();

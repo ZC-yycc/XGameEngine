@@ -40,6 +40,14 @@ class EditorReceipts(unittest.TestCase):
         self.assertEqual(len(result["peak_bytes"]), 5)
         self.assertEqual(len(result["p99_ms"]), 27)
 
+    def test_archived_fixture_cannot_attest_to_another_build(self):
+        path = self.root / "receipt.json"
+        receipt = json.loads(path.read_bytes())
+        receipt["exe_sha256"] = "f" * 64
+        path.write_text(json.dumps(receipt), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "夹具或画面不符"):
+            editor.verify(self.root)
+
     def test_rounded_microseconds_cannot_prove_exact_totals(self):
         old = editor.HERE / "calibration-20261225/s6.log"
         with self.assertRaisesRegex(ValueError, "纳秒样本"):

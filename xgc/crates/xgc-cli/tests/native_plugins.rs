@@ -143,12 +143,12 @@ fn cook_and_single_world_pack_refuse_plugins_without_replacing_published_output(
     }
     assert!(assets.join(COOK_MANIFEST).is_file() && playable.join(COOK_MANIFEST).is_file());
     let native = project.pack("native-no-plugins");
-    // 用冻结的 XGCB v9 单实体原文独立复算第 4 版清单，不能拿本次打包结果作基准。
+    // 用冻结的 XGCB v9 单实体原文和固定游戏身份独立复算第 5 版清单。
     let packed_manifest = fs::read(native.join(COOK_MANIFEST)).unwrap();
     let packed_world = fs::read(native.join("Worlds/scenes/main.xgcb")).unwrap();
     assert_eq!(
         sha256_hex(&packed_manifest),
-        "bd11b20c790735bf4e300706da85091443d7459a5ee0a238a23b8548342127d3"
+        "c26c532fab556826f9b3ad6db0f3fd29ecc5974423082b989b9186588661ba6c"
     );
     assert_eq!(
         sha256_hex(&packed_world),
@@ -197,7 +197,7 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
     assert_eq!(declarations.len(), 1);
     let json: serde_json::Value =
         serde_json::from_slice(&fs::read(packed.join(COOK_MANIFEST)).unwrap()).unwrap();
-    assert_eq!(json["version"], 4);
+    assert_eq!(json["version"], 5);
     assert_eq!(json["content"]["kind"], "playable");
     assert_eq!(
         json["content"]["native_plugins"],
@@ -408,10 +408,10 @@ impl Fixture {
     }
 
     fn write_manifest(&self, plugins: &str) {
-        // 冻结 v4 磁盘夹具，不依赖新增 Rust 类型，同一用例能在旧版本复跑并触发失败。
+        // 直接提供当前磁盘格式，独立检查插件声明的拒载路径。
         let manifest = format!(
             r#"(
-    format_version: 4,
+    format_version: 5, game_id: "ab1234567890abcdeffedcba09876543",
     next_entity_id: {PROJECT_NEXT_ID},
     name: "CheckPlugins",
     scene_catalog: (entry_scene: "{SCENE}", build_order: [], files: [(scene: "{SCENE}", world: "{SCENE}")]),

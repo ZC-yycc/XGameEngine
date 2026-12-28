@@ -168,6 +168,7 @@ fn cooked_signature_covers_the_collision_layers() {
     assert!(baseline_json["runtime"].get("layers").is_none());
 
     let runtime = json!({
+        "game_id": null,
         "search_paths": [],
         "input": null,
         "layers": {
@@ -310,7 +311,7 @@ fn package_digest_covers_the_bytes_and_rejects_same_size_edits() {
         manifest.files[0].hash,
         "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
     );
-    assert_eq!(manifest.version, 4);
+    assert_eq!(manifest.version, 5);
     assert_eq!(manifest.signature.len(), 64);
     assert!(manifest.check_file_bytes("model.glb", b"abd").is_err());
     fs::write(&source, b"abd").unwrap();
@@ -328,14 +329,36 @@ fn package_digest_change_rejects_previous_version_without_touching_it() {
     let fixture = Fixture::with_scene_scripts();
     let out = fixture.output();
     let mut manifest = pack_fixture(&fixture, catalog(), write_world).unwrap();
-    manifest.version = 3;
+    manifest.version = 4;
     let bytes = serde_json::to_vec_pretty(&manifest).unwrap();
     let path = out.join("cook.json");
     fs::write(&path, &bytes).unwrap();
     let err = verify_manifest(&out).unwrap_err();
-    assert!(err[0].contains("cook.json 版本 3 不受支持"), "{err:?}");
+    assert!(err[0].contains("cook.json 版本 4 不受支持"), "{err:?}");
     assert!(PackTarget::prepare(&fixture.source(), &[], &out).is_err());
     assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn game_id_is_required_validated_and_bound_to_package_digest() {
+    let fixture = Fixture::with_scene_scripts();
+    let out = fixture.output();
+    let manifest = pack_fixture(&fixture, catalog(), write_world).unwrap();
+    let mut json = serde_json::to_value(manifest).unwrap();
+    let file = out.join("cook.json");
+    assert!(json["runtime"]
+        .as_object_mut()
+        .unwrap()
+        .remove("game_id")
+        .is_some());
+    fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(verify_manifest(&out).unwrap_err()[0].contains("game_id"));
+    json["runtime"]["game_id"] = serde_json::json!("../escape");
+    fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(verify_manifest(&out).unwrap_err()[0].contains("game_id"));
+    json["runtime"]["game_id"] = serde_json::json!("1234567890abcdef1234567890abcdef");
+    fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    assert!(verify_manifest(&out).unwrap_err()[0].contains("签名不匹配"));
 }
 
 #[test]
@@ -351,7 +374,7 @@ fn playable_catalog_and_worlds_are_signed_and_verified() {
     })
     .unwrap();
     assert_eq!(calls, [B, A]);
-    assert_eq!(first.version, 4);
+    assert_eq!(first.version, 5);
     assert_eq!(
         first.content,
         CookContent::Playable {

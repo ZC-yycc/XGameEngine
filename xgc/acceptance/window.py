@@ -10,7 +10,7 @@ import re
 from statistics import median
 from zipfile import ZipFile
 
-from editor import INPUTS
+from editor import INPUTS, RECORDED_INPUTS
 from series import percentile, require, sha
 from systems import single
 
@@ -425,12 +425,28 @@ def verify_stage_pair(first, second):
                  for path in (first, second))
 
 
+# 各次实窗采集使用不同程序。只有归档程序可以引用当时的工程摘要。
+RECORDED_WINDOWS = {
+    "21dc0150751a0635a91c49626a43cdcb33a6bffd269a4ad03ea5da10791e825a",
+    "f7fed03c9c4ca27506cf71c868eb56177093ebc6f1df31e557c4a36b49f983cf",
+    "116d35cce0fee34dcd4cf4febc1dd4433a7a1edf990e4a408d4861727f0e763c",
+    "3bc84881c5edf15daf4f9b1bb7557dfa077aef36b8f7402c2b456af26f2e6016",
+    "c2854a68926ee8644520a34d41cd7706ee7dc21597a024649a241f95053b1f14",
+}
+RECORDED_BATCH = {
+    "base": "eaf111800f8b7d2ec5317183292974303e3fa0eacd41b6b920964880454fd690",
+    "head": "20599c6210a534f93dcad9184a6fe769182303911c3fa3854a04c670e58e7a96",
+    "act": "7df27b141dcb5c2d9e8289d3cb5509af560577df94e4ba687833ddf0ea2af363",
+}
+
+
 def verified_runs(path, runs):
     names = [name for name, _ in runs]
     with ZipFile(path) as logs:
         require(sorted(logs.namelist()) == sorted([*names, "receipt.json"]), "实窗日志缺失或重复")
         record = json.loads(logs.read("receipt.json"))
-        require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
+        inputs = RECORDED_INPUTS if record["binary_sha256"] in RECORDED_WINDOWS else INPUTS
+        require(record["fixture"] == inputs and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
                 "工况或程序摘要异常")
         require(sorted(record["runs"]) == sorted(names), "实窗进程清单不完整")
         for name, group in runs:
@@ -505,7 +521,8 @@ def budgets(batch):
 
 def verify(root):
     record = json.loads((root / "receipt.json").read_text(encoding="utf-8"))
-    require(record["fixture"] == INPUTS, "工况不符")
+    inputs = RECORDED_INPUTS if record["binary_sha256"] == RECORDED_BATCH else INPUTS
+    require(record["fixture"] == inputs, "工况不符")
     names = [f"{g}-{i}.log" for g in ("base", "head", "act") for i in range(1, 6)]
     files = record["sha256"]
     require(sorted(files) == sorted(names), "五对实窗和五轮操作记录不完整")

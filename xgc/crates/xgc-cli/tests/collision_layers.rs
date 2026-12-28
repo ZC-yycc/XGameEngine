@@ -53,7 +53,7 @@ fn project_and_cooked_filter_a_pair_when_either_side_blocks_it() {
         fs::write(
             source.join("project.xgc"),
             format!(
-                r#"(format_version: {version}, next_entity_id: {next_entity_id}, name: "Groups",
+                r#"(format_version: {version}, game_id: "ab1234567890abcdeffedcba09876543", next_entity_id: {next_entity_id}, name: "Groups",
                     scene_catalog: (
                         entry_scene: "scenes/entry.json",
                         build_order: [],

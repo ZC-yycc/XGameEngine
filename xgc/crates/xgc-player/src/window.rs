@@ -83,7 +83,7 @@ impl PlayerApp {
             runner,
             meshes,
             input,
-        } = loaded.runner(trust, true)?;
+        } = loaded.runner(trust, true, xgc_store::DataScope::Player)?;
         self.dir = loaded.source.root().to_path_buf();
         self.render_settings = loaded.source.render_settings();
         self.input_map = input;
@@ -387,6 +387,7 @@ mod tests {
         let manifest_path = root.join("project.xgc");
         let mut manifest = ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id: world.next_entity_id().raw(),
             name: "controls".into(),
@@ -452,6 +453,7 @@ mod tests {
             xgc_asset::pack_project(
                 &target,
                 xgc_asset::CookRuntime {
+                    game_id: Some(manifest.game_id.clone()),
                     search_paths: manifest.search_paths.clone(),
                     input: manifest.input.clone(),
                     render: manifest.render,

@@ -32,8 +32,18 @@ impl Assets {
         root
     }
 
+    fn profile(&self) -> xgc_store::UserData {
+        xgc_store::UserData::at(
+            &self.0,
+            xgc_store::DataScope::Preview,
+            &"ab1234567890abcdeffedcba09876543".parse().unwrap(),
+        )
+    }
+
     fn runner(&self, world: World) -> ScriptedRunner {
-        ScriptedRunner::with_assets(world, asset_paths(Some(&self.0), &[])).0
+        let mut runner = ScriptedRunner::with_assets(world, asset_paths(Some(&self.0), &[])).0;
+        runner.set_user_data(self.profile());
+        runner
     }
 }
 
@@ -96,7 +106,8 @@ fn script_roundtrip_restores_transform_and_variables() {
     let transform = world.get::<Transform>(key).unwrap();
     assert_eq!(transform.position, [1.0, 2.0, 3.0]);
 
-    let save = xgc_store::read_save(&root.0, "slot1").unwrap();
+    assert!(!root.0.join("Saves").exists());
+    let save = xgc_store::read_save(&root.profile().root().unwrap(), "slot1").unwrap();
     assert_eq!(save.format_version, xgc_world::SAVE_FORMAT_VERSION);
     assert_eq!(save.scene, "");
     assert_eq!(save.vars.get("chapter"), Some(&SaveValue::Number(3.0)));
@@ -184,7 +195,7 @@ fn load_game_switches_scene_first_and_replaces_variables() {
     assert_eq!(runner.scene_generation(), 2);
     assert_eq!(runner.script_count(), 1);
 
-    let after = xgc_store::read_save(&root.0, "after").unwrap();
+    let after = xgc_store::read_save(&root.profile().root().unwrap(), "after").unwrap();
     assert_eq!(after.scene, "Scenes/A.json");
     assert_eq!(after.vars.get("chapter"), Some(&SaveValue::Number(5.0)));
     let crate_state = after.entity(EntityId::from_raw(1)).unwrap();
@@ -250,7 +261,7 @@ fn load_restores_dynamic_body_pose_and_velocity_without_extra_integration() {
         runner.step().unwrap();
     }
 
-    let save = xgc_store::read_save(&root.0, "fall").unwrap();
+    let save = xgc_store::read_save(&root.profile().root().unwrap(), "fall").unwrap();
     let saved = save.entity(id).unwrap().clone();
     let key = runner.world().key(id).unwrap();
     let restored = runner.world().get::<Transform>(key).unwrap();

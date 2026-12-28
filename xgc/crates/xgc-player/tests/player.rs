@@ -444,6 +444,7 @@ fn write_test_project(dir: &Path, next_entity_id: u64) {
         &dir.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id,
             name: "demo".to_string(),

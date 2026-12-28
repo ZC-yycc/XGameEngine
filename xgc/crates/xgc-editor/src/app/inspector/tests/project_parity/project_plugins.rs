@@ -231,6 +231,7 @@ fn write_project(root: &Path) {
         &root.join(MANIFEST),
         &ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: vec![NativePluginDeclaration {
                 metadata: METADATA.into(),
                 library: LIBRARY.into(),

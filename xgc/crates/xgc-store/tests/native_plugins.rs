@@ -37,6 +37,7 @@ impl Fixture {
         fs::create_dir_all(dir.join("Plugins")).unwrap();
         let manifest = ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             next_entity_id: 10,
             name: "Native catalog fixture".into(),
             scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE]),
@@ -98,9 +99,9 @@ fn assert_format(error: StoreError, needle: &str) {
 }
 
 #[test]
-fn manifest_v4_defaults_to_shared_builtins_and_rejects_previous_versions() {
+fn manifest_v5_defaults_to_shared_builtins_and_rejects_previous_versions() {
     let fixture = Fixture::new();
-    assert_eq!(PROJECT_FORMAT_VERSION, 4);
+    assert_eq!(PROJECT_FORMAT_VERSION, 5);
     fixture.save();
     let raw = fs::read_to_string(&fixture.manifest_path).unwrap();
     assert!(!raw.contains("native_plugins"));
@@ -120,7 +121,7 @@ fn manifest_v4_defaults_to_shared_builtins_and_rejects_previous_versions() {
         .registry()
         .by_name("core.name")
         .is_some());
-    for version in [1, 2, 3] {
+    for version in [1, 2, 3, 4] {
         let mut old = fixture.manifest.clone();
         old.format_version = version;
         fs::write(&fixture.manifest_path, ron::ser::to_string(&old).unwrap()).unwrap();

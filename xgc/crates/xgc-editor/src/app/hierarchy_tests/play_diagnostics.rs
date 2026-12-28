@@ -66,6 +66,57 @@ fn broken() -> String {
 }
 
 #[test]
+fn damaged_slot_reports_path_and_keeps_running_world() {
+    let (tmp, mut ui) = editor(
+        r#"
+        local frame=0
+        function update(ctx)
+            frame=frame+1
+            if frame==1 then
+                set_pos(ctx,9,0,0)
+                save_set(ctx,"chapter",12)
+                load_game(ctx,"bad")
+            else
+                assert(pos(ctx).x==9 and save_get(ctx,"chapter")==12)
+                set_pos(ctx,10,0,0)
+            end
+        end"#,
+    );
+    let state = &mut ui.app.state;
+    let profile = xgc_store::UserData::at(
+        &tmp.0,
+        xgc_store::DataScope::Preview,
+        &state.project.as_ref().unwrap().manifest().game_id,
+    );
+    let dir = profile.root().unwrap().join("Saves");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("bad.sav"), b"broken").unwrap();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    state.play.as_mut().unwrap().runner.set_user_data(profile);
+    state.step().unwrap();
+    state.step().unwrap();
+    let world = state.world();
+    assert_eq!(
+        world
+            .get::<Transform>(world.key(ID).unwrap())
+            .unwrap()
+            .position[0],
+        10.
+    );
+    state.stop();
+    assert_eq!(state.play_log.entries.len(), 1);
+    let issue = &state.play_log.entries[0].1;
+    assert!(
+        issue.message.contains("读档失败") && issue.message.contains("bad.sav"),
+        "{}",
+        issue.message
+    );
+    assert_eq!(fs::read(dir.join("bad.sav")).unwrap(), b"broken");
+    assert!(!state.is_dirty());
+}
+
+#[test]
 fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     let (tmp, mut ui) = editor(START);
     let scene = tmp.0.join("showcase.json");

@@ -10,7 +10,7 @@ use xgc_world::{Script, Transform, World};
 use super::{request, tool, tool_result, vec3, Scratch};
 
 const MANIFEST: &str = r#"(
-    format_version: 4,
+    format_version: 5, game_id: "ab1234567890abcdeffedcba09876543",
     next_entity_id: 100,
     name: "Agent scene preview",
     scene_catalog: (

@@ -376,6 +376,7 @@ impl Project {
         }
         let manifest = ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id: 10,
             name: "Agent 两场景事务".into(),

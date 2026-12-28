@@ -43,6 +43,8 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 
 在仓库根目录执行下列命令。第一次会从 [项目模板](projects/XGame/project.xgc.in) 生成 `project.xgc`，并绑定[原生行为插件](xgc/examples/behaviors-plugin/README.md)。再次准备会更新插件，已有项目的其他字段保留。
 
+已有第 4 版清单时，先按[升级工程与重建游戏包](xgc/docs/user-guide.md#升级工程与重建游戏包)保留作者修改并补齐游戏身份。玩家进度的位置见[用户数据与存档](xgc/docs/user-guide.md#用户数据与存档)。
+
 ```powershell
 & '.\一键构建.cmd' -PrepareProject
 if ($LASTEXITCODE) { throw '插件准备失败' }

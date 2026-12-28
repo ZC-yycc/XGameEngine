@@ -692,12 +692,14 @@ end
 
 ### 4.18 存档与变量（SaveGame）
 
+槽名相对于[当前用户、用途与游戏身份](../xgc/docs/user-guide.md#用户数据与存档)。编辑器 Play、正式游玩和自动化各有独立进度。读档失败时查看 Play 诊断或播放器错误输出。
+
 | 函数 | 说明 |
 |---|---|
 | `save_game(ctx, slot)` | 请求存档到 `Saves/<slot>.sav`。**本帧末尾**才写盘 |
 | `load_game(ctx, slot)` | 请求读档。**本帧末尾**生效；存档场景与当前不同时先切场景 |
 | `has_save(ctx, slot)` | 这个槽有没有存档（立即判，不加载） |
-| `save_slots(ctx)` | 全部槽名（升序数组式表，`#slots` 可用） |
+| `save_slots(ctx)` | `Saves/` 下直接子文件的槽名（升序数组式表，`#slots` 可用），不递归列出子目录 |
 | `save_set(ctx, key, v)` / `save_get(ctx, key)` / `save_remove(ctx, key)` | 全局变量 |
 | `entity_save_set(ctx, id, k, v)` / `entity_save_get(ctx, id, k)` | 每实体变量 |
 
@@ -736,7 +738,7 @@ end
   切场景、实体销毁时清空。
 - **读档是替换不是合并**：存档里没有的键会被清掉（否则"读档后血条显示上一次的数"）。
 - **实体对不上就跳过**，数量写进日志（`跳过 N 个`）；不会生成新实体。
-- 存档路径同样**只认项目相对路径**：`slot` 里写 `../x`、盘符、`a:b`、`CON`
+- 槽名沿用相对路径校验规则。`slot` 里写 `../x`、盘符、`a:b`、`CON`
   会被拒绝（错误日志），`slot1` 与 `slot1.sav` 落到同一个文件。
 
 ---

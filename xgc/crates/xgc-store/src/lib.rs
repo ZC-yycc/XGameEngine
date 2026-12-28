@@ -21,6 +21,7 @@ mod binary;
 mod world_rows;
 pub use world_rows::restore_world_json;
 mod savegame;
+mod user_data;
 pub use binary::{
     decode_world, encode_world, load_world_binary, restore_world_binary, save_world_binary,
 };
@@ -28,6 +29,7 @@ pub use savegame::{
     delete_save, list_saves, read_save, save_exists, save_slot_path, save_slot_relative,
     write_save, SaveError, SAVE_DIR, SAVE_EXTENSION,
 };
+pub use user_data::{DataScope, UserData};
 
 mod prefab;
 pub use prefab::{

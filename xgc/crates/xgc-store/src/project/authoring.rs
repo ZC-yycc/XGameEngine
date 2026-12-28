@@ -48,6 +48,7 @@ impl ProjectSession {
         catalog.build_order.push(path.clone());
         let manifest = ProjectManifest {
             format_version: PROJECT_FORMAT_VERSION,
+            game_id: xgc_base::GameId::generate()?,
             name: root
                 .file_name()
                 .and_then(|n| n.to_str())

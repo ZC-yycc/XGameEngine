@@ -40,7 +40,7 @@ pub(super) fn new_directory(path: &Path) -> Result<PathBuf> {
     Ok(parent.join(name))
 }
 
-pub(super) fn is_link(meta: &fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

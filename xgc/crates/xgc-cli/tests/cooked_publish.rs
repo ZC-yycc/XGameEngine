@@ -510,7 +510,13 @@ fn packed_scene_and_lua_audio_reach_different_mixer_frames() {
     let world = session.restore_world().unwrap();
     check(
         session
-            .runner(world, scene, Default::default(), false)
+            .runner(
+                world,
+                scene,
+                Default::default(),
+                false,
+                xgc_store::DataScope::Automation,
+            )
             .unwrap()
             .0,
     );

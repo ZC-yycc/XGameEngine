@@ -608,6 +608,7 @@ impl Fixture {
             &self.0.join("project.xgc"),
             &ProjectManifest {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 native_plugins: Vec::new(),
                 next_entity_id: 10,
                 name: "持久 ID".into(),

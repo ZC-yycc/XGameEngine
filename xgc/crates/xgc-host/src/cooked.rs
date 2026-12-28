@@ -150,6 +150,7 @@ impl CookedSession {
         scene: String,
         trust: NativePluginTrust<'_>,
         uses_input: bool,
+        scope: xgc_store::DataScope,
     ) -> Result<(ScriptedRunner, MeshCache, Option<InputMap>), String> {
         // 无头不采样输入，但原生库初始化之前也必须先拒绝坏输入映射。
         let input = if uses_input || self.native.is_some() {
@@ -159,6 +160,11 @@ impl CookedSession {
         };
         world.set_collision_layers(&self.runtime().layers);
         let (mut runner, meshes) = ScriptedRunner::with_assets(world, self.assets.clone());
+        runner.set_user_data(xgc_store::UserData::local(
+            scope,
+            self.runtime().game_id.as_ref(),
+            self.root(),
+        ));
         let CookContent::Playable {
             next_entity_id,
             scene_catalog,

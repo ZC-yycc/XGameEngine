@@ -151,6 +151,7 @@ pub(super) fn static_project() -> Scratch {
         &root.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             name: "首帧".into(),
             next_entity_id: world.next_entity_id().raw(),
             scene_catalog: SceneCatalog::from_world_paths(SCENE, [SCENE, "empty.json"]),

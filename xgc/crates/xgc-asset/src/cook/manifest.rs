@@ -18,7 +18,7 @@ use super::publish::{conflict, directory_exists, marker_exists, metadata, MARKER
 use super::publisher::PublisherProof;
 
 // 文件与清单都要用同一版摘要。旧包只允许从源码项目重建到新目录。
-const COOK_VERSION: u32 = 4;
+const COOK_VERSION: u32 = 5;
 pub(super) const MANIFEST: &str = "cook.json";
 const WORLD_DIR: &str = "Worlds";
 
@@ -61,6 +61,9 @@ impl CookedFile {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CookRuntime {
+    /// 无项目的独立世界显式写 null，项目包沿用工程身份。该字段纳入包摘要。
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub game_id: Option<xgc_base::GameId>,
     pub search_paths: Vec<String>,
     pub input: Option<String>,
     #[serde(default, skip_serializing_if = "RenderSettings::is_default")]

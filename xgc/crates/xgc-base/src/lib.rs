@@ -7,6 +7,8 @@
 #![deny(unsafe_code)]
 
 pub mod diagnostics;
+mod game_id;
+pub use game_id::GameId;
 pub mod layer;
 #[cfg(windows)]
 mod opened_file;

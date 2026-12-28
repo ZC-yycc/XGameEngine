@@ -91,6 +91,11 @@ impl EditorState {
         }
         let assets = self.asset_paths();
         let (mut runner, _) = ScriptedRunner::with_assets(world, assets.clone());
+        runner.set_user_data(xgc_store::UserData::local(
+            xgc_store::DataScope::Preview,
+            self.project.as_ref().map(|p| &p.manifest().game_id),
+            self.path().unwrap_or(assets.root()),
+        ));
         if let (Some(project), Some(world_path)) = (&self.project, &self.scene) {
             let manifest = project.manifest();
             let catalog = &manifest.scene_catalog;

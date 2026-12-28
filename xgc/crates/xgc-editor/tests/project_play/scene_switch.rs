@@ -126,6 +126,7 @@ impl SceneProject {
             &project.0.join("project.xgc"),
             &ProjectManifest {
                 format_version: xgc_store::PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 native_plugins: Vec::new(),
                 next_entity_id: 100,
                 name: "Scene flow".into(),

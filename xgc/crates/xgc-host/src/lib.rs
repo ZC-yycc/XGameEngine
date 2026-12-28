@@ -71,6 +71,8 @@ pub struct ScriptedRunner {
     input_state: InputState,
     input_edges: Vec<InputEdge>,
     assets: AssetPaths,
+    user_data: Option<xgc_store::UserData>,
+    save_errors: Vec<String>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     native: Option<Box<native::NativeStage>>,
@@ -87,8 +89,6 @@ impl ScriptedRunner {
         let registry = simulation.world().registry();
         let load_registry = registry.clone();
         let root = assets.root().to_path_buf();
-        let save_exists_root = root.clone();
-        let save_list_root = root.clone();
         let prefabs: std::cell::OnceCell<Result<prefab::ProjectPrefabs, String>> =
             std::cell::OnceCell::new();
         let source = xgc_script::PrefabSource::new(registry, move |input| {
@@ -99,12 +99,7 @@ impl ScriptedRunner {
             let path = prefabs.path(Path::new(input))?;
             prefabs.load_for_instantiation(&path, &load_registry)
         });
-        let mut runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
-        // 存档来源只在宿主注入后才允许脚本查槽；文件布局与槽名校验统一收口在 xgc-store。
-        runtime.set_save_source(xgc_script::SaveSource::new(
-            move |slot| xgc_store::save_exists(&save_exists_root, slot),
-            move || xgc_store::list_saves(&save_list_root),
-        ));
+        let runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
         let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());
@@ -118,6 +113,8 @@ impl ScriptedRunner {
                 input_state: InputState::default(),
                 input_edges: Vec::new(),
                 assets,
+                user_data: None,
+                save_errors: Vec::new(),
                 scenes: None,
                 scene_generation: 0,
                 native: None,
@@ -142,6 +139,7 @@ impl ScriptedRunner {
     }
 
     fn advance(&mut self) -> Result<u64, String> {
+        self.save_errors.clear();
         let dt = self.simulation.fixed_dt();
         let mut native_error = None;
         let frame = self

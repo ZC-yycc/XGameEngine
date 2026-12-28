@@ -47,6 +47,7 @@ impl Fixture {
             &root.join("project.xgc"),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 next_entity_id: 100,
                 name: "Prefab Apply".into(),
                 scene_catalog: xgc_base::scene_catalog::SceneCatalog::from_world_paths(

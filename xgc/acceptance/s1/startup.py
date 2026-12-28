@@ -82,7 +82,14 @@ def verify(root, player_sha):
                 "发布清单摘要不符")
         cooked = json.loads(manifest)
         paths = [item["path"] for item in cooked["files"]]
-        require(cooked["version"] == 4 and sorted(paths) == [*MATERIALS, "Worlds/Scenes/city.xgcb"],
+        # 归档静态城的播放器只认可其原始清单字节。新程序必须采集当前格式。
+        if player_sha == "3523e29db1e630d2fac5ab5d5c62deac8401e05ad931830983fa23965ed973e7":
+            recorded = {50000: "0b92bb1dc55906668bb6ca0bca8c6e2902f3b7b6ea90225c940e98c2f5b58dfc",
+                        200000: "b74e711642d57bf99ac12bede33881b7826184e23320908192aa56d7f6e78a90"}
+            require(sha(manifest) == recorded[count], "静态城归档清单变化")
+        else:
+            require(cooked["version"] == 5, "发布清单版本不符")
+        require(sorted(paths) == [*MATERIALS, "Worlds/Scenes/city.xgcb"],
                 "发布包模型或材质清单异常")
         hashes = json.loads((root / f"materials-{count}.json").read_bytes())
         require(set(hashes) == set(MATERIALS) and (expected is None or hashes == expected),

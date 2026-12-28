@@ -189,9 +189,14 @@ fn nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exa
     }
     let mut editor = EditorState::open(&manifest).unwrap();
     editor.save_project_as(&target).unwrap();
+    let mut copy = xgc_store::load_project(&target.join("project.xgc")).unwrap();
+    let original = xgc_store::load_project(&manifest).unwrap();
+    assert_ne!(copy.game_id, original.game_id);
+    copy.game_id = original.game_id.clone();
+    assert_eq!(copy, original);
     for file in keep
         .into_iter()
-        .chain(["project.xgc", "Levels/showcase.json", "empty.json"])
+        .chain(["Levels/showcase.json", "empty.json"])
     {
         assert_eq!(
             fs::read(root.join(file)).unwrap(),

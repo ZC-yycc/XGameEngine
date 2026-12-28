@@ -412,6 +412,7 @@ fn switches_scenes_through_the_project_manifest() {
         &dir.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id: extra.next_entity_id().raw(),
             name: "demo".to_string(),
@@ -499,6 +500,7 @@ fn lists_project_assets_without_meta_files() {
         &dir.join("project.xgc"),
         &ProjectManifest {
             format_version: xgc_store::PROJECT_FORMAT_VERSION,
+            game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
             native_plugins: Vec::new(),
             next_entity_id: world.next_entity_id().raw(),
             name: "assets".to_string(),

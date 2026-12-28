@@ -7,6 +7,24 @@
 - [M6 原生包发布与恢复](m6-real/README.md)使用 [LanternHarbor](real-project/README.md) 验收签名、增量和回滚。[XGame 场景回放](m6-samples/README.md)对照编辑项目与独立游戏包。
 - [六场景联合验收](#六场景中档联合验收)使用[中档预算](#中档预算)。独立场景还有 [S1 静态城](s1/README.md)、[S3 骨骼人群](s3/README.md)、[S5 流式遍历](s5/README.md)、[S6 编辑器](s6/README.md)。
 
+## 存档与续玩
+
+从 `xgc` 目录运行。跨进程用例需要同一次构建的 CLI 和播放器，子进程使用独立临时用户目录。测试通过后再核对[只读安装实测](../../Docs/决策记录.md#验证与测量)。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo build --locked -p xgc-cli -p xgc-player
+if ($LASTEXITCODE) { throw '请先完成构建' }
+$env:XGC_CLI_EXE = (Resolve-Path target/debug/xgc.exe).Path
+$env:XGC_PLAYER_EXE = (Resolve-Path target/debug/xgc-player.exe).Path
+cargo test --locked -p xgc-editor --test user_data -- --include-ignored
+cargo test --locked -p xgc-editor --lib damaged_slot
+cargo test --locked -p xgc-store -p xgc-host --test savegame
+```
+
+- [跨进程回归](../crates/xgc-editor/tests/user_data.rs)从空目录建工程，核对同名工程、独立另存、搬迁、重打包与回滚。脚本首步写入检查点，再次启动读取，第二步断言实体位置和变量。Play 和 CLI 分别产生自己的槽位，正式档保持原样。
+- 在 Windows 上另取该用例的临时包副本，使用空的临时 `LOCALAPPDATA`。仅对副本拒绝写入，先确认直接建文件被拒绝，再启动两次 `xgc-player <副本> 2`。核对先存后读、终态一致、游戏包不变，最后恢复副本权限。只读测试与干净机器整关交付分开记录。
+
 ## 画面对照
 
 当前 `xgc gate` 接受原生世界、资产根和独立的参考目录。逐帧参考为 `trace.txt`，截帧参考为 `frame-<帧号>.png`。应先核对项目、程序、图形后端和驱动的身份。参数及退出码见 [CLI 参考](../docs/reference.md)。已有的历史实测与对照报告仅用于追溯，不作为新构建的通过凭证。

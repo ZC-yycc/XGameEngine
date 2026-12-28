@@ -231,11 +231,11 @@ for line in p.stdout.splitlines():
 
 | 数据 | 版本 | 位置 / 备注 |
 |---|---|---|
-| 原生项目清单 `project.xgc` | **4** | `xgc-store` 项目模块；`next_entity_id`、`scene_catalog` 必填，`native_plugins` 可选。只读写 v4。 |
+| 原生项目清单 `project.xgc` | **5** | 必填 `game_id`（32 位小写十六进制）、`next_entity_id`、`scene_catalog`，可选 `native_plugins`。见[升级方法](user-guide.md#升级工程与重建游戏包)。 |
 | 世界 / 事务日志（JSON 包络 + journal） | **7** | `xgc-store/src/lib.rs`；场景 JSON 与 `XGCB` 对应同一世界模型。世界 JSON 顶层 `format_version: 7, kind: "world", payload: {...}`。保存时每个实体占一行，字段值与字符串转义规则不变。读取不依赖换行位置。 |
 | 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
 | 二进制世界 `XGCB` | **9** | [格式入口](../crates/xgc-store/src/binary.rs)与[实体行](../crates/xgc-store/src/binary/rows.rs)。`pack` 输出到 `Worlds/*.xgcb`，固定小端。每 32 行的首行写全量，后续同布局行可沿用上一行的组件和字段顺序。ID 和修订号逐行独立，组件数最高位置位时低 31 位标记变更字段。组件或字段总数超过 31 时写全量。 |
-| 烹饪产物 `cook.json` | **4** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。 |
+| 烹饪产物 `cook.json` | **5** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。`runtime.game_id` 必填，来自工程，独立世界显式为 `null`。 |
 | 传输清单 `delta.json` | **1** | [增量传输目录](#增量传输目录)只供构建工具使用，运行时仍只读取完整包。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | 原生行为插件元数据（`Plugins/*.json`） | **1** | `format_version`、`plugin_id`、组件 ID、字段、行为回调与钩子声明。版本和授权规则见[原生行为插件](../examples/behaviors-plugin/README.md)。 |
@@ -244,7 +244,7 @@ for line in p.stdout.splitlines():
 
 #### 包清单摘要
 
-[`cook.json` 第 4 版](../crates/xgc-asset/src/cook/manifest.rs)的 `files[].hash` 是文件完整原文的 BLAKE3 摘要，编码为 64 个小写十六进制字符。`signature` 对 `[version, content, runtime, files]` 的紧凑 JSON 使用同一算法，嵌套对象采用清单类型的序列化字段顺序。文件表按路径严格递增。无密钥摘要用于检测内容变化，发布者身份仍需独立验证。原生插件继续要求 DLL 与描述文件的 SHA-256 成对授权。[打包与发布](user-guide.md#94-打包与发布)。
+[`cook.json` 第 5 版](../crates/xgc-asset/src/cook/manifest.rs)的 `files[].hash` 是文件完整原文的 BLAKE3 摘要，编码为 64 个小写十六进制字符。`signature` 对 `[version, content, runtime, files]` 的紧凑 JSON 使用同一算法，嵌套对象采用清单类型的序列化字段顺序。文件表按路径严格递增。无密钥摘要用于检测内容变化，发布者身份仍需独立验证。原生插件继续要求 DLL 与描述文件的 SHA-256 成对授权。[打包与发布](user-guide.md#94-打包与发布)。
 
 [发布者签名](../crates/xgc-asset/src/cook/publisher.rs)使用 Ed25519。签名消息依次为 ASCII `xgc-publisher-v1`、一个零字节和上述 `signature` 字段的 64 个小写十六进制 ASCII 字符。签名文件只存 64 字节原始签名。清单排版不影响签名，变更关卡顺序或文件内容后须重新签发。
 
@@ -252,7 +252,7 @@ for line in p.stdout.splitlines():
 
 #### 增量传输目录
 
-[`delta.json`](../crates/xgc-asset/src/cook/delta.rs) 严格包含 `version`（1）、`base`（基包 `cook.json` 的 `signature`）和 `target`（第 4 版完整目标清单）。两端从清单计算内容差集。目标中每个基包没有的文件摘要对应一份 `blobs/<64 位小写十六进制摘要>` 原文。改名和重复内容共享同一摘要，删除由目标文件表缺项表示。空差集只含传输清单。额外文件、链接、缺失或损坏的正文均拒绝。
+[`delta.json`](../crates/xgc-asset/src/cook/delta.rs) 严格包含 `version`（1）、`base`（基包 `cook.json` 的 `signature`）和 `target`（第 5 版完整目标清单）。两端从清单计算内容差集。目标中每个基包没有的文件摘要对应一份 `blobs/<64 位小写十六进制摘要>` 原文。改名和重复内容共享同一摘要，删除由目标文件表缺项表示。空差集只含传输清单。额外文件、链接、缺失或损坏的正文均拒绝。
 
 `apply-delta` 先核对目标清单及指定的发布者，复核本地基包和差集，再逐文件从已验证的字节重建目标。暂存整包须回读通过。原地更新还须在持有发布锁时确认基包清单未换版。用法错误退出 2，增量构建或应用失败退出 1。[双端命令](user-guide.md#96-跨机器增量烹饪)。
 
@@ -275,7 +275,7 @@ for line in p.stdout.splitlines():
 |---|---|---|
 | `publisher-keygen` / `sign-package` / `verify-package` | 包只读 | 前两者分别在包外独占新建私钥、签名文件，拒绝覆盖。验签命令只读。 |
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID、路径和输入映射，去重编译 Lua。不会改写场景、补 `.meta` 或创建锁文件。发现项目问题时返回 2。 |
-| `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；播放器仅在脚本请求存档时写 `Saves/<slot>.sav`。 |
+| `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；存档只写入[各宿主的用户目录](user-guide.md#用户数据与存档)。 |
 | `xgc cook` / `xgc pack` / `xgc apply-delta` / `xgc recover-package` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
 | `xgc-editor` / Agent `edit.*` | 写项目 | 持 `.xgc-project.lock`，跨文件事务保留原件，支持失败回滚和中断恢复。取消登记的场景拒绝写入。 |
 | Agent `world.snapshot` / `world.restore` | 不直接写盘 | 快照只改内存世界；`restore` 解除磁盘场景登记，防止来源不明的快照写回项目。`world.save`/`edit.apply` 才落盘。 |

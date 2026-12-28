@@ -29,6 +29,7 @@ pub(crate) fn read_native_manifest(
 
 pub(crate) fn native_runtime(manifest: &ProjectManifest) -> CookRuntime {
     CookRuntime {
+        game_id: Some(manifest.game_id.clone()),
         search_paths: manifest.search_paths.clone(),
         input: manifest.input.clone(),
         render: manifest.render,
@@ -120,7 +121,14 @@ fn runner_with_runtime(
     runtime: &CookRuntime,
 ) -> ScriptedRunner {
     world.set_collision_layers(&runtime.layers);
-    ScriptedRunner::with_assets(world, assets).0
+    let data = xgc_store::UserData::local(
+        xgc_store::DataScope::Automation,
+        runtime.game_id.as_ref(),
+        assets.root(),
+    );
+    let mut runner = ScriptedRunner::with_assets(world, assets).0;
+    runner.set_user_data(data);
+    runner
 }
 
 /// 粒子运行态不落进 `WorldData`；截图宿主要拿最终四边形，而普通 headless 宿主只丢掉它。

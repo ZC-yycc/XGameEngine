@@ -238,10 +238,28 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 - 位置参数：`<cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>]`。
 - `--replay <输入> <新输出目录>` 只能指定一次，`--capture <步号,...>` 必须和 `--replay` 一起用；`--scene` 不能为空。回放格式见 [m2-course README](../acceptance/m2-course/README.md)。
-- 播放器对项目与包走只读路径；存档只写 `Saves/<slot>.sav`（脚本调用存档 API 时）。
+- 播放器只读项目与游戏包。脚本请求存档时才写入当前用户目录。
 - 原生行为在打包后同样需要 `--trust-native-plugin`；`xgc run-cooked` 也接受同一授权参数。授权是“本次启动的显式授权”，不是把项目标记成永久可信，也不是插件签名证书。
 
 ---
+
+### 用户数据与存档
+
+在 Windows 资源管理器输入 `%LOCALAPPDATA%\XGC`，按启动方式进入子目录，再找工程清单中 `game_id` 对应的文件夹。槽位位于其中的 `Saves/<slot>.sav`。例如正式游戏的 `checkpoint` 在 `%LOCALAPPDATA%\XGC\Player\<game_id>\Saves\checkpoint.sav`。
+
+| 启动方式 | 子目录 | 用途 |
+|---|---|---|
+| 播放器窗口或直接指定帧数 | `Player` | 原生工程与同款发布包共享进度 |
+| 编辑器 Play 或单步 | `Preview` | 开发者反复试关 |
+| CLI 模拟、Agent 模拟、播放器回放 | `Automation` | 与手动游玩隔离的测试进度 |
+
+搬迁和重新发布同款游戏时保留 `game_id`。新建或另存独立工程会分配新身份。直接复制目录会保留身份，同一 Windows 用户下的两份副本仍共享进度。没有工程清单的独立世界按来源路径分区，移动后不保证续读。在其他系统上优先用绝对路径 `XDG_DATA_HOME`，否则用 `$HOME/.local/share`。用户目录不可用时，检查播放器错误输出或 Play 诊断。
+
+### 升级工程与重建游戏包
+
+关闭编辑器并备份工程。已有第 4 版工程须一次性将 `project.xgc` 的 `format_version` 改为 `5`，添加必填字段 `game_id`（带双引号的 32 位小写十六进制字符串，行尾保留逗号）。XGame 使用[模板](../../projects/XGame/project.xgc.in)中的原值，保留已有场景、实体水位和插件摘要。其他游戏可用 PowerShell 的 `[guid]::NewGuid().ToString('N')` 生成一次，随工程保存。先体检，再从源码重建到新目录。旧包与对应播放器成套保留。
+
+旧工程或安装目录下的测试档不会被扫描、迁移或删除。若确需保留，先核对来源游戏和槽位，退出游戏后单独备份，再将确认匹配的文件复制到相应用途的空槽位。勿将测试档覆盖到正式进度。
 
 ## 7. CLI 与 MCP 使用
 
@@ -290,7 +308,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ```text
 dist/XGC/projects/XGame/
-├── project.xgc                 # 项目清单，格式版本 4
+├── project.xgc                 # 项目清单，格式版本 5
 ├── scenes/                     # 世界文件，格式版本 7（JSON 包络）
 │   ├── showcase.json
 │   ├── character.json

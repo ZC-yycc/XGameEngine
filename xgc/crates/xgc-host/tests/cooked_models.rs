@@ -86,6 +86,7 @@ fn cache(session: &CookedSession, scene: &str) -> MeshCache {
             scene.to_owned(),
             Default::default(),
             false,
+            xgc_store::DataScope::Automation,
         )
         .unwrap()
         .1

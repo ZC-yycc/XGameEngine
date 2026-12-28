@@ -64,9 +64,11 @@ impl ProjectSession {
         check_bytes(&copied, bytes, "复制过程中当前场景发生变化")?;
         check_source()?;
         // 清单最后写，避免把仍在复制的目录当成项目载入。回读每个场景及插件登记后才交给编辑器。
+        let mut copied_manifest = current.manifest.clone();
+        copied_manifest.game_id = xgc_base::GameId::generate()?;
         output
             .file(Path::new(PROJECT_FILE))?
-            .write_all(&current.bytes)?;
+            .write_all(super::manifest_text(&copied_manifest)?.as_bytes())?;
         let project = ProjectSession::open(&output.root)?;
         for file in &current.manifest.scene_catalog.files {
             let mut world = project.project_components().create_world();

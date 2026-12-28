@@ -40,7 +40,7 @@
 
 - **编辑器资产浏览**：`EditorState::assets()` 只读清单内容目录，路径先走 `normalize_project_relative`，重叠根按规范目录去重；每层先排序再递归截到 2000 条，隐藏文件 / Windows Hidden / 符号链接与 reparse point / `.meta` 不进入清单。UI 只在首次展开或点击 Refresh 时扫描（每帧只读缓存），长路径截断并以悬停显示全文；点选预制体只回填路径，实例化仍由工具栏 Prefab 按钮发起。不得在浏览时生成 `.meta` 或改世界。
 - **项目宿主**：原生编辑器和播放器由 `ProjectSession` 读取项目清单及登记输入。cooked 播放器由 `CookedSession` 读取并校验清单登记的输入。单世界编辑器可读世界同目录的 `input.ron`。宿主从各自的项目或包根解析 GUID，把动作和轴的完整状态（包括松开后的 false / 0）送入脚本。登记的输入文件读失败或解析失败时报告错误。
-- **场景目录**：`crates/xgc-base/src/scene_catalog.rs` 定义逻辑名到规范世界路径的唯一登记，独立保存入口、文件与零基构建顺序。原生 `project.xgc` 第 4 版和游戏包 `cook.json` 第 4 版共用此目录。编辑器与 Agent 使用世界路径读写登记场景，读取和体检共用 Store 的根内校验。
+- **场景目录**：`crates/xgc-base/src/scene_catalog.rs` 定义逻辑名到规范世界路径的唯一登记，独立保存入口、文件与零基构建顺序。原生 `project.xgc` 第 5 版和游戏包 `cook.json` 第 5 版共用此目录与游戏身份。宿主按[用途](docs/user-guide.md#用户数据与存档)绑定用户目录，禁止向资产根写入槽位。编辑器与 Agent 使用世界路径读写登记场景，读取和体检共用 Store 的根内校验。
 - **播放器场景选择**：原生项目和 cooked 游戏包均支持 `--scene`，按当前清单的完整世界路径、逻辑场景路径、唯一文件名主干依次解析。存在同名主干时使用完整路径。游戏包的世界统一写为 `Worlds/` 下的 XGCB，启动及切关按已校验的清单读取。回归见 `crates/xgc-cli/tests/cooked_scene_flow.rs`。
 - **MCP 适配器**：`xgc mcp` 只做 `initialize` / `tools/list` / `tools/call` 封装，工具名 = `xgc.agent/1` 方法名把 `.` 换成 `_`，参数与结果原样透传；**不要在这里复制查询 / 编辑逻辑**。工具执行失败放 `isError`，未知工具 -32602，未知方法 / 坏 JSON 走 JSON-RPC 错误码；通知（无 id）不回应。回归 `crates/xgc-agent/tests/mcp.rs`。
 

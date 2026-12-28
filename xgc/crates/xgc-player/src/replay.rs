@@ -219,7 +219,7 @@ pub fn run_headless(
         runner,
         meshes,
         input: map,
-    } = loaded.runner(trust, true)?;
+    } = loaded.runner(trust, true, xgc_store::DataScope::Automation)?;
     let mut view = if replay.has_captures() {
         let settings = loaded.source.render_settings();
         let renderer = xgc_render::Renderer::for_game(meshes, runner.world(), settings);

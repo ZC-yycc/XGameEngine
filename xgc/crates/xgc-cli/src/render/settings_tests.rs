@@ -3,7 +3,7 @@ fn frame_settings(fields: &str) -> xgc_asset::CookRuntime {
     let root = super::scratch::Scratch::new();
     let manifest = format!(
         r#"(
-        format_version: {}, next_entity_id: 1, name: "Frame",
+        format_version: {}, game_id: "ab1234567890abcdeffedcba09876543", next_entity_id: 1, name: "Frame",
         scene_catalog: (
             entry_scene: "scenes/main.json", build_order: [],
             files: [(scene: "scenes/main.json", world: "scenes/main.json")],

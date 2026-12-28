@@ -186,6 +186,7 @@ impl Fixture {
             &root.join("project.xgc"),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 native_plugins: Vec::new(),
                 name: "S6 Editor City".into(),
                 next_entity_id: world.next_entity_id().raw(),

@@ -97,6 +97,9 @@ impl PlayLog {
             recorded = true;
             self.script(&session.assets, notice);
         }
+        for message in session.runner.drain_save_errors() {
+            self.failure(Kind::Runtime, &message);
+        }
         if !recorded {
             if let Err(err) = result {
                 self.failure(Kind::Runtime, err);

@@ -1,5 +1,6 @@
 (
-    format_version: 4,
+    format_version: 5,
+    game_id: "6bd1123c9c3142ecba90897630850372",
     next_entity_id: 39,
     name: "XGame",
     scene_catalog: (

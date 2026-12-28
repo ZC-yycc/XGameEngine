@@ -1,5 +1,6 @@
 (
-    format_version: 4,
+    format_version: 5,
+    game_id: "1a72ef81afbf405381236f6a43d41ce9",
     next_entity_id: 46,
     name: "LanternHarbor",
     scene_catalog: (

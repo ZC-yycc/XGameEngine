@@ -14,6 +14,42 @@ use xgc_world::{
 use crate::ScriptedRunner;
 
 impl ScriptedRunner {
+    /// 宿主决定用途与游戏身份。未绑定时拒绝存取，禁止退回资产目录。
+    pub fn set_user_data(&mut self, data: xgc_store::UserData) {
+        let exists = data.clone();
+        let list = data.clone();
+        self.runtime.set_save_source(xgc_script::SaveSource::new(
+            move |slot| {
+                exists
+                    .root()
+                    .is_ok_and(|p| xgc_store::save_exists(&p, slot))
+            },
+            move || {
+                list.root()
+                    .map(|p| xgc_store::list_saves(&p))
+                    .unwrap_or_default()
+            },
+        ));
+        self.user_data = Some(data);
+    }
+
+    fn user_data_root(&self) -> Result<std::path::PathBuf, String> {
+        self.user_data
+            .as_ref()
+            .ok_or("宿主未绑定用户数据目录")?
+            .root()
+    }
+
+    /// 每帧至多一条保存、一条读取错误。失败的读档不会终止当前会话。
+    pub fn drain_save_errors(&mut self) -> impl Iterator<Item = String> + '_ {
+        self.save_errors.drain(..)
+    }
+
+    fn save_failure(&mut self, message: String) {
+        eprintln!("{message}");
+        self.save_errors.push(message);
+    }
+
     /// 帧末统一结算脚本登记的存档 / 读档 / 切场景请求。
     pub(super) fn apply_frame_end_requests(&mut self) {
         let save_slot = self.runtime.take_save_request();
@@ -27,7 +63,7 @@ impl ScriptedRunner {
         if let Some(slot) = save_slot {
             match self.save_game(&slot) {
                 Ok(path) => eprintln!("已存档: {path}"),
-                Err(err) => eprintln!("存档失败 '{slot}': {err}"),
+                Err(err) => self.save_failure(format!("存档失败 '{slot}': {err}")),
             }
         }
         if let Some(slot) = load_slot {
@@ -36,7 +72,7 @@ impl ScriptedRunner {
                     "已读档 '{slot}': 套用 {} 个实体，跳过 {} 个（存档里多出来的），切换场景={}",
                     report.applied, report.missing, report.scene_switched
                 ),
-                Err(err) => eprintln!("读档失败 '{slot}': {err}"),
+                Err(err) => self.save_failure(format!("读档失败 '{slot}': {err}")),
             }
         }
         if let Some(path) = scene_path {
@@ -48,7 +84,9 @@ impl ScriptedRunner {
 
     fn save_game(&mut self, slot: &str) -> Result<String, String> {
         let save = self.capture_save();
-        xgc_store::write_save(self.assets.root(), slot, &save).map_err(|err| err.to_string())
+        let root = self.user_data_root()?;
+        xgc_store::write_save(&root, slot, &save)
+            .map_err(|err| format!("{}：{err}", root.display()))
     }
 
     fn capture_save(&self) -> SaveGame {
@@ -99,7 +137,9 @@ impl ScriptedRunner {
     }
 
     fn load_game(&mut self, slot: &str) -> Result<SaveApplyReport, String> {
-        let save = xgc_store::read_save(self.assets.root(), slot).map_err(|err| err.to_string())?;
+        let root = self.user_data_root()?;
+        let save = xgc_store::read_save(&root, slot)
+            .map_err(|err| format!("{}：{err}", root.display()))?;
         let current = self
             .runtime
             .current_scene()

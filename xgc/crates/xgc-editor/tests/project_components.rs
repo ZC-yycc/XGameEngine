@@ -428,6 +428,7 @@ impl Fixture {
             &fixture.0.join(PROJECT),
             &ProjectManifest {
                 format_version: PROJECT_FORMAT_VERSION,
+                game_id: "ab1234567890abcdeffedcba09876543".parse().unwrap(),
                 name: "组件目录".into(),
                 next_entity_id: 10,
                 scene_catalog: SceneCatalog::from_world_paths(MAIN, [MAIN, OTHER]),
