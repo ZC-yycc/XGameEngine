@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use xgc_base::path::{is_prefab_path, normalize_project_relative};
+use xgc_base::path::{is_prefab_path, is_source_asset, normalize_project_relative};
 use xgc_base::scene_catalog::SceneFile;
 
 use crate::{
@@ -28,10 +28,6 @@ pub use manifest::{
     CookRuntime, CookedFile, VerifiedPackage,
 };
 pub use publish::{recover_package, PackTarget};
-
-const EXTENSIONS: &[&str] = &[
-    "glb", "gltf", "bin", "wav", "lua", "png", "ppm", "ron", "meta", "ttf", "mat",
-];
 
 /// 复制资产并返回按路径排序的 manifest，完整回读后再替换上一次输出。
 pub fn cook_project(root: &Path, out: &Path) -> Result<CookManifest, String> {
@@ -305,14 +301,6 @@ fn source_catalog(sources: &BTreeMap<String, PathBuf>) -> AssetCatalog {
     // 重复 GUID 沿用资产目录的路径首占规则。
     metas.sort_unstable();
     catalog_from_metas(metas)
-}
-
-fn is_source_asset(path: &str) -> bool {
-    is_prefab_path(Path::new(path))
-        || Path::new(path)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 enum DependencyRoots<'a> {

@@ -1,5 +1,5 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
-use super::{navigation::Orbit, theme::*, EditorApp};
+use super::{project::display_path, theme::*, EditorApp};
 use crate::{scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
@@ -7,11 +7,13 @@ use std::path::Path;
 enum Destination {
     Stay,
     Scene(String),
+    ProjectCopy,
     Close,
 }
 
 pub(super) struct ScenePrompt {
     destination: Destination,
+    focus_path: bool,
     path: String,
     error: Option<String>,
 }
@@ -26,8 +28,25 @@ impl ScenePrompt {
     fn new(destination: Destination) -> Self {
         Self {
             destination,
+            focus_path: true,
             path: String::new(),
             error: None,
+        }
+    }
+
+    // 单行编辑器在粘贴长路径时也会向父布局申请整行宽度。隔离这一行，防止对话框和按钮跳动。
+    fn path_input(&mut self, ui: &mut egui::Ui, hint: &str) {
+        let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(24.));
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        let response = row.add(
+            egui::TextEdit::singleline(&mut self.path)
+                .desired_width(f32::INFINITY)
+                .min_size(size)
+                .hint_text(hint),
+        );
+        if std::mem::take(&mut self.focus_path) {
+            response.request_focus();
         }
     }
 
@@ -41,6 +60,7 @@ impl ScenePrompt {
                 ui.spacing_mut().item_spacing.y = 9.;
                 let (title, save, discard) = match self.destination {
                     Destination::Stay => ("保存场景", "保存", None),
+                    Destination::ProjectCopy => ("另存为独立工程", "保存并切换", None),
                     Destination::Scene(_) => ("有未保存的改动", "保存并打开", Some("放弃并打开")),
                     Destination::Close => ("有未保存的改动", "保存并关闭", Some("放弃并关闭")),
                 };
@@ -48,10 +68,24 @@ impl ScenePrompt {
                     icon(ui, Icon::Layers, GOLD);
                     ui.label(RichText::new(title).size(18.).strong().color(INK));
                 });
-                if let Some(path) = state.path() {
-                    ui.label(RichText::new("当前场景").color(MUTED));
-                    let path = path.to_string_lossy();
-                    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+                let copying = matches!(self.destination, Destination::ProjectCopy);
+                let path = if copying {
+                    state
+                        .project
+                        .as_ref()
+                        .and_then(|p| p.manifest_path().parent())
+                } else {
+                    state.path()
+                };
+                if let Some(path) = path {
+                    ui.colored_label(
+                        MUTED,
+                        if copying {
+                            "当前工程"
+                        } else {
+                            "当前场景"
+                        },
+                    );
                     egui::Frame::none()
                         .fill(FIELD)
                         .inner_margin(9.)
@@ -59,18 +93,22 @@ impl ScenePrompt {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.add(
-                                egui::Label::new(RichText::new(path).color(INK))
+                                egui::Label::new(RichText::new(display_path(path)).color(INK))
                                     .wrap()
                                     .selectable(true),
                             );
                         });
-                } else {
+                }
+                if copying {
+                    ui.label("新工程文件夹的绝对路径（父目录须已存在）");
+                    self.path_input(ui, r"D:\Games\MyGame");
+                    ui.label("复制登记场景、资源、输入配置和插件。切换后从新的编辑历史开始。");
+                    if state.is_dirty() {
+                        ui.colored_label(GOLD, "当前场景的未保存修改只写入新工程。");
+                    }
+                } else if path.is_none() {
                     ui.label("输入新场景的 .json 文件路径，已有文件不会被覆盖。");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.path)
-                            .desired_width(f32::INFINITY)
-                            .hint_text(r"D:\MyGame\scene.json"),
-                    );
+                    self.path_input(ui, r"D:\MyGame\scene.json");
                 }
                 if let Destination::Scene(path) = &self.destination {
                     ui.horizontal_wrapped(|ui| {
@@ -82,7 +120,7 @@ impl ScenePrompt {
                     ui.colored_label(GOLD, "保存并关闭会先停止播放，只保存进入 Play 前的编辑。");
                 }
                 if let Some(err) = &self.error {
-                    ui.colored_label(AXES[0], err);
+                    ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -109,6 +147,10 @@ impl ScenePrompt {
 }
 
 impl EditorApp<'_> {
+    pub(super) fn request_project_copy(&mut self) {
+        self.prompt = Some(ScenePrompt::new(Destination::ProjectCopy));
+    }
+
     pub(super) fn request_first_save(&mut self) {
         self.prompt = Some(ScenePrompt::new(Destination::Stay));
     }
@@ -123,12 +165,7 @@ impl EditorApp<'_> {
 
     fn switch_scene(&mut self, path: &str, choice: LeaveScene) -> Result<(), String> {
         self.state.replace_scene(path, choice)?;
-        self.object_query.clear();
-        self.field_query.clear();
-        self.tree = Default::default();
-        self.last_selection = None;
-        self.gizmo = None;
-        self.orbit = Orbit::from_world(self.state.world());
+        self.reset_scene_panels();
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
         }
@@ -143,11 +180,14 @@ impl EditorApp<'_> {
         if ctx.input(|i| i.viewport().close_requested()) && self.state.is_dirty() {
             // eframe 收到关闭事件默认会退出。即使对话框已打开，重复请求仍须取消。
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if let Some(prompt) = &mut self.prompt {
-                prompt.destination = Destination::Close;
-            } else {
-                self.prompt = Some(ScenePrompt::new(Destination::Close));
+            let prompt = self
+                .prompt
+                .get_or_insert_with(|| ScenePrompt::new(Destination::Close));
+            if matches!(prompt.destination, Destination::ProjectCopy) {
+                prompt.path.clear();
+                prompt.error = None;
             }
+            prompt.destination = Destination::Close;
         }
         let Some(mut prompt) = self.prompt.take() else {
             return;
@@ -163,6 +203,7 @@ impl EditorApp<'_> {
             Choice::Discard => LeaveScene::Discard,
         };
         let result = match &prompt.destination {
+            Destination::ProjectCopy => self.switch_to_copy(ctx, &prompt.path),
             Destination::Scene(path) => self.switch_scene(path, leave),
             Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
                 self.save_draft(&prompt.path)

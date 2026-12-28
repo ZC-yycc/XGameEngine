@@ -1,0 +1,353 @@
+//! 从真实项目栏进入，证明同名工程可区分、另存后写入的根与历史同时切换。
+use super::{egui, key, text, unsaved::click, visible_text, EditorState, HierarchyUi};
+use crate::{app::first_frame_tests::static_project, scratch::Scratch};
+use std::{fs, path::Path};
+
+fn workspace(root: &Path) -> HierarchyUi<'static> {
+    HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280)
+}
+
+fn specify(ui: &mut HierarchyUi<'_>, path: &Path) {
+    click(ui, "另存工程");
+    text(&ui.frame(vec![]), "另存为独立工程");
+    ui.frame(vec![egui::Event::Text(path.display().to_string())]);
+}
+
+#[test]
+fn distinguish_same_name_before_editing() {
+    let source = static_project();
+    let release = Scratch::new();
+    fs::write(source.0.join("project.xgc.in"), "").unwrap();
+    fs::write(source.0.join("files.txt"), "").unwrap();
+    let copy = release.0.join("projects").join("XGame");
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(release.0.join("release.json"), "{}").unwrap();
+    fs::write(release.0.join("Open-Editor.cmd"), "").unwrap();
+    for file in ["project.xgc", "showcase.json", "empty.json"] {
+        fs::copy(source.0.join(file), copy.join(file)).unwrap();
+    }
+    for (path, label) in [(&source.0, "源码工程"), (&copy, "发布副本")] {
+        let mut ui = workspace(path);
+        let out = ui.frame(vec![]);
+        let title = ui.app.window_title();
+        assert!(
+            title.contains(label) && title.contains(&path.display().to_string()),
+            "{title}"
+        );
+        text(&out, label);
+        text(&out, "打开目录");
+        text(&out, "另存工程");
+        assert_eq!(ui.app.state.project_name(), Some("首帧"));
+        assert!(!ui.app.state.is_dirty());
+        assert!(ui.app.state.save_project_as(release.0.join("new")).is_err());
+        assert!(!release.0.join("new").exists());
+    }
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn linked_content_is_not_followed() {
+    let source = static_project();
+    let other = Scratch::new();
+    let link = source.0.join("Resources");
+    let target = other.0.join("copy");
+    fs::write(other.0.join("file.meta"), "outside").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&other.0, &link).unwrap();
+    #[cfg(windows)]
+    assert!(std::process::Command::new("cmd.exe")
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(&other.0)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let mut state = EditorState::open(&source.0).unwrap();
+    assert!(state.save_project_as(&target).unwrap_err().contains("链接"));
+    assert!(!target.exists());
+    assert_eq!(fs::read(other.0.join("file.meta")).unwrap(), b"outside");
+}
+
+#[test]
+fn copy_includes_current_draft_and_reopens_with_its_own_history_and_ids() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("另一份 首帧");
+    let mut ui = workspace(&source.0);
+    ui.app.state.open_scene("empty.json").unwrap();
+    let id = ui.app.state.spawn_entity("草稿").unwrap();
+    let original = fs::read(source.0.join("empty.json")).unwrap();
+    let manifest = fs::read(source.0.join("project.xgc")).unwrap();
+    ui.app.assets = Some(vec![]);
+    ui.app.prefab_path = "old".into();
+    ui.app.asset_query = "old".into();
+    specify(&mut ui, &target);
+    let out = click(&mut ui, "保存并切换");
+    let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Title(t)
+        if t.contains("独立工程") && t.contains("另一份 首帧"))),
+        "{commands:?}"
+    );
+    text(&ui.frame(vec![]), "独立工程");
+    assert!(
+        ui.app.assets.is_none() && ui.app.prefab_path.is_empty() && ui.app.asset_query.is_empty()
+    );
+    let state = &mut ui.app.state;
+    assert_eq!(state.current_scene(), Some("empty.json"));
+    assert_eq!(
+        state.path().unwrap(),
+        target.join("empty.json").canonicalize().unwrap()
+    );
+    assert!(!state.can_undo() && !state.can_redo() && !state.is_dirty());
+    assert!(state.world().key(id).is_some());
+    let new = state.spawn_entity("仅副本").unwrap();
+    assert_ne!(id, new);
+    state.save().unwrap();
+    let mut reopened = EditorState::open(&target).unwrap();
+    assert_eq!(reopened.current_scene(), Some("showcase.json"));
+    reopened.open_scene("empty.json").unwrap();
+    assert_eq!(reopened.world().world_data(), state.world().world_data());
+    assert_eq!(fs::read(source.0.join("empty.json")).unwrap(), original);
+    assert_eq!(fs::read(source.0.join("project.xgc")).unwrap(), manifest);
+}
+
+#[test]
+fn cancel_or_conflict_keeps_original_draft() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("copy");
+    let mut ui = workspace(&source.0);
+    let id = ui.app.state.spawn_entity("草稿").unwrap();
+    specify(&mut ui, &target);
+    ui.frame(vec![key(egui::Key::Escape)]);
+    assert!(visible_text(&ui.frame(vec![]), "另存为独立工程").is_none());
+    assert!(!target.exists());
+    specify(&mut ui, &target);
+    let file = source.0.join("showcase.json");
+    let mut external = fs::read(&file).unwrap();
+    external.push(b' ');
+    fs::write(&file, &external).unwrap();
+    click(&mut ui, "保存并切换");
+    text(&ui.frame(vec![]), "另存为独立工程");
+    text(
+        &ui.frame(vec![]),
+        "另存工程失败：格式错误：当前场景已被外部修改，请重新打开场景",
+    );
+    click(&mut ui, "取消");
+    assert!(!target.exists());
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+    assert!(ui.app.state.world().key(id).is_some());
+    assert_eq!(fs::read(file).unwrap(), external);
+}
+
+#[test]
+fn nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exact() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("new");
+    let root = &source.0;
+    let manifest = root.join("project.xgc");
+    let mut data = xgc_store::load_project(&manifest).unwrap();
+    data.search_paths.push("Custom/Lookup".into());
+    data.input = Some("Config/keyboard.map".into());
+    data.scene_catalog = xgc_store::SceneCatalog::from_world_paths(
+        "Levels/showcase.json",
+        ["Levels/showcase.json", "empty.json"],
+    );
+    xgc_store::save_project(&manifest, &data).unwrap();
+    fs::create_dir(root.join("Levels")).unwrap();
+    fs::rename(
+        root.join("showcase.json"),
+        root.join("Levels/showcase.json"),
+    )
+    .unwrap();
+    let keep = [
+        "Config/keyboard.map",
+        "Custom/Lookup/table.dat",
+        "Resources/ship.fbx",
+        "Resources/ship.fbx.meta",
+        "Sprites/test.png",
+        "Scripts/ai.lua",
+    ];
+    let skip = [
+        "Saves/slot.ron",
+        "target/test.png",
+        ".git/stale.meta",
+        "dist/test.png",
+        "project.xgc.in",
+        "files.txt",
+        "Plugins/trust.txt",
+    ];
+    for file in keep.into_iter().chain(skip) {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file).unwrap();
+    }
+    let mut editor = EditorState::open(&manifest).unwrap();
+    editor.save_project_as(&target).unwrap();
+    for file in keep
+        .into_iter()
+        .chain(["project.xgc", "Levels/showcase.json", "empty.json"])
+    {
+        assert_eq!(
+            fs::read(root.join(file)).unwrap(),
+            fs::read(target.join(file)).unwrap(),
+            "{file}"
+        );
+    }
+    for file in skip {
+        assert!(!target.join(file).exists(), "{file}");
+    }
+    fs::write(target.join("Scripts/ai.lua"), "changed").unwrap();
+    assert_eq!(
+        fs::read(root.join("Scripts/ai.lua")).unwrap(),
+        b"Scripts/ai.lua"
+    );
+    let paths = editor.asset_paths();
+    assert_eq!(
+        paths.resolve("table.dat").unwrap().canonicalize().unwrap(),
+        target
+            .join("Custom/Lookup/table.dat")
+            .canonicalize()
+            .unwrap()
+    );
+}
+
+#[test]
+fn invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("new");
+    let owned = other.0.join("mine");
+    fs::write(&owned, "keep").unwrap();
+    let mut editor = EditorState::open(&source.0).unwrap();
+    let id = editor.spawn_entity("草稿").unwrap();
+    for path in [
+        &source.0,
+        &source.0.join("nested"),
+        &other.0,
+        &other.0.join("no/parent"),
+        &owned,
+        Path::new("relative"),
+    ] {
+        assert!(editor.save_project_as(path).is_err(), "{path:?}");
+    }
+    assert_eq!(fs::read(&owned).unwrap(), b"keep");
+    fs::write(source.0.join("empty.json"), "bad").unwrap();
+    assert!(editor
+        .save_project_as(&target)
+        .unwrap_err()
+        .contains("empty.json"));
+    assert!(!target.exists());
+    assert!(editor.can_undo() && editor.world().key(id).is_some());
+    assert!(!source.0.join("nested").exists());
+}
+
+#[test]
+fn copy_refuses_stale_manifest_play_and_detached_scene() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("copy");
+    let mut editor = EditorState::open(&source.0).unwrap();
+    editor.play(Default::default()).unwrap();
+    assert!(editor.save_project_as(&target).is_err());
+    editor.stop();
+    let file = source.0.join("project.xgc");
+    let mut data = xgc_store::load_project(&file).unwrap();
+    data.name = "修改".into();
+    xgc_store::save_project(&file, &data).unwrap();
+    assert!(editor
+        .save_project_as(&target)
+        .unwrap_err()
+        .contains("项目清单"));
+    editor.save_as(other.0.join("standalone.json")).unwrap();
+    assert!(editor.save_project_as(&target).is_err());
+    assert!(!target.exists());
+}
+
+#[test]
+#[ignore = "用 XGC_SAVE_PROJECT 的已准备 XGame 验证实际插件、三档项目另存对话框和切换后的 GPU 视口"]
+fn copy_xgame_at_three_widths() {
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::env::temp_dir().join("xgc-copy");
+    for width in [1280, 1440, 1920] {
+        let dest = Scratch::new();
+        let target = std::env::var_os("XGC_COPY_OUTPUT")
+            .map(|dir| std::path::PathBuf::from(dir).join(format!("独立工程-{width}")))
+            .unwrap_or_else(|| dest.0.join("新工程"));
+        let state = EditorState::load(&root, false).unwrap();
+        let mut app = super::EditorApp::new(state, Default::default());
+        app.state
+            .set_entity_position(super::EntityId::from_raw(25), [0., 0., 1.5])
+            .unwrap();
+        let mut frame = super::gpu::frames(width);
+        frame(&mut app, vec![], None);
+        app.request_project_copy();
+        // 等到弹窗初次测量和居中完成再记录空输入框的按钮位置。
+        frame(&mut app, vec![], None);
+        frame(&mut app, vec![], None);
+        let (empty, _) = frame(&mut app, vec![], None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![egui::Event::Text(target.display().to_string())],
+            Some(&out.join(format!("dialog-{width}.png"))),
+        );
+        for label in ["另存为独立工程", "当前工程", "保存并切换", "取消"] {
+            text(&screen, label);
+        }
+        let pos = text(&screen, "保存并切换");
+        assert_eq!(
+            pos,
+            text(&empty, "保存并切换"),
+            "输入长路径不应移动确认按钮"
+        );
+        frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                None,
+            );
+        }
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("after-{width}.png"))),
+        );
+        text(&screen, "独立工程");
+        assert!(!app.state.can_undo() && !app.state.is_dirty());
+        assert_eq!(app.state.scenes().len(), 4);
+        let reopened = EditorState::open(&target).unwrap();
+        assert_eq!(
+            reopened.world().world_data(),
+            app.state.world().world_data()
+        );
+        assert_eq!(
+            app.state.project_root().unwrap().canonicalize().unwrap(),
+            target.canonicalize().unwrap()
+        );
+        for file in [
+            "Plugins/behaviors.dll",
+            "Plugins/behaviors.json",
+            "Prefabs/Pillar.prefab.json",
+            "Resources/Fox.bin",
+            "Scripts/Jumper.lua.meta",
+        ] {
+            assert_eq!(
+                fs::read(root.join(file)).unwrap(),
+                fs::read(target.join(file)).unwrap(),
+                "{file}"
+            );
+        }
+        assert!(app.state.play(Default::default()).is_err());
+    }
+}

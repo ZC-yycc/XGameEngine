@@ -25,6 +25,7 @@ use crate::{
 };
 use xgc_world::{ProjectComponents, WorldData};
 
+mod copy;
 mod native_plugins;
 pub use native_plugins::{
     audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,

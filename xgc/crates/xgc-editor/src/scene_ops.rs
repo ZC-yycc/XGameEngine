@@ -12,6 +12,36 @@ pub(super) enum LeaveScene {
 }
 
 impl EditorState {
+    /// 与单场景另存分开。只有副本能按原场景登记重新打开时，才替换整个编辑会话。
+    pub fn save_project_as(
+        &mut self,
+        destination: impl AsRef<std::path::Path>,
+    ) -> Result<(), String> {
+        if self.is_playing() {
+            return Err("请先停止 Play 再另存工程".into());
+        }
+        let (Some(project), Some(scene), Some(file)) = (&self.project, &self.scene, &self.file)
+        else {
+            return Err("请先打开工程中的登记场景".into());
+        };
+        let draft = self.is_dirty().then(|| self.world.world_data());
+        let copied = project
+            .copy_project(
+                destination.as_ref(),
+                scene,
+                &file.path,
+                &file.bytes,
+                draft.as_ref(),
+            )
+            .map_err(|err| format!("另存工程失败：{err}"))?;
+        let next = Self::open(&copied).map_err(|err| format!("已创建副本，打开失败：{err}"))?;
+        if next.current_scene() != Some(scene) {
+            return Err("副本的场景登记已变，仍保留原工程".into());
+        }
+        *self = next;
+        Ok(())
+    }
+
     /// 项目登记的全部场景；单场景打开时为空。
     pub fn scenes(&self) -> impl ExactSizeIterator<Item = &str> {
         let files = self.project.as_ref().map_or(&[][..], |session| {

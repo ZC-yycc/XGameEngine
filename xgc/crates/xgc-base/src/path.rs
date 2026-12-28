@@ -25,6 +25,18 @@ pub fn is_prefab_path(path: &Path) -> bool {
         })
 }
 
+/// 另存工程和完整打包共用源资产类型。允许关卡直接引用内容目录以外的项目内资产。
+pub fn is_source_asset(path: &str) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "glb", "gltf", "bin", "wav", "lua", "png", "ppm", "ron", "meta", "ttf", "mat",
+    ];
+    is_prefab_path(Path::new(path))
+        || Path::new(path)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
 /// 需要明确资产身份的引用只接受完整的 GUID，避免把路径当作继承身份。
 pub fn parse_guid_reference(reference: &str) -> Option<&str> {
     let guid = reference.strip_prefix("guid://")?;

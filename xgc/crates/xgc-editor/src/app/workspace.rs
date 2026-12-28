@@ -70,7 +70,6 @@ impl EditorApp<'_> {
             ui.label(RichText::new("XGC").strong().size(16.));
             ui.add_space(8.);
             ui.separator();
-            let project = self.state.project_name().unwrap_or("Standalone");
             let room = ui.available_width();
             let mut open = None;
             let current = self.state.current_scene();
@@ -83,7 +82,8 @@ impl EditorApp<'_> {
                     .unwrap_or("Untitled");
                 ui.add(egui::Label::new(name).truncate());
             } else {
-                ui.allocate_ui(vec2((room - 172.).max(90.), 30.), |ui| {
+                let info = (room * 0.49).clamp(418., 710.);
+                ui.allocate_ui(vec2((room - info).max(90.), 30.), |ui| {
                     egui::ScrollArea::horizontal()
                         .id_salt("scenes")
                         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -113,9 +113,7 @@ impl EditorApp<'_> {
                 });
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(project).color(MUTED)).truncate())
-                    .on_hover_text(project);
-                icon(ui, Icon::Folder, GOLD);
+                self.project_bar(ui)
             });
             if let Some(path) = open {
                 self.request_scene(path);

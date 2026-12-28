@@ -13,6 +13,7 @@ mod focus;
 mod gpu;
 #[cfg(windows)]
 mod native_play;
+mod project_copy;
 mod unsaved;
 
 struct HierarchyUi<'a> {

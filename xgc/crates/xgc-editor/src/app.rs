@@ -7,6 +7,7 @@ mod assets_panel;
 mod inspector;
 mod navigation;
 mod outliner;
+mod project;
 mod scene_prompt;
 mod theme;
 mod toolbar;
@@ -76,6 +77,7 @@ struct GizmoDrag {
 
 pub struct EditorApp<'a> {
     state: EditorState,
+    location: Option<project::Location>,
     play_trust: NativePluginTrust<'a>,
     status: Option<String>,
     prompt: Option<scene_prompt::ScenePrompt>,
@@ -239,6 +241,7 @@ impl<'a> EditorApp<'a> {
     pub fn new(state: EditorState, play_trust: NativePluginTrust<'a>) -> Self {
         Self {
             orbit: navigation::Orbit::from_world(state.world()),
+            location: project::Location::read(&state),
             state,
             play_trust,
             status: None,
@@ -276,6 +279,15 @@ impl<'a> EditorApp<'a> {
         MeshCache::with_assets(self.state.asset_paths())
     }
 
+    fn project_renderer(&self, context: &GpuContext) -> Renderer {
+        let mut renderer = Renderer::new(self.viewport_meshes());
+        if let Some(project) = &self.state.project {
+            let manifest = project.manifest();
+            renderer.apply_project_settings(context, manifest.render, manifest.quality);
+        }
+        renderer
+    }
+
     fn ensure_viewport(
         &mut self,
         size: [u32; 2],
@@ -296,11 +308,7 @@ impl<'a> EditorApp<'a> {
             }
             None => {
                 let context = make_context();
-                let mut renderer = Renderer::new(self.viewport_meshes());
-                if let Some(project) = &self.state.project {
-                    let manifest = project.manifest();
-                    renderer.apply_project_settings(&context, manifest.render, manifest.quality);
-                }
+                let renderer = self.project_renderer(&context);
                 (renderer, context)
             }
         };
@@ -727,9 +735,12 @@ pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Resul
         },
         None => EditorState::demo(),
     };
+    let app = EditorApp::new(state, trust);
+    let mut options = native_options();
+    options.viewport = options.viewport.with_title(app.window_title());
     eframe::run_native(
         "XGC Editor",
-        native_options(),
-        Box::new(move |_cc| Ok(Box::new(EditorApp::new(state, trust)))),
+        options,
+        Box::new(move |_cc| Ok(Box::new(app))),
     )
 }

@@ -15,7 +15,7 @@ fn draft() -> (Scratch, HierarchyUi<'static>) {
     (project, ui)
 }
 
-fn click(ui: &mut HierarchyUi<'_>, label: &str) -> egui::FullOutput {
+pub(super) fn click(ui: &mut HierarchyUi<'_>, label: &str) -> egui::FullOutput {
     ui.frame(vec![]);
     let pos = text(&ui.frame(vec![]), label);
     ui.frame(vec![egui::Event::PointerMoved(pos)]);
