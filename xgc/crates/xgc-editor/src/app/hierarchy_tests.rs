@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use eframe::{egui, egui_wgpu, icon_data::IconDataExt, wgpu};
+use eframe::{egui, egui_wgpu, wgpu};
 use egui::epaint::Shape;
 use xgc_base::EntityId;
 use xgc_host::native::NativePluginTrust;
@@ -9,6 +9,7 @@ use xgc_world::{Name, Parent, World};
 
 use super::{EditorApp, EditorState};
 
+mod focus;
 #[cfg(windows)]
 mod native_play;
 
@@ -344,56 +345,12 @@ fn write_panel_screenshot(
     [width, height]: [u32; 2],
     path: &Path,
 ) {
-    let (device, queue) = (gpu.device(), gpu.queue());
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let dimensions = egui_wgpu::ScreenDescriptor {
-        size_in_pixels: [width, height],
-        pixels_per_point: output.pixels_per_point,
-    };
-    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
-    for (id, delta) in &output.textures_delta.set {
-        renderer.update_texture(device, queue, *id, delta);
-    }
-    let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
-    let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Editor panel screenshot"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let cmd = renderer.update_buffers(device, queue, &mut encoder, &primitives, &dimensions);
-    {
-        let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        renderer.render(&mut pass.forget_lifetime(), &primitives, &dimensions);
-    }
-    queue.submit(cmd.into_iter().chain([encoder.finish()]));
-    let rgba = gpu.read_texture_rgba8(&target, width, height).unwrap();
-    let png = egui::IconData {
-        rgba,
-        width,
-        height,
-    }
-    .to_png_bytes()
-    .unwrap();
-    std::fs::write(path, png).unwrap();
+    let mut renderer = egui_wgpu::Renderer::new(
+        gpu.device(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        None,
+        1,
+        false,
+    );
+    super::write_ui_shot(gpu, ctx, &mut renderer, output, [width, height], path).unwrap();
 }

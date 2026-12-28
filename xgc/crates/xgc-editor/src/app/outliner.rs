@@ -13,6 +13,31 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    fn refresh(&mut self, state: &super::EditorState) {
+        let world = state.world();
+        let stamp = (world.hierarchy_epoch(), state.play_scene_generation());
+        if self.stamp != Some(stamp) {
+            self.rebuild(world, stamp);
+        }
+    }
+
+    /// 原始行按深度优先排列。搜索和折叠只影响 visible，不能裁掉选中分支的后代。
+    pub(super) fn branch(&mut self, state: &super::EditorState, root: EntityId) -> Vec<EntityId> {
+        self.refresh(state);
+        let Some(start) = self.rows.iter().position(|row| row.0 == root) else {
+            return Vec::new();
+        };
+        let depth = self.rows[start].1;
+        std::iter::once(root)
+            .chain(
+                self.rows[start + 1..]
+                    .iter()
+                    .take_while(|row| row.1 > depth)
+                    .map(|row| row.0),
+            )
+            .collect()
+    }
+
     fn rebuild(&mut self, world: &World, stamp: (u64, Option<u64>)) {
         let mut children = HashMap::<EntityId, Vec<EntityId>>::new();
         let mut ids: Vec<_> = world.entity_keys().collect();
@@ -88,10 +113,7 @@ impl Tree {
 impl EditorApp<'_> {
     pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
         let world = self.state.world();
-        let stamp = (world.hierarchy_epoch(), self.state.play_scene_generation());
-        if self.tree.stamp != Some(stamp) {
-            self.tree.rebuild(world, stamp);
-        }
+        self.tree.refresh(&self.state);
         heading(ui, Icon::Layers, "Hierarchy", self.tree.rows.len());
         let edit = search(ui, &mut self.object_query, "Search objects");
         let selected = self.state.selected();

@@ -1,10 +1,16 @@
 //! 观察机位只属于窗口。游戏相机只用于初始化观察方向和 Play，导航不进入撤销栈。
-use super::EditorApp;
+use super::{outliner::Tree, EditorApp, EditorState, EntityId};
 use eframe::egui::{self, PointerButton};
-use xgc_render::{look_at_rh, model_matrix, mul, perspective_rh_zo, Mat4};
+use xgc_render::{
+    look_at_rh, model_matrix, mul, perspective_rh_zo, Bounds, GpuError, Mat4, Renderer,
+};
 use xgc_world::World;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) struct Orbit {
+    pending_focus: Option<EntityId>,
     center: [f32; 3],
     radius: f32,
     yaw: f32,
@@ -28,6 +34,7 @@ impl Orbit {
         };
         let radius = eye.iter().map(|n| n * n).sum::<f32>().sqrt().max(1.);
         Self {
+            pending_focus: None,
             center: std::array::from_fn(|i| eye[i] - radius * back[i]),
             radius,
             yaw: back[0].atan2(back[2]),
@@ -36,10 +43,18 @@ impl Orbit {
         }
     }
 
-    pub fn view(&self, [width, height]: [u32; 2]) -> (Mat4, [f32; 3]) {
+    fn axes(&self) -> [[f32; 3]; 3] {
         let (sy, cy) = self.yaw.sin_cos();
         let (se, ce) = self.elevation.sin_cos();
-        let back = [sy * ce, se, cy * ce];
+        [
+            [cy, 0., -sy],
+            [-se * sy, ce, -se * cy],
+            [sy * ce, se, cy * ce],
+        ]
+    }
+
+    pub fn view(&self, [width, height]: [u32; 2]) -> (Mat4, [f32; 3]) {
+        let [_, _, back] = self.axes();
         let eye = std::array::from_fn(|i| self.center[i] + self.radius * back[i]);
         let view = look_at_rh(eye, self.center, [0., 1., 0.]);
         let projection = perspective_rh_zo(
@@ -52,32 +67,71 @@ impl Orbit {
     }
 
     fn pan(&mut self, delta: egui::Vec2, height: f32) {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (se, ce) = self.elevation.sin_cos();
-        let right = [cy, 0., -sy];
-        let up = [-se * sy, ce, -se * cy];
+        let [right, up, _] = self.axes();
         let units = 2. * self.radius * (self.fov / 2.).tan() / height.max(1.);
         for i in 0..3 {
             self.center[i] += units * (up[i] * delta.y - right[i] * delta.x);
         }
     }
+
+    /// 近景下缩短一米长的手柄。按轴心的实际深度换算，模型轴心可以偏离取景中心。
+    pub(super) fn handle_length(&self, mvp: Mat4, [x, y, z]: [f32; 3], height: f32) -> f32 {
+        let depth = xgc_render::transform_point(mvp, [x, y, z, 1.])[3];
+        let units_per_point = 2. * depth * (self.fov / 2.).tan() / height.max(1.);
+        (96. * units_per_point).min(1.)
+    }
+
+    fn frame_bounds(&mut self, bounds: Bounds, [width, height]: [u32; 2]) {
+        let center = bounds.center();
+        let [right, up, back] = self.axes();
+        let tan_y = (self.fov / 2.).tan();
+        let tan_x = tan_y * width.max(1) as f32 / height.max(1) as f32;
+        // 每个角点的透视深度是 radius - z。按横纵两个视场中更紧的一边
+        // 求最小距离，留出边距，并保证贴近视轴的角点也在近裁剪面之后。
+        let mut radius = 0.1_f32;
+        for point in bounds.corners() {
+            let project =
+                |axis: [f32; 3]| -> f32 { (0..3).map(|i| (point[i] - center[i]) * axis[i]).sum() };
+            let z = project(back);
+            let extent = (project(right).abs() / tan_x).max(project(up).abs() / tan_y);
+            radius = radius.max(z + 1.15 * extent).max((z + 0.005) / 0.998);
+        }
+        if center.iter().all(|v| v.is_finite()) && radius.is_finite() {
+            self.center = center;
+            self.radius = radius;
+        }
+    }
+
+    /// 必须等停靠面板完成布局，才能使用本帧视口尺寸和已加载的模型。
+    pub(super) fn apply_focus(
+        &mut self,
+        state: &EditorState,
+        tree: &mut Tree,
+        renderer: &mut Renderer,
+        size: [u32; 2],
+    ) -> Result<(), GpuError> {
+        let Some(id) = self.pending_focus.take() else {
+            return Ok(());
+        };
+        if state.is_playing() || state.selected() != Some(id) {
+            return Ok(());
+        }
+        let ids = tree.branch(state, id);
+        if let Some(bounds) = renderer.selection_bounds(state.world(), &ids)? {
+            self.frame_bounds(bounds, size);
+        } else if let Some(center) = state.entity_position(id) {
+            // 相机、灯光等没有可见网格，保留观察距离，只把轴心移到视野中央。
+            if center.iter().all(|v| v.is_finite()) {
+                self.center = center;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl EditorApp<'_> {
     pub(super) fn focus_selection(&mut self) {
-        if let Some(id) = self.state.selected() {
-            if let Some(center) = self.state.entity_position(id) {
-                self.orbit.center = center;
-                let size = self
-                    .state
-                    .entity_scale(id)
-                    .unwrap_or([1.; 3])
-                    .into_iter()
-                    .map(f32::abs)
-                    .fold(0.2, f32::max);
-                self.orbit.radius = (1.5 * size / (self.orbit.fov / 2.).tan()).clamp(0.1, 10000.);
-            }
-        }
+        self.orbit.pending_focus = self.state.selected();
     }
 
     pub(super) fn navigate(&mut self, response: &egui::Response, size: [u32; 2]) {
@@ -163,6 +217,7 @@ fn orbit_zoom_and_focus_leave_the_camera_and_history_intact() {
     app.orbit.pan(egui::vec2(30., 10.), 450.);
     assert_ne!(app.orbit.center, [0.; 3]);
     app.focus_selection();
+    tests::apply_focus(&mut app, [800, 450]);
     assert_eq!(app.orbit.center, [0.; 3]);
     let ctx = egui::Context::default();
     let radius = app.orbit.radius;

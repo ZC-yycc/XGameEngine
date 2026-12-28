@@ -150,8 +150,14 @@ fn secondary_drag_over_handle_never_edits_an_object() {
 
 #[test]
 fn real_pointer_drag_accumulates_whole_gesture() {
+    check_drag(0.);
+    check_drag(4.5); // 离相机仅半米，手柄已缩短，位移仍要跟随指针。
+}
+
+fn check_drag(depth: f32) {
     let mut app = EditorApp::new(EditorState::demo(), Default::default());
     let id = app.state.entities()[1].id;
+    app.state.set_entity_position(id, [0., 0., depth]).unwrap();
     app.state.select(Some(id));
     app.snap = false;
     app.gizmo_mode = GizmoMode::Translate;
@@ -163,10 +169,11 @@ fn real_pointer_drag_accumulates_whole_gesture() {
     let size = [rect.width(), rect.height()];
     let mvp = camera_view_projection(app.state.world(), SCREEN[0] as u32, SCREEN[1] as u32)
         .expect("demo 场景应有相机");
-    let origin = project(mvp, [0.0, 0.0, 0.0], size).expect("原点应在视锥内") + rect.min.to_vec2();
-    let end = project(mvp, [1.0, 0.0, 0.0], size).expect("X 轴端点应在视锥内") + rect.min.to_vec2();
-    let direction = (end - origin).normalized();
-    let pixels_per_unit = (end - origin).length().max(1.0);
+    let origin = project(mvp, [0.0, 0.0, depth], size).unwrap() + rect.min.to_vec2();
+    let unit = project(mvp, [1.0, 0.0, depth], size).unwrap() + rect.min.to_vec2();
+    let direction = (unit - origin).normalized();
+    let pixels_per_unit = (unit - origin).length();
+    let end = origin + direction * pixels_per_unit.min(70.);
 
     // 按下：指针停在 X 轴手柄上。
     let mut rect_slot = Some(rect);
@@ -204,8 +211,8 @@ fn real_pointer_drag_accumulates_whole_gesture() {
     let position = app.state.entity_position(id).expect("demo 实体应可读位置");
     let expected = total_pixels / pixels_per_unit;
     assert!(
-        (position[0] - expected).abs() < 0.05,
+        (position[0] - expected).abs() < 0.001,
         "真实拖动应走完累计位移：期望 x≈{expected:.3}，实际 {position:?}（每帧增量不应覆盖整次拖动）"
     );
-    assert!(position[1].abs() < 1e-4 && position[2].abs() < 1e-4);
+    assert!(position[1].abs() < 1e-4 && (position[2] - depth).abs() < 1e-4);
 }

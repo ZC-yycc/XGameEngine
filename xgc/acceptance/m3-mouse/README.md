@@ -21,3 +21,16 @@ cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --lock
 
 可用 `--width 1440 --mode rotate` 单独复测一项。
 使用已构建的 Windows 发行包时，加 `--bin dist/XGC`。输出目录中的 `results.json` 记录构建、输入、无编辑保存和各手势的结果。截图及保存副本只写入本次输出目录。
+
+## 模型和子树聚焦
+
+按[源码项目说明](../../../README.md#编辑项目源码)准备好 XGame，在仓库根目录执行。第一条测试覆盖模型尺寸、不同宽高比、无网格的父级和重做历史。第二条需要 wgpu，向真实编辑器面板注入 egui 键鼠事件，独立于上面的 Windows 实窗拖动验收。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_FOCUS_PROJECT = (Resolve-Path 'projects/XGame').Path
+cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib app::navigation::
+cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_shortcut_and_double_clicks_match_at_three_widths -- --ignored
+```
+
+[交互测试](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)只读打开 `showcase`，在上述三档窗口中依次测试 Fox（25）、Pillar（22）和 Top（24）。每次从 Home 机位开始，按 F、双击层级行、双击模型应得到同一机位。逐一核对目标边界、三轴手柄、世界数据和编辑状态。在 `$env:TEMP\xgc-focus` 查看九张 `focus-宽度-实体号.png`，确认 Fox 从鼻尖到尾巴完整入画，Pillar 包含三层，Top 能单独放大。

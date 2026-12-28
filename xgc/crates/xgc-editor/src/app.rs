@@ -161,6 +161,17 @@ pub(crate) fn render_ui_shot(
         return Err(err);
     }
     let gpu = &app.viewport.as_ref().ok_or("视口初始化失败")?.context;
+    write_ui_shot(gpu, &ctx, &mut renderer, output, [width, height], path)
+}
+
+fn write_ui_shot(
+    gpu: &GpuContext,
+    ctx: &egui::Context,
+    renderer: &mut egui_wgpu::Renderer,
+    output: egui::FullOutput,
+    [width, height]: [u32; 2],
+    path: &Path,
+) -> Result<(), String> {
     let (device, queue) = (gpu.device(), gpu.queue());
     let dimensions = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width, height],
@@ -180,7 +191,7 @@ pub(crate) fn render_ui_shot(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format,
+        format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
@@ -320,6 +331,14 @@ impl<'a> EditorApp<'a> {
             .as_mut()
             .ok_or("没有 wgpu 渲染后端，视口不可用")?;
         viewport.renderer.set_particles(particles);
+        if let Err(err) = self.orbit.apply_focus(
+            &self.state,
+            &mut self.tree,
+            &mut viewport.renderer,
+            viewport.size,
+        ) {
+            self.status = Some(format!("聚焦失败：{err}"));
+        }
         let result = if self.state.is_playing() {
             viewport
                 .renderer
@@ -363,13 +382,10 @@ impl<'a> EditorApp<'a> {
             ([0.0, 1.0, 0.0], egui::Color32::from_rgb(80, 210, 90)),
             ([0.0, 0.0, 1.0], egui::Color32::from_rgb(80, 130, 230)),
         ];
+        let length = self.orbit.handle_length(mvp, position, size[1]);
         let mut handles = Vec::new();
         for (axis, color) in axes {
-            let target = [
-                position[0] + axis[0],
-                position[1] + axis[1],
-                position[2] + axis[2],
-            ];
+            let target = std::array::from_fn(|i| position[i] + axis[i] * length);
             let Some(end) =
                 project(mvp, target, size).map(|point| point + image_rect.min.to_vec2())
             else {
@@ -426,7 +442,8 @@ impl<'a> EditorApp<'a> {
                 }
                 if let Some((axis, end, _)) = best {
                     let direction = (end - origin).normalized();
-                    let pixels_per_unit = (end - origin).length().max(1.0);
+                    // 手柄长度随景深变化，平移仍需按一个世界单位的投影换算。
+                    let pixels_per_unit = (end - origin).length() / length;
                     self.state.checkpoint();
                     self.gizmo = Some(GizmoDrag {
                         entity,

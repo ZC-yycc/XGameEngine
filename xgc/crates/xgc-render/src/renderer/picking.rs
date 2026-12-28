@@ -1,10 +1,69 @@
-//! 编辑视口按相机的实际 LOD 和姿态拾取。只有点击才遍历三角形，不读回 GPU。
+//! 编辑视口按模型姿态拾取和聚焦。仅响应请求时遍历三角形，不读回 GPU。
 use crate::camera::{cross, dot, invert, sub, transform_point, Mat4};
-use crate::{animated_pose, draw::build_draw_list_for_camera, morph, GpuError, Renderer};
+use crate::{
+    animated_pose,
+    draw::{build_draw_list_for_camera, selection_draw_list},
+    morph, Bounds, DrawItem, GpuError, Mesh, Renderer,
+};
+use std::borrow::Cow;
 use xgc_base::EntityId;
 use xgc_world::World;
 
+// 静态几何直接借用。聚焦和拾取都取当前动画帧的变形顶点，不推进动画时钟。
+fn positions<'a>(mesh: &'a Mesh, item: &DrawItem) -> Cow<'a, [[f32; 3]]> {
+    if item.pose.is_none() && mesh.morph.is_none() {
+        return Cow::Borrowed(&mesh.positions);
+    }
+    let weights = morph::effective_weights(mesh, item);
+    Cow::Owned(morph::deform_geometry(mesh, weights.as_deref(), item.pose.as_deref()).0)
+}
+
+// 与 GPU 的 draw / draw_indexed 一致。Fox 没有索引，按连续三个顶点组面。
+fn triangles<'a>(
+    vertices: &'a [[f32; 3]],
+    indices: &'a [u32],
+) -> impl Iterator<Item = [[f32; 3]; 3]> + 'a {
+    let sequential = if indices.is_empty() { vertices } else { &[] };
+    sequential
+        .chunks_exact(3)
+        .map(|v| [v[0], v[1], v[2]])
+        .chain(
+            indices
+                .chunks_exact(3)
+                .map(|i| [i[0], i[1], i[2]].map(|n| vertices[n as usize])),
+        )
+}
+
 impl Renderer {
+    /// 编辑器聚焦请求的世界包围盒。先限定所选分支，再读模型，避免无关缺图阻塞取景。
+    pub fn selection_bounds(
+        &mut self,
+        world: &World,
+        ids: &[EntityId],
+    ) -> Result<Option<Bounds>, GpuError> {
+        let mut list = selection_draw_list(world, ids);
+        animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
+        let mut bounds = Bounds::EMPTY;
+        for item in &list.items {
+            let Some(mesh) = self
+                .meshes
+                .get(&item.model)
+                .map_err(|e| GpuError::Mesh(e.to_string()))?
+            else {
+                continue;
+            };
+            let vertices = positions(mesh, item);
+            for [x, y, z] in triangles(&vertices, &mesh.indices).flatten() {
+                let [x, y, z, _] = transform_point(item.transform, [x, y, z, 1.]);
+                if [x, y, z].iter().all(|v| v.is_finite()) {
+                    bounds.union_point([x, y, z]);
+                }
+            }
+        }
+        self.animated_poses.recycle(&mut list);
+        Ok((!bounds.is_empty()).then_some(bounds))
+    }
+
     /// 输入 WebGPU 规范设备坐标，近远平面之间最近的三角形胜出。
     pub fn pick(
         &mut self,
@@ -43,16 +102,8 @@ impl Renderer {
             };
             let origin = point(from);
             let ray = sub(point(to), origin);
-            let deformed;
-            let positions = if item.pose.is_some() || mesh.morph.is_some() {
-                let weights = morph::effective_weights(mesh, item);
-                deformed = morph::deform_geometry(mesh, weights.as_deref(), item.pose.as_deref()).0;
-                &deformed
-            } else {
-                &mesh.positions
-            };
-            for tri in mesh.indices.chunks_exact(3) {
-                let [a, b, c] = [tri[0], tri[1], tri[2]].map(|i| positions[i as usize]);
+            let vertices = positions(mesh, item);
+            for [a, b, c] in triangles(&vertices, &mesh.indices) {
                 let (ab, ac) = (sub(b, a), sub(c, a));
                 let p = cross(ray, ac);
                 let det = dot(ab, p);

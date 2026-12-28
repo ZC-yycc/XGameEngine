@@ -118,11 +118,16 @@ impl DrawList {
 
 /// 使用首个可用 LOD 构造取景、裁剪和拾取所需的网格列表，顺序与 archetype / 行序无关。
 pub fn build_draw_list(world: &World) -> DrawList {
-    collect_draw_list(world, None)
+    collect_draw_list(world, None, None)
 }
 
 pub(crate) fn build_draw_list_for_camera(world: &World, eye: [f32; 3], bias: f32) -> DrawList {
-    collect_draw_list(world, Some((eye, bias)))
+    collect_draw_list(world, Some((eye, bias)), None)
+}
+
+/// 聚焦时从旧机位看可能已超出 LOD 的可见范围，始终取所选节点的主模型。
+pub(crate) fn selection_draw_list(world: &World, ids: &[EntityId]) -> DrawList {
+    collect_draw_list(world, None, Some(ids))
 }
 
 /// 模型抽取阶段排除实体的原因。
@@ -266,16 +271,24 @@ fn shared_path(paths: &mut HashSet<Arc<str>>, path: &str) -> Arc<str> {
     owned
 }
 
-fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList {
+fn collect_draw_list(
+    world: &World,
+    camera: Option<([f32; 3], f32)>,
+    selection: Option<&[EntityId]>,
+) -> DrawList {
     // 预分配避免 4→65536 的反复扩容与 50k 项搬移（大场景里两者都是可见开销）。
-    let mut items = Vec::with_capacity(world.count::<MeshRenderer>() + world.count::<LodGroup>());
+    let capacity = selection.map_or_else(
+        || world.count::<MeshRenderer>() + world.count::<LodGroup>(),
+        <[_]>::len,
+    );
+    let mut items = Vec::with_capacity(capacity);
     let mut paths = HashSet::new();
     // 整个世界没有这种列时，逐实体查找必然失败。
     let has_morph = world.count::<Morph>() != 0;
     let has_skeleton = world.count::<Skeleton>() != 0;
     let has_layers = world.count::<AnimationLayers>() != 0;
     let has_animator = world.count::<Animator>() != 0;
-    visit_draw_candidates(world, camera, |key, entity, transform, model| {
+    let mut add = |key, entity, transform: &GlobalTransform, model: &str| {
         let material = world.get::<Material>(key);
         let morph_weights = if has_morph {
             world
@@ -350,7 +363,21 @@ fn collect_draw_list(world: &World, camera: Option<([f32; 3], f32)>) -> DrawList
             morph_weights,
             animated_morph: None,
         });
-    });
+    };
+    if let Some(ids) = selection {
+        for &id in ids {
+            let Some(key) = world.key(id) else { continue };
+            if let Some(DrawCandidate {
+                transform,
+                model: Some(model),
+            }) = draw_candidate(world, key, None)
+            {
+                add(key, id, transform, model);
+            }
+        }
+    } else {
+        visit_draw_candidates(world, camera, add);
+    }
     // 持久 ID 在世界内唯一，排序没有同键次序可保留，避免申请与整个列表等大的暂存。
     items.sort_unstable_by_key(|item| item.entity);
     DrawList::from_sorted_items(items)
