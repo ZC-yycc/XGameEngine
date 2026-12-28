@@ -1,4 +1,4 @@
-# 两套工作区都保留 Cargo 退出码。失败时在公开检查中列出测试名和错误位置。
+# 保留 Cargo 退出码。失败时在公开检查中列出测试名和错误位置。
 cargo test --locked --color never @args 2>&1 | Tee-Object -Variable testLog
 $code = $LASTEXITCODE
 if ($code -ne 0) {

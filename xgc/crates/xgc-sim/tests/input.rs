@@ -7,10 +7,6 @@ use xgc_sim::{ActionInput, InputMap, InputState, KeyCode, MouseButton};
 #[test]
 fn parses_project_input_ron_and_folds_state() {
     let path = Path::new("../../../projects/XGame/input.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 input.ron");
-        return;
-    }
     let map = InputMap::parse_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert!(map.actions.contains_key("Jump"));
     assert!(map.axes.contains_key("MoveX"));

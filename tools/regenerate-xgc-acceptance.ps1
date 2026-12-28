@@ -4,14 +4,22 @@
 param(
     [Parameter(Mandatory)]
     [string]$OutDir,
+    [Parameter(Mandatory)]
+    [string]$FrozenRoot,
     [string]$Cargo = 'cargo'
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $repo 'projects/XGame'
+$frozen = (Resolve-Path -LiteralPath $FrozenRoot).Path
+if ($frozen -eq $repo -or (git -C $frozen rev-parse HEAD) -ne '1734c51274954fe6c8e78453755a16d57de23fb8') {
+    throw 'Use a separate checkout of xgame-freeze-2026-12-28.'
+}
+git -C $frozen diff --quiet HEAD -- crates Cargo.toml Cargo.lock projects/XGame
+if ($LASTEXITCODE) { throw 'Frozen reference inputs changed.' }
+$project = Join-Path $frozen 'projects/XGame'
 $scene = 'Scenes/showcase.ron'
-$legacyManifest = Join-Path $repo 'Cargo.toml'
+$legacyManifest = Join-Path $frozen 'Cargo.toml'
 $xgcManifest = Join-Path $repo 'xgc/Cargo.toml'
 $destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 $destination = $destination.TrimEnd([char[]]@('\', '/'))

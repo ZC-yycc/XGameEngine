@@ -16,12 +16,8 @@ fn builtin_missing_and_guid_are_distinguished() {
 }
 
 #[test]
-fn loads_and_caches_box_glb_when_available() {
+fn loads_and_caches_box_glb() {
     let root = Path::new("../../../projects/XGame/Resources");
-    if !root.join("Box.glb").exists() {
-        eprintln!("skip: 没有 Box.glb");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Box.glb").unwrap().unwrap();
     assert_eq!(mesh.positions.len(), 24);
@@ -60,10 +56,6 @@ fn loads_model_from_the_first_matching_search_root() {
 #[test]
 fn resolves_guid_through_asset_catalog() {
     let root = Path::new("../../../projects/XGame");
-    if !root.exists() {
-        eprintln!("skip: 没有 projects/XGame");
-        return;
-    }
     let catalog = scan(root).unwrap();
     let mut cache = MeshCache::with_catalog(".", catalog);
     let mesh = cache

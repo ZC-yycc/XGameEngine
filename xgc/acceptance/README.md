@@ -11,11 +11,12 @@ M4 场景装载失败回滚回归见 [m4-scene-failure/README.md](m4-scene-failu
 2026-12-22 工作区库与集成测试收据见 [full-tests-20261222.log](full-tests-20261222.log)，234 个测试目标共 1,230 项通过、0 失败、37 项 ignored，退出码 0。
 同日全工作区严格 Clippy 收据见 [clippy-20261222.log](clippy-20261222.log)，`-D warnings` 退出码 0。
 
-在 `xgc/` 下迁移当前 showcase，再用仓库参考运行门禁：
+在 `xgc/` 下提取冻结标签 `xgame-freeze-2026-12-28` 的只读输入。浅克隆缺少对应提交时先执行 `git fetch origin tag xgame-freeze-2026-12-28`。原生 XGame 项目无需迁移。
 
-```sh
-cargo run -q -p xgc-cli -- migrate ../projects/XGame/Scenes/showcase.ron ../tmp/showcase.json
-cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../projects/XGame acceptance
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/restore-migration-inputs.ps1
+cargo run -q -p xgc-cli -- migrate ../tmp/xgc-migration-inputs/XGame/Scenes/showcase.ron ../tmp/showcase.json
+cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../tmp/xgc-migration-inputs/XGame acceptance
 ```
 
 退出码：`0` 全部通过；`1` 有检查未过（门禁不通过）；`2` 用法 / IO / GPU 错误。
@@ -30,7 +31,7 @@ cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../projects/XGame acceptanc
 显式覆盖阈值：
 
 ```sh
-cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../projects/XGame acceptance 1.5 0.4
+cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../tmp/xgc-migration-inputs/XGame acceptance 1.5 0.4
 ```
 
 `trace.txt` 的第 0 帧是「装载后、未步进」的状态；帧号必须从 0 连续递增，
@@ -38,20 +39,20 @@ cargo run -q -p xgc-cli -- gate ../tmp/showcase.json ../projects/XGame acceptanc
 
 ## 在验收机重生成截图
 
-在仓库根目录执行以下命令，指定一个尚不存在的输出目录：
+在仓库根目录执行以下命令，指定一个尚不存在的输出目录。`$frozen` 指向冻结标签 `xgame-freeze-2026-12-28` 的独立干净检出目录。
 
 ```powershell
-powershell -File tools/regenerate-xgc-acceptance.ps1 -OutDir tmp/xgc-acceptance-local
+powershell -File tools/regenerate-xgc-acceptance.ps1 -FrozenRoot $frozen -OutDir tmp/xgc-acceptance-local
 ```
 
-脚本迁移当前 showcase 场景、用旧引擎渲染第 1、150、200、300 帧（1280×720），从四次截图报告确认并记录实际适配器。随后使用仓库里的 `trace.txt` 和 `xgc gate --strict-total` 校验。门禁通过后才发布 `showcase.json`、`trace.txt`、`env.json` 和四张 PNG。换机器、GPU 或驱动后，在新目录重跑。
+脚本迁移独立检出目录中的 showcase 场景、用旧引擎渲染第 1、150、200、300 帧（1280×720），从四次截图报告确认并记录实际适配器。随后使用仓库里的 `trace.txt` 和 `xgc gate --strict-total` 校验。门禁通过后才发布 `showcase.json`、`trace.txt`、`env.json` 和四张 PNG。换机器、GPU 或驱动后，在新目录重跑。
 
 状态轨迹确实发生预期变更时，先用 `xgc trace <世界.json> 150 <资产根>` 生成候选轨迹，核对变化后随代码提交更新 `trace.txt`。
 
 可用这条命令复查本机生成的参考：
 
 ```powershell
-cargo run --locked --manifest-path xgc/Cargo.toml -p xgc-cli -- gate tmp/xgc-acceptance-local/showcase.json projects/XGame tmp/xgc-acceptance-local --strict-total
+cargo run --locked --manifest-path xgc/Cargo.toml -p xgc-cli -- gate tmp/xgc-acceptance-local/showcase.json "$frozen/projects/XGame" tmp/xgc-acceptance-local --strict-total
 ```
 
 ## 为什么不在 CI 跑这整条

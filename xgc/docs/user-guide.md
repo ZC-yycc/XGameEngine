@@ -1,8 +1,8 @@
 # XGC 用户指南
 
-> **定位与读者**：写给第一次在 Windows 上构建、检查、运行、编辑、打包或验收 XGC 的开发者与验收执行者。这里只讲“怎么用、为什么这样用、出错先看哪里”；命令全表、JSON 字段、格式版本和契约细节放在 [reference.md](reference.md)，从旧引擎迁入的步骤放在 [migration-guide.md](migration-guide.md)。文档基准时间为 2026-12-17；关键计数与门禁于 2026-12-25 按当前源码复测校准（见 [CUTOVER.md](../CUTOVER.md)「2026-12-25 全量复测校准」）；割接整体状态与最新证据始终以 [CUTOVER.md](../CUTOVER.md) 和 [STATUS.md](../STATUS.md) 为准。
+在 Windows 上第一次使用 XGC，请从 §2.1 开始。需要集成工具时查[命令与契约](reference.md)，首次转换旧数据时查[迁移指南](migration-guide.md)。
 
-XGC 是 XGameEngine 仓库里的独立 Rust workspace（`xgc/`），不是旧 `xgame-*` crate 的改名。它有自己的项目清单、场景/预制体格式、CLI、MCP 工具面和验收目录；旧端仍在旧 workspace 里，两者在割接完成前并存。理解这一点，后面许多“为什么”就顺了：**两套实现不并行进同一个运行时，迁移是一次性写新目录，回滚靠保留旧端与旧包。**
+仓库的引擎工作区是 [xgc/Cargo.toml](../Cargo.toml)。[XGame](../../projects/XGame/) 已迁为原生项目。旧引擎和对应工程冻结在 `xgame-freeze-2026-12-28`（`1734c51`），供独立回滚和离线迁移演练使用。
 
 ---
 
@@ -12,19 +12,46 @@ XGC 是 XGameEngine 仓库里的独立 Rust workspace（`xgc/`），不是旧 `x
 |---|---|
 | 操作系统 | Windows 10/11 x64（MSVC 工具链，`x86_64-pc-windows-msvc`）。CI 固定 `windows-latest`。 |
 | Rust | 稳定版；CI 固定 `1.95.0`（见 [xgc.yml](../../.github/workflows/xgc.yml)）。`xgc/` 下没有 `rust-toolchain.toml`，本地版本以能通过 `--locked` 构建为准；**2026-12-25 本机实测为 `rustc 1.98.1`，与 CI pin 存在漂移**。 |
-| Cargo | 本机实测使用 `C:\Users\Administrator\.cargo\bin\cargo.exe`；命令示例默认从仓库根目录执行。 |
-| 网络/依赖 | 本仓库使用 `--locked --offline`：`--locked` 保证不改 `Cargo.lock`，`--offline` 只用本机已缓存的 crate。CI 有网络，命令只带 `--locked`（见 CI 文件）。 |
+| Cargo | 在 PowerShell 中从仓库根执行。开发命令按默认的 Cargo 输出目录编写。 |
+| 网络与依赖 | 构建使用 `--locked` 固定依赖。依赖全部缓存后可加 `-Offline`，直接执行 Cargo 时用 `--offline`。 |
 | GPU | 无头渲染、截图、`gate`、`run`/`trace`/`render-frame` 和 GPU 集成测试需要可用的图形适配器（wgpu / DX12 或 Vulkan）。`xgc gpu-env` 可探测当前适配器。 |
 | 串行测试 | 本机 GPU 集成测试必须限制并发（仓库约定 `RUST_TEST_THREADS=1`：并行建两个 headless GPU 设备会死锁）；CPU 测试可以在 CI 里并行跑。 |
 | 工作区 | `xgc/` 独立 workspace，共 17 个成员 crate（`xgc-base` / `xgc-reflect` / `xgc-reflect-derive` / `xgc-world` / `xgc-store` / `xgc-sim` / `xgc-agent` / `xgc-asset` / `xgc-render` / `xgc-migrate` / `xgc-script` / `xgc-editor` / `xgc-host` / `xgc-audio` / `xgc-cli` / `xgc-player` / `xgc-xtask`）。 |
 
-CI 文件头部注释已在 2026-12-25 校准为“17 个 crate”，与 `xgc/Cargo.toml` 成员表一致；CI 仍固定 `1.95.0`，与当前开发机 `1.98.1` 不同，升级 pin 前需本地用目标版本复跑。仓库没有为 XGC 提供 `一键构建.cmd` 一类总构建脚本；发布产物通过 `xgc cook` / `xgc pack` 生成（见 §9）。
+开发和验收前请核对本机 `rustc -Vv` 和 [CI 版本](../../.github/workflows/xgc.yml)，避免把不同工具链的历史结果混在一起。
 
 ---
 
 ## 2. 构建
 
-在仓库根目录执行（与 `m2-course` README 的写法一致）：
+### 2.1 一键构建与示例工程
+
+在仓库根目录双击 `一键构建.cmd`，或在 PowerShell 执行以下命令。依赖已缓存时可在构建命令后加 `-Offline`。
+
+```powershell
+& '.\一键构建.cmd'
+if ($LASTEXITCODE -ne 0) { throw 'XGC 构建失败' }
+.\dist\XGC\xgc.exe check .\dist\XGC\projects\XGame
+```
+
+构建成功后打开 `dist\XGC`。双击 `Open-Editor.cmd` 打开随包提供的项目副本，双击 `Play-XGame.cmd` 启动 `package\` 里的游戏。两个启动器使用这次构建固定的插件授权。目录还包含 `xgc-editor.exe`、`xgc-player.exe`、`xgc.exe`、`projects\XGame\` 和构建记录 `release.json`。后续构建会替换发布目录，需保留的修改请在源码项目中完成。签名发布可加 `-PublisherKey <仓库外私钥绝对路径>`，密钥和验签步骤见[发布者签名](#95-发布者签名)。
+
+**编辑源码项目**时先执行下面的命令。它只构建行为插件并在 `projects\XGame\` 生成可打开的工程。编辑器可使用上一步生成的 `dist\XGC\xgc-editor.exe`，也可按 §2.2 构建调试版。
+
+```powershell
+& '.\一键构建.cmd' -PrepareProject
+if ($LASTEXITCODE -ne 0) { throw '源码项目准备失败' }
+$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
+.\dist\XGC\xgc-editor.exe .\projects\XGame --trust-native-plugin $trust
+```
+
+- [项目模板](../../projects/XGame/project.xgc.in)登记四个场景、内容目录和原生插件。构建把[行为描述](../examples/behaviors-plugin/plugin.json)和本次编译的 DLL 放到 `Plugins/behaviors.json`、`Plugins/behaviors.dll`，再把各自的 SHA-256 绑定到 `project.xgc`。执行原生行为需要可信构建给出的授权，项目自带哈希只校验文件身份。
+- 两种构建都会优先读取已有的 `projects/XGame/project.xgc`，缺少时才用模板。再次运行 `-PrepareProject` 保留作者的清单修改并刷新插件与摘要。准备提交时，将清单改动同步到 `project.xgc.in`，保留 `@METADATA_SHA256@` 与 `@LIBRARY_SHA256@` 两处占位。生成的清单、DLL 和描述副本无需入库。
+- 新增、移动或删除场景、脚本、资源和 `.meta` 时同步[发布文件清单](../../projects/XGame/files.txt)，每行一个项目相对路径。构建只复制列出的项目数据。更新模板后若本机已有 `project.xgc`，先核对并合并两份清单的改动。
+
+### 2.2 调试构建
+
+在仓库根目录执行以下命令。
 
 ```powershell
 # 只检查类型，最快
@@ -42,7 +69,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 - `xgc/target/debug/xgc.exe`：CLI（所有子命令）
 - `xgc/target/debug/xgc-player.exe`：独立游戏播放器
 - `xgc/target/debug/xgc-editor.exe`：编辑器
-- `xgc/target/release/` 下的同名文件：release 构建；本仓库当前检出的 `release` 二进制可能早于源码（本轮实测 `xgc.exe` 为 12-09，而 `debug` 为 12-17），**核对新行为请优先用本轮 debug 构建或重新构建**，不要默认 release 是最新。
+- `xgc/target/release/` 下是 release 构建。核对行为前请从当前源码重建对应工具。
 
 > **为什么强调 `--locked --offline` 与串行？** `--locked` 防止顺手升级依赖从而改变数值/格式行为；`--offline` 让验收可复现且不依赖网络。GPU 测试并行时会同时创建多个 headless 设备，本机实测会死锁，因此“串行测试”不是保守习惯而是硬约束。
 
@@ -58,11 +85,11 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 # 跑内置演示世界 60 帧（不需要项目与资产）
 .\xgc\target\debug\xgc.exe run 60
 
-# 体检一个项目（只读）
+# 已按 §2.1 准备源码项目，使用调试版 CLI 只读检查
 .\xgc\target\debug\xgc.exe check projects\XGame
 ```
 
-- `xgc schema` 打印当前场景 schema（31 个内建类型，2026-12-25 复测输出 81,618 字节，含末尾换行；去换行 81,617 字节）；是 `--export-schema` 在旧端做过的事在 XGC 的唯一入口。它不接受旧端 `xgame-editor --export-schema` 那种参数。
+- `xgc schema` 将组件 schema 写到标准输出。2026-12-25 记录为 31 个内建类型，含末尾换行 81,618 字节。
 - 用 `xgc plan` 查看[默认调度](reference.md)的系统、访问声明和执行顺序。刚体按会话重力和自身 `gravity_scale` 推进。要让箱子落在平台上，场景里需要有带碰撞体的平台。
 - `--help` 不是已注册子命令：会打印“未知命令”与 usage 并以退出码 2 结束；该 usage 只列部分子命令。**不要用顶层 usage 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。无参调用同样打印 usage 并以退出码 2 结束。
 
@@ -73,19 +100,17 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 `xgc check` 是 XGC 的只读体检入口，也是迁移前后最常用的一条命令：
 
 ```powershell
-# 体检旧端项目（迁移源）
+# 源码工程先运行 §2.1 的 -PrepareProject，或直接检查发布副本
 .\xgc\target\debug\xgc.exe check projects\XGame
-
-# 体检 XGC 原生项目（迁移输出或新建项目）
-.\xgc\target\debug\xgc.exe check tmp\xgc-m6-docs\xgame
-.\xgc\target\debug\xgc.exe check tmp\xgc-m6-docs\xgame\project.xgc
+.\xgc\target\debug\xgc.exe check projects\XGame\project.xgc
+.\dist\XGC\xgc.exe check dist\XGC\projects\XGame
 ```
 
 - 传入目录时，只要目录里有 `project.xgc` 就按原生格式检查；没有原生清单的旧项目按旧端格式检查。
 - 检查内容（以 [CUTOVER.md](../CUTOVER.md)“项目只读检查”为准）：清单里的场景、原生预制体、父子关系、跨文件实体 ID、预制体来源、GUID 与项目相对路径引用、清单登记的输入映射；对引用的 Lua 脚本按解析后路径去重并编译。
 - **只读**：不写场景、不补 `.meta`、不建锁文件。允许写盘的入口只有迁移、编辑器、Agent 的 `edit.apply` 与运行期存档；`xgc check` 与播放器都走只读入口（[CUTOVER.md](../CUTOVER.md)“事务回滚”与“项目只读检查”两节）。
-- 实测：迁移后的 XGame 输出 `check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0`，随后 `check: OK`，退出码 0；把旧项目做成只有旧组件、没有插件映射时，`check` 会报 `MIGRATE.PLUGIN_MAPPING_MISSING` 并以 2 退出（`problems=2`）。
-- 用法错误、发现体检问题（含不安全路径 `unsafe_paths`）都走退出码 2；不要用“退出码 2 = 工具坏了”来判断。
+- 原生 XGame 的检查输出为 `check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0`，随后 `check: OK`，退出码 0。旧 RON 项目即使 `check` 通过，仍应使用 `migrate --dry-run` 核对原生行为映射，漏映射时该命令报告 `MIGRATE.PLUGIN_MAPPING_MISSING` 并以 2 退出。
+- 用法错误和检查发现问题都可能返回 2。排查时查看诊断内容。
 
 **常见问题**：缺资产、缺脚本、`guid://` 指向不存在的资产、`parent` 指向不存在的实体、重复 ID、`u64::MAX` 哨兵 ID、Windows 保留设备名或 `..` 越界路径、未列入 `build_order` 的场景（只提示，不算问题），都会在 `check` 里以 `问题代码 + 位置` 的形式列出。先修到 `problems=0` 再继续。
 
@@ -94,15 +119,16 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ## 5. 编辑器（`xgc-editor`）
 
 ```powershell
-# 打开项目目录、project.xgc 或单个世界 JSON
-.\xgc\target\debug\xgc-editor.exe tmp\xgc-m6-docs\xgame
+# 调试版编辑器打开准备好的源码工程，授权本次 Play
+$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
+.\xgc\target\debug\xgc-editor.exe projects\XGame --trust-native-plugin $trust
 
-# 项目带原生行为 DLL 时，预览/播放必须先显式授权
-.\xgc\target\debug\xgc-editor.exe tmp\xgc-m6-docs\xgame `
-  --trust-native-plugin "<DLL 的 SHA-256>:<插件描述 JSON 的 SHA-256>"
+# 无头检查或单独生成编辑器界面截图
+.\xgc\target\debug\xgc-editor.exe projects\XGame --headless
+.\xgc\target\debug\xgc-editor.exe projects\XGame --ui-shot editor.png --ui-size 1440x900
 ```
 
-- 参数只有“项目目录 / `project.xgc` / 世界 `.json`”与可重复的 `--trust-native-plugin`；**旧端的 `--check`、`--export-schema`、`--export-script-api`、`--migrate-assets` 等参数已不在 XGC 编辑器上**，对应能力分别归 `xgc check`、`xgc schema`、`xgc migrate`。
+- 可传项目目录、`project.xgc` 或单个世界 JSON。`--headless` 与 `--ui-shot` 互斥，`--ui-size` 需与 `--ui-shot` 配合。项目体检和类型目录分别使用 `xgc check` 和 `xgc schema`。
 - 编辑器 Play 与独立播放器使用同一份[运行时调度](reference.md)，物理、角色和脚本按相同顺序执行。
 - Inspector 由反射 schema 生成：字段边界、默认值、单位、步长、分组、只读标记来自组件声明，与 MCP 的 `engine.describe`、查询和命令计划同源。只读字段（例如动画转场运行态）只能看，不能通过面板写入。
 - 编辑写盘走“项目锁 + 原文件备份 + 逐文件替换”的事务；中断后重新进入会先恢复未完成事务。跨文件写入失败（例如场景文件被占用）会回滚已写文件（[CUTOVER.md](../CUTOVER.md)“事务回滚”）。**取消登记的场景即使文件仍在，也会被作者入口拒绝**——删场景要走编辑器/Agent 的登记流程，不能只在磁盘上删文件。
@@ -116,15 +142,12 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 **先澄清一个容易踩的坑**：`xgc play` 是音频试听子命令（加载 WAV 播放），不是“启动游戏”；跑独立游戏用 `xgc-player`，或在打包后交给 `xgc run-cooked` / `xgc-player <cooked 目录>`。
 
 ```powershell
-# 直接跑项目（无需先打包）
-.\xgc\target\debug\xgc-player.exe tmp\xgc-m6-docs\xgame
+# 双击或运行发布启动器即可游玩
+& '.\dist\XGC\Play-XGame.cmd'
 
-# 指定关卡、指定帧数
-.\xgc\target\debug\xgc-player.exe tmp\xgc-m6-docs\xgame 300 --scene skybridge
-
-# 原生行为项目：显式信任 DLL 与插件描述
-.\xgc\target\debug\xgc-player.exe tmp\xgc-m6-docs\xgame 60 `
-  --trust-native-plugin "<DLL SHA-256>:<描述 SHA-256>"
+# 在已准备的源码项目上跑 300 步，使用清单中的逻辑场景名
+$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
+.\xgc\target\debug\xgc-player.exe projects\XGame 300 --scene Scenes/components.ron --trust-native-plugin $trust
 
 # 回放输入记录并截图（m2-course 取证用的就是这条路径）
 .\xgc\target\debug\xgc-player.exe tmp\xgc-m2-course 37255 `
@@ -146,31 +169,28 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 
 ### 7.1 常用 CLI 流程
 
+以下示例使用 §2.1 准备好的源码工程。选择新的输出目录，整项目打包将收录原生插件。资产型 `cook` 与单世界打包不适用于含原生插件的 XGame。
+
 ```powershell
-# 旧项目 -> 新项目（先干跑，再正式；详见迁移指南）
-.\xgc\target\debug\xgc.exe migrate projects\XGame tmp\xgc-m6-docs\map-dry --dry-run --plugin-map tmp\xgc-m6-docs\map\plugin-map.json
-.\xgc\target\debug\xgc.exe migrate projects\XGame tmp\xgc-m6-docs\xgame --plugin-map tmp\xgc-m6-docs\map\plugin-map.json
-.\xgc\target\debug\xgc.exe check tmp\xgc-m6-docs\xgame
-
-# 运行与追踪
-.\xgc\target\debug\xgc.exe run 60
-.\xgc\target\debug\xgc.exe run-world <世界.json> 150
-.\xgc\target\debug\xgc.exe trace <世界.json> 150
-.\xgc\target\debug\xgc.exe gate <世界.json> <资产根> <参考目录>
-
-# 打包与整包运行
-.\xgc\target\debug\xgc.exe cook tmp\xgc-m6-docs\xgame tmp\xgc-m6-docs\cook
-.\xgc\target\debug\xgc.exe pack tmp\xgc-m6-docs\xgame tmp\xgc-m6-docs\package
-.\xgc\target\debug\xgc.exe run-cooked tmp\xgc-m6-docs\package
+$cli = '.\xgc\target\debug\xgc.exe'
+$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
+& $cli check projects\XGame
+if ($LASTEXITCODE -ne 0) { throw '项目检查失败' }
+& $cli pack projects\XGame tmp\xgc-xgame-package
+if ($LASTEXITCODE -ne 0) { throw '项目打包失败' }
+& $cli run-cooked tmp\xgc-xgame-package 300 --scene Scenes/components.ron --trust-native-plugin $trust
 ```
 
-完整子命令、参数与退出码见 [reference.md](reference.md) §2。本轮实测过的少数组（`schema`、`plan`、`check`、`migrate`、`verify-migration` 的无参用法、`mcp`、`script-check`）在 reference 里单列实测记录；其余命令的用途与参数来源标注为模块 usage / 源码，未逐项在本轮重跑。
+旧项目转换和 `--plugin-map` 的准备步骤见[迁移指南](migration-guide.md)。
+
+完整子命令、参数和退出码见[参考手册](reference.md) §2。
 
 ### 7.2 MCP（`xgc mcp`）
 
 ```powershell
 # stdio JSON-RPC 服务；一行一个 JSON 消息
-.\xgc\target\debug\xgc.exe mcp --project tmp\xgc-m6-docs\xgame
+$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
+.\xgc\target\debug\xgc.exe mcp --project projects\XGame --trust-native-plugin $trust
 ```
 
 发送两条消息即可看到工具面（`params` 省略或传 `{}` 均可）：
@@ -190,10 +210,10 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 
 ## 8. 项目目录与格式版本
 
-迁移后的 XGame 项目长这样（本轮实测）：
+发布副本只需运行时文件。源码项目另有 §2.1 的模板与发布文件清单。
 
 ```text
-tmp/xgc-m6-docs/xgame/
+dist/XGC/projects/XGame/
 ├── project.xgc                 # 项目清单，格式版本 4
 ├── scenes/                     # 世界文件，格式版本 7（JSON 包络）
 │   ├── showcase.json
@@ -209,9 +229,9 @@ tmp/xgc-m6-docs/xgame/
 └── .xgc-project.lock           # 写入协调锁（体检/播放只读，可不存在）
 ```
 
-- 旧端项目的 `project.ron` + `Scenes/*.ron`（场景格式 2）+ `Prefabs/*.ron`（v6）不再被运行时读取；`xgc migrate` 是唯一读取它们并输出新目录的入口。迁移输出是**新目录**，旧项目在流程上只读不动；CUTOVER 对原生项目 v6 预制体升级记录过源目录逐字节核对，旧 RON 迁移的源目录逐字节核对本轮未重做（以 CUTOVER 为准）。
+- `xgc check` 可预检旧 RON 工程，`xgc migrate` 负责一次性写入新目录。编辑器、播放器和打包器只接受当前原生格式。
 - 清单里的 `scene_catalog`：`entry_scene` 是唯一启动来源，`build_order` 是关卡顺序（下标从 0 起，未配置即空，不退回 `entry_scene`），`files` 把旧 RON 逻辑路径映射到新 `scenes/*.json`。`scene_catalog.build_order` 与 `entry_scene` 都是 `project.xgc` v4 的必填内容。
-- 旧格式只在 `xgc migrate` 里出现：场景 v2 / 旧项目 RON 是迁移输入；XGC 原生项目 `project.xgc` v1–v3 也由同一个 `migrate` 升级到 v4（保留逻辑名、入口、构建顺序、ID 水位；v1/v2 的差异见迁移指南）。
+- 旧场景与项目 RON 可以作为迁移输入。XGC 原生项目 `project.xgc` v1–v3 也由同一个 `migrate` 升级到 v4，版本差异见[迁移指南](migration-guide.md)。
 - 为什么不保留运行时旧格式兼容：见 §10。
 
 ---
@@ -220,28 +240,25 @@ tmp/xgc-m6-docs/xgame/
 
 ### 9.1 现成参考
 
-- **验收参考集**：[xgc/acceptance/README.md](../acceptance/README.md) 与 `xgc/acceptance/`（`trace.txt` 逐帧参考、`frame-1/150/200/300.png` 四张 1280×720 参考帧）。README 描述了用旧端重生成参考的脚本，以及 `xgc gate` 的默认阈值（总差异 2%，结构性 0.5%）。**当前提交的 `acceptance/` 目录里没有 `env.json` / `showcase.json`**：按 README 的流程，它们需要本机重跑生成并确认后才发布；跨 GPU/驱动/字体时整片 ±1 舍入会抬高总差异，必须重生成参考图，不能拿别机图硬比。`xgc/acceptance/` 下 `m1/`、`m6-real/`、`real-project/` 是 2026-12-17 晚并行切片的取证目录，不是原始参考集的一部分，以 lead 收口后的 CUTOVER 为准。
+- [验收参考集](../acceptance/README.md)包含 `trace.txt` 和第 1、150、200、300 帧的参考图。跨 GPU、驱动或字体环境时，应先按说明在独立目录重建同机参考。缺少匹配的指纹时，默认总差异仅作诊断，需要强制判定可加 `--strict-total`。
 - **三关完整样例**：[xgc/acceptance/m2-course/README.md](../acceptance/m2-course/README.md)（“远岸接力”）：从迁出的 XGame 角色/HUD/音频生成三关独立项目，附 `verify.ps1`、`input.txt`（37,255 步输入记录）、`golden/` 参考与整包/窗口/无头两条路径；窗口回放约 10 分 21 秒。
 - **原生行为迁移样例**：[xgc/examples/behaviors-plugin/README.md](../examples/behaviors-plugin/README.md)，演示旧 `Spinner` / `Bobber` 组件怎样经 `--plugin-map` 一次迁到原生行为，以及怎样准备 `plugin-map.json` 和授权哈希。
-- **旧端约束与取舍**：[Docs/引擎框架设计.md](../../Docs/引擎框架设计.md) §15.5–§15.7、[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md)、[CUTOVER.md](../CUTOVER.md) 的各轮记录与 S1–S6 基线。
+- **约束与实测**见[割接记录](../CUTOVER.md)，包括各轮 S1–S6 基线和复验条件。
 
 ### 9.2 验收演练的最小命令集
 
+日常项目和整包对照可按 §6 和 §7.1 运行。若需重现旧版 Showcase 的视觉门禁，先从冻结版本提取只读迁移输入，再使用新路径生成世界。
+
 ```powershell
-# 1) 迁移并体检（示例 map 由 behaviors 样例生成，映射 XGame 的 Spinner/Bobber；完整步骤见 behaviors README）
-.\xgc\target\debug\xgc.exe migrate projects\XGame tmp\xgc-m6-docs\xgame --plugin-map tmp\xgc-m6-docs\map\plugin-map.json
-.\xgc\target\debug\xgc.exe check tmp\xgc-m6-docs\xgame
-
-# 2) 从旧端 showcase 生成世界 JSON 并跑视觉门禁
-.\xgc\target\debug\xgc.exe migrate projects\XGame\Scenes\showcase.ron tmp\xshowcase.json
-.\xgc\target\debug\xgc.exe gate tmp\xshowcase.json projects\XGame xgc\acceptance
-
-# 3) 打包并整包运行
-.\xgc\target\debug\xgc.exe pack tmp\xgc-m6-docs\xgame tmp\xgc-m6-docs\package
-.\xgc\target\debug\xgc.exe run-cooked tmp\xgc-m6-docs\package 60
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-migration-inputs.ps1
+if ($LASTEXITCODE -ne 0) { throw '旧项目输入准备失败' }
+$source = 'tmp\xgc-migration-inputs\XGame'
+.\xgc\target\debug\xgc.exe migrate "$source\Scenes\showcase.ron" tmp\xshowcase.json
+if ($LASTEXITCODE -ne 0) { throw '场景迁移失败' }
+.\xgc\target\debug\xgc.exe gate tmp\xshowcase.json $source xgc\acceptance
 ```
 
-`gate` 的参考目录里要有 `trace.txt` 与 `frame-<N>.png|ppm`；帧号必须从 0 连续，退出码 0 = 全过、1 = 有未通过项、2 = 用法/IO/GPU/空参考目录。三关样例的完整重跑用：
+`gate` 需要参考目录中的 `trace.txt` 与 `frame-<N>.png|ppm`。退出码 0 表示全过，1 表示比对未通过，2 表示参数、I/O、GPU 或参考集错误。三关样例先按[迁移指南](migration-guide.md) §1 生成 `$map`，再执行以下命令。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File xgc/acceptance/m2-course/verify.ps1 -OutDir tmp/xgc-m2-recheck -PluginMap $map
@@ -264,19 +281,17 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- check
 ```
 
-- **不要引用固定的“通过测试数”**：`xgc/README.md` 的“626 passed / 1 ignored”、`STATUS.md` 的流水、`CUTOVER.md` 不同轮次的 948/1,090/1,132/1,148/1,155 都是各自时间点的数字，互相不一致。文档基准时刻的最新记录是 `CUTOVER.md` 的 2026-12-18 第二轮 234 个测试目标 / 1,202 通过 / 0 失败 / 39 默认忽略（`full-tests-r3.log`），实际以最新一次实跑日志为准。
-- 仓库门禁当前实测（2026-12-17 晚）：`check-docs.ps1 -Enforce` 0 错误 0 警告；`check-no-compat.ps1 -Enforce` 471 处命中、在基线内（CUTOVER 记录的最近值，基线只许降）。
-- 文档门禁只扫描根 `*.md` 与 `Docs/*.md`；`xgc/docs/*.md` 不在它的扫描范围内，因此本目录的相对链接由本轮临时脚本另行核对（见 [README.md](README.md) 的维护说明）。CI 的 `xgc.yml` 检查格式和 Clippy，运行 CPU 测试、CLI 冒烟和记录吞吐的 Release 基准，GPU 截图留给验收机（[CUTOVER.md](../CUTOVER.md)“CI 门禁”）。
+各轮测试数量只对当时的代码与执行范围有效。历史数据见[校准记录](../acceptance/calibration-20261225/README.md)。当前自动检查以 [CI 工作流](../../.github/workflows/xgc.yml)和实跑日志为准。修改本目录文档时另核对相对链接和命令。
 
 ### 9.4 打包与发布
 
 播放器只加载[第 4 版包清单](reference.md#包清单摘要)。已有旧包时，请从源项目重新运行下列命令，选择一个新输出目录。保留原播放器和原包用于回滚。仅改版本号不能更新内容摘要。
 
-- `xgc cook <项目根> <输出目录>` 复制运行时资产并写入 `cook.json`。单独的资产目录没有入口场景。
+- `xgc cook <项目根> <输出目录>` 复制运行时资产并写入 `cook.json`。单独的资产目录没有入口场景。XGame 含原生行为，请直接使用整项目 `pack`。
 - `xgc pack <项目目录或 project.xgc> <输出目录>` 生成可运行包，包含 `Worlds/*.xgcb`、依赖资产、脚本、输入、清单与声明的原生插件。指定独立世界用 `xgc pack <世界.json> <项目根> <输出目录>`。升级播放器后，旧版二进制世界须从原生项目重新打包。
 - 包内清单/哈希覆盖场景目录、ID 水位、输入、渲染、碰撞与文件表；完整性或授权失败退出 1，CLI 参数/场景/步数错误退出 2。**打包失败会保留上一次的输出**；重复打包时按“事务标记 / 正式输出 / previous”恢复，不能手动删同名目录绕过事务（[CUTOVER.md](../CUTOVER.md)“两个打包入口共用同一暂存与锁”与“原生行为整项目包”）。
 - 原生行为包收录行为 DLL 与**原始**插件描述 JSON，二者哈希都进清单；运行整包时必须提供与清单一致的 `--trust-native-plugin` 哈希。构建/打包只读插件文件，不加载 DLL。
-- 冻结时保留播放器、完整包和对应的签名。当前没有 `xgc freeze` 或 `xgc rollback` 命令。[LanternHarbor 演练](../acceptance/m6-real/README.md)记录了包的发布、回滚与中断恢复。跨机验收进度见[割接条件](../CUTOVER.md#仍开放的割接条件)。
+- 冻结时保留播放器、完整包和对应的签名。当前没有 `xgc freeze` 或 `xgc rollback` 命令。[LanternHarbor 演练](../acceptance/m6-real/README.md)记录了包的发布、回滚与中断恢复。生产发布和回滚范围见[割接记录](../CUTOVER.md)。
 
 ### 9.5 发布者签名
 
@@ -339,13 +354,13 @@ xgc run-cooked .\live 60 --publisher $public .\v1.sig
 
 ## 10. 设计取舍：为什么这样用
 
-**为什么没有运行时旧格式兼容？** 这是仓库的硬规则（[Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与根 [AGENTS.md](../../AGENTS.md)）：一个概念只允许一个类型、一个真相源；数据文件一次性重写，完成即删旧读取路径；禁止双读/双写/自动迁移/`serde alias`/`V2` 别名。`xgc-store` 只认当前版本（项目 v4、世界 v7、预制体 v9、XGCB v9、存档 v1），旧格式只在 `xgc migrate` 中出现；`xgc check` 遇到未知字段严格拒绝。代价是旧项目必须迁一次，收益是运行时不会出现“同一份场景两套语义”、也不会让兼容分支悄悄改变新数据的行为。旧端与旧包继续留在旧 workspace/tag 里承担回滚，不进入 XGC 运行时。
+**如何处理旧工程？** 采用[一次性迁移](migration-guide.md)，将转换与运行分开。需要复核旧数据时从冻结版本提取只读输入，保留原始 GUID 和 ID 映射供核对。
 
-**为什么没有默认资产/默认项目（以及这条口径的出处说明）？** 本仓库的现状是：`xgc/` workspace 不携带游戏资产目录或默认示例场景；资产身份是项目内 `.meta` + `guid://`，引用解析只认项目清单的 `content` 目录与 `search_paths`，缺失就报错，没有“回退到内置资产”的分支。因此 `xgc check` 能明确把缺资产列为问题，迁移/打包也必须把资产随项目带齐，不会出现“本机恰好有默认资产所以能跑、换机就缺图”的假通过。需要说明：**当前 `xgc/README.md`、`CUTOVER.md` 与 `Docs/决策记录.md` 中没有找到“去掉默认资产”的成文决策记录**（`git log -S'默认资产'` 只命中过 S5 流式样本路径中的“默认资产路径”），上面的说法是按当前可验证行为解释的边界，不是对历史动机的补写；若 lead 有原始决策出处，应在 CUTOVER/README 里补一句指针。旧端内置图元（如 `builtin://cube`）是代码生成的几何图元，不等同于项目资产。
+**示例项目的资产从哪里来？** XGame 的资产跟随项目保存在 `Resources/`。清单中的 `content` 和 `search_paths` 决定引用解析位置，缺失资产会被报告。内置几何体不替代项目资源。
 
 **为什么编辑器和播放器能复用物理回归？** [编辑器 Play](../crates/xgc-editor/src/play.rs) 和[独立播放器](../crates/xgc-player/src/lib.rs) 都由 [`ScriptedRunner`](../crates/xgc-host/src/lib.rs) 调用 `Simulation::advance_with`。固定步内的运动由 `xgc-sim` 统一处理。检查两端差异时，还要核对宿主传入的场景、输入与帧数。
 
-**为什么磁盘存 `guid://`、内存存项目相对路径？** GUID 是资产身份（重命名/移动文件不变），项目相对路径是热路径与渲染/脚本读取的形态；转换只在项目边界（`load_scene` / `write_scene` / `load_prefab` / `write_prefab`）发生，避免把 GUID 带进运行时与 243 个消费点。`.meta` 由显式资产操作/迁移生成，**`--check` 不生成 `.meta`**（检查必须只读）。迁移只替换字面量、不吃注释；保存会吃掉注释是已知取舍，需要保注释时走 `--migrate-assets`（旧端入口，见 CUTOVER/决策记录）。在本轮 XGC 命令面里对应的是 `xgc migrate` 读旧 RON 并写新项目，而不是在运行时替换字面量。
+**移动资产为什么要保留 `.meta`？** 场景通过 `guid://` 指向资产，保留 `.meta` 才能按原身份找到它。`xgc check` 只读，不修复或补写 GUID。路径查找和包内文件登记见[参考手册](reference.md) §4.3。
 
 **为什么 `check` 和播放器只读、写入要持锁和事务？** 体检/播放可能被并行执行，也可能在用户编辑时跑；如果体检顺手补 `.meta` 或修场景，就会把“只读检查”变成隐藏写入，破坏热重载判据与证据可复现性。迁移写新目录、编辑器/Agent 写项目走同一把 `.xgc-project.lock`，跨文件写入先存原文和候选字节，失败逐文件回滚；这保证“取消登记的场景不会被旧快照写回”且中断后能恢复（[CUTOVER.md](../CUTOVER.md)“事务回滚”）。
 
@@ -360,13 +375,13 @@ xgc run-cooked .\live 60 --publisher $public .\v1.sig
 | 现象 / 错误 | 退出码 | 原因与处理 |
 |---|---|---|
 | `migrate` 报 `MIGRATE.PLUGIN_MAPPING_MISSING`，如 `Scenes/components.ron:2` 的 `Spinner`、`:3` 的 `Bobber` | 2 | 旧项目有原生行为组件但没给 `--plugin-map`（或映射缺项）。按 [behaviors 样例](../examples/behaviors-plugin/README.md) 准备 `plugin-map.json`，核对每个组件、字段映射与 DLL/描述 SHA-256。**失败时不会创建目标目录，也不会写半个项目。** |
-| `xgc check` 报 `problems=N`、`check: 未通过` | 2 | 按列出的问题代码逐项修；旧项目缺插件映射时先补映射再做 `check`。不要忽略 `unsafe_paths`（路径越界/保留名）。 |
+| `xgc check` 报 `problems=N`、`check: 未通过` | 2 | 按问题代码修复引用和不安全路径。迁移旧工程时另跑 `migrate --dry-run` 查插件映射。 |
 | 顶层 `xgc --help` 找不到 `mcp`/`cook`/`pack` 等 | 2（help 本身） | 顶层 usage 只列部分命令。用源码/参考表里的命令；help 退出码 2 是既定行为。 |
 | `--trust-native-plugin` 报错“需要打开项目或登记场景” / 摘要必须是小写十六进制 | 1 或 2 | 该参数必须与 `--project`/项目/世界一起用；哈希为 64 位小写十六进制，格式 `<DLL SHA-256>:<描述 SHA-256>`。 |
 | 播放器/编辑器启动后原生组件不生效或报授权失败 | 1 | 检查插件哈希是否与项目清单 `native_plugins` 一致；打包后检查包内清单；没有授权时引擎不会偷偷加载 DLL。 |
 | 旧项目 `check` 报缺资产/脚本/预制体 | 2 | 资产要随旧项目目录完整存在；`search_paths` 只是读取兜底根，不代替文件；迁移会按引用复制并生成 `.meta`。 |
 | `migrate` 目标已存在 / 重复升级 | 2（CUTOVER 记录） | 迁移/升级写**新目录**，不要指向已有项目；换目录重跑，不要手工清目标。原生项目重复升级被拒，旧项目同理先换空目标。 |
-| `gate` 图像差异突然升高 | 1 | 优先确认 GPU/驱动/字体与参考生成时一致；跨机器必须用 README 脚本重生成参考；确认帧号从 0 连续且参考目录非空。 |
+| `gate` 图像差异突然升高 | 1 | 核对 GPU、驱动、字体和参考图来源。检查 `trace.txt` 中的帧号从 0 连续，确认参考目录非空。 |
 | 打包失败/上次输出被保留 | 1 或 2 | 完整性/授权失败是 1，参数/场景/步数错误是 2；旧输出保留是设计行为。检查包内文件表与哈希，不要手工删除被标记的 previous 目录。 |
 | 脚本编译/语法错误 | 2 | `xgc script-check <脚本.lua>` 用与运行时相同的编译器检查；`check` 也会去重编译被引用的脚本。 |
 | 测试卡死或 GPU 相关失败 | — | 先设 `RUST_TEST_THREADS=1` 重跑；确认没有别的 GPU 进程/测试并行占设备；跨机器截图差异不能当回归。 |
@@ -378,10 +393,10 @@ MCP 侧的错误语义不同：JSON-RPC 层错误（`-32700` 解析、`-32601` �
 
 ## 12. 已知限制与未完成项（不要当成已完成）
 
-- 完整割接尚未达成，当前开放项与各档性能结果见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
+- XGC 是当前构建和项目入口。生产发布、回滚和分档性能验收分别以[割接记录](../CUTOVER.md)中的证据为准。
 - **性能**：分档性能预算仍有未达项。S1 200k GPU、S2 中场景、S3 姿态与 GPU、S5 稳定性及跨档窗口门槛仍以 [CUTOVER.md](../CUTOVER.md) 为准。S4 10,000 实体批脚本已通过五个独立 Release 进程，脚本阶段 p99 为 0.225–0.263 ms，宿主固定步 p99 为 0.258–0.287 ms，首步加载低于 200 ms。基础计量（M0）四项达标。
 - 结构性 Apply 每次可新增一个叶节点或挂载一棵完整实例树。变体只写本层，操作方法和冲突处理见[资产写回](reference.md#将实例写回预制体资产)。
-- **旧端专属形态**：2D、网络、地形等旧的“未做”项仍不在 XGC；自定义 shader/材质/Rust 插件需要按新模型重写；旧 `layers` 等已知差异见 CUTOVER。
-- `STATUS.md` 与 `README.md` 中的阶段计数为历史快照。复核当前构建时运行 `tools/list`、`plan`、`schema` 与全量测试。
+- 自定义着色器、材质和 Rust 行为需要按 XGC 的模型复核或重写。功能与时序差异见[迁移指南](migration-guide.md)。
+- 复核当前构建时运行 `tools/list`、`plan`、`schema` 与全量测试。历史记录中的数量仅用于对应版本。
 - **证据目录**：`acceptance/` 的 `env.json`/`showcase.json` 不在当前提交里；`m1/`、`m6-real/`、`real-project/` 已作为 2026-12-17/18 收口证据提交（旧参考集仍缺同机 `env.json`）；三关回放重跑耗时较长且需要图形桌面与音频设备。
 - **覆盖度**：本指南不逐条展开 182 个脚本 API、全部 MCP 字段矩阵和 S1–S6 性能数字；这些分别以 [reference.md](reference.md) 的指针、源码/实测与 CUTOVER 为准。未在本轮实测的命令参数与分支已在文中标注“以源码/usage 为准”或“待验收”。

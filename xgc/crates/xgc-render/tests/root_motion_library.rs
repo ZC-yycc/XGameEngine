@@ -29,10 +29,6 @@ fn fox_world(root_motion: &str) -> World {
 #[test]
 fn a_world_with_root_motion_builds_the_library() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let world = fox_world("(node:\"b_Hip_01\",axes:(true,false,true))");
     let mut meshes = MeshCache::new(root);
     let library = meshes.root_motion_library(&world);
@@ -68,10 +64,6 @@ fn lod_model_provides_the_root_motion_tracks() {
 #[test]
 fn a_world_without_root_motion_gets_an_empty_library() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut meshes = MeshCache::new(root);
     // 没有 Animator 的世界。
     let mut plain = World::new();

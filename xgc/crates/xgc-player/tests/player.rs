@@ -295,10 +295,6 @@ fn player_applies_root_motion_in_the_same_order_as_the_cli() {
     use xgc_world::{Animator, GlobalTransform, MeshRenderer};
 
     let resources = std::path::Path::new("../../../projects/XGame/Resources");
-    if !resources.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let dir = std::env::temp_dir().join(format!(
         "xgc_player_root_motion_{}_{}",
         std::process::id(),

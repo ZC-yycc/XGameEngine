@@ -17,10 +17,6 @@ fn run(args: &[&str]) -> std::process::Output {
 #[test]
 fn clips_lists_gltf_animations() {
     let path = Path::new("../../../projects/XGame/Resources/Fox.gltf");
-    if !path.exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let path = path.to_str().unwrap();
     let first = run(&["clips", path]);
     assert!(first.status.success(), "{:?}", first);
@@ -36,10 +32,6 @@ fn clips_lists_gltf_animations() {
 #[test]
 fn clips_reports_models_without_animations() {
     let path = Path::new("../../../projects/XGame/Resources/Box.glb");
-    if !path.exists() {
-        eprintln!("skip: 没有 Box.glb");
-        return;
-    }
     let output = run(&["clips", path.to_str().unwrap()]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);

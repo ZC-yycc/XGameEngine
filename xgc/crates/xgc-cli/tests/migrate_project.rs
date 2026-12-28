@@ -1,6 +1,11 @@
 //! 真实项目迁移的 Lua 审计必须与 dry-run 共用口径，且不改脚本原文。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
+#[cfg(windows)]
 use std::fs;
+#[cfg(windows)]
 use std::path::Path;
 use std::process::Command;
 
@@ -57,12 +62,12 @@ fn scratch(tag: &str) -> std::path::PathBuf {
 
 #[test]
 fn real_xgame_without_mapping_reports_both_located_attachments() {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let source = migration::root();
     let scratch = scratch("missing-map");
     let target = scratch.join("project");
     for dry_run in [false, true] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_xgc"));
-        cmd.arg("migrate").args([&source, &target]);
+        cmd.arg("migrate").args([source, &target]);
         if dry_run {
             cmd.arg("--dry-run");
         }
@@ -89,17 +94,17 @@ fn real_xgame_without_mapping_reports_both_located_attachments() {
 #[cfg(windows)]
 #[test]
 fn project_migration_reports_installed_lua_api_and_settlement() {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let source = migration::root();
     let scratch = scratch("lua");
     let map = behaviors_map::prepare(&scratch.join("bundle"));
     let target = scratch.join("project");
     let script = "Scripts/Jumper.lua";
     let original = fs::read(source.join(script)).unwrap();
-    let dry_run = migrate(&source, &target, &map, true);
+    let dry_run = migrate(source, &target, &map, true);
     assert!(!target.exists(), "dry-run 不应创建输出目录");
     let audit = lua_report(&dry_run);
-    assert_eq!(dry_run, migrate(&source, &target, &map, true));
-    let migrated = migrate(&source, &target, &map, false);
+    assert_eq!(dry_run, migrate(source, &target, &map, true));
+    let migrated = migrate(source, &target, &map, false);
     assert_eq!(audit, lua_report(&migrated));
     assert_eq!(fs::read(target.join(script)).unwrap(), original);
     assert_eq!(fs::read(source.join(script)).unwrap(), original);

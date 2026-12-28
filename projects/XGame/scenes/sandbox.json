@@ -1,0 +1,11 @@
+{
+  "format_version": 7,
+  "kind": "world",
+  "payload": {
+    "revision": 0,
+    "next_id": 39,
+    "entities": [
+      {"id":"11","revision":0,"components":[{"component":257,"fields":[["position",{"kind":"vec3","value":[0.0,1.0,-5.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.0,1.0,1.0]}]]},{"component":259,"fields":[["value",{"kind":"string","value":"Main Camera"}]]},{"component":261,"fields":[["position",{"kind":"vec3","value":[0.0,1.0,-5.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.0,1.0,1.0]}]]}]}
+    ]
+  }
+}

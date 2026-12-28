@@ -1,6 +1,6 @@
 # Showcase 轨迹参考更新（2026-12-21）
 
-冻结 `7da5eba` 的 CLI 从当前 `projects/XGame/Scenes/showcase.ron` 单文件迁出并回放 150 步，生成的 152 行轨迹与之前的仓库参考逐字节一致。`7f311fe` 接入材质覆盖后的磁盘组件与状态哈希后，原参考尚未同步，出现从第 0 步即分叉的哈希。
+冻结 `7da5eba` 的 CLI 从当时的 `projects/XGame/Scenes/showcase.ron` 单文件迁出并回放 150 步，生成的 152 行轨迹与之前的仓库参考逐字节一致。`7f311fe` 接入材质覆盖后的磁盘组件与状态哈希后，原参考尚未同步，出现从第 0 步即分叉的哈希。
 
 冻结与当前版本分别生成 0、1、2、5、10、30、60、100、150、200、300 步完整世界快照。[机读审计结果](material-field-audit.json)中每组仅多出 10 个 `render.material` 各自的 `metallic`、`metallic_override`、`roughness_override`，共 30 个字段。其余字段、实体、组件集合、所有修订号和世界元数据都相等。当前 1/4 线程的 152 行轨迹逐字相等。
 
@@ -11,11 +11,12 @@
 需要从 `7da5eba` 构建的冻结 CLI 和当前 CLI。在仓库根目录准备新的 `$out`，两者指定同一旧端场景及项目资产根。以下为 PowerShell 命令，`$oldXgc` 与 `$newXgc` 指向相应的已构建可执行程序：
 
 ```powershell
-& $oldXgc migrate projects/XGame/Scenes/showcase.ron "$out/showcase-frozen-7da5eba.json"
-& $newXgc migrate projects/XGame/Scenes/showcase.ron "$out/showcase.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-migration-inputs.ps1
+& $oldXgc migrate tmp/xgc-migration-inputs/XGame/Scenes/showcase.ron "$out/showcase-frozen-7da5eba.json"
+& $newXgc migrate tmp/xgc-migration-inputs/XGame/Scenes/showcase.ron "$out/showcase.json"
 foreach ($frame in @(1, 2, 5, 10, 30, 60, 100, 150, 200, 300)) {
-    & $oldXgc run-scripts "$out/showcase-frozen-7da5eba.json" projects/XGame $frame "$out/showcase-frozen-7da5eba-step$frame.json"
-    & $newXgc run-scripts "$out/showcase.json" projects/XGame $frame "$out/showcase-current-step$frame.json"
+    & $oldXgc run-scripts "$out/showcase-frozen-7da5eba.json" tmp/xgc-migration-inputs/XGame $frame "$out/showcase-frozen-7da5eba-step$frame.json"
+    & $newXgc run-scripts "$out/showcase.json" tmp/xgc-migration-inputs/XGame $frame "$out/showcase-current-step$frame.json"
 }
 python xgc/acceptance/showcase-trace-refresh/audit.py $out
 ```

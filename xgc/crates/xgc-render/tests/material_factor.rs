@@ -23,10 +23,6 @@ fn flat_light() -> SceneEnvironment {
 fn gltf_base_color_factor_tints_rendered_mesh() {
     let _guard = GPU_LOCK.lock().unwrap_or_else(|err| err.into_inner());
     let assets = Path::new("../../../projects/XGame/Resources");
-    if !assets.join("Box.glb").exists() {
-        eprintln!("skip: 没有真实项目 Box.glb");
-        return;
-    }
     let Ok(context) = GpuContext::headless() else {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
@@ -148,10 +144,6 @@ fn gltf_base_color_factor_tints_skinned_mesh() {
 fn gltf_base_color_factor_multiplies_entity_color_once() {
     let _guard = GPU_LOCK.lock().unwrap_or_else(|err| err.into_inner());
     let assets = Path::new("../../../projects/XGame/Resources");
-    if !assets.join("Box.glb").exists() {
-        eprintln!("skip: 没有真实项目 Box.glb");
-        return;
-    }
     let Ok(context) = GpuContext::headless() else {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;

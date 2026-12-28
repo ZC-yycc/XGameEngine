@@ -1,0 +1,18 @@
+{
+  "format_version": 7,
+  "kind": "world",
+  "payload": {
+    "revision": 0,
+    "next_id": 39,
+    "entities": [
+      {"id":"7","revision":0,"components":[{"component":257,"fields":[["position",{"kind":"vec3","value":[0.0,-0.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[24.0,1.0,24.0]}]]},{"component":259,"fields":[["value",{"kind":"string","value":"Ground"}]]},{"component":261,"fields":[["position",{"kind":"vec3","value":[0.0,-0.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[24.0,1.0,24.0]}]]},{"component":513,"fields":[["model",{"kind":"string","value":"builtin://cube"}]]},{"component":1025,"fields":[["kind",{"kind":"string","value":"static"}],["shape",{"kind":"string","value":"cuboid"}],["half_extents",{"kind":"vec3","value":[12.0,0.5,12.0]}],["radius",{"kind":"f64","value":0.5}],["half_height",{"kind":"f64","value":0.5}],["friction",{"kind":"f64","value":0.699999988079071}],["restitution",{"kind":"f64","value":0.0}],["mass",{"kind":"f64","value":0.0}],["gravity_scale",{"kind":"f64","value":1.0}],["is_sensor",{"kind":"bool","value":false}]]}]},
+      {"id":"8","revision":0,"components":[{"component":257,"fields":[["position",{"kind":"vec3","value":[-3.0,1.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":259,"fields":[["value",{"kind":"string","value":"RustSpinner"}]]},{"component":261,"fields":[["position",{"kind":"vec3","value":[-3.0,1.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":513,"fields":[["model",{"kind":"string","value":"builtin://cube"}]]},{"component":2147483649,"fields":[["speed",{"kind":"f64","value":75.0}]]}]},
+      {"id":"9","revision":0,"components":[{"component":257,"fields":[["position",{"kind":"vec3","value":[0.0,2.0,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":259,"fields":[["value",{"kind":"string","value":"RustBobber"}]]},{"component":261,"fields":[["position",{"kind":"vec3","value":[0.0,2.0,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":513,"fields":[["model",{"kind":"string","value":"builtin://sphere"}]]},{"component":2147483650,"fields":[["amplitude",{"kind":"f64","value":0.6000000238418579}],["hz",{"kind":"f64","value":0.5}]]}]},
+      {"id":"10","revision":0,"components":[{"component":257,"fields":[["position",{"kind":"vec3","value":[3.0,1.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":259,"fields":[["value",{"kind":"string","value":"LuaSpinner"}]]},{"component":261,"fields":[["position",{"kind":"vec3","value":[3.0,1.5,0.0]}],["rotation",{"kind":"quat","value":[0.0,0.0,0.0,1.0]}],["scale",{"kind":"vec3","value":[1.5,1.5,1.5]}]]},{"component":513,"fields":[["model",{"kind":"string","value":"builtin://cube"}]]},{"component":769,"fields":[["paths",{"kind":"list","value":[{"kind":"string","value":"guid://e1ea0ec292aab394364a94e4e17cc625"}]}]]}]}
+    ],
+    "environment": {
+      "lights": [{"name":"Sun","kind":"Directional","direction":[0.45,-1.0,0.35],"position":[0.0,0.0,0.0],"color":[1.0,0.97,0.92],"intensity":3.2,"range":10.0,"casts_shadow":true,"shadow_resolution":0}],
+      "ambient": [0.09,0.1,0.13]
+    }
+  }
+}

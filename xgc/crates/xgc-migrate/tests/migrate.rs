@@ -1,5 +1,8 @@
 //! 迁移回归：旧场景 RON 的实体 / 父子 / 变换映射。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use xgc_migrate::{migrate_str, MigrationError};
 use xgc_world::{
     AudioSource, Camera, Component, GlobalTransform, Material, MeshRenderer, Name, Parent,
@@ -470,11 +473,7 @@ const LIT_SCENE: &str = r#"(
 fn migrates_material_asset_reference() {
     use xgc_world::Material;
 
-    let path = std::path::Path::new("../../../projects/XGame/Scenes/showcase.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 showcase.ron");
-        return;
-    }
+    let path = migration::root().join("Scenes/showcase.ron");
     let text = std::fs::read_to_string(path).unwrap();
     let (world, _) = migrate_str(&text).unwrap();
     let fields = world

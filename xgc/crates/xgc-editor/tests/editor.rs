@@ -351,10 +351,6 @@ fn editor_play_applies_root_motion_like_the_cli() {
     use xgc_world::{Animator, MeshRenderer, Transform};
 
     let resources = std::path::Path::new("../../../projects/XGame/Resources");
-    if !resources.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let dir = std::env::temp_dir().join(format!(
         "xgc_editor_root_motion_{}_{}",
         std::process::id(),

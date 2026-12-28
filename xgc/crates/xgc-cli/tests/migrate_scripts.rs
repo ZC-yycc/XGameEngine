@@ -1,5 +1,8 @@
 //! 旧项目脚本与预制体迁移：GUID 脚本可装载、预制体可直接迁移运行。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -149,12 +152,8 @@ fn migrate_cli_keeps_all_lua_attachments_in_each_mode() {
 
 #[test]
 fn character_scene_scripts_resolve_and_load() {
-    let root = Path::new("../../../projects/XGame");
+    let root = migration::root();
     let scene = root.join("Scenes/character.ron");
-    if !scene.exists() {
-        eprintln!("skip: 没有旧项目 character.ron");
-        return;
-    }
     let text = std::fs::read_to_string(&scene).unwrap();
     let (data, _report) = migrate_str(&text).unwrap();
     let scripts = data
@@ -179,11 +178,7 @@ fn character_scene_scripts_resolve_and_load() {
 
 #[test]
 fn prefab_migrates_as_world_data() {
-    let prefab = Path::new("../../../projects/XGame/Prefabs/Pillar.prefab.ron");
-    if !prefab.exists() {
-        eprintln!("skip: 没有旧项目 Pillar 预制体");
-        return;
-    }
+    let prefab = migration::root().join("Prefabs/Pillar.prefab.ron");
     let text = std::fs::read_to_string(prefab).unwrap();
     let (data, report) = migrate_str(&text).unwrap();
     assert_eq!(report.entities, 3);

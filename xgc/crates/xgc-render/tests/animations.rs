@@ -13,10 +13,6 @@ const RESOURCES: &str = "../../../projects/XGame/Resources";
 #[test]
 fn fox_gltf_exposes_survey_walk_and_run_clips() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().expect("Fox.gltf 自带动画剪辑");
@@ -37,10 +33,6 @@ fn fox_gltf_exposes_survey_walk_and_run_clips() {
 #[test]
 fn walk_clip_samples_distinct_joint_poses() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
@@ -67,10 +59,6 @@ fn walk_clip_samples_distinct_joint_poses() {
 #[test]
 fn missing_clip_or_bad_time_returns_none() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
@@ -87,10 +75,6 @@ fn additive_layer_adds_delta_on_top_of_the_base_pose() {
     use xgc_render::AdditiveLayer;
 
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
@@ -159,10 +143,6 @@ fn additive_layer_adds_delta_on_top_of_the_base_pose() {
 #[test]
 fn box_glb_has_no_animations() {
     let root = Path::new(RESOURCES);
-    if !root.join("Box.glb").exists() {
-        eprintln!("skip: 没有 Box.glb");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Box.glb").unwrap().unwrap();
     assert!(

@@ -71,7 +71,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked --offline -p xgc-editor --tes
 
 2026-12-21 在新的同基线副本上用当前源码的工具栏测试复验，场景、资产与清单的摘要均与前次回执一致，`xgc check` 仍为 0 问题。[工具栏复验日志](evidence/current-toolbar.log)
 
-复验基线可以按[行为插件样例迁移](../../examples/behaviors-plugin/README.md#迁移-xgame-项目)把 `projects/XGame` 迁入一个新目录，再运行已有的工具栏摆放用例，创建并保存第二个 Pillar 实例。它会把成员 39/40/41 加到原有 24 实体的场景中，水位推进到 42。
+复验基线可以按[行为插件样例迁移](../../examples/behaviors-plugin/README.md#迁移-xgame-项目)把 `tmp/xgc-migration-inputs/XGame` 迁入一个新目录，再运行已有的工具栏摆放用例，创建并保存第二个 Pillar 实例。它会把成员 39/40/41 加到原有 24 实体的场景中，水位推进到 42。
 
 ```powershell
 $env:XGC_PREFAB_EDIT_PROJECT = '<新迁出项目绝对路径>'
@@ -100,7 +100,7 @@ $env:RUST_TEST_THREADS = '1'
 python -X utf8 xgc/acceptance/m3-apply/verify.py $map tmp/xgc-apply-verify
 ```
 
-脚本重新迁出 `projects/XGame`，通过工具栏摆放第二个 Pillar，复制三份，再按上节相同的两轮增删组件和修改脚本路径执行。两个协议都实测 25 项。预览时四个文件摘要不变，Apply 仅修改来源资产，Save 仅修改场景。第二次发送相同提交的回执和文件摘要均未变。
+脚本从冻结提交提取 `tmp/xgc-migration-inputs/XGame` 并重新迁出，通过工具栏摆放第二个 Pillar，复制三份，再按上节相同的两轮增删组件和修改脚本路径执行。两个协议都实测 25 项。预览时四个文件摘要不变，Apply 仅修改来源资产，Save 仅修改场景。第二次发送相同提交的回执和文件摘要均未变。
 
 | 验收内容 | 工具栏、MCP、JSON-RPC 结果 |
 |---|---|

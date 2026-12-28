@@ -1,7 +1,9 @@
 //! 预制体实例化：新 ID、父引用重写、一次性 Spawn。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use xgc_base::EntityId;
 use xgc_migrate::migrate_str;
@@ -9,11 +11,7 @@ use xgc_world::{instantiate_prefab, revert_prefab, Parent, Transform, World};
 
 #[test]
 fn pillar_prefab_instantiates_with_remapped_parents() {
-    let path = Path::new("../../../projects/XGame/Prefabs/Pillar.prefab.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 Pillar 预制体");
-        return;
-    }
+    let path = migration::root().join("Prefabs/Pillar.prefab.ron");
     let (data, _) = migrate_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut world = World::new();
     world.spawn((Transform::default(),));
@@ -37,11 +35,7 @@ fn pillar_prefab_instantiates_with_remapped_parents() {
 fn instantiated_entities_carry_source_metadata() {
     use xgc_world::PrefabInstance;
 
-    let path = Path::new("../../../projects/XGame/Prefabs/Pillar.prefab.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 Pillar 预制体");
-        return;
-    }
+    let path = migration::root().join("Prefabs/Pillar.prefab.ron");
     let (data, _) = migrate_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut world = World::new();
     let mapping = instantiate_prefab(&mut world, &data, Some("Prefabs/Pillar.prefab.ron")).unwrap();
@@ -59,11 +53,7 @@ fn instantiated_entities_carry_source_metadata() {
 
 #[test]
 fn revert_preserves_instance_ids_and_transforms() {
-    let path = Path::new("../../../projects/XGame/Prefabs/Pillar.prefab.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 Pillar 预制体");
-        return;
-    }
+    let path = migration::root().join("Prefabs/Pillar.prefab.ron");
     let (data, _) = migrate_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let root_old = data
         .entities
@@ -102,11 +92,7 @@ fn revert_preserves_instance_ids_and_transforms() {
 
 #[test]
 fn revert_spawns_entities_added_to_asset() {
-    let path = Path::new("../../../projects/XGame/Prefabs/Pillar.prefab.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 Pillar 预制体");
-        return;
-    }
+    let path = migration::root().join("Prefabs/Pillar.prefab.ron");
     let (data, _) = migrate_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let root = data
         .entities

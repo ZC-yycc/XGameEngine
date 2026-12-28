@@ -126,10 +126,6 @@ mod tests {
     #[test]
     fn model_material_fills_in_when_entity_has_no_material_component() {
         let root = resources();
-        if !root.join("Box.glb").exists() {
-            eprintln!("skip: 没有 Box.glb");
-            return;
-        }
         let mut world = World::new();
         world.spawn((
             Transform::default(),
@@ -149,10 +145,6 @@ mod tests {
     #[test]
     fn entity_material_component_overrides_model_roughness() {
         let root = resources();
-        if !root.join("Box.glb").exists() {
-            eprintln!("skip: 没有 Box.glb");
-            return;
-        }
         let mut world = World::new();
         world.spawn((
             Transform::default(),
@@ -181,10 +173,6 @@ mod tests {
     #[test]
     fn material_asset_replaces_model_metallic() {
         let root = resources();
-        if !root.join("Box.glb").exists() || !root.join("Materials/PolishedMetal.mat").exists() {
-            eprintln!("skip: 缺少 Box.glb 或 PolishedMetal.mat");
-            return;
-        }
         let mut world = World::new();
         world.spawn((
             Transform::default(),
@@ -214,10 +202,6 @@ mod tests {
     #[test]
     fn asset_only_material_keeps_asset_roughness_and_metallic() {
         let root = resources();
-        if !root.join("Box.glb").exists() || !root.join("Materials/PolishedMetal.mat").exists() {
-            eprintln!("skip: 缺少 Box.glb 或 PolishedMetal.mat");
-            return;
-        }
         let mut world = World::new();
         world.spawn((
             Transform::default(),
@@ -242,10 +226,6 @@ mod tests {
     #[test]
     fn metallic_override_leaves_asset_roughness_untouched() {
         let root = resources();
-        if !root.join("Box.glb").exists() || !root.join("Materials/PolishedMetal.mat").exists() {
-            eprintln!("skip: 缺少 Box.glb 或 PolishedMetal.mat");
-            return;
-        }
         let mut world = World::new();
         world.spawn((
             Transform::default(),

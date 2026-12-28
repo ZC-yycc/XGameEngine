@@ -1,14 +1,6 @@
 # 脚本 API 参考
 
-> **体裁：参考手册（现状契约）。** 只描述当前可用的 API 与易错点；函数名以机器
-> 清单为准，叙述以本文为准。
->
-> 语言是 [Lua 5.4](https://www.lua.org/manual/5.4/)（经 mlua 嵌入，`vendored` 随引擎编译）。
-> 脚本放在项目的 `Scripts/` 目录（`.lua`），实体用**项目相对路径**引用它。
->
-> **机器可读清单**：`xgame-editor --export-script-api [--out api.json]`，或 MCP
-> `script_api_read`。本文件的 182 个函数名与清单由测试钉住；参数 / 返回值 /
-> 全局约定以清单为准，本文件继续承担叙述、示例与易错点说明。
+> **体裁为 Lua 脚本参考。** 本文保留 182 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径引用 `.lua` 文件。
 
 ---
 

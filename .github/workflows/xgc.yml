@@ -1,8 +1,6 @@
 name: XGC
 
-# XGC 是 `xgc/` 下的独立 cargo workspace（不是根 workspace 的 member，也不依赖
-# 根仓库的 `xgame-*` crate）。两套产品各自验证，M6 单独构建固定版本旧端作回滚对照。
-# 割接前两边都要绿，构建缓存各自独立。
+# 主线只构建 XGC。M6 的旧端回滚对照来自割接前的冻结提交，始终独立检出。
 on:
   push:
     branches: [master]
@@ -10,11 +8,15 @@ on:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
       - "tools/test-ci.ps1"
+      - "tools/restore-migration-inputs.ps1"
+      - "projects/XGame/**"
   pull_request:
     paths:
       - "xgc/**"
       - ".github/workflows/xgc.yml"
       - "tools/test-ci.ps1"
+      - "tools/restore-migration-inputs.ps1"
+      - "projects/XGame/**"
   workflow_dispatch:
 
 permissions:
@@ -55,7 +57,7 @@ jobs:
       - name: Cache cargo + target
         uses: Swatinem/rust-cache@v2
         with:
-          # 根 CI 缓存的是根 workspace 的 target，两个 workspace 互不通用。
+          # 与一键发布的 Release 构建缓存分开。
           workspaces: xgc -> target
           key: xgc
 
@@ -119,7 +121,7 @@ jobs:
             xgc/acceptance/real-project
       - uses: actions/checkout@v4
         with:
-          ref: 801b118e16714e362e6d8928a06e63e7c4301a91
+          ref: 1734c51274954fe6c8e78453755a16d57de23fb8
           path: frozen-engine
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
@@ -232,6 +234,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Restore only the frozen migration test inputs
+        run: |
+          git fetch --depth=1 origin tag xgame-freeze-2026-12-28
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ../tools/restore-migration-inputs.ps1
 
       - name: Install Rust 1.95.0
         # CI 固定 1.95.0；本机 2026-12-25 实测为 1.98.1，存在版本漂移。stable 漂移会让新 lint 把无关改动变红，升级 pin 前后先本地用目标版本复跑。
@@ -377,6 +385,8 @@ jobs:
           sparse-checkout: |
             xgc/crates
             xgc/vendor
+            xgc/tests/support
+            projects/XGame
 
       - name: Compare Release microbenchmarks
         if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000')

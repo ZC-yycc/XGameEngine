@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/xgc-m5.yml"
       - "xgc/acceptance/*.py"
+      - "xgc/tests/support/*.rs"
       - "xgc/acceptance/README.md"
       - "xgc/acceptance/measure-memory.ps1"
       - "xgc/acceptance/s1/*.py"

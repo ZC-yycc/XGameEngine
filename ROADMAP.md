@@ -17,12 +17,16 @@
 
 ### 2026-12-28 XGC 割接
 
+- [x] [一键构建、调试与交付工作流切换为 XGC](README.md)。
+- [x] [XGame 四场景迁移与原生行为插件切换](xgc/CUTOVER.md#产品切换)。
+- [x] [移除原工作区、项目源码、插件、旧发布工具与跟踪的临时产物](Docs/决策记录.md#产品切换)。
+
 - [x] [M6 发布者签名、启动验签与 LanternHarbor 本机搬迁回放](xgc/acceptance/m6-real/README.md#发布者签名与本机搬迁)。
 - [x] [M6 跨机器增量烹饪、完整包重建与双任务自动验收](xgc/acceptance/m6-real/README.md#跨构建机增量复验)。
 - [x] [M6 新旧引擎发布包隔离切换与失败回滚演练](xgc/acceptance/m6-real/README.md#新旧引擎隔离回滚)。
 - [x] [M6 发布进程四处强制中断与签名包离线恢复](xgc/acceptance/m6-real/README.md#发布进程中断与离线恢复)。
 - [x] [M6 新旧引擎切换脚本中断后恢复旧包并复验](xgc/acceptance/m6-real/README.md#切换脚本中断后恢复旧包)。
-- [ ] [M6 第二台物理机隔离回滚](xgc/CUTOVER.md#仍开放的割接条件)。
+- [ ] [M6 第二台物理机隔离回滚（本轮暂缓）](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M3 原生根窗口只读输入与五轮点击复验](xgc/acceptance/s6/README.md#根窗口重绘前发送点击)。
 - [x] [M3 原生窗口逐帧核对桌面首像素输出时刻与缺测数](xgc/acceptance/s6/README.md#桌面首像素输出)。
 - [x] [M3 合成、队列操作完成与首像素输出分段定位及两批复验](xgc/acceptance/s6/README.md#队列完成后的等待)。
@@ -761,7 +765,7 @@ BehaviorsDemo 旧插件刷新复验与追加的 R01/R02 红绿定向测试均已
 | **双轨 P0–P3** | ✅ 完成 | Rust 组件（UE 插件模式）+ Lua 脚本（Unity 模式 + 热更）双轨；P2.5 基准判定后 P3 删 Rhai，脚本层收敛单一 Lua 轨。决策 D1–D11 见[计划文档](Docs/历史/双轨语言架构计划.md)，实施记录见 Docs/历史/PLAN.md 十五–二十一 |
 | **七** | ✅ 完成（v1） | 动画系统：骨骼蒙皮 + 单剪辑 + 交叉淡入 + 阈值状态机 + 叠加 + 多层混合栈与骨骼遮罩 + **分层状态机** + **逐条转移时长** + **根运动** + **形变目标 morph target**；后续 IK / 重定向 / 动画事件等进新阶段 |
 | **八** | ✅ 完成 | 音频系统（kira：`AudioSource` + 3D 空间音频 + 监听者跟随 + 静音降级 + 脚本 API，见 Docs/历史/PLAN.md 二十二） |
-| **Agent-Native ①②③** | ✅ 完成 | MCP 工具面（12 工具，含 `asset_list` / `asset_import` / `asset_move` / `schema_read` / `script_api_read`）+ 无头运行 `--headless` / `--screenshot` + 场景格式说明书 `--export-schema` + 脚本 API 清单 `--export-script-api`；见 [MCP.md](Docs/MCP.md) / [无头运行.md](Docs/无头运行.md) / Docs/历史/PLAN.md 五十、五十一 |
+| **Agent-Native ①②③** | ✅ 完成 | MCP 工具面（12 工具，含 `asset_list` / `asset_import` / `asset_move` / `schema_read` / `script_api_read`）+ 无头运行 `--headless` / `--screenshot` + 场景格式说明书 `--export-schema` + 脚本 API 清单 `--export-script-api`；见 [MCP.md](https://github.com/ZC-yycc/XGameEngine/blob/xgame-freeze-2026-12-28/Docs/MCP.md) / [无头运行.md](https://github.com/ZC-yycc/XGameEngine/blob/xgame-freeze-2026-12-28/Docs/%E6%97%A0%E5%A4%B4%E8%BF%90%E8%A1%8C.md) / Docs/历史/PLAN.md 五十、五十一 |
 | **CI / 自动化** | ✅ 完成 | GitHub Actions（Windows + stable + clippy + rust-cache）：`check` / `clippy` / `test` + **发布包 InputMap / 插件 / 三关无头组合门禁** + 示例项目 `--check` / `--headless` + 两份 JSON 导出；无 GPU runner 不冒充真实播放器 / 截图验收；见 Docs/历史/PLAN.md 五十二 / 一百、决策记录 §三十四 |
 | **渲染 PBR** | ✅ 完成 | Cook-Torrance + 逐实体材质覆盖 + 无头截图（Docs/历史/PLAN.md 二十四） |
 | **渲染 HDR** | ✅ 完成 | HDR 中间标 + ACES + 曝光（二十五）、Bloom（二十六） |

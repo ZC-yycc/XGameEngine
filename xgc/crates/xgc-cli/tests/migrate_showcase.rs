@@ -1,7 +1,8 @@
 //! 旧项目 showcase 端到端：迁移 / 恢复 / 跑 60 帧 / GUID 资产可解析。
-//! 旧项目不在 xgc workspace 内时跳过。
+//! 只读迁移样本取自冻结提交，缺少原件时不能把本轮算作通过。
 
-use std::path::Path;
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
 
 use xgc_migrate::migrate_str;
 use xgc_render::{load_model, MeshError};
@@ -10,12 +11,8 @@ use xgc_world::World;
 
 #[test]
 fn showcase_scene_migrates_and_runs() {
-    let root = Path::new("../../../projects/XGame");
+    let root = migration::root();
     let scene = root.join("Scenes/showcase.ron");
-    if !scene.exists() {
-        eprintln!("skip: 没有旧项目 showcase.ron");
-        return;
-    }
     let text = std::fs::read_to_string(&scene).unwrap();
     let (data, report) = migrate_str(&text).unwrap();
     assert!(report.entities > 0);

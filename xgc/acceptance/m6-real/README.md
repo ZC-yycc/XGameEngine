@@ -68,6 +68,8 @@ python -B -X utf8 acceptance/m6-real/delta_transfer.py consume --work ..\tmp\con
 
 ### 新旧引擎隔离回滚
 
+主线只构建 XGC。当前 [工作流](../../../.github/workflows/xgc.yml) 将冻结标签对应的 `1734c51` 单独检出到 `frozen-engine`，并把该目录传给 `delivery.py frozen --frozen-root`。[本地复验](../../../Docs/决策记录.md#产品切换)也使用独立检出。下文提交号对应当时的演练。
+
 2026-12-28 使用提交 `801b118` 中的两套引擎和同一份 LanternHarbor 旧项目做本机演练。旧端执行体检和构建，核对包内 `LanternHarbor.exe` 与构建出的播放器逐字节一致，再由同版编辑器的 `--headless` 入口驱动包内项目。XGC 重新干跑、迁移、体检、打包、签发并验签。私钥留在构建端，签发后即删除。接收目录只放两套交付物、输入和验收脚本。
 
 | 阶段 | [本机回执](evidence/isolation-20261228.json)及故障复验 |

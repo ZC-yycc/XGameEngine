@@ -40,12 +40,8 @@ fn scans_meta_and_resolves_guid() {
 }
 
 #[test]
-fn scans_real_project_when_available() {
+fn scans_native_project_catalog() {
     let root = Path::new("../../../projects/XGame");
-    if !root.exists() {
-        eprintln!("skip: 没有 projects/XGame");
-        return;
-    }
     let catalog = scan(root).unwrap();
     assert!(catalog.len() >= 3);
     let resolved = catalog

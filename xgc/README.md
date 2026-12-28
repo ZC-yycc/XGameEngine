@@ -1,10 +1,8 @@
 # XGame Core（XGC）
 
-这是 `Docs/引擎框架设计` 提案的**独立实现 workspace**，与根仓库的
-`xgame-*` crate 不互相依赖，也不被根 workspace 收录。旧引擎仍是唯一
-产品路径；XGC 在 M0–M6 完成并通过割接门禁之前不替换它。
+XGC 是仓库唯一的产品工作区。[一键构建和示例项目](../README.md)从仓库根目录启动。本文的 Cargo 命令在 `xgc/` 目录运行。
 
-> 现状、差距与割接门槛见 [`STATUS.md`](STATUS.md) 与 [`CUTOVER.md`](CUTOVER.md)。当前**不能割接**。
+> 产品切换与验收范围见 [CUTOVER.md](CUTOVER.md#产品切换)，阶段快照见 [STATUS.md](STATUS.md)。
 >
 > 面向使用者的独立文档在 [`docs/README.md`](docs/README.md)（用户指南 / 参考 / 迁移指南）；
 > 本文件下方的「当前阶段」与历史切片流水账只作演进记录（其中的测试数、类型数、工具数与性能数字均属旧切片，勿作现状引用），命令、工具数、格式与验收口径以

@@ -1,16 +1,13 @@
 //! 迁移验收：重新迁移结果逐实体 / 逐字段一致。
 
-use std::path::Path;
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
 
 use xgc_migrate::{migrate_str, verify_migration};
 
 #[test]
 fn showcase_migration_matches_json_roundtrip() {
-    let path = Path::new("../../../projects/XGame/Scenes/showcase.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 showcase.ron");
-        return;
-    }
+    let path = migration::root().join("Scenes/showcase.ron");
     let text = std::fs::read_to_string(path).unwrap();
     let (data, _) = migrate_str(&text).unwrap();
     verify_migration(&text, &data).expect("内存迁移应一致");
@@ -33,11 +30,7 @@ fn showcase_migration_matches_json_roundtrip() {
 
 #[test]
 fn verify_reports_changed_field() {
-    let path = Path::new("../../../projects/XGame/Scenes/showcase.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 showcase.ron");
-        return;
-    }
+    let path = migration::root().join("Scenes/showcase.ron");
     let text = std::fs::read_to_string(path).unwrap();
     let (mut data, _) = migrate_str(&text).unwrap();
     let component = data
@@ -58,11 +51,7 @@ fn verify_reports_changed_field() {
 /// 环境不挂在实体上：丢光源 / 改环境光必须被单独抓到，否则静默降级成"没光照"。
 #[test]
 fn verify_reports_changed_light_and_ambient() {
-    let path = Path::new("../../../projects/XGame/Scenes/showcase.ron");
-    if !path.exists() {
-        eprintln!("skip: 没有旧项目 showcase.ron");
-        return;
-    }
+    let path = migration::root().join("Scenes/showcase.ron");
     let text = std::fs::read_to_string(path).unwrap();
     let (mut data, _) = migrate_str(&text).unwrap();
     let sun = data

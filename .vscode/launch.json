@@ -1,45 +1,22 @@
 {
-    // 使用 IntelliSense 了解相关属性。 
-    // 悬停以查看现有属性的描述。
-    // 欲了解更多信息，请访问: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Debug 'xgame-editor'",
+            "name": "XGC 编辑器",
             "type": "lldb",
             "request": "launch",
             "cargo": {
-                "args": [
-                    "run",
-                    "--package=xgame-editor"
-                ]
+                "args": ["build", "--locked", "--manifest-path", "xgc/Cargo.toml", "-p", "xgc-editor"]
             }
         },
         {
-            "name": "Debug 'xgame-editor' (SampleScene)",
+            "name": "XGC 检查 XGame（先运行一键构建）",
             "type": "lldb",
             "request": "launch",
             "cargo": {
-                "args": [
-                    "run",
-                    "--package=xgame-editor",
-                    "--",
-                    "projects/SampleScene"
-                ]
-            }
-        },
-        {
-            "name": "Debug 'xgame-game' (SampleScene)",
-            "type": "lldb",
-            "request": "launch",
-            "cargo": {
-                "args": [
-                    "run",
-                    "--package=xgame-game",
-                    "--",
-                    "projects/SampleScene"
-                ]
-            }
-        },
+                "args": ["build", "--locked", "--manifest-path", "xgc/Cargo.toml", "-p", "xgc-cli"]
+            },
+            "args": ["check", "dist/XGC/projects/XGame"]
+        }
     ]
 }

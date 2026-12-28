@@ -1,0 +1,86 @@
+(
+    format_version: 4,
+    next_entity_id: 39,
+    name: "XGame",
+    scene_catalog: (
+        entry_scene: "Scenes/showcase.ron",
+        build_order: [
+            "Scenes/showcase.ron",
+            "Scenes/character.ron",
+            "Scenes/components.ron",
+            "Scenes/sandbox.ron",
+        ],
+        files: [
+            (
+                scene: "Scenes/showcase.ron",
+                world: "scenes/showcase.json",
+            ),
+            (
+                scene: "Scenes/character.ron",
+                world: "scenes/character.json",
+            ),
+            (
+                scene: "Scenes/components.ron",
+                world: "scenes/components.json",
+            ),
+            (
+                scene: "Scenes/sandbox.ron",
+                world: "scenes/sandbox.json",
+            ),
+        ],
+    ),
+    content: (
+        models: "Resources",
+        textures: "Resources",
+        audio: "Resources",
+        shaders: None,
+        prefabs: "Prefabs",
+        scripts: "Scripts",
+    ),
+    search_paths: [],
+    input: Some("input.ron"),
+    render: (
+        exposure: 1.0,
+        tone_map: Aces,
+        lod_bias: 1.0,
+        sky: (
+            enabled: true,
+            intensity: 1.0,
+            zenith: (0.09, 0.26, 0.6),
+            horizon: (0.62, 0.72, 0.88),
+            ground: (0.15, 0.14, 0.13),
+            sun_size: 2.0,
+            sun_intensity: 1.0,
+        ),
+        bloom: (
+            intensity: 0.0,
+            threshold: 1.0,
+            knee: 0.6,
+        ),
+        fxaa: (
+            enabled: false,
+        ),
+        shadow: (
+            softness: 0.0,
+            cascade_blend: 0.0,
+        ),
+        taa: (
+            enabled: false,
+            history_weight: 0.9,
+        ),
+        ssao: (
+            enabled: false,
+            strength: 1.0,
+            radius: 0.5,
+            bias: 0.025,
+        ),
+    ),
+    native_plugins: [
+        (
+            metadata: "Plugins/behaviors.json",
+            library: "Plugins/behaviors.dll",
+            metadata_sha256: "@METADATA_SHA256@",
+            library_sha256: "@LIBRARY_SHA256@",
+        ),
+    ],
+)

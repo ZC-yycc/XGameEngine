@@ -121,15 +121,21 @@ def main():
     parser.add_argument("role", choices=("frozen", "xgc"))
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--dest", type=Path, required=True)
-    parser.add_argument("--frozen-root", type=Path, default=XGC.parent)
+    parser.add_argument("--frozen-root", type=Path, help="旧端必须另行检出冻结版本")
     args = parser.parse_args()
     if args.role == "frozen":
+        if args.frozen_root is None:
+            parser.error("旧端演练需要 --frozen-root 指向独立检出目录")
         root = args.frozen_root.resolve(strict=True)
         names = {"xgame-editor": "xgame-editor", "xgame-game": "xgame-game"}
     else:
         root = XGC
         names = {"xgc-cli": "xgc", "xgc-player": "xgc-player"}
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, encoding="utf8").strip()
+    if args.role == "frozen":
+        require(revision == "1734c51274954fe6c8e78453755a16d57de23fb8", "旧端与冻结版本不符")
+        subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "crates", "Cargo.toml", "Cargo.lock"],
+                       cwd=root, check=True)
     digest = produce(args.role, args.work.resolve(), args.dest.resolve(), revision, build_bins(root, names))
     print(f"{args.role} revision={revision} sha256={digest}")
     if os.getenv("GITHUB_OUTPUT"):

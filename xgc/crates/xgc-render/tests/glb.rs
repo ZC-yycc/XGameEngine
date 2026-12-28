@@ -1,4 +1,4 @@
-//! GLB 解析回归：真实 Box.glb 存在时验证 POSITION / 索引 / 材质因子。
+//! GLB 解析回归：用 XGame 的 Box.glb 验证 POSITION / 索引 / 材质因子。
 
 use std::path::{Path, PathBuf};
 
@@ -6,12 +6,8 @@ use serde_json::{json, Value};
 use xgc_render::load_glb;
 
 #[test]
-fn loads_box_glb_when_available() {
+fn loads_box_glb() {
     let path = Path::new("../../../projects/XGame/Resources/Box.glb");
-    if !path.exists() {
-        eprintln!("skip: 没有 Box.glb");
-        return;
-    }
     let mesh = load_glb(path).unwrap();
     assert!(!mesh.positions.is_empty());
     for position in &mesh.positions {
@@ -189,10 +185,6 @@ fn write_triangle_glb(tag: &str, materials: Option<Value>, material: Option<usiz
 #[test]
 fn fox_gltf_carries_uv_and_base_color_texture() {
     let path = std::path::Path::new("../../../projects/XGame/Resources/Fox.gltf");
-    if !path.exists() {
-        eprintln!("skip: 没有样例模型");
-        return;
-    }
     let mesh = xgc_render::load_gltf(path).unwrap();
     assert_eq!(mesh.uvs.len(), mesh.positions.len(), "每个顶点都要有 UV");
     assert!(mesh.uvs.iter().any(|uv| uv[0] != 0.0 || uv[1] != 0.0));
@@ -211,10 +203,6 @@ fn fox_gltf_carries_uv_and_base_color_texture() {
 #[test]
 fn fox_gltf_carries_model_metallic_and_roughness() {
     let root = Path::new("../../../projects/XGame/Resources");
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = xgc_render::MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     assert_eq!(mesh.metallic, 0.0);

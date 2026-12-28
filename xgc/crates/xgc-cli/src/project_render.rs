@@ -1,5 +1,9 @@
 //! 对照旧工程截图时，复用迁移的只读配置投影。
 
+#[cfg(test)]
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use std::path::Path;
 use xgc_base::render_settings::{RenderQuality, RenderSettings};
 
@@ -24,11 +28,7 @@ pub(crate) fn load_legacy_render(root: &Path) -> Option<(RenderSettings, RenderQ
 mod tests {
     #[test]
     fn reads_sky_bloom_and_fxaa_sections_from_project_ron() {
-        let root = std::path::Path::new("../../../projects/XGame");
-        if !root.join("project.ron").exists() {
-            eprintln!("skip: 没有旧项目 project.ron");
-            return;
-        }
+        let root = super::migration::root();
         let (settings, _) = super::load_legacy_render(root).expect("showcase 项目应带 sky 节");
         let (sky, bloom, fxaa) = (settings.sky, settings.bloom, settings.fxaa);
         let exposure = settings.exposure;

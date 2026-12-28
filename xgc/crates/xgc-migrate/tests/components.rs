@@ -1,5 +1,8 @@
 //! 迁移回归：各旧组件 → XGC 组件映射。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use xgc_migrate::migrate_str;
 use xgc_world::{
     Animator as XgcAnimator, CharacterController as XgcCharacter, Component, EmissionShape,
@@ -409,8 +412,9 @@ fn maps_particle() {
 
 #[test]
 fn standalone_rust_attachments_need_a_project_mapping() {
-    let scene = include_str!("../../../../projects/XGame/Scenes/components.ron");
-    let error = migrate_str(scene).unwrap_err().to_string();
+    let path = migration::root().join("Scenes/components.ron");
+    let scene = std::fs::read_to_string(path).unwrap();
+    let error = migrate_str(&scene).unwrap_err().to_string();
     for expected in ["[MIGRATE.PLUGIN_MAPPING_MISSING]", "Spinner", "附件 3"] {
         assert!(error.contains(expected), "缺少 {expected}：{error}");
     }

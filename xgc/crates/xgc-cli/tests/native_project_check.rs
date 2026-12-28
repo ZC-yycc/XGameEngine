@@ -1,5 +1,9 @@
 //! 原生项目验收走与宿主相同的清单及世界读取边界。
 
+#[cfg(windows)]
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -422,7 +426,7 @@ fn manifest(root: &Path) -> ProjectManifest {
 #[test]
 fn checks_real_migration_by_directory_and_manifest_without_writing() {
     let root = Temp::new("migrated");
-    let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let original = migration::root();
     let out = root.0.join("project");
     let map = behaviors_map::prepare(&root.0.join("bundle"));
     let migration = xgc()

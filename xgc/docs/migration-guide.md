@@ -1,14 +1,14 @@
 # XGC 迁移指南（旧 XGameEngine → XGC）
 
-> **定位与读者**：写给要把旧 XGameEngine 项目（`projects/XGame` 一类 RON 工程）、或旧版 XGC 原生项目（`project.xgc` v1–v3）、或带旧 Rust 行为组件的项目一次性迁入 XGC 的开发者与验收执行者。这里讲清**怎么迁、迁了什么、哪些要手工补、哪些还没验收、怎样回滚**。工具全表/字段去 [reference.md](reference.md)，日常构建与运行去 [user-guide.md](user-guide.md)。**状态口径：** 本文的“已完成”只指能从源码/实测/CUTOVER 核对到证据的部分。包级回滚步骤见 [LanternHarbor 演练](../acceptance/m6-real/README.md)，未完成的门槛见 [CUTOVER.md](../CUTOVER.md#仍开放的割接条件)。
+本指南适用于旧 XGameEngine 的 RON 工程、较早版本的 XGC 原生工程及含旧 Rust 行为组件的工程。[projects/XGame](../../projects/XGame/) 已迁为原生模板。日常打开、编辑或发布直接按[一键构建与示例工程](user-guide.md#21-一键构建与示例工程)操作。以下示例从冻结版本提取旧工程数据，用来复核迁移过程。
 
 ---
 
 ## 0. 先记住三条边界
 
-1. **迁移是一次性的，不是运行时兼容。** XGC 运行时只认新格式（项目 v4、世界 v7、预制体 v9、XGCB v9）；旧 RON 只在 `xgc migrate` 里被读一次，迁完写进**新目录**。旧项目原样保留，旧引擎/tag 是回滚资产，不是 XGC 的兼容层。仓库硬规则见 [Docs/架构收敛约定.md](../../Docs/架构收敛约定.md) 与 [xgc/AGENTS.md](../AGENTS.md)。
-2. **离线完成。** 迁移、体检、播放、打包都不需要网络；构建用 `--locked --offline`。原生行为组件必须显式提供 `--plugin-map`（组件/字段到插件描述的映射）与哈希，不会去猜、也不会在体检/迁移时加载 DLL。
-3. **没验过的不要写“已验收”。** 旧的 RON 项目迁移、原生项目升级、预制体升级与 XGame 样例有实测/回归证据；**发布级冻结、整包回滚与独立真实项目**仍以 CUTOVER 收口为准（[CUTOVER.md](../CUTOVER.md)）。本指南 §8 给的是演练步骤与现状，不冒充实测通过。
+1. **一次迁入新目录。** `xgc check` 可预检旧 RON 项目，`xgc migrate` 负责转换。运行时只认当前项目 v4、世界 v7、预制体 v9 和 XGCB v9。旧引擎和旧包的回滚与运行时分开。
+2. **离线完成。** 依赖已缓存时构建用 `--locked --offline`。原生行为组件必须显式提供 `--plugin-map` 与哈希，体检和迁移都不加载 DLL。
+3. **区分演练和发布。** XGame 转换结果见 §2。生产发布、回滚和分档性能验收的进度以[割接记录](../CUTOVER.md)为准。
 
 ---
 
@@ -25,38 +25,42 @@
 - [ ] **目标目录是新的**：不要指向已有项目/已有输出；重复迁移/重复升级会被拒绝（CUTOVER 记录重复升级退出 2）。需要重跑时换新目录或先移走旧输出。
 - [ ] **了解验收范围**：先读 [CUTOVER.md](../CUTOVER.md) 的样例、XGame 迁移、预制体、独立真实项目 LanternHarbor 与“2026-12-18 M1–M6 复验纪要”；本文的命令与数字与之交叉核对，差异见 §11。
 
-示例映射（本轮生成在 `tmp/xgc-m6-docs/map/plugin-map.json`，仅作格式参考，不入库）：
+### 提取冻结版本的 XGame 输入
 
-```json
-{
-  "format_version": 1,
-  "native_plugins": [
-    {
-      "metadata": "Plugins/behaviors.json",
-      "library": "Plugins/behaviors.dll",
-      "metadata_sha256": "b67f0910…（64 位小写十六进制）",
-      "library_sha256": "4b1f94b6…（64 位小写十六进制）"
-    }
-  ],
-  "components": {
-    "Spinner": { "component": "behaviors.spinner", "fields": { "speed": "speed" } },
-    "Bobber": { "component": "behaviors.bobber", "fields": { "amplitude": "amplitude", "hz": "hz" } }
-  }
-}
+在仓库根目录执行。脚本按 `xgame-freeze-2026-12-28` 对应的提交 `1734c51` 提取 43 个项目数据文件，逐个核对 Git 对象。已存在的目录只校验，不覆盖。浅克隆若缺少提交，先用 `git fetch origin tag xgame-freeze-2026-12-28` 取回。迁移自己的旧项目时直接将 `$source` 设为旧项目目录。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-migration-inputs.ps1
+if ($LASTEXITCODE -ne 0) { throw '冻结输入校验失败' }
+$source = 'tmp\xgc-migration-inputs\XGame'
 ```
 
-> 键名与嵌套以 [behaviors 样例](../examples/behaviors-plugin/README.md) 的生成脚本为准；`plugin-map.json` 是迁移输入，不是运行时文件。迁移只读它、校验哈希与字段；**不加载 DLL**。原生行为 DLL 的执行授权是另一件事（`--trust-native-plugin`，见 [user-guide.md](user-guide.md) §5–§6）。
+### 准备行为插件映射
+
+以下命令使用[行为插件](../examples/behaviors-plugin/README.md)及其[字段映射](../examples/behaviors-plugin/migration-components.json)。请选择全新的输出目录。
+
+```powershell
+$sample = 'xgc/examples/behaviors-plugin'
+cargo build --manifest-path "$sample/Cargo.toml" --release --locked --offline -j 1
+if ($LASTEXITCODE -ne 0) { throw '行为插件构建失败' }
+$built = "$sample/target/release/xgc_behaviors_demo.dll"
+$map = & "$sample/prepare-migration.ps1" -Dll $built -OutDir 'tmp/xgc-xgame-map'
+```
+
+[准备脚本](../examples/behaviors-plugin/prepare-migration.ps1)在输出目录内生成 `plugin-map.json` 并复制 DLL 和描述。`native_plugins` 列出相对路径和两份 SHA-256，`components` 数组按 `registered_name` 选择旧组件，按 `component` 和 `fields` 指向新类型及各字段。迁移时读取映射并验证文件，执行时另需[显式授权](../examples/behaviors-plugin/README.md#迁移-xgame-项目)。
 
 ---
 
 ## 2. 一次迁移流程（命令与实测回执）
 
-以下命令从仓库根执行；`$map` 指上一步的 `plugin-map.json`，`<新目录>` 用新路径。本轮实测把 XGame 迁到 `tmp/xgc-m6-docs/xgame`，干跑目标另用 `tmp/xgc-m6-docs/map-dry`。
+继续使用 §1 的 `$source` 和 `$map`。指定一个不存在的目标目录，先干跑，确认无遗漏后再正式写入。
 
 ### 2.1 干跑（先看报告，不写盘）
 
 ```powershell
-.\xgc\target\debug\xgc.exe migrate projects\XGame tmp\xgc-m6-docs\map-dry --dry-run --plugin-map $map
+$target = 'tmp\xgc-xgame-migrated'
+.\xgc\target\debug\xgc.exe migrate $source $target --dry-run --plugin-map $map
+if ($LASTEXITCODE -ne 0) { throw '迁移预检失败' }
 ```
 
 实测输出（汇总行）：
@@ -70,13 +74,14 @@ migrate: project=XGame scenes=4 entities=35 copied=39 prefabs=1 prefab_entities=
 ### 2.2 正式迁移
 
 ```powershell
-.\xgc\target\debug\xgc.exe migrate projects\XGame tmp\xgc-m6-docs\xgame --plugin-map $map
+.\xgc\target\debug\xgc.exe migrate $source $target --plugin-map $map
+if ($LASTEXITCODE -ne 0) { throw '项目迁移失败' }
 ```
 
 实测：退出码 0；与干跑同一组统计（`scenes=4 entities=35 … unmatched=0`）；生成 47 个文件；随后：
 
 ```powershell
-.\xgc\target\debug\xgc.exe check tmp\xgc-m6-docs\xgame
+.\xgc\target\debug\xgc.exe check $target
 # check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0
 # check: OK
 ```
@@ -107,13 +112,13 @@ MIGRATE.PLUGIN_MAPPING_MISSING … Scenes/components.ron:3 … Bobber
 └── .xgc-project.lock        # 写入协调锁（可不存在；只读入口不建）
 ```
 
-- `project.xgc` 的 `scene_catalog.files` 把旧 RON 逻辑路径（如 `Scenes/showcase.ron`）映射到新世界（如 `scenes/showcase.json`）；`entry_scene` 是唯一启动场景，`build_order` 是关卡顺序（下标 0 起，未配置即空，不退回 `entry_scene`）。示例见 `tmp/xgc-m6-docs/xgame/project.xgc` 或源码/迁移输出。
-- 迁移输出**不包含**旧 `project.ron` / `Scenes/*.ron`；XGC 运行/编辑/打包不再读旧 RON。
-- 本轮未重新逐字节比对旧 XGame 源目录；CUTOVER 对“原生项目 v6 预制体升级 / 源目录逐字节核对”有记录，对旧 XGame 样例有迁移一致性记录；两者以 CUTOVER 为准。
+- `scene_catalog.files` 将逻辑场景名 `Scenes/showcase.ron` 映射到 `scenes/showcase.json`。`entry_scene` 决定启动场景，`build_order` 定义从 0 开始的关卡顺序。未配置时关卡表为空。参见[项目模板](../../projects/XGame/project.xgc.in)。
+- 迁移输出不含旧 `project.ron` 或 `Scenes/*.ron`。运行和编辑时使用原生清单与 JSON 世界。
+- 冻结版 XGame 迁移前后均通过 §1 脚本的 43 个文件校验。再次运行该脚本即可复查输入。
 
 ### 2.5 单场景迁移与 `verify-migration`
 
-- `xgc migrate <旧.ron> <新.json>` 仍支持单场景转换（`gate`/验收参考生成用它，例如 `migrate projects\XGame\Scenes\showcase.ron tmp\showcase.json`），不生成完整项目目录。完整项目请用目录形式。
+- `xgc migrate <旧.ron> <新.json>` 支持单场景转换。示例为 `.\xgc\target\debug\xgc.exe migrate "$source\Scenes\showcase.ron" tmp\showcase.json`。该命令不生成项目目录。
 - `xgc verify-migration <旧场景.ron> <世界.json>` 会把旧 RON 重新迁移后与目标世界逐实体/逐字段比对（浮点按 f32 容差）：一致打印 `verify-migration: 一致` 并退出 0；有差异打印差异并退出 1；用法/IO 错误退出 2。它只比对**单个场景**，不替代整项目的 `check`。本轮只实测了无参用法退出码 2；一致/差异分支按源码与 CUTOVER 记录。
 
 ---
@@ -156,7 +161,7 @@ legacy=182 registered=182 missing=0 standard_only=0 extra=0
 extra=[] xgc=[add,log,remove,set]
 ```
 
-- `legacy=182`：旧引擎脚本 API 契约里的旧全局名总数（旧端 [Docs/脚本API.md](../../Docs/脚本API.md) 的 182 个函数名；旧脚本使用的名字集合以审计实现为准）。它衡量“旧脚本可能调用的全局名”，不是“XGC 现在实现了 182 个不同功能”。
+- `legacy=182` 统计[旧 Lua API 名单](../crates/xgc-migrate/src/legacy_lua_api.txt)中的全局名。此计数用于核对名称覆盖，功能和时序需单独验证。
 - `registered=182`：XGC 当前注册、且与旧名同名的绑定数，**182 个全部接通**（含宿主/脚本层实现；以最新迁移回执为准）。M4 前 `warn`/`error` 未按旧签名注册，所以旧回执是 `180/2/2`。
 - `missing=0`：没有未注册的旧名；`standard_only=0`、`extra=[]`，18 个分类的 `absent` 全为空。旧切片里的 `missing=2`（`standard_only=[error,warn]`）是 M4 把两个名字让给 Lua 标准库时的口径，已随旧签名接通而消失；分类行只在非空时才打印 `standard_only=[...]`。
 - `warn`/`error` 的兼容语义：`warn(ctx, msg)` / `error(ctx, msg)` 首参为表 / userdata 时按旧端签名写 stderr（`[lua] warning:` / `[lua] error:`）且不抛错；首参不是表 / userdata 时原样交给 Lua 标准 `warn` / `error`（保留 `warn("@on")`/`"@off"` 开关与 `error("msg")` 抛错）。批模块只见标准库，不使用旧端包装。回归见 `crates/xgc-script/tests/legacy_logging.rs`；完整审计报告在 `tmp/xgc-m4-audit/final.md`。
@@ -167,7 +172,7 @@ extra=[] xgc=[add,log,remove,set]
 - 源码实现：`xgc-migrate/src/lua_api_report.rs`（报告生成）、`xgc-script` 的注册表（`lua_api.rs`/`ui_api.rs` 等的 `globals.set`）。
 - 回归断言：`crates/xgc-cli/tests/migrate_project.rs` 断言 `audit.starts_with("legacy=182 registered=182 missing=0 standard_only=0 extra=0\n")` 且含 `extra=[]`（分类行仅在非空时打印，`standard_only` 为空时不再出现 `standard_only=[]`）；旧签名日志语义由 `crates/xgc-script/tests/legacy_logging.rs` 钉住。
 - 历史切片：`180/2/2`（M4 前）、`178/4`（存档前）、`169/13`（raycast 前）都是中间值，不能当现状引用；CUTOVER 的 M4 段与迁移回执以最新为准。
-- 本轮实测（2026-12-18 收口）：审计以 `tmp/xgc-m4-audit/final.md` 与重建后的 debug 二进制为准；若 `migrate` 回执仍打印 `180/2/2`，说明用的是旧二进制，重建后重跑复核。
+- 2026-12-28 从冻结版 XGame 复验，`migrate --dry-run` 与实际迁移均报告 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`。
 
 **脚本迁移时的实际动作**：旧 `.lua` 脚本按原路径复制到 `Scripts/`（+ `.meta`），脚本引用的全局名保持契约不变；`xgc check` 会对被引用的 Lua 脚本按解析路径去重并编译；单个脚本可用 `xgc script-check <脚本.lua>` 预检。XGC **没有**旧端 `xgame-editor --export-script-api`；不要用旧目录里的 API 导出文件推断当前绑定，直接用迁移回执或源码。脚本语义（同帧读写、帧末命令结算、缺失实体 no-op、存档/读档帧末等）与旧端差异见 XGC 源码模块文档与 CUTOVER，不在此展开。
 
@@ -176,12 +181,12 @@ extra=[] xgc=[add,log,remove,set]
 ## 5. 实体 ID 与 `entity-id-map.json`
 
 - 旧场景里的实体 ID 在迁移时会被重写成新项目内 ID；同文件与跨文件引用（父子、组件内实体引用、预制体 `source_id`）同步重写。迁移输出 `entity-id-map.json` 记录每个文件的旧 ID → 新 ID，用于审计、对表和故障排查；**不要手工编辑**，它是迁移结果不是输入。
-- 本轮 XGame 实测：输入 5 个文件（4 场景 + `Prefabs/Pillar.prefab`）；映射条数 `character=6`、`components=4`、`sandbox=1`、`showcase=24`、`Pillar=3`；共 38 个旧 ID；`showcase.ron` 的映射为恒等（1→1 … 24→24）；`next_entity_id` 水位为 39。恢复旧项目水位时，`migrate` 会保留/重算到所有文件最大 ID 之后；之后编辑/探针会推进它（探针副本里看到更大的 `next_entity_id` 属正常，如 42，不是迁移基准）。
-- 文件结构（格式版本 1）：
+- XGame 的[实际映射](../../projects/XGame/entity-id-map.json)覆盖 4 个场景和 `Prefabs/Pillar.prefab.ron`，共 38 个 ID。`character` 分配 1–6，`components` 分配 7–10，`sandbox` 分配 11，`showcase` 分配 12–35，`Pillar` 分配 36–38。迁移结束时 `next_entity_id` 为 39。旧 `showcase` 的 1 和 30 分别对应 12 和 35。
+- 文件结构节选（格式版本 1）
   ```json
-  {"format_version":1,"files":[{"source":"Scenes/character.ron","target":"scenes/character.json","ids":{"1":"1", "...":"..."}}, ...]}
+  {"format_version":1,"files":[{"source":"Scenes/components.ron","target":"scenes/components.json","ids":{"1":"7","2":"8","3":"9","4":"10"}}]}
   ```
-- 跨进程语义：新 ID 在磁盘 JSON/MCP/CLI 中一律十进制字符串；`u64::MAX` 是坏数据哨兵（读盘即拒）；实体 ID 的持久身份跨保存/装载/进程不变，`EntityKey`（index+generation）只是运行时换代，不是持久 ID。预制体 `source_id` 是跨文件引用，**预制体不允许重复 ID 自动修复**；场景内重复 ID 会在加载边界重分配，并由 `check` 的只读诊断报出。详见 [reference.md](reference.md) §4.4。
+- 持久 ID 跨保存、装载与进程保持身份。`EntityKey` 的索引和代际供运行时使用。原生项目检查会报告同一世界内和跨文件的 ID 重复，不能依靠加载时自动重分配来修复。预制体 `source_id` 是跨文件引用。详见[参考手册](reference.md) §4.4。
 - 原生项目升级（v1–v4）与旧 RON 迁移对 ID 的策略不同：v3/v4 保留逻辑名、入口、构建顺序与已有 ID 水位；v1/v2 按世界路径建立逻辑登记，需要恢复旧 RON 逻辑名时应从 RON 项目重新迁移。升级后仍需跑 `check` 验证跨文件引用。
 
 ---
@@ -222,36 +227,35 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 
 ## 8. 冻结、发布与回滚演练（LanternHarbor 实测 + 建议步骤）
 
-**截至 2026-12-28**
+旧引擎源码和原项目冻结在 `xgame-freeze-2026-12-28`（`1734c51`）。需要重建旧版本时，在独立目录检出该标签。当前工作区仅构建 XGC，迁移测试只需 §1 的输入文件。
 
 - 用 `xgc pack` 构建独立发布目录，再按[发布者签名](user-guide.md#95-发布者签名)签发和验签。项目写入与发布目录交换分别加锁。发布进程中断时按[离线恢复步骤](user-guide.md#97-发布中断后离线恢复)处理。保留独立的已验收包用于业务回滚，成功打包会清理 previous。
 - LanternHarbor 的[包级演练](../acceptance/m6-real/evidence/drill/drill-summary.json)覆盖 XGC 版本间回滚、中断恢复和篡改拒载。[新旧引擎隔离回滚](../acceptance/m6-real/README.md#新旧引擎隔离回滚)验证两套引擎切换和启动失败后的恢复。若隔离切换脚本本身被终止，保留原目录和两份清单摘要，按[切换脚本中断后恢复旧包](../acceptance/m6-real/README.md#切换脚本中断后恢复旧包)复验。
 - LanternHarbor 无原生插件。编辑器截图、严格画面对照和性能验收以[当前复验结论](../acceptance/m6-real/README.md#0-结论摘要)为准。
 - 打包证据（CUTOVER 打包段）：现版原生行为包 44 个登记文件，含 4 个 XGCB 与两份原始插件文件；完整性/授权失败退出 1，CLI 参数/场景/步数错误退出 2；已有 XGCB 包从原生项目重新运行 `xgc pack`，原生项目与场景版本不变；包内哈希与插件授权必须匹配。
 
-**演练步骤（LanternHarbor 已按此思路跑通；可照做）：**
+**复验已迁入的 XGame**
+
+继续使用 §1 和 §2 的 `$built`、`$sample` 和 `$target`。确认插件来自可信构建后，用同一份授权运行项目和包。打包使用整项目 `pack`，无需先运行资产型 `cook`。
 
 ```powershell
-# 0) 冻结：记录旧端与新端各自 commit/tag、工具链版本、Cargo.lock 哈希、GPU/驱动指纹
-git -C <repo> rev-parse HEAD
-.\xgc\target\debug\xgc.exe gpu-env <证据目录>   # 参考集同机生成/比对用；参数见 reference
-
-# 1) 在干净新目录迁移 + 体检（不要覆盖旧项目）
-.\xgc\target\debug\xgc.exe migrate <旧项目> <冻结目录>\project --plugin-map <map>
-.\xgc\target\debug\xgc.exe check <冻结目录>\project
-
-# 2) 打包到新目录，并验证整包
-.\xgc\target\debug\xgc.exe cook <冻结目录>\project <冻结目录>\cook
-.\xgc\target\debug\xgc.exe pack <冻结目录>\project <冻结目录>\package
-.\xgc\target\debug\xgc.exe run-cooked <冻结目录>\package 60 --trust-native-plugin "<DLL>:<描述>"   # 仅当项目带原生行为
-
-# 3) 记录证据：check 输出、gate 结果、包内 cook.json 哈希、run-cooked 统计、回放/截图、耗时
-# 4) 回滚演练：停止新包 -> 切回旧端 commit/tag 或上一份通过验收的旧包；确认旧项目/旧包未被迁移改写
+$dllHash = (Get-FileHash -LiteralPath $built).Hash.ToLowerInvariant()
+$metaHash = (Get-FileHash -LiteralPath "$sample/plugin.json").Hash.ToLowerInvariant()
+$trust = "${dllHash}:$metaHash"
+$package = 'tmp\xgc-xgame-migrated-package'
+.\xgc\target\debug\xgc-player.exe $target 300 --scene Scenes/components.ron --trust-native-plugin $trust
+if ($LASTEXITCODE -ne 0) { throw '原生项目回放失败' }
+.\xgc\target\debug\xgc.exe pack $target $package
+if ($LASTEXITCODE -ne 0) { throw '整项目打包失败' }
+.\xgc\target\debug\xgc.exe run-cooked $package 300 --scene Scenes/components.ron --trust-native-plugin $trust
+if ($LASTEXITCODE -ne 0) { throw '整包回放失败' }
 ```
 
-- **保留旧端和旧包**。回退时用旧引擎打开它自己的包。要退回上一版 XGC，切回独立备份的完整发布目录和对应签名。不要手动删除带事务标记的目录。
+2026-12-28 在冻结输入上复核时，项目与整包运行 300 步后的摘要均为 `24cbb54fb1a09fc6`，终态为 4 个实体、1 个脚本。该结果只验证这组输入和构建的固定步回放。
+
+- **保留独立的回滚副本**。冻结时记录版本、工具链、项目检查、构建摘要和授权来源。退回上一版 XGC 时恢复对应播放器、完整包和签名。退回旧引擎时使用旧版本自己的项目与包。请勿手动删除带事务标记的目录。
 - **冻结一致性**：旧端参考图/证据必须在同一 GPU/驱动/字体环境生成（`env.json`），否则 `gate` 总差异不可比；`xgc/acceptance/` 当前未见 `env.json`/`showcase.json`，按 [acceptance README](../acceptance/README.md) 重生成。
-- **仍待验收**。第二台物理机复验、插件授权包的冻结与回滚、同一生产发布周期的新旧包并存与替换仍未完成。旧端继续承担正式发布。
+- **验收边界**。源码冻结、样例回放和 LanternHarbor 的隔离演练分别有独立证据。正式发布周期和插件授权包的端到端回滚请看[割接记录](../CUTOVER.md)。
 
 ---
 
@@ -259,12 +263,12 @@ git -C <repo> rev-parse HEAD
 
 **验收清单（建议按顺序）：**
 
-1. `xgc check <新目录>` → `problems=0`、`check: OK`（退出 0）；旧项目源目录未被修改（CUTOVER 记录逐字节核对；本轮未重做）。
+1. `xgc check <新目录>` 输出 `problems=0`、`check: OK`，退出 0。另核对源项目未变，冻结样例可重跑 §1 的提取脚本。
 2. 脚本：`xgc script-check` 抽查迁移脚本；`migrate` 回执 Lua 审计核对（以最新回执为准，当前 `legacy=182 registered=182 missing=0 standard_only=0 extra=0`）。
 3. 运行：`xgc-player <新目录>`（原生行为带 `--trust-native-plugin`）或 `xgc run-world` / `xgc run-scripts` / `xgc trace`；对照 CUTOVER 的样例/状态哈希。
 4. 视觉/门禁：`xgc gate`（同机参考）与 `xgc parity`；跨机先重生成参考。
-5. 打包：`xgc cook` → `xgc pack` → `xgc run-cooked`；核对包内文件/哈希；原生插件授权两段哈希一致。
-6. 三关/独立项目：`xgc/acceptance/m2-course/verify.ps1`（约 10 分 21 秒窗口回放）或 lead 指定的独立项目取证。
+5. 整项目打包后运行 `xgc run-cooked`，核对文件哈希和插件授权。带插件项目的示例见 §8。
+6. 按[三关回放](../acceptance/m2-course/README.md)或独立项目的验收程序留存证据。
 7. 门禁：`tools/check-docs.ps1 -Enforce`、`tools/check-no-compat.ps1 -Enforce`、`cargo test ...`；结果与日志归档。
 8. 按 §8 复核冻结和回滚。切换前保存可运行的旧端、旧包及其校验记录。
 
@@ -277,7 +281,7 @@ git -C <repo> rev-parse HEAD
 | 目标目录已存在 / 重复升级 | 2 | 迁移只写新目录；换目录，别手改目标或清空后复用。 |
 | 原生行为迁移成功但运行报授权/加载失败 | 1 | 核对 `project.xgc.native_plugins` 与 `--trust-native-plugin` 的两段哈希（DLL 与描述 JSON），以及与 `--plugin-map` 时使用的哈希一致；缺一段或大小写不对都会被拒。 |
 | 旧项目有变体/嵌套预制体，迁移后编辑报拒绝 | 1/2 或工具 `isError` | 检查基资产、挂载 GUID、内外层来源映射和覆盖路径，见 §7。 |
-| `xgc migrate` 成功但 `check` 报 `duplicate_ids` | 2 | 旧项目可能存在跨文件/重复 ID；迁移会做映射，但旧 RON 内重复且不可消解时需先在旧项目修正或按 CUTOVER 的 ID 规则处理；不要手改 `entity-id-map.json`。 |
+| `xgc check` 报 `project.duplicate_id` 或 `WORLD.DUP_ENTITY` | 2 | 核对项目与世界内 ID 分配。旧 RON 同文件重复时先修复源数据副本，再重新迁移。保持 `entity-id-map.json` 为只读审计记录。 |
 | `xgc pack` 失败后目录里多了 previous/标记 | 1/2 | 设计行为：旧输出保留，下一次打包自动恢复；不要手工删 previous/标记目录。 |
 | 迁移脚本里用到 `error`/`warn` | — | 两者已按旧签名重新绑定（`warn(ctx,msg)`/`error(ctx,msg)` 写 stderr 不抛错；非表首参回退 Lua 标准语义），审计 `registered=182`、`missing=0`，无需处理。 |
 
@@ -285,21 +289,19 @@ git -C <repo> rev-parse HEAD
 
 ## 10. 禁止运行时兼容层与离线一次性迁入边界（原则）
 
-- **迁移 = 替换 + 拆除**：一个概念一个类型、一个真相源；旧类型/旧文件/旧测试/旧文档不和新实现并存；禁止 `V2`/`legacy`/shim/`#[deprecated]` 别名/`serde(alias)`/双读双写/“暂时保留”。XGC 运行时只认当前版本；未知字段严格拒绝；旧格式只在 `migrate` 里出现。`tools/check-no-compat.ps1 -Enforce` 守住这条基线（只许降，不许升；本轮 471 处在基线内）。
+- 一个概念只有一套实现，数据一次性迁入。XGC 运行时只认当前版本。用 `tools/check-no-compat.ps1 -Enforce` 检查旧接口残留，基线只许下降。
 - **一次性迁入的边界**：
-  - 输入：旧 RON 项目（`project.ron` + 场景 v2 + 预制体 v6 + 资产/脚本/输入）、原生 `project.xgc` v1–v4 及其登记世界/预制体、显式 `--plugin-map` 与旧行为 DLL/描述。
+  - 输入包括旧 RON 项目、原生 `project.xgc` v1–v4 与已登记的世界和预制体。迁移旧行为还需显式提供 `--plugin-map`、XGC 插件 DLL 和原始描述。
   - 输出：全新目录（v4/v7/v9 + `.meta` + `entity-id-map.json`）；旧项目不原地改、不双写、不被 XGC 运行时读取。
-  - 工具：`xgc migrate`（旧 RON/原生升级）、`xgc check`（只读体检，可读旧项目作迁移前体检；也用于 `unsafe_paths`/`duplicate_ids`）、`xgc verify-migration`（单场景逐字段比对）、`xgc script-check`（脚本预检）。
-  - 回滚：靠旧端仓库/tag、旧项目和旧包并存，以及写入层事务/打包 previous；**不靠** XGC 运行时读旧格式或兼容层。
+  - `xgc check` 用于迁移前后的只读检查，`xgc migrate` 负责转换，`xgc verify-migration` 对照单场景，`xgc script-check` 预检脚本。
+  - 业务回滚使用冻结版本或已备份的完整包。写入事务的自动恢复只负责处理中断。
   - 离线：整个迁移/体检/播放/打包流程不需要网络；`--offline` 构建；插件执行需要显式授权，但迁移/体检/打包只读插件文件。
-- **不要做的事**：把旧 `xgame-*` crate 加进 `xgc` 依赖；把旧 RON 读取/自动升级塞进编辑器、播放器、`check` 或存储层；为“先跑起来”在 XGC 里加旧组件别名/旧字段默认/双格式读取；在旧项目上原地写新格式；把 `entity-id-map.json` 当输入手改；把 `m6-real`/`m1` 等临时取证目录当仓库参考集。
+- 保持单一运行路径。旧项目只允许离线预检和迁移，编辑器、播放器与存储层不读取旧项目。不要在源工程上原地转换，也不要把 `entity-id-map.json` 当作迁移输入手工修改。
 
 ---
 
-## 11. 与其他文档的差异与待收口项
+## 11. 记录口径
 
-- **Lua 审计**：M4 收口后为 `182/182/0/0/0`（`extra=[]`、`xgc=[add,log,remove,set]`，18 分类 `absent` 全空；源码/回归/`tmp/xgc-m4-audit/final.md` 一致）；`180/2/2`、`178/4`、`169/13` 都是历史切片。若 `migrate` 回执仍打印旧数字，说明用的是旧二进制，重建后再跑。
-- 用 `tools/list` 核对目标构建的工具目录，见 [reference.md](reference.md) §3.1。
-- **冻结、发布与回滚**见 §8，未关闭的割接条件见 [CUTOVER](../CUTOVER.md#仍开放的割接条件)。
-- **旧 XGame 源目录逐字节未重比对**：本轮实测的是迁移输出与 `check`、Lua 审计；源目录逐字节核对与 v6 原生升级证据引用 CUTOVER。
-- **`xgc/README.md` 的“默认资产”说明**：仓库内未找到成文决策（仅 `CUTOVER.md:221` 的 S5 样本路径含“默认资产路径”）；`user-guide.md` §10 已按可验证行为解释边界并注明出处缺失，若 lead 有原始依据请补进 CUTOVER/README。
+- Lua 名称审计见 §4，早期回执里的 `180/2/2`、`178/4`、`169/13` 是历史结果。复验时先重建工具。
+- 用 `tools/list` 核对目标构建的工具目录，见[参考手册](reference.md) §3.1。
+- 冻结、发布与回滚见 §8。各轮测试的覆盖范围及未通过项见[割接记录](../CUTOVER.md)。

@@ -3,19 +3,15 @@
 //! 真实旧工程必须 0 问题（这是 M6 门禁「迁移后 check 0 问题」的入口）；坏工程
 //! 必须按 0/1/2 契约给退出码，而不是把目录当世界 JSON 读出一句「拒绝访问」。
 
+#[path = "../../../tests/support/migration.rs"]
+mod migration;
+
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 fn xgc() -> Command {
     Command::new(env!("CARGO_BIN_EXE_xgc"))
-}
-
-fn real_project() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../projects/XGame")
-        .canonicalize()
-        .expect("找不到 projects/XGame")
 }
 
 fn fixture(label: &str, project_ron: Option<&str>) -> PathBuf {
@@ -31,7 +27,7 @@ fn fixture(label: &str, project_ron: Option<&str>) -> PathBuf {
 
 #[test]
 fn real_project_passes() {
-    let output = xgc().arg("check").arg(real_project()).output().unwrap();
+    let output = xgc().arg("check").arg(migration::root()).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         output.status.success(),

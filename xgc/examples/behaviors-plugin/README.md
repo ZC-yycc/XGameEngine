@@ -1,6 +1,8 @@
-# BehaviorsDemo 原生插件样例
+# XGame 原生行为插件
 
-这是一个独立构建的 Windows MSVC Rust DLL。它用 `xgc_plugin_descriptor_v1` 导出 Spinner 和 Bobber，对照旧引擎的 `BehaviorsDemo`。回放使用 XGC 共用固定步宿主 `ScriptedRunner`，不需要渲染器或 GPU。Windows 播放器、[Editor Play](#编辑器播放)和 [Agent 预览](#agent-预览与回放)需要启动者显式授权，编辑态不装载插件。
+[XGame](../../../projects/XGame/) 的 Spinner 和 Bobber 使用本目录的 Windows MSVC Rust DLL，通过 `xgc_plugin_descriptor_v1` 导出。日常使用按[一键构建与示例工程](../../docs/user-guide.md#21-一键构建与示例工程)操作。`.\一键构建.cmd -PrepareProject` 生成可编辑的源码工程和本次构建的授权值，默认构建则生成完整的 `dist/XGC`。
+
+以下命令用于单独开发插件、重现旧数据迁移和验证回放。无头回放使用 XGC 共用固定步宿主 `ScriptedRunner`，无需渲染器或 GPU。[编辑器播放](#编辑器播放)、播放器和 [Agent 预览](#agent-预览与回放)执行原生行为时都需要可信构建的授权。
 
 [作者描述](plugin.json)是组件 ID、字段顺序、默认值和钩子访问声明的唯一来源。[构建脚本](build.rs)用共用描述解析器和 SHA-256 生成 DLL 内的回调号、字段槽、钩子掩码和描述摘要。宿主用同一份原始字节注册项目组件，读取 World 列，验证 ABI 输出再提交变换。摘要只复核文件身份，不能为未知 DLL 授权。
 
@@ -23,31 +25,41 @@ cargo run --manifest-path "$sample/Cargo.toml" --example replay --release --lock
 
 ## 迁移 XGame 项目
 
-使用上面已构建且受信的 `$built`，在仓库根目录执行。映射准备脚本将 [旧名和字段对应关系](migration-components.json)、原始描述和 DLL 摘要绑定在一起，只复制和计算摘要，不加载 DLL。为每个输出指定尚不存在的目录。
+本节只用于复现冻结版本的转换。仓库里的 `projects/XGame` 已是原生项目。使用上面构建且可信的 `$built`，在仓库根执行。先从 `xgame-freeze-2026-12-28` 提取迁移输入，缺少冻结提交时见[迁移指南](../../docs/migration-guide.md#提取冻结版本的-xgame-输入)。准备脚本将[旧名和字段对应关系](migration-components.json)、原始描述和 DLL 摘要绑定在一起，准备过程中不加载 DLL。每个输出目录都应为新路径。
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-migration-inputs.ps1
+if ($LASTEXITCODE -ne 0) { throw '冻结输入校验失败' }
+$source = 'tmp/xgc-migration-inputs/XGame'
 cargo build --manifest-path xgc/Cargo.toml --locked --offline --jobs 1 -p xgc-cli -p xgc-player
+if ($LASTEXITCODE -ne 0) { throw 'XGC 工具构建失败' }
 $mapDir = 'tmp/xgc-behaviors-map'
 $project = 'tmp/xgc-project'
 $map = & "$sample/prepare-migration.ps1" -Dll $built -OutDir $mapDir
 $cli = 'xgc/target/debug/xgc.exe'
-& $cli migrate projects/XGame $project --plugin-map $map --dry-run
-& $cli migrate projects/XGame $project --plugin-map $map
+& $cli migrate $source $project --plugin-map $map --dry-run
+if ($LASTEXITCODE -ne 0) { throw '预检失败' }
+& $cli migrate $source $project --plugin-map $map
+if ($LASTEXITCODE -ne 0) { throw '迁移失败' }
 & $cli check $project
+if ($LASTEXITCODE -ne 0) { throw '项目检查失败' }
 $dllHash = (Get-FileHash -LiteralPath $built).Hash.ToLowerInvariant()
 $metadataHash = (Get-FileHash -LiteralPath "$sample/plugin.json").Hash.ToLowerInvariant()
 $trust = "${dllHash}:$metadataHash"
 & xgc/target/debug/xgc-player.exe $project 300 --scene Scenes/components.ron --trust-native-plugin $trust
+if ($LASTEXITCODE -ne 0) { throw '项目回放失败' }
 
 $package = 'tmp/xgc-behaviors-package'
 & $cli pack $project $package
+if ($LASTEXITCODE -ne 0) { throw '项目打包失败' }
 & $cli run-cooked $package 300 --scene Scenes/components.ron --trust-native-plugin $trust
+if ($LASTEXITCODE -ne 0) { throw '整包回放失败' }
 & xgc/target/debug/xgc-player.exe $package --scene Scenes/components.ron --trust-native-plugin $trust
 ```
 
 省略播放器帧数会打开窗口。游戏包不再需要源项目，但必须用可信构建产物的两个摘要授权，不从游戏包获取授权值。每个插件传入一次 `--trust-native-plugin`。只有整项目 `pack` 收录插件，资产型 `cook` 和单世界 `pack` 不支持带原生插件的项目。
 
-同一个映射也可升级带旧行为记录的原生项目。用旧原生项目目录替换 `projects/XGame`，输出仍为全新目录。
+`Scenes/components.ron` 是保留的逻辑场景名，对应原生世界 `scenes/components.json`。同一个映射也可升级带旧行为记录的原生项目。将 `$source` 换成该工程目录，输出仍为全新目录。
 
 ## 编辑器播放
 
@@ -104,7 +116,7 @@ sim_replay  {"trace_id":"tr-0"}
 
 ## 同机画面对照
 
-从旧 XGame 副本取出 `Scenes/components.ron`、`Scripts/Components/Spinner.lua` 和其 `.meta`、`input.ron` 及 `project.ron`，保留相对路径。清单名称改为 `BehaviorsDemo`，入口和构建顺序只登记 `Scenes/components.ron`，其余设置不变。按清单创建内容目录，把与旧编辑器同一构建的可信 `xgame_project.dll` 放进 `Plugins/`。
+从[冻结版输入](#迁移-xgame-项目)的 `$source` 复制 `Scenes/components.ron`、`Scripts/Components/Spinner.lua` 和其 `.meta`、`input.ron` 及 `project.ron`，保留相对路径。清单名称改为 `BehaviorsDemo`，入口和构建顺序只登记 `Scenes/components.ron`，其余设置不变。按清单创建内容目录，把与旧编辑器同一构建的可信 `xgame_project.dll` 放进 `Plugins/`。
 
 在验收机用可信冻版旧编辑器，对这份独立 `BehaviorsDemo` 旧项目运行无输入的 `--headless --frames N --report frame-N.json --dump-scene frame-N.ron --shot-size 1280x720 --screenshot frame-N.png`，`N` 取 1、30、60、90、120、150、300。末尾传旧项目路径。不传相机覆盖，七次都须确认 stderr 显示加载了这份旧项目的 `Plugins/xgame_project.dll`，并从快照确认 Spinner 与 Bobber 实际更新。不要用旧项目未加载插件的截图或玩家窗口的固定机位。保留报告和图片，换验收机或驱动后重新抓取。
 

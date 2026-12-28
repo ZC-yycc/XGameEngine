@@ -15,8 +15,8 @@
 ```powershell
 cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli -p xgc-player
 cargo build --manifest-path xgc/Cargo.toml --locked --offline -p xgc-cli --example m2_course
-New-Item -ItemType Directory -Path tmp -Force | Out-Null
-.\xgc\target\debug\xgc.exe migrate projects/XGame tmp/xgc-m2-migrated --plugin-map $map
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/restore-migration-inputs.ps1
+.\xgc\target\debug\xgc.exe migrate tmp/xgc-migration-inputs/XGame tmp/xgc-m2-migrated --plugin-map $map
 .\xgc\target\debug\examples\m2_course.exe tmp/xgc-m2-migrated tmp/xgc-m2-course
 .\xgc\target\debug\xgc.exe check tmp/xgc-m2-course
 .\xgc\target\debug\xgc-player.exe tmp/xgc-m2-course

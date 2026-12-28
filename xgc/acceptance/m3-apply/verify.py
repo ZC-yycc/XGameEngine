@@ -137,8 +137,11 @@ def main():
     out = args.output.resolve()
     out.mkdir(parents=True)
     base = out / "base"
+    run(out, "restore", ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                        ROOT / "tools/restore-migration-inputs.ps1"])
     run(out, "build", ["cargo", "build", "--offline", "--locked", "-p", "xgc-cli"])
-    run(out, "migrate", [CLI, "migrate", ROOT / "projects/XGame", base, "--plugin-map", args.plugin_map.resolve()])
+    run(out, "migrate", [CLI, "migrate", ROOT / "tmp/xgc-migration-inputs/XGame", base,
+                        "--plugin-map", args.plugin_map.resolve()])
     toolbar(out, "toolbar_prefab_edit_migrated_project", XGC_PREFAB_EDIT_PROJECT=str(base))
     initial = digests(base)
     report = {"cli_sha256": hashlib.sha256(CLI.read_bytes()).hexdigest(), "baseline": initial}

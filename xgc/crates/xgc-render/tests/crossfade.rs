@@ -21,10 +21,6 @@ fn pose_delta(a: &[[f32; 16]], b: &[[f32; 16]]) -> f32 {
 #[test]
 fn crossfade_moves_from_the_old_clip_to_the_new_clip() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
@@ -89,10 +85,6 @@ fn crossfade_moves_from_the_old_clip_to_the_new_clip() {
 #[test]
 fn missing_old_clip_falls_back_to_the_new_one() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
@@ -123,10 +115,6 @@ fn missing_old_clip_falls_back_to_the_new_one() {
 #[test]
 fn root_motion_axis_strip_restores_the_bind_translation() {
     let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return;
-    }
     let mut cache = MeshCache::new(root);
     let mesh = cache.get("Fox.gltf").unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();

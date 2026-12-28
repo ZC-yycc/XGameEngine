@@ -1,3 +1,6 @@
+#[path = "../../../../tests/support/migration.rs"]
+mod migration;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -48,9 +51,9 @@ fn authored_stages_have_a_follow_camera_visible_geometry_and_controls() {
     let root = std::env::temp_dir().join(format!("xgc-m2-course-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let scratch = Scratch(root);
-    let original = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let original = migration::root();
     let legacy_templates = scratch.0.join("legacy-templates");
-    copy_legacy_templates(&original, &legacy_templates);
+    copy_legacy_templates(original, &legacy_templates);
     let migrated = scratch.0.join("migrated");
     let generated = scratch.0.join("generated");
     xgc_migrate::migrate_old_project(&legacy_templates, &migrated, false).unwrap();

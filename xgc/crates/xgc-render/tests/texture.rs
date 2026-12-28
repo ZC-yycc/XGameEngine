@@ -13,10 +13,6 @@ static GPU_LOCK: Mutex<()> = Mutex::new(());
 #[test]
 fn png_decode_keeps_size_and_channels() {
     let path = Path::new("../../../projects/XGame/Resources/Texture.png");
-    if !path.exists() {
-        eprintln!("skip: 没有样例贴图");
-        return;
-    }
     let bytes = std::fs::read(path).unwrap();
     let texture = TextureData::from_png(&bytes).unwrap();
     assert_eq!((texture.width, texture.height), (1024, 1024));
@@ -42,10 +38,6 @@ fn fox_renders_with_albedo_texture() {
     }
     let root = Path::new("../../../projects/XGame");
     let model = "Resources/Fox.gltf";
-    if !root.join(model).exists() {
-        eprintln!("skip: 没有样例模型");
-        return;
-    }
     // 先确认模型确实带贴图，免得测试在"没贴图"时也通过。
     let mesh = load_gltf(&root.join(model)).unwrap();
     assert!(mesh.texture.is_some(), "Fox 应该有基色贴图");

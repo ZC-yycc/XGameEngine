@@ -60,8 +60,8 @@ if (!$CompareOnly) {
         if (!(Test-Path -LiteralPath $program -PathType Leaf)) { throw "Missing executable: $program" }
     }
     if (Test-Path -LiteralPath $out) { throw "Output already exists: $out" }
+    $legacy = & (Join-Path $PSScriptRoot '../../../tools/restore-migration-inputs.ps1')
     [void][IO.Directory]::CreateDirectory($out)
-    $legacy = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../../projects/XGame')).Path
     $migrated = Join-Path $out 'migrated'
     $project = Join-Path $out 'project'
     $package = Join-Path $out 'package'

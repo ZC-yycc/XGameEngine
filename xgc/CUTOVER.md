@@ -1,6 +1,14 @@
-# XGC 割接验收（未完成）
+# XGC 割接验收
 
-> 结论：**XGameEngine → XGame Core 的完整割接尚未达成。**
+## 产品切换
+
+2026-12-28 起主线只构建 XGC。[一键构建](../README.md)统一发布编辑器、播放器、CLI 和 XGame 项目。原引擎与插件只存在于[冻结版本](../Docs/决策记录.md#产品切换)。项目迁移和插件绑定可按[迁移指南](docs/migration-guide.md)复核。
+
+- 迁入 4 个场景、35 个实体、230 个组件及 1 个含 3 个实体的预制体。原生项目体检无问题，整包含 44 个文件。
+- 使用相同插件授权，以原生项目、整包播放器及 CLI 各回放 300 步，三路终态哈希逐场景相同。showcase 为 `812560d38b9fc54d`，character 为 `3fd4dc6216db05a7`，components 为 `24cbb54fb1a09fc6`，sandbox 为 `2cbe12014f40781d`。组件场景的 Start 和 Destroy 各执行一次，错误或缺失的授权均被拒绝。
+- 此项记录代码与数据切换。实窗延迟、同批性能及发布档仍按下表单独验收。旧端实际命令只适用于对应日期的冻结检出。
+
+> [当前开放项](#仍开放的割接条件)与历史复验分开记录。
 > 本文件只记录可复现证据与未满足项；能力状态见 [STATUS.md](STATUS.md)。
 >
 > 现行门槛见[仍开放的割接条件](#仍开放的割接条件)，预制体见[12 月 26 日复验](acceptance/m3-apply/README.md)，静态城与骨骼人群见 [S1 复验](acceptance/s1/README.md)和 [S3 复验](acceptance/s3/README.md)，其余性能数字见[12 月 25 日全量复测](#2026-12-25-全量复测校准)。2026-12-22 与 2026-12-18 的收口记录保留在文末对应复验纪要，包含 M0、M1、M3、M4、M5、M6 门槛的既有证据。
@@ -1428,7 +1436,7 @@ P0/P1、182 个 Lua 绑定、两层挂载的脚本生成与分支销毁，以及
 | M1 | 10 项 Agent 功能已具备。当前 200 行实测 7,699 B / 3,936 token，旧 5,973 B / 2,770 token 参考的同口径复现仍待补齐。 |
 | M3 | [预制体写回](acceptance/m3-apply/README.md)、[三档实窗操作](acceptance/m3-mouse/README.md)和 [S6 原生窗口](acceptance/s6/README.md#2026-12-28-原生根窗口与编辑操作)已复核到 GPU 合成与 CPU `present` 返回。[根窗口重绘前发送点击](acceptance/s6/README.md#根窗口重绘前发送点击)已替换输入顺延，五轮 300 步复验通过。[桌面首像素输出](acceptance/s6/README.md#桌面首像素输出)已逐帧核对，150 次提交有 24 次取得有效时刻。第五轮 5 次有效输出的耗时下界都超过本轮最长输出间隔的两倍。[两批分段复验](acceptance/s6/README.md#队列完成后的等待)共 45 个有效输出，主要等待都在呈现队列操作完成后，未复现原峰值。[两批呈现模式对照](acceptance/s6/README.md#呈现模式对照与末帧)未证实切换 Mailbox 能稳定缩短延迟。[连续提交对照](acceptance/s6/README.md#连续提交与超限复现)复现 9 次超过两个刷新周期的延迟，其中 7 次发生在末帧之前。驱动与桌面合成的分段定位及延迟消除仍待验证。 |
 | M5 | [M0 三项微基准](bench/README.md)、[M5 十万实体状态哈希](bench/README.md#无写入时的状态哈希)、[一万条字段命令](bench/README.md#一万条字段命令)、[万实体二进制快照](bench/README.md#万实体二进制快照)、[万实体脚本分发](bench/README.md#万实体脚本分发)、[五千动态盒物理步](bench/README.md#五千动态盒物理步)和[四线程资产导入](bench/README.md#四线程资产导入)已接入 PR 和推送时的同机性能回归检查。[十万实例渲染提交](bench/README.md#十万实例渲染提交)通过显卡机两轮对照，CI 离线复核。[S1 两档静态城](acceptance/s1/README.md#2026-12-28-两档自动验收)、[S2、S4 物理场与脚本城](acceptance/README.md#物理场与脚本城中档复测)、[S3 骨骼人群](acceptance/s3/README.md#2026-12-28-中档自动验收)和 [S6 五万实体编辑器](acceptance/s6/README.md#2026-12-28-中档自动验收)均已接入本机中档采集和 CI 离线复核。[S5 预热后实窗与离屏](acceptance/s5/README.md#2026-12-26-实窗淘汰与提交耗时)五对复验通过。[未预热首遍](acceptance/s5/README.md#未预热首遍的实窗与离屏)实窗五轮 p99 达标，[NVMe 离屏五轮达标、机械盘五轮未达](acceptance/s5/README.md#2026-12-27-读盘与解码重叠)。[实窗记录已切到后台写入，五对分段计时已复核](acceptance/s5/README.md#2026-12-27-机械盘实窗检查点)。[独立副本实窗工作集与专用显存](acceptance/s5/README.md#2026-12-27-实窗工作集与专用显存)两组各五轮通过。[多级 LOD 进入边界的预取](acceptance/s5/README.md#2026-12-27-多级-lod-首次可见)已通过五对复验。[首区预取与设备初始化并行](acceptance/s5/README.md#2026-12-27-首区预取与设备初始化并行)后，实窗五轮首区等待均为零。[预取等待已逐帧分段，机械盘离屏五轮均未通过](acceptance/s5/README.md#2026-12-27-首遍预取等待分段)。[发布包模型重读与三档发布包首帧已复测](acceptance/s5/README.md#2026-12-27-发布包摘要与首帧)。S1 完整批次通过，[初测 200k 原生首帧超限与验收机重启](acceptance/s1/README.md#中断与超限记录)原因仍待查。[预取失败后重读恢复也会使本轮失败，分区 35 和 124 的新样本已复核](acceptance/s5/README.md#2026-12-28-分区解码失败取证)。[S5 联合实测](acceptance/s5/README.md#2026-12-28-联合实测与分区-67)的五轮实窗提交达标，机械盘离屏五轮超限，显存第 5 轮因分区 67 的 CRC 错误失败。[首区后台编译与超距分区排除](acceptance/s5/README.md#2026-12-28-首区编译与阴影拟合)已接入，实窗第二对因分区 85 解码失败中断。[S1、S5 程序校验与异常副本回放](acceptance/s5/README.md#2026-12-28-验收机与程序校验)已完成。验收机内存诊断失败，暂停本机批量采集。[六场景中档联合入口](acceptance/README.md#六场景中档联合验收)和[六场景离线包](acceptance/README.md#六场景离线包)已接入，现有各场景原件不能合并为同批通过。读取异常根因及稳定性、机械盘离屏提交、首次进入后续分区的实窗长卡顿、同批复验、全套中档自动验收与发布档仍开放。根窗口实测范围见 M3。 |
-| M6 | [发布者签名与本机搬迁](acceptance/m6-real/README.md#发布者签名与本机搬迁)、[新旧引擎隔离回滚](acceptance/m6-real/README.md#新旧引擎隔离回滚)、[发布进程中断与离线恢复](acceptance/m6-real/README.md#发布进程中断与离线恢复)、[切换脚本中断后恢复旧包](acceptance/m6-real/README.md#切换脚本中断后恢复旧包)已在本机复验。跨机隔离回滚仍待第二台物理验收机，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
+| M6 | [发布者签名与本机搬迁](acceptance/m6-real/README.md#发布者签名与本机搬迁)、[新旧引擎隔离回滚](acceptance/m6-real/README.md#新旧引擎隔离回滚)、[发布进程中断与离线恢复](acceptance/m6-real/README.md#发布进程中断与离线恢复)、[切换脚本中断后恢复旧包](acceptance/m6-real/README.md#切换脚本中断后恢复旧包)已在本机复验。第二台物理机隔离回滚按本次范围暂缓，完整性能验收见 M5。刚体睡眠稳态整帧零分配已在本机 Debug / Release 关闭。 |
 
 ### 2026-12-21 继续审计结论
 

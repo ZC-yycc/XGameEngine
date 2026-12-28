@@ -63,11 +63,6 @@ fn render_asset(asset: &str, base_color: [f32; 4]) -> [u8; 4] {
 
 #[test]
 fn real_material_asset_multiplies_base_color() {
-    let root = Path::new("../../../projects/XGame");
-    if !root.join("Resources/Materials/Concrete.mat").exists() {
-        eprintln!("skip: 没有真实项目材质资产");
-        return;
-    }
     if GpuContext::headless().is_err() {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
@@ -109,10 +104,6 @@ fn missing_material_asset_falls_back_to_model_material() {
 #[test]
 fn parses_real_material_files_and_sanitizes() {
     let root = Path::new("../../../projects/XGame/Resources/Materials");
-    if !root.exists() {
-        eprintln!("skip: 没有真实项目材质目录");
-        return;
-    }
     let text = std::fs::read_to_string(root.join("Wood.mat")).unwrap();
     let wood = MaterialAsset::from_ron(&text).unwrap();
     assert_eq!(wood.base_color, [0.52, 0.34, 0.2, 1.0]);

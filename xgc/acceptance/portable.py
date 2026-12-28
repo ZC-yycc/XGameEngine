@@ -65,7 +65,9 @@ def build_control(commit):
     from series import executable
 
     root = HERE.parent
-    inputs = ["Cargo.toml", "Cargo.lock", "crates", "vendor"]
+    # streaming.rs 还通过 #[path] 引用工作区级的独占临时目录和进程内存计量模块。
+    inputs = ["Cargo.toml", "Cargo.lock", "crates", "vendor",
+              "tests/support/scratch.rs", "tests/support/working_set.rs", "tests/support/process_memory.rs"]
     subprocess.run(["git", "diff", "--quiet", commit, "--", *inputs], cwd=root, check=True)
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *inputs], cwd=root)
     renderer = "crates/xgc-render/src/renderer/residency.rs"

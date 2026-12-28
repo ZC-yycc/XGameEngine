@@ -451,11 +451,15 @@ fn check_fixtures(native: &Path, cooked: &Path) {
             std::fs::read(&path).unwrap_or_else(|err| panic!("[FIXTURE] {}：{err}", path.display()))
         };
         let expected = read(&original);
-        assert_eq!(read(native), expected, "[FIXTURE] 原生 {name} 与旧项目不符");
+        assert_eq!(
+            read(native),
+            expected,
+            "[FIXTURE] 原生 {name} 与 XGame 不符"
+        );
         assert_eq!(
             read(cooked),
             expected,
-            "[FIXTURE] cooked {name} 与旧项目不符"
+            "[FIXTURE] cooked {name} 与 XGame 不符"
         );
     }
 }

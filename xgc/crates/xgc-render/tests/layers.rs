@@ -37,14 +37,8 @@ fn max_delta(a: &[[f32; 16]], b: &[[f32; 16]], indices: impl Iterator<Item = usi
         .fold(0.0f32, f32::max)
 }
 
-fn load_fox() -> Option<(MeshCache, String)> {
-    let root = Path::new(RESOURCES);
-    if !root.join("Fox.gltf").exists() {
-        eprintln!("skip: 没有 Fox.gltf");
-        return None;
-    }
-    let cache = MeshCache::new(root);
-    Some((cache, "Fox.gltf".to_string()))
+fn load_fox() -> (MeshCache, String) {
+    (MeshCache::new(Path::new(RESOURCES)), "Fox.gltf".to_string())
 }
 
 fn walked(
@@ -70,9 +64,7 @@ fn walked(
 
 #[test]
 fn override_layer_only_touches_masked_joints() {
-    let Some((mut cache, model)) = load_fox() else {
-        return;
-    };
+    let (mut cache, model) = load_fox();
     let mesh = cache.get(&model).unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
     let joints = &mesh.skin.as_ref().unwrap().joint_nodes;
@@ -108,9 +100,7 @@ fn override_layer_only_touches_masked_joints() {
 
 #[test]
 fn override_weight_zero_matches_the_base_pose() {
-    let Some((mut cache, model)) = load_fox() else {
-        return;
-    };
+    let (mut cache, model) = load_fox();
     let mesh = cache.get(&model).unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
     let joints = &mesh.skin.as_ref().unwrap().joint_nodes;
@@ -136,9 +126,7 @@ fn override_weight_zero_matches_the_base_pose() {
 
 #[test]
 fn empty_base_clip_starts_from_the_bind_pose() {
-    let Some((mut cache, model)) = load_fox() else {
-        return;
-    };
+    let (mut cache, model) = load_fox();
     let mesh = cache.get(&model).unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
     let joints = &mesh.skin.as_ref().unwrap().joint_nodes;
@@ -170,9 +158,7 @@ fn empty_base_clip_starts_from_the_bind_pose() {
 
 #[test]
 fn additive_layer_adds_delta_on_masked_joints_only() {
-    let Some((mut cache, model)) = load_fox() else {
-        return;
-    };
+    let (mut cache, model) = load_fox();
     let mesh = cache.get(&model).unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
     let joints = &mesh.skin.as_ref().unwrap().joint_nodes;
@@ -205,9 +191,7 @@ fn additive_layer_adds_delta_on_masked_joints_only() {
 
 #[test]
 fn missing_layer_clip_falls_back_to_the_base_pose() {
-    let Some((mut cache, model)) = load_fox() else {
-        return;
-    };
+    let (mut cache, model) = load_fox();
     let mesh = cache.get(&model).unwrap().unwrap();
     let animations = mesh.animations.as_ref().unwrap();
     let joints = &mesh.skin.as_ref().unwrap().joint_nodes;

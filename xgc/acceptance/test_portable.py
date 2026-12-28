@@ -18,6 +18,29 @@ from program_image import digest
 
 
 class StartupTests(unittest.TestCase):
+    def test_isolated_control_has_the_streaming_test_dependencies(self):
+        # Cargo 元数据不检查 #[path]。隔离工作区需要临时目录和工作集模块，
+        # 迁移测试所用的还原脚本不能成为首区对照构建的前置条件。
+        def inspect(args, target):
+            self.assertEqual(target, "streaming")
+            root = args[args.index("--manifest-path") + 1].parent
+            for name in ("scratch.rs", "working_set.rs", "process_memory.rs"):
+                path = Path("tests/support") / name
+                self.assertEqual((root / path).read_bytes(), (portable.HERE.parent / path).read_bytes())
+            self.assertFalse((root / "tests/support/migration.rs").exists())
+
+        # 用与本次编译相关的已跟踪文件模拟 git ls-files，测试本身无需干净的 Git 工作树。
+        def tracked(cmd, cwd):
+            inputs = cmd[cmd.index("--") + 1:]
+            files = [Path("crates/xgc-render/src/renderer/residency.rs")]
+            files.extend(p.relative_to(cwd) for p in (cwd / "tests/support").glob("*.rs"))
+            return b"".join(p.as_posix().encode() + b"\0" for p in files if any(p.is_relative_to(d) for d in inputs))
+
+        with patch.object(subprocess, "run"), patch.object(subprocess, "check_output", tracked), \
+                patch("series.executable", side_effect=inspect) as build:
+            portable.build_control("HEAD")
+            build.assert_called_once()
+
     def test_baseline_defers_only_the_early_compile_in_an_isolated_source(self):
         path = Path(__file__).resolve().parents[1] / "crates/xgc-render/src/renderer/residency.rs"
         source = path.read_bytes()
