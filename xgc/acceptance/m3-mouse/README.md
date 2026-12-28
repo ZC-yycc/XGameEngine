@@ -67,10 +67,35 @@ $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_MATERIAL_OUTPUT = (New-Item -ItemType Directory -Path "tmp/materials-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_picker_at_three_widths -- --ignored
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_materials.py "$env:XGC_MATERIAL_OUTPUT-windows"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_MATERIAL_OUTPUT-windows"
 ```
 
-最后一行是独立的 [Windows 实窗复验](scripts/verify_materials.py)，需要 Pillow 和 100% 缩放。只向脚本启动的两个编辑器窗口投递消息。先换为 BlueGloss，再从新进程换回 Concrete，两次都验证取消、保存前文件不变、保存后材质的其他字段不变、正常关闭和体检。结果见输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
+最后一行是独立的 [Windows 实窗复验](scripts/verify_resources.py)，需要 Pillow 和 100% 缩放。只向脚本启动的两个编辑器窗口投递消息。先换为 BlueGloss，再从新进程换回 Concrete，两次都验证取消、保存前文件不变、保存后实体的其他字段不变、正常关闭和体检。结果见输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
+## 模型绑定与几何复验
+
+在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/app/resource_picker/geometry.rs)检查无索引网格、旋转、贴图与遮挡。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::models::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_picker::geometry::
+```
+
+下列复验需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。最后一步沿用[材质复验](#材质绑定与引用定位)的 Windows 环境，在独立副本中启动两次编辑器，检查更换模型、恢复球体及两次保存后的体检结果。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_MODEL_OUTPUT = (New-Item -ItemType Directory -Path "tmp/models-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_model_picker_at_three_widths -- --ignored
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_MODEL_OUTPUT-windows" --models
+```
+
+三档各另存一份工程。依次检查 `sphere`、`fox`、`box`、`bound`、`focused`、`references`、`restored` 截图。预览 Fox 时 Bouncer 仍为球体。应用 Box 后，同一条射线在球体外、盒角内。重开后点击该位置应选中 Bouncer，按 F 后包围盒八角全部在视口内。恢复球体后原射线应落空。GPU 用例最后一次恢复只改草稿，磁盘保留 Box 供体检、打包与回放。见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
+**从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
 ## Windows 关窗确认
 

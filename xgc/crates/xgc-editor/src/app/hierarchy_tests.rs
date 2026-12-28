@@ -13,6 +13,7 @@ mod apply;
 mod focus;
 mod gpu;
 mod materials;
+mod models;
 #[cfg(windows)]
 mod native_play;
 mod project_copy;

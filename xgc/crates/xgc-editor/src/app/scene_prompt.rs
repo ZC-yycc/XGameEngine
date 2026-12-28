@@ -9,7 +9,7 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
-    Materials(Box<super::material_picker::Picker>),
+    Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
     Projects(Box<ProjectManager>),
@@ -18,7 +18,10 @@ pub(super) enum Prompt {
 
 enum Destination {
     Stay,
-    Scene(String, Option<xgc_base::EntityId>),
+    Scene(
+        String,
+        Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
+    ),
     ProjectCopy,
     Switch(ProjectRequest),
     Close,
@@ -198,13 +201,14 @@ impl EditorApp<'_> {
     pub(super) fn request_scene_selection(
         &mut self,
         path: String,
-        material: Option<xgc_base::EntityId>,
+        focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
     ) {
         if self.state.is_dirty() && !self.state.is_playing() {
             self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(
-                path, material,
+                path,
+                focus_field,
             ))));
-        } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean, material) {
+        } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean, focus_field) {
             self.status = Some(err);
         }
     }
@@ -213,7 +217,7 @@ impl EditorApp<'_> {
         &mut self,
         path: &str,
         choice: LeaveScene,
-        material: Option<xgc_base::EntityId>,
+        focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
     ) -> Result<(), String> {
         self.state.replace_scene(path, choice)?;
         self.reset_scene_panels();
@@ -221,8 +225,8 @@ impl EditorApp<'_> {
             v.renderer.reset_taa_history();
         }
         self.status = Some(format!("已打开场景 {path}"));
-        if let Some(id) = material {
-            self.reveal_material(id);
+        if let Some((id, slot)) = focus_field {
+            self.reveal_resource(id, slot);
         }
         Ok(())
     }
@@ -256,7 +260,7 @@ impl EditorApp<'_> {
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
-            Some(Prompt::Materials(panel)) => return self.show_materials(ctx, panel),
+            Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
             None => return,
         };
         let Some(choice) = prompt.show(ctx, &self.state) else {

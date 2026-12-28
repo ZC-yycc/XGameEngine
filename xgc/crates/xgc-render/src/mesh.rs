@@ -266,18 +266,31 @@ impl Mesh {
     }
 }
 
-/// 已知 builtin 名称返回占位网格；未知模型返回 None，由调用方决定跳过或兜底。
-pub fn builtin_mesh(model: &str) -> Option<Mesh> {
-    match model {
-        "builtin://quad" => Some(Mesh::quad()),
-        "builtin://triangle" => Some(Mesh::new(
+type Primitive = (&'static str, fn() -> Mesh);
+const BUILTINS: &[Primitive] = &[
+    ("builtin://quad", Mesh::quad),
+    ("builtin://triangle", || {
+        Mesh::new(
             vec![[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]],
             vec![0, 1, 2],
-        )),
-        "builtin://cube" => Some(Mesh::cube()),
-        "builtin://sphere" | "builtin://capsule" => Some(Mesh::sphere()),
-        "builtin://plane" => Some(Mesh::plane()),
-        "builtin://cylinder" => Some(Mesh::cylinder()),
-        _ => None,
-    }
+        )
+    }),
+    ("builtin://cube", Mesh::cube),
+    ("builtin://sphere", Mesh::sphere),
+    ("builtin://capsule", Mesh::sphere),
+    ("builtin://plane", Mesh::plane),
+    ("builtin://cylinder", Mesh::cylinder),
+];
+
+/// 编辑器按渲染器的实际注册表列出内建图元，不必为列表生成几何。
+pub fn builtin_models() -> impl Iterator<Item = &'static str> {
+    BUILTINS.iter().map(|(name, _)| *name)
+}
+
+/// 已知 builtin 名称返回占位网格；未知模型返回 None，由调用方决定跳过或兜底。
+pub fn builtin_mesh(model: &str) -> Option<Mesh> {
+    BUILTINS
+        .iter()
+        .find(|(name, _)| *name == model)
+        .map(|(_, make)| make())
 }

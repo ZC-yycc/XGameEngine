@@ -3,6 +3,7 @@
 use eframe::egui;
 
 use super::{theme::*, EditorApp};
+use crate::resource_ops::Binding;
 use crate::{assets_ops::MAX_ASSETS, AssetKind};
 
 #[cfg(test)]
@@ -60,7 +61,17 @@ impl EditorApp<'_> {
                     .selected_asset
                     .clone()
                     .filter(|p| AssetKind::from_path(p) == AssetKind::Material);
-                self.open_materials(None, path);
+                self.open_resources(Binding::Material, None, path);
+            }
+            if tool(ui, Icon::Cube, "模型引用", BLUE, false)
+                .on_hover_text("查看所选模型的引用，未选模型时列出异常引用")
+                .clicked()
+            {
+                let path = self
+                    .selected_asset
+                    .clone()
+                    .filter(|p| AssetKind::from_path(p) == AssetKind::Model);
+                self.open_resources(Binding::Model, None, path);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
@@ -207,8 +218,8 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn refresh_assets(&mut self) {
-        self.materials = None;
-        let assets = self.state.assets();
+        self.resources = None;
+        let assets = self.state.browser_assets();
         if self
             .selected_asset
             .as_ref()

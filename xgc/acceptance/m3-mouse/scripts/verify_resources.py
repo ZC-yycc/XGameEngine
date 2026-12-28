@@ -12,33 +12,43 @@ from verify_projects import snapshot
 SCENE = Path("scenes/showcase.json")
 BLUE = "guid://17e23593a51c476c2f1047b0ca0c4389"
 CONCRETE = "guid://235b50780baf2866df65bddf31c31470"
+BOX = "guid://43b41a2008432f77ca7fbca93854f890"
+SPHERE = "builtin://sphere"
 
 
-def ground(scene):
+def components(scene, entity):
     entities = json.loads(scene.read_bytes())["payload"]["entities"]
-    components = next(row for row in entities if str(row["id"]) == "12")["components"]
-    return dict(next(c for c in components if c["component"] == 514)["fields"])
+    rows = next(row for row in entities if str(row["id"]) == entity)["components"]
+    return {c["component"]: dict(c["fields"]) for c in rows}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
+    parser.add_argument("--models", action="store_true", help="复验 Bouncer 的模型，默认复验 Ground 的材质")
     args = parser.parse_args()
     binaries = args.bin.resolve()
     source = XGC.parent / "projects/XGame"
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    project = out / "材质 复验"
+    if args.models:
+        project = out / "模型 复验"
+        entity, row_y, component, field = "17", 282, 513, "model"
+        choices = [("Box", BOX, 236), ("sphere", SPHERE, 453)]
+    else:
+        project = out / "材质 复验"
+        entity, row_y, component, field = "12", 162, 514, "asset"
+        choices = [("BlueGloss", BLUE, 236), ("Concrete", CONCRETE, 267)]
     before = snapshot(source)
     shutil.copytree(source, project)
     scene = project / SCENE
-    material = ground(scene)
-    require(material["asset"]["value"] == CONCRETE, "XGame 初始地面材质已变")
+    expected = components(scene, entity)
+    require(expected[component][field]["value"] == choices[-1][1], "XGame 初始引用已变")
     report = []
-    for name, reference, y in [("BlueGloss", BLUE, 236), ("Concrete", CONCRETE, 267)]:
+    for name, reference, y in choices:
         with test_window(binaries / "xgc-editor.exe", out, project) as (proc, _, _, post, click):
-            click(90, 162)  # 层级树 Ground，无需滚动或搜索
+            click(90, row_y)
             initial = snapshot(project)
             click(1144, 567)
             click(420, y)
@@ -51,8 +61,8 @@ def main():
             click(174, 55)  # 重做
             require(snapshot(project) == initial, "保存前已改写工程")
             click(42, 55)
-            material["asset"]["value"] = reference
-            require(ground(scene) == material, f"未绑定 {name} 或改变了其他材质属性")
+            expected[component][field]["value"] = reference
+            require(components(scene, entity) == expected, f"未绑定 {name} 或改变了实体其他属性")
             post(0x10)
             require(proc.wait(timeout=10) == 0, "编辑器未正常关闭")
         check = subprocess.run([binaries / "xgc.exe", "check", project], check=True,

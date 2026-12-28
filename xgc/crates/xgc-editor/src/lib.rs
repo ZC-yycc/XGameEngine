@@ -7,9 +7,9 @@ mod assets_ops;
 mod authoring;
 mod gizmo;
 mod history;
-mod material_ops;
 mod play;
 mod prefab_ops;
+mod resource_ops;
 mod scene_ops;
 #[cfg(test)]
 #[path = "../../../tests/support/scratch.rs"]
@@ -377,7 +377,13 @@ impl EditorState {
                 .map(|field| (field.name.clone(), field.default.clone()))
                 .collect(),
         };
-        self.apply_command(Command::AddComponent { entity, component })
+        self.apply_command(Command::AddComponent { entity, component })?;
+        if name == GlobalTransform::NAME {
+            // 刚添加的世界变换还是默认原点。按场景打开时的规则重算父链，
+            // 让视口、拾取和重做立即使用真实位置，仍然只占一次结构编辑历史。
+            xgc_sim::HierarchySystem::refresh_scene_globals(&mut self.world);
+        }
+        Ok(())
     }
 
     pub fn remove_component(&mut self, entity: EntityId, component: u32) -> Result<(), String> {

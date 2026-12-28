@@ -1,39 +1,50 @@
-//! 材质字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
+//! 模型和材质字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
 use super::{scene_prompt::Prompt, theme::*, EditorApp};
 use crate::{
-    material_ops::{Materials, References},
+    resource_ops::{Binding, Library, Preview, References},
     AssetEntry, AssetKind, EditorState,
 };
 use eframe::egui::{self, vec2, RichText, Ui};
 use std::cell::Cell;
 use xgc_base::EntityId;
-use xgc_render::MaterialAsset;
 use xgc_world::Material;
+mod geometry;
 
-pub(super) enum MaterialAction {
+pub(super) enum ResourceAction {
     ToggleColor,
     Pick,
     Drop(String),
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct MaterialField<'a> {
+pub(super) struct ResourceField<'a> {
     pub original: bool,
-    pub library: &'a Materials,
-    pub action: &'a Cell<Option<MaterialAction>>,
+    pub slot: Binding,
+    pub library: &'a Library,
+    pub action: &'a Cell<Option<ResourceAction>>,
 }
 
-fn filename(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+fn filename(path: &str) -> String {
+    if let Some(name) = path.strip_prefix("builtin://") {
+        format!("内建 · {name}")
+    } else {
+        path.rsplit('/').next().unwrap_or(path).to_owned()
+    }
+}
+fn icon_for(slot: Binding) -> Icon {
+    match slot {
+        Binding::Model => Icon::Cube,
+        Binding::Material => Icon::Material,
+    }
 }
 
-impl MaterialField<'_> {
+impl ResourceField<'_> {
     pub fn draw(&self, ui: &mut Ui, reference: &str) {
-        let path = self.library.resolve(reference);
+        let path = self.library.resolve(self.slot, reference);
         let (label, color) = match path {
-            _ if reference.is_empty() => ("选择材质", BLUE),
+            _ if reference.is_empty() => (format!("选择{}", self.slot.label()), BLUE),
             Some(path) => (filename(path), INK),
-            None => ("引用异常", AXES[0]),
+            None => ("引用异常".into(), AXES[0]),
         };
         let size = vec2((ui.available_width() - 52.).max(30.), ui.available_height());
         let res = ui.add_sized(
@@ -42,7 +53,7 @@ impl MaterialField<'_> {
         );
         if ui.is_enabled() {
             if let Some(asset) = res.dnd_hover_payload::<AssetEntry>() {
-                let ok = asset.kind == AssetKind::Material;
+                let ok = asset.kind == self.slot.kind();
                 ui.painter().rect_stroke(
                     res.rect,
                     3.,
@@ -56,14 +67,15 @@ impl MaterialField<'_> {
             }
             if let Some(asset) = res.dnd_release_payload::<AssetEntry>() {
                 self.action
-                    .set(Some(MaterialAction::Drop(asset.path.clone())));
+                    .set(Some(ResourceAction::Drop(asset.path.clone())));
             } else if res.clicked() {
-                self.action.set(Some(MaterialAction::Pick));
+                self.action.set(Some(ResourceAction::Pick));
             }
         }
         res.on_hover_text(format!(
-            "{}\n{reference}\n点击选择或从资源浏览器拖入 .mat",
-            path.unwrap_or("render.material.asset")
+            "{}\n{reference}\n点击选择或从资源浏览器拖入 {}",
+            path.unwrap_or(self.slot.label()),
+            self.slot.extensions()
         ));
         if ui
             .add_sized(
@@ -73,15 +85,17 @@ impl MaterialField<'_> {
             .on_hover_text("在视口中隐藏选中高亮，保留实体选择与手柄")
             .clicked()
         {
-            self.action.set(Some(MaterialAction::ToggleColor));
+            self.action.set(Some(ResourceAction::ToggleColor));
         }
     }
 }
 
 pub(super) struct Picker {
+    slot: Binding,
+    geometry: geometry::View,
     target: Option<EntityId>,
     path: Option<String>,
-    preview: Option<Result<MaterialAsset, String>>,
+    preview: Option<Result<Preview, String>>,
     query: String,
     report: References,
     error: Option<String>,
@@ -99,94 +113,113 @@ impl EditorApp<'_> {
     pub(super) fn highlighted_entity(&self) -> Option<EntityId> {
         self.state
             .selected()
-            .filter(|id| Some(*id) != self.material_color)
+            .filter(|id| Some(*id) != self.original_color)
     }
 
-    pub(super) fn ensure_materials(&mut self) {
+    pub(super) fn ensure_resources(&mut self) {
         if self.assets.is_none() {
             self.refresh_assets();
         }
-        if self.materials.is_none() {
-            if let (Some(root), Some(files)) = (self.state.project_root(), self.assets.as_deref()) {
-                self.materials = Some(Materials::collect(root, files));
+        if self.resources.is_none() {
+            if let (Some(project), Some(files)) =
+                (self.state.project.as_ref(), self.assets.as_deref())
+            {
+                self.resources = Some(Library::collect(
+                    project.root(),
+                    files,
+                    &project.manifest().search_paths,
+                ));
             }
         }
     }
 
-    pub(super) fn material_action(
+    pub(super) fn resource_action(
         &mut self,
         id: EntityId,
-        action: MaterialAction,
+        slot: Binding,
+        action: ResourceAction,
     ) -> Result<(), String> {
-        let library = self.materials.as_ref().ok_or("未打开材质目录")?;
+        let library = self.resources.as_ref().ok_or("未打开资源目录")?;
         match action {
-            MaterialAction::ToggleColor => {
-                self.material_color = self.highlighted_entity();
+            ResourceAction::ToggleColor => {
+                self.original_color = self.highlighted_entity();
                 Ok(())
             }
-            MaterialAction::Pick => {
-                let path = self
-                    .state
-                    .material(id)
-                    .and_then(|m| library.resolve(&m.asset))
+            ResourceAction::Pick => {
+                let path = slot
+                    .current(&self.state, id)
+                    .and_then(|r| library.resolve(slot, r))
                     .map(str::to_owned);
-                self.open_materials(Some(id), path);
+                self.open_resources(slot, Some(id), path);
                 Ok(())
             }
-            MaterialAction::Drop(path) => {
-                if AssetKind::from_path(&path) != AssetKind::Material {
+            ResourceAction::Drop(path) => {
+                if AssetKind::from_path(&path) != slot.kind() {
                     return Err(format!(
-                        "实体 #{} · render.material.asset 只接受 .mat 材质",
-                        id.raw()
+                        "实体 #{} · {} 只接受 {} {}",
+                        id.raw(),
+                        slot.qualified(),
+                        slot.extensions(),
+                        slot.label()
                     ));
                 }
                 let reference = library.reference(&path)?;
-                let preview = self.state.preview_material(&path)?;
                 self.state
-                    .bind_material(id, Some((&path, reference, &preview)))?;
-                self.material_color = Some(id);
+                    .bind_resource(slot, id, Some((&path, reference, None)))?;
+                self.original_color = Some(id);
                 Ok(())
             }
         }
     }
 
-    pub(super) fn open_materials(&mut self, target: Option<EntityId>, path: Option<String>) {
-        self.ensure_materials();
-        let (Some(library), Some(assets)) = (&self.materials, &self.assets) else {
+    pub(super) fn open_resources(
+        &mut self,
+        slot: Binding,
+        target: Option<EntityId>,
+        path: Option<String>,
+    ) {
+        self.ensure_resources();
+        let (Some(library), Some(assets)) = (&self.resources, &self.assets) else {
             return;
         };
         let mut picker = Picker {
+            slot,
+            geometry: Default::default(),
             target,
             path: None,
             preview: None,
             query: String::new(),
-            report: self.state.material_references(library, assets),
+            report: self.state.resource_references(slot, library, assets),
             error: None,
         };
-        if let Some(path) = path.filter(|p| library.resolve(p).is_some()) {
+        if let Some(path) = path.filter(|p| library.resolve(slot, p).is_some()) {
             picker.choose(&self.state, path);
         }
-        self.prompt = Some(Prompt::Materials(Box::new(picker)));
+        self.prompt = Some(Prompt::Resources(Box::new(picker)));
     }
 
-    pub(super) fn reveal_material(&mut self, id: EntityId) {
-        if self.state.material(id).is_none() {
-            self.status = Some(format!("实体 #{} 的 render.material 已不存在", id.raw()));
+    pub(super) fn reveal_resource(&mut self, id: EntityId, slot: Binding) {
+        if slot.current(&self.state, id).is_none() {
+            self.status = Some(format!(
+                "实体 #{} 的 {} 已不存在",
+                id.raw(),
+                slot.component_name()
+            ));
             return;
         }
         self.state.select(Some(id));
         self.object_query.clear();
-        self.field_query = "render.material".into();
+        self.field_query = slot.component_name().into();
         self.last_selection = None;
-        self.reveal_material_field = true;
-        self.status = Some(format!("已定位 #{} · render.material.asset", id.raw()));
+        self.reveal_field = Some(slot);
+        self.status = Some(format!("已定位 #{} · {}", id.raw(), slot.qualified()));
     }
 
-    pub(super) fn show_materials(&mut self, ctx: &egui::Context, mut picker: Box<Picker>) {
-        let Some(library) = self.materials.as_ref() else {
+    pub(super) fn show_resources(&mut self, ctx: &egui::Context, mut picker: Box<Picker>) {
+        let Some(library) = self.resources.as_ref() else {
             return;
         };
-        let dialog = egui::Modal::new(egui::Id::new("material-picker"))
+        let dialog = egui::Modal::new(egui::Id::new(("resource-picker", picker.slot)))
             .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
             .show(ctx, |ui| picker.draw(ui, &self.state, library));
         if dialog.should_close() {
@@ -197,14 +230,14 @@ impl EditorApp<'_> {
             Some(Action::Refresh) => {
                 self.refresh_assets();
                 self.reset_asset_renderer();
-                self.open_materials(picker.target, picker.path);
+                self.open_resources(picker.slot, picker.target, picker.path);
                 return;
             }
             Some(Action::Inspect(scene, id)) => {
                 if scene == self.state.current_scene().unwrap_or_default() {
-                    self.reveal_material(id);
+                    self.reveal_resource(id, picker.slot);
                 } else {
-                    self.request_scene_selection(scene, Some(id));
+                    self.request_scene_selection(scene, Some((id, picker.slot)));
                 }
                 ctx.request_repaint();
                 return;
@@ -212,19 +245,24 @@ impl EditorApp<'_> {
             Some(action @ (Action::Apply | Action::Clear)) => {
                 let Some(id) = picker.target else { return };
                 let result = if matches!(action, Action::Clear) {
-                    self.state.bind_material(id, None)
+                    self.state.bind_resource(picker.slot, id, None)
                 } else {
                     let (Some(path), Some(Ok(preview))) = (&picker.path, &picker.preview) else {
                         return;
                     };
-                    library
-                        .reference(path)
-                        .and_then(|r| self.state.bind_material(id, Some((path, r, preview))))
+                    library.reference(path).and_then(|r| {
+                        self.state
+                            .bind_resource(picker.slot, id, Some((path, r, Some(preview))))
+                    })
                 };
                 match result {
                     Ok(()) => {
-                        self.material_color = Some(id);
-                        self.status = Some(format!("已设置 #{} · render.material.asset", id.raw()));
+                        self.original_color = Some(id);
+                        self.status = Some(format!(
+                            "已设置 #{} · {}",
+                            id.raw(),
+                            picker.slot.qualified()
+                        ));
                         ctx.request_repaint();
                         return;
                     }
@@ -233,28 +271,30 @@ impl EditorApp<'_> {
             }
             None => {}
         }
-        self.prompt = Some(Prompt::Materials(picker));
+        self.prompt = Some(Prompt::Resources(picker));
     }
 }
 
 impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
-        self.preview = Some(state.preview_material(&path));
+        self.geometry = Default::default();
+        self.preview = Some(state.preview_resource(self.slot, &path));
         self.path = Some(path);
         self.error = None;
     }
 
-    fn draw(&mut self, ui: &mut Ui, state: &EditorState, library: &Materials) -> Option<Action> {
+    fn draw(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) -> Option<Action> {
         ui.set_width(690.);
         let mut action = None;
-        let target = self.target.and_then(|id| state.material(id));
+        let slot = self.slot;
+        let target = self.target.and_then(|id| slot.current(state, id));
         ui.horizontal(|ui| {
-            icon(ui, Icon::Material, BLUE);
+            icon(ui, icon_for(slot), BLUE);
             ui.label(
                 RichText::new(if self.target.is_some() {
-                    "选择材质"
+                    format!("选择{}", slot.label())
                 } else {
-                    "材质引用"
+                    format!("{}引用", slot.label())
                 })
                 .size(18.)
                 .strong(),
@@ -266,7 +306,7 @@ impl Picker {
                     .map(|k| state.entity_row(id, k).name)
                     .unwrap_or_default();
                 ui.add(
-                    egui::Label::new(format!("#{} {name} · render.material.asset", id.raw()))
+                    egui::Label::new(format!("#{} {name} · {}", id.raw(), slot.qualified()))
                         .truncate(),
                 );
             }
@@ -282,17 +322,18 @@ impl Picker {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(248.);
-                        let filter = search(ui, &mut self.query, "搜索材质路径");
+                        let filter =
+                            search(ui, &mut self.query, &format!("搜索{}路径", slot.label()));
                         let query = self.query.trim().to_lowercase();
                         let paths: Vec<_> = library
-                            .paths()
+                            .paths(slot)
                             .filter(|p| query.is_empty() || p.to_lowercase().contains(&query))
                             .collect();
                         if paths.is_empty() {
-                            ui.colored_label(MUTED, "没有匹配的 .mat 文件");
+                            ui.colored_label(MUTED, format!("没有匹配的{}文件", slot.label()));
                         }
                         let mut list = egui::ScrollArea::vertical()
-                            .id_salt("materials")
+                            .id_salt(("resources", slot))
                             .max_height(285.)
                             .auto_shrink([false, true]);
                         if filter.changed() {
@@ -319,24 +360,21 @@ impl Picker {
                 ui.separator();
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
-                    self.details(ui, target, library);
+                    self.details(ui, self.target.and_then(|id| state.material(id)), library);
                     if let Some(next) = self.usage(ui, state) {
                         action = Some(next);
                     }
                 });
             },
         );
-        if let Some(m) =
-            target.filter(|m| !m.asset.is_empty() && library.resolve(&m.asset).is_none())
-        {
+        if let Some(m) = target.filter(|m| !m.is_empty() && library.resolve(slot, m).is_none()) {
             ui.add(
                 egui::Label::new(
-                    RichText::new(format!("引用异常 · 文件缺失或未收录   {}", m.asset))
-                        .color(AXES[0]),
+                    RichText::new(format!("引用异常 · 文件缺失或未收录   {m}")).color(AXES[0]),
                 )
                 .truncate(),
             )
-            .on_hover_text(&m.asset);
+            .on_hover_text(m);
         }
         if let Some(e) = &self.error {
             warning(ui, e);
@@ -352,7 +390,7 @@ impl Picker {
                 self.preview = None;
                 self.error = None;
             }
-            if target.is_some_and(|m| !m.asset.is_empty())
+            if target.is_some_and(|m| !m.is_empty())
                 && tool(ui, Icon::Close, "清除引用", GOLD, false).clicked()
             {
                 action = Some(Action::Clear);
@@ -367,7 +405,13 @@ impl Picker {
                         && self.error.is_none();
                     if ui
                         .add_enabled_ui(ready, |ui| {
-                            tool(ui, Icon::Material, "应用材质", BLUE, true)
+                            tool(
+                                ui,
+                                icon_for(slot),
+                                &format!("应用{}", slot.label()),
+                                BLUE,
+                                true,
+                            )
                         })
                         .inner
                         .clicked()
@@ -391,22 +435,27 @@ impl Picker {
         action
     }
 
-    fn details(&self, ui: &mut Ui, target: Option<&Material>, library: &Materials) {
+    fn details(&mut self, ui: &mut Ui, target: Option<&Material>, library: &Library) {
         let Some(path) = &self.path else {
-            ui.colored_label(MUTED, "从左侧选择材质，预览不会修改场景。");
+            ui.colored_label(
+                MUTED,
+                format!("从左侧选择{}，预览不会修改场景。", self.slot.label()),
+            );
             return;
         };
         ui.add(egui::Label::new(RichText::new(path).strong()).truncate())
             .on_hover_text(path);
         match library.reference(path) {
-            Ok(reference) => {
+            Ok(reference) if reference != path => {
                 ui.add(egui::Label::new(RichText::new(reference).small().color(MUTED)).truncate())
                     .on_hover_text(reference);
             }
+            Ok(_) => {}
             Err(e) => warning(ui, &e),
         }
         match &self.preview {
-            Some(Ok(m)) => {
+            Some(Ok(Preview::Model(mesh))) => self.geometry.draw(ui, mesh, path),
+            Some(Ok(Preview::Material(m))) => {
                 ui.horizontal(|ui| {
                     swatch(ui, m.base_color, "材质基色");
                     if let Some(t) = target {
@@ -455,7 +504,11 @@ impl Picker {
         });
         egui::ScrollArea::vertical()
             .id_salt(("usage", &self.path))
-            .max_height(140.)
+            .max_height(if self.slot == Binding::Model {
+                106.
+            } else {
+                140.
+            })
             .auto_shrink([false, true])
             .show_rows(
                 ui,
@@ -471,7 +524,7 @@ impl Picker {
                         }
                         let row = &matches[index - self.report.errors.len()];
                         let label = format!("{} · #{} {}", row.source, row.entity.raw(), row.name);
-                        let hint = format!("{label}\nrender.material.asset\n{}", row.reference);
+                        let hint = format!("{label}\n{}\n{}", self.slot.qualified(), row.reference);
                         if row.prefab || state.is_playing() {
                             ui.add_sized(
                                 vec2(ui.available_width(), 23.),

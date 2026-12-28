@@ -1,0 +1,445 @@
+//! 资源字段的只读目录和反查。浏览共享同一份目录，绑定重读目标后只发一条字段命令。
+use crate::{AssetEntry, AssetKind, EditorState};
+use std::{collections::BTreeMap, fs, path::Path};
+use xgc_asset::{resolve_read_path, AssetCatalog, SearchPaths};
+use xgc_base::{path::normalize_project_relative, EntityId};
+use xgc_host::prefab::ProjectPrefabs;
+use xgc_reflect::{Component, ComponentId, Value};
+use xgc_render::{MaterialAsset, Mesh};
+use xgc_world::{ComponentData, Material, MeshRenderer, Name, WorldData};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) enum Binding {
+    Model,
+    Material,
+}
+
+impl Binding {
+    pub fn component(self) -> ComponentId {
+        match self {
+            Self::Model => MeshRenderer::ID,
+            Self::Material => Material::ID,
+        }
+    }
+    pub fn component_name(self) -> &'static str {
+        match self {
+            Self::Model => MeshRenderer::NAME,
+            Self::Material => Material::NAME,
+        }
+    }
+    pub fn field(self) -> &'static str {
+        match self {
+            Self::Model => "model",
+            Self::Material => "asset",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Model => "模型",
+            Self::Material => "材质",
+        }
+    }
+    pub fn extensions(self) -> &'static str {
+        match self {
+            Self::Model => ".glb / .gltf",
+            Self::Material => ".mat",
+        }
+    }
+    pub fn kind(self) -> AssetKind {
+        match self {
+            Self::Model => AssetKind::Model,
+            Self::Material => AssetKind::Material,
+        }
+    }
+    pub fn schema(self) -> xgc_reflect::AssetKind {
+        match self {
+            Self::Model => xgc_reflect::AssetKind::Model,
+            Self::Material => xgc_reflect::AssetKind::Material,
+        }
+    }
+    pub fn qualified(self) -> String {
+        format!("{}.{}", self.component_name(), self.field())
+    }
+    pub fn from_component(id: u32) -> Option<Self> {
+        [Self::Model, Self::Material]
+            .into_iter()
+            .find(|b| b.component().0 == id)
+    }
+    pub fn current(self, state: &EditorState, id: EntityId) -> Option<&str> {
+        let world = state.world();
+        let key = world.key(id)?;
+        Some(match self {
+            Self::Model => &world.get::<MeshRenderer>(key)?.model,
+            Self::Material => &world.get::<Material>(key)?.asset,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Library {
+    files: BTreeMap<String, Result<String, String>>,
+    guids: BTreeMap<String, String>,
+    // 按清单顺序通过项目读取入口一次性解析，绘制面板时不访问磁盘。
+    aliases: BTreeMap<String, String>,
+}
+
+impl Library {
+    pub fn collect(root: &Path, assets: &[AssetEntry], search: &[String]) -> Self {
+        let mut result = Self::default();
+        let catalog = xgc_asset::scan(root).map_err(|e| e.to_string());
+        let search_paths = SearchPaths::new(search);
+        let prefixes: Vec<_> = search
+            .iter()
+            .filter_map(|s| normalize_project_relative(s).ok())
+            .map(|s| format!("{s}/"))
+            .collect();
+        for file in assets
+            .iter()
+            .filter(|a| matches!(a.kind, AssetKind::Material | AssetKind::Model))
+        {
+            let path = &file.path;
+            let reference = catalog
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|c| identity(root, path, c));
+            if let Ok(guid) = &reference {
+                if guid.starts_with("guid://") {
+                    result.guids.insert(guid.clone(), path.clone());
+                }
+            }
+            if file.kind == AssetKind::Model {
+                for short in prefixes.iter().filter_map(|p| path.strip_prefix(p)) {
+                    if let Ok(found) = resolve_read_path(root, short, &search_paths, None) {
+                        if found == root.join(path) {
+                            result.aliases.insert(short.into(), path.clone());
+                        }
+                    }
+                }
+            }
+            result.files.insert(path.clone(), reference);
+        }
+        for builtin in xgc_render::builtin_models() {
+            result.files.insert(builtin.into(), Ok(builtin.into()));
+        }
+        result
+    }
+
+    pub fn paths(&self, slot: Binding) -> impl Iterator<Item = &str> {
+        self.files
+            .keys()
+            .filter(move |p| matches_type(slot, p))
+            .map(String::as_str)
+    }
+
+    pub fn reference(&self, path: &str) -> Result<&str, String> {
+        self.files
+            .get(path)
+            .ok_or_else(|| format!("未收录资源 {path}，请刷新资源"))?
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
+    pub fn resolve(&self, slot: Binding, reference: &str) -> Option<&str> {
+        let key;
+        let path = if reference.starts_with("guid://") {
+            self.guids.get(reference)?.as_str()
+        } else if reference.starts_with("builtin://") {
+            reference
+        } else {
+            key = normalize_project_relative(reference).ok()?;
+            if slot == Binding::Model {
+                self.aliases.get(&key).unwrap_or(&key)
+            } else {
+                &key
+            }
+        };
+        let (actual, _) = self.files.get_key_value(path)?;
+        matches_type(slot, actual).then_some(actual)
+    }
+}
+
+fn matches_type(slot: Binding, path: &str) -> bool {
+    if path.starts_with("builtin://") {
+        slot == Binding::Model
+    } else {
+        AssetKind::from_path(path) == slot.kind()
+    }
+}
+
+#[derive(PartialEq)]
+pub(crate) enum Preview {
+    Material(MaterialAsset),
+    Model(Box<Mesh>),
+}
+
+// 允许没有元数据的普通资产使用项目相对路径。已有 .meta 损坏、重复或被替换时
+// 不能退回路径，否则移动后会悄悄指向另一个文件。
+fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, String> {
+    match root.join(format!("{path}.meta")).symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(path.into()),
+        Err(e) => return Err(e.to_string()),
+        Ok(_) => {}
+    }
+    let file = root.join(path);
+    let guid = catalog
+        .guid_for_path(&file)
+        .ok_or_else(|| format!("{path}.meta 没有可用的 GUID"))?;
+    let reference = format!("guid://{guid}");
+    catalog.resolve_unique(&reference)?;
+    Ok(reference)
+}
+
+pub(crate) struct Usage {
+    pub source: String,
+    pub entity: EntityId,
+    pub name: String,
+    pub prefab: bool,
+    pub reference: String,
+}
+
+#[derive(Default)]
+pub(crate) struct References {
+    // 空键收集未解析的引用，实际项目相对路径总是非空。
+    by_path: BTreeMap<String, Vec<Usage>>,
+    pub errors: Vec<String>,
+}
+
+fn string_field<'a>(
+    components: &'a [ComponentData],
+    component: xgc_reflect::ComponentId,
+    field: &str,
+) -> Option<&'a str> {
+    components
+        .iter()
+        .find(|c| c.component == component)?
+        .fields
+        .iter()
+        .find(|(name, _)| name == field)?
+        .1
+        .as_string()
+}
+
+impl References {
+    pub fn rows(&self, path: Option<&str>) -> &[Usage] {
+        self.by_path
+            .get(path.unwrap_or_default())
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn add(&mut self, slot: Binding, library: &Library, row: Usage) {
+        let path = library.resolve(slot, &row.reference).unwrap_or_default();
+        self.by_path.entry(path.into()).or_default().push(row);
+    }
+
+    fn stored(
+        &mut self,
+        slot: Binding,
+        library: &Library,
+        source: &str,
+        prefab: bool,
+        result: Result<WorldData, String>,
+    ) {
+        let data = match result {
+            Ok(data) => data,
+            Err(err) => {
+                self.errors.push(format!("{source} · {err}"));
+                return;
+            }
+        };
+        for e in data.entities {
+            if let Some(reference) = string_field(&e.components, slot.component(), slot.field())
+                .filter(|s| !s.is_empty())
+            {
+                self.add(
+                    slot,
+                    library,
+                    Usage {
+                        source: source.to_owned(),
+                        entity: e.id,
+                        prefab,
+                        reference: reference.into(),
+                        name: string_field(&e.components, Name::ID, "value")
+                            .unwrap_or("")
+                            .into(),
+                    },
+                );
+            }
+        }
+    }
+}
+
+impl EditorState {
+    pub(crate) fn material(&self, id: EntityId) -> Option<&Material> {
+        self.world().get(self.world().key(id)?)
+    }
+
+    /// 当前关卡看草稿，不能再叠一份上次保存的数据。其他场景与预制体只读加载。
+    pub(crate) fn resource_references(
+        &self,
+        slot: Binding,
+        library: &Library,
+        assets: &[AssetEntry],
+    ) -> References {
+        let mut report = References::default();
+        let Some(project) = self.project.as_ref() else {
+            return report;
+        };
+        for (id, key) in self.world().entity_keys() {
+            if let Some(reference) = slot.current(self, id).filter(|s| !s.is_empty()) {
+                report.add(
+                    slot,
+                    library,
+                    Usage {
+                        source: self.current_scene().unwrap_or_default().into(),
+                        entity: id,
+                        name: self.entity_row(id, key).name,
+                        prefab: false,
+                        reference: reference.into(),
+                    },
+                );
+            }
+        }
+        for rows in report.by_path.values_mut() {
+            rows.sort_by_key(|r| r.entity.raw());
+        }
+        if assets.len() == crate::assets_ops::MAX_ASSETS {
+            report.errors.push(format!(
+                "目录达到 {} 项上限，部分资源与预制体可能未收录",
+                crate::assets_ops::MAX_ASSETS
+            ));
+        }
+        for scene in self.scenes().filter(|s| Some(*s) != self.current_scene()) {
+            report.stored(
+                slot,
+                library,
+                scene,
+                false,
+                project.load_scene(scene).map_err(|e| e.to_string()),
+            );
+        }
+        let mut prefabs = assets
+            .iter()
+            .filter(|a| a.kind == AssetKind::Prefab)
+            .peekable();
+        if prefabs.peek().is_some() {
+            match ProjectPrefabs::new(project.root()) {
+                Err(e) => report.errors.push(e),
+                Ok(reader) => {
+                    for entry in prefabs {
+                        let result = reader
+                            .path(Path::new(&entry.path))
+                            .and_then(|p| reader.load(&p, self.component_registry()))
+                            .map(|p| p.world);
+                        report.stored(slot, library, &entry.path, true, result);
+                    }
+                }
+            }
+        }
+        report
+    }
+
+    pub(crate) fn preview_resource(&self, slot: Binding, path: &str) -> Result<Preview, String> {
+        let root = self.project_root().ok_or("未打开工程")?;
+        if slot == Binding::Model && path.starts_with("builtin://") {
+            return xgc_render::builtin_mesh(path)
+                .map(|m| Preview::Model(Box::new(m)))
+                .ok_or_else(|| format!("未知内建网格 {path}"));
+        }
+        if !matches_type(slot, path) || !crate::assets_ops::visible_file(root, path) {
+            return Err(format!(
+                "需要工程内可读的 {} {}文件",
+                slot.extensions(),
+                slot.label()
+            ));
+        }
+        let file = root.join(path);
+        match slot {
+            Binding::Material => {
+                let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
+                MaterialAsset::from_ron(&text)
+                    .map(MaterialAsset::sanitized)
+                    .map(Preview::Material)
+            }
+            Binding::Model => {
+                if path.to_ascii_lowercase().ends_with(".gltf") {
+                    let bytes = fs::read(&file).map_err(|e| e.to_string())?;
+                    for dependency in xgc_asset::gltf_external_paths(path, &bytes)? {
+                        if !crate::assets_ops::visible_file(root, &dependency) {
+                            return Err(format!("模型外链缺失或不可读  {dependency}"));
+                        }
+                    }
+                }
+                let mesh = xgc_render::load_model(&file).map_err(|e| format!("{path} · {e}"))?;
+                let count = if mesh.indices.is_empty() {
+                    mesh.positions.len()
+                } else {
+                    mesh.indices.len()
+                };
+                if count < 3
+                    || count % 3 != 0
+                    || mesh
+                        .indices
+                        .iter()
+                        .any(|i| *i as usize >= mesh.positions.len())
+                    || mesh.positions.iter().flatten().any(|v| !v.is_finite())
+                {
+                    return Err(format!("{path} 缺少有效三角网格"));
+                }
+                Ok(Preview::Model(Box::new(mesh)))
+            }
+        }
+    }
+
+    pub(crate) fn bind_resource(
+        &mut self,
+        slot: Binding,
+        entity: EntityId,
+        choice: Option<(&str, &str, Option<&Preview>)>,
+    ) -> Result<(), String> {
+        if self.is_playing() {
+            return Err("Play 期间不能编辑资源".into());
+        }
+        let current = slot
+            .current(self, entity)
+            .ok_or_else(|| format!("找不到目标实体的 {}", slot.qualified()))?;
+        let project = self.project.as_ref().ok_or("未打开工程")?;
+        let root = project.root();
+        let reference = if let Some((path, expected, preview)) = choice {
+            let actual = self.preview_resource(slot, path)?;
+            let reference = if path.starts_with("builtin://") {
+                path.into()
+            } else {
+                let catalog = xgc_asset::scan(root).map_err(|e| e.to_string())?;
+                identity(root, path, &catalog)?
+            };
+            if reference != expected || preview.is_some_and(|old| old != &actual) {
+                return Err(format!("{}内容或身份已变，请刷新后重新选择", slot.label()));
+            }
+            // 再次应用同一模型要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
+            if slot == Binding::Model
+                && !path.starts_with("builtin://")
+                && !current.is_empty()
+                && !current.contains("://")
+            {
+                let search = SearchPaths::new(&project.manifest().search_paths);
+                if resolve_read_path(root, current, &search, None)
+                    .is_ok_and(|found| found == root.join(path))
+                {
+                    return Ok(());
+                }
+            }
+            reference
+        } else {
+            String::new()
+        };
+        if current == reference {
+            return Ok(());
+        }
+        self.edit_field(
+            entity,
+            slot.component().0,
+            slot.field(),
+            Value::String(reference),
+        )
+    }
+}

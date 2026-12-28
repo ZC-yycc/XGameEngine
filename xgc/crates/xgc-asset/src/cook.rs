@@ -398,6 +398,11 @@ struct GltfResource {
     uri: Option<String>,
 }
 
+/// 与打包共用外链路径折叠和越界检查。调用方按项目读取规则检查文件是否可用。
+pub fn gltf_external_paths(model: &str, bytes: &[u8]) -> Result<Vec<String>, String> {
+    gltf_dependencies(model, bytes, true)
+}
+
 fn gltf_dependencies(model: &str, bytes: &[u8], required: bool) -> Result<Vec<String>, String> {
     let document: GltfDependencies = match serde_json::from_slice(bytes) {
         Ok(document) => document,

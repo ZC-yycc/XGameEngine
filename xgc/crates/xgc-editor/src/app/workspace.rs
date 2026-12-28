@@ -15,8 +15,8 @@ impl EditorApp<'_> {
         ctx: &egui::Context,
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
-        if self.material_color != self.state.selected() || self.state.is_playing() {
-            self.material_color = None;
+        if self.original_color != self.state.selected() || self.state.is_playing() {
+            self.original_color = None;
         }
         let frame = |fill, x, y| {
             Frame::none()

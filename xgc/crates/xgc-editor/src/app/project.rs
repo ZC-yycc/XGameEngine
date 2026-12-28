@@ -137,8 +137,8 @@ impl EditorApp<'_> {
         self.field_query.clear();
         self.tree = Default::default();
         self.last_selection = None;
-        self.material_color = None;
-        self.reveal_material_field = false;
+        self.original_color = None;
+        self.reveal_field = None;
         self.gizmo = None;
         self.orbit = Orbit::from_world(self.state.world());
     }
@@ -172,7 +172,7 @@ impl EditorApp<'_> {
         self.asset_query.clear();
         self.asset_kind = None;
         self.assets = None;
-        self.materials = None;
+        self.resources = None;
         self.selected_asset = None;
         self.prefab_open = false;
         self.prefab_path.clear();

@@ -1,12 +1,14 @@
 //! Inspector 只按反射 schema 绘制字段，遍历结束后才提交命令。
 
+use crate::resource_ops::Binding;
 use std::cell::Cell;
+use xgc_world::{GlobalTransform, MeshRenderer};
 
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
 
 use super::{
-    material_picker::{MaterialAction, MaterialField},
+    resource_picker::{ResourceAction, ResourceField},
     theme::*,
     EditorApp,
 };
@@ -23,7 +25,7 @@ struct FieldEdit {
 }
 
 enum InspectorAction {
-    Material(MaterialAction),
+    Resource(Binding, ResourceAction),
     Add(String),
     Remove { component: u32, name: String },
     Edit { component: u32, field: FieldEdit },
@@ -32,7 +34,7 @@ enum InspectorAction {
 
 #[derive(Clone, Copy)]
 struct FieldControls<'a> {
-    material: Option<MaterialField<'a>>,
+    resource: Option<ResourceField<'a>>,
     editable: bool,
     revert_path: Option<&'a Cell<Option<String>>>,
 }
@@ -90,12 +92,13 @@ impl EditorApp<'_> {
         let mut panel = egui::ScrollArea::vertical()
             .id_salt(("properties", entity))
             .auto_shrink([false, true]);
-        let reveal = std::mem::take(&mut self.reveal_material_field);
-        if filter.changed() || reveal {
+        let reveal = std::mem::take(&mut self.reveal_field);
+        if filter.changed() || reveal.is_some() {
             panel = panel.vertical_scroll_offset(0.);
         }
         panel.show(ui, |ui| {
             let mut any = false;
+            let has_global = components.iter().any(|c| c.id == GlobalTransform::ID.0);
             for mut component in components {
                 // 先选共享材质，再看逐实体覆盖。只调整属性快照，保留持久化字段次序。
                 if component.id == xgc_world::Material::ID.0 && self.state.project_root().is_some()
@@ -128,7 +131,7 @@ impl EditorApp<'_> {
                 ui.push_id((entity.raw(), component.id), |ui| {
                     let id = ui.make_persistent_id(("fold", !query.is_empty()));
                     let mut collapsed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-                    if reveal && component.id == xgc_world::Material::ID.0 {
+                    if reveal.is_some_and(|b| component.id == b.component().0) {
                         collapsed = false;
                         ui.data_mut(|d| d.insert_temp(id, false));
                     }
@@ -189,21 +192,20 @@ impl EditorApp<'_> {
                         return;
                     }
                     let revert_path = Cell::new(None);
-                    let material_action = Cell::new(None);
-                    let material = if component.id == xgc_world::Material::ID.0
-                        && self.state.project_root().is_some()
-                    {
-                        self.ensure_materials();
-                        self.materials.as_ref().map(|library| MaterialField {
+                    let resource_action = Cell::new(None);
+                    let slot = Binding::from_component(component.id)
+                        .filter(|_| self.state.project_root().is_some());
+                    let resource = slot.and_then(|slot| {
+                        self.ensure_resources();
+                        self.resources.as_ref().map(|library| ResourceField {
+                            slot,
                             library,
-                            action: &material_action,
-                            original: self.material_color == Some(entity),
+                            action: &resource_action,
+                            original: self.original_color == Some(entity),
                         })
-                    } else {
-                        None
-                    };
+                    });
                     let controls = FieldControls {
-                        material,
+                        resource,
                         editable,
                         revert_path: can_revert.then_some(&revert_path),
                     };
@@ -213,8 +215,25 @@ impl EditorApp<'_> {
                             field,
                         });
                     }
-                    if let Some(request) = material_action.into_inner() {
-                        action.get_or_insert(InspectorAction::Material(request));
+                    if let (Some(slot), Some(request)) = (slot, resource_action.into_inner()) {
+                        action.get_or_insert(InspectorAction::Resource(slot, request));
+                    }
+                    // 新实体只有局部变换。渲染和拾取都依赖世界变换，换引用时不能暗中补组件。
+                    if component.id == MeshRenderer::ID.0 && !has_global {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(GOLD, "网格不可见");
+                            if ui
+                                .add_enabled(editable, egui::Button::new("添加世界变换"))
+                                .on_hover_text(
+                                    "渲染和拾取需要 core.global_transform。添加后按 F 聚焦模型。",
+                                )
+                                .clicked()
+                            {
+                                action.get_or_insert_with(|| {
+                                    InspectorAction::Add(GlobalTransform::NAME.into())
+                                });
+                            }
+                        });
                     }
                     if let Some(path) = revert_path.into_inner() {
                         action.get_or_insert(InspectorAction::Revert {
@@ -232,7 +251,9 @@ impl EditorApp<'_> {
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
         if let Some(action) = action {
             self.status = match action {
-                InspectorAction::Material(request) => self.material_action(entity, request).err(),
+                InspectorAction::Resource(slot, request) => {
+                    self.resource_action(entity, slot, request).err()
+                }
                 InspectorAction::Add(name) => Some(match self.state.add_component(entity, &name) {
                     Ok(()) => format!("已添加 {name}"),
                     Err(err) => err,
@@ -342,14 +363,13 @@ fn field_row(
             );
             row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
             let ui = &mut row;
-            let label = match &schema.unit {
-                _ if controls.material.is_some()
-                    && schema.asset == Some(xgc_reflect::AssetKind::Material) =>
-                {
-                    format!("{label} (材质)")
-                }
-                Some(unit) => format!("{label} ({}, {unit})", schema.ty),
-                None => format!("{label} ({})", schema.ty),
+            let resource = controls
+                .resource
+                .filter(|f| schema.asset == Some(f.slot.schema()));
+            let label = match (&schema.unit, resource) {
+                (_, Some(field)) => format!("{label} ({})", field.slot.label()),
+                (Some(unit), _) => format!("{label} ({}, {unit})", schema.ty),
+                _ => format!("{label} ({})", schema.ty),
             };
             let w = (ui.available_width() * 0.37).clamp(60., 158.);
             let response = ui
@@ -367,9 +387,7 @@ fn field_row(
                 )
                 .inner;
             field_menu(response.on_hover_text(&label), schema, path, controls);
-            if let (Some(field), Some(xgc_reflect::AssetKind::Material), Value::String(reference)) =
-                (controls.material, schema.asset, leaf)
-            {
+            if let (Some(field), Value::String(reference)) = (resource, leaf) {
                 ui.add_enabled_ui(controls.editable, |ui| field.draw(ui, reference));
                 return None;
             }

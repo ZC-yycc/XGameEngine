@@ -65,6 +65,15 @@ pub struct AssetEntry {
 impl EditorState {
     /// 扫描当前项目的内容目录；单场景 / 无项目时为空。结果去重、排序，最多 2000 条。
     pub fn assets(&self) -> Vec<AssetEntry> {
+        self.collect_assets(false)
+    }
+
+    /// 选择模型时也列出清单搜索目录下的 GLB / glTF。搜索目录只用于读取。
+    pub(crate) fn browser_assets(&self) -> Vec<AssetEntry> {
+        self.collect_assets(true)
+    }
+
+    fn collect_assets(&self, include_search_models: bool) -> Vec<AssetEntry> {
         let Some(project) = &self.project else {
             return Vec::new();
         };
@@ -89,7 +98,34 @@ impl EditorState {
             }
             // 内容根也可能指向链接，不能只在递归子目录时跳过。
             if plain_directory(project.root(), &dir) {
-                walk(project.root(), Path::new(&dir), &mut visited, &mut entries);
+                walk(
+                    project.root(),
+                    Path::new(&dir),
+                    &mut visited,
+                    &mut entries,
+                    false,
+                );
+            }
+        }
+        if include_search_models {
+            for dir in project
+                .manifest()
+                .search_paths
+                .iter()
+                .filter_map(|s| normalize_project_relative(s).ok())
+            {
+                if entries.len() >= MAX_ASSETS {
+                    break;
+                }
+                if plain_directory(project.root(), &dir) {
+                    walk(
+                        project.root(),
+                        Path::new(&dir),
+                        &mut visited,
+                        &mut entries,
+                        true,
+                    );
+                }
             }
         }
         entries.sort_by(|left, right| left.path.cmp(&right.path));
@@ -144,7 +180,13 @@ fn is_hidden_or_link(meta: &std::fs::Metadata) -> bool {
     false
 }
 
-fn walk(root: &Path, dir: &Path, visited: &mut BTreeSet<PathBuf>, out: &mut Vec<AssetEntry>) {
+fn walk(
+    root: &Path,
+    dir: &Path,
+    visited: &mut BTreeSet<PathBuf>,
+    out: &mut Vec<AssetEntry>,
+    models_only: bool,
+) {
     let absolute = root.join(dir);
     let Ok(identity) = absolute.canonicalize() else {
         return;
@@ -181,11 +223,15 @@ fn walk(root: &Path, dir: &Path, visited: &mut BTreeSet<PathBuf>, out: &mut Vec<
         }
         let path = dir.join(name);
         if meta.is_dir() {
-            walk(root, &path, visited, out);
+            walk(root, &path, visited, out, models_only);
         } else if meta.is_file() {
             let relative = path.to_string_lossy().replace('\\', "/");
+            let kind = AssetKind::from_path(&relative);
+            if models_only && kind != AssetKind::Model {
+                continue;
+            }
             out.push(AssetEntry {
-                kind: AssetKind::from_path(&relative),
+                kind,
                 path: relative,
             });
         }

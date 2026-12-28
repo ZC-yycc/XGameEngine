@@ -87,7 +87,7 @@ pub use gpu_mesh::{GpuMesh, GpuMeshCache};
 pub use image::ImageData;
 pub use instanced::InstancedPipeline;
 pub use material::MaterialAsset;
-pub use mesh::{builtin_mesh, Mesh, SkinData};
+pub use mesh::{builtin_mesh, builtin_models, Mesh, SkinData};
 pub use morph::MorphTargets;
 pub use msaa::preferred_sample_count;
 pub use pipeline::{RenderCache, RoundedMeshDraw, TrianglePipeline};

@@ -205,7 +205,7 @@ fn inspector_does_not_rewrite_out_of_range_snapshot_values() {
     );
     render(&ctx, vec![], |ui| {
         let controls = FieldControls {
-            material: None,
+            resource: None,
             editable: true,
             revert_path: None,
         };
@@ -303,7 +303,7 @@ fn inspector_adds_a_typed_default_to_a_sublist() {
     let mut edit = None;
     let mut draw = |ui: &mut egui::Ui| {
         let controls = FieldControls {
-            material: None,
+            resource: None,
             editable: true,
             revert_path: None,
         };

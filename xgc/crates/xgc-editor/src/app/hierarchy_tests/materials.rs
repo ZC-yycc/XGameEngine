@@ -73,7 +73,7 @@ fn pick_preview_cancel_and_preserve_overrides_through_history_and_reload() {
     assert_eq!(ground(&EditorState::open(&tmp.0).unwrap()), &expected);
 }
 
-fn drag(ui: &mut HierarchyUi<'_>, from: &str, to: &str) {
+pub(super) fn drag(ui: &mut HierarchyUi<'_>, from: &str, to: &str) {
     ui.app.content_open = Some(true);
     ui.frame(vec![]);
     let frame = ui.frame(vec![]);
@@ -350,7 +350,11 @@ fn clearing_and_using_a_relative_material_without_creating_metadata() {
     ui.app.state.undo().unwrap();
     assert!(!ui.app.state.is_dirty());
     ui.app.state.play(Default::default()).unwrap();
-    assert!(ui.app.state.bind_material(GROUND, None).is_err());
+    assert!(ui
+        .app
+        .state
+        .bind_resource(crate::resource_ops::Binding::Material, GROUND, None)
+        .is_err());
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
 }

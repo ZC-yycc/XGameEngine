@@ -6,12 +6,12 @@ use std::time::{Duration, Instant};
 mod apply_prompt;
 mod assets_panel;
 mod inspector;
-mod material_picker;
 mod navigation;
 mod outliner;
 mod project;
 mod project_manager;
 mod recent;
+mod resource_picker;
 mod scene_manager;
 mod scene_prompt;
 mod theme;
@@ -93,8 +93,8 @@ pub struct EditorApp<'a> {
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
-    reveal_material_field: bool,
-    material_color: Option<EntityId>,
+    reveal_field: Option<crate::resource_ops::Binding>,
+    original_color: Option<EntityId>,
     asset_query: String,
     asset_kind: Option<crate::AssetKind>,
     content_open: Option<bool>,
@@ -114,7 +114,7 @@ pub struct EditorApp<'a> {
     play_input: WindowInput,
     play_audio: WindowAudio,
     assets: Option<Vec<AssetEntry>>,
-    materials: Option<crate::material_ops::Materials>,
+    resources: Option<crate::resource_ops::Library>,
     selected_asset: Option<String>,
     tree: outliner::Tree,
 }
@@ -261,8 +261,8 @@ impl<'a> EditorApp<'a> {
             viewport: None,
             object_query: String::new(),
             field_query: String::new(),
-            reveal_material_field: false,
-            material_color: None,
+            reveal_field: None,
+            original_color: None,
             asset_query: String::new(),
             asset_kind: None,
             content_open: None,
@@ -282,7 +282,7 @@ impl<'a> EditorApp<'a> {
             play_input: WindowInput::default(),
             play_audio: WindowAudio::default(),
             assets: None,
-            materials: None,
+            resources: None,
             selected_asset: None,
             tree: outliner::Tree::default(),
         }
