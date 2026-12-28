@@ -11,10 +11,10 @@ mod read_path;
 
 pub use cook::{
     apply_delta, cook_project, cook_project_filtered, cook_project_with_prefab_dependencies,
-    cook_project_with_runtime, cooked_world_path, gltf_external_paths, pack_project, publisher,
-    recover_package, script_asset_references, verify_manifest, verify_manifest_with_file,
-    CookContent, CookManifest, CookRuntime, CookedFile, PackTarget, PrefabDependencies,
-    VerifiedPackage,
+    cook_project_with_runtime, cooked_world_path, game, gltf_external_paths, pack_project,
+    publisher, recover_package, script_asset_references, verify_manifest,
+    verify_manifest_with_file, CookContent, CookManifest, CookRuntime, CookedFile, PackTarget,
+    PrefabDependencies, VerifiedPackage,
 };
 pub use read_path::{resolve_read_path, AssetPaths, ReadPathError, SearchPaths};
 

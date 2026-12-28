@@ -25,6 +25,13 @@ xgc-audio = { path = "../xgc-audio" }
 serde.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }
+png = "0.17"
+
+[build-dependencies]
+serde_json.workspace = true
+
 [dev-dependencies]
 # 独立复算包索引，验证插件授权仍能拒绝原文被替换的包。
 blake3.workspace = true

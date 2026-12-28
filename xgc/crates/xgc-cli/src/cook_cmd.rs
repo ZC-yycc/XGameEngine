@@ -67,8 +67,50 @@ fn command_result(result: CommandResult) -> ExitCode {
 
 fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
     let session = ProjectSession::open(path).map_err(|err| (2, format!("读取项目失败：{err}")))?;
+    pack_session(&session, out, None, None)
+}
+
+#[cfg(windows)]
+pub(crate) fn game_package(
+    session: &ProjectSession,
+    output: &Path,
+    entry: Option<&str>,
+    quality: Option<xgc_base::render_settings::QualityPreset>,
+) -> Result<(), String> {
+    pack_session(
+        session,
+        Destination {
+            path: output,
+            base_manifest: None,
+        },
+        entry,
+        quality,
+    )
+    .map_err(|(_, message)| message)
+}
+
+fn pack_session(
+    session: &ProjectSession,
+    out: Destination<'_>,
+    entry: Option<&str>,
+    quality: Option<xgc_base::render_settings::QualityPreset>,
+) -> CommandResult {
     let manifest = session.manifest();
-    let catalog = &manifest.scene_catalog;
+    let mut catalog = manifest.scene_catalog.clone();
+    if let Some(scene) = entry {
+        catalog.entry_scene = catalog
+            .select(Some(scene))
+            .map_err(|e| (2, e))?
+            .1
+            .to_owned();
+    }
+    let mut runtime = native_runtime(manifest);
+    if quality.is_some() {
+        runtime.quality = xgc_base::render_settings::RenderQuality {
+            preset: quality,
+            ..Default::default()
+        };
+    }
     let mut paths = catalog
         .files
         .iter()
@@ -102,7 +144,7 @@ fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
 
     let assets = xgc_asset::AssetPaths::new(session.root(), SearchPaths::default(), None);
     let text =
-        crate::runtime_cmd::automation_text(&assets, || xgc_host::project_input_map(&session))
+        crate::runtime_cmd::automation_text(&assets, || xgc_host::project_input_map(session))
             .map_err(|err| (2, err))?;
     let mut worlds = BTreeMap::new();
     let mut seen_ids = BTreeMap::new();
@@ -134,8 +176,8 @@ fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
         target,
         out,
         PackInput {
-            runtime: native_runtime(manifest),
-            catalog: catalog.clone(),
+            runtime,
+            catalog,
             project_watermark: Some(manifest.next_entity_id),
             next_entity_id: manifest.next_entity_id,
             worlds,

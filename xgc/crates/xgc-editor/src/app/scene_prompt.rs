@@ -9,6 +9,8 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
+    #[cfg(windows)]
+    Export(Box<super::export_game::Export>),
     Diagnostic(super::diagnostics::Detail),
     Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
@@ -237,6 +239,11 @@ impl EditorApp<'_> {
             return;
         }
         let closing = ctx.input(|i| i.viewport().close_requested());
+        #[cfg(windows)]
+        if closing && matches!(&self.prompt,Some(Prompt::Export(panel)) if panel.running()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            return;
+        }
         if closing && !matches!(self.prompt, Some(Prompt::Scene(_))) {
             self.prompt = None;
         }
@@ -257,6 +264,8 @@ impl EditorApp<'_> {
             }
         }
         let mut prompt = match self.prompt.take() {
+            #[cfg(windows)]
+            Some(Prompt::Export(panel)) => return self.show_export(ctx, panel),
             Some(Prompt::Scene(prompt)) => prompt,
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),

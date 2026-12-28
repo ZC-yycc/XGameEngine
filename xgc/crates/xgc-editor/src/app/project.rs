@@ -116,6 +116,14 @@ impl EditorApp<'_> {
                 self.status = Some(err);
             }
         }
+        #[cfg(windows)]
+        let export = ui
+            .add_enabled_ui(editable, |ui| {
+                tool(ui, Icon::Cube, "导出游戏", GREEN, false)
+            })
+            .inner
+            .on_hover_text("打包已保存的工程，生成独立 Windows 游戏")
+            .on_disabled_hover_text("请先停止 Play 并打开登记场景");
         ui.separator();
         let release = loc.kind == "发布副本";
         ui.colored_label(if release { GOLD } else { GREEN }, loc.kind)
@@ -129,6 +137,10 @@ impl EditorApp<'_> {
             .on_hover_text(self.window_title());
         if copy.clicked() {
             self.request_project_copy();
+        }
+        #[cfg(windows)]
+        if export.clicked() {
+            self.request_export();
         }
     }
 

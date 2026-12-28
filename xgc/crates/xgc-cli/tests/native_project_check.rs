@@ -13,6 +13,9 @@ use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, 
 
 #[path = "native_project_check/catalog.rs"]
 mod catalog;
+#[cfg(windows)]
+#[path = "native_project_check/game_export.rs"]
+mod game_export;
 #[path = "native_project_check/localization.rs"]
 mod localization;
 #[path = "native_project_check/snapshots.rs"]

@@ -1,5 +1,6 @@
 [package]
 name = "xgc-player"
+default-run = "xgc-player"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,5 +17,7 @@ xgc-render = { path = "../xgc-render" }
 eframe = { version = "0.30", default-features = false, features = ["wgpu", "default_fonts"] }
 png = "0.17"
 
-[dev-dependencies]
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }

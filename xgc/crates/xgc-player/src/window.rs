@@ -39,6 +39,7 @@ struct WindowReplay {
 }
 
 struct PlayerApp {
+    diagnostics: bool,
     dir: PathBuf,
     runner: Option<ScriptedRunner>,
     clock: Option<FixedStepClock>,
@@ -61,6 +62,7 @@ struct PlayerApp {
 impl PlayerApp {
     fn new(launch: Launch<'_>, trust: NativePluginTrust<'_>, replay: Option<WindowReplay>) -> Self {
         let mut app = Self {
+            diagnostics: true,
             dir: launch.path.to_path_buf(),
             runner: None,
             clock: None,
@@ -275,22 +277,36 @@ impl eframe::App for PlayerApp {
                         self.audio.clear();
                         self.input = WindowInput::default();
                     }
-                    let scene = runner.current_scene();
-                    let status = window::player_status(
-                        language,
-                        scene.as_deref().or(self.scene.as_deref()),
-                        self.frames,
-                        runner.world().len(),
-                    );
-                    ui.add(egui::Label::new(status).truncate())
-                        .on_hover_text(self.dir.display().to_string());
+                    if self.diagnostics {
+                        let scene = runner.current_scene();
+                        let status = window::player_status(
+                            language,
+                            scene.as_deref().or(self.scene.as_deref()),
+                            self.frames,
+                            runner.world().len(),
+                        );
+                        ui.add(egui::Label::new(status).truncate())
+                            .on_hover_text(self.dir.display().to_string());
+                    }
                 });
                 if runner.preferences_error().is_some() {
                     ui.colored_label(egui::Color32::YELLOW, window::settings_warning(language));
                 }
             }
             if let Some(error) = &self.error {
-                ui.colored_label(egui::Color32::RED, error);
+                let message = if self.diagnostics {
+                    error.as_str()
+                } else {
+                    language.select([
+                        "游戏运行出错，请重新启动。",
+                        "遊戲執行錯誤，請重新啟動。",
+                        "A game error occurred. Please restart.",
+                        "エラーが発生しました。再起動してください。",
+                        "오류가 발생했습니다. 게임을 다시 시작하세요.",
+                        "Ошибка игры. Перезапустите игру.",
+                    ])
+                };
+                ui.colored_label(egui::Color32::RED, message);
             }
         });
         let blocked = self.settings.is_open();
@@ -351,7 +367,16 @@ impl eframe::App for PlayerApp {
 
 /// 打开窗口并加载指定场景；`None` 走项目入口。
 pub fn run_scene(launch: Launch<'_>, trust: NativePluginTrust<'_>) -> eframe::Result {
-    run_window(launch, trust, None)
+    run_window(launch, trust, None, "XGC Player", true, None)
+}
+
+pub fn run_game(
+    launch: Launch<'_>,
+    trust: NativePluginTrust<'_>,
+    app: &xgc_asset::game::GameLaunch,
+    icon: Option<egui::IconData>,
+) -> eframe::Result {
+    run_window(launch, trust, None, &app.name, app.diagnostics, icon)
 }
 
 pub fn run_replay(
@@ -366,7 +391,8 @@ pub fn run_replay(
         started: Instant::now(),
         renders: 0,
     };
-    run_window(launch, trust, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
+    run_window(launch, trust, Some(replay), "XGC Player", true, None)
+        .map_err(|err| format!("播放器窗口失败：{err}"))?;
     let replay_result = result.borrow_mut().take();
     replay_result.ok_or_else(|| "窗口在回放结束前关闭".to_string())?
 }
@@ -375,15 +401,23 @@ fn run_window(
     launch: Launch<'_>,
     trust: NativePluginTrust<'_>,
     replay: Option<WindowReplay>,
+    title: &str,
+    diagnostics: bool,
+    icon: Option<egui::IconData>,
 ) -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]);
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
+        viewport,
         ..Default::default()
     };
     // 原生设备由 eframe 创建。在这之前交出首批读盘任务，首个回调只接管同一世界。
-    let app = PlayerApp::new(launch, trust, replay);
+    let mut app = PlayerApp::new(launch, trust, replay);
+    app.diagnostics = diagnostics;
     eframe::run_native(
-        "XGC Player",
+        title,
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());

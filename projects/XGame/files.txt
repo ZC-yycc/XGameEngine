@@ -35,6 +35,7 @@ Scripts/Jumper.lua
 Scripts/Jumper.lua.meta
 Scripts/Spinner.lua
 Scripts/Spinner.lua.meta
+export.windows.json
 input.ron
 locales.ron
 scenes/character.json

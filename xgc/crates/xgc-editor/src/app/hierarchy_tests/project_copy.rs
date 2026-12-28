@@ -7,6 +7,24 @@ fn workspace(root: &Path) -> HierarchyUi<'static> {
     HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280)
 }
 
+#[cfg(windows)]
+#[test]
+fn game_export_opens_from_the_project_bar_and_protects_drafts() {
+    let source = static_project();
+    let mut ui = workspace(&source.0);
+    click(&mut ui, "导出游戏");
+    let out = ui.frame(vec![]);
+    text(&out, "Windows 游戏导出");
+    text(&out, "开始导出");
+    click(&mut ui, "取消");
+    assert!(ui.app.prompt.is_none());
+    click(&mut ui, "Entity");
+    assert!(ui.app.state.is_dirty());
+    click(&mut ui, "导出游戏");
+    text(&ui.frame(vec![]), "请先保存当前场景");
+    assert!(ui.app.state.is_dirty());
+}
+
 fn specify(ui: &mut HierarchyUi<'_>, path: &Path) {
     click(ui, "另存工程");
     text(&ui.frame(vec![]), "另存为独立工程");
@@ -67,6 +85,22 @@ fn linked_content_is_not_followed() {
     assert!(state.save_project_as(&target).unwrap_err().contains("链接"));
     assert!(!target.exists());
     assert_eq!(fs::read(other.0.join("file.meta")).unwrap(), b"outside");
+}
+
+#[test]
+fn game_export_copy_keeps_settings_and_notices_without_extra_root_files() {
+    let source = static_project();
+    let other = Scratch::new();
+    let target = other.0.join("副本");
+    for name in ["export.windows.json", "PROJECT-LICENSES.txt", "notes.txt"] {
+        fs::write(source.0.join(name), name).unwrap();
+    }
+    let mut state = EditorState::open(&source.0).unwrap();
+    state.save_project_as(&target).unwrap();
+    for name in ["export.windows.json", "PROJECT-LICENSES.txt"] {
+        assert_eq!(fs::read_to_string(target.join(name)).unwrap(), name);
+    }
+    assert!(!target.join("notes.txt").exists());
 }
 
 #[test]

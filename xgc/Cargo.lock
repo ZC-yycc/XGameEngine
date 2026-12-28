@@ -3382,8 +3382,10 @@ name = "xgc-cli"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "png 0.17.16",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
  "xgc-agent",
  "xgc-asset",
  "xgc-audio",
@@ -3446,6 +3448,7 @@ dependencies = [
  "eframe",
  "png 0.17.16",
  "serde_json",
+ "windows-sys 0.61.2",
  "xgc-asset",
  "xgc-host",
  "xgc-render",

@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 mod apply_prompt;
 mod assets_panel;
 mod diagnostics;
+#[cfg(windows)]
+mod export_game;
 mod inspector;
 mod navigation;
 mod outliner;

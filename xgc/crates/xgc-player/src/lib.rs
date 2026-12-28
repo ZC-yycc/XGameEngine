@@ -80,6 +80,26 @@ pub struct Launch<'a> {
 }
 
 impl<'a> Launch<'a> {
+    /// 独立游戏只接受启动程序绑定的包，不按目录名或 project.xgc 推断其它入口。
+    pub fn game(
+        path: &'a Path,
+        expected: &str,
+        publisher: Option<&PublisherProof>,
+    ) -> Result<Self, String> {
+        let loaded = load_cooked(path, None, publisher)?;
+        let SceneSource::Cooked(session) = &loaded.source else {
+            unreachable!()
+        };
+        if session.package_signature() != expected {
+            return Err("游戏内容与启动程序不匹配".into());
+        }
+        Ok(Self {
+            path,
+            scene: None,
+            verified: Some(loaded),
+        })
+    }
+
     pub fn new(
         path: &'a Path,
         scene: Option<&'a str>,
@@ -224,6 +244,17 @@ fn load_cooked(
         scene,
         source: SceneSource::Cooked(Box::new(session)),
     })
+}
+
+/// 单独的自动化分区，复验时不得写入测试者的真实设置和存档。
+pub fn verify_game(
+    launch: Launch<'_>,
+    trust: NativePluginTrust<'_>,
+) -> Result<PlayerStats, String> {
+    let loaded = launch.load()?;
+    let PlayingScene { runner, .. } =
+        loaded.runner(trust, true, xgc_store::DataScope::Automation)?;
+    run_headless_steps(runner, 2, |runner, _| runner.step().map(|_| ()))
 }
 
 /// 选择登记场景后以固定 60 Hz 执行指定帧数，支持项目和 cooked 目录。

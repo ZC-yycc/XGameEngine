@@ -331,7 +331,7 @@ fn verify_package(dir: &Path, manifest: Option<&CookManifest>) -> Result<(), Str
 pub(super) struct Staging(PathBuf);
 
 impl Staging {
-    fn new(parent: &Path) -> Result<Self, String> {
+    pub(super) fn new(parent: &Path) -> Result<Self, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         loop {
             let path = parent.join(format!(
@@ -362,7 +362,7 @@ impl Staging {
         self.0.join("worlds")
     }
 
-    fn retire(&self, previous: &Path) -> Result<(), String> {
+    pub(super) fn retire(&self, previous: &Path) -> Result<(), String> {
         fs::rename(previous, self.0.join("previous")).map_err(at(previous))
     }
 }
@@ -375,7 +375,7 @@ impl Drop for Staging {
     }
 }
 
-fn lock(parent: &Path) -> Result<File, String> {
+pub(super) fn lock(parent: &Path) -> Result<File, String> {
     let path = parent.join(LOCK);
     if metadata(&path)?.is_some_and(|meta| !meta.is_file() || is_link(&meta)) {
         return Err(conflict(&path));

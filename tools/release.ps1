@@ -1,14 +1,31 @@
 ﻿#Requires -Version 5.1
 # 构建和搬迁验收共用相同的授权、回放、项目落盘和目录交换逻辑。
 
+$script:XgcPrograms = @('xgc.exe','xgc-editor.exe','xgc-player.exe','xgc-game.exe')
+
 function Build-XgcTargets([string]$Manifest, [string[]]$Packages, [string]$Cargo, [string]$Target, [switch]$Offline) {
     $options = @('build', '--release', '--locked', '--manifest-path', $Manifest, '--target-dir', $Target)
     foreach ($name in $Packages) { $options += @('-p', $name) }
     if ($Offline) { $options += '--offline' }
     Write-Host "cargo $options"
-    & $Cargo @options
-    # 探测编译器等任意外部程序都会改写自动变量。失败时严禁继续使用 target 中的旧文件。
-    $status = $LASTEXITCODE
+    # 诊断字符串与生成代码的 file!() 会携带作者路径。仅在发布编译期间映射，
+    # 使用 Cargo 的参数分隔符保留含空格的目录。已有环境参数仍先传给编译器。
+    $saved = $env:CARGO_ENCODED_RUSTFLAGS
+    try {
+        $flags = @()
+        if ($saved) { $flags += $saved.Split([char]31) }
+        elseif ($env:RUSTFLAGS) { $flags += $env:RUSTFLAGS.Trim() -split '\s+' }
+        $repo = Split-Path -Parent $PSScriptRoot
+        $cache = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+        # 模板和示例 DLL 都随玩家目录搬迁，不能假定目标机装过 VC 可再发行组件。
+        $flags += @('-Ctarget-feature=+crt-static',
+                    "--remap-path-prefix=$env:USERPROFILE=/user", "--remap-path-prefix=$repo=/xgc",
+                    "--remap-path-prefix=$Target=/target", "--remap-path-prefix=$cache=/cargo")
+        $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
+        & $Cargo @options
+        # 探测编译器等任意外部程序都会改写自动变量。失败时严禁继续使用 target 中的旧文件。
+        $status = $LASTEXITCODE
+    } finally { $env:CARGO_ENCODED_RUSTFLAGS = $saved }
     if ($status -ne 0) { throw "Cargo 构建失败，退出码 $status，清单 $Manifest" }
 }
 
@@ -35,7 +52,7 @@ function Copy-XgcContents([string]$Source, [string]$Destination) {
     $files = [IO.File]::ReadAllLines($list, [Text.UTF8Encoding]::new($false, $true))
     if (!$files.Length) { throw "发布清单为空：$list" }
     foreach ($name in $files) {
-        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|(?:input|locales)\.ron)$') {
+        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|(?:input|locales)\.ron|export\.windows\.json|PROJECT-LICENSES\.txt)$') {
             throw "发布清单路径无效：$name"
         }
         $path = $Source
@@ -130,7 +147,7 @@ function Initialize-XgcProject([string]$Source, [string]$Destination, [string]$L
 }
 
 function Write-XgcReceipt([string]$Dir, [string]$Id, [string]$Trust, [string]$Publisher, [string]$Hash) {
-    $names = @('xgc.exe','xgc-player.exe','xgc-editor.exe','Open-Editor.cmd','Play-XGame.cmd','README.txt',
+    $names = $script:XgcPrograms + @('Open-Editor.cmd','Play-XGame.cmd','README.txt',
                'projects/XGame/project.xgc','projects/XGame/Plugins/behaviors.dll',
                'projects/XGame/Plugins/behaviors.json','package/cook.json')
     if ($Publisher) { $names += 'package.sig' }
@@ -170,10 +187,21 @@ function Restore-XgcRelease([string]$Dist) {
     }
 }
 
-function Publish-XgcRelease([string]$Dist, [string]$Stage) {
+function Publish-XgcRelease([string]$Dist, [string]$Stage, [string]$Bin) {
     Restore-XgcRelease $Dist
     $record = Read-XgcReceipt $Stage
     if ($Stage -ne (Join-Path $Dist ('.stage-' + $record.release_id))) { throw '暂存路径与本次发布标识不符。' }
+    # 暂存件若在回放期间改变，随后按它写的回执也会认可错误内容。换目录前从编译输出独立复读。
+    foreach ($name in $script:XgcPrograms) {
+        $source = Join-Path $Bin $name
+        $copy = Join-Path $Stage $name
+        Assert-XgcPath $source
+        Assert-XgcPath $copy
+        $expected = Get-XgcHash $source
+        if ($record.files.$name -cne $expected -or (Get-XgcHash $copy) -cne $expected) {
+            throw "发布前复核失败，编译输出、暂存程序和回执不一致：$name"
+        }
+    }
     $live = Join-Path $Dist 'XGC'
     $backup = Join-Path $Dist 'XGC.previous'
     if (Test-Path -LiteralPath $backup) {
@@ -265,6 +293,7 @@ function Write-XgcLaunchers([string]$Dir, [string]$Trust, [string]$Publisher) {
         '启动器只授权随构建提供的行为 DLL 与插件描述，文件改变时请重新构建。'
         '将本目录完整复制到新位置即可搬迁。'
         '命令行体检：xgc.exe check projects\XGame'
+        ('导出独立游戏：xgc.exe export-game projects\XGame ..\XGame-Windows --trust-native-plugin ' + $Trust)
         ('MCP 标准输入输出：xgc.exe mcp --project projects\XGame --trust-native-plugin ' + $Trust)
     )
     if ($Publisher) { $help += "包签名使用发布者公钥 $Publisher，请通过独立渠道核对。" }
@@ -280,7 +309,7 @@ function New-XgcRelease([string]$Dist, [string]$Bin, [string]$Project, [string]$
         $id = [guid]::NewGuid().ToString('N')
         $stage = Join-Path $Dist ".stage-$id"
         [void](New-Item -Path $stage -ItemType Directory -ErrorAction Stop)
-        foreach ($name in @('xgc.exe', 'xgc-editor.exe', 'xgc-player.exe')) {
+        foreach ($name in $script:XgcPrograms) {
             $src = Join-Path $Bin $name
             $dest = Join-Path $stage $name
             Assert-XgcPath $src
@@ -302,7 +331,7 @@ function New-XgcRelease([string]$Dist, [string]$Bin, [string]$Project, [string]$
         $hash = Test-XgcReplay $stage $trust $publisher
         Write-XgcLaunchers $stage $trust $publisher
         Write-XgcReceipt $stage $id $trust $publisher $hash
-        Publish-XgcRelease $Dist $stage
+        Publish-XgcRelease $Dist $stage $Bin
         Write-Host "发布完成。$Dist\XGC\Open-Editor.cmd 及 Play-XGame.cmd 已就绪。"
     } finally { $lock.Dispose() }
 }

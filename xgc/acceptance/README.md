@@ -68,6 +68,29 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_localization.py "$dir/proof
 - [窗口脚本](m3-mouse/scripts/verify_localization.py)核对保存后的语言、键位、工程与包内容，在 `proof` 下记录程序与图片摘要。实窗需无遮挡。人工逐张核对 `player` 和 `play` 各 8 张图，文件名前缀为预期计数。查标题、提示、按钮和计数有无缺字、遮挡、越界。
 - 简中默认提示 E。点按钮再点右侧计数只增加一次。切繁中并改成 J，按 E 仍为 1，按 J 变为 2。依次切英语、日语、韩语、俄语，每次点击一次，按钮与右侧计数均应从 3 增至 6。换语言不得重置计数，提示应保持 J。
 
+## 独立游戏导出
+
+Windows x64 使用[导出指南](../docs/user-guide.md#导出-windows-独立游戏)。以下命令在 `xgc` 目录执行。运行目录与许可应来自自己核实过的构建。对带插件的工程，验收者需要独立持有本次 DLL 和插件描述的摘要对。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo build --locked -p xgc-cli -p xgc-player -p xgc-editor
+if ($LASTEXITCODE) { throw '构建失败' }
+$env:XGC_EXPORT_CLI = (Resolve-Path target/debug/xgc.exe).Path
+cargo test --locked -p xgc-cli -p xgc-editor --lib --test native_project_check -- game_export --include-ignored
+if ($LASTEXITCODE) { throw '独立游戏导出回归失败' }
+```
+
+- [命令行回归](../crates/xgc-cli/tests/native_project_check/game_export.rs)从空目录创建工程。检查入口、画质、图标、授权来源、路径与许可说明，并用临时密钥签发。移走源码后复验启动，删掉签名必须失败。还会模拟旧版已改名时进程中断、缺少依赖和混入额外文件。[工程栏测试](../crates/xgc-editor/src/app/hierarchy_tests/project_copy.rs)核对未保存场景、取消与另存后的配置。
+- 在仓库根执行一键构建后，运行 `powershell -File tools/test-release.ps1 -Release dist/XGC`。检查模板来源、作者路径和工具包搬迁，筛查模板与示例插件的 VC 运行库依赖。在临时副本中先验证无授权导出被拒，再授权导出 XGame。移走副本中的 `Fox.bin` 后重试应失败。搬迁旧成品并用它的 `--verify` 检查退出码和包摘要。
+- 实窗复验使用默认 XGame 入口。停止 Play 后在编辑器中导出，确认提示中的路径可用。带签名的成品另用 [CLI](../docs/user-guide.md#配置与命令行) 生成，使用独立公钥验签。两者分别从 `xgc` 目录执行下列脚本，替换第一项路径，运行环境同[玩家设置](#玩家设置)。[脚本](m3-mouse/scripts/verify_export.py)只需玩家目录，搬迁后将 PATH 限制为系统目录，以不同工作目录和临时用户启动。逐张核对[六语截图](#六语界面)与重启图，后者应显示俄语、互动键 J，演示计数重新从 0 开始。
+
+```powershell
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_export.py ../dist/XGame-Windows "../tmp/export-$([guid]::NewGuid().ToString('N'))"
+```
+
+**独立目标机另验。** 作者交付完整关卡的玩家目录与操作说明。接收端在无源码、Rust 和开发工具的 Windows 上核对来源、字体和依赖，双击启动、过检查点存档、关闭，重开续玩至通关。核对玩家目录内容不变并记录版本、硬件和存档位置。开发机限制 PATH 的试验不能证明此项。
+
 ## 画面对照
 
 当前 `xgc gate` 接受原生世界、资产根和独立的参考目录。逐帧参考为 `trace.txt`，截帧参考为 `frame-<帧号>.png`。应先核对项目、程序、图形后端和驱动的身份。参数及退出码见 [CLI 参考](../docs/reference.md)。已有的历史实测与对照报告仅用于追溯，不作为新构建的通过凭证。

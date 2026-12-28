@@ -118,6 +118,11 @@ impl CookedSession {
         &self.manifest.runtime
     }
 
+    /// 启动程序核对本次打开的完整包，不重新读取磁盘上的清单。
+    pub fn package_signature(&self) -> &str {
+        &self.manifest.signature
+    }
+
     pub fn input_map(&self) -> Result<Option<InputMap>, String> {
         crate::read_input_map(&self.assets, self.runtime().input.as_deref())
     }

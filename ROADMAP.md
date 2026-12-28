@@ -29,7 +29,8 @@
 - [x] [游戏身份、正式与预览槽位隔离、只读安装续玩](xgc/acceptance/README.md#存档与续玩)
 - [x] [语言、音量、键位和画质按用户保存，回放与预览分区](xgc/acceptance/README.md#玩家设置)
 - [x] [六语、字形与界面操作](xgc/acceptance/README.md#六语界面)
-- [ ] [独立导出与干净 Windows 环境通关、存档和续玩](Docs/差距分析.md#8-从通用工具包导出玩家能双击的游戏)
+- [x] [Windows 独立导出、启动复验与旧版保护](xgc/acceptance/README.md#独立游戏导出)
+- [ ] [空工程完整关卡与干净 Windows 环境通关、存档和续玩](Docs/差距分析.md#8-从通用工具包导出玩家能双击的游戏)
 
 ### 验收状态
 

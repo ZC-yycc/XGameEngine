@@ -1,0 +1,7 @@
+{
+  "name": "XGame",
+  "version": "0.1.0",
+  "platform": "windows-x86_64",
+  "output": "XGame-Windows",
+  "diagnostics": false
+}

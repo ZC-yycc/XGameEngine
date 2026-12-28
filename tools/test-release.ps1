@@ -68,6 +68,32 @@ exit [int]$args[0]
     try { Expect-XgcFailure { Build-XgcTargets 'Cargo.toml' @('xgc-cli') $cargo $target -Offline } 'Cargo.*37' }
     finally { $global:LASTEXITCODE = $saved }
 }
+& {
+    # 带空格的缓存目录也必须作为单个 Rust 参数传递，不能污染后续编译。
+    $encoded = $env:CARGO_ENCODED_RUSTFLAGS
+    $homePath = $env:CARGO_HOME
+    $saved = $global:LASTEXITCODE
+    try {
+        $env:CARGO_ENCODED_RUSTFLAGS = '-Cdebuginfo=0'
+        $env:CARGO_HOME = Join-Path $test 'cargo cache'
+        function Test-XgcCompilerOptions {
+            $flags = $env:CARGO_ENCODED_RUSTFLAGS.Split([char]31)
+            if ($flags -cnotcontains '-Ctarget-feature=+crt-static') { throw '发布编译未启用静态运行库。' }
+            if ($flags -cnotcontains '-Cdebuginfo=0' -or
+                $flags -cnotcontains "--remap-path-prefix=$root=/xgc" -or
+                $flags -cnotcontains "--remap-path-prefix=$env:CARGO_HOME=/cargo") {
+                throw '发布编译仍会携带本机路径。'
+            }
+            $global:LASTEXITCODE = 0
+        }
+        Build-XgcTargets 'Cargo.toml' @('xgc-player') 'Test-XgcCompilerOptions' (Join-Path $test 'target')
+        if ($env:CARGO_ENCODED_RUSTFLAGS -cne '-Cdebuginfo=0') { throw '未恢复构建参数。' }
+    } finally {
+        $env:CARGO_ENCODED_RUSTFLAGS = $encoded
+        $env:CARGO_HOME = $homePath
+        $global:LASTEXITCODE = $saved
+    }
+}
 # 由 pwsh 启动的 Windows PowerShell 可能无法自动加载 Get-FileHash。
 & {
     function Get-FileHash { throw '没有可用的 Get-FileHash。' }
@@ -98,13 +124,17 @@ $files = Join-Path $project 'files.txt'
 "@)
 [IO.File]::WriteAllText((Join-Path $project 'input.ron'), 'test')
 [IO.File]::WriteAllText((Join-Path $project 'locales.ron'), '{}')
-[IO.File]::WriteAllLines($files, [string[]]@('input.ron', 'locales.ron'))
+[IO.File]::WriteAllText((Join-Path $project 'export.windows.json'), '{}')
+[IO.File]::WriteAllText((Join-Path $project 'PROJECT-LICENSES.txt'), 'sample')
+[IO.File]::WriteAllLines($files, [string[]]@('input.ron', 'locales.ron', 'export.windows.json', 'PROJECT-LICENSES.txt'))
 [IO.File]::WriteAllText((Join-Path $project 'private.log'), 'not for release')
 $sample = Join-Path $test 'sample'
 $trust = Initialize-XgcProject $project $sample $library $metadata
 if ((Test-Path -LiteralPath $manifest) -or (Test-Path -LiteralPath (Join-Path $sample 'private.log')) -or
     !(Test-Path -LiteralPath (Join-Path $sample 'input.ron')) -or
     [IO.File]::ReadAllText((Join-Path $sample 'locales.ron')) -cne '{}' -or
+    [IO.File]::ReadAllText((Join-Path $sample 'export.windows.json')) -cne '{}' -or
+    [IO.File]::ReadAllText((Join-Path $sample 'PROJECT-LICENSES.txt')) -cne 'sample' -or
     $trust -cne ((Get-XgcHash $library) + ':' + (Get-XgcHash $metadata))) { throw '首次物化或清单复制异常。' }
 [IO.File]::WriteAllText($files, '../demo.dll')
 Expect-XgcFailure { Initialize-XgcProject $project (Join-Path $test 'bad') $library $metadata } '清单'
@@ -129,7 +159,7 @@ function New-TestStage {
     $id = [guid]::NewGuid().ToString('N')
     $dir = Join-Path $dist ".stage-$id"
     [void][IO.Directory]::CreateDirectory($dir)
-    foreach ($name in @('xgc.exe','xgc-player.exe','xgc-editor.exe','Open-Editor.cmd','Play-XGame.cmd','README.txt',
+    foreach ($name in @('xgc.exe','xgc-player.exe','xgc-game.exe','xgc-editor.exe','Open-Editor.cmd','Play-XGame.cmd','README.txt',
                          'projects/XGame/project.xgc','projects/XGame/Plugins/behaviors.dll',
                          'projects/XGame/Plugins/behaviors.json','package/cook.json')) {
         $dest = Join-Path $dir $name
@@ -138,6 +168,7 @@ function New-TestStage {
     }
     Write-XgcReceipt $dir $id $trust '' '0123456789abcdef'
     $record = Read-XgcReceipt $dir
+    if ($record.files.'xgc-game.exe' -cne (Get-XgcHash (Join-Path $dir 'xgc-game.exe'))) { throw '缺少玩家导出模板摘要。' }
     if ($record.files.'xgc.exe' -cne (Get-XgcHash (Join-Path $dir 'xgc.exe'))) { throw '缺少发布文件摘要。' }
     return $dir
 }
@@ -145,16 +176,31 @@ $prior = Join-Path $dist 'unrelated.txt'
 [IO.File]::WriteAllText($prior, 'keep')
 $live = Join-Path $dist 'XGC'
 $previous = Join-Path $dist 'XGC.previous'
+$compiled = Join-Path $test 'compiler-output'
+[void][IO.Directory]::CreateDirectory($compiled)
+foreach ($name in @('xgc.exe','xgc-editor.exe','xgc-player.exe','xgc-game.exe')) {
+    [IO.File]::WriteAllText((Join-Path $compiled $name), $name)
+}
 $stage = New-TestStage
-Publish-XgcRelease $dist $stage
+Publish-XgcRelease $dist $stage $compiled
 $original = Get-XgcHash (Join-Path $live 'release.json')
+# 即使暂存副本与根据该副本写出的回执一致，也不能用它替换正确的上一版。
+foreach ($rewrite in @($true, $false)) {
+    $fault = New-TestStage
+    $id = (Read-XgcReceipt $fault).release_id
+    [IO.File]::WriteAllText((Join-Path $fault 'xgc-editor.exe'), 'xgc-editor.exd')
+    if ($rewrite) { Write-XgcReceipt $fault $id $trust '' '0123456789abcdef' }
+    Expect-XgcFailure { Publish-XgcRelease $dist $fault $compiled } 'xgc-editor\.exe'
+    if ((Get-XgcHash (Join-Path $live 'release.json')) -cne $original -or
+        (Test-Path -LiteralPath $previous)) { throw '应用程序变动时不得切换工具包。' }
+}
 [IO.Directory]::Move($live, $previous)
 Restore-XgcRelease $dist
 if ((Get-XgcHash (Join-Path $live 'release.json')) -cne $original) { throw '未恢复中断的上次发布。' }
-Publish-XgcRelease $dist (New-TestStage)
+Publish-XgcRelease $dist (New-TestStage) $compiled
 if ((Get-XgcHash (Join-Path $previous 'release.json')) -cne $original -or
     [IO.File]::ReadAllText($prior) -cne 'keep') { throw '旧输出未保留。' }
-Publish-XgcRelease $dist (New-TestStage)
+Publish-XgcRelease $dist (New-TestStage) $compiled
 $other = Join-Path $test 'other'
 [void][IO.Directory]::CreateDirectory((Join-Path $other 'XGC'))
 Expect-XgcFailure { Restore-XgcRelease $other } '归属'
@@ -175,7 +221,22 @@ if ($Release) {
         if ($item.Value -cne (Get-XgcHash (Join-Path $relocated $item.Name))) { throw "搬迁后文件改变：$($item.Name)" }
     }
     $binaries = Join-Path $root 'xgc\target\release'
-    foreach ($file in @('xgc-editor.exe', 'xgc-player.exe', 'xgc.exe')) {
+    $template = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Join-Path $relocated 'xgc-game.exe')))
+    foreach ($prefix in @($root, $env:USERPROFILE, $env:CARGO_HOME)) {
+        if ($prefix -and ($template.Contains($prefix) -or $template.Contains($prefix.Replace('\','/')))) {
+            throw '独立游戏模板内仍有本机开发路径。'
+        }
+    }
+    $template = $null
+    # 导入名称为以 NUL 结束的 ASCII 字符串。验收机上已有 VC 运行库，单靠启动不能发现漏带依赖。
+    foreach ($file in @('xgc-game.exe', 'projects/XGame/Plugins/behaviors.dll')) {
+        $image = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $relocated $file)))
+        if ($image -match '(?i)(?:vcruntime|msvcp)\d+(?:_\d+)?d?\.dll\x00') {
+            throw "玩家程序或示例插件仍依赖外部 VC 运行库：$file $($Matches[0].TrimEnd([char]0))"
+        }
+    }
+    $image = $null
+    foreach ($file in @('xgc-editor.exe', 'xgc-player.exe', 'xgc-game.exe', 'xgc.exe')) {
         if ((Get-XgcHash (Join-Path $binaries $file)) -cne (Get-XgcHash (Join-Path $relocated $file))) {
             throw "非本次本机构建输出：$file"
         }
@@ -186,4 +247,29 @@ if ($Release) {
     $actual = Test-XgcReplay $relocated $trust $receipt.publisher
     if ($actual -cne $receipt.state_hash) { throw '搬迁后回放结果改变。' }
     Write-Host "原生项目和独立包搬迁回放均通过，hash=$actual"
+    # 完整工具包移走后仍应能导出玩家程序。先移出成品，再故意移走源工程中的依赖。
+    $cli = Join-Path $relocated 'xgc.exe'
+    $gameProject = Join-Path $relocated 'projects\XGame'
+    $gameDir = Join-Path $test '玩家版 XGame'
+    Expect-XgcFailure { Invoke-Xgc $cli @('export-game', $gameProject, $gameDir) } 'xgc\.exe 退出码 1$'
+    if (Test-Path -LiteralPath $gameDir) { throw '缺少原生授权时不应发布游戏。' }
+    $argsExport = @('export-game', $gameProject, $gameDir, '--trust-native-plugin', $trust)
+    $null = Invoke-Xgc $cli $argsExport
+    $game = Join-Path $gameDir 'XGame.exe'
+    $identity = Get-XgcHash $game
+    $header = Join-Path $gameDir 'game.json'
+    $package = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($header))).package
+    if ($package -cnotmatch '^[a-f0-9]{64}$') { throw '玩家目录发布清单缺少包摘要。' }
+    [IO.File]::Move((Join-Path $gameProject 'Resources\Fox.bin'), (Join-Path $test 'missing.bin'))
+    Expect-XgcFailure { Invoke-Xgc $cli $argsExport } '退出码'
+    if ((Get-XgcHash $game) -cne $identity) { throw '导出失败替换了旧版启动程序。' }
+    $moved = Join-Path $test '移走后的游戏'
+    [IO.Directory]::Move($gameDir, $moved)
+    # PS 5.1 直接调用无控制台的图形程序可能在它完成之前返回。
+    $log = Join-Path $test 'verify.txt'
+    $proc = Start-Process -FilePath (Join-Path $moved 'XGame.exe') -ArgumentList '--verify' -WorkingDirectory $test -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $log -RedirectStandardError (Join-Path $test 'verify-errors.txt')
+    if ($proc.ExitCode -ne 0 -or [IO.File]::ReadAllText($log) -cnotmatch "(?m)^verified $package [0-9a-f]{16}\r?$") {
+        throw "玩家目录搬迁启动复验失败，请检查 $log 和 verify-errors.txt。"
+    }
+    Write-Host '玩家目录搬迁、依赖失败保护和启动复验通过。'
 }

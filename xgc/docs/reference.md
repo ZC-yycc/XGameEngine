@@ -55,6 +55,7 @@
 | `image-diff` | `<参考图> <待测图> [阈值] [report]` | 两图差异/分桶报告 |
 | `parity` | `<参考图> <待测图> [结构性上限%] [内部结构性上限%]` | 轮廓 1px 带 vs 内部的差异拆分门禁 |
 | `export` | `<路径>` | 导出内置演示世界到世界 JSON |
+| `export-game` | `<工程> [输出目录] [--publisher-key <私钥>] [--trust-native-plugin <DLL摘要:描述摘要>]…` | Windows x64 [独立导出](user-guide.md#导出-windows-独立游戏)，成功输出 `export-game:` 和程序路径。参数错误返回 2，导出或复验失败返回 1。 |
 | `import` | `<路径>` | 读取世界 JSON、恢复并打印实体数/revision/hash |
 | `render-graph` | 无 | 打印渲染图/资源与 pass 诊断 |
 | `bench` | 无（建议 release） | 吞吐/基准测量 |
@@ -240,6 +241,8 @@ for line in p.stdout.splitlines():
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | [玩家设置](user-guide.md#玩家设置) `settings.json` | **1** | [Preferences](../crates/xgc-host/src/preferences.rs) 保存 JSON。字段为 `version`、`language`、`volume`（0–100）、`quality`（`null`、`Low`、`Medium`、`High`）、`bindings`（按动作或轴方向记录的单键覆盖）。 |
 | [六语界面](user-guide.md#六语界面) `locales.ron` | 无独立版本 | 可选的工程根文件。RON 映射从词条 ID 指向六种语言及译文，随包记录摘要。`check` 分别用 `text.catalog`、`text.binding`、`text.reference`、`text.glyph` 标识表结构、输入绑定、静态引用与本机缺字。 |
+| [Windows 导出配置](user-guide.md#配置与命令行) `export.windows.json` | 无独立版本 | 严格 JSON，拒绝未知字段。配置和项目许可文件可随工程另存。 |
+| [玩家目录清单](../crates/xgc-asset/src/cook/game.rs) `game.json` | **1** | 记录 `game_id`、应用名、版本、目标、发布者公钥、包摘要与入口。`files` 按相对路径列来源、字节数及 BLAKE3 摘要，不包含清单自身。启动不从该文件读取授权。 |
 | 原生行为插件元数据（`Plugins/*.json`） | **1** | `format_version`、`plugin_id`、组件 ID、字段、行为回调与钩子声明。版本和授权规则见[原生行为插件](../examples/behaviors-plugin/README.md)。 |
 
 `sim.run` 的回放记录保存在当前会话中。一次新的成功记录会替换前一份记录，避免使用过期的 `trace_id`。
@@ -279,6 +282,7 @@ for line in p.stdout.splitlines():
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID、路径和输入映射，去重编译 Lua。不会改写场景、补 `.meta` 或创建锁文件。发现项目问题时返回 2。 |
 | `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 可写入显式指定的终态、图像及回放目录。存档和玩家设置只写入[各宿主的用户目录](user-guide.md#用户数据与存档)。 |
 | `xgc cook` / `xgc pack` / `xgc apply-delta` / `xgc recover-package` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
+| `xgc export-game` | 输出目录、同级暂存、发布锁与旧版 | 运行成品 `--verify`，两步自动化使用临时用户目录。只有核验通过才切换输出。 |
 | `xgc-editor` / Agent `edit.*` | 写项目 | 持 `.xgc-project.lock`，跨文件事务保留原件，支持失败回滚和中断恢复。取消登记的场景拒绝写入。 |
 | Agent `world.snapshot` / `world.restore` | 不直接写盘 | 快照只改内存世界；`restore` 解除磁盘场景登记，防止来源不明的快照写回项目。`world.save`/`edit.apply` 才落盘。 |
 | 原生插件执行 | **按进程授权** | 编辑、检查及打包只读文件。编辑器 Play、播放器、`run-cooked` 和 Agent 预览需要 `--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>`。启动器固定本次构建的授权，运行时不从待打开的项目或包获取授权。 |

@@ -12,6 +12,8 @@
 
 ## 找到正确的输出
 
+- [玩家独立导出](../xgc/docs/user-guide.md#导出-windows-独立游戏)在目标目录生成游戏程序和运行包。工具包里的 `xgc-game.exe` 是导出模板，使用导出目录内带游戏名称的程序启动。
+
 - 发布成功后使用 `dist/XGC/`。查看 `release.json` 了解本次构建的文件摘要、插件和回放结果。签发的包另有 `package.sig`。
 - 再次构建可产生 `XGC.previous/` 和 `XGC-<发布标识>/`。失败留下的 `.stage-*/` 只供排查。切换和中断恢复见[发布逻辑](release.ps1)。
 - `.xgc-release.lock`、`.xgc-pack.lock`、`.xgc-project.lock` 分别用于发布、打包和项目写入。不能仅凭文件存在判断操作仍在进行。

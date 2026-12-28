@@ -37,14 +37,15 @@ def capture(hwnd, guard, preview, dest):
 
 
 def run(exe, game, out, game_id, trust, preview):
-    caption = "XGC Editor" if preview else "XGC Player"
+    # 独立游戏只能从程序目录启动，实窗复验也不传工程、授权或包路径。
+    caption = exe.stem if game is None else ("XGC Editor" if preview else "XGC Player")
+    args = [] if game is None else [game, "--trust-native-plugin", trust]
     menu = (704, 55) if preview else (31, 11)
     button = (311, 295) if preview else (146, 180)
     outside = (368, 295) if preview else (240, 180)
     folder = out / ("play" if preview else "player")
     folder.mkdir()
-    with test_window(exe, out, game, "--trust-native-plugin", trust,
-                     caption=caption) as (proc, hwnd, guard, post, click):
+    with test_window(exe, out, *args, caption=caption) as (proc, hwnd, guard, post, click):
         def key(letter):
             vk = ord(letter)
             scan = 1 | (U.MapVirtualKeyW(vk, 0) << 16)

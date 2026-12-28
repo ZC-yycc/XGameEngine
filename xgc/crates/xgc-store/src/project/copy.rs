@@ -15,10 +15,15 @@ use xgc_world::WorldData;
 impl ProjectSession {
     /// 以已校验的清单位置判断发布归属。搬迁整份发布目录后仍可识别。
     pub fn is_release_copy(&self) -> bool {
+        self.release_directory().is_some()
+    }
+
+    /// 默认游戏输出放在整个开发工具包旁，避免下次构建工具包时被替换。
+    pub fn release_directory(&self) -> Option<&Path> {
         project_parent(&self.manifest_path)
             .ancestors()
             .skip(1)
-            .any(release_root)
+            .find(|dir| release_root(dir))
     }
 
     /// 创建独占的新目录，成功后返回当前场景在副本中的位置。未编辑的场景保留原始字节。
@@ -173,6 +178,8 @@ impl<'a> Files<'a> {
                 out.file(&rel)?.write_all(self.bytes)?;
             } else if content
                 || is_source_asset(name)
+                || (dir.as_os_str().is_empty()
+                    && matches!(name, "export.windows.json" | "PROJECT-LICENSES.txt"))
                 || self.required.iter().any(|p| same_location(p, &rel))
             {
                 let mut input = File::open(entry.path())?;

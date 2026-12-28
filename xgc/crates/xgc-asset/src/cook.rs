@@ -17,6 +17,7 @@ use self::manifest::{validate_asset_path, validate_paths, MANIFEST};
 use self::output::PackageWriter;
 
 mod delta;
+pub mod game;
 mod manifest;
 mod output;
 mod publish;

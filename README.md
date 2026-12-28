@@ -8,6 +8,7 @@
 |---|---|
 | 体验编辑器或示例游戏 | 按下方步骤构建，打开 `dist/XGC` 的两个启动器 |
 | 制作自己的关卡 | 从[空文件夹创建工程](xgc/docs/user-guide.md#从空文件夹创建工程)，或[另存已有工程](xgc/docs/user-guide.md#识别和另存工程) |
+| 导出玩家能双击的游戏 | 保存后点击 **导出游戏**，参见[配置和分发步骤](xgc/docs/user-guide.md#导出-windows-独立游戏) |
 | 换材质、查找哪些对象在用它 | [给 Ground 换材质并检查引用](xgc/docs/user-guide.md#给-ground-换材质并检查引用) |
 | 看模型、切换网格、定位引用 | [给 Bouncer 换模型](xgc/docs/user-guide.md#给-bouncer-换模型) |
 | 为实体挂载脚本、调整执行顺序 | [挂载和定位 Lua 脚本](xgc/docs/user-guide.md#挂载和定位-lua-脚本) |
@@ -37,7 +38,7 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 | 连接 MCP | `dist\XGC\xgc.exe mcp --project dist\XGC\projects\XGame`，调用原生插件另需明确授权 |
 | 核对发布回执 | `dist\XGC\release.json`，记录程序、插件和回放结果 |
 
-只分发完整的 `dist\XGC` 目录。需要签发时在构建命令后加 `-PublisherKey <仓库外的私钥文件>`，保留公钥和签名供接收端核对。未传密钥的本地构建没有发布者签名。签发和验签命令见[用户指南](xgc/docs/user-guide.md#95-发布者签名)。
+开发工具包需要完整的 `dist\XGC` 目录。需要签发工具包中的示例运行包时，在构建命令后加 `-PublisherKey <仓库外的私钥文件>`。玩家只需[独立导出](xgc/docs/user-guide.md#导出-windows-独立游戏)的完整目录。两次输出分别签发，未传密钥时没有发布者签名。验签命令见[用户指南](xgc/docs/user-guide.md#95-发布者签名)。
 
 ## 编辑项目源码
 
