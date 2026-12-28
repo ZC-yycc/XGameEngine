@@ -44,13 +44,13 @@ impl CookedFile {
         bytes.len() as u64 == self.size && digest(bytes) == self.hash
     }
 
-    fn read_verified(&self, dir: &Path) -> Result<Vec<u8>, String> {
+    pub(super) fn read_verified(&self, dir: &Path) -> Result<Vec<u8>, String> {
         let bytes = read_package_file(dir, &self.path)?;
         self.check_bytes(&bytes)?;
         Ok(bytes)
     }
 
-    fn check_bytes(&self, bytes: &[u8]) -> Result<(), String> {
+    pub(super) fn check_bytes(&self, bytes: &[u8]) -> Result<(), String> {
         if !self.matches_bytes(bytes) {
             return Err(format!("文件内容变化：{}", self.path));
         }
@@ -225,6 +225,15 @@ impl CookManifest {
         }
         validate_paths(self.files.iter().map(|file| file.path.as_str()))?;
         for file in &self.files {
+            // 增量载荷以摘要作文件名。摘要即使来自重新计算过外层校验的清单，也不能带路径。
+            if file.hash.len() != 64
+                || !file
+                    .hash
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            {
+                return Err(format!("manifest 文件摘要不合法：{}", file.path));
+            }
             if !worlds.remove(file.path.as_str()) {
                 validate_asset_path(&file.path)?;
             }
@@ -312,9 +321,14 @@ pub(super) fn file_entry(out: &Path, relative: &str) -> Result<CookedFile, Strin
     Ok(CookedFile::from_bytes(relative, &bytes))
 }
 
-pub(super) fn write_manifest(out: &Path, manifest: &mut CookManifest) -> Result<(), String> {
+pub(super) fn seal(manifest: &mut CookManifest) -> Result<(), String> {
+    manifest.files.sort_by(|a, b| a.path.cmp(&b.path));
     manifest.validate_entries()?;
     manifest.signature = signature(manifest);
+    Ok(())
+}
+
+pub(super) fn write_manifest(out: &Path, manifest: &CookManifest) -> Result<(), String> {
     let text = serde_json::to_string_pretty(manifest)
         .map_err(|err| format!("manifest 序列化失败：{err}"))?;
     fs::write(out.join(MANIFEST), text).map_err(|err| format!("写入 manifest 失败：{err}"))
@@ -377,14 +391,17 @@ pub(super) fn read_manifest(out: &Path) -> Result<Option<CookManifest>, String> 
     if !directory_exists(out)? {
         return Ok(None);
     }
-    let path = out.join(MANIFEST);
-    let Some(meta) = metadata(&path)? else {
+    read_manifest_file(&out.join(MANIFEST))
+}
+
+pub(super) fn read_manifest_file(path: &Path) -> Result<Option<CookManifest>, String> {
+    let Some(meta) = metadata(path)? else {
         return Ok(None);
     };
     if !meta.is_file() || is_link(&meta) {
-        return Err(conflict(&path));
+        return Err(conflict(path));
     }
-    let text = fs::read_to_string(&path).map_err(|err| format!("读取 cook.json 失败：{err}"))?;
+    let text = fs::read_to_string(path).map_err(|err| format!("读取 cook.json 失败：{err}"))?;
     parse_manifest(&text).map(Some)
 }
 
@@ -397,21 +414,31 @@ fn parse_manifest(text: &str) -> Result<CookManifest, String> {
     // 先给旧格式版本诊断，再按当前的严格正文解析，避免把旧包当成缺字段的新包。
     let Header { version } =
         serde_json::from_str(text).map_err(|err| format!("cook.json 解析失败：{err}"))?;
+    validate_version(version)?;
+    let manifest: CookManifest =
+        serde_json::from_str(text).map_err(|err| format!("cook.json 解析失败：{err}"))?;
+    validate_manifest(&manifest)?;
+    Ok(manifest)
+}
+
+fn validate_version(version: u32) -> Result<(), String> {
     if version != COOK_VERSION {
         return Err(format!(
             "cook.json 版本 {version} 不受支持，当前版本为 {COOK_VERSION}，请重新打包到新目录"
         ));
     }
-    let manifest: CookManifest =
-        serde_json::from_str(text).map_err(|err| format!("cook.json 解析失败：{err}"))?;
-    if manifest.signature != signature(&manifest) {
+    Ok(())
+}
+
+pub(super) fn validate_manifest(manifest: &CookManifest) -> Result<(), String> {
+    validate_version(manifest.version)?;
+    if manifest.signature != signature(manifest) {
         return Err("manifest 签名不匹配".into());
     }
     if manifest.runtime.clone().normalized()? != manifest.runtime {
         return Err("cook.json 的运行配置路径未规范化".into());
     }
-    manifest.validate_entries()?;
-    Ok(manifest)
+    manifest.validate_entries()
 }
 
 fn signature(manifest: &CookManifest) -> String {
@@ -467,7 +494,7 @@ fn verify_files_selecting(
     }
 }
 
-fn read_package_file(out: &Path, relative: &str) -> Result<Vec<u8>, String> {
+pub(super) fn read_package_file(out: &Path, relative: &str) -> Result<Vec<u8>, String> {
     if normalize_project_relative(relative).as_deref() != Ok(relative) {
         return Err(format!("manifest 文件路径不合法：{relative}"));
     }
@@ -495,10 +522,24 @@ fn read_package_file(out: &Path, relative: &str) -> Result<Vec<u8>, String> {
 
 /// 同一份文件表约束验证与目录回收，避免包根的额外文件参与 GUID 和路径查找。
 pub(super) fn check_package_entries(out: &Path, manifest: &CookManifest) -> Result<(), String> {
-    let mut files = BTreeSet::from([Path::new(MANIFEST)]);
+    check_entries(
+        out,
+        MANIFEST,
+        manifest.files.iter().map(|file| file.path.as_str()),
+        true,
+    )
+}
+
+pub(super) fn check_entries<'a>(
+    out: &Path,
+    header: &'a str,
+    paths: impl Iterator<Item = &'a str>,
+    allow_marker: bool,
+) -> Result<(), String> {
+    let mut files = BTreeSet::from([Path::new(header)]);
     let mut directories = BTreeSet::new();
-    for file in &manifest.files {
-        let path = Path::new(&file.path);
+    for relative in paths {
+        let path = Path::new(relative);
         files.insert(path);
         directories.extend(
             path.ancestors()
@@ -519,7 +560,7 @@ pub(super) fn check_package_entries(out: &Path, manifest: &CookManifest) -> Resu
             if is_link(&meta) {
                 return Err(conflict(&path));
             }
-            if relative == Path::new(MARKER) && marker_exists(out)? {
+            if allow_marker && relative == Path::new(MARKER) && marker_exists(out)? {
                 continue;
             }
             if meta.is_dir() && directories.contains(relative) {

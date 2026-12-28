@@ -56,8 +56,8 @@
 | 11 | `trace` | `<世界.json> [帧数] [资产根] [线程数]` | 逐帧 `frame/entities/revision/hash` 与汇总行 | usage；CUTOVER |
 | 12 | `gate` | `<世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]` | trace 逐帧对表 + 参考帧差异门禁 | usage/README；CUTOVER |
 | 13 | `render-frame` | `<世界.json> <out.ppm> [资产根] [宽] [高] [帧数]` | 渲染单帧到 PPM（与门禁共用渲染路径） | usage；CUTOVER |
-| 14 | `cook` | `<项目根> <输出目录>` | 复制运行时资产并生成[资产清单](#包清单摘要) | usage；CUTOVER |
-| 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>` | 生成可运行的自包含包，含二进制世界、清单、哈希和声明的原生插件文件 | usage；CUTOVER |
+| 14 | `cook` | `<项目根> <输出目录> [--delta-from 基包清单]` | 生成资产包或[增量](#增量传输目录) | usage；CUTOVER |
+| 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>`，均可追加 `--delta-from 基包清单` | 生成含二进制世界、清单和声明的原生插件文件的完整包或增量 | usage；CUTOVER |
 | 16 | `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--publisher 公钥 签名文件] [--trust-native-plugin …]…` | 无头运行整包，核对文件、指定的发布者及插件授权 | usage；CUTOVER |
 | 17 | `gpu-env` | `[参考目录]` | 探测/对照 GPU 适配器与驱动指纹（供 `gate` 参考） | usage；README |
 | 18 | `gpu-probe` | 无参数（见源码） | GPU 能力探测诊断 | 源码 |
@@ -81,6 +81,7 @@
 | 36 | `publisher-keygen` | `<新私钥文件>` | 创建发布端密钥，输出 `publisher=<公钥hex>` | [发布者签名](user-guide.md#95-发布者签名) |
 | 37 | `sign-package` | `<包目录> <私钥文件> <新签名文件>` | 整包检查通过后签发独立签名，输出公钥 | 同上 |
 | 38 | `verify-package` | `<包目录> --publisher <公钥hex> <签名文件>` | 强制验签并复核完整文件表，无需装载插件或运行世界 | 同上 |
+| 39 | `apply-delta` | `<基包目录> <增量目录> <输出包目录> [--publisher 公钥hex 签名文件]` | 用基包与增量重建整包，可要求验证目标发布者 | [增量入口](../crates/xgc-cli/src/cook_cmd/delivery.rs) |
 
 `xgc-editor.exe` 与 `xgc-player.exe` 是独立程序（参数见 [user-guide.md](user-guide.md) §5–§6）。`xgc export`/`import` 只服务内置演示世界，旧项目转换请用 `xgc migrate`。
 
@@ -253,6 +254,7 @@ for line in p.stdout.splitlines():
 | 预制体 `*.prefab.json` | **9** | `xgc-store/src/prefab.rs`（含继承和挂载展开）。 |
 | 二进制世界 `XGCB` | **9** | [格式入口](../crates/xgc-store/src/binary.rs)与[实体行](../crates/xgc-store/src/binary/rows.rs)。`pack` 输出到 `Worlds/*.xgcb`，固定小端。每 32 行的首行写全量，后续同布局行可沿用上一行的组件和字段顺序。ID 和修订号逐行独立，组件数最高位置位时低 31 位标记变更字段。组件或字段总数超过 31 时写全量。 |
 | 烹饪产物 `cook.json` | **4** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。 |
+| 传输清单 `delta.json` | **1** | [增量传输目录](#增量传输目录)只供构建工具使用，运行时仍只读取完整包。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | trace（`sim.run`/回放记录） | **1** | `TRACE_FORMAT_VERSION`（`xgc-agent`/`xgc-base` 相关模块；本轮未在产物中复核）。 |
 | `entity-id-map.json` | **1** | 迁移输出实测：`{"format_version":1,"files":[{"source":"Scenes/…","target":"scenes/…","ids":{"旧":"新"}}]}`。 |
@@ -271,6 +273,12 @@ for line in p.stdout.splitlines():
 
 `verify-package` 必须提供 `--publisher <公钥hex> <签名文件>`。播放器和 `run-cooked` 可用同一选项要求验证身份。公钥由调用方独立指定，长 32 字节，用 64 个十六进制字符表示。校验方先重算清单摘要，再验签，最后使用同一份清单选关并校验全包。指定发布者时缺清单、签名无效或文件校验失败均退出 1，命令用法错误退出 2。[签发与启动示例](user-guide.md#95-发布者签名)。
 
+#### 增量传输目录
+
+[`delta.json`](../crates/xgc-asset/src/cook/delta.rs) 严格包含 `version`（1）、`base`（基包 `cook.json` 的 `signature`）和 `target`（第 4 版完整目标清单）。两端从清单计算内容差集。目标中每个基包没有的文件摘要对应一份 `blobs/<64 位小写十六进制摘要>` 原文。改名和重复内容共享同一摘要，删除由目标文件表缺项表示。空差集只含传输清单。额外文件、链接、缺失或损坏的正文均拒绝。
+
+`apply-delta` 先核对目标清单及指定的发布者，复核本地基包和差集，再逐文件从已验证的字节重建目标。暂存整包须回读通过。原地更新还须在持有发布锁时确认基包清单未换版。用法错误退出 2，增量构建或应用失败退出 1。[双端命令](user-guide.md#96-跨机器增量烹饪)。
+
 ### 4.2 只读边界
 
 | 入口 | 是否写盘 | 边界与说明 |
@@ -279,7 +287,7 @@ for line in p.stdout.splitlines():
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID/路径、输入映射；去重编译 Lua；**不写场景、不生成 `.meta`、不建锁文件**；有问题退出 2（含 `unsafe_paths`）。 |
 | `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；播放器仅在脚本请求存档时写 `Saves/<slot>.sav`。 |
 | `xgc migrate` | 只写**新目标** | 旧项目/源目录保持逐字节不变；`--dry-run` 不写盘；缺 `--plugin-map` 或体检失败时**不创建目标**；写新目录走暂存/事务，失败清理；重复升级/目标已存在被拒（退出 2，CUTOVER 记录）。 |
-| `xgc cook` / `xgc pack` | 只写输出目录 | 只读项目与插件文件，不加载 DLL；打包共享暂存与 `.xgame-publish.lock`，失败保留上一次输出，旧输出按“标记 / 正式 / previous”恢复。 |
+| `xgc cook` / `xgc pack` / `xgc apply-delta` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
 | `xgc-editor` / Agent `edit.*` | 写项目 | 持 `.xgc-project.lock`；跨文件事务（原文件备份 + 候选字节 + 逐文件替换 + 失败回滚 + 中断恢复）；保存场景会吃掉 RON 注释（已知取舍）；取消登记的场景拒绝写入。 |
 | Agent `world.snapshot` / `world.restore` | 不直接写盘 | 快照只改内存世界；`restore` 解除磁盘场景登记，防止来源不明的快照写回项目。`world.save`/`edit.apply` 才落盘。 |
 | 原生插件执行 | **按次授权** | `check`/`cook`/`pack`/编辑器编辑/Agent 作者入口只读插件文件；只有编辑器 Play、独立播放器、`run-cooked`、Agent 预览/运行（`sim.run` 等）在提供匹配的 `--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>` 后才加载执行。授权不写盘、不持久化。 |
@@ -357,7 +365,7 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 | `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 历史系统数、工具清单与待验收项 | 复核当前命令用 `plan`、`tools/list` 和 `schema`。预制体写回边界见 §3.4。 |
 | `xgc/CUTOVER.md` 测试/反兼容记录 | 948 / 1,090 / 1,132 / 1,148 / 1,155 / 1,182 / 1,202 等通过数；反兼容 471 命中 | 各轮记录都保留；最新实跑以 CUTOVER 文末复验为准。反兼容 471 在基线内（本轮收尾复跑确认）。 |
 | `xgc/STATUS.md` | 历史流水（轮次、626 passed / 1 ignored、30 类 38,848 字节等） | 仅作历史；不能作为现状引用。 |
-| `xgc --help` 顶层 usage | 缺 `cook`、`pack`、`verify-migration` 等 | 以 `main.rs` 与 §2.2 为准。 |
+| `xgc --help` 顶层 usage | 缺 `verify-migration` 等 | 以 `main.rs` 与 §2.2 为准。 |
 | 根 `Docs/README.md`、根 `README.md` | 原无 XGC 文档入口 | **已补**：`Docs/README.md` 增加 XGC 文档索引；根 `README.md` 增加 XGC 入口与“现状以 CUTOVER/STATUS/docs 为准”提示；`xgc/README.md` 顶部加口径指向；本轮 `check-docs.ps1 -Enforce` 0 错误 / 0 警告。 |
 | `xgc/acceptance/` | README 提到 `env.json` / `showcase.json`；本轮目录未见这两个文件 | 需本机按 README 脚本重生成后发布；`m1/`、`m6-real/`、`real-project/` 为 2026-12-17/18 收口的已提交验收证据，与旧参考集并存，不是原始同机参考集的一部分。 |
 

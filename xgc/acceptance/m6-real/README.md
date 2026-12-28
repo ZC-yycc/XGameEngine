@@ -45,6 +45,27 @@ python -B -X utf8 acceptance/m6-real/portable_relocation.py `
 
 [本机回执](evidence/portable-relocation/signed-20261228.json)中的公钥只用于该次测试。原包与深层目录副本分别用同一公钥和各自的包外签名文件启动。两份文件表一致，回放后均无变化。两次 895 步回放的 896 行轨迹均与[冻结版回滚轨迹](evidence/drill/replays/v1-rollback/trace.txt)逐字节相同，终态 `ae1dbd92756eec12`。此项只验本机构建功能，跨机隔离回滚仍待第二台物理机复验。
 
+### 跨构建机增量复验
+
+2026-12-28 在本机两个独立目录运行 [LanternHarbor 传输演练](delta_transfer.py)。发送端只保留基包清单供增量命令读取，沿用冻结演练的灯塔脚本变更。接收端自行构建基包后移除项目副本，用目标发布者签名验证增量。以下数字来自[本机回执](evidence/delta-20261228.json)和本机传输目录。
+
+| 核对项 | 结果 |
+|---|---|
+| 目标文件表 | 39 项中 38 项复用，只有 `Scripts/lighthouse.lua` 需要传输正文 |
+| 传输文件 | 正文 3,795 字节，增量清单 8,392 字节，签名 64 字节。另有验收专用回执，未计入发布物 |
+| 重建结果 | 含 `cook.json` 共 40 个文件、261,784 字节，文件集合、长度及逐文件 SHA-256 与独立全量构建一致。原基包未变 |
+| 运行 | 两端验签通过，60 帧运行均为 21 实体、2 脚本、终态 `4949c91b38d66dd4` |
+| 本机追加回放 | 用提交 `8a4b4fa` 的播放器验签并回放还原包 895 步。896 行轨迹与[第二版发布记录](evidence/drill/replays/v2-released/trace.txt)逐字节相同，终态 `8e7aad9759e1b36a` |
+
+在 `xgc/` 下用新工作目录复跑，省略 `--cli` 时自动用 Cargo 编译当前 CLI。两机分别执行一条命令，中间只搬运 `transfer` 目录。传输回执携带一次性测试公钥，正式发布时按[签发流程](../../docs/user-guide.md#95-发布者签名)独立固定公钥。
+
+```powershell
+python -B -X utf8 acceptance/m6-real/delta_transfer.py produce --work ..\tmp\producer --transfer ..\tmp\transfer
+python -B -X utf8 acceptance/m6-real/delta_transfer.py consume --work ..\tmp\consumer --transfer ..\tmp\transfer
+```
+
+[Windows CI](../../../.github/workflows/xgc.yml) 的 `check` 和 `delta` 在不同的托管运行器上各自检出并编译。对照时检查同一提交、同一运行编号、不同任务名，保留 `xgc-delta-<运行编号>` 和 `xgc-delta-result-<运行编号>`。这项验收只覆盖构建机之间的增量传输和重建。隔离发布与回滚仍需第二台物理验收机。
+
 ## 1. §15.5 逐项验收（本任务视角）
 
 | # | §15.5 要求 | 本任务结论 | 证据 / 说明 |

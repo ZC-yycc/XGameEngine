@@ -300,6 +300,25 @@ xgc-player .\package --publisher $public .\harbor.sig
 
 指定 `--publisher` 后，缺少包清单、签名不符或任何登记文件损坏都会阻止启动。窗口、无头和回放使用同一次验签的清单与入口场景。未指定时，包仍做原有内容校验，不验证发布者。原生插件始终另需 `--trust-native-plugin`。签名允许重用已签发的冻结版本，版本选择由发布系统控制。[签名内容与文件格式](reference.md#包清单摘要)。
 
+### 9.6 跨机器增量烹饪
+
+接收机已有完整的 `v1` 包时，把其中的 `cook.json` 单独交给构建机。构建机只需要这份基包清单和新版源项目。为增量选择一个源目录之外、尚不存在的输出目录。
+
+```powershell
+xgc pack .\LanternHarbor .\delta --delta-from .\inbox\cook.json
+```
+
+资产包用 `xgc cook <项目根> <增量目录> --delta-from <基包清单>`，单世界用 `xgc pack <世界.json> <项目根> <增量目录> --delta-from <基包清单>`。基包和目标须同为资产包或同为可运行包。构建机仍解析依赖、计算文件摘要并回读生成的世界。只有接收机缺少的内容才写入增量目录。只改运行配置时可以没有 `blobs` 目录。
+
+将整个增量目录复制到接收机。下例的 `v2.sig` 由发布端按[发布者签名](#95-发布者签名)对同一版本的**完整目标包**签发，`$public` 由接收机独立固定。增量本身不能启动。
+
+```powershell
+xgc apply-delta .\v1 .\delta .\v2 --publisher $public .\v2.sig
+xgc run-cooked .\v2 60 --publisher $public .\v2.sig
+```
+
+另存到 `v2` 可保留 `v1` 供回滚。也可把输出指定为同一个 `v1` 目录进行原地更新，事先另存冻结包和签名。两种方式都需要暂存完整目标包的空间。基包不匹配、文件损坏或验签失败时不发布新版。未指定 `--publisher` 时只校验内容，跳过发布者身份验证。详见[增量格式](reference.md#增量传输目录)和[双端复验](../acceptance/m6-real/README.md#跨构建机增量复验)。
+
 ---
 
 ## 10. 设计取舍：为什么这样用

@@ -11,7 +11,8 @@ use xgc_base::path::normalize_project_relative;
 use crate::is_link;
 
 use super::manifest::{
-    check_package_entries, read_manifest, verify_files, CookContent, CookManifest,
+    check_package_entries, read_manifest, read_manifest_file, verify_files, CookContent,
+    CookManifest, MANIFEST,
 };
 
 const LOCK: &str = ".xgc-pack.lock";
@@ -24,23 +25,39 @@ pub struct PackTarget {
     pub(super) output: PathBuf,
     previous: PathBuf,
     playable: bool,
+    pub(super) delta_base: Option<Box<CookManifest>>,
 }
 
 impl PackTarget {
     /// 先恢复上一事务，即使之后读取场景或组包出错，正式包也应可用。
     pub fn prepare(source: &Path, inputs: &[&Path], output: &Path) -> Result<Self, String> {
-        Self::prepare_for(source, inputs, output, true)
+        Self::prepare_for(source, inputs, output, true, None)
     }
 
-    pub(super) fn prepare_assets(source: &Path, output: &Path) -> Result<Self, String> {
-        Self::prepare_for(source, &[], output, false)
+    /// 发送端只持有接收端的清单，不能依赖它旁边恰好有基包正文。
+    pub fn prepare_delta(
+        source: &Path,
+        inputs: &[&Path],
+        output: &Path,
+        base: &Path,
+    ) -> Result<Self, String> {
+        Self::prepare_for(source, inputs, output, true, Some(base))
     }
 
-    fn prepare_for(
+    pub(super) fn prepare_assets(
+        source: &Path,
+        output: &Path,
+        base: Option<&Path>,
+    ) -> Result<Self, String> {
+        Self::prepare_for(source, &[], output, false, base)
+    }
+
+    pub(super) fn prepare_for(
         source: &Path,
         inputs: &[&Path],
         output: &Path,
         playable: bool,
+        base: Option<&Path>,
     ) -> Result<Self, String> {
         if source.as_os_str().is_empty() {
             return Err("项目根不是目录".into());
@@ -53,6 +70,25 @@ impl PackTarget {
         let output = output_path(output)?;
         let parent = output.parent().expect("输出路径已校验");
         protect_source(&source, &inputs, &output)?;
+        // 传输目录只新建。不可误认成正式包，更不能为了准备传输而清理旧包的事务。
+        if let Some(path) = base {
+            let base = read_manifest_file(path)?
+                .ok_or_else(|| format!("找不到基包清单：{}", path.display()))?;
+            if matches!(base.content, CookContent::Playable { .. }) != playable {
+                return Err("增量基包和目标必须同为资产包或同为可运行包".into());
+            }
+            if metadata(&output)?.is_some() || within(&output, &source) {
+                return Err("增量输出须为源目录外的全新目录".into());
+            }
+            reject_nested_package(&output)?;
+            return Ok(Self {
+                source,
+                previous: previous_path(&output)?,
+                output,
+                playable,
+                delta_base: Some(Box::new(base)),
+            });
+        }
         let lock = directory_exists(parent)?
             .then(|| lock(parent))
             .transpose()?;
@@ -70,6 +106,7 @@ impl PackTarget {
             output,
             previous,
             playable,
+            delta_base: None,
         };
         if lock.is_some() {
             let _ = target.recover_locked()?;
@@ -82,7 +119,7 @@ impl PackTarget {
         &self,
         matches: impl FnOnce(&CookManifest) -> Result<bool, String>,
     ) -> Result<Option<CookManifest>, String> {
-        if !directory_exists(self.parent())? {
+        if self.delta_base.is_some() || !directory_exists(self.parent())? {
             return Ok(None);
         }
         let _lock = lock(self.parent())?;
@@ -102,9 +139,26 @@ impl PackTarget {
         Staging::new(parent)
     }
 
-    pub(super) fn release(&self, staging: &Staging) -> Result<Option<String>, String> {
+    pub(super) fn release(
+        &self,
+        staging: &Staging,
+        expected_base: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let _lock = lock(self.parent())?;
-        let _ = self.recover_locked()?;
+        if self.delta_base.is_some() {
+            if metadata(&self.output)?.is_some() {
+                return Err(conflict(&self.output));
+            }
+            fs::rename(staging.package(), &self.output).map_err(at(&self.output))?;
+            return Ok(None);
+        }
+        let current = self.recover_locked()?;
+        // 原地应用时，构建暂存目录期间可能有另一个发布者抢先完成。禁止覆盖它的新版本。
+        if let Some(expected) = expected_base {
+            if current.as_ref().map(|m| m.signature.as_str()) != Some(expected) {
+                return Err("增量应用期间基包已更换".into());
+            }
+        }
         let replace = directory_exists(&self.output)?;
         if replace {
             let marker = self.output.join(MARKER);
@@ -238,6 +292,10 @@ impl Staging {
         self.0.join("package")
     }
 
+    pub(super) fn worlds(&self) -> PathBuf {
+        self.0.join("worlds")
+    }
+
     fn retire(&self, previous: &Path) -> Result<(), String> {
         fs::rename(previous, self.0.join("previous")).map_err(at(previous))
     }
@@ -304,6 +362,17 @@ pub(super) fn output_path(path: &Path) -> Result<PathBuf, String> {
     Ok(parent.join(name))
 }
 
+pub(super) fn reject_nested_package(output: &Path) -> Result<(), String> {
+    for dir in output.ancestors().skip(1) {
+        if metadata(&dir.join(MANIFEST))?.is_some()
+            || metadata(&dir.join(super::delta::HEADER))?.is_some()
+        {
+            return Err(format!("输出不能写入包目录内部：{}", output.display()));
+        }
+    }
+    Ok(())
+}
+
 fn previous_path(output: &Path) -> Result<PathBuf, String> {
     let mut name = OsString::from(PREVIOUS_PREFIX);
     name.push(output_name(output)?);
@@ -346,7 +415,7 @@ pub(super) fn metadata(path: &Path) -> Result<Option<Metadata>, String> {
 }
 
 /// 解析不存在的输出的最近祖先，源路径比较在创建目录前完成。
-fn resolve_path(path: &Path) -> Result<PathBuf, String> {
+pub(super) fn resolve_path(path: &Path) -> Result<PathBuf, String> {
     let path = if path.as_os_str().is_empty() {
         Path::new(".")
     } else {
@@ -390,4 +459,31 @@ pub(super) fn conflict(path: &Path) -> String {
 
 fn at(path: &Path) -> impl FnOnce(io::Error) -> String + '_ {
     move |err| format!("{}：{err}", path.display())
+}
+
+#[test]
+fn in_place_delta_cannot_replace_a_newer_concurrent_release() {
+    use super::{cook_project, verify_manifest};
+
+    // 用两次持锁的间隙精确构造时序，避免靠大文件或 sleep 猜哪个线程先发布。
+    let root = Staging::new(&std::env::temp_dir()).unwrap();
+    let source = root.0.join("source");
+    fs::create_dir(&source).unwrap();
+    let asset = source.join("a.lua");
+    let out = root.package();
+    fs::write(&asset, b"base").unwrap();
+    let base = cook_project(&source, &out).unwrap();
+    let pending = PackTarget::prepare_assets(&source, &out, None).unwrap();
+    let staging = pending.staging().unwrap();
+    fs::write(&asset, b"pending").unwrap();
+    cook_project(&source, &staging.package()).unwrap();
+    fs::write(&asset, b"other").unwrap();
+    let other = cook_project(&source, &out).unwrap();
+
+    let error = pending
+        .release(&staging, Some(&base.signature))
+        .unwrap_err();
+    assert!(error.contains("基包已更换"), "{error}");
+    assert_eq!(verify_manifest(&out).unwrap(), Some(other));
+    assert!(!pending.previous.exists());
 }

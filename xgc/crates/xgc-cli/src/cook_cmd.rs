@@ -1,4 +1,4 @@
-//! `xgc cook <项目根> <输出目录>`：复制运行时资产并写 cook.json。
+//! 资产烹饪、游戏组包及验证后的无头运行。全量和增量采用同一份依赖闭包。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,64 +21,36 @@ use xgc_world::{builtin_registry, ProjectComponents, World, WorldData};
 
 use crate::runtime_cmd::{native_runtime, read_native_manifest};
 
+use self::delivery::Destination;
+
+pub(crate) mod delivery;
 pub(crate) mod publisher;
 
-pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
-    let (Some(root), Some(out)) = (root, out) else {
-        eprintln!("用法：xgc cook <项目根> <输出目录>");
-        return ExitCode::from(2);
-    };
-    let root = Path::new(root);
-    let project = match read_native_manifest(&root.join("project.xgc"), "xgc cook") {
-        Ok(runtime) => runtime,
-        Err(err) => {
-            eprintln!("{err}");
-            return ExitCode::from(2);
-        }
-    };
+fn cook(root: &Path, out: Destination<'_>) -> CommandResult {
+    let project =
+        read_native_manifest(&root.join("project.xgc"), "xgc cook").map_err(|err| (2, err))?;
     let runtime = project
         .as_ref()
         .map_or_else(|| CookRuntime::standalone(root), native_runtime);
     let search = SearchPaths::new(&runtime.search_paths);
     let registry = builtin_registry();
     let mut prefabs = PrefabInputs::new(project.as_ref().map(|m| m.next_entity_id));
-    match xgc_asset::cook_project_with_prefab_dependencies(
+    let manifest = xgc_asset::cook_project_with_prefab_dependencies(
         root,
-        Path::new(out),
+        out.path,
+        out.base_manifest,
         runtime,
         |root, catalog, path| {
             read_prefab_dependencies(root, catalog, path, &search, &registry, &mut prefabs, false)
         },
-    ) {
-        Ok(manifest) => {
-            let bytes: u64 = manifest.files.iter().map(|file| file.size).sum();
-            println!(
-                "cook: {} 个文件，{} 字节 -> {}",
-                manifest.files.len(),
-                bytes,
-                out
-            );
-            ExitCode::SUCCESS
-        }
-        Err(err) => {
-            eprintln!("烹饪失败：{err}");
-            ExitCode::from(1)
-        }
-    }
-}
-
-/// 两参数发布已登记的整个项目。三个参数仍可发布指定的独立世界。
-pub fn pack(args: impl Iterator<Item = String>) -> ExitCode {
-    let args: Vec<_> = args.collect();
-    let result = match args.as_slice() {
-        [project, out] => pack_native(Path::new(project), Path::new(out)),
-        [world, root, out] => pack_world(Path::new(world), Path::new(root), Path::new(out)),
-        _ => Err((
-            2,
-            "用法：xgc pack <项目根或 project.xgc> <输出目录>，或 xgc pack <世界.json> <项目根> <输出目录>".into(),
-        )),
-    };
-    command_result(result)
+    )
+    .map_err(|err| (1, format!("烹饪失败：{err}")))?;
+    let bytes: u64 = manifest.files.iter().map(|file| file.size).sum();
+    out.report(
+        "cook",
+        format_args!("{} 个文件，{bytes} 字节", manifest.files.len()),
+    );
+    Ok(())
 }
 
 type CommandResult = Result<(), (u8, String)>;
@@ -93,7 +65,7 @@ fn command_result(result: CommandResult) -> ExitCode {
     }
 }
 
-fn pack_native(path: &Path, out: &Path) -> CommandResult {
+fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
     let session = ProjectSession::open(path).map_err(|err| (2, format!("读取项目失败：{err}")))?;
     let manifest = session.manifest();
     let catalog = &manifest.scene_catalog;
@@ -126,7 +98,7 @@ fn pack_native(path: &Path, out: &Path) -> CommandResult {
     let inputs: Vec<_> = std::iter::once(session.manifest_path())
         .chain(paths.iter().map(PathBuf::as_path))
         .collect();
-    let target = PackTarget::prepare(session.root(), &inputs, out);
+    let target = out.prepare(session.root(), &inputs);
 
     let mut worlds = BTreeMap::new();
     let mut seen_ids = BTreeMap::new();
@@ -163,9 +135,9 @@ fn pack_native(path: &Path, out: &Path) -> CommandResult {
     )
 }
 
-fn pack_world(world_path: &Path, root: &Path, out: &Path) -> CommandResult {
+fn pack_world(world_path: &Path, root: &Path, out: Destination<'_>) -> CommandResult {
     // 先恢复上个包，即使本次输入不存在或无法读出。
-    let target = PackTarget::prepare(root, &[world_path], out);
+    let target = out.prepare(root, &[world_path]);
     let data = load_world(world_path).map_err(|err| (2, format!("读取世界失败：{err}")))?;
     let manifest_path = root.join("project.xgc");
     let project = read_native_manifest(&manifest_path, "xgc pack").map_err(|err| (2, err))?;
@@ -268,7 +240,7 @@ struct PackInput<'a> {
 
 fn publish_pack(
     target: Result<PackTarget, String>,
-    out: &Path,
+    out: Destination<'_>,
     input: PackInput<'_>,
 ) -> CommandResult {
     let failed = |err| (1, format!("烹饪失败：{err}"));
@@ -345,10 +317,9 @@ fn publish_pack(
     if let Some(warning) = warning {
         eprintln!("{warning}");
     }
-    println!(
-        "pack: {} 个文件（含 {count} 个 XGCB 世界） -> {}",
-        manifest.files.len(),
-        out.display()
+    out.report(
+        "pack",
+        format_args!("{} 个文件（含 {count} 个 XGCB 世界）", manifest.files.len()),
     );
     Ok(())
 }

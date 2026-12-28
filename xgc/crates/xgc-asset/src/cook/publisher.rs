@@ -8,8 +8,7 @@ use ring::rand::SystemRandom;
 use ring::signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519};
 use zeroize::Zeroizing;
 
-use super::manifest::MANIFEST;
-use super::publish::{metadata, output_path, within};
+use super::publish::{output_path, reject_nested_package, within};
 use super::{verify_manifest, CookManifest};
 use crate::is_link;
 
@@ -94,11 +93,7 @@ pub fn sign_package(root: &Path, key: &Path, signature: &Path) -> Result<String,
 // 先解析输出的实际父目录，避免从项目目录的另一个入口写入包内。
 fn external_output(path: &Path) -> Result<PathBuf, String> {
     let path = output_path(path)?;
-    for dir in path.ancestors().skip(1) {
-        if metadata(&dir.join(MANIFEST))?.is_some() {
-            return Err("私钥与发布者签名必须保存在包目录之外".into());
-        }
-    }
+    reject_nested_package(&path)?;
     Ok(path)
 }
 

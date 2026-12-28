@@ -13,13 +13,16 @@ use crate::{
     catalog_from_metas, find_files_in, is_meta_path, resolve_read_path, AssetCatalog, SearchPaths,
 };
 
-use self::manifest::{file_entry, validate_asset_path, validate_paths, write_manifest, MANIFEST};
-use self::publish::Staging;
+use self::manifest::{validate_asset_path, validate_paths, MANIFEST};
+use self::output::PackageWriter;
 
+mod delta;
 mod manifest;
+mod output;
 mod publish;
 pub mod publisher;
 
+pub use delta::apply_delta;
 pub use manifest::{
     cooked_world_path, verify_manifest, verify_manifest_with_file, CookContent, CookManifest,
     CookRuntime, CookedFile, VerifiedPackage,
@@ -51,7 +54,7 @@ pub fn cook_project_with_runtime(
     keep: Option<&BTreeSet<String>>,
 ) -> Result<CookManifest, String> {
     let search = SearchPaths::new(&runtime.search_paths);
-    cook_project_with_selection(root, out, runtime, |root, sources| {
+    cook_project_with_selection(root, out, None, runtime, |root, sources| {
         dependency_closure(
             root,
             sources,
@@ -73,11 +76,12 @@ pub struct PrefabDependencies {
 pub fn cook_project_with_prefab_dependencies(
     root: &Path,
     out: &Path,
+    base_manifest: Option<&Path>,
     runtime: CookRuntime,
     mut read_prefab: impl FnMut(&Path, &AssetCatalog, &Path) -> Result<PrefabDependencies, String>,
 ) -> Result<CookManifest, String> {
     let search = SearchPaths::new(&runtime.search_paths);
-    cook_project_with_selection(root, out, runtime, |root, sources| {
+    cook_project_with_selection(root, out, base_manifest, runtime, |root, sources| {
         let catalog = source_catalog(sources);
         dependency_closure(
             root,
@@ -92,6 +96,7 @@ pub fn cook_project_with_prefab_dependencies(
 fn cook_project_with_selection(
     root: &Path,
     out: &Path,
+    base_manifest: Option<&Path>,
     runtime: CookRuntime,
     select: impl FnOnce(&Path, &BTreeMap<String, PathBuf>) -> Result<SelectedSources, String>,
 ) -> Result<CookManifest, String> {
@@ -99,7 +104,7 @@ fn cook_project_with_selection(
     if !root.is_dir() {
         return Err(format!("项目根不是目录：{}", root.display()));
     }
-    let target = PackTarget::prepare_assets(root, out)?;
+    let target = PackTarget::prepare_assets(root, out, base_manifest)?;
     let files = select_sources(&target.source, &target.output, &runtime, |sources| {
         select(&target.source, sources)
     })?;
@@ -108,10 +113,10 @@ fn cook_project_with_selection(
     {
         return Ok(manifest);
     }
-    let staging = target.staging()?;
+    let mut writer = PackageWriter::new(&target)?;
     let mut manifest = CookManifest::new(CookContent::Assets {}, runtime, files.len());
-    write_assets(&staging.package(), &files, &mut manifest)?;
-    if let Some(warning) = release_package(&target, &staging, &mut manifest)? {
+    writer.assets(&files, &mut manifest)?;
+    if let Some(warning) = writer.release(&mut manifest)? {
         eprintln!("cook: {warning}");
     }
     Ok(manifest)
@@ -172,40 +177,20 @@ pub fn pack_project(
             .map(|file| file.relative.as_str())
             .chain(native_files.keys().map(String::as_str)),
     )?;
-    let staging = target.staging()?;
-    let package = staging.package();
+    let mut writer = PackageWriter::new(target)?;
     let mut manifest = CookManifest::new(content, runtime, files.len() + native_files.len());
-    write_assets(&package, &files, &mut manifest)?;
+    writer.assets(&files, &mut manifest)?;
     for (relative, bytes) in native_files {
-        write_asset(&package, &relative, &bytes, &mut manifest)?;
+        manifest.files.push(writer.asset(&relative, &bytes)?);
     }
     let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
         unreachable!("组包始终使用可运行的场景目录");
     };
     for scene in &scene_catalog.files {
-        let path = package.join(&scene.world);
-        let parent = path.parent().expect("场景世界路径已校验");
-        fs::create_dir_all(parent).map_err(|err| format!("创建场景目录失败：{err}"))?;
-        write_world(scene, &path)?;
-        manifest.files.push(file_entry(&package, &scene.world)?);
+        manifest.files.push(writer.world(scene, &mut write_world)?);
     }
-    let warning = release_package(target, &staging, &mut manifest)?;
+    let warning = writer.release(&mut manifest)?;
     Ok((manifest, warning))
-}
-
-fn release_package(
-    target: &PackTarget,
-    staging: &Staging,
-    manifest: &mut CookManifest,
-) -> Result<Option<String>, String> {
-    let package = staging.package();
-    manifest.files.sort_by(|a, b| a.path.cmp(&b.path));
-    write_manifest(&package, manifest)?;
-    let readback = verify_manifest(&package).map_err(|errors| errors.join("\n"))?;
-    if readback.as_ref() != Some(&*manifest) {
-        return Err("回读的 cook.json 与暂存清单不同".into());
-    }
-    target.release(staging)
 }
 
 // 已解析依赖的源保留原文，使复制的内容与查出的依赖相符。
@@ -278,33 +263,6 @@ fn assets_unchanged(
         }
     }
     Ok(true)
-}
-
-fn write_assets(
-    out: &Path,
-    files: &[SourceFile],
-    manifest: &mut CookManifest,
-) -> Result<(), String> {
-    fs::create_dir(out).map_err(|err| format!("创建组包目录失败：{err}"))?;
-    for file in files {
-        write_asset(out, &file.relative, &file.read()?, manifest)?;
-    }
-    Ok(())
-}
-
-fn write_asset(
-    out: &Path,
-    relative: &str,
-    bytes: &[u8],
-    manifest: &mut CookManifest,
-) -> Result<(), String> {
-    let destination = out.join(relative);
-    let parent = destination.parent().expect("资产路径已校验");
-    fs::create_dir_all(parent).map_err(|err| format!("创建目录失败：{err}"))?;
-    fs::write(&destination, bytes)
-        .map_err(|err| format!("写入 {} 失败：{err}", destination.display()))?;
-    manifest.files.push(CookedFile::from_bytes(relative, bytes));
-    Ok(())
 }
 
 fn collect_sources(root: &Path, out: &Path) -> Result<BTreeMap<String, PathBuf>, String> {

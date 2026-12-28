@@ -76,6 +76,53 @@ jobs:
           cargo run -q --locked -p xgc-cli -- run 60
           cargo run -q --locked -p xgc-cli -- plan
 
+      - name: Produce LanternHarbor delta
+        run: >-
+          python -B -X utf8 acceptance/m6-real/delta_transfer.py produce
+          --work "$env:RUNNER_TEMP/xgc-producer" --transfer "$env:RUNNER_TEMP/xgc-transfer"
+
+      - name: Transfer changed content and test receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgc-delta-${{ github.run_id }}
+          path: ${{ runner.temp }}/xgc-transfer
+          if-no-files-found: error
+          overwrite: true
+
+  # 接收任务独立检出、编译和构建基包。不得用发送任务的完整包或程序替代。
+  delta:
+    name: Windows / restore delta
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: xgc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.95.0"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: xgc -> target
+          key: xgc-delta
+      - uses: actions/download-artifact@v4
+        with:
+          name: xgc-delta-${{ github.run_id }}
+          path: ${{ runner.temp }}/xgc-transfer
+      - name: Rebuild, verify and run on a separate runner
+        run: >-
+          python -B -X utf8 acceptance/m6-real/delta_transfer.py consume
+          --work "$env:RUNNER_TEMP/xgc-consumer" --transfer "$env:RUNNER_TEMP/xgc-transfer"
+      - name: Keep independent comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgc-delta-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/xgc-consumer/result.json
+          if-no-files-found: error
+          overwrite: true
+
   test:
     name: Windows / cpu tests
     runs-on: windows-latest

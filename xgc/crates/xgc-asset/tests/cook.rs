@@ -12,6 +12,8 @@ use xgc_asset::{
 };
 use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
+#[path = "cook/delta.rs"]
+mod delta;
 #[path = "cook/publisher.rs"]
 mod publisher;
 
