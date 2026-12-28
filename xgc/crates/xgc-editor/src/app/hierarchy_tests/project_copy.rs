@@ -48,9 +48,10 @@ fn distinguish_same_name_before_editing() {
         let mut ui = workspace(path);
         let out = ui.frame(vec![]);
         let title = ui.app.window_title();
-        assert!(
-            title.contains(label) && title.contains(&path.display().to_string()),
-            "{title}"
+        let expected = super::expected_project_path(path);
+        assert_eq!(
+            title,
+            format!("XGC Editor  |  {label} · 首帧  |  {}", expected.display())
         );
         text(&out, label);
         text(&out, "打开目录");

@@ -210,7 +210,8 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
         before
     );
     let recent = xgc_store::project::RecentProjects::at(list.clone());
-    assert_eq!(recent.roots(), [target.clone(), root.clone()]);
+    let expected = [&target, &root].map(|path| super::expected_project_path(path));
+    assert_eq!(recent.roots(), expected);
     let mut reopened = blank();
     reopened.app.recent = recent;
     click(&mut reopened, "工程");
@@ -218,7 +219,7 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
     assert_eq!(reopened.app.state.project_name(), Some("另一个项目"));
     assert_eq!(
         xgc_store::project::RecentProjects::at(list).roots(),
-        [target, root]
+        expected
     );
 }
 

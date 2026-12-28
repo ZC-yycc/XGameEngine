@@ -23,6 +23,18 @@ mod projects;
 mod scripts;
 mod unsaved;
 
+/// 临时目录可能经过短路径或使用另一种大小写。先取得磁盘上的实际位置，
+/// 再核对供人阅读的完整路径确实能独立打开同一目录。
+fn expected_project_path(root: &Path) -> std::path::PathBuf {
+    let real = root.canonicalize().unwrap();
+    let shown = super::project::display_path(&real);
+    assert!(!shown.starts_with(r"\\?\"));
+    let path = std::path::PathBuf::from(shown);
+    assert!(path.is_absolute());
+    assert_eq!(path.canonicalize().unwrap(), real);
+    path
+}
+
 struct HierarchyUi<'a> {
     app: EditorApp<'a>,
     ctx: egui::Context,
