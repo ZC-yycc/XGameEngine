@@ -1,6 +1,6 @@
 # 脚本 API 参考
 
-> **体裁为 Lua 脚本参考。** 本文保留 182 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
+> **体裁为 Lua 脚本参考。** 本文保留 183 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
 
 快速定位 · [生命周期](#二生命周期钩子) · [实体](#42-其它实体) · [物理](#44-物理) · [输入](#45-输入) · [动画](#49-动画剪辑切换状态机与叠加层) · [音频](#412-音频) · [游戏 UI](#415-游戏-ui) · [切场](#417-场景切换) · [存档](#418-存档与变量savegame)
 
@@ -659,6 +659,7 @@ end
 
 | 函数 | 说明 |
 |---|---|
+| `current_language(ctx)` | 读取[玩家设置](../xgc/docs/user-guide.md#玩家设置)中已生效的语言代码，依次为简体中文 `zh-CN`、繁體中文 `zh-TW`、English `en`、日本語 `ja`、한국어 `ko`、Русский `ru`。启动时默认 `zh-CN`，保存后下一次脚本调用可读，切场保留。 |
 | `current_scene(ctx)` | 当前场景的**项目相对路径**（如 `"scenes/showcase.json"`；`""` = 宿主没告诉运行时） |
 | `load_scene(ctx, path)` | 请求切换到 `path`（项目相对路径）。**本帧末尾**才生效 |
 | `scene_count(ctx)` | 发布清单里的关卡数（`0` = 没配清单） |

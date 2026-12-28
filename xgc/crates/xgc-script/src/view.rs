@@ -251,6 +251,7 @@ pub struct ScriptView {
     /// 同一播放会话内所有脚本共用音量与命令队列。
     pub audio: ScriptAudio,
     pub(crate) scene: Option<SceneContext>,
+    pub(crate) language: xgc_base::Language,
     pub(crate) scene_request: Option<String>,
     /// 刚体指令跟随本帧脚本批次提交，初始化预检会撤销候选写入。
     pub(crate) body_velocities: Vec<(EntityId, [f32; 3])>,

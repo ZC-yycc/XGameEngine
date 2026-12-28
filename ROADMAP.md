@@ -27,7 +27,7 @@
 - [x] [音频绑定、试听和引用追踪](xgc/acceptance/m3-mouse/README.md#音频绑定与独立试听)
 - [x] [Play 错误定位、修复与热重载](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [游戏身份、正式与预览槽位隔离、只读安装续玩](xgc/acceptance/README.md#存档与续玩)
-- [ ] [语言、音量、键位和画质按用户保存](Docs/差距分析.md#6-分开安装内容玩家数据和编辑预览数据)
+- [x] [语言、音量、键位和画质按用户保存，回放与预览分区](xgc/acceptance/README.md#玩家设置)
 - [ ] [六语、字形与界面操作](Docs/差距分析.md#7-把六语字体与界面操作作为一组验收)
 - [ ] [独立导出与干净 Windows 环境通关、存档和续玩](Docs/差距分析.md#8-从通用工具包导出玩家能双击的游戏)
 

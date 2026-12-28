@@ -444,6 +444,11 @@ impl ScriptRuntime {
         .ok()
     }
 
+    /// 会话设置独立于场景和关卡进度。
+    pub fn set_language(&mut self, language: xgc_base::Language) {
+        self.view.borrow_mut().language = language;
+    }
+
     /// 以 `time_scale` 推进的脚本累计时间，存档用 `game_time` 记录同一数值。
     pub fn time(&self) -> f32 {
         self.time

@@ -18,7 +18,7 @@ U.GetDpiForWindow.argtypes = [W.HWND]
 
 
 @contextmanager
-def test_window(editor, folder, *args):
+def test_window(editor, folder, *args, caption="XGC Editor"):
     """只控制指定子进程的 1280×720 窗口，将用户配置限制在本次测试目录。"""
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -26,7 +26,7 @@ def test_window(editor, folder, *args):
     env = dict(os.environ, APPDATA=str(folder), LOCALAPPDATA=str(folder))
     proc = subprocess.Popen([editor, *args], cwd=folder, env=env, startupinfo=startup)
     try:
-        hwnd = editor_window(proc)
+        hwnd = editor_window(proc, caption)
 
         def check_window():
             pid = W.DWORD()

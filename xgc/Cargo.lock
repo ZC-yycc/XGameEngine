@@ -3424,6 +3424,8 @@ dependencies = [
  "flate2",
  "libloading",
  "pollster",
+ "serde",
+ "serde_json",
  "windows-sys 0.61.2",
  "winit",
  "xgc-asset",

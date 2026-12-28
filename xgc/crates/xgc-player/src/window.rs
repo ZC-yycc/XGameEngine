@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use eframe::egui_wgpu::RenderState;
-use xgc_host::window::{fit_viewport, WindowInput};
+use xgc_host::window::{self, fit_viewport, WindowInput};
 use xgc_host::{FixedStepClock, ScriptedRunner, WindowAudio};
 use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
@@ -19,6 +19,8 @@ use crate::{
 
 #[cfg(test)]
 mod playable_input;
+#[cfg(test)]
+mod settings_tests;
 
 struct Viewport {
     view: SceneView,
@@ -43,6 +45,8 @@ struct PlayerApp {
     renderer: Option<Renderer>,
     render_settings: (RenderSettings, RenderQuality),
     input_map: Option<InputMap>,
+    settings: xgc_host::window::SettingsMenu,
+    project_quality: RenderQuality,
     input: WindowInput,
     audio: WindowAudio,
     scene: Option<String>,
@@ -53,7 +57,7 @@ struct PlayerApp {
 }
 
 impl PlayerApp {
-    fn new(launch: Launch<'_>, trust: NativePluginTrust<'_>) -> Self {
+    fn new(launch: Launch<'_>, trust: NativePluginTrust<'_>, replay: Option<WindowReplay>) -> Self {
         let mut app = Self {
             dir: launch.path.to_path_buf(),
             runner: None,
@@ -63,13 +67,15 @@ impl PlayerApp {
             renderer: None,
             render_settings: Default::default(),
             input_map: None,
+            settings: Default::default(),
+            project_quality: Default::default(),
             input: WindowInput::default(),
             audio: WindowAudio::default(),
             scene: launch.scene.map(str::to_string),
             error: None,
             viewport: None,
             frames: 0,
-            replay: None,
+            replay,
         };
         if let Err(err) = app.load(launch, trust) {
             app.error = Some(err);
@@ -79,13 +85,21 @@ impl PlayerApp {
 
     fn load(&mut self, launch: Launch<'_>, trust: NativePluginTrust<'_>) -> Result<(), String> {
         let loaded = launch.load()?;
+        let scope = if self.replay.is_some() {
+            xgc_store::DataScope::Automation
+        } else {
+            xgc_store::DataScope::Player
+        };
         let PlayingScene {
             runner,
             meshes,
-            input,
-        } = loaded.runner(trust, true, xgc_store::DataScope::Player)?;
+            mut input,
+        } = loaded.runner(trust, true, scope)?;
         self.dir = loaded.source.root().to_path_buf();
         self.render_settings = loaded.source.render_settings();
+        self.project_quality = self.render_settings.1;
+        self.render_settings.1 = runner.preferences().render_quality(self.project_quality);
+        self.settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
         self.input_map = input;
         self.renderer = Some(Renderer::for_game(
             meshes,
@@ -244,37 +258,65 @@ impl eframe::App for PlayerApp {
                 .unwrap_or_else(|| "窗口没有可用的 wgpu 视口".into());
             self.fail(err);
         }
+        let language = self
+            .runner
+            .as_ref()
+            .map(|r| r.preferences().language)
+            .unwrap_or_default();
         egui::TopBottomPanel::top("xgc-player-status").show(ctx, |ui| {
-            let entities = self
-                .runner
-                .as_ref()
-                .map_or(0, |runner| runner.world().len());
-            let running_scene = self.runner.as_ref().and_then(ScriptedRunner::current_scene);
-            let scene = running_scene
-                .as_deref()
-                .or(self.scene.as_deref())
-                .map_or_else(|| "入口场景".to_string(), |scene| format!("场景 {scene}"));
-            ui.label(format!(
-                "XGC Player · {} · {} · {} 帧 · {} 实体",
-                self.dir.display(),
-                scene,
-                self.frames,
-                entities
-            ));
+            if let Some(runner) = &mut self.runner {
+                ui.horizontal(|ui| {
+                    if self.replay.is_none()
+                        && ui.button(window::settings_title(language)).clicked()
+                    {
+                        self.settings.open(runner);
+                        self.audio.clear();
+                        self.input = WindowInput::default();
+                    }
+                    let scene = runner.current_scene();
+                    let status = window::player_status(
+                        language,
+                        scene.as_deref().or(self.scene.as_deref()),
+                        self.frames,
+                        runner.world().len(),
+                    );
+                    ui.add(egui::Label::new(status).truncate())
+                        .on_hover_text(self.dir.display().to_string());
+                });
+                if runner.preferences_error().is_some() {
+                    ui.colored_label(egui::Color32::YELLOW, window::settings_warning(language));
+                }
+            }
             if let Some(error) = &self.error {
                 ui.colored_label(egui::Color32::RED, error);
             }
         });
+        let blocked = self.settings.is_open();
+        if blocked {
+            self.last_update = None;
+            if let Some(runner) = &mut self.runner {
+                if self.settings.show(ctx, runner, &mut self.input_map) {
+                    self.render_settings.1 =
+                        runner.preferences().render_quality(self.project_quality);
+                    if let Some(viewport) = &mut self.viewport {
+                        viewport.view.apply_settings(self.render_settings);
+                    }
+                }
+            }
+            if !self.settings.is_open() {
+                ctx.request_repaint();
+            }
+        }
         let wait = egui::CentralPanel::default()
             .show(ctx, |ui| {
                 let image_rect = fit_viewport(ui.available_rect_before_wrap(), DEFAULT_UI_VIEWPORT)
                     .filter(|_| self.viewport.is_some());
-                if self.replay.is_none() {
+                if self.replay.is_none() && !blocked {
                     self.input.sample(ctx, image_rect);
                 }
                 let was_running = !self.failed;
                 let previous_step = self.frames;
-                let wait = self.tick(elapsed);
+                let wait = if blocked { None } else { self.tick(elapsed) };
                 let already_rendered =
                     previous_step != self.frames && self.replay_captures_current_step();
                 if !already_rendered {
@@ -292,7 +334,7 @@ impl eframe::App for PlayerApp {
                 if let (Some(viewport), Some(rect)) = (&self.viewport, image_rect) {
                     ui.put(rect, egui::Image::new((viewport.id, rect.size())));
                 } else if self.viewport.is_none() {
-                    ui.label("等待 GPU 视口…");
+                    ui.label(window::waiting_label(language));
                 }
                 wait
             })
@@ -337,12 +379,15 @@ fn run_window(
         ..Default::default()
     };
     // 原生设备由 eframe 创建。在这之前交出首批读盘任务，首个回调只接管同一世界。
-    let mut app = PlayerApp::new(launch, trust);
-    app.replay = replay;
+    let app = PlayerApp::new(launch, trust, replay);
     eframe::run_native(
         "XGC Player",
         options,
-        Box::new(move |_cc| Ok(Box::new(app))),
+        Box::new(move |cc| {
+            cc.egui_ctx.set_visuals(egui::Visuals::dark());
+            window::install_fonts(&cc.egui_ctx);
+            Ok(Box::new(app))
+        }),
     )
 }
 
@@ -415,7 +460,7 @@ mod tests {
         };
         let render_settings = (manifest.render, manifest.quality);
         let play_one_frame = |launch: Launch<'_>| {
-            let mut app = PlayerApp::new(launch, NativePluginTrust::default());
+            let mut app = PlayerApp::new(launch, NativePluginTrust::default(), None);
             assert!(app.error.is_none(), "{:?}", app.error);
             assert_eq!(app.render_settings, render_settings);
             let ctx = egui::Context::default();
@@ -506,6 +551,7 @@ mod tests {
         let missing = PlayerApp::new(
             Launch::new(&root, None, None).unwrap(),
             NativePluginTrust::default(),
+            None,
         );
         assert!(missing.error.as_deref().unwrap().contains("项目输入映射"));
         assert!(missing.runner.is_none());

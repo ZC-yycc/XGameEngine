@@ -32,7 +32,7 @@ impl AudioStage {
         }
     }
 
-    pub(crate) fn update(&mut self, runtime: &mut ScriptRuntime, world: &World) {
+    pub(crate) fn update(&mut self, runtime: &mut ScriptRuntime, world: &World, volume: u8) {
         runtime.finish_audio_frame(world.audio_mixer(), |mix, listener, commands| {
             self.mixer.set_mix(mix);
             let position = listener
@@ -54,6 +54,13 @@ impl AudioStage {
         });
         self.sync_autoplay(world);
         self.mixer.mix_into(&mut self.samples);
+        // 玩家音量作用在最终 PCM 上。脚本和场景仍独立控制主总线、声部与分组。
+        if volume != 100 {
+            let gain = f32::from(volume) / 100.;
+            for sample in &mut self.samples {
+                *sample *= gain;
+            }
+        }
     }
 
     fn sync_autoplay(&mut self, world: &World) {

@@ -125,6 +125,11 @@ impl EditorState {
                 .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
         }
         runner.enable_script_notices();
+        if let Some(error) = runner.preferences_error() {
+            self.play_log.failure(Kind::Runtime, error);
+        }
+        let mut input = input;
+        let settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
         self.play_log.check_resources(runner.world(), &assets);
         self.play = Some(PlaySession {
             assets,
@@ -132,6 +137,7 @@ impl EditorState {
             clock: FixedStepClock::new(runner.fixed_dt()),
             runner,
             input,
+            settings,
             paused: false,
         });
         Ok(())

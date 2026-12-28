@@ -5,6 +5,9 @@
 mod audio;
 mod clock;
 mod cooked;
+mod preferences;
+pub use preferences::Preferences;
+pub use xgc_base::Language;
 pub mod native;
 pub mod prefab;
 mod save;
@@ -72,6 +75,8 @@ pub struct ScriptedRunner {
     input_edges: Vec<InputEdge>,
     assets: AssetPaths,
     user_data: Option<xgc_store::UserData>,
+    preferences: Preferences,
+    preferences_error: Option<String>,
     save_errors: Vec<String>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
@@ -114,6 +119,8 @@ impl ScriptedRunner {
                 input_edges: Vec::new(),
                 assets,
                 user_data: None,
+                preferences: Default::default(),
+                preferences_error: None,
                 save_errors: Vec::new(),
                 scenes: None,
                 scene_generation: 0,
@@ -169,8 +176,11 @@ impl ScriptedRunner {
             self.particles.request_burst(entity, count);
         }
         self.particles.update(dt, self.simulation.world());
-        self.audio
-            .update(&mut self.runtime, self.simulation.world());
+        self.audio.update(
+            &mut self.runtime,
+            self.simulation.world(),
+            self.preferences.volume,
+        );
         self.apply_frame_end_requests();
         Ok(frame)
     }

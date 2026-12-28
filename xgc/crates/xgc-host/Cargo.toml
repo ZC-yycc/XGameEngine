@@ -11,6 +11,8 @@ window-input = ["dep:egui"]
 window-audio = ["dep:xgc-audio"]
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 egui = { version = "0.30", default-features = false, optional = true }
 xgc-asset = { path = "../xgc-asset" }
 xgc-audio = { path = "../xgc-audio", optional = true }

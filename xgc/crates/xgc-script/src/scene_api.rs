@@ -51,6 +51,11 @@ pub(crate) fn register(lua: &Lua, view: &View) -> mlua::Result<()> {
     let globals = lua.globals();
     let state = Rc::clone(view);
     globals.set(
+        "current_language",
+        lua.create_function(move |_, _ctx: Value| Ok(state.borrow().language.code()))?,
+    )?;
+    let state = Rc::clone(view);
+    globals.set(
         "current_scene",
         lua.create_function(move |lua, _ctx: Value| {
             let state = state.borrow();

@@ -1,0 +1,248 @@
+//! 各列按 Language::ALL 排列。语言名始终使用本语言写法。
+use crate::Language;
+type Words = [&'static str; 6];
+
+// 映射仍按作者的原始名称读写。这里只翻译随引擎示例发布的动作。
+const CONTROLS: &[(&str, Words)] = &[
+    (
+        "Jump",
+        ["跳跃", "跳躍", "Jump", "ジャンプ", "점프", "Прыжок"],
+    ),
+    ("Fire", ["开火", "開火", "Fire", "射撃", "사격", "Выстрел"]),
+    ("Aim", ["瞄准", "瞄準", "Aim", "照準", "조준", "Прицел"]),
+    (
+        "Sprint",
+        ["冲刺", "衝刺", "Sprint", "ダッシュ", "질주", "Бег"],
+    ),
+    (
+        "Interact",
+        [
+            "互动",
+            "互動",
+            "Interact",
+            "調べる",
+            "상호작용",
+            "Взаимодействие",
+        ],
+    ),
+    (
+        "Reload",
+        [
+            "装填",
+            "裝填",
+            "Reload",
+            "リロード",
+            "재장전",
+            "Перезарядка",
+        ],
+    ),
+    (
+        "TogglePause",
+        [
+            "暂停或继续",
+            "暫停或繼續",
+            "Pause or resume",
+            "一時停止・再開",
+            "일시 정지 또는 계속",
+            "Пауза или продолжение",
+        ],
+    ),
+    (
+        "MoveX",
+        [
+            "水平移动",
+            "水平移動",
+            "Horizontal movement",
+            "左右移動",
+            "좌우 이동",
+            "Движение по горизонтали",
+        ],
+    ),
+    (
+        "MoveY",
+        [
+            "前后移动",
+            "前後移動",
+            "Forward and back",
+            "前後移動",
+            "앞뒤 이동",
+            "Вперёд и назад",
+        ],
+    ),
+    (
+        "Lift",
+        [
+            "升降",
+            "升降",
+            "Lift",
+            "上昇・下降",
+            "상하 이동",
+            "Подъём и спуск",
+        ],
+    ),
+];
+pub(super) fn control(language: Language, name: &str) -> &str {
+    CONTROLS
+        .iter()
+        .find(|(id, _)| *id == name)
+        .map_or(name, |(_, words)| language.select(*words))
+}
+pub(super) const SETTINGS: Words = [
+    "游戏设置",
+    "遊戲設定",
+    "Settings",
+    "ゲーム設定",
+    "게임 설정",
+    "Настройки",
+];
+pub(super) const LANGUAGE: Words = ["语言", "語言", "Language", "言語", "언어", "Язык"];
+pub(super) const VOLUME: Words = [
+    "总音量",
+    "主音量",
+    "Master volume",
+    "全体音量",
+    "전체 음량",
+    "Громкость",
+];
+pub(super) const QUALITY: Words = ["画质", "畫質", "Graphics", "画質", "화질", "Графика"];
+pub(super) const PROJECT: Words = ["默认", "預設", "Default", "標準", "기본", "По умолч."];
+pub(super) const LOW: Words = ["低", "低", "Low", "低", "낮음", "Низкая"];
+pub(super) const MEDIUM: Words = ["中", "中", "Medium", "中", "중간", "Средняя"];
+pub(super) const HIGH: Words = ["高", "高", "High", "高", "높음", "Высокая"];
+pub(super) const KEYS: Words = [
+    "键盘绑定",
+    "鍵盤綁定",
+    "Keyboard",
+    "キー設定",
+    "키 설정",
+    "Клавиши",
+];
+pub(super) const PRESS: Words = [
+    "请按新键",
+    "請按新鍵",
+    "Press a key",
+    "キーを押す",
+    "키 입력",
+    "Нажмите клавишу",
+];
+pub(super) const CANCEL: Words = ["取消", "取消", "Cancel", "キャンセル", "취소", "Отмена"];
+pub(super) const RESET: Words = [
+    "恢复默认",
+    "還原預設值",
+    "Reset defaults",
+    "初期設定に戻す",
+    "기본값 복원",
+    "Сбросить",
+];
+pub(super) const APPLY: Words = ["保存", "儲存", "Save", "保存", "저장", "Сохранить"];
+pub(super) const BROKEN: Words = [
+    "无法读取设置，已使用默认值。",
+    "無法讀取設定，已使用預設值。",
+    "Could not read settings. Using defaults.",
+    "設定を読み込めないため、初期設定を使用します。",
+    "설정을 읽을 수 없어 기본값을 사용합니다.",
+    "Не удалось загрузить настройки. Применены стандартные.",
+];
+pub(super) const FAILED: Words = [
+    "未保存，请检查用户目录的写入权限。",
+    "未儲存，請檢查使用者目錄的寫入權限。",
+    "Could not save. Check access to your user folder.",
+    "保存できません。ユーザーフォルダーの権限を確認してください。",
+    "저장할 수 없습니다. 사용자 폴더 권한을 확인하세요.",
+    "Не удалось сохранить. Проверьте права на запись в папку.",
+];
+pub(super) const HINT: Words = [
+    "点击按键重新绑定，按 Esc 取消",
+    "點選按鍵重新綁定，按 Esc 取消",
+    "Click a key to rebind. Esc cancels.",
+    "キーを選んで変更、Esc で中止",
+    "키를 눌러 변경하고 Esc로 취소",
+    "Выберите клавишу для замены. Esc — отмена",
+];
+pub(super) const SHARED: Words = [
+    "多个操作共用此键",
+    "多個操作共用此鍵",
+    "Shared by multiple controls",
+    "複数の操作に割り当て済み",
+    "여러 동작에 할당된 키",
+    "Клавиша назначена нескольким действиям",
+];
+pub(super) const SCENE: Words = ["场景", "場景", "Scene", "シーン", "장면", "Сцена"];
+pub(super) const FRAMES: Words = ["帧", "幀", "Frames", "フレーム", "프레임", "Кадры"];
+pub(super) const ENTITIES: Words = [
+    "实体",
+    "實體",
+    "Entities",
+    "エンティティ",
+    "엔티티",
+    "Объекты",
+];
+pub(super) const WAIT: Words = [
+    "正在准备画面…",
+    "正在準備畫面…",
+    "Preparing graphics…",
+    "描画の準備中…",
+    "화면 준비 중…",
+    "Подготовка графики…",
+];
+
+pub fn settings_title(language: Language) -> &'static str {
+    language.select(SETTINGS)
+}
+pub fn settings_warning(language: Language) -> &'static str {
+    language.select(BROKEN)
+}
+pub fn waiting_label(language: Language) -> &'static str {
+    language.select(WAIT)
+}
+pub fn player_status(
+    language: Language,
+    scene: Option<&str>,
+    frames: u64,
+    entities: usize,
+) -> String {
+    let scene = scene.map_or_else(String::new, |s| {
+        format!("{} {s}   ·   ", language.select(SCENE))
+    });
+    format!(
+        "{scene}{} {frames}   ·   {} {entities}",
+        language.select(FRAMES),
+        language.select(ENTITIES)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn six_languages_have_complete_menu_glyphs() {
+        let ctx = egui::Context::default();
+        crate::window::install_fonts(&ctx);
+        let _ = ctx.run(Default::default(), |ctx| {
+            for lang in Language::ALL {
+                let mut all = vec![lang.native_name()];
+                all.extend(CONTROLS.iter().map(|(_, words)| lang.select(*words)));
+                for row in [
+                    SETTINGS, LANGUAGE, VOLUME, QUALITY, PROJECT, LOW, MEDIUM, HIGH, KEYS, PRESS,
+                    CANCEL, RESET, APPLY, BROKEN, FAILED, HINT, SHARED, SCENE, FRAMES, ENTITIES,
+                    WAIT,
+                ] {
+                    let text = lang.select(row);
+                    assert!(!text.is_empty());
+                    all.push(text);
+                }
+                // Windows 图形验收机必须同时装有中文、日文和韩文补充字体。
+                if cfg!(windows) {
+                    let id = egui::FontId::proportional(15.);
+                    ctx.fonts(|fonts| {
+                        for text in all {
+                            for c in text.chars() {
+                                assert!(fonts.has_glyph(&id, c), "{} 缺少字符 {c}", lang.code());
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+}

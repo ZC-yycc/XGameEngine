@@ -60,7 +60,7 @@ def idle_ms():
     return (C.windll.kernel32.GetTickCount() - info[1]) % (2**32)
 
 
-def editor_window(proc):
+def editor_window(proc, caption="XGC Editor"):
     deadline = time.monotonic() + 40
     result = []
 
@@ -71,14 +71,14 @@ def editor_window(proc):
         if pid.value == proc.pid and U.IsWindowVisible(hwnd):
             title = C.create_unicode_buffer(256)
             U.GetWindowTextW(hwnd, title, len(title))
-            if "XGC Editor" in title.value:
+            if caption in title.value:
                 result.append(hwnd)
         return True
 
     while not result and proc.poll() is None and time.monotonic() < deadline:
         U.EnumWindows(visit, 0)
         time.sleep(0.2)
-    require(result, f"未找到本次启动的编辑器，退出码 {proc.poll()}")
+    require(result, f"未找到本次启动的 {caption}，退出码 {proc.poll()}")
     return result[0]
 
 

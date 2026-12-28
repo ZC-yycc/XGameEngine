@@ -238,6 +238,7 @@ for line in p.stdout.splitlines():
 | 烹饪产物 `cook.json` | **5** | [包清单摘要](#包清单摘要)覆盖场景目录、ID 水位、输入、渲染、碰撞和文件表。`runtime.game_id` 必填，来自工程，独立世界显式为 `null`。 |
 | 传输清单 `delta.json` | **1** | [增量传输目录](#增量传输目录)只供构建工具使用，运行时仍只读取完整包。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
+| [玩家设置](user-guide.md#玩家设置) `settings.json` | **1** | [Preferences](../crates/xgc-host/src/preferences.rs) 保存 JSON。字段为 `version`、`language`、`volume`（0–100）、`quality`（`null`、`Low`、`Medium`、`High`）、`bindings`（按动作或轴方向记录的单键覆盖）。 |
 | 原生行为插件元数据（`Plugins/*.json`） | **1** | `format_version`、`plugin_id`、组件 ID、字段、行为回调与钩子声明。版本和授权规则见[原生行为插件](../examples/behaviors-plugin/README.md)。 |
 
 `sim.run` 的回放记录保存在当前会话中。一次新的成功记录会替换前一份记录，避免使用过期的 `trace_id`。
@@ -275,7 +276,7 @@ for line in p.stdout.splitlines():
 |---|---|---|
 | `publisher-keygen` / `sign-package` / `verify-package` | 包只读 | 前两者分别在包外独占新建私钥、签名文件，拒绝覆盖。验签命令只读。 |
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID、路径和输入映射，去重编译 Lua。不会改写场景、补 `.meta` 或创建锁文件。发现项目问题时返回 2。 |
-| `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；存档只写入[各宿主的用户目录](user-guide.md#用户数据与存档)。 |
+| `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 可写入显式指定的终态、图像及回放目录。存档和玩家设置只写入[各宿主的用户目录](user-guide.md#用户数据与存档)。 |
 | `xgc cook` / `xgc pack` / `xgc apply-delta` / `xgc recover-package` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
 | `xgc-editor` / Agent `edit.*` | 写项目 | 持 `.xgc-project.lock`，跨文件事务保留原件，支持失败回滚和中断恢复。取消登记的场景拒绝写入。 |
 | Agent `world.snapshot` / `world.restore` | 不直接写盘 | 快照只改内存世界；`restore` 解除磁盘场景登记，防止来源不明的快照写回项目。`world.save`/`edit.apply` 才落盘。 |

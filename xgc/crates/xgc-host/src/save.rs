@@ -30,6 +30,7 @@ impl ScriptedRunner {
                     .unwrap_or_default()
             },
         ));
+        self.load_preferences(&data);
         self.user_data = Some(data);
     }
 

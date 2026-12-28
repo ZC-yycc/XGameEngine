@@ -16,6 +16,7 @@ pub enum DataScope {
 pub struct UserData {
     base: Option<PathBuf>,
     relative: PathBuf,
+    scope: DataScope,
 }
 
 impl UserData {
@@ -48,7 +49,31 @@ impl UserData {
         Self {
             base: base.filter(|p| p.is_absolute()),
             relative: Path::new("XGC").join(area).join(key),
+            scope,
         }
+    }
+
+    pub fn scope(&self) -> DataScope {
+        self.scope
+    }
+
+    fn settings_path(&self) -> Result<PathBuf, String> {
+        checked_path(&self.root()?, Path::new("settings.json")).map_err(|err| err.to_string())
+    }
+
+    /// 设置独立于槽位，只读启动不能留下文件。格式与字段由宿主管理。
+    pub fn read_settings(&self) -> Result<Option<Vec<u8>>, String> {
+        let path = self.settings_path()?;
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(format!("{}：{err}", path.display())),
+        }
+    }
+
+    pub fn write_settings(&self, bytes: &[u8]) -> Result<(), String> {
+        let path = self.settings_path()?;
+        crate::write_atomic(&path, bytes).map_err(|err| format!("{}：{err}", path.display()))
     }
 
     /// 在实际访问时检查链接，避免打开应用后重定向用户数据到另一款游戏或安装目录。

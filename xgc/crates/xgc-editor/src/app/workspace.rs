@@ -72,6 +72,14 @@ impl EditorApp<'_> {
                 canvas(self, ui);
             });
         self.scene_prompt(ctx);
+        if let Some(play) = &mut self.state.play {
+            if play.settings.is_open() {
+                play.settings.show(ctx, &mut play.runner, &mut play.input);
+                if !play.settings.is_open() {
+                    ctx.request_repaint();
+                }
+            }
+        }
     }
 
     fn scenes_bar(&mut self, ui: &mut Ui) {

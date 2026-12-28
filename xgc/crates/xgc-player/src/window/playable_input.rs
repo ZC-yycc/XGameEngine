@@ -164,7 +164,7 @@ fn run_window(
 ) -> Run {
     let grant = TestPluginGrant::from_env();
     let trust = grant.trust();
-    let mut app = PlayerApp::new(crate::Launch::new(path, scene, None).unwrap(), trust);
+    let mut app = PlayerApp::new(crate::Launch::new(path, scene, None).unwrap(), trust, None);
     assert!(app.error.is_none(), "[BOOT] {label} {:?}", app.error);
     assert!(app.input_map.is_some(), "[BOOT] {label} 缺少清单输入");
     let dt = Duration::from_secs_f32(app.runner.as_ref().expect("runner").fixed_dt());

@@ -3,6 +3,33 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use xgc_sim::{InputEdge, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
 use xgc_world::{HostUiInput, UiPointerEdge};
+mod settings;
+pub use settings::{
+    words::{player_status, settings_title, settings_warning, waiting_label},
+    SettingsMenu,
+};
+
+/// 编辑器和播放器保留 egui 西文与符号字形，并按顺序追加系统回退字体。
+pub fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    for (name, bytes) in [
+        ("system-cjk", xgc_render::load_system_cjk_font()),
+        ("system-kr", xgc_render::load_system_korean_font()),
+    ] {
+        let Some(bytes) = bytes else { continue };
+        fonts
+            .font_data
+            .insert(name.to_owned(), egui::FontData::from_owned(bytes).into());
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts
+                .families
+                .entry(family)
+                .or_default()
+                .push(name.to_owned());
+        }
+    }
+    ctx.set_fonts(fonts);
+}
 
 const KEY_CODES: &[(Key, KeyCode)] = &[
     (Key::ArrowUp, KeyCode::ArrowUp),

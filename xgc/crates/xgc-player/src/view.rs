@@ -50,6 +50,12 @@ impl SceneView {
         }
     }
 
+    pub(crate) fn apply_settings(&mut self, (render, quality): (RenderSettings, RenderQuality)) {
+        self.renderer
+            .apply_project_settings(&self.context, render, quality);
+        self.reset_history();
+    }
+
     pub(crate) fn reset_history(&mut self) {
         self.renderer.reset_taa_history();
     }
@@ -152,7 +158,8 @@ mod tests {
                 .unwrap()
         };
         let empty = pixels(&empty);
-        let covered = pixels(&runner)
+        let original = pixels(&runner);
+        let covered = original
             .chunks_exact(4)
             .zip(empty.chunks_exact(4))
             .filter(|(plane, background)| plane != background)
@@ -162,5 +169,30 @@ mod tests {
             "缺省游戏机位应拍到原点附近的平面，像素数为 {covered}"
         );
         assert!(pixels(&explicit) == empty, "显式相机的朝向应当优先");
+        // 在同一设备和世界上改档再还原，直接比较视口原文，避免只断言配置对象。
+        if view.context.scene_sample_count() >= 4 {
+            let mut preferences = xgc_host::Preferences::default();
+            let mut render = |preset| {
+                preferences.quality = preset;
+                view.apply_settings((
+                    Default::default(),
+                    preferences.render_quality(Default::default()),
+                ));
+                view.render(&runner).unwrap();
+                let [w, h] = DEFAULT_UI_VIEWPORT;
+                view.context
+                    .read_texture_rgba8(&view.texture, w, h)
+                    .unwrap()
+            };
+            let low = render(Some(xgc_render::QualityPreset::Low));
+            let changed = low
+                .chunks_exact(4)
+                .zip(original.chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert!(changed > 0, "低画质没有改变实际边缘采样");
+            assert!(render(None) == original, "还原默认画质后视口有残留");
+            eprintln!("画质切换改变 {changed} 像素，恢复后逐字节相同");
+        }
     }
 }

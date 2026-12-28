@@ -341,6 +341,19 @@ pub fn load_system_cjk_font() -> Option<Vec<u8>> {
     })
 }
 
+/// 中文候选常缺少谚文。窗口字体链单独补齐韩文，跳过同名但没有韩文字形的字体。
+pub fn load_system_korean_font() -> Option<Vec<u8>> {
+    font_candidates(&[
+        r"C:\Windows\Fonts\malgun.ttf",
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+    ])
+    .find(|bytes| {
+        FontRef::try_from_slice_and_index(bytes, 0).is_ok_and(|font| font.glyph_id('한').0 != 0)
+    })
+}
+
 fn font_candidates<'a>(candidates: &'a [&str]) -> impl Iterator<Item = Vec<u8>> + 'a {
     candidates
         .iter()

@@ -25,6 +25,23 @@ cargo test --locked -p xgc-store -p xgc-host --test savegame
 - [跨进程回归](../crates/xgc-editor/tests/user_data.rs)从空目录建工程，核对同名工程、独立另存、搬迁、重打包与回滚。脚本首步写入检查点，再次启动读取，第二步断言实体位置和变量。Play 和 CLI 分别产生自己的槽位，正式档保持原样。
 - 在 Windows 上另取该用例的临时包副本，使用空的临时 `LOCALAPPDATA`。仅对副本拒绝写入，先确认直接建文件被拒绝，再启动两次 `xgc-player <副本> 2`。核对先存后读、终态一致、游戏包不变，最后恢复副本权限。只读测试与干净机器整关交付分开记录。
 
+## 玩家设置
+
+从 `xgc` 目录运行。实窗脚本要求 Windows、100% 缩放、Python 3.10 以上与 Pillow，输出目录必须不存在。以用户目录隔离进程，不修改真实账户设置。Windows 字形用例需要本机有中日韩字体。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --locked -p xgc-player -p xgc-host --lib -- settings_tests six_languages remaps_preserve player_view_frames --nocapture
+if ($LASTEXITCODE) { throw '设置或渲染回归失败' }
+cargo build --locked -p xgc-cli -p xgc-editor -p xgc-player
+if ($LASTEXITCODE) { throw '请先完成构建' }
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_settings.py "../tmp/settings-$([guid]::NewGuid().ToString('N'))"
+```
+
+- [首帧回归](../crates/xgc-player/src/window/settings_tests.rs)对比改键前后的动作、脚本语言、最终音频样本和画质参数。另测坏文件、写入失败、存档保护与回放目录。[视口测试](../crates/xgc-player/src/view.rs)比较切换前后及恢复后的像素。
+- [实窗脚本](m3-mouse/scripts/verify_settings.py)从 LanternHarbor 副本打包，通过真实窗口保存、取消、重开和重置。核对两个临时用户目录、两个游戏身份及 Play 分区。可编辑副本允许首次生成空工程锁，玩家包逐文件比对。查看输出目录的 `results.json`。
+- 另按[只读安装步骤](#存档与续玩)对临时包副本拒绝写入。这次不传帧数，通过[设置面板](../docs/user-guide.md#玩家设置)切换六语、拖动音量条、改画质与按键。保存并退出，启动第二个窗口核对所选项和百分比，确认游戏包不变且没有创建存档，恢复临时包权限。与[实测记录](../../Docs/决策记录.md#验证与测量)对照。
+
 ## 画面对照
 
 当前 `xgc gate` 接受原生世界、资产根和独立的参考目录。逐帧参考为 `trace.txt`，截帧参考为 `frame-<帧号>.png`。应先核对项目、程序、图形后端和驱动的身份。参数及退出码见 [CLI 参考](../docs/reference.md)。已有的历史实测与对照报告仅用于追溯，不作为新构建的通过凭证。

@@ -1865,6 +1865,8 @@ name = "xgc-host"
 version = "0.1.0"
 dependencies = [
  "libloading",
+ "serde",
+ "serde_json",
  "windows-sys 0.61.2",
  "xgc-asset",
  "xgc-base",

@@ -51,6 +51,7 @@ use crate::{AssetEntry, EditorState};
 use xgc_base::EntityId;
 
 struct Viewport {
+    quality: Option<xgc_render::RenderQuality>,
     size: [u32; 2],
     texture: wgpu::Texture,
     id: egui::TextureId,
@@ -345,6 +346,7 @@ impl<'a> EditorApp<'a> {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let id = painter.register_native_texture(context.device(), &view, wgpu::FilterMode::Linear);
         self.viewport = Some(Viewport {
+            quality: None,
             size,
             texture,
             id,
@@ -361,6 +363,25 @@ impl<'a> EditorApp<'a> {
             .as_mut()
             .ok_or("没有 wgpu 渲染后端，视口不可用")?;
         viewport.renderer.set_particles(particles);
+        // 预览画质只影响当前会话。Stop 后沿用同一设备恢复完整的工程设置。
+        let (render, base) = self
+            .state
+            .project
+            .as_ref()
+            .map(|p| (p.manifest().render, p.manifest().quality))
+            .unwrap_or_default();
+        let quality = self
+            .state
+            .play
+            .as_ref()
+            .map_or(base, |play| play.runner.preferences().render_quality(base));
+        if viewport.quality != Some(quality) {
+            viewport
+                .renderer
+                .apply_project_settings(&viewport.context, render, quality);
+            viewport.renderer.reset_taa_history();
+            viewport.quality = Some(quality);
+        }
         if let Err(err) = self.orbit.apply_focus(
             &self.state,
             &mut self.tree,
@@ -628,6 +649,16 @@ impl<'a> EditorApp<'a> {
             self.play_input = WindowInput::default();
             return;
         }
+        if self
+            .state
+            .play
+            .as_ref()
+            .is_some_and(|play| play.settings.is_open())
+        {
+            self.last_play_update = None;
+            self.play_input = WindowInput::default();
+            return;
+        }
         self.play_input.sample(ctx, viewport);
         if self.state.is_paused() {
             if self.last_play_update.take().is_some() {
@@ -697,23 +728,7 @@ impl eframe::App for EditorApp<'_> {
 
 fn install_fonts(ctx: &egui::Context) {
     theme::install(ctx);
-    let Some(bytes) = xgc_render::load_system_cjk_font() else {
-        return;
-    };
-    let mut fonts = egui::FontDefinitions::default();
-    let name = "system-cjk";
-    fonts
-        .font_data
-        .insert(name.to_owned(), egui::FontData::from_owned(bytes).into());
-    // 保留西文和图标的内置字体，只有缺字时才访问系统字体。
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .push(name.to_owned());
-    }
-    ctx.set_fonts(fonts);
+    xgc_host::window::install_fonts(ctx);
 }
 
 fn native_options() -> eframe::NativeOptions {

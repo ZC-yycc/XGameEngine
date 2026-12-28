@@ -283,6 +283,15 @@ impl EditorApp<'_> {
             self.state.stop();
             self.status = Some("已停止".to_string());
         }
+        if let Some(play) = &mut self.state.play {
+            if tool(ui, Icon::Details, "游戏设置", INK, play.settings.is_open())
+                .on_hover_text("仅保存到当前工程的 Play 预览目录")
+                .clicked()
+            {
+                play.settings.open(&mut play.runner);
+                self.play_audio.clear();
+            }
+        }
     }
 
     fn prefab_controls(&mut self, ui: &mut egui::Ui) {
