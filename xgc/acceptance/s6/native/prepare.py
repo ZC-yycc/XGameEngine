@@ -24,8 +24,8 @@ from editor import INPUTS
 from program_image import digest as sha256_file
 from series import executable
 
-CRATE = "egui-wgpu-0.30.0"
-ARCHIVE = Path.home() / ".cargo/registry/cache/index.crates.io-1949cf8c6b5b557f" / f"{CRATE}.crate"
+CACHE = Path.home() / ".cargo/registry/cache/index.crates.io-1949cf8c6b5b557f"
+PACKAGES = {"egui-wgpu": "0.30.0", "wgpu-hal": "23.0.1"}
 APP = "crates/xgc-editor/src/app.rs"
 GPU = "crates/xgc-render/src/gpu/timestamps.rs"
 EFRAME = "vendor/eframe/src/lib.rs"
@@ -46,27 +46,33 @@ def verify_city(city):
             raise ValueError(f"不匹配正式 S6 封存样本：{path}")
 
 
-def isolate_lock(original):
+def isolate_lock(original, display):
     packages = tomllib.loads(original)["package"]
-    expected = {"eframe": "0.30.0", "egui-wgpu": "0.30.0", "wgpu": "23.0.1", "wgpu-core": "23.0.1", "wgpu-hal": "23.0.1", "winit": "0.30.13"}
+    expected = {**PACKAGES, "eframe": "0.30.0", "wgpu": "23.0.1", "wgpu-core": "23.0.1", "winit": "0.30.13"}
+    if display:
+        expected["ash"] = "0.38.0+1.3.281"
     for name, version in expected.items():
         if [p["version"] for p in packages if p["name"] == name] != [version]:
             raise ValueError(f"依赖改版，需重新核对 S6 插桩：{name}")
-    entry = next(p for p in packages if p["name"] == "egui-wgpu")
-    if REGISTRY != f'source = "{entry["source"]}"\n':
-        raise ValueError("egui-wgpu 来源与锁版 registry 不一致")
-    digest = entry["checksum"]
-    original_entry = '\nname = "egui-wgpu"\nversion = "0.30.0"\n'
-    patched = once(original, original_entry + REGISTRY + f'checksum = "{digest}"\n', original_entry)
+    digests = {}
+    patched = original
+    for name in (PACKAGES if display else ("egui-wgpu",)):
+        entry = next(p for p in packages if p["name"] == name)
+        if REGISTRY != f'source = "{entry["source"]}"\n':
+            raise ValueError(f"{name} 来源与锁版 registry 不一致")
+        digest = digests[name] = entry["checksum"]
+        original_entry = f'\nname = "{name}"\nversion = "{PACKAGES[name]}"\n'
+        patched = once(patched, original_entry + REGISTRY + f'checksum = "{digest}"\n', original_entry)
     patched_packages = tomllib.loads(patched)["package"]
-    expected_packages = [({k: v for k, v in pkg.items() if k not in {"source", "checksum"}} if pkg is entry else pkg)
+    expected_packages = [({k: v for k, v in pkg.items() if k not in {"source", "checksum"}} if pkg["name"] in digests else pkg)
                          for pkg in packages]
     if patched_packages != expected_packages:
-        raise ValueError("隔离锁变更超出 egui-wgpu 的来源与校验值")
-    return patched, digest
+        raise ValueError("隔离锁变更超出指定依赖的来源与校验值")
+    return patched, digests
 
 
-def unpack_painter(archive, expected_digest):
+def unpack_package(archive, name, expected_digest):
+    crate = f"{name}-{PACKAGES[name]}"
     if archive.stat().st_size > 1024 * 1024:
         raise ValueError(f".crate 文件超过隔离包的上限：{archive}")
     package = archive.read_bytes()
@@ -76,15 +82,15 @@ def unpack_painter(archive, expected_digest):
     with tarfile.open(fileobj=io.BytesIO(package), mode="r:gz") as tar:
         for member in tar.getmembers():
             parts = member.name.split("/")
-            if not member.isfile() or parts[0] != CRATE or len(parts) < 2 or any(part in {"", ".", ".."} or ":" in part or "\\" in part for part in parts):
+            if not member.isfile() or parts[0] != crate or len(parts) < 2 or any(part in {"", ".", ".."} or ":" in part or "\\" in part for part in parts):
                 raise ValueError(f"不安全的 .crate 成员：{member.name}")
-            dest = "vendor/egui-wgpu/" + "/".join(parts[1:])
+            dest = f"vendor/{name}/" + "/".join(parts[1:])
             if member.size > 1024 * 1024 or dest in contents:
                 raise ValueError(f".crate 存在异常的成员：{member.name}")
             with tar.extractfile(member) as stream:
                 contents[dest] = stream.read()
-    package = tomllib.loads(contents["vendor/egui-wgpu/Cargo.toml"].decode())["package"]
-    if (package["name"], package["version"]) != ("egui-wgpu", "0.30.0"):
+    package = tomllib.loads(contents[f"vendor/{name}/Cargo.toml"].decode())["package"]
+    if (package["name"], package["version"]) != (name, PACKAGES[name]):
         raise ValueError("隔离 path patch 不匹配 Cargo.lock package")
     return contents
 
@@ -206,7 +212,7 @@ def source_files():
     return paths
 
 
-def write_snapshot(tag, files, vendored, changes, archive_digest):
+def write_snapshot(tag, files, vendored, changes, digests):
     dest = OUTPUTS / tag / "xgc"
     if OUTPUTS.resolve() != OUTPUTS or dest.parent.exists() or dest.parent.is_symlink():
         raise ValueError(f"需要未使用的隔离目录：{dest.parent}")
@@ -217,9 +223,9 @@ def write_snapshot(tag, files, vendored, changes, archive_digest):
         target.write_bytes(data)
     provenance = {
         "fixture": INPUTS,
-        "package_archive_sha256": archive_digest,
+        "package_archive_sha256": digests,
         "source_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
-        "patched_paths": sorted(changes),
+        "patched_sha256": {name: hashlib.sha256(data).hexdigest() for name, data in changes.items()},
     }
     (dest.parent / "inputs.json").write_text(json.dumps(provenance, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return dest
@@ -229,7 +235,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", metavar="LABEL", help="在 tmp/xgc-s6-native/LABEL/xgc 下生成，不覆盖已有目录")
     parser.add_argument("--build", action="store_true", help="准备后离线构建并校验隔离程序")
-    parser.add_argument("--egui-wgpu-crate", type=Path, default=ARCHIVE, help="本机已缓存的 0.30.0 .crate 原包")
+    parser.add_argument("--display", action="store_true", help="只构建 Windows Vulkan 逐帧显示验收程序")
+    for name, version in PACKAGES.items():
+        parser.add_argument(f"--{name}-crate", type=Path, default=CACHE / f"{name}-{version}.crate", help="本机已缓存的 .crate 原包")
     parser.add_argument("--city", type=Path, required=True, help="同一份封存 S6 工况，严格核对文件哈希")
     args = parser.parse_args()
     if args.build and not args.prepare:
@@ -240,18 +248,24 @@ def main():
     city = args.city.resolve(strict=True)
     verify_city(city)
     files = source_files()
-    lock, digest = isolate_lock(source_text(files, "Cargo.lock"))
-    archive = args.egui_wgpu_crate.resolve(strict=True)
-    vendored = unpack_painter(archive, digest)
-    changes = {k: v.encode() for k, v in overlay(files, lock, vendored[WGPU_PAINTER].decode()).items()}
+    lock, digests = isolate_lock(source_text(files, "Cargo.lock"), args.display)
+    vendored = {}
+    for name, digest in digests.items():
+        archive = getattr(args, name.replace("-", "_") + "_crate").resolve(strict=True)
+        vendored.update(unpack_package(archive, name, digest))
+    edits = overlay(files, lock, source_text(vendored, WGPU_PAINTER))
+    if args.display:
+        from patch_display import patch_display
+        patch_display(edits, vendored, (HERE / "display.rs").read_text(encoding="utf-8"))
+    changes = {k: v.encode() for k, v in edits.items()}
     tree = files | vendored | changes
     size = sum(map(len, tree.values()))
     if size > CAP:
         raise ValueError(f"复制体积 {size} 字节超过 {CAP} 字节")
     print(f"source_files={len(files)} registry_files={len(vendored)} patched_files={len(changes)} output_bytes={size}")
-    print(f"egui-wgpu_archive_sha256={digest} fixture={city}")
+    print(f"archive_sha256={digests} fixture={city}")
     if args.prepare:
-        dest = write_snapshot(args.prepare, files, vendored, changes, digest)
+        dest = write_snapshot(args.prepare, files, vendored, changes, digests)
         print(f"prepared={dest}")
         if args.build:
             binary = executable(["build", "--manifest-path", str(dest / "Cargo.toml"),

@@ -18,7 +18,8 @@
 ### 2026-12-28 XGC 割接
 
 - [x] [M3 原生根窗口只读输入与五轮点击复验](xgc/acceptance/s6/README.md#根窗口重绘前发送点击)。
-- [ ] [M3 桌面实际显示时刻](xgc/CUTOVER.md#仍开放的割接条件)。
+- [x] [M3 原生窗口逐帧核对桌面首像素输出时刻与缺测数](xgc/acceptance/s6/README.md#桌面首像素输出)。
+- [ ] [M3 提交到输出超过两个刷新间隔的定位与复验](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M5 六场景中档联合采集、交叉核对与离线回归](xgc/acceptance/README.md#六场景中档联合验收)。
 - [ ] [M5 六场景中档同批实测全部达标](xgc/acceptance/README.md#本轮核对)。
 - [x] [S1 与 S5 采集程序启动校验、异常副本拦截与回归](xgc/acceptance/s5/README.md#2026-12-28-验收机与程序校验)。

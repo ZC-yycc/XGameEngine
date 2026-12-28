@@ -103,6 +103,26 @@ XGC 编辑器按[上屏与延迟约定](../../../Docs/引擎框架设计.md)请�
 
 [五轮原始记录](evidence/window-20261228/paint.zip)保留进程号、程序及项目摘要和日志。采集时分别启动第一轮和其余四轮，未补跑。下方批量命令将同一流程串行执行。首次异常即停，保留新目录，不能补入其他轮次。本次验证限同机根窗口输入与呈现返回，未复测第二块显示器，也未测桌面实际显示时刻。[验收机内存诊断失败](../s5/README.md#2026-12-28-验收机与程序校验)，上述短时结果不用于替代健康机器上的 M5 整批验收。
 
+### 桌面首像素输出
+
+在同一台 RTX 2060（驱动 610.88）上另起五个进程，以原生根窗口 1280×720、生产视口 800×450、`AutoNoVsync → Immediate`、最大在途帧请求 1 复测。每轮预热 12 帧，再记 30 帧。[五轮原件](evidence/window-20261228/display.zip)包含程序与项目摘要、进程号、CPU / GPU 帧、呈现编号和驱动时间戳。仅测编辑态稳态窗口，未注入输入。这台机器仍有[内存诊断失败记录](../s5/README.md#2026-12-28-验收机与程序校验)，此处只复核计时路径和同机现象。
+
+[隔离构建](native/patch_display.py)只在指定 `--display` 时改写锁版 wgpu-hal 23.0.1 的副本。[测量模块](native/display.rs)在原始根窗口提交上附加 [VkPresentId2KHR](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentId2KHR.html)，编号为采样帧下标加一。只请求队列操作结束和首像素输出，目标时间为零。最后一个样本返回后才按顺序读取完整回报。按 [Vulkan 呈现阶段定义](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentStageFlagBitsEXT.html)，`FIRST_PIXEL_OUT` 是呈现引擎向显示硬件送出首像素的时刻。该表面不支持 `FIRST_PIXEL_VISIBLE`，无法推断面板实际发光时间。[阶段时间为零](https://docs.vulkan.org/refpages/latest/refpages/source/VkPastPresentationTimingEXT.html)只记为不可用，不能证明被替换或丢帧。
+
+两阶段各有独立的[本地时钟](https://docs.vulkan.org/refpages/latest/refpages/source/VkTimeDomainKHR.html)。仅对首像素输出做[主机校时](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetCalibratedTimestampsKHR.html)。[首次第五轮](evidence/window-20261228/sync-offset.log)的起止偏移点估计分别为 100 和 300 ns，超过原算法容差，整批终止。主机 QPC 每格 100 ns，校时调用本身横跨 6 格和 14 格。现以调用前后的 QPC 包住校时读数，加驱动最大偏差和两个主机读数的量化误差。前后偏移范围必须相交。估计耗时时按覆盖两次范围的外沿计算上下界，假定短采样期间偏移未越出此范围。[离线检查](../window.py)还要求全部 Vulkan 调用和 CPU 返回时刻能对齐到同一组 Painter 执行区间。缺回报、错序、异窗、时钟变更、只有 CPU 和 GPU 帧均拒绝。
+
+以下是重新连续采集的五轮，未补入首批数据。单位为毫秒。耗时从进入 `vkQueuePresentKHR` 算起。有效输出每轮只有 4–5 个，表中列最大值，此时与最近秩 p99 相同。间隔直接用相邻有效首像素时刻相减。
+
+| 轮次 | 有时刻 / 提交 | 最长输出间隔 | 最长提交到输出估计范围 | 下界超过两倍最长间隔 |
+|---:|---:|---:|---:|---:|
+| 1 | 5 / 30 | 16.6880 | 30.150197–30.151403 | 0 |
+| 2 | 5 / 30 | 16.6998 | 28.995297–28.996703 | 0 |
+| 3 | 5 / 30 | 16.6709 | 29.241096–29.242504 | 0 |
+| 4 | 4 / 30 | 16.7555 | 26.554997–26.556403 | 0 |
+| 5 | 5 / 30 | 16.7472 | 48.411297–48.412903 | 5 |
+
+150 次提交回报全部完整，126 次首像素时间不可用。第五轮除末帧之外的四次有效输出也都超过两个实测间隔。[上屏目标](../../../Docs/引擎框架设计.md)仍待复验。最长输出间隔可能跨过多个刷新周期，因此只标记明显超出的样本。其他轮次不能据此判定达标。现有数据无法定位延迟发生在驱动还是桌面合成器，也不能外推为点击到像素的耗时。
+
 ### 复跑
 
 [原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。托管机从帧号、设备时钟和操作前后状态重算。以下命令在 `xgc/` 下运行。
@@ -122,6 +142,14 @@ python -B -X utf8 acceptance/s6/native/prepare.py --city $city --prepare sample 
 $sample = "../tmp/xgc-s6-native/sample"
 python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/timing.log" "$sample/window.exe" timestamps
 python -B -X utf8 acceptance/s6/native/capture.py $city "$sample/actions" "$sample/window.exe" actions --batch
+```
+
+显示计时单独构建。需设备和窗口支持 [VK_EXT_present_timing](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_present_timing.html)、呈现编号、上述两种阶段和首像素本地时钟到 QPC 的校准。能力不足会中止。下列批次写入未使用的新目录，解读时同时看 `unavailable` 和 `long_outputs`。离线校验通过只表示能重算原始记录。
+
+```powershell
+python -B -X utf8 acceptance/s6/native/prepare.py --display --city $city --prepare desktop --build
+$desktop = "../tmp/xgc-s6-native/desktop"
+python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/runs" "$desktop/window.exe" display --batch
 ```
 
 [生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

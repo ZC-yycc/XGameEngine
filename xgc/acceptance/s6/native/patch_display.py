@@ -1,0 +1,69 @@
+"""在锁版 Vulkan 后端接入显示帧号。其他采集模式不启用扩展，也不改变锁版 HAL。"""
+
+from patch_painter import once
+
+
+def patch_display(edits, vendored, source):
+    edits["Cargo.toml"] += 'wgpu-hal = { path = "vendor/wgpu-hal" }\n'
+    app = "crates/xgc-editor/src/app/native_s6.rs"
+    edits[app] = once(edits[app], '    let timed = match mode.to_str() {',
+                      '    assert_eq!(mode, "display");\n    let timed = match mode.to_str() {')
+    edits[app] = once(edits[app], 'Some("timestamps") => true,', 'Some("display") => true,')
+    surface = "vendor/eframe/src/xgc_s6_surface.rs"
+    edits[surface] = once(edits[surface], "        Some(wgpu::RenderPassTimestampWrites {",
+                          """        wgpu::hal::vulkan::xgc_display::arm(self.request.index, self.hwnd);
+        Some(wgpu::RenderPassTimestampWrites {""")
+
+    hal = "vendor/wgpu-hal/"
+    base = hal + "src/vulkan/"
+    edits[base + "xgc_display.rs"] = source
+
+    def change(name, *replacements):
+        path = base + name + ".rs"
+        original = vendored[path].decode().replace("\r\n", "\n")
+        for old, new in replacements:
+            original = once(original, old, new)
+        edits[path] = original
+
+    # 从 registry 改为本地依赖后 rustc 会检查整个锁版包。声明原有 cfg_aliases，
+    # 按当前工具链显式标出借用期，去掉最后一次取值后没有消费者的寄存器自增。
+    build = hal + "build.rs"
+    edits[build] = once(vendored[build].decode(), "fn main() {", """fn main() {
+    for name in ["native", "send_sync", "webgl", "Emscripten", "dx12", "gles", "metal", "vulkan"] {
+        println!("cargo:rustc-check-cfg=cfg({name})");
+    }""")
+    dx12 = hal + "src/dx12/device.rs"
+    edits[dx12] = once(vendored[dx12].decode().replace("\r\n", "\n"),
+                       "            bind_cbv.register += 1;\n            (Some(parameter_index as u32), Some(binding))",
+                       "            (Some(parameter_index as u32), Some(binding))")
+    change("instance", ("extensions.push(khr::win32_surface::NAME);",
+                        """extensions.push(khr::win32_surface::NAME);
+            extensions.push(khr::get_surface_capabilities2::NAME);"""))
+    change("adapter",
+           ("let enabled_extensions = self.required_device_extensions(features);",
+            """let mut enabled_extensions = self.required_device_extensions(features);
+        assert!(self.instance.extensions.contains(&khr::get_surface_capabilities2::NAME));
+        for ext in super::xgc_display::EXTENSIONS {
+            assert!(self.phd_capabilities.supports_extension(ext), "缺少 {ext:?}");
+            enabled_extensions.push(ext);
+        }"""),
+           ("""            unsafe {
+                self.instance
+                    .raw
+                    .create_device(self.raw, &info, None)
+                    .map_err(map_err)?
+            }""",
+            """            super::xgc_display::create_device(&self.instance.raw, self.raw, info)
+                .map_err(map_err)?"""))
+    change("device",
+           ("Iterator<Item = vk::MappedMemoryRange>>", "Iterator<Item = vk::MappedMemoryRange<'_>>>"),
+           ("let mut raw_flags = vk::SwapchainCreateFlagsKHR::empty();",
+            "let mut raw_flags = super::xgc_display::flags(&self.shared, surface.raw);"),
+           ("            next_present_time: None,",
+            """            display: super::xgc_display::Display::new(&self.shared, raw),
+            next_present_time: None,"""))
+    change("mod",
+           ("mod instance;", "mod instance;\npub mod xgc_display;"),
+           ("struct Swapchain {", "struct Swapchain {\n    display: xgc_display::Display,"),
+           ("unsafe { self.swapchain_fn.queue_present(self.raw, &vk_info) }",
+            "ssc.display.present(&self.swapchain_fn, self.raw, &ssc.device, ssc.raw, vk_info)"))

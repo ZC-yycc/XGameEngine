@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from prepare import INPUTS, verify_city
 from program_image import checked_image
 from series import sha
-from window import inspect, inspect_clicks, verify_click_batch
+from window import inspect, inspect_clicks, verify_window_batch
 
 
 def capture(exe, city, mode, output, expected):
@@ -31,7 +31,8 @@ def capture(exe, city, mode, output, expected):
     if not raw.rstrip().endswith(b"s6 native_completed_frames=30"):
         raise ValueError(f"窗口记录不完整 {output}")
     if mode != "control":
-        pid, _, values = inspect_clicks(raw) if mode == "actions" else inspect(raw, "head")
+        group = "display" if mode == "display" else "head"
+        pid, _, values = inspect_clicks(raw) if mode == "actions" else inspect(raw, group)
         if int(pid) != child.pid:
             raise ValueError("窗口记录的进程与本次启动不同")
         print("UI p99 (ns)", {k: v for k, v in values.items() if k.endswith("ui")})
@@ -41,24 +42,25 @@ def capture(exe, city, mode, output, expected):
     return {"pid": child.pid, "sha256": sha(raw)}
 
 
-def archive(output, expected, runs):
+def archive(output, expected, runs, group):
     # 从进程返回时的摘要复核归档，不能把写盘后变化的日志重新算作基准。
-    path = output / "paint.zip"
+    path = output / ("paint.zip" if group == "act" else "display.zip")
     with ZipFile(path, "x", compression=ZIP_DEFLATED) as logs:
         for name in runs:
             logs.write(output / name, name)
         logs.writestr("receipt.json", json.dumps(dict(fixture=INPUTS, binary_sha256=expected,
                                                      runs=runs), indent=2))
-    return verify_click_batch(path)
+    return verify_window_batch(path, group)
 
 
-def batch(exe, city, output, expected):
+def batch(exe, city, output, expected, mode):
+    group = {"actions": "act", "display": "display"}[mode]
     output.mkdir()
     runs = {}
     for i in range(1, 6):
-        name = f"act-{i}.log"
-        runs[name] = capture(exe, city, "actions", output / name, expected)
-    return archive(output, expected, runs)
+        name = f"{group}-{i}.log"
+        runs[name] = capture(exe, city, mode, output / name, expected)
+    return archive(output, expected, runs, group)
 
 
 if __name__ == "__main__":
@@ -66,15 +68,15 @@ if __name__ == "__main__":
     parser.add_argument("city", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("mode", choices=("timestamps", "control", "actions"))
-    parser.add_argument("--batch", action="store_true", help="实窗操作连续五轮，输出到新目录")
+    parser.add_argument("mode", choices=("timestamps", "control", "actions", "display"))
+    parser.add_argument("--batch", action="store_true", help="实窗操作或显示计时连续五轮，输出到新目录")
     args = parser.parse_args()
     exe = args.binary.resolve(strict=True)
     expected = exe.with_suffix(".sha").read_text(encoding="utf-8-sig").strip().lower()
     city = args.city.resolve(strict=True)
     if args.batch:
-        if args.mode != "actions":
-            parser.error("--batch 只用于 actions")
-        print(batch(exe, city, args.output, expected))
+        if args.mode not in ("actions", "display"):
+            parser.error("--batch 只用于 actions 和 display")
+        print(batch(exe, city, args.output, expected, args.mode))
     else:
         capture(exe, city, args.mode, args.output, expected)

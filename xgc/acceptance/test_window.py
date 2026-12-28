@@ -6,14 +6,16 @@ from statistics import median
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_click_batch
+from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_window_batch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
 import capture
+from prepare import isolate_lock
 from program_image import digest
 
 
@@ -32,6 +34,80 @@ class NativeWindowTests(unittest.TestCase):
     def test_baseline_cannot_replace_editor(self):
         with self.assertRaises(ValueError):
             inspect(self.logs["base"], "head")
+
+    def test_present_return_is_not_display_evidence(self):
+        # 即使 CPU 和 GPU 的三十帧均完整，也不能替代驱动的逐帧回报。
+        with self.assertRaises(ValueError):
+            inspect(self.logs["head"], "display")
+        renamed = self.logs["head"].replace(b"window_mode=timestamps", b"window_mode=display")
+        with self.assertRaisesRegex(ValueError, "显示"):
+            inspect(renamed, "display")
+
+    def test_only_display_build_replaces_the_vulkan_backend(self):
+        source = (Path(__file__).resolve().parents[1] / "Cargo.lock").read_text(encoding="utf-8")
+        for display in (True, False):
+            lock, checksums = isolate_lock(source, display)
+            self.assertEqual(set(checksums), {"egui-wgpu", "wgpu-hal"} if display else {"egui-wgpu"})
+            for package in tomllib.loads(lock)["package"]:
+                if package["name"] in ("wgpu-hal", "egui-wgpu"):
+                    self.assertEqual(package["name"] in checksums, "source" not in package)
+        with self.assertRaisesRegex(ValueError, "ash"):
+            isolate_lock(source.replace("0.38.0+1.3.281", "0.38.1"), True)
+
+    def test_display_clock_and_present_identity(self):
+        with ZipFile(EVIDENCE / "display.zip") as logs:
+            raw = logs.read("display-1.log")
+        proof = inspect(raw, "display")[2]
+        self.assertEqual(proof["unavailable"], raw.count(b"first_pixel_out=0\n"))
+        for pattern, replacement in (
+            (rb"s6 display_frame=1 .+\n", b""),
+            (rb"present_id=2 ", b"present_id=1 "),
+            (rb"display_frame=1 hwnd=\w+", b"display_frame=1 hwnd=0x0"),
+            (rb"complete=1 ", b"complete=0 "),
+            (rb"domain=1000208000 ", b"domain=3 "),
+            (rb"domain_id=\d+", b"domain_id=18446744073709551615"),
+            (rb"queue_end=\d+", b"queue_end=0"),
+            (rb"first_pixel_out=[1-9]\d*", b"first_pixel_out=1"),
+            (rb"pixel_ns=\d+", b"pixel_ns=1"),
+            (rb"display_sync=end .+\n", b""),
+        ):
+            changed = re.sub(pattern, replacement, raw, count=1)
+            self.assertNotEqual(changed, raw)
+            with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                inspect(changed, "display")
+        with self.assertRaises(ValueError):
+            inspect(re.sub(rb"first_pixel_out=\d+", b"first_pixel_out=0", raw), "display")
+
+    def test_display_reports_unavailable_and_long_frames_separately(self):
+        archive = EVIDENCE / "display.zip"
+        self.assertEqual(digest(archive), "508182945abb8fe7fc0a76574dcfa8078c5c776f94e360b6aa75a0436e9b155a")
+        metrics = verify_window_batch(archive, "display")
+        self.assertEqual(metrics["unavailable"], [25, 25, 25, 26, 25])
+        self.assertEqual(metrics["long_outputs"], [0, 0, 0, 0, 5])
+        self.assertEqual(median(metrics["output_interval"]), 16_699_800)
+        self.assertEqual(metrics["present_to_output_lower"][-1], 48_411_297)
+        self.assertEqual(metrics["present_to_output_upper"][-1], 48_412_903)
+
+    def test_calibration_uses_the_measured_host_interval(self):
+        # 首批第五轮，两次偏移点估计相差两格 QPC，保留两端实测的范围。
+        raw = (EVIDENCE / "sync-offset.log").read_bytes()
+        report = inspect(raw, "display")[2]
+        self.assertEqual(report["unavailable"], 26)
+        self.assertLess(report["present_to_output_lower"], 18_747_300)
+        self.assertGreater(report["present_to_output_upper"], 18_747_300)
+        # 把整次尾校时平移到起点区间以外，不能靠扩大公差通过。
+        broken = raw.replace(b"pixel_ns=23052461392600", b"pixel_ns=23052461397600")
+        with self.assertRaisesRegex(ValueError, "偏移"):
+            inspect(broken, "display")
+
+    def test_display_cannot_reuse_another_cpu_timeline(self):
+        with ZipFile(EVIDENCE / "display.zip") as logs:
+            raw = logs.read("display-1.log")
+        # 末帧仍晚于上一帧，单独检查 CPU 记录会通过。驱动回报与该帧却相差一秒。
+        changed = re.sub(rb"(native_frame=29 returned_ns=)(\d+)",
+                         lambda m: m[1] + str(int(m[2]) + 1_000_000_000).encode(), raw)
+        with self.assertRaisesRegex(ValueError, "CPU 返回时间"):
+            inspect(changed, "display")
         self.change("head", rb"max_latency=Some\(1\)", b"max_latency=None")
         self.change("head", rb"surface_present_mode_wgpu=Immediate", b"surface_present_mode_wgpu=Fifo")
 
@@ -110,7 +186,7 @@ class NativeWindowTests(unittest.TestCase):
     def test_five_paint_runs_and_click_receipts(self):
         archive = EVIDENCE / "paint.zip"
         self.assertEqual(digest(archive), "491ce564facdbff0fe521abc0ba9029a18cc5cb7536d6cf3fdc6bae13b8d96b6")
-        results = verify_click_batch(archive)
+        results = verify_window_batch(archive, "act")
         self.assertEqual({k: median(v) for k, v in results.items()}, {
             "select_ui": 1949300, "focus_ui": 2046800, "edit_ui": 1808500,
             "undo_ui": 1800200, "redo_ui": 1733500, "restore_ui": 1943000,
@@ -137,9 +213,9 @@ class NativeWindowTests(unittest.TestCase):
 
             with patch.object(capture, "capture", side_effect=process) as launch:
                 with self.assertRaisesRegex(ValueError, "提前终止"):
-                    capture.batch(None, None, root, "unused")
+                    capture.batch(None, None, root, "unused", "actions")
                 with self.assertRaises(FileExistsError):
-                    capture.batch(None, None, root, "unused")
+                    capture.batch(None, None, root, "unused", "actions")
                 self.assertEqual(launch.call_count, 2)
                 self.assertEqual((root / "act-1.log").read_bytes(), raw)
                 self.assertEqual((root / "act-2.log").read_bytes(), b"incomplete")

@@ -1,4 +1,4 @@
-"""复算 S6 原生窗口的同机五对、逐帧 GPU 合成与 Win32 控件操作。"""
+"""复算 S6 原生窗口的同机五对、逐帧 GPU 合成、Win32 控件操作和首像素输出。"""
 
 import argparse
 from collections import defaultdict
@@ -31,7 +31,7 @@ def cpu(data, values, prefix=""):
 def surface(text, group, data):
     requested, chosen, latency = (("AutoVsync", "FifoRelaxed", "None") if group == "base"
                                   else ("AutoNoVsync", "Immediate", "Some(1)"))
-    mode = "actions" if group == "act" else "timestamps"
+    mode = {"act": "actions", "base": "timestamps", "head": "timestamps", "display": "display"}[group]
     header = f"s6 window_mode={mode} requested_present_mode={requested} max_latency={latency}"
     require(text.splitlines()[0] == header, "程序的呈现配置错误")
     adapter, fmt, features, period, pid, hwnd, rect, stats = single(
@@ -137,6 +137,74 @@ def actions(text, hwnd, data):
         cpu(data, [int(v) for v in match.groups()[4:]], kind + "_")
 
 
+def display(text, hwnd, data):
+    """按交换链的 presentId 复算首像素输出间隔。时间为零只说明该阶段不可用。"""
+    rows = [s for s in text.splitlines() if s.startswith("s6 display_")]
+    require(len(rows) == 33, "显示时钟或三十次提交的回报不完整")
+    clock = re.fullmatch(r"s6 display_clock=1000208000 domain_id=(\d+) qpc_hz=([1-9]\d*) stages=5", rows[1])
+    require(clock, "显示时钟或查询阶段错误")
+    identity, hz = map(int, clock.groups())
+    tick = (1_000_000_000 + hz - 1) // hz
+
+    def ns(qpc):
+        return qpc * 1_000_000_000 // hz
+
+    def sync(row, point):
+        fields = re.fullmatch(rf"s6 display_sync={point} domain_id={identity} before_qpc=(\d+) "
+                              r"qpc=(\d+) pixel_ns=(\d+) after_qpc=(\d+) deviation_ns=(\d+)", row)
+        require(fields, f"显示时钟校准缺失 {point}")
+        before, qpc, pixel, after, deviation = map(int, fields.groups())
+        require(0 < before <= qpc <= after and pixel and deviation, "显示时钟校准不在调用区间内")
+        # QPC 与该阶段校时可能在调用内不同位置取样。直接用宿主实测两端，
+        # 另计驱动报告的最大偏差及两次主机读数各一格的量化误差。
+        error = deviation + 2 * tick
+        return before, after, pixel - ns(after) - error, pixel - ns(before) + error
+
+    _, start, low, high = sync(rows[0], "start")
+    end, _, final_low, final_high = sync(rows[-1], "end")
+    require(max(low, final_low) <= min(high, final_high), "显示时钟前后偏移区间不相交")
+    # 两次校时必须相容，报告耗时取覆盖两次测量的范围，不能取交集缩窄不确定性。
+    low, high = min(low, final_low), max(high, final_high)
+    pattern = (rf"s6 display_frame=(\d+) hwnd={hwnd} present_id=(\d+) before_qpc=(\d+) after_qpc=(\d+) "
+               rf"domain=1000208000 domain_id={identity} complete=1 queue_end=(\d+) first_pixel_out=(\d+)")
+    returned = [int(t) for t in re.findall(r"(?m)^s6 native_frame=\d+ returned_ns=(\d+) ", text)]
+    previous = start
+    earliest, latest = 0, ns(end)
+    last_queue = last_pixel = 0
+    missing = 0
+    for i, row in enumerate(rows[2:-1]):
+        fields = re.fullmatch(pattern, row)
+        require(fields, f"显示帧 {i} 的窗口、时钟或完成标志错误")
+        index, present_id, before, after, queue, pixel = map(int, fields.groups())
+        require(index == i and present_id == i + 1, f"显示帧 {i} 的呈现编号不符")
+        require(previous <= before <= after <= end and queue >= last_queue and queue > 0,
+                f"显示帧 {i} 的提交时钟倒序或缺失")
+        # 绝对 QPC 与相对 returned_ns 必须存在同一个时间原点，使每个 Vulkan 调用
+        # 都落在该帧的 Painter 内。单看序号和各自递增无法识别拼接了另一进程的时钟。
+        require(ns(after - before) <= data["present"][i] + tick, f"显示帧 {i} 超过 present 调用时间")
+        room = data["painter"][i] - data["acquire"][i] - data["submit"][i]
+        earliest = max(earliest, ns(after) - returned[i] - tick)
+        latest = min(latest, ns(before) + room - returned[i] + tick)
+        require(earliest <= latest, f"显示帧 {i} 与 CPU 返回时间不一致")
+        previous, last_queue = after, queue
+        if not pixel:
+            missing += 1
+            continue
+        require(pixel > last_pixel and ns(before) < pixel - high and pixel - low <= ns(end),
+                f"显示帧 {i} 的首像素输出时刻倒序或越界")
+        data["present_to_output_lower"].append(pixel - high - ns(before))
+        data["present_to_output_upper"].append(pixel - low - ns(before))
+        if last_pixel:
+            data["output_interval"].append(pixel - last_pixel)
+        last_pixel = pixel
+    require(last_pixel and data["output_interval"], "显示时刻不足以计算间隔")
+    data["unavailable"].append(missing)
+    # 有效输出可能已跳过某次刷新。只点名下界仍超过本轮最长间隔两倍的提交，
+    # 未超出不能反推没有排队，不能把缺时刻的帧算进分母。
+    limit = 2 * max(data["output_interval"])
+    data["long_outputs"].append(sum(value > limit for value in data["present_to_output_lower"]))
+
+
 def inspect(raw, group):
     text = raw.decode("utf-8").replace("\r\n", "\n")
     require(text.endswith("s6 native_completed_frames=30\n"), "未收到完整返回")
@@ -147,6 +215,8 @@ def inspect(raw, group):
     else:
         require("s6 action" not in text, "稳态组混入操作")
         gpu(text, data)
+        if group == "display":
+            display(text, hwnd, data)
     return pid, adapter, {k: percentile(v, 99) for k, v in data.items()}
 
 
@@ -173,29 +243,33 @@ def action_budgets(metrics):
         require(len(values) == 5 and median(values) <= 8_000_000, f"{key} 操作缺测或超出 8 ms")
 
 
-def verify_click_batch(path):
-    names = [f"act-{i}.log" for i in range(1, 6)]
+def verify_window_batch(path, group):
+    names = [f"{group}-{i}.log" for i in range(1, 6)]
+    require(group in ("act", "display"), "未知实窗组")
     seen = set()
     configs = set()
     result = defaultdict(list)
     with ZipFile(path) as logs:
-        require(sorted(logs.namelist()) == [*names, "receipt.json"], "五轮点击日志缺失或重复")
+        require(sorted(logs.namelist()) == [*names, "receipt.json"], "五轮实窗日志缺失或重复")
         record = json.loads(logs.read("receipt.json"))
         require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
                 "工况或程序摘要异常")
-        require(sorted(record["runs"]) == names, "操作进程清单不完整")
+        require(sorted(record["runs"]) == names, "实窗进程清单不完整")
         for name in names:
             raw = logs.read(name)
-            pid, config, data = inspect_clicks(raw)
+            pid, config, data = inspect_clicks(raw) if group == "act" else inspect(raw, group)
             require(record["runs"][name] == {"pid": int(pid), "sha256": sha(raw)}, f"{name} 来源不符")
             require(pid not in seen, f"{name} 进程重复")
             seen.add(pid)
             configs.add(config)
             for metric, value in data.items():
-                if metric.endswith("_ui"):
+                if metric.endswith("_ui") or metric in (
+                        "output_interval", "unavailable", "long_outputs",
+                        "present_to_output_lower", "present_to_output_upper"):
                     result[metric].append(value)
     require(len(configs) == 1, "五轮的设备或视口不同")
-    action_budgets(result)
+    if group == "act":
+        action_budgets(result)
     return result
 
 
@@ -236,9 +310,16 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path, nargs="?", default=EVIDENCE)
     root = parser.parse_args().root
     batches = verify(root)
-    batches["paint"] = verify_click_batch(root / "paint.zip")
+    batches["paint"] = verify_window_batch(root / "paint.zip", "act")
+    batches["display"] = verify_window_batch(root / "display.zip", "display")
     for group, metrics in batches.items():
         for label, values in metrics.items():
+            if label in ("unavailable", "long_outputs"):
+                total = 30 * len(values)
+                if label == "long_outputs":
+                    total -= sum(metrics["unavailable"])
+                print(f"{group} {label}={sum(values)}/{total}")
+                continue
             if group == "act" and not label.endswith("_ui"):
                 continue
             print(f"{group} {label} p99_ms={median(values)/1e6:.6f} "
