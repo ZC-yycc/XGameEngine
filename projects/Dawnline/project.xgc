@@ -1,0 +1,52 @@
+(
+    format_version: 5,
+    game_id: "623097838b893f463bee78f4be207939",
+    next_entity_id: 319,
+    name: "Dawnline",
+    scene_catalog: (
+        entry_scene: "scenes/Ridge.json",
+        build_order: [
+            "scenes/Ridge.json",
+            "scenes/Summit.json",
+        ],
+        files: [
+            (
+                scene: "scenes/Ridge.json",
+                world: "scenes/Ridge.json",
+            ),
+            (
+                scene: "scenes/Summit.json",
+                world: "scenes/Summit.json",
+            ),
+        ],
+    ),
+    content: (
+        models: "Resources",
+        textures: "Resources",
+        audio: "Resources",
+        shaders: None,
+        prefabs: "Prefabs",
+        scripts: "Scripts",
+    ),
+    search_paths: [],
+    input: Some("input.ron"),
+    render: (
+        exposure: 0.85,
+        tone_map: Aces,
+        lod_bias: 1.0,
+        sky: (
+            enabled: true,
+            intensity: 1.0,
+            zenith: (0.038, 0.245, 0.56),
+            horizon: (1.0, 0.47, 0.18),
+            ground: (0.23, 0.34, 0.48),
+            sun_size: 0.6,
+            sun_intensity: 0.0,
+        ),
+        bloom: (intensity: 0.07, threshold: 0.9, knee: 0.5),
+        fxaa: (enabled: true),
+        shadow: (softness: 1.0, cascade_blend: 0.0),
+        taa: (enabled: false, history_weight: 0.9),
+        ssao: (enabled: false, strength: 1.0, radius: 0.5, bias: 0.025),
+    ),
+)

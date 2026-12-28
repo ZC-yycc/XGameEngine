@@ -49,6 +49,8 @@ jobs:
           git diff --exit-code -- projects/XGame
       - name: Verify the assembled release after relocation
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-release.ps1 -Release dist/XGC
+      - name: Verify Dawnline checkpoints and relocated game
+        run: python -B -X utf8 xgc/acceptance/dawnline/route.py dist/XGC "$env:RUNNER_TEMP/Dawnline"
       - name: Compare all XGame scene and package traces
         run: |
           $dll = (Get-FileHash xgc/target/release/xgc_behaviors_demo.dll).Hash

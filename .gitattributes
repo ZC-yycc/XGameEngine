@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# 游戏包按文件原文计算摘要，固定文本换行，避免 Windows 检出改变产物。
+projects/Dawnline/** text=auto eol=lf

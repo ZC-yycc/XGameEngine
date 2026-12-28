@@ -16,3 +16,6 @@ debug/
 /projects/XGame/.xgc-project.lock
 /projects/XGame/Plugins/
 /projects/XGame/Saves/
+
+# 独立工程使用已入库的原生清单，写锁仅保留在本地
+/projects/Dawnline/.xgc-project.lock

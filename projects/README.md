@@ -1,15 +1,16 @@
-# XGame 项目目录
+# XGC 项目目录
 
 > **体裁为目录指南。** 先确定要编辑的副本。生成与启动步骤见[仓库指南](../README.md#编辑项目源码)，文件格式见[参考手册](../xgc/docs/reference.md#4-磁盘格式版本与只读边界)。
 
 | 仓库相对路径 | 使用者 | 改动会到哪里 |
 |---|---|---|
+| [projects/Dawnline](Dawnline/README.md) | 关卡作者 | 从空目录建立的独立工程，直接维护原生清单，单独导出到 `dist/Dawnline-Windows` |
 | [projects/XGame](XGame) | 开发者、编辑器、构建脚本 | 这里的内容供下次构建使用。共享修改应提交源码和对应登记文件 |
 | `dist/XGC/projects/XGame` | `Open-Editor.cmd` | 可编辑副本。保存只影响这份项目，构建会轮换发布目录 |
 | `dist/XGC/package` | `Play-XGame.cmd` | 从 `cook.json` 和 `Worlds/scenes/*.xgcb` 读取已经打包的内容。不会跟随编辑器的保存动作更新 |
 | `dist/XGame-Windows` | 从发布副本[导出游戏](../xgc/docs/user-guide.md#导出-windows-独立游戏)后交给玩家 | 默认双击 `XGame.exe`。单独更新这份目录，保留开发工具包 |
 
-## 源码里找什么
+## XGame 源码里找什么
 
 | 任务 | 所在目录与文件 |
 |---|---|
