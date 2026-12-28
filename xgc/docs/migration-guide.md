@@ -222,12 +222,11 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 
 ## 8. 冻结、发布与回滚演练（LanternHarbor 实测 + 建议步骤）
 
-**现状（2026-12-18 收口）：**
+**截至 2026-12-28**
 
-- 没有 `xgc freeze` / `xgc rollback` 子命令，也没有一键发布脚本；发布路径是 `xgc cook`（`<项目根> <输出目录>`）→ `xgc pack`（`<项目根|project.xgc> <输出目录>`，或单世界形式）→ `xgc run-cooked <输出目录>` / `xgc-player <输出目录>`。
-- 写入层已具备：项目锁 `.xgc-project.lock`、跨文件事务（原文件 + 候选字节，失败逐文件回滚，中断恢复）、打包共享暂存与 `.xgame-publish.lock`、旧输出保留（旧输出先带空事务标记移入 previous，下一次打包按“标记 / 正式 / previous”恢复；无标记的同名目录绝不删）。
-- **演练已在独立真实项目 LanternHarbor 上完成（2026-12-18 00:08）**：13 步 / 16 条断言全过（`xgc/acceptance/m6-real/evidence/drill/drill-summary.json`）——冻结包 `84dad624…` → 发布 v2 `ade6e94d…`（回放 `8e7aad9759e1b36a`）→ 回滚冻结包（回放回 `ae1dbd92…`）→ 模拟中断后坏源打包失败并自动恢复上一版 → 篡改包内脚本/世界被播放器退出 1 拒绝 → 删模型后 `check` 退出 2。迁移源 `xgc/acceptance/real-project/LanternHarbor` 与旧端二进制未改；旧端仍是产品路径、旧 tag 与旧包并存（尚未发生实际替换发布，因此“新旧包并存一个版本周期”只验证到“旧端/旧包保留可运行”这一半）。
-- **演练边界（不伪造通过）**：LanternHarbor 无原生插件，插件 SHA-256 授权演练不适用；G1 cooked 音频闭包已修复并由整包 CPU trace 验证；G2 编辑器已提供只读 `--headless` 打开检查，但 `--ui-shot` 与编辑态截图仍缺；G3 `xgc gate` 2%/0.5% 口径通过、严格 `parity` 内部线 0.01% 仍有开放项；G4 零分配/XG-Bench 由引擎回归与性能任务负责。详见 [m6-real README](../acceptance/m6-real/README.md)。
+- 用 `xgc pack` 构建独立发布目录，再按[发布者签名](user-guide.md#95-发布者签名)签发和验签。项目写入与发布目录交换分别加锁。打包用 `.xgc-pack.lock` 和带标记的 previous 目录处理发布中断。保留独立的已验收包用于业务回滚，成功打包会清理 previous。
+- LanternHarbor 的[包级演练](../acceptance/m6-real/evidence/drill/drill-summary.json)覆盖 XGC 版本间回滚、中断恢复和篡改拒载。[新旧引擎隔离回滚](../acceptance/m6-real/README.md#新旧引擎隔离回滚)另行验证旧引擎发布包、XGC 签名包的切换和启动失败后的恢复。
+- LanternHarbor 无原生插件。编辑器截图、严格画面对照和性能验收以[当前复验结论](../acceptance/m6-real/README.md#0-结论摘要)为准。
 - 打包证据（CUTOVER 打包段）：现版原生行为包 44 个登记文件，含 4 个 XGCB 与两份原始插件文件；完整性/授权失败退出 1，CLI 参数/场景/步数错误退出 2；已有 XGCB 包从原生项目重新运行 `xgc pack`，原生项目与场景版本不变；包内哈希与插件授权必须匹配。
 
 **演练步骤（LanternHarbor 已按此思路跑通；可照做）：**
@@ -250,9 +249,9 @@ git -C <repo> rev-parse HEAD
 # 4) 回滚演练：停止新包 -> 切回旧端 commit/tag 或上一份通过验收的旧包；确认旧项目/旧包未被迁移改写
 ```
 
-- **回滚对象是“旧端 + 旧包”，不是 XGC 运行时读旧格式**：旧项目/旧 tag 原样保留，旧包保留可运行副本；若新包要回退到上一版 XGC，用 `pack` 的 previous/保留机制或备份目录，不要手工删正在被标记的目录。
+- **保留旧端和旧包**。回退时用旧引擎打开它自己的包。要退回上一版 XGC，切回独立备份的完整发布目录和对应签名。不要手动删除带事务标记的目录。
 - **冻结一致性**：旧端参考图/证据必须在同一 GPU/驱动/字体环境生成（`env.json`），否则 `gate` 总差异不可比；`xgc/acceptance/` 当前未见 `env.json`/`showcase.json`，按 [acceptance README](../acceptance/README.md) 重生成。
-- **已完成与仍缺**：LanternHarbor 已有“冻结包 → 发布 v2 → 回滚冻结包 → 重放校验 → 中断恢复 → 篡改拒载 → `check` 退出 2”的完整回执（`xgc/acceptance/m6-real/evidence/drill/`，`repro.sh` 可复跑）；仍缺的是“旧端 jar/包与新端包在同一发布周期实际并存并切换”的真实发布（当前旧端仍是产品路径，未执行替换）、以及插件授权包的冻结/回滚演练。汇报时按此边界写“XGC 包级演练通过，替换发布未发生”。
+- **仍待验收**。第二台物理机复验、插件授权包的冻结与回滚、同一生产发布周期的新旧包并存与替换仍未完成。旧端继续承担正式发布。
 
 ---
 
@@ -267,7 +266,7 @@ git -C <repo> rev-parse HEAD
 5. 打包：`xgc cook` → `xgc pack` → `xgc run-cooked`；核对包内文件/哈希；原生插件授权两段哈希一致。
 6. 三关/独立项目：`xgc/acceptance/m2-course/verify.ps1`（约 10 分 21 秒窗口回放）或 lead 指定的独立项目取证。
 7. 门禁：`tools/check-docs.ps1 -Enforce`、`tools/check-no-compat.ps1 -Enforce`、`cargo test ...`；结果与日志归档。
-8. 冻结/回滚：按 §8 演练；LanternHarbor 的演练回执可作模板，替换发布与插件包演练仍需在真实发布窗口另行执行。
+8. 按 §8 复核冻结和回滚。切换前保存可运行的旧端、旧包及其校验记录。
 
 **常见问题：**
 
@@ -301,6 +300,6 @@ git -C <repo> rev-parse HEAD
 
 - **Lua 审计**：M4 收口后为 `182/182/0/0/0`（`extra=[]`、`xgc=[add,log,remove,set]`，18 分类 `absent` 全空；源码/回归/`tmp/xgc-m4-audit/final.md` 一致）；`180/2/2`、`178/4`、`169/13` 都是历史切片。若 `migrate` 回执仍打印旧数字，说明用的是旧二进制，重建后再跑。
 - 用 `tools/list` 核对目标构建的工具目录，见 [reference.md](reference.md) §3.1。
-- **冻结/发布/回滚**：LanternHarbor 包级演练已通过（13 步 / 16 断言；`xgc/acceptance/m6-real/`），CUTOVER 已补独立真实项目与 2026-12-18 复验纪要；CUTOVER 标题/结论仍为“未完成”（性能与 M3 余项未达）。入口链接已补：根 `Docs/README.md`、根 `README.md`、`xgc/README.md` 顶部均指向 `xgc/docs/` 与 CUTOVER。
+- **冻结、发布与回滚**见 §8，未关闭的割接条件见 [CUTOVER](../CUTOVER.md#仍开放的割接条件)。
 - **旧 XGame 源目录逐字节未重比对**：本轮实测的是迁移输出与 `check`、Lua 审计；源目录逐字节核对与 v6 原生升级证据引用 CUTOVER。
 - **`xgc/README.md` 的“默认资产”说明**：仓库内未找到成文决策（仅 `CUTOVER.md:221` 的 S5 样本路径含“默认资产路径”）；`user-guide.md` §10 已按可验证行为解释边界并注明出处缺失，若 lead 有原始依据请补进 CUTOVER/README。

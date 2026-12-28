@@ -1,8 +1,8 @@
 name: XGC
 
 # XGC 是 `xgc/` 下的独立 cargo workspace（不是根 workspace 的 member，也不依赖
-# 根仓库的 `xgame-*` crate）：两套产品路径各自验证，根 CI 只跑旧引擎，这里只跑
-# XGC 的 17 个 crate。割接前两边都要绿，但相互不阻塞对方的构建缓存。
+# 根仓库的 `xgame-*` crate）。两套产品各自验证，M6 单独构建固定版本旧端作回滚对照。
+# 割接前两边都要绿，构建缓存各自独立。
 on:
   push:
     branches: [master]
@@ -35,6 +35,8 @@ jobs:
     name: Windows / check + lint
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      delivery: ${{ steps.delivery.outputs.sha256 }}
     defaults:
       run:
         working-directory: xgc
@@ -86,6 +88,95 @@ jobs:
         with:
           name: xgc-delta-${{ github.run_id }}
           path: ${{ runner.temp }}/xgc-transfer
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Migrate, check and sign the XGC delivery
+        id: delivery
+        run: >-
+          python -B -X utf8 acceptance/m6-real/delivery.py xgc
+          --work "$env:RUNNER_TEMP/migrate" --dest "$env:RUNNER_TEMP/ship"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m6-current-${{ github.run_id }}
+          path: ${{ runner.temp }}/ship
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # 只把验收脚本和场景取自本次提交，旧版编辑器和播放器来自固定提交。
+  frozen:
+    name: Windows / frozen delivery
+    runs-on: windows-latest
+    timeout-minutes: 60
+    outputs:
+      delivery: ${{ steps.delivery.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            xgc/acceptance/m6-real
+            xgc/acceptance/real-project
+      - uses: actions/checkout@v4
+        with:
+          ref: 801b118e16714e362e6d8928a06e63e7c4301a91
+          path: frozen-engine
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: frozen-engine -> target
+          key: m6-frozen
+      - name: Build and package frozen game
+        id: delivery
+        run: >-
+          python -B -X utf8 xgc/acceptance/m6-real/delivery.py frozen
+          --frozen-root frozen-engine --work "$env:RUNNER_TEMP/freeze" --dest "$env:RUNNER_TEMP/ship"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m6-frozen-${{ github.run_id }}
+          path: ${{ runner.temp }}/ship
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # 不检出仓库，不安装 Rust。独立传递清单摘要，在加载随包脚本前先核对入口。
+  rollback:
+    name: Windows / isolated rollback
+    needs: [check, frozen]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: xgc-m6-frozen-${{ github.run_id }}
+          path: ${{ runner.temp }}/kit/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: xgc-m6-current-${{ github.run_id }}
+          path: ${{ runner.temp }}/kit/xgc
+      - name: Replay frozen, publish XGC and restore frozen
+        env:
+          OLD_SHA: ${{ needs.frozen.outputs.delivery }}
+          XGC_SHA: ${{ needs.check.outputs.delivery }}
+        run: |
+          $kit = Join-Path $env:RUNNER_TEMP 'kit'
+          $manifest = Join-Path $kit 'xgc/delivery.json'
+          if ((Get-FileHash -LiteralPath $manifest).Hash -ne $env:XGC_SHA) { throw 'XGC delivery mismatch' }
+          $script = Join-Path $kit 'xgc/isolation.py'
+          $files = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).files
+          if ((Get-FileHash -LiteralPath $script).Hash -ne $files.'isolation.py') { throw 'Entry mismatch' }
+          python -I -B -X utf8 $script --kit $kit --out "$env:RUNNER_TEMP/trial" --frozen-sha256 $env:OLD_SHA --xgc-sha256 $env:XGC_SHA
+      - name: Preserve isolated replay evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgc-m6-rollback-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/trial/result.json
+            ${{ runner.temp }}/trial/before
+            ${{ runner.temp }}/trial/published
+            ${{ runner.temp }}/trial/after
           if-no-files-found: error
           overwrite: true
 
@@ -260,6 +351,10 @@ jobs:
           python -B -X utf8 acceptance/test_matrix.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/m6-real/test_portable_relocation.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/m6-real/test_frozen_player.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/m6-real/test_isolation.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/window.py
 

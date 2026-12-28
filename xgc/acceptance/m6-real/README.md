@@ -66,6 +66,31 @@ python -B -X utf8 acceptance/m6-real/delta_transfer.py consume --work ..\tmp\con
 
 [Windows CI](../../../.github/workflows/xgc.yml) 的 `check` 和 `delta` 在不同的托管运行器上各自检出并编译。对照时检查同一提交、同一运行编号、不同任务名，保留 `xgc-delta-<运行编号>` 和 `xgc-delta-result-<运行编号>`。这项验收只覆盖构建机之间的增量传输和重建。隔离发布与回滚仍需第二台物理验收机。
 
+### 新旧引擎隔离回滚
+
+2026-12-28 使用提交 `801b118` 中的两套引擎和同一份 LanternHarbor 旧项目做本机演练。旧端执行体检和构建，核对包内 `LanternHarbor.exe` 与构建出的播放器逐字节一致，再由同版编辑器的 `--headless` 入口驱动包内项目。XGC 重新干跑、迁移、体检、打包、签发并验签。私钥留在构建端，签发后即删除。接收目录只放两套交付物、输入和验收脚本。
+
+| 阶段 | [本机回执](evidence/isolation-20261228.json)及故障复验 |
+|---|---|
+| 旧端启动和回滚后重启 | 各跑 895 步，注入 26 个事件，切关一次。灯塔点亮，终态 19 实体，场景文件均为 27,120 字节，SHA-256 均为 `d788ac12…` |
+| XGC 接管 | 播放器验签后跑完 895 步，终态 `ae1dbd92756eec12`，世界与 PCM 完整轨迹和[冻结轨迹](evidence/drill/replays/v1/trace.txt)一致 |
+| 另一次演练只换错发布者公钥并重算交付清单摘要 | 播放器退出 1，未创建回放目录。旧包自动恢复并再次通关，场景文件不变，未生成成功回执 |
+
+[Windows CI](../../../.github/workflows/xgc.yml) 的 `frozen` 取固定提交的旧引擎，`check` 取本次提交的 XGC。两个任务用[同一构建脚本](delivery.py)封装产物并独立传递各自的清单摘要。第三个任务 `rollback` 不检出仓库，核对本次提交与运行编号，执行[隔离回放](isolation.py)，保存 `xgc-m6-rollback-<运行编号>`。这项演练覆盖无头回放和候选包启动失败，不涉及原生插件、显卡呈现、进程强制中断或生产发布。固定提交只用作演练基线，未创建正式冻结标签。
+
+**物理机复跑**。在另一台 Windows x64 上准备 Python 3.10 或更高版本。将同次运行的 `xgc-m6-frozen-<运行编号>` 和 `xgc-m6-current-<运行编号>` 分别解压到新目录下的 `kit\frozen` 和 `kit\xgc`。从两个构建任务的日志单独取得 `sha256=` 后的值，分别赋给 `$oldHash` 和 `$xgcHash`。在含 `kit` 的目录执行下列命令，无需安装 Rust。
+
+```powershell
+$manifest = '.\kit\xgc\delivery.json'
+$script = '.\kit\xgc\isolation.py'
+if ((Get-FileHash -LiteralPath $manifest).Hash -ne $xgcHash) { throw '交付清单不符' }
+$files = (Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json).files
+if ((Get-FileHash -LiteralPath $script).Hash -ne $files.'isolation.py') { throw '入口脚本不符' }
+python -I -B -X utf8 $script --kit .\kit --out .\trial --frozen-sha256 $oldHash --xgc-sha256 $xgcHash
+```
+
+只在新建的 `trial` 里切换副本。保留该目录及验收机身份记录，成功时可对照 `result.json`、`before`、`published` 和 `after`。托管任务编号不能证明物理机独立，脚本保留 `cross_machine_gate_closed=false`，由[割接记录](../../CUTOVER.md#仍开放的割接条件)单独核对。
+
 ## 1. §15.5 逐项验收（本任务视角）
 
 | # | §15.5 要求 | 本任务结论 | 证据 / 说明 |

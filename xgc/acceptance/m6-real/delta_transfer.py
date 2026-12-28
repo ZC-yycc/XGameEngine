@@ -10,6 +10,7 @@ import stat
 import subprocess
 from tempfile import TemporaryDirectory
 
+from delivery import XGC, build_bins
 from publish_rollback_drill import (
     V2_HUD_FROM, V2_HUD_TO, V2_LOG_FROM, V2_LOG_TO, manifest, sha256_file,
 )
@@ -151,20 +152,6 @@ def consume(work, transfer, run, job, base, script):
     return summary
 
 
-def build_cli():
-    # 两个任务独立构建，传输件里没有可执行文件。路径从 Cargo 返回值取，支持自定构建目录。
-    result = subprocess.run(
-        ["cargo", "build", "--locked", "-p", "xgc-cli", "--bin", "xgc",
-         "--message-format=json-render-diagnostics"],
-        stdout=subprocess.PIPE, check=True, encoding="utf8",
-    )
-    binaries = [item["executable"] for item in map(json.loads, result.stdout.splitlines())
-                if item["reason"] == "compiler-artifact" and item["target"]["name"] == "xgc"
-                and item.get("executable")]
-    require(len(binaries) == 1, "没有唯一的 xgc 程序")
-    return Path(binaries[0])
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("produce", "consume"))
@@ -172,7 +159,7 @@ def main():
     for name in ("work", "transfer"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
-    cli = (args.cli or build_cli()).resolve(strict=True)
+    cli = (args.cli or build_bins(XGC, {"xgc-cli": "xgc"})["xgc"]).resolve(strict=True)
     work, transfer = args.work.resolve(), args.transfer.resolve()
     require(not work.is_relative_to(transfer) and not transfer.is_relative_to(work)
             and not work.is_relative_to(PROJECT) and not transfer.is_relative_to(PROJECT),

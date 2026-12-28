@@ -1,0 +1,159 @@
+"""隔离回执只接受同一项目的两份冻结实物，并且两次旧端终态必须相同。"""
+
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import isolation as drill
+
+
+class Isolation(unittest.TestCase):
+    def setUp(self):
+        # 模拟本机离线运行时不继承托管测试任务的身份。
+        env = patch.dict("os.environ", {"GITHUB_JOB": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.kit = self.root / "kit"
+        self.out = self.root / "trial"
+        self.old = self.kit / "frozen"
+        self.new = self.kit / "xgc"
+        self.source = "a" * 64
+        for root, files in [
+            (self.old, ["xgame-editor.exe", "package/project.ron", "package/LanternHarbor.exe"]),
+            (self.new, ["xgc-player.exe", "package/cook.json", "release.sig", "isolation.py",
+                        "frozen_player.py", "voyage-895.input"]),
+        ]:
+            (root / "package").mkdir(parents=True)
+            for name in files:
+                (root / name).write_bytes(name.encode())
+        self.frozen = drill.seal(self.old, self.source, "f" * 40)
+        self.xgc = drill.seal(self.new, self.source, "e" * 40, "d" * 64)
+        self.old_state = {"dump_sha256": "c" * 64}
+
+    def run_kit(self):
+        return drill.exercise(self.kit, self.out, self.frozen, self.xgc)
+
+    def test_exact_release_and_rollback_with_distinct_live_packages(self):
+        def frozen(live, voyage, output):
+            self.assertEqual(live, self.out / "live")
+            self.assertTrue((live / "package/project.ron").exists())
+            self.assertFalse((live / "package/cook.json").exists())
+            return self.old_state
+
+        def current(live, *args):
+            self.assertEqual(live, self.out / "live")
+            self.assertFalse((live / "package/project.ron").exists())
+            self.assertTrue((live / "package/cook.json").exists())
+            self.assertTrue((self.out / "held/package/project.ron").exists())
+            return {"trace_sha256": "b" * 64}
+
+        with patch.object(drill, "run_frozen", side_effect=frozen) as called, \
+                patch.object(drill, "run_xgc", side_effect=current) as played:
+            self.run_kit()
+        self.assertEqual(called.call_count, 2)
+        self.assertEqual(played.call_count, 1)
+        receipt = json.loads((self.out / "result.json").read_bytes())
+        self.assertEqual(receipt["before"], receipt["after"])
+        self.assertFalse(receipt["cross_machine_gate_closed"])
+
+    def test_bad_pin_extra_file_and_tampering_are_blocked_before_launch(self):
+        with patch.object(drill, "run_frozen") as launch:
+            good = self.xgc
+            self.xgc = "0" * 64
+            with self.assertRaises(ValueError):
+                self.run_kit()
+            self.xgc = good
+            extra = self.new / "unknown"
+            extra.write_bytes(b"unexpected")
+            with self.assertRaises(ValueError):
+                self.run_kit()
+            extra.unlink()
+            (self.old / "xgame-editor.exe").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                self.run_kit()
+            launch.assert_not_called()
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_failed_candidate_still_restores_and_replays_frozen_package(self):
+        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
+                patch.object(drill, "run_xgc", side_effect=ValueError("候选失败")):
+            with self.assertRaisesRegex(ValueError, "候选失败"):
+                self.run_kit()
+        self.assertEqual(old.call_count, 2)
+        self.assertTrue((self.out / "live/package/project.ron").is_file())
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_no_success_receipt_if_rollback_state_changed(self):
+        with patch.object(drill, "run_frozen", side_effect=[self.old_state, {"dump_sha256": "e"*64}]), \
+                patch.object(drill, "run_xgc", return_value={}):
+            with self.assertRaisesRegex(ValueError, "终态"):
+                self.run_kit()
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_mutated_held_package_is_never_launched(self):
+        def mutate(*args):
+            (self.out / "held/package/project.ron").write_bytes(b"changed")
+            return {}
+        with patch.object(drill, "run_frozen", return_value=self.old_state) as old, \
+                patch.object(drill, "run_xgc", side_effect=mutate):
+            with self.assertRaisesRegex(ValueError, "变化"):
+                self.run_kit()
+        self.assertEqual(old.call_count, 1)
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_same_summary_with_different_pcm_is_rejected(self):
+        def corrupt(cmd, **kwargs):
+            self.assertEqual(cmd[-3:], ["--publisher", "d" * 64, self.new / "release.sig"])
+            trace = Path(__file__).parent / "evidence/drill/replays/v1/trace.txt"
+            raw = trace.read_bytes().replace(b"\r\n", b"\n")
+            play = kwargs["cwd"] / "play"
+            play.mkdir()
+            (play / "trace.txt").write_bytes(raw[:-2] + b"0\n")
+            summary = b"xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12\n"
+            return subprocess.CompletedProcess(cmd, 0, summary, b"")
+        with patch.object(drill.subprocess, "run", side_effect=corrupt):
+            with self.assertRaisesRegex(ValueError, "PCM"):
+                drill.run_xgc(self.new, self.new / "voyage-895.input", self.out, "d"*64)
+
+    def test_rejects_deliveries_from_different_project_bytes(self):
+        (self.new / drill.HEADER).unlink()
+        self.xgc = drill.seal(self.new, "b"*64, "e"*40, "d"*64)
+        with self.assertRaisesRegex(ValueError, "同一份旧项目"):
+            self.run_kit()
+        self.assertFalse(self.out.exists())
+
+    def test_release_lock_cannot_be_included_in_delivery(self):
+        (self.new / drill.HEADER).unlink()
+        (self.new / ".xgc-pack.lock").touch()
+        with self.assertRaisesRegex(ValueError, "锁"):
+            drill.seal(self.new, self.source, "e" * 40, "d" * 64)
+        self.assertFalse((self.new / drill.HEADER).exists())
+
+    def test_preserves_existing_trial_and_rejects_destination_inside_kit(self):
+        self.out.mkdir()
+        slot = self.out / "receipt"
+        slot.write_text("preserve", encoding="utf8")
+        with self.assertRaises(FileExistsError):
+            self.run_kit()
+        self.assertEqual(slot.read_text(encoding="utf8"), "preserve")
+        self.out = self.kit / "nested"
+        with self.assertRaises(ValueError):
+            self.run_kit()
+        self.assertFalse(self.out.exists())
+
+    def test_hosted_receipt_rejects_missing_or_reused_job_identity(self):
+        with patch.dict("os.environ", {"GITHUB_WORKSPACE": str(self.root), "GITHUB_JOB": "receiver"}), \
+                patch.object(drill, "run_frozen") as launch:
+            with self.assertRaisesRegex(ValueError, "来源"):
+                self.run_kit()
+            launch.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
