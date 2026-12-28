@@ -1,5 +1,6 @@
 """对原始帧做单点扰动，不能靠文件摘要或日志末行过关。"""
 
+import json
 from pathlib import Path
 import re
 from statistics import median
@@ -11,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_stage_pair, verify_window_batch
+from window import EVIDENCE, budgets, inspect, inspect_clicks, verify, verify_modes, verify_stage_pair, verify_window_batch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "s6/native"))
 import capture
@@ -89,6 +90,7 @@ class NativeWindowTests(unittest.TestCase):
         self.assertEqual(median(metrics["output_interval"]), 16_699_800)
         self.assertEqual(metrics["present_to_output_lower"][-1], 48_411_297)
         self.assertEqual(metrics["present_to_output_upper"][-1], 48_412_903)
+        self.assertEqual(metrics["nonfinal_output_upper"][-1], 36_246_603)
 
     def test_calibration_uses_the_measured_host_interval(self):
         # 首批第五轮，两次偏移点估计相差两格 QPC，保留两端实测的范围。
@@ -187,11 +189,10 @@ class NativeWindowTests(unittest.TestCase):
         self.assertIn("repeat longer_after_queue=21/21", run.stdout)
         self.assertNotIn("display unavailable=", run.stdout)
 
-    def test_capture_requires_calibrated_queue_and_device(self):
-        # 旧样本有队列结束时刻，但只有首像素做过校时，不能分解两者之间的延迟。
-        with ZipFile(EVIDENCE / "display.zip") as logs:
-            raw = logs.read("display-5.log")
-        pid = inspect(raw, "display")[0]
+    def reject_display_capture(self, group, reason):
+        with ZipFile(EVIDENCE / f"{group}.zip") as logs:
+            raw = logs.read(f"{group}-5.log")
+        pid = inspect(raw, group)[0]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             exe = root / "sample.exe"
@@ -205,8 +206,78 @@ class NativeWindowTests(unittest.TestCase):
                     return 0
 
                 child.wait.side_effect = write_log
-                with self.assertRaisesRegex(ValueError, "阶段校时"):
+                with self.assertRaisesRegex(ValueError, reason):
                     capture.capture(exe, root, "display", root / "old.log", digest(exe))
+
+    def test_capture_requires_calibrated_queue_and_device(self):
+        # 旧样本有队列结束时刻，但只有首像素做过校时，不能分解两者之间的延迟。
+        self.reject_display_capture("display", "阶段校时")
+
+    def test_mode_comparison_requires_actual_vulkan_mode(self):
+        # 即使 wgpu 的首选模式和帧时间都齐全，仍需验证实际创建的交换链。
+        self.reject_display_capture("stages", "Vulkan 呈现模式")
+        with ZipFile(EVIDENCE / "display.zip") as logs:
+            history = logs.read("display-1.log")
+        forged = history.replace(b"s6 display_clock=", b"s6 vk_present_mode=0 min_images=2 images=2\ns6 display_clock=")
+        with self.assertRaisesRegex(ValueError, "Vulkan 呈现模式"):
+            inspect(forged, "display")
+
+    def test_mode_replay_checks_pairs_and_separates_last_frame(self):
+        first, repeat = EVIDENCE / "modes.zip", EVIDENCE / "modes-repeat.zip"
+        self.assertEqual(digest(first), "fb5efe2988b9078996f9be98c5cd5df41a1ce4217007208722c76daa27af6364")
+        self.assertEqual(digest(repeat), "c8d7be6311b85a41f052cc8fa212689ae375de61014b764ad431dc7f31f5e13a")
+        with self.assertRaisesRegex(ValueError, "进程重复"):
+            verify_modes(first, first)
+        with self.assertRaisesRegex(ValueError, "交错"):
+            verify_modes(repeat, first)
+        groups = verify_modes(first, repeat)
+        self.assertEqual([sum(d["unavailable"]) for d in groups.values()], [127, 130, 128, 127])
+        for group in groups.values():
+            self.assertEqual(group["final_peak"], [1] * 5)
+            self.assertEqual(group["long_outputs"], [0] * 5)
+            self.assertEqual(group["images"], [2] * 5)
+        self.assertEqual(median(groups["immediate"]["present_to_output_upper"]), 24_871_866)
+        self.assertEqual(median(groups["repeat_mailbox"]["present_to_output_upper"]), 28_448_160)
+        self.assertLess(max(groups["repeat_mailbox"]["nonfinal_output_upper"]), 21_000_000)
+        command = [sys.executable, "-B", "-X", "utf8", str(Path(__file__).with_name("window.py")),
+                   "--modes", str(first), str(repeat)]
+        run = subprocess.run(command, capture_output=True, encoding="utf8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("immediate unavailable=127/150", run.stdout)
+        self.assertIn("repeat_mailbox final_peak=5/5", run.stdout)
+        self.assertNotIn("stages unavailable=", run.stdout)
+
+    def test_modes_cannot_be_inferred_from_header_or_file_order(self):
+        with ZipFile(EVIDENCE / "modes.zip") as archive:
+            logs = {n: archive.read(n) for n in archive.namelist()}
+        raw = logs["mailbox-1.log"]
+        for token, value in [(b"vk_present_mode=1", b"vk_present_mode=0"),
+                             (b"min_images=2", b"min_images=3"), (b"min_images=2 images=2", b"min_images=2 images=3")]:
+            with self.assertRaisesRegex(ValueError, "Vulkan 呈现模式"):
+                inspect(raw.replace(token, value), "mailbox")
+        # 即使日志和对应摘要一起调换，按主机时钟也能发现实际执行顺序错误。
+        record = json.loads(logs.pop("receipt.json"))
+        a, b = "mailbox-1.log", "mailbox-2.log"
+        for entries in (logs, record["runs"]):
+            entries[a], entries[b] = entries[b], entries[a]
+        with tempfile.TemporaryDirectory() as tmp:
+            changed = Path(tmp) / "changed.zip"
+            with ZipFile(changed, "x") as archive:
+                for name, data in logs.items():
+                    archive.writestr(name, data)
+                archive.writestr("receipt.json", json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "交错"):
+                verify_modes(changed)
+
+    def test_unavailable_final_frame_does_not_promote_an_earlier_output(self):
+        with ZipFile(EVIDENCE / "modes.zip") as archive:
+            raw = archive.read("mailbox-1.log")
+        missing = re.sub(rb"(s6 display_frame=29 .+? first_pixel_out=)\d+", rb"\g<1>0", raw)
+        report = inspect(missing, "mailbox")[2]
+        self.assertEqual(report["unavailable"], 27)
+        self.assertEqual(report["final_unavailable"], 1)
+        self.assertEqual(report["final_peak"], 0)
+        self.assertEqual(report["nonfinal_output_upper"], report["present_to_output_upper"])
 
     def test_missing_or_reordered_frame(self):
         self.change("head", rb"s6 native_frame=7 .+\n", b"")

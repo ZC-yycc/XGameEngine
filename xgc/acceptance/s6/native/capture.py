@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from prepare import INPUTS, verify_city
 from program_image import checked_image
 from series import sha
-from window import inspect, inspect_clicks, verify_window_batch
+from window import inspect, inspect_clicks, mode_runs, verify_modes, verify_window_batch
 
 
 def capture(exe, city, mode, output, expected):
@@ -31,7 +31,7 @@ def capture(exe, city, mode, output, expected):
     if not raw.rstrip().endswith(b"s6 native_completed_frames=30"):
         raise ValueError(f"窗口记录不完整 {output}")
     if mode != "control":
-        group = "stages" if mode == "display" else "head"
+        group = {"display": "immediate", "mailbox": "mailbox"}.get(mode, "head")
         pid, _, values = inspect_clicks(raw) if mode == "actions" else inspect(raw, group)
         if int(pid) != child.pid:
             raise ValueError("窗口记录的进程与本次启动不同")
@@ -44,22 +44,23 @@ def capture(exe, city, mode, output, expected):
 
 def archive(output, expected, runs, group):
     # 从进程返回时的摘要复核归档，不能把写盘后变化的日志重新算作基准。
-    path = output / ("paint.zip" if group == "act" else "stages.zip")
+    path = output / {"act": "paint.zip", "stages": "stages.zip", "compare": "modes.zip"}[group]
     with ZipFile(path, "x", compression=ZIP_DEFLATED) as logs:
         for name in runs:
             logs.write(output / name, name)
         logs.writestr("receipt.json", json.dumps(dict(fixture=INPUTS, binary_sha256=expected,
                                                      runs=runs), indent=2))
-    return verify_window_batch(path, group)
+    return verify_modes(path) if group == "compare" else verify_window_batch(path, group)
 
 
 def batch(exe, city, output, expected, mode):
-    group = {"actions": "act", "display": "stages"}[mode]
+    group = {"actions": "act", "display": "stages", "compare": "compare"}[mode]
     output.mkdir()
-    runs = {}
-    for i in range(1, 6):
-        name = f"{group}-{i}.log"
-        runs[name] = capture(exe, city, mode, output / name, expected)
+    if mode == "compare":
+        plan = ((name, "display" if arm == "immediate" else "mailbox") for name, arm in mode_runs())
+    else:
+        plan = ((f"{group}-{i}.log", mode) for i in range(1, 6))
+    runs = {name: capture(exe, city, step, output / name, expected) for name, step in plan}
     return archive(output, expected, runs, group)
 
 
@@ -68,13 +69,15 @@ if __name__ == "__main__":
     parser.add_argument("city", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("mode", choices=("timestamps", "control", "actions", "display"))
+    parser.add_argument("mode", choices=("timestamps", "control", "actions", "display", "mailbox", "compare"))
     parser.add_argument("--batch", action="store_true", help="实窗操作或显示计时连续五轮，输出到新目录")
     args = parser.parse_args()
     exe = args.binary.resolve(strict=True)
     expected = exe.with_suffix(".sha").read_text(encoding="utf-8-sig").strip().lower()
     city = args.city.resolve(strict=True)
-    if args.batch:
+    if args.mode == "compare":
+        print(batch(exe, city, args.output, expected, args.mode))
+    elif args.batch:
         if args.mode not in ("actions", "display"):
             parser.error("--batch 只用于 actions 和 display")
         print(batch(exe, city, args.output, expected, args.mode))

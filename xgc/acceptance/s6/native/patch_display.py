@@ -7,8 +7,14 @@ def patch_display(edits, vendored, source):
     edits["Cargo.toml"] += 'wgpu-hal = { path = "vendor/wgpu-hal" }\n'
     app = "crates/xgc-editor/src/app/native_s6.rs"
     edits[app] = once(edits[app], '    let timed = match mode.to_str() {',
-                      '    assert_eq!(mode, "display");\n    let timed = match mode.to_str() {')
-    edits[app] = once(edits[app], 'Some("timestamps") => true,', 'Some("display") => true,')
+                      '    assert!(mode == "display" || mode == "mailbox");\n    let timed = match mode.to_str() {')
+    edits[app] = once(edits[app], 'Some("timestamps") => true,', 'Some("display" | "mailbox") => true,')
+    # 两组都从生产选项出发，只允许实验组改动一次请求模式。
+    options = "    let mut options = super::native_options();"
+    edits[app] = once(edits[app], options, options + '''
+    if mode == "mailbox" {
+        options.wgpu_options.present_mode = wgpu::PresentMode::Mailbox;
+    }''')
     surface = "vendor/eframe/src/xgc_s6_surface.rs"
     edits[surface] = once(edits[surface], "        Some(wgpu::RenderPassTimestampWrites {",
                           """        wgpu::hal::vulkan::xgc_display::arm(self.request.index, self.hwnd);
@@ -61,7 +67,7 @@ def patch_display(edits, vendored, source):
             "let mut raw_flags = super::xgc_display::flags(&self.shared, surface.raw);"),
            ("        Ok(super::Swapchain {\n            raw,",
             """        Ok(super::Swapchain {
-            display: super::xgc_display::Display::new(&self.shared, raw, images.len()),
+            display: super::xgc_display::Display::new(&self.shared, raw, images.len(), &info),
             raw,"""))
     change("mod",
            ("mod instance;", "mod instance;\npub mod xgc_display;"),

@@ -82,6 +82,7 @@ def patch_painter(original):
         let order = match surf_config.present_mode {
             AutoVsync => &[FifoRelaxed, Fifo][..],
             AutoNoVsync => &[Immediate, Mailbox, Fifo][..],
+            Mailbox => &[Mailbox][..],
             _ => panic!("未覆盖的呈现模式"),
         };
         surface_state.xgc_present_mode_wgpu = order.iter().copied().find(|mode| modes.contains(mode));''')

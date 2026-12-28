@@ -19,6 +19,18 @@ HASH = "ac57d14b6fbfaecc"
 PASSES = ["xgc-shadow-pass"] * 4 + ["xgc-instanced-pass", "xgc-msaa-resolve-pass", "xgc-tone-map-pass"]
 ACTIONS = ("select", "focus", "edit", "undo", "redo", "restore")
 STAGES = ("update", "tessellation", "painter", "acquire", "submit", "present")
+MODE_ORDER = ("immediate", "mailbox")
+OUTPUT_METRICS = ("images", "refresh", "unavailable", "long_outputs", "long_after_queue",
+                  "final_peak", "final_unavailable", "nonfinal_output_upper",
+                  "present_to_output_lower", "present_to_output_upper",
+                  "queue_to_output_lower", "queue_to_output_upper")
+
+
+def mode_runs():
+    # 同一程序逐对交错，避免把后启动的进程全部放在实验组。
+    for i in range(1, 6):
+        for group in (MODE_ORDER if i % 2 else reversed(MODE_ORDER)):
+            yield f"{group}-{i}.log", group
 
 
 def cpu(data, values, prefix=""):
@@ -31,10 +43,13 @@ def cpu(data, values, prefix=""):
 
 
 def surface(text, group, data):
-    requested, chosen, latency = (("AutoVsync", "FifoRelaxed", "None") if group == "base"
-                                  else ("AutoNoVsync", "Immediate", "Some(1)"))
+    requested, chosen, latency = "AutoNoVsync", "Immediate", "Some(1)"
+    if group == "base":
+        requested, chosen, latency = "AutoVsync", "FifoRelaxed", "None"
+    elif group == "mailbox":
+        requested = chosen = "Mailbox"
     mode = {"act": "actions", "base": "timestamps", "head": "timestamps",
-            "display": "display", "stages": "display"}[group]
+            "display": "display", "stages": "display", "immediate": "display", "mailbox": "mailbox"}[group]
     header = f"s6 window_mode={mode} requested_present_mode={requested} max_latency={latency}"
     require(text.splitlines()[0] == header, "程序的呈现配置错误")
     adapter, fmt, features, period, pid, hwnd, rect, stats = single(
@@ -226,6 +241,9 @@ def display(text, hwnd, data, gpu_ends):
 
     first, low, high = sync(rows[0], "start")
     final, final_low, final_high = sync(rows[-1], "end")
+    data["qpc_hz"].append(hz)
+    data["begin_qpc"].append(first[0])
+    data["end_qpc"].append(final[3])
     start, end = first[3], final[0]
     require(max(low, final_low) <= min(high, final_high), "显示时钟前后偏移区间不相交")
     low, high = min(low, final_low), max(high, final_high)
@@ -247,6 +265,7 @@ def display(text, hwnd, data, gpu_ends):
     previous = start
     earliest, latest = 0, ns(end)
     last_queue = last_pixel = 0
+    final_lower = None
     missing = 0
     outputs = []
     longer_after_queue = 0
@@ -284,6 +303,10 @@ def display(text, hwnd, data, gpu_ends):
                 f"显示帧 {i} 的首像素输出时刻倒序或越界")
         data["present_to_output_lower"].append(p_min - ns(before))
         data["present_to_output_upper"].append(p_max - ns(before))
+        if i < 29:
+            data["nonfinal_output_upper"].append(p_max - ns(before))
+        else:
+            final_lower = p_min - ns(before)
         if gpu_ends:
             require(q_min <= p_max, f"显示帧 {i} 的队列完成晚于输出")
             data["queue_to_output_lower"].append(max(0, p_min - q_max))
@@ -294,6 +317,10 @@ def display(text, hwnd, data, gpu_ends):
         last_pixel = pixel
         outputs.append((before, queue, pixel))
     require(last_pixel and data["output_interval"], "显示时刻不足以计算间隔")
+    # 第 30 帧之后会暂停提交、轮询回报。仅在末帧有回报，且其下界严格超过
+    # 前 29 帧所有有效回报的上界时才确认峰值。主统计仍保留末帧。
+    data["final_unavailable"].append(int(final_lower is None))
+    data["final_peak"].append(int(final_lower is not None and final_lower > max(data["nonfinal_output_upper"])))
     # 旧批次也可比较末两次有效输出的各自间隔。只在同阶段做差，
     # 没有队列校时就不能求单帧从队列完成到首像素的绝对时长。
     (b1, q1, p1), (b2, q2, p2) = outputs[-2:]
@@ -320,8 +347,16 @@ def inspect(raw, group):
     else:
         require("s6 action" not in text, "稳态组混入操作")
         ends = gpu(text, data)
-        if group in ("display", "stages"):
-            display(text, hwnd, data, ends if group == "stages" else None)
+        if group in ("display", "stages", *MODE_ORDER):
+            display(text, hwnd, data, None if group == "display" else ends)
+            # 历史阶段采集没有原生模式记录，不能加入呈现模式配对。
+            rows = [s for s in text.splitlines() if s.startswith("s6 vk_present_mode=")]
+            if group in MODE_ORDER or rows:
+                native = 1 if group == "mailbox" else 0
+                require(data.get("images"), "Vulkan 呈现模式缺少交换链配置")
+                images = data["images"][0]
+                require(images >= 2 and rows == [f"s6 vk_present_mode={native} min_images=2 images={images}"],
+                        "实际 Vulkan 呈现模式、图像数或在途帧请求不符")
     return pid, adapter, {k: percentile(v, 99) for k, v in data.items()}
 
 
@@ -355,38 +390,66 @@ def verify_stage_pair(first, second):
                  for path in (first, second))
 
 
+def verified_runs(path, runs):
+    names = [name for name, _ in runs]
+    with ZipFile(path) as logs:
+        require(sorted(logs.namelist()) == sorted([*names, "receipt.json"]), "实窗日志缺失或重复")
+        record = json.loads(logs.read("receipt.json"))
+        require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
+                "工况或程序摘要异常")
+        require(sorted(record["runs"]) == sorted(names), "实窗进程清单不完整")
+        for name, group in runs:
+            raw = logs.read(name)
+            pid, config, data = inspect_clicks(raw) if group == "act" else inspect(raw, group)
+            require(record["runs"][name] == {"pid": int(pid), "sha256": sha(raw)}, f"{name} 来源不符")
+            yield group, pid, config, data, record["binary_sha256"]
+
+
+def verify_modes(path, repeat=None):
+    result = {}
+    seen, configs = set(), set()
+    images = defaultdict(set)
+    previous = 0
+    for prefix, archive in [("", path), ("repeat_", repeat)]:
+        if archive is None:
+            continue
+        for group, pid, config, data, binary in verified_runs(archive, list(mode_runs())):
+            require(pid not in seen, "模式对照进程重复")
+            seen.add(pid)
+            # 按原始 QPC 复核执行顺序。仅有文件名和 ZIP 成员顺序不能证明真正交错。
+            require(previous < data["begin_qpc"] < data["end_qpc"], "模式对照未交错串行采集")
+            previous = data["end_qpc"]
+            configs.add(config + (binary, data["qpc_hz"], data["refresh"]))
+            images[group].add(data["images"])
+            metrics = result.setdefault(prefix + group, defaultdict(list))
+            for metric in ("ui", "gpu", "interval", "acquire", "present", *OUTPUT_METRICS):
+                metrics[metric].append(data[metric])
+    require(len(configs) == 1, "呈现模式对照的程序、设备、视口或刷新周期不同")
+    # 不同模式可能改变驱动分配的实际图像数。同组须稳定，跨组如实报告。
+    require(all(len(values) == 1 for values in images.values()), "同模式交换链实际图像数不同")
+    return result
+
+
 def verify_window_batch(path, group, *, seen=None, configs=None):
-    names = [f"{group}-{i}.log" for i in range(1, 6)]
+    runs = [(f"{group}-{i}.log", group) for i in range(1, 6)]
     require(group in ("act", "display", "stages"), "未知实窗组")
     if seen is None:
         seen = set()
     if configs is None:
         configs = set()
     result = defaultdict(list)
-    with ZipFile(path) as logs:
-        require(sorted(logs.namelist()) == sorted([*names, "receipt.json"]), "五轮实窗日志缺失或重复")
-        record = json.loads(logs.read("receipt.json"))
-        require(record["fixture"] == INPUTS and re.fullmatch("[a-f0-9]{64}", record["binary_sha256"]),
-                "工况或程序摘要异常")
-        require(sorted(record["runs"]) == names, "实窗进程清单不完整")
-        for name in names:
-            raw = logs.read(name)
-            pid, config, data = inspect_clicks(raw) if group == "act" else inspect(raw, group)
-            require(record["runs"][name] == {"pid": int(pid), "sha256": sha(raw)}, f"{name} 来源不符")
-            require(pid not in seen, f"{name} 进程重复")
-            seen.add(pid)
-            if group == "stages":
-                config += (record["binary_sha256"], data["refresh"], data["images"])
-            configs.add(config)
-            for metric, value in data.items():
-                if metric.endswith("_ui") or metric in (
-                        "output_interval", "unavailable", "long_outputs", "long_after_queue",
-                        "longer_after_queue", "min_after_queue",
-                        "tail_submit_gap", "tail_queue_gap", "tail_output_gap",
-                        "refresh", "images", "present_to_queue_upper", "composition_to_queue_upper",
-                        "queue_to_output_lower", "queue_to_output_upper",
-                        "present_to_output_lower", "present_to_output_upper"):
-                    result[metric].append(value)
+    for _, pid, config, data, binary in verified_runs(path, runs):
+        require(pid not in seen, "实窗进程重复")
+        seen.add(pid)
+        if group == "stages":
+            config += (binary, data["refresh"], data["images"])
+        configs.add(config)
+        for metric, value in data.items():
+            if metric.endswith("_ui") or metric in (
+                    *OUTPUT_METRICS, "output_interval", "longer_after_queue", "min_after_queue",
+                    "tail_submit_gap", "tail_queue_gap", "tail_output_gap",
+                    "present_to_queue_upper", "composition_to_queue_upper"):
+                result[metric].append(value)
     require(len(configs) == 1, "各轮设备、视口、程序或显示配置不同")
     if group == "act":
         action_budgets(result)
@@ -431,21 +494,29 @@ if __name__ == "__main__":
     source.add_argument("root", type=Path, nargs="?", default=EVIDENCE)
     source.add_argument("--stage-pair", type=Path, nargs=2, metavar=("FIRST", "REPEAT"),
                         help="仅复核同一程序独立采集的两份阶段计时包")
+    source.add_argument("--modes", type=Path, nargs="+", metavar="ZIP",
+                        help="仅复核一批五对呈现模式对照，可按采集顺序追加一份独立复测包")
     args = parser.parse_args()
-    if args.stage_pair:
-        batches = {}
-        paths = args.stage_pair
+    if args.modes:
+        if len(args.modes) > 2:
+            parser.error("--modes 接受一份或两份对照包")
+        batches = verify_modes(*args.modes)
+    elif args.stage_pair:
+        batches = dict(zip(("stages", "repeat"), verify_stage_pair(*args.stage_pair)))
     else:
         root = args.root
         batches = verify(root)
         batches["paint"] = verify_window_batch(root / "paint.zip", "act")
         batches["display"] = verify_window_batch(root / "display.zip", "display")
-        paths = root / "stages.zip", root / "repeat.zip"
-    batches["stages"], batches["repeat"] = verify_stage_pair(*paths)
+        batches["stages"], batches["repeat"] = verify_stage_pair(root / "stages.zip", root / "repeat.zip")
+        batches.update(verify_modes(root / "modes.zip", root / "modes-repeat.zip"))
     for group, metrics in batches.items():
         for label, values in metrics.items():
             if label in ("refresh", "images"):
                 print(f"{group} {label}={values[0]}")
+                continue
+            if label in ("final_peak", "final_unavailable"):
+                print(f"{group} {label}={sum(values)}/{len(values)}")
                 continue
             if label in ("unavailable", "long_outputs", "long_after_queue", "longer_after_queue"):
                 total = 30 * len(values)

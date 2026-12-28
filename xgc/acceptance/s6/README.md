@@ -140,6 +140,25 @@ XGC 编辑器按[上屏与延迟约定](../../../Docs/引擎框架设计.md)请�
 
 第一批采完后，归档清单按文件名字母排序时将 `receipt.json` 放在 `stages-1.log` 前面，旧检查误报缺文件。修正两边排序后直接复核原包和五份原始日志，未改包或补轮。[回归测试](../test_window.py)锁定两个包的摘要，并拒绝用同一批进程充当复测。机器健康限制同上。
 
+### 呈现模式对照与末帧
+
+**保留生产配置 `AutoNoVsync`。** 12 月 28 日，同一台 RTX 2060 上，Mailbox 在[首批](evidence/window-20261228/modes.zip)五对中的请求到首像素延迟上界均较低，[独立复测](evidence/window-20261228/modes-repeat.zip)仅两对较低。只看前 29 帧，两批的中位数也分别向相反方向变化。复测中 Mailbox 有一轮取图耗时达到 1.039 ms。没有稳定的收益支持切换。
+
+两批沿用上节工况和校时，每批五对独立进程，顺序为 AB、BA、AB、BA、AB。单次 Mailbox 启动试跑仅验证采集可用，未参与配对。A 使用生产选项，B 只在隔离程序中改为 Mailbox。从成功创建并用于提交的交换链核对 [Vulkan 呈现模式](https://docs.vulkan.org/refpages/latest/refpages/source/VkPresentModeKHR.html)，A 为 Immediate（0），B 为 Mailbox（1）。在途帧请求均为 1，底层最少请求 2 张图像，实际均为 2 张，固定刷新周期 16,666,666 ns。离线复核同时检查程序摘要、设备、进程、视口和两批原始 QPC 时间顺序。
+
+耗时单位为毫秒，先按进程取 p99，再取五轮中位数。返回间隔取相邻两次 `present` 返回的时间差。最后两列从同次呈现请求算到首像素，只统计有时刻的回报。每轮样本少于 100 个，按本仓库的取整方式，单轮 p99 即该轮最大值。
+
+| 批次与模式 | 有效回报 | UI | GPU | 取图 | 返回间隔 | 全部帧上界 | 前 29 帧上界 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 首批 Immediate | 23/150 | 2.086 | 1.491 | 0.022 | 4.665 | 24.872 | 18.793 |
+| 首批 Mailbox | 20/150 | 1.836 | 1.406 | 0.020 | 4.975 | 22.716 | 18.626 |
+| 复测 Immediate | 22/150 | 1.935 | 1.481 | 0.020 | 4.872 | 26.826 | 18.800 |
+| 复测 Mailbox | 23/150 | 1.919 | 1.659 | 0.059 | 4.845 | 28.448 | 18.963 |
+
+第 30 帧之后，[采集器](native/display.rs)先轮询显示回报，再提交下一帧。20 轮中每轮末帧的延迟下界都超过此前所有有效回报的上界（`final_peak`）。主统计保留全部帧，额外给出前 29 帧的上界（`nonfinal_output_upper`）。末帧缺测单列为 `final_unavailable`，不能拿上一个回报替代。历史 [display.zip](evidence/window-20261228/display.zip) 第五轮前 29 帧的上界仍达到 36.247 ms，且有四个有效样本的下界超限，单凭末帧无法解释。
+
+这两批 88 次有效输出的最大上界为 32.972 ms，512 次缺测。没有复现历史超限，也无法据此判定延迟已消除。仍需在健康机器上保持后续提交连续，复核异常是否随读回时机变化。此项不包含输入到显示的全程测量。
+
 ### 复跑
 
 [原始帧](evidence/window-20261228/frames.zip)和[摘要](evidence/window-20261228/receipt.json)随提交保存。托管机从帧号、设备时钟和操作前后状态重算。以下命令在 `xgc/` 下运行。
@@ -169,6 +188,14 @@ $desktop = "../tmp/xgc-s6-native/desktop"
 python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/runs" "$desktop/window.exe" display --batch
 python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/repeat" "$desktop/window.exe" display --batch
 python -B -X utf8 acceptance/window.py --stage-pair "$desktop/runs/stages.zip" "$desktop/repeat/stages.zip"
+```
+
+呈现模式对照还要求同一窗口支持 Immediate 和 Mailbox。在同次开机内用上面的程序依次采集，目录须未占用。`--modes` 也可只传首批，默认复核会检查两份封存包。
+
+```powershell
+python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/pairs" "$desktop/window.exe" compare
+python -B -X utf8 acceptance/s6/native/capture.py $city "$desktop/recheck" "$desktop/window.exe" compare
+python -B -X utf8 acceptance/window.py --modes "$desktop/pairs/modes.zip" "$desktop/recheck/modes.zip"
 ```
 
 [生成器](native/prepare.py)校验项目和依赖摘要，在独立目录接入[原生采集](native/native_s6.rs)、[根窗口](native/surface_probe.rs)和[交换链计时](native/patch_painter.py)。生产依赖、锁文件和命令行不增加采样入口。复跑当前配置时会对照封存机器的窗口尺寸、模式和时钟周期。正式组的操作采集另行编译，生产源码与 B 相同。

@@ -287,6 +287,8 @@ impl Anchor {
 #[derive(Debug)]
 pub(super) struct Display {
     images: usize,
+    mode: vk::PresentModeKHR,
+    min_images: u32,
     domain_id: u64,
     get_past: GetPast,
     sample: vk::PFN_vkGetCalibratedTimestampsKHR,
@@ -296,7 +298,12 @@ pub(super) struct Display {
 }
 
 impl Display {
-    pub(super) fn new(device: &DeviceShared, swapchain: vk::SwapchainKHR, images: usize) -> Self {
+    pub(super) fn new(
+        device: &DeviceShared,
+        swapchain: vk::SwapchainKHR,
+        images: usize,
+        info: &vk::SwapchainCreateInfoKHR<'_>,
+    ) -> Self {
         let raw = device.raw.handle();
         // SAFETY: 扩展已在当前逻辑设备启用。三个入口按同名 Vulkan PFN 签名转换，
         // 函数指针只存放在持有该设备的交换链中，数据指针限同步调用期间有效。
@@ -346,6 +353,8 @@ impl Display {
             .get_calibrated_timestamps_khr;
         Self {
             images,
+            mode: info.present_mode,
+            min_images: info.min_image_count,
             domain_id: ids[i],
             get_past,
             sample,
@@ -439,6 +448,13 @@ impl Display {
 
     fn drain(&self, device: vk::Device, swapchain: vk::SwapchainKHR) {
         let hz = counter(QueryPerformanceFrequency);
+        // 在成功创建且实际逐帧提交的同一交换链上核对，平台能力列表只能证明支持。
+        println!(
+            "s6 vk_present_mode={} min_images={} images={}",
+            self.mode.as_raw(),
+            self.min_images,
+            self.images
+        );
         println!(
             "s6 display_clock={} domain_id={} qpc_hz={hz} stages={STAGES}",
             STAGE_LOCAL, self.domain_id
