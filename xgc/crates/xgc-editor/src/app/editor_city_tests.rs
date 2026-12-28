@@ -110,14 +110,12 @@ struct Fixture {
     root: PathBuf,
     initial_hash: u64,
     targets: [EntityId; 2],
-    parent: EntityId,
 }
 
 impl Fixture {
     fn write() -> Self {
         let mut world = World::new();
         let mut targets = Vec::new();
-        let mut first_parent = None;
         for district in 0..DISTRICTS {
             let root = world.spawn((
                 Name {
@@ -126,7 +124,6 @@ impl Fixture {
                 Transform::default(),
             ));
             let parent = world.entity(root).unwrap();
-            first_parent.get_or_insert(parent);
             for building in 1..=BUILDINGS {
                 if district == DISTRICTS - 1 && building == BUILDINGS {
                     break; // 最后一个位置留给相机，场景总数仍为 50,000。
@@ -213,7 +210,6 @@ impl Fixture {
             root,
             initial_hash: world.state_hash(),
             targets: targets.try_into().unwrap(),
-            parent: first_parent.unwrap(),
         }
     }
 }
@@ -259,18 +255,7 @@ impl CityUi {
         // 使用生产面板与宽度，视口渲染单独计时。
         let (output, layout) = measure(track, || {
             self.ctx.run(input, |ctx| {
-                egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| self.app.toolbar(ui));
-                egui::SidePanel::left("xgc-hierarchy")
-                    .default_width(260.0)
-                    .show(ctx, |ui| self.app.hierarchy(ui));
-                egui::SidePanel::right("xgc-inspector")
-                    .default_width(360.0)
-                    .width_range(280.0..=460.0)
-                    .show(ctx, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        self.app.inspector(ui);
-                    });
-                egui::CentralPanel::default().show(ctx, |_| {});
+                self.app.workspace(ctx, |_, _| {});
             })
         });
         let position = locate.map(|text| text_position(&output, text));
@@ -311,11 +296,7 @@ impl CityUi {
     ) -> [UiSample; 4] {
         let entity = fixture.targets[target];
         let name = format!("building-000-{:03}", target + 1);
-        let row = self.locate(&format!(
-            "{}  {name}  (parent {})",
-            entity.raw(),
-            fixture.parent.raw()
-        ));
+        let row = self.locate(&format!("{}  {name}", entity.raw()));
         assert_ne!(self.app.state.selected(), Some(entity));
         let select = self.click(row, track);
         assert_eq!(self.app.state.selected(), Some(entity));

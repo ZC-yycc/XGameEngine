@@ -87,7 +87,7 @@ impl Session {
             let label = match step {
                 0 => {
                     assert_ne!(app.state.selected(), Some(EntityId::from_raw(id as u64)));
-                    format!("{id}  building-000-{id:03}  (parent 0)")
+                    format!("{id}  building-000-{id:03}")
                 }
                 1 => format!("building-000-{id:03}"),
                 2 => "type".into(),

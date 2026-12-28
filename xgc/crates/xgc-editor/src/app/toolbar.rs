@@ -2,26 +2,228 @@
 
 use eframe::egui;
 
-use super::{EditorApp, GizmoMode};
+use super::{theme::*, EditorApp, GizmoMode};
 
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone, Copy)]
+enum Action {
+    Save,
+    Undo,
+    Redo,
+    Create,
+    Delete,
+}
+
 impl EditorApp<'_> {
+    fn action(&mut self, action: Action) {
+        if self.state.is_playing() {
+            return;
+        }
+        self.status = Some(
+            match action {
+                Action::Save => self.state.save().map(|_| "已保存".to_owned()),
+                Action::Undo => self.state.undo().map(|ok| {
+                    if ok {
+                        "已撤销"
+                    } else {
+                        "没有可撤销操作"
+                    }
+                    .to_owned()
+                }),
+                Action::Redo => self.state.redo().map(|ok| {
+                    if ok {
+                        "已重做"
+                    } else {
+                        "没有可重做操作"
+                    }
+                    .to_owned()
+                }),
+                Action::Create => self.state.spawn_entity("entity").map(|id| {
+                    self.object_query.clear();
+                    format!("已新建实体 {}", id.raw())
+                }),
+                Action::Delete => self.state.delete_selected().map(|_| "已删除".to_owned()),
+            }
+            .unwrap_or_else(|e| e),
+        );
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open()) || self.gizmo.is_some()
+        {
+            return;
+        }
+        use egui::Key;
+        let pressed = |k| {
+            ctx.input(|i| {
+                i.events.iter().any(
+                    |e| matches!(e,egui::Event::Key{key,pressed:true,repeat:false,..} if *key==k),
+                )
+            })
+        };
+        let m = ctx.input(|i| i.modifiers);
+        if m.command && !m.alt {
+            if pressed(Key::Space) && self.state.project_root().is_some() {
+                self.content_open = Some(!self.content_visible(ctx));
+                self.immersive = false;
+            }
+            if pressed(Key::S) && !m.shift {
+                self.action(Action::Save);
+            }
+            if pressed(Key::Z) {
+                self.action(if m.shift { Action::Redo } else { Action::Undo });
+            }
+            if pressed(Key::Y) {
+                self.action(Action::Redo);
+            }
+        } else if m.is_none() {
+            if pressed(Key::F11) {
+                self.immersive = !self.immersive;
+            }
+            if pressed(Key::Escape) && self.immersive {
+                self.immersive = false;
+                return;
+            }
+            if self.state.is_playing() {
+                return;
+            }
+            if pressed(Key::W) {
+                self.gizmo_mode = GizmoMode::Translate;
+            }
+            if pressed(Key::E) {
+                self.gizmo_mode = GizmoMode::Rotate;
+            }
+            if pressed(Key::R) {
+                self.gizmo_mode = GizmoMode::Scale;
+            }
+            if pressed(Key::F) {
+                self.focus_selection();
+            }
+            if pressed(Key::Home) {
+                self.orbit = super::navigation::Orbit::from_world(self.state.world());
+            }
+            if pressed(Key::Escape) {
+                self.state.select(None);
+            }
+            if pressed(Key::Delete) && self.state.selected().is_some() {
+                self.action(Action::Delete);
+            }
+        }
+    }
+
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            self.play_controls(ui);
+        self.shortcuts(ui.ctx());
+        let editable = !self.state.is_playing();
+        let wide = ui.available_width() > 1100.;
+        ui.horizontal(|ui| {
+            ui.set_height(35.);
+            ui.spacing_mut().item_spacing.x = 3.;
+            ui.add_enabled_ui(editable, |ui| {
+                for (action, symbol, label, hint, enabled) in [
+                    (
+                        Action::Save,
+                        Icon::Save,
+                        "Save",
+                        "保存当前场景   Ctrl+S",
+                        true,
+                    ),
+                    (
+                        Action::Undo,
+                        Icon::Undo,
+                        "Undo",
+                        "撤销   Ctrl+Z",
+                        self.state.can_undo(),
+                    ),
+                    (
+                        Action::Redo,
+                        Icon::Redo,
+                        "Redo",
+                        "重做   Ctrl+Y",
+                        self.state.can_redo(),
+                    ),
+                    (Action::Create, Icon::New, "Entity", "新建实体", true),
+                    (
+                        Action::Delete,
+                        Icon::Delete,
+                        "Delete",
+                        "删除所选实体   Delete",
+                        self.state.selected().is_some(),
+                    ),
+                ] {
+                    if matches!(action, Action::Create) {
+                        ui.separator();
+                    }
+                    let color = if matches!(action, Action::Create) {
+                        GREEN
+                    } else {
+                        INK
+                    };
+                    if ui
+                        .add_enabled_ui(enabled, |ui| {
+                            tool(
+                                ui,
+                                symbol,
+                                if wide || matches!(action, Action::Save) {
+                                    label
+                                } else {
+                                    ""
+                                },
+                                color,
+                                false,
+                            )
+                            .on_hover_text(hint)
+                            .clicked()
+                        })
+                        .inner
+                    {
+                        self.action(action);
+                    }
+                }
+            });
             ui.separator();
-            ui.add_enabled_ui(!self.state.is_playing(), |ui| self.edit_controls(ui));
+            self.play_controls(ui);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(editable, |ui| {
+                    if tool(ui, Icon::Layers, "Prefabs", BLUE, self.prefab_open)
+                        .on_hover_text("显示预制体路径与摆放位置")
+                        .clicked()
+                    {
+                        self.prefab_open = !self.prefab_open;
+                    }
+                    if self.state.can_revert_prefab() && ui.button("Revert").clicked() {
+                        self.status = Some(
+                            self.state
+                                .revert_selected_prefab()
+                                .map(|n| format!("已还原 {n} 个实体"))
+                                .unwrap_or_else(|e| e),
+                        );
+                    }
+                    if self.state.can_apply_prefab() && ui.button("Apply").clicked() {
+                        self.status = Some(
+                            self.state
+                                .apply_selected_prefab()
+                                .map(|n| format!("已将 {n} 个实体的值写回预制体"))
+                                .unwrap_or_else(|e| e),
+                        );
+                    }
+                });
+            });
         });
-        ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-            ui.horizontal_wrapped(|ui| self.prefab_controls(ui));
-        });
+        if self.prefab_open {
+            ui.add_enabled_ui(editable, |ui| {
+                ui.horizontal(|ui| self.prefab_controls(ui));
+            });
+        }
     }
 
     fn play_controls(&mut self, ui: &mut egui::Ui) {
         if ui
-            .add_enabled(!self.state.is_playing(), egui::Button::new("Play"))
+            .add_enabled_ui(!self.state.is_playing(), |ui| {
+                tool(ui, Icon::Play, "Play", GREEN, false)
+            })
+            .inner
             .clicked()
         {
             self.next_script_scan = None;
@@ -32,19 +234,25 @@ impl EditorApp<'_> {
             self.poll_play_scripts(ui.ctx(), std::time::Instant::now());
         }
         if self.state.is_paused() {
-            if ui.button("Resume").clicked() {
+            if tool(ui, Icon::Play, "Resume", GREEN, false).clicked() {
                 self.state.resume();
                 self.status = Some("Play".to_string());
             }
         } else if ui
-            .add_enabled(self.state.is_playing(), egui::Button::new("Pause"))
+            .add_enabled_ui(self.state.is_playing(), |ui| {
+                tool(ui, Icon::Pause, "Pause", GOLD, false)
+            })
+            .inner
             .clicked()
         {
             self.state.pause();
             self.status = Some("已暂停".to_string());
         }
         if ui
-            .add_enabled(self.state.is_paused(), egui::Button::new("Step"))
+            .add_enabled_ui(self.state.is_paused(), |ui| {
+                tool(ui, Icon::Step, "Step", INK, false)
+            })
+            .inner
             .clicked()
         {
             self.status = match self.state.step() {
@@ -57,57 +265,14 @@ impl EditorApp<'_> {
             };
         }
         if ui
-            .add_enabled(self.state.is_playing(), egui::Button::new("Stop"))
+            .add_enabled_ui(self.state.is_playing(), |ui| {
+                tool(ui, Icon::Stop, "Stop", AXES[0], false)
+            })
+            .inner
             .clicked()
         {
             self.state.stop();
             self.status = Some("已停止".to_string());
-        }
-    }
-
-    fn edit_controls(&mut self, ui: &mut egui::Ui) {
-        if ui.button("+ Entity").clicked() {
-            self.status = Some(match self.state.spawn_entity("entity") {
-                Ok(id) => format!("已新建实体 {}", id.raw()),
-                Err(err) => err,
-            });
-        }
-        if ui.button("Delete").clicked() {
-            self.status = Some(match self.state.delete_selected() {
-                Ok(()) => "已删除".to_string(),
-                Err(err) => err,
-            });
-        }
-        if ui.button("Undo").clicked() {
-            self.status = Some(match self.state.undo() {
-                Ok(true) => "已撤销".to_string(),
-                Ok(false) => "没有可撤销操作".to_string(),
-                Err(err) => err,
-            });
-        }
-        if ui.button("Redo").clicked() {
-            self.status = Some(match self.state.redo() {
-                Ok(true) => "已重做".to_string(),
-                Ok(false) => "没有可重做操作".to_string(),
-                Err(err) => err,
-            });
-        }
-        ui.separator();
-        ui.selectable_value(&mut self.gizmo_mode, GizmoMode::Translate, "Move");
-        ui.selectable_value(&mut self.gizmo_mode, GizmoMode::Rotate, "Rotate");
-        ui.selectable_value(&mut self.gizmo_mode, GizmoMode::Scale, "Scale");
-        ui.checkbox(&mut self.snap, "Snap");
-        ui.add_enabled(
-            self.snap,
-            egui::DragValue::new(&mut self.grid)
-                .speed(0.05)
-                .range(0.01..=10.0),
-        );
-        if ui.button("Save").clicked() {
-            self.status = Some(match self.state.save() {
-                Ok(()) => "已保存".to_string(),
-                Err(err) => err,
-            });
         }
     }
 
@@ -117,7 +282,8 @@ impl EditorApp<'_> {
                 .desired_width(240.0)
                 .hint_text("预制体路径"),
         );
-        for value in &mut self.prefab_position {
+        for (i, value) in self.prefab_position.iter_mut().enumerate() {
+            ui.colored_label(AXES[i], ["X", "Y", "Z"][i]);
             ui.add(egui::DragValue::new(value).speed(0.1));
         }
         if ui
@@ -133,24 +299,6 @@ impl EditorApp<'_> {
                     Err(err) => err,
                 },
             );
-        }
-        if ui
-            .add_enabled(self.state.can_apply_prefab(), egui::Button::new("Apply"))
-            .clicked()
-        {
-            self.status = Some(match self.state.apply_selected_prefab() {
-                Ok(count) => format!("已将 {count} 个实体的值写回预制体"),
-                Err(err) => err,
-            });
-        }
-        if ui
-            .add_enabled(self.state.can_revert_prefab(), egui::Button::new("Revert"))
-            .clicked()
-        {
-            self.status = Some(match self.state.revert_selected_prefab() {
-                Ok(count) => format!("已还原 {count} 个实体"),
-                Err(err) => err,
-            });
         }
     }
 }

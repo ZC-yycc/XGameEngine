@@ -13,6 +13,7 @@ pub(crate) const MAX_ASSETS: usize = 2000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AssetKind {
     Model,
+    Material,
     Texture,
     Audio,
     Prefab,
@@ -28,6 +29,8 @@ impl AssetKind {
         let path = path.to_ascii_lowercase();
         if path.ends_with(".glb") || path.ends_with(".gltf") {
             Self::Model
+        } else if path.ends_with(".mat") {
+            Self::Material
         } else if path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") {
             Self::Texture
         } else if path.ends_with(".wav") || path.ends_with(".ogg") {
@@ -42,6 +45,7 @@ impl AssetKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Model => "model",
+            Self::Material => "material",
             Self::Texture => "texture",
             Self::Audio => "audio",
             Self::Prefab => "prefab",

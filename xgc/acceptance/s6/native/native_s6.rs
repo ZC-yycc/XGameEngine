@@ -268,6 +268,7 @@ pub(super) fn run(
     check_city(&state);
     select_city_building(&mut state);
     let mut options = super::native_options();
+    options.viewport = options.viewport.with_inner_size([1280., 720.]);
     if mode == "actions" {
         surface::install_input(&mut options);
     }

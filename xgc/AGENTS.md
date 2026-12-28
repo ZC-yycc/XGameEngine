@@ -156,15 +156,15 @@ cargo run -q --release -p xgc-cli --offline -- bench
 | `crates/xgc-editor/src/lib.rs` | 编辑器无头状态：打开 / 保存 / 实体列表 / Inspector / Play / Undo/Redo / demo / 轨道相机 / 项目场景切换（脏场景与 Play 期间拒绝） |
 | `crates/xgc-editor/src/scene_ops.rs` | 项目场景切换：清单登记名 → 场景世界；脏场景与 Play 期间拒绝，切换后清空选择 / 撤销 / 重做 |
 | `crates/xgc-editor/src/assets_ops.rs` | `EditorState::assets()`：只读扫描清单内容目录，规范化与去重、确定性截断、隐藏 / 链接 / `.meta` 排除；不生成元数据 |
-| `crates/xgc-editor/src/app/assets_panel.rs` | 资产折叠面板：首次展开缓存，Refresh 手动刷新，虚拟列表与长路径省略；点选预制体只回填工具栏路径 |
+| `crates/xgc-editor/src/app/assets_panel.rs` | 底部资产浏览器：首次展开缓存，Refresh 手动刷新，路径与类型过滤，虚拟网格与长路径省略；点选预制体只回填工具栏路径 |
 | `crates/xgc-editor/src/app/assets_panel/tests.rs` | 资产回归：2000 条上限与排序、只读、Windows 隐藏属性、折叠 / 缓存 / 刷新、有效预制体点选不实例化 |
 | `crates/xgc-editor/src/play.rs` | Play / Pause / Step / Stop，固定步只改播放副本。登记场景用启动者的显式授权绑定共享原生行为宿主 |
 | `crates/xgc-editor/src/transform_ops.rs` | 位置 / 缩放 / 旋转 setter 与 Gizmo 旋转；无父节点同步 GlobalTransform；`snap` |
 | `crates/xgc-editor/src/prefab_ops.rs` | 预制体摆放在领号前构造共享计划，提交后选中根；按所选成员的 GUID 或项目相对路径加载来源并 Revert |
 | `crates/xgc-host/src/prefab/apply.rs` | 编辑器与 Agent 共用资产 Apply 计划和提交，预览不领号，提交时复核文件并清理已删除来源的撤销历史。变体字段差异由同目录 `variant.rs` 计算 |
 | `crates/xgc-editor/src/gizmo.rs` | 视口 MVP 投影与线段命中距离 |
-| `crates/xgc-editor/src/app.rs` | eframe 窗口：层级 / 场景列表 / 资产浏览 / wgpu 视口 / 选中高亮 / 轨道相机 / Move·Rotate·Scale Gizmo / 吸附 / Ctrl+Z、Ctrl+Y / 底部状态栏；`app/inspector.rs` 按 schema 递归生成控件并提交编辑事务，`app/inspector/containers.rs` 处理映射增删和枚举切换 |
-| `crates/xgc-editor/src/app/toolbar.rs` | 顶部工具栏：保存 / 预制体 / Revert / Play、Pause、Step、Resume、Stop / 吸附 |
+| `crates/xgc-editor/src/app.rs` | eframe 窗口和 wgpu 视口，实窗和截图共用 `app/workspace.rs` 面板布局、`app/theme.rs` 控件与矢量图标。`app/navigation.rs` 管理观察机位，`app/outliner.rs` 按拓扑代际缓存层级 ID，`app/inspector.rs` 按 schema 生成控件并提交编辑事务 |
+| `crates/xgc-editor/src/app/toolbar.rs` | 顶部编辑命令、快捷键、预制体和播放控制。视口工具与吸附位于 `app/workspace.rs` |
 | `crates/xgc-editor/src/main.rs` | `xgc-editor [项目目录 / project.xgc / 世界.json]`。可重复传入 `--trust-native-plugin`，只为本进程 Play 提供显式授权 |
 | `crates/xgc-asset/src/lib.rs` | 扫描 `.meta`、`guid://` → 路径的只读资产目录 |
 | `crates/xgc-asset/src/cook.rs` | `cook_project` / `pack_project` 共用依赖扫描与暂存发布，保留 `.meta` 与 glTF 外链。资产烹饪在完整清单和文件内容一致时复用已有产物 |

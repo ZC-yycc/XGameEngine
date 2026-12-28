@@ -97,12 +97,16 @@ def unpack_package(archive, name, expected_digest):
 
 def patch_app(original):
     app = once(original, "mod toolbar;", "mod toolbar;\n#[cfg(windows)]\nmod native_s6;")
-    app = once(app, "    hierarchy_keys: Vec<(EntityId, EntityKey)>,", "    hierarchy_keys: Vec<(EntityId, EntityKey)>,\n    #[cfg(windows)]\n    native_s6_stats: Option<xgc_render::RenderStats>,")
-    app = once(app, "            hierarchy_keys: Vec::new(),", "            hierarchy_keys: Vec::new(),\n            #[cfg(windows)]\n            native_s6_stats: None,")
-    app = once(app, '        if let Err(err) = result {\n            self.status = Some(format!("视口渲染失败：{err}"));', '''        #[cfg(windows)]
+    app = once(app, "    tree: outliner::Tree,", "    tree: outliner::Tree,\n    #[cfg(windows)]\n    native_s6_stats: Option<xgc_render::RenderStats>,")
+    app = once(app, "            tree: outliner::Tree::default(),", "            tree: outliner::Tree::default(),\n            #[cfg(windows)]\n            native_s6_stats: None,")
+    tail = '        result\n            .map(|_| ())\n            .map_err(|err| format!("视口渲染失败：{err}"))'
+    app = once(app, tail, '''        #[cfg(windows)]
         { self.native_s6_stats = result.as_ref().ok().copied(); }
-        if let Err(err) = result {
-            self.status = Some(format!("视口渲染失败：{err}"));''')
+''' + tail)
+    # S6 封存负载固定为 800×450，隔离采样程序显式指定尺寸，避免改变对照的像素量。
+    app = once(app, "fn render_size(&self, ui: &egui::Ui)", "fn render_size(&self, _ui: &egui::Ui)")
+    app = once(app, "        let size = ui.available_size() * ui.ctx().pixels_per_point();",
+               "        let size = egui::vec2(800., 450.);")
     signature = "pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Result {"
     return once(app, signature, signature + '''
     #[cfg(windows)]

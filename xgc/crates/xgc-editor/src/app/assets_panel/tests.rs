@@ -72,6 +72,17 @@ impl Project {
 }
 
 #[test]
+fn inspection_does_not_create_a_project_lock() {
+    let project = Project::new();
+    let lock = project.root().join(".xgc-project.lock");
+    std::fs::remove_file(&lock).unwrap();
+    for path in [project.root().to_owned(), project.root().join("main.json")] {
+        crate::headless_check(Some(path)).unwrap();
+        assert!(!lock.exists(), "只读检查不应取得作者锁");
+    }
+}
+
+#[test]
 fn viewport_resolves_guid_models_from_the_open_project() {
     let project = Project::new();
     let resources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame/Resources");
@@ -99,15 +110,13 @@ fn render(app: &mut EditorApp, ctx: &egui::Context, events: Vec<egui::Event>) ->
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(260.0, 720.0),
+                egui::vec2(1280.0, 720.0),
             )),
             events,
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                app.assets_panel(ui);
-            });
+            app.workspace(ctx, |_, _| {});
         },
     )
 }
@@ -141,6 +150,31 @@ fn click(app: &mut EditorApp, ctx: &egui::Context, pos: egui::Pos2) {
             ],
         );
     }
+}
+
+#[test]
+fn content_search_combines_path_and_kind_without_writing_the_project() {
+    let project = Project::new();
+    for name in ["Assets/wood.mat", "Assets/wood.png", "Assets/gold.mat"] {
+        project.write(name);
+    }
+    let mut app = project.app();
+    let ctx = egui::Context::default();
+    app.content_open = Some(true);
+    app.asset_kind = Some(AssetKind::Material);
+    let output = render(&mut app, &ctx, Vec::new());
+    click(&mut app, &ctx, text_position(&output, "Search assets"));
+    render(&mut app, &ctx, vec![egui::Event::Text("WOOD".into())]);
+    let output = render(&mut app, &ctx, vec![]);
+    text_position(&output, "wood.mat");
+    for name in ["wood.png", "gold.mat"] {
+        assert!(!output
+            .shapes
+            .iter()
+            .any(|item| matches!(&item.shape,Shape::Text(t) if t.galley.text()==name)));
+    }
+    assert!(!project.root().join("Assets/wood.mat.meta").exists());
+    assert!(app.state.world().is_empty() && !app.state.is_dirty());
 }
 
 #[test]
@@ -236,10 +270,10 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     render(&mut app, &ctx, Vec::new());
     let output = render(&mut app, &ctx, Vec::new());
     assert!(app.assets.is_none(), "折叠的资产面板不能扫盘");
-    click(&mut app, &ctx, text_position(&output, "Assets"));
+    click(&mut app, &ctx, text_position(&output, "Content Browser"));
     let output = render(&mut app, &ctx, Vec::new());
     assert_eq!(app.assets.as_ref().unwrap().len(), 1);
-    click(&mut app, &ctx, text_position(&output, "[prefab]"));
+    click(&mut app, &ctx, text_position(&output, "Pillar.prefab.json"));
     assert_eq!(app.selected_asset.as_deref(), Some(prefab));
     assert_eq!(app.prefab_path, prefab);
     assert_eq!(app.state.world().len(), 0, "选择预制体不能自动实例化");

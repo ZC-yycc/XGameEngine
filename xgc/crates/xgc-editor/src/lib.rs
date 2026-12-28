@@ -50,10 +50,10 @@ pub struct ComponentRow {
 }
 
 /// 只读打开编辑器状态，供 CI 与 Agent 验证编辑器入口不依赖原生窗口。
-/// 这里复用 `EditorState::open`，不创建 eframe 视口，也不写项目文件。
+/// 与截图共用只读加载路径，不创建 eframe 视口或项目锁文件。
 pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     let state = match path {
-        Some(path) => EditorState::open(path)?,
+        Some(path) => EditorState::load(&path, false)?,
         None => EditorState::demo(),
     };
     let project = state.project_name().unwrap_or("-");
@@ -77,7 +77,7 @@ pub fn ui_shot(
     output: PathBuf,
 ) -> Result<String, String> {
     let state = match path {
-        Some(path) => EditorState::open(path)?,
+        Some(path) => EditorState::load(&path, false)?,
         None => EditorState::demo(),
     };
     app::render_ui_shot(state, width, height, &output)?;
@@ -176,7 +176,11 @@ impl EditorState {
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, String> {
-        let path = path.as_ref();
+        Self::load(path.as_ref(), true)
+    }
+
+    // 截图和无头检查只读现存字节，作者入口才取得项目锁、恢复事务。
+    fn load(path: &Path, authoring: bool) -> Result<Self, String> {
         let is_project = path.is_dir()
             || path
                 .file_name()
@@ -191,7 +195,15 @@ impl EditorState {
                 .map_err(|err| format!("读取所属项目失败：{err}"))?
         };
         let (scene_path, data, bytes) = if let Some((session, scene)) = &binding {
-            session.load_scene_for_authoring(scene).map_err(|err| {
+            let loaded = if authoring {
+                session.load_scene_for_authoring(scene)
+            } else {
+                session.canonical_scene_path(scene).and_then(|path| {
+                    let (data, bytes) = load_world_with_bytes(&path)?;
+                    Ok((path, data, bytes))
+                })
+            };
+            loaded.map_err(|err| {
                 if is_project {
                     format!("读取入口场景失败：{err}")
                 } else {
@@ -281,59 +293,6 @@ impl EditorState {
             Some(session) => session.selected = id,
             None => self.selected = id,
         }
-    }
-
-    pub fn camera_entity(&self) -> Option<EntityId> {
-        let mut selected: Option<EntityId> = None;
-        self.world.for_each::<Camera>(|key, camera| {
-            if !camera.active {
-                return;
-            }
-            let Some(entity) = self.world.entity(key) else {
-                return;
-            };
-            if selected.is_none_or(|existing| entity < existing) {
-                selected = Some(entity);
-            }
-        });
-        selected
-    }
-
-    /// 轨道相机：yaw 绕 Y、pitch 抬升、distance 为半径；写 Transform 与 GlobalTransform。
-    pub fn set_camera_orbit(&mut self, yaw: f32, pitch: f32, distance: f32) -> Result<(), String> {
-        if self.is_playing() {
-            return Err("Play 期间不能编辑场景相机".to_string());
-        }
-        let id = self
-            .camera_entity()
-            .ok_or_else(|| "场景没有 active 相机".to_string())?;
-        let key = self
-            .world
-            .key(id)
-            .ok_or_else(|| format!("相机实体 {} 不存在", id.raw()))?;
-        let distance = distance.max(0.1);
-        let (sin_yaw, cos_yaw) = yaw.sin_cos();
-        let (sin_pitch, cos_pitch) = pitch.sin_cos();
-        let position = [
-            distance * sin_yaw * cos_pitch,
-            -distance * sin_pitch,
-            distance * cos_yaw * cos_pitch,
-        ];
-        let rotation = quat_mul(
-            [0.0, sin_yaw * 0.5, 0.0, cos_yaw * 0.5],
-            [sin_pitch * 0.5, 0.0, 0.0, cos_pitch * 0.5],
-        );
-        self.prepare_untracked_edit();
-        if let Some(transform) = self.world.get_mut::<Transform>(key) {
-            transform.position = position;
-            transform.rotation = rotation;
-        }
-        if let Some(transform) = self.world.get_mut::<GlobalTransform>(key) {
-            transform.position = position;
-            transform.rotation = rotation;
-        }
-        self.dirty = true;
-        Ok(())
     }
 
     fn component_registry(&self) -> &Registry {
@@ -587,13 +546,4 @@ impl EditorState {
         self.dirty = false;
         Ok(())
     }
-}
-
-fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ]
 }

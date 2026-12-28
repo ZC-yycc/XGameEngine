@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::gizmo::project;
+use xgc_render::camera_view_projection;
 
 const SCREEN: [f32; 2] = [800.0, 450.0];
 
@@ -48,6 +49,103 @@ fn pointer_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
         pressed,
         modifiers: egui::Modifiers::default(),
     }
+}
+
+#[test]
+#[ignore = "需要真实 wgpu 设备，串行验证工作区面板和视口拾取"]
+fn workspace_click_selects_mesh_and_clears_on_background() {
+    let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    let hash = app.state.world().state_hash();
+    let target = app.state.entities()[1].id;
+    let ctx = egui::Context::default();
+    install_fonts(&ctx);
+    let gpu = GpuContext::headless().unwrap();
+    let mut painter = egui_wgpu::Renderer::new(
+        gpu.device(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        None,
+        1,
+        false,
+    );
+    let mut context = Some(gpu);
+    let mut frame = |app: &mut EditorApp<'_>, events| {
+        let mut rect = egui::Rect::NOTHING;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 720.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                app.workspace(ctx, |app, ui| {
+                    rect = ui.available_rect_before_wrap();
+                    app.ensure_viewport(app.render_size(ui), &mut painter, || {
+                        context.take().unwrap()
+                    });
+                    app.canvas(ui, Instant::now(), None).unwrap();
+                });
+            },
+        );
+        rect
+    };
+    let rect = frame(&mut app, vec![]);
+    assert!(rect.height() > 500. && rect.width() > 650.);
+    for (pos, expected) in [
+        (rect.center(), Some(target)),
+        (rect.min + egui::Vec2::splat(15.), None),
+    ] {
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
+            );
+        }
+        assert_eq!(app.state.selected(), expected);
+        frame(&mut app, vec![]);
+        assert_eq!(app.last_selection, expected);
+    }
+    assert_eq!(app.state.world().state_hash(), hash);
+    assert!(!app.state.is_dirty());
+}
+
+#[test]
+fn secondary_drag_over_handle_never_edits_an_object() {
+    let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    let id = app.state.entities()[1].id;
+    app.state.select(Some(id));
+    let hash = app.state.world().state_hash();
+    let ctx = egui::Context::default();
+    let mut rect = None;
+    let pos = egui::pos2(442.0, 225.0);
+    run_frame(&ctx, &mut app, vec![], &mut rect);
+    run_frame(
+        &ctx,
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        &mut rect,
+    );
+    for delta in [5.0, 10.0, 20.0, 40.0] {
+        run_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::PointerMoved(pos + egui::vec2(delta, 0.0))],
+            &mut rect,
+        );
+    }
+    assert_eq!(app.state.world().state_hash(), hash);
+    assert!(!app.state.can_undo());
+    assert!(!app.state.is_dirty());
 }
 
 #[test]

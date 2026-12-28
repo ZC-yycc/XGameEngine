@@ -125,6 +125,7 @@ fn save_test_prefab(root: &Path, label: &str, asset: &World) -> PathBuf {
 
 fn prefab_app(state: EditorState, path: &Path) -> EditorApp<'static> {
     let mut app = EditorApp::new(state, Default::default());
+    app.prefab_open = true;
     app.prefab_path = path.to_str().unwrap().to_owned();
     app.prefab_position = PLACEMENT;
     app

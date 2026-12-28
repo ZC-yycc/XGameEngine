@@ -15,13 +15,11 @@ from PIL import ImageGrab
 XGC = Path(__file__).resolve().parents[3]
 SOURCE = XGC / "acceptance/real-project/LanternHarbor-xgc"
 SCENE = Path("scenes/harbor.json")
-# 客户区坐标，100% 缩放。DockPostB 的红色端点由栈道相机投影到 16:9 视口。
-# 第三个数为一世界单位的水平屏幕长度，取整误差小于吸附半步。
-GRIP = {1280: (676, 336, 26), 1440: (778, 328, 33), 1920: (1062, 310, 46)}
+WIDTHS = (1280, 1440, 1920)
 MODE = {
-    "move": (426, "position", [-3.0, 0.5, 3.5]),
-    "rotate": (477, "rotation", [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]),
-    "scale": (525, "scale", [1.2, 1.1, 0.18]),
+    "move": (153, "position", [-3.0, 0.5, 3.5]),
+    "rotate": (223, "rotation", [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]),
+    "scale": (300, "scale", [1.2, 1.1, 0.18]),
 }
 U = C.WinDLL("user32", use_last_error=True)
 U.SetProcessDPIAware()
@@ -36,6 +34,16 @@ U.SetWindowPos.argtypes = [W.HWND, W.HWND, C.c_int, C.c_int, C.c_int, C.c_int, W
 def require(ok, reason):
     if not ok:
         raise RuntimeError(reason)
+
+
+def viewport_edges(shot):
+    # 窗口改尺寸时会保留用户面板宽度，以港口顶部没有物体的天空横线测量视口。
+    sky = shot.getpixel((shot.width // 2, 117))
+    require(min(sky) > 120, "港口视口顶部被遮挡")
+    xs = [x for x in range(shot.width)
+          if all(abs(a - b) <= 4 for a, b in zip(shot.getpixel((x, 117)), sky))]
+    require(len(xs) >= shot.width // 2 and xs[-1] - xs[0] + 1 == len(xs), "无法定位视口边界")
+    return xs[0], xs[-1] + 1
 
 
 def sha(path):
@@ -93,7 +101,7 @@ class Window:
         time.sleep(2)
         self.guard(20, 20, active=False)
         if U.GetForegroundWindow() != self.hwnd:
-            self.click(40, 48, active=False)
+            self.click(45, 20, active=False)
 
     def guard(self, x, y, active=True):
         pt, rect = W.POINT(), W.RECT()
@@ -122,7 +130,7 @@ class Window:
             U.mouse_event(2, 0, 0, 0, 0)
             time.sleep(0.12)
             if distance:
-                # 第一次移动必须超过 egui 的拖动判据且仍在端点的 12 px 命中半径内。
+                # 第一次移动超过 egui 的拖动判据，再分帧移动到目标。
                 for i in range(8):
                     self.point(x - 9 - round((distance - 9) * i / 7), y)
         finally:
@@ -143,7 +151,7 @@ class Window:
     def save(self, name):
         scene = self.out / "project" / SCENE
         previous = scene.stat().st_mtime_ns
-        self.click(668, 10)
+        self.click(40, 55)
         # 等待原子替换完成。Windows 在替换期间可能短暂拒绝读，反复打开也会干扰替换。
         deadline = time.monotonic() + 20
         while True:
@@ -152,7 +160,7 @@ class Window:
                     break
             except (FileNotFoundError, PermissionError):
                 pass
-            self.guard(668, 10)
+            self.guard(40, 55)
             require(time.monotonic() < deadline, f"{name} 未观察到场景更新")
             time.sleep(0.1)
         time.sleep(0.45)
@@ -220,22 +228,25 @@ def trial(bin_dir, case, width, mode, left, baseline):
             window.click(52, 260)
             before = window.save("baseline")
             require(sha(case / "baseline.json") == baseline, "编辑器与 CLI 的无编辑保存结果不同")
-            window.click(MODE[mode][0], 10)
+            left_edge, right_edge = viewport_edges(window.capture("baseline"))
+            window.click(left_edge + MODE[mode][0], 93)
             shot = window.capture("selected")
-            x, y, distance = GRIP[width]
-            require(any(shot.getpixel((i, j)) == (230, 80, 80)
-                        for i in range(x - 3, x + 4) for j in range(y - 3, y + 4)),
+            # 客户区高 720，港口 X 轴朝左，一世界单位约 42 px。复核投影点确有红色手柄。
+            x, y, distance = (left_edge + right_edge) // 2 + 138, 346, 42
+            # 旋转使用半径 5 px 的空心圆，中心本身可能没有红色像素。
+            require(sum(shot.getpixel((i, j)) == (230, 80, 80)
+                        for i in range(x - 6, x + 7) for j in range(y - 6, y + 7)) >= 4,
                     f"未找到红色 X 手柄 {(x,y)}")
             window.click(x, y, distance)
             window.capture("dragged")
             saved = window.save("saved")
             window.capture("saved")
             change = validate(before, saved, mode)
-            window.click(322, 10)
+            window.click(105, 55)
             undone = window.save("undo")
             require(undone == before and sha(case / "undo.json") == baseline,
                     "一次 Undo 未逐字节恢复拖动前场景")
-            window.click(366, 10)
+            window.click(175, 55)
             window.save("redo")
             require(sha(case / "redo.json") == sha(case / "saved.json"), "Redo 未逐字节恢复场景")
         finally:
@@ -265,7 +276,7 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--left", type=int, default=0, help="客户区左边缘的屏幕横坐标")
-    parser.add_argument("--width", type=int, choices=GRIP)
+    parser.add_argument("--width", type=int, choices=WIDTHS)
     parser.add_argument("--mode", choices=MODE)
     args = parser.parse_args()
     out = args.out.resolve()
@@ -275,7 +286,7 @@ def main():
     report = dict(editor=sha(bindir / "xgc-editor.exe"), cli=sha(bindir / "xgc.exe"),
                   source=sha(SOURCE / SCENE), runs=[])
     report["baseline"] = save_baseline(bindir, out / "reference")
-    for width in [args.width] if args.width else GRIP:
+    for width in [args.width] if args.width else WIDTHS:
         for mode in [args.mode] if args.mode else MODE:
             time.sleep(3.2)
             result = trial(bindir, out / f"{width}-{mode}", width, mode, args.left, report["baseline"])

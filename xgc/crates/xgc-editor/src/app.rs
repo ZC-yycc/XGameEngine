@@ -5,7 +5,11 @@ use std::time::{Duration, Instant};
 
 mod assets_panel;
 mod inspector;
+mod navigation;
+mod outliner;
+mod theme;
 mod toolbar;
+mod workspace;
 
 #[cfg(test)]
 mod editor_city_tests;
@@ -19,7 +23,7 @@ mod hud_tests;
 mod reload_tests;
 
 use eframe::egui;
-use eframe::egui_wgpu::{self, RenderState};
+use eframe::egui_wgpu;
 use eframe::icon_data::IconDataExt;
 use eframe::wgpu;
 use xgc_host::native::NativePluginTrust;
@@ -34,8 +38,7 @@ use xgc_render::{GpuContext, MeshCache, Renderer};
 use crate::gizmo::{distance_to_segment, project};
 use crate::transform_ops::snap;
 use crate::{AssetEntry, EditorState};
-use xgc_base::{EntityId, EntityKey};
-use xgc_render::camera_view_projection;
+use xgc_base::EntityId;
 
 struct Viewport {
     size: [u32; 2],
@@ -74,9 +77,15 @@ pub struct EditorApp<'a> {
     status: Option<String>,
     fonts_installed: bool,
     viewport: Option<Viewport>,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
+    orbit: navigation::Orbit,
+    object_query: String,
+    field_query: String,
+    asset_query: String,
+    asset_kind: Option<crate::AssetKind>,
+    content_open: Option<bool>,
+    immersive: bool,
+    prefab_open: bool,
+    last_selection: Option<EntityId>,
     gizmo: Option<GizmoDrag>,
     gizmo_mode: GizmoMode,
     snap: bool,
@@ -91,7 +100,7 @@ pub struct EditorApp<'a> {
     play_audio: WindowAudio,
     assets: Option<Vec<AssetEntry>>,
     selected_asset: Option<String>,
-    hierarchy_keys: Vec<(EntityId, EntityKey)>,
+    tree: outliner::Tree,
 }
 
 /// 在不创建原生窗口的情况下合成编辑器视口截图。
@@ -117,77 +126,40 @@ pub(crate) fn render_ui_shot(
     if let Some(entity) = first_entity {
         app.state.select(Some(entity));
     }
-    // 无头入口与真实编辑器共用生产 Renderer。这样截图中的中央区域会显示实际
-    // 场景视口，面板仍由同一套 egui 绘制函数负责，避免验收图只证明面板存在。
-    const VIEWPORT_SIZE: [u32; 2] = [800, 450];
-    let viewport_texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("xgc-editor-ui-shot-viewport"),
-        size: wgpu::Extent3d {
-            width: VIEWPORT_SIZE[0],
-            height: VIEWPORT_SIZE[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    let mut viewport_renderer = Renderer::new(app.viewport_meshes());
-    if let Some(project) = &app.state.project {
-        let manifest = project.manifest();
-        viewport_renderer.apply_project_settings(&gpu, manifest.render, manifest.quality);
-    }
-    viewport_renderer
-        .render_selected(
-            &gpu,
-            &viewport_texture,
-            app.state.world(),
-            app.state.selected(),
-        )
-        .map_err(|err| format!("渲染编辑器截图视口失败：{err}"))?;
-
-    let (device, queue) = (gpu.device(), gpu.queue());
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let mut renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
-    let viewport_view = viewport_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let viewport_id =
-        renderer.register_native_texture(device, &viewport_view, wgpu::FilterMode::Linear);
+    let mut renderer = egui_wgpu::Renderer::new(gpu.device(), format, None, 1, false);
+    let mut context = Some(gpu);
+    let mut error = None;
+    let screen_rect = Some(egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        egui::vec2(width as f32, height as f32),
+    ));
     let output = ctx.run(
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width as f32, height as f32),
-            )),
+            screen_rect,
             ..Default::default()
         },
         |ctx| {
-            egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| app.toolbar(ui));
-            egui::TopBottomPanel::bottom("xgc-status").show(ctx, |ui| {
-                ui.strong("EDIT");
-                ui.separator();
-                ui.label(app.state.path().map_or("未打开场景", |path| {
-                    path.to_str().unwrap_or("未打开场景")
-                }));
-            });
-            egui::SidePanel::left("xgc-hierarchy")
-                .default_width(260.0)
-                .show(ctx, |ui| app.hierarchy(ui));
-            egui::SidePanel::right("xgc-inspector")
-                .default_width(360.0)
-                .width_range(280.0..=460.0)
-                .show(ctx, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    app.inspector(ui);
+            // 滚动区和停靠面板首遍只测量，第二遍使用已经确定的裁剪矩形。
+            if ctx.cumulative_pass_nr() == 0 {
+                ctx.request_discard("编辑器截图布局测量");
+            }
+            app.workspace(ctx, |app, ui| {
+                let size = app.render_size(ui);
+                app.ensure_viewport(size, &mut renderer, || {
+                    context.take().expect("首帧创建视口")
                 });
-            egui::CentralPanel::default().show(ctx, |ui| {
-                if let Some(rect) = fit_viewport(ui.available_rect_before_wrap(), VIEWPORT_SIZE) {
-                    ui.put(rect, egui::Image::new((viewport_id, rect.size())));
+                if let Err(err) = app.canvas(ui, Instant::now(), None) {
+                    error = Some(err);
                 }
             });
         },
     );
+    if let Some(err) = error {
+        return Err(err);
+    }
+    let gpu = &app.viewport.as_ref().ok_or("视口初始化失败")?.context;
+    let (device, queue) = (gpu.device(), gpu.queue());
     let dimensions = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [width, height],
         pixels_per_point: output.pixels_per_point,
@@ -250,14 +222,20 @@ pub(crate) fn render_ui_shot(
 impl<'a> EditorApp<'a> {
     pub fn new(state: EditorState, play_trust: NativePluginTrust<'a>) -> Self {
         Self {
+            orbit: navigation::Orbit::from_world(state.world()),
             state,
             play_trust,
             status: None,
             fonts_installed: false,
             viewport: None,
-            yaw: 0.0,
-            pitch: 0.0,
-            distance: 5.0,
+            object_query: String::new(),
+            field_query: String::new(),
+            asset_query: String::new(),
+            asset_kind: None,
+            content_open: None,
+            immersive: false,
+            prefab_open: false,
+            last_selection: None,
             gizmo: None,
             gizmo_mode: GizmoMode::Translate,
             snap: true,
@@ -272,7 +250,7 @@ impl<'a> EditorApp<'a> {
             play_audio: WindowAudio::default(),
             assets: None,
             selected_asset: None,
-            hierarchy_keys: Vec::new(),
+            tree: outliner::Tree::default(),
         }
     }
 
@@ -280,12 +258,12 @@ impl<'a> EditorApp<'a> {
         MeshCache::with_assets(self.state.asset_paths())
     }
 
-    fn ensure_viewport(&mut self, render_state: &RenderState) {
-        let size = if self.state.is_playing() {
-            DEFAULT_UI_VIEWPORT
-        } else {
-            [800, 450]
-        };
+    fn ensure_viewport(
+        &mut self,
+        size: [u32; 2],
+        painter: &mut egui_wgpu::Renderer,
+        make_context: impl FnOnce() -> GpuContext,
+    ) {
         if self
             .viewport
             .as_ref()
@@ -295,16 +273,11 @@ impl<'a> EditorApp<'a> {
         }
         let (renderer, context) = match self.viewport.take() {
             Some(old) => {
-                render_state.renderer.write().free_texture(&old.id);
+                painter.free_texture(&old.id);
                 (old.renderer, old.context)
             }
             None => {
-                let context = GpuContext::from_arc(
-                    render_state.device.clone(),
-                    render_state.queue.clone(),
-                    render_state.adapter.get_info(),
-                    xgc_render::preferred_sample_count(&render_state.adapter),
-                );
+                let context = make_context();
                 let mut renderer = Renderer::new(self.viewport_meshes());
                 if let Some(project) = &self.state.project {
                     let manifest = project.manifest();
@@ -328,11 +301,7 @@ impl<'a> EditorApp<'a> {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let id = render_state.renderer.write().register_native_texture(
-            context.device(),
-            &view,
-            wgpu::FilterMode::Linear,
-        );
+        let id = painter.register_native_texture(context.device(), &view, wgpu::FilterMode::Linear);
         self.viewport = Some(Viewport {
             size,
             texture,
@@ -342,27 +311,29 @@ impl<'a> EditorApp<'a> {
         });
     }
 
-    fn render_viewport(&mut self) {
+    fn render_viewport(&mut self) -> Result<(), String> {
         let particles = self.state.particle_quads().to_vec();
-        let Some(viewport) = &mut self.viewport else {
-            return;
-        };
+        let viewport = self
+            .viewport
+            .as_mut()
+            .ok_or("没有 wgpu 渲染后端，视口不可用")?;
         viewport.renderer.set_particles(particles);
         let result = if self.state.is_playing() {
             viewport
                 .renderer
                 .render_game(&viewport.context, &viewport.texture, self.state.world())
         } else {
-            viewport.renderer.render_selected(
+            viewport.renderer.render_view(
                 &viewport.context,
                 &viewport.texture,
                 self.state.world(),
+                self.orbit.view(viewport.size),
                 self.state.selected(),
             )
         };
-        if let Err(err) = result {
-            self.status = Some(format!("视口渲染失败：{err}"));
-        }
+        result
+            .map(|_| ())
+            .map_err(|err| format!("视口渲染失败：{err}"))
     }
 
     fn paint_gizmo(
@@ -379,10 +350,7 @@ impl<'a> EditorApp<'a> {
             return;
         };
         let size = [image_rect.width(), image_rect.height()];
-        let Some(mvp) = camera_view_projection(self.state.world(), render_size[0], render_size[1])
-        else {
-            return;
-        };
+        let (mvp, _) = self.orbit.view(render_size);
         let Some(origin) =
             project(mvp, position, size).map(|point| point + image_rect.min.to_vec2())
         else {
@@ -405,13 +373,44 @@ impl<'a> EditorApp<'a> {
             else {
                 continue;
             };
-            painter.line_segment([origin, end], egui::Stroke::new(2.0_f32, color));
-            painter.circle_filled(end, 3.0, color);
+            if (end - origin).length_sq() < 4. {
+                continue;
+            }
+            let stroke = egui::Stroke::new(2.5, color);
+            painter.line_segment(
+                [origin, end],
+                egui::Stroke::new(4., egui::Color32::from_black_alpha(115)),
+            );
+            painter.line_segment([origin, end], stroke);
+            match self.gizmo_mode {
+                GizmoMode::Translate => {
+                    let d = (end - origin).normalized();
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![
+                            end + d * 4.,
+                            end - d * 8. + d.rot90() * 4.,
+                            end - d * 8. - d.rot90() * 4.,
+                        ],
+                        color,
+                        egui::Stroke::NONE,
+                    ));
+                }
+                GizmoMode::Rotate => {
+                    painter.circle_stroke(end, 5., stroke);
+                }
+                GizmoMode::Scale => {
+                    painter.rect_filled(
+                        egui::Rect::from_center_size(end, egui::Vec2::splat(8.)),
+                        1.,
+                        color,
+                    );
+                }
+            }
             handles.push((axis, end));
         }
 
-        if response.drag_started() {
-            if let Some(pointer) = response.interact_pointer_pos() {
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(pointer) = response.ctx.input(|i| i.pointer.press_origin()) {
                 let mut best: Option<([f32; 3], egui::Pos2, f32)> = None;
                 for (axis, end) in &handles {
                     let distance = distance_to_segment(pointer, origin, *end);
@@ -441,7 +440,7 @@ impl<'a> EditorApp<'a> {
                 }
             }
         }
-        if response.dragged() {
+        if response.dragged_by(egui::PointerButton::Primary) {
             if let Some(drag) = &mut self.gizmo {
                 drag.accumulated +=
                     response.drag_delta().dot(drag.direction) / drag.pixels_per_unit;
@@ -498,52 +497,53 @@ impl<'a> EditorApp<'a> {
         }
     }
 
-    fn hierarchy(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Hierarchy");
-        let scenes: Vec<_> = self.state.scenes().map(str::to_owned).collect();
-        if !scenes.is_empty() {
-            ui.label("Scenes");
-            let current = self.state.current_scene().map(str::to_owned);
-            for scene in &scenes {
-                if ui
-                    .selectable_label(current.as_deref() == Some(scene.as_str()), scene)
-                    .clicked()
-                {
-                    match self.state.open_scene(scene) {
-                        Ok(()) => self.status = Some(format!("已打开场景 {scene}")),
-                        Err(err) => self.status = Some(err),
-                    }
-                }
-            }
-            ui.separator();
+    fn render_size(&self, ui: &egui::Ui) -> [u32; 2] {
+        if self.state.is_playing() {
+            return DEFAULT_UI_VIEWPORT;
         }
-        self.assets_panel(ui);
-        let selected = self.state.selected();
-        self.state.collect_entity_keys(&mut self.hierarchy_keys);
-        let row_height = (ui.text_style_height(&egui::TextStyle::Button)
-            + 2.0 * ui.spacing().button_padding.y)
-            .max(ui.spacing().interact_size.y);
-        egui::ScrollArea::vertical()
-            // 可见名称变短时，滚轮命中区仍覆盖整个列表宽度。
-            .auto_shrink([false, true])
-            .show_rows(ui, row_height, self.hierarchy_keys.len(), |ui, rows| {
-                // 行高固定，长名称截断，悬停仍可看到完整名称和父 ID。
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                for &(id, key) in &self.hierarchy_keys[rows] {
-                    let row = self.state.entity_row(id, key);
-                    let label = match row.parent {
-                        Some(parent) => format!("{id}  {}  (parent {parent})", row.name),
-                        None => format!("{id}  {}", row.name),
-                    };
-                    let response = ui
-                        .push_id(id, |ui| ui.selectable_label(selected == Some(id), &label))
-                        .inner
-                        .on_hover_text(label);
-                    if response.clicked() {
-                        self.state.select(Some(id));
-                    }
-                }
-            });
+        let size = ui.available_size() * ui.ctx().pixels_per_point();
+        let factor = (4096. / size.max_elem()).min(1.);
+        [size.x, size.y].map(|d| (d * factor).round().max(1.) as u32)
+    }
+
+    fn canvas(
+        &mut self,
+        ui: &mut egui::Ui,
+        now: Instant,
+        play_scene: Option<u64>,
+    ) -> Result<(), String> {
+        let viewport = self.viewport.as_ref().ok_or("没有渲染设备")?;
+        let (id, size) = (viewport.id, viewport.size);
+        let available = ui.available_rect_before_wrap();
+        let rect = fit_viewport(available, size);
+        self.tick_play(ui.ctx(), now, rect);
+        if play_scene != self.state.play_scene_generation() {
+            if let Some(viewport) = &mut self.viewport {
+                viewport.renderer.reset_taa_history();
+            }
+        }
+        let Some(rect) = rect.filter(|r| r.is_positive()) else {
+            return Ok(());
+        };
+        let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+        if !self.state.is_playing() {
+            self.navigate(&response, size);
+        }
+        self.render_viewport()?;
+        let painter = ui.painter_at(rect);
+        painter.image(
+            id,
+            rect,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+            egui::Color32::WHITE,
+        );
+        if self.state.is_playing() {
+            self.gizmo = None;
+        } else {
+            self.paint_gizmo(&painter, rect, &response, size);
+            self.compass(&painter, rect);
+        }
+        Ok(())
     }
     fn poll_play_scripts(&mut self, ctx: &egui::Context, now: Instant) {
         const INTERVAL: Duration = Duration::from_secs(1);
@@ -622,121 +622,32 @@ impl eframe::App for EditorApp<'_> {
             install_fonts(ctx);
             self.fonts_installed = true;
         }
-        let (undo, redo) = ctx.input(|input| {
-            let command = input.modifiers.command;
-            (
-                command && input.key_pressed(egui::Key::Z) && !input.modifiers.shift,
-                command
-                    && (input.key_pressed(egui::Key::Y)
-                        || (input.modifiers.shift && input.key_pressed(egui::Key::Z))),
-            )
-        });
-        if undo && !self.state.is_playing() {
-            self.status = Some(match self.state.undo() {
-                Ok(true) => "已撤销".to_string(),
-                Ok(false) => "没有可撤销操作".to_string(),
-                Err(err) => err,
-            });
-        }
-        if redo && !self.state.is_playing() {
-            self.status = Some(match self.state.redo() {
-                Ok(true) => "已重做".to_string(),
-                Ok(false) => "没有可重做操作".to_string(),
-                Err(err) => err,
-            });
-        }
         let now = Instant::now();
         let play_scene = self.state.play_scene_generation();
         // 工具栏可以执行暂停单步，先处理到期的脚本修改再画按钮。
         self.poll_play_scripts(ctx, now);
-        egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| self.toolbar(ui));
-        if let Some(render_state) = frame.wgpu_render_state() {
-            self.ensure_viewport(render_state);
-        }
-        egui::TopBottomPanel::bottom("xgc-status").show(ctx, |ui| {
-            let mode = if self.state.is_paused() {
-                "PAUSED"
-            } else if self.state.is_playing() {
-                "PLAY"
-            } else {
-                "EDIT"
-            };
-            ui.horizontal(|ui| {
-                ui.strong(mode);
-                if self.state.is_dirty() {
-                    ui.label("未保存");
-                }
-                ui.separator();
-                let path = self.state.path().map(|path| path.to_string_lossy());
-                let text = self
-                    .status
-                    .as_deref()
-                    .or(path.as_deref())
-                    .unwrap_or("未打开场景");
-                ui.add(egui::Label::new(text).truncate())
-                    .on_hover_text(text);
-            });
-        });
-        egui::SidePanel::left("xgc-hierarchy")
-            .default_width(260.0)
-            .show(ctx, |ui| self.hierarchy(ui));
-        egui::SidePanel::right("xgc-inspector")
-            .default_width(360.0)
-            .width_range(280.0..=460.0)
-            .show(ctx, |ui| {
-                ui.set_min_width(ui.available_width());
-                self.inspector(ui);
-            });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let image_rect = self
-                .viewport
-                .as_ref()
-                .and_then(|viewport| fit_viewport(ui.available_rect_before_wrap(), viewport.size));
-            self.tick_play(ctx, now, image_rect);
-            if play_scene != self.state.play_scene_generation() {
-                if let Some(viewport) = &mut self.viewport {
-                    viewport.renderer.reset_taa_history();
-                }
-            }
-            self.render_viewport();
-            let Some(viewport) = &self.viewport else {
+        self.workspace(ctx, |app, ui| {
+            let Some(rs) = frame.wgpu_render_state() else {
                 ui.label("没有 wgpu 渲染后端，视口不可用");
                 return;
             };
-            let Some(image_rect) = image_rect else {
-                return;
-            };
-            let render_size = viewport.size;
-            let response = ui.allocate_rect(image_rect, egui::Sense::click_and_drag());
-            let painter = ui.painter_at(image_rect);
-            painter.image(
-                viewport.id,
-                image_rect,
-                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                egui::Color32::WHITE,
-            );
-            if self.state.is_playing() {
-                self.gizmo = None;
-                return;
-            }
-            self.paint_gizmo(&painter, image_rect, &response, render_size);
-            if response.hovered() {
-                let scroll = ui.input(|input| input.raw_scroll_delta.y);
-                if scroll != 0.0 {
-                    self.distance = (self.distance * (1.0 - scroll * 0.001)).clamp(0.5, 50.0);
-                    if let Err(err) =
-                        self.state
-                            .set_camera_orbit(self.yaw, self.pitch, self.distance)
-                    {
-                        self.status = Some(err);
-                    }
-                }
+            app.ensure_viewport(app.render_size(ui), &mut rs.renderer.write(), || {
+                GpuContext::from_arc(
+                    rs.device.clone(),
+                    rs.queue.clone(),
+                    rs.adapter.get_info(),
+                    xgc_render::preferred_sample_count(&rs.adapter),
+                )
+            });
+            if let Err(err) = app.canvas(ui, now, play_scene) {
+                app.status = Some(err);
             }
         });
     }
 }
 
 fn install_fonts(ctx: &egui::Context) {
+    theme::install(ctx);
     let Some(bytes) = xgc_render::load_system_cjk_font() else {
         return;
     };
@@ -758,7 +669,9 @@ fn install_fonts(ctx: &egui::Context) {
 
 fn native_options() -> eframe::NativeOptions {
     eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1280.0, 720.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1440., 900.])
+            .with_min_inner_size([960., 600.]),
         // 取交换链图像也会阻塞事件循环。编辑器优先响应下一次输入，平台按能力回退。
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             present_mode: wgpu::PresentMode::AutoNoVsync,

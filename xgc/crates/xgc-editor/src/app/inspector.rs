@@ -5,7 +5,7 @@ use std::cell::Cell;
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
 
-use super::EditorApp;
+use super::{theme::*, EditorApp};
 
 mod containers;
 
@@ -32,45 +32,139 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Inspector");
+        let components = self.state.inspector();
+        heading(ui, Icon::Details, "Inspector", components.len());
         let Some(entity) = self.state.selected() else {
-            ui.label("未选择实体");
+            ui.add_space(40.);
+            ui.vertical_centered(|ui| {
+                icon(ui, Icon::Cube, MUTED);
+                ui.colored_label(MUTED, "Select an object to inspect");
+            });
             return;
         };
-        ui.label(format!("Entity {}", entity.raw()));
         let editable = !self.state.is_playing();
         let can_revert = self.state.can_revert_prefab();
         let mut action = None;
-        ui.add_enabled_ui(editable, |ui| {
-            egui::ComboBox::from_id_salt("xgc-add-component")
-                .selected_text("Add Component")
-                .show_ui(ui, |ui| {
-                    for name in self.state.component_names() {
-                        if ui.selectable_label(false, &name).clicked() {
-                            action.get_or_insert(InspectorAction::Add(name));
-                        }
-                    }
-                });
-        });
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for component in self.state.inspector() {
-                ui.push_id((entity.raw(), component.id), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.strong(&component.name);
-                        if ui
-                            .add_enabled(editable, egui::Button::new("Remove").small())
-                            .clicked()
-                        {
-                            action.get_or_insert(InspectorAction::Remove {
-                                component: component.id,
-                                name: component.name.clone(),
-                            });
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Cube, BLUE);
+            let width = (ui.available_width() - 142.).max(40.);
+            ui.allocate_ui(egui::vec2(width, 22.), |ui| {
+                ui.set_width(width);
+                ui.add(egui::Label::new(format!("Entity {}", entity.raw())).truncate());
+                if let Some(key) = self.state.world().key(entity) {
+                    let name = self.state.entity_row(entity, key).name;
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(format!("· {name}")).color(MUTED))
+                            .truncate(),
+                    )
+                    .on_hover_text(name);
+                }
+            });
+            ui.add_enabled_ui(editable, |ui| {
+                egui::ComboBox::from_id_salt("xgc-add-component")
+                    .selected_text("Add Component")
+                    .show_ui(ui, |ui| {
+                        for name in self.state.component_names() {
+                            let available = !components.iter().any(|c| c.name == name);
+                            if ui
+                                .add_enabled(available, egui::Button::new(&name).frame(false))
+                                .clicked()
+                            {
+                                action.get_or_insert(InspectorAction::Add(name));
+                                ui.close_menu();
+                            }
                         }
                     });
-                    let fields = component
-                        .fields
-                        .iter()
-                        .map(|field| (&field.schema, &field.value));
+            });
+        });
+        let filter = search(ui, &mut self.field_query, "Search properties");
+        let query = self.field_query.trim().to_lowercase();
+        ui.spacing_mut().item_spacing.y = 3.;
+        let mut panel = egui::ScrollArea::vertical()
+            .id_salt(("properties", entity))
+            .auto_shrink([false, true]);
+        if filter.changed() {
+            panel = panel.vertical_scroll_offset(0.);
+        }
+        panel.show(ui, |ui| {
+            let mut any = false;
+            for component in components {
+                let all = query.is_empty() || component.name.to_lowercase().contains(&query);
+                let mut fields = component
+                    .fields
+                    .iter()
+                    .filter(|f| {
+                        all || f.schema.name.to_lowercase().contains(&query)
+                            || f.schema
+                                .group
+                                .as_ref()
+                                .is_some_and(|g| g.to_lowercase().contains(&query))
+                    })
+                    .map(|field| (&field.schema, &field.value))
+                    .peekable();
+                if !all && fields.peek().is_none() {
+                    continue;
+                }
+                any = true;
+                ui.push_id((entity.raw(), component.id), |ui| {
+                    let id = ui.make_persistent_id(("fold", !query.is_empty()));
+                    let mut collapsed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                    egui::Frame::none()
+                        .fill(BAR)
+                        .rounding(3.)
+                        .inner_margin(egui::Margin::symmetric(4., 1.))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let (r, res) = ui.allocate_exact_size(
+                                    egui::vec2((ui.available_width() - 34.).max(40.), 26.),
+                                    egui::Sense::click(),
+                                );
+                                let mut arrow = res.clone();
+                                arrow.rect = egui::Rect::from_center_size(
+                                    r.left_center() + egui::vec2(8., 0.),
+                                    egui::Vec2::splat(11.),
+                                );
+                                egui::collapsing_header::paint_default_icon(
+                                    ui,
+                                    if collapsed { 0. } else { 1. },
+                                    &arrow,
+                                );
+                                let mut job = egui::text::LayoutJob::simple_singleline(
+                                    component.name.clone(),
+                                    egui::FontId::proportional(13.5),
+                                    if res.hovered() { BLUE } else { INK },
+                                );
+                                job.wrap = egui::text::TextWrapping::truncate_at_width(
+                                    (r.width() - 20.).max(10.),
+                                );
+                                let text = ui.painter().layout_job(job);
+                                ui.painter().galley(
+                                    r.left_center() + egui::vec2(20., -text.size().y / 2.),
+                                    text,
+                                    INK,
+                                );
+                                if res.on_hover_text(&component.name).clicked() {
+                                    collapsed = !collapsed;
+                                    ui.data_mut(|d| d.insert_temp(id, collapsed));
+                                }
+                                if ui
+                                    .add_enabled_ui(editable, |ui| {
+                                        tool(ui, Icon::Delete, "", MUTED, false)
+                                    })
+                                    .inner
+                                    .on_hover_text("移除组件")
+                                    .clicked()
+                                {
+                                    action.get_or_insert(InspectorAction::Remove {
+                                        component: component.id,
+                                        name: component.name.clone(),
+                                    });
+                                }
+                            });
+                        });
+                    if collapsed {
+                        return;
+                    }
                     let revert_path = Cell::new(None);
                     let controls = FieldControls {
                         editable,
@@ -88,8 +182,11 @@ impl EditorApp<'_> {
                             path,
                         });
                     }
-                    ui.separator();
+                    ui.add_space(2.);
                 });
+            }
+            if !any {
+                ui.colored_label(MUTED, "No matching properties");
             }
         });
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
@@ -192,22 +289,45 @@ fn field_row(
             containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
         }
         leaf => {
-            ui.horizontal(|ui| {
-                let label = match &schema.unit {
-                    Some(unit) => format!("{label} ({}, {unit})", schema.ty),
-                    None => format!("{label} ({})", schema.ty),
-                };
-                let response = ui.add(egui::Label::new(label).sense(field_label_sense(controls)));
-                field_menu(response, schema, path, controls);
-                ui.add_enabled_ui(controls.editable, |ui| value_editor(ui, leaf, schema))
-                    .inner
-                    .filter(|_| controls.editable)
-                    .map(|value| FieldEdit {
-                        path: path.to_string(),
-                        value,
-                    })
-            })
-            .inner
+            // 长文本和极端数值只在值列内滚动，不能把同组件后面的行或整个面板撑宽。
+            let (_, rect) = ui.allocate_space(egui::vec2(
+                ui.available_width(),
+                ui.spacing().interact_size.y,
+            ));
+            let mut row = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
+            let ui = &mut row;
+            let label = match &schema.unit {
+                Some(unit) => format!("{label} ({}, {unit})", schema.ty),
+                None => format!("{label} ({})", schema.ty),
+            };
+            let w = (ui.available_width() * 0.37).clamp(60., 158.);
+            let response = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(w, 21.),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_width(w);
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(&label).color(MUTED))
+                                .truncate()
+                                .sense(field_label_sense(controls)),
+                        )
+                    },
+                )
+                .inner;
+            field_menu(response.on_hover_text(&label), schema, path, controls);
+            ui.add_enabled_ui(controls.editable, |ui| value_editor(ui, leaf, schema))
+                .inner
+                .filter(|_| controls.editable)
+                .map(|value| FieldEdit {
+                    path: path.to_string(),
+                    value,
+                })
         }
     })
     .inner
@@ -335,9 +455,12 @@ fn value_editor(ui: &mut egui::Ui, value: &Value, schema: &FieldSchema) -> Optio
         }
         Value::String(current) => {
             let mut edited = current.clone();
-            ui.add(egui::TextEdit::singleline(&mut edited).desired_width(ui.available_width()))
-                .changed()
-                .then_some(Value::String(edited))
+            ui.add(
+                egui::TextEdit::singleline(&mut edited)
+                    .desired_width((ui.available_width() - 10.).max(20.)),
+            )
+            .changed()
+            .then_some(Value::String(edited))
         }
         Value::Entity(current) => {
             ui.label(format!("entity {current}"));
@@ -402,8 +525,25 @@ fn edit_number<N: egui::emath::Numeric + PartialEq>(
 
 fn edit_vector(ui: &mut egui::Ui, values: &mut [f64], schema: &FieldSchema) -> bool {
     let mut changed = false;
-    for value in values {
-        changed |= edit_number(ui, value, schema, 0.01);
+    ui.spacing_mut().item_spacing.x = 3.;
+    let cell = ((ui.available_width() + 3.) / values.len() as f32 - 3.).max(24.);
+    for (i, value) in values.iter_mut().enumerate() {
+        ui.allocate_ui(egui::vec2(cell, 21.), |ui| {
+            ui.set_width(cell);
+            let mut bounds = ui.max_rect();
+            bounds.set_width(cell);
+            ui.set_clip_rect(ui.clip_rect().intersect(bounds));
+            ui.spacing_mut().interact_size.x = cell;
+            ui.spacing_mut().button_padding.x = 2.;
+            changed |= edit_number(ui, value, schema, 0.01);
+            ui.painter().line_segment(
+                [
+                    bounds.left_top() + egui::vec2(1., 2.),
+                    bounds.left_bottom() + egui::vec2(1., -2.),
+                ],
+                egui::Stroke::new(2., AXES[i]),
+            );
+        });
     }
     changed
 }

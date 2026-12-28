@@ -60,7 +60,8 @@ impl Renderer {
         self.render_view(context, target, world, camera, selected)
     }
 
-    fn render_view(
+    /// 指定临时观察机位，供编辑器导航使用，不改世界中的游戏相机。
+    pub fn render_view(
         &mut self,
         context: &GpuContext,
         target: &wgpu::Texture,

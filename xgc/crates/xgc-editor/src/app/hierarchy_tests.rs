@@ -51,18 +51,7 @@ impl<'a> HierarchyUi<'a> {
                 ..Default::default()
             },
             |ctx| {
-                egui::TopBottomPanel::top("xgc-toolbar").show(ctx, |ui| self.app.toolbar(ui));
-                egui::SidePanel::left("xgc-hierarchy")
-                    .default_width(260.0)
-                    .show(ctx, |ui| self.app.hierarchy(ui));
-                egui::SidePanel::right("xgc-inspector")
-                    .default_width(360.0)
-                    .width_range(280.0..=460.0)
-                    .show(ctx, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        self.app.inspector(ui);
-                    });
-                egui::CentralPanel::default().show(ctx, |_| {});
+                self.app.workspace(ctx, |_, _| {});
             },
         )
     }
@@ -132,17 +121,121 @@ fn seed() -> (World, EntityId, EntityId) {
     for index in 3..200 {
         world.spawn((name(&format!("row {index}")),));
     }
-    let last = world.spawn((name("last child"), Parent { entity: root }));
+    let parent = world.spawn((name("last group"),));
+    let last = world.spawn((
+        name("last child"),
+        Parent {
+            entity: world.entity(parent).unwrap(),
+        },
+    ));
     let last = world.entity(last).unwrap();
     (world, first, last)
 }
 
 fn first_label(first: EntityId) -> String {
-    format!("{}  first child  (parent 0)", first.raw())
+    format!("{}  first child", first.raw())
 }
 
 fn last_label(last: EntityId) -> String {
-    format!("{}  last child  (parent 0)", last.raw())
+    format!("{}  last child", last.raw())
+}
+
+fn key(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn workspace_hotkeys_respect_text_focus_and_play() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    let id = ui.app.state.entities()[1].id;
+    ui.app.state.select(Some(id));
+    ui.frame(vec![key(egui::Key::E)]);
+    assert_eq!(ui.app.gizmo_mode, super::GizmoMode::Rotate);
+    let output = ui.frame(vec![key(egui::Key::R)]);
+    assert_eq!(ui.app.gizmo_mode, super::GizmoMode::Scale);
+    ui.click(text(&output, "Search objects"));
+    ui.frame(vec![key(egui::Key::W), key(egui::Key::Delete)]);
+    assert_eq!(ui.app.gizmo_mode, super::GizmoMode::Scale);
+    assert_eq!(ui.app.state.selected(), Some(id));
+    let output = ui.frame(vec![]);
+    ui.click(text(&output, "Play"));
+    assert!(ui.app.state.is_playing());
+    ui.frame(vec![key(egui::Key::W), key(egui::Key::Delete)]);
+    assert_eq!(ui.app.gizmo_mode, super::GizmoMode::Scale);
+    assert_eq!(ui.app.state.world().len(), 2);
+}
+
+#[test]
+fn collapsed_tree_reveals_external_selection_and_maximize_round_trips() {
+    let (world, first, _) = seed();
+    let mut ui = HierarchyUi::new(world, 1280);
+    let output = ui.frame(vec![]);
+    let root = text(&output, "0  #0");
+    ui.click(egui::pos2(16., root.y));
+    let output = ui.frame(vec![]);
+    assert!(visible_text(&output, &first_label(first)).is_none());
+    ui.app.state.select(Some(first));
+    text(&ui.frame(vec![]), &first_label(first));
+    let output = ui.frame(vec![key(egui::Key::F11)]);
+    assert!(visible_text(&output, "Inspector").is_none());
+    let output = ui.frame(vec![key(egui::Key::Escape)]);
+    text(&output, "Inspector");
+    assert_eq!(ui.app.state.selected(), Some(first));
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+fn property_search_and_folding_preserve_the_editable_values() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    let id = ui.app.state.entities()[1].id;
+    ui.app.state.select(Some(id));
+    let hash = ui.app.state.world().state_hash();
+    let output = ui.frame(vec![]);
+    ui.click(text(&output, "render.mesh"));
+    let output = ui.frame(vec![]);
+    assert!(visible_text(&output, "builtin://quad").is_none());
+    ui.click(text(&output, "Search properties"));
+    ui.frame(vec![egui::Event::Text("MODEL".into())]);
+    let output = ui.frame(vec![]);
+    text(&output, "builtin://quad");
+    assert!(visible_text(&output, "core.transform").is_none());
+    assert_eq!(ui.app.state.world().state_hash(), hash);
+    assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn hierarchy_search_can_select_an_offscreen_child_without_editing() {
+    let (world, _, last) = seed();
+    let mut ui = HierarchyUi::new(world, 1280);
+    let hash = ui.app.state.world().state_hash();
+    let output = ui.frame(Vec::new());
+    ui.click(text(&output, "Search objects"));
+    ui.frame(vec![egui::Event::Text("LAST child".into())]);
+    let output = ui.frame(vec![]);
+    assert!(visible_text(&output, "4  row 4").is_none());
+    ui.click(text(&output, &last_label(last)));
+    assert_eq!(ui.app.state.selected(), Some(last));
+    assert_eq!(ui.app.state.world().state_hash(), hash);
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+fn hierarchy_click_keeps_the_target_under_the_pointer_for_double_click() {
+    let (world, _, _) = seed();
+    let mut ui = HierarchyUi::new(world, 1280);
+    let label = "17  row 17";
+    let pos = text(&ui.frame(vec![]), label);
+    ui.click(pos);
+    assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(17)));
+    assert_eq!(text(&ui.frame(vec![]), label), pos);
+    ui.click(pos);
+    assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(17)));
 }
 
 #[test]
@@ -160,12 +253,12 @@ fn hierarchy_release_does_not_select_a_replacement_row() {
     let replacement = world.spawn((
         name("new child"),
         Parent {
-            entity: EntityId::from_raw(0),
+            entity: EntityId::from_raw(last.raw() - 1),
         },
     ));
     assert_eq!(replacement.index(), key.index());
     let replacement = world.entity(replacement).unwrap();
-    let label = format!("{}  new child  (parent 0)", replacement.raw());
+    let label = format!("{}  new child", replacement.raw());
     let output = ui.button(pos, false);
     assert_eq!(ui.app.state.selected(), None, "松手不能选择复用行的实体");
     ui.click(text(&output, &label));
