@@ -2,6 +2,16 @@
 
 > **体裁为使用指南。** 这个仓库的产品入口是 XGC。引擎工作区位于 [xgc](xgc/README.md)，示例项目位于 [projects/XGame](projects/XGame)。已验证范围和开放问题见[割接记录](xgc/CUTOVER.md#仍开放的割接条件)。
 
+## 选对工作目录
+
+| 目标 | 从这里开始 |
+|---|---|
+| 体验编辑器或示例游戏 | 按下方步骤构建，打开 `dist/XGC` 的两个启动器 |
+| 长期制作内容 | 修改 [projects/XGame](projects/XGame)，先核对[项目与发布副本的区别](projects/README.md) |
+| 改引擎、插件或自动化 | 看[仓库约定](AGENTS.md)，按[模块索引](xgc/AGENTS.md#按任务查源码)定位实现与测试 |
+| 排查构建、回放或发布 | 看[工具与输出目录](tools/README.md)，再对照[运行流程](FLOW.md) |
+| 了解规划与取舍 | [差距分析与建议](Docs/差距分析.md)和[决策记录](Docs/决策记录.md) |
+
 ## 在 Windows 上构建和运行
 
 安装 Rust MSVC、Visual Studio C++ 构建工具和 Windows SDK，首次构建需能获取 Cargo 锁定的依赖。CI 使用 Rust 1.95.0。在仓库根目录双击 **一键构建.cmd**。也可以在 PowerShell 中执行以下命令。已有完整依赖缓存时可加 `-Offline`。

@@ -116,6 +116,12 @@ $activeDocs += $rootDocs
 if (Test-Path -LiteralPath $docsDir) {
     $activeDocs += @(Get-ChildItem -LiteralPath $docsDir -File -Filter '*.md')
 }
+foreach ($folder in @('xgc', 'xgc/docs', 'xgc/docs/modules', 'projects', 'tools', '.deepseek')) {
+    $dir = Join-Path $rootFull $folder
+    if (Test-Path -LiteralPath $dir -PathType Container) {
+        $activeDocs += @(Get-ChildItem -LiteralPath $dir -File -Filter '*.md')
+    }
+}
 foreach ($doc in $activeDocs) {
     if ($doc.Name -match '\d{4}-\d{2}-\d{2}') {
         Fail ("active doc has a date in its name: " + $doc.Name)
@@ -126,7 +132,7 @@ foreach ($doc in $activeDocs) {
 foreach ($doc in $activeDocs) {
     foreach ($link in (Get-MarkdownLinks $doc)) {
         if (-not (Test-Link $doc $link.Line $link.Target)) {
-            Fail ("broken link: " + $doc.Name + ":" + $link.Line + " -> " + $link.Target)
+            Fail ("broken link: " + $doc.FullName + ":" + $link.Line + " -> " + $link.Target)
         }
     }
 }

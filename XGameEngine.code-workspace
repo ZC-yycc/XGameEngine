@@ -1,0 +1,19 @@
+{
+    "folders": [{ "path": "." }],
+    "settings": {
+        "files.exclude": {
+            "xgc/target": true,
+            "xgc/tmp": true,
+            "tmp": true,
+            "outputs": true
+        },
+        "search.exclude": {
+            "dist": true,
+            "build-release.log": true,
+            "xgc/vendor": true,
+            "**/target": true,
+            "**/tmp": true,
+            "outputs": true
+        }
+    }
+}
