@@ -144,7 +144,7 @@ impl EditorState {
     /// 最小可见场景：一台相机 + 一个 quad，便于空编辑器直接看到视口内容。
     pub fn demo() -> Self {
         let mut world = World::new();
-        let camera_transform = GlobalTransform {
+        let camera_transform = Transform {
             position: [0.0, 0.0, 5.0],
             ..Default::default()
         };
@@ -154,6 +154,7 @@ impl EditorState {
             },
             Camera::default(),
             camera_transform,
+            GlobalTransform::from_local(&camera_transform),
         ));
         let transform = Transform {
             scale: [2.0, 2.0, 2.0],
@@ -161,7 +162,7 @@ impl EditorState {
         };
         world.spawn((
             transform,
-            GlobalTransform::default(),
+            GlobalTransform::from_local(&transform),
             MeshRenderer {
                 model: "builtin://quad".to_string(),
             },
@@ -221,6 +222,7 @@ impl EditorState {
         world
             .restore_world_data(&data)
             .map_err(|err| format!("恢复世界失败：{err}"))?;
+        xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
         let mut state = Self::new(world);
         state.file = Some(SceneFile {
             path: scene_path,

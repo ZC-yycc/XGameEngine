@@ -40,6 +40,7 @@ impl EditorState {
         world
             .restore_world_data(&data)
             .map_err(|err| format!("恢复世界失败：{err}"))?;
+        xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
         self.world = world;
         self.file = Some(SceneFile { path, bytes });
         self.scene = Some(scene.to_string());

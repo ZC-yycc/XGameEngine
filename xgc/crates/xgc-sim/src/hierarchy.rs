@@ -218,7 +218,6 @@ impl HierarchySystem {
 
     fn rebuild_topology(&mut self) {
         self.parent_first.clear();
-        self.write_order.clear();
         self.globals
             .resize(self.nodes.len(), GlobalTransform::default());
         self.rotation_scale_dirty.resize(self.nodes.len(), true);
@@ -257,7 +256,10 @@ impl HierarchySystem {
             }
             cursor += 1;
         }
+    }
 
+    fn prepare_write_order(&mut self) {
+        self.write_order.clear();
         self.write_order.extend(
             self.parent_first
                 .iter()
@@ -266,6 +268,61 @@ impl HierarchySystem {
         // 每次写入都会推进修订号，按持久 ID 写回才能让完整快照可重放。
         self.write_order
             .sort_unstable_by_key(|&(_, index)| self.node_ids[index as usize]);
+    }
+
+    fn propagate(&mut self) {
+        for &(index, parent) in &self.parent_first {
+            let index = index as usize;
+            let position = self.positions[index];
+            if parent == NO_PARENT_INDEX {
+                let rotation_scale = self.rotation_scales[index];
+                let local = Transform {
+                    position,
+                    rotation: rotation_scale.rotation,
+                    scale: rotation_scale.scale,
+                };
+                self.globals[index] = GlobalTransform::from_local(&local);
+                continue;
+            }
+            let parent = parent as usize;
+            let recompute = self.rotation_scale_dirty[index] || self.rotation_scale_dirty[parent];
+            if recompute {
+                self.rotation_scale_dirty[index] = true;
+                let rotation_scale = self.rotation_scales[index];
+                let local = Transform {
+                    position,
+                    rotation: rotation_scale.rotation,
+                    scale: rotation_scale.scale,
+                };
+                self.globals[index] = GlobalTransform::compose(&self.globals[parent], &local);
+            } else {
+                self.globals[index].position =
+                    GlobalTransform::compose_position(&self.globals[parent], position);
+            }
+        }
+    }
+
+    /// 从场景文件建立编辑基线时，只按父链重建派生值。不得推进修订号、消费模拟脏标记
+    /// 或运行固定步。快照恢复和历史撤销需要保留原值，不走这个入口。
+    pub fn refresh_scene_globals(world: &mut World) {
+        let mut hierarchy = Self::default();
+        hierarchy.gather(world);
+        hierarchy.rebuild_topology();
+        hierarchy.propagate();
+        for &(index, _) in &hierarchy.parent_first {
+            let index = index as usize;
+            let node = &hierarchy.nodes[index];
+            // 独立相机等实体可能只存世界位姿。没有局部变换和层级关系就没有派生依据。
+            if node.parent == NO_PARENT
+                && hierarchy.children[index].first.is_none()
+                && !world.has::<Transform>(node.key)
+            {
+                continue;
+            }
+            *world
+                .get_mut::<GlobalTransform>(node.key)
+                .expect("层级收集后实体布局未变") = hierarchy.globals[index];
+        }
     }
 }
 
@@ -298,36 +355,9 @@ impl System for HierarchySystem {
         self.transform_dirty_keys = dirty_keys;
         if topology_changed {
             self.rebuild_topology();
+            self.prepare_write_order();
         }
-        for &(index, parent) in &self.parent_first {
-            let index = index as usize;
-            let position = self.positions[index];
-            if parent == NO_PARENT_INDEX {
-                let rotation_scale = self.rotation_scales[index];
-                let local = Transform {
-                    position,
-                    rotation: rotation_scale.rotation,
-                    scale: rotation_scale.scale,
-                };
-                self.globals[index] = GlobalTransform::from_local(&local);
-                continue;
-            }
-            let parent = parent as usize;
-            let recompute = self.rotation_scale_dirty[index] || self.rotation_scale_dirty[parent];
-            if recompute {
-                self.rotation_scale_dirty[index] = true;
-                let rotation_scale = self.rotation_scales[index];
-                let local = Transform {
-                    position,
-                    rotation: rotation_scale.rotation,
-                    scale: rotation_scale.scale,
-                };
-                self.globals[index] = GlobalTransform::compose(&self.globals[parent], &local);
-            } else {
-                self.globals[index].position =
-                    GlobalTransform::compose_position(&self.globals[parent], position);
-            }
-        }
+        self.propagate();
         world.write_hierarchy_globals(
             self.write_order
                 .iter()

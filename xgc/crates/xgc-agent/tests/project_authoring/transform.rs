@@ -154,10 +154,8 @@ fn edit_plan_transform_previews_and_matches_shared_world_plan() {
     );
     assert_eq!(plan["valid"], true, "{plan}");
     assert_eq!(plan["base_revision"], 3);
-    // 根节点局部 `Transform` 的 position / rotation（Y90° 增量叠在旧 Y180° 之前 → Y180° 的
-    // 反向？不，旧值本就是 Y90°，增量为 +90° → 局部 180°）/ scale 改变；子 / 孙局部不动，
-    // 它们的 `GlobalTransform` 从过期值 [0,0,0] 由父链重算：子局部 (1,0,0) 在根
-    // (2.5,1.5,-4) 绕 Y180° 缩放 (1.5,2,0.75) 后 → (2.5,1.5,-5.5)；孙 → (2.5,5.5,-5.5)。
+    // 文件故意保留过期世界值。打开时根的 Y90° 已把子局部 X 轴转向世界 -Z，
+    // 预览和撤销都从这个首帧姿态开始。再绕 Y 转 90° 后，子、孙局部值不动。
     // 每条改变字段一条 set_field：根局部 3 + 根全局 3 + 子全局 3 + 孙全局 3 = 12。
     assert_eq!(plan["commands"], 12, "{plan}");
     assert_vec3(
@@ -166,11 +164,11 @@ fn edit_plan_transform_previews_and_matches_shared_world_plan() {
     );
     assert_vec3(
         &set_field(&plan["preview"], "2", GLOBAL, "position")["before"],
-        [0.0, 0.0, 0.0],
+        [10.0, 0.0, -1.0],
     );
     assert_vec3(
         &set_field(&plan["preview"], "3", GLOBAL, "position")["before"],
-        [0.0, 0.0, 0.0],
+        [10.0, 2.0, -1.0],
     );
     assert!(
         plan["preview"]
@@ -238,7 +236,7 @@ fn edit_plan_transform_previews_and_matches_shared_world_plan() {
         10
     );
 
-    // 事务一致：撤销回到变换前的过期世界，重做回到共享计划的终态。
+    // 事务一致性要求撤销回到打开时的编辑基线，重做回到共享计划的终态。
     // 撤销 / 重做是各自的一笔新事务，世界与实体的 `revision` 会前进（5 / 6），
     // 所以内容比对剥离 `revision`，单独钉住版本号。
     let content = |data: &WorldData| -> Vec<(EntityId, Vec<ComponentData>)> {

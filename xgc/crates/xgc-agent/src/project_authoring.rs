@@ -193,14 +193,18 @@ impl Agent<'_> {
             (data, SceneDocument::Standalone { path, bytes })
         };
         // 描述、字段寻址和实体构造使用会话校验过的同一目录，不加载 DLL。
-        let (world, registry) = match binding.project() {
+        let (mut world, registry) = match binding.project() {
             Some(binding) => {
                 let components = binding.session.project_components();
                 (components.create_world(), components.registry().clone())
             }
             None => (World::new(), builtin_registry()),
         };
-        let mut result = self.replace_edit_world(world, &data, "恢复失败")?;
+        world
+            .restore_world_data(&data)
+            .map_err(|message| format!("恢复失败：{message}"))?;
+        xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
+        let mut result = self.replace_edit_world(world);
         if let Some(binding) = binding.project() {
             result["next_entity_id"] = json!(binding.session.manifest().next_entity_id.to_string());
         }

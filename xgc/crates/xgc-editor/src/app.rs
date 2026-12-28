@@ -14,6 +14,8 @@ mod workspace;
 #[cfg(test)]
 mod editor_city_tests;
 #[cfg(test)]
+mod first_frame_tests;
+#[cfg(test)]
 mod gizmo_tests;
 #[cfg(test)]
 mod hierarchy_tests;

@@ -116,7 +116,7 @@ for line in p.stdout.splitlines():
 | `world.digest` | `world_digest` | 世界状态摘要/哈希（与 `state_hash` 同源语义） |
 | `world.stats` | `world_stats` | 实体/组件/系统等统计 |
 | `world.validate` | `world_validate` | 体检/校验当前世界数据 |
-| `world.load` | `world_load` | 装载世界或项目登记场景（`path`） |
+| `world.load` | `world_load` | 装载世界或项目登记场景（`path`），打开时[按父链刷新派生变换](../../Docs/决策记录.md#组件与模拟) |
 | `world.save` | `world_save` | 保存当前世界（`path`）；需要已装载世界 |
 | `world.snapshot` | `world_snapshot` | 取 WorldData 快照（不改变磁盘登记） |
 | `world.restore` | `world_restore` | 恢复快照；恢复后会解绑磁盘登记场景，避免来源不明的快照写回项目 |

@@ -21,20 +21,15 @@ impl Agent<'_> {
         let data: WorldData =
             serde_json::from_value(data).map_err(|err| format!("快照解析失败：{err}"))?;
         // 快照只带值，恢复时沿用已经校验的构造目录，不继承项目保存绑定。
-        let world = self.world.empty_with_same_components();
-        self.replace_edit_world(world, &data, "恢复快照失败")
+        let mut world = self.world.empty_with_same_components();
+        world
+            .restore_world_data(&data)
+            .map_err(|message| format!("恢复快照失败：{message}"))?;
+        Ok(self.replace_edit_world(world))
     }
 
-    pub(super) fn replace_edit_world(
-        &mut self,
-        mut world: World,
-        data: &WorldData,
-        failure: &str,
-    ) -> Result<Json, String> {
+    pub(super) fn replace_edit_world(&mut self, world: World) -> Json {
         // 组件与实体身份全部恢复成功后，才换掉编辑会话和它的历史基线。
-        world
-            .restore_world_data(data)
-            .map_err(|message| format!("{failure}：{message}"))?;
         self.base = world.snapshot();
         self.base_record = 0;
         self.world = world;
@@ -44,9 +39,9 @@ impl Agent<'_> {
         self.applied.clear();
         self.apply_receipts.clear();
         self.journal = Journal::new();
-        Ok(json!({
+        json!({
             "revision": self.world.revision(),
             "entities": self.world.len(),
-        }))
+        })
     }
 }
