@@ -97,12 +97,14 @@ $files = Join-Path $project 'files.txt'
 )
 "@)
 [IO.File]::WriteAllText((Join-Path $project 'input.ron'), 'test')
-[IO.File]::WriteAllText($files, 'input.ron')
+[IO.File]::WriteAllText((Join-Path $project 'locales.ron'), '{}')
+[IO.File]::WriteAllLines($files, [string[]]@('input.ron', 'locales.ron'))
 [IO.File]::WriteAllText((Join-Path $project 'private.log'), 'not for release')
 $sample = Join-Path $test 'sample'
 $trust = Initialize-XgcProject $project $sample $library $metadata
 if ((Test-Path -LiteralPath $manifest) -or (Test-Path -LiteralPath (Join-Path $sample 'private.log')) -or
     !(Test-Path -LiteralPath (Join-Path $sample 'input.ron')) -or
+    [IO.File]::ReadAllText((Join-Path $sample 'locales.ron')) -cne '{}' -or
     $trust -cne ((Get-XgcHash $library) + ':' + (Get-XgcHash $metadata))) { throw '首次物化或清单复制异常。' }
 [IO.File]::WriteAllText($files, '../demo.dll')
 Expect-XgcFailure { Initialize-XgcProject $project (Join-Path $test 'bad') $library $metadata } '清单'

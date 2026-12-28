@@ -13,6 +13,8 @@ use xgc_world::{LodGroup, Material, MeshRenderer, Name, Parent, PrefabInstance, 
 
 #[path = "native_project_check/catalog.rs"]
 mod catalog;
+#[path = "native_project_check/localization.rs"]
+mod localization;
 #[path = "native_project_check/snapshots.rs"]
 mod snapshots;
 #[path = "native_project_check/variants.rs"]

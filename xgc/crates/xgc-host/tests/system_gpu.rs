@@ -153,7 +153,9 @@ fn measure(
                 .unwrap();
         }
         advance(frame, &mut view);
-        let stats = renderer.render_game(&gpu, &texture, &view.world).unwrap();
+        let stats = renderer
+            .render_game(&gpu, &texture, &view.world, &Default::default())
+            .unwrap();
         assert_eq!(stats.draws, scene.count());
         assert_eq!(stats.draw_calls, 1);
         assert_eq!(stats.culled_instances, 0);

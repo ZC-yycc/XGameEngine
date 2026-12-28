@@ -42,6 +42,32 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_settings.py "../tmp/setting
 - [实窗脚本](m3-mouse/scripts/verify_settings.py)从 LanternHarbor 副本打包，通过真实窗口保存、取消、重开和重置。核对两个临时用户目录、两个游戏身份及 Play 分区。可编辑副本允许首次生成空工程锁，玩家包逐文件比对。查看输出目录的 `results.json`。
 - 另按[只读安装步骤](#存档与续玩)对临时包副本拒绝写入。这次不传帧数，通过[设置面板](../docs/user-guide.md#玩家设置)切换六语、拖动音量条、改画质与按键。保存并退出，启动第二个窗口核对所选项和百分比，确认游戏包不变且没有创建存档，恢复临时包权限。与[实测记录](../../Docs/决策记录.md#验证与测量)对照。
 
+## 六语界面
+
+沿用[玩家设置](#玩家设置)的环境要求。以下命令从 `xgc` 执行。先按[源码项目准备步骤](../../README.md)生成 XGame 原生清单与可信插件，确认所用 DLL 及插件描述来自自己的构建。用新目录存放本次游戏包及截图。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --locked -p xgc-asset -p xgc-render -p xgc-player -p xgc-cli --lib --test native_project_check -- localization localized_hud korean_hud
+if ($LASTEXITCODE) { throw '词条、字形或排版回归失败' }
+cargo test --locked -p xgc-cli --bin xgc localized_shot -- --ignored --nocapture
+if ($LASTEXITCODE) { throw 'GPU 截图对照失败' }
+cargo build --locked -p xgc-cli -p xgc-editor -p xgc-player
+if ($LASTEXITCODE) { throw '构建失败' }
+$dir = "../tmp/hud-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $dir | Out-Null
+$env:XGC_PLAYER_PLUGIN_TRUST = (Get-Content -Raw target/release/xgame-plugin-trust.txt).Trim()
+& target/debug/xgc.exe check ../projects/XGame
+if ($LASTEXITCODE) { throw '请先处理体检问题，包括本机缺字' }
+& target/debug/xgc.exe pack ../projects/XGame "$dir/package"
+if ($LASTEXITCODE) { throw '打包失败' }
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_localization.py "$dir/proof" --project ../projects/XGame --package "$dir/package"
+```
+
+- [排版回归](../crates/xgc-player/src/window/localized_hud.rs)读取真实场景的 7 个 UI 实体和原脚本，对照六语、长键名、四位计数、文字边界与亮背景对比度。[截图回归](../crates/xgc-cli/src/render/settings_tests.rs)对比词条、预期文字和不同数字的 GPU 输出。
+- [窗口脚本](m3-mouse/scripts/verify_localization.py)核对保存后的语言、键位、工程与包内容，在 `proof` 下记录程序与图片摘要。实窗需无遮挡。人工逐张核对 `player` 和 `play` 各 8 张图，文件名前缀为预期计数。查标题、提示、按钮和计数有无缺字、遮挡、越界。
+- 简中默认提示 E。点按钮再点右侧计数只增加一次。切繁中并改成 J，按 E 仍为 1，按 J 变为 2。依次切英语、日语、韩语、俄语，每次点击一次，按钮与右侧计数均应从 3 增至 6。换语言不得重置计数，提示应保持 J。
+
 ## 画面对照
 
 当前 `xgc gate` 接受原生世界、资产根和独立的参考目录。逐帧参考为 `trace.txt`，截帧参考为 `frame-<帧号>.png`。应先核对项目、程序、图形后端和驱动的身份。参数及退出码见 [CLI 参考](../docs/reference.md)。已有的历史实测与对照报告仅用于追溯，不作为新构建的通过凭证。

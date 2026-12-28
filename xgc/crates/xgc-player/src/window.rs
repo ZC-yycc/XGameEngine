@@ -18,6 +18,8 @@ use crate::{
 };
 
 #[cfg(test)]
+mod localized_hud;
+#[cfg(test)]
 mod playable_input;
 #[cfg(test)]
 mod settings_tests;

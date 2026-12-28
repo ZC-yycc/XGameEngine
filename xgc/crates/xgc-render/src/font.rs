@@ -33,6 +33,70 @@ const BOLD_FONT_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ];
 
+const KOREAN: &[&str] = &[
+    r"C:\Windows\Fonts\malgun.ttf",
+    "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+];
+const KOREAN_BOLD: &[&str] = &[
+    r"C:\Windows\Fonts\malgunbd.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf",
+];
+const JAPANESE: &[&str] = &[
+    r"C:\Windows\Fonts\YuGothR.ttc",
+    r"C:\Windows\Fonts\meiryo.ttc",
+    "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+];
+const JAPANESE_BOLD: &[&str] = &[
+    r"C:\Windows\Fonts\YuGothB.ttc",
+    r"C:\Windows\Fonts\meiryob.ttc",
+    "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc",
+];
+
+/// 所有视口共享只读字面。贴图、缓存和字形位置仍由各自的图集管理。
+struct Faces {
+    regular: Vec<FontVec>,
+    bold: Vec<FontVec>,
+}
+impl Faces {
+    fn system() -> Option<&'static Self> {
+        static FACES: std::sync::OnceLock<Option<Faces>> = std::sync::OnceLock::new();
+        FACES
+            .get_or_init(|| {
+                let regular = [
+                    FONT_CANDIDATES,
+                    KOREAN,
+                    JAPANESE,
+                    &[r"C:\Windows\Fonts\segoeui.ttf"],
+                ]
+                .into_iter()
+                .filter_map(load_face)
+                .collect::<Vec<_>>();
+                let bold = [
+                    BOLD_FONT_CANDIDATES,
+                    KOREAN_BOLD,
+                    JAPANESE_BOLD,
+                    &[r"C:\Windows\Fonts\segoeuib.ttf"],
+                ]
+                .into_iter()
+                .filter_map(load_face)
+                .collect();
+                (!regular.is_empty()).then_some(Self { regular, bold })
+            })
+            .as_ref()
+    }
+
+    fn find(&self, ch: char, bold: bool) -> Option<&FontVec> {
+        self.bold
+            .iter()
+            .filter(|_| bold)
+            .chain(self.regular.iter())
+            .find(|font| font.glyph_id(ch).0 != 0)
+    }
+}
+
 const ATLAS_MAX: u32 = 2048;
 const ATLAS_MIN: u32 = 1024;
 const GLYPH_PAD: u32 = 1;
@@ -60,8 +124,7 @@ struct GlyphSlot {
 
 /// 字体 + 字形图集。
 pub struct FontAtlas {
-    font: FontVec,
-    bold: Option<FontVec>,
+    faces: &'static Faces,
     size: u32,
     pixels: Vec<u8>,
     cursor_x: u32,
@@ -74,16 +137,9 @@ pub struct FontAtlas {
 impl FontAtlas {
     /// 按候选顺序加载系统字体，都找不到时返回 `None`，由调用方跳过文本。
     pub fn load() -> Option<Self> {
-        let font = load_face(FONT_CANDIDATES)?;
-        let bold = load_face(BOLD_FONT_CANDIDATES);
-        Some(Self::with_font(font, bold))
-    }
-
-    fn with_font(font: FontVec, bold: Option<FontVec>) -> Self {
         let size = ATLAS_MIN;
-        Self {
-            font,
-            bold,
+        Some(Self {
+            faces: Faces::system()?,
             size,
             pixels: vec![255; (size * size * 4) as usize],
             cursor_x: 0,
@@ -91,7 +147,7 @@ impl FontAtlas {
             row_height: 0,
             cache: HashMap::new(),
             version: 1,
-        }
+        })
     }
 
     pub fn size(&self) -> u32 {
@@ -109,7 +165,7 @@ impl FontAtlas {
 
     /// 行高以像素为单位，取 ascent - descent + line_gap。
     pub fn line_height(&self, size_px: f32) -> f32 {
-        let scaled = self.face(false).as_scaled(PxScale::from(size_px));
+        let scaled = self.faces.regular[0].as_scaled(PxScale::from(size_px));
         (scaled.ascent() - scaled.descent() + scaled.line_gap()).max(1.0)
     }
 
@@ -143,7 +199,9 @@ impl FontAtlas {
             return Vec::new();
         }
         let line_height = self.line_height(size_px);
-        let ascent = self.face(bold).as_scaled(PxScale::from(size_px)).ascent();
+        let ascent = self.faces.regular[0]
+            .as_scaled(PxScale::from(size_px))
+            .ascent();
         let total_height = line_height * lines.len() as f32;
         let block_top = match valign {
             "bottom" => rect_size[1] - total_height,
@@ -165,11 +223,15 @@ impl FontAtlas {
             }
             .max(0.0);
             let baseline = origin[1] + block_top + row as f32 * line_height + ascent;
-            let mut previous: Option<ab_glyph::GlyphId> = None;
+            let mut previous: Option<(&FontVec, ab_glyph::GlyphId)> = None;
             for ch in line {
-                if let Some(prev) = previous {
-                    // 负字距也要应用，否则拉丁字母偏宽。
-                    pen_x += self.kern(prev, self.face(bold).glyph_id(*ch), size_px, bold);
+                let face = self.face(*ch, bold);
+                let id = face.glyph_id(*ch);
+                // 字形编号只在同一个字面内有意义。
+                if let Some((last, prev)) = previous {
+                    if std::ptr::eq(last, face) {
+                        pen_x += face.as_scaled(PxScale::from(size_px)).kern(prev, id);
+                    }
                 }
                 let slot = match self.glyph(*ch, size_px, bold) {
                     Some(slot) => slot,
@@ -191,7 +253,7 @@ impl FontAtlas {
                     });
                 }
                 pen_x += slot.advance;
-                previous = Some(self.face(bold).glyph_id(*ch));
+                previous = Some((face, id));
             }
         }
         quads
@@ -199,34 +261,22 @@ impl FontAtlas {
 
     /// 粗体字面是否可用。不可用时退回常规字重。
     pub fn has_bold(&self) -> bool {
-        self.bold.is_some()
+        !self.faces.bold.is_empty()
     }
 
-    fn face(&self, bold: bool) -> &FontVec {
-        match (bold, self.bold.as_ref()) {
-            (true, Some(face)) => face,
-            _ => &self.font,
-        }
+    /// 体检与实际绘制使用相同的逐字形查找次序，缺字方框不算覆盖。
+    pub fn supports(ch: char, bold: bool) -> bool {
+        ch.is_whitespace() || Faces::system().is_some_and(|faces| faces.find(ch, bold).is_some())
     }
 
-    fn kern(
-        &self,
-        previous: ab_glyph::GlyphId,
-        next: ab_glyph::GlyphId,
-        size_px: f32,
-        bold: bool,
-    ) -> f32 {
-        use ab_glyph::ScaleFont;
-        self.face(bold)
-            .as_scaled(PxScale::from(size_px))
-            .kern(previous, next)
+    fn face(&self, ch: char, bold: bool) -> &'static FontVec {
+        self.faces.find(ch, bold).unwrap_or(&self.faces.regular[0])
     }
 
     fn advance(&self, ch: char, size_px: f32, bold: bool) -> f32 {
-        let id = self.face(bold).glyph_id(ch);
-        let scaled = self.face(bold).as_scaled(PxScale::from(size_px));
-        use ab_glyph::ScaleFont;
-        scaled.h_advance(id)
+        let face = self.face(ch, bold);
+        face.as_scaled(PxScale::from(size_px))
+            .h_advance(face.glyph_id(ch))
     }
 
     /// 取（必要时光栅化并打包）一个字形。
@@ -246,7 +296,7 @@ impl FontAtlas {
             return Some(*slot);
         }
         let advance = self.advance(ch, size_px, bold);
-        let face = self.face(bold);
+        let face = self.face(ch, bold);
         let glyph = face
             .glyph_id(ch)
             .with_scale_and_position(PxScale::from(size_px), ab_glyph::point(0.0, 0.0));
@@ -264,7 +314,7 @@ impl FontAtlas {
                 advance,
             }
         } else {
-            // 先把覆盖率画进本地缓冲（`outlined` 借用了 self.font），再分配图集。
+            // 先把覆盖率画进本地缓冲，再分配图集。
             let mut coverage = vec![0u8; (width * height) as usize];
             outlined.draw(|px, py, value| {
                 if px < width && py < height {
@@ -343,13 +393,7 @@ pub fn load_system_cjk_font() -> Option<Vec<u8>> {
 
 /// 中文候选常缺少谚文。窗口字体链单独补齐韩文，跳过同名但没有韩文字形的字体。
 pub fn load_system_korean_font() -> Option<Vec<u8>> {
-    font_candidates(&[
-        r"C:\Windows\Fonts\malgun.ttf",
-        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
-    ])
-    .find(|bytes| {
+    font_candidates(KOREAN).find(|bytes| {
         FontRef::try_from_slice_and_index(bytes, 0).is_ok_and(|font| font.glyph_id('한').0 != 0)
     })
 }
@@ -403,6 +447,44 @@ mod tests {
 
     fn atlas() -> Option<FontAtlas> {
         FontAtlas::load()
+    }
+
+    #[test]
+    fn korean_hud_rasterizes_distinct_glyphs_at_both_weights() {
+        if load_system_korean_font().is_none() {
+            eprintln!("skip: 本机无韩文字体");
+            return;
+        }
+        let mut atlas = atlas().unwrap();
+        for bold in [false, true] {
+            let quads = atlas.layout(
+                "한글",
+                26.,
+                [0.; 2],
+                [90., 40.],
+                None,
+                "left",
+                "middle",
+                bold,
+            );
+            assert_eq!(quads.len(), 2);
+            // 缺字方框也能生成四边形，必须直接对照覆盖率。
+            let alpha = |q: &GlyphQuad| {
+                let u = (q.uv[0] * atlas.size() as f32).round() as usize;
+                let v = (q.uv[1] * atlas.size() as f32).round() as usize;
+                let mut values = Vec::new();
+                for row in v..v + q.height as usize {
+                    for col in u..u + q.width as usize {
+                        values.push(atlas.pixels()[(row * atlas.size() as usize + col) * 4 + 3]);
+                    }
+                }
+                values
+            };
+            assert!(
+                alpha(&quads[0]) != alpha(&quads[1]),
+                "韩文变成相同缺字符号，bold={bold}"
+            );
+        }
     }
 
     #[test]

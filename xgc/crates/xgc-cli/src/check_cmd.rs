@@ -8,6 +8,7 @@ use xgc_store::load_world;
 use xgc_world::World;
 
 mod project;
+pub(crate) use project::ui_text;
 
 pub fn check(path: Option<&str>) -> ExitCode {
     let registry = xgc_world::builtin_registry();

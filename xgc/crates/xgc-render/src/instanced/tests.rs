@@ -217,7 +217,7 @@ fn streamed_lod_prepares_only_its_first_variant_off_the_render_thread() {
     while renderer.gpu_mesh_count() == 0 {
         assert_eq!(
             renderer
-                .render_game(&gpu, &texture, &world)
+                .render_game(&gpu, &texture, &world, &Default::default())
                 .unwrap()
                 .draw_calls,
             0
@@ -228,7 +228,7 @@ fn streamed_lod_prepares_only_its_first_variant_off_the_render_thread() {
     for _ in 0..2 {
         assert_eq!(
             renderer
-                .render_game(&gpu, &texture, &world)
+                .render_game(&gpu, &texture, &world, &Default::default())
                 .unwrap()
                 .draw_calls,
             1
@@ -243,7 +243,7 @@ fn streamed_lod_prepares_only_its_first_variant_off_the_render_thread() {
     ));
     assert_eq!(
         renderer
-            .render_game(&gpu, &texture, &world)
+            .render_game(&gpu, &texture, &world, &Default::default())
             .unwrap()
             .draw_calls,
         2
@@ -289,7 +289,9 @@ fn streamed_lod_shadow_fit_does_not_import_distant_zones() {
         ));
     }
     let mut renderer = Renderer::for_game(MeshCache::new(&root.0), &world, Default::default());
-    let stats = renderer.render_game(&gpu, &texture, &world).unwrap();
+    let stats = renderer
+        .render_game(&gpu, &texture, &world, &Default::default())
+        .unwrap();
     assert_eq!(stats.draws, 1);
     assert_eq!(stats.directional_shadow_passes, 4);
     assert!(renderer.meshes().contains("builtin://cube"));

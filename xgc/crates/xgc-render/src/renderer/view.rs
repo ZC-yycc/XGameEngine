@@ -1,5 +1,6 @@
 //! 运行视口、编辑视口和截图共用场景、后处理与 HUD 阶段。
 
+use xgc_asset::localization::GameText;
 use xgc_base::EntityId;
 use xgc_world::World;
 
@@ -17,7 +18,7 @@ impl Renderer {
         world: &World,
     ) -> Result<RenderStats, GpuError> {
         let stats = self.render_selected(context, target, world, None)?;
-        self.finish_hud(context, target, world, stats)
+        self.finish_hud(context, target, world, &GameText::default(), stats)
     }
 
     /// 播放器和编辑器 Play 共用游戏机位。缺活动相机时使用固定的俯瞰机位。
@@ -26,10 +27,11 @@ impl Renderer {
         context: &GpuContext,
         target: &wgpu::Texture,
         world: &World,
+        text: &GameText,
     ) -> Result<RenderStats, GpuError> {
         let camera = game_view_projection(world, target.width(), target.height());
         let stats = self.render_view(context, target, world, camera, None)?;
-        self.finish_hud(context, target, world, stats)
+        self.finish_hud(context, target, world, text, stats)
     }
 
     /// 截图沿用场景相机或顺光自动取景，并按场景包围球计算裁剪面。
@@ -38,13 +40,14 @@ impl Renderer {
         context: &GpuContext,
         target: &wgpu::Texture,
         world: &World,
+        text: &GameText,
     ) -> Result<RenderStats, GpuError> {
         let (width, height) = (target.width(), target.height());
         let frame = crate::shot::shot_frame(world, &mut self.meshes, width, height)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
         let camera = (frame.view_projection(width, height), frame.camera.eye);
         let stats = self.render_view(context, target, world, camera, None)?;
-        self.finish_hud(context, target, world, stats)
+        self.finish_hud(context, target, world, text, stats)
     }
 
     /// 编辑视口用强调色绘制选中的实体。
@@ -114,9 +117,10 @@ impl Renderer {
         context: &GpuContext,
         target: &wgpu::Texture,
         world: &World,
+        text: &GameText,
         mut stats: RenderStats,
     ) -> Result<RenderStats, GpuError> {
-        stats.ui_draws = self.render_ui(context, target, world)?;
+        stats.ui_draws = self.render_ui(context, target, world, text)?;
         stats.passes += usize::from(stats.ui_draws > 0);
         Ok(stats)
     }

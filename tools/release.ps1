@@ -35,7 +35,7 @@ function Copy-XgcContents([string]$Source, [string]$Destination) {
     $files = [IO.File]::ReadAllLines($list, [Text.UTF8Encoding]::new($false, $true))
     if (!$files.Length) { throw "发布清单为空：$list" }
     foreach ($name in $files) {
-        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|input\.ron)$') {
+        if ($name -cnotmatch '^(?:(?:Prefabs|Resources|Scripts|scenes)/[^\\:]+|(?:input|locales)\.ron)$') {
             throw "发布清单路径无效：$name"
         }
         $path = $Source

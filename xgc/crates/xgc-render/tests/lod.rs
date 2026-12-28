@@ -91,7 +91,9 @@ fn lod_selection_is_shared_by_scene_and_shadows() {
     assert_eq!(culled.draws, 1);
     assert_eq!(culled.point_shadow_draw_calls, 6);
     let culled_pixels = context.read_texture_rgba8(texture, width, height).unwrap();
-    let shot_culled = renderer.render_shot(&context, texture, &world).unwrap();
+    let shot_culled = renderer
+        .render_shot(&context, texture, &world, &Default::default())
+        .unwrap();
     assert_eq!(shot_culled.draws, 1);
     assert_eq!(shot_culled.point_shadow_draw_calls, 6);
 

@@ -217,6 +217,13 @@ fn select_sources(
 ) -> Result<Vec<SourceFile>, String> {
     let mut sources = collect_sources(source_root, published)?;
     let mut files = select(&sources)?;
+    // 脚本可在运行时拼接词条。整本词典进入依赖闭包，写入的字节就是通过检查的原文。
+    let catalog = crate::localization::CATALOG;
+    if let Some(path) = sources.get(catalog) {
+        let bytes = fs::read(path).map_err(|err| format!("{catalog}：{err}"))?;
+        crate::localization::TextCatalog::parse(&bytes)?;
+        files.insert(catalog.into(), Some(bytes));
+    }
     if let Some(input) = &runtime.input {
         if !sources.contains_key(input) {
             return Err(format!("缺少项目输入映射：{input}"));

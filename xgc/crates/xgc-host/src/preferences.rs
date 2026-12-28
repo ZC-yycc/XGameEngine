@@ -104,6 +104,30 @@ impl Preferences {
 }
 
 impl ScriptedRunner {
+    /// 工程与包在执行原生插件之前加载相同的词典，烘焙包只读经过清单核验的字节。
+    pub fn load_game_text(&mut self, input: Option<&InputMap>) -> Result<(), String> {
+        let catalog = xgc_asset::localization::TextCatalog::load(&self.assets)?;
+        if let Some(map) = input {
+            let mut active = map.clone();
+            self.preferences.apply_bindings(&mut active);
+            self.refresh_text_bindings(&active);
+            let errors = catalog.missing_bindings(&self.game_text.bindings);
+            if !errors.is_empty() {
+                return Err(errors.join("；"));
+            }
+        }
+        self.game_text.catalog = catalog;
+        Ok(())
+    }
+
+    pub fn game_text(&self) -> &xgc_asset::localization::GameText {
+        &self.game_text
+    }
+
+    pub(crate) fn refresh_text_bindings(&mut self, map: &InputMap) {
+        self.game_text.bindings = binding_labels(map);
+    }
+
     pub fn preferences(&self) -> &Preferences {
         &self.preferences
     }
@@ -120,6 +144,7 @@ impl ScriptedRunner {
             Preferences::default()
         });
         self.runtime.set_language(self.preferences.language);
+        self.game_text.language = self.preferences.language;
     }
 
     /// 只在写入成功后切换会话，磁盘失败允许在设置面板重试。
@@ -132,10 +157,71 @@ impl ScriptedRunner {
         let bytes = serde_json::to_vec_pretty(&next).map_err(|err| err.to_string())?;
         data.write_settings(&bytes)?;
         self.runtime.set_language(next.language);
+        self.game_text.language = next.language;
         self.preferences = next;
         self.preferences_error = None;
         self.clear_input();
         Ok(())
+    }
+}
+
+/// 采用设置面板显示的主键。只有鼠标或组合键的动作在添加单键后同步采用新键。
+pub fn binding_labels(map: &InputMap) -> std::collections::BTreeMap<String, String> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut collect = |name: String, bindings: &[Binding]| {
+        let first = bindings
+            .iter()
+            .find(|b| matches!(b, Binding::Key(_)))
+            .or_else(|| bindings.first());
+        let label = match first {
+            None => return,
+            Some(Binding::Key(key)) => key_label(*key),
+            Some(Binding::Mouse(button)) => match button {
+                xgc_sim::MouseButton::Left => "LMB",
+                xgc_sim::MouseButton::Right => "RMB",
+                xgc_sim::MouseButton::Middle => "MMB",
+            }
+            .to_owned(),
+            Some(Binding::Combo(combo)) => {
+                let mut keys = Vec::new();
+                if combo.control {
+                    keys.push("Ctrl");
+                }
+                if combo.alt {
+                    keys.push("Alt");
+                }
+                if combo.shift {
+                    keys.push("Shift");
+                }
+                let main = key_label(combo.key);
+                keys.push(&main);
+                keys.join("+")
+            }
+        };
+        result.insert(name, label);
+    };
+    for (name, keys) in &map.actions {
+        collect(name.clone(), keys);
+    }
+    for (name, axis) in &map.axes {
+        collect(format!("{name}+"), &axis.positive);
+        collect(format!("{name}-"), &axis.negative);
+    }
+    result
+}
+
+pub(crate) fn key_label(code: KeyCode) -> String {
+    match code {
+        KeyCode::ShiftLeft | KeyCode::ShiftRight => "Shift".into(),
+        KeyCode::ControlLeft | KeyCode::ControlRight => "Ctrl".into(),
+        KeyCode::AltLeft | KeyCode::AltRight => "Alt".into(),
+        _ => {
+            let name = format!("{code:?}");
+            name.strip_prefix("Key")
+                .or_else(|| name.strip_prefix("Digit"))
+                .unwrap_or(&name)
+                .to_owned()
+        }
     }
 }
 

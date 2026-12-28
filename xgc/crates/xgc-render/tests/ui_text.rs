@@ -48,7 +48,9 @@ fn render(world: &World) -> Vec<u8> {
         .unwrap();
     let texture = target.as_texture().unwrap();
     let mut renderer = Renderer::new(MeshCache::new("."));
-    renderer.render_ui(&context, texture, world).unwrap();
+    renderer
+        .render_ui(&context, texture, world, &Default::default())
+        .unwrap();
     context.read_texture_rgba8(texture, WIDTH, HEIGHT).unwrap()
 }
 

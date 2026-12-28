@@ -64,7 +64,12 @@ impl SceneView {
         self.renderer
             .set_particles(runner.particle_quads().to_vec());
         self.renderer
-            .render_game(&self.context, &self.texture, runner.world())
+            .render_game(
+                &self.context,
+                &self.texture,
+                runner.world(),
+                runner.game_text(),
+            )
             .map(|_| ())
             .map_err(|err| format!("渲染失败：{err}"))
     }

@@ -119,14 +119,7 @@ impl CookedSession {
     }
 
     pub fn input_map(&self) -> Result<Option<InputMap>, String> {
-        let Some(path) = &self.runtime().input else {
-            return Ok(None);
-        };
-        let bytes = self.manifest.read_verified_file(self.root(), path)?;
-        let text = std::str::from_utf8(&bytes).map_err(|err| format!("输入映射 {path}：{err}"))?;
-        InputMap::parse_ron(text)
-            .map(Some)
-            .map_err(|err| format!("输入映射 {path}：{err}"))
+        crate::read_input_map(&self.assets, self.runtime().input.as_deref())
     }
 
     /// 只有调用方要求交回完整文档时才保留所有实体。
@@ -165,6 +158,7 @@ impl CookedSession {
             self.runtime().game_id.as_ref(),
             self.root(),
         ));
+        runner.load_game_text(input.as_ref())?;
         let CookContent::Playable {
             next_entity_id,
             scene_catalog,

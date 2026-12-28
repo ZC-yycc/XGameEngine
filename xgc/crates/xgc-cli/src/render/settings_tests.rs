@@ -1,3 +1,46 @@
+#[test]
+#[ignore = "需要 GPU，用 render-frame 实际像素核对词条、参数与绑定"]
+fn localized_shot_matches_the_displayed_text() {
+    let root = super::scratch::Scratch::new();
+    let world = xgc_world::World::new();
+    xgc_store::ProjectSession::create(&root.0, "main", &world).unwrap();
+    let path = root.0.join("project.xgc");
+    let mut manifest = xgc_store::load_project(&path).unwrap();
+    manifest.input = Some("input.ron".into());
+    xgc_store::save_project(&path, &manifest).unwrap();
+    std::fs::write(
+        root.0.join("input.ron"),
+        r#"InputMap(actions:{"Use":[Key(KeyJ)]})"#,
+    )
+    .unwrap();
+    let translations =
+        xgc_host::Language::ALL.map(|l| format!(r#""{}":"{{key:Use}} {{n}}""#, l.code()));
+    std::fs::write(
+        root.0.join("locales.ron"),
+        format!(r#"{{"title":{{{}}}}}"#, translations.join(",")),
+    )
+    .unwrap();
+    let gpu = xgc_render::GpuContext::headless().unwrap();
+    let draw = |text: &str| {
+        let mut world = xgc_world::World::new();
+        world.spawn((
+            xgc_world::UiElement {
+                kind: "text".into(),
+                text: text.into(),
+                offset_max: [260., 76.],
+                ..Default::default()
+            },
+            xgc_world::UiLayout::default(),
+        ));
+        super::render_world_rgba(&gpu, root.0.to_str(), &world, vec![], 288, 96)
+            .unwrap()
+            .0
+    };
+    let expected = draw("J 42");
+    assert!(expected != draw("J 43"), "参考图没有绘制文字");
+    assert!(expected == draw("loc://title?n=42"), "截图未解析词条和按键");
+}
+
 // 通过与 render-frame 相同的项目读取边界传入设置，确保默认值及消毒语义都在。
 fn frame_settings(fields: &str) -> xgc_asset::CookRuntime {
     let root = super::scratch::Scratch::new();

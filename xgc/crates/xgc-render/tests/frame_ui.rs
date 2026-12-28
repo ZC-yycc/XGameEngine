@@ -131,7 +131,12 @@ fn ui_draws_explicit_layout_and_skips_elements_without_layout() {
         visible: true,
     },));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    assert_eq!(renderer.render_ui(&context, texture, &world).unwrap(), 1);
+    assert_eq!(
+        renderer
+            .render_ui(&context, texture, &world, &Default::default())
+            .unwrap(),
+        1
+    );
     let pixels = context.read_texture_rgba8(texture, 8, 4).unwrap();
     for (index, pixel) in pixels.chunks_exact(4).enumerate() {
         let expected = if index / 8 == 1 && (3..5).contains(&(index % 8)) {
@@ -216,12 +221,12 @@ fn game_and_shot_use_committed_hud_geometry_without_changing_hit_layout() {
             let (entry, stats) = if shot {
                 (
                     "render_shot",
-                    renderer.render_shot(&context, texture, &world),
+                    renderer.render_shot(&context, texture, &world, &Default::default()),
                 )
             } else {
                 (
                     "render_game",
-                    renderer.render_game(&context, texture, &world),
+                    renderer.render_game(&context, texture, &world, &Default::default()),
                 )
             };
             let stats = stats.unwrap();

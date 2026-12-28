@@ -57,7 +57,12 @@ fn ui_image_nine_slice_draws_nine_cells() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 9);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        9
+    );
     let pixels = context.read_texture_rgba8(&texture, 16, 16).unwrap();
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
     let center = 4 * (8 * 16 + 8);

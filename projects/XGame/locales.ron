@@ -1,0 +1,42 @@
+{
+    "hud.title": {
+        "zh-CN": "XGame Core · 交互演示",
+        "zh-TW": "XGame Core · 互動示範",
+        "en": "XGame Core · Interaction",
+        "ja": "XGame Core · 操作デモ",
+        "ko": "XGame Core · 조작 예시",
+        "ru": "XGame Core · Управление",
+    },
+    "hud.hint": {
+        "zh-CN": "点击按钮或按 {key:Interact}，观察计数变化",
+        "zh-TW": "點擊按鈕或按 {key:Interact}，查看計數變化",
+        "en": "Click or press {key:Interact} to add one",
+        "ja": "クリックまたは {key:Interact} キーで加算",
+        "ko": "버튼 클릭 또는 {key:Interact} 키로 더하기",
+        "ru": "Нажмите кнопку или {key:Interact}",
+    },
+    "hud.button": {
+        "zh-CN": "点击测试",
+        "zh-TW": "點擊測試",
+        "en": "Click me",
+        "ja": "クリック",
+        "ko": "클릭하기",
+        "ru": "Нажмите",
+    },
+    "hud.pressed": {
+        "zh-CN": "点击测试 ({n})",
+        "zh-TW": "點擊測試 ({n})",
+        "en": "Click me ({n})",
+        "ja": "クリック ({n})",
+        "ko": "클릭하기 ({n})",
+        "ru": "Нажмите ({n})",
+    },
+    "hud.count": {
+        "zh-CN": "点击次数 {n}",
+        "zh-TW": "點擊次數 {n}",
+        "en": "Clicks {n}",
+        "ja": "クリック数 {n}",
+        "ko": "클릭 횟수 {n}",
+        "ru": "Нажатий {n}",
+    },
+}

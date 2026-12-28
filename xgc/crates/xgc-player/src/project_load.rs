@@ -92,7 +92,7 @@ pub(super) fn first_frame(
     renderer.apply_project_settings(&gpu, settings, quality);
     let configured = Instant::now();
     let stats = renderer
-        .render_game(&gpu, &texture, runner.world())
+        .render_game(&gpu, &texture, runner.world(), runner.game_text())
         .unwrap();
     let submitted = Instant::now();
     gpu.device().poll(wgpu::Maintain::Wait);

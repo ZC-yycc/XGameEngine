@@ -239,7 +239,9 @@ fn render_shot_prefers_scene_camera_then_frames_the_scene() {
 
     // 没有相机：顺光自动取景把整套场景拍进画面。
     let mut world = build_world();
-    let stats = renderer.render_shot(&context, texture, &world).unwrap();
+    let stats = renderer
+        .render_shot(&context, texture, &world, &Default::default())
+        .unwrap();
     assert_eq!(stats.draws, 1);
     let framed = context.read_texture_rgba8(texture, 64, 64).unwrap();
     assert_ne!(
@@ -250,7 +252,9 @@ fn render_shot_prefers_scene_camera_then_frames_the_scene() {
 
     // 有场景相机：按相机看，立方体在它背后 → 画面只有清屏色。
     world.spawn((GlobalTransform::default(), Camera::default()));
-    renderer.render_shot(&context, texture, &world).unwrap();
+    renderer
+        .render_shot(&context, texture, &world, &Default::default())
+        .unwrap();
     let behind = context.read_texture_rgba8(texture, 64, 64).unwrap();
     assert_eq!(
         &behind[center..center + 4],

@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 mod cook;
+pub mod localization;
 mod read_path;
 
 pub use cook::{

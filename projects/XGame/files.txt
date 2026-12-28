@@ -36,6 +36,7 @@ Scripts/Jumper.lua.meta
 Scripts/Spinner.lua
 Scripts/Spinner.lua.meta
 input.ron
+locales.ron
 scenes/character.json
 scenes/components.json
 scenes/sandbox.json

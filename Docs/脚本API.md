@@ -545,8 +545,8 @@ UI 元素也是实体（`ui.element`），id 与其它实体通用。颜色参�
 
 | 函数 | 说明 |
 |---|---|
-| `ui_set_text(ctx, id, text)` | 改文本 |
-| `ui_text(ctx, id)` | 读文本（不存在返回空串） |
+| `ui_set_text(ctx, id, text)` | 写入普通文本或[六语词条引用](../xgc/docs/user-guide.md#六语界面) |
+| `ui_text(ctx, id)` | 读回原始文本，含词条 ID 和参数。显示时才翻译。不存在返回空串 |
 | `ui_set_text_size(ctx, id, size)` | 字号（像素） |
 | `ui_set_text_color(ctx, id, r, g, b, a)` | 文字颜色 |
 | `ui_set_text_align(ctx, id, "left"\|"center"\|"right")` | 水平对齐 |
@@ -574,23 +574,24 @@ UI 元素也是实体（`ui.element`），id 与其它实体通用。颜色参�
 | `ui_spawn_image(ctx, path, x, y, w, h)` | 生成图片元素，返回 id |
 
 ```lua
--- HUD：按钮点击计数 + 血条呼吸
-local fill, count = 0, 0
+-- 挂在 HUD.Button 上，计数由游戏维护，切换语言无需重写文字。
+local clicks, count = 0, 0
 
 function start(ctx)
-    fill = entity_id(ctx, "Bar.Fill")
-    count = entity_id(ctx, "Click.Count")
+    count = entity_id(ctx, "HUD.ClickCount")
 end
 
 function update(ctx)
-    if ui_clicked(ctx, self_id(ctx)) then
-        ui_set_text(ctx, count, "点击: " .. tostring(os.time()))
+    if ui_clicked(ctx, self_id(ctx)) or action_pressed(ctx, "Interact") then
+        clicks = clicks + 1
+        if count ~= 0 then
+            ui_set_text(ctx, count, "loc://hud.count?n=" .. clicks)
+        end
     end
-    local pulse = math.sin(time(ctx) * 2.2) * 0.5 + 0.5
-    ui_set_size(ctx, fill, 4.0 + 300.0 * pulse, 14.0)
-    ui_set_bg_color(ctx, fill, 0.95 - pulse * 0.6, 0.25 + pulse * 0.5, 0.28, 1.0)
 end
 ```
+
+完整示例见 [HudDemo.lua](../projects/XGame/Scripts/HudDemo.lua) 和[词条表](../projects/XGame/locales.ron)。
 
 > **点击语义**：按下之后指针被"捕获"——拖出元素再拖回来松开仍然算点击，
 > 拖到别处松开才算取消（桌面按钮的惯例）。

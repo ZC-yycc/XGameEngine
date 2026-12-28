@@ -96,6 +96,9 @@ impl EditorState {
             self.project.as_ref().map(|p| &p.manifest().game_id),
             self.path().unwrap_or(assets.root()),
         ));
+        runner
+            .load_game_text(input.as_ref())
+            .inspect_err(|err| self.play_log.failure(Kind::Runtime, err))?;
         if let (Some(project), Some(world_path)) = (&self.project, &self.scene) {
             let manifest = project.manifest();
             let catalog = &manifest.scene_catalog;

@@ -1,11 +1,12 @@
 //! 播放器与编辑器 Play 共用面板。语言预览与改键都只修改草稿。
+use crate::preferences::key_label;
 use crate::{
     preferences::{Override, Target},
     Language, Preferences, ScriptedRunner,
 };
 use egui::{Align, Button, Color32, Key, Layout, RichText, Ui};
 use xgc_render::QualityPreset;
-use xgc_sim::{Binding, InputMap, KeyCode};
+use xgc_sim::{Binding, InputMap};
 
 pub(super) mod words;
 use words::*;
@@ -93,6 +94,7 @@ impl SettingsMenu {
             *input = self.original.clone();
             if let Some(map) = input {
                 runner.preferences().apply_bindings(map);
+                runner.refresh_text_bindings(map);
             }
             self.draft = None;
             ctx.request_repaint();
@@ -302,9 +304,9 @@ impl Draft {
                 let waiting = self.listening.as_ref() == Some(&target);
                 let shared = key.is_some_and(|k| counts[&k] > 1);
                 let label = if waiting {
-                    lang.select(PRESS)
+                    lang.select(PRESS).to_owned()
                 } else {
-                    key.map_or("—", key_label)
+                    key.map_or_else(|| "—".to_owned(), key_label)
                 };
                 let button =
                     Button::new(RichText::new(label).color(if shared { WARNING } else { INK }))
@@ -330,15 +332,4 @@ fn choice(ui: &mut Ui, label: &str, selected: bool) -> bool {
     let text = RichText::new(label).color(if selected { ACCENT } else { INK });
     let button = Button::new(text).selected(selected).rounding(5.);
     ui.add_sized([ui.available_width(), 31.], button).clicked()
-}
-fn key_label(code: KeyCode) -> &'static str {
-    match code {
-        KeyCode::ShiftLeft | KeyCode::ShiftRight => "Shift",
-        KeyCode::ControlLeft | KeyCode::ControlRight => "Ctrl",
-        KeyCode::AltLeft | KeyCode::AltRight => "Alt",
-        _ => super::KEY_CODES
-            .iter()
-            .find(|(_, c)| *c == code)
-            .map_or("—", |(key, _)| key.symbol_or_name()),
-    }
 }

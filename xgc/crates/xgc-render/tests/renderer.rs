@@ -188,7 +188,12 @@ fn ui_background_renders_over_target() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        1
+    );
     let pixels = context.read_texture_rgba8(&texture, 4, 4).unwrap();
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
 }
@@ -228,7 +233,12 @@ fn ui_focus_ring_renders_border() {
         },
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 2);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        2
+    );
     let pixels = context.read_texture_rgba8(&texture, 8, 8).unwrap();
     // 焦点环外扩 1px、圆角 +1、2px 描边，画在背景之后。
     // 描边带外沿在 x=1..3，取自 (2, 4) —— 不要取 (0, 0)：那里在圆角外，本来就该空。
@@ -285,7 +295,12 @@ fn ui_text_renders_colored_pixels() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        1
+    );
     let pixels = context.read_texture_rgba8(&texture, 64, 64).unwrap();
     assert!(pixels
         .chunks_exact(4)
@@ -340,7 +355,12 @@ fn ppm_image_loads_and_renders_cells() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        1
+    );
     let pixels = context.read_texture_rgba8(&texture, 16, 16).unwrap();
     assert!(pixels.chunks_exact(4).any(|pixel| pixel[0] > 0));
     std::fs::remove_file(&path).unwrap();
@@ -396,7 +416,12 @@ fn png_image_loads_and_renders_texture() {
             UiLayout::default(),
         ));
         let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-        assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
+        assert_eq!(
+            renderer
+                .render_ui(&context, &texture, &world, &Default::default())
+                .unwrap(),
+            1
+        );
     }
     std::fs::remove_file(&path).unwrap();
 }
@@ -444,7 +469,12 @@ fn ui_image_preserve_keeps_aspect() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 1);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        1
+    );
     let pixels = context.read_texture_rgba8(&texture, 16, 16).unwrap();
     assert_eq!(&pixels[..4], &[0, 0, 0, 0], "上下应留黑边");
     let center = 4 * (8 * 16 + 8);
@@ -507,7 +537,9 @@ fn ui_clip_scissors_background() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    renderer.render_ui(&context, &texture, &world).unwrap();
+    renderer
+        .render_ui(&context, &texture, &world, &Default::default())
+        .unwrap();
     let pixels = context.read_texture_rgba8(&texture, 16, 16).unwrap();
     assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
     let outside = 4 * (12 * 16 + 12);
@@ -617,7 +649,9 @@ fn ui_background_rounds_corners() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
-    renderer.render_ui(&context, &texture, &world).unwrap();
+    renderer
+        .render_ui(&context, &texture, &world, &Default::default())
+        .unwrap();
     let pixels = context.read_texture_rgba8(&texture, 16, 16).unwrap();
     assert_eq!(&pixels[..4], &[0, 0, 0, 0], "圆角外应透明");
     let center = 4 * (8 * 16 + 8);

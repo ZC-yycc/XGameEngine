@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use xgc_asset::localization::{GameText, TextCatalog, CATALOG};
 use xgc_asset::{find_files, resolve_read_path, AssetCatalog, SearchPaths};
 use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_reflect::{AssetKind, Component, Registry, Value};
@@ -47,6 +48,7 @@ pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
             .map(|issue| format!("[asset.meta] {issue}")),
     );
     let mut audit = Audit {
+        text: GameText::default(),
         root,
         registry,
         catalog,
@@ -58,6 +60,10 @@ pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
         prefabs: BTreeMap::new(),
         pending: Vec::new(),
     };
+    if let Some(input) = &manifest.input {
+        audit.input(input, project.input_path());
+    }
+    audit.load_text();
     audit.discover_prefabs(&manifest.content.prefabs);
     audit.scene(entry, &entry_data);
     let mut scenes = BTreeSet::from([entry_path]);
@@ -92,9 +98,6 @@ pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
             }
         }
     }
-    if let Some(input) = &manifest.input {
-        audit.input(input, project.input_path());
-    }
     audit.check_scripts();
     Ok(audit.report)
 }
@@ -106,6 +109,7 @@ fn load_scene(project: &ProjectSession, scene: &str) -> Result<(PathBuf, WorldDa
 }
 
 struct Audit<'a> {
+    text: GameText,
     root: PathBuf,
     registry: &'a Registry,
     catalog: AssetCatalog,
@@ -385,6 +389,11 @@ impl Audit<'_> {
     }
 
     fn asset_field(&mut self, location: &str, component: &ComponentData) {
+        if let Some(text) = ui_text(component) {
+            if let Err(err) = self.text.display(text) {
+                self.problem("text.reference", location, &err);
+            }
+        }
         if let Some(schema) = self.registry.get(component.component) {
             schema.visit_asset_references(&component.fields, |kind, name, reference| {
                 self.asset_reference(location, name, reference, kind);
@@ -439,17 +448,54 @@ impl Audit<'_> {
         }
     }
 
-    fn input(&mut self, reference: &str, path: Result<Option<PathBuf>, StoreError>) {
-        match path.and_then(|path| Ok(path.map(fs::read_to_string).transpose()?)) {
-            Ok(Some(text)) => {
-                if let Err(err) = InputMap::parse_ron(&text) {
-                    self.problem("input.parse", reference, &err);
+    fn load_text(&mut self) {
+        let assets = xgc_asset::AssetPaths::new(&self.root, SearchPaths::default(), None);
+        let catalog = match TextCatalog::load(&assets) {
+            Ok(catalog) => catalog,
+            Err(err) => {
+                self.problem("text.catalog", CATALOG, &err);
+                return;
+            }
+        };
+        for problem in catalog.missing_bindings(&self.text.bindings) {
+            self.problem("text.binding", CATALOG, &problem);
+        }
+        let mut coverage = BTreeMap::new();
+        for (name, code, value) in catalog.translations() {
+            for ch in value.chars().collect::<BTreeSet<_>>() {
+                let available = *coverage.entry(ch).or_insert_with(|| {
+                    xgc_render::FontAtlas::supports(ch, false)
+                        && xgc_render::FontAtlas::supports(ch, true)
+                });
+                if !available {
+                    self.problem(
+                        "text.glyph",
+                        CATALOG,
+                        &format!("{name} {code} 缺少字形 U+{:04X}", ch as u32),
+                    );
                 }
             }
+        }
+        self.text.catalog = catalog;
+    }
+
+    fn input(&mut self, reference: &str, path: Result<Option<PathBuf>, StoreError>) {
+        match path.and_then(|path| Ok(path.map(fs::read_to_string).transpose()?)) {
+            Ok(Some(text)) => match InputMap::parse_ron(&text) {
+                Ok(map) => self.text.bindings = xgc_host::binding_labels(&map),
+                Err(err) => self.problem("input.parse", reference, &err),
+            },
             Ok(None) => {}
             Err(err) => self.problem("input.read", reference, &err.to_string()),
         }
     }
+}
+
+pub(crate) fn ui_text(component: &ComponentData) -> Option<&str> {
+    if component.component != xgc_world::UiElement::ID {
+        return None;
+    }
+    field(component, "text").and_then(Value::as_string)
 }
 
 fn field<'a>(component: &'a ComponentData, name: &str) -> Option<&'a Value> {

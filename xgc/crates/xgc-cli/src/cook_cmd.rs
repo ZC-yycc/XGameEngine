@@ -100,6 +100,10 @@ fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
         .collect();
     let target = out.prepare(session.root(), &inputs);
 
+    let assets = xgc_asset::AssetPaths::new(session.root(), SearchPaths::default(), None);
+    let text =
+        crate::runtime_cmd::automation_text(&assets, || xgc_host::project_input_map(&session))
+            .map_err(|err| (2, err))?;
     let mut worlds = BTreeMap::new();
     let mut seen_ids = BTreeMap::new();
     for file in &catalog.files {
@@ -109,6 +113,14 @@ fn pack_native(path: &Path, out: Destination<'_>) -> CommandResult {
         check_project_watermark(&file.world, &data, manifest.next_entity_id)
             .map_err(|err| (2, err))?;
         for entity in &data.entities {
+            for raw in entity
+                .components
+                .iter()
+                .filter_map(crate::check_cmd::ui_text)
+            {
+                text.display(raw)
+                    .map_err(|err| (2, format!("{} 实体 {}：{err}", file.world, entity.id)))?;
+            }
             if let Some(first) = seen_ids.insert(entity.id, &file.world) {
                 return Err((
                     2,

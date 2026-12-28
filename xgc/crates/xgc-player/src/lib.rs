@@ -150,6 +150,7 @@ impl LoadedScene {
             Some(&manifest.game_id),
             session.root(),
         ));
+        runner.load_game_text(input.as_ref())?;
         trust.attach_project(&mut runner, session)?;
         let catalog = manifest.scene_catalog.clone();
         let next_entity_id = manifest.next_entity_id;

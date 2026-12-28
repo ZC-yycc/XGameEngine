@@ -64,6 +64,27 @@ pub(crate) fn load_runtime(root: &Path) -> Result<(Option<CookRuntime>, AssetPat
     Ok((runtime, AssetPaths::new(root, search, Some(catalog))))
 }
 
+/// 离线入口使用工程绑定与默认语言，避免截图受当前玩家改键影响。
+pub(crate) fn automation_text(
+    assets: &AssetPaths,
+    input: impl FnOnce() -> Result<Option<xgc_sim::InputMap>, String>,
+) -> Result<xgc_asset::localization::GameText, String> {
+    let mut text = xgc_asset::localization::GameText {
+        catalog: xgc_asset::localization::TextCatalog::load(assets)?,
+        ..Default::default()
+    };
+    if text.catalog.requires_input() {
+        if let Some(map) = input()? {
+            text.bindings = xgc_host::binding_labels(&map);
+        }
+        let errors = text.catalog.missing_bindings(&text.bindings);
+        if !errors.is_empty() {
+            return Err(errors.join("；"));
+        }
+    }
+    Ok(text)
+}
+
 fn load_cooked_runtime(root: &Path) -> Result<Option<(CookRuntime, AssetPaths)>, String> {
     let package = xgc_asset::verify_manifest_with_file(root, None, |_| None)
         .map_err(|differences| format!("cooked 文件校验失败：{}", differences.join("；")))?;

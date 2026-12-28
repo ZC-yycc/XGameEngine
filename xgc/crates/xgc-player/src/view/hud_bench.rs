@@ -58,7 +58,10 @@ fn sample_hud_frame() {
         context.clear_texture_rgba(target, [0.0; 4]).unwrap();
         context.device().poll(wgpu::Maintain::Wait);
         let start = Instant::now();
-        let draws = view.renderer.render_ui(context, target, world).unwrap();
+        let draws = view
+            .renderer
+            .render_ui(context, target, world, player.runner.game_text())
+            .unwrap();
         let submit = start.elapsed();
         context.device().poll(wgpu::Maintain::Wait);
         let complete = start.elapsed();

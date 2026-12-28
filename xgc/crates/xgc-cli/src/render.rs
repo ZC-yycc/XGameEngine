@@ -65,6 +65,9 @@ pub(crate) fn render_world_rgba(
     };
     let root = Path::new(assets_root.unwrap_or("."));
     let (runtime, assets) = load_runtime(root)?;
+    let text = crate::runtime_cmd::automation_text(&assets, || {
+        xgc_host::read_input_map(&assets, runtime.as_ref().and_then(|r| r.input.as_deref()))
+    })?;
     let settings = runtime
         .as_ref()
         .map(|runtime| (runtime.render, runtime.quality))
@@ -83,7 +86,7 @@ pub(crate) fn render_world_rgba(
         }
     }
     let stats = renderer
-        .render_shot(context, texture, world)
+        .render_shot(context, texture, world, &text)
         .map_err(|err| format!("渲染失败：{err}"))?;
     let pixels = context
         .read_texture_rgba8(texture, width, height)

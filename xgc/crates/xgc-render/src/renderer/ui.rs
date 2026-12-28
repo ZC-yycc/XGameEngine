@@ -80,6 +80,7 @@ impl Renderer {
         context: &GpuContext,
         target: &wgpu::Texture,
         world: &World,
+        catalog: &xgc_asset::localization::GameText,
     ) -> Result<usize, GpuError> {
         let viewport = [target.width() as f32, target.height() as f32];
         if world.count::<UiLayout>() == 0 {
@@ -101,7 +102,10 @@ impl Renderer {
                 .map(|element| {
                     (
                         element.background,
-                        element.text.clone(),
+                        // 按本帧选择翻译，保留原始引用和计数。动态引用拼错时让作者直接看到键名。
+                        catalog
+                            .display(&element.text)
+                            .unwrap_or_else(|_| element.text.clone()),
                         element.text_size,
                         element.text_color,
                         element.wrap,

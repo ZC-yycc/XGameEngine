@@ -188,7 +188,9 @@ fn auto_framing_keeps_a_posed_mesh_in_frame() {
         .unwrap();
     let texture = target.as_texture().unwrap();
     let mut renderer = Renderer::new(MeshCache::new(&root));
-    renderer.render_shot(&context, texture, &world).unwrap();
+    renderer
+        .render_shot(&context, texture, &world, &Default::default())
+        .unwrap();
     let pixels = context
         .read_texture_rgba8(texture, TWO_CHARACTER_SIZE, TWO_CHARACTER_SIZE)
         .unwrap();

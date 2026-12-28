@@ -390,10 +390,13 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("聚焦失败：{err}"));
         }
-        let result = if self.state.is_playing() {
-            viewport
-                .renderer
-                .render_game(&viewport.context, &viewport.texture, self.state.world())
+        let result = if let Some(play) = &self.state.play {
+            viewport.renderer.render_game(
+                &viewport.context,
+                &viewport.texture,
+                play.runner.world(),
+                play.runner.game_text(),
+            )
         } else {
             viewport.renderer.render_view(
                 &viewport.context,

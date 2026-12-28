@@ -6,7 +6,7 @@ mod audio;
 mod clock;
 mod cooked;
 mod preferences;
-pub use preferences::Preferences;
+pub use preferences::{binding_labels, Preferences};
 pub use xgc_base::Language;
 pub mod native;
 pub mod prefab;
@@ -65,6 +65,19 @@ pub fn project_input_map(project: &ProjectSession) -> Result<Option<InputMap>, S
         .transpose()
 }
 
+/// 按清单中的相对路径读取。截图和运行时共用包内登记及文件摘要校验。
+pub fn read_input_map(assets: &AssetPaths, path: Option<&str>) -> Result<Option<InputMap>, String> {
+    let Some(path) = path else { return Ok(None) };
+    let file = assets
+        .resolve_direct(path)
+        .map_err(|err| format!("输入映射 {path}：{err}"))?;
+    let bytes = assets.read_file(&file)?;
+    let text = std::str::from_utf8(&bytes).map_err(|err| format!("输入映射 {path}：{err}"))?;
+    InputMap::parse_ron(text)
+        .map(Some)
+        .map_err(|err| format!("输入映射 {path}：{err}"))
+}
+
 pub struct ScriptedRunner {
     simulation: Simulation,
     runtime: ScriptRuntime,
@@ -76,6 +89,7 @@ pub struct ScriptedRunner {
     assets: AssetPaths,
     user_data: Option<xgc_store::UserData>,
     preferences: Preferences,
+    game_text: xgc_asset::localization::GameText,
     preferences_error: Option<String>,
     save_errors: Vec<String>,
     scenes: Option<scene::SceneSource>,
@@ -120,6 +134,7 @@ impl ScriptedRunner {
                 assets,
                 user_data: None,
                 preferences: Default::default(),
+                game_text: Default::default(),
                 preferences_error: None,
                 save_errors: Vec::new(),
                 scenes: None,

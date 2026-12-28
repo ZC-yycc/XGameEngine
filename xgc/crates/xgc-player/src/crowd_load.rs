@@ -67,7 +67,7 @@ fn prepare() {
     renderer.apply_project_settings(&gpu, manifest.render, manifest.quality);
     assert_frame(
         renderer
-            .render_game(&gpu, &texture, runner.world())
+            .render_game(&gpu, &texture, runner.world(), runner.game_text())
             .unwrap(),
         true,
     );

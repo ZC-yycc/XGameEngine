@@ -15,6 +15,7 @@
 - 编辑器 Play、播放器和无头回放共用 [xgc-host](xgc/crates/xgc-host/src) 的 `ScriptedRunner`。固定步执行计划可从 `xgc plan` 检查。脚本、原生组件和物理都通过宿主进入调度，帧末统一处理存读档和切关。
 - 启动宿主把清单的 `game_id` 与运行用途交给[用户目录解析器](xgc/crates/xgc-store/src/user_data.rs)。查槽与[帧末存读](xgc/crates/xgc-host/src/save.rs)共用该目录。读档先验槽，再按需切场并应用状态，失败写入错误输出和 Play 诊断。
 - 首个游戏步前，[宿主](xgc/crates/xgc-host/src/preferences.rs)按用途读设置，传递脚本语言、混音增益、输入映射和画质。两个窗口共用[设置面板](xgc/crates/xgc-host/src/window/settings.rs)，打开时停止推进，保存成功才更新运行状态。窗口回放在构造世界前选定自动化用途。
+- [界面绘制](xgc/crates/xgc-render/src/renderer/ui.rs)时，[词条表](xgc/crates/xgc-asset/src/localization.rs)按宿主当前语言、键位和引用参数解析 `loc://`。场景与存档只保留原始文本。CLI 截图使用默认语言与工程键位。
 - [渲染器](xgc/crates/xgc-render/src) 负责可见性、模型预取、阴影与图形通道。无头逻辑回放检查状态哈希，窗口呈现与像素对照另有[验收入口](xgc/acceptance/README.md)。
 
 ## 构建和发布

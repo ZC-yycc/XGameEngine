@@ -58,7 +58,9 @@ fn render_element(root: &Path, element: UiElement, size: u32) -> Option<Vec<u8>>
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(root));
-    renderer.render_ui(&context, &texture, &world).unwrap();
+    renderer
+        .render_ui(&context, &texture, &world, &Default::default())
+        .unwrap();
     Some(context.read_texture_rgba8(&texture, size, size).unwrap())
 }
 
@@ -167,7 +169,12 @@ fn ui_image_fill_zero_draws_nothing() {
         UiLayout::default(),
     ));
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-    assert_eq!(renderer.render_ui(&context, &texture, &world).unwrap(), 0);
+    assert_eq!(
+        renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap(),
+        0
+    );
     std::fs::remove_file(&path).unwrap();
 }
 
@@ -233,7 +240,9 @@ fn stretch_and_nine_slice_images_obey_parent_clip() {
         .unwrap();
     let texture = target.as_texture().unwrap();
     let mut renderer = Renderer::new(MeshCache::new(path.parent().unwrap()));
-    let draws = renderer.render_ui(&context, texture, &world).unwrap();
+    let draws = renderer
+        .render_ui(&context, texture, &world, &Default::default())
+        .unwrap();
     let pixels = context.read_texture_rgba8(texture, 32, 16).unwrap();
     std::fs::remove_file(path).unwrap();
     assert_eq!(draws, 10);
@@ -340,7 +349,9 @@ fn ui_images_use_project_paths_and_cache_results() {
         let GpuResource::Texture(texture) = context.create_resource(&desc).unwrap() else {
             panic!("目标不是纹理");
         };
-        let draws = renderer.render_ui(&context, &texture, &world).unwrap();
+        let draws = renderer
+            .render_ui(&context, &texture, &world, &Default::default())
+            .unwrap();
         let pixels = context.read_texture_rgba8(&texture, 40, 8).unwrap();
         let centers: [[u8; 4]; 5] = std::array::from_fn(|column| {
             let offset = 4 * (4 * 40 + column * 8 + 4);
