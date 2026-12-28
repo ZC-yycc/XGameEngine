@@ -224,7 +224,7 @@ XGC 原生清单当前只读写 **v4**；旧原生清单（v1–v3）和含旧�
 
 **截至 2026-12-28**
 
-- 用 `xgc pack` 构建独立发布目录，再按[发布者签名](user-guide.md#95-发布者签名)签发和验签。项目写入与发布目录交换分别加锁。打包用 `.xgc-pack.lock` 和带标记的 previous 目录处理发布中断。保留独立的已验收包用于业务回滚，成功打包会清理 previous。
+- 用 `xgc pack` 构建独立发布目录，再按[发布者签名](user-guide.md#95-发布者签名)签发和验签。项目写入与发布目录交换分别加锁。发布进程中断时按[离线恢复步骤](user-guide.md#97-发布中断后离线恢复)处理。保留独立的已验收包用于业务回滚，成功打包会清理 previous。
 - LanternHarbor 的[包级演练](../acceptance/m6-real/evidence/drill/drill-summary.json)覆盖 XGC 版本间回滚、中断恢复和篡改拒载。[新旧引擎隔离回滚](../acceptance/m6-real/README.md#新旧引擎隔离回滚)另行验证旧引擎发布包、XGC 签名包的切换和启动失败后的恢复。
 - LanternHarbor 无原生插件。编辑器截图、严格画面对照和性能验收以[当前复验结论](../acceptance/m6-real/README.md#0-结论摘要)为准。
 - 打包证据（CUTOVER 打包段）：现版原生行为包 44 个登记文件，含 4 个 XGCB 与两份原始插件文件；完整性/授权失败退出 1，CLI 参数/场景/步数错误退出 2；已有 XGCB 包从原生项目重新运行 `xgc pack`，原生项目与场景版本不变；包内哈希与插件授权必须匹配。

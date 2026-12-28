@@ -82,6 +82,7 @@
 | 37 | `sign-package` | `<包目录> <私钥文件> <新签名文件>` | 整包检查通过后签发独立签名，输出公钥 | 同上 |
 | 38 | `verify-package` | `<包目录> --publisher <公钥hex> <签名文件>` | 强制验签并复核完整文件表，无需装载插件或运行世界 | 同上 |
 | 39 | `apply-delta` | `<基包目录> <增量目录> <输出包目录> [--publisher 公钥hex 签名文件]` | 用基包与增量重建整包，可要求验证目标发布者 | [增量入口](../crates/xgc-cli/src/cook_cmd/delivery.rs) |
+| 40 | `recover-package` | `<输出包目录> [--publisher 公钥hex 签名文件]` | 在接收端恢复或核验资产包、可运行包 | [发布事务](../crates/xgc-asset/src/cook/publish.rs) |
 
 `xgc-editor.exe` 与 `xgc-player.exe` 是独立程序（参数见 [user-guide.md](user-guide.md) §5–§6）。`xgc export`/`import` 只服务内置演示世界，旧项目转换请用 `xgc migrate`。
 
@@ -279,6 +280,19 @@ for line in p.stdout.splitlines():
 
 `apply-delta` 先核对目标清单及指定的发布者，复核本地基包和差集，再逐文件从已验证的字节重建目标。暂存整包须回读通过。原地更新还须在持有发布锁时确认基包清单未换版。用法错误退出 2，增量构建或应用失败退出 1。[双端命令](user-guide.md#96-跨机器增量烹饪)。
 
+### 发布事务恢复
+
+`recover-package` 与全量发布共用父目录锁和恢复逻辑。标记必须是空目录 `.xgc-pack-transaction`，previous 指同级 `.xgc-pack-previous-<输出名>`。下表给出通过校验后的操作。
+
+| 正式目录 | previous | 操作 |
+|---|---|---|
+| 有标记 | 无 | 清除标记，保留原包 |
+| 无 | 有标记 | 将旧包移回正式路径，清除标记 |
+| 无标记 | 有标记 | 保留已提交的新包，回收 previous |
+| 无标记 | 无 | 复核正式包 |
+
+独立恢复检查两侧的包类型、清单和正文。只有已提交新版旁的旧空占位目录可以没有清单。指定 `--publisher` 时，验证对象始终是最终保留的包。成功退出 0，参数用法错误退出 2。无可用包、归属冲突、校验或文件操作失败退出 1。归属及校验失败时两侧原样保留。文件操作中断可重试。命令不会接管其他发布进程的私有暂存目录。[操作示例](user-guide.md#97-发布中断后离线恢复)。
+
 ### 4.2 只读边界
 
 | 入口 | 是否写盘 | 边界与说明 |
@@ -287,7 +301,7 @@ for line in p.stdout.splitlines():
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID/路径、输入映射；去重编译 Lua；**不写场景、不生成 `.meta`、不建锁文件**；有问题退出 2（含 `unsafe_paths`）。 |
 | `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；播放器仅在脚本请求存档时写 `Saves/<slot>.sav`。 |
 | `xgc migrate` | 只写**新目标** | 旧项目/源目录保持逐字节不变；`--dry-run` 不写盘；缺 `--plugin-map` 或体检失败时**不创建目标**；写新目录走暂存/事务，失败清理；重复升级/目标已存在被拒（退出 2，CUTOVER 记录）。 |
-| `xgc cook` / `xgc pack` / `xgc apply-delta` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
+| `xgc cook` / `xgc pack` / `xgc apply-delta` / `xgc recover-package` | 输出及其同级暂存和发布锁 | 不加载 DLL。共用 `.xgc-pack.lock`，完整包按事务标记、正式输出和 previous 恢复。增量目录只新建。 |
 | `xgc-editor` / Agent `edit.*` | 写项目 | 持 `.xgc-project.lock`；跨文件事务（原文件备份 + 候选字节 + 逐文件替换 + 失败回滚 + 中断恢复）；保存场景会吃掉 RON 注释（已知取舍）；取消登记的场景拒绝写入。 |
 | Agent `world.snapshot` / `world.restore` | 不直接写盘 | 快照只改内存世界；`restore` 解除磁盘场景登记，防止来源不明的快照写回项目。`world.save`/`edit.apply` 才落盘。 |
 | 原生插件执行 | **按次授权** | `check`/`cook`/`pack`/编辑器编辑/Agent 作者入口只读插件文件；只有编辑器 Play、独立播放器、`run-cooked`、Agent 预览/运行（`sim.run` 等）在提供匹配的 `--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>` 后才加载执行。授权不写盘、不持久化。 |

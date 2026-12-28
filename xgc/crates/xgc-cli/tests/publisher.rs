@@ -112,3 +112,113 @@ fn publisher_commands_reject_missing_or_duplicate_arguments() {
         );
     }
 }
+
+const PREVIOUS: &str = ".xgc-pack-previous-packed";
+const MARKER: &str = ".xgc-pack-transaction";
+
+#[test]
+fn recover_requires_the_surviving_release_proof_before_changing_either_side() {
+    let f = Fixture::new();
+    let key = f.key("private.pk8");
+    f.pack("old");
+    f.cli(&["sign-package", "packed", "private.pk8", "old.sig"], 0);
+    let old = f.cli(&["run-cooked", "packed", "1"], 0);
+    let out = f.0.join("packed");
+    let previous = f.0.join(PREVIOUS);
+    fs::rename(&out, f.0.join("v1")).unwrap();
+    f.pack("new");
+    f.cli(&["sign-package", "packed", "private.pk8", "new.sig"], 0);
+    let new = f.cli(&["run-cooked", "packed", "1"], 0);
+    assert_ne!(old, new);
+    fs::remove_dir_all(f.0.join("source")).unwrap();
+    fs::remove_file(f.0.join("private.pk8")).unwrap();
+    fs::rename(&out, f.0.join("v2")).unwrap();
+    fs::rename(f.0.join("v1"), &previous).unwrap();
+    fs::create_dir(previous.join(MARKER)).unwrap();
+
+    let recover = |sig, code| {
+        f.cli(
+            &["recover-package", "packed", "--publisher", &key, sig],
+            code,
+        );
+    };
+    // 新包还没就位，只能认证旧包。新包签名不能授权移回旧包。
+    recover("new.sig", 1);
+    assert!(previous.join(MARKER).is_dir() && !out.exists());
+    recover("old.sig", 0);
+    assert!(!previous.exists() && !out.join(MARKER).exists());
+    assert_eq!(f.cli(&["run-cooked", "packed", "1"], 0), old);
+
+    fs::create_dir(out.join(MARKER)).unwrap();
+    fs::rename(&out, &previous).unwrap();
+    fs::rename(f.0.join("v2"), &out).unwrap();
+    recover("old.sig", 1);
+    assert!(previous.join(MARKER).is_dir() && out.is_dir());
+    recover("new.sig", 0);
+    recover("new.sig", 0);
+    assert!(!previous.exists() && !out.join(MARKER).exists());
+    assert_eq!(f.cli(&["run-cooked", "packed", "1"], 0), new);
+}
+
+#[test]
+fn recover_rejects_damage_conflicts_and_placeholders_without_cleanup() {
+    let f = Fixture::new();
+    let out = f.0.join("packed");
+    let previous = f.0.join(PREVIOUS);
+    let recover = |code| f.cli(&["recover-package", "packed"], code);
+    recover(1);
+    assert!(!out.exists());
+    fs::create_dir(&out).unwrap();
+    fs::create_dir(out.join(MARKER)).unwrap();
+    recover(1);
+    assert!(out.join(MARKER).is_dir());
+    fs::write(f.0.join("source/a.lua"), b"asset").unwrap();
+    f.cli(&["cook", "source", "packed"], 0);
+    fs::create_dir(out.join(MARKER)).unwrap();
+    fs::write(out.join("a.lua"), b"wrong").unwrap();
+    recover(1);
+    assert!(out.join(MARKER).is_dir());
+    fs::write(out.join("a.lua"), b"asset").unwrap();
+    fs::rename(&out, &previous).unwrap();
+    f.cli(&["recover-package", "packed", "--publisher", "key"], 2);
+    f.cli(&["recover-package", "packed", "--extra"], 2);
+    assert!(previous.join(MARKER).is_dir() && !out.exists());
+    recover(0);
+    f.cli(&["recover-package", "packed/nested"], 1);
+    assert!(!out.join(".xgc-pack.lock").exists());
+    fs::rename(&out, &previous).unwrap();
+    recover(1);
+    assert_eq!(fs::read(previous.join("a.lua")).unwrap(), b"asset");
+}
+
+#[test]
+fn recover_preserves_both_versions_on_kind_mismatch_or_corruption() {
+    let f = Fixture::new();
+    let out = f.0.join("packed");
+    let previous = f.0.join(PREVIOUS);
+    f.pack("playable");
+    fs::rename(&out, f.0.join("playable")).unwrap();
+    fs::write(f.0.join("source/a.lua"), b"old").unwrap();
+    f.cli(&["cook", "source", "packed"], 0);
+    fs::rename(&out, &previous).unwrap();
+    fs::create_dir(previous.join(MARKER)).unwrap();
+    fs::rename(f.0.join("playable"), &out).unwrap();
+    f.cli(&["recover-package", "packed"], 1);
+    assert!(out.join("Worlds/scene.xgcb").is_file());
+    assert!(previous.join(MARKER).is_dir());
+
+    fs::rename(&out, f.0.join("playable")).unwrap();
+    fs::write(f.0.join("source/a.lua"), b"new").unwrap();
+    f.cli(&["cook", "source", "next"], 0);
+    fs::rename(f.0.join("next"), &out).unwrap();
+    for (side, original) in [(&previous, b"old"), (&out, b"new")] {
+        fs::write(side.join("a.lua"), b"bad").unwrap();
+        f.cli(&["recover-package", "packed"], 1);
+        assert!(previous.join(MARKER).is_dir() && out.is_dir());
+        assert_eq!(fs::read(side.join("a.lua")).unwrap(), b"bad");
+        fs::write(side.join("a.lua"), original).unwrap();
+    }
+    f.cli(&["recover-package", "packed"], 0);
+    assert!(!previous.exists());
+    assert_eq!(fs::read(out.join("a.lua")).unwrap(), b"new");
+}

@@ -90,8 +90,31 @@ def run_frozen(live, voyage, output):
 
 def run_xgc(live, voyage, output, public):
     output.mkdir()
+    original = replay_xgc(live, live / "package", voyage, output, public)
+    # 在独立接收目录模拟旧包已移走这一刻。发布锁不能混入受交付清单约束的 live。
+    receiver = output / "recovery"
+    receiver.mkdir()
+    restored = receiver / "package"
+    previous = receiver / ".xgc-pack-previous-package"
+    marker = ".xgc-pack-transaction"
+    expected = files(live / "package")
+    shutil.copytree(live / "package", previous)
+    (previous / marker).mkdir()
+    for attempt in (1, 2):
+        cmd = [live / "xgc.exe", "recover-package", restored, "--publisher", public, live / "release.sig"]
+        proc = subprocess.run(cmd, cwd=receiver, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
+        (receiver / f"recover-{attempt}.txt").write_bytes(proc.stdout + proc.stderr)
+        require(proc.returncode == 0, f"第 {attempt} 次离线恢复失败，见 {receiver}")
+        require(not previous.exists() and not (restored / marker).exists() and files(restored) == expected,
+                "恢复后包内容或事务标记异常")
+    recovered = replay_xgc(live, restored, voyage, receiver, public)
+    require(recovered == original and files(restored) == expected, "恢复前后回放或包内容不一致")
+    return dict(**original, recovered=recovered)
+
+
+def replay_xgc(live, package, voyage, output, public):
     replay = output / "play"
-    cmd = [live / "xgc-player.exe", live / "package", "895", "--replay", voyage, replay,
+    cmd = [live / "xgc-player.exe", package, "895", "--replay", voyage, replay,
            "--publisher", public, live / "release.sig"]
     proc = subprocess.run(cmd, cwd=output, capture_output=True, timeout=120, stdin=subprocess.DEVNULL)
     (output / "stdout.txt").write_bytes(proc.stdout)
@@ -115,7 +138,7 @@ def exercise(kit, out, frozen_sha256, xgc_sha256):
     require(old["source"] == candidate["source"], "两端未使用同一份旧项目")
     require({"package/LanternHarbor.exe", "package/project.ron", "xgame-editor.exe"} <= old["files"].keys(),
             "缺少冻结的旧端程序或项目")
-    require({"xgc-player.exe", "package/cook.json", "release.sig", "voyage-895.input"} <= candidate["files"].keys()
+    require({"xgc-player.exe", "xgc.exe", "package/cook.json", "release.sig", "voyage-895.input"} <= candidate["files"].keys()
             and candidate["publisher"], "缺少 XGC 发布物或发布者")
     require("package/project.ron" not in candidate["files"] and "package/cook.json" not in old["files"],
             "新旧运行时输入混用")

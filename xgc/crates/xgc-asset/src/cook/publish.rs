@@ -14,6 +14,10 @@ use super::manifest::{
     check_package_entries, read_manifest, read_manifest_file, verify_files, CookContent,
     CookManifest, MANIFEST,
 };
+use super::publisher::PublisherProof;
+
+#[cfg(test)]
+mod crash;
 
 const LOCK: &str = ".xgc-pack.lock";
 const STAGING_PREFIX: &str = ".xgc-pack-staging-";
@@ -74,7 +78,7 @@ impl PackTarget {
         if let Some(path) = base {
             let base = read_manifest_file(path)?
                 .ok_or_else(|| format!("找不到基包清单：{}", path.display()))?;
-            if matches!(base.content, CookContent::Playable { .. }) != playable {
+            if is_playable(&base) != playable {
                 return Err("增量基包和目标必须同为资产包或同为可运行包".into());
             }
             if metadata(&output)?.is_some() || within(&output, &source) {
@@ -163,9 +167,13 @@ impl PackTarget {
         if replace {
             let marker = self.output.join(MARKER);
             fs::create_dir(&marker).map_err(at(&marker))?;
+            #[cfg(test)]
+            crash::checkpoint("marked");
             if let Err(err) = fs::rename(&self.output, &self.previous) {
                 return Err(clear_after_error(&self.output, at(&self.output)(err)));
             }
+            #[cfg(test)]
+            crash::checkpoint("moved");
         }
         if let Err(err) = fs::rename(staging.package(), &self.output) {
             let publish_error = at(&self.output)(err);
@@ -181,10 +189,15 @@ impl PackTarget {
             return Err(publish_error);
         }
         // 新包已经就位。旧包先移出稳定事务路径，递归清理才可中断。
-        Ok(replace
+        #[cfg(test)]
+        crash::checkpoint("published");
+        let warning = replace
             .then(|| staging.retire(&self.previous).err())
             .flatten()
-            .map(|err| format!("发布成功，但旧包清理失败：{err}")))
+            .map(|err| format!("发布成功，但旧包清理失败：{err}"));
+        #[cfg(test)]
+        crash::checkpoint("retired");
+        Ok(warning)
     }
 
     fn parent(&self) -> &Path {
@@ -192,67 +205,120 @@ impl PackTarget {
     }
 
     fn recover_locked(&self) -> Result<Option<CookManifest>, String> {
-        let has_output = directory_exists(&self.output)?;
-        let has_previous = directory_exists(&self.previous)?;
-        let marked = has_output && marker_exists(&self.output)?;
-        if has_previous && (marked || !marker_exists(&self.previous)?) {
-            return Err(conflict(&self.previous));
-        }
+        recover_locked(
+            &self.output,
+            &self.previous,
+            Recovery::Publishing {
+                playable: self.playable,
+            },
+        )
+    }
+}
 
-        // 先确认两侧归属和版本，清标记、换名或回收都只能发生在检查之后。
-        let output = if has_output {
-            let manifest = self.checked_package(&self.output, !has_previous)?;
-            if has_previous {
-                verify_package(&self.output, manifest.as_ref())?;
-            }
-            manifest
-        } else {
-            None
-        };
-        if has_previous {
-            let previous = self.checked_package(&self.previous, true)?;
-            if has_output {
-                Staging::new(self.parent())?.retire(&self.previous)?;
-            } else {
-                verify_package(&self.previous, previous.as_ref())?;
-                fs::rename(&self.previous, &self.output).map_err(at(&self.previous))?;
-                clear_marker(&self.output)?;
-                return Ok(previous);
-            }
-        } else if marked {
-            clear_marker(&self.output)?;
-        }
-        Ok(output)
+enum Recovery<'a> {
+    Publishing { playable: bool },
+    Standalone(Option<&'a PublisherProof>),
+}
+
+/// 发布机或传输目录已经不可用时，接收端只凭本地正式包和随旧包移动的标记恢复。
+pub fn recover_package(
+    output: &Path,
+    proof: Option<&PublisherProof>,
+) -> Result<CookManifest, String> {
+    let output = output_path(output)?;
+    reject_nested_package(&output)?;
+    let parent = output.parent().expect("输出路径已校验");
+    let _lock = lock(parent)?;
+    let previous = previous_path(&output)?;
+    recover_locked(&output, &previous, Recovery::Standalone(proof))?
+        .ok_or_else(|| format!("没有可恢复的包：{}", output.display()))
+}
+
+fn is_playable(manifest: &CookManifest) -> bool {
+    matches!(manifest.content, CookContent::Playable { .. })
+}
+
+fn recover_locked(
+    output: &Path,
+    previous: &Path,
+    mode: Recovery<'_>,
+) -> Result<Option<CookManifest>, String> {
+    let has_output = directory_exists(output)?;
+    let has_previous = directory_exists(previous)?;
+    let marked = has_output && marker_exists(output)?;
+    if has_previous && (marked || !marker_exists(previous)?) {
+        return Err(conflict(previous));
     }
 
-    fn checked_package(
-        &self,
-        dir: &Path,
-        allow_placeholder: bool,
-    ) -> Result<Option<CookManifest>, String> {
-        if let Some(manifest) = read_manifest(dir)? {
-            if matches!(manifest.content, CookContent::Playable { .. }) != self.playable {
-                return Err(conflict(dir));
-            }
-            check_package_entries(dir, &manifest)?;
-            return Ok(Some(manifest));
+    // 只有构建允许以空目录起步。独立恢复必须交付完整包，不能把空占位报为成功。
+    let expected = match mode {
+        Recovery::Publishing { playable } => Some(playable),
+        Recovery::Standalone(_) => None,
+    };
+    let current = if has_output {
+        checked_package(output, expected.is_some() && !has_previous, expected)?
+    } else {
+        None
+    };
+    let old = if has_previous {
+        let kind = expected.or_else(|| current.as_ref().map(is_playable));
+        checked_package(previous, has_output || expected.is_some(), kind)?
+    } else {
+        None
+    };
+
+    // 正式路径一旦就位就已提交。签名只能认证将要保留的版本，不能借旧签名删掉新包。
+    let dir = if has_output { output } else { previous };
+    let survivor = current.as_ref().or(old.as_ref());
+    if let Recovery::Standalone(proof) = mode {
+        if let (Some(proof), Some(manifest)) = (proof, survivor) {
+            proof.verify(manifest)?;
         }
-        if allow_placeholder {
-            let mut entries = fs::read_dir(dir).map_err(at(dir))?;
-            match entries.next().transpose().map_err(at(dir))? {
-                None => return Ok(None),
-                Some(entry)
-                    if entry.file_name() == MARKER
-                        && marker_exists(dir)?
-                        && entries.next().transpose().map_err(at(dir))?.is_none() =>
-                {
-                    return Ok(None);
-                }
-                _ => {}
-            }
+        if has_output && has_previous {
+            verify_package(previous, old.as_ref())?;
         }
-        Err(conflict(dir))
     }
+    if has_previous || expected.is_none() {
+        verify_package(dir, survivor)?;
+    }
+    if has_previous && has_output {
+        Staging::new(output.parent().expect("输出路径已校验"))?.retire(previous)?;
+    } else if has_previous {
+        fs::rename(previous, output).map_err(at(previous))?;
+        clear_marker(output)?;
+    } else if marked {
+        clear_marker(output)?;
+    }
+    Ok(current.or(old))
+}
+
+fn checked_package(
+    dir: &Path,
+    allow_placeholder: bool,
+    playable: Option<bool>,
+) -> Result<Option<CookManifest>, String> {
+    if let Some(manifest) = read_manifest(dir)? {
+        if playable.is_some_and(|expected| is_playable(&manifest) != expected) {
+            return Err(conflict(dir));
+        }
+        check_package_entries(dir, &manifest)?;
+        return Ok(Some(manifest));
+    }
+    if allow_placeholder {
+        let mut entries = fs::read_dir(dir).map_err(at(dir))?;
+        match entries.next().transpose().map_err(at(dir))? {
+            None => return Ok(None),
+            Some(entry)
+                if entry.file_name() == MARKER
+                    && marker_exists(dir)?
+                    && entries.next().transpose().map_err(at(dir))?.is_none() =>
+            {
+                return Ok(None);
+            }
+            _ => {}
+        }
+    }
+    Err(conflict(dir))
 }
 
 fn verify_package(dir: &Path, manifest: Option<&CookManifest>) -> Result<(), String> {

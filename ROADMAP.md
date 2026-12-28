@@ -20,6 +20,7 @@
 - [x] [M6 发布者签名、启动验签与 LanternHarbor 本机搬迁回放](xgc/acceptance/m6-real/README.md#发布者签名与本机搬迁)。
 - [x] [M6 跨机器增量烹饪、完整包重建与双任务自动验收](xgc/acceptance/m6-real/README.md#跨构建机增量复验)。
 - [x] [M6 新旧引擎发布包隔离切换与失败回滚演练](xgc/acceptance/m6-real/README.md#新旧引擎隔离回滚)。
+- [x] [M6 发布进程四处强制中断与签名包离线恢复](xgc/acceptance/m6-real/README.md#发布进程中断与离线恢复)。
 - [ ] [M6 第二台物理机隔离回滚](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M3 原生根窗口只读输入与五轮点击复验](xgc/acceptance/s6/README.md#根窗口重绘前发送点击)。
 - [x] [M3 原生窗口逐帧核对桌面首像素输出时刻与缺测数](xgc/acceptance/s6/README.md#桌面首像素输出)。

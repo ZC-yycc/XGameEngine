@@ -89,7 +89,21 @@ if ((Get-FileHash -LiteralPath $script).Hash -ne $files.'isolation.py') { throw 
 python -I -B -X utf8 $script --kit .\kit --out .\trial --frozen-sha256 $oldHash --xgc-sha256 $xgcHash
 ```
 
-只在新建的 `trial` 里切换副本。保留该目录及验收机身份记录，成功时可对照 `result.json`、`before`、`published` 和 `after`。托管任务编号不能证明物理机独立，脚本保留 `cross_machine_gate_closed=false`，由[割接记录](../../CUTOVER.md#仍开放的割接条件)单独核对。
+只在新建的 `trial` 里切换副本。保留该目录及验收机身份记录，成功时可对照 `result.json`、`before`、`published`、`published/recovery` 和 `after`。托管任务编号不能证明物理机独立，脚本保留 `cross_machine_gate_closed=false`，由[割接记录](../../CUTOVER.md#仍开放的割接条件)单独核对。
+
+### 发布进程中断与离线恢复
+
+2026-12-28 分两层复验 [`recover-package`](../../docs/user-guide.md#97-发布中断后离线恢复)。两条命令在 `xgc/` 下运行。
+
+```powershell
+cargo test --locked -p xgc-asset --lib cook::publish::crash::recover_after_process_kill -- --exact
+cargo test --locked -p xgc-cli --test publisher recover_
+```
+
+1. [进程测试](../../crates/xgc-asset/src/cook/publish/crash.rs)用资产包原地应用真实增量。父进程确认发布锁被占用后，分别在打标、旧包移走、新包就位、旧包移入清理目录时强制终止子进程。每次都确认锁释放，移除源项目和增量目录，再恢复两次。前两次中断保留旧版，后两次保留新版。文件字节、完整清单、事务标记和私有暂存目录归属均已核对。中断点只编译进单元测试。
+2. [接收端演练](isolation.py)使用交付清单中的 `xgc.exe`。在独立目录复现正式路径为空、旧包仍在 previous 的现场，用包外签名恢复两次，再从恢复目录启动灯港项目。首次接管和恢复后均为 895 步、19 实体，896 行世界与 PCM 轨迹和[冻结记录](evidence/drill/replays/v1/trace.txt)逐字节一致。回执中的 `published.recovered` 记录第二次回放。另用错误公钥复验，命令退出 1，原包及标记未动。[拒绝路径测试](../../crates/xgc-cli/tests/publisher.rs)还覆盖新旧签名错用、包类型冲突和任一侧正文损坏。
+
+强制中断覆盖 XGC 包目录交换。外层新旧引擎切换仍只在正常执行或捕获错误时自动还原，不涵盖外层脚本强制终止、整机掉电或第二台物理机。
 
 ## 1. §15.5 逐项验收（本任务视角）
 

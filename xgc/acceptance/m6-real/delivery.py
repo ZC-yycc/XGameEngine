@@ -87,6 +87,7 @@ def migrate(work, source, dest, bins):
     require(hashlib.sha256(trace.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == TRACE_SHA256,
             "冻结轨迹与隔离脚本预期不一致")
     shutil.copyfile(bins["xgc-player"], dest / "xgc-player.exe")
+    shutil.copyfile(cli, dest / "xgc.exe")
     for name in ("isolation.py", "frozen_player.py"):
         shutil.copyfile(HERE / name, dest / name)
     voyage = FIXTURE / "inputs/voyage-895.input"

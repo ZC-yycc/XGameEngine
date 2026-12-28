@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_asset::PackTarget;
+use xgc_asset::{publisher::PublisherProof, PackTarget};
 
 use super::{command_result, cook, pack_native, pack_world, publisher, CommandResult};
 
@@ -37,6 +37,7 @@ pub(crate) fn run(command: &str, args: impl Iterator<Item = String>) -> ExitCode
     let args: Vec<_> = args.collect();
     command_result(match command {
         "apply-delta" => apply(&args),
+        "recover-package" => recover(&args),
         _ => build(command, &args),
     })
 }
@@ -85,6 +86,39 @@ fn build(command: &str, args: &[String]) -> CommandResult {
     }
 }
 
+fn optional_proof(
+    options: &[String],
+    usage: impl FnOnce() -> (u8, String),
+) -> Result<Option<PublisherProof>, (u8, String)> {
+    match options {
+        [] => Ok(None),
+        [flag, public, signature] if flag == "--publisher" => {
+            publisher::read(public, signature).map(Some)
+        }
+        _ => Err(usage()),
+    }
+}
+
+fn recover(args: &[String]) -> CommandResult {
+    let usage = || {
+        (
+            2,
+            "用法：xgc recover-package <输出包目录> [--publisher <公钥hex> <签名文件>]".into(),
+        )
+    };
+    let [out, options @ ..] = args else {
+        return Err(usage());
+    };
+    if !positional(out) {
+        return Err(usage());
+    }
+    let proof = optional_proof(options, usage)?;
+    let manifest = xgc_asset::recover_package(Path::new(out), proof.as_ref())
+        .map_err(|err| (1, format!("恢复发布包失败：{err}")))?;
+    println!("recover-package: {} 个文件 -> {out}", manifest.files.len());
+    Ok(())
+}
+
 fn apply(args: &[String]) -> CommandResult {
     let usage = || {
         (2, "用法：xgc apply-delta <基包目录> <增量目录> <输出包目录> [--publisher <公钥hex> <签名文件>]".into())
@@ -95,13 +129,7 @@ fn apply(args: &[String]) -> CommandResult {
     if ![base, delta, out].into_iter().all(|path| positional(path)) {
         return Err(usage());
     }
-    let proof = match options {
-        [] => None,
-        [flag, public, signature] if flag == "--publisher" => {
-            Some(publisher::read(public, signature)?)
-        }
-        _ => return Err(usage()),
-    };
+    let proof = optional_proof(options, usage)?;
     let (manifest, warning) = xgc_asset::apply_delta(
         Path::new(base),
         Path::new(delta),

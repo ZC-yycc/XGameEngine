@@ -26,7 +26,7 @@ class Isolation(unittest.TestCase):
         self.source = "a" * 64
         for root, files in [
             (self.old, ["xgame-editor.exe", "package/project.ron", "package/LanternHarbor.exe"]),
-            (self.new, ["xgc-player.exe", "package/cook.json", "release.sig", "isolation.py",
+            (self.new, ["xgc-player.exe", "xgc.exe", "package/cook.json", "release.sig", "isolation.py",
                         "frozen_player.py", "voyage-895.input"]),
         ]:
             (root / "package").mkdir(parents=True)
@@ -120,6 +120,45 @@ class Isolation(unittest.TestCase):
         with patch.object(drill.subprocess, "run", side_effect=corrupt):
             with self.assertRaisesRegex(ValueError, "PCM"):
                 drill.run_xgc(self.new, self.new / "voyage-895.input", self.out, "d"*64)
+
+    def test_receiver_requires_signed_restore_and_replays_the_recovered_copy(self):
+        trace = Path(__file__).parent / "evidence/drill/replays/v1/trace.txt"
+        expected = trace.read_bytes().replace(b"\r\n", b"\n")
+        public = "d" * 64
+        restored = self.out / "recovery/package"
+        issued = []
+
+        def execute(cmd, **kwargs):
+            self.assertEqual(cmd[-3:], ["--publisher", public, self.new / "release.sig"])
+            if cmd[0] == self.new / "xgc.exe":
+                self.assertEqual(cmd[1:3], ["recover-package", restored])
+                issued.append("recover")
+                if not restored.exists():
+                    previous = restored.parent / ".xgc-pack-previous-package"
+                    (previous / ".xgc-pack-transaction").rmdir()
+                    previous.rename(restored)
+                return subprocess.CompletedProcess(cmd, 0, b"", b"")
+            issued.append(cmd[1])
+            play = kwargs["cwd"] / "play"
+            play.mkdir()
+            (play / "trace.txt").write_bytes(expected)
+            summary = b"xgc-player: frames=895 entities=19 scripts=2 hash=ae1dbd92756eec12\n"
+            return subprocess.CompletedProcess(cmd, 0, summary, b"")
+
+        with patch.object(drill.subprocess, "run", side_effect=execute):
+            receipt = drill.run_xgc(self.new, self.new / "voyage-895.input", self.out, public)
+        self.assertEqual(issued, [self.new / "package", "recover", "recover", restored])
+        self.assertEqual(receipt["recovered"]["trace_sha256"], receipt["trace_sha256"])
+
+    def test_recovery_cli_must_be_in_the_sealed_delivery(self):
+        (self.new / drill.HEADER).unlink()
+        (self.new / "xgc.exe").unlink()
+        self.xgc = drill.seal(self.new, self.source, "e"*40, "d"*64)
+        with patch.object(drill, "run_frozen", return_value=self.old_state) as launch, \
+                patch.object(drill, "run_xgc", return_value={}):
+            with self.assertRaisesRegex(ValueError, "缺少 XGC"):
+                self.run_kit()
+            launch.assert_not_called()
 
     def test_rejects_deliveries_from_different_project_bytes(self):
         (self.new / drill.HEADER).unlink()

@@ -27,7 +27,7 @@ pub use manifest::{
     cooked_world_path, verify_manifest, verify_manifest_with_file, CookContent, CookManifest,
     CookRuntime, CookedFile, VerifiedPackage,
 };
-pub use publish::PackTarget;
+pub use publish::{recover_package, PackTarget};
 
 const EXTENSIONS: &[&str] = &[
     "glb", "gltf", "bin", "wav", "lua", "png", "ppm", "ron", "meta", "ttf", "mat",
