@@ -4,11 +4,10 @@
 #   - only README.md / ROADMAP.md / FLOW.md / AGENTS.md may live in the repo root
 #   - active doc filenames must not contain a YYYY-MM-DD date
 #   - relative Markdown links in active docs must resolve
-#   - every archived Markdown/HTML file must carry an archive banner
+#   - historical documents belong in Git history
 #
 # Warnings (exit 0 unless -Enforce):
 #   - active Docs/*.md without a genre banner
-#   - broken relative links inside frozen archives
 #
 # Usage:
 #   powershell -File tools/check-docs.ps1
@@ -29,8 +28,6 @@ $docsDir = Join-Path $rootFull 'Docs'
 $historyName = [string]([char]0x5386) + [char]0x53F2
 $historyDir = Join-Path $docsDir $historyName
 
-$archiveTag = [string]([char]0x5F52) + [char]0x6863
-$freezeTag = [string]([char]0x51BB) + [char]0x7ED3
 $genreTag = [string]([char]0x4F53) + [char]0x88C1
 
 $rootWhitelist = @('README.md', 'ROADMAP.md', 'FLOW.md', 'AGENTS.md')
@@ -134,34 +131,9 @@ foreach ($doc in $activeDocs) {
     }
 }
 
-# 4. Archive banners + archive link warnings.
+# 4. Retired material must not be copied back into active documentation.
 if (Test-Path -LiteralPath $historyDir) {
-    $archiveDocs = @(Get-ChildItem -LiteralPath $historyDir -File -Filter '*.md')
-    foreach ($doc in $archiveDocs) {
-        if ($doc.Name -eq 'README.md') { continue }
-        $head = ([System.IO.File]::ReadAllLines($doc.FullName, [System.Text.Encoding]::UTF8) |
-            Select-Object -First 20) -join "`n"
-        if ($head -notmatch ($archiveTag + '|' + $freezeTag)) {
-            Fail ("archive banner missing: " + $doc.Name)
-        }
-    }
-
-    $archiveHtml = @(Get-ChildItem -LiteralPath $historyDir -File -Filter '*.html')
-    foreach ($doc in $archiveHtml) {
-        $head = ([System.IO.File]::ReadAllLines($doc.FullName, [System.Text.Encoding]::UTF8) |
-            Select-Object -First 5) -join "`n"
-        if ($head -notmatch $archiveTag) {
-            Fail ("archive banner missing: " + $doc.Name)
-        }
-    }
-
-    foreach ($doc in $archiveDocs) {
-        foreach ($link in (Get-MarkdownLinks $doc)) {
-            if (-not (Test-Link $doc $link.Line $link.Target)) {
-                Warn ("archive link broken (frozen): " + $doc.Name + ":" + $link.Line + " -> " + $link.Target)
-            }
-        }
-    }
+    Fail "Historical documents must remain in Git history."
 }
 
 # 5. Genre banner warning for active Docs/*.md.

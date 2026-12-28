@@ -31,9 +31,7 @@ class ProductTests(unittest.TestCase):
             r"|migration-components\.json|regenerate-xgc-acceptance\.ps1"
             r"|migration-guide\.md|old-checkpoints\.json|frozen_player\.py)(/|$)"
             r"|/scenes/[^/]+\.ron$|^xgc/tests/support/migration\.rs$", re.I)
-        # 原始测量回执保留当时的 ID 对照。任何可打开的项目都不应再携带此表。
-        retired = [p for p in self.files if forbidden.search(p)
-                   and p != "xgc/acceptance/real-project/migration/entity-id-map.json"]
+        retired = [p for p in self.files if forbidden.search(p)]
         self.assertFalse(retired, retired[:6])
         binaries = [p for p in self.files if Path(p).suffix.lower() in
                     {".dll", ".exe", ".pdb", ".so", ".dylib", ".lib"}]
@@ -44,21 +42,31 @@ class ProductTests(unittest.TestCase):
             r"xgc[-_]migrate\b|restore-migration-inputs|prepare-migration\.ps1|--plugin-map\b"
             r"|xgame-freeze-\d|\bxgame[-_](editor|game|mcp|core|render|runtime|script|physics|ui)\b"
             r"|\b(?:SampleScene|CharacterDemo|BehaviorsDemo)\b|XGC_SAMPLESCENE_NATIVE|verify_m3_\w+\.py"
-            r"|all_old_component_types|\b(verify-migration|compare-headless)\b"
+            r"|(?:check_migrated|\w+_migrated_project|legacy_(?:logging|look_at))\b"
+            r"|\bproject\.ron\b|all_old_component_types|\b(verify-migration|compare-headless)\b"
             r"|\bScenes[/\\][\w/\\-]+\.ron\b|migration-guide\.md|regenerate-xgc-acceptance", re.I)
         hits = []
         for name in self.files:
             path = ROOT / name
             if (name.startswith("xgc/vendor/") or path == Path(__file__).resolve()
-                    or (name.startswith("Docs/历史/") and path.suffix == ".md")
-                    or name == "xgc/acceptance/m6-real/evidence/task10-g1/red-old/package/Scripts/harbor.lua"
                     or path.suffix.lower() not in {".rs", ".py", ".ps1", ".toml", ".lock",
-                                                   ".yml", ".cmd", ".md", ".sh", ".lua", ".in", ".wgsl"}):
+                                                   ".yml", ".cmd", ".md", ".sh", ".lua", ".in", ".wgsl",
+                                                   ".log", ".json", ".jsonl", ".txt", ".html", ".ron"}):
                 continue
             match = forbidden.search(path.read_text(encoding="utf-8-sig"))
             if match:
                 hits.append((name, match[0]))
         self.assertFalse(hits, hits[:10])
+
+    def test_retired_archives_stay_in_git_history(self):
+        archived = re.compile(
+            r"^Docs/(?:历史/|引擎框架设计(?:-[^/]+)?\.md$|文档整改计划\.md$)"
+            r"|^xgc/acceptance/(?:m6-(?:real|samples)/evidence/|real-project/migration/"
+            r"|real-project/inputs/(?:harbor-30[01]|lighthouse-350)\.(?:input|json)$"
+            r"|showcase-trace-refresh/|frame-\d+\.png$|trace\.txt$"
+            r"|m3-mouse/evidence/|[^/]+-20261222[^/]*\.log$)", re.I)
+        hits = [name for name in self.files if archived.search(name)]
+        self.assertFalse(hits, hits[:8])
 
     def test_archived_results_are_not_build_inputs(self):
         for name in self.files:
@@ -67,7 +75,8 @@ class ProductTests(unittest.TestCase):
                     or path.suffix not in {".rs", ".py", ".cmd", ".ps1", ".yml", ".toml"}):
                 continue
             source = path.read_text(encoding="utf-8-sig").replace("\\", "/")
-            for retired in ("m6-real/evidence/", "real-project/migration/", "Docs/历史/",
+            for retired in ("m6-real/evidence/", "m6-samples/evidence/", "m3-mouse/evidence/",
+                            "real-project/migration/", "Docs/历史/",
                             "real-project/LanternHarbor/", "frozen-engine", "xgc-migration-inputs"):
                 self.assertNotIn(retired, source, f"{name} 仍依赖 {retired}")
 

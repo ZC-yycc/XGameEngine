@@ -182,7 +182,30 @@ def validate(before, after, mode):
     return dict(field=field, before=values[0], after=values[1])
 
 
-def trial(bin_dir, case, width, mode, left):
+def save_baseline(bin_dir, project):
+    """用当前 CLI 在单独的原生副本上做一次无编辑保存，避免把旧序列化布局当作契约。"""
+    shutil.copytree(SOURCE, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
+    scene = project / SCENE
+    requests = [
+        {"jsonrpc": "2.0", "id": i, "method": method, "params": {"path": str(scene)}}
+        for i, method in enumerate(("world.load", "world.save"), 1)
+    ]
+    response = subprocess.run(
+        [bin_dir / "xgc.exe", "serve", "--project", project / "project.xgc"],
+        input="".join(json.dumps(req) + "\n" for req in requests),
+        check=True, encoding="utf8", capture_output=True, timeout=60,
+    )
+    replies = [json.loads(line) for line in response.stdout.splitlines()]
+    require(len(replies) == len(requests), "缺少基准读写回包")
+    for req, reply in zip(requests, replies):
+        require(reply.get("id") == req["id"] and "result" in reply and "error" not in reply,
+                f"基准读写失败 {reply}")
+        result = reply["result"]
+        require(result["entities"] == 21 and result["revision"] == 0, "港口原生基准不符")
+    return sha(scene)
+
+
+def trial(bin_dir, case, width, mode, left, baseline):
     require(idle_ms() >= 3000, "当前有人操作桌面，停止鼠标试验")
     case.mkdir()
     project = case / "project"
@@ -196,8 +219,7 @@ def trial(bin_dir, case, width, mode, left):
             window = Window(proc, left, width, case)
             window.click(52, 260)
             before = window.save("baseline")
-            require(sha(case / "baseline.json") == sha(XGC / "acceptance/m3-mouse/evidence/save-probe-harbor.json"),
-                    "未编辑的保存基准变化")
+            require(sha(case / "baseline.json") == baseline, "编辑器与 CLI 的无编辑保存结果不同")
             window.click(MODE[mode][0], 10)
             shot = window.capture("selected")
             x, y, distance = GRIP[width]
@@ -211,7 +233,8 @@ def trial(bin_dir, case, width, mode, left):
             change = validate(before, saved, mode)
             window.click(322, 10)
             undone = window.save("undo")
-            require(undone == before, "一次 Undo 未恢复拖动前场景")
+            require(undone == before and sha(case / "undo.json") == baseline,
+                    "一次 Undo 未逐字节恢复拖动前场景")
             window.click(366, 10)
             window.save("redo")
             require(sha(case / "redo.json") == sha(case / "saved.json"), "Redo 未逐字节恢复场景")
@@ -246,14 +269,16 @@ def main():
     parser.add_argument("--mode", choices=MODE)
     args = parser.parse_args()
     out = args.out.resolve()
+    require(not out.is_relative_to(SOURCE.resolve()), "输出目录不得位于源项目内")
     out.mkdir(parents=True)
     bindir = args.bin.resolve()
     report = dict(editor=sha(bindir / "xgc-editor.exe"), cli=sha(bindir / "xgc.exe"),
                   source=sha(SOURCE / SCENE), runs=[])
+    report["baseline"] = save_baseline(bindir, out / "reference")
     for width in [args.width] if args.width else GRIP:
         for mode in [args.mode] if args.mode else MODE:
             time.sleep(3.2)
-            result = trial(bindir, out / f"{width}-{mode}", width, mode, args.left)
+            result = trial(bindir, out / f"{width}-{mode}", width, mode, args.left, report["baseline"])
             report["runs"].append(result)
             write(out / "results.json", report)
             print(width, mode, result["after"], flush=True)

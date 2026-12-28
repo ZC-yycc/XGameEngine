@@ -5,7 +5,7 @@ debug/
 *.pdb
 /.workbuddy/
 
-# XGC 发布目录、验证回执和只读迁移测试输入
+# XGC 发布目录、本机验证回执和临时输出
 /dist/
 /build-release.log
 /tmp/

@@ -76,4 +76,4 @@ python -B -X utf8 "$tools/publish_rollback_drill.py" --xgc "$kit/current/xgc.exe
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 ```
 
-`evidence/` 为历史取证资料。当前脚本、原生项目、测试和交付包不依赖其中的文件。手动比较两幅同尺寸截图时可用 [analyze_diff.py](analyze_diff.py) 的 `--reference`、`--candidate`、`--out` 和 `--tag` 参数，需要额外安装 Pillow。
+手动比较两幅同尺寸截图时可用 [analyze_diff.py](analyze_diff.py) 的 `--reference`、`--candidate`、`--out` 和 `--tag` 参数，需要额外安装 Pillow。

@@ -17,5 +17,3 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if (Compare-Object (Get-Content "$root/inputs/voyage-895.trace") (Get-Content "$out/trace.txt") -SyncWindow 0) { throw '逐帧轨迹不同' }
 ```
-
-`migration/` 和 `inputs/` 中除上述航程及逐帧轨迹外的对照文件是历史取证资料，不参与现行构建、交付、测试或回滚。

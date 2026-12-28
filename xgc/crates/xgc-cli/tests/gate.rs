@@ -2,7 +2,7 @@
 //!
 //! 截图判定需要 wgpu 设备，不进这里：本文件只钉「状态轨迹门禁」这条，
 //! 保证 CI（没有显卡）也能跑；截图阈值判定由验收机本地跑
-//! `xgc gate … acceptance` 时覆盖。
+//! `xgc gate <世界> <资产根> <参考目录>` 时覆盖。
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

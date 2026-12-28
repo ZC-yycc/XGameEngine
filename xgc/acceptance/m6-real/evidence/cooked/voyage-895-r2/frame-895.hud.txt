@@ -1,4 +1,0 @@
-"HUD.Button"	"Light the Beacon"
-"HUD.Hint"	"Voyage complete. The harbor is safe tonight."
-"HUD.Score"	"Lanterns 2/2  Beacon lit"
-"HUD.Title"	"LIGHTHOUSE POINT"
