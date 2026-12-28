@@ -362,6 +362,12 @@ fn structural_apply_detaches_removed_source_members_across_registered_scenes() {
     assert_detached(&first, "删除前改名");
     assert!(first.undo().unwrap());
     assert_detached(&first, "资产子节点");
+    assert!(first.is_dirty(), "根节点的草稿改名仍未撤销");
+    assert!(first.undo().unwrap());
+    assert_eq!(first.world().world_data(), first_saved);
+    assert!(!first.is_dirty(), "登记场景的来源解绑也已经写入磁盘");
+    assert!(first.redo().unwrap());
+    assert!(first.is_dirty());
     assert!(first.redo().unwrap());
     assert_detached(&first, "删除前改名");
     first.save().unwrap();
@@ -522,7 +528,9 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
     assert_eq!(first.apply_selected_prefab().unwrap(), 2);
     // 撤销只移除草稿关联。发布后的叶子既不能凭名字认回，也不能再领一个来源 ID。
     let assert_undo_redo = |editor: &mut EditorState| {
+        let was_dirty = editor.is_dirty();
         assert!(editor.undo().unwrap());
+        assert!(editor.is_dirty());
         assert_eq!(editor.world().world_data(), draft_before);
         assert!(editor.apply_selected_prefab().is_err());
         assert_eq!(editor.world().world_data(), draft_before);
@@ -530,7 +538,11 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
         assert_eq!(fs::read(&manifest).unwrap(), manifest_bytes);
         assert!(editor.redo().unwrap());
         assert_eq!(editor.world().world_data(), draft_after);
-        assert!(editor.is_dirty());
+        assert_eq!(
+            editor.is_dirty(),
+            was_dirty,
+            "重做回同一草稿应恢复原来的保存标记"
+        );
     };
     assert_undo_redo(&mut first);
     assert_eq!(
@@ -540,6 +552,7 @@ fn structural_apply_adds_one_leaf_and_undo_redo_changes_only_its_draft_link() {
 
     first.save().unwrap();
     assert_eq!(load_world(&a).unwrap(), draft_after);
+    assert!(!first.is_dirty());
     let saved_bytes = fs::read(&a).unwrap();
     assert_undo_redo(&mut first);
     assert_eq!(fs::read(&a).unwrap(), saved_bytes);

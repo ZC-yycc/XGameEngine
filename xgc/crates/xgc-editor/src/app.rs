@@ -7,6 +7,7 @@ mod assets_panel;
 mod inspector;
 mod navigation;
 mod outliner;
+mod scene_prompt;
 mod theme;
 mod toolbar;
 mod workspace;
@@ -77,6 +78,8 @@ pub struct EditorApp<'a> {
     state: EditorState,
     play_trust: NativePluginTrust<'a>,
     status: Option<String>,
+    prompt: Option<scene_prompt::ScenePrompt>,
+    close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
     orbit: navigation::Orbit,
@@ -239,6 +242,8 @@ impl<'a> EditorApp<'a> {
             state,
             play_trust,
             status: None,
+            prompt: None,
+            close_confirmed: false,
             fonts_installed: false,
             viewport: None,
             object_query: String::new(),

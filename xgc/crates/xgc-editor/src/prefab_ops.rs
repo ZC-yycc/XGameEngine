@@ -70,7 +70,6 @@ impl EditorState {
             .map_err(|diagnostics| format!("预制体应用失败：{diagnostics:?}"))?;
         self.record_undo(before);
         self.selected = Some(root);
-        self.dirty = true;
         Ok(root)
     }
 
@@ -107,7 +106,6 @@ impl EditorState {
                     .then_some(*instance)
             });
         }
-        self.dirty = true;
         Ok(mapping.len())
     }
 
@@ -137,7 +135,7 @@ impl EditorState {
         if plan.is_empty() {
             return Ok(false);
         }
-        self.apply_field_plan(&plan)?;
+        self.apply_edit_plan(&plan)?;
         Ok(true)
     }
 

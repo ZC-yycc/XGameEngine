@@ -1,0 +1,71 @@
+//! 聚焦和场景保存使用相同的 egui 工作区、GPU 视口与截图路径。
+use super::{egui, egui_wgpu, wgpu, EditorApp, GpuContext};
+use std::{path::Path, time::Instant};
+
+pub(super) fn frames(
+    width: u32,
+) -> impl FnMut(&mut EditorApp<'_>, Vec<egui::Event>, Option<&Path>) -> (egui::FullOutput, egui::Rect)
+{
+    let ctx = egui::Context::default();
+    super::super::install_fonts(&ctx);
+    ctx.style_mut(|style| style.animation_time = 0.);
+    let gpu = GpuContext::headless().unwrap();
+    let mut painter = egui_wgpu::Renderer::new(
+        gpu.device(),
+        wgpu::TextureFormat::Rgba8Unorm,
+        None,
+        1,
+        false,
+    );
+    let mut gpu = Some(gpu);
+    let mut time = 0.;
+    move |app: &mut EditorApp<'_>, events: Vec<egui::Event>, shot: Option<&Path>| {
+        // 每组手势前用 Home 复位并隔开双击窗口，避免把跨面板点击合成三击。
+        time += if matches!(
+            events.first(),
+            Some(egui::Event::Key {
+                key: egui::Key::Home,
+                ..
+            })
+        ) {
+            0.6
+        } else {
+            0.035
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width as f32, 720.),
+                )),
+                time: Some(time),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                app.workspace(ctx, |app, ui| {
+                    rect = ui.available_rect_before_wrap();
+                    app.ensure_viewport(app.render_size(ui), &mut painter, || gpu.take().unwrap());
+                    app.canvas(ui, Instant::now(), None).unwrap();
+                });
+            },
+        );
+        let context = &app.viewport.as_ref().unwrap().context;
+        for (id, delta) in output.textures_delta.set.drain(..) {
+            painter.update_texture(context.device(), context.queue(), id, &delta);
+        }
+        if let Some(path) = shot {
+            super::super::write_ui_shot(
+                context,
+                &ctx,
+                &mut painter,
+                output.clone(),
+                [width, 720],
+                path,
+            )
+            .unwrap();
+        }
+        (output, rect)
+    }
+}

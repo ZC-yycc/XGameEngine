@@ -119,7 +119,7 @@ fn agent_file_load_matches_editor_and_keeps_snapshot_restore_exact() {
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
-fn static_project() -> Scratch {
+pub(super) fn static_project() -> Scratch {
     let scratch = Scratch::new();
     let root = &scratch.0;
     let mut data = xgc_store::load_world(showcase()).unwrap();

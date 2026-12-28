@@ -6,9 +6,8 @@
 //! 子节点的 `GlobalTransform` 若留在旧值，视口画的是旧位置、无头保存的却是新位置——
 //! 重算只实现一次，放在 `xgc_world::plan_transform`；这里只负责把意图交给它并应用计划。
 //!
-//! 撤销沿用既有约定：Gizmo 在拖动起手时 `checkpoint()`，数值框 / `edit_field` 在
-//! `apply_field_plan` 里按计划命令数决定入栈粒度；setter 本身不额外 push，避免一帧
-//! 拖动产生几十条撤销记录。
+//! Gizmo 在拖动起手时调用 `checkpoint()`，后续帧并入同一步。数值框通过
+//! `apply_edit_plan` 按计划命令数决定快照粒度。
 
 use xgc_base::EntityId;
 use xgc_reflect::Value;
@@ -73,9 +72,11 @@ impl EditorState {
         }
         let commands = plan_transform(self.world(), &intent)?;
         let plan = self.world.plan(commands);
-        self.prepare_untracked_edit();
+        let before = self.prepare_untracked_edit();
         self.apply_plan(&plan)?;
-        self.dirty = true;
+        if let Some(before) = before {
+            self.record_undo(before);
+        }
         Ok(())
     }
 }

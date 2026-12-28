@@ -32,7 +32,6 @@ impl EditorState {
         debug_assert_eq!(self.world.entity(key), Some(id));
         self.record_undo(before);
         self.selected = Some(id);
-        self.dirty = true;
         Ok(id)
     }
 }

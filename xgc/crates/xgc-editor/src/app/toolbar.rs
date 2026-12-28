@@ -18,7 +18,11 @@ enum Action {
 
 impl EditorApp<'_> {
     fn action(&mut self, action: Action) {
-        if self.state.is_playing() {
+        if self.state.is_playing() || self.prompt.is_some() {
+            return;
+        }
+        if matches!(action, Action::Save) && self.state.path().is_none() {
+            self.request_first_save();
             return;
         }
         self.status = Some(
@@ -51,7 +55,10 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() || ctx.memory(|m| m.any_popup_open()) || self.gizmo.is_some()
+        if self.prompt.is_some()
+            || ctx.wants_keyboard_input()
+            || ctx.memory(|m| m.any_popup_open())
+            || self.gizmo.is_some()
         {
             return;
         }

@@ -108,12 +108,48 @@ pub fn save_snapshot(path: &Path, data: &WorldData) -> Result<()> {
 }
 
 pub fn save_snapshot_with_bytes(path: &Path, data: &WorldData) -> Result<Vec<u8>> {
+    ensure_standalone(path)?;
+    save_world_with_bytes(path, data)
+}
+
+fn ensure_standalone(path: &Path) -> Result<()> {
     if let Some((_, scene)) = ProjectSession::containing_scene(path)? {
         return Err(StoreError::Format(format!(
             "{scene} 是已登记场景；请先打开场景再保存"
         )));
     }
-    save_world_with_bytes(path, data)
+    Ok(())
+}
+
+/// 已打开的独立场景也有加载原文，写入前复核，避免多窗口静默互相覆盖。
+pub fn save_snapshot_if_unchanged(
+    path: &Path,
+    data: &WorldData,
+    expected: &[u8],
+) -> Result<Vec<u8>> {
+    ensure_standalone(path)?;
+    replace_world_if_unchanged(path, data, expected)
+}
+
+/// 新文件没有可核对的旧版本。把同目录中已经写完整的临时文件发布到空闲文件名，
+/// 即使另一个窗口在写入期间占用了目标，也不会覆盖已有内容。
+pub fn create_snapshot(path: &Path, data: &WorldData) -> Result<Vec<u8>> {
+    ensure_standalone(path)?;
+    let bytes = checked_document_bytes("world", data)?;
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    stage_and_replace(path, &bytes, |temp| match fs::hard_link(temp, path) {
+        Ok(()) => {
+            let _ = fs::remove_file(temp);
+            Ok(())
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(StoreError::Format("目标文件已存在，请换一个文件名".into()))
+        }
+        Err(err) => Err(err.into()),
+    })?;
+    Ok(bytes)
 }
 
 pub fn load_world(path: &Path) -> Result<WorldData> {

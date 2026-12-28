@@ -60,6 +60,7 @@ impl EditorApp<'_> {
                 frame(PANEL, 6., 4.).show(ui, |ui| self.viewport_bar(ui));
                 canvas(self, ui);
             });
+        self.scene_prompt(ctx);
     }
 
     fn scenes_bar(&mut self, ui: &mut Ui) {
@@ -117,21 +118,7 @@ impl EditorApp<'_> {
                 icon(ui, Icon::Folder, GOLD);
             });
             if let Some(path) = open {
-                self.status = Some(match self.state.open_scene(&path) {
-                    Ok(()) => {
-                        self.object_query.clear();
-                        self.field_query.clear();
-                        self.tree = Default::default();
-                        self.last_selection = None;
-                        self.gizmo = None;
-                        self.orbit = super::navigation::Orbit::from_world(self.state.world());
-                        if let Some(v) = &mut self.viewport {
-                            v.renderer.reset_taa_history();
-                        }
-                        format!("已打开场景 {path}")
-                    }
-                    Err(err) => err,
-                });
+                self.request_scene(path);
             }
         });
     }

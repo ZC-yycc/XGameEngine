@@ -121,12 +121,14 @@ fn exhausted_entity_ids_preserve_editor_state() {
     editor.checkpoint();
     editor.set_entity_position(id, position).unwrap();
     assert!(editor.undo().unwrap());
+    assert!(!editor.is_dirty(), "撤销已回到初始状态");
     assert!(editor.spawn_entity("exhausted").is_err());
     assert_eq!(editor.world().world_data(), before);
     assert_eq!(editor.selected(), Some(id));
-    assert!(editor.is_dirty());
+    assert!(!editor.is_dirty(), "领号失败不能移动保存点");
     assert!(!editor.can_undo());
     assert!(editor.redo().unwrap());
+    assert!(editor.is_dirty());
     assert_eq!(editor.entity_position(id), Some(position));
 }
 

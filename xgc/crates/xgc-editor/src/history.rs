@@ -4,6 +4,9 @@ use xgc_world::{Command, EntityData, Plan, World, WorldData};
 
 use crate::EditorState;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone)]
 pub(super) enum HistoryEntry {
     World(WorldData),
@@ -61,33 +64,29 @@ impl EditorState {
         !self.redo.is_empty()
     }
 
-    /// 手动记录一个撤销点（Gizmo 拖拽开始时调用一次）。
-    pub fn checkpoint(&mut self) {
-        if self.play.is_none() {
-            self.push_undo();
-        }
+    pub(super) fn mark_saved(&mut self) {
+        self.saved_at = Some(self.undo.len());
+        self.checkpoint_pending = false;
     }
 
-    pub(super) fn push_undo(&mut self) {
-        self.record_undo(self.world.world_data());
+    /// Gizmo 起手时请求分组，第一次真正提交前再取快照。空手势不能截断重做分支。
+    pub fn checkpoint(&mut self) {
+        if !self.is_playing() {
+            self.checkpoint_pending = true;
+        }
     }
 
     pub(super) fn record_undo(&mut self, snapshot: WorldData) {
         self.record_history(HistoryEntry::World(snapshot));
     }
 
-    pub(super) fn apply_field_plan(&mut self, plan: &Plan) -> Result<(), String> {
+    pub(super) fn apply_edit_plan(&mut self, plan: &Plan) -> Result<(), String> {
         if !plan.is_valid() {
             return self.apply_plan(plan);
         }
         let revision = self.world.revision();
-        // 显式检查点与这次字段编辑可能重合，仍由记录入口去重。
-        let at_checkpoint = matches!(
-            self.undo.last(),
-            Some(HistoryEntry::World(snapshot)) if snapshot.revision == revision
-        );
         let before = match plan.commands.as_slice() {
-            [Command::SetField { entity, .. }] if !at_checkpoint => {
+            [Command::SetField { entity, .. }] if !self.checkpoint_pending => {
                 let data = self
                     .world
                     .entity_data(*entity)
@@ -98,33 +97,33 @@ impl EditorState {
         };
         self.apply_plan(plan)?;
         self.record_history(before);
-        self.dirty = true;
         Ok(())
     }
 
     fn record_history(&mut self, before: HistoryEntry) {
-        if let (HistoryEntry::World(before), Some(HistoryEntry::World(last))) =
-            (&before, self.undo.last())
-        {
-            if before == last {
-                return;
-            }
+        // 撤销后再编辑，原保存点可能在即将丢弃的重做分支上。
+        if self.saved_at.is_some_and(|step| step > self.undo.len()) {
+            self.saved_at = None;
         }
+        self.checkpoint_pending = false;
+        self.redo.clear();
         self.undo.push(before);
         if self.undo.len() > 64 {
             self.undo.remove(0);
+            self.saved_at = self.saved_at.and_then(|step| step.checked_sub(1));
         }
-        self.redo.clear();
     }
 
-    pub(super) fn prepare_untracked_edit(&mut self) {
-        // 直接写入可能同时改变其他实体。提前补齐相邻两步，就能让它们仍恢复原有完整状态。
+    pub(super) fn prepare_untracked_edit(&mut self) -> Option<WorldData> {
+        // 拖动的后续帧并入同一步。不能越过保存点或重做分叉合并，否则保存内容无法恢复。
+        if self.checkpoint_pending || !self.is_dirty() || self.can_redo() || !self.can_undo() {
+            return Some(self.world.world_data());
+        }
+        // 直接写入可能同时改变其他实体，补齐之前记录的单实体快照。
         if let Some(entry) = self.undo.last_mut() {
             entry.materialize(&self.world);
         }
-        if let Some(entry) = self.redo.last_mut() {
-            entry.materialize(&self.world);
-        }
+        None
     }
 
     pub fn undo(&mut self) -> Result<bool, String> {
@@ -166,7 +165,7 @@ impl EditorState {
             if self.selected.is_some_and(|id| self.world.key(id).is_none()) {
                 self.selected = None;
             }
-            self.dirty = true;
+            self.checkpoint_pending = false;
         }
     }
 }

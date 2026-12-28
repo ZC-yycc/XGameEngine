@@ -10,8 +10,10 @@ use xgc_world::{Name, Parent, World};
 use super::{EditorApp, EditorState};
 
 mod focus;
+mod gpu;
 #[cfg(windows)]
 mod native_play;
+mod unsaved;
 
 struct HierarchyUi<'a> {
     app: EditorApp<'a>,
@@ -42,14 +44,20 @@ impl<'a> HierarchyUi<'a> {
     }
 
     fn frame(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        self.input(egui::RawInput {
+            events,
+            ..Default::default()
+        })
+    }
+
+    fn input(&mut self, input: egui::RawInput) -> egui::FullOutput {
         self.ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
                     egui::vec2(self.width as f32, 720.0),
                 )),
-                events,
-                ..Default::default()
+                ..input
             },
             |ctx| {
                 self.app.workspace(ctx, |_, _| {});

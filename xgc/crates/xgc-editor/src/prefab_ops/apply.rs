@@ -37,9 +37,12 @@ impl EditorState {
             if result.added.is_some() {
                 self.record_undo(before.world_data());
             }
-            self.dirty = true;
         }
         if let Some((undo, redo)) = history {
+            // 登记场景和历史中的来源关联同步拆除。独立文件不参与该事务，旧保存点失效。
+            if self.scene.is_none() {
+                self.saved_at = None;
+            }
             self.undo = undo;
             self.redo = redo;
         }

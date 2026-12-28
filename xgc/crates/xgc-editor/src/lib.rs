@@ -24,7 +24,9 @@ use xgc_base::{EntityId, EntityKey};
 use xgc_host::{FixedStepClock, ScriptedRunner};
 use xgc_reflect::{Component, FieldSchema, Registry, Value};
 use xgc_sim::InputMap;
-use xgc_store::{load_world_with_bytes, save_snapshot_with_bytes, ProjectSession};
+use xgc_store::{
+    create_snapshot, load_world_with_bytes, save_snapshot_if_unchanged, ProjectSession,
+};
 use xgc_world::{
     builtin_registry, plan_transform, Camera, Command, ComponentData, ComponentId, GlobalTransform,
     Material, MeshRenderer, Name, Parent, Plan, Transform, World,
@@ -113,10 +115,12 @@ pub struct EditorState {
     /// 当前场景在 `project.xgc` 里的登记名；单场景打开时为 None。
     scene: Option<String>,
     selected: Option<EntityId>,
-    dirty: bool,
     play: Option<PlaySession>,
     undo: Vec<HistoryEntry>,
     redo: Vec<HistoryEntry>,
+    /// 保存点在当前历史分支的步数。被新分支覆盖或被历史上限裁掉时为 None。
+    saved_at: Option<usize>,
+    checkpoint_pending: bool,
 }
 
 impl Default for EditorState {
@@ -134,7 +138,8 @@ impl EditorState {
             project: None,
             scene: None,
             selected: None,
-            dirty: false,
+            saved_at: Some(0),
+            checkpoint_pending: false,
             play: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -252,7 +257,7 @@ impl EditorState {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.saved_at != Some(self.undo.len())
     }
 
     pub fn is_playing(&self) -> bool {
@@ -273,12 +278,14 @@ impl EditorState {
             .map_or(&[], |session| session.runner.particle_quads())
     }
 
-    /// Play 期间禁止直接编辑；Inspector 只读。
+    /// 独占借用可绕过命令直接写组件，取得借用即视为一次编辑。只读调用用 world()。
     pub fn world_mut(&mut self) -> Option<&mut World> {
         if self.play.is_some() {
             None
         } else {
-            self.prepare_untracked_edit();
+            if let Some(before) = self.prepare_untracked_edit() {
+                self.record_undo(before);
+            }
             Some(&mut self.world)
         }
     }
@@ -342,14 +349,14 @@ impl EditorState {
                 index += 1;
             }
         }
-        self.push_undo();
+        let before = self.world.world_data();
         for member in order.into_iter().rev() {
             if let Some(key) = self.world.key(member) {
                 self.world.despawn(key);
             }
         }
         self.selected = None;
-        self.dirty = true;
+        self.record_undo(before);
         Ok(())
     }
 
@@ -357,7 +364,6 @@ impl EditorState {
         if self.play.is_some() {
             return Err("Play 期间不能加组件".to_string());
         }
-        self.push_undo();
         let schema = self
             .component_registry()
             .by_name(name)
@@ -370,27 +376,22 @@ impl EditorState {
                 .map(|field| (field.name.clone(), field.default.clone()))
                 .collect(),
         };
-        self.apply_command(Command::AddComponent { entity, component })?;
-        self.dirty = true;
-        Ok(())
+        self.apply_command(Command::AddComponent { entity, component })
     }
 
     pub fn remove_component(&mut self, entity: EntityId, component: u32) -> Result<(), String> {
         if self.play.is_some() {
             return Err("Play 期间不能删组件".to_string());
         }
-        self.push_undo();
         self.apply_command(Command::RemoveComponent {
             entity,
             component: ComponentId(component),
-        })?;
-        self.dirty = true;
-        Ok(())
+        })
     }
 
     fn apply_command(&mut self, command: Command) -> Result<(), String> {
         let plan = self.world.plan(vec![command]);
-        self.apply_plan(&plan)
+        self.apply_edit_plan(&plan)
     }
 
     fn apply_plan(&mut self, plan: &Plan) -> Result<(), String> {
@@ -489,11 +490,11 @@ impl EditorState {
         }
         // Transform 的 position / rotation / scale 不是单字段覆盖：改局部值后父链与子树
         // 的 GlobalTransform 必须一起重算，否则视口与无头 edit.plan 各说各话。走共享计划，
-        // 撤销仍由 apply_field_plan 统一入栈（多命令变换会记成整世界快照）。
+        // 撤销仍由 apply_edit_plan 统一入栈（多命令变换会记成整世界快照）。
         if ComponentId(component) == Transform::ID {
             if let Some(intent) = crate::transform_ops::intent_from_field(entity, field, &value) {
                 let plan = self.world.plan(plan_transform(self.world(), &intent)?);
-                return self.apply_field_plan(&plan);
+                return self.apply_edit_plan(&plan);
             }
         }
         let plan = self.world.plan(vec![Command::SetField {
@@ -502,7 +503,7 @@ impl EditorState {
             field: field.to_string(),
             value,
         }]);
-        self.apply_field_plan(&plan)
+        self.apply_edit_plan(&plan)
     }
 
     pub fn save(&mut self) -> Result<(), String> {
@@ -518,10 +519,10 @@ impl EditorState {
             (Some(project), Some(scene)) => {
                 project.save_scene_if_unchanged(scene, &file.path, &data, &file.bytes)
             }
-            _ => save_snapshot_with_bytes(&file.path, &data),
+            _ => save_snapshot_if_unchanged(&file.path, &data, &file.bytes),
         }
         .map_err(|err| format!("保存失败：{err}"))?;
-        self.dirty = false;
+        self.mark_saved();
         Ok(())
     }
 
@@ -538,14 +539,17 @@ impl EditorState {
                 return self.save();
             }
         }
-        let bytes = save_snapshot_with_bytes(path, &self.world.world_data())
+        if self.path() == Some(path) {
+            return self.save();
+        }
+        let bytes = create_snapshot(path, &self.world.world_data())
             .map_err(|err| format!("保存失败：{err}"))?;
         self.file = Some(SceneFile {
             path: path.to_path_buf(),
             bytes,
         });
         self.scene = None;
-        self.dirty = false;
+        self.mark_saved();
         Ok(())
     }
 }
