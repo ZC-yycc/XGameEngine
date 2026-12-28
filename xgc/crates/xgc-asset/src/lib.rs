@@ -10,7 +10,7 @@ mod read_path;
 
 pub use cook::{
     cook_project, cook_project_filtered, cook_project_with_prefab_dependencies,
-    cook_project_with_runtime, cooked_world_path, pack_project, verify_manifest,
+    cook_project_with_runtime, cooked_world_path, pack_project, publisher, verify_manifest,
     verify_manifest_with_file, CookContent, CookManifest, CookRuntime, CookedFile, PackTarget,
     PrefabDependencies, VerifiedPackage,
 };

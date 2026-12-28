@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use xgc_asset::{AssetPaths, CookContent, CookManifest, CookRuntime};
+use xgc_asset::{publisher::PublisherProof, AssetPaths, CookContent, CookManifest, CookRuntime};
 use xgc_base::scene_catalog::SceneFile;
 use xgc_render::MeshCache;
 use xgc_sim::InputMap;
@@ -69,10 +69,14 @@ impl CookedPlugins {
 
 impl CookedSession {
     /// 启动场景的原文只打开一次。选关错误延后到整包核验之后，保留 CLI 的错误优先级。
-    pub fn open(root: &Path, requested: Option<&str>) -> Result<(Self, String), CookedOpenError> {
+    pub fn open(
+        root: &Path,
+        requested: Option<&str>,
+        publisher: Option<&PublisherProof>,
+    ) -> Result<(Self, String), CookedOpenError> {
         let mut selected = Err(CookedOpenError::AssetsOnly);
         let (manifest, assets, selected_bytes) =
-            xgc_asset::verify_manifest_with_file(root, |manifest| {
+            xgc_asset::verify_manifest_with_file(root, publisher, |manifest| {
                 let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
                     return None;
                 };

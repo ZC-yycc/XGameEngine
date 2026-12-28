@@ -30,6 +30,21 @@
 
 这项复验只证明包内相对路径和搬迁后的本机回放隔离。它不包含第二台机器，因此不能关闭跨机隔离回滚门槛。
 
+### 发布者签名与本机搬迁
+
+2026-12-28 使用 `acceptance/real-project/LanternHarbor-xgc` 的副本，体检 2 场景、43 实体、0 问题。打包 39 个文件后使用一次性密钥签发，删除私钥，再执行验签和 60 步 `run-cooked`。用 OpenSSL 3.2.1 按[签名消息格式](../../docs/reference.md#包清单摘要)独立复验通过。仅更换公钥时，`verify-package` 和播放器均退出 1，未创建回放目录。
+
+在 `xgc/` 下按[签发示例](../../docs/user-guide.md#95-发布者签名)准备包与签名，使用独立核对的公钥和全新输出目录复跑。
+
+```powershell
+python -B -X utf8 acceptance/m6-real/portable_relocation.py `
+  --player (Get-Command xgc-player).Source --package .\release\package `
+  --input acceptance/real-project/inputs/voyage-895.input --frames 895 `
+  --publisher $public .\release\harbor.sig --out ..\tmp\m6-signed-replay
+```
+
+[本机回执](evidence/portable-relocation/signed-20261228.json)中的公钥只用于该次测试。原包与深层目录副本分别用同一公钥和各自的包外签名文件启动。两份文件表一致，回放后均无变化。两次 895 步回放的 896 行轨迹均与[冻结版回滚轨迹](evidence/drill/replays/v1-rollback/trace.txt)逐字节相同，终态 `ae1dbd92756eec12`。此项只验本机构建功能，跨机隔离回滚仍待第二台物理机复验。
+
 ## 1. §15.5 逐项验收（本任务视角）
 
 | # | §15.5 要求 | 本任务结论 | 证据 / 说明 |

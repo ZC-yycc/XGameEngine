@@ -28,8 +28,7 @@ fn lantern_harbor_replay_matches_legacy_shot_camera() {
     // 旧 `--headless --screenshot` 按场景包围球重算裁剪面，直接拿游戏相机的
     // near/far 对照会改变级联阴影分层和纹素密度。共用截图矩阵的正式入口。
     let stats = run_headless_with_capture(
-        &fixture.join("LanternHarbor-xgc"),
-        None,
+        crate::Launch::new(&fixture.join("LanternHarbor-xgc"), None, None).unwrap(),
         replay,
         NativePluginTrust::default(),
         |view, runner| {

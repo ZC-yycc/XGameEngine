@@ -21,6 +21,8 @@ use xgc_world::{builtin_registry, ProjectComponents, World, WorldData};
 
 use crate::runtime_cmd::{native_runtime, read_native_manifest};
 
+pub(crate) mod publisher;
+
 pub fn cook(root: Option<&str>, out: Option<&str>) -> ExitCode {
     let (Some(root), Some(out)) = (root, out) else {
         eprintln!("用法：xgc cook <项目根> <输出目录>");
@@ -367,7 +369,7 @@ pub fn run_cooked(mut args: impl Iterator<Item = String>) -> ExitCode {
     let Some(dir) = args.next() else {
         return command_result(Err((
             2,
-            "用法：xgc run-cooked <输出目录> [帧数] [--scene 场景] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…".into(),
+            "用法：xgc run-cooked <输出目录> [帧数] [--scene 场景] [--publisher <公钥hex> <签名文件>] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…".into(),
         )));
     };
     command_result(run_package(Path::new(&dir), args))
@@ -376,11 +378,21 @@ pub fn run_cooked(mut args: impl Iterator<Item = String>) -> ExitCode {
 fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandResult {
     let mut frames = None;
     let mut scene = None;
+    let mut publisher_args = None;
     let mut grants = Vec::<NativePluginGrant>::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--scene" if scene.is_none() => {
                 scene = Some(args.next().ok_or_else(|| (2, "--scene 缺少场景".into()))?);
+            }
+            "--publisher" => {
+                if publisher_args.is_some() {
+                    return Err((2, "--publisher 只能指定一次".into()));
+                }
+                let Some(pair) = args.next().zip(args.next()) else {
+                    return Err((2, "--publisher 需要公钥和签名文件".into()));
+                };
+                publisher_args = Some(pair);
             }
             "--trust-native-plugin" => {
                 let value = args
@@ -398,10 +410,15 @@ fn run_package(dir: &Path, mut args: impl Iterator<Item = String>) -> CommandRes
             _ => return Err((2, format!("无法识别的 run-cooked 参数：{arg}"))),
         }
     }
-    let (session, scene) = CookedSession::open(dir, scene.as_deref()).map_err(|err| match err {
-        CookedOpenError::Verification(differences) => (1, differences.join("\n")),
-        err => (2, err.to_string()),
-    })?;
+    // 参数全部解析后再读签名。即使首个文件不存在，重复给出的信任依据也应报告用法错误。
+    let proof = publisher_args
+        .map(|(public, signature)| publisher::read(&public, &signature))
+        .transpose()?;
+    let (session, scene) =
+        CookedSession::open(dir, scene.as_deref(), proof.as_ref()).map_err(|err| match err {
+            CookedOpenError::Verification(differences) => (1, differences.join("\n")),
+            err => (2, err.to_string()),
+        })?;
     let frames = frames.unwrap_or(60);
     let world = session.restore_world().map_err(|err| (2, err))?;
     // SAFETY: 只用启动者显式给出的 CLI 许可；不能从已经通过校验的包构造许可。

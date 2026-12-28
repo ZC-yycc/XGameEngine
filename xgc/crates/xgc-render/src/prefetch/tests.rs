@@ -10,7 +10,7 @@ fn cooked_read_failure_reaches_worker_before_decode_and_gpu_binding() {
     let name = "mesh.glb";
     std::fs::write(root.0.join(name), b"aaaa").unwrap();
     xgc_asset::cook_project(&root.0, &out).unwrap();
-    let (_, assets, _) = xgc_asset::verify_manifest_with_file(&out, |_| None)
+    let (_, assets, _) = xgc_asset::verify_manifest_with_file(&out, None, |_| None)
         .unwrap()
         .unwrap()
         .into_runtime();

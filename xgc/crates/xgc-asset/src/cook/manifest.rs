@@ -15,6 +15,7 @@ use xgc_base::scene_catalog::SceneCatalog;
 use crate::{is_link, is_meta_path, AssetCatalog, AssetPaths};
 
 use super::publish::{conflict, directory_exists, marker_exists, metadata, MARKER};
+use super::publisher::PublisherProof;
 
 // 文件与清单都要用同一版摘要。旧包只允许从源码项目重建到新目录。
 const COOK_VERSION: u32 = 4;
@@ -321,7 +322,7 @@ pub(super) fn write_manifest(out: &Path, manifest: &mut CookManifest) -> Result<
 
 /// 显式世界工具可以使用无清单的资产根；可运行包入口要求 `Some(Playable)`。
 pub fn verify_manifest(out: &Path) -> Result<Option<CookManifest>, Vec<String>> {
-    Ok(verify_manifest_with_file(out, |_| None)?.map(|package| package.manifest))
+    Ok(verify_manifest_with_file(out, None, |_| None)?.map(|package| package.manifest))
 }
 
 /// 整包校验成功后的清单，以及选中项在同一轮校验中的原文。
@@ -347,11 +348,19 @@ impl VerifiedPackage {
 /// 启动完成后不缓存文件，下次读取仍须按清单校验新打开的内容。
 pub fn verify_manifest_with_file(
     out: &Path,
+    publisher: Option<&PublisherProof>,
     select: impl FnOnce(&CookManifest) -> Option<&str>,
 ) -> Result<Option<VerifiedPackage>, Vec<String>> {
     let Some(manifest) = read_manifest(out).map_err(|err| vec![err])? else {
+        if publisher.is_some() {
+            return Err(vec!["缺少发布者签名对应的 cook.json 清单".into()]);
+        }
         return Ok(None);
     };
+    // 先重算清单摘要，再验证调用者指定的发布者。选关、资产和插件只消费这份清单。
+    if let Some(proof) = publisher {
+        proof.verify(&manifest).map_err(|err| vec![err])?;
+    }
     check_package_entries(out, &manifest).map_err(|err| vec![err])?;
     let mut catalog = AssetCatalog::default();
     let selected_bytes =

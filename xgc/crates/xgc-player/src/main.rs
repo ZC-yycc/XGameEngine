@@ -3,10 +3,11 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use xgc_player::{replay, window, NativePluginTrust, PlayerStats};
+use xgc_asset::publisher::PublisherProof;
+use xgc_player::{replay, window, Launch, NativePluginTrust, PlayerStats};
 use xgc_store::NativePluginGrant;
 
-const USAGE: &str = "用法：xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>] [--replay <输入> <新输出目录> [--capture <步号,步号,...>]] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
+const USAGE: &str = "用法：xgc-player <cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>] [--replay <输入> <新输出目录> [--capture <步号,步号,...>]] [--publisher <公钥hex> <签名文件>] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
 
 struct Options {
     dir: String,
@@ -14,6 +15,7 @@ struct Options {
     scene: Option<String>,
     replay: Option<(String, String)>,
     captures: Vec<u64>,
+    publisher: Option<(String, String)>,
     grants: Vec<NativePluginGrant>,
 }
 
@@ -26,6 +28,7 @@ impl Options {
             scene: None,
             replay: None,
             captures: Vec::new(),
+            publisher: None,
             grants: Vec::new(),
         };
         while let Some(arg) = args.next() {
@@ -53,6 +56,17 @@ impl Options {
                                 .map_err(|_| format!("无效截图步号：{step}"))?,
                         );
                     }
+                }
+                "--publisher" => {
+                    if options.publisher.is_some() {
+                        return Err("--publisher 只能指定一次".into());
+                    }
+                    let mut value = || {
+                        args.next()
+                            .filter(|s| !s.is_empty() && !s.starts_with("--"))
+                            .ok_or("--publisher 需要公钥和签名文件")
+                    };
+                    options.publisher = Some((value()?, value()?));
                 }
                 "--trust-native-plugin" => {
                     let value = args
@@ -83,8 +97,21 @@ fn main() -> ExitCode {
         Ok(options) => options,
         Err(err) => return error_exit(&err, 2),
     };
-    let dir = Path::new(&options.dir);
-    let scene = options.scene.as_deref();
+    let publisher = match options.publisher {
+        Some((key, signature)) => match PublisherProof::read(&key, Path::new(&signature)) {
+            Ok(proof) => Some(proof),
+            Err(err) => return error_exit(&err, 1),
+        },
+        None => None,
+    };
+    let launch = match Launch::new(
+        Path::new(&options.dir),
+        options.scene.as_deref(),
+        publisher.as_ref(),
+    ) {
+        Ok(launch) => launch,
+        Err(err) => return error_exit(&err, 1),
+    };
     // SAFETY: 这些许可只来自启动者的显式命令行参数，清单与环境变量不能提供许可。
     let trust = unsafe { NativePluginTrust::from_explicit_grants(&options.grants) };
     if let Some((input, out)) = options.replay {
@@ -98,14 +125,14 @@ fn main() -> ExitCode {
             Err(err) => return error_exit(&err, 2),
         };
         return report(if options.frames.is_some() {
-            replay::run_headless(dir, scene, replay, trust)
+            replay::run_headless(launch, replay, trust)
         } else {
-            window::run_replay(dir, scene, replay, trust)
+            window::run_replay(launch, replay, trust)
         });
     }
     match options.frames {
-        Some(frames) => report(xgc_player::run_headless(dir, frames, scene, trust)),
-        None => match window::run_scene(dir, scene, trust) {
+        Some(frames) => report(xgc_player::run_headless(launch, frames, trust)),
+        None => match window::run_scene(launch, trust) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => error_exit(&format!("播放器窗口失败：{err}"), 1),
         },

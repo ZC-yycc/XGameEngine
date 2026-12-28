@@ -215,7 +215,7 @@ fn pack_native_project_keeps_declared_bytes_and_resolves_referenced_variant_with
     }
 
     // 仅从包内描述建目录，证明读出的世界和变体能还原项目字段，而非只把未知列抄进包。
-    let (session, _) = CookedSession::open(&packed, Some(SCENE)).unwrap();
+    let (session, _) = CookedSession::open(&packed, Some(SCENE), None).unwrap();
     assert_eq!(session.entry_data().unwrap(), scene);
     let world = session.restore_world().unwrap();
     assert_eq!(
@@ -268,6 +268,15 @@ fn run_cooked_requires_exact_plugin_authorization_before_loading() {
     assert_cooked_error(&packed, &[TRUST], 2, &[TRUST]);
     assert_cooked_error(&packed, &[TRUST, "not-a-pair"], 2, &["授权"]);
 
+    // 验证发布者不能代替启动者给原生代码的授权。
+    let key = project.workspace().join("private.pk8");
+    let sig = project.workspace().join("release.sig");
+    run_cli("publisher-keygen", &[&key], 0);
+    let output = run_cli("sign-package", &[&packed, &key, &sig], 0);
+    let public = String::from_utf8(output.stdout).unwrap();
+    let public = public.trim().strip_prefix("publisher=").unwrap();
+    let args = ["--publisher", public, sig.to_str().unwrap()];
+    assert_cooked_error(&packed, &args, 1, &["缺少授权"]);
     // 同一非 PE 文件仅在授权完全匹配时才会抵达系统加载器。
     let args = ["0", "--scene", SCENE, TRUST, &exact];
     assert_cooked_error(&packed, &args, 1, &[LOADER_ERROR]);

@@ -298,7 +298,7 @@ fn output_name(path: &Path) -> Result<&str, String> {
         .ok_or_else(|| conflict(path))
 }
 
-fn output_path(path: &Path) -> Result<PathBuf, String> {
+pub(super) fn output_path(path: &Path) -> Result<PathBuf, String> {
     let name = output_name(path)?;
     let parent = resolve_path(path.parent().unwrap_or(Path::new(".")))?;
     Ok(parent.join(name))

@@ -39,7 +39,7 @@
 - **收口后核对到的数字/差异**：
   - [默认调度](reference.md)由 `xgc plan` 输出，系统列表与 Agent 能力清单同源。
   - `xgc schema`：2026-12-25 复测 **31 个内建类型 / 81,618 字节**（含结尾换行；去换行 81,617 字节）；README 写 30 类型/38,848 字节、STATUS 旧快照写 30 类均为历史切片；口径已在 [reference.md](reference.md) §4.1 说明。
-  - MCP 与 JSON-RPC：2026-12-25 `tools/list` 实测 **25 个工具**（含 `edit_plan_prefab_apply`）；CLI 源码注册 **35 个子命令**（顶层 usage 仍只列 21 个）。语义见 [reference.md](reference.md) §3。
+  - MCP 与 JSON-RPC：2026-12-25 `tools/list` 实测 **25 个工具**（含 `edit_plan_prefab_apply`）；CLI 与 MCP 目录见 [reference.md](reference.md) §2–3。
   - 测试数：2026-12-25 全量实测 **235 个测试目标 / 1,238 通过 / 0 失败 / 37 默认忽略**（`--workspace --all-targets -- --test-threads=1`，exit 0）；与 CUTOVER 2026-12-22 收据一致。STATUS/README 的 626 通过 / 1 忽略为第 211 轮历史切片；文档不写死“当前测试数”，以最新实跑为准。
   - 源码规模：2026-12-25 `xtask check` 实测 **589 个 Rust 文件，最大 964 行**（`crates/xgc-render/src/glb/animation.rs`）；**22 个文件超出 600 行软上限**（`xtask` 只打印 WARN，硬上限 1000 未触发）；STATUS 旧快照“293 文件 / 最大 597 行”已过时。
   - `xgc/acceptance/` 仍没有 `env.json` / `showcase.json`（旧参考集 README 引用；`xgc gpu-env` 缺省会生成 `acceptance/env.json`，本机复测后已清理未入库）；`m1/`、`m6-real/`、`real-project/` 已是 2026-12-17/18 收口的已提交验收证据，本轮新增 `calibration-20261225/`。

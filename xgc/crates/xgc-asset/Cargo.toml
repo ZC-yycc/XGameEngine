@@ -8,6 +8,8 @@ description = "XGC 资产目录：扫描旧 .meta，guid:// → 项目相对路�
 
 [dependencies]
 blake3.workspace = true
+ring = "0.17.14"
+zeroize = "1.9"
 xgc-base = { path = "../xgc-base" }
 ron = "0.8.1"
 serde.workspace = true

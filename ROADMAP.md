@@ -17,6 +17,8 @@
 
 ### 2026-12-28 XGC 割接
 
+- [x] [M6 发布者签名、启动验签与 LanternHarbor 本机搬迁回放](xgc/acceptance/m6-real/README.md#发布者签名与本机搬迁)。
+- [ ] [M6 跨机器增量烹饪](xgc/CUTOVER.md#打包依赖)与[第二台物理机隔离回滚](xgc/CUTOVER.md#仍开放的割接条件)。
 - [x] [M3 原生根窗口只读输入与五轮点击复验](xgc/acceptance/s6/README.md#根窗口重绘前发送点击)。
 - [x] [M3 原生窗口逐帧核对桌面首像素输出时刻与缺测数](xgc/acceptance/s6/README.md#桌面首像素输出)。
 - [x] [M3 合成、队列操作完成与首像素输出分段定位及两批复验](xgc/acceptance/s6/README.md#队列完成后的等待)。

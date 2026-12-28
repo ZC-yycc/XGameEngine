@@ -1,7 +1,7 @@
 //! 图形播放器窗口：每帧仿真 + 脚本 + wgpu 视口。
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +13,8 @@ use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::{InputMap, DEFAULT_UI_VIEWPORT};
 
 use crate::{
-    player_stats, replay::Replay, view::SceneView, NativePluginTrust, PlayerStats, PlayingScene,
+    player_stats, replay::Replay, view::SceneView, Launch, NativePluginTrust, PlayerStats,
+    PlayingScene,
 };
 
 #[cfg(test)]
@@ -52,9 +53,9 @@ struct PlayerApp {
 }
 
 impl PlayerApp {
-    fn new(path: &Path, scene: Option<&str>, trust: NativePluginTrust<'_>) -> Self {
+    fn new(launch: Launch<'_>, trust: NativePluginTrust<'_>) -> Self {
         let mut app = Self {
-            dir: path.to_path_buf(),
+            dir: launch.path.to_path_buf(),
             runner: None,
             clock: None,
             last_update: None,
@@ -64,25 +65,20 @@ impl PlayerApp {
             input_map: None,
             input: WindowInput::default(),
             audio: WindowAudio::default(),
-            scene: scene.map(str::to_string),
+            scene: launch.scene.map(str::to_string),
             error: None,
             viewport: None,
             frames: 0,
             replay: None,
         };
-        if let Err(err) = app.load(path, scene, trust) {
+        if let Err(err) = app.load(launch, trust) {
             app.error = Some(err);
         }
         app
     }
 
-    fn load(
-        &mut self,
-        path: &Path,
-        scene: Option<&str>,
-        trust: NativePluginTrust<'_>,
-    ) -> Result<(), String> {
-        let loaded = crate::load_scene(path, scene)?;
+    fn load(&mut self, launch: Launch<'_>, trust: NativePluginTrust<'_>) -> Result<(), String> {
+        let loaded = launch.load()?;
         let PlayingScene {
             runner,
             meshes,
@@ -310,13 +306,12 @@ impl eframe::App for PlayerApp {
 }
 
 /// 打开窗口并加载指定场景；`None` 走项目入口。
-pub fn run_scene(dir: &Path, scene: Option<&str>, trust: NativePluginTrust<'_>) -> eframe::Result {
-    run_window(dir, scene, trust, None)
+pub fn run_scene(launch: Launch<'_>, trust: NativePluginTrust<'_>) -> eframe::Result {
+    run_window(launch, trust, None)
 }
 
 pub fn run_replay(
-    dir: &Path,
-    scene: Option<&str>,
+    launch: Launch<'_>,
     state: Replay,
     trust: NativePluginTrust<'_>,
 ) -> Result<PlayerStats, String> {
@@ -327,14 +322,13 @@ pub fn run_replay(
         started: Instant::now(),
         renders: 0,
     };
-    run_window(dir, scene, trust, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
+    run_window(launch, trust, Some(replay)).map_err(|err| format!("播放器窗口失败：{err}"))?;
     let replay_result = result.borrow_mut().take();
     replay_result.ok_or_else(|| "窗口在回放结束前关闭".to_string())?
 }
 
 fn run_window(
-    dir: &Path,
-    scene: Option<&str>,
+    launch: Launch<'_>,
     trust: NativePluginTrust<'_>,
     replay: Option<WindowReplay>,
 ) -> eframe::Result {
@@ -343,7 +337,7 @@ fn run_window(
         ..Default::default()
     };
     // 原生设备由 eframe 创建。在这之前交出首批读盘任务，首个回调只接管同一世界。
-    let mut app = PlayerApp::new(dir, scene, trust);
+    let mut app = PlayerApp::new(launch, trust);
     app.replay = replay;
     eframe::run_native(
         "XGC Player",
@@ -355,6 +349,7 @@ fn run_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use xgc_asset::publisher::{generate_key, sign_package, PublisherProof};
     use xgc_store::{save_project, save_world, ProjectContent, ProjectManifest};
     use xgc_world::{Script, Transform, World};
 
@@ -418,8 +413,8 @@ mod tests {
             },
         };
         let render_settings = (manifest.render, manifest.quality);
-        let play_one_frame = |path: &Path| {
-            let mut app = PlayerApp::new(path, None, NativePluginTrust::default());
+        let play_one_frame = |launch: Launch<'_>| {
+            let mut app = PlayerApp::new(launch, NativePluginTrust::default());
             assert!(app.error.is_none(), "{:?}", app.error);
             assert_eq!(app.render_settings, render_settings);
             let ctx = egui::Context::default();
@@ -479,22 +474,48 @@ mod tests {
             .unwrap();
         };
         save_project(&manifest_path, &manifest).unwrap();
-        assert_eq!(play_one_frame(&root), 2.0);
-        assert_eq!(play_one_frame(&manifest_path), 2.0);
+        assert_eq!(play_one_frame(Launch::new(&root, None, None).unwrap()), 2.0);
+        assert_eq!(
+            play_one_frame(Launch::new(&manifest_path, None, None).unwrap()),
+            2.0
+        );
         pack(&manifest);
-        assert_eq!(play_one_frame(&cooked), 2.0);
+        assert_eq!(
+            play_one_frame(Launch::new(&cooked, None, None).unwrap()),
+            2.0
+        );
+
+        // 验签后出现同名项目文件不能让窗口重选来源。直接跑输入与固定步，不创建设备。
+        let key = root.join("publisher.pk8");
+        let signature = root.join("release.sig");
+        let public = generate_key(&key).unwrap();
+        let signer = sign_package(&cooked, &key, &signature);
+        std::fs::remove_file(key).unwrap();
+        assert_eq!(signer.unwrap(), public);
+        let proof = PublisherProof::read(&public, &signature).unwrap();
+        let verified = Launch::new(&cooked, None, Some(&proof)).unwrap();
+        let unexpected = cooked.join("project.xgc");
+        std::fs::write(&unexpected, "invalid").unwrap();
+        assert_eq!(play_one_frame(verified), 2.0);
+        std::fs::remove_file(unexpected).unwrap();
 
         std::fs::copy(root.join("Config/controls.ron"), root.join("input.ron")).unwrap();
         std::fs::remove_file(root.join("Config/controls.ron")).unwrap();
-        let missing = PlayerApp::new(&root, None, NativePluginTrust::default());
+        let missing = PlayerApp::new(
+            Launch::new(&root, None, None).unwrap(),
+            NativePluginTrust::default(),
+        );
         assert!(missing.error.as_deref().unwrap().contains("项目输入映射"));
         assert!(missing.runner.is_none());
 
         manifest.input = None;
         save_project(&manifest_path, &manifest).unwrap();
-        assert_eq!(play_one_frame(&root), 0.0);
+        assert_eq!(play_one_frame(Launch::new(&root, None, None).unwrap()), 0.0);
         pack(&manifest);
-        assert_eq!(play_one_frame(&cooked), 0.0);
+        assert_eq!(
+            play_one_frame(Launch::new(&cooked, None, None).unwrap()),
+            0.0
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

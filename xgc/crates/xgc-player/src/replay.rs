@@ -10,7 +10,7 @@ use xgc_render::GpuContext;
 use xgc_world::{Name, UiElement};
 
 use crate::{
-    load_scene, run_headless_steps, view::SceneView, NativePluginTrust, PlayerStats, PlayingScene,
+    run_headless_steps, view::SceneView, Launch, NativePluginTrust, PlayerStats, PlayingScene,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -210,23 +210,21 @@ fn trace_error(err: std::io::Error) -> String {
 }
 
 pub fn run_headless(
-    path: &Path,
-    scene: Option<&str>,
+    launch: Launch<'_>,
     replay: Replay,
     trust: NativePluginTrust<'_>,
 ) -> Result<PlayerStats, String> {
-    run_headless_with_capture(path, scene, replay, trust, SceneView::render)
+    run_headless_with_capture(launch, replay, trust, SceneView::render)
 }
 
 // 严格旧端截图验收只换取景矩阵，不能另跑一套输入与逐步状态采集。
 fn run_headless_with_capture(
-    path: &Path,
-    scene: Option<&str>,
+    launch: Launch<'_>,
     mut replay: Replay,
     trust: NativePluginTrust<'_>,
     mut render: impl FnMut(&mut SceneView, &ScriptedRunner) -> Result<(), String>,
 ) -> Result<PlayerStats, String> {
-    let loaded = load_scene(path, scene)?;
+    let loaded = launch.load()?;
     let PlayingScene {
         runner,
         meshes,

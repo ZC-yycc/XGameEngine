@@ -162,7 +162,10 @@ fn run_window(
     steps: &[Vec<InputState>],
     catch_up: bool,
 ) -> Run {
-    let mut app = PlayerApp::new(path, scene, NativePluginTrust::default());
+    let mut app = PlayerApp::new(
+        crate::Launch::new(path, scene, None).unwrap(),
+        NativePluginTrust::default(),
+    );
     assert!(app.error.is_none(), "[BOOT] {label} {:?}", app.error);
     assert!(app.input_map.is_some(), "[BOOT] {label} 缺少清单输入");
     let dt = Duration::from_secs_f32(app.runner.as_ref().expect("runner").fixed_dt());

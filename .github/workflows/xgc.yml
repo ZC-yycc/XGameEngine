@@ -212,6 +212,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/test_matrix.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -X utf8 acceptance/m6-real/test_portable_relocation.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -X utf8 acceptance/window.py
 
       - name: Checkout comparison revision

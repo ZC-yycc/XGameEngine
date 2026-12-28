@@ -64,7 +64,7 @@ pub(crate) fn load_runtime(root: &Path) -> Result<(Option<CookRuntime>, AssetPat
 }
 
 fn load_cooked_runtime(root: &Path) -> Result<Option<(CookRuntime, AssetPaths)>, String> {
-    let package = xgc_asset::verify_manifest_with_file(root, |_| None)
+    let package = xgc_asset::verify_manifest_with_file(root, None, |_| None)
         .map_err(|differences| format!("cooked 文件校验失败：{}", differences.join("；")))?;
     Ok(package.map(|package| {
         let (manifest, assets, _) = package.into_runtime();

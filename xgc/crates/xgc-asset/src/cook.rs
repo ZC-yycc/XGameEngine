@@ -18,6 +18,7 @@ use self::publish::Staging;
 
 mod manifest;
 mod publish;
+pub mod publisher;
 
 pub use manifest::{
     cooked_world_path, verify_manifest, verify_manifest_with_file, CookContent, CookManifest,

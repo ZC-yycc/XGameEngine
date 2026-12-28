@@ -10,7 +10,7 @@
 |---|---|---|
 | **保留契约（不要在重构里改名）** | `guid://` 资产身份；实体 ID 跨进程语义；CLI/MCP 的 JSON 字段名与退出码；脚本 API 名字 | 仓库外工具/旧脚本/证据依赖它们。实现可整体替换，名字不能悄悄改。 |
 | **可一次性破坏** | 磁盘格式、插件 ABI、内部类型、编辑器状态模型、schema 生成方式 | 版本号上调、旧格式拒读是正常操作；旧数据经 `xgc migrate` 一次性升级。 |
-| **会增长但语义稳定** | MCP 工具目录；CLI 子命令表；迁移审计数字 | 工具数会随切片增加（见 §3.1）；CLI 子命令已到 35 个而顶层 help 只列 21 个；审计 `registered/missing` 随绑定落地变化。**不要写死数量，按实测/源码记录。** |
+| **会增长但语义稳定** | MCP 工具目录；CLI 子命令表；迁移审计数字 | 工具数会随切片增加（见 §3.1）；CLI 子命令以 §2.2 为准；审计 `registered/missing` 随绑定落地变化。**不要写死数量，按实测/源码记录。** |
 
 本手册中的数字均注明口径。发现与 `CUTOVER.md`/`xgc/README.md`/`STATUS.md` 不一致时，按 §8 的差异表处理：**不改上游文件**，在收口时由 lead 统一修正，文档以源码/实测为准。
 
@@ -22,7 +22,7 @@
 
 | 命令 | 退出码 | 实测输出 / 说明 |
 |---|---|---|
-| `xgc --help`、无参数、未知子命令 | 2 | 顶层 usage 只列 21 个旧命令（过时）；实际注册 35 个（`crates/xgc-cli/src/main.rs`）。help 退出 2 是既定行为。 |
+| `xgc --help`、无参数、未知子命令 | 2 | 顶层 usage 只列部分命令，见 §2.2 和源码（`crates/xgc-cli/src/main.rs`）。help 退出 2 是既定行为。 |
 | `xgc schema` | 0 | 输出 31 个内建类型；**81,618 字节（含末尾换行）**。`CUTOVER.md` 的 81,617 应为不含末尾换行的计数口径；类型数一致。`--out <文件>` 存在于早期 usage，以当前源码为准。 |
 | `xgc plan` | 0 | 13 个系统按注册顺序分为 9 批，另有 1 个宿主阶段。2026-12-27 在 Windows 两次输出逐字节一致（SHA-256 `40c4b7c173c3fbb0bfc9d4387a086caac3c96578ccba8648b8011d5295eb8664`）。`ui_focus` 之后执行脚本，再由 `animation_state` 读取参数。`engine.describe` 的 `capabilities.sim` 复用同一份系统名。|
 | `xgc check tmp/xgc-m6-docs/xgame` | 0 | `check: project=XGame scenes=4 entities=35 prefabs=1 scripts=8 assets=18 problems=0`，随后 `check: OK`。 |
@@ -37,7 +37,7 @@
 
 **退出码约定（全 CLI）**：`0` 成功；`1` 运行失败/IO/校验不通过/图差异/打包完整性或授权失败；`2` 用法或参数错误、`check` 发现体检问题（含 `unsafe_paths`）、脚本编译诊断、迁移前体检失败、空参考目录、`gate` 用法/IO/GPU 错误。`gate` / `parity` / `image-diff` / `verify-migration` 把“有差异”归 1，把“用法/IO/参考目录非法”归 2。MCP/JSON-RPC 的退出码与工具错误分开看（§3）。
 
-### 2.2 全部 35 个子命令（`main.rs` 注册）
+### 2.2 CLI 子命令（`main.rs` 注册）
 
 “来源”列：**实测** = 本轮运行/参数错误验证过；**usage/源码** = 参数取自 `xgc-cli` 的 `用法：` 字符串或分发代码，本轮未逐项重跑。除特殊注明外，退出码遵守上节约定。
 
@@ -58,7 +58,7 @@
 | 13 | `render-frame` | `<世界.json> <out.ppm> [资产根] [宽] [高] [帧数]` | 渲染单帧到 PPM（与门禁共用渲染路径） | usage；CUTOVER |
 | 14 | `cook` | `<项目根> <输出目录>` | 复制运行时资产并生成[资产清单](#包清单摘要) | usage；CUTOVER |
 | 15 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>` | 生成可运行的自包含包，含二进制世界、清单、哈希和声明的原生插件文件 | usage；CUTOVER |
-| 16 | `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--trust-native-plugin …]…` | 无头/有头运行整包并校验完整性/授权 | usage；CUTOVER |
+| 16 | `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--publisher 公钥 签名文件] [--trust-native-plugin …]…` | 无头运行整包，核对文件、指定的发布者及插件授权 | usage；CUTOVER |
 | 17 | `gpu-env` | `[参考目录]` | 探测/对照 GPU 适配器与驱动指纹（供 `gate` 参考） | usage；README |
 | 18 | `gpu-probe` | 无参数（见源码） | GPU 能力探测诊断 | 源码 |
 | 19 | `mesh-probe` | `<glb 路径>` | 模型解析/包围盒诊断 | usage |
@@ -78,8 +78,11 @@
 | 33 | `import` | `<路径>` | 读取世界 JSON、恢复并打印实体数/revision/hash | 源码 |
 | 34 | `render-graph` | 无 | 打印渲染图/资源与 pass 诊断 | 源码 |
 | 35 | `bench` | 无（建议 release） | 吞吐/基准测量 | usage；`xgc/AGENTS.md` |
+| 36 | `publisher-keygen` | `<新私钥文件>` | 创建发布端密钥，输出 `publisher=<公钥hex>` | [发布者签名](user-guide.md#95-发布者签名) |
+| 37 | `sign-package` | `<包目录> <私钥文件> <新签名文件>` | 整包检查通过后签发独立签名，输出公钥 | 同上 |
+| 38 | `verify-package` | `<包目录> --publisher <公钥hex> <签名文件>` | 强制验签并复核完整文件表，无需装载插件或运行世界 | 同上 |
 
-关于 `editor` / `player`：它们**不是** `xgc` 的子命令，而是独立二进制 `xgc-editor.exe` 与 `xgc-player.exe`（参数见 [user-guide.md](user-guide.md) §5–§6）。另外 `xgc export`/`import` 只服务内置演示世界；旧项目转换请用 `xgc migrate`，不要误用。
+`xgc-editor.exe` 与 `xgc-player.exe` 是独立程序（参数见 [user-guide.md](user-guide.md) §5–§6）。`xgc export`/`import` 只服务内置演示世界，旧项目转换请用 `xgc migrate`。
 
 ---
 
@@ -264,10 +267,15 @@ for line in p.stdout.splitlines():
 
 [`cook.json` 第 4 版](../crates/xgc-asset/src/cook/manifest.rs)的 `files[].hash` 是文件完整原文的 BLAKE3 摘要，编码为 64 个小写十六进制字符。`signature` 对 `[version, content, runtime, files]` 的紧凑 JSON 使用同一算法，嵌套对象采用清单类型的序列化字段顺序。文件表按路径严格递增。无密钥摘要用于检测内容变化，发布者身份仍需独立验证。原生插件继续要求 DLL 与描述文件的 SHA-256 成对授权。[旧包重建](user-guide.md#94-打包与发布)。
 
+[发布者签名](../crates/xgc-asset/src/cook/publisher.rs)使用 Ed25519。签名消息依次为 ASCII `xgc-publisher-v1`、一个零字节和上述 `signature` 字段的 64 个小写十六进制 ASCII 字符。签名文件只存 64 字节原始签名。清单排版不影响签名，变更关卡顺序或文件内容后须重新签发。
+
+`verify-package` 必须提供 `--publisher <公钥hex> <签名文件>`。播放器和 `run-cooked` 可用同一选项要求验证身份。公钥由调用方独立指定，长 32 字节，用 64 个十六进制字符表示。校验方先重算清单摘要，再验签，最后使用同一份清单选关并校验全包。指定发布者时缺清单、签名无效或文件校验失败均退出 1，命令用法错误退出 2。[签发与启动示例](user-guide.md#95-发布者签名)。
+
 ### 4.2 只读边界
 
 | 入口 | 是否写盘 | 边界与说明 |
 |---|---|---|
+| `publisher-keygen` / `sign-package` / `verify-package` | 包只读 | 前两者分别在包外独占新建私钥、签名文件，拒绝覆盖。验签命令只读。 |
 | `xgc check` | **只读** | 检查清单、场景、预制体、ID、GUID/路径、输入映射；去重编译 Lua；**不写场景、不生成 `.meta`、不建锁文件**；有问题退出 2（含 `unsafe_paths`）。 |
 | `xgc trace` / `run-world` / `run-scripts` / `run` / `render-frame` / `gate` / `bench` / 播放器 | 项目只读 | 只有显式输出参数（`run-scripts` 的终态 JSON、`render-frame` 的 PPM、回放输出/截图目录、存档槽）会写；播放器仅在脚本请求存档时写 `Saves/<slot>.sav`。 |
 | `xgc migrate` | 只写**新目标** | 旧项目/源目录保持逐字节不变；`--dry-run` 不写盘；缺 `--plugin-map` 或体检失败时**不创建目标**；写新目录走暂存/事务，失败清理；重复升级/目标已存在被拒（退出 2，CUTOVER 记录）。 |
@@ -349,7 +357,7 @@ powershell -File tools/check-no-compat.ps1 -Enforce
 | `xgc/CUTOVER.md` 迁移样例/预制体/Agent 段 | 历史系统数、工具清单与待验收项 | 复核当前命令用 `plan`、`tools/list` 和 `schema`。预制体写回边界见 §3.4。 |
 | `xgc/CUTOVER.md` 测试/反兼容记录 | 948 / 1,090 / 1,132 / 1,148 / 1,155 / 1,182 / 1,202 等通过数；反兼容 471 命中 | 各轮记录都保留；最新实跑以 CUTOVER 文末复验为准。反兼容 471 在基线内（本轮收尾复跑确认）。 |
 | `xgc/STATUS.md` | 历史流水（轮次、626 passed / 1 ignored、30 类 38,848 字节等） | 仅作历史；不能作为现状引用。 |
-| `xgc --help` 顶层 usage | 21 个命令；缺 `migrate` 新参数、`mcp`、`cook`、`pack`、`run-cooked`、`verify-migration` 等 | 实际 35 个；以 `main.rs` 与 §2.2 为准。 |
+| `xgc --help` 顶层 usage | 缺 `cook`、`pack`、`verify-migration` 等 | 以 `main.rs` 与 §2.2 为准。 |
 | 根 `Docs/README.md`、根 `README.md` | 原无 XGC 文档入口 | **已补**：`Docs/README.md` 增加 XGC 文档索引；根 `README.md` 增加 XGC 入口与“现状以 CUTOVER/STATUS/docs 为准”提示；`xgc/README.md` 顶部加口径指向；本轮 `check-docs.ps1 -Enforce` 0 错误 / 0 警告。 |
 | `xgc/acceptance/` | README 提到 `env.json` / `showcase.json`；本轮目录未见这两个文件 | 需本机按 README 脚本重生成后发布；`m1/`、`m6-real/`、`real-project/` 为 2026-12-17/18 收口的已提交验收证据，与旧参考集并存，不是原始同机参考集的一部分。 |
 

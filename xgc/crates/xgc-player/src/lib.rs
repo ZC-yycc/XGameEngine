@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use xgc_asset::publisher::PublisherProof;
 pub use xgc_host::native::NativePluginTrust;
 use xgc_host::{asset_paths, project_input_map, CookedOpenError, CookedSession, ScriptedRunner};
 use xgc_render::{MeshCache, RenderQuality, RenderSettings};
@@ -47,6 +48,38 @@ pub fn load_world_dir_scene(path: &Path, scene: Option<&str>) -> Result<WorldDat
 struct LoadedScene {
     source: SceneSource,
     scene: String,
+}
+
+/// 指定发布者时，必须在建窗或创建回放目录前完成验签。后续直接消费同一次打开的
+/// 清单和入口原文，不重新猜测目录类型。未指定时沿用各入口原有的加载及报错时机。
+pub struct Launch<'a> {
+    path: &'a Path,
+    scene: Option<&'a str>,
+    verified: Option<LoadedScene>,
+}
+
+impl<'a> Launch<'a> {
+    pub fn new(
+        path: &'a Path,
+        scene: Option<&'a str>,
+        publisher: Option<&PublisherProof>,
+    ) -> Result<Self, String> {
+        let verified = publisher
+            .map(|proof| load_cooked(path, scene, Some(proof)))
+            .transpose()?;
+        Ok(Self {
+            path,
+            scene,
+            verified,
+        })
+    }
+
+    fn load(self) -> Result<LoadedScene, String> {
+        match self.verified {
+            Some(loaded) => Ok(loaded),
+            None => load_scene(self.path, self.scene),
+        }
+    }
 }
 
 struct PlayingScene {
@@ -146,10 +179,19 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
             source: SceneSource::Project(Box::new(project), world),
         });
     }
-    let (session, scene) = CookedSession::open(path, scene).map_err(|err| match err {
-        CookedOpenError::Verification(_) => format!("cooked 文件校验失败：{err}"),
-        _ => err.to_string(),
-    })?;
+    load_cooked(path, scene, None)
+}
+
+fn load_cooked(
+    path: &Path,
+    scene: Option<&str>,
+    publisher: Option<&PublisherProof>,
+) -> Result<LoadedScene, String> {
+    let (session, scene) =
+        CookedSession::open(path, scene, publisher).map_err(|err| match err {
+            CookedOpenError::Verification(_) => format!("cooked 文件校验失败：{err}"),
+            _ => err.to_string(),
+        })?;
     Ok(LoadedScene {
         scene,
         source: SceneSource::Cooked(Box::new(session)),
@@ -158,12 +200,11 @@ fn load_scene(path: &Path, scene: Option<&str>) -> Result<LoadedScene, String> {
 
 /// 选择登记场景后以固定 60 Hz 执行指定帧数，支持项目和 cooked 目录。
 pub fn run_headless(
-    path: &Path,
+    launch: Launch<'_>,
     frames: u64,
-    scene: Option<&str>,
     trust: NativePluginTrust<'_>,
 ) -> Result<PlayerStats, String> {
-    let loaded = load_scene(path, scene)?;
+    let loaded = launch.load()?;
     let PlayingScene { runner, .. } = loaded.runner(trust, false)?;
     drop(loaded);
     run_headless_steps(runner, frames, |runner, _| runner.step().map(|_| ()))

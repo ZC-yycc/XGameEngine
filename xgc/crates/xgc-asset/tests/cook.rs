@@ -12,6 +12,9 @@ use xgc_asset::{
 };
 use xgc_base::scene_catalog::{SceneCatalog, SceneFile};
 
+#[path = "cook/publisher.rs"]
+mod publisher;
+
 #[test]
 fn cooks_referenced_sources_and_stale_files() {
     let root = std::env::temp_dir().join(format!(
@@ -571,7 +574,7 @@ fn startup_consumes_the_verified_bytes_and_switches_recheck_disk() {
     pack_fixture(&fixture, scenes.clone(), write_world).unwrap();
     let path = &scenes.files[0].world;
     let start = || {
-        xgc_asset::verify_manifest_with_file(&out, |manifest| {
+        xgc_asset::verify_manifest_with_file(&out, None, |manifest| {
             let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
                 panic!()
             };

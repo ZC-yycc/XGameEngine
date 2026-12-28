@@ -76,7 +76,7 @@ fn pack(root: &Path, models: &[&str]) -> (CookedSession, String) {
         |_, path| xgc_store::save_world_binary(path, &world).map_err(|err| err.to_string()),
     )
     .unwrap();
-    CookedSession::open(&out, None).unwrap()
+    CookedSession::open(&out, None, None).unwrap()
 }
 
 fn cache(session: &CookedSession, scene: &str) -> MeshCache {

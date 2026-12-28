@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use xgc_asset::{CookRuntime, PackTarget};
-use xgc_player::{run_headless, NativePluginTrust};
+use xgc_player::{run_headless, Launch, NativePluginTrust};
 use xgc_world::{Script, Transform, World};
 
 fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
@@ -27,6 +27,165 @@ fn package(root: &Path, world: &World, assets: &[&str]) -> PathBuf {
     )
     .unwrap();
     out
+}
+
+#[test]
+fn player_rejects_a_forged_publisher_before_running_the_package() {
+    let root = std::env::temp_dir().join(format!("xgc_player_publisher_{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut world = World::new();
+    world.spawn((Transform::default(),));
+    let cooked = package(&root, &world, &[]);
+    let signature = root.join("release.sig");
+    std::fs::write(&signature, [0u8; 64]).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_xgc-player"))
+        .arg(&cooked)
+        .args(["1", "--publisher", &"01".repeat(32)])
+        .arg(&signature)
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        output.stdout.is_empty() && stderr.contains("签名"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn signed_player_uses_one_verified_session_and_never_falls_back_to_a_project() {
+    use std::fs;
+    use xgc_asset::publisher::{generate_key, sign_package, PublisherProof};
+
+    let root = std::env::temp_dir().join(format!("xgc_signed_player_{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut world = World::new();
+    world.spawn((Transform::default(),));
+    let cooked = package(&root, &world, &[]);
+    let key = root.join("publisher.pk8");
+    let signature = root.join("release.sig");
+    let public = generate_key(&key).unwrap();
+    let signer = sign_package(&cooked, &key, &signature);
+    fs::remove_file(key).unwrap();
+    assert_eq!(signer.unwrap(), public);
+    let play = |params: &[&str], status: i32| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_xgc-player"))
+            .current_dir(&root)
+            .args(params)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(status), "{params:?} {stderr}");
+        if status != 0 {
+            assert!(output.stdout.is_empty());
+        }
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let unsigned = play(&["cooked", "1"], 0);
+    let signed = ["cooked", "1", "--publisher", &public, "release.sig"];
+    assert_eq!(play(&signed, 0), unsigned);
+    fs::write(root.join("inputs"), "frames 1\n").unwrap();
+    let replay = [
+        "cooked",
+        "1",
+        "--replay",
+        "inputs",
+        "record",
+        "--publisher",
+        &public,
+        "release.sig",
+    ];
+    assert_eq!(play(&replay, 0), unsigned);
+    assert_eq!(
+        fs::read_to_string(root.join("record/trace.txt"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    play(&["cooked", "1", "--publisher", &public], 2);
+    play(
+        &[
+            "cooked",
+            "1",
+            "--publisher",
+            &public,
+            "release.sig",
+            "--publisher",
+            &public,
+            "release.sig",
+        ],
+        2,
+    );
+    play(&["cooked", "1", "--publisher", &public, "missing.sig"], 1);
+    let grant = format!("{}:{}", "0".repeat(64), "1".repeat(64));
+    play(
+        &[
+            "cooked",
+            "1",
+            "--publisher",
+            &public,
+            "release.sig",
+            "--trust-native-plugin",
+            &grant,
+        ],
+        1,
+    );
+
+    // 再次打包会改变入口原文。已验签的启动只许消费此前打开的版本。
+    let proof = PublisherProof::read(&public, &signature).unwrap();
+    let launch = Launch::new(&cooked, None, Some(&proof)).unwrap();
+    world.spawn((Transform::default(),));
+    package(&root, &world, &[]);
+    assert_eq!(
+        run_headless(launch, 1, NativePluginTrust::default())
+            .unwrap()
+            .entities,
+        1
+    );
+    play(&signed, 1);
+    play(
+        &[
+            "cooked",
+            "1",
+            "--replay",
+            "inputs",
+            "rejected",
+            "--publisher",
+            &public,
+            "release.sig",
+        ],
+        1,
+    );
+    assert!(!root.join("rejected").exists());
+    // 无帧数时选择窗口回放。缺失输入是保护措施，误放行时不会在 CI 启动图形窗口。
+    play(
+        &[
+            "cooked",
+            "--replay",
+            "absent",
+            "rejected",
+            "--publisher",
+            &public,
+            "release.sig",
+        ],
+        1,
+    );
+
+    for name in ["main", "extra"] {
+        xgc_store::save_world(
+            &root.join(format!("scenes/{name}.json")),
+            &world.world_data(),
+        )
+        .unwrap();
+    }
+    write_test_project(&root, world.next_entity_id().raw());
+    for path in [".", "project.xgc"] {
+        play(&[path, "1"], 0);
+        play(&[path, "1", "--publisher", &public, "release.sig"], 1);
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -59,7 +218,12 @@ fn runs_cooked_world_and_scripts() {
     ));
     let id = world.entity(key).unwrap();
     let cooked = package(&dir, &world, &["move.lua", "finish.lua"]);
-    let stats = run_headless(&cooked, 3, None, NativePluginTrust::default()).unwrap();
+    let stats = run_headless(
+        Launch::new(&cooked, None, None).unwrap(),
+        3,
+        NativePluginTrust::default(),
+    )
+    .unwrap();
     // 无插件包的许可集合也必须精确匹配，不能默许多余授权。
     let grant = format!("{}:{}", "0".repeat(64), "1".repeat(64));
     for (value, status, message) in [
@@ -112,7 +276,11 @@ fn headless_player_reports_the_frame_and_script_error() {
         paths: vec!["broken.lua".into()],
     },));
     let cooked = package(&dir, &world, &["broken.lua"]);
-    let result = run_headless(&cooked, 3, None, NativePluginTrust::default());
+    let result = run_headless(
+        Launch::new(&cooked, None, None).unwrap(),
+        3,
+        NativePluginTrust::default(),
+    );
     std::fs::remove_dir_all(&dir).unwrap();
     let error = result.expect_err("脚本帧失败时应拒绝报告成功");
     for text in ["第 1 帧", "broken.lua", "fixture failure"] {
@@ -158,7 +326,12 @@ fn player_applies_root_motion_in_the_same_order_as_the_cli() {
         },
     ));
     let cooked = package(&dir, &world, &["Fox.gltf"]);
-    let stats = run_headless(&cooked, 10, None, NativePluginTrust::default()).unwrap();
+    let stats = run_headless(
+        Launch::new(&cooked, None, None).unwrap(),
+        10,
+        NativePluginTrust::default(),
+    )
+    .unwrap();
 
     // 同一份世界用「显式建表 + 每帧 apply_root_motion」跑同样帧数，应当逐位同哈希。
     let mut expected = World::new();
@@ -213,23 +386,40 @@ fn selects_a_named_scene_from_the_project_manifest() {
     write_test_project(&dir, extra.next_entity_id().raw());
 
     let trust = NativePluginTrust::default();
-    let stats = run_headless(&dir, 3, None, trust).unwrap();
+    let stats = run_headless(Launch::new(&dir, None, None).unwrap(), 3, trust).unwrap();
     assert_eq!(stats.frames, 3);
     assert_eq!(stats.entities, 1);
     assert_eq!(stats.scripts, 1);
 
-    let selected = run_headless(&dir, 3, Some("extra"), trust).expect("按文件名主干选场景");
+    let selected = run_headless(Launch::new(&dir, Some("extra"), None).unwrap(), 3, trust)
+        .expect("按文件名主干选场景");
     assert_eq!(selected.entities, 2);
     assert_eq!(selected.scripts, 0);
 
-    let exact = run_headless(&dir, 3, Some("scenes/extra.json"), trust).unwrap();
+    let exact = run_headless(
+        Launch::new(&dir, Some("scenes/extra.json"), None).unwrap(),
+        3,
+        trust,
+    )
+    .unwrap();
     assert_eq!(exact.entities, 2);
-    let logical = run_headless(&dir, 3, Some(r" Scenes\Extra.ron "), trust).unwrap();
+    let logical = run_headless(
+        Launch::new(&dir, Some(r" Scenes\Extra.ron "), None).unwrap(),
+        3,
+        trust,
+    )
+    .unwrap();
     assert_eq!(logical, exact);
-    let from_manifest = run_headless(&dir.join("project.xgc"), 3, None, trust).unwrap();
+    let from_manifest = run_headless(
+        Launch::new(&dir.join("project.xgc"), None, None).unwrap(),
+        3,
+        trust,
+    )
+    .unwrap();
     assert_eq!(from_manifest, stats, "脚本和资源应从项目根加载");
 
-    let missing = run_headless(&dir, 3, Some("nope"), trust).unwrap_err();
+    let missing =
+        run_headless(Launch::new(&dir, Some("nope"), None).unwrap(), 3, trust).unwrap_err();
     assert!(missing.contains("没有场景"), "{missing}");
 
     let cooked = std::env::temp_dir().join(format!(
@@ -242,7 +432,8 @@ fn selects_a_named_scene_from_the_project_manifest() {
     ));
     std::fs::create_dir_all(&cooked).unwrap();
     xgc_store::save_world(&cooked.join("world.json"), &world.world_data()).unwrap();
-    let cooked_scene = run_headless(&cooked, 1, Some("extra"), trust).unwrap_err();
+    let cooked_scene =
+        run_headless(Launch::new(&cooked, Some("extra"), None).unwrap(), 1, trust).unwrap_err();
     assert!(
         cooked_scene.contains("缺少 cooked 游戏包清单"),
         "{cooked_scene}"
@@ -315,7 +506,12 @@ fn startup_reuses_entity_storage_for_both_world_formats() {
         let cooked = package(&root, &world, &[]);
         let calls = [&root, &cooked].map(|path| {
             allocations::reset_counter();
-            let stats = run_headless(path, 0, None, NativePluginTrust::default()).unwrap();
+            let stats = run_headless(
+                Launch::new(path, None, None).unwrap(),
+                0,
+                NativePluginTrust::default(),
+            )
+            .unwrap();
             let calls = allocations::snapshot().unwrap().0;
             assert_eq!(stats.entities, count);
             assert_eq!(stats.state_hash, world.state_hash());

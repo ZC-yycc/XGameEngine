@@ -39,9 +39,12 @@ def package_manifest(root: Path) -> tuple[list[tuple[str, int, str]], str]:
     return entries, hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
-def run_replay(player: Path, package: Path, frames: int, replay: Path, output: Path) -> tuple[str, str, str]:
+def run_replay(player: Path, package: Path, frames: int, replay: Path, output: Path,
+               publisher: tuple[str, Path] | None) -> tuple[str, str]:
     command = [str(player), str(package), str(frames), "--replay", str(replay), str(output)]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if publisher:
+        command.extend(["--publisher", publisher[0], str(publisher[1])])
+    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False)
     (output.parent / f"{output.name}.stdout").write_text(result.stdout, encoding="utf-8")
     (output.parent / f"{output.name}.stderr").write_text(result.stderr, encoding="utf-8")
     if result.returncode != 0:
@@ -52,7 +55,7 @@ def run_replay(player: Path, package: Path, frames: int, replay: Path, output: P
     if not trace.is_file():
         raise SystemExit(f"回放未生成 trace.txt：{output}")
     summary = result.stdout.strip()
-    return sha256_file(trace), summary, trace.read_text(encoding="utf-8")
+    return sha256_file(trace), summary
 
 
 def environment_summary(player: Path) -> dict[str, object]:
@@ -102,6 +105,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--player", required=True, type=Path, help="xgc-player 可执行文件")
     parser.add_argument("--package", required=True, type=Path, help="已生成的 cooked 包")
     parser.add_argument("--input", required=True, type=Path, help="固定步回放输入")
+    parser.add_argument("--publisher", nargs=2, metavar=("PUBLIC_KEY", "SIGNATURE"),
+                        help="两次运行都指定外部可信公钥和独立签名，搬迁时只复制签名文件")
     parser.add_argument("--frames", type=int, default=895)
     parser.add_argument("--out", required=True, type=Path, help="新的证据输出目录")
     return parser.parse_args()
@@ -121,9 +126,25 @@ def main() -> None:
         raise SystemExit(f"找不到回放输入：{replay}")
     if out.exists():
         raise SystemExit(f"输出目录已存在，拒绝覆盖历史回执：{out}")
+    if out.is_relative_to(package):
+        raise SystemExit("回执与搬迁目录必须放在原包之外")
     out.mkdir(parents=True)
 
     before, before_digest = package_manifest(package)
+    proof = None
+    if args.publisher:
+        public, signature = args.publisher
+        proof = (public, Path(signature).resolve(strict=True))
+    original_trace, original_summary = run_replay(
+        player, package, args.frames, replay, out / "original", proof
+    )
+    credentials = {}
+    if proof:
+        # 先由播放器验签，再复制同一份签名到搬迁目录。公钥仍取自外部参数。
+        copied_sig = out / "relocated.sig"
+        shutil.copyfile(proof[1], copied_sig)
+        credentials = {"publisher_public_key": proof[0], "signature_sha256": sha256_file(copied_sig)}
+        proof = (proof[0], copied_sig)
     relocated = out / "relocated-package" / "nested" / "package"
     relocated.parent.mkdir(parents=True)
     shutil.copytree(package, relocated)
@@ -131,19 +152,21 @@ def main() -> None:
     if before != copied:
         raise SystemExit("搬迁前后包文件表不一致")
 
-    original_trace, original_summary, original_text = run_replay(
-        player, package, args.frames, replay, out / "original"
+    relocated_trace, relocated_summary = run_replay(
+        player, relocated, args.frames, replay, out / "relocated", proof
     )
-    relocated_trace, relocated_summary, relocated_text = run_replay(
-        player, relocated, args.frames, replay, out / "relocated"
-    )
-    if original_text != relocated_text:
+    if original_trace != relocated_trace:
         raise SystemExit("原包与搬迁包的 trace.txt 不一致")
+    if not original_summary or original_summary != relocated_summary:
+        raise SystemExit("原包与搬迁包的终态摘要缺失或不一致")
     after, after_digest = package_manifest(package)
     if before != after:
         raise SystemExit("回放改变了原 cooked 包")
+    if package_manifest(relocated)[0] != before:
+        raise SystemExit("回放改变了搬迁后的 cooked 包")
 
     receipt = {
+        **credentials,
         "frames": args.frames,
         "environment": environment_summary(player),
         "package_manifest_sha256": before_digest,
@@ -151,7 +174,7 @@ def main() -> None:
         "package_unchanged_after_replay": before == after,
         "original_trace_sha256": original_trace,
         "relocated_trace_sha256": relocated_trace,
-        "trace_equal": original_text == relocated_text,
+        "trace_equal": original_trace == relocated_trace,
         "original_summary": original_summary,
         "relocated_summary": relocated_summary,
         "second_machine_required": True,

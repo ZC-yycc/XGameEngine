@@ -64,7 +64,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 
 - `xgc schema` 打印当前场景 schema（31 个内建类型，2026-12-25 复测输出 81,618 字节，含末尾换行；去换行 81,617 字节）；是 `--export-schema` 在旧端做过的事在 XGC 的唯一入口。它不接受旧端 `xgame-editor --export-schema` 那种参数。
 - 用 `xgc plan` 查看[默认调度](reference.md)的系统、访问声明和执行顺序。刚体按会话重力和自身 `gravity_scale` 推进。要让箱子落在平台上，场景里需要有带碰撞体的平台。
-- `--help` 不是已注册子命令：会打印“未知命令”与 usage 并以退出码 2 结束；该 usage 只列 21 个子命令，落后于源码（实际注册 35 个）；**不要用顶层 usage 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。无参调用同样打印 usage 并以退出码 2 结束。
+- `--help` 不是已注册子命令：会打印“未知命令”与 usage 并以退出码 2 结束；该 usage 只列部分子命令。**不要用顶层 usage 判断能力边界**，以 [reference.md](reference.md) 的清单、各模块 usage 字符串和源码为准。无参调用同样打印 usage 并以退出码 2 结束。
 
 ---
 
@@ -164,7 +164,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 .\xgc\target\debug\xgc.exe run-cooked tmp\xgc-m6-docs\package
 ```
 
-完整 35 个子命令、参数与退出码见 [reference.md](reference.md) §2。本轮实测过的少数组（`schema`、`plan`、`check`、`migrate`、`verify-migration` 的无参用法、`mcp`、`script-check`）在 reference 里单列实测记录；其余命令的用途与参数来源标注为模块 usage / 源码，未逐项在本轮重跑。
+完整子命令、参数与退出码见 [reference.md](reference.md) §2。本轮实测过的少数组（`schema`、`plan`、`check`、`migrate`、`verify-migration` 的无参用法、`mcp`、`script-check`）在 reference 里单列实测记录；其余命令的用途与参数来源标注为模块 usage / 源码，未逐项在本轮重跑。
 
 ### 7.2 MCP（`xgc mcp`）
 
@@ -276,7 +276,29 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 - `xgc pack <项目目录或 project.xgc> <输出目录>` 生成可运行包，包含 `Worlds/*.xgcb`、依赖资产、脚本、输入、清单与声明的原生插件。指定独立世界用 `xgc pack <世界.json> <项目根> <输出目录>`。升级播放器后，旧版二进制世界须从原生项目重新打包。
 - 包内清单/哈希覆盖场景目录、ID 水位、输入、渲染、碰撞与文件表；完整性或授权失败退出 1，CLI 参数/场景/步数错误退出 2。**打包失败会保留上一次的输出**；重复打包时按“事务标记 / 正式输出 / previous”恢复，不能手动删同名目录绕过事务（[CUTOVER.md](../CUTOVER.md)“两个打包入口共用同一暂存与锁”与“原生行为整项目包”）。
 - 原生行为包收录行为 DLL 与**原始**插件描述 JSON，二者哈希都进清单；运行整包时必须提供与清单一致的 `--trust-native-plugin` 哈希。构建/打包只读插件文件，不加载 DLL。
-- **冻结/发布/回滚没有独立 CLI**：没有 `xgc freeze` / `xgc rollback` 子命令；“回滚”在工程上是保留旧端仓库/tag 与上一份可运行包（或直接切回旧端），在写入层是项目事务回滚与 `xgc pack` 的旧输出保留。**包级演练已在 LanternHarbor 上通过**（冻结包 → 发布 v2 → 回滚冻结包 → 重放 → 中断恢复 → 篡改拒载 → `check` 退出 2，13 步 / 16 断言；[m6-real README](../acceptance/m6-real/README.md)）；仍缺插件授权包与“新旧包实际替换并存”演练，且 G1 cooked 音频闭包、G2 编辑器无头/截图、G3 严格 parity 未达。演练步骤与边界见 [migration-guide.md](migration-guide.md) §8。
+- 冻结时保留播放器、完整包和对应的签名。当前没有 `xgc freeze` 或 `xgc rollback` 命令。[LanternHarbor 演练](../acceptance/m6-real/README.md)记录了包的发布、回滚与中断恢复。跨机验收进度见[割接条件](../CUTOVER.md#仍开放的割接条件)。
+
+### 9.5 发布者签名
+
+发布时先在受限目录中生成一次密钥。私钥是未加密的 [Ed25519 PKCS#8 v2 DER](https://docs.rs/ring/0.17.14/ring/signature/struct.Ed25519KeyPair.html)。私钥目录只允许签发账户访问，Windows 下文件继承目录权限。请将私钥保存在项目、包和版本库之外。下例假定工具已加入 PATH，密钥目录和签名目录已存在。
+
+```powershell
+xgc publisher-keygen D:\SigningKeys\publisher.pk8
+xgc pack .\LanternHarbor .\release\package
+xgc sign-package .\release\package D:\SigningKeys\publisher.pk8 .\release\harbor.sig
+```
+
+生成和签发成功均返回 `publisher=` 加 64 位十六进制公钥。两条命令都拒绝覆盖已有文件。将公钥通过独立可信渠道固定在启动配置中，分发包目录和同级签名文件。更新时使用新签名文件名。回滚时恢复对应的冻结包与签名，保留原先信任的公钥。
+
+接收端将下例的 `$public` 设为已经核对过的公钥值，省略 `publisher=` 前缀。无需私钥。可用 `verify-package` 检查资产包或可运行包。游戏启动时仍需显式传入同一组选项。
+
+```powershell
+xgc verify-package .\package --publisher $public .\harbor.sig
+xgc run-cooked .\package 60 --publisher $public .\harbor.sig
+xgc-player .\package --publisher $public .\harbor.sig
+```
+
+指定 `--publisher` 后，缺少包清单、签名不符或任何登记文件损坏都会阻止启动。窗口、无头和回放使用同一次验签的清单与入口场景。未指定时，包仍做原有内容校验，不验证发布者。原生插件始终另需 `--trust-native-plugin`。签名允许重用已签发的冻结版本，版本选择由发布系统控制。[签名内容与文件格式](reference.md#包清单摘要)。
 
 ---
 
@@ -304,7 +326,7 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 |---|---|---|
 | `migrate` 报 `MIGRATE.PLUGIN_MAPPING_MISSING`，如 `Scenes/components.ron:2` 的 `Spinner`、`:3` 的 `Bobber` | 2 | 旧项目有原生行为组件但没给 `--plugin-map`（或映射缺项）。按 [behaviors 样例](../examples/behaviors-plugin/README.md) 准备 `plugin-map.json`，核对每个组件、字段映射与 DLL/描述 SHA-256。**失败时不会创建目标目录，也不会写半个项目。** |
 | `xgc check` 报 `problems=N`、`check: 未通过` | 2 | 按列出的问题代码逐项修；旧项目缺插件映射时先补映射再做 `check`。不要忽略 `unsafe_paths`（路径越界/保留名）。 |
-| 顶层 `xgc --help` 找不到 `mcp`/`cook`/`pack` 等 | 2（help 本身） | 顶层 usage 只列 21 个旧命令，过时。用源码/参考表里的命令；help 退出码 2 是既定行为。 |
+| 顶层 `xgc --help` 找不到 `mcp`/`cook`/`pack` 等 | 2（help 本身） | 顶层 usage 只列部分命令。用源码/参考表里的命令；help 退出码 2 是既定行为。 |
 | `--trust-native-plugin` 报错“需要打开项目或登记场景” / 摘要必须是小写十六进制 | 1 或 2 | 该参数必须与 `--project`/项目/世界一起用；哈希为 64 位小写十六进制，格式 `<DLL SHA-256>:<描述 SHA-256>`。 |
 | 播放器/编辑器启动后原生组件不生效或报授权失败 | 1 | 检查插件哈希是否与项目清单 `native_plugins` 一致；打包后检查包内清单；没有授权时引擎不会偷偷加载 DLL。 |
 | 旧项目 `check` 报缺资产/脚本/预制体 | 2 | 资产要随旧项目目录完整存在；`search_paths` 只是读取兜底根，不代替文件；迁移会按引用复制并生成 `.meta`。 |
