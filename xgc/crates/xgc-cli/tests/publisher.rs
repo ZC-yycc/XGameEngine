@@ -1,43 +1,16 @@
 //! 从命令行创建一次性测试密钥，不向验签端提供私钥或信任包内的声明。
 
 use std::fs;
-use std::path::PathBuf;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+
+#[path = "support/delivery.rs"]
+mod delivery;
+use delivery::Fixture;
 
 use xgc_world::{Name, Transform, World};
 
-struct Fixture(PathBuf);
-
 impl Fixture {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "xgc-publisher-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&dir).unwrap();
-        let fixture = Self(dir);
-        fs::create_dir(fixture.0.join("source")).unwrap();
-        fixture
-    }
-
-    fn cli(&self, args: &[&str], code: i32) -> String {
-        let output = Command::new(env!("CARGO_BIN_EXE_xgc"))
-            .current_dir(&self.0)
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(
-            output.status.code(),
-            Some(code),
-            "{args:?}：{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        Self::with_dirs(&["source"])
     }
 
     fn pack(&self, name: &str) {
@@ -53,12 +26,6 @@ impl Fixture {
         assert_eq!(key.len(), 64);
         assert!(key.bytes().all(|c| c.is_ascii_hexdigit()));
         key.to_owned()
-    }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

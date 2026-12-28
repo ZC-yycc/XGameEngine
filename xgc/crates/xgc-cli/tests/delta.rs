@@ -3,47 +3,19 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+
+#[path = "support/delivery.rs"]
+mod delivery;
+use delivery::Fixture;
 
 use xgc_store::{
     save_project, save_world, ProjectContent, ProjectManifest, SceneCatalog, PROJECT_FORMAT_VERSION,
 };
 use xgc_world::{Script, Transform, World};
 
-struct Fixture(PathBuf);
-
 impl Fixture {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!(
-            "xgc-delta-{}-{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&dir).unwrap();
-        let fixture = Self(dir);
-        for subdir in ["source", "export", "receiver"] {
-            fs::create_dir(fixture.0.join(subdir)).unwrap();
-        }
-        fixture
-    }
-
-    fn cli(&self, args: &[&str], code: i32) -> String {
-        let result = Command::new(env!("CARGO_BIN_EXE_xgc"))
-            .current_dir(&self.0)
-            .args(args)
-            .output()
-            .unwrap();
-        assert_eq!(
-            result.status.code(),
-            Some(code),
-            "{args:?}：{}",
-            String::from_utf8_lossy(&result.stderr)
-        );
-        String::from_utf8(result.stdout).unwrap().trim().to_owned()
+        Self::with_dirs(&["source", "export", "receiver"])
     }
 
     fn write(&self, file: &str, data: &[u8]) {
@@ -106,10 +78,16 @@ impl Fixture {
     }
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+#[test]
+fn delivery_fixtures_never_share_or_remove_an_occupied_directory() {
+    // 直接让第二份夹具撞到第一份，避免依赖运行器时钟粒度或调度顺序。
+    let first = Fixture::new();
+    first.write("keep", b"unchanged");
+    let second = Fixture::reserve(first.0.clone());
+    assert_ne!(first.0, second.0);
+    assert!(second.0.is_dir());
+    drop(second);
+    assert_eq!(fs::read(first.0.join("source/keep")).unwrap(), b"unchanged");
 }
 
 #[test]
