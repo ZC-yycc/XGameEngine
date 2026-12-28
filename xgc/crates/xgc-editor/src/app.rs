@@ -9,6 +9,9 @@ mod inspector;
 mod navigation;
 mod outliner;
 mod project;
+mod project_manager;
+mod recent;
+mod scene_manager;
 mod scene_prompt;
 mod theme;
 mod toolbar;
@@ -79,6 +82,7 @@ struct GizmoDrag {
 pub struct EditorApp<'a> {
     state: EditorState,
     location: Option<project::Location>,
+    recent: xgc_store::project::RecentProjects,
     play_trust: NativePluginTrust<'a>,
     status: Option<String>,
     prompt: Option<scene_prompt::Prompt>,
@@ -243,6 +247,7 @@ impl<'a> EditorApp<'a> {
         Self {
             orbit: navigation::Orbit::from_world(state.world()),
             location: project::Location::read(&state),
+            recent: Default::default(),
             state,
             play_trust,
             status: None,
@@ -736,7 +741,9 @@ pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Resul
         },
         None => EditorState::demo(),
     };
-    let app = EditorApp::new(state, trust);
+    let mut app = EditorApp::new(state, trust);
+    app.recent = recent::local();
+    app.remember_project(None);
     let mut options = native_options();
     options.viewport = options.viewport.with_title(app.window_title());
     eframe::run_native(

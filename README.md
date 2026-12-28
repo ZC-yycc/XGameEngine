@@ -7,7 +7,8 @@
 | 目标 | 从这里开始 |
 |---|---|
 | 体验编辑器或示例游戏 | 按下方步骤构建，打开 `dist/XGC` 的两个启动器 |
-| 长期制作内容 | 修改 [projects/XGame](projects/XGame)，先核对[项目与发布副本的区别](projects/README.md) |
+| 制作自己的关卡 | 从[空文件夹创建工程](xgc/docs/user-guide.md#从空文件夹创建工程)，或[另存已有工程](xgc/docs/user-guide.md#识别和另存工程) |
+| 维护随引擎交付的示例 | 修改 [projects/XGame](projects/XGame)，先核对[项目与发布副本的区别](projects/README.md) |
 | 改引擎、插件或自动化 | 看[仓库约定](AGENTS.md)，按[模块索引](xgc/AGENTS.md#按任务查源码)定位实现与测试 |
 | 排查构建、回放或发布 | 看[工具与输出目录](tools/README.md)，再对照[运行流程](FLOW.md) |
 | 了解规划与取舍 | [差距分析与建议](Docs/差距分析.md)和[决策记录](Docs/决策记录.md) |

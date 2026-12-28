@@ -143,6 +143,28 @@ impl EditorApp<'_> {
 
     pub(super) fn switch_to_copy(&mut self, ctx: &egui::Context, path: &str) -> Result<(), String> {
         self.state.save_project_as(Path::new(path.trim()))?;
+        self.status = Some(format!("已切换到独立工程  {path}"));
+        self.project_changed(ctx, None);
+        Ok(())
+    }
+
+    pub(super) fn remember_project(&mut self, replaced: Option<&Path>) {
+        if let Some(root) = self
+            .state
+            .project
+            .as_ref()
+            .and_then(|p| p.manifest_path().parent())
+        {
+            if let Err(err) = self
+                .recent
+                .remember(Path::new(&display_path(root)), replaced)
+            {
+                self.status = Some(format!("工程已打开，最近工程列表未保存：{err}"));
+            }
+        }
+    }
+
+    pub(super) fn project_changed(&mut self, ctx: &egui::Context, replaced: Option<&Path>) {
         self.location = Location::read(&self.state);
         self.reset_scene_panels();
         self.asset_query.clear();
@@ -157,8 +179,7 @@ impl EditorApp<'_> {
             v.renderer = self.project_renderer(&v.context);
             self.viewport = Some(v);
         }
-        self.status = Some(format!("已切换到独立工程  {path}"));
+        self.remember_project(replaced);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
-        Ok(())
     }
 }

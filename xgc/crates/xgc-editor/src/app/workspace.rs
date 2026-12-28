@@ -68,7 +68,22 @@ impl EditorApp<'_> {
             ui.set_height(30.);
             icon(ui, Icon::Cube, BLUE);
             ui.label(RichText::new("XGC").strong().size(16.));
-            ui.add_space(8.);
+            ui.separator();
+            ui.add_enabled_ui(!self.state.is_playing(), |ui| {
+                if tool(ui, Icon::Folder, "工程", GOLD, false)
+                    .on_hover_text("新建、打开或重新定位工程")
+                    .clicked()
+                {
+                    self.request_projects();
+                }
+                if self.state.current_scene().is_some()
+                    && tool(ui, Icon::Layers, "场景管理", BLUE, false)
+                        .on_hover_text("新建场景、设置入口与构建顺序")
+                        .clicked()
+                {
+                    self.request_scene_manager();
+                }
+            });
             ui.separator();
             let room = ui.available_width();
             let mut open = None;

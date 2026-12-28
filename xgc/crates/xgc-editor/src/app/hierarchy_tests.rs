@@ -15,6 +15,7 @@ mod gpu;
 #[cfg(windows)]
 mod native_play;
 mod project_copy;
+mod projects;
 mod unsaved;
 
 struct HierarchyUi<'a> {

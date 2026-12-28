@@ -25,12 +25,16 @@ use crate::{
 };
 use xgc_world::{ProjectComponents, WorldData};
 
+mod authoring;
 mod copy;
 mod native_plugins;
+mod output;
+mod recent;
 pub use native_plugins::{
     audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,
     NativePluginGrant, VerifiedNativePlugin,
 };
+pub use recent::RecentProjects;
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
@@ -186,9 +190,13 @@ fn decode_manifest(bytes: &[u8]) -> Result<ProjectManifest> {
     Ok(manifest)
 }
 
+fn manifest_text(manifest: &ProjectManifest) -> Result<String> {
+    ron::ser::to_string_pretty(manifest, ron::ser::PrettyConfig::default())
+        .map_err(|err| StoreError::Format(format!("project.xgc 序列化失败：{err}")))
+}
+
 fn write_manifest(path: &Path, manifest: &ProjectManifest, expected: Option<&[u8]>) -> Result<()> {
-    let text = ron::ser::to_string_pretty(manifest, ron::ser::PrettyConfig::default())
-        .map_err(|err| StoreError::Format(format!("project.xgc 序列化失败：{err}")))?;
+    let text = manifest_text(manifest)?;
     write_atomic_checked(
         path,
         text.as_bytes(),

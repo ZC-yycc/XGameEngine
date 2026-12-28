@@ -1,5 +1,6 @@
 """用 Win32 关闭请求验证编辑器的保存、放弃和取消。只向本次启动的窗口发送消息。"""
 import argparse
+from contextlib import contextmanager
 import ctypes as C
 from ctypes import wintypes as W
 import json
@@ -16,20 +17,14 @@ U.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
 U.GetDpiForWindow.argtypes = [W.HWND]
 
 
-def run_case(editor, folder, save):
-    folder.mkdir()
-    scene = folder / "scene.json"
-    # 只保留展示场景的地面和相机，独立世界无需 DLL、项目清单或外部模型。
-    data = json.loads(SOURCE.read_text(encoding="utf8"))
-    rows = data["payload"]["entities"]
-    rows[:] = [row for row in rows if str(row["id"]) in ("12", "35")]
-    require(len(rows) == 2, "展示场景的地面或相机编号已变")
-    write(scene, data)
+@contextmanager
+def test_window(editor, folder, *args):
+    """只控制指定子进程的 1280×720 窗口，将用户配置限制在本次测试目录。"""
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
     startup.wShowWindow = subprocess.SW_HIDE
     env = dict(os.environ, APPDATA=str(folder), LOCALAPPDATA=str(folder))
-    proc = subprocess.Popen([editor, scene.name], cwd=folder, env=env, startupinfo=startup)
+    proc = subprocess.Popen([editor, *args], cwd=folder, env=env, startupinfo=startup)
     try:
         hwnd = editor_window(proc)
 
@@ -38,9 +33,9 @@ def run_case(editor, folder, save):
             U.GetWindowThreadProcessId(hwnd, C.byref(pid))
             require(proc.poll() is None and pid.value == proc.pid, "测试窗口已关闭或句柄已变")
 
-        def post(msg, wp=0, lp=0):
+        def post(msg):
             check_window()
-            require(U.PostMessageW(hwnd, msg, wp, lp), f"窗口消息投递失败 {msg:#x}")
+            require(U.PostMessageW(hwnd, msg, 0, 0), f"窗口消息投递失败 {msg:#x}")
 
         check_window()
         inner, outer = W.RECT(), W.RECT()
@@ -55,15 +50,35 @@ def run_case(editor, folder, save):
         time.sleep(2)
 
         def click(x, y):
+            check_window()
             require(U.GetClientRect(hwnd, C.byref(inner)) and (inner.right, inner.bottom) == (1280, 720),
                     "客户区尺寸不符")
             xy = x + (y << 16)
-            # 连续投递移动、按下和松开，避免真实指针在窗口外时触发离开消息。
-            post(0x200, 0, xy)
-            post(0x201, 1, xy)
-            post(0x202, 0, xy)
+            # 后台窗口跟踪真实指针时，移动后可能立即收到 WM_MOUSELEAVE。
+            # 先核对进程，再紧邻投递一次点击，中间不跨进程查询或等待。
+            sent = (U.PostMessageW(hwnd, 0x200, 0, xy),
+                    U.PostMessageW(hwnd, 0x201, 1, xy),
+                    U.PostMessageW(hwnd, 0x202, 0, xy))
+            require(all(sent), f"点击投递失败 ({x}, {y})，移动、按下、松开为 {sent}")
             time.sleep(0.7)
 
+        yield proc, hwnd, check_window, post, click
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=8)
+
+
+def run_case(editor, folder, save):
+    folder.mkdir()
+    scene = folder / "scene.json"
+    # 只保留展示场景的地面和相机，独立世界无需 DLL、项目清单或外部模型。
+    data = json.loads(SOURCE.read_text(encoding="utf8"))
+    rows = data["payload"]["entities"]
+    rows[:] = [row for row in rows if str(row["id"]) in ("12", "35")]
+    require(len(rows) == 2, "展示场景的地面或相机编号已变")
+    write(scene, data)
+    with test_window(editor, folder, scene.name) as (proc, _, check_window, post, click):
         click(264, 55)  # Entity
         click(42, 55)   # Save
         baseline = scene.read_bytes()
@@ -84,10 +99,6 @@ def run_case(editor, folder, save):
         count = len(json.loads(result)["payload"]["entities"])
         require(count == 5 if save else result == baseline, "退出后的场景内容不符")
         return dict(saved=save, entities=count, unchanged=result == baseline, exit=proc.returncode)
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=8)
 
 
 def main():

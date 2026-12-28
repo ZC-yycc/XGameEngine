@@ -1,4 +1,5 @@
 //! 独立工程沿用场景登记、GUID 与项目 ID 水位。原项目只持锁读取，草稿只写入副本。
+use super::output::{is_link, new_directory, release_root, Output};
 use super::{
     check_reserved_ids, project_parent, same_location, ProjectManifest, ProjectSession,
     PROJECT_CONFLICT, PROJECT_FILE,
@@ -8,12 +9,8 @@ use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use xgc_base::path::{is_source_asset, normalize_project_relative};
+use xgc_base::path::is_source_asset;
 use xgc_world::WorldData;
-
-fn release_root(path: &Path) -> bool {
-    path.join("release.json").is_file() && path.join("Open-Editor.cmd").is_file()
-}
 
 impl ProjectSession {
     /// 以已校验的清单位置判断发布归属。搬迁整份发布目录后仍可识别。
@@ -36,12 +33,7 @@ impl ProjectSession {
         let destination = new_directory(destination)?;
         let source = project_parent(&self.manifest_path);
         let (_lock, current) = self.lock_current_project()?;
-        // 其他窗口可以领取新 ID。副本使用最新水位，其他配置变化要求作者重新打开。
-        let mut expected = self.manifest.clone();
-        expected.next_entity_id = current.manifest.next_entity_id;
-        if expected != current.manifest || expected.next_entity_id < self.manifest.next_entity_id {
-            return Err(StoreError::Format(PROJECT_CONFLICT.into()));
-        }
+        self.check_configuration(&current.manifest)?;
         let active = self.current_scene_path(&current.manifest, scene, path)?;
         let check_source = || {
             check_bytes(&self.manifest_path, &current.bytes, PROJECT_CONFLICT)?;
@@ -87,33 +79,6 @@ impl ProjectSession {
         output.committed = true;
         Ok(copied)
     }
-}
-
-fn new_directory(path: &Path) -> Result<PathBuf> {
-    let invalid = || StoreError::Format("请输入新工程文件夹的绝对路径，父目录必须已存在".into());
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(invalid)?;
-    if !path.is_absolute() || normalize_project_relative(name).as_deref() != Ok(name) {
-        return Err(invalid());
-    }
-    let parent = path
-        .parent()
-        .ok_or_else(invalid)?
-        .canonicalize()
-        .map_err(|_| invalid())?;
-    if !parent.is_dir() {
-        return Err(invalid());
-    }
-    for ancestor in parent.ancestors() {
-        if ancestor.join(PROJECT_FILE).try_exists()? || release_root(ancestor) {
-            return Err(StoreError::Format(
-                "请把新工程放在其他工程和发布目录之外".into(),
-            ));
-        }
-    }
-    Ok(parent.join(name))
 }
 
 struct Files<'a> {
@@ -214,79 +179,5 @@ impl<'a> Files<'a> {
             }
         }
         Ok(())
-    }
-}
-
-fn is_link(meta: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        // 目录联接不是普通符号链接，也可能指向项目之外。
-        if meta.file_attributes() & 0x400 != 0 {
-            return true;
-        }
-    }
-    meta.is_symlink()
-}
-
-// 只清理本次独占创建的文件和空目录。出错后即使有第三方写入，也不递归删除目录。
-struct Output {
-    root: PathBuf,
-    directories: BTreeSet<PathBuf>,
-    files: Vec<PathBuf>,
-    committed: bool,
-}
-
-impl Output {
-    fn create(root: PathBuf) -> Result<Self> {
-        fs::create_dir(&root).map_err(|err| match err.kind() {
-            io::ErrorKind::AlreadyExists => {
-                StoreError::Format("目标已存在，请换一个新文件夹".into())
-            }
-            _ => err.into(),
-        })?;
-        Ok(Self {
-            root,
-            directories: BTreeSet::new(),
-            files: Vec::new(),
-            committed: false,
-        })
-    }
-
-    fn directory(&mut self, relative: &Path) -> Result<()> {
-        if relative.as_os_str().is_empty() || self.directories.contains(relative) {
-            return Ok(());
-        }
-        self.directory(project_parent_or_empty(relative))?;
-        fs::create_dir(self.root.join(relative))?;
-        self.directories.insert(relative.to_owned());
-        Ok(())
-    }
-
-    fn file(&mut self, relative: &Path) -> Result<File> {
-        self.directory(project_parent_or_empty(relative))?;
-        let path = self.root.join(relative);
-        let file = File::create_new(&path)?;
-        self.files.push(path);
-        Ok(file)
-    }
-}
-
-fn project_parent_or_empty(path: &Path) -> &Path {
-    path.parent().unwrap_or(Path::new(""))
-}
-
-impl Drop for Output {
-    fn drop(&mut self) {
-        if self.committed {
-            return;
-        }
-        for file in self.files.iter().rev() {
-            let _ = fs::remove_file(file);
-        }
-        for dir in self.directories.iter().rev() {
-            let _ = fs::remove_dir(self.root.join(dir));
-        }
-        let _ = fs::remove_dir(&self.root);
     }
 }

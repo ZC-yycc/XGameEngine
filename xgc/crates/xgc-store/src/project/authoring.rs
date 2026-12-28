@@ -1,0 +1,149 @@
+//! 作者入口只新增文件、调整场景登记，不经由通用清单保存覆盖别的会话。
+use super::{
+    manifest_text,
+    output::{is_link, new_directory, Output},
+    project_parent, write_manifest, ProjectContent, ProjectManifest, ProjectSession, SceneCatalog,
+    SceneFile, PROJECT_CONFLICT, PROJECT_FILE, PROJECT_FORMAT_VERSION,
+};
+use crate::{checked_document_bytes, create_document, Result, StoreError};
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::Path,
+};
+use xgc_base::path::normalize_project_relative;
+use xgc_world::World;
+
+fn scene_path(name: &str) -> Result<String> {
+    let name = name.trim();
+    let stem = name.strip_suffix(".json").unwrap_or(name);
+    if stem.starts_with('.')
+        || stem.contains(['/', '\\'])
+        || normalize_project_relative(stem).as_deref() != Ok(stem)
+        || stem.to_lowercase().ends_with(".prefab")
+    {
+        return Err(StoreError::Format(
+            "请输入单个有效场景名，例如“跳台关”".into(),
+        ));
+    }
+    Ok(format!("scenes/{stem}.json"))
+}
+
+impl ProjectSession {
+    // 另一窗口可以领号，但配置发生变化时不能用旧界面里的值覆盖新配置。
+    pub(super) fn check_configuration(&self, current: &ProjectManifest) -> Result<()> {
+        let mut expected = self.manifest.clone();
+        expected.next_entity_id = current.next_entity_id;
+        if expected != *current || current.next_entity_id < self.manifest.next_entity_id {
+            return Err(StoreError::Format(PROJECT_CONFLICT.into()));
+        }
+        Ok(())
+    }
+
+    /// 只接受独立的新目录或空目录。工程名取自目录，首个世界只用内建组件。
+    pub fn create(root: &Path, first: &str, world: &World) -> Result<Self> {
+        let root = new_directory(root)?;
+        let path = scene_path(first)?;
+        let mut catalog = SceneCatalog::from_world_paths(&path, [&path]);
+        catalog.build_order.push(path.clone());
+        let manifest = ProjectManifest {
+            format_version: PROJECT_FORMAT_VERSION,
+            name: root
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| StoreError::Format("无法读取工程名".into()))?
+                .to_owned(),
+            // 空世界从 0 计数，清单的第一个可分配编号至少为 1。
+            next_entity_id: world.next_entity_id().raw().max(1),
+            scene_catalog: catalog,
+            content: ProjectContent {
+                models: "Resources".into(),
+                textures: "Resources".into(),
+                audio: "Resources".into(),
+                prefabs: "Prefabs".into(),
+                scripts: "Scripts".into(),
+                shaders: None,
+            },
+            native_plugins: vec![],
+            search_paths: vec![],
+            input: None,
+            render: Default::default(),
+            quality: Default::default(),
+            layers: Default::default(),
+        };
+        manifest.validate()?;
+        let data = world.world_data();
+        World::new()
+            .restore_world_data(&data)
+            .map_err(StoreError::Format)?;
+        let bytes = checked_document_bytes("world", &data)?;
+        let mut output = Output::empty(root)?;
+        for dir in [
+            &manifest.content.models,
+            &manifest.content.prefabs,
+            &manifest.content.scripts,
+        ] {
+            output.directory(Path::new(dir))?;
+        }
+        output.file(Path::new(&path))?.write_all(&bytes)?;
+        // 清单是完成标记。先写完世界，再独占发布清单。
+        create_document(
+            &output.root.join(PROJECT_FILE),
+            manifest_text(&manifest)?.as_bytes(),
+        )?;
+        output.committed = true;
+        Self::open(&output.root)
+    }
+
+    /// 只改显式入口和发布顺序。可同时在 scenes 下添加一个独立的空世界。
+    pub fn edit_scenes(&mut self, entry: &str, order: &[String], add: Option<&str>) -> Result<()> {
+        let (_lock, current) = self.lock_current_project()?;
+        self.check_configuration(&current.manifest)?;
+        let mut next = current.manifest;
+        let catalog = &mut next.scene_catalog;
+        catalog.entry_scene = entry.to_owned();
+        catalog.build_order = order.to_vec();
+        let added = add.map(scene_path).transpose()?;
+        if let Some(path) = &added {
+            catalog.files.push(SceneFile {
+                scene: path.clone(),
+                world: path.clone(),
+            });
+            catalog.build_order.push(path.clone());
+        }
+        next.validate()?;
+        // 清单写入前复核已有世界的实际路径。新增名字不能指向场景目录外的文件。
+        for file in &self.manifest.scene_catalog.files {
+            self.canonical_scene_path(&file.world)?;
+        }
+        let mut created = None;
+        if let Some(path) = added {
+            let root = project_parent(&self.manifest_path);
+            let dir = root.join("scenes");
+            match fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(err) if err.kind() == ErrorKind::AlreadyExists => {}
+                Err(err) => return Err(err.into()),
+            }
+            let meta = fs::symlink_metadata(&dir)?;
+            if is_link(&meta) || !meta.is_dir() || dir.join(PROJECT_FILE).try_exists()? {
+                return Err(StoreError::Format("scenes 必须是工程内的普通目录".into()));
+            }
+            let path = root.join(path);
+            let bytes = checked_document_bytes("world", &World::new().world_data())?;
+            create_document(&path, &bytes)?;
+            created = Some((path, bytes));
+        }
+        if let Err(err) = write_manifest(&self.manifest_path, &next, Some(&current.bytes)) {
+            if let Some((path, bytes)) = created {
+                // 外部程序若已接手文件，不能删除它的内容。
+                if fs::read(&path).is_ok_and(|now| now == bytes) {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            return Err(err);
+        }
+        self.manifest = next;
+        Ok(())
+    }
+}

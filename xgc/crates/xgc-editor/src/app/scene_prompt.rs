@@ -1,5 +1,9 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
 use super::{apply_prompt::ApplyPrompt, project::display_path, theme::*, EditorApp};
+use super::{
+    project_manager::{ProjectManager, ProjectRequest},
+    scene_manager::SceneManager,
+};
 use crate::{scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
@@ -7,12 +11,15 @@ use std::path::Path;
 pub(super) enum Prompt {
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
+    Projects(Box<ProjectManager>),
+    Scenes(Box<SceneManager>),
 }
 
 enum Destination {
     Stay,
     Scene(String),
     ProjectCopy,
+    Switch(ProjectRequest),
     Close,
 }
 
@@ -39,22 +46,33 @@ impl ScenePrompt {
         }
     }
 
-    // 单行编辑器在粘贴长路径时也会向父布局申请整行宽度。隔离这一行，防止对话框和按钮跳动。
     fn path_input(&mut self, ui: &mut egui::Ui, hint: &str) {
-        let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(24.));
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        let response = row.add(
-            egui::TextEdit::singleline(&mut self.path)
-                .desired_width(f32::INFINITY)
-                .min_size(size)
-                .hint_text(hint),
+        line_input(
+            ui,
+            &mut self.path,
+            hint,
+            std::mem::take(&mut self.focus_path),
         );
-        if std::mem::take(&mut self.focus_path) {
-            response.request_focus();
-        }
     }
+}
 
+// 单行编辑器在粘贴长路径时也会向父布局申请整行宽度。隔离这一行，防止对话框和按钮跳动。
+pub(super) fn line_input(ui: &mut egui::Ui, value: &mut String, hint: &str, focus: bool) {
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(24.));
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    let response = row.add(
+        egui::TextEdit::singleline(value)
+            .desired_width(f32::INFINITY)
+            .min_size(size)
+            .hint_text(hint),
+    );
+    if focus {
+        response.request_focus();
+    }
+}
+
+impl ScenePrompt {
     fn show(&mut self, ctx: &egui::Context, state: &EditorState) -> Option<Choice> {
         let mut choice = None;
         let dialog = egui::Modal::new(egui::Id::new("scene-save"))
@@ -66,7 +84,9 @@ impl ScenePrompt {
                 let (title, save, discard) = match self.destination {
                     Destination::Stay => ("保存场景", "保存", None),
                     Destination::ProjectCopy => ("另存为独立工程", "保存并切换", None),
-                    Destination::Scene(_) => ("有未保存的改动", "保存并打开", Some("放弃并打开")),
+                    Destination::Scene(_) | Destination::Switch(_) => {
+                        ("有未保存的改动", "保存并打开", Some("放弃并打开"))
+                    }
                     Destination::Close => ("有未保存的改动", "保存并关闭", Some("放弃并关闭")),
                 };
                 ui.horizontal(|ui| {
@@ -121,6 +141,10 @@ impl ScenePrompt {
                         ui.strong(path);
                     });
                 }
+                if let Destination::Switch(request) = &self.destination {
+                    ui.colored_label(MUTED, "即将切换到工程");
+                    ui.add(egui::Label::new(display_path(&request.path)).wrap());
+                }
                 if state.is_playing() {
                     ui.colored_label(GOLD, "保存并关闭会先停止播放，只保存进入 Play 前的编辑。");
                 }
@@ -152,6 +176,12 @@ impl ScenePrompt {
 }
 
 impl EditorApp<'_> {
+    pub(super) fn confirm_switch(&mut self, request: ProjectRequest) {
+        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Switch(
+            request,
+        ))));
+    }
+
     pub(super) fn request_project_copy(&mut self) {
         self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::ProjectCopy)));
     }
@@ -183,14 +213,17 @@ impl EditorApp<'_> {
             return;
         }
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && matches!(self.prompt, Some(Prompt::Apply(_))) {
+        if closing && !matches!(self.prompt, Some(Prompt::Scene(_))) {
             self.prompt = None;
         }
         if closing && self.state.is_dirty() {
             // eframe 收到关闭事件默认会退出。即使对话框已打开，重复请求仍须取消。
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if let Some(Prompt::Scene(prompt)) = &mut self.prompt {
-                if matches!(prompt.destination, Destination::ProjectCopy) {
+                if matches!(
+                    prompt.destination,
+                    Destination::ProjectCopy | Destination::Switch(_)
+                ) {
                     prompt.path.clear();
                     prompt.error = None;
                 }
@@ -202,6 +235,8 @@ impl EditorApp<'_> {
         let mut prompt = match self.prompt.take() {
             Some(Prompt::Scene(prompt)) => prompt,
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
+            Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
+            Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
             None => return,
         };
         let Some(choice) = prompt.show(ctx, &self.state) else {
@@ -216,6 +251,11 @@ impl EditorApp<'_> {
         };
         let result = match &prompt.destination {
             Destination::ProjectCopy => self.switch_to_copy(ctx, &prompt.path),
+            Destination::Switch(request) => self.switch_project(
+                ctx,
+                request,
+                (leave == LeaveScene::Save).then_some(prompt.path.as_str()),
+            ),
             Destination::Scene(path) => self.switch_scene(path, leave),
             Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
                 self.save_draft(&prompt.path)
@@ -231,7 +271,7 @@ impl EditorApp<'_> {
         }
     }
 
-    fn save_draft(&mut self, path: &str) -> Result<(), String> {
+    pub(super) fn save_draft(&mut self, path: &str) -> Result<(), String> {
         let path = Path::new(path.trim());
         if self.state.path().is_none()
             && !path

@@ -35,6 +35,22 @@ cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_short
 
 [交互测试](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)只读打开 `showcase`，在上述三档窗口中依次测试 Fox（25）、Pillar（22）和 Top（24）。每次从 Home 机位开始，按 F、双击层级行、双击模型应得到同一机位。逐一核对目标边界、三轴手柄、世界数据和编辑状态。在 `$env:TEMP\xgc-focus` 查看九张 `focus-宽度-实体号.png`，确认 Fox 从鼻尖到尾巴完整入画，Pillar 包含三层，Top 能单独放大。
 
+## 从空目录到两个场景
+
+在仓库根目录执行。第一组[编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects.rs)覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:TEMP\xgc-projects` 下三档截图。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::projects::
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli -p xgc-editor -p xgc-player
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_CREATE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/projects-$([guid]::NewGuid())" -Force).FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_workflow_at_three_widths -- --ignored
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$env:XGC_CREATE_OUTPUT-check" --windows
+```
+
+[复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
 ## Windows 关窗确认
 
 完成上面的 Debug 构建后，在 100% 缩放的 Windows 桌面从仓库根目录运行。指定一个尚不存在的输出目录。

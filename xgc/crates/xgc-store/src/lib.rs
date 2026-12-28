@@ -139,7 +139,12 @@ pub fn create_snapshot(path: &Path, data: &WorldData) -> Result<Vec<u8>> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
-    stage_and_replace(path, &bytes, |temp| match fs::hard_link(temp, path) {
+    create_document(path, &bytes)?;
+    Ok(bytes)
+}
+
+fn create_document(path: &Path, bytes: &[u8]) -> Result<()> {
+    stage_and_replace(path, bytes, |temp| match fs::hard_link(temp, path) {
         Ok(()) => {
             let _ = fs::remove_file(temp);
             Ok(())
@@ -148,8 +153,7 @@ pub fn create_snapshot(path: &Path, data: &WorldData) -> Result<Vec<u8>> {
             Err(StoreError::Format("目标文件已存在，请换一个文件名".into()))
         }
         Err(err) => Err(err.into()),
-    })?;
-    Ok(bytes)
+    })
 }
 
 pub fn load_world(path: &Path) -> Result<WorldData> {
