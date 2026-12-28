@@ -189,8 +189,16 @@ function Invoke-Xgc([string]$Exe, [string[]]$Arguments) {
     # 只有退出码决定成功。PowerShell 5.1 会把发往 stderr 的正常插件消息提升为错误。
     $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = -1
-    $output = & $Exe @Arguments 2>&1
-    $status = $LASTEXITCODE
+    # PowerShell 按控制台输出编码读取两个管道。Rust 固定写 UTF-8，按 GBK 解码
+    # 会吞掉中文后的换行，导致下一条钩子记录无法按行核验。
+    $encoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $output = & $Exe @Arguments 2>&1
+        $status = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $encoding
+    }
     foreach ($line in $output) { Write-Host "$line" }
     if ($status -ne 0) { throw "$([IO.Path]::GetFileName($Exe)) 退出码 $status" }
     $output -join [Environment]::NewLine

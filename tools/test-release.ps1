@@ -26,6 +26,38 @@ $project = Join-Path $test '源 工程'
 $dist = Join-Path $test 'dist'
 [void][IO.Directory]::CreateDirectory($project)
 [void][IO.Directory]::CreateDirectory($dist)
+# 模拟中文 Windows 双击构建。Rust 向管道写 UTF-8 和单字节 LF，“轴”的末字节被
+# 当成 GBK 前导字节时会连同换行一起解码，导致 Destroy 拼在 Start 行末。
+& {
+    $probe = Join-Path $project '回放输出.ps1'
+    [IO.File]::WriteAllText($probe, @'
+$out = [Text.Encoding]::UTF8.GetBytes("pack: 44 个文件`n")
+$err = [Text.Encoding]::UTF8.GetBytes("native: behaviors.bobber entity=9 hook=Start Bobber 已接管这个实体的 Y 轴`nnative: behaviors.bobber entity=9 hook=Destroy Bobber 交还了这个实体`n")
+[Console]::OpenStandardOutput().Write($out, 0, $out.Length)
+[Console]::OpenStandardError().Write($err, 0, $err.Length)
+exit [int]$args[0]
+'@, [Text.UTF8Encoding]::new($true))
+    $options = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $probe)
+    $encoding = [Console]::OutputEncoding
+    $saved = $global:LASTEXITCODE
+    try {
+        [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(936)
+        $text = Invoke-Xgc 'powershell.exe' ($options + '0') 6>$null
+        if ($text -cnotmatch '(?m)^native: behaviors\.bobber entity=9 hook=Destroy Bobber 交还了这个实体\r?$') {
+            throw '中文代码页下未保留独立的 Destroy 钩子行。'
+        }
+        if ($text -cnotmatch '(?m)^pack: 44 个文件\r?$' -or
+            $text -cnotmatch '(?m)^native: behaviors\.bobber entity=9 hook=Start Bobber 已接管这个实体的 Y 轴\r?$') {
+            throw '未按 UTF-8 读取标准输出和标准错误。'
+        }
+        if ([Console]::OutputEncoding.CodePage -ne 936) { throw '回放后控制台编码改变。' }
+        Expect-XgcFailure { Invoke-Xgc 'powershell.exe' ($options + '37') 6>$null } '退出码 37'
+        if ([Console]::OutputEncoding.CodePage -ne 936) { throw '回放失败后控制台编码改变。' }
+    } finally {
+        [Console]::OutputEncoding = $encoding
+        $global:LASTEXITCODE = $saved
+    }
+}
 # 模拟探测 MSVC 时其他程序返回 0，防止把失败吞掉后误发上次的产物。
 & {
     $cargo = Join-Path $test 'cargo.cmd'
