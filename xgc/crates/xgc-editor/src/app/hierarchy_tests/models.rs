@@ -282,36 +282,7 @@ fn use_unnumbered_model_and_reject_change_after_preview() {
     assert!(!tmp.0.join("Resources/local.glb.meta").exists());
 }
 
-fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
-    egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    }
-}
-
-fn press(
-    width: u32,
-    frame: &mut impl FnMut(
-        &mut EditorApp<'_>,
-        Vec<egui::Event>,
-        Option<&Path>,
-    ) -> (egui::FullOutput, egui::Rect),
-    app: &mut EditorApp<'_>,
-    label: &str,
-    shot: Option<&Path>,
-) {
-    frame(app, vec![], None);
-    frame(app, vec![], None);
-    let (screen, _) = frame(app, vec![], shot);
-    let pos = text(&screen, label);
-    assert!(pos.x < width as f32 && pos.y < 710., "{label} 被裁切");
-    frame(app, vec![egui::Event::PointerMoved(pos)], None);
-    for pressed in [true, false] {
-        frame(app, vec![pointer(pos, pressed)], None);
-    }
-}
+use super::gpu::{pointer, press};
 
 #[test]
 #[ignore = "需要 GPU 和已准备的 XGC_SAVE_PROJECT。使用全新的 XGC_MODEL_OUTPUT 目录"]

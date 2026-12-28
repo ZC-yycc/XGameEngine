@@ -6,12 +6,14 @@ use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
-use xgc_world::{ComponentData, Material, MeshRenderer, Name, WorldData};
+use xgc_world::{ComponentData, Material, MeshRenderer, Name, Script, WorldData};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Binding {
     Model,
     Material,
+    /// None 对应列表本身，应用选择时追加。已挂载项的下标从零开始。
+    Script(Option<usize>),
 }
 
 impl Binding {
@@ -19,49 +21,62 @@ impl Binding {
         match self {
             Self::Model => MeshRenderer::ID,
             Self::Material => Material::ID,
+            Self::Script(_) => Script::ID,
         }
     }
     pub fn component_name(self) -> &'static str {
         match self {
             Self::Model => MeshRenderer::NAME,
             Self::Material => Material::NAME,
+            Self::Script(_) => Script::NAME,
         }
     }
     pub fn field(self) -> &'static str {
         match self {
             Self::Model => "model",
             Self::Material => "asset",
+            Self::Script(_) => "paths",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             Self::Model => "模型",
             Self::Material => "材质",
+            Self::Script(_) => "脚本",
         }
     }
     pub fn extensions(self) -> &'static str {
         match self {
             Self::Model => ".glb / .gltf",
             Self::Material => ".mat",
+            Self::Script(_) => ".lua",
         }
     }
     pub fn kind(self) -> AssetKind {
         match self {
             Self::Model => AssetKind::Model,
             Self::Material => AssetKind::Material,
+            Self::Script(_) => AssetKind::Script,
         }
     }
     pub fn schema(self) -> xgc_reflect::AssetKind {
         match self {
             Self::Model => xgc_reflect::AssetKind::Model,
             Self::Material => xgc_reflect::AssetKind::Material,
+            Self::Script(_) => xgc_reflect::AssetKind::Script,
+        }
+    }
+    pub fn field_path(self) -> String {
+        match self {
+            Self::Script(Some(index)) => format!("{}[{index}]", self.field()),
+            _ => self.field().into(),
         }
     }
     pub fn qualified(self) -> String {
-        format!("{}.{}", self.component_name(), self.field())
+        format!("{}.{}", self.component_name(), self.field_path())
     }
     pub fn from_component(id: u32) -> Option<Self> {
-        [Self::Model, Self::Material]
+        [Self::Model, Self::Material, Self::Script(None)]
             .into_iter()
             .find(|b| b.component().0 == id)
     }
@@ -71,6 +86,13 @@ impl Binding {
         Some(match self {
             Self::Model => &world.get::<MeshRenderer>(key)?.model,
             Self::Material => &world.get::<Material>(key)?.asset,
+            Self::Script(index) => {
+                let script = world.get::<Script>(key)?;
+                return match index {
+                    Some(i) => script.paths.get(i).map(String::as_str),
+                    None => Some(""),
+                };
+            }
         })
     }
 }
@@ -93,10 +115,12 @@ impl Library {
             .filter_map(|s| normalize_project_relative(s).ok())
             .map(|s| format!("{s}/"))
             .collect();
-        for file in assets
-            .iter()
-            .filter(|a| matches!(a.kind, AssetKind::Material | AssetKind::Model))
-        {
+        for file in assets.iter().filter(|a| {
+            matches!(
+                a.kind,
+                AssetKind::Material | AssetKind::Model | AssetKind::Script
+            )
+        }) {
             let path = &file.path;
             let reference = catalog
                 .as_ref()
@@ -107,7 +131,7 @@ impl Library {
                     result.guids.insert(guid.clone(), path.clone());
                 }
             }
-            if file.kind == AssetKind::Model {
+            if matches!(file.kind, AssetKind::Model | AssetKind::Script) {
                 for short in prefixes.iter().filter_map(|p| path.strip_prefix(p)) {
                     if let Ok(found) = resolve_read_path(root, short, &search_paths, None) {
                         if found == root.join(path) {
@@ -147,7 +171,7 @@ impl Library {
             reference
         } else {
             key = normalize_project_relative(reference).ok()?;
-            if slot == Binding::Model {
+            if slot.schema().uses_search_paths() {
                 self.aliases.get(&key).unwrap_or(&key)
             } else {
                 &key
@@ -170,6 +194,38 @@ fn matches_type(slot: Binding, path: &str) -> bool {
 pub(crate) enum Preview {
     Material(MaterialAsset),
     Model(Box<Mesh>),
+    Script(Box<ScriptPreview>),
+}
+
+#[derive(PartialEq)]
+pub(crate) struct ScriptPreview {
+    pub source: String,
+    pub lines: Vec<usize>,
+    pub error: Option<xgc_base::Diagnostic>,
+}
+
+impl ScriptPreview {
+    fn read(path: &str, file: &Path) -> Result<Self, String> {
+        let source = fs::read_to_string(file).map_err(|e| format!("{path} · {e}"))?;
+        let error = xgc_host::check_source(path, &source).err();
+        let lines = std::iter::once(0)
+            .chain(source.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Ok(Self {
+            source,
+            lines,
+            error,
+        })
+    }
+}
+
+impl Preview {
+    pub fn error(&self) -> Option<&xgc_base::Diagnostic> {
+        match self {
+            Self::Script(script) => script.error.as_ref(),
+            _ => None,
+        }
+    }
 }
 
 // 允许没有元数据的普通资产使用项目相对路径。已有 .meta 损坏、重复或被替换时
@@ -190,6 +246,7 @@ fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, S
 }
 
 pub(crate) struct Usage {
+    pub slot: Binding,
     pub source: String,
     pub entity: EntityId,
     pub name: String,
@@ -204,19 +261,18 @@ pub(crate) struct References {
     pub errors: Vec<String>,
 }
 
-fn string_field<'a>(
+fn field_value<'a>(
     components: &'a [ComponentData],
     component: xgc_reflect::ComponentId,
     field: &str,
-) -> Option<&'a str> {
-    components
+) -> Option<&'a Value> {
+    let (_, value) = components
         .iter()
         .find(|c| c.component == component)?
         .fields
         .iter()
-        .find(|(name, _)| name == field)?
-        .1
-        .as_string()
+        .find(|(name, _)| name == field)?;
+    Some(value)
 }
 
 impl References {
@@ -226,8 +282,10 @@ impl References {
             .map_or(&[], Vec::as_slice)
     }
 
-    fn add(&mut self, slot: Binding, library: &Library, row: Usage) {
-        let path = library.resolve(slot, &row.reference).unwrap_or_default();
+    fn add(&mut self, library: &Library, row: Usage) {
+        let path = library
+            .resolve(row.slot, &row.reference)
+            .unwrap_or_default();
         self.by_path.entry(path.into()).or_default().push(row);
     }
 
@@ -247,22 +305,37 @@ impl References {
             }
         };
         for e in data.entities {
-            if let Some(reference) = string_field(&e.components, slot.component(), slot.field())
-                .filter(|s| !s.is_empty())
-            {
-                self.add(
-                    slot,
-                    library,
-                    Usage {
-                        source: source.to_owned(),
-                        entity: e.id,
-                        prefab,
-                        reference: reference.into(),
-                        name: string_field(&e.components, Name::ID, "value")
-                            .unwrap_or("")
-                            .into(),
-                    },
-                );
+            let Some(value) = field_value(&e.components, slot.component(), slot.field()) else {
+                continue;
+            };
+            let mut add = |slot, reference: &str| {
+                if !reference.is_empty() {
+                    self.add(
+                        library,
+                        Usage {
+                            slot,
+                            source: source.to_owned(),
+                            entity: e.id,
+                            prefab,
+                            reference: reference.into(),
+                            name: field_value(&e.components, Name::ID, "value")
+                                .and_then(Value::as_string)
+                                .unwrap_or("")
+                                .into(),
+                        },
+                    );
+                }
+            };
+            match value {
+                Value::List(list) if matches!(slot, Binding::Script(_)) => {
+                    for (index, item) in list.iter().enumerate() {
+                        if let Some(reference) = item.as_string() {
+                            add(Binding::Script(Some(index)), reference);
+                        }
+                    }
+                }
+                Value::String(reference) => add(slot, reference),
+                _ => {}
             }
         }
     }
@@ -285,18 +358,29 @@ impl EditorState {
             return report;
         };
         for (id, key) in self.world().entity_keys() {
-            if let Some(reference) = slot.current(self, id).filter(|s| !s.is_empty()) {
-                report.add(
-                    slot,
-                    library,
-                    Usage {
-                        source: self.current_scene().unwrap_or_default().into(),
-                        entity: id,
-                        name: self.entity_row(id, key).name,
-                        prefab: false,
-                        reference: reference.into(),
-                    },
-                );
+            let mut add = |slot, reference: &str| {
+                if !reference.is_empty() {
+                    report.add(
+                        library,
+                        Usage {
+                            slot,
+                            source: self.current_scene().unwrap_or_default().into(),
+                            entity: id,
+                            name: self.entity_row(id, key).name,
+                            prefab: false,
+                            reference: reference.into(),
+                        },
+                    );
+                }
+            };
+            if matches!(slot, Binding::Script(_)) {
+                if let Some(script) = self.world().get::<Script>(key) {
+                    for (i, reference) in script.paths.iter().enumerate() {
+                        add(Binding::Script(Some(i)), reference);
+                    }
+                }
+            } else if let Some(reference) = slot.current(self, id) {
+                add(slot, reference);
             }
         }
         for rows in report.by_path.values_mut() {
@@ -354,6 +438,9 @@ impl EditorState {
         }
         let file = root.join(path);
         match slot {
+            Binding::Script(_) => {
+                ScriptPreview::read(path, &file).map(|p| Preview::Script(Box::new(p)))
+            }
             Binding::Material => {
                 let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
                 MaterialAsset::from_ron(&text)
@@ -406,6 +493,9 @@ impl EditorState {
         let root = project.root();
         let reference = if let Some((path, expected, preview)) = choice {
             let actual = self.preview_resource(slot, path)?;
+            if let Some(error) = actual.error() {
+                return Err(error.to_string());
+            }
             let reference = if path.starts_with("builtin://") {
                 path.into()
             } else {
@@ -415,8 +505,8 @@ impl EditorState {
             if reference != expected || preview.is_some_and(|old| old != &actual) {
                 return Err(format!("{}内容或身份已变，请刷新后重新选择", slot.label()));
             }
-            // 再次应用同一模型要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
-            if slot == Binding::Model
+            // 再次应用同一资源要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
+            if slot.schema().uses_search_paths()
                 && !path.starts_with("builtin://")
                 && !current.is_empty()
                 && !current.contains("://")
@@ -432,13 +522,29 @@ impl EditorState {
         } else {
             String::new()
         };
+        // 替换提交精确路径。只有改变列表长度时才提交整个列表，不能把空串当作删除。
+        if let Binding::Script(index) = slot {
+            if index.is_none() || choice.is_none() {
+                let key = self.world().key(entity).ok_or("脚本实体不存在")?;
+                let scripts = self.world().get::<Script>(key).ok_or("脚本组件不存在")?;
+                let mut paths: Vec<_> = scripts.paths.iter().cloned().map(Value::String).collect();
+                match index {
+                    Some(i) => {
+                        paths.remove(i);
+                    }
+                    None if !reference.is_empty() => paths.push(Value::String(reference)),
+                    None => return Ok(()),
+                }
+                return self.edit_field(entity, Script::ID.0, slot.field(), Value::List(paths));
+            }
+        }
         if current == reference {
             return Ok(());
         }
         self.edit_field(
             entity,
             slot.component().0,
-            slot.field(),
+            &slot.field_path(),
             Value::String(reference),
         )
     }

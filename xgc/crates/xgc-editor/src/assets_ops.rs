@@ -68,12 +68,12 @@ impl EditorState {
         self.collect_assets(false)
     }
 
-    /// 选择模型时也列出清单搜索目录下的 GLB / glTF。搜索目录只用于读取。
+    /// 选择模型和脚本时也列出清单搜索目录下的 GLB / glTF 和 Lua。搜索目录只用于读取。
     pub(crate) fn browser_assets(&self) -> Vec<AssetEntry> {
         self.collect_assets(true)
     }
 
-    fn collect_assets(&self, include_search_models: bool) -> Vec<AssetEntry> {
+    fn collect_assets(&self, include_search_paths: bool) -> Vec<AssetEntry> {
         let Some(project) = &self.project else {
             return Vec::new();
         };
@@ -107,7 +107,7 @@ impl EditorState {
                 );
             }
         }
-        if include_search_models {
+        if include_search_paths {
             for dir in project
                 .manifest()
                 .search_paths
@@ -185,7 +185,7 @@ fn walk(
     dir: &Path,
     visited: &mut BTreeSet<PathBuf>,
     out: &mut Vec<AssetEntry>,
-    models_only: bool,
+    search_only: bool,
 ) {
     let absolute = root.join(dir);
     let Ok(identity) = absolute.canonicalize() else {
@@ -223,11 +223,11 @@ fn walk(
         }
         let path = dir.join(name);
         if meta.is_dir() {
-            walk(root, &path, visited, out, models_only);
+            walk(root, &path, visited, out, search_only);
         } else if meta.is_file() {
             let relative = path.to_string_lossy().replace('\\', "/");
             let kind = AssetKind::from_path(&relative);
-            if models_only && kind != AssetKind::Model {
+            if search_only && !matches!(kind, AssetKind::Model | AssetKind::Script) {
                 continue;
             }
             out.push(AssetEntry {

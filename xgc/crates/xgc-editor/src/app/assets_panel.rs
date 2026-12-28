@@ -30,7 +30,7 @@ impl EditorApp<'_> {
             };
             ui.colored_label(MUTED, count);
             ui.allocate_ui(
-                egui::vec2((ui.available_width() - 350.).clamp(95., 320.), 27.),
+                egui::vec2((ui.available_width() - 508.).clamp(95., 320.), 27.),
                 |ui| search(ui, &mut self.asset_query, "Search assets"),
             );
             egui::ComboBox::from_id_salt("kind")
@@ -53,25 +53,23 @@ impl EditorApp<'_> {
                 self.refresh_assets();
                 self.reset_asset_renderer();
             }
-            if tool(ui, Icon::Details, "材质引用", BLUE, false)
-                .on_hover_text("查看所选材质的引用，未选材质时列出异常引用")
-                .clicked()
-            {
-                let path = self
-                    .selected_asset
-                    .clone()
-                    .filter(|p| AssetKind::from_path(p) == AssetKind::Material);
-                self.open_resources(Binding::Material, None, path);
-            }
-            if tool(ui, Icon::Cube, "模型引用", BLUE, false)
-                .on_hover_text("查看所选模型的引用，未选模型时列出异常引用")
-                .clicked()
-            {
-                let path = self
-                    .selected_asset
-                    .clone()
-                    .filter(|p| AssetKind::from_path(p) == AssetKind::Model);
-                self.open_resources(Binding::Model, None, path);
+            for (slot, icon) in [
+                (Binding::Material, Icon::Details),
+                (Binding::Model, Icon::Cube),
+                (Binding::Script(None), Icon::Code),
+            ] {
+                let label = slot.label();
+                if tool(ui, icon, &format!("{label}引用"), BLUE, false)
+                    .on_hover_text(format!("查看所选{label}的引用，未选{label}时列出异常引用"))
+                    .clicked()
+                {
+                    let path = self
+                        .selected_asset
+                        .as_ref()
+                        .filter(|p| AssetKind::from_path(p) == slot.kind())
+                        .cloned();
+                    self.open_resources(slot, None, path);
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)

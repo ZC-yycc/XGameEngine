@@ -69,3 +69,34 @@ pub(super) fn frames(
         (output, rect)
     }
 }
+
+pub(super) fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+pub(super) fn press(
+    width: u32,
+    frame: &mut impl FnMut(
+        &mut EditorApp<'_>,
+        Vec<egui::Event>,
+        Option<&Path>,
+    ) -> (egui::FullOutput, egui::Rect),
+    app: &mut EditorApp<'_>,
+    label: &str,
+    shot: Option<&Path>,
+) {
+    frame(app, vec![], None);
+    frame(app, vec![], None);
+    let (screen, _) = frame(app, vec![], shot);
+    let pos = super::text(&screen, label);
+    assert!(pos.x < width as f32 && pos.y < 710., "{label} 被裁切");
+    frame(app, vec![egui::Event::PointerMoved(pos)], None);
+    for pressed in [true, false] {
+        frame(app, vec![pointer(pos, pressed)], None);
+    }
+}

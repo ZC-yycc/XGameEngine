@@ -18,6 +18,7 @@ mod models;
 mod native_play;
 mod project_copy;
 mod projects;
+mod scripts;
 mod unsaved;
 
 struct HierarchyUi<'a> {

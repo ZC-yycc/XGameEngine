@@ -1,4 +1,4 @@
-//! 模型和材质字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
+//! 资源字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
 use super::{scene_prompt::Prompt, theme::*, EditorApp};
 use crate::{
     resource_ops::{Binding, Library, Preview, References},
@@ -9,6 +9,7 @@ use std::cell::Cell;
 use xgc_base::EntityId;
 use xgc_world::Material;
 mod geometry;
+mod source;
 
 pub(super) enum ResourceAction {
     ToggleColor,
@@ -21,7 +22,8 @@ pub(super) struct ResourceField<'a> {
     pub original: bool,
     pub slot: Binding,
     pub library: &'a Library,
-    pub action: &'a Cell<Option<ResourceAction>>,
+    pub action: &'a Cell<Option<(Binding, ResourceAction)>>,
+    pub reveal: Option<Binding>,
 }
 
 fn filename(path: &str) -> String {
@@ -35,6 +37,7 @@ fn icon_for(slot: Binding) -> Icon {
     match slot {
         Binding::Model => Icon::Cube,
         Binding::Material => Icon::Material,
+        Binding::Script(_) => Icon::Code,
     }
 }
 
@@ -42,15 +45,25 @@ impl ResourceField<'_> {
     pub fn draw(&self, ui: &mut Ui, reference: &str) {
         let path = self.library.resolve(self.slot, reference);
         let (label, color) = match path {
+            _ if self.slot == Binding::Script(None) => ("添加脚本".into(), BLUE),
             _ if reference.is_empty() => (format!("选择{}", self.slot.label()), BLUE),
             Some(path) => (filename(path), INK),
             None => ("引用异常".into(), AXES[0]),
         };
-        let size = vec2((ui.available_width() - 52.).max(30.), ui.available_height());
+        let script = matches!(self.slot, Binding::Script(_));
+        let size = if script {
+            vec2(ui.available_width(), 25.)
+        } else {
+            vec2((ui.available_width() - 52.).max(30.), ui.available_height())
+        };
         let res = ui.add_sized(
             size,
             egui::Button::new(RichText::new(label).color(color)).truncate(),
         );
+        if script && self.reveal == Some(self.slot) {
+            res.scroll_to_me(Some(egui::Align::Center));
+            res.request_focus();
+        }
         if ui.is_enabled() {
             if let Some(asset) = res.dnd_hover_payload::<AssetEntry>() {
                 let ok = asset.kind == self.slot.kind();
@@ -67,9 +80,9 @@ impl ResourceField<'_> {
             }
             if let Some(asset) = res.dnd_release_payload::<AssetEntry>() {
                 self.action
-                    .set(Some(ResourceAction::Drop(asset.path.clone())));
+                    .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
             } else if res.clicked() {
-                self.action.set(Some(ResourceAction::Pick));
+                self.action.set(Some((self.slot, ResourceAction::Pick)));
             }
         }
         res.on_hover_text(format!(
@@ -77,15 +90,17 @@ impl ResourceField<'_> {
             path.unwrap_or(self.slot.label()),
             self.slot.extensions()
         ));
-        if ui
-            .add_sized(
-                vec2(44., size.y),
-                egui::Button::new("原色").selected(self.original),
-            )
-            .on_hover_text("在视口中隐藏选中高亮，保留实体选择与手柄")
-            .clicked()
+        if !script
+            && ui
+                .add_sized(
+                    vec2(44., size.y),
+                    egui::Button::new("原色").selected(self.original),
+                )
+                .on_hover_text("在视口中隐藏选中高亮，保留实体选择与手柄")
+                .clicked()
         {
-            self.action.set(Some(ResourceAction::ToggleColor));
+            self.action
+                .set(Some((self.slot, ResourceAction::ToggleColor)));
         }
     }
 }
@@ -93,6 +108,7 @@ impl ResourceField<'_> {
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
+    reveal_source: bool,
     target: Option<EntityId>,
     path: Option<String>,
     preview: Option<Result<Preview, String>>,
@@ -105,7 +121,7 @@ enum Action {
     Close,
     Clear,
     Apply,
-    Inspect(String, EntityId),
+    Inspect(String, EntityId, Binding),
     Refresh,
 }
 
@@ -166,7 +182,9 @@ impl EditorApp<'_> {
                 let reference = library.reference(&path)?;
                 self.state
                     .bind_resource(slot, id, Some((&path, reference, None)))?;
-                self.original_color = Some(id);
+                if !matches!(slot, Binding::Script(_)) {
+                    self.original_color = Some(id);
+                }
                 Ok(())
             }
         }
@@ -185,6 +203,7 @@ impl EditorApp<'_> {
         let mut picker = Picker {
             slot,
             geometry: Default::default(),
+            reveal_source: false,
             target,
             path: None,
             preview: None,
@@ -233,11 +252,11 @@ impl EditorApp<'_> {
                 self.open_resources(picker.slot, picker.target, picker.path);
                 return;
             }
-            Some(Action::Inspect(scene, id)) => {
+            Some(Action::Inspect(scene, id, slot)) => {
                 if scene == self.state.current_scene().unwrap_or_default() {
-                    self.reveal_resource(id, picker.slot);
+                    self.reveal_resource(id, slot);
                 } else {
-                    self.request_scene_selection(scene, Some((id, picker.slot)));
+                    self.request_scene_selection(scene, Some((id, slot)));
                 }
                 ctx.request_repaint();
                 return;
@@ -257,7 +276,9 @@ impl EditorApp<'_> {
                 };
                 match result {
                     Ok(()) => {
-                        self.original_color = Some(id);
+                        if !matches!(picker.slot, Binding::Script(_)) {
+                            self.original_color = Some(id);
+                        }
                         self.status = Some(format!(
                             "已设置 #{} · {}",
                             id.raw(),
@@ -278,6 +299,7 @@ impl EditorApp<'_> {
 impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
         self.geometry = Default::default();
+        self.reveal_source = true;
         self.preview = Some(state.preview_resource(self.slot, &path));
         self.path = Some(path);
         self.error = None;
@@ -345,9 +367,13 @@ impl Picker {
                                 let res = ui
                                     .add_sized(
                                         vec2(ui.available_width(), 27.),
-                                        egui::Button::new(filename(path))
-                                            .selected(chosen)
-                                            .truncate(),
+                                        egui::Button::new(if matches!(slot, Binding::Script(_)) {
+                                            path.to_owned()
+                                        } else {
+                                            filename(path)
+                                        })
+                                        .selected(chosen)
+                                        .truncate(),
                                     )
                                     .on_hover_text(path);
                                 if res.clicked() {
@@ -391,18 +417,31 @@ impl Picker {
                 self.error = None;
             }
             if target.is_some_and(|m| !m.is_empty())
-                && tool(ui, Icon::Close, "清除引用", GOLD, false).clicked()
+                && tool(
+                    ui,
+                    Icon::Close,
+                    if matches!(slot, Binding::Script(_)) {
+                        "移除挂载"
+                    } else {
+                        "清除引用"
+                    },
+                    GOLD,
+                    false,
+                )
+                .clicked()
             {
                 action = Some(Action::Clear);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if target.is_some() {
-                    let ready = self.preview.as_ref().is_some_and(Result::is_ok)
-                        && self
+                    let ready =
+                        self.preview.as_ref().is_some_and(|result| {
+                            result.as_ref().is_ok_and(|p| p.error().is_none())
+                        }) && self
                             .path
                             .as_deref()
                             .is_some_and(|p| library.reference(p).is_ok())
-                        && self.error.is_none();
+                            && self.error.is_none();
                     if ui
                         .add_enabled_ui(ready, |ui| {
                             tool(
@@ -454,6 +493,9 @@ impl Picker {
             Err(e) => warning(ui, &e),
         }
         match &self.preview {
+            Some(Ok(Preview::Script(script))) => {
+                source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
+            }
             Some(Ok(Preview::Model(mesh))) => self.geometry.draw(ui, mesh, path),
             Some(Ok(Preview::Material(m))) => {
                 ui.horizontal(|ui| {
@@ -504,7 +546,7 @@ impl Picker {
         });
         egui::ScrollArea::vertical()
             .id_salt(("usage", &self.path))
-            .max_height(if self.slot == Binding::Model {
+            .max_height(if self.slot != Binding::Material {
                 106.
             } else {
                 140.
@@ -523,8 +565,12 @@ impl Picker {
                             continue;
                         }
                         let row = &matches[index - self.report.errors.len()];
-                        let label = format!("{} · #{} {}", row.source, row.entity.raw(), row.name);
-                        let hint = format!("{label}\n{}\n{}", self.slot.qualified(), row.reference);
+                        let mut label =
+                            format!("{} · #{} {}", row.source, row.entity.raw(), row.name);
+                        if matches!(row.slot, Binding::Script(_)) {
+                            label.push_str(&format!(" · {}", row.slot.field_path()));
+                        }
+                        let hint = format!("{label}\n{}\n{}", row.slot.qualified(), row.reference);
                         if row.prefab || state.is_playing() {
                             ui.add_sized(
                                 vec2(ui.available_width(), 23.),
@@ -539,7 +585,7 @@ impl Picker {
                             .on_hover_text(hint)
                             .clicked()
                         {
-                            next = Some(Action::Inspect(row.source.clone(), row.entity));
+                            next = Some(Action::Inspect(row.source.clone(), row.entity, row.slot));
                         }
                     }
                 },

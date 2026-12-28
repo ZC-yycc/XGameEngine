@@ -14,6 +14,12 @@ BLUE = "guid://17e23593a51c476c2f1047b0ca0c4389"
 CONCRETE = "guid://235b50780baf2866df65bddf31c31470"
 BOX = "guid://43b41a2008432f77ca7fbca93854f890"
 SPHERE = "builtin://sphere"
+SPINNER = "guid://3f3d4e9022e87bbfb39cb545d47fafa5"
+JUMPER = "guid://036592f00d77acad5ddd43913b3c90d8"
+
+
+def script_list(middle):
+    return [{"kind": "string", "value": path} for path in (SPINNER, middle, "Scripts/B_Tail.lua")]
 
 
 def components(scene, entity):
@@ -26,13 +32,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
-    parser.add_argument("--models", action="store_true", help="复验 Bouncer 的模型，默认复验 Ground 的材质")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--models", action="store_true", help="复验 Bouncer 的模型，默认复验 Ground 的材质")
+    mode.add_argument("--scripts", type=Path, help="使用三档脚本验收生成的工程，复验第二个挂载项")
     args = parser.parse_args()
     binaries = args.bin.resolve()
-    source = XGC.parent / "projects/XGame"
+    source = args.scripts.resolve() if args.scripts else XGC.parent / "projects/XGame"
     out = args.out.resolve()
+    require(not out.is_relative_to(source), "输出目录不能在原工程内")
     out.mkdir(parents=True, exist_ok=False)
-    if args.models:
+    field_y = 567
+    if args.scripts:
+        project = out / "脚本 复验"
+        entity, row_y, component, field = "16", 258, 769, "paths"
+        choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 236), ("Jumper", script_list(JUMPER), 484)]
+        field_y = 269
+    elif args.models:
         project = out / "模型 复验"
         entity, row_y, component, field = "17", 282, 513, "model"
         choices = [("Box", BOX, 236), ("sphere", SPHERE, 453)]
@@ -48,13 +63,21 @@ def main():
     report = []
     for name, reference, y in choices:
         with test_window(binaries / "xgc-editor.exe", out, project) as (proc, _, _, post, click):
-            click(90, row_y)
             initial = snapshot(project)
-            click(1144, 567)
+            if args.scripts:
+                # 先从资源面板反查当前脚本。Jumper 多一行 GUID，首条引用的位置相应下移。
+                click(80, 704)
+                click(832, 564)
+                click(420, 484 if name == "A_Mid" else 236)
+                click(730, 391 if name == "A_Mid" else 376)
+                click(80, 704)
+            else:
+                click(90, row_y)
+            click(1144, field_y)
             click(420, y)
             click(861, 545)  # 取消
             require(snapshot(project) == initial, "预览或取消改写了工程")
-            click(1144, 567)
+            click(1144, field_y)
             click(420, y)
             click(945, 545)  # 应用
             click(107, 55)  # 撤销

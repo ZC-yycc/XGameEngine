@@ -97,6 +97,33 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 **从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
+## 脚本挂载与切场
+
+在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/scripts.rs)检查中间项替换、追加、删除、顺序与单步派发、错误类型、重复 GUID、短路径、同一文件多次挂载、草稿和预制体反查。跨场景用例定位到第 25 项。只读预览用例检查顶层会报错的脚本、末尾语法错误、应用前的外部修改和取消后的文件快照。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::scripts::
+```
+
+三档交互需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每档在副本中为 Spinner 追加两个临时脚本，选中中间项，检查错误行高亮和禁用的应用按钮，再换成 Jumper。检查撤销、重做、保存重开和按下标定位 Bouncer。输出目录内的截图分别记录列表、语法错误、同名脚本、源码预览、替换、反查和资源面板。
+
+```powershell
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_SCRIPT_OUTPUT = (New-Item -ItemType Directory -Path "tmp/scripts-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_script_picker_at_three_widths -- --ignored
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player
+```
+
+以下两组独立实窗测试要求 Windows、Pillow 和 100% 缩放。第一组用上述 XGame 副本，第二组用[从空目录创建的双场景工程](#从空目录到两个场景)，需先按该节生成 `XGC_CREATE_OUTPUT`。每次使用新的输出目录，原工程保持只读。
+
+```powershell
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_SCRIPT_OUTPUT-windows" --scripts "$env:XGC_SCRIPT_OUTPUT/脚本 试作 1280"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_script_scene.py "$env:XGC_CREATE_OUTPUT/跳台 试作 1280" "$env:XGC_SCRIPT_OUTPUT-flow"
+```
+
+[引用复验](scripts/verify_resources.py)从资源浏览器定位 Spinner 的第二个挂载项。两次启动分别切到 A_Mid 和 Jumper，逐次核对其他字段、保存和体检。[无插件切场复验](scripts/verify_script_scene.py)只在副本中创建 `Scripts/Finish.lua`，通过窗口为实体添加脚本组件并挂载。比较挂载前两个入口的状态，再检查挂载后工程与包从默认入口、跳台关和通关场景各运行 60 帧的结果。自动切场只验证脚本链路，首款游戏仍需玩家实际完成关卡。结果见各输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
 ## Windows 关窗确认
 
 完成上面的 Debug 构建后，在 100% 缩放的 Windows 桌面从仓库根目录运行。指定一个尚不存在的输出目录。

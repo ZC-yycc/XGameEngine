@@ -15,6 +15,7 @@ use super::{
 use xgc_reflect::Component;
 
 mod containers;
+mod scripts;
 
 #[cfg(test)]
 mod tests;
@@ -202,6 +203,7 @@ impl EditorApp<'_> {
                             library,
                             action: &resource_action,
                             original: self.original_color == Some(entity),
+                            reveal,
                         })
                     });
                     let controls = FieldControls {
@@ -215,7 +217,7 @@ impl EditorApp<'_> {
                             field,
                         });
                     }
-                    if let (Some(slot), Some(request)) = (slot, resource_action.into_inner()) {
+                    if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
                     }
                     // 新实体只有局部变换。渲染和拾取都依赖世界变换，换引用时不能暗中补组件。
@@ -345,7 +347,15 @@ fn field_row(
             field_menu(response.header_response, schema, path, controls);
             response.body_returned.flatten()
         }
-        Value::List(items) => list_rows(ui, schema, items, label, path, controls),
+        Value::List(items) => {
+            if let Some(field) = controls.resource.filter(|f| {
+                f.slot == Binding::Script(None)
+                    && schema.element.as_deref().and_then(|e| e.asset) == Some(f.slot.schema())
+            }) {
+                return scripts::rows(ui, schema, items, path, controls, field);
+            }
+            list_rows(ui, schema, items, label, path, controls)
+        }
         Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
         Value::Enum { variant, payload } => {
             containers::enum_rows(ui, schema, (variant, payload), label, path, controls)

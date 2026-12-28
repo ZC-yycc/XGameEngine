@@ -19,6 +19,8 @@ pub use clock::FixedStepClock;
 pub use cooked::{CookedOpenError, CookedSession};
 #[cfg(feature = "window-audio")]
 pub use window_audio::WindowAudio;
+/// 供编辑器复用运行时的文本编译器，不建立挂载，也不执行脚本。
+pub use xgc_script::check_source;
 
 use std::path::Path;
 
