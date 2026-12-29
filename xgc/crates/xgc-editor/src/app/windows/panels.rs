@@ -136,7 +136,10 @@ impl EditorApp<'_> {
     pub(super) fn close_work_tab(&mut self, tab: Tab) {
         self.windows.close(tab);
         match tab {
-            Tab::Hierarchy => self.windows.groups.tree_closed = true,
+            Tab::Hierarchy => {
+                self.cancel_removal();
+                self.windows.groups.tree_closed = true;
+            }
             Tab::Inspector => self.windows.groups.inspector_closed = true,
             Tab::Log => self.diagnostics.open = false,
             Tab::Assets => self.content_open = Some(false),

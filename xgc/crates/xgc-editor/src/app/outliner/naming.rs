@@ -1,6 +1,6 @@
 //! 重命名草稿绑定原实体，不能在提交时再读取当前选择作为目标。
 use super::{egui, EditorApp, EntityId, Name};
-use crate::app::{theme::*, windows::Tab};
+use crate::app::theme::*;
 use xgc_reflect::{Component, Value};
 use xgc_world::{Command, ComponentData};
 
@@ -116,15 +116,7 @@ impl EditorApp<'_> {
     }
 
     pub(in crate::app) fn show_name(&mut self) {
-        self.immersive = false;
-        if !self.windows.visible(Tab::Hierarchy) {
-            self.windows.restore();
-            if self.windows.docked(Tab::Hierarchy) {
-                self.open_tab(Tab::Hierarchy);
-            } else {
-                self.windows.reopen_tree();
-            }
-        }
+        self.show_tree();
         if let Some(draft) = &mut self.tree.rename {
             draft.focus = true;
             self.tree.root_closed = false;

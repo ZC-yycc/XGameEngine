@@ -32,6 +32,7 @@ mod play_diagnostics;
 mod project_copy;
 mod projects;
 mod properties;
+mod removal;
 mod scripts;
 mod search;
 mod unsaved;

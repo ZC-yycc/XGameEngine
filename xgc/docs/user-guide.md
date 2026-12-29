@@ -215,6 +215,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 作用范围 | 开关仅用于三维 Scene。Game、HUD 画布和工程数据不变。进入 Play 时沿用当前设置，在运行中换关会清空临时开关，Stop 恢复编辑时的设置。重开工程默认全部显示和可拾取。 |
 | 新建空对象 | 点 Hierarchy 标题旁的**New**，或右键点树的空白处，选**New Empty Object**。也可按 `Ctrl+Shift+N`。输入名称，按 Enter 创建，按 Esc 取消。 |
 | 添加模型 | 打开工程后，在**New**中选**Add Model**。可先在 Content Browser 选中模型，也可把模型直接拖到树的空白处。检查预览，可改名，留空沿用文件名。点**Create Object**放到场景原点，按 `F` 聚焦。 |
+| 删除对象 | 选中后按 Delete 或点工具栏 **Delete**。没有子项时直接删除，有子项时 Hierarchy 会列出完整分支，包括搜索、折叠或显隐隐藏的对象。核对编号和数量后点 **Delete Branch**，点 **Cancel** 或按 Esc 取消。换选或编辑场景后请重新核对。删除可一次撤销，保存后才写入场景。 |
 | 复制分支 | 右键点行选**Copy Object**，再右键点空白处选**Paste Object**。也可选中对象按 `Ctrl+C`、`Ctrl+V`。整个分支会粘贴到顶层，包括筛掉或折叠的后代。复制完整预制体保留来源，单独复制其中的子项会脱离原实例。切换场景会清空对象剪贴板。 |
 | 搜索对象 | 在 Hierarchy 输入名称、`#15` 这样的完整编号，或用**Filter**选组件。条件可组合，如 `platform t:core.parent`。组件名优先精确匹配，输入片段可查多个组件。右上角显示命中数和总数，淡色的上级只表示所在位置。 |
 | 定位或返回 | 搜索框里按上下键预览，按 Enter 定位选中的结果或唯一命中项。也可右键选**Show in Hierarchy**。清空搜索或按 Esc 恢复搜索前的选择、折叠和滚动位置。 |

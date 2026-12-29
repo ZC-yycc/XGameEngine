@@ -44,7 +44,7 @@ impl EditorApp<'_> {
                     self.reveal_object(id);
                     format!("Created entity {}", id.raw())
                 }),
-                Action::Delete => self.state.delete_selected().map(|_| "Deleted".to_owned()),
+                Action::Delete => self.request_removal(),
             }
             .unwrap_or_else(|e| e),
         );
@@ -115,6 +115,9 @@ impl EditorApp<'_> {
                 self.action(Action::Redo);
             }
         } else if m.is_none() {
+            if pressed(Key::Escape) && self.cancel_removal() {
+                return;
+            }
             if pressed(Key::F2) {
                 if let Some(id) = self.state.selected() {
                     self.begin_name(id);

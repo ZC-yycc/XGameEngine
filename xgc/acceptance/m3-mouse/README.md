@@ -9,6 +9,25 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 分支删除
+
+从仓库根目录执行。GPU 用例只改内存。独立实窗用原工程的地面、三层平台和相机生成新场景，无外链资源及插件。实窗要求 Windows 100% 缩放。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/removal-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_removal_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_removal.py --out "$env:XGC_WINDOWS_OUTPUT/native"
+Pop-Location
+```
+
+- 三档对照 `review-*`、`cancel-*`、`removed-*`、`restored-*`。检查平台的三个编号、取消后选择、删除后剩余分支与一次撤销后的世界数据。
+- 搜索隐藏子项、关闭层级再找回、底部停靠、长清单末行、父链有环、切换选择和确认前改变父级均有独立回归。普通对象和预制体都要保存后重开检查引用。
+- 实窗检查取消后保存无变化，确认不提前写入，保存后仅剩地面和相机。分别对撤销及重做保存结果做逐字节比较。
+
 ## 场景根和行内改名
 
 在仓库根目录运行。GPU 用例在内存中改名并撤销，保存和重新打开使用临时工程。实窗在 100% 缩放下只向本次启动的港口副本投递按键和关闭请求。

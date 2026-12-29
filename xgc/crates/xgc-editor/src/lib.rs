@@ -6,6 +6,7 @@ mod app;
 mod assets_ops;
 mod authoring;
 mod gizmo;
+mod hierarchy;
 mod history;
 mod play;
 mod play_log;
@@ -325,46 +326,6 @@ impl EditorState {
             .iter()
             .map(|ty| ty.name.clone())
             .collect()
-    }
-
-    pub fn delete_selected(&mut self) -> Result<(), String> {
-        if self.play.is_some() {
-            return Err("Stop Play before deleting entities".to_string());
-        }
-        let Some(id) = self.selected else {
-            return Err("No entity selected".to_string());
-        };
-        let key = self
-            .world
-            .key(id)
-            .ok_or_else(|| format!("Entity {} does not exist", id.raw()))?;
-        // 挂载展开后属于同一棵实例树。只删根会留下不可 Revert 的悬空来源。
-        let mut order = vec![id];
-        if self.world.get::<xgc_world::PrefabInstance>(key).is_some() {
-            let mut children = std::collections::HashMap::<_, Vec<_>>::new();
-            self.world.for_each::<Parent>(|key, parent| {
-                if let Some(child) = self.world.entity(key) {
-                    children.entry(parent.entity).or_default().push(child);
-                }
-            });
-            let mut seen = std::collections::BTreeSet::from([id]);
-            let mut index = 0;
-            while index < order.len() {
-                if let Some(branch) = children.remove(&order[index]) {
-                    order.extend(branch.into_iter().filter(|child| seen.insert(*child)));
-                }
-                index += 1;
-            }
-        }
-        let before = self.world.world_data();
-        for member in order.into_iter().rev() {
-            if let Some(key) = self.world.key(member) {
-                self.world.despawn(key);
-            }
-        }
-        self.selected = None;
-        self.record_undo(before);
-        Ok(())
     }
 
     pub fn add_component(&mut self, entity: EntityId, name: &str) -> Result<(), String> {

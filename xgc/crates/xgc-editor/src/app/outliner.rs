@@ -1,7 +1,7 @@
 //! 树缓存实体 ID 和展开状态，显示时按当前世界重取句柄。
 use super::{theme::*, EditorApp, EntityId, MeshRenderer};
 use eframe::egui::{self, pos2, vec2};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
 
 mod create;
@@ -9,6 +9,7 @@ pub(super) use create::NewObject;
 mod instances;
 mod naming;
 mod parents;
+mod removal;
 mod row;
 mod search;
 mod visibility;
@@ -24,6 +25,7 @@ fn scroll_style(ui: &mut egui::Ui) {
 pub(super) struct Tree {
     rename: Option<naming::Rename>,
     root_closed: bool,
+    removal: Option<crate::hierarchy::Removal>,
     flags: visibility::Flags,
     saved_flags: Option<visibility::Flags>,
     clipboard: Option<xgc_world::SceneBranch>,
@@ -57,6 +59,7 @@ impl Tree {
                 self.collapsed.clear();
                 self.visits.clear();
                 self.root_closed = false;
+                self.removal = None;
                 // Play 首次进入从编辑状态继承开关，切关后隔离同号实体，退出时归还编辑状态。
                 if stamp.1.is_none() {
                     self.flags = self.saved_flags.take().unwrap_or_default();
@@ -76,54 +79,11 @@ impl Tree {
     /// 原始行按深度优先排列。搜索和折叠只影响 visible，不能裁掉选中分支的后代。
     pub(super) fn branch(&mut self, state: &super::EditorState, root: EntityId) -> Vec<EntityId> {
         self.refresh(state);
-        let Some(start) = self.rows.iter().position(|row| row.0 == root) else {
-            return Vec::new();
-        };
-        let depth = self.rows[start].1;
-        std::iter::once(root)
-            .chain(
-                self.rows[start + 1..]
-                    .iter()
-                    .take_while(|row| row.1 > depth)
-                    .map(|row| row.0),
-            )
-            .collect()
+        crate::hierarchy::branch(&self.rows, root)
     }
 
     fn rebuild(&mut self, world: &World, stamp: (u64, Option<u64>)) {
-        let mut children = HashMap::<EntityId, Vec<EntityId>>::new();
-        let mut ids: Vec<_> = world.entity_keys().collect();
-        ids.sort_unstable_by_key(|&(id, _)| id);
-        let mut roots = Vec::new();
-        for &(id, key) in &ids {
-            match world
-                .get::<Parent>(key)
-                .map(|p| p.entity)
-                .filter(|&p| world.key(p).is_some())
-            {
-                Some(p) => children.entry(p).or_default().push(id),
-                None => roots.push(id),
-            }
-        }
-        self.rows.clear();
-        let mut stack = Vec::new();
-        let mut seen = HashSet::new();
-        // 迭代遍历避免深树爆栈，失去父级或含环的对象仍然可见。
-        for id in roots.into_iter().chain(ids.into_iter().map(|p| p.0)) {
-            if seen.contains(&id) {
-                continue;
-            }
-            stack.push((id, 0));
-            while let Some((id, depth)) = stack.pop() {
-                if !seen.insert(id) {
-                    continue;
-                }
-                self.rows.push((id, depth, children.contains_key(&id)));
-                if let Some(branch) = children.get(&id) {
-                    stack.extend(branch.iter().rev().map(|&id| (id, depth + 1)));
-                }
-            }
-        }
+        crate::hierarchy::rebuild(&mut self.rows, world);
         self.flags.rebuild(&self.rows);
         self.stamp = Some(stamp);
     }
@@ -155,6 +115,19 @@ impl Tree {
 }
 
 impl EditorApp<'_> {
+    fn show_tree(&mut self) {
+        use super::windows::Tab;
+        self.immersive = false;
+        if !self.windows.visible(Tab::Hierarchy) {
+            self.windows.restore();
+            if self.windows.docked(Tab::Hierarchy) {
+                self.open_tab(Tab::Hierarchy);
+            } else {
+                self.windows.reopen_tree();
+            }
+        }
+    }
+
     pub(super) fn cancel_object_search(&mut self) {
         self.tree.clear_search(&mut self.state);
         self.object_query.clear();
@@ -260,13 +233,19 @@ impl EditorApp<'_> {
             "Hierarchy"
         };
         let count_area = heading(ui, Icon::Layers, title, |ui| {
-            ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-                ui.menu_button("New", |ui| {
-                    creating = true;
-                    self.create_menu(ui);
-                });
-            });
+            ui.add_enabled_ui(
+                !self.state.is_playing() && self.tree.removal.is_none(),
+                |ui| {
+                    ui.menu_button("New", |ui| {
+                        creating = true;
+                        self.create_menu(ui);
+                    });
+                },
+            );
         });
+        if self.removal_review(ui) {
+            return;
+        }
         self.name_controls(ui);
         let target = self.object_filter(ui).or_else(|| self.name_target());
         self.tree.menu_open |= creating;
