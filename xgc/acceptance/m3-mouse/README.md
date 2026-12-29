@@ -539,6 +539,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - 对照 `tree`、`resources`、`bottom`、`side`。核对目录收藏、前进后退、最大化后恢复、窄栏筛选和结果计数。另测收藏重启和损坏保护、移除目录后刷新、筛选恢复行号和清单确实超限。比较只读工程摘要与修改时间。
 - 更换后按下文的[材质](#材质绑定与引用定位)、[模型](#模型绑定与几何复验)、[脚本](#脚本挂载与切场)及音频用例复验反查、取消、应用、撤销和保存。每个 `XGC_*_OUTPUT` 均使用独立已存在的空目录。
 
+## 材质受光对照
+
+在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture lit_material_
+```
+
+查三档 `concrete`、`blue`、`metal`、`side` 与 `max` 的独立材质球和目标网格。用单独的渲染器按 GUID 拍摄参照，核对两张纹理、关闭粗糙度覆盖后的变化和同路径文件改写。检查 `missing.png`、损坏后拒绝应用、刷新修复和取消。实窗换绑见下节。
+
 ## 材质绑定与引用定位
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。

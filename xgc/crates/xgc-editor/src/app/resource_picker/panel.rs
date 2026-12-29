@@ -27,7 +27,7 @@ impl BindingSnapshot {
         }
     }
 
-    fn current(&self, state: &EditorState, slot: Binding, id: EntityId) -> bool {
+    pub(super) fn current(&self, state: &EditorState, slot: Binding, id: EntityId) -> bool {
         let world = state.world();
         self.raw.is_some()
             && self.revision == world.entity_revision(id)
@@ -194,6 +194,7 @@ impl Picker {
                 self.audition = Default::default();
                 self.path = None;
                 self.preview = None;
+                self.lit = None;
                 self.error = None;
             }
             if clearable {

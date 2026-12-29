@@ -11,6 +11,7 @@ use xgc_base::EntityId;
 mod audio;
 pub(super) use audio::SourceAudition;
 pub(super) mod geometry;
+pub(super) mod lighting;
 mod navigation;
 mod panel;
 pub(super) use navigation::Pending;
@@ -164,6 +165,7 @@ impl Target {
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
+    pub(super) lit: Option<lighting::Comparison>,
     audition: audio::Audition,
     reveal_source: bool,
     target: Target,
@@ -305,6 +307,7 @@ impl EditorApp<'_> {
         let mut picker = Picker {
             slot,
             geometry: Default::default(),
+            lit: None,
             audition: Default::default(),
             reveal_source: false,
             path: None,
@@ -364,6 +367,15 @@ impl EditorApp<'_> {
     pub(super) fn finish_picker_frame(&mut self) {
         let hidden =
             self.immersive || !self.windows.visible(Tab::Resources) || self.prompt.is_some();
+        if hidden
+            || !self
+                .windows
+                .picker
+                .as_ref()
+                .is_some_and(|p| p.slot == Binding::Material)
+        {
+            self.release_material_renderer();
+        }
         if let Some(picker) = &mut self.windows.picker {
             if picker.play_scene != self.state.play_scene_generation() {
                 self.windows.close(Tab::Resources);
@@ -502,6 +514,7 @@ impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
         self.audition = Default::default();
         self.geometry = Default::default();
+        self.lit = None;
         self.reveal_source = true;
         self.preview = Some(state.preview_resource(self.slot, &path));
         self.path = Some(path);
@@ -509,7 +522,6 @@ impl Picker {
     }
 
     fn details(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
-        let target = self.target.entity().and_then(|id| state.material(id));
         let Some(path) = &self.path else {
             ui.colored_label(MUTED, format!("Select a {} to preview.", self.slot.label()));
             return;
@@ -538,38 +550,7 @@ impl Picker {
                 source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
             }
             Some(Ok(Preview::Model(mesh))) => self.geometry.draw(ui, mesh, path),
-            Some(Ok(Preview::Material(m))) => {
-                ui.horizontal(|ui| {
-                    swatch(ui, m.base_color, "Material base color");
-                    if let Some(t) = target {
-                        swatch(
-                            ui,
-                            std::array::from_fn(|i| t.base_color[i] * m.base_color[i]),
-                            "After entity tint",
-                        );
-                    }
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("Metallic {:.2}", m.metallic));
-                            if let Some(t) = target.filter(|t| t.metallic_override) {
-                                ui.colored_label(
-                                    GOLD,
-                                    format!("Entity override {:.2}", t.metallic),
-                                );
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label(format!("Roughness {:.2}", m.roughness));
-                            if let Some(t) = target.filter(|t| t.roughness_override) {
-                                ui.colored_label(
-                                    GOLD,
-                                    format!("Entity override {:.2}", t.roughness),
-                                );
-                            }
-                        });
-                    });
-                });
-            }
+            Some(Ok(Preview::Material(m))) => self.lighting(ui, state, m),
             Some(Err(e)) => warning(ui, e),
             None => {}
         }
@@ -656,14 +637,4 @@ impl Picker {
             );
         next
     }
-}
-
-fn swatch(ui: &mut Ui, [r, g, b, a]: [f32; 4], label: &str) {
-    ui.vertical(|ui| {
-        let (rect, response) = ui.allocate_exact_size(vec2(78., 32.), egui::Sense::hover());
-        let color = egui::Rgba::from_rgba_unmultiplied(r, g, b, a);
-        ui.painter().rect_filled(rect, 4., color);
-        response.on_hover_text(format!("RGBA  {r:.2}  {g:.2}  {b:.2}  {a:.2}"));
-        ui.label(RichText::new(label).small().color(MUTED));
-    });
 }

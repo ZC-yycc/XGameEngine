@@ -318,7 +318,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### 给 Ground 换材质并检查引用
 
 1. [另存 XGame](#识别和另存工程)，打开 `showcase`，在 Hierarchy 选 `Ground`（编号 `#12`）。展开 Inspector 的 `render.material`，点第一行的 **Concrete.mat**。也可以在属性栏搜索 `render.material`。
-2. 搜索并点选 **BlueGloss.mat**。左侧只列出工程内容目录里的材质，重名时悬停查看路径。右侧显示材质基色、乘上实体基色后的色样、金属度和粗糙度。
+2. 搜索并点选 **BlueGloss.mat**。**Shared sphere** 显示共享材质，**Target #12** 显示 Ground 采用该材质后的效果。两者使用同一套默认灯光和项目画质。目标保留主网格的静止形状、朝向、缩放和实体颜色，模型贴图也参与渲染。看下方同一行的共享值和金色 **Entity override**。色块可悬停查看颜色乘数。点 **Cancel** 放弃。
 3. 点 **Apply Material**。也可以从 **Content Browser** 把 `.mat` 卡片直接拖到属性栏的材质名上。应用后 **Original** 自动开启，选中高亮暂时隐藏，手柄与选择保留。再点一次可恢复高亮。**Clear Reference** 只解除当前实体的绑定。用 `Ctrl+Z`、`Ctrl+Y` 检查变化，再按 `Ctrl+S` 保存场景。
 4. 看 **Roughness** 行。Ground 仍使用实体值 0.90。取消勾选 **Override**，这一行改为显示材质值 0.35。再勾选可继续编辑上次的实体值。**Metallic** 独立切换。未勾选时，面板优先显示材质值，其次取模型值，两者都不可用时显示“Unavailable”。
 5. 搜索 `roughness` 或 `roughness_override` 都能找到同一行。点字段名看实体保存的数值，右键 **Override** 可复制开关路径或查看开关详情。

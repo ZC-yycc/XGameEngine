@@ -108,6 +108,7 @@ pub struct EditorApp<'a> {
     viewport: Option<Viewport>,
     game: game::Game,
     camera_preview: camera_preview::Preview,
+    material_targets: Option<resource_picker::lighting::Targets>,
     show_collision: bool,
     particle_preview: Option<particles::Preview>,
     hud: Option<hud::Canvas>,
@@ -298,6 +299,7 @@ impl<'a> EditorApp<'a> {
             viewport: None,
             game: Default::default(),
             camera_preview: Default::default(),
+            material_targets: None,
             show_collision: false,
             particle_preview: None,
             hud: None,
@@ -361,6 +363,7 @@ impl<'a> EditorApp<'a> {
             .is_some_and(|viewport| viewport.size == size)
         {
             self.prepare_camera_preview(painter);
+            self.prepare_material_preview(painter);
             self.prepare_game(painter);
             return;
         }
@@ -385,6 +388,7 @@ impl<'a> EditorApp<'a> {
             context,
         });
         self.prepare_camera_preview(painter);
+        self.prepare_material_preview(painter);
         self.prepare_game(painter);
     }
 

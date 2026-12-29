@@ -277,6 +277,10 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_asset_renderer(&mut self) {
+        self.release_material_renderer();
+        if let Some(picker) = &mut self.windows.picker {
+            picker.lit = None;
+        }
         self.camera_preview.invalidate();
         self.game.invalidate();
         // 纹理与 GPU 连接可复用，但模型缓存和资源解析器绑定工程根，窗口尺寸不变也要替换。

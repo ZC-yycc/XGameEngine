@@ -4,6 +4,8 @@ use crate::{app::first_frame_tests::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_world::Material;
 
+mod lighting;
+
 const BLUE: &str = "guid://17e23593a51c476c2f1047b0ca0c4389";
 const GROUND: EntityId = EntityId::from_raw(12);
 
