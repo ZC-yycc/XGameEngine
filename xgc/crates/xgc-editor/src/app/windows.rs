@@ -60,7 +60,18 @@ impl Windows {
         self.draft.as_ref().is_some_and(project::Draft::dirty)
     }
 
+    #[cfg(windows)]
+    pub(super) fn pending_build(&self) -> bool {
+        self.export
+            .as_ref()
+            .is_some_and(super::export_game::Export::dirty)
+    }
+
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        #[cfg(windows)]
+        if self.pending_build() {
+            return Some((Tab::Build, "Save or cancel Build Profile changes first"));
+        }
         if self.pending_order() {
             Some((Tab::Scenes, "Save or cancel Scene List changes first"))
         } else if self.pending_settings() {
@@ -237,17 +248,18 @@ impl EditorApp<'_> {
             Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]
-            Tab::Build => !self.windows.exporting(),
+            Tab::Build => !self.windows.exporting() && !self.windows.pending_build(),
             _ => true,
         };
+        let running = self.windows.exporting();
         let mut commands = |ui: &mut Ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 close = ui
                     .add_enabled(can_close, egui::Button::new("Close"))
-                    .on_disabled_hover_text(if matches!(tab, Tab::Scenes | Tab::Project) {
-                        "Save or cancel changes first"
-                    } else {
+                    .on_disabled_hover_text(if running {
                         "Export in progress"
+                    } else {
+                        "Save or cancel changes first"
                     })
                     .clicked();
                 if can_dock

@@ -262,6 +262,14 @@ impl EditorApp<'_> {
             // 保存场景不提交工程设置。收起工作区后仍给每份草稿一个可点击的返回入口。
             let order = self.windows.pending_order();
             let settings = self.windows.pending_settings();
+            #[cfg(windows)]
+            if self.windows.pending_build()
+                && ui
+                    .button(RichText::new("Build draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(super::windows::Tab::Build);
+            }
             if order
                 && ui
                     .button(RichText::new("Scene List draft").color(GOLD))

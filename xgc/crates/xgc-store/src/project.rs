@@ -26,6 +26,10 @@ use crate::{
 use xgc_world::{ProjectComponents, WorldData};
 
 mod authoring;
+#[cfg(windows)]
+mod build;
+#[cfg(windows)]
+pub use build::{ProfileDocument, WindowsProfile};
 mod copy;
 mod native_plugins;
 mod output;

@@ -62,7 +62,7 @@
 - [x] [个人吸附步长、导航灵敏度、场景快捷键与默认值恢复](xgc/acceptance/m3-mouse/README.md#场景工具偏好)
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)
-- [ ] [构建配置复用与构建结果复验](Docs/差距分析.md#功能移植与验收范围)
+- [x] [Windows 构建配置复用、体检、启动复验、产物差异和旧包保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)
 - [ ] [页签重排与跨区移动、Scene 工具、Gizmos 和 Stats 工作窗口](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)

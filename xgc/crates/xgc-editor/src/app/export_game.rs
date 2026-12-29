@@ -1,215 +1,244 @@
-//! 编辑器只传递已保存工程与本次显式启动授权。命令行是唯一的导出实现。
-use super::{project::path_label, scene_prompt::line_input, theme::*, windows::Tab, EditorApp};
-use eframe::egui::{self, RichText};
-use std::os::windows::process::CommandExt;
-use std::path::Path;
-use std::process::Command;
-use std::thread::{self, JoinHandle};
+//! 构建窗口预览和导出使用同一配置。体检和启动复验运行在工作线程上。
+use super::{
+    project::path_label, scene_prompt::line_input, theme, theme::*, windows::Tab, EditorApp,
+};
+use eframe::egui::{self, Ui};
+use std::thread::JoinHandle;
+use task::{Action, Outcome};
+use xgc_base::scene_catalog::SceneCatalog;
+use xgc_host::build::WindowsBuild;
+use xgc_store::project::{ProfileDocument, WindowsProfile};
+
+mod profile;
+mod task;
 
 #[derive(Default)]
 pub(super) struct Export {
+    document: Option<ProfileDocument>,
+    draft: Option<WindowsProfile>,
+    defaults: Option<(String, SceneCatalog)>,
+    preview: Option<Result<WindowsBuild, String>>,
     path: String,
-    focus: bool,
-    job: Option<JoinHandle<Result<String, String>>>,
-    result: Option<Result<String, String>>,
+    job: Option<JoinHandle<Result<Outcome, String>>>,
+    result: Option<Outcome>,
+    message: Option<String>,
 }
 
 impl Export {
     pub(super) fn running(&self) -> bool {
         self.job.is_some()
     }
+    pub(super) fn dirty(&self) -> bool {
+        self.draft
+            .as_ref()
+            .zip(self.document.as_ref())
+            .is_some_and(|(d, base)| d != base.profile())
+    }
+
+    fn overview(&mut self, ui: &mut Ui, catalog: &SceneCatalog) {
+        let Some(document) = &self.document else {
+            ui.colored_label(GOLD, profile::INVALID);
+            return;
+        };
+        let Some(preview) = &self.preview else { return };
+        let plan = match preview {
+            Ok(plan) => plan,
+            Err(error) => {
+                ui.colored_label(GOLD, error);
+                return;
+            }
+        };
+        let current = document.profile();
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(MUTED, "Windows x64");
+            ui.separator();
+            ui.add(egui::Label::new(&plan.executable).truncate())
+                .on_hover_text(&plan.executable);
+            ui.label(&plan.app.version);
+            ui.separator();
+            ui.label(profile::quality(current.quality));
+            ui.colored_label(
+                MUTED,
+                if current.diagnostics {
+                    "Diagnostics on"
+                } else {
+                    "Diagnostics off"
+                },
+            );
+        });
+        ui.horizontal(|ui| {
+            let order = &catalog.build_order;
+            ui.menu_button(format!("Build order  {}", order.len()), |ui| {
+                if order.is_empty() {
+                    ui.label("No scenes in build order");
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(220.)
+                    .show(ui, |ui| {
+                        for (i, scene) in order.iter().enumerate() {
+                            ui.label(format!("{i}    {scene}"));
+                        }
+                    });
+            })
+            .response
+            .on_hover_ui(|ui| {
+                for (i, scene) in order.iter().take(12).enumerate() {
+                    ui.label(format!("{i}    {scene}"));
+                }
+            });
+            ui.colored_label(
+                MUTED,
+                if current.scene.is_some() {
+                    "Startup override"
+                } else {
+                    "Startup"
+                },
+            );
+            ui.add(egui::Label::new(&plan.startup).truncate())
+                .on_hover_text(&plan.startup);
+        });
+        ui.horizontal(|ui| {
+            let default = plan.directory.to_string_lossy();
+            let (label, path) = if self.path.trim().is_empty() {
+                ("Output", default.as_ref())
+            } else {
+                ("Override", self.path.trim())
+            };
+            ui.colored_label(MUTED, label);
+            ui.add(egui::Label::new(path).truncate())
+                .on_hover_text(path);
+        });
+        ui.add_enabled_ui(!self.running(), |ui| {
+            line_input(
+                ui,
+                &mut self.path,
+                "Override for this export only (absolute folder)",
+                false,
+            );
+        });
+    }
 }
 
 impl EditorApp<'_> {
     pub(super) fn request_export(&mut self) {
-        self.windows.export.get_or_insert_with(|| Export {
-            focus: true,
-            ..Default::default()
-        });
+        if self.windows.export.is_none() {
+            let Some(session) = self.state.project.as_ref() else {
+                return;
+            };
+            let mut panel = Export::default();
+            panel.load(session);
+            self.windows.export = Some(panel);
+        }
         self.open_tab(Tab::Build);
     }
 
-    fn export_command(&self, output: &str) -> Result<Command, String> {
-        if self.state.is_playing() || self.state.is_dirty() {
-            return Err("Stop Play and save the scene first".into());
-        }
-        if let Some((_, message)) = self.windows.pending_change() {
-            return Err(message.into());
-        }
-        let session = self.state.project.as_ref().ok_or("Open a project first")?;
-        let cli = std::env::current_exe()
-            .map_err(|e| e.to_string())?
-            .with_file_name("xgc.exe");
-        if !cli.is_file() {
-            return Err("xgc.exe is missing. Build xgc-cli with the editor.".into());
-        }
-        let mut cmd = Command::new(cli);
-        cmd.creation_flags(0x08000000)
-            .arg("export-game")
-            .arg(session.root());
-        if !output.is_empty() {
-            if !Path::new(output).is_absolute() {
-                return Err("Use an absolute output path or leave it blank".into());
-            }
-            cmd.arg(output);
-        }
-        // 先逐对验证启动者已授权的完整集合，不能把打开陌生工程等同于执行许可。
-        let plugins = &session.manifest().native_plugins;
-        self.play_trust.check(plugins)?;
-        for plugin in plugins {
-            cmd.arg("--trust-native-plugin").arg(format!(
-                "{}:{}",
-                plugin.library_sha256, plugin.metadata_sha256
-            ));
-        }
-        Ok(cmd)
-    }
-
-    // 任务生命周期与页签分开。即使切到其他窗口或全屏，完成后仍能解除写保护。
-    pub(super) fn poll_export(&mut self, ctx: &egui::Context) {
-        let Some(panel) = &mut self.windows.export else {
-            return;
-        };
-        if panel.job.as_ref().is_some_and(|job| job.is_finished()) {
-            panel.result = Some(
-                panel
-                    .job
-                    .take()
-                    .unwrap()
-                    .join()
-                    .unwrap_or_else(|_| Err("Export interrupted".into())),
-            );
-        }
-        if panel.running() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        }
-    }
-
-    pub(super) fn show_export(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn show_export(&mut self, ui: &mut Ui) {
         let Some(mut panel) = self.windows.export.take() else {
             return;
         };
+        let Some(session) = &self.state.project else {
+            return;
+        };
+        let m = session.manifest();
+        if !panel
+            .defaults
+            .as_ref()
+            .is_some_and(|(name, scenes)| name == &m.name && scenes == &m.scene_catalog)
+        {
+            panel.refresh(session);
+        }
         let busy = panel.running();
-        let pending = self.windows.pending_change();
+        let pending = self.windows.pending_change().map(|(_, s)| s).or_else(|| {
+            if self.state.is_playing() {
+                Some("Stop Play first")
+            } else if self.state.is_dirty() {
+                Some("Save the current scene first")
+            } else {
+                None
+            }
+        });
         let mut close = false;
         let mut scenes = false;
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icon(ui, Icon::Cube, BLUE);
-                    ui.strong("Export Windows Game")
-                        .on_hover_text("Unsigned 64-bit build. Tests launch after export.");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        scenes = ui.button("Open Scene List").clicked();
-                    });
-                });
-                if let Some(loc) = &self.location {
-                    path_label(ui, &loc.path, self.recent.roots(), None, INK)
-                        .on_hover_text(&loc.path);
-                }
-                if let Some(p) = &self.state.project {
-                    let catalog = &p.manifest().scene_catalog;
-                    ui.horizontal(|ui| {
-                        ui.colored_label(MUTED, "Startup");
-                        ui.add(egui::Label::new(&catalog.entry_scene).truncate())
-                            .on_hover_text(&catalog.entry_scene);
-                        ui.separator();
-                        let order = &catalog.build_order;
-                        ui.label(format!("Build order  {}", order.len()))
-                            .on_hover_ui(|ui| {
-                                for (i, scene) in order.iter().enumerate() {
-                                    ui.label(format!("{i}  {scene}"));
-                                }
-                            });
-                    });
-                }
-                ui.label("Output folder");
-                ui.add_enabled_ui(!busy, |ui| {
-                    line_input(
-                        ui,
-                        &mut panel.path,
-                        "Absolute path or use export.windows.json",
-                        std::mem::take(&mut panel.focus),
-                    );
-                });
-                if let Some((_, message)) = pending {
-                    ui.colored_label(GOLD, message);
-                } else if self.state.is_playing() {
-                    ui.colored_label(GOLD, "Stop Play first");
-                } else if self.state.is_dirty() {
-                    ui.colored_label(GOLD, "Save the current scene first");
-                }
-                if busy {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Checking, packaging and testing launch...");
-                    });
-                }
-                if let Some(result) = &panel.result {
-                    let (color, text) = match result {
-                        Ok(s) => (GREEN, s),
-                        Err(s) => (GOLD, s),
-                    };
-                    ui.add(
-                        egui::Label::new(RichText::new(text).color(color))
-                            .wrap()
-                            .selectable(true),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            !busy
-                                && pending.is_none()
-                                && !self.state.is_playing()
-                                && !self.state.is_dirty(),
-                            egui::Button::new("Export"),
-                        )
-                        .clicked()
-                    {
-                        match self.export_command(panel.path.trim()) {
-                            Ok(mut cmd) => {
-                                panel.result = None;
-                                panel.job = Some(thread::spawn(move || {
-                                    let output = cmd
-                                        .output()
-                                        .map_err(|e| format!("Could not start export. {e}"))?;
-                                    let stdout = String::from_utf8_lossy(&output.stdout);
-                                    if output.status.success() {
-                                        let path = stdout
-                                            .lines()
-                                            .rev()
-                                            .find_map(|l| l.strip_prefix("export-game: "))
-                                            .ok_or("No output path returned")?;
-                                        let mut summary = format!("Launch verified\n{path}");
-                                        let mut warnings = stdout.lines().filter_map(|line| {
-                                            line.strip_prefix("  warning: [text.system_font] ")
-                                        });
-                                        if let Some(first) = warnings.next() {
-                                            let count = warnings.count() + 1;
-                                            summary.push_str(&format!(
-                                                "\nFont warnings ({count} characters)\n{first}"
-                                            ));
-                                        }
-                                        Ok(summary)
-                                    } else {
-                                        Err(format!(
-                                            "{}\n{stdout}",
-                                            String::from_utf8_lossy(&output.stderr)
-                                        ))
-                                    }
-                                }));
-                                ui.ctx().request_repaint();
-                            }
-                            Err(e) => panel.result = Some(Err(e)),
-                        }
-                    }
-                    if panel.result.is_none() {
-                        close = ui.add_enabled(!busy, egui::Button::new("Cancel")).clicked();
-                    }
-                });
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Cube, BLUE);
+            ui.strong("Export Windows Game")
+                .on_hover_text("Unsigned 64-bit build. Export tests the player before publishing.");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                scenes = ui.button("Open Scene List").clicked();
             });
+        });
+        if panel.draft.is_some() {
+            panel.edit(ui, session, !self.state.is_playing() && !busy);
+        } else {
+            if let Some(loc) = &self.location {
+                path_label(ui, &loc.path, self.recent.roots(), None, INK).on_hover_text(&loc.path);
+            }
+            let mut action = None;
+            ui.horizontal_wrapped(|ui| {
+                let ready = !busy && pending.is_none() && panel.document.is_some();
+                if ui
+                    .add_enabled(
+                        ready && matches!(panel.preview, Some(Ok(_))),
+                        egui::Button::new("Export"),
+                    )
+                    .clicked()
+                {
+                    action = Some(Action::Build);
+                }
+                if ui
+                    .add_enabled(ready, egui::Button::new("Check Project"))
+                    .clicked()
+                {
+                    action = Some(Action::Check);
+                }
+                if ui
+                    .add_enabled(
+                        !busy && !self.state.is_playing() && panel.document.is_some(),
+                        egui::Button::new("Edit Profile"),
+                    )
+                    .clicked()
+                {
+                    panel.draft = panel.document.as_ref().map(|doc| doc.profile().clone());
+                    panel.message = None;
+                    panel.result = None;
+                }
+                if ui.add_enabled(!busy, egui::Button::new("Reload")).clicked() {
+                    panel.load(session);
+                }
+                close = ui.add_enabled(!busy, egui::Button::new("Cancel")).clicked();
+            });
+            if let Some(action) = action {
+                panel.message = None;
+                panel.result = None;
+                if let Err(e) = self.start_build_task(&mut panel, action) {
+                    panel.message = Some(e);
+                }
+                ui.ctx().request_repaint();
+            }
+            if let Some(message) = pending {
+                ui.colored_label(GOLD, message);
+            }
+            if let Some(message) = &panel.message {
+                ui.colored_label(GOLD, message);
+            }
+            if panel.running() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Running build tools...");
+                });
+            } else if let Some(result) = &mut panel.result {
+                if result.show(ui) {
+                    panel.result = None;
+                }
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("build-overview")
+                    .show(ui, |ui| {
+                        ui.set_max_width(ui.available_width().min(880.));
+                        panel.overview(ui, &m.scene_catalog);
+                    });
+            }
+        }
         if close {
             self.windows.close(Tab::Build);
         } else {

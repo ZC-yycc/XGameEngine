@@ -1,4 +1,32 @@
-//! 极简图片读取：只支持二进制 PPM（P6），用于 UI 图片调试。
+//! 调试图像读写和 Windows 应用图标的像素校验与编码。
+
+// 只将解码后的像素写入 .ico 资源，避免把源图附带的路径、注释等一并发布。
+#[cfg(windows)]
+pub fn windows_icon(input: &[u8]) -> Result<Vec<u8>, String> {
+    let mut reader = png::Decoder::new(input)
+        .read_info()
+        .map_err(|e| format!("icon：{e}"))?;
+    let info = reader.info();
+    if (info.width, info.height) != (256, 256)
+        || info.bit_depth != png::BitDepth::Eight
+        || info.color_type != png::ColorType::Rgba
+        || info.animation_control.is_some()
+    {
+        return Err("icon 须为 256×256 的 RGBA8 静态 PNG".into());
+    }
+    let mut pixels = vec![0; 256 * 256 * 4];
+    reader
+        .next_frame(&mut pixels)
+        .map_err(|e| format!("icon：{e}"))?;
+    let mut encoded = Vec::new();
+    let mut encoder = png::Encoder::new(&mut encoded, 256, 256);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder
+        .write_header()
+        .and_then(|mut w| w.write_image_data(&pixels))
+        .map_err(|e| format!("icon：{e}"))?;
+    Ok(encoded)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageData {

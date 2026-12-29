@@ -7,21 +7,13 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use xgc_asset::game::GameLaunch;
 
-pub(super) fn version(raw: &str) -> Result<Vec<u8>, String> {
-    let invalid = || "version 须为三个 0 至 65535 的十进制数，例如 1.0.0".to_string();
-    let parts: Vec<_> = raw
-        .split('.')
-        .map(|s| s.parse::<u16>().map_err(|_| invalid()))
-        .collect::<Result<_, _>>()?;
-    let [major, minor, patch] = parts.as_slice() else {
-        return Err(invalid());
-    };
+pub(super) fn version([major, minor, patch]: [u16; 3]) -> Vec<u8> {
     // VS_VERSION_INFO 的数值部分按 DWORD 对齐，文件版本和产品版本保持相同。
     let mut words = vec![0u16, 52, 0];
     words.extend("VS_VERSION_INFO\0".encode_utf16());
     words.push(0);
-    let high = (u32::from(*major) << 16) | u32::from(*minor);
-    let low = u32::from(*patch) << 16;
+    let high = (u32::from(major) << 16) | u32::from(minor);
+    let low = u32::from(patch) << 16;
     for v in [
         0xfeef04bd, 0x10000, high, low, high, low, 0x3f, 0, 0x40004, 1, 0, 0, 0,
     ] {
@@ -29,34 +21,7 @@ pub(super) fn version(raw: &str) -> Result<Vec<u8>, String> {
         words.push((v >> 16) as u16);
     }
     words[0] = (words.len() * 2) as u16;
-    Ok(words.into_iter().flat_map(u16::to_le_bytes).collect())
-}
-
-// 只将解码后的像素写入 .ico 资源，避免把源图附带的路径、注释等一并发布。
-pub(super) fn icon(input: &[u8]) -> Result<Vec<u8>, String> {
-    let mut reader = png::Decoder::new(input)
-        .read_info()
-        .map_err(|e| format!("icon：{e}"))?;
-    let info = reader.info();
-    if (info.width, info.height) != (256, 256)
-        || info.bit_depth != png::BitDepth::Eight
-        || info.color_type != png::ColorType::Rgba
-        || info.animation_control.is_some()
-    {
-        return Err("icon 须为 256×256 的 RGBA8 静态 PNG".into());
-    }
-    let mut pixels = vec![0; 256 * 256 * 4];
-    reader
-        .next_frame(&mut pixels)
-        .map_err(|e| format!("icon：{e}"))?;
-    let mut encoded = Vec::new();
-    let mut encoder = png::Encoder::new(&mut encoded, 256, 256);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder
-        .write_header()
-        .and_then(|mut w| w.write_image_data(&pixels))
-        .map_err(|e| format!("icon：{e}"))?;
-    Ok(encoded)
+    words.into_iter().flat_map(u16::to_le_bytes).collect()
 }
 
 pub(super) fn write(

@@ -3,6 +3,8 @@
 #![deny(unsafe_code)]
 
 mod audio;
+#[cfg(windows)]
+pub mod build;
 mod clock;
 mod cooked;
 mod preferences;

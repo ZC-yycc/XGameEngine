@@ -19,6 +19,8 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
     enter(ui, root.to_str().unwrap());
 }
 
+#[cfg(windows)]
+mod build;
 mod collect;
 mod settings;
 mod windows;

@@ -8,6 +8,27 @@ fn project(root: &Path) -> PathBuf {
 }
 
 #[test]
+fn game_export_rejects_changed_window_settings_before_publishing() {
+    let root = Temp::new("game-settings");
+    let game = project(&root.0);
+    let session = xgc_store::ProjectSession::open(&game).unwrap();
+    let revision = session.windows_profile().unwrap().revision(&session);
+    fs::write(game.join("export.windows.json"), r#"{"name":"Other"}"#).unwrap();
+    let target = root.0.join("unpublished");
+    let result = xgc()
+        .arg("export-game")
+        .arg(&game)
+        .arg(&target)
+        .arg("--expect-settings")
+        .arg(revision)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("settings.changed"));
+    assert!(!target.exists());
+}
+
+#[test]
 fn game_export_rejects_profile_paths_and_implicit_authorization() {
     let root = Temp::new("game-bounds");
     let game = project(&root.0);

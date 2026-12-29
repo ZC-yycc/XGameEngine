@@ -27,6 +27,8 @@ serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader"] }
+
+[target.'cfg(windows)'.dev-dependencies]
 png = "0.17"
 
 [build-dependencies]

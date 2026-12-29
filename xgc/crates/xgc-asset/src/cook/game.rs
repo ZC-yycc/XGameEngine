@@ -155,6 +155,65 @@ fn inspect(dir: &Path, id: &GameId) -> Result<Option<Receipt>, String> {
     Ok(Some(receipt))
 }
 
+/// 只比较已复核的清单，编辑器无需再次读取可能已经换走的旧目录。
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BuildReport {
+    pub previous: Option<String>,
+    pub package: String,
+    pub entry: String,
+    pub items: Vec<BuildItem>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BuildItem {
+    pub path: String,
+    pub size: u64,
+    pub change: BuildChange,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuildChange {
+    Added,
+    Removed,
+    Changed,
+    Unchanged,
+}
+
+impl BuildReport {
+    fn compare(old: Option<&Receipt>, new: &Receipt) -> Self {
+        let mut items = Vec::new();
+        for (path, file) in &new.files {
+            let change = match old.and_then(|r| r.files.get(path)) {
+                Some(previous) if previous.hash == file.hash => BuildChange::Unchanged,
+                Some(_) => BuildChange::Changed,
+                None => BuildChange::Added,
+            };
+            items.push(BuildItem {
+                path: path.clone(),
+                size: file.size,
+                change,
+            });
+        }
+        if let Some(old) = old {
+            for (path, file) in &old.files {
+                if !new.files.contains_key(path) {
+                    items.push(BuildItem {
+                        path: path.clone(),
+                        size: file.size,
+                        change: BuildChange::Removed,
+                    });
+                }
+            }
+        }
+        Self {
+            previous: old.map(|r| r.package.clone()),
+            package: new.package.clone(),
+            entry: new.entry.clone(),
+            items,
+        }
+    }
+}
+
 /// 在同盘带标记的暂存目录组装玩家目录，打包锁与开发用临时文件不随成品搬迁。
 /// build 取得普通组包的输出位置及独立玩家目录，须在返回前完成启动复验。
 pub fn publish(
@@ -162,7 +221,7 @@ pub fn publish(
     output: &Path,
     id: &GameId,
     build: impl FnOnce(&Path, &Path) -> Result<GameLaunch, String>,
-) -> Result<(), String> {
+) -> Result<BuildReport, String> {
     let source = resolve_path(project)?;
     let output = output_path(output)?;
     reject_nested_package(&output)?;
@@ -230,5 +289,5 @@ pub fn publish(
         }
         return Err(format!("切换玩家目录失败：{err}"));
     }
-    Ok(())
+    Ok(BuildReport::compare(old.as_ref(), &receipt))
 }

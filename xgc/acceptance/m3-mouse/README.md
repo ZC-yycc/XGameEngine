@@ -212,6 +212,25 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
 - 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
 
+## Windows 构建配置
+
+从仓库根目录按[Windows 导出](../../docs/user-guide.md#导出-windows-独立游戏)操作。三档复验用已准备且含原生插件的 XGame，不提供插件授权。实际构建只在无插件临时工程中执行。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/build-profile-$([guid]::NewGuid())").FullName
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player --bins
+$env:XGC_PLAYER = (Resolve-Path xgc/target/debug/xgc-player.exe).Path
+$env:XGC_EXPORT_CLI = (Resolve-Path xgc/target/debug/xgc.exe).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture build_profiles_ game_export_ docked_windows_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_project_check -- --include-ignored --nocapture game_export_
+```
+
+- 三档检查 `overview-*`、`edited-*`、`profile-side-*`、`order-side-*` 和 `denied-*`。切换、隐藏和找回草稿，核对无授权时未启动导出，源工程保留全部文件摘要与修改时间。
+- 临时工程检查配置覆盖的入口与实际登记不同、版本或图标无效、父目录越界、保存冲突和导出进程收到过期配置。体检后不应出现输出目录。
+- 首次导出使用临时绝对路径，第二次使用配置目录。损坏输入文件重试，核对旧程序、清单和内容包。修复后改版本再导出，检查 `report-*` 中的程序变化、启动结果和前后包身份。另用 CLI 迁移成品并运行 `--verify`。
+
 ## 工程设置
 
 从仓库根目录运行。按[工程设置](../../docs/user-guide.md#工程设置)操作，确保独立播放器和同目录 CLI 都是当前构建。按本机实际位置替换路径。
