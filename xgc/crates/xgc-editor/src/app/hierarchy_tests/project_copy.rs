@@ -30,7 +30,7 @@ fn long_root(tmp: &Scratch, branch: &str) -> std::path::PathBuf {
     let parent = tmp.0.join("共同的制作目录".repeat(7)).join(branch);
     fs::create_dir_all(&parent).unwrap();
     let root = parent.join("跳台 试作 1440");
-    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new()).unwrap();
+    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new(), &[]).unwrap();
     root
 }
 
@@ -135,7 +135,7 @@ fn long_project_name_keeps_its_version_when_the_name_itself_is_too_wide() {
     let tmp = Scratch::new();
     let name = format!("{}-B2026", "跳台完整版".repeat(12));
     let root = tmp.0.join(&name);
-    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new()).unwrap();
+    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new(), &[]).unwrap();
     let mut ui = workspace(&root);
     let frame = ui.frame(vec![]);
     let label = frame

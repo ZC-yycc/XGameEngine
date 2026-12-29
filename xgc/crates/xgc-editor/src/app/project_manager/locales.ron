@@ -1,0 +1,34 @@
+{
+    "stars": {
+        "zh-CN": "点亮星星   {n} / {total}",
+        "zh-TW": "點亮星星   {n} / {total}",
+        "en": "Light the stars   {n} / {total}",
+        "ja": "星を灯そう   {n} / {total}",
+        "ko": "별 켜기   {n} / {total}",
+        "ru": "Зажгите звёзды   {n} / {total}",
+    },
+    "move": {
+        "zh-CN": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   移动      {key:Rescue}   返回起点",
+        "zh-TW": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   移動      {key:Rescue}   返回起點",
+        "en": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   Move      {key:Rescue}   Back to start",
+        "ja": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   移動      {key:Rescue}   スタートに戻る",
+        "ko": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   이동      {key:Rescue}   시작점으로",
+        "ru": "{key:MoveY+} {key:MoveX-} {key:MoveY-} {key:MoveX+}   Движение      {key:Rescue}   На старт",
+    },
+    "won": {
+        "zh-CN": "全部点亮！",
+        "zh-TW": "全部點亮！",
+        "en": "All stars lit!",
+        "ja": "すべての星が点灯！",
+        "ko": "모든 별을 켰습니다!",
+        "ru": "Все звёзды зажжены!",
+    },
+    "again": {
+        "zh-CN": "{key:Interact}   再玩一次",
+        "zh-TW": "{key:Interact}   再玩一次",
+        "en": "{key:Interact}   Play again",
+        "ja": "{key:Interact}   もう一度",
+        "ko": "{key:Interact}   다시 하기",
+        "ru": "{key:Interact}   Ещё раз",
+    },
+}

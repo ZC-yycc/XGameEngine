@@ -13,7 +13,7 @@ fn fixture(root: &Path) -> String {
             paths: vec!["Scripts/game.lua".into()],
         },
     ));
-    ProjectSession::create(root, "main", &world).unwrap();
+    ProjectSession::create(root, "main", &world, &[]).unwrap();
     let path = root.join("project.xgc");
     let mut manifest = load_project(&path).unwrap();
     manifest.quality.msaa = Some(4);

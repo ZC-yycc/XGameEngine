@@ -19,6 +19,8 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
     enter(ui, root.to_str().unwrap());
 }
 
+mod collect;
+
 #[test]
 fn new_project_controls_reach_lua_and_follow_author_edits() {
     use egui::Key::{Space, A, D, J, S, W};

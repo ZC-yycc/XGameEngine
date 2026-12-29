@@ -150,16 +150,21 @@ fn secondary_drag_over_handle_never_edits_an_object() {
 
 #[test]
 fn real_pointer_drag_accumulates_whole_gesture() {
-    check_drag(0.);
-    check_drag(4.5); // 离相机仅半米，手柄已缩短，位移仍要跟随指针。
+    check_drag([0.; 3], false);
+    check_drag([0., 0., 4.5], false); // 离相机仅半米，手柄已缩短，位移仍要跟随指针。
 }
 
-fn check_drag(depth: f32) {
+#[test]
+fn snapping_a_translation_preserves_the_other_two_coordinates() {
+    check_drag([0.2, 0.4, 0.13], true);
+}
+
+fn check_drag(start: [f32; 3], snapping: bool) {
     let mut app = EditorApp::new(EditorState::demo(), Default::default());
     let id = app.state.entities()[1].id;
-    app.state.set_entity_position(id, [0., 0., depth]).unwrap();
+    app.state.set_entity_position(id, start).unwrap();
     app.state.select(Some(id));
-    app.snap = false;
+    app.snap = snapping;
     app.gizmo_mode = GizmoMode::Translate;
 
     let ctx = egui::Context::default();
@@ -169,8 +174,9 @@ fn check_drag(depth: f32) {
     let size = [rect.width(), rect.height()];
     let mvp = camera_view_projection(app.state.world(), SCREEN[0] as u32, SCREEN[1] as u32)
         .expect("demo 场景应有相机");
-    let origin = project(mvp, [0.0, 0.0, depth], size).unwrap() + rect.min.to_vec2();
-    let unit = project(mvp, [1.0, 0.0, depth], size).unwrap() + rect.min.to_vec2();
+    let [x, y, z] = start;
+    let origin = project(mvp, start, size).unwrap() + rect.min.to_vec2();
+    let unit = project(mvp, [x + 1., y, z], size).unwrap() + rect.min.to_vec2();
     let direction = (unit - origin).normalized();
     let pixels_per_unit = (unit - origin).length();
     let end = origin + direction * pixels_per_unit.min(70.);
@@ -209,10 +215,13 @@ fn check_drag(depth: f32) {
     );
 
     let position = app.state.entity_position(id).expect("demo 实体应可读位置");
-    let expected = total_pixels / pixels_per_unit;
+    let mut expected = x + total_pixels / pixels_per_unit;
+    if snapping {
+        expected = crate::snap(expected, app.grid);
+    }
     assert!(
         (position[0] - expected).abs() < 0.001,
         "真实拖动应走完累计位移：期望 x≈{expected:.3}，实际 {position:?}（每帧增量不应覆盖整次拖动）"
     );
-    assert!(position[1].abs() < 1e-4 && (position[2] - depth).abs() < 1e-4);
+    assert_eq!(&position[1..], &start[1..], "X 轴拖动不应吸附 Y 和 Z");
 }

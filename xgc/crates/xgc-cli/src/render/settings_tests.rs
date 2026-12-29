@@ -3,7 +3,7 @@
 fn localized_shot_matches_the_displayed_text() {
     let root = super::scratch::Scratch::new();
     let world = xgc_world::World::new();
-    xgc_store::ProjectSession::create(&root.0, "main", &world).unwrap();
+    xgc_store::ProjectSession::create(&root.0, "main", &world, &[]).unwrap();
     let path = root.0.join("project.xgc");
     let mut manifest = xgc_store::load_project(&path).unwrap();
     manifest.input = Some("input.ron".into());

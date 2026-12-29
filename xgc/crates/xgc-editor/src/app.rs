@@ -520,28 +520,24 @@ impl<'a> EditorApp<'a> {
                 drag.accumulated +=
                     response.drag_delta().dot(drag.direction) / drag.pixels_per_unit;
                 let amount = drag.accumulated;
+                let axis = drag
+                    .axis
+                    .iter()
+                    .position(|value| value.abs() > 0.5)
+                    .expect("手柄必须对应一条坐标轴");
                 match drag.mode {
                     GizmoMode::Translate => {
-                        let mut next = [
-                            drag.start[0] + drag.axis[0] * amount,
-                            drag.start[1] + drag.axis[1] * amount,
-                            drag.start[2] + drag.axis[2] * amount,
-                        ];
+                        // 拖动单轴时，另外两轴即使不在网格线上也保持原值。
+                        let mut next = drag.start;
+                        next[axis] += amount;
                         if self.snap {
-                            for value in &mut next {
-                                *value = snap(*value, self.grid);
-                            }
+                            next[axis] = snap(next[axis], self.grid);
                         }
                         if let Err(err) = self.state.set_entity_position(drag.entity, next) {
                             self.status = Some(err);
                         }
                     }
                     GizmoMode::Scale => {
-                        let axis = drag
-                            .axis
-                            .iter()
-                            .position(|value| value.abs() > 0.5)
-                            .unwrap_or(0);
                         let mut scale = drag.start_scale;
                         scale[axis] = (scale[axis] + amount).max(0.01);
                         if self.snap {

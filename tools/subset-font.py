@@ -21,6 +21,7 @@ def repertoire(extra):
     paths = [
         ROOT / "projects/Dawnline/locales.ron",
         ROOT / "projects/XGame/locales.ron",
+        CRATES / "xgc-editor/src/app/project_manager/locales.ron",
         CRATES / "xgc-base/src/language.rs",
         CRATES / "xgc-host/src/window/settings/words.rs",
         CRATES / "xgc-render/src/font.rs",

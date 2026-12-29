@@ -287,6 +287,13 @@ function Write-XgcLaunchers([string]$Dir, [string]$Trust, [string]$Publisher) {
     }
     $help = @(
         'XGame Core / XGame'
+        ''
+        '从空目录制作第一关'
+        '双击 xgc-editor.exe，点左上角「工程」，拖入工具包外的空文件夹。'
+        '选「收集关」并创建。拖动星星的红、绿轴改变路线，按 Ctrl+S 保存。'
+        '点 Play，用 WASD 移动，点亮三颗星。停止后点「导出游戏」，把整个游戏目录交给玩家。'
+        ''
+        '打开随附的 XGame 示例'
         '仅在信任这份构建及其原生插件时使用以下启动器。'
         'Open-Editor.cmd  打开可编辑的示例项目 projects\XGame。'
         'Play-XGame.cmd   启动已打包的游戏 package，编辑工程后需重新打包才能生效。'

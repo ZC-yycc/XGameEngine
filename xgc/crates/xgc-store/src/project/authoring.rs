@@ -11,7 +11,7 @@ use std::{
     io::{ErrorKind, Write},
     path::Path,
 };
-use xgc_base::path::normalize_project_relative;
+use xgc_base::path::{is_source_asset, normalize_project_relative};
 use xgc_world::World;
 
 fn scene_path(name: &str) -> Result<String> {
@@ -41,7 +41,12 @@ impl ProjectSession {
     }
 
     /// 只接受独立的新目录或空目录。工程名取自目录，首个世界只用内建组件。
-    pub fn create(root: &Path, first: &str, world: &World) -> Result<Self> {
+    pub fn create(
+        root: &Path,
+        first: &str,
+        world: &World,
+        assets: &[(&str, &[u8])],
+    ) -> Result<Self> {
         const INPUT: &str = "input.ron";
         let root = new_directory(root)?;
         let path = scene_path(first)?;
@@ -91,6 +96,13 @@ impl ProjectSession {
         output
             .file(Path::new(INPUT))?
             .write_all(include_bytes!("input.ron"))?;
+        // 模板只提供普通项目资产。与场景共用独占创建和失败清理，不在清单发布后补文件。
+        for &(name, bytes) in assets {
+            if normalize_project_relative(name).as_deref() != Ok(name) || !is_source_asset(name) {
+                return Err(StoreError::Format(format!("新工程资产路径无效：{name}")));
+            }
+            output.file(Path::new(name))?.write_all(bytes)?;
+        }
         output.file(Path::new(&path))?.write_all(&bytes)?;
         // 清单是完成标记。所需文件就绪后再独占发布。
         create_document(

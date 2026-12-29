@@ -20,6 +20,26 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
+#[test]
+fn failed_seed_preserves_the_empty_folder_and_never_publishes_a_manifest() {
+    let parent = temp("seed");
+    let root = parent.join("起步");
+    std::fs::create_dir(&root).unwrap();
+    for invalid in [
+        "../outside.lua",
+        "project.xgc",
+        "input.ron",
+        "Scripts/Play.lua",
+    ] {
+        let assets: &[(&str, &[u8])] = &[("Scripts/Play.lua", b"-- one"), (invalid, b"-- two")];
+        assert!(ProjectSession::create(&root, "Main", &World::new(), assets).is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+        assert!(!parent.join("outside.lua").exists());
+    }
+    std::fs::remove_dir(&root).unwrap();
+    std::fs::remove_dir(parent).unwrap();
+}
+
 fn manifest() -> ProjectManifest {
     ProjectManifest {
         format_version: PROJECT_FORMAT_VERSION,

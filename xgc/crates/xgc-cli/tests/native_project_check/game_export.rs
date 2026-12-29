@@ -3,7 +3,7 @@ use super::*;
 
 fn project(root: &Path) -> PathBuf {
     let game = root.join("游戏 源码");
-    xgc_store::ProjectSession::create(&game, "main", &World::new()).unwrap();
+    xgc_store::ProjectSession::create(&game, "main", &World::new(), &[]).unwrap();
     game
 }
 

@@ -38,7 +38,7 @@ fn project(root: &Path) {
             paths: vec!["Scripts/slot.lua".into()],
         },
     ));
-    ProjectSession::create(root, "入口", &world).unwrap();
+    ProjectSession::create(root, "入口", &world, &[]).unwrap();
     fs::write(
         root.join("Scripts/slot.lua"),
         r#"

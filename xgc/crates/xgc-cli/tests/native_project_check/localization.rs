@@ -13,7 +13,7 @@ fn fixture(root: &Path) {
         text: "loc://hud.count?n=0".into(),
         ..Default::default()
     },));
-    xgc_store::ProjectSession::create(root, "main", &world).unwrap();
+    xgc_store::ProjectSession::create(root, "main", &world, &[]).unwrap();
 }
 
 #[test]

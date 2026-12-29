@@ -52,6 +52,20 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CR
 
 [复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 从空目录制作收集关
+
+先构建同一版本的 Windows 工具包。以下命令在仓库根目录执行，需要 wgpu 和两个尚不存在的输出目录。第一条测试使用编辑器面板创建三个独立工程，点选第一颗星并试玩。第二条使用[回放脚本](scripts/verify_collect.py)检查三份工程，导出第一份，校验独立程序和包内的脚本、六语文本、键位。
+
+```powershell
+$env:XGC_COLLECT_OUTPUT = (New-Item -ItemType Directory -Path 'tmp/collect-projects').FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level_at_three_widths -- --ignored --test-threads=1
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COLLECT_OUTPUT tmp/collect-play --bin dist/XGC
+```
+
+默认路线为上、右、下。原生工程和导出包都先完整跑一局，再换一份数据目录，收一颗后关进程，重开接着通关，再重开按 E 清零。对照四段逐帧轨迹、十张截图以及存档中点亮的数量。工程和游戏目录中的文件摘要和时间戳应保持不变。
+
+用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level` 另测改线、越界和另存。人工制作步骤见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)。独立开发者制作与[干净目标机交接](../dawnline/README.md#目标机交接)须另行记录。
+
 ## 材质绑定与引用定位
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。

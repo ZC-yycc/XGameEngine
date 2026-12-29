@@ -11,13 +11,23 @@ use std::path::{Path, PathBuf};
 use xgc_store::ProjectSession;
 use xgc_world::World;
 
+mod collect;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Template {
+    #[default]
+    Empty,
+    Demo,
+    Collect,
+}
+
 #[derive(Default)]
 pub(super) struct ProjectManager {
     opening: bool,
     path: String,
     focus: bool,
     first: String,
-    sample: bool,
+    template: Template,
     replaced: Option<PathBuf>,
     recent: Vec<(PathBuf, bool)>,
     error: Option<String>,
@@ -29,7 +39,7 @@ pub(super) struct ProjectRequest {
 }
 enum Action {
     Open { replaced: Option<PathBuf> },
-    Create { first: String, sample: bool },
+    Create { first: String, template: Template },
 }
 
 impl EditorApp<'_> {
@@ -110,7 +120,7 @@ impl EditorApp<'_> {
                             };
                             Action::Create {
                                 first: first.to_owned(),
-                                sample: panel.sample,
+                                template: panel.template,
                             }
                         };
                         request = Some(ProjectRequest {
@@ -163,17 +173,20 @@ impl EditorApp<'_> {
                 }
                 (next, replaced.as_deref())
             }
-            Action::Create { first, sample } => {
+            Action::Create { first, template } => {
                 if let Some(draft) = save {
                     self.save_draft(draft)?;
                 }
-                let initial = if *sample {
-                    EditorState::demo()
-                } else {
-                    EditorState::new(World::new())
-                };
-                let project = ProjectSession::create(path, first, initial.world())
-                    .map_err(|err| format!("新建工程失败：{err}"))?;
+                let project = match template {
+                    Template::Empty => ProjectSession::create(path, first, &World::new(), &[]),
+                    Template::Demo => {
+                        ProjectSession::create(path, first, EditorState::demo().world(), &[])
+                    }
+                    Template::Collect => {
+                        ProjectSession::create(path, first, &collect::level()?, collect::ASSETS)
+                    }
+                }
+                .map_err(|err| format!("新建工程失败：{err}"))?;
                 (EditorState::open(project.manifest_path())?, None)
             }
         };
@@ -260,17 +273,20 @@ impl ProjectManager {
             ui.label("首个场景");
             line_input(ui, &mut self.first, "Main", false);
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.sample, false, "空白");
-                ui.selectable_value(&mut self.sample, true, "示例");
+                ui.selectable_value(&mut self.template, Template::Empty, "空白");
+                ui.selectable_value(&mut self.template, Template::Demo, "示例");
+                ui.selectable_value(&mut self.template, Template::Collect, "收集关");
                 ui.colored_label(MUTED, "基础键位写入 input.ron，可直接编辑。")
                     .on_hover_text("WASD 移动，空格跳跃，E 互动，R 返回。具体行为由脚本实现。");
             });
             ui.colored_label(
                 MUTED,
-                if self.sample {
-                    "包含相机和蓝色平面，无需原生插件。"
-                } else {
-                    "从零个实体开始，无需原生插件。"
+                match self.template {
+                    Template::Empty => "从零个实体开始，无需原生插件。",
+                    Template::Demo => "包含相机和蓝色平面，无需原生插件。",
+                    Template::Collect => {
+                        "移动 Star 调整路线。点 Play 后用 WASD 收集星星，自动存档。"
+                    }
                 },
             );
         }
