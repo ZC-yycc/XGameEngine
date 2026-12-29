@@ -502,6 +502,18 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level` 另测改线、越界和另存。人工制作步骤见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)。独立开发者制作与[干净目标机交接](../dawnline/README.md#目标机交接)须另行记录。
 
+## 资源目录与缩略图
+
+在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture asset_browser_ english_browser_header content_search_combines drop_previews_until_confirmation dragging_from_filtered_browser
+```
+
+- 比较三档 `cards`、`list`、`paths` 和 `same`。分别点击 Components 和 Scripts 下的 Spinner.lua，确认完整选择路径。检查模型缩略图、材质基色、不同工程同名材质、损坏后刷新与右键目标。
+- 对照 `tree`、`resources`、`bottom`、`side`。核对目录收藏、前进后退、最大化后恢复、窄栏筛选和结果计数。另测收藏重启和损坏保护、移除目录后刷新、筛选恢复行号和清单确实超限。比较只读工程摘要与修改时间。
+- 更换后按下文的[材质](#材质绑定与引用定位)、[模型](#模型绑定与几何复验)、[脚本](#脚本挂载与切场)及音频用例复验反查、取消、应用、撤销和保存。每个 `XGC_*_OUTPUT` 均使用独立已存在的空目录。
+
 ## 材质绑定与引用定位
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。

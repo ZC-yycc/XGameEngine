@@ -10,6 +10,8 @@ use xgc_world::{Name, Parent, PrefabInstance, Transform, World};
 use super::super::EditorApp;
 use crate::{assets_ops::MAX_ASSETS, AssetKind, EditorState};
 
+mod views;
+
 struct Project {
     scratch: crate::scratch::Scratch,
 }
@@ -204,7 +206,7 @@ fn content_search_combines_path_and_kind_without_writing_the_project() {
     let mut app = project.app();
     let ctx = egui::Context::default();
     app.content_open = Some(true);
-    app.asset_kind = Some(AssetKind::Material);
+    app.browser.kinds.insert(AssetKind::Material);
     let output = render(&mut app, &ctx, Vec::new());
     click(&mut app, &ctx, text_position(&output, "Search assets"));
     render(&mut app, &ctx, vec![egui::Event::Text("WOOD".into())]);

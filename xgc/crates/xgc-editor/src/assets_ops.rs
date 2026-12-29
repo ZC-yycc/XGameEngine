@@ -10,7 +10,7 @@ use super::EditorState;
 
 pub(crate) const MAX_ASSETS: usize = 2000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
     Model,
     Material,
@@ -62,20 +62,28 @@ pub struct AssetEntry {
     pub kind: AssetKind,
 }
 
+#[derive(Default)]
+pub(crate) struct Scan {
+    pub files: Vec<AssetEntry>,
+    pub folders: BTreeSet<String>,
+    pub truncated: bool,
+    pub failed: Option<String>,
+}
+
 impl EditorState {
     /// 扫描当前项目的内容目录；单场景 / 无项目时为空。结果去重、排序，最多 2000 条。
     pub fn assets(&self) -> Vec<AssetEntry> {
-        self.collect_assets(false)
+        self.collect_assets(false).files
     }
 
     /// 列出清单搜索目录下的 GLB / glTF、Lua 和 WAV。搜索目录只用于读取。
-    pub(crate) fn browser_assets(&self) -> Vec<AssetEntry> {
+    pub(crate) fn browser_assets(&self) -> Scan {
         self.collect_assets(true)
     }
 
-    fn collect_assets(&self, include_search_paths: bool) -> Vec<AssetEntry> {
+    fn collect_assets(&self, include_search_paths: bool) -> Scan {
         let Some(project) = &self.project else {
-            return Vec::new();
+            return Scan::default();
         };
         let content = &project.manifest().content;
         let dirs: BTreeSet<_> = [
@@ -90,10 +98,10 @@ impl EditorState {
         .flatten()
         .filter_map(|dir| normalize_project_relative(dir).ok())
         .collect();
-        let mut entries = Vec::new();
+        let mut entries = Scan::default();
         let mut visited = BTreeSet::new();
         for dir in dirs {
-            if entries.len() >= MAX_ASSETS {
+            if entries.truncated {
                 break;
             }
             // 内容根也可能指向链接，不能只在递归子目录时跳过。
@@ -114,7 +122,7 @@ impl EditorState {
                 .iter()
                 .filter_map(|s| normalize_project_relative(s).ok())
             {
-                if entries.len() >= MAX_ASSETS {
+                if entries.truncated {
                     break;
                 }
                 if plain_directory(project.root(), &dir) {
@@ -128,7 +136,9 @@ impl EditorState {
                 }
             }
         }
-        entries.sort_by(|left, right| left.path.cmp(&right.path));
+        entries
+            .files
+            .sort_by(|left, right| left.path.cmp(&right.path));
         entries
     }
 }
@@ -184,24 +194,31 @@ fn walk(
     root: &Path,
     dir: &Path,
     visited: &mut BTreeSet<PathBuf>,
-    out: &mut Vec<AssetEntry>,
+    out: &mut Scan,
     search_only: bool,
 ) {
     let absolute = root.join(dir);
+    let folder = dir.to_string_lossy().replace('\\', "/");
     let Ok(identity) = absolute.canonicalize() else {
+        out.failed = Some(folder);
         return;
     };
     if !visited.insert(identity) {
         return;
     }
     let Ok(read) = std::fs::read_dir(absolute) else {
+        out.failed = Some(folder);
         return;
     };
+    out.folders.insert(folder.clone());
     // 先排序再截断，否则达到上限时，每次看到的资产取决于文件系统枚举顺序。
-    let mut children: Vec<_> = read.flatten().collect();
+    let Ok(mut children) = read.collect::<Result<Vec<_>, _>>() else {
+        out.failed = Some(folder);
+        return;
+    };
     children.sort_by_key(|entry| entry.file_name());
     for entry in children {
-        if out.len() >= MAX_ASSETS {
+        if out.truncated {
             return;
         }
         let name = entry.file_name();
@@ -216,6 +233,7 @@ fn walk(
             continue;
         }
         let Ok(meta) = entry.path().symlink_metadata() else {
+            out.failed = Some(folder.clone());
             continue;
         };
         if is_hidden_or_link(&meta) {
@@ -235,7 +253,12 @@ fn walk(
             {
                 continue;
             }
-            out.push(AssetEntry {
+            // 只有确实遇到第一个被截断的文件才能标记清单不全。
+            if out.files.len() == MAX_ASSETS {
+                out.truncated = true;
+                break;
+            }
+            out.files.push(AssetEntry {
                 kind,
                 path: relative,
             });

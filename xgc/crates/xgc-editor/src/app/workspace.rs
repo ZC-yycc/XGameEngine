@@ -125,11 +125,12 @@ impl EditorApp<'_> {
                     });
             }
             if !show_log && show_browser {
+                let min = self.browser.minimum_height();
                 egui::TopBottomPanel::bottom("content")
                     .frame(frame(PANEL, 9., 5.))
                     .resizable(true)
-                    .height_range(140.0..=(ctx.available_rect().height() * 0.55).max(145.))
-                    .default_height(145.)
+                    .height_range(min..=(ctx.available_rect().height() * 0.55).max(min.max(145.)))
+                    .default_height(min.max(145.))
                     .show(ctx, |ui| self.resident_panel(ui, Tab::Assets));
             }
             if self.windows.home(Tab::Hierarchy) {

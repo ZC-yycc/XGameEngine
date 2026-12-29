@@ -261,7 +261,7 @@ impl EditorApp<'_> {
         self.location = Location::read(&self.state);
         self.reset_scene_panels();
         self.asset_query.clear();
-        self.asset_kind = None;
+        self.browser = Default::default();
         self.assets = None;
         self.resources = None;
         self.material_snapshot = None;

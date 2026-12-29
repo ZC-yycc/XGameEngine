@@ -532,6 +532,11 @@ impl EditorState {
 
     pub(crate) fn preview_resource(&self, slot: Binding, path: &str) -> Result<Preview, String> {
         let root = self.project_root().ok_or("No project open")?;
+        Self::read_preview(root, slot, path)
+    }
+
+    // 缩略图线程只接收根目录和相对路径，复用正式选择器的可见性及外部依赖校验。
+    pub(crate) fn read_preview(root: &Path, slot: Binding, path: &str) -> Result<Preview, String> {
         if slot == Binding::Model && path.starts_with("builtin://") {
             return xgc_render::builtin_mesh(path)
                 .map(|m| Preview::Model(Box::new(m)))

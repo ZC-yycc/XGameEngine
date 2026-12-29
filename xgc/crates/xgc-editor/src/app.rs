@@ -119,7 +119,7 @@ pub struct EditorApp<'a> {
     reveal_field: Option<crate::resource_ops::Binding>,
     original_color: Option<EntityId>,
     asset_query: String,
-    asset_kind: Option<crate::AssetKind>,
+    browser: assets_panel::Browser,
     content_open: Option<bool>,
     immersive: bool,
     prefab_open: bool,
@@ -164,6 +164,7 @@ pub(crate) fn render_ui_shot(
     install_fonts(&ctx);
     ctx.style_mut(|style| style.animation_time = 0.0);
     let mut app = EditorApp::new(state, NativePluginTrust::default());
+    app.browser.capture = true;
     let first_entity = { app.state.world().entity_ids(Some(MeshRenderer::ID)).next() };
     if let Some(entity) = first_entity {
         app.state.select(Some(entity));
@@ -306,7 +307,7 @@ impl<'a> EditorApp<'a> {
             reveal_field: None,
             original_color: None,
             asset_query: String::new(),
-            asset_kind: None,
+            browser: Default::default(),
             content_open: None,
             immersive: false,
             prefab_open: false,

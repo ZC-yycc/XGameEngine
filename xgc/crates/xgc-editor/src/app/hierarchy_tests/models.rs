@@ -348,6 +348,8 @@ fn xgame_model_picker_at_three_widths() {
                 let xy = project(view.0, inside, [1., 1.]).unwrap();
                 [2. * xy.x - 1., 1. - 2. * xy.y]
             })
+            // 窄视口只能点到盒子的一部分。边缘外的射线也可能与几何相交。
+            .filter(|p| p.iter().all(|n| n.abs() < 0.99))
             .filter(|&p| {
                 app.viewport
                     .as_mut()
@@ -381,6 +383,10 @@ fn xgame_model_picker_at_three_widths() {
                 (1. + ray[0]) * 0.5 * rect.width(),
                 (1. - ray[1]) * 0.5 * rect.height(),
             );
+        assert!(
+            rect.contains(pixel),
+            "拾取点 {pixel:?} 不在场景视口 {rect:?} 内，射线 {ray:?}"
+        );
         frame(&mut app, vec![egui::Event::PointerMoved(pixel)], None);
         for down in [true, false] {
             frame(&mut app, vec![pointer(pixel, down)], None);

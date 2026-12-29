@@ -10,7 +10,7 @@ use xgc_base::EntityId;
 
 mod audio;
 pub(super) use audio::SourceAudition;
-mod geometry;
+pub(super) mod geometry;
 mod navigation;
 pub(super) use navigation::Pending;
 pub(super) mod source;

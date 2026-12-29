@@ -74,6 +74,7 @@
 - [x] [设置、场景列表和构建页签重排、跨区移动、最大化与四列布局](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [Hierarchy、Inspector、Content Browser 和 Play Log 独立停靠、找回和重启复位](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [ ] [专用分区移动与放大、Scene 工具、Gizmos 和 Stats 工作窗口](Docs/差距分析.md#unity-窗口与-ue-视觉)
+- [x] [Content Browser 目录、收藏、多类型检索、同名消歧与模型材质缩略图](xgc/acceptance/m3-mouse/README.md#资源目录与缩略图)
 - [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)
 - [ ] [资源依赖、内容创作、运行分析与回放工具](Docs/差距分析.md#尚缺的可视化工具)

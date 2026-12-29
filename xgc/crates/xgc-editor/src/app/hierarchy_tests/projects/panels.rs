@@ -23,7 +23,7 @@ fn unique(screen: &egui::FullOutput, label: &str) -> egui::Pos2 {
     labels[0]
 }
 
-fn panel_button(screen: &egui::FullOutput, title: &str, action: &str) -> egui::Pos2 {
+pub(super) fn panel_button(screen: &egui::FullOutput, title: &str, action: &str) -> egui::Pos2 {
     let heading = unique(screen, "Arrange Panels");
     let labels = matches(screen, title)
         .into_iter()

@@ -93,8 +93,21 @@ fn corners(mesh: &Mesh) -> usize {
     }
 }
 
-// 正交投影后按三角形的重心坐标插值深度和 UV。未索引的 glTF 直接使用顶点顺序。
 fn render(mesh: &Mesh, yaw: f32, pitch: f32) -> ColorImage {
+    project::<WIDTH, HEIGHT>(mesh, yaw, pitch)
+}
+
+pub(in crate::app) fn thumbnail(mesh: &Mesh) -> ColorImage {
+    let view = View::default();
+    project::<168, 108>(mesh, view.yaw, view.pitch)
+}
+
+// 正交投影后按三角形的重心坐标插值深度和 UV。未索引的 glTF 直接使用顶点顺序。
+fn project<const WIDTH: usize, const HEIGHT: usize>(
+    mesh: &Mesh,
+    yaw: f32,
+    pitch: f32,
+) -> ColorImage {
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
     let mut bounds = egui::Rect::NOTHING;

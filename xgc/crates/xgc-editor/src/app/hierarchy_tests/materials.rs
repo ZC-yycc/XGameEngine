@@ -290,28 +290,12 @@ fn xgame_picker_at_three_widths() {
         let mut frame = super::gpu::frames(width);
         let mut press =
             |app: &mut super::EditorApp<'_>, label: &str, shot: Option<&str>, filter: bool| {
-                frame(app, vec![], None);
                 if filter {
                     frame(app, vec![egui::Event::Text("render.material".into())], None);
                 }
-                frame(app, vec![], None);
                 let path = shot.map(|step| out.join(format!("{step}-{width}.png")));
-                let (screen, _) = frame(app, vec![], path.as_deref());
-                let pos = text(&screen, label);
-                assert!(pos.x < width as f32 && pos.y < 710., "{label} 越界");
-                frame(app, vec![egui::Event::PointerMoved(pos)], None);
-                for pressed in [true, false] {
-                    frame(
-                        app,
-                        vec![egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: egui::Modifiers::NONE,
-                        }],
-                        None,
-                    );
-                }
+                // 与其他选择器共用实际双击判定窗口，单击到期后再找列表项。
+                super::gpu::press(width, &mut frame, app, label, path.as_deref());
             };
         press(&mut app, "Search properties", None, false);
         press(&mut app, "Concrete.mat", Some("original"), true);

@@ -32,7 +32,7 @@ fn inspector_locate_guid_with_same_name_preserves_context_and_can_return() {
     ui.app.content_open = Some(false);
     ui.app.selected_asset = Some("Resources/Click.wav".into());
     ui.app.asset_query = "Click".into();
-    ui.app.asset_kind = Some(AssetKind::Audio);
+    ui.app.browser.kinds.insert(AssetKind::Audio);
     ui.app.prefab_path = "keep".into();
     let snapshot = ui.app.state.world().world_data();
     click(&mut ui, "Lock");
@@ -44,7 +44,10 @@ fn inspector_locate_guid_with_same_name_preserves_context_and_can_return() {
     assert_eq!(copy.platform_output.copied_text, SOURCE);
     click(&mut ui, "Back to Assets");
     assert_eq!(ui.app.asset_query, "Click");
-    assert_eq!(ui.app.asset_kind, Some(AssetKind::Audio));
+    assert_eq!(
+        ui.app.browser.kinds.iter().copied().collect::<Vec<_>>(),
+        [AssetKind::Audio]
+    );
     assert_eq!(ui.app.prefab_path, "keep");
     assert_eq!(
         ui.app.selected_asset.as_deref(),

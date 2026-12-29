@@ -118,8 +118,8 @@ impl EditorApp<'_> {
             {
                 ui.close_menu();
                 let selection = self
-                    .selected_asset
-                    .clone()
+                    .visible_asset()
+                    .map(str::to_owned)
                     .filter(|path| AssetKind::from_path(path) == AssetKind::Model);
                 self.add_model(selection);
             }

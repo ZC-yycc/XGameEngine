@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import time
 
-from verify import XGC, require, write
+from verify import XGC, object_row, require, write
 from verify_close import test_window
 from verify_projects import snapshot
 
@@ -48,24 +48,24 @@ def main():
     out = args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在原工程内")
     out.mkdir(parents=True, exist_ok=False)
-    field_y = 567
+    field_y = 573
     if args.audio:
         project = out / "音频 复验"
-        entity, row_y, component, field = "16", 258, 770, "clip"
+        entity, row_y, component, field = "16", object_row(5), 770, "clip"
         choices = [("Beep", BEEP, 236), ("Click", "Resources/Audio/Click.wav", 267)]
         field_y = 225
     elif args.scripts:
         project = out / "脚本 复验"
-        entity, row_y, component, field = "16", 258, 769, "paths"
+        entity, row_y, component, field = "16", object_row(5), 769, "paths"
         choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 236), ("Jumper", script_list(JUMPER), 484)]
         field_y = 269
     elif args.models:
         project = out / "模型 复验"
-        entity, row_y, component, field = "17", 282, 513, "model"
+        entity, row_y, component, field = "17", object_row(6), 513, "model"
         choices = [("Box", BOX, 236), ("sphere", SPHERE, 453)]
     else:
         project = out / "材质 复验"
-        entity, row_y, component, field = "12", 162, 514, "asset"
+        entity, row_y, component, field = "12", object_row(1), 514, "asset"
         choices = [("BlueGloss", BLUE, 236), ("Concrete", CONCRETE, 267)]
     before = snapshot(source)
     shutil.copytree(source, project)
@@ -79,7 +79,7 @@ def main():
             if args.audio:
                 # Click 由场景单独引用。Beep 还在 Jumper 中按路径引用，点音频源行定位。
                 click(80, 704)
-                click(813, 564)
+                click(380, 595)
                 click(420, 267 if name == "Beep" else 236)
                 # 有无 GUID 都保留同一行高，首条声源引用在同一位置。
                 click(730, 392)
@@ -87,7 +87,7 @@ def main():
             elif args.scripts:
                 # 先从资源面板反查当前脚本。Jumper 多一行 GUID，首条引用的位置相应下移。
                 click(80, 704)
-                click(715, 564)
+                click(303, 595)
                 click(420, 484 if name == "A_Mid" else 236)
                 click(730, 391 if name == "A_Mid" else 376)
                 click(80, 704)
@@ -95,7 +95,8 @@ def main():
                 click(90, row_y)
             click(1144, field_y)
             click(420, y)
-            click(861, 545)  # 取消
+            # 应用按钮随资源类型改变宽度。取四种布局中取消按钮的交集。
+            click(833, 545)
             require(snapshot(project) == initial, "预览或取消改写了工程")
             click(1144, field_y)
             click(420, y)
