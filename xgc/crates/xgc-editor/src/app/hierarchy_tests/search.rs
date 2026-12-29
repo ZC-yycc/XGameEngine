@@ -81,7 +81,7 @@ fn long_ids_and_names_fit_one_row_and_copy_without_rounding() {
             modifiers: egui::Modifiers::NONE,
         }]);
     }
-    let out = click(&mut ui, "复制编号");
+    let out = click(&mut ui, "Copy ID");
     assert_eq!(out.platform_output.copied_text, "9007199254740993");
 }
 
@@ -204,13 +204,13 @@ fn parent_and_back_follow_the_live_chain_and_restore_field_search() {
     let before = ui.app.state.world().state_hash();
     click(&mut ui, "Middle #1");
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(1)));
-    click(&mut ui, "父级");
+    click(&mut ui, "Parent");
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(0)));
-    click(&mut ui, "返回");
-    click(&mut ui, "返回");
+    click(&mut ui, "Back");
+    click(&mut ui, "Back");
     assert_eq!(ui.app.state.selected(), Some(leaf));
     assert_eq!(ui.app.field_query, "core.parent");
-    assert!(visible_text(&ui.frame(vec![]), "返回").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Back").is_none());
     assert_eq!(ui.app.state.world().state_hash(), before);
     assert!(!ui.app.state.can_undo());
 }
@@ -278,14 +278,14 @@ fn returning_to_a_removed_child_or_another_play_session_is_rejected() {
     let mut ui = tree();
     let leaf = EntityId::from_raw(2);
     ui.app.state.select(Some(leaf));
-    click(&mut ui, "父级");
-    text(&ui.frame(vec![]), "返回");
+    click(&mut ui, "Parent");
+    text(&ui.frame(vec![]), "Back");
     ui.app.state.play(Default::default()).unwrap();
     ui.app.state.select(Some(EntityId::from_raw(1)));
-    assert!(visible_text(&ui.frame(vec![]), "返回").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Back").is_none());
     ui.app.state.stop();
     ui.app.state.select(Some(leaf));
-    click(&mut ui, "父级");
+    click(&mut ui, "Parent");
     let world = ui.app.state.world_mut().unwrap();
     let key = world.key(leaf).unwrap();
     assert!(world.despawn(key));
@@ -295,7 +295,7 @@ fn returning_to_a_removed_child_or_another_play_session_is_rejected() {
             entity: EntityId::from_raw(1),
         },
     ));
-    assert!(visible_text(&ui.frame(vec![]), "返回").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Back").is_none());
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(1)));
 }
 
@@ -318,8 +318,8 @@ fn renaming_without_bumping_revision_updates_hits_and_parent_paths() {
 fn hiding_id_keeps_copy_and_component_menu_independent_of_selection() {
     let mut ui = tree();
     ui.app.state.select(Some(EntityId::from_raw(4)));
-    click(&mut ui, "筛选");
-    click(&mut ui, "显示编号");
+    click(&mut ui, "Filter");
+    click(&mut ui, "Show IDs");
     ui.frame(vec![key(egui::Key::Escape)]);
     let view = ui.frame(vec![]);
     assert!(left(&view, "#2").is_none());
@@ -333,13 +333,13 @@ fn hiding_id_keeps_copy_and_component_menu_independent_of_selection() {
             modifiers: egui::Modifiers::NONE,
         }]);
     }
-    let out = click(&mut ui, "复制编号");
+    let out = click(&mut ui, "Copy ID");
     assert_eq!(out.platform_output.copied_text, "2");
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(4)));
-    click(&mut ui, "筛选");
+    click(&mut ui, "Filter");
     click(&mut ui, "core.parent");
     text(&ui.frame(vec![]), "3 / 5");
-    click(&mut ui, "筛选");
+    click(&mut ui, "Filter");
     click(&mut ui, "core.parent");
     assert!(ui.app.object_query.is_empty());
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(4)));
@@ -387,19 +387,19 @@ fn hierarchy_navigation_at_three_widths() {
             Some(&shot("link")),
         );
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(14)));
-        gpu::press(width, &mut frame, &mut app, "父级", Some(&shot("parent")));
+        gpu::press(width, &mut frame, &mut app, "Parent", Some(&shot("parent")));
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(13)));
-        gpu::press(width, &mut frame, &mut app, "返回", None);
-        gpu::press(width, &mut frame, &mut app, "返回", None);
+        gpu::press(width, &mut frame, &mut app, "Back", None);
+        gpu::press(width, &mut frame, &mut app, "Back", None);
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(15)));
         assert_eq!(app.field_query, "core.parent");
         app.field_query.clear();
         gpu::press(width, &mut frame, &mut app, "×", None);
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(12)));
-        gpu::press(width, &mut frame, &mut app, "筛选", None);
+        gpu::press(width, &mut frame, &mut app, "Filter", None);
         frame(&mut app, vec![], None);
         let (menu, _) = frame(&mut app, vec![], Some(&shot("filter")));
-        text(&menu, "显示编号");
+        text(&menu, "Show IDs");
         assert_eq!(app.state.world().world_data(), before);
         assert!(!app.state.is_dirty() && !app.state.can_undo());
     }

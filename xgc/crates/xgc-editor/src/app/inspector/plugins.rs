@@ -47,8 +47,8 @@ impl<'a> Source<'a> {
     }
 
     pub(super) fn matches(&self, query: &str) -> bool {
-        query == "插件"
-            || self.name.contains(query)
+        query == "plugin"
+            || self.name.to_lowercase().contains(query)
             || self.schema.summary.to_lowercase().contains(query)
             || self
                 .declaration
@@ -85,7 +85,7 @@ impl<'a> Source<'a> {
         let action = p.text(
             rect.right_center() - vec2(6., 0.),
             egui::Align2::RIGHT_CENTER,
-            "插件详情",
+            "Plugin Details",
             font.clone(),
             BLUE,
         );
@@ -118,8 +118,8 @@ impl<'a> Source<'a> {
     fn files(&self, ui: &mut Ui, details: &mut PluginDetails, trust: NativePluginTrust<'_>) {
         ui.add(egui::Label::new(RichText::new(self.name).strong()).wrap());
         for (title, path) in [
-            ("描述", &self.declaration.metadata),
-            ("动态库", &self.declaration.library),
+            ("Descriptor", &self.declaration.metadata),
+            ("Library", &self.declaration.library),
         ] {
             ui.horizontal(|ui| {
                 ui.allocate_ui(vec2(44., 22.), |ui| {
@@ -133,8 +133,8 @@ impl<'a> Source<'a> {
                         .on_hover_text(path);
                 });
                 if ui
-                    .small_button("复制")
-                    .on_hover_text(format!("复制{title}路径"))
+                    .small_button("Copy")
+                    .on_hover_text(format!("Copy {title} path"))
                     .clicked()
                 {
                     ui.ctx().copy_text(path.clone());
@@ -142,17 +142,17 @@ impl<'a> Source<'a> {
             });
         }
         ui.separator();
-        ui.strong("工程核对结果");
+        ui.strong("Project verification");
         // 校验和执行都按完整声明集判断。其他插件缺少许可时，不能宣称本项可以运行。
         ui.horizontal(|ui| {
             let (color, status) = if details.files.is_ok() {
-                (INK, "插件文件核对一致")
+                (INK, "Plugin files match")
             } else {
-                (GOLD, "插件文件核对失败")
+                (GOLD, "Plugin verification failed")
             };
             ui.colored_label(color, status);
-            if tool(ui, Icon::Refresh, "重新核对", MUTED, false)
-                .on_hover_text("检查清单以及所有插件文件的摘要，不加载动态库")
+            if tool(ui, Icon::Refresh, "Verify Again", MUTED, false)
+                .on_hover_text("Verify the manifest and file digests without loading libraries")
                 .clicked()
             {
                 details.files = self.check_files();
@@ -164,18 +164,18 @@ impl<'a> Source<'a> {
         }
         let grant = trust.check(&self.project.manifest().native_plugins);
         let (color, status) = if grant.is_ok() {
-            (INK, "启动授权已匹配")
+            (INK, "Startup trust matched")
         } else {
-            (GOLD, "启动授权未匹配")
+            (GOLD, "Startup trust missing")
         };
         ui.horizontal(|ui| {
             ui.colored_label(color, status)
-                .on_hover_text("按本次启动提供的授权和打开时的工程声明核对，执行前会再次校验文件");
+                .on_hover_text("Checks launch permissions against the manifest from open time. Files are verified again before execution.");
             if grant.is_err() {
                 let toggle = if details.show_reason {
-                    "收起原因"
+                    "Hide Details"
                 } else {
-                    "查看原因"
+                    "Show Details"
                 };
                 if ui.small_button(toggle).clicked() {
                     details.show_reason = !details.show_reason;
@@ -183,10 +183,13 @@ impl<'a> Source<'a> {
             }
         });
         if let Err(reason) = grant {
-            ui.colored_label(MUTED, "确认插件来源后，用可信构建的授权重启编辑器。");
+            ui.colored_label(
+                MUTED,
+                "Verify the source and restart with trust values from a trusted build.",
+            );
             if details.show_reason {
                 ui.add(egui::Label::new(&reason).wrap());
-                if ui.small_button("复制原因").clicked() {
+                if ui.small_button("Copy Reason").clicked() {
                     ui.ctx().copy_text(reason);
                 }
             }
@@ -195,7 +198,7 @@ impl<'a> Source<'a> {
 
     fn components(&self, ui: &mut Ui, details: &mut PluginDetails) {
         ui.separator();
-        ui.strong("声明的组件");
+        ui.strong("Declared components");
         let directory = self.project.project_components();
         for schema in directory.registry().f32_schemas() {
             let id = ComponentId(schema.id);
@@ -230,7 +233,7 @@ fn fields(ui: &mut Ui, component: &ComponentSchema) {
         ui.horizontal_wrapped(|ui| {
             ui.strong(&field.name);
             if let Some(default) = field.default.as_f32() {
-                let mut text = format!("默认 {default}");
+                let mut text = format!("Default {default}");
                 if let Some(unit) = &field.unit {
                     text.push(' ');
                     text.push_str(unit);
@@ -255,11 +258,11 @@ fn instances(ui: &mut Ui, state: &EditorState, id: ComponentId) -> Option<Entity
         .filter(|(_, key)| world.has_component(*key, id))
         .collect();
     if rows.is_empty() {
-        ui.colored_label(MUTED, "当前场景未使用");
+        ui.colored_label(MUTED, "Unused in this scene");
         return None;
     }
     rows.sort_unstable_by_key(|&(entity, _)| entity);
-    ui.strong("当前场景");
+    ui.strong("Current scene");
     for (entity, key) in rows {
         let name = state.entity_row(entity, key).name;
         let number = format!("#{entity}");
@@ -274,7 +277,7 @@ fn instances(ui: &mut Ui, state: &EditorState, id: ComponentId) -> Option<Entity
                 ui.add_sized(vec2(ui.available_width(), 24.), button)
             })
             .inner
-            .on_hover_text(format!("定位到 {label}"))
+            .on_hover_text(format!("Locate {label}"))
             .clicked()
         {
             return Some(entity);
@@ -301,8 +304,11 @@ impl EditorApp<'_> {
             return false;
         }
         let mut back = false;
-        heading(ui, Icon::Code, "插件详情", |ui| {
-            back = ui.button("返回属性").on_hover_text("Esc").clicked();
+        heading(ui, Icon::Code, "Plugin Details", |ui| {
+            back = ui
+                .button("Back to Inspector")
+                .on_hover_text("Esc")
+                .clicked();
         });
         let mut locate = None;
         egui::ScrollArea::vertical()

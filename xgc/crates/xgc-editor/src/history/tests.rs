@@ -19,7 +19,7 @@ fn saved_step_tracks_field_edits_structural_edits_and_branching() {
     let id = editor.spawn_entity("初始").unwrap();
     editor.save_as(&path).unwrap();
     let original = editor.world().world_data();
-    rename(&mut editor, id, "已保存");
+    rename(&mut editor, id, "Saved");
     let saved = editor.world().world_data();
     editor.save().unwrap();
     let bytes = fs::read(&path).unwrap();

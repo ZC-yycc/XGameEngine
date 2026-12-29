@@ -65,7 +65,8 @@ pub use root_motion::apply_root_motion;
 pub use skeleton::{parse_pose, SkeletonPoseSystem};
 pub use systems::{AnimatorSystem, CharacterJumpSystem, HierarchySystem, VelocitySystem};
 pub use ui::{
-    hit_test, UiFocusSystem, UiInteractionSystem, UiLayoutSystem, UiNav, DEFAULT_UI_VIEWPORT,
+    hit_test, ui_focus_order, ui_hit_bounds, UiFocusSystem, UiFocusTarget, UiInteractionSystem,
+    UiLayoutSystem, UiNav, DEFAULT_UI_VIEWPORT,
 };
 pub use xgc_world::{StateDef, StateMachine, TransitionCondition, TransitionDef};
 

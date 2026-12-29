@@ -18,11 +18,11 @@ impl EditorState {
         destination: impl AsRef<std::path::Path>,
     ) -> Result<(), String> {
         if self.is_playing() {
-            return Err("请先停止 Play 再另存工程".into());
+            return Err("Stop Play before saving a project copy".into());
         }
         let (Some(project), Some(scene), Some(file)) = (&self.project, &self.scene, &self.file)
         else {
-            return Err("请先打开工程中的登记场景".into());
+            return Err("Open a registered project scene first".into());
         };
         let draft = self.is_dirty().then(|| self.world.world_data());
         let copied = project
@@ -33,10 +33,13 @@ impl EditorState {
                 &file.bytes,
                 draft.as_ref(),
             )
-            .map_err(|err| format!("另存工程失败：{err}"))?;
-        let next = Self::open(&copied).map_err(|err| format!("已创建副本，打开失败：{err}"))?;
+            .map_err(|err| format!("Cannot save project copy. {err}"))?;
+        let next = Self::open(&copied)
+            .map_err(|err| format!("Project copied but could not open. {err}"))?;
         if next.current_scene() != Some(scene) {
-            return Err("副本的场景登记已变，仍保留原工程".into());
+            return Err(
+                "Scene registration changed in the copy. Original project still open.".into(),
+            );
         }
         *self = next;
         Ok(())
@@ -64,22 +67,22 @@ impl EditorState {
 
     pub(super) fn replace_scene(&mut self, scene: &str, choice: LeaveScene) -> Result<(), String> {
         if self.is_playing() {
-            return Err("Play 期间不能切换场景".into());
+            return Err("Stop Play before switching scenes".into());
         }
         if self.is_dirty() && choice == LeaveScene::RequireClean {
-            return Err("有未保存改动，先保存再切换场景".to_string());
+            return Err("Save pending changes before switching scenes".to_string());
         }
         let session = self
             .project
             .as_ref()
-            .ok_or_else(|| "当前不是项目，无法切换场景".to_string())?;
+            .ok_or_else(|| "Scene switching requires a project".to_string())?;
         let (path, data, bytes) = session
             .load_scene_for_authoring(scene)
-            .map_err(|err| format!("读取场景失败：{err}"))?;
+            .map_err(|err| format!("Cannot read scene. {err}"))?;
         let mut world = session.project_components().create_world();
         world
             .restore_world_data(&data)
-            .map_err(|err| format!("恢复世界失败：{err}"))?;
+            .map_err(|err| format!("Cannot restore world. {err}"))?;
         xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
         // 目标损坏时连当前保存点也不移动。保存失败时同样保留选区和两侧历史。
         if choice == LeaveScene::Save {

@@ -17,10 +17,10 @@ use xgc_reflect::Component;
 fn field_label(id: u32, path: &str) -> Option<&'static str> {
     if id == xgc_world::Camera::ID.0 {
         return match path {
-            "fov_y_deg" => Some("垂直视角 (°)"),
-            "near" => Some("近裁剪面 (m)"),
-            "far" => Some("远裁剪面 (m)"),
-            "active" => Some("启用"),
+            "fov_y_deg" => Some("Vertical FOV (°)"),
+            "near" => Some("Near clip (m)"),
+            "far" => Some("Far clip (m)"),
+            "active" => Some("Active"),
             _ => None,
         };
     }
@@ -111,11 +111,11 @@ impl EditorApp<'_> {
         let back = self.tree.back_available(&self.state);
         let count = heading(ui, Icon::Details, "Inspector", |ui| {
             ui.push_id(self.state.selected(), |ui| {
-                if back && ui.button("返回").clicked() {
+                if back && ui.button("Back").clicked() {
                     action = Some(InspectorAction::Back);
                 }
                 if let Some(name) = &parent {
-                    if ui.button("父级").on_hover_text(name).clicked() {
+                    if ui.button("Parent").on_hover_text(name).clicked() {
                         action = Some(InspectorAction::Parent);
                     }
                 }
@@ -141,7 +141,10 @@ impl EditorApp<'_> {
         }
         ui.horizontal(|ui| {
             icon(ui, Icon::Cube, BLUE);
-            let width = (ui.available_width() - 100.).max(40.);
+            let width = (ui.available_width()
+                - tool_width(ui, "Add Component")
+                - ui.spacing().item_spacing.x)
+                .max(40.);
             ui.allocate_ui(egui::vec2(width, 22.), |ui| {
                 ui.set_width(width);
                 ui.add(egui::Label::new(format!("Entity {}", entity.raw())).truncate());
@@ -152,14 +155,14 @@ impl EditorApp<'_> {
                 }
             });
             ui.add_enabled_ui(editable, |ui| {
-                if tool(ui, Icon::New, "添加组件", BLUE, false).clicked() {
+                if tool(ui, Icon::New, "Add Component", BLUE, false).clicked() {
                     self.request_component_picker(entity, &components);
                 }
             });
         });
         let (query, fold_id, mut folds, reset_scroll) = ui
             .horizontal(|ui| {
-                let width = (ui.available_width() - 78.).max(80.);
+                let width = (ui.available_width() - 104.).max(80.);
                 let filter = ui
                     .allocate_ui(egui::vec2(width, 26.), |ui| {
                         ui.set_width(width);
@@ -177,9 +180,9 @@ impl EditorApp<'_> {
                     ui.data(|data| data.get_temp(id)).unwrap_or_default();
                 let changed = folds.update(&query);
                 let title = if folds.collapsed.is_empty() {
-                    "收起全部"
+                    "Collapse All"
                 } else {
-                    "展开全部"
+                    "Expand All"
                 };
                 let toggle = ui.button(title).clicked();
                 if toggle {
@@ -195,10 +198,10 @@ impl EditorApp<'_> {
                 self.hud_inspector(ui, entity, &mut components);
             } else {
                 ui.horizontal(|ui| {
-                    ui.colored_label(GOLD, "缺少布局");
+                    ui.colored_label(GOLD, "Missing layout");
                     if ui
-                        .button("添加布局")
-                        .on_hover_text("绘制和命中需要 ui.layout")
+                        .button("Add Layout")
+                        .on_hover_text("Drawing and picking require ui.layout")
                         .clicked()
                     {
                         action.get_or_insert_with(|| InspectorAction::Add(UiLayout::NAME.into()));
@@ -209,8 +212,13 @@ impl EditorApp<'_> {
         if has_particles && editable {
             self.particle_controls(ui);
         }
+        let testing = self.hud.as_ref().is_some_and(|c| c.testing());
+        if testing {
+            // 复用脚本挂载列表和资源面板，避免在两个入口分别处理 GUID 和拖放。
+            components.sort_by_key(|c| c.id != xgc_world::Script::ID.0);
+        }
         let mut panel = egui::ScrollArea::vertical()
-            .id_salt(("properties", entity, query.is_empty()))
+            .id_salt(("properties", entity, query.is_empty(), testing))
             .auto_shrink([false, true]);
         let reveal = std::mem::take(&mut self.reveal_field);
         let added = self.reveal_component.take();
@@ -226,6 +234,16 @@ impl EditorApp<'_> {
                 let widget = component.id == UiElement::ID.0;
                 if widget {
                     super::hud::prepare(&mut component);
+                    if testing {
+                        component
+                            .fields
+                            .sort_by_key(|f| match f.schema.name.as_str() {
+                                "interactable" => 0,
+                                "visible" => 1,
+                                "kind" => 2,
+                                _ => 3,
+                            });
+                    }
                 }
                 let emitter = component.id == ParticleEmitter::ID.0;
                 if emitter {
@@ -256,12 +274,14 @@ impl EditorApp<'_> {
                 let is_plugin = plugin.is_some();
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
-                    || (widget && matches!(query.as_str(), "hud" | "界面" | "画布"))
-                    || (emitter && matches!(query.as_str(), "粒子" | "发射器" | "粒子发射器"))
+                    || (widget && matches!(query.as_str(), "hud" | "ui" | "canvas"))
+                    || (emitter
+                        && matches!(query.as_str(), "particle" | "emitter" | "particle emitter"))
                     || plugin.as_ref().is_some_and(|p| p.matches(&query))
-                    || (physics && matches!(query.as_str(), "物理" | "碰撞" | "刚体"))
+                    || (physics
+                        && matches!(query.as_str(), "physics" | "collision" | "rigid body"))
                     || (has_camera
-                        && query == "相机"
+                        && query == "camera"
                         && (component.id == xgc_world::Camera::ID.0
                             || component.id == xgc_world::Script::ID.0));
                 let parameters = material::parameters(&component, &query, all);
@@ -274,7 +294,7 @@ impl EditorApp<'_> {
                         all || f.schema.name.to_lowercase().contains(&query)
                             || (is_plugin && plugins::field_matches(&f.schema, &query))
                             || field_label(component.id, &f.schema.name)
-                                .is_some_and(|s| s.contains(&query))
+                                .is_some_and(|s| s.to_lowercase().contains(&query))
                             || f.schema
                                 .group
                                 .as_ref()
@@ -295,6 +315,7 @@ impl EditorApp<'_> {
                         folds.collapsed.remove(&component.id);
                     }
                     let derived = component.id == xgc_world::AudioGain::ID.0
+                        || (has_ui && component.id == xgc_world::UiInteraction::ID.0)
                         || (has_ui && component.id == UiLayout::ID.0)
                         || (component.id == GlobalTransform::ID.0
                             && ids.contains(&xgc_world::Transform::ID.0));
@@ -314,14 +335,14 @@ impl EditorApp<'_> {
                             ui.colored_label(
                                 GOLD,
                                 if emitter || camera {
-                                    "缺少世界变换"
+                                    "Missing world transform"
                                 } else {
-                                    "网格不可见"
+                                    "Mesh hidden"
                                 },
                             );
                             if ui
-                                .add_enabled(editable, egui::Button::new("添加世界变换"))
-                                .on_hover_text("使用 core.global_transform 获取世界坐标")
+                                .add_enabled(editable, egui::Button::new("Add World Transform"))
+                                .on_hover_text("Use core.global_transform for world coordinates")
                                 .clicked()
                             {
                                 action.get_or_insert_with(|| {
@@ -447,7 +468,7 @@ impl EditorApp<'_> {
                 InspectorAction::Add(name) => Some(self.attach_component(entity, name)),
                 InspectorAction::Remove { component, name } => {
                     Some(match self.state.remove_component(entity, component) {
-                        Ok(()) => format!("已移除 {name}"),
+                        Ok(()) => format!("Removed {name}"),
                         Err(err) => err,
                     })
                 }
@@ -518,7 +539,7 @@ fn field_rows<'a>(
                 ui.horizontal(|ui| {
                     ui.strong(group);
                     if members.clone().all(|(s, _)| s.read_only) {
-                        ui.colored_label(MUTED, "只读");
+                        ui.colored_label(MUTED, "Read only");
                     }
                 });
                 for member in members {
@@ -733,12 +754,12 @@ fn field_menu(
 ) {
     if let Some(ctx) = controls.context {
         response.context_menu(|ui| {
-            if ui.button("复制路径").clicked() {
+            if ui.button("Copy Path").clicked() {
                 ui.ctx().copy_text(format!("{}.{path}", ctx.name));
                 ui.close_menu();
             }
             if !matches!(controls.resource, Some(f) if f.slot == Binding::Script(None))
-                && ui.button("字段详情").clicked()
+                && ui.button("Field Details").clicked()
             {
                 ctx.toggle(path, controls.editable);
                 ui.close_menu();
@@ -753,8 +774,8 @@ fn limits(schema: &FieldSchema) -> impl Iterator<Item = String> {
     let range = schema
         .min
         .zip(schema.max)
-        .map(|(lo, hi)| format!("范围 {} 至 {}", number(lo), number(hi)));
-    let step = schema.step.map(|v| format!("步长 {}", number(v)));
+        .map(|(lo, hi)| format!("Range {} to {}", number(lo), number(hi)));
+    let step = schema.step.map(|v| format!("Step {}", number(v)));
     [range, step].into_iter().flatten()
 }
 
@@ -770,7 +791,7 @@ fn show_metadata(response: egui::Response, schema: &FieldSchema) {
         if !details.is_empty() {
             details.push('\n');
         }
-        details.push_str("只读");
+        details.push_str("Read only");
     }
     if !details.is_empty() {
         response.on_hover_text(details);

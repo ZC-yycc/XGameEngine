@@ -187,7 +187,7 @@ impl EditorApp<'_> {
                             self.focus_selection();
                         }
                     }
-                    Err(e) => self.status = Some(format!("拾取失败：{e}")),
+                    Err(e) => self.status = Some(format!("Picking failed. {e}")),
                 }
             }
         }

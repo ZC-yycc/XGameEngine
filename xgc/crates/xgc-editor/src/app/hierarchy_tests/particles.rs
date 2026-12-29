@@ -14,7 +14,7 @@ fn panel(emitter: ParticleEmitter, pose: bool) -> HierarchyUi<'static> {
     let id = world.entity(key);
     let mut ui = HierarchyUi::new(world, 1280);
     ui.app.state.select(id);
-    ui.app.field_query = "粒子".into();
+    ui.app.field_query = "particle".into();
     ui
 }
 
@@ -37,9 +37,9 @@ fn appearance_and_shape_write_only_the_snapshot_with_undo() {
     };
     let mut ui = panel(original.clone(), true);
     let before = ui.app.state.world().world_data();
-    ui.app.field_query = "混合".into();
-    click(&mut ui, "透明");
-    click(&mut ui, "叠加");
+    ui.app.field_query = "Blend".into();
+    click(&mut ui, "Alpha");
+    click(&mut ui, "Additive");
     let mut expected = original.resolved();
     expected.blend = ParticleBlend::Additive;
     assert_eq!(emitter(&ui.app.state).resolved(), expected);
@@ -47,13 +47,13 @@ fn appearance_and_shape_write_only_the_snapshot_with_undo() {
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);
     ui.app.field_query = "shape".into();
-    click(&mut ui, "球体");
-    click(&mut ui, "盒体");
+    click(&mut ui, "Sphere");
+    click(&mut ui, "Box");
     assert!(matches!(
         emitter(&ui.app.state).resolved().shape,
         EmissionShape::Box { .. }
     ));
-    text(&ui.frame(vec![]), "半边长 (m)");
+    text(&ui.frame(vec![]), "Half extents (m)");
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);
 }
@@ -67,10 +67,10 @@ fn lifetime_limits_stop_the_left_endpoint_at_the_right_one() {
         },
         true,
     );
-    ui.app.field_query = "寿命".into();
+    ui.app.field_query = "Lifetime".into();
     let screen = ui.frame(vec![]);
-    text(&screen, "寿命 (s)");
-    text(&screen, "至");
+    text(&screen, "Lifetime (s)");
+    text(&screen, "to");
     click(&mut ui, "1.24");
     ui.frame(vec![key(egui::Key::ArrowUp)]);
     assert_eq!(emitter(&ui.app.state).lifetime, [1.25; 2]);
@@ -92,12 +92,12 @@ fn missing_pose_and_invalid_snapshot_cannot_be_silently_replaced() {
     );
     let before = ui.app.state.world().world_data();
     let screen = ui.frame(vec![]);
-    text(&screen, "添加世界变换");
-    text(&screen, "请先检查配置原文");
-    assert!(visible_text(&screen, "球体").is_none());
+    text(&screen, "Add World Transform");
+    text(&screen, "Check the raw configuration first");
+    assert!(visible_text(&screen, "Sphere").is_none());
     assert_eq!(ui.app.state.world().world_data(), before);
-    click(&mut ui, "添加世界变换");
-    text(&ui.frame(vec![]), "粒子预览");
+    click(&mut ui, "Add World Transform");
+    text(&ui.frame(vec![]), "Preview");
     assert_eq!(emitter(&ui.app.state).config, "(shape:Broken)");
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);
@@ -107,10 +107,10 @@ fn missing_pose_and_invalid_snapshot_cannot_be_silently_replaced() {
 fn preview_one_step_is_not_play_or_an_edit() {
     let mut ui = panel(ParticleEmitter::default(), true);
     let before = ui.app.state.world().world_data();
-    click(&mut ui, "单步");
+    click(&mut ui, "Tick");
     let frame = ui.frame(vec![]);
-    text(&frame, "1 个");
-    text(&frame, "继续");
+    text(&frame, "1 live");
+    text(&frame, "Resume");
     assert!(!ui.app.state.is_playing());
     assert!(ui.app.state.particle_quads().is_empty());
     assert_eq!(ui.app.state.world().world_data(), before);
@@ -131,10 +131,10 @@ fn raw_extension_keys_cannot_be_lost_by_a_visual_edit() {
             },
             true,
         );
-        ui.app.field_query = "混合".into();
+        ui.app.field_query = "Blend".into();
         let screen = ui.frame(vec![]);
-        text(&screen, "请先检查配置原文");
-        assert!(visible_text(&screen, "混合方式").is_none());
+        text(&screen, "Check the raw configuration first");
+        assert!(visible_text(&screen, "Blend mode").is_none());
         assert_eq!(emitter(&ui.app.state).config, raw);
         assert!(!ui.app.state.is_dirty());
     }
@@ -150,7 +150,7 @@ fn seed_edit_preserves_large_integers_and_rebuilds_the_paused_frame() {
         true,
     );
     ui.app.field_query = "seed".into();
-    click(&mut ui, "单步");
+    click(&mut ui, "Tick");
     let first = ui.app.particle_preview.as_ref().unwrap().quads().to_vec();
     assert_eq!(first.len(), 1);
     click(&mut ui, "9007199254740992");
@@ -171,7 +171,7 @@ fn seed_edit_preserves_large_integers_and_rebuilds_the_paused_frame() {
     ui.app.state.play(Default::default()).unwrap();
     let screen = ui.frame(vec![]);
     assert!(ui.app.particle_preview.is_none());
-    assert!(visible_text(&screen, "重播").is_none());
+    assert!(visible_text(&screen, "Restart").is_none());
     ui.app.state.stop();
     assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
 }
@@ -189,7 +189,7 @@ fn alpha_edit_retains_linear_color_at_zero_opacity() {
         },
         true,
     );
-    ui.app.field_query = "结束颜色".into();
+    ui.app.field_query = "End color".into();
     click(&mut ui, "0.00");
     ui.frame(vec![key(egui::Key::ArrowUp)]);
     assert_eq!(
@@ -203,10 +203,10 @@ fn alpha_edit_retains_linear_color_at_zero_opacity() {
 #[test]
 fn timeline_shows_the_rendered_frame_on_step_and_scrub() {
     let mut ui = panel(ParticleEmitter::default(), true);
-    let first = click(&mut ui, "单步");
+    let first = click(&mut ui, "Tick");
     let t = text(&first, "0.02 s");
-    text(&first, "1 个");
-    let step = text(&first, "单步");
+    text(&first, "1 live");
+    let step = text(&first, "Tick");
     let middle = egui::pos2(step.x - 76., t.y);
     ui.frame(vec![egui::Event::PointerMoved(middle)]);
     ui.button(middle, true);
@@ -215,15 +215,15 @@ fn timeline_shows_the_rendered_frame_on_step_and_scrub() {
     )]);
     let count = ui.app.particle_preview.as_ref().unwrap().quads().len();
     assert!(count > 1);
-    text(&dragged, &format!("{count} 个"));
+    text(&dragged, &format!("{count} live"));
     let left = egui::pos2(t.x - 174., t.y);
     ui.frame(vec![egui::Event::PointerMoved(left)]);
     ui.button(left, false);
     let back = ui.frame(vec![]);
     text(&back, "0.00 s");
-    text(&back, "0 个");
-    text(&back, "继续");
-    click(&mut ui, "单步");
+    text(&back, "0 live");
+    text(&back, "Resume");
+    click(&mut ui, "Tick");
     assert_eq!(ui.app.particle_preview.as_ref().unwrap().quads().len(), 1);
     ui.app.state.select(None);
     ui.frame(vec![]);
@@ -241,7 +241,7 @@ fn snapshot_needs_explicit_valid_apply_and_undo_restores_raw_text() {
         true,
     );
     ui.app.field_query = "config".into();
-    click(&mut ui, "配置原文");
+    click(&mut ui, "Raw configuration");
     let replace = |ui: &mut HierarchyUi<'_>, old: &str, new: &str| {
         click(ui, old);
         let mut all = key(egui::Key::A);
@@ -251,13 +251,13 @@ fn snapshot_needs_explicit_valid_apply_and_undo_restores_raw_text() {
         ui.frame(vec![all, egui::Event::Paste(new.into())]);
     };
     replace(&mut ui, original, "(drag:");
-    click(&mut ui, "应用配置");
+    click(&mut ui, "Apply Config");
     assert_eq!(emitter(&ui.app.state).config, original);
     assert!(!ui.app.state.can_undo());
     let changed = "(shape:Point,drag:1.5)";
     replace(&mut ui, "(drag:", changed);
     assert!(!ui.app.state.can_undo());
-    click(&mut ui, "应用配置");
+    click(&mut ui, "Apply Config");
     assert_eq!(emitter(&ui.app.state).config, changed);
     assert_eq!(emitter(&ui.app.state).resolved().drag, 1.5);
     assert!(ui.app.state.undo().unwrap());
@@ -291,11 +291,11 @@ fn particle_preview_at_three_widths() {
             (33, ParticleBlend::Additive, "torch"),
         ] {
             app.state.select(Some(EntityId::from_raw(id)));
-            app.field_query = "粒子".into();
+            app.field_query = "particle".into();
             let (idle, area) = frame(&mut app, vec![], None);
-            let focus = text(&idle, "聚焦");
-            press(width, &mut frame, &mut app, "粒子预览", None);
-            press(width, &mut frame, &mut app, "暂停", None);
+            let focus = text(&idle, "Frame");
+            press(width, &mut frame, &mut app, "Preview", None);
+            press(width, &mut frame, &mut app, "Freeze", None);
             let expected: Vec<_> = reference
                 .quads()
                 .iter()
@@ -309,21 +309,21 @@ fn particle_preview_at_three_widths() {
                     frame(&mut app, vec![], None);
                 }
                 assert_eq!(app.particle_preview.as_ref().unwrap().quads(), expected);
-                press(width, &mut frame, &mut app, "聚焦", None);
+                press(width, &mut frame, &mut app, "Frame", None);
                 let (screen, canvas) = frame(&mut app, vec![], Some(&shot(name)));
                 assert_eq!(canvas, area);
-                assert_eq!(text(&screen, "聚焦"), focus);
+                assert_eq!(text(&screen, "Frame"), focus);
                 text(&screen, "2.00 s");
-                text(&screen, &format!("{} 个", expected.len()));
-                press(width, &mut frame, &mut app, "重播", None);
+                text(&screen, &format!("{} live", expected.len()));
+                press(width, &mut frame, &mut app, "Restart", None);
                 assert!(app.particle_preview.as_ref().unwrap().quads().is_empty());
             }
-            app.field_query = "外观".into();
+            app.field_query = "Appearance".into();
             press(
                 width,
                 &mut frame,
                 &mut app,
-                "停止",
+                "Reset",
                 Some(&shot(&format!("{name}-color"))),
             );
             assert!(app.particle_preview.is_none());

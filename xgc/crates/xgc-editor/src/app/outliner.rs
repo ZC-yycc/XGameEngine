@@ -174,7 +174,7 @@ impl EditorApp<'_> {
                     .allocate_ui(vec2(width, 26.), |ui| {
                         ui.set_width(width);
                         search(ui, &mut self.object_query, "Search objects").on_hover_text(
-                            "输入名称、#编号或 t:组件。上下键预览，Enter 定位，Esc 返回。",
+                            "Name, #ID or t:component. Arrow keys preview, Enter selects, Esc returns.",
                         )
                     })
                     .inner;
@@ -234,7 +234,7 @@ impl EditorApp<'_> {
         let mut creating = false;
         let count_area = heading(ui, Icon::Layers, "Hierarchy", |ui| {
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-                ui.menu_button("新建", |ui| {
+                ui.menu_button("New", |ui| {
                     creating = true;
                     self.create_menu(ui);
                 });
@@ -258,9 +258,9 @@ impl EditorApp<'_> {
             ui.colored_label(
                 MUTED,
                 if filtering {
-                    "没有匹配的对象"
+                    "No matching objects"
                 } else {
-                    "场景为空"
+                    "Empty scene"
                 },
             );
             self.blank_area(ui);

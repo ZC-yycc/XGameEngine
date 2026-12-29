@@ -43,7 +43,7 @@ impl EditorState {
         build: impl FnOnce(&World, EntityId) -> Result<(Plan, EntityId), String>,
     ) -> Result<EntityId, String> {
         if self.is_playing() {
-            return Err("Play 期间不能新建实体".into());
+            return Err("Stop Play before creating entities".into());
         }
         let local = self.world.next_entity_id();
         let first = match &self.project {
@@ -54,10 +54,13 @@ impl EditorState {
         };
         first
             .validate()
-            .map_err(|err| format!("新建实体失败：{err}"))?;
+            .map_err(|err| format!("Cannot create entity. {err}"))?;
         let (plan, root) = build(&self.world, first)?;
         if !plan.is_valid() || plan.is_empty() {
-            return Err(format!("新建实体计划无效：{:?}", plan.diagnostics));
+            return Err(format!(
+                "Invalid entity creation plan  {:?}",
+                plan.diagnostics
+            ));
         }
         if let Some(project) = &mut self.project {
             // 三个规划入口均按原始顺序提交连续的 Spawn，范围溢出在规划时拒绝。

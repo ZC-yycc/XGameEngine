@@ -87,7 +87,10 @@ fn project_entry_points_and_history_share_declared_components() {
     assert_eq!(editor.selected(), Some(MAIN_ENTITY));
 
     let error = editor.open_scene(OTHER).unwrap_err();
-    assert!(error.contains("未保存"), "{error}");
+    assert!(
+        error.contains("Save pending changes before switching scenes"),
+        "{error}"
+    );
     assert_eq!(editor.current_scene(), Some(MAIN));
     editor.save().unwrap();
     let error = editor.open_scene("../unregistered.json").unwrap_err();
@@ -265,7 +268,8 @@ fn play_is_rejected_before_input_and_authoring_keeps_existing_write_guards() {
         let trust = unsafe { NativePluginTrust::from_explicit_grants(grants) };
         let error = editor.play(trust).unwrap_err();
         assert!(
-            error.contains("Editor Play") && error.contains(diagnostic),
+            error.contains("Native plugin trust check failed in Play")
+                && error.contains(diagnostic),
             "{error}"
         );
         assert!(
@@ -350,7 +354,10 @@ fn detached_world_never_inherits_project_execution_permission() {
     let trust = unsafe { NativePluginTrust::from_explicit_grants(&grants) };
     let before = fixture.read("draft.json");
     let error = editor.play(trust).unwrap_err();
-    assert!(error.contains("未登记场景"), "{error}");
+    assert!(
+        error.contains("Unregistered scenes cannot run native plugins in Play"),
+        "{error}"
+    );
     assert!(!editor.is_playing());
     assert_eq!(fixture.read("draft.json"), before);
 

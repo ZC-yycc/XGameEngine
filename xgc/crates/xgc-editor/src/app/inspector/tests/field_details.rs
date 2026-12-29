@@ -13,7 +13,7 @@ fn collapse_search_and_isolate_keep_normal_folds() {
     let mut ui = Inspector::seeded();
     ui.app.state.add_component(ui.entity, Name::NAME).unwrap();
     let before = ui.app.state.world().world_data();
-    ui.click_text("收起全部");
+    ui.click_text("Collapse All");
     assert!(!contains(&ui.render(vec![]), "events (1)"));
     ui.app.field_query = "events".into();
     ui.click_text("animation.animator");
@@ -22,12 +22,12 @@ fn collapse_search_and_isolate_keep_normal_folds() {
     text_position(&ui.render(vec![]), "clip");
     ui.app.field_query.clear();
     assert!(!contains(&ui.render(vec![]), "events (1)"));
-    ui.click_text("展开全部");
+    ui.click_text("Expand All");
     let at = text_position(&ui.render(vec![]), "animation.animator");
     for pressed in [true, false] {
         ui.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
     }
-    ui.click_text("只展开此组件");
+    ui.click_text("Expand Only This Component");
     let frame = ui.render(vec![]);
     assert!(contains(&frame, "events (1)"));
     assert!(!contains(&frame, "value"));
@@ -79,9 +79,9 @@ fn read_only_field_expands_and_copies_its_full_path() {
     ui.app.field_query = "blend_from".into();
     ui.click_text("blend_from_looping");
     let frame = ui.render(vec![]);
-    text_position(&frame, "只读");
+    text_position(&frame, "Read only");
     text_position(&frame, "animation.animator.blend_from_looping");
-    let at = text_position(&frame, "复制路径");
+    let at = text_position(&frame, "Copy Path");
     ui.pointer_button(at, true);
     let result = ui.render(button_events(at, false));
     assert_eq!(
@@ -183,14 +183,14 @@ fn preview_is_invalidated_when_the_draft_changes() {
     let dir = crate::scratch::Scratch::new();
     let mut ui = instance(&dir.0.join("tree.prefab.json"));
     ui.click_text("position (m)");
-    text_position(&ui.render(vec![]), "还原此字段");
+    text_position(&ui.render(vec![]), "Revert Field");
     ui.app
         .state
         .set_entity_position(ui.entity, [2., 0., 0.])
         .unwrap();
-    assert!(!contains(&ui.render(vec![]), "还原此字段"));
+    assert!(!contains(&ui.render(vec![]), "Revert Field"));
     ui.click_text("position (m)");
-    text_position(&ui.render(vec![]), "与来源一致");
+    text_position(&ui.render(vec![]), "Matches source");
 }
 
 #[test]
@@ -204,15 +204,15 @@ fn stale_prefab_field_preview_cannot_apply_unseen_values() {
     let frame = ui.render(vec![]);
     text_position(&frame, "tree.prefab.json");
     text_position(&frame, "[2, 0, 0]");
-    let at = text_position(&frame, "还原此字段");
+    let at = text_position(&frame, "Revert Field");
     prefab(&path, 4.);
     ui.click(at);
     assert_eq!(ui.app.state.world().world_data(), before);
     assert_eq!(ui.app.state.undo.len(), history);
-    assert!(ui.app.status.as_deref().unwrap().contains("已变化"));
+    assert!(ui.app.status.as_deref().unwrap().contains("changed"));
     ui.click_text("position (m)");
     text_position(&ui.render(vec![]), "[4, 0, 0]");
-    ui.click_text("还原此字段");
+    ui.click_text("Revert Field");
     assert_eq!(ui.app.state.entity_position(ui.entity).unwrap()[0], 4.);
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);

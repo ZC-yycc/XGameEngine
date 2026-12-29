@@ -60,7 +60,7 @@ impl Instances {
                 let (path, data) = project.load_instance(&link.source, registry)?;
                 let relative = path
                     .strip_prefix(project.root())
-                    .map_err(|_| "预制体不在工程内")?;
+                    .map_err(|_| "Prefab outside the project")?;
                 (relative.to_string_lossy().replace('\\', "/"), data)
             } else {
                 let (path, data) = load_instance_prefab(None, &link.source, registry)?;
@@ -85,8 +85,10 @@ impl Instances {
             ..Default::default()
         };
         match (root, source.as_ref()) {
-            (_, Err(err)) => info.error = Some(("来源不可用", err)),
-            (Err(_), _) => info.error = Some(("实例根不可用", "请检查实例父级和来源")),
+            (_, Err(err)) => info.error = Some(("Source unavailable", err)),
+            (Err(_), _) => {
+                info.error = Some(("Instance root unavailable", "Check the parent and source"))
+            }
             (Ok(root), Ok(source)) if !state.is_playing() => {
                 let changes = self.differences.entry(root).or_insert_with(|| {
                     let mut entries = Changes::new();
@@ -110,11 +112,11 @@ impl Instances {
                                 ..
                             } => (
                                 source_id,
-                                format!("{} {component}", if added { "新增" } else { "移除" }),
+                                format!("{} {component}", if added { "New" } else { "Removed" }),
                             ),
                             PrefabChange::Member {
                                 source_id, name, ..
-                            } => (source_id, format!("移除成员 {name}")),
+                            } => (source_id, format!("Remove member {name}")),
                         };
                         entries.entry(member).or_default().push(label);
                     }
@@ -126,7 +128,7 @@ impl Instances {
                         info.fields = entries.get(&member).map_or(&[], Vec::as_slice);
                         info.children = link.root && entries.keys().any(|key| *key != member);
                     }
-                    Err(err) => info.error = Some(("无法比较覆盖", err)),
+                    Err(err) => info.error = Some(("Cannot compare overrides", err)),
                 }
             }
             _ => {}
@@ -159,7 +161,7 @@ impl Description<'_> {
     pub fn show(&self, ui: &mut egui::Ui, hover: bool) {
         ui.set_max_width(if hover { 310. } else { 224. });
         if let Some(root) = self.root {
-            ui.colored_label(MUTED, format!("实例根 #{root}"));
+            ui.colored_label(MUTED, format!("Instance root #{root}"));
         }
         if let Some(path) = self.path {
             ui.add(egui::Label::new(path).wrap());
@@ -171,10 +173,10 @@ impl Description<'_> {
             }
         }
         if self.children {
-            ui.label("含子项覆盖");
+            ui.label("Child overrides");
         }
         if !self.fields.is_empty() {
-            ui.colored_label(MUTED, format!("{} 项覆盖", self.fields.len()));
+            ui.colored_label(MUTED, format!("Overrides  {}", self.fields.len()));
             for field in self.fields.iter().take(3) {
                 ui.add(egui::Label::new(field).wrap());
             }
@@ -193,7 +195,7 @@ impl super::Tree {
         let link = world
             .key(id)
             .and_then(|key| world.get::<PrefabInstance>(key))
-            .ok_or("对象已无预制体来源")?;
+            .ok_or("Object is no longer linked to a prefab")?;
         Instances::source(
             &mut self.instances.catalog,
             &mut self.instances.sources,

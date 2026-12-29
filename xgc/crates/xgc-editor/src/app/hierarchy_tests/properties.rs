@@ -19,7 +19,7 @@ fn property_panel_at_three_widths() {
                 "root_motion",
                 "animation.animator.root_motion",
             ),
-            ("blend", 25, "blend_from", "blend_from_looping", "只读"),
+            ("blend", 25, "blend_from", "blend_from_looping", "Read only"),
             (
                 "source",
                 22,
@@ -32,19 +32,19 @@ fn property_panel_at_three_widths() {
             app.field_query = query.into();
             gpu::press(width, &mut frame, &mut app, field, None);
             let (start, _) = frame(&mut app, vec![], None);
-            let anchor = text(&start, "复制路径");
+            let anchor = text(&start, "Copy Path");
             for _ in 0..8 {
                 let (view, _) = frame(&mut app, vec![], None);
-                assert_eq!(text(&view, "复制路径"), anchor);
+                assert_eq!(text(&view, "Copy Path"), anchor);
                 assert_eq!(text(&view, "Inspector"), text(&start, "Inspector"));
             }
             let path = out.join(format!("{tag}-{width}.png"));
             let (view, _) = frame(&mut app, vec![], Some(&path));
             text(&view, expected);
-            text(&view, "复制值");
+            text(&view, "Copy Value");
             gpu::press(width, &mut frame, &mut app, field, None);
             let (closed, _) = frame(&mut app, vec![], None);
-            assert!(super::visible_text(&closed, "复制路径").is_none());
+            assert!(super::visible_text(&closed, "Copy Path").is_none());
             assert_eq!(app.state.world().world_data(), before);
             assert!(!app.state.can_undo());
         }

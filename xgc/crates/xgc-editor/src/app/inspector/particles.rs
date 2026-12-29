@@ -17,15 +17,15 @@ pub(super) fn label(id: u32, path: &str) -> Option<&'static str> {
         return None;
     }
     Some(match path {
-        "emitting" => "连续发射",
-        "rate" => "每秒发射",
-        "max_particles" => "数量上限",
-        "lifetime" => "寿命 (s)",
-        "speed" => "初速 (m/s)",
-        "gravity" => "重力 (m/s²)",
-        "start_color" => "起始颜色",
-        "seed" => "随机种子",
-        "config" => "配置原文",
+        "emitting" => "Continuous",
+        "rate" => "Rate per second",
+        "max_particles" => "Max particles",
+        "lifetime" => "Lifetime (s)",
+        "speed" => "Speed (m/s)",
+        "gravity" => "Gravity (m/s²)",
+        "start_color" => "Start color",
+        "seed" => "Random seed",
+        "config" => "Raw configuration",
         _ => return None,
     })
 }
@@ -35,9 +35,9 @@ pub(super) fn prepare(component: &mut ComponentRow) {
         let s = &mut field.schema;
         s.group = Some(
             match s.name.as_str() {
-                "lifetime" | "speed" | "gravity" => "运动",
-                "start_color" => "外观",
-                _ => "发射",
+                "lifetime" | "speed" | "gravity" => "Motion",
+                "start_color" => "Appearance",
+                _ => "Emission",
             }
             .into(),
         );
@@ -62,7 +62,7 @@ fn color(ui: &mut Ui, rgba: &mut [f32; 4]) -> bool {
     let mut rgb = std::array::from_fn(|i| rgba[i] / intensity);
     if ui
         .color_edit_button_rgb(&mut rgb)
-        .on_hover_text(format!("线性 RGB  {}  {}  {}", rgba[0], rgba[1], rgba[2]))
+        .on_hover_text(format!("Linear RGB  {}  {}  {}", rgba[0], rgba[1], rgba[2]))
         .changed()
     {
         for i in 0..3 {
@@ -70,7 +70,7 @@ fn color(ui: &mut Ui, rgba: &mut [f32; 4]) -> bool {
         }
         changed = true;
     }
-    ui.colored_label(MUTED, "A").on_hover_text("不透明度");
+    ui.colored_label(MUTED, "A").on_hover_text("Opacity");
     changed | bounded(ui, &mut rgba[3], 0.01, 0., 1.)
 }
 
@@ -83,7 +83,7 @@ fn interval(ui: &mut Ui, [mut start, mut end]: [f32; 2], lower: f32) -> Option<V
     ui.spacing_mut().item_spacing.x = 3.;
     ui.spacing_mut().button_padding.x = 4.;
     let left = bounded(ui, &mut start, 0.01, lower, end);
-    ui.colored_label(MUTED, "至");
+    ui.colored_label(MUTED, "to");
     let right = bounded(ui, &mut end, 0.01, start, 1e4);
     (left || right).then(|| Value::Vec2([start.into(), end.into()]))
 }
@@ -101,7 +101,7 @@ fn seed(ui: &mut Ui, current: i64) -> Option<Value> {
             .rect_stroke(field.rect, 2., egui::Stroke::new(1., GOLD));
         field
             .clone()
-            .on_hover_text("请输入 0 到 9223372036854775807 的整数");
+            .on_hover_text("Enter an integer from 0 to 9223372036854775807");
     }
     if field.lost_focus() {
         ui.data_mut(|d| d.remove::<String>(id));
@@ -136,35 +136,35 @@ pub(super) fn draw(
 
 // 这些控件共享配置原文的保存路径和还原入口，不声明虚构的反射字段。
 const SETTINGS: &[(&str, &str, &str)] = &[
-    ("end_color", "结束颜色", "外观"),
-    ("start_size", "起始半径 (m)", "外观"),
-    ("end_size", "结束半径 (m)", "外观"),
-    ("blend", "混合方式", "外观"),
-    ("shape", "形状", "发射区域"),
-    ("radius", "半径 (m)", "发射区域"),
-    ("half_extents", "半边长 (m)", "发射区域"),
-    ("direction", "方向", "方向与阻力"),
-    ("spread", "扩散半角 (°)", "方向与阻力"),
-    ("drag", "阻力", "方向与阻力"),
-    ("duration", "持续时间 (s)", "发射周期"),
-    ("looping", "循环", "发射周期"),
+    ("end_color", "End color", "Appearance"),
+    ("start_size", "Start radius (m)", "Appearance"),
+    ("end_size", "End radius (m)", "Appearance"),
+    ("blend", "Blend mode", "Appearance"),
+    ("shape", "Shape", "Emitter shape"),
+    ("radius", "Radius (m)", "Emitter shape"),
+    ("half_extents", "Half extents (m)", "Emitter shape"),
+    ("direction", "Direction", "Direction & drag"),
+    ("spread", "Half angle (°)", "Direction & drag"),
+    ("drag", "Drag", "Direction & drag"),
+    ("duration", "Duration (s)", "Cycle"),
+    ("looping", "Loop", "Cycle"),
 ];
 
 fn visible(key: &str, label: &str, group: &str, query: &str) -> bool {
     key.contains(query)
         || label.to_lowercase().contains(query)
-        || group.contains(query)
-        || (matches!(key, "radius" | "half_extents") && matches!(query, "shape" | "形状"))
+        || group.to_lowercase().contains(query)
+        || (matches!(key, "radius" | "half_extents") && query == "shape")
         || (key == "shape"
-            && ["radius", "half_extents", "半径", "半边长"]
+            && ["radius", "half_extents", "Radius", "Half extents"]
                 .iter()
-                .any(|s| s.contains(query)))
-        || (key == "duration" && ("looping".contains(query) || "循环".contains(query)))
+                .any(|s| s.to_lowercase().contains(query)))
+        || (key == "duration" && "looping".contains(query))
 }
 
 pub(super) fn matches(query: &str) -> bool {
     "config".contains(query)
-        || "配置原文".contains(query)
+        || "raw configuration".contains(query)
         || SETTINGS.iter().any(|&(k, l, g)| visible(k, l, g, query))
 }
 
@@ -201,7 +201,7 @@ fn setting(ui: &mut Ui, key: &str, c: &mut ParticleConfig) -> bool {
                 ui,
                 current,
                 true,
-                [("alpha", "透明"), ("add", "叠加")].into_iter(),
+                [("alpha", "Alpha"), ("add", "Additive")].into_iter(),
             ) {
                 c.blend = if next == "alpha" {
                     ParticleBlend::Alpha
@@ -222,7 +222,7 @@ fn setting(ui: &mut Ui, key: &str, c: &mut ParticleConfig) -> bool {
                 ui,
                 current,
                 true,
-                [("point", "点"), ("sphere", "球体"), ("box", "盒体")].into_iter(),
+                [("point", "Point"), ("sphere", "Sphere"), ("box", "Box")].into_iter(),
             ) {
                 c.shape = match next.as_str() {
                     "box" => EmissionShape::Box {
@@ -255,7 +255,7 @@ fn setting(ui: &mut Ui, key: &str, c: &mut ParticleConfig) -> bool {
         "duration" => {
             let edited = bounded(ui, &mut c.duration, 0.01, 0., 1e5);
             if c.duration == 0. {
-                ui.colored_label(MUTED, "不限");
+                ui.colored_label(MUTED, "Unlimited");
             }
             edited
         }
@@ -281,8 +281,8 @@ pub(super) fn extras(
     let mut next = None;
     let config = ParticleConfig::parse_for_edit(raw);
     if let Ok(mut c) = config {
-        let mut group = if all || "外观".contains(query) || "颜色".contains(query) {
-            "外观"
+        let mut group = if all || "appearance".contains(query) || "color".contains(query) {
+            "Appearance"
         } else {
             ""
         };
@@ -318,10 +318,10 @@ pub(super) fn extras(
             next = Some(ParticleEmitter::config_ron(&c));
         }
     } else {
-        ui.colored_label(GOLD, "请先检查配置原文")
-            .on_hover_text("预览沿用模拟器的容错规则，原文已保留");
+        ui.colored_label(GOLD, "Check the raw configuration first")
+            .on_hover_text("Preview uses simulation defaults. Source preserved.");
     }
-    if all || "config".contains(query) || "配置原文".contains(query) || config.is_err() {
+    if all || "config".contains(query) || "raw configuration".contains(query) || config.is_err() {
         if let Some(raw) = snapshot::draw(ui, field, controls, config.is_err()) {
             next = Some(raw);
         }

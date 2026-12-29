@@ -11,7 +11,7 @@ pub(super) fn draw(
     let Value::String(raw) = &field.value else {
         return None;
     };
-    let result = egui::CollapsingHeader::new("配置原文")
+    let result = egui::CollapsingHeader::new("Raw configuration")
         .default_open(invalid)
         .show(ui, |ui| {
             let id = ui.make_persistent_id(("config-draft", raw));
@@ -38,18 +38,21 @@ pub(super) fn draw(
                 if ui
                     .add_enabled(
                         changed && controls.editable && parsed.is_ok(),
-                        egui::Button::new("应用配置"),
+                        egui::Button::new("Apply Config"),
                     )
                     .clicked()
                 {
                     ui.data_mut(|d| d.remove::<String>(id));
                     return Some(text);
                 }
-                if ui.add_enabled(changed, egui::Button::new("取消")).clicked() {
+                if ui
+                    .add_enabled(changed, egui::Button::new("Cancel"))
+                    .clicked()
+                {
                     ui.data_mut(|d| d.remove::<String>(id));
                     ui.ctx().request_repaint();
                 }
-                if ui.button("字段详情").clicked() {
+                if ui.button("Field Details").clicked() {
                     if let Some(ctx) = controls.context {
                         ctx.toggle("config", controls.editable);
                     }

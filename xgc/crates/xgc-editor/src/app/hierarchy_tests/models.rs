@@ -57,22 +57,22 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
     let material = w.get::<Material>(w.key(SPINNER).unwrap()).unwrap().clone();
     let scene = tmp.0.join("showcase.json");
     let bytes = fs::read(&scene).unwrap();
-    click(&mut ui, "内建 cube");
+    click(&mut ui, "Built-in cube");
     let out = ui.frame(vec![]);
-    text(&out, "选择模型");
+    text(&out, "Select Model");
     assert!(visible_text(&out, "bad.mat").is_none());
-    click(&mut ui, "搜索模型路径");
+    click(&mut ui, "Search Model paths");
     ui.frame(vec![egui::Event::Text("foX".into())]);
     let out = ui.frame(vec![]);
     assert!(visible_text(&out, "Box.glb").is_none());
     click(&mut ui, "Fox.gltf");
     text(&ui.frame(vec![]), "Resources/Fox.gltf");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(ui.app.state.world().world_data(), original);
     assert!(!ui.app.state.is_dirty());
-    click(&mut ui, "内建 cube");
+    click(&mut ui, "Built-in cube");
     click(&mut ui, "Box.glb");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Apply Model");
     assert_eq!(model(&ui.app.state), BOX);
     ui.app.state.undo().unwrap();
     assert_eq!(model(&ui.app.state), "builtin://cube");
@@ -89,8 +89,8 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
     );
     click(&mut ui, "Box.glb");
     text(&ui.frame(vec![]), "showcase.json    #16 Spinner");
-    click(&mut ui, "内建 cube");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Built-in cube");
+    click(&mut ui, "Apply Model");
     click(&mut ui, "Save");
     assert_eq!(model(&EditorState::open(&tmp.0).unwrap()), "builtin://cube");
 }
@@ -99,14 +99,14 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
 fn drag_only_accepts_decodable_models_and_preserves_undo() {
     let tmp = fixture();
     let mut ui = workspace(&tmp);
-    drag(&mut ui, "bad.mat", "内建 cube");
+    drag(&mut ui, "bad.mat", "Built-in cube");
     assert!(ui.app.status.as_deref().unwrap_or("").contains(".glb"));
     assert!(!ui.app.state.can_undo());
-    drag(&mut ui, "Fox.gltf", "内建 cube");
+    drag(&mut ui, "Fox.gltf", "Built-in cube");
     assert_eq!(model(&ui.app.state), FOX);
     ui.app.state.undo().unwrap();
     fs::write(tmp.0.join("Resources/Box.glb"), "bad").unwrap();
-    drag(&mut ui, "Box.glb", "内建 cube");
+    drag(&mut ui, "Box.glb", "Built-in cube");
     assert!(ui.app.state.can_redo() && !ui.app.state.can_undo());
     assert_eq!(model(&ui.app.state), "builtin://cube");
 }
@@ -116,15 +116,15 @@ fn preview_rechecks_gltf_buffer_texture_and_metadata() {
     for name in ["Fox.bin", "Texture.png", "Fox.gltf.meta"] {
         let tmp = fixture();
         let mut ui = workspace(&tmp);
-        click(&mut ui, "内建 cube");
+        click(&mut ui, "Built-in cube");
         click(&mut ui, "Fox.gltf");
         let file = tmp.0.join("Resources").join(name);
         fs::remove_file(&file).unwrap();
-        click(&mut ui, "应用模型");
+        click(&mut ui, "Apply Model");
         assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
         assert_eq!(model(&ui.app.state), "builtin://cube");
         assert!(!file.exists());
-        click(&mut ui, "取消");
+        click(&mut ui, "Cancel");
     }
 }
 
@@ -151,16 +151,16 @@ fn find_missing_model_from_browser_without_writing() {
     };
     let before = snapshot();
     click(&mut ui, "Content Browser");
-    click(&mut ui, "模型引用");
-    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "Models");
+    text(&ui.frame(vec![]), "Broken references 1");
     click(&mut ui, "showcase.json    #16 Spinner");
     assert_eq!(ui.app.state.selected(), Some(SPINNER));
     assert_eq!(ui.app.field_query, "render.mesh");
     click(&mut ui, "Content Browser");
-    click(&mut ui, "引用异常");
+    click(&mut ui, "Broken reference");
     text(&ui.frame(vec![]), "#16 Spinner    render.mesh.model");
     click(&mut ui, "Fox.gltf");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(before, snapshot());
     assert!(!ui.app.state.is_dirty());
 }
@@ -203,9 +203,9 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
     click(&mut ui, "Box.glb");
     let out = ui.frame(vec![]);
     text(&out, "Resources/Box.glb");
-    text(&out, "引用位置 3");
+    text(&out, "References 3");
     text(&out, "Resources/test.prefab.json    #23 Spinner");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Apply Model");
     assert_eq!(model(&ui.app.state), "Box.glb");
     assert!(!ui.app.state.is_dirty());
     // 提前出现的搜索根里有同名模型。刷新后短路径应跟随新命中，直接路径与 GUID 保持不变。
@@ -216,24 +216,24 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
     )
     .unwrap();
     click(&mut ui, "Box.glb");
-    click(&mut ui, "刷新");
-    text(&ui.frame(vec![]), "引用位置 2");
-    click(&mut ui, "取消");
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "References 2");
+    click(&mut ui, "Cancel");
     click(&mut ui, "Box.glb");
     let out = ui.frame(vec![]);
     text(&out, "Library/Box.glb");
-    text(&out, "引用位置 1");
-    click(&mut ui, "应用模型");
+    text(&out, "References 1");
+    click(&mut ui, "Apply Model");
     assert!(!ui.app.state.is_dirty());
     click(&mut ui, "Box.glb");
-    click(&mut ui, "内建 plane");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Built-in plane");
+    click(&mut ui, "Apply Model");
     assert_eq!(model(&ui.app.state), "builtin://plane");
-    click(&mut ui, "内建 plane");
-    click(&mut ui, "搜索模型路径");
+    click(&mut ui, "Built-in plane");
+    click(&mut ui, "Search Model paths");
     ui.frame(vec![egui::Event::Text("resources/box".into())]);
     click(&mut ui, "Box.glb");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Apply Model");
     assert_eq!(model(&ui.app.state), BOX);
 }
 
@@ -246,14 +246,14 @@ fn gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity() {
     fs::write(&path, fox.replace("Fox.bin", "../../external.bin")).unwrap();
     fs::copy(dir.join("Box.glb.meta"), dir.join("z.glb.meta")).unwrap();
     let mut ui = workspace(&tmp);
-    click(&mut ui, "内建 cube");
+    click(&mut ui, "Built-in cube");
     for item in ["Fox.gltf", "Box.glb"] {
         click(&mut ui, item);
-        click(&mut ui, "应用模型");
+        click(&mut ui, "Apply Model");
         assert!(ui.app.prompt.is_some() && !ui.app.state.is_dirty());
         assert!(!ui.app.state.can_undo());
     }
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
 }
 
 #[test]
@@ -263,19 +263,19 @@ fn use_unnumbered_model_and_reject_change_after_preview() {
     let src = tmp.0.join("Resources/Box.glb");
     fs::copy(&src, &path).unwrap();
     let mut ui = workspace(&tmp);
-    click(&mut ui, "内建 cube");
+    click(&mut ui, "Built-in cube");
     click(&mut ui, "local.glb");
     fs::copy(
         tmp.0.join("Resources/Box.glb.meta"),
         tmp.0.join("Resources/local.glb.meta"),
     )
     .unwrap();
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Apply Model");
     assert!(ui.app.prompt.is_some());
     assert!(!ui.app.state.is_dirty());
     fs::remove_file(tmp.0.join("Resources/local.glb.meta")).unwrap();
-    click(&mut ui, "刷新");
-    click(&mut ui, "应用模型");
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Apply Model");
     assert_eq!(model(&ui.app.state), "Resources/local.glb");
     click(&mut ui, "Save");
     assert_eq!(model(&workspace(&tmp).app.state), "Resources/local.glb");
@@ -313,12 +313,18 @@ fn xgame_model_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "内建 sphere",
+            "Built-in sphere",
             Some(&shot("sphere")),
         );
         press(width, &mut frame, &mut app, "Fox.gltf", None);
         press(width, &mut frame, &mut app, "Box.glb", Some(&shot("fox")));
-        press(width, &mut frame, &mut app, "应用模型", Some(&shot("box")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Apply Model",
+            Some(&shot("box")),
+        );
         assert_eq!(object(&app.state), BOX);
         press(width, &mut frame, &mut app, "Undo", Some(&shot("bound")));
         assert_eq!(object(&app.state), "builtin://sphere");
@@ -400,10 +406,10 @@ fn xgame_model_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "内建 sphere",
+            "Built-in sphere",
             Some(&shot("references")),
         );
-        press(width, &mut frame, &mut app, "应用模型", None);
+        press(width, &mut frame, &mut app, "Apply Model", None);
         assert_eq!(object(&app.state), "builtin://sphere");
         frame(&mut app, vec![], Some(&shot("restored")));
         assert_ne!(
@@ -444,12 +450,12 @@ fn missing_world_transform_is_explained_and_repaired_in_one_undoable_step() {
     assert_ne!(expected.position, [0.; 3]);
     assert!(global(&ui.app.state).is_none());
     let output = ui.frame(vec![]);
-    text(&output, "网格不可见");
+    text(&output, "Mesh hidden");
     assert!(!ui.app.state.is_dirty());
-    click(&mut ui, "添加世界变换");
+    click(&mut ui, "Add World Transform");
     assert_eq!(global(&ui.app.state).as_ref(), Some(&expected));
     assert_eq!(model(&ui.app.state), BOX);
-    assert!(visible_text(&ui.frame(vec![]), "添加世界变换").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Add World Transform").is_none());
     ui.app.state.undo().unwrap();
     assert!(global(&ui.app.state).is_none() && !ui.app.state.is_dirty());
     ui.app.state.redo().unwrap();

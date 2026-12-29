@@ -16,7 +16,7 @@ impl EditorApp<'_> {
         self.refresh_assets();
         let path = match self.tree.resolve_source(&self.state, id) {
             Err(err) => {
-                self.status = Some(format!("预制体来源不可用，{err}"));
+                self.status = Some(format!("Prefab source unavailable. {err}"));
                 return;
             }
             Ok(path) => path,
@@ -27,7 +27,7 @@ impl EditorApp<'_> {
             .flatten()
             .any(|entry| entry.kind == AssetKind::Prefab && entry.path == path)
         {
-            self.status = Some(format!("资源列表里找不到来源 {path}"));
+            self.status = Some(format!("Source not in the asset list  {path}"));
             return;
         }
         self.source_visit = Some(SourceVisit {
@@ -57,8 +57,8 @@ impl EditorApp<'_> {
             return;
         };
         let path = &visit.path;
-        let back = tool(ui, Icon::Undo, "返回资源", INK, false).clicked();
-        if ui.button("复制路径").clicked() {
+        let back = tool(ui, Icon::Undo, "Back to Assets", INK, false).clicked();
+        if ui.button("Copy Path").clicked() {
             ui.ctx().copy_text(path.clone());
         }
         ui.separator();

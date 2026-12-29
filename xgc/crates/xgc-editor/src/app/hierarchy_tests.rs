@@ -17,6 +17,7 @@ mod creation;
 mod focus;
 mod gpu;
 mod hud;
+mod hud_buttons;
 mod instances;
 mod materials;
 mod models;

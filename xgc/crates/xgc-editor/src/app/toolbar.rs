@@ -27,28 +27,20 @@ impl EditorApp<'_> {
         }
         self.status = Some(
             match action {
-                Action::Save => self.state.save().map(|_| "已保存".to_owned()),
-                Action::Undo => self.state.undo().map(|ok| {
-                    if ok {
-                        "已撤销"
-                    } else {
-                        "没有可撤销操作"
-                    }
-                    .to_owned()
-                }),
-                Action::Redo => self.state.redo().map(|ok| {
-                    if ok {
-                        "已重做"
-                    } else {
-                        "没有可重做操作"
-                    }
-                    .to_owned()
-                }),
+                Action::Save => self.state.save().map(|_| "Saved".to_owned()),
+                Action::Undo => self
+                    .state
+                    .undo()
+                    .map(|ok| if ok { "Undone" } else { "Nothing to undo" }.to_owned()),
+                Action::Redo => self
+                    .state
+                    .redo()
+                    .map(|ok| if ok { "Redone" } else { "Nothing to redo" }.to_owned()),
                 Action::Create => self.state.spawn_entity("entity").map(|id| {
                     self.reveal_object(id);
-                    format!("已新建实体 {}", id.raw())
+                    format!("Created entity {}", id.raw())
                 }),
-                Action::Delete => self.state.delete_selected().map(|_| "已删除".to_owned()),
+                Action::Delete => self.state.delete_selected().map(|_| "Deleted".to_owned()),
             }
             .unwrap_or_else(|e| e),
         );
@@ -121,7 +113,10 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) && self.plugin_details.take().is_some() {
                 return;
             }
-            if pressed(Key::Escape) && self.hud.take().is_some() {
+            if pressed(Key::Escape) && self.hud.is_some() {
+                if !self.hud.as_mut().is_some_and(|c| c.end_test()) {
+                    self.hud = None;
+                }
                 return;
             }
             if pressed(Key::Escape) && self.source_visit.is_some() && self.content_visible(ctx) {
@@ -135,7 +130,11 @@ impl EditorApp<'_> {
             if self.state.is_playing() {
                 return;
             }
-            if self.hud.is_some() && !pressed(Key::Delete) {
+            if self
+                .hud
+                .as_ref()
+                .is_some_and(|c| c.testing() || !pressed(Key::Delete))
+            {
                 return;
             }
             if pressed(Key::W) {
@@ -175,29 +174,29 @@ impl EditorApp<'_> {
                         Action::Save,
                         Icon::Save,
                         "Save",
-                        "保存当前场景   Ctrl+S",
+                        "Save Scene   Ctrl+S",
                         true,
                     ),
                     (
                         Action::Undo,
                         Icon::Undo,
                         "Undo",
-                        "撤销   Ctrl+Z",
+                        "Undo   Ctrl+Z",
                         self.state.can_undo(),
                     ),
                     (
                         Action::Redo,
                         Icon::Redo,
                         "Redo",
-                        "重做   Ctrl+Y",
+                        "Redo   Ctrl+Y",
                         self.state.can_redo(),
                     ),
-                    (Action::Create, Icon::New, "Entity", "新建实体", true),
+                    (Action::Create, Icon::New, "Entity", "Create Entity", true),
                     (
                         Action::Delete,
                         Icon::Delete,
                         "Delete",
-                        "删除所选实体   Delete",
+                        "Delete Selection   Delete",
                         self.state.selected().is_some(),
                     ),
                 ] {
@@ -236,7 +235,7 @@ impl EditorApp<'_> {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(editable, |ui| {
                     if tool(ui, Icon::Layers, "Prefabs", BLUE, self.prefab_open)
-                        .on_hover_text("显示预制体路径与摆放位置")
+                        .on_hover_text("Show prefab path and placement")
                         .clicked()
                     {
                         self.prefab_open = !self.prefab_open;
@@ -245,14 +244,16 @@ impl EditorApp<'_> {
                         self.status = Some(
                             self.state
                                 .revert_selected_prefab()
-                                .map(|n| format!("已还原 {n} 个实体"))
+                                .map(|n| format!("Reverted {n} entities"))
                                 .unwrap_or_else(|e| e),
                         );
                     }
                     if self.state.can_apply_prefab()
                         && ui
                             .button("Apply")
-                            .on_hover_text("预览来源资产和受影响的场景，确认后写回")
+                            .on_hover_text(
+                                "Preview the source asset and affected scenes before applying",
+                            )
                             .clicked()
                     {
                         self.request_apply();
@@ -296,7 +297,7 @@ impl EditorApp<'_> {
             .clicked()
         {
             self.state.pause();
-            self.status = Some("已暂停".to_string());
+            self.status = Some("Paused".to_string());
         }
         if ui
             .add_enabled_ui(self.state.is_paused(), |ui| {
@@ -322,12 +323,18 @@ impl EditorApp<'_> {
             .clicked()
         {
             self.state.stop();
-            self.status = Some("已停止".to_string());
+            self.status = Some("Stopped".to_string());
         }
         if let Some(play) = &mut self.state.play {
-            if tool(ui, Icon::Details, "游戏设置", INK, play.settings.is_open())
-                .on_hover_text("仅保存到当前工程的 Play 预览目录")
-                .clicked()
+            if tool(
+                ui,
+                Icon::Details,
+                "Game Settings",
+                INK,
+                play.settings.is_open(),
+            )
+            .on_hover_text("Saved to this project's Play preview only")
+            .clicked()
             {
                 play.settings.open(&mut play.runner);
                 self.play_audio.clear();
@@ -339,7 +346,7 @@ impl EditorApp<'_> {
         ui.add(
             egui::TextEdit::singleline(&mut self.prefab_path)
                 .desired_width(240.0)
-                .hint_text("预制体路径"),
+                .hint_text("Prefab path"),
         );
         for (i, value) in self.prefab_position.iter_mut().enumerate() {
             ui.colored_label(AXES[i], ["X", "Y", "Z"][i]);
@@ -354,7 +361,7 @@ impl EditorApp<'_> {
                     std::path::Path::new(&self.prefab_path),
                     Some(self.prefab_position),
                 ) {
-                    Ok(id) => format!("已实例化 {}", id.raw()),
+                    Ok(id) => format!("Instantiated {}", id.raw()),
                     Err(err) => err,
                 },
             );

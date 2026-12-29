@@ -48,24 +48,24 @@ fn cancel_and_failed_discard_keep_the_original_draft_then_retry_switch() {
     let original = fs::read(&next).unwrap();
     let world = ui.app.state.world().world_data();
     click(&mut ui, "empty");
-    text(&ui.frame(vec![]), "有未保存的改动");
+    text(&ui.frame(vec![]), "Unsaved Changes");
     ui.frame(vec![key(egui::Key::Delete)]);
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(ui.app.state.world().world_data(), world);
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(22)));
     assert_eq!(fs::read(&scene).unwrap(), bytes);
     click(&mut ui, "empty");
     fs::write(&next, b"broken").unwrap();
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Save and Open");
     assert_eq!(fs::read(&scene).unwrap(), bytes, "目标损坏时不提前保存");
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
-    click(&mut ui, "放弃并打开");
+    click(&mut ui, "Discard and Open");
     assert_eq!(ui.app.state.current_scene(), Some("showcase.json"));
     assert_eq!(ui.app.state.world().world_data(), world);
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     fs::write(next, original).unwrap();
-    click(&mut ui, "放弃并打开");
+    click(&mut ui, "Discard and Open");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
     assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
     assert_eq!(fs::read(scene).unwrap(), bytes);
@@ -84,12 +84,12 @@ fn conflicting_save_blocks_switch_and_recovery_saves_only_the_right_copy() {
     let mut external = original.clone();
     external.push(b' ');
     fs::write(&scene, &external).unwrap();
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.world().world_data(), world);
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     assert_eq!(fs::read(&scene).unwrap(), external);
     fs::write(&scene, original).unwrap();
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
     assert_eq!(xgc_store::load_world(&scene).unwrap(), world);
     assert_eq!(fs::read(&other_scene).unwrap(), other_before);
@@ -101,7 +101,7 @@ fn undoing_to_disk_allows_switch_without_a_prompt() {
     assert!(ui.app.state.undo().unwrap());
     click(&mut ui, "empty");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
-    assert!(visible_text(&ui.frame(vec![]), "有未保存的改动").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Unsaved Changes").is_none());
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn close_requires_a_choice_and_esc_keeps_the_selection() {
         ui.frame(vec![]);
         let cancelled = ui.frame(vec![key(egui::Key::Escape)]);
         assert!(!command(&cancelled, egui::ViewportCommand::Close));
-        assert!(visible_text(&ui.frame(vec![]), "有未保存的改动").is_none());
+        assert!(visible_text(&ui.frame(vec![]), "Unsaved Changes").is_none());
         assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(22)));
         assert_eq!(fs::read(&scene).unwrap(), bytes);
         assert!(command(
@@ -128,9 +128,9 @@ fn close_requires_a_choice_and_esc_keeps_the_selection() {
         let output = click(
             &mut ui,
             if save {
-                "保存并关闭"
+                "Save and Close"
             } else {
-                "放弃并关闭"
+                "Discard and Close"
             },
         );
         assert!(command(&output, egui::ViewportCommand::Close));
@@ -158,12 +158,12 @@ fn first_save_requires_a_new_file_then_regular_save_uses_that_path() {
         click(ui, "Save");
         click(ui, r"D:\MyGame\scene.json");
         ui.frame(vec![egui::Event::Paste(path.display().to_string())]);
-        click(ui, "保存");
+        click(ui, "Save File");
     };
     enter(&mut ui, &existing);
     assert!(ui.app.state.is_dirty() && ui.app.state.path().is_none());
     assert_eq!(fs::read(&existing).unwrap(), b"keep");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     enter(&mut ui, &new);
     assert_eq!(ui.app.state.path(), Some(new.as_path()));
     assert!(!ui.app.state.is_dirty());
@@ -188,9 +188,9 @@ fn close_conflict_keeps_draft_and_repeated_window_close_never_discards_it() {
             egui::ViewportCommand::CancelClose
         ));
     }
-    let output = click(&mut ui, "保存并关闭");
+    let output = click(&mut ui, "Save and Close");
     assert!(!command(&output, egui::ViewportCommand::Close));
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     assert_eq!(ui.app.state.world().world_data(), draft);
     assert_eq!(fs::read(scene).unwrap(), b"external");
@@ -207,12 +207,12 @@ fn closing_during_play_saves_the_edit_world_only_after_confirmation() {
     ui.app.state.step().unwrap();
     assert_ne!(ui.app.state.world().world_data(), draft);
     request_close(&mut ui);
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_playing() && ui.app.state.is_paused());
     assert_eq!(fs::read(&scene).unwrap(), bytes);
     request_close(&mut ui);
     assert!(command(
-        &click(&mut ui, "保存并关闭"),
+        &click(&mut ui, "Save and Close"),
         egui::ViewportCommand::Close
     ));
     assert!(!ui.app.state.is_playing());
@@ -240,11 +240,11 @@ fn unsaved_scene_prompt_at_three_widths() {
             Some(&out.join(format!("save-{width}.png"))),
         );
         for label in [
-            "有未保存的改动",
+            "Unsaved Changes",
             "scenes/character.json",
-            "保存并打开",
-            "放弃并打开",
-            "取消",
+            "Save and Open",
+            "Discard and Open",
+            "Cancel",
         ] {
             text(&screen, label);
         }

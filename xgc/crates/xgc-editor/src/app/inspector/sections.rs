@@ -54,7 +54,7 @@ impl Folds {
                         self.collapsed.insert(component.id);
                     }
                     response.context_menu(|ui| {
-                        if ui.button("只展开此组件").clicked() {
+                        if ui.button("Expand Only This Component").clicked() {
                             self.collapsed = ids
                                 .iter()
                                 .copied()
@@ -100,7 +100,7 @@ impl Folds {
                         ui.painter().text(
                             r.right_center(),
                             egui::Align2::RIGHT_CENTER,
-                            "只读",
+                            "Read only",
                             egui::TextStyle::Body.resolve(ui.style()),
                             MUTED,
                         );
@@ -111,9 +111,17 @@ impl Folds {
                             if component.id
                                 == <xgc_world::AudioGain as xgc_reflect::Component>::ID.0
                             {
-                                "运行时按音量、总线与距离计算"
+                                "Runtime gain uses volume, bus and distance"
+                            } else if component.id
+                                == <xgc_world::UiInteraction as xgc_reflect::Component>::ID.0
+                            {
+                                "Computed from input in Test Input and Play"
+                            } else if component.id
+                                == <xgc_world::UiLayout as xgc_reflect::Component>::ID.0
+                            {
+                                "Computed from anchors, offsets and the parent bounds"
                             } else if derived {
-                                "由局部变换和父级计算"
+                                "Derived from the local transform and parent"
                             } else {
                                 &component.name
                             },
@@ -121,7 +129,7 @@ impl Folds {
                     remove = ui
                         .add_enabled_ui(editable, |ui| tool(ui, Icon::Delete, "", MUTED, false))
                         .inner
-                        .on_hover_text("移除组件")
+                        .on_hover_text("Remove Component")
                         .clicked();
                 });
             });

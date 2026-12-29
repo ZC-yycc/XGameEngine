@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use xgc_host::native::NativePluginTrust;
 use xgc_store::NativePluginGrant;
 
-const USAGE: &str = "用法：xgc-editor [项目目录 | project.xgc | 世界.json] [--headless | --ui-shot <PNG>] [--ui-size <宽>x<高>] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…";
+const USAGE: &str = "Usage: xgc-editor [project-folder | project.xgc | world.json] [--headless | --ui-shot <PNG>] [--ui-size <width>x<height>] [--trust-native-plugin <DLL SHA-256>:<descriptor SHA-256>]…";
 type ParsedArgs = (
     Option<PathBuf>,
     bool,
@@ -25,61 +25,64 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<ParsedArgs, String>
     while let Some(arg) = args.next() {
         if arg == "--headless" {
             if headless {
-                return Err("--headless 只能指定一次".into());
+                return Err("Supply --headless only once".into());
             }
             headless = true;
         } else if arg == "--ui-shot" {
             if ui_shot.is_some() {
-                return Err("--ui-shot 只能指定一次".into());
+                return Err("Supply --ui-shot only once".into());
             }
-            let value = args.next().ok_or("--ui-shot 需要 PNG 输出路径")?;
+            let value = args.next().ok_or("--ui-shot requires a PNG path")?;
             ui_shot = Some(PathBuf::from(value));
         } else if arg == "--ui-size" {
             if ui_size_set {
-                return Err("--ui-size 只能指定一次".into());
+                return Err("Supply --ui-size only once".into());
             }
-            let value = args.next().ok_or("--ui-size 需要 WxH")?;
-            let value = value.to_str().ok_or("--ui-size 必须是 ASCII 的 WxH")?;
+            let value = args.next().ok_or("--ui-size requires WxH")?;
+            let value = value.to_str().ok_or("--ui-size requires ASCII WxH")?;
             let (width, height) = value
                 .split_once('x')
                 .or_else(|| value.split_once('X'))
-                .ok_or("--ui-size 必须是 WxH")?;
+                .ok_or("--ui-size must be WxH")?;
             let width = width
                 .parse::<u32>()
-                .map_err(|_| "--ui-size 宽度无效".to_string())?;
+                .map_err(|_| "Invalid --ui-size width".to_string())?;
             let height = height
                 .parse::<u32>()
-                .map_err(|_| "--ui-size 高度无效".to_string())?;
+                .map_err(|_| "Invalid --ui-size height".to_string())?;
             if width == 0 || height == 0 {
-                return Err("--ui-size 必须是正整数".into());
+                return Err("--ui-size requires positive integers".into());
             }
             ui_size = (width, height);
             ui_size_set = true;
         } else if arg == "--trust-native-plugin" {
             let value = args
                 .next()
-                .ok_or("--trust-native-plugin 需要 DLL 和描述的 SHA-256")?;
+                .ok_or("--trust-native-plugin requires DLL and descriptor SHA-256 digests")?;
             grants.push(
                 value
                     .to_str()
-                    .ok_or("--trust-native-plugin 摘要必须是小写十六进制")?
+                    .ok_or("--trust-native-plugin requires lowercase hexadecimal digests")?
                     .parse()
                     .map_err(|err| format!("--trust-native-plugin：{err}"))?,
             );
         } else if path.is_none() && !arg.to_string_lossy().starts_with("--") {
             path = Some(PathBuf::from(arg));
         } else {
-            return Err(format!("未知或多余的参数：{}", arg.to_string_lossy()));
+            return Err(format!(
+                "Unknown or extra argument  {}",
+                arg.to_string_lossy()
+            ));
         }
     }
     if path.is_none() && !grants.is_empty() {
-        return Err("--trust-native-plugin 需要打开项目或登记场景".into());
+        return Err("--trust-native-plugin requires a project or registered scene".into());
     }
     if headless && ui_shot.is_some() {
-        return Err("--headless 与 --ui-shot 不能同时使用".into());
+        return Err("Choose either --headless or --ui-shot".into());
     }
     if ui_size_set && ui_shot.is_none() {
-        return Err("--ui-size 需要和 --ui-shot 一起使用".into());
+        return Err("--ui-size requires --ui-shot".into());
     }
     Ok((
         path,
@@ -104,7 +107,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Err(err) => {
-                eprintln!("编辑器截图失败：{err}");
+                eprintln!("Screenshot failed. {err}");
                 return ExitCode::from(2);
             }
         }
@@ -116,7 +119,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Err(err) => {
-                eprintln!("编辑器无头检查失败：{err}");
+                eprintln!("Headless check failed. {err}");
                 return ExitCode::from(2);
             }
         }
@@ -126,7 +129,7 @@ fn main() -> ExitCode {
     match xgc_editor::run(path, trust) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("编辑器启动失败：{err}");
+            eprintln!("Editor launch failed. {err}");
             ExitCode::from(2)
         }
     }

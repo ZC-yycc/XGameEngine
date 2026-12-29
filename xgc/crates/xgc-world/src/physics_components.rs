@@ -107,11 +107,13 @@ impl PhysicsBody {
         use BodyShape::*;
         let positive = |v: f32| v.is_finite() && v > 0.;
         match self.shape() {
-            Cuboid if !self.half_extents.into_iter().all(positive) => Err("半边长须大于零"),
-            Ball | Capsule | Cylinder if !positive(self.radius) => Err("半径须大于零"),
-            Cylinder if !positive(self.half_height) => Err("半高须大于零"),
+            Cuboid if !self.half_extents.into_iter().all(positive) => {
+                Err("Half extents must be positive")
+            }
+            Ball | Capsule | Cylinder if !positive(self.radius) => Err("Radius must be positive"),
+            Cylinder if !positive(self.half_height) => Err("Half height must be positive"),
             Capsule if !self.half_height.is_finite() || self.half_height < 0. => {
-                Err("柱段半高不能为负")
+                Err("Capsule half height cannot be negative")
             }
             _ => Ok(()),
         }

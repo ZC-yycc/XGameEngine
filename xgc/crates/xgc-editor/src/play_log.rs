@@ -18,13 +18,13 @@ pub(crate) enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Plugin => "原生插件",
-            Self::Startup => "启动失败",
-            Self::Missing(_) => "资源缺失",
-            Self::Runtime | Self::Script(ScriptPhase::Hook) => "运行错误",
-            Self::Script(ScriptPhase::Mount) => "挂载失败",
-            Self::Script(ScriptPhase::ReloadFailed) => "重载失败",
-            Self::Script(ScriptPhase::Reloaded) => "已重载",
+            Self::Plugin => "Native plugin",
+            Self::Startup => "Launch failed",
+            Self::Missing(_) => "Missing asset",
+            Self::Runtime | Self::Script(ScriptPhase::Hook) => "Runtime error",
+            Self::Script(ScriptPhase::Mount) => "Script load failed",
+            Self::Script(ScriptPhase::ReloadFailed) => "Reload failed",
+            Self::Script(ScriptPhase::Reloaded) => "Reloaded",
         }
     }
 
@@ -128,10 +128,12 @@ impl PlayLog {
             });
         let message = match phase {
             ScriptPhase::Reloaded if entity.is_some() => {
-                "保留 state 与生命周期进度，不重复执行 start".to_string()
+                "State and lifecycle retained. Start did not run again.".to_string()
             }
-            ScriptPhase::Reloaded => "已切换批回调，保留模块状态与成员".to_string(),
-            ScriptPhase::ReloadFailed => format!("继续使用原脚本 · {message}"),
+            ScriptPhase::Reloaded => {
+                "Batch callbacks changed. Module state and members retained.".to_string()
+            }
+            ScriptPhase::ReloadFailed => format!("Previous script kept. {message}"),
             _ => message,
         };
         self.push(Issue {
@@ -162,7 +164,7 @@ impl PlayLog {
                 };
                 match resolved {
                     Ok(file) if file.is_file() => None,
-                    Ok(_) => Some("目标不是文件".to_string()),
+                    Ok(_) => Some("Target is not a file".to_string()),
                     Err(e) => Some(e.to_string()),
                 }
             }) else {
@@ -175,7 +177,7 @@ impl PlayLog {
                 reference: path.into(),
                 source: None,
                 line: None,
-                message: format!("{} · {reason}。停止 Play 后可重新绑定", slot.qualified()),
+                message: format!("{}   {reason}. Stop Play to rebind.", slot.qualified()),
             });
         };
         world.for_each::<MeshRenderer>(|k, v| check(k, Binding::Model, &v.model));

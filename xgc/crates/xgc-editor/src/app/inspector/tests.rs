@@ -59,8 +59,8 @@ impl Inspector {
         for pressed in [true, false] {
             self.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
         }
-        self.click_text("字段详情");
-        text_position(&self.render(Vec::new()), "还原此字段")
+        self.click_text("Field Details");
+        text_position(&self.render(Vec::new()), "Revert Field")
     }
 
     fn events(&self) -> &[AnimEvent] {

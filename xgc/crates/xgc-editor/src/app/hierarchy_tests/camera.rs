@@ -11,13 +11,13 @@ fn selected_camera_exposes_framing_without_moving_the_editor_or_game() {
     let world = ui.app.state.world().world_data();
     let home = ui.app.orbit.view([800, 450]);
     let screen = ui.frame(vec![]);
-    let preview = text(&screen, "取景预览");
-    text(&screen, "游戏相机");
-    text(&screen, "垂直视角 (°)");
+    let preview = text(&screen, "Camera Preview");
+    text(&screen, "Game camera");
+    text(&screen, "Vertical FOV (°)");
     ui.click(preview);
     ui.click(preview);
     assert_eq!(ui.app.orbit.view([800, 450]), home);
-    ui.click(text(&screen, "查看视锥"));
+    ui.click(text(&screen, "Show Frustum"));
     assert_ne!(ui.app.orbit.view([800, 450]), home);
     assert_eq!(ui.app.state.world().world_data(), world);
     assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
@@ -47,19 +47,21 @@ fn camera_inspector_identifies_the_effective_game_camera() {
     let (mut ui, second, disabled) = cameras();
     let primary = ui.app.state.world().active_camera().unwrap().0;
     ui.app.state.select(Some(second));
-    text(&ui.frame(vec![]), &format!("游戏使用 #{primary}"));
+    text(&ui.frame(vec![]), &format!("Game uses #{primary}"));
     ui.app.state.select(Some(disabled));
     let screen = ui.frame(vec![]);
-    text(&screen, "未启用");
-    text(&screen, "取景预览");
+    text(&screen, "Inactive");
+    text(&screen, "Camera Preview");
     assert_eq!(ui.app.state.world().active_camera().unwrap().0, primary);
     assert!(!ui.app.state.is_dirty());
 }
 
 #[test]
 fn invalid_camera_never_claims_to_show_another_view() {
-    for (pose, message) in [(false, "缺少世界变换"), (true, "远裁剪面须大于近裁剪面")]
-    {
+    for (pose, message) in [
+        (false, "Missing world transform"),
+        (true, "Far plane must be beyond the near plane"),
+    ] {
         let mut world = World::new();
         let bad = Camera {
             far: 0.01,
@@ -75,7 +77,7 @@ fn invalid_camera_never_claims_to_show_another_view() {
         ui.app.state.select(Some(id));
         let screen = ui.frame(vec![]);
         text(&screen, message);
-        assert!(visible_text(&screen, "取景预览").is_none());
+        assert!(visible_text(&screen, "Camera Preview").is_none());
         assert!(!ui.app.state.is_dirty());
     }
 }
@@ -114,11 +116,11 @@ fn camera_framing_at_three_widths() {
         let shot = |step: &str| out.join(format!("{step}-{width}.png"));
         frame(&mut app, vec![], None);
         let (view, area) = frame(&mut app, vec![], Some(&shot("camera")));
-        text(&view, "游戏 16:9");
+        text(&view, "Game 16:9");
         text(&view, "CameraFollow.lua");
-        app.field_query = "相机".into();
+        app.field_query = "camera".into();
         let (filtered, _) = frame(&mut app, vec![], Some(&shot("filter")));
-        text(&filtered, "取景预览");
+        text(&filtered, "Camera Preview");
         text(&filtered, "CameraFollow.lua");
         assert!(visible_text(&filtered, "core.name").is_none());
         app.field_query.clear();
@@ -159,7 +161,7 @@ fn camera_framing_at_three_widths() {
         }
         assert_eq!(home, app.orbit.view(size), "预览标题右拖穿透");
 
-        press(width, &mut frame, &mut app, "查看视锥", None);
+        press(width, &mut frame, &mut app, "Show Frustum", None);
         let (view, canvas) = frame(&mut app, vec![], Some(&shot("frustum")));
         assert_eq!(canvas, area);
         assert_ne!(home, app.orbit.view(size));
@@ -171,7 +173,7 @@ fn camera_framing_at_three_widths() {
             )
             .count();
         assert!(count >= 6, "{width} 视锥边过少 {count}");
-        tap(&mut frame, &mut app, text(&view, "游戏 16:9"));
+        tap(&mut frame, &mut app, text(&view, "Game 16:9"));
         let (menu, _) = frame(&mut app, vec![], Some(&shot("aspects")));
         tap(&mut frame, &mut app, text(&menu, "9:16"));
         let (portrait, canvas) = frame(&mut app, vec![], Some(&shot("portrait")));
@@ -198,7 +200,7 @@ fn camera_framing_at_three_widths() {
         frame(&mut app, vec![], None);
         assert!(app.camera_preview.bounds(area).is_none());
         assert_eq!(app.state.selected(), Some(cam));
-        press(width, &mut frame, &mut app, "取景预览", None);
+        press(width, &mut frame, &mut app, "Camera Preview", None);
         frame(&mut app, vec![], None);
         assert!(app.camera_preview.bounds(area).is_some());
         assert_eq!(before, app.state.world().world_data());

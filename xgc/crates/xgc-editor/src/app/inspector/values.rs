@@ -13,7 +13,7 @@ pub(super) fn choice<'a>(
     let label = options
         .clone()
         .find(|(value, _)| *value == current)
-        .map_or("未知值", |(_, label)| label);
+        .map_or("Unknown value", |(_, label)| label);
     ui.add_enabled_ui(editable, |ui| {
         egui::ComboBox::from_id_salt("field-choice")
             .width(ui.available_width())
@@ -80,7 +80,7 @@ pub(super) fn value_editor(
             edit_vector(ui, &mut edited, schema).then_some(Value::Quat(edited))
         }
         Value::List(_) | Value::Struct(_) | Value::Map(_) | Value::Enum { .. } => {
-            unreachable!("容器字段已递归展开")
+            unreachable!("Nested fields already expanded")
         }
     }
 }
@@ -151,7 +151,7 @@ fn drag<N: egui::emath::Numeric + PartialEq>(
     let response = ui.add(drag);
     if response.gained_focus() {
         // 点击后再排一次文本输入态，让紧随点击的首个方向键只调数值，不跳到相邻字段。
-        ui.ctx().request_discard("数值输入焦点");
+        ui.ctx().request_discard("Numeric input focus");
     }
     if !response.changed() {
         return false;

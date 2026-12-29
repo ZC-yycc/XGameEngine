@@ -36,11 +36,30 @@ impl EditorApp<'_> {
                 total.to_string()
             };
             ui.colored_label(MUTED, count);
+            let actions = [
+                (Binding::Material, Icon::Details, "Materials"),
+                (Binding::Model, Icon::Cube, "Models"),
+                (Binding::Script(None), Icon::Code, "Scripts"),
+                (Binding::Audio, Icon::Sound, "Audio"),
+            ];
+            // 四个引用入口共用一个标题。按主题字宽预留按钮和间隔，给搜索提示保留完整空间。
+            let types_width = 102.;
+            let label = egui::RichText::new("References").color(MUTED);
+            let heading = egui::WidgetText::from(label).into_galley(
+                ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body,
+            );
+            let reserved = types_width
+                + heading.size().x
+                + tool_width(ui, "Refresh")
+                + tool_width(ui, "")
+                + actions.iter().map(|(_, _, name)| tool_width(ui, name)).sum::<f32>()
+                + 9. * ui.spacing().item_spacing.x;
             ui.allocate_ui(
-                egui::vec2((ui.available_width() - 598.).clamp(95., 320.), 27.),
+                egui::vec2((ui.available_width() - reserved).clamp(150., 320.), 27.),
                 |ui| search(ui, &mut self.asset_query, "Search assets"),
             );
             egui::ComboBox::from_id_salt("kind")
+                .width(types_width)
                 .selected_text(self.asset_kind.map_or("All types", AssetKind::label))
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.asset_kind, None, "All types");
@@ -60,15 +79,11 @@ impl EditorApp<'_> {
                 self.refresh_assets();
                 self.reset_asset_renderer();
             }
-            for (slot, icon) in [
-                (Binding::Material, Icon::Details),
-                (Binding::Model, Icon::Cube),
-                (Binding::Script(None), Icon::Code),
-                (Binding::Audio, Icon::Sound),
-            ] {
+            ui.label(heading);
+            for (slot, icon, title) in actions {
                 let label = slot.label();
-                if tool(ui, icon, &format!("{label}引用"), BLUE, false)
-                    .on_hover_text(format!("查看所选{label}的引用，未选{label}时列出异常引用"))
+                if tool(ui, icon, title, BLUE, false)
+                    .on_hover_text(format!("Find references to the selected {label} or list broken references if none is selected"))
                     .clicked()
                 {
                     let path = self
@@ -81,7 +96,7 @@ impl EditorApp<'_> {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
-                    .on_hover_text("收起资源浏览器")
+                    .on_hover_text("Collapse Content Browser")
                     .clicked()
                 {
                     self.content_open = Some(false);

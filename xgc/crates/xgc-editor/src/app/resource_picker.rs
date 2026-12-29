@@ -30,7 +30,7 @@ pub(super) struct ResourceField<'a> {
 
 fn filename(path: &str) -> String {
     if let Some(name) = path.strip_prefix("builtin://") {
-        format!("内建 {name}")
+        format!("Built-in {name}")
     } else {
         path.rsplit('/').next().unwrap_or(path).to_owned()
     }
@@ -48,10 +48,10 @@ impl ResourceField<'_> {
     pub fn draw(&self, ui: &mut Ui, reference: &str) {
         let path = self.library.resolve(self.slot, reference);
         let (label, color) = match path {
-            _ if self.slot == Binding::Script(None) => ("添加脚本".into(), BLUE),
-            _ if reference.is_empty() => (format!("选择{}", self.slot.label()), BLUE),
+            _ if self.slot == Binding::Script(None) => ("Add Script".into(), BLUE),
+            _ if reference.is_empty() => (format!("Select {}", self.slot.label()), BLUE),
             Some(path) => (filename(path), INK),
-            None => ("引用异常".into(), AXES[0]),
+            None => ("Broken reference".into(), AXES[0]),
         };
         let script = matches!(self.slot, Binding::Script(_));
         let size = if !self.slot.affects_viewport() {
@@ -60,7 +60,7 @@ impl ResourceField<'_> {
                 if script { 25. } else { ui.available_height() },
             )
         } else {
-            vec2((ui.available_width() - 52.).max(30.), ui.available_height())
+            vec2((ui.available_width() - 71.).max(30.), ui.available_height())
         };
         let res = ui.add_sized(
             size,
@@ -92,17 +92,17 @@ impl ResourceField<'_> {
             }
         }
         res.on_hover_text(format!(
-            "{}\n{reference}\n点击选择或从资源浏览器拖入 {}",
+            "{}\n{reference}\nClick to select or drop {} from the Content Browser",
             path.unwrap_or(self.slot.label()),
             self.slot.extensions()
         ));
         if self.slot.affects_viewport()
             && ui
                 .add_sized(
-                    vec2(44., size.y),
-                    egui::Button::new("原色").selected(self.original),
+                    vec2(63., size.y),
+                    egui::Button::new("Original").selected(self.original),
                 )
-                .on_hover_text("在视口中隐藏选中高亮，保留实体选择与手柄")
+                .on_hover_text("Hide the selection tint and keep transform handles")
                 .clicked()
         {
             self.action
@@ -179,7 +179,7 @@ impl EditorApp<'_> {
         slot: Binding,
         action: ResourceAction,
     ) -> Result<(), String> {
-        let library = self.resources.as_ref().ok_or("未打开资源目录")?;
+        let library = self.resources.as_ref().ok_or("No asset folder open")?;
         match action {
             ResourceAction::ToggleColor => {
                 self.original_color = self.highlighted_entity();
@@ -196,7 +196,7 @@ impl EditorApp<'_> {
             ResourceAction::Drop(path) => {
                 if AssetKind::from_path(&path) != slot.kind() {
                     return Err(format!(
-                        "实体 #{}    {} 只接受 {} {}",
+                        "Entity #{}    {} accepts only {} {}",
                         id.raw(),
                         slot.qualified(),
                         slot.extensions(),
@@ -266,7 +266,7 @@ impl EditorApp<'_> {
     pub(super) fn reveal_resource(&mut self, id: EntityId, slot: Binding) {
         if slot.current(&self.state, id).is_none() {
             self.status = Some(format!(
-                "实体 #{} 的 {} 已不存在",
+                "Entity #{} no longer has {}",
                 id.raw(),
                 slot.component_name()
             ));
@@ -277,7 +277,7 @@ impl EditorApp<'_> {
         self.field_query = slot.component_name().into();
         self.last_selection = None;
         self.reveal_field = Some(slot);
-        self.status = Some(format!("已定位 #{}    {}", id.raw(), slot.qualified()));
+        self.status = Some(format!("Located #{}    {}", id.raw(), slot.qualified()));
     }
 
     pub(super) fn show_resources(&mut self, ctx: &egui::Context, mut picker: Box<Picker>) {
@@ -359,11 +359,8 @@ impl EditorApp<'_> {
                         if picker.slot.affects_viewport() {
                             self.original_color = Some(id);
                         }
-                        self.status = Some(format!(
-                            "已设置 #{}    {}",
-                            id.raw(),
-                            picker.slot.qualified()
-                        ));
+                        self.status =
+                            Some(format!("Set #{}    {}", id.raw(), picker.slot.qualified()));
                         ctx.request_repaint();
                         return;
                     }
@@ -380,7 +377,7 @@ fn model_name(path: &str) -> &str {
     std::path::Path::new(path)
         .file_stem()
         .and_then(|n| n.to_str())
-        .unwrap_or("模型")
+        .unwrap_or("Model")
 }
 
 impl Picker {
@@ -405,11 +402,11 @@ impl Picker {
             icon(ui, icon_for(slot), BLUE);
             ui.label(
                 RichText::new(if creating {
-                    "添加模型".to_owned()
+                    "Add Model".to_owned()
                 } else if entity.is_some() {
-                    format!("选择{}", slot.label())
+                    format!("Select {}", slot.label())
                 } else {
-                    format!("{}引用", slot.label())
+                    format!("{} References", slot.label())
                 })
                 .size(18.)
                 .strong(),
@@ -439,15 +436,18 @@ impl Picker {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         ui.set_width(248.);
-                        let filter =
-                            search(ui, &mut self.query, &format!("搜索{}路径", slot.label()));
+                        let filter = search(
+                            ui,
+                            &mut self.query,
+                            &format!("Search {} paths", slot.label()),
+                        );
                         let query = self.query.trim().to_lowercase();
                         let paths: Vec<_> = library
                             .paths(slot)
                             .filter(|p| query.is_empty() || p.to_lowercase().contains(&query))
                             .collect();
                         if paths.is_empty() {
-                            ui.colored_label(MUTED, format!("没有匹配的{}文件", slot.label()));
+                            ui.colored_label(MUTED, format!("No matching {} files", slot.label()));
                         }
                         let mut list = egui::ScrollArea::vertical()
                             .id_salt(("resources", slot))
@@ -482,7 +482,7 @@ impl Picker {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
                     if let Target::Create { name } = &mut self.target {
-                        ui.label("对象名称");
+                        ui.label("Object name");
                         enter_name = super::scene_prompt::line_input(
                             ui,
                             name,
@@ -502,8 +502,10 @@ impl Picker {
         );
         if let Some(m) = target.filter(|m| !m.is_empty() && library.resolve(slot, m).is_none()) {
             ui.add(
-                egui::Label::new(RichText::new(format!("文件缺失或未收录    {m}")).color(AXES[0]))
-                    .truncate(),
+                egui::Label::new(
+                    RichText::new(format!("File missing or not indexed    {m}")).color(AXES[0]),
+                )
+                .truncate(),
             )
             .on_hover_text(m);
         }
@@ -512,12 +514,12 @@ impl Picker {
         }
         ui.separator();
         ui.horizontal(|ui| {
-            if tool(ui, Icon::Refresh, "刷新", INK, false).clicked() {
+            if tool(ui, Icon::Refresh, "Refresh", INK, false).clicked() {
                 action = Some(Action::Refresh);
             }
             if !creating
                 && self.path.is_some()
-                && tool(ui, Icon::Search, "查找异常", GOLD, false).clicked()
+                && tool(ui, Icon::Search, "Find Broken", GOLD, false).clicked()
             {
                 self.audition = Default::default();
                 self.path = None;
@@ -529,9 +531,9 @@ impl Picker {
                     ui,
                     Icon::Close,
                     if matches!(slot, Binding::Script(_)) {
-                        "移除挂载"
+                        "Remove Script"
                     } else {
-                        "清除引用"
+                        "Clear Reference"
                     },
                     GOLD,
                     false,
@@ -551,9 +553,9 @@ impl Picker {
                             .is_some_and(|p| library.reference(p).is_ok())
                             && self.error.is_none();
                     let label = if creating {
-                        "创建对象".to_owned()
+                        "Create Object".to_owned()
                     } else {
-                        format!("应用{}", slot.label())
+                        format!("Apply {}", slot.label())
                     };
                     if ui
                         .add_enabled_ui(ready, |ui| tool(ui, icon_for(slot), &label, BLUE, true))
@@ -572,9 +574,9 @@ impl Picker {
                     ui,
                     Icon::Close,
                     if creating || target.is_some() {
-                        "取消"
+                        "Cancel"
                     } else {
-                        "关闭"
+                        "Close"
                     },
                     MUTED,
                     false,
@@ -591,10 +593,7 @@ impl Picker {
     fn details(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
         let target = self.target.entity().and_then(|id| state.material(id));
         let Some(path) = &self.path else {
-            ui.colored_label(
-                MUTED,
-                format!("从左侧选择{}，预览不会修改场景。", self.slot.label()),
-            );
+            ui.colored_label(MUTED, format!("Select a {} to preview.", self.slot.label()));
             return;
         };
         ui.add(egui::Label::new(RichText::new(path).strong()).truncate())
@@ -623,25 +622,31 @@ impl Picker {
             Some(Ok(Preview::Model(mesh))) => self.geometry.draw(ui, mesh, path),
             Some(Ok(Preview::Material(m))) => {
                 ui.horizontal(|ui| {
-                    swatch(ui, m.base_color, "材质基色");
+                    swatch(ui, m.base_color, "Material base color");
                     if let Some(t) = target {
                         swatch(
                             ui,
                             std::array::from_fn(|i| t.base_color[i] * m.base_color[i]),
-                            "乘实体基色后",
+                            "After entity tint",
                         );
                     }
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
-                            ui.label(format!("金属度 {:.2}", m.metallic));
+                            ui.label(format!("Metallic {:.2}", m.metallic));
                             if let Some(t) = target.filter(|t| t.metallic_override) {
-                                ui.colored_label(GOLD, format!("实体覆盖 {:.2}", t.metallic));
+                                ui.colored_label(
+                                    GOLD,
+                                    format!("Entity override {:.2}", t.metallic),
+                                );
                             }
                         });
                         ui.horizontal(|ui| {
-                            ui.label(format!("粗糙度 {:.2}", m.roughness));
+                            ui.label(format!("Roughness {:.2}", m.roughness));
                             if let Some(t) = target.filter(|t| t.roughness_override) {
-                                ui.colored_label(GOLD, format!("实体覆盖 {:.2}", t.roughness));
+                                ui.colored_label(
+                                    GOLD,
+                                    format!("Entity override {:.2}", t.roughness),
+                                );
                             }
                         });
                     });
@@ -660,17 +665,17 @@ impl Picker {
         ui.horizontal(|ui| {
             let audio = self.slot == Binding::Audio;
             let title = match (audio, self.path.is_some()) {
-                (true, true) => "音源",
-                (true, false) => "异常音源",
-                (false, true) => "引用位置",
-                (false, false) => "异常引用",
+                (true, true) => "Audio source",
+                (true, false) => "Broken audio source",
+                (false, true) => "References",
+                (false, false) => "Broken references",
             };
             ui.strong(format!("{title} {}", matches.len()))
-                .on_hover_text("场景草稿、其他场景与已收录预制体");
+                .on_hover_text("Scene draft, other scenes and indexed prefabs");
             if audio {
                 ui.add_space(12.);
-                ui.colored_label(MUTED, format!("Lua 路径 {}", lua.len()))
-                    .on_hover_text("仅统计已挂载脚本中的 WAV 路径字面量，动态路径需运行确认");
+                ui.colored_label(MUTED, format!("Lua paths  {}", lua.len()))
+                    .on_hover_text("Only WAV literals in attached scripts are counted. Check dynamic paths in Play.");
             }
         });
         egui::ScrollArea::vertical()
@@ -701,7 +706,7 @@ impl Picker {
                                 egui::Label::new(&label).truncate(),
                             )
                             .on_hover_text(format!(
-                                "{label}\n在脚本中修改路径，使用「脚本引用」定位挂载实体。"
+                                "{label}\nEdit the path in the script. Use Script References to find its owner."
                             ));
                             continue;
                         }

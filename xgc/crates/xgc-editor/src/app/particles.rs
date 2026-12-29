@@ -145,14 +145,14 @@ impl EditorApp<'_> {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.;
                 let (label, icon) = match view.as_ref() {
-                    None => ("粒子预览", Icon::Play),
-                    Some(p) if p.running => ("暂停", Icon::Pause),
-                    Some(_) => ("继续", Icon::Play),
+                    None => ("Preview", Icon::Play),
+                    Some(p) if p.running => ("Freeze", Icon::Pause),
+                    Some(_) => ("Resume", Icon::Play),
                 };
                 ui.allocate_ui(egui::vec2(90., 27.), |ui| {
                     ui.set_width(90.);
                     if tool(ui, icon, label, BLUE, false)
-                        .on_hover_text("仅模拟所选发射器，不运行脚本或物理")
+                        .on_hover_text("Simulate the selected emitter without scripts or physics")
                         .clicked()
                     {
                         let p = view.get_or_insert_with(preview);
@@ -160,22 +160,22 @@ impl EditorApp<'_> {
                     }
                 });
                 if ui
-                    .button("重播")
-                    .on_hover_text("按相同种子从第 0 帧开始")
+                    .button("Restart")
+                    .on_hover_text("Replay from frame 0 with the same seed")
                     .clicked()
                 {
                     view.get_or_insert_with(preview).seek(0, true);
                 }
                 if ui
-                    .button("单步")
-                    .on_hover_text("前进一个固定步并暂停")
+                    .button("Tick")
+                    .on_hover_text("Advance one fixed step and pause")
                     .clicked()
                 {
                     let p = view.get_or_insert_with(preview);
                     p.seek(p.frame.saturating_add(1), false);
                 }
                 if ui
-                    .add_enabled(view.is_some(), egui::Button::new("停止"))
+                    .add_enabled(view.is_some(), egui::Button::new("Reset"))
                     .clicked()
                 {
                     *view = None;
@@ -183,9 +183,9 @@ impl EditorApp<'_> {
                 if ui
                     .add_enabled(
                         view.as_ref().is_some_and(|p| !p.quads().is_empty()),
-                        egui::Button::new("聚焦"),
+                        egui::Button::new("Frame"),
                     )
-                    .on_hover_text("按当前粒子范围取景")
+                    .on_hover_text("Frame live particles")
                     .clicked()
                 {
                     if let Some(p) = view {
@@ -199,7 +199,7 @@ impl EditorApp<'_> {
                 let end = view.as_ref().map_or(600, |p| p.timeline_end);
                 if ui
                     .add(egui::Slider::new(&mut target, 0..=end).show_value(false))
-                    .on_hover_text("拖动定位并暂停，前 10 秒可直接定位，播放后范围随时间延长")
+                    .on_hover_text("Drag to seek and pause. The first 10 seconds are available immediately. Play to extend the range.")
                     .changed()
                 {
                     view.get_or_insert_with(preview).seek(target, false);
@@ -211,9 +211,9 @@ impl EditorApp<'_> {
                     (p.frame, p.quads().len())
                 });
                 ui.label(format!("{:.2} s", frame as f64 * f64::from(FIXED_DT)))
-                    .on_hover_text(format!("当前帧 {frame}，目标帧 {target}"));
-                ui.colored_label(MUTED, format!("{count} 个"))
-                    .on_hover_text("当前存活的粒子数");
+                    .on_hover_text(format!("Frame {frame} of {target}"));
+                ui.colored_label(MUTED, format!("{count} live"))
+                    .on_hover_text("Live particles");
             });
         });
     }

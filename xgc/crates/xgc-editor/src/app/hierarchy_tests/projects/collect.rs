@@ -8,8 +8,8 @@ fn collect_level_identifies_a_star_outside_the_play_area_before_saving_progress(
     let root = tmp.0.join("目标越界");
     let mut ui = blank();
     form(&mut ui, &root);
-    click(&mut ui, "收集关");
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Collect");
+    click(&mut ui, "Create Project");
     let state = &mut ui.app.state;
     let star = state
         .entities()
@@ -50,19 +50,19 @@ fn collect_level_at_three_widths() {
         fs::create_dir(&root).unwrap();
         let mut app = EditorApp::new(EditorState::demo(), Default::default());
         let mut frame = frames(width);
-        press(width, &mut frame, &mut app, "工程", None);
+        press(width, &mut frame, &mut app, "Project", None);
         frame(&mut app, vec![], None);
         frame(
             &mut app,
             vec![egui::Event::Text(root.to_str().unwrap().into())],
             None,
         );
-        press(width, &mut frame, &mut app, "收集关", None);
+        press(width, &mut frame, &mut app, "Collect", None);
         press(
             width,
             &mut frame,
             &mut app,
-            "创建工程",
+            "Create Project",
             Some(&out.join(format!("create-{width}.png"))),
         );
         assert_eq!(app.state.current_scene(), Some("scenes/Main.json"));
@@ -111,8 +111,8 @@ fn collect_level_can_be_rearranged_saved_played_and_copied_from_an_empty_folder(
     fs::create_dir(&root).unwrap();
     let mut ui = blank();
     form(&mut ui, &root);
-    click(&mut ui, "收集关");
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Collect");
+    click(&mut ui, "Create Project");
     let state = &mut ui.app.state;
     let game_id = load_project(&root.join("project.xgc")).unwrap().game_id;
     assert!(!root.join("Plugins").exists());

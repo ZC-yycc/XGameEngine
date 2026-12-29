@@ -13,16 +13,16 @@ pub(super) fn label(id: u32, path: &str) -> Option<&'static str> {
         return None;
     }
     Some(match path {
-        "kind" => "类型",
-        "shape" => "形状",
-        "half_extents" => "半边长 (m)",
-        "radius" => "半径 (m)",
-        "half_height" => "柱段半高 (m)",
-        "mass" => "质量 (kg)",
-        "gravity_scale" => "重力倍率",
-        "friction" => "摩擦系数",
-        "restitution" => "弹性系数",
-        "is_sensor" => "触发器",
+        "kind" => "Type",
+        "shape" => "Shape",
+        "half_extents" => "Half extents (m)",
+        "radius" => "Radius (m)",
+        "half_height" => "Half height (m)",
+        "mass" => "Mass (kg)",
+        "gravity_scale" => "Gravity scale",
+        "friction" => "Friction",
+        "restitution" => "Restitution",
+        "is_sensor" => "Trigger",
         _ => return None,
     })
 }
@@ -43,9 +43,9 @@ pub(super) fn prepare(component: &mut ComponentRow, body: &PhysicsBody) {
         };
         s.group = Some(
             match path {
-                "kind" | "mass" | "gravity_scale" => "刚体",
-                "friction" | "restitution" => "物理材质",
-                _ => "碰撞形状",
+                "kind" | "mass" | "gravity_scale" => "Rigid body",
+                "friction" | "restitution" => "Physics material",
+                _ => "Collider",
             }
             .into(),
         );
@@ -83,9 +83,9 @@ pub(super) fn draw(
                 (
                     key,
                     match kind {
-                        BodyKind::Static => "静态",
-                        BodyKind::Dynamic => "动态",
-                        BodyKind::Kinematic => "运动学",
+                        BodyKind::Static => "Static",
+                        BodyKind::Dynamic => "Dynamic",
+                        BodyKind::Kinematic => "Kinematic",
                     },
                 )
             }),
@@ -98,11 +98,11 @@ pub(super) fn draw(
                 (
                     key,
                     match shape {
-                        BodyShape::Auto => "自动盒体",
-                        BodyShape::Cuboid => "盒体",
-                        BodyShape::Ball => "球体",
-                        BodyShape::Capsule => "胶囊",
-                        BodyShape::Cylinder => "圆柱",
+                        BodyShape::Auto => "Auto box",
+                        BodyShape::Cuboid => "Box",
+                        BodyShape::Ball => "Sphere",
+                        BodyShape::Capsule => "Capsule",
+                        BodyShape::Cylinder => "Cylinder",
                     },
                 )
             }),
@@ -111,8 +111,8 @@ pub(super) fn draw(
             let mut next = *sensor;
             ui.add_enabled_ui(editable, |ui| {
                 ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                    ui.checkbox(&mut next, "仅检测重叠")
-                        .on_hover_text("勾选后检测重叠，不推开接触的刚体");
+                    ui.checkbox(&mut next, "Overlap only")
+                        .on_hover_text("Detect overlaps without pushing other bodies");
                 });
             });
             (editable && next != *sensor).then_some(Value::Bool(next))
@@ -120,7 +120,7 @@ pub(super) fn draw(
         _ if editable => {
             let edited = value_editor(ui, value, schema);
             if schema.name == "mass" && value.as_f32().is_some_and(|m| m <= 0.) {
-                ui.colored_label(MUTED, "按密度计算");
+                ui.colored_label(MUTED, "From density");
             }
             edited
         }
@@ -156,7 +156,7 @@ impl EditorApp<'_> {
             let body = world
                 .key(entity)
                 .and_then(|key| world.get::<PhysicsBody>(key))
-                .ok_or("缺少刚体")?;
+                .ok_or("Missing rigid body")?;
             // 不把 0 截成肉眼看不出的极小正数。已有多处错误仍允许逐个改正。
             if body.validate_dimensions().is_ok() {
                 let mut candidate = body.clone();
@@ -184,14 +184,14 @@ impl EditorApp<'_> {
             .iter()
             .any(|(_, token)| *token == body.kind)
         {
-            ui.colored_label(GOLD, "未知类型，按动态处理")
+            ui.colored_label(GOLD, "Unknown type. Using dynamic.")
                 .on_hover_text(&body.kind);
         }
         if !BodyShape::OPTIONS
             .iter()
             .any(|(_, token)| *token == body.shape)
         {
-            ui.colored_label(GOLD, "未知形状，按自动盒体处理")
+            ui.colored_label(GOLD, "Unknown shape. Using auto box.")
                 .on_hover_text(&body.shape);
         }
         if self.state.is_playing() {
@@ -203,7 +203,8 @@ impl EditorApp<'_> {
                 return ui
                     .horizontal(|ui| {
                         ui.colored_label(GOLD, e);
-                        if !world.has::<Transform>(key) && ui.button("添加局部变换").clicked()
+                        if !world.has::<Transform>(key)
+                            && ui.button("Add Local Transform").clicked()
                         {
                             return Some(InspectorAction::Add(Transform::NAME.to_owned()));
                         }
@@ -215,25 +216,25 @@ impl EditorApp<'_> {
         let [x, y, z] = snapshot.size();
         let size = format!("{} × {} × {} m", dimension(x), dimension(y), dimension(z));
         let hint = if body.shape() == BodyShape::Auto {
-            "按建体时的世界缩放取盒体整边长，不读取模型尺寸"
+            "Box size uses world scale at creation, independent of mesh bounds."
         } else {
-            "沿形状自身的 X、Y、Z 轴测量，包含胶囊两端。显式尺寸不再乘缩放"
+            "Local dimensions including capsule ends. Explicit values ignore scale."
         };
         ui.horizontal(|ui| {
-            ui.colored_label(MUTED, "实际尺寸");
+            ui.colored_label(MUTED, "Actual size");
             ui.add(egui::Label::new(&size).truncate())
                 .on_hover_text(format!("{x} × {y} × {z} m\n{hint}"));
         });
         ui.horizontal(|ui| {
             let color = if snapshot.sensor { GOLD } else { GREEN };
-            if tool(ui, Icon::Cube, "碰撞范围", color, self.show_collision)
-                .on_hover_text("仅显示所选刚体。绿色为实体，黄色为触发器")
+            if tool(ui, Icon::Cube, "Show Collider", color, self.show_collision)
+                .on_hover_text("Selected body only. Green for solids, yellow for triggers.")
                 .clicked()
             {
                 self.show_collision = !self.show_collision;
             }
-            if tool(ui, Icon::Focus, "聚焦范围", MUTED, false)
-                .on_hover_text("按碰撞体取景，按 Home 恢复观察机位")
+            if tool(ui, Icon::Focus, "Frame Collider", MUTED, false)
+                .on_hover_text("Frame the collider. Press Home to reset the view.")
                 .clicked()
             {
                 self.show_collision = true;

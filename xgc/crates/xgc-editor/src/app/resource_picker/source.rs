@@ -12,15 +12,15 @@ pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool
     ui.horizontal(|ui| {
         if let Some(e) = &script.error {
             let label = line.map_or_else(
-                || "编译失败".to_owned(),
-                |i| format!("语法错误 · 第 {i} 行"),
+                || "Compile failed".to_owned(),
+                |i| format!("Syntax error at line {i}"),
             );
             ui.colored_label(AXES[0], label);
             ui.add(egui::Label::new(RichText::new(&e.message).color(AXES[0])).truncate())
                 .on_hover_text(e.to_string());
         } else {
-            ui.colored_label(GREEN, "语法通过 · 未执行");
-            ui.colored_label(MUTED, format!("{} 行", script.lines.len()));
+            ui.colored_label(GREEN, "Syntax OK   Not executed");
+            ui.colored_label(MUTED, format!("{} lines", script.lines.len()));
         }
     });
     lines(ui, path, script, line, reveal, 5.);

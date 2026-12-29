@@ -10,9 +10,9 @@ fn fixture(width: u32) -> HierarchyUi<'static> {
 }
 
 fn open(ui: &mut HierarchyUi<'_>) {
-    click(ui, "添加组件");
+    click(ui, "Add Component");
     ui.frame(vec![]);
-    text(&ui.frame(vec![]), "搜索组件名称或分类");
+    text(&ui.frame(vec![]), "Find a component or category");
 }
 
 #[test]
@@ -48,8 +48,8 @@ fn component_search_empty_cancel_and_existing_are_read_only() {
     let before = ui.app.state.world().world_data();
     ui.app.field_query = "parent".into();
     for (term, expected) in [
-        ("unlisted", "没有匹配的组件"),
-        ("core.name", "已添加"),
+        ("unlisted", "No components found"),
+        ("core.name", "Added"),
         ("core", "core.velocity"),
     ] {
         open(&mut ui);
@@ -83,7 +83,7 @@ fn component_search_cannot_follow_selection_or_edit_in_play() {
     click(&mut ui, "Play");
     assert!(ui.app.state.is_playing());
     ui.app.state.select(Some(super::EntityId::from_raw(0)));
-    click(&mut ui, "添加组件");
+    click(&mut ui, "Add Component");
     assert!(ui.app.prompt.is_none());
     assert!(!ui.app.state.can_undo());
 }
@@ -100,20 +100,20 @@ fn component_picker_at_three_widths() {
         app.state.select(Some(EntityId::from_raw(25)));
         let before = app.state.world().world_data();
         let mut frame = gpu::frames(width);
-        gpu::press(width, &mut frame, &mut app, "添加组件", None);
+        gpu::press(width, &mut frame, &mut app, "Add Component", None);
         for (tag, query, expected) in [
-            ("open", "", "搜索组件名称或分类"),
+            ("open", "", "Find a component or category"),
             ("filter", "render", "render.material"),
-            ("empty", "zzz", "没有匹配的组件"),
+            ("empty", "zzz", "No components found"),
         ] {
             if !query.is_empty() {
                 frame(&mut app, vec![egui::Event::Text(query.into())], None);
             }
             let (start, _) = frame(&mut app, vec![], None);
-            let anchor = text(&start, "取消");
+            let anchor = text(&start, "Cancel");
             for _ in 0..24 {
                 let (result, _) = frame(&mut app, vec![], None);
-                assert_eq!(text(&result, "取消"), anchor);
+                assert_eq!(text(&result, "Cancel"), anchor);
             }
             let path = out.join(format!("{tag}-{width}.png"));
             let (result, _) = frame(&mut app, vec![], Some(&path));

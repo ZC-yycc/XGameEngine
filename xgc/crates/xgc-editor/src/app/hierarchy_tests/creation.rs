@@ -30,15 +30,15 @@ fn cancel_and_create_from_empty_search() {
     let before = ui.app.state.world().world_data();
     let manifest = tmp.0.join("project.xgc");
     let disk = fs::read(&manifest).unwrap();
-    text(&blank(&mut ui), "新建空对象");
-    click(&mut ui, "新建空对象");
+    text(&blank(&mut ui), "New Empty Object");
+    click(&mut ui, "New Empty Object");
     ui.frame(vec![key(egui::Key::Escape)]);
     assert_eq!(ui.app.state.world().world_data(), before);
     assert_eq!(fs::read(&manifest).unwrap(), disk);
     assert!(!ui.app.state.can_undo());
     assert_eq!(ui.app.object_query, "missing");
-    click(&mut ui, "新建");
-    click(&mut ui, "新建空对象");
+    click(&mut ui, "New");
+    click(&mut ui, "New Empty Object");
     ui.frame(vec![]);
     ui.frame(vec![egui::Event::Text("  桥头  ".into())]);
     ui.frame(vec![key(egui::Key::Enter)]);
@@ -63,10 +63,10 @@ fn paste_hidden_descendants_in_one_edit_and_keep_asset_ids() {
     ui.app.state.select(Some(EntityId::from_raw(13)));
     ui.app.object_query = "#22".into();
     menu(&mut ui, "#22");
-    click(&mut ui, "复制对象");
+    click(&mut ui, "Copy Object");
     assert!(!ui.app.state.can_undo());
-    text(&blank(&mut ui), "粘贴对象");
-    click(&mut ui, "粘贴对象");
+    text(&blank(&mut ui), "Paste Object");
+    click(&mut ui, "Paste Object");
     let root = ui.app.state.selected().unwrap();
     assert_ne!(source, root);
     let ids = ui.app.tree.branch(&ui.app.state, root);
@@ -97,16 +97,16 @@ fn add_model_rechecks_file_before_claiming_id_and_saves_guid() {
     let bytes = fs::read(&path).unwrap();
     let manifest = tmp.0.join("project.xgc");
     let disk = fs::read(&manifest).unwrap();
-    text(&blank(&mut ui), "添加模型");
-    click(&mut ui, "添加模型");
+    text(&blank(&mut ui), "Add Model");
+    click(&mut ui, "Add Model");
     click(&mut ui, "Box.glb");
     fs::write(&path, b"broken").unwrap();
-    click(&mut ui, "创建对象");
+    click(&mut ui, "Create Object");
     assert_eq!(fs::read(&manifest).unwrap(), disk);
     assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
     fs::write(&path, bytes).unwrap();
-    click(&mut ui, "刷新");
-    click(&mut ui, "创建对象");
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Create Object");
     let id = ui.app.state.selected().unwrap();
     assert!(ui.app.state.undo().unwrap() && !ui.app.state.can_undo());
     assert!(ui.app.state.world().key(id).is_none());
@@ -173,9 +173,9 @@ fn play_blocks_clipboard_and_new_object() {
     assert!(ui.app.state.is_playing());
     let count = ui.app.state.world().len();
     shortcut(&mut ui, key(egui::Key::V));
-    click(&mut ui, "新建");
+    click(&mut ui, "New");
     let view = blank(&mut ui);
-    assert!(super::visible_text(&view, "新建空对象").is_none());
+    assert!(super::visible_text(&view, "New Empty Object").is_none());
     assert!(ui.app.prompt.is_none());
     assert_eq!(ui.app.state.world().len(), count);
     assert!(!ui.app.state.can_undo());
@@ -197,13 +197,13 @@ fn drop_previews_until_confirmation_and_keeps_the_typed_name() {
     let view = ui.frame(vec![]);
     text(&view, "Resources/Box.glb");
     assert!(!ui.app.state.can_undo());
-    let field = text(&view, "对象名称");
-    let confirm = text(&view, "创建对象");
+    let field = text(&view, "Object name");
+    let confirm = text(&view, "Create Object");
     click(&mut ui, "Box");
     ui.frame(vec![egui::Event::Text("桥墩".into())]);
-    click(&mut ui, "内建 plane");
-    assert_eq!(text(&ui.frame(vec![]), "创建对象"), confirm);
-    assert_eq!(text(&ui.frame(vec![]), "对象名称"), field);
+    click(&mut ui, "Built-in plane");
+    assert_eq!(text(&ui.frame(vec![]), "Create Object"), confirm);
+    assert_eq!(text(&ui.frame(vec![]), "Object name"), field);
     click(&mut ui, "桥墩");
     ui.frame(vec![key(egui::Key::Enter)]);
     let w = ui.app.state.world();
@@ -239,28 +239,28 @@ fn creation_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "新建空对象",
+            "New Empty Object",
             Some(&shot("blank")),
         );
         frame(&mut app, vec![], None);
         frame(&mut app, vec![egui::Event::Text("路灯".into())], None);
-        gpu::press(width, &mut frame, &mut app, "取消", Some(&shot("name")));
+        gpu::press(width, &mut frame, &mut app, "Cancel", Some(&shot("name")));
         assert_eq!(app.state.world().world_data(), before);
-        gpu::press(width, &mut frame, &mut app, "新建", None);
-        gpu::press(width, &mut frame, &mut app, "添加模型", None);
+        gpu::press(width, &mut frame, &mut app, "New", None);
+        gpu::press(width, &mut frame, &mut app, "Add Model", None);
         gpu::press(width, &mut frame, &mut app, "Box.glb", None);
         let (preview, _) = frame(&mut app, vec![], None);
-        let confirm = text(&preview, "创建对象");
+        let confirm = text(&preview, "Create Object");
         for _ in 0..5 {
             let (view, area) = frame(&mut app, vec![], None);
             assert_eq!(canvas, area);
-            assert_eq!(text(&view, "创建对象"), confirm);
+            assert_eq!(text(&view, "Create Object"), confirm);
         }
         gpu::press(
             width,
             &mut frame,
             &mut app,
-            "创建对象",
+            "Create Object",
             Some(&shot("model")),
         );
         frame(&mut app, vec![], None);

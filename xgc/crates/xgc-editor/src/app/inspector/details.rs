@@ -40,21 +40,21 @@ impl Details {
     }
 
     pub(super) fn apply(self, state: &mut EditorState) -> Result<String, String> {
-        let (old_path, old) = self.source.ok_or("请先查看预制体来源")??;
+        let (old_path, old) = self.source.ok_or("View the prefab source first")??;
         if state.selected() != Some(self.entity) {
-            return Err("选中对象已变化，请重新查看字段".into());
+            return Err("Selection changed. Open the field again.".into());
         }
         let (path, plan) = state.prefab_field_plan(self.entity, self.component, &self.path)?;
         if path != old_path
             || plan.base_revision != old.base_revision
             || plan.commands != old.commands
         {
-            return Err("实例或预制体已变化，请重新查看字段".into());
+            return Err("Instance or prefab changed. Open the field again.".into());
         }
         if !plan.is_empty() {
             state.apply_edit_plan(&plan)?;
         }
-        Ok(format!("已还原 {}", self.path))
+        Ok(format!("Reverted {}", self.path))
     }
 }
 
@@ -78,7 +78,7 @@ impl Context<'_> {
                 self.action.set(Some(InspectorAction::Parent));
             }
         } else {
-            ui.colored_label(GOLD, format!("父级不可用  {}", describe(leaf)));
+            ui.colored_label(GOLD, format!("Parent unavailable  {}", describe(leaf)));
         }
     }
 
@@ -125,12 +125,12 @@ pub(super) fn show(
             ui.horizontal(|ui| {
                 ui.colored_label(MUTED, &schema.ty);
                 if !controls.editable {
-                    ui.colored_label(MUTED, "只读");
+                    ui.colored_label(MUTED, "Read only");
                 }
-                if ui.small_button("复制路径").clicked() {
+                if ui.small_button("Copy Path").clicked() {
                     ui.ctx().copy_text(full);
                 }
-                if ui.small_button("复制值").clicked() {
+                if ui.small_button("Copy Value").clicked() {
                     ui.ctx().copy_text(match value {
                         Value::String(raw) => raw.clone(),
                         _ => current.clone(),
@@ -139,7 +139,7 @@ pub(super) fn show(
             });
             // 长值在面板内换行。复制仍取未经截断的原文。
             if let Some(status) = ctx.gain_status {
-                ui.colored_label(MUTED, format!("{status}，下方为组件存值"));
+                ui.colored_label(MUTED, format!("{status}. Stored values below."));
             }
             if let Some(label) = caption {
                 ui.colored_label(MUTED, label);
@@ -156,7 +156,7 @@ pub(super) fn show(
                 Ok((file, plan)) => {
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
                     ui.horizontal(|ui| {
-                        ui.colored_label(MUTED, "预制体");
+                        ui.colored_label(MUTED, "Prefab");
                         ui.add(egui::Label::new(name.as_ref()).truncate())
                             .on_hover_text(file.display().to_string());
                     });
@@ -180,13 +180,13 @@ pub(super) fn show(
                             egui::Label::new(super::values::describe_field(schema, target)).wrap(),
                         );
                         if ui
-                            .add_enabled(controls.editable, egui::Button::new("还原此字段"))
+                            .add_enabled(controls.editable, egui::Button::new("Revert Field"))
                             .clicked()
                         {
                             ctx.action.set(Some(InspectorAction::Revert));
                         }
                     } else if plan.is_empty() {
-                        ui.colored_label(MUTED, "与来源一致");
+                        ui.colored_label(MUTED, "Matches source");
                     }
                 }
             }
@@ -227,7 +227,7 @@ pub(super) fn label(
             egui::Sense::click_and_drag(),
         )
         .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-        .on_hover_text("拖动调整列宽，双击复位");
+        .on_hover_text("Drag to resize columns. Double-click to reset.");
     if divider.dragged() || divider.hovered() {
         ui.painter()
             .vline(gap.center().x, gap.y_range(), egui::Stroke::new(1., MUTED));
@@ -265,6 +265,6 @@ pub(super) fn label(
     }
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("{label}  {}\n点击查看字段详情", schema.ty));
+        .on_hover_text(format!("{label}  {}\nClick for field details", schema.ty));
     super::field_menu(response, schema, path, controls);
 }

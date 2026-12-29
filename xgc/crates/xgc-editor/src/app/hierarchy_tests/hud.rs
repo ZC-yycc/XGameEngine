@@ -33,22 +33,64 @@ fn sample(s: &str, width: f32) -> (HierarchyUi<'static>, EntityId) {
 }
 
 #[test]
-fn hud_toolbar_and_six_languages_never_edit_authored_data() {
+fn english_editor_preserves_multilingual_content() {
+    let (mut ui, _) = sample("中文 日本語 한국어 Русский", 320.);
+    let before = ui.app.state.world().world_data();
+    let screen = ui.frame(vec![]);
+    for name in ["Project", "Preferences", "Add Component", "HUD Canvas"] {
+        text(&screen, name);
+    }
+    click(&mut ui, "Preferences");
+    let panel = ui.frame(vec![]);
+    text(&panel, "Language");
+    click(&mut ui, "English");
+    let options = ui.frame(vec![]);
+    for lang in xgc_host::Language::ALL
+        .into_iter()
+        .filter(|v| *v != xgc_host::Language::English)
+    {
+        assert!(visible_text(&options, lang.native_name()).is_none());
+    }
+    ui.frame(vec![key(egui::Key::Escape)]);
+    if ui.app.prompt.is_some() {
+        click(&mut ui, "Close");
+    }
+    click(&mut ui, "HUD Canvas");
+    let screen = ui.frame(vec![]);
+    for name in ["Back to Scene", "Anchors", "中文 日本語 한국어 Русский"] {
+        text(&screen, name);
+    }
+    for shape in &screen.shapes {
+        if let egui::Shape::Text(t) = &shape.shape {
+            let s = t.galley.text();
+            if s != "中文 日本語 한국어 Русский" {
+                assert!(
+                    !s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)),
+                    "{s}"
+                );
+            }
+        }
+    }
+    assert_eq!(ui.app.state.world().world_data(), before);
+}
+
+#[test]
+fn plain_text_has_no_game_language_picker_and_layout_preview_does_not_edit() {
     let (mut ui, id) = sample("Title", 300.);
     let original = ui.app.state.world().world_data();
-    click(&mut ui, "HUD 画布");
+    click(&mut ui, "HUD Canvas");
     let screen = ui.frame(vec![]);
     for label in [
-        "返回场景",
+        "Back to Scene",
         "1280 × 720",
-        "锚点",
-        "左上偏移",
-        "右下偏移",
+        "Anchors",
+        "Min offset",
+        "Max offset",
         "Title",
     ] {
         text(&screen, label);
     }
-    let mut current = xgc_host::Language::default();
+    assert!(visible_text(&screen, "Game text  en").is_none());
     assert_eq!(
         screen
             .shapes
@@ -58,17 +100,11 @@ fn hud_toolbar_and_six_languages_never_edit_authored_data() {
         1,
         "静态文本只显示一次"
     );
-    for lang in xgc_host::Language::ALL.into_iter().skip(1) {
-        click(&mut ui, current.native_name());
-        click(&mut ui, lang.native_name());
-        text(&ui.frame(vec![]), lang.native_name());
-        current = lang;
-    }
     click(&mut ui, "1280 × 720");
     click(&mut ui, "720 × 1280");
     text(&ui.frame(vec![]), "720 × 1280");
     ui.frame(vec![key(egui::Key::Escape)]);
-    text(&ui.frame(vec![]), "HUD 画布");
+    text(&ui.frame(vec![]), "HUD Canvas");
     assert_eq!(ui.app.state.selected(), Some(id));
     assert_eq!(ui.app.state.world().world_data(), original);
     assert!(!ui.app.state.can_undo() && !ui.app.state.is_playing());
@@ -77,12 +113,12 @@ fn hud_toolbar_and_six_languages_never_edit_authored_data() {
 #[test]
 fn flags_missing_translations_and_overflow_including_parent_clip() {
     for (s, width, label) in [
-        ("loc://absent", 200., "词条错误"),
-        ("Long title", 24., "文字溢出"),
-        ("Title", 500., "父级裁剪"),
+        ("loc://absent", 200., "Invalid text key"),
+        ("Long title", 24., "Overflow"),
+        ("Title", 500., "Clipped by parent"),
     ] {
         let (mut ui, _) = sample(s, width);
-        click(&mut ui, "HUD 画布");
+        click(&mut ui, "HUD Canvas");
         text(&ui.frame(vec![]), label);
         assert!(!ui.app.state.is_dirty());
     }
@@ -97,9 +133,9 @@ fn missing_layout_needs_an_explicit_addition() {
     ui.app.state.select(id);
     let original = ui.app.state.world().world_data();
     let screen = ui.frame(vec![]);
-    assert!(visible_text(&screen, "HUD 画布").is_none());
-    click(&mut ui, "添加布局");
-    text(&ui.frame(vec![]), "HUD 画布");
+    assert!(visible_text(&screen, "HUD Canvas").is_none());
+    click(&mut ui, "Add Layout");
+    text(&ui.frame(vec![]), "HUD Canvas");
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), original);
 }
@@ -184,7 +220,13 @@ fn hud_canvas_at_three_widths() {
         state.select(Some(id));
         let before = state.world().world_data();
         let mut app = EditorApp::new(state, Default::default());
-        press(width, &mut frame, &mut app, "HUD 画布", Some(&shot("open")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "HUD Canvas",
+            Some(&shot("open")),
+        );
         let (_, area) = frame(&mut app, vec![], None);
         let image = fit_viewport(area, [1280, 720]).unwrap();
         let scale = image.width() / 1280.;
@@ -194,9 +236,14 @@ fn hud_canvas_at_three_widths() {
             press(width, &mut frame, &mut app, lang.code(), None);
             let (screen, next) = frame(&mut app, vec![], Some(&shot(lang.code())));
             assert_eq!(next, area);
-            text(&screen, lang.native_name());
-            for warning in ["文字溢出", "缺字", "词条错误", "超出画布", "父级裁剪"]
-            {
+            text(&screen, &format!("Game text  {}", lang.code()));
+            for warning in [
+                "Overflow",
+                "Missing glyph",
+                "Invalid text key",
+                "Outside canvas",
+                "Clipped by parent",
+            ] {
                 assert!(
                     visible_text(&screen, warning).is_none(),
                     "{lang:?} {warning}"
@@ -240,11 +287,11 @@ fn hud_canvas_at_three_widths() {
         frame(&mut app, vec![PointerMoved(narrow)], None);
         frame(&mut app, vec![pointer(narrow, false)], None);
         let (screen, _) = frame(&mut app, vec![], Some(&shot("overflow")));
-        text(&screen, "文字溢出");
+        text(&screen, "Overflow");
         assert_eq!(layout(app.state.world(), id), [40., 34., 92., 30.]);
         assert!(app.state.undo().unwrap());
         assert_eq!(app.state.world().world_data(), before);
-        press(width, &mut frame, &mut app, "锚点", None);
+        press(width, &mut frame, &mut app, "Anchors", None);
         let origin = at(24., 24.);
         let center = at(194., 112.);
         frame(
@@ -279,10 +326,10 @@ fn hud_canvas_at_three_widths() {
         );
         frame(&mut app, vec![pointer(hint, false)], None);
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(28)));
-        press(width, &mut frame, &mut app, "原大", None);
+        press(width, &mut frame, &mut app, "1:1", None);
         let (hint_screen, _) = frame(&mut app, vec![], Some(&shot("actual")));
         text(&hint_screen, "Click or press E to add one");
-        press(width, &mut frame, &mut app, "原大", None);
+        press(width, &mut frame, &mut app, "1:1", None);
         press(width, &mut frame, &mut app, "1280 × 720", None);
         press(width, &mut frame, &mut app, "720 × 1280", None);
         frame(
@@ -292,7 +339,7 @@ fn hud_canvas_at_three_widths() {
         );
         assert_eq!(app.viewport.as_ref().unwrap().size, [720, 1280]);
         verify_render(&app, Language::Russian);
-        press(width, &mut frame, &mut app, "返回场景", None);
+        press(width, &mut frame, &mut app, "Back to Scene", None);
         assert!(app.hud.is_none());
         assert_eq!(app.state.world().world_data(), before);
         assert!(app.state.can_redo() && !app.state.is_dirty());

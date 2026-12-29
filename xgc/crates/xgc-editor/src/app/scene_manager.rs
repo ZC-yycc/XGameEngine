@@ -26,7 +26,7 @@ impl EditorApp<'_> {
             .iter_mut()
             .chain(std::iter::once(&mut catalog.entry_scene))
         {
-            *key = normalize_project_relative(key).expect("已校验的场景登记");
+            *key = normalize_project_relative(key).expect("Validated scene registration");
         }
         self.prompt = Some(Prompt::Scenes(Box::new(SceneManager {
             catalog,
@@ -51,7 +51,7 @@ impl EditorApp<'_> {
                 ui.spacing_mut().item_spacing.y = 8.;
                 ui.horizontal(|ui| {
                     icon(ui, Icon::Layers, GOLD);
-                    ui.label(RichText::new("场景管理").strong().size(18.).color(INK));
+                    ui.label(RichText::new("Scenes").strong().size(18.).color(INK));
                     ui.add(
                         egui::Label::new(
                             RichText::new(self.state.project_name().unwrap_or_default())
@@ -60,35 +60,35 @@ impl EditorApp<'_> {
                         .truncate(),
                     );
                 });
-                ui.label("打开工程时加载入口场景。构建顺序从 0 开始，调整顺序不会改变入口。");
+                ui.label("The project opens the startup scene. Build order starts at 0 and does not change startup.");
                 ui.separator();
                 egui::ScrollArea::vertical()
                     .max_height((ctx.screen_rect().height() - 360.).max(110.))
                     .id_salt("order")
                     .show(ui, |ui| manager.list(ui));
                 ui.separator();
-                ui.strong("新建场景");
+                ui.strong("New Scene");
                 line_input(
                     ui,
                     &mut manager.add,
-                    "可选，输入场景名，例如 通关画面",
+                    "Optional scene name, such as Victory",
                     std::mem::take(&mut manager.focus),
                 );
                 ui.colored_label(
                     MUTED,
-                    "新场景保存在 scenes 下并追加到构建顺序。保存后点页签打开，当前草稿不变。",
+                    "New scenes go in scenes/ at the end of the build list. Open the new tab after saving.",
                 );
                 if let Some(err) = &manager.error {
                     ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = if manager.add.trim().is_empty() {
-                        "保存设置"
+                        "Save Settings"
                     } else {
-                        "保存并添加"
+                        "Save and Add"
                     };
                     save = tool(ui, Icon::Save, label, INK, true).clicked();
-                    cancel = tool(ui, Icon::Close, "取消", MUTED, false).clicked();
+                    cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
                 });
             });
         if cancel || dialog.should_close() {
@@ -103,9 +103,9 @@ impl EditorApp<'_> {
             match project.edit_scenes(&catalog.entry_scene, &catalog.build_order, add) {
                 Ok(()) => {
                     self.status = Some(if let Some(name) = add {
-                        format!("已添加场景 {name}，可从页签打开")
+                        format!("Added scene {name}. Select its tab to open it.")
                     } else {
-                        "已保存入口与构建顺序".into()
+                        "Saved startup scene and build order".into()
                     });
                     return;
                 }
@@ -145,7 +145,7 @@ impl SceneManager {
                         .files
                         .iter()
                         .find(|f| f.scene == scene)
-                        .expect("已登记场景");
+                        .expect("Registered scenes");
                     ui.allocate_ui(egui::vec2(ui.available_width() - 280., 25.), |ui| {
                         ui.add(egui::Label::new(RichText::new(&scene).color(INK)).truncate())
                             .on_hover_text(&path.world);
@@ -154,27 +154,27 @@ impl SceneManager {
                         let order = &mut self.catalog.build_order;
                         if included {
                             if ui
-                                .button("移出顺序")
-                                .on_hover_text("保留场景文件和登记")
+                                .button("Exclude")
+                                .on_hover_text("Keep the scene registered and on disk")
                                 .clicked()
                             {
                                 order.remove(i);
                             }
                             if ui
-                                .add_enabled(i + 1 < listed, egui::Button::new("下移"))
+                                .add_enabled(i + 1 < listed, egui::Button::new("Down"))
                                 .clicked()
                             {
                                 order.swap(i, i + 1);
                             }
-                            if ui.add_enabled(i > 0, egui::Button::new("上移")).clicked() {
+                            if ui.add_enabled(i > 0, egui::Button::new("Up")).clicked() {
                                 order.swap(i, i - 1);
                             }
-                        } else if ui.button("加入顺序").clicked() {
+                        } else if ui.button("Include").clicked() {
                             order.push(scene.clone());
                         }
                         if self.catalog.entry_scene == scene {
-                            ui.colored_label(GREEN, "启动入口");
-                        } else if ui.button("设为入口").clicked() {
+                            ui.colored_label(GREEN, "Startup");
+                        } else if ui.button("Set Startup").clicked() {
                             self.catalog.entry_scene = scene.clone();
                         }
                     });

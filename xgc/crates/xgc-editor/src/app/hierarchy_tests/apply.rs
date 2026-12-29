@@ -46,10 +46,10 @@ fn verify_readonly(ui: &mut HierarchyUi<'_>, root: &Path) {
     click(ui, "Apply");
     assert!(snapshot() == before, "点击 Apply 未确认就改变了工程文件");
     let frame = ui.frame(vec![]);
-    text(&frame, "预制体写回预览");
+    text(&frame, "Apply to Prefab");
     text(&frame, ASSET);
-    text(&frame, "确认写回");
-    click(ui, "取消");
+    text(&frame, "Apply Changes");
+    click(ui, "Cancel");
     assert!(snapshot() == before, "取消写回改变了工程文件");
     assert_eq!(ui.app.state.world().world_data(), world);
     assert_eq!(ui.app.state.selected(), selected);
@@ -88,10 +88,10 @@ fn fields_and_root_placement_are_projected_before_confirm() {
     text(&frame, "中段");
     assert!(visible_text(&frame, "core.transform.position").is_none());
     ui.frame(vec![key(egui::Key::Escape)]);
-    assert!(visible_text(&ui.frame(vec![]), "确认写回").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Apply Changes").is_none());
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(22)));
     click(&mut ui, "Apply");
-    click(&mut ui, "确认写回");
+    click(&mut ui, "Apply Changes");
     assert!(fs::read_to_string(root.join(ASSET))
         .unwrap()
         .contains("中段"));
@@ -124,10 +124,10 @@ fn leaf_cancel_does_not_issue_ids_and_undo_only_removes_draft_link() {
     verify_readonly(&mut ui, root);
     click(&mut ui, "Apply");
     let frame = ui.frame(vec![]);
-    text(&frame, "新增成员");
+    text(&frame, "Add member");
     text(&frame, "灯座");
     text(&frame, MANIFEST);
-    click(&mut ui, "确认写回");
+    click(&mut ui, "Apply Changes");
     assert_eq!(next(), id + 1);
     let world = ui.app.state.world();
     assert_eq!(
@@ -163,11 +163,11 @@ fn removal_lists_only_files_detaching_members_and_keeps_entities() {
     verify_readonly(&mut ui, root);
     click(&mut ui, "Apply");
     let frame = ui.frame(vec![]);
-    for label in ["移除成员", "Top", SCENE, OTHER] {
+    for label in ["Remove member", "Top", SCENE, OTHER] {
         text(&frame, label);
     }
     assert!(visible_text(&frame, MANIFEST).is_none());
-    click(&mut ui, "确认写回");
+    click(&mut ui, "Apply Changes");
     for (scene, id) in [(SCENE, 24), (OTHER, second.raw() + 2)] {
         let saved = EditorState::open(root.join(scene)).unwrap();
         let world = saved.world();
@@ -190,11 +190,11 @@ fn confirmation_never_replans_over_an_external_edit() {
     let mut external = fs::read(&file).unwrap();
     external.push(b' ');
     fs::write(&file, &external).unwrap();
-    click(&mut ui, "确认写回");
+    click(&mut ui, "Apply Changes");
     assert_eq!(fs::read(file).unwrap(), external);
     assert!(ui.app.state.is_dirty());
     assert!(ui.app.status.as_deref().unwrap().contains("外部修改"));
-    assert!(visible_text(&ui.frame(vec![]), "确认写回").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Apply Changes").is_none());
 }
 
 #[test]
@@ -204,11 +204,11 @@ fn preview_neither_recovers_pending_transactions_nor_submits_unchanged_assets() 
     click(&mut ui, "Apply");
     text(
         &ui.frame(vec![]),
-        "没有可写回的变化。实例根节点的摆放位置留在场景中。",
+        "No changes to apply. Root placement stays in the scene.",
     );
-    click(&mut ui, "确认写回");
+    click(&mut ui, "Apply Changes");
     assert!(ui.app.prompt.is_some());
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     let pending = project.0.join(".xgc-prefab-apply.pending");
     fs::write(&pending, b"pending").unwrap();
     click(&mut ui, "Apply");
@@ -224,14 +224,14 @@ fn changing_the_draft_or_closing_the_window_abandons_preview() {
     rename(&mut ui, "第一版");
     click(&mut ui, "Apply");
     rename(&mut ui, "第二版");
-    click(&mut ui, "确认写回");
-    assert!(ui.app.status.as_deref().unwrap().contains("重新预览"));
+    click(&mut ui, "Apply Changes");
+    assert!(ui.app.status.as_deref().unwrap().contains("Preview again"));
     click(&mut ui, "Apply");
     super::unsaved::request_close(&mut ui);
     let output = ui.frame(vec![]);
-    text(&output, "保存并关闭");
-    assert!(visible_text(&output, "确认写回").is_none());
-    click(&mut ui, "取消");
+    text(&output, "Save and Close");
+    assert!(visible_text(&output, "Apply Changes").is_none());
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty());
     assert_eq!(fs::read(project.0.join(ASSET)).unwrap(), original);
 }
@@ -261,13 +261,13 @@ fn preview_xgame_at_three_widths() {
             1280 => "core.name.value",
             1440 => {
                 add_leaf(&mut state);
-                "新增成员"
+                "Add member"
             }
             _ => {
                 state.select(Some(EntityId::from_raw(24)));
                 state.delete_selected().unwrap();
                 state.select(Some(EntityId::from_raw(22)));
-                "移除成员"
+                "Remove member"
             }
         };
         let before = fs::read(target.join(ASSET)).unwrap();
@@ -283,7 +283,7 @@ fn preview_xgame_at_three_widths() {
             Some(&out.join(format!("preview-{width}.png"))),
         );
         text(&screen, label);
-        let pos = text(&screen, "确认写回");
+        let pos = text(&screen, "Apply Changes");
         assert_eq!(fs::read(target.join(ASSET)).unwrap(), before);
         frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
         for pressed in [true, false] {

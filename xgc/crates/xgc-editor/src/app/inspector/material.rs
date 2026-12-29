@@ -109,15 +109,15 @@ pub(super) fn parameters<'a>(
         return Vec::new();
     }
     let find = |name: &str| component.fields.iter().find(|f| f.schema.name == name);
-    [("metallic", "金属度"), ("roughness", "粗糙度")]
+    [("metallic", "Metallic"), ("roughness", "Roughness")]
         .into_iter()
         .enumerate()
         .filter_map(|(index, (name, label))| {
             let flag = find(&format!("{name}_override"))?;
             let number = find(name)?;
             (all || flag.schema.name.contains(query)
-                || label.contains(query)
-                || "覆盖".contains(query))
+                || label.to_lowercase().contains(query)
+                || "override".contains(query))
             .then_some(Parameter {
                 index,
                 label,
@@ -157,8 +157,10 @@ impl Parameter<'_> {
             let mut row = leaf_row(ui);
             details::label(&mut row, self.label, path, &self.number.schema, number);
             let mut checked = enabled;
-            let change =
-                row.add_enabled(toggle.editable, egui::Checkbox::new(&mut checked, "覆盖"));
+            let change = row.add_enabled(
+                toggle.editable,
+                egui::Checkbox::new(&mut checked, "Override"),
+            );
             if change.changed() && toggle.editable {
                 edit = Some(FieldEdit {
                     path: flag.name.clone(),
@@ -167,14 +169,14 @@ impl Parameter<'_> {
             }
             field_menu(change, flag, &flag.name, toggle);
             let source = if enabled {
-                "实体"
+                "Local"
             } else {
                 inherited.map_or("", |base| match base.source {
-                    Source::Asset => "材质",
-                    Source::Model => "模型",
+                    Source::Asset => "Material",
+                    Source::Model => "Model",
                 })
             };
-            let width = (row.available_width() - 31.).clamp(32., 58.);
+            let width = (row.available_width() - 58.).clamp(32., 58.);
             row.allocate_ui(egui::vec2(width, row.available_height()), |ui| {
                 ui.set_clip_rect(ui.clip_rect().intersect(ui.max_rect()));
                 ui.spacing_mut().interact_size.x = width;
@@ -191,7 +193,7 @@ impl Parameter<'_> {
                     } else {
                         inherited.map(|base| base.values[self.index])
                     };
-                    let text = value.map_or_else(|| "无数据".into(), |v| format!("{v:.2}"));
+                    let text = value.map_or_else(|| "Unavailable".into(), |v| format!("{v:.2}"));
                     let res = ui.add_sized(ui.available_size(), egui::Label::new(text).truncate());
                     if let Some(v) = value {
                         res.on_hover_text(v.to_string());
@@ -207,7 +209,7 @@ impl Parameter<'_> {
                 &self.number.schema,
                 path,
                 &self.number.value,
-                (!enabled).then_some("实体保存值"),
+                (!enabled).then_some("Stored on entity"),
             );
             details::show(ui, toggle, flag, &flag.name, &self.flag.value, None);
             edit

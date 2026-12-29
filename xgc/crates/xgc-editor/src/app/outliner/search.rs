@@ -137,10 +137,10 @@ pub(super) fn filter_menu(
     hide_id: &mut bool,
 ) -> bool {
     let mut open = false;
-    ui.menu_button("筛选", |ui| {
+    ui.menu_button("Filter", |ui| {
         open = true;
         let mut show_id = !*hide_id;
-        if ui.checkbox(&mut show_id, "显示编号").changed() {
+        if ui.checkbox(&mut show_id, "Show IDs").changed() {
             *hide_id = !show_id;
         }
         ui.separator();
@@ -168,7 +168,7 @@ pub(super) fn filter_menu(
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.spacing_mut().interact_size.y = row_height;
                 if types.is_empty() {
-                    ui.label("场景中没有组件");
+                    ui.label("No components in this scene");
                 }
                 for ty in types {
                     let name = ty.name;
@@ -177,7 +177,7 @@ pub(super) fn filter_menu(
                     if ui
                         .with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
                             let label = if name == prefab {
-                                "只看实例"
+                                "Instances only"
                             } else {
                                 &name
                             };

@@ -135,17 +135,18 @@ impl Entry<'_> {
             if let Some(info) = &self.instance {
                 info.show(ui, false);
                 ui.separator();
-                if info.root.is_some_and(|root| root != id) && ui.button("选择实例根").clicked()
+                if info.root.is_some_and(|root| root != id)
+                    && ui.button("Select Instance Root").clicked()
                 {
                     action = Some(Action::Root);
                     ui.close_menu();
                 }
-                if info.project && ui.button("定位源资产").clicked() {
+                if info.project && ui.button("Show Source Asset").clicked() {
                     action = Some(Action::Source);
                     ui.close_menu();
                 } else if !info.project {
                     if let Some(path) = info.path {
-                        if ui.button("复制来源路径").clicked() {
+                        if ui.button("Copy Source Path").clicked() {
                             ui.ctx().copy_text(path.to_owned());
                             ui.close_menu();
                         }
@@ -154,18 +155,18 @@ impl Entry<'_> {
             }
             if editable
                 && ui
-                    .button("复制对象")
-                    .on_hover_text("复制整个分支    Ctrl+C")
+                    .button("Copy Object")
+                    .on_hover_text("Copy subtree    Ctrl+C")
                     .clicked()
             {
                 action = Some(Action::Copy);
                 ui.close_menu();
             }
-            if ui.button("复制编号").clicked() {
+            if ui.button("Copy ID").clicked() {
                 ui.ctx().copy_text(id.to_string());
                 ui.close_menu();
             }
-            if filtering && ui.button("在层级中显示").clicked() {
+            if filtering && ui.button("Show in Hierarchy").clicked() {
                 action = Some(Action::Reveal);
                 ui.close_menu();
             }
@@ -180,7 +181,7 @@ impl Entry<'_> {
                 info.show(ui, true);
             }
             if let Some(parent) = self.row.parent {
-                ui.label(format!("父级 #{parent}"));
+                ui.label(format!("Parent #{parent}"));
             }
         });
         (action, menu)

@@ -240,7 +240,7 @@ for line in p.stdout.splitlines():
 | 传输清单 `delta.json` | **1** | [增量传输目录](#增量传输目录)只供构建工具使用，运行时仍只读取完整包。 |
 | 存档 `Saves/<slot>.sav` | **1** | `xgc-world/src/savegame.rs` 的 `SAVE_FORMAT_VERSION = 1`；RON 文本、原子写、读前校验。 |
 | [玩家设置](user-guide.md#玩家设置) `settings.json` | **1** | [Preferences](../crates/xgc-host/src/preferences.rs) 保存 JSON。字段为 `version`、`language`、`volume`（0–100）、`quality`（`null`、`Low`、`Medium`、`High`）、`bindings`（按动作或轴方向记录的单键覆盖）。 |
-| [六语界面](user-guide.md#六语界面) `locales.ron` | 无独立版本 | 可选的工程根文件。RON 映射从词条 ID 指向六种语言及译文，随包记录摘要。`check` 分别用 `text.catalog`、`text.binding`、`text.reference`、`text.glyph` 标识表结构、输入绑定、静态引用与本机缺字。 |
+| [游戏译文](user-guide.md#六语界面) `locales.ron` | 无独立版本 | 可选的工程根文件。RON 映射从词条 ID 指向一份或多份按语言代码区分的译文，随包记录摘要。`check` 分别用 `text.catalog`、`text.binding`、`text.reference`、`text.glyph` 标识表结构、输入绑定、静态引用与本机缺字。 |
 | [Windows 导出配置](user-guide.md#配置与命令行) `export.windows.json` | 无独立版本 | 严格 JSON，拒绝未知字段。配置和项目许可文件可随工程另存。 |
 | [玩家目录清单](../crates/xgc-asset/src/cook/game.rs) `game.json` | **1** | 记录 `game_id`、应用名、版本、目标、发布者公钥、包摘要与入口。`files` 按相对路径列来源、字节数及 BLAKE3 摘要，不包含清单自身。启动不从该文件读取授权。 |
 | 原生行为插件元数据（`Plugins/*.json`） | **1** | `format_version`、`plugin_id`、组件 ID、字段、行为回调与钩子声明。版本和授权规则见[原生行为插件](../examples/behaviors-plugin/README.md)。 |

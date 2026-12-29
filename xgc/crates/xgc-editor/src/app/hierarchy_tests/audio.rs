@@ -81,19 +81,19 @@ fn replace_clip_preserves_source_parameters_history_and_script_dependencies() {
     click(&mut ui, "Beep.wav");
     let out = ui.frame(vec![]);
     text(&out, "#16 Spinner    audio.source.clip");
-    text(&out, "试听原音");
-    text(&out, "音源 1");
+    text(&out, "Play Original");
+    text(&out, "Audio source 1");
     text(&out, "Lua    Scripts/fx.lua");
     assert!(visible_text(&out, "Resources/Unsupported.ogg").is_none());
-    click(&mut ui, "搜索音频路径");
+    click(&mut ui, "Search Audio paths");
     ui.frame(vec![egui::Event::Text("cLiCk".into())]);
     assert!(visible_text(&ui.frame(vec![]), "Resources/Bad.wav").is_none());
     click(&mut ui, NEW);
     let out = ui.frame(vec![]);
-    text(&out, "1.000 秒    8000 Hz    1 声道");
+    text(&out, "1.000 s    8000 Hz    Channels 1");
     assert!(visible_text(&out, "Lua    Scripts/fx.lua").is_none());
     assert!(visible_text(&out, "Lua    Scripts/unused.lua").is_none());
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     let next = AudioSource {
         clip: NEW.into(),
         ..old.clone()
@@ -111,7 +111,7 @@ fn replace_clip_preserves_source_parameters_history_and_script_dependencies() {
     click(&mut ui, "Click.wav");
     click(&mut ui, OLD);
     let out = ui.frame(vec![]);
-    text(&out, "音源 0");
+    text(&out, "Audio source 0");
     text(&out, "Lua    Scripts/fx.lua");
 }
 
@@ -120,17 +120,17 @@ fn missing_clip_can_be_located_repaired_and_cleared() {
     let (_tmp, mut ui) = workspace("lost.wav");
     ui.app.state.select(None);
     click(&mut ui, "Content Browser");
-    click(&mut ui, "音频引用");
-    text(&ui.frame(vec![]), "异常音源 1");
+    click(&mut ui, "Audio");
+    text(&ui.frame(vec![]), "Broken audio source 1");
     click(&mut ui, "showcase.json    #16 Spinner");
     assert_eq!(ui.app.state.selected(), Some(ID));
     assert_eq!(ui.app.field_query, "audio.source");
-    click(&mut ui, "引用异常");
+    click(&mut ui, "Broken reference");
     click(&mut ui, OLD);
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     assert_eq!(source(&ui.app.state).clip, BEEP);
     click(&mut ui, "Beep.wav");
-    click(&mut ui, "清除引用");
+    click(&mut ui, "Clear Reference");
     assert!(source(&ui.app.state).clip.is_empty());
     ui.app.state.undo().unwrap();
     assert_eq!(source(&ui.app.state).clip, BEEP);
@@ -143,12 +143,12 @@ fn drag_rejects_wrong_types_and_invalid_wav() {
     let (_tmp, mut ui) = workspace("lost.wav");
     for bad in ["fx.lua", "Unsupported.ogg", "Bad.wav"] {
         ui.app.status = None;
-        drag(&mut ui, bad, "引用异常");
+        drag(&mut ui, bad, "Broken reference");
         assert!(!ui.app.state.can_undo());
         assert!(ui.app.status.is_some(), "{bad} 未收到拖放");
     }
     ui.app.status = None;
-    drag(&mut ui, "Click.wav", "引用异常");
+    drag(&mut ui, "Click.wav", "Broken reference");
     assert_eq!(source(&ui.app.state).clip, NEW, "{:?}", ui.app.status);
     assert_eq!(ui.app.original_color, None);
     ui.app.state.undo().unwrap();
@@ -159,27 +159,27 @@ fn drag_rejects_wrong_types_and_invalid_wav() {
 fn reject_changed_samples_or_metadata_and_keep_search_path_precedence() {
     let (tmp, mut ui) = workspace("Beep.wav");
     click(&mut ui, "Beep.wav");
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     assert_eq!(source(&ui.app.state).clip, "Beep.wav");
     assert!(!ui.app.state.can_undo());
     click(&mut ui, "Beep.wav");
     click(&mut ui, NEW);
     xgc_sim::write_wav_mono(&tmp.0.join(NEW), 8000, &[0.; 8000]).unwrap();
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     pulse(&tmp.0.join("Library/Beep.wav"));
     click(&mut ui, "Beep.wav");
-    click(&mut ui, "刷新");
-    text(&ui.frame(vec![]), "音源 0");
-    click(&mut ui, "取消");
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "Audio source 0");
+    click(&mut ui, "Cancel");
     click(&mut ui, "Beep.wav");
     let out = ui.frame(vec![]);
     text(&out, "Library/Beep.wav");
-    text(&out, "音源 1");
+    text(&out, "Audio source 1");
     click(&mut ui, OLD);
     fs::remove_file(tmp.0.join("Resources/Beep.wav.meta")).unwrap();
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
 }
 
@@ -197,18 +197,18 @@ fn audio_report_separates_draft_other_scene_prefab_and_missing_lua_paths() {
     fs::write(tmp.0.join("Scripts/fx.lua"), "local fx = 'gone.wav'").unwrap();
     click(&mut ui, "Beep.wav");
     click(&mut ui, NEW);
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     click(&mut ui, "Click.wav");
     click(&mut ui, OLD);
     let out = ui.frame(vec![]);
-    text(&out, "音源 2");
+    text(&out, "Audio source 2");
     text(&out, "empty.json    #23 Spinner");
     text(&out, "Resources/fx.prefab.json    #23 Spinner");
-    click(&mut ui, "查找异常");
+    click(&mut ui, "Find Broken");
     let out = ui.frame(vec![]);
-    text(&out, "异常音源 0");
+    text(&out, "Broken audio source 0");
     text(&out, "Lua    Scripts/fx.lua → gone.wav");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(source(&ui.app.state).clip, NEW);
 }
 
@@ -230,25 +230,32 @@ fn audition_can_stop_switch_cancel_refresh_and_finish_on_device() {
     let before = fs::read(&scene).unwrap();
     let old = source(&ui.app.state).clone();
     click(&mut ui, "Click.wav");
-    for action in ["停止试听", OLD, "刷新", "查找异常", "取消", "自然结束"] {
-        click(&mut ui, "试听原音");
-        text(&ui.frame(vec![]), "停止试听");
+    for action in [
+        "Stop Preview",
+        OLD,
+        "Refresh",
+        "Find Broken",
+        "Cancel",
+        "自然结束",
+    ] {
+        click(&mut ui, "Play Original");
+        text(&ui.frame(vec![]), "Stop Preview");
         if action == "自然结束" {
             let start = std::time::Instant::now();
-            while visible_text(&ui.frame(vec![]), "试听原音").is_none() {
+            while visible_text(&ui.frame(vec![]), "Play Original").is_none() {
                 assert!(start.elapsed().as_secs() < 5, "设备没有消费完 PCM");
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
             assert!(start.elapsed().as_millis() >= 500, "过早关流");
         } else {
             click(&mut ui, action);
-            assert!(visible_text(&ui.frame(vec![]), "停止试听").is_none());
+            assert!(visible_text(&ui.frame(vec![]), "Stop Preview").is_none());
             match action {
-                "取消" => {
+                "Cancel" => {
                     assert!(ui.app.prompt.is_none());
                     click(&mut ui, "Click.wav");
                 }
-                "查找异常" | OLD => {
+                "Find Broken" | OLD => {
                     click(&mut ui, NEW);
                 }
                 _ => {}
@@ -282,12 +289,12 @@ fn xgame_audio_picker_at_three_widths() {
         press(width, &mut frame, &mut app, "Search properties", None);
         frame(&mut app, vec![egui::Event::Text("audio".into())], None);
         let (view, area) = frame(&mut app, vec![], None);
-        text(&view, "未运行");
-        let at = text(&view, "试听音源");
+        text(&view, "Not running");
+        let at = text(&view, "Preview Source");
         for _ in 0..5 {
             let (stable, canvas) = frame(&mut app, vec![], None);
             assert_eq!(canvas, area);
-            assert_eq!(at, text(&stable, "试听音源"));
+            assert_eq!(at, text(&stable, "Preview Source"));
         }
         let scene = target.join("scenes/showcase.json");
         let before = fs::read(&scene).unwrap();
@@ -300,14 +307,20 @@ fn xgame_audio_picker_at_three_widths() {
         );
         let (screen, _) = frame(&mut app, vec![], None);
         text(&screen, "Lua    Scripts/Jumper.lua");
-        text(&screen, "试听原音");
-        text(&screen, "试听参数");
+        text(&screen, "Play Original");
+        text(&screen, "Preview settings");
         press(width, &mut frame, &mut app, next, Some(&shot("shared")));
-        press(width, &mut frame, &mut app, "取消", Some(&shot("preview")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Cancel",
+            Some(&shot("preview")),
+        );
         assert!(!app.state.is_dirty() && !app.state.can_undo());
         press(width, &mut frame, &mut app, "Beep.wav", None);
         press(width, &mut frame, &mut app, next, None);
-        press(width, &mut frame, &mut app, "应用音频", None);
+        press(width, &mut frame, &mut app, "Apply Audio", None);
         let expected = AudioSource {
             clip: next.into(),
             ..old.clone()
@@ -324,14 +337,8 @@ fn xgame_audio_picker_at_three_widths() {
         app.refresh_assets();
         assert_eq!(source(&app.state), &expected);
         press(width, &mut frame, &mut app, "Content Browser", None);
-        press(
-            width,
-            &mut frame,
-            &mut app,
-            "音频引用",
-            Some(&shot("browser")),
-        );
-        text(&frame(&mut app, vec![], None).0, "异常音源 0");
+        press(width, &mut frame, &mut app, "Audio", Some(&shot("browser")));
+        text(&frame(&mut app, vec![], None).0, "Broken audio source 0");
         press(
             width,
             &mut frame,
@@ -340,7 +347,7 @@ fn xgame_audio_picker_at_three_widths() {
             None,
         );
         let (screen, _) = frame(&mut app, vec![], None);
-        text(&screen, "音源 0");
+        text(&screen, "Audio source 0");
         text(&screen, "Lua    Scripts/Jumper.lua");
         press(width, &mut frame, &mut app, next, Some(&shot("lua")));
         press(
@@ -363,34 +370,34 @@ fn source_units_and_derived_gain_follow_real_values_without_editing() {
     let before = ui.app.state.world().world_data();
     let view = ui.frame(vec![]);
     for label in [
-        "音量",
+        "Volume",
         "-9.1 dB",
-        "音高与速率",
-        "0.05–16 倍",
-        "循环",
-        "试听音源",
-        "运行时增益",
-        "未运行",
+        "Pitch & speed",
+        "0.05–16×",
+        "Loop",
+        "Preview Source",
+        "Runtime gain",
+        "Not running",
     ] {
         text(&view, label);
     }
-    click(&mut ui, "运行时增益");
+    click(&mut ui, "Runtime gain");
     let view = ui.frame(vec![]);
     text(&view, "audio.gain.gain");
-    text(&view, "只读");
+    text(&view, "Read only");
     assert_eq!(ui.app.state.world().world_data(), before);
     assert!(!ui.app.state.can_undo());
-    ui.app.field_query = "音高".into();
+    ui.app.field_query = "PiTcH".into();
     let view = ui.frame(vec![]);
-    text(&view, "音高与速率");
-    assert!(visible_text(&view, "音量").is_none());
+    text(&view, "Pitch & speed");
+    assert!(visible_text(&view, "Volume").is_none());
     ui.app.field_query = "audio".into();
     ui.app.state.play(Default::default()).unwrap();
     ui.app.state.select(Some(ID));
     let view = ui.frame(vec![]);
-    assert!(visible_text(&view, "试听音源").is_none());
-    assert!(visible_text(&view, "未运行").is_none());
-    text(&view, "运行时增益");
+    assert!(visible_text(&view, "Preview Source").is_none());
+    assert!(visible_text(&view, "Not running").is_none());
+    text(&view, "Runtime gain");
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
 }
@@ -405,7 +412,7 @@ fn pitch_lower_bound_and_zero_volume_stay_in_sync_with_history() {
             .unwrap();
     }
     ui.app.field_query = "volume".into();
-    text(&ui.frame(vec![]), "静音");
+    text(&ui.frame(vec![]), "Muted");
     click(&mut ui, "0.00");
     ui.frame(vec![super::key(egui::Key::ArrowDown)]);
     assert_eq!(source(&ui.app.state).volume, 0.);
@@ -413,7 +420,7 @@ fn pitch_lower_bound_and_zero_volume_stay_in_sync_with_history() {
     assert_eq!(source(&ui.app.state).volume, 0.01);
     text(&ui.frame(vec![]), "-40.0 dB");
     ui.app.state.undo().unwrap();
-    text(&ui.frame(vec![]), "静音");
+    text(&ui.frame(vec![]), "Muted");
     ui.app.field_query = "pitch".into();
     click(&mut ui, "0.05");
     ui.frame(vec![super::key(egui::Key::ArrowDown)]);
@@ -427,23 +434,23 @@ fn only_bound_audio_previews_offer_the_selected_source_settings() {
     let before = fs::read(tmp.0.join("showcase.json")).unwrap();
     click(&mut ui, "Beep.wav");
     let view = ui.frame(vec![]);
-    text(&view, "音源 1");
-    text(&view, "Lua 路径 1");
-    let raw = text(&view, "试听原音");
-    let params = text(&view, "试听参数");
-    text(&view, "35%    1.00 倍    循环");
+    text(&view, "Audio source 1");
+    text(&view, "Lua paths  1");
+    let raw = text(&view, "Play Original");
+    let params = text(&view, "Preview settings");
+    text(&view, "35%    1.00×    Loop");
     click(&mut ui, NEW);
     let other = ui.frame(vec![]);
-    assert_eq!(text(&other, "试听原音"), raw);
-    assert_eq!(text(&other, "试听参数"), params);
-    click(&mut ui, "取消");
+    assert_eq!(text(&other, "Play Original"), raw);
+    assert_eq!(text(&other, "Preview settings"), params);
+    click(&mut ui, "Cancel");
     click(&mut ui, "Content Browser");
-    click(&mut ui, "音频引用");
+    click(&mut ui, "Audio");
     click(&mut ui, OLD);
     let view = ui.frame(vec![]);
-    text(&view, "试听原音");
-    assert!(visible_text(&view, "试听参数").is_none());
-    click(&mut ui, "关闭");
+    text(&view, "Play Original");
+    assert!(visible_text(&view, "Preview settings").is_none());
+    click(&mut ui, "Close");
     assert!(!ui.app.state.can_undo() && !ui.app.state.is_playing());
     assert_eq!(before, fs::read(tmp.0.join("showcase.json")).unwrap());
 }
@@ -455,34 +462,34 @@ fn audition_parameters_on_device_stop_with_owner_and_on_exit() {
     let original = ui.app.state.world().world_data();
     let scene = tmp.0.join("showcase.json");
     let before = fs::read(&scene).unwrap();
-    click(&mut ui, "试听音源");
-    text(&ui.frame(vec![]), "停止试听");
+    click(&mut ui, "Preview Source");
+    text(&ui.frame(vec![]), "Stop Preview");
     ui.app.field_query = "core.name".into();
     ui.frame(vec![]);
     ui.app.field_query = "audio".into();
-    text(&ui.frame(vec![]), "试听音源");
-    click(&mut ui, "试听音源");
-    text(&ui.frame(vec![]), "停止试听");
+    text(&ui.frame(vec![]), "Preview Source");
+    click(&mut ui, "Preview Source");
+    text(&ui.frame(vec![]), "Stop Preview");
     click(&mut ui, "Click.wav");
     let open = ui.frame(vec![]);
-    assert!(visible_text(&open, "停止试听").is_none());
-    click(&mut ui, "试听参数");
-    text(&ui.frame(vec![]), "停止试听");
+    assert!(visible_text(&open, "Stop Preview").is_none());
+    click(&mut ui, "Preview settings");
+    text(&ui.frame(vec![]), "Stop Preview");
     std::thread::sleep(std::time::Duration::from_millis(1250));
-    text(&ui.frame(vec![]), "停止试听");
-    click(&mut ui, "试听原音");
-    text(&ui.frame(vec![]), "试听参数");
-    text(&ui.frame(vec![]), "停止试听");
-    click(&mut ui, "试听参数");
-    text(&ui.frame(vec![]), "试听原音");
-    click(&mut ui, "取消");
+    text(&ui.frame(vec![]), "Stop Preview");
+    click(&mut ui, "Play Original");
+    text(&ui.frame(vec![]), "Preview settings");
+    text(&ui.frame(vec![]), "Stop Preview");
+    click(&mut ui, "Preview settings");
+    text(&ui.frame(vec![]), "Play Original");
+    click(&mut ui, "Cancel");
     assert!(ui.app.prompt.is_none());
-    text(&ui.frame(vec![]), "试听音源");
-    click(&mut ui, "试听音源");
+    text(&ui.frame(vec![]), "Preview Source");
+    click(&mut ui, "Preview Source");
     ui.app.state.select(None);
     ui.frame(vec![]);
     ui.app.state.select(Some(ID));
-    text(&ui.frame(vec![]), "试听音源");
+    text(&ui.frame(vec![]), "Preview Source");
     assert!(!ui.app.state.is_playing() && !ui.app.state.can_undo());
     assert_eq!(ui.app.state.world().world_data(), original);
     assert_eq!(fs::read(scene).unwrap(), before);
@@ -495,7 +502,7 @@ fn read_gain_only_after_a_play_step_and_never_write_it_back() {
     ui.app.state.play(Default::default()).unwrap();
     ui.app.state.select(Some(ID));
     ui.app.state.pause();
-    text(&ui.frame(vec![]), "等待首帧");
+    text(&ui.frame(vec![]), "Waiting for first frame");
     ui.app.state.step().unwrap();
     let world = ui.app.state.world();
     let v = world
@@ -507,7 +514,7 @@ fn read_gain_only_after_a_play_step_and_never_write_it_back() {
     text(&view, &format!("{:.1} dB", 20. * v.log10()));
     ui.app.state.stop();
     ui.app.state.select(Some(ID));
-    text(&ui.frame(vec![]), "未运行");
+    text(&ui.frame(vec![]), "Not running");
     assert!(!ui.app.state.can_undo());
 }
 
@@ -516,11 +523,11 @@ fn looping_and_bus_are_reversible_without_rebinding_the_clip() {
     let (_tmp, mut ui) = workspace(BEEP);
     ui.app.field_query = "looping".into();
     let original = source(&ui.app.state).clone();
-    let y = text(&ui.frame(vec![]), "循环").y;
+    let y = text(&ui.frame(vec![]), "Loop").y;
     ui.click(egui::pos2(1254., y));
     assert!(!source(&ui.app.state).looping);
     ui.app.field_query = "audio.source".into();
-    text(&ui.frame(vec![]), "35%    1.00 倍    单次");
+    text(&ui.frame(vec![]), "35%    1.00×    Once");
     click(&mut ui, "sfx");
     click(&mut ui, "voice");
     assert_eq!(source(&ui.app.state).bus, "voice");
@@ -555,10 +562,10 @@ fn switched_scene_waits_for_its_own_first_gain() {
     ui.app.state.select(Some(EntityId::from_raw(23)));
     ui.app.field_query = "audio.gain".into();
     let view = ui.frame(vec![]);
-    text(&view, "运行时增益");
-    text(&view, "等待首帧");
+    text(&view, "Runtime gain");
+    text(&view, "Waiting for first frame");
     ui.app.state.step().unwrap();
-    assert!(visible_text(&ui.frame(vec![]), "等待首帧").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Waiting for first frame").is_none());
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
 }

@@ -33,7 +33,7 @@ impl EditorApp<'_> {
         if let Err(err) = self.state.add_component(entity, &name) {
             return err;
         }
-        let message = format!("已添加 {name}");
+        let message = format!("Added {name}");
         // 成功后再解除属性过滤，避免新组件被之前的搜索或折叠隐藏。
         self.field_query.clear();
         self.reveal_component = Some((entity, name));
@@ -69,14 +69,14 @@ impl ComponentPicker {
         ui.spacing_mut().item_spacing.y = 6.;
         ui.horizontal(|ui| {
             icon(ui, Icon::Layers, BLUE);
-            ui.label(RichText::new("添加组件").strong().size(18.));
-            ui.colored_label(MUTED, format!("实体 #{}", self.entity.raw()));
+            ui.label(RichText::new("Add Component").strong().size(18.));
+            ui.colored_label(MUTED, format!("Entity #{}", self.entity.raw()));
         });
-        let filter = search(ui, &mut self.query, "搜索组件名称或分类");
+        let filter = search(ui, &mut self.query, "Find a component or category");
         if self.focus {
             filter.request_focus();
             // 首遍测量窗口和滚动条，再按实际高度居中，避免首个可点击帧跳位。
-            ui.ctx().request_discard("组件选择器初始布局");
+            ui.ctx().request_discard("Initial component picker layout");
         }
         let q = self.query.trim().to_lowercase();
         let rows: Vec<_> = self
@@ -106,13 +106,13 @@ impl ComponentPicker {
             if rows.is_empty() {
                 ui.add_space(24.);
                 ui.vertical_centered(|ui| {
-                    ui.label("没有匹配的组件");
-                    ui.colored_label(MUTED, "试试名称的一部分，或清空搜索。");
+                    ui.label("No components found");
+                    ui.colored_label(MUTED, "Clear the search or try a shorter name.");
                 });
             }
             let mut group = None;
             for (name, present) in rows {
-                let category = name.split_once('.').map_or("其他", |(prefix, _)| prefix);
+                let category = name.split_once('.').map_or("Other", |(prefix, _)| prefix);
                 if group != Some(category) {
                     group = Some(category);
                     ui.colored_label(BLUE, category);
@@ -130,7 +130,7 @@ impl ComponentPicker {
                         choice = Some(name.clone());
                     }
                     if *present {
-                        ui.colored_label(MUTED, "已添加");
+                        ui.colored_label(MUTED, "Added");
                     }
                 });
             }
@@ -138,12 +138,12 @@ impl ComponentPicker {
         ui.separator();
         let cancel = ui
             .horizontal(|ui| {
-                ui.colored_label(MUTED, format!("{count} 项"));
+                ui.colored_label(MUTED, format!("{count} results"));
                 if unique {
-                    ui.colored_label(GREEN, "回车添加");
+                    ui.colored_label(GREEN, "Enter to add");
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    tool(ui, Icon::Close, "取消", MUTED, false).clicked()
+                    tool(ui, Icon::Close, "Cancel", MUTED, false).clicked()
                 })
                 .inner
             })

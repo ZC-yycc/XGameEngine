@@ -32,7 +32,7 @@ impl Aspect {
 
     fn label(self) -> &'static str {
         match self {
-            Self::Game => "游戏 16:9",
+            Self::Game => "Game 16:9",
             Self::Classic => "4:3",
             Self::Square => "1:1",
             Self::Portrait => "9:16",
@@ -49,22 +49,24 @@ struct Lens {
 
 impl Lens {
     fn read(world: &World, id: EntityId, [w, h]: [u32; 2]) -> Result<Self, &'static str> {
-        let key = world.key(id).ok_or("相机已移除")?;
-        let camera = world.get::<Camera>(key).ok_or("相机已移除")?;
-        let pose = world.get::<GlobalTransform>(key).ok_or("缺少世界变换")?;
+        let key = world.key(id).ok_or("Camera removed")?;
+        let camera = world.get::<Camera>(key).ok_or("Camera removed")?;
+        let pose = world
+            .get::<GlobalTransform>(key)
+            .ok_or("Missing world transform")?;
         if !(camera.fov_y_deg > 0. && camera.fov_y_deg < 180.) {
-            return Err("垂直视角须在 0° 和 180° 之间");
+            return Err("Vertical FOV must be between 0° and 180°");
         }
         if !camera.near.is_finite() || camera.near <= 0. {
-            return Err("近裁剪面须大于 0");
+            return Err("Near plane must be positive");
         }
         let near = camera.near.max(0.0001);
         if !camera.far.is_finite() || camera.far <= near {
-            return Err("远裁剪面须大于近裁剪面");
+            return Err("Far plane must be beyond the near plane");
         }
         let view = camera_projection(camera, pose, w, h);
         if !view.0.iter().all(|x| x.is_finite()) || xgc_render::invert(view.0).is_none() {
-            return Err("相机投影无效");
+            return Err("Invalid camera projection");
         }
         Ok(Self {
             view,
@@ -139,22 +141,22 @@ impl Preview {
             .and_then(|k| world.get::<Camera>(k))
             .is_some_and(|c| c.active);
         let status = match world.active_camera() {
-            _ if !active => "未启用".into(),
-            Some((game, ..)) if game == id => "游戏相机".into(),
-            Some((game, ..)) => format!("游戏使用 #{game}"),
-            None => "无游戏相机".into(),
+            _ if !active => "Inactive".into(),
+            Some((game, ..)) if game == id => "Game camera".into(),
+            Some((game, ..)) => format!("Game uses #{game}"),
+            None => "No active camera".into(),
         };
         ui.horizontal(|ui| {
             let visible = self.target(state) == Some(id);
-            if tool(ui, Icon::Camera, "取景预览", BLUE, visible)
-                .on_hover_text("查看当前场景构图，不运行脚本或叠加游戏界面")
+            if tool(ui, Icon::Camera, "Camera Preview", BLUE, visible)
+                .on_hover_text("Preview framing without running scripts or drawing the HUD")
                 .clicked()
             {
                 self.hidden = visible.then_some(id);
                 self.pinned = None;
             }
-            if tool(ui, Icon::Focus, "查看视锥", MUTED, false)
-                .on_hover_text("从侧后方查看相机范围，按 Home 恢复观察机位")
+            if tool(ui, Icon::Focus, "Show Frustum", MUTED, false)
+                .on_hover_text("View the camera from behind. Press Home to reset the view.")
                 .clicked()
             {
                 self.hidden = None;
@@ -165,7 +167,7 @@ impl Preview {
             }
             ui.add(egui::Label::new(egui::RichText::new(&status).color(MUTED)).truncate())
                 .on_hover_text(format!(
-                    "{status}。游戏使用已启用且有世界变换的相机中编号最小的一台"
+                    "{status}. The game uses the lowest active camera ID with a world transform."
                 ));
         });
     }
@@ -280,7 +282,7 @@ impl EditorApp<'_> {
             panel.text(
                 body.center(),
                 egui::Align2::CENTER_CENTER,
-                "取景失败",
+                "Preview failed",
                 egui::FontId::proportional(13.),
                 GOLD,
             );
@@ -306,7 +308,7 @@ impl EditorApp<'_> {
                 egui::Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(format!("定位 #{id} {title}"))
+            .on_hover_text(format!("Locate #{id} {title}"))
             .clicked();
         let top = Rect::from_min_size(rect.min, vec2(rect.width(), 32.));
         overlay.painter().rect_filled(
@@ -345,20 +347,18 @@ impl EditorApp<'_> {
                 }
             })
             .response
-            .on_hover_text("预览画幅。保持垂直视角，不更改项目设置");
+            .on_hover_text(
+                "Preview aspect ratio. Keeps vertical FOV and leaves the project unchanged.",
+            );
         let pinned = preview.pinned == Some(id);
         if tool(&mut row, Icon::Pin, "", INK, pinned)
-            .on_hover_text(if pinned {
-                "取消固定"
-            } else {
-                "固定预览"
-            })
+            .on_hover_text(if pinned { "Unpin" } else { "Pin" })
             .clicked()
         {
             preview.pinned = (!pinned).then_some(id);
         }
         if tool(&mut row, Icon::Close, "", MUTED, false)
-            .on_hover_text("关闭预览")
+            .on_hover_text("Close Preview")
             .clicked()
         {
             preview.pinned = None;

@@ -14,7 +14,8 @@ pub(super) fn rows(
 ) -> Option<FieldEdit> {
     let element = schema.element.as_deref()?;
     let label = ui.add(
-        egui::Label::new(format!("挂载顺序  {}", items.len())).sense(field_label_sense(controls)),
+        egui::Label::new(format!("Script order  {}", items.len()))
+            .sense(field_label_sense(controls)),
     );
     field_menu(label, schema, path, controls);
     let mut edit = None;
@@ -32,12 +33,12 @@ pub(super) fn rows(
                     // 先从右边排实际按钮，再把剩余宽度给文件名。估算文字宽度会逐帧推宽属性栏。
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let remove = tool(ui, Icon::Delete, "", GOLD, false)
-                            .on_hover_text(format!("移除 {}", slot.field_path()))
+                            .on_hover_text(format!("Remove {}", slot.field_path()))
                             .clicked();
                         let down = ui
-                            .add_enabled(i + 1 < items.len(), egui::Button::new("下移"))
+                            .add_enabled(i + 1 < items.len(), egui::Button::new("Down"))
                             .clicked();
-                        let up = ui.add_enabled(i > 0, egui::Button::new("上移")).clicked();
+                        let up = ui.add_enabled(i > 0, egui::Button::new("Up")).clicked();
                         ResourceField { slot, ..field }
                             .draw(ui, item.as_string().unwrap_or_default());
                         if up || down || remove {

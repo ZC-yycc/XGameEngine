@@ -151,9 +151,10 @@ pub(crate) fn render_ui_shot(
     path: &Path,
 ) -> Result<(), String> {
     if width == 0 || height == 0 {
-        return Err("--ui-size 必须是正整数".to_string());
+        return Err("--ui-size requires positive integers".to_string());
     }
-    let gpu = GpuContext::headless().map_err(|err| format!("创建无头 GPU 失败：{err}"))?;
+    let gpu = GpuContext::headless()
+        .map_err(|err| format!("Could not create a headless GPU device. {err}"))?;
     let ctx = egui::Context::default();
     install_fonts(&ctx);
     ctx.style_mut(|style| style.animation_time = 0.0);
@@ -178,12 +179,12 @@ pub(crate) fn render_ui_shot(
         |ctx| {
             // 滚动区和停靠面板首遍只测量，第二遍使用已经确定的裁剪矩形。
             if ctx.cumulative_pass_nr() == 0 {
-                ctx.request_discard("编辑器截图布局测量");
+                ctx.request_discard("Measure editor layout");
             }
             app.workspace(ctx, |app, ui| {
                 let size = app.render_size(ui);
                 app.ensure_viewport(size, &mut renderer, || {
-                    context.take().expect("首帧创建视口")
+                    context.take().expect("Create the initial viewport")
                 });
                 if let Err(err) = app.canvas(ui, Instant::now(), None) {
                     error = Some(err);
@@ -194,7 +195,11 @@ pub(crate) fn render_ui_shot(
     if let Some(err) = error {
         return Err(err);
     }
-    let gpu = &app.viewport.as_ref().ok_or("视口初始化失败")?.context;
+    let gpu = &app
+        .viewport
+        .as_ref()
+        .ok_or("Viewport initialization failed")?
+        .context;
     write_ui_shot(gpu, &ctx, &mut renderer, output, [width, height], path)
 }
 
@@ -252,18 +257,19 @@ fn write_ui_shot(
     queue.submit(cmd.into_iter().chain([encoder.finish()]));
     let rgba = gpu
         .read_texture_rgba8(&target, width, height)
-        .map_err(|err| format!("读取无头截图失败：{err}"))?;
+        .map_err(|err| format!("Could not read the screenshot. {err}"))?;
     let png = egui::IconData {
         rgba,
         width,
         height,
     }
     .to_png_bytes()
-    .map_err(|err| format!("编码编辑器截图失败：{err}"))?;
+    .map_err(|err| format!("Could not encode the screenshot. {err}"))?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| format!("创建截图目录失败：{err}"))?;
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("Could not create the screenshot directory. {err}"))?;
     }
-    std::fs::write(path, png).map_err(|err| format!("写入编辑器截图失败：{err}"))
+    std::fs::write(path, png).map_err(|err| format!("Could not save the screenshot. {err}"))
 }
 
 impl<'a> EditorApp<'a> {
@@ -410,7 +416,7 @@ impl<'a> EditorApp<'a> {
         let viewport = self
             .viewport
             .as_mut()
-            .ok_or("没有 wgpu 渲染后端，视口不可用")?;
+            .ok_or("No wgpu backend. Viewport unavailable.")?;
         viewport.renderer.set_particles(particles);
         // 预览画质只影响当前会话。Stop 后沿用同一设备恢复完整的工程设置。
         let (render, base) = self
@@ -437,7 +443,7 @@ impl<'a> EditorApp<'a> {
             &mut viewport.renderer,
             viewport.size,
         ) {
-            self.status = Some(format!("聚焦失败：{err}"));
+            self.status = Some(format!("Cannot frame selection. {err}"));
         }
         let result = if let Some(play) = &self.state.play {
             viewport.renderer.render_game(
@@ -464,7 +470,7 @@ impl<'a> EditorApp<'a> {
         };
         result
             .map(|_| ())
-            .map_err(|err| format!("视口渲染失败：{err}"))
+            .map_err(|err| format!("Viewport render failed. {err}"))
     }
 
     fn paint_gizmo(
@@ -578,7 +584,7 @@ impl<'a> EditorApp<'a> {
                     .axis
                     .iter()
                     .position(|value| value.abs() > 0.5)
-                    .expect("手柄必须对应一条坐标轴");
+                    .expect("A handle must map to one axis");
                 match drag.mode {
                     GizmoMode::Translate => {
                         // 拖动单轴时，另外两轴即使不在网格线上也保持原值。
@@ -640,7 +646,7 @@ impl<'a> EditorApp<'a> {
         now: Instant,
         play_scene: Option<u64>,
     ) -> Result<(), String> {
-        let viewport = self.viewport.as_ref().ok_or("没有渲染设备")?;
+        let viewport = self.viewport.as_ref().ok_or("No rendering device")?;
         let (id, size) = (viewport.id, viewport.size);
         let available = ui.available_rect_before_wrap();
         let rect = fit_viewport(available, size);
@@ -706,11 +712,11 @@ impl<'a> EditorApp<'a> {
         match self.state.poll_script_reload() {
             Ok(0) => {}
             Ok(count) => {
-                self.status = Some(format!("已重载 {count} 个脚本挂载"));
+                self.status = Some(format!("Reloaded {count} script instances"));
                 ctx.request_repaint();
             }
             Err(err) => {
-                self.status = Some(format!("脚本重载失败：{err}"));
+                self.status = Some(format!("Script reload failed. {err}"));
                 ctx.request_repaint();
             }
         }
@@ -784,7 +790,7 @@ impl eframe::App for EditorApp<'_> {
         self.poll_play_scripts(ctx, now);
         self.workspace(ctx, |app, ui| {
             let Some(rs) = frame.wgpu_render_state() else {
-                ui.label("没有 wgpu 渲染后端，视口不可用");
+                ui.label("No wgpu backend. Viewport unavailable.");
                 return;
             };
             app.ensure_viewport(app.render_size(ui), &mut rs.renderer.write(), || {

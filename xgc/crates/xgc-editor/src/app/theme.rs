@@ -306,7 +306,7 @@ pub fn icon(ui: &mut Ui, symbol: Icon, color: Color) {
     glyph(ui.painter(), r, symbol, color);
 }
 
-pub fn tool(ui: &mut Ui, symbol: Icon, label: &str, color: Color, active: bool) -> egui::Response {
+fn tool_layout(ui: &Ui, label: &str) -> (f32, std::sync::Arc<egui::Galley>) {
     let font = egui::FontId::proportional(13.);
     let text = ui.painter().layout_no_wrap(label.into(), font, INK);
     let w = if label.is_empty() {
@@ -314,6 +314,15 @@ pub fn tool(ui: &mut Ui, symbol: Icon, label: &str, color: Color, active: bool) 
     } else {
         37. + text.size().x
     };
+    (w, text)
+}
+
+pub fn tool_width(ui: &Ui, label: &str) -> f32 {
+    tool_layout(ui, label).0
+}
+
+pub fn tool(ui: &mut Ui, symbol: Icon, label: &str, color: Color, active: bool) -> egui::Response {
+    let (w, text) = tool_layout(ui, label);
     let (r, res) = ui.allocate_exact_size(vec2(w, 27.), egui::Sense::click());
     let p = ui.painter();
     if active || res.hovered() || res.has_focus() {

@@ -131,40 +131,48 @@ fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     assert_eq!(x(&ui), 1.);
     fs::write(tmp.0.join(SCRIPT), broken()).unwrap();
     scan(&mut ui);
-    assert!(ui.app.status.as_deref().unwrap().contains("脚本重载失败"));
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .contains("Script reload failed"));
     click(&mut ui, "Step");
     assert_eq!(x(&ui), 2.);
     assert!(ui.app.status.as_deref().unwrap().contains("frame="));
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let log = ui.frame(vec![]);
-    text(&log, "重载失败");
-    text(&log, "showcase.json · 步 1 · #1");
-    text(&log, "Scripts/计数.lua · 第 37 行");
-    click(&mut ui, "查看源码");
+    text(&log, "Reload failed");
+    text(&log, "showcase.json   Step 1   #1");
+    text(&log, "Scripts/计数.lua   Line 37");
+    click(&mut ui, "View Source");
     assert_eq!(ui.app.state.selected(), Some(ID));
     text(&ui.frame(vec![]), "local = 10");
-    click(&mut ui, "关闭源码");
+    click(&mut ui, "Close Source");
     fs::write(tmp.0.join(SCRIPT), FIXED).unwrap();
     scan(&mut ui);
     let log = ui.frame(vec![]);
     text(&log, "计数.lua");
-    text(&log, "已重载");
-    text(&log, "重载失败");
-    text(&log, "保留 state 与生命周期进度，不重复执行 start");
+    text(&log, "Reloaded");
+    text(&log, "Reload failed");
+    text(
+        &log,
+        "State and lifecycle retained. Start did not run again.",
+    );
     click(&mut ui, "Step");
     assert_eq!(x(&ui), 12.);
-    click(&mut ui, "仅错误");
+    click(&mut ui, "Errors only");
     let filtered = ui.frame(vec![]);
-    text(&filtered, "重载失败");
-    assert!(visible_text(&filtered, "已重载").is_none());
-    click(&mut ui, "查看源码");
-    text(&ui.frame(vec![]), "文件已变，当前没有第 37 行");
-    click(&mut ui, "关闭源码");
+    text(&filtered, "Reload failed");
+    assert!(visible_text(&filtered, "Reloaded").is_none());
+    click(&mut ui, "View Source");
+    text(&ui.frame(vec![]), "File changed. Line 37 no longer exists.");
+    click(&mut ui, "Close Source");
     click(&mut ui, "Stop");
     assert_eq!(x(&ui), 7.);
     assert!(ui.app.state.selected().is_none());
     assert!(ui.app.state.is_dirty());
-    text(&ui.frame(vec![]), "重载失败");
+    text(&ui.frame(vec![]), "Reload failed");
     click(&mut ui, "Undo");
     assert_eq!(x(&ui), 0.);
     assert!(!ui.app.state.is_dirty());
@@ -176,21 +184,21 @@ fn initial_error_is_folded_searchable_and_recoverable() {
     let (tmp, mut ui) = editor(&broken());
     paused(&mut ui);
     click(&mut ui, "Step");
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let output = ui.frame(vec![]);
-    text(&output, "挂载失败");
+    text(&output, "Script load failed");
     text(&output, "×2");
-    text(&output, "showcase.json · 步 2 · #1");
-    click(&mut ui, "合并重复");
-    text(&ui.frame(vec![]), "showcase.json · 步 1 · #1");
-    click(&mut ui, "搜索诊断");
+    text(&output, "showcase.json   Step 2   #1");
+    click(&mut ui, "Collapse");
+    text(&ui.frame(vec![]), "showcase.json   Step 1   #1");
+    click(&mut ui, "Search logs");
     ui.frame(vec![egui::Event::Text("not-found".into())]);
-    text(&ui.frame(vec![]), "没有匹配的诊断");
+    text(&ui.frame(vec![]), "No matching events");
     fs::write(tmp.0.join(SCRIPT), START).unwrap();
     click(&mut ui, "Step");
     assert_eq!(ui.app.state.entity_position(ID).unwrap()[0], 1.);
-    click(&mut ui, "清空");
-    text(&ui.frame(vec![]), "暂无 Play 记录");
+    click(&mut ui, "Clear");
+    text(&ui.frame(vec![]), "No Play events");
 }
 
 #[test]
@@ -203,11 +211,11 @@ fn runtime_error_pauses_the_clock_and_links_the_hook_line() {
             .tick_play(&ui.ctx, start + std::time::Duration::from_millis(t), None);
     }
     assert!(ui.app.state.is_paused());
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let screen = ui.frame(vec![]);
-    text(&screen, "运行错误");
-    text(&screen, "Scripts/计数.lua · 第 2 行");
-    click(&mut ui, "查看源码");
+    text(&screen, "Runtime error");
+    text(&screen, "Scripts/计数.lua   Line 2");
+    click(&mut ui, "View Source");
     text(&ui.frame(vec![]), " error('hook failed')");
 }
 
@@ -225,16 +233,16 @@ fn missing_clip_opens_the_original_field_only_after_stop() {
     xgc_sim::write_wav_mono(&tmp.0.join("Resources/ok.wav"), 8000, &[0.; 16]).unwrap();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     paused(&mut ui);
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let out = ui.frame(vec![]);
-    text(&out, "资源缺失");
-    assert!(visible_text(&out, "修复引用").is_none());
-    click(&mut ui, "定位实体");
+    text(&out, "Missing asset");
+    assert!(visible_text(&out, "Fix Reference").is_none());
+    click(&mut ui, "Find Entity");
     assert_eq!(ui.app.state.selected(), Some(ID));
     click(&mut ui, "Stop");
-    click(&mut ui, "修复引用");
+    click(&mut ui, "Fix Reference");
     click(&mut ui, "Resources/ok.wav");
-    click(&mut ui, "应用音频");
+    click(&mut ui, "Apply Audio");
     let clip = |ui: &HierarchyUi<'_>| {
         crate::resource_ops::Binding::Audio
             .current(&ui.app.state, ID)
@@ -242,7 +250,7 @@ fn missing_clip_opens_the_original_field_only_after_stop() {
             .to_owned()
     };
     assert_eq!(clip(&ui), "Resources/ok.wav");
-    assert!(visible_text(&ui.frame(vec![]), "修复引用").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Fix Reference").is_none());
     click(&mut ui, "Undo");
     assert_eq!(clip(&ui), "gone.wav");
 }
@@ -283,14 +291,14 @@ fn untrusted_plugin_explains_how_to_restart_without_granting_access() {
     click(&mut ui, "Play");
     assert!(!ui.app.state.is_playing());
     assert!(ui.app.status.as_deref().unwrap().contains("native_plugins"));
-    click(&mut ui, "Play 诊断");
-    text(&ui.frame(vec![]), "原生插件");
-    click(&mut ui, "授权说明");
+    click(&mut ui, "Play Log");
+    text(&ui.frame(vec![]), "Native plugin");
+    click(&mut ui, "Plugin Trust");
     text(
         &ui.frame(vec![]),
         "--trust-native-plugin DLL_SHA256:METADATA_SHA256",
     );
-    click(&mut ui, "知道了");
+    click(&mut ui, "OK");
     click(&mut ui, "Play");
     assert!(!ui.app.state.is_playing());
     assert_eq!(before, fs::read(manifest).unwrap());
@@ -313,19 +321,19 @@ fn scene_switch_keeps_the_origin_of_each_error_and_respects_a_dirty_draft() {
         .unwrap();
     paused(&mut ui);
     click(&mut ui, "Step");
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let screen = ui.frame(vec![]);
-    text(&screen, "empty.json · 步 2 · #2");
-    text(&screen, "showcase.json · 步 1 · #1");
+    text(&screen, "empty.json   Step 2   #2");
+    text(&screen, "showcase.json   Step 1   #1");
     click(&mut ui, "Stop");
-    click(&mut ui, "打开场景");
-    click(&mut ui, "取消");
+    click(&mut ui, "Open Scene");
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     assert_eq!(ui.app.state.current_scene(), Some("showcase.json"));
-    click(&mut ui, "打开场景");
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Open Scene");
+    click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
-    click(&mut ui, "修复引用");
+    click(&mut ui, "Fix Reference");
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(2)));
     assert!(ui.app.prompt.is_some());
 }
@@ -335,21 +343,24 @@ fn batch_error_does_not_blame_an_arbitrary_member() {
     let (tmp, mut ui) =
         editor("local M={}\nfunction M.update(batch) error('batch failed') end\nreturn M");
     paused(&mut ui);
-    click(&mut ui, "Play 诊断");
+    click(&mut ui, "Play Log");
     let out = ui.frame(vec![]);
-    text(&out, "showcase.json · 步 1");
-    text(&out, "Scripts/计数.lua · 第 2 行");
-    assert!(visible_text(&out, "定位实体").is_none());
+    text(&out, "showcase.json   Step 1");
+    text(&out, "Scripts/计数.lua   Line 2");
+    assert!(visible_text(&out, "Find Entity").is_none());
     fs::write(tmp.0.join(SCRIPT), broken()).unwrap();
     scan(&mut ui);
-    text(&ui.frame(vec![]), "重载失败");
+    text(&ui.frame(vec![]), "Reload failed");
     fs::write(
         tmp.0.join(SCRIPT),
         "local M={}\nfunction M.update(batch) end\nreturn M",
     )
     .unwrap();
     scan(&mut ui);
-    text(&ui.frame(vec![]), "已切换批回调，保留模块状态与成员");
+    text(
+        &ui.frame(vec![]),
+        "Batch callbacks changed. Module state and members retained.",
+    );
     click(&mut ui, "Step");
     assert!(ui.app.status.as_deref().unwrap().contains("frame="));
 }
@@ -368,15 +379,15 @@ fn play_log_and_source_at_three_widths() {
             let mut frame = super::gpu::frames(width);
             press(width, &mut frame, &mut app, "Play", None);
             assert!(!app.state.is_playing());
-            press(width, &mut frame, &mut app, "Play 诊断", None);
+            press(width, &mut frame, &mut app, "Play Log", None);
             press(
                 width,
                 &mut frame,
                 &mut app,
-                "授权说明",
+                "Plugin Trust",
                 Some(&shot("plugin")),
             );
-            press(width, &mut frame, &mut app, "知道了", Some(&shot("trust")));
+            press(width, &mut frame, &mut app, "OK", Some(&shot("trust")));
         }
         let tmp = static_project();
         fixture(&tmp.0, START);
@@ -393,17 +404,23 @@ fn play_log_and_source_at_three_widths() {
         };
         reload(&mut app, &broken());
         press(width, &mut frame, &mut app, "Step", None);
-        press(width, &mut frame, &mut app, "Play 诊断", None);
+        press(width, &mut frame, &mut app, "Play Log", None);
         press(
             width,
             &mut frame,
             &mut app,
-            "查看源码",
+            "View Source",
             Some(&shot("error")),
         );
         let (output, _) = frame(&mut app, vec![], None);
         text(&output, "local = 10");
-        press(width, &mut frame, &mut app, "关闭源码", Some(&shot("line")));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Close Source",
+            Some(&shot("line")),
+        );
         assert_eq!(app.state.selected(), Some(ID));
         reload(&mut app, FIXED);
         press(width, &mut frame, &mut app, "Step", None);
@@ -413,7 +430,7 @@ fn play_log_and_source_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "仅错误",
+            "Errors only",
             Some(&shot("stopped")),
         );
     }

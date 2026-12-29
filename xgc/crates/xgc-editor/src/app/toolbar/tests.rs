@@ -307,7 +307,7 @@ fn toolbar_prefab_edit_native_project() {
         ],
     );
     click(&mut app, &ctx, now, "Save");
-    assert_eq!(app.status.as_deref(), Some("已保存"));
+    assert_eq!(app.status.as_deref(), Some("Saved"));
     assert!(!app.state.is_dirty());
     let saved = load_world(&scene_path).unwrap();
     assert_eq!(saved, app.state.world().world_data());
@@ -455,7 +455,7 @@ fn toolbar_prefab_revert_native_project() {
 
     let revision_before = before.revision;
     click(&mut app, &ctx, now, "Save");
-    assert_eq!(app.status.as_deref(), Some("已保存"));
+    assert_eq!(app.status.as_deref(), Some("Saved"));
     assert!(!app.state.is_dirty());
     let saved = load_world(&scene_path).unwrap();
     assert_eq!(saved, app.state.world().world_data());

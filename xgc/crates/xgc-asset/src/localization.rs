@@ -153,24 +153,20 @@ impl TextCatalog {
             if !valid_name(&id) {
                 errors.push(format!("非法词条名 {id:?}"));
             }
-            let mut row = BTreeMap::new();
+            let mut row: BTreeMap<String, Template> = BTreeMap::new();
             for language in Language::ALL {
                 let code = language.code();
                 let Some(text) = translations.0.remove(code) else {
-                    errors.push(format!("{id} 缺少 {code} 译文"));
                     continue;
                 };
                 match Template::parse(text) {
                     Err(e) => errors.push(format!("{id} {code} {e}")),
                     Ok(template) => {
-                        if let Some(base) = row.get(Language::default().code()) {
-                            let base: &Template = base;
+                        if let Some((base_code, base)) = row.first_key_value() {
                             if base.fields != template.fields {
                                 errors.push(format!(
                                     "{id} {code} 占位符 {:?} 与 {} {:?} 不一致",
-                                    template.fields,
-                                    Language::default().code(),
-                                    base.fields
+                                    template.fields, base_code, base.fields
                                 ));
                             }
                         }
@@ -180,6 +176,9 @@ impl TextCatalog {
             }
             for code in translations.0.keys() {
                 errors.push(format!("{id} 未知语言 {code}"));
+            }
+            if row.is_empty() {
+                errors.push(format!("{id} 至少需要一条译文"));
             }
             entries.insert(id, row);
         }
@@ -199,9 +198,8 @@ impl TextCatalog {
 
     pub fn requires_input(&self) -> bool {
         self.entries.values().any(|row| {
-            row[Language::default().code()]
-                .fields
-                .iter()
+            row.values()
+                .flat_map(|entry| &entry.fields)
                 .any(|field| binding_name(field).is_some())
         })
     }
@@ -209,9 +207,12 @@ impl TextCatalog {
     pub fn missing_bindings(&self, keys: &BTreeMap<String, String>) -> Vec<String> {
         let mut errors = Vec::new();
         for (id, row) in &self.entries {
-            for name in row[Language::default().code()]
-                .fields
-                .iter()
+            // 同一词条已有的译文参数相同，每个缺失键只报一次。
+            for name in row
+                .values()
+                .next()
+                .into_iter()
+                .flat_map(|entry| &entry.fields)
                 .filter_map(|f| binding_name(f))
             {
                 if !keys.contains_key(name) {
@@ -222,7 +223,18 @@ impl TextCatalog {
         errors
     }
 
-    /// 参数按原值拼接，不递归解释文字中的大括号或引用。
+    /// 编辑器只列出作者实际填写的译文，避免把运行时回退误报为已翻译。
+    pub fn has_translation(&self, raw: &str, language: Language) -> bool {
+        let Some(reference) = raw.strip_prefix(PREFIX) else {
+            return false;
+        };
+        let id = reference.split('?').next().unwrap_or_default();
+        self.entries
+            .get(id)
+            .is_some_and(|row| row.contains_key(language.code()))
+    }
+
+    /// 参数按原值拼接。当前语言缺失时优先英语，其次取语言表中第一个已有的译文。
     pub fn resolve(
         &self,
         raw: &str,
@@ -248,7 +260,10 @@ impl TextCatalog {
                 }
             }
         }
-        row[language.code()]
+        row.get(language.code())
+            .or_else(|| row.get(Language::English.code()))
+            .or_else(|| Language::ALL.iter().find_map(|l| row.get(l.code())))
+            .ok_or_else(|| format!("{id} 没有可用译文"))?
             .format(&params, keys)
             .map_err(|err| format!("{id} {err}"))
     }
@@ -262,6 +277,33 @@ mod tests {
         let entries =
             Language::ALL.map(|l| format!(r#""{}":"{} {{key:Jump}} {{n}}""#, l.code(), l.code()));
         format!(r#"{{"hint":{{{}}}}}"#, entries.join(","))
+    }
+
+    #[test]
+    fn partial_catalog_keeps_game_text_and_checks_the_actual_entries() {
+        let c = TextCatalog::parse(
+            r#"{
+            "action":{"en":"Press {key:Use}", "ja":"{key:Use} を押す"},
+            "town":{"ko":"마을"}
+        }"#
+            .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(c.translations().count(), 3);
+        assert!(c.requires_input());
+        assert_eq!(c.missing_bindings(&BTreeMap::new()).len(), 1);
+        let keys = BTreeMap::from([("Use".to_owned(), "J".to_owned())]);
+        let read = |key, lang| c.resolve(key, lang, &keys).unwrap();
+        assert_eq!(read("loc://action", Language::Russian), "Press J");
+        assert_eq!(read("loc://action", Language::Japanese), "J を押す");
+        assert_eq!(read("loc://town", Language::English), "마을");
+        assert_eq!(
+            read("游戏 École Русский", Language::English),
+            "游戏 École Русский"
+        );
+        for bad in [r#"{"town":{}}"#, r#"{"town":{"ja":"{a}","ko":"{b}"}}"#] {
+            assert!(TextCatalog::parse(bad.as_bytes()).is_err());
+        }
     }
 
     #[test]

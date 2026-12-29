@@ -190,50 +190,24 @@ impl System for UiFocusSystem {
         if nav.is_none() && !confirm {
             return;
         }
-        let mut interactable = HashMap::new();
-        world.for_each::<UiElement>(|key, element| {
-            interactable.insert(key, element.interactable);
-        });
-        let mut focusable: Vec<(EntityId, xgc_base::EntityKey, [f32; 2])> = Vec::new();
-        let mut current = None;
-        world.for_each::<UiInteraction>(|key, state| {
-            if state.focused {
-                if let Some(entity) = world.entity(key) {
-                    current = Some(entity);
-                }
-            }
-            if !interactable.get(&key).copied().unwrap_or(false) {
-                return;
-            }
-            let Some(layout) = world.get::<UiLayout>(key) else {
-                return;
-            };
-            if !layout.visible {
-                return;
-            }
-            if let Some(entity) = world.entity(key) {
-                focusable.push((
-                    entity,
-                    key,
-                    [
-                        layout.rect[0] + layout.rect[2] * 0.5,
-                        layout.rect[1] + layout.rect[3] * 0.5,
-                    ],
-                ));
-            }
-        });
+        let focusable = ui_focus_order(world);
         if focusable.is_empty() {
             return;
         }
-        focusable.sort_by_key(|(entity, _, _)| *entity);
+        let mut current = None;
+        world.for_each::<UiInteraction>(|key, state| {
+            if state.focused {
+                current = world.entity(key);
+            }
+        });
         let current_index =
-            current.and_then(|entity| focusable.iter().position(|(id, _, _)| *id == entity));
+            current.and_then(|entity| focusable.iter().position(|target| target.id == entity));
         let target = match nav {
             Some(UiNav::Tab) => current_index.map_or(0, |index| (index + 1) % focusable.len()),
             Some(direction) => neighbor(&focusable, current_index, direction),
             None => current_index.unwrap_or(0),
         };
-        let key = focusable[target].1;
+        let key = focusable[target].key;
         world.for_each_mut::<UiInteraction>(|_, state| {
             state.focused = false;
             if confirm {
@@ -251,17 +225,19 @@ impl System for UiFocusSystem {
     }
 }
 
-fn neighbor(
-    focusable: &[(EntityId, xgc_base::EntityKey, [f32; 2])],
-    current: Option<usize>,
-    nav: UiNav,
-) -> usize {
+fn neighbor(focusable: &[UiFocusTarget], current: Option<usize>, nav: UiNav) -> usize {
     let Some(current) = current else {
         return 0;
     };
-    let from = focusable[current].2;
+    let from = focusable[current].center;
     let mut best: Option<(f32, EntityId, usize)> = None;
-    for (index, (entity, _, center)) in focusable.iter().enumerate() {
+    for (
+        index,
+        UiFocusTarget {
+            id: entity, center, ..
+        },
+    ) in focusable.iter().enumerate()
+    {
         if index == current {
             continue;
         }
@@ -284,15 +260,57 @@ fn neighbor(
     best.map(|(_, _, index)| index).unwrap_or(current)
 }
 
-/// 命中测试：可见、可交互、点在矩形与裁剪区内的最上层（EntityId 最大）元素。
+/// 键盘目标按持久编号循环。方向导航使用布局中心，和指针遮挡无关。
+#[derive(Clone, Copy, Debug)]
+pub struct UiFocusTarget {
+    pub id: EntityId,
+    key: EntityKey,
+    center: [f32; 2],
+}
+
+pub fn ui_focus_order(world: &World) -> Vec<UiFocusTarget> {
+    let mut targets = Vec::new();
+    world.for_each::<UiInteraction>(|key, _| {
+        let (Some(id), Some(element), Some(layout)) = (
+            world.entity(key),
+            world.get::<UiElement>(key),
+            world.get::<UiLayout>(key),
+        ) else {
+            return;
+        };
+        if element.interactable && layout.visible {
+            let [x, y, w, h] = layout.rect;
+            targets.push(UiFocusTarget {
+                id,
+                key,
+                center: [x + w * 0.5, y + h * 0.5],
+            });
+        }
+    });
+    targets.sort_by_key(|target| target.id);
+    targets
+}
+
+/// 指针检测使用含边界的左上、右下点。未挂交互组件的元素也可能挡住下面的按钮。
+pub fn ui_hit_bounds(element: &UiElement, layout: &UiLayout) -> Option<[[f32; 2]; 2]> {
+    let [x, y, w, h] = layout.rect;
+    let [cx, cy, cw, ch] = layout.clip;
+    if !(element.interactable && layout.visible && w > 0. && h > 0. && cw > 0. && ch > 0.) {
+        return None;
+    }
+    let min = [x.max(cx), y.max(cy)];
+    let max = [(x + w).min(cx + cw), (y + h).min(cy + ch)];
+    (min[0] <= max[0] && min[1] <= max[1]).then_some([min, max])
+}
+
+/// 可见且可交互的元素中，持久编号最大的先响应。
 pub fn hit_test(world: &World, point: [f32; 2]) -> Option<EntityKey> {
     let mut best: Option<(EntityId, EntityKey)> = None;
     world.for_each2::<UiElement, UiLayout>(|key, element, layout| {
-        if !element.interactable
-            || !layout.visible
-            || !hit_rect(layout.rect, point)
-            || !hit_rect(layout.clip, point)
-        {
+        let Some([min, max]) = ui_hit_bounds(element, layout) else {
+            return;
+        };
+        if !(point[0] >= min[0] && point[1] >= min[1] && point[0] <= max[0] && point[1] <= max[1]) {
             return;
         }
         let Some(entity) = world.entity(key) else {
@@ -303,10 +321,6 @@ pub fn hit_test(world: &World, point: [f32; 2]) -> Option<EntityKey> {
         }
     });
     best.map(|(_, key)| key)
-}
-
-fn hit_rect(rect: [f32; 4], point: [f32; 2]) -> bool {
-    rect[2] > 0.0 && rect[3] > 0.0 && contains(rect, point)
 }
 
 fn contains(rect: [f32; 4], point: [f32; 2]) -> bool {

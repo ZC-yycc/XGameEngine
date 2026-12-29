@@ -44,7 +44,7 @@ impl EditorState {
             .join("input.ron");
         if path
             .try_exists()
-            .map_err(|err| format!("{}：读取输入映射失败：{err}", path.display()))?
+            .map_err(|err| format!("{}   Cannot read input mapping. {err}", path.display()))?
         {
             Ok(Some(InputMap::load(&path)?))
         } else {
@@ -89,13 +89,13 @@ impl EditorState {
         });
         // 另存的独立世界仍可借用资产根，但不能继承登记场景的执行入口。
         if self.scene.is_none() && !declarations.is_empty() {
-            let err = "Editor Play：未登记场景不能运行 native_plugins";
+            let err = "Unregistered scenes cannot run native plugins in Play";
             self.play_log.failure(Kind::Plugin, err);
             return Err(err.into());
         }
         trust
             .check(declarations)
-            .map_err(|err| format!("Editor Play 授权原生插件失败：{err}"))
+            .map_err(|err| format!("Native plugin trust check failed in Play. {err}"))
             .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
         let input = self.authored_input_map()?;
 
@@ -104,7 +104,7 @@ impl EditorState {
         });
         world
             .restore_world_data(&self.world.world_data())
-            .map_err(|err| format!("进入 Play 失败：{err}"))?;
+            .map_err(|err| format!("Cannot enter Play. {err}"))?;
         if let Some(project) = &self.project {
             world.set_collision_layers(&project.manifest().layers);
         }
@@ -126,7 +126,7 @@ impl EditorState {
             } else {
                 &catalog
                     .find_world(world_path)
-                    .ok_or_else(|| format!("编辑场景没有登记：{world_path}"))?
+                    .ok_or_else(|| format!("Scene not registered  {world_path}"))?
                     .scene
             };
             let session = project.clone();

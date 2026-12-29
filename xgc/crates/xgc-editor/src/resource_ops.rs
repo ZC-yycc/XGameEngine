@@ -51,10 +51,10 @@ impl Binding {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Model => "模型",
-            Self::Material => "材质",
-            Self::Audio => "音频",
-            Self::Script(_) => "脚本",
+            Self::Model => "Model",
+            Self::Material => "Material",
+            Self::Audio => "Audio",
+            Self::Script(_) => "Script",
         }
     }
     pub fn extensions(self) -> &'static str {
@@ -177,7 +177,7 @@ impl Library {
     pub fn reference(&self, path: &str) -> Result<&str, String> {
         self.files
             .get(path)
-            .ok_or_else(|| format!("未收录资源 {path}，请刷新资源"))?
+            .ok_or_else(|| format!("Asset not indexed. Refresh to find {path}"))?
             .as_deref()
             .map_err(Clone::clone)
     }
@@ -225,7 +225,7 @@ pub(crate) struct AudioPreview {
 
 impl AudioPreview {
     fn read(path: &str, file: &Path) -> Result<Self, String> {
-        let clip = xgc_sim::load_wav(file).map_err(|e| format!("{path} · {e}"))?;
+        let clip = xgc_sim::load_wav(file).map_err(|e| format!("{path}   {e}"))?;
         // 每列覆盖整数个采样帧，保留所有声道的绝对峰值。绘制时不再扫描整段音频。
         let stride = clip.frames().div_ceil(384) * usize::from(clip.channels);
         let peaks = clip
@@ -249,7 +249,7 @@ pub(crate) struct ScriptPreview {
 
 impl ScriptPreview {
     pub(crate) fn read(path: &str, file: &Path) -> Result<Self, String> {
-        let source = fs::read_to_string(file).map_err(|e| format!("{path} · {e}"))?;
+        let source = fs::read_to_string(file).map_err(|e| format!("{path}   {e}"))?;
         let error = xgc_host::check_source(path, &source).err();
         let lines = std::iter::once(0)
             .chain(source.match_indices('\n').map(|(i, _)| i + 1))
@@ -282,7 +282,7 @@ fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, S
     let file = root.join(path);
     let guid = catalog
         .guid_for_path(&file)
-        .ok_or_else(|| format!("{path}.meta 没有可用的 GUID"))?;
+        .ok_or_else(|| format!("{path}.meta has no valid GUID"))?;
     let reference = format!("guid://{guid}");
     catalog.resolve_unique(&reference)?;
     Ok(reference)
@@ -337,13 +337,14 @@ impl References {
     fn scan_lua_audio(&mut self, root: &Path, library: &Library) {
         for script in &self.mounted {
             if !crate::assets_ops::visible_file(root, script) {
-                self.errors.push(format!("脚本缺失或不可读 · {script}"));
+                self.errors
+                    .push(format!("Script missing or unreadable   {script}"));
                 continue;
             }
             let text = match fs::read_to_string(root.join(script)) {
                 Ok(text) => text,
                 Err(e) => {
-                    self.errors.push(format!("{script} · {e}"));
+                    self.errors.push(format!("{script}   {e}"));
                     continue;
                 }
             };
@@ -390,7 +391,7 @@ impl References {
         let data = match result {
             Ok(data) => data,
             Err(err) => {
-                self.errors.push(format!("{source} · {err}"));
+                self.errors.push(format!("{source}   {err}"));
                 return;
             }
         };
@@ -492,7 +493,7 @@ impl EditorState {
         }
         if assets.len() == crate::assets_ops::MAX_ASSETS {
             report.errors.push(format!(
-                "目录达到 {} 项上限，部分资源与预制体可能未收录",
+                "Reached the {} item limit. Some assets and prefabs may be missing.",
                 crate::assets_ops::MAX_ASSETS
             ));
         }
@@ -530,15 +531,15 @@ impl EditorState {
     }
 
     pub(crate) fn preview_resource(&self, slot: Binding, path: &str) -> Result<Preview, String> {
-        let root = self.project_root().ok_or("未打开工程")?;
+        let root = self.project_root().ok_or("No project open")?;
         if slot == Binding::Model && path.starts_with("builtin://") {
             return xgc_render::builtin_mesh(path)
                 .map(|m| Preview::Model(Box::new(m)))
-                .ok_or_else(|| format!("未知内建网格 {path}"));
+                .ok_or_else(|| format!("Unknown built-in mesh  {path}"));
         }
         if !matches_type(slot, path) || !crate::assets_ops::visible_file(root, path) {
             return Err(format!(
-                "需要工程内可读的 {} {}文件",
+                "Select a readable {} {} file in the project",
                 slot.extensions(),
                 slot.label()
             ));
@@ -560,11 +561,13 @@ impl EditorState {
                     let bytes = fs::read(&file).map_err(|e| e.to_string())?;
                     for dependency in xgc_asset::gltf_external_paths(path, &bytes)? {
                         if !crate::assets_ops::visible_file(root, &dependency) {
-                            return Err(format!("模型外链缺失或不可读  {dependency}"));
+                            return Err(format!(
+                                "Missing or unreadable model dependency  {dependency}"
+                            ));
                         }
                     }
                 }
-                let mesh = xgc_render::load_model(&file).map_err(|e| format!("{path} · {e}"))?;
+                let mesh = xgc_render::load_model(&file).map_err(|e| format!("{path}   {e}"))?;
                 let count = if mesh.indices.is_empty() {
                     mesh.positions.len()
                 } else {
@@ -578,7 +581,7 @@ impl EditorState {
                         .any(|i| *i as usize >= mesh.positions.len())
                     || mesh.positions.iter().flatten().any(|v| !v.is_finite())
                 {
-                    return Err(format!("{path} 缺少有效三角网格"));
+                    return Err(format!("{path} has no usable triangle mesh"));
                 }
                 Ok(Preview::Model(Box::new(mesh)))
             }
@@ -592,7 +595,7 @@ impl EditorState {
         expected: &str,
         preview: Option<&Preview>,
     ) -> Result<String, String> {
-        let root = self.project_root().ok_or("未打开工程")?;
+        let root = self.project_root().ok_or("No project open")?;
         let actual = self.preview_resource(slot, path)?;
         if let Some(error) = actual.error() {
             return Err(error.to_string());
@@ -604,7 +607,10 @@ impl EditorState {
             identity(root, path, &catalog)?
         };
         if reference != expected || preview.is_some_and(|old| old != &actual) {
-            return Err(format!("{}内容或身份已变，请刷新后重新选择", slot.label()));
+            return Err(format!(
+                "{} changed. Refresh and select it again.",
+                slot.label()
+            ));
         }
         Ok(reference)
     }
@@ -616,12 +622,12 @@ impl EditorState {
         choice: Option<(&str, &str, Option<&Preview>)>,
     ) -> Result<(), String> {
         if self.is_playing() {
-            return Err("Play 期间不能编辑资源".into());
+            return Err("Stop Play before editing assets".into());
         }
         let current = slot
             .current(self, entity)
-            .ok_or_else(|| format!("找不到目标实体的 {}", slot.qualified()))?;
-        let project = self.project.as_ref().ok_or("未打开工程")?;
+            .ok_or_else(|| format!("Target entity has no {}", slot.qualified()))?;
+        let project = self.project.as_ref().ok_or("No project open")?;
         let root = project.root();
         let reference = if let Some((path, expected, preview)) = choice {
             let reference = self.validated_reference(slot, path, expected, preview)?;
@@ -645,8 +651,11 @@ impl EditorState {
         // 替换提交精确路径。只有改变列表长度时才提交整个列表，不能把空串当作删除。
         if let Binding::Script(index) = slot {
             if index.is_none() || choice.is_none() {
-                let key = self.world().key(entity).ok_or("脚本实体不存在")?;
-                let scripts = self.world().get::<Script>(key).ok_or("脚本组件不存在")?;
+                let key = self.world().key(entity).ok_or("Script entity missing")?;
+                let scripts = self
+                    .world()
+                    .get::<Script>(key)
+                    .ok_or("Script component missing")?;
                 let mut paths: Vec<_> = scripts.paths.iter().cloned().map(Value::String).collect();
                 match index {
                     Some(i) => {

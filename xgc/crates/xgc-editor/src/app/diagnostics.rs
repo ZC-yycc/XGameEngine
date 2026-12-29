@@ -62,22 +62,22 @@ impl Panel {
             icon(ui, Icon::Search, MUTED);
             ui.add(
                 egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("搜索诊断")
+                    .hint_text("Search logs")
                     .desired_width((ui.available_width() - 410.).clamp(100., 320.)),
             )
-            .on_hover_text("场景、步号、#实体、路径、GUID 或错误内容");
-            ui.checkbox(&mut self.fold, "合并重复");
-            ui.checkbox(&mut self.errors, "仅错误");
+            .on_hover_text("Scene, step, #ID, path, GUID or message");
+            ui.checkbox(&mut self.fold, "Collapse");
+            ui.checkbox(&mut self.errors, "Errors only");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
-                    .on_hover_text("收起诊断")
+                    .on_hover_text("Hide log")
                     .clicked()
                 {
                     self.open = false;
                 }
-                clear = tool(ui, Icon::Delete, "清空", MUTED, false).clicked();
+                clear = tool(ui, Icon::Delete, "Clear", MUTED, false).clicked();
                 ui.colored_label(MUTED, format!("{} / 256", entries.len()))
-                    .on_hover_text("保留最近 256 条。Stop 后可查，下次 Play 重新记录");
+                    .on_hover_text("Keeps the last 256 records until you press Play again");
             });
         });
         ui.separator();
@@ -93,13 +93,13 @@ impl Panel {
             if self.errors && !issue.kind.error() {
                 continue;
             }
-            let mut location = format!("{} · 步 {step}", issue.scene);
+            let mut location = format!("{}   Step {step}", issue.scene);
             if let Some(id) = issue.entity {
-                location.push_str(&format!(" · #{id}"));
+                location.push_str(&format!("   #{id}"));
             }
             let mut path = issue.source.as_ref().unwrap_or(&issue.reference).clone();
             if let Some(n) = issue.line {
-                path.push_str(&format!(" · 第 {n} 行"));
+                path.push_str(&format!("   Line {n}"));
             }
             if !query.is_empty()
                 && ![
@@ -128,9 +128,9 @@ impl Panel {
             ui.colored_label(
                 MUTED,
                 if entries.is_empty() {
-                    "暂无 Play 记录"
+                    "No Play events"
                 } else {
-                    "没有匹配的诊断"
+                    "No matching events"
                 },
             );
         } else {
@@ -166,11 +166,14 @@ impl Panel {
                                         .truncate()
                                         .sense(egui::Sense::click()),
                                 )
-                                .on_hover_text(format!("{}\n\n点击复制完整记录", issue.message))
+                                .on_hover_text(format!(
+                                    "{}\n\nClick to copy the full record",
+                                    issue.message
+                                ))
                                 .clicked()
                             {
                                 ui.ctx().copy_text(format!(
-                                    "{location} · {path}\n{}\n{}",
+                                    "{location}   {path}\n{}\n{}",
                                     issue.reference, issue.message
                                 ));
                             }
@@ -191,11 +194,11 @@ fn summary(issue: &Issue) -> std::borrow::Cow<'_, str> {
         if let Some((_, detail)) = first.split_once(&format!("\"]:{line}: ")) {
             if first.contains("syntax error:") {
                 let hint = if issue.kind == Kind::Script(xgc_host::ScriptPhase::ReloadFailed) {
-                    "继续使用原脚本 · "
+                    "Previous script kept. "
                 } else {
                     ""
                 };
-                return format!("{hint}语法错误 · {detail}").into();
+                return format!("{hint}Syntax error   {detail}").into();
             }
         }
     }
@@ -211,11 +214,11 @@ fn column(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) -> egui::Re
 }
 
 fn actions(ui: &mut Ui, state: &EditorState, issue: &Issue) -> Option<Action> {
-    if issue.kind == Kind::Plugin && tool(ui, Icon::Details, "授权说明", GOLD, false).clicked()
+    if issue.kind == Kind::Plugin && tool(ui, Icon::Details, "Plugin Trust", GOLD, false).clicked()
     {
         return Some(Action::Plugin);
     }
-    if issue.source.is_some() && tool(ui, Icon::Code, "查看源码", BLUE, false).clicked() {
+    if issue.source.is_some() && tool(ui, Icon::Code, "View Source", BLUE, false).clicked() {
         return Some(Action::Source);
     }
     if issue.scene == state.diagnostic_scene() {
@@ -224,20 +227,20 @@ fn actions(ui: &mut Ui, state: &EditorState, issue: &Issue) -> Option<Action> {
             && state.current_scene().is_some()
             && issue.binding(state).is_some()
             && issue.kind.error()
-            && tool(ui, Icon::Refresh, "修复引用", GOLD, false).clicked()
+            && tool(ui, Icon::Refresh, "Fix Reference", GOLD, false).clicked()
         {
             return Some(Action::Repair);
         }
         if issue
             .entity
             .is_some_and(|id| state.world().key(id).is_some())
-            && tool(ui, Icon::Focus, "定位实体", BLUE, false).clicked()
+            && tool(ui, Icon::Focus, "Find Entity", BLUE, false).clicked()
         {
             return Some(Action::Locate);
         }
     } else if !state.is_playing()
         && state.scenes().any(|name| name == issue.scene)
-        && tool(ui, Icon::Layers, "打开场景", BLUE, false).clicked()
+        && tool(ui, Icon::Layers, "Open Scene", BLUE, false).clicked()
     {
         return Some(Action::Scene);
     }
@@ -256,19 +259,19 @@ impl EditorApp<'_> {
         if tool(
             ui,
             Icon::Details,
-            "Play 诊断",
+            "Play Log",
             if errors > 0 { AXES[0] } else { BLUE },
             self.diagnostics.open,
         )
-        .on_hover_text("查看本次 Play 的错误与脚本重载结果")
+        .on_hover_text("View Play errors and script reloads")
         .clicked()
         {
             self.immersive = false;
             self.diagnostics.open = !self.diagnostics.open;
         }
         if errors > 0 {
-            ui.colored_label(AXES[0], format!("{errors} 条错误"))
-                .on_hover_text("保留记录中的错误次数，包含已修复的错误");
+            ui.colored_label(AXES[0], format!("Errors  {errors}"))
+                .on_hover_text("Includes resolved errors still in the log");
         }
         ui.separator();
     }
@@ -310,10 +313,12 @@ impl EditorApp<'_> {
             }
         }
         if let Action::Source = action {
-            let path = issue.source.ok_or("没有可读的脚本位置")?;
-            let root = self.state.asset_root().ok_or("没有资源根目录")?;
+            let path = issue.source.ok_or("No readable script location")?;
+            let root = self.state.asset_root().ok_or("No asset root")?;
             if !crate::assets_ops::visible_file(root, &path) {
-                return Err(format!("{path} 已移走或不在可读工程文件中"));
+                return Err(format!(
+                    "{path} moved or is outside the readable project files"
+                ));
             }
             let script = ScriptPreview::read(&path, &root.join(&path))?;
             self.prompt = Some(Prompt::Diagnostic(Detail::Source {
@@ -352,20 +357,25 @@ impl EditorApp<'_> {
 
     fn plugin_help(&mut self, ui: &mut Ui) -> bool {
         ui.set_width(500.);
-        ui.heading("原生插件授权");
-        ui.label("先确认当前场景已登记，并核对 DLL、依赖和插件描述的来源。");
-        ui.label("只在信任这些文件时用以下参数重启编辑器。每个插件各传一对小写摘要。");
+        ui.heading("Native Plugin Trust");
+        ui.label(
+            "Check scene registration and verify the DLLs, dependencies and plugin descriptors.",
+        );
+        ui.label("Restart with these options only if you trust the files. Supply two lowercase digests per plugin.");
         ui.monospace("--trust-native-plugin DLL_SHA256:METADATA_SHA256");
-        ui.colored_label(GOLD, "请向发布者独立核实摘要。不要直接使用工程自报的值。");
+        ui.colored_label(
+            GOLD,
+            "Verify digests with the publisher independently of the project files.",
+        );
         ui.horizontal(|ui| {
             if let Some(location) = &self.location {
-                if tool(ui, Icon::Folder, "打开工程目录", GOLD, false).clicked() {
+                if tool(ui, Icon::Folder, "Open Project Folder", GOLD, false).clicked() {
                     if let Err(err) = location.reveal() {
                         self.status = Some(err);
                     }
                 }
             }
-            tool(ui, Icon::Close, "知道了", BLUE, false).clicked()
+            tool(ui, Icon::Close, "OK", BLUE, false).clicked()
         })
         .inner
     }
@@ -381,12 +391,12 @@ impl EditorApp<'_> {
         ui.set_width((ui.ctx().screen_rect().width() - 86.).clamp(240., 820.));
         ui.horizontal(|ui| {
             icon(ui, Icon::Code, BLUE);
-            ui.strong("当前磁盘源码 · 只读");
+            ui.strong("Source on disk   Read only");
             if let Some(n) = line {
-                ui.colored_label(GOLD, format!("记录行 {n}"));
+                ui.colored_label(GOLD, format!("Recorded line {n}"));
             }
             if let Some(n) = line.filter(|n| *n > script.lines.len()) {
-                ui.colored_label(AXES[0], format!("文件已变，当前没有第 {n} 行"));
+                ui.colored_label(AXES[0], format!("File changed. Line {n} no longer exists."));
             }
         });
         ui.add(egui::Label::new(path).truncate())
@@ -395,7 +405,7 @@ impl EditorApp<'_> {
         source::lines(ui, path, script, line, reveal, rows);
 
         ui.horizontal(|ui| {
-            if tool(ui, Icon::File, "复制位置", BLUE, false).clicked() {
+            if tool(ui, Icon::File, "Copy Location", BLUE, false).clicked() {
                 if let Some(root) = self.state.asset_root() {
                     let file = super::project::display_path(&root.join(path));
                     ui.ctx().copy_text(if let Some(n) = line {
@@ -405,7 +415,7 @@ impl EditorApp<'_> {
                     });
                 }
             }
-            tool(ui, Icon::Close, "关闭源码", MUTED, false).clicked()
+            tool(ui, Icon::Close, "Close Source", MUTED, false).clicked()
         })
         .inner
     }

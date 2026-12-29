@@ -96,18 +96,24 @@ impl EditorApp<'_> {
             ui.label(RichText::new("XGC").strong().size(16.));
             ui.separator();
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-                if tool(ui, Icon::Folder, "工程", GOLD, false)
-                    .on_hover_text("新建、打开或重新定位工程")
+                if tool(ui, Icon::Folder, "Project", GOLD, false)
+                    .on_hover_text("Create, open or locate a project")
                     .clicked()
                 {
                     self.request_projects();
                 }
                 if self.state.current_scene().is_some()
-                    && tool(ui, Icon::Layers, "场景管理", BLUE, false)
-                        .on_hover_text("新建场景、设置入口与构建顺序")
+                    && tool(ui, Icon::Layers, "Scenes", BLUE, false)
+                        .on_hover_text("Manage scenes, startup and build order")
                         .clicked()
                 {
                     self.request_scene_manager();
+                }
+                if tool(ui, Icon::Details, "Preferences", INK, false)
+                    .on_hover_text("Editor preferences")
+                    .clicked()
+                {
+                    self.prompt = Some(super::scene_prompt::Prompt::Preferences);
                 }
             });
             ui.separator();
@@ -123,7 +129,7 @@ impl EditorApp<'_> {
                     .unwrap_or("Untitled");
                 ui.add(egui::Label::new(name).truncate());
             } else {
-                let info = (room * 0.49).clamp(418., 710.);
+                let info = (room * 0.55).clamp(498., 710.);
                 ui.allocate_ui(vec2((room - info).max(90.), 30.), |ui| {
                     egui::ScrollArea::horizontal()
                         .id_salt("scenes")
@@ -172,7 +178,7 @@ impl EditorApp<'_> {
                     GOLD,
                     self.content_visible(ui.ctx()),
                 )
-                .on_hover_text("折叠或展开项目资源   Ctrl+Space")
+                .on_hover_text("Toggle Content Browser   Ctrl+Space")
                 .clicked()
                 {
                     self.content_open = Some(!self.content_visible(ui.ctx()));
@@ -238,7 +244,7 @@ impl EditorApp<'_> {
                     MUTED,
                     false,
                 )
-                .on_hover_text("恢复初始视角   Home")
+                .on_hover_text("Reset View   Home")
                 .clicked()
                     && !self.state.is_playing()
                 {
@@ -248,9 +254,9 @@ impl EditorApp<'_> {
             }
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
                 for (mode, symbol, label, hint) in [
-                    (GizmoMode::Translate, Icon::Move, "Move", "移动   W"),
-                    (GizmoMode::Rotate, Icon::Rotate, "Rotate", "旋转   E"),
-                    (GizmoMode::Scale, Icon::Scale, "Scale", "缩放   R"),
+                    (GizmoMode::Translate, Icon::Move, "Move", "Move   W"),
+                    (GizmoMode::Rotate, Icon::Rotate, "Rotate", "Rotate   E"),
+                    (GizmoMode::Scale, Icon::Scale, "Scale", "Scale   R"),
                 ] {
                     if tool(
                         ui,
@@ -267,7 +273,7 @@ impl EditorApp<'_> {
                 }
                 ui.separator();
                 if tool(ui, Icon::Snap, "", INK, self.snap)
-                    .on_hover_text("切换吸附")
+                    .on_hover_text("Toggle Snapping")
                     .clicked()
                 {
                     self.snap = !self.snap;
@@ -284,11 +290,11 @@ impl EditorApp<'_> {
                         .speed(0.05)
                         .suffix(suffix),
                 )
-                .on_hover_text("调整当前工具的吸附步长");
+                .on_hover_text("Set the snap increment for the current tool");
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Full, "", INK, self.immersive)
-                    .on_hover_text("切换最大化视口   F11")
+                    .on_hover_text("Maximize Viewport   F11")
                     .clicked()
                 {
                     self.immersive = !self.immersive;
@@ -299,14 +305,14 @@ impl EditorApp<'_> {
                         |ui| tool(ui, Icon::Focus, "", INK, false),
                     )
                     .inner
-                    .on_hover_text("聚焦所选实体   F")
+                    .on_hover_text("Frame Selection   F")
                     .clicked()
                 {
                     self.focus_selection();
                 }
                 if ui.available_width() >= 32. {
                     let label = if ui.available_width() >= 70. {
-                        "碰撞"
+                        "Collision"
                     } else {
                         ""
                     };
@@ -322,8 +328,8 @@ impl EditorApp<'_> {
                             tool(ui, Icon::Cube, label, tint, self.show_collision && enabled)
                         })
                         .inner
-                        .on_hover_text("显示或隐藏所选刚体的碰撞范围")
-                        .on_disabled_hover_text("编辑时选中带有 physics.body 的对象")
+                        .on_hover_text("Toggle the selected body's collider")
+                        .on_disabled_hover_text("Select an object with physics.body in Edit mode")
                         .clicked()
                     {
                         self.show_collision = !self.show_collision;

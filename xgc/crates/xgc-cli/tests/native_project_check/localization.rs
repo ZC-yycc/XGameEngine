@@ -68,7 +68,7 @@ fn new_project_controls_resolve_in_translations_and_ship_with_the_package() {
 }
 
 #[test]
-fn localization_rejects_missing_and_mismatched_translations() {
+fn localization_accepts_partial_catalogs_but_rejects_bad_entries() {
     let root = Temp::new("text-check");
     fixture(&root.0);
     let file = root.0.join("locales.ron");
@@ -78,8 +78,16 @@ fn localization_rejects_missing_and_mismatched_translations() {
         error.contains("hud.count") && error.contains("main.json") && error.contains("实体"),
         "{error}"
     );
+    for valid in [
+        VALID.replace(r#""ja": "Count {n}","#, ""),
+        r#"{"hud.count":{"en":"Count {n}"}}"#.into(),
+    ] {
+        fs::write(&file, &valid).unwrap();
+        check(&root.0, 0);
+        assert_eq!(fs::read_to_string(&file).unwrap(), valid);
+    }
     for (bad, expected) in [
-        (VALID.replace(r#""ja": "Count {n}","#, ""), "ja"),
+        (r#"{"hud.count":{}}"#.to_string(), "至少"),
         (VALID.replace("{n} clicks", "{other} clicks"), "other"),
         (VALID.replace("{n} clicks", "{n} 🛸\u{10ffff}"), "U+10FFFF"),
         (VALID.replace("{n} clicks", "{n} {key:Missing}"), "Missing"),

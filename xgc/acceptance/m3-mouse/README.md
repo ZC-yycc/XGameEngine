@@ -191,7 +191,25 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - [手柄回归](../../crates/xgc-editor/src/app/hud/handles/tests.rs)在中间有普通实体的父链上检查裁剪、遮挡和隐藏。按住 Shift 拆分锚点，当前画幅矩形不变，父框两轴增加 200 像素后子项宽高各增加 100。失焦、改选、修订改变均不能提交旧手势。
 - [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/hud.rs)检查添加布局、撤销、单份静态文字、词条错误、文字溢出和父级裁剪。三档 GPU 测试打开 `showcase` 的 HUD.Title，依次点六个语言行，用独立渲染器重新读取工程键位和词条，把静态游戏纹理与编辑画布底图作逐字节比对。语言代码命名的截图包含编辑框，检查框外手柄和换行。切换时视口、原始世界、撤销栈不变。
 - `drag` 图中位置从 (40, 34) 移到 (68, 42)，松手前世界不变。一次撤销后拖右边将 308 像素缩到 92，`overflow` 应指出溢出。再撤销并拖锚点到父框中心，`anchored` 的偏移改变但标题原位不动。取消新拖动保留重做。点击提示文字后查看 `actual` 的默认按键和 `vertical` 的 720 × 1280 游戏画面。动态文案、改键和实际点击另按[六语界面](../README.md#六语界面)复验。
-- Windows 实窗只操作临时工程副本。无改动保存一次作为对照。搜索 `Title` 后回车，打开画布，选择俄语和原大。改选提示文字再选回标题，向右拖 12 像素、向下拖 4 像素。检查画布、撤销与重做。保存前文件不变，重开后 #27 的两组偏移为 (28, 14)、(336, 44)，对照场景仅允许这两处和实体、场景版本改变。
+- Windows 实窗只操作临时工程副本。无改动保存一次作为对照。搜索 `Title` 后回车，打开画布，在 **Game text** 选择 `ru` 并点 **1:1**。改选提示文字再选回标题，向右拖 12 像素、向下拖 4 像素。检查画布、撤销与重做。保存前文件不变，重开后 #27 的两组偏移为 (28, 14)、(336, 44)，对照场景仅允许这两处和实体、场景版本改变。
+
+## 编辑器语言与按钮交互
+
+在仓库根目录执行。最后一条需要 GPU 与[准备好的 XGame](../../../README.md#编辑项目源码)。对照[操作步骤](../../docs/user-guide.md#测试-hud-按钮)，核对截图前后工程文件哈希和修改时间。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-asset --lib -- partial_catalog
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- hud_buttons:: hud::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-player --lib -- localized_hud::
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_HUD_OUTPUT = (New-Item -ItemType Directory -Path "tmp/hud-button-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored hud_button_and_english_preferences_at_three_widths
+```
+
+- [编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/hud_buttons.rs)在临时目录创建混合语言节点，保存到非英文文件名，重开并搜索。验证禁用交互、显式添加组件和一次撤销。[命中检查](../../crates/xgc-editor/src/app/hud/probe.rs)对照父级裁剪、上层遮挡和实际命中。
+- 逐档查看 `languages`。在 **Preferences** 里展开 **Language**，唯一选项为 **English**。选择并关闭，检查 **Test Input** 的命中区、Tab 顺序和脚本入口。按下后拖出应取消，点击、Tab、回车和空格应指向 #31。打开脚本选择器后取消，退回布局再返回场景，不能启动 Play、产生撤销记录或改动场景。
+- [播放器回归](../../crates/xgc-player/src/window/localized_hud.rs)用原场景的 HUD 和脚本验证两次 Tab 均选中按钮。点击内部计数加一，点击右侧外部计数不变，回车与空格各加一。[词条回归](../../crates/xgc-asset/src/localization.rs)检查部分译文的回退、按键和参数校验。
 
 ## 模型和子树聚焦
 
@@ -260,7 +278,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 ## 材质参数覆盖
 
-在仓库根目录使用已准备的 XGame。[交互用例](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)在临时工程检查中文搜索、字段路径、只读、覆盖位互不影响、坏文件回退及撤销重做。GPU 用例只读打开工程，所有切换都在内存完成。截图输出到系统临时目录的 `xgc-material-override`。
+在仓库根目录使用已准备的 XGame。[交互用例](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)在临时工程检查字段搜索、字段路径、只读、覆盖位互不影响、坏文件回退及撤销重做。GPU 用例只读打开工程，所有切换都在内存完成。截图输出到系统临时目录的 `xgc-material-override`。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'

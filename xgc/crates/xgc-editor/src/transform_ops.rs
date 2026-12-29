@@ -67,7 +67,7 @@ impl EditorState {
 
     fn apply_transform(&mut self, intent: TransformIntent) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能编辑变换".to_string());
+            return Err("Stop Play before editing transforms".to_string());
         }
         let commands = plan_transform(self.world(), &intent)?;
         let plan = self.world.plan(commands);

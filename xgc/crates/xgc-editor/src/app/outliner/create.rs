@@ -32,9 +32,9 @@ impl EditorApp<'_> {
                 ui.spacing_mut().item_spacing.y = 9.;
                 ui.horizontal(|ui| {
                     icon(ui, Icon::New, BLUE);
-                    ui.label(egui::RichText::new("新建空对象").size(18.).strong());
+                    ui.label(egui::RichText::new("New Empty Object").size(18.).strong());
                 });
-                let enter = line_input(ui, &mut draft.name, "对象名称", !draft.focused);
+                let enter = line_input(ui, &mut draft.name, "Object name", !draft.focused);
                 draft.focused = true;
                 if let Some(error) = &draft.error {
                     warning(ui, error);
@@ -42,11 +42,13 @@ impl EditorApp<'_> {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let ready = !draft.name.trim().is_empty();
                     apply = ui
-                        .add_enabled_ui(ready, |ui| tool(ui, Icon::New, "创建对象", BLUE, true))
+                        .add_enabled_ui(ready, |ui| {
+                            tool(ui, Icon::New, "Create Object", BLUE, true)
+                        })
                         .inner
                         .clicked()
                         || (ready && enter);
-                    cancel = tool(ui, Icon::Close, "取消", MUTED, false).clicked();
+                    cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
                 });
             });
         if cancel || dialog.should_close() {
@@ -73,7 +75,7 @@ impl EditorApp<'_> {
         self.status = Some(match self.state.world().copy_branch(&ids) {
             Ok(branch) => {
                 self.tree.clipboard = Some(branch);
-                format!("已复制对象 #{id}")
+                format!("Copied object #{id}")
             }
             Err(error) => error,
         });
@@ -87,7 +89,7 @@ impl EditorApp<'_> {
             match self.state.paste_branch(branch) {
                 Ok(id) => {
                     self.reveal_object(id);
-                    self.status = Some(format!("已粘贴对象 #{id}"));
+                    self.status = Some(format!("Pasted object #{id}"));
                 }
                 Err(error) => self.status = Some(error),
             }
@@ -99,7 +101,7 @@ impl EditorApp<'_> {
         ui.spacing_mut().interact_size.y = 25.;
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
             if ui
-                .button("新建空对象")
+                .button("New Empty Object")
                 .on_hover_text("Ctrl+Shift+N")
                 .clicked()
             {
@@ -109,9 +111,9 @@ impl EditorApp<'_> {
             if ui
                 .add_enabled(
                     self.state.project_root().is_some(),
-                    egui::Button::new("添加模型"),
+                    egui::Button::new("Add Model"),
                 )
-                .on_disabled_hover_text("请先打开工程")
+                .on_disabled_hover_text("Open a project first")
                 .clicked()
             {
                 ui.close_menu();
@@ -122,8 +124,11 @@ impl EditorApp<'_> {
                 self.add_model(selection);
             }
             if ui
-                .add_enabled(self.tree.clipboard.is_some(), egui::Button::new("粘贴对象"))
-                .on_disabled_hover_text("先在层级中复制对象")
+                .add_enabled(
+                    self.tree.clipboard.is_some(),
+                    egui::Button::new("Paste Object"),
+                )
+                .on_disabled_hover_text("Copy an object in the Hierarchy first")
                 .on_hover_text("Ctrl+V")
                 .clicked()
             {
@@ -156,7 +161,7 @@ impl EditorApp<'_> {
             if asset.kind == AssetKind::Model {
                 self.add_model(Some(asset.path.clone()));
             } else {
-                self.status = Some("请拖入模型文件".into());
+                self.status = Some("Drop a model file here".into());
             }
         }
     }

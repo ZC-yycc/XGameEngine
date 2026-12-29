@@ -76,7 +76,12 @@ impl EditorApp<'_> {
                 ui.spacing_mut().item_spacing.y = 9.;
                 ui.horizontal(|ui| {
                     icon(ui, Icon::Folder, GOLD);
-                    ui.label(RichText::new("工程管理").strong().size(18.).color(INK));
+                    ui.label(
+                        RichText::new("Project Manager")
+                            .strong()
+                            .size(18.)
+                            .color(INK),
+                    );
                 });
                 ui.separator();
                 ui.horizontal_top(|ui| {
@@ -103,9 +108,9 @@ impl EditorApp<'_> {
                 ui.separator();
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (icon, label) = if panel.opening {
-                        (Icon::Folder, "打开")
+                        (Icon::Folder, "Open")
                     } else {
-                        (Icon::New, "创建工程")
+                        (Icon::New, "Create Project")
                     };
                     if tool(ui, icon, label, INK, true).clicked() {
                         let action = if panel.opening {
@@ -128,7 +133,7 @@ impl EditorApp<'_> {
                             action,
                         });
                     }
-                    cancel = tool(ui, Icon::Close, "取消", MUTED, false).clicked();
+                    cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
                 });
             });
         if cancel || dialog.should_close() {
@@ -136,7 +141,7 @@ impl EditorApp<'_> {
         }
         if let Some(request) = request {
             if !request.path.is_absolute() {
-                panel.error = Some("请输入工程文件夹的绝对路径".into());
+                panel.error = Some("Enter an absolute project folder path".into());
             } else if self.state.is_dirty() {
                 self.confirm_switch(request);
                 return;
@@ -157,13 +162,13 @@ impl EditorApp<'_> {
         save: Option<&str>,
     ) -> Result<(), String> {
         if self.state.is_playing() {
-            return Err("请先停止 Play 再切换工程".into());
+            return Err("Stop Play before switching projects".into());
         }
         let path = &request.path;
         let (next, replaced) = match &request.action {
             Action::Open { replaced } => {
                 if !path.is_dir() && path.file_name().is_none_or(|name| name != "project.xgc") {
-                    return Err("请选择工程目录或 project.xgc 文件".into());
+                    return Err("Choose a project folder or project.xgc".into());
                 }
                 // 先验证目标。保存后重新打开，以免再次选择当前工程时载入旧草稿。
                 let mut next = EditorState::open(path)?;
@@ -186,14 +191,14 @@ impl EditorApp<'_> {
                         ProjectSession::create(path, first, &collect::level()?, collect::ASSETS)
                     }
                 }
-                .map_err(|err| format!("新建工程失败：{err}"))?;
+                .map_err(|err| format!("Cannot create project. {err}"))?;
                 (EditorState::open(project.manifest_path())?, None)
             }
         };
         self.state = next;
         // 命令行授权只供启动时指定的工程使用。
         self.play_trust = Default::default();
-        self.status = Some(format!("已打开工程  {}", display_path(path)));
+        self.status = Some(format!("Opened project  {}", display_path(path)));
         self.project_changed(ctx, replaced);
         Ok(())
     }
@@ -210,10 +215,10 @@ impl ProjectManager {
 
     fn form(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            if tool(ui, Icon::New, "新建工程", BLUE, !self.opening).clicked() && self.opening {
+            if tool(ui, Icon::New, "New Project", BLUE, !self.opening).clicked() && self.opening {
                 self.mode(false, None);
             }
-            if tool(ui, Icon::Folder, "打开工程", BLUE, self.opening).clicked()
+            if tool(ui, Icon::Folder, "Open Project", BLUE, self.opening).clicked()
                 && (!self.opening || self.replaced.is_some())
             {
                 self.mode(true, None);
@@ -222,14 +227,14 @@ impl ProjectManager {
         ui.add_space(4.);
         if self.opening {
             if let Some(old) = &self.replaced {
-                ui.colored_label(GOLD, "重新定位缺失的工程");
+                ui.colored_label(GOLD, "Locate Missing Project");
                 let path = display_path(old);
                 path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, INK)
                     .on_hover_text(path);
             }
-            ui.label("输入或拖入工程目录、project.xgc 文件");
+            ui.label("Enter or drop a folder or project.xgc");
         } else {
-            ui.label("输入新文件夹路径，或拖入空文件夹");
+            ui.label("Enter a new path or drop an empty folder");
         }
         line_input(
             ui,
@@ -246,9 +251,9 @@ impl ProjectManager {
                 ui.colored_label(
                     MUTED,
                     if self.opening {
-                        "目标文件夹"
+                        "Destination"
                     } else {
-                        "工程名"
+                        "Project name"
                     },
                 );
                 ui.add(egui::Label::new(RichText::new(name).strong().color(INK)).truncate())
@@ -258,34 +263,31 @@ impl ProjectManager {
             ui.colored_label(
                 MUTED,
                 if self.opening {
-                    "请选择已有工程。"
+                    "Choose an existing project."
                 } else {
-                    "使用文件夹名作为工程名。"
+                    "Uses the folder name."
                 },
             );
         }
         if self.opening {
-            ui.colored_label(
-                MUTED,
-                "直接打开原工程，不复制资源。打开成功后更新最近工程。",
-            );
+            ui.colored_label(MUTED, "Open in place and update recent projects.");
         } else {
-            ui.label("首个场景");
+            ui.label("First scene");
             line_input(ui, &mut self.first, "Main", false);
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.template, Template::Empty, "空白");
-                ui.selectable_value(&mut self.template, Template::Demo, "示例");
-                ui.selectable_value(&mut self.template, Template::Collect, "收集关");
-                ui.colored_label(MUTED, "基础键位写入 input.ron，可直接编辑。")
-                    .on_hover_text("WASD 移动，空格跳跃，E 互动，R 返回。具体行为由脚本实现。");
+                ui.selectable_value(&mut self.template, Template::Empty, "Empty");
+                ui.selectable_value(&mut self.template, Template::Demo, "Sample");
+                ui.selectable_value(&mut self.template, Template::Collect, "Collect");
+                ui.colored_label(MUTED, "Edit controls in input.ron.")
+                    .on_hover_text("WASD to move, Space to jump, E to interact, R to return. Scripts handle actions.");
             });
             ui.colored_label(
                 MUTED,
                 match self.template {
-                    Template::Empty => "从零个实体开始，无需原生插件。",
-                    Template::Demo => "包含相机和蓝色平面，无需原生插件。",
+                    Template::Empty => "Start with an empty scene. No native plugins required.",
+                    Template::Demo => "Camera and blue plane. No native plugins required.",
                     Template::Collect => {
-                        "移动 Star 调整路线。点 Play 后用 WASD 收集星星，自动存档。"
+                        "Move Star to edit the route. Collect stars with WASD in Play. Progress saves automatically."
                     }
                 },
             );
@@ -296,12 +298,12 @@ impl ProjectManager {
         let mut action = None;
         ui.horizontal(|ui| {
             icon(ui, Icon::Undo, MUTED);
-            ui.strong("最近工程");
+            ui.strong("Recent Projects");
         });
         if self.recent.is_empty() {
             ui.add_space(32.);
             ui.vertical_centered(|ui| {
-                ui.colored_label(MUTED, "打开过的工程会出现在这里");
+                ui.colored_label(MUTED, "No recent projects");
             });
             return None;
         }
@@ -321,7 +323,7 @@ impl ProjectManager {
                                     .truncate(),
                                 );
                             });
-                            let label = if *found { "进入" } else { "重新定位" };
+                            let label = if *found { "Open Recent" } else { "Locate" };
                             if tool(
                                 ui,
                                 Icon::Folder,

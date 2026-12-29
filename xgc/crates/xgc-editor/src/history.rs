@@ -47,7 +47,7 @@ impl HistoryEntry {
             let index = snapshot
                 .entities
                 .binary_search_by_key(&data.id, |entity| entity.id)
-                .expect("字段历史的目标应在当前世界中");
+                .expect("Field history target must exist in the current world");
             snapshot.entities[index] = data.clone();
             snapshot.revision = *revision;
             *self = Self::World(snapshot);
@@ -90,7 +90,7 @@ impl EditorState {
                 let data = self
                     .world
                     .entity_data(*entity)
-                    .ok_or_else(|| format!("实体不存在：{entity}"))?;
+                    .ok_or_else(|| format!("Entity {entity} does not exist"))?;
                 HistoryEntry::Entity { revision, data }
             }
             _ => HistoryEntry::World(self.world.world_data()),
@@ -128,7 +128,7 @@ impl EditorState {
 
     pub fn undo(&mut self) -> Result<bool, String> {
         if self.play.is_some() {
-            return Err("Play 期间不能撤销".to_string());
+            return Err("Stop Play before undoing edits".to_string());
         }
         let restored = Self::move_history(&mut self.world, &mut self.undo, &mut self.redo)?;
         self.history_restored(restored);
@@ -137,7 +137,7 @@ impl EditorState {
 
     pub fn redo(&mut self) -> Result<bool, String> {
         if self.play.is_some() {
-            return Err("Play 期间不能重做".to_string());
+            return Err("Stop Play before redoing edits".to_string());
         }
         let restored = Self::move_history(&mut self.world, &mut self.redo, &mut self.undo)?;
         self.history_restored(restored);
@@ -154,7 +154,7 @@ impl EditorState {
         };
         let inverse = entry
             .restore(world)
-            .map_err(|err| format!("恢复历史失败：{err}"))?;
+            .map_err(|err| format!("Cannot restore edit history. {err}"))?;
         from.pop();
         to.push(inverse);
         Ok(true)

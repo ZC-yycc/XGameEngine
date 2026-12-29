@@ -15,7 +15,7 @@ enum Handle {
     AnchorPair,
 }
 
-fn transform(image: Rect, size: [u32; 2]) -> RectTransform {
+pub(super) fn transform(image: Rect, size: [u32; 2]) -> RectTransform {
     RectTransform::from_to(
         Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32)),
         image,

@@ -50,17 +50,17 @@ fn plugin_field_documentation_and_source_keep_the_search_and_draft() {
     ui.click_text("behaviors-demo");
     let screen = ui.render(vec![]);
     for label in [
-        "插件详情",
+        "Plugin Details",
         METADATA,
         LIBRARY,
-        "启动授权未匹配",
-        "插件文件核对一致",
+        "Startup trust missing",
+        "Plugin files match",
         "behaviors.spinner",
         "behaviors.bobber",
         "绕 Y 轴的角速度，负值反向",
-        "默认 75 °/s",
-        "范围 -720 至 720",
-        "步长 5",
+        "Default 75 °/s",
+        "Range -720 to 720",
+        "Step 5",
     ] {
         text_position(&screen, label);
     }
@@ -68,15 +68,15 @@ fn plugin_field_documentation_and_source_keep_the_search_and_draft() {
     let screen = ui.render(vec![]);
     for label in [
         "浮动幅度",
-        "默认 0.6 m",
-        "步长 0.05",
+        "Default 0.6 m",
+        "Step 0.05",
         "浮动频率",
-        "默认 0.5 Hz",
-        "当前场景未使用",
+        "Default 0.5 Hz",
+        "Unused in this scene",
     ] {
         text_position(&screen, label);
     }
-    ui.click_text("返回属性");
+    ui.click_text("Back to Inspector");
     assert_eq!(ui.app.field_query, "speed");
     text_position(&ui.render(vec![]), "behaviors.spinner.speed");
     assert_eq!(ui.app.state.world().world_data(), before);
@@ -104,13 +104,13 @@ fn plugin_reason_and_long_paths_are_readable_and_copy_exactly() {
     save_project(&manifest, &project).unwrap();
     let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
     ui.app.field_query = "-b.dll".into();
-    ui.click_text("插件详情");
+    ui.click_text("Plugin Details");
     let screen = ui.render(vec![]);
     let buttons: Vec<_> = screen
         .shapes
         .iter()
         .filter_map(|s| match &s.shape {
-            egui::Shape::Text(t) if t.galley.text() == "复制" => {
+            egui::Shape::Text(t) if t.galley.text() == "Copy" => {
                 Some(t.pos + t.galley.size() * 0.5)
             }
             _ => None,
@@ -130,10 +130,10 @@ fn plugin_reason_and_long_paths_are_readable_and_copy_exactly() {
         .unwrap_err();
     assert!(!screen.shapes.iter().any(|s| matches!(&s.shape,
         egui::Shape::Text(t) if t.galley.text().contains("格式错误"))));
-    ui.click_text("查看原因");
+    ui.click_text("Show Details");
     let screen = ui.render(vec![]);
     text_position(&screen, &raw);
-    let at = text_position(&screen, "复制原因");
+    let at = text_position(&screen, "Copy Reason");
     ui.pointer_button(at, true);
     assert_eq!(
         ui.render(super::button_events(at, false))
@@ -176,9 +176,9 @@ fn bobber_keyboard_edit_follows_decimal_step_and_round_trips() {
     text_position(&screen, "0.65");
     assert!(!screen.shapes.iter().any(|s| matches!(&s.shape,
         egui::Shape::Text(t) if t.galley.text().starts_with("0.64999"))));
-    ui.click_text("插件详情");
-    text_position(&ui.render(vec![]), "默认 0.6 m");
-    ui.click_text("返回属性");
+    ui.click_text("Plugin Details");
+    text_position(&ui.render(vec![]), "Default 0.6 m");
+    ui.click_text("Back to Inspector");
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);
 }
@@ -214,7 +214,7 @@ fn bobber_hover_uses_declared_step_precision() {
     assert!(
         notes
             .iter()
-            .any(|s| s.contains("步长 0.05") && !s.contains("0.05000")),
+            .any(|s| s.contains("Step 0.05") && !s.contains("0.05000")),
         "{notes:?}"
     );
 }
@@ -246,7 +246,7 @@ fn plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project() 
     );
     save_project(&manifest, &project).unwrap();
     let mut ui = Inspector::new(EditorState::open(&root).unwrap(), INSTANCE_ID);
-    ui.click_text("插件详情");
+    ui.click_text("Plugin Details");
     let screen = ui.render(vec![]);
     text_position(&screen, METADATA);
     text_position(&screen, LIBRARY);
@@ -254,15 +254,15 @@ fn plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project() 
         egui::Shape::Text(t) if matches!(t.galley.text(), "one.json" | "z-first" | "behaviors.spin"))));
     // 后续帧保持上次核对结果，主动复核才能对磁盘做新的判断。
     fs::write(root.join("one.dll"), b"changed").unwrap();
-    text_position(&ui.render(vec![]), "插件文件核对一致");
-    ui.click_text("重新核对");
+    text_position(&ui.render(vec![]), "Plugin files match");
+    ui.click_text("Verify Again");
     let failed = ui.render(vec![]);
-    text_position(&failed, "插件文件核对失败");
+    text_position(&failed, "Plugin verification failed");
     assert!(failed.shapes.iter().any(|s| matches!(&s.shape,
         egui::Shape::Text(t) if t.galley.text().contains("one.dll"))));
     fs::write(root.join("one.dll"), b"other").unwrap();
-    ui.click_text("重新核对");
-    text_position(&ui.render(vec![]), "插件文件核对一致");
+    ui.click_text("Verify Again");
+    text_position(&ui.render(vec![]), "Plugin files match");
     ui.app.state.select(None);
     text_position(&ui.render(vec![]), "Select an object to inspect");
     ui.app.state.select(Some(INSTANCE_ID));

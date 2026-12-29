@@ -200,12 +200,12 @@ impl EditorState {
                 .is_some_and(|name| name == std::ffi::OsStr::new("project.xgc"));
         let binding = if is_project {
             let session =
-                ProjectSession::open(path).map_err(|err| format!("读取项目失败：{err}"))?;
+                ProjectSession::open(path).map_err(|err| format!("Cannot read project. {err}"))?;
             let scene = session.entry_scene().to_owned();
             Some((session, scene))
         } else {
             ProjectSession::containing_scene(path)
-                .map_err(|err| format!("读取所属项目失败：{err}"))?
+                .map_err(|err| format!("Cannot read parent project. {err}"))?
         };
         let (scene_path, data, bytes) = if let Some((session, scene)) = &binding {
             let loaded = if authoring {
@@ -218,14 +218,14 @@ impl EditorState {
             };
             loaded.map_err(|err| {
                 if is_project {
-                    format!("读取入口场景失败：{err}")
+                    format!("Cannot read startup scene. {err}")
                 } else {
-                    format!("读取场景失败：{err}")
+                    format!("Cannot read scene. {err}")
                 }
             })?
         } else {
             let (data, bytes) =
-                load_world_with_bytes(path).map_err(|err| format!("读取世界失败：{err}"))?;
+                load_world_with_bytes(path).map_err(|err| format!("Cannot read world. {err}"))?;
             (path.to_path_buf(), data, bytes)
         };
         let mut world = binding.as_ref().map_or_else(World::new, |(session, _)| {
@@ -233,7 +233,7 @@ impl EditorState {
         });
         world
             .restore_world_data(&data)
-            .map_err(|err| format!("恢复世界失败：{err}"))?;
+            .map_err(|err| format!("Cannot restore world. {err}"))?;
         xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
         let mut state = Self::new(world);
         state.file = Some(SceneFile {
@@ -329,15 +329,15 @@ impl EditorState {
 
     pub fn delete_selected(&mut self) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能删除实体".to_string());
+            return Err("Stop Play before deleting entities".to_string());
         }
         let Some(id) = self.selected else {
-            return Err("未选择实体".to_string());
+            return Err("No entity selected".to_string());
         };
         let key = self
             .world
             .key(id)
-            .ok_or_else(|| format!("实体 {} 不存在", id.raw()))?;
+            .ok_or_else(|| format!("Entity {} does not exist", id.raw()))?;
         // 挂载展开后属于同一棵实例树。只删根会留下不可 Revert 的悬空来源。
         let mut order = vec![id];
         if self.world.get::<xgc_world::PrefabInstance>(key).is_some() {
@@ -369,12 +369,12 @@ impl EditorState {
 
     pub fn add_component(&mut self, entity: EntityId, name: &str) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能加组件".to_string());
+            return Err("Stop Play before adding components".to_string());
         }
         let schema = self
             .component_registry()
             .by_name(name)
-            .ok_or_else(|| format!("未知组件：{name}"))?;
+            .ok_or_else(|| format!("Unknown component  {name}"))?;
         let component = ComponentData {
             component: ComponentId(schema.id),
             fields: schema
@@ -394,7 +394,7 @@ impl EditorState {
 
     pub fn remove_component(&mut self, entity: EntityId, component: u32) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能删组件".to_string());
+            return Err("Stop Play before removing components".to_string());
         }
         self.apply_command(Command::RemoveComponent {
             entity,
@@ -409,11 +409,11 @@ impl EditorState {
 
     fn apply_plan(&mut self, plan: &Plan) -> Result<(), String> {
         if !plan.is_valid() {
-            return Err(format!("命令计划无效：{:?}", plan.diagnostics));
+            return Err(format!("Invalid command plan  {:?}", plan.diagnostics));
         }
         self.world
             .apply(plan)
-            .map_err(|diagnostics| format!("命令应用失败：{diagnostics:?}"))?;
+            .map_err(|diagnostics| format!("Command failed  {diagnostics:?}"))?;
         Ok(())
     }
 
@@ -499,7 +499,7 @@ impl EditorState {
         value: Value,
     ) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能编辑".to_string());
+            return Err("Stop Play before editing".to_string());
         }
         // Transform 的 position / rotation / scale 不是单字段覆盖：改局部值后父链与子树
         // 的 GlobalTransform 必须一起重算，否则视口与无头 edit.plan 各说各话。走共享计划，
@@ -523,12 +523,12 @@ impl EditorState {
 
     pub fn save(&mut self) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能保存".to_string());
+            return Err("Stop Play before saving".to_string());
         }
         let file = self
             .file
             .as_mut()
-            .ok_or_else(|| "尚未指定场景路径".to_string())?;
+            .ok_or_else(|| "No scene path selected".to_string())?;
         let data = self.world.world_data();
         file.bytes = match (&self.project, &self.scene) {
             (Some(project), Some(scene)) => {
@@ -536,20 +536,20 @@ impl EditorState {
             }
             _ => save_snapshot_if_unchanged(&file.path, &data, &file.bytes),
         }
-        .map_err(|err| format!("保存失败：{err}"))?;
+        .map_err(|err| format!("Save failed. {err}"))?;
         self.mark_saved();
         Ok(())
     }
 
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), String> {
         if self.play.is_some() {
-            return Err("Play 期间不能保存".to_string());
+            return Err("Stop Play before saving".to_string());
         }
         let path = path.as_ref();
         if let (Some(project), Some(scene), Some(file)) = (&self.project, &self.scene, &self.file) {
             if project
                 .matches_scene_location(scene, &file.path, path)
-                .map_err(|err| format!("保存失败：{err}"))?
+                .map_err(|err| format!("Save failed. {err}"))?
             {
                 return self.save();
             }
@@ -558,7 +558,7 @@ impl EditorState {
             return self.save();
         }
         let bytes = create_snapshot(path, &self.world.world_data())
-            .map_err(|err| format!("保存失败：{err}"))?;
+            .map_err(|err| format!("Save failed. {err}"))?;
         self.file = Some(SceneFile {
             path: path.to_path_buf(),
             bytes,

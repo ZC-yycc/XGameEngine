@@ -13,8 +13,8 @@ pub struct ColliderSnapshot {
 
 impl ColliderSnapshot {
     pub fn read(world: &World, key: EntityKey) -> Result<Self, &'static str> {
-        let def = world.get::<PhysicsBody>(key).ok_or("缺少刚体")?;
-        let pose = body_world_transform(world, key).ok_or("缺少局部变换")?;
+        let def = world.get::<PhysicsBody>(key).ok_or("Missing rigid body")?;
+        let pose = body_world_transform(world, key).ok_or("Missing local transform")?;
         def.validate_dimensions()?;
         let (shape, _) = collider_shape(def, pose.scale);
         let pose = isometry(&pose);
@@ -26,7 +26,7 @@ impl ColliderSnapshot {
             .chain(bounds.extents().iter())
             .all(|v| v.is_finite())
         {
-            return Err("碰撞范围无效");
+            return Err("Invalid collider bounds");
         }
         Ok(Self {
             shape,

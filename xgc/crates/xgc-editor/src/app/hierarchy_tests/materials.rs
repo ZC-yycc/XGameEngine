@@ -47,28 +47,28 @@ fn inherited_roughness_tracks_binding_toggle_and_history() {
     let before = fs::read(&file).unwrap();
     click(&mut ui, "Concrete.mat");
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     let bound = ground(&ui.app.state).clone();
     ui.app.field_query = "roughness_override".into();
     let out = ui.frame(vec![]);
-    let row = text(&out, "粗糙度");
-    assert!((row.y - text(&out, "覆盖").y).abs() < 2.);
-    assert!((row.y - text(&out, "实体").y).abs() < 2.);
-    assert!(visible_text(&out, "金属度").is_none());
-    click(&mut ui, "覆盖");
+    let row = text(&out, "Roughness");
+    assert!((row.y - text(&out, "Override").y).abs() < 2.);
+    assert!((row.y - text(&out, "Local").y).abs() < 2.);
+    assert!(visible_text(&out, "Metallic").is_none());
+    click(&mut ui, "Override");
     let off = ground(&ui.app.state).clone();
     assert!(!off.roughness_override && !off.metallic_override);
     assert_eq!(off.roughness, bound.roughness);
     let out = ui.frame(vec![]);
-    assert_eq!(text(&out, "粗糙度"), row);
-    assert!((row.y - text(&out, "材质").y).abs() < 2.);
+    assert_eq!(text(&out, "Roughness"), row);
+    assert!((row.y - text(&out, "Material").y).abs() < 2.);
     click(&mut ui, "0.35");
     assert_eq!(ground(&ui.app.state), &off);
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ground(&ui.app.state), &bound);
     assert!(ui.app.state.redo().unwrap());
     text(&ui.frame(vec![]), "0.35");
-    click(&mut ui, "覆盖");
+    click(&mut ui, "Override");
     assert_eq!(ground(&ui.app.state), &bound);
     assert_eq!(fs::read(file).unwrap(), before);
 }
@@ -78,32 +78,32 @@ fn metallic_search_read_only_play_and_broken_material_use_the_model() {
     let (tmp, mut ui) = fixture();
     let file = tmp.0.join("Resources/Concrete.mat");
     fs::write(&file, "(metallic: 0.72, roughness: 0.27)").unwrap();
-    ui.app.field_query = "金属度".into();
+    ui.app.field_query = "Metallic".into();
     let view = ui.frame(vec![]);
-    text(&view, "金属度");
+    text(&view, "Metallic");
     text(&view, "0.72");
-    assert!(visible_text(&view, "粗糙度").is_none());
-    click(&mut ui, "覆盖");
+    assert!(visible_text(&view, "Roughness").is_none());
+    click(&mut ui, "Override");
     assert!(ground(&ui.app.state).metallic_override);
     assert!(ground(&ui.app.state).roughness_override);
     assert!(ui.app.state.undo().unwrap());
     ui.app.state.play(Default::default()).unwrap();
     ui.app.state.select(Some(GROUND));
-    click(&mut ui, "覆盖");
+    click(&mut ui, "Override");
     assert!(!ground(&ui.app.state).metallic_override);
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
     fs::write(&file, "bad material").unwrap();
     ui.app.refresh_assets();
     ui.app.field_query = "roughness".into();
-    click(&mut ui, "覆盖");
+    click(&mut ui, "Override");
     let view = ui.frame(vec![]);
-    text(&view, "模型");
+    text(&view, "Model");
     text(&view, "0.45");
-    click(&mut ui, "粗糙度");
+    click(&mut ui, "Roughness");
     let details = ui.frame(vec![]);
     text(&details, "render.material.roughness");
-    text(&details, "实体保存值");
+    text(&details, "Stored on entity");
     assert_eq!(fs::read_to_string(file).unwrap(), "bad material");
 }
 
@@ -111,7 +111,7 @@ fn metallic_search_read_only_play_and_broken_material_use_the_model() {
 fn editing_metallic_at_zero_does_not_write_a_negative_value() {
     let (_tmp, mut ui) = fixture();
     ui.app.field_query = "metallic".into();
-    click(&mut ui, "覆盖");
+    click(&mut ui, "Override");
     click(&mut ui, "0.00");
     ui.frame(vec![super::key(egui::Key::ArrowDown)]);
     assert_eq!(ground(&ui.app.state).metallic, 0.);
@@ -131,18 +131,18 @@ fn pick_preview_cancel_and_preserve_overrides_through_history_and_reload() {
     let before = fs::read(tmp.0.join("showcase.json")).unwrap();
     click(&mut ui, "Concrete.mat");
     let out = ui.frame(vec![]);
-    text(&out, "选择材质");
+    text(&out, "Select Material");
     assert!(visible_text(&out, "wrong.lua").is_none());
     click(&mut ui, "BlueGloss.mat");
     let out = ui.frame(vec![]);
     text(&out, "Resources/BlueGloss.mat");
-    text(&out, "粗糙度 0.35");
-    text(&out, "实体覆盖 0.90");
-    click(&mut ui, "取消");
+    text(&out, "Roughness 0.35");
+    text(&out, "Entity override 0.90");
+    click(&mut ui, "Cancel");
     assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
     click(&mut ui, "Concrete.mat");
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     let expected = Material {
         asset: BLUE.into(),
         ..original.clone()
@@ -194,10 +194,10 @@ fn picker_rechecks_file_and_identity_before_committing() {
         click(&mut ui, "Concrete.mat");
         click(&mut ui, "BlueGloss.mat");
         fs::remove_file(tmp.0.join("Resources").join(file)).unwrap();
-        click(&mut ui, "应用材质");
+        click(&mut ui, "Apply Material");
         assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
-        text(&ui.frame(vec![]), "选择材质");
-        click(&mut ui, "取消");
+        text(&ui.frame(vec![]), "Select Material");
+        click(&mut ui, "Cancel");
     }
 }
 
@@ -206,10 +206,10 @@ fn missing_material_shows_entity_and_field_without_repairing_files() {
     let (tmp, mut ui) = fixture();
     let path = tmp.0.join("Resources/Concrete.mat");
     fs::remove_file(&path).unwrap();
-    click(&mut ui, "引用异常");
+    click(&mut ui, "Broken reference");
     text(&ui.frame(vec![]), "#12 Ground    render.material.asset");
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     assert_eq!(ground(&ui.app.state).asset, BLUE);
     assert!(!path.exists());
 }
@@ -236,9 +236,9 @@ fn material_override_at_three_widths() {
             Some(&path("start")),
         );
         gpu::press(width, &mut frame, &mut app, "BlueGloss.mat", None);
-        gpu::press(width, &mut frame, &mut app, "应用材质", None);
+        gpu::press(width, &mut frame, &mut app, "Apply Material", None);
         app.field_query = "roughness_override".into();
-        gpu::press(width, &mut frame, &mut app, "覆盖", None);
+        gpu::press(width, &mut frame, &mut app, "Override", None);
         let current = ground(&app.state);
         assert_eq!(current.asset, BLUE);
         assert!(!current.roughness_override);
@@ -247,7 +247,7 @@ fn material_override_at_three_widths() {
         let (first, _) = frame(&mut app, vec![], None);
         for _ in 0..8 {
             let (view, _) = frame(&mut app, vec![], None);
-            for label in ["Inspector", "金属度", "粗糙度", "0.35"] {
+            for label in ["Inspector", "Metallic", "Roughness", "0.35"] {
                 assert_eq!(text(&view, label), text(&first, label));
             }
         }
@@ -258,10 +258,10 @@ fn material_override_at_three_widths() {
             "BlueGloss.mat",
             Some(&path("asset")),
         );
-        gpu::press(width, &mut frame, &mut app, "清除引用", None);
+        gpu::press(width, &mut frame, &mut app, "Clear Reference", None);
         frame(&mut app, vec![], None);
         let (model, _) = frame(&mut app, vec![], Some(&path("model")));
-        text(&model, "模型");
+        text(&model, "Model");
         text(&model, "0.45");
         for _ in 0..3 {
             assert!(app.state.undo().unwrap());
@@ -316,7 +316,7 @@ fn xgame_picker_at_three_widths() {
         press(&mut app, "Search properties", None, false);
         press(&mut app, "Concrete.mat", Some("original"), true);
         press(&mut app, "BlueGloss.mat", None, false);
-        press(&mut app, "应用材质", Some("preview"), false);
+        press(&mut app, "Apply Material", Some("preview"), false);
         assert_eq!(ground(&app.state), &expected);
         press(&mut app, "Undo", Some("bound"), false);
         assert_eq!(ground(&app.state), &original);
@@ -357,18 +357,18 @@ fn filtering_material_does_not_push_the_inspector_into_the_viewport() {
 #[test]
 fn real_color_can_be_checked_without_deselecting_or_editing() {
     let (_tmp, mut ui) = fixture();
-    click(&mut ui, "原色");
+    click(&mut ui, "Original");
     assert_eq!(ui.app.highlighted_entity(), None);
     assert_eq!(ui.app.state.selected(), Some(GROUND));
     assert!(!ui.app.state.is_dirty());
-    click(&mut ui, "原色");
+    click(&mut ui, "Original");
     assert_eq!(ui.app.highlighted_entity(), Some(GROUND));
     click(&mut ui, "Concrete.mat");
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     assert_eq!(ui.app.state.selected(), Some(GROUND));
     assert_eq!(ui.app.highlighted_entity(), None);
-    click(&mut ui, "原色");
+    click(&mut ui, "Original");
     ui.app.state.undo().unwrap();
     assert!(!ui.app.state.is_dirty());
 }
@@ -386,23 +386,23 @@ fn references_follow_drafts_prefabs_and_confirm_before_switching_scenes() {
     .unwrap();
     click(&mut ui, "Concrete.mat");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 3");
+    text(&out, "References 3");
     text(&out, "Resources/plate.prefab.json    #23 Ground");
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     click(&mut ui, "Content Browser");
     let out = ui.frame(vec![]);
     let pos = text(&out, "Concrete.mat");
     ui.click(pos);
-    click(&mut ui, "材质引用");
-    text(&ui.frame(vec![]), "引用位置 2");
+    click(&mut ui, "Materials");
+    text(&ui.frame(vec![]), "References 2");
     click(&mut ui, "empty.json    #23 Ground");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty());
     assert_eq!(ui.app.state.selected(), Some(GROUND));
-    click(&mut ui, "材质引用");
+    click(&mut ui, "Materials");
     click(&mut ui, "empty.json    #23 Ground");
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(23)));
     assert_eq!(ui.app.field_query, "render.material");
@@ -435,16 +435,16 @@ fn find_missing_material_without_prior_selection_or_project_writes() {
     ui.app.state.select(None);
     ui.app.field_query.clear();
     click(&mut ui, "Content Browser");
-    click(&mut ui, "材质引用");
-    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "Materials");
+    text(&ui.frame(vec![]), "Broken references 1");
     click(&mut ui, "showcase.json    #12 Ground");
     assert_eq!(ui.app.state.selected(), Some(GROUND));
-    click(&mut ui, "引用异常");
-    click(&mut ui, "搜索材质路径");
+    click(&mut ui, "Broken reference");
+    click(&mut ui, "Search Material paths");
     ui.frame(vec![egui::Event::Text("bluegloss".into())]);
     let out = ui.frame(vec![]);
     assert!(visible_text(&out, "wrong.lua").is_some()); // 浏览器仍保留完整清单
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(snapshot(), before);
     assert!(!ui.app.state.can_undo());
 }
@@ -461,9 +461,9 @@ fn malformed_asset_and_duplicate_guid_cannot_be_applied() {
         }
         click(&mut ui, "Concrete.mat");
         click(&mut ui, "BlueGloss.mat");
-        click(&mut ui, "应用材质");
+        click(&mut ui, "Apply Material");
         assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
-        click(&mut ui, "取消");
+        click(&mut ui, "Cancel");
         drag(&mut ui, "BlueGloss.mat", "Concrete.mat");
         assert!(!ui.app.state.can_undo() && ui.app.status.is_some());
     }
@@ -475,15 +475,15 @@ fn clearing_and_using_a_relative_material_without_creating_metadata() {
     let path = tmp.0.join("Resources/BlueGloss.mat.meta");
     fs::remove_file(&path).unwrap();
     click(&mut ui, "Concrete.mat");
-    click(&mut ui, "清除引用");
+    click(&mut ui, "Clear Reference");
     assert!(ground(&ui.app.state).asset.is_empty());
-    click(&mut ui, "选择材质");
-    click(&mut ui, "搜索材质路径");
+    click(&mut ui, "Select Material");
+    click(&mut ui, "Search Material paths");
     ui.frame(vec![egui::Event::Text("eGlOs".into())]);
     let frame = ui.frame(vec![]);
     assert!(visible_text(&frame, "Concrete.mat").is_none());
     click(&mut ui, "BlueGloss.mat");
-    click(&mut ui, "应用材质");
+    click(&mut ui, "Apply Material");
     assert_eq!(ground(&ui.app.state).asset, "Resources/BlueGloss.mat");
     assert!(!path.exists());
     ui.app.state.undo().unwrap();

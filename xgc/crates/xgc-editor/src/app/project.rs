@@ -50,7 +50,7 @@ pub(super) fn path_label<'a>(
     let folder = Path::new(path);
     let prefix = name
         .filter(|&n| folder.file_name().is_none_or(|leaf| leaf != n))
-        .map_or_else(String::new, |n| format!("{n}  ·  "));
+        .map_or_else(String::new, |n| format!("{n}    "));
     let full = layout(format!("{prefix}{path}"));
     if full.size().x <= room {
         return ui.label(full);
@@ -109,11 +109,11 @@ impl Location {
         let project = state.project.as_ref()?;
         let root = project.manifest_path().parent()?;
         let kind = if project.is_release_copy() {
-            "发布副本"
+            "Build copy"
         } else if root.join("project.xgc.in").is_file() && root.join("files.txt").is_file() {
-            "源码工程"
+            "Source project"
         } else {
-            "独立工程"
+            "Standalone"
         };
         Some(Self {
             kind,
@@ -129,12 +129,12 @@ impl Location {
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         let program = "xdg-open";
         if !Path::new(&self.path).is_dir() {
-            return Err("工程目录已移动，请重新打开工程".into());
+            return Err("Project folder moved. Reopen the project.".into());
         }
         let mut child = Command::new(program)
             .arg(&self.path)
             .spawn()
-            .map_err(|err| format!("无法打开工程目录：{err}"))?;
+            .map_err(|err| format!("Cannot open the project folder. {err}"))?;
         std::thread::spawn(move || {
             let _ = child.wait();
         });
@@ -146,7 +146,7 @@ impl EditorApp<'_> {
     pub(super) fn window_title(&self) -> String {
         match (&self.location, self.state.project_name()) {
             (Some(loc), Some(name)) => {
-                format!("XGC Editor  |  {} · {name}  |  {}", loc.kind, loc.path)
+                format!("XGC Editor  |  {}   {name}  |  {}", loc.kind, loc.path)
             }
             _ => "XGC Editor".into(),
         }
@@ -161,11 +161,11 @@ impl EditorApp<'_> {
         ui.spacing_mut().item_spacing.x = 5.;
         let editable = !self.state.is_playing() && self.state.current_scene().is_some();
         let copy = ui
-            .add_enabled_ui(editable, |ui| tool(ui, Icon::Save, "另存工程", BLUE, false))
+            .add_enabled_ui(editable, |ui| tool(ui, Icon::Save, "Save As", BLUE, false))
             .inner
-            .on_hover_text("另存为独立工程，包含当前场景的未保存修改")
-            .on_disabled_hover_text("请先停止 Play 并打开工程中的登记场景");
-        if tool(ui, Icon::Folder, "打开目录", GOLD, false)
+            .on_hover_text("Save a separate project including unsaved scene changes")
+            .on_disabled_hover_text("Stop Play and open a registered project scene first");
+        if tool(ui, Icon::Folder, "Open Folder", GOLD, false)
             .on_hover_text(&loc.path)
             .clicked()
         {
@@ -176,16 +176,16 @@ impl EditorApp<'_> {
         #[cfg(windows)]
         let export = ui
             .add_enabled_ui(editable, |ui| {
-                tool(ui, Icon::Cube, "导出游戏", GREEN, false)
+                tool(ui, Icon::Cube, "Export Game", GREEN, false)
             })
             .inner
-            .on_hover_text("打包已保存的工程，生成独立 Windows 游戏")
-            .on_disabled_hover_text("请先停止 Play 并打开登记场景");
+            .on_hover_text("Package the saved project as a Windows game")
+            .on_disabled_hover_text("Stop Play and open a registered scene first");
         ui.separator();
-        let release = loc.kind == "发布副本";
+        let release = loc.kind == "Build copy";
         ui.colored_label(if release { GOLD } else { GREEN }, loc.kind)
             .on_hover_text(if release {
-                "重新构建可能替换此目录，请及时另存工程"
+                "Rebuilding can replace this folder. Save a separate copy first."
             } else {
                 &loc.path
             });
@@ -228,7 +228,7 @@ impl EditorApp<'_> {
 
     pub(super) fn switch_to_copy(&mut self, ctx: &egui::Context, path: &str) -> Result<(), String> {
         self.state.save_project_as(Path::new(path.trim()))?;
-        self.status = Some(format!("已切换到独立工程  {path}"));
+        self.status = Some(format!("Switched to project copy  {path}"));
         self.project_changed(ctx, None);
         Ok(())
     }
@@ -244,7 +244,9 @@ impl EditorApp<'_> {
                 .recent
                 .remember(Path::new(&display_path(root)), replaced)
             {
-                self.status = Some(format!("工程已打开，最近工程列表未保存：{err}"));
+                self.status = Some(format!(
+                    "Project open. Could not save recent projects. {err}"
+                ));
             }
         }
     }

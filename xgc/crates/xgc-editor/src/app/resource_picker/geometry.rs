@@ -54,28 +54,31 @@ impl View {
                 Color32::WHITE,
             );
             res.on_hover_cursor(egui::CursorIcon::Grab)
-                .on_hover_text("按住左键旋转静态网格");
+                .on_hover_text("Drag with the left mouse button to rotate");
             ui.vertical(|ui| {
-                ui.colored_label(BLUE, "拖动旋转网格");
+                ui.colored_label(BLUE, "Drag to orbit");
                 ui.label(format!(
-                    "顶点 {}    三角形 {}",
+                    "Vertices {}    Triangles {}",
                     mesh.positions.len(),
                     corners(mesh) / 3
                 ));
                 ui.colored_label(
                     INK,
                     format!(
-                        "关节 {}    动画 {}",
+                        "Joints {}    Animations {}",
                         mesh.skin.as_ref().map_or(0, |s| s.joint_nodes.len()),
                         mesh.animations.as_ref().map_or(0, |a| a.clips.len())
                     ),
                 );
                 if path == "builtin://capsule" {
-                    ui.colored_label(MUTED, "当前使用球形网格");
+                    ui.colored_label(MUTED, "Using a sphere mesh");
                 } else if let Some(t) = &mesh.texture {
-                    ui.colored_label(MUTED, format!("基色贴图 {} × {}", t.width, t.height));
+                    ui.colored_label(
+                        MUTED,
+                        format!("Base color texture {} × {}", t.width, t.height),
+                    );
                 } else {
-                    ui.colored_label(MUTED, "无基色贴图");
+                    ui.colored_label(MUTED, "No base color texture");
                 }
             });
         });

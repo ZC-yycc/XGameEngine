@@ -9,6 +9,7 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
+    Preferences,
     #[cfg(windows)]
     Export(Box<super::export_game::Export>),
     Diagnostic(super::diagnostics::Detail),
@@ -92,12 +93,12 @@ impl ScenePrompt {
                 ui.set_width(464.);
                 ui.spacing_mut().item_spacing.y = 9.;
                 let (title, save, discard) = match self.destination {
-                    Destination::Stay => ("保存场景", "保存", None),
-                    Destination::ProjectCopy => ("另存为独立工程", "保存并切换", None),
+                    Destination::Stay => ("Save Scene", "Save File", None),
+                    Destination::ProjectCopy => ("Save Project As", "Save and Switch", None),
                     Destination::Scene(..) | Destination::Switch(_) => {
-                        ("有未保存的改动", "保存并打开", Some("放弃并打开"))
+                        ("Unsaved Changes", "Save and Open", Some("Discard and Open"))
                     }
-                    Destination::Close => ("有未保存的改动", "保存并关闭", Some("放弃并关闭")),
+                    Destination::Close => ("Unsaved Changes", "Save and Close", Some("Discard and Close")),
                 };
                 ui.horizontal(|ui| {
                     icon(ui, Icon::Layers, GOLD);
@@ -116,9 +117,9 @@ impl ScenePrompt {
                     ui.colored_label(
                         MUTED,
                         if copying {
-                            "当前工程"
+                            "Current project"
                         } else {
-                            "当前场景"
+                            "Current scene"
                         },
                     );
                     egui::Frame::none()
@@ -135,28 +136,28 @@ impl ScenePrompt {
                         });
                 }
                 if copying {
-                    ui.label("新工程文件夹的绝对路径（父目录须已存在）");
+                    ui.label("Full path to a new folder in an existing directory");
                     self.path_input(ui, r"D:\Games\MyGame");
-                    ui.label("复制登记场景、资源、输入配置和插件。切换后从新的编辑历史开始。");
+                    ui.label("Copies registered scenes, assets, controls and plugins. The copy starts with a new edit history.");
                     if state.is_dirty() {
-                        ui.colored_label(GOLD, "当前场景的未保存修改只写入新工程。");
+                        ui.colored_label(GOLD, "Unsaved edits are saved in the new project only.");
                     }
                 } else if path.is_none() {
-                    ui.label("输入新场景的 .json 文件路径，已有文件不会被覆盖。");
+                    ui.label("Choose a new .json path. Existing files are protected.");
                     self.path_input(ui, r"D:\MyGame\scene.json");
                 }
                 if let Destination::Scene(path, _) = &self.destination {
                     ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(MUTED, "即将打开");
+                        ui.colored_label(MUTED, "Open next");
                         ui.strong(path);
                     });
                 }
                 if let Destination::Switch(request) = &self.destination {
-                    ui.colored_label(MUTED, "即将切换到工程");
+                    ui.colored_label(MUTED, "Switch to project");
                     ui.add(egui::Label::new(display_path(&request.path)).wrap());
                 }
                 if state.is_playing() {
-                    ui.colored_label(GOLD, "保存并关闭会先停止播放，只保存进入 Play 前的编辑。");
+                    ui.colored_label(GOLD, "Save and Close stops Play and saves only edits from before Play.");
                 }
                 if let Some(err) = &self.error {
                     ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
@@ -172,7 +173,7 @@ impl ScenePrompt {
                         if tool(ui, Icon::Save, save, INK, true).clicked() {
                             choice = Some(Choice::Save);
                         }
-                        if tool(ui, Icon::Close, "取消", MUTED, false).clicked() {
+                        if tool(ui, Icon::Close, "Cancel", MUTED, false).clicked() {
                             choice = Some(Choice::Cancel);
                         }
                     });
@@ -230,7 +231,7 @@ impl EditorApp<'_> {
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
         }
-        self.status = Some(format!("已打开场景 {path}"));
+        self.status = Some(format!("Opened scene {path}"));
         if let Some((id, slot)) = focus_field {
             self.reveal_resource(id, slot);
         }
@@ -267,6 +268,7 @@ impl EditorApp<'_> {
             }
         }
         let mut prompt = match self.prompt.take() {
+            Some(Prompt::Preferences) => return self.show_preferences(ctx),
             #[cfg(windows)]
             Some(Prompt::Export(panel)) => return self.show_export(ctx, panel),
             Some(Prompt::Scene(prompt)) => prompt,
@@ -318,7 +320,7 @@ impl EditorApp<'_> {
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("json"))
         {
-            return Err("请输入以 .json 结尾的文件路径".into());
+            return Err("Enter a file path ending in .json".into());
         }
         if self.state.is_playing() {
             self.state.stop();
@@ -328,7 +330,45 @@ impl EditorApp<'_> {
         } else {
             self.state.save_as(path)?;
         }
-        self.status = Some("已保存".to_owned());
+        self.status = Some("Saved".to_owned());
         Ok(())
+    }
+}
+
+impl EditorApp<'_> {
+    fn show_preferences(&mut self, ctx: &egui::Context) {
+        // 编辑器只有一种界面语言，不借用玩家设置，也不往工程目录写偏好文件。
+        let dialog = egui::Modal::new(egui::Id::new("editor-preferences"))
+            .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
+            .show(ctx, |ui| {
+                ui.set_width(320.);
+                ui.spacing_mut().item_spacing.y = 12.;
+                ui.heading("Editor Preferences");
+                ui.horizontal(|ui| {
+                    let label = ui.label("Language");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        egui::ComboBox::from_id_salt("editor-language")
+                            .width(164.)
+                            .selected_text("English")
+                            .show_ui(ui, |ui| {
+                                if ui.selectable_label(true, "English").clicked() {
+                                    ui.close_menu();
+                                }
+                            })
+                            .response
+                            .labelled_by(label.id);
+                    });
+                });
+                ui.add_space(8.);
+                ui.separator();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_sized([76., 26.], egui::Button::new("Close"))
+                        .clicked()
+                })
+                .inner
+            });
+        if !dialog.inner && !dialog.should_close() {
+            self.prompt = Some(Prompt::Preferences);
+        }
     }
 }

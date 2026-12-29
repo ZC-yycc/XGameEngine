@@ -73,7 +73,7 @@ fn plugin_inspector_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "插件详情",
+            "Plugin Details",
             Some(&shot("field")),
         );
         let (source, canvas) = frame(&mut app, vec![], Some(&shot("source")));
@@ -81,17 +81,20 @@ fn plugin_inspector_at_three_widths() {
         for label in [
             "Plugins/behaviors.json",
             "Plugins/behaviors.dll",
-            "启动授权未匹配",
-            "插件文件核对一致",
+            "Startup trust missing",
+            "Plugin files match",
             "RustSpinner #8",
-            "默认 75 °/s",
+            "Default 75 °/s",
         ] {
             text(&source, label);
         }
-        assert!(visible_text(&source, "添加组件").is_none());
-        let refresh = text(&source, "重新核对");
+        assert!(visible_text(&source, "Add Component").is_none());
+        let refresh = text(&source, "Verify Again");
         for _ in 0..3 {
-            assert_eq!(text(&frame(&mut app, vec![], None).0, "重新核对"), refresh);
+            assert_eq!(
+                text(&frame(&mut app, vec![], None).0, "Verify Again"),
+                refresh
+            );
         }
         frame(&mut app, vec![key(egui::Key::Escape)], None);
         let (back, _) = frame(&mut app, vec![], None);
@@ -106,9 +109,9 @@ fn plugin_inspector_at_three_widths() {
         let (screen, canvas) = frame(&mut app, vec![], Some(&shot("bobber")));
         assert_eq!(canvas, area);
         for label in [
-            "启动授权已匹配",
-            "默认 0.6 m",
-            "默认 0.5 Hz",
+            "Startup trust matched",
+            "Default 0.6 m",
+            "Default 0.5 Hz",
             "RustBobber #9",
         ] {
             text(&screen, label);
@@ -212,13 +215,13 @@ fn assert_save_rejected(ui: &mut HierarchyUi<'_>, root: &Path) {
     let status = ui.app.status.clone();
     click(ui, "Save");
     assert_eq!(ui.app.status, status, "运行态的 Save 控件必须禁用");
-    assert_eq!(ui.app.state.save().unwrap_err(), "Play 期间不能保存");
+    assert_eq!(ui.app.state.save().unwrap_err(), "Stop Play before saving");
     assert_eq!(
         ui.app
             .state
             .save_as(root.join("play-save-must-not-exist.json"))
             .unwrap_err(),
-        "Play 期间不能保存"
+        "Stop Play before saving"
     );
 }
 

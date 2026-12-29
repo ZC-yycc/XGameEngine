@@ -544,7 +544,7 @@ UI 元素也是实体（`ui.element`），id 与其它实体通用。颜色参�
 
 | 函数 | 说明 |
 |---|---|
-| `ui_set_text(ctx, id, text)` | 写入普通文本或[六语词条引用](../xgc/docs/user-guide.md#六语界面) |
+| `ui_set_text(ctx, id, text)` | 写入普通文本或[多语言词条引用](../xgc/docs/user-guide.md#六语界面) |
 | `ui_text(ctx, id)` | 读回原始文本，含词条 ID 和参数。显示时才翻译。不存在返回空串 |
 | `ui_set_text_size(ctx, id, size)` | 字号（像素） |
 | `ui_set_text_color(ctx, id, r, g, b, a)` | 文字颜色 |

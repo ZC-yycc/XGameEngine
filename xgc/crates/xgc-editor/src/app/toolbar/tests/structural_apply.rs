@@ -54,7 +54,7 @@ fn toolbar_structural_apply_native_project() {
     let member_transform = raw_fields(&asset_world, 37, Transform::ID);
     let member_parent = raw_fields(&asset_world, 37, Parent::ID);
 
-    // ① 加组件：内建 Velocity、插件注册键 behaviors.spinner、script.lua 及其路径。
+    // ① 加组件：Built-in Velocity、插件注册键 behaviors.spinner、script.lua 及其路径。
     state.add_component(entity, "core.velocity").unwrap();
     state.add_component(entity, "behaviors.spinner").unwrap();
     state.add_component(entity, "script.lua").unwrap();
@@ -71,7 +71,7 @@ fn toolbar_structural_apply_native_project() {
     let now = Instant::now();
     click(&mut app, &ctx, now, "Apply");
     assert_eq!(std::fs::read(&asset_path).unwrap(), asset_before_bytes);
-    click(&mut app, &ctx, now, "确认写回");
+    click(&mut app, &ctx, now, "Apply");
     assert!(
         app.status
             .as_deref()
@@ -134,7 +134,7 @@ fn toolbar_structural_apply_native_project() {
     assert_eq!(app.state.selected(), Some(entity));
     // 保存第一轮：草稿场景落盘，与编辑器世界一致。
     click(&mut app, &ctx, now, "Save");
-    assert_eq!(app.status.as_deref(), Some("已保存"));
+    assert_eq!(app.status.as_deref(), Some("Saved"));
     assert_eq!(
         load_world(&scene_path).unwrap(),
         app.state.world().world_data()
@@ -159,7 +159,7 @@ fn toolbar_structural_apply_native_project() {
     let previous = std::fs::read(&asset_path).unwrap();
     click(&mut app, &ctx, now, "Apply");
     assert_eq!(std::fs::read(&asset_path).unwrap(), previous);
-    click(&mut app, &ctx, now, "确认写回");
+    click(&mut app, &ctx, now, "Apply");
     assert!(
         app.status
             .as_deref()
@@ -175,7 +175,7 @@ fn toolbar_structural_apply_native_project() {
     check_asset(&["Scripts/Spinner.lua", "Scripts/Jumper.lua"], false, false);
     assert_eq!(std::fs::read(&meta_path).unwrap(), meta_bytes);
     click(&mut app, &ctx, now, "Save");
-    assert_eq!(app.status.as_deref(), Some("已保存"));
+    assert_eq!(app.status.as_deref(), Some("Saved"));
     let saved = load_world(&scene_path).unwrap();
     assert_eq!(saved, app.state.world().world_data());
     println!(

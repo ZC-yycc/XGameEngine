@@ -20,7 +20,7 @@ impl EditorState {
         position: Option<[f32; 3]>,
     ) -> Result<EntityId, String> {
         if self.is_playing() {
-            return Err("Play 期间不能实例化预制体".to_string());
+            return Err("Stop Play before instantiating prefabs".to_string());
         }
         let (data, source) = match self.project_root() {
             Some(root) => {
@@ -35,7 +35,7 @@ impl EditorState {
                 let path = canonical_prefab_path(path)?;
                 let source = path
                     .to_str()
-                    .ok_or_else(|| format!("预制体路径无法编码为 UTF-8：{}", path.display()))?
+                    .ok_or_else(|| format!("Prefab path is not valid UTF-8  {}", path.display()))?
                     .to_owned();
                 (load_standalone(&path, self.component_registry())?, source)
             }
@@ -55,7 +55,7 @@ impl EditorState {
 
     pub fn revert_selected_prefab(&mut self) -> Result<usize, String> {
         if self.is_playing() {
-            return Err("Play 期间不能 Revert 预制体".to_string());
+            return Err("Stop Play before reverting prefabs".to_string());
         }
         let (selected, source) = self.selected_prefab_source()?;
         let (_, data) =
@@ -104,11 +104,11 @@ impl EditorState {
         field: &str,
     ) -> Result<(PathBuf, Plan), String> {
         if self.is_playing() {
-            return Err("Play 期间不能还原预制体字段".into());
+            return Err("Stop Play before reverting fields".into());
         }
         let source = &self
             .prefab_instance(entity)
-            .ok_or("实体没有预制体来源")?
+            .ok_or("Entity has no prefab source")?
             .source;
         let registry = self.component_registry();
         let (path, data) = load_instance_prefab(self.project_root(), source, registry)?;
@@ -127,10 +127,10 @@ impl EditorState {
     }
 
     fn selected_prefab_source(&self) -> Result<(EntityId, &str), String> {
-        let selected = self.selected.ok_or("没有选中实体")?;
+        let selected = self.selected.ok_or("No entity selected")?;
         let source = &self
             .prefab_instance(selected)
-            .ok_or("选中的实体没有预制体来源")?
+            .ok_or("Selected entity has no prefab source")?
             .source;
         Ok((selected, source))
     }

@@ -327,11 +327,11 @@ impl CityUi {
         assert_ne!(edited_hash, fixture.initial_hash);
 
         let undo_frame = self.click(undo, track);
-        assert_eq!(self.app.status.as_deref(), Some("已撤销"));
+        assert_eq!(self.app.status.as_deref(), Some("Undone"));
         assert_eq!(self.world().state_hash(), fixture.initial_hash);
         assert!(self.app.state.can_redo());
         let redo_frame = self.click(redo, track);
-        assert_eq!(self.app.status.as_deref(), Some("已重做"));
+        assert_eq!(self.app.status.as_deref(), Some("Redone"));
         assert_eq!(self.world().state_hash(), edited_hash);
         self.click(undo, false);
         assert_eq!(self.world().state_hash(), fixture.initial_hash);

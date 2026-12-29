@@ -9,17 +9,20 @@ use xgc_world::{UiElement, UiLayout, UiLayoutTree, World};
 
 mod handles;
 mod inspector;
+mod probe;
 pub(super) use inspector::{label, prepare};
 
 pub(super) struct Canvas {
     pub(super) size: [u32; 2],
     pub(super) text: GameText,
+    languages: Vec<Language>,
     font: Option<FontAtlas>,
     anchors: bool,
     original: bool,
     // 原大显示在切入或切换目标时取景一次，拖动中不跟随目标移动。
     center: Option<(EntityId, Pos2)>,
     drag: Option<handles::Drag>,
+    probe: Option<probe::Probe>,
 }
 
 fn rect([x, y, w, h]: [f32; 4]) -> Rect {
@@ -49,16 +52,49 @@ fn load_text(state: &EditorState, language: Language) -> Result<GameText, String
     })
 }
 
+// 只显示项目提供的译文。单语工程也要正确标出预览的实际语言。
+fn preview_languages(text: &mut GameText) -> Vec<Language> {
+    let languages: Vec<_> = Language::ALL
+        .into_iter()
+        .filter(|lang| {
+            text.catalog
+                .translations()
+                .any(|(_, code, _)| code == lang.code())
+        })
+        .collect();
+    if !languages.contains(&text.language) {
+        if let Some(first) = languages.first() {
+            text.language = *first;
+        }
+    }
+    languages
+}
+
+#[test]
+fn preview_uses_an_authored_language_even_without_an_english_entry() {
+    let mut text = GameText {
+        language: Language::English,
+        catalog: TextCatalog::parse(r#"{"city":{"ja":"東京"}}"#.as_bytes()).unwrap(),
+        ..Default::default()
+    };
+    assert_eq!(preview_languages(&mut text), [Language::Japanese]);
+    assert_eq!(text.language, Language::Japanese);
+    assert_eq!(text.display("loc://city").unwrap(), "東京");
+}
+
 impl Canvas {
     fn new(state: &EditorState) -> Result<Self, String> {
+        let mut text = load_text(state, Language::English)?;
         Ok(Self {
             size: DEFAULT_UI_VIEWPORT,
-            text: load_text(state, Language::default())?,
+            languages: preview_languages(&mut text),
+            text,
             font: FontAtlas::load(),
             anchors: false,
             original: false,
             center: None,
             drag: None,
+            probe: None,
         })
     }
 
@@ -66,7 +102,18 @@ impl Canvas {
         self.drag.is_some()
     }
 
+    pub(super) fn testing(&self) -> bool {
+        self.probe.is_some()
+    }
+
+    pub(super) fn end_test(&mut self) -> bool {
+        self.probe.take().is_some()
+    }
+
     pub(super) fn world<'a>(&'a self, state: &'a EditorState) -> &'a World {
+        if let Some(probe) = &self.probe {
+            return &probe.world;
+        }
         self.drag
             .as_ref()
             .map_or_else(|| state.world(), |d| &d.preview)
@@ -120,6 +167,20 @@ impl EditorApp<'_> {
         {
             canvas.drag = None;
         }
+        if let Some(test) = &mut canvas.probe {
+            if self.prompt.is_some() {
+                test.cancel_press();
+            }
+            if test.world.revision() != self.state.world().revision() || test.size != canvas.size {
+                match probe::Probe::new(&self.state, canvas.size, false) {
+                    Ok(next) => *test = next,
+                    Err(err) => {
+                        canvas.probe = None;
+                        self.status = Some(err);
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn hud_toolbar(&mut self, ui: &mut Ui) {
@@ -133,11 +194,11 @@ impl EditorApp<'_> {
             close = tool(
                 ui,
                 Icon::Cube,
-                if compact { "场景" } else { "返回场景" },
+                if compact { "Scene" } else { "Back to Scene" },
                 BLUE,
                 false,
             )
-            .on_hover_text("返回场景   Esc")
+            .on_hover_text("Back to Scene   Esc")
             .clicked();
             let label = |[w, h]: [u32; 2]| format!("{w} × {h}");
             egui::ComboBox::from_id_salt("hud-size")
@@ -155,37 +216,52 @@ impl EditorApp<'_> {
                     }
                 })
                 .response
-                .on_hover_text("预览分辨率");
-            egui::ComboBox::from_id_salt("hud-language")
-                .width(92.)
-                .selected_text(canvas.text.language.native_name())
-                .show_ui(ui, |ui| {
-                    for lang in Language::ALL {
-                        ui.selectable_value(&mut canvas.text.language, lang, lang.native_name());
+                .on_hover_text("Preview resolution");
+            if !canvas.languages.is_empty() {
+                egui::ComboBox::from_id_salt("game-text-preview")
+                    .width(120.)
+                    .selected_text(format!("Game text  {}", canvas.text.language.code()))
+                    .show_ui(ui, |ui| {
+                        for &lang in &canvas.languages {
+                            ui.selectable_value(&mut canvas.text.language, lang, lang.code());
+                        }
+                    })
+                    .response
+                    .on_hover_text("Preview game content with default key bindings");
+            }
+            if !canvas.testing() {
+                ui.toggle_value(&mut canvas.anchors, "Anchors")
+                    .on_hover_text("Drag to reposition anchors without moving the element. Shift-drag to split joined anchors.");
+            }
+            if ui.button(if canvas.testing() { "Edit Layout" } else { "Test Input" })
+                .on_hover_text("Test pointer and keyboard input without running scripts").clicked() {
+                if !canvas.end_test() {
+                    match probe::Probe::new(&self.state, canvas.size, true) {
+                        Ok(test) => canvas.probe = Some(test),
+                        Err(err) => self.status = Some(err),
                     }
-                })
-                .response
-                .on_hover_text("预览语言，按键使用工程默认绑定");
-            ui.toggle_value(&mut canvas.anchors, "锚点")
-                .on_hover_text("拖动锚点保持元素位置。按住 Shift 拖动重合锚点可拆分右下角");
+                }
+                ui.ctx().request_repaint();
+            }
             if ui
-                .toggle_value(&mut canvas.original, "原大")
-                .on_hover_text("以实际像素查看所选对象，关闭后显示全幅")
+                .toggle_value(&mut canvas.original, "1:1")
+                .on_hover_text("View the selection at actual size. Toggle off to fit the canvas.")
                 .changed()
             {
                 canvas.center = None;
             }
             if tool(ui, Icon::Refresh, "", INK, false)
-                .on_hover_text("重新读取词条和工程按键")
+                .on_hover_text("Reload game text and default controls")
                 .clicked()
             {
                 match load_text(&self.state, canvas.text.language) {
-                    Ok(text) => {
+                    Ok(mut text) => {
+                        canvas.languages = preview_languages(&mut text);
                         canvas.text = text;
                         self.status = None;
                     }
                     Err(e) => {
-                        self.status = Some(format!("刷新失败，仍显示上次结果  {e}"));
+                        self.status = Some(format!("Refresh failed. Showing previous data. {e}"));
                     }
                 }
             }
@@ -201,6 +277,7 @@ impl EditorApp<'_> {
         area: Rect,
         texture: egui::TextureId,
     ) -> Result<(), String> {
+        self.sync_hud();
         let Some(id) = self.state.selected() else {
             return Ok(());
         };
@@ -216,8 +293,17 @@ impl EditorApp<'_> {
         let Some(image) = canvas.image(ui, area, id, layout) else {
             return Ok(());
         };
-        let response = ui.allocate_rect(area, egui::Sense::click_and_drag());
-        let picked = canvas.interact(&response, &mut self.state, &tree, id, image)?;
+        let picked = if let Some(test) = &mut canvas.probe {
+            let response = ui.interact(
+                area,
+                egui::Id::new("hud-input-test"),
+                egui::Sense::click_and_drag(),
+            );
+            test.input(&response, image, self.prompt.is_none())
+        } else {
+            let response = ui.allocate_rect(area, egui::Sense::click_and_drag());
+            canvas.interact(&response, &mut self.state, &tree, id, image)?
+        };
         if let Some(picked) = picked {
             self.reveal_object(picked);
         }
@@ -230,9 +316,13 @@ impl EditorApp<'_> {
             egui::Color32::WHITE,
         );
         if let (Some(canvas), Some(selected)) = (&self.hud, self.state.selected()) {
-            let world = canvas.world(&self.state);
-            tree.resolve(world, canvas.size.map(|x| x as f32));
-            canvas.handles(&painter, &tree, world, selected, image);
+            if let Some(test) = &canvas.probe {
+                test.draw(&painter, selected, image);
+            } else {
+                let world = canvas.world(&self.state);
+                tree.resolve(world, canvas.size.map(|x| x as f32));
+                canvas.handles(&painter, &tree, world, selected, image);
+            }
         }
         Ok(())
     }

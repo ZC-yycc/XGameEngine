@@ -63,15 +63,15 @@ fn change_only_middle_mount_and_reopen() {
     let before = fs::read(&scene).unwrap();
     click(&mut ui, "Spinner.lua");
     let output = ui.frame(vec![]);
-    text(&output, "选择脚本");
+    text(&output, "Select Script");
     text(&output, "#16 Spinner    script.lua.paths[1]");
     assert!(visible_text(&output, "Scripts/wrong.mat").is_none());
     text(&output, "Scripts/bad.lua");
-    click(&mut ui, "搜索脚本路径");
+    click(&mut ui, "Search Script paths");
     ui.frame(vec![egui::Event::Text("juMP".into())]);
     assert!(visible_text(&ui.frame(vec![]), "Scripts/bad.lua").is_none());
     click(&mut ui, "Scripts/Jumper.lua");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     assert_eq!(mounts(&ui.app.state, ID), [START, JUMP, END]);
     ui.app.state.undo().unwrap();
     assert_eq!(mounts(&ui.app.state, ID), [START, SPIN, END]);
@@ -89,20 +89,20 @@ fn change_only_middle_mount_and_reopen() {
 fn append_checks_syntax_without_executing_and_rechecks_source_before_apply() {
     let tmp = fixture(&[]);
     let mut ui = workspace(&tmp);
-    click(&mut ui, "添加脚本");
+    click(&mut ui, "Add Script");
     click(&mut ui, "Scripts/bad.lua");
-    text(&ui.frame(vec![]), "语法错误 · 第 2 行");
-    click(&mut ui, "应用脚本");
+    text(&ui.frame(vec![]), "Syntax error at line 2");
+    click(&mut ui, "Apply Script");
     assert!(ui.app.prompt.is_some() && !ui.app.state.is_dirty());
     click(&mut ui, START);
     let out = ui.frame(vec![]);
-    text(&out, "语法通过 · 未执行");
+    text(&out, "Syntax OK   Not executed");
     text(&out, "error('preview must not execute')");
     fs::write(tmp.0.join(START), "return 4").unwrap();
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     assert!(ui.app.prompt.is_some() && !ui.app.state.can_undo());
-    click(&mut ui, "刷新");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Apply Script");
     assert_eq!(mounts(&ui.app.state, ID), [START]);
     assert!(!tmp.0.join("Scripts/start.lua.meta").exists());
 }
@@ -113,9 +113,9 @@ fn drag_rejects_wrong_type_and_bad_code_then_appends_and_replaces() {
     let mut ui = workspace(&tmp);
     drag(&mut ui, "wrong.mat", "Spinner.lua");
     assert!(ui.app.status.as_deref().unwrap().contains("paths[0]"));
-    drag(&mut ui, "bad.lua", "添加脚本");
+    drag(&mut ui, "bad.lua", "Add Script");
     assert!(!ui.app.state.can_undo());
-    drag(&mut ui, "Jumper.lua", "添加脚本");
+    drag(&mut ui, "Jumper.lua", "Add Script");
     assert_eq!(mounts(&ui.app.state, ID), [SPIN, END, JUMP]);
     drag(&mut ui, "start.lua", "end.lua");
     assert_eq!(mounts(&ui.app.state, ID), [SPIN, START, JUMP]);
@@ -129,19 +129,19 @@ fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
     let mut ui = workspace(&tmp);
     ui.app.state.select(None);
     click(&mut ui, "Content Browser");
-    click(&mut ui, "脚本引用");
-    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "Scripts");
+    text(&ui.frame(vec![]), "Broken references 1");
     click(&mut ui, "showcase.json    #16 Spinner    paths[1]");
     assert_eq!(ui.app.state.selected(), Some(ID));
     assert_eq!(ui.app.field_query, "script.lua");
-    click(&mut ui, "引用异常");
+    click(&mut ui, "Broken reference");
     text(&ui.frame(vec![]), "#16 Spinner    script.lua.paths[1]");
     click(&mut ui, "Scripts/Spinner.lua");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 2");
+    text(&out, "References 2");
     text(&out, "showcase.json    #16 Spinner    paths[0]");
     text(&out, "showcase.json    #16 Spinner    paths[2]");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(!ui.app.state.is_dirty());
     assert_eq!(mounts(&ui.app.state, ID), [SPIN, "gone.lua", SPIN]);
 }
@@ -170,13 +170,13 @@ fn dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder() {
     };
     let mut ui = workspace(&tmp);
     verify(&mut ui.app.state, 20.);
-    click(&mut ui, "下移");
+    click(&mut ui, "Down");
     assert_eq!(mounts(&ui.app.state, ID), [END, START]);
     click(&mut ui, "Save");
     let mut ui = workspace(&tmp);
     verify(&mut ui.app.state, 10.);
     click(&mut ui, "end.lua");
-    click(&mut ui, "移除挂载");
+    click(&mut ui, "Remove Script");
     assert_eq!(mounts(&ui.app.state, ID), [START]);
     ui.app.state.undo().unwrap();
     assert_eq!(mounts(&ui.app.state, ID), [END, START]);
@@ -208,20 +208,20 @@ fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_ind
     .unwrap();
     click(&mut ui, "Spinner.lua");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 3");
+    text(&out, "References 3");
     text(&out, "Prefabs/test.prefab.json    #20 Spinner    paths[24]");
     click(&mut ui, "Scripts/Jumper.lua");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 2");
+    text(&ui.frame(vec![]), "References 2");
     click(&mut ui, "empty.json    #20 Spinner    paths[24]");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty());
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
     click(&mut ui, "empty.json    #20 Spinner    paths[24]");
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.selected(), Some(other));
     assert_eq!(ui.app.field_query, "script.lua");
     for _ in 0..20 {
@@ -242,8 +242,8 @@ fn lua_search_path_same_name_and_duplicate_guid() {
     xgc_store::save_project(&path, &manifest).unwrap();
     let mut ui = workspace(&tmp);
     click(&mut ui, "Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 1");
-    click(&mut ui, "应用脚本");
+    text(&ui.frame(vec![]), "References 1");
+    click(&mut ui, "Apply Script");
     assert!(!ui.app.state.is_dirty());
     fs::create_dir(tmp.0.join("Library")).unwrap();
     fs::write(tmp.0.join("Library/Spinner.lua"), "return 3").unwrap();
@@ -253,15 +253,15 @@ fn lua_search_path_same_name_and_duplicate_guid() {
     )
     .unwrap();
     click(&mut ui, "Spinner.lua");
-    click(&mut ui, "刷新");
-    text(&ui.frame(vec![]), "引用位置 0");
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "References 0");
     click(&mut ui, "Library/Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 1");
+    text(&ui.frame(vec![]), "References 1");
     click(&mut ui, "Scripts/Jumper.lua");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
     click(&mut ui, "Library/Spinner.lua");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     assert_eq!(mounts(&ui.app.state, ID), ["Spinner.lua"]);
     assert!(!ui.app.state.can_undo());
 }
@@ -295,9 +295,9 @@ fn source_preview_reveals_late_syntax_error_and_never_writes() {
         ui.frame(vec![]);
     }
     let out = ui.frame(vec![]);
-    text(&out, "语法错误 · 第 60 行");
+    text(&out, "Syntax error at line 60");
     text(&out, "local =");
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert_eq!(snapshot(), before);
     assert!(!ui.app.state.is_dirty());
 }
@@ -336,9 +336,9 @@ fn xgame_script_picker_at_three_widths() {
         let scene = target.join("scenes/showcase.json");
         let before = fs::read(&scene).unwrap();
         for path in [mid, tail] {
-            press(width, &mut frame, &mut app, "添加脚本", None);
+            press(width, &mut frame, &mut app, "Add Script", None);
             press(width, &mut frame, &mut app, path, None);
-            press(width, &mut frame, &mut app, "应用脚本", None);
+            press(width, &mut frame, &mut app, "Apply Script", None);
         }
         assert_eq!(mounts(&app.state, ID), [SPIN, mid, tail]);
         press(
@@ -353,7 +353,7 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "应用脚本",
+            "Apply Script",
             Some(&shot("error")),
         );
         assert_eq!(mounts(&app.state, ID), [SPIN, mid, tail]);
@@ -369,7 +369,7 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "搜索脚本路径",
+            "Search Script paths",
             Some(&shot("other")),
         );
         frame(&mut app, vec![egui::Event::Text("Jumper".into())], None);
@@ -378,7 +378,7 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "应用脚本",
+            "Apply Script",
             Some(&shot("preview")),
         );
         assert_eq!(mounts(&app.state, ID), [SPIN, JUMP, tail]);
@@ -412,10 +412,10 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "脚本引用",
+            "Scripts",
             Some(&shot("browser")),
         );
-        text(&frame(&mut app, vec![], None).0, "异常引用 0");
+        text(&frame(&mut app, vec![], None).0, "Broken references 0");
         assert!(!app.state.is_dirty());
     }
 }

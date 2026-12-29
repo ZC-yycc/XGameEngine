@@ -23,7 +23,7 @@ fn play(audio: &AudioPreview, source: Option<&AudioSource>) -> Result<ClipPlayer
 fn summary(s: &AudioSource) -> String {
     let volume = xgc_world::audio_volume(s.volume);
     let gain = if volume == 0. {
-        "静音".to_owned()
+        "Muted".to_owned()
     } else if volume < 0.01 {
         "<1%".to_owned()
     } else if volume > 0.99 && volume < 1. {
@@ -32,13 +32,13 @@ fn summary(s: &AudioSource) -> String {
         format!("{:.0}%", volume * 100.)
     };
     format!(
-        "{gain}    {:.2} 倍    {}",
+        "{gain}    {:.2}×    {}",
         xgc_sim::audio_pitch(s.pitch),
-        if s.looping { "循环" } else { "单次" }
+        if s.looping { "Loop" } else { "Once" }
     )
 }
 
-const PARAMETERS: &str = "按音量、音高和循环试听，忽略总线与距离衰减";
+const PARAMETERS: &str = "Preview volume, pitch and loop without bus or distance attenuation";
 
 #[derive(Default)]
 pub(in crate::app) struct SourceAudition {
@@ -82,18 +82,18 @@ impl SourceAudition {
         let path = library.and_then(|l| l.resolve(Binding::Audio, &s.clip));
         ui.horizontal(|ui| {
             if self.current.is_some() {
-                if tool(ui, Icon::Stop, "停止试听", AXES[0], false).clicked() {
+                if tool(ui, Icon::Stop, "Stop Preview", AXES[0], false).clicked() {
                     self.current = None;
                 }
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(30));
             } else if ui
                 .add_enabled_ui(path.is_some(), |ui| {
-                    tool(ui, Icon::Play, "试听音源", BLUE, false)
+                    tool(ui, Icon::Play, "Preview Source", BLUE, false)
                 })
                 .inner
                 .on_hover_text(PARAMETERS)
-                .on_disabled_hover_text("先选择工程中的 WAV 文件")
+                .on_disabled_hover_text("Select a WAV file in the project first")
                 .clicked()
             {
                 self.error = None;
@@ -102,7 +102,7 @@ impl SourceAudition {
                         .preview_resource(Binding::Audio, path)
                         .and_then(|preview| {
                             let Preview::Audio(audio) = preview else {
-                                return Err("不是音频文件".into());
+                                return Err("Not an audio file".into());
                             };
                             play(&audio, Some(s))
                         });
@@ -165,12 +165,12 @@ impl Audition {
         }
         let clip = &audio.clip;
         response.on_hover_text(format!(
-            "各声道峰值包络，共 {} 帧。仅显示时归一化",
+            "Channel peaks over {} frames. Normalized for display only.",
             clip.frames()
         ));
         ui.horizontal(|ui| {
             ui.label(format!(
-                "{:.3} 秒    {} Hz    {} 声道",
+                "{:.3} s    {} Hz    Channels {}",
                 clip.duration(),
                 clip.sample_rate,
                 clip.channels
@@ -178,10 +178,10 @@ impl Audition {
             let level = if max > 0. {
                 format!("{:.1} dBFS", 20. * max.log10())
             } else {
-                "静音".into()
+                "Muted".into()
             };
             ui.colored_label(if max > 1. { GOLD } else { MUTED }, level)
-                .on_hover_text("源文件数字峰值");
+                .on_hover_text("Source peak");
         });
         ui.horizontal(|ui| {
             self.button(ui, audio, None);
@@ -205,11 +205,12 @@ impl Audition {
             .as_ref()
             .is_some_and(|(mode, _)| *mode == params);
         let action = if active {
-            tool(ui, Icon::Stop, "停止试听", AXES[0], false)
+            tool(ui, Icon::Stop, "Stop Preview", AXES[0], false)
         } else if params {
-            tool(ui, Icon::Play, "试听参数", BLUE, false).on_hover_text(PARAMETERS)
+            tool(ui, Icon::Play, "Preview settings", BLUE, false).on_hover_text(PARAMETERS)
         } else {
-            tool(ui, Icon::Play, "试听原音", BLUE, false).on_hover_text("按原速播放原文件一次")
+            tool(ui, Icon::Play, "Play Original", BLUE, false)
+                .on_hover_text("Play once at the original speed")
         };
         if action.clicked() {
             self.error = None;
@@ -217,7 +218,7 @@ impl Audition {
             if !active {
                 match play(audio, source) {
                     Ok(player) => self.player = Some((params, player)),
-                    Err(e) => self.error = Some(format!("无法试听，{e}")),
+                    Err(e) => self.error = Some(format!("Preview unavailable. {e}")),
                 }
             }
             ui.ctx().request_repaint();

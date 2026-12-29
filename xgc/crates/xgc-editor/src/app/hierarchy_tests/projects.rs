@@ -14,8 +14,8 @@ fn enter(ui: &mut HierarchyUi<'_>, value: &str) {
 }
 
 fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
-    click(ui, "工程");
-    text(&ui.frame(vec![]), "新建工程");
+    click(ui, "Project");
+    text(&ui.frame(vec![]), "New Project");
     enter(ui, root.to_str().unwrap());
 }
 
@@ -29,7 +29,7 @@ fn new_project_controls_reach_lua_and_follow_author_edits() {
     let root = tmp.0.join("试走");
     let mut ui = blank();
     form(&mut ui, &root);
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Create Project");
     fs::write(
         root.join("Scripts/Walk.lua"),
         r#"function update(ctx)
@@ -40,10 +40,10 @@ fn new_project_controls_reach_lua_and_follow_author_edits() {
     click(&mut ui, "Entity");
     let id = ui.app.state.entities()[0].id;
     ui.app.state.add_component(id, "script.lua").unwrap();
-    click(&mut ui, "添加脚本");
-    click(&mut ui, "刷新");
+    click(&mut ui, "Add Script");
+    click(&mut ui, "Refresh");
     click(&mut ui, "Scripts/Walk.lua");
-    click(&mut ui, "应用脚本");
+    click(&mut ui, "Apply Script");
     click(&mut ui, "Save");
     let file = root.join("project.xgc");
     let manifest = fs::read(&file).unwrap();
@@ -89,7 +89,7 @@ fn build_two_scenes_change_order_and_reopen_by_explicit_entry() {
     form(&mut ui, &root);
     click(&mut ui, "Main");
     enter(&mut ui, "跳台关");
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Create Project");
     let file = root.join("project.xgc");
     assert_eq!(
         ui.app.state.project_name(),
@@ -103,26 +103,26 @@ fn build_two_scenes_change_order_and_reopen_by_explicit_entry() {
     click(&mut ui, "Entity");
     click(&mut ui, "Save");
     let id = ui.app.state.entities()[0].id;
-    click(&mut ui, "场景管理");
+    click(&mut ui, "Scenes");
     enter(&mut ui, "通关 画面");
-    click(&mut ui, "保存并添加");
+    click(&mut ui, "Save and Add");
     click(&mut ui, "通关 画面");
     click(&mut ui, "Entity");
     click(&mut ui, "Save");
     let second = ui.app.state.entities()[0].id;
     assert_ne!(second, id);
-    click(&mut ui, "场景管理");
-    click(&mut ui, "下移");
-    click(&mut ui, "保存设置");
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Down");
+    click(&mut ui, "Save Settings");
     let manifest = load_project(&file).unwrap();
     assert_eq!(
         manifest.scene_catalog.build_order,
         ["scenes/通关 画面.json", "scenes/跳台关.json"]
     );
     assert_eq!(EditorState::open(&root).unwrap().entities()[0].id, id);
-    click(&mut ui, "场景管理");
-    click(&mut ui, "设为入口");
-    click(&mut ui, "保存设置");
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Set Startup");
+    click(&mut ui, "Save Settings");
     let mut reopened = EditorState::open(&file).unwrap();
     assert_eq!(reopened.current_scene(), Some("scenes/通关 画面.json"));
     assert_eq!(reopened.entities()[0].id, second);
@@ -142,18 +142,18 @@ fn existing_files_and_draft_survive_create_or_import_errors() {
     fs::write(root.join("用户.txt"), "保留").unwrap();
     let mut ui = blank();
     form(&mut ui, &root);
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Create Project");
     assert!(ui.app.prompt.is_some());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     click(&mut ui, "Entity");
     let world = ui.app.state.world().world_data();
-    click(&mut ui, "工程");
-    click(&mut ui, "打开工程");
+    click(&mut ui, "Project");
+    click(&mut ui, "Open Project");
     enter(&mut ui, root.to_str().unwrap());
-    click(&mut ui, "打开");
-    if visible_text(&ui.frame(vec![]), "放弃并打开").is_some() {
-        click(&mut ui, "放弃并打开");
+    click(&mut ui, "Open");
+    if visible_text(&ui.frame(vec![]), "Discard and Open").is_some() {
+        click(&mut ui, "Discard and Open");
     }
     assert_eq!(ui.app.state.world().world_data(), world);
     assert!(ui.app.state.is_dirty());
@@ -167,10 +167,10 @@ fn import_copy_and_relocate_a_recent_project_without_rewriting_it() {
     let root = &project.0;
     let original = fs::read(root.join("project.xgc")).unwrap();
     let mut ui = blank();
-    click(&mut ui, "工程");
-    click(&mut ui, "打开工程");
+    click(&mut ui, "Project");
+    click(&mut ui, "Open Project");
     enter(&mut ui, root.join("project.xgc").to_str().unwrap());
-    click(&mut ui, "打开");
+    click(&mut ui, "Open");
     assert_eq!(ui.app.state.project_name(), Some("首帧"));
     let tmp = Scratch::new();
     let dest = tmp.0.join("移动 后");
@@ -178,18 +178,18 @@ fn import_copy_and_relocate_a_recent_project_without_rewriting_it() {
     for name in ["project.xgc", "showcase.json", "empty.json"] {
         fs::rename(root.join(name), dest.join(name)).unwrap();
     }
-    click(&mut ui, "工程");
-    click(&mut ui, "重新定位");
+    click(&mut ui, "Project");
+    click(&mut ui, "Locate");
     enter(&mut ui, dest.to_str().unwrap());
-    click(&mut ui, "打开");
+    click(&mut ui, "Open");
     assert_eq!(
         ui.app.state.project_root().unwrap().canonicalize().unwrap(),
         dest.canonicalize().unwrap()
     );
     assert_eq!(fs::read(dest.join("project.xgc")).unwrap(), original);
-    click(&mut ui, "工程");
+    click(&mut ui, "Project");
     let output = ui.frame(vec![]);
-    assert!(visible_text(&output, "重新定位").is_none());
+    assert!(visible_text(&output, "Locate").is_none());
     text(&output, "移动 后");
 }
 
@@ -203,18 +203,18 @@ fn new_scene_conflicts_do_not_touch_unregistered_files_or_drop_history() {
     let manifest = fs::read(root.join("project.xgc")).unwrap();
     fs::create_dir(root.join("scenes")).unwrap();
     fs::write(root.join("scenes/保留.json"), b"mine").unwrap();
-    click(&mut ui, "场景管理");
+    click(&mut ui, "Scenes");
     enter(&mut ui, "保留");
-    click(&mut ui, "保存并添加");
+    click(&mut ui, "Save and Add");
     assert!(ui.app.prompt.is_some());
     assert_eq!(fs::read(root.join("scenes/保留.json")).unwrap(), b"mine");
-    click(&mut ui, "取消");
-    click(&mut ui, "场景管理");
+    click(&mut ui, "Cancel");
+    click(&mut ui, "Scenes");
     enter(&mut ui, "冲突");
     let mut changed = load_project(&root.join("project.xgc")).unwrap();
     changed.name = "另一个窗口".into();
     xgc_store::save_project(&root.join("project.xgc"), &changed).unwrap();
-    click(&mut ui, "保存并添加");
+    click(&mut ui, "Save and Add");
     assert!(ui.app.prompt.is_some());
     assert!(!root.join("scenes/冲突.json").exists());
     assert_ne!(fs::read(root.join("project.xgc")).unwrap(), manifest);
@@ -231,9 +231,9 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
     let mut ui = blank();
     ui.app.recent = xgc_store::project::RecentProjects::at(list.clone());
     form(&mut ui, &root);
-    click(&mut ui, "示例");
-    text(&ui.frame(vec![]), "基础键位写入 input.ron，可直接编辑。");
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Sample");
+    text(&ui.frame(vec![]), "Edit controls in input.ron.");
+    click(&mut ui, "Create Project");
     assert_eq!(ui.app.state.entities().len(), 2);
     assert_eq!(
         load_project(&root.join("project.xgc"))
@@ -259,20 +259,20 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
     assert_eq!(other.app.recent.roots().len(), 1);
     let target = tmp.0.join("另一个项目");
     form(&mut other, &target);
-    click(&mut other, "创建工程");
+    click(&mut other, "Create Project");
     click(&mut ui, "Entity");
     let before = ui.app.state.world().world_data();
     form(&mut ui, &tmp.0.join("取消的项目"));
-    click(&mut ui, "创建工程");
-    click(&mut ui, "取消");
+    click(&mut ui, "Create Project");
+    click(&mut ui, "Cancel");
     assert!(!tmp.0.join("取消的项目").exists());
     assert_eq!(ui.app.state.world().world_data(), before);
     assert!(ui.app.state.is_dirty());
-    click(&mut ui, "工程");
-    click(&mut ui, "打开工程");
+    click(&mut ui, "Project");
+    click(&mut ui, "Open Project");
     enter(&mut ui, target.to_str().unwrap());
-    click(&mut ui, "打开");
-    click(&mut ui, "保存并打开");
+    click(&mut ui, "Open");
+    click(&mut ui, "Save and Open");
     assert!(ui.app.state.entities().is_empty());
     assert!(!ui.app.state.can_undo());
     assert_eq!(
@@ -284,8 +284,8 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
     assert_eq!(recent.roots(), expected);
     let mut reopened = blank();
     reopened.app.recent = recent;
-    click(&mut reopened, "工程");
-    click(&mut reopened, "进入");
+    click(&mut reopened, "Project");
+    click(&mut reopened, "Open Recent");
     assert_eq!(reopened.app.state.project_name(), Some("另一个项目"));
     assert_eq!(
         xgc_store::project::RecentProjects::at(list).roots(),
@@ -299,7 +299,7 @@ fn scene_limits_and_other_sessions_id_reservations_are_preserved() {
     let root = tmp.0.join("边界验证");
     let mut ui = blank();
     form(&mut ui, &root);
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Create Project");
     let original = fs::read(root.join("project.xgc")).unwrap();
     let entry = "scenes/Main.json";
     let session = ui.app.state.project.as_mut().unwrap();
@@ -325,22 +325,22 @@ fn scene_limits_and_other_sessions_id_reservations_are_preserved() {
     let id = other.spawn_entity("外部实体").unwrap();
     let mut nested = blank();
     form(&mut nested, &root.join("嵌套"));
-    click(&mut nested, "创建工程");
+    click(&mut nested, "Create Project");
     assert!(!root.join("嵌套").exists());
-    click(&mut ui, "场景管理");
-    click(&mut ui, "移出顺序");
-    click(&mut ui, "保存设置");
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Exclude");
+    click(&mut ui, "Save Settings");
     let manifest = load_project(&root.join("project.xgc")).unwrap();
     assert_eq!(manifest.next_entity_id, id.raw() + 1);
     assert!(manifest.scene_catalog.build_order.is_empty());
     assert_eq!(manifest.scene_catalog.entry_scene, entry);
-    click(&mut ui, "场景管理");
-    click(&mut ui, "加入顺序");
-    click(&mut ui, "取消");
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Include");
+    click(&mut ui, "Cancel");
     assert_eq!(load_project(&root.join("project.xgc")).unwrap(), manifest);
-    click(&mut ui, "场景管理");
-    click(&mut ui, "加入顺序");
-    click(&mut ui, "保存设置");
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Include");
+    click(&mut ui, "Save Settings");
     assert_eq!(
         load_project(&root.join("project.xgc"))
             .unwrap()
@@ -394,23 +394,23 @@ fn project_workflow_at_three_widths() {
             }
         };
         // 各步均由按钮和文本输入驱动，输入期间不访问模板工程的作者入口。
-        press(&mut app, "工程", Some("source"), None);
+        press(&mut app, "Project", Some("source"), None);
         press(&mut app, "Main", None, Some(target.to_str().unwrap()));
-        press(&mut app, "创建工程", Some("create"), Some("跳台关"));
+        press(&mut app, "Create Project", Some("create"), Some("跳台关"));
         assert_eq!(
             app.state.project_name(),
             target.file_name().unwrap().to_str()
         );
         press(&mut app, "Entity", None, None);
         press(&mut app, "Save", None, None);
-        press(&mut app, "场景管理", None, None);
-        press(&mut app, "保存并添加", Some("add"), Some("通关 画面"));
+        press(&mut app, "Scenes", None, None);
+        press(&mut app, "Save and Add", Some("add"), Some("通关 画面"));
         press(&mut app, "通关 画面", None, None);
         press(&mut app, "Entity", None, None);
         press(&mut app, "Save", None, None);
-        press(&mut app, "场景管理", None, None);
-        press(&mut app, "下移", None, None);
-        press(&mut app, "保存设置", Some("order"), None);
+        press(&mut app, "Scenes", None, None);
+        press(&mut app, "Down", None, None);
+        press(&mut app, "Save Settings", Some("order"), None);
         press(&mut app, "Play", None, None);
         assert!(app.state.is_playing());
         press(&mut app, "Stop", Some("play"), None);
@@ -432,7 +432,7 @@ fn dropping_a_folder_shows_the_destination_before_creating_it() {
     let target = root.join("我的游戏 第三关");
     fs::create_dir(&target).unwrap();
     let mut ui = blank();
-    click(&mut ui, "工程");
+    click(&mut ui, "Project");
     ui.input(egui::RawInput {
         dropped_files: vec![egui::DroppedFile {
             path: Some(target.clone()),
@@ -442,6 +442,6 @@ fn dropping_a_folder_shows_the_destination_before_creating_it() {
     });
     text(&ui.frame(vec![]), "我的游戏 第三关");
     assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
-    click(&mut ui, "创建工程");
+    click(&mut ui, "Create Project");
     assert_eq!(ui.app.state.project_name(), Some("我的游戏 第三关"));
 }

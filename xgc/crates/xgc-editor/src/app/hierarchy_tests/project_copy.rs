@@ -72,7 +72,7 @@ fn long_project_recent_paths_distinguish_same_named_folders() {
     for root in &roots {
         ui.app.recent.remember(root, None).unwrap();
     }
-    click(&mut ui, "工程");
+    click(&mut ui, "Project");
     let shown = drawn_paths(&ui.frame(vec![]), false);
     for branch in ["作品甲", "作品乙"] {
         assert!(
@@ -80,7 +80,7 @@ fn long_project_recent_paths_distinguish_same_named_folders() {
             "最近工程实际显示 {shown:?}"
         );
     }
-    click(&mut ui, "进入");
+    click(&mut ui, "Open Recent");
     assert_eq!(
         ui.app.state.project_root().unwrap().canonicalize().unwrap(),
         roots[1].canonicalize().unwrap()
@@ -93,13 +93,13 @@ fn long_project_recent_paths_distinguish_same_named_folders() {
     );
     #[cfg(windows)]
     {
-        click(&mut ui, "导出游戏");
+        click(&mut ui, "Export Game");
         let paths = drawn_paths(&ui.frame(vec![]), false);
         assert!(
             paths.iter().any(|s| s.contains("作品乙")),
             "导出前仍可识别来源 {paths:?}"
         );
-        click(&mut ui, "取消");
+        click(&mut ui, "Cancel");
     }
     let before = fs::read(roots[0].join("scenes/Main.json")).unwrap();
     click(&mut ui, "Entity");
@@ -120,8 +120,8 @@ fn opening_a_recent_alias_replaces_only_the_clicked_row_on_disk() {
     ui.app.recent = xgc_store::project::RecentProjects::at(list.clone());
     ui.app.recent.remember(&first, None).unwrap();
     ui.app.recent.remember(&alias, None).unwrap();
-    click(&mut ui, "工程");
-    click(&mut ui, "进入");
+    click(&mut ui, "Project");
+    click(&mut ui, "Open Recent");
     let expected = [super::expected_project_path(&second), first];
     assert_eq!(ui.app.recent.roots(), expected);
     assert_eq!(
@@ -161,7 +161,7 @@ fn long_project_export_shows_the_source_folder() {
     let tmp = Scratch::new();
     let root = long_root(&tmp, "作品乙");
     let mut ui = workspace(&root);
-    click(&mut ui, "导出游戏");
+    click(&mut ui, "Export Game");
     let shown = drawn_paths(&ui.frame(vec![]), false);
     assert!(
         shown.iter().any(|s| s.ends_with(r"作品乙\跳台 试作 1440")),
@@ -174,22 +174,22 @@ fn long_project_export_shows_the_source_folder() {
 fn game_export_opens_from_the_project_bar_and_protects_drafts() {
     let source = static_project();
     let mut ui = workspace(&source.0);
-    click(&mut ui, "导出游戏");
+    click(&mut ui, "Export Game");
     let out = ui.frame(vec![]);
-    text(&out, "Windows 游戏导出");
-    text(&out, "开始导出");
-    click(&mut ui, "取消");
+    text(&out, "Export Windows Game");
+    text(&out, "Export");
+    click(&mut ui, "Cancel");
     assert!(ui.app.prompt.is_none());
     click(&mut ui, "Entity");
     assert!(ui.app.state.is_dirty());
-    click(&mut ui, "导出游戏");
-    text(&ui.frame(vec![]), "请先保存当前场景");
+    click(&mut ui, "Export Game");
+    text(&ui.frame(vec![]), "Save the current scene first");
     assert!(ui.app.state.is_dirty());
 }
 
 fn specify(ui: &mut HierarchyUi<'_>, path: &Path) {
-    click(ui, "另存工程");
-    text(&ui.frame(vec![]), "另存为独立工程");
+    click(ui, "Save As");
+    text(&ui.frame(vec![]), "Save Project As");
     ui.frame(vec![egui::Event::Text(path.display().to_string())]);
 }
 
@@ -206,18 +206,18 @@ fn distinguish_same_name_before_editing() {
     for file in ["project.xgc", "showcase.json", "empty.json"] {
         fs::copy(source.0.join(file), copy.join(file)).unwrap();
     }
-    for (path, label) in [(&source.0, "源码工程"), (&copy, "发布副本")] {
+    for (path, label) in [(&source.0, "Source project"), (&copy, "Build copy")] {
         let mut ui = workspace(path);
         let out = ui.frame(vec![]);
         let title = ui.app.window_title();
         let expected = super::expected_project_path(path);
         assert_eq!(
             title,
-            format!("XGC Editor  |  {label} · 首帧  |  {}", expected.display())
+            format!("XGC Editor  |  {label}   首帧  |  {}", expected.display())
         );
         text(&out, label);
-        text(&out, "打开目录");
-        text(&out, "另存工程");
+        text(&out, "Open Folder");
+        text(&out, "Save As");
         assert_eq!(ui.app.state.project_name(), Some("首帧"));
         assert!(!ui.app.state.is_dirty());
         assert!(ui.app.state.save_project_as(release.0.join("new")).is_err());
@@ -280,16 +280,16 @@ fn copy_includes_current_draft_and_reopens_with_its_own_history_and_ids() {
     ui.app.prefab_path = "old".into();
     ui.app.asset_query = "old".into();
     specify(&mut ui, &target);
-    let out = click(&mut ui, "保存并切换");
+    let out = click(&mut ui, "Save and Switch");
     let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(
         commands
             .iter()
             .any(|c| matches!(c, egui::ViewportCommand::Title(t)
-        if t.contains("独立工程") && t.contains("另一份 首帧"))),
+        if t.contains("Standalone") && t.contains("另一份 首帧"))),
         "{commands:?}"
     );
-    text(&ui.frame(vec![]), "独立工程");
+    text(&ui.frame(vec![]), "Standalone");
     assert!(
         ui.app.assets.is_none() && ui.app.prefab_path.is_empty() && ui.app.asset_query.is_empty()
     );
@@ -321,20 +321,20 @@ fn cancel_or_conflict_keeps_original_draft() {
     let id = ui.app.state.spawn_entity("草稿").unwrap();
     specify(&mut ui, &target);
     ui.frame(vec![key(egui::Key::Escape)]);
-    assert!(visible_text(&ui.frame(vec![]), "另存为独立工程").is_none());
+    assert!(visible_text(&ui.frame(vec![]), "Save Project As").is_none());
     assert!(!target.exists());
     specify(&mut ui, &target);
     let file = source.0.join("showcase.json");
     let mut external = fs::read(&file).unwrap();
     external.push(b' ');
     fs::write(&file, &external).unwrap();
-    click(&mut ui, "保存并切换");
-    text(&ui.frame(vec![]), "另存为独立工程");
+    click(&mut ui, "Save and Switch");
+    text(&ui.frame(vec![]), "Save Project As");
     text(
         &ui.frame(vec![]),
-        "另存工程失败：格式错误：当前场景已被外部修改，请重新打开场景",
+        "Cannot save project copy. 格式错误：当前场景已被外部修改，请重新打开场景",
     );
-    click(&mut ui, "取消");
+    click(&mut ui, "Cancel");
     assert!(!target.exists());
     assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
     assert!(ui.app.state.world().key(id).is_some());
@@ -498,13 +498,18 @@ fn copy_xgame_at_three_widths() {
             vec![egui::Event::Text(target.display().to_string())],
             Some(&out.join(format!("dialog-{width}.png"))),
         );
-        for label in ["另存为独立工程", "当前工程", "保存并切换", "取消"] {
+        for label in [
+            "Save Project As",
+            "Current project",
+            "Save and Switch",
+            "Cancel",
+        ] {
             text(&screen, label);
         }
-        let pos = text(&screen, "保存并切换");
+        let pos = text(&screen, "Save and Switch");
         assert_eq!(
             pos,
-            text(&empty, "保存并切换"),
+            text(&empty, "Save and Switch"),
             "输入长路径不应移动确认按钮"
         );
         frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
@@ -525,7 +530,7 @@ fn copy_xgame_at_three_widths() {
             vec![],
             Some(&out.join(format!("after-{width}.png"))),
         );
-        text(&screen, "独立工程");
+        text(&screen, "Standalone");
         assert!(!app.state.can_undo() && !app.state.is_dirty());
         assert_eq!(app.state.scenes().len(), 4);
         let reopened = EditorState::open(&target).unwrap();

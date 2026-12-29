@@ -8,31 +8,31 @@ pub(in crate::app) fn label(id: u32, path: &str) -> Option<&'static str> {
         return None;
     }
     Some(match path {
-        "anchor_min" => "左上锚点",
-        "anchor_max" => "右下锚点",
-        "offset_min" => "左上偏移",
-        "offset_max" => "右下偏移",
-        "visible" => "显示",
-        "kind" => "类型",
-        "interactable" => "允许交互",
-        "clip_children" => "裁剪子项",
-        "text" => "文本",
-        "text_size" => "字号 (px)",
-        "text_color" => "文字颜色",
-        "text_align" => "水平对齐",
-        "text_valign" => "垂直对齐",
-        "bold" => "粗体",
-        "wrap" => "自动换行",
-        "padding" => "内边距 (px)",
-        "border_width" => "边框 (px)",
-        "border_color" => "边框颜色",
-        "corner_radius" => "圆角 (px)",
-        "background" => "背景色",
-        "image_path" => "图片",
-        "image_mode" => "缩放方式",
-        "image_slice" => "九宫格边距",
-        "image_tint" => "着色",
-        "image_fill" => "填充比例",
+        "anchor_min" => "Min anchor",
+        "anchor_max" => "Max anchor",
+        "offset_min" => "Min offset",
+        "offset_max" => "Max offset",
+        "visible" => "Visible",
+        "kind" => "Type",
+        "interactable" => "Interactable",
+        "clip_children" => "Clip children",
+        "text" => "Text",
+        "text_size" => "Font size (px)",
+        "text_color" => "Text color",
+        "text_align" => "Horizontal align",
+        "text_valign" => "Vertical align",
+        "bold" => "Bold",
+        "wrap" => "Wrap text",
+        "padding" => "Padding (px)",
+        "border_width" => "Border (px)",
+        "border_color" => "Border color",
+        "corner_radius" => "Corner radius (px)",
+        "background" => "Background",
+        "image_path" => "Image",
+        "image_mode" => "Scale mode",
+        "image_slice" => "Slice inset",
+        "image_tint" => "Tint",
+        "image_fill" => "Fill",
         _ => return None,
     })
 }
@@ -43,14 +43,14 @@ pub(in crate::app) fn prepare(row: &mut ComponentRow) {
         s.group = Some(
             match s.name.as_str() {
                 "anchor_min" | "anchor_max" | "offset_min" | "offset_max" | "clip_children" => {
-                    "布局"
+                    "Layout"
                 }
-                "kind" | "interactable" | "visible" => "元素",
+                "kind" | "interactable" | "visible" => "Element",
                 "background" | "corner_radius" | "border_width" | "border_color" | "padding" => {
-                    "外观"
+                    "Appearance"
                 }
-                k if k.starts_with("image_") => "图片",
-                _ => "文字",
+                k if k.starts_with("image_") => "Image",
+                _ => "Typography",
             }
             .into(),
         );
@@ -61,8 +61,8 @@ pub(in crate::app) fn prepare(row: &mut ComponentRow) {
         }
     }
     row.fields.sort_by_key(|f| match f.schema.group.as_deref() {
-        Some("布局") => 0,
-        Some("文字") => 1,
+        Some("Layout") => 0,
+        Some("Typography") => 1,
         _ => 2,
     });
 }
@@ -70,15 +70,15 @@ pub(in crate::app) fn prepare(row: &mut ComponentRow) {
 pub(super) fn geometry_issue(layout: UiLayout, size: [u32; 2]) -> Option<&'static str> {
     let r = rect(layout.rect);
     if !layout.visible {
-        Some("已隐藏")
+        Some("Hidden")
     } else if !r.is_positive() {
-        Some("尺寸无效")
+        Some("Invalid size")
     } else if !Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32))
         .contains_rect(r)
     {
-        Some("超出画布")
+        Some("Outside canvas")
     } else if !rect(layout.clip).contains_rect(r) {
-        Some("父级裁剪")
+        Some("Clipped by parent")
     } else {
         None
     }
@@ -87,14 +87,26 @@ pub(super) fn geometry_issue(layout: UiLayout, size: [u32; 2]) -> Option<&'stati
 impl Canvas {
     fn translations(&mut self, ui: &mut Ui, element: &UiElement, layout: UiLayout) {
         let localized = element.text.starts_with(xgc_asset::localization::PREFIX);
+        if localized
+            && !Language::ALL
+                .into_iter()
+                .any(|lang| self.text.catalog.has_translation(&element.text, lang))
+        {
+            ui.colored_label(GOLD, "Invalid text key")
+                .on_hover_text(&element.text);
+            return;
+        }
         for lang in Language::ALL {
+            if localized && !self.text.catalog.has_translation(&element.text, lang) {
+                continue;
+            }
             let translation = self
                 .text
                 .catalog
                 .resolve(&element.text, lang, &self.text.bindings);
             let warning = match (&translation, &mut self.font) {
-                (Err(_), _) => Some("词条错误"),
-                (_, None) => Some("字库不可用"),
+                (Err(_), _) => Some("Invalid text key"),
+                (_, None) => Some("Font unavailable"),
                 (Ok(value), Some(atlas)) => {
                     let (content, glyphs) = atlas.layout_element(element, layout.rect, value);
                     // 与发布场景字形验收一致，整数像素对齐允许一个像素误差。
@@ -103,12 +115,12 @@ impl Canvas {
                         .chars()
                         .any(|ch| FontAtlas::coverage(ch) == GlyphCoverage::Missing)
                     {
-                        Some("缺字")
+                        Some("Missing glyph")
                     } else if glyphs
                         .iter()
                         .any(|g| !safe.contains_rect(rect([g.x, g.y, g.width, g.height])))
                     {
-                        Some("文字溢出")
+                        Some("Overflow")
                     } else {
                         None
                     }
@@ -123,7 +135,7 @@ impl Canvas {
             let display = translation.unwrap_or_else(|e| e);
             let (r, response) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 21.), egui::Sense::click());
-            let response = response.on_hover_text(format!("{}  {display}", lang.native_name()));
+            let response = response.on_hover_text(format!("{}  {display}", lang.code()));
             if response.clicked() {
                 self.text.language = lang;
             }
@@ -184,17 +196,32 @@ impl EditorApp<'_> {
         id: EntityId,
         rows: &mut [ComponentRow],
     ) {
-        if self.hud.is_none()
-            && tool(ui, Icon::Image, "HUD 画布", BLUE, false)
-                .on_hover_text("编辑屏幕布局，按游戏字体检查六语")
-                .clicked()
-        {
-            match Canvas::new(&self.state) {
-                Ok(canvas) => {
-                    self.hud = Some(canvas);
-                    self.status = None;
+        if self.hud.is_none() {
+            let (open, test) = ui
+                .horizontal(|ui| {
+                    let open = tool(ui, Icon::Image, "HUD Canvas", BLUE, false)
+                        .on_hover_text("Edit layout and check game text in its own font")
+                        .clicked();
+                    let test = tool(ui, Icon::Focus, "Test Input", BLUE, false)
+                        .on_hover_text("Inspect hit areas, focus order and scripts")
+                        .clicked();
+                    (open, test)
+                })
+                .inner;
+            if open || test {
+                match Canvas::new(&self.state).and_then(|mut canvas| {
+                    if test {
+                        canvas.probe =
+                            Some(super::probe::Probe::new(&self.state, canvas.size, true)?);
+                    }
+                    Ok(canvas)
+                }) {
+                    Ok(canvas) => {
+                        self.hud = Some(canvas);
+                        self.status = None;
+                    }
+                    Err(e) => self.status = Some(format!("Cannot open canvas  {e}")),
                 }
-                Err(e) => self.status = Some(format!("无法打开画布  {e}")),
             }
         }
         let size = self.hud.as_ref().map_or(DEFAULT_UI_VIEWPORT, |h| h.size);
@@ -221,7 +248,18 @@ impl EditorApp<'_> {
                 ui.colored_label(GOLD, warning);
             }
         });
-        if let Some(e) = element(self.state.world(), id).filter(|e| !e.text.is_empty()) {
+        if let Some(test) = &mut canvas.probe {
+            let (target, add) = test.inspector(ui, id, rows);
+            if let Some(name) = add {
+                self.status = Some(self.attach_component(id, name.into()));
+                ui.ctx().request_repaint();
+            }
+            if let Some(target) = target {
+                self.reveal_object(target);
+                ui.ctx()
+                    .request_discard("Update the Inspector after selecting a focus target");
+            }
+        } else if let Some(e) = element(self.state.world(), id).filter(|e| !e.text.is_empty()) {
             canvas.translations(ui, e, layout);
         }
     }

@@ -154,6 +154,48 @@ fn click(app: &mut EditorApp, ctx: &egui::Context, pos: egui::Pos2) {
 }
 
 #[test]
+fn english_browser_header_keeps_the_search_hint_and_actions_inside_their_clips() {
+    let project = Project::new();
+    let mut app = project.app();
+    app.content_open = Some(true);
+    let ctx = egui::Context::default();
+    super::super::install_fonts(&ctx);
+    for width in [1280., 1440., 1920.] {
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 720.),
+                )),
+                ..Default::default()
+            },
+            |ctx| app.workspace(ctx, |_, _| {}),
+        );
+        for name in [
+            "Search assets",
+            "Refresh",
+            "References",
+            "Materials",
+            "Models",
+            "Scripts",
+            "Audio",
+        ] {
+            let item = output
+                .shapes
+                .iter()
+                .find(|item| matches!(&item.shape,Shape::Text(t) if t.galley.text()==name))
+                .unwrap_or_else(|| panic!("{width} 缺少 {name}"));
+            let r = item.shape.visual_bounding_rect();
+            assert!(
+                item.clip_rect.expand(1.).contains_rect(r),
+                "{width} {name} {r:?} {:?}",
+                item.clip_rect
+            );
+        }
+    }
+}
+
+#[test]
 fn content_search_combines_path_and_kind_without_writing_the_project() {
     let project = Project::new();
     for name in ["Assets/wood.mat", "Assets/wood.png", "Assets/gold.mat"] {
@@ -408,7 +450,7 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
             ],
         );
     }
-    assert_eq!(app.status.as_deref(), Some("已还原 2 个实体"));
+    assert_eq!(app.status.as_deref(), Some("Reverted 2 entities"));
     assert_eq!(app.state.selected(), Some(second_child));
     let name = |state: &EditorState, child| {
         let world = state.world();

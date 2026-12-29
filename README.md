@@ -9,7 +9,7 @@
 | 体验编辑器或示例游戏 | 按下方步骤构建，打开 `dist/XGC` 的两个启动器 |
 | 玩一关并查看完整工程 | [破晓航线](projects/Dawnline/README.md)提供跳台关、跨进程续玩、通关场景和 Windows 导出步骤 |
 | 制作自己的关卡 | [用收集关制作第一关](xgc/docs/user-guide.md#用收集关制作第一关)、[创建空白工程](xgc/docs/user-guide.md#从空文件夹创建工程)或[另存已有工程](xgc/docs/user-guide.md#识别和另存工程) |
-| 导出玩家能双击的游戏 | 保存后点击 **导出游戏**，参见[配置和分发步骤](xgc/docs/user-guide.md#导出-windows-独立游戏) |
+| 导出玩家能双击的游戏 | 保存后点击 **Export Game**，参见[配置和分发步骤](xgc/docs/user-guide.md#导出-windows-独立游戏) |
 | 换材质、查找哪些对象在用它 | [给 Ground 换材质并检查引用](xgc/docs/user-guide.md#给-ground-换材质并检查引用) |
 | 看模型、切换网格、定位引用 | [给 Bouncer 换模型](xgc/docs/user-guide.md#给-bouncer-换模型) |
 | 为实体挂载脚本、调整执行顺序 | [挂载和定位 Lua 脚本](xgc/docs/user-guide.md#挂载和定位-lua-脚本) |
