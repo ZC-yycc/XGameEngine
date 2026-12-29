@@ -16,6 +16,67 @@ const INK: Color32 = Color32::from_rgb(230, 235, 242);
 const MUTED: Color32 = Color32::from_rgb(171, 185, 201);
 const WARNING: Color32 = Color32::from_rgb(255, 192, 117);
 
+fn game_modal(ctx: &egui::Context, id: &'static str) -> egui::Modal {
+    egui::Modal::new(id.into())
+        .frame(
+            egui::Frame::popup(&ctx.style())
+                .fill(Color32::from_rgb(30, 34, 41))
+                .rounding(12.)
+                .stroke(egui::Stroke::new(1., Color32::from_rgb(68, 78, 92)))
+                .inner_margin(20.),
+        )
+        .backdrop_color(Color32::from_black_alpha(168))
+}
+
+pub enum SaveChoice {
+    Retry,
+    Continue,
+}
+
+fn game_visuals(ui: &mut Ui) {
+    if !ui.visuals().dark_mode {
+        *ui.visuals_mut() = egui::Visuals::dark();
+    }
+    ui.visuals_mut().override_text_color = Some(INK);
+    ui.visuals_mut().selection.bg_fill = Color32::from_rgb(32, 82, 130);
+}
+
+/// 只有明确按下按钮才能放弃本次快照。忽略 Esc 和游戏中恰好落在遮罩上的点击。
+pub fn save_prompt(ctx: &egui::Context, lang: Language, retried: bool) -> Option<SaveChoice> {
+    game_modal(ctx, "xgc-game-save")
+        .show(ctx, |ui| {
+            let width = (ctx.screen_rect().width() - 66.).clamp(245., 408.);
+            ui.set_width(width);
+            game_visuals(ui);
+            ui.spacing_mut().item_spacing = egui::vec2(7., 10.);
+            let heading = lang.select(if retried { AGAIN_FAILED } else { UNSAVED });
+            ui.label(RichText::new(heading).strong().size(21.).color(WARNING));
+            ui.label(
+                RichText::new(lang.select(CHECK_STORAGE))
+                    .color(INK)
+                    .size(15.),
+            );
+            ui.separator();
+            let retry = Button::new(
+                RichText::new(lang.select(RETRY))
+                    .strong()
+                    .color(Color32::from_rgb(9, 33, 54)),
+            )
+            .fill(ACCENT);
+            if ui.add_sized([width, 34.], retry).clicked() {
+                return Some(SaveChoice::Retry);
+            }
+            if ui
+                .add_sized([width, 31.], Button::new(lang.select(SKIP_SAVE)))
+                .clicked()
+            {
+                return Some(SaveChoice::Continue);
+            }
+            None
+        })
+        .inner
+}
+
 #[derive(Default)]
 pub struct SettingsMenu {
     original: Option<InputMap>,
@@ -64,22 +125,13 @@ impl SettingsMenu {
             return false;
         };
         let captured = draft.capture(ctx);
-        let modal = egui::Modal::new("xgc-game-settings".into())
-            .frame(
-                egui::Frame::popup(&ctx.style())
-                    .fill(Color32::from_rgb(30, 34, 41))
-                    .rounding(12.)
-                    .stroke(egui::Stroke::new(1., Color32::from_rgb(68, 78, 92)))
-                    .inner_margin(20.),
+        let modal = game_modal(ctx, "xgc-game-settings").show(ctx, |ui| {
+            draft.panel(
+                ui,
+                self.original.as_ref(),
+                runner.preferences_error().is_some(),
             )
-            .backdrop_color(Color32::from_black_alpha(168))
-            .show(ctx, |ui| {
-                draft.panel(
-                    ui,
-                    self.original.as_ref(),
-                    runner.preferences_error().is_some(),
-                )
-            });
+        });
         if captured {
             return false;
         }
@@ -153,11 +205,7 @@ impl Draft {
         let width = (size.x - 66.).clamp(245., 508.);
         ui.set_width(width);
         ui.spacing_mut().item_spacing = egui::vec2(7., 7.);
-        if !ui.visuals().dark_mode {
-            *ui.visuals_mut() = egui::Visuals::dark();
-        }
-        ui.visuals_mut().override_text_color = Some(INK);
-        ui.visuals_mut().selection.bg_fill = Color32::from_rgb(32, 82, 130);
+        game_visuals(ui);
         ui.label(
             RichText::new(settings_title(lang))
                 .size(22.)

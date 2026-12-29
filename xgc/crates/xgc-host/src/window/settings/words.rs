@@ -190,6 +190,58 @@ pub(super) const WAIT: Words = [
     "Подготовка графики…",
 ];
 
+pub(super) const SAVED: Words = [
+    "进度已保存",
+    "進度已儲存",
+    "Progress saved",
+    "進行状況を保存しました",
+    "진행 상황 저장 완료",
+    "Прогресс сохранён",
+];
+pub(super) const UNSAVED: Words = [
+    "进度未保存",
+    "進度未儲存",
+    "Progress not saved",
+    "進行状況を保存できませんでした",
+    "진행 상황 저장 실패",
+    "Прогресс не сохранён",
+];
+pub(super) const AGAIN_FAILED: Words = [
+    "重试后仍无法保存",
+    "重試後仍無法儲存",
+    "Still unable to save",
+    "再試行しても保存できませんでした",
+    "다시 시도했지만 저장하지 못했습니다",
+    "Повторная попытка не удалась",
+];
+pub(super) const CHECK_STORAGE: Words = [
+    "请检查磁盘空间和写入权限。退出游戏会丢失未保存的进度。",
+    "請檢查磁碟空間與寫入權限。離開遊戲會遺失未儲存的進度。",
+    "Check disk space and write permissions. Quitting will lose unsaved progress.",
+    "空き容量と書き込み権限を確認してください。ゲームを終了すると、未保存の進行状況は失われます。",
+    "디스크 여유 공간과 쓰기 권한을 확인하세요. 게임을 종료하면 저장하지 않은 진행 상황이 사라집니다.",
+    "Проверьте свободное место на диске и права на запись. При выходе несохранённый прогресс будет потерян.",
+];
+pub(super) const RETRY: Words = [
+    "重试保存",
+    "重試儲存",
+    "Retry save",
+    "保存を再試行",
+    "다시 저장",
+    "Повторить",
+];
+pub(super) const SKIP_SAVE: Words = [
+    "不保存，继续游戏",
+    "不儲存，繼續遊戲",
+    "Continue without saving",
+    "保存せずに続ける",
+    "저장하지 않고 계속",
+    "Продолжить без сохранения",
+];
+
+pub fn saved_label(language: Language) -> &'static str {
+    language.select(SAVED)
+}
 pub fn settings_title(language: Language) -> &'static str {
     language.select(SETTINGS)
 }
@@ -252,9 +304,33 @@ mod tests {
                 let mut all = vec![lang.native_name()];
                 all.extend(CONTROLS.iter().map(|(_, words)| lang.select(*words)));
                 for row in [
-                    SETTINGS, LANGUAGE, VOLUME, QUALITY, PROJECT, LOW, MEDIUM, HIGH, KEYS, PRESS,
-                    CANCEL, RESET, APPLY, BROKEN, FAILED, HINT, SHARED, SCENE, FRAMES, ENTITIES,
+                    SETTINGS,
+                    LANGUAGE,
+                    VOLUME,
+                    QUALITY,
+                    PROJECT,
+                    LOW,
+                    MEDIUM,
+                    HIGH,
+                    KEYS,
+                    PRESS,
+                    CANCEL,
+                    RESET,
+                    APPLY,
+                    BROKEN,
+                    FAILED,
+                    HINT,
+                    SHARED,
+                    SCENE,
+                    FRAMES,
+                    ENTITIES,
                     WAIT,
+                    SAVED,
+                    UNSAVED,
+                    AGAIN_FAILED,
+                    CHECK_STORAGE,
+                    RETRY,
+                    SKIP_SAVE,
                 ] {
                     let text = lang.select(row);
                     assert!(!text.is_empty());

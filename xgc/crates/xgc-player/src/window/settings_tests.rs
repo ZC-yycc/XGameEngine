@@ -63,6 +63,57 @@ fn sample(app: &mut PlayerApp, key: egui::Key) -> (f32, f32) {
 }
 
 #[test]
+fn failed_checkpoint_stops_catch_up_until_player_decides() {
+    let temp = env::temp_dir().join(format!(
+        "xgc-save-prompt-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let root = temp.join("Game");
+    let id = fixture(&root);
+    fs::write(
+        root.join("Scripts/game.lua"),
+        r#"function start(ctx)
+        set_pos(ctx, 3, 4, 5)
+        save_game(ctx, "level")
+    end"#,
+    )
+    .unwrap();
+    let data = xgc_store::UserData::at(&temp, xgc_store::DataScope::Player, &id.parse().unwrap());
+    let profile = data.root().unwrap();
+    fs::create_dir_all(&profile).unwrap();
+    // 只占用本次测试的 Saves 路径，模拟受限目录，不改变用户权限。
+    let blocker = profile.join("Saves");
+    fs::write(&blocker, b"stop").unwrap();
+    let mut app = launch(&root);
+    app.runner.as_mut().unwrap().set_user_data(data);
+    app.diagnostics = false;
+    app.tick(Duration::from_millis(120));
+    assert!(!app.failed, "{:?}", app.error);
+    assert_eq!(fs::read(&blocker).unwrap(), b"stop");
+    assert_eq!(app.frames, 1, "保存失败后仍在追帧，玩家没有机会重试");
+    app.tick(Duration::from_secs(1));
+    assert_eq!(app.frames, 1);
+    assert!(app.awaiting_save_choice());
+    assert!(app.saved_at.is_none());
+    app.resolve_save(window::SaveChoice::Retry);
+    assert!(app.awaiting_save_choice() && app.retry_failed);
+    assert_eq!(fs::read(&blocker).unwrap(), b"stop");
+    fs::remove_file(&blocker).unwrap();
+    app.resolve_save(window::SaveChoice::Retry);
+    assert!(!app.awaiting_save_choice() && app.saved_at.is_some());
+    let saved = xgc_store::read_save(&profile, "level").unwrap();
+    assert_eq!(saved.entities[0].position, [3., 4., 5.]);
+    assert_eq!(app.frames, 1);
+    app.tick(Duration::from_millis(20));
+    assert_eq!(app.frames, 2);
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
 fn persisted_settings_change_the_first_frame() {
     let Some(temp) = env::var_os("XGC_FIRST_SETTINGS_CHILD") else {
         let temp = env::temp_dir().join(format!(

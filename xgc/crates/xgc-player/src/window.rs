@@ -49,6 +49,8 @@ struct PlayerApp {
     render_settings: (RenderSettings, RenderQuality),
     input_map: Option<InputMap>,
     settings: xgc_host::window::SettingsMenu,
+    saved_at: Option<Instant>,
+    retry_failed: bool,
     project_quality: RenderQuality,
     input: WindowInput,
     audio: WindowAudio,
@@ -72,6 +74,8 @@ impl PlayerApp {
             render_settings: Default::default(),
             input_map: None,
             settings: Default::default(),
+            saved_at: None,
+            retry_failed: false,
             project_quality: Default::default(),
             input: WindowInput::default(),
             audio: WindowAudio::default(),
@@ -162,11 +166,45 @@ impl PlayerApp {
         self.audio.submit(runner.audio_samples());
         if let Some(replay) = &mut self.replay {
             replay.state.record(self.frames, runner)?;
+        } else if let Some(saved) = runner.last_save_succeeded() {
+            self.saved_at = saved.then(Instant::now);
+            if !saved {
+                self.retry_failed = false;
+                self.last_update = None;
+                self.audio.clear();
+                runner.clear_input();
+                self.input = WindowInput::default();
+            }
         }
         Ok(())
     }
 
+    fn awaiting_save_choice(&self) -> bool {
+        self.replay.is_none()
+            && self
+                .runner
+                .as_ref()
+                .and_then(ScriptedRunner::last_save_succeeded)
+                == Some(false)
+    }
+
+    fn resolve_save(&mut self, choice: window::SaveChoice) {
+        let Some(runner) = &mut self.runner else {
+            return;
+        };
+        match choice {
+            window::SaveChoice::Retry => {
+                self.retry_failed = !runner.retry_failed_save();
+                self.saved_at = (!self.retry_failed).then(Instant::now);
+            }
+            window::SaveChoice::Continue => runner.discard_failed_save(),
+        }
+    }
+
     fn tick(&mut self, elapsed: Duration) -> Option<Duration> {
+        if self.awaiting_save_choice() {
+            return None;
+        }
         let clock = self.clock.as_mut().filter(|_| !self.failed)?;
         let (steps, wait) = clock.advance(elapsed);
         for _ in 0..steps {
@@ -174,7 +212,8 @@ impl PlayerApp {
                 self.fail(err);
                 return None;
             }
-            if self.replay_finished() {
+            // 每个固定步都会刷新存档结果，不能再追一帧把未保存的快照覆盖。
+            if self.awaiting_save_choice() || self.replay_finished() {
                 return None;
             }
         }
@@ -267,15 +306,26 @@ impl eframe::App for PlayerApp {
             .as_ref()
             .map(|r| r.preferences().language)
             .unwrap_or_default();
+        let pending = self.awaiting_save_choice();
         egui::TopBottomPanel::top("xgc-player-status").show(ctx, |ui| {
             if let Some(runner) = &mut self.runner {
                 ui.horizontal(|ui| {
                     if self.replay.is_none()
-                        && ui.button(window::settings_title(language)).clicked()
+                        && ui
+                            .add_enabled(
+                                !pending,
+                                egui::Button::new(window::settings_title(language)),
+                            )
+                            .clicked()
                     {
                         self.settings.open(runner);
                         self.audio.clear();
                         self.input = WindowInput::default();
+                    }
+                    if self.saved_at.is_some_and(|at| {
+                        now.saturating_duration_since(at) < Duration::from_secs(2)
+                    }) {
+                        ui.strong(window::saved_label(language));
                     }
                     if self.diagnostics {
                         let scene = runner.current_scene();
@@ -309,8 +359,8 @@ impl eframe::App for PlayerApp {
                 ui.colored_label(egui::Color32::RED, message);
             }
         });
-        let blocked = self.settings.is_open();
-        if blocked {
+        let blocked = pending || self.settings.is_open();
+        if self.settings.is_open() {
             self.last_update = None;
             if let Some(runner) = &mut self.runner {
                 if self.settings.show(ctx, runner, &mut self.input_map) {
@@ -357,6 +407,13 @@ impl eframe::App for PlayerApp {
                 wait
             })
             .inner;
+        if self.awaiting_save_choice() {
+            self.last_update = None;
+            if let Some(choice) = window::save_prompt(ctx, language, self.retry_failed) {
+                self.resolve_save(choice);
+                ctx.request_repaint();
+            }
+        }
         if self.replay_finished() {
             self.finish_replay(ctx);
         } else if let Some(wait) = wait {

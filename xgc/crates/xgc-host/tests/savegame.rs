@@ -117,6 +117,74 @@ fn script_roundtrip_restores_transform_and_variables() {
 }
 
 #[test]
+fn retry_writes_the_checkpoint_from_before_a_same_step_scene_change() {
+    let root = Assets::new(
+        "retry",
+        r#"function update(ctx)
+            set_pos(ctx, 7, 8, 9)
+            save_set(ctx, "leg", 3)
+            save_game(ctx, "ridge")
+            load_scene(ctx, "Scenes/B.json")
+        end"#,
+    );
+    let profile = root.profile().root().unwrap();
+    fs::create_dir_all(&profile).unwrap();
+    let blocked = profile.join("Saves");
+    fs::write(&blocked, b"busy").unwrap();
+    let mut runner = root.runner(script_world());
+    let catalog =
+        SceneCatalog::from_world_paths("Scenes/A.json", ["Scenes/A.json", "Scenes/B.json"]);
+    runner.set_scene_source(catalog, "Scenes/A.json".into(), 100, |_| {
+        Ok(World::new().world_data())
+    });
+    runner.step().unwrap();
+    assert_eq!(runner.last_save_succeeded(), Some(false));
+    assert_eq!(runner.drain_save_errors().count(), 1);
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/B.json");
+    assert!(!runner.retry_failed_save());
+    fs::remove_file(blocked).unwrap();
+    assert!(runner.retry_failed_save());
+    assert_eq!(runner.last_save_succeeded(), Some(true));
+    assert!(!runner.retry_failed_save());
+    let saved = xgc_store::read_save(&profile, "ridge").unwrap();
+    assert_eq!(saved.scene, "Scenes/A.json");
+    assert_eq!(saved.vars.get("leg"), Some(&SaveValue::Number(3.)));
+    assert_eq!(saved.entities[0].position, [7., 8., 9.]);
+    assert_eq!(runner.scene_generation(), 1);
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/B.json");
+    runner.step().unwrap();
+    assert_eq!(runner.last_save_succeeded(), None);
+}
+
+#[test]
+fn changing_profile_or_continuing_drops_the_pending_write() {
+    let root = Assets::new(
+        "original",
+        r#"function start(ctx) save_game(ctx, "level") end"#,
+    );
+    let other = Assets::new("other", "");
+    let profile = root.profile().root().unwrap();
+    fs::create_dir_all(&profile).unwrap();
+    fs::write(profile.join("Saves"), b"busy").unwrap();
+    for decision in 0..3 {
+        let mut runner = root.runner(script_world());
+        runner.step().unwrap();
+        assert_eq!(runner.last_save_succeeded(), Some(false));
+        match decision {
+            0 => runner.discard_failed_save(),
+            1 => runner.set_user_data(other.profile()),
+            _ => {
+                runner.step().unwrap();
+            }
+        }
+        assert_eq!(runner.last_save_succeeded(), None);
+        assert!(!runner.retry_failed_save());
+        assert!(!other.profile().root().unwrap().exists());
+        assert_eq!(fs::read(profile.join("Saves")).unwrap(), b"busy");
+    }
+}
+
+#[test]
 fn load_game_switches_scene_first_and_replaces_variables() {
     let root = Assets::new(
         "scene",

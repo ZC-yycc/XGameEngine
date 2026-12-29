@@ -13,9 +13,17 @@ use xgc_world::{
 
 use crate::ScriptedRunner;
 
+/// 保存与切场可以在同一步发生。重试时必须写入切场前的快照。
+pub(super) struct FailedWrite {
+    slot: String,
+    snapshot: SaveGame,
+}
+
 impl ScriptedRunner {
     /// 宿主决定用途与游戏身份。未绑定时拒绝存取，禁止退回资产目录。
     pub fn set_user_data(&mut self, data: xgc_store::UserData) {
+        // 不允许将未完成的写入转交给另一用户、游戏或用途。
+        self.last_save = None;
         let exists = data.clone();
         let list = data.clone();
         self.runtime.set_save_source(xgc_script::SaveSource::new(
@@ -46,6 +54,30 @@ impl ScriptedRunner {
         self.save_errors.drain(..)
     }
 
+    /// 最近一个固定步的写盘结果。读档与切场不改变这个结果。
+    pub fn last_save_succeeded(&self) -> Option<bool> {
+        self.last_save.as_ref().map(Result::is_ok)
+    }
+
+    /// 仅在下一个固定步之前可用。重新检查目录与槽位，不重跑脚本或仿真。
+    pub fn retry_failed_save(&mut self) -> bool {
+        let Some(Err(failed)) = &self.last_save else {
+            return false;
+        };
+        if let Err(err) = self.write_slot(&failed.slot, &failed.snapshot) {
+            eprintln!("重试存档失败 '{}': {err}", failed.slot);
+            return false;
+        }
+        self.last_save = Some(Ok(()));
+        true
+    }
+
+    pub fn discard_failed_save(&mut self) {
+        if matches!(self.last_save, Some(Err(_))) {
+            self.last_save = None;
+        }
+    }
+
     fn save_failure(&mut self, message: String) {
         eprintln!("{message}");
         self.save_errors.push(message);
@@ -62,10 +94,14 @@ impl ScriptedRunner {
             );
         }
         if let Some(slot) = save_slot {
-            match self.save_game(&slot) {
-                Ok(path) => eprintln!("已存档: {path}"),
-                Err(err) => self.save_failure(format!("存档失败 '{slot}': {err}")),
-            }
+            let snapshot = self.capture_save();
+            self.last_save = Some(match self.write_slot(&slot, &snapshot) {
+                Ok(()) => Ok(()),
+                Err(err) => {
+                    self.save_failure(format!("存档失败 '{slot}': {err}"));
+                    Err(Box::new(FailedWrite { slot, snapshot }))
+                }
+            });
         }
         if let Some(slot) = load_slot {
             match self.load_game(&slot) {
@@ -83,11 +119,12 @@ impl ScriptedRunner {
         }
     }
 
-    fn save_game(&mut self, slot: &str) -> Result<String, String> {
-        let save = self.capture_save();
+    fn write_slot(&self, slot: &str, save: &SaveGame) -> Result<(), String> {
         let root = self.user_data_root()?;
-        xgc_store::write_save(&root, slot, &save)
-            .map_err(|err| format!("{}：{err}", root.display()))
+        let path = xgc_store::write_save(&root, slot, save)
+            .map_err(|err| format!("{}：{err}", root.display()))?;
+        eprintln!("已存档: {path}");
+        Ok(())
     }
 
     fn capture_save(&self) -> SaveGame {

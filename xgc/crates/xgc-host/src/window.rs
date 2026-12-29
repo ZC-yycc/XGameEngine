@@ -5,8 +5,9 @@ use xgc_sim::{InputEdge, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
 use xgc_world::{HostUiInput, UiPointerEdge};
 mod settings;
 pub use settings::{
-    words::{player_status, settings_title, settings_warning, waiting_label},
-    SettingsMenu,
+    save_prompt,
+    words::{player_status, saved_label, settings_title, settings_warning, waiting_label},
+    SaveChoice, SettingsMenu,
 };
 
 /// 编辑器和播放器先用 egui 的西文与符号，再用系统字体，最后补齐随包字形。

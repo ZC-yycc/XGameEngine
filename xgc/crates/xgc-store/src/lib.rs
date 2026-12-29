@@ -1,6 +1,6 @@
 //! XGC 持久化：版本化 JSON 包络 + 原子写。
 //!
-//! 落盘先写同目录临时文件并 `sync_all`，再替换目标。条件写保留失败时的原文件，
+//! 落盘先写同目录临时文件并 `sync_all`，再替换目标。替换失败时保留原文件，
 //! 项目多文件事务在替换之前另行发布可恢复日志。
 
 #![deny(unsafe_code)]
@@ -281,6 +281,15 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn write_atomic_checked(path: &Path, bytes: &[u8], expected: Option<(&[u8], &str)>) -> Result<()> {
+    write_with_replace(path, bytes, expected, |from, to| fs::rename(from, to))
+}
+
+fn write_with_replace(
+    path: &Path,
+    bytes: &[u8],
+    expected: Option<(&[u8], &str)>,
+    replace: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
+) -> Result<()> {
     if let Some((expected, conflict)) = expected {
         check_bytes(path, expected, conflict)?;
         if expected == bytes {
@@ -299,24 +308,8 @@ fn write_atomic_checked(path: &Path, bytes: &[u8], expected: Option<(&[u8], &str
         if let Some((expected, conflict)) = expected {
             check_bytes(path, expected, conflict)?;
         }
-        match fs::rename(temp, path) {
-            // 条件替换失败时，保留原文件。
-            Err(err)
-                if expected.is_none()
-                    && matches!(
-                        err.kind(),
-                        std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::PermissionDenied
-                    ) =>
-            {
-                match fs::remove_file(path) {
-                    Ok(()) => {}
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(err) => return Err(err.into()),
-                }
-                fs::rename(temp, path)?;
-            }
-            result => result?,
-        }
+        // 替换失败时只清理临时文件。先删目标再试会让一次写入失败同时丢掉旧档。
+        replace(temp, path)?;
         Ok(())
     })
 }
@@ -357,4 +350,26 @@ fn temp_path(path: &Path) -> PathBuf {
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "xgc".to_string());
     path.with_file_name(format!("{name}.tmp.{}.{counter}", std::process::id()))
+}
+
+#[test]
+fn denied_replacement_keeps_the_previous_save() {
+    // 只让最终的替换操作失败。目录可写，旧文件可删除，不能靠只读属性保护它。
+    let dir = temp_path(&std::env::temp_dir().join("xgc-denied-save"));
+    fs::create_dir(&dir).unwrap();
+    let slot = dir.join("ridge.sav");
+    fs::write(&slot, b"checkpoint 1").unwrap();
+    let result = write_with_replace(&slot, b"checkpoint 2", None, |temp, target| {
+        assert_eq!(target, slot);
+        assert_eq!(fs::read(temp).unwrap(), b"checkpoint 2");
+        Err(std::io::ErrorKind::PermissionDenied.into())
+    });
+    assert!(result.is_err());
+    assert_eq!(
+        fs::read(&slot).ok().as_deref(),
+        Some(b"checkpoint 1".as_slice())
+    );
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    fs::remove_file(slot).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

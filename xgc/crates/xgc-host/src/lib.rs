@@ -92,6 +92,7 @@ pub struct ScriptedRunner {
     game_text: xgc_asset::localization::GameText,
     preferences_error: Option<String>,
     save_errors: Vec<String>,
+    last_save: Option<Result<(), Box<save::FailedWrite>>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     native: Option<Box<native::NativeStage>>,
@@ -137,6 +138,7 @@ impl ScriptedRunner {
                 game_text: Default::default(),
                 preferences_error: None,
                 save_errors: Vec::new(),
+                last_save: None,
                 scenes: None,
                 scene_generation: 0,
                 native: None,
@@ -162,6 +164,7 @@ impl ScriptedRunner {
 
     fn advance(&mut self) -> Result<u64, String> {
         self.save_errors.clear();
+        self.last_save = None;
         let dt = self.simulation.fixed_dt();
         let mut native_error = None;
         let frame = self
