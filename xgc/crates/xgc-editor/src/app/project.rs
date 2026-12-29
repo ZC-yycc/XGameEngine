@@ -101,7 +101,7 @@ pub(super) fn path_label<'a>(
 
 pub(super) struct Location {
     kind: &'static str,
-    path: String,
+    pub(super) path: String,
 }
 
 impl Location {

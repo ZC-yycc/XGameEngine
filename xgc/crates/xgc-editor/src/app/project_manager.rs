@@ -327,9 +327,13 @@ impl ProjectManager {
             });
         let (path, found) = action?;
         if found {
+            // 短路径打开后会得到实际目录名。成功切换时替换选中的历史项，
+            // 否则同一工程会同时占两行，还会遮住与另一份工程真正不同的目录。
             Some(ProjectRequest {
+                action: Action::Open {
+                    replaced: Some(path.clone()),
+                },
                 path,
-                action: Action::Open { replaced: None },
             })
         } else {
             self.mode(true, Some(path));

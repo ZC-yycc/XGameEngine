@@ -1,6 +1,6 @@
 //! 编辑器只传递已保存工程与本次显式启动授权。命令行是唯一的导出实现。
 use super::{
-    project::{display_path, path_label},
+    project::path_label,
     scene_prompt::{line_input, Prompt},
     theme::*,
     EditorApp,
@@ -97,9 +97,9 @@ impl EditorApp<'_> {
                             .color(INK),
                     );
                 });
-                if let Some(project) = self.state.project.as_ref() {
-                    let path = display_path(project.root());
-                    path_label(ui, &path, self.recent.roots(), None, INK).on_hover_text(path);
+                if let Some(loc) = &self.location {
+                    path_label(ui, &loc.path, self.recent.roots(), None, INK)
+                        .on_hover_text(&loc.path);
                 }
                 ui.label("使用已保存的场景和 export.windows.json 配置。导出后会试运行游戏。");
                 ui.colored_label(

@@ -109,6 +109,28 @@ fn long_project_recent_paths_distinguish_same_named_folders() {
 }
 
 #[test]
+fn opening_a_recent_alias_replaces_only_the_clicked_row_on_disk() {
+    let tmp = Scratch::new();
+    let first = long_root(&tmp, "作品甲");
+    let second = long_root(&tmp, "作品乙");
+    // 用等价的绝对路径模拟 Windows 短目录名，确保未启用 8.3 的机器也会验证。
+    let alias = second.join("..").join(second.file_name().unwrap());
+    let list = tmp.0.join("recent.txt");
+    let mut ui = workspace(&first);
+    ui.app.recent = xgc_store::project::RecentProjects::at(list.clone());
+    ui.app.recent.remember(&first, None).unwrap();
+    ui.app.recent.remember(&alias, None).unwrap();
+    click(&mut ui, "工程");
+    click(&mut ui, "进入");
+    let expected = [super::expected_project_path(&second), first];
+    assert_eq!(ui.app.recent.roots(), expected);
+    assert_eq!(
+        xgc_store::project::RecentProjects::at(list).roots(),
+        expected
+    );
+}
+
+#[test]
 fn long_project_name_keeps_its_version_when_the_name_itself_is_too_wide() {
     let tmp = Scratch::new();
     let name = format!("{}-B2026", "跳台完整版".repeat(12));
