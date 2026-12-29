@@ -195,6 +195,7 @@ impl Picker {
                 self.path = None;
                 self.preview = None;
                 self.lit = None;
+                self.geometry = Default::default();
                 self.error = None;
             }
             if clearable {

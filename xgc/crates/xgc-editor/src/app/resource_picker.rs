@@ -381,6 +381,7 @@ impl EditorApp<'_> {
                 self.windows.close(Tab::Resources);
             } else if hidden || self.state.is_playing() {
                 picker.audition = Default::default();
+                picker.geometry.pause();
             }
         }
     }
@@ -549,7 +550,17 @@ impl Picker {
             Some(Ok(Preview::Script(script))) => {
                 source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
             }
-            Some(Ok(Preview::Model(mesh))) => self.geometry.draw(ui, mesh, path),
+            Some(Ok(Preview::Model(mesh))) => {
+                let target = self.target.entity().map(|id| geometry::Target {
+                    id,
+                    pose: state
+                        .world()
+                        .key(id)
+                        .and_then(|k| state.world().get::<xgc_world::GlobalTransform>(k))
+                        .copied(),
+                });
+                self.geometry.draw(ui, mesh, path, target);
+            }
             Some(Ok(Preview::Material(m))) => self.lighting(ui, state, m),
             Some(Err(e)) => warning(ui, e),
             None => {}

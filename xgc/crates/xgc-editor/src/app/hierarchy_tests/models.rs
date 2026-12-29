@@ -7,6 +7,8 @@ use crate::{app::first_frame_tests::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_world::{Material, MeshRenderer};
 
+mod clips;
+
 const SPINNER: EntityId = EntityId::from_raw(16);
 const BOX: &str = "guid://43b41a2008432f77ca7fbca93854f890";
 const FOX: &str = "guid://247e6655b676415d6c77cb91ceb3281b";

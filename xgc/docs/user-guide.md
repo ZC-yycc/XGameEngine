@@ -331,9 +331,11 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。
 
 1. [另存 XGame](#识别和另存工程)，在 `showcase` 选中 **17 Bouncer**。在 Inspector 搜索 `render.mesh`，点 **Built-in sphere**。
-2. 搜索 **Fox.gltf**，按住左键拖动右侧小图。这里显示首个图元的静态网格、基色贴图和剪辑数量，拖动只转动预览。清空搜索，选 **Box.glb**，点 **Apply Model**。也可以从 **Content Browser** 把工程里的 `.glb` 或 `.gltf` 拖到模型字段上。
+2. 搜索 **Fox.gltf**，按住左键拖动右侧小图。拖动只转动小图。选 **Walk**，点 **Play clip**，再拖动时间轴停在指定秒数。点 **Rest pose** 返回静止姿态。清空搜索，选 **Box.glb**，点 **Apply Model**。也可以从 **Content Browser** 把工程里的 `.glb` 或 `.gltf` 拖到模型字段上。
 3. 按 `F` 聚焦。点击方块边角检查选取，点 **Original** 切换选中高亮。换网格只改外观，碰撞体、动画配置和材质保持原值。用 `Ctrl+Z` 和 `Ctrl+Y` 检查切换，按 `Ctrl+S` 保存。
 4. 重开工程，在资源浏览器选 **Box.glb**，点 **References → Models**，点击场景里的 Bouncer 行即可返回模型字段。要恢复球体，请点字段里的 **Box.glb**，选 **Built-in sphere** 并应用。`capsule` 目前也使用球形网格。
+
+小图显示首个图元和基色贴图。**Mesh** 是当前姿态沿 X、Y、Z 的尺寸，实体编号旁的值计入世界朝向和缩放。图会自动取景，用左下标尺判断比例。隐藏窗口暂停，换模型清空预览进度。预览只采样基础剪辑，应用时保留实体的动画设置。要看控制器、叠加层和根运动，请在 **Play** 中检查。
 
 模型列表包含内建图元、工程内容目录和搜索目录里的模型。新绑定优先使用唯一 GUID，无元数据时使用项目相对路径。再次应用同一模型会保留原有的短路径。移动文件后点 **Refresh**，再点 **Find Broken**，定位未收录或缺失的引用。若文件存在但预览报错，核对模型旁的 `.meta` 和 glTF 引用的缓冲、贴图。修复后刷新再选。引用范围与目录上限见[材质操作](#给-ground-换材质并检查引用)。
 

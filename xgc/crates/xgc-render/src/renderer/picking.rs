@@ -11,11 +11,8 @@ use xgc_world::World;
 
 // 静态几何直接借用。聚焦和拾取都取当前动画帧的变形顶点，不推进动画时钟。
 fn positions<'a>(mesh: &'a Mesh, item: &DrawItem) -> Cow<'a, [[f32; 3]]> {
-    if item.pose.is_none() && mesh.morph.is_none() {
-        return Cow::Borrowed(&mesh.positions);
-    }
     let weights = morph::effective_weights(mesh, item);
-    Cow::Owned(morph::deform_geometry(mesh, weights.as_deref(), item.pose.as_deref()).0)
+    mesh.deformed_positions(weights.as_deref(), item.pose.as_deref())
 }
 
 // 与 GPU 的 draw / draw_indexed 一致。Fox 没有索引，按连续三个顶点组面。
@@ -215,4 +212,57 @@ fn picking_respects_depth_scale_and_empty_space() {
         None
     );
     assert_eq!(world.state_hash(), hash);
+}
+
+// 逐顶点比，不用仅有包围盒相同的姿态代替实际拾取。
+#[test]
+fn model_clip_positions_agree_with_picker() {
+    use crate::MeshCache;
+    use xgc_world::{Animator, GlobalTransform, MeshRenderer};
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame/Resources");
+    let mesh = crate::load_model(&root.join("Fox.gltf")).unwrap();
+    assert!(mesh.preview_positions(Some(("Missing", 0.0))).is_none());
+    assert!(mesh.preview_positions(Some(("Walk", f32::NAN))).is_none());
+    let mut renderer = Renderer::new(MeshCache::new(root));
+    let mut world = World::new();
+    for name in ["Run", "Survey", "Walk"] {
+        let end = mesh
+            .animations
+            .as_ref()
+            .unwrap()
+            .clip(name)
+            .unwrap()
+            .duration;
+        for time in [0., 0.21, end] {
+            let k = world.spawn((
+                GlobalTransform::default(),
+                MeshRenderer {
+                    model: "Fox.gltf".into(),
+                },
+                Animator {
+                    clip: name.into(),
+                    time,
+                    looping: false,
+                    ..Default::default()
+                },
+            ));
+            let mut triangles = Vec::new();
+            renderer
+                .visit_selection_triangles(&world, &[world.entity(k).unwrap()], |t| {
+                    triangles.extend(t)
+                })
+                .unwrap();
+            let preview = mesh.preview_positions(Some((name, time))).unwrap();
+            assert_eq!(triangles.len(), preview.len());
+            let error = triangles
+                .iter()
+                .flatten()
+                .zip(preview.iter().flatten())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0f32, f32::max);
+            assert!(error < 1e-4, "{name} {time} 误差 {error}");
+            assert!(world.despawn(k));
+        }
+    }
 }

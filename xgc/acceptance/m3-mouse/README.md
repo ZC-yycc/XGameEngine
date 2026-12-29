@@ -583,6 +583,17 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
 
+## 模型比例与剪辑
+
+在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向已准备的 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib model_clip_positions
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored model_clips_
+```
+
+比较三档 `fox`、`walk`、`survey`、`run` 的 Fox 尺寸与标尺，确认取消后世界和历史未变。用临时工程对照 `rest`、`start`、`scrub` 和右侧的 `side`，核对隐藏暂停、换模后拾取包围盒与撤销。真实换模和重新打开见下节。
+
 ## 模型绑定与几何复验
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/app/resource_picker/geometry.rs)检查无索引网格、旋转、贴图与遮挡。

@@ -40,23 +40,60 @@ pub(crate) fn sanitize_weight(weight: f32) -> f32 {
 /// 空实体权重表示沿用模型默认，
 /// 非空时超出目标数的部分丢弃、缺少的目标按 0，越界与非有限值一律钳到 0..1。
 pub(crate) fn effective_weights(mesh: &Mesh, item: &DrawItem) -> Option<Vec<f32>> {
+    let authored = (!item.morph_weights.is_empty()).then_some(item.morph_weights.as_slice());
+    resolve_weights(mesh, item.animated_morph.as_deref().or(authored))
+}
+
+fn resolve_weights(mesh: &Mesh, source: Option<&[f32]>) -> Option<Vec<f32>> {
     let targets = mesh.morph.as_ref()?;
     let count = targets.positions.len();
     if count == 0 {
         return None;
     }
-    let source: &[f32] = if let Some(animated) = item.animated_morph.as_deref() {
-        animated
-    } else if !item.morph_weights.is_empty() {
-        &item.morph_weights
-    } else {
-        &targets.defaults
-    };
+    let source = source.unwrap_or(&targets.defaults);
     let mut weights = Vec::with_capacity(count);
     for index in 0..count {
         weights.push(sanitize_weight(source.get(index).copied().unwrap_or(0.0)));
     }
     Some(weights)
+}
+
+impl Mesh {
+    /// 预览单个模型的静止姿态或指定时刻的基础剪辑。与拾取共用先形变后蒙皮的顶点计算。
+    /// 不采样场景控制器、叠加层和根运动。时间轴末端保留最后一帧，不绕回第一帧。
+    pub fn preview_positions(
+        &self,
+        sample: Option<(&str, f32)>,
+    ) -> Option<std::borrow::Cow<'_, [[f32; 3]]>> {
+        let (pose, animated) = if let Some((name, time)) = sample {
+            let set = self.animations.as_ref()?;
+            let pose = self
+                .skin
+                .as_ref()
+                .and_then(|skin| set.joint_pose(name, time, false, &skin.joint_nodes));
+            let weights = set.morph_weights(name, time, false);
+            if pose.is_none() && (self.morph.is_none() || weights.is_none()) {
+                return None;
+            }
+            (pose, weights)
+        } else {
+            (None, None)
+        };
+        let weights = resolve_weights(self, animated.as_deref());
+        Some(self.deformed_positions(weights.as_deref(), pose.as_deref()))
+    }
+
+    pub(crate) fn deformed_positions(
+        &self,
+        weights: Option<&[f32]>,
+        pose: Option<&[[f32; 16]]>,
+    ) -> std::borrow::Cow<'_, [[f32; 3]]> {
+        if pose.is_none() && !has_displacement(weights) {
+            std::borrow::Cow::Borrowed(&self.positions)
+        } else {
+            std::borrow::Cow::Owned(deform_geometry(self, weights, pose).0)
+        }
+    }
 }
 
 pub(crate) fn has_displacement(weights: Option<&[f32]>) -> bool {
