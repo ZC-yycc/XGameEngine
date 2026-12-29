@@ -51,6 +51,11 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.placement.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.placement = None;
+            self.status = Some("Placement canceled".into());
+            return;
+        }
         if self.prompt.is_none() && self.cancel_name_key(ctx) {
             return;
         }
@@ -403,7 +408,9 @@ impl EditorApp<'_> {
         if ui
             .add_enabled(!self.prefab_path.is_empty(), egui::Button::new("Prefab"))
             .clicked()
+            && self.name_ready()
         {
+            self.placement = None;
             self.status = Some(
                 match self.state.instantiate_prefab_file(
                     std::path::Path::new(&self.prefab_path),

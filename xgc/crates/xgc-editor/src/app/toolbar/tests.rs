@@ -396,7 +396,7 @@ fn toolbar_prefab_revert_native_project() {
     assert!(
         app.status
             .as_deref()
-            .is_some_and(|status| status.starts_with("已还原")),
+            .is_some_and(|s| s.starts_with("Reverted ") && s.ends_with(" entities")),
         "Revert 状态异常：{:?}",
         app.status
     );

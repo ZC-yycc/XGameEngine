@@ -321,6 +321,10 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     click(&mut app, &ctx, text_position(&output, "Pillar.prefab.json"));
     assert_eq!(app.selected_asset.as_deref(), Some(prefab));
     assert_eq!(app.prefab_path, prefab);
+    let selected = render(&mut app, &ctx, Vec::new());
+    let place = text_position(&selected, "Place");
+    assert!(place.y > 540., "放置入口必须在资源旁");
+    assert!(!app.prefab_open, "点选卡片不应改变视口矩形");
     assert_eq!(app.state.world().len(), 0, "选择预制体不能自动实例化");
     assert!(!app.state.is_dirty());
 

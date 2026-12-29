@@ -316,9 +316,18 @@ impl EditorApp<'_> {
             }
         });
         if let Some((pick, asset)) = action {
+            if matches!(pick, tiles::Pick::Drag) {
+                self.begin_placement(asset.path, true);
+                return;
+            }
+            self.placement = None;
             self.source_visit = None;
             self.selected_asset = Some(asset.path.clone());
             match pick {
+                tiles::Pick::Place => {
+                    self.begin_placement(asset.path, false);
+                    return;
+                }
                 tiles::Pick::ShowFolder => {
                     self.browser.folders.open = true;
                     self.browser.folders.visit(folders::parent(&asset.path));
@@ -326,17 +335,17 @@ impl EditorApp<'_> {
                     self.browser.kinds.clear();
                     self.browser.reveal = Some(asset.path.clone());
                 }
-                tiles::Pick::Select if asset.kind == AssetKind::Prefab => {
+                tiles::Pick::Select if asset.kind == AssetKind::Prefab && !self.prefab_open => {
                     self.prefab_path = asset.path.clone();
-                    self.prefab_open = true;
                 }
-                tiles::Pick::Select => {}
+                tiles::Pick::Select | tiles::Pick::Drag => {}
             }
             self.status = Some(asset.path);
         }
     }
 
     pub(super) fn refresh_assets(&mut self) {
+        self.placement = None;
         let scan = self.state.browser_assets();
         if let Some(dir) = scan.failed {
             self.status = Some(format!(

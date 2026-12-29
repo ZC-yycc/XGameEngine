@@ -111,6 +111,8 @@ pub(super) struct View<'a> {
 pub(super) enum Pick {
     Select,
     ShowFolder,
+    Place,
+    Drag,
 }
 
 impl View<'_> {
@@ -197,10 +199,13 @@ impl View<'_> {
                 ));
             }
         });
-        if response.drag_started() && !self.playing {
+        if response.drag_started_by(egui::PointerButton::Primary) && !self.playing {
             response.dnd_set_drag_payload(asset.clone());
+            if asset.kind == AssetKind::Prefab && !self.locating {
+                return Some(Pick::Drag);
+            }
         }
-        if response.dragged() && !self.playing {
+        if response.dragged() && !self.playing && asset.kind != AssetKind::Prefab {
             if let Some(pos) = ui.ctx().pointer_interact_pos() {
                 let p = ui
                     .ctx()
@@ -211,7 +216,49 @@ impl View<'_> {
             }
         }
         let mut pick = response.clicked().then_some(Pick::Select);
+        let place = asset.kind == AssetKind::Prefab && !self.playing && !self.locating;
+        if place && selected {
+            let center = if self.list {
+                rect.left_center() + vec2(24., 0.)
+            } else {
+                pos2(rect.center().x, rect.top() + (size.y - 40.) * 0.5)
+            };
+            let button =
+                Rect::from_center_size(center, vec2(if self.list { 48. } else { 64. }, 24.));
+            p.rect_filled(
+                Rect::from_min_max(
+                    rect.min,
+                    if self.list {
+                        rect.left_bottom() + vec2(48., 0.)
+                    } else {
+                        rect.right_bottom() - vec2(0., 40.)
+                    },
+                ),
+                3.,
+                FIELD,
+            );
+            // 卡片已经分配整行中的位置。覆盖按钮独立布局，不能把下一项起点退回到按钮右边。
+            let mut overlay = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(response.id)
+                    .max_rect(button)
+                    .layout(egui::Layout::centered_and_justified(
+                        egui::Direction::TopDown,
+                    )),
+            );
+            if overlay
+                .add(egui::Button::new("Place").fill(ACTIVE))
+                .on_hover_text("Place in Scene or drag the file into Scene")
+                .clicked()
+            {
+                pick = Some(Pick::Place);
+            }
+        }
         response.context_menu(|ui| {
+            if place && ui.button("Place in Scene").clicked() {
+                pick = Some(Pick::Place);
+                ui.close_menu();
+            }
             if ui.button("Copy Path").clicked() {
                 ui.ctx().copy_text(path.into());
                 ui.close_menu();

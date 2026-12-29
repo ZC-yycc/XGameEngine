@@ -457,6 +457,7 @@ impl EditorApp<'_> {
                     self.tools.snap = !self.tools.snap;
                 }
                 let (step, suffix) = match self.gizmo_mode {
+                    _ if self.placement.is_some() => (&mut self.tools.grid, " m"),
                     GizmoMode::Translate => (&mut self.tools.grid, " m"),
                     GizmoMode::Rotate => (&mut self.tools.angle_step, "°"),
                     GizmoMode::Scale => (&mut self.tools.scale_step, "×"),

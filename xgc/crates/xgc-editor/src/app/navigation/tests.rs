@@ -91,7 +91,7 @@ fn picking_hits_fox_without_an_index_buffer_before_the_ground() {
             |_| true,
         )
         .unwrap();
-    assert_eq!(hit, Some(EntityId::from_raw(25)));
+    assert_eq!(hit.map(|v| v.entity), Some(EntityId::from_raw(25)));
 }
 
 #[test]

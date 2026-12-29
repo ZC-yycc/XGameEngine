@@ -176,7 +176,7 @@ impl EditorApp<'_> {
                 .clamp(0.1, 10000.);
             }
         }
-        if response.clicked() || response.double_clicked() {
+        if self.placement.is_none() && (response.clicked() || response.double_clicked()) {
             if let (Some(pos), Some(viewport)) =
                 (response.interact_pointer_pos(), &mut self.viewport)
             {
@@ -187,7 +187,8 @@ impl EditorApp<'_> {
                     [p.x * 2. - 1., 1. - p.y * 2.],
                     |id| self.tree.pickable(id),
                 ) {
-                    Ok(id) => {
+                    Ok(hit) => {
+                        let id = hit.map(|v| v.entity);
                         self.state.select(id);
                         if id.is_some() {
                             self.object_query.clear();

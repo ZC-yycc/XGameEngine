@@ -235,7 +235,8 @@ fn check_projection(app: &EditorApp<'_>, mut renderer: Renderer) {
             assert_eq!(
                 renderer
                     .pick(app.state.world(), view, ndc, |_| true)
-                    .unwrap(),
+                    .unwrap()
+                    .map(|v| v.entity),
                 Some(id),
                 "宽 {width} 的视口未命中实体 {raw}"
             );

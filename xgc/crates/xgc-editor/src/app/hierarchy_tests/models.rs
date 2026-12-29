@@ -357,6 +357,7 @@ fn xgame_model_picker_at_three_widths() {
                     .renderer
                     .pick(app.state.world(), view, p, |_| true)
                     .unwrap()
+                    .map(|v| v.entity)
                     != Some(id)
             })
             .collect();
@@ -371,6 +372,7 @@ fn xgame_model_picker_at_three_widths() {
                     .renderer
                     .pick(app.state.world(), view, p, |_| true)
                     .unwrap()
+                    .map(|v| v.entity)
                     == Some(id)
             })
             .expect("换模后未命中盒角");
@@ -424,7 +426,8 @@ fn xgame_model_picker_at_three_widths() {
                 .unwrap()
                 .renderer
                 .pick(app.state.world(), view, ray, |_| true)
-                .unwrap(),
+                .unwrap()
+                .map(|v| v.entity),
             Some(id)
         );
         assert_eq!(object(&EditorState::open(&target).unwrap()), BOX);

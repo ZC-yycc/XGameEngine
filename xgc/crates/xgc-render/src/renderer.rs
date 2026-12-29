@@ -31,6 +31,7 @@ use xgc_base::render_settings::{
 mod first_view;
 mod hdr;
 mod picking;
+pub use picking::{view_segment, PickHit};
 mod residency;
 mod scene_target;
 mod settings;

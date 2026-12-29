@@ -502,6 +502,19 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level` 另测改线、越界和另存。人工制作步骤见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)。独立开发者制作与[干净目标机交接](../dawnline/README.md#目标机交接)须另行记录。
 
+## 从资源放置预制体
+
+在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。GPU 用例复制工程后再修改。实窗命令的输出目录必须尚未创建。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_tests::placement assets_expand_cache_refresh asset_browser_place_button
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- picking_respects
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
+```
+
+- 比较三档 `start`、`drag`、`placed`、`card`、`hover` 和 `cancel`。检查预览底面、位置提示、实际成员与撤销、重做、保存重开，卡片切换不能挤动邻项或改变视口。
+- 在拖动和点击两种模式按 Esc，另测视口外松手、右键、预览后修改预制体再点确认。拒绝时工程编号及世界不变，应能重新预览并提交。实窗再比对路径、时间和文件摘要，保存后执行项目体检。
+
 ## 资源目录与缩略图
 
 在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。

@@ -32,6 +32,7 @@ mod parenting;
 mod particles;
 mod personal;
 mod physics;
+mod placement;
 mod play_diagnostics;
 mod project_copy;
 mod projects;

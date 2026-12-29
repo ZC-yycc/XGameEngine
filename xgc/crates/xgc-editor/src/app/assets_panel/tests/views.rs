@@ -355,3 +355,22 @@ fn asset_browser_cli_waits_for_visible_thumbnails() {
         .count();
     assert!(blue > 3500, "四张材质基色色块未呈现，仅有 {blue} 像素");
 }
+
+#[test]
+fn asset_browser_place_button_keeps_neighbor_click_target() {
+    let project = Project::new();
+    project.write("Assets/A.prefab.json");
+    project.write("Assets/B.wav");
+    let (mut app, ctx) = open(&project);
+    let other = text_position(&render(&mut app, &ctx, vec![]), "B.wav");
+    hit(&mut app, &ctx, "A.prefab.json");
+    let selected = render(&mut app, &ctx, vec![]);
+    text_position(&selected, "Place");
+    assert_eq!(
+        other,
+        text_position(&selected, "B.wav"),
+        "放置按钮挤动了相邻资源"
+    );
+    click(&mut app, &ctx, other);
+    assert_eq!(app.selected_asset.as_deref(), Some("Assets/B.wav"));
+}

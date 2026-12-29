@@ -18,6 +18,7 @@ mod occlusion;
 mod outliner;
 mod particles;
 mod personal;
+mod placement;
 mod project;
 mod project_manager;
 mod resource_picker;
@@ -123,6 +124,7 @@ pub struct EditorApp<'a> {
     content_open: Option<bool>,
     immersive: bool,
     prefab_open: bool,
+    placement: Option<placement::Placement>,
     last_selection: Option<EntityId>,
     gizmo: Option<GizmoDrag>,
     gizmo_mode: GizmoMode,
@@ -311,6 +313,7 @@ impl<'a> EditorApp<'a> {
             content_open: None,
             immersive: false,
             prefab_open: false,
+            placement: None,
             last_selection: None,
             gizmo: None,
             gizmo_mode: GizmoMode::Translate,
@@ -707,6 +710,17 @@ impl<'a> EditorApp<'a> {
             self.tick_play(ui.ctx(), now, self.game.image);
         }
         // 工具最大化时维持唯一游戏时钟，跳过不可见的视口与 HUD 操作。
+        if self.placement.is_some()
+            && (self.state.is_playing()
+                || self.hud.is_some()
+                || self.windows.maximized()
+                || !self.game.scene_visible
+                || self.prompt.is_some()
+                || self.windows.exporting()
+                || self.pending_name())
+        {
+            self.placement = None;
+        }
         if self.windows.maximized() {
             self.gizmo = None;
             return Ok(());
@@ -740,10 +754,8 @@ impl<'a> EditorApp<'a> {
         });
         let over_preview = overlay.is_some_and(|panel| {
             ui.input(|i| {
-                i.pointer
-                    .press_origin()
-                    .or_else(|| i.pointer.hover_pos())
-                    .is_some_and(|p| panel.contains(p))
+                i.pointer.press_origin().is_some_and(|p| panel.contains(p))
+                    || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
             })
         });
         if !over_preview {
@@ -756,7 +768,10 @@ impl<'a> EditorApp<'a> {
             self.gizmo = None;
         } else {
             let view = self.orbit.view(size).0;
-            if let Some(id) = self.state.selected() {
+            if self.placement.is_some() {
+                self.gizmo = None;
+                self.placement_overlay(&painter, &response, size, over_preview);
+            } else if let Some(id) = self.state.selected() {
                 if !self.tree.hidden().contains(&id) {
                     self.camera_preview.frustum(&painter, rect, view);
                     self.draw_collider(&painter, rect, view);

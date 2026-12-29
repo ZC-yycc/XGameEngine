@@ -9,9 +9,36 @@ use xgc_host::prefab::{
     canonical_prefab_path, load_instance_prefab, load_standalone, ProjectPrefabs,
 };
 use xgc_reflect::ComponentId;
-use xgc_world::{revert_prefab, revert_prefab_with_ids, Plan, PrefabInstance};
+use xgc_world::{revert_prefab, revert_prefab_with_ids, Plan, PrefabInstance, World, WorldData};
 
 use crate::EditorState;
+
+/// 一起固定展开后的变体和持久来源。只比较文件名会漏掉基底改变或同路径换 GUID。
+#[derive(PartialEq)]
+pub(crate) struct PrefabSource {
+    data: WorldData,
+    source: String,
+}
+
+impl PrefabSource {
+    pub(crate) fn preview(&self, state: &EditorState) -> Result<(World, Vec<EntityId>), String> {
+        let mut scratch = state
+            .project
+            .as_ref()
+            .map_or_else(World::new, |p| p.project_components().create_world());
+        let (plan, _) = scratch.plan_prefab_instantiate(
+            &self.data,
+            &self.source,
+            Some([0.; 3]),
+            scratch.next_entity_id(),
+        )?;
+        scratch
+            .apply(&plan)
+            .map_err(|_| "Invalid prefab hierarchy")?;
+        let members = scratch.entity_ids(None).collect();
+        Ok((scratch, members))
+    }
+}
 
 impl EditorState {
     pub fn instantiate_prefab_file(
@@ -19,6 +46,10 @@ impl EditorState {
         path: &Path,
         position: Option<[f32; 3]>,
     ) -> Result<EntityId, String> {
+        self.place_prefab(path, position, None)
+    }
+
+    pub(crate) fn read_prefab(&self, path: &Path) -> Result<PrefabSource, String> {
         if self.is_playing() {
             return Err("Stop Play before instantiating prefabs".to_string());
         }
@@ -40,8 +71,35 @@ impl EditorState {
                 (load_standalone(&path, self.component_registry())?, source)
             }
         };
+        Ok(PrefabSource { data, source })
+    }
+
+    pub(crate) fn place_prefab(
+        &mut self,
+        path: &Path,
+        position: Option<[f32; 3]>,
+        expected: Option<&PrefabSource>,
+    ) -> Result<EntityId, String> {
+        let actual = self.read_prefab(path).map_err(|err| {
+            if expected.is_some() {
+                "Cannot reload prefab. Check the source and try again.".to_owned()
+            } else {
+                err
+            }
+        })?;
+        if expected.is_some_and(|expected| expected != &actual) {
+            return Err("Prefab changed. Start placement again.".into());
+        }
+        let PrefabSource { data, source } = actual;
         self.spawn_batch(|world, first| {
             world.plan_prefab_instantiate(&data, &source, position, first)
+        })
+        .map_err(|err| {
+            if expected.is_some() {
+                "Cannot place prefab. Check scene and project changes.".to_owned()
+            } else {
+                err
+            }
         })
     }
 

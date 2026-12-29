@@ -34,6 +34,27 @@ fn triangles<'a>(
         )
 }
 
+/// 拾取和放置共用最近三角形及世界交点，避免从实体原点反推表面高度。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PickHit {
+    pub entity: EntityId,
+    pub position: [f32; 3],
+}
+
+/// 同一条裁剪线段也可用于没有可见网格时的工作平面求交。
+pub fn view_segment(matrix: Mat4, ndc: [f32; 2]) -> Option<[[f32; 3]; 2]> {
+    let inv = invert(matrix)?;
+    let segment = [0., 1.].map(|z| {
+        let [x, y, z, w] = transform_point(inv, [ndc[0], ndc[1], z, 1.0]);
+        [x / w, y / w, z / w]
+    });
+    segment
+        .iter()
+        .flatten()
+        .all(|v| v.is_finite())
+        .then_some(segment)
+}
+
 impl Renderer {
     /// 编辑器聚焦请求的世界包围盒。先限定所选分支，再读模型，避免无关缺图阻塞取景。
     pub fn selection_bounds(
@@ -41,9 +62,24 @@ impl Renderer {
         world: &World,
         ids: &[EntityId],
     ) -> Result<Option<Bounds>, GpuError> {
+        let mut bounds = Bounds::EMPTY;
+        self.visit_selection_triangles(world, ids, |triangle| {
+            for point in triangle {
+                bounds.union_point(point);
+            }
+        })?;
+        Ok((!bounds.is_empty()).then_some(bounds))
+    }
+
+    /// 交给工具当前姿态的世界三角形，避免预览和聚焦各自读模型或保留整份变形网格。
+    pub fn visit_selection_triangles(
+        &mut self,
+        world: &World,
+        ids: &[EntityId],
+        mut visit: impl FnMut([[f32; 3]; 3]),
+    ) -> Result<(), GpuError> {
         let mut list = selection_draw_list(world, ids);
         animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
-        let mut bounds = Bounds::EMPTY;
         for item in &list.items {
             let Some(mesh) = self
                 .meshes
@@ -53,15 +89,18 @@ impl Renderer {
                 continue;
             };
             let vertices = positions(mesh, item);
-            for [x, y, z] in triangles(&vertices, &mesh.indices).flatten() {
-                let [x, y, z, _] = transform_point(item.transform, [x, y, z, 1.]);
-                if [x, y, z].iter().all(|v| v.is_finite()) {
-                    bounds.union_point([x, y, z]);
+            for local in triangles(&vertices, &mesh.indices) {
+                let triangle = local.map(|[x, y, z]| {
+                    let [x, y, z, _] = transform_point(item.transform, [x, y, z, 1.]);
+                    [x, y, z]
+                });
+                if triangle.iter().flatten().all(|v| v.is_finite()) {
+                    visit(triangle);
                 }
             }
         }
         self.animated_poses.recycle(&mut list);
-        Ok((!bounds.is_empty()).then_some(bounds))
+        Ok(())
     }
 
     /// 输入 WebGPU 规范设备坐标，近远平面之间最近的三角形胜出。
@@ -71,16 +110,10 @@ impl Renderer {
         (matrix, eye): (Mat4, [f32; 3]),
         ndc: [f32; 2],
         include: impl Fn(EntityId) -> bool,
-    ) -> Result<Option<EntityId>, GpuError> {
-        let Some(inv) = invert(matrix) else {
+    ) -> Result<Option<PickHit>, GpuError> {
+        let Some([from, to]) = view_segment(matrix, ndc) else {
             return Ok(None);
         };
-        let unproject = |z| {
-            let [x, y, z, w] = transform_point(inv, [ndc[0], ndc[1], z, 1.0]);
-            [x / w, y / w, z / w]
-        };
-        let from = unproject(0.0);
-        let to = unproject(1.0);
         let mut best = 1.0;
         let mut hit = None;
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
@@ -128,7 +161,10 @@ impl Renderer {
             }
         }
         self.animated_poses.recycle(&mut list);
-        Ok(hit)
+        Ok(hit.map(|entity| PickHit {
+            entity,
+            position: std::array::from_fn(|i| from[i] + best * (to[i] - from[i])),
+        }))
     }
 }
 
@@ -163,10 +199,17 @@ fn picking_respects_depth_scale_and_empty_space() {
     );
     let hash = world.state_hash();
     assert!(front.is_some());
-    assert_eq!(
-        renderer.pick(&world, camera, [0.0, 0.0], |_| true).unwrap(),
-        front
-    );
+    let hit = renderer
+        .pick(&world, camera, [0., 0.], |_| true)
+        .unwrap()
+        .unwrap();
+    assert_eq!(Some(hit.entity), front);
+    assert!((hit.position[2] - 2.5).abs() < 1e-4);
+    let behind = renderer
+        .pick(&world, camera, [0., 0.], |id| Some(id) != front)
+        .unwrap()
+        .unwrap();
+    assert!((behind.position[2] - 0.5).abs() < 1e-4);
     assert_eq!(
         renderer.pick(&world, camera, [0.0, 0.9], |_| true).unwrap(),
         None
