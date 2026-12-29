@@ -2,11 +2,12 @@
 
 ## 写回预览与确认
 
-在仓库根目录准备 XGame 后运行。第一条测试命令使用临时场景和真实 Pillar，不启动 GPU。第二条使用独立工程副本和 GPU，图像保存在系统临时目录的 `xgc-apply` 下。核对来源、文件、成员编号、旧值和新值，确认按钮应始终可见。
+在仓库根目录准备 XGame 后运行。第一条测试命令使用临时场景和真实 Pillar，不启动 GPU。第二条使用独立工程副本和 GPU，图像保存在`XGC_WINDOWS_OUTPUT` 目录中。核对来源、文件、成员编号、旧值和新值，确认按钮应始终可见。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 $env:XGC_SAVE_PROJECT = (Resolve-Path 'projects/XGame').Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Force outputs/PrefabReview).FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::apply::
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib preview_xgame_at_three_widths -- --ignored
 ```
@@ -16,6 +17,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib preview_x
 | 改名并移动实例根 | 只出现来源 37 的名称差异。取消或按 Esc 后保持草稿、选择、历史、文件内容和修改时间。无变化时无法确认。 |
 | 增加叶节点 | 预览列出新来源、父级和清单。取消不领号，确认只领一次，撤销解除新增绑定。 |
 | 删除分支 | 两个场景分别列出将解绑的实体。确认后原实体仍在，撤销不恢复悬空关联。 |
+| 共享影响 | 在字段预览和确认之间向另一场景加入实例，旧计划须拒绝提交。检查两层变体、场景名、实例编号、已保存和草稿标记。更改依赖原文后提交失败，原资产不变。 |
+| 窗口与选择 | 1280×720、1440×900、1920×1080 依次核对改值、新增、移除。测试底部转右侧、最大化、还原和再次停靠。隐藏再找回应保留计划，关闭再找回须重新预览。 |
 | 冲突与关窗 | 外部改写来源或草稿变化后拒绝确认。关窗进入场景保存确认。遇到待恢复事务时，预览不改文件。 |
 
 继续执行[三入口复验](#原生项目三入口复验)，比对两轮组件增删、脚本路径预览与保存后摘要。结果见[实测记录](../../../Docs/决策记录.md#验证与测量)。

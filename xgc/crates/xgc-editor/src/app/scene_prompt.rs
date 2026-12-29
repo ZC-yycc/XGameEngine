@@ -1,6 +1,6 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
 use super::project_manager::{ProjectManager, ProjectRequest};
-use super::{apply_prompt::ApplyPrompt, project::display_path, theme::*, EditorApp};
+use super::{project::display_path, theme::*, EditorApp};
 use crate::{resource_ops::Usage, scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
@@ -9,7 +9,6 @@ pub(super) enum Prompt {
     NewObject(super::outliner::NewObject),
     Component(super::component_picker::ComponentPicker),
     Scene(ScenePrompt),
-    Apply(Box<ApplyPrompt>),
     Projects(Box<ProjectManager>),
 }
 
@@ -245,6 +244,7 @@ impl EditorApp<'_> {
             return;
         }
         if closing && !matches!(self.prompt, Some(Prompt::Scene(_))) {
+            self.windows.close(super::windows::Tab::PrefabReview);
             self.prompt = None;
         }
         if closing && self.state.is_dirty() {
@@ -265,7 +265,6 @@ impl EditorApp<'_> {
         }
         let mut prompt = match self.prompt.take() {
             Some(Prompt::Scene(prompt)) => prompt,
-            Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::NewObject(panel)) => return self.show_new_object(ctx, panel),
             Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),

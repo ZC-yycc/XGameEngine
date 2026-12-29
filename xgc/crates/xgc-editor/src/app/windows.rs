@@ -19,6 +19,7 @@ pub(super) enum Tab {
     Assets,
     Log,
     Occlusion,
+    PrefabReview,
     Resources,
     Preferences,
     Project,
@@ -35,6 +36,7 @@ impl Tab {
             Self::Assets => "Content Browser",
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
+            Self::PrefabReview => "Prefab Review",
             Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
@@ -56,6 +58,7 @@ pub(super) struct Windows {
     project: Settings,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
+    pub(super) review: Option<Box<super::apply_review::Review>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
@@ -139,6 +142,7 @@ impl Windows {
         self.project = Settings::default();
         self.draft = None;
         self.picker = None;
+        self.review = None;
         self.reference_return = None;
         self.scenes = None;
         #[cfg(windows)]
@@ -155,6 +159,7 @@ impl Windows {
         match tab {
             Tab::Project => self.draft = None,
             Tab::Resources => self.picker = None,
+            Tab::PrefabReview => self.review = None,
             Tab::Scenes => self.scenes = None,
             #[cfg(windows)]
             Tab::Build => self.export = None,
@@ -230,13 +235,14 @@ impl EditorApp<'_> {
             ui.separator();
             for tab in [
                 Tab::Resources,
+                Tab::PrefabReview,
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
                 #[cfg(windows)]
                 Tab::Build,
             ] {
-                let enabled = tab == Tab::Preferences
+                let enabled = matches!(tab, Tab::Preferences | Tab::PrefabReview)
                     || self.state.current_scene().is_some()
                     || (tab == Tab::Resources && self.state.project_root().is_some());
                 if ui
@@ -281,7 +287,7 @@ impl EditorApp<'_> {
                 .frame(frame)
                 .resizable(true)
                 .height_range(212.0..=(h * 0.62).max(216.))
-                .default_height(if tab == Tab::Resources {
+                .default_height(if matches!(tab, Tab::Resources | Tab::PrefabReview) {
                     (h * 0.58).clamp(250., 410.)
                 } else {
                     (h * 0.45).clamp(250., 360.)

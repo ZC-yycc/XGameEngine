@@ -33,7 +33,8 @@ fn render(
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.toolbar(ui));
+            egui::TopBottomPanel::top("toolbar").show(ctx, |ui| app.toolbar(ui));
+            app.work_windows(ctx);
             app.scene_prompt(ctx);
             app.tick_play(ctx, now, None);
         },
@@ -41,6 +42,8 @@ fn render(
 }
 
 fn click(app: &mut EditorApp, ctx: &egui::Context, now: Instant, label: &str) {
+    // 停靠区首帧测量高度，下一帧再定位点击，避免按未展开的裁剪区域找按钮。
+    render(app, ctx, now, Vec::new());
     let output = render(app, ctx, now, Vec::new());
     let pos = output
         .shapes

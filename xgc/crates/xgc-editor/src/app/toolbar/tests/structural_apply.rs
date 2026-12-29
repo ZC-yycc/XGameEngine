@@ -71,11 +71,11 @@ fn toolbar_structural_apply_native_project() {
     let now = Instant::now();
     click(&mut app, &ctx, now, "Apply");
     assert_eq!(std::fs::read(&asset_path).unwrap(), asset_before_bytes);
-    click(&mut app, &ctx, now, "Apply");
+    click(&mut app, &ctx, now, "Apply Changes");
     assert!(
         app.status
             .as_deref()
-            .is_some_and(|status| status.starts_with("已将")),
+            .is_some_and(|status| status.starts_with("Applied ")),
         "Apply 状态异常：{:?}",
         app.status
     );
@@ -159,11 +159,11 @@ fn toolbar_structural_apply_native_project() {
     let previous = std::fs::read(&asset_path).unwrap();
     click(&mut app, &ctx, now, "Apply");
     assert_eq!(std::fs::read(&asset_path).unwrap(), previous);
-    click(&mut app, &ctx, now, "Apply");
+    click(&mut app, &ctx, now, "Apply Changes");
     assert!(
         app.status
             .as_deref()
-            .is_some_and(|status| status.starts_with("已将")),
+            .is_some_and(|status| status.starts_with("Applied ")),
         "第二轮 Apply 状态异常：{:?}",
         app.status
     );

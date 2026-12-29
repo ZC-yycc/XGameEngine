@@ -142,6 +142,10 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) && self.plugin_details.take().is_some() {
                 return;
             }
+            if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::PrefabReview) {
+                self.windows.close(super::windows::Tab::PrefabReview);
+                return;
+            }
             if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Resources) {
                 if self.model_ready() {
                     self.windows.close(super::windows::Tab::Resources);

@@ -193,7 +193,12 @@ fn confirmation_never_replans_over_an_external_edit() {
     click(&mut ui, "Apply Changes");
     assert_eq!(fs::read(file).unwrap(), external);
     assert!(ui.app.state.is_dirty());
-    assert!(ui.app.status.as_deref().unwrap().contains("外部修改"));
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .contains("changed outside"));
     assert!(visible_text(&ui.frame(vec![]), "Apply Changes").is_none());
 }
 
@@ -207,12 +212,12 @@ fn preview_neither_recovers_pending_transactions_nor_submits_unchanged_assets() 
         "No changes to apply. Root placement stays in the scene.",
     );
     click(&mut ui, "Apply Changes");
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.windows.review.is_some());
     click(&mut ui, "Cancel");
     let pending = project.0.join(".xgc-prefab-apply.pending");
     fs::write(&pending, b"pending").unwrap();
     click(&mut ui, "Apply");
-    assert!(ui.app.status.as_deref().unwrap().contains("尚未恢复"));
+    assert!(ui.app.status.as_deref().unwrap().contains("Pending prefab"));
     assert_eq!(fs::read(pending).unwrap(), b"pending");
     assert_eq!(fs::read(project.0.join(ASSET)).unwrap(), original);
 }
@@ -225,7 +230,10 @@ fn changing_the_draft_or_closing_the_window_abandons_preview() {
     click(&mut ui, "Apply");
     rename(&mut ui, "第二版");
     click(&mut ui, "Apply Changes");
-    assert!(ui.app.status.as_deref().unwrap().contains("Preview again"));
+    text(
+        &ui.frame(vec![]),
+        "Scene, selection or draft changed. Preview again.",
+    );
     click(&mut ui, "Apply");
     super::unsaved::request_close(&mut ui);
     let output = ui.frame(vec![]);
@@ -240,8 +248,8 @@ fn changing_the_draft_or_closing_the_window_abandons_preview() {
 #[ignore = "需要已准备的 XGC_SAVE_PROJECT 和 GPU，在临时独立工程中确认写回"]
 fn preview_xgame_at_three_widths() {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
-    let out = std::env::temp_dir().join("xgc-apply");
-    for width in [1280, 1440, 1920] {
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
         let dir = Scratch::new();
         let target = dir.0.join("写回测试");
         let mut state = EditorState::load(&root, false).unwrap();
@@ -272,7 +280,7 @@ fn preview_xgame_at_three_widths() {
         };
         let before = fs::read(target.join(ASSET)).unwrap();
         let mut app = super::EditorApp::new(state, Default::default());
-        let mut frame = super::gpu::frames(width);
+        let mut frame = super::gpu::frames_at(width, height, std::time::Instant::now);
         frame(&mut app, vec![], None);
         app.request_apply();
         frame(&mut app, vec![], None);
@@ -283,23 +291,25 @@ fn preview_xgame_at_three_widths() {
             Some(&out.join(format!("preview-{width}.png"))),
         );
         text(&screen, label);
-        let pos = text(&screen, "Apply Changes");
         assert_eq!(fs::read(target.join(ASSET)).unwrap(), before);
-        frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
-        for pressed in [true, false] {
-            frame(
+        for (action, name) in [
+            ("Dock Right", "review-bottom"),
+            ("Maximize", "review-side"),
+            ("Restore", "review-max"),
+            ("Dock Bottom", "review-return"),
+        ] {
+            super::gpu::press(
+                width,
+                &mut frame,
                 &mut app,
-                vec![egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                }],
-                None,
+                action,
+                Some(&out.join(format!("{name}-{width}.png"))),
             );
+            assert!(fs::read(target.join(ASSET)).unwrap() == before);
         }
+        super::gpu::press(width, &mut frame, &mut app, "Apply Changes", None);
         assert!(
-            app.status.as_deref().unwrap().starts_with("已将"),
+            app.status.as_deref().unwrap().starts_with("Applied "),
             "{:?}",
             app.status
         );
@@ -308,4 +318,144 @@ fn preview_xgame_at_three_widths() {
             .contains("中段"));
         assert!(app.state.is_dirty());
     }
+}
+
+#[test]
+fn review_exposes_shared_roots_and_ignored_placement_without_blocking_scene() {
+    let (project, mut ui) = pillar();
+    let mut other = EditorState::open(project.0.join(OTHER)).unwrap();
+    other
+        .instantiate_prefab_file(Path::new(ASSET), None)
+        .unwrap();
+    other.save().unwrap();
+    rename(&mut ui, "中段");
+    ui.app
+        .state
+        .set_entity_position(EntityId::from_raw(22), [5., 2., 3.])
+        .unwrap();
+    click(&mut ui, "Apply");
+    assert!(ui.app.prompt.is_none(), "预览挡住了工作区");
+    let frame = ui.frame(vec![]);
+    for label in [
+        "Prefab Review",
+        "Ignored",
+        "Root position",
+        "[5, 2, 3]",
+        "Shared instances",
+        OTHER,
+        "Before",
+        "After",
+        "Middle",
+        "中段",
+    ] {
+        text(&frame, label);
+    }
+    click(&mut ui, "Cancel");
+}
+
+#[test]
+fn field_apply_rejects_a_new_shared_instance_created_after_the_preview() {
+    let (project, mut ui) = pillar();
+    let asset = project.0.join(ASSET);
+    let bytes = fs::read(&asset).unwrap();
+    rename(&mut ui, "中段");
+    click(&mut ui, "Apply");
+    let mut other = EditorState::open(project.0.join(OTHER)).unwrap();
+    other
+        .instantiate_prefab_file(Path::new(ASSET), None)
+        .unwrap();
+    other.save().unwrap();
+    click(&mut ui, "Apply Changes");
+    assert!(
+        fs::read(&asset).unwrap() == bytes,
+        "未预览新增共享实例仍然写回了源文件"
+    );
+    assert!(ui.app.state.is_dirty());
+    click(&mut ui, "Apply");
+    text(&ui.frame(vec![]), OTHER);
+    click(&mut ui, "Apply Changes");
+    assert!(fs::read_to_string(asset).unwrap().contains("中段"));
+}
+
+#[test]
+fn review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_refresh() {
+    let (project, mut ui) = pillar();
+    let asset = project.0.join(ASSET);
+    let before = fs::read(&asset).unwrap();
+    rename(&mut ui, "中段");
+    for action in ["Apply", "Hide", "Window", "Prefab Review"] {
+        click(&mut ui, action);
+    }
+    text(&ui.frame(vec![]), "中段");
+    ui.app.state.select(Some(EntityId::from_raw(23)));
+    click(&mut ui, "Apply Changes");
+    text(
+        &ui.frame(vec![]),
+        "Scene, selection or draft changed. Preview again.",
+    );
+    assert!(fs::read(&asset).unwrap() == before);
+    for action in ["Close", "Window", "Prefab Review"] {
+        click(&mut ui, action);
+    }
+    assert!(visible_text(&ui.frame(vec![]), "Apply Changes").is_none());
+    click(&mut ui, "Preview Selection");
+    text(
+        &ui.frame(vec![]),
+        "Selection #23    3 members after applying",
+    );
+    click(&mut ui, "Cancel");
+    assert!(fs::read(&asset).unwrap() == before);
+}
+
+#[test]
+fn preview_tracks_indirect_variant_instances_and_rejects_a_changed_layer() {
+    let (project, mut ui) = pillar();
+    let root = &project.0;
+    let mut base = "3444c856a89c3140a1b95ceed99f4989".to_owned();
+    for (i, name) in ["Bronze", "Brass"].iter().enumerate() {
+        let path = root.join(format!("Prefabs/{name}.prefab.json"));
+        xgc_store::save_prefab(
+            &path,
+            &xgc_store::PrefabDefinition::Variant {
+                base: format!("guid://{base}"),
+                overrides: vec![],
+                structure: vec![],
+            },
+        )
+        .unwrap();
+        base = format!("{:032x}", i + 99);
+        fs::write(
+            path.with_extension("json.meta"),
+            format!("(guid: \"{base}\", kind: Prefab)"),
+        )
+        .unwrap();
+    }
+    let mut other = EditorState::open(root.join(OTHER)).unwrap();
+    let id = other
+        .instantiate_prefab_file(Path::new("Prefabs/Brass.prefab.json"), None)
+        .unwrap();
+    other.save().unwrap();
+    rename(&mut ui, "中段");
+    let plan = ui.app.state.plan_selected_prefab().unwrap();
+    let row = plan
+        .shared_instances()
+        .iter()
+        .find(|r| r.scene == OTHER && r.id == id)
+        .unwrap();
+    assert!(row.saved && !row.draft);
+    assert_eq!(row.variant.as_deref(), Some("Prefabs/Brass.prefab.json"));
+    assert_eq!(plan.dependent_assets().count(), 2);
+    let asset = fs::read(root.join(ASSET)).unwrap();
+    let path = root.join("Prefabs/Bronze.prefab.json");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes.push(b' ');
+    fs::write(&path, &bytes).unwrap();
+    assert!(ui
+        .app
+        .state
+        .commit_prefab(plan)
+        .unwrap_err()
+        .contains("外部修改"));
+    assert!(fs::read(root.join(ASSET)).unwrap() == asset && fs::read(path).unwrap() == bytes);
+    assert!(ui.app.state.is_dirty());
 }

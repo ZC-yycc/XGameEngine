@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-mod apply_prompt;
+mod apply_review;
 mod assets_panel;
 mod camera_preview;
 mod component_picker;

@@ -1,14 +1,17 @@
 //! 编辑宿主共享的预制体写回事务。预览只读，提交时在项目锁内复核各文件原文。
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+mod impact;
+use impact::Impact;
+pub use impact::SharedInstance;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use xgc_base::EntityId;
 use xgc_reflect::Registry;
 use xgc_store::project::PrefabSceneChange;
 use xgc_store::{
-    is_prefab_path, load_prefab, load_world, load_world_with_bytes, save_prefab_if_unchanged,
-    PrefabDefinition, PrefabLayer, ProjectSession, StoreError,
+    load_world, load_world_with_bytes, save_prefab_if_unchanged, PrefabDefinition, PrefabLayer,
+    ProjectSession, StoreError,
 };
 use xgc_world::{
     detach_prefab_sources, Applied, EntityData, Plan, PrefabInstance, World, WorldData,
@@ -34,6 +37,7 @@ pub struct PrefabApply {
     binding: Option<Bindings>,
     removed: BTreeSet<EntityId>,
     guards: Guards,
+    impact: Impact,
 }
 
 enum Guards {
@@ -97,6 +101,18 @@ impl PrefabApply {
             source,
         }
         .project_instance(&path, &saved)?;
+        let mut impact = if catalog.root().join("project.xgc").is_file()
+            || matches!(candidate, PrefabDefinition::Variant { .. })
+        {
+            Impact::read(&catalog, &path)?
+        } else {
+            Impact::default()
+        };
+        let active = scene
+            .map(str::to_owned)
+            .unwrap_or_else(|| file.display().to_string());
+        impact.include(&catalog, &path, &active, &saved, false)?;
+        impact.include(&catalog, &path, &active, &world.world_data(), true)?;
         let guards = if let (Some(project), Some(scene)) = (project, scene) {
             let current =
                 ProjectSession::open(project.manifest_path()).map_err(|err| err.to_string())?;
@@ -116,31 +132,31 @@ impl PrefabApply {
                 sources.as_mut(),
                 &removed,
             )?];
-            if binding.is_some() || !removed.is_empty() {
-                for other in current
-                    .manifest()
-                    .scene_catalog
-                    .files
-                    .iter()
-                    .map(|file| &file.world)
-                {
-                    if other == scene {
-                        continue;
-                    }
-                    let path = current
-                        .canonical_scene_path(other)
-                        .map_err(|err| err.to_string())?;
-                    let (saved, bytes) =
-                        load_world_with_bytes(&path).map_err(|err| err.to_string())?;
-                    scenes.push(SceneEdit::new(
-                        other.clone(),
-                        path,
-                        bytes,
-                        saved,
-                        sources.as_mut(),
-                        &removed,
-                    )?);
+            // 仅改字段也要核对共享范围，不能在确认时静默接纳其他场景的新实例。
+            for other in current
+                .manifest()
+                .scene_catalog
+                .files
+                .iter()
+                .map(|file| &file.world)
+            {
+                if other == scene {
+                    continue;
                 }
+                let scene_path = current
+                    .canonical_scene_path(other)
+                    .map_err(|err| err.to_string())?;
+                let (saved, bytes) =
+                    load_world_with_bytes(&scene_path).map_err(|err| err.to_string())?;
+                impact.include(&catalog, &path, other, &saved, false)?;
+                scenes.push(SceneEdit::new(
+                    other.clone(),
+                    scene_path,
+                    bytes,
+                    saved,
+                    sources.as_mut(),
+                    &removed,
+                )?);
             }
             Guards::Registered(scenes)
         } else {
@@ -170,6 +186,7 @@ impl PrefabApply {
             binding,
             removed,
             guards,
+            impact,
         })
     }
 
@@ -313,6 +330,7 @@ impl PrefabApply {
                             target,
                             bytes,
                             &self.removed,
+                            &self.impact,
                             &world.registry(),
                             None,
                         )
@@ -337,6 +355,17 @@ impl PrefabApply {
                 &self.original,
                 &changes,
                 |target, bytes, _| {
+                    // Store 已逐项核对传入的场景。字段写回还须拒绝预览后新登记的场景。
+                    if xgc_store::load_project(project.manifest_path())?
+                        .scene_catalog
+                        .files
+                        .len()
+                        != scenes.len()
+                    {
+                        return Err(StoreError::Format(
+                            "登记场景已被外部修改，请重新预览".into(),
+                        ));
+                    }
                     let draft = ApplyDraft {
                         world,
                         scenes,
@@ -349,6 +378,7 @@ impl PrefabApply {
                         target,
                         bytes,
                         &self.removed,
+                        &self.impact,
                         project.project_components().registry(),
                         Some(draft),
                     )
@@ -461,6 +491,7 @@ fn check_dependencies(
     target: &Path,
     candidate: &[u8],
     removed: &BTreeSet<EntityId>,
+    impact: &Impact,
     registry: &Registry,
     draft: Option<ApplyDraft<'_, '_>>,
 ) -> Result<(), String> {
@@ -471,44 +502,18 @@ fn check_dependencies(
         }
         super::variant::check_layers(&sources.project, target, candidate, draft.layers, registry)?;
     }
-    let prefabs = xgc_asset::find_files(sources.project.root(), is_prefab_path)
-        .map_err(|err| format!("读取项目预制体失败：{err}"))?;
-    let mut dependents = BTreeMap::<PathBuf, Vec<PathBuf>>::new();
-    for path in prefabs {
-        let path = sources.project.path(&path)?;
-        if path == target {
-            continue;
-        }
-        let definition = load_prefab(&path)
-            .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))?;
-        for reference in definition.dependencies() {
-            if let Ok(base) = sources.project.base_path(reference) {
-                dependents.entry(base).or_default().push(path.clone());
-            }
-        }
-    }
-
-    let mut affected = BTreeSet::new();
-    let mut pending = vec![target.to_path_buf()];
-    while let Some(base) = pending.pop() {
-        for variant in dependents.remove(&base).into_iter().flatten() {
-            if !affected.insert(variant.clone()) {
-                continue;
-            }
-            sources
-                .project
-                .resolve(&variant, registry, |path| {
-                    if path == target {
-                        Ok(candidate.to_vec())
-                    } else {
-                        std::fs::read(path).map_err(StoreError::Io)
-                    }
-                })
-                .map_err(|err| {
-                    format!("Apply 后预制体变体 {} 无法解析：{err}", variant.display())
-                })?;
-            pending.push(variant.clone());
-        }
+    let affected = impact.verify(&sources.project, target)?;
+    for variant in &affected {
+        sources
+            .project
+            .resolve(variant, registry, |path| {
+                if path == target {
+                    Ok(candidate.to_vec())
+                } else {
+                    std::fs::read(path).map_err(StoreError::Io)
+                }
+            })
+            .map_err(|err| format!("Apply 后预制体变体 {} 无法解析：{err}", variant.display()))?;
     }
     if !removed.is_empty() && !affected.is_empty() {
         let draft = draft.ok_or("结构性 Apply 缺少场景基准")?;

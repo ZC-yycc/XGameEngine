@@ -4,7 +4,7 @@ mod apply;
 mod preview;
 mod projection;
 mod variant;
-pub use apply::{ApplyResult, PrefabApply};
+pub use apply::{ApplyResult, PrefabApply, SharedInstance};
 pub use preview::{instance_overrides, PrefabChange};
 
 use std::path::{Path, PathBuf};

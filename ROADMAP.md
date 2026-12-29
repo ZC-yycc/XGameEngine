@@ -18,7 +18,6 @@
 - [x] [按模型和子树范围聚焦](xgc/acceptance/m3-mouse/README.md#模型和子树聚焦)
 - [x] [场景保存点、切场与关窗确认、文件冲突保护](xgc/docs/modules/编辑器.md#保存与离开场景)
 - [x] [工程来源、所在目录与独立另存](xgc/docs/modules/编辑器.md#独立工程回归)
-- [x] [预制体写回预览与确认](xgc/acceptance/m3-apply/README.md#写回预览与确认)
 - [x] [空目录建工程、导入、最近工程与重定位](xgc/docs/user-guide.md#从空文件夹创建工程)
 - [x] [收集关模板、路线编辑和跨进程试玩](xgc/acceptance/m3-mouse/README.md#从空目录制作收集关)
 - [x] [新工程键位登记、Play 改键与组包校验](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
@@ -82,7 +81,8 @@
 - [x] [脚本只读全文、长行查找、错误定位和刷新](xgc/acceptance/m3-mouse/README.md#展开脚本源码)
 - [x] [波形时间刻度、区间试听和设备播放头](xgc/acceptance/m3-mouse/README.md#音频区间试听)
 - [x] [资源反查、预制体来源链、脚本槽位核对与返回](xgc/acceptance/m3-mouse/README.md#资源引用分组与返回)
-- [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
+- [x] [预制体写回窗口、共享实例和依赖变体核对](xgc/acceptance/m3-apply/README.md#写回预览与确认)
+- [ ] [精确放置、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)
 - [ ] [资源依赖、内容创作、运行分析与回放工具](Docs/差距分析.md#尚缺的可视化工具)
 
