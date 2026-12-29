@@ -62,6 +62,7 @@ pub fn install(ctx: &egui::Context) {
 pub enum Icon {
     Cube,
     Camera,
+    Pin,
     Layers,
     Folder,
     Save,
@@ -130,6 +131,20 @@ pub fn glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color) {
             for y in [8., 11.] {
                 line(&[(1., y), (8., y + 4.), (15., y)]);
             }
+        }
+        Pin => {
+            line(&[
+                (7., 2.),
+                (14., 9.),
+                (12., 9.),
+                (9., 12.),
+                (9., 14.),
+                (2., 7.),
+                (4., 7.),
+                (7., 4.),
+                (7., 2.),
+            ]);
+            line(&[(5.5, 10.5), (1., 15.)]);
         }
         Camera => {
             block(1., 4., 10., 12.);

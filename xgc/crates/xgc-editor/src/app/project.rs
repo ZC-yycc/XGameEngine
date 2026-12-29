@@ -214,6 +214,7 @@ impl EditorApp<'_> {
         self.reveal_component = None;
         self.tree = Default::default();
         self.source_audition = Default::default();
+        self.camera_preview.reset();
         self.last_selection = None;
         self.original_color = None;
         self.reveal_field = None;
@@ -264,6 +265,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_asset_renderer(&mut self) {
+        self.camera_preview.invalidate();
         // 纹理与 GPU 连接可复用，但模型缓存和资源解析器绑定工程根，窗口尺寸不变也要替换。
         if let Some(mut v) = self.viewport.take() {
             v.renderer = self.project_renderer(&v.context);

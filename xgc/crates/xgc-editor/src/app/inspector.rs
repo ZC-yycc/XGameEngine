@@ -14,6 +14,19 @@ use super::{
 };
 use xgc_reflect::Component;
 
+fn field_label(id: u32, path: &str) -> Option<&'static str> {
+    if id == xgc_world::Camera::ID.0 {
+        return match path {
+            "fov_y_deg" => Some("垂直视角 (°)"),
+            "near" => Some("近裁剪面 (m)"),
+            "far" => Some("远裁剪面 (m)"),
+            "active" => Some("启用"),
+            _ => None,
+        };
+    }
+    audio::label(id, path)
+}
+
 mod audio;
 mod containers;
 mod details;
@@ -64,7 +77,17 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
-        let components = self.state.inspector();
+        let mut components = self.state.inspector();
+        // 机位与镜头脚本需要对照。只排序检查器快照，不改变组件和脚本的执行次序。
+        let has_camera = components.iter().any(|c| c.id == xgc_world::Camera::ID.0);
+        if has_camera {
+            components.sort_by_key(|c| match c.id {
+                id if id == xgc_world::Transform::ID.0 => 0,
+                id if id == xgc_world::Camera::ID.0 => 1,
+                id if id == xgc_world::Script::ID.0 => 2,
+                _ => 3,
+            });
+        }
         let mut action = None;
         let parent = self.parent_label();
         let back = self.tree.back_available(&self.state);
@@ -174,7 +197,12 @@ impl EditorApp<'_> {
                         component.fields[..=index].rotate_right(1);
                     }
                 }
-                let all = query.is_empty() || component.name.to_lowercase().contains(&query);
+                let all = query.is_empty()
+                    || component.name.to_lowercase().contains(&query)
+                    || (has_camera
+                        && query == "相机"
+                        && (component.id == xgc_world::Camera::ID.0
+                            || component.id == xgc_world::Script::ID.0));
                 let parameters = material::parameters(&component, &query, all);
                 let mut fields = component
                     .fields
@@ -182,7 +210,7 @@ impl EditorApp<'_> {
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
-                            || audio::label(component.id, &f.schema.name)
+                            || field_label(component.id, &f.schema.name)
                                 .is_some_and(|s| s.contains(&query))
                             || f.schema
                                 .group
@@ -275,15 +303,25 @@ impl EditorApp<'_> {
                     if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
                     }
+                    let camera = component.id == xgc_world::Camera::ID.0;
+                    if camera && has_global && editable {
+                        self.camera_preview
+                            .inspector(ui, &self.state, entity, &mut self.orbit);
+                    }
                     // 新实体只有局部变换。渲染和拾取都依赖世界变换，换引用时不能暗中补组件。
-                    if component.id == MeshRenderer::ID.0 && !has_global {
+                    if (component.id == MeshRenderer::ID.0 || camera) && !has_global {
                         ui.horizontal(|ui| {
-                            ui.colored_label(GOLD, "网格不可见");
+                            ui.colored_label(
+                                GOLD,
+                                if camera {
+                                    "缺少世界变换"
+                                } else {
+                                    "网格不可见"
+                                },
+                            );
                             if ui
                                 .add_enabled(editable, egui::Button::new("添加世界变换"))
-                                .on_hover_text(
-                                    "渲染和拾取需要 core.global_transform。添加后按 F 聚焦模型。",
-                                )
+                                .on_hover_text("取景、渲染和拾取需要 core.global_transform")
                                 .clicked()
                             {
                                 action.get_or_insert_with(|| {
@@ -460,10 +498,10 @@ fn field_row(
                 let resource = controls
                     .resource
                     .filter(|f| schema.asset == Some(f.slot.schema()));
-                let audio_label = controls
+                let display_label = controls
                     .context
-                    .and_then(|c| audio::label(c.component, path));
-                let label = match (audio_label, &schema.unit, resource) {
+                    .and_then(|c| field_label(c.component, path));
+                let label = match (display_label, &schema.unit, resource) {
                     (Some(text), ..) => text.to_owned(),
                     (_, _, Some(field)) => format!("{label} ({})", field.slot.label()),
                     (_, Some(unit), _) => format!("{label} ({unit})"),
@@ -476,7 +514,11 @@ fn field_row(
                 {
                     ctx.parent_link(ui, leaf);
                     None
-                } else if audio_label.is_some() && path != "clip" {
+                } else if path != "clip"
+                    && controls
+                        .context
+                        .is_some_and(|c| audio::label(c.component, path).is_some())
+                {
                     audio::draw(
                         ui,
                         schema,

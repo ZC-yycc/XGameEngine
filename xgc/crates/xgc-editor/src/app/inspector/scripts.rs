@@ -14,7 +14,7 @@ pub(super) fn rows(
 ) -> Option<FieldEdit> {
     let element = schema.element.as_deref()?;
     let label = ui.add(
-        egui::Label::new(format!("挂载顺序 · {}", items.len())).sense(field_label_sense(controls)),
+        egui::Label::new(format!("挂载顺序  {}", items.len())).sense(field_label_sense(controls)),
     );
     field_menu(label, schema, path, controls);
     let mut edit = None;

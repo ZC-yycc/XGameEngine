@@ -65,8 +65,8 @@ mod visibility;
 pub use assets::{MeshCache, MODEL_CACHE_BUDGET_BYTES};
 pub use bloom::{BLOOM_LEVELS, BLOOM_WEIGHTS};
 pub use camera::{
-    camera_view_projection, camera_view_projection_with_eye, invert, look_at_rh, model_matrix, mul,
-    orthographic_rh, perspective_rh_zo, transform_point, Mat4, IDENTITY,
+    camera_projection, camera_view_projection, camera_view_projection_with_eye, invert, look_at_rh,
+    model_matrix, mul, orthographic_rh, perspective_rh_zo, transform_point, Mat4, IDENTITY,
 };
 pub use diff::{
     diff_breakdown, diff_images, parity_report, BlockDiff, DiffBuckets, ImageDiff, ImageDiffReport,

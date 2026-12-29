@@ -49,6 +49,16 @@ pub fn camera_view_projection_with_eye(
     height: u32,
 ) -> Option<(Mat4, [f32; 3])> {
     let (_, camera, transform) = world.active_camera()?;
+    Some(camera_projection(&camera, &transform, width, height))
+}
+
+/// 用指定相机取景。编辑器查看备用机位时保持游戏的朝向、画幅和裁剪规则，不切换活动相机。
+pub fn camera_projection(
+    camera: &xgc_world::Camera,
+    transform: &GlobalTransform,
+    width: u32,
+    height: u32,
+) -> (Mat4, [f32; 3]) {
     let forward = quat_rotate(transform.rotation, [0.0, 0.0, -1.0]);
     let eye = transform.position;
     let target = [
@@ -64,7 +74,7 @@ pub fn camera_view_projection_with_eye(
         camera.near.max(0.0001),
         camera.far,
     );
-    Some((mul(projection, view), eye))
+    (mul(projection, view), eye)
 }
 
 pub(super) fn game_view_projection(world: &World, width: u32, height: u32) -> (Mat4, [f32; 3]) {

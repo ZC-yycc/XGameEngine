@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 mod apply_prompt;
 mod assets_panel;
+mod camera_preview;
 mod component_picker;
 mod diagnostics;
 #[cfg(windows)]
@@ -95,6 +96,7 @@ pub struct EditorApp<'a> {
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
+    camera_preview: camera_preview::Preview,
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
@@ -270,6 +272,7 @@ impl<'a> EditorApp<'a> {
             close_confirmed: false,
             fonts_installed: false,
             viewport: None,
+            camera_preview: Default::default(),
             object_query: String::new(),
             field_query: String::new(),
             field_details: None,
@@ -329,6 +332,7 @@ impl<'a> EditorApp<'a> {
             .as_ref()
             .is_some_and(|viewport| viewport.size == size)
         {
+            self.prepare_camera_preview(painter);
             return;
         }
         let (renderer, context) = match self.viewport.take() {
@@ -342,6 +346,23 @@ impl<'a> EditorApp<'a> {
                 (renderer, context)
             }
         };
+        let (texture, id) = Self::viewport_texture(&context, painter, size);
+        self.viewport = Some(Viewport {
+            quality: None,
+            size,
+            texture,
+            id,
+            renderer,
+            context,
+        });
+        self.prepare_camera_preview(painter);
+    }
+
+    fn viewport_texture(
+        context: &GpuContext,
+        painter: &mut egui_wgpu::Renderer,
+        size: [u32; 2],
+    ) -> (wgpu::Texture, egui::TextureId) {
         let texture = context.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("xgc-editor-viewport"),
             size: wgpu::Extent3d {
@@ -353,19 +374,18 @@ impl<'a> EditorApp<'a> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | if cfg!(test) {
+                    wgpu::TextureUsages::COPY_SRC
+                } else {
+                    wgpu::TextureUsages::empty()
+                },
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let id = painter.register_native_texture(context.device(), &view, wgpu::FilterMode::Linear);
-        self.viewport = Some(Viewport {
-            quality: None,
-            size,
-            texture,
-            id,
-            renderer,
-            context,
-        });
+        (texture, id)
     }
 
     fn render_viewport(&mut self) -> Result<(), String> {
@@ -608,7 +628,16 @@ impl<'a> EditorApp<'a> {
             return Ok(());
         };
         let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
-        if !self.state.is_playing() {
+        let overlay = self.camera_preview.bounds(rect);
+        let over_preview = overlay.is_some_and(|panel| {
+            ui.input(|i| {
+                i.pointer
+                    .press_origin()
+                    .or_else(|| i.pointer.hover_pos())
+                    .is_some_and(|p| panel.contains(p))
+            })
+        });
+        if !self.state.is_playing() && !over_preview {
             self.navigate(&response, size);
         }
         self.render_viewport()?;
@@ -622,8 +651,13 @@ impl<'a> EditorApp<'a> {
         if self.state.is_playing() {
             self.gizmo = None;
         } else {
+            self.camera_preview
+                .frustum(&painter, rect, self.orbit.view(size).0);
             self.paint_gizmo(&painter, rect, &response, size);
             self.compass(&painter, rect);
+            if let Some(panel) = overlay {
+                self.paint_camera_preview(ui, panel);
+            }
         }
         Ok(())
     }

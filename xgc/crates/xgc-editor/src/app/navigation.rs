@@ -1,4 +1,4 @@
-//! 观察机位只属于窗口。游戏相机只用于初始化观察方向和 Play，导航不进入撤销栈。
+//! 观察机位只属于窗口。查看相机视锥和普通导航不改游戏机位，不进入撤销栈。
 use super::{outliner::Tree, EditorApp, EditorState, EntityId};
 use eframe::egui::{self, PointerButton};
 use xgc_render::{
@@ -19,6 +19,17 @@ pub(super) struct Orbit {
 }
 
 impl Orbit {
+    /// 从斜后方观察镜头。远裁剪面通常远超场景尺寸，按当前构图距离取景。
+    pub(super) fn inspect_camera(&mut self, eye: [f32; 3], forward: [f32; 3]) {
+        let distance = eye.iter().map(|v| v * v).sum::<f32>().sqrt().max(3.);
+        self.pending_focus = None;
+        self.center = std::array::from_fn(|i| eye[i] + forward[i] * distance * 0.55);
+        self.radius = distance * 1.65;
+        self.yaw = (-forward[0]).atan2(-forward[2]) + 1.1;
+        self.elevation = 0.44;
+        self.fov = 55f32.to_radians();
+    }
+
     pub fn from_world(world: &World) -> Self {
         let (eye, back, fov) = if let Some((_, camera, transform)) = world.active_camera() {
             let mut pose = transform;
