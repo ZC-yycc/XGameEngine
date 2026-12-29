@@ -2,10 +2,9 @@
 import argparse
 from pathlib import Path
 import shutil
-import time
 
 from verify import XGC, require, write
-from verify_close import U, test_window
+from verify_close import add_component, test_window
 from verify_projects import FIRST, snapshot, verify
 from verify_resources import components
 
@@ -35,16 +34,11 @@ def main():
     with test_window(binaries / "xgc-editor.exe", out, root) as (proc, hwnd, guard, post, click):
         initial = snapshot(root)
         click(89, 162)
-        click(1195, 133)
-        guard()
-        require(U.PostMessageW(hwnd, 0x200, 0, 1195 + (250 << 16)), "无法定位组件菜单")
-        require(U.PostMessageW(hwnd, 0x20A, ((-12 * 120) & 0xFFFF) << 16, 0), "无法滚动菜单")
-        time.sleep(1)
-        click(1172, 320)  # audio.source
-        click(1154, 393)  # 选择音频
+        add_component(hwnd, guard, click, "source")
+        click(1154, 398)  # 选择音频
         click(420, 236)
         click(945, 545)
-        click(1063, 493)  # autoplay
+        click(1063, 498)  # autoplay
         require(initial == snapshot(root), "保存之前改写了工程")
         click(42, 55)
         post(0x10)

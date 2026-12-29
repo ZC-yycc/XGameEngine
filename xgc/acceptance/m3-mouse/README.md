@@ -9,6 +9,18 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 添加组件
+
+在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::components -- --include-ignored
+```
+
+实窗复用本页的[脚本挂载](#脚本挂载与切场)和[音频绑定](#音频绑定与独立试听)流程。用注册名片段检索并回车，核对保存文件与工程、整包运行结果。脚本和音源使用不同副本。
+
 ## 复跑
 
 在空闲的 Windows 图形桌面执行，需要 Python 3.12 和 Pillow。脚本只操作本次启动的编辑器，给每个手势创建新项目副本，输入前检查前台窗口、指针位置和遮挡。默认客户区从屏幕 x=0 开始，双屏可用 `--left 1920` 指定右屏。输出目录必须尚不存在。

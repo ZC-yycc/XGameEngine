@@ -39,6 +39,14 @@
 - [x] [破晓航线 ZIP 解压回放与启动前逐文件核对](xgc/acceptance/dawnline/README.md#核对交接包)
 - [ ] [其他开发者独立制作与干净 Windows 双账户交接](xgc/acceptance/dawnline/README.md#目标机交接)
 
+### 编辑器面板
+
+- [x] [56 张基线截图逐图评审与可视化工具盘点](Docs/差距分析.md#逐图评审)
+- [x] [属性栏添加组件、分类搜索、重复保护与单步撤销](xgc/acceptance/m3-mouse/README.md#添加组件)
+- [ ] [属性值与覆盖来源、层级搜索和定位](Docs/差距分析.md#编辑器面板改进顺序)
+- [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
+- [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)
+
 ### 验收状态
 
 - [x] [M1 Agent 执行与回放](xgc/acceptance/m1/README.md)

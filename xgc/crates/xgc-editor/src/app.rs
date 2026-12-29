@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 mod apply_prompt;
 mod assets_panel;
+mod component_picker;
 mod diagnostics;
 #[cfg(windows)]
 mod export_game;
@@ -97,6 +98,7 @@ pub struct EditorApp<'a> {
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
+    reveal_component: Option<(EntityId, String)>,
     reveal_field: Option<crate::resource_ops::Binding>,
     original_color: Option<EntityId>,
     asset_query: String,
@@ -266,6 +268,7 @@ impl<'a> EditorApp<'a> {
             viewport: None,
             object_query: String::new(),
             field_query: String::new(),
+            reveal_component: None,
             reveal_field: None,
             original_color: None,
             asset_query: String::new(),

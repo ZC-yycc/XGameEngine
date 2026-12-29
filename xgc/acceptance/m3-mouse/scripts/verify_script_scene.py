@@ -5,10 +5,9 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import time
 
 from verify import XGC, require, write
-from verify_close import U, test_window
+from verify_close import add_component, test_window
 from verify_projects import FIRST, END, snapshot
 
 LUA = "Scripts/Finish.lua"
@@ -52,14 +51,8 @@ def main():
     with test_window(binaries / "xgc-editor.exe", out, root) as (proc, hwnd, guard, post, click):
         initial = snapshot(root)
         click(89, 162)
-        click(1195, 133)  # Add Component
-        # 仅对测试窗口投递鼠标移动和滚动消息。100% 缩放下滚动十二格。
-        guard()
-        require(U.PostMessageW(hwnd, 0x200, 0, 1195 + (250 << 16)), "无法定位组件菜单")
-        require(U.PostMessageW(hwnd, 0x20A, ((-12 * 120) & 0xFFFF) << 16, 0), "无法滚动菜单")
-        time.sleep(1)
-        click(1172, 294)  # script.lua
-        click(1104, 412)  # 空列表下的添加脚本
+        add_component(hwnd, guard, click, "lua")
+        click(1104, 417)  # 空列表下的添加脚本
         click(420, 236)
         click(946, 545)
         require(initial == snapshot(root), "保存前工程已被改写")

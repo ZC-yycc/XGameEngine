@@ -154,6 +154,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 观察场景 | 按住右键环绕，中键平移，滚轮缩放。按 `Home` 回到场景相机的视角。浏览不会改写游戏相机。 |
 | 聚焦对象 | 在层级树或视口双击对象，也可以选中后按 `F`。视口保持当前观察方向，框住该对象及其后代的模型，折叠和搜索不影响范围。想单看柱顶就选 `Top`，想看整组就选父级 `Pillar`。没有模型的分支会居中显示所选对象的轴心并保留观察距离。 |
 | 调整变换 | 用 `W`、`E`、`R` 切换移动、旋转和缩放，左键拖动彩色轴。网格按钮切换吸附，旁边的数值框分别设置距离、角度和缩放步长。移动吸附会对齐三个坐标。 |
+| 添加组件 | 选中实体，点 Inspector 的 **添加组件**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。搜索结果只有一项且尚未添加时，也可按 Enter。灰色项已存在。Esc 取消，添加后可用 Ctrl+Z 撤销。 |
 | 调整属性 | 在 Inspector 搜索组件、字段或分组名称。单击组件标题折叠或展开，拖动数值调整，单击数值可键入。悬停查看被截断的标签。 |
 | 浏览资源 | 项目窗口底部的 Content Browser 可用 `Ctrl+Space` 开关。按相对路径或类型筛选，外部文件变动后点 Refresh。选中预制体会展开 Prefabs 并填入路径，设置位置后点击 Prefab 才会实例化。 |
 | 编辑场景 | `Delete` 删除所选实体，`Ctrl+Z` 撤销，`Ctrl+Y` 或 `Ctrl+Shift+Z` 重做，`Ctrl+S` 保存场景。编辑文本时快捷键由输入框处理。 |
@@ -180,7 +181,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 给 Bouncer 换模型
 
-从空白场景开始时，先选中实体，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **网格不可见**，点 **添加世界变换**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。
+从空白场景开始时，先选中实体，用 **添加组件** 加入 `render.mesh`。如果字段下方提示 **网格不可见**，点 **添加世界变换**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。
 
 1. [另存 XGame](#识别和另存工程)，在 `showcase` 选中 **17 Bouncer**。在 Inspector 搜索 `render.mesh`，点 **内建 · sphere**。
 2. 搜索 **Fox.gltf**，按住左键拖动右侧小图。这里显示首个图元的静态网格、基色贴图和剪辑数量，拖动只转动预览。清空搜索，选 **Box.glb**，点 **应用模型**。也可以从 **Content Browser** 把工程里的 `.glb` 或 `.gltf` 拖到模型字段上。
@@ -191,7 +192,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 挂载和定位 Lua 脚本
 
-1. 把 `.lua` 文件放进工程的 `Scripts` 目录，外部文件有变化时在 **Content Browser** 点 **Refresh**。选中目标实体，用 **Add Component** 添加 `script.lua`。在 XGame 的 `showcase` 中也可以直接选 **16 Spinner**，在 Inspector 搜索 `script.lua`。
+1. 把 `.lua` 文件放进工程的 `Scripts` 目录，外部文件有变化时在 **Content Browser** 点 **Refresh**。选中目标实体，用 **添加组件** 加入 `script.lua`。在 XGame 的 `showcase` 中也可以直接选 **16 Spinner**，在 Inspector 搜索 `script.lua`。
 2. 点 **添加脚本** 追加一项，或点已有脚本名只替换该项。也可以把资源卡片拖到这两个位置。选择窗口按工程路径搜索，注意区分 `Scripts/Spinner.lua` 和 `Scripts/Components/Spinner.lua`。右侧可滚动查看源码。语法检查不会执行代码，报错时先修复再刷新。语法通过后仍需在 Play 中验证实际行为。
 3. 点 **应用脚本**。列表按从上到下的顺序派发，**上移** 和 **下移** 可以调整顺序。垃圾桶和选择窗口的 **移除挂载** 只解除这一项，不删除文件。用 `Ctrl+Z` 撤销、`Ctrl+Y` 重做、`Ctrl+S` 保存。Play 期间先停止播放再编辑。
 4. 在资源浏览器选一个脚本，点 **脚本引用**。`paths[1]` 表示第二个挂载项。同一脚本挂载多次会逐项列出。点击场景行定位到对应实体和下标，跨场景时先处理未保存的草稿。预制体行显示来源。未选脚本时可直接点 **脚本引用** 查找异常，定位后点 **引用异常** 重新绑定。
@@ -201,7 +202,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### 试听和替换音频
 
 1. 把 PCM16 或 Float32 的 `.wav` 放入工程的音频目录。示例工程可用 `Resources/Audio`，新建工程可用 `Resources`。文件刚复制进来时，展开 **Content Browser** 点 **Refresh**。
-2. 在展示场景选 **16 Spinner**，在属性栏搜索 `audio.source`，点 **Beep.wav**。新实体先用 **Add Component** 添加 `audio.source`，再点 **选择音频**。可以按路径筛选同名文件。
+2. 在展示场景选 **16 Spinner**，在属性栏搜索 `audio.source`，点 **Beep.wav**。新实体先用 **添加组件** 加入 `audio.source`，再点 **选择音频**。可以按路径筛选同名文件。
 3. 看波形、时长、采样率、声道和峰值。波形为便于观察放大到窗口高度。**试听** 按原速播放一次，忽略实体音量、循环和空间衰减。点 **停止试听**、换文件、刷新或取消会停止播放。没有输出设备时仍可绑定有效文件。
 4. 点 **应用音频**，或从资源浏览器把 WAV 拖到剪辑按钮上。这里只改 `clip`。新建声源默认不自动播放，需要随场景启动时请勾选 `autoplay`。按 `Ctrl+Z` 和 `Ctrl+Y` 检查撤销与重做，按 `Ctrl+S` 保存。
 5. 在资源浏览器选中 WAV 后点 **音频引用**。场景行可定位到实体和字段，预制体行显示来源。点 **查找异常** 检查缺失或未收录的引用，定位后点 **引用异常** 选择替换文件。

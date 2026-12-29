@@ -12,6 +12,7 @@ pub(super) enum Prompt {
     #[cfg(windows)]
     Export(Box<super::export_game::Export>),
     Diagnostic(super::diagnostics::Detail),
+    Component(super::component_picker::ComponentPicker),
     Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
@@ -271,6 +272,7 @@ impl EditorApp<'_> {
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
             Some(Prompt::Diagnostic(detail)) => return self.show_diagnostic(ctx, detail),
+            Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),
             Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
             None => return,
         };

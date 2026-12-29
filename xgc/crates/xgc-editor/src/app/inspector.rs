@@ -57,7 +57,7 @@ impl EditorApp<'_> {
         let mut action = None;
         ui.horizontal(|ui| {
             icon(ui, Icon::Cube, BLUE);
-            let width = (ui.available_width() - 142.).max(40.);
+            let width = (ui.available_width() - 100.).max(40.);
             ui.allocate_ui(egui::vec2(width, 22.), |ui| {
                 ui.set_width(width);
                 ui.add(egui::Label::new(format!("Entity {}", entity.raw())).truncate());
@@ -71,20 +71,9 @@ impl EditorApp<'_> {
                 }
             });
             ui.add_enabled_ui(editable, |ui| {
-                egui::ComboBox::from_id_salt("xgc-add-component")
-                    .selected_text("Add Component")
-                    .show_ui(ui, |ui| {
-                        for name in self.state.component_names() {
-                            let available = !components.iter().any(|c| c.name == name);
-                            if ui
-                                .add_enabled(available, egui::Button::new(&name).frame(false))
-                                .clicked()
-                            {
-                                action.get_or_insert(InspectorAction::Add(name));
-                                ui.close_menu();
-                            }
-                        }
-                    });
+                if tool(ui, Icon::New, "添加组件", BLUE, false).clicked() {
+                    self.request_component_picker(entity, &components);
+                }
             });
         });
         let filter = search(ui, &mut self.field_query, "Search properties");
@@ -94,6 +83,7 @@ impl EditorApp<'_> {
             .id_salt(("properties", entity))
             .auto_shrink([false, true]);
         let reveal = std::mem::take(&mut self.reveal_field);
+        let added = self.reveal_component.take();
         if filter.changed() || reveal.is_some() {
             panel = panel.vertical_scroll_offset(0.);
         }
@@ -132,7 +122,10 @@ impl EditorApp<'_> {
                 ui.push_id((entity.raw(), component.id), |ui| {
                     let id = ui.make_persistent_id(("fold", !query.is_empty()));
                     let mut collapsed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-                    if reveal.is_some_and(|b| component.id == b.component().0) {
+                    let added_here = added
+                        .as_ref()
+                        .is_some_and(|(id, name)| *id == entity && *name == component.name);
+                    if added_here || reveal.is_some_and(|b| component.id == b.component().0) {
                         collapsed = false;
                         ui.data_mut(|d| d.insert_temp(id, false));
                     }
@@ -147,6 +140,9 @@ impl EditorApp<'_> {
                                     egui::Sense::click(),
                                 );
                                 let mut arrow = res.clone();
+                                if added_here {
+                                    res.scroll_to_me(None);
+                                }
                                 arrow.rect = egui::Rect::from_center_size(
                                     r.left_center() + egui::vec2(8., 0.),
                                     egui::Vec2::splat(11.),
@@ -256,10 +252,7 @@ impl EditorApp<'_> {
                 InspectorAction::Resource(slot, request) => {
                     self.resource_action(entity, slot, request).err()
                 }
-                InspectorAction::Add(name) => Some(match self.state.add_component(entity, &name) {
-                    Ok(()) => format!("已添加 {name}"),
-                    Err(err) => err,
-                }),
+                InspectorAction::Add(name) => Some(self.attach_component(entity, name)),
                 InspectorAction::Remove { component, name } => {
                     Some(match self.state.remove_component(entity, component) {
                         Ok(()) => format!("已移除 {name}"),
