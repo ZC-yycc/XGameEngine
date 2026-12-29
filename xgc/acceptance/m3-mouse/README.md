@@ -21,6 +21,21 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 
 实窗复用本页的[脚本挂载](#脚本挂载与切场)和[音频绑定](#音频绑定与独立试听)流程。用注册名片段检索并回车，核对保存文件与工程、整包运行结果。脚本和音源使用不同副本。
 
+## 字段详情与还原
+
+在仓库根目录执行。使用已准备的 XGame，只读截图输出到系统临时目录的 `xgc-inspector`。编辑和冲突用例在临时预制体中执行。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib inspector::tests
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib property_panel_at_three_widths -- --ignored
+```
+
+- [面板交互](../../crates/xgc-editor/src/app/inspector/tests/field_details.rs)核对收起、单独展开、重复筛选、调整列宽和复制。还原父节点后检查父子世界位置、撤销、草稿变化和磁盘改值拒绝。
+- [项目对照](../../crates/xgc-editor/src/app/inspector/tests/project_parity.rs)核对嵌套动画事件、GUID 来源、单字段还原和 MCP 的提交、保存字节与撤销结果。
+- [三档截图](../../crates/xgc-editor/src/app/hierarchy_tests/properties.rs)分别展开 Fox 的根运动、混合状态和 Pillar 的位置，检查完整值、只读提示、目标文件和还原值。保持详情开启复查控件位置。关闭后世界和历史不变。
+
 ## 复跑
 
 在空闲的 Windows 图形桌面执行，需要 Python 3.12 和 Pillow。脚本只操作本次启动的编辑器，给每个手势创建新项目副本，输入前检查前台窗口、指针位置和遮挡。默认客户区从屏幕 x=0 开始，双屏可用 `--left 1920` 指定右屏。输出目录必须尚不存在。

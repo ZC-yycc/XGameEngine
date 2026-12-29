@@ -1,4 +1,4 @@
-//! 从实例和已解析的资产推导一条普通字段命令。
+//! 按实例来源还原单个作者字段，派生变换随同一笔事务刷新。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,6 +79,10 @@ impl World {
         })?;
         let commands = if before == &value {
             Vec::new()
+        } else if component == crate::Transform::ID {
+            let intent = crate::TransformIntent::from_local_field(entity, field, &value)
+                .ok_or_else(|| format!("无法还原局部变换字段 {field}"))?;
+            crate::plan_transform(self, &intent)?
         } else {
             vec![Command::SetField {
                 entity,

@@ -164,7 +164,7 @@ fn actual_xgame_plugin_inspector_evidence() {
 fn drag_speed(ui: &mut Inspector, value: &str, dx: f32) {
     let output = ui.render(Vec::new());
     text_position(&output, "behaviors.spinner");
-    text_position(&output, "speed (f32, °/s)");
+    text_position(&output, "speed (°/s)");
     let start = text_position(&output, value);
     let end = start + egui::vec2(dx, 0.0);
     ui.pointer_button(start, true);

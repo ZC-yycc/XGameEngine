@@ -504,7 +504,9 @@ impl EditorState {
         // 的 GlobalTransform 必须一起重算，否则视口与无头 edit.plan 各说各话。走共享计划，
         // 撤销仍由 apply_edit_plan 统一入栈（多命令变换会记成整世界快照）。
         if ComponentId(component) == Transform::ID {
-            if let Some(intent) = crate::transform_ops::intent_from_field(entity, field, &value) {
+            if let Some(intent) =
+                xgc_world::TransformIntent::from_local_field(entity, field, &value)
+            {
                 let plan = self.world.plan(plan_transform(self.world(), &intent)?);
                 return self.apply_edit_plan(&plan);
             }

@@ -46,6 +46,17 @@ pub struct TransformIntent {
 }
 
 impl TransformIntent {
+    /// 反射字段始终是局部值。手动编辑和从预制体还原都必须同步刷新派生变换。
+    pub fn from_local_field(entity: EntityId, field: &str, value: &Value) -> Option<Self> {
+        let intent = Self::new(entity);
+        match (field, value) {
+            ("position", Value::Vec3(v)) => Some(intent.local_position(v.map(|n| n as f32))),
+            ("rotation", Value::Quat(v)) => Some(intent.rotation(v.map(|n| n as f32))),
+            ("scale", Value::Vec3(v)) => Some(intent.scale(v.map(|n| n as f32))),
+            _ => None,
+        }
+    }
+
     pub fn new(entity: EntityId) -> Self {
         Self {
             entity,

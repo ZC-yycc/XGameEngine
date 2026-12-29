@@ -164,7 +164,7 @@ fn click_toolbar(inspector: &mut Inspector, label: &str) {
     }
 }
 
-fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
+pub(super) fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
     let request = json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -178,7 +178,7 @@ fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
-fn assert_mcp_world(mcp: &mut Mcp, world: &WorldData, hash: u64) {
+pub(super) fn assert_mcp_world(mcp: &mut Mcp, world: &WorldData, hash: u64) {
     let mut snapshot = invoke(mcp, "world_snapshot", Json::Null);
     assert_eq!(snapshot["revision"], world.revision);
     let data: WorldData = serde_json::from_value(snapshot["data"].take()).unwrap();

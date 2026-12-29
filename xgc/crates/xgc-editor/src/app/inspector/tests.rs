@@ -8,6 +8,7 @@ use xgc_world::{AnimEvent, Animator, World};
 use super::*;
 use crate::EditorState;
 
+mod field_details;
 mod project_parity;
 
 struct Inspector {
@@ -54,11 +55,12 @@ impl Inspector {
 
     fn open_event_time_revert_menu(&mut self) -> egui::Pos2 {
         let output = self.render(Vec::new());
-        let at = text_position(&output, "time (f32, s)");
+        let at = text_position(&output, "time (s)");
         for pressed in [true, false] {
             self.render(pointer_events(at, egui::PointerButton::Secondary, pressed));
         }
-        text_position(&self.render(Vec::new()), "Revert field")
+        self.click_text("字段详情");
+        text_position(&self.render(Vec::new()), "还原此字段")
     }
 
     fn events(&self) -> &[AnimEvent] {
@@ -124,7 +126,7 @@ fn inspector_drags_nested_event_time() {
     let mut inspector = Inspector::seeded();
     let before = inspector.app.state.world().revision();
     let output = inspector.render(Vec::new());
-    text_position(&output, "time (f32, s)");
+    text_position(&output, "time (s)");
     let start = text_position(&output, "0.25");
     // 对齐整值，让断言测步长，而不是 egui 的智能舍入。
     let end = start + egui::vec2(35.0, 0.0);
@@ -207,7 +209,7 @@ fn inspector_does_not_rewrite_out_of_range_snapshot_values() {
         let controls = FieldControls {
             resource: None,
             editable: true,
-            revert_path: None,
+            context: None,
         };
         assert!(field_row(ui, &schema, &Value::F64(1.5), "weight", "weight", controls).is_none());
     });
@@ -305,7 +307,7 @@ fn inspector_adds_a_typed_default_to_a_sublist() {
         let controls = FieldControls {
             resource: None,
             editable: true,
-            revert_path: None,
+            context: None,
         };
         if let Some(next) = field_row(ui, &schema, &value, "flags", "flags", controls) {
             assert!(edit.is_none(), "一次点击只能生成一个编辑命令");

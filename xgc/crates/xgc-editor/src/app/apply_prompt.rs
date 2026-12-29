@@ -5,7 +5,6 @@ use eframe::egui::{self, RichText, Ui};
 use std::path::{Path, PathBuf};
 use xgc_base::EntityId;
 use xgc_host::prefab::{PrefabApply, PrefabChange};
-use xgc_reflect::Value;
 use xgc_world::WorldData;
 
 pub(super) struct ApplyPrompt {
@@ -242,24 +241,5 @@ fn show_change(ui: &mut Ui, change: &PrefabChange) {
                 ui.colored_label(GREEN, describe(after));
             });
         }
-    }
-}
-
-fn describe(value: &Value) -> String {
-    match value {
-        Value::String(s) if s.is_empty() => "\"\"".into(),
-        Value::String(s) => s.clone(),
-        Value::Bool(v) => v.to_string(),
-        Value::I64(v) => v.to_string(),
-        Value::F64(v) => v.to_string(),
-        Value::Entity(id) => format!("#{id}"),
-        Value::Vec2(v) => format!("{v:?}"),
-        Value::Vec3(v) => format!("{v:?}"),
-        Value::Quat(v) | Value::Vec4(v) => format!("{v:?}"),
-        Value::List(items) => format!(
-            "[{}]",
-            items.iter().map(describe).collect::<Vec<_>>().join(", ")
-        ),
-        Value::Map(_) | Value::Struct(_) | Value::Enum { .. } => format!("{value:?}"),
     }
 }

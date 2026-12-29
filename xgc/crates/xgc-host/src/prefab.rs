@@ -19,9 +19,11 @@ pub fn load_instance_prefab(
     root: Option<&Path>,
     source: &str,
     registry: &Registry,
-) -> Result<WorldData, String> {
+) -> Result<(PathBuf, WorldData), String> {
     let Some(root) = root else {
-        return load_standalone(&canonical_prefab_path(Path::new(source))?, registry);
+        let path = canonical_prefab_path(Path::new(source))?;
+        let data = load_standalone(&path, registry)?;
+        return Ok((path, data));
     };
     let project = ProjectPrefabs::new(root)?;
     let path = project.source_path(source)?;
@@ -33,7 +35,7 @@ pub fn load_instance_prefab(
     {
         return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
     }
-    Ok(prefab.world)
+    Ok((path, prefab.world))
 }
 
 pub fn load_standalone(path: &Path, registry: &Registry) -> Result<WorldData, String> {

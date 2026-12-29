@@ -2,14 +2,14 @@
 
 mod apply;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use xgc_base::EntityId;
 use xgc_host::prefab::{
     canonical_prefab_path, load_instance_prefab, load_standalone, ProjectPrefabs,
 };
 use xgc_reflect::ComponentId;
-use xgc_world::{revert_prefab, revert_prefab_with_ids, PrefabInstance};
+use xgc_world::{revert_prefab, revert_prefab_with_ids, Plan, PrefabInstance};
 
 use crate::EditorState;
 
@@ -86,7 +86,8 @@ impl EditorState {
             return Err("Play 期间不能 Revert 预制体".to_string());
         }
         let (selected, source) = self.selected_prefab_source()?;
-        let data = load_instance_prefab(self.project_root(), source, self.component_registry())?;
+        let (_, data) =
+            load_instance_prefab(self.project_root(), source, self.component_registry())?;
         let before = self.world.world_data();
         let mapping = match &mut self.project {
             Some(project) => {
@@ -116,6 +117,20 @@ impl EditorState {
         component: u32,
         field: &str,
     ) -> Result<bool, String> {
+        let (_, plan) = self.prefab_field_plan(entity, component, field)?;
+        if plan.is_empty() {
+            return Ok(false);
+        }
+        self.apply_edit_plan(&plan)?;
+        Ok(true)
+    }
+
+    pub(crate) fn prefab_field_plan(
+        &self,
+        entity: EntityId,
+        component: u32,
+        field: &str,
+    ) -> Result<(PathBuf, Plan), String> {
         if self.is_playing() {
             return Err("Play 期间不能还原预制体字段".into());
         }
@@ -124,7 +139,7 @@ impl EditorState {
             .ok_or("实体没有预制体来源")?
             .source;
         let registry = self.component_registry();
-        let data = load_instance_prefab(self.project_root(), source, registry)?;
+        let (path, data) = load_instance_prefab(self.project_root(), source, registry)?;
         let plan = self.world.plan_prefab_field_revert(
             &data,
             entity,
@@ -132,11 +147,7 @@ impl EditorState {
             field,
             registry,
         )?;
-        if plan.is_empty() {
-            return Ok(false);
-        }
-        self.apply_edit_plan(&plan)?;
-        Ok(true)
+        Ok((path, plan))
     }
 
     pub(crate) fn can_apply_prefab(&self) -> bool {

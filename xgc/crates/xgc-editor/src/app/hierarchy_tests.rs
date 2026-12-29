@@ -21,6 +21,7 @@ mod native_play;
 mod play_diagnostics;
 mod project_copy;
 mod projects;
+mod properties;
 mod scripts;
 mod unsaved;
 
@@ -360,7 +361,7 @@ pub(super) fn plugin_panel_screenshots(scene: &Path, root: &Path, spinner: Entit
         let output = ui.frame(Vec::new());
         text(&output, "Inspector");
         text(&output, "behaviors.spinner");
-        text(&output, "speed (f32, °/s)");
+        text(&output, "speed (°/s)");
         let path = root.join(format!("plugin-inspector-{width}x720.png"));
         write_panel_screenshot(&gpu, &ui.ctx, output, [width, 720], &path);
         println!("Plugin Inspector 面板截图：{}", path.display());

@@ -124,7 +124,7 @@ for line in p.stdout.splitlines():
 | `world.explain` | `world_explain` | 解释模型抽取与排除原因，传 `physics_with` 时还检查指定刚体的形状重叠 |
 | `edit.plan` | `edit_plan` | 把命令（SetField、AddComponent、RemoveComponent、Spawn、Despawn、Replace）推演成计划。单实体变换使用 `commands: []` 和 `transform` 对象，与 Gizmo / Inspector 共用计划，自动重算父链与子树全局变换。计划阶段不落盘 |
 | `edit.plan_prefab_instantiate` | `edit_plan_prefab_instantiate` | 预制体实例化计划（GUID/项目路径、位置、父节点、`field_overrides`） |
-| `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 字段级还原计划：`entity` + `component` + `field`（如 `events[0].time`），按来源 ID 读资产值预览 `SetField`，再交 `edit.apply` 提交；值一致时空计划不记撤销；来源不明/只读字段/引用无法对位时拒绝 |
+| `edit.plan_prefab_field_revert` | `edit_plan_prefab_field_revert` | 传入 `entity`、`component` 和 `field`（如 `events[0].time`），按来源 ID 读取资产值。还原局部变换时，`preview` 同时列出派生变换，各条 `SetField` 均有 `before` 和 `after`，由 `edit.apply` 一次提交。值一致时空计划不记撤销。来源不明、只读或引用无法对位时拒绝 |
 | `edit.plan_prefab_revert` | `edit_plan_prefab_revert` | 传入 `{entity}` 预览整树还原。按来源 ID 认回已有实体，保留世界变换和外部父节点。 |
 | `edit.plan_prefab_apply` | `edit_plan_prefab_apply` | 传入 `{entity}` 预览实例写回来源资产。返回 `plan_id`、`base_revision` 和 `preview`，提交与撤销边界见 §3.4。 |
 | `edit.apply` | `edit_apply` | 按 `plan_id` 提交，可传 `base_revision` 和 `idempotency_key`。世界编辑改草稿，预制体 Apply 写来源资产。 |

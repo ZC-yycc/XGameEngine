@@ -10,7 +10,6 @@
 //! `apply_edit_plan` 按计划命令数决定快照粒度。
 
 use xgc_base::EntityId;
-use xgc_reflect::Value;
 use xgc_world::{plan_transform, GlobalTransform, Transform, TransformIntent};
 
 use crate::EditorState;
@@ -78,26 +77,6 @@ impl EditorState {
             self.record_undo(before);
         }
         Ok(())
-    }
-}
-
-/// Inspector / `edit_field` 的单字段值 → 共享变换意图。
-///
-/// `Transform.position` 是局部值，所以 `position` 字段落成 `local_position`；`rotation`
-/// 是局部四元数。非 Transform 字段或值类型不符时返回 `None`，让 `edit_field` 走普通
-/// `SetField` 路径并沿用原有报错（类型不符由反射写入报错，不在这里吞掉）。
-pub(crate) fn intent_from_field(
-    entity: EntityId,
-    field: &str,
-    value: &Value,
-) -> Option<TransformIntent> {
-    let vec3 = |v: &[f64; 3]| [v[0] as f32, v[1] as f32, v[2] as f32];
-    let quat = |v: &[f64; 4]| [v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32];
-    match (field, value) {
-        ("position", Value::Vec3(v)) => Some(TransformIntent::new(entity).local_position(vec3(v))),
-        ("rotation", Value::Quat(v)) => Some(TransformIntent::new(entity).rotation(quat(v))),
-        ("scale", Value::Vec3(v)) => Some(TransformIntent::new(entity).scale(vec3(v))),
-        _ => None,
     }
 }
 

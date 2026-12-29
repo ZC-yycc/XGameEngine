@@ -209,6 +209,7 @@ impl EditorApp<'_> {
     pub(super) fn reset_scene_panels(&mut self) {
         self.object_query.clear();
         self.field_query.clear();
+        self.field_details = None;
         self.reveal_component = None;
         self.tree = Default::default();
         self.last_selection = None;

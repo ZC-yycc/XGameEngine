@@ -119,7 +119,7 @@ impl Agent<'_> {
             .and_then(|key| self.world.get::<PrefabInstance>(key))
             .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
         let root = self.project_scene().map(|scene| scene.session.root());
-        let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
+        let (_, prefab) = load_instance_prefab(root, &source.source, &self.registry)?;
         let plan = self.world.plan_prefab_field_revert(
             &prefab,
             entity,
@@ -127,13 +127,22 @@ impl Agent<'_> {
             field,
             &self.registry,
         )?;
-        let Some(Command::SetField { value, .. }) = plan.commands.first() else {
+        if plan.is_empty() {
             return Ok(self.plan_preview(&plan, None));
-        };
-        // 计划固定已解析的来源值，edit.apply 仍按编辑世界版本校验。
-        let after = json!(value);
+        }
+        // 局部变换可能生成多条派生命令，不能假定第一条就是用户选定的字段。
+        let values: Vec<_> = plan
+            .commands
+            .iter()
+            .map(|command| match command {
+                Command::SetField { value, .. } => json!(value),
+                _ => unreachable!("字段还原只生成 SetField"),
+            })
+            .collect();
         let mut response = self.store_plan(plan);
-        response["preview"][0]["after"] = after;
+        for (i, after) in values.into_iter().enumerate() {
+            response["preview"][i]["after"] = after;
+        }
         Ok(response)
     }
 
@@ -145,7 +154,7 @@ impl Agent<'_> {
             .and_then(|key| self.world.get::<PrefabInstance>(key))
             .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
         let root = self.project_scene().map(|scene| scene.session.root());
-        let prefab = load_instance_prefab(root, &source.source, &self.registry)?;
+        let (_, prefab) = load_instance_prefab(root, &source.source, &self.registry)?;
         // 预览用清单水位，提交时 edit.apply 再为 Spawn 的新成员统一领号，和实例化保持同一条边界。
         let first = match self.project_scene() {
             Some(binding) => binding

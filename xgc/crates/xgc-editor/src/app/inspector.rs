@@ -1,6 +1,6 @@
 //! Inspector 只按反射 schema 绘制字段，遍历结束后才提交命令。
 
-use crate::resource_ops::Binding;
+use crate::{resource_ops::Binding, ComponentRow};
 use std::cell::Cell;
 use xgc_world::{GlobalTransform, MeshRenderer};
 
@@ -15,7 +15,12 @@ use super::{
 use xgc_reflect::Component;
 
 mod containers;
+mod details;
 mod scripts;
+mod sections;
+mod values;
+pub(super) use details::Details;
+use values::value_editor;
 
 #[cfg(test)]
 mod tests;
@@ -28,16 +33,28 @@ struct FieldEdit {
 enum InspectorAction {
     Resource(Binding, ResourceAction),
     Add(String),
-    Remove { component: u32, name: String },
-    Edit { component: u32, field: FieldEdit },
-    Revert { component: u32, path: String },
+    Remove {
+        component: u32,
+        name: String,
+    },
+    Edit {
+        component: u32,
+        field: FieldEdit,
+    },
+    Inspect {
+        component: u32,
+        path: String,
+        writable: bool,
+    },
+    CloseDetails,
+    Revert,
 }
 
 #[derive(Clone, Copy)]
 struct FieldControls<'a> {
     resource: Option<ResourceField<'a>>,
     editable: bool,
-    revert_path: Option<&'a Cell<Option<String>>>,
+    context: Option<&'a details::Context<'a>>,
 }
 
 impl EditorApp<'_> {
@@ -45,6 +62,7 @@ impl EditorApp<'_> {
         let components = self.state.inspector();
         heading(ui, Icon::Details, "Inspector", components.len());
         let Some(entity) = self.state.selected() else {
+            self.field_details = None;
             ui.add_space(40.);
             ui.vertical_centered(|ui| {
                 icon(ui, Icon::Cube, MUTED);
@@ -53,7 +71,13 @@ impl EditorApp<'_> {
             return;
         };
         let editable = !self.state.is_playing();
-        let can_revert = self.state.can_revert_prefab();
+        if self
+            .field_details
+            .as_ref()
+            .is_some_and(|d| d.entity != entity || d.is_stale(&self.state))
+        {
+            self.field_details = None;
+        }
         let mut action = None;
         ui.horizontal(|ui| {
             icon(ui, Icon::Cube, BLUE);
@@ -63,11 +87,8 @@ impl EditorApp<'_> {
                 ui.add(egui::Label::new(format!("Entity {}", entity.raw())).truncate());
                 if let Some(key) = self.state.world().key(entity) {
                     let name = self.state.entity_row(entity, key).name;
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(format!("· {name}")).color(MUTED))
-                            .truncate(),
-                    )
-                    .on_hover_text(name);
+                    ui.add(egui::Label::new(egui::RichText::new(&name).color(MUTED)).truncate())
+                        .on_hover_text(name);
                 }
             });
             ui.add_enabled_ui(editable, |ui| {
@@ -76,20 +97,51 @@ impl EditorApp<'_> {
                 }
             });
         });
-        let filter = search(ui, &mut self.field_query, "Search properties");
-        let query = self.field_query.trim().to_lowercase();
+        let (query, fold_id, mut folds, reset_scroll) = ui
+            .horizontal(|ui| {
+                let width = (ui.available_width() - 78.).max(80.);
+                let filter = ui
+                    .allocate_ui(egui::vec2(width, 26.), |ui| {
+                        ui.set_width(width);
+                        search(ui, &mut self.field_query, "Search properties")
+                    })
+                    .inner;
+                let query = self.field_query.trim().to_lowercase();
+                let normal = ui.make_persistent_id(("folds", entity));
+                let filtered = normal.with("filtered");
+                if query.is_empty() {
+                    ui.data_mut(|data| data.remove::<sections::Folds>(filtered));
+                }
+                let id = if query.is_empty() { normal } else { filtered };
+                let mut folds: sections::Folds =
+                    ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                let changed = folds.update(&query);
+                let title = if folds.collapsed.is_empty() {
+                    "收起全部"
+                } else {
+                    "展开全部"
+                };
+                let toggle = ui.button(title).clicked();
+                if toggle {
+                    folds.toggle_all(&components);
+                }
+                let reset = toggle || changed || (filter.changed() && !query.is_empty());
+                (query, id, folds, reset)
+            })
+            .inner;
         ui.spacing_mut().item_spacing.y = 3.;
         let mut panel = egui::ScrollArea::vertical()
-            .id_salt(("properties", entity))
+            .id_salt(("properties", entity, query.is_empty()))
             .auto_shrink([false, true]);
         let reveal = std::mem::take(&mut self.reveal_field);
         let added = self.reveal_component.take();
-        if filter.changed() || reveal.is_some() {
+        if reset_scroll || reveal.is_some() {
             panel = panel.vertical_scroll_offset(0.);
         }
         panel.show(ui, |ui| {
             let mut any = false;
             let has_global = components.iter().any(|c| c.id == GlobalTransform::ID.0);
+            let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
                 // 先选共享材质，再看逐实体覆盖。只调整属性快照，保留持久化字段次序。
                 if component.id == xgc_world::Material::ID.0 && self.state.project_root().is_some()
@@ -120,80 +172,30 @@ impl EditorApp<'_> {
                 }
                 any = true;
                 ui.push_id((entity.raw(), component.id), |ui| {
-                    let id = ui.make_persistent_id(("fold", !query.is_empty()));
-                    let mut collapsed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
                     let added_here = added
                         .as_ref()
                         .is_some_and(|(id, name)| *id == entity && *name == component.name);
                     if added_here || reveal.is_some_and(|b| component.id == b.component().0) {
-                        collapsed = false;
-                        ui.data_mut(|d| d.insert_temp(id, false));
+                        folds.collapsed.remove(&component.id);
                     }
-                    egui::Frame::none()
-                        .fill(BAR)
-                        .rounding(3.)
-                        .inner_margin(egui::Margin::symmetric(4., 1.))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let (r, res) = ui.allocate_exact_size(
-                                    egui::vec2((ui.available_width() - 34.).max(40.), 26.),
-                                    egui::Sense::click(),
-                                );
-                                let mut arrow = res.clone();
-                                if added_here {
-                                    res.scroll_to_me(None);
-                                }
-                                arrow.rect = egui::Rect::from_center_size(
-                                    r.left_center() + egui::vec2(8., 0.),
-                                    egui::Vec2::splat(11.),
-                                );
-                                egui::collapsing_header::paint_default_icon(
-                                    ui,
-                                    if collapsed { 0. } else { 1. },
-                                    &arrow,
-                                );
-                                let mut job = egui::text::LayoutJob::simple_singleline(
-                                    component.name.clone(),
-                                    egui::FontId::proportional(13.5),
-                                    if res.hovered() { BLUE } else { INK },
-                                );
-                                job.wrap = egui::text::TextWrapping::truncate_at_width(
-                                    (r.width() - 20.).max(10.),
-                                );
-                                let text = ui.painter().layout_job(job);
-                                ui.painter().galley(
-                                    r.left_center() + egui::vec2(20., -text.size().y / 2.),
-                                    text,
-                                    INK,
-                                );
-                                if res.on_hover_text(&component.name).clicked() {
-                                    collapsed = !collapsed;
-                                    ui.data_mut(|d| d.insert_temp(id, collapsed));
-                                }
-                                if ui
-                                    .add_enabled_ui(editable, |ui| {
-                                        tool(ui, Icon::Delete, "", MUTED, false)
-                                    })
-                                    .inner
-                                    .on_hover_text("移除组件")
-                                    .clicked()
-                                {
-                                    action.get_or_insert(InspectorAction::Remove {
-                                        component: component.id,
-                                        name: component.name.clone(),
-                                    });
-                                }
-                            });
+                    let derived = component.id == GlobalTransform::ID.0
+                        && ids.contains(&xgc_world::Transform::ID.0);
+                    if folds.header(ui, &component, &ids, added_here, editable, derived) {
+                        action.get_or_insert(InspectorAction::Remove {
+                            component: component.id,
+                            name: component.name.clone(),
                         });
-                    if collapsed {
+                    }
+                    if folds.collapsed.contains(&component.id) {
                         return;
                     }
-                    let revert_path = Cell::new(None);
                     let resource_action = Cell::new(None);
                     let slot = Binding::from_component(component.id)
                         .filter(|_| self.state.project_root().is_some());
-                    let resource = slot.and_then(|slot| {
+                    if slot.is_some() {
                         self.ensure_resources();
+                    }
+                    let resource = slot.and_then(|slot| {
                         self.resources.as_ref().map(|library| ResourceField {
                             slot,
                             library,
@@ -202,10 +204,21 @@ impl EditorApp<'_> {
                             reveal,
                         })
                     });
+                    let context = details::Context {
+                        name: &component.name,
+                        component: component.id,
+                        open: self
+                            .field_details
+                            .as_ref()
+                            .filter(|d| d.component == component.id),
+                        action: Cell::new(None),
+                    };
                     let controls = FieldControls {
                         resource,
-                        editable,
-                        revert_path: can_revert.then_some(&revert_path),
+                        editable: editable
+                            && !derived
+                            && component.id != xgc_world::PrefabInstance::ID.0,
+                        context: Some(&context),
                     };
                     if let Some(field) = field_rows(ui, fields, "", controls) {
                         action.get_or_insert(InspectorAction::Edit {
@@ -233,11 +246,8 @@ impl EditorApp<'_> {
                             }
                         });
                     }
-                    if let Some(path) = revert_path.into_inner() {
-                        action.get_or_insert(InspectorAction::Revert {
-                            component: component.id,
-                            path,
-                        });
+                    if let Some(request) = context.action.into_inner() {
+                        action.get_or_insert(request);
                     }
                     ui.add_space(2.);
                 });
@@ -246,6 +256,7 @@ impl EditorApp<'_> {
                 ui.colored_label(MUTED, "No matching properties");
             }
         });
+        ui.data_mut(|d| d.insert_temp(fold_id, folds));
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
         if let Some(action) = action {
             self.status = match action {
@@ -263,13 +274,28 @@ impl EditorApp<'_> {
                     .state
                     .edit_field(entity, component, &field.path, field.value)
                     .err(),
-                InspectorAction::Revert { component, path } => Some(
-                    match self.state.revert_prefab_field(entity, component, &path) {
-                        Ok(true) => format!("已还原 {path}"),
-                        Ok(false) => format!("{path} 已与预制体来源一致"),
-                        Err(err) => err,
-                    },
-                ),
+                InspectorAction::Inspect {
+                    component,
+                    path,
+                    writable,
+                } => {
+                    self.field_details = Some(Details::open(
+                        &self.state,
+                        entity,
+                        component,
+                        path,
+                        writable,
+                    ));
+                    self.status.take()
+                }
+                InspectorAction::CloseDetails => {
+                    self.field_details = None;
+                    self.status.take()
+                }
+                InspectorAction::Revert => self
+                    .field_details
+                    .take()
+                    .map(|d| d.apply(&mut self.state).unwrap_or_else(|err| err)),
             };
             ui.ctx().request_repaint();
         }
@@ -302,11 +328,16 @@ fn field_rows<'a>(
         // 同名组只在首次出现的位置绘制，组内保留声明顺序和原字段路径。
         if let Some(group) = schema.group.as_deref() {
             if shown.insert(group) {
-                ui.strong(group);
-                for member in fields
+                let members = fields
                     .iter()
-                    .filter(|(schema, _)| schema.group.as_deref() == Some(group))
-                {
+                    .filter(|(schema, _)| schema.group.as_deref() == Some(group));
+                ui.horizontal(|ui| {
+                    ui.strong(group);
+                    if members.clone().all(|(s, _)| s.read_only) {
+                        ui.colored_label(MUTED, "只读");
+                    }
+                });
+                for member in members {
                     draw(ui, member);
                 }
             }
@@ -326,82 +357,77 @@ fn field_row(
     mut controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     controls.editable &= !schema.read_only;
-    ui.push_id(path, |ui| match value {
-        Value::Struct(fields) => {
-            let response = egui::CollapsingHeader::new(label)
-                .default_open(true)
-                .show(ui, |ui| {
-                    let fields = schema
-                        .fields
-                        .iter()
-                        .filter_map(|child| fields.get(&child.name).map(|value| (child, value)));
-                    field_rows(ui, fields, path, controls)
-                });
-            field_menu(response.header_response, schema, path, controls);
-            response.body_returned.flatten()
-        }
-        Value::List(items) => {
-            if let Some(field) = controls.resource.filter(|f| {
-                f.slot == Binding::Script(None)
-                    && schema.element.as_deref().and_then(|e| e.asset) == Some(f.slot.schema())
-            }) {
-                return scripts::rows(ui, schema, items, path, controls, field);
+    ui.push_id(path, |ui| {
+        let edit = match value {
+            Value::Struct(fields) => {
+                let response =
+                    egui::CollapsingHeader::new(label)
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            let fields = schema.fields.iter().filter_map(|child| {
+                                fields.get(&child.name).map(|value| (child, value))
+                            });
+                            field_rows(ui, fields, path, controls)
+                        });
+                field_menu(response.header_response, schema, path, controls);
+                response.body_returned.flatten()
             }
-            list_rows(ui, schema, items, label, path, controls)
-        }
-        Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
-        Value::Enum { variant, payload } => {
-            containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
-        }
-        leaf => {
-            // 长文本和极端数值只在值列内滚动，不能把同组件后面的行或整个面板撑宽。
-            let (_, rect) = ui.allocate_space(egui::vec2(
-                ui.available_width(),
-                ui.spacing().interact_size.y,
-            ));
-            let mut row = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
-            let ui = &mut row;
-            let resource = controls
-                .resource
-                .filter(|f| schema.asset == Some(f.slot.schema()));
-            let label = match (&schema.unit, resource) {
-                (_, Some(field)) => format!("{label} ({})", field.slot.label()),
-                (Some(unit), _) => format!("{label} ({}, {unit})", schema.ty),
-                _ => format!("{label} ({})", schema.ty),
-            };
-            let w = (ui.available_width() * 0.37).clamp(60., 158.);
-            let response = ui
-                .allocate_ui_with_layout(
-                    egui::vec2(w, 21.),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.set_width(w);
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(&label).color(MUTED))
-                                .truncate()
-                                .sense(field_label_sense(controls)),
-                        )
-                    },
-                )
-                .inner;
-            field_menu(response.on_hover_text(&label), schema, path, controls);
-            if let (Some(field), Value::String(reference)) = (resource, leaf) {
-                ui.add_enabled_ui(controls.editable, |ui| field.draw(ui, reference));
-                return None;
+            Value::List(items) => {
+                if let Some(field) = controls.resource.filter(|f| {
+                    f.slot == Binding::Script(None)
+                        && schema.element.as_deref().and_then(|e| e.asset) == Some(f.slot.schema())
+                }) {
+                    return scripts::rows(ui, schema, items, path, controls, field);
+                }
+                list_rows(ui, schema, items, label, path, controls)
             }
-            ui.add_enabled_ui(controls.editable, |ui| value_editor(ui, leaf, schema))
-                .inner
-                .filter(|_| controls.editable)
-                .map(|value| FieldEdit {
-                    path: path.to_string(),
-                    value,
-                })
-        }
+            Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
+            Value::Enum { variant, payload } => {
+                containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
+            }
+            leaf => {
+                // 长文本和极端数值只在值列内滚动，不能把同组件后面的行或整个面板撑宽。
+                let (_, rect) = ui.allocate_space(egui::vec2(
+                    ui.available_width(),
+                    ui.spacing().interact_size.y,
+                ));
+                let mut row = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
+                let ui = &mut row;
+                let resource = controls
+                    .resource
+                    .filter(|f| schema.asset == Some(f.slot.schema()));
+                let label = match (&schema.unit, resource) {
+                    (_, Some(field)) => format!("{label} ({})", field.slot.label()),
+                    (Some(unit), _) => format!("{label} ({unit})"),
+                    _ => label.to_owned(),
+                };
+                details::label(ui, &label, path, schema, controls);
+                if !controls.editable && resource.is_none() {
+                    let text = crate::app::theme::describe(leaf);
+                    ui.add(egui::Label::new(egui::RichText::new(&text).color(MUTED)).truncate())
+                        .on_hover_text(text);
+                    None
+                } else if let (Some(field), Value::String(reference)) = (resource, leaf) {
+                    ui.add_enabled_ui(controls.editable, |ui| field.draw(ui, reference));
+                    None
+                } else {
+                    ui.add_enabled_ui(controls.editable, |ui| value_editor(ui, leaf, schema))
+                        .inner
+                        .filter(|_| controls.editable)
+                        .map(|value| FieldEdit {
+                            path: path.to_string(),
+                            value,
+                        })
+                }
+            }
+        };
+        details::show(ui, controls, schema, path, value);
+        edit
     })
     .inner
 }
@@ -461,7 +487,7 @@ fn list_rows(
 }
 
 fn field_label_sense(controls: FieldControls<'_>) -> egui::Sense {
-    if controls.editable && controls.revert_path.is_some() {
+    if controls.context.is_some() {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
@@ -474,10 +500,16 @@ fn field_menu(
     path: &str,
     controls: FieldControls<'_>,
 ) {
-    if let Some(revert_path) = controls.revert_path.filter(|_| controls.editable) {
+    if let Some(ctx) = controls.context {
         response.context_menu(|ui| {
-            if ui.button("Revert field").clicked() {
-                revert_path.set(Some(path.to_owned()));
+            if ui.button("复制路径").clicked() {
+                ui.ctx().copy_text(format!("{}.{path}", ctx.name));
+                ui.close_menu();
+            }
+            if !matches!(controls.resource, Some(f) if f.slot == Binding::Script(None))
+                && ui.button("字段详情").clicked()
+            {
+                ctx.toggle(path, controls.editable);
                 ui.close_menu();
             }
         });
@@ -508,115 +540,4 @@ fn show_metadata(response: egui::Response, schema: &FieldSchema) {
     if !details.is_empty() {
         response.on_hover_text(details);
     }
-}
-
-fn value_editor(ui: &mut egui::Ui, value: &Value, schema: &FieldSchema) -> Option<Value> {
-    match value {
-        Value::Bool(current) => {
-            let mut edited = *current;
-            ui.checkbox(&mut edited, "")
-                .changed()
-                .then_some(Value::Bool(edited))
-        }
-        Value::I64(current) => {
-            let mut edited = *current;
-            edit_number(ui, &mut edited, schema, 1.0).then_some(Value::I64(edited))
-        }
-        Value::F64(current) => {
-            let mut edited = *current;
-            edit_number(ui, &mut edited, schema, 0.01).then_some(Value::F64(edited))
-        }
-        Value::String(current) => {
-            let mut edited = current.clone();
-            ui.add(
-                egui::TextEdit::singleline(&mut edited)
-                    .desired_width((ui.available_width() - 10.).max(20.)),
-            )
-            .changed()
-            .then_some(Value::String(edited))
-        }
-        Value::Entity(current) => {
-            ui.label(format!("entity {current}"));
-            None
-        }
-        Value::Vec2(current) => {
-            let mut edited = *current;
-            edit_vector(ui, &mut edited, schema).then_some(Value::Vec2(edited))
-        }
-        Value::Vec3(current) => {
-            let mut edited = *current;
-            edit_vector(ui, &mut edited, schema).then_some(Value::Vec3(edited))
-        }
-        Value::Vec4(current) => {
-            let mut edited = *current;
-            edit_vector(ui, &mut edited, schema).then_some(Value::Vec4(edited))
-        }
-        Value::Quat(current) => {
-            let mut edited = *current;
-            edit_vector(ui, &mut edited, schema).then_some(Value::Quat(edited))
-        }
-        Value::List(_) | Value::Struct(_) | Value::Map(_) | Value::Enum { .. } => {
-            unreachable!("容器字段已递归展开")
-        }
-    }
-}
-
-fn edit_number<N: egui::emath::Numeric + PartialEq>(
-    ui: &mut egui::Ui,
-    value: &mut N,
-    schema: &FieldSchema,
-    default_step: f64,
-) -> bool {
-    let before = *value;
-    let step = schema.step.unwrap_or(default_step);
-    let mut drag = egui::DragValue::new(value).speed(step);
-    if schema.step.is_some() && !N::INTEGRAL {
-        // 保留方向键步进所需的小数位，拖动仍使用 egui 的智能取整。
-        let precision = step
-            .to_string()
-            .split_once('.')
-            .map_or(0, |(_, digits)| digits.len().min(15));
-        drag = drag.min_decimals(precision);
-    }
-    let bounds = schema.min.zip(schema.max);
-    if let Some((min, max)) = bounds {
-        // 快照只在用户操作后修改，单纯显示时保留原值。
-        drag = drag.range(min..=max).clamp_existing_to_range(false);
-    }
-    if !ui.add(drag).changed() {
-        return false;
-    }
-    if let Some((min, max)) = bounds {
-        // egui 0.30 的方向键步进发生在控件内部限幅之后。
-        let number = value.to_f64();
-        if number < min || number > max {
-            *value = N::from_f64(number.clamp(min, max));
-        }
-    }
-    *value != before
-}
-
-fn edit_vector(ui: &mut egui::Ui, values: &mut [f64], schema: &FieldSchema) -> bool {
-    let mut changed = false;
-    ui.spacing_mut().item_spacing.x = 3.;
-    let cell = ((ui.available_width() + 3.) / values.len() as f32 - 3.).max(24.);
-    for (i, value) in values.iter_mut().enumerate() {
-        ui.allocate_ui(egui::vec2(cell, 21.), |ui| {
-            ui.set_width(cell);
-            let mut bounds = ui.max_rect();
-            bounds.set_width(cell);
-            ui.set_clip_rect(ui.clip_rect().intersect(bounds));
-            ui.spacing_mut().interact_size.x = cell;
-            ui.spacing_mut().button_padding.x = 2.;
-            changed |= edit_number(ui, value, schema, 0.01);
-            ui.painter().line_segment(
-                [
-                    bounds.left_top() + egui::vec2(1., 2.),
-                    bounds.left_bottom() + egui::vec2(1., -2.),
-                ],
-                egui::Stroke::new(2., AXES[i]),
-            );
-        });
-    }
-    changed
 }
