@@ -354,7 +354,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 1. 把 PCM16 或 Float32 的 `.wav` 放入工程的音频目录。示例工程可用 `Resources/Audio`，新建工程可用 `Resources`。文件刚复制进来时，展开 **Content Browser** 点 **Refresh**。
 2. 在展示场景选 **16 Spinner**，在属性栏搜索 `audio`。**Volume** 用 0 到 1 的线性值，旁边显示对应分贝，0 显示静音。**Pitch & speed** 可调 0.05 到 16 倍，1 倍为原速。点 **Preview Source** 听当前文件的音量、速率和循环效果。修改参数后再点一次试听。
-3. 点 **Beep.wav** 打开选择器。新实体先用 **Add Component** 加入 `audio.source`，再点 **Select Audio**。按路径筛选文件，点 **Play Original** 原速播放一次，再点 **Preview settings** 用当前实体的设置听同一文件。两种模式互相切换，均跳过总线和距离衰减。波形按窗口高度放大，dBFS 显示源文件峰值。换文件、刷新或关闭选择器会停止播放。没有输出设备时仍可绑定有效文件。
+3. 点 **Beep.wav** 打开选择器。新实体先用 **Add Component** 加入 `audio.source`，再点 **Select Audio**。按路径筛选文件，在波形上单击设起点或双向拖选。**In** 和 **Out** 可按秒输入，结束点不含在选段内。**Cursor** 显示源文件位置，**Range** 显示所选时长。点 **Full clip** 恢复整段。点 **Play Original** 原速播放选段一次，再点 **Preview settings** 用当前实体的设置试听同一选段。两种模式互相切换，均跳过总线和距离衰减。波形按窗口高度放大，dBFS 显示源文件峰值。调整区间、换文件、刷新或隐藏选择器会停止播放。选段仅用于试听，应用仍绑定完整文件。没有输出设备时仍可绑定有效文件。
 4. 点 **Apply Audio**，或从资源浏览器把 WAV 拖到文件按钮上。这里只改 `clip`。新建声源默认不自动播放，需要随场景启动时请勾选 **Play on start**。按 `Ctrl+Z` 和 `Ctrl+Y` 检查撤销与重做，按 `Ctrl+S` 保存。
 5. **Bus** 默认选 `sfx`（音效），也可选 `bgm`（音乐）、`voice`（对白）或 `master`（直接送到主输出）。所有声音都受主音量控制。要检查总线和距离对增益的影响，进入 **Play**。有 `audio.gain` 的实体在当前场景完成首帧后显示只读增益。这个值是模拟计算结果，不能用来判断设备是否正在输出声音。
 6. 在资源浏览器选中 WAV 后点 **References → Audio**。这里仅提供原音试听。场景行可定位到实体和字段，预制体行显示来源。点 **Find Broken** 检查缺失或未收录的引用，定位后点 **Broken reference** 选择替换文件。

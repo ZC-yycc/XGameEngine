@@ -10,14 +10,20 @@ use xgc_base::EntityId;
 use xgc_host::ClipPlayer;
 use xgc_world::AudioSource;
 
+mod region;
+
 pub(super) fn source(state: &EditorState, id: EntityId) -> Option<&AudioSource> {
     state.world().get(state.world().key(id)?)
 }
 
-fn play(audio: &AudioPreview, source: Option<&AudioSource>) -> Result<ClipPlayer, String> {
+fn play(
+    audio: &AudioPreview,
+    range: std::ops::Range<usize>,
+    source: Option<&AudioSource>,
+) -> Result<ClipPlayer, String> {
     let (volume, pitch, looping) =
         source.map_or((1., 1., false), |s| (s.volume, s.pitch, s.looping));
-    xgc_host::play_clip(audio.clip.clone(), volume, pitch, looping)
+    xgc_host::play_clip(audio.clip.clone(), range, volume, pitch, looping)
 }
 
 fn summary(s: &AudioSource) -> String {
@@ -104,7 +110,7 @@ impl SourceAudition {
                             let Preview::Audio(audio) = preview else {
                                 return Err("Not an audio file".into());
                             };
-                            play(&audio, Some(s))
+                            play(&audio, 0..audio.clip.frames(), Some(s))
                         });
                     match result {
                         Ok(player) => self.current = Some((id, s.clone(), player)),
@@ -127,47 +133,28 @@ impl SourceAudition {
 
 #[derive(Default)]
 pub(super) struct Audition {
+    region: region::Region,
     player: Option<(bool, ClipPlayer)>,
     error: Option<String>,
 }
 
 impl Audition {
     pub(super) fn draw(&mut self, ui: &mut Ui, audio: &AudioPreview, source: Option<&AudioSource>) {
-        if self.player.as_ref().is_some_and(|(_, p)| p.is_finished()) {
-            self.player = None;
+        if let Some((_, player)) = &self.player {
+            self.region.cursor = player.source_frame();
+            if player.is_finished() {
+                self.player = None;
+            } else {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(30));
+            }
         }
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 56.), egui::Sense::hover());
-        let painter = ui.painter();
-        painter.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
-        let wave = rect.shrink(5.);
-        let progress = self.player.as_ref().map_or(0., |(_, p)| p.progress());
-        let cursor = wave.left() + progress * wave.width();
-        let center = wave.center().y;
-        // 仅显示时归一化，低电平音效也能看清起音。真实峰值单独标明。
         let max = audio.peaks.iter().copied().fold(0.0_f32, f32::max);
-        for (i, peak) in audio.peaks.iter().enumerate() {
-            let x = wave.left() + (i as f32 + 0.5) * wave.width() / audio.peaks.len() as f32;
-            let h = (peak / max.max(f32::MIN_POSITIVE) * wave.height() * 0.5).max(0.5);
-            painter.vline(
-                x,
-                center - h..=center + h,
-                egui::Stroke::new(1., if x < cursor { GREEN } else { BLUE }),
-            );
-        }
-        if self.player.is_some() {
-            painter.line_segment(
-                [pos2(cursor, wave.top()), pos2(cursor, wave.bottom())],
-                egui::Stroke::new(1.5, INK),
-            );
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(30));
+        if self.region.draw(ui, audio, max) {
+            self.player = None;
+            self.error = None;
         }
         let clip = &audio.clip;
-        response.on_hover_text(format!(
-            "Channel peaks over {} frames. Normalized for display only.",
-            clip.frames()
-        ));
         ui.horizontal(|ui| {
             ui.label(format!(
                 "{:.3} s    {} Hz    Channels {}",
@@ -216,7 +203,8 @@ impl Audition {
             self.error = None;
             self.player = None;
             if !active {
-                match play(audio, source) {
+                self.region.cursor = self.region.span.start;
+                match play(audio, self.region.span.clone(), source) {
                     Ok(player) => self.player = Some((params, player)),
                     Err(e) => self.error = Some(format!("Preview unavailable. {e}")),
                 }

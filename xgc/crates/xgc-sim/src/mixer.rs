@@ -23,6 +23,7 @@ struct Voice {
     clip: Arc<AudioClip>,
     sound: PlaySound,
     emitter: Option<EntityId>,
+    start_frame: usize,
     frames: usize,
     phase: f64,
     step: f64,
@@ -31,7 +32,7 @@ struct Voice {
 impl Voice {
     fn mono_frame(&self, index: usize) -> f32 {
         let channels = usize::from(self.clip.channels);
-        let offset = index * channels;
+        let offset = (self.start_frame + index) * channels;
         let sum: f32 = self.clip.samples[offset..offset + channels].iter().sum();
         if sum.is_finite() {
             sum / channels as f32
@@ -77,10 +78,12 @@ impl SoftwareMixer {
         }
     }
 
-    /// 用单独的声部试听。保持总线单位增益，没有监听者距离衰减。
+    /// 在源帧的半开区间内试听。区间外的样本不参与末帧插值和循环接缝。
+    /// 无效区间不创建声部，保持总线单位增益，没有监听者距离衰减。
     pub fn audition(
         sample_rate: u32,
         clip: Arc<AudioClip>,
+        range: std::ops::Range<usize>,
         volume: f32,
         pitch: f32,
         looping: bool,
@@ -90,7 +93,7 @@ impl SoftwareMixer {
         sound.volume = volume;
         sound.pitch = pitch;
         sound.looping = looping;
-        mixer.play(clip, sound);
+        mixer.start_voice(range, clip, sound, None);
         mixer
     }
 
@@ -98,7 +101,7 @@ impl SoftwareMixer {
     pub fn voice_frame(&self, index: usize) -> Option<usize> {
         self.voices
             .get(index)
-            .map(|v| (v.phase / f64::from(self.sample_rate)) as usize)
+            .map(|v| v.start_frame + (v.phase / f64::from(self.sample_rate)) as usize)
     }
 
     pub fn set_mix(&mut self, mix: AudioMixer) {
@@ -110,21 +113,21 @@ impl SoftwareMixer {
     }
 
     pub fn play(&mut self, clip: Arc<AudioClip>, sound: PlaySound) {
-        self.start_voice(clip, sound, None);
+        self.start_voice(0..clip.frames(), clip, sound, None);
     }
 
     pub fn play_emitter(&mut self, clip: Arc<AudioClip>, sound: PlaySound, emitter: EntityId) {
-        self.start_voice(clip, sound, Some(emitter));
+        self.start_voice(0..clip.frames(), clip, sound, Some(emitter));
     }
 
     fn start_voice(
         &mut self,
+        range: std::ops::Range<usize>,
         clip: Arc<AudioClip>,
         mut sound: PlaySound,
         emitter: Option<EntityId>,
     ) {
-        let frames = clip.frames();
-        if frames == 0 || clip.sample_rate == 0 {
+        if range.is_empty() || range.end > clip.frames() || clip.sample_rate == 0 {
             return;
         }
         sound.volume = audio_volume(sound.volume);
@@ -135,7 +138,8 @@ impl SoftwareMixer {
             clip,
             sound,
             emitter,
-            frames,
+            start_frame: range.start,
+            frames: range.len(),
             phase: 0.0,
             step,
         });

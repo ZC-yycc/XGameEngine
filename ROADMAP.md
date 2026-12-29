@@ -80,6 +80,7 @@
 - [x] [材质球与目标网格受光对照、覆盖来源及刷新恢复](xgc/acceptance/m3-mouse/README.md#材质受光对照)
 - [x] [模型尺寸、标尺、剪辑预览与拾取复验](xgc/acceptance/m3-mouse/README.md#模型比例与剪辑)
 - [x] [脚本只读全文、长行查找、错误定位和刷新](xgc/acceptance/m3-mouse/README.md#展开脚本源码)
+- [x] [波形时间刻度、区间试听和设备播放头](xgc/acceptance/m3-mouse/README.md#音频区间试听)
 - [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)
 - [ ] [资源依赖、内容创作、运行分析与回放工具](Docs/差距分析.md#尚缺的可视化工具)

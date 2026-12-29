@@ -7,6 +7,8 @@ use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::{AudioSource, Script};
 
+mod range;
+
 const ID: EntityId = EntityId::from_raw(16);
 const BEEP: &str = "guid://9b1f53440712e1c691708b1f952e9208";
 const OLD: &str = "Resources/Beep.wav";

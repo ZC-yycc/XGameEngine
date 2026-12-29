@@ -691,6 +691,20 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 
 [关窗脚本](scripts/verify_close.py)只向本次启动的编辑器窗口投递 Win32 消息，客户区固定为 1280×720。两份独立场景都先保存 3 个实体，再新建一个实体、请求关闭、取消并继续新建。第二次请求关闭后，保存组应有 5 个实体，放弃组应与 3 个实体的基准文件逐字节一致。两组均应正常退出。输出目录保留场景和 `results.json`。其他分支见[保存与离开场景](../../docs/modules/编辑器.md#保存与离开场景)。
 
+## 音频区间试听
+
+[区间用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio/range.rs)在临时工程输入 25.125 和 75.250 秒，保存后重开仍绑定完整的 100 秒 WAV，其他声源字段与文件原文不变。设备用例只取低电平脉冲中间的半秒静音，原速一次应停在右端，开启循环后等 720 ms 仍在区间内，隐藏工具后停止。需默认输出设备、GPU 和已准备的 XGame。在仓库根目录运行。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/range-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-audio --lib audio_range_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored audio_range_ audition_
+```
+
+检查 1280、1440、1920 档的 `range-full`、`range-selected`、`range-side`、`range-max`。从四分之一拖到四分之三后，切换停靠位置应保留选段。复位、取消、换候选和刷新均不产生历史。双声道用例逐样本核对区间外的反向脉冲不会进入末帧、重采样或循环接缝。
+
 ## 音频绑定与独立试听
 
 在仓库根目录执行。[编辑器用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio.rs)检查声源参数、短路径与 GUID、丢失剪辑修复、错误类型与损坏 WAV、选中后文件改变、撤销重做和重开。反查用例分别检查当前草稿、另一场景、预制体和挂载脚本。下列回归不需要输出设备。

@@ -31,7 +31,7 @@ pub fn output_devices() -> Result<Vec<String>, String> {
 pub struct Player {
     stream: cpal::Stream,
     duration: Duration,
-    frames: usize,
+    end: usize,
     played: Arc<AtomicUsize>,
 }
 
@@ -41,12 +41,12 @@ impl Player {
     }
 
     /// 以设备回调再次索取缓冲区为准，避免用编辑器重绘时间猜测末帧。
-    pub fn progress(&self) -> f32 {
-        self.played.load(Ordering::Relaxed) as f32 / self.frames as f32
+    pub fn source_frame(&self) -> usize {
+        self.played.load(Ordering::Relaxed)
     }
 
     pub fn is_finished(&self) -> bool {
-        self.played.load(Ordering::Relaxed) == self.frames
+        self.source_frame() == self.end
     }
 
     /// 播放到结束（阻塞）；CLI 与离线工具共用。
@@ -62,37 +62,38 @@ impl Player {
 /// 按实际设备采样率启动一个独立声部。循环由混音器处理，释放 Player 即停止。
 pub fn play_clip(
     clip: Arc<AudioClip>,
+    range: std::ops::Range<usize>,
     volume: f32,
     pitch: f32,
     looping: bool,
 ) -> Result<Player, String> {
-    if clip.frames() == 0 || clip.sample_rate == 0 {
-        return Err("音频为空或采样率无效".into());
+    if range.is_empty() || range.end > clip.frames() || clip.sample_rate == 0 {
+        return Err("Invalid audio range or sample rate".into());
     }
     let (device, config) = default_output()?;
     let output_rate = config.sample_rate();
     if output_rate == 0 {
-        return Err("设备输出采样率必须大于零".into());
+        return Err("Invalid output sample rate".into());
     }
-    let frames = clip.frames();
+    let end = range.end;
     let duration = Duration::from_secs_f64(
-        frames as f64 / f64::from(clip.sample_rate) / f64::from(audio_pitch(pitch)),
+        range.len() as f64 / f64::from(clip.sample_rate) / f64::from(audio_pitch(pitch)),
     );
-    let played = Arc::new(AtomicUsize::new(0));
-    let mixer = SoftwareMixer::audition(output_rate, clip, volume, pitch, looping);
+    let played = Arc::new(AtomicUsize::new(range.start));
+    let mixer = SoftwareMixer::audition(output_rate, clip, range, volume, pitch, looping);
     let stream = start_output(
         &device,
         config,
         Output::Clip {
             mixer,
-            frames,
+            end,
             played: Arc::clone(&played),
         },
     )?;
     Ok(Player {
         stream,
         duration,
-        frames,
+        end,
         played,
     })
 }
@@ -100,10 +101,10 @@ pub fn play_clip(
 fn default_output() -> Result<(cpal::Device, cpal::SupportedStreamConfig), String> {
     let device = cpal::default_host()
         .default_output_device()
-        .ok_or_else(|| "没有默认输出设备".to_string())?;
+        .ok_or_else(|| "No default audio output device".to_string())?;
     let supported = device
         .default_output_config()
-        .map_err(|err| format!("读取输出配置失败：{err}"))?;
+        .map_err(|err| format!("Failed to read the output device configuration. {err}"))?;
     Ok((device, supported))
 }
 
@@ -111,7 +112,7 @@ enum Output {
     Live(SharedQueue),
     Clip {
         mixer: SoftwareMixer,
-        frames: usize,
+        end: usize,
         played: Arc<AtomicUsize>,
     },
 }
@@ -120,12 +121,8 @@ impl Output {
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], channels: usize) {
         match self {
             Self::Live(queue) => access_queue(queue).fill(data, channels),
-            Self::Clip {
-                mixer,
-                frames,
-                played,
-            } => {
-                played.store(mixer.voice_frame(0).unwrap_or(*frames), Ordering::Relaxed);
+            Self::Clip { mixer, end, played } => {
+                played.store(mixer.voice_frame(0).unwrap_or(*end), Ordering::Relaxed);
                 // 回调按固定大小分块，不随音量、播放速率或循环次数分配播放缓冲。
                 let channels = channels.max(1);
                 let mut mono = [0.0; 256];
@@ -152,11 +149,11 @@ fn start_output(
         cpal::SampleFormat::F32 => build_output::<f32>(device, config, output),
         cpal::SampleFormat::I16 => build_output::<i16>(device, config, output),
         cpal::SampleFormat::U16 => build_output::<u16>(device, config, output),
-        other => return Err(format!("不支持的输出样本格式：{other:?}")),
+        other => return Err(format!("Unsupported output sample format {other:?}")),
     }?;
     stream
         .play()
-        .map_err(|err| format!("启动输出流失败：{err}"))?;
+        .map_err(|err| format!("Failed to start audio output. {err}"))?;
     Ok(stream)
 }
 
@@ -173,12 +170,60 @@ fn build_output<T: SizedSample + FromSample<f32>>(
             |err| eprintln!("音频输出错误：{err}"),
             None,
         )
-        .map_err(|err| format!("创建输出流失败：{err}"))
+        .map_err(|err| format!("Failed to create the output stream. {err}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_range_callback_uses_absolute_frames_and_never_interpolates_outside() {
+        // 区间外是反向哨兵。选中源帧 1、2，双倍输出采样率同时检查插值、保持末帧和循环接缝。
+        let clip = Arc::new(AudioClip {
+            name: "区间".into(),
+            sample_rate: 8000,
+            channels: 2,
+            samples: vec![-1., -1., 0., 0.5, 0.5, 1., -1., -1.],
+        });
+        for repeat in [false, true] {
+            let mixer = SoftwareMixer::audition(16000, clip.clone(), 1..3, 1., 1., repeat);
+            assert_eq!(mixer.voice_frame(0), Some(1));
+            let played = Arc::new(AtomicUsize::new(1));
+            let mut out = Output::Clip {
+                mixer,
+                end: 3,
+                played: played.clone(),
+            };
+            let mut first = [0.0f32; 2];
+            out.fill(&mut first, 1);
+            assert_eq!(first, [0.25, 0.5]);
+            assert_eq!(played.load(Ordering::Relaxed), 1);
+            let mut second = [0.0f32; 4];
+            out.fill(&mut second, 1);
+            assert_eq!(played.load(Ordering::Relaxed), 2);
+            assert_eq!(
+                second,
+                if repeat {
+                    [0.75, 0.5, 0.25, 0.5]
+                } else {
+                    [0.75, 0.75, 0., 0.]
+                }
+            );
+            out.fill(&mut first, 1);
+            assert_eq!(played.load(Ordering::Relaxed), if repeat { 2 } else { 3 });
+        }
+        for range in [2..2, 0..5, 4..5] {
+            assert_eq!(
+                SoftwareMixer::audition(8000, clip.clone(), range, 1., 1., false).voices(),
+                0
+            );
+        }
+        let mut one = SoftwareMixer::audition(8000, clip.clone(), 2..3, 0.5, 16., true);
+        assert_eq!(one.mix(513), vec![0.375; 513]);
+        assert_eq!(one.voice_frame(0), Some(2));
+        assert_eq!(Arc::strong_count(&clip), 2);
+    }
 
     #[test]
     fn one_shot_clamps_float_and_interpolates_the_mono_mix() {
@@ -189,12 +234,12 @@ mod tests {
             samples: vec![0.25, -0.25, 0.25, 0.75, 1.5, 1.5],
         };
         let clip = Arc::new(clip);
-        let frames = SoftwareMixer::audition(16_000, Arc::clone(&clip), 1., 1., false).mix(6);
+        let frames = SoftwareMixer::audition(16_000, Arc::clone(&clip), 0..3, 1., 1., false).mix(6);
         assert_eq!(frames, [0., 0.25, 0.5, 1., 1., 1.]);
         let played = Arc::new(AtomicUsize::new(0));
         let mut output = Output::Clip {
-            frames: clip.frames(),
-            mixer: SoftwareMixer::audition(8000, clip, 1., 1., false),
+            end: clip.frames(),
+            mixer: SoftwareMixer::audition(8000, clip, 0..3, 1., 1., false),
             played: Arc::clone(&played),
         };
         let mut samples = [0.0_f32; 4];
@@ -219,8 +264,8 @@ mod tests {
         });
         let played = Arc::new(AtomicUsize::new(0));
         let mut out = Output::Clip {
-            mixer: SoftwareMixer::audition(8000, clip.clone(), 0.5, 2., true),
-            frames: clip.frames(),
+            mixer: SoftwareMixer::audition(8000, clip.clone(), 0..4, 0.5, 2., true),
+            end: clip.frames(),
             played: played.clone(),
         };
         let mut frames = [0.0_f32; 513];
@@ -234,11 +279,11 @@ mod tests {
         out.fill(&mut frames[..1], 1);
         assert_eq!(played.load(Ordering::Relaxed), 0);
         assert_eq!(
-            SoftwareMixer::audition(8000, clip.clone(), 0., 1., true).mix(4),
+            SoftwareMixer::audition(8000, clip.clone(), 0..4, 0., 1., true).mix(4),
             [0.; 4]
         );
         assert_eq!(
-            SoftwareMixer::audition(8000, clip, 1., 0.5, false).mix(5),
+            SoftwareMixer::audition(8000, clip, 0..4, 1., 0.5, false).mix(5),
             [0., 0.25, 0.5, 0.75, 1.]
         );
     }
