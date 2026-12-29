@@ -2,7 +2,7 @@
 
 use crate::{resource_ops::Binding, ComponentRow};
 use std::cell::Cell;
-use xgc_world::{GlobalTransform, MeshRenderer, ParticleEmitter, PhysicsBody};
+use xgc_world::{GlobalTransform, MeshRenderer, ParticleEmitter, PhysicsBody, UiElement, UiLayout};
 
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
@@ -27,6 +27,7 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
     audio::label(id, path)
         .or_else(|| physics::label(id, path))
         .or_else(|| particles::label(id, path))
+        .or_else(|| super::hud::label(id, path))
 }
 
 mod audio;
@@ -100,6 +101,10 @@ impl EditorApp<'_> {
         let has_particles = components.iter().any(|c| c.id == ParticleEmitter::ID.0);
         if has_particles {
             components.sort_by_key(|c| c.id != ParticleEmitter::ID.0);
+        }
+        let has_ui = components.iter().any(|c| c.id == UiElement::ID.0);
+        if has_ui {
+            components.sort_by_key(|c| c.id != UiElement::ID.0);
         }
         let mut action = None;
         let parent = self.parent_label();
@@ -185,6 +190,22 @@ impl EditorApp<'_> {
             })
             .inner;
         ui.spacing_mut().item_spacing.y = 3.;
+        if has_ui && editable {
+            if components.iter().any(|c| c.id == UiLayout::ID.0) {
+                self.hud_inspector(ui, entity, &mut components);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.colored_label(GOLD, "缺少布局");
+                    if ui
+                        .button("添加布局")
+                        .on_hover_text("绘制和命中需要 ui.layout")
+                        .clicked()
+                    {
+                        action.get_or_insert_with(|| InspectorAction::Add(UiLayout::NAME.into()));
+                    }
+                });
+            }
+        }
         if has_particles && editable {
             self.particle_controls(ui);
         }
@@ -202,6 +223,10 @@ impl EditorApp<'_> {
             let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
                 audio::prepare(&mut component);
+                let widget = component.id == UiElement::ID.0;
+                if widget {
+                    super::hud::prepare(&mut component);
+                }
                 let emitter = component.id == ParticleEmitter::ID.0;
                 if emitter {
                     particles::prepare(&mut component);
@@ -231,6 +256,7 @@ impl EditorApp<'_> {
                 let is_plugin = plugin.is_some();
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
+                    || (widget && matches!(query.as_str(), "hud" | "界面" | "画布"))
                     || (emitter && matches!(query.as_str(), "粒子" | "发射器" | "粒子发射器"))
                     || plugin.as_ref().is_some_and(|p| p.matches(&query))
                     || (physics && matches!(query.as_str(), "物理" | "碰撞" | "刚体"))
@@ -269,6 +295,7 @@ impl EditorApp<'_> {
                         folds.collapsed.remove(&component.id);
                     }
                     let derived = component.id == xgc_world::AudioGain::ID.0
+                        || (has_ui && component.id == UiLayout::ID.0)
                         || (component.id == GlobalTransform::ID.0
                             && ids.contains(&xgc_world::Transform::ID.0));
                     if folds.header(ui, &component, &ids, added_here, editable, derived) {

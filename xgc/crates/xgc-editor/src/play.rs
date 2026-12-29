@@ -33,6 +33,25 @@ impl EditorState {
         asset_paths(self.asset_root(), search_paths)
     }
 
+    /// 画布只取工程声明的键名。Play 还会在宿主中叠加本地用户设置。
+    pub(crate) fn authored_input_map(&self) -> Result<Option<InputMap>, String> {
+        if let Some(project) = &self.project {
+            return project_input_map(project);
+        }
+        let path = self
+            .asset_root()
+            .unwrap_or_else(|| Path::new("."))
+            .join("input.ron");
+        if path
+            .try_exists()
+            .map_err(|err| format!("{}：读取输入映射失败：{err}", path.display()))?
+        {
+            Ok(Some(InputMap::load(&path)?))
+        } else {
+            Ok(None)
+        }
+    }
+
     pub fn play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
         if self.is_playing() {
             return Ok(());
@@ -78,21 +97,7 @@ impl EditorState {
             .check(declarations)
             .map_err(|err| format!("Editor Play 授权原生插件失败：{err}"))
             .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
-        let asset_root = self.asset_root();
-        let root = asset_root.unwrap_or_else(|| Path::new("."));
-        let input = if let Some(project) = &self.project {
-            project_input_map(project)?
-        } else {
-            let path = root.join("input.ron");
-            if path
-                .try_exists()
-                .map_err(|err| format!("{}：读取输入映射失败：{err}", path.display()))?
-            {
-                Some(InputMap::load(&path)?)
-            } else {
-                None
-            }
-        };
+        let input = self.authored_input_map()?;
 
         let mut world = self.project.as_ref().map_or_else(World::new, |project| {
             project.project_components().create_world()

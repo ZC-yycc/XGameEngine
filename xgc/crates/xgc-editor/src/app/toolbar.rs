@@ -72,6 +72,12 @@ impl EditorApp<'_> {
             })
         };
         let m = ctx.input(|i| i.modifiers);
+        if self.hud.as_ref().is_some_and(|canvas| canvas.dragging()) {
+            if pressed(Key::Escape) {
+                self.cancel_hud_drag();
+            }
+            return;
+        }
         if m.command && !m.alt {
             if m.shift && pressed(Key::N) {
                 self.new_object();
@@ -115,6 +121,9 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) && self.plugin_details.take().is_some() {
                 return;
             }
+            if pressed(Key::Escape) && self.hud.take().is_some() {
+                return;
+            }
             if pressed(Key::Escape) && self.source_visit.is_some() && self.content_visible(ctx) {
                 self.leave_source();
                 return;
@@ -124,6 +133,9 @@ impl EditorApp<'_> {
                 return;
             }
             if self.state.is_playing() {
+                return;
+            }
+            if self.hud.is_some() && !pressed(Key::Delete) {
                 return;
             }
             if pressed(Key::W) {

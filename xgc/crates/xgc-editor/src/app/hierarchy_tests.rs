@@ -16,6 +16,7 @@ mod components;
 mod creation;
 mod focus;
 mod gpu;
+mod hud;
 mod instances;
 mod materials;
 mod models;

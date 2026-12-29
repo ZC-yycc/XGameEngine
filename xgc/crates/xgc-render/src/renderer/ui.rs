@@ -22,12 +22,6 @@ struct UiItem {
     color: [f32; 4],
     focused: bool,
     text: String,
-    text_size: f32,
-    text_color: [f32; 4],
-    text_align: String,
-    text_valign: String,
-    bold: bool,
-    wrap: bool,
     padding: f32,
     image_path: String,
     image_mode: String,
@@ -37,6 +31,36 @@ struct UiItem {
     corner_radius: f32,
     border_color: [f32; 4],
     border_width: f32,
+}
+
+impl FontAtlas {
+    /// 绘制与编辑器溢出检查共用同一次排版规则，返回内容框以及未裁剪的字形位置。
+    pub fn layout_element(
+        &mut self,
+        element: &UiElement,
+        rect: [f32; 4],
+        text: &str,
+    ) -> ([f32; 4], Vec<GlyphQuad>) {
+        let inset = element.padding.max(0.) + element.border_width.max(0.);
+        let [x, y, w, h] = rect;
+        let content = [
+            x + inset,
+            y + inset,
+            (w - inset * 2.).max(1.),
+            (h - inset * 2.).max(1.),
+        ];
+        let quads = self.layout(
+            text,
+            element.text_size.max(1.),
+            [content[0], content[1]],
+            [content[2], content[3]],
+            element.wrap.then_some(content[2]),
+            &element.text_align,
+            &element.text_valign,
+            element.bold,
+        );
+        (content, quads)
+    }
 }
 
 impl Renderer {
@@ -98,7 +122,7 @@ impl Renderer {
                 return;
             }
             let element = world.get::<UiElement>(key);
-            let (color, text, text_size, text_color, wrap, corner_radius, padding) = element
+            let (color, text, corner_radius, padding) = element
                 .map(|element| {
                     (
                         element.background,
@@ -106,14 +130,11 @@ impl Renderer {
                         catalog
                             .display(&element.text)
                             .unwrap_or_else(|_| element.text.clone()),
-                        element.text_size,
-                        element.text_color,
-                        element.wrap,
                         element.corner_radius,
                         element.padding,
                     )
                 })
-                .unwrap_or(([1.0; 4], String::new(), 20.0, [1.0; 4], true, 0.0, 0.0));
+                .unwrap_or(([1.0; 4], String::new(), 0.0, 0.0));
             let (border_color, border_width) = element
                 .map(|element| (element.border_color, element.border_width))
                 .unwrap_or(([0.0; 4], 0.0));
@@ -134,15 +155,6 @@ impl Renderer {
             let focused = world
                 .get::<UiInteraction>(key)
                 .is_some_and(|state| state.focused);
-            let (text_align, text_valign, bold) = element
-                .map(|element| {
-                    (
-                        element.text_align.clone(),
-                        element.text_valign.clone(),
-                        element.bold,
-                    )
-                })
-                .unwrap_or_else(|| ("left".to_string(), "middle".to_string(), false));
             items.push(UiItem {
                 entity,
                 rect: layout.rect,
@@ -150,12 +162,6 @@ impl Renderer {
                 color,
                 focused,
                 text,
-                text_size,
-                text_color,
-                text_align,
-                text_valign,
-                bold,
-                wrap,
                 padding,
                 image_path,
                 image_mode,
@@ -219,7 +225,13 @@ impl Renderer {
                 draws += self.draw_ui_image(context, target, viewport, item, scissor)?;
             }
             if !item.text.is_empty() {
-                draws += self.draw_ui_text(context, target, viewport, item, scissor)?;
+                if let Some(element) = world
+                    .key(item.entity)
+                    .and_then(|k| world.get::<UiElement>(k))
+                {
+                    draws +=
+                        self.draw_ui_text(context, target, viewport, item, element, scissor)?;
+                }
             }
         }
         Ok(draws)
@@ -371,6 +383,7 @@ impl Renderer {
         target: &wgpu::Texture,
         viewport: [f32; 2],
         item: &UiItem,
+        element: &UiElement,
         scissor: [u32; 4],
     ) -> Result<usize, GpuError> {
         if self.font.is_none() {
@@ -379,23 +392,7 @@ impl Renderer {
         let Some(font) = self.font.as_mut() else {
             return Ok(0);
         };
-        // 内容区同时扣掉 padding 和边框。
-        let inset = item.padding.max(0.0) + item.border_width.max(0.0);
-        let content = [
-            (item.rect[2] - inset * 2.0).max(1.0),
-            (item.rect[3] - inset * 2.0).max(1.0),
-        ];
-        let wrap_width = item.wrap.then_some(content[0]);
-        let quads: Vec<GlyphQuad> = font.layout(
-            &item.text,
-            item.text_size.max(1.0),
-            [item.rect[0] + inset, item.rect[1] + inset],
-            content,
-            wrap_width,
-            &item.text_align,
-            &item.text_valign,
-            item.bold,
-        );
+        let (_, quads) = font.layout_element(element, item.rect, &item.text);
         // 先排版（会往图集里写新字形），再同步 GPU 贴图，最后才画 —— 顺序反了
         // 会拿旧图集去采样新字形，整段文字变成一片糊。
         self.ensure_font(context, target.format());
@@ -413,7 +410,7 @@ impl Renderer {
                 atlas,
                 viewport,
                 quads: &quads,
-                color: item.text_color,
+                color: element.text_color,
                 scissor,
             },
         )?;

@@ -22,6 +22,7 @@ struct Node {
     offset_max: [f32; 2],
     visible: bool,
     clip_children: bool,
+    parent_rect: [f32; 4],
     state: LayoutState,
 }
 
@@ -57,6 +58,7 @@ impl UiLayoutTree {
                     offset_max: element.offset_max,
                     visible: element.visible,
                     clip_children: element.clip_children,
+                    parent_rect: [0.; 4],
                     state: LayoutState::Pending,
                 });
             }
@@ -92,6 +94,11 @@ impl UiLayoutTree {
         self.nodes[*self.indices.get(&id)?].layout()
     }
 
+    /// 锚点所在的参考矩形。保留本次实际使用的父框，跨过普通父实体和环路回退时也不会分歧。
+    pub fn parent_rect(&self, id: EntityId) -> Option<[f32; 4]> {
+        Some(self.nodes[*self.indices.get(&id)?].parent_rect)
+    }
+
     fn resolve_node(
         &mut self,
         world: &World,
@@ -115,6 +122,7 @@ impl UiLayoutTree {
             parent.clip
         };
         let input = &mut self.nodes[index];
+        input.parent_rect = parent_rect;
         let rect = [
             parent_rect[0] + input.anchor_min[0] * parent_rect[2] + input.offset_min[0],
             parent_rect[1] + input.anchor_min[1] * parent_rect[3] + input.offset_min[1],

@@ -35,6 +35,7 @@ impl EditorApp<'_> {
             .min_height(29.)
             .frame(frame(BASE, 8., 1.))
             .show(ctx, |ui| self.footer(ui));
+        self.sync_hud();
         if !self.immersive {
             let width = ctx.screen_rect().width();
             egui::SidePanel::right("xgc-inspector")
@@ -67,6 +68,7 @@ impl EditorApp<'_> {
                 .show(ctx, |ui| self.hierarchy(ui));
         }
         self.advance_particles(ctx);
+        self.sync_hud();
         egui::CentralPanel::default()
             .frame(Frame::none().fill(BASE))
             .show(ctx, |ui| {
@@ -215,6 +217,10 @@ impl EditorApp<'_> {
     }
 
     fn viewport_bar(&mut self, ui: &mut Ui) {
+        if self.hud.is_some() {
+            self.hud_toolbar(ui);
+            return;
+        }
         let wide = ui.available_width() >= 580.;
         let small = ui.available_width() < 400.;
         ui.horizontal(|ui| {

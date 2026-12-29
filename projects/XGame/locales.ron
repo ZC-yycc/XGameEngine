@@ -1,11 +1,11 @@
 {
     "hud.title": {
-        "zh-CN": "XGame Core · 交互演示",
-        "zh-TW": "XGame Core · 互動示範",
-        "en": "XGame Core · Interaction",
-        "ja": "XGame Core · 操作デモ",
-        "ko": "XGame Core · 조작 예시",
-        "ru": "XGame Core · Управление",
+        "zh-CN": "XGame Core 交互演示",
+        "zh-TW": "XGame Core 互動示範",
+        "en": "XGame Core Interaction",
+        "ja": "XGame Core 操作デモ",
+        "ko": "XGame Core 조작 예시",
+        "ru": "Управление в XGame Core",
     },
     "hud.hint": {
         "zh-CN": "点击按钮或按 {key:Interact}，观察计数变化",

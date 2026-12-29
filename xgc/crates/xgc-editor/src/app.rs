@@ -10,6 +10,7 @@ mod component_picker;
 mod diagnostics;
 #[cfg(windows)]
 mod export_game;
+mod hud;
 mod inspector;
 mod navigation;
 mod outliner;
@@ -101,6 +102,7 @@ pub struct EditorApp<'a> {
     camera_preview: camera_preview::Preview,
     show_collision: bool,
     particle_preview: Option<particles::Preview>,
+    hud: Option<hud::Canvas>,
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
@@ -280,6 +282,7 @@ impl<'a> EditorApp<'a> {
             camera_preview: Default::default(),
             show_collision: false,
             particle_preview: None,
+            hud: None,
             object_query: String::new(),
             field_query: String::new(),
             field_details: None,
@@ -442,6 +445,13 @@ impl<'a> EditorApp<'a> {
                 &viewport.texture,
                 play.runner.world(),
                 play.runner.game_text(),
+            )
+        } else if let Some(canvas) = &self.hud {
+            viewport.renderer.render_game(
+                &viewport.context,
+                &viewport.texture,
+                canvas.world(&self.state),
+                &canvas.text,
             )
         } else {
             viewport.renderer.render_view(
@@ -616,6 +626,9 @@ impl<'a> EditorApp<'a> {
         if self.state.is_playing() {
             return DEFAULT_UI_VIEWPORT;
         }
+        if let Some(canvas) = &self.hud {
+            return canvas.size;
+        }
         let size = ui.available_size() * ui.ctx().pixels_per_point();
         let factor = (4096. / size.max_elem()).min(1.);
         [size.x, size.y].map(|d| (d * factor).round().max(1.) as u32)
@@ -632,6 +645,9 @@ impl<'a> EditorApp<'a> {
         let available = ui.available_rect_before_wrap();
         let rect = fit_viewport(available, size);
         self.tick_play(ui.ctx(), now, rect);
+        if self.hud.is_some() && !self.state.is_playing() {
+            return self.hud_canvas(ui, available, id);
+        }
         if play_scene != self.state.play_scene_generation() {
             if let Some(viewport) = &mut self.viewport {
                 viewport.renderer.reset_taa_history();
