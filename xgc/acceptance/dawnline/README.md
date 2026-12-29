@@ -22,7 +22,7 @@ Windows CI 跑上述命令。独占 GPU 时换新目录并加 `--gpu`，对照�
 
 ## 独立程序实窗
 
-按[游戏指南](../../../projects/Dawnline/README.md#编辑与导出)生成玩家目录。在安装了 Pillow 的 Windows 桌面上使用 100% 缩放，保持测试窗口无遮挡。
+按[游戏指南](../../../projects/Dawnline/README.md#编辑与导出)生成玩家目录。在安装了 Pillow 的 Windows 桌面上使用 100% 缩放，保持游戏在前台且无遮挡。验收期间不要切换窗口。游戏没有焦点时，脚本会在桌面空闲时请求激活本次启动的窗口。5 秒后仍无焦点或发送按键时失焦，本轮输入无效，须换新目录重测。
 
 ```powershell
 python -B -X utf8 xgc/acceptance/dawnline/windows.py dist/Dawnline-Windows "tmp/dawn-window-$([guid]::NewGuid().ToString('N'))"

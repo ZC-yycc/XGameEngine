@@ -13,7 +13,7 @@ import time
 from PIL import Image, ImageGrab
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-mouse/scripts"))
-from verify import require, U, write
+from verify import idle_ms, require, U, write
 from verify_close import test_window
 from verify_settings import settings, snapshot
 
@@ -88,6 +88,8 @@ def run(exe, home, game_id, language):
 
     def key(vk, down):
         guard()
+        # 播放器失焦时清除按键。PostMessage 成功只说明系统收到消息。
+        require(U.GetForegroundWindow() == hwnd, f"{language} 游戏失去焦点，本次按键结果无效")
         scan = 1 | (U.MapVirtualKeyW(vk, 0) << 16)
         require(U.PostMessageW(hwnd, 0x100 if down else 0x101, vk,
                                scan | (0 if down else 0xc0000000)), "按键投递失败")
@@ -136,6 +138,18 @@ def run(exe, home, game_id, language):
     previous = None
     for stop in stops:
         with test_window(exe, home, caption="Dawnline") as (proc, hwnd, guard, post, click):
+            guard()
+            if U.GetForegroundWindow() != hwnd:
+                if idle_ms() >= 3000:
+                    require(U.SetWindowPos(hwnd, 0, 8, 25, 0, 0, 0x41), "无法显示游戏窗口")
+                    U.SetForegroundWindow(hwnd)
+                if U.GetForegroundWindow() != hwnd:
+                    print(language, "请在 5 秒内将 Dawnline 切到前台", flush=True)
+                deadline = time.monotonic() + 5
+                while U.GetForegroundWindow() != hwnd and time.monotonic() < deadline:
+                    guard()
+                    time.sleep(0.1)
+                require(U.GetForegroundWindow() == hwnd, f"{language} 游戏未获得焦点，请在空闲桌面运行")
             if previous is None:
                 click(31, 11)
                 click(*LANGUAGES[language])
