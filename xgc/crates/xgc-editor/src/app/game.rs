@@ -6,8 +6,8 @@ use super::{
 use egui::{Rect, Ui};
 use xgc_asset::localization::GameText;
 
-#[derive(Clone, Copy, PartialEq, Default)]
-enum Dock {
+#[derive(Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub(super) enum Dock {
     #[default]
     Closed,
     Bottom,
@@ -22,9 +22,9 @@ pub(super) struct Picture {
 }
 
 pub(super) struct Game {
-    dock: Dock,
+    pub(super) dock: Dock,
     pub active: bool,
-    fraction: f32,
+    pub(super) fraction: f32,
     edit: Option<(Orbit, Dock, bool)>,
     pub scene_visible: bool,
     pub image: Option<Rect>,

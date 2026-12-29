@@ -46,6 +46,7 @@ impl EditorApp<'_> {
         ctx: &egui::Context,
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
+        self.apply_layout_command(ctx);
         #[cfg(windows)]
         self.poll_export(ctx);
         if self.original_color != self.state.selected() || self.state.is_playing() {

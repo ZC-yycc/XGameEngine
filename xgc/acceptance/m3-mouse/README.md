@@ -212,6 +212,23 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
 - 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
 
+## 个人布局
+
+从仓库根目录执行，按[布局操作](../../docs/user-guide.md#个人布局)复核。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/layout-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored workspace_layout_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bins
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_layout.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/native"
+```
+
+- 核对三档 `debug-*` 的场景、游戏、资源与日志，检查 `layout-*` 的分类和命令。改场景顺序后切换、重置，找回草稿并取消，清单应逐字节不变。
+- 原生脚本在隔离目录连续开三个进程，比较场景、游戏和日志所在区域。重启与手动恢复应重现调试布局，临时重置不能改写个人文件，显式保存重置结果后再次启动应恢复默认分区。
+- 检查宽屏保存后在窄屏打开、无配置、内容截断、比例越界、文件过大和目录不可写。失败应有提示，修复后可直接重试。复核 XGame 所有文件的修改时间及内容摘要。
+
 ## Scene 与 Game
 
 从仓库根运行，先构建独立播放器。用[双视图操作](../../docs/user-guide.md#scene-与-game)复查 `dual-*`、`play-*` 和原生实窗。命令中的 `xgc/target` 按本机 Cargo 输出位置替换。

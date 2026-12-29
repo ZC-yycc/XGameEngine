@@ -111,6 +111,7 @@ impl EditorApp<'_> {
                     "Scene View",
                     &["Enable snapping", "Move", "Rotate", "Scale", "Grid"],
                 ),
+                ("Layout", &["Save", "Restore", "Reset", "Debug", "Windows"]),
             ],
             |ui, group| {
                 if group == 0 {
@@ -127,6 +128,14 @@ impl EditorApp<'_> {
                             .response
                             .labelled_by(label.id);
                     });
+                    return;
+                }
+                if group == 2 {
+                    ui.label("Save window positions and sizes on this device. The saved layout opens at startup.");
+                    ui.add_space(5.);
+                    ui.horizontal_wrapped(|ui| self.windows.layout.buttons(ui, false));
+                    ui.add_space(5.);
+                    ui.colored_label(MUTED, "Debug and Reset only change this session until you save.");
                     return;
                 }
                 ui.checkbox(&mut self.snap, "Enable snapping")

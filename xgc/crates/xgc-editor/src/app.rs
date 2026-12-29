@@ -899,7 +899,10 @@ pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Resul
         None => EditorState::demo(),
     };
     let mut app = EditorApp::new(state, trust);
-    app.recent = recent::local();
+    if let Some(dir) = recent::directory() {
+        app.recent = xgc_store::project::RecentProjects::at(dir.join("recent-projects.txt"));
+        app.enable_layouts(dir.join("layout.json"));
+    }
     app.remember_project(None);
     let mut options = native_options();
     options.viewport = options.viewport.with_title(app.window_title());

@@ -117,6 +117,15 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - **Project Settings** 显示当前工程清单。点一行复制完整值。输入绑定、内容目录和渲染参数目前只读。点 **Open Scene List** 可编辑启动场景和构建顺序。
 - **Close** 关闭当前页签。**Scene List** 有修改时先保存，或点 **Cancel** 明确丢弃。切到别的窗口不会丢失草稿。退出、另存工程或切工程时会先回到待处理的场景列表。
 
+### 个人布局
+
+从 **Window** 或 **Editor Preferences → Layout** 切换布局。
+
+- **Debug Layout** 同时打开 Scene、Game 和 Play Log。有工程且空间足够时，左下角同时显示资源。**Reset Layout** 回到默认分区。这两个操作都只改变当前窗口。用 **Window** 找回收起的场景列表或构建任务。
+- **Save Layout** 用当前分区替换本机保存的一份布局。下次启动自动应用。要永久恢复默认，依次点 **Reset Layout** 和 **Save Layout**。点 **Restore Layout** 放弃本次布局调整，取回已保存的分区。
+- 保存内容包括面板尺寸、工作页签、停靠方向、Scene 与 Game 的分隔比例和活动视图。窗口缩小时尺寸会受限。没有打开工程时，工程专用页签不会打开。搜索内容、未提交的输入和运行进度不写入布局。
+- 无法读取时查看底栏。手动恢复失败保留当前布局，启动失败使用默认分区。重新保存可替换损坏的个人配置。只读截图不读写个人布局。
+
 ### Scene 与 Game
 
 1. 选中对象，点 **Window → Game**。下方显示游戏相机和 HUD。没有活动相机时采用播放器的俯瞰机位。编辑时可在上方转动视角、移动对象，在下方查看构图，不会启动脚本、音频或游戏时钟。

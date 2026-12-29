@@ -276,7 +276,8 @@ fn document_version(kind: &str) -> u32 {
     }
 }
 
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+/// 同目录暂存后替换，用于无需合并的独占数据（如个人配置）。工程修改仍须经相应的冲突检查。
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     write_atomic_checked(path, bytes, None)
 }
 

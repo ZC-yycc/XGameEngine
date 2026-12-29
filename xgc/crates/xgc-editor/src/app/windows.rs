@@ -2,10 +2,11 @@
 use super::{scene_manager::SceneManager, theme::*, EditorApp};
 use eframe::egui::{self, Align, Layout, Ui};
 
+mod layout;
 mod settings;
 use settings::Settings;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Tab {
     Preferences,
     Project,
@@ -28,6 +29,7 @@ impl Tab {
 
 #[derive(Default)]
 pub(super) struct Windows {
+    layout: layout::Controls,
     tabs: Vec<Tab>,
     active: Option<Tab>,
     right: bool,
@@ -158,16 +160,22 @@ impl EditorApp<'_> {
                     .on_disabled_hover_text("Open a project first")
                     .clicked()
                 {
-                    match tab {
-                        Tab::Scenes => self.request_scene_manager(),
-                        #[cfg(windows)]
-                        Tab::Build => self.request_export(),
-                        _ => self.open_tab(tab),
-                    }
+                    self.request_tab(tab);
                     ui.close_menu();
                 }
             }
+            ui.separator();
+            self.windows.layout.buttons(ui, true);
         });
+    }
+
+    fn request_tab(&mut self, tab: Tab) {
+        match tab {
+            Tab::Scenes => self.request_scene_manager(),
+            #[cfg(windows)]
+            Tab::Build => self.request_export(),
+            _ => self.open_tab(tab),
+        }
     }
 
     pub(super) fn work_windows(&mut self, ctx: &egui::Context) -> bool {

@@ -29,6 +29,17 @@ pub(super) fn frames_at(
     let mut gpu = Some(gpu);
     let mut time = 0.;
     move |app: &mut EditorApp<'_>, events: Vec<egui::Event>, shot: Option<&Path>| {
+        for event in &events {
+            if let egui::Event::PointerButton {
+                pos, pressed: true, ..
+            } = event
+            {
+                assert!(
+                    (0.0..height as f32).contains(&pos.y),
+                    "点击超出窗口 {pos:?}，高度 {height}"
+                );
+            }
+        }
         // 每组手势前用 Home 复位并隔开双击窗口，避免把跨面板点击合成三击。
         time += if matches!(
             events.first(),
@@ -104,7 +115,7 @@ pub(super) fn press(
     frame(app, vec![], None);
     let (screen, _) = frame(app, vec![], shot);
     let pos = super::text(&screen, label);
-    assert!(pos.x < width as f32 && pos.y < 710., "{label} 被裁切");
+    assert!((0.0..width as f32).contains(&pos.x), "{label} 被裁切");
     frame(app, vec![egui::Event::PointerMoved(pos)], None);
     for pressed in [true, false] {
         frame(app, vec![pointer(pos, pressed)], None);

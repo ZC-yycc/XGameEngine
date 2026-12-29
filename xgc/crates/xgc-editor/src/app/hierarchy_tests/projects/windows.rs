@@ -2,6 +2,202 @@
 use super::{click, egui, enter, fs, static_project, text, EditorState, HierarchyUi};
 
 #[test]
+fn workspace_layout_presets_and_reset_keep_pending_order() {
+    let project = static_project();
+    let manifest = project.0.join("project.xgc");
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1440);
+    let before = fs::read(&manifest).unwrap();
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Include");
+    click(&mut ui, "Window");
+    click(&mut ui, "Debug Layout");
+    let out = ui.frame(vec![]);
+    text(&out, "Perspective");
+    text(&out, "Game");
+    text(&out, "Search logs");
+    click(&mut ui, "Window");
+    click(&mut ui, "Reset Layout");
+    let out = ui.frame(vec![]);
+    assert!(super::visible_text(&out, "Game").is_none());
+    click(&mut ui, "Scenes");
+    text(&ui.frame(vec![]), "Exclude");
+    assert!(ui.app.windows.pending_order());
+    click(&mut ui, "Cancel");
+    assert_eq!(before, fs::read(manifest).unwrap());
+}
+
+#[test]
+fn workspace_layout_preferences_have_a_personal_save_action() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    click(&mut ui, "Preferences");
+    click(&mut ui, "Layout");
+    text(&ui.frame(vec![]), "Save Layout");
+    text(&ui.frame(vec![]), "Restore Layout");
+    text(&ui.frame(vec![]), "Reset Layout");
+}
+
+#[test]
+fn workspace_layout_survives_restart_and_falls_back_on_small_screens() {
+    use egui::containers::panel::PanelState;
+    let project = static_project();
+    let config = super::Scratch::new();
+    let path = config.0.join("personal/layout.json");
+    let open = |width| {
+        let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), width);
+        ui.app.enable_layouts(path.clone());
+        ui.frame(vec![]);
+        ui
+    };
+    let mut ui = open(1920);
+    for label in [
+        "Window",
+        "Game",
+        "Preferences",
+        "Dock Right",
+        "Layout",
+        "Save Layout",
+    ] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Layout saved on this device");
+    let stored = fs::read_to_string(&path).unwrap();
+    assert!(!stored.contains(&*project.0.file_name().unwrap().to_string_lossy()));
+    let width = |ui: &HierarchyUi<'_>| {
+        PanelState::load(&ui.ctx, egui::Id::new("xgc-hierarchy"))
+            .unwrap()
+            .size()
+            .x
+    };
+    let mut reopened = open(1280);
+    let out = reopened.frame(vec![]);
+    text(&out, "Dock Bottom");
+    text(&out, "Game");
+    assert_eq!(width(&ui), width(&reopened));
+    click(&mut reopened, "Window");
+    click(&mut reopened, "Reset Layout");
+    reopened.frame(vec![]);
+    assert!(width(&reopened) < width(&ui));
+    assert_eq!(fs::read_to_string(&path).unwrap(), stored);
+    click(&mut reopened, "Window");
+    click(&mut reopened, "Restore Layout");
+    text(&reopened.frame(vec![]), "Dock Bottom");
+    assert_eq!(width(&ui), width(&reopened));
+    let mut small = open(960);
+    let out = small.frame(vec![]);
+    text(&out, "Editor Preferences");
+    text(&out, "Hide");
+    assert!(width(&small) <= 960. * 0.28 + 1.);
+    assert_eq!(fs::read_to_string(path).unwrap(), stored);
+}
+
+#[test]
+fn workspace_layout_failed_read_or_write_preserves_live_windows_and_can_retry() {
+    let config = super::Scratch::new();
+    let path = config.0.join("layout.json");
+    let mut ui = super::blank();
+    ui.app.enable_layouts(path.clone());
+    let command = |ui: &mut HierarchyUi<'_>, action| {
+        click(ui, "Window");
+        click(ui, action);
+        ui.frame(vec![])
+    };
+    text(
+        &command(&mut ui, "Restore Layout"),
+        "No saved layout. Use Save Layout first.",
+    );
+    command(&mut ui, "Debug Layout");
+    command(&mut ui, "Save Layout");
+    let mut data: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    data["fraction"] = serde_json::json!(9);
+    for bad in [data.to_string(), "{".into(), " ".repeat(8193)] {
+        fs::write(&path, &bad).unwrap();
+        let out = command(&mut ui, "Restore Layout");
+        text(&out, "Invalid layout. Use Save Layout to replace it.");
+        text(&out, "Game");
+        assert_eq!(fs::read_to_string(&path).unwrap(), bad);
+        let mut startup = super::blank();
+        startup.app.enable_layouts(path.clone());
+        let out = startup.frame(vec![]);
+        assert!(super::visible_text(&out, "Game").is_none());
+        text(&out, "Invalid layout. Use Save Layout to replace it.");
+    }
+    fs::rename(&path, config.0.join("bad")).unwrap();
+    fs::create_dir(&path).unwrap();
+    command(&mut ui, "Save Layout");
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .starts_with("Could not save layout"));
+    fs::remove_dir(&path).unwrap();
+    text(
+        &command(&mut ui, "Save Layout"),
+        "Layout saved on this device",
+    );
+    text(
+        &command(&mut ui, "Reset Layout"),
+        "Default layout. Save Layout to keep it.",
+    );
+    text(&command(&mut ui, "Restore Layout"), "Game");
+}
+
+#[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT、XGC_WINDOWS_OUTPUT"]
+fn workspace_layout_debug_and_preferences_at_three_widths() {
+    use super::super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let config = super::Scratch::new();
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let state = EditorState::load(&root, false).unwrap();
+        let mut app = EditorApp::new(state, Default::default());
+        app.enable_layouts(config.0.join(format!("{width}.json")));
+        let before = app.state.world().world_data();
+        for label in [
+            "Window",
+            "Debug Layout",
+            "Window",
+            "Save Layout",
+            "Window",
+            "Reset Layout",
+            "Window",
+            "Restore Layout",
+        ] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, scene) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("debug-{width}.png"))),
+        );
+        let game = app.game.image.unwrap();
+        assert!(
+            scene.height() > 110. && game.height() > 110. && scene.bottom() < game.top(),
+            "{scene:?} {game:?}"
+        );
+        text(&screen, "Search logs");
+        for label in ["Preferences", "Layout"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("layout-{width}.png"))),
+        );
+        text(&screen, "Restore Layout");
+        assert_eq!(before, app.state.world().world_data());
+    }
+}
+
+#[test]
 fn game_window_opens_beside_the_edit_view_without_starting_play() {
     let project = static_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1280);
