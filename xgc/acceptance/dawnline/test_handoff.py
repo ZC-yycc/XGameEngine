@@ -91,6 +91,7 @@ class Handoff(unittest.TestCase):
         packet = self.out / "交接/Dawnline-Windows.zip"
         summary = json.loads((self.out / "results.json").read_bytes())
         self.assertTrue(packet.is_file())
+        self.assertEqual(summary["zip_path"], packet.relative_to(self.out).as_posix())
         self.assertEqual(summary["zip_sha256"], hashlib.sha256(packet.read_bytes()).hexdigest())
         self.assertEqual(packet.with_suffix(".zip.sha256").read_text(encoding="ascii").split(),
                          [summary["zip_sha256"], packet.name])

@@ -58,10 +58,18 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $run = "$env:RUNNER_TEMP/Dawnline"
-          $zip = "$run/交接/Dawnline-Windows.zip"
-          $sha = (Get-Content -LiteralPath "$run/results.json" -Raw -Encoding UTF8 | ConvertFrom-Json).zip_sha256
-          Expand-Archive -LiteralPath $zip -DestinationPath "$run/Windows"
-          & ./xgc/acceptance/dawnline/verify-install.ps1 -Archive $zip -Sha256 $sha -Install "$run/Windows/Dawnline-Windows"
+          $phase = 'read results'
+          try {
+            $report = Get-Content -LiteralPath "$run/results.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+            $zip = Join-Path $run $report.zip_path
+            $phase = 'expand archive'
+            Expand-Archive -LiteralPath $zip -DestinationPath "$run/Windows"
+            $phase = 'verify installation'
+            & ./xgc/acceptance/dawnline/verify-install.ps1 -Archive $zip -Sha256 $report.zip_sha256 -Install "$run/Windows/Dawnline-Windows"
+          } catch {
+            Write-Output "::error::Dawnline $phase failed ($($_.Exception.GetType().Name))"
+            throw
+          }
       - name: Compare all XGame scene and package traces
         run: |
           $dll = (Get-FileHash xgc/target/release/xgc_behaviors_demo.dll).Hash

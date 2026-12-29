@@ -222,10 +222,12 @@ def main():
     require(files(game) == install, "游玩改动了安装文件")
     require(hashlib.sha256(packet.read_bytes()).hexdigest() == digest, "验收期间压缩包变化")
     packet.with_suffix(".zip.sha256").write_text(f"{digest}  {packet.name}\n", encoding="ascii")
+    delivery = out / "交接"
     summary = dict(package=manifest["package"], version=manifest["version"],
+                   zip_path=(delivery / packet.name).relative_to(out).as_posix(),
                    zip_sha256=digest, gpu=args.gpu, runs=reports)
     (out / "results.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
-    packet.parent.rename(out / "交接")
+    packet.parent.rename(delivery)
     print("Dawnline OK", len(reports), "cases x 2", reports["full"]["end"], manifest["package"])
     print("Dawnline-Windows.zip SHA-256", digest)
 
