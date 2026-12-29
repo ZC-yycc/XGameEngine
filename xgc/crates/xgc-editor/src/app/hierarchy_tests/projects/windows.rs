@@ -276,9 +276,9 @@ fn docked_windows_keep_scene_interactive_and_protect_pending_order() {
     // 创建实体会合法地领取工程 ID。此后核对设置流程没有写入清单。
     let original = fs::read(&manifest).unwrap();
     click(&mut ui, "Scene View");
-    let snap = ui.app.snap;
+    let snap = ui.app.tools.snap;
     click(&mut ui, "Enable snapping");
-    assert_ne!(ui.app.snap, snap);
+    assert_ne!(ui.app.tools.snap, snap);
     click(&mut ui, "Window");
     click(&mut ui, "Project Settings");
     text(&ui.frame(vec![]), "Project name");

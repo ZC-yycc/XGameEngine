@@ -212,6 +212,23 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
 - 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
 
+## 场景工具偏好
+
+从仓库根运行，按[场景工具偏好](../../docs/user-guide.md#场景工具偏好)检查底部和右侧。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/tools-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored personal_tools_ workspace_hotkeys_ workspace_layout_ snapping_a_translation
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bins
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/native"
+```
+
+- 核对三档 `snap-*`、`navigation-*`、`keys-*`、`side-*` 和 `saved-*`，检查分组、禁用的已用字母和底栏反馈。改移动步长后用真实指针事件拖手柄。检查反转与速度只改变编辑观察机位。
+- 在设置搜索中输入快捷键，不得切换工具。实窗脚本隔离用户目录，跨进程检查旧键、新键和返回移动后的工具栏。核对编辑器没有改写源工程或展示副本。
+- 默认值先在会话内生效。回读重复键配置或写入被占用的路径时保留现有设置，修复后重试。
+
 ## 个人布局
 
 从仓库根目录执行，按[布局操作](../../docs/user-guide.md#个人布局)复核。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。

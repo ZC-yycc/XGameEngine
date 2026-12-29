@@ -161,10 +161,14 @@ fn snapping_a_translation_preserves_the_other_two_coordinates() {
 
 fn check_drag(start: [f32; 3], snapping: bool) {
     let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    app.tools.snap = snapping;
+    drag_translation(app, start);
+}
+
+pub(super) fn drag_translation(mut app: EditorApp<'_>, start: [f32; 3]) -> [f32; 3] {
     let id = app.state.entities()[1].id;
     app.state.set_entity_position(id, start).unwrap();
     app.state.select(Some(id));
-    app.snap = snapping;
     app.gizmo_mode = GizmoMode::Translate;
 
     let ctx = egui::Context::default();
@@ -216,12 +220,13 @@ fn check_drag(start: [f32; 3], snapping: bool) {
 
     let position = app.state.entity_position(id).expect("demo 实体应可读位置");
     let mut expected = x + total_pixels / pixels_per_unit;
-    if snapping {
-        expected = crate::snap(expected, app.grid);
+    if app.tools.snap {
+        expected = crate::snap(expected, app.tools.grid);
     }
     assert!(
         (position[0] - expected).abs() < 0.001,
         "真实拖动应走完累计位移：期望 x≈{expected:.3}，实际 {position:?}（每帧增量不应覆盖整次拖动）"
     );
     assert_eq!(&position[1..], &start[1..], "X 轴拖动不应吸附 Y 和 Z");
+    position
 }

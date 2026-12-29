@@ -1,5 +1,6 @@
 //! 个人偏好与工程清单分开。搜索可直接跳到含匹配字段的分组，不改变用户手动选中的分类。
 use super::{EditorApp, Ui};
+use crate::app::personal::{ToolAction, Tools};
 use crate::app::theme::*;
 use eframe::egui::{self, vec2, Align, Layout};
 
@@ -96,13 +97,104 @@ fn field(ui: &mut Ui, name: &str, value: impl ToString) {
     }
 }
 
+fn increments(ui: &mut Ui, tools: &mut Tools, navigation: bool) {
+    let (steps, range) = if navigation {
+        ui.checkbox(&mut tools.invert_y, "Invert Y")
+            .on_hover_text("Reverse vertical orbit while dragging with the right mouse button");
+        (
+            [
+                ("Orbit speed", &mut tools.orbit_speed, "×"),
+                ("Pan speed", &mut tools.pan_speed, "×"),
+                ("Zoom speed", &mut tools.zoom_speed, "×"),
+            ],
+            Tools::SPEED,
+        )
+    } else {
+        ui.checkbox(&mut tools.snap, "Enable snapping");
+        (
+            [
+                ("Move", &mut tools.grid, " m"),
+                ("Rotate", &mut tools.angle_step, "°"),
+                ("Scale", &mut tools.scale_step, "×"),
+            ],
+            Tools::STEP,
+        )
+    };
+    egui::Grid::new("increments")
+        .min_col_width(100.)
+        .spacing(vec2(8., 5.))
+        .show(ui, |ui| {
+            for (name, value, suffix) in steps {
+                let label = ui.label(name);
+                ui.add(
+                    egui::DragValue::new(value)
+                        .range(range.clone())
+                        .speed(0.05)
+                        .suffix(suffix),
+                )
+                .labelled_by(label.id);
+                ui.end_row();
+            }
+        });
+}
+
+fn shortcuts(ui: &mut Ui, keys: &mut [char; 4]) {
+    let commands = ["Move", "Rotate", "Scale", "Frame Selection"];
+    egui::Grid::new("bindings")
+        .min_col_width(110.)
+        .spacing(vec2(8., 5.))
+        .show(ui, |ui| {
+            for (index, name) in commands.into_iter().enumerate() {
+                let label = ui.label(name);
+                egui::ComboBox::from_id_salt(index)
+                    .width(88.)
+                    .selected_text(keys[index].to_string())
+                    .show_ui(ui, |ui| {
+                        egui::Grid::new(("keys", index))
+                            .min_col_width(24.)
+                            .spacing(vec2(2., 2.))
+                            .show(ui, |ui| {
+                                for (i, c) in ('A'..='Z').enumerate() {
+                                    let other = keys
+                                        .iter()
+                                        .position(|&key| key == c)
+                                        .filter(|&j| j != index);
+                                    let response = ui
+                                        .add_enabled_ui(other.is_none(), |ui| {
+                                            ui.add_sized(
+                                                [25., 24.],
+                                                egui::SelectableLabel::new(
+                                                    keys[index] == c,
+                                                    c.to_string(),
+                                                ),
+                                            )
+                                        })
+                                        .inner;
+                                    if let Some(j) = other {
+                                        response.on_disabled_hover_text(format!(
+                                            "Assigned to {}",
+                                            commands[j]
+                                        ));
+                                    } else if response.clicked() {
+                                        keys[index] = c;
+                                        ui.close_menu();
+                                    }
+                                    if i % 7 == 6 {
+                                        ui.end_row();
+                                    }
+                                }
+                            });
+                    })
+                    .response
+                    .labelled_by(label.id);
+                ui.end_row();
+            }
+        });
+}
+
 impl EditorApp<'_> {
     pub(super) fn preferences(&mut self, ui: &mut Ui) {
-        let steps = [
-            ("Move", &mut self.grid, " m"),
-            ("Rotate", &mut self.angle_step, "°"),
-            ("Scale", &mut self.scale_step, "×"),
-        ];
+        let mut action = None;
         self.windows.preferences.show(
             ui,
             &[
@@ -112,6 +204,8 @@ impl EditorApp<'_> {
                     &["Enable snapping", "Move", "Rotate", "Scale", "Grid"],
                 ),
                 ("Layout", &["Save", "Restore", "Reset", "Debug", "Windows"]),
+                ("Navigation", &["Orbit speed", "Pan speed", "Zoom speed", "Invert Y"]),
+                ("Shortcuts", &["Move", "Rotate", "Scale", "Frame Selection", "Keyboard"]),
             ],
             |ui, group| {
                 if group == 0 {
@@ -138,26 +232,31 @@ impl EditorApp<'_> {
                     ui.colored_label(MUTED, "Debug and Reset only change this session until you save.");
                     return;
                 }
-                ui.checkbox(&mut self.snap, "Enable snapping")
-                    .on_hover_text("Applies to this editor session");
-
-                egui::Grid::new("snap-steps")
-                    .min_col_width(95.)
-                    .spacing(vec2(8., 5.))
-                    .show(ui, |ui| {
-                        for (name, value, suffix) in steps {
-                            ui.label(name);
-                            ui.add(
-                                egui::DragValue::new(value)
-                                    .range(0.01..=180.)
-                                    .speed(0.05)
-                                    .suffix(suffix),
-                            );
-                            ui.end_row();
+                if group == 4 {
+                    shortcuts(ui,&mut self.tools.keys);
+                } else {
+                    increments(ui,&mut self.tools, group==3);
+                }
+                ui.add_space(4.);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    for (op, label, hint) in [
+                        (ToolAction::Save, "Save Tools", "Save snapping, navigation and shortcuts on this device"),
+                        (ToolAction::Revert, "Revert", "Reload all three groups from this device"),
+                        (ToolAction::Defaults, "Defaults", "Reset all three groups for this session"),
+                    ] {
+                        if ui.add_enabled(self.tools_path.is_some() || matches!(op,ToolAction::Defaults),egui::Button::new(label))
+                            .on_hover_text(hint).on_disabled_hover_text("No personal settings directory available").clicked() {
+                            action = Some(op);
                         }
-                    });
+                    }
+                });
+                ui.colored_label(MUTED,"Session only until saved. Applies to snapping, navigation and shortcuts.");
             },
         );
+        if let Some(op) = action {
+            self.tool_action(op);
+        }
     }
 
     pub(super) fn project_settings(&mut self, ui: &mut Ui) {

@@ -25,6 +25,7 @@ mod models;
 #[cfg(windows)]
 mod native_play;
 mod particles;
+mod personal;
 mod physics;
 mod play_diagnostics;
 mod project_copy;

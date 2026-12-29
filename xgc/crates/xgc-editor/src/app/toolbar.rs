@@ -142,16 +142,19 @@ impl EditorApp<'_> {
             {
                 return;
             }
-            if pressed(Key::W) {
+            let [move_key, rotate, scale, focus] = self.tools.keys.map(|c| {
+                Key::from_name(c.encode_utf8(&mut [0; 4])).expect("Validated scene shortcut")
+            });
+            if pressed(move_key) {
                 self.gizmo_mode = GizmoMode::Translate;
             }
-            if pressed(Key::E) {
+            if pressed(rotate) {
                 self.gizmo_mode = GizmoMode::Rotate;
             }
-            if pressed(Key::R) {
+            if pressed(scale) {
                 self.gizmo_mode = GizmoMode::Scale;
             }
-            if pressed(Key::F) {
+            if pressed(focus) {
                 self.focus_selection();
             }
             if pressed(Key::Home) {

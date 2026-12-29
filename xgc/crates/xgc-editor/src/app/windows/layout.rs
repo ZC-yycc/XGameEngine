@@ -1,7 +1,8 @@
 //! 只记录停靠与分隔线。切换布局不关闭窗口模型，草稿和长任务仍可由 Window 找回。
+use super::super::personal::{self, ReadError};
 use super::{super::game::Dock, EditorApp, Tab};
 use eframe::egui::{self, containers::panel::PanelState, Context, Id, Ui};
-use std::{fs::File, io::Read, path::PathBuf};
+use std::path::PathBuf;
 
 const PANELS: [(&str, usize); 7] = [
     ("xgc-hierarchy", 0),
@@ -180,10 +181,7 @@ impl EditorApp<'_> {
             Command::Save => {
                 let layout = Layout::capture(self, ctx);
                 let path = self.windows.layout.path.as_ref().unwrap();
-                if layout.valid()
-                    && serde_json::to_vec_pretty(&layout)
-                        .is_ok_and(|bytes| xgc_store::write_atomic(path, &bytes).is_ok())
-                {
+                if layout.valid() && personal::save(path, &layout) {
                     "Layout saved on this device"
                 } else {
                     "Could not save layout. Check your settings directory and try again."
@@ -192,32 +190,23 @@ impl EditorApp<'_> {
             Command::Startup | Command::Restore => {
                 let path = self.windows.layout.path.as_ref().unwrap();
                 let startup = matches!(command, Command::Startup);
-                match File::open(path) {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                match personal::load(path, Layout::valid) {
+                    Ok(None) => {
                         if startup {
                             return;
                         }
                         "No saved layout. Use Save Layout first."
                     }
-                    Err(_) => "Could not read layout. Check your settings directory and try again.",
-                    Ok(file) => {
-                        let mut bytes = Vec::new();
-                        let layout = file
-                            .take(8193)
-                            .read_to_end(&mut bytes)
-                            .ok()
-                            .filter(|&size| size <= 8192)
-                            .and_then(|_| serde_json::from_slice::<Layout>(&bytes).ok())
-                            .filter(Layout::valid);
-                        if let Some(layout) = layout {
-                            layout.apply(self, ctx);
-                            if startup {
-                                return;
-                            }
-                            "Saved layout restored"
-                        } else {
-                            "Invalid layout. Use Save Layout to replace it."
+                    Err(ReadError::Access) => {
+                        "Could not read layout. Check your settings directory and try again."
+                    }
+                    Err(ReadError::Invalid) => "Invalid layout. Use Save Layout to replace it.",
+                    Ok(Some(layout)) => {
+                        layout.apply(self, ctx);
+                        if startup {
+                            return;
                         }
+                        "Saved layout restored"
                     }
                 }
             }

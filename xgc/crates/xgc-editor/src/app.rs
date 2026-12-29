@@ -16,9 +16,9 @@ mod inspector;
 mod navigation;
 mod outliner;
 mod particles;
+mod personal;
 mod project;
 mod project_manager;
-mod recent;
 mod resource_picker;
 mod scene_manager;
 mod scene_prompt;
@@ -123,10 +123,8 @@ pub struct EditorApp<'a> {
     last_selection: Option<EntityId>,
     gizmo: Option<GizmoDrag>,
     gizmo_mode: GizmoMode,
-    snap: bool,
-    grid: f32,
-    angle_step: f32,
-    scale_step: f32,
+    tools: personal::Tools,
+    tools_path: Option<PathBuf>,
     prefab_path: String,
     prefab_position: [f32; 3],
     last_play_update: Option<Instant>,
@@ -310,10 +308,8 @@ impl<'a> EditorApp<'a> {
             last_selection: None,
             gizmo: None,
             gizmo_mode: GizmoMode::Translate,
-            snap: true,
-            grid: 0.5,
-            angle_step: 15.0,
-            scale_step: 0.1,
+            tools: Default::default(),
+            tools_path: None,
             prefab_path: String::new(),
             prefab_position: [0.0; 3],
             last_play_update: None,
@@ -626,8 +622,8 @@ impl<'a> EditorApp<'a> {
                         // 拖动单轴时，另外两轴即使不在网格线上也保持原值。
                         let mut next = drag.start;
                         next[axis] += amount;
-                        if self.snap {
-                            next[axis] = snap(next[axis], self.grid);
+                        if self.tools.snap {
+                            next[axis] = snap(next[axis], self.tools.grid);
                         }
                         if let Err(err) = self.state.set_entity_position(drag.entity, next) {
                             self.status = Some(err);
@@ -636,16 +632,16 @@ impl<'a> EditorApp<'a> {
                     GizmoMode::Scale => {
                         let mut scale = drag.start_scale;
                         scale[axis] = (scale[axis] + amount).max(0.01);
-                        if self.snap {
-                            scale[axis] = snap(scale[axis], self.scale_step).max(0.01);
+                        if self.tools.snap {
+                            scale[axis] = snap(scale[axis], self.tools.scale_step).max(0.01);
                         }
                         if let Err(err) = self.state.set_entity_scale(drag.entity, scale) {
                             self.status = Some(err);
                         }
                     }
                     GizmoMode::Rotate => {
-                        let target = if self.snap {
-                            snap(amount * 90.0, self.angle_step)
+                        let target = if self.tools.snap {
+                            snap(amount * 90.0, self.tools.angle_step)
                         } else {
                             amount * 90.0
                         };
@@ -899,8 +895,9 @@ pub fn run(path: Option<PathBuf>, trust: NativePluginTrust<'_>) -> eframe::Resul
         None => EditorState::demo(),
     };
     let mut app = EditorApp::new(state, trust);
-    if let Some(dir) = recent::directory() {
+    if let Some(dir) = personal::directory() {
         app.recent = xgc_store::project::RecentProjects::at(dir.join("recent-projects.txt"));
+        app.enable_tools(dir.join("tools.json"));
         app.enable_layouts(dir.join("layout.json"));
     }
     app.remember_project(None);

@@ -315,10 +315,11 @@ impl EditorApp<'_> {
                 ui.separator();
             }
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-                for (mode, symbol, label, hint) in [
-                    (GizmoMode::Translate, Icon::Move, "Move", "Move   W"),
-                    (GizmoMode::Rotate, Icon::Rotate, "Rotate", "Rotate   E"),
-                    (GizmoMode::Scale, Icon::Scale, "Scale", "Scale   R"),
+                let [move_key, rotate, scale, _] = self.tools.keys;
+                for (mode, symbol, label, key) in [
+                    (GizmoMode::Translate, Icon::Move, "Move", move_key),
+                    (GizmoMode::Rotate, Icon::Rotate, "Rotate", rotate),
+                    (GizmoMode::Scale, Icon::Scale, "Scale", scale),
                 ] {
                     if tool(
                         ui,
@@ -327,28 +328,28 @@ impl EditorApp<'_> {
                         INK,
                         self.gizmo_mode == mode,
                     )
-                    .on_hover_text(hint)
+                    .on_hover_text(format!("{label}   {key}"))
                     .clicked()
                     {
                         self.gizmo_mode = mode;
                     }
                 }
                 ui.separator();
-                if tool(ui, Icon::Snap, "", INK, self.snap)
+                if tool(ui, Icon::Snap, "", INK, self.tools.snap)
                     .on_hover_text("Toggle Snapping")
                     .clicked()
                 {
-                    self.snap = !self.snap;
+                    self.tools.snap = !self.tools.snap;
                 }
                 let (step, suffix) = match self.gizmo_mode {
-                    GizmoMode::Translate => (&mut self.grid, " m"),
-                    GizmoMode::Rotate => (&mut self.angle_step, "°"),
-                    GizmoMode::Scale => (&mut self.scale_step, "×"),
+                    GizmoMode::Translate => (&mut self.tools.grid, " m"),
+                    GizmoMode::Rotate => (&mut self.tools.angle_step, "°"),
+                    GizmoMode::Scale => (&mut self.tools.scale_step, "×"),
                 };
                 ui.add_enabled(
-                    self.snap,
+                    self.tools.snap,
                     egui::DragValue::new(step)
-                        .range(0.01..=180.)
+                        .range(super::personal::Tools::STEP)
                         .speed(0.05)
                         .suffix(suffix),
                 )
@@ -368,7 +369,7 @@ impl EditorApp<'_> {
                         |ui| tool(ui, Icon::Focus, "", INK, false),
                     )
                     .inner
-                    .on_hover_text("Frame Selection   F")
+                    .on_hover_text(format!("Frame Selection   {}", self.tools.keys[3]))
                     .clicked()
                 {
                     self.focus_selection();

@@ -158,15 +158,22 @@ impl EditorApp<'_> {
         let rect = response.rect;
         let delta = response.drag_delta();
         if response.dragged_by(PointerButton::Secondary) {
-            self.orbit.yaw -= delta.x * 0.008;
-            self.orbit.elevation = (self.orbit.elevation + delta.y * 0.008).clamp(-1.56, 1.56);
+            let speed = self.tools.orbit_speed * 0.008;
+            let dy = if self.tools.invert_y {
+                -delta.y
+            } else {
+                delta.y
+            };
+            self.orbit.yaw -= delta.x * speed;
+            self.orbit.elevation = (self.orbit.elevation + dy * speed).clamp(-1.56, 1.56);
         } else if response.dragged_by(PointerButton::Middle) {
-            self.orbit.pan(delta, rect.height());
+            self.orbit.pan(delta * self.tools.pan_speed, rect.height());
         } else if response.hovered() {
             let scroll = response.ctx.input(|i| i.raw_scroll_delta.y);
             if scroll != 0.0 {
-                self.orbit.radius =
-                    (self.orbit.radius * (-scroll * 0.002).exp()).clamp(0.1, 10000.);
+                self.orbit.radius = (self.orbit.radius
+                    * (-scroll * 0.002 * self.tools.zoom_speed).exp())
+                .clamp(0.1, 10000.);
             }
         }
         if response.clicked() || response.double_clicked() {
@@ -271,4 +278,69 @@ fn orbit_zoom_and_focus_leave_the_camera_and_history_intact() {
     assert!(app.orbit.radius < radius);
     assert_eq!(app.state.world().state_hash(), hash);
     assert!(!app.state.can_undo() && !app.state.is_dirty());
+}
+
+#[test]
+fn personal_tools_apply_navigation_speed_and_direction_to_real_pointer_events() {
+    use egui::{pos2, vec2, Event};
+    let measure = |button, speed, invert| {
+        let mut app = EditorApp::new(crate::EditorState::demo(), Default::default());
+        let world = app.state.world().world_data();
+        app.tools.orbit_speed = speed;
+        app.tools.pan_speed = speed;
+        app.tools.zoom_speed = speed;
+        app.tools.invert_y = invert;
+        let ctx = egui::Context::default();
+        let start = pos2(200., 100.);
+        let drag = match button {
+            Some(button) => vec![Event::PointerButton {
+                pos: start,
+                button,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            None => vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., 120.),
+                modifiers: egui::Modifiers::NONE,
+            }],
+        };
+        for events in [
+            vec![],
+            vec![Event::PointerMoved(start)],
+            drag,
+            vec![Event::PointerMoved(start + vec2(18., 10.))],
+        ] {
+            let _ = ctx.run(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(800., 450.),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let res = ui.allocate_rect(
+                            ui.available_rect_before_wrap(),
+                            egui::Sense::click_and_drag(),
+                        );
+                        app.navigate(&res, [800, 450]);
+                    });
+                },
+            );
+        }
+        assert_eq!(app.state.world().world_data(), world);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+        app.orbit
+    };
+    let a = measure(Some(PointerButton::Secondary), 1., false);
+    let b = measure(Some(PointerButton::Secondary), 2., true);
+    assert!(a.elevation > 0. && (a.elevation * 2. + b.elevation).abs() < 1e-5);
+    assert!((a.yaw * 2. - b.yaw).abs() < 1e-5);
+    let a = measure(Some(PointerButton::Middle), 1., false);
+    let b = measure(Some(PointerButton::Middle), 0.5, true);
+    assert!(a.center[0].abs() > 0. && (a.center[0] * 0.5 - b.center[0]).abs() < 1e-5);
+    assert!(measure(None, 2., false).radius < measure(None, 1., false).radius);
 }
