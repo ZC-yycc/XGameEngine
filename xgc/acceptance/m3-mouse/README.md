@@ -46,6 +46,24 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 
 完整写回流程另见[预览与确认](../m3-apply/README.md#写回预览与确认)。测量与取舍见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 层级空白处创建
+
+准备好 XGame 后从仓库根目录运行[创建交互](../../crates/xgc-editor/src/app/hierarchy_tests/creation.rs)与[嵌套引用回归](../../crates/xgc-world/tests/prefab_field_revert.rs)。GPU 用例从只读打开的 XGame 另存独立工程，在副本的 sandbox 操作。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test prefab_field_revert scene_branch_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::creation:: -- --include-ignored
+```
+
+| 核对范围 | 通过条件 |
+|---|---|
+| 系统临时目录 `xgc-hierarchy-creation` 下的 `blank` 和 `name` | 1280、1440、1920 三档从相机下方打开菜单，未复制时粘贴禁用。输入“路灯”并取消，原世界不变。另测搜索无结果时取消不改清单与查询，确认后定位新对象。 |
+| `model` 和 `created` | 从标题打开模型选择，选 Box.glb，连续五帧核对按钮位置及视口。创建后层级、模型字段和视口指向同一方块。一次撤销恢复原世界。 |
+| 拖放与保存 | 拖入模型后切换内建网格，保留手填名称，命名框和确认按钮坐标与首帧相同。名称框按 Enter 确认。损坏预览文件时不领号，修复刷新后可重做，保存重开核对 GUID。 |
+| 粘贴与焦点 | 筛选 #22 再复制，粘贴得到含两个子项的新实例，场景父级重映射，来源编号不变。单独复制 #24 保留世界姿态并脱离原实例。嵌套引用中的外部 #0 消失时拒绝粘贴。文本输入、切场后和 Play 中不创建副本。 |
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。

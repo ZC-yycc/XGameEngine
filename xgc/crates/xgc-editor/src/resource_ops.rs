@@ -582,6 +582,30 @@ impl EditorState {
         }
     }
 
+    pub(crate) fn validated_reference(
+        &self,
+        slot: Binding,
+        path: &str,
+        expected: &str,
+        preview: Option<&Preview>,
+    ) -> Result<String, String> {
+        let root = self.project_root().ok_or("未打开工程")?;
+        let actual = self.preview_resource(slot, path)?;
+        if let Some(error) = actual.error() {
+            return Err(error.to_string());
+        }
+        let reference = if path.starts_with("builtin://") {
+            path.into()
+        } else {
+            let catalog = xgc_asset::scan(root).map_err(|e| e.to_string())?;
+            identity(root, path, &catalog)?
+        };
+        if reference != expected || preview.is_some_and(|old| old != &actual) {
+            return Err(format!("{}内容或身份已变，请刷新后重新选择", slot.label()));
+        }
+        Ok(reference)
+    }
+
     pub(crate) fn bind_resource(
         &mut self,
         slot: Binding,
@@ -597,19 +621,7 @@ impl EditorState {
         let project = self.project.as_ref().ok_or("未打开工程")?;
         let root = project.root();
         let reference = if let Some((path, expected, preview)) = choice {
-            let actual = self.preview_resource(slot, path)?;
-            if let Some(error) = actual.error() {
-                return Err(error.to_string());
-            }
-            let reference = if path.starts_with("builtin://") {
-                path.into()
-            } else {
-                let catalog = xgc_asset::scan(root).map_err(|e| e.to_string())?;
-                identity(root, path, &catalog)?
-            };
-            if reference != expected || preview.is_some_and(|old| old != &actual) {
-                return Err(format!("{}内容或身份已变，请刷新后重新选择", slot.label()));
-            }
+            let reference = self.validated_reference(slot, path, expected, preview)?;
             // 再次应用同一资源要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
             if slot.schema().uses_search_paths()
                 && !path.starts_with("builtin://")

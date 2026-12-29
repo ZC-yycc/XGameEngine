@@ -12,6 +12,7 @@ use super::{EditorApp, EditorState};
 mod apply;
 mod audio;
 mod components;
+mod creation;
 mod focus;
 mod gpu;
 mod instances;

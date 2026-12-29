@@ -12,6 +12,7 @@ pub(super) enum Prompt {
     #[cfg(windows)]
     Export(Box<super::export_game::Export>),
     Diagnostic(super::diagnostics::Detail),
+    NewObject(super::outliner::NewObject),
     Component(super::component_picker::ComponentPicker),
     Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
@@ -65,7 +66,7 @@ impl ScenePrompt {
 }
 
 // 单行编辑器在粘贴长路径时也会向父布局申请整行宽度。隔离这一行，防止对话框和按钮跳动。
-pub(super) fn line_input(ui: &mut egui::Ui, value: &mut String, hint: &str, focus: bool) {
+pub(super) fn line_input(ui: &mut egui::Ui, value: &mut String, hint: &str, focus: bool) -> bool {
     let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y.max(24.));
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect));
@@ -78,6 +79,7 @@ pub(super) fn line_input(ui: &mut egui::Ui, value: &mut String, hint: &str, focu
     if focus {
         response.request_focus();
     }
+    response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
 impl ScenePrompt {
@@ -272,6 +274,7 @@ impl EditorApp<'_> {
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
             Some(Prompt::Diagnostic(detail)) => return self.show_diagnostic(ctx, detail),
+            Some(Prompt::NewObject(panel)) => return self.show_new_object(ctx, panel),
             Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),
             Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
             None => return,

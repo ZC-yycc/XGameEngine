@@ -417,3 +417,8 @@ pub(super) fn describe(value: &Value) -> String {
         Value::Enum { variant, payload } => format!("{variant}({})", describe(payload)),
     }
 }
+
+pub fn warning(ui: &mut Ui, error: &str) {
+    ui.add(egui::Label::new(egui::RichText::new(error).color(AXES[0])).truncate())
+        .on_hover_text(error);
+}

@@ -75,7 +75,10 @@ impl World {
         }
         remap_references(&mut value, &|id| {
             // 资产 ID 与实例 ID 各在自己的空间。缺成员时拒绝，避免碰巧命中场景里的同号实体。
-            sources.get(&id).and_then(|_| current.get(&id).copied())
+            sources
+                .get(&id)
+                .and_then(|_| current.get(&id).copied())
+                .ok_or_else(|| format!("字段引用的来源实体 {id} 在当前实例中无法对位"))
         })?;
         let commands = if before == &value {
             Vec::new()
@@ -128,28 +131,26 @@ fn check_source_root(
     Err(format!("预制体来源与实例根 {root} 不匹配"))
 }
 
-fn remap_references(
+pub(super) fn remap_references(
     value: &mut Value,
-    instance_id: &impl Fn(EntityId) -> Option<EntityId>,
+    map: &impl Fn(EntityId) -> Result<EntityId, String>,
 ) -> Result<(), String> {
     match value {
         Value::Entity(raw) => {
             let source = EntityId::from_raw(*raw);
-            *raw = instance_id(source)
-                .ok_or_else(|| format!("字段引用的来源实体 {source} 在当前实例中无法对位"))?
-                .raw();
+            *raw = map(source)?.raw();
         }
         Value::List(values) => {
             for value in values {
-                remap_references(value, instance_id)?;
+                remap_references(value, map)?;
             }
         }
         Value::Struct(values) | Value::Map(values) => {
             for value in values.values_mut() {
-                remap_references(value, instance_id)?;
+                remap_references(value, map)?;
             }
         }
-        Value::Enum { payload, .. } => remap_references(payload, instance_id)?,
+        Value::Enum { payload, .. } => remap_references(payload, map)?,
         _ => {}
     }
     Ok(())

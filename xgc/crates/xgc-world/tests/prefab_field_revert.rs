@@ -157,3 +157,42 @@ fn field_revert_rejects_ambiguous_sources_and_invalid_paths_without_editing() {
     assert!(error.contains("实例内的来源实体 ID 重复"), "{error}");
     assert_eq!(world.world_data(), before);
 }
+
+#[test]
+fn scene_branch_captures_nested_links_and_rejects_deleted_external_zero() {
+    let mut world = World::new();
+    world.register_component::<Links>();
+    let external = world.spawn((Name::default(),));
+    let external_id = world.entity(external).unwrap();
+    assert_eq!(external_id.raw(), 0);
+    let root = world.spawn((Links::default(),));
+    let root_id = world.entity(root).unwrap();
+    let child = world.spawn((Parent { entity: root_id },));
+    let child_id = world.entity(child).unwrap();
+    world.get_mut::<Links>(root).unwrap().routes.insert(
+        KEY.into(),
+        [child_id, root_id, external_id]
+            .map(|entity| Link { entity })
+            .into(),
+    );
+    let branch = world.copy_branch(&[root_id, child_id]).unwrap();
+    world.get_mut::<Links>(root).unwrap().routes.clear();
+    let first = world.next_entity_id();
+    let plan = world.plan_paste(&branch, first).unwrap();
+    assert!(plan.is_valid());
+    world.apply(&plan).unwrap();
+    assert_eq!(
+        world
+            .get::<Links>(world.key(first).unwrap())
+            .unwrap()
+            .routes[KEY],
+        [EntityId::from_raw(first.raw() + 1), first, external_id].map(|entity| Link { entity })
+    );
+    world.despawn(external);
+    let before = world.world_data();
+    assert!(world
+        .plan_paste(&branch, world.next_entity_id())
+        .unwrap_err()
+        .contains("#0"));
+    assert_eq!(world.world_data(), before);
+}

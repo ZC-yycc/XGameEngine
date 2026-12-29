@@ -40,37 +40,9 @@ impl EditorState {
                 (load_standalone(&path, self.component_registry())?, source)
             }
         };
-        let local = self.world.next_entity_id();
-        let first = match &self.project {
-            Some(project) => project
-                .authoring_entity_id_start(local)
-                .map_err(|err| err.to_string())?,
-            None => local,
-        };
-        let (plan, root) = self
-            .world
-            .plan_prefab_instantiate(&data, &source, position, first)?;
-        if !plan.is_valid() {
-            return Err(format!("预制体计划无效：{:?}", plan.diagnostics));
-        }
-        let before = self.world.world_data();
-        if let Some(project) = &mut self.project {
-            // 一份有效计划含连续 Spawn，首尾范围在规划时已作溢出检查。
-            let last = EntityId::from_raw(first.raw() + (plan.len() - 1) as u64);
-            let binding = self
-                .scene
-                .as_deref()
-                .zip(self.file.as_ref().map(|file| file.path.as_path()));
-            project
-                .claim_entity_ids(binding, first, last, local)
-                .map_err(|err| err.to_string())?;
-        }
-        self.world
-            .apply(&plan)
-            .map_err(|diagnostics| format!("预制体应用失败：{diagnostics:?}"))?;
-        self.record_undo(before);
-        self.selected = Some(root);
-        Ok(root)
+        self.spawn_batch(|world, first| {
+            world.plan_prefab_instantiate(&data, &source, position, first)
+        })
     }
 
     pub(crate) fn can_revert_prefab(&self) -> bool {

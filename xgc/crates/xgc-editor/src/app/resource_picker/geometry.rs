@@ -56,7 +56,7 @@ impl View {
             res.on_hover_cursor(egui::CursorIcon::Grab)
                 .on_hover_text("按住左键旋转静态网格");
             ui.vertical(|ui| {
-                ui.colored_label(BLUE, "静态网格 · 拖动旋转");
+                ui.colored_label(BLUE, "拖动旋转网格");
                 ui.label(format!(
                     "顶点 {}    三角形 {}",
                     mesh.positions.len(),

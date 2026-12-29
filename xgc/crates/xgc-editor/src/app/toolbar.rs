@@ -45,7 +45,7 @@ impl EditorApp<'_> {
                     .to_owned()
                 }),
                 Action::Create => self.state.spawn_entity("entity").map(|id| {
-                    self.object_query.clear();
+                    self.reveal_object(id);
                     format!("已新建实体 {}", id.raw())
                 }),
                 Action::Delete => self.state.delete_selected().map(|_| "已删除".to_owned()),
@@ -73,6 +73,23 @@ impl EditorApp<'_> {
         };
         let m = ctx.input(|i| i.modifiers);
         if m.command && !m.alt {
+            if m.shift && pressed(Key::N) {
+                self.new_object();
+            }
+            if !m.shift && !self.state.is_playing() {
+                // 原生后端可能把按键转换成剪贴板事件。只使用场景内的快照，不解析系统文本。
+                if pressed(Key::C)
+                    || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)))
+                {
+                    if let Some(id) = self.state.selected() {
+                        self.copy_object(id);
+                    }
+                } else if pressed(Key::V)
+                    || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
+                {
+                    self.paste_object();
+                }
+            }
             if pressed(Key::Space) && self.state.project_root().is_some() {
                 self.content_open = Some(!self.content_visible(ctx));
                 self.diagnostics.open = false;

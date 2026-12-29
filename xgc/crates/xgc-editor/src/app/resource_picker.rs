@@ -110,12 +110,28 @@ impl ResourceField<'_> {
     }
 }
 
+enum Target {
+    References,
+    Bind(EntityId),
+    Create { name: String },
+}
+
+impl Target {
+    fn entity(&self) -> Option<EntityId> {
+        if let Self::Bind(id) = self {
+            Some(*id)
+        } else {
+            None
+        }
+    }
+}
+
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
     audition: audio::Audition,
     reveal_source: bool,
-    target: Option<EntityId>,
+    target: Target,
     path: Option<String>,
     preview: Option<Result<Preview, String>>,
     query: String,
@@ -127,6 +143,7 @@ enum Action {
     Close,
     Clear,
     Apply,
+    Create,
     Inspect(String, EntityId, Binding),
     Refresh,
 }
@@ -202,6 +219,23 @@ impl EditorApp<'_> {
         target: Option<EntityId>,
         path: Option<String>,
     ) {
+        self.open_picker(slot, target.map_or(Target::References, Target::Bind), path);
+    }
+
+    pub(super) fn add_model(&mut self, path: Option<String>) {
+        if self.state.is_playing() || self.prompt.is_some() {
+            return;
+        }
+        self.open_picker(
+            Binding::Model,
+            Target::Create {
+                name: String::new(),
+            },
+            path.or_else(|| Some("builtin://cube".into())),
+        );
+    }
+
+    fn open_picker(&mut self, slot: Binding, target: Target, path: Option<String>) {
         self.ensure_resources();
         let (Some(library), Some(assets)) = (&self.resources, &self.assets) else {
             return;
@@ -211,11 +245,15 @@ impl EditorApp<'_> {
             geometry: Default::default(),
             audition: Default::default(),
             reveal_source: false,
-            target,
             path: None,
             preview: None,
             query: String::new(),
-            report: self.state.resource_references(slot, library, assets),
+            report: if matches!(target, Target::Create { .. }) {
+                References::default()
+            } else {
+                self.state.resource_references(slot, library, assets)
+            },
+            target,
             error: None,
         };
         if let Some(path) = path.filter(|p| library.resolve(slot, p).is_some()) {
@@ -245,9 +283,13 @@ impl EditorApp<'_> {
         let Some(library) = self.resources.as_ref() else {
             return;
         };
-        let dialog = egui::Modal::new(egui::Id::new(("resource-picker", picker.slot)))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
-            .show(ctx, |ui| picker.draw(ui, &self.state, library));
+        let dialog = egui::Modal::new(egui::Id::new((
+            "resource-picker",
+            picker.slot,
+            matches!(picker.target, Target::Create { .. }),
+        )))
+        .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
+        .show(ctx, |ui| picker.draw(ui, &self.state, library));
         if dialog.should_close() {
             return;
         }
@@ -256,7 +298,7 @@ impl EditorApp<'_> {
             Some(Action::Refresh) => {
                 self.refresh_assets();
                 self.reset_asset_renderer();
-                self.open_resources(picker.slot, picker.target, picker.path);
+                self.open_picker(picker.slot, picker.target, picker.path);
                 return;
             }
             Some(Action::Inspect(scene, id, slot)) => {
@@ -268,8 +310,38 @@ impl EditorApp<'_> {
                 ctx.request_repaint();
                 return;
             }
+            Some(Action::Create) => {
+                let (Target::Create { name }, Some(path), Some(Ok(preview))) =
+                    (&picker.target, &picker.path, &picker.preview)
+                else {
+                    return;
+                };
+                let name = if name.trim().is_empty() {
+                    model_name(path)
+                } else {
+                    name.trim()
+                };
+                let result = library
+                    .reference(path)
+                    .and_then(|r| {
+                        self.state
+                            .validated_reference(Binding::Model, path, r, Some(preview))
+                    })
+                    .and_then(|reference| self.state.spawn_object(name, Some(reference)));
+                match result {
+                    Ok(id) => {
+                        self.reveal_object(id);
+                        self.original_color = Some(id);
+                        ctx.request_repaint();
+                        return;
+                    }
+                    Err(error) => picker.error = Some(error),
+                }
+            }
             Some(action @ (Action::Apply | Action::Clear)) => {
-                let Some(id) = picker.target else { return };
+                let Some(id) = picker.target.entity() else {
+                    return;
+                };
                 let result = if matches!(action, Action::Clear) {
                     self.state.bind_resource(picker.slot, id, None)
                 } else {
@@ -303,6 +375,13 @@ impl EditorApp<'_> {
     }
 }
 
+fn model_name(path: &str) -> &str {
+    std::path::Path::new(path)
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("模型")
+}
+
 impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
         self.audition = Default::default();
@@ -316,12 +395,17 @@ impl Picker {
     fn draw(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) -> Option<Action> {
         ui.set_width(690.);
         let mut action = None;
+        let mut enter_name = false;
         let slot = self.slot;
-        let target = self.target.and_then(|id| slot.current(state, id));
+        let entity = self.target.entity();
+        let target = entity.and_then(|id| slot.current(state, id));
+        let creating = matches!(self.target, Target::Create { .. });
         ui.horizontal(|ui| {
             icon(ui, icon_for(slot), BLUE);
             ui.label(
-                RichText::new(if self.target.is_some() {
+                RichText::new(if creating {
+                    "添加模型".to_owned()
+                } else if entity.is_some() {
                     format!("选择{}", slot.label())
                 } else {
                     format!("{}引用", slot.label())
@@ -329,7 +413,7 @@ impl Picker {
                 .size(18.)
                 .strong(),
             );
-            if let Some(id) = self.target {
+            if let Some(id) = entity {
                 let name = state
                     .world()
                     .key(id)
@@ -347,6 +431,8 @@ impl Picker {
             vec2(690., 322.),
             egui::Layout::left_to_right(egui::Align::Min),
             |ui| {
+                // 首次测量时 egui 分隔线不占高度，显式保留同样的预览空间。
+                ui.set_min_height(322.);
                 ui.allocate_ui_with_layout(
                     vec2(248., 322.),
                     egui::Layout::top_down(egui::Align::Min),
@@ -394,9 +480,21 @@ impl Picker {
                 ui.separator();
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width());
-                    self.details(ui, self.target.and_then(|id| state.material(id)), library);
-                    if let Some(next) = self.usage(ui, state) {
-                        action = Some(next);
+                    if let Target::Create { name } = &mut self.target {
+                        ui.label("对象名称");
+                        enter_name = super::scene_prompt::line_input(
+                            ui,
+                            name,
+                            self.path.as_deref().map(model_name).unwrap_or_default(),
+                            false,
+                        );
+                        ui.add_space(8.);
+                    }
+                    self.details(ui, entity.and_then(|id| state.material(id)), library);
+                    if !creating {
+                        if let Some(next) = self.usage(ui, state) {
+                            action = Some(next);
+                        }
                     }
                 });
             },
@@ -418,7 +516,9 @@ impl Picker {
             if tool(ui, Icon::Refresh, "刷新", INK, false).clicked() {
                 action = Some(Action::Refresh);
             }
-            if self.path.is_some() && tool(ui, Icon::Search, "查找异常", GOLD, false).clicked()
+            if !creating
+                && self.path.is_some()
+                && tool(ui, Icon::Search, "查找异常", GOLD, false).clicked()
             {
                 self.audition = Default::default();
                 self.path = None;
@@ -442,7 +542,7 @@ impl Picker {
                 action = Some(Action::Clear);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if target.is_some() {
+                if creating || target.is_some() {
                     let ready =
                         self.preview.as_ref().is_some_and(|result| {
                             result.as_ref().is_ok_and(|p| p.error().is_none())
@@ -451,26 +551,32 @@ impl Picker {
                             .as_deref()
                             .is_some_and(|p| library.reference(p).is_ok())
                             && self.error.is_none();
+                    let label = if creating {
+                        "创建对象".to_owned()
+                    } else {
+                        format!("应用{}", slot.label())
+                    };
                     if ui
-                        .add_enabled_ui(ready, |ui| {
-                            tool(
-                                ui,
-                                icon_for(slot),
-                                &format!("应用{}", slot.label()),
-                                BLUE,
-                                true,
-                            )
-                        })
+                        .add_enabled_ui(ready, |ui| tool(ui, icon_for(slot), &label, BLUE, true))
                         .inner
                         .clicked()
+                        || (ready && enter_name)
                     {
-                        action = Some(Action::Apply);
+                        action = Some(if creating {
+                            Action::Create
+                        } else {
+                            Action::Apply
+                        });
                     }
                 }
                 if tool(
                     ui,
                     Icon::Close,
-                    if target.is_some() { "取消" } else { "关闭" },
+                    if creating || target.is_some() {
+                        "取消"
+                    } else {
+                        "关闭"
+                    },
                     MUTED,
                     false,
                 )
@@ -620,11 +726,6 @@ impl Picker {
             );
         next
     }
-}
-
-fn warning(ui: &mut Ui, error: &str) {
-    ui.add(egui::Label::new(RichText::new(error).color(AXES[0])).truncate())
-        .on_hover_text(error);
 }
 
 fn swatch(ui: &mut Ui, [r, g, b, a]: [f32; 4], label: &str) {

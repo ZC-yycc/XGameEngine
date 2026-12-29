@@ -1,37 +1,77 @@
-//! 新建实体在编辑世界提交前向项目领取身份。
-
+//! 空对象、模型、子树和预制体共用提交边界，规划完成才向项目领取身份。
 use xgc_base::EntityId;
-use xgc_world::{Name, Transform};
+use xgc_world::{
+    Command, ComponentData, EntityData, GlobalTransform, MeshRenderer, Name, Plan, SceneBranch,
+    Transform, World,
+};
 
 use crate::EditorState;
 
 impl EditorState {
     /// 新建实体（Name + Transform），返回持久 ID。
     pub fn spawn_entity(&mut self, name: &str) -> Result<EntityId, String> {
+        self.spawn_object(name, None)
+    }
+
+    pub(crate) fn spawn_object(
+        &mut self,
+        name: &str,
+        model: Option<String>,
+    ) -> Result<EntityId, String> {
+        self.spawn_batch(|world, id| {
+            let mut data = EntityData::new(id);
+            data.components
+                .push(ComponentData::from_component(&Name { value: name.into() }));
+            data.components
+                .push(ComponentData::from_component(&Transform::default()));
+            if let Some(model) = model {
+                data.components
+                    .push(ComponentData::from_component(&GlobalTransform::default()));
+                data.components
+                    .push(ComponentData::from_component(&MeshRenderer { model }));
+            }
+            Ok((world.plan(vec![Command::Spawn { data }]), id))
+        })
+    }
+
+    pub(crate) fn paste_branch(&mut self, branch: &SceneBranch) -> Result<EntityId, String> {
+        self.spawn_batch(|world, first| Ok((world.plan_paste(branch, first)?, first)))
+    }
+
+    pub(super) fn spawn_batch(
+        &mut self,
+        build: impl FnOnce(&World, EntityId) -> Result<(Plan, EntityId), String>,
+    ) -> Result<EntityId, String> {
         if self.is_playing() {
             return Err("Play 期间不能新建实体".into());
         }
         let local = self.world.next_entity_id();
-        let id = match &mut self.project {
-            Some(project) => {
-                let ids = project
-                    .reserve_entity_ids(1, local)
-                    .map_err(|err| format!("新建实体失败：{err}"))?;
-                EntityId::from_raw(ids.start)
-            }
+        let first = match &self.project {
+            Some(project) => project
+                .authoring_entity_id_start(local)
+                .map_err(|err| err.to_string())?,
             None => local,
         };
-        id.validate()
+        first
+            .validate()
             .map_err(|err| format!("新建实体失败：{err}"))?;
-        let before = self.world.world_data();
-        // 共享水位可能已被另一场景推进，先跳过这些项目内已分配的 ID。
-        self.world.reserve_entity_ids(id.raw() - local.raw());
-        let key = self
-            .world
-            .spawn((Name { value: name.into() }, Transform::default()));
-        debug_assert_eq!(self.world.entity(key), Some(id));
-        self.record_undo(before);
-        self.selected = Some(id);
-        Ok(id)
+        let (plan, root) = build(&self.world, first)?;
+        if !plan.is_valid() || plan.is_empty() {
+            return Err(format!("新建实体计划无效：{:?}", plan.diagnostics));
+        }
+        if let Some(project) = &mut self.project {
+            // 三个规划入口均按原始顺序提交连续的 Spawn，范围溢出在规划时拒绝。
+            let last = EntityId::from_raw(first.raw() + (plan.len() - 1) as u64);
+            let binding = self
+                .scene
+                .as_deref()
+                .zip(self.file.as_ref().map(|file| file.path.as_path()));
+            project
+                .claim_entity_ids(binding, first, last, local)
+                .map_err(|err| err.to_string())?;
+        }
+        self.apply_edit_plan(&plan)?;
+        self.selected = Some(root);
+        Ok(root)
     }
 }

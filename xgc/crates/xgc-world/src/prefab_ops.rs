@@ -1,10 +1,12 @@
 //! 预制体实例化、还原与写回，共用来源身份和父链映射。
 
 mod apply;
+mod branch;
 mod field_revert;
 mod overrides;
 
 pub use apply::{detach_prefab_sources, plan_prefab_apply, PrefabApplyPlan};
+pub use branch::SceneBranch;
 pub use overrides::{apply_prefab_overrides, PrefabFieldOverride};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

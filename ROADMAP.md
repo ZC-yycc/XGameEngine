@@ -47,7 +47,7 @@
 - [x] [材质有效值、来源和独立覆盖](xgc/acceptance/m3-mouse/README.md#材质参数覆盖)
 - [x] [层级搜索、编号、父级跳转与返回](xgc/acceptance/m3-mouse/README.md#层级搜索与返回)
 - [x] [层级中的预制体根、覆盖和来源定位](xgc/acceptance/m3-mouse/README.md#预制体实例与来源)
-- [ ] [层级空白处新建、粘贴与添加模型](Docs/差距分析.md#工作区与视口)
+- [x] [层级空白处新建、粘贴与添加模型](xgc/acceptance/m3-mouse/README.md#层级空白处创建)
 - [ ] [音源、相机、物理、插件、粒子与 HUD 专项入口](Docs/差距分析.md#属性检查器)
 - [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)

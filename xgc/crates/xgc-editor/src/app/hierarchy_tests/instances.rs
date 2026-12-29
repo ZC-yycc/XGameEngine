@@ -6,7 +6,7 @@ use xgc_world::Name;
 
 const PATH: &str = "Prefabs/Pillar.prefab.json";
 
-fn secondary(at: egui::Pos2, pressed: bool) -> egui::Event {
+pub(super) fn secondary(at: egui::Pos2, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos: at,
         button: egui::PointerButton::Secondary,
@@ -15,7 +15,7 @@ fn secondary(at: egui::Pos2, pressed: bool) -> egui::Event {
     }
 }
 
-fn menu(ui: &mut HierarchyUi<'_>, label: &str) -> egui::FullOutput {
+pub(super) fn menu(ui: &mut HierarchyUi<'_>, label: &str) -> egui::FullOutput {
     ui.frame(vec![]);
     let pos = super::search::left(&ui.frame(vec![]), label).expect("缺少目标层级行");
     ui.frame(vec![egui::Event::PointerMoved(pos)]);

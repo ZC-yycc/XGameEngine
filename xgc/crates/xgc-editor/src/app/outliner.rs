@@ -4,6 +4,8 @@ use eframe::egui::{self, pos2, vec2};
 use std::collections::{HashMap, HashSet};
 use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
 
+mod create;
+pub(super) use create::NewObject;
 mod instances;
 mod parents;
 mod row;
@@ -18,6 +20,7 @@ fn scroll_style(ui: &mut egui::Ui) {
 
 #[derive(Default)]
 pub(super) struct Tree {
+    clipboard: Option<xgc_world::SceneBranch>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
     rows: Vec<(EntityId, usize, bool)>,
@@ -143,7 +146,7 @@ impl EditorApp<'_> {
         self.last_selection = self.state.selected();
     }
 
-    fn reveal_object(&mut self, id: EntityId) {
+    pub(super) fn reveal_object(&mut self, id: EntityId) {
         if self.state.world().key(id).is_some() {
             self.object_query.clear();
             self.tree.search = None;
@@ -228,8 +231,17 @@ impl EditorApp<'_> {
 
     pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
         self.tree.refresh(&self.state);
-        let count_area = heading(ui, Icon::Layers, "Hierarchy", |_| {});
+        let mut creating = false;
+        let count_area = heading(ui, Icon::Layers, "Hierarchy", |ui| {
+            ui.add_enabled_ui(!self.state.is_playing(), |ui| {
+                ui.menu_button("新建", |ui| {
+                    creating = true;
+                    self.create_menu(ui);
+                });
+            });
+        });
         let target = self.object_filter(ui);
+        self.tree.menu_open |= creating;
         let selected = self.state.selected();
         let reveal = target.or_else(|| selected.filter(|_| selected != self.last_selection));
         self.last_selection = selected;
@@ -251,6 +263,7 @@ impl EditorApp<'_> {
                     "场景为空"
                 },
             );
+            self.blank_area(ui);
             return;
         }
         let stride = 24.;
@@ -300,13 +313,14 @@ impl EditorApp<'_> {
                     symbol: row::symbol(self.state.world(), key),
                     hide_id: self.tree.hide_id,
                 };
-                let (choice, menu_open) = entry.draw(ui, filtering);
+                let (choice, menu_open) = entry.draw(ui, filtering, !self.state.is_playing());
                 self.tree.menu_open |= menu_open;
                 if let Some(request) = choice {
                     action = Some((id, request));
                 }
             }
         });
+        self.blank_area(ui);
         if let Some((id, request)) = action {
             match request {
                 row::Action::Fold => {
@@ -322,6 +336,7 @@ impl EditorApp<'_> {
                         self.focus_selection();
                     }
                 }
+                row::Action::Copy => self.copy_object(id),
                 row::Action::Reveal => self.reveal_object(id),
                 row::Action::Root => match self.state.world().prefab_root(id) {
                     Ok(root) => self.reveal_object(root),

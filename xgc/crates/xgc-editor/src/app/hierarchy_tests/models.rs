@@ -11,7 +11,7 @@ const SPINNER: EntityId = EntityId::from_raw(16);
 const BOX: &str = "guid://43b41a2008432f77ca7fbca93854f890";
 const FOX: &str = "guid://247e6655b676415d6c77cb91ceb3281b";
 
-fn fixture() -> Scratch {
+pub(super) fn fixture() -> Scratch {
     let tmp = static_project();
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();

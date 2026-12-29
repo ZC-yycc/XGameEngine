@@ -3,6 +3,7 @@ use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, W
 use crate::{app::theme::*, EntityRow};
 
 pub(super) enum Action {
+    Copy,
     Fold,
     Choose { focus: bool },
     Reveal,
@@ -44,7 +45,12 @@ pub(super) struct Entry<'a> {
 }
 
 impl Entry<'_> {
-    pub fn draw(self, ui: &mut egui::Ui, filtering: bool) -> (Option<Action>, bool) {
+    pub fn draw(
+        self,
+        ui: &mut egui::Ui,
+        filtering: bool,
+        editable: bool,
+    ) -> (Option<Action>, bool) {
         let id = self.row.id;
         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), self.stride));
         let indent = (self.depth.min(6) as f32 * 12.).min((rect.width() - 113.).max(0.));
@@ -145,6 +151,15 @@ impl Entry<'_> {
                         }
                     }
                 }
+            }
+            if editable
+                && ui
+                    .button("复制对象")
+                    .on_hover_text("复制整个分支    Ctrl+C")
+                    .clicked()
+            {
+                action = Some(Action::Copy);
+                ui.close_menu();
             }
             if ui.button("复制编号").clicked() {
                 ui.ctx().copy_text(id.to_string());
