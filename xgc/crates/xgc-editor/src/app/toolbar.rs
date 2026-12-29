@@ -108,6 +108,9 @@ impl EditorApp<'_> {
                 self.action(Action::Redo);
             }
         } else if m.is_none() {
+            if (pressed(Key::Escape) || pressed(Key::F11)) && self.windows.restore() {
+                return;
+            }
             if pressed(Key::F11) {
                 self.immersive = !self.immersive;
             }

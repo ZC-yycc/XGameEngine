@@ -1,6 +1,8 @@
-//! 工作窗口共用一个可调停靠区。切换页签只改变可见性，草稿与任务归所属窗口。
+//! 底部与右侧各自容纳一组页签。切换页签只改变可见性，草稿与任务归所属窗口。
 use super::{scene_manager::SceneManager, theme::*, EditorApp};
-use eframe::egui::{self, Align, Layout, Ui};
+use docking::{Change, Groups, Zone};
+use eframe::egui::{self, Ui};
+mod docking;
 
 mod layout;
 mod project;
@@ -32,9 +34,10 @@ impl Tab {
 #[derive(Default)]
 pub(super) struct Windows {
     layout: layout::Controls,
-    tabs: Vec<Tab>,
-    active: Option<Tab>,
-    right: bool,
+    groups: Groups,
+    compact: bool,
+    zoom: Option<Tab>,
+    change: Option<Change>,
     preferences: Settings,
     project: Settings,
     draft: Option<project::Draft>,
@@ -44,6 +47,13 @@ pub(super) struct Windows {
 }
 
 impl Windows {
+    pub(super) fn columns(&self, width: f32) -> bool {
+        self.layout.columns
+            && width >= 1740.
+            && self.active(Zone::Bottom).is_none()
+            && self.active(Zone::Right).is_none()
+    }
+
     pub(super) fn exporting(&self) -> bool {
         #[cfg(windows)]
         if self.export.as_ref().is_some_and(|p| p.running()) {
@@ -85,18 +95,20 @@ impl Windows {
     }
 
     pub(super) fn at_bottom(&self) -> bool {
-        self.active.is_some() && !self.right
+        self.active(Zone::Bottom).is_some() || self.maximized()
     }
 
     pub(super) fn hide_bottom(&mut self) {
-        if self.at_bottom() {
-            self.active = None;
+        self.restore();
+        if self.active(Zone::Bottom).is_some() {
+            self.hide(Zone::Bottom);
         }
     }
 
     pub(super) fn reset_project(&mut self) {
-        self.tabs.retain(|&t| t == Tab::Preferences);
-        self.active = self.active.and_then(|_| self.tabs.last().copied());
+        self.groups.standalone();
+        self.zoom = None;
+        self.change = None;
         self.project = Settings::default();
         self.draft = None;
         self.scenes = None;
@@ -107,8 +119,10 @@ impl Windows {
     }
 
     pub(super) fn close(&mut self, tab: Tab) {
-        self.tabs.retain(|&t| t != tab);
-        self.active = self.tabs.last().copied();
+        self.groups.remove(tab);
+        if self.zoom == Some(tab) {
+            self.zoom = None;
+        }
         match tab {
             Tab::Project => self.draft = None,
             Tab::Scenes => self.scenes = None,
@@ -122,10 +136,8 @@ impl Windows {
 impl EditorApp<'_> {
     pub(super) fn open_tab(&mut self, tab: Tab) {
         self.immersive = false;
-        if !self.windows.tabs.contains(&tab) {
-            self.windows.tabs.push(tab);
-        }
-        self.windows.active = Some(tab);
+        self.windows.restore();
+        self.windows.groups.select(tab);
     }
 
     // 退出或换工程时先回到未提交的目录，不能把场景保存误当成保存工程设置。
@@ -147,11 +159,13 @@ impl EditorApp<'_> {
         ui.menu_button("Window", |ui| {
             ui.set_min_width(168.);
             if ui.button("Scene").clicked() {
+                self.windows.restore();
                 self.game.show_scene();
                 self.immersive = false;
                 ui.close_menu();
             }
             if ui.button("Game").clicked() {
+                self.windows.restore();
                 self.game.open();
                 self.immersive = false;
                 self.hud = None;
@@ -188,7 +202,7 @@ impl EditorApp<'_> {
                         enabled,
                         egui::Button::new(tab.title())
                             .frame(false)
-                            .selected(self.windows.active == Some(tab) && !self.immersive),
+                            .selected(self.windows.visible(tab) && !self.immersive),
                     )
                     .on_disabled_hover_text("Open a project first")
                     .clicked()
@@ -212,97 +226,29 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn work_windows(&mut self, ctx: &egui::Context) -> bool {
-        let Some(tab) = self.windows.active else {
-            return false;
-        };
+        let bottom = self.windows.active(Zone::Bottom);
+        let right = self.windows.active(Zone::Right);
         let frame = egui::Frame::none()
             .fill(PANEL)
-            .inner_margin(egui::Margin::symmetric(9., 6.));
-        let size = ctx.available_rect().size();
-        if self.windows.right && size.x >= 1000. {
-            egui::SidePanel::right("work-right")
-                .frame(frame)
-                .resizable(true)
-                .width_range(478.0..=(size.x * 0.5).max(500.))
-                .default_width(520.)
-                .show(ctx, |ui| self.work_body(ui, tab, true));
-            true
-        } else {
-            self.windows.right = false;
+            .inner_margin(egui::Margin::symmetric(8., 5.));
+        if let Some(tab) = bottom {
+            let h = ctx.available_rect().height();
             egui::TopBottomPanel::bottom("work-bottom")
                 .frame(frame)
                 .resizable(true)
-                .height_range(212.0..=(size.y * 0.62).max(216.))
-                .default_height((size.y * 0.45).clamp(250., 360.))
-                .show(ctx, |ui| self.work_body(ui, tab, false));
-            false
+                .height_range(212.0..=(h * 0.62).max(216.))
+                .default_height((h * 0.45).clamp(250., 360.))
+                .show(ctx, |ui| self.work_body(ui, tab, Zone::Bottom, false));
         }
-    }
-
-    fn work_body(&mut self, ui: &mut Ui, tab: Tab, right: bool) {
-        ui.set_min_size(ui.available_size());
-        let mut close = false;
-        let mut hide = false;
-        let can_dock = ui.ctx().screen_rect().width() >= 1000.;
-        let can_close = match tab {
-            Tab::Project => !self.windows.pending_settings(),
-            Tab::Scenes => !self.windows.pending_order(),
-            #[cfg(windows)]
-            Tab::Build => !self.windows.exporting() && !self.windows.pending_build(),
-            _ => true,
-        };
-        let running = self.windows.exporting();
-        let mut commands = |ui: &mut Ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                close = ui
-                    .add_enabled(can_close, egui::Button::new("Close"))
-                    .on_disabled_hover_text(if running {
-                        "Export in progress"
-                    } else {
-                        "Save or cancel changes first"
-                    })
-                    .clicked();
-                if can_dock
-                    && ui
-                        .button(if right { "Dock Bottom" } else { "Dock Right" })
-                        .clicked()
-                {
-                    self.windows.right = !right;
-                }
-                hide = ui
-                    .button(if right { "Show Inspector" } else { "Hide" })
-                    .clicked();
-            });
-        };
-        let narrow = ui.available_width() < 740.;
-        ui.horizontal_wrapped(|ui| {
-            for &item in &self.windows.tabs {
-                if ui.selectable_label(tab == item, item.title()).clicked() {
-                    self.windows.active = Some(item);
-                }
-            }
-            if !narrow {
-                commands(ui);
-            }
-        });
-        if narrow {
-            ui.horizontal(|ui| {
-                commands(ui);
-            });
+        if let Some(tab) = right {
+            let width = ctx.screen_rect().width();
+            egui::SidePanel::right("work-right")
+                .frame(frame)
+                .resizable(true)
+                .width_range(478.0..=(width * 0.5).max(500.))
+                .default_width(520.)
+                .show(ctx, |ui| self.work_body(ui, tab, Zone::Right, false));
         }
-        ui.separator();
-        if close {
-            self.windows.close(tab);
-        } else if hide {
-            self.windows.active = None;
-        } else {
-            ui.push_id(tab, |ui| match tab {
-                Tab::Preferences => self.preferences(ui),
-                Tab::Project => self.project_settings(ui),
-                Tab::Scenes => self.show_scene_manager(ui),
-                #[cfg(windows)]
-                Tab::Build => self.show_export(ui),
-            });
-        }
+        right.is_some()
     }
 }

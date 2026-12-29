@@ -47,6 +47,7 @@ impl EditorApp<'_> {
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
         self.apply_layout_command(ctx);
+        self.windows.begin_frame(ctx.screen_rect().width());
         #[cfg(windows)]
         self.poll_export(ctx);
         if self.original_color != self.state.selected() || self.state.is_playing() {
@@ -69,7 +70,17 @@ impl EditorApp<'_> {
             .frame(frame(BASE, 8., 1.))
             .show(ctx, |ui| self.footer(ui));
         self.sync_hud();
-        if !self.immersive {
+        if self.immersive {
+            self.windows.restore();
+        }
+        if !self.immersive
+            && !self.windows.maximized()
+            && self.windows.columns(ctx.screen_rect().width())
+            && !self.diagnostics.has_detail()
+            && self.source_visit.is_none()
+        {
+            self.column_workspace(ctx);
+        } else if !self.immersive && !self.windows.maximized() {
             let width = ctx.screen_rect().width();
             let show_browser = self.content_visible(ctx) && self.state.project_root().is_some();
             let show_log = self.diagnostics.open && !self.windows.at_bottom();
@@ -132,6 +143,12 @@ impl EditorApp<'_> {
         egui::CentralPanel::default()
             .frame(Frame::none().fill(BASE))
             .show(ctx, |ui| {
+                if self.windows.maximized() {
+                    self.view_layout(ui);
+                    canvas(self, ui);
+                    self.maximized_tool(ui);
+                    return;
+                }
                 ui.spacing_mut().item_spacing.y = 0.;
                 let scene = self.view_layout(ui);
                 let mut view = ui.new_child(egui::UiBuilder::new().max_rect(scene));
@@ -151,6 +168,56 @@ impl EditorApp<'_> {
                 }
             }
         }
+    }
+
+    // 宽屏从右向左分配工具，剩余区域仍使用主工作区唯一的双视图和游戏时钟。
+    fn column_workspace(&mut self, ctx: &egui::Context) {
+        let panel = Frame::none()
+            .fill(PANEL)
+            .inner_margin(Margin::symmetric(8., 6.));
+        let width = ctx.screen_rect().width();
+        egui::SidePanel::right("columns-inspector")
+            .frame(panel)
+            .width_range(306.0..=(width * 0.21))
+            .default_width(width * 0.18)
+            .show(ctx, |ui| {
+                ui.set_min_width(ui.available_width());
+                if self.windows.exporting() {
+                    ui.disable();
+                }
+                self.inspector(ui);
+            });
+        if self.content_visible(ctx) && self.state.project_root().is_some() {
+            egui::SidePanel::right("columns-assets")
+                .frame(panel)
+                .width_range(520.0..=(width * 0.32))
+                .default_width(534.)
+                .show(ctx, |ui| self.browser_window(ui));
+        }
+        egui::SidePanel::right("columns-tree")
+            .frame(panel)
+            .width_range(368.0..=(ctx.available_rect().width() - 420.).clamp(380., 620.))
+            .default_width(width * 0.21)
+            .show(ctx, |ui| {
+                ui.set_min_width(ui.available_width());
+                if self.diagnostics.open {
+                    let height = ui.available_height();
+                    egui::TopBottomPanel::bottom("columns-log")
+                        .frame(
+                            Frame::none()
+                                .fill(PANEL)
+                                .inner_margin(Margin::symmetric(0., 6.)),
+                        )
+                        .resizable(true)
+                        .height_range(164.0..=(height * 0.65).max(170.))
+                        .default_height(height * 0.43)
+                        .show_inside(ui, |ui| self.diagnostics_panel(ui));
+                }
+                if self.windows.exporting() {
+                    ui.disable();
+                }
+                self.hierarchy(ui);
+            });
     }
 
     fn scenes_bar(&mut self, ui: &mut Ui) {

@@ -1,10 +1,10 @@
 //! 只记录停靠与分隔线。切换布局不关闭窗口模型，草稿和长任务仍可由 Window 找回。
 use super::super::personal::{self, ReadError};
-use super::{super::game::Dock, EditorApp, Tab};
+use super::{super::game::Dock, EditorApp, Groups};
 use eframe::egui::{self, containers::panel::PanelState, Context, Id, Ui};
 use std::path::PathBuf;
 
-const PANELS: [(&str, usize); 7] = [
+const PANELS: [(&str, usize); 11] = [
     ("xgc-hierarchy", 0),
     ("xgc-inspector", 0),
     ("work-right", 0),
@@ -12,6 +12,10 @@ const PANELS: [(&str, usize); 7] = [
     ("work-bottom", 1),
     ("play-log", 1),
     ("content", 1),
+    ("columns-inspector", 0),
+    ("columns-assets", 0),
+    ("columns-tree", 0),
+    ("columns-log", 1),
 ];
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -23,9 +27,8 @@ struct Layout {
     fraction: f32,
     log: bool,
     content: Option<bool>,
-    tabs: Vec<Tab>,
-    active: Option<Tab>,
-    right: bool,
+    groups: Groups,
+    columns: bool,
 }
 
 impl Default for Layout {
@@ -37,9 +40,8 @@ impl Default for Layout {
             fraction: 0.5,
             log: false,
             content: None,
-            tabs: Vec::new(),
-            active: None,
-            right: false,
+            groups: Groups::default(),
+            columns: false,
         }
     }
 }
@@ -54,9 +56,8 @@ impl Layout {
             fraction: app.game.fraction,
             log: app.diagnostics.open,
             content: app.content_open,
-            tabs: app.windows.tabs.clone(),
-            active: app.windows.active,
-            right: app.windows.right,
+            groups: app.windows.groups.clone(),
+            columns: app.windows.layout.columns,
         }
     }
 
@@ -68,12 +69,7 @@ impl Layout {
             && (0.0..1.).contains(&self.fraction)
             && self.fraction > 0.
             && (self.game != Dock::Closed || !self.active_game)
-            && self
-                .tabs
-                .iter()
-                .enumerate()
-                .all(|(i, tab)| !self.tabs[..i].contains(tab))
-            && self.active.is_none_or(|t| self.tabs.contains(&t))
+            && self.groups.valid()
     }
 
     fn apply(self, app: &mut EditorApp<'_>, ctx: &Context) {
@@ -99,20 +95,24 @@ impl Layout {
         app.game.fraction = self.fraction;
         app.diagnostics.open = self.log;
         app.content_open = self.content;
-        app.windows.tabs.clear();
-        for tab in self.tabs {
-            if tab == Tab::Preferences || app.state.current_scene().is_some() {
-                app.request_tab(tab);
-            }
+        app.windows.restore();
+        app.windows.change = None;
+        let mut groups = self.groups;
+        if app.state.current_scene().is_none() {
+            groups.standalone();
         }
-        app.windows.active = self.active.filter(|t| app.windows.tabs.contains(t));
-        app.windows.right = self.right;
+        for tab in groups.tabs() {
+            app.request_tab(tab);
+        }
+        app.windows.groups = groups;
+        app.windows.layout.columns = self.columns;
     }
 }
 
 #[derive(Clone, Copy)]
 enum Command {
     Debug,
+    Columns,
     Save,
     Restore,
     Reset,
@@ -121,6 +121,7 @@ enum Command {
 
 #[derive(Default)]
 pub(super) struct Controls {
+    pub(super) columns: bool,
     path: Option<PathBuf>,
     pending: Option<Command>,
 }
@@ -132,8 +133,10 @@ impl Controls {
             (Command::Save, "Save Layout"),
             (Command::Restore, "Restore Layout"),
             (Command::Reset, "Reset Layout"),
+            (Command::Columns, "Columns Layout"),
         ] {
-            let enabled = self.path.is_some() || matches!(command, Command::Debug | Command::Reset);
+            let enabled = self.path.is_some()
+                || matches!(command, Command::Debug | Command::Reset | Command::Columns);
             if ui
                 .add_enabled(enabled, egui::Button::new(label).frame(!menu))
                 .on_disabled_hover_text("No personal settings directory available")
@@ -152,6 +155,7 @@ impl Controls {
 impl EditorApp<'_> {
     pub(in crate::app) fn enable_layouts(&mut self, path: PathBuf) {
         self.windows.layout = Controls {
+            columns: false,
             path: Some(path),
             pending: Some(Command::Startup),
         };
@@ -167,8 +171,10 @@ impl EditorApp<'_> {
                 Layout::default().apply(self, ctx);
                 "Default layout. Save Layout to keep it."
             }
-            Command::Debug => {
+            Command::Debug | Command::Columns => {
+                let columns = matches!(command, Command::Columns);
                 Layout {
+                    columns,
                     game: Dock::Bottom,
                     active_game: true,
                     log: true,
@@ -176,7 +182,13 @@ impl EditorApp<'_> {
                     ..Layout::default()
                 }
                 .apply(self, ctx);
-                "Debug layout. Save Layout to keep it."
+                if columns && ctx.screen_rect().width() < 1740. {
+                    "Columns layout needs 1740 points. Expand the window to see all columns."
+                } else if columns {
+                    "Columns layout. Save Layout to keep it."
+                } else {
+                    "Debug layout. Save Layout to keep it."
+                }
             }
             Command::Save => {
                 let layout = Layout::capture(self, ctx);

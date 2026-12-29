@@ -686,6 +686,11 @@ impl<'a> EditorApp<'a> {
         if ui.ctx().output(|o| o.num_completed_passes == 0) {
             self.tick_play(ui.ctx(), now, self.game.image);
         }
+        // 工具最大化时维持唯一游戏时钟，跳过不可见的视口与 HUD 操作。
+        if self.windows.maximized() {
+            self.gizmo = None;
+            return Ok(());
+        }
         if self.hud.is_some() && !self.state.is_playing() {
             return self.hud_canvas(ui, available, id);
         }

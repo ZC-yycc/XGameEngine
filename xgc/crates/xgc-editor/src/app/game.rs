@@ -325,6 +325,12 @@ impl EditorApp<'_> {
             }
         }
         let available = ui.available_rect_before_wrap();
+        if self.windows.maximized() {
+            game.scene_visible = false;
+            game.image = None;
+            game.input(ui, false, false);
+            return available;
+        }
         let can_side = available.width() >= 780.;
         let can_split = available.height() >= 320.;
         let open = game.dock != Dock::Closed && self.hud.is_none();

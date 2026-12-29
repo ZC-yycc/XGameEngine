@@ -498,3 +498,48 @@ fn model_and_material_errors_are_bounded_and_reset_on_the_next_play() {
     state.play(Default::default()).unwrap();
     assert!(state.play_log.entries.is_empty());
 }
+
+#[test]
+fn independent_tabs_narrow_log_links_to_lua_and_can_resize_with_no_events() {
+    let (_tmp, mut ui) = editor("function update(ctx)\n error('hook failed')\nend");
+    ui.width = 1920;
+    click(&mut ui, "Window");
+    click(&mut ui, "Columns Layout");
+    ui.frame(vec![]);
+    let log = || egui::Id::new("columns-log");
+    let height = |ui: &HierarchyUi<'_>| {
+        egui::containers::panel::PanelState::load(&ui.ctx, log())
+            .unwrap()
+            .size()
+            .y
+    };
+    let before = height(&ui);
+    assert!(before > 220., "初始日志高度 {before}");
+    let rect = egui::containers::panel::PanelState::load(&ui.ctx, log())
+        .unwrap()
+        .rect;
+    let start = rect.center_top();
+    let end = start - egui::vec2(0., 50.);
+    ui.frame(vec![egui::Event::PointerMoved(start)]);
+    ui.button(start, true);
+    ui.frame(vec![egui::Event::PointerMoved(end)]);
+    ui.frame(vec![egui::Event::PointerMoved(end)]);
+    ui.button(end, false);
+    assert!(height(&ui) > before + 35.);
+    click(&mut ui, "Play");
+    let now = Instant::now();
+    for t in [0, 20] {
+        ui.app
+            .tick_play(&ui.ctx, now + std::time::Duration::from_millis(t), None);
+    }
+    assert!(ui.app.state.is_paused());
+    let screen = ui.frame(vec![]);
+    let gap = (text(&screen, "View Source").x - text(&screen, "Find Entity").x).abs();
+    assert!(gap > 84., "两个操作的中心距离只有 {gap}");
+    text(&screen, "Scripts/计数.lua   Line 2");
+    click(&mut ui, "View Source");
+    text(&ui.frame(vec![]), " error('hook failed')");
+    click(&mut ui, "Close Source");
+    click(&mut ui, "Find Entity");
+    assert_eq!(ui.app.state.selected(), Some(ID));
+}

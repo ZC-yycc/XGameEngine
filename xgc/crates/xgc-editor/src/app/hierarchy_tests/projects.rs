@@ -22,6 +22,7 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
 #[cfg(windows)]
 mod build;
 mod collect;
+mod docking;
 mod settings;
 mod windows;
 

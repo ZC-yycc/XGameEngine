@@ -64,16 +64,8 @@ impl Panel {
     fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) -> Option<(Action, Issue)> {
         let entries = &state.play_log.entries;
         let mut clear = false;
-        ui.horizontal(|ui| {
-            icon(ui, Icon::Search, MUTED);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("Search logs")
-                    .desired_width((ui.available_width() - 410.).clamp(100., 320.)),
-            )
-            .on_hover_text("Scene, step, #ID, path, GUID or message");
-            ui.checkbox(&mut self.fold, "Collapse");
-            ui.checkbox(&mut self.errors, "Errors only");
+        let compact = ui.available_width() < 530.;
+        let mut controls = |ui: &mut Ui, clear: &mut bool| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
                     .on_hover_text("Hide log")
@@ -81,11 +73,34 @@ impl Panel {
                 {
                     self.open = false;
                 }
-                clear = tool(ui, Icon::Delete, "Clear", MUTED, false).clicked();
+                *clear = tool(ui, Icon::Delete, "Clear", MUTED, false).clicked();
                 ui.colored_label(MUTED, format!("{} / 256", entries.len()))
                     .on_hover_text("Keeps the last 256 records until you press Play again");
             });
+        };
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Search, MUTED);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text("Search logs")
+                    .desired_width(
+                        (ui.available_width() - if compact { 195. } else { 410. })
+                            .clamp(100., 320.),
+                    ),
+            )
+            .on_hover_text("Scene, step, #ID, path, GUID or message");
+            ui.checkbox(&mut self.fold, "Collapse");
+            ui.checkbox(&mut self.errors, "Errors only");
+            if !compact {
+                controls(ui, &mut clear);
+            }
         });
+        if compact {
+            ui.horizontal(|ui| {
+                ui.strong("Play Log");
+                controls(ui, &mut clear);
+            });
+        }
         ui.separator();
         if clear {
             self.reset_filter();
@@ -140,11 +155,12 @@ impl Panel {
                 },
             );
         } else {
+            let height = if compact { 84. } else { 58. };
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .show_rows(ui, 58., rows.len(), |ui, range| {
+                .show_rows(ui, height, rows.len(), |ui, range| {
                     for (issue, location, path, n) in &rows[range] {
-                        ui.allocate_ui(egui::vec2(ui.available_width(), 58.), |ui| {
+                        ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                             ui.spacing_mut().item_spacing.y = 1.;
                             ui.horizontal(|ui| {
                                 let color = if issue.kind.error() { AXES[0] } else { GREEN };
@@ -155,17 +171,27 @@ impl Panel {
                                         ui.colored_label(GOLD, format!("×{n}"));
                                     }
                                 });
-                                let room = ui.available_width() - 211.;
-                                let left = (room * 0.45).clamp(118., 320.);
-                                column(ui, left, location, INK).on_hover_text(location);
-                                column(ui, (room - left).max(65.), path, BLUE)
-                                    .on_hover_text(format!("{path}\n{}", issue.reference));
+                                if !compact {
+                                    let room = ui.available_width() - 211.;
+                                    let left = (room * 0.45).clamp(118., 320.);
+                                    column(ui, left, location, INK).on_hover_text(location);
+                                    column(ui, (room - left).max(65.), path, BLUE)
+                                        .on_hover_text(format!("{path}\n{}", issue.reference));
+                                }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if let Some(action) = actions(ui, state, issue) {
                                         clicked = Some((action, (*issue).clone()));
                                     }
                                 });
                             });
+                            if compact {
+                                ui.horizontal(|ui| {
+                                    let width = ui.available_width() * 0.46;
+                                    column(ui, width, location, INK).on_hover_text(location);
+                                    column(ui, ui.available_width(), path, BLUE)
+                                        .on_hover_text(format!("{path}\n{}", issue.reference));
+                                });
+                            }
                             if ui
                                 .add(
                                     egui::Label::new(RichText::new(summary(issue)).color(MUTED))
@@ -284,6 +310,8 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn diagnostics_panel(&mut self, ui: &mut Ui) {
+        // 空日志没有滚动区撑高，仍要保留作者给分隔线留下的空间。
+        ui.set_min_height(ui.available_height());
         if let Some(mut detail) = self.diagnostics.detail.take() {
             let width = ui.available_width();
             let close = egui::SidePanel::right("play-details")
