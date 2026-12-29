@@ -193,6 +193,13 @@ pub(super) fn show(
         });
 }
 
+pub(super) fn column_width(ui: &egui::Ui) -> f32 {
+    let key = egui::Id::new("inspector-column-ratio");
+    let ratio = ui.data(|data| data.get_temp::<f32>(key)).unwrap_or(0.43);
+    let room = ui.available_width();
+    (room * ratio).clamp(60., (room - 142.).max(60.))
+}
+
 pub(super) fn label(
     ui: &mut egui::Ui,
     label: &str,
@@ -202,10 +209,9 @@ pub(super) fn label(
 ) {
     // 只在两列之间接收拖动，不与数值拖动、选择资源和展开详情争抢命中区。
     let key = egui::Id::new("inspector-column-ratio");
-    let ratio = ui.data(|data| data.get_temp::<f32>(key)).unwrap_or(0.43);
     let room = ui.available_width();
     let limit = (room - 142.).max(60.);
-    let width = (room * ratio).clamp(60., limit);
+    let width = column_width(ui);
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(width, ui.spacing().interact_size.y),
         egui::Sense::click(),

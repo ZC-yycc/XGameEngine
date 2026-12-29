@@ -13,6 +13,7 @@ mod export_game;
 mod inspector;
 mod navigation;
 mod outliner;
+mod particles;
 mod project;
 mod project_manager;
 mod recent;
@@ -99,6 +100,7 @@ pub struct EditorApp<'a> {
     viewport: Option<Viewport>,
     camera_preview: camera_preview::Preview,
     show_collision: bool,
+    particle_preview: Option<particles::Preview>,
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
@@ -277,6 +279,7 @@ impl<'a> EditorApp<'a> {
             viewport: None,
             camera_preview: Default::default(),
             show_collision: false,
+            particle_preview: None,
             object_query: String::new(),
             field_query: String::new(),
             field_details: None,
@@ -395,7 +398,12 @@ impl<'a> EditorApp<'a> {
 
     fn render_viewport(&mut self) -> Result<(), String> {
         let highlighted = self.highlighted_entity();
-        let particles = self.state.particle_quads().to_vec();
+        let particles = self
+            .particle_preview
+            .as_ref()
+            .filter(|p| p.is_selected(&self.state))
+            .map_or_else(|| self.state.particle_quads(), particles::Preview::quads)
+            .to_vec();
         let viewport = self
             .viewport
             .as_mut()

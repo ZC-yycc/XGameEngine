@@ -237,7 +237,7 @@ impl EditorApp<'_> {
                 .clicked()
             {
                 self.show_collision = true;
-                self.orbit.focus_collider(entity, snapshot.bounds());
+                self.orbit.focus_bounds(entity, snapshot.bounds());
             }
         });
         None

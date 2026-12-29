@@ -19,7 +19,7 @@ pub(super) struct Orbit {
 }
 
 impl Orbit {
-    pub(super) fn focus_collider(&mut self, id: EntityId, (min, max): ([f32; 3], [f32; 3])) {
+    pub(super) fn focus_bounds(&mut self, id: EntityId, (min, max): ([f32; 3], [f32; 3])) {
         self.pending_focus = Some((id, Some(Bounds { min, max })));
     }
 

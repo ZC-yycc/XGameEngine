@@ -170,14 +170,14 @@ impl EmitterState {
         // -- 发射窗口（duration / looping）--
         if config.duration > 0.0 {
             self.elapsed += dt;
-            while self.elapsed >= config.duration {
+            if self.elapsed >= config.duration {
                 if config.looping {
-                    self.elapsed -= config.duration;
-                    // 新一轮从头开始：小数余量清零，否则每轮都多一颗。
+                    // 一步可以跨过许多轮。逐轮减法会累积误差，极小时还会原地循环。
+                    self.elapsed %= config.duration;
+                    // 新一轮从头开始，小数余量清零。
                     self.accum = 0.0;
                 } else {
                     self.elapsed = config.duration;
-                    break;
                 }
             }
         }
@@ -432,6 +432,26 @@ mod tests {
         let key = world.spawn((Transform::default(), GlobalTransform::default(), emitter));
         let id = world.entity(key).expect("实体 id");
         (world, id)
+    }
+
+    #[test]
+    fn a_short_loop_consumes_all_periods_without_accumulating_roundoff() {
+        let config = ParticleConfig {
+            duration: 0.00001,
+            looping: true,
+            ..Default::default()
+        };
+        let mut state = EmitterState::default();
+        let dt = 1.0 / 60.0;
+        state.step(&config, &GlobalTransform::default(), dt, 0, &mut Vec::new());
+        assert_eq!(state.elapsed, dt % config.duration);
+        let tiny = ParticleConfig {
+            duration: 1e-20,
+            ..config
+        };
+        let mut state = EmitterState::default();
+        state.step(&tiny, &GlobalTransform::default(), dt, 0, &mut Vec::new());
+        assert_eq!(state.elapsed, dt % tiny.duration);
     }
 
     #[test]

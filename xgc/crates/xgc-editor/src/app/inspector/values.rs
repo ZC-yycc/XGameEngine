@@ -107,17 +107,43 @@ fn edit_number<N: egui::emath::Numeric + PartialEq>(
     schema: &FieldSchema,
     default_step: f64,
 ) -> bool {
-    let before = *value;
     let step = schema.step.unwrap_or(default_step);
+    let precision = schema.step.map(|v| number(schema, v));
+    drag(
+        ui,
+        value,
+        step,
+        precision.as_deref(),
+        schema.min.zip(schema.max),
+    )
+}
+
+pub(super) fn bounded(ui: &mut egui::Ui, value: &mut f32, step: f64, min: f32, max: f32) -> bool {
+    drag(
+        ui,
+        value,
+        step,
+        Some(&step.to_string()),
+        Some((min.into(), max.into())),
+    )
+}
+
+fn drag<N: egui::emath::Numeric + PartialEq>(
+    ui: &mut egui::Ui,
+    value: &mut N,
+    step: f64,
+    precision: Option<&str>,
+    bounds: Option<(f64, f64)>,
+) -> bool {
+    let before = *value;
     let mut drag = egui::DragValue::new(value).speed(step);
-    if schema.step.is_some() && !N::INTEGRAL {
+    if let Some(step) = precision.filter(|_| !N::INTEGRAL) {
         // 保留方向键步进所需的小数位，拖动仍使用 egui 的智能取整。
-        let precision = number(schema, step)
-            .split_once('.')
-            .map_or(0, |(_, digits)| digits.len().min(15));
-        drag = drag.min_decimals(precision);
+        drag = drag.min_decimals(
+            step.split_once('.')
+                .map_or(0, |(_, digits)| digits.len().min(15)),
+        );
     }
-    let bounds = schema.min.zip(schema.max);
     if let Some((min, max)) = bounds {
         // 快照只在用户操作后修改，单纯显示时保留原值。
         drag = drag.range(min..=max).clamp_existing_to_range(false);

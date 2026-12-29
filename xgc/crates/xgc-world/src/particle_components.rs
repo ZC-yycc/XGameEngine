@@ -238,6 +238,43 @@ impl Default for ParticleConfig {
 pub const MAX_PARTICLES_LIMIT: u32 = 200_000;
 
 impl ParticleConfig {
+    /// 空配置使用组件默认值。编辑器需要显示解析错误，模拟仍按默认值补全扩展参数。
+    fn parse(text: &str) -> Result<Self, String> {
+        if text.trim().is_empty() {
+            Ok(Self::default())
+        } else {
+            ron::from_str(text).map_err(|err| err.to_string())
+        }
+    }
+
+    /// 运行时允许忽略未知字段。可视化编辑会重新序列化整份配置，必须先避免丢字段或静默修正其他值。
+    pub fn parse_for_edit(text: &str) -> Result<Self, String> {
+        use ron::Value;
+        fn check_keys(source: &Value, known: &Value) -> Result<(), String> {
+            if let (Value::Map(input), Value::Map(fields)) = (source, known) {
+                for (key, value) in input.iter() {
+                    let Some((_, field)) = fields.iter().find(|(k, _)| *k == key) else {
+                        return Err(format!("无法保留字段 {key:?}，请在原文中修正"));
+                    };
+                    check_keys(value, field)?;
+                }
+            }
+            Ok(())
+        }
+        let config = Self::parse(text)?;
+        if config != config.sanitized() {
+            return Err("参数超出模拟范围，请检查数值、区间和方向".into());
+        }
+        if !text.trim().is_empty() {
+            let saved = ParticleEmitter::config_ron(&config);
+            if saved != text {
+                let read = |s: &str| ron::from_str::<Value>(s).map_err(|err| err.to_string());
+                check_keys(&read(text)?, &read(&saved)?)?;
+            }
+        }
+        Ok(config)
+    }
+
     /// 在加载和运行边界清洗输入，防止非有限值进入模拟与 GPU。
     pub fn sanitized(mut self) -> Self {
         self.rate = sane(self.rate, 0.0, 1.0e5, 0.0);
@@ -334,21 +371,7 @@ pub struct ParticleQuad {
 impl ParticleEmitter {
     /// 完整配置：`config` 有 RON 快照就用它，否则从组件上的标量字段拼一份。
     pub fn resolved(&self) -> ParticleConfig {
-        if !self.config.trim().is_empty() {
-            if let Ok(mut config) = ron::from_str::<ParticleConfig>(&self.config) {
-                // 常用字段仍是 Agent / Inspector 可直接编辑的真相；RON 快照只补齐
-                // schema 没摊开的形状 / 尺寸 / 阻力 / 终止颜色等参数。
-                config.emitting = self.emitting;
-                config.rate = self.rate;
-                config.max_particles = self.max_particles;
-                config.lifetime = self.lifetime;
-                config.speed = self.speed;
-                config.gravity = self.gravity;
-                config.start_color = self.start_color;
-                config.seed = self.seed;
-                return config.sanitized();
-            }
-        }
+        // 脚本和编辑器可以直接改常用字段，配置只补足未单独登记的参数。
         ParticleConfig {
             emitting: self.emitting,
             rate: self.rate,
@@ -358,7 +381,7 @@ impl ParticleEmitter {
             gravity: self.gravity,
             start_color: self.start_color,
             seed: self.seed,
-            ..ParticleConfig::default()
+            ..ParticleConfig::parse(&self.config).unwrap_or_default()
         }
         .sanitized()
     }

@@ -217,6 +217,7 @@ impl EditorApp<'_> {
         self.source_audition = Default::default();
         self.camera_preview.reset();
         self.show_collision = false;
+        self.particle_preview = None;
         self.last_selection = None;
         self.original_color = None;
         self.reveal_field = None;

@@ -31,6 +31,8 @@ impl EditorApp<'_> {
             .frame(frame(BAR, 8., 2.))
             .show(ctx, |ui| self.toolbar(ui));
         egui::TopBottomPanel::bottom("xgc-status")
+            // 第一帧就给工具按钮和上下边距留好高度，避免场景下一帧缩小 5 像素。
+            .min_height(29.)
             .frame(frame(BASE, 8., 1.))
             .show(ctx, |ui| self.footer(ui));
         if !self.immersive {
@@ -64,6 +66,7 @@ impl EditorApp<'_> {
                 .width_range(176.0..=(width * 0.28).max(190.))
                 .show(ctx, |ui| self.hierarchy(ui));
         }
+        self.advance_particles(ctx);
         egui::CentralPanel::default()
             .frame(Frame::none().fill(BASE))
             .show(ctx, |ui| {

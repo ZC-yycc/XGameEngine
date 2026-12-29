@@ -159,6 +159,22 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 实窗只在独立副本打开 `scenes/components.json`，不传授权。选 RustSpinner，点插件行空白处，重新核对、查看原因，按 `Esc` 返回。再打开并从浮动组件定位 RustBobber。此时点 Play 应提示缺少授权。各步检查测试进程模块列表中没有 `behaviors.dll`，关窗后复核场景与插件文件未变。
 - 另取副本，先无改动保存以便对比。从相同入口定位 #9，点击幅度后按一次向上键，确认并打开插件详情。核对声明默认值后返回，撤销、重做、保存、重开。实际值应为 0.65 m，频率不变。整份场景只允许幅度和实体、场景版本变化。
 
+## 粒子编辑与独立预览
+
+在仓库根目录运行。第二组需要 GPU 和准备好的 XGame。执行前后逐文件比对项目内容和修改时间，截图输出目录放在项目外。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-sim -p xgc-world --lib -- particles:: particle_components::
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_PARTICLE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/particles-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored particle_preview_at_three_widths
+```
+
+- [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/particles.rs)检查寿命端点、透明度为零时的线性颜色、相邻大整数种子、形状与混合、原文显式应用、世界变换缺失和撤销。手写配置有未知字段、越界值或语法错误时，禁止用扩展控件覆盖。拖动到起点、单步、切换选择和进入 Play 时检查当前帧、存活数和预览清理。
+- 在 1280、1440、1920 宽各核对 `smoke` 和 `torch`。以展示场景两个混合方式不同的发射器为参照，独立模拟整场的粒子系统 120 步。每个对象两次定位至 2 秒，逐个比对四边形位置、半边长、颜色、混合和顺序。确认聚焦按钮与视口矩形稳定，`-color` 图能看到起止色，`-stop` 图中没有粒子。场景、撤销栈和游戏粒子均不变。
+- Windows 实窗只操作副本。先无改动保存作为基准，层级搜索 `Smoke` 后回车，预览、暂停、聚焦、重播。属性搜索 `blend`，将透明改为叠加，撤销再重做。保存前副本文件不变，保存后只允许 #34 的配置中混合方式和实体、场景版本变化。重开检查混合方式，并确认预览不会自行启动。
+
 ## 模型和子树聚焦
 
 按[源码项目说明](../../../README.md#编辑项目源码)准备好 XGame，在仓库根目录执行。第一条测试覆盖模型尺寸、不同宽高比、无网格的父级和重做历史。第二条需要 wgpu，向真实编辑器面板注入 egui 键鼠事件，独立于上面的 Windows 实窗拖动验收。

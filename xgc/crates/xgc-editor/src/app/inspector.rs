@@ -2,7 +2,7 @@
 
 use crate::{resource_ops::Binding, ComponentRow};
 use std::cell::Cell;
-use xgc_world::{GlobalTransform, MeshRenderer, PhysicsBody};
+use xgc_world::{GlobalTransform, MeshRenderer, ParticleEmitter, PhysicsBody};
 
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
@@ -24,13 +24,16 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
             _ => None,
         };
     }
-    audio::label(id, path).or_else(|| physics::label(id, path))
+    audio::label(id, path)
+        .or_else(|| physics::label(id, path))
+        .or_else(|| particles::label(id, path))
 }
 
 mod audio;
 mod containers;
 mod details;
 mod material;
+mod particles;
 mod physics;
 mod plugins;
 mod scripts;
@@ -93,6 +96,10 @@ impl EditorApp<'_> {
                 id if id == xgc_world::Script::ID.0 => 2,
                 _ => 3,
             });
+        }
+        let has_particles = components.iter().any(|c| c.id == ParticleEmitter::ID.0);
+        if has_particles {
+            components.sort_by_key(|c| c.id != ParticleEmitter::ID.0);
         }
         let mut action = None;
         let parent = self.parent_label();
@@ -178,6 +185,9 @@ impl EditorApp<'_> {
             })
             .inner;
         ui.spacing_mut().item_spacing.y = 3.;
+        if has_particles && editable {
+            self.particle_controls(ui);
+        }
         let mut panel = egui::ScrollArea::vertical()
             .id_salt(("properties", entity, query.is_empty()))
             .auto_shrink([false, true]);
@@ -192,6 +202,10 @@ impl EditorApp<'_> {
             let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
                 audio::prepare(&mut component);
+                let emitter = component.id == ParticleEmitter::ID.0;
+                if emitter {
+                    particles::prepare(&mut component);
+                }
                 let physics = component.id == PhysicsBody::ID.0;
                 if physics {
                     let world = self.state.world();
@@ -217,6 +231,7 @@ impl EditorApp<'_> {
                 let is_plugin = plugin.is_some();
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
+                    || (emitter && matches!(query.as_str(), "粒子" | "发射器" | "粒子发射器"))
                     || plugin.as_ref().is_some_and(|p| p.matches(&query))
                     || (physics && matches!(query.as_str(), "物理" | "碰撞" | "刚体"))
                     || (has_camera
@@ -227,6 +242,7 @@ impl EditorApp<'_> {
                 let mut fields = component
                     .fields
                     .iter()
+                    .filter(|f| !emitter || f.schema.name != "config")
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
@@ -240,7 +256,8 @@ impl EditorApp<'_> {
                     })
                     .map(|field| (&field.schema, &field.value))
                     .peekable();
-                if !all && fields.peek().is_none() && parameters.is_empty() {
+                let extras = emitter && (all || particles::matches(&query));
+                if !all && fields.peek().is_none() && parameters.is_empty() && !extras {
                     continue;
                 }
                 any = true;
@@ -262,6 +279,29 @@ impl EditorApp<'_> {
                     }
                     if folds.collapsed.contains(&component.id) {
                         return;
+                    }
+                    let camera = component.id == xgc_world::Camera::ID.0;
+                    // 渲染、取景和粒子模拟都依赖世界变换，编辑参数时不能暗中补组件。
+                    if (emitter || camera || component.id == MeshRenderer::ID.0) && !has_global {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(
+                                GOLD,
+                                if emitter || camera {
+                                    "缺少世界变换"
+                                } else {
+                                    "网格不可见"
+                                },
+                            );
+                            if ui
+                                .add_enabled(editable, egui::Button::new("添加世界变换"))
+                                .on_hover_text("使用 core.global_transform 获取世界坐标")
+                                .clicked()
+                            {
+                                action.get_or_insert_with(|| {
+                                    InspectorAction::Add(GlobalTransform::NAME.into())
+                                });
+                            }
+                        });
                     }
                     if let Some(plugin) = plugins::Source::find(&self.state, component.id) {
                         if let Some(open) = plugin.link(ui, &self.state, entity) {
@@ -315,6 +355,19 @@ impl EditorApp<'_> {
                             field,
                         });
                     }
+                    if extras {
+                        if let Some(field) = ui
+                            .push_id(self.state.path(), |ui| {
+                                particles::extras(ui, &component, controls, &query, all)
+                            })
+                            .inner
+                        {
+                            action.get_or_insert(InspectorAction::Edit {
+                                component: component.id,
+                                field,
+                            });
+                        }
+                    }
                     for parameter in &parameters {
                         if let Some(field) = parameter.draw(ui, inherited, controls) {
                             action.get_or_insert(InspectorAction::Edit {
@@ -330,32 +383,9 @@ impl EditorApp<'_> {
                     if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
                     }
-                    let camera = component.id == xgc_world::Camera::ID.0;
                     if camera && has_global && editable {
                         self.camera_preview
                             .inspector(ui, &self.state, entity, &mut self.orbit);
-                    }
-                    // 新实体只有局部变换。渲染和拾取都依赖世界变换，换引用时不能暗中补组件。
-                    if (component.id == MeshRenderer::ID.0 || camera) && !has_global {
-                        ui.horizontal(|ui| {
-                            ui.colored_label(
-                                GOLD,
-                                if camera {
-                                    "缺少世界变换"
-                                } else {
-                                    "网格不可见"
-                                },
-                            );
-                            if ui
-                                .add_enabled(editable, egui::Button::new("添加世界变换"))
-                                .on_hover_text("取景、渲染和拾取需要 core.global_transform")
-                                .clicked()
-                            {
-                                action.get_or_insert_with(|| {
-                                    InspectorAction::Add(GlobalTransform::NAME.into())
-                                });
-                            }
-                        });
                     }
                     if let Some(request) = context.action.into_inner() {
                         action.get_or_insert(request);
@@ -543,7 +573,15 @@ fn field_row(
                     _ => label.to_owned(),
                 };
                 details::label(ui, &label, path, schema, controls);
-                if let Some(ctx) = controls
+                if controls
+                    .context
+                    .is_some_and(|c| c.component == ParticleEmitter::ID.0)
+                {
+                    particles::draw(ui, schema, leaf, controls.editable).map(|value| FieldEdit {
+                        path: path.to_owned(),
+                        value,
+                    })
+                } else if let Some(ctx) = controls
                     .context
                     .filter(|c| c.component == xgc_world::Parent::ID.0 && path == "entity")
                 {
