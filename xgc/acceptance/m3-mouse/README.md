@@ -114,6 +114,19 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 最后一行是独立的 [Windows 实窗复验](scripts/verify_resources.py)，需要 Pillow 和 100% 缩放。只向脚本启动的两个编辑器窗口投递消息。先换为 BlueGloss，再从新进程换回 Concrete，两次都验证取消、保存前文件不变、保存后实体的其他字段不变、正常关闭和体检。结果见输出目录的 `results.json` 和[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 材质参数覆盖
+
+在仓库根目录使用已准备的 XGame。[交互用例](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)在临时工程检查中文搜索、字段路径、只读、覆盖位互不影响、坏文件回退及撤销重做。GPU 用例只读打开工程，所有切换都在内存完成。截图输出到系统临时目录的 `xgc-material-override`。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::materials::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_override_at_three_widths -- --ignored
+```
+
+三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
+
 ## 模型绑定与几何复验
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/app/resource_picker/geometry.rs)检查无索引网格、旋转、贴图与遮挡。

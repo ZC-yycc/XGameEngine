@@ -250,6 +250,7 @@ impl EditorApp<'_> {
         self.asset_kind = None;
         self.assets = None;
         self.resources = None;
+        self.material_snapshot = None;
         self.selected_asset = None;
         self.prefab_open = false;
         self.prefab_path.clear();

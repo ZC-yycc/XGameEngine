@@ -118,6 +118,48 @@ mod tests {
         Path::new("../../../projects/XGame/Resources")
     }
 
+    #[test]
+    fn inspector_reads_the_resident_lod_without_loading_another_model() {
+        use xgc_world::{LodGroup, LodLevel};
+        let mut world = World::new();
+        let key = world.spawn((
+            Transform::default(),
+            GlobalTransform::default(),
+            LodGroup {
+                levels: vec![
+                    LodLevel {
+                        model: "Box.glb".into(),
+                        max_distance: 10.,
+                    },
+                    LodLevel {
+                        model: "builtin://cube".into(),
+                        max_distance: 0.,
+                    },
+                ],
+            },
+        ));
+        let id = world.entity(key).unwrap();
+        let mut meshes = MeshCache::new(resources());
+        let near = [0.; 3];
+        let far = [0., 0., 12.];
+        let mut list = crate::draw::build_draw_list_for_camera(&world, near, 1.);
+        compose_colors(&mut meshes, &mut list, None).unwrap();
+        let mut renderer = crate::Renderer::new(meshes);
+        let selected = renderer
+            .resident_view_model(&world, id, Some(near))
+            .unwrap();
+        assert_eq!(selected.roughness, list.items[0].roughness);
+        assert_eq!(selected.metallic, list.items[0].metallic);
+        assert!(renderer
+            .resident_view_model(&world, id, Some(far))
+            .is_none());
+        assert_eq!(renderer.meshes().len(), 1);
+        renderer.set_lod_bias(2.);
+        assert!(renderer
+            .resident_view_model(&world, id, Some(far))
+            .is_some());
+    }
+
     /// 实体没有 `render.material` 时，材质参数必须退回**模型自带材质**：
     /// `Box.glb` 的 glTF `roughnessFactor` 缺省 = 1.0、`metallicFactor` = 0.0。
     /// 如果错用 `Material::default().roughness = 0.5`，红方块
@@ -192,6 +234,10 @@ mod tests {
         let mut meshes = MeshCache::new(root);
         compose_colors(&mut meshes, &mut list, None).expect("合成材质失败");
         assert_eq!(list.items[0].metallic, 1.0);
+        let asset = meshes
+            .cached_material("Materials/PolishedMetal.mat")
+            .unwrap();
+        assert_eq!(asset.metallic, list.items[0].metallic);
         // 实体覆盖最后生效。
         assert_eq!(list.items[0].roughness, 0.9);
     }

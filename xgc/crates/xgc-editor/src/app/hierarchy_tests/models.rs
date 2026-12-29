@@ -57,7 +57,7 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
     let material = w.get::<Material>(w.key(SPINNER).unwrap()).unwrap().clone();
     let scene = tmp.0.join("showcase.json");
     let bytes = fs::read(&scene).unwrap();
-    click(&mut ui, "内建 · cube");
+    click(&mut ui, "内建 cube");
     let out = ui.frame(vec![]);
     text(&out, "选择模型");
     assert!(visible_text(&out, "bad.mat").is_none());
@@ -70,7 +70,7 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
     click(&mut ui, "取消");
     assert_eq!(ui.app.state.world().world_data(), original);
     assert!(!ui.app.state.is_dirty());
-    click(&mut ui, "内建 · cube");
+    click(&mut ui, "内建 cube");
     click(&mut ui, "Box.glb");
     click(&mut ui, "应用模型");
     assert_eq!(model(&ui.app.state), BOX);
@@ -89,7 +89,7 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
     );
     click(&mut ui, "Box.glb");
     text(&ui.frame(vec![]), "showcase.json · #16 Spinner");
-    click(&mut ui, "内建 · cube");
+    click(&mut ui, "内建 cube");
     click(&mut ui, "应用模型");
     click(&mut ui, "Save");
     assert_eq!(model(&EditorState::open(&tmp.0).unwrap()), "builtin://cube");
@@ -99,14 +99,14 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
 fn drag_only_accepts_decodable_models_and_preserves_undo() {
     let tmp = fixture();
     let mut ui = workspace(&tmp);
-    drag(&mut ui, "bad.mat", "内建 · cube");
+    drag(&mut ui, "bad.mat", "内建 cube");
     assert!(ui.app.status.as_deref().unwrap_or("").contains(".glb"));
     assert!(!ui.app.state.can_undo());
-    drag(&mut ui, "Fox.gltf", "内建 · cube");
+    drag(&mut ui, "Fox.gltf", "内建 cube");
     assert_eq!(model(&ui.app.state), FOX);
     ui.app.state.undo().unwrap();
     fs::write(tmp.0.join("Resources/Box.glb"), "bad").unwrap();
-    drag(&mut ui, "Box.glb", "内建 · cube");
+    drag(&mut ui, "Box.glb", "内建 cube");
     assert!(ui.app.state.can_redo() && !ui.app.state.can_undo());
     assert_eq!(model(&ui.app.state), "builtin://cube");
 }
@@ -116,7 +116,7 @@ fn preview_rechecks_gltf_buffer_texture_and_metadata() {
     for name in ["Fox.bin", "Texture.png", "Fox.gltf.meta"] {
         let tmp = fixture();
         let mut ui = workspace(&tmp);
-        click(&mut ui, "内建 · cube");
+        click(&mut ui, "内建 cube");
         click(&mut ui, "Fox.gltf");
         let file = tmp.0.join("Resources").join(name);
         fs::remove_file(&file).unwrap();
@@ -226,10 +226,10 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
     click(&mut ui, "应用模型");
     assert!(!ui.app.state.is_dirty());
     click(&mut ui, "Box.glb");
-    click(&mut ui, "内建 · plane");
+    click(&mut ui, "内建 plane");
     click(&mut ui, "应用模型");
     assert_eq!(model(&ui.app.state), "builtin://plane");
-    click(&mut ui, "内建 · plane");
+    click(&mut ui, "内建 plane");
     click(&mut ui, "搜索模型路径");
     ui.frame(vec![egui::Event::Text("resources/box".into())]);
     click(&mut ui, "Box.glb");
@@ -246,7 +246,7 @@ fn gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity() {
     fs::write(&path, fox.replace("Fox.bin", "../../external.bin")).unwrap();
     fs::copy(dir.join("Box.glb.meta"), dir.join("z.glb.meta")).unwrap();
     let mut ui = workspace(&tmp);
-    click(&mut ui, "内建 · cube");
+    click(&mut ui, "内建 cube");
     for item in ["Fox.gltf", "Box.glb"] {
         click(&mut ui, item);
         click(&mut ui, "应用模型");
@@ -263,7 +263,7 @@ fn use_unnumbered_model_and_reject_change_after_preview() {
     let src = tmp.0.join("Resources/Box.glb");
     fs::copy(&src, &path).unwrap();
     let mut ui = workspace(&tmp);
-    click(&mut ui, "内建 · cube");
+    click(&mut ui, "内建 cube");
     click(&mut ui, "local.glb");
     fs::copy(
         tmp.0.join("Resources/Box.glb.meta"),
@@ -313,7 +313,7 @@ fn xgame_model_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "内建 · sphere",
+            "内建 sphere",
             Some(&shot("sphere")),
         );
         press(width, &mut frame, &mut app, "Fox.gltf", None);
@@ -400,7 +400,7 @@ fn xgame_model_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "内建 · sphere",
+            "内建 sphere",
             Some(&shot("references")),
         );
         press(width, &mut frame, &mut app, "应用模型", None);

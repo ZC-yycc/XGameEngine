@@ -120,10 +120,14 @@ impl Component for Material {
             FieldDescriptor::new("base_color", FieldType::Vec4, Value::Vec4([1.0; 4]))
                 .doc("线性基色 RGBA 乘子"),
             FieldDescriptor::new("metallic", FieldType::F32, Value::F64(0.0))
+                .range(0.0, 1.0)
+                .step(0.01)
                 .doc("金属度覆盖值 0..1；写字段会同时置 metallic_override"),
             FieldDescriptor::new("metallic_override", FieldType::Bool, Value::Bool(false))
                 .doc("是否用 metallic 覆盖模型 / 资产金属度"),
             FieldDescriptor::new("roughness", FieldType::F32, Value::F64(0.5))
+                .range(0.0, 1.0)
+                .step(0.01)
                 .doc("粗糙度覆盖值 0..1；写字段会同时置 roughness_override"),
             FieldDescriptor::new("roughness_override", FieldType::Bool, Value::Bool(false))
                 .doc("是否用 roughness 覆盖模型 / 资产粗糙度"),

@@ -218,6 +218,7 @@ impl EditorApp<'_> {
 
     pub(super) fn refresh_assets(&mut self) {
         self.resources = None;
+        self.material_snapshot = None;
         let assets = self.state.browser_assets();
         if self
             .selected_asset

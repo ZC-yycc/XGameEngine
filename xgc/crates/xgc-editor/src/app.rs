@@ -123,6 +123,7 @@ pub struct EditorApp<'a> {
     play_audio: WindowAudio,
     assets: Option<Vec<AssetEntry>>,
     resources: Option<crate::resource_ops::Library>,
+    material_snapshot: Option<inspector::MaterialSnapshot>,
     selected_asset: Option<String>,
     tree: outliner::Tree,
 }
@@ -294,6 +295,7 @@ impl<'a> EditorApp<'a> {
             play_audio: WindowAudio::default(),
             assets: None,
             resources: None,
+            material_snapshot: None,
             selected_asset: None,
             tree: outliner::Tree::default(),
         }

@@ -16,10 +16,12 @@ use xgc_reflect::Component;
 
 mod containers;
 mod details;
+mod material;
 mod scripts;
 mod sections;
 mod values;
 pub(super) use details::Details;
+pub(super) use material::MaterialSnapshot;
 use values::value_editor;
 
 #[cfg(test)]
@@ -155,9 +157,11 @@ impl EditorApp<'_> {
                     }
                 }
                 let all = query.is_empty() || component.name.to_lowercase().contains(&query);
+                let parameters = material::parameters(&component, &query, all);
                 let mut fields = component
                     .fields
                     .iter()
+                    .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
                             || f.schema
@@ -167,7 +171,7 @@ impl EditorApp<'_> {
                     })
                     .map(|field| (&field.schema, &field.value))
                     .peekable();
-                if !all && fields.peek().is_none() {
+                if !all && fields.peek().is_none() && parameters.is_empty() {
                     continue;
                 }
                 any = true;
@@ -195,6 +199,9 @@ impl EditorApp<'_> {
                     if slot.is_some() {
                         self.ensure_resources();
                     }
+                    let inherited = (!parameters.is_empty())
+                        .then(|| self.inherited_material(entity))
+                        .flatten();
                     let resource = slot.and_then(|slot| {
                         self.resources.as_ref().map(|library| ResourceField {
                             slot,
@@ -225,6 +232,14 @@ impl EditorApp<'_> {
                             component: component.id,
                             field,
                         });
+                    }
+                    for parameter in &parameters {
+                        if let Some(field) = parameter.draw(ui, inherited, controls) {
+                            action.get_or_insert(InspectorAction::Edit {
+                                component: component.id,
+                                field,
+                            });
+                        }
                     }
                     if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
@@ -348,6 +363,21 @@ fn field_rows<'a>(
     edit
 }
 
+fn leaf_row(ui: &mut egui::Ui) -> egui::Ui {
+    // 长文本和极端数值只在值列内滚动，不能把同组件后面的行或整个面板撑宽。
+    let (_, rect) = ui.allocate_space(egui::vec2(
+        ui.available_width(),
+        ui.spacing().interact_size.y,
+    ));
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
+    row
+}
+
 fn field_row(
     ui: &mut egui::Ui,
     schema: &FieldSchema,
@@ -386,17 +416,7 @@ fn field_row(
                 containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
             }
             leaf => {
-                // 长文本和极端数值只在值列内滚动，不能把同组件后面的行或整个面板撑宽。
-                let (_, rect) = ui.allocate_space(egui::vec2(
-                    ui.available_width(),
-                    ui.spacing().interact_size.y,
-                ));
-                let mut row = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                );
-                row.set_clip_rect(ui.clip_rect().intersect(rect.expand(1.)));
+                let mut row = leaf_row(ui);
                 let ui = &mut row;
                 let resource = controls
                     .resource
@@ -426,7 +446,7 @@ fn field_row(
                 }
             }
         };
-        details::show(ui, controls, schema, path, value);
+        details::show(ui, controls, schema, path, value, None);
         edit
     })
     .inner

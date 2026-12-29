@@ -89,6 +89,7 @@ pub(super) fn show(
     schema: &FieldSchema,
     path: &str,
     value: &Value,
+    caption: Option<&str>,
 ) {
     let Some(ctx) = controls.context.filter(|c| c.showing(path)) else {
         return;
@@ -118,6 +119,9 @@ pub(super) fn show(
                 }
             });
             // 长值在面板内换行。复制仍取未经截断的原文。
+            if let Some(label) = caption {
+                ui.colored_label(MUTED, label);
+            }
             ui.add(egui::Label::new(&current).wrap());
             let Some(source) = ctx.open.and_then(|d| d.source.as_ref()) else {
                 return;

@@ -10,6 +10,25 @@ use crate::gpu::{GpuContext, GpuError};
 use super::{CameraMatrices, RenderStats, Renderer};
 
 impl Renderer {
+    /// 按当前画质和视图查询已驻留的模型。游戏视图传 None，沿用运行时的相机选择。
+    /// 属性面板不应为查看金属度而重新解码模型，或改变流式加载的淘汰顺序。
+    pub fn resident_view_model(
+        &self,
+        world: &World,
+        entity: EntityId,
+        editor_eye: Option<[f32; 3]>,
+    ) -> Option<&crate::Mesh> {
+        let key = world.key(entity)?;
+        let model = if world.get::<xgc_world::LodGroup>(key).is_some() {
+            // 只取机位，投影宽高比不影响 LOD。
+            let eye = editor_eye.unwrap_or_else(|| game_view_projection(world, 1, 1).1);
+            crate::explain_draw_model(world, key, eye, self.lod_bias).ok()?
+        } else {
+            world.primary_model(key)?
+        };
+        self.meshes.resident(model)
+    }
+
     /// 渲染场景和 HUD。无活动相机时在裁剪空间绘制。
     pub fn render(
         &mut self,

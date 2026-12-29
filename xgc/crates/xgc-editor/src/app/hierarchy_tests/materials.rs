@@ -41,6 +41,90 @@ fn ground(state: &EditorState) -> &Material {
 }
 
 #[test]
+fn inherited_roughness_tracks_binding_toggle_and_history() {
+    let (tmp, mut ui) = fixture();
+    let file = tmp.0.join("Resources/BlueGloss.mat");
+    let before = fs::read(&file).unwrap();
+    click(&mut ui, "Concrete.mat");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "应用材质");
+    let bound = ground(&ui.app.state).clone();
+    ui.app.field_query = "roughness_override".into();
+    let out = ui.frame(vec![]);
+    let row = text(&out, "粗糙度");
+    assert!((row.y - text(&out, "覆盖").y).abs() < 2.);
+    assert!((row.y - text(&out, "实体").y).abs() < 2.);
+    assert!(visible_text(&out, "金属度").is_none());
+    click(&mut ui, "覆盖");
+    let off = ground(&ui.app.state).clone();
+    assert!(!off.roughness_override && !off.metallic_override);
+    assert_eq!(off.roughness, bound.roughness);
+    let out = ui.frame(vec![]);
+    assert_eq!(text(&out, "粗糙度"), row);
+    assert!((row.y - text(&out, "材质").y).abs() < 2.);
+    click(&mut ui, "0.35");
+    assert_eq!(ground(&ui.app.state), &off);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(ground(&ui.app.state), &bound);
+    assert!(ui.app.state.redo().unwrap());
+    text(&ui.frame(vec![]), "0.35");
+    click(&mut ui, "覆盖");
+    assert_eq!(ground(&ui.app.state), &bound);
+    assert_eq!(fs::read(file).unwrap(), before);
+}
+
+#[test]
+fn metallic_search_read_only_play_and_broken_material_use_the_model() {
+    let (tmp, mut ui) = fixture();
+    let file = tmp.0.join("Resources/Concrete.mat");
+    fs::write(&file, "(metallic: 0.72, roughness: 0.27)").unwrap();
+    ui.app.field_query = "金属度".into();
+    let view = ui.frame(vec![]);
+    text(&view, "金属度");
+    text(&view, "0.72");
+    assert!(visible_text(&view, "粗糙度").is_none());
+    click(&mut ui, "覆盖");
+    assert!(ground(&ui.app.state).metallic_override);
+    assert!(ground(&ui.app.state).roughness_override);
+    assert!(ui.app.state.undo().unwrap());
+    ui.app.state.play(Default::default()).unwrap();
+    ui.app.state.select(Some(GROUND));
+    click(&mut ui, "覆盖");
+    assert!(!ground(&ui.app.state).metallic_override);
+    ui.app.state.stop();
+    assert!(!ui.app.state.can_undo());
+    fs::write(&file, "bad material").unwrap();
+    ui.app.refresh_assets();
+    ui.app.field_query = "roughness".into();
+    click(&mut ui, "覆盖");
+    let view = ui.frame(vec![]);
+    text(&view, "模型");
+    text(&view, "0.45");
+    click(&mut ui, "粗糙度");
+    let details = ui.frame(vec![]);
+    text(&details, "render.material.roughness");
+    text(&details, "实体保存值");
+    assert_eq!(fs::read_to_string(file).unwrap(), "bad material");
+}
+
+#[test]
+fn editing_metallic_at_zero_does_not_write_a_negative_value() {
+    let (_tmp, mut ui) = fixture();
+    ui.app.field_query = "metallic".into();
+    click(&mut ui, "覆盖");
+    click(&mut ui, "0.00");
+    ui.frame(vec![super::key(egui::Key::ArrowDown)]);
+    assert_eq!(ground(&ui.app.state).metallic, 0.);
+    ui.frame(vec![super::key(egui::Key::ArrowUp)]);
+    assert_eq!(ground(&ui.app.state).metallic, 0.01);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(ground(&ui.app.state).metallic, 0.);
+    assert!(ground(&ui.app.state).metallic_override);
+    assert!(ui.app.state.undo().unwrap());
+    assert!(!ground(&ui.app.state).metallic_override && !ui.app.state.can_undo());
+}
+
+#[test]
 fn pick_preview_cancel_and_preserve_overrides_through_history_and_reload() {
     let (tmp, mut ui) = fixture();
     let original = ground(&ui.app.state).clone();
@@ -128,6 +212,63 @@ fn missing_material_shows_entity_and_field_without_repairing_files() {
     click(&mut ui, "应用材质");
     assert_eq!(ground(&ui.app.state).asset, BLUE);
     assert!(!path.exists());
+}
+
+#[test]
+#[ignore = "只读打开 XGC_COMPONENT_PROJECT 指向的 XGame，需 wgpu 串行运行"]
+fn material_override_at_three_widths() {
+    use super::gpu;
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_COMPONENT_PROJECT").unwrap());
+    let out = std::env::temp_dir().join("xgc-material-override");
+    fs::create_dir_all(&out).unwrap();
+    for width in [1280, 1440, 1920] {
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.select(Some(GROUND));
+        let original = ground(&state).clone();
+        let mut app = super::EditorApp::new(state, Default::default());
+        let mut frame = gpu::frames(width);
+        let path = |tag: &str| out.join(format!("{tag}-{width}.png"));
+        gpu::press(
+            width,
+            &mut frame,
+            &mut app,
+            "Concrete.mat",
+            Some(&path("start")),
+        );
+        gpu::press(width, &mut frame, &mut app, "BlueGloss.mat", None);
+        gpu::press(width, &mut frame, &mut app, "应用材质", None);
+        app.field_query = "roughness_override".into();
+        gpu::press(width, &mut frame, &mut app, "覆盖", None);
+        let current = ground(&app.state);
+        assert_eq!(current.asset, BLUE);
+        assert!(!current.roughness_override);
+        assert_eq!(current.roughness, original.roughness);
+        app.field_query = "render.material".into();
+        let (first, _) = frame(&mut app, vec![], None);
+        for _ in 0..8 {
+            let (view, _) = frame(&mut app, vec![], None);
+            for label in ["Inspector", "金属度", "粗糙度", "0.35"] {
+                assert_eq!(text(&view, label), text(&first, label));
+            }
+        }
+        gpu::press(
+            width,
+            &mut frame,
+            &mut app,
+            "BlueGloss.mat",
+            Some(&path("asset")),
+        );
+        gpu::press(width, &mut frame, &mut app, "清除引用", None);
+        frame(&mut app, vec![], None);
+        let (model, _) = frame(&mut app, vec![], Some(&path("model")));
+        text(&model, "模型");
+        text(&model, "0.45");
+        for _ in 0..3 {
+            assert!(app.state.undo().unwrap());
+        }
+        assert_eq!(ground(&app.state), &original);
+        assert!(!app.state.can_undo() && !app.state.is_dirty());
+    }
 }
 
 #[test]

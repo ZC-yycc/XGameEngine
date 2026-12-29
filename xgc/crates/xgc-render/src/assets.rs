@@ -245,6 +245,11 @@ impl MeshCache {
         true
     }
 
+    /// 查看当前视口已采用的材质，不触发读盘，也不改变驻留状态。
+    pub fn cached_material(&self, reference: &str) -> Option<&MaterialAsset> {
+        self.materials.get(reference)
+    }
+
     /// 按引用加载 `.mat`；解析不了（文件不存在 / 不是合法 RON）返回 `None`。
     ///
     /// 材质资产给基色加一层乘子，读不到就退回模型材质，
@@ -268,7 +273,7 @@ impl MeshCache {
             self.materials
                 .insert(reference.to_string(), asset.sanitized());
         }
-        Ok(self.materials.get(reference))
+        Ok(self.cached_material(reference))
     }
 
     /// HUD 与体检、打包共用项目直达规则，解析和解码的结果由 Renderer 缓存。

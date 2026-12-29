@@ -29,7 +29,7 @@ pub(super) struct ResourceField<'a> {
 
 fn filename(path: &str) -> String {
     if let Some(name) = path.strip_prefix("builtin://") {
-        format!("内建 · {name}")
+        format!("内建 {name}")
     } else {
         path.rsplit('/').next().unwrap_or(path).to_owned()
     }
