@@ -23,6 +23,7 @@ mod contacts;
 mod explain;
 mod groups;
 mod motion;
+mod outline;
 mod raycast;
 mod slopes;
 mod writeback;
@@ -31,6 +32,7 @@ use characters::CharacterLink;
 use contacts::ContactEvents;
 pub use explain::{ColliderOverlap, OverlapBody};
 use motion::RapierMotionProvider;
+pub use outline::ColliderSnapshot;
 use slopes::{SlopeEntry, SlopeLink, SlopeSignature};
 use writeback::BodyWriteback;
 

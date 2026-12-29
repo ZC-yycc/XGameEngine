@@ -1,0 +1,289 @@
+//! 物理属性共用原字段命令。只读取景、切换形状和保存参数的边界分开核对。
+use super::{text, unsaved::click, visible_text, EditorState, HierarchyUi, World};
+use xgc_world::{PhysicsBody, Transform};
+
+fn panel(body: PhysicsBody, pose: bool) -> HierarchyUi<'static> {
+    let mut world = World::new();
+    let key = if pose {
+        world.spawn((
+            body,
+            Transform {
+                scale: [-2., 3., 4.],
+                ..Default::default()
+            },
+        ))
+    } else {
+        world.spawn((body,))
+    };
+    let id = world.entity(key);
+    let mut ui = HierarchyUi::new(world, 1280);
+    ui.app.state.select(id);
+    ui.app.field_query = "physics.body".into();
+    ui
+}
+
+fn body(state: &EditorState) -> &PhysicsBody {
+    let w = state.world();
+    w.get(w.key(state.selected().unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn shape_switch_preserves_unused_fields_and_uses_one_undo() {
+    let original = PhysicsBody {
+        radius: 1.25,
+        half_height: 2.,
+        ..Default::default()
+    };
+    let mut ui = panel(original.clone(), true);
+    let screen = ui.frame(vec![]);
+    text(&screen, "自动盒体");
+    text(&screen, "2 × 3 × 4 m");
+    for hidden in ["半边长 (m)", "半径 (m)", "柱段半高 (m)"] {
+        assert!(visible_text(&screen, hidden).is_none());
+    }
+    click(&mut ui, "自动盒体");
+    click(&mut ui, "胶囊");
+    let changed = ui.frame(vec![]);
+    text(&changed, "半径 (m)");
+    text(&changed, "柱段半高 (m)");
+    text(&changed, "2.5 × 6.5 × 2.5 m");
+    assert_eq!(
+        body(&ui.app.state),
+        &PhysicsBody {
+            shape: "capsule".into(),
+            ..original.clone()
+        }
+    );
+    ui.app.state.undo().unwrap();
+    assert_eq!(body(&ui.app.state), &original);
+    assert!(ui.app.state.can_redo() && !ui.app.state.can_undo());
+    click(&mut ui, "碰撞范围");
+    assert!(ui.app.state.can_redo() && !ui.app.state.is_dirty());
+}
+
+#[test]
+fn kinds_and_sensors_show_only_effective_fields() {
+    let mut ui = panel(PhysicsBody::default(), true);
+    ui.app.field_query = "物理".into();
+    let screen = ui.frame(vec![]);
+    text(&screen, "按密度计算");
+    text(&screen, "重力倍率");
+    text(&screen, "物理材质");
+    click(&mut ui, "动态");
+    click(&mut ui, "运动学");
+    assert_eq!(body(&ui.app.state).kind, "kinematic");
+    let screen = ui.frame(vec![]);
+    assert!(visible_text(&screen, "质量 (kg)").is_none());
+    assert!(visible_text(&screen, "重力倍率").is_none());
+    click(&mut ui, "仅检测重叠");
+    assert!(body(&ui.app.state).is_sensor);
+    let screen = ui.frame(vec![]);
+    text(&screen, "仅检测重叠");
+    assert!(visible_text(&screen, "摩擦系数").is_none());
+    ui.app.state.undo().unwrap();
+    ui.app.state.undo().unwrap();
+    assert_eq!(body(&ui.app.state), &PhysicsBody::default());
+}
+
+#[test]
+fn no_implicit_transform_or_repair_for_unknown_tokens() {
+    let mut ui = panel(
+        PhysicsBody {
+            kind: "Dynamic".into(),
+            shape: "box".into(),
+            ..Default::default()
+        },
+        false,
+    );
+    let before = ui.app.state.world().world_data();
+    let screen = ui.frame(vec![]);
+    text(&screen, "未知类型，按动态处理");
+    text(&screen, "未知形状，按自动盒体处理");
+    text(&screen, "缺少局部变换");
+    assert!(visible_text(&screen, "聚焦范围").is_none());
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert!(!ui.app.state.can_undo());
+    click(&mut ui, "添加局部变换");
+    let world = ui.app.state.world();
+    assert!(world.has::<Transform>(world.key(ui.app.state.selected().unwrap()).unwrap()));
+    ui.app.state.undo().unwrap();
+    assert_eq!(ui.app.state.world().world_data(), before);
+}
+
+#[test]
+fn bad_dimensions_are_read_only_for_the_preview() {
+    let mut ui = panel(
+        PhysicsBody {
+            shape: "cylinder".into(),
+            radius: -1.,
+            ..Default::default()
+        },
+        true,
+    );
+    let screen = ui.frame(vec![]);
+    text(&screen, "半径须大于零");
+    assert!(visible_text(&screen, "聚焦范围").is_none());
+    assert_eq!(body(&ui.app.state).radius, -1.);
+    assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn play_reports_invalid_cylinder_before_building_it() {
+    let mut ui = panel(
+        PhysicsBody {
+            shape: "cylinder".into(),
+            radius: -1.,
+            ..Default::default()
+        },
+        true,
+    );
+    let error = ui.app.state.play(Default::default()).unwrap_err();
+    assert!(
+        error.contains("半径须大于零") && error.contains("#0"),
+        "{error}"
+    );
+    assert!(!ui.app.state.is_playing() && !ui.app.state.can_undo());
+}
+
+#[test]
+fn decreasing_a_radius_to_zero_keeps_the_last_valid_dimension() {
+    let mut ui = panel(
+        PhysicsBody {
+            shape: "ball".into(),
+            radius: 0.01,
+            ..Default::default()
+        },
+        true,
+    );
+    ui.app.field_query = "radius".into();
+    click(&mut ui, "0.01");
+    let focus = ui.ctx.memory(|m| m.focused()).unwrap();
+    ui.frame(vec![super::key(super::egui::Key::ArrowDown)]);
+    assert_eq!(ui.ctx.memory(|m| m.focused()), Some(focus));
+    assert_eq!(ui.app.status.as_deref(), Some("半径须大于零"));
+    assert_eq!(body(&ui.app.state).radius, 0.01);
+    assert!(!ui.app.state.can_undo());
+    ui.frame(vec![super::key(super::egui::Key::ArrowUp)]);
+    assert_eq!(body(&ui.app.state).radius, 0.02);
+    ui.app.state.undo().unwrap();
+    assert!(ui.app.state.can_redo());
+}
+
+#[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT 和 XGC_PHYSICS_OUTPUT。只修改内存草稿"]
+fn collider_controls_at_three_widths() {
+    use super::{
+        egui,
+        gpu::{frames, press},
+        EditorApp, EntityId,
+    };
+    use crate::app::theme::{GOLD, GREEN};
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let dir = PathBuf::from(std::env::var_os("XGC_PHYSICS_OUTPUT").unwrap());
+    let edges = |out: &egui::FullOutput, color| {
+        out.shapes
+            .iter()
+            .filter(|item| {
+                matches!(&item.shape, egui::Shape::LineSegment { stroke, .. }
+                if stroke.width == 1.25 && stroke.color == egui::epaint::ColorMode::Solid(color))
+            })
+            .count()
+    };
+    for width in [1280, 1440, 1920] {
+        let shot = |name: &str| dir.join(format!("{name}-{width}.png"));
+        let mut frame = frames(width);
+        let mut state = EditorState::load(&root, false).unwrap();
+        let before = state.world().world_data();
+        state.select(Some(EntityId::from_raw(17)));
+        let mut app = EditorApp::new(state, Default::default());
+        app.field_query = "物理".into();
+        frame(&mut app, vec![], None);
+        let (screen, area) = frame(&mut app, vec![], None);
+        assert_eq!(edges(&screen, GREEN), 0);
+        text(&screen, "球体");
+        press(width, &mut frame, &mut app, "聚焦范围", None);
+        let (ball, canvas) = frame(&mut app, vec![], Some(&shot("ball")));
+        assert_eq!(canvas, area);
+        assert_eq!(edges(&ball, GREEN), 144);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+        press(width, &mut frame, &mut app, "球体", None);
+        press(width, &mut frame, &mut app, "胶囊", Some(&shot("choices")));
+        assert_eq!(body(&app.state).shape, "capsule");
+        press(width, &mut frame, &mut app, "聚焦范围", None);
+        let (capsule, canvas) = frame(&mut app, vec![], Some(&shot("capsule")));
+        assert_eq!(canvas, area);
+        assert!(edges(&capsule, GREEN) > 144);
+        let focus = text(&capsule, "聚焦范围");
+        for _ in 0..4 {
+            let (screen, canvas) = frame(&mut app, vec![], None);
+            assert_eq!(text(&screen, "聚焦范围"), focus);
+            assert_eq!(canvas, area);
+        }
+        press(width, &mut frame, &mut app, "仅检测重叠", None);
+        let (sensor, _) = frame(&mut app, vec![], Some(&shot("sensor")));
+        assert_eq!(edges(&sensor, GOLD), edges(&capsule, GREEN));
+        assert_eq!(edges(&sensor, GREEN), 0);
+        press(width, &mut frame, &mut app, "碰撞", None);
+        let (hide, _) = frame(&mut app, vec![], None);
+        assert_eq!(edges(&hide, GOLD), 0);
+        app.state.undo().unwrap();
+        app.state.undo().unwrap();
+        assert_eq!(app.state.world().world_data(), before);
+        for (id, label, name) in [
+            (21, "圆柱", "cylinder"),
+            (15, "自动盒体", "child"),
+            (12, "盒体", "ground"),
+        ] {
+            app.state.select(Some(EntityId::from_raw(id)));
+            press(width, &mut frame, &mut app, "聚焦范围", None);
+            let (screen, canvas) = frame(&mut app, vec![], Some(&shot(name)));
+            text(&screen, label);
+            if id == 15 {
+                text(&screen, "0.48 × 0.48 × 0.48 m");
+            }
+            assert_eq!(canvas, area);
+            if id == 21 {
+                assert!(edges(&screen, GREEN) > 12);
+            } else {
+                assert_eq!(edges(&screen, GREEN), 12);
+            }
+        }
+        assert!(app.state.can_redo() && !app.state.is_dirty());
+        assert_eq!(app.state.world().world_data(), before);
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.open_scene("scenes/character.json").unwrap();
+        state.select(Some(EntityId::from_raw(4)));
+        app.state = state;
+        app.reset_asset_renderer();
+        app.field_query = "碰撞".into();
+        press(width, &mut frame, &mut app, "聚焦范围", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("trigger")));
+        text(&screen, "仅检测重叠");
+        assert_eq!(edges(&screen, GOLD), 12);
+        assert!(!app.state.is_dirty());
+    }
+}
+
+#[test]
+fn show_size_without_float_noise_and_keep_valid_capsule_zero() {
+    let mut ui = panel(
+        PhysicsBody {
+            shape: "capsule".into(),
+            radius: 0.8 * 0.3,
+            half_height: 0.,
+            ..Default::default()
+        },
+        true,
+    );
+    let screen = ui.frame(vec![]);
+    text(&screen, "0.48 × 0.48 × 0.48 m");
+    text(&screen, "聚焦范围");
+    assert!(!ui.app.state.is_dirty());
+    ui.app.state.play(Default::default()).unwrap();
+    let play = ui.frame(vec![]);
+    assert!(visible_text(&play, "聚焦范围").is_none());
+    assert!(visible_text(&play, "实际尺寸").is_none());
+    ui.app.state.stop();
+    assert!(!ui.app.state.is_dirty());
+}

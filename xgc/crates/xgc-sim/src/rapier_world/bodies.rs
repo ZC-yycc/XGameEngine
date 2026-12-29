@@ -8,7 +8,7 @@ use rapier3d::na::{Isometry3, Matrix3, Matrix4, Rotation3, Translation3, UnitQua
 use rapier3d::prelude::*;
 
 use xgc_base::{EntityId, EntityKey};
-use xgc_world::{BodyKind, Parent, PhysicsBody, Transform, World};
+use xgc_world::{BodyKind, BodyShape, Parent, PhysicsBody, Transform, World};
 
 use super::RapierWorld;
 
@@ -453,31 +453,31 @@ pub(super) fn isometry(transform: &Transform) -> Isometry3<f32> {
 }
 
 /// 解析求出形状和单位密度下的质量。
-fn collider_shape(def: &PhysicsBody, scale: [f32; 3]) -> (SharedShape, f32) {
-    match def.shape.as_str() {
-        "ball" => {
+pub(super) fn collider_shape(def: &PhysicsBody, scale: [f32; 3]) -> (SharedShape, f32) {
+    match def.shape() {
+        BodyShape::Ball => {
             let shape = SharedShape::ball(def.radius);
             let mass = 4.0 / 3.0 * std::f32::consts::PI * def.radius.powi(3);
             (shape, mass)
         }
-        "capsule" => {
+        BodyShape::Capsule => {
             let shape = SharedShape::capsule_y(def.half_height, def.radius);
             let cylinder = std::f32::consts::PI * def.radius.powi(2) * 2.0 * def.half_height;
             let sphere = 4.0 / 3.0 * std::f32::consts::PI * def.radius.powi(3);
             (shape, cylinder + sphere)
         }
-        "cylinder" => {
+        BodyShape::Cylinder => {
             let shape = SharedShape::cylinder(def.half_height, def.radius);
             let mass = std::f32::consts::PI * def.radius.powi(2) * 2.0 * def.half_height;
             (shape, mass)
         }
-        "cuboid" => {
+        BodyShape::Cuboid => {
             let [hx, hy, hz] = def.half_extents;
             let shape = SharedShape::cuboid(hx, hy, hz);
             (shape, 8.0 * hx * hy * hz)
         }
-        // Auto 形状取各轴世界缩放绝对值作为半边长，下限为 1e-3。
-        _ => {
+        // 自动盒体按世界缩放的绝对值取整边长，整边长下限为 1e-3。
+        BodyShape::Auto => {
             let half = [
                 scale[0].abs().max(1e-3) * 0.5,
                 scale[1].abs().max(1e-3) * 0.5,

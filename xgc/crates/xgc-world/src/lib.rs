@@ -72,7 +72,7 @@ pub use particle_components::{
 };
 pub use parts::WriteSet;
 pub use physics_commands::{PhysicsInput, DEFAULT_GRAVITY};
-pub use physics_components::{BodyKind, PhysicsBody};
+pub use physics_components::{BodyKind, BodyShape, PhysicsBody};
 pub use prefab_components::PrefabInstance;
 pub use prefab_ops::{
     apply_prefab_overrides, detach_prefab_sources, instantiate_prefab, instantiate_prefab_with_ids,

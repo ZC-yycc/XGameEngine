@@ -6,7 +6,7 @@ use std::time::Duration;
 use xgc_host::{asset_paths, project_input_map, FixedStepClock, ScriptedRunner};
 use xgc_host::{native::NativePluginTrust, window::WindowInput};
 use xgc_sim::{FrameRecord, InputMap, InputState};
-use xgc_world::World;
+use xgc_world::{PhysicsBody, Transform, World};
 
 use crate::{
     play_log::{Kind, PlayLog},
@@ -51,6 +51,20 @@ impl EditorState {
     }
 
     fn begin_play(&mut self, trust: NativePluginTrust<'_>) -> Result<(), String> {
+        // 例如负半径的圆柱会在后端构造时触发断言。只拦截本场景实际要建的形状。
+        let mut invalid = None;
+        self.world.for_each::<PhysicsBody>(|key, body| {
+            if invalid.is_none() && self.world.has::<Transform>(key) {
+                if let (Some(id), Err(reason)) =
+                    (self.world.entity(key), body.validate_dimensions())
+                {
+                    invalid = Some(format!("#{id} physics.body {reason}"));
+                }
+            }
+        });
+        if let Some(error) = invalid {
+            return Err(error);
+        }
         let declarations = self.project.as_ref().map_or(&[][..], |project| {
             project.manifest().native_plugins.as_slice()
         });

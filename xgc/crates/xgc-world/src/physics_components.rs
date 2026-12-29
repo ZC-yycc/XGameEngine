@@ -1,4 +1,4 @@
-//! 物理侧数据组件：只存作者参数，solver / 后端在后续接。
+//! 物理组件保存作者参数。编辑器与建体共用字符串取值和未知值的判据。
 
 use xgc_reflect::{Component, ComponentId, FieldDescriptor, FieldType, Value};
 
@@ -47,13 +47,45 @@ pub enum BodyKind {
 }
 
 impl BodyKind {
+    pub const OPTIONS: [(Self, &'static str); 3] = [
+        (Self::Static, "static"),
+        (Self::Dynamic, "dynamic"),
+        (Self::Kinematic, "kinematic"),
+    ];
+
     /// 未知字符串一律按 `Dynamic` 处理。
     pub fn parse(kind: &str) -> Self {
-        match kind {
-            "static" => BodyKind::Static,
-            "kinematic" => BodyKind::Kinematic,
-            _ => BodyKind::Dynamic,
-        }
+        Self::OPTIONS
+            .into_iter()
+            .find(|&(_, name)| name == kind)
+            .map_or(Self::Dynamic, |(k, _)| k)
+    }
+}
+
+/// 场景中的形状选择。自动盒体与显式盒体的尺寸来源不同。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyShape {
+    Auto,
+    Cuboid,
+    Ball,
+    Capsule,
+    Cylinder,
+}
+
+impl BodyShape {
+    pub const OPTIONS: [(Self, &'static str); 5] = [
+        (Self::Auto, "auto"),
+        (Self::Cuboid, "cuboid"),
+        (Self::Ball, "ball"),
+        (Self::Capsule, "capsule"),
+        (Self::Cylinder, "cylinder"),
+    ];
+
+    pub fn parse(shape: &str) -> Self {
+        Self::OPTIONS
+            .into_iter()
+            .find(|&(_, name)| name == shape)
+            .map_or(Self::Auto, |(s, _)| s)
     }
 }
 
@@ -64,6 +96,25 @@ impl PhysicsBody {
 
     pub fn is_dynamic(&self) -> bool {
         self.kind() == BodyKind::Dynamic
+    }
+
+    pub fn shape(&self) -> BodyShape {
+        BodyShape::parse(&self.shape)
+    }
+
+    /// 只检查当前形状实际读取的字段。胶囊柱段允许退化为零，球冠仍有体积。
+    pub fn validate_dimensions(&self) -> Result<(), &'static str> {
+        use BodyShape::*;
+        let positive = |v: f32| v.is_finite() && v > 0.;
+        match self.shape() {
+            Cuboid if !self.half_extents.into_iter().all(positive) => Err("半边长须大于零"),
+            Ball | Capsule | Cylinder if !positive(self.radius) => Err("半径须大于零"),
+            Cylinder if !positive(self.half_height) => Err("半高须大于零"),
+            Capsule if !self.half_height.is_finite() || self.half_height < 0. => {
+                Err("柱段半高不能为负")
+            }
+            _ => Ok(()),
+        }
     }
 
     fn string_field(&self, field: &str) -> Option<&str> {

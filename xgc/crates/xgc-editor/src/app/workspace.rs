@@ -295,6 +295,31 @@ impl EditorApp<'_> {
                 {
                     self.focus_selection();
                 }
+                if ui.available_width() >= 32. {
+                    let label = if ui.available_width() >= 70. {
+                        "碰撞"
+                    } else {
+                        ""
+                    };
+                    let has_body = self
+                        .state
+                        .selected()
+                        .and_then(|id| self.state.world().key(id))
+                        .is_some_and(|k| self.state.world().has::<xgc_world::PhysicsBody>(k));
+                    let enabled = !self.state.is_playing() && (self.show_collision || has_body);
+                    let tint = if enabled { INK } else { MUTED };
+                    if ui
+                        .add_enabled_ui(enabled, |ui| {
+                            tool(ui, Icon::Cube, label, tint, self.show_collision && enabled)
+                        })
+                        .inner
+                        .on_hover_text("显示或隐藏所选刚体的碰撞范围")
+                        .on_disabled_hover_text("编辑时选中带有 physics.body 的对象")
+                        .clicked()
+                    {
+                        self.show_collision = !self.show_collision;
+                    }
+                }
             });
         });
     }

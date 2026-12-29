@@ -2,6 +2,34 @@
 use super::{egui, FieldSchema, Value};
 use crate::app::theme::AXES;
 
+/// 选项保存原始字段值。当前字符串未登记时只提示，等用户明确选择再提交。
+pub(super) fn choice<'a>(
+    ui: &mut egui::Ui,
+    current: &str,
+    editable: bool,
+    options: impl Clone + Iterator<Item = (&'a str, &'a str)>,
+) -> Option<Value> {
+    let mut next = current;
+    let label = options
+        .clone()
+        .find(|(value, _)| *value == current)
+        .map_or("未知值", |(_, label)| label);
+    ui.add_enabled_ui(editable, |ui| {
+        egui::ComboBox::from_id_salt("field-choice")
+            .width(ui.available_width())
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                for (value, label) in options {
+                    ui.selectable_value(&mut next, value, label)
+                        .on_hover_text(value);
+                }
+            })
+            .response
+            .on_hover_text(current);
+    });
+    (editable && next != current).then(|| Value::String(next.into()))
+}
+
 pub(super) fn value_editor(
     ui: &mut egui::Ui,
     value: &Value,
@@ -79,7 +107,12 @@ fn edit_number<N: egui::emath::Numeric + PartialEq>(
         // 快照只在用户操作后修改，单纯显示时保留原值。
         drag = drag.range(min..=max).clamp_existing_to_range(false);
     }
-    if !ui.add(drag).changed() {
+    let response = ui.add(drag);
+    if response.gained_focus() {
+        // 点击后再排一次文本输入态，让紧随点击的首个方向键只调数值，不跳到相邻字段。
+        ui.ctx().request_discard("数值输入焦点");
+    }
+    if !response.changed() {
         return false;
     }
     if let Some((min, max)) = bounds {

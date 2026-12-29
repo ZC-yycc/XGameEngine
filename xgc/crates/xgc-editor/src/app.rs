@@ -21,6 +21,7 @@ mod scene_manager;
 mod scene_prompt;
 mod theme;
 mod toolbar;
+mod wire;
 mod workspace;
 
 #[cfg(test)]
@@ -97,6 +98,7 @@ pub struct EditorApp<'a> {
     fonts_installed: bool,
     viewport: Option<Viewport>,
     camera_preview: camera_preview::Preview,
+    show_collision: bool,
     orbit: navigation::Orbit,
     object_query: String,
     field_query: String,
@@ -273,6 +275,7 @@ impl<'a> EditorApp<'a> {
             fonts_installed: false,
             viewport: None,
             camera_preview: Default::default(),
+            show_collision: false,
             object_query: String::new(),
             field_query: String::new(),
             field_details: None,
@@ -651,8 +654,9 @@ impl<'a> EditorApp<'a> {
         if self.state.is_playing() {
             self.gizmo = None;
         } else {
-            self.camera_preview
-                .frustum(&painter, rect, self.orbit.view(size).0);
+            let view = self.orbit.view(size).0;
+            self.camera_preview.frustum(&painter, rect, view);
+            self.draw_collider(&painter, rect, view);
             self.paint_gizmo(&painter, rect, &response, size);
             self.compass(&painter, rect);
             if let Some(panel) = overlay {

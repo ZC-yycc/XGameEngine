@@ -2,7 +2,7 @@
 
 use crate::{resource_ops::Binding, ComponentRow};
 use std::cell::Cell;
-use xgc_world::{GlobalTransform, MeshRenderer};
+use xgc_world::{GlobalTransform, MeshRenderer, PhysicsBody};
 
 use eframe::egui;
 use xgc_reflect::{FieldSchema, Value};
@@ -24,13 +24,14 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
             _ => None,
         };
     }
-    audio::label(id, path)
+    audio::label(id, path).or_else(|| physics::label(id, path))
 }
 
 mod audio;
 mod containers;
 mod details;
 mod material;
+mod physics;
 mod scripts;
 mod sections;
 mod values;
@@ -186,6 +187,16 @@ impl EditorApp<'_> {
             let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
                 audio::prepare(&mut component);
+                let physics = component.id == PhysicsBody::ID.0;
+                if physics {
+                    let world = self.state.world();
+                    if let Some(body) = world
+                        .key(entity)
+                        .and_then(|key| world.get::<PhysicsBody>(key))
+                    {
+                        physics::prepare(&mut component, body);
+                    }
+                }
                 // 先选共享材质，再看逐实体覆盖。只调整属性快照，保留持久化字段次序。
                 if component.id == xgc_world::Material::ID.0 && self.state.project_root().is_some()
                 {
@@ -199,6 +210,7 @@ impl EditorApp<'_> {
                 }
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
+                    || (physics && matches!(query.as_str(), "物理" | "碰撞" | "刚体"))
                     || (has_camera
                         && query == "相机"
                         && (component.id == xgc_world::Camera::ID.0
@@ -333,6 +345,11 @@ impl EditorApp<'_> {
                     if let Some(request) = context.action.into_inner() {
                         action.get_or_insert(request);
                     }
+                    if physics {
+                        if let Some(request) = self.collider_controls(ui, entity) {
+                            action.get_or_insert(request);
+                        }
+                    }
                     ui.add_space(2.);
                 });
             }
@@ -361,6 +378,9 @@ impl EditorApp<'_> {
                         Ok(()) => format!("已移除 {name}"),
                         Err(err) => err,
                     })
+                }
+                InspectorAction::Edit { component, field } if component == PhysicsBody::ID.0 => {
+                    self.edit_body_field(entity, field).err()
                 }
                 InspectorAction::Edit { component, field } => self
                     .state
@@ -514,6 +534,14 @@ fn field_row(
                 {
                     ctx.parent_link(ui, leaf);
                     None
+                } else if controls
+                    .context
+                    .is_some_and(|c| c.component == PhysicsBody::ID.0)
+                {
+                    physics::draw(ui, schema, leaf, controls.editable).map(|value| FieldEdit {
+                        path: path.to_owned(),
+                        value,
+                    })
                 } else if path != "clip"
                     && controls
                         .context

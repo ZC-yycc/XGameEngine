@@ -110,7 +110,7 @@ cargo test --manifest-path xgc/Cargo.toml -p xgc-editor --lib gizmo_tests --lock
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- camera_preview:: hierarchy_tests::camera::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- camera_preview:: hierarchy_tests::camera:: wire::
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_CAMERA_OUTPUT = (New-Item -ItemType Directory -Path "tmp/camera-$([guid]::NewGuid())" -Force).FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored camera_preview_matches_game_edges camera_framing_at_three_widths
@@ -121,6 +121,25 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 在画面上滚动、从标题左上角内侧 2 像素处右拖，观察机位应保持不动。点击画面返回相机，关闭后从属性重新打开。检查视口尺寸、世界数据、撤销和未保存状态。
 
 Windows 实窗另用 XGame 临时副本。先不改值保存一次，留作序列化对照。搜索 `camera` 回车，查看视锥并固定画面，再搜索 `spinner` 回车。点击预览返回相机，取消启用，撤销、重做，检查保存前文件未变。保存并重开，重复上述操作重新启用。每次对照 `showcase.json`，只应改变 #35 的 `active`、实体版本和场景版本。窗口拉窄后可能保留侧栏宽度，按实窗图钉位置点击。
+
+## 刚体与碰撞范围
+
+在仓库根目录执行。前两组核对形状、属性和编辑历史，最后一组需要 GPU 和已准备的 XGame，仅在内存中编辑。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --lib rapier_world::outline
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- hierarchy_tests::physics:: wire::
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_PHYSICS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/physics-$([guid]::NewGuid())" -Force).FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored collider_controls_at_three_widths
+```
+
+- [后端对照](../../crates/xgc-sim/src/rapier_world/outline.rs)在父级旋转、镜像缩放和过期世界变换下，检查五种形状及未知形状。逐轴核对本体尺寸、建体后的世界包围盒与轮廓极值。
+- [面板操作](../../crates/xgc-editor/src/app/hierarchy_tests/physics.rs)核对切换刚体、形状、触发器后有效字段和撤销结果。缺少局部变换需主动添加，未知值只提示。半径 0.01 连按下、上键，第一次拒绝零且留在本字段，第二次只增加一步。柱段半高为零的胶囊可预览，负半径圆柱在 Play 前提示实体编号。
+- 在 1280、1440、1920 三档各核对八张图。展示场景的 `ball`、`choices`、`capsule` 和 `sensor` 应保留 Bouncer 的球形网格，线框随碰撞形状和触发器切换。隐藏线框，撤销两次后保留重做。再看 `cylinder`、`child`、`ground` 和角色场景的 `trigger`，核对圆柱高 3 m、子级整边长 0.48 m、地面 24 × 1 × 24 m、触发区 1 × 2 × 4 m。
+
+Windows 实窗只操作独立副本。先无改动保存一次作为对照，选展示场景的 #17，属性搜索 `physics`，将球体切为胶囊并聚焦范围。撤销、重做，核对保存前磁盘不变。保存并重开后切回球体，重复验证。每次只应改变 #17 的 `physics.body.shape`、实体版本和场景版本。
 
 ## 模型和子树聚焦
 

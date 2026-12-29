@@ -130,20 +130,12 @@ pub(super) fn draw(
                 .on_hover_text(hint);
             edited
         }
-        ("bus", Value::String(current)) => {
-            let mut next = current.as_str();
-            ui.add_enabled_ui(editable, |ui| {
-                egui::ComboBox::from_id_salt("audio-bus")
-                    .width(ui.available_width())
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for bus in AudioSource::BUS_NAMES {
-                            ui.selectable_value(&mut next, bus, bus);
-                        }
-                    });
-            });
-            (editable && next != current).then(|| Value::String(next.into()))
-        }
+        ("bus", Value::String(current)) => super::values::choice(
+            ui,
+            current,
+            editable,
+            AudioSource::BUS_NAMES.into_iter().map(|bus| (bus, bus)),
+        ),
         (_, Value::Bool(current)) => {
             let mut next = *current;
             ui.add_enabled_ui(editable, |ui| {

@@ -215,6 +215,7 @@ impl EditorApp<'_> {
         self.tree = Default::default();
         self.source_audition = Default::default();
         self.camera_preview.reset();
+        self.show_collision = false;
         self.last_selection = None;
         self.original_color = None;
         self.reveal_field = None;

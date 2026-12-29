@@ -10,7 +10,7 @@ use xgc_world::World;
 mod tests;
 
 pub(super) struct Orbit {
-    pending_focus: Option<EntityId>,
+    pending_focus: Option<(EntityId, Option<Bounds>)>,
     center: [f32; 3],
     radius: f32,
     yaw: f32,
@@ -19,6 +19,10 @@ pub(super) struct Orbit {
 }
 
 impl Orbit {
+    pub(super) fn focus_collider(&mut self, id: EntityId, (min, max): ([f32; 3], [f32; 3])) {
+        self.pending_focus = Some((id, Some(Bounds { min, max })));
+    }
+
     /// 从斜后方观察镜头。远裁剪面通常远超场景尺寸，按当前构图距离取景。
     pub(super) fn inspect_camera(&mut self, eye: [f32; 3], forward: [f32; 3]) {
         let distance = eye.iter().map(|v| v * v).sum::<f32>().sqrt().max(3.);
@@ -121,10 +125,14 @@ impl Orbit {
         renderer: &mut Renderer,
         size: [u32; 2],
     ) -> Result<(), GpuError> {
-        let Some(id) = self.pending_focus.take() else {
+        let Some((id, bounds)) = self.pending_focus.take() else {
             return Ok(());
         };
         if state.is_playing() || state.selected() != Some(id) {
+            return Ok(());
+        }
+        if let Some(bounds) = bounds {
+            self.frame_bounds(bounds, size);
             return Ok(());
         }
         let ids = tree.branch(state, id);
@@ -142,7 +150,7 @@ impl Orbit {
 
 impl EditorApp<'_> {
     pub(super) fn focus_selection(&mut self) {
-        self.orbit.pending_focus = self.state.selected();
+        self.orbit.pending_focus = self.state.selected().map(|id| (id, None));
     }
 
     pub(super) fn navigate(&mut self, response: &egui::Response, size: [u32; 2]) {
