@@ -31,11 +31,13 @@ mod native_plugins;
 mod output;
 pub(crate) use output::is_link;
 mod recent;
+mod settings;
 pub use native_plugins::{
     audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,
     NativePluginGrant, VerifiedNativePlugin,
 };
 pub use recent::RecentProjects;
+pub use settings::ProjectSettings;
 mod prefab_apply;
 pub(crate) use prefab_apply::save_value_prefab_if_unchanged;
 pub use prefab_apply::{has_pending_prefab_apply, PrefabSceneChange};
@@ -45,6 +47,13 @@ pub const PROJECT_FORMAT_VERSION: u32 = 5;
 const PROJECT_FILE: &str = "project.xgc";
 const PROJECT_LOCK: &str = ".xgc-project.lock";
 const PROJECT_CONFLICT: &str = "项目清单已被外部修改；请重新打开项目";
+
+impl StoreError {
+    /// 让宿主区分清单并发冲突与字段或权限错误，不依赖本地化的显示文本。
+    pub fn is_project_conflict(&self) -> bool {
+        matches!(self, Self::Format(reason) if reason == PROJECT_CONFLICT)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

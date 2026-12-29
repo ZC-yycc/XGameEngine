@@ -33,8 +33,8 @@ impl EditorApp<'_> {
         if self.state.is_playing() || self.state.is_dirty() {
             return Err("Stop Play and save the scene first".into());
         }
-        if self.windows.pending_order() {
-            return Err("Save or cancel Scene List changes first".into());
+        if let Some((_, message)) = self.windows.pending_change() {
+            return Err(message.into());
         }
         let session = self.state.project.as_ref().ok_or("Open a project first")?;
         let cli = std::env::current_exe()
@@ -90,7 +90,7 @@ impl EditorApp<'_> {
             return;
         };
         let busy = panel.running();
-        let pending = self.windows.pending_order();
+        let pending = self.windows.pending_change();
         let mut close = false;
         let mut scenes = false;
         egui::ScrollArea::vertical()
@@ -133,8 +133,8 @@ impl EditorApp<'_> {
                         std::mem::take(&mut panel.focus),
                     );
                 });
-                if pending {
-                    ui.colored_label(GOLD, "Save or cancel Scene List changes first");
+                if let Some((_, message)) = pending {
+                    ui.colored_label(GOLD, message);
                 } else if self.state.is_playing() {
                     ui.colored_label(GOLD, "Stop Play first");
                 } else if self.state.is_dirty() {
@@ -160,7 +160,10 @@ impl EditorApp<'_> {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
-                            !busy && !pending && !self.state.is_playing() && !self.state.is_dirty(),
+                            !busy
+                                && pending.is_none()
+                                && !self.state.is_playing()
+                                && !self.state.is_dirty(),
                             egui::Button::new("Export"),
                         )
                         .clicked()

@@ -1,4 +1,4 @@
-//! 作者入口只新增文件、调整场景登记，不经由通用清单保存覆盖别的会话。
+//! 新建工程和场景登记不经由通用清单保存覆盖别的会话。其他工程选项见 settings。
 use super::{
     manifest_text,
     output::{is_link, new_directory, Output},

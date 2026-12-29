@@ -106,7 +106,7 @@ impl EditorApp<'_> {
                     });
                     self.windows.close(Tab::Scenes);
                 }
-                Err(err) => manager.error = Some(err.to_string()),
+                Err(err) => manager.error = Some(super::windows::settings_error(&err, true).into()),
             }
         }
     }

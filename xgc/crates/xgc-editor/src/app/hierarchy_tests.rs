@@ -135,7 +135,8 @@ impl<'a> HierarchyUi<'a> {
 fn visible_text(output: &egui::FullOutput, text: &str) -> Option<egui::Pos2> {
     output.shapes.iter().find_map(|item| match &item.shape {
         Shape::Text(shape) if shape.galley.text() == text => {
-            let pos = shape.pos + shape.galley.size() * 0.5;
+            // 右对齐文字的原点在右端，不能总向右加半个宽度。
+            let pos = shape.pos + shape.galley.rect.center().to_vec2();
             item.clip_rect.contains(pos).then_some(pos)
         }
         _ => None,

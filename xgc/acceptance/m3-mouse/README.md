@@ -212,6 +212,23 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
 - 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
 
+## 工程设置
+
+从仓库根目录运行。按[工程设置](../../docs/user-guide.md#工程设置)操作，确保独立播放器和同目录 CLI 都是当前构建。按本机实际位置替换路径。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/project-settings-$([guid]::NewGuid())").FullName
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player --bins
+$env:XGC_PLAYER = (Resolve-Path xgc/target/debug/xgc-player.exe).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture projects::settings:: docked_windows_
+```
+
+- 对照三档 `read-*`、`name-*`、`graphics-*`、`quality-*` 和 `right-*`。在 XGame 改动色调映射后只隐藏再取消，检查 `hidden-*`、`recovered-*` 以及全部源文件的修改时间、内容摘要。
+- 仅在临时工程保存。验证改名不修改游戏身份，另一会话领号不丢失。工程和场景列表各留一份草稿，分别从底栏找回。尝试换工程、导出和退出。另一会话改变清单时拒绝写入，显示英文提示并保留输入。
+- 对照提交前后游戏相机纹理。在临时工程打包，源码目录与整包各交给独立播放器，回放一帧并核对像素。
+
 ## 场景工具偏好
 
 从仓库根运行，按[场景工具偏好](../../docs/user-guide.md#场景工具偏好)检查底部和右侧。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。

@@ -259,6 +259,23 @@ impl EditorApp<'_> {
             };
             ui.colored_label(color, mode);
             ui.separator();
+            // 保存场景不提交工程设置。收起工作区后仍给每份草稿一个可点击的返回入口。
+            let order = self.windows.pending_order();
+            let settings = self.windows.pending_settings();
+            if order
+                && ui
+                    .button(RichText::new("Scene List draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(super::windows::Tab::Scenes);
+            }
+            if settings
+                && ui
+                    .button(RichText::new("Settings draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(super::windows::Tab::Project);
+            }
             let path = self.state.path().map(|p| p.to_string_lossy());
             let text = self
                 .status
@@ -276,7 +293,14 @@ impl EditorApp<'_> {
                 if self.state.is_dirty() {
                     ui.colored_label(GOLD, "Unsaved");
                 } else {
-                    ui.colored_label(MUTED, "No changes");
+                    ui.colored_label(
+                        MUTED,
+                        if order || settings {
+                            "Scene clean"
+                        } else {
+                            "No changes"
+                        },
+                    );
                 }
                 ui.separator();
                 ui.colored_label(MUTED, format!("{} objects", self.state.world().len()));

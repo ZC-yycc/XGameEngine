@@ -3,7 +3,9 @@ use super::{scene_manager::SceneManager, theme::*, EditorApp};
 use eframe::egui::{self, Align, Layout, Ui};
 
 mod layout;
+mod project;
 mod settings;
+pub(super) use project::settings_error;
 use settings::Settings;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -35,6 +37,7 @@ pub(super) struct Windows {
     right: bool,
     preferences: Settings,
     project: Settings,
+    draft: Option<project::Draft>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
     pub(super) export: Option<super::export_game::Export>,
@@ -53,6 +56,23 @@ impl Windows {
         self.scenes.as_ref().is_some_and(SceneManager::dirty)
     }
 
+    pub(super) fn pending_settings(&self) -> bool {
+        self.draft.as_ref().is_some_and(project::Draft::dirty)
+    }
+
+    pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.pending_order() {
+            Some((Tab::Scenes, "Save or cancel Scene List changes first"))
+        } else if self.pending_settings() {
+            Some((
+                Tab::Project,
+                "Save or cancel Project Settings changes first",
+            ))
+        } else {
+            None
+        }
+    }
+
     pub(super) fn at_bottom(&self) -> bool {
         self.active.is_some() && !self.right
     }
@@ -67,6 +87,7 @@ impl Windows {
         self.tabs.retain(|&t| t == Tab::Preferences);
         self.active = self.active.and_then(|_| self.tabs.last().copied());
         self.project = Settings::default();
+        self.draft = None;
         self.scenes = None;
         #[cfg(windows)]
         {
@@ -78,6 +99,7 @@ impl Windows {
         self.tabs.retain(|&t| t != tab);
         self.active = self.tabs.last().copied();
         match tab {
+            Tab::Project => self.draft = None,
             Tab::Scenes => self.scenes = None,
             #[cfg(windows)]
             Tab::Build => self.export = None,
@@ -101,9 +123,9 @@ impl EditorApp<'_> {
             #[cfg(windows)]
             self.open_tab(Tab::Build);
             self.status = Some("Wait for the export to finish".into());
-        } else if self.windows.pending_order() {
-            self.open_tab(Tab::Scenes);
-            self.status = Some("Save or cancel Scene List changes first".into());
+        } else if let Some((tab, hint)) = self.windows.pending_change() {
+            self.open_tab(tab);
+            self.status = Some(hint.into());
         } else {
             return true;
         }
@@ -212,6 +234,7 @@ impl EditorApp<'_> {
         let mut hide = false;
         let can_dock = ui.ctx().screen_rect().width() >= 1000.;
         let can_close = match tab {
+            Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]
             Tab::Build => !self.windows.exporting(),
@@ -221,7 +244,7 @@ impl EditorApp<'_> {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 close = ui
                     .add_enabled(can_close, egui::Button::new("Close"))
-                    .on_disabled_hover_text(if tab == Tab::Scenes {
+                    .on_disabled_hover_text(if matches!(tab, Tab::Scenes | Tab::Project) {
                         "Save or cancel changes first"
                     } else {
                         "Export in progress"

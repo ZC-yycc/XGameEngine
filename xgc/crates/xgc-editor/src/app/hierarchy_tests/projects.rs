@@ -20,6 +20,7 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
 }
 
 mod collect;
+mod settings;
 mod windows;
 
 #[test]

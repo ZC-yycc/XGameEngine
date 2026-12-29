@@ -15,7 +15,7 @@ use xgc_world::{
     Camera, GlobalTransform, MeshRenderer, Script, Transform, UiElement, UiInteraction, UiLayout,
 };
 
-fn pixels(app: &EditorApp<'_>) -> Vec<u8> {
+pub(super) fn pixels(app: &EditorApp<'_>) -> Vec<u8> {
     let pic = app.game.picture.as_ref().unwrap();
     let [w, h] = app.game.size;
     app.viewport

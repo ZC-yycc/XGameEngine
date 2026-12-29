@@ -60,6 +60,8 @@
 - [x] [Scene 与 Game 同屏、游戏画幅、输入焦点、暂停单步与停止恢复](xgc/acceptance/m3-mouse/README.md#scene-与-game)
 - [x] [调试布局、个人布局保存、重启恢复和重置](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [个人吸附步长、导航灵敏度、场景快捷键与默认值恢复](xgc/acceptance/m3-mouse/README.md#场景工具偏好)
+- [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
+- [ ] [输入、物理层与内容目录编辑、构建配置复用](Docs/差距分析.md#功能移植与验收范围)
 - [ ] [页签重排与跨区移动、Scene 工具、Gizmos 和 Stats 工作窗口](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [ ] [资源、预制体、工程与交付交互](Docs/差距分析.md#资源与预制体)
 - [ ] [布局、运行预览与诊断恢复](Docs/差距分析.md#运行与诊断)

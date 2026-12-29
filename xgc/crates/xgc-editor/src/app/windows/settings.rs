@@ -11,7 +11,12 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    fn show(&mut self, ui: &mut Ui, groups: &[(&str, &[&str])], body: impl FnOnce(&mut Ui, usize)) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        groups: &[(&str, &[&str])],
+        body: impl FnOnce(&mut Ui, usize),
+    ) {
         ui.horizontal_top(|ui| {
             let width = (ui.available_width() * 0.2).clamp(162., 222.);
             let height = ui.available_height();
@@ -72,7 +77,7 @@ impl Settings {
     }
 }
 
-fn field(ui: &mut Ui, name: &str, value: impl ToString) {
+pub(super) fn field(ui: &mut Ui, name: &str, value: impl ToString) {
     let value = value.to_string();
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), 24.), egui::Sense::click());
@@ -256,93 +261,6 @@ impl EditorApp<'_> {
         );
         if let Some(op) = action {
             self.tool_action(op);
-        }
-    }
-
-    pub(super) fn project_settings(&mut self, ui: &mut Ui) {
-        let Some(project) = self.state.project.as_ref() else {
-            return;
-        };
-        let p = project.manifest();
-        let mut scenes = false;
-        self.windows.project.show(
-            ui,
-            &[
-                (
-                    "Project",
-                    &[
-                        "Project name",
-                        "Game ID",
-                        "Startup scene",
-                        "Scene List",
-                        "Build order",
-                    ],
-                ),
-                (
-                    "Content",
-                    &[
-                        "Models",
-                        "Textures",
-                        "Audio",
-                        "Shaders",
-                        "Prefabs",
-                        "Scripts",
-                        "Search path",
-                    ],
-                ),
-                ("Input", &["Input map"]),
-                (
-                    "Graphics",
-                    &["Tone mapping", "Exposure", "LOD bias", "MSAA", "Quality"],
-                ),
-            ],
-            |ui, group| match group {
-                0 => {
-                    field(ui, "Project name", &p.name);
-                    field(ui, "Game ID", &p.game_id);
-                    field(ui, "Startup scene", &p.scene_catalog.entry_scene);
-                    scenes = ui.button("Open Scene List").clicked();
-                }
-                1 => {
-                    let c = &p.content;
-                    for (name, value) in [
-                        ("Models", &c.models),
-                        ("Textures", &c.textures),
-                        ("Audio", &c.audio),
-                        ("Prefabs", &c.prefabs),
-                        ("Scripts", &c.scripts),
-                    ] {
-                        field(ui, name, value);
-                    }
-                    field(ui, "Shaders", c.shaders.as_deref().unwrap_or("Not set"));
-                    for path in &p.search_paths {
-                        field(ui, "Search path", path);
-                    }
-                }
-                2 => field(ui, "Input map", p.input.as_deref().unwrap_or("Not set")),
-                _ => {
-                    field(ui, "Tone mapping", format!("{:?}", p.render.tone_map));
-                    field(ui, "Exposure", p.render.exposure);
-                    field(ui, "LOD bias", p.render.lod_bias);
-                    field(
-                        ui,
-                        "MSAA",
-                        p.quality
-                            .msaa
-                            .map_or_else(|| "Automatic".into(), |n| n.to_string()),
-                    );
-                    field(
-                        ui,
-                        "Quality",
-                        p.quality
-                            .preset
-                            .map_or_else(|| "Automatic".into(), |v| format!("{v:?}")),
-                    );
-                }
-            },
-        );
-        if scenes {
-            self.request_scene_manager();
         }
     }
 }
