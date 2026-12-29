@@ -144,7 +144,9 @@ def run(exe, home, game_id, language, save_errors=False):
             require(slot.read_bytes() == before, "保存失败时改变了第二座信标的旧档")
             if not skip:
                 shot("save-failure", dialog)
-                click(640, 389)
+                # 截图会移动窗口。同点连续投递时曾只有第一次触发重试，
+                # 因此在按钮内分开取点，并用旧档字节和重开进度确认操作结果。
+                click(615, 378)
                 shot("retry-failure", dialog)
                 require(slot.read_bytes() == before, "重试失败时旧档有变化")
         # 解除占用后等待，不能自动重试，也不能让通关页提前收到重玩按键。
@@ -155,7 +157,7 @@ def run(exe, home, game_id, language, save_errors=False):
             shot("skipped", (169, 224, 621, 507))
             require(slot.read_bytes() == before, "跳过保存后旧档发生变化")
         else:
-            click(640, 389)
+            click(665, 378)
             saved(3)
             shot("saved", (0, 0, 552, 43))
             require("Ridge.json" in slot.read_text(encoding="utf8"), "重试保存了切场后的世界")
