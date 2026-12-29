@@ -36,8 +36,8 @@ def main():
         click(89, object_row(1))
         add_component(hwnd, guard, click, "source")
         click(1154, 398)  # 选择音频
-        click(420, 236)
-        click(945, 545)
+        click(160, 445)
+        click(1210, 388)
         click(1154, 498)  # 值列切换自动播放，左侧名称用于展开字段详情。
         require(initial == snapshot(root), "保存之前改写了工程")
         click(42, 55)

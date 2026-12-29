@@ -249,11 +249,12 @@ fn creation_at_three_widths() {
         gpu::press(width, &mut frame, &mut app, "New", None);
         gpu::press(width, &mut frame, &mut app, "Add Model", None);
         gpu::press(width, &mut frame, &mut app, "Box.glb", None);
-        let (preview, _) = frame(&mut app, vec![], None);
+        let (preview, docked) = frame(&mut app, vec![], None);
         let confirm = text(&preview, "Create Object");
         for _ in 0..5 {
             let (view, area) = frame(&mut app, vec![], None);
-            assert_eq!(canvas, area);
+            assert_eq!(docked, area);
+            assert!(area.height() < canvas.height());
             assert_eq!(text(&view, "Create Object"), confirm);
         }
         gpu::press(
@@ -264,9 +265,39 @@ fn creation_at_three_widths() {
             Some(&shot("model")),
         );
         frame(&mut app, vec![], None);
-        let (created, _) = frame(&mut app, vec![], Some(&shot("created")));
+        let (created, restored) = frame(&mut app, vec![], Some(&shot("created")));
+        assert_eq!(canvas, restored);
         text(&created, "Box");
         assert!(app.state.undo().unwrap() && !app.state.can_undo());
         assert_eq!(app.state.world().world_data(), before);
     }
+}
+
+#[test]
+fn resource_window_create_draft_survives_replacement_close_scene_and_hide() {
+    let tmp = fixture();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    ui.app.add_model(Some("Resources/Box.glb".into()));
+    click(&mut ui, "Box");
+    ui.frame(vec![egui::Event::Text("桥头 Kit".into())]);
+    text(&ui.frame(vec![]), "桥头 Kit");
+    ui.app
+        .open_resources(crate::resource_ops::Binding::Material, None, None);
+    text(&ui.frame(vec![]), "桥头 Kit");
+    click(&mut ui, "Close");
+    click(&mut ui, "Hide");
+    click(&mut ui, "empty");
+    assert_eq!(ui.app.state.current_scene(), Some("showcase.json"));
+    text(&ui.frame(vec![]), "桥头 Kit");
+    click(&mut ui, "Hide");
+    super::unsaved::request_close(&mut ui);
+    text(&ui.frame(vec![]), "桥头 Kit");
+    click(&mut ui, "Hide");
+    click(&mut ui, "Model draft");
+    click(&mut ui, "Create Object");
+    let world = ui.app.state.world();
+    let k = world.key(ui.app.state.selected().unwrap()).unwrap();
+    assert_eq!(world.get::<Name>(k).unwrap().value, "桥头 Kit");
+    assert!(ui.app.state.undo().unwrap());
+    assert!(!ui.app.state.can_undo());
 }

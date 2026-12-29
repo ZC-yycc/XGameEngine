@@ -209,7 +209,8 @@ fn hud_button_and_english_preferences_at_three_widths() {
             "Select Script",
         );
         frame(&mut app, vec![key(Key::Escape)], None);
-        assert!(app.prompt.is_none());
+        assert!(app.windows.picker.is_none());
+        assert!(app.hud.as_ref().unwrap().testing());
         press(width, &mut frame, &mut app, "Edit Layout", None);
         let (screen, _) = frame(&mut app, vec![], None);
         text(&screen, "Game text  en");

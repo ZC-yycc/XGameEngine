@@ -1,5 +1,5 @@
 //! 资源字段、拖放目标和共用的只读预览。仅应用、清除和有效拖放产生编辑命令。
-use super::{scene_prompt::Prompt, theme::*, EditorApp};
+use super::{theme::*, windows::Tab, EditorApp};
 use crate::{
     resource_ops::{Binding, Library, Preview, References},
     AssetEntry, AssetKind, EditorState,
@@ -12,6 +12,7 @@ mod audio;
 pub(super) use audio::SourceAudition;
 pub(super) mod geometry;
 mod navigation;
+mod panel;
 pub(super) use navigation::Pending;
 pub(super) mod source;
 
@@ -166,6 +167,9 @@ pub(super) struct Picker {
     audition: audio::Audition,
     reveal_source: bool,
     target: Target,
+    binding: Option<panel::BindingSnapshot>,
+    revision: u64,
+    play_scene: Option<u64>,
     path: Option<String>,
     preview: Option<Result<Preview, String>>,
     query: String,
@@ -180,6 +184,7 @@ enum Action {
     Create,
     Inspect(String, EntityId, Binding),
     Refresh,
+    Browse(Binding),
 }
 
 impl EditorApp<'_> {
@@ -278,9 +283,24 @@ impl EditorApp<'_> {
     }
 
     fn open_picker(&mut self, slot: Binding, target: Target, path: Option<String>) {
+        if !self.model_ready() {
+            return;
+        }
+        if let Some(picker) = self.make_picker(slot, target, path) {
+            self.windows.picker = Some(picker);
+            self.open_tab(Tab::Resources);
+        }
+    }
+
+    fn make_picker(
+        &mut self,
+        slot: Binding,
+        target: Target,
+        path: Option<String>,
+    ) -> Option<Box<Picker>> {
         self.ensure_resources();
         let (Some(library), Some(assets)) = (&self.resources, &self.assets) else {
-            return;
+            return None;
         };
         let mut picker = Picker {
             slot,
@@ -295,13 +315,18 @@ impl EditorApp<'_> {
             } else {
                 self.state.resource_references(slot, library, assets)
             },
+            binding: target
+                .entity()
+                .map(|id| panel::BindingSnapshot::read(&self.state, slot, id)),
+            revision: self.state.world().revision(),
+            play_scene: self.state.play_scene_generation(),
             target,
             error: None,
         };
         if let Some(path) = path.filter(|p| library.resolve(slot, p).is_some()) {
             picker.choose(&self.state, path);
         }
-        self.prompt = Some(Prompt::Resources(Box::new(picker)));
+        Some(Box::new(picker))
     }
 
     pub(super) fn reveal_resource(&mut self, id: EntityId, slot: Binding) {
@@ -327,29 +352,73 @@ impl EditorApp<'_> {
         self.status = Some(format!("Located #{}    {}", id.raw(), slot.qualified()));
     }
 
-    pub(super) fn show_resources(&mut self, ctx: &egui::Context, mut picker: Box<Picker>) {
-        let Some(library) = self.resources.as_ref() else {
+    pub(super) fn model_ready(&mut self) -> bool {
+        if self.windows.pending_model() {
+            self.open_tab(Tab::Resources);
+            self.status = Some("Create or cancel the model draft first".into());
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn finish_picker_frame(&mut self) {
+        let hidden =
+            self.immersive || !self.windows.visible(Tab::Resources) || self.prompt.is_some();
+        if let Some(picker) = &mut self.windows.picker {
+            if picker.play_scene != self.state.play_scene_generation() {
+                self.windows.close(Tab::Resources);
+            } else if hidden || self.state.is_playing() {
+                picker.audition = Default::default();
+            }
+        }
+    }
+
+    pub(super) fn show_resources(&mut self, ui: &mut Ui) {
+        self.ensure_resources();
+        let Some(mut picker) = self
+            .windows
+            .picker
+            .take()
+            .or_else(|| self.make_picker(Binding::Material, Target::References, None))
+        else {
+            ui.colored_label(MUTED, "Open a project first");
             return;
         };
-        let dialog = egui::Modal::new(egui::Id::new((
-            "resource-picker",
-            picker.slot,
-            matches!(picker.target, Target::Create { .. }),
-        )))
-        .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
-        .show(ctx, |ui| picker.draw(ui, &self.state, library));
-        if dialog.should_close() {
+        let Some(library) = self.resources.as_ref() else {
+            self.windows.picker = Some(picker);
+            return;
+        };
+        if picker.play_scene != self.state.play_scene_generation() {
+            self.windows.close(Tab::Resources);
             return;
         }
-        match dialog.inner {
-            Some(Action::Close) => return,
+        let ctx = ui.ctx().clone();
+        let next = picker.draw(ui, &self.state, library);
+        match next {
+            Some(Action::Close) => {
+                self.windows.close(Tab::Resources);
+                return;
+            }
+            Some(Action::Browse(slot)) => {
+                self.windows.picker = self.make_picker(slot, Target::References, None);
+                return;
+            }
             Some(Action::Refresh) => {
                 self.refresh_assets();
                 self.reset_asset_renderer();
-                self.open_picker(picker.slot, picker.target, picker.path);
-                return;
+                self.ensure_resources();
+                if let (Some(lib), Some(files)) = (&self.resources, &self.assets) {
+                    if !matches!(picker.target, Target::Create { .. }) {
+                        picker.report = self.state.resource_references(picker.slot, lib, files);
+                        picker.revision = self.state.world().revision();
+                    }
+                    if let Some(path) = picker.path.clone() {
+                        picker.choose(&self.state, path);
+                    }
+                }
             }
             Some(Action::Inspect(scene, id, slot)) => {
+                self.windows.close(Tab::Resources);
                 if scene == self.state.current_scene().unwrap_or_default() {
                     self.reveal_resource(id, slot);
                 } else {
@@ -378,6 +447,7 @@ impl EditorApp<'_> {
                     .and_then(|reference| self.state.spawn_object(name, Some(reference)));
                 match result {
                     Ok(id) => {
+                        self.windows.close(Tab::Resources);
                         self.reveal_object(id);
                         self.original_color = Some(id);
                         ctx.request_repaint();
@@ -403,6 +473,7 @@ impl EditorApp<'_> {
                 };
                 match result {
                     Ok(()) => {
+                        self.windows.close(Tab::Resources);
                         if picker.slot.affects_viewport() {
                             self.original_color = Some(id);
                         }
@@ -416,7 +487,7 @@ impl EditorApp<'_> {
             }
             None => {}
         }
-        self.prompt = Some(Prompt::Resources(picker));
+        self.windows.picker = Some(picker);
     }
 }
 
@@ -435,206 +506,6 @@ impl Picker {
         self.preview = Some(state.preview_resource(self.slot, &path));
         self.path = Some(path);
         self.error = None;
-    }
-
-    fn draw(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) -> Option<Action> {
-        ui.set_width(690.);
-        let mut action = None;
-        let mut enter_name = false;
-        let slot = self.slot;
-        let entity = self.target.entity();
-        let target = entity.and_then(|id| slot.current(state, id));
-        let creating = matches!(self.target, Target::Create { .. });
-        ui.horizontal(|ui| {
-            icon(ui, icon_for(slot), BLUE);
-            ui.label(
-                RichText::new(if creating {
-                    "Add Model".to_owned()
-                } else if entity.is_some() {
-                    format!("Select {}", slot.label())
-                } else {
-                    format!("{} References", slot.label())
-                })
-                .size(18.)
-                .strong(),
-            );
-            if let Some(id) = entity {
-                let name = state
-                    .world()
-                    .key(id)
-                    .map(|k| state.entity_row(id, k).name)
-                    .unwrap_or_default();
-                ui.add(
-                    egui::Label::new(format!("#{} {name}    {}", id.raw(), slot.qualified()))
-                        .truncate(),
-                );
-            }
-        });
-        ui.add_space(6.);
-        // 居中模态框不能用上一帧的整窗余高确定竖分隔线，否则每帧增长并把点击目标推走。
-        ui.allocate_ui_with_layout(
-            vec2(690., 322.),
-            egui::Layout::left_to_right(egui::Align::Min),
-            |ui| {
-                // 首次测量时 egui 分隔线不占高度，显式保留同样的预览空间。
-                ui.set_min_height(322.);
-                ui.allocate_ui_with_layout(
-                    vec2(248., 322.),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(248.);
-                        let filter = search(
-                            ui,
-                            &mut self.query,
-                            &format!("Search {} paths", slot.label()),
-                        );
-                        let query = self.query.trim().to_lowercase();
-                        let paths: Vec<_> = library
-                            .paths(slot)
-                            .filter(|p| query.is_empty() || p.to_lowercase().contains(&query))
-                            .collect();
-                        if paths.is_empty() {
-                            ui.colored_label(MUTED, format!("No matching {} files", slot.label()));
-                        }
-                        let mut list = egui::ScrollArea::vertical()
-                            .id_salt(("resources", slot))
-                            .max_height(285.)
-                            .auto_shrink([false, true]);
-                        if filter.changed() {
-                            list = list.vertical_scroll_offset(0.);
-                        }
-                        list.show_rows(ui, 27., paths.len(), |ui, range| {
-                            for &path in &paths[range] {
-                                let chosen = self.path.as_deref() == Some(path);
-                                let res = ui
-                                    .add_sized(
-                                        vec2(ui.available_width(), 27.),
-                                        egui::Button::new(if !slot.affects_viewport() {
-                                            path.to_owned()
-                                        } else {
-                                            filename(path)
-                                        })
-                                        .selected(chosen)
-                                        .truncate(),
-                                    )
-                                    .on_hover_text(path);
-                                if res.clicked() {
-                                    self.choose(state, path.to_owned());
-                                }
-                            }
-                        });
-                    },
-                );
-                ui.separator();
-                ui.vertical(|ui| {
-                    ui.set_width(ui.available_width());
-                    if let Target::Create { name } = &mut self.target {
-                        ui.label("Object name");
-                        enter_name = super::scene_prompt::line_input(
-                            ui,
-                            name,
-                            self.path.as_deref().map(model_name).unwrap_or_default(),
-                            false,
-                        );
-                        ui.add_space(8.);
-                    }
-                    self.details(ui, state, library);
-                    if !creating {
-                        if let Some(next) = self.usage(ui, state) {
-                            action = Some(next);
-                        }
-                    }
-                });
-            },
-        );
-        if let Some(m) = target.filter(|m| !m.is_empty() && library.resolve(slot, m).is_none()) {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!("File missing or not indexed    {m}")).color(AXES[0]),
-                )
-                .truncate(),
-            )
-            .on_hover_text(m);
-        }
-        if let Some(e) = &self.error {
-            warning(ui, e);
-        }
-        ui.separator();
-        ui.horizontal(|ui| {
-            if tool(ui, Icon::Refresh, "Refresh", INK, false).clicked() {
-                action = Some(Action::Refresh);
-            }
-            if !creating
-                && self.path.is_some()
-                && tool(ui, Icon::Search, "Find Broken", GOLD, false).clicked()
-            {
-                self.audition = Default::default();
-                self.path = None;
-                self.preview = None;
-                self.error = None;
-            }
-            if target.is_some_and(|m| !m.is_empty())
-                && tool(
-                    ui,
-                    Icon::Close,
-                    if matches!(slot, Binding::Script(_)) {
-                        "Remove Script"
-                    } else {
-                        "Clear Reference"
-                    },
-                    GOLD,
-                    false,
-                )
-                .clicked()
-            {
-                action = Some(Action::Clear);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if creating || target.is_some() {
-                    let ready =
-                        self.preview.as_ref().is_some_and(|result| {
-                            result.as_ref().is_ok_and(|p| p.error().is_none())
-                        }) && self
-                            .path
-                            .as_deref()
-                            .is_some_and(|p| library.reference(p).is_ok())
-                            && self.error.is_none();
-                    let label = if creating {
-                        "Create Object".to_owned()
-                    } else {
-                        format!("Apply {}", slot.label())
-                    };
-                    if ui
-                        .add_enabled_ui(ready, |ui| tool(ui, icon_for(slot), &label, BLUE, true))
-                        .inner
-                        .clicked()
-                        || (ready && enter_name)
-                    {
-                        action = Some(if creating {
-                            Action::Create
-                        } else {
-                            Action::Apply
-                        });
-                    }
-                }
-                if tool(
-                    ui,
-                    Icon::Close,
-                    if creating || target.is_some() {
-                        "Cancel"
-                    } else {
-                        "Close"
-                    },
-                    MUTED,
-                    false,
-                )
-                .clicked()
-                {
-                    action = Some(Action::Close);
-                }
-            });
-        });
-        action
     }
 
     fn details(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {

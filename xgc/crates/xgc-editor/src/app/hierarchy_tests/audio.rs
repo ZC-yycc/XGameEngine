@@ -166,7 +166,7 @@ fn reject_changed_samples_or_metadata_and_keep_search_path_precedence() {
     click(&mut ui, NEW);
     xgc_sim::write_wav_mono(&tmp.0.join(NEW), 8000, &[0.; 8000]).unwrap();
     click(&mut ui, "Apply Audio");
-    assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
+    assert!(!ui.app.state.can_undo() && ui.app.windows.picker.is_some());
     click(&mut ui, "Cancel");
     pulse(&tmp.0.join("Library/Beep.wav"));
     click(&mut ui, "Beep.wav");
@@ -180,7 +180,7 @@ fn reject_changed_samples_or_metadata_and_keep_search_path_precedence() {
     click(&mut ui, OLD);
     fs::remove_file(tmp.0.join("Resources/Beep.wav.meta")).unwrap();
     click(&mut ui, "Apply Audio");
-    assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
+    assert!(!ui.app.state.is_dirty() && ui.app.windows.picker.is_some());
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn audition_can_stop_switch_cancel_refresh_and_finish_on_device() {
             assert!(visible_text(&ui.frame(vec![]), "Stop Preview").is_none());
             match action {
                 "Cancel" => {
-                    assert!(ui.app.prompt.is_none());
+                    assert!(ui.app.windows.picker.is_none());
                     click(&mut ui, "Click.wav");
                 }
                 "Find Broken" | OLD => {

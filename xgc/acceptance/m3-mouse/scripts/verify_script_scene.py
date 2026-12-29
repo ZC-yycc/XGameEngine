@@ -53,8 +53,8 @@ def main():
         click(89, object_row(1))
         add_component(hwnd, guard, click, "lua")
         click(1104, 417)  # 空列表下的添加脚本
-        click(420, 236)
-        click(946, 545)
+        click(160, 445)
+        click(1210, 388)
         require(initial == snapshot(root), "保存前工程已被改写")
         click(42, 55)
         saved = json.loads(scene.read_bytes())["payload"]["entities"][0]["components"]

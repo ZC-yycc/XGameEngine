@@ -121,7 +121,7 @@ fn preview_rechecks_gltf_buffer_texture_and_metadata() {
         let file = tmp.0.join("Resources").join(name);
         fs::remove_file(&file).unwrap();
         click(&mut ui, "Apply Model");
-        assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
+        assert!(!ui.app.state.is_dirty() && ui.app.windows.picker.is_some());
         assert_eq!(model(&ui.app.state), "builtin://cube");
         assert!(!file.exists());
         click(&mut ui, "Cancel");
@@ -250,7 +250,7 @@ fn gltf_rejects_unavailable_or_outside_dependencies_and_duplicate_identity() {
     for item in ["Fox.gltf", "Box.glb"] {
         click(&mut ui, item);
         click(&mut ui, "Apply Model");
-        assert!(ui.app.prompt.is_some() && !ui.app.state.is_dirty());
+        assert!(ui.app.windows.picker.is_some() && !ui.app.state.is_dirty());
         assert!(!ui.app.state.can_undo());
     }
     click(&mut ui, "Cancel");
@@ -271,7 +271,7 @@ fn use_unnumbered_model_and_reject_change_after_preview() {
     )
     .unwrap();
     click(&mut ui, "Apply Model");
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.windows.picker.is_some());
     assert!(!ui.app.state.is_dirty());
     fs::remove_file(tmp.0.join("Resources/local.glb.meta")).unwrap();
     click(&mut ui, "Refresh");

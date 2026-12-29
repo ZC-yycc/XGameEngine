@@ -142,6 +142,12 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) && self.plugin_details.take().is_some() {
                 return;
             }
+            if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Resources) {
+                if self.model_ready() {
+                    self.windows.close(super::windows::Tab::Resources);
+                }
+                return;
+            }
             if pressed(Key::Escape) && self.hud.is_some() {
                 if !self.hud.as_mut().is_some_and(|c| c.end_test()) {
                     self.hud = None;
@@ -326,7 +332,7 @@ impl EditorApp<'_> {
             .inner
             .clicked()
         {
-            if !self.name_ready() {
+            if !self.name_ready() || !self.model_ready() {
                 return;
             }
             self.next_script_scan = None;

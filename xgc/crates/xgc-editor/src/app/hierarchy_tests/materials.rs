@@ -318,7 +318,7 @@ fn xgame_picker_at_three_widths() {
             Some("references"),
             false,
         );
-        assert!(app.prompt.is_none());
+        assert!(app.prompt.is_none() && app.windows.picker.is_none());
         assert_eq!(app.state.selected(), Some(GROUND));
     }
 }
@@ -427,8 +427,9 @@ fn find_missing_material_without_prior_selection_or_project_writes() {
     click(&mut ui, "Search Material paths");
     ui.frame(vec![egui::Event::Text("bluegloss".into())]);
     let out = ui.frame(vec![]);
-    assert!(visible_text(&out, "wrong.lua").is_some()); // 浏览器仍保留完整清单
+    text(&out, "BlueGloss.mat");
     click(&mut ui, "Cancel");
+    assert!(visible_text(&ui.frame(vec![]), "wrong.lua").is_some()); // 关闭后回到原来的完整清单
     assert_eq!(snapshot(), before);
     assert!(!ui.app.state.can_undo());
 }
@@ -446,7 +447,7 @@ fn malformed_asset_and_duplicate_guid_cannot_be_applied() {
         click(&mut ui, "Concrete.mat");
         click(&mut ui, "BlueGloss.mat");
         click(&mut ui, "Apply Material");
-        assert!(!ui.app.state.can_undo() && ui.app.prompt.is_some());
+        assert!(!ui.app.state.can_undo() && ui.app.windows.picker.is_some());
         click(&mut ui, "Cancel");
         drag(&mut ui, "BlueGloss.mat", "Concrete.mat");
         assert!(!ui.app.state.can_undo() && ui.app.status.is_some());
@@ -497,5 +498,90 @@ fn material_binding_is_visible_on_ground_before_filtering() {
             pos.y < 678. && pos.x < width as f32 - 40.,
             "{width} {pos:?}"
         );
+    }
+}
+
+#[test]
+fn resource_window_dock_hide_recover_and_bind_only_the_inspected_target() {
+    let (_tmp, mut ui) = fixture();
+    let original = ground(&ui.app.state).clone();
+    click(&mut ui, "Concrete.mat");
+    assert!(ui.app.prompt.is_none(), "资源选择仍会阻断工作区");
+    click(&mut ui, "BlueGloss.mat");
+    click(&mut ui, "Dock Right");
+    text(&ui.frame(vec![]), "Resources/BlueGloss.mat");
+    click(&mut ui, "Maximize");
+    click(&mut ui, "Restore");
+    click(&mut ui, "Dock Bottom");
+    click(&mut ui, "Hide");
+    assert!(visible_text(&ui.frame(vec![]), "Select Material").is_none());
+    click(&mut ui, "Window");
+    click(&mut ui, "Resource Picker");
+    text(&ui.frame(vec![]), "Resources/BlueGloss.mat");
+    click(&mut ui, "Entity");
+    assert_ne!(ui.app.state.selected(), Some(GROUND));
+    click(&mut ui, "Apply Material");
+    assert_eq!(ground(&ui.app.state), &original);
+    click(&mut ui, "#12");
+    click(&mut ui, "Apply Material");
+    assert_eq!(ground(&ui.app.state).asset, BLUE);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(ground(&ui.app.state), &original);
+    assert!(ui.app.state.undo().unwrap());
+    assert!(!ui.app.state.can_undo());
+    click(&mut ui, "Window");
+    click(&mut ui, "Resource Picker");
+    text(&ui.frame(vec![]), "Material References");
+    click(&mut ui, "Close");
+    assert!(visible_text(&ui.frame(vec![]), "Resource Picker").is_none());
+}
+
+#[test]
+#[ignore = "需要 GPU 与 XGC_SAVE_PROJECT，在只读工程检查停靠、搜索、草稿与返回"]
+fn resource_window_workflow_at_three_widths() {
+    use super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.select(Some(GROUND));
+        let original = state.world().world_data();
+        let mut app = EditorApp::new(state, Default::default());
+        app.field_query = "render.material".into();
+        let mut frame = frames_at(w, h, std::time::Instant::now);
+        let path = |label: &str| out.join(format!("{label}-{w}.png"));
+        press(w, &mut frame, &mut app, "Concrete.mat", None);
+        press(w, &mut frame, &mut app, "BlueGloss.mat", None);
+        press(w, &mut frame, &mut app, "Dock Right", Some(&path("bottom")));
+        press(w, &mut frame, &mut app, "Maximize", Some(&path("side")));
+        press(w, &mut frame, &mut app, "Restore", Some(&path("max")));
+        press(w, &mut frame, &mut app, "Dock Bottom", None);
+        press(w, &mut frame, &mut app, "#13", None);
+        press(
+            w,
+            &mut frame,
+            &mut app,
+            "Apply Material",
+            Some(&path("blocked")),
+        );
+        assert_eq!(app.state.world().world_data(), original);
+        assert!(!app.state.can_undo());
+        press(w, &mut frame, &mut app, "Cancel", None);
+        assert!(app.windows.picker.is_none());
+        press(w, &mut frame, &mut app, "Window", None);
+        press(w, &mut frame, &mut app, "Resource Picker", None);
+        press(w, &mut frame, &mut app, "Close", Some(&path("browse")));
+        app.add_model(Some("Resources/Box.glb".into()));
+        press(w, &mut frame, &mut app, "Box", None);
+        frame(&mut app, vec![egui::Event::Text("桥墩・교각".into())], None);
+        press(w, &mut frame, &mut app, "Hide", Some(&path("draft")));
+        press(w, &mut frame, &mut app, "Model draft", None);
+        text(&frame(&mut app, vec![], None).0, "桥墩・교각");
+        press(w, &mut frame, &mut app, "Cancel", None);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+        assert_eq!(app.state.world().world_data(), original);
     }
 }

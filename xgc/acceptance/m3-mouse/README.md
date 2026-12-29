@@ -502,6 +502,18 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 
 用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib collect_level` 另测改线、越界和另存。人工制作步骤见[制作第一关](../../docs/user-guide.md#用收集关制作第一关)。独立开发者制作与[干净目标机交接](../dawnline/README.md#目标机交接)须另行记录。
 
+## 资源选择工作窗口
+
+在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。实窗脚本使用 Pillow 与 100% 缩放，目标目录须不存在。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_window_
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
+```
+
+- 比较三档 `bottom`、`side`、`max`、`blocked`、`browse`、`draft`。试切换、隐藏找回、换选、取消、重新打开。脚本挂载顺序改变后刷新也不得写入。输入名称后检查关窗、切场和替换请求都能找回原稿。
+- 实窗打开选择器后保持鼠标静止，检查页签出现。新增实体并保存，对照对象数与地面材质。另按下文四类资源实窗步骤复验取消、保存与体检。双击仍按[引用定位](#双击引用定位)复验。
+
 ## 从资源放置预制体
 
 在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。GPU 用例复制工程后再修改。实窗命令的输出目录必须尚未创建。

@@ -238,6 +238,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 浏览资源 | `Ctrl+Space` 开关 **Content Browser**。**Folders** 展开目录，在目录树或上方路径切换范围，用 **Back** 和 **Forward** 回访，**All Assets** 返回全部。**Pin** 和 **Unpin** 管理此游戏在本机的收藏。 |
 | 搜索资源 | 搜索相对路径，在 **All types** 可勾选多种类型。计数显示命中数和已收录数，末尾的 `+` 表示仍有文件未收录。**Reset** 清空文本与类型并恢复原滚动位置。过滤隐藏的选择不用于反查和新建模型。 |
 | 预览资源 | **List** 看目录，**Grid** 看缩略图。同名项附带可区分的目录。模型按静态姿态显示，材质显示基色。**Preview failed** 可悬停查看原因。外部变动或修复后点 **Refresh**。右键 **Copy Path** 复制项目内路径，**Show Folder** 清除筛选并定位到文件目录。 |
+| 更换引用 | 单击属性里的资源字段打开 **Resource Picker**，双击文件名定位。**Window → Resource Picker** 找回隐藏窗口，关闭后重开可选类型查看引用。切换检查对象会禁用写入，选回原对象可继续。对象已修改时请重新点字段。**Refresh** 更新文件和引用列表。 |
+| 保留模型名称 | 在 **Add Model** 输入名称后可以隐藏窗口。点底栏 **Model draft** 找回，点 **Create Object** 创建或 **Cancel** 放弃，之后可切场、启动 Play 或退出。 |
 | 放置预制体 | 把预制体文件拖到 **Scene**，也可选中后点卡片或列表的 **Place**，或右键选 **Place in Scene**。蓝色预览显示实例的网格或外框，十字标出落点。松手或单击确认，Esc 取消。隐藏、禁止拾取的表面不参与放置，未命中时尝试 Y = 0 平面。 |
 | 调整落点 | 吸附使用移动工具的米制步长，只调整 X 和 Z。提示显示根位置。有模型时将最低点对准表面高度，无模型时使用根轴心。确认后选中新根，整组可一次撤销。来源有变化时重新点 **Place**。需精确输入时先选文件再展开顶栏 **Prefabs**，填 XYZ 后点 **Prefab**。 |
 | 编辑场景 | `Delete` 删除所选实体，`Ctrl+Z` 撤销，`Ctrl+Y` 或 `Ctrl+Shift+Z` 重做，`Ctrl+S` 保存场景。编辑文本时快捷键由输入框处理。 |

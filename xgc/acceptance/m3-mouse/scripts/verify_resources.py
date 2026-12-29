@@ -8,6 +8,7 @@ import time
 
 from verify import XGC, object_row, require, write
 from verify_close import test_window
+from verify_picker import wait_picker
 from verify_projects import snapshot
 
 SCENE = Path("scenes/showcase.json")
@@ -52,21 +53,21 @@ def main():
     if args.audio:
         project = out / "音频 复验"
         entity, row_y, component, field = "16", object_row(5), 770, "clip"
-        choices = [("Beep", BEEP, 236), ("Click", "Resources/Audio/Click.wav", 267)]
+        choices = [("Beep", BEEP, 445), ("Click", "Resources/Audio/Click.wav", 469)]
         field_y = 225
     elif args.scripts:
         project = out / "脚本 复验"
         entity, row_y, component, field = "16", object_row(5), 769, "paths"
-        choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 236), ("Jumper", script_list(JUMPER), 484)]
+        choices = [("A_Mid", script_list("Scripts/A_Mid.lua"), 445), ("Jumper", script_list(JUMPER), 637)]
         field_y = 269
     elif args.models:
         project = out / "模型 复验"
         entity, row_y, component, field = "17", object_row(6), 513, "model"
-        choices = [("Box", BOX, 236), ("sphere", SPHERE, 453)]
+        choices = [("Box", BOX, 445), ("sphere", SPHERE, 613)]
     else:
         project = out / "材质 复验"
         entity, row_y, component, field = "12", object_row(1), 514, "asset"
-        choices = [("BlueGloss", BLUE, 236), ("Concrete", CONCRETE, 267)]
+        choices = [("BlueGloss", BLUE, 445), ("Concrete", CONCRETE, 469)]
     before = snapshot(source)
     shutil.copytree(source, project)
     scene = project / SCENE
@@ -74,33 +75,37 @@ def main():
     require(expected[component][field]["value"] == choices[-1][1], "XGame 初始引用已变")
     report = []
     for name, reference, y in choices:
-        with test_window(binaries / "xgc-editor.exe", out, project) as (proc, _, _, post, click):
+        with test_window(binaries / "xgc-editor.exe", out, project) as (proc, hwnd, guard, post, click):
             initial = snapshot(project)
             if args.audio:
                 # Click 由场景单独引用。Beep 还在 Jumper 中按路径引用，点音频源行定位。
                 click(80, 704)
                 click(380, 595)
-                click(420, 267 if name == "Beep" else 236)
-                # 有无 GUID 都保留同一行高，首条声源引用在同一位置。
-                click(730, 392)
+                click(160, 469 if name == "Beep" else 445)
+                click(1070, 453)
                 click(80, 704)
             elif args.scripts:
-                # 先从资源面板反查当前脚本。Jumper 多一行 GUID，首条引用的位置相应下移。
+                # 引用与预览各占一栏，脚本 GUID 和语法诊断不再影响第一行引用位置。
                 click(80, 704)
                 click(303, 595)
-                click(420, 484 if name == "A_Mid" else 236)
-                click(730, 391 if name == "A_Mid" else 376)
+                click(160, 637 if name == "A_Mid" else 445)
+                click(1070, 453)
                 click(80, 704)
             else:
                 click(90, row_y)
             click(1144, field_y)
-            click(420, y)
+            wait_picker(hwnd, guard, out, f"{name}-open")
+            click(160, y)
             # 应用按钮随资源类型改变宽度。取四种布局中取消按钮的交集。
-            click(833, 545)
+            click(1110, 388)
+            wait_picker(hwnd, guard, out, f"{name}-canceled", False)
             require(snapshot(project) == initial, "预览或取消改写了工程")
             click(1144, field_y)
-            click(420, y)
-            click(945, 545)  # 应用
+            wait_picker(hwnd, guard, out, f"{name}-reopen")
+            click(160, y)
+            wait_picker(hwnd, guard, out, f"{name}-chosen")
+            click(1210, 388)  # 应用
+            wait_picker(hwnd, guard, out, f"{name}-applied", False)
             click(107, 55)  # 撤销
             click(174, 55)  # 重做
             require(snapshot(project) == initial, "保存前已改写工程")

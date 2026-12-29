@@ -8,7 +8,6 @@ use std::path::Path;
 pub(super) enum Prompt {
     NewObject(super::outliner::NewObject),
     Component(super::component_picker::ComponentPicker),
-    Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
     Projects(Box<ProjectManager>),
@@ -204,7 +203,7 @@ impl EditorApp<'_> {
         path: String,
         focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
     ) {
-        if self.windows.exporting() || !self.name_ready() {
+        if self.windows.exporting() || !self.name_ready() || !self.model_ready() {
             return;
         }
         if self.state.is_dirty() && !self.state.is_playing() {
@@ -270,7 +269,6 @@ impl EditorApp<'_> {
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
             Some(Prompt::NewObject(panel)) => return self.show_new_object(ctx, panel),
             Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),
-            Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
             None => return,
         };
         let Some(choice) = prompt.show(ctx, &self.state) else {

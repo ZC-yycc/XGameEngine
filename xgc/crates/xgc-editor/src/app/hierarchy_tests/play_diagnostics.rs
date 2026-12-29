@@ -351,7 +351,8 @@ fn scene_switch_keeps_the_origin_of_each_error_and_respects_a_dirty_draft() {
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
     click(&mut ui, "Fix Reference");
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(2)));
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.windows.picker.is_some() && ui.app.prompt.is_none());
+    text(&ui.frame(vec![]), "Select Script");
 }
 
 #[test]

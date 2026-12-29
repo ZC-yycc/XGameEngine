@@ -161,8 +161,11 @@ impl EditorApp<'_> {
                 }
                 canvas(self, &mut view);
             });
-        self.source_audition
-            .end_frame(&self.state, self.prompt.is_some());
+        self.finish_picker_frame();
+        self.source_audition.end_frame(
+            &self.state,
+            self.prompt.is_some() || self.windows.visible(Tab::Resources),
+        );
         self.finish_reference_click(ctx);
         self.scene_prompt(ctx);
         if let Some(play) = &mut self.state.play {
@@ -342,6 +345,13 @@ impl EditorApp<'_> {
             let order = self.windows.pending_order();
             let settings = self.windows.pending_settings();
             let name = self.pending_name();
+            if self.windows.pending_model()
+                && ui
+                    .button(RichText::new("Model draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(Tab::Resources);
+            }
             if name && ui.button(RichText::new("Name draft").color(GOLD)).clicked() {
                 self.show_name();
             }

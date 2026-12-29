@@ -93,14 +93,14 @@ fn append_checks_syntax_without_executing_and_rechecks_source_before_apply() {
     click(&mut ui, "Scripts/bad.lua");
     text(&ui.frame(vec![]), "Syntax error at line 2");
     click(&mut ui, "Apply Script");
-    assert!(ui.app.prompt.is_some() && !ui.app.state.is_dirty());
+    assert!(ui.app.windows.picker.is_some() && !ui.app.state.is_dirty());
     click(&mut ui, START);
     let out = ui.frame(vec![]);
     text(&out, "Syntax OK   Not executed");
     text(&out, "error('preview must not execute')");
     fs::write(tmp.0.join(START), "return 4").unwrap();
     click(&mut ui, "Apply Script");
-    assert!(ui.app.prompt.is_some() && !ui.app.state.can_undo());
+    assert!(ui.app.windows.picker.is_some() && !ui.app.state.can_undo());
     click(&mut ui, "Refresh");
     click(&mut ui, "Apply Script");
     assert_eq!(mounts(&ui.app.state, ID), [START]);
@@ -259,7 +259,7 @@ fn lua_search_path_same_name_and_duplicate_guid() {
     text(&ui.frame(vec![]), "References 1");
     click(&mut ui, "Scripts/Jumper.lua");
     click(&mut ui, "Apply Script");
-    assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
+    assert!(!ui.app.state.is_dirty() && ui.app.windows.picker.is_some());
     click(&mut ui, "Library/Spinner.lua");
     click(&mut ui, "Apply Script");
     assert_eq!(mounts(&ui.app.state, ID), ["Spinner.lua"]);
@@ -357,7 +357,7 @@ fn xgame_script_picker_at_three_widths() {
             Some(&shot("error")),
         );
         assert_eq!(mounts(&app.state, ID), [SPIN, mid, tail]);
-        assert!(app.prompt.is_some());
+        assert!(app.windows.picker.is_some());
         press(
             width,
             &mut frame,
@@ -437,4 +437,35 @@ fn mount_rows_leave_space_for_controls_and_keep_the_viewport_stable() {
             "{width} 属性栏漂移 {first:?} → {last:?}"
         );
     }
+}
+
+#[test]
+fn resource_window_shifted_script_index_cannot_write_a_different_mount() {
+    let tmp = fixture(&[START, SPIN, END]);
+    let mut ui = workspace(&tmp);
+    click(&mut ui, "Spinner.lua");
+    click(&mut ui, "Scripts/Jumper.lua");
+    ui.app
+        .state
+        .edit_field(
+            ID,
+            Script::ID.0,
+            "paths",
+            Value::List(vec![Value::String(SPIN.into()), Value::String(END.into())]),
+        )
+        .unwrap();
+    click(&mut ui, "Apply Script");
+    assert_eq!(
+        mounts(&ui.app.state, ID),
+        [SPIN, END],
+        "载入选择器后槽位变化不能改写后一个脚本"
+    );
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Apply Script");
+    assert_eq!(mounts(&ui.app.state, ID), [SPIN, END]);
+    click(&mut ui, "Remove Script");
+    assert_eq!(mounts(&ui.app.state, ID), [SPIN, END]);
+    click(&mut ui, "Cancel");
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(mounts(&ui.app.state, ID), [START, SPIN, END]);
 }

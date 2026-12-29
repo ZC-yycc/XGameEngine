@@ -331,6 +331,7 @@ impl EditorApp<'_> {
         let mut zoom = false;
         let can_dock = !self.windows.compact && !zoomed;
         let can_close = match tab {
+            Tab::Resources => !self.windows.pending_model(),
             Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]
@@ -412,6 +413,7 @@ impl EditorApp<'_> {
             }
             Tab::Preferences => self.preferences(ui),
             Tab::Occlusion => self.visibility_panel(ui),
+            Tab::Resources => self.show_resources(ui),
             Tab::Project => self.project_settings(ui),
             Tab::Scenes => self.show_scene_manager(ui),
             #[cfg(windows)]

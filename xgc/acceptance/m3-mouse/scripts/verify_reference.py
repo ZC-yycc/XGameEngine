@@ -8,6 +8,7 @@ from PIL import ImageGrab
 
 from verify import XGC, U, object_row, require
 from verify_close import test_window
+from verify_picker import wait_picker
 from verify_projects import snapshot
 
 
@@ -57,8 +58,9 @@ def main():
         returned = capture("returned")
         require(active(returned) == active(start), "没有返回原来折叠的浏览器")
         click(1144, 573)
-        capture("single")
-        click(860, 545)
+        wait_picker(hwnd, guard, out, "single")
+        click(1110, 388)
+        wait_picker(hwnd, guard, out, "canceled", False)
         require(initial == snapshot(project), "浏览引用改写了项目")
         post(0x10)
         require(proc.wait(timeout=10) == 0, "关窗失败")

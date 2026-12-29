@@ -95,10 +95,12 @@ impl EditorApp<'_> {
                 ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
             }
             self.pending_pick = Some(pick);
-        } else if let Err(error) =
-            self.resource_action(pick.entity, pick.slot, ResourceAction::Pick)
-        {
-            self.status = Some(error);
+        } else {
+            if let Err(error) = self.resource_action(pick.entity, pick.slot, ResourceAction::Pick) {
+                self.status = Some(error);
+            }
+            // 单击判定在停靠区绘制后到期。静止窗口也必须立即显示新页签或错误。
+            ctx.request_repaint();
         }
     }
 }

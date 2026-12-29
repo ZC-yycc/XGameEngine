@@ -207,6 +207,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_scene_panels(&mut self) {
+        self.windows.close(super::windows::Tab::Resources);
         self.placement = None;
         self.occlusion = Default::default();
         self.pending_pick = None;

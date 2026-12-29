@@ -19,6 +19,7 @@ pub(super) enum Tab {
     Assets,
     Log,
     Occlusion,
+    Resources,
     Preferences,
     Project,
     Scenes,
@@ -34,6 +35,7 @@ impl Tab {
             Self::Assets => "Content Browser",
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
+            Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -53,6 +55,7 @@ pub(super) struct Windows {
     preferences: Settings,
     project: Settings,
     draft: Option<project::Draft>,
+    pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
     pub(super) export: Option<super::export_game::Export>,
@@ -82,6 +85,10 @@ impl Windows {
         self.scenes.as_ref().is_some_and(SceneManager::dirty)
     }
 
+    pub(super) fn pending_model(&self) -> bool {
+        self.picker.as_ref().is_some_and(|picker| picker.named())
+    }
+
     pub(super) fn pending_settings(&self) -> bool {
         self.draft.as_ref().is_some_and(project::Draft::dirty)
     }
@@ -94,6 +101,9 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.pending_model() {
+            return Some((Tab::Resources, "Create or cancel the model draft first"));
+        }
         #[cfg(windows)]
         if self.pending_build() {
             return Some((Tab::Build, "Save or cancel Build Profile changes first"));
@@ -127,6 +137,7 @@ impl Windows {
         self.change = None;
         self.project = Settings::default();
         self.draft = None;
+        self.picker = None;
         self.scenes = None;
         #[cfg(windows)]
         {
@@ -141,6 +152,7 @@ impl Windows {
         }
         match tab {
             Tab::Project => self.draft = None,
+            Tab::Resources => self.picker = None,
             Tab::Scenes => self.scenes = None,
             #[cfg(windows)]
             Tab::Build => self.export = None,
@@ -215,13 +227,16 @@ impl EditorApp<'_> {
             }
             ui.separator();
             for tab in [
+                Tab::Resources,
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
                 #[cfg(windows)]
                 Tab::Build,
             ] {
-                let enabled = tab == Tab::Preferences || self.state.current_scene().is_some();
+                let enabled = tab == Tab::Preferences
+                    || self.state.current_scene().is_some()
+                    || (tab == Tab::Resources && self.state.project_root().is_some());
                 if ui
                     .add_enabled(
                         enabled,
@@ -264,7 +279,11 @@ impl EditorApp<'_> {
                 .frame(frame)
                 .resizable(true)
                 .height_range(212.0..=(h * 0.62).max(216.))
-                .default_height((h * 0.45).clamp(250., 360.))
+                .default_height(if tab == Tab::Resources {
+                    (h * 0.58).clamp(250., 410.)
+                } else {
+                    (h * 0.45).clamp(250., 360.)
+                })
                 .show(ctx, |ui| self.work_body(ui, tab, Zone::Bottom, false));
         }
         if let Some(tab) = right {
