@@ -56,6 +56,10 @@ pub(super) struct Windows {
 }
 
 impl Windows {
+    pub(super) fn reopen_tree(&mut self) {
+        self.groups.tree_closed = false;
+    }
+
     pub(super) fn columns(&self, width: f32) -> bool {
         self.layout.columns
             && width >= 1740.
@@ -151,6 +155,9 @@ impl EditorApp<'_> {
 
     // 退出或换工程时先回到未提交的目录，不能把场景保存误当成保存工程设置。
     pub(super) fn can_leave_project(&mut self) -> bool {
+        if !self.name_ready() {
+            return false;
+        }
         if self.windows.exporting() {
             #[cfg(windows)]
             self.open_tab(Tab::Build);

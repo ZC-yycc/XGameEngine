@@ -3,6 +3,7 @@ use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, W
 use crate::{app::theme::*, EntityRow};
 
 pub(super) enum Action {
+    Rename,
     Toggle(super::visibility::Column),
     Copy,
     Fold,
@@ -140,6 +141,10 @@ impl Entry<'_> {
             });
         }
         res.context_menu(|ui| {
+            if editable && ui.button("Rename").on_hover_text("F2").clicked() {
+                action = Some(Action::Rename);
+                ui.close_menu();
+            }
             if let Some(info) = &self.instance {
                 info.show(ui, false);
                 ui.separator();

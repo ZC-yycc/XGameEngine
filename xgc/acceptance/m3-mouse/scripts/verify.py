@@ -36,6 +36,11 @@ def require(ok, reason):
         raise RuntimeError(reason)
 
 
+def object_row(index):
+    """100% 缩放，Scene 行下方首个对象中心为 188，默认行距 24，行号从 1 开始。"""
+    return 188 + (index - 1) * 24
+
+
 def viewport_edges(shot):
     # 窗口改尺寸时会保留用户面板宽度，以港口顶部没有物体的天空横线测量视口。
     sky = shot.getpixel((shot.width // 2, 117))
@@ -225,7 +230,7 @@ def trial(bin_dir, case, width, mode, left, baseline):
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             window = Window(proc, left, width, case)
-            window.click(52, 260)
+            window.click(52, object_row(5))
             before = window.save("baseline")
             require(sha(case / "baseline.json") == baseline, "编辑器与 CLI 的无编辑保存结果不同")
             left_edge, right_edge = viewport_edges(window.capture("baseline"))

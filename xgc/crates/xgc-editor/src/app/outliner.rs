@@ -7,6 +7,7 @@ use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
 mod create;
 pub(super) use create::NewObject;
 mod instances;
+mod naming;
 mod parents;
 mod row;
 mod search;
@@ -21,6 +22,8 @@ fn scroll_style(ui: &mut egui::Ui) {
 
 #[derive(Default)]
 pub(super) struct Tree {
+    rename: Option<naming::Rename>,
+    root_closed: bool,
     flags: visibility::Flags,
     saved_flags: Option<visibility::Flags>,
     clipboard: Option<xgc_world::SceneBranch>,
@@ -53,6 +56,7 @@ impl Tree {
                 self.search = None;
                 self.collapsed.clear();
                 self.visits.clear();
+                self.root_closed = false;
                 // Play 首次进入从编辑状态继承开关，切关后隔离同号实体，退出时归还编辑状态。
                 if stamp.1.is_none() {
                     self.flags = self.saved_flags.take().unwrap_or_default();
@@ -243,6 +247,11 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
+        self.hierarchy_rows(ui);
+        self.finish_name(ui);
+    }
+
+    fn hierarchy_rows(&mut self, ui: &mut egui::Ui) {
         self.tree.refresh(&self.state);
         let mut creating = false;
         let title = if self.windows.visible(super::windows::Tab::Hierarchy) {
@@ -258,7 +267,8 @@ impl EditorApp<'_> {
                 });
             });
         });
-        let target = self.object_filter(ui);
+        self.name_controls(ui);
+        let target = self.object_filter(ui).or_else(|| self.name_target());
         self.tree.menu_open |= creating;
         let selected = self.state.selected();
         let reveal = target.or_else(|| selected.filter(|_| selected != self.last_selection));
@@ -272,6 +282,10 @@ impl EditorApp<'_> {
             total.to_string()
         };
         heading_count(ui, count_area, count);
+        if self.scene_root(ui, filtering) {
+            self.blank_area(ui);
+            return;
+        }
         if self.tree.visible.is_empty() {
             ui.colored_label(
                 MUTED,
@@ -309,6 +323,10 @@ impl EditorApp<'_> {
                 let Some(key) = self.state.world().key(id) else {
                     continue;
                 };
+                if let Some(draft) = self.tree.rename.as_mut().filter(|draft| draft.id == id) {
+                    draft.inline(ui, stride);
+                    continue;
+                }
                 let row = self.state.entity_row(id, key);
                 let context = self
                     .tree
@@ -360,6 +378,7 @@ impl EditorApp<'_> {
                     }
                 }
                 row::Action::Copy => self.copy_object(id),
+                row::Action::Rename => self.begin_name(id),
                 row::Action::Reveal => self.reveal_object(id),
                 row::Action::Root => match self.state.world().prefab_root(id) {
                     Ok(root) => self.reveal_object(root),

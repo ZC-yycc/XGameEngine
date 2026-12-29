@@ -149,7 +149,9 @@ impl EditorApp<'_> {
         }
         let busy = panel.running();
         let pending = self.windows.pending_change().map(|(_, s)| s).or_else(|| {
-            if self.state.is_playing() {
+            if self.pending_name() {
+                Some("Apply or cancel the name draft first")
+            } else if self.state.is_playing() {
                 Some("Stop Play first")
             } else if self.state.is_dirty() {
                 Some("Save the current scene first")

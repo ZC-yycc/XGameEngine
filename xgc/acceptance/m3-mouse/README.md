@@ -9,6 +9,25 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 场景根和行内改名
+
+在仓库根目录运行。GPU 用例在内存中改名并撤销，保存和重新打开使用临时工程。实窗在 100% 缩放下只向本次启动的港口副本投递按键和关闭请求。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/naming-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_naming_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_hierarchy.py --out "$env:XGC_WINDOWS_OUTPUT/native"
+Pop-Location
+```
+
+- 三档检查 `collapsed-*`、`draft-*`、`named-*`、`undo-*`。同名的 #21 和 #22 只改后者，确认多语言字形、选中行、属性值与撤销一致。
+- 在独立工程验证同名目标、右键、筛掉原行、关闭再找回、阻止保存与切换、冲突重试、无名对象的首次命名和撤销，重开后核对预制体标记。
+- 实窗改第一行和第五行的名字。发关闭请求后场景摘要不变，继续按 Enter 再保存，按实体编号比对全场名称。核对港口原件摘要。
+
 ## 场景显隐与拾取锁
 
 在仓库根目录用真实 GPU 串行运行。源码工程只读，换场和发射器隔离用例另建临时场景。

@@ -21,6 +21,10 @@ impl EditorApp<'_> {
         if self.state.is_playing() || self.prompt.is_some() {
             return;
         }
+        // 撤销新建或重做删除会让草稿的行消失。输入框自己的撤销仍由 egui 处理。
+        if !matches!(action, Action::Create) && !self.name_ready() {
+            return;
+        }
         if matches!(action, Action::Save) && self.state.path().is_none() {
             self.request_first_save();
             return;
@@ -47,6 +51,9 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.prompt.is_none() && self.cancel_name_key(ctx) {
+            return;
+        }
         if super::game::Game::keyboard_focus(ctx) {
             if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
                 self.immersive = !self.immersive;
@@ -108,6 +115,12 @@ impl EditorApp<'_> {
                 self.action(Action::Redo);
             }
         } else if m.is_none() {
+            if pressed(Key::F2) {
+                if let Some(id) = self.state.selected() {
+                    self.begin_name(id);
+                }
+                return;
+            }
             if (pressed(Key::Escape) || pressed(Key::F11)) && self.windows.restore() {
                 return;
             }
@@ -252,7 +265,10 @@ impl EditorApp<'_> {
                     {
                         self.prefab_open = !self.prefab_open;
                     }
-                    if self.state.can_revert_prefab() && ui.button("Revert").clicked() {
+                    if self.state.can_revert_prefab()
+                        && ui.button("Revert").clicked()
+                        && self.name_ready()
+                    {
                         self.status = Some(
                             self.state
                                 .revert_selected_prefab()
@@ -267,6 +283,7 @@ impl EditorApp<'_> {
                                 "Preview the source asset and affected scenes before applying",
                             )
                             .clicked()
+                        && self.name_ready()
                     {
                         self.request_apply();
                     }
@@ -288,6 +305,9 @@ impl EditorApp<'_> {
             .inner
             .clicked()
         {
+            if !self.name_ready() {
+                return;
+            }
             self.next_script_scan = None;
             self.diagnostics.reset_filter();
             self.status = Some(match self.state.play(self.play_trust) {

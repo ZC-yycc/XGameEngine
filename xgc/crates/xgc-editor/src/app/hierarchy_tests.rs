@@ -22,6 +22,7 @@ mod hud_buttons;
 mod instances;
 mod materials;
 mod models;
+mod naming;
 #[cfg(windows)]
 mod native_play;
 mod particles;

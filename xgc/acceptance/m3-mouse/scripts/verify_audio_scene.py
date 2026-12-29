@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import shutil
 
-from verify import XGC, require, write
+from verify import XGC, object_row, require, write
 from verify_close import add_component, test_window
 from verify_projects import FIRST, snapshot, verify
 from verify_resources import components
@@ -33,7 +33,7 @@ def main():
     require(set(original) == {257, 259}, "需要只有变换和名字的双场景工程")
     with test_window(binaries / "xgc-editor.exe", out, root) as (proc, hwnd, guard, post, click):
         initial = snapshot(root)
-        click(89, 162)
+        click(89, object_row(1))
         add_component(hwnd, guard, click, "source")
         click(1154, 398)  # 选择音频
         click(420, 236)

@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 
-from verify import XGC, require, write
+from verify import XGC, object_row, require, write
 from verify_close import add_component, test_window
 from verify_projects import FIRST, END, snapshot
 
@@ -50,7 +50,7 @@ def main():
         script.write(f'function start(ctx)\n    load_scene(ctx, "{END}")\nend\n')
     with test_window(binaries / "xgc-editor.exe", out, root) as (proc, hwnd, guard, post, click):
         initial = snapshot(root)
-        click(89, 162)
+        click(89, object_row(1))
         add_component(hwnd, guard, click, "lua")
         click(1104, 417)  # 空列表下的添加脚本
         click(420, 236)

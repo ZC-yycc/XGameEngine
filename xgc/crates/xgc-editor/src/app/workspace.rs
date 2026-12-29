@@ -338,6 +338,10 @@ impl EditorApp<'_> {
             // 保存场景不提交工程设置。收起工作区后仍给每份草稿一个可点击的返回入口。
             let order = self.windows.pending_order();
             let settings = self.windows.pending_settings();
+            let name = self.pending_name();
+            if name && ui.button(RichText::new("Name draft").color(GOLD)).clicked() {
+                self.show_name();
+            }
             #[cfg(windows)]
             if self.windows.pending_build()
                 && ui
@@ -379,7 +383,7 @@ impl EditorApp<'_> {
                 } else {
                     ui.colored_label(
                         MUTED,
-                        if order || settings {
+                        if order || settings || name {
                             "Scene clean"
                         } else {
                             "No changes"

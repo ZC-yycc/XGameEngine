@@ -204,7 +204,7 @@ impl EditorApp<'_> {
         path: String,
         focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
     ) {
-        if self.windows.exporting() {
+        if self.windows.exporting() || !self.name_ready() {
             return;
         }
         if self.state.is_dirty() && !self.state.is_playing() {
