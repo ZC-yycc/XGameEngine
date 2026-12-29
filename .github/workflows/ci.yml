@@ -49,8 +49,19 @@ jobs:
           git diff --exit-code -- projects/XGame
       - name: Verify the assembled release after relocation
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-release.ps1 -Release dist/XGC
+      - name: Reject damaged Dawnline handoffs before startup
+        run: python -B -X utf8 xgc/acceptance/dawnline/test_handoff.py
       - name: Verify Dawnline checkpoints and relocated game
         run: python -B -X utf8 xgc/acceptance/dawnline/route.py dist/XGC "$env:RUNNER_TEMP/Dawnline"
+      - name: Check the tested game after Windows ZIP extraction
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $run = "$env:RUNNER_TEMP/Dawnline"
+          $zip = "$run/交接/Dawnline-Windows.zip"
+          $sha = (Get-Content -LiteralPath "$run/results.json" -Raw -Encoding UTF8 | ConvertFrom-Json).zip_sha256
+          Expand-Archive -LiteralPath $zip -DestinationPath "$run/Windows"
+          & ./xgc/acceptance/dawnline/verify-install.ps1 -Archive $zip -Sha256 $sha -Install "$run/Windows/Dawnline-Windows"
       - name: Compare all XGame scene and package traces
         run: |
           $dll = (Get-FileHash xgc/target/release/xgc_behaviors_demo.dll).Hash

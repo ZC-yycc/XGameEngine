@@ -11,7 +11,7 @@ $run = [guid]::NewGuid().ToString('N')
 python -B -X utf8 xgc/acceptance/dawnline/route.py dist/XGC "tmp/dawn-$run"
 ```
 
-[回放检查](route.py)按文件复制工程，不依赖空目录。体检并无头打开，导出后移走工程副本，搬迁玩家目录，运行独立程序的 `--verify`。源码与包分别由 `xgc-player` 启动新进程，核对事件顺序、槽位内容、场景顺序、每步世界与音频轨迹。特别关注以下失败。
+[回放检查](route.py)按文件复制并比对工程，体检、无头打开并导出。源码回放后移走工程副本，把玩家目录压成 ZIP 并解压到新位置。对照导出时记录的文件名和 SHA-256，全部相同才执行解压程序的 `--verify`。源码与解压包分别由 `xgc-player` 启动新进程，核对事件顺序、槽位内容、场景顺序、每步世界与音频轨迹。特别关注以下失败。
 
 - 只走不跳就能过关，或角色落入间隙后悬空。起点和第一座信标之后都要复验。
 - 主动复位或读档改变了已保存的进度。分别从第一、第二座信标和通关后重开，再玩后应能读回零进度。
@@ -19,6 +19,28 @@ python -B -X utf8 xgc/acceptance/dawnline/route.py dist/XGC "tmp/dawn-$run"
 - 两端同时误开入口、没有换场或没有声音。用全新用户目录完整跳八次，必须进通关场景，两场景均有非零混音。再用另一份空目录改变输入节奏，两次下坡分别晚 6 步起跳，下一跳提前 6 步按下并松开，仍须依次点亮三座信标。
 
 Windows CI 跑上述命令。独占 GPU 时换新目录并加 `--gpu`，对照完整路线第 1、135、507 步和坏档第 20 步的 PNG 和 HUD 原文。查看 `results.json`、两侧同名的 `trace.txt` 和日志。
+
+## 核对交接包
+
+**构建端。** 在健康的 Windows 机器上完成[源码与包](#源码与包)复验。命令成功退出后使用本轮输出的 `交接/Dawnline-Windows.zip`。脚本在回放结束后复查安装目录和 ZIP，再把 `待验` 改名为 `交接`。保留失败现场，换新目录重跑。不要分发整个验收目录，里面有工程和测试存档。
+
+将源码提交号、`results.json` 中的版本、`zip_sha256` 和签发情况记录在交付单上。通过独立可信渠道提供 ZIP 摘要和本次提交的[安装检查脚本](verify-install.ps1)。同目录的 `.zip.sha256` 便于复核，不能证明发布者身份。`package` 是游戏内容摘要，不能用来核对 ZIP 或启动程序。
+
+**接收端。** 验收人员可用 Windows PowerShell 5.1，不需要 Python 或引擎。按本机脚本执行策略运行已核实来源的脚本。以下示例在 ZIP 与脚本所在目录执行。使用全新的解压目录，核对后再将游戏目录设为两名测试账户均只读。
+
+```powershell
+$sha = Read-Host '输入独立取得的 ZIP SHA-256'
+$zip = '.\Dawnline-Windows.zip'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { throw '压缩包摘要不符' }
+$dest = Join-Path $PWD ('trial-' + [guid]::NewGuid().ToString('N'))
+Expand-Archive -LiteralPath $zip -DestinationPath $dest
+$game = Join-Path $dest 'Dawnline-Windows'
+& .\verify-install.ps1 -Archive $zip -Sha256 $sha -Install $game
+```
+
+脚本只读打开 ZIP 与安装文件，不执行游戏，不接触存档。记录 `Dawnline OK` 后再双击 `Dawnline.exe`。若报错，保留原件，核实版本并重新取得完整包。两名玩家结束后用同一份 ZIP 和摘要重跑最后一行。出现差异时记录文件名，保留失败结果。
+
+[交接回归](test_handoff.py)验证损坏副本不会进入启动步骤、额外文件和回放期间的 ZIP 变化不会被忽略。Windows CI 另用系统解压工具和安装检查脚本复验。实际账户切换和实窗体验仍按[目标机交接](#目标机交接)操作。
 
 ## 独立程序实窗
 
@@ -59,7 +81,7 @@ python -B -X utf8 xgc/acceptance/dawnline/windows.py dist/Dawnline-Windows "tmp/
 
 ## 目标机交接
 
-遵循[独立目标机要求](../README.md#独立游戏导出)。交接前记录版本、源码提交、压缩包摘要和签发情况。另一名玩家在无开发环境的 Windows 上解压，核对安装目录只读。使用两个实际账户完成下列步骤，留存机器、系统、显卡、字体、各步结果和失败截图。只记录账户代号。
+遵循[独立目标机要求](../README.md#独立游戏导出)。由另一名玩家在无开发环境的 Windows 上[核对交接包](#核对交接包)，使用两个实际账户完成下列步骤，留存机器、系统、显卡、字体、各步结果和失败截图。只记录账户代号。
 
 1. 账户 A 选一种语言，到第一座信标后关闭游戏。
 2. 账户 B 第一次启动应从起点开始。选另一种语言，到第二座信标后关闭。
