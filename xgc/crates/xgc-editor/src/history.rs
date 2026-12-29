@@ -114,6 +114,15 @@ impl EditorState {
         }
     }
 
+    pub(super) fn apply_gesture_plan(&mut self, plan: &Plan) -> Result<(), String> {
+        let before = self.prepare_untracked_edit();
+        self.apply_plan(plan)?;
+        if let Some(before) = before {
+            self.record_undo(before);
+        }
+        Ok(())
+    }
+
     pub(super) fn prepare_untracked_edit(&mut self) -> Option<WorldData> {
         // 拖动的后续帧并入同一步。不能越过保存点或重做分叉合并，否则保存内容无法恢复。
         if self.checkpoint_pending || !self.is_dirty() || self.can_redo() || !self.can_undo() {

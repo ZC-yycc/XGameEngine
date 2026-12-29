@@ -139,47 +139,4 @@ impl EditorApp<'_> {
             .map_err(|_| "Could not move the complete selection")?;
         Ok(true)
     }
-
-    pub(in crate::app) fn group_inspector(&mut self, ui: &mut egui::Ui) -> bool {
-        let ids = self.state.group();
-        if ids.is_empty() {
-            return false;
-        }
-        let mut clear = false;
-        let area = heading(ui, Icon::Details, "Inspector", |ui| {
-            clear = ui
-                .button("Clear")
-                .on_hover_text("Clear selection")
-                .clicked();
-        });
-        heading_count(ui, area, format!("{} selected", ids.len()));
-        ui.label(
-            "Drag a selected row to move the group. Select one object to edit its properties.",
-        );
-        let mut choose = None;
-        egui::ScrollArea::vertical()
-            .id_salt("selected-objects")
-            .auto_shrink([false, true])
-            .show_rows(ui, ui.spacing().interact_size.y, ids.len(), |ui, rows| {
-                for &id in &ids[rows] {
-                    if let Some(key) = self.state.world().key(id) {
-                        let row = self.state.entity_row(id, key);
-                        let label = format!("#{id}  {}", row.name);
-                        if ui
-                            .add(egui::Button::new(&label).truncate())
-                            .on_hover_text(label)
-                            .clicked()
-                        {
-                            choose = Some(id);
-                        }
-                    }
-                }
-            });
-        if let Some(id) = choose {
-            self.reveal_object(id);
-        } else if clear {
-            self.state.select(None);
-        }
-        true
-    }
 }

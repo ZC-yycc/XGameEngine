@@ -145,6 +145,32 @@ pub(super) fn show(
                 ui.colored_label(MUTED, label);
             }
             ui.add(egui::Label::new(&current).wrap());
+            if controls.editable
+                && path == schema.name
+                && super::mixed::replaceable(ctx.component, schema)
+            {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(value != &schema.default, egui::Button::new("Reset Field"))
+                        .on_hover_text("Restore the component default")
+                        .clicked()
+                    {
+                        ctx.action.set(Some(InspectorAction::Edit {
+                            component: ctx.component,
+                            field: super::FieldEdit {
+                                path: path.to_owned(),
+                                value: schema.default.clone(),
+                            },
+                        }));
+                    }
+                    let default = format!(
+                        "Default   {}",
+                        super::values::describe_field(schema, &schema.default)
+                    );
+                    ui.add(egui::Label::new(&default).truncate())
+                        .on_hover_text(default);
+                });
+            }
             let Some(source) = ctx.open.and_then(|d| d.source.as_ref()) else {
                 return;
             };

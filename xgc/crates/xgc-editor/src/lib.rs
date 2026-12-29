@@ -468,6 +468,10 @@ impl EditorState {
         let Some(id) = self.inspected() else {
             return Vec::new();
         };
+        self.inspector_for(id)
+    }
+
+    fn inspector_for(&self, id: EntityId) -> Vec<ComponentRow> {
         let Some(data) = self.entity_data(id) else {
             return Vec::new();
         };
@@ -517,6 +521,17 @@ impl EditorState {
         field: &str,
         value: Value,
     ) -> Result<(), String> {
+        let plan = self.field_plan(entity, component, field, value)?;
+        self.apply_edit_plan(&plan)
+    }
+
+    fn field_plan(
+        &self,
+        entity: EntityId,
+        component: u32,
+        field: &str,
+        value: Value,
+    ) -> Result<Plan, String> {
         if self.play.is_some() {
             return Err("Stop Play before editing".to_string());
         }
@@ -527,17 +542,15 @@ impl EditorState {
             if let Some(intent) =
                 xgc_world::TransformIntent::from_local_field(entity, field, &value)
             {
-                let plan = self.world.plan(plan_transform(self.world(), &intent)?);
-                return self.apply_edit_plan(&plan);
+                return Ok(self.world.plan(plan_transform(self.world(), &intent)?));
             }
         }
-        let plan = self.world.plan(vec![Command::SetField {
+        Ok(self.world.plan(vec![Command::SetField {
             entity,
             component: ComponentId(component),
             field: field.to_string(),
             value,
-        }]);
-        self.apply_edit_plan(&plan)
+        }]))
     }
 
     pub fn save(&mut self) -> Result<(), String> {

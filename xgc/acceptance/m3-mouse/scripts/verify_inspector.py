@@ -1,5 +1,6 @@
 """实窗中锁定平台中层、选择顶层，再从 Inspector 移去中层父级。"""
 import argparse
+import time
 from pathlib import Path
 
 from PIL import ImageGrab
@@ -21,6 +22,13 @@ def main():
     print(out, flush=True)
     editor = args.bin.resolve() / "xgc-editor.exe"
     scene, digest = branch_copy(out)
+
+    def wait_saved(predicate, reason):
+        # 大工程并发编译时原子替换可能比一次点击间隔慢。始终核对正式文件。
+        deadline = time.monotonic() + 8
+        while not predicate(sha(scene)):
+            require(time.monotonic() < deadline, reason)
+            time.sleep(0.08)
 
     def verify_root():
         actual = read_scene(scene)
@@ -48,15 +56,16 @@ def main():
         click(1252, 395)
         require(sha(scene) == original, "移除父级不能提前保存")
         click(34, 55)
+        wait_saved(lambda digest: digest != original, "移除父级未保存")
         capture("saved")
         verify_root()
         saved = sha(scene)
         click(104, 55)
         click(34, 55)
-        require(sha(scene) == original, "一次撤销未还原")
+        wait_saved(lambda digest: digest == original, "一次撤销未还原")
         click(175, 55)
         click(34, 55)
-        require(sha(scene) == saved, "一次重做未还原")
+        wait_saved(lambda digest: digest == saved, "一次重做未还原")
         post(0x10)
         require(proc.wait(timeout=10) == 0, "关闭失败")
 

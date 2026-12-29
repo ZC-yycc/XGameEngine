@@ -192,6 +192,38 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
         .and_then(|parent| parent_globals.get(parent).copied());
 
     let is_node = nodes.contains_key(&intent.entity);
+    let local = resolve_local(current_local, intent, target_parent_global)?;
+
+    // 目标没有 GlobalTransform（或不在层级节点集里）：层级系统不会传播它的子树，只改局部。
+    if !is_node {
+        return Ok(local_commands(intent.entity, &current_local, &local));
+    }
+
+    // 从最高祖先开始，按「父先于子」重算整棵子树；旁支兄弟也一起修正，避免保存后留下过期全局值。
+    let top = *chain
+        .last()
+        .ok_or_else(|| format!("实体 {} 不在层级节点集里", intent.entity))?;
+    nodes
+        .get_mut(&intent.entity)
+        .expect("Checked transform node")
+        .local = local;
+    let Propagation { globals, order } = propagate(&nodes, [top])?;
+    // 命令按实体 ID 升序（与运行时 write_order 一致）：目标先局部后全局，其余只写全局变化字段。
+    let mut commands = Vec::new();
+    for id in &order {
+        if *id == intent.entity {
+            commands.extend(local_commands(*id, &current_local, &local));
+        }
+        global_commands(&mut commands, *id, nodes[id].global, globals[id]);
+    }
+    Ok(commands)
+}
+
+fn resolve_local(
+    current_local: Transform,
+    intent: &TransformIntent,
+    target_parent_global: Option<GlobalTransform>,
+) -> Result<Transform, String> {
     let mut local = current_local;
     if let Some(world_position) = intent.position {
         local.position = match target_parent_global {
@@ -229,29 +261,46 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
     require_finite(&local.rotation, "Transform.rotation")?;
     require_finite(&local.scale, "Transform.scale")?;
 
-    // 目标没有 GlobalTransform（或不在层级节点集里）：层级系统不会传播它的子树，只改局部。
-    if !is_node {
-        return Ok(local_commands(intent.entity, &current_local, &local));
-    }
+    Ok(local)
+}
 
-    // 从最高祖先开始，按「父先于子」重算整棵子树；旁支兄弟也一起修正，避免保存后留下过期全局值。
-    let top = *chain
-        .last()
-        .ok_or_else(|| format!("实体 {} 不在层级节点集里", intent.entity))?;
-    nodes
-        .get_mut(&intent.entity)
-        .expect("Checked transform node")
-        .local = local;
-    let Propagation { globals, order } = propagate(&nodes, [top])?;
-    // 命令按实体 ID 升序（与运行时 write_order 一致）：目标先局部后全局，其余只写全局变化字段。
-    let mut commands = Vec::new();
-    for id in &order {
-        if *id == intent.entity {
-            commands.extend(local_commands(*id, &current_local, &local));
+impl World {
+    /// 同时设置多个对象的同一局部字段。先替换所有局部值，再从共同祖先传播一次。
+    /// 分别合并单对象计划会让父项和子项生成互相覆盖的旧世界姿态。
+    pub fn plan_local_transform_field(
+        &self,
+        field: &str,
+        edits: &[(EntityId, Value)],
+    ) -> Result<Vec<Command>, String> {
+        let ids = edits.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        self.selection_roots(&ids)?;
+        let mut seen = BTreeSet::new();
+        let mut nodes = hierarchy_nodes(self);
+        let mut changes = Vec::new();
+        for (id, value) in edits {
+            if !seen.insert(*id) {
+                return Err(format!("Duplicate object #{id}"));
+            }
+            let intent = TransformIntent::from_local_field(*id, field, value)
+                .ok_or("Invalid local transform field")?;
+            let old = self
+                .key(*id)
+                .and_then(|key| self.get::<Transform>(key))
+                .ok_or_else(|| format!("Missing transform on #{id}"))?;
+            let new =
+                resolve_local(*old, &intent, None).map_err(|_| "Invalid local transform value")?;
+            changes.extend(local_commands(*id, old, &new));
+            if let Some(node) = nodes.get_mut(id) {
+                node.local = new;
+            }
         }
-        global_commands(&mut commands, *id, nodes[id].global, globals[id]);
+        let next = propagate(&nodes, reparent::tops(&nodes, ids))
+            .map_err(|_| "Resulting world transform out of range")?;
+        for id in next.order {
+            global_commands(&mut changes, id, nodes[&id].global, next.globals[&id]);
+        }
+        Ok(changes)
     }
-    Ok(commands)
 }
 
 fn hierarchy_nodes(world: &World) -> BTreeMap<EntityId, Node> {

@@ -33,7 +33,10 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
 mod audio;
 mod containers;
 mod details;
+mod gesture;
+mod help;
 mod material;
+mod mixed;
 mod particles;
 mod physics;
 mod plugins;
@@ -330,6 +333,11 @@ impl EditorApp<'_> {
                 }
                 let plugin = plugins::Source::find(&self.state, component.id);
                 let is_plugin = plugin.is_some();
+                if !is_plugin {
+                    for field in &mut component.fields {
+                        help::prepare(&mut field.schema);
+                    }
+                }
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
                     || (widget && matches!(query.as_str(), "hud" | "ui" | "canvas"))
@@ -541,12 +549,11 @@ impl EditorApp<'_> {
                     })
                 }
                 InspectorAction::Edit { component, field } if component == PhysicsBody::ID.0 => {
-                    self.edit_body_field(entity, field).err()
+                    self.edit_body_field(ui, entity, field).err()
                 }
-                InspectorAction::Edit { component, field } => self
-                    .state
-                    .edit_field(entity, component, &field.path, field.value)
-                    .err(),
+                InspectorAction::Edit { component, field } => {
+                    gesture::field(ui, &mut self.state, entity, component, field).err()
+                }
                 InspectorAction::Inspect {
                     component,
                     path,

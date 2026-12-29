@@ -144,6 +144,7 @@ fn dimension(v: f32) -> String {
 impl EditorApp<'_> {
     pub(super) fn edit_body_field(
         &mut self,
+        ui: &egui::Ui,
         entity: EntityId,
         field: FieldEdit,
     ) -> Result<(), String> {
@@ -164,9 +165,9 @@ impl EditorApp<'_> {
                 candidate.validate_dimensions()?;
             }
         }
-        self.state
-            .edit_field(entity, PhysicsBody::ID.0, &field.path, field.value)?;
-        if dimension || matches!(field.path.as_str(), "shape" | "is_sensor") {
+        let show = dimension || matches!(field.path.as_str(), "shape" | "is_sensor");
+        super::gesture::field(ui, &mut self.state, entity, PhysicsBody::ID.0, field)?;
+        if show && self.state.selected() == Some(entity) {
             self.show_collision = true;
         }
         Ok(())

@@ -106,7 +106,7 @@ fn hierarchy_reparent_cycle_and_prefab_member_refuse_without_partial_changes() {
     }
 }
 
-fn extend(ui: &mut HierarchyUi<'_>, label: &str, range: bool) {
+pub(super) fn extend(ui: &mut HierarchyUi<'_>, label: &str, range: bool) {
     let pos = text(&ui.frame(vec![]), label);
     let modifiers = if range {
         egui::Modifiers::SHIFT

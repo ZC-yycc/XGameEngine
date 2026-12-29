@@ -51,7 +51,7 @@ fn to_local(
     })
 }
 
-fn tops(
+pub(super) fn tops(
     nodes: &BTreeMap<EntityId, Node>,
     items: impl IntoIterator<Item = EntityId>,
 ) -> BTreeSet<EntityId> {

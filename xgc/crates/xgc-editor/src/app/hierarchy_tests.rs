@@ -22,6 +22,7 @@ mod hud_buttons;
 mod inspector_target;
 mod instances;
 mod materials;
+mod mixed;
 mod models;
 mod naming;
 #[cfg(windows)]

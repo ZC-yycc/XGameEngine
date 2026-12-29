@@ -71,12 +71,7 @@ impl EditorState {
         }
         let commands = plan_transform(self.world(), &intent)?;
         let plan = self.world.plan(commands);
-        let before = self.prepare_untracked_edit();
-        self.apply_plan(&plan)?;
-        if let Some(before) = before {
-            self.record_undo(before);
-        }
-        Ok(())
+        self.apply_gesture_plan(&plan)
     }
 }
 
