@@ -42,6 +42,7 @@ impl ProjectSession {
 
     /// 只接受独立的新目录或空目录。工程名取自目录，首个世界只用内建组件。
     pub fn create(root: &Path, first: &str, world: &World) -> Result<Self> {
+        const INPUT: &str = "input.ron";
         let root = new_directory(root)?;
         let path = scene_path(first)?;
         let mut catalog = SceneCatalog::from_world_paths(&path, [&path]);
@@ -67,7 +68,7 @@ impl ProjectSession {
             },
             native_plugins: vec![],
             search_paths: vec![],
-            input: None,
+            input: Some(INPUT.into()),
             render: Default::default(),
             quality: Default::default(),
             layers: Default::default(),
@@ -86,8 +87,12 @@ impl ProjectSession {
         ] {
             output.directory(Path::new(dir))?;
         }
+        // 键位是作者可改的工程文件。和首个世界一起写入，失败时由 Output 回收。
+        output
+            .file(Path::new(INPUT))?
+            .write_all(include_bytes!("input.ron"))?;
         output.file(Path::new(&path))?.write_all(&bytes)?;
-        // 清单是完成标记。先写完世界，再独占发布清单。
+        // 清单是完成标记。所需文件就绪后再独占发布。
         create_document(
             &output.root.join(PROJECT_FILE),
             manifest_text(&manifest)?.as_bytes(),

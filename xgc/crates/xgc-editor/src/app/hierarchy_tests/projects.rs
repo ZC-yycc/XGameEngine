@@ -20,6 +20,65 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
 }
 
 #[test]
+fn new_project_controls_reach_lua_and_follow_author_edits() {
+    use egui::Key::{Space, A, D, J, S, W};
+
+    let tmp = Scratch::new();
+    let root = tmp.0.join("试走");
+    let mut ui = blank();
+    form(&mut ui, &root);
+    click(&mut ui, "创建工程");
+    fs::write(
+        root.join("Scripts/Walk.lua"),
+        r#"function update(ctx)
+            set_pos(ctx, axis(ctx, "MoveX"), action_pressed(ctx, "Jump") and 1 or 0, axis(ctx, "MoveY"))
+        end"#,
+    )
+    .unwrap();
+    click(&mut ui, "Entity");
+    let id = ui.app.state.entities()[0].id;
+    ui.app.state.add_component(id, "script.lua").unwrap();
+    click(&mut ui, "添加脚本");
+    click(&mut ui, "刷新");
+    click(&mut ui, "Scripts/Walk.lua");
+    click(&mut ui, "应用脚本");
+    click(&mut ui, "Save");
+    let file = root.join("project.xgc");
+    let manifest = fs::read(&file).unwrap();
+    let sample = |keys: &[egui::Key]| {
+        let mut state = EditorState::open(&root).unwrap();
+        state.play(Default::default()).unwrap();
+        let mut input = xgc_host::window::WindowInput::default();
+        for key in keys {
+            input.replay_key(*key, true);
+        }
+        state
+            .advance_play_with_io(
+                std::time::Duration::from_millis(17),
+                Some(&mut input),
+                |_, _| {},
+            )
+            .unwrap();
+        let world = state.world();
+        world
+            .get::<xgc_world::Transform>(world.key(id).unwrap())
+            .unwrap()
+            .position
+    };
+    assert_eq!(sample(&[D, W, Space]), [1., 1., 1.]);
+    assert_eq!(sample(&[A, S]), [-1., 0., -1.]);
+    let input = root.join("input.ron");
+    let edited = fs::read_to_string(&input)
+        .unwrap()
+        .replace("Key(Space)", "Key(KeyJ)");
+    fs::write(&input, &edited).unwrap();
+    assert_eq!(sample(&[Space]), [0.; 3]);
+    assert_eq!(sample(&[J]), [0., 1., 0.]);
+    assert_eq!(fs::read(file).unwrap(), manifest);
+    assert_eq!(fs::read_to_string(input).unwrap(), edited);
+}
+
+#[test]
 fn build_two_scenes_change_order_and_reopen_by_explicit_entry() {
     let tmp = Scratch::new();
     let root = tmp.0.join("跳台 试作");
@@ -171,8 +230,17 @@ fn sample_and_recent_list_survive_restart_and_do_not_inherit_a_draft() {
     ui.app.recent = xgc_store::project::RecentProjects::at(list.clone());
     form(&mut ui, &root);
     click(&mut ui, "示例");
+    text(&ui.frame(vec![]), "基础键位写入 input.ron，可直接编辑。");
     click(&mut ui, "创建工程");
     assert_eq!(ui.app.state.entities().len(), 2);
+    assert_eq!(
+        load_project(&root.join("project.xgc"))
+            .unwrap()
+            .input
+            .as_deref(),
+        Some("input.ron")
+    );
+    assert!(root.join("input.ron").is_file());
     assert_eq!(ui.app.state.current_scene(), Some("scenes/Main.json"));
     assert!(ui
         .app

@@ -35,7 +35,11 @@ def verify(binaries, root, package):
     loaded = run("xgc-editor", root, "--headless")
     assert loaded.replace("\\", "/").endswith(FIRST), loaded
     run("xgc", "pack", root, package)
-    content = json.loads((package / "cook.json").read_bytes())["content"]
+    manifest = json.loads((package / "cook.json").read_bytes())
+    controls = manifest["runtime"].get("input")
+    assert controls == "input.ron", f"{root.name} 未随包登记基础键位"
+    assert (package / controls).read_bytes() == (root / controls).read_bytes()
+    content = manifest["content"]
     catalog = content["scene_catalog"]
     assert content["next_entity_id"] == 3, content
     assert catalog["entry_scene"] == FIRST and catalog["build_order"] == [END, FIRST], catalog
@@ -48,7 +52,8 @@ def verify(binaries, root, package):
         assert other != entry
         hashes.append((entry, other))
     assert hashes[0] == hashes[1] and snapshot(root) == before
-    return {"project": root.name, "entry": hashes[0][0], "other": hashes[0][1], "check": check}
+    return {"project": root.name, "entry": hashes[0][0], "other": hashes[0][1],
+            "input_sha256": before[Path(controls)][1].hex(), "check": check}
 
 
 def reopen_windows(editor, project, folder):

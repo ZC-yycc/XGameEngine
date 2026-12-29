@@ -1,0 +1,12 @@
+// 修改后重新进入 Play。保留脚本和六语提示使用的动作名，按需增删绑定。
+InputMap(
+    actions: {
+        "Jump": [Key(Space)],
+        "Interact": [Key(KeyE)],
+        "Rescue": [Key(KeyR)],
+    },
+    axes: {
+        "MoveX": (positive: [Key(KeyD)], negative: [Key(KeyA)]),
+        "MoveY": (positive: [Key(KeyW)], negative: [Key(KeyS)]),
+    },
+)

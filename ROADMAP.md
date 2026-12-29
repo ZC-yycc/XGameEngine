@@ -20,6 +20,7 @@
 - [x] [工程来源、所在目录与独立另存](xgc/docs/modules/编辑器.md#独立工程回归)
 - [x] [预制体写回预览与确认](xgc/acceptance/m3-apply/README.md#写回预览与确认)
 - [x] [空目录建工程、导入、最近工程与重定位](xgc/docs/user-guide.md#从空文件夹创建工程)
+- [x] [新工程键位登记、Play 改键与组包校验](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
 - [x] [场景登记、显式入口与构建顺序](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
 - [x] [材质选择、拖放、预览与引用定位](xgc/acceptance/m3-mouse/README.md#材质绑定与引用定位)
 - [x] [模型选择、几何预览、引用定位与换模后拾取](xgc/acceptance/m3-mouse/README.md#模型绑定与几何复验)

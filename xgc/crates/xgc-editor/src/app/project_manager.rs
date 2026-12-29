@@ -261,6 +261,8 @@ impl ProjectManager {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.sample, false, "空白");
                 ui.selectable_value(&mut self.sample, true, "示例");
+                ui.colored_label(MUTED, "基础键位写入 input.ron，可直接编辑。")
+                    .on_hover_text("WASD 移动，空格跳跃，E 互动，R 返回。具体行为由脚本实现。");
             });
             ui.colored_label(
                 MUTED,

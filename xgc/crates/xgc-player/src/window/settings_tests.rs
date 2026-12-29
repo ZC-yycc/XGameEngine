@@ -16,9 +16,7 @@ fn fixture(root: &Path) -> String {
     ProjectSession::create(root, "main", &world).unwrap();
     let path = root.join("project.xgc");
     let mut manifest = load_project(&path).unwrap();
-    manifest.input = Some("input.ron".into());
     manifest.quality.msaa = Some(4);
-    fs::write(root.join("input.ron"),r#"InputMap(actions:{"Jump":[Key(Space)]},axes:{"Move":(positive:[Key(KeyD)],negative:[Key(KeyA)])})"#).unwrap();
     fs::write(
         root.join("Scripts/game.lua"),
         r#"function update(ctx)
@@ -149,6 +147,7 @@ fn persisted_settings_change_the_first_frame() {
     let temp = PathBuf::from(temp);
     let root = temp.join("Game");
     let id = fixture(&root);
+    let defaults = fs::read(root.join("input.ron")).unwrap();
     let mut plain = launch(&root);
     assert!(!temp.join("XGC").exists());
     let (position, original) = sample(&mut plain, egui::Key::Space);
@@ -174,6 +173,7 @@ fn persisted_settings_change_the_first_frame() {
         "实际混音未按用户音量缩放"
     );
     assert_eq!(sample(&mut launch(&root), egui::Key::Space).0, 0.);
+    assert_eq!(fs::read(root.join("input.ron")).unwrap(), defaults);
     assert!(!profile.join("Saves").exists());
     // 实窗回放必须在载入前就确定用途，否则首帧已经用了玩家改键和音量。
     fs::write(temp.join("keys"), "frames 1\n").unwrap();

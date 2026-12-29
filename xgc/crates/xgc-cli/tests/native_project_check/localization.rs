@@ -17,6 +17,57 @@ fn fixture(root: &Path) {
 }
 
 #[test]
+fn new_project_controls_resolve_in_translations_and_ship_with_the_package() {
+    use xgc_sim::KeyCode::{KeyE, KeyJ, KeyR, Space};
+    let root = Temp::new("new-controls");
+    let source = root.0.join("game");
+    fixture(&source);
+    let keys = "{key:MoveX-} {key:MoveX+} {key:MoveY-} {key:MoveY+} {key:Jump} {key:Interact} {key:Rescue}";
+    fs::write(
+        source.join("locales.ron"),
+        VALID.replace("{n}", &format!("{{n}} {keys}")),
+    )
+    .unwrap();
+    check(&source, 0);
+    let file = source.join("input.ron");
+    let edited = fs::read_to_string(&file)
+        .unwrap()
+        .replace("Key(Space)", "Key(KeyJ)");
+    fs::write(&file, edited).unwrap();
+    let out = root.0.join("playable");
+    let result = xgc().arg("pack").args([&source, &out]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read(out.join("input.ron")).unwrap(),
+        fs::read(&file).unwrap()
+    );
+    let (package, _) = xgc_host::CookedSession::open(&out, None, None).unwrap();
+    let map = package.input_map().unwrap().unwrap();
+    let mut input = xgc_sim::InputState::default();
+    input.keys.extend([KeyE, KeyR, Space]);
+    assert!(map.action_down("Interact", &input) && map.action_down("Rescue", &input));
+    assert!(!map.action_down("Jump", &input));
+    input.keys.insert(KeyJ);
+    assert!(map.action_down("Jump", &input));
+    let packed = snapshot(&out);
+    fs::remove_file(&file).unwrap();
+    check(&source, 2);
+    assert!(!xgc()
+        .arg("pack")
+        .args([&source, &out])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(snapshot(&out), packed);
+    assert!(!file.exists());
+}
+
+#[test]
 fn localization_rejects_missing_and_mismatched_translations() {
     let root = Temp::new("text-check");
     fixture(&root.0);

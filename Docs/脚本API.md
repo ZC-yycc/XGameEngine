@@ -222,12 +222,11 @@ local r = raycast_masked(ctx, p.x, p.y, p.z, 0.0, -1.0, 0.0, 5.0, 0xA)
 ```lua
 function fixed_update(ctx)
     local x = axis(ctx, "MoveX")
-    local z = axis(ctx, "MoveZ")
-    character_simple_move(ctx, x * 5.0, 0.0, z * 5.0)
-
-    if action_pressed(ctx, "Jump") then
+    local z = axis(ctx, "MoveY")
+    if action_pressed(ctx, "Jump") and character_is_grounded(ctx) then
         character_jump(ctx, 5.0)
     end
+    character_simple_move(ctx, x * 5.0, 0.0, z * 5.0)
 end
 ```
 
@@ -748,7 +747,7 @@ end
 
 ## 五、输入映射（`input.ron`）
 
-在 `project.xgc` 的 `input` 字段登记项目相对路径。XGame 使用 `input: Some("input.ron")`，完整示例见[输入映射](../projects/XGame/input.ron)。
+[新建工程](../xgc/docs/user-guide.md#从空文件夹创建工程)会自动登记 `input: Some("input.ron")`。已有工程以 `project.xgc` 的 `input` 字段为准。若为 `None`，只复制映射文件不会启用按键。需要时在清单中登记工程相对路径，重新打开工程。完整示例见 [XGame 输入映射](../projects/XGame/input.ron)。
 
 ```ron
 InputMap(
