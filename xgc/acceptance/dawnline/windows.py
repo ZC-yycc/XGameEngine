@@ -58,9 +58,23 @@ def capture(hwnd, guard, path, box=(32, 32, 380, 197)):
         U.SetWindowPos(hwnd, 1, 8, 25, 0, 0, 0x11)
 
 
-def run(exe, home, game_id, language, save_errors=False):
+def observe_save(path):
+    """从 Windows 目录项取变更信号。轮询不打开旧档，以免妨碍原子替换。"""
+    try:
+        with os.scandir(path.parent) as entries:
+            for entry in entries:
+                if entry.name == path.name:
+                    info = entry.stat(follow_symlinks=False)
+                    return info.st_mtime_ns, info.st_size
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def run(exe, home, game_id, language, save_errors=False, close_errors=False):
     home.mkdir()
     slot = home / "XGC/Player" / game_id / "Saves/ridge.sav"
+    last_seen = None
 
     def progress():
         if not slot.exists():
@@ -70,6 +84,8 @@ def run(exe, home, game_id, language, save_errors=False):
         return int(found[1])
 
     def check(expected):
+        nonlocal last_seen
+        last_seen = observe_save(slot)
         require(settings(home, game_id)["language"] == language, "语言偏好未保存")
         actual = progress()
         if actual != expected and proc.poll() is None:
@@ -80,7 +96,9 @@ def run(exe, home, game_id, language, save_errors=False):
         # 输入投递后可能还在写临时文件。仅在主动保存设置、推进或重玩时等待。
         start = time.perf_counter()
         config = home / "XGC/Player" / game_id / "settings.json"
-        while (not config.exists() or progress() != expected) and time.perf_counter() - start < 2:
+        while time.perf_counter() - start < 2:
+            if config.exists() and (expected is None or observe_save(slot) != last_seen):
+                break
             guard()
             time.sleep(0.02)
         check(expected)
@@ -115,7 +133,7 @@ def run(exe, home, game_id, language, save_errors=False):
                     # 实窗卡顿时只追有限步。连续六跳全程按住 D，用第二座信标的实际
                     # 落盘时刻校准后半段，避免用墙钟累计误差。未到达则立即报错。
                     until(2.8)
-                    while progress() != 2 and time.perf_counter() - start < 4:
+                    while observe_save(slot) == last_seen and time.perf_counter() - start < 4:
                         time.sleep(0.015)
                     arrived = time.perf_counter()
                     check(2)
@@ -133,6 +151,31 @@ def run(exe, home, game_id, language, save_errors=False):
     def shot(name, *args):
         capture(hwnd, guard, home / (name + ".png"), *args)
 
+    def request_close():
+        post(0x10)
+        time.sleep(0.55)
+        guard()
+
+    def confirm_quit(skip, before, dialog):
+        name = "quit-skip" if skip else "quit"
+        request_close()
+        request_close()
+        press(0x1b)
+        click(78, 345)
+        shot(name, dialog)
+        click(615, 362)  # 保存并退出，旧档仍被占用
+        shot(name + "-retry", dialog)
+        require(slot.read_bytes() == before, "退出重试改变了旧档")
+        click(640, 404)  # 取消退出
+        shot(name + "-cancel", dialog)
+        press(ord("E"))
+        require(slot.read_bytes() == before, "取消退出丢失了待处理的快照")
+        request_close()
+        if skip:
+            click(660, 448)  # 明确不保存并退出
+            require(proc.wait(timeout=10) == 0, "放弃本次进度后未正常退出")
+            require(slot.read_bytes() == before, "放弃本次写入时改变了旧档")
+
     def finish_with_locked_save(skip):
         # 在本轮新建的临时用户目录里打开旧档。Windows 不允许替换仍被占用的文件。
         before = slot.read_bytes()
@@ -142,7 +185,11 @@ def run(exe, home, game_id, language, save_errors=False):
             press(0x1b)
             click(78, 345)
             require(slot.read_bytes() == before, "保存失败时改变了第二座信标的旧档")
-            if not skip:
+            if close_errors:
+                confirm_quit(skip, before, dialog)
+                if skip:
+                    return
+            elif not skip:
                 shot("save-failure", dialog)
                 # 截图会移动窗口。同点连续投递时曾只有第一次触发重试，
                 # 因此在按钮内分开取点，并用旧档字节和重开进度确认操作结果。
@@ -152,7 +199,12 @@ def run(exe, home, game_id, language, save_errors=False):
         # 解除占用后等待，不能自动重试，也不能让通关页提前收到重玩按键。
         press(ord("E"))
         require(slot.read_bytes() == before, "未选择操作时进度改变")
-        if skip:
+        if close_errors:
+            click(665, 362)
+            require(proc.wait(timeout=10) == 0, "保存成功后未正常退出")
+            check(3)
+            require("Ridge.json" in slot.read_text(encoding="utf8"), "退出重试保存了切场后的世界")
+        elif skip:
             click(640, 433)
             shot("skipped", (169, 224, 621, 507))
             require(slot.read_bytes() == before, "跳过保存后旧档发生变化")
@@ -164,11 +216,14 @@ def run(exe, home, game_id, language, save_errors=False):
 
     # 简中逐段关闭，额外覆盖第二座信标和已经通关的存档。其余语言连续跳完后六段。
     stops = [1, 2, 3, 0] if language == "zh-CN" else [1, 0]
-    if save_errors:
+    if close_errors:
+        stops = [1, 2, 2, 3, 0]
+    elif save_errors:
         # 简中先放弃一次写入，关窗后仍须从第二座信标继续。
         stops = [1, 2, 2, 3, 0] if language == "zh-CN" else [1, 2, 3, 0]
     previous = None
     for stop in stops:
+        quit_from_prompt = close_errors and previous == 2
         with test_window(exe, home, caption="Dawnline") as (proc, hwnd, guard, post, click):
             guard()
             if U.GetForegroundWindow() != hwnd:
@@ -201,9 +256,10 @@ def run(exe, home, game_id, language, save_errors=False):
             else:
                 check(previous)
                 if previous < 3:
-                    after_skip = save_errors and language == "zh-CN" and previous == 2 and stop == 3
+                    after_skip = previous == 2 and stop == 3 and (
+                        close_errors or (save_errors and language == "zh-CN"))
                     shot("resume-after-skip" if after_skip else f"resume-{previous}")
-                    if save_errors and previous == 2:
+                    if (save_errors or close_errors) and previous == 2:
                         finish_with_locked_save(stop == 2)
                     else:
                         forward(((stop or 3) - previous) * 3)
@@ -217,9 +273,10 @@ def run(exe, home, game_id, language, save_errors=False):
                         click(395, 456)
                     saved(0)
                     shot("restart")
-            check(stop)
-            post(0x10)
-            require(proc.wait(timeout=10) == 0, "关闭失败")
+            if not quit_from_prompt:
+                check(stop)
+                post(0x10)
+                require(proc.wait(timeout=10) == 0, "关闭失败")
             check(stop)
             previous = stop
     return stops
@@ -229,7 +286,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--save-errors", action="store_true", help="在通关时占用测试旧档，复核写盘失败、跳过与重试")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--save-errors", action="store_true", help="在通关时占用测试旧档，复核写盘失败、跳过与重试")
+    modes.add_argument("--close-errors", action="store_true", help="保存失败时关闭窗口，复核取消、放弃与保存后退出")
     args = parser.parse_args()
     src, out = args.game.resolve(), args.out.resolve()
     require(not out.is_relative_to(src), "输出须在游戏目录外")
@@ -247,7 +306,8 @@ def main():
     os.environ["PATH"] = os.pathsep.join(map(str, [windows / "System32", windows]))
     runs = {}
     for language in LANGUAGES:
-        runs[language] = run(game / "Dawnline.exe", out / language, game_id, language, args.save_errors)
+        runs[language] = run(game / "Dawnline.exe", out / language, game_id, language,
+                             args.save_errors, args.close_errors)
         require(before == snapshot(game) == snapshot(src), "安装文件发生变化")
         print(language, runs[language], flush=True)
     write(out / "results.json", dict(files=before, runs=runs))

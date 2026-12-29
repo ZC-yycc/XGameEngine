@@ -51,6 +51,7 @@ struct PlayerApp {
     settings: xgc_host::window::SettingsMenu,
     saved_at: Option<Instant>,
     retry_failed: bool,
+    quit_after_save: bool,
     project_quality: RenderQuality,
     input: WindowInput,
     audio: WindowAudio,
@@ -76,6 +77,7 @@ impl PlayerApp {
             settings: Default::default(),
             saved_at: None,
             retry_failed: false,
+            quit_after_save: false,
             project_quality: Default::default(),
             input: WindowInput::default(),
             audio: WindowAudio::default(),
@@ -197,7 +199,29 @@ impl PlayerApp {
                 self.retry_failed = !runner.retry_failed_save();
                 self.saved_at = (!self.retry_failed).then(Instant::now);
             }
-            window::SaveChoice::Continue => runner.discard_failed_save(),
+            window::SaveChoice::Discard => runner.discard_failed_save(),
+            window::SaveChoice::CancelQuit => self.quit_after_save = false,
+        }
+    }
+
+    fn save_prompt(&mut self, ctx: &egui::Context, language: xgc_host::Language) {
+        if !self.awaiting_save_choice() {
+            return;
+        }
+        self.last_update = None;
+        // 必须在本帧最后一步之后检查。关闭请求可能和写盘失败同帧，也可能重复到达。
+        let closing = ctx.input(|i| i.viewport().close_requested());
+        if closing {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.quit_after_save = true;
+        }
+        let choice = window::save_prompt(ctx, language, self.retry_failed, self.quit_after_save);
+        if let Some(choice) = choice.filter(|_| !closing) {
+            self.resolve_save(choice);
+            if self.quit_after_save && !self.awaiting_save_choice() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            ctx.request_repaint();
         }
     }
 
@@ -359,7 +383,7 @@ impl eframe::App for PlayerApp {
                 ui.colored_label(egui::Color32::RED, message);
             }
         });
-        let blocked = pending || self.settings.is_open();
+        let blocked = pending || self.quit_after_save || self.settings.is_open();
         if self.settings.is_open() {
             self.last_update = None;
             if let Some(runner) = &mut self.runner {
@@ -407,13 +431,7 @@ impl eframe::App for PlayerApp {
                 wait
             })
             .inner;
-        if self.awaiting_save_choice() {
-            self.last_update = None;
-            if let Some(choice) = window::save_prompt(ctx, language, self.retry_failed) {
-                self.resolve_save(choice);
-                ctx.request_repaint();
-            }
-        }
+        self.save_prompt(ctx, language);
         if self.replay_finished() {
             self.finish_replay(ctx);
         } else if let Some(wait) = wait {

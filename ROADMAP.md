@@ -30,6 +30,7 @@
 - [x] [Play 错误定位、修复与热重载](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [游戏身份、正式与预览槽位隔离、只读安装续玩](xgc/acceptance/README.md#存档与续玩)
 - [x] [写盘失败保留旧档、暂停游戏与跨场景重试](xgc/acceptance/dawnline/README.md#保存失败与重试)
+- [x] [未写入进度的关窗确认、取消和保存后退出](xgc/acceptance/dawnline/README.md#存档失败时关窗)
 - [x] [语言、音量、键位和画质按用户保存，回放与预览分区](xgc/acceptance/README.md#玩家设置)
 - [x] [六语、字形与界面操作](xgc/acceptance/README.md#六语界面)
 - [x] [内嵌六语回退字库与系统字体依赖提示](xgc/docs/user-guide.md#六语界面)

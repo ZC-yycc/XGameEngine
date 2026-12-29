@@ -30,7 +30,8 @@ fn game_modal(ctx: &egui::Context, id: &'static str) -> egui::Modal {
 
 pub enum SaveChoice {
     Retry,
-    Continue,
+    Discard,
+    CancelQuit,
 }
 
 fn game_visuals(ui: &mut Ui) {
@@ -42,8 +43,19 @@ fn game_visuals(ui: &mut Ui) {
 }
 
 /// 只有明确按下按钮才能放弃本次快照。忽略 Esc 和游戏中恰好落在遮罩上的点击。
-pub fn save_prompt(ctx: &egui::Context, lang: Language, retried: bool) -> Option<SaveChoice> {
-    game_modal(ctx, "xgc-game-save")
+pub fn save_prompt(
+    ctx: &egui::Context,
+    lang: Language,
+    retried: bool,
+    quitting: bool,
+) -> Option<SaveChoice> {
+    // 两组按钮独立分配交互标识，避免关窗前的按下在新面板松开时触发退出。
+    let (id, save, discard) = if quitting {
+        ("xgc-game-quit", SAVE_AND_QUIT, QUIT_UNSAVED)
+    } else {
+        ("xgc-game-save", RETRY, SKIP_SAVE)
+    };
+    game_modal(ctx, id)
         .show(ctx, |ui| {
             let width = (ctx.screen_rect().width() - 66.).clamp(245., 408.);
             ui.set_width(width);
@@ -58,7 +70,7 @@ pub fn save_prompt(ctx: &egui::Context, lang: Language, retried: bool) -> Option
             );
             ui.separator();
             let retry = Button::new(
-                RichText::new(lang.select(RETRY))
+                RichText::new(lang.select(save))
                     .strong()
                     .color(Color32::from_rgb(9, 33, 54)),
             )
@@ -66,11 +78,18 @@ pub fn save_prompt(ctx: &egui::Context, lang: Language, retried: bool) -> Option
             if ui.add_sized([width, 34.], retry).clicked() {
                 return Some(SaveChoice::Retry);
             }
+            if quitting
+                && ui
+                    .add_sized([width, 31.], Button::new(lang.select(CANCEL_QUIT)))
+                    .clicked()
+            {
+                return Some(SaveChoice::CancelQuit);
+            }
             if ui
-                .add_sized([width, 31.], Button::new(lang.select(SKIP_SAVE)))
+                .add_sized([width, 31.], Button::new(lang.select(discard)))
                 .clicked()
             {
-                return Some(SaveChoice::Continue);
+                return Some(SaveChoice::Discard);
             }
             None
         })

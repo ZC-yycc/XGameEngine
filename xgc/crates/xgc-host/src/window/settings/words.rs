@@ -238,6 +238,30 @@ pub(super) const SKIP_SAVE: Words = [
     "저장하지 않고 계속",
     "Продолжить без сохранения",
 ];
+pub(super) const SAVE_AND_QUIT: Words = [
+    "保存并退出",
+    "儲存並離開",
+    "Save and quit",
+    "保存して終了",
+    "저장 후 종료",
+    "Сохранить и выйти",
+];
+pub(super) const CANCEL_QUIT: Words = [
+    "取消退出",
+    "取消離開",
+    "Cancel quitting",
+    "終了をキャンセル",
+    "종료 취소",
+    "Отменить выход",
+];
+pub(super) const QUIT_UNSAVED: Words = [
+    "不保存，退出游戏",
+    "不儲存，離開遊戲",
+    "Quit without saving",
+    "保存せずに終了",
+    "저장하지 않고 종료",
+    "Выйти без сохранения",
+];
 
 pub fn saved_label(language: Language) -> &'static str {
     language.select(SAVED)
@@ -331,6 +355,9 @@ mod tests {
                     CHECK_STORAGE,
                     RETRY,
                     SKIP_SAVE,
+                    SAVE_AND_QUIT,
+                    CANCEL_QUIT,
+                    QUIT_UNSAVED,
                 ] {
                     let text = lang.select(row);
                     assert!(!text.is_empty());

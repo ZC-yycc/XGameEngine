@@ -60,8 +60,7 @@ fn sample(app: &mut PlayerApp, key: egui::Key) -> (f32, f32) {
     )
 }
 
-#[test]
-fn failed_checkpoint_stops_catch_up_until_player_decides() {
+fn blocked_checkpoint() -> (PlayerApp, PathBuf, PathBuf) {
     let temp = env::temp_dir().join(format!(
         "xgc-save-prompt-{}-{}",
         std::process::id(),
@@ -89,6 +88,13 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     let mut app = launch(&root);
     app.runner.as_mut().unwrap().set_user_data(data);
     app.diagnostics = false;
+    (app, temp, profile)
+}
+
+#[test]
+fn failed_checkpoint_stops_catch_up_until_player_decides() {
+    let (mut app, temp, profile) = blocked_checkpoint();
+    let blocker = profile.join("Saves");
     app.tick(Duration::from_millis(120));
     assert!(!app.failed, "{:?}", app.error);
     assert_eq!(fs::read(&blocker).unwrap(), b"stop");
@@ -109,6 +115,103 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     app.tick(Duration::from_millis(20));
     assert_eq!(app.frames, 2);
     fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn close_keeps_failed_checkpoint_until_an_explicit_quit_choice() {
+    use egui::{Event, ViewportCommand, ViewportEvent, ViewportId};
+
+    for save in [true, false] {
+        let (mut app, temp, profile) = blocked_checkpoint();
+        let ctx = egui::Context::default();
+        let frame = |app: &mut PlayerApp, closing: bool, events| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 720.),
+                )),
+                events,
+                ..Default::default()
+            };
+            if closing {
+                input
+                    .viewports
+                    .get_mut(&ViewportId::ROOT)
+                    .unwrap()
+                    .events
+                    .push(ViewportEvent::Close);
+            }
+            ctx.run(input, |ctx| {
+                app.save_prompt(ctx, xgc_host::Language::English)
+            })
+        };
+        let command = |output: &egui::FullOutput, cmd| {
+            output.viewport_output[&ViewportId::ROOT]
+                .commands
+                .contains(&cmd)
+        };
+        let click = |app: &mut PlayerApp, label: &str| {
+            frame(app, false, vec![]);
+            let output = frame(app, false, vec![]);
+            let pos = output
+                .shapes
+                .iter()
+                .find_map(|item| match &item.shape {
+                    egui::Shape::Text(s) if s.galley.text() == label => {
+                        let point = s.pos + s.galley.size() * 0.5;
+                        item.clip_rect.contains(point).then_some(point)
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("未显示按钮 {label}"));
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(app, false, vec![Event::PointerMoved(pos), button(true)]);
+            let result = frame(app, false, vec![button(false)]);
+            command(&result, ViewportCommand::Close)
+        };
+        assert!(!command(
+            &frame(&mut app, true, vec![]),
+            ViewportCommand::CancelClose
+        ));
+        app.tick(Duration::from_millis(120));
+        for _ in 0..2 {
+            let response = frame(&mut app, true, vec![]);
+            assert!(command(&response, ViewportCommand::CancelClose));
+            assert!(!command(&response, ViewportCommand::Close));
+        }
+        assert!(!click(&mut app, "Save and quit"));
+        assert!(app.retry_failed && app.awaiting_save_choice());
+        assert!(!click(&mut app, "Cancel quitting"));
+        assert!(!app.quit_after_save && app.awaiting_save_choice());
+        assert!(!click(&mut app, "Retry save"));
+        assert!(command(
+            &frame(&mut app, true, vec![]),
+            ViewportCommand::CancelClose
+        ));
+        fs::remove_file(profile.join("Saves")).unwrap();
+        // 解除占用后也不能自行保存或退出。
+        assert!(!command(
+            &frame(&mut app, false, vec![]),
+            ViewportCommand::Close
+        ));
+        assert!(app.awaiting_save_choice());
+        if save {
+            assert!(click(&mut app, "Save and quit"));
+            let snapshot = xgc_store::read_save(&profile, "level").unwrap();
+            assert_eq!(snapshot.entities[0].position, [3., 4., 5.]);
+        } else {
+            assert!(click(&mut app, "Quit without saving"));
+            assert!(!profile.join("Saves").exists());
+        }
+        assert_eq!(app.frames, 1);
+        assert!(!app.awaiting_save_choice());
+        fs::remove_dir_all(temp).unwrap();
+    }
 }
 
 #[test]
