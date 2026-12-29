@@ -3,7 +3,10 @@ use super::{AXES, FIELD, GREEN, INK, MUTED};
 use crate::resource_ops::ScriptPreview;
 use eframe::egui::{self, RichText, Ui};
 
-pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool) {
+mod reader;
+pub(super) use reader::Reader;
+
+fn status(ui: &mut Ui, script: &ScriptPreview) -> Option<usize> {
     let line = script
         .error
         .as_ref()
@@ -23,7 +26,15 @@ pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool
             ui.colored_label(MUTED, format!("{} lines", script.lines.len()));
         }
     });
+    line
+}
+
+pub(super) fn draw(ui: &mut Ui, path: &str, script: &ScriptPreview, reveal: bool) -> bool {
+    let line = status(ui, script);
     lines(ui, path, script, line, reveal, 5.);
+    super::tool(ui, super::Icon::Full, "Expand source", super::BLUE, false)
+        .on_hover_text("Read and search the complete file without running it")
+        .clicked()
 }
 
 pub(in crate::app) fn lines(

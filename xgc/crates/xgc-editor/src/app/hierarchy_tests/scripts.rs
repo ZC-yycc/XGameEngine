@@ -7,6 +7,8 @@ use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::Script;
 
+mod reader;
+
 const ID: EntityId = EntityId::from_raw(16);
 const SPIN: &str = "guid://3f3d4e9022e87bbfb39cb545d47fafa5";
 const JUMP: &str = "guid://036592f00d77acad5ddd43913b3c90d8";

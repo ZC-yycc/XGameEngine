@@ -619,6 +619,16 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 **从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
+## 展开脚本源码
+
+在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向只读 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored script_reader_
+```
+
+对照三档 `source-preview`、`source-reader`、`source-find`、`source-side`、`source-max`。在 Main Camera 查找 `TARGET_NAME`，确认换到右侧时保留第二处命中，最大化再返回后无编辑。临时工程验证长行末尾、重复跳转、复制、顶层报错不执行、磁盘变更拦截和刷新后仅替换中间槽。实窗保存复验见下节。
+
 ## 脚本挂载与切场
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/scripts.rs)检查中间项替换、追加、删除、顺序与单步派发、错误类型、重复 GUID、短路径、同一文件多次挂载、草稿和预制体反查。跨场景用例定位到第 25 项。只读预览用例检查顶层会报错的脚本、末尾语法错误、应用前的外部修改和取消后的文件快照。

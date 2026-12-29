@@ -159,6 +159,16 @@ impl Picker {
         state: &EditorState,
         library: &Library,
     ) -> Option<Action> {
+        // 阅读占用原停靠区，留住候选和原槽位，避免在源码中寻找文字时触发替换或移除。
+        if let (Some(reader), Some(path), Some(Ok(Preview::Script(script)))) =
+            (&mut self.reader, &self.path, &self.preview)
+        {
+            let (back, refresh) = reader.draw(ui, path, script);
+            if back {
+                self.reader = None;
+            }
+            return refresh.then_some(Action::Refresh);
+        }
         let mut action = None;
         let creating = matches!(self.target, Target::Create { .. });
         let binding = self.target.entity().is_some();

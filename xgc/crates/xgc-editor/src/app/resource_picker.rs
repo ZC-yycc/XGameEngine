@@ -168,6 +168,7 @@ pub(super) struct Picker {
     pub(super) lit: Option<lighting::Comparison>,
     audition: audio::Audition,
     reveal_source: bool,
+    reader: Option<source::Reader>,
     target: Target,
     binding: Option<panel::BindingSnapshot>,
     revision: u64,
@@ -310,6 +311,7 @@ impl EditorApp<'_> {
             lit: None,
             audition: Default::default(),
             reveal_source: false,
+            reader: None,
             path: None,
             preview: None,
             query: String::new(),
@@ -426,7 +428,11 @@ impl EditorApp<'_> {
                         picker.revision = self.state.world().revision();
                     }
                     if let Some(path) = picker.path.clone() {
+                        let reading = picker.reader.is_some();
                         picker.choose(&self.state, path);
+                        if reading && matches!(picker.preview, Some(Ok(Preview::Script(_)))) {
+                            picker.reader = Some(source::Reader::default());
+                        }
                     }
                 }
             }
@@ -517,6 +523,7 @@ impl Picker {
         self.geometry = Default::default();
         self.lit = None;
         self.reveal_source = true;
+        self.reader = None;
         self.preview = Some(state.preview_resource(self.slot, &path));
         self.path = Some(path);
         self.error = None;
@@ -548,7 +555,9 @@ impl Picker {
                 self.target.entity().and_then(|id| audio::source(state, id)),
             ),
             Some(Ok(Preview::Script(script))) => {
-                source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
+                self.reader =
+                    source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
+                        .then(source::Reader::default);
             }
             Some(Ok(Preview::Model(mesh))) => {
                 let target = self.target.entity().map(|id| geometry::Target {

@@ -342,9 +342,11 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### 挂载和定位 Lua 脚本
 
 1. 把 `.lua` 文件放进工程的 `Scripts` 目录，外部文件有变化时在 **Content Browser** 点 **Refresh**。选中目标实体，用 **Add Component** 加入 `script.lua`。在 XGame 的 `showcase` 中也可以直接选 **16 Spinner**，在 Inspector 搜索 `script.lua`。
-2. 点 **Add Script** 追加一项，或点已有脚本名只替换该项。也可以把资源卡片拖到这两个位置。选择窗口按工程路径搜索，注意区分 `Scripts/Spinner.lua` 和 `Scripts/Components/Spinner.lua`。右侧可滚动查看源码。语法检查不会执行代码，报错时先修复再刷新。语法通过后仍需在 Play 中验证实际行为。
+2. 点 **Add Script** 追加一项，或点已有脚本名只替换该项。也可以把资源卡片拖到这两个位置。选择窗口按工程路径搜索，注意区分 `Scripts/Spinner.lua` 和 `Scripts/Components/Spinner.lua`。在右侧或下方核对挂载位置。点 **Expand source** 阅读完整脚本，长行自动折行。语法检查不会执行代码，报错时先修复再刷新。语法通过后仍需在 Play 中验证实际行为。
 3. 点 **Apply Script**。列表按从上到下的顺序派发，**Up** 和 **Down** 可以调整顺序。垃圾桶和选择窗口的 **Remove Script** 只解除这一项，不删除文件。用 `Ctrl+Z` 撤销、`Ctrl+Y` 重做、`Ctrl+S` 保存。Play 期间先停止播放再编辑。
 4. 在资源浏览器选一个脚本，点 **References → Scripts**。`paths[1]` 表示第二个挂载项。同一脚本挂载多次会逐项列出。点击场景行定位到对应实体和下标，跨场景时先处理未保存的草稿。预制体行显示来源。未选脚本时可直接点 **References → Scripts** 查找异常，定位后点 **Broken reference** 重新绑定。
+
+在 **Find in source** 输入文字，可忽略大小写查找。结果按命中的源码行计数，用 **Previous** 和 **Next** 跳转。输入框中也可按 `Shift+Enter` 或 `Enter`。**Copy source** 复制完整原文。外部修复后点 **Refresh** 重新读取并定位语法错误，点 **Back to preview** 返回原筛选和目标。预览期间文件发生变化会阻止替换，请先刷新并核对新内容。
 
 只统计组件挂载。脚本内容里出现的路径不算挂载。新绑定有有效元数据时使用 GUID，否则使用工程相对路径。已有的搜索目录短路径再次选中同一文件时保持原样。脚本写法见[脚本 API](../../Docs/脚本API.md)。
 
