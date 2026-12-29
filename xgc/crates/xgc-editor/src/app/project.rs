@@ -1,7 +1,7 @@
 //! 标题、项目栏和另存确认使用打开时已核验的清单位置。每帧绘制不扫描磁盘。
 use super::{navigation::Orbit, theme::*, EditorApp, EditorState};
 use eframe::egui::{self, RichText};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(super) fn display_path(path: &Path) -> String {
@@ -10,6 +10,93 @@ pub(super) fn display_path(path: &Path) -> String {
         return format!(r"\\{unc}");
     }
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+}
+
+// 同名副本可能只在中间某层目录不同。折叠共用的子目录，把分叉位置留在工程名旁。
+// 只生成显示文本，不把省略过的路径用于打开、写入或授权。
+fn distinct_suffix<'a>(
+    root: &Path,
+    recent: impl IntoIterator<Item = &'a PathBuf>,
+) -> Option<String> {
+    let common = recent
+        .into_iter()
+        .filter(|other| other.as_path() != root)
+        .map(|other| {
+            root.components()
+                .rev()
+                .zip(other.components().rev())
+                .take_while(|(a, b)| a == b)
+                .count()
+        })
+        .max()?;
+    if common < 2 {
+        return None;
+    }
+    let branch = root.ancestors().nth(common)?;
+    Some(display_path(&branch.join("…").join(root.file_name()?)))
+}
+
+/// 单行位置优先保留完整的末级目录。直接绘制量过的字形，避免标签二次截断。
+pub(super) fn path_label<'a>(
+    ui: &mut egui::Ui,
+    path: &str,
+    recent: impl IntoIterator<Item = &'a PathBuf>,
+    name: Option<&str>,
+    color: egui::Color32,
+) -> egui::Response {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let room = ui.available_width();
+    let layout = |text| ui.painter().layout_no_wrap(text, font.clone(), color);
+    let folder = Path::new(path);
+    let prefix = name
+        .filter(|&n| folder.file_name().is_none_or(|leaf| leaf != n))
+        .map_or_else(String::new, |n| format!("{n}  ·  "));
+    let full = layout(format!("{prefix}{path}"));
+    if full.size().x <= room {
+        return ui.label(full);
+    }
+
+    // 同名目录常位于不同盘或不同父目录。尽量从分隔符处省略，避免留下半截目录名。
+    let hint = distinct_suffix(folder, recent);
+    if let Some(text) = &hint {
+        let compact = layout(format!("{prefix}{text}"));
+        if compact.size().x <= room {
+            return ui.label(compact);
+        }
+    }
+    let path = hint.as_deref().unwrap_or(path);
+    let mut parts = path.rmatch_indices(std::path::is_separator);
+    let leaf = parts.next().map_or(0, |(i, _)| i);
+    let root = path
+        .find(std::path::is_separator)
+        .map_or("", |i| &path[..=i]);
+    let named = (!prefix.is_empty()).then(|| format!("{prefix}{root}…"));
+    for head in named
+        .into_iter()
+        .chain([format!("{root}…"), "…".to_owned()])
+    {
+        let mut shown = layout(format!("{head}{}", &path[leaf..]));
+        if shown.size().x > room {
+            continue;
+        }
+        for (start, _) in parts {
+            if start < root.len() {
+                break;
+            }
+            let next = layout(format!("{head}{}", &path[start..]));
+            if next.size().x > room {
+                break;
+            }
+            shown = next;
+        }
+        return ui.label(shown);
+    }
+    // 文件夹本身过长时，保留常用于区分副本的末尾版本号。
+    let leaf = &path[leaf..];
+    let starts: Vec<_> = leaf.char_indices().map(|(i, _)| i).collect();
+    let too_wide = starts.partition_point(|&i| layout(format!("…{}", &leaf[i..])).size().x > room);
+    let start = starts.get(too_wide).copied().unwrap_or(leaf.len());
+    ui.label(layout(format!("…{}", &leaf[start..])))
 }
 
 pub(super) struct Location {
@@ -31,36 +118,6 @@ impl Location {
         Some(Self {
             kind,
             path: display_path(root),
-        })
-    }
-
-    fn label(&self, ui: &egui::Ui, name: &str) -> String {
-        // 同名工程经常共享很长的父目录，空间不足时优先保留末端的文件夹名。
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let prefix = format!("{name}  ·  ");
-        let room = ui.available_width() - 8.;
-        ui.fonts(|fonts| {
-            let width = |text: &str| {
-                text.chars()
-                    .map(|c| fonts.glyph_width(&font, c))
-                    .sum::<f32>()
-            };
-            let mut rest = room - width(&prefix);
-            if width(&self.path) <= rest {
-                return prefix + &self.path;
-            }
-            rest -= width("…");
-            let start = self
-                .path
-                .char_indices()
-                .rev()
-                .take_while(|(_, c)| {
-                    rest -= fonts.glyph_width(&font, *c);
-                    rest >= 0.
-                })
-                .last()
-                .map_or(self.path.len(), |(i, _)| i);
-            format!("{prefix}…{}", &self.path[start..])
         })
     }
 
@@ -132,9 +189,14 @@ impl EditorApp<'_> {
             } else {
                 &loc.path
             });
-        let label = loc.label(ui, self.state.project_name().unwrap_or_default());
-        ui.add(egui::Label::new(RichText::new(label).color(MUTED)).truncate())
-            .on_hover_text(self.window_title());
+        path_label(
+            ui,
+            &loc.path,
+            self.recent.roots(),
+            self.state.project_name(),
+            MUTED,
+        )
+        .on_hover_text(self.window_title());
         if copy.clicked() {
             self.request_project_copy();
         }

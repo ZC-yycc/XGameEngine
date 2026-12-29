@@ -7,6 +7,146 @@ fn workspace(root: &Path) -> HierarchyUi<'static> {
     HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280)
 }
 
+// galley.text() 是排版前的全文。只能用实际绘制的字形判断省略号后面还能看到什么。
+fn drawn_paths(output: &egui::FullOutput, in_bar: bool) -> Vec<String> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|item| {
+            let egui::epaint::Shape::Text(shape) = &item.shape else {
+                return None;
+            };
+            let rect = shape.galley.rect.translate(shape.pos.to_vec2());
+            if (shape.pos.y < 36.) != in_bar || !item.clip_rect.contains(rect.center()) {
+                return None;
+            }
+            let shown: String = shape.galley.rows.iter().map(|row| row.text()).collect();
+            shown.contains(['/', '\\']).then_some(shown)
+        })
+        .collect()
+}
+
+fn long_root(tmp: &Scratch, branch: &str) -> std::path::PathBuf {
+    let parent = tmp.0.join("共同的制作目录".repeat(7)).join(branch);
+    fs::create_dir_all(&parent).unwrap();
+    let root = parent.join("跳台 试作 1440");
+    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new()).unwrap();
+    root
+}
+
+#[test]
+fn long_project_bar_keeps_the_actual_folder_visible() {
+    let tmp = Scratch::new();
+    let root = long_root(&tmp, "作品甲");
+    let suffix = Path::new("作品甲").join("跳台 试作 1440");
+    for width in [1280, 1440, 1920] {
+        let mut ui = HierarchyUi::with_state(EditorState::open(&root).unwrap(), width);
+        ui.frame(vec![]);
+        let frame = ui.frame(vec![]);
+        let shown = drawn_paths(&frame, true);
+        assert!(
+            shown.iter().any(|s| s.ends_with(suffix.to_str().unwrap())),
+            "{width} 工程栏实际显示 {shown:?}"
+        );
+        assert_eq!(
+            shown.join("").matches("跳台 试作 1440").count(),
+            1,
+            "工程名与目录相同时只显示一次，给父目录留位置"
+        );
+        assert!(ui
+            .app
+            .window_title()
+            .ends_with(super::expected_project_path(&root).to_str().unwrap()));
+    }
+}
+
+#[test]
+fn long_project_recent_paths_distinguish_same_named_folders() {
+    let tmp = Scratch::new();
+    let roots = ["作品甲", "作品乙"].map(|branch| {
+        let nested = Path::new(branch).join("共用的关卡制作子目录".repeat(3));
+        long_root(&tmp, nested.to_str().unwrap())
+    });
+    let mut ui = workspace(&roots[0]);
+    ui.app.recent = Default::default();
+    for root in &roots {
+        ui.app.recent.remember(root, None).unwrap();
+    }
+    click(&mut ui, "工程");
+    let shown = drawn_paths(&ui.frame(vec![]), false);
+    for branch in ["作品甲", "作品乙"] {
+        assert!(
+            shown.iter().any(|s| s.contains(branch)),
+            "最近工程实际显示 {shown:?}"
+        );
+    }
+    click(&mut ui, "进入");
+    assert_eq!(
+        ui.app.state.project_root().unwrap().canonicalize().unwrap(),
+        roots[1].canonicalize().unwrap()
+    );
+    let frame = ui.frame(vec![]);
+    let current = drawn_paths(&frame, true);
+    assert!(
+        current.iter().any(|s| s.contains("作品乙")),
+        "切换后仍需看清副本位置 {current:?}"
+    );
+    #[cfg(windows)]
+    {
+        click(&mut ui, "导出游戏");
+        let paths = drawn_paths(&ui.frame(vec![]), false);
+        assert!(
+            paths.iter().any(|s| s.contains("作品乙")),
+            "导出前仍可识别来源 {paths:?}"
+        );
+        click(&mut ui, "取消");
+    }
+    let before = fs::read(roots[0].join("scenes/Main.json")).unwrap();
+    click(&mut ui, "Entity");
+    click(&mut ui, "Save");
+    assert_eq!(fs::read(roots[0].join("scenes/Main.json")).unwrap(), before);
+    assert_eq!(EditorState::open(&roots[1]).unwrap().entities().len(), 1);
+}
+
+#[test]
+fn long_project_name_keeps_its_version_when_the_name_itself_is_too_wide() {
+    let tmp = Scratch::new();
+    let name = format!("{}-B2026", "跳台完整版".repeat(12));
+    let root = tmp.0.join(&name);
+    xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new()).unwrap();
+    let mut ui = workspace(&root);
+    let frame = ui.frame(vec![]);
+    let label = frame
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            egui::epaint::Shape::Text(shape)
+                if shape.pos.y < 36. && shape.galley.text().contains("跳台") =>
+            {
+                Some(shape)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert!(label.galley.rows[0].text().ends_with("-B2026"));
+    assert!(!label.galley.elided);
+    assert!(ui.app.window_title().contains(&name));
+}
+
+#[cfg(windows)]
+#[test]
+fn long_project_export_shows_the_source_folder() {
+    let tmp = Scratch::new();
+    let root = long_root(&tmp, "作品乙");
+    let mut ui = workspace(&root);
+    click(&mut ui, "导出游戏");
+    let shown = drawn_paths(&ui.frame(vec![]), false);
+    assert!(
+        shown.iter().any(|s| s.ends_with(r"作品乙\跳台 试作 1440")),
+        "导出窗口实际显示 {shown:?}"
+    );
+}
+
 #[cfg(windows)]
 #[test]
 fn game_export_opens_from_the_project_bar_and_protects_drafts() {

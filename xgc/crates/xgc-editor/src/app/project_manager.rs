@@ -1,6 +1,6 @@
 //! 工程管理窗口。只在用户请求打开时接触目标，确认离开后才切换会话。
 use super::{
-    project::display_path,
+    project::{display_path, path_label},
     scene_prompt::{line_input, Prompt},
     theme::*,
     EditorApp,
@@ -210,8 +210,9 @@ impl ProjectManager {
         if self.opening {
             if let Some(old) = &self.replaced {
                 ui.colored_label(GOLD, "重新定位缺失的工程");
-                ui.add(egui::Label::new(old.display().to_string()).truncate())
-                    .on_hover_text(old.display().to_string());
+                let path = display_path(old);
+                path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, INK)
+                    .on_hover_text(path);
             }
             ui.label("输入或拖入工程目录、project.xgc 文件");
         } else {
@@ -317,8 +318,8 @@ impl ProjectManager {
                                 action = Some((root.clone(), *found));
                             }
                         });
-                        let path = root.display().to_string();
-                        ui.add(egui::Label::new(RichText::new(&path).color(MUTED)).truncate())
+                        let path = display_path(root);
+                        path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, MUTED)
                             .on_hover_text(path);
                         ui.separator();
                     });
