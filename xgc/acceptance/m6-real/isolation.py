@@ -10,6 +10,7 @@ import platform
 import shutil
 import stat
 import subprocess
+import time
 from uuid import uuid4
 
 
@@ -175,6 +176,23 @@ def identity(path):
     return [info.st_dev, info.st_ino]
 
 
+def move_slot(source, target, trial_id, source_id):
+    # Windows 上播放器文件仍有打开的句柄时，父目录改名也可能报拒绝访问。
+    # 始终持有切换锁。等待期间现场可能改变，只能继续移动原目录，不能覆盖新目标。
+    delays = (0.05, 0.1, 0.2, 0.4, 0.8)
+    for attempt in range(len(delays) + 1):
+        require(trial_id and identity(source.parent) == trial_id and source_id and identity(source) == source_id,
+                f"切换目录身份不符：{source}")
+        require(not os.path.lexists(target), f"切换目标已存在，保留现场：{target}")
+        try:
+            source.rename(target)
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32) or attempt == len(delays):
+                raise
+            time.sleep(delays[attempt])
+
+
 def restore(out, record, voyage, evidence):
     # 只以两个独占副本的目录身份判断改名进度。候选即使在运行中被写坏也要保留现场。
     live, held, pending, retired = [out / name for name in ("live", "held", "next", "retired")]
@@ -189,9 +207,9 @@ def restore(out, record, voyage, evidence):
     pin = record["base_sha256"]
     verify(held if saved else live, pin)
     if active == new:
-        live.rename(retired)
+        move_slot(live, retired, record["trial_id"], new)
     if saved:
-        held.rename(live)
+        move_slot(held, live, record["trial_id"], old)
     header = verify(live, pin)
     after = run_base(live, voyage, evidence, header["publisher"])
     require(after == record["before"], "基包回滚前后的终态不一致")
@@ -269,9 +287,9 @@ def exercise(kit, out, base_sha256, current_sha256):
                       trial_id=identity(out), old_id=identity(live), new_id=identity(next_dir))
         stream.write(json.dumps(record, sort_keys=True).encode())
         stream.flush()
-        live.rename(held)
+        move_slot(live, held, record["trial_id"], record["old_id"])
         try:
-            next_dir.rename(live)
+            move_slot(next_dir, live, record["trial_id"], record["new_id"])
             verify(live, current_sha256)
             current = run_candidate(live, voyage, out / "published", candidate["publisher"])
             verify(live, current_sha256)

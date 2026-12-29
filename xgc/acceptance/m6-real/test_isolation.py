@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -71,14 +73,15 @@ class Isolation(unittest.TestCase):
     def run_kit(self):
         return drill.exercise(self.kit, self.out, self.base, self.current)
 
+    @staticmethod
+    def baseline(live, voyage, output, public):
+        (output / "play").mkdir(parents=True)
+        scene = output / "play/trace.txt"
+        scene.write_bytes(b"base")
+        return {"trace_sha256": drill.sha(scene)}
+
     def interrupted(self):
         # 基包已腾出正式路径，模拟退回基包时目录仍被占用。下次恢复须从实物判断进度。
-        def baseline(live, voyage, output, public):
-            (output / "play").mkdir(parents=True)
-            scene = output / "play/trace.txt"
-            scene.write_bytes(b"base")
-            return {"trace_sha256": drill.sha(scene)}
-
         rename = Path.rename
 
         def occupied(path, target):
@@ -86,7 +89,7 @@ class Isolation(unittest.TestCase):
                 raise OSError("基包被占用")
             return rename(path, target)
 
-        with patch.object(Path, "rename", occupied), patch.object(drill, "run_base", baseline), \
+        with patch.object(Path, "rename", occupied), patch.object(drill, "run_base", self.baseline), \
                 patch.object(drill, "run_candidate", return_value={}):
             with self.assertRaisesRegex(OSError, "被占用"):
                 self.run_kit()
@@ -95,6 +98,96 @@ class Isolation(unittest.TestCase):
 
     def resume(self):
         return drill.recover(self.kit, self.out, self.base, self.current)
+
+    def test_transient_windows_denial_at_each_move_does_not_repeat_playback(self):
+        rename = Path.rename
+        calls = []
+
+        def busy_once(path, target):
+            move = (path.name, target.name)
+            first = move not in calls
+            calls.append(move)
+            if first:
+                error = PermissionError("目录短暂占用")
+                error.winerror = 5 if path.name == "live" else 32
+                raise error
+            return rename(path, target)
+
+        with patch.object(Path, "rename", busy_once), patch("time.sleep") as wait, \
+                patch.object(drill, "run_base", return_value=self.old_state) as base, \
+                patch.object(drill, "run_candidate", return_value={}) as candidate:
+            self.run_kit()
+        self.assertEqual(calls, [("live", "held")] * 2 + [("next", "live")] * 2
+                         + [("live", "retired")] * 2 + [("held", "live")] * 2)
+        self.assertEqual((wait.call_count, base.call_count, candidate.call_count), (4, 2, 1))
+        self.assertEqual(drill.files(self.out / "live"), drill.files(self.old))
+        self.assertEqual(drill.files(self.out / "retired"), drill.files(self.new))
+
+    @unittest.skipUnless(os.name == "nt", "依赖 Windows 文件共享语义")
+    def test_retire_waits_for_an_open_player_file_on_windows(self):
+        # 真实文件句柄占用。第一次改名失败后再放开，不靠线程调度碰运气。
+        handles = []
+
+        def open_player(live, *args):
+            player = (live / "xgc-player.exe").open("rb")
+            self.addCleanup(player.close)
+            handles.append(player)
+            return {}
+
+        sleep = time.sleep
+
+        def release_player(delay):
+            if handles and not handles[-1].closed:
+                handles[-1].close()
+            else:
+                sleep(delay)
+
+        with patch.object(drill, "run_base", self.baseline), patch.object(drill, "run_candidate", open_player), \
+                patch("time.sleep", release_player):
+            self.run_kit()
+        self.assertTrue(handles[0].closed)
+        self.assertEqual(drill.files(self.out / "live"), drill.files(self.old))
+        self.assertEqual(drill.files(self.out / "retired"), drill.files(self.new))
+
+    def test_retire_denial_is_bounded_and_the_original_trial_can_resume(self):
+        rename = Path.rename
+
+        def deny(path, target):
+            if target.name == "retired":
+                error = PermissionError("持续拒绝访问")
+                error.winerror = 5
+                raise error
+            return rename(path, target)
+
+        with patch.object(drill, "run_base", self.baseline), patch.object(drill, "run_candidate", return_value={}):
+            with patch.object(Path, "rename", deny), patch("time.sleep") as wait:
+                with self.assertRaisesRegex(PermissionError, "持续拒绝访问"):
+                    self.run_kit()
+            self.assertEqual(wait.call_count, 5)
+            self.assertFalse((self.out / "result.json").exists())
+            self.assertEqual(drill.files(self.out / "held"), drill.files(self.old))
+            self.assertEqual(drill.files(self.out / "live"), drill.files(self.new))
+            self.assertTrue(self.resume()["recovered_only"])
+        self.assertEqual(drill.files(self.out / "live"), drill.files(self.old))
+        self.assertEqual(drill.files(self.out / "retired"), drill.files(self.new))
+
+    def test_recovery_does_not_move_a_replaced_directory_after_waiting(self):
+        self.interrupted()
+        held = self.out / "held"
+        rename = Path.rename
+        error = PermissionError("目录短暂占用")
+        error.winerror = 5
+
+        def replace(_):
+            rename(held, self.out / "original")
+            shutil.copytree(self.old, held)
+
+        with patch.object(Path, "rename", side_effect=error) as move, patch("time.sleep", replace):
+            with self.assertRaisesRegex(ValueError, "身份"):
+                self.resume()
+        self.assertEqual(move.call_count, 1)
+        self.assertFalse((self.out / "live").exists())
+        self.assertTrue(held.is_dir() and (self.out / "original").is_dir())
 
     def test_resume_requires_the_original_trial_packages_and_record(self):
         self.interrupted()
@@ -119,6 +212,20 @@ class Isolation(unittest.TestCase):
             launch.assert_not_called()
         self.assertTrue(held.is_dir() and retired.is_dir())
         self.assertFalse((self.out / "live").exists())
+        self.assertFalse((self.out / "result.json").exists())
+
+    def test_recovery_does_not_replace_a_target_created_while_waiting(self):
+        self.interrupted()
+        live = self.out / "live"
+        error = PermissionError("目录短暂占用")
+        error.winerror = 32
+        with patch.object(Path, "rename", side_effect=error) as move, \
+                patch("time.sleep", side_effect=lambda _: live.mkdir()):
+            with self.assertRaisesRegex(ValueError, "目标已存在"):
+                self.resume()
+        self.assertEqual(move.call_count, 1)
+        self.assertEqual(list(live.iterdir()), [])
+        self.assertEqual(drill.files(self.out / "held"), drill.files(self.old))
         self.assertFalse((self.out / "result.json").exists())
 
     def test_resume_preserves_conflicts_and_failed_replay_does_not_pass(self):
