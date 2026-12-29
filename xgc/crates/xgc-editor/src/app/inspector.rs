@@ -84,6 +84,9 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
+        if self.group_inspector(ui) {
+            return;
+        }
         if self.plugin_panel(ui) {
             return;
         }

@@ -165,6 +165,9 @@ impl EditorState {
             if self.selected.is_some_and(|id| self.world.key(id).is_none()) {
                 self.selected = None;
             }
+            if self.group.iter().any(|&id| self.world.key(id).is_none()) {
+                self.group.clear();
+            }
             self.checkpoint_pending = false;
         }
     }

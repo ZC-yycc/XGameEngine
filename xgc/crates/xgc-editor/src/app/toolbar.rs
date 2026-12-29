@@ -182,7 +182,9 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) {
                 self.state.select(None);
             }
-            if pressed(Key::Delete) && self.state.selected().is_some() {
+            if pressed(Key::Delete)
+                && (self.state.selected().is_some() || !self.state.group().is_empty())
+            {
                 self.action(Action::Delete);
             }
         }
@@ -224,7 +226,7 @@ impl EditorApp<'_> {
                         Icon::Delete,
                         "Delete",
                         "Delete Selection   Delete",
-                        self.state.selected().is_some(),
+                        self.state.selected().is_some() || !self.state.group().is_empty(),
                     ),
                 ] {
                     if matches!(action, Action::Create) {

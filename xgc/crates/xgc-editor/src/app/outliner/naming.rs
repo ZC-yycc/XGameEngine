@@ -245,7 +245,10 @@ impl EditorApp<'_> {
             self.tree.root_closed = false;
             return false;
         }
-        if self.state.selected().is_some() || self.name_target().is_some() {
+        if self.state.selected().is_some()
+            || !self.state.group().is_empty()
+            || self.name_target().is_some()
+        {
             self.tree.root_closed = false;
         }
         let label = format!("Scene  {}", path.rsplit(['/', '\\']).next().unwrap_or(path));
@@ -261,6 +264,10 @@ impl EditorApp<'_> {
             ui.make_persistent_id("scene-root"),
             egui::Sense::click(),
         );
+        if let Some(item) = super::parenting::dropped(ui, &response) {
+            self.drop_row(item, None);
+            return true;
+        }
         response.rect = egui::Rect::from_center_size(row.inner.center(), egui::Vec2::splat(11.));
         egui::collapsing_header::paint_default_icon(
             ui,

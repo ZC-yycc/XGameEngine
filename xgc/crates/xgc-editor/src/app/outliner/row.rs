@@ -3,6 +3,7 @@ use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, W
 use crate::{app::theme::*, EntityRow};
 
 pub(super) enum Action {
+    Move(super::parenting::Moving),
     Rename,
     Toggle(super::visibility::Column),
     Copy,
@@ -35,6 +36,7 @@ pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Co
 }
 
 pub(super) struct Entry<'a> {
+    pub state: &'a crate::EditorState,
     pub flags: Option<&'a super::visibility::Flags>,
     pub instance: Option<super::instances::Description<'a>>,
     pub row: EntityRow,
@@ -63,8 +65,26 @@ impl Entry<'_> {
         let res = ui.interact(
             rect,
             ui.make_persistent_id(("row", id)),
-            egui::Sense::click(),
+            if editable {
+                egui::Sense::click_and_drag()
+            } else {
+                egui::Sense::click()
+            },
         );
+        if editable
+            && res.drag_started_by(egui::PointerButton::Primary)
+            && ui.input(|i| i.pointer.press_origin()).is_some_and(|p| {
+                (self.collapsed.is_none() || !arrow.contains(p))
+                    && (self.flags.is_none() || p.x < rect.right() - 54.)
+            })
+        {
+            res.dnd_set_drag_payload(super::parenting::Moving {
+                source: id,
+                selection: self.state.selection(),
+                epoch: self.state.world().hierarchy_epoch(),
+                revision: self.state.world().revision(),
+            });
+        }
         if self.selected || res.hovered() || res.has_focus() {
             ui.painter()
                 .rect_filled(rect, 2., if self.selected { ACTIVE } else { BORDER });
@@ -139,6 +159,11 @@ impl Entry<'_> {
             action = Some(Action::Choose {
                 focus: res.double_clicked(),
             });
+        }
+        if editable {
+            if let Some(item) = super::parenting::dropped(ui, &res) {
+                action = Some(Action::Move(item));
+            }
         }
         res.context_menu(|ui| {
             if editable && ui.button("Rename").on_hover_text("F2").clicked() {

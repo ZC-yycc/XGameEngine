@@ -22,6 +22,8 @@ use xgc_reflect::{Component, Value};
 use crate::components::{normalize_quat, quat_mul, quat_rotate};
 use crate::{Command, ComponentId, GlobalTransform, Parent, Transform, World};
 
+mod reparent;
+
 /// 绕世界坐标轴的旋转增量（度）。`rotate_entity` 与 `edit.plan` 的 `rotate` 共用。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorldRotation {
@@ -151,22 +153,7 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
         .ok_or_else(|| format!("实体 {} 没有 Transform", intent.entity))?;
 
     // 运行时层级系统只传播带 GlobalTransform 的实体；父节点不在节点集里就当作根。
-    let mut nodes: BTreeMap<EntityId, Node> = BTreeMap::new();
-    world.for_each::<GlobalTransform>(|key, global| {
-        let Some(id) = world.entity(key) else {
-            return;
-        };
-        let local = world.get::<Transform>(key).copied().unwrap_or_default();
-        let parent = world.get::<Parent>(key).map(|parent| parent.entity);
-        nodes.insert(
-            id,
-            Node {
-                local,
-                parent,
-                global: *global,
-            },
-        );
-    });
+    let mut nodes = hierarchy_nodes(world);
 
     // 目标的有效父链（目标 → 父 → … → 顶）；遇到父不是层级节点就停，环直接拒绝。
     let mut chain: Vec<EntityId> = Vec::new();
@@ -248,30 +235,76 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
     }
 
     // 从最高祖先开始，按「父先于子」重算整棵子树；旁支兄弟也一起修正，避免保存后留下过期全局值。
+    let top = *chain
+        .last()
+        .ok_or_else(|| format!("实体 {} 不在层级节点集里", intent.entity))?;
+    nodes
+        .get_mut(&intent.entity)
+        .expect("Checked transform node")
+        .local = local;
+    let Propagation { globals, order } = propagate(&nodes, [top])?;
+    // 命令按实体 ID 升序（与运行时 write_order 一致）：目标先局部后全局，其余只写全局变化字段。
+    let mut commands = Vec::new();
+    for id in &order {
+        if *id == intent.entity {
+            commands.extend(local_commands(*id, &current_local, &local));
+        }
+        global_commands(&mut commands, *id, nodes[id].global, globals[id]);
+    }
+    Ok(commands)
+}
+
+fn hierarchy_nodes(world: &World) -> BTreeMap<EntityId, Node> {
+    let mut nodes: BTreeMap<EntityId, Node> = BTreeMap::new();
+    world.for_each::<GlobalTransform>(|key, global| {
+        let Some(id) = world.entity(key) else {
+            return;
+        };
+        let local = world.get::<Transform>(key).copied().unwrap_or_default();
+        let parent = world.get::<Parent>(key).map(|parent| parent.entity);
+        nodes.insert(
+            id,
+            Node {
+                local,
+                parent,
+                global: *global,
+            },
+        );
+    });
+
+    nodes
+}
+
+struct Propagation {
+    order: Vec<EntityId>,
+    globals: BTreeMap<EntityId, GlobalTransform>,
+}
+
+// 变换编辑和改父级共用同一套父先子后传播。根之间不能相互包含。
+fn propagate(
+    nodes: &BTreeMap<EntityId, Node>,
+    roots: impl IntoIterator<Item = EntityId>,
+) -> Result<Propagation, String> {
     let mut children: BTreeMap<EntityId, Vec<EntityId>> = BTreeMap::new();
-    for (id, node) in &nodes {
+    for (id, node) in nodes {
         if let Some(parent) = node.parent {
             if nodes.contains_key(&parent) {
                 children.entry(parent).or_default().push(*id);
             }
         }
     }
-    let top = *chain
-        .last()
-        .ok_or_else(|| format!("实体 {} 不在层级节点集里", intent.entity))?;
     let mut globals: BTreeMap<EntityId, GlobalTransform> = BTreeMap::new();
     let mut order: Vec<EntityId> = Vec::new();
     let mut queue: VecDeque<EntityId> = VecDeque::new();
     let mut visited: BTreeSet<EntityId> = BTreeSet::new();
-    visited.insert(top);
-    queue.push_back(top);
+    for top in roots {
+        if visited.insert(top) {
+            queue.push_back(top);
+        }
+    }
     while let Some(id) = queue.pop_front() {
         let node = &nodes[&id];
-        let local_for_node = if id == intent.entity {
-            &local
-        } else {
-            &node.local
-        };
+        let local_for_node = &node.local;
         let global = match node.parent.and_then(|parent| globals.get(&parent).copied()) {
             None => GlobalTransform::from_local(local_for_node),
             Some(parent) => GlobalTransform::compose(&parent, local_for_node),
@@ -296,40 +329,39 @@ pub fn plan_transform(world: &World, intent: &TransformIntent) -> Result<Vec<Com
         }
     }
 
-    // 命令按实体 ID 升序（与运行时 write_order 一致）：目标先局部后全局，其余只写全局变化字段。
-    let mut commands = Vec::new();
-    for id in &order {
-        if *id == intent.entity {
-            commands.extend(local_commands(*id, &current_local, &local));
-        }
-        let old = nodes[id].global;
-        let new = globals[id];
-        if old.position != new.position {
-            commands.push(set_field(
-                *id,
-                GlobalTransform::ID,
-                "position",
-                vec3_value(new.position),
-            ));
-        }
-        if old.rotation != new.rotation {
-            commands.push(set_field(
-                *id,
-                GlobalTransform::ID,
-                "rotation",
-                quat_value(new.rotation),
-            ));
-        }
-        if old.scale != new.scale {
-            commands.push(set_field(
-                *id,
-                GlobalTransform::ID,
-                "scale",
-                vec3_value(new.scale),
-            ));
-        }
+    Ok(Propagation { order, globals })
+}
+
+fn global_commands(
+    commands: &mut Vec<Command>,
+    id: EntityId,
+    old: GlobalTransform,
+    new: GlobalTransform,
+) {
+    if old.position != new.position {
+        commands.push(set_field(
+            id,
+            GlobalTransform::ID,
+            "position",
+            vec3_value(new.position),
+        ));
     }
-    Ok(commands)
+    if old.rotation != new.rotation {
+        commands.push(set_field(
+            id,
+            GlobalTransform::ID,
+            "rotation",
+            quat_value(new.rotation),
+        ));
+    }
+    if old.scale != new.scale {
+        commands.push(set_field(
+            id,
+            GlobalTransform::ID,
+            "scale",
+            vec3_value(new.scale),
+        ));
+    }
 }
 
 struct Node {

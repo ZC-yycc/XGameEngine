@@ -8,6 +8,7 @@ mod create;
 pub(super) use create::NewObject;
 mod instances;
 mod naming;
+mod parenting;
 mod parents;
 mod removal;
 mod row;
@@ -260,7 +261,16 @@ impl EditorApp<'_> {
             self.tree.unfiltered(self.state.world(), reveal);
             total.to_string()
         };
-        heading_count(ui, count_area, count);
+        let group = self.visible_group();
+        heading_count(
+            ui,
+            count_area,
+            if group.is_empty() {
+                count
+            } else {
+                format!("{} selected", group.len())
+            },
+        );
         if self.scene_root(ui, filtering) {
             self.blank_area(ui);
             return;
@@ -313,11 +323,12 @@ impl EditorApp<'_> {
                     .as_ref()
                     .is_some_and(|s| s.hits.binary_search(&i).is_err());
                 let entry = row::Entry {
+                    state: &self.state,
                     row,
                     depth,
                     stride,
                     context,
-                    selected: selected == Some(id),
+                    selected: selected == Some(id) || group.contains(&id),
                     collapsed: (has_children && !filtering)
                         .then(|| self.tree.collapsed.contains(&id)),
                     instance: self
@@ -342,6 +353,7 @@ impl EditorApp<'_> {
         self.blank_area(ui);
         if let Some((id, request)) = action {
             match request {
+                row::Action::Move(item) => self.drop_row(item, Some(id)),
                 row::Action::Toggle(column) => self.tree.toggle(id, column),
                 row::Action::Fold => {
                     if !self.tree.collapsed.remove(&id) {
@@ -349,10 +361,10 @@ impl EditorApp<'_> {
                     }
                 }
                 row::Action::Choose { focus } => {
-                    self.state.select(Some(id));
+                    self.choose_row(id, ui.input(|i| i.modifiers));
                     // 树内点击后保持行的位置，双击的第二次按下仍命中同一个对象。
-                    self.last_selection = Some(id);
-                    if focus && !self.state.is_playing() {
+                    self.last_selection = self.state.selected();
+                    if focus && !self.state.is_playing() && self.state.selected() == Some(id) {
                         self.focus_selection();
                     }
                 }

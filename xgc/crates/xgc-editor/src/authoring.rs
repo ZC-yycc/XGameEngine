@@ -74,7 +74,7 @@ impl EditorState {
                 .map_err(|err| err.to_string())?;
         }
         self.apply_edit_plan(&plan)?;
-        self.selected = Some(root);
+        self.select(Some(root));
         Ok(root)
     }
 }

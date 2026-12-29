@@ -91,7 +91,7 @@ impl EditorState {
         self.world = world;
         self.file = Some(SceneFile { path, bytes });
         self.scene = Some(scene.to_string());
-        self.selected = None;
+        self.select(None);
         self.undo.clear();
         self.redo.clear();
         self.mark_saved();

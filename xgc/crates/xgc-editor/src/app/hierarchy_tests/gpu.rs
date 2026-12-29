@@ -61,6 +61,14 @@ pub(super) fn frames_at(
                     egui::vec2(width as f32, height as f32),
                 )),
                 time: Some(time),
+                modifiers: events
+                    .iter()
+                    .rev()
+                    .find_map(|event| match event {
+                        egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+                        _ => None,
+                    })
+                    .unwrap_or_default(),
                 events,
                 ..Default::default()
             },

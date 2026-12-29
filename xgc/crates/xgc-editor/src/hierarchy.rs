@@ -57,7 +57,7 @@ pub(crate) fn rebuild(rows: &mut Vec<(EntityId, usize, bool)>, world: &World) {
 
 #[derive(PartialEq)]
 pub(crate) struct Removal {
-    root: EntityId,
+    selection: Vec<EntityId>,
     revision: u64,
     epoch: u64,
     pub(crate) entries: Vec<(EntityId, String)>,
@@ -66,7 +66,7 @@ pub(crate) struct Removal {
 impl Removal {
     pub(crate) fn current(&self, state: &EditorState) -> bool {
         !state.is_playing()
-            && state.selected() == Some(self.root)
+            && state.selection() == self.selection
             && self.revision == state.world().revision()
             && self.epoch == state.world().hierarchy_epoch()
     }
@@ -77,26 +77,23 @@ impl EditorState {
         if self.is_playing() {
             return Err("Stop Play before deleting entities".into());
         }
-        let root = self.selected().ok_or("No entity selected")?;
+        let selection = self.selection();
         let world = self.world();
-        let mut cursor = root;
-        let mut ancestors = HashSet::new();
-        // 显示层对环路有兜底，删除时不能据此猜哪一项是根。
-        while let Some(key) = world.key(cursor) {
-            if !ancestors.insert(cursor) {
-                return Err(format!(
-                    "Cannot delete #{root}. Fix the parent cycle at #{cursor} first."
-                ));
-            }
-            let Some(parent) = world.get::<Parent>(key) else {
-                break;
-            };
-            cursor = parent.entity;
-        }
+        let roots = world.selection_roots(&selection)?;
         let mut rows = Vec::new();
         rebuild(&mut rows, world);
-        let entries = branch(&rows, root)
-            .into_iter()
+        let mut limit = None;
+        let entries = rows
+            .iter()
+            .filter_map(|&(id, depth, _)| {
+                if limit.is_some_and(|d| depth <= d) {
+                    limit = None;
+                }
+                if roots.binary_search(&id).is_ok() {
+                    limit = Some(depth);
+                }
+                limit.map(|_| id)
+            })
             .map(|id| {
                 let label = world
                     .key(id)
@@ -108,10 +105,10 @@ impl EditorState {
             })
             .collect::<Vec<_>>();
         if entries.is_empty() {
-            return Err(format!("Entity {root} does not exist"));
+            return Err("No objects to delete".into());
         }
         Ok(Removal {
-            root,
+            selection,
             revision: world.revision(),
             epoch: world.hierarchy_epoch(),
             entries,

@@ -121,6 +121,7 @@ pub struct EditorState {
     /// 当前场景在 `project.xgc` 里的登记名；单场景打开时为 None。
     scene: Option<String>,
     selected: Option<EntityId>,
+    group: Vec<EntityId>,
     play: Option<PlaySession>,
     play_log: play_log::PlayLog,
     undo: Vec<HistoryEntry>,
@@ -145,6 +146,7 @@ impl EditorState {
             project: None,
             scene: None,
             selected: None,
+            group: Vec::new(),
             saved_at: Some(0),
             checkpoint_pending: false,
             play: None,
@@ -308,8 +310,37 @@ impl EditorState {
     pub fn select(&mut self, id: Option<EntityId>) {
         match &mut self.play {
             Some(session) => session.selected = id,
-            None => self.selected = id,
+            None => {
+                self.group.clear();
+                self.selected = id;
+            }
         }
+    }
+
+    /// 多选期间没有单个可写目标，既有单对象命令不能静默修改其中一项。
+    pub(crate) fn group(&self) -> &[EntityId] {
+        if self.play.is_some() || self.selected.is_some() {
+            &[]
+        } else {
+            &self.group
+        }
+    }
+
+    pub(crate) fn select_many(&mut self, items: Vec<EntityId>) {
+        if self.is_playing() {
+            return;
+        }
+        if items.len() < 2 {
+            self.select(items.first().copied());
+        } else {
+            self.selected = None;
+            self.group = items;
+        }
+    }
+
+    pub(crate) fn selection(&self) -> Vec<EntityId> {
+        self.selected()
+            .map_or_else(|| self.group().to_vec(), |id| vec![id])
     }
 
     fn component_registry(&self) -> &Registry {

@@ -25,6 +25,7 @@ mod models;
 mod naming;
 #[cfg(windows)]
 mod native_play;
+mod parenting;
 mod particles;
 mod personal;
 mod physics;

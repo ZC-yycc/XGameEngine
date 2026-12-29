@@ -9,15 +9,7 @@ from verify import XGC, object_row, require, sha, write
 from verify_close import SOURCE, test_window
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
-    args = parser.parse_args()
-    out = args.out.resolve()
-    require(not out.is_relative_to(SOURCE.parent.parent), "输出目录不能位于原工程内")
-    out.mkdir(parents=True, exist_ok=False)
-    print(out, flush=True)
+def branch_copy(out):
     scene = out / "branch.json"
     digest = sha(SOURCE)
     data = json.loads(SOURCE.read_bytes())
@@ -28,6 +20,19 @@ def main():
         components = row["components"]
         components[:] = [c for c in components if c["component"] in (257, 259, 260, 261, 513, 515)]
     write(scene, data)
+    return scene, digest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    require(not out.is_relative_to(SOURCE.parent.parent), "输出目录不能位于原工程内")
+    out.mkdir(parents=True, exist_ok=False)
+    print(out, flush=True)
+    scene, digest = branch_copy(out)
 
     def ids():
         return {int(r["id"]) for r in json.loads(scene.read_bytes())["payload"]["entities"]}

@@ -9,6 +9,24 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 多选与改父级
+
+从仓库根目录运行。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/parenting-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_reparent_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_parenting.py --out "$env:XGC_WINDOWS_OUTPUT/native"
+Pop-Location
+```
+
+- 对照 `group`、`cycle`、`blocked`、`over`、`moved`、`undone`。选中 #14、#15 和 #22，拖到 #15 拒绝，拖到 #12 后 #15 仍属于 #14。五项世界姿态逐分量误差小于 0.0001，一次撤销回到原始数据和保存点。
+- 负缩放与旋转、旧派生值、孤立分支、空物体、竖屏 HUD、预制体来源、取消、换选和过滤后删除分别回归。实窗检查松手不落盘、保存后父级和世界姿态、撤销与重做的保存字节。
+
 ## 分支删除
 
 从仓库根目录执行。GPU 用例只改内存。独立实窗用原工程的地面、三层平台和相机生成新场景，无外链资源及插件。实窗要求 Windows 100% 缩放。
