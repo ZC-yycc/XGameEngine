@@ -55,7 +55,7 @@ pub use character_kcc::{
 pub use input::{
     ActionInput, Axis, Binding, Combo, InputEdge, InputMap, InputState, KeyCode, MouseButton,
 };
-pub use mixer::{write_wav_mono, SoftwareMixer};
+pub use mixer::{audio_pitch, write_wav_mono, SoftwareMixer, PITCH_RANGE};
 pub use particles::{ParticleStats, ParticleSystem};
 pub use rapier_world::{
     body_world_transform, ColliderOverlap, OverlapBody, RapierPhysicsSystem, RapierWorld, FIXED_DT,

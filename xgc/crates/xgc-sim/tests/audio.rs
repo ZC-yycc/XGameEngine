@@ -8,6 +8,41 @@ use xgc_world::{
 };
 
 #[test]
+fn authored_master_route_bypasses_muted_sfx_and_applies_master_once() {
+    let mut world = World::new();
+    let mix = AudioMixer {
+        master: 0.5,
+        sfx: 0.,
+        ..AudioMixer::default()
+    };
+    let source = AudioSource {
+        bus: "master".into(),
+        spatial: false,
+        ..AudioSource::default()
+    };
+    let request = source.play_sound([0.; 3]);
+    let key = world.spawn((Transform::default(), source, AudioGain::default()));
+    world.spawn((mix,));
+    let mut schedule = Schedule::new();
+    schedule.add(AudioMixerSystem);
+    schedule.run(&mut world, 0.016);
+    let gain = world.get::<AudioGain>(key).unwrap().gain;
+    let mut mixer = SoftwareMixer::new(8000);
+    mixer.set_mix(mix);
+    let clip = Arc::new(AudioClip {
+        name: "脉冲".into(),
+        sample_rate: 8000,
+        channels: 1,
+        samples: vec![1.],
+    });
+    mixer.play(clip.clone(), request);
+    let sample = mixer.mix(1)[0];
+    assert_eq!((gain, sample), (0.5, 0.5));
+    mixer.play(clip, PlaySound::new("脉冲"));
+    assert_eq!(mixer.mix(1), [0.]);
+}
+
+#[test]
 fn spatial_source_attenuates_with_listener_distance() {
     let mut world = World::new();
     let source = world.spawn((
@@ -241,7 +276,7 @@ fn mix_and_listener_changes_affect_playing_voices() {
     mixer.play(
         Arc::clone(&clip),
         PlaySound {
-            bus: AudioBus::Bgm,
+            bus: Some(AudioBus::Bgm),
             position: Some([0.0; 3]),
             looping: true,
             ..PlaySound::new("music/tone.wav")
@@ -251,7 +286,7 @@ fn mix_and_listener_changes_affect_playing_voices() {
         Arc::clone(&clip),
         PlaySound {
             volume: 0.25,
-            bus: AudioBus::Voice,
+            bus: Some(AudioBus::Voice),
             ..sfx
         },
     );
@@ -296,7 +331,7 @@ fn malformed_audio_does_not_poison_or_leak_voices() {
             ..PlaySound::new("tone")
         },
         PlaySound {
-            bus: AudioBus::Bgm,
+            bus: Some(AudioBus::Bgm),
             ..PlaySound::new("tone")
         },
         PlaySound {

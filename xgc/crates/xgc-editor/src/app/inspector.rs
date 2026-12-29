@@ -14,6 +14,7 @@ use super::{
 };
 use xgc_reflect::Component;
 
+mod audio;
 mod containers;
 mod details;
 mod material;
@@ -161,6 +162,7 @@ impl EditorApp<'_> {
             let has_global = components.iter().any(|c| c.id == GlobalTransform::ID.0);
             let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
+                audio::prepare(&mut component);
                 // 先选共享材质，再看逐实体覆盖。只调整属性快照，保留持久化字段次序。
                 if component.id == xgc_world::Material::ID.0 && self.state.project_root().is_some()
                 {
@@ -180,6 +182,8 @@ impl EditorApp<'_> {
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
+                            || audio::label(component.id, &f.schema.name)
+                                .is_some_and(|s| s.contains(&query))
                             || f.schema
                                 .group
                                 .as_ref()
@@ -198,8 +202,9 @@ impl EditorApp<'_> {
                     if added_here || reveal.is_some_and(|b| component.id == b.component().0) {
                         folds.collapsed.remove(&component.id);
                     }
-                    let derived = component.id == GlobalTransform::ID.0
-                        && ids.contains(&xgc_world::Transform::ID.0);
+                    let derived = component.id == xgc_world::AudioGain::ID.0
+                        || (component.id == GlobalTransform::ID.0
+                            && ids.contains(&xgc_world::Transform::ID.0));
                     if folds.header(ui, &component, &ids, added_here, editable, derived) {
                         action.get_or_insert(InspectorAction::Remove {
                             component: component.id,
@@ -229,6 +234,11 @@ impl EditorApp<'_> {
                     });
                     let context = details::Context {
                         name: &component.name,
+                        gain_status: if component.id == xgc_world::AudioGain::ID.0 {
+                            audio::gain_status(&self.state, &ids)
+                        } else {
+                            None
+                        },
                         parent: parent.as_deref(),
                         component: component.id,
                         open: self
@@ -257,6 +267,10 @@ impl EditorApp<'_> {
                                 field,
                             });
                         }
+                    }
+                    if slot == Some(Binding::Audio) && editable && all {
+                        self.source_audition
+                            .draw(ui, &self.state, entity, self.resources.as_ref());
                     }
                     if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
@@ -446,9 +460,13 @@ fn field_row(
                 let resource = controls
                     .resource
                     .filter(|f| schema.asset == Some(f.slot.schema()));
-                let label = match (&schema.unit, resource) {
-                    (_, Some(field)) => format!("{label} ({})", field.slot.label()),
-                    (Some(unit), _) => format!("{label} ({unit})"),
+                let audio_label = controls
+                    .context
+                    .and_then(|c| audio::label(c.component, path));
+                let label = match (audio_label, &schema.unit, resource) {
+                    (Some(text), ..) => text.to_owned(),
+                    (_, _, Some(field)) => format!("{label} ({})", field.slot.label()),
+                    (_, Some(unit), _) => format!("{label} ({unit})"),
                     _ => label.to_owned(),
                 };
                 details::label(ui, &label, path, schema, controls);
@@ -458,6 +476,18 @@ fn field_row(
                 {
                     ctx.parent_link(ui, leaf);
                     None
+                } else if audio_label.is_some() && path != "clip" {
+                    audio::draw(
+                        ui,
+                        schema,
+                        leaf,
+                        controls.editable,
+                        controls.context.and_then(|ctx| ctx.gain_status),
+                    )
+                    .map(|value| FieldEdit {
+                        path: path.to_owned(),
+                        value,
+                    })
                 } else if !controls.editable && resource.is_none() {
                     let text = crate::app::theme::describe(leaf);
                     ui.add(egui::Label::new(egui::RichText::new(&text).color(MUTED)).truncate())

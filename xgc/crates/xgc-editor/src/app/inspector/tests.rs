@@ -520,6 +520,7 @@ fn inspector_container_controls_are_disabled_in_play() {
         runner,
         input: None,
         paused: false,
+        scene_stepped: false,
     });
 
     inspector.drag_right("4.55");

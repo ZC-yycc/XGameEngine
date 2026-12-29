@@ -49,7 +49,8 @@ pub struct PlaySound {
     pub clip: String,
     pub volume: f32,
     pub pitch: f32,
-    pub bus: AudioBus,
+    /// None 表示直接送往主输出。主音量统一在混音结束时应用一次。
+    pub bus: Option<AudioBus>,
     pub position: Option<[f32; 3]>,
     pub looping: bool,
 }
@@ -60,7 +61,7 @@ impl PlaySound {
             clip: clip.into(),
             volume: 1.0,
             pitch: 1.0,
-            bus: AudioBus::default(),
+            bus: Some(AudioBus::default()),
             position: None,
             looping: false,
         }
@@ -114,12 +115,19 @@ impl Default for AudioSource {
 }
 
 impl AudioSource {
+    pub const BUS_NAMES: [&'static str; 4] = ["sfx", "bgm", "voice", "master"];
+
+    /// 主输出不经过任何分组。模拟增益和播放请求必须使用同一条路由。
+    pub fn group(&self) -> Option<AudioBus> {
+        (self.bus != "master").then(|| AudioBus::from_name(&self.bus).unwrap_or_default())
+    }
+
     pub fn play_sound(&self, world_position: [f32; 3]) -> PlaySound {
         PlaySound {
             clip: self.clip.clone(),
             volume: self.volume,
             pitch: self.pitch,
-            bus: AudioBus::from_name(&self.bus).unwrap_or_default(),
+            bus: self.group(),
             position: self.spatial.then_some(world_position),
             looping: self.looping,
         }
@@ -210,7 +218,7 @@ impl Component for AudioSource {
                 let bus = value.as_string().ok_or_else(|| {
                     format!("audio.source.bus 期望 string，得到 {}", value.type_name())
                 })?;
-                if !matches!(bus, "master" | "sfx" | "bgm" | "voice") {
+                if !Self::BUS_NAMES.contains(&bus) {
                     return Err(format!("audio.source.bus 未知总线：{bus}"));
                 }
                 self.bus = bus.to_string();
@@ -345,15 +353,8 @@ impl Default for AudioMixer {
 }
 
 impl AudioMixer {
-    pub fn bus(&self, bus: &str) -> f32 {
-        // 作者组件的 schema 仍允许直接取主音量，Lua 总线名字走 AudioBus。
-        let value = match bus {
-            "master" => self.master,
-            "bgm" => self.bgm,
-            "voice" => self.voice,
-            _ => self.sfx,
-        };
-        value.clamp(0.0, 1.0)
+    pub fn group_volume(&self, bus: Option<AudioBus>) -> f32 {
+        bus.map_or(1., |bus| self.bus_volume(bus))
     }
 
     pub fn bus_volume(&self, bus: AudioBus) -> f32 {

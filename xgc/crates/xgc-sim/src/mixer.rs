@@ -7,6 +7,17 @@ use xgc_world::{audio_volume, AudioMixer, AudioSource, PlaySound, World};
 
 use super::audio::{spatial_gain, AudioClip};
 
+/// 设备试听和属性编辑与运行时使用相同的播放倍率。
+pub const PITCH_RANGE: std::ops::RangeInclusive<f32> = 0.05..=16.0;
+
+pub fn audio_pitch(pitch: f32) -> f32 {
+    if pitch.is_finite() {
+        pitch.clamp(*PITCH_RANGE.start(), *PITCH_RANGE.end())
+    } else {
+        1.0
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Voice {
     clip: Arc<AudioClip>,
@@ -66,6 +77,30 @@ impl SoftwareMixer {
         }
     }
 
+    /// 用单独的声部试听。保持总线单位增益，没有监听者距离衰减。
+    pub fn audition(
+        sample_rate: u32,
+        clip: Arc<AudioClip>,
+        volume: f32,
+        pitch: f32,
+        looping: bool,
+    ) -> Self {
+        let mut mixer = Self::new(sample_rate);
+        let mut sound = PlaySound::new(&clip.name);
+        sound.volume = volume;
+        sound.pitch = pitch;
+        sound.looping = looping;
+        mixer.play(clip, sound);
+        mixer
+    }
+
+    /// 返回下一次取样对应的源帧。声部结束后返回 None，循环时按实际相位回绕。
+    pub fn voice_frame(&self, index: usize) -> Option<usize> {
+        self.voices
+            .get(index)
+            .map(|v| (v.phase / f64::from(self.sample_rate)) as usize)
+    }
+
     pub fn set_mix(&mut self, mix: AudioMixer) {
         self.mix = mix;
     }
@@ -93,11 +128,7 @@ impl SoftwareMixer {
             return;
         }
         sound.volume = audio_volume(sound.volume);
-        let pitch = if sound.pitch.is_finite() {
-            sound.pitch.clamp(0.05, 16.0)
-        } else {
-            1.0
-        };
+        let pitch = audio_pitch(sound.pitch);
         // 相位以输出采样率为单位，整数步进无需逐帧累加除法的舍入误差。
         let step = f64::from(clip.sample_rate) * f64::from(pitch);
         self.voices.push(Voice {
@@ -158,7 +189,7 @@ impl SoftwareMixer {
             let volume = voice.sound.position.map_or(volume, |source| {
                 spatial_gain(volume, source, self.listener_position)
             });
-            let gain = audio_volume(volume) * self.mix.bus_volume(voice.sound.bus);
+            let gain = audio_volume(volume) * self.mix.group_volume(voice.sound.bus);
             for sample in output.iter_mut() {
                 if voice.phase >= end {
                     break;

@@ -67,7 +67,7 @@ impl AudioMixerSystem {
                 (true, Some(listener)) => spatial_gain(source.volume, transform.position, listener),
                 _ => source.volume,
             };
-            let bus = mixer.bus(&source.bus) * mixer.master;
+            let bus = mixer.group_volume(source.group()) * xgc_world::audio_volume(mixer.master);
             updates.push((key, (gain * bus).clamp(0.0, 4.0)));
         });
         updates

@@ -94,6 +94,7 @@ pub fn ui_shot(
 }
 
 struct PlaySession {
+    scene_stepped: bool,
     assets: xgc_asset::AssetPaths,
     selected: Option<EntityId>,
     runner: ScriptedRunner,

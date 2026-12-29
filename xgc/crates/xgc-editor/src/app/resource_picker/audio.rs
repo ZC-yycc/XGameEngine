@@ -1,27 +1,147 @@
-//! 设备流归当前选择所有。换条目、刷新或关闭弹窗时释放，绝不借用 Play 的混音器。
+//! 原音和参数试听都使用独立设备流。播放位置来自设备回调，不借用 Play 的混音器。
 use super::warning;
-use crate::app::theme::*;
-use crate::resource_ops::AudioPreview;
+use crate::{
+    app::theme::*,
+    resource_ops::{AudioPreview, Binding, Library, Preview},
+    EditorState,
+};
 use eframe::egui::{self, pos2, vec2, Ui};
+use xgc_base::EntityId;
+use xgc_host::ClipPlayer;
+use xgc_world::AudioSource;
+
+pub(super) fn source(state: &EditorState, id: EntityId) -> Option<&AudioSource> {
+    state.world().get(state.world().key(id)?)
+}
+
+fn play(audio: &AudioPreview, source: Option<&AudioSource>) -> Result<ClipPlayer, String> {
+    let (volume, pitch, looping) =
+        source.map_or((1., 1., false), |s| (s.volume, s.pitch, s.looping));
+    xgc_host::play_clip(audio.clip.clone(), volume, pitch, looping)
+}
+
+fn summary(s: &AudioSource) -> String {
+    let volume = xgc_world::audio_volume(s.volume);
+    let gain = if volume == 0. {
+        "静音".to_owned()
+    } else if volume < 0.01 {
+        "<1%".to_owned()
+    } else if volume > 0.99 && volume < 1. {
+        ">99%".to_owned()
+    } else {
+        format!("{:.0}%", volume * 100.)
+    };
+    format!(
+        "{gain}    {:.2} 倍    {}",
+        xgc_sim::audio_pitch(s.pitch),
+        if s.looping { "循环" } else { "单次" }
+    )
+}
+
+const PARAMETERS: &str = "按音量、音高和循环试听，忽略总线与距离衰减";
+
+#[derive(Default)]
+pub(in crate::app) struct SourceAudition {
+    current: Option<(EntityId, AudioSource, ClipPlayer)>,
+    visible: bool,
+    error: Option<(EntityId, String, String)>,
+}
+
+impl SourceAudition {
+    pub(in crate::app) fn end_frame(&mut self, state: &EditorState, dialog: bool) {
+        // 层级、快捷键和场景切换都能在绘制属性后改变选择，提交帧结束前再核对一次。
+        if !std::mem::take(&mut self.visible) || dialog || state.is_playing() {
+            *self = Self::default();
+            return;
+        }
+        if self.current.as_ref().is_some_and(|(id, old, _)| {
+            state.selected() != Some(*id) || source(state, *id) != Some(old)
+        }) {
+            self.current = None;
+        }
+    }
+
+    pub(in crate::app) fn draw(
+        &mut self,
+        ui: &mut Ui,
+        state: &EditorState,
+        id: EntityId,
+        library: Option<&Library>,
+    ) {
+        let Some(s) = source(state, id) else {
+            return;
+        };
+        self.visible = true;
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|(target, old, p)| *target != id || old != s || p.is_finished())
+        {
+            self.current = None;
+        }
+        let path = library.and_then(|l| l.resolve(Binding::Audio, &s.clip));
+        ui.horizontal(|ui| {
+            if self.current.is_some() {
+                if tool(ui, Icon::Stop, "停止试听", AXES[0], false).clicked() {
+                    self.current = None;
+                }
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(30));
+            } else if ui
+                .add_enabled_ui(path.is_some(), |ui| {
+                    tool(ui, Icon::Play, "试听音源", BLUE, false)
+                })
+                .inner
+                .on_hover_text(PARAMETERS)
+                .on_disabled_hover_text("先选择工程中的 WAV 文件")
+                .clicked()
+            {
+                self.error = None;
+                if let Some(path) = path {
+                    let result = state
+                        .preview_resource(Binding::Audio, path)
+                        .and_then(|preview| {
+                            let Preview::Audio(audio) = preview else {
+                                return Err("不是音频文件".into());
+                            };
+                            play(&audio, Some(s))
+                        });
+                    match result {
+                        Ok(player) => self.current = Some((id, s.clone(), player)),
+                        Err(err) => self.error = Some((id, s.clip.clone(), err)),
+                    }
+                }
+            }
+            ui.add(egui::Label::new(egui::RichText::new(summary(s)).color(MUTED)).truncate())
+                .on_hover_text(PARAMETERS);
+        });
+        if let Some((_, _, err)) = self
+            .error
+            .as_ref()
+            .filter(|(target, clip, _)| *target == id && *clip == s.clip)
+        {
+            warning(ui, err);
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Audition {
-    player: Option<xgc_host::ClipPlayer>,
+    player: Option<(bool, ClipPlayer)>,
     error: Option<String>,
 }
 
 impl Audition {
-    pub(super) fn draw(&mut self, ui: &mut Ui, audio: &AudioPreview) {
-        if self.player.as_ref().is_some_and(|p| p.is_finished()) {
+    pub(super) fn draw(&mut self, ui: &mut Ui, audio: &AudioPreview, source: Option<&AudioSource>) {
+        if self.player.as_ref().is_some_and(|(_, p)| p.is_finished()) {
             self.player = None;
         }
-        let clip = &audio.clip;
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), 56.), egui::Sense::hover());
         let painter = ui.painter();
         painter.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
         let wave = rect.shrink(5.);
-        let progress = self.player.as_ref().map_or(0., |p| p.progress());
+        let progress = self.player.as_ref().map_or(0., |(_, p)| p.progress());
         let cursor = wave.left() + progress * wave.width();
         let center = wave.center().y;
         // 仅显示时归一化，低电平音效也能看清起音。真实峰值单独标明。
@@ -43,28 +163,14 @@ impl Audition {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(30));
         }
+        let clip = &audio.clip;
         response.on_hover_text(format!(
-            "各声道峰值包络 · {} 帧 · 仅显示时归一化",
+            "各声道峰值包络，共 {} 帧。仅显示时归一化",
             clip.frames()
         ));
         ui.horizontal(|ui| {
-            if self.player.is_some() {
-                if tool(ui, Icon::Stop, "停止试听", AXES[0], false).clicked() {
-                    self.player = None;
-                }
-            } else if tool(ui, Icon::Play, "试听", GREEN, false)
-                .on_hover_text("按原速试听一次，不套用实体音量、循环或空间衰减")
-                .clicked()
-            {
-                self.error = None;
-                match xgc_host::play_clip(clip) {
-                    Ok(player) => self.player = Some(player),
-                    Err(e) => self.error = Some(format!("无法试听 · {e}")),
-                }
-                ui.ctx().request_repaint();
-            }
             ui.label(format!(
-                "{:.3} 秒 · {} Hz · {} 声道",
+                "{:.3} 秒    {} Hz    {} 声道",
                 clip.duration(),
                 clip.sample_rate,
                 clip.channels
@@ -75,10 +181,46 @@ impl Audition {
                 "静音".into()
             };
             ui.colored_label(if max > 1. { GOLD } else { MUTED }, level)
-                .on_hover_text("数字峰值");
+                .on_hover_text("源文件数字峰值");
+        });
+        ui.horizontal(|ui| {
+            self.button(ui, audio, None);
+            if let Some(params) = source {
+                self.button(ui, audio, Some(params));
+                ui.add(
+                    egui::Label::new(egui::RichText::new(summary(params)).color(MUTED)).truncate(),
+                )
+                .on_hover_text(PARAMETERS);
+            }
         });
         if let Some(err) = &self.error {
             warning(ui, err);
+        }
+    }
+
+    fn button(&mut self, ui: &mut Ui, audio: &AudioPreview, source: Option<&AudioSource>) {
+        let params = source.is_some();
+        let active = self
+            .player
+            .as_ref()
+            .is_some_and(|(mode, _)| *mode == params);
+        let action = if active {
+            tool(ui, Icon::Stop, "停止试听", AXES[0], false)
+        } else if params {
+            tool(ui, Icon::Play, "试听参数", BLUE, false).on_hover_text(PARAMETERS)
+        } else {
+            tool(ui, Icon::Play, "试听原音", BLUE, false).on_hover_text("按原速播放原文件一次")
+        };
+        if action.clicked() {
+            self.error = None;
+            self.player = None;
+            if !active {
+                match play(audio, source) {
+                    Ok(player) => self.player = Some((params, player)),
+                    Err(e) => self.error = Some(format!("无法试听，{e}")),
+                }
+            }
+            ui.ctx().request_repaint();
         }
     }
 }

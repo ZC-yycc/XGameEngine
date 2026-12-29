@@ -15,7 +15,8 @@ pub fn play_wav(path: Option<&str>) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let player = match xgc_audio::play_clip(&clip) {
+    let clip = std::sync::Arc::new(clip);
+    let player = match xgc_audio::play_clip(clip.clone(), 1., 1., false) {
         Ok(player) => player,
         Err(err) => {
             eprintln!("播放失败：{err}");

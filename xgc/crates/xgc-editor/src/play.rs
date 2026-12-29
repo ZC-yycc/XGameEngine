@@ -142,6 +142,7 @@ impl EditorState {
             input,
             settings,
             paused: false,
+            scene_stepped: false,
         });
         Ok(())
     }
@@ -285,6 +286,8 @@ impl PlaySession {
         log.step = result.as_ref().map_or(log.step + 1, |frame| frame + 1);
         log.collect(self, result);
         let switched = self.runner.scene_generation() != generation;
+        // 换场发生在步末。新场景的派生值还没经过自身系统，不能用会话总步数判定。
+        self.scene_stepped = !switched && result.is_ok();
         if switched {
             self.selected = None;
             if let (Some(project), Some(name)) = (project, self.runner.current_scene()) {

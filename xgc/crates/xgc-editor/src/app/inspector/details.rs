@@ -61,6 +61,7 @@ impl Details {
 pub(super) struct Context<'a> {
     pub component: u32,
     pub name: &'a str,
+    pub gain_status: Option<&'static str>,
     pub parent: Option<&'a str>,
     pub open: Option<&'a Details>,
     pub action: Cell<Option<InspectorAction>>,
@@ -134,6 +135,9 @@ pub(super) fn show(
                 }
             });
             // 长值在面板内换行。复制仍取未经截断的原文。
+            if let Some(status) = ctx.gain_status {
+                ui.colored_label(MUTED, format!("{status}，下方为组件存值"));
+            }
             if let Some(label) = caption {
                 ui.colored_label(MUTED, label);
             }

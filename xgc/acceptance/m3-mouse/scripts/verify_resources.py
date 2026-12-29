@@ -25,7 +25,11 @@ def script_list(middle):
 
 
 def components(scene, entity):
-    entities = json.loads(scene.read_bytes())["payload"]["entities"]
+    return components_from_bytes(scene.read_bytes(), entity)
+
+
+def components_from_bytes(data, entity):
+    entities = json.loads(data)["payload"]["entities"]
     rows = next(row for row in entities if str(row["id"]) == entity)["components"]
     return {c["component"]: dict(c["fields"]) for c in rows}
 
@@ -49,7 +53,7 @@ def main():
         project = out / "音频 复验"
         entity, row_y, component, field = "16", 258, 770, "clip"
         choices = [("Beep", BEEP, 236), ("Click", "Resources/Audio/Click.wav", 267)]
-        field_y = 219
+        field_y = 225
     elif args.scripts:
         project = out / "脚本 复验"
         entity, row_y, component, field = "16", 258, 769, "paths"
@@ -77,7 +81,8 @@ def main():
                 click(80, 704)
                 click(813, 564)
                 click(420, 267 if name == "Beep" else 236)
-                click(730, 352 if name == "Beep" else 366)
+                # 有无 GUID 都保留同一行高，首条声源引用在同一位置。
+                click(730, 392)
                 click(80, 704)
             elif args.scripts:
                 # 先从资源面板反查当前脚本。Jumper 多一行 GUID，首条引用的位置相应下移。
@@ -101,13 +106,20 @@ def main():
             previous = scene.read_bytes()
             start = time.monotonic()
             click(42, 55)
-            # 点击只投递消息，重负载下文件可能仍是上一版。第一次读到新原文就校验全部组件。
-            while scene.read_bytes() == previous:
+            # Windows 原子替换期间可能短暂拒绝读。只重试读取，拿到新原文就立即校验。
+            while True:
                 require(proc.poll() is None and time.monotonic() - start < 10,
                         f"保存 {name} 后没有读到新场景")
-                time.sleep(0.05)
+                try:
+                    current = scene.read_bytes()
+                    if current != previous:
+                        break
+                except (FileNotFoundError, PermissionError):
+                    pass
+                time.sleep(0.1)
             expected[component][field]["value"] = reference
-            require(components(scene, entity) == expected, f"未绑定 {name} 或改变了实体其他属性")
+            require(components_from_bytes(current, entity) == expected,
+                    f"未绑定 {name} 或改变了实体其他属性")
             post(0x10)
             require(proc.wait(timeout=10) == 0, "编辑器未正常关闭")
         require(components(scene, entity) == expected, f"关闭后 {name} 的实体内容改变")

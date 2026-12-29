@@ -115,7 +115,7 @@ pub(crate) fn register(lua: &Lua, view: &View) -> mlua::Result<()> {
                     queue(
                         &state,
                         AudioCommand::Play(PlaySound {
-                            bus,
+                            bus: Some(bus),
                             volume,
                             pitch,
                             ..PlaySound::new(clip)
@@ -144,7 +144,7 @@ pub(crate) fn register(lua: &Lua, view: &View) -> mlua::Result<()> {
                     queue(
                         &state,
                         AudioCommand::Play(PlaySound {
-                            bus,
+                            bus: Some(bus),
                             volume,
                             position: Some([x, y, z]),
                             ..PlaySound::new(clip)

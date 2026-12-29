@@ -207,7 +207,7 @@ fn missing_material_shows_entity_and_field_without_repairing_files() {
     let path = tmp.0.join("Resources/Concrete.mat");
     fs::remove_file(&path).unwrap();
     click(&mut ui, "引用异常");
-    text(&ui.frame(vec![]), "#12 Ground · render.material.asset");
+    text(&ui.frame(vec![]), "#12 Ground    render.material.asset");
     click(&mut ui, "BlueGloss.mat");
     click(&mut ui, "应用材质");
     assert_eq!(ground(&ui.app.state).asset, BLUE);
@@ -330,7 +330,7 @@ fn xgame_picker_at_three_widths() {
         press(&mut app, "BlueGloss.mat", None, false);
         press(
             &mut app,
-            "scenes/showcase.json · #12 Ground",
+            "scenes/showcase.json    #12 Ground",
             Some("references"),
             false,
         );
@@ -386,8 +386,8 @@ fn references_follow_drafts_prefabs_and_confirm_before_switching_scenes() {
     .unwrap();
     click(&mut ui, "Concrete.mat");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 · 3");
-    text(&out, "Resources/plate.prefab.json · #23 Ground");
+    text(&out, "引用位置 3");
+    text(&out, "Resources/plate.prefab.json    #23 Ground");
     click(&mut ui, "BlueGloss.mat");
     click(&mut ui, "应用材质");
     click(&mut ui, "Content Browser");
@@ -395,13 +395,13 @@ fn references_follow_drafts_prefabs_and_confirm_before_switching_scenes() {
     let pos = text(&out, "Concrete.mat");
     ui.click(pos);
     click(&mut ui, "材质引用");
-    text(&ui.frame(vec![]), "引用位置 · 2");
-    click(&mut ui, "empty.json · #23 Ground");
+    text(&ui.frame(vec![]), "引用位置 2");
+    click(&mut ui, "empty.json    #23 Ground");
     click(&mut ui, "取消");
     assert!(ui.app.state.is_dirty());
     assert_eq!(ui.app.state.selected(), Some(GROUND));
     click(&mut ui, "材质引用");
-    click(&mut ui, "empty.json · #23 Ground");
+    click(&mut ui, "empty.json    #23 Ground");
     click(&mut ui, "保存并打开");
     assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(23)));
@@ -436,8 +436,8 @@ fn find_missing_material_without_prior_selection_or_project_writes() {
     ui.app.field_query.clear();
     click(&mut ui, "Content Browser");
     click(&mut ui, "材质引用");
-    text(&ui.frame(vec![]), "异常引用 · 1");
-    click(&mut ui, "showcase.json · #12 Ground");
+    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "showcase.json    #12 Ground");
     assert_eq!(ui.app.state.selected(), Some(GROUND));
     click(&mut ui, "引用异常");
     click(&mut ui, "搜索材质路径");

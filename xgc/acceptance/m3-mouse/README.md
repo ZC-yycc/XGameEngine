@@ -276,23 +276,27 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::audio::
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --test audio wav_rejects
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-audio --lib one_shot
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --test audio
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-audio --lib
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test cooked_publish packed_scene_and_lua_audio
 ```
 
+[总线用例](../../crates/xgc-sim/tests/audio.rs)将主音量设为 0.5、音效静音。单位脉冲直接送主输出时，增益读数和输出样本都应为 0.5，默认音效应为 0。
+
 [整包混音用例](../../crates/xgc-cli/tests/cooked_publish.rs)先运行源世界，打包后移走源码目录，再用宿主从包运行。逐样本对照首步的场景声源、第二步的脚本一次性声音和第三步的静音。检查未引用的第三段 WAV 没有入包。游戏状态哈希不能验证声音。
 
-**设备与 GPU 分开复验。** 第一条命令需要本机默认输出设备，会用低电平测试脉冲检查停止、切换、刷新、查找异常、取消和自然结束。第二组需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每次使用新的输出目录。
+**参数与运行增益。** [输出回调](../../crates/xgc-audio/src/lib.rs)逐样本核对半速插值、零音量、双速循环和源帧回绕。属性栏用键盘检查音量与速率下界，点值列右端切换循环并撤销。Play 暂停时先检查“等待首帧”，单步后将分贝读数和世界中的增益对照。脚本切场也要等新场景完成自己的第一步。停止后显示“未运行”，历史不变。
+
+**设备与 GPU 分开复验。** 第一条命令需要本机默认输出设备。用低电平脉冲检查原音自然结束、循环超过一秒、两种试听互切，以及换选、筛掉音源、刷新、查找异常和取消后停止。第二组需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。每次使用新的输出目录。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib audition_can_stop -- --ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib audition_ -- --ignored
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_AUDIO_OUTPUT = (New-Item -ItemType Directory -Path "tmp/audio-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib xgame_audio_picker_at_three_widths -- --ignored
 ```
 
-分别检查 1280、1440、1920 档的 `source`、`shared`、`preview`、`replaced`、`browser`、`lua`、`locate` 截图。替换前 Beep 同时列出 Spinner 和 Jumper。替换后只列出 Jumper，Click 的声源行应能定位到 Spinner。对三份副本体检并打包，核对两段引用音频原文和未使用的 Unused 被剔除，再比较工程与包各运行 60 帧的状态。
+分别检查 1280、1440、1920 档的 `source`、`shared`、`preview`、`replaced`、`browser`、`lua`、`locate` 截图。Spinner 的 0.35 应显示为 -9.1 dB。选择器在有无 GUID 的文件间切换时两种试听按钮位置一致，资源浏览器只提供原音。替换前 Beep 同时列出 Spinner 和 Jumper。替换后只列出 Jumper，Click 的声源行应能定位到 Spinner。对三份副本体检并打包，核对两段引用音频原文和未使用的 Unused 被剔除，再比较工程与包各运行 60 帧的状态。
 
 在 100% 缩放的 Windows 上安装 Pillow 后运行[实窗复验](scripts/verify_resources.py)。两次启动分别从资源浏览器定位 Click 和 Beep。取消、应用、撤销和重做前后核对工程快照，保存后核对实体全部组件并运行体检。
 

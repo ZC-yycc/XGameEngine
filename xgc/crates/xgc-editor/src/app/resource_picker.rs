@@ -7,8 +7,9 @@ use crate::{
 use eframe::egui::{self, vec2, RichText, Ui};
 use std::cell::Cell;
 use xgc_base::EntityId;
-use xgc_world::Material;
+
 mod audio;
+pub(super) use audio::SourceAudition;
 mod geometry;
 pub(super) mod source;
 
@@ -195,7 +196,7 @@ impl EditorApp<'_> {
             ResourceAction::Drop(path) => {
                 if AssetKind::from_path(&path) != slot.kind() {
                     return Err(format!(
-                        "实体 #{} · {} 只接受 {} {}",
+                        "实体 #{}    {} 只接受 {} {}",
                         id.raw(),
                         slot.qualified(),
                         slot.extensions(),
@@ -276,7 +277,7 @@ impl EditorApp<'_> {
         self.field_query = slot.component_name().into();
         self.last_selection = None;
         self.reveal_field = Some(slot);
-        self.status = Some(format!("已定位 #{} · {}", id.raw(), slot.qualified()));
+        self.status = Some(format!("已定位 #{}    {}", id.raw(), slot.qualified()));
     }
 
     pub(super) fn show_resources(&mut self, ctx: &egui::Context, mut picker: Box<Picker>) {
@@ -359,7 +360,7 @@ impl EditorApp<'_> {
                             self.original_color = Some(id);
                         }
                         self.status = Some(format!(
-                            "已设置 #{} · {}",
+                            "已设置 #{}    {}",
                             id.raw(),
                             picker.slot.qualified()
                         ));
@@ -420,7 +421,7 @@ impl Picker {
                     .map(|k| state.entity_row(id, k).name)
                     .unwrap_or_default();
                 ui.add(
-                    egui::Label::new(format!("#{} {name} · {}", id.raw(), slot.qualified()))
+                    egui::Label::new(format!("#{} {name}    {}", id.raw(), slot.qualified()))
                         .truncate(),
                 );
             }
@@ -490,7 +491,7 @@ impl Picker {
                         );
                         ui.add_space(8.);
                     }
-                    self.details(ui, entity.and_then(|id| state.material(id)), library);
+                    self.details(ui, state, library);
                     if !creating {
                         if let Some(next) = self.usage(ui, state) {
                             action = Some(next);
@@ -501,10 +502,8 @@ impl Picker {
         );
         if let Some(m) = target.filter(|m| !m.is_empty() && library.resolve(slot, m).is_none()) {
             ui.add(
-                egui::Label::new(
-                    RichText::new(format!("引用异常 · 文件缺失或未收录   {m}")).color(AXES[0]),
-                )
-                .truncate(),
+                egui::Label::new(RichText::new(format!("文件缺失或未收录    {m}")).color(AXES[0]))
+                    .truncate(),
             )
             .on_hover_text(m);
         }
@@ -589,7 +588,8 @@ impl Picker {
         action
     }
 
-    fn details(&mut self, ui: &mut Ui, target: Option<&Material>, library: &Library) {
+    fn details(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
+        let target = self.target.entity().and_then(|id| state.material(id));
         let Some(path) = &self.path else {
             ui.colored_label(
                 MUTED,
@@ -604,11 +604,19 @@ impl Picker {
                 ui.add(egui::Label::new(RichText::new(reference).small().color(MUTED)).truncate())
                     .on_hover_text(reference);
             }
+            Ok(_) if self.slot == Binding::Audio => {
+                // 和 GUID 共用实际排版行高，避免按字体估算时试听按钮发生亚像素偏移。
+                ui.add(egui::Label::new(RichText::new(" ").small()).truncate());
+            }
             Ok(_) => {}
             Err(e) => warning(ui, &e),
         }
         match &self.preview {
-            Some(Ok(Preview::Audio(audio))) => self.audition.draw(ui, audio),
+            Some(Ok(Preview::Audio(audio))) => self.audition.draw(
+                ui,
+                audio,
+                self.target.entity().and_then(|id| audio::source(state, id)),
+            ),
             Some(Ok(Preview::Script(script))) => {
                 source::draw(ui, path, script, std::mem::take(&mut self.reveal_source))
             }
@@ -650,20 +658,19 @@ impl Picker {
         let matches = self.report.rows(self.path.as_deref());
         let lua = self.report.lua_rows(self.path.as_deref());
         ui.horizontal(|ui| {
-            ui.strong(format!(
-                "{} · {}",
-                if self.path.is_some() {
-                    "引用位置"
-                } else {
-                    "异常引用"
-                },
-                matches.len()
-            ));
-            if self.slot == Binding::Audio {
-                ui.colored_label(MUTED,format!("音频源   /   Lua 路径 · {}",lua.len()))
-                    .on_hover_text("场景草稿、其他场景和已收录预制体的音频源及已挂载脚本。只检查 WAV 路径字面量。");
-            } else {
-                ui.colored_label(MUTED, "场景草稿、其他场景与已收录预制体");
+            let audio = self.slot == Binding::Audio;
+            let title = match (audio, self.path.is_some()) {
+                (true, true) => "音源",
+                (true, false) => "异常音源",
+                (false, true) => "引用位置",
+                (false, false) => "异常引用",
+            };
+            ui.strong(format!("{title} {}", matches.len()))
+                .on_hover_text("场景草稿、其他场景与已收录预制体");
+            if audio {
+                ui.add_space(12.);
+                ui.colored_label(MUTED, format!("Lua 路径 {}", lua.len()))
+                    .on_hover_text("仅统计已挂载脚本中的 WAV 路径字面量，动态路径需运行确认");
             }
         });
         egui::ScrollArea::vertical()
@@ -688,7 +695,7 @@ impl Picker {
                         }
                         let i = index - self.report.errors.len();
                         if i >= matches.len() {
-                            let label = format!("Lua 路径 · {}", lua[i - matches.len()]);
+                            let label = format!("Lua    {}", lua[i - matches.len()]);
                             ui.add_sized(
                                 vec2(ui.available_width(), 23.),
                                 egui::Label::new(&label).truncate(),
@@ -700,9 +707,9 @@ impl Picker {
                         }
                         let row = &matches[i];
                         let mut label =
-                            format!("{} · #{} {}", row.source, row.entity.raw(), row.name);
-                        if !row.slot.affects_viewport() {
-                            label.push_str(&format!(" · {}", row.slot.field_path()));
+                            format!("{}    #{} {}", row.source, row.entity.raw(), row.name);
+                        if matches!(row.slot, Binding::Script(_)) {
+                            label.push_str(&format!("    {}", row.slot.field_path()));
                         }
                         let hint = format!("{label}\n{}\n{}", row.slot.qualified(), row.reference);
                         if row.prefab || state.is_playing() {

@@ -64,7 +64,7 @@ fn change_only_middle_mount_and_reopen() {
     click(&mut ui, "Spinner.lua");
     let output = ui.frame(vec![]);
     text(&output, "选择脚本");
-    text(&output, "#16 Spinner · script.lua.paths[1]");
+    text(&output, "#16 Spinner    script.lua.paths[1]");
     assert!(visible_text(&output, "Scripts/wrong.mat").is_none());
     text(&output, "Scripts/bad.lua");
     click(&mut ui, "搜索脚本路径");
@@ -130,17 +130,17 @@ fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
     ui.app.state.select(None);
     click(&mut ui, "Content Browser");
     click(&mut ui, "脚本引用");
-    text(&ui.frame(vec![]), "异常引用 · 1");
-    click(&mut ui, "showcase.json · #16 Spinner · paths[1]");
+    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "showcase.json    #16 Spinner    paths[1]");
     assert_eq!(ui.app.state.selected(), Some(ID));
     assert_eq!(ui.app.field_query, "script.lua");
     click(&mut ui, "引用异常");
-    text(&ui.frame(vec![]), "#16 Spinner · script.lua.paths[1]");
+    text(&ui.frame(vec![]), "#16 Spinner    script.lua.paths[1]");
     click(&mut ui, "Scripts/Spinner.lua");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 · 2");
-    text(&out, "showcase.json · #16 Spinner · paths[0]");
-    text(&out, "showcase.json · #16 Spinner · paths[2]");
+    text(&out, "引用位置 2");
+    text(&out, "showcase.json    #16 Spinner    paths[0]");
+    text(&out, "showcase.json    #16 Spinner    paths[2]");
     click(&mut ui, "取消");
     assert!(!ui.app.state.is_dirty());
     assert_eq!(mounts(&ui.app.state, ID), [SPIN, "gone.lua", SPIN]);
@@ -208,19 +208,19 @@ fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_ind
     .unwrap();
     click(&mut ui, "Spinner.lua");
     let out = ui.frame(vec![]);
-    text(&out, "引用位置 · 3");
-    text(&out, "Prefabs/test.prefab.json · #20 Spinner · paths[24]");
+    text(&out, "引用位置 3");
+    text(&out, "Prefabs/test.prefab.json    #20 Spinner    paths[24]");
     click(&mut ui, "Scripts/Jumper.lua");
     click(&mut ui, "应用脚本");
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 · 2");
-    click(&mut ui, "empty.json · #20 Spinner · paths[24]");
+    text(&ui.frame(vec![]), "引用位置 2");
+    click(&mut ui, "empty.json    #20 Spinner    paths[24]");
     click(&mut ui, "取消");
     assert!(ui.app.state.is_dirty());
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
-    click(&mut ui, "empty.json · #20 Spinner · paths[24]");
+    click(&mut ui, "empty.json    #20 Spinner    paths[24]");
     click(&mut ui, "保存并打开");
     assert_eq!(ui.app.state.selected(), Some(other));
     assert_eq!(ui.app.field_query, "script.lua");
@@ -229,7 +229,7 @@ fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_ind
     }
     text(&ui.frame(vec![]), "[24]");
     click(&mut ui, "Spinner.lua");
-    text(&ui.frame(vec![]), "#20 Spinner · script.lua.paths[24]");
+    text(&ui.frame(vec![]), "#20 Spinner    script.lua.paths[24]");
     assert_eq!(mounts(&EditorState::open(&tmp.0).unwrap(), ID), [JUMP]);
 }
 
@@ -242,7 +242,7 @@ fn lua_search_path_same_name_and_duplicate_guid() {
     xgc_store::save_project(&path, &manifest).unwrap();
     let mut ui = workspace(&tmp);
     click(&mut ui, "Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 · 1");
+    text(&ui.frame(vec![]), "引用位置 1");
     click(&mut ui, "应用脚本");
     assert!(!ui.app.state.is_dirty());
     fs::create_dir(tmp.0.join("Library")).unwrap();
@@ -254,9 +254,9 @@ fn lua_search_path_same_name_and_duplicate_guid() {
     .unwrap();
     click(&mut ui, "Spinner.lua");
     click(&mut ui, "刷新");
-    text(&ui.frame(vec![]), "引用位置 · 0");
+    text(&ui.frame(vec![]), "引用位置 0");
     click(&mut ui, "Library/Spinner.lua");
-    text(&ui.frame(vec![]), "引用位置 · 1");
+    text(&ui.frame(vec![]), "引用位置 1");
     click(&mut ui, "Scripts/Jumper.lua");
     click(&mut ui, "应用脚本");
     assert!(!ui.app.state.is_dirty() && ui.app.prompt.is_some());
@@ -403,7 +403,7 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "scenes/showcase.json · #17 Bouncer · paths[0]",
+            "scenes/showcase.json    #17 Bouncer    paths[0]",
             Some(&shot("references")),
         );
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(17)));
@@ -415,7 +415,7 @@ fn xgame_script_picker_at_three_widths() {
             "脚本引用",
             Some(&shot("browser")),
         );
-        text(&frame(&mut app, vec![], None).0, "异常引用 · 0");
+        text(&frame(&mut app, vec![], None).0, "异常引用 0");
         assert!(!app.state.is_dirty());
     }
 }

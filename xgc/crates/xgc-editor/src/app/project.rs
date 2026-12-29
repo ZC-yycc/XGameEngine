@@ -213,6 +213,7 @@ impl EditorApp<'_> {
         self.field_details = None;
         self.reveal_component = None;
         self.tree = Default::default();
+        self.source_audition = Default::default();
         self.last_selection = None;
         self.original_color = None;
         self.reveal_field = None;

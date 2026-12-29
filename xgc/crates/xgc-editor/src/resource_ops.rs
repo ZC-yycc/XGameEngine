@@ -219,7 +219,7 @@ pub(crate) enum Preview {
 
 #[derive(PartialEq)]
 pub(crate) struct AudioPreview {
-    pub clip: xgc_sim::AudioClip,
+    pub clip: std::sync::Arc<xgc_sim::AudioClip>,
     pub peaks: Vec<f32>,
 }
 
@@ -233,7 +233,10 @@ impl AudioPreview {
             .chunks(stride)
             .map(|chunk| chunk.iter().fold(0.0_f32, |peak, s| peak.max(s.abs())))
             .collect();
-        Ok(Self { clip, peaks })
+        Ok(Self {
+            clip: clip.into(),
+            peaks,
+        })
     }
 }
 

@@ -88,7 +88,7 @@ fn bind_and_reopen_without_editing_material_or_model_files() {
         &material
     );
     click(&mut ui, "Box.glb");
-    text(&ui.frame(vec![]), "showcase.json · #16 Spinner");
+    text(&ui.frame(vec![]), "showcase.json    #16 Spinner");
     click(&mut ui, "内建 cube");
     click(&mut ui, "应用模型");
     click(&mut ui, "Save");
@@ -152,13 +152,13 @@ fn find_missing_model_from_browser_without_writing() {
     let before = snapshot();
     click(&mut ui, "Content Browser");
     click(&mut ui, "模型引用");
-    text(&ui.frame(vec![]), "异常引用 · 1");
-    click(&mut ui, "showcase.json · #16 Spinner");
+    text(&ui.frame(vec![]), "异常引用 1");
+    click(&mut ui, "showcase.json    #16 Spinner");
     assert_eq!(ui.app.state.selected(), Some(SPINNER));
     assert_eq!(ui.app.field_query, "render.mesh");
     click(&mut ui, "Content Browser");
     click(&mut ui, "引用异常");
-    text(&ui.frame(vec![]), "#16 Spinner · render.mesh.model");
+    text(&ui.frame(vec![]), "#16 Spinner    render.mesh.model");
     click(&mut ui, "Fox.gltf");
     click(&mut ui, "取消");
     assert_eq!(before, snapshot());
@@ -203,8 +203,8 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
     click(&mut ui, "Box.glb");
     let out = ui.frame(vec![]);
     text(&out, "Resources/Box.glb");
-    text(&out, "引用位置 · 3");
-    text(&out, "Resources/test.prefab.json · #23 Spinner");
+    text(&out, "引用位置 3");
+    text(&out, "Resources/test.prefab.json    #23 Spinner");
     click(&mut ui, "应用模型");
     assert_eq!(model(&ui.app.state), "Box.glb");
     assert!(!ui.app.state.is_dirty());
@@ -217,12 +217,12 @@ fn short_paths_obey_search_order_and_share_references_with_guid_and_project_path
     .unwrap();
     click(&mut ui, "Box.glb");
     click(&mut ui, "刷新");
-    text(&ui.frame(vec![]), "引用位置 · 2");
+    text(&ui.frame(vec![]), "引用位置 2");
     click(&mut ui, "取消");
     click(&mut ui, "Box.glb");
     let out = ui.frame(vec![]);
     text(&out, "Library/Box.glb");
-    text(&out, "引用位置 · 1");
+    text(&out, "引用位置 1");
     click(&mut ui, "应用模型");
     assert!(!ui.app.state.is_dirty());
     click(&mut ui, "Box.glb");

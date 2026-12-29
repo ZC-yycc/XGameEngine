@@ -71,6 +71,8 @@ impl EditorApp<'_> {
                 frame(PANEL, 6., 4.).show(ui, |ui| self.viewport_bar(ui));
                 canvas(self, ui);
             });
+        self.source_audition
+            .end_frame(&self.state, self.prompt.is_some());
         self.scene_prompt(ctx);
         if let Some(play) = &mut self.state.play {
             if play.settings.is_open() {

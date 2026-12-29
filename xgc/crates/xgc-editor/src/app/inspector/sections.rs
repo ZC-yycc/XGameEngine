@@ -107,11 +107,17 @@ impl Folds {
                     }
                     response
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(if derived {
-                            "由局部变换和父级计算"
-                        } else {
-                            &component.name
-                        });
+                        .on_hover_text(
+                            if component.id
+                                == <xgc_world::AudioGain as xgc_reflect::Component>::ID.0
+                            {
+                                "运行时按音量、总线与距离计算"
+                            } else if derived {
+                                "由局部变换和父级计算"
+                            } else {
+                                &component.name
+                            },
+                        );
                     remove = ui
                         .add_enabled_ui(editable, |ui| tool(ui, Icon::Delete, "", MUTED, false))
                         .inner
