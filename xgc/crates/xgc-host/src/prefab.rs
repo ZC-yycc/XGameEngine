@@ -5,7 +5,7 @@ mod preview;
 mod projection;
 mod variant;
 pub use apply::{ApplyResult, PrefabApply};
-pub use preview::PrefabChange;
+pub use preview::{instance_overrides, PrefabChange};
 
 use std::path::{Path, PathBuf};
 
@@ -26,16 +26,7 @@ pub fn load_instance_prefab(
         return Ok((path, data));
     };
     let project = ProjectPrefabs::new(root)?;
-    let path = project.source_path(source)?;
-    let prefab = project.load(&path, registry)?;
-    if prefab
-        .variant_source
-        .as_deref()
-        .is_some_and(|guid| guid != source)
-    {
-        return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
-    }
-    Ok((path, prefab.world))
+    project.load_instance(source, registry)
 }
 
 pub fn load_standalone(path: &Path, registry: &Registry) -> Result<WorldData, String> {
@@ -124,6 +115,24 @@ impl ProjectPrefabs {
             return self.path(path);
         }
         self.path(&self.root.join(project_relative(Path::new(source))?))
+    }
+
+    /// 同一批实例共用项目目录，仍逐一核对来源和变体的实际身份。
+    pub fn load_instance(
+        &self,
+        source: &str,
+        registry: &Registry,
+    ) -> Result<(PathBuf, WorldData), String> {
+        let path = self.source_path(source)?;
+        let prefab = self.load(&path, registry)?;
+        if prefab
+            .variant_source
+            .as_deref()
+            .is_some_and(|guid| guid != source)
+        {
+            return Err("预制体变体必须使用其自身的 GUID 作为实例来源".into());
+        }
+        Ok((path, prefab.world))
     }
 
     pub fn load(&self, path: &Path, registry: &Registry) -> Result<ResolvedPrefab, String> {

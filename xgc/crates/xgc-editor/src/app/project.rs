@@ -207,6 +207,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_scene_panels(&mut self) {
+        self.leave_source();
         self.object_query.clear();
         self.field_query.clear();
         self.field_details = None;
@@ -243,6 +244,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn project_changed(&mut self, ctx: &egui::Context, replaced: Option<&Path>) {
+        self.source_visit = None;
         self.diagnostics = Default::default();
         self.location = Location::read(&self.state);
         self.reset_scene_panels();

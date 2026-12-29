@@ -95,6 +95,10 @@ impl EditorApp<'_> {
                 self.immersive = false;
                 return;
             }
+            if pressed(Key::Escape) && self.source_visit.is_some() && self.content_visible(ctx) {
+                self.leave_source();
+                return;
+            }
             if pressed(Key::Escape) && !self.object_query.is_empty() {
                 self.cancel_object_search();
                 return;

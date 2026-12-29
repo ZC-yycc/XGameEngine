@@ -25,8 +25,12 @@ impl<'a> Term<'a> {
             return Self::Id(id.parse().ok());
         }
         if let Some(kind) = token.strip_prefix("t:") {
-            let types = state
-                .component_registry()
+            let registry = state.component_registry();
+            // 菜单写入完整的注册名，不能顺带选中名称相似的插件组件。
+            if let Some(ty) = registry.by_name(kind) {
+                return Self::Type(vec![ComponentId(ty.id)]);
+            }
+            let types = registry
                 .schema()
                 .types
                 .into_iter()
@@ -148,7 +152,10 @@ pub(super) fn filter_menu(
                     .iter()
                     .any(|s| s.eq_ignore_ascii_case(&format!("t:{}", ty.name)))
         });
-        types.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        // 实例筛选沿用组件条件，菜单开关和手输查询只有一份状态。
+        let prefab = <super::PrefabInstance as xgc_reflect::Component>::NAME;
+        types
+            .sort_unstable_by(|a, b| (a.name != prefab, &a.name).cmp(&(b.name != prefab, &b.name)));
         let mut next = None;
         super::scroll_style(ui);
         // 菜单初次展开时完整显示十行，避免底部只出现半个组件名。
@@ -169,7 +176,12 @@ pub(super) fn filter_menu(
                     let checked = active.iter().any(|s| s.eq_ignore_ascii_case(&token));
                     if ui
                         .with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                            ui.selectable_label(checked, &name).on_hover_text(&token)
+                            let label = if name == prefab {
+                                "只看实例"
+                            } else {
+                                &name
+                            };
+                            ui.selectable_label(checked, label).on_hover_text(&token)
                         })
                         .inner
                         .clicked()

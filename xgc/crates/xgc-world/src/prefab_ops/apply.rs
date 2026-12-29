@@ -159,19 +159,13 @@ pub fn plan_prefab_apply(
     candidate
         .entities
         .retain(|entity| !removed.contains(&entity.id));
-    for entity in &mut candidate.entities {
-        let id = current[&entity.id];
-        let mut incoming = world
-            .entity_data(id)
-            .ok_or_else(|| format!("无法读取实例实体：{id}"))?;
-        let is_root = entity.id == source_root;
-        incoming.components.retain(|component| {
-            component.component != PrefabInstance::ID
-                && !(is_root && component.component == Parent::ID)
-        });
-        remap_parent(&mut incoming, &source_ids);
-        apply_components(entity, incoming, is_root);
-    }
+    project_members(
+        world,
+        &mut candidate.entities,
+        &current,
+        &source_ids,
+        source_root,
+    )?;
     let new_leaf = new_leaf.map(|(leaf, row)| {
         candidate.entities.push(row);
         leaf
@@ -184,6 +178,63 @@ pub fn plan_prefab_apply(
         removed,
         new_leaf,
     })
+}
+
+impl World {
+    /// 只沿同一来源的父链查找，嵌套实例停在最近的实例根。
+    pub fn prefab_root(&self, selected: EntityId) -> Result<EntityId, String> {
+        find_root(self, selected).map(|(id, _)| id)
+    }
+
+    /// 对比已关联的实例成员，不计划新增成员、分配编号或写盘。
+    /// 保留源编号让宿主按写回预览的同一套规则展开字段。
+    pub fn project_prefab_overrides(
+        &self,
+        prefab: &WorldData,
+        selected: EntityId,
+    ) -> Result<WorldData, String> {
+        let (root, instance) = find_root(self, selected)?;
+        let source_root = EntityId::from_raw(instance.source_id);
+        let parents = asset_parents(self, prefab, source_root)?;
+        let current = instance_entities(self, root, instance)?;
+        if current.keys().any(|id| !parents.contains_key(id)) {
+            return Err("预制体缺少实例对应的来源成员".into());
+        }
+        let source_ids = current.iter().map(|(&source, &id)| (id, source)).collect();
+        let mut projected = prefab.clone();
+        projected.entities.retain(|e| current.contains_key(&e.id));
+        project_members(
+            self,
+            &mut projected.entities,
+            &current,
+            &source_ids,
+            source_root,
+        )?;
+        Ok(projected)
+    }
+}
+
+fn project_members(
+    world: &World,
+    rows: &mut [EntityData],
+    current: &BTreeMap<EntityId, EntityId>,
+    source_ids: &BTreeMap<EntityId, EntityId>,
+    source_root: EntityId,
+) -> Result<(), String> {
+    for entity in rows {
+        let id = current[&entity.id];
+        let mut incoming = world
+            .entity_data(id)
+            .ok_or_else(|| format!("无法读取实例实体：{id}"))?;
+        let is_root = entity.id == source_root;
+        incoming.components.retain(|component| {
+            component.component != PrefabInstance::ID
+                && !(is_root && component.component == Parent::ID)
+        });
+        remap_parent(&mut incoming, source_ids);
+        apply_components(entity, incoming, is_root);
+    }
+    Ok(())
 }
 
 fn validate_removals(

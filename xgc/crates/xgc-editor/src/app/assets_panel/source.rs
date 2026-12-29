@@ -1,0 +1,72 @@
+//! 定位时重新解析来源，不按文件名猜测。临时展示只影响资源浏览器，不接管放置工具。
+use super::{egui, tool, AssetKind, EditorApp, Icon, INK};
+use xgc_base::EntityId;
+
+pub(in crate::app) struct SourceVisit {
+    selected: Option<String>,
+    content: Option<bool>,
+    diagnostics: bool,
+    pub(super) path: String,
+}
+
+impl EditorApp<'_> {
+    pub(in crate::app) fn locate_prefab(&mut self, id: EntityId) {
+        // 再次定位时来源可能已被删除。先退出旧定位并核对清单，失败时不留下过期卡片。
+        self.leave_source();
+        self.refresh_assets();
+        let path = match self.tree.resolve_source(&self.state, id) {
+            Err(err) => {
+                self.status = Some(format!("预制体来源不可用，{err}"));
+                return;
+            }
+            Ok(path) => path,
+        };
+        if !self
+            .assets
+            .iter()
+            .flatten()
+            .any(|entry| entry.kind == AssetKind::Prefab && entry.path == path)
+        {
+            self.status = Some(format!("资源列表里找不到来源 {path}"));
+            return;
+        }
+        self.source_visit = Some(SourceVisit {
+            selected: self.selected_asset.take(),
+            content: self.content_open,
+            diagnostics: self.diagnostics.open,
+            path: path.clone(),
+        });
+        self.selected_asset = Some(path);
+        self.content_open = Some(true);
+        self.diagnostics.open = false;
+        self.status = None;
+    }
+
+    pub(in crate::app) fn leave_source(&mut self) {
+        if let Some(visit) = self.source_visit.take() {
+            self.selected_asset = visit
+                .selected
+                .filter(|path| self.assets.iter().flatten().any(|a| a.path == *path));
+            self.content_open = visit.content;
+            self.diagnostics.open = visit.diagnostics;
+        }
+    }
+
+    pub(super) fn source_header(&mut self, ui: &mut egui::Ui) {
+        let Some(visit) = &self.source_visit else {
+            return;
+        };
+        let path = &visit.path;
+        let back = tool(ui, Icon::Undo, "返回资源", INK, false).clicked();
+        if ui.button("复制路径").clicked() {
+            ui.ctx().copy_text(path.clone());
+        }
+        ui.separator();
+        ui.add(egui::Label::new(path).truncate())
+            .on_hover_text(path);
+        if back {
+            self.leave_source();
+            ui.ctx().request_repaint();
+        }
+    }
+}

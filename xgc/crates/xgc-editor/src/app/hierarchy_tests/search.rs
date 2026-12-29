@@ -15,7 +15,7 @@ fn tree() -> HierarchyUi<'static> {
     HierarchyUi::new(world, 1280)
 }
 
-fn left(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+pub(super) fn left(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
     out.shapes.iter().find_map(|item| {
         let egui::Shape::Text(t) = &item.shape else {
             return None;

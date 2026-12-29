@@ -6,6 +6,9 @@ use super::{theme::*, EditorApp};
 use crate::resource_ops::Binding;
 use crate::{assets_ops::MAX_ASSETS, AssetKind};
 
+mod source;
+pub(super) use source::SourceVisit;
+
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +22,10 @@ impl EditorApp<'_> {
         }
         ui.set_min_width(ui.available_width());
         ui.horizontal(|ui| {
+            if self.source_visit.is_some() {
+                self.source_header(ui);
+                return;
+            }
             icon(ui, Icon::Folder, GOLD);
             ui.strong("Assets");
             ui.separator();
@@ -87,6 +94,9 @@ impl EditorApp<'_> {
             .iter()
             .flatten()
             .filter(|a| {
+                if let Some(visit) = &self.source_visit {
+                    return a.path == visit.path;
+                }
                 self.asset_kind.is_none_or(|k| k == a.kind)
                     && (query.is_empty() || a.path.to_lowercase().contains(&query))
             })
@@ -101,6 +111,7 @@ impl EditorApp<'_> {
         egui::ScrollArea::vertical()
             .id_salt((
                 "asset-scroll",
+                self.source_visit.as_ref().map(|v| &v.path),
                 self.asset_kind.map(AssetKind::label),
                 &query,
             ))
@@ -203,6 +214,7 @@ impl EditorApp<'_> {
                                 if selected { INK } else { MUTED },
                             );
                             if res.clicked() {
+                                self.source_visit = None;
                                 self.selected_asset = Some(asset.path.clone());
                                 if asset.kind == AssetKind::Prefab {
                                     self.prefab_path = asset.path.clone();
@@ -217,6 +229,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn refresh_assets(&mut self) {
+        self.tree.refresh_sources();
         self.resources = None;
         self.material_snapshot = None;
         let assets = self.state.browser_assets();

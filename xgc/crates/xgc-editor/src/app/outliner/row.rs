@@ -6,13 +6,22 @@ pub(super) enum Action {
     Fold,
     Choose { focus: bool },
     Reveal,
+    Root,
+    Source,
 }
 
 pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Color32) {
-    if world.has::<Camera>(key) {
+    if let Some(instance) = world.get::<PrefabInstance>(key) {
+        (
+            if instance.root {
+                Icon::Layers
+            } else {
+                Icon::Cube
+            },
+            BLUE,
+        )
+    } else if world.has::<Camera>(key) {
         (Icon::Camera, GOLD)
-    } else if world.has::<PrefabInstance>(key) {
-        (Icon::Layers, BLUE)
     } else if world.has::<UiElement>(key) {
         (Icon::Image, egui::Color32::from_rgb(178, 142, 247))
     } else if world.has::<MeshRenderer>(key) {
@@ -22,7 +31,8 @@ pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Co
     }
 }
 
-pub(super) struct Entry {
+pub(super) struct Entry<'a> {
+    pub instance: Option<super::instances::Description<'a>>,
     pub row: EntityRow,
     pub depth: usize,
     pub stride: f32,
@@ -33,7 +43,7 @@ pub(super) struct Entry {
     pub hide_id: bool,
 }
 
-impl Entry {
+impl Entry<'_> {
     pub fn draw(self, ui: &mut egui::Ui, filtering: bool) -> (Option<Action>, bool) {
         let id = self.row.id;
         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), self.stride));
@@ -97,6 +107,11 @@ impl Entry {
             p.galley(pos2(right, center.y - text.size().y / 2.), text, tint);
             right -= 6.;
         }
+        if let Some((icon, color)) = self.instance.as_ref().and_then(|info| info.marker()) {
+            let marker = egui::Rect::from_center_size(pos2(right - 7., center.y), vec2(14., 14.));
+            glyph(p, marker, icon, if self.selected { INK } else { color });
+            right -= 18.;
+        }
         let mut job = egui::text::LayoutJob::simple_singleline(
             name.clone(),
             egui::TextStyle::Body.resolve(ui.style()),
@@ -111,6 +126,26 @@ impl Entry {
             });
         }
         res.context_menu(|ui| {
+            if let Some(info) = &self.instance {
+                info.show(ui, false);
+                ui.separator();
+                if info.root.is_some_and(|root| root != id) && ui.button("选择实例根").clicked()
+                {
+                    action = Some(Action::Root);
+                    ui.close_menu();
+                }
+                if info.project && ui.button("定位源资产").clicked() {
+                    action = Some(Action::Source);
+                    ui.close_menu();
+                } else if !info.project {
+                    if let Some(path) = info.path {
+                        if ui.button("复制来源路径").clicked() {
+                            ui.ctx().copy_text(path.to_owned());
+                            ui.close_menu();
+                        }
+                    }
+                }
+            }
             if ui.button("复制编号").clicked() {
                 ui.ctx().copy_text(id.to_string());
                 ui.close_menu();
@@ -125,6 +160,9 @@ impl Entry {
             ui.label(name);
             if name != &number {
                 ui.label(&number);
+            }
+            if let Some(info) = &self.instance {
+                info.show(ui, true);
             }
             if let Some(parent) = self.row.parent {
                 ui.label(format!("父级 #{parent}"));

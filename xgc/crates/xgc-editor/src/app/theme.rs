@@ -87,6 +87,8 @@ pub enum Icon {
     Material,
     File,
     Refresh,
+    Edit,
+    Warning,
     Close,
 }
 pub fn glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color) {
@@ -261,6 +263,22 @@ pub fn glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color) {
                 line(&[(x, 8. - h), (x, 8. + h)]);
             }
         }
+        Edit => {
+            line(&[
+                (2., 14.),
+                (3., 10.),
+                (11.5, 1.5),
+                (14.5, 4.5),
+                (6., 13.),
+                (2., 14.),
+            ]);
+            line(&[(9.5, 3.5), (12.5, 6.5)]);
+        }
+        Warning => {
+            line(&[(8., 1.5), (15., 14.), (1., 14.), (8., 1.5)]);
+            line(&[(8., 6.), (8., 9.)]);
+            p.circle_filled(at(8., 11.5), rect.width() / 16., color);
+        }
         Close => {
             line(&[(3., 3.), (13., 13.)]);
             line(&[(3., 13.), (13., 3.)]);
@@ -342,13 +360,20 @@ pub fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 icon(ui, Icon::Search, MUTED);
-                let mut edit = ui.add(
+                // egui 为长文本额外分配光标滚动空间。让它只影响输入框内部，
+                // 避免长查询推走清除按钮、相邻工具和整个视口。
+                let width = (ui.available_width() - 22.).max(26.);
+                let (_, rect) = ui.allocate_space(vec2(width, 22.));
+                let mut field = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                field.shrink_clip_rect(rect);
+                let mut edit = field.add(
                     egui::TextEdit::singleline(query)
                         .frame(false)
+                        .margin(egui::Margin::symmetric(1., 1.))
                         .hint_text(hint)
-                        // 输入框内边距、清除按钮与间隔必须同时留出，避免侧栏每帧变宽。
-                        .desired_width((ui.available_width() - 40.).max(15.)),
+                        .desired_width(f32::INFINITY),
                 );
+                ui.spacing_mut().button_padding.x = 2.;
                 if !query.is_empty() && ui.small_button("×").clicked() {
                     query.clear();
                     edit.mark_changed();

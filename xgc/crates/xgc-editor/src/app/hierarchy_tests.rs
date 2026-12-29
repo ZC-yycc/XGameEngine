@@ -14,6 +14,7 @@ mod audio;
 mod components;
 mod focus;
 mod gpu;
+mod instances;
 mod materials;
 mod models;
 #[cfg(windows)]

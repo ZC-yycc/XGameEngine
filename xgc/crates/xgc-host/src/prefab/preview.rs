@@ -28,6 +28,17 @@ pub enum PrefabChange {
     },
 }
 
+/// 层级标记与写回预览共用来源默认值、组件增删和嵌套字段差异。
+pub fn instance_overrides(
+    world: &World,
+    prefab: &WorldData,
+    selected: EntityId,
+    registry: &Registry,
+) -> Result<Vec<PrefabChange>, String> {
+    let projected = world.project_prefab_overrides(prefab, selected)?;
+    changes(members(prefab, registry)?, &projected, registry)
+}
+
 type Components = BTreeMap<ComponentId, ComponentData>;
 type Members = BTreeMap<EntityId, Components>;
 

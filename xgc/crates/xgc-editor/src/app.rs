@@ -124,6 +124,7 @@ pub struct EditorApp<'a> {
     assets: Option<Vec<AssetEntry>>,
     resources: Option<crate::resource_ops::Library>,
     material_snapshot: Option<inspector::MaterialSnapshot>,
+    source_visit: Option<assets_panel::SourceVisit>,
     selected_asset: Option<String>,
     tree: outliner::Tree,
 }
@@ -296,6 +297,7 @@ impl<'a> EditorApp<'a> {
             assets: None,
             resources: None,
             material_snapshot: None,
+            source_visit: None,
             selected_asset: None,
             tree: outliner::Tree::default(),
         }

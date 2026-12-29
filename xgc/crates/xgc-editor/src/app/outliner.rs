@@ -4,6 +4,7 @@ use eframe::egui::{self, pos2, vec2};
 use std::collections::{HashMap, HashSet};
 use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
 
+mod instances;
 mod parents;
 mod row;
 mod search;
@@ -17,6 +18,7 @@ fn scroll_style(ui: &mut egui::Ui) {
 
 #[derive(Default)]
 pub(super) struct Tree {
+    instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
     rows: Vec<(EntityId, usize, bool)>,
     collapsed: HashSet<EntityId>,
@@ -29,9 +31,14 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    pub(super) fn refresh_sources(&mut self) {
+        self.instances = Default::default();
+    }
+
     fn refresh(&mut self, state: &super::EditorState) {
         let world = state.world();
         let stamp = (world.hierarchy_epoch(), state.play_scene_generation());
+        self.instances.refresh(state, self.stamp != Some(stamp));
         if self.stamp != Some(stamp) {
             if self
                 .stamp
@@ -285,6 +292,11 @@ impl EditorApp<'_> {
                     selected: selected == Some(id),
                     collapsed: (has_children && !filtering)
                         .then(|| self.tree.collapsed.contains(&id)),
+                    instance: self
+                        .state
+                        .world()
+                        .get::<PrefabInstance>(key)
+                        .map(|link| self.tree.instances.describe(&self.state, id, link)),
                     symbol: row::symbol(self.state.world(), key),
                     hide_id: self.tree.hide_id,
                 };
@@ -311,6 +323,11 @@ impl EditorApp<'_> {
                     }
                 }
                 row::Action::Reveal => self.reveal_object(id),
+                row::Action::Root => match self.state.world().prefab_root(id) {
+                    Ok(root) => self.reveal_object(root),
+                    Err(err) => self.status = Some(err),
+                },
+                row::Action::Source => self.locate_prefab(id),
             }
             ui.ctx().request_repaint();
         }

@@ -11,7 +11,7 @@ const SCENE: &str = "showcase.json";
 const OTHER: &str = "empty.json";
 const MANIFEST: &str = "project.xgc";
 
-fn pillar() -> (Scratch, HierarchyUi<'static>) {
+pub(super) fn pillar() -> (Scratch, HierarchyUi<'static>) {
     let project = static_project();
     let root = &project.0;
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");

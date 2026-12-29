@@ -37,6 +37,7 @@ impl EditorApp<'_> {
             }
             Some(true) => {
                 self.status = Some(preview.commit(&mut self.state).unwrap_or_else(|err| err));
+                self.tree.refresh_sources();
             }
             Some(false) => {}
         }
@@ -94,7 +95,7 @@ impl ApplyPrompt {
                         ui.colored_label(
                             BLUE,
                             if plan.is_variant() {
-                                "来源变体 · 只写本层"
+                                "来源变体，仅写本层"
                             } else {
                                 "来源资产"
                             },

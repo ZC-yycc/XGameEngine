@@ -28,6 +28,24 @@ Set-Location ..
 2. 选 #15，`link` 中点 `Platform.Mid #14`，再从 `parent` 点父级到 #13。返回两次取回 #15 和属性查询 `core.parent`。清空层级搜索恢复 Ground。核对 `filter` 的编号开关和组件列表。世界数据、撤销栈与工程文件均不变。
 3. 无 GPU 用例覆盖同名消歧、长编号、组件增删和撤销、折叠与滚动恢复、跨 Play 返回失效。筛掉当前选择后按 Delete 应无操作。布局取样条件和结果见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
+## 预制体实例与来源
+
+准备好 XGame 后在仓库根目录运行[层级实例回归](../../crates/xgc-editor/src/app/hierarchy_tests/instances.rs)。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::instances:: -- --include-ignored
+```
+
+| 核对范围 | 通过条件 |
+|---|---|
+| 系统临时目录 `xgc-instance-source` 下的 `filter` 和 `filtered` | 1280、1440、1920 三档选择只看实例，保留 #22–24。排除同名的普通对象 #21，计数为 3 / 24。 |
+| `changes` 和 `source` | 将 #24 改名为“柱顶”。连续八帧核对编号、计数和视口。#22、#24 有铅笔，#23 无。菜单列出 `core.name.value`。定位只显示 `Prefabs/Pillar.prefab.json`，放置工具保持关闭。返回后撤销改名并清空查询，恢复 #21 和原世界。 |
+| 临时工程 | 仅移动实例根无覆盖。子项修改在折叠根可见。写回一个实例后，另一个保留旧值的实例出现差异。缺失、损坏或移走来源时不选中其他同名资源，重新定位不显示旧卡片。 |
+
+完整写回流程另见[预览与确认](../m3-apply/README.md#写回预览与确认)。测量与取舍见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
