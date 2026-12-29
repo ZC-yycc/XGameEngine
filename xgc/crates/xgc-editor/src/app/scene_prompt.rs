@@ -1,25 +1,17 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
+use super::project_manager::{ProjectManager, ProjectRequest};
 use super::{apply_prompt::ApplyPrompt, project::display_path, theme::*, EditorApp};
-use super::{
-    project_manager::{ProjectManager, ProjectRequest},
-    scene_manager::SceneManager,
-};
 use crate::{scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
 pub(super) enum Prompt {
-    Preferences,
-    #[cfg(windows)]
-    Export(Box<super::export_game::Export>),
-    Diagnostic(super::diagnostics::Detail),
     NewObject(super::outliner::NewObject),
     Component(super::component_picker::ComponentPicker),
     Resources(Box<super::resource_picker::Picker>),
     Scene(ScenePrompt),
     Apply(Box<ApplyPrompt>),
     Projects(Box<ProjectManager>),
-    Scenes(Box<SceneManager>),
 }
 
 enum Destination {
@@ -194,7 +186,9 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn request_project_copy(&mut self) {
-        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::ProjectCopy)));
+        if self.can_leave_project() {
+            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::ProjectCopy)));
+        }
     }
 
     pub(super) fn request_first_save(&mut self) {
@@ -210,6 +204,9 @@ impl EditorApp<'_> {
         path: String,
         focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
     ) {
+        if self.windows.exporting() {
+            return;
+        }
         if self.state.is_dirty() && !self.state.is_playing() {
             self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(
                 path,
@@ -243,8 +240,8 @@ impl EditorApp<'_> {
             return;
         }
         let closing = ctx.input(|i| i.viewport().close_requested());
-        #[cfg(windows)]
-        if closing && matches!(&self.prompt,Some(Prompt::Export(panel)) if panel.running()) {
+        if closing && !self.can_leave_project() {
+            self.prompt = None;
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             return;
         }
@@ -268,14 +265,9 @@ impl EditorApp<'_> {
             }
         }
         let mut prompt = match self.prompt.take() {
-            Some(Prompt::Preferences) => return self.show_preferences(ctx),
-            #[cfg(windows)]
-            Some(Prompt::Export(panel)) => return self.show_export(ctx, panel),
             Some(Prompt::Scene(prompt)) => prompt,
             Some(Prompt::Apply(preview)) => return self.show_apply(ctx, preview),
             Some(Prompt::Projects(panel)) => return self.show_projects(ctx, panel),
-            Some(Prompt::Scenes(panel)) => return self.show_scene_manager(ctx, panel),
-            Some(Prompt::Diagnostic(detail)) => return self.show_diagnostic(ctx, detail),
             Some(Prompt::NewObject(panel)) => return self.show_new_object(ctx, panel),
             Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),
             Some(Prompt::Resources(panel)) => return self.show_resources(ctx, panel),
@@ -332,43 +324,5 @@ impl EditorApp<'_> {
         }
         self.status = Some("Saved".to_owned());
         Ok(())
-    }
-}
-
-impl EditorApp<'_> {
-    fn show_preferences(&mut self, ctx: &egui::Context) {
-        // 编辑器只有一种界面语言，不借用玩家设置，也不往工程目录写偏好文件。
-        let dialog = egui::Modal::new(egui::Id::new("editor-preferences"))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
-            .show(ctx, |ui| {
-                ui.set_width(320.);
-                ui.spacing_mut().item_spacing.y = 12.;
-                ui.heading("Editor Preferences");
-                ui.horizontal(|ui| {
-                    let label = ui.label("Language");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        egui::ComboBox::from_id_salt("editor-language")
-                            .width(164.)
-                            .selected_text("English")
-                            .show_ui(ui, |ui| {
-                                if ui.selectable_label(true, "English").clicked() {
-                                    ui.close_menu();
-                                }
-                            })
-                            .response
-                            .labelled_by(label.id);
-                    });
-                });
-                ui.add_space(8.);
-                ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_sized([76., 26.], egui::Button::new("Close"))
-                        .clicked()
-                })
-                .inner
-            });
-        if !dialog.inner && !dialog.should_close() {
-            self.prompt = Some(Prompt::Preferences);
-        }
     }
 }

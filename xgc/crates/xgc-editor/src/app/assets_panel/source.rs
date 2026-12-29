@@ -37,6 +37,7 @@ impl EditorApp<'_> {
             path: path.clone(),
         });
         self.selected_asset = Some(path);
+        self.windows.hide_bottom();
         self.content_open = Some(true);
         self.diagnostics.open = false;
         self.status = None;

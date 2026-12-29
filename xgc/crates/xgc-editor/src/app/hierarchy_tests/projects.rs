@@ -20,6 +20,7 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
 }
 
 mod collect;
+mod windows;
 
 #[test]
 fn new_project_controls_reach_lua_and_follow_author_edits() {
@@ -206,7 +207,8 @@ fn new_scene_conflicts_do_not_touch_unregistered_files_or_drop_history() {
     click(&mut ui, "Scenes");
     enter(&mut ui, "保留");
     click(&mut ui, "Save and Add");
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.prompt.is_none());
+    text(&ui.frame(vec![]), "Save and Add");
     assert_eq!(fs::read(root.join("scenes/保留.json")).unwrap(), b"mine");
     click(&mut ui, "Cancel");
     click(&mut ui, "Scenes");
@@ -215,7 +217,8 @@ fn new_scene_conflicts_do_not_touch_unregistered_files_or_drop_history() {
     changed.name = "另一个窗口".into();
     xgc_store::save_project(&root.join("project.xgc"), &changed).unwrap();
     click(&mut ui, "Save and Add");
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.prompt.is_none());
+    text(&ui.frame(vec![]), "Save and Add");
     assert!(!root.join("scenes/冲突.json").exists());
     assert_ne!(fs::read(root.join("project.xgc")).unwrap(), manifest);
     assert_eq!(load_project(&root.join("project.xgc")).unwrap(), changed);

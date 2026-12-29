@@ -106,9 +106,20 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - 可传项目目录、`project.xgc` 或单个世界 JSON。`--headless` 与 `--ui-shot` 互斥，`--ui-size` 需与 `--ui-shot` 配合。项目体检和类型目录分别使用 `xgc check` 和 `xgc schema`。
 - 编辑器 Play 与独立播放器使用同一份[运行时调度](reference.md)，物理、角色和脚本按相同顺序执行。
 
+### 工作窗口
+
+在工具栏点 **Window** 打开窗口。默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
+
+- **Dock Right** 把整组移到右侧，**Dock Bottom** 移回底部。右侧用 **Show Inspector** 切回属性栏。窄于 1000 点时只用底部。
+- **Hide** 暂时收起。底部打开 **Play Log** 或 **Content Browser** 时也会收起这组页签。从 **Window** 重新打开即可继续。按 `F11` 最大化视口，再按一次恢复。
+- 宽度达到 1200 点时可以同时打开 **Content Browser** 和 **Play Log**，拖动两者之间的分隔线调整宽度。查看日志详情时底部让给日志，关闭详情后恢复资源栏。
+- **Editor Preferences** 里的 **Scene View** 与视口共用移动、旋转和缩放的吸附步长，仅在本次会话生效。用搜索框查字段或分类，例如输入 `snap`。
+- **Project Settings** 显示当前工程清单。点一行复制完整值。输入绑定、内容目录和渲染参数目前只读。点 **Open Scene List** 可编辑启动场景和构建顺序。
+- **Close** 关闭当前页签。**Scene List** 有修改时先保存，或点 **Cancel** 明确丢弃。切到别的窗口不会丢失草稿。退出、另存工程或切工程时会先回到待处理的场景列表。
+
 ### 编辑器语言与内容输入
 
-在顶部打开 **Preferences**。**Language** 目前只有 **English**，选中后点 **Close** 返回。节点名、工程名、场景名和游戏文字可以混用多种语言。在 **Hierarchy → New → New Empty Object** 输入名称，保存并重开后可以用原文搜索。切换[游戏文字预览](#调整-hud-布局)或[玩家语言](#玩家设置)不会修改编辑器语言。
+顶部的 **Preferences** 会打开[工作窗口](#工作窗口)。**General** 中的 **Language** 目前只有 **English**。节点名、工程名、场景名和游戏文字可以混用多种语言。在 **Hierarchy → New → New Empty Object** 输入名称，保存并重开后可以用原文搜索。切换[游戏文字预览](#调整-hud-布局)或[玩家语言](#玩家设置)不会修改编辑器语言。
 
 ### 从空文件夹创建工程
 
@@ -117,7 +128,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 点左上角 **Project → New Project**。输入绝对路径，例如 `D:\Games\跳台 试作`，或把空文件夹拖入窗口。父目录要已存在，目标须在其他工程及发布目录之外。核对输入框下的工程名，悬停可查完整路径。
 2. 把首个场景命名为“跳台关”，留空则使用 `Main`。选 **Empty** 从零个实体开始，或选 **Sample** 加入一台相机和一个蓝色平面。点 **Create Project**。工程目录内会生成 `project.xgc`、`input.ron` 和 `scenes`、`Resources`、`Prefabs`、`Scripts` 四个目录。选择 **Collect** 可直接跳到[制作第一关](#用收集关制作第一关)。
 3. 点 **Entity** 后按 `Ctrl+S`。空白场景中新建的实体只有名称和变换，需添加可渲染组件才能在画面中看到它。
-4. 点 **Scenes**，在“New Scene”下输入“通关画面”，点 **Save and Add**。新场景会追加到构建顺序，当前草稿保持打开。点新页签开始编辑，保存后点 **Play**，结束时点 **Stop**。
+4. 点 **Scenes**，在 **Scene List** 的新场景名称框输入“通关画面”，点 **Save and Add**。新场景会追加到构建顺序，当前草稿保持打开。点新页签开始编辑，保存后点 **Play**，结束时点 **Stop**。
 
 **让角色响应按键。** 新工程都会登记[基础键位](../crates/xgc-store/src/project/input.ron)。WASD 控制 `MoveY` 和 `MoveX`，空格触发 `Jump`，E 触发 `Interact`，R 触发 `Rescue`。角色如何响应由[挂载的脚本](#挂载和定位-lua-脚本)决定。要把默认跳跃改成 J，停止 Play，把工程根目录 `input.ron` 中的 `Key(Space)` 改成 `Key(KeyJ)`，保存后重新 Play 并导出。用 `{key:Jump}` 编写[六语提示](#六语界面)，玩家改键后提示也会更新。若已有个人改键，可在设置中恢复默认再验证。
 
@@ -287,10 +298,10 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 如果 **Step** 已经把状态栏换成帧号，点底栏 **Play Log** 找回之前的错误。红色数字统计保留的错误次数，修复后仍能对照。面板保留最近 256 条，**Stop** 后仍可查看。再次点 **Play** 或切换工程会开始新记录。
 
 1. 搜索场景名、`#16`、脚本路径、GUID、步号或报错内容。步 0 表示进入播放，之后按固定步从 1 计数。重载显示刚完成的步号。**Collapse** 显示匹配项的最近一步和次数，取消勾选可逐条看。悬停在摘要上读全文，点摘要复制完整记录。
-2. 点 **Find Entity** 选中当前场景里的对象。**View Source** 会打开当前磁盘文件，按记录行号高亮。可点 **Copy Location** 带到代码编辑器。磁盘文件可能已变，行号以出错时为准。批回调没有单一责任实体。另一关的记录可以在停止后点 **Open Scene**，有草稿时先决定是否保存。
+2. 点 **Find Entity** 选中当前场景里的对象。**View Source** 在日志右侧显示打开时的磁盘文件，按记录行号高亮。拖分隔线调整宽度，点 **Close Source** 收起。可点 **Copy Location** 带到代码编辑器。磁盘文件可能已变，行号以出错时为准。批回调没有单一责任实体。另一关的记录可以在停止后点 **Open Scene**，有草稿时先决定是否保存。
 3. 首次挂载或运行报错时，连续播放会暂停。修复首次挂载错误后按 **Step** 重试。已挂载的脚本重载失败时原代码继续生效。保存修复后的文件，等下一次轮询，取消 **Errors only** 查看 **Reloaded**。逐实体脚本保留 `state` 和生命周期进度，已执行的 `start` 不会重跑。普通 Lua 局部变量会随新代码重新初始化。
 4. 进入场景时发现模型、材质或音频路径缺失，或挂载的脚本找不到时，先 **Stop**，再在登记场景点 **Fix Reference**。应用前核对实体和字段，绑定后可撤销。原引用已改动时该入口会消失。运行时动态拼出的路径仍需单独验证。
-5. 如果启动时原生插件被拒载，点 **Plugin Trust**。核实来源后通过[可信启动入口](#21-一键构建与示例工程)重启。编辑器不会根据工程提供的摘要自行授权。
+5. 如果启动时原生插件被拒载，点 **Plugin Trust** 在日志右侧查看启动参数。核实来源后通过[可信启动入口](#21-一键构建与示例工程)重启。编辑器不会根据工程提供的摘要自行授权。
 
 停止后会回到进入 Play 前的选择、草稿和撤销历史。外部保存的脚本文件会留在磁盘上。
 
@@ -487,7 +498,7 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 ### 导出 Windows 独立游戏
 
-1. 用本次构建的编辑器打开工程，停止 Play 并保存当前场景。点击右上角 **Export Game**。导出会执行已保存的游戏代码，请先确认来源。原生插件须在启动编辑器时已获得明确授权。
+1. 用本次构建的编辑器打开工程，停止 Play 并保存当前场景。点右上角 **Export Game** 打开 **Build Profiles**。核对来源目录、启动场景，悬停 **Build order** 查看已保存的顺序。若 **Scene List** 中还有草稿，请先保存或取消。导出会执行已保存的游戏代码，请先确认来源。原生插件须在启动编辑器时已获得明确授权。
 2. 输出目录可填写完整路径，也可留空。默认在工程旁创建“应用名-Windows”。从工具包打开的发布副本会导出到整个工具包旁。例如 XGame 默认输出 `dist/XGame-Windows`。请选择新位置或本游戏先前的完好导出目录。
 3. 点击 **Export**。编辑器调用同目录的 `xgc.exe`，使用 `xgc-game.exe` 模板生成未签名的 64 位程序。看到“Launch verified”后，打开显示的路径，双击应用程序。调试时要一起构建 `xgc-cli`、`xgc-editor`、`xgc-player` 三个包。
 4. 复制**整个玩家文件夹**。保留游戏程序、`package/`、`game.json`、`LICENSES.txt` 及签发时的 `package.sig`。游戏从程序所在目录读取内容，按游戏身份读取[存档和偏好](#用户数据与存档)。更新时也要一起更换程序和包。

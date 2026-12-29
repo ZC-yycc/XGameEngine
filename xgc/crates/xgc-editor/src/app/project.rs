@@ -252,6 +252,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn project_changed(&mut self, ctx: &egui::Context, replaced: Option<&Path>) {
+        self.windows.reset_project();
         self.source_visit = None;
         self.diagnostics = Default::default();
         self.location = Location::read(&self.state);

@@ -23,6 +23,7 @@ mod scene_manager;
 mod scene_prompt;
 mod theme;
 mod toolbar;
+mod windows;
 mod wire;
 mod workspace;
 
@@ -96,6 +97,7 @@ pub struct EditorApp<'a> {
     play_trust: NativePluginTrust<'a>,
     status: Option<String>,
     prompt: Option<scene_prompt::Prompt>,
+    windows: windows::Windows,
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
@@ -282,6 +284,7 @@ impl<'a> EditorApp<'a> {
             play_trust,
             status: None,
             prompt: None,
+            windows: Default::default(),
             close_confirmed: false,
             fonts_installed: false,
             viewport: None,

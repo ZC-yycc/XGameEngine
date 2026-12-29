@@ -21,6 +21,57 @@ impl EditorApp<'_> {
             self.refresh_assets();
         }
         ui.set_min_width(ui.available_width());
+        let actions = [
+            (Binding::Material, Icon::Details, "Materials"),
+            (Binding::Model, Icon::Cube, "Models"),
+            (Binding::Script(None), Icon::Code, "Scripts"),
+            (Binding::Audio, Icon::Sound, "Audio"),
+        ];
+        // 四个引用入口共用一个标题。按主题字宽预留按钮和间隔，给搜索提示保留完整空间。
+        let types_width = 102.;
+        let label = egui::RichText::new("References").color(MUTED);
+        let heading = egui::WidgetText::from(label).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        );
+        let reserved = types_width
+            + heading.size().x
+            + tool_width(ui, "Refresh")
+            + tool_width(ui, "")
+            + actions
+                .iter()
+                .map(|(_, _, name)| tool_width(ui, name))
+                .sum::<f32>()
+            + 9. * ui.spacing().item_spacing.x;
+        // 与日志并排时，引用操作整组换行，保留搜索与关闭的完整命中区。
+        let two_rows = self.source_visit.is_none() && ui.available_width() < reserved + 274.;
+        let references = |ui: &mut egui::Ui, app: &mut EditorApp<'_>| {
+            ui.label(heading.clone());
+            for (slot, icon, title) in actions {
+                let label = slot.label();
+                if tool(ui, icon, title, BLUE, false)
+                    .on_hover_text(format!("Find references to the selected {label} or list broken references if none is selected"))
+                    .clicked()
+                {
+                    let path = app
+                        .selected_asset
+                        .as_ref()
+                        .filter(|p| AssetKind::from_path(p) == slot.kind())
+                        .cloned();
+                    app.open_resources(slot, None, path);
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if tool(ui, Icon::Close, "", MUTED, false)
+                    .on_hover_text("Collapse Content Browser")
+                    .clicked()
+                {
+                    app.content_open = Some(false);
+                }
+            });
+        };
         ui.horizontal(|ui| {
             if self.source_visit.is_some() {
                 self.source_header(ui);
@@ -36,24 +87,11 @@ impl EditorApp<'_> {
                 total.to_string()
             };
             ui.colored_label(MUTED, count);
-            let actions = [
-                (Binding::Material, Icon::Details, "Materials"),
-                (Binding::Model, Icon::Cube, "Models"),
-                (Binding::Script(None), Icon::Code, "Scripts"),
-                (Binding::Audio, Icon::Sound, "Audio"),
-            ];
-            // 四个引用入口共用一个标题。按主题字宽预留按钮和间隔，给搜索提示保留完整空间。
-            let types_width = 102.;
-            let label = egui::RichText::new("References").color(MUTED);
-            let heading = egui::WidgetText::from(label).into_galley(
-                ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body,
-            );
-            let reserved = types_width
-                + heading.size().x
-                + tool_width(ui, "Refresh")
-                + tool_width(ui, "")
-                + actions.iter().map(|(_, _, name)| tool_width(ui, name)).sum::<f32>()
-                + 9. * ui.spacing().item_spacing.x;
+            let reserved = if two_rows {
+                types_width + tool_width(ui, "Refresh") + 3. * ui.spacing().item_spacing.x
+            } else {
+                reserved
+            };
             ui.allocate_ui(
                 egui::vec2((ui.available_width() - reserved).clamp(150., 320.), 27.),
                 |ui| search(ui, &mut self.asset_query, "Search assets"),
@@ -79,30 +117,13 @@ impl EditorApp<'_> {
                 self.refresh_assets();
                 self.reset_asset_renderer();
             }
-            ui.label(heading);
-            for (slot, icon, title) in actions {
-                let label = slot.label();
-                if tool(ui, icon, title, BLUE, false)
-                    .on_hover_text(format!("Find references to the selected {label} or list broken references if none is selected"))
-                    .clicked()
-                {
-                    let path = self
-                        .selected_asset
-                        .as_ref()
-                        .filter(|p| AssetKind::from_path(p) == slot.kind())
-                        .cloned();
-                    self.open_resources(slot, None, path);
-                }
+            if !two_rows {
+                references(ui, self);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if tool(ui, Icon::Close, "", MUTED, false)
-                    .on_hover_text("Collapse Content Browser")
-                    .clicked()
-                {
-                    self.content_open = Some(false);
-                }
-            });
         });
+        if two_rows {
+            ui.horizontal(|ui| references(ui, self));
+        }
         let query = self.asset_query.trim().to_lowercase();
         let assets: Vec<_> = self
             .assets

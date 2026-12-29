@@ -216,7 +216,19 @@ fn runtime_error_pauses_the_clock_and_links_the_hook_line() {
     text(&screen, "Runtime error");
     text(&screen, "Scripts/计数.lua   Line 2");
     click(&mut ui, "View Source");
-    text(&ui.frame(vec![]), " error('hook failed')");
+    assert!(
+        ui.app.prompt.is_none(),
+        "Source must leave Play Log interactive"
+    );
+    let details = ui.frame(vec![]);
+    let source = text(&details, " error('hook failed')");
+    assert!(source.x > text(&details, "View Source").x);
+    click(&mut ui, "Stop");
+    assert!(!ui.app.state.is_playing());
+    click(&mut ui, "Clear");
+    let cleared = ui.frame(vec![]);
+    text(&cleared, "No Play events");
+    assert!(visible_text(&cleared, "Close Source").is_none());
 }
 
 #[test]
@@ -294,6 +306,10 @@ fn untrusted_plugin_explains_how_to_restart_without_granting_access() {
     click(&mut ui, "Play Log");
     text(&ui.frame(vec![]), "Native plugin");
     click(&mut ui, "Plugin Trust");
+    assert!(
+        ui.app.prompt.is_none(),
+        "Trust help must leave Play Log interactive"
+    );
     text(
         &ui.frame(vec![]),
         "--trust-native-plugin DLL_SHA256:METADATA_SHA256",

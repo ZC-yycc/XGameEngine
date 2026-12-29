@@ -52,9 +52,8 @@ fn english_editor_preserves_multilingual_content() {
         assert!(visible_text(&options, lang.native_name()).is_none());
     }
     ui.frame(vec![key(egui::Key::Escape)]);
-    if ui.app.prompt.is_some() {
-        click(&mut ui, "Close");
-    }
+    assert!(ui.app.prompt.is_none());
+    click(&mut ui, "Close");
     click(&mut ui, "HUD Canvas");
     let screen = ui.frame(vec![]);
     for name in ["Back to Scene", "Anchors", "中文 日本語 한국어 Русский"] {

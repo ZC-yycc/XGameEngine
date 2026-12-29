@@ -5,10 +5,40 @@ use eframe::egui::{self, vec2, Align, Frame, Layout, Margin, RichText, Ui};
 impl EditorApp<'_> {
     pub(super) fn content_visible(&self, ctx: &egui::Context) -> bool {
         !self.immersive
-            && !self.diagnostics.open
+            && !self.windows.at_bottom()
+            && (!self.diagnostics.open || self.can_split_bottom(ctx))
             && self
                 .content_open
                 .unwrap_or_else(|| ctx.screen_rect().height() >= 800.)
+    }
+
+    // 打开源码时给日志让出整行，关闭详情即可回到原来的双栏和搜索状态。
+    fn can_split_bottom(&self, ctx: &egui::Context) -> bool {
+        ctx.screen_rect().width() >= 1200. && !self.diagnostics.has_detail()
+    }
+
+    pub(super) fn show_content(&mut self, ctx: &egui::Context) {
+        self.content_open = Some(true);
+        self.windows.hide_bottom();
+        if !self.can_split_bottom(ctx) {
+            self.diagnostics.open = false;
+        }
+        self.immersive = false;
+    }
+
+    pub(super) fn toggle_content(&mut self, ctx: &egui::Context) {
+        if self.content_visible(ctx) {
+            self.content_open = Some(false);
+        } else {
+            self.show_content(ctx);
+        }
+    }
+
+    fn browser_window(&mut self, ui: &mut Ui) {
+        if self.windows.exporting() {
+            ui.disable();
+        }
+        self.assets_panel(ui);
     }
 
     pub(super) fn workspace(
@@ -16,6 +46,8 @@ impl EditorApp<'_> {
         ctx: &egui::Context,
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
+        #[cfg(windows)]
+        self.poll_export(ctx);
         if self.original_color != self.state.selected() || self.state.is_playing() {
             self.original_color = None;
         }
@@ -38,34 +70,61 @@ impl EditorApp<'_> {
         self.sync_hud();
         if !self.immersive {
             let width = ctx.screen_rect().width();
-            egui::SidePanel::right("xgc-inspector")
-                .frame(frame(PANEL, 9., 6.))
-                .default_width((width * 0.255).clamp(330., 412.))
-                .width_range(294.0..=(width * 0.38).max(310.))
-                .show(ctx, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    self.inspector(ui);
-                });
-            if self.diagnostics.open {
+            let show_browser = self.content_visible(ctx) && self.state.project_root().is_some();
+            let show_log = self.diagnostics.open && !self.windows.at_bottom();
+            if show_log {
                 egui::TopBottomPanel::bottom("play-log")
                     .frame(frame(PANEL, 9., 5.))
                     .resizable(true)
-                    .height_range(125.0..=(ctx.available_rect().height() * 0.55).max(145.))
-                    .default_height(203.)
-                    .show(ctx, |ui| self.diagnostics_panel(ui));
-            } else if self.content_visible(ctx) && self.state.project_root().is_some() {
+                    .height_range(164.0..=(ctx.available_rect().height() * 0.55).max(175.))
+                    .default_height(225.)
+                    .show(ctx, |ui| {
+                        if show_browser {
+                            egui::SidePanel::left("assets-beside-log")
+                                .frame(
+                                    egui::Frame::none()
+                                        .fill(PANEL)
+                                        .inner_margin(Margin::symmetric(5., 0.)),
+                                )
+                                .resizable(true)
+                                .width_range(530.0..=(ui.available_width() - 610.).max(530.))
+                                .default_width(width * 0.48)
+                                .show_inside(ui, |ui| self.browser_window(ui));
+                        }
+                        self.diagnostics_panel(ui);
+                    });
+            }
+            if !self.work_windows(ctx) {
+                egui::SidePanel::right("xgc-inspector")
+                    .frame(frame(PANEL, 9., 6.))
+                    .default_width((width * 0.255).clamp(330., 412.))
+                    .width_range(294.0..=(width * 0.38).max(310.))
+                    .show(ctx, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        if self.windows.exporting() {
+                            ui.disable();
+                        }
+                        self.inspector(ui);
+                    });
+            }
+            if !show_log && show_browser {
                 egui::TopBottomPanel::bottom("content")
                     .frame(frame(PANEL, 9., 5.))
                     .resizable(true)
                     .height_range(140.0..=(ctx.available_rect().height() * 0.55).max(145.))
                     .default_height(145.)
-                    .show(ctx, |ui| self.assets_panel(ui));
+                    .show(ctx, |ui| self.browser_window(ui));
             }
             egui::SidePanel::left("xgc-hierarchy")
                 .frame(frame(PANEL, 8., 6.))
                 .default_width((width * 0.174).clamp(212., 292.))
                 .width_range(176.0..=(width * 0.28).max(190.))
-                .show(ctx, |ui| self.hierarchy(ui));
+                .show(ctx, |ui| {
+                    if self.windows.exporting() {
+                        ui.disable();
+                    }
+                    self.hierarchy(ui)
+                });
         }
         self.advance_particles(ctx);
         self.sync_hud();
@@ -113,7 +172,7 @@ impl EditorApp<'_> {
                     .on_hover_text("Editor preferences")
                     .clicked()
                 {
-                    self.prompt = Some(super::scene_prompt::Prompt::Preferences);
+                    self.open_tab(super::windows::Tab::Preferences);
                 }
             });
             ui.separator();
@@ -181,9 +240,7 @@ impl EditorApp<'_> {
                 .on_hover_text("Toggle Content Browser   Ctrl+Space")
                 .clicked()
                 {
-                    self.content_open = Some(!self.content_visible(ui.ctx()));
-                    self.diagnostics.open = false;
-                    self.immersive = false;
+                    self.toggle_content(ui.ctx());
                 }
                 ui.separator();
             }

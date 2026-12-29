@@ -193,6 +193,25 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - `drag` 图中位置从 (40, 34) 移到 (68, 42)，松手前世界不变。一次撤销后拖右边将 308 像素缩到 92，`overflow` 应指出溢出。再撤销并拖锚点到父框中心，`anchored` 的偏移改变但标题原位不动。取消新拖动保留重做。点击提示文字后查看 `actual` 的默认按键和 `vertical` 的 720 × 1280 游戏画面。动态文案、改键和实际点击另按[六语界面](../README.md#六语界面)复验。
 - Windows 实窗只操作临时工程副本。无改动保存一次作为对照。搜索 `Title` 后回车，打开画布，在 **Game text** 选择 `ru` 并点 **1:1**。改选提示文字再选回标题，向右拖 12 像素、向下拖 4 像素。检查画布、撤销与重做。保存前文件不变，重开后 #27 的两组偏移为 (28, 14)、(336, 44)，对照场景仅允许这两处和实体、场景版本改变。
 
+## 工作窗口
+
+跨会话开发先看[编辑器窗口交接](编辑器窗口交接.md)。
+
+在仓库根目录执行。第二组需要 GPU 和[准备好的 XGame](../../../README.md#编辑项目源码)，使用未传入插件授权的编辑器检查拒载说明。导出入口只检查表单和拦截，发布验证另行执行。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- docked_windows projects:: project_copy:: play_diagnostics::
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/windows-$([guid]::NewGuid())").FullName
+$env:XGC_PLAY_OUTPUT = $env:XGC_WINDOWS_OUTPUT
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored docked_windows_at_three_widths play_log_and_source_at_three_widths
+```
+
+- 按[工作窗口操作](../../docs/user-guide.md#工作窗口)检查三档的 `dock-*`。打开偏好后可创建对象和撤销。移到右侧，搜索 Exposure，值列齐头、长值可复制，切回属性栏再打开仍有搜索词。检查 `dock-split` 的资源查找、四个引用操作和日志搜索，可分别输入不同内容。
+- 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
+- 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
+
 ## 编辑器语言与按钮交互
 
 在仓库根目录执行。最后一条需要 GPU 与[准备好的 XGame](../../../README.md#编辑项目源码)。对照[操作步骤](../../docs/user-guide.md#测试-hud-按钮)，核对截图前后工程文件哈希和修改时间。

@@ -1,14 +1,11 @@
 //! 发布顺序与入口独立编辑。确认前仅持有目录副本，始终保留当前场景草稿。
-use super::{
-    scene_prompt::{line_input, Prompt},
-    theme::*,
-    EditorApp,
-};
+use super::{scene_prompt::line_input, theme::*, windows::Tab, EditorApp};
 use eframe::egui::{self, RichText, Ui};
 use xgc_base::path::normalize_project_relative;
 use xgc_store::SceneCatalog;
 
 pub(super) struct SceneManager {
+    original: SceneCatalog,
     catalog: SceneCatalog,
     add: String,
     focus: bool,
@@ -20,6 +17,11 @@ impl EditorApp<'_> {
         let Some(project) = self.state.project.as_ref() else {
             return;
         };
+        self.immersive = false;
+        if self.windows.scenes.is_some() {
+            self.open_tab(Tab::Scenes);
+            return;
+        }
         let mut catalog = project.manifest().scene_catalog.clone();
         for key in catalog
             .build_order
@@ -28,73 +30,68 @@ impl EditorApp<'_> {
         {
             *key = normalize_project_relative(key).expect("Validated scene registration");
         }
-        self.prompt = Some(Prompt::Scenes(Box::new(SceneManager {
+        self.windows.scenes = Some(SceneManager {
+            original: catalog.clone(),
             catalog,
             add: String::new(),
             focus: true,
             error: None,
-        })));
+        });
+        self.open_tab(Tab::Scenes);
     }
 
-    pub(super) fn show_scene_manager(
-        &mut self,
-        ctx: &egui::Context,
-        mut manager: Box<SceneManager>,
-    ) {
+    pub(super) fn show_scene_manager(&mut self, ui: &mut Ui) {
+        let editable = !self.state.is_playing() && !self.windows.exporting();
+        let Some(manager) = &mut self.windows.scenes else {
+            return;
+        };
         let mut save = false;
         let mut cancel = false;
-        let dialog = egui::Modal::new(egui::Id::new("scene-manager"))
-            .backdrop_color(egui::Color32::from_black_alpha(145))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(20.))
-            .show(ctx, |ui| {
-                ui.set_width(686.);
-                ui.spacing_mut().item_spacing.y = 8.;
-                ui.horizontal(|ui| {
-                    icon(ui, Icon::Layers, GOLD);
-                    ui.label(RichText::new("Scenes").strong().size(18.).color(INK));
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(self.state.project_name().unwrap_or_default())
-                                .color(MUTED),
-                        )
-                        .truncate(),
-                    );
-                });
-                ui.label("The project opens the startup scene. Build order starts at 0 and does not change startup.");
-                ui.separator();
-                egui::ScrollArea::vertical()
-                    .max_height((ctx.screen_rect().height() - 360.).max(110.))
-                    .id_salt("order")
-                    .show(ui, |ui| manager.list(ui));
-                ui.separator();
-                ui.strong("New Scene");
-                line_input(
-                    ui,
-                    &mut manager.add,
-                    "Optional scene name, such as Victory",
-                    std::mem::take(&mut manager.focus),
-                );
-                ui.colored_label(
-                    MUTED,
-                    "New scenes go in scenes/ at the end of the build list. Open the new tab after saving.",
-                );
-                if let Some(err) = &manager.error {
-                    ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if manager.add.trim().is_empty() {
-                        "Save Settings"
-                    } else {
-                        "Save and Add"
-                    };
-                    save = tool(ui, Icon::Save, label, INK, true).clicked();
-                    cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
-                });
+        ui.horizontal(|ui| {
+            ui.strong("Build order");
+            if manager.dirty() {
+                ui.colored_label(GOLD, "Unsaved");
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = if manager.add.trim().is_empty() {
+                    "Save Settings"
+                } else {
+                    "Save and Add"
+                };
+                save = ui
+                    .add_enabled_ui(editable, |ui| tool(ui, Icon::Save, label, INK, true))
+                    .inner
+                    .on_disabled_hover_text("Stop Play or wait for the export to finish")
+                    .clicked();
+                cancel = ui
+                    .button("Cancel")
+                    .on_hover_text("Discard Scene List changes")
+                    .clicked();
             });
-        if cancel || dialog.should_close() {
+        });
+        line_input(
+            ui,
+            &mut manager.add,
+            "New scene name (optional)",
+            std::mem::take(&mut manager.focus),
+        );
+        if let Some(err) = &manager.error {
+            ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).truncate())
+                .on_hover_text(err);
+        }
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("order")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                manager.list(ui);
+            });
+        if cancel {
+            self.windows.close(Tab::Scenes);
+            self.status = None;
             return;
         }
-        if save && !self.state.is_playing() {
+        if save && editable {
             let Some(project) = self.state.project.as_mut() else {
                 return;
             };
@@ -107,16 +104,19 @@ impl EditorApp<'_> {
                     } else {
                         "Saved startup scene and build order".into()
                     });
-                    return;
+                    self.windows.close(Tab::Scenes);
                 }
                 Err(err) => manager.error = Some(err.to_string()),
             }
         }
-        self.prompt = Some(Prompt::Scenes(manager));
     }
 }
 
 impl SceneManager {
+    pub(super) fn dirty(&self) -> bool {
+        !self.add.trim().is_empty() || self.catalog != self.original
+    }
+
     fn list(&mut self, ui: &mut Ui) {
         let mut rows = self.catalog.build_order.clone();
         let listed = rows.len();

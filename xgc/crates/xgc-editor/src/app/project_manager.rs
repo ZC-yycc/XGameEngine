@@ -44,6 +44,9 @@ enum Action {
 
 impl EditorApp<'_> {
     pub(super) fn request_projects(&mut self) {
+        if !self.can_leave_project() {
+            return;
+        }
         let recent = self
             .recent
             .roots()

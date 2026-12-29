@@ -176,6 +176,8 @@ fn game_export_opens_from_the_project_bar_and_protects_drafts() {
     let mut ui = workspace(&source.0);
     click(&mut ui, "Export Game");
     let out = ui.frame(vec![]);
+    assert!(ui.app.prompt.is_none());
+    text(&out, "Build Profiles");
     text(&out, "Export Windows Game");
     text(&out, "Export");
     click(&mut ui, "Cancel");

@@ -48,6 +48,7 @@ impl EditorApp<'_> {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.prompt.is_some()
+            || self.windows.exporting()
             || ctx.wants_keyboard_input()
             || ctx.memory(|m| m.any_popup_open())
             || self.tree.menu_open
@@ -89,9 +90,7 @@ impl EditorApp<'_> {
                 }
             }
             if pressed(Key::Space) && self.state.project_root().is_some() {
-                self.content_open = Some(!self.content_visible(ctx));
-                self.diagnostics.open = false;
-                self.immersive = false;
+                self.toggle_content(ctx);
             }
             if pressed(Key::S) && !m.shift {
                 self.action(Action::Save);
@@ -163,7 +162,7 @@ impl EditorApp<'_> {
 
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
         self.shortcuts(ui.ctx());
-        let editable = !self.state.is_playing();
+        let editable = !self.state.is_playing() && !self.windows.exporting();
         let wide = ui.available_width() > 1100.;
         ui.horizontal(|ui| {
             ui.set_height(35.);
@@ -231,8 +230,9 @@ impl EditorApp<'_> {
                 }
             });
             ui.separator();
-            self.play_controls(ui);
+            ui.add_enabled_ui(!self.windows.exporting(), |ui| self.play_controls(ui));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.window_menu(ui);
                 ui.add_enabled_ui(editable, |ui| {
                     if tool(ui, Icon::Layers, "Prefabs", BLUE, self.prefab_open)
                         .on_hover_text("Show prefab path and placement")

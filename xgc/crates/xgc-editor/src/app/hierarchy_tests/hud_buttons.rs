@@ -160,7 +160,7 @@ fn hud_button_and_english_preferences_at_three_widths() {
         for down in [true, false] {
             frame(&mut app, vec![pointer(choice, down)], None);
         }
-        assert!(app.prompt.is_some());
+        assert!(app.prompt.is_none());
         press(width, &mut frame, &mut app, "Close", None);
         assert!(app.prompt.is_none());
         press(width, &mut frame, &mut app, "Test Input", None);

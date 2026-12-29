@@ -1,7 +1,6 @@
 //! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
 use super::{
     resource_picker::{source, ResourceAction},
-    scene_prompt::Prompt,
     theme::*,
     EditorApp,
 };
@@ -15,6 +14,7 @@ use std::collections::HashMap;
 
 pub(super) struct Panel {
     pub open: bool,
+    detail: Option<Detail>,
     query: String,
     fold: bool,
     errors: bool,
@@ -24,6 +24,7 @@ impl Default for Panel {
     fn default() -> Self {
         Self {
             open: false,
+            detail: None,
             query: String::new(),
             fold: true,
             errors: false,
@@ -31,7 +32,7 @@ impl Default for Panel {
     }
 }
 
-pub(super) enum Detail {
+enum Detail {
     Plugin,
     Source {
         path: String,
@@ -50,7 +51,12 @@ enum Action {
 }
 
 impl Panel {
+    pub(super) fn has_detail(&self) -> bool {
+        self.detail.is_some()
+    }
+
     pub fn reset_filter(&mut self) {
+        self.detail = None;
         self.query.clear();
         self.errors = false;
     }
@@ -261,13 +267,14 @@ impl EditorApp<'_> {
             Icon::Details,
             "Play Log",
             if errors > 0 { AXES[0] } else { BLUE },
-            self.diagnostics.open,
+            self.diagnostics.open && !self.windows.at_bottom(),
         )
         .on_hover_text("View Play errors and script reloads")
         .clicked()
         {
             self.immersive = false;
-            self.diagnostics.open = !self.diagnostics.open;
+            self.diagnostics.open = !self.diagnostics.open || self.windows.at_bottom();
+            self.windows.hide_bottom();
         }
         if errors > 0 {
             ui.colored_label(AXES[0], format!("Errors  {errors}"))
@@ -277,6 +284,37 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn diagnostics_panel(&mut self, ui: &mut Ui) {
+        if let Some(mut detail) = self.diagnostics.detail.take() {
+            let width = ui.available_width();
+            let close = egui::SidePanel::right("play-details")
+                .frame(
+                    egui::Frame::none()
+                        .fill(PANEL)
+                        .inner_margin(egui::Margin::symmetric(8., 0.)),
+                )
+                .width_range(350.0..=(width - 580.).max(350.))
+                .default_width((width * 0.4).clamp(350., 680.))
+                .show_inside(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    match &mut detail {
+                        Detail::Plugin => {
+                            egui::ScrollArea::vertical()
+                                .show(ui, |ui| self.plugin_help(ui))
+                                .inner
+                        }
+                        Detail::Source {
+                            path,
+                            script,
+                            line,
+                            reveal,
+                        } => self.source_detail(ui, path, script, *line, std::mem::take(reveal)),
+                    }
+                })
+                .inner;
+            if !close {
+                self.diagnostics.detail = Some(detail);
+            }
+        }
         let Some((action, issue)) = self.diagnostics.draw(ui, &mut self.state) else {
             return;
         };
@@ -287,7 +325,7 @@ impl EditorApp<'_> {
 
     fn diagnostic_action(&mut self, action: Action, issue: Issue) -> Result<(), String> {
         if matches!(action, Action::Plugin) {
-            self.prompt = Some(Prompt::Diagnostic(Detail::Plugin));
+            self.diagnostics.detail = Some(Detail::Plugin);
             return Ok(());
         }
         if matches!(action, Action::Scene) {
@@ -321,47 +359,19 @@ impl EditorApp<'_> {
                 ));
             }
             let script = ScriptPreview::read(&path, &root.join(&path))?;
-            self.prompt = Some(Prompt::Diagnostic(Detail::Source {
+            self.diagnostics.detail = Some(Detail::Source {
                 path,
                 script: Box::new(script),
                 line: issue.line,
                 reveal: true,
-            }));
+            });
         }
         Ok(())
     }
 
-    pub(super) fn show_diagnostic(&mut self, ctx: &egui::Context, mut detail: Detail) {
-        let dialog = egui::Modal::new(egui::Id::new("play-detail"))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(18.))
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = 9.;
-                match &mut detail {
-                    Detail::Plugin => self.plugin_help(ui),
-                    Detail::Source {
-                        path,
-                        script,
-                        line,
-                        reveal,
-                    } => {
-                        let close = self.source_detail(ui, path, script, *line, *reveal);
-                        *reveal = false;
-                        close
-                    }
-                }
-            });
-        if !dialog.inner && !dialog.should_close() {
-            self.prompt = Some(Prompt::Diagnostic(detail));
-        }
-    }
-
     fn plugin_help(&mut self, ui: &mut Ui) -> bool {
-        ui.set_width(500.);
-        ui.heading("Native Plugin Trust");
-        ui.label(
-            "Check scene registration and verify the DLLs, dependencies and plugin descriptors.",
-        );
-        ui.label("Restart with these options only if you trust the files. Supply two lowercase digests per plugin.");
+        ui.strong("Native Plugin Trust");
+        ui.label("Verify the DLLs, dependencies and plugin descriptors. Restart with one pair of lowercase digests per trusted plugin.");
         ui.monospace("--trust-native-plugin DLL_SHA256:METADATA_SHA256");
         ui.colored_label(
             GOLD,
@@ -388,8 +398,7 @@ impl EditorApp<'_> {
         line: Option<usize>,
         reveal: bool,
     ) -> bool {
-        ui.set_width((ui.ctx().screen_rect().width() - 86.).clamp(240., 820.));
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             icon(ui, Icon::Code, BLUE);
             ui.strong("Source on disk   Read only");
             if let Some(n) = line {
@@ -401,22 +410,24 @@ impl EditorApp<'_> {
         });
         ui.add(egui::Label::new(path).truncate())
             .on_hover_text(path);
-        let rows = ((ui.ctx().screen_rect().height() - 220.) / 20.).clamp(5., 22.);
-        source::lines(ui, path, script, line, reveal, rows);
-
-        ui.horizontal(|ui| {
-            if tool(ui, Icon::File, "Copy Location", BLUE, false).clicked() {
-                if let Some(root) = self.state.asset_root() {
-                    let file = super::project::display_path(&root.join(path));
-                    ui.ctx().copy_text(if let Some(n) = line {
-                        format!("{file}:{n}")
-                    } else {
-                        file
-                    });
+        let close = ui
+            .horizontal(|ui| {
+                if tool(ui, Icon::File, "Copy Location", BLUE, false).clicked() {
+                    if let Some(root) = self.state.asset_root() {
+                        let file = super::project::display_path(&root.join(path));
+                        ui.ctx().copy_text(if let Some(n) = line {
+                            format!("{file}:{n}")
+                        } else {
+                            file
+                        });
+                    }
                 }
-            }
-            tool(ui, Icon::Close, "Close Source", MUTED, false).clicked()
-        })
-        .inner
+                tool(ui, Icon::Close, "Close Source", MUTED, false).clicked()
+            })
+            .inner;
+        let stride = ui.text_style_height(&egui::TextStyle::Monospace).ceil() + 2.;
+        let rows = ((ui.available_height() - 8.) / stride).max(1.);
+        source::lines(ui, path, script, line, reveal, rows);
+        close
     }
 }
