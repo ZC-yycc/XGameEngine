@@ -17,7 +17,8 @@ class Handoff(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "含空格 [交接]"
+        # TEMP 可能是 8.3 短路径。故障注入按路径匹配，必须与 route.main 的规范路径一致。
+        self.root = Path(tmp.name).resolve() / "含空格 [交接]"
         self.root.mkdir()
         self.out = self.root / "验收"
         self.calls = []
@@ -105,7 +106,7 @@ class TargetCheck(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name) / "复验 [A] 人员"
+        self.root = Path(tmp.name).resolve() / "复验 [A] 人员"
         self.root.mkdir()
         self.zip = self.root / "游戏.zip"
         self.game = self.root / "Dawnline-Windows"
