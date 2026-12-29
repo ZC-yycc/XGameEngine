@@ -111,7 +111,7 @@ pub(super) fn show(
         return;
     };
     let full = format!("{}.{path}", ctx.name);
-    let current = describe(value);
+    let current = super::values::describe_field(schema, value);
     egui::Frame::none()
         .fill(BAR)
         .rounding(3.)
@@ -119,6 +119,9 @@ pub(super) fn show(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.add(egui::Label::new(egui::RichText::new(&full).color(INK)).wrap());
+            if !schema.doc.trim().is_empty() {
+                ui.add(egui::Label::new(&schema.doc).wrap());
+            }
             ui.horizontal(|ui| {
                 ui.colored_label(MUTED, &schema.ty);
                 if !controls.editable {
@@ -173,7 +176,9 @@ pub(super) fn show(
                         _ => None,
                     });
                     if let Some(target) = target {
-                        ui.add(egui::Label::new(describe(target)).wrap());
+                        ui.add(
+                            egui::Label::new(super::values::describe_field(schema, target)).wrap(),
+                        );
                         if ui
                             .add_enabled(controls.editable, egui::Button::new("还原此字段"))
                             .clicked()

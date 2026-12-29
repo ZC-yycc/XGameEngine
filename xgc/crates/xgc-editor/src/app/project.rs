@@ -211,6 +211,7 @@ impl EditorApp<'_> {
         self.object_query.clear();
         self.field_query.clear();
         self.field_details = None;
+        self.plugin_details = None;
         self.reveal_component = None;
         self.tree = Default::default();
         self.source_audition = Default::default();

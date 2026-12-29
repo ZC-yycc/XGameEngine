@@ -112,6 +112,9 @@ impl EditorApp<'_> {
                 self.immersive = false;
                 return;
             }
+            if pressed(Key::Escape) && self.plugin_details.take().is_some() {
+                return;
+            }
             if pressed(Key::Escape) && self.source_visit.is_some() && self.content_visible(ctx) {
                 self.leave_source();
                 return;

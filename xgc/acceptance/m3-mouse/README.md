@@ -141,6 +141,24 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 Windows 实窗只操作独立副本。先无改动保存一次作为对照，选展示场景的 #17，属性搜索 `physics`，将球体切为胶囊并聚焦范围。撤销、重做，核对保存前磁盘不变。保存并重开后切回球体，重复验证。每次只应改变 #17 的 `physics.body.shape`、实体版本和场景版本。
 
+## 插件来源与启动授权
+
+在 Windows 仓库根目录执行。第一组用无法装载的库文件验证检查器。第二组需 GPU 和已准备的 XGame，仅在已核实本机样例构建来源时使用该构建留在项目外的授权。不要从待检查的工程生成许可。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- project_plugins:: field_details::
+$env:XGC_EDITOR_PLUGIN_SAMPLE = (Resolve-Path projects/XGame).Path
+$env:XGC_EDITOR_PLUGIN_TRUST = (Get-Content -LiteralPath xgc/target/release/xgame-plugin-trust.txt -Raw).Trim()
+$env:XGC_PLUGIN_OUTPUT = (New-Item -ItemType Directory -Path "tmp/plugin-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored plugin_inspector_at_three_widths
+```
+
+- [检查器回归](../../crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)用两个同前缀的插件检查声明归属，替换另一插件的库后主动核对须指明出错文件，恢复文件后再核对。核查长路径和拒绝原因复制、无引用、失去选择、步长、默认值、撤销和 MCP 保存一致性。
+- [三档 GPU 测试](../../crates/xgc-editor/src/app/hierarchy_tests/native_play.rs)在 1280、1440、1920 宽各留五张图。未授权时核对 `spinner`、`field`、`source`，按 `Esc` 后两栏筛选、字段展开和位置不变。给测试窗口传入样例授权后核对 `bobber` 和 `located`，选择应由 #8 切到 #9，当前值为 0.60 m 和 0.50 Hz。全程不进 Play，逐文件比对工程内容和修改时间。
+- 实窗只在独立副本打开 `scenes/components.json`，不传授权。选 RustSpinner，点插件行空白处，重新核对、查看原因，按 `Esc` 返回。再打开并从浮动组件定位 RustBobber。此时点 Play 应提示缺少授权。各步检查测试进程模块列表中没有 `behaviors.dll`，关窗后复核场景与插件文件未变。
+- 另取副本，先无改动保存以便对比。从相同入口定位 #9，点击幅度后按一次向上键，确认并打开插件详情。核对声明默认值后返回，撤销、重做、保存、重开。实际值应为 0.65 m，频率不变。整份场景只允许幅度和实体、场景版本变化。
+
 ## 模型和子树聚焦
 
 按[源码项目说明](../../../README.md#编辑项目源码)准备好 XGame，在仓库根目录执行。第一条测试覆盖模型尺寸、不同宽高比、无网格的父级和重做历史。第二条需要 wgpu，向真实编辑器面板注入 egui 键鼠事件，独立于上面的 Windows 实窗拖动验收。

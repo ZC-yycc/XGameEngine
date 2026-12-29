@@ -44,6 +44,89 @@ fn fixture_trust(grants: &[NativePluginGrant; 1]) -> NativePluginTrust<'_> {
     unsafe { NativePluginTrust::from_explicit_grants(grants) }
 }
 
+#[test]
+#[ignore = "Windows XGame 与启动者提供的样例授权，GPU 只读查看，不进入 Play"]
+fn plugin_inspector_at_three_widths() {
+    use super::{
+        egui,
+        gpu::{frames, press},
+        key, visible_text, EditorApp,
+    };
+    let root = env_path("XGC_EDITOR_PLUGIN_SAMPLE");
+    let out = env_path("XGC_PLUGIN_OUTPUT");
+    let files = project_files(&root);
+    let grants = fixture_grants();
+    for width in [1280, 1440, 1920] {
+        let shot = |name: &str| out.join(format!("{name}-{width}.png"));
+        let mut state = EditorState::load(&root.join(SCENE), false).unwrap();
+        state.select(Some(SPINNER));
+        let before = state.world().world_data();
+        let mut frame = frames(width);
+        let mut app = EditorApp::new(state, Default::default());
+        app.field_query = "反向".into();
+        app.object_query = "Rust".into();
+        frame(&mut app, vec![], None);
+        let (inspector, area) = frame(&mut app, vec![], Some(&shot("spinner")));
+        let field = text(&inspector, "speed (°/s)");
+        press(width, &mut frame, &mut app, "speed (°/s)", None);
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "插件详情",
+            Some(&shot("field")),
+        );
+        let (source, canvas) = frame(&mut app, vec![], Some(&shot("source")));
+        assert_eq!(canvas, area);
+        for label in [
+            "Plugins/behaviors.json",
+            "Plugins/behaviors.dll",
+            "启动授权未匹配",
+            "插件文件核对一致",
+            "RustSpinner #8",
+            "默认 75 °/s",
+        ] {
+            text(&source, label);
+        }
+        assert!(visible_text(&source, "添加组件").is_none());
+        let refresh = text(&source, "重新核对");
+        for _ in 0..3 {
+            assert_eq!(text(&frame(&mut app, vec![], None).0, "重新核对"), refresh);
+        }
+        frame(&mut app, vec![key(egui::Key::Escape)], None);
+        let (back, _) = frame(&mut app, vec![], None);
+        assert_eq!(text(&back, "speed (°/s)"), field);
+        text(&back, "behaviors.spinner.speed");
+        assert_eq!(app.field_query, "反向");
+        assert_eq!(app.object_query, "Rust");
+        assert_eq!(app.state.selected(), Some(SPINNER));
+        app.play_trust = fixture_trust(&grants);
+        press(width, &mut frame, &mut app, "behaviors-demo", None);
+        press(width, &mut frame, &mut app, "behaviors.bobber", None);
+        let (screen, canvas) = frame(&mut app, vec![], Some(&shot("bobber")));
+        assert_eq!(canvas, area);
+        for label in [
+            "启动授权已匹配",
+            "默认 0.6 m",
+            "默认 0.5 Hz",
+            "RustBobber #9",
+        ] {
+            text(&screen, label);
+        }
+        press(width, &mut frame, &mut app, "RustBobber #9", None);
+        assert_eq!(app.state.selected(), Some(BOBBER));
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("located")));
+        text(&screen, "amplitude (m)");
+        text(&screen, "hz (Hz)");
+        text(&screen, "0.60");
+        text(&screen, "0.50");
+        assert!(app.object_query.is_empty());
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.can_undo() && !app.state.is_dirty() && !app.state.is_playing());
+    }
+    assert_project_unchanged(&root, &files);
+}
+
 fn player_hashes(path: &Path) -> Vec<u64> {
     let content = fs::read_to_string(path)
         .unwrap_or_else(|err| panic!("无法读取 Player 轨迹 {}：{err}", path.display()));

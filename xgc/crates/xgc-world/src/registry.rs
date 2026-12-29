@@ -1,6 +1,6 @@
 //! 内建组件的类型清单同时生成反射目录与世界工厂注册，避免 schema 宣告了世界无法构造的组件。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use xgc_base::plugin_metadata::PluginMetadata;
@@ -18,6 +18,8 @@ use super::{
 #[derive(Debug)]
 pub struct ProjectComponents {
     registry: Registry,
+    // 仅记录归属。字段、默认值和文档仍由同一份反射目录提供。
+    sources: BTreeMap<ComponentId, (usize, Arc<str>)>,
 }
 
 impl ProjectComponents {
@@ -27,16 +29,23 @@ impl ProjectComponents {
     ) -> Result<Self, RegistryError> {
         let mut names = BTreeSet::new();
         let mut definitions = Vec::new();
-        for plugin in plugins {
+        let mut sources = BTreeMap::new();
+        for (index, plugin) in plugins.into_iter().enumerate() {
             if !names.insert(plugin.plugin_id.as_str()) {
                 return Err(RegistryError::InvalidDefinition(format!(
                     "插件 ID 重复：{}",
                     plugin.plugin_id
                 )));
             }
-            definitions.extend(&plugin.components);
+            let name: Arc<str> = Arc::from(plugin.plugin_id.as_str());
+            for component in &plugin.components {
+                sources.insert(ComponentId(component.id), (index, name.clone()));
+                definitions.push(component);
+            }
         }
-        Self::new(definitions.into_iter().map(F32Component::from))
+        let mut result = Self::new(definitions.into_iter().map(F32Component::from))?;
+        result.sources = sources;
+        Ok(result)
     }
 
     pub fn new(definitions: impl IntoIterator<Item = F32Component>) -> Result<Self, RegistryError> {
@@ -44,7 +53,18 @@ impl ProjectComponents {
         for definition in definitions {
             registry.register_f32(definition)?;
         }
-        Ok(Self { registry })
+        Ok(Self {
+            registry,
+            sources: BTreeMap::new(),
+        })
+    }
+
+    /// 返回构造目录时的描述序号和插件标识。项目会话按清单顺序注册，
+    /// 不能用组件名、编号范围或已排序的 schema 位置反查文件。
+    pub fn plugin_source(&self, id: ComponentId) -> Option<(usize, &str)> {
+        self.sources
+            .get(&id)
+            .map(|(index, name)| (*index, name.as_ref()))
     }
 
     pub fn registry(&self) -> &Registry {

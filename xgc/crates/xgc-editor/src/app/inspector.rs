@@ -32,11 +32,13 @@ mod containers;
 mod details;
 mod material;
 mod physics;
+mod plugins;
 mod scripts;
 mod sections;
 mod values;
 pub(super) use details::Details;
 pub(super) use material::MaterialSnapshot;
+pub(super) use plugins::PluginDetails;
 use values::value_editor;
 
 #[cfg(test)]
@@ -78,6 +80,9 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
+        if self.plugin_panel(ui) {
+            return;
+        }
         let mut components = self.state.inspector();
         // 机位与镜头脚本需要对照。只排序检查器快照，不改变组件和脚本的执行次序。
         let has_camera = components.iter().any(|c| c.id == xgc_world::Camera::ID.0);
@@ -208,8 +213,11 @@ impl EditorApp<'_> {
                         component.fields[..=index].rotate_right(1);
                     }
                 }
+                let plugin = plugins::Source::find(&self.state, component.id);
+                let is_plugin = plugin.is_some();
                 let all = query.is_empty()
                     || component.name.to_lowercase().contains(&query)
+                    || plugin.as_ref().is_some_and(|p| p.matches(&query))
                     || (physics && matches!(query.as_str(), "物理" | "碰撞" | "刚体"))
                     || (has_camera
                         && query == "相机"
@@ -222,6 +230,7 @@ impl EditorApp<'_> {
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
                         all || f.schema.name.to_lowercase().contains(&query)
+                            || (is_plugin && plugins::field_matches(&f.schema, &query))
                             || field_label(component.id, &f.schema.name)
                                 .is_some_and(|s| s.contains(&query))
                             || f.schema
@@ -253,6 +262,12 @@ impl EditorApp<'_> {
                     }
                     if folds.collapsed.contains(&component.id) {
                         return;
+                    }
+                    if let Some(plugin) = plugins::Source::find(&self.state, component.id) {
+                        if let Some(open) = plugin.link(ui, &self.state, entity) {
+                            self.plugin_details = Some(open);
+                            ui.ctx().request_repaint();
+                        }
                     }
                     let resource_action = Cell::new(None);
                     let slot = Binding::from_component(component.id)
@@ -559,7 +574,7 @@ fn field_row(
                         value,
                     })
                 } else if !controls.editable && resource.is_none() {
-                    let text = crate::app::theme::describe(leaf);
+                    let text = values::describe_field(schema, leaf);
                     ui.add(egui::Label::new(egui::RichText::new(&text).color(MUTED)).truncate())
                         .on_hover_text(text);
                     None
@@ -668,25 +683,29 @@ fn field_menu(
     show_metadata(response, schema);
 }
 
+fn limits(schema: &FieldSchema) -> impl Iterator<Item = String> {
+    let number = |v| values::number(schema, v);
+    let range = schema
+        .min
+        .zip(schema.max)
+        .map(|(lo, hi)| format!("范围 {} 至 {}", number(lo), number(hi)));
+    let step = schema.step.map(|v| format!("步长 {}", number(v)));
+    [range, step].into_iter().flatten()
+}
+
 fn show_metadata(response: egui::Response, schema: &FieldSchema) {
     let mut details = schema.doc.clone();
-    if let (Some(min), Some(max)) = (schema.min, schema.max) {
+    for line in limits(schema) {
         if !details.is_empty() {
             details.push('\n');
         }
-        details.push_str(&format!("Range {min}–{max}"));
-    }
-    if let Some(step) = schema.step {
-        if !details.is_empty() {
-            details.push('\n');
-        }
-        details.push_str(&format!("Step {step}"));
+        details.push_str(&line);
     }
     if schema.read_only {
         if !details.is_empty() {
             details.push('\n');
         }
-        details.push_str("Read only");
+        details.push_str("只读");
     }
     if !details.is_empty() {
         response.on_hover_text(details);

@@ -85,6 +85,22 @@ pub(super) fn value_editor(
     }
 }
 
+// 插件标量以 f32 声明，反射统一扩展到 f64。按原精度显示，同时保留更高精度的约束。
+pub(super) fn number(schema: &FieldSchema, v: f64) -> String {
+    if schema.ty == "f32" && f64::from(v as f32) == v {
+        (v as f32).to_string()
+    } else {
+        v.to_string()
+    }
+}
+
+pub(super) fn describe_field(schema: &FieldSchema, value: &Value) -> String {
+    match value {
+        Value::F64(v) => number(schema, *v),
+        _ => crate::app::theme::describe(value),
+    }
+}
+
 fn edit_number<N: egui::emath::Numeric + PartialEq>(
     ui: &mut egui::Ui,
     value: &mut N,
@@ -96,8 +112,7 @@ fn edit_number<N: egui::emath::Numeric + PartialEq>(
     let mut drag = egui::DragValue::new(value).speed(step);
     if schema.step.is_some() && !N::INTEGRAL {
         // 保留方向键步进所需的小数位，拖动仍使用 egui 的智能取整。
-        let precision = step
-            .to_string()
+        let precision = number(schema, step)
             .split_once('.')
             .map_or(0, |(_, digits)| digits.len().min(15));
         drag = drag.min_decimals(precision);
