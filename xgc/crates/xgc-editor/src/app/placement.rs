@@ -8,9 +8,13 @@ use xgc_render::{view_segment, Bounds, Mat4, Renderer};
 type Point = [f32; 3];
 
 pub(super) struct Placement {
+    item: Prepared,
+    drag: bool,
+}
+
+pub(super) struct Prepared {
     path: String,
     prefab: PrefabSource,
-    drag: bool,
     geometry: Geometry,
 }
 
@@ -154,7 +158,57 @@ fn message(p: &Painter, rect: Rect, avoid: Rect, title: &str, detail: &str) {
     }
 }
 
+impl Prepared {
+    pub(super) fn dimensions(&self) -> String {
+        match self.geometry.bounds {
+            Some(bounds) => {
+                let [x, y, z] = std::array::from_fn(|axis| bounds.max[axis] - bounds.min[axis]);
+                format!("Preview bounds    {x:.2} × {y:.2} × {z:.2} m")
+            }
+            None => "Preview at root pivot".into(),
+        }
+    }
+
+    pub(super) fn paint_root(&self, p: &Painter, rect: Rect, view: Mat4, root: Point) {
+        self.geometry.paint(p, rect, view, root, root);
+    }
+}
+
 impl EditorApp<'_> {
+    pub(super) fn prepare_placement(&mut self, path: String) -> Result<Prepared, &'static str> {
+        let prefab = self
+            .state
+            .read_prefab(Path::new(&path))
+            .map_err(|_| "Cannot read prefab. Check its source and dependencies.")?;
+        let geometry = if let Some(viewport) = &mut self.viewport {
+            Geometry::read(&mut viewport.renderer, &prefab, &self.state)
+                .map_err(|_| "Cannot preview this prefab. Check its hierarchy and models.")?
+        } else {
+            // 无视口时仍在隔离世界核对成员，不能绕过根变换和层级检查。
+            prefab
+                .preview(&self.state)
+                .map_err(|_| "Invalid prefab hierarchy or root transform.")?;
+            Geometry::default()
+        };
+        Ok(Prepared {
+            path,
+            prefab,
+            geometry,
+        })
+    }
+
+    pub(super) fn place_prepared(
+        &mut self,
+        item: &Prepared,
+        root: Point,
+    ) -> Result<String, String> {
+        let id = self
+            .state
+            .place_prefab(Path::new(&item.path), Some(root), Some(&item.prefab))?;
+        self.reveal_object(id);
+        Ok(format!("Placed prefab #{}    {}", id.raw(), item.path))
+    }
+
     pub(super) fn begin_placement(&mut self, path: String, drag: bool) {
         self.placement = None;
         if self.state.is_playing()
@@ -168,33 +222,17 @@ impl EditorApp<'_> {
             self.status = Some("Close HUD editing before placing a prefab".into());
             return;
         }
-        let preview = (|| {
-            let prefab = self
-                .state
-                .read_prefab(Path::new(&path))
-                .map_err(|_| "Cannot read prefab. Check its source and dependencies.")?;
-            let renderer = &mut self
-                .viewport
-                .as_mut()
-                .ok_or("Scene view unavailable")?
-                .renderer;
-            let geometry = Geometry::read(renderer, &prefab, &self.state)
-                .map_err(|_| "Cannot preview this prefab. Check its hierarchy and models.")?;
-            Ok::<_, &str>(Placement {
-                path,
-                drag,
-                geometry,
-                prefab,
-            })
-        })();
-        match preview {
-            Ok(preview) => {
+        match self.prepare_placement(path) {
+            Ok(item) => {
+                // 开始拖放不改变停靠区尺寸，否则鼠标下方的场景落点会变。
+                self.precise.floating = false;
+                self.precise.clear_preview();
                 self.cancel_removal();
                 if !drag {
                     self.windows.restore();
                     self.game.active = false;
                 }
-                self.placement = Some(preview);
+                self.placement = Some(Placement { item, drag });
                 self.status = None;
             }
             Err(reason) => self.status = Some(reason.into()),
@@ -213,6 +251,7 @@ impl EditorApp<'_> {
         };
         let ctx = &response.ctx;
         let drag = item.drag;
+        let item = &item.item;
         // egui 的拖放处理先于工作区吞掉 Esc。载荷消失时同帧清掉场景状态，不等松手。
         if drag && !egui::DragAndDrop::has_payload_of_type::<AssetEntry>(ctx) {
             self.placement = None;
@@ -313,18 +352,10 @@ impl EditorApp<'_> {
         );
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
         if commit {
-            let item = self.placement.take().unwrap();
+            let placement = self.placement.take().unwrap();
             self.status = Some(
-                match self
-                    .state
-                    .place_prefab(Path::new(&item.path), Some(root), Some(&item.prefab))
-                {
-                    Ok(id) => {
-                        self.reveal_object(id);
-                        format!("Placed prefab #{}    {}", id.raw(), item.path)
-                    }
-                    Err(reason) => reason,
-                },
+                self.place_prepared(&placement.item, root)
+                    .unwrap_or_else(|err| err),
             );
             ctx.request_repaint();
         }

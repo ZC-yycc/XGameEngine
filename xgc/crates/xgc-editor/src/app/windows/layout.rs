@@ -97,6 +97,7 @@ impl Layout {
         app.content_open = self.content;
         app.windows.restore();
         app.windows.change = None;
+        app.precise.floating = false;
         let mut groups = self.groups;
         if app.state.current_scene().is_none() {
             groups.standalone();

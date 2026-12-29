@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--precise", action="store_true", help="核对键入的精确根位置")
     args = parser.parse_args()
     binaries = args.bin.resolve()
     source = (XGC.parent / "projects/XGame").resolve()
@@ -54,19 +55,41 @@ def main():
         click(80, 704)
         click(57, 660)
         capture("card")
-        click(63, 629)
+        def key(code):
+            guard()
+            scan = (U.MapVirtualKeyW(code, 0) << 16) | 1
+            require(U.PostMessageW(hwnd, 0x100, code, scan), "按下失败")
+            time.sleep(0.07)
+            guard()
+            require(U.PostMessageW(hwnd, 0x101, code, scan | 0xC0000000), "松开失败")
+            time.sleep(0.12)
+
+        click(96 if args.precise else 48, 629)
         capture("armed")
-        guard()
-        scan = (U.MapVirtualKeyW(0x1B, 0) << 16) | 1
-        require(U.PostMessageW(hwnd, 0x100, 0x1B, scan), "Esc 按下失败")
-        time.sleep(0.1)
-        guard()
-        require(U.PostMessageW(hwnd, 0x101, 0x1B, scan | 0xC0000000), "Esc 松开失败")
+        key(0x1B)
         time.sleep(0.6)
         capture("canceled")
         require(snapshot(project) == baseline, "预览或取消消耗项目编号或写盘")
-        click(64, 629)
-        click(602, 444)
+        # 后台窗口可能已收到 WM_MOUSELEAVE。第二次点击换到同一按钮的另一点，
+        # 保证后端收到新的指针位置，再核对第二次打开的预览。
+        if args.precise:
+            click(101, 631)
+            capture("reopened")
+            for x, value in [(81, "1.125"), (206, "-0.125"), (362, "2.875")]:
+                click(x, 433)
+                key(0x23)  # End
+                key(8)
+                for char in value:
+                    key({".": 0xBE, "-": 0xBD}.get(char, ord(char)))
+            capture("typed")
+            require(snapshot(project) == baseline, "精确预览写了工程")
+            click(73, 505)
+            expected = [1.125, -0.125, 2.875]
+        else:
+            click(53, 631)
+            capture("reopened")
+            click(602, 444)
+            expected = [1, 0.5, 3]
         capture("placed")
         require(read_scene(scene) == original, "未经保存写入场景")
         placed = save(len(original) + 3)
@@ -77,8 +100,9 @@ def main():
         require(placed[middle][260]["entity"] == root and placed[top][260]["entity"] == middle,
                 "子树挂接有误")
         pos = placed[root][257]["position"]
-        require(max(abs(a - b) for a, b in zip(pos, [1, 0.5, 3], strict=True)) < 0.002,
-                f"吸附位置异常 {pos}")
+        require(pos == expected if args.precise else
+                max(abs(a - b) for a, b in zip(pos, expected, strict=True)) < 0.002,
+                f"根位置异常 {pos}")
         first = scene.read_bytes()
         click(106, 55)
         undone = save(len(original))

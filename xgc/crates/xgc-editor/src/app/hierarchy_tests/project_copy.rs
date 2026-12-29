@@ -279,7 +279,7 @@ fn copy_includes_current_draft_and_reopens_with_its_own_history_and_ids() {
     let original = fs::read(source.0.join("empty.json")).unwrap();
     let manifest = fs::read(source.0.join("project.xgc")).unwrap();
     ui.app.assets = Some(vec![]);
-    ui.app.prefab_path = "old".into();
+    ui.app.precise.path = "old".into();
     ui.app.asset_query = "old".into();
     specify(&mut ui, &target);
     let out = click(&mut ui, "Save and Switch");
@@ -293,7 +293,7 @@ fn copy_includes_current_draft_and_reopens_with_its_own_history_and_ids() {
     );
     text(&ui.frame(vec![]), "Standalone");
     assert!(
-        ui.app.assets.is_none() && ui.app.prefab_path.is_empty() && ui.app.asset_query.is_empty()
+        ui.app.assets.is_none() && ui.app.precise.path.is_empty() && ui.app.asset_query.is_empty()
     );
     let state = &mut ui.app.state;
     assert_eq!(state.current_scene(), Some("empty.json"));

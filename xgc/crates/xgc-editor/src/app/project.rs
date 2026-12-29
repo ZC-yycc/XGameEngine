@@ -208,6 +208,7 @@ impl EditorApp<'_> {
 
     pub(super) fn reset_scene_panels(&mut self) {
         self.windows.close(super::windows::Tab::PrefabReview);
+        self.close_precise();
         self.windows.close(super::windows::Tab::Resources);
         self.placement = None;
         self.occlusion = Default::default();
@@ -269,9 +270,7 @@ impl EditorApp<'_> {
         self.resources = None;
         self.material_snapshot = None;
         self.selected_asset = None;
-        self.prefab_open = false;
-        self.prefab_path.clear();
-        self.prefab_position = [0.; 3];
+        self.precise = Default::default();
         self.reset_asset_renderer();
         self.remember_project(replaced);
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));

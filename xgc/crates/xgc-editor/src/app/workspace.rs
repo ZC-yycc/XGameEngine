@@ -161,6 +161,7 @@ impl EditorApp<'_> {
                 }
                 canvas(self, &mut view);
             });
+        self.floating_precise(ctx);
         self.finish_picker_frame();
         self.source_audition.end_frame(
             &self.state,

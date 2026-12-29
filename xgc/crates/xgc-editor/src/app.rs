@@ -19,6 +19,7 @@ mod outliner;
 mod particles;
 mod personal;
 mod placement;
+mod precise;
 mod project;
 mod project_manager;
 mod resource_picker;
@@ -124,15 +125,13 @@ pub struct EditorApp<'a> {
     browser: assets_panel::Browser,
     content_open: Option<bool>,
     immersive: bool,
-    prefab_open: bool,
+    precise: precise::Precise,
     placement: Option<placement::Placement>,
     last_selection: Option<EntityId>,
     gizmo: Option<GizmoDrag>,
     gizmo_mode: GizmoMode,
     tools: personal::Tools,
     tools_path: Option<PathBuf>,
-    prefab_path: String,
-    prefab_position: [f32; 3],
     last_play_update: Option<Instant>,
     diagnostics: diagnostics::Panel,
     next_script_scan: Option<Instant>,
@@ -314,15 +313,13 @@ impl<'a> EditorApp<'a> {
             browser: Default::default(),
             content_open: None,
             immersive: false,
-            prefab_open: false,
+            precise: Default::default(),
             placement: None,
             last_selection: None,
             gizmo: None,
             gizmo_mode: GizmoMode::Translate,
             tools: Default::default(),
             tools_path: None,
-            prefab_path: String::new(),
-            prefab_position: [0.0; 3],
             last_play_update: None,
             diagnostics: Default::default(),
             next_script_scan: None,
@@ -775,6 +772,8 @@ impl<'a> EditorApp<'a> {
             if self.placement.is_some() {
                 self.gizmo = None;
                 self.placement_overlay(&painter, &response, size, over_preview);
+            } else if self.paint_precise_preview(&painter, rect, view) {
+                self.gizmo = None;
             } else if let Some(id) = self.state.selected() {
                 if !self.tree.hidden().contains(&id) {
                     self.camera_preview.frustum(&painter, rect, view);

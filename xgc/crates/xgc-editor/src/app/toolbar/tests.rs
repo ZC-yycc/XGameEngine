@@ -35,6 +35,7 @@ fn render(
         |ctx| {
             egui::TopBottomPanel::top("toolbar").show(ctx, |ui| app.toolbar(ui));
             app.work_windows(ctx);
+            app.floating_precise(ctx);
             app.scene_prompt(ctx);
             app.tick_play(ctx, now, None);
         },
@@ -129,9 +130,8 @@ fn save_test_prefab(root: &Path, label: &str, asset: &World) -> PathBuf {
 
 fn prefab_app(state: EditorState, path: &Path) -> EditorApp<'static> {
     let mut app = EditorApp::new(state, Default::default());
-    app.prefab_open = true;
-    app.prefab_path = path.to_str().unwrap().to_owned();
-    app.prefab_position = PLACEMENT;
+    app.precise.xyz = PLACEMENT.map(|v| v.to_string());
+    app.open_precise(Some(path.to_str().unwrap().to_owned()));
     app
 }
 
@@ -142,7 +142,7 @@ fn place_and_replay_prefab(
     [root_local, child_local, grandchild_local]: [Transform; 3],
 ) -> EntityId {
     let before = app.state.world().world_data();
-    click(app, ctx, now, "Prefab");
+    click(app, ctx, now, "Place at XYZ");
     let root = app
         .state
         .selected()
@@ -263,7 +263,7 @@ fn toolbar_prefab_placement_without_transform_is_rejected() {
     let selected = app.state.entities()[0].id;
     app.state.select(Some(selected));
 
-    click(&mut app, &ctx, now, "Prefab");
+    click(&mut app, &ctx, now, "Place at XYZ");
 
     assert!(app.status.is_some(), "Prefab 点击应报告摆放失败");
     assert_eq!(

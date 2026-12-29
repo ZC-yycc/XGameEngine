@@ -535,9 +535,11 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture hierarchy_tests::placement assets_expand_cache_refresh asset_browser_place_button
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- picking_respects
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/precise" --precise
 ```
 
 - 比较三档 `start`、`drag`、`placed`、`card`、`hover` 和 `cancel`。检查预览底面、位置提示、实际成员与撤销、重做、保存重开，卡片切换不能挤动邻项或改变视口。
+- 精确模式对照 `closed` 和 `open` 的视口、目标投影，再看 `entry`、`invalid`、`exact`、`exact-side`、`exact-bottom`、`exact-max` 和 `exact-reopen`。输入 NaN 后不能提交，改回数值并停靠、取消、找回，坐标应保留。实窗两条路径均在副本里先按 Esc，再重新打开、放置、保存、撤销和重做。
 - 在拖动和点击两种模式按 Esc，另测视口外松手、右键、预览后修改预制体再点确认。拒绝时工程编号及世界不变，应能重新预览并提交。实窗再比对路径、时间和文件摘要，保存后执行项目体检。
 
 ## 资源目录与缩略图

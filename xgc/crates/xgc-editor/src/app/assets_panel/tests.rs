@@ -320,11 +320,11 @@ fn assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene() {
     assert_eq!(app.assets.as_ref().unwrap().len(), 1);
     click(&mut app, &ctx, text_position(&output, "Pillar.prefab.json"));
     assert_eq!(app.selected_asset.as_deref(), Some(prefab));
-    assert_eq!(app.prefab_path, prefab);
+    assert_eq!(app.precise.path, prefab);
     let selected = render(&mut app, &ctx, Vec::new());
     let place = text_position(&selected, "Place");
     assert!(place.y > 540., "放置入口必须在资源旁");
-    assert!(!app.prefab_open, "点选卡片不应改变视口矩形");
+    assert!(!app.precise_open(), "点选卡片不应改变视口矩形");
     assert_eq!(app.state.world().len(), 0, "选择预制体不能自动实例化");
     assert!(!app.state.is_dirty());
 
@@ -423,7 +423,7 @@ fn prefab_revert_resolves_guid_and_targets_only_the_selected_instance() {
     .unwrap();
 
     app.state.select(Some(second_child));
-    assert!(app.prefab_path.is_empty());
+    assert!(app.precise.path.is_empty());
     let ctx = egui::Context::default();
     let render_toolbar = |app: &mut EditorApp, events| {
         ctx.run(

@@ -69,7 +69,7 @@ fn locate_source_by_guid_without_replacing_filters_or_placement() {
     fs::create_dir(root.join("Prefabs/dup")).unwrap();
     fs::copy(root.join(PATH), root.join("Prefabs/dup/Pillar.prefab.json")).unwrap();
     ui.app.asset_query = "other".into();
-    ui.app.prefab_path = "keep".into();
+    ui.app.precise.path = "keep".into();
     ui.app.content_open = Some(false);
     let original = ui.app.state.world().world_data();
     let selected = ui.app.state.selected();
@@ -79,7 +79,7 @@ fn locate_source_by_guid_without_replacing_filters_or_placement() {
     text(&view, PATH);
     assert_eq!(ui.app.selected_asset.as_deref(), Some(PATH));
     assert_eq!(ui.app.state.selected(), selected);
-    assert_eq!(ui.app.prefab_path, "keep");
+    assert_eq!(ui.app.precise.path, "keep");
     let out = click(&mut ui, "Copy Path");
     assert_eq!(out.platform_output.copied_text, PATH);
     click(&mut ui, "Back to Assets");
@@ -226,7 +226,7 @@ fn instance_source_at_three_widths() {
         let (source, _) = frame(&mut app, vec![], Some(&shot("source")));
         text(&source, PATH);
         assert_eq!(app.selected_asset.as_deref(), Some(PATH));
-        assert!(!app.prefab_open);
+        assert!(!app.precise_open());
         gpu::press(width, &mut frame, &mut app, "Back to Assets", None);
         assert!(app.content_open.is_none());
         assert!(app.selected_asset.is_none());

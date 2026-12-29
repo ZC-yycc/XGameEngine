@@ -142,6 +142,10 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) && self.plugin_details.take().is_some() {
                 return;
             }
+            if pressed(Key::Escape) && self.precise_open() {
+                self.close_precise();
+                return;
+            }
             if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::PrefabReview) {
                 self.windows.close(super::windows::Tab::PrefabReview);
                 return;
@@ -279,11 +283,15 @@ impl EditorApp<'_> {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.window_menu(ui);
                 ui.add_enabled_ui(editable, |ui| {
-                    if tool(ui, Icon::Layers, "Prefabs", BLUE, self.prefab_open)
-                        .on_hover_text("Show prefab path and placement")
+                    if tool(ui, Icon::Layers, "Prefabs", BLUE, self.precise_open())
+                        .on_hover_text("Preview and place a prefab at exact world coordinates")
                         .clicked()
                     {
-                        self.prefab_open = !self.prefab_open;
+                        if self.precise_open() {
+                            self.close_precise();
+                        } else {
+                            self.open_precise(None);
+                        }
                     }
                     // 工具栏始终操作层级选择。锁定面板指向别处时把实际选择写在按钮上。
                     let target = self
@@ -321,11 +329,6 @@ impl EditorApp<'_> {
                 });
             });
         });
-        if self.prefab_open {
-            ui.add_enabled_ui(editable, |ui| {
-                ui.horizontal(|ui| self.prefab_controls(ui));
-            });
-        }
     }
 
     fn play_controls(&mut self, ui: &mut egui::Ui) {
@@ -402,34 +405,6 @@ impl EditorApp<'_> {
                 play.settings.open(&mut play.runner);
                 self.play_audio.clear();
             }
-        }
-    }
-
-    fn prefab_controls(&mut self, ui: &mut egui::Ui) {
-        ui.add(
-            egui::TextEdit::singleline(&mut self.prefab_path)
-                .desired_width(240.0)
-                .hint_text("Prefab path"),
-        );
-        for (i, value) in self.prefab_position.iter_mut().enumerate() {
-            ui.colored_label(AXES[i], ["X", "Y", "Z"][i]);
-            ui.add(egui::DragValue::new(value).speed(0.1));
-        }
-        if ui
-            .add_enabled(!self.prefab_path.is_empty(), egui::Button::new("Prefab"))
-            .clicked()
-            && self.name_ready()
-        {
-            self.placement = None;
-            self.status = Some(
-                match self.state.instantiate_prefab_file(
-                    std::path::Path::new(&self.prefab_path),
-                    Some(self.prefab_position),
-                ) {
-                    Ok(id) => format!("Instantiated {}", id.raw()),
-                    Err(err) => err,
-                },
-            );
         }
     }
 }

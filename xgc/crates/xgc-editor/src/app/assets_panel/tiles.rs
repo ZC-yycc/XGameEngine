@@ -112,6 +112,7 @@ pub(super) enum Pick {
     Select,
     ShowFolder,
     Place,
+    Precise,
     Drag,
 }
 
@@ -153,8 +154,12 @@ impl View<'_> {
         } else {
             (asset.kind.label(), hint)
         };
+        let place = asset.kind == AssetKind::Prefab && !self.playing && !self.locating;
         if self.list {
-            let pic = Rect::from_min_size(rect.min, vec2(48., size.y));
+            let pic = Rect::from_min_size(
+                rect.min,
+                vec2(if place && selected { 96. } else { 48. }, size.y),
+            );
             preview(&p, pic, asset.kind, tile);
             let body = Rect::from_min_max(pic.right_top() + vec2(8., 0.), rect.max - vec2(6., 0.));
             let x = body.left() + (body.width() * 0.43).min(310.);
@@ -216,20 +221,18 @@ impl View<'_> {
             }
         }
         let mut pick = response.clicked().then_some(Pick::Select);
-        let place = asset.kind == AssetKind::Prefab && !self.playing && !self.locating;
         if place && selected {
             let center = if self.list {
-                rect.left_center() + vec2(24., 0.)
+                rect.left_center() + vec2(48., 0.)
             } else {
                 pos2(rect.center().x, rect.top() + (size.y - 40.) * 0.5)
             };
-            let button =
-                Rect::from_center_size(center, vec2(if self.list { 48. } else { 64. }, 24.));
+            let button = Rect::from_center_size(center, vec2(94., 23.));
             p.rect_filled(
                 Rect::from_min_max(
                     rect.min,
                     if self.list {
-                        rect.left_bottom() + vec2(48., 0.)
+                        rect.left_bottom() + vec2(96., 0.)
                     } else {
                         rect.right_bottom() - vec2(0., 40.)
                     },
@@ -238,25 +241,53 @@ impl View<'_> {
                 FIELD,
             );
             // 卡片已经分配整行中的位置。覆盖按钮独立布局，不能把下一项起点退回到按钮右边。
-            let mut overlay = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(response.id)
-                    .max_rect(button)
-                    .layout(egui::Layout::centered_and_justified(
-                        egui::Direction::TopDown,
-                    )),
-            );
-            if overlay
-                .add(egui::Button::new("Place").fill(ACTIVE))
-                .on_hover_text("Place in Scene or drag the file into Scene")
-                .clicked()
-            {
-                pick = Some(Pick::Place);
+            for (offset, width, label, action, hint) in [
+                (
+                    0.,
+                    50.,
+                    "Place",
+                    Pick::Place,
+                    "Place in Scene or drag the file into Scene",
+                ),
+                (
+                    53.,
+                    41.,
+                    "XYZ",
+                    Pick::Precise,
+                    "Set the exact world position of the root",
+                ),
+            ] {
+                let mut overlay = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt((response.id, label))
+                        .max_rect(Rect::from_min_size(
+                            button.min + vec2(offset, 0.),
+                            vec2(width, button.height()),
+                        ))
+                        .layout(egui::Layout::centered_and_justified(
+                            egui::Direction::TopDown,
+                        )),
+                );
+                if overlay
+                    .add(egui::Button::new(label).fill(if label == "Place" {
+                        ACTIVE
+                    } else {
+                        BORDER
+                    }))
+                    .on_hover_text(hint)
+                    .clicked()
+                {
+                    pick = Some(action);
+                }
             }
         }
         response.context_menu(|ui| {
             if place && ui.button("Place in Scene").clicked() {
                 pick = Some(Pick::Place);
+                ui.close_menu();
+            }
+            if place && ui.button("Place at Coordinates").clicked() {
+                pick = Some(Pick::Precise);
                 ui.close_menu();
             }
             if ui.button("Copy Path").clicked() {

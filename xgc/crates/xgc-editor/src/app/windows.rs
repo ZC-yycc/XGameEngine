@@ -20,6 +20,7 @@ pub(super) enum Tab {
     Log,
     Occlusion,
     PrefabReview,
+    Placement,
     Resources,
     Preferences,
     Project,
@@ -37,6 +38,7 @@ impl Tab {
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
             Self::PrefabReview => "Prefab Review",
+            Self::Placement => "Prefab Placement",
             Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
@@ -68,6 +70,14 @@ pub(super) struct Windows {
 impl Windows {
     pub(super) fn reopen_tree(&mut self) {
         self.groups.tree_closed = false;
+    }
+
+    pub(super) fn dock_placement(&mut self, right: bool) {
+        self.restore();
+        self.groups.dock(
+            Tab::Placement,
+            if right { Zone::Right } else { Zone::Bottom },
+        );
     }
 
     pub(super) fn columns(&self, width: f32) -> bool {
@@ -236,13 +246,14 @@ impl EditorApp<'_> {
             for tab in [
                 Tab::Resources,
                 Tab::PrefabReview,
+                Tab::Placement,
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
                 #[cfg(windows)]
                 Tab::Build,
             ] {
-                let enabled = matches!(tab, Tab::Preferences | Tab::PrefabReview)
+                let enabled = matches!(tab, Tab::Preferences | Tab::PrefabReview | Tab::Placement)
                     || self.state.current_scene().is_some()
                     || (tab == Tab::Resources && self.state.project_root().is_some());
                 if ui
@@ -255,7 +266,11 @@ impl EditorApp<'_> {
                     .on_disabled_hover_text("Open a project first")
                     .clicked()
                 {
-                    self.request_tab(tab);
+                    if tab == Tab::Placement {
+                        self.open_precise(None);
+                    } else {
+                        self.request_tab(tab);
+                    }
                     ui.close_menu();
                 }
             }

@@ -142,6 +142,7 @@ impl EditorApp<'_> {
             }
             Tab::Inspector => self.windows.groups.inspector_closed = true,
             Tab::Occlusion => self.occlusion = Default::default(),
+            Tab::Placement => self.precise.clear_preview(),
             Tab::Log => self.diagnostics.open = false,
             Tab::Assets => self.content_open = Some(false),
             _ => {}
