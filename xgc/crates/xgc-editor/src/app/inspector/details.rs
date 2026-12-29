@@ -27,7 +27,7 @@ impl Details {
         path: String,
         writable: bool,
     ) -> Self {
-        let source = (writable && state.can_revert_prefab())
+        let source = (writable && state.can_revert_at(entity))
             .then(|| state.prefab_field_plan(entity, component, &path));
         Self {
             entity,
@@ -41,7 +41,7 @@ impl Details {
 
     pub(super) fn apply(self, state: &mut EditorState) -> Result<String, String> {
         let (old_path, old) = self.source.ok_or("View the prefab source first")??;
-        if state.selected() != Some(self.entity) {
+        if state.inspected() != Some(self.entity) {
             return Err("Selection changed. Open the field again.".into());
         }
         let (path, plan) = state.prefab_field_plan(self.entity, self.component, &self.path)?;

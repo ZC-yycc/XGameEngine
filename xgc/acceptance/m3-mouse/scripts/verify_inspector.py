@@ -1,0 +1,77 @@
+"""实窗中锁定平台中层、选择顶层，再从 Inspector 移去中层父级。"""
+import argparse
+from pathlib import Path
+
+from PIL import ImageGrab
+
+from verify import XGC, object_row, require, sha
+from verify_close import SOURCE, test_window
+from verify_parenting import read_scene
+from verify_removal import branch_copy
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
+    args = parser.parse_args()
+    out = args.out.resolve()
+    require(not out.is_relative_to(SOURCE.parent.parent), "输出目录不能位于原工程内")
+    out.mkdir(parents=True, exist_ok=False)
+    print(out, flush=True)
+    editor = args.bin.resolve() / "xgc-editor.exe"
+    scene, digest = branch_copy(out)
+
+    def verify_root():
+        actual = read_scene(scene)
+        require(260 not in actual[14], "锁定对象 #14 仍有父级")
+        require(actual[15][260]["entity"] == 14, "层级选择 #15 的父级被误删")
+        require(actual[14][257]["position"] == before[14][261]["position"], "顶层局部位置不符")
+        for entity in (14, 15):
+            require(actual[entity][261] == before[entity][261], f"#{entity} 世界姿态变化")
+
+    with test_window(editor, out, scene.name) as window:
+        proc, hwnd, guard, post, click = window
+
+        def capture(name):
+            guard()
+            ImageGrab.grab(window=hwnd).save(out / f"{name}.png")
+
+        click(34, 55)
+        original = sha(scene)
+        before = read_scene(scene)
+        click(86, object_row(3))
+        capture("selected")
+        click(1082, 94)
+        click(86, object_row(4))
+        capture("locked")
+        click(1252, 395)
+        require(sha(scene) == original, "移除父级不能提前保存")
+        click(34, 55)
+        capture("saved")
+        verify_root()
+        saved = sha(scene)
+        click(104, 55)
+        click(34, 55)
+        require(sha(scene) == original, "一次撤销未还原")
+        click(175, 55)
+        click(34, 55)
+        require(sha(scene) == saved, "一次重做未还原")
+        post(0x10)
+        require(proc.wait(timeout=10) == 0, "关闭失败")
+
+    with test_window(editor, out, scene.name) as window:
+        proc, hwnd, guard, post, click = window
+        click(86, object_row(3))
+        click(34, 55)
+        guard()
+        ImageGrab.grab(window=hwnd).save(out / "reopened.png")
+        verify_root()
+        post(0x10)
+        require(proc.wait(timeout=10) == 0, "重开后关闭失败")
+    require(sha(SOURCE) == digest, "原件已变化")
+    print("Locked Inspector Win32 OK", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -30,7 +30,7 @@ impl Tree {
 impl EditorApp<'_> {
     pub(in crate::app) fn parent_label(&self) -> Option<String> {
         let world = self.state.world();
-        let id = parent(world, self.state.selected()?)?;
+        let id = parent(world, self.state.inspected()?)?;
         let row = self.state.entity_row(id, world.key(id)?);
         let label = format!("#{id}");
         Some(if row.name == label || row.name.trim().is_empty() {
@@ -41,12 +41,17 @@ impl EditorApp<'_> {
     }
 
     pub(in crate::app) fn visit_parent(&mut self) {
-        let Some(child) = self.state.selected() else {
+        let Some(child) = self.state.inspected() else {
             return;
         };
         let Some(parent) = parent(self.state.world(), child) else {
             return;
         };
+        if self.state.inspector_pin().is_some() {
+            self.show_tree();
+            self.reveal_object(parent);
+            return;
+        }
         if self.tree.visits.iter().any(|step| step.child == parent) {
             return;
         }

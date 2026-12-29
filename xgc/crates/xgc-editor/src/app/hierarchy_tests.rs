@@ -19,6 +19,7 @@ mod game;
 mod gpu;
 mod hud;
 mod hud_buttons;
+mod inspector_target;
 mod instances;
 mod materials;
 mod models;

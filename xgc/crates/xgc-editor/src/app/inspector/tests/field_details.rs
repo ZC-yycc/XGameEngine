@@ -217,3 +217,20 @@ fn stale_prefab_field_preview_cannot_apply_unseen_values() {
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(ui.app.state.world().world_data(), before);
 }
+
+#[test]
+fn inspector_target_pinned_revert_reads_the_locked_instance_after_selecting_another_object() {
+    let dir = crate::scratch::Scratch::new();
+    let mut ui = instance(&dir.0.join("tree.prefab.json"));
+    let root = ui.entity;
+    ui.click_text("Lock");
+    let other = ui.app.state.spawn_entity("Ordinary").unwrap();
+    ui.app.state.select(Some(other));
+    let before = ui.app.state.world().world_data();
+    ui.click_text("position (m)");
+    ui.click_text("Revert Field");
+    assert_eq!(ui.app.state.entity_position(root).unwrap()[0], 2.);
+    assert_eq!(ui.app.state.selected(), Some(other));
+    assert!(ui.app.state.undo().unwrap());
+    assert!(ui.app.state.world().world_data() == before);
+}

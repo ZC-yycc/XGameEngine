@@ -116,7 +116,7 @@ impl Tree {
 }
 
 impl EditorApp<'_> {
-    fn show_tree(&mut self) {
+    pub(super) fn show_tree(&mut self) {
         use super::windows::Tab;
         self.immersive = false;
         if !self.windows.visible(Tab::Hierarchy) {

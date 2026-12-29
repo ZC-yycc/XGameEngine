@@ -97,33 +97,47 @@ impl EditorApp<'_> {
         } else {
             vec![item.source]
         };
+        self.status = Some(match self.reparent(&selection, target) {
+            Err(error) => error,
+            Ok(false) => "Parent unchanged".to_owned(),
+            Ok(true) => {
+                self.object_query.clear();
+                self.tree.search = None;
+                self.tree.root_closed = false;
+                let first = selection[0];
+                self.state.select_many(selection);
+                self.last_selection = None;
+                self.tree.refresh(&self.state);
+                self.tree.unfiltered(self.state.world(), Some(first));
+                target.map_or_else(
+                    || "Moved to Scene root".to_owned(),
+                    |p| format!("Moved under #{p}"),
+                )
+            }
+        });
+    }
+
+    /// 属性栏移除父级和层级拖放必须用相同的画幅和变换计划，只有拖放会改选区。
+    pub(in crate::app) fn reparent(
+        &mut self,
+        selection: &[EntityId],
+        target: Option<EntityId>,
+    ) -> Result<bool, String> {
+        if self.state.is_playing() || self.windows.exporting() {
+            return Err("Finish Play or export before changing parents".into());
+        }
         let size = self
             .hud
             .as_ref()
             .map_or(self.game.size, |canvas| canvas.size);
-        let result = world.plan_reparent(&selection, target, size);
-        self.status = Some(match result {
-            Err(error) => error,
-            Ok(plan) if plan.is_empty() => "Parent unchanged".to_owned(),
-            Ok(plan) => {
-                if self.state.apply_edit_plan(&plan).is_err() {
-                    "Could not move the complete selection".to_owned()
-                } else {
-                    self.object_query.clear();
-                    self.tree.search = None;
-                    self.tree.root_closed = false;
-                    let first = selection[0];
-                    self.state.select_many(selection);
-                    self.last_selection = None;
-                    self.tree.refresh(&self.state);
-                    self.tree.unfiltered(self.state.world(), Some(first));
-                    target.map_or_else(
-                        || "Moved to Scene root".to_owned(),
-                        |p| format!("Moved under #{p}"),
-                    )
-                }
-            }
-        });
+        let plan = self.state.world().plan_reparent(selection, target, size)?;
+        if plan.is_empty() {
+            return Ok(false);
+        }
+        self.state
+            .apply_edit_plan(&plan)
+            .map_err(|_| "Could not move the complete selection")?;
+        Ok(true)
     }
 
     pub(in crate::app) fn group_inspector(&mut self, ui: &mut egui::Ui) -> bool {

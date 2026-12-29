@@ -130,6 +130,15 @@ impl Folds {
                         .add_enabled_ui(editable, |ui| tool(ui, Icon::Delete, "", MUTED, false))
                         .inner
                         .on_hover_text("Remove Component")
+                        .on_disabled_hover_text(
+                            if component.id
+                                == <xgc_world::PrefabInstance as xgc_reflect::Component>::ID.0
+                            {
+                                "The prefab instance owns this link"
+                            } else {
+                                "Stop Play before removing components"
+                            },
+                        )
                         .clicked();
                 });
             });

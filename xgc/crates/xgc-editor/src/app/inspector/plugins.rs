@@ -295,7 +295,7 @@ impl EditorApp<'_> {
             return false;
         };
         let world = self.state.world();
-        if self.state.selected() != Some(details.entity)
+        if self.state.inspected() != Some(details.entity)
             || self.state.play_scene_generation() != details.generation
             || !world
                 .key(details.entity)

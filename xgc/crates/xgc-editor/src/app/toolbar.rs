@@ -270,8 +270,19 @@ impl EditorApp<'_> {
                     {
                         self.prefab_open = !self.prefab_open;
                     }
+                    // 工具栏始终操作层级选择。锁定面板指向别处时把实际选择写在按钮上。
+                    let target = self
+                        .state
+                        .selected()
+                        .filter(|id| Some(*id) != self.state.inspected());
+                    let label = |verb: &str| {
+                        target.map_or_else(|| verb.to_owned(), |id| format!("{verb} #{id}"))
+                    };
                     if self.state.can_revert_prefab()
-                        && ui.button("Revert").clicked()
+                        && ui
+                            .button(label("Revert"))
+                            .on_hover_text("Revert the selected prefab instance")
+                            .clicked()
                         && self.name_ready()
                     {
                         self.status = Some(
@@ -283,7 +294,7 @@ impl EditorApp<'_> {
                     }
                     if self.state.can_apply_prefab()
                         && ui
-                            .button("Apply")
+                            .button(label("Apply"))
                             .on_hover_text(
                                 "Preview the source asset and affected scenes before applying",
                             )

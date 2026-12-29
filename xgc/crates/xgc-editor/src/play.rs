@@ -154,6 +154,7 @@ impl EditorState {
         let settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
         self.play_log.check_resources(runner.world(), &assets);
         self.play = Some(PlaySession {
+            inspector_pin: None,
             assets,
             selected: self.selected,
             clock: FixedStepClock::new(runner.fixed_dt()),
@@ -320,6 +321,7 @@ impl PlaySession {
         self.scene_stepped = !switched && result.is_ok();
         if switched {
             self.selected = None;
+            self.inspector_pin = None;
             if let (Some(project), Some(name)) = (project, self.runner.current_scene()) {
                 log.scene = project
                     .manifest()

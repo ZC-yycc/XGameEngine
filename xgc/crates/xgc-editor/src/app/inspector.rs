@@ -84,7 +84,8 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
-        if self.group_inspector(ui) {
+        let locked = self.state.inspector_pin().is_some();
+        if !locked && self.group_inspector(ui) {
             return;
         }
         if self.plugin_panel(ui) {
@@ -111,14 +112,16 @@ impl EditorApp<'_> {
         }
         let mut action = None;
         let parent = self.parent_label();
-        let back = self.tree.back_available(&self.state);
+        let back = !locked && self.tree.back_available(&self.state);
+        let inspected = self.state.inspected();
+        let mut toggle = false;
         let title = if self.windows.visible(super::windows::Tab::Inspector) {
             "Components"
         } else {
             "Inspector"
         };
         let count = heading(ui, Icon::Details, title, |ui| {
-            ui.push_id(self.state.selected(), |ui| {
+            ui.push_id(inspected, |ui| {
                 if back && ui.button("Back").clicked() {
                     action = Some(InspectorAction::Back);
                 }
@@ -127,10 +130,31 @@ impl EditorApp<'_> {
                         action = Some(InspectorAction::Parent);
                     }
                 }
+                if inspected.is_some() {
+                    let label = if locked { "Unlock" } else { "Lock" };
+                    toggle = ui
+                        .add(egui::Button::new(label).selected(locked))
+                        .on_hover_text(if locked {
+                            "Follow selection"
+                        } else {
+                            "Keep inspecting this object when selection changes"
+                        })
+                        .clicked();
+                }
             });
+            if self.state.is_playing() {
+                ui.colored_label(GOLD, "Runtime")
+                    .on_hover_text("Read-only Play snapshot");
+            }
         });
-        heading_count(ui, count, components.len().to_string());
-        let Some(entity) = self.state.selected() else {
+        if toggle {
+            self.state.toggle_inspector_pin();
+            ui.ctx().request_repaint();
+        }
+        if count.width() >= 20. {
+            heading_count(ui, count, components.len().to_string());
+        }
+        let Some(entity) = inspected else {
             self.field_details = None;
             ui.add_space(40.);
             ui.vertical_centered(|ui| {
@@ -139,7 +163,14 @@ impl EditorApp<'_> {
             });
             return;
         };
+        if self.state.world().key(entity).is_none() {
+            self.field_details = None;
+            ui.colored_label(GOLD, format!("Missing object #{entity}"));
+            ui.label("Unlock to follow selection.");
+            return;
+        }
         let editable = !self.state.is_playing();
+        let selected = self.state.selected() == Some(entity);
         if self
             .field_details
             .as_ref()
@@ -147,21 +178,39 @@ impl EditorApp<'_> {
         {
             self.field_details = None;
         }
-        ui.horizontal(|ui| {
+        let identity = |ui: &mut egui::Ui, state: &crate::EditorState| {
             icon(ui, Icon::Cube, BLUE);
-            let width = (ui.available_width()
-                - tool_width(ui, "Add Component")
-                - ui.spacing().item_spacing.x)
-                .max(40.);
-            ui.allocate_ui(egui::vec2(width, 22.), |ui| {
-                ui.set_width(width);
-                ui.add(egui::Label::new(format!("Entity {}", entity.raw())).truncate());
-                if let Some(key) = self.state.world().key(entity) {
-                    let name = self.state.entity_row(entity, key).name;
-                    ui.add(egui::Label::new(egui::RichText::new(&name).color(MUTED)).truncate())
-                        .on_hover_text(name);
+            ui.label(format!("Entity {}", entity.raw()));
+            if let Some(key) = state.world().key(entity) {
+                let name = state.entity_row(entity, key).name;
+                let color = if locked { INK } else { MUTED };
+                ui.add(egui::Label::new(egui::RichText::new(&name).color(color)).truncate())
+                    .on_hover_text(name);
+            }
+        };
+        if locked {
+            ui.horizontal(|ui| identity(ui, &self.state));
+        }
+        ui.horizontal(|ui| {
+            if locked {
+                if ui
+                    .button("Select")
+                    .on_hover_text("Show the locked object in Hierarchy")
+                    .clicked()
+                {
+                    self.show_tree();
+                    self.reveal_object(entity);
                 }
-            });
+            } else {
+                let width = (ui.available_width()
+                    - tool_width(ui, "Add Component")
+                    - ui.spacing().item_spacing.x)
+                    .max(40.);
+                ui.allocate_ui(egui::vec2(width, 22.), |ui| {
+                    ui.set_width(width);
+                    identity(ui, &self.state);
+                });
+            }
             ui.add_enabled_ui(editable, |ui| {
                 if tool(ui, Icon::New, "Add Component", BLUE, false).clicked() {
                     self.request_component_picker(entity, &components);
@@ -201,7 +250,8 @@ impl EditorApp<'_> {
             })
             .inner;
         ui.spacing_mut().item_spacing.y = 3.;
-        if has_ui && editable {
+        // 预览和手柄跟随视口选择。锁定对象与选择不同时保留反射字段，避免控制错误的预览。
+        if has_ui && editable && selected {
             if components.iter().any(|c| c.id == UiLayout::ID.0) {
                 self.hud_inspector(ui, entity, &mut components);
             } else {
@@ -217,10 +267,10 @@ impl EditorApp<'_> {
                 });
             }
         }
-        if has_particles && editable {
+        if has_particles && editable && selected {
             self.particle_controls(ui);
         }
-        let testing = self.hud.as_ref().is_some_and(|c| c.testing());
+        let testing = selected && self.hud.as_ref().is_some_and(|c| c.testing());
         if testing {
             // 复用脚本挂载列表和资源面板，避免在两个入口分别处理 GUID 和拖放。
             components.sort_by_key(|c| c.id != xgc_world::Script::ID.0);
@@ -327,7 +377,8 @@ impl EditorApp<'_> {
                         || (has_ui && component.id == UiLayout::ID.0)
                         || (component.id == GlobalTransform::ID.0
                             && ids.contains(&xgc_world::Transform::ID.0));
-                    if folds.header(ui, &component, &ids, added_here, editable, derived) {
+                    let removable = editable && component.id != xgc_world::PrefabInstance::ID.0;
+                    if folds.header(ui, &component, &ids, added_here, removable, derived) {
                         action.get_or_insert(InspectorAction::Remove {
                             component: component.id,
                             name: component.name.clone(),
@@ -376,6 +427,7 @@ impl EditorApp<'_> {
                         .flatten();
                     let resource = slot.and_then(|slot| {
                         self.resources.as_ref().map(|library| ResourceField {
+                            selected,
                             slot,
                             library,
                             action: &resource_action,
@@ -432,21 +484,21 @@ impl EditorApp<'_> {
                             });
                         }
                     }
-                    if slot == Some(Binding::Audio) && editable && all {
+                    if slot == Some(Binding::Audio) && editable && all && selected {
                         self.source_audition
                             .draw(ui, &self.state, entity, self.resources.as_ref());
                     }
                     if let Some((slot, request)) = resource_action.into_inner() {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
                     }
-                    if camera && has_global && editable {
+                    if camera && has_global && editable && selected {
                         self.camera_preview
                             .inspector(ui, &self.state, entity, &mut self.orbit);
                     }
                     if let Some(request) = context.action.into_inner() {
                         action.get_or_insert(request);
                     }
-                    if physics {
+                    if physics && selected {
                         if let Some(request) = self.collider_controls(ui, entity) {
                             action.get_or_insert(request);
                         }
@@ -474,6 +526,14 @@ impl EditorApp<'_> {
                     self.resource_action(entity, slot, request).err()
                 }
                 InspectorAction::Add(name) => Some(self.attach_component(entity, name)),
+                InspectorAction::Remove { component, .. }
+                    if component == xgc_world::Parent::ID.0 =>
+                {
+                    Some(match self.reparent(&[entity], None) {
+                        Ok(_) => format!("Moved #{entity} to Scene root"),
+                        Err(err) => err,
+                    })
+                }
                 InspectorAction::Remove { component, name } => {
                     Some(match self.state.remove_component(entity, component) {
                         Ok(()) => format!("Removed {name}"),

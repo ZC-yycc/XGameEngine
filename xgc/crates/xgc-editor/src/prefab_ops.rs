@@ -46,10 +46,13 @@ impl EditorState {
     }
 
     pub(crate) fn can_revert_prefab(&self) -> bool {
+        self.selected.is_some_and(|id| self.can_revert_at(id))
+    }
+
+    pub(crate) fn can_revert_at(&self, id: EntityId) -> bool {
         !self.is_playing()
             && self
-                .selected
-                .and_then(|entity| self.prefab_instance(entity))
+                .prefab_instance(id)
                 .is_some_and(|instance| !instance.source.is_empty())
     }
 

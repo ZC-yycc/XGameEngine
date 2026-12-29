@@ -2,6 +2,17 @@
 use super::{scene_prompt::Prompt, theme::*, EditorApp, EntityId};
 use crate::ComponentRow;
 use eframe::egui::{self, RichText};
+use xgc_reflect::Component;
+use xgc_world::{Parent, PrefabInstance};
+
+// 这两个组件由层级和实例化操作写入。默认值缺少有效的父编号或来源。
+fn managed(name: &str) -> Option<&'static str> {
+    match name {
+        Parent::NAME => Some("Drag the object onto its parent in Hierarchy"),
+        PrefabInstance::NAME => Some("Use Prefabs to place an instance"),
+        _ => None,
+    }
+}
 
 pub(super) struct ComponentPicker {
     entity: EntityId,
@@ -30,6 +41,9 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn attach_component(&mut self, entity: EntityId, name: String) -> String {
+        if let Some(reason) = managed(&name) {
+            return reason.into();
+        }
         if let Err(err) = self.state.add_component(entity, &name) {
             return err;
         }
@@ -45,7 +59,10 @@ impl EditorApp<'_> {
         ctx: &egui::Context,
         mut picker: ComponentPicker,
     ) {
-        if self.state.is_playing() || self.state.selected() != Some(picker.entity) {
+        if self.state.is_playing()
+            || self.state.inspected() != Some(picker.entity)
+            || self.state.world().key(picker.entity).is_none()
+        {
             return;
         }
         let dialog = egui::Modal::new(egui::Id::new("component-picker"))
@@ -86,7 +103,8 @@ impl ComponentPicker {
             .collect();
         // 只在搜索框按回车且只有一个明确匹配时提交，不能跳过已有项误加相邻组件。
         let enter = filter.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let unique = !q.is_empty() && rows.len() == 1 && !rows[0].1;
+        let unique =
+            !q.is_empty() && rows.len() == 1 && !rows[0].1 && managed(&rows[0].0).is_none();
         let mut choice = None;
         if enter && unique {
             choice = Some(rows[0].0.clone());
@@ -122,15 +140,19 @@ impl ComponentPicker {
                     let button = egui::Button::new(name.as_str())
                         .min_size(egui::vec2(width, 26.))
                         .truncate();
+                    let help = managed(name);
                     if ui
-                        .add_enabled(!*present, button)
+                        .add_enabled(!*present && help.is_none(), button)
                         .on_hover_text(name)
+                        .on_disabled_hover_text(help.unwrap_or("Already added"))
                         .clicked()
                     {
                         choice = Some(name.clone());
                     }
                     if *present {
                         ui.colored_label(MUTED, "Added");
+                    } else if help.is_some() {
+                        ui.colored_label(MUTED, "Managed");
                     }
                 });
             }

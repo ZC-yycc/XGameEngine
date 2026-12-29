@@ -96,6 +96,7 @@ pub fn ui_shot(
 
 struct PlaySession {
     scene_stepped: bool,
+    inspector_pin: Option<EntityId>,
     assets: xgc_asset::AssetPaths,
     selected: Option<EntityId>,
     runner: ScriptedRunner,
@@ -122,6 +123,7 @@ pub struct EditorState {
     scene: Option<String>,
     selected: Option<EntityId>,
     group: Vec<EntityId>,
+    inspector_pin: Option<EntityId>,
     play: Option<PlaySession>,
     play_log: play_log::PlayLog,
     undo: Vec<HistoryEntry>,
@@ -147,6 +149,7 @@ impl EditorState {
             scene: None,
             selected: None,
             group: Vec::new(),
+            inspector_pin: None,
             saved_at: Some(0),
             checkpoint_pending: false,
             play: None,
@@ -437,8 +440,32 @@ impl EditorState {
         }
     }
 
+    /// 锁定属于当前世界。目标消失时保留原编号等待撤销，不回退到可能同名的新选择。
+    pub(crate) fn inspector_pin(&self) -> Option<EntityId> {
+        self.play
+            .as_ref()
+            .map_or(self.inspector_pin, |session| session.inspector_pin)
+    }
+
+    pub(crate) fn inspected(&self) -> Option<EntityId> {
+        self.inspector_pin().or_else(|| self.selected())
+    }
+
+    pub(crate) fn toggle_inspector_pin(&mut self) {
+        let next = if self.inspector_pin().is_some() {
+            None
+        } else {
+            self.selected()
+        };
+        if let Some(session) = &mut self.play {
+            session.inspector_pin = next;
+        } else {
+            self.inspector_pin = next;
+        }
+    }
+
     pub fn inspector(&self) -> Vec<ComponentRow> {
-        let Some(id) = self.selected() else {
+        let Some(id) = self.inspected() else {
             return Vec::new();
         };
         let Some(data) = self.entity_data(id) else {

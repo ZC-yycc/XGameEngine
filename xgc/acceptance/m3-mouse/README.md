@@ -138,6 +138,25 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 | 拖放与保存 | 拖入模型后切换内建网格，保留手填名称，命名框和确认按钮坐标与首帧相同。名称框按 Enter 确认。损坏预览文件时不领号，修复刷新后可重做，保存重开核对 GUID。 |
 | 粘贴与焦点 | 筛选 #22 再复制，粘贴得到含两个子项的新实例，场景父级重映射，来源编号不变。单独复制 #24 保留世界姿态并脱离原实例。嵌套引用中的外部 #0 消失时拒绝粘贴。文本输入、切场后和 Play 中不创建副本。 |
 
+## 属性目标锁定
+
+从仓库根目录运行。只读 XGame 的 GPU 用例对比内存数据。暂停切关与删除恢复使用临时工程。独立实窗要求 Windows 100% 缩放。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/inspector-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_target_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_inspector.py --out "$env:XGC_WINDOWS_OUTPUT/native"
+Pop-Location
+```
+
+- 三档查看 `locked`、`adding`、`added` 和 `follows`。锁定 #14，改选 #22，工具栏预制体操作指向 #22。速度组件只添加到 #14，一次撤销还原。另测锁定实例后选中普通物体仍能按原来源还原字段。
+- 对照 `runtime`、`stopped`、`missing` 和 `recovered`。两套世界独立锁定，运行切关后同号实体不可接管旧锁。关闭面板、改变停靠再找回不丢目标。删除后无写入口，撤销恢复。
+- 实窗锁定 #14，层级改选 #15。移去父级，保存、撤销、重做及重开，逐项核对两者世界姿态和 #15 的父编号。组件搜索还要拒绝通过 Enter 或点击直接创建无效父级与实例关联。
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。

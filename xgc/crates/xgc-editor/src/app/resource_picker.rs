@@ -21,6 +21,7 @@ pub(super) enum ResourceAction {
 
 #[derive(Clone, Copy)]
 pub(super) struct ResourceField<'a> {
+    pub selected: bool,
     pub original: bool,
     pub slot: Binding,
     pub library: &'a Library,
@@ -54,7 +55,7 @@ impl ResourceField<'_> {
             None => ("Broken reference".into(), AXES[0]),
         };
         let script = matches!(self.slot, Binding::Script(_));
-        let size = if !self.slot.affects_viewport() {
+        let size = if !self.slot.affects_viewport() || !self.selected {
             vec2(
                 ui.available_width(),
                 if script { 25. } else { ui.available_height() },
@@ -97,6 +98,7 @@ impl ResourceField<'_> {
             self.slot.extensions()
         ));
         if self.slot.affects_viewport()
+            && self.selected
             && ui
                 .add_sized(
                     vec2(63., size.y),
@@ -182,7 +184,9 @@ impl EditorApp<'_> {
         let library = self.resources.as_ref().ok_or("No asset folder open")?;
         match action {
             ResourceAction::ToggleColor => {
-                self.original_color = self.highlighted_entity();
+                if self.state.selected() == Some(id) {
+                    self.original_color = self.highlighted_entity();
+                }
                 Ok(())
             }
             ResourceAction::Pick => {
