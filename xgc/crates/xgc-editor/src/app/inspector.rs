@@ -50,6 +50,8 @@ enum InspectorAction {
     },
     CloseDetails,
     Revert,
+    Parent,
+    Back,
 }
 
 #[derive(Clone, Copy)]
@@ -62,7 +64,22 @@ struct FieldControls<'a> {
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
         let components = self.state.inspector();
-        heading(ui, Icon::Details, "Inspector", components.len());
+        let mut action = None;
+        let parent = self.parent_label();
+        let back = self.tree.back_available(&self.state);
+        let count = heading(ui, Icon::Details, "Inspector", |ui| {
+            ui.push_id(self.state.selected(), |ui| {
+                if back && ui.button("返回").clicked() {
+                    action = Some(InspectorAction::Back);
+                }
+                if let Some(name) = &parent {
+                    if ui.button("父级").on_hover_text(name).clicked() {
+                        action = Some(InspectorAction::Parent);
+                    }
+                }
+            });
+        });
+        heading_count(ui, count, components.len().to_string());
         let Some(entity) = self.state.selected() else {
             self.field_details = None;
             ui.add_space(40.);
@@ -80,7 +97,6 @@ impl EditorApp<'_> {
         {
             self.field_details = None;
         }
-        let mut action = None;
         ui.horizontal(|ui| {
             icon(ui, Icon::Cube, BLUE);
             let width = (ui.available_width() - 100.).max(40.);
@@ -213,6 +229,7 @@ impl EditorApp<'_> {
                     });
                     let context = details::Context {
                         name: &component.name,
+                        parent: parent.as_deref(),
                         component: component.id,
                         open: self
                             .field_details
@@ -275,6 +292,14 @@ impl EditorApp<'_> {
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
         if let Some(action) = action {
             self.status = match action {
+                InspectorAction::Parent => {
+                    self.visit_parent();
+                    self.status.take()
+                }
+                InspectorAction::Back => {
+                    self.visit_back();
+                    self.status.take()
+                }
                 InspectorAction::Resource(slot, request) => {
                     self.resource_action(entity, slot, request).err()
                 }
@@ -427,7 +452,13 @@ fn field_row(
                     _ => label.to_owned(),
                 };
                 details::label(ui, &label, path, schema, controls);
-                if !controls.editable && resource.is_none() {
+                if let Some(ctx) = controls
+                    .context
+                    .filter(|c| c.component == xgc_world::Parent::ID.0 && path == "entity")
+                {
+                    ctx.parent_link(ui, leaf);
+                    None
+                } else if !controls.editable && resource.is_none() {
                     let text = crate::app::theme::describe(leaf);
                     ui.add(egui::Label::new(egui::RichText::new(&text).color(MUTED)).truncate())
                         .on_hover_text(text);

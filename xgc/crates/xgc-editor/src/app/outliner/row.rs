@@ -1,0 +1,135 @@
+//! 名称与编号分列。整行接收选择和右键，只有折叠箭头单独命中。
+use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, World};
+use crate::{app::theme::*, EntityRow};
+
+pub(super) enum Action {
+    Fold,
+    Choose { focus: bool },
+    Reveal,
+}
+
+pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Color32) {
+    if world.has::<Camera>(key) {
+        (Icon::Camera, GOLD)
+    } else if world.has::<PrefabInstance>(key) {
+        (Icon::Layers, BLUE)
+    } else if world.has::<UiElement>(key) {
+        (Icon::Image, egui::Color32::from_rgb(178, 142, 247))
+    } else if world.has::<MeshRenderer>(key) {
+        (Icon::Cube, egui::Color32::from_rgb(137, 194, 239))
+    } else {
+        (Icon::Details, MUTED)
+    }
+}
+
+pub(super) struct Entry {
+    pub row: EntityRow,
+    pub depth: usize,
+    pub stride: f32,
+    pub context: bool,
+    pub selected: bool,
+    pub collapsed: Option<bool>,
+    pub symbol: (Icon, egui::Color32),
+    pub hide_id: bool,
+}
+
+impl Entry {
+    pub fn draw(self, ui: &mut egui::Ui, filtering: bool) -> (Option<Action>, bool) {
+        let id = self.row.id;
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), self.stride));
+        let indent = (self.depth.min(6) as f32 * 12.).min((rect.width() - 113.).max(0.));
+        let arrow = egui::Rect::from_min_size(rect.min + vec2(indent, 0.), vec2(16., self.stride));
+        // 后注册的箭头优先命中，左侧缩进和右侧编号仍属于整行。
+        let res = ui.interact(
+            rect,
+            ui.make_persistent_id(("row", id)),
+            egui::Sense::click(),
+        );
+        if self.selected || res.hovered() || res.has_focus() {
+            ui.painter()
+                .rect_filled(rect, 2., if self.selected { ACTIVE } else { BORDER });
+        }
+        let mut action = None;
+        if let Some(closed) = self.collapsed {
+            let mut fold = ui.interact(
+                arrow,
+                ui.make_persistent_id(("fold", id)),
+                egui::Sense::click(),
+            );
+            fold.rect = egui::Rect::from_center_size(arrow.center(), egui::Vec2::splat(11.));
+            egui::collapsing_header::paint_default_icon(ui, if closed { 0. } else { 1. }, &fold);
+            if fold.clicked() {
+                action = Some(Action::Fold);
+            }
+        }
+        let p = ui.painter();
+        let center = pos2(arrow.right() + 9., rect.center().y);
+        let muted = self.context && !self.selected && !res.hovered() && !res.has_focus();
+        let foreground = if muted { MUTED } else { INK };
+        glyph(
+            p,
+            egui::Rect::from_center_size(center, vec2(15., 15.)),
+            self.symbol.0,
+            if self.selected {
+                INK
+            } else if muted {
+                MUTED
+            } else {
+                self.symbol.1
+            },
+        );
+        let number = format!("#{id}");
+        let name = if self.row.name.trim().is_empty() {
+            &number
+        } else {
+            &self.row.name
+        };
+        let mut right = rect.right() - 10.;
+        let start = center.x + 14.;
+        if !self.hide_id && name != &number {
+            let tint = if self.selected { INK } else { MUTED };
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::simple_singleline(number.clone(), font, tint);
+            job.wrap =
+                egui::text::TextWrapping::truncate_at_width(((right - start) * 0.4).max(20.));
+            let text = p.layout_job(job);
+            right -= text.size().x;
+            p.galley(pos2(right, center.y - text.size().y / 2.), text, tint);
+            right -= 6.;
+        }
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            name.clone(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            foreground,
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width((right - start).max(6.));
+        let text = p.layout_job(job);
+        p.galley(pos2(start, center.y - text.size().y / 2.), text, foreground);
+        if res.clicked() {
+            action = Some(Action::Choose {
+                focus: res.double_clicked(),
+            });
+        }
+        res.context_menu(|ui| {
+            if ui.button("复制编号").clicked() {
+                ui.ctx().copy_text(id.to_string());
+                ui.close_menu();
+            }
+            if filtering && ui.button("在层级中显示").clicked() {
+                action = Some(Action::Reveal);
+                ui.close_menu();
+            }
+        });
+        let menu = res.context_menu_opened();
+        res.on_hover_ui(|ui| {
+            ui.label(name);
+            if name != &number {
+                ui.label(&number);
+            }
+            if let Some(parent) = self.row.parent {
+                ui.label(format!("父级 #{parent}"));
+            }
+        });
+        (action, menu)
+    }
+}

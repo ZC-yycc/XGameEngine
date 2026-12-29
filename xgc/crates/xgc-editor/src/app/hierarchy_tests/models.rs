@@ -307,7 +307,7 @@ fn xgame_model_picker_at_three_widths() {
         let mut app = EditorApp::new(state, Default::default());
         let mut frame = super::gpu::frames(width);
         let shot = |step: &str| out.join(format!("{step}-{width}.png"));
-        press(width, &mut frame, &mut app, "17  Bouncer", None);
+        press(width, &mut frame, &mut app, "#17", None);
         assert_eq!(app.state.selected(), Some(id));
         press(
             width,

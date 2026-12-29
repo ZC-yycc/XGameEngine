@@ -278,7 +278,7 @@ fn xgame_audio_picker_at_three_widths() {
         let mut app = EditorApp::new(state, Default::default());
         let mut frame = super::gpu::frames(width);
         let shot = |step: &str| out.join(format!("{step}-{width}.png"));
-        press(width, &mut frame, &mut app, "16  Spinner", None);
+        press(width, &mut frame, &mut app, "#16", None);
         press(width, &mut frame, &mut app, "Search properties", None);
         frame(
             &mut app,

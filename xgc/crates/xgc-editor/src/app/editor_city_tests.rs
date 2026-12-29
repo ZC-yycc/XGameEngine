@@ -297,7 +297,7 @@ impl CityUi {
     ) -> [UiSample; 4] {
         let entity = fixture.targets[target];
         let name = format!("building-000-{:03}", target + 1);
-        let row = self.locate(&format!("{}  {name}", entity.raw()));
+        let row = self.locate(&format!("#{entity}"));
         assert_ne!(self.app.state.selected(), Some(entity));
         let select = self.click(row, track);
         assert_eq!(self.app.state.selected(), Some(entity));

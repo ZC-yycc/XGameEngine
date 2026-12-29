@@ -47,6 +47,13 @@ impl DerefMut for Columns {
 }
 
 impl World {
+    /// 按反射 ID 判断组件是否挂载。编辑器筛选无需为每个候选实体导出字段快照。
+    pub fn has_component(&self, key: xgc_base::EntityKey, component: ComponentId) -> bool {
+        self.meta(key)
+            .and_then(|meta| self.archetypes.get(meta.archetype as usize))
+            .is_some_and(|arch| arch.columns.contains_key(&component))
+    }
+
     /// 含 T 的非空原型的列版本，按查询顺序逐一比较。任一列可写借用都可能
     /// 改变该原型的查询结果。版本只供进程内派生缓存使用，不参与世界哈希和存盘。
     pub fn archetype_versions<T: Component>(&self) -> impl Iterator<Item = u64> + '_ {

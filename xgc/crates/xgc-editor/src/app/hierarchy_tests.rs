@@ -23,6 +23,7 @@ mod project_copy;
 mod projects;
 mod properties;
 mod scripts;
+mod search;
 mod unsaved;
 
 /// 临时目录可能经过短路径或使用另一种大小写。先取得磁盘上的实际位置，
@@ -164,11 +165,11 @@ fn seed() -> (World, EntityId, EntityId) {
 }
 
 fn first_label(first: EntityId) -> String {
-    format!("{}  first child", first.raw())
+    format!("#{first}")
 }
 
 fn last_label(last: EntityId) -> String {
-    format!("{}  last child", last.raw())
+    format!("#{last}")
 }
 
 fn key(key: egui::Key) -> egui::Event {
@@ -207,7 +208,7 @@ fn collapsed_tree_reveals_external_selection_and_maximize_round_trips() {
     let (world, first, _) = seed();
     let mut ui = HierarchyUi::new(world, 1280);
     let output = ui.frame(vec![]);
-    let root = text(&output, "0  #0");
+    let root = text(&output, "#0");
     ui.click(egui::pos2(16., root.y));
     let output = ui.frame(vec![]);
     assert!(visible_text(&output, &first_label(first)).is_none());
@@ -249,7 +250,7 @@ fn hierarchy_search_can_select_an_offscreen_child_without_editing() {
     ui.click(text(&output, "Search objects"));
     ui.frame(vec![egui::Event::Text("LAST child".into())]);
     let output = ui.frame(vec![]);
-    assert!(visible_text(&output, "4  row 4").is_none());
+    assert!(visible_text(&output, "row 4").is_none());
     ui.click(text(&output, &last_label(last)));
     assert_eq!(ui.app.state.selected(), Some(last));
     assert_eq!(ui.app.state.world().state_hash(), hash);
@@ -260,7 +261,7 @@ fn hierarchy_search_can_select_an_offscreen_child_without_editing() {
 fn hierarchy_click_keeps_the_target_under_the_pointer_for_double_click() {
     let (world, _, _) = seed();
     let mut ui = HierarchyUi::new(world, 1280);
-    let label = "17  row 17";
+    let label = "#17";
     let pos = text(&ui.frame(vec![]), label);
     ui.click(pos);
     assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(17)));
@@ -289,7 +290,7 @@ fn hierarchy_release_does_not_select_a_replacement_row() {
     ));
     assert_eq!(replacement.index(), key.index());
     let replacement = world.entity(replacement).unwrap();
-    let label = format!("{}  new child", replacement.raw());
+    let label = format!("#{replacement}");
     let output = ui.button(pos, false);
     assert_eq!(ui.app.state.selected(), None, "松手不能选择复用行的实体");
     ui.click(text(&output, &label));
@@ -301,7 +302,7 @@ fn hierarchy_scrolls_and_selects_in_edit_and_play() {
     let (world, first, last) = seed();
     let mut ui = HierarchyUi::new(world, 1280);
     let output = ui.frame(Vec::new());
-    let unnamed = text(&output, "0  #0");
+    let unnamed = text(&output, "#0");
     let first_label = first_label(first);
     let first_pos = text(&output, &first_label);
     assert!(unnamed.y < first_pos.y);

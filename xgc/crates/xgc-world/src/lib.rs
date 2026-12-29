@@ -603,9 +603,14 @@ impl World {
     }
 
     pub fn count<T: Component>(&self) -> usize {
+        self.count_component(T::ID)
+    }
+
+    /// 按反射 ID 统计已挂载的组件，包含由工程注册的动态列。
+    pub fn count_component(&self, component: ComponentId) -> usize {
         self.archetypes
             .iter()
-            .filter_map(|arch| arch.columns.get(&T::ID))
+            .filter_map(|arch| arch.columns.get(&component))
             .map(|column| column.len())
             .sum()
     }

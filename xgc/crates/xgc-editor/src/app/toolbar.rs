@@ -58,6 +58,7 @@ impl EditorApp<'_> {
         if self.prompt.is_some()
             || ctx.wants_keyboard_input()
             || ctx.memory(|m| m.any_popup_open())
+            || self.tree.menu_open
             || self.gizmo.is_some()
         {
             return;
@@ -92,6 +93,10 @@ impl EditorApp<'_> {
             }
             if pressed(Key::Escape) && self.immersive {
                 self.immersive = false;
+                return;
+            }
+            if pressed(Key::Escape) && !self.object_query.is_empty() {
+                self.cancel_object_search();
                 return;
             }
             if self.state.is_playing() {

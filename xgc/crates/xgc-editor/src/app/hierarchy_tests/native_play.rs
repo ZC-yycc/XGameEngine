@@ -166,7 +166,7 @@ fn native_plugin_editor_play_matches_player() {
     let original_hash = state.world().state_hash();
 
     let mut author = HierarchyUi::with_state(state, 1280);
-    click(&mut author, "9  RustBobber");
+    click(&mut author, "#9");
     assert_eq!(author.app.state.selected(), Some(BOBBER));
     let bobber = author
         .app
@@ -264,7 +264,7 @@ fn native_plugin_editor_play_matches_player() {
         tick(&mut ui, now);
         assert_sample_step(&ui.app.state, "egui", index + 1, hash);
     }
-    click(&mut ui, "8  RustSpinner");
+    click(&mut ui, "#8");
     assert_eq!(ui.app.state.selected(), Some(SPINNER));
     click(&mut ui, "Stop");
     tick(&mut ui, now);

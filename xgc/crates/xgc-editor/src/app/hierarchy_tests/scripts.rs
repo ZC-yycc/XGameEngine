@@ -329,7 +329,7 @@ fn xgame_script_picker_at_three_widths() {
         let mut app = EditorApp::new(state, Default::default());
         let mut frame = super::gpu::frames(width);
         let shot = |step: &str| out.join(format!("{step}-{width}.png"));
-        press(width, &mut frame, &mut app, "16  Spinner", None);
+        press(width, &mut frame, &mut app, "#16", None);
         press(width, &mut frame, &mut app, "Search properties", None);
         frame(&mut app, vec![egui::Event::Text("script.lua".into())], None);
         assert_eq!(mounts(&app.state, ID), [SPIN]);
@@ -393,7 +393,7 @@ fn xgame_script_picker_at_three_widths() {
         app.reset_scene_panels();
         app.refresh_assets();
         assert_eq!(mounts(&app.state, ID), [SPIN, JUMP, tail]);
-        press(width, &mut frame, &mut app, "16  Spinner", None);
+        press(width, &mut frame, &mut app, "#16", None);
         if app.field_query.is_empty() {
             press(width, &mut frame, &mut app, "Search properties", None);
             frame(&mut app, vec![egui::Event::Text("script.lua".into())], None);

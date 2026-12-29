@@ -90,7 +90,7 @@ fn focus_shortcut_and_double_clicks_match_at_three_widths() {
             app.state.select(None);
             let (output, _) = frame(&mut app, tap(egui::Key::Home), None);
             assert_eq!(app.orbit.view(size), home);
-            let row = text(&output, &format!("{raw}  {name}"));
+            let row = text(&output, &format!("#{raw}"));
             for input in double_click(row) {
                 frame(&mut app, input, None);
             }

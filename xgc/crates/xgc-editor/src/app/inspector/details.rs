@@ -61,11 +61,26 @@ impl Details {
 pub(super) struct Context<'a> {
     pub component: u32,
     pub name: &'a str,
+    pub parent: Option<&'a str>,
     pub open: Option<&'a Details>,
     pub action: Cell<Option<InspectorAction>>,
 }
 
 impl Context<'_> {
+    pub fn parent_link(&self, ui: &mut egui::Ui, leaf: &Value) {
+        if let Some(label) = self.parent {
+            if ui
+                .add_sized(ui.available_size(), egui::Button::new(label).truncate())
+                .on_hover_text(label)
+                .clicked()
+            {
+                self.action.set(Some(InspectorAction::Parent));
+            }
+        } else {
+            ui.colored_label(GOLD, format!("父级不可用  {}", describe(leaf)));
+        }
+    }
+
     pub fn showing(&self, path: &str) -> bool {
         self.open.is_some_and(|d| d.path == path)
     }

@@ -4,12 +4,28 @@ use eframe::egui::{self, pos2, vec2};
 use std::collections::{HashMap, HashSet};
 use xgc_world::{Camera, Name, Parent, PrefabInstance, UiElement, World};
 
+mod parents;
+mod row;
+mod search;
+
+fn scroll_style(ui: &mut egui::Ui) {
+    let bar = &mut ui.spacing_mut().scroll;
+    bar.floating_width = 3.;
+    bar.bar_width = 8.;
+    bar.dormant_handle_opacity = 0.45;
+}
+
 #[derive(Default)]
 pub(super) struct Tree {
     stamp: Option<(u64, Option<u64>)>,
     rows: Vec<(EntityId, usize, bool)>,
     collapsed: HashSet<EntityId>,
     visible: Vec<usize>,
+    search: Option<search::Search>,
+    visits: Vec<parents::Visit>,
+    hide_id: bool,
+    input: Option<egui::Id>,
+    pub(super) menu_open: bool,
 }
 
 impl Tree {
@@ -17,6 +33,17 @@ impl Tree {
         let world = state.world();
         let stamp = (world.hierarchy_epoch(), state.play_scene_generation());
         if self.stamp != Some(stamp) {
+            if self
+                .stamp
+                .is_some_and(|(_, generation)| generation != stamp.1)
+            {
+                self.search = None;
+                self.collapsed.clear();
+                self.visits.clear();
+            }
+            if let Some(search) = &mut self.search {
+                search.revision = None;
+            }
             self.rebuild(world, stamp);
         }
     }
@@ -75,7 +102,7 @@ impl Tree {
         self.stamp = Some(stamp);
     }
 
-    fn filter(&mut self, world: &World, query: &str, reveal: Option<EntityId>) {
+    fn unfiltered(&mut self, world: &World, reveal: Option<EntityId>) {
         if let Some(mut id) = reveal {
             for _ in 0..self.rows.len() {
                 let Some(parent) = world.key(id).and_then(|k| world.get::<Parent>(k)) else {
@@ -88,58 +115,143 @@ impl Tree {
         self.visible.clear();
         let mut hidden_below = usize::MAX;
         for (i, &(id, depth, branch)) in self.rows.iter().enumerate() {
-            if query.is_empty() {
-                if depth > hidden_below {
-                    continue;
-                }
-                hidden_below = if branch && self.collapsed.contains(&id) {
-                    depth
-                } else {
-                    usize::MAX
-                };
-            } else if !world
-                .key(id)
-                .and_then(|key| world.get::<Name>(key))
-                .is_some_and(|n| n.value.to_lowercase().contains(query))
-                && !id.to_string().contains(query.trim_start_matches('#'))
-            {
+            if depth > hidden_below {
                 continue;
             }
+            hidden_below = if branch && self.collapsed.contains(&id) {
+                depth
+            } else {
+                usize::MAX
+            };
             self.visible.push(i);
         }
     }
 }
 
 impl EditorApp<'_> {
-    pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
-        let world = self.state.world();
-        self.tree.refresh(&self.state);
-        heading(ui, Icon::Layers, "Hierarchy", self.tree.rows.len());
-        let edit = search(ui, &mut self.object_query, "Search objects");
-        let selected = self.state.selected();
-        let reveal = selected.filter(|_| selected != self.last_selection || edit.changed());
-        self.last_selection = selected;
+    pub(super) fn cancel_object_search(&mut self) {
+        self.tree.clear_search(&mut self.state);
+        self.object_query.clear();
+        // 还原上次查看的位置，即使选择位于折叠分支里，也不在清空时展开它。
+        self.last_selection = self.state.selected();
+    }
+
+    fn reveal_object(&mut self, id: EntityId) {
+        if self.state.world().key(id).is_some() {
+            self.object_query.clear();
+            self.tree.search = None;
+            self.state.select(Some(id));
+            self.last_selection = None;
+        }
+    }
+
+    fn object_filter(&mut self, ui: &mut egui::Ui) -> Option<EntityId> {
+        let key = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        let focused = !self.tree.menu_open
+            && self
+                .tree
+                .input
+                .is_some_and(|id| ui.memory(|m| m.has_focus(id)));
+        let escape = focused && key(egui::Key::Escape);
+        let enter = focused && key(egui::Key::Enter);
+        let down = focused && key(egui::Key::ArrowDown);
+        let up = focused && key(egui::Key::ArrowUp);
+        let was_searching = self.tree.search.is_some();
+        let edit = ui
+            .horizontal(|ui| {
+                let width = (ui.available_width() - 50.).max(56.);
+                let mut edit = ui
+                    .allocate_ui(vec2(width, 26.), |ui| {
+                        ui.set_width(width);
+                        search(ui, &mut self.object_query, "Search objects").on_hover_text(
+                            "输入名称、#编号或 t:组件。上下键预览，Enter 定位，Esc 返回。",
+                        )
+                    })
+                    .inner;
+                let previous = self.object_query.len();
+                self.tree.menu_open = search::filter_menu(
+                    ui,
+                    &self.state,
+                    &mut self.object_query,
+                    &mut self.tree.hide_id,
+                );
+                if previous != 0 && self.object_query.is_empty() {
+                    edit.mark_changed();
+                }
+                edit
+            })
+            .inner;
+        self.tree.input = Some(edit.id);
+        if escape || (was_searching && self.object_query.trim().is_empty() && edit.changed()) {
+            edit.surrender_focus();
+            self.cancel_object_search();
+        }
         let query = self.object_query.trim().to_lowercase();
-        self.tree.filter(world, &query, reveal);
+        if query.is_empty() {
+            // 视口拾取和资产定位也会清空搜索，此时应保留外部指定的新对象。
+            self.tree.search = None;
+            return None;
+        }
+        let changed = self.tree.search(&self.state, &query);
+        let selected = self.state.selected();
+        if enter {
+            if let Some(target) = self.tree.enter_target(selected) {
+                self.reveal_object(target);
+                edit.surrender_focus();
+                return None;
+            }
+        }
+        if up || down {
+            if let Some(id) = self.tree.next_hit(selected, down) {
+                self.state.select(Some(id));
+                return Some(id);
+            }
+        }
+        // 工具栏删除、预制体写回等命令都读取当前选择，不允许操作已被筛掉的对象。
+        if selected.is_some_and(|id| !self.tree.visible.iter().any(|&i| self.tree.rows[i].0 == id))
+        {
+            self.state.select(None);
+        }
+        if changed {
+            self.tree.visible.first().map(|&i| self.tree.rows[i].0)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
+        self.tree.refresh(&self.state);
+        let count_area = heading(ui, Icon::Layers, "Hierarchy", |_| {});
+        let target = self.object_filter(ui);
+        let selected = self.state.selected();
+        let reveal = target.or_else(|| selected.filter(|_| selected != self.last_selection));
+        self.last_selection = selected;
+        let total = self.tree.rows.len();
+        let filtering = self.tree.search.is_some();
+        let count = if let Some(search) = &self.tree.search {
+            format!("{} / {total}", search.hits.len())
+        } else {
+            self.tree.unfiltered(self.state.world(), reveal);
+            total.to_string()
+        };
+        heading_count(ui, count_area, count);
         if self.tree.visible.is_empty() {
             ui.colored_label(
                 MUTED,
-                if query.is_empty() {
-                    "Empty scene"
+                if filtering {
+                    "没有匹配的对象"
                 } else {
-                    "No matching objects"
+                    "场景为空"
                 },
             );
             return;
         }
         let stride = 24.;
+        scroll_style(ui);
         ui.spacing_mut().item_spacing.y = 0.;
         let mut area = egui::ScrollArea::vertical()
-            .id_salt("objects")
+            .id_salt(("objects", filtering, self.state.play_scene_generation()))
             .auto_shrink([false, true]);
-        if edit.changed() {
-            area = area.vertical_scroll_offset(0.);
-        }
         if let Some(id) = reveal {
             if let Some(i) = self
                 .tree
@@ -152,112 +264,55 @@ impl EditorApp<'_> {
                 );
             }
         }
-        let mut focus = false;
+        let mut action = None;
         area.show_rows(ui, stride, self.tree.visible.len(), |ui, rows| {
             for &i in &self.tree.visible[rows] {
                 let (id, depth, has_children) = self.tree.rows[i];
-                let world = self.state.world();
-                let Some(key) = world.key(id) else { continue };
-                let row = self.state.entity_row(id, key);
-                let (symbol, color) = if world.get::<Camera>(key).is_some() {
-                    (Icon::Camera, GOLD)
-                } else if world.get::<PrefabInstance>(key).is_some() {
-                    (Icon::Layers, BLUE)
-                } else if world.get::<UiElement>(key).is_some() {
-                    (Icon::Image, egui::Color32::from_rgb(178, 142, 247))
-                } else if world.get::<MeshRenderer>(key).is_some() {
-                    (Icon::Cube, egui::Color32::from_rgb(137, 194, 239))
-                } else {
-                    (Icon::Details, MUTED)
+                let Some(key) = self.state.world().key(id) else {
+                    continue;
                 };
-                let (_, rect) = ui.allocate_space(vec2(ui.available_width(), stride));
-                let indent = depth.min(6) as f32 * 12.;
-                let arrow =
-                    egui::Rect::from_min_size(rect.min + vec2(indent, 0.), vec2(16., stride));
-                let fold = has_children && query.is_empty();
-                let mut area = rect;
-                if fold {
-                    area.min.x = arrow.right();
+                let row = self.state.entity_row(id, key);
+                let context = self
+                    .tree
+                    .search
+                    .as_ref()
+                    .is_some_and(|s| s.hits.binary_search(&i).is_err());
+                let entry = row::Entry {
+                    row,
+                    depth,
+                    stride,
+                    context,
+                    selected: selected == Some(id),
+                    collapsed: (has_children && !filtering)
+                        .then(|| self.tree.collapsed.contains(&id)),
+                    symbol: row::symbol(self.state.world(), key),
+                    hide_id: self.tree.hide_id,
+                };
+                let (choice, menu_open) = entry.draw(ui, filtering);
+                self.tree.menu_open |= menu_open;
+                if let Some(request) = choice {
+                    action = Some((id, request));
                 }
-                let res = ui.interact(
-                    area,
-                    ui.make_persistent_id(("row", id)),
-                    egui::Sense::click(),
-                );
-                let p = &ui.painter().clone();
-                if selected == Some(id) || res.hovered() || i % 2 == 1 {
-                    p.rect_filled(
-                        rect,
-                        2.,
-                        if selected == Some(id) {
-                            ACTIVE
-                        } else if res.hovered() {
-                            BORDER
-                        } else {
-                            egui::Color32::from_rgb(39, 42, 47)
-                        },
-                    );
-                }
-                if fold {
-                    let collapsed = self.tree.collapsed.contains(&id);
-                    let mut arrow_res = ui.interact(
-                        arrow,
-                        ui.make_persistent_id(("fold", id)),
-                        egui::Sense::click(),
-                    );
-                    arrow_res.rect =
-                        egui::Rect::from_center_size(arrow.center(), egui::Vec2::splat(11.));
-                    egui::collapsing_header::paint_default_icon(
-                        ui,
-                        if collapsed { 0. } else { 1. },
-                        &arrow_res,
-                    );
-                    if arrow_res.clicked() {
-                        if collapsed {
-                            self.tree.collapsed.remove(&id);
-                        } else {
-                            self.tree.collapsed.insert(id);
-                        }
-                    }
-                }
-                let center = pos2(arrow.right() + 9., rect.center().y);
-                glyph(
-                    p,
-                    egui::Rect::from_center_size(center, vec2(15., 15.)),
-                    symbol,
-                    color,
-                );
-                let label = format!("{id}  {}", row.name);
-                let mut job = egui::text::LayoutJob::simple_singleline(
-                    label.clone(),
-                    egui::FontId::proportional(13.),
-                    INK,
-                );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(
-                    (rect.right() - center.x - 26.).max(5.),
-                );
-                let text = p.layout_job(job);
-                p.galley(
-                    pos2(center.x + 15., center.y - text.size().y / 2.),
-                    text,
-                    INK,
-                );
-                if res.clicked() {
-                    self.state.select(Some(id));
-                    // 树内点击后保持行的位置，双击的第二次按下仍命中同一个对象。
-                    self.last_selection = self.state.selected();
-                }
-                if res.double_clicked() && !self.state.is_playing() {
-                    focus = true;
-                }
-                res.on_hover_text(match row.parent {
-                    Some(parent) => format!("{label}  (parent {parent})"),
-                    None => label,
-                });
             }
         });
-        if focus {
-            self.focus_selection();
+        if let Some((id, request)) = action {
+            match request {
+                row::Action::Fold => {
+                    if !self.tree.collapsed.remove(&id) {
+                        self.tree.collapsed.insert(id);
+                    }
+                }
+                row::Action::Choose { focus } => {
+                    self.state.select(Some(id));
+                    // 树内点击后保持行的位置，双击的第二次按下仍命中同一个对象。
+                    self.last_selection = Some(id);
+                    if focus && !self.state.is_playing() {
+                        self.focus_selection();
+                    }
+                }
+                row::Action::Reveal => self.reveal_object(id),
+            }
+            ui.ctx().request_repaint();
         }
     }
 }

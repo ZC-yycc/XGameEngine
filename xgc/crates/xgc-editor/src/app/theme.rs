@@ -303,16 +303,32 @@ pub fn tool(ui: &mut Ui, symbol: Icon, label: &str, color: Color, active: bool) 
     res.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub fn heading(ui: &mut Ui, symbol: Icon, title: &str, count: usize) {
-    ui.horizontal(|ui| {
-        ui.set_height(27.);
-        icon(ui, symbol, BLUE);
-        ui.strong(title);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.colored_label(MUTED, count.to_string());
-        });
-    });
+/// 留出右侧计数区。搜索栏绘制完才能知道本帧的命中数，不能落后一帧。
+pub fn heading(ui: &mut Ui, symbol: Icon, title: &str, actions: impl FnOnce(&mut Ui)) -> Rect {
+    let area = ui
+        .horizontal(|ui| {
+            ui.set_height(27.);
+            icon(ui, symbol, BLUE);
+            ui.strong(title);
+            actions(ui);
+            ui.available_rect_before_wrap()
+        })
+        .inner;
     ui.separator();
+    area
+}
+
+pub fn heading_count(ui: &Ui, area: Rect, count: String) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(count, font, MUTED);
+    let size = text.size();
+    ui.painter()
+        .with_clip_rect(ui.clip_rect().intersect(area))
+        .galley(
+            area.right_center() - vec2(size.x, size.y * 0.5),
+            text,
+            MUTED,
+        );
 }
 
 pub fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
@@ -322,6 +338,8 @@ pub fn search(ui: &mut Ui, query: &mut String, hint: &str) -> egui::Response {
         .inner_margin(egui::Margin::symmetric(6., 1.))
         .stroke(Stroke::new(1., BORDER))
         .show(ui, |ui| {
+            // 空输入也为清除按钮保留底色，首个字符出现时外框宽度不变。
+            ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 icon(ui, Icon::Search, MUTED);
                 let mut edit = ui.add(

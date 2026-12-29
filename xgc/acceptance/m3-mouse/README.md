@@ -9,6 +9,25 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 层级搜索与返回
+
+准备好 XGame 后从仓库根目录执行。以下命令进入 `xgc`，串行跑[交互和布局取样](../../crates/xgc-editor/src/app/hierarchy_tests/search.rs)与[聚焦复验](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)。GPU 用例只读打开原工程。
+
+```powershell
+Set-Location xgc
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_COMPONENT_PROJECT = (Resolve-Path ../projects/XGame).Path
+$env:XGC_FOCUS_PROJECT = $env:XGC_COMPONENT_PROJECT
+New-Item -Force -ItemType Directory -Path "$env:TEMP/xgc-focus" | Out-Null
+cargo test --locked -p xgc-editor --lib hierarchy_tests::search:: -- --include-ignored --nocapture
+cargo test --locked -p xgc-editor --lib focus_shortcut_and_double_clicks_match_at_three_widths -- --ignored
+Set-Location ..
+```
+
+1. 在临时目录 `xgc-hierarchy-navigation` 查看 1280、1440、1920 三档图。搜索 `platform.top`，`matches` 中仅 #15 命中，#13 和 #14 较淡，计数为 1 / 24。连续八帧检查标题、计数、三行编号和视口位置。
+2. 选 #15，`link` 中点 `Platform.Mid #14`，再从 `parent` 点父级到 #13。返回两次取回 #15 和属性查询 `core.parent`。清空层级搜索恢复 Ground。核对 `filter` 的编号开关和组件列表。世界数据、撤销栈与工程文件均不变。
+3. 无 GPU 用例覆盖同名消歧、长编号、组件增删和撤销、折叠与滚动恢复、跨 Play 返回失效。筛掉当前选择后按 Delete 应无操作。布局取样条件和结果见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
