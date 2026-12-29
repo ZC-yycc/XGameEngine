@@ -63,6 +63,9 @@ impl EditorApp<'_> {
                     app.open_resources(slot, None, path);
                 }
             }
+            if app.windows.visible(super::windows::Tab::Assets) {
+                return;
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if tool(ui, Icon::Close, "", MUTED, false)
                     .on_hover_text("Collapse Content Browser")

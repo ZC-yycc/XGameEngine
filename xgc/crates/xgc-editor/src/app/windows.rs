@@ -5,6 +5,7 @@ use eframe::egui::{self, Ui};
 mod docking;
 
 mod layout;
+mod panels;
 mod project;
 mod settings;
 pub(super) use project::settings_error;
@@ -12,6 +13,10 @@ use settings::Settings;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(super) enum Tab {
+    Hierarchy,
+    Inspector,
+    Assets,
+    Log,
     Preferences,
     Project,
     Scenes,
@@ -22,6 +27,10 @@ pub(super) enum Tab {
 impl Tab {
     fn title(self) -> &'static str {
         match self {
+            Self::Hierarchy => "Hierarchy",
+            Self::Inspector => "Inspector",
+            Self::Assets => "Content Browser",
+            Self::Log => "Play Log",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -157,7 +166,7 @@ impl EditorApp<'_> {
 
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Window", |ui| {
-            ui.set_min_width(168.);
+            ui.set_min_width(386.);
             if ui.button("Scene").clicked() {
                 self.windows.restore();
                 self.game.show_scene();
@@ -183,9 +192,7 @@ impl EditorApp<'_> {
                 ui.close_menu();
             }
             if ui.button("Play Log").clicked() {
-                self.diagnostics.open = true;
-                self.immersive = false;
-                self.windows.hide_bottom();
+                self.show_log();
                 ui.close_menu();
             }
             ui.separator();
@@ -213,6 +220,8 @@ impl EditorApp<'_> {
             }
             ui.separator();
             self.windows.layout.buttons(ui, true);
+            ui.separator();
+            self.arrange_menu(ui);
         });
     }
 

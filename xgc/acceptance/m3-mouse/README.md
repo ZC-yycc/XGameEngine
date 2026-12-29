@@ -275,7 +275,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/targ
 $env:RUST_TEST_THREADS = '1'
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/layout-$([guid]::NewGuid())").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored workspace_layout_ independent_tabs_ docked_windows_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored workspace_layout_ independent_tabs_ docked_windows_ resident_panels_
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bins
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_layout.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/native"
 ```
@@ -283,7 +283,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_layout.py --bin xgc/tar
 - 核对三档 `debug-*` 的场景、游戏、资源与日志，检查 `layout-*` 的分类和命令。改场景顺序后切换、重置，找回草稿并取消，清单应逐字节不变。
 - 对照 `tabs-*`、`split-*`、`max-*`、`restored-*`、`right-hidden-*`、`reopen-*`、`together-*` 和 `paused-max.png`。带场景名输入跨区拖动，检查左右插入、单窗放大恢复、关闭保护和底栏找回。保存后在 960 点窗口启动，再拉宽确认原分区和顺序。工具放大时按 1/60 秒推进，暂停后单步，两次各增加一步。
 - 对照三档 `columns-*`，1920 档检查四列和双视口，其余两档保留上下分区。拖动空日志分隔线，临时脚本报错后从窄列打开源码，返回定位实体。检查资源和日志搜索词在打开、收起工具后仍然独立。
-- 原生脚本在隔离目录连续开三个进程，比较场景、游戏和日志所在区域。重启与手动恢复应重现调试布局，临时重置不能改写个人文件，显式保存重置结果后再次启动应恢复默认分区。
+- 对照三档 `menu-tree-*`、`tree-*`、`inspector-*`、`maximize-*`、`assets-*`、`log-*` 和 `log-side-*`。在默认位置与页签内分别放大，确认原选中对象及搜索仍在，文本框输入空格不放大窗口。资源与日志移到同组后用底栏轮换，保留两条不同查询。窄栏 Lua 源码应能返回原记录并定位对象。
+- 原生脚本在隔离目录连续开四个进程，比较场景、游戏和日志所在区域。重启与手动恢复应重现调试布局，临时重置不能改写个人文件，显式保存重置结果后再次启动应恢复默认分区。最后保存层级在右、属性在下的布局，重开并重置，对照 `arranged.png`、`panels.png` 和 `panels-reset.png`。
 - 检查宽屏保存后在窄屏打开、无配置、内容截断、比例越界、文件过大和目录不可写。失败应有提示，修复后可直接重试。复核 XGame 所有文件的修改时间及内容摘要。
 
 ## Scene 与 Game

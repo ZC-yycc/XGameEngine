@@ -232,7 +232,12 @@ impl EditorApp<'_> {
     pub(super) fn hierarchy(&mut self, ui: &mut egui::Ui) {
         self.tree.refresh(&self.state);
         let mut creating = false;
-        let count_area = heading(ui, Icon::Layers, "Hierarchy", |ui| {
+        let title = if self.windows.visible(super::windows::Tab::Hierarchy) {
+            "Objects"
+        } else {
+            "Hierarchy"
+        };
+        let count_area = heading(ui, Icon::Layers, title, |ui| {
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
                 ui.menu_button("New", |ui| {
                     creating = true;

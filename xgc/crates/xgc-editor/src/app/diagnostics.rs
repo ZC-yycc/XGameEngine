@@ -2,6 +2,7 @@
 use super::{
     resource_picker::{source, ResourceAction},
     theme::*,
+    windows::Tab,
     EditorApp,
 };
 use crate::{
@@ -61,15 +62,21 @@ impl Panel {
         self.errors = false;
     }
 
-    fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) -> Option<(Action, Issue)> {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut EditorState,
+        show_hide: bool,
+    ) -> Option<(Action, Issue)> {
         let entries = &state.play_log.entries;
         let mut clear = false;
         let compact = ui.available_width() < 530.;
         let mut controls = |ui: &mut Ui, clear: &mut bool| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if tool(ui, Icon::Close, "", MUTED, false)
-                    .on_hover_text("Hide log")
-                    .clicked()
+                if show_hide
+                    && tool(ui, Icon::Close, "", MUTED, false)
+                        .on_hover_text("Hide log")
+                        .clicked()
                 {
                     self.open = false;
                 }
@@ -280,7 +287,13 @@ fn actions(ui: &mut Ui, state: &EditorState, issue: &Issue) -> Option<Action> {
 }
 
 impl EditorApp<'_> {
+    pub(super) fn home_log(&self) -> bool {
+        self.windows.home(Tab::Log) && self.diagnostics.open
+    }
+
     pub(super) fn diagnostics_button(&mut self, ui: &mut Ui) {
+        let docked = self.windows.visible(Tab::Log);
+        let shown = !self.immersive && (docked || self.home_log() && !self.windows.at_bottom());
         let errors = self
             .state
             .play_log
@@ -293,14 +306,18 @@ impl EditorApp<'_> {
             Icon::Details,
             "Play Log",
             if errors > 0 { AXES[0] } else { BLUE },
-            self.diagnostics.open && !self.windows.at_bottom(),
+            shown,
         )
         .on_hover_text("View Play errors and script reloads")
         .clicked()
         {
-            self.immersive = false;
-            self.diagnostics.open = !self.diagnostics.open || self.windows.at_bottom();
-            self.windows.hide_bottom();
+            if shown && docked {
+                self.windows.hide_tool(Tab::Log);
+            } else if shown {
+                self.diagnostics.open = false;
+            } else {
+                self.show_log();
+            }
         }
         if errors > 0 {
             ui.colored_label(AXES[0], format!("Errors  {errors}"))
@@ -314,6 +331,29 @@ impl EditorApp<'_> {
         ui.set_min_height(ui.available_height());
         if let Some(mut detail) = self.diagnostics.detail.take() {
             let width = ui.available_width();
+            let mut draw_detail = |ui: &mut Ui| {
+                ui.set_min_width(ui.available_width());
+                match &mut detail {
+                    Detail::Plugin => {
+                        egui::ScrollArea::vertical()
+                            .show(ui, |ui| self.plugin_help(ui))
+                            .inner
+                    }
+                    Detail::Source {
+                        path,
+                        script,
+                        line,
+                        reveal,
+                    } => self.source_detail(ui, path, script, *line, std::mem::take(reveal)),
+                }
+            };
+            // 窄停靠区保留日志模型与筛选，先让出宽度给源码，关闭详情后回到原记录。
+            if width < 930. {
+                if !draw_detail(ui) {
+                    self.diagnostics.detail = Some(detail);
+                }
+                return;
+            }
             let close = egui::SidePanel::right("play-details")
                 .frame(
                     egui::Frame::none()
@@ -322,28 +362,16 @@ impl EditorApp<'_> {
                 )
                 .width_range(350.0..=(width - 580.).max(350.))
                 .default_width((width * 0.4).clamp(350., 680.))
-                .show_inside(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    match &mut detail {
-                        Detail::Plugin => {
-                            egui::ScrollArea::vertical()
-                                .show(ui, |ui| self.plugin_help(ui))
-                                .inner
-                        }
-                        Detail::Source {
-                            path,
-                            script,
-                            line,
-                            reveal,
-                        } => self.source_detail(ui, path, script, *line, std::mem::take(reveal)),
-                    }
-                })
+                .show_inside(ui, draw_detail)
                 .inner;
             if !close {
                 self.diagnostics.detail = Some(detail);
             }
         }
-        let Some((action, issue)) = self.diagnostics.draw(ui, &mut self.state) else {
+        let Some((action, issue)) =
+            self.diagnostics
+                .draw(ui, &mut self.state, !self.windows.visible(Tab::Log))
+        else {
             return;
         };
         if let Err(err) = self.diagnostic_action(action, issue) {

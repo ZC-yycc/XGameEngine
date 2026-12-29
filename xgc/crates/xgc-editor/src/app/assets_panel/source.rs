@@ -37,9 +37,16 @@ impl EditorApp<'_> {
             path: path.clone(),
         });
         self.selected_asset = Some(path);
-        self.windows.hide_bottom();
-        self.content_open = Some(true);
-        self.diagnostics.open = false;
+        use crate::app::windows::Tab;
+        if self.windows.docked(Tab::Assets) {
+            self.open_tab(Tab::Assets);
+        } else {
+            self.windows.hide_bottom();
+            self.content_open = Some(true);
+            if self.windows.home(Tab::Log) {
+                self.diagnostics.open = false;
+            }
+        }
         self.status = None;
     }
 

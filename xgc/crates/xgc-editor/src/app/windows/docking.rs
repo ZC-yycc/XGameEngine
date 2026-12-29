@@ -40,6 +40,8 @@ impl Group {
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Groups {
+    pub(super) tree_closed: bool,
+    pub(super) inspector_closed: bool,
     bottom: Group,
     right: Group,
     focus: Zone,
@@ -65,9 +67,11 @@ impl Groups {
     }
 
     pub(super) fn valid(&self) -> bool {
-        [&self.bottom, &self.right]
-            .into_iter()
-            .all(|group| group.active.is_none_or(|tab| group.tabs.contains(&tab)))
+        !(self.tree_closed && self.owner(Tab::Hierarchy).is_some()
+            || self.inspector_closed && self.owner(Tab::Inspector).is_some())
+            && [&self.bottom, &self.right]
+                .into_iter()
+                .all(|group| group.active.is_none_or(|tab| group.tabs.contains(&tab)))
             && self
                 .tabs()
                 .enumerate()
@@ -76,12 +80,23 @@ impl Groups {
 
     pub(super) fn standalone(&mut self) {
         for group in [&mut self.bottom, &mut self.right] {
-            group.tabs.retain(|&t| t == Tab::Preferences);
-            group.active = group.active.and_then(|_| group.tabs.first().copied());
+            group.tabs.retain(|t| {
+                matches!(
+                    t,
+                    Tab::Preferences | Tab::Hierarchy | Tab::Inspector | Tab::Log
+                )
+            });
+            group.active = group.active.and_then(|tab| {
+                if group.tabs.contains(&tab) {
+                    Some(tab)
+                } else {
+                    group.tabs.first().copied()
+                }
+            });
         }
     }
 
-    fn owner(&self, tab: Tab) -> Option<Zone> {
+    pub(super) fn owner(&self, tab: Tab) -> Option<Zone> {
         [Zone::Bottom, Zone::Right]
             .into_iter()
             .find(|&z| self.zone(z).tabs.contains(&tab))
@@ -94,6 +109,14 @@ impl Groups {
             group.tabs.push(tab);
         }
         group.active = Some(tab);
+    }
+
+    pub(super) fn dock(&mut self, tab: Tab, zone: Zone) {
+        if self.owner(tab) != Some(zone) {
+            self.remove(tab);
+        }
+        self.focus = zone;
+        self.select(tab);
     }
 
     pub(super) fn remove(&mut self, tab: Tab) {
@@ -139,7 +162,7 @@ impl Windows {
                 self.groups.place(tab, zone, anchor);
                 self.zoom = None;
             }
-            Some(Change::Zoom(tab)) => self.zoom = tab.filter(|&t| self.groups.owner(t).is_some()),
+            Some(Change::Zoom(tab)) => self.zoom = tab,
             None => {}
         }
     }
@@ -159,7 +182,7 @@ impl Windows {
         }
     }
 
-    pub(super) fn visible(&self, tab: Tab) -> bool {
+    pub(in crate::app) fn visible(&self, tab: Tab) -> bool {
         self.zoom.map_or_else(
             || {
                 [Zone::Bottom, Zone::Right]
@@ -193,7 +216,7 @@ impl Windows {
 impl EditorApp<'_> {
     pub(in crate::app) fn maximized_tool(&mut self, ui: &mut Ui) {
         if let Some(tab) = self.windows.zoom {
-            let zone = self.windows.groups.owner(tab).unwrap();
+            let zone = self.windows.groups.owner(tab).unwrap_or(Zone::Bottom);
             egui::Frame::none()
                 .fill(PANEL)
                 .inner_margin(egui::Margin::symmetric(8., 5.))
@@ -266,6 +289,7 @@ impl EditorApp<'_> {
             _ => true,
         };
         let running = self.windows.exporting();
+        let inspector_home = self.windows.home(Tab::Inspector);
         let mut commands = |ui: &mut Ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 close = ui
@@ -292,7 +316,7 @@ impl EditorApp<'_> {
                     .clicked();
                 if !zoomed {
                     hide = ui
-                        .button(if zone == Zone::Right {
+                        .button(if zone == Zone::Right && inspector_home {
                             "Show Inspector"
                         } else {
                             "Hide"
@@ -301,7 +325,7 @@ impl EditorApp<'_> {
                 }
             });
         };
-        let narrow = ui.available_width() < 830.;
+        let narrow = ui.available_width() < 1120.;
         ui.horizontal_wrapped(|ui| {
             if zoomed {
                 zoom_label(ui, tab, &mut self.windows.change);
@@ -317,17 +341,14 @@ impl EditorApp<'_> {
         }
         ui.separator();
         if close {
-            self.windows.close(tab);
+            self.close_work_tab(tab);
             return;
         }
         if hide {
             self.windows.hide(zone);
             return;
         }
-        let shortcut = ui.rect_contains_pointer(ui.max_rect())
-            && !ui.ctx().wants_keyboard_input()
-            && !ui.memory(|m| m.any_popup_open())
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Space));
+        let shortcut = zoom_shortcut(ui);
         if dock {
             self.windows.change = Some(Change::Place(tab, zone.other(), None));
         } else if zoom || shortcut {
@@ -337,6 +358,9 @@ impl EditorApp<'_> {
             ui.ctx().request_repaint();
         }
         ui.push_id(tab, |ui| match tab {
+            Tab::Hierarchy | Tab::Inspector | Tab::Assets | Tab::Log => {
+                self.resident_panel(ui, tab)
+            }
             Tab::Preferences => self.preferences(ui),
             Tab::Project => self.project_settings(ui),
             Tab::Scenes => self.show_scene_manager(ui),
@@ -344,6 +368,13 @@ impl EditorApp<'_> {
             Tab::Build => self.show_export(ui),
         });
     }
+}
+
+pub(super) fn zoom_shortcut(ui: &Ui) -> bool {
+    ui.rect_contains_pointer(ui.max_rect())
+        && !ui.ctx().wants_keyboard_input()
+        && !ui.memory(|m| m.any_popup_open())
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Space))
 }
 
 fn zoom_label(ui: &mut Ui, tab: Tab, change: &mut Option<Change>) {

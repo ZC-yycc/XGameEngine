@@ -1,12 +1,15 @@
 //! 窗口与离屏截图共用面板顺序、约束、命令与视口矩形。
-use super::{theme::*, EditorApp, GizmoMode};
+use super::{theme::*, windows::Tab, EditorApp, GizmoMode};
 use eframe::egui::{self, vec2, Align, Frame, Layout, Margin, RichText, Ui};
 
 impl EditorApp<'_> {
     pub(super) fn content_visible(&self, ctx: &egui::Context) -> bool {
+        if self.windows.maximized() || self.windows.docked(Tab::Assets) {
+            return !self.immersive && self.windows.visible(Tab::Assets);
+        }
         !self.immersive
             && !self.windows.at_bottom()
-            && (!self.diagnostics.open || self.can_split_bottom(ctx))
+            && (!self.home_log() || self.can_split_bottom(ctx))
             && self
                 .content_open
                 .unwrap_or_else(|| ctx.screen_rect().height() >= 800.)
@@ -19,8 +22,12 @@ impl EditorApp<'_> {
 
     pub(super) fn show_content(&mut self, ctx: &egui::Context) {
         self.content_open = Some(true);
+        if self.windows.docked(Tab::Assets) {
+            self.open_tab(Tab::Assets);
+            return;
+        }
         self.windows.hide_bottom();
-        if !self.can_split_bottom(ctx) {
+        if self.windows.home(Tab::Log) && !self.can_split_bottom(ctx) {
             self.diagnostics.open = false;
         }
         self.immersive = false;
@@ -28,17 +35,14 @@ impl EditorApp<'_> {
 
     pub(super) fn toggle_content(&mut self, ctx: &egui::Context) {
         if self.content_visible(ctx) {
-            self.content_open = Some(false);
+            if self.windows.visible(Tab::Assets) {
+                self.windows.hide_tool(Tab::Assets);
+            } else {
+                self.content_open = Some(false);
+            }
         } else {
             self.show_content(ctx);
         }
-    }
-
-    fn browser_window(&mut self, ui: &mut Ui) {
-        if self.windows.exporting() {
-            ui.disable();
-        }
-        self.assets_panel(ui);
     }
 
     pub(super) fn workspace(
@@ -82,8 +86,10 @@ impl EditorApp<'_> {
             self.column_workspace(ctx);
         } else if !self.immersive && !self.windows.maximized() {
             let width = ctx.screen_rect().width();
-            let show_browser = self.content_visible(ctx) && self.state.project_root().is_some();
-            let show_log = self.diagnostics.open && !self.windows.at_bottom();
+            let show_browser = self.windows.home(Tab::Assets)
+                && self.content_visible(ctx)
+                && self.state.project_root().is_some();
+            let show_log = self.home_log() && !self.windows.at_bottom();
             if show_log {
                 egui::TopBottomPanel::bottom("play-log")
                     .frame(frame(PANEL, 9., 5.))
@@ -101,22 +107,20 @@ impl EditorApp<'_> {
                                 .resizable(true)
                                 .width_range(530.0..=(ui.available_width() - 610.).max(530.))
                                 .default_width(width * 0.48)
-                                .show_inside(ui, |ui| self.browser_window(ui));
+                                .show_inside(ui, |ui| self.resident_panel(ui, Tab::Assets));
                         }
-                        self.diagnostics_panel(ui);
+                        self.resident_panel(ui, Tab::Log);
                     });
             }
-            if !self.work_windows(ctx) {
+            let right = self.work_windows(ctx);
+            if !right && self.windows.home(Tab::Inspector) {
                 egui::SidePanel::right("xgc-inspector")
                     .frame(frame(PANEL, 9., 6.))
                     .default_width((width * 0.255).clamp(330., 412.))
                     .width_range(294.0..=(width * 0.38).max(310.))
                     .show(ctx, |ui| {
                         ui.set_min_width(ui.available_width());
-                        if self.windows.exporting() {
-                            ui.disable();
-                        }
-                        self.inspector(ui);
+                        self.resident_panel(ui, Tab::Inspector);
                     });
             }
             if !show_log && show_browser {
@@ -125,18 +129,15 @@ impl EditorApp<'_> {
                     .resizable(true)
                     .height_range(140.0..=(ctx.available_rect().height() * 0.55).max(145.))
                     .default_height(145.)
-                    .show(ctx, |ui| self.browser_window(ui));
+                    .show(ctx, |ui| self.resident_panel(ui, Tab::Assets));
             }
-            egui::SidePanel::left("xgc-hierarchy")
-                .frame(frame(PANEL, 8., 6.))
-                .default_width((width * 0.174).clamp(212., 292.))
-                .width_range(176.0..=(width * 0.28).max(190.))
-                .show(ctx, |ui| {
-                    if self.windows.exporting() {
-                        ui.disable();
-                    }
-                    self.hierarchy(ui)
-                });
+            if self.windows.home(Tab::Hierarchy) {
+                egui::SidePanel::left("xgc-hierarchy")
+                    .frame(frame(PANEL, 8., 6.))
+                    .default_width((width * 0.174).clamp(212., 292.))
+                    .width_range(176.0..=(width * 0.28).max(190.))
+                    .show(ctx, |ui| self.resident_panel(ui, Tab::Hierarchy));
+            }
         }
         self.advance_particles(ctx);
         self.sync_hud();
@@ -176,23 +177,29 @@ impl EditorApp<'_> {
             .fill(PANEL)
             .inner_margin(Margin::symmetric(8., 6.));
         let width = ctx.screen_rect().width();
-        egui::SidePanel::right("columns-inspector")
-            .frame(panel)
-            .width_range(306.0..=(width * 0.21))
-            .default_width(width * 0.18)
-            .show(ctx, |ui| {
-                ui.set_min_width(ui.available_width());
-                if self.windows.exporting() {
-                    ui.disable();
-                }
-                self.inspector(ui);
-            });
-        if self.content_visible(ctx) && self.state.project_root().is_some() {
+        if self.windows.home(Tab::Inspector) {
+            egui::SidePanel::right("columns-inspector")
+                .frame(panel)
+                .width_range(306.0..=(width * 0.21))
+                .default_width(width * 0.18)
+                .show(ctx, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    self.resident_panel(ui, Tab::Inspector);
+                });
+        }
+        if self.windows.home(Tab::Assets)
+            && self.content_visible(ctx)
+            && self.state.project_root().is_some()
+        {
             egui::SidePanel::right("columns-assets")
                 .frame(panel)
                 .width_range(520.0..=(width * 0.32))
                 .default_width(534.)
-                .show(ctx, |ui| self.browser_window(ui));
+                .show(ctx, |ui| self.resident_panel(ui, Tab::Assets));
+        }
+        let hierarchy = self.windows.home(Tab::Hierarchy);
+        if !hierarchy && !self.home_log() {
+            return;
         }
         egui::SidePanel::right("columns-tree")
             .frame(panel)
@@ -200,7 +207,11 @@ impl EditorApp<'_> {
             .default_width(width * 0.21)
             .show(ctx, |ui| {
                 ui.set_min_width(ui.available_width());
-                if self.diagnostics.open {
+                if !hierarchy {
+                    self.resident_panel(ui, Tab::Log);
+                    return;
+                }
+                if self.home_log() {
                     let height = ui.available_height();
                     egui::TopBottomPanel::bottom("columns-log")
                         .frame(
@@ -211,12 +222,9 @@ impl EditorApp<'_> {
                         .resizable(true)
                         .height_range(164.0..=(height * 0.65).max(170.))
                         .default_height(height * 0.43)
-                        .show_inside(ui, |ui| self.diagnostics_panel(ui));
+                        .show_inside(ui, |ui| self.resident_panel(ui, Tab::Log));
                 }
-                if self.windows.exporting() {
-                    ui.disable();
-                }
-                self.hierarchy(ui);
+                self.resident_panel(ui, Tab::Hierarchy);
             });
     }
 

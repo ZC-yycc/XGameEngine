@@ -543,3 +543,30 @@ fn independent_tabs_narrow_log_links_to_lua_and_can_resize_with_no_events() {
     click(&mut ui, "Find Entity");
     assert_eq!(ui.app.state.selected(), Some(ID));
 }
+
+#[test]
+fn resident_panels_narrow_source_keeps_filter_and_entity() {
+    let (_tmp, mut ui) = editor("function update(ctx)\n error('hook failed')\nend");
+    super::projects::panels::arrange(&mut ui, "Play Log", "Right");
+    click(&mut ui, "Play");
+    let start = Instant::now();
+    for t in [0, 20] {
+        ui.app
+            .tick_play(&ui.ctx, start + std::time::Duration::from_millis(t), None);
+    }
+    assert!(ui.app.state.is_paused());
+    click(&mut ui, "Search logs");
+    ui.frame(vec![egui::Event::Text("hook".into())]);
+    let screen = ui.frame(vec![]);
+    assert!(text(&screen, "View Source").x > 740.);
+    click(&mut ui, "View Source");
+    let screen = ui.frame(vec![]);
+    assert!(ui.app.prompt.is_none());
+    assert!(text(&screen, " error('hook failed')").x > 740.);
+    assert!(visible_text(&screen, "View Source").is_none());
+    click(&mut ui, "Close Source");
+    text(&ui.frame(vec![]), "hook");
+    click(&mut ui, "Find Entity");
+    assert_eq!(ui.app.state.selected(), Some(ID));
+    assert!(ui.app.state.is_paused());
+}

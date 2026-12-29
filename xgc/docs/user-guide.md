@@ -110,9 +110,10 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 在工具栏点 **Window** 打开窗口。默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
 
-- **Dock Right** 把当前页签移到右侧，**Dock Bottom** 移回底部。两区可以各显示一个工具。把页签拖到另一个标题的左半边或右半边，蓝线指示松手后插入的位置。右侧用 **Show Inspector** 切回属性栏。窄于 1000 点时临时合并到底部，拉宽后恢复原分区。
+- 在 **Window** 的 **Arrange Panels** 表里找到 **Hierarchy**、**Inspector**、**Content Browser** 或 **Play Log**。点 **Right** 或 **Bottom** 把它移入对应的页签组。**Close** 关闭面板，**Home** 找回并放回默认位置。保存个人布局后，重启也会沿用位置和关闭状态。
+- **Dock Right** 把当前页签移到右侧，**Dock Bottom** 移回底部。两区可以各显示一个工具。把页签拖到另一个标题的左半边或右半边，蓝线指示松手后插入的位置。属性栏仍在默认位置时，右侧的 **Show Inspector** 可切回属性栏。窄于 1000 点时临时合并到底部，拉宽后恢复原分区。
 - 点 **Maximize**、双击当前页签或把指针停在工具内按 `Shift+Space` 放大。点 **Restore** 或在文本框外按 `Esc` 恢复。游戏继续模拟，画面隐藏时不收取游戏输入，顶栏仍可暂停、单步和停止。
-- **Hide** 暂时收起。底部打开 **Play Log** 或 **Content Browser** 时也会收起这组页签。从 **Window** 重新打开即可继续。按 `F11` 最大化视口，再按一次恢复。
+- **Hide** 暂时收起。在底栏点 **Play Log** 或 **Content Browser** 可切回所在页签并保留查询。面板留在原位时，底栏按钮会收起底部页签组。窄栏查看脚本时用 **Close Source** 回到原筛选。按 `F11` 最大化视口，再按一次恢复。
 - 宽度达到 1200 点时可以同时打开 **Content Browser** 和 **Play Log**，拖动两者之间的分隔线调整宽度。查看日志详情时底部让给日志，关闭详情后恢复资源栏。
 - **Editor Preferences** 用搜索框查字段或分类，例如输入 `snap`。查看[场景工具偏好](#场景工具偏好)和[个人布局](#个人布局)。
 - **Project Settings** 可[编辑工程名、画面、输入、物理层和资源位置](#工程设置)。点 **Open Scene List** 可编辑启动场景和构建顺序。
