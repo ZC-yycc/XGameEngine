@@ -20,22 +20,27 @@ impl super::Renderer {
     ) -> Arc<wgpu::Texture> {
         let settings = self.ssao;
         if !settings.is_enabled() {
-            if let Some(stage) = self.ssao_stage.as_mut() {
+            if let Some(stage) = self.targets.ssao_stage.as_mut() {
                 // 关掉时整份释放 AO / scratch（留着白占显存）。
                 stage.release();
             }
             return source.clone();
         }
         let sample_count = self.scene_sample_count(context);
-        if let Some(stage) = self.ssao_stage.as_mut() {
+        if let Some(stage) = self.targets.ssao_stage.as_mut() {
             stage.set_sample_count(sample_count);
         }
-        if self.ssao_stage.is_none() {
-            self.ssao_stage = Some(crate::ssao::SsaoStage::new(context));
+        if self.targets.ssao_stage.is_none() {
+            self.targets.ssao_stage = Some(crate::ssao::SsaoStage::new(context));
         }
-        let stage = self.ssao_stage.as_mut().expect("刚确保过 SSAO 阶段");
+        let stage = self
+            .targets
+            .ssao_stage
+            .as_mut()
+            .expect("刚确保过 SSAO 阶段");
         // 深度视图与阶段状态是 Renderer 的不同字段：分开借，避免整份再借一次。
         let depth = &self
+            .targets
             .depth
             .as_ref()
             .expect("SSAO 之前必须先建好深度目标")
@@ -54,7 +59,8 @@ impl super::Renderer {
 
     /// 当前 AO 目标尺寸（诊断 / 回归：换尺寸重建、关掉即释放）。
     pub fn ssao_target_size(&self) -> Option<(u32, u32)> {
-        self.ssao_stage
+        self.targets
+            .ssao_stage
             .as_ref()
             .and_then(|stage| stage.target_size())
     }

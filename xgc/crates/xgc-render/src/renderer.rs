@@ -67,7 +67,21 @@ pub struct RenderStats {
     pub env_map_passes: usize,
 }
 
+pub use view::SceneView;
+
+/// 只分开依赖画幅的附件与时序历史，两台相机共用模型、贴图、预取和设备。
+#[derive(Default)]
+pub struct ViewTargets {
+    hdr: Option<hdr::HdrStage>,
+    bloom_stage: Option<BloomStage>,
+    fxaa_stage: Option<FxaaStage>,
+    depth: Option<DepthTarget>,
+    taa_stage: Option<crate::taa::TaaStage>,
+    ssao_stage: Option<crate::ssao::SsaoStage>,
+}
+
 pub struct Renderer {
+    targets: ViewTargets,
     cache: RenderCache,
     visibility: super::visibility::Visibility,
     meshes: MeshCache,
@@ -95,7 +109,6 @@ pub struct Renderer {
     /// 本帧要画的粒子（模拟层在帧循环里算好，渲染只消费四边形）。
     particles: Vec<xgc_world::ParticleQuad>,
     particle_pipeline: Option<(wgpu::TextureFormat, u32, super::particles::ParticlePipeline)>,
-    hdr: Option<hdr::HdrStage>,
     /// 显式指定的场景采样数；`None` 跟适配器（`GpuContext::scene_sample_count`）。
     sample_count: Option<u32>,
     lod_bias: f32,
@@ -105,11 +118,8 @@ pub struct Renderer {
     shadow_resolution: u32,
     /// 画面设置里的光晕节：开着时场景在 tone-map 前多跑一遍三级光晕链。
     bloom: BloomSettings,
-    bloom_stage: Option<BloomStage>,
     /// 画面设置里的 FXAA 节：开着时 tone-map 先写 LDR scratch，再由 FXAA 平滑到显示目标。
     fxaa: FxaaSettings,
-    fxaa_stage: Option<FxaaStage>,
-    depth: Option<DepthTarget>,
     images: HashMap<String, Option<ImageData>>,
     ui_layout: UiLayoutTree,
     ui_overlay: Option<(wgpu::TextureFormat, TrianglePipeline)>,
@@ -122,10 +132,8 @@ pub struct Renderer {
     shadow_settings: ShadowSettings,
     /// 画面设置里的时间抗锯齿：默认关，关着时不建历史、相机不抖动。
     taa: TaaSettings,
-    taa_stage: Option<crate::taa::TaaStage>,
     /// 画面设置里的 SSAO 节：开着时场景色在光晕之前先乘一遍遮蔽。
     ssao: SsaoSettings,
-    ssao_stage: Option<crate::ssao::SsaoStage>,
     /// 解析天空的 GPU 预过滤（环境镜面 split-sum 的第一项）与 BRDF 表（第二项）。
     env_map: Option<crate::env_map::EnvMapStage>,
 }
@@ -164,6 +172,7 @@ fn scissor_rect(clip: [f32; 4], viewport: [f32; 2]) -> Option<[u32; 4]> {
 impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
+            targets: ViewTargets::default(),
             cache: RenderCache::new(),
             visibility: Default::default(),
             meshes,
@@ -185,17 +194,13 @@ impl Renderer {
             text_pipeline: None,
             particles: Vec::new(),
             particle_pipeline: None,
-            hdr: None,
             sample_count: None,
             lod_bias: 1.0,
             exposure: EXPOSURE_DEFAULT,
             tone_map: ToneMapMode::default(),
             shadow_resolution: DEFAULT_SHADOW_RESOLUTION,
             bloom: BloomSettings::default(),
-            bloom_stage: None,
             fxaa: FxaaSettings::default(),
-            fxaa_stage: None,
-            depth: None,
             images: HashMap::new(),
             ui_layout: UiLayoutTree::default(),
             ui_overlay: None,
@@ -205,9 +210,7 @@ impl Renderer {
             sky: SkySettings::default(),
             shadow_settings: ShadowSettings::default(),
             taa: TaaSettings::default(),
-            taa_stage: None,
             ssao: SsaoSettings::default(),
-            ssao_stage: None,
             env_map: None,
         }
     }
@@ -257,7 +260,7 @@ impl Renderer {
         };
         if self.sample_count != Some(count) {
             self.sample_count = Some(count);
-            self.depth = None;
+            self.targets.depth = None;
         }
     }
 
@@ -370,7 +373,7 @@ impl Renderer {
                 ),
             ));
         }
-        let depth = &self.depth.as_ref().unwrap().view;
+        let depth = &self.targets.depth.as_ref().unwrap().view;
         let Some((_, _, pipeline)) = self.particle_pipeline.as_ref() else {
             return Ok(0);
         };
@@ -452,7 +455,7 @@ impl Renderer {
             .map(|stage| stage.prepare(context, &self.sky, sun))
             .unwrap_or(0);
         let (env_cube, brdf_lut, env_sampler) = self.env_map.as_ref().unwrap().views();
-        let depth = &self.depth.as_ref().unwrap().view;
+        let depth = &self.targets.depth.as_ref().unwrap().view;
         let draws = list.len();
         // 全静态场景（没有任何 SkeletonPose）不可能走 GPU 蒙皮路径：直接把整条 items
         // 交给 cpu_list，省掉 50k 份 DrawItem 的二次分配与搬移。带姿态项的场景仍走

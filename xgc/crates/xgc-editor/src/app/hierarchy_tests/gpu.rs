@@ -6,6 +6,15 @@ pub(super) fn frames(
     width: u32,
 ) -> impl FnMut(&mut EditorApp<'_>, Vec<egui::Event>, Option<&Path>) -> (egui::FullOutput, egui::Rect)
 {
+    frames_at(width, 720, Instant::now)
+}
+
+pub(super) fn frames_at(
+    width: u32,
+    height: u32,
+    now: impl Fn() -> Instant,
+) -> impl FnMut(&mut EditorApp<'_>, Vec<egui::Event>, Option<&Path>) -> (egui::FullOutput, egui::Rect)
+{
     let ctx = egui::Context::default();
     super::super::install_fonts(&ctx);
     ctx.style_mut(|style| style.animation_time = 0.);
@@ -33,11 +42,12 @@ pub(super) fn frames(
             0.035
         };
         let mut rect = egui::Rect::NOTHING;
+        let play_scene = app.state.play_scene_generation();
         let mut output = ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(width as f32, 720.),
+                    egui::vec2(width as f32, height as f32),
                 )),
                 time: Some(time),
                 events,
@@ -47,7 +57,7 @@ pub(super) fn frames(
                 app.workspace(ctx, |app, ui| {
                     rect = ui.available_rect_before_wrap();
                     app.ensure_viewport(app.render_size(ui), &mut painter, || gpu.take().unwrap());
-                    app.canvas(ui, Instant::now(), None).unwrap();
+                    app.canvas(ui, now(), play_scene).unwrap();
                 });
             },
         );
@@ -61,7 +71,7 @@ pub(super) fn frames(
                 &ctx,
                 &mut painter,
                 output.clone(),
-                [width, 720],
+                [width, height],
                 path,
             )
             .unwrap();

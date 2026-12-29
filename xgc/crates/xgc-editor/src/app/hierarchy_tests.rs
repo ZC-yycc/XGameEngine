@@ -15,6 +15,7 @@ mod camera;
 mod components;
 mod creation;
 mod focus;
+mod game;
 mod gpu;
 mod hud;
 mod hud_buttons;

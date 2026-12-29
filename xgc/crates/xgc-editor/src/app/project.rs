@@ -216,6 +216,7 @@ impl EditorApp<'_> {
         self.tree = Default::default();
         self.source_audition = Default::default();
         self.camera_preview.reset();
+        self.game.invalidate();
         self.show_collision = false;
         self.particle_preview = None;
         self.hud = None;
@@ -273,6 +274,7 @@ impl EditorApp<'_> {
 
     pub(super) fn reset_asset_renderer(&mut self) {
         self.camera_preview.invalidate();
+        self.game.invalidate();
         // 纹理与 GPU 连接可复用，但模型缓存和资源解析器绑定工程根，窗口尺寸不变也要替换。
         if let Some(mut v) = self.viewport.take() {
             v.renderer = self.project_renderer(&v.context);

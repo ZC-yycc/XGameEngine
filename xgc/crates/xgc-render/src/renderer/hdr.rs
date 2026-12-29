@@ -428,7 +428,8 @@ impl super::Renderer {
         width: u32,
         height: u32,
     ) -> Arc<wgpu::Texture> {
-        self.hdr
+        self.targets
+            .hdr
             .get_or_insert_with(|| HdrStage::new(context))
             .scene_texture(context, width, height)
     }
@@ -439,7 +440,8 @@ impl super::Renderer {
         context: &GpuContext,
         sample_count: u32,
     ) -> SceneViews {
-        self.hdr
+        self.targets
+            .hdr
             .get_or_insert_with(|| HdrStage::new(context))
             .scene_views(context, sample_count)
     }
@@ -457,17 +459,22 @@ impl super::Renderer {
         let exposure = self.exposure;
         if bloom.is_enabled() {
             let stage = self
+                .targets
                 .bloom_stage
                 .get_or_insert_with(|| crate::bloom::BloomStage::new(context));
             stats.passes += stage.render(context, scene, bloom, exposure);
-        } else if let Some(stage) = self.bloom_stage.as_mut() {
+        } else if let Some(stage) = self.targets.bloom_stage.as_mut() {
             // 当 `intensity == 0` 时释放整条链，避免占用显存，
             // 也避免把上一轮的残留视图绑进 tone-map。
             stage.release();
         }
         // 关着时链已被释放（`views()` 回 `None`），这里退化成绑场景纹理占位：
         // 强度写 0，着色器整段分支跳过，绑什么都不会被采样。
-        let glow = self.bloom_stage.as_ref().and_then(|stage| stage.views());
+        let glow = self
+            .targets
+            .bloom_stage
+            .as_ref()
+            .and_then(|stage| stage.views());
         let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
         let format = output.format();
         // 开启 TAA 时关闭 FXAA，显示空间只保留一种抗锯齿。
@@ -480,6 +487,7 @@ impl super::Renderer {
         // 关着：tone-map 直接写显示目标，scratch 整份丢掉（不养显存）。
         let (tone_view, tone_source) = if fxaa.is_enabled() {
             let stage = self
+                .targets
                 .fxaa_stage
                 .get_or_insert_with(|| crate::fxaa::FxaaStage::new(context));
             // 暂存按**显示目标**的尺寸与格式建：FXAA 是显示空间的后处理，
@@ -488,7 +496,7 @@ impl super::Renderer {
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             (view, Some(texture))
         } else {
-            if let Some(stage) = self.fxaa_stage.as_mut() {
+            if let Some(stage) = self.targets.fxaa_stage.as_mut() {
                 stage.release();
             }
             (
@@ -496,7 +504,8 @@ impl super::Renderer {
                 None,
             )
         };
-        self.hdr
+        self.targets
+            .hdr
             .as_mut()
             .expect("HDR 目标必须先完成场景渲染")
             .present(
@@ -514,7 +523,7 @@ impl super::Renderer {
         stats.passes += 1;
         if let Some(source) = tone_source {
             let target = output.create_view(&wgpu::TextureViewDescriptor::default());
-            let stage = self.fxaa_stage.as_mut().expect("刚建过 FXAA 阶段");
+            let stage = self.targets.fxaa_stage.as_mut().expect("刚建过 FXAA 阶段");
             stats.passes += stage.present(context, &source, &target, format);
         }
     }
@@ -524,7 +533,8 @@ impl super::Renderer {
 impl super::Renderer {
     /// 测试检查关闭光晕后中间链是否完整释放。
     pub(crate) fn bloom_chain_size(&self) -> Option<(u32, u32)> {
-        self.bloom_stage
+        self.targets
+            .bloom_stage
             .as_ref()
             .and_then(|stage| stage.chain_size())
     }

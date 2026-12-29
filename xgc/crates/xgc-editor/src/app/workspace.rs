@@ -132,8 +132,12 @@ impl EditorApp<'_> {
             .frame(Frame::none().fill(BASE))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.;
-                frame(PANEL, 6., 4.).show(ui, |ui| self.viewport_bar(ui));
-                canvas(self, ui);
+                let scene = self.view_layout(ui);
+                let mut view = ui.new_child(egui::UiBuilder::new().max_rect(scene));
+                if self.game.scene_visible {
+                    frame(PANEL, 6., 4.).show(&mut view, |ui| self.viewport_bar(ui));
+                }
+                canvas(self, &mut view);
             });
         self.source_audition
             .end_frame(&self.state, self.prompt.is_some());
@@ -289,21 +293,21 @@ impl EditorApp<'_> {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
             ui.set_height(28.);
+            if self.game.image.is_some() && wide {
+                if ui
+                    .selectable_label(!self.game.active, "Scene")
+                    .on_hover_text("Maximize Scene   F11")
+                    .clicked()
+                {
+                    self.game.active = false;
+                    self.immersive = true;
+                }
+                ui.separator();
+            }
             if !small {
-                if tool(
-                    ui,
-                    Icon::Camera,
-                    if self.state.is_playing() {
-                        "Game"
-                    } else {
-                        "Perspective"
-                    },
-                    MUTED,
-                    false,
-                )
-                .on_hover_text("Reset View   Home")
-                .clicked()
-                    && !self.state.is_playing()
+                if tool(ui, Icon::Camera, "Perspective", MUTED, false)
+                    .on_hover_text("Reset View   Home")
+                    .clicked()
                 {
                     self.orbit = super::navigation::Orbit::from_world(self.state.world());
                 }
@@ -354,6 +358,7 @@ impl EditorApp<'_> {
                     .on_hover_text("Maximize Viewport   F11")
                     .clicked()
                 {
+                    self.game.active = false;
                     self.immersive = !self.immersive;
                 }
                 if ui

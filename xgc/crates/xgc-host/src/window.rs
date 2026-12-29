@@ -124,16 +124,18 @@ pub fn fit_viewport(available: Rect, size: [u32; 2]) -> Option<Rect> {
         .then(|| Rect::from_center_size(available.center(), size * scale))
 }
 
-fn logical_point(viewport: Rect, point: Pos2) -> Option<[f32; 2]> {
+fn logical_point(viewport: Rect, point: Pos2, size: [u32; 2]) -> Option<[f32; 2]> {
     let offset = point - viewport.min;
     viewport.contains(point).then_some([
-        offset.x * DEFAULT_UI_VIEWPORT[0] as f32 / viewport.width(),
-        offset.y * DEFAULT_UI_VIEWPORT[1] as f32 / viewport.height(),
+        offset.x * size[0] as f32 / viewport.width(),
+        offset.y * size[1] as f32 / viewport.height(),
     ])
 }
 
 #[derive(Default)]
 pub struct WindowInput {
+    resolution: Option<[u32; 2]>,
+    blocked_keys: Vec<Key>,
     gameplay: InputState,
     gameplay_edges: Vec<InputEdge>,
     pressed_mouse_in_viewport: [bool; MOUSE_BUTTONS.len()],
@@ -150,6 +152,31 @@ pub struct WindowInput {
 }
 
 impl WindowInput {
+    pub fn set_resolution(&mut self, size: [u32; 2]) {
+        let next = (size != DEFAULT_UI_VIEWPORT).then_some(size);
+        if self.resolution != next {
+            self.resolution = next;
+            self.pointer = None;
+            self.discard_ui_edges();
+        }
+    }
+
+    /// 工作窗口失焦时清空捕获，已按住的键只发一次松开。
+    /// 返回游戏不能把在搜索框里按住的键当作新的按下。
+    pub fn release(&mut self, ctx: &egui::Context) {
+        self.blocked_keys.clear();
+        ctx.input(|i| self.blocked_keys.extend(i.keys_down.iter().copied()));
+        let previous = std::mem::take(&mut self.gameplay);
+        self.gameplay
+            .append_edges_since(&previous, &mut self.gameplay_edges);
+        self.pressed_mouse_in_viewport.fill(false);
+        self.pointer = None;
+        self.primary_down = false;
+        self.pointer_delta = [0.; 2];
+        self.scroll = [0.; 2];
+        self.discard_ui_edges();
+    }
+
     pub fn sample(&mut self, ctx: &egui::Context, viewport: Option<Rect>) {
         ctx.input(|input| {
             if !input.focused
@@ -167,18 +194,24 @@ impl WindowInput {
                 self.primary_down = false;
                 return;
             }
-            let next_pointer = input
-                .pointer
-                .hover_pos()
-                .and_then(|pos| logical_point(viewport?, pos));
+            self.blocked_keys.retain(|key| input.key_down(*key));
+            let next_pointer = input.pointer.hover_pos().and_then(|pos| {
+                logical_point(
+                    viewport?,
+                    pos,
+                    self.resolution.unwrap_or(DEFAULT_UI_VIEWPORT),
+                )
+            });
             if viewport.is_some() {
                 if let (Some(previous), Some(current)) = (self.pointer, next_pointer) {
                     self.pointer_delta[0] += current[0] - previous[0];
                     self.pointer_delta[1] += current[1] - previous[1];
                 }
-                let wheel = input.raw_scroll_delta;
-                self.scroll[0] += wheel.x;
-                self.scroll[1] += wheel.y;
+                if next_pointer.is_some() {
+                    let wheel = input.raw_scroll_delta;
+                    self.scroll[0] += wheel.x;
+                    self.scroll[1] += wheel.y;
+                }
             } else {
                 self.pointer_delta = [0.0; 2];
                 self.scroll = [0.0; 2];
@@ -230,13 +263,17 @@ impl WindowInput {
                         modifiers,
                         ..
                     } => {
+                        self.blocked_keys.retain(|k| *k != key);
                         self.record_key(key, pressed, modifiers, viewport.is_some());
                     }
                     _ => {}
                 }
             }
             for &(key, code) in KEY_CODES {
-                self.set_key(code, input.key_down(key));
+                self.set_key(
+                    code,
+                    input.key_down(key) && !self.blocked_keys.contains(&key),
+                );
             }
         });
     }
@@ -248,7 +285,13 @@ impl WindowInput {
         button: PointerButton,
         pressed: bool,
     ) {
-        let point = viewport.and_then(|viewport| logical_point(viewport, pos));
+        let point = viewport.and_then(|viewport| {
+            logical_point(
+                viewport,
+                pos,
+                self.resolution.unwrap_or(DEFAULT_UI_VIEWPORT),
+            )
+        });
         if button == PointerButton::Primary && viewport.is_some() {
             self.pointer_edges.push(if pressed {
                 UiPointerEdge::Press(point)
@@ -350,6 +393,7 @@ impl WindowInput {
             self.pointer_edges.insert(0, UiPointerEdge::Release(None));
         }
         HostUiInput {
+            viewport: self.resolution,
             position: self.pointer,
             primary_down: self.primary_down,
             pointer_edges: std::mem::take(&mut self.pointer_edges),

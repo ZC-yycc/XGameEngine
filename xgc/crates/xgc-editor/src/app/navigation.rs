@@ -9,6 +9,7 @@ use xgc_world::World;
 #[cfg(test)]
 mod tests;
 
+#[derive(Clone)]
 pub(super) struct Orbit {
     pending_focus: Option<(EntityId, Option<Bounds>)>,
     center: [f32; 3],

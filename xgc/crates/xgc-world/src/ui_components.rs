@@ -422,6 +422,8 @@ pub enum UiPointerEdge {
 /// 宿主每个固定步送入的设备状态，独立于可序列化的 `UiInput`。
 #[derive(Debug, Default, PartialEq)]
 pub struct HostUiInput {
+    /// 宿主选择的逻辑画幅。只影响当前固定步的布局和命中，不进入世界数据。
+    pub viewport: Option<[u32; 2]>,
     pub position: Option<[f32; 2]>,
     pub primary_down: bool,
     pub pointer_edges: Vec<UiPointerEdge>,

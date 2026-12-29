@@ -22,7 +22,7 @@ impl super::Renderer {
         let Some((_, _, sky_pipeline)) = self.sky_pipeline.as_ref() else {
             return;
         };
-        let depth = &self.depth.as_ref().unwrap().view;
+        let depth = &self.targets.depth.as_ref().unwrap().view;
         let sun = (lighting.sun_intensity > 0.0).then(|| {
             let [x, y, z] = lighting.sun_direction;
             ([-x, -y, -z], lighting.sun_color)

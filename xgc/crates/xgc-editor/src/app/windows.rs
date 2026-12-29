@@ -111,6 +111,18 @@ impl EditorApp<'_> {
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Window", |ui| {
             ui.set_min_width(168.);
+            if ui.button("Scene").clicked() {
+                self.game.show_scene();
+                self.immersive = false;
+                ui.close_menu();
+            }
+            if ui.button("Game").clicked() {
+                self.game.open();
+                self.immersive = false;
+                self.hud = None;
+                ui.close_menu();
+            }
+            ui.separator();
             if ui
                 .add_enabled(
                     self.state.project_root().is_some(),

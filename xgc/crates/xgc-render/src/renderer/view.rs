@@ -9,6 +9,12 @@ use crate::gpu::{GpuContext, GpuError};
 
 use super::{CameraMatrices, RenderStats, Renderer};
 
+pub struct SceneView<'a> {
+    pub texture: &'a wgpu::Texture,
+    pub camera: (Mat4, [f32; 3]),
+    pub selected: Option<EntityId>,
+}
+
 impl Renderer {
     /// 按当前画质和视图查询已驻留的模型。游戏视图传 None，沿用运行时的相机选择。
     /// 属性面板不应为查看金属度而重新解码模型，或改变流式加载的淘汰顺序。
@@ -48,9 +54,70 @@ impl Renderer {
         world: &World,
         text: &GameText,
     ) -> Result<RenderStats, GpuError> {
+        self.game_frame(context, target, world, text, None)
+            .map(|(game, _)| game)
+    }
+
+    /// 编辑器预览与播放器走同一个游戏帧。即使绘制失败也要换回观察机位的附件。
+    pub fn render_preview(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        text: &GameText,
+        targets: &mut super::ViewTargets,
+        scene: Option<SceneView<'_>>,
+    ) -> Result<(RenderStats, Option<RenderStats>), GpuError> {
+        std::mem::swap(&mut self.targets, targets);
+        let result = self.game_frame(
+            context,
+            target,
+            world,
+            text,
+            scene.map(|s| (s, &mut *targets)),
+        );
+        std::mem::swap(&mut self.targets, targets);
+        result
+    }
+
+    fn game_frame(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        text: &GameText,
+        scene: Option<(SceneView<'_>, &mut super::ViewTargets)>,
+    ) -> Result<(RenderStats, Option<RenderStats>), GpuError> {
         let camera = game_view_projection(world, target.width(), target.height());
-        let stats = self.render_view(context, target, world, camera, None)?;
-        self.finish_hud(context, target, world, text, stats)
+        self.ensure_frame_targets(context, target)?;
+        self.begin_model_frame(context, world, camera.1);
+        // 以游戏相机决定预取，第二台相机继续使用本帧已固定的模型，最后统一回收。
+        let result = self
+            .render_camera(context, target, world, camera, None)
+            .and_then(|game| {
+                let stats = if let Some((scene, targets)) = scene {
+                    std::mem::swap(&mut self.targets, targets);
+                    let result = self
+                        .ensure_frame_targets(context, scene.texture)
+                        .and_then(|()| {
+                            self.render_camera(
+                                context,
+                                scene.texture,
+                                world,
+                                scene.camera,
+                                scene.selected,
+                            )
+                        });
+                    std::mem::swap(&mut self.targets, targets);
+                    Some(result?)
+                } else {
+                    None
+                };
+                Ok((game, stats))
+            });
+        self.end_model_frame(context, world, camera.1);
+        let (game, scene) = result?;
+        Ok((self.finish_hud(context, target, world, text, game)?, scene))
     }
 
     /// 截图沿用场景相机或顺光自动取景，并按场景包围球计算裁剪面。
@@ -91,12 +158,25 @@ impl Renderer {
         (view_proj, eye): (Mat4, [f32; 3]),
         selected: Option<EntityId>,
     ) -> Result<RenderStats, GpuError> {
-        let width = target.width();
-        let height = target.height();
         // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
         self.ensure_frame_targets(context, target)?;
         self.begin_model_frame(context, world, eye);
-        let result = self.with_prepared_list(
+        let result = self.render_camera(context, target, world, (view_proj, eye), selected);
+        self.end_model_frame(context, world, eye);
+        result
+    }
+
+    fn render_camera(
+        &mut self,
+        context: &GpuContext,
+        target: &wgpu::Texture,
+        world: &World,
+        (view_proj, eye): (Mat4, [f32; 3]),
+        selected: Option<EntityId>,
+    ) -> Result<RenderStats, GpuError> {
+        let width = target.width();
+        let height = target.height();
+        self.with_prepared_list(
             context,
             target,
             world,
@@ -125,10 +205,7 @@ impl Renderer {
                 }
                 Ok(stats)
             },
-        );
-        // 无论本帧成功与否都要收尾：清驻留标记 / 按预算淘汰 / 同步 GPU 淘汰 / 发起下一次预取。
-        self.end_model_frame(context, world, eye);
-        result
+        )
     }
 
     fn finish_hud(

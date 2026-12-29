@@ -94,7 +94,7 @@ pub use morph::MorphTargets;
 pub use msaa::preferred_sample_count;
 pub use pipeline::{RenderCache, RoundedMeshDraw, TrianglePipeline};
 pub use prefetch::PrefetchWait;
-pub use renderer::{RenderStats, Renderer};
+pub use renderer::{RenderStats, Renderer, SceneView, ViewTargets};
 pub use resources::{ResourceDesc, ResourceKind, ResourceTable, ResourceUsage};
 pub use shadow::{fit_directional_shadow, SHADOW_DEPTH_BIAS, SHADOW_RESOLUTION};
 pub use shot::{

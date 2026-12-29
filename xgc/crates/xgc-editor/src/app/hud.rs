@@ -34,7 +34,7 @@ fn element(world: &World, id: EntityId) -> Option<&UiElement> {
     world.has::<UiLayout>(key).then(|| world.get(key))?
 }
 
-fn load_text(state: &EditorState, language: Language) -> Result<GameText, String> {
+pub(super) fn load_text(state: &EditorState, language: Language) -> Result<GameText, String> {
     if state.asset_root().is_none() {
         return Ok(GameText {
             language,
@@ -53,7 +53,7 @@ fn load_text(state: &EditorState, language: Language) -> Result<GameText, String
 }
 
 // 只显示项目提供的译文。单语工程也要正确标出预览的实际语言。
-fn preview_languages(text: &mut GameText) -> Vec<Language> {
+pub(super) fn preview_languages(text: &mut GameText) -> Vec<Language> {
     let languages: Vec<_> = Language::ALL
         .into_iter()
         .filter(|lang| {

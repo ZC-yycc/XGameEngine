@@ -45,7 +45,11 @@ impl System for UiLayoutSystem {
 
     fn run(&mut self, world: &mut World, _dt: f32) {
         LAYOUT_TREE.with_borrow_mut(|tree| {
-            tree.resolve(world, self.viewport);
+            let viewport = world
+                .host_ui_input()
+                .and_then(|input| input.viewport)
+                .map_or(self.viewport, |size| size.map(|v| v as f32));
+            tree.resolve(world, viewport);
             for (key, result) in tree.resolved() {
                 if let Some(layout) = world.get_mut::<UiLayout>(key) {
                     *layout = result;

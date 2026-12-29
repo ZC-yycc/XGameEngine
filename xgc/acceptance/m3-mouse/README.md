@@ -212,6 +212,26 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 从构建窗口进入场景列表，输入多语言名称，切回构建。未提交的顺序或名称必须阻止导出、换工程和直接退出。回到场景列表应保留输入。取消后核对清单。目录冲突保留原文件和撤销历史。
 - 对照 `line`、`trust`。源码高亮第 37 行，左侧列表可操作，停止后保留记录，清空后关闭详情。查看插件帮助不得授予运行权限。复验前后核对源工程每个文件的修改时间和内容摘要。
 
+## Scene 与 Game
+
+从仓库根运行，先构建独立播放器。用[双视图操作](../../docs/user-guide.md#scene-与-game)复查 `dual-*`、`play-*` 和原生实窗。命令中的 `xgc/target` 按本机 Cargo 输出位置替换。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-player --bins
+$env:XGC_PLAYER = (Resolve-Path xgc/target/debug/xgc-player.exe).Path
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/game-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture game_window_ log_search_does game_view_cost
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_game_view.py --out "$env:XGC_WINDOWS_OUTPUT/native"
+Pop-Location
+```
+
+- 在三档 XGame 展示场景中检查 #16 的手柄不进入游戏画面。检查两个纹理独立、居中、互不遮挡，原工程的文件内容和修改时间不变。没有插件授权时只预览，不从工程清单获取授权。
+- [GPU 回归](../../crates/xgc-editor/src/app/hierarchy_tests/game.rs)用无插件的临时关卡对照独立播放器的三步世界哈希与完整 RGBA。按固定时间检查 Lua 计数、暂停单步、转动视角和停止恢复。另在无相机场景切换竖屏、缩放，检查按钮、黑边和日志搜索时的按键释放。
+- [实窗复验](scripts/verify_game_view.py)仅操作新进程，将展示关的相机、地面和 Spinner 提取到隔离副本。比较两个画面在单步前后和停止前后的像素，核对脚本与世界文件。
+
 ## 编辑器语言与按钮交互
 
 在仓库根目录执行。最后一条需要 GPU 与[准备好的 XGame](../../../README.md#编辑项目源码)。对照[操作步骤](../../docs/user-guide.md#测试-hud-按钮)，核对截图前后工程文件哈希和修改时间。

@@ -262,6 +262,10 @@ impl EditorState {
     }
 
     pub fn step(&mut self) -> Result<Option<FrameRecord>, String> {
+        self.step_at(xgc_sim::DEFAULT_UI_VIEWPORT)
+    }
+
+    pub(crate) fn step_at(&mut self, size: [u32; 2]) -> Result<Option<FrameRecord>, String> {
         let Some(session) = self.play.as_mut().filter(|session| session.paused) else {
             return Ok(None);
         };
@@ -270,7 +274,14 @@ impl EditorState {
         }
         session.runner.discard_action_edges();
         let generation = session.runner.scene_generation();
-        let result = session.runner.step();
+        let result = if size == xgc_sim::DEFAULT_UI_VIEWPORT {
+            session.runner.step()
+        } else {
+            session.runner.step_with_ui_input(xgc_world::HostUiInput {
+                viewport: Some(size),
+                ..Default::default()
+            })
+        };
         session.after_step(
             generation,
             &result,

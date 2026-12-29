@@ -34,13 +34,16 @@ impl super::Renderer {
     ) -> Mat4 {
         let settings = self.taa;
         if !settings.is_enabled() {
-            if let Some(stage) = self.taa_stage.as_mut() {
+            if let Some(stage) = self.targets.taa_stage.as_mut() {
                 stage.release();
             }
             return view_proj;
         }
         let sample_count = self.scene_sample_count(context);
-        let stage = self.taa_stage.get_or_insert_with(|| TaaStage::new(context));
+        let stage = self
+            .targets
+            .taa_stage
+            .get_or_insert_with(|| TaaStage::new(context));
         stage.set_sample_count(context, sample_count);
         let jitter = stage.begin_frame((width, height));
         jitter_projection(view_proj, jitter_to_ndc(jitter, (width, height)))
@@ -62,11 +65,16 @@ impl super::Renderer {
         let size = (scene.width(), scene.height());
         let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
         let depth = &self
+            .targets
             .depth
             .as_ref()
             .expect("TAA 解析前必须先建好深度目标")
             .view;
-        let stage = self.taa_stage.as_mut().expect("taa_begin 已建好阶段");
+        let stage = self
+            .targets
+            .taa_stage
+            .as_mut()
+            .expect("taa_begin 已建好阶段");
         let (resolved, passes) = stage.resolve(
             context,
             ResolveInput {
@@ -87,14 +95,14 @@ impl super::Renderer {
     /// 相机瞬移 / 切场景后调用：保留历史纹理、清重投影状态，下一帧直通当前帧。
     /// 现在还没有调用方（编辑器视口接相机跳转时用），但合同先钉住。
     pub fn reset_taa_history(&mut self) {
-        if let Some(stage) = self.taa_stage.as_mut() {
+        if let Some(stage) = self.targets.taa_stage.as_mut() {
             stage.reset_history();
         }
     }
 
     /// 重投影状态是否刚被重置（诊断 / 回归用；关着 TAA 时恒为真）。
     pub fn taa_reprojection_is_reset(&self) -> bool {
-        match self.taa_stage.as_ref() {
+        match self.targets.taa_stage.as_ref() {
             Some(stage) => stage.reprojection_is_reset(),
             None => true,
         }
@@ -103,7 +111,8 @@ impl super::Renderer {
     /// 当前 TAA 历史纹理尺寸（`None` = 没建历史）；诊断与回归用来确认"关着不建、
     /// 换尺寸重建、关掉即释放"。
     pub fn taa_history_size(&self) -> Option<(u32, u32)> {
-        self.taa_stage
+        self.targets
+            .taa_stage
             .as_ref()
             .and_then(|stage| stage.history_size())
     }

@@ -60,7 +60,7 @@ impl Renderer {
         render: impl FnOnce(&mut Self, Arc<DrawList>) -> Result<T, GpuError>,
     ) -> Result<T, GpuError> {
         // 稳态只查一次 HDR 目标。TAA 抖动在抽取成功后才推进，不能拿未抖动矩阵预判。
-        let parallel = self.hdr.is_none()
+        let parallel = self.targets.hdr.is_none()
             && self.cache.instanced.is_empty()
             && !self.taa.is_enabled()
             && world.count::<MeshRenderer>() >= MIN_INSTANCES
@@ -98,7 +98,7 @@ impl Renderer {
             let list = self.prepared_list(world, eye, selected)?;
             self.shadow = shadow.ok().map(|job| job.join().unwrap());
             self.env_map = env.ok().map(|job| job.join().unwrap());
-            self.hdr = hdr.ok().map(|job| job.join().unwrap());
+            self.targets.hdr = hdr.ok().map(|job| job.join().unwrap());
             self.cache.instanced.install(pipeline);
             render(self, list)
         })

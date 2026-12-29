@@ -2,6 +2,69 @@
 use super::{click, egui, enter, fs, static_project, text, EditorState, HierarchyUi};
 
 #[test]
+fn game_window_opens_beside_the_edit_view_without_starting_play() {
+    let project = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1280);
+    let before = ui.app.state.world().world_data();
+    click(&mut ui, "Window");
+    click(&mut ui, "Game");
+    let output = ui.frame(vec![]);
+    assert!(text(&output, "Perspective").y < text(&output, "Game").y);
+    let jump = text(&output, "Tabs").y - text(&output, "Game").y;
+    assert!(jump.abs() < 2., "停靠控件换行 {jump} px");
+    assert!(!ui.app.state.is_playing());
+    assert!(ui.app.prompt.is_none());
+    assert_eq!(before, ui.app.state.world().world_data());
+}
+
+#[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT、XGC_WINDOWS_OUTPUT"]
+fn game_window_at_three_widths() {
+    use super::super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let state = EditorState::load(&root, false).unwrap();
+        let mut app = EditorApp::new(state, Default::default());
+        app.state.select(Some(xgc_base::EntityId::from_raw(16)));
+        let before = app.state.world().world_data();
+        for label in ["Window", "Game"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("dual-{width}.png"))),
+        );
+        let views: Vec<_> = screen
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(m) if matches!(m.texture_id, egui::TextureId::User(_)) => {
+                    Some((m.texture_id, m.calc_bounds().intersect(s.clip_rect)))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(views.len(), 2, "{views:?}");
+        assert_ne!(views[0].0, views[1].0);
+        assert!(views
+            .iter()
+            .all(|(_, r)| r.width() > 200. && r.height() > 110.));
+        assert!(!views[0].1.intersects(views[1].1));
+        let offset = views[1].1.center().x - views[0].1.center().x;
+        assert!(offset.abs() < 1., "Game 偏离场景列中心 {offset} px");
+        assert_eq!(app.state.world().world_data(), before);
+    }
+}
+
+#[test]
 fn docked_windows_keep_scene_interactive_and_protect_pending_order() {
     let project = static_project();
     let manifest = project.0.join("project.xgc");

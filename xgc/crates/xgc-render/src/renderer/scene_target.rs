@@ -34,7 +34,7 @@ impl Renderer {
         height: u32,
     ) -> Result<(), GpuError> {
         let sample_count = self.scene_sample_count(context);
-        if self.depth.as_ref().is_some_and(|depth| {
+        if self.targets.depth.as_ref().is_some_and(|depth| {
             depth.width == width && depth.height == height && depth.sample_count == sample_count
         }) {
             return Ok(());
@@ -56,7 +56,7 @@ impl Renderer {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.depth = Some(DepthTarget {
+        self.targets.depth = Some(DepthTarget {
             width,
             height,
             sample_count,

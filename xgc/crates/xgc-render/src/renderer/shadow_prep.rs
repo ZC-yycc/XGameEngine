@@ -41,7 +41,7 @@ impl super::Renderer {
         target: &wgpu::Texture,
     ) -> Result<(), GpuError> {
         self.ensure_depth(context, target.width(), target.height())?;
-        // 天空管线要在拿 `self.depth` 的不可变借用之前建好（之后只剩读）。
+        // 天空管线要在拿 `self.targets.depth` 的不可变借用之前建好（之后只剩读）。
         if self.sky.enabled {
             let format = target.format();
             let sample_count = self.scene_sample_count(context);

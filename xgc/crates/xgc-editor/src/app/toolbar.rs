@@ -47,6 +47,12 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if super::game::Game::keyboard_focus(ctx) {
+            if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
+                self.immersive = !self.immersive;
+            }
+            return;
+        }
         if self.prompt.is_some()
             || self.windows.exporting()
             || ctx.wants_keyboard_input()
@@ -306,7 +312,7 @@ impl EditorApp<'_> {
             .inner
             .clicked()
         {
-            self.status = match self.state.step() {
+            self.status = match self.state.step_at(self.game.size) {
                 Ok(Some(record)) => Some(format!(
                     "frame={} hash={:016x}",
                     record.frame, record.state_hash

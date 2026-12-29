@@ -10,6 +10,7 @@ mod component_picker;
 mod diagnostics;
 #[cfg(windows)]
 mod export_game;
+mod game;
 mod hud;
 mod inspector;
 mod navigation;
@@ -101,6 +102,7 @@ pub struct EditorApp<'a> {
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
+    game: game::Game,
     camera_preview: camera_preview::Preview,
     show_collision: bool,
     particle_preview: Option<particles::Preview>,
@@ -288,6 +290,7 @@ impl<'a> EditorApp<'a> {
             close_confirmed: false,
             fonts_installed: false,
             viewport: None,
+            game: Default::default(),
             camera_preview: Default::default(),
             show_collision: false,
             particle_preview: None,
@@ -353,6 +356,7 @@ impl<'a> EditorApp<'a> {
             .is_some_and(|viewport| viewport.size == size)
         {
             self.prepare_camera_preview(painter);
+            self.prepare_game(painter);
             return;
         }
         let (renderer, context) = match self.viewport.take() {
@@ -376,6 +380,7 @@ impl<'a> EditorApp<'a> {
             context,
         });
         self.prepare_camera_preview(painter);
+        self.prepare_game(painter);
     }
 
     fn viewport_texture(
@@ -438,6 +443,9 @@ impl<'a> EditorApp<'a> {
                 .renderer
                 .apply_project_settings(&viewport.context, render, quality);
             viewport.renderer.reset_taa_history();
+            if let Some(pic) = &mut self.game.picture {
+                pic.targets = Default::default();
+            }
             viewport.quality = Some(quality);
         }
         if let Err(err) = self.orbit.apply_focus(
@@ -448,13 +456,38 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
-        let result = if let Some(play) = &self.state.play {
-            viewport.renderer.render_game(
-                &viewport.context,
-                &viewport.texture,
-                play.runner.world(),
-                play.runner.game_text(),
-            )
+        let result = if let Some(pic) = self
+            .game
+            .picture
+            .as_mut()
+            .filter(|_| !matches!(self.game.text, Some(Err(_))))
+        {
+            let text = match &self.state.play {
+                Some(play) => play.runner.game_text(),
+                None => self
+                    .game
+                    .text
+                    .as_ref()
+                    .ok_or("No preview text")?
+                    .as_ref()
+                    .map_err(|err| format!("Cannot load Game text. {err}"))?,
+            };
+            let scene = self.game.scene_visible.then(|| xgc_render::SceneView {
+                texture: &viewport.texture,
+                camera: self.orbit.view(viewport.size),
+                selected: highlighted,
+            });
+            viewport
+                .renderer
+                .render_preview(
+                    &viewport.context,
+                    &pic.texture,
+                    self.state.world(),
+                    text,
+                    &mut pic.targets,
+                    scene,
+                )
+                .map(|(game, _)| game)
         } else if let Some(canvas) = &self.hud {
             viewport.renderer.render_game(
                 &viewport.context,
@@ -632,11 +665,11 @@ impl<'a> EditorApp<'a> {
     }
 
     fn render_size(&self, ui: &egui::Ui) -> [u32; 2] {
-        if self.state.is_playing() {
-            return DEFAULT_UI_VIEWPORT;
-        }
         if let Some(canvas) = &self.hud {
             return canvas.size;
+        }
+        if !self.game.scene_visible {
+            return self.viewport.as_ref().map_or([1, 1], |v| v.size);
         }
         let size = ui.available_size() * ui.ctx().pixels_per_point();
         let factor = (4096. / size.max_elem()).min(1.);
@@ -653,7 +686,10 @@ impl<'a> EditorApp<'a> {
         let (id, size) = (viewport.id, viewport.size);
         let available = ui.available_rect_before_wrap();
         let rect = fit_viewport(available, size);
-        self.tick_play(ui.ctx(), now, rect);
+        // egui 会为布局重复执行同一帧。设备边沿和模拟时钟只交给首遍。
+        if ui.ctx().output(|o| o.num_completed_passes == 0) {
+            self.tick_play(ui.ctx(), now, self.game.image);
+        }
         if self.hud.is_some() && !self.state.is_playing() {
             return self.hud_canvas(ui, available, id);
         }
@@ -661,6 +697,14 @@ impl<'a> EditorApp<'a> {
             if let Some(viewport) = &mut self.viewport {
                 viewport.renderer.reset_taa_history();
             }
+            if let Some(pic) = &mut self.game.picture {
+                pic.targets = Default::default();
+            }
+        }
+        let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
+        if !self.game.scene_visible {
+            self.gizmo = None;
+            return self.draw_views(ui);
         }
         let Some(rect) = rect.filter(|r| r.is_positive()) else {
             return Ok(());
@@ -675,17 +719,12 @@ impl<'a> EditorApp<'a> {
                     .is_some_and(|p| panel.contains(p))
             })
         });
-        if !self.state.is_playing() && !over_preview {
+        if !over_preview {
             self.navigate(&response, size);
         }
-        self.render_viewport()?;
+        self.draw_views(ui)?;
         let painter = ui.painter_at(rect);
-        painter.image(
-            id,
-            rect,
-            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            egui::Color32::WHITE,
-        );
+        painter.image(id, rect, uv, egui::Color32::WHITE);
         if self.state.is_playing() {
             self.gizmo = None;
         } else {
@@ -744,7 +783,12 @@ impl<'a> EditorApp<'a> {
             self.play_input = WindowInput::default();
             return;
         }
-        self.play_input.sample(ctx, viewport);
+        self.play_input.set_resolution(self.game.size);
+        if self.game.focused {
+            self.play_input.sample(ctx, viewport);
+        } else {
+            self.play_input.release(ctx);
+        }
         if self.state.is_paused() {
             if self.last_play_update.take().is_some() {
                 self.play_audio.clear();
@@ -765,7 +809,9 @@ impl<'a> EditorApp<'a> {
                 if switched {
                     self.play_audio.clear();
                 }
-                self.play_audio.submit(samples);
+                if !self.game.muted {
+                    self.play_audio.submit(samples);
+                }
             },
         ) {
             Ok(Some(wait)) => ctx.request_repaint_after(wait.saturating_sub(now.elapsed())),
