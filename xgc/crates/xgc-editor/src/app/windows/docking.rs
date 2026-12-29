@@ -153,7 +153,56 @@ pub(super) enum Change {
     Zoom(Option<Tab>),
 }
 
+// 临时查看资源只借用一个停靠区。返回时不能重新打开已关闭的页签，
+// 或把浏览期间调整的整个布局覆盖掉。
+pub(in crate::app) struct SourceReturn {
+    owner: Option<Zone>,
+    active: Option<Tab>,
+    zoom: Option<Tab>,
+    focus: Zone,
+}
+
 impl Windows {
+    pub(in crate::app) fn source_return(&self) -> SourceReturn {
+        let owner = self.groups.owner(Tab::Assets);
+        let zone = owner.unwrap_or(if self.compact {
+            self.groups.focus
+        } else {
+            Zone::Bottom
+        });
+        SourceReturn {
+            owner,
+            active: self.groups.zone(zone).active,
+            zoom: self.zoom,
+            focus: self.groups.focus,
+        }
+    }
+
+    pub(in crate::app) fn return_from_source(&mut self, spot: SourceReturn) {
+        let owner = self.groups.owner(Tab::Assets);
+        if owner != spot.owner || self.zoom.is_some_and(|t| t != Tab::Assets) {
+            return;
+        }
+        let zone = owner.unwrap_or(if self.compact {
+            spot.focus
+        } else {
+            Zone::Bottom
+        });
+        let group = self.groups.zone_mut(zone);
+        if group.active != owner.map(|_| Tab::Assets) {
+            return;
+        }
+        if spot.active.is_none_or(|tab| group.tabs.contains(&tab)) {
+            group.active = spot.active;
+            self.groups.focus = spot.focus;
+        }
+        self.zoom = spot.zoom.filter(|&t| {
+            self.docked(t)
+                || matches!(t, Tab::Hierarchy | Tab::Inspector | Tab::Log | Tab::Assets)
+                    && self.home(t)
+        });
+    }
+
     // 同一帧的两个停靠区必须看到同一份布局，尤其不能在松开鼠标的那一帧画两次同一页。
     pub(in crate::app) fn begin_frame(&mut self, width: f32) {
         self.compact = width < 1000.;

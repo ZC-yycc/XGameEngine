@@ -128,4 +128,11 @@ pub(super) fn press(
     for pressed in [true, false] {
         frame(app, vec![pointer(pos, pressed)], None);
     }
+    // 单击要跨过双击时限，仍由真实工作区处理到期动作。
+    for _ in 0..12 {
+        if app.pending_pick.is_none() {
+            break;
+        }
+        frame(app, vec![], None);
+    }
 }

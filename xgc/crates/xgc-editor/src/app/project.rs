@@ -207,6 +207,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_scene_panels(&mut self) {
+        self.pending_pick = None;
         self.leave_source();
         self.object_query.clear();
         self.field_query.clear();

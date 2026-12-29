@@ -21,6 +21,7 @@ mod hud;
 mod hud_buttons;
 mod inspector_target;
 mod instances;
+mod locate;
 mod materials;
 mod mixed;
 mod models;
@@ -117,7 +118,18 @@ impl<'a> HierarchyUi<'a> {
 
     fn click(&mut self, pos: egui::Pos2) -> egui::FullOutput {
         self.button(pos, true);
-        self.button(pos, false)
+        let output = self.button(pos, false);
+        // 单击文件要等系统双击间隔结束。双击和中途换选测试直接使用原始按下与松开。
+        if self.app.pending_pick.is_some() {
+            let time = self.ctx.input(|i| i.time)
+                + self.ctx.options(|o| o.input_options.max_double_click_delay)
+                + 0.01;
+            self.input(egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            });
+        }
+        output
     }
 
     fn scroll_to(&mut self, target: &str, delta: f32) -> egui::FullOutput {

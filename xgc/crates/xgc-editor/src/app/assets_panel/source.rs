@@ -3,6 +3,7 @@ use super::{egui, tool, AssetKind, EditorApp, Icon, INK};
 use xgc_base::EntityId;
 
 pub(in crate::app) struct SourceVisit {
+    location: crate::app::windows::SourceReturn,
     selected: Option<String>,
     content: Option<bool>,
     diagnostics: bool,
@@ -30,7 +31,12 @@ impl EditorApp<'_> {
             self.status = Some(format!("Source not in the asset list  {path}"));
             return;
         }
+        self.visit_source(path);
+    }
+
+    pub(in crate::app) fn visit_source(&mut self, path: String) {
         self.source_visit = Some(SourceVisit {
+            location: self.windows.source_return(),
             selected: self.selected_asset.take(),
             content: self.content_open,
             diagnostics: self.diagnostics.open,
@@ -52,6 +58,7 @@ impl EditorApp<'_> {
 
     pub(in crate::app) fn leave_source(&mut self) {
         if let Some(visit) = self.source_visit.take() {
+            self.windows.return_from_source(visit.location);
             self.selected_asset = visit
                 .selected
                 .filter(|path| self.assets.iter().flatten().any(|a| a.path == *path));

@@ -1,5 +1,6 @@
 //! 底部与右侧各自容纳一组页签。切换页签只改变可见性，草稿与任务归所属窗口。
 use super::{scene_manager::SceneManager, theme::*, EditorApp};
+pub(super) use docking::SourceReturn;
 use docking::{Change, Groups, Zone};
 use eframe::egui::{self, Ui};
 mod docking;

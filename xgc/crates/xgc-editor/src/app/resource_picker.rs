@@ -11,11 +11,19 @@ use xgc_base::EntityId;
 mod audio;
 pub(super) use audio::SourceAudition;
 mod geometry;
+mod navigation;
+pub(super) use navigation::Pending;
 pub(super) mod source;
 
 pub(super) enum ResourceAction {
     ToggleColor,
     Pick,
+    Click {
+        rect: egui::Rect,
+        deadline: f64,
+        now: f64,
+        paired: bool,
+    },
     Drop(String),
 }
 
@@ -55,6 +63,7 @@ impl ResourceField<'_> {
             None => ("Broken reference".into(), AXES[0]),
         };
         let script = matches!(self.slot, Binding::Script(_));
+        let file = path.is_some_and(|p| !p.starts_with("builtin://"));
         let size = if !self.slot.affects_viewport() || !self.selected {
             vec2(
                 ui.available_width(),
@@ -88,12 +97,34 @@ impl ResourceField<'_> {
             if let Some(asset) = res.dnd_release_payload::<AssetEntry>() {
                 self.action
                     .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
+            } else if file && res.clicked_by(egui::PointerButton::Primary) {
+                let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+                // 帧耗超过两次释放的间隔时，响应只有一个 clicked。仍核对两次释放都在文件按钮内。
+                let paired = ui.input(|i| i.events.iter().filter(|e| matches!(e,
+                    egui::Event::PointerButton {pos,button:egui::PointerButton::Primary,pressed:false,..}
+                    if res.rect.contains(*pos)
+                )).nth(1).is_some());
+                self.action.set(Some((
+                    self.slot,
+                    ResourceAction::Click {
+                        rect: res.rect,
+                        deadline: ui.input(|i| i.time) + delay,
+                        now: ui.input(|i| i.time),
+                        paired,
+                    },
+                )));
+                ui.ctx().request_repaint();
             } else if res.clicked() {
                 self.action.set(Some((self.slot, ResourceAction::Pick)));
             }
         }
+        let hint = if file {
+            "Double-click to locate in Content Browser\n"
+        } else {
+            ""
+        };
         res.on_hover_text(format!(
-            "{}\n{reference}\nClick to select or drop {} from the Content Browser",
+            "{}\n{reference}\n{hint}Click to select or drop {} from the Content Browser",
             path.unwrap_or(self.slot.label()),
             self.slot.extensions()
         ));
@@ -183,6 +214,12 @@ impl EditorApp<'_> {
     ) -> Result<(), String> {
         let library = self.resources.as_ref().ok_or("No asset folder open")?;
         match action {
+            ResourceAction::Click {
+                rect,
+                deadline,
+                now,
+                paired,
+            } => self.click_reference(id, slot, rect, deadline, now, paired),
             ResourceAction::ToggleColor => {
                 if self.state.selected() == Some(id) {
                     self.original_color = self.highlighted_entity();
@@ -278,6 +315,12 @@ impl EditorApp<'_> {
         }
         self.state.select(Some(id));
         self.object_query.clear();
+        if let Some(pin) = self.state.inspector_pin().filter(|pin| *pin != id) {
+            self.status = Some(format!(
+                "Selected #{id}    Inspector locked to #{pin}. Unlock to follow selection."
+            ));
+            return;
+        }
         self.field_query = slot.component_name().into();
         self.last_selection = None;
         self.reveal_field = Some(slot);

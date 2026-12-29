@@ -170,6 +170,21 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - 内置字段帮助和悬停提示使用英文。检查位置详情显示 **Position relative to the parent**，逐层遍历内置清单，覆盖列表、枚举与嵌套字段。插件说明保留原文。
 - 另测父子同时修改后保存重开、单轴键盘修改、连续拖动撤销与重做、重复重置无额外历史、父级环整组拒绝、锁定时仅重置锁定对象。
 
+## 双击引用定位
+
+沿用[属性目标锁定](#属性目标锁定)的环境变量和构建命令。从仓库根目录运行，实窗用独立的 XGame 副本和 100% 缩放。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_locate_ locate_source_by_guid_without_replacing_filters_or_placement
+Push-Location xgc
+python -B -X utf8 acceptance/m3-mouse/scripts/verify_reference.py --out "$env:XGC_WINDOWS_OUTPUT/reference"
+Pop-Location
+```
+
+- 三档对照 `field-material` 与 `material`、`field-model` 与 `model`、`field-script` 与 `script`。从 Ground、Fox、Spinner 的字段定位各自的文件。脚本路径应为 `Scripts/Spinner.lua`，不能选中 Components 下的同名文件。返回后原筛选、选择及关闭状态不变。
+- 同一 GUID 和同名短路径分别验证。第一次点击后加入搜索顺序靠前的同名音频，再删去两个候选，检查重新解析和缺失反馈。覆盖两次点击处于同一帧、换选中断单击、锁定后反查、右侧停靠与最大化返回。
+- 实窗查看 `start`、`located`、`returned` 和 `single`，双击文件名后应只显示 Concrete 资源卡和完整路径，返回后单击应能打开材质选择器。浏览前后核对源工程和副本。
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。

@@ -25,7 +25,7 @@ fn pulse(path: &Path) {
     xgc_sim::write_wav_mono(path, 8000, &samples).unwrap();
 }
 
-fn workspace(reference: &str) -> (Scratch, HierarchyUi<'static>) {
+pub(super) fn workspace(reference: &str) -> (Scratch, HierarchyUi<'static>) {
     let tmp = static_project();
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     let mut data = xgc_store::load_world(&src.join("scenes/showcase.json")).unwrap();
