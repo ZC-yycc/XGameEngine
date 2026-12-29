@@ -1,11 +1,16 @@
 //! 设置命令只接受可编辑字段。存档身份、插件、场景登记和实体号段始终由原会话负责。
-use super::{write_manifest, ProjectManifest, ProjectSession};
+use super::{write_manifest, ProjectContent, ProjectManifest, ProjectSession};
 use crate::{Result, StoreError};
+use xgc_base::layer::CollisionLayers;
 use xgc_base::render_settings::{RenderQuality, ToneMapMode, MAX_EXPOSURE, MIN_EXPOSURE};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProjectSettings {
     pub name: String,
+    pub input: Option<String>,
+    pub content: ProjectContent,
+    pub search_paths: Vec<String>,
+    pub layers: CollisionLayers,
     pub exposure: f32,
     pub tone_map: ToneMapMode,
     pub lod_bias: f32,
@@ -16,6 +21,10 @@ impl From<&ProjectManifest> for ProjectSettings {
     fn from(p: &ProjectManifest) -> Self {
         Self {
             name: p.name.clone(),
+            input: p.input.clone(),
+            content: p.content.clone(),
+            search_paths: p.search_paths.clone(),
+            layers: p.layers.clone(),
             exposure: p.render.exposure,
             tone_map: p.render.tone_map,
             lod_bias: p.render.lod_bias,
@@ -56,6 +65,15 @@ impl ProjectSession {
             return Err(StoreError::Format("画面设置超出渲染器可用范围".into()));
         }
         next.name.clone_from(&settings.name);
+        if settings.input != old.input {
+            if let Some(relative) = &settings.input {
+                self.resolve_input_file(relative)?;
+            }
+            next.input.clone_from(&settings.input);
+        }
+        next.content.clone_from(&settings.content);
+        next.search_paths.clone_from(&settings.search_paths);
+        next.layers.clone_from(&settings.layers);
         next.render.exposure = settings.exposure;
         next.render.tone_map = settings.tone_map;
         next.render.lod_bias = settings.lod_bias;

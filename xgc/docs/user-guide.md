@@ -114,16 +114,19 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - **Hide** 暂时收起。底部打开 **Play Log** 或 **Content Browser** 时也会收起这组页签。从 **Window** 重新打开即可继续。按 `F11` 最大化视口，再按一次恢复。
 - 宽度达到 1200 点时可以同时打开 **Content Browser** 和 **Play Log**，拖动两者之间的分隔线调整宽度。查看日志详情时底部让给日志，关闭详情后恢复资源栏。
 - **Editor Preferences** 用搜索框查字段或分类，例如输入 `snap`。查看[场景工具偏好](#场景工具偏好)和[个人布局](#个人布局)。
-- **Project Settings** 可[编辑工程名和画面设置](#工程设置)。点 **Open Scene List** 可编辑启动场景和构建顺序。
+- **Project Settings** 可[编辑工程名、画面、输入、物理层和资源位置](#工程设置)。点 **Open Scene List** 可编辑启动场景和构建顺序。
 - **Close** 关闭当前页签。**Scene List** 有修改时先保存，或点 **Cancel** 明确丢弃。切到别的窗口不会丢失草稿。退出、另存工程或切工程时会先回到待处理的场景列表。
 
 ### 工程设置
 
 1. 打开 **Window → Project Settings**。可按字段搜索，点只读行复制完整值。停止 Play，等待导出结束，再点 **Edit Settings**。
-2. **Project** 可改工程显示名，保留原目录和用于关联存档的 **Game ID**。**Content** 和 **Input** 只读。
+2. **Project** 可改工程显示名，保留原目录和用于关联存档的 **Game ID**。
 3. **Graphics** 可选 ACES 或 Off。关闭色调映射仍应用曝光。**LOD bias** 调整细节层级切换距离，非正值使用首个可用层级。
 4. **Quality** 从设备自动值或 Low、Medium、High 开始。可分别指定 MSAA、阴影尺寸和 LOD 倍率。选 **Automatic** 或取消 **Override** 可撤掉对应覆盖。下方显示结合设备能力解析出的默认值，灯光仍可指定自己的阴影尺寸。
-5. 点 **Save Project Settings** 写入工程清单并更新视口。点 **Cancel** 放弃本次工程设置修改。两者都不保存或撤销场景内容。工程设置和场景列表的草稿可从底栏的 **Settings draft**、**Scene List draft** 找回。
+5. **Input** 填已有 RON 文件的工程相对路径，点 **Check Bindings** 核对动作、组合键与轴的正负方向。**Clear Map** 解除引用，原文件保留。修改映射内容仍需编辑该文件。更换路径后保存会再次读取文件，若解析失败，可修好文件再保存。
+6. **Physics** 选第 0 至 31 层，可命名并逐项勾选允许接触的层。**All** 或 **None** 只改所选层发出的许可。显示 **Blocked by target** 时，切到对方层检查它是否也允许当前层。
+7. **Content** 可改模型、纹理、音频、预制体、脚本和可选着色器目录。**Add Search Path** 增加搜索位置，按从上到下的顺序查找。用 **Up**、**Down** 调整优先级，**Remove** 取消收录。请填工程内现有目录，避免重复。保存后刷新资源索引，文件保持原位。
+8. 点 **Save Project Settings** 写入工程清单并更新视口。点 **Cancel** 放弃本次工程设置修改。两者都不保存或撤销场景内容。工程设置和场景列表的草稿可从底栏的 **Settings draft**、**Scene List draft** 找回。
 
 另一窗口已改动清单时，编辑器拒绝覆盖并保留输入。先记下要保留的值，取消草稿，处理场景修改后重开工程，核对新值再改。只在同一窗口另改了场景内容时，仍可独立提交工程设置。
 

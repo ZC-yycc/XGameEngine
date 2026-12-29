@@ -5,10 +5,13 @@ use eframe::egui::{self, Ui};
 use xgc_base::render_settings::{QualityPreset, ToneMapMode, MAX_EXPOSURE, MIN_EXPOSURE};
 use xgc_store::{project::ProjectSettings, StoreError};
 
+mod options;
+
 pub(super) struct Draft {
     base: ProjectSettings,
     values: ProjectSettings,
     error: Option<&'static str>,
+    options: options::Panel,
 }
 
 impl Draft {
@@ -163,6 +166,7 @@ impl EditorApp<'_> {
                     values: base.clone(),
                     base,
                     error: None,
+                    options: Default::default(),
                 });
             }
             if !editable {
@@ -170,7 +174,7 @@ impl EditorApp<'_> {
             } else if let Some(error) = self.windows.draft.as_ref().and_then(|d| d.error) {
                 ui.colored_label(GOLD, error);
             } else if self.windows.draft.is_none() {
-                ui.colored_label(MUTED, "Project name, graphics and quality");
+                ui.colored_label(MUTED, "Changes are saved to project.xgc");
             }
         });
         ui.separator();
@@ -205,9 +209,10 @@ impl EditorApp<'_> {
                         "Search path",
                     ],
                 ),
-                ("Input", &["Input map"]),
+                ("Input", &["Input map", "Bindings", "Actions", "Axes"]),
                 ("Graphics", &["Tone mapping", "Exposure", "LOD bias"]),
                 ("Quality", &["Preset", "MSAA", "Shadow size", "LOD scale"]),
+                ("Physics", &["Collision", "Layers", "Mask", "Filter"]),
             ],
             |ui, group| match group {
                 0 => {
@@ -227,6 +232,15 @@ impl EditorApp<'_> {
                     field(ui, "Startup scene", &p.scene_catalog.entry_scene);
                     scenes = ui.button("Open Scene List").clicked();
                 }
+                1 | 2 | 5 if draft.is_some() => {
+                    if let Some(d) = draft {
+                        ui.add_enabled_ui(editable, |ui| match group {
+                            1 => options::content(ui, &mut d.values),
+                            2 => d.options.input(ui, project, &mut d.values),
+                            _ => d.options.physics(ui, &mut d.values.layers),
+                        });
+                    }
+                }
                 1 => {
                     let c = &p.content;
                     for (name, value) in [
@@ -244,6 +258,7 @@ impl EditorApp<'_> {
                     }
                 }
                 2 => field(ui, "Input map", p.input.as_deref().unwrap_or("Not set")),
+                5 => options::layers_overview(ui, &p.layers),
                 _ => {
                     if let Some(d) = draft {
                         ui.add_enabled_ui(editable, |ui| {
@@ -345,13 +360,33 @@ impl EditorApp<'_> {
             || draft.values.lod_bias != draft.base.lod_bias
             || draft.values.tone_map != draft.base.tone_map
             || draft.values.quality != draft.base.quality;
+        let input_changed = draft.base.input != draft.values.input;
+        let folders_changed = draft.base.content != draft.values.content
+            || draft.base.search_paths != draft.values.search_paths;
+        if let Err(reason) = draft.check_options(session) {
+            draft.error = Some(reason);
+            return;
+        }
         if let Err(err) = session.edit_settings(&draft.values) {
             draft.error = Some(settings_error(&err, false));
             return;
         }
         self.windows.draft = None;
-        if graphics_changed {
+        if folders_changed {
+            self.refresh_assets();
+            self.source_audition = Default::default();
+        }
+        if graphics_changed || folders_changed {
             self.reset_asset_renderer();
+        }
+        if input_changed || folders_changed {
+            self.game.invalidate();
+            if let Some(canvas) = &mut self.hud {
+                match crate::app::hud::load_text(&self.state, canvas.text.language) {
+                    Ok(text) => canvas.text = text,
+                    Err(_) => self.hud = None,
+                }
+            }
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(self.window_title()));
         self.status = Some("Project settings saved".into());

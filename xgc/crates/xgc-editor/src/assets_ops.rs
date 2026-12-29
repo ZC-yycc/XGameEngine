@@ -147,7 +147,7 @@ pub(super) fn visible_file(root: &Path, relative: &str) -> bool {
             .is_ok_and(|m| m.is_file() && !is_hidden_or_link(&m))
 }
 
-fn plain_directory(root: &Path, relative: &str) -> bool {
+pub(super) fn plain_directory(root: &Path, relative: &str) -> bool {
     let mut path = root.to_path_buf();
     for part in relative.split('/') {
         if part.starts_with('.') {

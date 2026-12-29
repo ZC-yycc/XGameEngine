@@ -91,11 +91,15 @@ pub(super) fn field(ui: &mut Ui, name: &str, value: impl ToString) {
     );
     row.allocate_ui(vec2(105., 24.), |ui| {
         ui.set_min_width(105.);
-        ui.colored_label(MUTED, name);
+        ui.add(
+            egui::Label::new(egui::RichText::new(name).color(MUTED))
+                .truncate()
+                .selectable(false),
+        );
     });
     row.add(egui::Label::new(&value).truncate().selectable(false));
     if response
-        .on_hover_text(format!("{value}\nClick to copy"))
+        .on_hover_text(format!("{name}   {value}\nClick to copy value"))
         .clicked()
     {
         ui.ctx().copy_text(value);

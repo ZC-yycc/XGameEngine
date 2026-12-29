@@ -445,9 +445,15 @@ impl ProjectSession {
 
     /// 文件经规范化和实际路径校验后才交给宿主，确保目录链接不会把输入读到项目之外。
     pub fn input_path(&self) -> Result<Option<PathBuf>> {
-        let Some(input) = &self.manifest.input else {
-            return Ok(None);
-        };
+        self.manifest
+            .input
+            .as_deref()
+            .map(|input| self.resolve_input_file(input))
+            .transpose()
+    }
+
+    /// 候选映射使用和 Play 相同的路径边界，未确认前无需改写工程清单。
+    pub fn resolve_input_file(&self, input: &str) -> Result<PathBuf> {
         let relative = self.manifest.normalized("input", input)?;
         let root = self.root.canonicalize()?;
         let path = root.join(relative).canonicalize()?;
@@ -456,7 +462,7 @@ impl ProjectSession {
                 "输入映射 {input} 必须是项目内的文件"
             )));
         }
-        Ok(Some(path))
+        Ok(path)
     }
 
     /// 保留词法路径供作者会话定位被删除或尚未生成的场景。
