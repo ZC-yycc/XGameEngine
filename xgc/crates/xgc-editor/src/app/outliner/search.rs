@@ -135,6 +135,7 @@ pub(super) fn filter_menu(
     state: &EditorState,
     query: &mut String,
     hide_id: &mut bool,
+    flags: &mut super::visibility::Flags,
 ) -> bool {
     let mut open = false;
     ui.menu_button("Filter", |ui| {
@@ -143,6 +144,7 @@ pub(super) fn filter_menu(
         if ui.checkbox(&mut show_id, "Show IDs").changed() {
             *hide_id = !show_id;
         }
+        flags.reset_menu(ui);
         ui.separator();
         let active: Vec<_> = query.split_whitespace().collect();
         let mut types = state.component_registry().schema().types;

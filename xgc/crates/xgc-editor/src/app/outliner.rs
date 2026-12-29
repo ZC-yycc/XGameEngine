@@ -10,6 +10,7 @@ mod instances;
 mod parents;
 mod row;
 mod search;
+mod visibility;
 
 fn scroll_style(ui: &mut egui::Ui) {
     let bar = &mut ui.spacing_mut().scroll;
@@ -20,6 +21,8 @@ fn scroll_style(ui: &mut egui::Ui) {
 
 #[derive(Default)]
 pub(super) struct Tree {
+    flags: visibility::Flags,
+    saved_flags: Option<visibility::Flags>,
     clipboard: Option<xgc_world::SceneBranch>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
@@ -50,6 +53,14 @@ impl Tree {
                 self.search = None;
                 self.collapsed.clear();
                 self.visits.clear();
+                // Play 首次进入从编辑状态继承开关，切关后隔离同号实体，退出时归还编辑状态。
+                if stamp.1.is_none() {
+                    self.flags = self.saved_flags.take().unwrap_or_default();
+                } else if self.saved_flags.is_none() {
+                    self.saved_flags = Some(self.flags.clone());
+                } else {
+                    self.flags = Default::default();
+                }
             }
             if let Some(search) = &mut self.search {
                 search.revision = None;
@@ -109,6 +120,7 @@ impl Tree {
                 }
             }
         }
+        self.flags.rebuild(&self.rows);
         self.stamp = Some(stamp);
     }
 
@@ -184,6 +196,7 @@ impl EditorApp<'_> {
                     &self.state,
                     &mut self.object_query,
                     &mut self.tree.hide_id,
+                    &mut self.tree.flags,
                 );
                 if previous != 0 && self.object_query.is_empty() {
                     edit.mark_changed();
@@ -317,6 +330,10 @@ impl EditorApp<'_> {
                         .map(|link| self.tree.instances.describe(&self.state, id, link)),
                     symbol: row::symbol(self.state.world(), key),
                     hide_id: self.tree.hide_id,
+                    // HUD 的独立画布不走场景拾取，纯界面行不提供无效的视口开关。
+                    flags: (!self.state.world().has::<UiElement>(key)
+                        || self.state.world().has::<MeshRenderer>(key))
+                    .then_some(&self.tree.flags),
                 };
                 let (choice, menu_open) = entry.draw(ui, filtering, !self.state.is_playing());
                 self.tree.menu_open |= menu_open;
@@ -328,6 +345,7 @@ impl EditorApp<'_> {
         self.blank_area(ui);
         if let Some((id, request)) = action {
             match request {
+                row::Action::Toggle(column) => self.tree.toggle(id, column),
                 row::Action::Fold => {
                     if !self.tree.collapsed.remove(&id) {
                         self.tree.collapsed.insert(id);

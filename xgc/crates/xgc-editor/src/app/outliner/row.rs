@@ -1,8 +1,9 @@
-//! 名称与编号分列。整行接收选择和右键，只有折叠箭头单独命中。
+//! 名称与编号分列。折叠箭头、显隐和拾取开关单独命中，其余行区域用于选择和右键。
 use super::{egui, pos2, vec2, Camera, MeshRenderer, PrefabInstance, UiElement, World};
 use crate::{app::theme::*, EntityRow};
 
 pub(super) enum Action {
+    Toggle(super::visibility::Column),
     Copy,
     Fold,
     Choose { focus: bool },
@@ -33,6 +34,7 @@ pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Co
 }
 
 pub(super) struct Entry<'a> {
+    pub flags: Option<&'a super::visibility::Flags>,
     pub instance: Option<super::instances::Description<'a>>,
     pub row: EntityRow,
     pub depth: usize,
@@ -53,7 +55,8 @@ impl Entry<'_> {
     ) -> (Option<Action>, bool) {
         let id = self.row.id;
         let (_, rect) = ui.allocate_space(vec2(ui.available_width(), self.stride));
-        let indent = (self.depth.min(6) as f32 * 12.).min((rect.width() - 113.).max(0.));
+        let strip = 44.;
+        let indent = (self.depth.min(6) as f32 * 12.).min((rect.width() - 113. - strip).max(0.));
         let arrow = egui::Rect::from_min_size(rect.min + vec2(indent, 0.), vec2(16., self.stride));
         // 后注册的箭头优先命中，左侧缩进和右侧编号仍属于整行。
         let res = ui.interact(
@@ -100,7 +103,7 @@ impl Entry<'_> {
         } else {
             &self.row.name
         };
-        let mut right = rect.right() - 10.;
+        let mut right = rect.right() - 10. - strip;
         let start = center.x + 14.;
         if !self.hide_id && name != &number {
             let tint = if self.selected { INK } else { MUTED };
@@ -126,7 +129,12 @@ impl Entry<'_> {
         job.wrap = egui::text::TextWrapping::truncate_at_width((right - start).max(6.));
         let text = p.layout_job(job);
         p.galley(pos2(start, center.y - text.size().y / 2.), text, foreground);
-        if res.clicked() {
+        if let Some(column) = self
+            .flags
+            .and_then(|flags| flags.buttons(ui, rect, id, self.selected))
+        {
+            action = Some(Action::Toggle(column));
+        } else if res.clicked() {
             action = Some(Action::Choose {
                 focus: res.double_clicked(),
             });

@@ -157,6 +157,7 @@ impl EmitterState {
     /// 本帧发射 + 积分 + 淘汰，并把活着的粒子写成四边形。
     fn step(
         &mut self,
+        emitter: EntityId,
         config: &ParticleConfig,
         world: &GlobalTransform,
         dt: f32,
@@ -241,6 +242,7 @@ impl EmitterState {
         for particle in &self.particles {
             let t = (particle.age / particle.life).clamp(0.0, 1.0);
             out.push(ParticleQuad {
+                emitter,
                 position: particle.position,
                 size: lerp(config.start_size, config.end_size, t).max(0.0),
                 color: [
@@ -362,7 +364,7 @@ impl ParticleSystem {
             let config = state.resolved(emitter);
             capacity = capacity.saturating_add(config.max_particles as usize);
             let burst = bursts.get(&id).copied().unwrap_or(0);
-            state.step(&config, &transform, dt, burst, &mut self.quads);
+            state.step(id, &config, &transform, dt, burst, &mut self.quads);
         }
         // 实体被删 / 发射器被摘：整桶丢掉（没有实体锚点的粒子 = 泄漏）。
         let live = &self.scratch;
@@ -443,14 +445,28 @@ mod tests {
         };
         let mut state = EmitterState::default();
         let dt = 1.0 / 60.0;
-        state.step(&config, &GlobalTransform::default(), dt, 0, &mut Vec::new());
+        state.step(
+            EntityId::from_raw(1),
+            &config,
+            &GlobalTransform::default(),
+            dt,
+            0,
+            &mut Vec::new(),
+        );
         assert_eq!(state.elapsed, dt % config.duration);
         let tiny = ParticleConfig {
             duration: 1e-20,
             ..config
         };
         let mut state = EmitterState::default();
-        state.step(&tiny, &GlobalTransform::default(), dt, 0, &mut Vec::new());
+        state.step(
+            EntityId::from_raw(1),
+            &tiny,
+            &GlobalTransform::default(),
+            dt,
+            0,
+            &mut Vec::new(),
+        );
         assert_eq!(state.elapsed, dt % tiny.duration);
     }
 

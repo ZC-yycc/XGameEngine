@@ -35,6 +35,8 @@ impl Preview {
 
     fn new(entity: EntityId, emitter: &ParticleEmitter, pose: GlobalTransform) -> Self {
         let mut world = World::new();
+        // 独立世界不复用主世界的句柄，但发射器身份要和作者看到的一致。
+        world.reserve_entity_ids(entity.raw());
         world.spawn((emitter.clone(), pose));
         Self {
             entity,

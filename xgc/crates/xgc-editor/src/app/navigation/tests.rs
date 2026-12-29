@@ -84,7 +84,12 @@ fn picking_hits_fox_without_an_index_buffer_before_the_ground() {
     // Fox 的 Walk 首帧，躯干投影下面还有 Ground。模型按顶点顺序绘制三角形。
     let p = project(view.0, [0., 0.53, 1.8], [1., 1.]).unwrap();
     let hit = renderer
-        .pick(app.state.world(), view, [2. * p.x - 1., 1. - 2. * p.y])
+        .pick(
+            app.state.world(),
+            view,
+            [2. * p.x - 1., 1. - 2. * p.y],
+            |_| true,
+        )
         .unwrap();
     assert_eq!(hit, Some(EntityId::from_raw(25)));
 }

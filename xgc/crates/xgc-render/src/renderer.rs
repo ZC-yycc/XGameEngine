@@ -244,8 +244,7 @@ impl Renderer {
         self.skin_meshes.len()
     }
 
-    /// 场景 pass 的采样数：`None` 跟适配器判定（常见 4×），`Some(1)` 是显式关掉
-    /// （测试里的"硬边"前提、以及将来质量档位都要它）。
+    /// 游戏与观察机位使用同一批粒子，直到本帧的最后一台相机提交完毕。
     pub fn set_particles(&mut self, quads: Vec<xgc_world::ParticleQuad>) {
         self.particles = quads;
     }
@@ -280,8 +279,11 @@ impl Renderer {
         world: &World,
         eye: [f32; 3],
         selected: Option<xgc_base::EntityId>,
+        hidden: Option<&std::collections::HashSet<xgc_base::EntityId>>,
     ) -> Result<Arc<DrawList>, GpuError> {
-        let cacheable = static_draw_world(world);
+        let hidden = hidden.filter(|ids| !ids.is_empty());
+        // 静态缓存的键不含编辑器显隐。过滤后的列表不能复用完整批次，也不能回流到游戏。
+        let cacheable = hidden.is_none() && static_draw_world(world);
         if let Some(cache) = &self.static_draw_cache {
             if cacheable
                 && cache.selected == selected
@@ -297,6 +299,9 @@ impl Renderer {
             self.prefetch_scan.invalidate();
         }
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        if let Some(hidden) = hidden {
+            list.retain_entities(|id| !hidden.contains(&id));
+        }
         // 预取若恰好命中本帧可见模型，在这里等它落地，避免 `compose_colors` 走同步读盘。
         self.await_visible_prefetch(&list);
         compose_colors(&mut self.meshes, &mut list, selected)
@@ -377,14 +382,13 @@ impl Renderer {
         let Some((_, _, pipeline)) = self.particle_pipeline.as_ref() else {
             return Ok(0);
         };
-        let quads = std::mem::take(&mut self.particles);
         let clear = clear_target.then(|| self.scene_clear_color());
         let request = super::particles::ParticleDrawRequest {
             view,
             depth,
             view_proj,
             camera_pos,
-            quads: &quads,
+            quads: &self.particles,
             clear,
         };
         let drawn = pipeline

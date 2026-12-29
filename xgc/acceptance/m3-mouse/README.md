@@ -9,6 +9,24 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 场景显隐与拾取锁
+
+在仓库根目录用真实 GPU 串行运行。源码工程只读，换场和发射器隔离用例另建临时场景。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/flags-$([guid]::NewGuid())").FullName
+$env:XGC_PARTICLE_OUTPUT = $env:XGC_WINDOWS_OUTPUT
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_flags_ particle_preview_at_three_widths
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test particles
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- scene_flags_ picking_respects_
+```
+
+- 三档逐一比较 `both-*`、`locked-*`、`hidden-*`、`restored-*`。锁定 #16 再点方块中心，应命中 #12。隐藏也能点穿，只有 Scene 改变，恢复后重新选中 #16。用 `branches-*` 检查 #13 和 #22 及后代的状态、编号和名称。
+- 同机位验证两张纹理上的粒子一致，隐藏发射器只影响 Scene，下一帧无残留。独立预览保留来源实体编号，Game 不接收属性栏重播的粒子。
+- 关闭层级后让脚本进入同样含有 #1 的另一关，检查运行状态隔离，停止后恢复原分支。检查层级搜索、编号复制、单独清除两种开关、撤销栈、世界数据和只读工程文件。
+
 ## 层级搜索与返回
 
 准备好 XGame 后从仓库根目录执行。以下命令进入 `xgc`，串行跑[交互和布局取样](../../crates/xgc-editor/src/app/hierarchy_tests/search.rs)与[聚焦复验](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)。GPU 用例只读打开原工程。

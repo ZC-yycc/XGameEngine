@@ -359,6 +359,8 @@ fn sane_color(color: [f32; 4], fallback: [f32; 4]) -> [f32; 4] {
 /// 一帧里一个 billboard 四边形（模拟输出 → 渲染输入）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ParticleQuad {
+    /// 供观察机位按发射器过滤，不写入组件或存档。
+    pub emitter: xgc_base::EntityId,
     /// 世界空间中心。
     pub position: [f32; 3],
     /// 正方形半边长（世界单位）。

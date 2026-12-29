@@ -82,6 +82,12 @@ pub struct DrawList {
 }
 
 impl DrawList {
+    /// 视口过滤后重算批次条件，隐藏唯一的动画或第二种模型也要得到正确的提交路径。
+    pub(crate) fn retain_entities(&mut self, include: impl Fn(EntityId) -> bool) {
+        self.items.retain(|item| include(item.entity));
+        *self = Self::from_sorted_items(std::mem::take(&mut self.items));
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }

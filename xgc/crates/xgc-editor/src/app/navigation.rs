@@ -185,6 +185,7 @@ impl EditorApp<'_> {
                     self.state.world(),
                     self.orbit.view(size),
                     [p.x * 2. - 1., 1. - p.y * 2.],
+                    |id| self.tree.pickable(id),
                 ) {
                     Ok(id) => {
                         self.state.select(id);

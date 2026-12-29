@@ -30,6 +30,7 @@ fn particle_billboard_draws_a_soft_premultiplied_circle() {
     ));
     let mut renderer = Renderer::new(MeshCache::new("."));
     renderer.set_particles(vec![ParticleQuad {
+        emitter: xgc_base::EntityId::from_raw(1),
         position: [0.0; 3],
         size: 0.6,
         color: [1.0, 0.0, 0.0, 1.0],
@@ -73,6 +74,7 @@ fn additive_particles_accumulate_in_hdr_before_tone_map() {
             Camera::default(),
         ));
         let quad = ParticleQuad {
+            emitter: xgc_base::EntityId::from_raw(1),
             position: [0.0; 3],
             size: 0.6,
             color: [0.5, 0.0, 0.0, 1.0],
@@ -127,6 +129,7 @@ fn alpha_particle_blends_with_linear_scene_before_tone_map() {
     let mut renderer = Renderer::new(MeshCache::new("."));
     renderer.set_clear_color([0.2, 0.0, 0.0, 1.0]);
     renderer.set_particles(vec![ParticleQuad {
+        emitter: xgc_base::EntityId::from_raw(1),
         position: [0.0; 3],
         size: 0.6,
         color: [0.0, 0.4, 0.0, 0.5],
@@ -145,4 +148,83 @@ fn alpha_particle_blends_with_linear_scene_before_tone_map() {
         );
     }
     assert_eq!(pixels[center + 3], 255, "最终显示帧必须保持不透明");
+}
+
+#[test]
+fn scene_preview_uses_same_particle_batch_as_game_and_expires_it_after_the_frame() {
+    use xgc_render::{camera_view_projection_with_eye, SceneView, ViewTargets};
+    let Ok(context) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let target = || {
+        let desc = ResourceDesc::texture2d(
+            "dual-particle",
+            "rgba8unorm",
+            64,
+            64,
+            vec![ResourceUsage::ColorAttachment],
+        );
+        let GpuResource::Texture(t) = context.create_resource(&desc).unwrap() else {
+            panic!("需要纹理")
+        };
+        t
+    };
+    let game = target();
+    let scene = target();
+    let mut world = World::new();
+    world.spawn((
+        GlobalTransform {
+            position: [0., 0., 2.],
+            ..Default::default()
+        },
+        Camera::default(),
+    ));
+    let camera = camera_view_projection_with_eye(&world, 64, 64).unwrap();
+    let mut renderer = Renderer::new(MeshCache::new("."));
+    let mut targets = ViewTargets::default();
+    let quad = ParticleQuad {
+        emitter: xgc_base::EntityId::from_raw(1),
+        position: [0.; 3],
+        size: 0.6,
+        color: [1., 0., 0., 1.],
+        blend: ParticleBlend::Alpha,
+    };
+    renderer.set_particles(vec![quad]);
+    let hidden = std::collections::HashSet::from([quad.emitter]);
+    let mut frame = |renderer: &mut Renderer, hide: bool| {
+        let (g, s) = renderer
+            .render_preview(
+                &context,
+                &game,
+                &world,
+                &Default::default(),
+                &mut targets,
+                Some(SceneView {
+                    hidden: hide.then_some(&hidden),
+                    ..SceneView::new(&scene, camera)
+                }),
+            )
+            .unwrap();
+        let game_pixels = context.read_texture_rgba8(&game, 64, 64).unwrap();
+        let scene_pixels = context.read_texture_rgba8(&scene, 64, 64).unwrap();
+        (
+            g.draw_calls,
+            s.unwrap().draw_calls,
+            game_pixels,
+            scene_pixels,
+        )
+    };
+    let (g, s, gp, sp) = frame(&mut renderer, false);
+    assert_eq!(g, 1);
+    assert_eq!(s, 1, "Scene 丢失了 Game 已画过的粒子");
+    assert!(gp[4 * (32 * 64 + 32)] > 200);
+    assert!(gp == sp, "同机位粒子不一致");
+    renderer.set_particles(vec![quad]);
+    let (g, s, filtered, missing) = frame(&mut renderer, true);
+    assert_eq!((g, s), (1, 0));
+    assert!(filtered == gp && missing[4 * (32 * 64 + 32)] == 0);
+    let (g, s, gp, sp) = frame(&mut renderer, false);
+    assert_eq!((g, s), (0, 0));
+    assert!(gp == sp && gp[4 * (32 * 64 + 32)] == 0);
 }

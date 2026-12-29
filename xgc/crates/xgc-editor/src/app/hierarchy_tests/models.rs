@@ -353,7 +353,7 @@ fn xgame_model_picker_at_three_widths() {
                     .as_mut()
                     .unwrap()
                     .renderer
-                    .pick(app.state.world(), view, p)
+                    .pick(app.state.world(), view, p, |_| true)
                     .unwrap()
                     != Some(id)
             })
@@ -367,7 +367,7 @@ fn xgame_model_picker_at_three_widths() {
                     .as_mut()
                     .unwrap()
                     .renderer
-                    .pick(app.state.world(), view, p)
+                    .pick(app.state.world(), view, p, |_| true)
                     .unwrap()
                     == Some(id)
             })
@@ -417,7 +417,7 @@ fn xgame_model_picker_at_three_widths() {
                 .as_mut()
                 .unwrap()
                 .renderer
-                .pick(app.state.world(), view, ray)
+                .pick(app.state.world(), view, ray, |_| true)
                 .unwrap(),
             Some(id)
         );

@@ -207,7 +207,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 | 操作 | 用法 |
 |---|---|
-| 选择对象 | 点视口中的网格或 Hierarchy 整行。箭头只负责展开与折叠。点视口空白处清除选择。右键点行可**Copy ID**，在**Filter**中可隐藏编号列。 |
+| 选择对象 | 点视口中的网格或 Hierarchy 行的名称、编号或缩进。左侧箭头只负责展开与折叠。点视口空白处清除选择。右键点行可**Copy ID**，在**Filter**中可隐藏编号列。 |
+| 临时隐藏与锁定拾取 | 层级行右侧的眼睛隐藏此分支在 Scene 的模型、粒子和手柄。指针图标保留模型，但允许点击穿到后方对象。仍能从层级选择和编辑。金色斜线表示本行设置，灰色斜线表示继承，先恢复祖先再改子项。在 **Filter** 里分别点 **Show All in Scene** 和 **Enable All Picking** 复位。 |
+| 作用范围 | 开关仅用于三维 Scene。Game、HUD 画布和工程数据不变。进入 Play 时沿用当前设置，在运行中换关会清空临时开关，Stop 恢复编辑时的设置。重开工程默认全部显示和可拾取。 |
 | 新建空对象 | 点 Hierarchy 标题旁的**New**，或右键点树的空白处，选**New Empty Object**。也可按 `Ctrl+Shift+N`。输入名称，按 Enter 创建，按 Esc 取消。 |
 | 添加模型 | 打开工程后，在**New**中选**Add Model**。可先在 Content Browser 选中模型，也可把模型直接拖到树的空白处。检查预览，可改名，留空沿用文件名。点**Create Object**放到场景原点，按 `F` 聚焦。 |
 | 复制分支 | 右键点行选**Copy Object**，再右键点空白处选**Paste Object**。也可选中对象按 `Ctrl+C`、`Ctrl+V`。整个分支会粘贴到顶层，包括筛掉或折叠的后代。复制完整预制体保留来源，单独复制其中的子项会脱离原实例。切换场景会清空对象剪贴板。 |

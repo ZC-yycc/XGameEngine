@@ -248,7 +248,11 @@ impl EditorApp<'_> {
         picture.renderer.reset_taa_history();
         picture.error = picture
             .renderer
-            .render_view(gpu, &picture.texture, world, lens.view, None)
+            .render_view(
+                gpu,
+                world,
+                xgc_render::SceneView::new(&picture.texture, lens.view),
+            )
             .err()
             .map(|e| e.to_string());
         self.camera_preview.picture = Some(picture);

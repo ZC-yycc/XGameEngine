@@ -46,6 +46,7 @@
 - [x] [属性折叠、列宽、字段详情与预制体单字段还原](xgc/acceptance/m3-mouse/README.md#字段详情与还原)
 - [x] [材质有效值、来源和独立覆盖](xgc/acceptance/m3-mouse/README.md#材质参数覆盖)
 - [x] [层级搜索、编号、父级跳转与返回](xgc/acceptance/m3-mouse/README.md#层级搜索与返回)
+- [x] [Scene 临时显隐与拾取锁、双视口粒子和属性预览隔离](xgc/acceptance/m3-mouse/README.md#场景显隐与拾取锁)
 - [x] [层级中的预制体根、覆盖和来源定位](xgc/acceptance/m3-mouse/README.md#预制体实例与来源)
 - [x] [层级空白处新建、粘贴与添加模型](xgc/acceptance/m3-mouse/README.md#层级空白处创建)
 - [x] [音源参数试听与运行时增益](xgc/acceptance/m3-mouse/README.md#音频绑定与独立试听)

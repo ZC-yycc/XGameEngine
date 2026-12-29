@@ -233,7 +233,9 @@ fn check_projection(app: &EditorApp<'_>, mut renderer: Renderer) {
             let ndc = [pixel.x * 2. / size[0] - 1., 1. - pixel.y * 2. / size[1]];
             assert!(ndc.iter().all(|v| v.abs() < 1.));
             assert_eq!(
-                renderer.pick(app.state.world(), view, ndc).unwrap(),
+                renderer
+                    .pick(app.state.world(), view, ndc, |_| true)
+                    .unwrap(),
                 Some(id),
                 "宽 {width} 的视口未命中实体 {raw}"
             );

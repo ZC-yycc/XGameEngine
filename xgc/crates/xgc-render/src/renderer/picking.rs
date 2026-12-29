@@ -70,6 +70,7 @@ impl Renderer {
         world: &World,
         (matrix, eye): (Mat4, [f32; 3]),
         ndc: [f32; 2],
+        include: impl Fn(EntityId) -> bool,
     ) -> Result<Option<EntityId>, GpuError> {
         let Some(inv) = invert(matrix) else {
             return Ok(None);
@@ -83,6 +84,8 @@ impl Renderer {
         let mut best = 1.0;
         let mut hit = None;
         let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        // 先排除不可拾取项，最近命中才能穿过前景落到下一层。
+        list.retain_entities(include);
         animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
         for item in &list.items {
             let Some(mesh) = self
@@ -160,7 +163,13 @@ fn picking_respects_depth_scale_and_empty_space() {
     );
     let hash = world.state_hash();
     assert!(front.is_some());
-    assert_eq!(renderer.pick(&world, camera, [0.0, 0.0]).unwrap(), front);
-    assert_eq!(renderer.pick(&world, camera, [0.0, 0.9]).unwrap(), None);
+    assert_eq!(
+        renderer.pick(&world, camera, [0.0, 0.0], |_| true).unwrap(),
+        front
+    );
+    assert_eq!(
+        renderer.pick(&world, camera, [0.0, 0.9], |_| true).unwrap(),
+        None
+    );
     assert_eq!(world.state_hash(), hash);
 }

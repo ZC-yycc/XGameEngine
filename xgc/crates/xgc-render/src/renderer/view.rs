@@ -13,6 +13,22 @@ pub struct SceneView<'a> {
     pub texture: &'a wgpu::Texture,
     pub camera: (Mat4, [f32; 3]),
     pub selected: Option<EntityId>,
+    /// 仅观察机位使用。游戏相机和独立相机预览不继承编辑器状态。
+    pub hidden: Option<&'a std::collections::HashSet<EntityId>>,
+    /// 属性栏单独重播的粒子仅覆盖这一视图，不能送入游戏相机。
+    pub preview_particles: Option<&'a [xgc_world::ParticleQuad]>,
+}
+
+impl<'a> SceneView<'a> {
+    pub fn new(texture: &'a wgpu::Texture, camera: (Mat4, [f32; 3])) -> Self {
+        Self {
+            texture,
+            camera,
+            selected: None,
+            hidden: None,
+            preview_particles: None,
+        }
+    }
 }
 
 impl Renderer {
@@ -93,21 +109,13 @@ impl Renderer {
         self.begin_model_frame(context, world, camera.1);
         // 以游戏相机决定预取，第二台相机继续使用本帧已固定的模型，最后统一回收。
         let result = self
-            .render_camera(context, target, world, camera, None)
+            .render_camera(context, world, SceneView::new(target, camera))
             .and_then(|game| {
                 let stats = if let Some((scene, targets)) = scene {
                     std::mem::swap(&mut self.targets, targets);
                     let result = self
                         .ensure_frame_targets(context, scene.texture)
-                        .and_then(|()| {
-                            self.render_camera(
-                                context,
-                                scene.texture,
-                                world,
-                                scene.camera,
-                                scene.selected,
-                            )
-                        });
+                        .and_then(|()| self.render_camera(context, world, scene));
                     std::mem::swap(&mut self.targets, targets);
                     Some(result?)
                 } else {
@@ -115,6 +123,7 @@ impl Renderer {
                 };
                 Ok((game, stats))
             });
+        self.particles.clear();
         self.end_model_frame(context, world, camera.1);
         let (game, scene) = result?;
         Ok((self.finish_hud(context, target, world, text, game)?, scene))
@@ -132,7 +141,7 @@ impl Renderer {
         let frame = crate::shot::shot_frame(world, &mut self.meshes, width, height)
             .map_err(|err| GpuError::Mesh(err.to_string()))?;
         let camera = (frame.view_projection(width, height), frame.camera.eye);
-        let stats = self.render_view(context, target, world, camera, None)?;
+        let stats = self.render_view(context, world, SceneView::new(target, camera))?;
         self.finish_hud(context, target, world, text, stats)
     }
 
@@ -146,22 +155,30 @@ impl Renderer {
     ) -> Result<RenderStats, GpuError> {
         let camera = camera_view_projection_with_eye(world, target.width(), target.height())
             .unwrap_or((IDENTITY, [0.0; 3]));
-        self.render_view(context, target, world, camera, selected)
+        self.render_view(
+            context,
+            world,
+            SceneView {
+                selected,
+                ..SceneView::new(target, camera)
+            },
+        )
     }
 
     /// 指定临时观察机位，供编辑器导航使用，不改世界中的游戏相机。
     pub fn render_view(
         &mut self,
         context: &GpuContext,
-        target: &wgpu::Texture,
         world: &World,
-        (view_proj, eye): (Mat4, [f32; 3]),
-        selected: Option<EntityId>,
+        scene: SceneView<'_>,
     ) -> Result<RenderStats, GpuError> {
+        let target = scene.texture;
+        let eye = scene.camera.1;
         // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
         self.ensure_frame_targets(context, target)?;
         self.begin_model_frame(context, world, eye);
-        let result = self.render_camera(context, target, world, (view_proj, eye), selected);
+        let result = self.render_camera(context, world, scene);
+        self.particles.clear();
         self.end_model_frame(context, world, eye);
         result
     }
@@ -169,43 +186,42 @@ impl Renderer {
     fn render_camera(
         &mut self,
         context: &GpuContext,
-        target: &wgpu::Texture,
         world: &World,
-        (view_proj, eye): (Mat4, [f32; 3]),
-        selected: Option<EntityId>,
+        view: SceneView<'_>,
     ) -> Result<RenderStats, GpuError> {
+        let target = view.texture;
+        let (view_proj, eye) = view.camera;
+        if let Some(preview) = view.preview_particles {
+            preview.clone_into(&mut self.particles);
+        }
+        if let Some(hidden) = view.hidden.filter(|set| !set.is_empty()) {
+            self.particles.retain(|p| !hidden.contains(&p.emitter));
+        }
         let width = target.width();
         let height = target.height();
-        self.with_prepared_list(
-            context,
-            target,
-            world,
-            (view_proj, eye),
-            selected,
-            |renderer, list| {
-                let lighting = renderer.frame_lighting(world, eye);
-                let scene_view_proj = renderer.taa_begin(context, width, height, view_proj);
-                let scene = renderer.hdr_scene_texture(context, width, height);
-                let mut stats = renderer.render_list(
-                    context,
-                    &scene,
-                    world,
-                    &list,
-                    CameraMatrices {
-                        scene: scene_view_proj,
-                        shadow: view_proj,
-                    },
-                    lighting,
-                )?;
-                let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
-                let shaded = renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
-                renderer.present_scene(context, target, &shaded, &mut stats);
-                if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
-                    renderer.animated_poses.recycle(&mut list);
-                }
-                Ok(stats)
-            },
-        )
+        self.with_prepared_list(context, world, &view, |renderer, list| {
+            let lighting = renderer.frame_lighting(world, eye);
+            let scene_view_proj = renderer.taa_begin(context, width, height, view_proj);
+            let scene = renderer.hdr_scene_texture(context, width, height);
+            let mut stats = renderer.render_list(
+                context,
+                &scene,
+                world,
+                &list,
+                CameraMatrices {
+                    scene: scene_view_proj,
+                    shadow: view_proj,
+                },
+                lighting,
+            )?;
+            let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
+            let shaded = renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
+            renderer.present_scene(context, target, &shaded, &mut stats);
+            if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
+                renderer.animated_poses.recycle(&mut list);
+            }
+            Ok(stats)
+        })
     }
 
     fn finish_hud(

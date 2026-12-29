@@ -134,7 +134,8 @@ impl EditorApp<'_> {
             if self.windows.home(Tab::Hierarchy) {
                 egui::SidePanel::left("xgc-hierarchy")
                     .frame(frame(PANEL, 8., 6.))
-                    .default_width((width * 0.174).clamp(212., 292.))
+                    // 1280 档能区分子项名。1440 档留给视口约 785 点，仍能左右分屏。
+                    .default_width((width * 0.20).clamp(266., 336.))
                     .width_range(176.0..=(width * 0.28).max(190.))
                     .show(ctx, |ui| self.resident_panel(ui, Tab::Hierarchy));
             }

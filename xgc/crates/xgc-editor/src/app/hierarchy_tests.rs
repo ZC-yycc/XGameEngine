@@ -34,6 +34,7 @@ mod properties;
 mod scripts;
 mod search;
 mod unsaved;
+mod visibility;
 
 /// 临时目录可能经过短路径或使用另一种大小写。先取得磁盘上的实际位置，
 /// 再核对供人阅读的完整路径确实能独立打开同一目录。

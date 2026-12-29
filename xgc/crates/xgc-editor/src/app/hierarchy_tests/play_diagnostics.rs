@@ -41,7 +41,7 @@ fn fixture(root: &Path, code: &str) {
     xgc_store::save_world(&root.join("showcase.json"), &world.world_data()).unwrap();
 }
 
-fn editor(code: &str) -> (Scratch, HierarchyUi<'static>) {
+pub(super) fn editor(code: &str) -> (Scratch, HierarchyUi<'static>) {
     let tmp = static_project();
     fixture(&tmp.0, code);
     let state = EditorState::open(&tmp.0).unwrap();

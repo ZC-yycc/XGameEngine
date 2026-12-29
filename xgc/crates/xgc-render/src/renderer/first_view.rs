@@ -11,7 +11,6 @@ use crate::shadow::ShadowTarget;
 use crate::shot::Bounds;
 use crate::visibility::{Frustum, MIN_INSTANCES};
 use std::sync::Arc;
-use xgc_base::EntityId;
 use xgc_world::GlobalTransform;
 
 impl Renderer {
@@ -53,12 +52,11 @@ impl Renderer {
     pub(super) fn with_prepared_list<T>(
         &mut self,
         context: &GpuContext,
-        target: &wgpu::Texture,
         world: &World,
-        (view, eye): (Mat4, [f32; 3]),
-        selected: Option<EntityId>,
+        scene: &super::SceneView<'_>,
         render: impl FnOnce(&mut Self, Arc<DrawList>) -> Result<T, GpuError>,
     ) -> Result<T, GpuError> {
+        let (view, eye) = scene.camera;
         // 稳态只查一次 HDR 目标。TAA 抖动在抽取成功后才推进，不能拿未抖动矩阵预判。
         let parallel = self.targets.hdr.is_none()
             && self.cache.instanced.is_empty()
@@ -69,7 +67,7 @@ impl Renderer {
             .then(|| self.visible_variant(world, view))
             .flatten()
         else {
-            let list = self.prepared_list(world, eye, selected)?;
+            let list = self.prepared_list(world, eye, scene.selected, scene.hidden)?;
             return render(self, list);
         };
         let pipeline = context.create_instanced_pipeline(
@@ -79,7 +77,7 @@ impl Renderer {
             self.scene_sample_count(context),
         );
         let programs = Arc::clone(&pipeline.programs);
-        let format = target.format();
+        let format = scene.texture.format();
         std::thread::scope(|scope| {
             // 线程资源不足时，未创建的阶段仍由正常的按需入口补齐。
             // 主通道与阴影、实例上传重叠；共享的 OnceLock 负责在真正绑定时会合。
@@ -95,7 +93,7 @@ impl Renderer {
                 stage.ensure_pipeline(context, format);
                 stage
             });
-            let list = self.prepared_list(world, eye, selected)?;
+            let list = self.prepared_list(world, eye, scene.selected, scene.hidden)?;
             self.shadow = shadow.ok().map(|job| job.join().unwrap());
             self.env_map = env.ok().map(|job| job.join().unwrap());
             self.targets.hdr = hdr.ok().map(|job| job.join().unwrap());

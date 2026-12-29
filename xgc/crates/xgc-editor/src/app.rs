@@ -411,17 +411,18 @@ impl<'a> EditorApp<'a> {
 
     fn render_viewport(&mut self) -> Result<(), String> {
         let highlighted = self.highlighted_entity();
-        let particles = self
+        let preview_particles = self
             .particle_preview
             .as_ref()
             .filter(|p| p.is_selected(&self.state))
-            .map_or_else(|| self.state.particle_quads(), particles::Preview::quads)
-            .to_vec();
+            .map(particles::Preview::quads);
         let viewport = self
             .viewport
             .as_mut()
             .ok_or("No wgpu backend. Viewport unavailable.")?;
-        viewport.renderer.set_particles(particles);
+        viewport
+            .renderer
+            .set_particles(self.state.particle_quads().to_vec());
         // 预览画质只影响当前会话。Stop 后沿用同一设备恢复完整的工程设置。
         let (render, base) = self
             .state
@@ -452,6 +453,13 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
+        let scene = || xgc_render::SceneView {
+            texture: &viewport.texture,
+            camera: self.orbit.view(viewport.size),
+            selected: highlighted,
+            hidden: Some(self.tree.hidden()),
+            preview_particles,
+        };
         let result = if let Some(pic) = self
             .game
             .picture
@@ -468,11 +476,7 @@ impl<'a> EditorApp<'a> {
                     .as_ref()
                     .map_err(|err| format!("Cannot load Game text. {err}"))?,
             };
-            let scene = self.game.scene_visible.then(|| xgc_render::SceneView {
-                texture: &viewport.texture,
-                camera: self.orbit.view(viewport.size),
-                selected: highlighted,
-            });
+            let scene = self.game.scene_visible.then(scene);
             viewport
                 .renderer
                 .render_preview(
@@ -492,13 +496,9 @@ impl<'a> EditorApp<'a> {
                 &canvas.text,
             )
         } else {
-            viewport.renderer.render_view(
-                &viewport.context,
-                &viewport.texture,
-                self.state.world(),
-                self.orbit.view(viewport.size),
-                highlighted,
-            )
+            viewport
+                .renderer
+                .render_view(&viewport.context, self.state.world(), scene())
         };
         result
             .map(|_| ())
@@ -711,7 +711,13 @@ impl<'a> EditorApp<'a> {
             return Ok(());
         };
         let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
-        let overlay = self.camera_preview.bounds(rect);
+        self.tree.sync_flags(&self.state);
+        let overlay = self.camera_preview.bounds(rect).filter(|_| {
+            !self
+                .state
+                .selected()
+                .is_some_and(|id| self.tree.hidden().contains(&id))
+        });
         let over_preview = overlay.is_some_and(|panel| {
             ui.input(|i| {
                 i.pointer
@@ -730,9 +736,17 @@ impl<'a> EditorApp<'a> {
             self.gizmo = None;
         } else {
             let view = self.orbit.view(size).0;
-            self.camera_preview.frustum(&painter, rect, view);
-            self.draw_collider(&painter, rect, view);
-            self.paint_gizmo(&painter, rect, &response, size);
+            if let Some(id) = self.state.selected() {
+                if !self.tree.hidden().contains(&id) {
+                    self.camera_preview.frustum(&painter, rect, view);
+                    self.draw_collider(&painter, rect, view);
+                }
+                if self.tree.pickable(id) {
+                    self.paint_gizmo(&painter, rect, &response, size);
+                } else {
+                    self.gizmo = None;
+                }
+            }
             self.compass(&painter, rect);
             if let Some(panel) = overlay {
                 self.paint_camera_preview(ui, panel);
