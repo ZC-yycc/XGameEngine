@@ -185,6 +185,18 @@ Pop-Location
 - 同一 GUID 和同名短路径分别验证。第一次点击后加入搜索顺序靠前的同名音频，再删去两个候选，检查重新解析和缺失反馈。覆盖两次点击处于同一帧、换选中断单击、锁定后反查、右侧停靠与最大化返回。
 - 实窗查看 `start`、`located`、`returned` 和 `single`，双击文件名后应只显示 Concrete 资源卡和完整路径，返回后单击应能打开材质选择器。浏览前后核对源工程和副本。
 
+## 视锥剔除检查
+
+从仓库根目录执行。将 `XGC_SAVE_PROJECT` 指向只读的 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外的已有空目录，设置 `RUST_TEST_THREADS=1`。使用真实 GPU 渲染和窗口指针事件。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- invisible_first_batch_waits_for_a_real_draw visibility::tests
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture occlusion_window_
+```
+
+- 对照 1280、1440、1920 的 `scene`、`find`。隐藏 Spinner 的 Scene 与同一帧的 Game 比较机位、提交数量及实体编号。Game 搜索并选中 Spinner。检查 `side` 的搜索行可见，`max` 恢复后仍是同一份采样。清除、关闭与重新打开不改变工程。
+- 对照 `batch`、`culled`。两片相距 600 的立方体中，远处一片应被剔除。核对实例逐项计数与渲染统计，再从列表定位远处对象。1280 的 `stale` 在创建对象后禁止定位，撤销后仍须重新取样。另测缓存命中与级联跳过数量、完整编号和关闭窗口后停止播放。
+
 ## 添加组件
 
 在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。

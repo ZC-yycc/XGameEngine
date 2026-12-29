@@ -6,6 +6,7 @@ use xgc_world::World;
 
 use crate::camera::{camera_view_projection_with_eye, game_view_projection, Mat4, IDENTITY};
 use crate::gpu::{GpuContext, GpuError};
+use crate::visibility::CameraSource;
 
 use super::{CameraMatrices, RenderStats, Renderer};
 
@@ -109,13 +110,20 @@ impl Renderer {
         self.begin_model_frame(context, world, camera.1);
         // 以游戏相机决定预取，第二台相机继续使用本帧已固定的模型，最后统一回收。
         let result = self
-            .render_camera(context, world, SceneView::new(target, camera))
+            .render_camera(
+                context,
+                world,
+                SceneView::new(target, camera),
+                CameraSource::Game,
+            )
             .and_then(|game| {
                 let stats = if let Some((scene, targets)) = scene {
                     std::mem::swap(&mut self.targets, targets);
                     let result = self
                         .ensure_frame_targets(context, scene.texture)
-                        .and_then(|()| self.render_camera(context, world, scene));
+                        .and_then(|()| {
+                            self.render_camera(context, world, scene, CameraSource::Scene)
+                        });
                     std::mem::swap(&mut self.targets, targets);
                     Some(result?)
                 } else {
@@ -177,7 +185,7 @@ impl Renderer {
         // 先把帧目标和贴图绑定准备好：预取 worker 需要 `textures` 才能在后台建贴图绑定组。
         self.ensure_frame_targets(context, target)?;
         self.begin_model_frame(context, world, eye);
-        let result = self.render_camera(context, world, scene);
+        let result = self.render_camera(context, world, scene, CameraSource::Scene);
         self.particles.clear();
         self.end_model_frame(context, world, eye);
         result
@@ -188,6 +196,7 @@ impl Renderer {
         context: &GpuContext,
         world: &World,
         view: SceneView<'_>,
+        source: CameraSource,
     ) -> Result<RenderStats, GpuError> {
         let target = view.texture;
         let (view_proj, eye) = view.camera;
@@ -217,6 +226,7 @@ impl Renderer {
             let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
             let shaded = renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
             renderer.present_scene(context, target, &shaded, &mut stats);
+            renderer.visibility.record(source, &list, stats, eye);
             if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
                 renderer.animated_poses.recycle(&mut list);
             }

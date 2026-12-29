@@ -83,7 +83,7 @@ impl Groups {
             group.tabs.retain(|t| {
                 matches!(
                     t,
-                    Tab::Preferences | Tab::Hierarchy | Tab::Inspector | Tab::Log
+                    Tab::Preferences | Tab::Hierarchy | Tab::Inspector | Tab::Log | Tab::Occlusion
                 )
             });
             group.active = group.active.and_then(|tab| {
@@ -411,6 +411,7 @@ impl EditorApp<'_> {
                 self.resident_panel(ui, tab)
             }
             Tab::Preferences => self.preferences(ui),
+            Tab::Occlusion => self.visibility_panel(ui),
             Tab::Project => self.project_settings(ui),
             Tab::Scenes => self.show_scene_manager(ui),
             #[cfg(windows)]

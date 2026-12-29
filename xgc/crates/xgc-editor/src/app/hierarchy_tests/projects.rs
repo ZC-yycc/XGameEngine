@@ -23,6 +23,7 @@ fn form(ui: &mut HierarchyUi<'_>, root: &Path) {
 mod build;
 mod collect;
 mod docking;
+mod occlusion;
 pub(super) mod panels;
 mod settings;
 mod windows;

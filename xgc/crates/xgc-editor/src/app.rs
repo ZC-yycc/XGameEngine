@@ -14,6 +14,7 @@ mod game;
 mod hud;
 mod inspector;
 mod navigation;
+mod occlusion;
 mod outliner;
 mod particles;
 mod personal;
@@ -100,6 +101,7 @@ pub struct EditorApp<'a> {
     prompt: Option<scene_prompt::Prompt>,
     pending_pick: Option<resource_picker::Pending>,
     windows: windows::Windows,
+    occlusion: occlusion::Occlusion,
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
@@ -287,6 +289,7 @@ impl<'a> EditorApp<'a> {
             prompt: None,
             pending_pick: None,
             windows: Default::default(),
+            occlusion: Default::default(),
             close_confirmed: false,
             fonts_installed: false,
             viewport: None,
@@ -462,49 +465,63 @@ impl<'a> EditorApp<'a> {
             hidden: Some(self.tree.hidden()),
             preview_particles,
         };
-        let result = if let Some(pic) = self
-            .game
-            .picture
-            .as_mut()
-            .filter(|_| !matches!(self.game.text, Some(Err(_))))
-        {
-            let text = match &self.state.play {
-                Some(play) => play.runner.game_text(),
-                None => self
-                    .game
-                    .text
-                    .as_ref()
-                    .ok_or("No preview text")?
-                    .as_ref()
-                    .map_err(|err| format!("Cannot load Game text. {err}"))?,
-            };
-            let scene = self.game.scene_visible.then(scene);
-            viewport
-                .renderer
-                .render_preview(
+        let capture = self.occlusion.request && self.windows.visible(windows::Tab::Occlusion);
+        if capture {
+            viewport.renderer.begin_visibility_capture();
+        }
+        let result = (|| {
+            let result = if let Some(pic) = self
+                .game
+                .picture
+                .as_mut()
+                .filter(|_| !matches!(self.game.text, Some(Err(_))))
+            {
+                let text = match &self.state.play {
+                    Some(play) => play.runner.game_text(),
+                    None => self
+                        .game
+                        .text
+                        .as_ref()
+                        .ok_or("No preview text")?
+                        .as_ref()
+                        .map_err(|err| format!("Cannot load Game text. {err}"))?,
+                };
+                let scene = self.game.scene_visible.then(scene);
+                viewport
+                    .renderer
+                    .render_preview(
+                        &viewport.context,
+                        &pic.texture,
+                        self.state.world(),
+                        text,
+                        &mut pic.targets,
+                        scene,
+                    )
+                    .map(|(game, _)| game)
+            } else if let Some(canvas) = &self.hud {
+                viewport.renderer.render_game(
                     &viewport.context,
-                    &pic.texture,
-                    self.state.world(),
-                    text,
-                    &mut pic.targets,
-                    scene,
+                    &viewport.texture,
+                    canvas.world(&self.state),
+                    &canvas.text,
                 )
-                .map(|(game, _)| game)
-        } else if let Some(canvas) = &self.hud {
-            viewport.renderer.render_game(
-                &viewport.context,
-                &viewport.texture,
-                canvas.world(&self.state),
-                &canvas.text,
-            )
-        } else {
-            viewport
+            } else {
+                viewport
+                    .renderer
+                    .render_view(&viewport.context, self.state.world(), scene())
+            };
+            result
+                .map(|_| ())
+                .map_err(|err| format!("Viewport render failed. {err}"))
+        })();
+        if capture {
+            let sample = viewport
                 .renderer
-                .render_view(&viewport.context, self.state.world(), scene())
-        };
+                .end_visibility_capture()
+                .filter(|_| result.is_ok() && self.hud.is_none());
+            self.occlusion.finish(&self.state, sample);
+        }
         result
-            .map(|_| ())
-            .map_err(|err| format!("Viewport render failed. {err}"))
     }
 
     fn paint_gizmo(

@@ -141,6 +141,7 @@ impl EditorApp<'_> {
                 self.windows.groups.tree_closed = true;
             }
             Tab::Inspector => self.windows.groups.inspector_closed = true,
+            Tab::Occlusion => self.occlusion = Default::default(),
             Tab::Log => self.diagnostics.open = false,
             Tab::Assets => self.content_open = Some(false),
             _ => {}

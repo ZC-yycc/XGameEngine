@@ -18,6 +18,7 @@ pub(super) enum Tab {
     Inspector,
     Assets,
     Log,
+    Occlusion,
     Preferences,
     Project,
     Scenes,
@@ -32,6 +33,7 @@ impl Tab {
             Self::Inspector => "Inspector",
             Self::Assets => "Content Browser",
             Self::Log => "Play Log",
+            Self::Occlusion => "Occlusion",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -201,6 +203,14 @@ impl EditorApp<'_> {
             }
             if ui.button("Play Log").clicked() {
                 self.show_log();
+                ui.close_menu();
+            }
+            if ui
+                .button(Tab::Occlusion.title())
+                .on_hover_text("Inspect frustum culling in a rendered view")
+                .clicked()
+            {
+                self.open_tab(Tab::Occlusion);
                 ui.close_menu();
             }
             ui.separator();

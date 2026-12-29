@@ -9,6 +9,10 @@ use super::shadow::{ShadowCascades, SHADOW_CASCADES};
 use super::shot::Bounds;
 use std::ops::Range;
 
+mod capture;
+pub(crate) use capture::CameraSource;
+pub use capture::{InstanceVisibility, ViewVisibility, VisibilityCapture};
+
 // 对大批次按连续实例合并包围盒，机位变化时不再逐实例投影。
 // 空间相距很远的相邻行提前分组，避免一条横跨整个场景的盒子挡住剔除。
 pub(super) const MIN_INSTANCES: usize = 2048;
@@ -174,13 +178,14 @@ fn front_to_back(visible: &mut [usize], groups: &[Cluster], matrix: Mat4, bands:
 
 #[derive(Default)]
 struct Scratch {
-    groups: Vec<usize>,
     bands: Vec<Band>,
     bytes: Vec<u8>,
 }
 
 #[derive(Default)]
 pub(super) struct Indices {
+    // 组号随实际上传的索引缓存，各机位独立持有。采样命中旧矩阵时也能逐项核对。
+    groups: Vec<usize>,
     buffer: Option<wgpu::Buffer>,
     matrix: Option<[u32; 16]>,
     pub count: u32,
@@ -223,7 +228,7 @@ impl Indices {
         }
         let frustum = Frustum::new(matrix);
         let finite = matrix.iter().all(|x| x.is_finite());
-        let visible = &mut scratch.groups;
+        let visible = &mut self.groups;
         visible.clear();
         visible.extend(
             (0..groups.len()).filter(|&i| !finite || frustum.intersects(&groups[i].bounds)),
@@ -244,6 +249,7 @@ impl Indices {
 
 #[derive(Default)]
 pub(super) struct Visibility {
+    capture: Option<VisibilityCapture>,
     groups: Vec<Cluster>,
     direct: Indices,
     main: Indices,

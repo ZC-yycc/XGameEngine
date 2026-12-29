@@ -167,11 +167,51 @@ fn invisible_first_batch_waits_for_a_real_draw() {
     assert_eq!(stats.culled_instances, crate::visibility::MIN_INSTANCES);
     assert_eq!(stats.draw_calls, 0);
     assert_eq!(CREATED.get(), [0, 0]);
+    assert!(renderer.end_visibility_capture().is_none());
+    // 不动相机再次绘制，验证命中缓存仍取到和实例索引一致的整组判定。
+    renderer.begin_visibility_capture();
+    assert_eq!(renderer.render(&gpu, &texture, &world).unwrap(), stats);
+    let captured = renderer.end_visibility_capture().unwrap();
+    assert!(captured.game.is_none());
+    let sample = captured.scene.unwrap();
+    assert_eq!(sample.culled, stats.culled_instances);
+    assert_eq!(sample.instances.len(), stats.draws);
+    assert!(sample
+        .instances
+        .iter()
+        .all(|i| i.culled && i.group.is_some()));
+    assert_eq!(
+        sample
+            .instances
+            .iter()
+            .map(|i| i.shadow_culled)
+            .sum::<usize>(),
+        stats.culled_shadow_instances
+    );
     *world.get_mut::<GlobalTransform>(key).unwrap() = GlobalTransform::default();
     for _ in 0..2 {
+        renderer.begin_visibility_capture();
+        let next = renderer.render(&gpu, &texture, &world).unwrap();
+        assert_eq!(next.draw_calls, 1);
+        let sample = renderer.end_visibility_capture().unwrap().scene.unwrap();
+        let moved = sample
+            .instances
+            .iter()
+            .find(|i| Some(i.entity) == world.entity(key))
+            .unwrap();
+        assert!(!moved.culled);
+        assert_eq!(moved.position, [0.; 3]);
         assert_eq!(
-            renderer.render(&gpu, &texture, &world).unwrap().draw_calls,
-            1
+            sample.instances.iter().filter(|i| i.culled).count(),
+            next.culled_instances
+        );
+        assert_eq!(
+            sample
+                .instances
+                .iter()
+                .map(|i| i.shadow_culled)
+                .sum::<usize>(),
+            next.culled_shadow_instances
         );
         assert_eq!(CREATED.get(), [0, 1]);
     }

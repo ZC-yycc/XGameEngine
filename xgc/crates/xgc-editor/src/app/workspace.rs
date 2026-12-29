@@ -74,6 +74,7 @@ impl EditorApp<'_> {
             .frame(frame(BASE, 8., 1.))
             .show(ctx, |ui| self.footer(ui));
         self.sync_hud();
+        self.occlusion.sync(&self.state);
         if self.immersive {
             self.windows.restore();
         }

@@ -83,7 +83,7 @@ pub struct ViewTargets {
 pub struct Renderer {
     targets: ViewTargets,
     cache: RenderCache,
-    visibility: super::visibility::Visibility,
+    pub(crate) visibility: super::visibility::Visibility,
     meshes: MeshCache,
     gpu_meshes: GpuMeshCache,
     skin_meshes: GpuSkinMeshCache,

@@ -114,6 +114,7 @@ pub use tone::{
     aces, aces_u8, ambient_light, display_u8, fresnel_schlick, sky_kd_env, srgb_encode,
 };
 pub use ui_draw::{cover_uv, quad_matrix};
+pub use visibility::{InstanceVisibility, ViewVisibility, VisibilityCapture};
 pub use xgc_base::render_settings::{
     sanitize_exposure, BloomSettings, FxaaSettings, QualityPreset, RenderQuality, RenderSettings,
     ResolvedQuality, ShadowSettings, SkySettings, SsaoSettings, TaaSettings, ToneMapMode,
