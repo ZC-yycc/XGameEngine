@@ -514,6 +514,19 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/tar
 - 比较三档 `bottom`、`side`、`max`、`blocked`、`browse`、`draft`。试切换、隐藏找回、换选、取消、重新打开。脚本挂载顺序改变后刷新也不得写入。输入名称后检查关窗、切场和替换请求都能找回原稿。
 - 实窗打开选择器后保持鼠标静止，检查页签出现。新增实体并保存，对照对象数与地面材质。另按下文四类资源实窗步骤复验取消、保存与体检。双击仍按[引用定位](#双击引用定位)复验。
 
+## 资源引用分组与返回
+
+沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，在仓库根目录运行。GPU 用例只读 XGame，其余用例使用临时工程。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored reference_group_ resident_panels_narrow_source
+```
+
+- [模型反查](../../crates/xgc-editor/src/app/hierarchy_tests/models/references.rs)对照三档 `groups-box`、`chain`、`scenes`、`inspector`、`return`、`prefabs`、`side` 和 `max`。查 Box，展开第一条实例来源，定位 Middle 再返回。检查查询和分组、撤销栈与原世界。临时变体复用基底并嵌套挂载，检查 #55 到 #16 的映射、覆盖值和来源缺失。
+- [音频](../../crates/xgc-editor/src/app/hierarchy_tests/audio.rs)对照 `groups-audio`，切换字段与脚本筛选。缺失脚本、注释和动态路径不得混入已知绑定。参照[试听验收](#音频绑定与独立试听)复验实际包内文件。
+- [脚本](../../crates/xgc-editor/src/app/hierarchy_tests/scripts.rs)对照 `groups-script`、重复挂载字形和跳转焦点。在离开提示显示期间移动目标槽位，分别点保存和放弃，检查两次均未切换或改写原场景。取消后返回列表，应能按新槽位继续。
+- 实窗可在副本中将 character 场景 #4 的首个脚本临时改为展示场景 #35 的脚本。打开 CameraFollow 反查后从外部还原 character，点击旧结果应留在原关，返回后检查旧结果已消失。
+
 ## 从资源放置预制体
 
 在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。GPU 用例复制工程后再修改。实窗命令的输出目录必须尚未创建。

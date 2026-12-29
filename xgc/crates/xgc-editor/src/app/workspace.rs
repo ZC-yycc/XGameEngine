@@ -332,6 +332,7 @@ impl EditorApp<'_> {
                 ui.separator();
             }
             self.diagnostics_button(ui);
+            self.back_to_references(ui);
             let (mode, color) = if self.state.is_paused() {
                 ("PAUSED", GOLD)
             } else if self.state.is_playing() {

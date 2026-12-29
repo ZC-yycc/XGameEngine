@@ -62,10 +62,15 @@ impl EditorState {
     ///
     /// 没有交互确认的调用者不能放弃草稿。
     pub fn open_scene(&mut self, scene: &str) -> Result<(), String> {
-        self.replace_scene(scene, LeaveScene::RequireClean)
+        self.replace_scene(scene, LeaveScene::RequireClean, None)
     }
 
-    pub(super) fn replace_scene(&mut self, scene: &str, choice: LeaveScene) -> Result<(), String> {
+    pub(super) fn replace_scene(
+        &mut self,
+        scene: &str,
+        choice: LeaveScene,
+        focus: Option<&crate::resource_ops::Usage>,
+    ) -> Result<(), String> {
         if self.is_playing() {
             return Err("Stop Play before switching scenes".into());
         }
@@ -84,6 +89,9 @@ impl EditorState {
             .restore_world_data(&data)
             .map_err(|err| format!("Cannot restore world. {err}"))?;
         xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
+        if let Some(row) = focus {
+            row.validate(&world)?;
+        }
         // 目标损坏时连当前保存点也不移动。保存失败时同样保留选区和两侧历史。
         if choice == LeaveScene::Save {
             self.save()?;

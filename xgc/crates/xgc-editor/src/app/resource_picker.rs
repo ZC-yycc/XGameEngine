@@ -14,7 +14,9 @@ pub(super) mod geometry;
 pub(super) mod lighting;
 mod navigation;
 mod panel;
+mod references;
 pub(super) use navigation::Pending;
+pub(super) use references::Return;
 pub(super) mod source;
 
 pub(super) enum ResourceAction {
@@ -177,6 +179,7 @@ pub(super) struct Picker {
     preview: Option<Result<Preview, String>>,
     query: String,
     report: References,
+    groups: references::Groups,
     error: Option<String>,
 }
 
@@ -185,7 +188,7 @@ enum Action {
     Clear,
     Apply,
     Create,
-    Inspect(String, EntityId, Binding),
+    Inspect(Box<crate::resource_ops::Usage>),
     Refresh,
     Browse(Binding),
 }
@@ -290,6 +293,7 @@ impl EditorApp<'_> {
             return;
         }
         if let Some(picker) = self.make_picker(slot, target, path) {
+            self.windows.reference_return = None;
             self.windows.picker = Some(picker);
             self.open_tab(Tab::Resources);
         }
@@ -315,6 +319,7 @@ impl EditorApp<'_> {
             path: None,
             preview: None,
             query: String::new(),
+            groups: Default::default(),
             report: if matches!(target, Target::Create { .. }) {
                 References::default()
             } else {
@@ -343,8 +348,7 @@ impl EditorApp<'_> {
             ));
             return;
         }
-        self.state.select(Some(id));
-        self.object_query.clear();
+        self.reveal_object(id);
         if let Some(pin) = self.state.inspector_pin().filter(|pin| *pin != id) {
             self.status = Some(format!(
                 "Selected #{id}    Inspector locked to #{pin}. Unlock to follow selection."
@@ -427,6 +431,7 @@ impl EditorApp<'_> {
                         picker.report = self.state.resource_references(picker.slot, lib, files);
                         picker.revision = self.state.world().revision();
                     }
+                    picker.groups = Default::default();
                     if let Some(path) = picker.path.clone() {
                         let reading = picker.reader.is_some();
                         picker.choose(&self.state, path);
@@ -436,12 +441,18 @@ impl EditorApp<'_> {
                     }
                 }
             }
-            Some(Action::Inspect(scene, id, slot)) => {
+            Some(Action::Inspect(row)) => {
+                self.windows.reference_return = Some(picker.bookmark());
                 self.windows.close(Tab::Resources);
-                if scene == self.state.current_scene().unwrap_or_default() {
-                    self.reveal_resource(id, slot);
+                if Some(row.source.as_str()) == self.state.current_scene() {
+                    if row.validate(self.state.world()).is_ok() {
+                        self.show_inspector();
+                        self.reveal_resource(row.entity, row.slot);
+                    } else {
+                        self.status = Some("Reference changed. Refresh the list.".into());
+                    }
                 } else {
-                    self.request_scene_selection(scene, Some((id, slot)));
+                    self.request_scene_selection(row.source.clone(), Some(row));
                 }
                 ctx.request_repaint();
                 return;
@@ -522,6 +533,7 @@ impl Picker {
         self.audition = Default::default();
         self.geometry = Default::default();
         self.lit = None;
+        self.groups = Default::default();
         self.reveal_source = true;
         self.reader = None;
         self.preview = Some(state.preview_resource(self.slot, &path));
@@ -574,87 +586,5 @@ impl Picker {
             Some(Err(e)) => warning(ui, e),
             None => {}
         }
-    }
-
-    fn usage(&self, ui: &mut Ui, state: &EditorState) -> Option<Action> {
-        let mut next = None;
-        ui.separator();
-        let matches = self.report.rows(self.path.as_deref());
-        let lua = self.report.lua_rows(self.path.as_deref());
-        ui.horizontal(|ui| {
-            let audio = self.slot == Binding::Audio;
-            let title = match (audio, self.path.is_some()) {
-                (true, true) => "Audio source",
-                (true, false) => "Broken audio source",
-                (false, true) => "References",
-                (false, false) => "Broken references",
-            };
-            ui.strong(format!("{title} {}", matches.len()))
-                .on_hover_text("Scene draft, other scenes and indexed prefabs");
-            if audio {
-                ui.add_space(12.);
-                ui.colored_label(MUTED, format!("Lua paths  {}", lua.len()))
-                    .on_hover_text("Only WAV literals in attached scripts are counted. Check dynamic paths in Play.");
-            }
-        });
-        egui::ScrollArea::vertical()
-            .id_salt(("usage", &self.path))
-            .max_height(if self.slot != Binding::Material {
-                106.
-            } else {
-                140.
-            })
-            .auto_shrink([false, true])
-            .show_rows(
-                ui,
-                23.,
-                matches.len() + self.report.errors.len() + lua.len(),
-                |ui, range| {
-                    for index in range {
-                        if let Some(error) = self.report.errors.get(index) {
-                            ui.allocate_ui(vec2(ui.available_width(), 23.), |ui| {
-                                warning(ui, error)
-                            });
-                            continue;
-                        }
-                        let i = index - self.report.errors.len();
-                        if i >= matches.len() {
-                            let label = format!("Lua    {}", lua[i - matches.len()]);
-                            ui.add_sized(
-                                vec2(ui.available_width(), 23.),
-                                egui::Label::new(&label).truncate(),
-                            )
-                            .on_hover_text(format!(
-                                "{label}\nEdit the path in the script. Use Script References to find its owner."
-                            ));
-                            continue;
-                        }
-                        let row = &matches[i];
-                        let mut label =
-                            format!("{}    #{} {}", row.source, row.entity.raw(), row.name);
-                        if matches!(row.slot, Binding::Script(_)) {
-                            label.push_str(&format!("    {}", row.slot.field_path()));
-                        }
-                        let hint = format!("{label}\n{}\n{}", row.slot.qualified(), row.reference);
-                        if row.prefab || state.is_playing() {
-                            ui.add_sized(
-                                vec2(ui.available_width(), 23.),
-                                egui::Label::new(label).truncate(),
-                            )
-                            .on_hover_text(hint);
-                        } else if ui
-                            .add_sized(
-                                vec2(ui.available_width(), 23.),
-                                egui::Button::new(label).truncate(),
-                            )
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            next = Some(Action::Inspect(row.source.clone(), row.entity, row.slot));
-                        }
-                    }
-                },
-            );
-        next
     }
 }

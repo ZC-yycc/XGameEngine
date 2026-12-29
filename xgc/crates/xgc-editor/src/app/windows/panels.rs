@@ -166,6 +166,16 @@ impl EditorApp<'_> {
         }
     }
 
+    pub(in crate::app) fn show_inspector(&mut self) {
+        self.immersive = false;
+        self.windows.groups.inspector_closed = false;
+        if self.windows.docked(Tab::Inspector) {
+            self.open_tab(Tab::Inspector);
+        } else {
+            self.windows.hide(Zone::Right);
+        }
+    }
+
     pub(in crate::app) fn show_log(&mut self) {
         self.diagnostics.open = true;
         self.immersive = false;

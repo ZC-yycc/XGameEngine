@@ -133,7 +133,7 @@ fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
     click(&mut ui, "Content Browser");
     click(&mut ui, "Scripts");
     text(&ui.frame(vec![]), "Broken references 1");
-    click(&mut ui, "showcase.json    #16 Spinner    paths[1]");
+    click(&mut ui, "#16  paths[1]    showcase.json    Spinner");
     assert_eq!(ui.app.state.selected(), Some(ID));
     assert_eq!(ui.app.field_query, "script.lua");
     click(&mut ui, "Broken reference");
@@ -141,8 +141,8 @@ fn missing_mount_is_located_by_index_and_cancel_does_not_edit() {
     click(&mut ui, "Scripts/Spinner.lua");
     let out = ui.frame(vec![]);
     text(&out, "References 2");
-    text(&out, "showcase.json    #16 Spinner    paths[0]");
-    text(&out, "showcase.json    #16 Spinner    paths[2]");
+    text(&out, "#16  paths[0]    showcase.json    Spinner");
+    text(&out, "#16  paths[2]    showcase.json    Spinner");
     click(&mut ui, "Cancel");
     assert!(!ui.app.state.is_dirty());
     assert_eq!(mounts(&ui.app.state, ID), [SPIN, "gone.lua", SPIN]);
@@ -211,18 +211,21 @@ fn locating_a_mount_in_another_scene_respects_dirty_draft_and_scrolls_to_its_ind
     click(&mut ui, "Spinner.lua");
     let out = ui.frame(vec![]);
     text(&out, "References 3");
-    text(&out, "Prefabs/test.prefab.json    #20 Spinner    paths[24]");
+    text(
+        &out,
+        "#20  paths[24]    Prefabs/test.prefab.json    Spinner",
+    );
     click(&mut ui, "Scripts/Jumper.lua");
     click(&mut ui, "Apply Script");
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
     text(&ui.frame(vec![]), "References 2");
-    click(&mut ui, "empty.json    #20 Spinner    paths[24]");
+    click(&mut ui, "#20  paths[24]    empty.json    Spinner");
     click(&mut ui, "Cancel");
     assert!(ui.app.state.is_dirty());
     click(&mut ui, "Jumper.lua");
     click(&mut ui, "Scripts/Spinner.lua");
-    click(&mut ui, "empty.json    #20 Spinner    paths[24]");
+    click(&mut ui, "#20  paths[24]    empty.json    Spinner");
     click(&mut ui, "Save and Open");
     assert_eq!(ui.app.state.selected(), Some(other));
     assert_eq!(ui.app.field_query, "script.lua");
@@ -405,7 +408,7 @@ fn xgame_script_picker_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "scenes/showcase.json    #17 Bouncer    paths[0]",
+            "#17  paths[0]    scenes/showcase.json    Bouncer",
             Some(&shot("references")),
         );
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(17)));
@@ -470,4 +473,99 @@ fn resource_window_shifted_script_index_cannot_write_a_different_mount() {
     click(&mut ui, "Cancel");
     assert!(ui.app.state.undo().unwrap());
     assert_eq!(mounts(&ui.app.state, ID), [START, SPIN, END]);
+}
+
+#[test]
+fn reference_group_changed_target_never_saves_or_discards_a_draft() {
+    for choice in ["Save and Open", "Discard and Open"] {
+        let tmp = fixture(&[SPIN]);
+        let mut ui = workspace(&tmp);
+        let path = tmp.0.join("empty.json");
+        let current = tmp.0.join("showcase.json");
+        let before = fs::read(&current).unwrap();
+        let mut other = ui.app.state.world().world_data();
+        other.entities[0].id = EntityId::from_raw(20);
+        xgc_store::save_world(&path, &other).unwrap();
+        for button in [
+            "Spinner.lua",
+            "Scripts/Jumper.lua",
+            "Apply Script",
+            "Jumper.lua",
+            "Scripts/Spinner.lua",
+            "#20  paths[0]    empty.json    Spinner",
+        ] {
+            click(&mut ui, button);
+        }
+        let next = &mut other.entities[0]
+            .components
+            .iter_mut()
+            .find(|c| c.component == Script::ID)
+            .unwrap()
+            .fields[0]
+            .1;
+        *next = Value::List(vec![Value::String(JUMP.into()), Value::String(SPIN.into())]);
+        xgc_store::save_world(&path, &other).unwrap();
+        click(&mut ui, choice);
+        assert_eq!(ui.app.state.current_scene(), Some("showcase.json"));
+        assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+        assert_eq!(mounts(&ui.app.state, ID), &[JUMP]);
+        assert_eq!(fs::read(&current).unwrap(), before);
+        text(
+            &ui.frame(vec![]),
+            "Reference changed. Return to the list and refresh.",
+        );
+        click(&mut ui, "Cancel");
+        click(&mut ui, "Back to references");
+        let out = ui.frame(vec![]);
+        text(&out, "Read-only");
+        text(&out, "#20  paths[1]    empty.json    Spinner");
+        assert!(visible_text(&out, "Apply Script").is_none());
+        click(&mut ui, "#20  paths[1]    empty.json    Spinner");
+        click(&mut ui, choice);
+        assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
+        assert_eq!(ui.app.state.selected(), Some(EntityId::from_raw(20)));
+        assert_eq!(
+            fs::read(&current).unwrap() == before,
+            choice == "Discard and Open"
+        );
+    }
+}
+
+#[test]
+fn reference_group_script_duplicates_restore_query_in_read_only_mode() {
+    let tmp = fixture(&[SPIN, JUMP, "Scripts/Spinner.lua"]);
+    let mut ui = workspace(&tmp);
+    click(&mut ui, "Spinner.lua");
+    click(&mut ui, "Search Script paths");
+    ui.frame(vec![egui::Event::Text("sPiN".into())]);
+    let out = ui.frame(vec![]);
+    text(&out, "2 mounts");
+    // galley.text() 包括被省略的后缀。核对字形，确保可点击的两个重复项确实能看出序号。
+    for slot in ["paths[0]", "paths[2]"] {
+        let painted = out.shapes.iter().any(|item| {
+            let egui::Shape::Text(t) = &item.shape else {
+                return false;
+            };
+            t.galley.text().contains("showcase.json")
+                && t.galley
+                    .rows
+                    .iter()
+                    .flat_map(|r| r.glyphs.iter().map(|g| g.chr))
+                    .collect::<String>()
+                    .contains(slot)
+        });
+        assert!(painted, "未绘制挂载序号 {slot}");
+    }
+    click(&mut ui, "#16  paths[2]    showcase.json    Spinner");
+    text(&ui.frame(vec![]), "Located #16    script.lua.paths[2]");
+    click(&mut ui, "Back to references");
+    let out = ui.frame(vec![]);
+    text(&out, "Read-only");
+    text(&out, "sPiN");
+    text(&out, "#16  paths[0]    showcase.json    Spinner");
+    text(&out, "#16  paths[2]    showcase.json    Spinner");
+    for absent in ["Apply Script", "Remove Script", "Scripts/Jumper.lua"] {
+        assert!(visible_text(&out, absent).is_none());
+    }
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
 }

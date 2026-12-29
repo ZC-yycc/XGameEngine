@@ -437,7 +437,7 @@ fn only_bound_audio_previews_offer_the_selected_source_settings() {
     click(&mut ui, "Beep.wav");
     let view = ui.frame(vec![]);
     text(&view, "Audio source 1");
-    text(&view, "Lua paths  1");
+    text(&view, "Lua literals 1");
     let raw = text(&view, "Play Original");
     let params = text(&view, "Preview settings");
     text(&view, "35%    1.00×    Loop");
@@ -570,4 +570,34 @@ fn switched_scene_waits_for_its_own_first_gain() {
     assert!(visible_text(&ui.frame(vec![]), "Waiting for first frame").is_none());
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn reference_group_audio_never_counts_dynamic_use_as_a_confirmed_binding() {
+    let (tmp, mut ui) = workspace(BEEP);
+    fs::write(tmp.0.join("Scripts/fx.lua"),"-- 'Click.wav'\nlocal dir = 'Resources/'\nlocal path = dir .. name .. '.wav'\nplay_sound(ctx, path)\nlocal also = [[Beep.wav]]").unwrap();
+    click(&mut ui, "Beep.wav");
+    let out = ui.frame(vec![]);
+    text(&out, "Audio source 1");
+    text(&out, "Lua literals 1");
+    text(&out, "Lua    Scripts/fx.lua");
+    text(&out, "Dynamic paths unknown. Verify in Play.");
+    click(&mut ui, "Audio source 1");
+    let bound = ui.frame(vec![]);
+    text(&bound, "showcase.json    #16 Spinner");
+    assert!(visible_text(&bound, "Lua    Scripts/fx.lua").is_none());
+    click(&mut ui, "Lua literals 1");
+    let scripts = ui.frame(vec![]);
+    text(&scripts, "Lua    Scripts/fx.lua");
+    assert!(visible_text(&scripts, "showcase.json    #16 Spinner").is_none());
+    click(&mut ui, NEW);
+    let out = ui.frame(vec![]);
+    text(&out, "Audio source 0");
+    text(&out, "Lua literals 0");
+    text(&out, "Dynamic paths unknown. Verify in Play.");
+    assert!(visible_text(&out, "Lua    Scripts/fx.lua").is_none());
+    fs::remove_file(tmp.0.join("Scripts/fx.lua")).unwrap();
+    click(&mut ui, "Refresh");
+    text(&ui.frame(vec![]), "Script not indexed    Scripts/fx.lua");
+    assert!(!ui.app.state.is_dirty());
 }

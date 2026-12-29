@@ -1,5 +1,6 @@
 //! 资源字段的只读目录和反查。浏览共享同一份目录，绑定重读目标后只发一条字段命令。
 use crate::{AssetEntry, AssetKind, EditorState};
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -11,6 +12,7 @@ use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
 use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
+mod origins;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Binding {
@@ -96,7 +98,9 @@ impl Binding {
             .find(|b| b.component().0 == id)
     }
     pub fn current(self, state: &EditorState, id: EntityId) -> Option<&str> {
-        let world = state.world();
+        self.in_world(state.world(), id)
+    }
+    fn in_world(self, world: &xgc_world::World, id: EntityId) -> Option<&str> {
         let key = world.key(id)?;
         Some(match self {
             Self::Model => &world.get::<MeshRenderer>(key)?.model,
@@ -288,6 +292,7 @@ fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, S
     Ok(reference)
 }
 
+#[derive(Clone)]
 pub(crate) struct Usage {
     pub slot: Binding,
     pub source: String,
@@ -295,6 +300,26 @@ pub(crate) struct Usage {
     pub name: String,
     pub prefab: bool,
     pub reference: String,
+    instance: Option<(String, EntityId)>,
+    mounts: Option<Arc<[String]>>,
+    pub repeats: usize,
+}
+
+impl Usage {
+    // 必须在新场景已解析、旧草稿尚未提交或丢弃时判断。重复脚本仅比较下标和路径仍可能认错位置。
+    pub(crate) fn validate(&self, world: &xgc_world::World) -> Result<(), String> {
+        if self.slot.in_world(world, self.entity) != Some(&self.reference)
+            || self.mounts.as_deref().is_some_and(|paths| {
+                world
+                    .key(self.entity)
+                    .and_then(|key| world.get::<Script>(key))
+                    .is_none_or(|script| script.paths != paths)
+            })
+        {
+            return Err("Reference changed. Return to the list and refresh.".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -304,6 +329,8 @@ pub(crate) struct References {
     pub errors: Vec<String>,
     mounted: BTreeSet<String>,
     lua: BTreeMap<String, Vec<String>>,
+    origins: origins::Origins,
+    unindexed: BTreeSet<String>,
 }
 
 fn field_value<'a>(
@@ -330,6 +357,9 @@ impl References {
     fn mount(&mut self, library: &Library, reference: &str) {
         if let Some(path) = library.resolve(Binding::Script(None), reference) {
             self.mounted.insert(path.into());
+        } else if !reference.is_empty() && self.unindexed.insert(reference.into()) {
+            self.errors
+                .push(format!("Script not indexed    {reference}"));
         }
     }
 
@@ -380,6 +410,29 @@ impl References {
         self.by_path.entry(path.into()).or_default().push(row);
     }
 
+    fn finish(&mut self) {
+        for (path, rows) in &mut self.by_path {
+            // 引用已按文件及实体连续写入。同一资产的 GUID 和路径按解析结果合并，失效引用仍按原文区分。
+            for group in rows.chunk_by_mut(|a, b| {
+                a.entity == b.entity && a.source == b.source && a.prefab == b.prefab
+            }) {
+                if group.len() < 2 {
+                    continue;
+                }
+                let mut counts = BTreeMap::<String, usize>::new();
+                if path.is_empty() {
+                    for row in &*group {
+                        *counts.entry(row.reference.clone()).or_default() += 1;
+                    }
+                }
+                let size = group.len();
+                for row in group {
+                    row.repeats = counts.get(&row.reference).copied().unwrap_or(size);
+                }
+            }
+        }
+    }
+
     fn stored(
         &mut self,
         slot: Binding,
@@ -406,6 +459,15 @@ impl References {
             let Some(value) = field_value(&e.components, slot.component(), slot.field()) else {
                 continue;
             };
+            let mounts: Option<Arc<[String]>> = match value {
+                Value::List(list) if matches!(slot, Binding::Script(_)) => Some(
+                    list.iter()
+                        .map(|item| item.as_string().unwrap_or_default().to_owned())
+                        .collect(),
+                ),
+                _ => None,
+            };
+            let instance = origins::scene_source(&e.components);
             let mut add = |slot, reference: &str| {
                 if !reference.is_empty() {
                     self.add(
@@ -415,6 +477,9 @@ impl References {
                             source: source.to_owned(),
                             entity: e.id,
                             prefab,
+                            instance: instance.clone(),
+                            mounts: mounts.clone(),
+                            repeats: 1,
                             reference: reference.into(),
                             name: field_value(&e.components, Name::ID, "value")
                                 .and_then(Value::as_string)
@@ -463,6 +528,13 @@ impl EditorState {
                     }
                 }
             }
+            let mounts: Option<Arc<[String]>> = if matches!(slot, Binding::Script(_)) {
+                self.world()
+                    .get::<Script>(key)
+                    .map(|s| s.paths.clone().into())
+            } else {
+                None
+            };
             let mut add = |slot, reference: &str| {
                 if !reference.is_empty() {
                     report.add(
@@ -473,6 +545,12 @@ impl EditorState {
                             entity: id,
                             name: self.entity_row(id, key).name,
                             prefab: false,
+                            instance: self
+                                .world()
+                                .get::<xgc_world::PrefabInstance>(key)
+                                .map(|v| (v.source.clone(), EntityId::from_raw(v.source_id))),
+                            mounts: mounts.clone(),
+                            repeats: 1,
                             reference: reference.into(),
                         },
                     );
@@ -518,15 +596,20 @@ impl EditorState {
                         let result = reader
                             .path(Path::new(&entry.path))
                             .and_then(|p| reader.load(&p, self.component_registry()))
-                            .map(|p| p.world);
+                            .map(|p| {
+                                report.origins.index(&entry.path, &p, slot);
+                                p.world
+                            });
                         report.stored(slot, library, &entry.path, true, result);
                     }
+                    report.resolve_sources(&reader);
                 }
             }
         }
         if slot == Binding::Audio {
             report.scan_lua_audio(project.root(), library);
         }
+        report.finish();
         report
     }
 

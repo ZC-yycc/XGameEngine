@@ -1,7 +1,7 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
 use super::project_manager::{ProjectManager, ProjectRequest};
 use super::{apply_prompt::ApplyPrompt, project::display_path, theme::*, EditorApp};
-use crate::{scene_ops::LeaveScene, EditorState};
+use crate::{resource_ops::Usage, scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 
@@ -15,10 +15,7 @@ pub(super) enum Prompt {
 
 enum Destination {
     Stay,
-    Scene(
-        String,
-        Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
-    ),
+    Scene(String, Option<Box<Usage>>),
     ProjectCopy,
     Switch(ProjectRequest),
     Close,
@@ -201,7 +198,7 @@ impl EditorApp<'_> {
     pub(super) fn request_scene_selection(
         &mut self,
         path: String,
-        focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
+        focus_field: Option<Box<Usage>>,
     ) {
         if self.windows.exporting() || !self.name_ready() || !self.model_ready() {
             return;
@@ -211,7 +208,9 @@ impl EditorApp<'_> {
                 path,
                 focus_field,
             ))));
-        } else if let Err(err) = self.switch_scene(&path, LeaveScene::RequireClean, focus_field) {
+        } else if let Err(err) =
+            self.switch_scene(&path, LeaveScene::RequireClean, focus_field.as_deref())
+        {
             self.status = Some(err);
         }
     }
@@ -220,16 +219,17 @@ impl EditorApp<'_> {
         &mut self,
         path: &str,
         choice: LeaveScene,
-        focus_field: Option<(xgc_base::EntityId, crate::resource_ops::Binding)>,
+        focus_field: Option<&Usage>,
     ) -> Result<(), String> {
-        self.state.replace_scene(path, choice)?;
+        self.state.replace_scene(path, choice, focus_field)?;
         self.reset_scene_panels();
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
         }
         self.status = Some(format!("Opened scene {path}"));
-        if let Some((id, slot)) = focus_field {
-            self.reveal_resource(id, slot);
+        if let Some(row) = focus_field {
+            self.show_inspector();
+            self.reveal_resource(row.entity, row.slot);
         }
         Ok(())
     }
@@ -288,7 +288,7 @@ impl EditorApp<'_> {
                 request,
                 (leave == LeaveScene::Save).then_some(prompt.path.as_str()),
             ),
-            Destination::Scene(path, id) => self.switch_scene(path, leave, *id),
+            Destination::Scene(path, row) => self.switch_scene(path, leave, row.as_deref()),
             Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
                 self.save_draft(&prompt.path)
             }

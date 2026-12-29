@@ -230,7 +230,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 锁定属性对象 | 点 Inspector 的 **Lock**，再选择别的对象。字段、增删组件和单字段还原仍作用于面板顶部的对象。**Select** 在层级中选回它，**Unlock** 恢复跟随选择。删除锁定对象后可撤销找回。切关清除该关的锁定，**Runtime** 是独立的只读快照，停止后回到编辑目标。 |
 | 对照选择 | 工具栏、场景手柄和专项预览跟随层级选择。与锁定目标不同时，预制体 **Apply** 和 **Revert** 标出所选编号。要操作锁定对象的预览，先点 **Select**。 |
 | 定位引用文件 | 双击 Inspector 中的模型、材质、脚本或音频文件名，在 Content Browser 核对路径。**Copy Path** 复制工程内路径，**Back to Assets** 或 **Esc** 返回原筛选。单击更换引用。内建模型没有对应工程文件，损坏的引用可单击重新绑定。 |
-| 从引用列表返回 | 点场景引用行可定位到对象及字段。若 Inspector 锁定了另一对象，先在层级确认新选择，再点 **Unlock**，原面板的查找词会保留。 |
+| 核对引用来源 | 从 **Content Browser** 的 **References** 打开只读反查。用 **Scenes** 或 **Prefabs** 筛选，点 **References** 总数恢复全部。点行首的 **Direct**、**Inherited**、**Override** 或 **Unknown** 核对字段和来源链，点 **Back to list** 返回。**Unknown** 表示来源未能核实。 |
+| 从引用列表返回 | 点场景引用行可定位到对象及字段。若 Inspector 锁定了另一对象，先在层级确认新选择，再点 **Unlock**，原面板的查找词会保留。点底栏 **Back to references** 重新读取列表，恢复查询、候选和分组。若另一场景已改动目标字段，取消切换后再返回核对。 |
 | 比较和编辑多选 | 解锁 Inspector，按 Ctrl 或 Shift 在层级中多选。搜索共有字段，点字段名或 **Mixed** 对照每个编号。**Use #** 将这一行的整个值应用到全部对象。**Edit from #** 指明编辑起点，修改位置的一轴保留各自其余两轴。连续拖动用一次 **Undo** 撤销。点上方对象名回到单选。 |
 | 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。若要恢复预制体来源值，单选实例后用 **Revert Field**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
 | 添加组件 | 选中实体，点 Inspector 的 **Add Component**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。只有一个可添加的匹配时可按 Enter。**Added** 表示已有，**Managed** 表示需通过层级拖放或预制体放置创建关联。Esc 取消，添加后可用 Ctrl+Z 撤销。移除普通对象的 `core.parent` 等同于拖到场景根。 |
@@ -344,7 +345,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 把 `.lua` 文件放进工程的 `Scripts` 目录，外部文件有变化时在 **Content Browser** 点 **Refresh**。选中目标实体，用 **Add Component** 加入 `script.lua`。在 XGame 的 `showcase` 中也可以直接选 **16 Spinner**，在 Inspector 搜索 `script.lua`。
 2. 点 **Add Script** 追加一项，或点已有脚本名只替换该项。也可以把资源卡片拖到这两个位置。选择窗口按工程路径搜索，注意区分 `Scripts/Spinner.lua` 和 `Scripts/Components/Spinner.lua`。在右侧或下方核对挂载位置。点 **Expand source** 阅读完整脚本，长行自动折行。语法检查不会执行代码，报错时先修复再刷新。语法通过后仍需在 Play 中验证实际行为。
 3. 点 **Apply Script**。列表按从上到下的顺序派发，**Up** 和 **Down** 可以调整顺序。垃圾桶和选择窗口的 **Remove Script** 只解除这一项，不删除文件。用 `Ctrl+Z` 撤销、`Ctrl+Y` 重做、`Ctrl+S` 保存。Play 期间先停止播放再编辑。
-4. 在资源浏览器选一个脚本，点 **References → Scripts**。`paths[1]` 表示第二个挂载项。同一脚本挂载多次会逐项列出。点击场景行定位到对应实体和下标，跨场景时先处理未保存的草稿。预制体行显示来源。未选脚本时可直接点 **References → Scripts** 查找异常，定位后点 **Broken reference** 重新绑定。
+4. 在资源浏览器选一个脚本，点 **References → Scripts**。`paths[1]` 表示第二个挂载项。**Read-only** 表示仅反查。同一实体多次挂载同一脚本时，每行显示挂载次数和对应下标。点击场景行定位到对应实体和下标，跨场景时先处理未保存的草稿。预制体行显示来源。未选脚本时可直接点 **References → Scripts** 查找异常，定位后点 **Broken reference** 重新绑定。
 
 在 **Find in source** 输入文字，可忽略大小写查找。结果按命中的源码行计数，用 **Previous** 和 **Next** 跳转。输入框中也可按 `Shift+Enter` 或 `Enter`。**Copy source** 复制完整原文。外部修复后点 **Refresh** 重新读取并定位语法错误，点 **Back to preview** 返回原筛选和目标。预览期间文件发生变化会阻止替换，请先刷新并核对新内容。
 
@@ -359,7 +360,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 5. **Bus** 默认选 `sfx`（音效），也可选 `bgm`（音乐）、`voice`（对白）或 `master`（直接送到主输出）。所有声音都受主音量控制。要检查总线和距离对增益的影响，进入 **Play**。有 `audio.gain` 的实体在当前场景完成首帧后显示只读增益。这个值是模拟计算结果，不能用来判断设备是否正在输出声音。
 6. 在资源浏览器选中 WAV 后点 **References → Audio**。这里仅提供原音试听。场景行可定位到实体和字段，预制体行显示来源。点 **Find Broken** 检查缺失或未收录的引用，定位后点 **Broken reference** 选择替换文件。
 
-**换掉 Spinner 的剪辑后，Beep.wav 仍可能需要随包交付。** 查看 **Lua paths** 下的 `Scripts/Jumper.lua`。跳跃脚本用自己的路径播放声音，替换或清除实体字段不会改写脚本。用[脚本引用](#挂载和定位-lua-脚本)定位挂载者。此处只列已挂载脚本中的 WAV 相对路径字面量，不能推断动态拼接的路径或证明某个分支会执行。打包后仍需检查实际文件和运行结果。
+**换掉 Spinner 的剪辑后，Beep.wav 仍可能需要随包交付。** 用 **Audio source** 查看已绑定字段，再查看 **Lua literals** 下的 `Scripts/Jumper.lua`。跳跃脚本用自己的路径播放声音，替换或清除实体字段不会改写脚本。用[脚本引用](#挂载和定位-lua-脚本)定位挂载者。此处只列已挂载脚本中的 WAV 相对路径字面量，不能推断动态拼接的路径或证明某个分支会执行。即使列表为空，移除文件前也应检查包内资源和实际运行结果。
 
 ### 查看 Play 诊断
 

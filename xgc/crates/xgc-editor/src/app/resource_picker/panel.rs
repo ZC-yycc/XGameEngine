@@ -118,6 +118,7 @@ impl Picker {
         match self.target {
             Target::References => {
                 ui.strong(format!("{} References", slot.label()));
+                ui.colored_label(BLUE, "Read-only");
                 egui::ComboBox::from_id_salt("reference-kind")
                     .width(98.)
                     .selected_text(slot.label())
@@ -202,6 +203,7 @@ impl Picker {
                 && tool(ui, Icon::Search, "Find Broken", GOLD, false).clicked()
             {
                 self.audition = Default::default();
+                self.groups = Default::default();
                 self.path = None;
                 self.preview = None;
                 self.lit = None;
@@ -306,7 +308,7 @@ impl Picker {
         action
     }
 
-    fn references(&self, ui: &mut Ui, state: &EditorState, stale: bool) -> Option<Action> {
+    fn references(&mut self, ui: &mut Ui, state: &EditorState, stale: bool) -> Option<Action> {
         if stale {
             ui.colored_label(GOLD, "Scene changed. Refresh to update references.");
             None

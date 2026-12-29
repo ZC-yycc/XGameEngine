@@ -56,6 +56,7 @@ pub(super) struct Windows {
     project: Settings,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
+    pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
     pub(super) export: Option<super::export_game::Export>,
@@ -138,6 +139,7 @@ impl Windows {
         self.project = Settings::default();
         self.draft = None;
         self.picker = None;
+        self.reference_return = None;
         self.scenes = None;
         #[cfg(windows)]
         {
