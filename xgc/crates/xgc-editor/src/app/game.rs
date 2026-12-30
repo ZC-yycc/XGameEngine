@@ -13,8 +13,20 @@ pub(super) enum Dock {
     Closed,
     GameOnly,
     Bottom,
+    Top,
     Right,
+    Left,
     Tabs,
+}
+
+impl Dock {
+    pub(super) fn side_by_side(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    pub(super) fn game_first(self) -> bool {
+        matches!(self, Self::Left | Self::Top)
+    }
 }
 
 pub(super) struct Picture {
@@ -26,6 +38,7 @@ pub(super) struct Picture {
 struct EditView {
     orbit: Orbit,
     dock: Dock,
+    fraction: f32,
     active: bool,
     collision: bool,
     immersive: bool,
@@ -132,7 +145,8 @@ impl Game {
         Some((area.min[axis] + size, min))
     }
 
-    fn split(&mut self, ui: &mut Ui, mut area: Rect, horizontal: bool) -> (Rect, Rect) {
+    fn split(&mut self, ui: &mut Ui, area: Rect) -> (Rect, Rect) {
+        let horizontal = self.dock.side_by_side();
         let axis = usize::from(!horizontal);
         let total = area.size()[axis];
         let (center, min) = self.split_axis(area, horizontal).unwrap();
@@ -168,10 +182,16 @@ impl Game {
                 FIELD
             },
         );
-        let mut game = area;
-        area.max[axis] = divider.min[axis];
-        game.min[axis] = divider.max[axis];
-        (area, game)
+        // 比例始终量左侧或上侧，不因拖动的是哪一个标题而变化。
+        let mut first = area;
+        let mut second = area;
+        first.max[axis] = divider.min[axis];
+        second.min[axis] = divider.max[axis];
+        if self.dock.game_first() {
+            (second, first)
+        } else {
+            (first, second)
+        }
     }
 
     fn tabs(&mut self, ui: &mut Ui, can_split: bool) {
@@ -303,9 +323,14 @@ impl Game {
                     ui.add_space(gap);
                 }
                 if can_side {
-                    let side = self.dock == Dock::Right;
-                    if ui.button(if side { "Below" } else { "Right" }).clicked() {
-                        self.dock = if side { Dock::Bottom } else { Dock::Right };
+                    let (label, next) = match self.dock {
+                        Dock::Top => ("Left", Dock::Left),
+                        Dock::Left => ("Above", Dock::Top),
+                        Dock::Right => ("Below", Dock::Bottom),
+                        _ => ("Right", Dock::Right),
+                    };
+                    if ui.button(label).clicked() {
+                        self.dock = next;
                     }
                 }
                 if ui.button("Tabs").clicked() {
@@ -383,6 +408,7 @@ impl EditorApp<'_> {
             game.edit = Some(EditView {
                 orbit: self.orbit.clone(),
                 dock: game.dock,
+                fraction: game.fraction,
                 active: game.active,
                 collision: self.show_collision,
                 immersive: self.immersive,
@@ -396,6 +422,7 @@ impl EditorApp<'_> {
             if let Some(EditView {
                 orbit,
                 dock,
+                fraction,
                 active,
                 collision,
                 immersive,
@@ -406,6 +433,7 @@ impl EditorApp<'_> {
                 self.show_collision = collision;
                 self.orbit = orbit;
                 game.dock = dock;
+                game.fraction = fraction;
                 game.active = active;
                 game.invalidate();
             }
@@ -423,12 +451,12 @@ impl EditorApp<'_> {
         let split = open
             && !self.immersive
             && match game.dock {
-                Dock::Bottom => can_split,
-                Dock::Right => can_side,
+                Dock::Bottom | Dock::Top => can_split,
+                Dock::Right | Dock::Left => can_side,
                 _ => false,
             };
         let (scene, area) = if split {
-            let (scene, game_rect) = game.split(ui, available, game.dock == Dock::Right);
+            let (scene, game_rect) = game.split(ui, available);
             if ui.input(|i| {
                 i.pointer.any_pressed()
                     && i.pointer.interact_pos().is_some_and(|p| scene.contains(p))

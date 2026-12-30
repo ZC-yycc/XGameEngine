@@ -754,7 +754,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - [分别关闭和找回](../../crates/xgc-editor/src/app/hierarchy_tests/edges.rs)在选中 Scene 页签时只关该页，保存布局并重新启动编辑会话，确认没有残留 Scene 页签。再找回 Scene，关闭未选中的 Game。三档核对 `split-close`、`game-only`、`scene-back`、`scene-only`、`both-back`，反复开关均不推进暂停帧或抢走键盘。
 - [菜单回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/panels.rs)在三档外另测 960×600 和 1280 宽的 600、679、680 三种高度。对照 `window-宽x高.png`，首尾行完整，点击原按钮能收起。重开后从最末行把 Play Log 停到下方，再从首行打开 Game，世界数据应保持原样。
 - [交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/edges.rs)用真实鼠标事件将 Scene List 草稿拖到空的右侧工具区再返回。按 Esc 取消不换区。检查四个常驻面板都能直接拖动，重排与重启另按下节复核。
-- Dawnline 暂停后单步。三档查看 `right-target`、`right`、`bottom-target`、`bottom`、`home-target` 和 `home`，选中对象和运行步号不变。再查看 `to-joined`、`joined`、`to-side`、`side`、`to-below` 和 `below`。1280 档不提供并排落点，从 Scene 页签恢复上下分屏。另两档从 Game 页签并排，1440 档拖左侧 Scene 标题到上方，1920 档拖右侧 Game 标题到下方。两边都要保留拖动入口。每次松手都核对游戏纹理和输入焦点，停止后世界与原文相同。
+- Dawnline 暂停后单步。三档查看 `right-target`、`right`、`bottom-target`、`bottom`、`home-target` 和 `home`，选中对象和运行步号不变。再查看 `to-joined`、`joined`、`to-side`、`side`、`to-below` 和 `below`。1280 档不提供并排落点，从 Scene 页签恢复上下分屏。另两档从 Game 页签并排，1440 档拖左侧 Scene 标题到上方，1920 档拖右侧 Game 标题到下方。两边都要保留拖动入口。每次松手都核对游戏纹理和输入焦点。
+- 继续把下方的 Game 拖到上方，对照 `to-above` 和 `above`。再向左拖，检查 `to-left` 和 `left`。默认 1280 宽度不显示左右落点，松手仍在上方。1440 和 1920 宽度应调到左侧，点击游戏图像才可收取输入。检查 `stop-order` 恢复进入 Play 前的分屏与世界，分隔线另测暂停拖动后直接停止。交换两种顺序、保存重开、收窄窗口改用页签再拉宽，方向与分隔比例不能丢失。
+
+在 100% 缩放且至少 1920×1080 的 Windows 桌面上，用[双视图实窗脚本](scripts/verify_view_order.py)读取以上操作生成的三份 `order-宽度.json`。每档用相同个人布局启动两次，核对左上角活动视图、分隔线和整窗像素，检查工程原件和副本的摘要及修改时间。输出目录须为新目录。
+
+```powershell
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_view_order.py --layouts $env:XGC_WINDOWS_OUTPUT --out "$env:XGC_WINDOWS_OUTPUT/order-windows"
+```
 
 ## 个人布局
 

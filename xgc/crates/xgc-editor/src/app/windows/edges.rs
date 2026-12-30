@@ -98,71 +98,94 @@ impl EditorApp<'_> {
             egui::Order::Foreground,
             egui::Id::new("viewport-drops"),
         ));
-        let right = if game {
-            bounds.right_center() - vec2(63., 0.)
-        } else {
-            bounds.left_center() + vec2(63., 0.)
-        };
-        let below = if game {
-            bounds.center_bottom() - vec2(0., 25.)
-        } else {
-            bounds.center_top() + vec2(0., 25.)
-        };
-        for (dock, center, caption, can_drop) in [
+        // 落点以被拖动的标题命名，停靠状态统一记录 Game 在哪一边。
+        let left = bounds.left_center() + vec2(63., 0.);
+        let right = bounds.right_center() - vec2(63., 0.);
+        let above = bounds.center_top() + vec2(0., 25.);
+        let below = bounds.center_bottom() - vec2(0., 25.);
+        let size = vec2(122., 46.);
+        let corner =
+            vertical.is_some() && (pos.y < bounds.top() + 48. || pos.y > bounds.bottom() - 48.);
+        for (center, dock, caption) in [
             (
-                Dock::Right,
+                left,
+                if game { Dock::Left } else { Dock::Right },
+                if game { "Game Left" } else { "Scene Left" },
+            ),
+            (
                 right,
-                if game { "Game Right" } else { "Scene Left" },
-                side.is_some(),
+                if game { Dock::Right } else { Dock::Left },
+                if game { "Game Right" } else { "Scene Right" },
             ),
             (
-                Dock::Bottom,
-                below,
-                if game { "Game Below" } else { "Scene Above" },
-                vertical.is_some(),
+                above,
+                if game { Dock::Top } else { Dock::Bottom },
+                if game { "Game Above" } else { "Scene Above" },
             ),
-            (Dock::Tabs, bounds.center(), "Join Tabs", split),
+            (
+                below,
+                if game { Dock::Bottom } else { Dock::Top },
+                if game { "Game Below" } else { "Scene Below" },
+            ),
         ] {
-            if !can_drop || (split && self.game.dock == dock) {
+            let horizontal = dock.side_by_side();
+            let axis = usize::from(!horizontal);
+            let first = game == dock.game_first();
+            let cut = if horizontal { side } else { vertical };
+            let Some((at, _)) = cut else {
+                continue;
+            };
+            if split && self.game.dock == dock {
                 continue;
             }
-            let rect = Rect::from_center_size(center, vec2(122., 46.));
-            let edge = if game {
-                bounds.right_bottom() - pos
+            let rect = Rect::from_center_size(center, size);
+            let edge = if first {
+                pos[axis] - bounds.min[axis]
             } else {
-                pos - bounds.left_top()
+                bounds.max[axis] - pos[axis]
             };
             let active = rect.contains(pos)
                 || bounds.contains(pos)
-                    && match dock {
-                        Dock::Right => edge.x < 46. && edge.y >= 48.,
-                        Dock::Bottom => edge.y < 48.,
-                        _ => false,
+                    && if horizontal {
+                        !corner && edge < 46.
+                    } else {
+                        edge < 48.
                     };
+            let mut preview = bounds;
+            if first {
+                preview.max[axis] = at - 3.;
+            } else {
+                preview.min[axis] = at + 3.;
+            }
             if active {
-                let mut preview = bounds;
-                if dock == Dock::Right || dock == Dock::Bottom {
-                    let (axis, split) = if dock == Dock::Right {
-                        (0, side)
-                    } else {
-                        (1, vertical)
-                    };
-                    let (at, _) = split.unwrap();
-                    if game {
-                        preview.min[axis] = at + 3.;
-                    } else {
-                        preview.max[axis] = at - 3.;
-                    }
-                }
-                painter.rect_filled(preview, 0., BLUE.linear_multiply(0.18));
-                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                self.drop_view(ctx, &painter, preview, dock, game);
             }
             target(&painter, rect, caption, active);
-            if active && ctx.input(|i| i.pointer.primary_released()) {
-                self.windows.change = Some(Change::View(dock, game));
-                DragAndDrop::clear_payload(ctx);
-                ctx.request_repaint();
+        }
+        if split {
+            let rect = Rect::from_center_size(bounds.center(), size);
+            let active = rect.contains(pos);
+            if active {
+                self.drop_view(ctx, &painter, bounds, Dock::Tabs, game);
             }
+            target(&painter, rect, "Join Tabs", active);
+        }
+    }
+
+    fn drop_view(
+        &mut self,
+        ctx: &Context,
+        painter: &egui::Painter,
+        preview: Rect,
+        dock: Dock,
+        game: bool,
+    ) {
+        painter.rect_filled(preview, 0., BLUE.gamma_multiply(0.28));
+        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        if ctx.input(|i| i.pointer.primary_released()) {
+            self.windows.change = Some(Change::View(dock, game));
+            DragAndDrop::clear_payload(ctx);
+            ctx.request_repaint();
         }
     }
 
