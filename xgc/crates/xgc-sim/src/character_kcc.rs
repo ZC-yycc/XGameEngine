@@ -77,7 +77,7 @@ pub fn rest_gap(def: &CharacterController) -> f32 {
 /// `RapierPhysicsSystem` 的角色阶段跳过它，`VelocitySystem` 也按 `physics.character`
 /// 整份跳过（角色三轴位移一帧只能有一处写者）。否则刚体回写与角色阶段会抢同一个
 /// `Transform`，下一帧又被覆盖，脚下就是每帧抖一次。
-pub(crate) fn owned_by_kcc(world: &World, key: EntityKey) -> bool {
+pub fn owned_by_kcc(world: &World, key: EntityKey) -> bool {
     world.get::<CharacterController>(key).is_some()
         && world.get::<PhysicsBody>(key).is_none()
         && world.get::<Transform>(key).is_some()

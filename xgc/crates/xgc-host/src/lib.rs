@@ -34,7 +34,7 @@ pub use window_audio::WindowAudio;
 #[cfg(feature = "window-audio")]
 pub use xgc_audio::{play_clip, Player as ClipPlayer};
 /// 供编辑器复用运行时的文本编译器，不建立挂载，也不执行脚本。
-pub use xgc_script::{check_source, ScriptNotice, ScriptPhase};
+pub use xgc_script::{check_source, ScriptNotice, ScriptObservation, ScriptPhase};
 
 use std::path::Path;
 
@@ -275,6 +275,14 @@ impl ScriptedRunner {
 
     pub fn enable_script_notices(&mut self) {
         self.runtime.enable_script_notices();
+    }
+
+    pub fn watch_velocity(&mut self, entity: Option<xgc_base::EntityId>) {
+        self.runtime.watch_velocity(entity);
+    }
+
+    pub fn script_observation(&self) -> Option<&ScriptObservation> {
+        self.runtime.observation()
     }
 
     pub fn drain_script_notices(&mut self) -> impl Iterator<Item = ScriptNotice> + '_ {

@@ -48,9 +48,9 @@ pub use animation_layers::AnimationLayerSystem;
 pub use animation_state::AnimationStateSystem;
 pub use audio::{decode_wav, load_wav, AudioClip, AudioLibrary, AudioMixerSystem};
 pub use character_kcc::{
-    build_character_controller, center_height, character_capsule, half_height, radius, rest_gap,
-    slip_limit, GRAVITY_Y, GROUND_NORMAL_MIN_DOT, GROUND_PREDICTION_FACTOR, REST_GAP_FACTOR,
-    SLIDE_BAND_DEGREES,
+    build_character_controller, center_height, character_capsule, half_height, owned_by_kcc,
+    radius, rest_gap, slip_limit, GRAVITY_Y, GROUND_NORMAL_MIN_DOT, GROUND_PREDICTION_FACTOR,
+    REST_GAP_FACTOR, SLIDE_BAND_DEGREES,
 };
 pub use input::{
     ActionInput, Axis, Binding, BindingTarget, Combo, InputContext, InputEdge, InputEdges,

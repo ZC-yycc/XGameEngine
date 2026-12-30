@@ -1,5 +1,6 @@
 //! 编辑器的 Play 会话与固定步进。
 
+pub(crate) mod motion;
 use std::path::Path;
 use std::time::Duration;
 
@@ -179,6 +180,7 @@ impl EditorState {
         }
         self.play_log.check_resources(runner.world(), &assets);
         self.play = Some(PlaySession {
+            motion: Default::default(),
             inspector_pin: None,
             assets,
             selected: self.selected,
@@ -265,6 +267,7 @@ impl EditorState {
             return Ok(None);
         };
         let (steps, wait) = session.clock.advance(elapsed);
+        session.runner.watch_velocity(session.selected);
         for _ in 0..steps {
             let generation = session.runner.scene_generation();
             let result = match input.as_deref_mut() {
@@ -299,6 +302,7 @@ impl EditorState {
         }
         session.runner.discard_action_edges();
         let generation = session.runner.scene_generation();
+        session.runner.watch_velocity(session.selected);
         let result = if size == xgc_sim::DEFAULT_UI_VIEWPORT {
             session.runner.step()
         } else {
@@ -345,7 +349,9 @@ impl PlaySession {
         self.scene_stepped = !switched && result.is_ok();
         if self.scene_stepped {
             log.observe(self.runner.world());
+            self.motion.capture(&self.runner, self.selected, log.step);
         } else {
+            self.motion = Default::default();
             log.recent = None;
         }
         if switched {

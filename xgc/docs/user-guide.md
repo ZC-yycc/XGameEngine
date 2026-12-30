@@ -408,6 +408,14 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 拖动节点整理位置，拖空白处平移。滚轮以指针为中心缩放，**Frame All** 恢复自动排列。排列只影响当前窗口。点连线、编号或 **Edges** 中的行，检查来源、目标、阈值和淡入时间。**Condition met** 表示条件成立，**First match** 表示按当前状态和参数最先命中的项。
 3. 运行并暂停。查看当前状态、剪辑和混合比例，切层可对照本层权重和骨骼遮罩。淡出剪辑被多个状态复用时，以片名和比例为准。需要精确采样单个剪辑时打开 **Animation**。
 
+### 回看角色运动
+
+选择同时具有 Animator、局部变换和角色控制器的对象。刚体接管运动时改用 Scene 的碰撞检查。在 **Window → Animator** 点 **Motion**，保持选中并运行。暂停后用 **Previous Sample**、**Next Sample** 或滑条查看最近 300 步，点 **Latest** 返回当前步。只有读数随游标变化，场景画面保持在实际暂停步。切换记录对象、切场景或停止会清空旧记录。
+
+- **Script input** 是脚本实际收到的映射轴、动作和按下、松开边沿。
+- **Velocity** 是物理结算后、脚本运行前的速度。步末值有变化时另列 **Velocity at end**。对照水平速度、地面法线、胶囊尺寸与状态机参数。要查看当前步的碰撞线框，在 Scene 的 **Gizmos** 中勾选 **Selected Collider**。
+- **Emitted** 和 **Lua handled** 分别列出截至所选步最近一次发出的事件和最近一次回调成功的事件。两行可以来自不同事件。游戏暂停期间不会重复报告旧事件。
+
 ### 编辑动画状态图
 
 1. 停止播放，选择带 Animator 和动画模型的对象，打开 **Window → Animator**。在 **Layers** 选择基础层或已有的附加层，点 **Edit Graph**。

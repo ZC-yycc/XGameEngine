@@ -10,6 +10,7 @@ use xgc_world::{
 mod edit;
 mod fields;
 mod graph;
+mod motion;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -17,6 +18,7 @@ pub(super) struct Panel {
     layer: usize,
     page: Page,
     canvas: graph::Canvas,
+    motion: motion::Cursor,
     draft: Option<Box<edit::Draft>>,
     error: Option<&'static str>,
 }
@@ -214,6 +216,10 @@ impl Panel {
         let empty = AnimationState::default();
         let base = world.get::<AnimationState>(key).unwrap_or(&empty);
         let playing = state.is_playing();
+        let character = xgc_sim::owned_by_kcc(world, key);
+        if !character {
+            self.motion = Default::default();
+        }
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!(
                 "#{}   {}",
@@ -224,7 +230,14 @@ impl Panel {
             ));
             if playing {
                 ui.colored_label(GREEN, format!("Step {}", state.play_log.step));
-            } else if ui.button("Edit Graph").clicked() {
+            }
+            if character {
+                ui.toggle_value(&mut self.motion.open, "Motion");
+            }
+            if self.motion.open {
+                return;
+            }
+            if !playing && ui.button("Edit Graph").clicked() {
                 match edit::Draft::start(state, id, key, self.layer) {
                     Ok(draft) => {
                         self.error = None;
@@ -236,6 +249,10 @@ impl Panel {
             }
             self.canvas.controls(ui);
         });
+        if self.motion.open {
+            self.motion.draw(ui, state, id, key);
+            return;
+        }
         if let Some(msg) = self.error.filter(|_| !playing) {
             ui.colored_label(GOLD, msg);
         }

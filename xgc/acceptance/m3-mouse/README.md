@@ -845,6 +845,12 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animator_graph_`。临时工程使用展示场景 Fox、模型和原 Lua。按[检查动画状态图](../../docs/user-guide.md#检查动画状态图)复核三档。拖节点只移动目标，平移同步移动，缩放再复位必须回到原位置。点击第 1 条边检查 speed 阈值，暂停到第 151 步对照基础层与 upper 的独立参数、权重、淡入与遮罩。核对停靠、切换和截图期间状态哈希不变，停止还原、关闭重开可用且不改变场景。
 
+## 角色实跑联调
+
+在 `xgc` 下设好同版的 `XGC_PLAYER` 和旁边的 `xgc`，指定 `XGC_WINDOWS_OUTPUT`。串行运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture motion_trace_` 和 `cargo test -p xgc-sim --test character_ground --test character_kcc`。测试将 Fox、角色控制器、坡面和[速度驱动脚本](locomotion.lua)放入临时工程，保留附加层。按[角色运动回看](../../docs/user-guide.md#回看角色运动)核对三档图。
+
+第 3 步按 D，38 按 F 加速，69 按空格，70 松开。暂停回看 69 仍在坡上，70 离地，92 核对空中层权重。落地后 142 松开移动和加速，155 按 R 回到起点，156 松开。基础层在 1、4、39、143、144 步依次为 Idle、Walk、Run、Walk、Idle。解除加速后按配置每步只跳一条边。Footfall 在第 39 步发出、第 40 步脚本处理。无回调时不能出现成功记录。核对 170 步编辑器、工程播放器、两次整包回放的世界哈希，另对照三次播放器完整记录。
+
 ## 编辑状态图
 
 沿用[状态图检查](#检查状态图)环境，执行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_edit_`。按[编辑动画状态图](../../docs/user-guide.md#编辑动画状态图)操作临时 Fox。基础层第一条边从大于等于 0.5 改成小于 0.5，撤销、重做、保存并重开，第一步应转入 Walk。另测只改附加层，第一步基础层仍为 Idle，附加层进入 Survey 且遮罩保留。三档检查底部条件区、右侧节点和跨节点的连线。核对错误端点、重复名字、损坏模型、改选、外部改值和未确认输入均不能误提交。无基础组件时从空图创建，确认一次撤销还原。

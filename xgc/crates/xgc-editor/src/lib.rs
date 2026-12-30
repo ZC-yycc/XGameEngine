@@ -95,6 +95,7 @@ pub fn ui_shot(
 }
 
 struct PlaySession {
+    motion: play::motion::Trace,
     scene_stepped: bool,
     inspector_pin: Option<EntityId>,
     assets: xgc_asset::AssetPaths,

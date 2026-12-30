@@ -93,6 +93,7 @@
 - [x] [局部变换关键帧、曲线、剪辑资产与运行采样](xgc/acceptance/m3-mouse/README.md#录制变换剪辑)
 - [x] [Animator 层、参数、状态图与运行转场检查](xgc/acceptance/m3-mouse/README.md#检查状态图)
 - [x] [Animator 状态、入口、剪辑、参数与转场编辑](xgc/acceptance/m3-mouse/README.md#编辑状态图)
+- [x] [角色运动回看与工程、整包逐步对照](xgc/acceptance/m3-mouse/README.md#角色实跑联调)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)

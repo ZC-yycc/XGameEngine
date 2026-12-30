@@ -1,6 +1,8 @@
 //! 按固定顺序派发 Lua 挂载与模块批回调，帧末统一结算命令。
 
+mod observation;
 mod reports;
+pub use observation::ScriptObservation;
 mod sources;
 use reports::Reports;
 pub use reports::{ScriptHook, ScriptNotice, ScriptPhase};
@@ -212,6 +214,7 @@ pub struct ScriptRuntime {
     time_scale: f32,
     /// 本帧第一处脚本错误。宿主（`run-scripts` / `trace`）据此标记帧失败。
     reports: Reports,
+    observation: Option<Box<ScriptObservation>>,
 }
 
 impl ScriptRuntime {
@@ -252,6 +255,7 @@ impl ScriptRuntime {
             time: 0.0,
             time_scale: 1.0,
             reports: Reports::default(),
+            observation: None,
         }
     }
 
@@ -266,6 +270,9 @@ impl ScriptRuntime {
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
         self.reports.first = None;
+        if let Some(step) = &mut self.observation {
+            step.begin(&self.view.borrow(), world);
+        }
         if self.game_paused() {
             // 不执行批更新或重放动画事件。暂停回调仍通过同一套命令计划提交。
             self.refresh_view(world, 0., true);
@@ -421,12 +428,25 @@ impl ScriptRuntime {
                 }
                 if let Some(scripts) = self.entries.get(&event.entity) {
                     if scripts.has_entity_mounts() {
+                        let handled = std::cell::Cell::new(false);
                         scripts.dispatch(
                             event.entity,
                             ScriptHook::Animation,
-                            |host| host.anim_event(&event.name),
+                            |host| {
+                                let called = host.anim_event(&event.name)?;
+                                if called {
+                                    handled.set(true);
+                                }
+                                Ok(called)
+                            },
                             error,
                         );
+                        // 一个事件可能分发给多个挂载。只有至少一个回调成功，才把它记为已处理。
+                        if handled.get() {
+                            if let Some(step) = &mut self.observation {
+                                step.handled.push(event.clone());
+                            }
+                        }
                     }
                     scripts.drain_into(&mut pending);
                 }
@@ -631,6 +651,7 @@ impl ScriptRuntime {
     /// 仅打开的调试会话收集明细，避免 Player 为每条错误额外构造副本。
     pub fn enable_script_notices(&mut self) {
         self.reports.pending.get_or_insert_with(Default::default);
+        self.observation.get_or_insert_with(Default::default);
     }
 
     pub fn drain_script_notices(&mut self) -> impl Iterator<Item = ScriptNotice> + '_ {

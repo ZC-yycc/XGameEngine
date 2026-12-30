@@ -139,6 +139,27 @@ fn a_character_standing_on_a_slope_does_not_slide_down() {
     );
 }
 
+/// 在低坡的入口不能把连续斜面当台阶，额外前进一个胶囊半径。
+#[test]
+fn slope_entry_does_not_inject_a_step_up_speed_spike() {
+    let mut world = World::new();
+    world.spawn((slope([0.48, 0., -1.], [3., 2.], 0.7),));
+    let character = world.spawn((
+        Transform::default(),
+        Velocity::default(),
+        CharacterController::default(),
+    ));
+    let mut schedule = Schedule::default_schedule(1);
+    for step in 1..=80 {
+        world.get_mut::<Velocity>(character).unwrap().linear[0] = 1.2;
+        schedule.run(&mut world, FIXED_DT);
+        let speed = world.get::<Velocity>(character).unwrap().linear[0];
+        assert!((0.9..1.3).contains(&speed), "step={step} vx={speed}");
+    }
+    let [x, y, _] = position(&world, character);
+    assert!(x > 1.4 && y > 0.2, "{x} {y}");
+}
+
 /// 30° 可行走坡：沿坡往上推，脚底要跟着坡面抬起来。
 #[test]
 fn a_character_walks_up_a_walkable_slope() {

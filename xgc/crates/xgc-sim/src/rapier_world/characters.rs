@@ -316,7 +316,8 @@ impl RapierWorld {
 
             // ④ 台阶：起始着地、没有向上意图、这一帧确实撞到东西了才做三段试探。
             // 判据不用"水平位移被吃掉多少"：小半径胶囊撞立面时 `move_shape` 仍能挤出七八成
-            // 位移（沿接触切向滑），按比例判会漏掉台阶；改用"本帧有接触"当门禁。
+            // 位移（沿接触切向滑），按比例判会漏掉台阶。必须有阻挡行进的陡面，
+            // 否则缓坡也会消耗台阶探测的额外半径，错误地冲出一段水平距离。
             let wanted = Vector3::new(desired.x, 0.0, desired.z);
             let got = Vector3::new(moved.translation.x, 0.0, moved.translation.z);
             let want_len = wanted.norm();
@@ -324,7 +325,10 @@ impl RapierWorld {
                 && step_offset > 1e-4
                 && desired.y <= 1e-5
                 && want_len > 1e-4
-                && !self.wall_normals.is_empty()
+                && self
+                    .wall_normals
+                    .iter()
+                    .any(|normal| normal.y < limit_cos && normal.dot(&wanted) < -1e-6)
             {
                 let dir = wanted / want_len;
                 // 扫掠距离为 `want_len + radius + 0.02`。多越过台阶前沿一个半径，
