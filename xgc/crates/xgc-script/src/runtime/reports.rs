@@ -4,9 +4,23 @@ use std::path::{Path, PathBuf};
 use xgc_base::EntityId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ScriptHook {
+    Start,
+    Update,
+    FixedUpdate,
+    Destroy,
+    CollisionEnter,
+    CollisionExit,
+    Animation,
+    Batch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScriptPhase {
     Mount,
-    Hook,
+    Mounted,
+    Hook(ScriptHook),
+    HookRecovered(ScriptHook),
     ReloadFailed,
     Reloaded,
 }
@@ -85,7 +99,7 @@ impl Reports {
             queue.pop_front();
         }
         let line = location(message);
-        let code = if phase == ScriptPhase::Hook {
+        let code = if matches!(phase, ScriptPhase::Hook(_)) {
             trace.active
         } else {
             trace.attempted

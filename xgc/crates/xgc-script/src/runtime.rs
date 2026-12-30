@@ -3,7 +3,7 @@
 mod reports;
 mod sources;
 use reports::Reports;
-pub use reports::{ScriptNotice, ScriptPhase};
+pub use reports::{ScriptHook, ScriptNotice, ScriptPhase};
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
@@ -30,26 +30,25 @@ struct Mount {
     slot: usize,
     path: String,
     vm: Option<MountVm>,
+    mount_failed: bool,
 }
 
 impl Mount {
     fn dispatch(
         &self,
         entity: EntityId,
+        kind: ScriptHook,
         hook: impl FnOnce(&LuaHost) -> Result<bool, String>,
         reports: &mut Reports,
     ) {
         if let Some(MountVm::Entity(vm)) = &self.vm {
-            if let Err(err) = hook(&vm.host) {
-                let err = reports.mount_error(
-                    ScriptPhase::Hook,
-                    &self.path,
-                    (entity, self.slot),
-                    vm.trace(None),
-                    err,
-                );
-                note_error(reports, err);
-            }
+            vm.report_hook(
+                reports,
+                Some((entity, self.slot)),
+                &self.path,
+                kind,
+                hook(&vm.host),
+            );
         }
     }
 }
@@ -97,6 +96,7 @@ impl EntityScripts {
                         slot,
                         path: path.to_owned(),
                         vm: None,
+                        mount_failed: false,
                     }
                 }
             }));
@@ -108,7 +108,7 @@ impl EntityScripts {
                     removed_batches.push(Rc::clone(path));
                 }
             }
-            mount.dispatch(entity, LuaHost::destroy, error);
+            mount.dispatch(entity, ScriptHook::Destroy, LuaHost::destroy, error);
         }
         removed_batches
     }
@@ -136,9 +136,19 @@ impl EntityScripts {
                         if let MountVm::Batch(path) = &vm {
                             batches.add_member(path, entity);
                         }
+                        if std::mem::take(&mut mount.mount_failed) {
+                            error.record(
+                                ScriptPhase::Mounted,
+                                Some((entity, mount.slot)),
+                                &mount.path,
+                                batches.trace(&vm),
+                                "",
+                            );
+                        }
                         mount.vm = Some(vm);
                     }
                     Err(err) => {
+                        mount.mount_failed = error.pending.is_some();
                         let err = error.mount_error(
                             ScriptPhase::Mount,
                             &mount.path,
@@ -159,11 +169,12 @@ impl EntityScripts {
     fn dispatch(
         &self,
         entity: EntityId,
+        kind: ScriptHook,
         hook: impl Fn(&LuaHost) -> Result<bool, String>,
         error: &mut Reports,
     ) {
         for mount in &self.mounts {
-            mount.dispatch(entity, &hook, error);
+            mount.dispatch(entity, kind, &hook, error);
         }
     }
 
@@ -307,7 +318,7 @@ impl ScriptRuntime {
                         .collect::<Vec<_>>(),
                 );
                 if scripts.has_entity_mounts() {
-                    scripts.dispatch(entity, LuaHost::destroy, error);
+                    scripts.dispatch(entity, ScriptHook::Destroy, LuaHost::destroy, error);
                 }
                 if world.key(entity).is_none() {
                     // 对已删除实体自身的写入应被忽略，不能因此连带拒绝对其他实体的写入。
@@ -342,10 +353,15 @@ impl ScriptRuntime {
                 if !destroyed {
                     // 保留 XGC 按实体派发的阶段；同一实体在每个阶段按挂载顺序调用。
                     if scripts.has_entity_mounts() {
-                        scripts.dispatch(entity, LuaHost::start, error);
-                        scripts.dispatch(entity, LuaHost::update, error);
+                        scripts.dispatch(entity, ScriptHook::Start, LuaHost::start, error);
+                        scripts.dispatch(entity, ScriptHook::Update, LuaHost::update, error);
                         if !paused {
-                            scripts.dispatch(entity, LuaHost::fixed_update, error);
+                            scripts.dispatch(
+                                entity,
+                                ScriptHook::FixedUpdate,
+                                LuaHost::fixed_update,
+                                error,
+                            );
                         }
                     }
                 }
@@ -361,6 +377,11 @@ impl ScriptRuntime {
                     if scripts.has_entity_mounts() {
                         scripts.dispatch(
                             event.entity,
+                            if event.enter {
+                                ScriptHook::CollisionEnter
+                            } else {
+                                ScriptHook::CollisionExit
+                            },
                             |host| host.collision(event.enter, event.other),
                             error,
                         );
@@ -374,7 +395,12 @@ impl ScriptRuntime {
                 }
                 if let Some(scripts) = self.entries.get(&event.entity) {
                     if scripts.has_entity_mounts() {
-                        scripts.dispatch(event.entity, |host| host.anim_event(&event.name), error);
+                        scripts.dispatch(
+                            event.entity,
+                            ScriptHook::Animation,
+                            |host| host.anim_event(&event.name),
+                            error,
+                        );
                     }
                     scripts.drain_into(&mut pending);
                 }
@@ -535,7 +561,12 @@ impl ScriptRuntime {
             pending: self.reports.pending.take(),
         };
         for (&entity, scripts) in &self.entries {
-            scripts.dispatch(entity, LuaHost::destroy, &mut unload_error);
+            scripts.dispatch(
+                entity,
+                ScriptHook::Destroy,
+                LuaHost::destroy,
+                &mut unload_error,
+            );
         }
         self.reports.pending = unload_error.pending;
         self.entries.clear();
@@ -685,7 +716,7 @@ impl ScriptRuntime {
     fn reload_modules(&mut self, changed_only: bool) -> Result<usize, String> {
         let mut modules = Vec::new();
         for (&entity, scripts) in &mut self.entries {
-            for Mount { slot, path, vm } in &mut scripts.mounts {
+            for Mount { slot, path, vm, .. } in &mut scripts.mounts {
                 let Some(MountVm::Entity(vm)) = vm else {
                     continue;
                 };

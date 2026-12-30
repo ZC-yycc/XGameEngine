@@ -1,4 +1,5 @@
 //! 通过真实工具栏和可控的脚本扫描时钟复验 Play 错误与作者草稿的边界。
+mod recovery;
 use super::{egui, text, unsaved::click, visible_text, EditorState, EntityId, HierarchyUi};
 use crate::{app::first_frame_tests::static_project, scratch::Scratch};
 use std::{fs, path::Path, time::Instant};

@@ -1,6 +1,6 @@
 //! 同一资产只建立一份批模块。已有全局钩子的挂载仍由各自 VM 管理生命周期。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Metadata};
 use std::io::Read;
@@ -21,7 +21,7 @@ use crate::{sandbox, LuaHost, ScriptView};
 use super::{
     note_error,
     reports::{Attempt, Revision, Trace},
-    Reports, ScriptPhase,
+    Reports, ScriptHook, ScriptPhase,
 };
 
 pub(super) enum MountVm {
@@ -46,6 +46,7 @@ impl From<Metadata> for SourceStamp {
 
 pub(super) struct MountedVm {
     pub(super) host: LuaHost,
+    failed_hooks: Cell<u8>,
     pub(super) source: PathBuf,
     revision: Option<Box<Revision>>,
     active: Option<SourceStamp>,
@@ -59,6 +60,43 @@ pub(super) struct Reload {
 }
 
 impl MountedVm {
+    // 每个 VM 独立记住报错的钩子。未调用、同帧其他钩子成功、仅重载成功均不能清除。
+    pub(super) fn report_hook(
+        &self,
+        reports: &mut Reports,
+        owner: Option<(EntityId, usize)>,
+        path: &str,
+        hook: ScriptHook,
+        result: Result<bool, String>,
+    ) {
+        let mask = 1 << hook as u8;
+        let failed = self.failed_hooks.get();
+        match result {
+            Err(err) => {
+                if reports.pending.is_some() {
+                    self.failed_hooks.set(failed | mask);
+                    reports.record(ScriptPhase::Hook(hook), owner, path, self.trace(None), &err);
+                }
+                let message = match owner {
+                    Some((entity, _)) => format!("脚本 {path} 实体 {entity}：{err}"),
+                    None => err,
+                };
+                note_error(reports, message);
+            }
+            Ok(true) if failed & mask != 0 => {
+                self.failed_hooks.set(failed & !mask);
+                reports.record(
+                    ScriptPhase::HookRecovered(hook),
+                    owner,
+                    path,
+                    self.trace(None),
+                    "",
+                );
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn trace<'a>(&'a self, attempted: Option<&'a Revision>) -> Trace<'a> {
         Trace {
             source: Some(&self.source),
@@ -178,6 +216,7 @@ impl BatchSources {
         host.commit_module(prepared);
         let vm = MountedVm {
             host,
+            failed_hooks: Cell::default(),
             source: resolved,
             revision: attempt.revision.take(),
             active: stamp,
@@ -217,6 +256,13 @@ impl BatchSources {
         }
     }
 
+    pub(super) fn trace<'a>(&'a self, mount: &'a MountVm) -> Trace<'a> {
+        match mount {
+            MountVm::Entity(vm) => vm.trace(None),
+            MountVm::Batch(path) => self.active[path].vm.trace(None),
+        }
+    }
+
     pub(super) fn remove_member(&mut self, path: &Path, entity: EntityId) {
         let Some(batch) = self.active.get_mut(path) else {
             return;
@@ -232,16 +278,13 @@ impl BatchSources {
             if batch.module.members.is_empty() {
                 return false;
             }
-            if let Err(err) = batch.module.run(&batch.vm.host, world, commands) {
-                error.record(
-                    ScriptPhase::Hook,
-                    None,
-                    &batch.module.name,
-                    batch.vm.trace(None),
-                    &err,
-                );
-                note_error(error, err);
-            }
+            let result = batch
+                .module
+                .run(&batch.vm.host, world, commands)
+                .map(|()| true);
+            batch
+                .vm
+                .report_hook(error, None, &batch.module.name, ScriptHook::Batch, result);
             true
         });
         if self.active.len() != before {

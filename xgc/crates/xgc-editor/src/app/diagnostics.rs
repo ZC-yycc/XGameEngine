@@ -71,9 +71,15 @@ impl Panel {
                 {
                     self.open = false;
                 }
-                *clear = tool(ui, Icon::Delete, "Clear", MUTED, false).clicked();
+                *clear = tool(ui, Icon::Delete, "Clear", MUTED, false)
+                    .on_hover_text(
+                        "Clear history. During Play, keep the latest unresolved script errors.",
+                    )
+                    .clicked();
                 ui.colored_label(MUTED, format!("{} / 256", entries.len()))
-                    .on_hover_text("Keeps the last 256 records until you press Play again");
+                    .on_hover_text(
+                        "Keeps up to 256 records. Unresolved script errors take priority.",
+                    );
             });
         };
         ui.horizontal(|ui| {
@@ -102,7 +108,7 @@ impl Panel {
         ui.separator();
         if clear {
             self.reset_filter();
-            state.play_log.entries.clear();
+            state.play_log.clear_history(state.is_playing());
             return None;
         }
         running_script(ui, state);
@@ -177,7 +183,14 @@ impl Panel {
                         ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                             ui.spacing_mut().item_spacing.y = 1.;
                             ui.horizontal(|ui| {
-                                let color = if issue.kind.error() { AXES[0] } else { GREEN };
+                                let recovered = issue.script.as_ref().and_then(|s| s.recovered);
+                                let color = if recovered.is_some() {
+                                    MUTED
+                                } else if issue.kind.error() {
+                                    AXES[0]
+                                } else {
+                                    GREEN
+                                };
                                 ui.allocate_ui(egui::vec2(98., 23.), |ui| {
                                     ui.set_width(98.);
                                     ui.colored_label(color, issue.kind.label());
@@ -210,23 +223,31 @@ impl Panel {
                                 .script
                                 .as_ref()
                                 .map_or_else(String::new, |s| format!("\n{}", s.versions()));
-                            if ui
-                                .add(
-                                    egui::Label::new(RichText::new(summary(issue)).color(MUTED))
+                            ui.horizontal(|ui| {
+                                if let Some(step) = issue.script.as_ref().and_then(|s| s.recovered)
+                                {
+                                    ui.colored_label(GREEN, format!("Recovered   Step {step}"));
+                                }
+                                if ui
+                                    .add(
+                                        egui::Label::new(
+                                            RichText::new(summary(issue)).color(MUTED),
+                                        )
                                         .truncate()
                                         .sense(egui::Sense::click()),
-                                )
-                                .on_hover_text(format!(
-                                    "{}{details}\n\nClick to copy the full record",
-                                    issue.message
-                                ))
-                                .clicked()
-                            {
-                                ui.ctx().copy_text(format!(
-                                    "{location}   {path}\n{}\n{}{details}",
-                                    issue.reference, issue.message
-                                ));
-                            }
+                                    )
+                                    .on_hover_text(format!(
+                                        "{}{details}\n\nClick to copy the full record",
+                                        issue.message
+                                    ))
+                                    .clicked()
+                                {
+                                    ui.ctx().copy_text(format!(
+                                        "{location}   {path}\n{}\n{}{details}",
+                                        issue.reference, issue.message
+                                    ));
+                                }
+                            });
                             ui.separator();
                         });
                     }
@@ -353,13 +374,7 @@ impl EditorApp<'_> {
     pub(super) fn diagnostics_button(&mut self, ui: &mut Ui) {
         let docked = self.windows.visible(Tab::Log);
         let shown = !self.immersive && (docked || self.home_log() && !self.windows.at_bottom());
-        let errors = self
-            .state
-            .play_log
-            .entries
-            .iter()
-            .filter(|(_, i)| i.kind.error())
-            .count();
+        let errors = self.state.play_log.error_count();
         if tool(
             ui,
             Icon::Details,
@@ -380,7 +395,7 @@ impl EditorApp<'_> {
         }
         if errors > 0 {
             ui.colored_label(AXES[0], format!("Errors  {errors}"))
-                .on_hover_text("Includes resolved errors still in the log");
+                .on_hover_text("Unresolved script sources and other errors in the log");
         }
         ui.separator();
     }

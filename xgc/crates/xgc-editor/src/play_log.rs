@@ -1,7 +1,7 @@
 //! 诊断只跟随当前工程，独立于 Play 世界、作者历史和磁盘文件。
 pub(crate) mod plugins;
 use crate::{resource_ops::Binding, EditorState, PlaySession};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use xgc_asset::AssetPaths;
 use xgc_base::EntityId;
 use xgc_host::{ScriptNotice, ScriptPhase};
@@ -22,15 +22,21 @@ impl Kind {
             Self::Plugin => "Native plugin",
             Self::Startup => "Launch failed",
             Self::Missing(_) => "Missing asset",
-            Self::Runtime | Self::Script(ScriptPhase::Hook) => "Runtime error",
+            Self::Runtime | Self::Script(ScriptPhase::Hook(_)) => "Runtime error",
             Self::Script(ScriptPhase::Mount) => "Script load failed",
             Self::Script(ScriptPhase::ReloadFailed) => "Reload failed",
             Self::Script(ScriptPhase::Reloaded) => "Reloaded",
+            Self::Script(ScriptPhase::Mounted | ScriptPhase::HookRecovered(_)) => "Recovered",
         }
     }
 
     pub fn error(self) -> bool {
-        self != Self::Script(ScriptPhase::Reloaded)
+        !matches!(
+            self,
+            Self::Script(
+                ScriptPhase::Reloaded | ScriptPhase::Mounted | ScriptPhase::HookRecovered(_)
+            )
+        )
     }
 }
 
@@ -170,9 +176,65 @@ impl PlayLog {
         }
     }
 
+    // 同一钩子连续报错仍是一个待处理来源。保留每条历史，清空时只留下最近的故障。
+    fn pending_scripts(&self) -> impl Iterator<Item = usize> + '_ {
+        let mut seen = HashSet::new();
+        self.entries
+            .iter()
+            .enumerate()
+            .rev()
+            .filter_map(move |(index, (_, issue))| {
+                let script = issue.script.as_ref()?;
+                (issue.kind.error()
+                    && script.recovered.is_none()
+                    && script.generation == self.generation
+                    && issue.scene == self.scene
+                    && seen.insert((
+                        issue.kind,
+                        issue.entity,
+                        script.slot,
+                        &issue.reference,
+                        &issue.source,
+                    )))
+                .then_some(index)
+            })
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.pending_scripts().count()
+            + self
+                .entries
+                .iter()
+                .filter(|(_, issue)| issue.script.is_none() && issue.kind.error())
+                .count()
+    }
+
+    pub fn clear_history(&mut self, playing: bool) {
+        if playing {
+            let mut pending = self.pending_scripts().collect::<Vec<_>>();
+            let mut index = 0;
+            self.entries.retain(|_| {
+                let keep = pending.last() == Some(&index);
+                if keep {
+                    pending.pop();
+                }
+                index += 1;
+                keep
+            });
+        } else {
+            self.entries.clear();
+        }
+    }
+
     fn push(&mut self, issue: Issue) {
         if self.entries.len() == 256 {
-            self.entries.pop_front();
+            // 高频的重复错误不能挤掉另一项尚未恢复的重载提示。
+            let mut pending = [false; 256];
+            for index in self.pending_scripts() {
+                pending[index] = true;
+            }
+            self.entries
+                .remove(pending.iter().position(|keep| !keep).unwrap_or(0));
         }
         self.entries.push_back((self.step, issue));
     }
@@ -194,7 +256,7 @@ impl PlayLog {
     pub fn collect<T>(&mut self, session: &mut PlaySession, result: &Result<T, String>) {
         let mut recorded = false;
         for notice in session.runner.drain_script_notices() {
-            recorded = true;
+            recorded |= Kind::Script(notice.phase).error();
             self.script(&session.assets, notice);
         }
         for message in session.runner.drain_save_errors() {
@@ -242,12 +304,18 @@ impl PlayLog {
             _ => message,
         };
         // 候选预检全部成功才会提交。另一场景、实体、重复引用槽或批模块不能替它解除告警。
-        if phase == ScriptPhase::Reloaded {
+        let resolved = match phase {
+            ScriptPhase::Reloaded => Some(ScriptPhase::ReloadFailed),
+            ScriptPhase::Mounted => Some(ScriptPhase::Mount),
+            ScriptPhase::HookRecovered(hook) => Some(ScriptPhase::Hook(hook)),
+            _ => None,
+        };
+        if let Some(failed) = resolved {
             for (_, previous) in &mut self.entries {
-                if previous.kind == Kind::Script(ScriptPhase::ReloadFailed)
+                if previous.kind == Kind::Script(failed)
                     && previous.entity == entity
                     && previous.reference == reference
-                    && previous.source == source
+                    && (failed == ScriptPhase::Mount || previous.source == source)
                     && previous.scene == self.scene
                 {
                     if let Some(old) = &mut previous.script {
@@ -256,6 +324,9 @@ impl PlayLog {
                         }
                     }
                 }
+            }
+            if phase != ScriptPhase::Reloaded {
+                return;
             }
         }
         self.push(Issue {

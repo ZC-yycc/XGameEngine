@@ -72,11 +72,19 @@ impl Feedback {
             if !wide {
                 focus(&mut bar);
             }
-            let (text, color) = match (log.entries.back(), log.recent.as_ref()) {
-                (Some((step, issue)), event) if event.is_none_or(|(n, _)| n <= step) => (
-                    format!("{}   Step {step}", issue.kind.label()),
-                    if issue.kind.error() { AXES[0] } else { GREEN },
-                ),
+            // 挂载和回调恢复会直接标记旧行，比较最近事件时使用恢复步。
+            let latest = log.entries.back().map(|(step, issue)| {
+                if let Some(recovered) = issue.script.as_ref().and_then(|s| s.recovered) {
+                    (recovered, "Script recovered", GREEN)
+                } else {
+                    let color = if issue.kind.error() { AXES[0] } else { GREEN };
+                    (*step, issue.kind.label(), color)
+                }
+            });
+            let (text, color) = match (latest, log.recent.as_ref()) {
+                (Some((step, label, color)), event) if event.is_none_or(|(n, _)| *n <= step) => {
+                    (format!("{label}   Step {step}"), color)
+                }
                 (_, Some((step, label))) => (format!("{label}   Step {step}"), INK),
                 _ => ("No events yet".into(), MUTED),
             };

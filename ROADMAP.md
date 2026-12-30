@@ -80,6 +80,7 @@
 - [x] [Play Log 插件拒载、直接依赖、只读复核与复制报告](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 热重载版本、逐槽定位与报错行留存](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 磁盘比对、源码刷新与外部编辑器定位](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
+- [x] [Play Log 未解决脚本错误计数、清空历史与恢复步](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [Windows 构建配置复用、依赖定位、阶段进度、启动复验、产物差异和旧包保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)
