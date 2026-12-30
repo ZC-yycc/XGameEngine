@@ -50,6 +50,21 @@ $game = Join-Path $dest 'Dawnline-Windows'
 python -B -X utf8 xgc/acceptance/dawnline/native_window.py dist/Dawnline-Windows "tmp/native-$([guid]::NewGuid().ToString('N'))"
 ```
 
+## 运行时基础内存与首屏
+
+使用与下节相同的 Windows 环境。在仓库根目录分别运行两款正式游戏，退出其他图形测试。对比不同版本时固定关卡、分辨率、驱动和电源模式，按新旧交替顺序重新启动进程，各取至少三次。每次运行都会隔离存档、核实窗口、保存画面和 `results.json`，并核对安装目录未变。
+
+```powershell
+foreach ($name in 'Dawnline','XGame') {
+    python -B -X utf8 xgc/acceptance/dawnline/runtime_memory.py "dist/Games/$name-Windows" "tmp/$name-$([guid]::NewGuid().ToString('N'))"
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+```
+
+[采样程序](runtime_memory.py)在窗口就绪后再热身 5 秒，随后采样 12 秒。报告私有工作集、总工作集和提交内存的中位数，另判私有工作集采样峰值。进程 CPU 时间除以墙钟秒数只衡量总负载，不代替帧耗。门槛用于本机同一场景的回归，跨设备先核对[测量条件与归因](../../../Docs/决策记录.md#游戏运行时基础内存重构方案)。
+
+将 `XGC_RUNTIME_PACKAGE` 指向配对的 `Dawnline.xgpak` 绝对路径。进入 `xgc`，运行 `cargo test --release --locked -p xgc-player --lib sample_runtime_frame -- --ignored --nocapture`。该[离屏基准](../../crates/xgc-player/src/view/hud_bench.rs)使用首步世界和项目画质，要求设备支持时间戳。首帧涵盖包加载、首步、建图形设备到队列完成。再预热 12 帧，计 96 帧提交与等待完成的墙钟时间，另测 32 帧已接入的 GPU 通道，核对相同设备和世界哈希。首帧不含操作系统启动进程和实际屏幕刷新。
+
 ## 设置菜单内存复验
 
 在支持 `PROCESS_MEMORY_COUNTERS_EX2` 的 Windows 上使用 100% 缩放、Pillow 和同一显卡驱动。先构建 Release，在仓库根目录运行[交互采样](menu_memory.py)。每轮使用新证据目录和隔离存档。不要同时运行其他图形基准。

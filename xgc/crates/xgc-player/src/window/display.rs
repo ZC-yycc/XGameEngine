@@ -56,16 +56,11 @@ impl Screen {
             .with_min_inner_size(PhysicalSize::new(640, 360))
             .with_resizable(player.replay.is_none());
         let window = Arc::new(events.create_window(attrs).map_err(|e| e.to_string())?);
-        let instance = wgpu::Instance::default();
-        let surface = instance
-            .create_surface(window.clone())
-            .map_err(|e| e.to_string())?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        }))
-        .ok_or("找不到支持游戏窗口的图形设备")?;
+        let (adapter, surface) = GpuContext::request_adapter(|instance| {
+            instance.create_surface(window.clone()).map(Some)
+        })
+        .map_err(|e| e.to_string())?;
+        let surface = surface.ok_or("没有可用的游戏窗口表面")?;
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
             .get_default_config(&adapter, width, height)
@@ -99,6 +94,7 @@ impl Screen {
             &wgpu::DeviceDescriptor {
                 label: Some("xgc-player"),
                 required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             },
             None,

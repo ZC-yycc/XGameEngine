@@ -1,26 +1,12 @@
 """Windows Release 菜单交互回归。只操作新启动的独立游戏，固定物理尺寸和指针轨迹。"""
 import argparse
-import ctypes as C
-from ctypes import wintypes as W
 import json
 from pathlib import Path
 import time
 
 from PIL import Image
 from native_window import U, capture_client, require, snapshot, test_window
-
-
-class Counters(C.Structure):
-    # PROCESS_MEMORY_COUNTERS_EX2。旧版系统缺字段时拒绝以 0 通过。
-    _fields_ = [("cb", W.DWORD), ("faults", W.DWORD)] + [
-        (k, C.c_size_t) for k in ("peak", "ws", "pp", "p", "pn", "n", "page",
-                                  "maxpage", "commit", "private_ws", "shared")]
-
-
-memory = C.windll.psapi.GetProcessMemoryInfo
-memory.argtypes = [W.HANDLE, C.POINTER(Counters), W.DWORD]
-times = C.windll.kernel32.GetProcessTimes
-times.argtypes = [W.HANDLE] + [C.POINTER(C.c_uint64)] * 4
+from runtime_memory import read_process
 
 
 def measure(game, out, rounds):
@@ -32,19 +18,8 @@ def measure(game, out, rounds):
     start = time.monotonic()
     with test_window(game / "Dawnline.exe", out, caption="Dawnline") as (proc, hwnd, guard, post, _):
         def sample(stage):
-            guard()
-            rect = W.RECT()
-            require(U.GetClientRect(hwnd, C.byref(rect)) and
-                    (rect.right, rect.bottom) == (1280, 720), "窗口尺寸发生变化")
-            m = Counters()
-            m.cb = C.sizeof(m)
-            t = [C.c_uint64() for _ in range(4)]
-            handle = int(proc._handle)
-            require(memory(handle, C.byref(m), m.cb) and 0 < m.private_ws <= m.ws
-                    and times(handle, *(C.byref(v) for v in t)), "无法读取专用工作集或 CPU 时间")
-            samples.append(dict(stage=stage, seconds=time.monotonic() - start,
-                                cpu_ms=(t[2].value + t[3].value) / 10000,
-                                private_mib=m.private_ws / 2**20, commit_mib=m.commit / 2**20))
+            row = read_process(proc, hwnd, guard)
+            samples.append(dict(stage=stage, seconds=time.monotonic() - start, **row))
 
         def phase(stage, seconds, move=False):
             sample(stage)

@@ -7,7 +7,10 @@
 
 use std::collections::HashMap;
 
-use ab_glyph::{Font, FontRef, FontVec, PxScale, ScaleFont};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+
+mod system;
+use system::Family;
 
 /// 仅收录随引擎交付的界面和示例所需字形。更新方法见 tools/subset-font.py。
 pub static UI_FALLBACK: &[u8] = include_bytes!("../fonts/XGCUIFallback.otf");
@@ -68,9 +71,9 @@ const JAPANESE_BOLD: &[&str] = &[
 
 /// 所有视口共享只读字面。贴图、缓存和字形位置仍由各自的图集管理。
 struct Faces {
-    regular: Vec<FontVec>,
-    bold: Vec<FontVec>,
-    bundled: FontVec,
+    regular: Vec<Family>,
+    bold: Vec<Family>,
+    bundled: FontRef<'static>,
 }
 impl Faces {
     fn system() -> Option<&'static Self> {
@@ -84,7 +87,7 @@ impl Faces {
                     &[r"C:\Windows\Fonts\segoeui.ttf"],
                 ]
                 .into_iter()
-                .filter_map(load_face)
+                .map(Family::new)
                 .collect::<Vec<_>>();
                 let bold = [
                     BOLD_FONT_CANDIDATES,
@@ -93,30 +96,34 @@ impl Faces {
                     &[r"C:\Windows\Fonts\segoeuib.ttf"],
                 ]
                 .into_iter()
-                .filter_map(load_face)
+                .map(Family::new)
                 .collect();
                 Self::assemble(regular, bold)
             })
             .as_ref()
     }
 
-    fn assemble(regular: Vec<FontVec>, bold: Vec<FontVec>) -> Option<Self> {
+    fn assemble(regular: Vec<Family>, bold: Vec<Family>) -> Option<Self> {
         Some(Self {
             regular,
             bold,
-            bundled: FontVec::try_from_vec(UI_FALLBACK.to_vec()).ok()?,
+            bundled: FontRef::try_from_slice(UI_FALLBACK).ok()?,
         })
     }
 
-    fn primary(&self) -> &FontVec {
-        self.regular.first().unwrap_or(&self.bundled)
+    fn primary(&'static self) -> &'static FontRef<'static> {
+        self.regular
+            .iter()
+            .find_map(Family::get)
+            .unwrap_or(&self.bundled)
     }
 
-    fn find(&self, ch: char, bold: bool) -> Option<&FontVec> {
+    fn find(&'static self, ch: char, bold: bool) -> Option<&'static FontRef<'static>> {
         self.bold
             .iter()
-            .filter(|_| bold)
+            .take(if bold { self.bold.len() } else { 0 })
             .chain(self.regular.iter())
+            .filter_map(Family::get)
             .chain([&self.bundled])
             .find(|font| font.glyph_id(ch).0 != 0)
     }
@@ -282,7 +289,7 @@ impl FontAtlas {
             }
             .max(0.0);
             let baseline = origin[1] + block_top + row as f32 * line_height + ascent;
-            let mut previous: Option<(&FontVec, ab_glyph::GlyphId)> = None;
+            let mut previous: Option<(&FontRef<'_>, ab_glyph::GlyphId)> = None;
             for ch in line {
                 let face = self.face(*ch, bold);
                 let id = face.glyph_id(*ch);
@@ -322,7 +329,7 @@ impl FontAtlas {
 
     /// 粗体字面是否可用。不可用时退回常规字重。
     pub fn has_bold(&self) -> bool {
-        !self.faces.bold.is_empty()
+        self.faces.bold.iter().any(|family| family.get().is_some())
     }
 
     /// 粗体可以回退到常规字面，只有粗体能画出的字符不满足常规要求。
@@ -339,7 +346,7 @@ impl FontAtlas {
         }
     }
 
-    fn face(&self, ch: char, bold: bool) -> &'static FontVec {
+    fn face(&self, ch: char, bold: bool) -> &'static FontRef<'static> {
         self.faces
             .find(ch, bold)
             .unwrap_or_else(|| self.faces.primary())
@@ -478,11 +485,6 @@ fn font_candidates<'a>(candidates: &'a [&str]) -> impl Iterator<Item = Vec<u8>> 
     candidates
         .iter()
         .filter_map(|path| std::fs::read(path).ok())
-}
-
-fn load_face(candidates: &[&str]) -> Option<FontVec> {
-    // `.ttc` 是字体集合，取第 0 面（微软雅黑 / 苹方都是集合）。
-    font_candidates(candidates).find_map(|bytes| FontVec::try_from_vec_and_index(bytes, 0).ok())
 }
 
 /// 贪心换行。CJK 按字断行，ASCII 尽量在空格处断。

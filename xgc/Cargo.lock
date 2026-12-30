@@ -3552,6 +3552,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wgpu",
+ "windows-sys 0.61.2",
  "xgc-asset",
  "xgc-base",
  "xgc-world",
