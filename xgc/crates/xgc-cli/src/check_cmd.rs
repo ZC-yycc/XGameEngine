@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use xgc_host::build_progress::{Audit, Event, Stage};
 use xgc_reflect::Registry;
 use xgc_store::load_world;
 use xgc_world::World;
@@ -10,7 +11,17 @@ use xgc_world::World;
 mod project;
 pub(crate) use project::ui_text;
 
-pub fn check(path: Option<&str>) -> ExitCode {
+pub(crate) fn notify(event: Event) {
+    // 与普通 CLI 输出分流，不等整个命令返回才刷新阶段。
+    if let Ok(line) = serde_json::to_string(&event) {
+        eprintln!("{}{line}", xgc_host::build_progress::PREFIX);
+    }
+}
+
+pub fn check(path: Option<&str>, editor: bool) -> ExitCode {
+    if editor {
+        notify(Event::Started(Stage::Check));
+    }
     let registry = xgc_world::builtin_registry();
     let diagnostics = registry.validate();
     if !diagnostics.is_empty() {
@@ -26,10 +37,10 @@ pub fn check(path: Option<&str>) -> ExitCode {
     };
     let target = Path::new(path);
     if target.file_name().is_some_and(|name| name == "project.xgc") {
-        return print_project(project::check(target));
+        return print_project(project::check(target, editor));
     }
     if target.is_dir() {
-        return print_project(project::check(&target.join("project.xgc")));
+        return print_project(project::check(&target.join("project.xgc"), editor));
     }
     check_world(target, &registry)
 }
@@ -44,6 +55,7 @@ struct ProjectCheckReport {
     assets: usize,
     system_glyphs: std::collections::BTreeMap<char, String>,
     problems: Vec<String>,
+    audit: Option<Audit>,
 }
 
 fn print_project(result: Result<ProjectCheckReport, String>) -> ExitCode {
@@ -70,6 +82,9 @@ fn print_project(result: Result<ProjectCheckReport, String>) -> ExitCode {
             "  warning: [text.system_font] {origin} U+{:04X} 依赖系统字体，请在目标机复核",
             *ch as u32
         );
+    }
+    if let Some(audit) = report.audit {
+        notify(Event::Checked(audit));
     }
     if report.problems.is_empty() {
         println!("check: OK");

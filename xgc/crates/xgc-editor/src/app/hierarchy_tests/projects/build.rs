@@ -215,6 +215,14 @@ fn build_profiles_real_check_launch_failure_and_rebuild() {
         let screen = ui.frame(vec![]);
         text(&screen, result);
         text(&screen, "Copy Log");
+        if result == "Launch verified" {
+            for step in ["Check", "Package", "Test launch", "Publish"] {
+                text(&screen, step);
+            }
+        } else if result == "Export failed" {
+            text(&screen, "Failed at Check");
+            text(&screen, "[input.parse]  input.ron");
+        }
     };
     let dir = tmp.0.join("Build");
     run(&mut ui, "Check Project", "Project check passed");
@@ -302,4 +310,107 @@ fn build_profiles_select_registered_scene_and_quality_without_changing_project_s
     assert_eq!(doc["quality"], "High");
     let m = super::load_project(&tmp.0.join("project.xgc")).unwrap();
     assert_eq!(m.scene_catalog.entry_scene, "showcase.json");
+}
+
+#[test]
+fn build_profiles_show_icon_and_unindexed_dependencies() {
+    let tmp = static_project();
+    let path = tmp.0.join("project.xgc");
+    let mut m = super::load_project(&path).unwrap();
+    m.scene_catalog.build_order = vec!["showcase.json".into()];
+    xgc_store::save_project(&path, &m).unwrap();
+    let mut ui = open(&tmp.0);
+    let screen = ui.frame(vec![]);
+    text(&screen, "Template icon");
+    text(&screen, "Build order  1");
+    click(&mut ui, "Dependencies");
+    let screen = ui.frame(vec![]);
+    text(&screen, "Registered scenes  2");
+    text(&screen, "empty.json");
+    click(&mut ui, "Back to profile");
+    click(&mut ui, "Build order  1");
+    let screen = ui.frame(vec![]);
+    text(&screen, "0    showcase.json");
+    text(&screen, "Back to profile");
+    assert!(super::visible_text(&screen, "empty.json").is_none());
+}
+
+#[test]
+#[ignore = "实际调用同目录 CLI 验证缺失资源的定位与导出阶段"]
+fn build_profiles_show_failed_stage_and_model_reference() {
+    let tmp = Scratch::new();
+    let root = tmp.0.join("Source");
+    xgc_store::ProjectSession::create(&root, "board", EditorState::demo().world(), &[]).unwrap();
+    let mut ui = open(&root);
+    let scene = root.join("scenes/board.json");
+    let original = fs::read_to_string(&scene).unwrap();
+    assert!(original.contains("builtin://"));
+    let broken = original.replacen("builtin://", "Models/缺失/", 1);
+    fs::write(&scene, &broken).unwrap();
+    click(&mut ui, "Export");
+    assert!(ui.app.windows.exporting());
+    let start = std::time::Instant::now();
+    while ui.app.windows.exporting() {
+        assert!(start.elapsed().as_secs() < 60);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        ui.frame(vec![]);
+    }
+    let screen = ui.frame(vec![]);
+    text(&screen, "Export failed");
+    text(&screen, "Failed at Check");
+    text(&screen, "Missing model");
+    text(&screen, "scenes/board.json   #1   model");
+    text(&screen, "Models/缺失/quad");
+    text(&screen, "Copy reference");
+    assert!(super::visible_text(&screen, "Publish").is_none());
+    assert_eq!(fs::read_to_string(scene).unwrap(), broken);
+}
+
+#[test]
+#[ignore = "同目录 CLI、GPU、XGC_SAVE_PROJECT 和 XGC_WINDOWS_OUTPUT，只读核对实际引用"]
+fn build_profiles_audit_dependencies_at_three_widths() {
+    use super::super::gpu::{frames_at, press};
+    use crate::app::EditorApp;
+    use std::{path::PathBuf, time::Instant};
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut frame = frames_at(width, height, Instant::now);
+        let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+        for label in ["Export Game", "Dock Right", "Dependencies"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("dependencies-{width}.png"))),
+        );
+        for label in ["Registered scenes  4", "input.ron", "Native plugins  1"] {
+            text(&screen, label);
+        }
+        press(width, &mut frame, &mut app, "Back to profile", None);
+        press(width, &mut frame, &mut app, "Check Project", None);
+        press(width, &mut frame, &mut app, "Show Inspector", None);
+        let start = Instant::now();
+        while app.windows.exporting() {
+            assert!(start.elapsed().as_secs() < 60);
+            frame(&mut app, vec![], None);
+        }
+        press(width, &mut frame, &mut app, "Export Game", None);
+        press(width, &mut frame, &mut app, "Resolved references  26", None);
+        press(width, &mut frame, &mut app, "Concrete.mat", None);
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("references-{width}.png"))),
+        );
+        text(&screen, "Project check passed");
+        text(&screen, "Copy path");
+        text(&screen, "Resources/Materials/Concrete.mat");
+        text(&screen, "guid://235b50780baf2866df65bddf31c31470");
+        text(&screen, "scenes/showcase.json   #12   asset");
+        assert!(!app.state.is_dirty());
+    }
 }

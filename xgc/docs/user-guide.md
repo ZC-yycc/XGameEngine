@@ -578,10 +578,10 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 ### 导出 Windows 独立游戏
 
-1. 停止 Play 并保存当前场景。点右上角 **Export Game** 打开 **Build Profiles**。核对来源目录，点 **Build order** 查看完整顺序。**Open Scene List** 可修改工程入口和顺序。先保存或取消场景列表、工程设置中的草稿。
+1. 停止 Play 并保存当前场景。点右上角 **Export Game** 打开 **Build Profiles**。核对来源目录，点 **Build order** 查看完整顺序。**Dependencies** 显示全部登记的场景文件、输入映射和原生插件。**Template icon** 表示沿用程序模板图标。**Open Scene List** 可修改工程入口和顺序。先保存或取消场景列表、工程设置中的草稿。
 2. 点 **Edit Profile** 编辑下表中的应用名、版本、目录名、图标、启动场景、画质和诊断。**Save Profile** 将配置保存到工程根目录，之后可在编辑器和命令行复用。**Startup override** 标出本次构建实际使用的入口，工程入口保持不变。隐藏后可点底栏 **Build draft** 找回。另一窗口已改配置时，先记下自己的修改，再点 **Cancel → Reload** 核对磁盘值。
-3. 点 **Check Project** 做只读体检，核对场景、脚本、资源和问题数。**Copy Log** 复制原始命令行输出。点 **Profile** 返回。输出目录默认在工程旁，从工具包打开的发布副本默认导出到工具包旁。可以用完整路径覆盖一次，成功后自动恢复默认位置。请选择新位置或本游戏先前的完好导出目录。
-4. 导出会执行已保存的游戏代码，请先确认来源。原生插件须在启动编辑器时已获得明确授权。点 **Export** 调用同目录的 `xgc.exe` 和 `xgc-game.exe`，生成未签名的 64 位程序。调试时要一起构建 `xgc-cli`、`xgc-editor`、`xgc-player` 三个包。
+3. 点 **Check Project** 做只读体检，核对场景、脚本、资源和问题数。展开 **Resolved references** 查看体检过的场景与预制体引用，点一行查看字段对应的文件路径与原始引用。缺失项可直接复制引用。**Copy Log** 复制命令行日志。点 **Profile** 返回。输出目录默认在工程旁，从工具包打开的发布副本默认导出到工具包旁。可以用完整路径覆盖一次，成功后自动恢复默认位置。请选择新位置或本游戏先前的完好导出目录。
+4. 导出会执行已保存的游戏代码，请先确认来源。原生插件须在启动编辑器时已获得明确授权。点 **Export** 调用同目录的 `xgc.exe` 和 `xgc-game.exe`，生成未签名的 64 位程序。可切到其他页签再回来查看体检、打包、试启动与发布的进度。遇到 **Failed at** 时按标明的阶段查看错误，修复后重新导出。调试时要一起构建 `xgc-cli`、`xgc-editor`、`xgc-player` 三个包。
 5. 看到 **Launch verified** 后，点 **Copy Path** 复制可执行文件位置。更新已有成品时可勾选 **Changes only** 核对本次新增、改变和移除的文件。**Package** 和 **Previous** 标识游戏内容包，单改程序版本时两者可相同。若导出失败，查看日志，修正后重试。
 6. 复制**整个玩家文件夹**。保留游戏程序、`package/`、`game.json`、`LICENSES.txt` 及签发时的 `package.sig`。游戏从程序所在目录读取内容，按游戏身份读取[存档和偏好](#用户数据与存档)。更新时也要一起更换程序和包。
 

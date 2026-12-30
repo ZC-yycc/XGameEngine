@@ -35,7 +35,10 @@ fn main() -> ExitCode {
     let command = args.next();
     match command.as_deref() {
         Some("schema") => schema(),
-        Some("check") => check_cmd::check(args.next().as_deref()),
+        Some("check") => check_cmd::check(
+            args.next().as_deref(),
+            args.next().as_deref() == Some("--editor-report"),
+        ),
         Some("bench") => bench(),
         Some("plan") => plan_cmd::plan(),
         Some("export") => export(args.next().as_deref()),

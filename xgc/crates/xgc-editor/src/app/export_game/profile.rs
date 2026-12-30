@@ -9,6 +9,7 @@ pub(super) const INVALID: &str = "Cannot read export.windows.json. Fix it and re
 
 impl Export {
     pub(super) fn load(&mut self, session: &ProjectSession) {
+        self.details = None;
         self.document = session.windows_profile().ok();
         self.draft = None;
         self.result = None;
@@ -42,6 +43,7 @@ impl Export {
                 "Could not save the profile. Check the file and retry."
             }
         })?);
+        self.details = None;
         self.preview = Some(Ok(plan));
         self.draft = None;
         self.message = None;

@@ -5,6 +5,7 @@
 mod audio;
 #[cfg(windows)]
 pub mod build;
+pub mod build_progress;
 mod clock;
 mod cooked;
 mod preferences;

@@ -3,23 +3,31 @@ use super::{
     project::path_label, scene_prompt::line_input, theme, theme::*, windows::Tab, EditorApp,
 };
 use eframe::egui::{self, Ui};
-use std::thread::JoinHandle;
+use progress::Job;
 use task::{Action, Outcome};
 use xgc_base::scene_catalog::SceneCatalog;
 use xgc_host::build::WindowsBuild;
 use xgc_store::project::{ProfileDocument, WindowsProfile};
 
 mod profile;
+mod progress;
 mod task;
+
+#[derive(Clone, Copy)]
+enum Details {
+    Order,
+    Dependencies,
+}
 
 #[derive(Default)]
 pub(super) struct Export {
+    details: Option<Details>,
     document: Option<ProfileDocument>,
     draft: Option<WindowsProfile>,
     defaults: Option<(String, SceneCatalog)>,
     preview: Option<Result<WindowsBuild, String>>,
     path: String,
-    job: Option<JoinHandle<Result<Outcome, String>>>,
+    job: Option<Job>,
     result: Option<Outcome>,
     message: Option<String>,
 }
@@ -35,7 +43,42 @@ impl Export {
             .is_some_and(|(d, base)| d != base.profile())
     }
 
-    fn overview(&mut self, ui: &mut Ui, catalog: &SceneCatalog) {
+    fn overview(&mut self, ui: &mut Ui, manifest: &xgc_store::ProjectManifest) {
+        let catalog = &manifest.scene_catalog;
+        if let Some(details) = self.details {
+            if ui.button("Back to profile").clicked() {
+                self.details = None;
+            }
+            match details {
+                Details::Order => {
+                    ui.strong("Build order");
+                    if catalog.build_order.is_empty() {
+                        ui.label("No scenes in build order");
+                    }
+                    for (i, scene) in catalog.build_order.iter().enumerate() {
+                        ui.label(format!("{i}    {scene}"));
+                    }
+                }
+                Details::Dependencies => {
+                    ui.strong(format!("Registered scenes  {}", catalog.files.len()));
+                    for file in &catalog.files {
+                        ui.label(&file.world).on_hover_text(&file.scene);
+                    }
+                    if let Some(input) = &manifest.input {
+                        ui.strong("Input map");
+                        ui.label(input);
+                    }
+                    ui.strong(format!("Native plugins  {}", manifest.native_plugins.len()));
+                    for plugin in &manifest.native_plugins {
+                        ui.label(&plugin.library);
+                        ui.label(&plugin.metadata);
+                    }
+                    ui.separator();
+                    ui.colored_label(MUTED, "Run Check Project to inspect asset references.");
+                }
+            }
+            return;
+        }
         let Some(document) = &self.document else {
             ui.colored_label(GOLD, profile::INVALID);
             return;
@@ -67,25 +110,12 @@ impl Export {
             );
         });
         ui.horizontal(|ui| {
-            let order = &catalog.build_order;
-            ui.menu_button(format!("Build order  {}", order.len()), |ui| {
-                if order.is_empty() {
-                    ui.label("No scenes in build order");
-                }
-                egui::ScrollArea::vertical()
-                    .max_height(220.)
-                    .show(ui, |ui| {
-                        for (i, scene) in order.iter().enumerate() {
-                            ui.label(format!("{i}    {scene}"));
-                        }
-                    });
-            })
-            .response
-            .on_hover_ui(|ui| {
-                for (i, scene) in order.iter().take(12).enumerate() {
-                    ui.label(format!("{i}    {scene}"));
-                }
-            });
+            if ui
+                .button(format!("Build order  {}", catalog.build_order.len()))
+                .clicked()
+            {
+                self.details = Some(Details::Order);
+            }
             ui.colored_label(
                 MUTED,
                 if current.scene.is_some() {
@@ -96,6 +126,15 @@ impl Export {
             );
             ui.add(egui::Label::new(&plan.startup).truncate())
                 .on_hover_text(&plan.startup);
+        });
+        ui.horizontal(|ui| {
+            if ui.button("Dependencies").clicked() {
+                self.details = Some(Details::Dependencies);
+            }
+            ui.colored_label(MUTED, "Icon");
+            let icon = current.icon.as_deref().unwrap_or("Template icon");
+            ui.add(egui::Label::new(icon).truncate())
+                .on_hover_text(icon);
         });
         ui.horizontal(|ui| {
             let default = plan.directory.to_string_lossy();
@@ -223,21 +262,18 @@ impl EditorApp<'_> {
             if let Some(message) = &panel.message {
                 ui.colored_label(GOLD, message);
             }
-            if panel.running() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Running build tools...");
-                });
+            if let Some(job) = &mut panel.job {
+                job.show(ui);
             } else if let Some(result) = &mut panel.result {
                 if result.show(ui) {
                     panel.result = None;
                 }
             } else {
                 egui::ScrollArea::vertical()
-                    .id_salt("build-overview")
+                    .id_salt(("build-overview", panel.details.is_some()))
                     .show(ui, |ui| {
                         ui.set_max_width(ui.available_width().min(880.));
-                        panel.overview(ui, &m.scene_catalog);
+                        panel.overview(ui, m);
                     });
             }
         }

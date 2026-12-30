@@ -17,7 +17,7 @@ use xgc_world::{ComponentData, Parent, PrefabInstance, World, WorldData};
 
 use super::ProjectCheckReport;
 
-pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
+pub(super) fn check(path: &Path, editor: bool) -> Result<ProjectCheckReport, String> {
     let project = ProjectSession::open(path).map_err(|err| format!("{}：{err}", path.display()))?;
     let registry = project.project_components().registry();
     let manifest = project.manifest();
@@ -31,16 +31,30 @@ pub(super) fn check(path: &Path) -> Result<ProjectCheckReport, String> {
 
     let mut report = ProjectCheckReport {
         name: manifest.name.clone(),
+        audit: editor.then(Default::default),
         ..ProjectCheckReport::default()
     };
     let catalog = match xgc_asset::scan(&root) {
         Ok(catalog) => catalog,
         Err(err) => {
+            if let Some(audit) = &mut report.audit {
+                audit
+                    .issues
+                    .push(("asset.scan".into(), "Asset catalog".into()));
+            }
             report.problems.push(format!("[asset.scan] {err}"));
             AssetCatalog::default()
         }
     };
     report.assets = catalog.len();
+    if !catalog.issues().is_empty() {
+        if let Some(audit) = &mut report.audit {
+            audit.issues.push((
+                "asset.meta".into(),
+                format!("Asset metadata issues  {}", catalog.issues().len()),
+            ));
+        }
+    }
     report.problems.extend(
         catalog
             .issues()
@@ -135,6 +149,26 @@ enum PendingPrefab {
 
 impl Audit<'_> {
     fn problem(&mut self, code: &str, subject: &str, message: &str) {
+        if let Some(report) = &mut self.report.audit {
+            if !matches!(code, "asset.missing" | "script.missing") {
+                let value = if matches!(
+                    code,
+                    "prefab.source"
+                        | "prefab.source_id"
+                        | "text.reference"
+                        | "scene.parent_missing"
+                        | "prefab.parent_missing"
+                ) {
+                    subject
+                        .rsplit_once(" 实体 ")
+                        .map(|(file, id)| format!("{file}  #{id}"))
+                        .unwrap_or_else(|| subject.into())
+                } else {
+                    subject.into()
+                };
+                report.issues.push((code.into(), value));
+            }
+        }
         self.report
             .problems
             .push(format!("[{code}] {subject}：{message}"));
@@ -249,10 +283,9 @@ impl Audit<'_> {
 
     fn variant_assets(&mut self, document: &str, data: &WorldData) {
         for entity in &data.entities {
-            let location = format!("{document} 实体 {}", entity.id);
             for component in &entity.components {
                 if component.component != PrefabInstance::ID {
-                    self.asset_field(&location, component);
+                    self.asset_field(document, entity.id, component);
                 }
             }
         }
@@ -287,6 +320,9 @@ impl Audit<'_> {
 
     fn document(&mut self, document: &str, kind: &str, data: &WorldData) {
         for diagnostic in World::validate_data(data, self.registry) {
+            if let Some(audit) = &mut self.report.audit {
+                audit.issues.push((diagnostic.code.into(), document.into()));
+            }
             self.report
                 .problems
                 .push(format!("{document}：{diagnostic}"));
@@ -322,8 +358,8 @@ impl Audit<'_> {
                             }
                         }
                     }
-                    PrefabInstance::ID => self.prefab_source(&location, component),
-                    _ => self.asset_field(&location, component),
+                    PrefabInstance::ID => self.prefab_source(document, entity.id, component),
+                    _ => self.asset_field(document, entity.id, component),
                 }
             }
         }
@@ -354,11 +390,13 @@ impl Audit<'_> {
         }
     }
 
-    fn prefab_source(&mut self, location: &str, component: &ComponentData) {
+    fn prefab_source(&mut self, document: &str, entity: EntityId, component: &ComponentData) {
+        let location = &format!("{document} 实体 {entity}");
         let reference = field(component, "source")
             .and_then(Value::as_string)
             .unwrap_or_default();
-        let path = match self.resolve(AssetKind::Prefab, reference) {
+        let path = match self.resolve_site(document, entity, AssetKind::Prefab, "source", reference)
+        {
             Ok(path) => path,
             Err(err) => {
                 self.problem("prefab.source", location, &format!("{reference}：{err}"));
@@ -388,20 +426,54 @@ impl Audit<'_> {
         }
     }
 
-    fn asset_field(&mut self, location: &str, component: &ComponentData) {
+    fn resolve_site(
+        &mut self,
+        document: &str,
+        entity: EntityId,
+        kind: AssetKind,
+        field: &str,
+        reference: &str,
+    ) -> Result<PathBuf, String> {
+        let result = self.resolve(kind, reference);
+        if let Some(report) = &mut self.report.audit {
+            let resolved = result
+                .as_ref()
+                .ok()
+                .and_then(|p| p.strip_prefix(&self.root).ok())
+                .map(|p| p.to_string_lossy().replace('\\', "/"));
+            report.references.push(xgc_host::build_progress::Reference {
+                document: document.to_owned(),
+                entity: entity.raw(),
+                kind: format!("{kind:?}"),
+                field: field.to_owned(),
+                value: reference.to_owned(),
+                resolved,
+            });
+        }
+        result
+    }
+
+    fn asset_field(&mut self, document: &str, entity: EntityId, component: &ComponentData) {
         if let Some(text) = ui_text(component) {
             if let Err(err) = self.text.display(text) {
-                self.problem("text.reference", location, &err);
+                self.problem("text.reference", &format!("{document} 实体 {entity}"), &err);
             }
         }
         if let Some(schema) = self.registry.get(component.component) {
             schema.visit_asset_references(&component.fields, |kind, name, reference| {
-                self.asset_reference(location, name, reference, kind);
+                self.asset_reference(document, entity, name, reference, kind);
             });
         }
     }
 
-    fn asset_reference(&mut self, location: &str, name: &str, reference: &str, kind: AssetKind) {
+    fn asset_reference(
+        &mut self,
+        document: &str,
+        entity: EntityId,
+        name: &str,
+        reference: &str,
+        kind: AssetKind,
+    ) {
         if reference.is_empty()
             || (kind == AssetKind::Model
                 && reference.starts_with("builtin://")
@@ -410,7 +482,7 @@ impl Audit<'_> {
             return;
         }
         let script = kind == AssetKind::Script;
-        match self.resolve(kind, reference) {
+        match self.resolve_site(document, entity, kind, name, reference) {
             Ok(path) if script => {
                 self.scripts.insert(path);
             }
@@ -421,7 +493,11 @@ impl Audit<'_> {
                 } else {
                     "asset.missing"
                 };
-                self.problem(code, location, &format!("{name} {reference}：{err}"));
+                self.problem(
+                    code,
+                    &format!("{document} 实体 {entity}"),
+                    &format!("{name} {reference}：{err}"),
+                );
             }
         }
     }
@@ -437,13 +513,24 @@ impl Audit<'_> {
             match fs::read_to_string(path) {
                 Ok(source) => {
                     if let Err(diagnostic) = xgc_script::check_source(&name, &source) {
+                        if let Some(audit) = &mut self.report.audit {
+                            let site = diagnostic.span.as_ref().map_or_else(
+                                || name.clone(),
+                                |span| format!("{name}  line {}", span.line),
+                            );
+                            audit.issues.push((diagnostic.code.into(), site));
+                        }
                         self.report.problems.push(diagnostic.to_string());
                     }
                 }
-                Err(err) => self
-                    .report
-                    .problems
-                    .push(format!("[script.read] {name}：{err}")),
+                Err(err) => {
+                    if let Some(audit) = &mut self.report.audit {
+                        audit.issues.push(("script.read".into(), name.clone()));
+                    }
+                    self.report
+                        .problems
+                        .push(format!("[script.read] {name}：{err}"));
+                }
             }
         }
     }

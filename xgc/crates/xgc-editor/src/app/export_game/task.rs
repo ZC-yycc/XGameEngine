@@ -1,7 +1,15 @@
 //! 只复用同目录 CLI 的检查和导出。后台负责等待子进程，切页或隐藏窗口不能丢掉结果。
-use super::{theme::*, EditorApp, Export};
+use super::{
+    progress::{Job, Progress},
+    theme::*,
+    EditorApp, Export,
+};
 use eframe::egui::{self, Ui};
-use std::{os::windows::process::CommandExt, path::Path, process::Command, thread};
+use std::{
+    os::windows::process::CommandExt,
+    path::Path,
+    process::{Command, Output},
+};
 use xgc_asset::game::{BuildChange, BuildReport};
 
 pub(super) enum Action {
@@ -17,6 +25,7 @@ pub(super) struct Outcome {
     path: Option<String>,
     report: Option<BuildReport>,
     changes: bool,
+    progress: Progress,
 }
 
 impl EditorApp<'_> {
@@ -24,8 +33,12 @@ impl EditorApp<'_> {
         let Some(panel) = &mut self.windows.export else {
             return;
         };
-        if panel.job.as_ref().is_some_and(|job| job.is_finished()) {
-            match panel.job.take().unwrap().join() {
+        if panel
+            .job
+            .as_ref()
+            .is_some_and(|job| job.worker.is_finished())
+        {
+            match panel.job.take().unwrap().worker.join() {
                 Ok(Ok(result)) => {
                     // 只有实际发布成功才消费本次路径。体检与失败重试继续保留输入。
                     if result.ok && result.path.is_some() {
@@ -78,7 +91,7 @@ impl EditorApp<'_> {
         cmd.creation_flags(0x08000000);
         match action {
             Action::Check => {
-                cmd.arg("check").arg(session.root());
+                cmd.arg("check").arg(session.root()).arg("--editor-report");
             }
             Action::Build => {
                 cmd.arg("export-game").arg(session.root());
@@ -103,16 +116,13 @@ impl EditorApp<'_> {
                 }
             }
         }
-        panel.job = Some(thread::spawn(move || Outcome::run(cmd, action)));
+        panel.job = Some(Job::new(cmd, action));
         Ok(())
     }
 }
 
 impl Outcome {
-    fn run(mut cmd: Command, action: Action) -> Result<Self, String> {
-        let output = cmd
-            .output()
-            .map_err(|_| "Could not start xgc.exe. Check the installation.")?;
+    pub(super) fn read(output: Output, action: Action, progress: Progress) -> Result<Self, String> {
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let ok = output.status.success();
@@ -127,9 +137,15 @@ impl Outcome {
         let mut report = None;
         let mut warnings = 0;
         for line in stdout.lines() {
-            if let Some(data) = line.strip_prefix("export-report: ") {
+            if let Some(data) = line
+                .strip_prefix("export-report: ")
+                .filter(|_| ok && matches!(action, Action::Build))
+            {
                 report = serde_json::from_str(data).ok();
-            } else if let Some(file) = line.strip_prefix("export-game: ") {
+            } else if let Some(file) = line
+                .strip_prefix("export-game: ")
+                .filter(|_| ok && matches!(action, Action::Build))
+            {
                 path = Some(file.to_owned());
             } else if let Some(summary) = line.strip_prefix("check: project=") {
                 if let Some((_, counts)) = summary.rsplit_once(" scenes=") {
@@ -146,14 +162,15 @@ impl Outcome {
                         .collect();
                     lines.push(values.join("    "));
                 }
-            } else if let Some(issue) = line.strip_prefix("  problem: ") {
-                let subject = issue.split('：').next().unwrap_or("");
-                if !subject.is_empty() {
-                    lines.push(format!("Check   {subject}"));
-                }
             } else if line.starts_with("  warning: [text.system_font] ") {
                 warnings += 1;
             }
+        }
+        if ok && !progress.completed(&action) {
+            return Err(
+                "Incomplete build progress. Check the CLI version and output before retrying."
+                    .into(),
+            );
         }
         if ok && matches!(action, Action::Build) && (path.is_none() || report.is_none()) {
             return Err(
@@ -183,6 +200,7 @@ impl Outcome {
             path,
             report,
             changes: false,
+            progress,
         })
     }
 
@@ -199,10 +217,12 @@ impl Outcome {
                 }
             }
             back = ui.button("Profile").clicked();
+            self.progress.status(ui, self.ok);
         });
         egui::ScrollArea::vertical()
             .id_salt("build-report")
             .show(ui, |ui| {
+                self.progress.references(ui);
                 if let Some(path) = &self.path {
                     ui.add(egui::Label::new(path).truncate())
                         .on_hover_text(path);

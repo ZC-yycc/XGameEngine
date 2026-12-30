@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
 use xgc_asset::{game, publisher};
-use xgc_host::build::WindowsBuild;
+use xgc_host::{
+    build::WindowsBuild,
+    build_progress::{Event, Stage},
+};
 use xgc_store::{NativePluginGrant, ProjectSession};
 
 mod resources;
@@ -71,6 +74,13 @@ fn export(options: Options) -> Result<(), String> {
     if !cfg!(target_arch = "x86_64") {
         return Err("仅支持 Windows x86_64".into());
     }
+    let editor = options.revision.is_some();
+    let start = |phase| {
+        if editor {
+            crate::check_cmd::notify(Event::Started(phase));
+        }
+    };
+    start(Stage::Prepare);
     let session = ProjectSession::open(&options.root).map_err(|e| e.to_string())?;
     let root = session.root();
     let manifest = session.manifest();
@@ -116,10 +126,12 @@ fn export(options: Options) -> Result<(), String> {
     let license =
         std::str::from_utf8(&license).map_err(|e| format!("PROJECT-LICENSES.txt：{e}"))?;
     let report = game::publish(root, &output, &manifest.game_id, |temp, dir| {
-        if crate::check_cmd::check(Some(root.to_str().ok_or("工程路径无效")?)) != ExitCode::SUCCESS
+        if crate::check_cmd::check(Some(root.to_str().ok_or("工程路径无效")?), editor)
+            != ExitCode::SUCCESS
         {
             return Err("工程体检失败，请修复后再导出".into());
         }
+        start(Stage::Package);
         crate::cook_cmd::game_package(&session, temp, profile.scene.as_deref(), profile.quality)?;
         let package = dir.join("package");
         fs::rename(temp, &package).map_err(|e| e.to_string())?;
@@ -139,6 +151,7 @@ fn export(options: Options) -> Result<(), String> {
         notices.extend_from_slice(license.as_bytes());
         fs::write(dir.join("LICENSES.txt"), notices).map_err(|e| e.to_string())?;
         // 用实际成品检查资源、签名、启动场景和脚本。测试存档只允许出现在暂存目录中。
+        start(Stage::TestLaunch);
         let home = dir.with_file_name("probe");
         fs::create_dir(&home).map_err(|e| e.to_string())?;
         let probe = Command::new(&exe)
@@ -162,6 +175,7 @@ fn export(options: Options) -> Result<(), String> {
         {
             return Err("settings.changed".into());
         }
+        start(Stage::Publish);
         Ok(app)
     })?;
     if options.revision.is_some() {
