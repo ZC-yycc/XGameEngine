@@ -1,8 +1,9 @@
-//! 工程管理窗口。只在用户请求打开时接触目标，确认离开后才切换会话。
+//! 工程管理窗口。只读预览独立于场景，确认离开后才切换会话。
 use super::{
     project::{display_path, path_label},
-    scene_prompt::{line_input, Prompt},
+    scene_prompt::line_input,
     theme::*,
+    windows::Tab,
     EditorApp,
 };
 use crate::EditorState;
@@ -12,6 +13,30 @@ use xgc_store::ProjectSession;
 use xgc_world::World;
 
 mod collect;
+mod directory;
+
+type Preview = Result<(PathBuf, String), &'static str>;
+
+fn creation_target(path: &Path, first: &str) -> Preview {
+    use xgc_store::project::CreationIssue;
+    if matches!(
+        path.to_string_lossy().rsplit(['/', '\\']).next(),
+        Some("" | "." | "..")
+    ) {
+        return Err("Enter the project name.");
+    }
+    ProjectSession::preview_creation(path, first).map_err(|err| match err {
+        CreationIssue::Folder => {
+            "Choose an existing parent outside projects and releases. Check the folder name."
+        }
+        CreationIssue::Occupied => {
+            "Choose a new or empty folder. Links and existing files are protected."
+        }
+        CreationIssue::FirstScene => {
+            "Enter a single scene name without folders or a prefab suffix."
+        }
+    })
+}
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Template {
@@ -25,6 +50,10 @@ enum Template {
 pub(super) struct ProjectManager {
     opening: bool,
     path: String,
+    other_path: String,
+    invalid_name: Option<String>,
+    browse: Option<directory::Browser>,
+    preview: Option<Preview>,
     focus: bool,
     first: String,
     template: Template,
@@ -44,118 +73,118 @@ enum Action {
 
 impl EditorApp<'_> {
     pub(super) fn request_projects(&mut self) {
-        if !self.can_leave_project() {
-            return;
+        if self.can_leave_project() {
+            self.open_tab(Tab::Projects);
         }
-        let recent = self
-            .recent
-            .roots()
-            .iter()
-            .map(|p| (p.clone(), p.join("project.xgc").is_file()))
-            .collect();
-        self.prompt = Some(Prompt::Projects(Box::new(ProjectManager {
-            focus: true,
-            recent,
-            ..Default::default()
-        })));
     }
 
-    pub(super) fn show_projects(&mut self, ctx: &egui::Context, mut panel: Box<ProjectManager>) {
-        let mut cancel = false;
+    fn project_form(&self) -> Box<ProjectManager> {
+        Box::new(ProjectManager {
+            focus: true,
+            recent: self
+                .recent
+                .roots()
+                .iter()
+                .map(|p| (p.clone(), p.join("project.xgc").is_file()))
+                .collect(),
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn show_projects(&mut self, ui: &mut Ui) {
+        let mut panel = self
+            .windows
+            .manager
+            .take()
+            .unwrap_or_else(|| self.project_form());
         let mut request = None;
-        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first()?.path.clone()) {
-            // 拖入只回填目标。即使拖入的是已存在的清单，也必须点击打开并确认当前草稿。
-            if path.file_name().is_some_and(|name| name == "project.xgc") {
-                panel.opening = true;
-            }
-            panel.path = display_path(&path);
-            panel.error = None;
-        }
-        let dialog = egui::Modal::new(egui::Id::new("projects"))
-            .backdrop_color(egui::Color32::from_black_alpha(145))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(20.))
-            .show(ctx, |ui| {
-                ui.set_width(748.);
-                ui.spacing_mut().item_spacing.y = 9.;
-                ui.horizontal(|ui| {
-                    icon(ui, Icon::Folder, GOLD);
-                    ui.label(
-                        RichText::new("Project Manager")
-                            .strong()
-                            .size(18.)
-                            .color(INK),
-                    );
-                });
-                ui.separator();
-                ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width(407.);
-                        ui.set_min_height(232.);
-                        panel.form(ui);
-                    });
-                    let (line, _) =
-                        ui.allocate_exact_size(egui::vec2(12., 232.), egui::Sense::hover());
-                    ui.painter().vline(
-                        line.center().x,
-                        line.y_range(),
-                        egui::Stroke::new(1., BORDER),
-                    );
-                    ui.vertical(|ui| {
-                        ui.set_width(ui.available_width());
-                        request = panel.recent_list(ui);
-                    });
-                });
-                if let Some(err) = &panel.error {
-                    ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
+        let mut cancel = false;
+        let editable = !self.state.is_playing() && self.prompt.is_none();
+        if editable {
+            if let Some(path) = ui.input(|i| i.raw.dropped_files.first()?.path.clone()) {
+                // 拖放只回填表单，不绕过确认，也不写入目录。
+                if path.file_name().is_some_and(|name| name == "project.xgc") && !panel.opening {
+                    panel.mode(true, None);
                 }
-                ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (icon, label) = if panel.opening {
-                        (Icon::Folder, "Open")
-                    } else {
-                        (Icon::New, "Create Project")
-                    };
-                    if tool(ui, icon, label, INK, true).clicked() {
-                        let action = if panel.opening {
-                            Action::Open {
-                                replaced: panel.replaced.clone(),
-                            }
-                        } else {
-                            let first = if panel.first.trim().is_empty() {
-                                "Main"
-                            } else {
-                                panel.first.trim()
-                            };
-                            Action::Create {
-                                first: first.to_owned(),
-                                template: panel.template,
-                            }
-                        };
-                        request = Some(ProjectRequest {
-                            path: PathBuf::from(panel.path.trim()),
-                            action,
+                panel.set_path(display_path(&path));
+            }
+        }
+        ui.add_enabled_ui(editable, |ui| {
+            ui.set_width(ui.available_width());
+            let wide = ui.available_width() >= 840.;
+            let height = ui.available_height();
+            ui.spacing_mut().item_spacing.y = 5.;
+            egui::ScrollArea::vertical()
+                .id_salt("projects")
+                .auto_shrink([false, false])
+                .max_height((height - 44.).max(52.))
+                .show(ui, |ui| {
+                    if wide {
+                        let width = (ui.available_width() * 0.58).min(840.);
+                        ui.horizontal_top(|ui| {
+                            ui.vertical(|ui| {
+                                ui.set_width(width);
+                                panel.form(ui);
+                            });
+                            ui.separator();
+                            ui.vertical(|ui| {
+                                ui.set_width(ui.available_width());
+                                request = panel.recent_list(ui);
+                            });
                         });
+                    } else {
+                        panel.form(ui);
+                        ui.separator();
+                        request = panel.recent_list(ui);
                     }
-                    cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
                 });
+            ui.separator();
+            ui.horizontal(|ui| {
+                let (icon, label) = if panel.opening {
+                    (Icon::Folder, "Open")
+                } else {
+                    (Icon::New, "Create Project")
+                };
+                let ready =
+                    panel.browse.is_none() && panel.preview.as_ref().is_some_and(Result::is_ok);
+                ui.add_enabled_ui(ready, |ui| {
+                    if tool(ui, icon, label, INK, ready).clicked() {
+                        let previous = panel.request();
+                        panel.refresh();
+                        let current = panel.request();
+                        if previous.as_ref().map(|p| &p.path) == current.as_ref().map(|p| &p.path) {
+                            request = current;
+                        } else if current.is_some() {
+                            panel.error = Some("Folder changed. Review the new location.".into());
+                        }
+                    }
+                });
+                cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
+                if !editable {
+                    ui.colored_label(GOLD, "Stop Play or finish the current action.");
+                } else if let Some(err) = &panel.error {
+                    ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).truncate())
+                        .on_hover_text(err);
+                }
             });
-        if cancel || dialog.should_close() {
+        });
+        if cancel {
+            self.windows.close(Tab::Projects);
             return;
         }
         if let Some(request) = request {
-            if !request.path.is_absolute() {
-                panel.error = Some("Enter an absolute project folder path".into());
-            } else if self.state.is_dirty() {
-                self.confirm_switch(request);
-                return;
-            } else {
-                match self.switch_project(ctx, &request, None) {
-                    Ok(()) => return,
-                    Err(err) => panel.error = Some(err),
+            if self.can_leave_project() {
+                if self.state.is_dirty() {
+                    self.confirm_switch(request);
+                } else {
+                    match self.switch_project(ui.ctx(), &request, None) {
+                        Ok(()) => return,
+                        Err(err) => panel.error = Some(err),
+                    }
                 }
             }
         }
-        self.prompt = Some(Prompt::Projects(panel));
+        self.windows.manager = Some(panel);
     }
 
     pub(super) fn switch_project(
@@ -182,6 +211,10 @@ impl EditorApp<'_> {
                 (next, replaced.as_deref())
             }
             Action::Create { first, template } => {
+                // 不能因目标在确认期间被占用，先把原场景落盘。确认时还要核对解析后的父目录。
+                if creation_target(path, first)?.0 != *path {
+                    return Err("Folder changed. Review the new location.".into());
+                }
                 if let Some(draft) = save {
                     self.save_draft(draft)?;
                 }
@@ -194,7 +227,7 @@ impl EditorApp<'_> {
                         ProjectSession::create(path, first, &collect::level()?, collect::ASSETS)
                     }
                 }
-                .map_err(|err| format!("Cannot create project. {err}"))?;
+                .map_err(|_| "Could not create project. Check permissions and folder contents.")?;
                 (EditorState::open(project.manifest_path())?, None)
             }
         };
@@ -209,11 +242,74 @@ impl EditorApp<'_> {
 
 impl ProjectManager {
     fn mode(&mut self, opening: bool, replaced: Option<PathBuf>) {
+        if opening != self.opening {
+            std::mem::swap(&mut self.other_path, &mut self.path);
+        }
+        if opening && (replaced.is_some() || self.replaced.is_some()) {
+            self.path.clear();
+        }
         self.opening = opening;
         self.replaced = replaced;
+        self.browse = None;
         self.error = None;
-        self.path.clear();
         self.focus = true;
+        self.preview = None;
+    }
+
+    fn first_scene(&self) -> &str {
+        if self.first.trim().is_empty() {
+            "Main"
+        } else {
+            self.first.trim()
+        }
+    }
+
+    fn set_path(&mut self, path: String) {
+        if !self.opening {
+            self.invalid_name = None;
+        }
+        self.path = path;
+        self.browse = None;
+        self.preview = None;
+        self.error = None;
+    }
+
+    fn refresh(&mut self) {
+        let path = Path::new(&self.path);
+        self.error = None;
+        self.preview = Some(if !self.opening && self.invalid_name.is_some() {
+            Err("Use a single folder name.")
+        } else if !path.is_absolute() {
+            Err("Enter an absolute path or choose Browse.")
+        } else if self.opening {
+            if path.join("project.xgc").is_file()
+                || (path.file_name().is_some_and(|n| n == "project.xgc") && path.is_file())
+            {
+                Ok((path.to_owned(), String::new()))
+            } else {
+                Err("Choose a project folder or its project.xgc file.")
+            }
+        } else {
+            creation_target(path, self.first_scene())
+        });
+    }
+
+    fn request(&self) -> Option<ProjectRequest> {
+        let (path, _) = self.preview.as_ref()?.as_ref().ok()?;
+        let action = if self.opening {
+            Action::Open {
+                replaced: self.replaced.clone(),
+            }
+        } else {
+            Action::Create {
+                first: self.first_scene().to_owned(),
+                template: self.template,
+            }
+        };
+        Some(ProjectRequest {
+            path: path.clone(),
+            action,
+        })
     }
 
     fn form(&mut self, ui: &mut Ui) {
@@ -227,73 +323,116 @@ impl ProjectManager {
                 self.mode(true, None);
             }
         });
-        ui.add_space(4.);
-        if self.opening {
-            if let Some(old) = &self.replaced {
-                ui.colored_label(GOLD, "Locate Missing Project");
-                let path = display_path(old);
-                path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, INK)
-                    .on_hover_text(path);
+        if let Some(old) = &self.replaced {
+            ui.colored_label(GOLD, "Locate Missing Project");
+            let path = display_path(old);
+            path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, INK)
+                .on_hover_text(path);
+        }
+        if let Some(browser) = &mut self.browse {
+            match browser.show(ui, self.opening) {
+                directory::Pick::Stay => {}
+                directory::Pick::Cancel => self.browse = None,
+                directory::Pick::Select(path) => self.set_path(display_path(&path)),
             }
-            ui.label("Enter or drop a folder or project.xgc");
+            return;
+        }
+        let before = (self.path.clone(), self.first.clone());
+        ui.label(if self.opening {
+            "Project folder or project.xgc"
         } else {
-            ui.label("Enter a new path or drop an empty folder");
-        }
-        line_input(
-            ui,
-            &mut self.path,
-            r"D:\Games\MyGame",
-            std::mem::take(&mut self.focus),
-        );
-        let mut dir = Path::new(self.path.trim());
-        if self.opening && dir.file_name().is_some_and(|n| n == "project.xgc") {
-            dir = dir.parent().unwrap_or(dir);
-        }
-        if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
-            ui.horizontal(|ui| {
-                ui.colored_label(
-                    MUTED,
-                    if self.opening {
-                        "Destination"
-                    } else {
-                        "Project name"
-                    },
+            "Project folder  ·  Absolute path or drop an empty folder"
+        });
+        ui.horizontal(|ui| {
+            ui.allocate_ui(egui::vec2(ui.available_width() - 100., 26.), |ui| {
+                line_input(
+                    ui,
+                    &mut self.path,
+                    r"D:\Games\MyGame",
+                    std::mem::take(&mut self.focus),
                 );
-                ui.add(egui::Label::new(RichText::new(name).strong().color(INK)).truncate())
-                    .on_hover_text(&self.path);
             });
-        } else {
-            ui.colored_label(
-                MUTED,
-                if self.opening {
-                    "Choose an existing project."
-                } else {
-                    "Uses the folder name."
-                },
-            );
-        }
-        if self.opening {
-            ui.colored_label(MUTED, "Open in place and update recent projects.");
-        } else {
-            ui.label("First scene");
-            line_input(ui, &mut self.first, "Main", false);
-            ui.horizontal(|ui| {
+            if tool(ui, Icon::Folder, "Browse", GOLD, false).clicked() {
+                self.browse = Some(directory::Browser::new(Path::new(&self.path)));
+            }
+        });
+        if !self.opening {
+            if before.0 != self.path {
+                self.invalid_name = None;
+            }
+            ui.columns(2, |cols| {
+                cols[0].label("Project name");
+                let start = self.path.rfind(['/', '\\']).map_or(0, |i| i + 1);
+                let mut name = self
+                    .invalid_name
+                    .clone()
+                    .unwrap_or_else(|| self.path[start..].to_string());
+                line_input(&mut cols[0], &mut name, "Folder name", false);
+                if name != self.invalid_name.as_deref().unwrap_or(&self.path[start..]) {
+                    self.preview = None;
+                    if name.contains(['/', '\\']) {
+                        self.invalid_name = Some(name);
+                    } else {
+                        self.invalid_name = None;
+                        self.path.replace_range(start.., &name);
+                    }
+                }
+                cols[1].label("First scene");
+                line_input(&mut cols[1], &mut self.first, "Main", false);
+            });
+            ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.template, Template::Empty, "Empty");
                 ui.selectable_value(&mut self.template, Template::Demo, "Sample");
                 ui.selectable_value(&mut self.template, Template::Collect, "Collect");
                 ui.colored_label(MUTED, "Edit controls in input.ron.")
                     .on_hover_text("WASD to move, Space to jump, E to interact, R to return. Scripts handle actions.");
             });
-            ui.colored_label(
-                MUTED,
-                match self.template {
-                    Template::Empty => "Start with an empty scene. No native plugins required.",
-                    Template::Demo => "Camera and blue plane. No native plugins required.",
-                    Template::Collect => {
-                        "Move Star to edit the route. Collect stars with WASD in Play. Progress saves automatically."
-                    }
-                },
-            );
+            ui.colored_label(MUTED, match self.template {
+                Template::Empty => "Start with an empty scene. No native plugins required.",
+                Template::Demo => "Camera and blue plane. No native plugins required.",
+                Template::Collect => "Move Star to edit the route. Collect stars with WASD in Play. Progress saves automatically.",
+            });
+        }
+        if self.preview.is_none() || before.0 != self.path || before.1 != self.first {
+            self.refresh();
+        }
+        ui.horizontal(|ui| {
+            if tool(ui, Icon::Refresh, "Recheck", BLUE, false).clicked() {
+                self.refresh();
+            }
+            if let Some(Ok((_, scene))) = &self.preview {
+                ui.colored_label(
+                    GREEN,
+                    if self.opening {
+                        "Open in place"
+                    } else {
+                        "First scene"
+                    },
+                );
+                if !scene.is_empty() {
+                    ui.add(egui::Label::new(scene).truncate())
+                        .on_hover_text(scene);
+                }
+            }
+        });
+        match &self.preview {
+            Some(Ok((path, _))) => {
+                ui.horizontal_top(|ui| {
+                    ui.colored_label(
+                        MUTED,
+                        if self.opening {
+                            "Destination"
+                        } else {
+                            "Final folder"
+                        },
+                    );
+                    ui.add(egui::Label::new(display_path(path)).wrap().selectable(true));
+                });
+            }
+            Some(Err(message)) => {
+                ui.colored_label(if self.path.is_empty() { MUTED } else { AXES[0] }, *message);
+            }
+            None => {}
         }
     }
 

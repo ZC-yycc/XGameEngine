@@ -18,7 +18,7 @@
 - [x] [按模型和子树范围聚焦](xgc/acceptance/m3-mouse/README.md#模型和子树聚焦)
 - [x] [场景保存点、切场与关窗确认、文件冲突保护](xgc/docs/modules/编辑器.md#保存与离开场景)
 - [x] [工程来源、所在目录与独立另存](xgc/docs/modules/编辑器.md#独立工程回归)
-- [x] [空目录建工程、导入、最近工程与重定位](xgc/docs/user-guide.md#从空文件夹创建工程)
+- [x] [Project Manager 停靠、目录选择、创建预检、导入、最近工程与重定位](xgc/docs/user-guide.md#从空文件夹创建工程)
 - [x] [收集关模板、路线编辑和跨进程试玩](xgc/acceptance/m3-mouse/README.md#从空目录制作收集关)
 - [x] [新工程键位登记、Play 改键与组包校验](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
 - [x] [场景登记、显式入口与构建顺序](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)

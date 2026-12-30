@@ -23,6 +23,7 @@ mod browser;
 #[cfg(windows)]
 mod build;
 mod collect;
+mod creation;
 mod docking;
 mod occlusion;
 pub(super) mod panels;
@@ -151,7 +152,11 @@ fn existing_files_and_draft_survive_create_or_import_errors() {
     let mut ui = blank();
     form(&mut ui, &root);
     click(&mut ui, "Create Project");
-    assert!(ui.app.prompt.is_some());
+    assert!(ui.app.prompt.is_none());
+    text(
+        &ui.frame(vec![]),
+        "Choose a new or empty folder. Links and existing files are protected.",
+    );
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     click(&mut ui, "Cancel");
     click(&mut ui, "Entity");
@@ -364,8 +369,10 @@ fn scene_limits_and_other_sessions_id_reservations_are_preserved() {
 #[ignore = "需要 GPU 和已准备的 XGC_SAVE_PROJECT，用 XGC_CREATE_OUTPUT 指定新工程的父目录"]
 fn project_workflow_at_three_widths() {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
-    let out = std::env::temp_dir().join("xgc-projects");
-    for width in [1280, 1440, 1920] {
+    let out = std::env::var_os("XGC_WINDOWS_OUTPUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("xgc-projects"));
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
         let dir = Scratch::new();
         let target = std::env::var_os("XGC_CREATE_OUTPUT")
             .map(std::path::PathBuf::from)
@@ -375,7 +382,7 @@ fn project_workflow_at_three_widths() {
         let state = EditorState::load(&root, false).unwrap();
         let mut app = super::EditorApp::new(state, Default::default());
         app.remember_project(None);
-        let mut frame = super::gpu::frames(width);
+        let mut frame = super::gpu::frames_at(width, height, std::time::Instant::now);
         let mut press = |app: &mut super::EditorApp<'_>,
                          label: &str,
                          shot: Option<&str>,
@@ -388,7 +395,10 @@ fn project_workflow_at_three_widths() {
             let path = shot.map(|name| out.join(format!("{name}-{width}.png")));
             let (output, _) = frame(app, vec![], path.as_deref());
             let pos = text(&output, label);
-            assert!(pos.y < 710. && pos.x < width as f32, "{label} 被裁切");
+            assert!(
+                pos.y < height as f32 && pos.x < width as f32,
+                "{label} 被裁切"
+            );
             frame(app, vec![egui::Event::PointerMoved(pos)], None);
             for pressed in [true, false] {
                 frame(

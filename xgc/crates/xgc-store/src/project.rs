@@ -26,6 +26,7 @@ use crate::{
 use xgc_world::{ProjectComponents, WorldData};
 
 mod authoring;
+pub use authoring::CreationIssue;
 #[cfg(windows)]
 mod build;
 #[cfg(windows)]

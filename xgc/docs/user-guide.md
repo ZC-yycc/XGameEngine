@@ -167,10 +167,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 在仓库根目录运行 `cargo run --manifest-path xgc/Cargo.toml --locked -p xgc-editor`。也可直接启动已构建的 `xgc-editor.exe`。新工程不依赖 XGame 的行为插件。
 
-1. 点左上角 **Project → New Project**。输入绝对路径，例如 `D:\Games\跳台 试作`，或把空文件夹拖入窗口。父目录要已存在，目标须在其他工程及发布目录之外。核对输入框下的工程名，悬停可查完整路径。
-2. 把首个场景命名为“跳台关”，留空则使用 `Main`。选 **Empty** 从零个实体开始，或选 **Sample** 加入一台相机和一个蓝色平面。点 **Create Project**。工程目录内会生成 `project.xgc`、`input.ron` 和 `scenes`、`Resources`、`Prefabs`、`Scripts` 四个目录。选择 **Collect** 可直接跳到[制作第一关](#用收集关制作第一关)。
+1. 点 **Project → New Project**。用 **Browse** 逐级进入目录，也可输入绝对路径后点 **Go**。选中空目录时点 **Use Folder**。要在当前目录下新建子目录，点 **New Project Here**，填写 **Project name**。也可以直接输入完整目标路径或拖入空目录。工程名与最后一级目录联动。请在其他工程和发布目录之外创建。
+2. 把首个场景命名为“跳台关”，留空则使用 `Main`。选 **Empty** 从零个实体开始，或选 **Sample** 加入一台相机和一个蓝色平面。核对 **Final folder** 和首场景路径后点 **Create Project**。目录状态变化后点 **Recheck**。工程目录内会生成 `project.xgc`、`input.ron` 和 `scenes`、`Resources`、`Prefabs`、`Scripts` 四个目录。选择 **Collect** 可直接跳到[制作第一关](#用收集关制作第一关)。
 3. 点 **Entity** 后按 `Ctrl+S`。空白场景中新建的实体只有名称和变换，需添加可渲染组件才能在画面中看到它。
 4. 点 **Scenes**，在 **Scene List** 的新场景名称框输入“通关画面”，点 **Save and Add**。新场景会追加到构建顺序，当前草稿保持打开。点新页签开始编辑，保存后点 **Play**，结束时点 **Stop**。
+
+**找回表单。** 在当前工程会话中，关闭或隐藏窗口后可从 **Window → Project Manager** 找回填写的内容。表单底部的 **Cancel** 清空并关闭表单。切换时出现 **Unsaved Changes**，点其中的 **Cancel** 会留在当前场景，保留表单。
 
 **让角色响应按键。** 新工程都会登记[基础键位](../crates/xgc-store/src/project/input.ron)。WASD 控制 `MoveY` 和 `MoveX`，空格触发 `Jump`，E 触发 `Interact`，R 触发 `Rescue`。角色如何响应由[挂载的脚本](#挂载和定位-lua-脚本)决定。要把默认跳跃改成 J，停止 Play，把工程根目录 `input.ron` 中的 `Key(Space)` 改成 `Key(KeyJ)`，保存后重新 Play 并导出。用 `{key:Jump}` 编写[六语提示](#六语界面)，玩家改键后提示也会更新。若已有个人改键，可在设置中恢复默认再验证。
 

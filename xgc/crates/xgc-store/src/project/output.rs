@@ -72,18 +72,27 @@ impl Output {
         Ok(Self::track(root, true))
     }
 
-    pub(super) fn empty(root: PathBuf) -> Result<Self> {
-        match fs::symlink_metadata(&root) {
+    // 预览和提交共用同一条规则。返回目录是否已由用户创建，预览绝不试写。
+    pub(super) fn check_empty(root: &Path) -> Result<bool> {
+        match fs::symlink_metadata(root) {
             Ok(meta)
-                if !is_link(&meta) && meta.is_dir() && fs::read_dir(&root)?.next().is_none() =>
+                if !is_link(&meta) && meta.is_dir() && fs::read_dir(root)?.next().is_none() =>
             {
-                Ok(Self::track(root, false))
+                Ok(true)
             }
             Ok(_) => Err(StoreError::Format(
                 "请选择空文件夹或新文件夹，不能使用链接或覆盖已有文件".into(),
             )),
-            Err(err) if err.kind() == io::ErrorKind::NotFound => Self::create(root),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(err) => Err(err.into()),
+        }
+    }
+
+    pub(super) fn empty(root: PathBuf) -> Result<Self> {
+        if Self::check_empty(&root)? {
+            Ok(Self::track(root, false))
+        } else {
+            Self::create(root)
         }
     }
 

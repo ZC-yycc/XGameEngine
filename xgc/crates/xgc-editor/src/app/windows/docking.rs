@@ -90,6 +90,7 @@ impl Groups {
                         | Tab::Occlusion
                         | Tab::PrefabReview
                         | Tab::Placement
+                        | Tab::Projects
                 )
             });
             group.active = group.active.and_then(|tab| {
@@ -421,6 +422,7 @@ impl EditorApp<'_> {
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),
+            Tab::Projects => self.show_projects(ui),
             Tab::Resources => self.show_resources(ui),
             Tab::Project => self.project_settings(ui),
             Tab::Scenes => self.show_scene_manager(ui),

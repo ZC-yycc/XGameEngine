@@ -146,6 +146,10 @@ impl EditorApp<'_> {
                 self.close_precise();
                 return;
             }
+            if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Projects) {
+                self.windows.close(super::windows::Tab::Projects);
+                return;
+            }
             if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::PrefabReview) {
                 self.windows.close(super::windows::Tab::PrefabReview);
                 return;

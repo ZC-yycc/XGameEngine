@@ -21,6 +21,7 @@ pub(super) enum Tab {
     Occlusion,
     PrefabReview,
     Placement,
+    Projects,
     Resources,
     Preferences,
     Project,
@@ -39,6 +40,7 @@ impl Tab {
             Self::Occlusion => "Occlusion",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
+            Self::Projects => "Project Manager",
             Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
@@ -61,6 +63,7 @@ pub(super) struct Windows {
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) review: Option<Box<super::apply_review::Review>>,
+    pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
@@ -146,6 +149,8 @@ impl Windows {
     }
 
     pub(super) fn reset_project(&mut self) {
+        self.close(Tab::Projects);
+        self.manager = None;
         self.groups.standalone();
         self.zoom = None;
         self.change = None;
@@ -247,14 +252,17 @@ impl EditorApp<'_> {
                 Tab::Resources,
                 Tab::PrefabReview,
                 Tab::Placement,
+                Tab::Projects,
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
                 #[cfg(windows)]
                 Tab::Build,
             ] {
-                let enabled = matches!(tab, Tab::Preferences | Tab::PrefabReview | Tab::Placement)
-                    || self.state.current_scene().is_some()
+                let enabled = matches!(
+                    tab,
+                    Tab::Preferences | Tab::PrefabReview | Tab::Placement | Tab::Projects
+                ) || self.state.current_scene().is_some()
                     || (tab == Tab::Resources && self.state.project_root().is_some());
                 if ui
                     .add_enabled(
@@ -283,6 +291,7 @@ impl EditorApp<'_> {
 
     fn request_tab(&mut self, tab: Tab) {
         match tab {
+            Tab::Projects => self.request_projects(),
             Tab::Scenes => self.request_scene_manager(),
             #[cfg(windows)]
             Tab::Build => self.request_export(),
@@ -302,11 +311,13 @@ impl EditorApp<'_> {
                 .frame(frame)
                 .resizable(true)
                 .height_range(212.0..=(h * 0.62).max(216.))
-                .default_height(if matches!(tab, Tab::Resources | Tab::PrefabReview) {
-                    (h * 0.58).clamp(250., 410.)
-                } else {
-                    (h * 0.45).clamp(250., 360.)
-                })
+                .default_height(
+                    if matches!(tab, Tab::Resources | Tab::PrefabReview | Tab::Projects) {
+                        (h * 0.58).clamp(250., 410.)
+                    } else {
+                        (h * 0.45).clamp(250., 360.)
+                    },
+                )
                 .show(ctx, |ui| self.work_body(ui, tab, Zone::Bottom, false));
         }
         if let Some(tab) = right {

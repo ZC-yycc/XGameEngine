@@ -21,6 +21,37 @@ fn temp(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn preview_checks_the_real_folder_and_scene_without_reserving_either() {
+    use xgc_store::project::CreationIssue;
+    let parent = temp("preview");
+    let root = parent.join("试作 关卡");
+    let preview = |first| ProjectSession::preview_creation(&root, first);
+    assert_eq!(
+        preview("起点.json").unwrap(),
+        (
+            parent.canonicalize().unwrap().join("试作 关卡"),
+            "scenes/起点.json".into()
+        )
+    );
+    assert_eq!(preview("A.prefab.json"), Err(CreationIssue::FirstScene));
+    assert!(!root.exists());
+    std::fs::create_dir(&root).unwrap();
+    assert!(preview("Main").is_ok());
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    std::fs::write(root.join("project.xgc"), b"mine").unwrap();
+    assert_eq!(preview("Main"), Err(CreationIssue::Occupied));
+    assert_eq!(
+        ProjectSession::preview_creation(&root.join("nested"), "Main"),
+        Err(CreationIssue::Folder)
+    );
+    assert!(ProjectSession::create(&root, "Main", &World::new(), &[]).is_err());
+    assert_eq!(std::fs::read(root.join("project.xgc")).unwrap(), b"mine");
+    std::fs::remove_file(root.join("project.xgc")).unwrap();
+    std::fs::remove_dir(&root).unwrap();
+    std::fs::remove_dir(parent).unwrap();
+}
+
+#[test]
 fn failed_seed_preserves_the_empty_folder_and_never_publishes_a_manifest() {
     let parent = temp("seed");
     let root = parent.join("起步");

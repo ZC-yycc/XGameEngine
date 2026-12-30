@@ -9,7 +9,7 @@ use crate::{checked_document_bytes, create_document, Result, StoreError};
 use std::{
     fs,
     io::{ErrorKind, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use xgc_base::path::{is_source_asset, normalize_project_relative};
 use xgc_world::World;
@@ -29,7 +29,26 @@ fn scene_path(name: &str) -> Result<String> {
     Ok(format!("scenes/{stem}.json"))
 }
 
+/// 宿主根据失败位置给出就地提示，不解析错误文案。
+#[derive(Debug, PartialEq, Eq)]
+pub enum CreationIssue {
+    Folder,
+    Occupied,
+    FirstScene,
+}
+
 impl ProjectSession {
+    /// 只读检查工程根和首场景，返回解析过的目标。提交仍须独占创建每个文件。
+    pub fn preview_creation(
+        root: &Path,
+        first: &str,
+    ) -> std::result::Result<(PathBuf, String), CreationIssue> {
+        let root = new_directory(root).map_err(|_| CreationIssue::Folder)?;
+        Output::check_empty(&root).map_err(|_| CreationIssue::Occupied)?;
+        let path = scene_path(first).map_err(|_| CreationIssue::FirstScene)?;
+        Ok((root, path))
+    }
+
     // 另一窗口可以领号，但配置发生变化时不能用旧界面里的值覆盖新配置。
     pub(super) fn check_configuration(&self, current: &ProjectManifest) -> Result<()> {
         let mut expected = self.manifest.clone();

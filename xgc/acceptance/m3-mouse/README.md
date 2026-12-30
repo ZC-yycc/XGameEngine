@@ -473,7 +473,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_short
 
 ## 从空目录到两个场景
 
-在仓库根目录执行。第一组[编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects.rs)覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。新建后给实体挂载 Lua，检查方向和跳跃，再只改键位文件，重开验证原键失效、新键生效。[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)核对六语键名、重绑和缺文件时的旧包保护。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:TEMP\xgc-projects` 下三档截图。
+在仓库根目录执行。第一组[编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects.rs)覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。新建后给实体挂载 Lua，检查方向和跳跃，再只改键位文件，重开验证原键失效、新键生效。[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)核对六语键名、重绑和缺文件时的旧包保护。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:XGC_WINDOWS_OUTPUT` 的三档截图。
+
+[新建回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/creation.rs)覆盖目标原先非空和请求保存时被占用。复核原场景逐字节未变、撤销仍可用、用户文件无变化。检查三档 `new-blocked`、`new-picker`、`new-bottom`、`new-side`、`new-max`，验证选子目录后能输入多语言名称，切换、关闭并找回窗口后创建结果与预览相同。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -482,6 +484,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_proj
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-cli -p xgc-editor -p xgc-player
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_CREATE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/projects-$([guid]::NewGuid())" -Force).FullName
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "$env:XGC_CREATE_OUTPUT-shots").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_folder_review_three_sizes -- --ignored
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_workflow_at_three_widths -- --ignored
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$env:XGC_CREATE_OUTPUT-check" --windows
 ```

@@ -71,15 +71,15 @@ def reopen_windows(editor, project, folder):
         with test_window(editor, folder, *args) as (proc, hwnd, check_window, post, click):
             if use_recent:
                 click(114, 20)  # 工程
-                click(779, 285)  # 最近工程的第一行
+                click(860, 415)  # 最近工程的第一行
             check_window()
             title = C.create_unicode_buffer(2048)
             U.GetWindowTextW(hwnd, title, len(title))
-            assert str(root) in title.value and "独立工程" in title.value, title.value
+            assert str(root) in title.value and "Standalone" in title.value, title.value
             if not use_recent:
-                click(186, 20)  # 场景管理
-                click(782, 315)  # 设为入口
-                click(941, 475)  # 保存设置
+                click(198, 20)  # 场景管理
+                click(1075, 537)  # 设为入口
+                click(1210, 468)  # 保存设置
                 assert f'entry_scene: "{END}"' in (root / "project.xgc").read_text(encoding="utf-8")
             else:
                 click(418, 54)  # Play
