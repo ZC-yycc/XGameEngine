@@ -6,6 +6,7 @@ use std::path::Path;
 
 use xgc_host::ScriptedRunner;
 use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
+#[cfg(test)]
 use xgc_sim::DEFAULT_UI_VIEWPORT;
 
 pub(crate) struct SceneView {
@@ -19,8 +20,8 @@ impl SceneView {
         context: GpuContext,
         mut renderer: Renderer,
         (render, quality): (RenderSettings, RenderQuality),
+        [width, height]: [u32; 2],
     ) -> Self {
-        let [width, height] = DEFAULT_UI_VIEWPORT;
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let texture = context.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("xgc-player-viewport"),
@@ -146,6 +147,7 @@ mod tests {
             gpu,
             Renderer::for_game(meshes, runner.world(), Default::default()),
             Default::default(),
+            DEFAULT_UI_VIEWPORT,
         );
 
         let (empty, _) = ScriptedRunner::with_assets(World::new(), assets.clone());

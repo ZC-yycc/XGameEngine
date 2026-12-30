@@ -147,6 +147,21 @@ impl ScriptedRunner {
         self.game_text.language = self.preferences.language;
     }
 
+    /// 回放验证词条排版时只改自动化会话。脚本与绘制在第一步前取得同一种语言。
+    pub fn set_replay_language(&mut self, language: Language) -> Result<(), String> {
+        if !self
+            .user_data
+            .as_ref()
+            .is_some_and(|data| data.scope() == DataScope::Automation)
+        {
+            return Err("回放语言仅用于自动化会话".into());
+        }
+        self.preferences.language = language;
+        self.runtime.set_language(language);
+        self.game_text.language = language;
+        Ok(())
+    }
+
     /// 只在写入成功后切换会话，磁盘失败允许在设置面板重试。
     pub fn save_preferences(&mut self, next: Preferences) -> Result<(), String> {
         let data = self.user_data.as_ref().ok_or("宿主未绑定用户目录")?;

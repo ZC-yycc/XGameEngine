@@ -867,6 +867,14 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 **从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
+## 横竖屏回放
+
+用同版独立播放器设置 `XGC_PLAYER`，指定新目录 `XGC_WINDOWS_OUTPUT`，在有 GPU 的机器执行 `cargo test -p xgc-editor --lib hud_replay_languages_and_pointer_match_player -- --ignored --nocapture`。回归复用上次菜单制作步骤，在临时工程装入六种译文和响应脚本。游戏语言只用于验收这份样例。
+
+- 在 1280×720 和 720×1280 两种游戏画幅运行无头播放器。每种译文在继续按钮按下、移到外面松开，确认取消。分别点击提示和继续，检查游戏脚本输出及语言。
+- 在 1280×720、1440×900 和 1920×1080 三档编辑器中切换 `Game text`、画幅和 `Test Input`。36 次底图与相应播放器的首帧像素差均为零，36 次点按均命中继续按钮，试按后世界和脏标记保持原值。
+- 用 [回放记录](../m2-course/README.md#回放画幅与指针)分别启动原生窗口和无头播放器。比较同一步的游戏窗口大小、输入轨迹及译文，避免只验证一条入口。 Windows 上用 Dawnline 指定日语和 640×720，第二步在中心按下、第三步原地松开。两次回放第 1、3、5 步的 PNG 与五步轨迹文件逐字节相同。
+
 ## 游戏内暂停与恢复
 
 先构建同版 `xgc-player`，把 `XGC_PLAYER` 指向该程序，`XGC_WINDOWS_OUTPUT` 指向截图目录。GPU 串行执行。用临时工程从层级树建立面板、标题和两个按钮，通过属性栏创建、挂载并保存 Lua。重开后让 Game 与独立播放器分别输入 P、Tab、Enter、Tab、Enter。核对三档 `step1` 到 `step7`、焦点与提示文字、逐步世界哈希和整张游戏纹理，停止后复核作者场景。另用连续八个暂停步查速度、粒子、音频和单次确认。

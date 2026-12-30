@@ -88,10 +88,13 @@ impl PlayerApp {
             xgc_store::DataScope::Player
         };
         let PlayingScene {
-            runner,
+            mut runner,
             meshes,
             mut input,
         } = loaded.runner(trust, true, scope)?;
+        if let Some(replay) = &self.replay {
+            replay.state.configure(&mut runner, &mut self.input)?;
+        }
         self.render_settings = loaded.source.render_settings();
         self.project_quality = self.render_settings.1;
         self.render_settings.1 = runner.preferences().render_quality(self.project_quality);

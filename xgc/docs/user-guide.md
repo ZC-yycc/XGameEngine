@@ -469,7 +469,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ```
 
 - 位置参数：`<cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>]`。
-- `--replay <输入> <新输出目录>` 只能指定一次，`--capture <步号,...>` 必须和 `--replay` 一起用；`--scene` 不能为空。回放格式见 [m2-course README](../acceptance/m2-course/README.md)。
+- `--replay <输入> <新输出目录>` 只能指定一次，`--capture <步号,...>` 必须和 `--replay` 一起用；`--scene` 不能为空。可在[回放记录](../acceptance/m2-course/README.md#回放画幅与指针)中指定游戏画幅、语言和点击坐标。
 - 播放器只读项目与游戏包。[游戏设置](#玩家设置)与存档分别保存在当前用户目录。
 - 原生行为在打包后同样需要 `--trust-native-plugin`；`xgc run-cooked` 也接受同一授权参数。授权是“本次启动的显式授权”，不是把项目标记成永久可信，也不是插件签名证书。
 

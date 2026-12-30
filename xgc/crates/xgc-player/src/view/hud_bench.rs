@@ -47,6 +47,7 @@ fn sample_hud_frame() {
         gpu,
         xgc_render::Renderer::for_game(player.meshes, world, settings),
         settings,
+        xgc_sim::DEFAULT_UI_VIEWPORT,
     );
     let context = &view.context;
     let target = &view.texture;

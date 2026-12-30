@@ -269,6 +269,33 @@ fn persisted_settings_change_the_first_frame() {
     );
     assert_eq!(replay.render_settings.1.msaa, Some(4));
     assert_eq!(sample(&mut replay, xgc_sim::KeyCode::Space).0, 7.);
+    // 指定语言和画幅只影响此次回放，第一步就必须和无头入口一致。
+    fs::write(
+        temp.join("portrait"),
+        "frames 1\nviewport 640 720\nlanguage ja\n",
+    )
+    .unwrap();
+    let recording = WindowReplay {
+        state: Replay::open(
+            &temp.join("portrait"),
+            &temp.join("portrait-out"),
+            None,
+            vec![],
+        )
+        .unwrap(),
+        started: Instant::now(),
+        renders: 0,
+    };
+    let mut portrait = PlayerApp::new(
+        Launch::new(&root, None, None).unwrap(),
+        Default::default(),
+        Some(recording),
+    );
+    assert_eq!(
+        portrait.runner.as_ref().unwrap().preferences().language,
+        xgc_host::Language::Japanese
+    );
+    assert_eq!(portrait.input.take_ui_input().viewport, Some([640, 720]));
     assert!(!profile.join("Saves").exists());
     assert!(temp
         .join("XGC/Automation")

@@ -78,6 +78,7 @@
 - [x] [HUD 焦点顺序编辑与键盘导航](xgc/acceptance/m3-mouse/README.md#hud-焦点顺序)
 - [x] [从脚本槽新建 Lua、检查语法与挂载](xgc/acceptance/m3-mouse/README.md#新建-lua-脚本)
 - [x] [游戏内暂停与恢复](xgc/acceptance/m3-mouse/README.md#游戏内暂停与恢复)
+- [x] [横竖屏回放与 HUD 试按](xgc/acceptance/m3-mouse/README.md#横竖屏回放)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)

@@ -5,6 +5,7 @@ use xgc_world::{Parent, UiElement, UiLayout};
 mod create;
 mod menu;
 mod order;
+mod replay;
 mod scale;
 
 fn sample(s: &str, width: f32) -> (HierarchyUi<'static>, EntityId) {

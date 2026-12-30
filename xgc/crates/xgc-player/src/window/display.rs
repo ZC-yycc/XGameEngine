@@ -48,12 +48,15 @@ impl Screen {
         icon: Option<Icon>,
         player: &mut PlayerApp,
     ) -> Result<Self, String> {
-        let [width, height] = DEFAULT_UI_VIEWPORT;
+        let [width, height] = player
+            .replay
+            .as_ref()
+            .map_or(DEFAULT_UI_VIEWPORT, |r| r.state.viewport());
         let attrs = Window::default_attributes()
             .with_title(title)
             .with_window_icon(icon)
             .with_inner_size(PhysicalSize::new(width, height))
-            .with_min_inner_size(PhysicalSize::new(640, 360))
+            .with_min_inner_size(PhysicalSize::new(width.min(640), height.min(360)))
             .with_resizable(player.replay.is_none());
         let window = Arc::new(events.create_window(attrs).map_err(|e| e.to_string())?);
         let instance = wgpu::Instance::default();
@@ -148,6 +151,15 @@ impl Screen {
     }
 
     fn draw(&mut self, player: &mut PlayerApp) -> Result<Duration, String> {
+        if let Some(replay) = &player.replay {
+            let [w, h] = replay.state.viewport();
+            if [self.config.width, self.config.height] != [w, h] {
+                return Err(format!(
+                    "回放要求 {w}×{h}，实际窗口为 {}×{}，请改用无头回放",
+                    self.config.width, self.config.height
+                ));
+            }
+        }
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {

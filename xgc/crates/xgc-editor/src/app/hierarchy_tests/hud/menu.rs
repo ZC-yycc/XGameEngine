@@ -16,7 +16,7 @@ use std::{
 };
 use xgc_world::{UiElement, UiInteraction};
 
-fn author(root: &Path) -> [EntityId; 4] {
+pub(super) fn author(root: &Path) -> [EntityId; 4] {
     let mut ui = HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280);
     let ids = ["UI Panel", "UI Text", "UI Button", "UI Button"].map(|kind| {
         click(&mut ui, "New");
