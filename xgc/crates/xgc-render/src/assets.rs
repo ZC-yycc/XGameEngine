@@ -179,6 +179,23 @@ impl MeshCache {
         std::mem::take(&mut self.evicted)
     }
 
+    pub(crate) fn replacement(&self, next: Option<Self>) -> Self {
+        let mut meshes = next.unwrap_or_else(|| Self::with_assets(self.reader.paths.clone()));
+        meshes.reader.failure = self.reader.failure.clone();
+        meshes.set_budget_bytes(self.budget_bytes);
+        meshes
+    }
+
+    pub(crate) fn residents(&self) -> impl Iterator<Item = (&str, usize, u64)> {
+        self.meshes.iter().map(|(model, m)| {
+            (
+                model.as_str(),
+                m.bytes,
+                self.frame.saturating_sub(m.last_frame),
+            )
+        })
+    }
+
     pub(crate) fn resident(&self, model: &str) -> Option<&Mesh> {
         self.meshes.get(model).map(|entry| &entry.mesh)
     }

@@ -343,6 +343,7 @@ pub fn run_headless(
     let mut input = WindowInput::default();
     replay.configure(&mut runner, &mut input)?;
     let mut view = if replay.has_captures() {
+        runner.enable_scene_mesh_handoff();
         let settings = loaded.source.render_settings();
         let renderer = xgc_render::Renderer::for_game(meshes, runner.world(), settings);
         let context =
@@ -365,7 +366,7 @@ pub fn run_headless(
         replay.record(step, runner)?;
         if let Some(view) = &mut view {
             if runner.scene_generation() != generation {
-                view.reset_history();
+                view.switch_scene(runner);
             }
             if replay.captures(step) {
                 view.render(runner)?;

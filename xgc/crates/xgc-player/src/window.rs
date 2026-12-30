@@ -106,6 +106,7 @@ impl PlayerApp {
             self.render_settings,
         ));
         self.clock = Some(FixedStepClock::new(runner.fixed_dt()));
+        runner.enable_scene_mesh_handoff();
         self.runner = Some(runner);
         Ok(())
     }
@@ -123,7 +124,7 @@ impl PlayerApp {
         if runner.scene_generation() != generation {
             self.audio.clear();
             if let Some(renderer) = &mut self.renderer {
-                renderer.reset_taa_history();
+                renderer.replace_scene_models(runner.take_scene_meshes());
             }
         }
         self.audio.submit(runner.audio_samples());

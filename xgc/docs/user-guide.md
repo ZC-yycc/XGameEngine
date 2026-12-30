@@ -174,6 +174,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 在 **Play** 中打开 **Window → Scene Loading**，在目标旁点 **Prepare**，或用 **Prepare Reload** 测试重开当前关卡。暂停时用 **Step** 逐次检查。**Ready** 后点 **Activate**，下一固定步末才切换。此前可点 **Cancel Load**。关闭工具仍保留请求，重新打开可以继续。**Failed** 时检查目标路径、对象编号、字段和资源，修复后点 **Retry Load**。运行时顶部蓝色标签跟随实际关卡，**Stop** 回到原编辑场景。这里的检查不运行候选脚本，也不代表显卡已经上传全部模型。
 
+切到 **Model Cache** 查看当前视口模型。输入路径或 GUID 筛选，点 **Copy** 复制原始引用。悬停容量看字节、最近访问和 GPU 条目，悬停 **Last view wait** 对照等待可见模型时各阶段的耗时。模型内存为 CPU 估算值。后台失败时修复资源，再点 **Retry Prefetch** 提前结束冷却。恢复绘制后，只重试当前机位符合预取条件的模型。点 **Scene Requests** 返回。
+
 ### 编辑器语言与内容输入
 
 顶部的 **Preferences** 会打开[工作窗口](#工作窗口)。**General** 中的 **Language** 目前只有 **English**。节点名、工程名、场景名和游戏文字可以混用多种语言。在 **Hierarchy → New → New Empty Object** 输入名称，保存并重开后可以用原文搜索。切换[游戏文字预览](#调整-hud-布局)或[玩家语言](#玩家设置)不会修改编辑器语言。

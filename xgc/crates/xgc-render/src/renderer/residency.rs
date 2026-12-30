@@ -44,7 +44,67 @@ impl PrefetchScan {
     }
 }
 
+/// 行只借用当前帧的缓存，不为监视器保留模型或图形资源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelState {
+    Pending,
+    Failed,
+    Resident {
+        bytes: usize,
+        age: u64,
+        rigid: bool,
+        skin: bool,
+    },
+}
+
 impl Renderer {
+    /// 与场景一起失效的包括未完成的后台上传和同名资源。画质、设备及帧目标保持原状。
+    pub fn replace_scene_models(&mut self, meshes: Option<crate::MeshCache>) {
+        self.model_prefetch = super::ModelPrefetch::new();
+        self.prefetch_scan.invalidate();
+        self.prefetch_wait = Default::default();
+        self.static_draw_cache = None;
+        self.animated_poses = Default::default();
+        self.meshes = self.meshes.replacement(meshes);
+        self.gpu_meshes = Default::default();
+        self.skin_meshes = Default::default();
+        self.ui_batch = None;
+        self.reset_taa_history();
+    }
+
+    /// 包含尚未交付的结果，后台失败仍可能已由可见模型的同步路径恢复。
+    pub fn model_states(&self) -> impl Iterator<Item = (&str, ModelState)> {
+        self.model_prefetch
+            .jobs()
+            .map(|(name, failed)| {
+                (
+                    name,
+                    if failed {
+                        ModelState::Failed
+                    } else {
+                        ModelState::Pending
+                    },
+                )
+            })
+            .chain(self.meshes.residents().map(|(model, bytes, age)| {
+                (
+                    model,
+                    ModelState::Resident {
+                        bytes,
+                        age,
+                        rigid: self.gpu_meshes.get(model).is_some(),
+                        skin: self.skin_meshes.get(model).is_some(),
+                    },
+                )
+            }))
+    }
+
+    /// 手动结束冷却，不绕过预算、半径、距离选级和已驻留检查。
+    pub fn retry_prefetch(&mut self) {
+        self.model_prefetch.retry();
+        self.prefetch_scan.invalidate();
+    }
+
     fn prefetch_key(&self, eye: [f32; 3]) -> ScanKey {
         ScanKey {
             eye,
@@ -293,6 +353,47 @@ mod tests {
         assert!(renderer.model_prefetch.is_inflight("first"));
         assert!(renderer.model_prefetch.is_inflight("second"));
         assert!(!renderer.model_prefetch.is_inflight("third"));
+    }
+
+    #[test]
+    fn loading_cache_cancels_before_device_and_preserves_budget() {
+        let mut world = World::new();
+        world.spawn((GlobalTransform::default(), Camera::default()));
+        for n in 0..6 {
+            world.spawn((
+                GlobalTransform {
+                    position: [0., 0., -(n as f32 + 10.)],
+                    ..Default::default()
+                },
+                LodGroup {
+                    levels: vec![LodLevel {
+                        model: format!("part-{n}.glb"),
+                        max_distance: 4.,
+                    }],
+                },
+            ));
+        }
+        let mut cache = MeshCache::new(".");
+        cache.set_budget_bytes(65536);
+        let mut renderer = Renderer::for_game(cache, &world, Default::default());
+        for _ in 0..12 {
+            assert_eq!(
+                renderer
+                    .model_states()
+                    .filter(|(_, s)| *s == ModelState::Pending)
+                    .count(),
+                2
+            );
+            let mut next = MeshCache::new(".");
+            next.get("builtin://cube").unwrap().unwrap();
+            renderer.replace_scene_models(Some(next));
+            assert_eq!(renderer.meshes().budget_bytes(), 65536);
+            assert_eq!(renderer.model_states().count(), 1);
+            assert_eq!(renderer.model_states().next().unwrap().0, "builtin://cube");
+            renderer.start_streaming(&world);
+        }
+        renderer.replace_scene_models(None);
+        assert!(renderer.model_states().next().is_none());
     }
 
     #[test]

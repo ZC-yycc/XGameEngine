@@ -34,6 +34,7 @@ mod profile;
 pub(crate) use profile::Probe;
 pub use profile::{ModelTiming, ModelTimings};
 mod residency;
+pub use residency::ModelState;
 mod scene_target;
 mod settings;
 mod shadow_prep;

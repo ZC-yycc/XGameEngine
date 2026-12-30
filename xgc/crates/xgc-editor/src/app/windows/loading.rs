@@ -1,9 +1,21 @@
 //! 只操纵 Play 副本。切换页签、关闭工具、重排布局均不改变宿主任务。
 use super::{egui, EditorApp, Ui, BLUE, GOLD, GREEN, MUTED};
 use xgc_host::{LoadPhase, SceneLoad};
+mod cache;
+pub(super) use cache::View;
 
 impl EditorApp<'_> {
     pub(super) fn loading_panel(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let open = &mut self.windows.models.open;
+            ui.selectable_value(open, false, "Scene Requests");
+            ui.selectable_value(open, true, "Model Cache");
+        });
+        ui.separator();
+        if self.windows.models.open {
+            self.models_panel(ui);
+            return;
+        }
         let paused = self.state.is_paused();
         let Some(session) = &mut self.state.play else {
             ui.strong("Scene Loading");

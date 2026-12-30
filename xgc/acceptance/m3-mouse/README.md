@@ -56,6 +56,19 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 [宿主测试](../../crates/xgc-host/tests/scene_switch.rs)覆盖损坏模型、就绪后场景改变或脚本损坏、过期与重复操作、激活前取消、同场重开及历史上限。[工作区实测](../../crates/xgc-editor/src/app/hierarchy_tests/loading.rs)在三档窗口依次核对 `request`、`cancelled`、`failed`、`checking`、`ready`、`load-max`、`activating`、`summit` 及 `stopped`。仅在测试读入时注入一次缺失模型，原场景代际必须为零。重试后停靠右侧，关闭找回不改变进度。确认后仍保留旧关卡，单步才切换。顶部高亮、层级和运行场景一致。停止后逐项比较初始世界和选择。分区预取性能另见 [S5](../s5/README.md)。
 
+## 视口模型驻留
+
+沿用[切关](#候选场景与切关)的环境，先执行下列命令。临时工程把一个显示距离 3 米的文件模型放到相机前方 28 米，另放一个可见立方体。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- loading_cache_ prefetch::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored loading_cache_ loading_scene_
+python -B -X utf8 xgc/acceptance/s5/test_streaming.py
+```
+
+- 三档核对 `failed` 到 `recovered`。损坏的模型进入冷却，用 Fir.glb 修复后手动重试，确认 2592 字节的模型已交付 GPU，视口中的立方体不变。核对 `filter`、`cache-right` 与 `cache-max`，复制结果须为完整模型引用。Dawnline 的 `summit-cache` 对照切换后的八个驻留模型。
+- 检查最大化期间单步切入空世界，恢复后旧 CPU 和 GPU 项均为零。在设备交接前反复切换，上一代后台任务和缓存均不得交付给下一代。原预算按 [S5 归档和恢复条件](../s5/README.md#恢复采集)独立判断。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

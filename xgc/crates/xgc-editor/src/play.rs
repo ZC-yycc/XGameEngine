@@ -169,6 +169,7 @@ impl EditorState {
                     self.play_log.blocked(Some(project), &[], reason);
                 })?;
         }
+        runner.enable_scene_mesh_handoff();
         runner.enable_script_notices();
         if let Some(error) = runner.preferences_error() {
             self.play_log.failure(Kind::Runtime, error);

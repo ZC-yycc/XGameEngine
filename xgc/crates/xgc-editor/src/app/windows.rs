@@ -107,6 +107,7 @@ pub(super) struct Windows {
     mixer: mixer::Panel,
     curves: curves::Panel,
     timeline: timeline::Panel,
+    models: loading::View,
     pub(super) particle_draft: Option<super::inspector::ParticleDraft>,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
@@ -249,6 +250,7 @@ impl Windows {
         self.mixer = Default::default();
         self.curves = Default::default();
         self.timeline = Default::default();
+        self.models = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;

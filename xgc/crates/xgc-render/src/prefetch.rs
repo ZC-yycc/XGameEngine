@@ -298,6 +298,19 @@ impl ModelPrefetch {
         self.failed.len() < before
     }
 
+    pub(crate) fn jobs(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.inflight.iter().map(|m| (m.as_str(), false)).chain(
+            self.failed
+                .keys()
+                .filter(|m| self.failed_recently(m))
+                .map(|m| (m.as_str(), true)),
+        )
+    }
+
+    pub(crate) fn retry(&mut self) {
+        self.failed.clear();
+    }
+
     fn drop_workers(&mut self) {
         self.device = None;
         self.pipeline = None;

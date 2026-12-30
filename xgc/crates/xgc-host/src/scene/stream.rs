@@ -31,6 +31,8 @@ pub struct SceneLoad {
 #[derive(Default)]
 pub(crate) struct Stream {
     next: u64,
+    handoff: bool,
+    activated: Option<Box<MeshCache>>,
     pending: Option<Box<Job>>,
     history: VecDeque<SceneLoad>,
 }
@@ -176,6 +178,11 @@ impl Job {
             self.data.take().unwrap(),
             &mut self.meshes,
         )?;
+        if host.stream.handoff {
+            // 同一重绘中可能连续切关，只交出最后一次成功激活的结果。
+            let empty = MeshCache::with_assets(host.assets.clone());
+            host.stream.activated = Some(Box::new(std::mem::replace(&mut self.meshes, empty)));
+        }
         self.status.phase = LoadPhase::Active;
         Ok(())
     }
@@ -198,6 +205,15 @@ impl Stream {
 }
 
 impl ScriptedRunner {
+    /// 只有确实存在视口的宿主才保留激活时解码的模型，无头仿真不额外持有缓存。
+    pub fn enable_scene_mesh_handoff(&mut self) {
+        self.stream.handoff = true;
+    }
+
+    pub fn take_scene_meshes(&mut self) -> Option<MeshCache> {
+        self.stream.activated.take().map(|cache| *cache)
+    }
+
     pub fn scene_catalog(&self) -> Option<&SceneCatalog> {
         self.scenes.as_ref().map(|s| s.catalog.as_ref())
     }

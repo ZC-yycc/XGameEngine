@@ -49,11 +49,12 @@ impl SceneView {
     pub(crate) fn apply_settings(&mut self, (render, quality): (RenderSettings, RenderQuality)) {
         self.renderer
             .apply_project_settings(&self.context, render, quality);
-        self.reset_history();
+        self.renderer.reset_taa_history();
     }
 
-    pub(crate) fn reset_history(&mut self) {
-        self.renderer.reset_taa_history();
+    pub(crate) fn switch_scene(&mut self, runner: &mut ScriptedRunner) {
+        self.renderer
+            .replace_scene_models(runner.take_scene_meshes());
     }
 
     pub(crate) fn render(&mut self, runner: &ScriptedRunner) -> Result<(), String> {

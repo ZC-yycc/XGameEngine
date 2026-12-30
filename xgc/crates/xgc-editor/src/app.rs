@@ -646,6 +646,24 @@ impl<'a> EditorApp<'a> {
         if ui.ctx().output(|o| o.num_completed_passes == 0) {
             self.tick_play(ui.ctx(), now, self.game.image);
         }
+        // 最大化工具仍可单步切关。退出绘制前交接缓存，避免恢复后复用旧世界。
+        let meshes = self
+            .state
+            .play
+            .as_mut()
+            .and_then(|p| p.runner.take_scene_meshes());
+        if meshes.is_some() || play_scene != self.state.play_scene_generation() {
+            if let Some(viewport) = &mut self.viewport {
+                if meshes.is_some() || play_scene.is_some() {
+                    viewport.renderer.replace_scene_models(meshes);
+                } else {
+                    viewport.renderer.reset_taa_history();
+                }
+            }
+            if let Some(pic) = &mut self.game.picture {
+                pic.targets = Default::default();
+            }
+        }
         // 工具最大化时维持唯一游戏时钟，跳过不可见的视口与 HUD 操作。
         if self.placement.is_some()
             && (self.state.is_playing()
@@ -672,14 +690,6 @@ impl<'a> EditorApp<'a> {
         }
         if self.hud.is_some() && !self.state.is_playing() {
             return self.hud_canvas(ui, available, id);
-        }
-        if play_scene != self.state.play_scene_generation() {
-            if let Some(viewport) = &mut self.viewport {
-                viewport.renderer.reset_taa_history();
-            }
-            if let Some(pic) = &mut self.game.picture {
-                pic.targets = Default::default();
-            }
         }
         let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
         if !self.game.scene_visible {
