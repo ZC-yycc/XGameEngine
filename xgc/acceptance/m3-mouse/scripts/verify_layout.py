@@ -46,14 +46,21 @@ def main():
                     return sum(menu.getpixel((x, y)) == (60, 65, 73)
                                for x in range(895, 1270, 16)) >= 20
 
-                rows = [y for y in range(320, 600) if divider(y) and divider(y - 88)]
-                require(len(rows) == 1, f"未找到唯一的布局命令区 {rows}")
-                x, offset = {
-                    "Level": (975, -70), "Debug": (975, -44),
-                    "Save": (1160, -70), "Restore": (1160, -44), "Reset": (1160, -18),
-                    "Hierarchy Right": (1112, 37), "Inspector Bottom": (1063, 64),
+                # 三行 22 点按钮，两处 4 点间距，首尾另有分隔留白。按实际行距取中心。
+                lines = [y for y in range(230, 610) if divider(y)]
+                rows = [(a, b) for a, b in zip(lines, lines[1:]) if 80 <= b - a <= 90]
+                if len(rows) != 1:
+                    menu.save(out / "menu-mismatch.png")
+                    raise RuntimeError(f"未找到唯一的布局命令区，分隔线 {lines}")
+                top, bottom = rows[0]
+                middle = (top + bottom) // 2
+                x, y = {
+                    "Level": (975, middle - 26), "Debug": (975, middle),
+                    "Save": (1160, middle - 26), "Restore": (1160, middle),
+                    "Reset": (1160, middle + 26),
+                    "Hierarchy Right": (1112, bottom + 41), "Inspector Bottom": (1063, bottom + 68),
                 }[name]
-                click(x, rows[0] + offset)
+                click(x, y)
 
             if phase == "save":
                 require(not layout.exists(), "启动时不应写入布局")

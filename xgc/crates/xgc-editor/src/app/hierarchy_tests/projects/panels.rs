@@ -255,3 +255,55 @@ fn resident_panels_home_shortcut_follows_the_pointer_and_preserves_queries() {
     assert_eq!(ui.app.object_query, "Plat ");
     unique(&ui.frame(vec![]), "Perspective");
 }
+
+#[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT 和 XGC_WINDOWS_OUTPUT"]
+fn resident_panels_window_menu_at_minimum_height() {
+    use super::super::gpu::{frames_at, pointer, press};
+    use crate::app::EditorApp;
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [
+        (960, 600),
+        (1280, 600),
+        (1280, 679),
+        (1280, 680),
+        (1280, 720),
+        (1440, 900),
+        (1920, 1080),
+    ] {
+        let mut frame = frames_at(w, h, std::time::Instant::now);
+        let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+        let before = app.state.world().world_data();
+        press(w, &mut frame, &mut app, "Window", None);
+        frame(&mut app, vec![], None);
+        frame(&mut app, vec![], None);
+        let file = out.join(format!("window-{w}x{h}.png"));
+        let (menu, _) = frame(&mut app, vec![], Some(&file));
+        let first = matches(&menu, "Scene").into_iter().last().unwrap();
+        let last = panel_button(&menu, "Play Log", "Close");
+        let window = unique(&menu, "Window");
+        eprintln!("{w}x{h} Window {window:?}, Scene {first:?}, Close {last:?}");
+        assert!(
+            first.y >= window.y + 22. && last.y + 11. <= h as f32,
+            "首尾行必须完整显示，菜单不得挡住 Window 按钮"
+        );
+        unique(&menu, "Drag a panel title to a highlighted dock");
+        press(w, &mut frame, &mut app, "Window", None);
+        assert!(matches(&frame(&mut app, vec![], None).0, "Arrange Panels").is_empty());
+        press(w, &mut frame, &mut app, "Window", None);
+        frame(&mut app, vec![], None);
+        let dock = panel_button(&frame(&mut app, vec![], None).0, "Play Log", "Bottom");
+        frame(&mut app, vec![egui::Event::PointerMoved(dock)], None);
+        for down in [true, false] {
+            frame(&mut app, vec![pointer(dock, down)], None);
+        }
+        unique(&frame(&mut app, vec![], None).0, "Search logs");
+        for item in ["Window", "Game"] {
+            press(w, &mut frame, &mut app, item, None);
+        }
+        unique(&frame(&mut app, vec![], None).0, "Game");
+        assert_eq!(before, app.state.world().world_data());
+    }
+}

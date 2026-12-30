@@ -108,7 +108,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 工作窗口
 
-在工具栏点 **Window** 打开窗口。默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
+在工具栏点 **Window** 选择工具，再点一次 **Window** 可收起菜单。窗口高度不足 680 点时，工具列表自动排为三列。工作窗口默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
 
 - 拖动工具页签、**Hierarchy** 或 **Inspector** 标题，或底栏的 **Content Browser**、**Play Log**。移到工作区右边或下边，蓝色高亮后松开。目标区原来没有页签也能接收。常驻面板拖回左侧 **Home** 恢复默认位置。松手前按 `Esc` 取消。
 - 视图在中央区调整。拖 **Game** 标题到 **Game Below** 或 **Game Right**，也可拖 **Scene** 标题到 **Scene Above** 或 **Scene Left**。拖到中央 **Join Tabs** 合并为页签。中央区宽度不足 780 点时收窄两侧或使用上下分屏。高度不足 320 点时可用页签。分屏后拖分隔线调整比例，双击等分。

@@ -37,7 +37,10 @@ impl Windows {
 impl EditorApp<'_> {
     pub(super) fn arrange_menu(&mut self, ui: &mut Ui) {
         // Window 靠右，子菜单会被挤回父菜单后面。位置操作直接放在同一张表。
-        ui.strong("Arrange Panels");
+        ui.horizontal(|ui| {
+            ui.strong("Arrange Panels");
+            ui.colored_label(super::MUTED, "Drag a panel title to a highlighted dock");
+        });
         egui::Grid::new("panel-positions")
             .spacing([5., 5.])
             .show(ui, |ui| {

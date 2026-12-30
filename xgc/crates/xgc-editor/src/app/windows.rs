@@ -343,26 +343,30 @@ impl EditorApp<'_> {
 
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Window", |ui| {
-            ui.set_min_width(386.);
+            // 600 点高时两列长菜单会被推到顶边，挡住用于再次收起它的 Window。
+            let short = ui.ctx().screen_rect().height() < 680.;
+            let columns = if short { 3 } else { 2 };
+            let width = if short { 136. } else { 186. };
+            let pair_width = if short { 207. } else { 186. };
+            ui.set_min_width(if short { 420. } else { 386. });
             ui.spacing_mut().item_spacing.y = 2.;
-            // 常用窗口保持同一列宽，给 720p 下的布局操作留出点击区域。
-            let entry = |ui: &mut Ui, text: &str, enabled, selected| {
+            let entry = |ui: &mut Ui, text: &str, enabled, selected, size| {
                 ui.add_enabled(
                     enabled,
                     egui::Button::new(text)
-                        .min_size(egui::vec2(186., 22.))
+                        .min_size(egui::vec2(size, 22.))
                         .frame(false)
                         .selected(selected),
                 )
             };
             ui.horizontal(|ui| {
-                if entry(ui, "Scene", true, false).clicked() {
+                if entry(ui, "Scene", true, false, pair_width).clicked() {
                     self.windows.restore();
                     self.game.show_scene();
                     self.immersive = false;
                     ui.close_menu();
                 }
-                if entry(ui, "Game", true, false).clicked() {
+                if entry(ui, "Game", true, false, pair_width).clicked() {
                     self.windows.restore();
                     self.game.open();
                     self.immersive = false;
@@ -376,19 +380,20 @@ impl EditorApp<'_> {
                     "Content Browser",
                     self.state.project_root().is_some(),
                     false,
+                    pair_width,
                 )
                 .clicked()
                 {
                     self.show_content(ui.ctx());
                     ui.close_menu();
                 }
-                if entry(ui, "Play Log", true, false).clicked() {
+                if entry(ui, "Play Log", true, false, pair_width).clicked() {
                     self.show_log();
                     ui.close_menu();
                 }
             });
             ui.separator();
-            for pair in [
+            for row in [
                 (Tab::Stats, "Inspect Scene and Game render counters"),
                 (Tab::Profiler, "Inspect captured viewport frames"),
                 (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
@@ -423,11 +428,11 @@ impl EditorApp<'_> {
                     "Compare local player runs and export a reproduction",
                 ),
             ]
-            .chunks(2)
+            .chunks(columns)
             {
                 ui.horizontal(|ui| {
-                    for &(tab, hint) in pair {
-                        if entry(ui, tab.title(), true, self.windows.visible(tab))
+                    for &(tab, hint) in row {
+                        if entry(ui, tab.title(), true, self.windows.visible(tab), width)
                             .on_hover_text(hint)
                             .clicked()
                         {
@@ -439,7 +444,7 @@ impl EditorApp<'_> {
             }
             ui.separator();
             // 在 720p 也给首项 Scene 和底部的面板操作留出完整点击区域。
-            for pair in [
+            for row in [
                 Tab::Resources,
                 Tab::Dependencies,
                 Tab::Import,
@@ -461,10 +466,10 @@ impl EditorApp<'_> {
                 Tab::Build,
                 Tab::Lighting,
             ]
-            .chunks(2)
+            .chunks(columns)
             {
                 ui.horizontal(|ui| {
-                    for &tab in pair {
+                    for &tab in row {
                         let enabled = matches!(
                             tab,
                             Tab::Preferences
@@ -477,16 +482,15 @@ impl EditorApp<'_> {
                         ) || self.state.current_scene().is_some()
                             || (matches!(tab, Tab::Resources | Tab::Dependencies | Tab::Import)
                                 && self.state.project_root().is_some());
-                        if ui
-                            .add_enabled(
-                                enabled,
-                                egui::Button::new(tab.title())
-                                    .min_size(egui::vec2(186., 22.))
-                                    .frame(false)
-                                    .selected(self.windows.visible(tab) && !self.immersive),
-                            )
-                            .on_disabled_hover_text("Open a project first")
-                            .clicked()
+                        if entry(
+                            ui,
+                            tab.title(),
+                            enabled,
+                            self.windows.visible(tab) && !self.immersive,
+                            width,
+                        )
+                        .on_disabled_hover_text("Open a project first")
+                        .clicked()
                         {
                             if tab == Tab::Placement {
                                 self.open_precise(None);

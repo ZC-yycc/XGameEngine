@@ -734,9 +734,10 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/targ
 按[个人布局](#个人布局)准备好 XGame、同级的 Dawnline 和项目外截图目录。在仓库根目录执行。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored dock_edges_ independent_tabs_ preview_boundary_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored dock_edges_ independent_tabs_ preview_boundary_ resident_panels_
 ```
 
+- [菜单回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/panels.rs)在三档外另测 960×600 和 1280 宽的 600、679、680 三种高度。对照 `window-宽x高.png`，首尾行完整，点击原按钮能收起。重开后从最末行把 Play Log 停到下方，再从首行打开 Game，世界数据应保持原样。
 - [交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/edges.rs)用真实鼠标事件将 Scene List 草稿拖到空的右侧工具区再返回。按 Esc 取消不换区。检查四个常驻面板都能直接拖动，重排与重启另按下节复核。
 - Dawnline 暂停后单步。三档查看 `right-target`、`right`、`bottom-target`、`bottom`、`home-target` 和 `home`，选中对象和运行步号不变。再查看 `to-joined`、`joined`、`to-side`、`side`、`to-below` 和 `below`。1280 档不提供并排落点，从 Scene 页签恢复上下分屏。另两档从 Game 页签并排，1440 档拖左侧 Scene 标题到上方，1920 档拖右侧 Game 标题到下方。两边都要保留拖动入口。每次松手都核对游戏纹理和输入焦点，停止后世界与原文相同。
 
