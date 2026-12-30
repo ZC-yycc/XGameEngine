@@ -1,0 +1,154 @@
+"""在独立进程中轮换引擎。结果写入新目录，失败时留下日志和已完成的档位。"""
+import argparse
+import ctypes
+import hashlib
+import json
+import math
+import os
+import re
+import statistics
+import subprocess
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "results"
+PROGRAMS = {
+    "xgc": HERE.parents[1] / "target/release/examples/grid_bench.exe",
+    "unity": OUT / "unity/Player/Grid.exe",
+    "godot": OUT / "Grid.exe",
+}
+
+
+def metrics(path):
+    rows = [tuple(map(int, line.split(","))) for line in path.read_text().splitlines()]
+    setup, calls = rows[0]
+    dt, update = zip(*rows[1:])
+    if not all(0 < x and 0 <= y <= x for x, y in rows[1:]):
+        raise ValueError(path)
+    ordered = sorted(dt)
+
+    def pct(p):
+        return ordered[math.ceil(len(dt) * p / 100) - 1] / 1000
+
+    return dict(fps=1e6 / statistics.mean(dt), p50=pct(50), p95=pct(95), p99=pct(99),
+                updates=statistics.median(update) / 1000, setup=setup / 1000, draws=calls,
+                frames=len(dt), worst=max(dt) / 1000)
+
+
+def plan(counts, warm, frames):
+    lines = []
+    for arg in counts:
+        if not re.fullmatch(r"[0-9]+[sdb]?", arg):
+            raise ValueError(arg)
+        n = int(arg.rstrip("sdb"))
+        if not 100 <= n <= (3000000 if arg.endswith("b") else 800000):
+            raise ValueError(arg)
+        cols = math.ceil(math.sqrt(n * 16 / 9))
+        rows = math.ceil(n / cols)
+        for flag in {"s": [0], "d": [1], "b": [2]}.get(arg[-1], [0, 1]):
+            lines.append(f"{n} {flag} {cols} {rows} {warm} {frames}\n")
+    if len(set(lines)) != len(lines) or not lines or min(warm, frames) < 1:
+        raise ValueError(lines)
+    return "".join(lines)
+
+
+def cpu_times(handle):
+    # Windows 以 100 ns 为单位记录累计时间，系统内核时间包含空闲。
+    system = (ctypes.c_ulonglong * 3)()
+    process = (ctypes.c_ulonglong * 4)()
+    kernel = ctypes.windll.kernel32
+    if not kernel.GetSystemTimes(*(ctypes.byref(system, 8 * i) for i in range(3))):
+        raise ctypes.WinError()
+    if not kernel.GetProcessTimes(handle, *(ctypes.byref(process, 8 * i) for i in range(4))):
+        raise ctypes.WinError()
+    return system[1] + system[2], system[0], process[2] + process[3]
+
+
+def run(folder, engine, cases, timeout, threads=None):
+    folder.mkdir(parents=True)
+    (folder / "plan.txt").write_bytes(cases.encode())
+    player = PROGRAMS[engine]
+    args = [player]
+    if engine == "unity":
+        args += ["-force-vulkan", "-screen-fullscreen", "0", "-screen-width", "1280",
+                 "-screen-height", "720", "-logFile", folder / "player.log"]
+    if engine == "godot":
+        args += ["--rendering-driver", "vulkan", "--log-file", folder / "player.log"]
+    begin = time.monotonic()
+    print(folder.name, time.strftime("%H:%M:%S"), flush=True)
+    env = dict(os.environ, GRID_DIR=str(folder))
+    if engine == "xgc":
+        env["XGC_THREADS"] = str(threads or 1)
+    with (folder / "console.log").open("wb") as log:
+        with subprocess.Popen(args, cwd=player.parent, env=env,
+                              stdout=log, stderr=subprocess.STDOUT) as child:
+            # 只读当前子进程的工作集峰值（跨档累计，包含初始化与回读）。
+            handle = ctypes.c_void_p(int(child._handle))
+            counters = (ctypes.c_size_t * 12)()
+            initial = cpu_times(handle)
+            peak = 0
+            while child.poll() is None:
+                if ctypes.windll.psapi.GetProcessMemoryInfo(
+                        handle, counters, ctypes.sizeof(counters)):
+                    peak = max(peak, counters[1])
+                if time.monotonic() - begin > timeout:
+                    child.kill()
+                    raise TimeoutError(folder)
+                time.sleep(.1)
+            if child.returncode:
+                raise RuntimeError((folder, child.returncode))
+            total, idle, active = (x - y for x, y in zip(cpu_times(handle), initial))
+    device = (folder / "device.txt").read_text(encoding="utf-8-sig").strip()
+    print(device, flush=True)
+    if not all(item in device.lower() for item in ("1280x720", "vulkan", "vsync=0")):
+        raise ValueError(device)
+    if threads is not None and f"threads={threads}" not in device.split():
+        raise ValueError(f"播放器未确认请求的 {threads} 线程配置")
+    report = {"device": device, "peak_mib": peak / 2**20, "cases": {},
+              "cpu_pct": 100 * active / total, "other_pct": 100 * (total - idle - active) / total}
+    for line in cases.splitlines():
+        n, moving, _, _, _, frames = line.split()
+        key = f"{n}-{moving}"
+        result = metrics(folder / f"{key}.csv")
+        if result["frames"] != int(frames) or not (folder / f"{key}.png").is_file():
+            raise ValueError(key)
+        report["cases"][key] = result
+        print(f"{key:10s} fps {result['fps']:7.1f} p50/95/99 ms {result['p50']:6.2f} "
+              f"{result['p95']:6.2f} {result['p99']:6.2f} update {result['updates']:6.2f} "
+              f"draws {result['draws']} setup {result['setup']:.0f}", flush=True)
+    (folder / "report.json").write_text(json.dumps(report, indent=2))
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("batch")
+    ap.add_argument("counts", nargs="+", help="数量，s 静态，d 动态，b 批量静态，默认静态和动态")
+    ap.add_argument("--engines", nargs="+", choices=PROGRAMS, default=list(PROGRAMS))
+    ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--warm", type=int, default=48)
+    ap.add_argument("--frames", type=int, default=180)
+    ap.add_argument("--timeout", type=int, default=300)
+    opt = ap.parse_args()
+    if opt.rounds < 1 or opt.timeout < 1 or len(set(opt.engines)) != len(opt.engines):
+        ap.error("轮数和超时必须大于零，引擎不能重复")
+    batch = OUT / opt.batch
+    cases = plan(opt.counts, opt.warm, opt.frames)
+    batch.mkdir()
+    binaries = {f"{e}/{PROGRAMS[e].name}": PROGRAMS[e] for e in opt.engines}
+    if "godot" in opt.engines:
+        binaries["godot/Grid.pck"] = OUT / "Grid.pck"
+    if "unity" in opt.engines:
+        for name in ("UnityPlayer.dll", "Grid_Data/Managed/Assembly-CSharp.dll"):
+            binaries[f"unity/{name}"] = PROGRAMS["unity"].parent / name
+    hashes = {name: hashlib.sha256(p.read_bytes()).hexdigest() for name, p in binaries.items()}
+    (batch / "run.json").write_text(json.dumps(dict(options=vars(opt), binaries=hashes), indent=2))
+    for r in range(opt.rounds):
+        for i in range(len(opt.engines)):
+            engine = opt.engines[(r + i) % len(opt.engines)]
+            run(batch / f"{r + 1}-{engine}", engine, cases, opt.timeout)
+
+
+if __name__ == "__main__":
+    main()

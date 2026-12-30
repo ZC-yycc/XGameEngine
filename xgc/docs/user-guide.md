@@ -570,6 +570,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ```
 
 - 位置参数：`<cooked 目录 | 项目目录 | project.xgc> [帧数] [--scene <场景名>]`。
+- 启动前在 PowerShell 设置 `$env:XGC_THREADS = '8'`，可为该终端随后启动的播放器启用并行。可选 1 到 64，默认 1。大场景的绘制准备使用指定大小的线程池，模拟调度器在值大于 1 时允许无冲突且支持分区的系统同时执行。该值不限制整个进程的线程总数。用 `Remove-Item Env:XGC_THREADS` 恢复默认。详见[独立复测](../bench/README.md#只测-xgc-并行)。
 - `--replay <输入> <新输出目录>` 只能指定一次，`--capture <步号,...>` 必须和 `--replay` 一起用；`--scene` 不能为空。可在[回放记录](../acceptance/m2-course/README.md#回放画幅与指针)中指定游戏画幅、语言和点击坐标。
 - 播放器只读项目与游戏包。[游戏设置](#玩家设置)与存档分别保存在当前用户目录。
 - 原生行为在打包后同样需要 `--trust-native-plugin`；`xgc run-cooked` 也接受同一授权参数。授权是“本次启动的显式授权”，不是把项目标记成永久可信，也不是插件签名证书。

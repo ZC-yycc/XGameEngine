@@ -142,7 +142,8 @@ mod tests {
         let mut meshes = MeshCache::new(resources());
         let near = [0.; 3];
         let far = [0., 0., 12.];
-        let mut list = crate::draw::build_draw_list_for_camera(&world, near, 1.);
+        let mut list =
+            crate::draw::build_draw_list_for_camera(&world, near, 1., &Default::default());
         compose_colors(&mut meshes, &mut list, None).unwrap();
         let mut renderer = crate::Renderer::new(meshes);
         let selected = renderer

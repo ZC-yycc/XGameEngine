@@ -142,6 +142,40 @@ S2 的收益集中在落地后的完整调度，配对中位下降 86.38%。此�
 
 无写入读取通过 1 ms 预算。完整重算的配对变化为 −0.97%，在噪声范围内。有写入的帧仍会扫描全部实体。三项 M0 的同机配对变化分别为 +1.34%、−3.37%、+0.54%，均未触发复测。
 
+## 三引擎实窗负载对照
+
+在 Windows 的 `xgc/` 目录运行。需要带 Vulkan 的独显、Rust 1.95.0、Unity 6000.5.9f1 及 Windows Mono 构建支持、Godot 4.7.2 及同版本 Windows 导出模板、Python 3.12 和 Pillow。两个外部工程在 [测试目录](engines) 下的 `results/` 内构建。不要同时运行其他基准。测量时保持测试窗口可见，不要调整窗口大小。
+
+```powershell
+cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
+./bench/engines/build-unity.ps1 -Editor 'E:/UnityHub/Unity Engine/6000.5.9f1/Editor/Unity.exe'
+./bench/engines/build-godot.ps1 -Editor 'E:/Godot/Godot_v4.7.2-stable_win64_console.exe'
+python -B -X utf8 bench/engines/test_grid.py
+python -B -X utf8 bench/engines/run.py grid 1000 10000 20000 30000 40000 50000 75000s 100000s 100000b 200000b 500000b 1000000b --warm 24 --frames 100 --rounds 5
+python -B -X utf8 bench/engines/analyze.py grid
+```
+
+[调度器](engines/run.py)逐轮轮换首个引擎。每个进程依次跑完整张表，下一轮用新进程。复跑时换一个批名，避免覆盖失败样本。数字默认同时跑独立静态和动态物体，后缀 `s`、`d`、`b` 分别只跑独立静态、独立动态和批量静态。在命令末尾追加 `--engines godot` 等可单独测边界。高负载先用少量帧试跑，超过单次提交容量可能导致进程退出。
+
+- 输入表按行给出数量、模式、列数、行数、预热帧数和计时帧数。单层网格间距 1，立方体边长 0.72，中心在原点附近。相机距离等于行数，垂直视场角 60°，每 60 帧左右往返一次。动态档每 24 帧按物体序号错相上下移动，最大偏移 0.12。均用 1280×720、Vulkan、单方向光、共享网格和材质，关闭阴影、多重采样和垂直同步。
+- [XGC](../crates/xgc-player/examples/grid_bench.rs)、[Unity](engines/GridBench.cs) 和 [Godot](engines/godot/grid.gd) 从相邻两次更新开始计时。包含前一帧变换、引擎渲染和等待，排除建场景、预热、末尾截图和写盘。GPU 与 CPU 可重叠。此值用于估算吞吐量，不能推算显示器实际显示的帧数或输入延迟。
+- 每份 CSV 首行是对象构造微秒数和截图帧场景绘制次数，Unity 未取到绘制次数，记为 −1。后续各行是帧间隔与更新函数耗时，单位为微秒。更新函数不含引擎随后执行的层级传播，Unity 批量档在函数中提交实例。工作集取 100 ms 轮询所见进程累计峰值，含读回和初始化，不等于单个档位内存或显存。
+- [汇总器](engines/analyze.py)检查每轮的输入表、设备、帧数与固定相位截图。将亮度超过 12 的像素作为前景，检查覆盖量及三边两两差异，差异超过全屏 1% 时拒收。此检查只验证投影和覆盖，光照与色调映射由各引擎实现。输出 `samples.jsonl` 和 `summary.csv`。轮内 FPS 为帧数除以实测总时长，百分位取排序后向上取整的秩。跨轮按指标分别取中位数和范围，另报 P95 进入 60 或 30 FPS 预算的轮数。
+
+本机结果与适用范围见[实测记录](../../Docs/决策记录.md#三引擎实窗负载)。快档 CPU 提交预算和六场景验收仍各自独立。
+
+### 只测 XGC 并行
+
+在 `xgc/` 构建上面的 Release 示例，安装 Python 和 Pillow 即可。下列命令只启动 XGC，短测用于筛选线程数，正式测量另起新进程。每轮反转各配置的先后顺序，首个配置须为 1。重复运行时换一个批名。
+
+```powershell
+python -B -X utf8 bench/engines/parallel.py sweep 10000d 50000 100000s 1000000b --threads 1 2 4 8 16 --rounds 1 --warm 12 --frames 36
+python -B -X utf8 bench/engines/parallel.py xgc-parallel 1000 10000 20000 30000 40000 50000 60000d 75000s 100000s 100000b 200000b 500000b 1000000b --threads 1 8 16 --rounds 5 --warm 24 --frames 100
+python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --rounds 5 --warm 24 --frames 100
+```
+
+[脚本](engines/parallel.py)逐进程设置 `XGC_THREADS` 并校验程序哈希、设备、定相位 PNG、绘制次数和每帧实际工作的绘制线程数。计数为零表示没有向池派发工作，含单线程、小场景和批量档预热后的缓存命中。输出在 `bench/engines/results/<批名>/`。`samples.jsonl` 保留原始微秒数与参与线程数，`summary.csv` 的 `paired_fps_pct` 先对同一轮的 FPS 求相对单线程的百分比，再跨轮取中位数。使用独立播放器时见[启动方式](../docs/user-guide.md#6-独立游戏与播放器xgc-player)。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

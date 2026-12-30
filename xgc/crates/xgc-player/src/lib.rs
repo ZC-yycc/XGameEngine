@@ -123,6 +123,36 @@ struct PlayingScene {
     runner: ScriptedRunner,
     meshes: MeshCache,
     input: Option<InputMap>,
+    threads: usize,
+}
+
+/// 仅影响当前启动进程，测量可显式选择串行，不能写进工程或玩家偏好。
+pub fn parallel_threads() -> Result<usize, String> {
+    let Some(value) = std::env::var_os("XGC_THREADS") else {
+        return Ok(1);
+    };
+    value
+        .to_str()
+        .and_then(|s| s.parse().ok())
+        .filter(|n| (1..=64).contains(n))
+        .ok_or_else(|| "XGC_THREADS 须为 1 到 64 的整数".into())
+}
+
+impl PlayingScene {
+    fn new(
+        mut runner: ScriptedRunner,
+        meshes: MeshCache,
+        input: Option<InputMap>,
+        threads: usize,
+    ) -> Self {
+        runner.set_parallel_threads(threads);
+        Self {
+            runner,
+            meshes,
+            input,
+            threads,
+        }
+    }
 }
 
 impl LoadedScene {
@@ -132,17 +162,14 @@ impl LoadedScene {
         uses_input: bool,
         scope: xgc_store::DataScope,
     ) -> Result<PlayingScene, String> {
+        let threads = parallel_threads()?;
         let (session, file) = match &self.source {
             SceneSource::Project(session, file) => (session, file),
             SceneSource::Cooked(session) => {
                 let world = session.restore_world()?;
                 let (runner, meshes, input) =
                     session.runner(world, self.scene.clone(), trust, uses_input, scope)?;
-                return Ok(PlayingScene {
-                    runner,
-                    meshes,
-                    input,
-                });
+                return Ok(PlayingScene::new(runner, meshes, input, threads));
             }
         };
         let manifest = session.manifest();
@@ -176,11 +203,7 @@ impl LoadedScene {
                 .load_scene(&file.world)
                 .map_err(|err| err.to_string())
         });
-        Ok(PlayingScene {
-            runner,
-            meshes,
-            input,
-        })
+        Ok(PlayingScene::new(runner, meshes, input, threads))
     }
 }
 

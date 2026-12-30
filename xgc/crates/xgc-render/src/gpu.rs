@@ -55,6 +55,36 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
+    /// 运行时实窗和无头取证共用选择顺序。Windows 上 wgpu 23 先枚举 Vulkan，
+    /// HighPerformance 再按设备类型稳定排序。此时独显已是全量枚举的首选，
+    /// 不必为未使用的后端创建实例。若只见核显或无可用表面，仍跨后端选卡。
+    pub fn request_adapter<'a>(
+        surface: impl Fn(&wgpu::Instance) -> Result<Option<wgpu::Surface<'a>>, wgpu::CreateSurfaceError>,
+    ) -> Result<(wgpu::Adapter, Option<wgpu::Surface<'a>>), GpuError> {
+        let select = |backends| {
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends,
+                ..Default::default()
+            });
+            let target = surface(&instance).map_err(|e| GpuError::NoAdapter(e.to_string()))?;
+            let adapter =
+                pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                    power_preference: wgpu::PowerPreference::HighPerformance,
+                    compatible_surface: target.as_ref(),
+                    force_fallback_adapter: false,
+                }))
+                .ok_or_else(|| GpuError::NoAdapter("没有匹配的适配器".to_string()))?;
+            Ok((adapter, target))
+        };
+        #[cfg(windows)]
+        if let Ok(pair) = select(wgpu::Backends::VULKAN) {
+            if pair.0.get_info().device_type == wgpu::DeviceType::DiscreteGpu {
+                return Ok(pair);
+            }
+        }
+        select(wgpu::Backends::all())
+    }
+
     pub fn headless() -> Result<Self, GpuError> {
         Self::headless_with_features(wgpu::Features::empty())
     }
@@ -65,18 +95,13 @@ impl GpuContext {
     }
 
     fn headless_with_features(required_features: wgpu::Features) -> Result<Self, GpuError> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .ok_or_else(|| GpuError::NoAdapter("没有匹配的适配器".to_string()))?;
+        let (adapter, _) = Self::request_adapter(|_| Ok(None))?;
         let adapter_info = adapter.get_info();
         let (device, queue) = pollster::block_on(adapter.request_device(
             &wgpu::DeviceDescriptor {
                 label: Some("xgc-device"),
                 required_features,
+                memory_hints: wgpu::MemoryHints::MemoryUsage,
                 ..Default::default()
             },
             None,

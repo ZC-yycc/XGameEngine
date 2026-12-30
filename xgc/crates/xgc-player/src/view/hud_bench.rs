@@ -85,3 +85,68 @@ fn sample_hud_frame() {
         identity.0
     );
 }
+
+/// 整个破晓航线首屏。渲染器使用正式项目设置，首帧到队列完成单列。
+#[test]
+#[ignore = "Release、独占 GPU 和破晓航线成品包"]
+fn sample_runtime_frame() {
+    if cfg!(debug_assertions) {
+        panic!("首屏基准须使用 --release");
+    }
+    let package = PathBuf::from(std::env::var_os("XGC_RUNTIME_PACKAGE").unwrap());
+    let start = Instant::now();
+    let scene = load_scene(&package, None).unwrap();
+    let mut player = scene
+        .runner(
+            crate::NativePluginTrust::default(),
+            false,
+            xgc_store::DataScope::Automation,
+        )
+        .unwrap();
+    let settings = scene.source.render_settings();
+    drop(scene);
+    player.runner.step().unwrap();
+    let world = player.runner.world();
+    let identity = world.state_hash();
+    let mut view = SceneView::new(
+        GpuContext::headless_with_timestamps().unwrap(),
+        xgc_render::Renderer::for_game(player.meshes, world, settings),
+        settings,
+        xgc_sim::DEFAULT_UI_VIEWPORT,
+    );
+    view.render(&player.runner).unwrap();
+    view.context.device().poll(wgpu::Maintain::Wait);
+    let first_ns = start.elapsed().as_nanos();
+    let mut samples = Vec::new();
+    for i in 0..108 {
+        let now = Instant::now();
+        view.render(&player.runner).unwrap();
+        let submit = now.elapsed().as_nanos();
+        view.context.device().poll(wgpu::Maintain::Wait);
+        let complete = now.elapsed().as_nanos();
+        if i >= 12 {
+            samples.push([submit, complete]);
+        }
+    }
+    // 设备查询与回读另跑，避免干扰上面的主机耗时。只汇总已接入时间戳的通道。
+    let mut gpu = Vec::new();
+    for _ in 0..32 {
+        view.context.begin_pass_timings(128).unwrap();
+        view.render(&player.runner).unwrap();
+        let passes = view.context.finish_pass_timings().unwrap();
+        assert!(!passes.is_empty());
+        gpu.push(
+            passes
+                .iter()
+                .map(|p| (p.end - p.start).as_nanos())
+                .sum::<u128>(),
+        );
+    }
+    let (w, h) = (view.texture.width(), view.texture.height());
+    assert_eq!((w, h), (1280, 720));
+    assert_eq!(identity, world.state_hash());
+    println!(
+        "adapter={:?} world={identity:016x} first_ns={first_ns} samples={samples:?} gpu={gpu:?}",
+        view.context.adapter_info()
+    );
+}

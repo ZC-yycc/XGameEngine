@@ -1,5 +1,7 @@
 //! 从世界抽取网格、材质和变换，主绘制与阴影共用选定的网格。
 
+use crate::workers::{RenderWorkers, CHUNK};
+use rayon::prelude::*;
 use std::{collections::HashSet, sync::Arc};
 
 use xgc_base::{EntityId, EntityKey};
@@ -124,11 +126,16 @@ impl DrawList {
 
 /// 使用首个可用 LOD 构造取景、裁剪和拾取所需的网格列表，顺序与 archetype / 行序无关。
 pub fn build_draw_list(world: &World) -> DrawList {
-    collect_draw_list(world, None, None)
+    collect_draw_list(world, None, None, &RenderWorkers::default())
 }
 
-pub(crate) fn build_draw_list_for_camera(world: &World, eye: [f32; 3], bias: f32) -> DrawList {
-    collect_draw_list(world, Some((eye, bias)), None)
+pub(crate) fn build_draw_list_for_camera(
+    world: &World,
+    eye: [f32; 3],
+    bias: f32,
+    workers: &RenderWorkers,
+) -> DrawList {
+    collect_draw_list(world, Some((eye, bias)), None, workers)
 }
 
 /// 聚焦和放置取主模型，选中轮廓必须与当前机位实际绘制的层级一致。
@@ -137,7 +144,7 @@ pub(crate) fn selection_draw_list(
     ids: &[EntityId],
     camera: Option<([f32; 3], f32)>,
 ) -> DrawList {
-    collect_draw_list(world, camera, Some(ids))
+    collect_draw_list(world, camera, Some(ids), &RenderWorkers::default())
 }
 
 /// 模型抽取阶段排除实体的原因。
@@ -285,6 +292,7 @@ fn collect_draw_list(
     world: &World,
     camera: Option<([f32; 3], f32)>,
     selection: Option<&[EntityId]>,
+    workers: &RenderWorkers,
 ) -> DrawList {
     // 预分配避免 4→65536 的反复扩容与 50k 项搬移（大场景里两者都是可见开销）。
     let capacity = selection.map_or_else(
@@ -298,82 +306,80 @@ fn collect_draw_list(
     let has_skeleton = world.count::<Skeleton>() != 0;
     let has_layers = world.count::<AnimationLayers>() != 0;
     let has_animator = world.count::<Animator>() != 0;
-    let mut add = |key, entity, transform: &GlobalTransform, model: &str| {
-        let material = world.get::<Material>(key);
-        let morph_weights = if has_morph {
-            world
-                .get::<Morph>(key)
-                .map(|morph| morph.weights.clone())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
+    let extract =
+        |paths: &mut HashSet<Arc<str>>, key, entity, transform: &GlobalTransform, model: &str| {
+            let material = world.get::<Material>(key);
+            let morph_weights = if has_morph {
+                world
+                    .get::<Morph>(key)
+                    .map(|morph| morph.weights.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let pose = if has_skeleton {
+                skeleton_pose(world, key)
+            } else {
+                None
+            };
+            // 场景骨骼姿态优先。没有 Skeleton 实体时才采样模型自带动画。
+            // 混合层：状态机 / 时钟已由 `AnimationLayerSystem` 推进，这里只把组件
+            // 投影成渲染侧参数；场景骨骼姿态（SkeletonPose）路径不消费模型层栈。
+            let layers = if !has_layers || pose.is_some() {
+                Vec::new()
+            } else {
+                build_layers(world, key)
+            };
+            let animation = if !has_animator || pose.is_some() {
+                None
+            } else {
+                world
+                    .get::<Animator>(key)
+                    .filter(|animator| !animator.clip.is_empty())
+                    .map(|animator| {
+                        // 根运动配置在收集时解析，避免热路径重复读 RON。
+                        let root_motion = xgc_world::RootMotion::parse(&animator.root_motion);
+                        AnimatorSample {
+                            clip: animator.clip.clone(),
+                            time: animator.time,
+                            looping: animator.looping,
+                            blend_from: animator.blend_from.clone(),
+                            blend_from_time: animator.blend_from_time,
+                            blend_from_looping: animator.blend_from_looping,
+                            blend_elapsed: animator.blend_elapsed,
+                            blend_duration: animator.blend_duration,
+                            additive_clip: animator.additive_clip.clone(),
+                            additive_weight: animator.additive_weight,
+                            additive_time: animator.additive_time,
+                            additive_looping: animator.additive_looping,
+                            root_motion_node: root_motion
+                                .as_ref()
+                                .map(|motion| motion.node.clone())
+                                .unwrap_or_default(),
+                            root_motion_axes: root_motion
+                                .map(|motion| motion.axes)
+                                .unwrap_or(xgc_world::ROOT_MOTION_AXES_DEFAULT),
+                        }
+                    })
+            };
+            DrawItem {
+                entity,
+                model: shared_path(paths, model),
+                color: material.map_or([1.0; 4], |material| material.base_color),
+                roughness: material.map_or(0.0, |material| material.roughness),
+                metallic: material.map_or(0.0, |material| material.metallic),
+                material_asset: shared_path(paths, material.map_or("", |material| &material.asset)),
+                has_material: material.is_some(),
+                metallic_override: material.is_some_and(|material| material.metallic_override),
+                roughness_override: material.is_some_and(|material| material.roughness_override),
+                transform: model_matrix(transform),
+                pose,
+                animation,
+                layers,
+                morph_weights,
+                animated_morph: None,
+            }
         };
-        let pose = if has_skeleton {
-            skeleton_pose(world, key)
-        } else {
-            None
-        };
-        // 场景骨骼姿态优先。没有 Skeleton 实体时才采样模型自带动画。
-        // 混合层：状态机 / 时钟已由 `AnimationLayerSystem` 推进，这里只把组件
-        // 投影成渲染侧参数；场景骨骼姿态（SkeletonPose）路径不消费模型层栈。
-        let layers = if !has_layers || pose.is_some() {
-            Vec::new()
-        } else {
-            build_layers(world, key)
-        };
-        let animation = if !has_animator || pose.is_some() {
-            None
-        } else {
-            world
-                .get::<Animator>(key)
-                .filter(|animator| !animator.clip.is_empty())
-                .map(|animator| {
-                    // 根运动配置在收集时解析，避免热路径重复读 RON。
-                    let root_motion = xgc_world::RootMotion::parse(&animator.root_motion);
-                    AnimatorSample {
-                        clip: animator.clip.clone(),
-                        time: animator.time,
-                        looping: animator.looping,
-                        blend_from: animator.blend_from.clone(),
-                        blend_from_time: animator.blend_from_time,
-                        blend_from_looping: animator.blend_from_looping,
-                        blend_elapsed: animator.blend_elapsed,
-                        blend_duration: animator.blend_duration,
-                        additive_clip: animator.additive_clip.clone(),
-                        additive_weight: animator.additive_weight,
-                        additive_time: animator.additive_time,
-                        additive_looping: animator.additive_looping,
-                        root_motion_node: root_motion
-                            .as_ref()
-                            .map(|motion| motion.node.clone())
-                            .unwrap_or_default(),
-                        root_motion_axes: root_motion
-                            .map(|motion| motion.axes)
-                            .unwrap_or(xgc_world::ROOT_MOTION_AXES_DEFAULT),
-                    }
-                })
-        };
-        items.push(DrawItem {
-            entity,
-            model: shared_path(&mut paths, model),
-            color: material.map_or([1.0; 4], |material| material.base_color),
-            roughness: material.map_or(0.0, |material| material.roughness),
-            metallic: material.map_or(0.0, |material| material.metallic),
-            material_asset: shared_path(
-                &mut paths,
-                material.map_or("", |material| &material.asset),
-            ),
-            has_material: material.is_some(),
-            metallic_override: material.is_some_and(|material| material.metallic_override),
-            roughness_override: material.is_some_and(|material| material.roughness_override),
-            transform: model_matrix(transform),
-            pose,
-            animation,
-            layers,
-            morph_weights,
-            animated_morph: None,
-        });
-    };
     if let Some(ids) = selection {
         for &id in ids {
             let Some(key) = world.key(id) else { continue };
@@ -382,11 +388,32 @@ fn collect_draw_list(
                 model: Some(model),
             }) = draw_candidate(world, key, camera)
             {
-                add(key, id, transform, model);
+                items.push(extract(&mut paths, key, id, transform, model));
             }
         }
+    } else if let Some(pool) = workers.pool_for(capacity) {
+        // 候选和 LOD 仍按世界顺序选定。各块只读世界、局部驻留路径，按原槽位收回结果。
+        let mut inputs = Vec::with_capacity(capacity);
+        visit_draw_candidates(world, camera, |key, id, transform, model| {
+            inputs.push((key, id, transform, model));
+        });
+        pool.install(|| {
+            inputs
+                .par_iter()
+                .with_min_len(CHUNK)
+                .map_init(
+                    || {
+                        workers.mark();
+                        HashSet::new()
+                    },
+                    |paths, &(key, id, transform, model)| extract(paths, key, id, transform, model),
+                )
+                .collect_into_vec(&mut items);
+        });
     } else {
-        visit_draw_candidates(world, camera, add);
+        visit_draw_candidates(world, camera, |key, id, transform, model| {
+            items.push(extract(&mut paths, key, id, transform, model));
+        });
     }
     // 持久 ID 在世界内唯一，排序没有同键次序可保留，避免申请与整个列表等大的暂存。
     items.sort_unstable_by_key(|item| item.entity);
@@ -460,7 +487,7 @@ mod tests {
         ));
         let selected = |world: &World, distance: f32, bias: f32| {
             let eye = [distance, 0.0, 0.0];
-            let model = build_draw_list_for_camera(world, eye, bias)
+            let model = build_draw_list_for_camera(world, eye, bias, &Default::default())
                 .items
                 .into_iter()
                 .next()

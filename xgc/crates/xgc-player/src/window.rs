@@ -92,6 +92,7 @@ impl PlayerApp {
             mut runner,
             meshes,
             mut input,
+            threads,
         } = loaded.runner(trust, true, scope)?;
         if let Some(replay) = &mut self.replay {
             replay.state.configure(&mut runner, &mut self.input)?;
@@ -101,11 +102,9 @@ impl PlayerApp {
         self.render_settings.1 = runner.preferences().render_quality(self.project_quality);
         self.settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
         self.input_map = input;
-        self.renderer = Some(Renderer::for_game(
-            meshes,
-            runner.world(),
-            self.render_settings,
-        ));
+        let mut renderer = Renderer::for_game(meshes, runner.world(), self.render_settings);
+        renderer.set_parallel_threads(threads)?;
+        self.renderer = Some(renderer);
         self.clock = Some(FixedStepClock::new(runner.fixed_dt()));
         runner.enable_scene_mesh_handoff();
         self.runner = Some(runner);

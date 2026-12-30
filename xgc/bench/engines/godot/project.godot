@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="GridBench"
+run/main_scene="res://grid.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=false
+window/vsync/vsync_mode=0
+
+[rendering]
+rendering_device/driver.windows="vulkan"
+renderer/rendering_method="forward_plus"
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

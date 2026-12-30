@@ -1,5 +1,7 @@
 //! 实例化绘制：按网格分组，一次 draw 覆盖同模型的多个实体。
 
+use crate::workers::{RenderWorkers, CHUNK};
+use rayon::prelude::*;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -244,6 +246,7 @@ struct Prepared<'a> {
 }
 
 pub(crate) struct InstancedRequest<'a> {
+    pub(crate) workers: &'a RenderWorkers,
     /// 场景 pass 的颜色附件；多采样时是 MSAA 视图，收尾由渲染器统一 resolve。
     pub(crate) view: &'a wgpu::TextureView,
     pub(crate) sample_count: u32,
@@ -433,16 +436,34 @@ impl RenderCache {
                 // 然后只写缓冲不重建；槽位按分组序稳定复用。
                 pipeline.scratch.clear();
                 pipeline.scratch.resize(count * 96, 0);
-                for (record, item) in pipeline.scratch.chunks_exact_mut(96).zip(&group.instances) {
-                    let tail = [item.metallic, item.roughness, 0.0, 0.0];
-                    let values = item
-                        .transform
-                        .iter()
-                        .chain(item.color.iter())
-                        .chain(tail.iter());
-                    for (word, value) in record.chunks_exact_mut(4).zip(values) {
-                        word.copy_from_slice(&value.to_le_bytes());
+                let pack = |bytes: &mut [u8], instances: &[&DrawItem]| {
+                    for (record, item) in bytes.chunks_exact_mut(96).zip(instances) {
+                        let tail = [item.metallic, item.roughness, 0.0, 0.0];
+                        let values = item
+                            .transform
+                            .iter()
+                            .chain(item.color.iter())
+                            .chain(tail.iter());
+                        for (word, value) in record.chunks_exact_mut(4).zip(values) {
+                            word.copy_from_slice(&value.to_le_bytes());
+                        }
                     }
+                };
+                let workers = request.workers;
+                if let Some(pool) = workers.pool_for(count) {
+                    // 每块只写自己的连续槽位，所有工作结束后再由渲染线程一次提交。
+                    pool.install(|| {
+                        pipeline
+                            .scratch
+                            .par_chunks_mut(96 * CHUNK)
+                            .zip(group.instances.par_chunks(CHUNK))
+                            .for_each(|(bytes, items)| {
+                                workers.mark();
+                                pack(bytes, items);
+                            });
+                    });
+                } else {
+                    pack(&mut pipeline.scratch, &group.instances);
                 }
                 let need = pipeline.scratch.len() as u64;
                 let reusable = pipeline
