@@ -7,6 +7,7 @@ mod animation;
 mod animator;
 mod curves;
 mod docking;
+mod edges;
 
 mod layout;
 mod lighting;

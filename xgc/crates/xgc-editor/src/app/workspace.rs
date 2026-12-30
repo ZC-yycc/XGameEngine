@@ -54,7 +54,7 @@ impl EditorApp<'_> {
         let was_game = self.game.active;
         self.update_drag(ctx);
         self.apply_layout_command(ctx);
-        self.windows.begin_frame(ctx.screen_rect().width());
+        self.begin_windows(ctx);
         self.windows.poll_replay(ctx);
         if ctx.output(|o| o.num_completed_passes == 0) {
             self.stats.setup_profile(
@@ -94,6 +94,7 @@ impl EditorApp<'_> {
             .min_height(29.)
             .frame(frame(BASE, 8., 1.))
             .show(ctx, |ui| self.footer(ui));
+        let panel_bounds = ctx.available_rect();
         self.sync_hud();
         self.occlusion.sync(&self.state);
         self.stats.sync(&self.state);
@@ -176,13 +177,16 @@ impl EditorApp<'_> {
                     return;
                 }
                 ui.spacing_mut().item_spacing.y = 0.;
+                let viewport = ui.available_rect_before_wrap();
                 let scene = self.view_layout(ui);
                 let mut view = ui.new_child(egui::UiBuilder::new().max_rect(scene));
                 if self.game.scene_visible {
                     frame(PANEL, 6., 4.).show(&mut view, |ui| self.viewport_bar(ui));
                 }
                 canvas(self, &mut view);
+                self.view_targets(ctx, viewport);
             });
+        self.panel_targets(ctx, panel_bounds);
         feedback.draw(self);
         self.floating_precise(ctx);
         self.finish_picker_frame();
@@ -353,6 +357,7 @@ impl EditorApp<'_> {
                     self.content_visible(ui.ctx()),
                 )
                 .on_hover_text("Toggle Content Browser   Ctrl+Space");
+                let browser = self.windows.panel_handle(browser, Tab::Assets);
                 let shortcut = ui.add(egui::Button::new(RichText::new("Ctrl+Space").color(MUTED)));
                 if browser.clicked() || shortcut.clicked() {
                     self.toggle_content(ui.ctx());
@@ -469,28 +474,21 @@ impl EditorApp<'_> {
             return;
         }
         let width = ui.available_width();
-        let wide = width >= 580.;
+        let split = self.game.image.is_some();
         let history = self.orbit.has_previous();
         let isolated = self.tree.isolating();
-        let budget = width
-            - if isolated { 30. } else { 0. }
-            - if self.game.image.is_some() && wide {
-                58.
-            } else {
-                0.
-            }
-            - if history { 48. } else { 0. };
+        // 分屏时两侧都要有拖动标题，窄栏将变换按钮收入 Tools。
+        let room = width - if isolated { 30. } else { 0. } - if split { 58. } else { 0. };
+        let budget = room - if history { 48. } else { 0. };
         let labels = budget >= 670.;
-        // 给 View 和右端的聚焦、全屏按钮预留独立命中区。两侧工具栏都可连续拖宽。
-        let room = width - if isolated { 30. } else { 0. };
         let small = room < 400.;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             ui.set_height(28.);
-            if self.game.image.is_some() && wide {
-                if ui
-                    .selectable_label(!self.game.active, "Scene")
-                    .on_hover_text("Maximize Scene   F11")
+            if split {
+                let scene = ui.selectable_label(!self.game.active, "Scene");
+                if super::game::view_handle(scene, false)
+                    .on_hover_text("Maximize Scene   F11   •   Drag to rearrange views")
                     .clicked()
                 {
                     self.game.active = false;

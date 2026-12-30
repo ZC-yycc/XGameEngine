@@ -110,6 +110,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 在工具栏点 **Window** 打开窗口。默认停靠在底部。拖分隔线调整大小，点页签切换，仍可在上方选对象、编辑或撤销。
 
+- 拖动工具页签、**Hierarchy** 或 **Inspector** 标题，或底栏的 **Content Browser**、**Play Log**。移到工作区右边或下边，蓝色高亮后松开。目标区原来没有页签也能接收。常驻面板拖回左侧 **Home** 恢复默认位置。松手前按 `Esc` 取消。
+- 视图在中央区调整。拖 **Game** 标题到 **Game Below** 或 **Game Right**，也可拖 **Scene** 标题到 **Scene Above** 或 **Scene Left**。拖到中央 **Join Tabs** 合并为页签。中央区宽度不足 780 点时收窄两侧或使用上下分屏。高度不足 320 点时可用页签。分屏后拖分隔线调整比例，双击等分。
 - 在 **Window** 的 **Arrange Panels** 表里找到 **Hierarchy**、**Inspector**、**Content Browser** 或 **Play Log**。点 **Right** 或 **Bottom** 把它移入对应的页签组。**Close** 关闭面板，**Home** 找回并放回默认位置。保存个人布局后，重启也会沿用位置和关闭状态。
 - **Dock Right** 把当前页签移到右侧，**Dock Bottom** 移回底部。两区可以各显示一个工具。把页签拖到另一个标题的左半边或右半边，蓝线指示松手后插入的位置。属性栏仍在默认位置时，右侧的 **Show Inspector** 可切回属性栏。窄于 1000 点时临时合并到底部，拉宽后恢复原分区。
 - 点 **Maximize**、双击当前页签或把指针停在工具内按 `Shift+Space` 放大。点 **Restore** 或在文本框外按 `Esc` 恢复。游戏继续模拟，画面隐藏时不收取游戏输入，顶栏仍可暂停、单步和停止。

@@ -47,6 +47,14 @@ pub(super) struct Game {
     stale: bool,
 }
 
+pub(super) struct ViewDrag(pub bool);
+
+pub(super) fn view_handle(title: egui::Response, game: bool) -> egui::Response {
+    let title = title.interact(egui::Sense::drag());
+    title.dnd_set_drag_payload(ViewDrag(game));
+    title
+}
+
 impl Default for Game {
     fn default() -> Self {
         Self {
@@ -97,15 +105,29 @@ impl Game {
         self.focused = false;
     }
 
+    pub(super) fn split_axis(&self, area: Rect, horizontal: bool) -> Option<(f32, f32)> {
+        let axis = usize::from(!horizontal);
+        let total = area.size()[axis];
+        let (required, min) = if horizontal {
+            (780., 380.)
+        } else {
+            (320., 146.)
+        };
+        if total < required {
+            return None;
+        }
+        let size = (total * self.fraction).round().clamp(min, total - min);
+        Some((area.min[axis] + size, min))
+    }
+
     fn split(&mut self, ui: &mut Ui, mut area: Rect, horizontal: bool) -> (Rect, Rect) {
         let axis = usize::from(!horizontal);
         let total = area.size()[axis];
-        let min = if horizontal { 380. } else { 146. };
+        let (center, min) = self.split_axis(area, horizontal).unwrap();
         let start = area.min[axis];
         let mut divider = area;
-        let size = (total * self.fraction).round().clamp(min, total - min);
-        divider.min[axis] = start + size - 3.;
-        divider.max[axis] = start + size + 3.;
+        divider.min[axis] = center - 3.;
+        divider.max[axis] = center + 3.;
         let response = ui
             .interact(
                 divider,
@@ -143,8 +165,15 @@ impl Game {
     fn tabs(&mut self, ui: &mut Ui, can_split: bool) {
         ui.horizontal(|ui| {
             ui.set_height(28.);
-            ui.selectable_value(&mut self.active, false, "Scene");
-            ui.selectable_value(&mut self.active, true, "Game");
+            for (active, title) in [(false, "Scene"), (true, "Game")] {
+                let tab = ui.selectable_label(self.active == active, title);
+                if view_handle(tab, active)
+                    .on_hover_text("Drag to split views")
+                    .clicked()
+                {
+                    self.active = active;
+                }
+            }
             if can_split
                 && ui
                     .button("Split")
@@ -177,8 +206,8 @@ impl Game {
             ui.spacing_mut().item_spacing.x = if width < 510. { 2. } else { 3. };
             ui.set_min_height(28.);
             if split
-                && tool(ui, Icon::Play, "Game", GREEN, self.active)
-                    .on_hover_text("Maximize Game   F11")
+                && view_handle(tool(ui, Icon::Play, "Game", GREEN, self.active), true)
+                    .on_hover_text("Maximize Game   F11   •   Drag to rearrange views")
                     .clicked()
             {
                 self.active = true;
@@ -371,8 +400,8 @@ impl EditorApp<'_> {
             game.input(ui, false, false);
             return available;
         }
-        let can_side = available.width() >= 780.;
-        let can_split = available.height() >= 320.;
+        let can_side = game.split_axis(available, true).is_some();
+        let can_split = game.split_axis(available, false).is_some();
         let open = game.dock != Dock::Closed && self.hud.is_none();
         let split = open
             && !self.immersive

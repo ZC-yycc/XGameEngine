@@ -308,7 +308,10 @@ impl EditorApp<'_> {
             return false;
         }
         let mut back = false;
-        heading(ui, Icon::Code, "Plugin Details", |ui| {
+        let title = self
+            .windows
+            .panel_title(crate::app::windows::Tab::Inspector, "Plugin Details");
+        heading_with(ui, Icon::Code, title, |ui| {
             back = ui
                 .button("Back to Inspector")
                 .on_hover_text("Esc")

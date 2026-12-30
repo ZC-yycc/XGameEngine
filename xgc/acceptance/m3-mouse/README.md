@@ -709,6 +709,17 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/targ
 - 在设置搜索中输入快捷键，不得切换工具。实窗脚本隔离用户目录，跨进程检查旧键、新键和返回移动后的工具栏。核对编辑器没有改写源工程或展示副本。
 - 默认值先在会话内生效。回读重复键配置或写入被占用的路径时保留现有设置，修复后重试。
 
+## 拖动窗口与视图标题
+
+按[个人布局](#个人布局)准备好 XGame、同级的 Dawnline 和项目外截图目录。在仓库根目录执行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored dock_edges_ independent_tabs_ preview_boundary_
+```
+
+- [交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/edges.rs)用真实鼠标事件将 Scene List 草稿拖到空的右侧工具区再返回。按 Esc 取消不换区。检查四个常驻面板都能直接拖动，重排与重启另按下节复核。
+- Dawnline 暂停后单步。三档查看 `right-target`、`right`、`bottom-target`、`bottom`、`home-target` 和 `home`，选中对象和运行步号不变。再查看 `to-joined`、`joined`、`to-side`、`side`、`to-below` 和 `below`。1280 档不提供并排落点，从 Scene 页签恢复上下分屏。另两档从 Game 页签并排，1440 档拖左侧 Scene 标题到上方，1920 档拖右侧 Game 标题到下方。两边都要保留拖动入口。每次松手都核对游戏纹理和输入焦点，停止后世界与原文相同。
+
 ## 个人布局
 
 从仓库根目录执行，按[布局操作](../../docs/user-guide.md#个人布局)复核。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。

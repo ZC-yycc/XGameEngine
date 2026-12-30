@@ -382,12 +382,17 @@ pub fn tool(ui: &mut Ui, symbol: Icon, label: &str, color: Color, active: bool) 
 }
 
 /// 留出右侧计数区。搜索栏绘制完才能知道本帧的命中数，不能落后一帧。
-pub fn heading(ui: &mut Ui, symbol: Icon, title: &str, actions: impl FnOnce(&mut Ui)) -> Rect {
+pub fn heading_with(
+    ui: &mut Ui,
+    symbol: Icon,
+    title: impl FnOnce(&mut Ui),
+    actions: impl FnOnce(&mut Ui),
+) -> Rect {
     let area = ui
         .horizontal(|ui| {
             ui.set_height(27.);
             icon(ui, symbol, BLUE);
-            ui.strong(title);
+            title(ui);
             actions(ui);
             ui.available_rect_before_wrap()
         })

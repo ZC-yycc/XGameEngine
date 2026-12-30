@@ -287,17 +287,23 @@ impl EditorApp<'_> {
         } else {
             "Hierarchy"
         };
-        let count_area = heading(ui, Icon::Layers, title, |ui| {
-            ui.add_enabled_ui(
-                !self.state.is_playing() && self.tree.removal.is_none(),
-                |ui| {
-                    ui.menu_button("New", |ui| {
-                        creating = true;
-                        self.create_menu(ui);
-                    });
-                },
-            );
-        });
+        let count_area = heading_with(
+            ui,
+            Icon::Layers,
+            self.windows
+                .panel_title(super::windows::Tab::Hierarchy, title),
+            |ui| {
+                ui.add_enabled_ui(
+                    !self.state.is_playing() && self.tree.removal.is_none(),
+                    |ui| {
+                        ui.menu_button("New", |ui| {
+                            creating = true;
+                            self.create_menu(ui);
+                        });
+                    },
+                );
+            },
+        );
         if self.removal_review(ui) {
             return;
         }

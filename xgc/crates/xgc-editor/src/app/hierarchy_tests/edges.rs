@@ -1,0 +1,266 @@
+//! 工作区边缘为尚未打开的停靠区提供落点，不能要求预先打开目标页签。
+use super::{egui, text, unsaved::click, visible_text, EditorState, HierarchyUi};
+use crate::app::first_frame_tests::static_project;
+
+fn drag_to(ui: &mut HierarchyUi<'_>, origin: egui::Pos2, end: egui::Pos2, cancel: bool) {
+    ui.frame(vec![egui::Event::PointerMoved(origin)]);
+    ui.button(origin, true);
+    for i in 1..=6 {
+        ui.frame(vec![egui::Event::PointerMoved(
+            origin + (end - origin) * (i as f32 / 6.),
+        )]);
+    }
+    if cancel {
+        ui.frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }]);
+    }
+    ui.button(end, false);
+    ui.frame(vec![]);
+}
+
+#[test]
+fn dock_edges_empty_zones_preserve_scene_draft_and_cancel() {
+    let project = static_project();
+    let file = project.0.join("project.xgc");
+    let before = std::fs::read(&file).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1280);
+    click(&mut ui, "Scenes");
+    click(&mut ui, "New scene name (optional)");
+    ui.frame(vec![egui::Event::Paste("新场景".into())]);
+    let origin = text(&ui.frame(vec![]), "Scene List");
+    let right = egui::pos2(1264., 274.);
+    drag_to(&mut ui, origin, right, true);
+    assert!(text(&ui.frame(vec![]), "Scene List").x < 300.);
+    drag_to(&mut ui, origin, right, false);
+    let screen = ui.frame(vec![]);
+    let moved = text(&screen, "Scene List");
+    assert!(moved.x > 660., "拖到右缘应能建立新工具区，实际 {moved:?}");
+    text(&screen, "新场景");
+    drag_to(&mut ui, moved, egui::pos2(640., 679.), false);
+    let screen = ui.frame(vec![]);
+    assert!(text(&screen, "Scene List").x < 300.);
+    text(&screen, "新场景");
+    text(&screen, "Inspector");
+    click(&mut ui, "Cancel");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}
+
+#[test]
+fn dock_edges_drag_home_panel_titles_with_no_target_tab() {
+    for title in ["Hierarchy", "Inspector", "Content Browser", "Play Log"] {
+        let project = static_project();
+        let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1440);
+        let id = ui.app.state.entities()[0].id;
+        ui.app.state.select(Some(id));
+        ui.frame(vec![]);
+        let origin = text(&ui.frame(vec![]), title);
+        drag_to(&mut ui, origin, egui::pos2(1420., 286.), false);
+        let screen = ui.frame(vec![]);
+        assert!(
+            visible_text(&screen, "Dock Bottom").is_some(),
+            "{title} 拖到右边失败"
+        );
+        assert_eq!(ui.app.state.selected(), Some(id));
+        assert!(!ui.app.state.is_dirty());
+    }
+}
+
+#[test]
+#[ignore = "需 GPU、XGC_SAVE_PROJECT 同级的 Dawnline 和 XGC_WINDOWS_OUTPUT"]
+fn dock_edges_three_widths_preserve_paused_step_and_return_home() {
+    use super::{
+        gpu::{frames_at, pointer, press},
+        EditorApp,
+    };
+    use std::{path::PathBuf, time::Instant};
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let dawn = root.parent().unwrap().join("Dawnline");
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |stage: &str| out.join(format!("{stage}-{width}.png"));
+        let now = Instant::now();
+        let mut frame = frames_at(width, height, || now);
+        let mut app = EditorApp::new(EditorState::load(&dawn, false).unwrap(), Default::default());
+        let before = app.state.world().world_data();
+        for label in ["Window", "Game", "Play", "Pause", "Step"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let step = app.state.play_log.step;
+        assert_eq!(step, 1);
+        let selected = app.state.selected();
+        let w = width as f32;
+        let h = height as f32;
+        for (dest, target, result) in [
+            (egui::pos2(w - 18., h * 0.40), "right-target", "right"),
+            (egui::pos2(w * 0.5, h - 44.), "bottom-target", "bottom"),
+            (egui::pos2(20., h * 0.5), "home-target", "home"),
+        ] {
+            let screen = frame(&mut app, vec![], None).0;
+            let pos = text(&screen, "Hierarchy");
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+                None,
+            );
+            for i in 1..=6 {
+                frame(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(
+                        pos + (dest - pos) * (i as f32 / 6.),
+                    )],
+                    None,
+                );
+            }
+            frame(&mut app, vec![], Some(&shot(target)));
+            frame(&mut app, vec![pointer(dest, false)], None);
+            frame(&mut app, vec![], None);
+            let settled = frame(&mut app, vec![], Some(&shot(result))).0;
+            let actual = text(&settled, "Hierarchy");
+            match result {
+                "right" => assert!(actual.x > w * 0.48, "{actual:?}"),
+                "bottom" => assert!(actual.y > h * 0.40, "{actual:?}"),
+                _ => assert!(actual.x < 125. && actual.y < 140., "{actual:?}"),
+            }
+            assert_eq!(app.state.play_log.step, step);
+            assert_eq!(app.state.selected(), selected);
+            assert!(!app.game.focused);
+        }
+        press(width, &mut frame, &mut app, "Stop", None);
+        frame(&mut app, vec![], None);
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}
+
+#[test]
+fn dock_edges_game_drag_tabs_side_and_vertical_split() {
+    use crate::app::game::Dock;
+    let mut ui = HierarchyUi::new(super::World::new(), 1440);
+    click(&mut ui, "Window");
+    click(&mut ui, "Game");
+    ui.frame(vec![]);
+    let game = text(&ui.frame(vec![]), "Game");
+    drag_to(&mut ui, game, egui::pos2(680., 376.), false);
+    assert!(
+        ui.app.game.dock == Dock::Tabs,
+        "Game 拖向视口中央应合并为页签"
+    );
+    assert!(!ui.app.immersive);
+    let tab = text(&ui.frame(vec![]), "Game");
+    drag_to(&mut ui, tab, egui::pos2(1050., 356.), false);
+    assert!(ui.app.game.dock == Dock::Right, "Game 拖向视口右缘应并排");
+    assert!(ui.app.game.scene_visible);
+    let side = text(&ui.frame(vec![]), "Game");
+    drag_to(&mut ui, side, egui::pos2(681., 674.), true);
+    assert!(ui.app.game.dock == Dock::Right);
+    drag_to(&mut ui, side, egui::pos2(681., 674.), false);
+    assert!(ui.app.game.dock == Dock::Bottom, "Game 拖向下缘应上下分屏");
+    assert!(ui.app.game.scene_visible);
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+#[ignore = "需 GPU、XGC_SAVE_PROJECT 同级的 Dawnline 和 XGC_WINDOWS_OUTPUT"]
+fn dock_edges_game_pixels_and_focus_after_dragging_titles() {
+    use super::{
+        game::pixels,
+        gpu::{frames_at, pointer, press},
+        EditorApp,
+    };
+    use crate::app::game::Dock;
+    use std::{path::PathBuf, time::Instant};
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let dawn = root.parent().unwrap().join("Dawnline");
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |stage: &str| out.join(format!("{stage}-{width}.png"));
+        let now = Instant::now();
+        let mut frame = frames_at(width, height, || now);
+        let mut app = EditorApp::new(EditorState::load(&dawn, false).unwrap(), Default::default());
+        let before = app.state.world().world_data();
+        for label in ["Window", "Game", "Play", "Pause", "Step"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let (_, scene) = frame(&mut app, vec![], None);
+        let step = app.state.play_log.step;
+        let picture = pixels(&app);
+        let center = scene.center_bottom() + egui::vec2(0., 3.);
+        let right = egui::pos2(scene.right() - 18., center.y);
+        for (title, dest, dock, stage) in [
+            ("Game", center, Dock::Tabs, "joined"),
+            (
+                "Game",
+                right,
+                if width == 1280 {
+                    Dock::Tabs
+                } else {
+                    Dock::Right
+                },
+                "side",
+            ),
+            (
+                if width <= 1440 { "Scene" } else { "Game" },
+                if width <= 1440 {
+                    egui::pos2(center.x, 92.)
+                } else {
+                    egui::pos2(center.x, center.y * 2. - 96.)
+                },
+                Dock::Bottom,
+                "below",
+            ),
+        ] {
+            frame(&mut app, vec![], None);
+            let pos = text(&frame(&mut app, vec![], None).0, title);
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), pointer(pos, true)],
+                None,
+            );
+            for i in 1..=6 {
+                frame(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(
+                        pos + (dest - pos) * (i as f32 / 6.),
+                    )],
+                    None,
+                );
+            }
+            let screen = frame(&mut app, vec![], Some(&shot(&format!("to-{stage}")))).0;
+            if width == 1280 && stage == "side" {
+                assert!(visible_text(&screen, "Game Right").is_none());
+            }
+            frame(&mut app, vec![pointer(dest, false)], None);
+            frame(&mut app, vec![], None);
+            let result = frame(&mut app, vec![], Some(&shot(stage))).0;
+            text(&result, "Scene");
+            text(&result, "Game");
+            if dock != Dock::Tabs {
+                let view = text(&result, "View");
+                assert!(
+                    view.x
+                        < if dock == Dock::Right {
+                            center.x
+                        } else {
+                            right.x
+                        }
+                );
+            }
+            assert!(app.game.dock == dock, "{width} {stage} {dest:?}");
+            assert_eq!(app.state.play_log.step, step);
+            assert!(!app.game.focused && !app.immersive);
+            assert!(
+                pixels(&app) == picture,
+                "{width} {stage} 拖动改变了 Game 纹理"
+            );
+        }
+        press(width, &mut frame, &mut app, "Stop", None);
+        frame(&mut app, vec![], None);
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}

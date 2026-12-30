@@ -447,16 +447,15 @@ impl EditorApp<'_> {
         let docked = self.windows.visible(Tab::Log);
         let shown = !self.immersive && (docked || self.home_log() && !self.windows.at_bottom());
         let errors = self.state.play_log.error_count();
-        if tool(
+        let log = tool(
             ui,
             Icon::Details,
             "Play Log",
             if errors > 0 { AXES[0] } else { BLUE },
             shown,
         )
-        .on_hover_text("View Play errors and script reloads")
-        .clicked()
-        {
+        .on_hover_text("View Play errors and script reloads");
+        if self.windows.panel_handle(log, Tab::Log).clicked() {
             if shown && docked {
                 self.windows.hide_tool(Tab::Log);
             } else if shown {

@@ -128,12 +128,7 @@ impl EditorApp<'_> {
         let back = !locked && self.tree.back_available(&self.state);
         let inspected = self.state.inspected();
         let mut toggle = false;
-        let title = if self.windows.visible(super::windows::Tab::Inspector) {
-            "Components"
-        } else {
-            "Inspector"
-        };
-        let count = heading(ui, Icon::Details, title, |ui| {
+        let count = heading_with(ui, Icon::Details, self.windows.inspector_title(), |ui| {
             ui.push_id(inspected, |ui| {
                 if back && ui.button("Back").clicked() {
                     action = Some(InspectorAction::Back);

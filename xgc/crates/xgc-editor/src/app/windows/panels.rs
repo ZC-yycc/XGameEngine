@@ -3,7 +3,7 @@ use super::{docking::Zone, EditorApp, Tab, Windows};
 use eframe::egui::{self, Ui};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Placement {
+pub(super) enum Placement {
     Home,
     Bottom,
     Right,
@@ -95,7 +95,7 @@ impl EditorApp<'_> {
             });
     }
 
-    fn place_panel(&mut self, ctx: &egui::Context, tab: Tab, placement: Placement) {
+    pub(super) fn place_panel(&mut self, ctx: &egui::Context, tab: Tab, placement: Placement) {
         self.immersive = false;
         self.windows.restore();
         if placement == Placement::Close {

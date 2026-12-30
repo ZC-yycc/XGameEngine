@@ -149,8 +149,10 @@ impl Groups {
         }
     }
 
-    fn place(&mut self, tab: Tab, target: Zone, anchor: Option<(Tab, bool)>) {
-        if self.owner(tab).is_none() || anchor.is_some_and(|(other, _)| other == tab) {
+    pub(super) fn place(&mut self, tab: Tab, target: Zone, anchor: Option<(Tab, bool)>) {
+        if (self.owner(tab).is_none() && !tab.resident())
+            || anchor.is_some_and(|(other, _)| other == tab)
+        {
             return;
         }
         self.remove(tab);
@@ -172,6 +174,8 @@ impl Groups {
 pub(super) enum Change {
     Place(Tab, Zone, Option<(Tab, bool)>),
     Zoom(Option<Tab>),
+    Home(Tab),
+    View(crate::app::game::Dock, bool),
 }
 
 // 临时查看资源只借用一个停靠区。返回时不能重新打开已关闭的页签，
@@ -222,19 +226,6 @@ impl Windows {
                 || matches!(t, Tab::Hierarchy | Tab::Inspector | Tab::Log | Tab::Assets)
                     && self.home(t)
         });
-    }
-
-    // 同一帧的两个停靠区必须看到同一份布局，尤其不能在松开鼠标的那一帧画两次同一页。
-    pub(in crate::app) fn begin_frame(&mut self, width: f32) {
-        self.compact = width < 1000.;
-        match self.change.take() {
-            Some(Change::Place(tab, zone, anchor)) => {
-                self.groups.place(tab, zone, anchor);
-                self.zoom = None;
-            }
-            Some(Change::Zoom(tab)) => self.zoom = tab,
-            None => {}
-        }
     }
 
     pub(super) fn active(&self, zone: Zone) -> Option<Tab> {

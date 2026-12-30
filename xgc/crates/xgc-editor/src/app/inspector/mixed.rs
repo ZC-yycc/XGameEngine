@@ -288,7 +288,7 @@ impl EditorApp<'_> {
             return false;
         }
         let mut clear = false;
-        let area = heading(ui, Icon::Details, "Inspector", |ui| {
+        let area = heading_with(ui, Icon::Details, self.windows.inspector_title(), |ui| {
             clear = ui
                 .button("Clear")
                 .on_hover_text("Clear selection")
