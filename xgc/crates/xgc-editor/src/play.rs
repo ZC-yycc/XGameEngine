@@ -284,7 +284,11 @@ impl EditorState {
                 self.pause();
                 return Err(err);
             }
-            audio(session.runner.audio_samples(), switched);
+            let pcm = session
+                .runner
+                .bus_monitor()
+                .map_or_else(|| session.runner.audio_samples(), |m| m.output.as_slice());
+            audio(pcm, switched);
         }
         Ok(Some(wait))
     }

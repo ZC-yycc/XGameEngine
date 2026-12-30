@@ -466,6 +466,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 只统计组件挂载。脚本内容里出现的路径不算挂载。新绑定有有效元数据时使用 GUID，否则使用工程相对路径。已有的搜索目录短路径再次选中同一文件时保持原样。脚本写法见[脚本 API](../../Docs/脚本API.md)。
 
+### 检查 Play 总线
+
+1. 在 Inspector 选中 `audio.source` 所属实体，点 **Open Mixer**，也可用 **Window → Audio Mixer**。蓝色标出当前声源的路径。**Playing source** 表示这块采样里有该实体的声部。**Source routing** 只说明设置的路径。脚本发声也会计入相应总线。
+2. 进入 **Play**。SFX、BGM、Voice 是组输出，Direct 是直送主输出的信号。Master 是游戏最终混音，Monitor 是送往编辑器预览的信号。每个读数对应标明步号的同一块样本。电平条显示 −60 到 0 dBFS，白线是均方根，悬停可看数值。**No samples** 表示没有当前读数，**Silent** 表示实际样本全为零。Game 工具栏静音和设备状态仍会影响能否听见。
+3. **Solo** 独听一条，**Mute** 将该条从监听移除，**Reset Monitor** 恢复。编辑器暂停时用 **Step** 取得下一块。切回 Scene、隐藏或关闭本页、切场和停止均恢复原混音。监听操作不改场景、脚本或玩家音量。
+
 ### 试听和替换音频
 
 1. 把 PCM16 或 Float32 的 `.wav` 放入工程的音频目录。示例工程可用 `Resources/Audio`，新建工程可用 `Resources`。文件刚复制进来时，展开 **Content Browser** 点 **Refresh**。

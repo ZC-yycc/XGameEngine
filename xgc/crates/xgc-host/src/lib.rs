@@ -423,6 +423,16 @@ impl ScriptedRunner {
         self.audio.samples()
     }
 
+    /// 只影响旁路监听。从下一步开始生效，返回是否需要丢弃旧监听队列。
+    pub fn listen_to_buses(&mut self, audible: Option<[bool; 4]>) -> bool {
+        self.audio.listen(audible)
+    }
+
+    /// 未监听、刚改监听或尚无本场样本时返回 None。
+    pub fn bus_monitor(&self) -> Option<&xgc_sim::BusMonitor> {
+        self.audio.monitor()
+    }
+
     /// 结束当前世界的原生挂载，读取最后的活状态。DLL 句柄仍留在进程内。
     pub fn retire_native_behaviors(&mut self) {
         if let Some(mut native) = self.native.take() {

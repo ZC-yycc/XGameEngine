@@ -1039,6 +1039,13 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 
 [关窗脚本](scripts/verify_close.py)只向本次启动的编辑器窗口投递 Win32 消息，客户区固定为 1280×720。两份独立场景都先保存 3 个实体，再新建一个实体、请求关闭、取消并继续新建。第二次请求关闭后，保存组应有 5 个实体，放弃组应与 3 个实体的基准文件逐字节一致。两组均应正常退出。输出目录保留场景和 `results.json`。其他分支见[保存与离开场景](../../docs/modules/编辑器.md#保存与离开场景)。
 
+## 播放总线监听
+
+在 `xgc` 目录设置独立的 `XGC_WINDOWS_OUTPUT`，运行 `cargo test --locked -p xgc-sim --test audio` 和 `cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --nocapture bus_monitor_`。
+
+1. 从 Spinner 属性栏和 Window 打开 Audio Mixer，编辑态只有路由与参数。Play 单步后检查实际 SFX 声源和脚本 BGM，总线与主输出共享步号。三档截图的 Peak 列须对齐，检查右停靠、最大化、复位与关闭。
+2. 同时运行一份无监听的参考场景。每步比较世界哈希和 800 个游戏样本，检查九步监听。测试脉冲首样本约 0.170，独听音效约 0.070，静音音效约 0.100，隐藏、关闭和返回 Scene 后恢复。空场景第一块之前不得沿用上场读数，第一块全零显示 Silent。该回归比较设备提交前的 PCM，不评估扬声器听感。
+
 ## 音频区间试听
 
 [区间用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio/range.rs)在临时工程输入 25.125 和 75.250 秒，保存后重开仍绑定完整的 100 秒 WAV，其他声源字段与文件原文不变。设备用例只取低电平脉冲中间的半秒静音，原速一次应停在右端，开启循环后等 720 ms 仍在区间内，隐藏工具后停止。需默认输出设备、GPU 和已准备的 XGame。在仓库根目录运行。

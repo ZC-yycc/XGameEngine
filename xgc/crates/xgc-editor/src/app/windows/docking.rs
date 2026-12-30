@@ -92,6 +92,7 @@ impl Groups {
                         | Tab::Animation
                         | Tab::Animator
                         | Tab::Lighting
+                        | Tab::Mixer
                         | Tab::Stats
                         | Tab::Profiler
                         | Tab::PrefabReview
@@ -435,6 +436,7 @@ impl EditorApp<'_> {
             Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
             Tab::Animator => self.windows.animator.draw(ui, &mut self.state),
             Tab::Lighting => self.lighting_panel(ui),
+            Tab::Mixer => self.mixer_panel(ui),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

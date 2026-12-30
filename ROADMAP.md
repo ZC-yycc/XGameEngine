@@ -98,6 +98,7 @@
 - [x] [材质候选在编辑场景中的同机位对照](xgc/acceptance/m3-mouse/README.md#材质受光对照)
 - [x] [九盏场景灯与 S1 离屏帧耗、显存配对复测](xgc/acceptance/s1/README.md#九灯对照)
 - [x] [从 Scene 查看相机逐灯对照与选区像素变化](xgc/acceptance/m3-mouse/README.md#相机逐灯对照)
+- [x] [Audio Mixer 的分组、直送和主输出电平与独听恢复](xgc/acceptance/m3-mouse/README.md#播放总线监听)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)

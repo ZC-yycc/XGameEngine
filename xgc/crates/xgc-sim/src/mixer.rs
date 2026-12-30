@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use xgc_base::EntityId;
-use xgc_world::{audio_volume, AudioMixer, AudioSource, PlaySound, World};
+use xgc_world::{audio_volume, AudioBus, AudioMixer, AudioSource, PlaySound, World};
 
 use super::audio::{spatial_gain, AudioClip};
 
@@ -57,6 +57,34 @@ impl Voice {
             return start;
         };
         start * (1.0 - weight) + self.mono_frame(next) * weight
+    }
+}
+
+/// 可选的同一步监听。分组在距离与组增益之后、主增益之前取样，直送单列。
+/// 监听音轨按原声部顺序另行累加，不把分组重新相加作为游戏输出。
+#[derive(Default)]
+pub struct BusMonitor {
+    pub audible: [bool; 4],
+    pub channels: [Vec<f32>; 4],
+    pub output: Vec<f32>,
+    pub mix: AudioMixer,
+    pub listener: [f32; 3],
+    pub emitters: Vec<(EntityId, Option<AudioBus>)>,
+}
+
+impl BusMonitor {
+    pub fn index(bus: Option<AudioBus>) -> usize {
+        bus.map_or(AudioBus::ALL.len(), AudioBus::index)
+    }
+
+    fn start(&mut self, frames: usize, mix: AudioMixer, listener: [f32; 3]) {
+        self.mix = mix;
+        self.listener = listener;
+        self.emitters.clear();
+        for samples in self.channels.iter_mut().chain([&mut self.output]) {
+            samples.clear();
+            samples.resize(frames, 0.);
+        }
     }
 }
 
@@ -185,7 +213,15 @@ impl SoftwareMixer {
 
     /// 覆盖调用方的单声道缓冲，按声部加入顺序累加，结束的声部原地移除。
     pub fn mix_into(&mut self, output: &mut [f32]) {
+        self.mix_into_monitored(output, None);
+    }
+
+    #[inline]
+    pub fn mix_into_monitored(&mut self, output: &mut [f32], mut monitor: Option<&mut BusMonitor>) {
         output.fill(0.0);
+        if let Some(m) = &mut monitor {
+            m.start(output.len(), self.mix, self.listener_position);
+        }
         let rate = f64::from(self.sample_rate);
         self.voices.retain_mut(|voice| {
             let end = voice.frames as f64 * rate;
@@ -194,11 +230,25 @@ impl SoftwareMixer {
                 spatial_gain(volume, source, self.listener_position)
             });
             let gain = audio_volume(volume) * self.mix.group_volume(voice.sound.bus);
-            for sample in output.iter_mut() {
+            let mut track = monitor.as_deref_mut().map(|m| {
+                if let Some(id) = voice.emitter {
+                    m.emitters.push((id, voice.sound.bus));
+                }
+                let i = BusMonitor::index(voice.sound.bus);
+                (&mut m.channels[i], m.audible[i].then_some(&mut m.output))
+            });
+            for (i, sample) in output.iter_mut().enumerate() {
                 if voice.phase >= end {
                     break;
                 }
-                *sample += voice.sample(rate) * gain;
+                let value = voice.sample(rate) * gain;
+                *sample += value;
+                if let Some((group, listen)) = &mut track {
+                    group[i] += value;
+                    if let Some(out) = listen {
+                        out[i] += value;
+                    }
+                }
                 voice.phase += voice.step;
                 if voice.sound.looping && voice.phase >= end {
                     voice.phase %= end;
@@ -207,7 +257,10 @@ impl SoftwareMixer {
             voice.phase < end
         });
         let master = audio_volume(self.mix.master);
-        for sample in output {
+        for sample in output
+            .iter_mut()
+            .chain(monitor.into_iter().flat_map(|m| &mut m.output))
+        {
             let value = *sample * master;
             *sample = if value.is_nan() {
                 0.0

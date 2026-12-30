@@ -7,7 +7,37 @@ use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::{AudioSource, Script};
 
+mod mixer;
 mod range;
+
+#[test]
+fn bus_monitor_from_inspector_tracks_route_and_has_no_edit_samples() {
+    let (_tmp, mut ui) = workspace(BEEP);
+    click(&mut ui, "Open Mixer");
+    let out = ui.frame(vec![]);
+    text(&out, "Audio Mixer");
+    text(&out, "#16 Spinner    SFX");
+    text(&out, "No samples");
+    click(&mut ui, "Close");
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+}
+
+#[test]
+fn bus_monitor_window_reopens_and_docks_without_play() {
+    let (_tmp, mut ui) = workspace(BEEP);
+    for name in [
+        "Window",
+        "Audio Mixer",
+        "Dock Right",
+        "Close",
+        "Window",
+        "Audio Mixer",
+    ] {
+        click(&mut ui, name);
+    }
+    text(&ui.frame(vec![]), "No samples");
+    assert!(!ui.app.state.is_playing());
+}
 
 const ID: EntityId = EntityId::from_raw(16);
 const BEEP: &str = "guid://9b1f53440712e1c691708b1f952e9208";

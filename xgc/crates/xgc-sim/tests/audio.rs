@@ -43,6 +43,61 @@ fn authored_master_route_bypasses_muted_sfx_and_applies_master_once() {
 }
 
 #[test]
+fn bus_monitor_samples_once_preserves_interleaved_float_order_and_solo_clips_separately() {
+    let mut mixer = SoftwareMixer::new(8000);
+    mixer.set_mix(AudioMixer {
+        master: 0.5,
+        bgm: 0.25,
+        ..Default::default()
+    });
+    for (bus, sample) in [
+        (Some(AudioBus::Sfx), 1.),
+        (Some(AudioBus::Bgm), f32::EPSILON),
+        (Some(AudioBus::Sfx), -1.),
+        (Some(AudioBus::Voice), 0.5),
+        (None, -0.5),
+    ] {
+        let mut request = PlaySound::new("pulse");
+        request.bus = bus;
+        request.looping = true;
+        mixer.play(
+            Arc::new(AudioClip {
+                name: "pulse".into(),
+                sample_rate: 8000,
+                channels: 1,
+                samples: vec![sample, 1., -1., 0.],
+            }),
+            request,
+        );
+    }
+    let mut normal = mixer.clone();
+    let mut monitor = xgc_sim::BusMonitor::default();
+    for (audible, first) in [
+        ([true; 4], 0.),
+        ([false, true, false, false], f32::EPSILON / 8.),
+        ([false, false, false, true], -0.25),
+        ([false; 4], 0.),
+        ([true; 4], 0.),
+    ] {
+        monitor.audible = audible;
+        let mut out = [0.; 4];
+        mixer.mix_into_monitored(&mut out, Some(&mut monitor));
+        assert_eq!(out.as_slice(), normal.mix(4));
+        assert_eq!(out, [0., 1., -1., 0.]);
+        assert_eq!(monitor.channels[0], [0., 2., -2., 0.]);
+        assert_eq!(monitor.channels[1], [f32::EPSILON / 4., 0.25, -0.25, 0.]);
+        assert_eq!(monitor.output[0], first);
+        if audible == [true; 4] {
+            assert_eq!(monitor.output, out);
+        }
+        if audible == [false; 4] {
+            assert_eq!(monitor.output, [0.; 4]);
+        }
+    }
+    assert_eq!(normal.mix(17), mixer.mix(17));
+}
+
+#[test]
 fn spatial_source_attenuates_with_listener_distance() {
     let mut world = World::new();
     let source = world.spawn((

@@ -9,6 +9,7 @@ mod docking;
 
 mod layout;
 mod lighting;
+mod mixer;
 mod panels;
 mod project;
 mod settings;
@@ -28,6 +29,7 @@ pub(super) enum Tab {
     Animation,
     Animator,
     Lighting,
+    Mixer,
     PrefabReview,
     Placement,
     Projects,
@@ -60,6 +62,7 @@ impl Tab {
             Self::Animation => "Animation",
             Self::Animator => "Animator",
             Self::Lighting => "Lighting",
+            Self::Mixer => "Audio Mixer",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -92,6 +95,7 @@ pub(super) struct Windows {
     animation: animation::Panel,
     animator: animator::Panel,
     lighting: lighting::Panel,
+    mixer: mixer::Panel,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
@@ -222,6 +226,7 @@ impl Windows {
         self.animation = Default::default();
         self.animator = Default::default();
         self.lighting = Default::default();
+        self.mixer = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -249,6 +254,7 @@ impl Windows {
             Tab::Animation => self.animation = Default::default(),
             Tab::Animator => self.animator = Default::default(),
             Tab::Lighting => self.lighting = Default::default(),
+            Tab::Mixer => self.mixer = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -350,6 +356,7 @@ impl EditorApp<'_> {
                     Tab::Animator,
                     "Edit animation graphs and inspect live transitions",
                 ),
+                (Tab::Mixer, "Monitor Play audio buses and solo channels"),
             ]
             .chunks(2)
             {
@@ -475,6 +482,7 @@ impl EditorApp<'_> {
                             | Tab::Changes
                             | Tab::Lighting
                             | Tab::PrefabReview
+                            | Tab::Mixer
                             | Tab::Projects
                             | Tab::Copy
                     ) {

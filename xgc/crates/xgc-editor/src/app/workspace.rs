@@ -51,6 +51,7 @@ impl EditorApp<'_> {
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
         super::clicks::begin(ctx);
+        let was_game = self.game.active;
         self.update_drag(ctx);
         self.apply_layout_command(ctx);
         self.windows.begin_frame(ctx.screen_rect().width());
@@ -181,6 +182,7 @@ impl EditorApp<'_> {
         );
         self.finish_reference_click(ctx);
         self.scene_prompt(ctx);
+        self.sync_mixer(was_game && !self.game.active);
     }
 
     // 宽屏从右向左分配工具，剩余区域仍使用主工作区唯一的双视图和游戏时钟。

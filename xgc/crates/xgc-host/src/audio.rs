@@ -6,7 +6,7 @@ use std::sync::Arc;
 use xgc_asset::AssetPaths;
 use xgc_base::{EntityId, EntityKey};
 use xgc_script::ScriptRuntime;
-use xgc_sim::{decode_wav, AudioClip, SoftwareMixer};
+use xgc_sim::{decode_wav, AudioClip, BusMonitor, SoftwareMixer};
 use xgc_world::{AudioCommand, AudioSource, World};
 
 pub const AUDIO_SAMPLE_RATE: u32 = 48_000;
@@ -18,6 +18,7 @@ pub(crate) struct AudioStage {
     autoplayed: HashSet<EntityId>,
     pending_sources: Vec<(EntityId, EntityKey)>,
     samples: Vec<f32>,
+    monitor: Option<Box<BusMonitor>>,
 }
 
 impl AudioStage {
@@ -26,6 +27,7 @@ impl AudioStage {
             assets,
             clips: HashMap::new(),
             mixer: SoftwareMixer::new(AUDIO_SAMPLE_RATE),
+            monitor: None,
             autoplayed: HashSet::new(),
             pending_sources: Vec::new(),
             samples: vec![0.0; (AUDIO_SAMPLE_RATE as f32 * fixed_dt).round() as usize],
@@ -64,11 +66,16 @@ impl AudioStage {
             return;
         }
         self.sync_autoplay(world);
-        self.mixer.mix_into(&mut self.samples);
+        self.mixer
+            .mix_into_monitored(&mut self.samples, self.monitor.as_deref_mut());
         // 玩家音量作用在最终 PCM 上。脚本和场景仍独立控制主总线、声部与分组。
         if volume != 100 {
             let gain = f32::from(volume) / 100.;
-            for sample in &mut self.samples {
+            for sample in self
+                .samples
+                .iter_mut()
+                .chain(self.monitor.iter_mut().flat_map(|m| &mut m.output))
+            {
                 *sample *= gain;
             }
         }
@@ -127,11 +134,32 @@ impl AudioStage {
         &self.samples
     }
 
+    pub(crate) fn monitor(&self) -> Option<&BusMonitor> {
+        self.monitor.as_deref().filter(|m| !m.output.is_empty())
+    }
+
+    pub(crate) fn listen(&mut self, audible: Option<[bool; 4]>) -> bool {
+        if self.monitor.as_ref().map(|m| m.audible) == audible {
+            return false;
+        }
+        self.monitor = audible.map(|audible| {
+            Box::new(BusMonitor {
+                audible,
+                ..Default::default()
+            })
+        });
+        true
+    }
+
     pub(crate) fn clear_samples(&mut self) {
         self.samples.fill(0.0);
+        if let Some(m) = &mut self.monitor {
+            m.output.clear();
+        }
     }
 
     pub(crate) fn reset_scene(&mut self) {
+        self.monitor = None;
         self.mixer.stop_all();
         self.mixer.set_listener_position([0.0; 3]);
         self.autoplayed.clear();

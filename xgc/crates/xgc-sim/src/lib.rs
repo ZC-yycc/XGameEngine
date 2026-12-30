@@ -56,7 +56,7 @@ pub use input::{
     ActionInput, Axis, Binding, BindingTarget, Combo, InputContext, InputEdge, InputEdges,
     InputMap, InputState, KeyCode, MouseButton, PadAxis, PadButton, PadState,
 };
-pub use mixer::{audio_pitch, write_wav_mono, SoftwareMixer, PITCH_RANGE};
+pub use mixer::{audio_pitch, write_wav_mono, BusMonitor, SoftwareMixer, PITCH_RANGE};
 pub use particles::{ParticleStats, ParticleSystem};
 pub use rapier_world::{
     body_world_transform, ColliderOverlap, ColliderSnapshot, CollisionSample, OverlapBody,
