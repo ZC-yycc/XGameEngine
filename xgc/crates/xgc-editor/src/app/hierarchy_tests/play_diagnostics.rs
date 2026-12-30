@@ -406,7 +406,12 @@ fn scene_switch_keeps_the_origin_of_each_error_and_respects_a_dirty_draft() {
         .state
         .edit_field(ID, Transform::ID.0, "position", Value::Vec3([9., 0., 0.]))
         .unwrap();
+    // 预检时资源应完整。只在切换成功后、首次脚本挂载前模拟删除。
+    let missing = tmp.0.join("Scripts/missing.lua");
+    fs::write(&missing, "function update(ctx) end").unwrap();
     paused(&mut ui);
+    assert_eq!(ui.app.state.play_scene_generation(), Some(1));
+    fs::remove_file(missing).unwrap();
     click(&mut ui, "Step");
     click(&mut ui, "Play Log");
     let screen = ui.frame(vec![]);

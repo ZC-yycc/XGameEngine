@@ -10,6 +10,7 @@ mod docking;
 
 mod layout;
 mod lighting;
+mod loading;
 mod mixer;
 mod panels;
 mod project;
@@ -34,6 +35,7 @@ pub(super) enum Tab {
     Mixer,
     Curves,
     Timeline,
+    Loading,
     PrefabReview,
     Placement,
     Projects,
@@ -69,6 +71,7 @@ impl Tab {
             Self::Mixer => "Audio Mixer",
             Self::Curves => "Particle Curves",
             Self::Timeline => "Timeline",
+            Self::Loading => "Scene Loading",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -383,6 +386,10 @@ impl EditorApp<'_> {
                     Tab::Timeline,
                     "Author and preview camera cuts, particle bursts and events",
                 ),
+                (
+                    Tab::Loading,
+                    "Prepare and activate scenes in the Play world",
+                ),
             ]
             .chunks(2)
             {
@@ -511,6 +518,7 @@ impl EditorApp<'_> {
                             | Tab::Mixer
                             | Tab::Curves
                             | Tab::Timeline
+                            | Tab::Loading
                             | Tab::Projects
                             | Tab::Copy
                     ) {

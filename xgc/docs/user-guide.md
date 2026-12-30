@@ -170,6 +170,10 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 5. **Play copy** 表示当前操作的是临时副本。工具栏显示键盘去向、步号和每个模拟步的毫秒数。右侧列出最近的碰撞、动画或日志事件和发生步号。日志中 **Play has not started** 表示尚未运行，**No Play events** 表示没有保留的记录，**No matching events** 表示当前筛选没有结果。
 6. 暂停后选中对象，在 Inspector 点 **Compare**。默认只看差异，取消 **Changed only** 查看全部，**Find field** 搜索完整路径。**Copy Edit** 取开始试玩前的编辑草稿，**Copy Play** 取当前步的运行值。锁定时对照锁定对象。**Step** 更新对照，**Properties** 返回属性列表。换场或运行中新建的对象只提供运行值。
 
+### 试玩中测试切关
+
+在 **Play** 中打开 **Window → Scene Loading**，在目标旁点 **Prepare**，或用 **Prepare Reload** 测试重开当前关卡。暂停时用 **Step** 逐次检查。**Ready** 后点 **Activate**，下一固定步末才切换。此前可点 **Cancel Load**。关闭工具仍保留请求，重新打开可以继续。**Failed** 时检查目标路径、对象编号、字段和资源，修复后点 **Retry Load**。运行时顶部蓝色标签跟随实际关卡，**Stop** 回到原编辑场景。这里的检查不运行候选脚本，也不代表显卡已经上传全部模型。
+
 ### 编辑器语言与内容输入
 
 顶部的 **Preferences** 会打开[工作窗口](#工作窗口)。**General** 中的 **Language** 目前只有 **English**。节点名、工程名、场景名和游戏文字可以混用多种语言。在 **Hierarchy → New → New Empty Object** 输入名称，保存并重开后可以用原文搜索。切换[游戏文字预览](#调整-hud-布局)或[玩家语言](#玩家设置)不会修改编辑器语言。

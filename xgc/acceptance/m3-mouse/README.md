@@ -45,6 +45,17 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 三档核对 `first`、`missing`、`peak`、`display-right`、`display-max` 及 `recovery`。缺测帧、超限区间与[逐帧复算](../../../Docs/决策记录.md)一致。关闭再打开保留选择，读入截断副本保留上次报告，修复后可重新读取。返回现场时仍停在原帧。另测编号重复、时间倒序、缺失身份及计数不匹配。
 
+## 候选场景与切关
+
+按[游戏统计与选帧](#游戏统计与选帧)准备环境。使用 XGame 同级的 Dawnline，工程外的独立截图目录。从仓库根目录运行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --test scene_switch
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture loading_scene_
+```
+
+[宿主测试](../../crates/xgc-host/tests/scene_switch.rs)覆盖损坏模型、就绪后场景改变或脚本损坏、过期与重复操作、激活前取消、同场重开及历史上限。[工作区实测](../../crates/xgc-editor/src/app/hierarchy_tests/loading.rs)在三档窗口依次核对 `request`、`cancelled`、`failed`、`checking`、`ready`、`load-max`、`activating`、`summit` 及 `stopped`。仅在测试读入时注入一次缺失模型，原场景代际必须为零。重试后停靠右侧，关闭找回不改变进度。确认后仍保留旧关卡，单步才切换。顶部高亮、层级和运行场景一致。停止后逐项比较初始世界和选择。分区预取性能另见 [S5](../s5/README.md)。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

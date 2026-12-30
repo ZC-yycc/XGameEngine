@@ -103,6 +103,12 @@ impl ScriptedRunner {
                 }
             });
         }
+        // 读档优先。即使读回同一张地图，旧请求也不能在下一步悄悄覆盖存档。
+        if load_slot.is_some() {
+            self.clear_pending_scene();
+        } else if scene_path.is_none() {
+            self.advance_scene_load();
+        }
         if let Some(slot) = load_slot {
             match self.load_game(&slot) {
                 Ok(report) => eprintln!(

@@ -9,6 +9,10 @@ use xgc_world::WorldData;
 
 use crate::ScriptedRunner;
 
+mod stream;
+pub(super) use stream::Stream;
+pub use stream::{LoadPhase, SceneLoad};
+
 type LoadScene = dyn Fn(&SceneFile) -> Result<WorldData, String>;
 
 pub(super) struct SceneSource {
@@ -25,6 +29,7 @@ impl ScriptedRunner {
         next_entity_id: u64,
         load: impl Fn(&SceneFile) -> Result<WorldData, String> + 'static,
     ) {
+        self.clear_pending_scene();
         let catalog = Rc::new(catalog);
         let world = self.simulation.world_mut();
         let additional = next_entity_id.saturating_sub(world.next_entity_id().raw());
@@ -46,7 +51,7 @@ impl ScriptedRunner {
         self.scene_generation
     }
 
-    pub(super) fn switch_scene(&mut self, path: &str) -> Result<(), String> {
+    fn read_scene(&self, path: &str) -> Result<WorldData, String> {
         let source = self
             .scenes
             .as_ref()
@@ -56,7 +61,15 @@ impl ScriptedRunner {
             .find_scene(path)
             .map_err(|err| err.to_string())?
             .ok_or_else(|| "场景没有登记".to_string())?;
-        let mut data = (source.load)(file)?;
+        (source.load)(file)
+    }
+
+    fn install_scene(
+        &mut self,
+        path: &str,
+        mut data: WorldData,
+        meshes: &mut MeshCache,
+    ) -> Result<(), String> {
         let clips = super::animation::transforms(&self.assets, &data.entities)?;
         // 回到旧关卡也不能把会话内已经分配过的 ID 再交给新实体。
         data.next_id = data.next_id.max(self.world().next_entity_id().raw());
@@ -75,9 +88,8 @@ impl ScriptedRunner {
         self.particles.clear();
         self.cutscene = None;
         self.audio.reset_scene();
-        let mut meshes = MeshCache::with_assets(self.assets.clone());
         self.root_motion = meshes.root_motion_library(self.world());
-        super::animation::bind_clocks(&mut self.simulation, &mut meshes);
+        super::animation::bind_clocks(&mut self.simulation, meshes);
         self.simulation.set_transform_clips(clips);
         self.scene_generation += 1;
         Ok(())

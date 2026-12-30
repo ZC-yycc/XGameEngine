@@ -28,6 +28,7 @@ mod hud_buttons;
 mod inspector_target;
 mod instances;
 mod lighting;
+mod loading;
 mod locate;
 mod marquee;
 mod materials;

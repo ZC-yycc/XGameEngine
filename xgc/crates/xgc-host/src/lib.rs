@@ -23,6 +23,7 @@ pub mod native;
 pub mod prefab;
 mod save;
 mod scene;
+pub use scene::{LoadPhase, SceneLoad};
 #[cfg(feature = "window-input")]
 pub mod window;
 #[cfg(feature = "window-audio")]
@@ -112,6 +113,7 @@ pub struct ScriptedRunner {
     last_save: Option<Result<(), Box<save::FailedWrite>>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
+    stream: scene::Stream,
     native: Option<Box<native::NativeStage>>,
 }
 
@@ -164,6 +166,7 @@ impl ScriptedRunner {
                 last_save: None,
                 scenes: None,
                 scene_generation: 0,
+                stream: Default::default(),
                 native: None,
             },
             meshes,

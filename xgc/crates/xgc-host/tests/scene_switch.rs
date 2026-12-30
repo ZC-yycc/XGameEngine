@@ -195,3 +195,185 @@ end
     assert_eq!(runner.world().key(id), Some(key));
     assert_eq!(runner.script_count(), 1);
 }
+
+// 缺口复现：旧路径只验证世界结构，损坏的模型在旧场景已经卸载后才被发现。
+#[test]
+fn loading_scene_bad_mesh_cannot_replace_live_scene() {
+    let root = Assets(std::env::temp_dir().join(format!(
+            "xgc_bad_model_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )));
+    fs::create_dir_all(&root.0).unwrap();
+    fs::write(
+        root.0.join("leave.lua"),
+        "function update(ctx) load_scene(ctx,'Scenes/target.json') end",
+    )
+    .unwrap();
+    fs::write(root.0.join("broken.glb"), b"broken").unwrap();
+    let mut world = World::new();
+    let actor = world.spawn((
+        Transform::default(),
+        Script {
+            paths: vec!["leave.lua".into()],
+        },
+    ));
+    let mut target = World::new();
+    target.spawn((
+        Transform::default(),
+        xgc_world::MeshRenderer {
+            model: "broken.glb".into(),
+        },
+    ));
+    let data = target.world_data();
+    let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
+    let catalog = SceneCatalog::from_world_paths(
+        "Scenes/room.json",
+        ["Scenes/room.json", "Scenes/target.json"],
+    );
+    runner.set_scene_source(catalog, "Scenes/room.json".into(), 100, move |_| {
+        Ok(data.clone())
+    });
+    runner.step().unwrap();
+    assert_eq!(
+        runner.scene_generation(),
+        0,
+        "损坏资源不能替换正在运行的世界"
+    );
+    assert!(runner.world().is_alive(actor));
+    assert_eq!(runner.script_count(), 1);
+    assert_eq!(&*runner.current_scene().unwrap(), "Scenes/room.json");
+}
+
+#[test]
+fn loading_scene_tickets_do_not_survive_cancel_replacement_or_activation() {
+    use xgc_host::LoadPhase::*;
+    let mut world = World::new();
+    let actor = world.spawn((Transform::default(),));
+    let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(None, &[]));
+    let mut next = World::new();
+    for _ in 0..2 {
+        next.spawn((
+            Transform::default(),
+            xgc_world::MeshRenderer {
+                model: "builtin://cube".into(),
+            },
+        ));
+    }
+    let data = Rc::new(RefCell::new(next.world_data()));
+    let disk = data.clone();
+    runner.set_scene_source(
+        SceneCatalog::from_world_paths("a", ["a", "b"]),
+        "a".into(),
+        10,
+        move |_| Ok(disk.borrow().clone()),
+    );
+    let status = |runner: &ScriptedRunner| runner.scene_loads().next().unwrap().clone();
+    let one = runner.prepare_scene("b").unwrap();
+    assert_eq!(status(&runner).phase, Requested);
+    runner.step().unwrap();
+    assert_eq!(status(&runner).phase, Preparing);
+    assert_eq!(status(&runner).total, 1);
+    assert!(!runner.activate_scene(one));
+    let two = runner.prepare_scene("b").unwrap();
+    assert!(!runner.cancel_scene(one));
+    assert_eq!(runner.scene_loads().nth(1).unwrap().phase, Cancelled);
+    runner.step().unwrap();
+    runner.step().unwrap();
+    assert_eq!(status(&runner).phase, Ready);
+    assert!(status(&runner).model_bytes > 0);
+    assert!(runner.prepare_scene("not-registered").is_err());
+    assert!(!runner.activate_scene(one));
+    assert!(runner.activate_scene(two));
+    assert!(runner.cancel_scene(two));
+    runner.step().unwrap();
+    assert_eq!(runner.scene_generation(), 0);
+    assert!(runner.world().is_alive(actor));
+    for changed in [true, false] {
+        let ticket = runner.prepare_scene("b").unwrap();
+        for _ in 0..3 {
+            runner.step().unwrap();
+        }
+        assert!(runner.activate_scene(ticket));
+        assert!(!runner.activate_scene(ticket));
+        assert_eq!(status(&runner).phase, Activating);
+        assert_eq!(runner.scene_generation(), 0);
+        if changed {
+            data.borrow_mut().revision += 1;
+        }
+        runner.step().unwrap();
+        if changed {
+            assert_eq!(status(&runner).phase, Failed);
+            assert!(runner.world().is_alive(actor));
+            assert_eq!(
+                status(&runner).error,
+                Some("Scene changed since preparation")
+            );
+        } else {
+            assert_eq!(runner.scene_generation(), 1);
+            assert_eq!(status(&runner).phase, Active);
+            assert!(!runner.cancel_scene(ticket));
+            assert_eq!(runner.world().len(), 2);
+        }
+    }
+    for _ in 0..72 {
+        let ticket = runner.prepare_scene("a").unwrap();
+        assert!(runner.cancel_scene(ticket));
+    }
+    assert_eq!(runner.scene_loads().count(), 64);
+    runner.step().unwrap();
+    assert_eq!(runner.scene_generation(), 1);
+}
+
+#[test]
+fn loading_scene_rechecks_scripts_without_executing_the_candidate() {
+    use xgc_host::LoadPhase;
+    let root = Assets(std::env::temp_dir().join(format!(
+            "xgc_load_recheck_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        )));
+    fs::create_dir_all(&root.0).unwrap();
+    let file = root.0.join("start.lua");
+    fs::write(&file, "function start(ctx) end").unwrap();
+    let mut target = World::new();
+    target.spawn((Script {
+        paths: vec!["start.lua".into()],
+    },));
+    let data = target.world_data();
+    let (mut runner, _) =
+        ScriptedRunner::with_assets(World::new(), asset_paths(Some(&root.0), &[]));
+    runner.set_scene_source(
+        SceneCatalog::from_world_paths("a", ["a", "b"]),
+        "a".into(),
+        5,
+        move |_| Ok(data.clone()),
+    );
+    let ticket = runner.prepare_scene("b").unwrap();
+    runner.step().unwrap();
+    runner.step().unwrap();
+    assert_eq!(runner.script_count(), 0);
+    assert!(runner.activate_scene(ticket));
+    fs::write(&file, "function !").unwrap();
+    runner.step().unwrap();
+    assert_eq!(runner.scene_generation(), 0);
+    assert_eq!(runner.script_count(), 0);
+    let failure = runner.scene_loads().next().unwrap();
+    assert_eq!(failure.phase, LoadPhase::Failed);
+    assert!(failure.asset.as_ref().unwrap().contains("start.lua"));
+    fs::write(&file, "function start(ctx) end").unwrap();
+    let retry = runner.prepare_scene("b").unwrap();
+    runner.step().unwrap();
+    runner.step().unwrap();
+    assert!(runner.activate_scene(retry));
+    runner.step().unwrap();
+    assert_eq!(runner.script_count(), 0);
+    runner.step().unwrap();
+    assert_eq!(runner.script_count(), 1);
+}

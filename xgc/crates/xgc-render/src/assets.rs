@@ -291,7 +291,7 @@ impl MeshCache {
     }
 
     /// HUD 与体检、打包共用项目直达规则，解析和解码的结果由 Renderer 缓存。
-    pub(crate) fn load_ui_image(&self, reference: &str) -> Option<ImageData> {
+    pub fn load_ui_image(&self, reference: &str) -> Option<ImageData> {
         let path = self.reader.paths.resolve_direct(reference).ok()?;
         ImageData::decode(&path, &self.reader.paths.read_file(&path).ok()?).ok()
     }

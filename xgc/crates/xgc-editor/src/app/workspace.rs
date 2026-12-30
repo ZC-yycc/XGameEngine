@@ -284,7 +284,9 @@ impl EditorApp<'_> {
             ui.separator();
             let room = ui.available_width();
             let mut open = None;
-            let current = self.state.current_scene();
+            // 切关只替换运行副本。标签跟随层级，保存目标仍由编辑场景决定。
+            let current = self.state.diagnostic_scene();
+            let playing=self.state.is_playing();
             if self.state.scenes().len() == 0 {
                 let name = self
                     .state
@@ -307,7 +309,7 @@ impl EditorApp<'_> {
                                         .file_stem()
                                         .and_then(|s| s.to_str())
                                         .unwrap_or(path);
-                                    let active = current == Some(path);
+                                    let active = current == path;
                                     let tab = tool(
                                         ui,
                                         Icon::Layers,
@@ -315,9 +317,15 @@ impl EditorApp<'_> {
                                         if active { GOLD } else { MUTED },
                                         active,
                                     )
-                                    .on_hover_text(path);
+                                    .on_hover_text(if playing {
+                                        format!("{path}\nUse Window > Scene Loading to test a scene during Play.")
+                                    } else { path.to_owned() });
                                     if tab.clicked() && !active {
-                                        open = Some(path.to_owned());
+                                        if playing {
+                                            self.status=Some("Use Window > Scene Loading during Play".into());
+                                        } else {
+                                            open = Some(path.to_owned());
+                                        }
                                     }
                                 }
                             });

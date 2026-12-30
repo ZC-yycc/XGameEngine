@@ -77,6 +77,14 @@ pub(super) fn workspace(reference: &str) -> (Scratch, HierarchyUi<'static>) {
     for dir in ["Resources", "Scripts", "Library"] {
         fs::create_dir_all(tmp.0.join(dir)).unwrap();
     }
+    // Spinner 同时引用蓝色材质，作为候选场景必须具备完整依赖。
+    for file in ["BlueGloss.mat", "BlueGloss.mat.meta"] {
+        fs::copy(
+            src.join("Resources/Materials").join(file),
+            tmp.0.join("Resources").join(file),
+        )
+        .unwrap();
+    }
     for file in ["Beep.wav", "Beep.wav.meta"] {
         fs::copy(
             src.join("Resources/Audio").join(file),
@@ -591,6 +599,7 @@ fn switched_scene_waits_for_its_own_first_gain() {
     ui.app.state.play(Default::default()).unwrap();
     ui.app.state.pause();
     ui.app.state.step().unwrap();
+    assert_eq!(ui.app.state.play_scene_generation(), Some(1));
     ui.app.state.select(Some(EntityId::from_raw(23)));
     ui.app.field_query = "audio.gain".into();
     let view = ui.frame(vec![]);
