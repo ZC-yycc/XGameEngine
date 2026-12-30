@@ -21,6 +21,7 @@ mod personal;
 mod placement;
 mod precise;
 mod project;
+mod project_copy;
 mod project_manager;
 mod resource_picker;
 mod scene_manager;

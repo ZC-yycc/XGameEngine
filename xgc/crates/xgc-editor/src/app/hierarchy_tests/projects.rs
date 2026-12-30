@@ -23,6 +23,7 @@ mod browser;
 #[cfg(windows)]
 mod build;
 mod collect;
+mod copy;
 mod creation;
 mod docking;
 mod occlusion;

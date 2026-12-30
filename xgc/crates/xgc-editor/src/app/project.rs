@@ -237,13 +237,6 @@ impl EditorApp<'_> {
         self.orbit = Orbit::from_world(self.state.world());
     }
 
-    pub(super) fn switch_to_copy(&mut self, ctx: &egui::Context, path: &str) -> Result<(), String> {
-        self.state.save_project_as(Path::new(path.trim()))?;
-        self.status = Some(format!("Switched to project copy  {path}"));
-        self.project_changed(ctx, None);
-        Ok(())
-    }
-
     pub(super) fn remember_project(&mut self, replaced: Option<&Path>) {
         if let Some(root) = self
             .state

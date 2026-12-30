@@ -1,21 +1,21 @@
 //! 只在显式导航时读取一层目录。回填前不改动表单，不创建试探文件。
 use super::*;
 
-pub(super) struct Browser {
+pub(in crate::app) struct Browser {
     location: String,
     folder: PathBuf,
     children: Vec<PathBuf>,
     error: bool,
 }
 
-pub(super) enum Pick {
+pub(in crate::app) enum Pick {
     Stay,
     Cancel,
     Select(PathBuf),
 }
 
 impl Browser {
-    pub(super) fn new(path: &Path) -> Self {
+    pub(in crate::app) fn new(path: &Path) -> Self {
         let start = path
             .ancestors()
             .find(|p| p.is_absolute() && p.is_dir())
@@ -52,7 +52,7 @@ impl Browser {
         self.error = false;
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, opening: bool) -> Pick {
+    pub(in crate::app) fn show(&mut self, ui: &mut Ui, opening: bool) -> Pick {
         let mut next = None;
         let mut pick = Pick::Stay;
         ui.horizontal(|ui| {

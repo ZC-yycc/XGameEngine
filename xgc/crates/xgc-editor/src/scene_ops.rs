@@ -17,6 +17,31 @@ impl EditorState {
         &mut self,
         destination: impl AsRef<std::path::Path>,
     ) -> Result<(), String> {
+        let review = self.review_project_copy(destination.as_ref())?;
+        self.accept_project_copy(&review)
+    }
+
+    pub(crate) fn review_project_copy(
+        &self,
+        destination: &std::path::Path,
+    ) -> Result<xgc_store::project::CopyReview, String> {
+        if self.is_playing() {
+            return Err("Stop Play before saving a project copy".into());
+        }
+        let (Some(project), Some(scene), Some(file)) = (&self.project, &self.scene, &self.file)
+        else {
+            return Err("Open a registered project scene first".into());
+        };
+        let draft = self.is_dirty().then(|| self.world.world_data());
+        project
+            .review_copy(destination, scene, &file.path, &file.bytes, draft.as_ref())
+            .map_err(|err| err.to_string())
+    }
+
+    pub(crate) fn accept_project_copy(
+        &mut self,
+        review: &xgc_store::project::CopyReview,
+    ) -> Result<(), String> {
         if self.is_playing() {
             return Err("Stop Play before saving a project copy".into());
         }
@@ -26,13 +51,7 @@ impl EditorState {
         };
         let draft = self.is_dirty().then(|| self.world.world_data());
         let copied = project
-            .copy_project(
-                destination.as_ref(),
-                scene,
-                &file.path,
-                &file.bytes,
-                draft.as_ref(),
-            )
+            .copy_project(review, scene, &file.path, &file.bytes, draft.as_ref())
             .map_err(|err| format!("Cannot save project copy. {err}"))?;
         let next = Self::open(&copied)
             .map_err(|err| format!("Project copied but could not open. {err}"))?;

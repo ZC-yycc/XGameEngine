@@ -22,6 +22,7 @@ pub(super) enum Tab {
     PrefabReview,
     Placement,
     Projects,
+    Copy,
     Resources,
     Preferences,
     Project,
@@ -40,6 +41,7 @@ impl Tab {
             Self::Occlusion => "Occlusion",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
+            Self::Copy => "Save Project As",
             Self::Projects => "Project Manager",
             Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
@@ -64,6 +66,7 @@ pub(super) struct Windows {
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) review: Option<Box<super::apply_review::Review>>,
     pub(super) gallery: super::project_manager::Gallery,
+    pub(super) copy: Option<Box<super::project_copy::CopyPanel>>,
     pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
@@ -151,6 +154,8 @@ impl Windows {
 
     pub(super) fn reset_project(&mut self) {
         self.close(Tab::Projects);
+        self.close(Tab::Copy);
+        self.copy = None;
         self.manager = None;
         self.groups.standalone();
         self.zoom = None;
@@ -254,6 +259,7 @@ impl EditorApp<'_> {
                 Tab::PrefabReview,
                 Tab::Placement,
                 Tab::Projects,
+                Tab::Copy,
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
@@ -292,6 +298,7 @@ impl EditorApp<'_> {
 
     fn request_tab(&mut self, tab: Tab) {
         match tab {
+            Tab::Copy => self.request_project_copy(),
             Tab::Projects => self.request_projects(),
             Tab::Scenes => self.request_scene_manager(),
             #[cfg(windows)]
@@ -313,7 +320,10 @@ impl EditorApp<'_> {
                 .resizable(true)
                 .height_range(212.0..=(h * 0.62).max(216.))
                 .default_height(
-                    if matches!(tab, Tab::Resources | Tab::PrefabReview | Tab::Projects) {
+                    if matches!(
+                        tab,
+                        Tab::Resources | Tab::PrefabReview | Tab::Projects | Tab::Copy
+                    ) {
                         (h * 0.58).clamp(250., 410.)
                     } else {
                         (h * 0.45).clamp(250., 360.)

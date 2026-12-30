@@ -14,7 +14,6 @@ pub(super) enum Prompt {
 enum Destination {
     Stay,
     Scene(String, Option<Box<Usage>>),
-    ProjectCopy,
     Switch(ProjectRequest),
     Close,
 }
@@ -80,34 +79,22 @@ impl ScenePrompt {
                 ui.spacing_mut().item_spacing.y = 9.;
                 let (title, save, discard) = match self.destination {
                     Destination::Stay => ("Save Scene", "Save File", None),
-                    Destination::ProjectCopy => ("Save Project As", "Save and Switch", None),
                     Destination::Scene(..) | Destination::Switch(_) => {
                         ("Unsaved Changes", "Save and Open", Some("Discard and Open"))
                     }
-                    Destination::Close => ("Unsaved Changes", "Save and Close", Some("Discard and Close")),
+                    Destination::Close => (
+                        "Unsaved Changes",
+                        "Save and Close",
+                        Some("Discard and Close"),
+                    ),
                 };
                 ui.horizontal(|ui| {
                     icon(ui, Icon::Layers, GOLD);
                     ui.label(RichText::new(title).size(18.).strong().color(INK));
                 });
-                let copying = matches!(self.destination, Destination::ProjectCopy);
-                let path = if copying {
-                    state
-                        .project
-                        .as_ref()
-                        .and_then(|p| p.manifest_path().parent())
-                } else {
-                    state.path()
-                };
+                let path = state.path();
                 if let Some(path) = path {
-                    ui.colored_label(
-                        MUTED,
-                        if copying {
-                            "Current project"
-                        } else {
-                            "Current scene"
-                        },
-                    );
+                    ui.colored_label(MUTED, "Current scene");
                     egui::Frame::none()
                         .fill(FIELD)
                         .inner_margin(9.)
@@ -121,14 +108,7 @@ impl ScenePrompt {
                             );
                         });
                 }
-                if copying {
-                    ui.label("Full path to a new folder in an existing directory");
-                    self.path_input(ui, r"D:\Games\MyGame");
-                    ui.label("Copies registered scenes, assets, controls and plugins. The copy starts with a new edit history.");
-                    if state.is_dirty() {
-                        ui.colored_label(GOLD, "Unsaved edits are saved in the new project only.");
-                    }
-                } else if path.is_none() {
+                if path.is_none() {
                     ui.label("Choose a new .json path. Existing files are protected.");
                     self.path_input(ui, r"D:\MyGame\scene.json");
                 }
@@ -143,7 +123,10 @@ impl ScenePrompt {
                     ui.add(egui::Label::new(display_path(&request.path)).wrap());
                 }
                 if state.is_playing() {
-                    ui.colored_label(GOLD, "Save and Close stops Play and saves only edits from before Play.");
+                    ui.colored_label(
+                        GOLD,
+                        "Save and Close stops Play and saves only edits from before Play.",
+                    );
                 }
                 if let Some(err) = &self.error {
                     ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
@@ -177,12 +160,6 @@ impl EditorApp<'_> {
         self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Switch(
             request,
         ))));
-    }
-
-    pub(super) fn request_project_copy(&mut self) {
-        if self.can_leave_project() {
-            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::ProjectCopy)));
-        }
     }
 
     pub(super) fn request_first_save(&mut self) {
@@ -250,10 +227,7 @@ impl EditorApp<'_> {
             // eframe 收到关闭事件默认会退出。即使对话框已打开，重复请求仍须取消。
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if let Some(Prompt::Scene(prompt)) = &mut self.prompt {
-                if matches!(
-                    prompt.destination,
-                    Destination::ProjectCopy | Destination::Switch(_)
-                ) {
+                if matches!(prompt.destination, Destination::Switch(_)) {
                     prompt.path.clear();
                     prompt.error = None;
                 }
@@ -279,7 +253,6 @@ impl EditorApp<'_> {
             Choice::Discard => LeaveScene::Discard,
         };
         let result = match &prompt.destination {
-            Destination::ProjectCopy => self.switch_to_copy(ctx, &prompt.path),
             Destination::Switch(request) => self.switch_project(
                 ctx,
                 request,

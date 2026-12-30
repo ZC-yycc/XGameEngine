@@ -422,6 +422,7 @@ impl EditorApp<'_> {
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),
+            Tab::Copy => self.project_copy(ui),
             Tab::Projects => self.show_projects(ui),
             Tab::Resources => self.show_resources(ui),
             Tab::Project => self.project_settings(ui),

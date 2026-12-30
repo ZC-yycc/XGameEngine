@@ -17,7 +17,7 @@
 - [x] [场景首帧、父子变换、拾取与手柄一致性](xgc/crates/xgc-editor/src/app/first_frame_tests.rs)
 - [x] [按模型和子树范围聚焦](xgc/acceptance/m3-mouse/README.md#模型和子树聚焦)
 - [x] [场景保存点、切场与关窗确认、文件冲突保护](xgc/docs/modules/编辑器.md#保存与离开场景)
-- [x] [工程来源、所在目录与独立另存](xgc/docs/modules/编辑器.md#独立工程回归)
+- [x] [工程来源、另存清单、可用空间与副本复核](xgc/docs/modules/编辑器.md#独立工程回归)
 - [x] [Project Manager 停靠、目录选择、创建预检与导入](xgc/docs/user-guide.md#从空文件夹创建工程)
 - [x] [最近工程检索、固定、来源与重定位](xgc/docs/user-guide.md#打开与重新定位工程)
 - [x] [模板相机预览、试玩快捷键、收集关路线编辑和跨进程试玩](xgc/acceptance/m3-mouse/README.md#从空目录制作收集关)

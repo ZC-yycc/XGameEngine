@@ -193,6 +193,7 @@ fn specify(ui: &mut HierarchyUi<'_>, path: &Path) {
     click(ui, "Save As");
     text(&ui.frame(vec![]), "Save Project As");
     ui.frame(vec![egui::Event::Text(path.display().to_string())]);
+    click(ui, "Review Copy");
 }
 
 #[test]
@@ -334,7 +335,7 @@ fn cancel_or_conflict_keeps_original_draft() {
     text(&ui.frame(vec![]), "Save Project As");
     text(
         &ui.frame(vec![]),
-        "Cannot save project copy. 格式错误：当前场景已被外部修改，请重新打开场景",
+        "Copy failed. Check the source, destination and disk space, then review again.",
     );
     click(&mut ui, "Cancel");
     assert!(!target.exists());
@@ -474,11 +475,11 @@ fn copy_refuses_stale_manifest_play_and_detached_scene() {
 }
 
 #[test]
-#[ignore = "用 XGC_SAVE_PROJECT 的已准备 XGame 验证实际插件、三档项目另存对话框和切换后的 GPU 视口"]
+#[ignore = "用 XGC_SAVE_PROJECT 的已准备 XGame 验证实际插件、三档项目另存窗口和切换后的 GPU 视口"]
 fn copy_xgame_at_three_widths() {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
-    let out = std::env::temp_dir().join("xgc-copy");
-    for width in [1280, 1440, 1920] {
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
         let dest = Scratch::new();
         let target = std::env::var_os("XGC_COPY_OUTPUT")
             .map(|dir| std::path::PathBuf::from(dir).join(format!("独立工程-{width}")))
@@ -488,49 +489,57 @@ fn copy_xgame_at_three_widths() {
         app.state
             .set_entity_position(super::EntityId::from_raw(25), [0., 0., 1.5])
             .unwrap();
-        let mut frame = super::gpu::frames(width);
-        frame(&mut app, vec![], None);
-        app.request_project_copy();
-        // 等到弹窗初次测量和居中完成再记录空输入框的按钮位置。
-        frame(&mut app, vec![], None);
+        use super::gpu::{frames_at, press};
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let shot = |name: &str| out.join(format!("copy-{name}-{width}.png"));
+        press(width, &mut frame, &mut app, "Save As", None);
         frame(&mut app, vec![], None);
         let (empty, _) = frame(&mut app, vec![], None);
-        let (screen, _) = frame(
+        frame(
             &mut app,
             vec![egui::Event::Text(target.display().to_string())],
-            Some(&out.join(format!("dialog-{width}.png"))),
+            None,
         );
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Review Copy",
+            Some(&shot("form")),
+        );
+        let screen = frame(&mut app, vec![], None).0;
         for label in [
             "Save Project As",
             "Current project",
+            "Destination",
+            "New game ID",
+            "Copy size",
+            "Free space",
             "Save and Switch",
             "Cancel",
         ] {
             text(&screen, label);
         }
-        let pos = text(&screen, "Save and Switch");
+        assert!(visible_text(&screen, "Unavailable").is_none());
         assert_eq!(
-            pos,
+            text(&screen, "Save and Switch"),
             text(&empty, "Save and Switch"),
             "输入长路径不应移动确认按钮"
         );
-        frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
-        for pressed in [true, false] {
-            frame(
-                &mut app,
-                vec![egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                }],
-                None,
-            );
+        for (action, tag) in [
+            ("Dock Right", "review"),
+            ("Maximize", "side"),
+            ("Restore", "max"),
+            ("Dock Bottom", "return"),
+        ] {
+            press(width, &mut frame, &mut app, action, Some(&shot(tag)));
+            assert!(!target.exists());
         }
+        press(width, &mut frame, &mut app, "Save and Switch", None);
         let (screen, _) = frame(
             &mut app,
             vec![],
-            Some(&out.join(format!("after-{width}.png"))),
+            Some(&out.join(format!("copy-after-{width}.png"))),
         );
         text(&screen, "Standalone");
         assert!(!app.state.can_undo() && !app.state.is_dirty());

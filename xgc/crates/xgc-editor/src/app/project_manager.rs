@@ -13,7 +13,7 @@ use xgc_store::ProjectSession;
 use xgc_world::World;
 
 mod collect;
-mod directory;
+pub(super) mod directory;
 mod recent;
 mod templates;
 pub(super) use templates::Gallery;
