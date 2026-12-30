@@ -847,6 +847,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animator_graph_`。临时工程使用展示场景 Fox、模型和原 Lua。按[检查动画状态图](../../docs/user-guide.md#检查动画状态图)复核三档。拖节点只移动目标，平移同步移动，缩放再复位必须回到原位置。点击第 1 条边检查 speed 阈值，暂停到第 151 步对照基础层与 upper 的独立参数、权重、淡入与遮罩。核对停靠、切换和截图期间状态哈希不变，停止还原、关闭重开可用且不改变场景。
 
+## 相机逐灯对照
+
+在 `xgc` 目录设置 `XGC_WINDOWS_OUTPUT` 为独立可写截图目录，运行 `cargo test --locked -p xgc-editor --lib -- --include-ignored --nocapture --test-threads=1 light_check_ camera_preview_matches_ inherited_roughness_`。
+
+1. 在 1280、1440、1920 三档从 Scene 的 View 打开 Lighting，点 Check Camera。测试场景第十盏超限，移除它的差异为零。逐盏切回前九盏，每盏都应改变实际画面。记录本机第九盏改变 10,082 / 147,456 像素，跨设备只要求有差异。
+2. 从画面 80% 处反拖到 20% 处。三档都选中 53,592 像素，仍包含全部差异。切换 Highlight Changes、换到第十盏，选区大小不变，差异回到零。重置选区，右停靠、最大化、返回，检查世界数据和撤销栈无变化。
+3. 选未启用且近裁剪面为负的相机应给出错误，修复后 Capture Again 可恢复，主相机不变。仅关灯时相机预览应更新，恢复灯光后逐字节复原。另验四种宽高比的游戏相机边缘与参数继承、覆盖和撤销。
+
 ## 灯光槽位与场景冲突
 
 从 `xgc` 执行，先将 `XGC_WINDOWS_OUTPUT` 设为独立的可写截图目录。

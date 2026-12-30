@@ -434,7 +434,7 @@ impl EditorApp<'_> {
             Tab::Gizmos => self.gizmos_panel(ui),
             Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
             Tab::Animator => self.windows.animator.draw(ui, &mut self.state),
-            Tab::Lighting => self.windows.lighting.draw(ui, &mut self.state),
+            Tab::Lighting => self.lighting_panel(ui),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

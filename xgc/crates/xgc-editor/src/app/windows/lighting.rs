@@ -5,8 +5,11 @@ use std::path::PathBuf;
 use xgc_render::{light_slots, LightSlot, MAX_LIGHTS};
 use xgc_world::{LightKind, SceneEnvironment, SceneLight};
 
+mod check;
+
 #[derive(Default)]
 pub(super) struct Panel {
+    check: Option<Box<check::Check>>,
     selected: usize,
     source: Option<Box<SceneEnvironment>>,
     draft: Option<Box<Draft>>,
@@ -108,6 +111,10 @@ impl Panel {
             }
             ui.separator();
             if editable {
+                if ui.button("Check Camera").clicked() {
+                    self.check = Some(Default::default());
+                    ui.ctx().request_repaint();
+                }
                 edit = ui.button("Edit Lighting").clicked();
                 if ui.button("Add Point").clicked() {
                     add = Some(LightKind::Point);

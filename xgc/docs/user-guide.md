@@ -414,6 +414,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 选择灯，点 **Earlier**、**Later** 或 **Make First** 立即调整顺序。注意原来最后一盏生效的灯可能被挤出。看 Scene 对比效果，按 Ctrl+Z 恢复。
 3. 用 **Edit Lighting** 修改环境色、灯名、方向或位置、光色、强度和阴影。点光还可以调半径。也可用 **Add Directional** 或 **Add Point** 新建。**Remove Light** 先标记移除，点 **Keep Light** 撤回标记。
 4. **Apply Lighting** 写入场景草稿，保存场景后才落盘。**Cancel Lighting** 放弃这次修改。隐藏后点底栏 **Light draft** 找回。Play 时只读。遇到磁盘冲突可在 **Scene Changes** 比较 **Lighting** 的三个版本，点 **Show Lighting** 查看本地场景。
+5. 停止 Play 后也可由 **Scene → View → Lighting** 进入。点 **Check Camera**，选游戏相机或其他相机。查看 512 × 288 的场景原图和去掉所选灯后的结果，不含 HUD。**Highlight Changes** 用黄色标出有变化的像素。拖框测量局部，按 **Previous Light** 或 **Next Light** 保留选区换灯，**Reset Area** 恢复全图。零变化只说明这次取景中没有可见差别。
+6. **Capture Again** 在场景变化或修复相机参数后重新取景。灯表有改动时用 **Back to Lights** 返回重选。检查不会切换主相机，也不会让候补灯接管空出的槽位。
 
 ### 回看角色运动
 

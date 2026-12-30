@@ -548,8 +548,12 @@ impl EditorApp<'_> {
             {
                 self.orbit.revisit(false);
             }
-            self.orbit
-                .view_menu(ui, self.state.world(), self.tools.grid);
+            if let Some(tab) = self
+                .orbit
+                .view_menu(ui, self.state.world(), self.tools.grid)
+            {
+                self.open_tab(tab);
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Full, "", INK, self.immersive)
                     .on_hover_text(if self.immersive {

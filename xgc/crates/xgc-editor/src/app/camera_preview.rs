@@ -80,6 +80,14 @@ impl Lens {
     }
 }
 
+pub(super) fn checked_view(
+    world: &World,
+    id: EntityId,
+    size: [u32; 2],
+) -> Result<(Mat4, [f32; 3]), &'static str> {
+    Lens::read(world, id, size).map(|lens| lens.view)
+}
+
 struct Picture {
     renderer: Renderer,
     texture: wgpu::Texture,
@@ -88,6 +96,7 @@ struct Picture {
     id: EntityId,
     lens: Lens,
     revision: u64,
+    environment: xgc_world::SceneEnvironment,
     error: Option<String>,
 }
 
@@ -223,7 +232,12 @@ impl EditorApp<'_> {
         let revision = world.revision();
         let gpu = &v.context;
         let mut picture = if let Some(mut old) = cached {
-            if old.size == size && old.revision == revision && old.id == id && old.lens == lens {
+            if old.size == size
+                && old.revision == revision
+                && old.id == id
+                && old.lens == lens
+                && &old.environment == world.environment()
+            {
                 self.camera_preview.picture = Some(old);
                 return;
             }
@@ -235,6 +249,7 @@ impl EditorApp<'_> {
             old.id = id;
             old.lens = lens;
             old.revision = revision;
+            old.environment.clone_from(world.environment());
             old
         } else {
             let (texture, handle) = Self::viewport_texture(gpu, painter, size);
@@ -246,6 +261,7 @@ impl EditorApp<'_> {
                 id,
                 lens,
                 revision,
+                environment: world.environment().clone(),
                 error: None,
             }
         };

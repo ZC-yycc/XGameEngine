@@ -267,3 +267,167 @@ fn light_slots_pixels_confirm_the_cutoff_at_three_sizes() {
         assert!(!app.state.is_dirty());
     }
 }
+#[test]
+fn light_check_open_from_scene_and_return_without_editing_lights() {
+    let tmp = setup();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    for label in ["View", "Lighting", "Check Camera"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Camera Check");
+    click(&mut ui, "Back to Lights");
+    text(&ui.frame(vec![]), "Lamp 9");
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+}
+
+#[test]
+#[ignore = "真实 GPU 和 XGC_WINDOWS_OUTPUT。逐槽读回，真实鼠标反向拖动同一选区。"]
+fn light_check_camera_pair_and_mouse_area_at_three_widths() {
+    use super::{
+        egui,
+        gpu::{frames_at, pointer, press},
+        EditorApp,
+    };
+    use std::{path::PathBuf, time::Instant};
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let measured = |screen: &egui::FullOutput| {
+        let line = screen
+            .shapes
+            .iter()
+            .find_map(|item| {
+                let egui::Shape::Text(label) = &item.shape else {
+                    return None;
+                };
+                label.galley.text().strip_prefix("Changed   ")
+            })
+            .expect("未显示差异像素");
+        let (a, b) = line.split_once(" / ").unwrap();
+        (
+            a.parse::<usize>().unwrap(),
+            b.trim_end_matches(" px").parse::<usize>().unwrap(),
+        )
+    };
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let tmp = setup();
+        let mut app = EditorApp::new(EditorState::open(&tmp.0).unwrap(), Default::default());
+        let before = app.state.world().world_data();
+        let mut frame = frames_at(w, h, Instant::now);
+        let shot = |tag: &str| out.join(format!("{tag}-{w}.png"));
+        press(w, &mut frame, &mut app, "View", None);
+        press(w, &mut frame, &mut app, "Lighting", Some(&shot("view")));
+        press(w, &mut frame, &mut app, "Check Camera", None);
+        let view = frame(&mut app, vec![], Some(&shot("excluded"))).0;
+        text(&view, "Without light #10");
+        assert_eq!(measured(&view), (0, 512 * 288));
+        press(w, &mut frame, &mut app, "Previous Light", None);
+        let view = frame(&mut app, vec![], Some(&shot("included"))).0;
+        text(&view, "Without light #9");
+        let result = measured(&view);
+        eprintln!("{w} camera slot 9 {result:?}");
+        assert!(result.0 > 0);
+        let rect = view
+            .shapes
+            .iter()
+            .find_map(|item| {
+                let r = item.shape.visual_bounding_rect();
+                (matches!(item.shape, egui::Shape::Mesh(_) | egui::Shape::Rect(_))
+                    && r.width() > 140.
+                    && (r.aspect_ratio() - 16. / 9.).abs() < 0.01)
+                    .then_some(r)
+            })
+            .expect("找不到取景图");
+        let a = rect.min + rect.size() * 0.8;
+        let b = rect.min + rect.size() * 0.2;
+        for events in [
+            vec![egui::Event::PointerMoved(a)],
+            vec![pointer(a, true)],
+            vec![egui::Event::PointerMoved(b)],
+            vec![pointer(b, false)],
+        ] {
+            frame(&mut app, events, None);
+        }
+        let view = frame(&mut app, vec![], Some(&shot("area"))).0;
+        let cropped = measured(&view);
+        eprintln!("{w} camera crop {cropped:?}");
+        assert_eq!(cropped, (result.0, 53592));
+        press(w, &mut frame, &mut app, "Highlight Changes", None);
+        let mask = frame(&mut app, vec![], Some(&shot("mask"))).0;
+        text(&mask, "Changed pixels");
+        if w == 1280 {
+            text(&mask, "Without light #9");
+        }
+        assert_eq!(measured(&mask), cropped);
+        press(w, &mut frame, &mut app, "Highlight Changes", None);
+        press(w, &mut frame, &mut app, "Next Light", None);
+        assert_eq!(measured(&frame(&mut app, vec![], None).0), (0, cropped.1));
+        press(w, &mut frame, &mut app, "Reset Area", None);
+        for i in (1..=9).rev() {
+            press(w, &mut frame, &mut app, "Previous Light", None);
+            let measured = measured(&frame(&mut app, vec![], None).0);
+            assert!(
+                measured.0 > 0 && measured.1 == 512 * 288,
+                "{w} slot {i}: {measured:?}"
+            );
+        }
+        press(w, &mut frame, &mut app, "Dock Right", None);
+        press(w, &mut frame, &mut app, "Maximize", Some(&shot("side")));
+        press(
+            w,
+            &mut frame,
+            &mut app,
+            "Back to Lights",
+            Some(&shot("max")),
+        );
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+    }
+}
+
+#[test]
+#[ignore = "真实 GPU 与临时工程，切换未启用的相机，修复非法裁剪面"]
+fn light_check_inactive_camera_and_invalid_lens_do_not_change_game_selection() {
+    use super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    use xgc_world::{Camera, GlobalTransform, Transform};
+    let tmp = setup();
+    let mut state = EditorState::open(&tmp.0).unwrap();
+    let (active, mut camera, pose) = state.world().active_camera().unwrap();
+    camera.active = false;
+    camera.near = -1.;
+    let t = Transform {
+        position: pose.position,
+        ..Default::default()
+    };
+    let other = state.world.spawn((
+        super::name("Aux"),
+        camera,
+        t,
+        GlobalTransform::from_local(&t),
+    ));
+    let id = state.world.entity(other).unwrap();
+    let mut app = EditorApp::new(state, Default::default());
+    let mut frame = frames_at(1280, 720, std::time::Instant::now);
+    for label in ["View", "Lighting", "Check Camera"] {
+        press(1280, &mut frame, &mut app, label, None);
+    }
+    press(
+        1280,
+        &mut frame,
+        &mut app,
+        &format!("Game camera   #{active}"),
+        None,
+    );
+    press(1280, &mut frame, &mut app, &format!("#{id}   Aux"), None);
+    text(
+        &frame(&mut app, vec![], None).0,
+        "Near plane must be positive",
+    );
+    app.state.world.get_mut::<Camera>(other).unwrap().near = 0.1;
+    press(1280, &mut frame, &mut app, "Capture Again", None);
+    text(&frame(&mut app, vec![], None).0, "Without light #10");
+    assert_eq!(app.state.world().active_camera().unwrap().0, active);
+    assert!(!app.state.world().get::<Camera>(other).unwrap().active);
+    assert!(!app.state.can_undo());
+}

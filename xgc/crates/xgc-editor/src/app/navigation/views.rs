@@ -75,7 +75,8 @@ impl Orbit {
         ui: &mut egui::Ui,
         world: &xgc_world::World,
         step: f32,
-    ) {
+    ) -> Option<crate::app::windows::Tab> {
+        let mut open = None;
         ui.menu_button("View", |ui| {
             ui.set_min_width(190.);
             if ui.button("Reset View    Home").clicked() {
@@ -108,6 +109,10 @@ impl Orbit {
                 ui.close_menu();
             }
             ui.separator();
+            if ui.button("Lighting").clicked() {
+                open = Some(crate::app::windows::Tab::Lighting);
+                ui.close_menu();
+            }
             ui.label("Shading");
             for pair in MODES.chunks(2) {
                 ui.horizontal(|ui| {
@@ -169,6 +174,7 @@ impl Orbit {
                 }
             }
         });
+        open
     }
 
     fn compass(&self, rect: Rect) -> Option<Compass> {
