@@ -270,9 +270,13 @@ impl Draft {
         }
         for group in users.values().filter(|v| v.len() > 1) {
             for (row, binding) in group {
-                rows[*row].shared |= group
-                    .iter()
-                    .any(|(other, b)| row != other && binding.overlaps(b));
+                let context = map.context(rows[*row].target.name());
+                let shared = group.iter().any(|(other, b)| {
+                    row != other
+                        && binding.overlaps(b)
+                        && context.overlaps(map.context(rows[*other].target.name()))
+                });
+                rows[*row].shared |= shared;
             }
         }
         rows

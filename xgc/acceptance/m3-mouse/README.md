@@ -565,7 +565,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_proj
 
 ## 工程输入表
 
-在 `xgc` 目录设置 `XGC_WINDOWS_OUTPUT` 为新的输出目录，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture input_author_`。按[制作工程输入表](../../docs/user-guide.md#制作工程输入表)核对 1280×720、1440×900 和 1920×1080 的底部、右侧及冲突提示。把 Jump 与 Use 同时绑定到 South，再将 Use 改成 East。创建文件时原清单保持不变，保存并重开 Play 后，按 East 只能触发 Use。另验重名、同名元数据、非法路径、来源和新文件在确认前被改写、放弃与继续编辑。 右侧停靠后拖宽 Hierarchy 60 点，点击 View 中心偏右 8 点，必须展开 Reset View 菜单。用同一命令把筛选词换成 `preview_boundary_`，验证暂停状态下将 Scene 与 Game 分隔线向上拉 80 点、双击恢复等分，步数不变。
+在 `xgc` 目录设置 `XGC_WINDOWS_OUTPUT` 为新的输出目录，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture input_author_`。按[制作工程输入表](../../docs/user-guide.md#制作工程输入表)核对 1280×720、1440×900 和 1920×1080 的底部、右侧及冲突提示。将 Jump 设为 Gameplay，Use 设为 Always，两个动作同时绑定到 South 应提示共用。切换 Use 至 Paused Menu，确认提示消失，两个下拉框均完整可见。再将 Use 改成 East。创建文件时原清单保持不变，保存并重开 Play 后，核对两者的范围和按键，再跑[暂停切换](../dawnline/README.md#游戏内输入范围)。另验重名、同名元数据、非法路径、来源和新文件在确认前被改写、放弃与继续编辑。 右侧停靠后拖宽 Hierarchy 60 点，点击 View 中心偏右 8 点，必须展开 Reset View 菜单。用同一命令把筛选词换成 `preview_boundary_`，验证暂停状态下将 Scene 与 Game 分隔线向上拉 80 点、双击恢复等分，步数不变。
 
 ## 工程设置
 

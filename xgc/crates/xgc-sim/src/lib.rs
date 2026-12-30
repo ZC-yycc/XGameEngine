@@ -53,8 +53,8 @@ pub use character_kcc::{
     SLIDE_BAND_DEGREES,
 };
 pub use input::{
-    ActionInput, Axis, Binding, BindingTarget, Combo, InputEdge, InputEdges, InputMap, InputState,
-    KeyCode, MouseButton, PadAxis, PadButton, PadState,
+    ActionInput, Axis, Binding, BindingTarget, Combo, InputContext, InputEdge, InputEdges,
+    InputMap, InputState, KeyCode, MouseButton, PadAxis, PadButton, PadState,
 };
 pub use mixer::{audio_pitch, write_wav_mono, SoftwareMixer, PITCH_RANGE};
 pub use particles::{ParticleStats, ParticleSystem};

@@ -50,6 +50,128 @@ impl Drop for InputScript {
 }
 
 #[test]
+fn input_context_reuses_space_for_pause_and_resume_only_after_release() {
+    let map = InputMap::parse_ron(
+        r#"InputMap(
+        actions:{"Jump":[Key(Space)],"Resume":[Key(Space)]},
+        axes:{"Move":(positive:[Key(KeyD)])},
+        contexts:{"Jump":Gameplay,"Resume":PausedMenu,"Move":Gameplay}
+    )"#,
+    )
+    .unwrap();
+    let mut game = InputScript::new(
+        "contexts",
+        r#"
+    function update(ctx)
+        assert(not action_pressed(ctx,"Resume") and not action_down(ctx,"Resume"),"menu active during gameplay")
+        if action_pressed(ctx,"Jump") then
+            assert(axis(ctx,"Move")==1)
+            set_game_paused(ctx,true)
+        else
+            assert(not action_down(ctx,"Jump") and axis(ctx,"Move")==0 and not action_released(ctx,"Jump"))
+        end
+    end
+    function paused_update(ctx)
+        assert(not action_pressed(ctx,"Jump") and not action_down(ctx,"Jump") and axis(ctx,"Move")==0)
+        if action_pressed(ctx,"Resume") then
+            assert(action_down(ctx,"Resume"))
+            set_game_paused(ctx,false)
+        else
+            assert(not action_down(ctx,"Resume") and not action_released(ctx,"Resume"))
+        end
+    end"#,
+    );
+    let held = InputState {
+        keys: [KeyCode::Space, KeyCode::KeyD].into(),
+        ..Default::default()
+    };
+    for pressed in [true, true, false, true, true, false] {
+        let empty = InputState::default();
+        game.runner
+            .apply_input(&map, if pressed { &held } else { &empty });
+        game.runner.step().unwrap();
+    }
+    #[cfg(feature = "window-input")]
+    {
+        let mut input = xgc_host::window::WindowInput::default();
+        for state in [true, true, false, true, true, false] {
+            input.key(KeyCode::Space, state);
+            input.key(KeyCode::KeyD, state);
+            game.runner.step_window(Some(&map), &mut input).unwrap();
+        }
+    }
+}
+
+#[test]
+#[cfg(feature = "window-input")]
+fn input_context_player_conflicts_require_overlapping_modes() {
+    use xgc_host::window::{InputDevice, SettingsMenu};
+    let mut game = InputScript::new("context_conflicts", "");
+    let mut map = Some(
+        InputMap::parse_ron(
+            r#"(
+        actions:{"Jump":[Key(Space),Pad(South)],"Resume":[Key(Space),Pad(South)]},
+        axes:{"Move":(positive:[Key(Space)])},
+        contexts:{"Jump":Gameplay,"Resume":PausedMenu,"Move":Gameplay}
+    )"#,
+        )
+        .unwrap(),
+    );
+    let mut menu = SettingsMenu::new(&game.runner, &mut map);
+    menu.open(&mut game.runner);
+    let keys = menu.bindings(InputDevice::Keyboard);
+    assert!(keys[0].shared && keys[3].shared);
+    assert!(!keys[1].shared);
+    assert!(menu
+        .bindings(InputDevice::Controller)
+        .iter()
+        .all(|row| !row.shared));
+}
+
+#[test]
+fn input_context_new_chord_uses_held_modifier_without_triggering_its_own_action() {
+    use KeyCode::*;
+    let map = InputMap::parse_ron(
+        r#"(
+        actions:{"Check":[Combo((key:KeyD,control:true))],"Hold":[Key(ControlLeft)]},
+        contexts:{"Check":PausedMenu,"Hold":PausedMenu}
+    )"#,
+    )
+    .unwrap();
+    let mut game = InputScript::new(
+        "held_modifier",
+        r#"
+    function update(ctx)
+        set_game_paused(ctx,true)
+    end
+    function paused_update(ctx)
+        assert(not action_down(ctx,"Hold") and not action_pressed(ctx,"Hold"))
+        assert(action_pressed(ctx,"Check") and action_down(ctx,"Check"),"fresh chord must be held")
+    end"#,
+    );
+    for keys in [vec![ControlLeft], vec![ControlLeft, KeyD]] {
+        game.runner.apply_input(
+            &map,
+            &InputState {
+                keys: keys.into_iter().collect(),
+                ..Default::default()
+            },
+        );
+        game.runner.step().unwrap();
+    }
+}
+
+#[test]
+fn input_context_rejects_missing_and_ambiguous_targets() {
+    for text in [
+        r#"(contexts:{"Ghost":Gameplay})"#,
+        r#"(actions:{"Move":[]},axes:{"Move":()},contexts:{"Move":PausedMenu})"#,
+    ] {
+        assert!(InputMap::parse_ron(text).unwrap_err().contains("唯一"));
+    }
+}
+
+#[test]
 fn chord_release_is_only_sent_to_the_pressed_combination() {
     use KeyCode::*;
     let map = InputMap::parse_ron(

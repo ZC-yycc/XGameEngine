@@ -141,12 +141,38 @@ pub struct Axis {
     pub negative: Vec<Binding>,
 }
 
+/// 由游戏自身的暂停状态决定，和编辑器的暂停、单步无关。
+#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
+pub enum InputContext {
+    #[default]
+    Always,
+    Gameplay,
+    PausedMenu,
+}
+
+impl InputContext {
+    pub fn active(self, paused: bool) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Gameplay => !paused,
+            Self::PausedMenu => paused,
+        }
+    }
+
+    pub fn overlaps(self, other: Self) -> bool {
+        self == other || self == Self::Always || other == Self::Always
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub struct InputMap {
     #[serde(default)]
     pub actions: BTreeMap<String, Vec<Binding>>,
     #[serde(default)]
     pub axes: BTreeMap<String, Axis>,
+    /// 轴的两个方向共享作用范围。没有指定范围的动作和轴始终可用。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contexts: BTreeMap<String, InputContext>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -232,6 +258,12 @@ pub enum BindingTarget {
 }
 
 impl BindingTarget {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Action(name) | Self::Positive(name) | Self::Negative(name) => name,
+        }
+    }
+
     pub fn bindings_mut<'a>(&self, map: &'a mut InputMap) -> Option<&'a mut Vec<Binding>> {
         match self {
             Self::Action(name) => map.actions.get_mut(name),
@@ -309,6 +341,11 @@ impl InputMap {
 
     pub fn parse_ron(text: &str) -> Result<Self, String> {
         let map: Self = ron::from_str(text).map_err(|err| format!("输入映射解析失败：{err}"))?;
+        for name in map.contexts.keys() {
+            if map.actions.contains_key(name) == map.axes.contains_key(name) {
+                return Err(format!("输入范围 {name} 必须对应唯一的动作或轴"));
+            }
+        }
         for (name, bindings) in &map.actions {
             if bindings
                 .iter()
@@ -322,6 +359,10 @@ impl InputMap {
         Ok(map)
     }
 
+    pub fn context(&self, name: &str) -> InputContext {
+        self.contexts.get(name).copied().unwrap_or_default()
+    }
+
     pub fn action_names(&self) -> Vec<String> {
         self.actions.keys().cloned().collect()
     }
@@ -331,18 +372,29 @@ impl InputMap {
     }
 
     pub fn action_down(&self, name: &str, state: &InputState) -> bool {
-        self.actions
-            .get(name)
-            .is_some_and(|bindings| bindings.iter().any(|binding| held(binding, state)))
+        self.action_input(name, state, &[]).down
     }
 
     pub fn action_input(&self, name: &str, state: &InputState, edges: &[InputEdge]) -> ActionInput {
-        let mut action = ActionInput {
-            down: self.action_down(name, state),
-            ..ActionInput::default()
-        };
+        self.action_with_modifiers(name, state, edges, state.modifiers())
+    }
+
+    /// 切换范围会屏蔽仍按住的主键。新组合键的修饰位仍取自设备，与按下边沿一致。
+    pub fn action_with_modifiers(
+        &self,
+        name: &str,
+        state: &InputState,
+        edges: &[InputEdge],
+        modifiers: [bool; 3],
+    ) -> ActionInput {
         let Some(bindings) = self.actions.get(name) else {
-            return action;
+            return ActionInput::default();
+        };
+        let mut action = ActionInput {
+            down: bindings
+                .iter()
+                .any(|binding| held(binding, state, modifiers)),
+            ..ActionInput::default()
         };
         // 任一绑定的边沿都算，即使同一动作的另一绑定已经按住。
         for edge in edges.iter().copied() {
@@ -362,11 +414,21 @@ impl InputMap {
 
     /// 数字键优先，正负同时按下归零。否则取幅值最大的模拟输入，反向列表反转符号。
     pub fn axis_value(&self, name: &str, state: &InputState) -> f32 {
+        self.axis_with_modifiers(name, state, state.modifiers())
+    }
+
+    pub fn axis_with_modifiers(&self, name: &str, state: &InputState, modifiers: [bool; 3]) -> f32 {
         let Some(axis) = self.axes.get(name) else {
             return 0.0;
         };
-        let positive = axis.positive.iter().any(|binding| held(binding, state));
-        let negative = axis.negative.iter().any(|binding| held(binding, state));
+        let positive = axis
+            .positive
+            .iter()
+            .any(|binding| held(binding, state, modifiers));
+        let negative = axis
+            .negative
+            .iter()
+            .any(|binding| held(binding, state, modifiers));
         match (positive, negative) {
             (true, false) => 1.0,
             (false, true) => -1.0,
@@ -398,7 +460,7 @@ impl Combo {
     }
 }
 
-fn held(binding: &Binding, state: &InputState) -> bool {
+fn held(binding: &Binding, state: &InputState, modifiers: [bool; 3]) -> bool {
     match binding {
         Binding::Key(key) => state.keys.contains(key),
         Binding::Mouse(button) => state.mouse.contains(button),
@@ -407,9 +469,7 @@ fn held(binding: &Binding, state: &InputState) -> bool {
             .as_ref()
             .is_some_and(|pad| pad.buttons().contains(button)),
         Binding::Analog(_) => false,
-        Binding::Combo(combo) => {
-            state.keys.contains(&combo.key) && combo.matches(state.modifiers())
-        }
+        Binding::Combo(combo) => state.keys.contains(&combo.key) && combo.matches(modifiers),
     }
 }
 

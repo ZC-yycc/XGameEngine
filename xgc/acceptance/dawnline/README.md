@@ -26,6 +26,10 @@ Windows CI 跑上述命令。独占 GPU 时换新目录并加 `--gpu`，对照�
 
 实机另验。Windows 下将输出目录的 Dawnline 副本分别在编辑器 **Game** 与独立播放器中运行。连接 XInput 手柄，推住左摇杆后切换到其他窗口再返回，拔插后也重复。角色须保持静止，回中后重新推动才移动。用下方面键起跳，走完全程。不要把自动回放当成实物插拔结果。
 
+## 游戏内输入范围
+
+从仓库根执行 `python -B -X utf8 xgc/acceptance/dawnline/context_route.py <xgc-player.exe> <新输出目录> --window`。[六步记录](context_route.py)在工程副本中让空格分别触发跳跃与恢复，D 分别控制移动和选择。进入菜单后按住两键，均不能直接触发。E 始终可用。松开并在同一步重按，确认旧释放不送入新状态。回到游玩后验证按住不移动和同一步短按。对照无头和实窗日志中的 `CONTEXT OK`、轨迹、三张图及 HUD。另用 `cargo test --manifest-path xgc/Cargo.toml -p xgc-host --features editor-window --test input input_context_` 核对玩家改键冲突与无效目标。
+
 ## 触摸输入
 
 从仓库根运行 `python -B -X utf8 xgc/acceptance/dawnline/touch_route.py <xgc-player.exe> <新输出目录> --window`。在临时副本中用六步验证双指编号、位置、压力、静止、取消、同一步按下松开和主指针。核对无头与独立窗口的轨迹、第 1、3、6 步画面及 HUD。另跑 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --features editor-window --test touch` 和 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-player --lib touch_`。实机另测在 Game 中缩放与裁切触点、双指交错、触摸取消、失焦和菜单滑块。验证 HUD 每次有效点按只触发一次。

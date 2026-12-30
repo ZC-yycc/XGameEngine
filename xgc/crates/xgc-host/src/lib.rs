@@ -8,6 +8,7 @@ pub mod build;
 pub mod build_progress;
 mod clock;
 mod cooked;
+mod input_context;
 mod plugin_directory;
 pub use plugin_directory::plugin_workspace_entry;
 mod preferences;
@@ -91,6 +92,7 @@ pub struct ScriptedRunner {
     particles: ParticleSystem,
     root_motion: RootMotionLibrary,
     audio: AudioStage,
+    input_gate: input_context::InputGate,
     input_state: InputState,
     input_edges: InputEdges,
     assets: AssetPaths,
@@ -137,6 +139,7 @@ impl ScriptedRunner {
                 particles: ParticleSystem::new(),
                 root_motion,
                 audio,
+                input_gate: Default::default(),
                 input_state: InputState::default(),
                 input_edges: InputEdges::default(),
                 assets,
@@ -218,6 +221,11 @@ impl ScriptedRunner {
             paused,
         );
         self.apply_frame_end_requests();
+        if paused != self.runtime.game_paused() {
+            self.input_gate.capture(&self.input_state);
+            self.runtime.clear_actions();
+            self.runtime.clear_axes();
+        }
         Ok(frame)
     }
 
@@ -277,7 +285,8 @@ impl ScriptedRunner {
             self.input_edges.pending(),
             ([0.0; 2], [0.0; 2], [0.0; 2]),
         ));
-        Self::apply_mapped_input(&mut self.runtime, map, state, self.input_edges.pending());
+        self.input_gate
+            .apply(&mut self.runtime, map, state, self.input_edges.pending());
     }
 
     /// 只在即将执行一个固定步时取输入，边沿与 HUD 事件共享消费边界。
@@ -288,7 +297,7 @@ impl ScriptedRunner {
         input: &mut window::WindowInput,
     ) -> Result<u64, String> {
         if let Some(map) = map {
-            Self::apply_mapped_input(
+            self.input_gate.apply(
                 &mut self.runtime,
                 map,
                 input.gameplay(),
@@ -303,7 +312,10 @@ impl ScriptedRunner {
         let paused = self.runtime.game_paused();
         let result = self.step_with_ui_input(input.take_ui_input());
         if paused != self.runtime.game_paused() {
+            // 窗口负责处理手柄回中，门控只接管仍按住的键鼠。
             input.clear_pad_context();
+            self.input_gate.capture(input.gameplay());
+            input.discard_ui_edges();
         }
         result
     }
@@ -316,24 +328,10 @@ impl ScriptedRunner {
         self.runtime.clear_actions();
         self.runtime.clear_axes();
         self.runtime.clear_raw_input();
+        self.input_gate = Default::default();
         self.input_state = InputState::default();
         self.input_edges.next_step();
         self.input_edges.cancel_keys();
-    }
-
-    fn apply_mapped_input(
-        runtime: &mut ScriptRuntime,
-        map: &InputMap,
-        state: &InputState,
-        edges: &[InputEdge],
-    ) {
-        for name in map.actions.keys() {
-            let action = map.action_input(name, state, edges);
-            runtime.set_action_input(name, action.down, action.pressed, action.released);
-        }
-        for name in map.axes.keys() {
-            runtime.set_axis(name, map.axis_value(name, state));
-        }
     }
 
     fn raw_input(

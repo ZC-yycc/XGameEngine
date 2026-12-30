@@ -273,11 +273,23 @@ impl Panel {
         }
         match &self.bindings {
             Some(Ok(map)) => {
+                let show = |ui: &mut Ui, name: &str, value: String| {
+                    let context = map.context(name);
+                    if context == xgc_sim::InputContext::Always {
+                        field(ui, name, value);
+                    } else {
+                        field(
+                            ui,
+                            name,
+                            format!("{}   {value}", bindings::context_label(context)),
+                        );
+                    }
+                };
                 for (name, values) in &map.actions {
-                    field(ui, name, bindings(values));
+                    show(ui, name, bindings(values));
                 }
                 for (name, axis) in &map.axes {
-                    field(
+                    show(
                         ui,
                         name,
                         format!(

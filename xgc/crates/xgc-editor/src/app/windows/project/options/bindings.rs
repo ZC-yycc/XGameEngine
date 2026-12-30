@@ -2,7 +2,9 @@
 use super::{bindings, read_input};
 use crate::app::theme::*;
 use eframe::egui::{self, Ui};
-use xgc_sim::{Binding, BindingTarget, Combo, InputMap, KeyCode, MouseButton, PadAxis, PadButton};
+use xgc_sim::{
+    Binding, BindingTarget, Combo, InputContext, InputMap, KeyCode, MouseButton, PadAxis, PadButton,
+};
 use xgc_store::{ProjectSession, StoreError};
 
 const SOURCE_CHANGED: &str = "Source map changed. Review the current file before copying.";
@@ -10,6 +12,14 @@ pub(super) enum Outcome {
     Editing,
     Discard,
     Created(String),
+}
+
+pub(super) fn context_label(context: InputContext) -> &'static str {
+    match context {
+        InputContext::Always => "Always",
+        InputContext::Gameplay => "Gameplay",
+        InputContext::PausedMenu => "Paused Menu",
+    }
 }
 
 fn label(target: &BindingTarget) -> String {
@@ -159,9 +169,6 @@ impl MapDraft {
                 self.add(true);
             }
         });
-        if self.target.is_some() {
-            self.edit(ui);
-        }
         if create {
             match self.write(project) {
                 Ok(file) => return Outcome::Created(file),
@@ -175,6 +182,9 @@ impl MapDraft {
                 self.error = None;
             }
         }
+        if self.target.is_some() {
+            self.edit(ui);
+        }
         outcome
     }
 
@@ -183,6 +193,7 @@ impl MapDraft {
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("map-target")
                 .width(158.)
+                .truncate()
                 .selected_text(label(&target))
                 .show_ui(ui, |ui| {
                     for item in targets(&self.map) {
@@ -190,6 +201,32 @@ impl MapDraft {
                         ui.selectable_value(&mut target, item, title);
                     }
                 });
+            let name = target.name();
+            let mut context = self.map.context(name);
+            if self.map.actions.contains_key(name) && self.map.axes.contains_key(name) {
+                ui.colored_label(GOLD, "Rename the duplicate action or axis in the source to set its context.");
+            } else {
+                ui.label("Active");
+                egui::ComboBox::from_id_salt("input-context")
+                    .width(118.)
+                    .selected_text(context_label(context))
+                    .show_ui(ui, |ui| {
+                        for mode in [InputContext::Always, InputContext::Gameplay, InputContext::PausedMenu] {
+                            ui.selectable_value(&mut context, mode, context_label(mode));
+                        }
+                    })
+                    .response.on_hover_text("When this action or both axis directions are active. Paused Menu follows set_game_paused in game scripts. Editor Pause has no effect on this choice.");
+                if self.map.context(name) != context {
+                    if context == InputContext::Always {
+                        self.map.contexts.remove(name);
+                    } else {
+                        self.map.contexts.insert(name.to_owned(), context);
+                    }
+                }
+            }
+        });
+        // 右侧停靠时只剩约 440 点，设备与按键要成组换行，避免只露出按键文字。
+        ui.horizontal_wrapped(|ui| {
             let analog = !matches!(target, BindingTarget::Action(_));
             if !analog && matches!(self.binding, Binding::Analog(_)) {
                 self.binding = Binding::Pad(PadButton::South);
@@ -206,8 +243,9 @@ impl MapDraft {
             }
         });
         self.target = Some(target.clone());
+        let context = self.map.context(target.name());
         let other: Vec<_> = targets(&self.map)
-            .filter(|other| other != &target)
+            .filter(|other| other != &target && context.overlaps(self.map.context(other.name())))
             .collect();
         let current = target.bindings(&self.map).unwrap();
         if current.is_empty() {
@@ -305,6 +343,7 @@ fn pick<T: std::fmt::Debug + Copy + PartialEq>(
 ) {
     egui::ComboBox::from_id_salt("map-binding")
         .width(115.)
+        .truncate()
         .selected_text(format!("{current:?}"))
         .show_ui(ui, |ui| {
             for option in options {

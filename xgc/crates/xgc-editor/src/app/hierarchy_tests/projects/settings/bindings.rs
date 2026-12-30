@@ -61,6 +61,39 @@ fn input_author_adds_and_assigns_a_map_without_overwriting_an_existing_file() {
 }
 
 #[test]
+fn input_author_contexts_can_separate_the_same_key_in_two_modes() {
+    let project = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1280);
+    edit(&mut ui);
+    for label in ["Input", "New Map", "Action or axis name"] {
+        click(&mut ui, label);
+    }
+    enter(&mut ui, "Jump");
+    for label in [
+        "Add Action",
+        "Add Binding",
+        "Always",
+        "Gameplay",
+        "Action or axis name",
+    ] {
+        click(&mut ui, label);
+    }
+    enter(&mut ui, "Resume");
+    for label in ["Add Action", "Add Binding"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Shared with Action   Jump");
+    for label in ["Always", "Paused Menu", "New file name"] {
+        click(&mut ui, label);
+    }
+    enter(&mut ui, "Modes");
+    click(&mut ui, "Create Map File");
+    click(&mut ui, "Save Project Settings");
+    let source = fs::read_to_string(project.0.join("Modes.ron")).unwrap();
+    assert!(source.contains("Gameplay") && source.contains("PausedMenu"));
+}
+
+#[test]
 fn input_author_new_axis_works_after_project_reload() {
     let project = static_project();
     let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1440);
@@ -203,6 +236,8 @@ fn input_author_docked_copy_shared_button_and_save_at_three_sizes() {
         );
         for label in [
             "Add Action",
+            "Always",
+            "Gameplay",
             "Add Binding",
             "Keyboard",
             "Gamepad",
@@ -236,6 +271,16 @@ fn input_author_docked_copy_shared_button_and_save_at_three_sizes() {
         }
         let (screen, _) = frame(&mut app, vec![], Some(&shot("shared")));
         text(&screen, "Shared with Action   Jump");
+        press(w, &mut frame, &mut app, "Always", None);
+        press(w, &mut frame, &mut app, "Paused Menu", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("separated")));
+        assert!(super::super::super::visible_text(&screen, "Shared with Action   Jump").is_none());
+        text(&screen, "Paused Menu");
+        let south = text(&screen, "South");
+        assert!(
+            south.x + 90. <= w as f32,
+            "{w} South 选择框右端越界 {south:?}"
+        );
         press(w, &mut frame, &mut app, "Remove", None);
         press(w, &mut frame, &mut app, "South", None);
         press(w, &mut frame, &mut app, "East", None);
@@ -269,6 +314,8 @@ fn input_author_docked_copy_shared_button_and_save_at_three_sizes() {
             ..Default::default()
         };
         let map = reopened.input_map().unwrap();
+        assert_eq!(map.context("Jump"), xgc_sim::InputContext::Gameplay);
+        assert_eq!(map.context("Use"), xgc_sim::InputContext::PausedMenu);
         assert!(!map.action_down("Jump", &state));
         assert!(map.action_down("Use", &state));
     }
