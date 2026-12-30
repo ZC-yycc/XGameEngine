@@ -414,7 +414,7 @@ fn docked_windows_leave_room_for_assets_and_log_at_all_three_widths() {
         click(&mut ui, "Play Log");
         let out = ui.frame(vec![]);
         assert!(text(&out, "Audio").x < text(&out, "Search logs").x);
-        text(&out, "No Play events");
+        text(&out, "Play has not started");
         text(&out, "Language");
         click(&mut ui, "Search assets");
         enter(&mut ui, "unmatched");

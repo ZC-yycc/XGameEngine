@@ -21,11 +21,19 @@ pub(super) struct Picture {
     pub targets: xgc_render::ViewTargets,
 }
 
+struct EditView {
+    orbit: Orbit,
+    dock: Dock,
+    active: bool,
+    collision: bool,
+    immersive: bool,
+}
+
 pub(super) struct Game {
     pub(super) dock: Dock,
     pub active: bool,
     pub(super) fraction: f32,
-    edit: Option<(Orbit, Dock, bool, bool)>,
+    edit: Option<EditView>,
     pub scene_visible: bool,
     pub image: Option<Rect>,
     pub size: [u32; 2],
@@ -81,6 +89,11 @@ impl Game {
 
     pub(super) fn keyboard_focus(ctx: &egui::Context) -> bool {
         ctx.memory(|m| m.has_focus(egui::Id::new("game-input")))
+    }
+
+    pub(super) fn release_focus(&mut self, ctx: &egui::Context) {
+        ctx.memory_mut(|m| m.surrender_focus(egui::Id::new("game-input")));
+        self.focused = false;
     }
 
     fn split(&mut self, ui: &mut Ui, mut area: Rect, horizontal: bool) -> (Rect, Rect) {
@@ -314,19 +327,29 @@ impl EditorApp<'_> {
         let game = &mut self.game;
         let start = playing && game.edit.is_none();
         if start {
-            game.edit = Some((
-                self.orbit.clone(),
-                game.dock,
-                game.active,
-                self.show_collision,
-            ));
+            game.edit = Some(EditView {
+                orbit: self.orbit.clone(),
+                dock: game.dock,
+                active: game.active,
+                collision: self.show_collision,
+                immersive: self.immersive,
+            });
             if game.dock == Dock::Closed {
                 game.dock = Dock::Tabs;
             }
             game.active = true;
             game.invalidate();
         } else if !playing {
-            if let Some((orbit, dock, active, collision)) = game.edit.take() {
+            if let Some(EditView {
+                orbit,
+                dock,
+                active,
+                collision,
+                immersive,
+            }) = game.edit.take()
+            {
+                self.immersive = immersive;
+                ui.ctx().request_repaint();
                 self.show_collision = collision;
                 self.orbit = orbit;
                 game.dock = dock;

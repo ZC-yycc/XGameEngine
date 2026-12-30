@@ -251,7 +251,11 @@ fn disabled_edit_and_step_buttons_explain_the_relevant_state() {
     hint(&mut ui, "Step", "Start Play and pause to step");
     click(&mut ui, "Play");
     assert!(ui.app.state.is_playing(), "{:?}", ui.app.status);
-    hint(&mut ui, "Save", "Stop Play to edit the scene");
+    hint(
+        &mut ui,
+        "Play copy",
+        "Temporary simulation. Stop to return to your edits.",
+    );
     hint(&mut ui, "Step", "Pause to step one frame");
     click(&mut ui, "Pause");
     click(&mut ui, "Step");

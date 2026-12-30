@@ -155,7 +155,9 @@ impl Panel {
         if rows.is_empty() {
             ui.colored_label(
                 MUTED,
-                if entries.is_empty() {
+                if entries.is_empty() && state.play_log.scene.is_empty() {
+                    "Play has not started"
+                } else if entries.is_empty() {
                     "No Play events"
                 } else {
                     "No matching events"

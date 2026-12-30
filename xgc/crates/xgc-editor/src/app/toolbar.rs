@@ -4,6 +4,7 @@ use eframe::egui;
 
 use super::{theme::*, EditorApp, GizmoMode};
 
+mod feedback;
 #[cfg(test)]
 mod tests;
 
@@ -89,14 +90,34 @@ impl EditorApp<'_> {
             || self.gizmo.is_some();
         // 游戏画面已取得按键时，仍允许用原快捷键停止试玩。编辑文本、弹窗和拖动期间不抢键。
         if !blocked
-            && m.command
-            && !m.shift
-            && !m.alt
-            && pressed(Key::P)
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::P))
+            && !self
+                .state
+                .play
+                .as_ref()
+                .is_some_and(|p| p.settings.is_open())
         {
-            self.toggle_play(ctx);
-            return;
+            if game_focus && m.shift && !m.command && !m.alt && pressed(Key::Escape) {
+                ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Escape));
+                self.game.release_focus(ctx);
+                return;
+            }
+            if m.command
+                && !(m.shift && m.alt)
+                && pressed(Key::P)
+                && (self.state.is_playing() || (!m.shift && !m.alt))
+                && ctx.input_mut(|i| i.consume_key(m, Key::P))
+            {
+                if m.shift {
+                    self.pause_or_resume();
+                } else if m.alt {
+                    if self.state.is_paused() {
+                        self.single_step();
+                    }
+                } else {
+                    self.toggle_play(ctx);
+                }
+                return;
+            }
         }
         if game_focus {
             if pressed(Key::F11) {
@@ -255,88 +276,91 @@ impl EditorApp<'_> {
         }
     }
 
-    pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) -> feedback::Feedback {
+        let mut feedback = feedback::Feedback::default();
         self.shortcuts(ui.ctx());
         let editable = !self.state.is_playing() && !self.windows.exporting();
         let wide = ui.available_width() > 1100.;
         ui.horizontal(|ui| {
             ui.set_height(35.);
             ui.spacing_mut().item_spacing.x = 3.;
-            ui.add_enabled_ui(editable, |ui| {
-                for (action, symbol, label, hint, enabled) in [
-                    (
-                        Action::Save,
-                        Icon::Save,
-                        "Save",
-                        "Save Scene   Ctrl+S",
-                        true,
-                    ),
-                    (
-                        Action::Undo,
-                        Icon::Undo,
-                        "Undo",
-                        "Undo   Ctrl+Z",
-                        self.state.can_undo(),
-                    ),
-                    (
-                        Action::Redo,
-                        Icon::Redo,
-                        "Redo",
-                        "Redo   Ctrl+Y",
-                        self.state.can_redo(),
-                    ),
-                    (Action::Create, Icon::New, "Entity", "Create Entity", true),
-                    (
-                        Action::Delete,
-                        Icon::Delete,
-                        "Delete",
-                        "Delete Selection   Delete",
-                        self.state.selected().is_some() || !self.state.group().is_empty(),
-                    ),
-                ] {
-                    if matches!(action, Action::Create) {
-                        ui.separator();
-                    }
-                    let color = if matches!(action, Action::Create) {
-                        GREEN
-                    } else {
-                        INK
-                    };
-                    let disabled = if self.windows.exporting() {
-                        "Wait for export to finish"
-                    } else if self.state.is_playing() {
-                        "Stop Play to edit the scene"
-                    } else {
-                        match action {
-                            Action::Undo => "No edits to undo",
-                            Action::Redo => "No edits to redo",
-                            Action::Delete => "Select an object first",
-                            _ => hint,
+            if self.state.is_playing() {
+                feedback.clock(ui, wide);
+            } else {
+                ui.add_enabled_ui(editable, |ui| {
+                    for (action, symbol, label, hint, enabled) in [
+                        (
+                            Action::Save,
+                            Icon::Save,
+                            "Save",
+                            "Save Scene   Ctrl+S",
+                            true,
+                        ),
+                        (
+                            Action::Undo,
+                            Icon::Undo,
+                            "Undo",
+                            "Undo   Ctrl+Z",
+                            self.state.can_undo(),
+                        ),
+                        (
+                            Action::Redo,
+                            Icon::Redo,
+                            "Redo",
+                            "Redo   Ctrl+Y",
+                            self.state.can_redo(),
+                        ),
+                        (Action::Create, Icon::New, "Entity", "Create Entity", true),
+                        (
+                            Action::Delete,
+                            Icon::Delete,
+                            "Delete",
+                            "Delete Selection   Delete",
+                            self.state.selected().is_some() || !self.state.group().is_empty(),
+                        ),
+                    ] {
+                        if matches!(action, Action::Create) {
+                            ui.separator();
                         }
-                    };
-                    if ui
-                        .add_enabled_ui(enabled, |ui| {
-                            tool(
-                                ui,
-                                symbol,
-                                if wide || matches!(action, Action::Save) {
-                                    label
-                                } else {
-                                    ""
-                                },
-                                color,
-                                false,
-                            )
-                            .on_hover_text(hint)
-                            .on_disabled_hover_text(disabled)
-                            .clicked()
-                        })
-                        .inner
-                    {
-                        self.action(action);
+                        let color = if matches!(action, Action::Create) {
+                            GREEN
+                        } else {
+                            INK
+                        };
+                        let disabled = if self.windows.exporting() {
+                            "Wait for export to finish"
+                        } else {
+                            match action {
+                                Action::Undo => "No edits to undo",
+                                Action::Redo => "No edits to redo",
+                                Action::Delete => "Select an object first",
+                                _ => hint,
+                            }
+                        };
+                        if ui
+                            .add_enabled_ui(enabled, |ui| {
+                                tool(
+                                    ui,
+                                    symbol,
+                                    if wide || matches!(action, Action::Save) {
+                                        label
+                                    } else {
+                                        ""
+                                    },
+                                    color,
+                                    false,
+                                )
+                                .on_hover_text(hint)
+                                .on_disabled_hover_text(disabled)
+                                .clicked()
+                            })
+                            .inner
+                        {
+                            self.action(action);
+                        }
                     }
-                }
-            });
+                });
+            }
             ui.separator();
             ui.add_enabled_ui(!self.windows.exporting(), |ui| self.play_controls(ui));
             if self.immersive {
@@ -350,6 +374,10 @@ impl EditorApp<'_> {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.window_menu(ui);
+                if self.state.is_playing() {
+                    feedback.recent(ui);
+                    return;
+                }
                 ui.add_enabled_ui(editable, |ui| {
                     if tool(ui, Icon::Layers, "Prefabs", BLUE, self.precise_open())
                         .on_hover_text("Preview and place a prefab at exact world coordinates")
@@ -397,6 +425,7 @@ impl EditorApp<'_> {
                 });
             });
         });
+        feedback
     }
 
     fn toggle_play(&mut self, ctx: &egui::Context) {
@@ -414,6 +443,27 @@ impl EditorApp<'_> {
                 Err(err) => err,
             });
             self.poll_play_scripts(ctx, std::time::Instant::now());
+        }
+    }
+
+    fn single_step(&mut self) {
+        self.status = match self.state.step_at(self.game.size) {
+            Ok(Some(record)) => Some(format!(
+                "Step {}   State {:016x}",
+                self.state.play_log.step, record.state_hash
+            )),
+            Ok(None) => None,
+            Err(err) => Some(err),
+        };
+    }
+
+    fn pause_or_resume(&mut self) {
+        if self.state.is_paused() {
+            self.state.resume();
+            self.status = Some("Play".into());
+        } else {
+            self.state.pause();
+            self.status = Some("Paused".into());
         }
     }
 
@@ -444,35 +494,33 @@ impl EditorApp<'_> {
             self.toggle_play(ui.ctx());
         }
         if self.state.is_paused() {
-            if tool(ui, Icon::Play, "Resume", GREEN, false).clicked() {
-                self.state.resume();
-                self.status = Some("Play".to_string());
+            if tool(ui, Icon::Play, "Resume", GREEN, false)
+                .on_hover_text("Resume   Ctrl+Shift+P")
+                .clicked()
+            {
+                self.pause_or_resume();
             }
         } else if ui
             .add_enabled_ui(self.state.is_playing(), |ui| {
-                tool(ui, Icon::Pause, "Pause", GOLD, false).on_disabled_hover_text(inactive)
+                tool(ui, Icon::Pause, "Pause", GOLD, false)
+                    .on_hover_text("Pause   Ctrl+Shift+P")
+                    .on_disabled_hover_text(inactive)
             })
             .inner
             .clicked()
         {
-            self.state.pause();
-            self.status = Some("Paused".to_string());
+            self.pause_or_resume();
         }
         if ui
             .add_enabled_ui(self.state.is_paused(), |ui| {
-                tool(ui, Icon::Step, "Step", INK, false).on_disabled_hover_text(step_hint)
+                tool(ui, Icon::Step, "Step", INK, false)
+                    .on_hover_text("Advance one fixed step   Ctrl+Alt+P")
+                    .on_disabled_hover_text(step_hint)
             })
             .inner
             .clicked()
         {
-            self.status = match self.state.step_at(self.game.size) {
-                Ok(Some(record)) => Some(format!(
-                    "frame={} hash={:016x}",
-                    record.frame, record.state_hash
-                )),
-                Ok(None) => None,
-                Err(err) => Some(err),
-            };
+            self.single_step();
         }
         if ui
             .add_enabled_ui(self.state.is_playing(), |ui| {

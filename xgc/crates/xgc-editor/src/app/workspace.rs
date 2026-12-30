@@ -67,9 +67,10 @@ impl EditorApp<'_> {
         egui::TopBottomPanel::top("scene-tabs")
             .frame(frame(BASE, 10., 3.))
             .show(ctx, |ui| self.scenes_bar(ui));
-        egui::TopBottomPanel::top("xgc-toolbar")
+        let feedback = egui::TopBottomPanel::top("xgc-toolbar")
             .frame(frame(BAR, 8., 2.))
-            .show(ctx, |ui| self.toolbar(ui));
+            .show(ctx, |ui| self.toolbar(ui))
+            .inner;
         egui::TopBottomPanel::bottom("xgc-status")
             // 第一帧就给工具按钮和上下边距留好高度，避免场景下一帧缩小 5 像素。
             .min_height(29.)
@@ -163,6 +164,7 @@ impl EditorApp<'_> {
                 }
                 canvas(self, &mut view);
             });
+        feedback.draw(self);
         self.floating_precise(ctx);
         self.finish_picker_frame();
         self.source_audition.end_frame(

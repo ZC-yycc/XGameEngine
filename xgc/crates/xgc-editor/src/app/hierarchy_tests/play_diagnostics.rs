@@ -139,7 +139,12 @@ fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
         .contains("Script reload failed"));
     click(&mut ui, "Step");
     assert_eq!(x(&ui), 2.);
-    assert!(ui.app.status.as_deref().unwrap().contains("frame="));
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .starts_with("Step 2   State "));
     click(&mut ui, "Play Log");
     let log = ui.frame(vec![]);
     text(&log, "Reload failed");
@@ -379,7 +384,12 @@ fn batch_error_does_not_blame_an_arbitrary_member() {
         "Batch callbacks changed. Module state and members retained.",
     );
     click(&mut ui, "Step");
-    assert!(ui.app.status.as_deref().unwrap().contains("frame="));
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .starts_with("Step 2   State "));
 }
 
 #[test]

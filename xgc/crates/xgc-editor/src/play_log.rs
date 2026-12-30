@@ -68,9 +68,30 @@ pub(crate) struct PlayLog {
     pub entries: VecDeque<(u64, Issue)>,
     pub scene: String,
     pub step: u64,
+    pub recent: Option<(u64, String)>,
 }
 
 impl PlayLog {
+    pub fn observe(&mut self, world: &World) {
+        // 同一个碰撞会为两边各发一条有向事件，显示时固定较小编号在前。
+        if let Some(animation) = world.animation_events().last() {
+            self.recent = Some((
+                self.step,
+                format!("{}   #{}", animation.name, animation.entity),
+            ));
+        } else if let Some(hit) = world.collision_events().last() {
+            let kind = if hit.enter { "Enter" } else { "Exit" };
+            self.recent = Some((
+                self.step,
+                format!(
+                    "{kind} #{} + #{}",
+                    hit.entity.min(hit.other),
+                    hit.entity.max(hit.other)
+                ),
+            ));
+        }
+    }
+
     fn push(&mut self, issue: Issue) {
         if self.entries.len() == 256 {
             self.entries.pop_front();

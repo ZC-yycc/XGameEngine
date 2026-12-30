@@ -35,6 +35,7 @@ mod particles;
 mod personal;
 mod physics;
 mod placement;
+mod play_controls;
 mod play_diagnostics;
 mod project_copy;
 mod projects;

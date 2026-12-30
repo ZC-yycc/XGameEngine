@@ -319,6 +319,11 @@ impl PlaySession {
         let switched = self.runner.scene_generation() != generation;
         // 换场发生在步末。新场景的派生值还没经过自身系统，不能用会话总步数判定。
         self.scene_stepped = !switched && result.is_ok();
+        if self.scene_stepped {
+            log.observe(self.runner.world());
+        } else {
+            log.recent = None;
+        }
         if switched {
             self.selected = None;
             self.inspector_pin = None;
