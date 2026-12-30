@@ -36,6 +36,7 @@ pub(super) struct ScenePrompt {
 }
 
 enum Choice {
+    Review,
     Save,
     Copy,
     Discard,
@@ -134,13 +135,16 @@ impl ScenePrompt {
                     ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
                     if state.path().is_some() && state.is_dirty() && !state.is_playing() {
                         ui.horizontal_wrapped(|ui| {
+                            if ui.button("Review Changes")
+                                .on_hover_text("Stay in this scene and compare the draft with the saved and disk versions")
+                                .clicked()
+                            {
+                                choice = Some(Choice::Review);
+                            }
                             if ui.button("Save a Copy").clicked() {
                                 choice = Some(Choice::Copy);
                             }
-                            ui.colored_label(
-                                MUTED,
-                                "Save the draft elsewhere. Keep the original file.",
-                            );
+                            ui.colored_label(MUTED, "Keep the original file.");
                         });
                     }
                 }
@@ -271,6 +275,11 @@ impl EditorApp<'_> {
         ctx.request_repaint();
         let leave = match choice {
             Choice::Cancel => return,
+            Choice::Review => {
+                // 评审只保留草稿，不把之前的关闭或切场请求带进非模态窗口。
+                self.request_tab(super::windows::Tab::Changes);
+                return;
+            }
             Choice::Copy => {
                 if self.state.current_scene().is_some() {
                     self.request_project_copy();

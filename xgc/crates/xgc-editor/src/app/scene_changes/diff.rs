@@ -1,6 +1,6 @@
 //! 场景评审以实体身份、组件类型和字段名对齐。忽略序列化顺序、修订号和派生姿态的连锁变化。
 use crate::{app::theme::describe, EditorState};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::BTreeMap;
 use xgc_base::EntityId;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_world::{EntityData, GlobalTransform, SceneEnvironment, Transform};
@@ -24,9 +24,17 @@ impl Kind {
     }
 }
 
+// 冲突级别、显示文字和排序都会变。只有对象、组件与原始字段名共同标识评审目标。
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) struct Target {
+    pub id: Option<EntityId>,
+    pub component: Option<u32>,
+    pub field: Option<String>,
+}
+
 #[derive(PartialEq)]
 pub(super) struct Row {
-    pub id: Option<EntityId>,
+    pub target: Target,
     pub field: String,
     pub kind: Kind,
     pub values: [Option<String>; 3],
@@ -34,7 +42,6 @@ pub(super) struct Row {
 
 pub(super) struct Report {
     pub environment: SceneEnvironment,
-    pub path: PathBuf,
     pub revision: u64,
     pub rows: Vec<Row>,
     pub counts: [usize; 4],
@@ -54,7 +61,13 @@ fn classify<T: PartialEq>([base, local, disk]: Parts<'_, T>) -> Option<Kind> {
 }
 
 // 整个实体或组件消失时，删除与另一边的修改也必须算冲突。新增时保留各字段的明细。
-fn structure<T: PartialEq>(rows: &mut Vec<Row>, id: EntityId, label: &str, parts: Parts<'_, T>) {
+fn structure<T: PartialEq>(
+    rows: &mut Vec<Row>,
+    id: EntityId,
+    component: Option<u32>,
+    label: &str,
+    parts: Parts<'_, T>,
+) {
     if parts.iter().all(Option::is_some) {
         return;
     }
@@ -62,7 +75,11 @@ fn structure<T: PartialEq>(rows: &mut Vec<Row>, id: EntityId, label: &str, parts
         return;
     };
     rows.push(Row {
-        id: Some(id),
+        target: Target {
+            id: Some(id),
+            component,
+            field: None,
+        },
         field: label.into(),
         kind,
         values: parts.map(|item| {
@@ -92,7 +109,7 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
         if classify(items).is_none() {
             continue;
         }
-        structure(&mut rows, id, "Object", items);
+        structure(&mut rows, id, None, "Object", items);
         let mut components = BTreeMap::new();
         for (side, item) in items.into_iter().enumerate() {
             if let Some(entity) = item {
@@ -112,7 +129,7 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
                 .component_registry()
                 .get(ComponentId(key))
                 .map_or_else(|| format!("Component {key}"), |s| s.name.clone());
-            structure(&mut rows, id, &name, parts);
+            structure(&mut rows, id, Some(key), &name, parts);
             if key == GlobalTransform::ID.0 && derived && parts.iter().all(Option::is_some) {
                 continue;
             }
@@ -127,7 +144,11 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
             for (field, values) in fields {
                 if let Some(kind) = classify(values) {
                     rows.push(Row {
-                        id: Some(id),
+                        target: Target {
+                            id: Some(id),
+                            component: Some(key),
+                            field: Some(field.into()),
+                        },
                         field: format!("{name}.{field}"),
                         kind,
                         values: values.map(|v| v.map(describe)),
@@ -141,7 +162,8 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
 
 impl Row {
     pub(super) fn owner(&self) -> String {
-        self.id
+        self.target
+            .id
             .map_or_else(|| "Scene".into(), |id| format!("#{id}"))
     }
 }
@@ -210,7 +232,11 @@ impl Report {
         ];
         if let Some(kind) = classify(lighting_versions) {
             rows.push(Row {
-                id: None,
+                target: Target {
+                    id: None,
+                    component: None,
+                    field: None,
+                },
                 field: "Lighting".into(),
                 kind,
                 values: lighting_versions.map(|v| v.map(lighting)),
@@ -223,7 +249,6 @@ impl Report {
         }
         Ok(Self {
             environment: local.environment,
-            path: file.path.clone(),
             revision: state.world().revision(),
             rows,
             counts,

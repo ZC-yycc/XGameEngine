@@ -509,7 +509,7 @@ impl EditorApp<'_> {
         });
     }
 
-    fn request_tab(&mut self, tab: Tab) {
+    pub(super) fn request_tab(&mut self, tab: Tab) {
         match tab {
             #[cfg(windows)]
             Tab::Plugins => {
@@ -517,7 +517,7 @@ impl EditorApp<'_> {
                 self.open_tab(tab);
             }
             Tab::Changes => {
-                self.windows.changes = Default::default();
+                self.windows.changes.refresh_on_open();
                 self.open_tab(tab);
             }
             Tab::Copy => self.request_project_copy(),

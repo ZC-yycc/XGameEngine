@@ -218,7 +218,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 场景差异评审
 
-沿用[场景显隐与拾取锁](#场景显隐与拾取锁)的串行和截图目录设置。两个临时会话各改一个不同对象，同时给 #13 改不同名字。三档 `bottom`、`side`、`large`、`closed`、`back`、`local` 检查底部、右侧、最大化、关闭、找回、筛选和定位。三项差异要分别可点，基线、草稿和磁盘值分行可读。另验磁盘损坏与恢复、重复外部保存、锁定检查器、撤销，以及倒排实体、组件和字段后零误报。
+沿用[场景显隐与拾取锁](#场景显隐与拾取锁)的串行和截图目录设置。两个临时会话各改一个不同对象，同时给 #13 改不同名字。三档从 `failed` 的 Review Changes 进入非模态工作页。`bottom` 和 `large` 核对三列版本和值，`side` 在窄栏逐行显示，`closed`、`back`、`local` 检查关闭、找回与筛选。三项差异要分别可点。
+
+用 Show Field 定位 #14 的 `core.name.value`，核对 `field`、`return` 和 `locked`。返回须保留 #14，锁定后不能跳到 #13 的属性。另验保存、关闭、切场三条失败路径，清搜索与恢复布局后保持目标，长值换行、损坏文件修复、差异换类、原行消失、撤销和倒排数据零误报。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/changes.rs)同时检查磁盘字节和可撤销草稿。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored scene_changes_

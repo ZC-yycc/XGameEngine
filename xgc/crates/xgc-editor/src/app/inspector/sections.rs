@@ -3,6 +3,21 @@ use super::{egui, ComponentRow};
 use crate::app::theme::*;
 use std::collections::BTreeSet;
 
+// 差异页传来完整路径。按当前组件前缀匹配，不能按最后一个点猜测组件名。
+pub(super) fn property<'a>(component: &ComponentRow, query: &'a str) -> Option<&'a str> {
+    if !query.contains('.') {
+        return None;
+    }
+    let field = query
+        .strip_prefix(&component.name.to_lowercase())?
+        .strip_prefix('.')?;
+    component
+        .fields
+        .iter()
+        .any(|f| f.schema.name.to_lowercase() == field)
+        .then_some(field)
+}
+
 #[derive(Default, Clone)]
 pub(super) struct Folds {
     pub collapsed: BTreeSet<u32>,

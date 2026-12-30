@@ -234,6 +234,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn reset_scene_panels(&mut self) {
+        self.windows.changes = Default::default();
         self.windows.close(super::windows::Tab::PrefabReview);
         self.close_precise();
         self.windows.close(super::windows::Tab::Resources);

@@ -60,7 +60,7 @@
 - [x] [多选复制粘贴、原位复制、整组取景及跨分支引用](xgc/acceptance/m3-mouse/README.md#整组复制与取景)
 - [x] [层级分组、世界姿态保持和 S6 复制分组撤销](xgc/acceptance/m3-mouse/README.md#场景分组)
 - [x] [Scene 选择隔离、批量拾取锁与多选工具栏取景](xgc/acceptance/m3-mouse/README.md#隔离选择与批量拾取锁定)
-- [x] [Scene Changes 场景差异与冲突评审、材质快照稳定恢复](xgc/acceptance/m3-mouse/README.md#场景差异评审)
+- [x] [Scene Changes 保存冲突评审、字段定位与返回、材质快照稳定恢复](xgc/acceptance/m3-mouse/README.md#场景差异评审)
 - [x] [Native Plugins 静态评审与工程登记](xgc/acceptance/m3-mouse/README.md#登记原生插件)
 - [x] [原生插件引用检查和解除登记](xgc/acceptance/m3-mouse/README.md#插件移除评审)
 - [x] [原生插件宿主检查](xgc/acceptance/m3-mouse/README.md#原生插件宿主检查)

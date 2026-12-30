@@ -393,7 +393,8 @@ impl EditorApp<'_> {
                         && query == "camera"
                         && (component.id == xgc_world::Camera::ID.0
                             || component.id == xgc_world::Script::ID.0));
-                let parameters = material::parameters(&component, &query, all);
+                let property = sections::property(&component, &query);
+                let parameters = material::parameters(&component, property.unwrap_or(&query), all);
                 let methods: Vec<_> = self
                     .state
                     .component_registry()
@@ -409,7 +410,8 @@ impl EditorApp<'_> {
                     .filter(|f| !emitter || f.schema.name != "config")
                     .filter(|f| !parameters.iter().any(|p| p.contains(f)))
                     .filter(|f| {
-                        all || f.schema.name.to_lowercase().contains(&query)
+                        all || property.is_some_and(|name| f.schema.name.to_lowercase() == name)
+                            || f.schema.name.to_lowercase().contains(&query)
                             || (is_plugin && plugins::field_matches(&f.schema, &query))
                             || field_label(component.id, &f.schema.name)
                                 .is_some_and(|s| s.to_lowercase().contains(&query))
@@ -420,7 +422,8 @@ impl EditorApp<'_> {
                     })
                     .map(|field| (&field.schema, &field.value))
                     .peekable();
-                let extras = emitter && (all || particles::matches(&query));
+                let extras =
+                    emitter && (all || property == Some("config") || particles::matches(&query));
                 if !all
                     && fields.peek().is_none()
                     && parameters.is_empty()
@@ -566,7 +569,7 @@ impl EditorApp<'_> {
                                     &component,
                                     controls,
                                     &query,
-                                    all,
+                                    all || property == Some("config"),
                                     entity,
                                     &mut self.windows.particle_draft,
                                 )
