@@ -546,3 +546,38 @@ fn script_membership_is_invalidated_for_all_writable_queries() {
         assert_ne!(w.script_epoch(), detached);
     });
 }
+
+#[test]
+fn preview_entities_reads_the_final_rows_without_changing_the_world() {
+    let (mut world, id) = world_with_one();
+    let other = world.spawn((Transform::default(),));
+    let removed = world.entity(other).unwrap();
+    let before = world.world_data();
+    let mut commands = vec![
+        set_position(removed, 7.),
+        set_position(id, 1.),
+        Command::Despawn { entity: removed },
+        Command::RemoveComponent {
+            entity: id,
+            component: transform(),
+        },
+        Command::AddComponent {
+            entity: id,
+            component: ComponentData {
+                component: transform(),
+                fields: vec![],
+            },
+        },
+        set_position(id, 2.),
+    ];
+    let rows = world.preview_entities(&commands).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id(), id);
+    assert_eq!(
+        rows[0].get(transform(), "position"),
+        Some(Value::Vec3([2., 0., 0.]))
+    );
+    commands.push(set_position(removed, 3.));
+    assert!(world.preview_entities(&commands).is_err());
+    assert!(world.world_data() == before && world.key(removed) == Some(other));
+}

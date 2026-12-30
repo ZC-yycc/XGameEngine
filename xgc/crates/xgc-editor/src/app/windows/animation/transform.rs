@@ -112,8 +112,7 @@ impl Panel {
             }
         }
         if detach {
-            self.error = commands(state, id, None)
-                .and_then(|changes| state.apply_edit_plan(&state.world().plan(changes)))
+            self.error = crate::resource_ops::clips::detach(state, id)
                 .err()
                 .map(|_| (id, "Cannot clear the binding.".into()));
             return true;

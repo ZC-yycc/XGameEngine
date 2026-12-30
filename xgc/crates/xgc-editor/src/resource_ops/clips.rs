@@ -52,3 +52,75 @@ pub(crate) fn commands(
         })
         .collect())
 }
+
+pub(crate) fn detach(state: &mut EditorState, entity: EntityId) -> Result<(), String> {
+    let changes = commands(state, entity, None)?;
+    if changes.is_empty() {
+        return Ok(());
+    }
+    state.apply_edit_plan(&state.world().plan(changes))
+}
+
+/// 绑定时的检查也要覆盖反方向操作，例如先绑定再移除 Transform。
+/// 只检查可能引入冲突的目标，允许旧场景先清掉损坏的引用。
+pub(crate) fn check_plan(world: &xgc_world::World, plan: &xgc_world::Plan) -> Result<(), String> {
+    use std::collections::BTreeSet;
+    use xgc_world::Value;
+    let has_text = |value: &Value| value.as_string().is_some_and(|s| !s.is_empty());
+    let mut targets = BTreeSet::new();
+    for command in &plan.commands {
+        match command {
+            Command::SetField {
+                entity,
+                component,
+                field,
+                value,
+            } if *component == Animator::ID
+                && matches!(field.as_str(), "clip" | "root_motion" | "transform_clip")
+                && has_text(value) =>
+            {
+                targets.insert(*entity);
+            }
+            Command::AddComponent { entity, component }
+                if matches!(component.component, AnimationState::ID | Animator::ID) =>
+            {
+                targets.insert(*entity);
+            }
+            Command::RemoveComponent { entity, component } if *component == Transform::ID => {
+                targets.insert(*entity);
+            }
+            Command::Spawn { data } | Command::Replace { data }
+                if data.components.iter().any(|c| {
+                    c.component == Animator::ID
+                        && c.fields
+                            .iter()
+                            .any(|(k, v)| k == "transform_clip" && has_text(v))
+                }) =>
+            {
+                targets.insert(data.id);
+            }
+            _ => {}
+        }
+    }
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let rows = world
+        .preview_entities(&plan.commands)
+        .map_err(|_| "Cannot verify the animation changes.")?;
+    for row in rows {
+        let active = |field| row.get(Animator::ID, field).as_ref().is_some_and(has_text);
+        if !targets.contains(&row.id()) || !active("transform_clip") {
+            continue;
+        }
+        let ids = row.component_ids();
+        if !ids.contains(&Transform::ID)
+            || ids.contains(&AnimationState::ID)
+            || active("clip")
+            || active("root_motion")
+        {
+            return Err(format!("Clear Transform Clip on #{} first. This binding requires a local Transform without a model clip, root motion or state machine.", row.id()));
+        }
+    }
+    Ok(())
+}

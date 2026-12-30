@@ -79,6 +79,25 @@ impl World {
             .collect()
     }
 
+    /// 需要校验跨字段、跨组件约束时才预演整组命令。返回仍存活的受影响实体，
+    /// 全部沿用规划器的组件写入和增删顺序，不改变实体句柄、修订号或历史。
+    pub fn preview_entities(
+        &self,
+        commands: &[Command],
+    ) -> Result<Vec<EntitySnapshot>, Diagnostic> {
+        let mut planner = Planner::new(self);
+        for command in commands {
+            if let Command::SetField { entity, .. } = command {
+                // 标量通常只校验类型，此处也需要拿到实际写入后的值。
+                planner.stage(*entity)?;
+            }
+            planner.check(command)?;
+        }
+        let mut rows: Vec<_> = planner.staged.into_values().collect();
+        rows.sort_unstable_by_key(EntitySnapshot::id);
+        Ok(rows)
+    }
+
     pub fn plan(&self, mut commands: Vec<Command>) -> Plan {
         let mut planner = Planner::new(self);
         if commands.len() > 1 {

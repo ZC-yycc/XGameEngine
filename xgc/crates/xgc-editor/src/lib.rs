@@ -406,6 +406,7 @@ impl EditorState {
         if !plan.is_valid() {
             return Err(format!("Invalid command plan  {:?}", plan.diagnostics));
         }
+        resource_ops::clips::check_plan(&self.world, plan)?;
         self.world
             .apply(plan)
             .map_err(|diagnostics| format!("Command failed  {diagnostics:?}"))?;

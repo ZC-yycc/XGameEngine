@@ -503,6 +503,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 多选时展开共有的 **Clip** 字段。任一对象与局部变换剪辑冲突时整组不会写入，可先选择独立的父对象。文件在预览之后改变时点 **Refresh** 重新核对。单选时双击文件名定位到资源目录，点 **Clips** 查看引用。
 
+绑定局部剪辑后，模型动作 `clip` 和根运动 `root_motion` 只读。要改用模型动画，选中对象，在 Inspector 点 **Clear Transform Clip**。这会解除引用并重置时钟，保留剪辑文件。用 **Undo** 恢复。若打开的场景已有冲突，也可先清除变换剪辑再保存。要同时播放两类动画，可把局部剪辑放在有 Transform 的独立父对象上。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

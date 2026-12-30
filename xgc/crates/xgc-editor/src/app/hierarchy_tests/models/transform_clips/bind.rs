@@ -5,7 +5,7 @@ use super::{
 use eframe::egui;
 use std::fs;
 
-const LIFT: &str = r#"(name:"Lift",duration:1.0,translation:[(time:0.0,value:(0.0,0.0,0.0)),(time:1.0,value:(0.0,4.0,0.0))])"#;
+pub(super) const LIFT: &str = r#"(name:"Lift",duration:1.0,translation:[(time:0.0,value:(0.0,0.0,0.0)),(time:1.0,value:(0.0,4.0,0.0))])"#;
 
 #[test]
 fn transform_field_unchecked_text_cannot_break_play() {
@@ -188,15 +188,10 @@ fn transform_field_mixed_clip_requires_compatible_targets_and_repair_can_clear()
         let id = ids[1];
         ui.app.state.select(Some(id));
         ui.app.field_query = "transform_clip".into();
-        ui.app
-            .state
-            .edit_field(
-                id,
-                Animator::ID.0,
-                "transform_clip",
-                Value::String("gone.anim.ron".into()),
-            )
-            .unwrap();
+        // 模拟打开外部损坏的文件，不使用已经会拒绝制造冲突的编辑命令。
+        let world = ui.app.state.world_mut().unwrap();
+        let key = world.key(id).unwrap();
+        world.get_mut::<Animator>(key).unwrap().transform_clip = "gone.anim.ron".into();
         click(&mut ui, "Broken reference");
         click(&mut ui, "Clear Reference");
         assert_eq!(Binding::Clip.current(&ui.app.state, id), Some(""));

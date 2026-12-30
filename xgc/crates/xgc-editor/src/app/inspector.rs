@@ -31,6 +31,7 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
 }
 
 mod actions;
+mod animation;
 mod audio;
 mod compare;
 mod containers;
@@ -62,6 +63,7 @@ struct FieldEdit {
 }
 
 enum InspectorAction {
+    ClearTransformClip,
     Invoke {
         component: u32,
         method: String,
@@ -335,6 +337,7 @@ impl EditorApp<'_> {
             let ids: Vec<_> = components.iter().map(|c| c.id).collect();
             for mut component in components {
                 audio::prepare(&mut component);
+                let bound = animation::prepare(&mut component);
                 let widget = component.id == UiElement::ID.0;
                 if widget {
                     super::hud::prepare(&mut component);
@@ -455,22 +458,8 @@ impl EditorApp<'_> {
                     if folds.collapsed.contains(&component.id) {
                         return;
                     }
-                    if component.id == xgc_world::Animator::ID.0
-                        && ui
-                            .add_enabled(selected, egui::Button::new("Open Animation"))
-                            .on_disabled_hover_text("Select this object first")
-                            .clicked()
-                    {
-                        self.open_tab(super::windows::Tab::Animation);
-                    }
-                    if (component.id == xgc_world::AnimationState::ID.0
-                        || component.id == xgc_world::AnimationLayers::ID.0)
-                        && ui
-                            .add_enabled(selected, egui::Button::new("Open Animator"))
-                            .on_disabled_hover_text("Select this object first")
-                            .clicked()
-                    {
-                        self.open_tab(super::windows::Tab::Animator);
+                    if self.animation_controls(ui, component.id, selected, bound, editable) {
+                        action.get_or_insert(InspectorAction::ClearTransformClip);
                     }
                     if component.id == xgc_world::AudioSource::ID.0
                         && ui
@@ -630,6 +619,12 @@ impl EditorApp<'_> {
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
         if let Some(action) = action {
             self.status = match action {
+                InspectorAction::ClearTransformClip => Some(
+                    match crate::resource_ops::clips::detach(&mut self.state, entity) {
+                        Ok(()) => "Transform clip cleared".into(),
+                        Err(err) => err,
+                    },
+                ),
                 InspectorAction::Invoke {
                     component,
                     method,
