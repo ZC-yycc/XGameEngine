@@ -15,6 +15,7 @@ from unittest.mock import patch
 import cold
 import paired_images
 import program_image
+from s1 import window
 
 
 class ColdCapture(unittest.TestCase):
@@ -118,11 +119,11 @@ class PackageDigest(unittest.TestCase):
                 first = cold.record(out / "native-50000-1.log", "S1_COLD ")
                 self.assertGreater(first["ms"]["to_first_frame"], cold.BUDGET)
                 with self.assertRaisesRegex(SystemExit, "超过 .* 的记录有 1 份"):
-                    cold.verify(out, 5)
+                    cold.verify(out, 5, reference=window.VISIBILITY)
                 cold.verify(pairs / "s3" / side, 5, cold.CROWD_ORDER)
             self.assertEqual((root / "s1-confirm/inputs.json").read_bytes(),
                              (pairs / "s1/head/inputs.json").read_bytes())
-            cold.verify(root / "s1-confirm", 5)
+            cold.verify(root / "s1-confirm", 5, reference=window.VISIBILITY)
 
     def test_five_paired_reload_samples(self):
         data = json.loads((self.evidence / "reload.json").read_bytes())
@@ -236,7 +237,7 @@ class InstancedPipelines(unittest.TestCase):
             files["200000/Scenes/city.json"]["sha256"] = "0" * 64
             path.write_text(json.dumps(files), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "静态城输入"):
-                cold.verify(out, 5)
+                cold.verify(out, 5, reference=window.VISIBILITY)
 
     def test_paired_capture_finishes_after_failure_and_rejects_an_adapter_change(self):
         seen = []
@@ -293,11 +294,11 @@ class InstancedPipelines(unittest.TestCase):
         for side, counts in missed_counts.items():
             if counts:
                 with self.assertRaisesRegex(SystemExit, f"超过 .* 的记录有 {10 * len(counts)} 份"):
-                    cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"])
+                    cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"], reference=window.VISIBILITY)
             else:
-                cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"])
-            cold.verify(pairs / side / "repeat", 5, city_inputs=metadata["inputs"])
-        cold.verify(root / "s1", 5)
+                cold.verify(pairs / side / "first", 5, city_inputs=metadata["inputs"], reference=window.VISIBILITY)
+            cold.verify(pairs / side / "repeat", 5, city_inputs=metadata["inputs"], reference=window.VISIBILITY)
+        cold.verify(root / "s1", 5, reference=window.VISIBILITY)
         cold.verify(root / "s3", 5, cold.CROWD_ORDER)
         return metadata
 

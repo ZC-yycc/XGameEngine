@@ -245,13 +245,22 @@ fn static_city() {
     assert!(lit == pixels(), "静态场景连续两帧输出必须相同");
     let original_env = world.environment().clone();
     let mut without_ninth = original_env.clone();
-    without_ninth.lights.truncate(PACKED_LIGHT_LIMIT);
+    without_ninth.lights.truncate(POINT_LIGHTS);
     world.set_environment(without_ninth);
     assert_frame(
         renderer.render(&context, &target, &world).unwrap(),
         instances,
     );
-    assert!(lit == pixels(), "第九盏灯应在当前光源缓冲上限之外");
+    let eight = pixels();
+    let ninth_changed_pixels = lit
+        .chunks_exact(4)
+        .zip(eight.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(ninth_changed_pixels > 0, "移除第八盏点光必须改变输出");
+    if let Some(path) = &output {
+        fs::write(path.with_extension("no-ninth"), &eight).expect("保存第九盏对照失败");
+    }
     let mut no_shadow = original_env.clone();
     no_shadow.lights[0].casts_shadow = false;
     world.set_environment(no_shadow);
@@ -287,7 +296,6 @@ fn static_city() {
         "exclusive CPU submit",
         "peak VRAM",
         "disk scene deserialize and full project load",
-        "ninth light slot",
     ];
     let gpu_timings = if capture_gpu {
         let timings = gpu_timings::measure(
@@ -335,7 +343,7 @@ fn static_city() {
             "process_peak_working_set_bytes_before_readback": rss, "peak_vram_bytes": null },
         "evidence": { "world_state_hash": format!("{before_hash:016x}"), "frame_rgba8_hash": image_hash(&lit),
             "shadow_changed_pixels": shadow_changed_pixels, "points_changed_pixels": point_changed_pixels,
-            "identical_without_ninth_light": true },
+            "ninth_changed_pixels": ninth_changed_pixels, "without_ninth_rgba8_hash": image_hash(&eight) },
         "gpu": gpu_timings,
         "missing": missing
     });

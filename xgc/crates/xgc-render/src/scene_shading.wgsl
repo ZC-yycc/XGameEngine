@@ -1,6 +1,6 @@
 
 // 单帧最多参与着色的光源数；与 CPU 侧 `lights::MAX_LIGHTS` 一致。
-const MAX_LIGHTS: u32 = 8u;
+const MAX_LIGHTS: u32 = 9u;
 
 // 由带法线的专用管线在编译期置真。默认值保留没有法线时的导数回退路径。
 override HAS_VERTEX_NORMALS: bool = false;
@@ -47,7 +47,7 @@ struct Frame {
     shadow_soft: vec4<f32>,
     // x = 有效光源数，y = SceneShading，z / w 预留
     light_count: vec4<f32>,
-    lights: array<GpuLight, 8>,
+    lights: array<GpuLight, MAX_LIGHTS>,
     point_shadow: PointShadow,
 };
 

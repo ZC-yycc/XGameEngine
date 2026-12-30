@@ -410,7 +410,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 检查和调整场景灯光
 
-1. 打开 **Window → Lighting**。左侧列出场景里的灯，**Off** 表示强度已关闭，**Over limit** 表示超出槽位。**No range** 的点光仍占槽。右侧 **Shadow slot** 只显示分配结果，画质也会影响阴影。
+1. 打开 **Window → Lighting**。方向光和点光合计最多九盏同时入槽。左侧按优先级列出场景里的灯，**Off** 表示强度已关闭，**Over limit** 表示超出槽位。**No range** 的点光仍占槽。右侧 **Shadow slot** 只显示分配结果，画质也会影响阴影。
 2. 选择灯，点 **Earlier**、**Later** 或 **Make First** 立即调整顺序。注意原来最后一盏生效的灯可能被挤出。看 Scene 对比效果，按 Ctrl+Z 恢复。
 3. 用 **Edit Lighting** 修改环境色、灯名、方向或位置、光色、强度和阴影。点光还可以调半径。也可用 **Add Directional** 或 **Add Point** 新建。**Remove Light** 先标记移除，点 **Keep Light** 撤回标记。
 4. **Apply Lighting** 写入场景草稿，保存场景后才落盘。**Cancel Lighting** 放弃这次修改。隐藏后点底栏 **Light draft** 找回。Play 时只读。遇到磁盘冲突可在 **Scene Changes** 比较 **Lighting** 的三个版本，点 **Show Lighting** 查看本地场景。

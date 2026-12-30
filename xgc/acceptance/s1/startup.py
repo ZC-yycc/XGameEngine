@@ -7,6 +7,7 @@ import tempfile
 
 import cold
 import paired_images
+from s1 import window
 from program_image import digest
 from series import ROUNDS, require, sha
 
@@ -35,7 +36,7 @@ def capture(out, player, cli):
             (out / f"cook-{count}.json").write_bytes((packed / "cook.json").read_bytes())
 
 
-def verify(root, player_sha):
+def verify(root, player_sha, reference=window.CURRENT):
     pairs = root / "images"
     require(not (pairs / "failures.json").exists(), "存在首帧失败记录")
     batch = json.loads((pairs / "pairs.json").read_bytes())
@@ -43,8 +44,8 @@ def verify(root, player_sha):
     files = batch["inputs"]
     rows = {}
     for phase in ("first", "repeat"):
-        rows[phase], _ = cold.verify(pairs / "head" / phase, len(ROUNDS), city_inputs=files)
-    rows["fixed"], fixed = cold.verify(root / "fixed", len(ROUNDS))
+        rows[phase], _ = cold.verify(pairs / "head" / phase, len(ROUNDS), city_inputs=files, reference=reference)
+    rows["fixed"], fixed = cold.verify(root / "fixed", len(ROUNDS), reference=reference)
     require(fixed == files, "三组首帧使用了不同文件")
     names = [cold.filename(i, count, cooked) for i in range(len(ROUNDS))
              for count, cooked in cold.ORDER[::(-1 if i % 2 else 1)]]

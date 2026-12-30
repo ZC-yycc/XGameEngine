@@ -74,7 +74,7 @@ impl PointShadow {
 
 /// 从环境里挑出本帧投射立方体阴影的点光。
 ///
-/// **只在前 8 盏有效灯里找**。打包表之外
+/// **只在灯槽内的有效灯里找**。打包表之外
 /// 的灯根本不参与着色，为它跑 6 个 pass 是纯浪费（与 `primary_shadow_light` 同理）。
 pub(crate) fn pick_light(environment: &SceneEnvironment) -> Option<&SceneLight> {
     environment

@@ -1,4 +1,4 @@
-//! 多光源照明：方向光 / 点光混排、点光衰减、8 盏上限、逐盏能量叠加。
+//! 多光源照明：方向光 / 点光混排、点光衰减、灯槽边界、逐盏能量叠加。
 //!
 //! 判据尽量用"两帧比较"而不是手算绝对亮度：着色里的高光项与 ACES 曲线都不好
 //! 手抄，但"开 / 关"、"远 / 近"、"两盏 vs 一盏更亮的"关系是稳定的。
@@ -155,26 +155,23 @@ fn stacking_two_lights_equals_one_brighter_light() {
 }
 
 #[test]
-fn only_the_first_eight_lights_take_part() {
+fn ninth_light_contributes_and_tenth_is_outside_the_budget() {
     let _guard = GPU_LOCK.lock().unwrap_or_else(|err| err.into_inner());
     if GpuContext::headless().is_err() {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
     }
-    // 8 盏灯就已经填满表。强度逐盏不同、第 9 盏又是最强的一盏：只要它被塞进
-    // 某个槽位（哪怕是覆盖第 0 盏），中心亮度就会变。
+    // 前八盏降低强度，避免饱和掩盖第九盏的贡献。再放一盏高亮候补验证上限。
     let mut lights: Vec<SceneLight> = (0..8)
-        .map(|index| point([0.0, 0.0, 3.0], 0.3 + index as f32 * 0.05, 10.0))
+        .map(|index| point([0.0, 0.0, 3.0], 0.03 + index as f32 * 0.005, 10.0))
         .collect();
     let eight = render(&scene(lights.clone(), [0.0; 3]));
+    lights.push(point([0.0, 0.0, 3.0], 0.7, 10.0));
+    let nine = render(&scene(lights.clone(), [0.0; 3]));
     lights.push(point([0.0, 0.0, 3.0], 2.0, 10.0));
-    let nine = render(&scene(lights, [0.0; 3]));
-    assert!(
-        eight == nine,
-        "第 9 盏灯必须被丢掉（uniform 只有 8 槽）：8 盏 {:?} / 9 盏 {:?}",
-        center(&eight),
-        center(&nine),
-    );
+    let ten = render(&scene(lights, [0.0; 3]));
+    assert_ne!(center(&eight), center(&nine), "第九盏应改变中心像素");
+    assert!(nine == ten, "超限的第十盏不应改变画面");
 }
 
 #[test]

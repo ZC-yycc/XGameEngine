@@ -134,7 +134,7 @@ import portable, matrix, json
 from first import HERE, verify
 for mode in ('window', 'headless'):
     verify(HERE / 'rounds-release' / f'new-{mode}-r1.summary.json', None)
-for path in ('s1/evidence/s1-visibility-20261226.json','s1/evidence/shared-load-20261226/inputs.json',
+for path in ('s1/evidence/s1-lights-20261230.json','s1/evidence/shared-load-20261226/inputs.json',
              's3/evidence/shared-load-20261226/inputs.json'):
     assert json.loads((HERE.parent / path).read_bytes())
 assert (HERE.parent / 'measure-memory.ps1').stat().st_size

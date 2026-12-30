@@ -9,6 +9,9 @@ from collections import defaultdict
 from pathlib import Path
 
 
+CURRENT = Path(__file__).resolve().parent / "evidence" / "s1-lights-20261230.json"
+VISIBILITY = CURRENT.with_name("s1-visibility-20261226.json")
+
 ORDER = (50000, 200000, 200000, 50000) * 2 + (50000, 200000)
 PASSES = ("csm0", "csm1", "csm2", "csm3", "instanced", "resolve", "tone", "window")
 FRAMES = 240
@@ -29,7 +32,7 @@ def verify(text, name, count, reference):
     require("window=1920x1080 surface=" in text and "present_mode=Fifo" in text, "交换链规格")
     expected = reference["evidence"]
     require(f"S1_WINDOW instances={count} world={expected['world_state_hash']} "
-            f"materials={[count // 8] * 8} points=8 packed_points=7 msaa=4 shadow=2048 "
+            f"materials={[count // 8] * 8} points=8 packed_points={reference['workload']['packed_points_from_source']} msaa=4 shadow=2048 "
             f"warmup=100 frames={FRAMES} fixed_hz=60 " in text, "场景和固定步配置")
     require(re.search(r"device_type: (Discrete|Integrated)Gpu", text), "硬件设备")
     submitted = reference["submitted_instances"]
@@ -94,10 +97,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--capture", type=Path, help="static_city_window 的 Release 测试可执行文件")
+    parser.add_argument("--dec26", action="store_true", help="仅复核 12 月 26 日的可见性基准")
     args = parser.parse_args()
+    if args.capture and args.dec26:
+        parser.error("重新采集只能使用当前基准")
     if args.capture:
         args.directory.mkdir(parents=True, exist_ok=False)
-    baseline = Path(__file__).parent / "evidence" / "s1-visibility-20261226.json"
+    baseline = VISIBILITY if args.dec26 else CURRENT
     references = json.loads(baseline.read_text(encoding="utf8"))["runs"]
     results = []
     for i, count in enumerate(ORDER, 1):

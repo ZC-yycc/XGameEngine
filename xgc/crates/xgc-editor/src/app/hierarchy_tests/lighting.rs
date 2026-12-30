@@ -1,4 +1,4 @@
-//! 世界灯光没有实体 ID。验证第九盏有效灯、优先级、未保存评审和实际着色的关系。
+//! 世界灯光没有实体 ID。验证第十盏有效灯、优先级、未保存评审和实际着色的关系。
 use super::{text, unsaved::click, EditorState, HierarchyUi};
 use xgc_world::{LightKind, SceneEnvironment, SceneLight};
 
@@ -14,18 +14,18 @@ fn setup() -> crate::scratch::Scratch {
             ..Default::default()
         }],
     };
-    for i in 1..=8 {
+    for i in 1..=9 {
         env.lights.push(SceneLight {
             name: format!("Lamp {i}"),
             kind: LightKind::Point,
             position: [1., 4., 6.],
             range: 36.,
-            color: if i == 8 {
+            color: if i == 9 {
                 [1., 0., 0.]
             } else {
                 [0.1, 0.24, 0.48]
             },
-            intensity: if i == 8 { 1.3 } else { 0.07 },
+            intensity: if i == 9 { 1.3 } else { 0.07 },
             casts_shadow: false,
             ..Default::default()
         });
@@ -69,7 +69,7 @@ fn light_slots_cancel_new_light_retains_the_previous_target() {
     ] {
         click(&mut ui, label);
     }
-    text(&ui.frame(vec![]), "Lamp 8");
+    text(&ui.frame(vec![]), "Lamp 9");
     assert!(!ui.app.state.is_dirty());
 }
 
@@ -84,7 +84,7 @@ fn light_slots_change_priority_undo_and_save() {
     }
     let screen = ui.frame(vec![]);
     text(&screen, "Over limit");
-    text(&screen, "Lamp 8");
+    text(&screen, "Lamp 9");
     assert!(!ui.app.state.is_dirty());
     click(&mut ui, "Make First");
     let lights = || {
@@ -92,8 +92,8 @@ fn light_slots_change_priority_undo_and_save() {
             .map(|l| l.name.clone())
             .collect::<Vec<_>>()
     };
-    assert_eq!(lights()[0], "Lamp 8");
-    assert!(!lights().contains(&"Lamp 7".to_owned()));
+    assert_eq!(lights()[0], "Lamp 9");
+    assert!(!lights().contains(&"Lamp 8".to_owned()));
     assert!(ui.app.state.is_dirty());
     ui.app.state.undo().unwrap();
     assert_eq!(ui.app.state.world().environment(), &original);
@@ -111,11 +111,11 @@ fn light_slots_scene_changes_never_hides_an_environment_conflict() {
     let tmp = setup();
     let mut state = EditorState::open(&tmp.0).unwrap();
     let mut local = state.world().environment().clone();
-    local.lights[8].intensity = 0.3;
+    local.lights[9].intensity = 0.3;
     state.world.set_environment(local);
     let path = state.path().unwrap().to_owned();
     let mut data = xgc_store::load_world(&path).unwrap();
-    data.environment.lights[8].intensity = 0.4;
+    data.environment.lights[9].intensity = 0.4;
     xgc_store::save_world(&path, &data).unwrap();
     let mut ui = HierarchyUi::with_state(state, 1280);
     for name in ["Window", "Scene Changes"] {
@@ -125,10 +125,10 @@ fn light_slots_scene_changes_never_hides_an_environment_conflict() {
     text(&screen, "1 conflict");
     text(&screen, "Conflict   Scene   Lighting");
     assert!(ui.app.state.save().is_err());
-    assert_eq!(ui.app.state.world().environment().lights[8].intensity, 0.3);
+    assert_eq!(ui.app.state.world().environment().lights[9].intensity, 0.3);
     click(&mut ui, "Show Lighting");
-    text(&ui.frame(vec![]), "Light slots   8 / 8");
-    assert_eq!(ui.app.state.world().environment().lights[8].intensity, 0.3);
+    text(&ui.frame(vec![]), "Light slots   9 / 9");
+    assert_eq!(ui.app.state.world().environment().lights[9].intensity, 0.3);
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn light_slots_remove_needs_apply_and_supports_undo() {
     }
     assert_eq!(
         ui.app.state.world().environment().lights,
-        original.lights[..8]
+        original.lights[..9]
     );
     ui.app.state.undo().unwrap();
     assert_eq!(ui.app.state.world().environment(), &original);
@@ -178,12 +178,12 @@ fn light_slots_draft_blocks_unrelated_edits_and_survives_hide() {
         &ui.frame(vec![]),
         "Lighting changed. Restore the original or cancel.",
     );
-    assert_eq!(ui.app.state.world().environment().lights.len(), 9);
+    assert_eq!(ui.app.state.world().environment().lights.len(), 10);
     ui.app.state.redo().unwrap();
     click(&mut ui, "Apply Lighting");
-    assert_eq!(ui.app.state.world().environment().lights.len(), 10);
+    assert_eq!(ui.app.state.world().environment().lights.len(), 11);
     ui.app.state.undo().unwrap();
-    assert_eq!(ui.app.state.world().environment().lights.len(), 9);
+    assert_eq!(ui.app.state.world().environment().lights.len(), 10);
 }
 
 #[test]
@@ -220,16 +220,16 @@ fn light_slots_pixels_confirm_the_cutoff_at_three_sizes() {
                 .filter(|(a, b)| a != b)
                 .count()
         };
-        for i in 0..9 {
+        for i in 0..10 {
             let mut env = original.clone();
             env.lights[i].intensity = 0.;
-            // 对前八盏单独对照时把候补灯移出，以免混入另一盏灯的贡献。
-            env.lights.truncate(8);
+            // 对前九盏单独对照时把候补灯移出，以免混入另一盏灯的贡献。
+            env.lights.truncate(9);
             app.state.world.set_environment(env);
             frame(&mut app, vec![], None);
             let count = changed(&pixels(&app));
             eprintln!("{w} light {} changed {count}", i + 1);
-            if i < 8 {
+            if i < 9 {
                 assert!(count > 10);
             } else {
                 assert_eq!(count, 0);
@@ -238,7 +238,7 @@ fn light_slots_pixels_confirm_the_cutoff_at_three_sizes() {
         app.state.world.set_environment(original.clone());
         press(w, &mut frame, &mut app, "Make First", None);
         frame(&mut app, vec![], Some(&shot("priority")));
-        assert_eq!(app.state.world().environment().lights[0].name, "Lamp 8");
+        assert_eq!(app.state.world().environment().lights[0].name, "Lamp 9");
         let diff = changed(&pixels(&app));
         eprintln!("{w} priority changed {diff}");
         assert!(diff > 100);

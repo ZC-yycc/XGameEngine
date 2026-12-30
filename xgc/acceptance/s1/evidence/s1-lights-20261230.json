@@ -1,0 +1,265 @@
+{
+  "binaries": {
+    "before": "6f6c54b8838637de864349f7fccd8e27ef9955f56a84df66e8f9d50054be3bb2",
+    "after": "3df5ccd2418ed3bcdbf83edf2dbd4bbd380b5890ff199e209e86a5511c195193"
+  },
+  "runs": {
+    "after50g": {
+      "workload": {
+        "authored_directional": 1,
+        "authored_points": 8,
+        "csm_cascades": 4,
+        "csm_resolution": 2048,
+        "instances": 50000,
+        "material_counts": [
+          6250,
+          6250,
+          6250,
+          6250,
+          6250,
+          6250,
+          6250,
+          6250
+        ],
+        "msaa": 4,
+        "packed_directional_from_source": 1,
+        "packed_points_from_source": 8,
+        "resolution": [
+          1920,
+          1080
+        ]
+      },
+      "evidence": {
+        "frame_rgba8_hash": "0b43973b2045f759",
+        "ninth_changed_pixels": 43202,
+        "points_changed_pixels": 227155,
+        "shadow_changed_pixels": 20034,
+        "without_ninth_rgba8_hash": "14d291c3ed90bc3f",
+        "world_state_hash": "749182ba5e12d040"
+      },
+      "submitted_instances": {
+        "directional_total": 137502,
+        "main": 50000
+      },
+      "draw_calls": {
+        "directional_shadow": 4,
+        "logical_passes": 2,
+        "main_geometry": 1,
+        "point_shadow": 0,
+        "tone_map_from_source": 1,
+        "ui": 0
+      }
+    },
+    "after1": {
+      "workload": {
+        "authored_directional": 1,
+        "authored_points": 8,
+        "csm_cascades": 4,
+        "csm_resolution": 2048,
+        "instances": 200000,
+        "material_counts": [
+          25000,
+          25000,
+          25000,
+          25000,
+          25000,
+          25000,
+          25000,
+          25000
+        ],
+        "msaa": 4,
+        "packed_directional_from_source": 1,
+        "packed_points_from_source": 8,
+        "resolution": [
+          1920,
+          1080
+        ]
+      },
+      "evidence": {
+        "frame_rgba8_hash": "ed938f9a8be843ee",
+        "ninth_changed_pixels": 62946,
+        "points_changed_pixels": 991236,
+        "shadow_changed_pixels": 120486,
+        "without_ninth_rgba8_hash": "c405258dbb22d4e3",
+        "world_state_hash": "1b48721164396680"
+      },
+      "submitted_instances": {
+        "directional_total": 333376,
+        "main": 160472
+      },
+      "draw_calls": {
+        "directional_shadow": 4,
+        "logical_passes": 2,
+        "main_geometry": 1,
+        "point_shadow": 0,
+        "tone_map_from_source": 1,
+        "ui": 0
+      }
+    }
+  },
+  "comparison": {
+    "50000": {
+      "before": {
+        "lit": "7cd702abf3be520f7d32cfd25fb293e21f7811c3eccc56de4a29b4751f2c9235",
+        "no-shadow": "9cd6b7bf4a59af565442d41bd6c982bc9595adb84fa8bbeed826b652e8968227",
+        "no-points": "220020c66294cc78b50635f6cac4de689865e85aab054af91484c38954ce2185"
+      },
+      "after": {
+        "lit": "accdd20c1b1d3b150092cae4d40d722dc9017aa50a2f9d5038e5efc00667c35f",
+        "no-shadow": "e5a62edaa4bf12f5dcf096e784a8cb14b1ac81d2e7128043d29f5c2bdb59b1aa",
+        "no-points": "220020c66294cc78b50635f6cac4de689865e85aab054af91484c38954ce2185",
+        "no-ninth": "7cd702abf3be520f7d32cfd25fb293e21f7811c3eccc56de4a29b4751f2c9235"
+      },
+      "sha256": "accdd20c1b1d3b150092cae4d40d722dc9017aa50a2f9d5038e5efc00667c35f"
+    },
+    "200000": {
+      "before": {
+        "lit": "bbb2a59b663ffd10152b916de6d83c8fb3cec8d864b1acd7ef2e71639dc0f507",
+        "no-shadow": "8a7912eb66b555d8ad83f500d53f985b1e791b3e2bda848c1176ef6565f23b67",
+        "no-points": "64c89aea3dbeddb951d890d553322503fa416629ca162ed5fe5665f0a305c284"
+      },
+      "after": {
+        "lit": "f68a9f8790f3e301cd1fea9fb08a3e0b5391471ef1237bd86691be1d2bf8858a",
+        "no-shadow": "33a9375dbe6a9338e60112dfa4b5474cd49d623115339ef406cb5e0b4fbf35e9",
+        "no-points": "64c89aea3dbeddb951d890d553322503fa416629ca162ed5fe5665f0a305c284",
+        "no-ninth": "bbb2a59b663ffd10152b916de6d83c8fb3cec8d864b1acd7ef2e71639dc0f507"
+      },
+      "sha256": "f68a9f8790f3e301cd1fea9fb08a3e0b5391471ef1237bd86691be1d2bf8858a"
+    }
+  },
+  "metrics": {
+    "50000": {
+      "cpu": {
+        "before": [
+          405900,
+          318400,
+          338300,
+          386500,
+          410300
+        ],
+        "after": [
+          377800,
+          311200,
+          339500,
+          316300,
+          365000
+        ]
+      },
+      "gpu_sum": {
+        "before": [
+          1514176,
+          1511296,
+          1508000,
+          1508096,
+          1508128
+        ],
+        "after": [
+          1512544,
+          1516352,
+          1514688,
+          1516256,
+          1515264
+        ]
+      },
+      "gpu_span": {
+        "before": [
+          2293696,
+          2319968,
+          2529792,
+          2295808,
+          2314944
+        ],
+        "after": [
+          2412256,
+          2088480,
+          2440288,
+          2330848,
+          2300224
+        ]
+      },
+      "vram": {
+        "before": [
+          253001728,
+          253009920,
+          253001728,
+          253009920,
+          253009920
+        ],
+        "after": [
+          253009920,
+          253009920,
+          252997632,
+          253009920,
+          253005824
+        ]
+      }
+    },
+    "200000": {
+      "cpu": {
+        "before": [
+          448700,
+          431400,
+          406000,
+          362300,
+          370800
+        ],
+        "after": [
+          354200,
+          319400,
+          353900,
+          428100,
+          415100
+        ]
+      },
+      "gpu_sum": {
+        "before": [
+          5047040,
+          4982304,
+          5073952,
+          5124352,
+          5378496
+        ],
+        "after": [
+          5354080,
+          5058208,
+          5283904,
+          5045664,
+          5062272
+        ]
+      },
+      "gpu_span": {
+        "before": [
+          5760448,
+          5743616,
+          5501632,
+          5641760,
+          6193120
+        ],
+        "after": [
+          6270976,
+          5751712,
+          6034464,
+          5356928,
+          5834656
+        ]
+      },
+      "vram": {
+        "before": [
+          353677312,
+          353677312,
+          353677312,
+          353677312,
+          353677312
+        ],
+        "after": [
+          353681408,
+          353681408,
+          353681408,
+          353681408,
+          353681408
+        ]
+      }
+    }
+  },
+  "adapter": "AdapterInfo { name: \"NVIDIA GeForce RTX 2060\", vendor: 4318, device: 7944, device_type: DiscreteGpu, driver: \"NVIDIA\", driver_info: \"610.88\", backend: Vulkan }"
+}

@@ -182,14 +182,14 @@ def check_budget(count, key, values):
     require(max(values) <= limits[key], f"{count} {key} 超预算 {values}")
 
 
-def verify(root):
+def verify(root, reference=window.CURRENT):
     receipt = json.loads((root / "receipt.json").read_bytes())
     binaries = receipt["binaries"]
     require(set(binaries) == {"render", "window", "player"} and len(set(binaries.values())) == 3
             and all(re.fullmatch("[0-9a-f]{64}", h) for h in binaries.values()), "程序摘要异常")
     require(receipt["load"] == load_files(root / "load"), "启动记录或文件摘要改变")
-    adapter, materials, first, last = startup.verify(root / "load", binaries["player"])
-    baseline = json.loads((HERE / "s1/evidence/s1-visibility-20261226.json").read_bytes())
+    adapter, materials, first, last = startup.verify(root / "load", binaries["player"], reference)
+    baseline = json.loads(reference.read_bytes())
     refs = {50000: baseline["runs"]["after50g"], 200000: baseline["runs"]["after1"]}
     images = {n: pixels(root, n, ref["evidence"], baseline["comparison"][str(n)]) for n, ref in refs.items()}
     require(set(receipt["runs"]) == {name for _, _, name in protocol()}, "缺少静态城进程")
@@ -238,7 +238,9 @@ def review(path):
         return verify(path)
     with zipfile.ZipFile(path) as archive:
         require(len(archive.namelist()) == len(set(archive.namelist())), "归档存在重复文件")
-        return verify(zipfile.Path(archive))
+        # 仅仓库指定的历史原件按当时基准复核，新采集一律要求八盏点光。
+        reference = window.VISIBILITY if path.resolve() == EVIDENCE.resolve() else window.CURRENT
+        return verify(zipfile.Path(archive), reference)
 
 
 if __name__ == "__main__":

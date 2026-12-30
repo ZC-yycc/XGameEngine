@@ -1,6 +1,6 @@
-//! 单帧最多打包 8 盏方向光或点光。
+//! 单帧最多打包 9 盏方向光或点光。
 //!
-//! `LightsUniform` 包含 RGB 环境光、有效盏数和 8 组 `GpuLight`。
+//! `LightsUniform` 包含 RGB 环境光、有效盏数和 9 组 `GpuLight`。
 //! 片元按盏循环累加，多盏叠加、点光衰减和阴影图分配
 //! 都以这张表为准。
 //!
@@ -10,7 +10,7 @@
 use xgc_world::{LightKind, SceneEnvironment};
 
 /// 单帧最多参与着色的光源数。
-pub const MAX_LIGHTS: usize = 8;
+pub const MAX_LIGHTS: usize = 9;
 
 /// 一盏灯在 uniform 里占 48B（3 个 vec4）；与 WGSL `GpuLight` 逐字段对应。
 pub(crate) const LIGHT_UNIFORM_BYTES: u64 = 48;
@@ -83,7 +83,7 @@ pub fn light_slots(environment: &SceneEnvironment) -> Vec<Option<LightSlot>> {
 ///
 /// 打包时遵循三条规则
 /// - `intensity <= 0` 视为关灯，直接跳过（它不占槽位）；
-/// - uniform 只容纳 8 盏灯，丢弃超出的部分。
+/// - uniform 只容纳 9 盏灯，丢弃超出的部分。
 /// - 只有**第一盏投射阴影的方向光**打上阴影标记（XGC 的 CSM 只为它拟合，
 ///   标记打错会让别的方向光去采样一张不属于自己的阴影图）。
 ///
@@ -143,7 +143,7 @@ pub(crate) fn pack(environment: &SceneEnvironment) -> PackedLights {
 
 /// 本帧主阴影光：唯一会在 [`pack`] 里拿到 `shadow_params.x = 1` 的那盏方向光。
 ///
-/// 与 `pack` 走同一组判据（可用光源、最多 8 盏、方向光、`casts_shadow`），
+/// 与 `pack` 走同一组判据（可用光源、最多 9 盏、方向光、`casts_shadow`），
 /// 所以"CSM 为谁拟合"与"着色器里谁带阴影标记"永远指同一盏灯。分开各扫一遍
 /// 环境表会漏掉"主阴影光排在第 9 盏之后"的情形：那时着色器里没有任何光源带标记，
 /// 却仍然白跑一次 2048² 的级联深度 pass。
@@ -237,17 +237,17 @@ mod tests {
     }
 
     #[test]
-    fn the_eighth_light_is_the_last_one_kept() {
+    fn the_ninth_light_is_the_last_one_kept() {
         let mut environment = SceneEnvironment::default();
-        for index in 0..8 {
+        for index in 0..9 {
             environment
                 .lights
                 .push(point([index as f32, 1.0, 0.0], 1.0, 10.0));
         }
         let packed = pack(&environment);
-        // 缺省方向光 + 8 盏点光 = 9 盏，第 9 盏（index 8）被丢掉。
-        assert_eq!(packed.count, 8);
-        assert_eq!(packed.lights[7].pos_type, [6.0, 1.0, 0.0, 1.0]);
+        // 缺省方向光加九盏点光，最后一盏超限。
+        assert_eq!(packed.count, 9);
+        assert_eq!(packed.lights[8].pos_type, [7.0, 1.0, 0.0, 1.0]);
         assert_eq!(packed.lights[0].pos_type[3], 0.0);
     }
 
@@ -295,8 +295,8 @@ mod tests {
     }
 
     #[test]
-    fn a_shadow_caster_past_the_eighth_slot_is_not_a_primary_shadow_light() {
-        // 8 盏点光排在前面，投阴影的方向光只能排第 9：它既进不了 uniform，
+    fn a_shadow_caster_past_the_budget_is_not_a_primary_shadow_light() {
+        // 点光占满光源表，投阴影的方向光超限：它既进不了 uniform，
         // 也就不该有谁为它拟合 CSM（否则每帧白跑一次级联深度 pass）。
         let mut environment = SceneEnvironment::default();
         environment.lights.clear();
@@ -320,7 +320,7 @@ mod tests {
             .all(|light| light.shadow_params[0] == 0.0));
         assert!(primary_shadow_light(&environment).is_none());
 
-        // 把方向光挪进前 8 盏，同一个判据立刻认出它。
+        // 把方向光挪到第一位，同一个判据立刻认出它。
         environment.lights.swap(0, MAX_LIGHTS);
         assert!(primary_shadow_light(&environment).is_some());
         assert_eq!(pack(&environment).lights[0].shadow_params[0], 1.0);

@@ -10,6 +10,8 @@ import statistics
 import subprocess
 from pathlib import Path
 
+from s1 import window
+
 HERE = Path(__file__).resolve().parent
 CROWD_ORDER = ((500, False), (500, True))
 ORDER = ((50000, False), (50000, True), (200000, False), (200000, True))
@@ -67,7 +69,7 @@ def inputs(fixtures, counts):
             scene = "crowd"
         else:
             if (project["instances"] != count or project["materials"] != [count // 8] * 8
-                    or project["points"] != 8 or project["packed_points"] != 7):
+                    or project["points"] != 8 or project["packed_points"] != project["points"]):
                 raise ValueError("夹具实例、材质或光源数量异常")
             scene = "city"
         for root, names in ((native, [f"Scenes/{scene}.json", "project.xgc"]),
@@ -160,14 +162,14 @@ def verify_city_inputs(files):
     return files
 
 
-def verify(out, rounds, order=ORDER, *, city_inputs=None):
+def verify(out, rounds, order=ORDER, *, city_inputs=None, reference=window.CURRENT):
     if (out / "failures.json").exists():
         raise ValueError(f"{out} 含失败样本，请查看 failures.json")
     if order == ORDER:
         # 新文件名与同名再次启动共用一份输入清单，存放在同一轮的 pairs.json 里。
         files = verify_city_inputs(city_inputs if city_inputs is not None else
                                    json.loads((out / "inputs.json").read_bytes()))
-        baseline = json.loads((HERE / "s1/evidence/s1-visibility-20261226.json").read_text(encoding="utf8"))
+        baseline = json.loads(reference.read_bytes())
     else:
         source_row = json.loads((out / "source.json").read_text(encoding="utf8"))
         files = verify_crowd_inputs(out, source_row)
@@ -233,6 +235,7 @@ if __name__ == "__main__":
     parser.add_argument("--crowd", action="store_true", help="使用 S3 的 500 个蒙皮角色")
     parser.add_argument("--rounds", type=int, default=5)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--dec26", action="store_true", help="复核 12 月 26 日八槽基准留存的 S1 记录")
     group.add_argument("--prepare", type=Path, help="xgc CLI 路径，生成原生项目和包")
     group.add_argument("--capture", type=Path, help="已生成的夹具目录")
     args = parser.parse_args()
@@ -244,4 +247,4 @@ if __name__ == "__main__":
     else:
         if args.capture:
             capture(args.directory, args.player_test.resolve(), args.capture, args.rounds, order)
-        verify(args.directory, args.rounds, order)
+        verify(args.directory, args.rounds, order, reference=window.VISIBILITY if args.dec26 else window.CURRENT)

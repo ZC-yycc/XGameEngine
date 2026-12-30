@@ -19,7 +19,7 @@ CONTROL = "streaming_base"
 SUPPORT = (
     "portable.py", "matrix.py", "program_image.py", "series.py", "measure-memory.ps1",
     "wddm.py", "systems.py", "editor.py", "crowd.py", "city.py", "cold.py", "paired_images.py",
-    "s1/startup.py", "s1/window.py", "s1/evidence/s1-visibility-20261226.json",
+    "s1/startup.py", "s1/window.py", "s1/evidence/s1-lights-20261230.json",
     "s1/evidence/shared-load-20261226/inputs.json", "s3/evidence/shared-load-20261226/inputs.json",
     "s5/capture_first.py", "s5/first.py", "s5/streaming.py", "s5/memory.py",
     "s5/verify.py", "s5/verify-gpu.py",

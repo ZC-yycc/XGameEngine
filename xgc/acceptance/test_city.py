@@ -55,8 +55,8 @@ class CityReceipts(unittest.TestCase):
             slow = cold.record(first / "native-200000-3.log", "S1_COLD ")
             self.assertGreater(slow["ms"]["to_first_frame"], cold.BUDGET)
             with self.assertRaisesRegex(SystemExit, "超.*1 份"):
-                cold.verify(first, 5, city_inputs=inputs)
-            cold.verify(pairs / "head/repeat", 5, city_inputs=inputs)
+                cold.verify(first, 5, city_inputs=inputs, reference=window.VISIBILITY)
+            cold.verify(pairs / "head/repeat", 5, city_inputs=inputs, reference=window.VISIBILITY)
             for count, cooked in cold.ORDER:
                 path = root / "fixed" / cold.filename(4, count, cooked)
                 with self.assertRaisesRegex(ValueError, "唯一成功记录"):
@@ -77,10 +77,10 @@ class CityReceipts(unittest.TestCase):
             text = log.read_text(encoding="utf8")
             log.write_text(text.replace(pairs["runs"][0]["image"], "other.exe"), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "文件名"):
-                startup.verify(root, player)
+                startup.verify(root, player, window.VISIBILITY)
             log.write_text(re.sub(r'"finished_ns":\d+', '"finished_ns":1', text), encoding="utf8")
             with self.assertRaisesRegex(ValueError, "乱序"):
-                startup.verify(root, player)
+                startup.verify(root, player, window.VISIBILITY)
 
     def test_changed_material_or_draw_counts(self):
         for key, field in (("workload", "material_counts"), ("workload", "packed_points_from_source"),
@@ -137,6 +137,13 @@ class CityReceipts(unittest.TestCase):
         row["poll_ms"].pop()
         with self.assertRaises(AssertionError):
             city.inspect(json.dumps(row), "memory", 50000, self.row, self.adapter, row["pid"])
+
+    def test_window_requires_the_reference_light_count(self):
+        text = (self.root / "window-01.log").read_text(encoding="utf8")
+        ref = copy.deepcopy(self.row)
+        ref["workload"]["packed_points_from_source"] = 8
+        with self.assertRaisesRegex(ValueError, "场景和固定步配置"):
+            window.verify(text, "window", 50000, ref)
 
     def test_dropped_window_frame_or_changed_readback(self):
         text = (self.root / "window-01.log").read_text(encoding="utf8")

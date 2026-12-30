@@ -856,7 +856,7 @@ cargo test --locked -p xgc-render --lib -- light_slots_
 cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --nocapture light_slots_ scene_changes_
 ```
 
-临时场景放一盏方向光和八盏点光。对照三档 `menu`、`overflow`、`priority`、`side`、`edit`。逐盏关闭并排除候补灯的影响，读取 Scene 原生纹理。对照[槽位实测](../../../Docs/决策记录.md#验证与测量)。调整优先级再撤销须恢复原图，重做并保存重开须保留顺序。另测新增后取消保留原选择、移除须应用、隐藏后找回、撤销导致草稿过期、Play 只读、本地与磁盘仅灯光不同也能识别冲突并返回灯光页。
+临时场景放一盏方向光和九盏点光。对照三档 `menu`、`overflow`、`priority`、`side`、`edit`。逐盏关闭并排除候补灯的影响，读取 Scene 原生纹理。前九盏各自须影响画面，第十盏在移到首位前不能改变画面。对照[槽位实测](../../../Docs/决策记录.md#验证与测量)。调整优先级再撤销须恢复原图，重做并保存重开须保留顺序。另测新增后取消保留原选择、移除须应用、隐藏后找回、撤销导致草稿过期、Play 只读、本地与磁盘仅灯光不同也能识别冲突并返回灯光页。
 
 ## 角色实跑联调
 

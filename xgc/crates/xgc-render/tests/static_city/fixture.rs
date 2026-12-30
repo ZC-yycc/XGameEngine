@@ -14,8 +14,7 @@ use xgc_world::{
 };
 
 pub(super) const POINT_LIGHTS: usize = 8;
-// 现有实现中 lights.rs 的 uniform 和 shadow_csm.rs 的固定层数；渲染统计没有这两个计数。
-pub(super) const PACKED_LIGHT_LIMIT: usize = 8;
+pub(super) const PACKED_LIGHT_LIMIT: usize = xgc_render::MAX_LIGHTS;
 pub(super) const CSM_CASCADES: usize = 4;
 pub(super) const WIDTH: u32 = 1920;
 pub(super) const HEIGHT: u32 = 1080;
@@ -232,6 +231,10 @@ pub(super) fn assert_world(world: &World, instances: usize) {
     assert_eq!(world.len(), instances + 1);
     let lights = &world.environment().lights;
     assert_eq!(lights.len(), 1 + POINT_LIGHTS);
+    assert_eq!(
+        xgc_render::view_lights(world.environment()).count(),
+        lights.len()
+    );
     assert_eq!(lights[0].kind, LightKind::Directional);
     assert!(lights[0].is_active() && lights[0].casts_shadow);
     assert!(lights[1..].iter().all(|light| {

@@ -267,10 +267,10 @@ fn a_point_light_that_is_out_of_budget_does_not_cast() {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
     }
-    // 前 8 盏都不投影、第 9 盏投影：打包表里根本没有第 9 盏，立方体阴影也不该跑。
+    // 槽位填满后才出现投影灯，立方体阴影不应执行。
     let mut world = scene(false, 10.0);
     let mut lights = Vec::new();
-    for index in 0..8 {
+    for index in 0..xgc_render::MAX_LIGHTS {
         lights.push(SceneLight {
             name: format!("Filler{index}"),
             kind: LightKind::Point,
@@ -284,7 +284,7 @@ fn a_point_light_that_is_out_of_budget_does_not_cast() {
         });
     }
     lights.push(SceneLight {
-        name: "Ninth".to_string(),
+        name: "Overflow".to_string(),
         kind: LightKind::Point,
         direction: [0.0, -1.0, 0.0],
         position: [2.0, 3.0, 0.0],
@@ -299,7 +299,7 @@ fn a_point_light_that_is_out_of_budget_does_not_cast() {
         ambient: [0.0; 3],
     });
     let (_, draws) = render(&world);
-    assert_eq!(draws, 0, "第 9 盏灯不在 8 槽光源表里，不该为它跑立方体阴影");
+    assert_eq!(draws, 0, "投影灯不在光源表里，不该为它跑立方体阴影");
 }
 
 #[test]
