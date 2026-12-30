@@ -96,6 +96,7 @@ impl Browser {
                 AssetKind::Texture,
                 AssetKind::Audio,
                 AssetKind::Script,
+                AssetKind::Animation,
                 AssetKind::Other,
             ] {
                 let mut checked = self.kinds.contains(&kind);
@@ -158,6 +159,7 @@ impl EditorApp<'_> {
             (Binding::Model, Icon::Cube, "Models"),
             (Binding::Script(None), Icon::Code, "Scripts"),
             (Binding::Audio, Icon::Sound, "Audio"),
+            (Binding::Clip, Icon::Play, "Clips"),
         ] {
             let label = slot.label();
             let hint = format!(
@@ -188,7 +190,7 @@ impl EditorApp<'_> {
 
     fn browser_header(&mut self, ui: &mut Ui) -> egui::Rect {
         let width = ui.available_width();
-        let one = width >= 1080.;
+        let one = width >= 1160.;
         let tight = width < 605.;
         let filters = !self.asset_query.is_empty() || !self.browser.kinds.is_empty();
         let mut counter = egui::Rect::NOTHING;
@@ -212,7 +214,7 @@ impl EditorApp<'_> {
             }
             let available = ui.available_width();
             let reserved = if one {
-                715.
+                795.
             } else if tight {
                 180.
             } else {

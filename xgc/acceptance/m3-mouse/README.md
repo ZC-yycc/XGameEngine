@@ -1062,7 +1062,9 @@ cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --
 
 ## 录制变换剪辑
 
-在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录，把 `XGC_PLAYER` 指向和 `xgc` 同目录的本批播放器。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture transform_clip_`。按[录制局部变换](../../docs/user-guide.md#录制局部变换)复核三档的记录、侧栏分组、数值编辑、绑定和运行图。验证冲突草稿、文件同名不覆盖、缺失和损坏后恢复、关键帧与场景分别撤销、保存重开后半秒位置和停止还原。单次播放 90 步检查末帧驻留。循环播放分别在第 1、30、60、90 步比较编辑器、源码工程和整包的状态哈希。
+在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录，把 `XGC_PLAYER` 指向和 `xgc` 同目录的本批播放器。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture transform_clip_ transform_field_`。按[录制局部变换](../../docs/user-guide.md#录制局部变换)复核三档的记录、侧栏分组、数值编辑、绑定和运行图。验证冲突草稿、文件同名不覆盖、缺失和损坏后恢复、关键帧与场景分别撤销、保存重开后半秒位置和停止还原。单次播放 90 步检查末帧驻留。循环播放分别在第 1、30、60、90 步比较编辑器、源码工程和整包的状态哈希。
+
+对照 `clip-field`、`clip-invalid`、`clip-preview`、`clip-key`、`clip-bound` 与 `clip-play`，坏文件不能应用，浏览曲线不修改场景。选用 Lift 后保存重开，第 30 步局部高度应为 2 米，停止还原。另测直接输入无效、候选被替换、解除引用、同组选中状态机对象时整组拒绝和录制后直接双击定位。
 
 ## 状态机时钟与根运动
 

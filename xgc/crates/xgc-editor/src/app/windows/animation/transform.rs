@@ -1,8 +1,10 @@
 //! 场景对象的本地变换关键帧。只创建新的工程剪辑文件，绝不写回导入源或旧剪辑。
 use super::{egui, Animator, EditorState, EntityId, Ui, ACTIVE, GOLD, GREEN, MUTED};
+use crate::app::clip_graph::{colors, components, graph, key_times, sample};
+use crate::resource_ops::clips::{commands, compatible};
 use xgc_base::EntityKey;
 use xgc_sim::{AnimationClip, RotationKey, ScaleKey, TranslationKey};
-use xgc_world::{AnimationState, Command, Component, Transform};
+use xgc_world::Transform;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -110,13 +112,8 @@ impl Panel {
             }
         }
         if detach {
-            let mut next = a.clone();
-            next.transform_clip.clear();
-            next.time = 0.;
-            next.duration = 0.;
-            let plan = plan(state, id, &next, &["transform_clip", "time", "duration"]);
-            self.error = state
-                .apply_edit_plan(&plan)
+            self.error = commands(state, id, None)
+                .and_then(|changes| state.apply_edit_plan(&state.world().plan(changes)))
                 .err()
                 .map(|_| (id, "Cannot clear the binding.".into()));
             return true;
@@ -128,29 +125,6 @@ impl Panel {
         }
         bound
     }
-}
-
-fn compatible(state: &EditorState, key: EntityKey, a: &Animator) -> bool {
-    let world = state.world();
-    world.has::<Transform>(key)
-        && !world.has::<AnimationState>(key)
-        && a.clip.is_empty()
-        && a.root_motion.is_empty()
-        && a.blend_duration <= 0.
-}
-
-fn plan(state: &EditorState, entity: EntityId, a: &Animator, fields: &[&str]) -> xgc_world::Plan {
-    state.world().plan(
-        fields
-            .iter()
-            .map(|field| Command::SetField {
-                entity,
-                component: Animator::ID,
-                field: (*field).into(),
-                value: a.get_field(field).expect("内建动画字段"),
-            })
-            .collect(),
-    )
 }
 
 struct Draft {
@@ -219,31 +193,14 @@ impl Draft {
         if xgc_sim::load_clip_ron(&data).as_ref() != Ok(&self.clip) {
             return Err("Cannot verify transform keys.");
         }
-        // 录制值是局部绝对姿态。中性基准与引用、时长和游标一次入栈。
-        let mut next = self.original.clone();
-        next.transform_clip = format!("{name}.anim.ron");
-        next.time = 0.;
-        next.duration = self.clip.duration;
-        next.base_position = [0.; 3];
-        next.base_rotation = [0., 0., 0., 1.];
-        next.base_scale = [1.; 3];
-        let change = plan(
-            state,
-            self.id,
-            &next,
-            &[
-                "transform_clip",
-                "time",
-                "duration",
-                "base_position",
-                "base_rotation",
-                "base_scale",
-            ],
-        );
+        let file = format!("{name}.anim.ron");
+        let changes = commands(state, self.id, Some((&file, self.clip.duration)))
+            .map_err(|_| "Cannot bind the clip to this Animator.")?;
+        let change = state.world().plan(changes);
         if !change.is_valid() {
             return Err("Cannot bind the clip to this Animator.");
         }
-        project.create_transform_clip(&next.transform_clip,data.as_bytes()).map_err(|err|{
+        project.create_transform_clip(&file,data.as_bytes()).map_err(|err|{
             if err.is_project_conflict() {"Project changed. Reopen it before creating assets."}
             else if matches!(err,xgc_store::StoreError::Io(ref io) if io.kind()==std::io::ErrorKind::AlreadyExists) {
                 "File already exists. Choose another name."
@@ -287,35 +244,13 @@ impl Draft {
         self.error = None;
     }
 
-    fn keys(&self) -> Vec<f32> {
-        let mut keys: Vec<_> = self
-            .clip
-            .translation
-            .iter()
-            .map(|k| k.time)
-            .chain(self.clip.rotation.iter().map(|k| k.time))
-            .chain(self.clip.scale.iter().map(|k| k.time))
-            .collect();
-        keys.sort_by(f32::total_cmp);
-        keys.dedup();
-        keys
-    }
-
-    fn sample(&self, t: f32) -> Transform {
-        Transform {
-            position: self.clip.sample_translation(t),
-            rotation: self.clip.sample_rotation(t),
-            scale: self.clip.sample_scale(t),
-        }
-    }
-
     fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) -> bool {
         let check = self.check(state);
         let selected = state.selected() == Some(self.id);
         let editable = selected && check.is_ok();
         let mut cancel = false;
         let mut create = false;
-        let keys = self.keys();
+        let keys = key_times(&self.clip);
         ui.horizontal_wrapped(|ui|{
             ui.strong(format!("Local transform   #{}",self.id.raw()));
             if !selected&&check.is_ok()&&ui.button("Return to Object").clicked(){state.select(Some(self.id));}
@@ -358,7 +293,7 @@ impl Draft {
                     if let Some(p)=state.world().get::<Transform>(self.key){self.update(Some(*p));}
                 }
                 if ui.button("Edit Values").clicked(){
-                    self.editing=if keys.is_empty(){state.world().get::<Transform>(self.key).copied()}else{Some(self.sample(self.time))};
+                    self.editing=if keys.is_empty(){state.world().get::<Transform>(self.key).copied()}else{Some(sample(&self.clip,self.time))};
                 }
                 if ui.add_enabled(keys.contains(&self.time),egui::Button::new("Delete Key")).clicked(){self.update(None);}
                 if ui.add_enabled(!self.undo.is_empty(),egui::Button::new("Undo Key")).clicked(){
@@ -372,7 +307,7 @@ impl Draft {
         if self.editing.is_some() {
             ui.add_enabled_ui(editable, |ui| self.edit_pose(ui));
         }
-        let keys = self.keys();
+        let keys = key_times(&self.clip);
         if keys.is_empty() {
             ui.colored_label(MUTED,"Move the object in Scene and record its local transform, or enter values directly.");
         } else {
@@ -391,12 +326,14 @@ impl Draft {
                 for (index, label) in ["Position", "Rotation", "Scale"].iter().enumerate() {
                     ui.selectable_value(&mut self.channel, index, *label);
                 }
-                let pose = self.sample(self.time);
+                let pose = sample(&self.clip, self.time);
                 for (i, v) in components(&pose, self.channel).iter().enumerate() {
                     ui.colored_label(colors()[i], format!("{} {:.3}", ["X", "Y", "Z", "W"][i], v));
                 }
             });
-            ui.add_enabled_ui(self.editing.is_none(), |ui| self.graph(ui, &keys));
+            ui.add_enabled_ui(self.editing.is_none(), |ui| {
+                graph(ui, &self.clip, &keys, self.channel, &mut self.time)
+            });
         }
         false
     }
@@ -448,114 +385,5 @@ impl Draft {
                 ui.colored_label(GOLD, "Enter finite values and a nonzero rotation.");
             }
         });
-    }
-
-    fn graph(&mut self, ui: &mut Ui, keys: &[f32]) {
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width().max(1.), 120.),
-            egui::Sense::click_and_drag(),
-        );
-        if rect.width() < 24. {
-            return;
-        }
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2., ui.visuals().extreme_bg_color);
-        let mut plot = rect.shrink2(egui::vec2(7., 14.));
-        plot.max.y -= 12.;
-        let x = |t: f32| plot.left() + plot.width() * (t / self.clip.duration);
-        if let Some(point) = response.interact_pointer_pos() {
-            let t = keys
-                .iter()
-                .copied()
-                .filter(|&k| k <= self.clip.duration)
-                .min_by(|&a, &b| (x(a) - point.x).abs().total_cmp(&(x(b) - point.x).abs()));
-            self.time = t
-                .filter(|&v| (x(v) - point.x).abs() < 5.)
-                .unwrap_or_else(|| {
-                    self.clip.duration * ((point.x - plot.left()) / plot.width()).clamp(0., 1.)
-                });
-        }
-        let poses: Vec<_> = (0..=160)
-            .map(|i| self.sample(self.clip.duration * (i as f32 / 160.)))
-            .collect();
-        let (min, max) = poses
-            .iter()
-            .flat_map(|p| components(p, self.channel))
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &v| {
-                (lo.min(v), hi.max(v))
-            });
-        let span = (max as f64 - min as f64).max(0.01);
-        let y = |v: f32| {
-            plot.center().y
-                - plot.height() * ((v as f64 - (max as f64 + min as f64) * 0.5) / span) as f32
-        };
-        let divisions = if plot.width() < 360. {
-            2
-        } else if plot.width() < 680. {
-            4
-        } else {
-            8
-        };
-        for i in 0..=divisions {
-            let t = self.clip.duration * (i as f32 / divisions as f32);
-            let align = if i == 0 {
-                egui::Align2::LEFT_BOTTOM
-            } else if i == divisions {
-                egui::Align2::RIGHT_BOTTOM
-            } else {
-                egui::Align2::CENTER_BOTTOM
-            };
-            painter.text(
-                egui::pos2(x(t), rect.bottom() - 2.),
-                align,
-                format!("{t:.3}"),
-                egui::FontId::proportional(11.),
-                MUTED,
-            );
-            painter.vline(
-                x(t),
-                rect.y_range(),
-                ui.visuals().widgets.noninteractive.bg_stroke,
-            );
-        }
-        for (i, &color) in colors()
-            .iter()
-            .enumerate()
-            .take(components(&poses[0], self.channel).len())
-        {
-            let pts = poses
-                .iter()
-                .enumerate()
-                .map(|(n, p)| {
-                    egui::pos2(
-                        x(self.clip.duration * (n as f32 / 160.)),
-                        y(components(p, self.channel)[i]),
-                    )
-                })
-                .collect();
-            painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, color)));
-        }
-        for &t in keys {
-            if t <= self.clip.duration {
-                painter.circle_filled(
-                    egui::pos2(x(t), rect.top() + 7.),
-                    3.5,
-                    if self.time == t { GOLD } else { MUTED },
-                );
-            }
-        }
-        painter.vline(x(self.time), rect.y_range(), egui::Stroke::new(1.5, GOLD));
-    }
-}
-
-fn colors() -> [egui::Color32; 4] {
-    [egui::Color32::LIGHT_RED, GREEN, super::BLUE, MUTED]
-}
-
-fn components(pose: &Transform, index: usize) -> &[f32] {
-    match index {
-        0 => &pose.position,
-        1 => &pose.rotation,
-        _ => &pose.scale,
     }
 }

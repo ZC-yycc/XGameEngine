@@ -10,6 +10,7 @@ use xgc_base::EntityId;
 
 mod audio;
 pub(super) use audio::SourceAudition;
+mod clip;
 mod create;
 pub(super) mod geometry;
 pub(super) mod lighting;
@@ -53,6 +54,7 @@ fn icon_for(slot: Binding) -> Icon {
     match slot {
         Binding::Model => Icon::Cube,
         Binding::Material => Icon::Material,
+        Binding::Clip => Icon::Play,
         Binding::Script(_) => Icon::Code,
         Binding::Audio => Icon::Sound,
     }
@@ -181,6 +183,7 @@ impl Target {
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
+    clip: clip::Timeline,
     compare_scene: bool,
     pub(super) lit: Option<lighting::Comparison>,
     audition: audio::Audition,
@@ -271,6 +274,10 @@ impl EditorApp<'_> {
                         slot.label()
                     ));
                 }
+                if slot == Binding::Clip {
+                    self.open_resources(slot, Some(id), Some(path));
+                    return Ok(());
+                }
                 let reference = library.reference(&path)?;
                 self.state
                     .bind_resources(slot, &[id], Some((&path, reference, None)))?;
@@ -354,6 +361,7 @@ impl EditorApp<'_> {
         let mut picker = Picker {
             slot,
             geometry: Default::default(),
+            clip: Default::default(),
             lit: None,
             compare_scene: false,
             audition: Default::default(),
@@ -590,6 +598,7 @@ impl Picker {
     fn choose(&mut self, state: &EditorState, path: String) {
         self.audition = Default::default();
         self.geometry = Default::default();
+        self.clip = Default::default();
         self.lit = None;
         self.groups = Default::default();
         self.reveal_source = true;
@@ -640,6 +649,7 @@ impl Picker {
                 });
                 self.geometry.draw(ui, mesh, path, target);
             }
+            Some(Ok(Preview::Clip(clip))) => self.clip.draw(ui, clip),
             Some(Ok(Preview::Material(_))) => self.material_preview(ui, state),
             Some(Err(e)) => warning(ui, e),
             None => {}

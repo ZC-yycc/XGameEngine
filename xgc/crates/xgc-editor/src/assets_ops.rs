@@ -12,6 +12,7 @@ use super::EditorState;
 pub enum AssetKind {
     Model,
     Material,
+    Animation,
     Texture,
     Audio,
     Prefab,
@@ -27,6 +28,8 @@ impl AssetKind {
         let path = path.to_ascii_lowercase();
         if path.ends_with(".glb") || path.ends_with(".gltf") {
             Self::Model
+        } else if path.ends_with(".anim.ron") {
+            Self::Animation
         } else if path.ends_with(".mat") {
             Self::Material
         } else if path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") {
@@ -46,6 +49,7 @@ impl AssetKind {
             Self::Material => "material",
             Self::Texture => "texture",
             Self::Audio => "audio",
+            Self::Animation => "animation",
             Self::Prefab => "prefab",
             Self::Script => "script",
             Self::Other => "file",
@@ -110,6 +114,25 @@ impl EditorState {
             }
         }
         if include_search_paths {
+            // Animation 只在工程根创建独立剪辑。仅收录这一层的变换剪辑，不遍历构建、缓存等目录。
+            let root = project.root();
+            if let Ok(files) = std::fs::read_dir(root) {
+                for item in files.flatten() {
+                    let Ok(path) = item.file_name().into_string() else {
+                        continue;
+                    };
+                    if AssetKind::from_path(&path) == AssetKind::Animation
+                        && visible_file(root, &path)
+                    {
+                        entries.files.push(AssetEntry {
+                            kind: AssetKind::Animation,
+                            path,
+                        });
+                    }
+                }
+            } else {
+                entries.failed = Some("Project root".into());
+            }
             for dir in project
                 .manifest()
                 .search_paths

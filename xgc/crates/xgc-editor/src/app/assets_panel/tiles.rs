@@ -40,6 +40,7 @@ fn symbol(kind: AssetKind) -> (Icon, Color32) {
         AssetKind::Prefab => (Icon::Layers, BLUE),
         AssetKind::Material => (Icon::Material, Color32::from_rgb(111, 201, 190)),
         AssetKind::Model => (Icon::Cube, Color32::from_rgb(113, 197, 234)),
+        AssetKind::Animation => (Icon::Play, BLUE),
         AssetKind::Audio => (Icon::Sound, GREEN),
         AssetKind::Script => (Icon::Code, GOLD),
         AssetKind::Texture => (Icon::Image, Color32::from_rgb(193, 146, 245)),

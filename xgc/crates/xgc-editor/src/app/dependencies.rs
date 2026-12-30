@@ -39,6 +39,7 @@ fn slot_for(kind: AssetKind) -> Option<Binding> {
         AssetKind::Material => Some(Binding::Material),
         AssetKind::Model => Some(Binding::Model),
         AssetKind::Audio => Some(Binding::Audio),
+        AssetKind::Animation => Some(Binding::Clip),
         _ => None,
     }
 }

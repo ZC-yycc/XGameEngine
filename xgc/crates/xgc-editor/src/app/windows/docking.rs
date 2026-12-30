@@ -482,7 +482,18 @@ impl EditorApp<'_> {
             Tab::Preferences => self.preferences(ui),
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::Gizmos => self.gizmos_panel(ui),
-            Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
+            Tab::Animation => {
+                let recording = self.windows.animation.recording();
+                let revision = self.state.world().revision();
+                self.windows.animation.draw(ui, &mut self.state);
+                // 创建成功同时提交绑定计划。取消录制或编辑事件都不应重扫。
+                if recording
+                    && !self.windows.animation.recording()
+                    && revision != self.state.world().revision()
+                {
+                    self.refresh_assets();
+                }
+            }
             Tab::Animator => self.windows.animator.draw(ui, &mut self.state),
             Tab::Lighting => self.lighting_panel(ui),
             Tab::Mixer => self.mixer_panel(ui),

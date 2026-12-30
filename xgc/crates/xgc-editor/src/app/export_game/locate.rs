@@ -10,6 +10,7 @@ fn binding(site: &Reference) -> Option<Binding> {
         "Model" => Binding::Model,
         "Material" => Binding::Material,
         "Audio" => Binding::Audio,
+        "Animation" => Binding::Clip,
         "Script" => {
             let index = site
                 .field

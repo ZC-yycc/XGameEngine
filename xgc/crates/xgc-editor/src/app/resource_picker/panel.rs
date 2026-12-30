@@ -177,6 +177,7 @@ impl Picker {
                             Binding::Material,
                             Binding::Model,
                             Binding::Audio,
+                            Binding::Clip,
                             Binding::Script(None),
                         ] {
                             if ui.selectable_label(slot == other, other.label()).clicked()

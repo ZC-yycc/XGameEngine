@@ -14,6 +14,7 @@ use xgc_render::{MaterialAsset, Mesh};
 use xgc_world::{
     AudioSource, Command, ComponentData, Material, MeshRenderer, Name, Script, WorldData,
 };
+pub(crate) mod clips;
 mod origins;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -21,6 +22,7 @@ pub(crate) enum Binding {
     Model,
     Material,
     Audio,
+    Clip,
     /// None 对应列表本身，应用选择时追加。已挂载项的下标从零开始。
     Script(Option<usize>),
 }
@@ -33,6 +35,7 @@ impl Binding {
         match self {
             Self::Model => MeshRenderer::ID,
             Self::Material => Material::ID,
+            Self::Clip => xgc_world::Animator::ID,
             Self::Audio => AudioSource::ID,
             Self::Script(_) => Script::ID,
         }
@@ -41,6 +44,7 @@ impl Binding {
         match self {
             Self::Model => MeshRenderer::NAME,
             Self::Material => Material::NAME,
+            Self::Clip => xgc_world::Animator::NAME,
             Self::Audio => AudioSource::NAME,
             Self::Script(_) => Script::NAME,
         }
@@ -49,6 +53,7 @@ impl Binding {
         match self {
             Self::Model => "model",
             Self::Material => "asset",
+            Self::Clip => "transform_clip",
             Self::Audio => "clip",
             Self::Script(_) => "paths",
         }
@@ -57,6 +62,7 @@ impl Binding {
         match self {
             Self::Model => "Model",
             Self::Material => "Material",
+            Self::Clip => "Clip",
             Self::Audio => "Audio",
             Self::Script(_) => "Script",
         }
@@ -65,6 +71,7 @@ impl Binding {
         match self {
             Self::Model => ".glb / .gltf",
             Self::Material => ".mat",
+            Self::Clip => ".anim.ron",
             Self::Audio => ".wav",
             Self::Script(_) => ".lua",
         }
@@ -73,6 +80,7 @@ impl Binding {
         match self {
             Self::Model => AssetKind::Model,
             Self::Material => AssetKind::Material,
+            Self::Clip => AssetKind::Animation,
             Self::Audio => AssetKind::Audio,
             Self::Script(_) => AssetKind::Script,
         }
@@ -81,6 +89,7 @@ impl Binding {
         match self {
             Self::Model => xgc_reflect::AssetKind::Model,
             Self::Material => xgc_reflect::AssetKind::Material,
+            Self::Clip => xgc_reflect::AssetKind::Animation,
             Self::Audio => xgc_reflect::AssetKind::Audio,
             Self::Script(_) => xgc_reflect::AssetKind::Script,
         }
@@ -95,9 +104,15 @@ impl Binding {
         format!("{}.{}", self.component_name(), self.field_path())
     }
     pub fn from_component(id: u32) -> Option<Self> {
-        [Self::Model, Self::Material, Self::Audio, Self::Script(None)]
-            .into_iter()
-            .find(|b| b.component().0 == id)
+        [
+            Self::Model,
+            Self::Material,
+            Self::Audio,
+            Self::Clip,
+            Self::Script(None),
+        ]
+        .into_iter()
+        .find(|b| b.component().0 == id)
     }
     pub fn current(self, state: &EditorState, id: EntityId) -> Option<&str> {
         self.in_world(state.world(), id)
@@ -107,6 +122,7 @@ impl Binding {
         Some(match self {
             Self::Model => &world.get::<MeshRenderer>(key)?.model,
             Self::Material => &world.get::<Material>(key)?.asset,
+            Self::Clip => &world.get::<xgc_world::Animator>(key)?.transform_clip,
             Self::Audio => &world.get::<AudioSource>(key)?.clip,
             Self::Script(index) => {
                 let script = world.get::<Script>(key)?;
@@ -140,7 +156,11 @@ impl Library {
         for file in assets.iter().filter(|a| {
             matches!(
                 a.kind,
-                AssetKind::Material | AssetKind::Model | AssetKind::Script | AssetKind::Audio
+                AssetKind::Animation
+                    | AssetKind::Material
+                    | AssetKind::Model
+                    | AssetKind::Script
+                    | AssetKind::Audio
             )
         }) {
             let path = &file.path;
@@ -221,6 +241,7 @@ pub(crate) enum Preview {
     Model(Box<Mesh>),
     Script(Box<ScriptPreview>),
     Audio(Box<AudioPreview>),
+    Clip(Box<xgc_sim::AnimationClip>),
 }
 
 #[derive(PartialEq)]
@@ -634,6 +655,11 @@ impl EditorState {
         }
         let file = root.join(path);
         match slot {
+            Binding::Clip => {
+                let paths = xgc_asset::AssetPaths::new(root, SearchPaths::new(&[]), None);
+                xgc_host::read_transform_clip(&paths, path)
+                    .map(|clip| Preview::Clip(Box::new(clip)))
+            }
             Binding::Audio => AudioPreview::read(path, &file).map(|p| Preview::Audio(Box::new(p))),
             Binding::Script(_) => {
                 ScriptPreview::read(path, &file).map(|p| Preview::Script(Box::new(p)))
@@ -723,6 +749,7 @@ impl EditorState {
         };
         let mut seen = BTreeSet::new();
         let mut commands = Vec::new();
+        let mut count = 0;
         for &entity in entities {
             if !seen.insert(entity) {
                 return Err(format!("Duplicate target #{entity}"));
@@ -744,6 +771,18 @@ impl EditorState {
                 {
                     continue;
                 }
+            }
+            count += 1;
+            if slot == Binding::Clip {
+                let clip = match choice {
+                    Some((_, _, Some(Preview::Clip(data)))) => {
+                        Some((reference.as_str(), data.duration))
+                    }
+                    Some(_) => return Err("Select a clip to preview it first.".into()),
+                    None => None,
+                };
+                commands.extend(clips::commands(self, entity, clip)?);
+                continue;
             }
             // 改长度时从各自原列表增删。替换只提交精确的下标路径。
             let (field, value) = match slot {
@@ -768,7 +807,6 @@ impl EditorState {
                 value,
             });
         }
-        let count = commands.len();
         if count > 0 {
             let plan = self.world().plan(commands);
             if !plan.is_valid() {

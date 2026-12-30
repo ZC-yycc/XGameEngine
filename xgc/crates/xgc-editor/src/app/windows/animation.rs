@@ -58,6 +58,10 @@ impl Default for Preview {
 }
 
 impl Panel {
+    pub(super) fn recording(&self) -> bool {
+        self.transforms.pending()
+    }
+
     pub(super) fn draft_label(&self) -> Option<&'static str> {
         if self.transforms.pending() {
             Some("Clip draft")

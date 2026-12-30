@@ -181,6 +181,7 @@ fn english_browser_header_keeps_the_search_hint_and_actions_inside_their_clips()
             "Models",
             "Scripts",
             "Audio",
+            "Clips",
         ] {
             let item = output
                 .shapes

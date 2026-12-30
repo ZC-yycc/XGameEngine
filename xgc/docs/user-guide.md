@@ -499,6 +499,10 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. 拖动曲线定位，点击圆点吸附到关键帧。**Position / Rotation / Scale** 分别显示位置、四元数和缩放。**Edit Values → Apply Key** 可直接改姿态，**Replace Key** 用对象当前姿态替换。**Delete Key / Undo Key / Redo Key** 只处理剪辑草稿。隐藏后由底栏 **Clip draft** 返回。
 4. 点 **Create and Bind** 在工程根创建 `.anim.ron` 文件，再保存场景。重开后点 **Play** 复核。关闭循环可停在最后一个关键帧。**Edit Clip Copy** 必须换新文件名，**Unbind Clip** 或撤销绑定会保留已有文件。若提示文件占用，换名重试。
 
+复用已有剪辑时，在 Inspector 搜索 `transform_clip`，点 **Select Clip** 或从 Content Browser 拖入文件。在 **Resource Picker** 选择轨道，拖曲线或点 **Previous Key**、**Next Key** 核对采样。**Apply Clip** 将引用、播放时间、时长和局部基准一起更新。**Clear Reference** 解除引用并将时间与时长归零，文件仍保留。
+
+多选时展开共有的 **Clip** 字段。任一对象与局部变换剪辑冲突时整组不会写入，可先选择独立的父对象。文件在预览之后改变时点 **Refresh** 重新核对。单选时双击文件名定位到资源目录，点 **Clips** 查看引用。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

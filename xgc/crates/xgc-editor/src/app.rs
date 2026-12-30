@@ -8,6 +8,7 @@ mod asset_import;
 mod assets_panel;
 mod camera_preview;
 mod clicks;
+mod clip_graph;
 mod component_picker;
 mod dependencies;
 mod diagnostics;

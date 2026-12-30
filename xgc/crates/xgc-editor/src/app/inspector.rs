@@ -771,6 +771,10 @@ fn field_row(
     mut controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
     controls.editable &= !schema.read_only;
+    // 没有工程目录时也不能把变换剪辑回退成任意路径输入。
+    if schema.asset == Some(xgc_reflect::AssetKind::Animation) && controls.resource.is_none() {
+        controls.editable = false;
+    }
     ui.push_id(path, |ui| {
         let edit = match value {
             Value::Struct(fields) => {

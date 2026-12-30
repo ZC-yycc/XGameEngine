@@ -3,6 +3,8 @@ use super::{click, text, EditorState, EntityId, HierarchyUi};
 use crate::scratch::Scratch;
 use xgc_world::{Animator, Component, GlobalTransform, MeshRenderer, Transform, Value, World};
 
+mod bind;
+
 fn project() -> (Scratch, EntityId) {
     let tmp = Scratch::new();
     let root = tmp.0.join("Test");
