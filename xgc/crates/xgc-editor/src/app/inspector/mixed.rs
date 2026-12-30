@@ -191,6 +191,83 @@ fn summary(schema: &FieldSchema, value: &Value) -> String {
     format!("[{}]", numbers.join(", "))
 }
 
+pub(super) fn header(
+    ui: &mut egui::Ui,
+    label: &str,
+    path: &str,
+    value: &str,
+    mixed: bool,
+    detail: impl FnOnce() -> String,
+) -> bool {
+    let open_id = ui.make_persistent_id("compare");
+    let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
+    let toggle = ui
+        .horizontal(|ui| {
+            let width = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
+            let left = ui
+                .add_sized(
+                    [width, 23.],
+                    egui::Button::new(label)
+                        .frame(false)
+                        .truncate()
+                        .selected(open),
+                )
+                .on_hover_text(path);
+            let color = if mixed { GOLD } else { INK };
+            let right = ui
+                .add_sized(
+                    [width, 23.],
+                    egui::Button::new(egui::RichText::new(value).color(color)).truncate(),
+                )
+                .on_hover_text(if mixed {
+                    "Compare selected objects".into()
+                } else {
+                    detail()
+                });
+            left.clicked() || right.clicked()
+        })
+        .inner;
+    if toggle {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(open_id, open));
+    }
+    open
+}
+
+pub(super) fn compare_rows(
+    ui: &mut egui::Ui,
+    ids: &[xgc_base::EntityId],
+    can_copy: bool,
+    mut draw: impl FnMut(&mut egui::Ui, usize),
+) -> Option<usize> {
+    let mut copy = None;
+    let height = ui.spacing().interact_size.y;
+    egui::ScrollArea::vertical()
+        .id_salt("object-values")
+        .max_height(98.)
+        .auto_shrink([false, true])
+        .show_rows(ui, height, ids.len(), |ui, rows| {
+            for i in rows {
+                let id = ids[i];
+                ui.horizontal(|ui| {
+                    if can_copy {
+                        if ui
+                            .button(format!("Use #{id}"))
+                            .on_hover_text("Apply this value to all selected objects")
+                            .clicked()
+                        {
+                            copy = Some(i);
+                        }
+                    } else {
+                        ui.colored_label(MUTED, format!("#{id}"));
+                    }
+                    draw(ui, i);
+                });
+            }
+        });
+    copy
+}
+
 fn group_field(
     ui: &mut egui::Ui,
     app: &EditorApp<'_>,
@@ -223,39 +300,9 @@ fn group_field(
             .and_then(|(slot, _)| resources::summary(app, slot))
             .unwrap_or_else(|| summary(schema, &field.value))
     };
-    let open_id = ui.make_persistent_id("compare");
-    let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
-    let toggle = ui
-        .horizontal(|ui| {
-            let width = (ui.available_width() - ui.spacing().item_spacing.x) * 0.5;
-            let left = ui
-                .add_sized(
-                    [width, 23.],
-                    egui::Button::new(&label)
-                        .frame(false)
-                        .truncate()
-                        .selected(open),
-                )
-                .on_hover_text(path);
-            let color = if mixed { GOLD } else { INK };
-            let right = ui
-                .add_sized(
-                    [width, 23.],
-                    egui::Button::new(egui::RichText::new(&value).color(color)).truncate(),
-                )
-                .on_hover_text(if mixed {
-                    "Compare selected objects".into()
-                } else {
-                    values::describe_field(schema, &field.value)
-                });
-            left.clicked() || right.clicked()
-        })
-        .inner;
-    if toggle {
-        open = !open;
-        ui.data_mut(|d| d.insert_temp(open_id, open));
-    }
-    if !open {
+    if !header(ui, &label, path, &value, mixed, || {
+        values::describe_field(schema, &field.value)
+    }) {
         return None;
     }
     if let Some((slot, library)) = binding {
@@ -325,45 +372,24 @@ fn group_field(
             } else {
                 ui.colored_label(MUTED, "Compare only");
                 if particle && path == "config" {
-                    ui.colored_label(MUTED, "Select one emitter to edit its configuration.");
+                    ui.colored_label(MUTED, "Select one emitter to edit the raw text.");
                 }
             }
-            let height = ui.spacing().interact_size.y;
-            egui::ScrollArea::vertical()
-                .id_salt("object-values")
-                .max_height(98.)
-                .auto_shrink([false, true])
-                .show_rows(ui, height, ids.len(), |ui, rows| {
-                    for &id in &ids[rows] {
-                        let current = get(id);
-                        let raw = current.as_ref().map(|v| values::describe_field(schema, v));
-                        let display = current
-                            .as_ref()
-                            .map_or_else(|| "Unavailable".into(), |v| summary(schema, v));
-                        ui.horizontal(|ui| {
-                            if mixed && writable {
-                                if let Some(current) = current {
-                                    if ui
-                                        .button(format!("Use #{id}"))
-                                        .on_hover_text(
-                                            "Apply this entire value to all selected objects",
-                                        )
-                                        .clicked()
-                                    {
-                                        change = Some(Change::Replace(current));
-                                    }
-                                }
-                            } else {
-                                ui.colored_label(MUTED, format!("#{id}"));
-                            }
-                            if blocked.is_some() && reason(id).is_some() {
-                                ui.colored_label(GOLD, "Inactive");
-                            }
-                            ui.add(egui::Label::new(&display).truncate())
-                                .on_hover_text(raw.unwrap_or(display));
-                        });
-                    }
-                });
+            if let Some(i) = compare_rows(ui, ids, mixed && writable, |ui, i| {
+                let id = ids[i];
+                let current = get(id);
+                let raw = current.as_ref().map(|v| values::describe_field(schema, v));
+                let display = current
+                    .as_ref()
+                    .map_or_else(|| "Unavailable".into(), |v| summary(schema, v));
+                if blocked.is_some() && reason(id).is_some() {
+                    ui.colored_label(GOLD, "Inactive");
+                }
+                ui.add(egui::Label::new(&display).truncate())
+                    .on_hover_text(raw.unwrap_or(display));
+            }) {
+                change = get(ids[i]).map(Change::Replace);
+            }
         });
     change
 }
@@ -407,6 +433,7 @@ impl EditorApp<'_> {
                 }
             });
         let mut action = None;
+        let mut config = None;
         let state = &self.state;
         let world = state.world();
         let scope = ui.make_persistent_id(("shared-fields", state.path(), ids));
@@ -452,7 +479,10 @@ impl EditorApp<'_> {
                     } else if row.id == ParticleEmitter::ID.0 {
                         particles::prepare(&mut row);
                     }
-                    if !row.name.to_lowercase().contains(&q) {
+                    let all = row.name.to_lowercase().contains(&q);
+                    let settings =
+                        row.id == ParticleEmitter::ID.0 && (all || particles::matches(&q));
+                    if !all {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
                                 || field_label(row.id, &f.schema.name)
@@ -460,7 +490,7 @@ impl EditorApp<'_> {
                                     .is_some_and(|s| s.to_lowercase().contains(&q))
                         });
                     }
-                    if row.fields.is_empty() {
+                    if row.fields.is_empty() && !settings {
                         continue;
                     }
                     any = true;
@@ -483,6 +513,10 @@ impl EditorApp<'_> {
                                     });
                                 }
                             }
+                            if settings {
+                                config =
+                                    particles::group::draw(ui, self, if all { "" } else { &q });
+                            }
                         });
                 }
                 if !any {
@@ -499,6 +533,18 @@ impl EditorApp<'_> {
             ui.ctx().request_repaint();
         } else if let Some((slot, path)) = picker {
             self.pick_group_resource(slot, path);
+            ui.ctx().request_repaint();
+        } else if let Some(edit) = config {
+            match edit {
+                particles::group::Request::Set(edit) => {
+                    self.status = Some(edit.commit(ui, self).unwrap_or_else(|e| e))
+                }
+                particles::group::Request::Inspect(id) => {
+                    self.reveal_object(id);
+                    self.field_query = "config".into();
+                    self.reveal_component = Some((id, ParticleEmitter::NAME.into()));
+                }
+            }
             ui.ctx().request_repaint();
         } else if let Some(edit) = action {
             self.status = Some(edit.commit(ui, self).unwrap_or_else(|e| e));

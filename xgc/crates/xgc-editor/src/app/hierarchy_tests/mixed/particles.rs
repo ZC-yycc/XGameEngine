@@ -2,6 +2,8 @@
 use super::{click, egui, group, id, key, text, visible_text, EditorState, HierarchyUi, World};
 use xgc_world::{GlobalTransform, ParticleEmitter, Transform};
 
+mod settings;
+
 fn pair(a: ParticleEmitter, b: ParticleEmitter) -> HierarchyUi<'static> {
     let mut world = World::new();
     for (name, e) in [("Fire", a), ("Smoke", b)] {
@@ -335,16 +337,7 @@ fn inspector_mixed_particle_rate_reopens_and_matches_first_play_step() {
     xgc_store::save_world(&tmp.0.join("showcase.json"), &w.world_data()).unwrap();
     let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     group(&mut ui, 0, 1);
-    let run = |state: &mut EditorState| {
-        let data = state.world().world_data();
-        state.play(Default::default()).unwrap();
-        state.pause();
-        state.step().unwrap().unwrap();
-        let quads = state.particle_quads().to_vec();
-        state.stop();
-        assert!(state.world().world_data() == data);
-        quads
-    };
+
     let before = run(&mut ui.app.state);
     assert_eq!(before.len(), 3);
     open(&mut ui, "Rate per second");
@@ -369,23 +362,10 @@ fn inspector_mixed_particle_at_three_widths() {
         EditorApp,
     };
     use std::{path::PathBuf, time::Instant};
-    use xgc_sim::{ParticleSystem, FIXED_DT};
+
     let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
     let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
-    let simulate = |state: &EditorState| {
-        let mut particles = ParticleSystem::new();
-        for _ in 0..120 {
-            particles.update(FIXED_DT, state.world());
-        }
-        [33, 34].map(|n| {
-            particles
-                .quads()
-                .iter()
-                .filter(|q| q.emitter == id(n))
-                .copied()
-                .collect::<Vec<_>>()
-        })
-    };
+
     for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
         let shot = |name: &str| out.join(format!("emit-{name}-{w}.png"));
         let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
@@ -493,4 +473,31 @@ fn inspector_mixed_particle_at_three_widths() {
         assert_eq!(simulate(&app.state), before);
         assert!(app.state.world().world_data() == original && !app.state.is_dirty());
     }
+}
+
+fn run(state: &mut EditorState) -> Vec<xgc_world::ParticleQuad> {
+    let data = state.world().world_data();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    state.step().unwrap().unwrap();
+    let quads = state.particle_quads().to_vec();
+    state.stop();
+    assert!(state.world().world_data() == data);
+    quads
+}
+
+fn simulate(state: &EditorState) -> [Vec<xgc_world::ParticleQuad>; 2] {
+    use xgc_sim::{ParticleSystem, FIXED_DT};
+    let mut particles = ParticleSystem::new();
+    for _ in 0..120 {
+        particles.update(FIXED_DT, state.world());
+    }
+    [33, 34].map(|n| {
+        particles
+            .quads()
+            .iter()
+            .filter(|q| q.emitter == id(n))
+            .copied()
+            .collect::<Vec<_>>()
+    })
 }

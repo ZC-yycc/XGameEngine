@@ -10,6 +10,7 @@ use xgc_world::{
     EmissionShape, ParticleBlend, ParticleConfig, ParticleEmitter, MAX_PARTICLES_LIMIT,
 };
 
+pub(super) mod group;
 mod snapshot;
 pub(in crate::app) use snapshot::Draft;
 
@@ -189,7 +190,8 @@ const SETTINGS: &[(&str, &str, &str)] = &[
 ];
 
 fn visible(key: &str, label: &str, group: &str, query: &str) -> bool {
-    key.contains(query)
+    query.strip_prefix("config.") == Some(key)
+        || key.contains(query)
         || label.to_lowercase().contains(query)
         || group.to_lowercase().contains(query)
         || (matches!(key, "radius" | "half_extents") && query == "shape")
@@ -224,6 +226,44 @@ fn vector(ui: &mut Ui, values: &mut [f32; 3], min: f32) -> bool {
     edited
 }
 
+const DEFAULT_EXTENTS: [f32; 3] = [0.5; 3];
+
+fn shape_name(shape: EmissionShape) -> &'static str {
+    match shape {
+        EmissionShape::Point => "Point",
+        EmissionShape::Sphere { .. } => "Sphere",
+        EmissionShape::Box { .. } => "Box",
+    }
+}
+
+fn shape_defaults(name: &str) -> EmissionShape {
+    match name {
+        "Sphere" => ParticleConfig::default().shape,
+        "Box" => EmissionShape::Box {
+            half_extents: DEFAULT_EXTENTS,
+        },
+        _ => EmissionShape::Point,
+    }
+}
+
+fn inactive(key: &str, c: &ParticleConfig) -> Option<&'static str> {
+    match key {
+        "radius" if !matches!(c.shape, EmissionShape::Sphere { .. }) => {
+            Some("Choose Sphere for all emitters first.")
+        }
+        "half_extents" if !matches!(c.shape, EmissionShape::Box { .. }) => {
+            Some("Choose Box for all emitters first.")
+        }
+        "looping" if c.duration <= 0. => Some("Set a positive duration first."),
+        _ => None,
+    }
+}
+
+fn direction_valid(c: &ParticleConfig) -> bool {
+    let squared = c.direction.iter().map(|v| v * v).sum::<f32>();
+    squared.is_finite() && squared.sqrt() >= 1e-6
+}
+
 fn setting(ui: &mut Ui, key: &str, c: &mut ParticleConfig) -> bool {
     match key {
         "end_color" => color(ui, &mut c.end_color),
@@ -251,24 +291,15 @@ fn setting(ui: &mut Ui, key: &str, c: &mut ParticleConfig) -> bool {
             false
         }
         "shape" => {
-            let current = match c.shape {
-                EmissionShape::Point => "point",
-                EmissionShape::Sphere { .. } => "sphere",
-                EmissionShape::Box { .. } => "box",
-            };
             if let Some(Value::String(next)) = choice(
                 ui,
-                current,
+                shape_name(c.shape),
                 true,
-                [("point", "Point"), ("sphere", "Sphere"), ("box", "Box")].into_iter(),
+                ["Point", "Sphere", "Box"]
+                    .into_iter()
+                    .map(|name| (name, name)),
             ) {
-                c.shape = match next.as_str() {
-                    "box" => EmissionShape::Box {
-                        half_extents: [0.5; 3],
-                    },
-                    "sphere" => ParticleConfig::default().shape,
-                    _ => EmissionShape::Point,
-                };
+                c.shape = shape_defaults(&next);
                 return true;
             }
             false
@@ -327,16 +358,14 @@ pub(super) fn extras(
         } else {
             ""
         };
+        let original_direction = c.direction;
         let mut changed = false;
         for &(key, label, title) in SETTINGS {
             if !all && !visible(key, label, title, query) {
                 continue;
             }
-            match key {
-                "radius" if !matches!(c.shape, EmissionShape::Sphere { .. }) => continue,
-                "half_extents" if !matches!(c.shape, EmissionShape::Box { .. }) => continue,
-                "looping" if c.duration <= 0. => continue,
-                _ => (),
+            if inactive(key, &c).is_some() {
+                continue;
             }
             if group != title {
                 ui.strong(title);
@@ -355,8 +384,19 @@ pub(super) fn extras(
                     .inner;
             });
         }
+        // 方向退化时运行层自动转向 +Y。不能把这个运行回退值当成作者输入。
+        let warning = ui.make_persistent_id(("direction-warning", entity, raw));
         if changed && controls.editable {
-            next = Some(ParticleEmitter::config_ron(&c));
+            let valid = c.direction == original_direction || direction_valid(&c);
+            ui.data_mut(|d| d.insert_temp(warning, !valid));
+            if valid {
+                next = Some(ParticleEmitter::config_ron(&c));
+            }
+        }
+        if (all || visible("direction", "Direction", "Direction & drag", query))
+            && ui.data(|d| d.get_temp::<bool>(warning).unwrap_or(false))
+        {
+            ui.colored_label(GOLD, "Direction must be nonzero. Previous value kept.");
         }
     } else {
         ui.colored_label(GOLD, "Check the raw configuration first")

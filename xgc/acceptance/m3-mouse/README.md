@@ -434,6 +434,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - 多选 Crate.A 和 Crate.B，先取景，再开关 **Collision**。对照 `body-solid`、`body-off`、`body-trigger`、`body-restored`。分别检查 24 条绿色边、无选中轮廓、勾选 **Overlap only** 后 24 条黄色边和撤销后恢复绿色。另测逐个隐藏与找回、全场辅助线去重、非法参数整组拒绝后重试、独立工程保存重开及重力倍率对暂停单步的影响。
 - 在层级搜索 `t:particle.emitter` 后多选 #33 和 #34。编辑共有属性搜索时按 Esc，原层级筛选和选区都应保留。对照 `emit-mixed`、`emit-same` 和 `emit-reset`，采用 #34 的发射量后重置。撤销一次，单选 Torch，定格在两秒处取景，再撤销一次。对照 `emit-preview` 与 `emit-undo`，两次的存活数、位置、半径和颜色都要与整场模拟对应的火焰逐个一致。
 - 另测八项独立字段采用、重置和撤销，原文草稿经 **Return to Emitter** 找回后仍能单独应用。检查区间端点冲突时整组拒绝、种子相邻大整数输入与取消、重力单轴和透明度单改、保存重开后首个 Play 单步与修改后相同。
+- 用 `inspector_mixed_particle_settings_` 复验扩展参数。对照三档 `settings-mixed`、`settings-same`、`settings-reset`，采用 #34 的混合方式，重置再撤销两次。比较 120 步后的全部粒子与原始配置。在独立副本中验证暂停单步、停止、保存和重开。
+- 对照 `settings-blocked` 和 `settings-source`，未知字段须阻止全组写入，点 **Inspect #34** 看到原文，定位不产生撤销记录。另测逐项重置、无效方向、形状和时长前置条件、找回草稿。在独立副本中将方向设为 (0.01, 0, 0)，在首轴按向下键再回车。保存后方向保持原值。
 - Windows 100% 缩放下，在仓库根目录执行 `python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_inspector_escape.py --out tmp/inspector-escape`，每次使用新目录。脚本只向后台副本窗口投递输入。在属性搜索框按 Esc 后，Torch 选中行、右侧标题保留。对照 `seed-draft` 和 `seed-esc`，种子 7 输入到 78 后按 Esc 应恢复为 7，两份工程内容和修改时间都不变。
 
 ## 双击引用定位
