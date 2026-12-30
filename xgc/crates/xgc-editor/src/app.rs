@@ -583,7 +583,7 @@ impl<'a> EditorApp<'a> {
                     .stats
                     .unavailable("Game preview unavailable. Check the Game view and retry."),
                 Ok((game, scene)) => self.stats.finish(
-                    &self.state,
+                    &mut self.state,
                     &viewport.renderer,
                     start,
                     *game,

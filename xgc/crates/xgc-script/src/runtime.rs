@@ -5,7 +5,7 @@ mod reports;
 pub use observation::ScriptObservation;
 mod sources;
 use reports::Reports;
-pub use reports::{ScriptHook, ScriptNotice, ScriptPhase};
+pub use reports::{HookCost, ScriptHook, ScriptNotice, ScriptPhase};
 
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
@@ -44,13 +44,18 @@ impl Mount {
         reports: &mut Reports,
     ) {
         if let Some(MountVm::Entity(vm)) = &self.vm {
-            vm.report_hook(
-                reports,
-                Some((entity, self.slot)),
-                &self.path,
-                kind,
-                hook(&vm.host),
-            );
+            let start = reports.start_hook();
+            let result = hook(&vm.host);
+            if let Some(start) = start.filter(|_| result != Ok(false)) {
+                reports.record_hook(
+                    start,
+                    Some((entity, self.slot)),
+                    &self.path,
+                    &vm.source,
+                    kind,
+                );
+            }
+            vm.report_hook(reports, Some((entity, self.slot)), &self.path, kind, result);
         }
     }
 }
@@ -257,6 +262,16 @@ impl ScriptRuntime {
             reports: Reports::default(),
             observation: None,
         }
+    }
+
+    pub fn profile_hooks(&mut self, active: bool) {
+        self.reports.profiling = active;
+        if !active {
+            self.reports.slowest = None;
+        }
+    }
+    pub fn take_slowest_hook(&mut self) -> Option<HookCost> {
+        self.reports.slowest.take()
     }
 
     pub fn take_cutscene_request(&mut self) -> Option<crate::CutsceneRequest> {
@@ -616,8 +631,8 @@ impl ScriptRuntime {
         self.refresh_view(previous, 0.0, true);
         // 卸载错误仍进 stderr，局部错误槽让它们不会把已装载的目标判成脚本帧失败。
         let mut unload_error = Reports {
-            first: None,
             pending: self.reports.pending.take(),
+            ..Reports::default()
         };
         for (&entity, scripts) in &self.entries {
             scripts.dispatch(

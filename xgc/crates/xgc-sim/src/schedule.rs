@@ -125,6 +125,7 @@ impl Plan {
 #[derive(Default)]
 pub struct Schedule {
     systems: Vec<Box<dyn System>>,
+    pub(crate) times: Option<Box<crate::SystemTimes>>,
     /// 批内并行线程数：1 = 串行（默认）。同批至少两个系统支持分区时才启用并行。
     parallel_threads: usize,
     serial_indices: Vec<usize>,
@@ -174,7 +175,7 @@ impl Schedule {
     pub(crate) fn run_paused(&mut self, world: &mut World) {
         for system in &mut self.systems {
             if system.runs_when_paused() {
-                system.run(world, 0.);
+                crate::profile::dispatch(&mut self.times, system.as_mut(), world, 0.);
             }
         }
     }
@@ -301,16 +302,17 @@ impl Schedule {
             }
         }
         for &index in &self.serial_indices {
-            self.systems[index].run(world, dt);
+            crate::profile::dispatch(&mut self.times, self.systems[index].as_mut(), world, dt);
         }
         let parallel = threads > 1 && self.parted_indices.len() > 1;
         if !parallel {
             for &index in &self.parted_indices {
-                self.systems[index].run(world, dt);
+                crate::profile::dispatch(&mut self.times, self.systems[index].as_mut(), world, dt);
             }
             return;
         }
 
+        let start = self.times.as_ref().map(|_| std::time::Instant::now());
         let mut sets: Vec<(usize, WriteSet)> = Vec::with_capacity(self.parted_indices.len());
         for &index in &self.parted_indices {
             let writes = self.systems[index].access().writes;
@@ -350,6 +352,9 @@ impl Schedule {
         for set in restored {
             world.restore_writes(set);
         }
+        if let (Some(t), Some(start)) = (&mut self.times, start) {
+            *t.parallel.get_or_insert_default() += start.elapsed();
+        }
         if let Some(payload) = panicked {
             std::panic::resume_unwind(payload);
         }
@@ -361,8 +366,12 @@ impl Schedule {
     /// 只读而不是 `&mut World`：准备阶段不允许改世界语义，否则「计划即唯一
     /// 执行顺序」就被绕开了。
     pub fn prepare(&mut self, world: &World) {
+        let start = self.times.as_ref().map(|_| std::time::Instant::now());
         for system in &mut self.systems {
             system.prepare(world);
+        }
+        if let (Some(t), Some(start)) = (&mut self.times, start) {
+            *t.prepare.get_or_insert_default() += start.elapsed();
         }
     }
 

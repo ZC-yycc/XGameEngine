@@ -55,6 +55,15 @@ impl EditorApp<'_> {
         self.update_drag(ctx);
         self.apply_layout_command(ctx);
         self.windows.begin_frame(ctx.screen_rect().width());
+        if ctx.output(|o| o.num_completed_passes == 0) {
+            self.stats.setup_profile(
+                &mut self.state,
+                self.windows.visible(Tab::Profiler)
+                    && !self.windows.maximized()
+                    && !self.immersive
+                    && self.hud.is_none(),
+            );
+        }
         #[cfg(windows)]
         self.poll_export(ctx);
         if self.original_color != self.state.selected() || self.state.is_playing() {

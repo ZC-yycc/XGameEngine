@@ -7,6 +7,10 @@ use std::{
 };
 use xgc_render::{RenderStats, Renderer};
 
+mod steps;
+use crate::resource_ops::Binding;
+use xgc_base::EntityId;
+
 const LIMIT: usize = 180;
 
 #[derive(Clone, Copy)]
@@ -16,6 +20,7 @@ pub(super) struct Camera {
 }
 
 struct Frame {
+    fixed: Option<Box<xgc_host::FixedProfile>>,
     id: u64,
     step: Option<u64>,
     paused: bool,
@@ -107,7 +112,7 @@ impl Stats {
 
     pub(super) fn finish(
         &mut self,
-        state: &EditorState,
+        state: &mut EditorState,
         renderer: &Renderer,
         start: Instant,
         game: Option<Camera>,
@@ -131,6 +136,12 @@ impl Stats {
         let cache = renderer.meshes();
         self.frames.push_back(Frame {
             id: self.sequence,
+            fixed: state
+                .play
+                .as_mut()
+                .and_then(|s| s.runner.take_profile())
+                .filter(|p| p.count > 0)
+                .map(Box::new),
             step: state.is_playing().then_some(state.play_log.step),
             paused,
             game,
@@ -207,6 +218,7 @@ impl Stats {
 
     fn timeline(&mut self, ui: &mut Ui) {
         let end = self.frames.len() - 1;
+        let mut chosen = false;
         let mut pos = self.selected.unwrap_or(end);
         ui.horizontal_wrapped(|ui| {
             ui.strong("Selected frame");
@@ -224,6 +236,15 @@ impl Stats {
             }
             ui.colored_label(MUTED, format!("{} of {}", pos + 1, end + 1));
             ui.separator();
+            let peak = self.peak_steps();
+            if ui
+                .add_enabled(peak.is_some(), egui::Button::new("Peak Steps"))
+                .on_hover_text("Select the frame with the highest total fixed step time.")
+                .clicked()
+            {
+                pos = peak.unwrap();
+                chosen = true;
+            }
             ui.label("CPU submit (ms)");
         });
         // 每根柱对应一个真实样本，横向位置按捕获顺序。图中只比较同口径的 CPU 提交耗时。
@@ -266,13 +287,19 @@ impl Stats {
                 ms(f.submission)
             ));
         }
-        if pos != self.selected.unwrap_or(end) || picked {
+        if pos != self.selected.unwrap_or(end) || picked || chosen {
             self.hold();
             self.selected = Some(pos);
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, profile: bool) -> bool {
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        profile: bool,
+        state: &EditorState,
+        locate: &mut Option<(EntityId, Binding)>,
+    ) -> bool {
         let switch = self.controls(ui, profile);
         ui.separator();
         if let Some(reason) = self.reason {
@@ -293,6 +320,7 @@ impl Stats {
         egui::ScrollArea::vertical()
             .id_salt("render-inspection")
             .show(ui, |ui| {
+                ui.set_width((ui.available_width() - 10.).max(1.));
                 if profile {
                     self.timeline(ui);
                 }
@@ -312,6 +340,9 @@ impl Stats {
                         ui.colored_label(GOLD, "Frozen");
                     }
                 });
+                if profile {
+                    *locate = frame.steps(ui, state);
+                }
                 let camera = if self.scene { frame.scene } else { frame.game };
                 if camera.is_none() {
                     ui.colored_label(
@@ -424,8 +455,15 @@ impl Camera {
 
 impl EditorApp<'_> {
     pub(super) fn stats_panel(&mut self, ui: &mut Ui, profile: bool) {
-        if self.stats.show(ui, profile) {
+        let mut locate = None;
+        if self.stats.show(ui, profile, &self.state, &mut locate) {
             self.open_tab(if profile { Tab::Stats } else { Tab::Profiler });
+        }
+        if let Some((id, slot)) = locate {
+            if !self.stats.stopped {
+                self.stats.hold();
+            }
+            self.reveal_resource(id, slot);
         }
     }
     pub(super) fn game_stats(&mut self) {

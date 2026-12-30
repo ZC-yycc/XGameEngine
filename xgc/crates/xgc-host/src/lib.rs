@@ -15,7 +15,9 @@ mod input_context;
 mod plugin_directory;
 pub use plugin_directory::plugin_workspace_entry;
 mod preferences;
+mod profile;
 pub use preferences::{binding_labels, Preferences};
+pub use profile::FixedProfile;
 pub use xgc_base::Language;
 pub mod native;
 pub mod prefab;
@@ -91,6 +93,7 @@ pub fn read_input_map(assets: &AssetPaths, path: Option<&str>) -> Result<Option<
 
 pub struct ScriptedRunner {
     simulation: Simulation,
+    profile: Option<Box<FixedProfile>>,
     runtime: ScriptRuntime,
     particles: ParticleSystem,
     cutscene: Option<Box<cutscene::Playback>>,
@@ -142,6 +145,7 @@ impl ScriptedRunner {
         (
             Self {
                 simulation,
+                profile: None,
                 runtime,
                 particles: ParticleSystem::new(),
                 cutscene: None,
@@ -188,6 +192,23 @@ impl ScriptedRunner {
     }
 
     fn advance(&mut self) -> Result<u64, String> {
+        if self.profile.is_none() {
+            return self.advance_inner();
+        }
+        let start = std::time::Instant::now();
+        let generation = self.scene_generation();
+        let result = self.advance_inner();
+        if let Some(p) = &mut self.profile {
+            if p.count == 0 {
+                p.generation = generation;
+            }
+            p.count += 1;
+            p.total += start.elapsed();
+        }
+        result
+    }
+
+    fn advance_inner(&mut self) -> Result<u64, String> {
         self.check_animation_assets()?;
         self.save_errors.clear();
         self.last_save = None;
@@ -195,15 +216,24 @@ impl ScriptedRunner {
         let mut native_error = None;
         let paused = self.runtime.game_paused();
         let frame = if paused {
-            self.simulation
-                .advance_paused(|world| self.runtime.run_frame(world, 0.))
+            self.simulation.advance_paused(|world| {
+                profile::measure(self.profile.as_mut().map(|p| &mut p.scripts), || {
+                    self.runtime.run_frame(world, 0.)
+                })
+            })
         } else {
             self.simulation
                 .advance_with(Vec::new(), |world| {
-                    self.runtime.run_frame(world, dt);
+                    profile::measure(self.profile.as_mut().map(|p| &mut p.scripts), || {
+                        self.runtime.run_frame(world, dt)
+                    });
                     if let Some(native) = &mut self.native {
                         if !self.runtime.has_frame_error() {
-                            native_error = native.run(world, dt).err();
+                            native_error = profile::measure(
+                                self.profile.as_mut().map(|p| &mut p.native),
+                                || native.run(world, dt),
+                            )
+                            .err();
                         }
                     }
                 })
@@ -235,18 +265,26 @@ impl ScriptedRunner {
             for (entity, count) in self.runtime.take_particle_bursts() {
                 self.particles.request_burst(entity, count);
             }
-            self.particles.update(dt, self.simulation.world());
+            profile::measure(self.profile.as_mut().map(|p| &mut p.particles), || {
+                self.particles.update(dt, self.simulation.world())
+            });
         } else {
             // 暂停期间不累积待恢复时集中播放的爆发。
             self.runtime.take_particle_bursts();
         }
-        self.audio.update(
-            &mut self.runtime,
-            self.simulation.world(),
-            self.preferences.volume,
-            paused,
-        );
+        profile::measure(self.profile.as_mut().map(|p| &mut p.audio), || {
+            self.audio.update(
+                &mut self.runtime,
+                self.simulation.world(),
+                self.preferences.volume,
+                paused,
+            )
+        });
+        let start = self.profile.as_ref().map(|_| std::time::Instant::now());
         self.apply_frame_end_requests();
+        if let (Some(p), Some(start)) = (&mut self.profile, start) {
+            *p.requests.get_or_insert_default() += start.elapsed();
+        }
         if paused != self.runtime.game_paused() {
             self.input_gate.capture(&self.input_state);
             self.runtime.clear_actions();

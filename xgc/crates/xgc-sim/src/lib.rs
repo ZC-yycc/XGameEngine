@@ -21,6 +21,8 @@ pub use scenario::{FrameCommands, FrameRecord, Scenario, Trace, TRACE_FORMAT_VER
 use scenario::default_fixed_dt;
 use xgc_world::{Command, HostUiInput, World, WorldData};
 
+mod profile;
+pub use profile::SystemTimes;
 mod schedule;
 
 pub use schedule::{default_system_names, Plan, PlanStage, Schedule, System, SystemAccess};
@@ -130,7 +132,9 @@ impl Simulation {
     ) -> Result<(), String> {
         self.world.restore_world_data_with(data, before_replace)?;
         let threads = self.parallel_threads();
+        let timing = self.schedule.times.take();
         self.schedule = Schedule::default_schedule(self.velocity_threads);
+        self.schedule.times = timing;
         self.schedule.set_parallel_threads(threads);
         self.plan = self.schedule.plan();
         Ok(())

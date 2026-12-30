@@ -73,6 +73,8 @@ pub(super) struct Trace<'a> {
 
 #[derive(Default)]
 pub(super) struct Reports {
+    pub(super) profiling: bool,
+    pub(super) slowest: Option<HookCost>,
     pub(super) first: Option<String>,
     pub(super) pending: Option<VecDeque<ScriptNotice>>,
 }
@@ -148,4 +150,43 @@ fn location(message: &str) -> Option<usize> {
         let (_, tail) = chunk.split_once("\"]:")?;
         tail.split_once(':')?.0.parse().ok().filter(|n| *n > 0)
     })
+}
+#[derive(Debug, Clone)]
+pub struct HookCost {
+    pub duration: std::time::Duration,
+    pub entity: Option<EntityId>,
+    pub slot: Option<usize>,
+    pub path: String,
+    pub source: PathBuf,
+    pub hook: ScriptHook,
+}
+
+impl Reports {
+    pub(super) fn start_hook(&self) -> Option<std::time::Instant> {
+        self.profiling.then(std::time::Instant::now)
+    }
+    pub(super) fn record_hook(
+        &mut self,
+        start: std::time::Instant,
+        owner: Option<(EntityId, usize)>,
+        path: &str,
+        source: &Path,
+        hook: ScriptHook,
+    ) {
+        let duration = start.elapsed();
+        if self
+            .slowest
+            .as_ref()
+            .is_none_or(|previous| duration > previous.duration)
+        {
+            self.slowest = Some(HookCost {
+                duration,
+                entity: owner.map(|p| p.0),
+                slot: owner.map(|p| p.1),
+                path: path.to_owned(),
+                source: source.to_owned(),
+                hook,
+            });
+        }
+    }
 }

@@ -292,10 +292,20 @@ impl BatchSources {
             if batch.module.members.is_empty() {
                 return false;
             }
+            let start = error.start_hook();
             let result = batch
                 .module
                 .run(&batch.vm.host, world, commands)
                 .map(|()| true);
+            if let Some(start) = start {
+                error.record_hook(
+                    start,
+                    None,
+                    &batch.module.name,
+                    &batch.vm.source,
+                    ScriptHook::Batch,
+                );
+            }
             batch
                 .vm
                 .report_hook(error, None, &batch.module.name, ScriptHook::Batch, result);

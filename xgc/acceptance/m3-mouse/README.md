@@ -17,6 +17,12 @@
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::stats::
 ```
 
+## 固定步采样
+
+沿用[游戏统计与选帧](#游戏统计与选帧)的环境与命令。查看[专项测试](../../crates/xgc-editor/src/app/hierarchy_tests/stats.rs)的 `steps`、`peak`、`steps-right` 和 `steps-max` 三档截图。核对单步的物理、动画、脚本与回调目标。定位后继续单步，冻结的帧应保持原值。恢复录制，推进 51 毫秒应归入同一帧的三个固定步。随后的零步帧不能沿用旧读数。停止后恢复最初的选择和场景。
+
+另测游戏主动暂停不派发物理与动画，关采集再开不带旧样本。加 `--nocapture` 查看相同输入和预热下交替开关采集的每步耗时及世界摘要，见[测量记录](../../../Docs/决策记录.md)。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

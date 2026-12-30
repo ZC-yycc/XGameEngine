@@ -109,3 +109,146 @@ fn stats_two_cameras_freeze_pause_and_profile_at_three_widths() {
         assert!(!app.state.is_dirty());
     }
 }
+#[test]
+#[ignore = "需 XGC_SAVE_PROJECT 同级 Dawnline。固定输入，先预热，再逐块测量"]
+fn profile_steps_cost_and_same_world() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let path = root.parent().unwrap().join("Dawnline");
+    let mut baseline = None;
+    for round in 0..12 {
+        let mut state = EditorState::load(&path, false).unwrap();
+        state.play(Default::default()).unwrap();
+        let runner = &mut state.play.as_mut().unwrap().runner;
+        for _ in 0..60 {
+            runner.step().unwrap();
+        }
+        let enabled = matches!(round % 4, 1 | 2);
+        runner.profile_steps(enabled);
+        let mut times = vec![];
+        for _ in 0..15 {
+            let started = Instant::now();
+            for _ in 0..20 {
+                runner.step().unwrap();
+            }
+            times.push(started.elapsed().as_secs_f64() * 50000.);
+        }
+        times.sort_by(f64::total_cmp);
+        let hash = runner.world().state_hash();
+        eprintln!(
+            "round={round} enabled={enabled} us_per_step_median={:.3} p93={:.3} state={hash:016x}",
+            times[7], times[13]
+        );
+        assert_eq!(*baseline.get_or_insert(hash), hash);
+        let profile = runner.take_profile();
+        assert_eq!(profile.is_some(), enabled);
+        if let Some(p) = profile {
+            assert_eq!(p.count, 300);
+            assert!(p.total >= p.scripts.unwrap() + p.systems.physics.unwrap());
+            assert!(!p.slowest.unwrap().path.is_empty());
+            assert_eq!(runner.take_profile().unwrap().count, 0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "需 GPU 和 Dawnline。可控时钟检查单步、三步追帧、冻结定位和零步"]
+fn profile_steps_record_stage_times_and_last_frame() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |name: &str| out.join(format!("{name}-{width}.png"));
+        let now = std::cell::Cell::new(Instant::now());
+        let mut frame = frames_at(width, height, || now.get());
+        let mut app = EditorApp::new(
+            EditorState::load(&root.parent().unwrap().join("Dawnline"), false).unwrap(),
+            Default::default(),
+        );
+        let before = app.state.world().world_data();
+        let selection = app.state.selected();
+        for label in ["Window", "Profiler", "Play", "Pause", "Step"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("steps")));
+        assert_eq!(app.state.play_log.step, 1);
+        for name in ["Fixed steps", "Scripts", "Physics", "Animation"] {
+            text(&screen, name);
+        }
+        let p = app.stats.fixed().unwrap();
+        assert_eq!(p.count, 1);
+        let hook = p.slowest.as_ref().unwrap();
+        let target = hook.entity.unwrap();
+        if hook.path == "guid://f79745604a17543da26e476e1c01f29d" {
+            text(&screen, "Courier.lua");
+        }
+        eprintln!(
+            "{width} step1 {:?} {:?} total={:?} scripts={:?}",
+            p.systems, hook, p.total, p.scripts
+        );
+        let id = app.stats.snapshot().unwrap().0;
+        press(width, &mut frame, &mut app, "Locate Script", None);
+        assert_eq!(app.state.selected(), Some(target));
+        press(width, &mut frame, &mut app, "Step", None);
+        assert_eq!(app.state.play_log.step, 2);
+        assert_eq!(app.stats.snapshot().unwrap().0, id);
+        press(width, &mut frame, &mut app, "Record", None);
+        press(width, &mut frame, &mut app, "Resume", None);
+        now.set(now.get() + std::time::Duration::from_millis(51));
+        frame(&mut app, vec![], None);
+        assert_eq!(app.state.play_log.step, 5);
+        assert_eq!(app.stats.fixed().unwrap().count, 3);
+        let burst = app.stats.snapshot().unwrap().0;
+        frame(&mut app, vec![], None);
+        assert!(app.stats.fixed().is_none());
+        press(width, &mut frame, &mut app, "Peak Steps", None);
+        let (held, _) = frame(&mut app, vec![], Some(&shot("peak")));
+        text(&held, "Frozen");
+        let peak = app.stats.snapshot().unwrap().0;
+        assert!(peak == id || peak == burst);
+        if peak == burst {
+            assert_eq!(app.stats.fixed().unwrap().count, 3);
+            press(width, &mut frame, &mut app, "Previous", None);
+            press(width, &mut frame, &mut app, "Next", None);
+            assert_eq!(app.stats.snapshot().unwrap().0, peak);
+        }
+        press(width, &mut frame, &mut app, "Dock Right", None);
+        frame(&mut app, vec![], None);
+        frame(&mut app, vec![], Some(&shot("steps-right")));
+        press(width, &mut frame, &mut app, "Maximize", None);
+        frame(&mut app, vec![], None);
+        frame(&mut app, vec![], Some(&shot("steps-max")));
+        press(width, &mut frame, &mut app, "Restore", None);
+        press(width, &mut frame, &mut app, "Stop", None);
+        assert!(app.stats.fixed().is_none());
+        assert_eq!(app.state.world().world_data(), before);
+        assert_eq!(app.state.selected(), selection);
+        assert!(!app.state.is_dirty());
+    }
+}
+#[test]
+fn profile_steps_disabled_no_leftovers_and_paused_ui_no_physics() {
+    let (_tmp, mut ui) = editor(
+        "function update(ctx) set_game_paused(ctx,true) end\nfunction paused_update(ctx) end",
+    );
+    let state = &mut ui.app.state;
+    state.play(Default::default()).unwrap();
+    let runner = &mut state.play.as_mut().unwrap().runner;
+    assert!(runner.take_profile().is_none());
+    runner.profile_steps(true);
+    runner.step().unwrap();
+    let first = runner.take_profile().unwrap();
+    assert!(first.systems.physics.is_some());
+    assert!(first.slowest.is_some());
+    runner.step().unwrap();
+    let second = runner.take_profile().unwrap();
+    assert_eq!(second.count, 1);
+    assert!(second.systems.physics.is_none() && second.systems.animation.is_none());
+    assert!(second.systems.interface.is_some() && second.particles.is_none());
+    runner.step().unwrap();
+    runner.profile_steps(false);
+    assert!(runner.take_profile().is_none());
+    runner.profile_steps(true);
+    let empty = runner.take_profile().unwrap();
+    assert_eq!(empty.count, 0);
+    assert!(empty.systems.interface.is_none() && empty.slowest.is_none());
+}
