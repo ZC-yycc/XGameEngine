@@ -1039,6 +1039,13 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 
 [关窗脚本](scripts/verify_close.py)只向本次启动的编辑器窗口投递 Win32 消息，客户区固定为 1280×720。两份独立场景都先保存 3 个实体，再新建一个实体、请求关闭、取消并继续新建。第二次请求关闭后，保存组应有 5 个实体，放弃组应与 3 个实体的基准文件逐字节一致。两组均应正常退出。输出目录保留场景和 `results.json`。其他分支见[保存与离开场景](../../docs/modules/编辑器.md#保存与离开场景)。
 
+## 距离衰减试听
+
+在 `xgc` 目录执行 `cargo test --locked -p xgc-audio --lib`，再设置 `XGC_WINDOWS_OUTPUT` 并运行 `cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 distance_preview_`。设备用例需要默认输出设备。
+
+1. 临时工程中源音量 0.35，监听者在原点。距离 1 时输出增益 0.175，移到源点为 0.35。三档实际拖到 3 后约为 0.0875，复位后恢复。右停靠、最大化和返回均不能改动场景。脚本改变监听位置后核对本步实际距离与整块样本。关闭空间化后直送主输出，应不随距离改变。
+2. 用损坏 WAV 验证报错，写回低电平脉冲后重试，播放中改变距离、隐藏、换选、进入 Play，检查独立声部退出。回调测试在四个不同距离连续读取同一段音频，校验采样位置不复位。不作扬声器听感判定。
+
 ## 播放总线监听
 
 在 `xgc` 目录设置独立的 `XGC_WINDOWS_OUTPUT`，运行 `cargo test --locked -p xgc-sim --test audio` 和 `cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --nocapture bus_monitor_`。

@@ -32,7 +32,7 @@ pub use cooked::{CookedOpenError, CookedSession};
 pub use window_audio::WindowAudio;
 /// 试听只持有自己的设备流，不进入游戏的声部、总线或固定步。
 #[cfg(feature = "window-audio")]
-pub use xgc_audio::{play_clip, Player as ClipPlayer};
+pub use xgc_audio::{play_clip, play_spatial_clip, Player as ClipPlayer};
 /// 供编辑器复用运行时的文本编译器，不建立挂载，也不执行脚本。
 pub use xgc_script::{check_source, ScriptNotice, ScriptObservation, ScriptPhase};
 

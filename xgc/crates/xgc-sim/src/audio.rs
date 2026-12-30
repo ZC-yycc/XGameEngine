@@ -76,11 +76,14 @@ impl AudioMixerSystem {
 
 /// 衰减用音量除法，保留逐帧 `AudioGain` 运算的舍入顺序。
 pub(super) fn spatial_gain(volume: f32, source: [f32; 3], listener: [f32; 3]) -> f32 {
+    volume / (1.0 + audio_distance(source, listener))
+}
+
+pub fn audio_distance(source: [f32; 3], listener: [f32; 3]) -> f32 {
     let dx = source[0] - listener[0];
     let dy = source[1] - listener[1];
     let dz = source[2] - listener[2];
-    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-    volume / (1.0 + distance)
+    (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
 /// 解码后的单声道 / 多声道 PCM 素材；采样按帧交错。

@@ -54,6 +54,10 @@ pub(in crate::app) struct SourceAudition {
 }
 
 impl SourceAudition {
+    pub(in crate::app) fn active(&self) -> bool {
+        self.current.is_some()
+    }
+
     pub(in crate::app) fn end_frame(&mut self, state: &EditorState, dialog: bool) {
         // 层级、快捷键和场景切换都能在绘制属性后改变选择，提交帧结束前再核对一次。
         if !std::mem::take(&mut self.visible) || dialog || state.is_playing() {

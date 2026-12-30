@@ -2,13 +2,13 @@
 
 mod pcm;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
-use xgc_sim::{audio_pitch, AudioClip, SoftwareMixer};
+use xgc_sim::{audio_pitch, AudioClip, SoftwareMixer, SpatialAudition};
 
 pub use pcm::PcmStream;
 use pcm::{access_queue, SharedQueue};
@@ -29,6 +29,7 @@ pub fn output_devices() -> Result<Vec<String>, String> {
 }
 
 pub struct Player {
+    distance: Option<Arc<AtomicU32>>,
     stream: cpal::Stream,
     duration: Duration,
     end: usize,
@@ -36,6 +37,15 @@ pub struct Player {
 }
 
 impl Player {
+    /// 下一次设备回调读取新距离，不重开设备，不复位采样位置。
+    pub fn set_distance(&self, distance: f32) {
+        if let Some(param) = &self.distance {
+            if distance.is_finite() && distance >= 0. {
+                param.store(distance.to_bits(), Ordering::Relaxed);
+            }
+        }
+    }
+
     pub fn duration(&self) -> Duration {
         self.duration
     }
@@ -67,6 +77,32 @@ pub fn play_clip(
     pitch: f32,
     looping: bool,
 ) -> Result<Player, String> {
+    open_clip(clip, range, pitch, None, |rate, clip, range| {
+        SoftwareMixer::audition(rate, clip, range, volume, pitch, looping)
+    })
+}
+
+pub fn play_spatial_clip(clip: Arc<AudioClip>, params: SpatialAudition) -> Result<Player, String> {
+    if !params.distance.is_finite() || params.distance < 0. {
+        return Err("Invalid listener distance".into());
+    }
+    let frames = clip.frames();
+    open_clip(
+        clip,
+        0..frames,
+        params.sound.pitch,
+        Some(params.distance),
+        move |rate, clip, _| params.mixer(rate, clip),
+    )
+}
+
+fn open_clip(
+    clip: Arc<AudioClip>,
+    range: std::ops::Range<usize>,
+    pitch: f32,
+    initial: Option<f32>,
+    build: impl FnOnce(u32, Arc<AudioClip>, std::ops::Range<usize>) -> SoftwareMixer,
+) -> Result<Player, String> {
     if range.is_empty() || range.end > clip.frames() || clip.sample_rate == 0 {
         return Err("Invalid audio range or sample rate".into());
     }
@@ -80,17 +116,20 @@ pub fn play_clip(
         range.len() as f64 / f64::from(clip.sample_rate) / f64::from(audio_pitch(pitch)),
     );
     let played = Arc::new(AtomicUsize::new(range.start));
-    let mixer = SoftwareMixer::audition(output_rate, clip, range, volume, pitch, looping);
+    let mixer = build(output_rate, clip, range);
+    let distance = initial.map(|value| Arc::new(AtomicU32::new(value.to_bits())));
     let stream = start_output(
         &device,
         config,
         Output::Clip {
+            distance: distance.clone(),
             mixer,
             end,
             played: Arc::clone(&played),
         },
     )?;
     Ok(Player {
+        distance,
         stream,
         duration,
         end,
@@ -111,6 +150,7 @@ fn default_output() -> Result<(cpal::Device, cpal::SupportedStreamConfig), Strin
 enum Output {
     Live(SharedQueue),
     Clip {
+        distance: Option<Arc<AtomicU32>>,
         mixer: SoftwareMixer,
         end: usize,
         played: Arc<AtomicUsize>,
@@ -121,7 +161,19 @@ impl Output {
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], channels: usize) {
         match self {
             Self::Live(queue) => access_queue(queue).fill(data, channels),
-            Self::Clip { mixer, end, played } => {
+            Self::Clip {
+                mixer,
+                end,
+                played,
+                distance,
+            } => {
+                if let Some(distance) = distance {
+                    mixer.set_listener_position([
+                        f32::from_bits(distance.load(Ordering::Relaxed)),
+                        0.,
+                        0.,
+                    ]);
+                }
                 played.store(mixer.voice_frame(0).unwrap_or(*end), Ordering::Relaxed);
                 // 回调按固定大小分块，不随音量、播放速率或循环次数分配播放缓冲。
                 let channels = channels.max(1);
@@ -178,6 +230,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distance_preview_callback_updates_without_rewinding_or_bypassing_master() {
+        let clip = Arc::new(AudioClip {
+            name: "pulse".into(),
+            sample_rate: 8000,
+            channels: 1,
+            samples: vec![1., 0.5, 0.25, 1.],
+        });
+        let mut settings = SpatialAudition::new(&Default::default(), Default::default(), 0.);
+        settings.mix.sfx = 0.5;
+        settings.mix.master = 0.5;
+        let distance = Arc::new(AtomicU32::new(0));
+        let mut output = Output::Clip {
+            distance: Some(Arc::clone(&distance)),
+            mixer: settings.mixer(8000, clip),
+            end: 4,
+            played: Arc::new(AtomicUsize::new(0)),
+        };
+        for (d, v) in [(0f32, 0.25), (1., 0.0625), (3., 0.015625), (0., 0.25)] {
+            distance.store(d.to_bits(), Ordering::Relaxed);
+            let mut data = [0f32; 1];
+            output.fill(&mut data, 1);
+            assert_eq!(data, [v]);
+        }
+    }
+
+    #[test]
     fn audio_range_callback_uses_absolute_frames_and_never_interpolates_outside() {
         // 区间外是反向哨兵。选中源帧 1、2，双倍输出采样率同时检查插值、保持末帧和循环接缝。
         let clip = Arc::new(AudioClip {
@@ -191,6 +269,7 @@ mod tests {
             assert_eq!(mixer.voice_frame(0), Some(1));
             let played = Arc::new(AtomicUsize::new(1));
             let mut out = Output::Clip {
+                distance: None,
                 mixer,
                 end: 3,
                 played: played.clone(),
@@ -238,6 +317,7 @@ mod tests {
         assert_eq!(frames, [0., 0.25, 0.5, 1., 1., 1.]);
         let played = Arc::new(AtomicUsize::new(0));
         let mut output = Output::Clip {
+            distance: None,
             end: clip.frames(),
             mixer: SoftwareMixer::audition(8000, clip, 0..3, 1., 1., false),
             played: Arc::clone(&played),
@@ -264,6 +344,7 @@ mod tests {
         });
         let played = Arc::new(AtomicUsize::new(0));
         let mut out = Output::Clip {
+            distance: None,
             mixer: SoftwareMixer::audition(8000, clip.clone(), 0..4, 0.5, 2., true),
             end: clip.frames(),
             played: played.clone(),

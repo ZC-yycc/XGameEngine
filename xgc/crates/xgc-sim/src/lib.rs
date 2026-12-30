@@ -46,7 +46,7 @@ pub use animation::{
 };
 pub use animation_layers::AnimationLayerSystem;
 pub use animation_state::AnimationStateSystem;
-pub use audio::{decode_wav, load_wav, AudioClip, AudioLibrary, AudioMixerSystem};
+pub use audio::{audio_distance, decode_wav, load_wav, AudioClip, AudioLibrary, AudioMixerSystem};
 pub use character_kcc::{
     build_character_controller, center_height, character_capsule, half_height, owned_by_kcc,
     radius, rest_gap, slip_limit, GRAVITY_Y, GROUND_NORMAL_MIN_DOT, GROUND_PREDICTION_FACTOR,
@@ -56,7 +56,9 @@ pub use input::{
     ActionInput, Axis, Binding, BindingTarget, Combo, InputContext, InputEdge, InputEdges,
     InputMap, InputState, KeyCode, MouseButton, PadAxis, PadButton, PadState,
 };
-pub use mixer::{audio_pitch, write_wav_mono, BusMonitor, SoftwareMixer, PITCH_RANGE};
+pub use mixer::{
+    audio_pitch, write_wav_mono, BusMonitor, SoftwareMixer, SpatialAudition, PITCH_RANGE,
+};
 pub use particles::{ParticleStats, ParticleSystem};
 pub use rapier_world::{
     body_world_transform, ColliderOverlap, ColliderSnapshot, CollisionSample, OverlapBody,

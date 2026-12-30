@@ -466,6 +466,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 只统计组件挂载。脚本内容里出现的路径不算挂载。新绑定有有效元数据时使用 GUID，否则使用工程相对路径。已有的搜索目录短路径再次选中同一文件时保持原样。脚本写法见[脚本 API](../../Docs/脚本API.md)。
 
+### 对照距离衰减
+
+在编辑态选中声源，点 **Open Mixer → Distance Preview**。金线标出场景距离，绿点表示当前试听增益。缺少监听者时使用原点。点 **Listen** 播放当前 WAV，拖动曲线或修改 **Test distance**。**At Source** 取距离零，**Use Scene** 恢复场景距离。未勾选 **Spatial audio** 时曲线为水平线。
+
+试听使用当前场景的分组、主增益和声源参数。不会移动实体，也不会运行脚本。文件损坏时修复 WAV 后再点 **Listen**。换选、离开、启动 Play 或点 **Stop Listening** 均停止试听。要核对脚本改变的监听位置，返回 **Back to Buses** 后进入 Play，在选中且正在播放的空间声源旁查看 **Distance**。
+
 ### 检查 Play 总线
 
 1. 在 Inspector 选中 `audio.source` 所属实体，点 **Open Mixer**，也可用 **Window → Audio Mixer**。蓝色标出当前声源的路径。**Playing source** 表示这块采样里有该实体的声部。**Source routing** 只说明设置的路径。脚本发声也会计入相应总线。

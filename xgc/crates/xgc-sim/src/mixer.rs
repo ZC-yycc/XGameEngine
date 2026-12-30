@@ -88,6 +88,44 @@ impl BusMonitor {
     }
 }
 
+/// 单声源试听。声源固定在原点，监听者沿 X 轴移动，使用场景分组和相同的衰减计算。
+pub struct SpatialAudition {
+    pub sound: PlaySound,
+    pub mix: AudioMixer,
+    pub distance: f32,
+}
+
+impl SpatialAudition {
+    pub fn mixer(self, rate: u32, clip: Arc<AudioClip>) -> SoftwareMixer {
+        let mut mixer = SoftwareMixer::new(rate);
+        mixer.set_mix(self.mix);
+        mixer.set_listener_position([self.distance, 0., 0.]);
+        mixer.play(clip, self.sound);
+        mixer
+    }
+
+    /// 单位幅度的线性增益，显示用。与每个声部的乘法顺序一致。
+    pub fn gain_at(&self, distance: f32) -> f32 {
+        voice_gain(&self.sound, self.mix, [distance, 0., 0.]) * audio_volume(self.mix.master)
+    }
+
+    pub fn new(source: &AudioSource, mix: AudioMixer, distance: f32) -> Self {
+        Self {
+            sound: source.play_sound([0.; 3]),
+            mix,
+            distance,
+        }
+    }
+}
+
+fn voice_gain(sound: &PlaySound, mix: AudioMixer, listener: [f32; 3]) -> f32 {
+    let volume = audio_volume(sound.volume);
+    let value = sound
+        .position
+        .map_or(volume, |p| spatial_gain(volume, p, listener));
+    audio_volume(value) * mix.group_volume(sound.bus)
+}
+
 #[derive(Clone, Debug)]
 pub struct SoftwareMixer {
     sample_rate: u32,
@@ -152,13 +190,12 @@ impl SoftwareMixer {
         &mut self,
         range: std::ops::Range<usize>,
         clip: Arc<AudioClip>,
-        mut sound: PlaySound,
+        sound: PlaySound,
         emitter: Option<EntityId>,
     ) {
         if range.is_empty() || range.end > clip.frames() || clip.sample_rate == 0 {
             return;
         }
-        sound.volume = audio_volume(sound.volume);
         let pitch = audio_pitch(sound.pitch);
         // 相位以输出采样率为单位，整数步进无需逐帧累加除法的舍入误差。
         let step = f64::from(clip.sample_rate) * f64::from(pitch);
@@ -225,11 +262,7 @@ impl SoftwareMixer {
         let rate = f64::from(self.sample_rate);
         self.voices.retain_mut(|voice| {
             let end = voice.frames as f64 * rate;
-            let volume = voice.sound.volume;
-            let volume = voice.sound.position.map_or(volume, |source| {
-                spatial_gain(volume, source, self.listener_position)
-            });
-            let gain = audio_volume(volume) * self.mix.group_volume(voice.sound.bus);
+            let gain = voice_gain(&voice.sound, self.mix, self.listener_position);
             let mut track = monitor.as_deref_mut().map(|m| {
                 if let Some(id) = voice.emitter {
                     m.emitters.push((id, voice.sound.bus));

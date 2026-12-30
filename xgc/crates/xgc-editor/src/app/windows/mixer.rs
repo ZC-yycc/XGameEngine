@@ -2,6 +2,7 @@
 use super::{egui, EditorApp, Tab, Ui, BLUE, FIELD, GOLD, GREEN, INK, MUTED};
 use xgc_sim::BusMonitor;
 use xgc_world::{audio_volume, AudioBus, AudioSource};
+mod distance;
 
 const LABELS: [&str; 4] = ["SFX", "BGM", "Voice", "Direct"];
 
@@ -10,6 +11,7 @@ pub(super) struct Panel {
     solo: Option<usize>,
     mute: [bool; 4],
     scene: Option<u64>,
+    distance: Option<Box<distance::Preview>>,
 }
 
 impl Panel {
@@ -19,10 +21,9 @@ impl Panel {
 
     fn switch(&mut self, scene: Option<u64>) {
         if scene.is_none() || self.scene != scene {
-            *self = Self {
-                scene,
-                ..Default::default()
-            };
+            self.scene = scene;
+            self.mute.fill(false);
+            self.solo = None;
         }
     }
 
@@ -53,7 +54,22 @@ impl Panel {
 impl EditorApp<'_> {
     pub(in crate::app) fn sync_mixer(&mut self, back_to_scene: bool) {
         let visible = !self.immersive && self.windows.visible(Tab::Mixer);
+        let blocked = self.prompt.is_some()
+            || self.windows.visible(Tab::Resources)
+            || self.source_audition.active();
         let panel = &mut self.windows.mixer;
+        if !visible
+            || panel
+                .distance
+                .as_ref()
+                .is_some_and(|p| !p.current(&self.state))
+        {
+            panel.distance = None;
+        } else if blocked {
+            if let Some(p) = &mut panel.distance {
+                p.stop();
+            }
+        }
         if back_to_scene {
             panel.switch(None);
         }
@@ -69,6 +85,14 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn mixer_panel(&mut self, ui: &mut Ui) {
+        if let Some(mut page) = self.windows.mixer.distance.take() {
+            if page.current(&self.state) {
+                if page.draw(ui, self) {
+                    self.windows.mixer.distance = Some(page);
+                }
+                return;
+            }
+        }
         let state = &self.state;
         let panel = &mut self.windows.mixer;
         panel.switch(state.play_scene_generation());
@@ -118,6 +142,11 @@ impl EditorApp<'_> {
         });
         ui.horizontal(|ui| {
             if let Some((_, title, playing)) = &source {
+                if !state.is_playing() && ui.button("Distance Preview").clicked() {
+                    self.source_audition = Default::default();
+                    panel.distance = distance::Preview::open(state).map(Box::new);
+                    ui.ctx().request_repaint();
+                }
                 ui.add(egui::Label::new(egui::RichText::new(title).color(BLUE)).truncate());
                 ui.colored_label(
                     MUTED,
@@ -127,6 +156,20 @@ impl EditorApp<'_> {
                         "Source routing"
                     },
                 );
+                if let Some((m, key)) = monitor.zip(state.selected().and_then(|id| world.key(id))) {
+                    if *playing && world.get::<AudioSource>(key).is_some_and(|s| s.spatial) {
+                        ui.colored_label(
+                            MUTED,
+                            format!(
+                                "Distance    {:.2}",
+                                xgc_sim::audio_distance(
+                                    world.audio_emitter_position(key),
+                                    m.listener
+                                )
+                            ),
+                        );
+                    }
+                }
             } else {
                 ui.colored_label(MUTED, "Select an audio source to trace its bus.");
             }
