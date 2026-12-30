@@ -14,19 +14,31 @@ pub(super) struct Changes {
     notice: Option<&'static str>,
 }
 
+enum Jump {
+    Object(xgc_base::EntityId),
+    Lighting,
+}
+
 fn details(ui: &mut Ui, row: &Row, enabled: bool) -> bool {
     ui.horizontal_wrapped(|ui| {
-        ui.strong(format!("#{}", row.id));
+        ui.strong(row.owner());
         ui.label(&row.field);
     });
     let mut jump = false;
     ui.horizontal_wrapped(|ui| {
         jump = ui
-            .add_enabled(enabled, egui::Button::new("Show Object"))
+            .add_enabled(
+                enabled,
+                egui::Button::new(if row.id.is_some() {
+                    "Show Object"
+                } else {
+                    "Show Lighting"
+                }),
+            )
             .on_disabled_hover_text("Refresh the comparison or choose an object in the draft.")
             .clicked();
         if ui.button("Copy Change").clicked() {
-            let mut line = format!("#{}  {}  {}", row.id, row.field, row.kind.title());
+            let mut line = format!("{}  {}  {}", row.owner(), row.field, row.kind.title());
             for (label, v) in ["Base", "Local", "Disk"].iter().zip(&row.values) {
                 line.push_str(&format!(
                     "\n{label}  {}",
@@ -65,7 +77,7 @@ impl Changes {
         self.notice = None;
     }
 
-    fn draw(&mut self, ui: &mut Ui, state: &EditorState) -> Option<xgc_base::EntityId> {
+    fn draw(&mut self, ui: &mut Ui, state: &EditorState) -> Option<Jump> {
         if state.is_playing() {
             ui.label("Stop Play to compare the editable scene.");
             return None;
@@ -102,7 +114,8 @@ impl Changes {
             }
             None => return None,
         };
-        let stale = report.revision != state.world().revision();
+        let stale = report.revision != state.world().revision()
+            || report.environment != *state.world().environment();
         if stale {
             warning(ui, "Draft changed. Refresh Diff to review.");
         } else if let Some(note) = self.notice {
@@ -146,7 +159,7 @@ impl Changes {
                 self.filter.is_none_or(|k| k == r.kind)
                     && (query.is_empty()
                         || r.field.to_lowercase().contains(&query)
-                        || format!("#{}", r.id).contains(&query)
+                        || r.owner().to_lowercase().contains(&query)
                         || r.values
                             .iter()
                             .flatten()
@@ -179,8 +192,12 @@ impl Changes {
                         .show_rows(ui, 24., matches.len(), |ui, range| {
                             for i in range {
                                 let row = matches[i];
-                                let label =
-                                    format!("{}   #{}   {}", row.kind.title(), row.id, row.field);
+                                let label = format!(
+                                    "{}   {}   {}",
+                                    row.kind.title(),
+                                    row.owner(),
+                                    row.field
+                                );
                                 let mut text = RichText::new(&label);
                                 if row.kind == Kind::Conflict {
                                     text = text.color(GOLD);
@@ -204,7 +221,7 @@ impl Changes {
                 ui.separator();
             }
             let row = matches[self.selected];
-            let enabled = !stale && state.world().key(row.id).is_some();
+            let enabled = !stale && row.id.is_none_or(|id| state.world().key(id).is_some());
             if wide {
                 egui::ScrollArea::vertical()
                     .id_salt(("change-detail", self.selected))
@@ -228,7 +245,9 @@ impl Changes {
             let row = matches[self.selected];
             // 同一路径可能另存、撤销后切分支或被其他工具替换。定位前比较原始值，不依赖修订号。
             match Report::read(state) {
-                Ok(next) if next.rows == report.rows => return Some(row.id),
+                Ok(next) if next.rows == report.rows => {
+                    return Some(row.id.map_or(Jump::Lighting, Jump::Object))
+                }
                 Ok(_) => self.notice = Some("Changes are out of date. Refresh Diff first."),
                 Err(e) => self.notice = Some(e),
             }
@@ -239,7 +258,11 @@ impl Changes {
 
 impl EditorApp<'_> {
     pub(super) fn show_changes(&mut self, ui: &mut Ui) {
-        if let Some(id) = self.windows.changes.draw(ui, &self.state) {
+        if let Some(jump) = self.windows.changes.draw(ui, &self.state) {
+            let Jump::Object(id) = jump else {
+                self.open_tab(super::windows::Tab::Lighting);
+                return;
+            };
             if !self.name_ready() {
                 return;
             }

@@ -845,6 +845,17 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animator_graph_`。临时工程使用展示场景 Fox、模型和原 Lua。按[检查动画状态图](../../docs/user-guide.md#检查动画状态图)复核三档。拖节点只移动目标，平移同步移动，缩放再复位必须回到原位置。点击第 1 条边检查 speed 阈值，暂停到第 151 步对照基础层与 upper 的独立参数、权重、淡入与遮罩。核对停靠、切换和截图期间状态哈希不变，停止还原、关闭重开可用且不改变场景。
 
+## 灯光槽位与场景冲突
+
+从 `xgc` 执行，先将 `XGC_WINDOWS_OUTPUT` 设为独立的可写截图目录。
+
+```powershell
+cargo test --locked -p xgc-render --lib -- light_slots_
+cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --nocapture light_slots_ scene_changes_
+```
+
+临时场景放一盏方向光和八盏点光。对照三档 `menu`、`overflow`、`priority`、`side`、`edit`。逐盏关闭并排除候补灯的影响，读取 Scene 原生纹理。对照[槽位实测](../../../Docs/决策记录.md#验证与测量)。调整优先级再撤销须恢复原图，重做并保存重开须保留顺序。另测新增后取消保留原选择、移除须应用、隐藏后找回、撤销导致草稿过期、Play 只读、本地与磁盘仅灯光不同也能识别冲突并返回灯光页。
+
 ## 角色实跑联调
 
 在 `xgc` 下设好同版的 `XGC_PLAYER` 和旁边的 `xgc`，指定 `XGC_WINDOWS_OUTPUT`。串行运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture motion_trace_` 和 `cargo test -p xgc-sim --test character_ground --test character_kcc`。测试将 Fox、角色控制器、坡面和[速度驱动脚本](locomotion.lua)放入临时工程，保留附加层。按[角色运动回看](../../docs/user-guide.md#回看角色运动)核对三档图。

@@ -10,7 +10,7 @@
 use xgc_world::{LightKind, SceneEnvironment};
 
 /// 单帧最多参与着色的光源数。
-pub(crate) const MAX_LIGHTS: usize = 8;
+pub const MAX_LIGHTS: usize = 8;
 
 /// 一盏灯在 uniform 里占 48B（3 个 vec4）；与 WGSL `GpuLight` 逐字段对应。
 pub(crate) const LIGHT_UNIFORM_BYTES: u64 = 48;
@@ -54,6 +54,29 @@ pub fn view_lights(environment: &SceneEnvironment) -> impl Iterator<Item = &xgc_
         .iter()
         .filter(|l| l.is_active())
         .take(MAX_LIGHTS)
+}
+
+/// 按作者列表顺序返回帧参数中的槽位。阴影标记是着色参数的分配结果，画质仍可关闭阴影绘制。
+pub struct LightSlot {
+    pub index: usize,
+    pub shadow: bool,
+}
+
+pub fn light_slots(environment: &SceneEnvironment) -> Vec<Option<LightSlot>> {
+    let packed = pack(environment);
+    let mut slots = view_lights(environment).enumerate().peekable();
+    environment
+        .lights
+        .iter()
+        .map(|light| {
+            let (index, _) = slots.next_if(|(_, l)| std::ptr::eq(*l, light))?;
+            let [sun, _, point, _] = packed.lights[index].shadow_params;
+            Some(LightSlot {
+                index,
+                shadow: sun > 0. || point > 0.,
+            })
+        })
+        .collect()
 }
 
 /// 把环境里的**可用**光源按原顺序装进定长表。
@@ -149,6 +172,33 @@ mod tests {
             range,
             ..SceneLight::default()
         }
+    }
+
+    #[test]
+    fn light_slots_skip_off_and_match_shadow_owners_even_for_identical_lights() {
+        let mut environment = SceneEnvironment::default();
+        environment.lights.extend([
+            point([1.; 3], 0., 4.),
+            point([1.; 3], 1., 0.),
+            point([1.; 3], 1., 4.),
+            point([1.; 3], 1., 4.),
+            SceneLight::default(),
+        ]);
+        let actual: Vec<_> = light_slots(&environment)
+            .into_iter()
+            .map(|slot| slot.map(|s| (s.index, s.shadow)))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                Some((0, true)),
+                None,
+                Some((1, false)),
+                Some((2, true)),
+                Some((3, false)),
+                Some((4, false))
+            ]
+        );
     }
 
     #[test]

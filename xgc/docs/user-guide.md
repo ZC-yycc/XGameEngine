@@ -408,6 +408,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 拖动节点整理位置，拖空白处平移。滚轮以指针为中心缩放，**Frame All** 恢复自动排列。排列只影响当前窗口。点连线、编号或 **Edges** 中的行，检查来源、目标、阈值和淡入时间。**Condition met** 表示条件成立，**First match** 表示按当前状态和参数最先命中的项。
 3. 运行并暂停。查看当前状态、剪辑和混合比例，切层可对照本层权重和骨骼遮罩。淡出剪辑被多个状态复用时，以片名和比例为准。需要精确采样单个剪辑时打开 **Animation**。
 
+### 检查和调整场景灯光
+
+1. 打开 **Window → Lighting**。左侧列出场景里的灯，**Off** 表示强度已关闭，**Over limit** 表示超出槽位。**No range** 的点光仍占槽。右侧 **Shadow slot** 只显示分配结果，画质也会影响阴影。
+2. 选择灯，点 **Earlier**、**Later** 或 **Make First** 立即调整顺序。注意原来最后一盏生效的灯可能被挤出。看 Scene 对比效果，按 Ctrl+Z 恢复。
+3. 用 **Edit Lighting** 修改环境色、灯名、方向或位置、光色、强度和阴影。点光还可以调半径。也可用 **Add Directional** 或 **Add Point** 新建。**Remove Light** 先标记移除，点 **Keep Light** 撤回标记。
+4. **Apply Lighting** 写入场景草稿，保存场景后才落盘。**Cancel Lighting** 放弃这次修改。隐藏后点底栏 **Light draft** 找回。Play 时只读。遇到磁盘冲突可在 **Scene Changes** 比较 **Lighting** 的三个版本，点 **Show Lighting** 查看本地场景。
+
 ### 回看角色运动
 
 选择同时具有 Animator、局部变换和角色控制器的对象。刚体接管运动时改用 Scene 的碰撞检查。在 **Window → Animator** 点 **Motion**，保持选中并运行。暂停后用 **Previous Sample**、**Next Sample** 或滑条查看最近 300 步，点 **Latest** 返回当前步。只有读数随游标变化，场景画面保持在实际暂停步。切换记录对象、切场景或停止会清空旧记录。

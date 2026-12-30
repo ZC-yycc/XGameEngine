@@ -8,6 +8,7 @@ mod animator;
 mod docking;
 
 mod layout;
+mod lighting;
 mod panels;
 mod project;
 mod settings;
@@ -26,6 +27,7 @@ pub(super) enum Tab {
     Gizmos,
     Animation,
     Animator,
+    Lighting,
     PrefabReview,
     Placement,
     Projects,
@@ -57,6 +59,7 @@ impl Tab {
             Self::Gizmos => "Gizmos",
             Self::Animation => "Animation",
             Self::Animator => "Animator",
+            Self::Lighting => "Lighting",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -88,6 +91,7 @@ pub(super) struct Windows {
     project: Settings,
     animation: animation::Panel,
     animator: animator::Panel,
+    lighting: lighting::Panel,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
@@ -149,6 +153,10 @@ impl Windows {
         self.animator.pending()
     }
 
+    pub(super) fn light_draft(&self) -> bool {
+        self.lighting.pending()
+    }
+
     pub(super) fn pending_settings(&self) -> bool {
         self.draft.as_ref().is_some_and(project::Draft::dirty)
     }
@@ -161,6 +169,9 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.light_draft() {
+            return Some((Tab::Lighting, "Apply or cancel lighting changes first"));
+        }
         if self.graph_draft() {
             return Some((Tab::Animator, "Apply or cancel the graph draft first"));
         }
@@ -210,6 +221,7 @@ impl Windows {
         self.project = Settings::default();
         self.animation = Default::default();
         self.animator = Default::default();
+        self.lighting = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -236,6 +248,7 @@ impl Windows {
             }
             Tab::Animation => self.animation = Default::default(),
             Tab::Animator => self.animator = Default::default(),
+            Tab::Lighting => self.lighting = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -374,6 +387,7 @@ impl EditorApp<'_> {
                 Tab::Project,
                 #[cfg(windows)]
                 Tab::Build,
+                Tab::Lighting,
             ]
             .chunks(2)
             {
@@ -382,6 +396,7 @@ impl EditorApp<'_> {
                         let enabled = matches!(
                             tab,
                             Tab::Preferences
+                                | Tab::Lighting
                                 | Tab::PrefabReview
                                 | Tab::Placement
                                 | Tab::Projects
@@ -458,6 +473,7 @@ impl EditorApp<'_> {
                             | Tab::Dependencies
                             | Tab::Import
                             | Tab::Changes
+                            | Tab::Lighting
                             | Tab::PrefabReview
                             | Tab::Projects
                             | Tab::Copy

@@ -91,6 +91,7 @@ impl Groups {
                         | Tab::Gizmos
                         | Tab::Animation
                         | Tab::Animator
+                        | Tab::Lighting
                         | Tab::Stats
                         | Tab::Profiler
                         | Tab::PrefabReview
@@ -348,6 +349,7 @@ impl EditorApp<'_> {
             Tab::Resources => self.windows.pending_resource().is_none(),
             Tab::Animation => self.windows.animation_draft().is_none(),
             Tab::Animator => !self.windows.graph_draft(),
+            Tab::Lighting => !self.windows.light_draft(),
             Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]
@@ -432,6 +434,7 @@ impl EditorApp<'_> {
             Tab::Gizmos => self.gizmos_panel(ui),
             Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
             Tab::Animator => self.windows.animator.draw(ui, &mut self.state),
+            Tab::Lighting => self.windows.lighting.draw(ui, &mut self.state),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

@@ -3,7 +3,7 @@ use crate::{app::theme::describe, EditorState};
 use std::{collections::BTreeMap, path::PathBuf};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, ComponentId, Value};
-use xgc_world::{EntityData, GlobalTransform, Transform};
+use xgc_world::{EntityData, GlobalTransform, SceneEnvironment, Transform};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Kind {
@@ -26,13 +26,14 @@ impl Kind {
 
 #[derive(PartialEq)]
 pub(super) struct Row {
-    pub id: EntityId,
+    pub id: Option<EntityId>,
     pub field: String,
     pub kind: Kind,
     pub values: [Option<String>; 3],
 }
 
 pub(super) struct Report {
+    pub environment: SceneEnvironment,
     pub path: PathBuf,
     pub revision: u64,
     pub rows: Vec<Row>,
@@ -61,7 +62,7 @@ fn structure<T: PartialEq>(rows: &mut Vec<Row>, id: EntityId, label: &str, parts
         return;
     };
     rows.push(Row {
-        id,
+        id: Some(id),
         field: label.into(),
         kind,
         values: parts.map(|item| {
@@ -126,7 +127,7 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
             for (field, values) in fields {
                 if let Some(kind) = classify(values) {
                     rows.push(Row {
-                        id,
+                        id: Some(id),
                         field: format!("{name}.{field}"),
                         kind,
                         values: values.map(|v| v.map(describe)),
@@ -135,8 +136,27 @@ fn compare(state: &EditorState, versions: [Vec<EntityData>; 3]) -> Vec<Row> {
             }
         }
     }
-    rows.sort_by_key(|r| r.kind);
     rows
+}
+
+impl Row {
+    pub(super) fn owner(&self) -> String {
+        self.id
+            .map_or_else(|| "Scene".into(), |id| format!("#{id}"))
+    }
+}
+
+// 灯按顺序占槽且没有实体身份。顺序变化会同时替换多盏有效灯，整份灯表作为一次变更。
+fn lighting(env: &SceneEnvironment) -> String {
+    let mut s = format!("Ambient {:?}", env.ambient);
+    for (i, l) in env.lights.iter().enumerate() {
+        s.push_str(&format!(
+            "\n{}   {}   {:?}   Intensity {}   Color {:?}\nPosition {:?}   Direction {:?}   Range {}   Shadow {}   Resolution {}",
+            i + 1, l.name, l.kind, l.intensity, l.color, l.position, l.direction, l.range,
+            l.casts_shadow, l.shadow_resolution
+        ));
+    }
+    s
 }
 
 impl Report {
@@ -162,7 +182,7 @@ impl Report {
             let mut world = state.world().empty_with_same_components();
             world.restore_world_data(&data).ok()?;
             xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
-            Some(world.world_data().entities)
+            Some(world.world_data())
         };
         let base = normalize(&file.bytes).ok_or("Could not read the saved scene snapshot.")?;
         let disk_changed = disk != file.bytes;
@@ -171,7 +191,8 @@ impl Report {
         } else {
             base.clone()
         };
-        let mut versions = [base, state.world().world_data().entities, other];
+        let local = state.world().world_data();
+        let mut versions = [base.entities, local.entities, other.entities];
         for version in &mut versions {
             for item in version {
                 item.revision = 0;
@@ -181,12 +202,27 @@ impl Report {
                 }
             }
         }
-        let rows = compare(state, versions);
+        let mut rows = compare(state, versions);
+        let lighting_versions = [
+            Some(&base.environment),
+            Some(&local.environment),
+            Some(&other.environment),
+        ];
+        if let Some(kind) = classify(lighting_versions) {
+            rows.push(Row {
+                id: None,
+                field: "Lighting".into(),
+                kind,
+                values: lighting_versions.map(|v| v.map(lighting)),
+            });
+        }
+        rows.sort_by_key(|r| r.kind);
         let mut counts = [0; 4];
         for row in &rows {
             counts[row.kind as usize] += 1;
         }
         Ok(Self {
+            environment: local.environment,
             path: file.path.clone(),
             revision: state.world().revision(),
             rows,
