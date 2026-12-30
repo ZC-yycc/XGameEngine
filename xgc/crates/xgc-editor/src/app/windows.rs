@@ -31,6 +31,8 @@ pub(super) enum Tab {
     Dependencies,
     Import,
     Changes,
+    #[cfg(windows)]
+    Plugins,
     Preferences,
     Project,
     Scenes,
@@ -58,6 +60,8 @@ impl Tab {
             Self::Dependencies => "Dependencies",
             Self::Import => "Asset Import",
             Self::Changes => "Scene Changes",
+            #[cfg(windows)]
+            Self::Plugins => "Native Plugins",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -85,6 +89,8 @@ pub(super) struct Windows {
     pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
+    #[cfg(windows)]
+    pub(super) plugins: super::native_plugins::Panel,
     pub(super) changes: super::scene_changes::Changes,
     #[cfg(windows)]
     pub(super) export: Option<super::export_game::Export>,
@@ -187,6 +193,7 @@ impl Windows {
         #[cfg(windows)]
         {
             self.export = None;
+            self.plugins = Default::default();
         }
     }
 
@@ -300,13 +307,17 @@ impl EditorApp<'_> {
                 });
             }
             ui.separator();
-            for tab in [
+            // 在 720p 也给首项 Scene 和底部的面板操作留出完整点击区域。
+            for pair in [
                 Tab::Resources,
                 Tab::Dependencies,
                 Tab::Import,
-                Tab::Changes,
+                #[cfg(windows)]
+                Tab::Plugins,
                 Tab::PrefabReview,
                 Tab::Placement,
+                Tab::Changes,
+                Tab::Scenes,
                 Tab::Projects,
                 if self.state.project_root().is_some() {
                     Tab::Copy
@@ -315,38 +326,44 @@ impl EditorApp<'_> {
                 },
                 Tab::Preferences,
                 Tab::Project,
-                Tab::Scenes,
                 #[cfg(windows)]
                 Tab::Build,
-            ] {
-                let enabled = matches!(
-                    tab,
-                    Tab::Preferences
-                        | Tab::PrefabReview
-                        | Tab::Placement
-                        | Tab::Projects
-                        | Tab::SaveScene
-                        | Tab::Changes
-                ) || self.state.current_scene().is_some()
-                    || (matches!(tab, Tab::Resources | Tab::Dependencies | Tab::Import)
-                        && self.state.project_root().is_some());
-                if ui
-                    .add_enabled(
-                        enabled,
-                        egui::Button::new(tab.title())
-                            .frame(false)
-                            .selected(self.windows.visible(tab) && !self.immersive),
-                    )
-                    .on_disabled_hover_text("Open a project first")
-                    .clicked()
-                {
-                    if tab == Tab::Placement {
-                        self.open_precise(None);
-                    } else {
-                        self.request_tab(tab);
+            ]
+            .chunks(2)
+            {
+                ui.horizontal(|ui| {
+                    for &tab in pair {
+                        let enabled = matches!(
+                            tab,
+                            Tab::Preferences
+                                | Tab::PrefabReview
+                                | Tab::Placement
+                                | Tab::Projects
+                                | Tab::SaveScene
+                                | Tab::Changes
+                        ) || self.state.current_scene().is_some()
+                            || (matches!(tab, Tab::Resources | Tab::Dependencies | Tab::Import)
+                                && self.state.project_root().is_some());
+                        if ui
+                            .add_enabled(
+                                enabled,
+                                egui::Button::new(tab.title())
+                                    .min_size(egui::vec2(186., 22.))
+                                    .frame(false)
+                                    .selected(self.windows.visible(tab) && !self.immersive),
+                            )
+                            .on_disabled_hover_text("Open a project first")
+                            .clicked()
+                        {
+                            if tab == Tab::Placement {
+                                self.open_precise(None);
+                            } else {
+                                self.request_tab(tab);
+                            }
+                            ui.close_menu();
+                        }
                     }
-                    ui.close_menu();
-                }
+                });
             }
             ui.separator();
             self.windows.layout.buttons(ui, true);
@@ -357,6 +374,11 @@ impl EditorApp<'_> {
 
     fn request_tab(&mut self, tab: Tab) {
         match tab {
+            #[cfg(windows)]
+            Tab::Plugins => {
+                self.windows.plugins = Default::default();
+                self.open_tab(tab);
+            }
             Tab::Changes => {
                 self.windows.changes = Default::default();
                 self.open_tab(tab);

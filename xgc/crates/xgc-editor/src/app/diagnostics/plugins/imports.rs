@@ -3,7 +3,7 @@ use object::read::pe::{ImageNtHeaders, PeFile};
 use std::collections::BTreeSet;
 use xgc_store::VerifiedNativePlugin;
 
-pub(super) fn imports(file: &mut VerifiedNativePlugin) -> String {
+pub(in crate::app) fn imports(file: &mut VerifiedNativePlugin) -> String {
     // 诊断不能为一个很大的二进制分配任意多内存。文件校验与预览上限独立。
     let Ok(metadata) = file.library_file().metadata() else {
         return "Direct imports unavailable".into();

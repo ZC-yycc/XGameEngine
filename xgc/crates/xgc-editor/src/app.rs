@@ -19,6 +19,8 @@ mod handles;
 mod hud;
 mod inspector;
 mod marquee;
+#[cfg(windows)]
+mod native_plugins;
 mod navigation;
 mod occlusion;
 mod outliner;

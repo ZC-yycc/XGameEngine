@@ -1,5 +1,5 @@
 //! 拒载时保留原记录。用户主动复核只更新磁盘状态，不改变运行授权。
-mod imports;
+pub(super) mod imports;
 use super::{EditorApp, Issue, Ui, BLUE, GOLD, GREEN, MUTED};
 use crate::play_log::plugins::{file_failure, plugin_name};
 use eframe::egui;

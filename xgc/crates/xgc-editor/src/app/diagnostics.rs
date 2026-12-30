@@ -1,6 +1,8 @@
 //! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
 mod filter;
 mod plugins;
+#[cfg(windows)]
+pub(super) use plugins::imports::imports as direct_imports;
 mod source_view;
 use super::{resource_picker::ResourceAction, theme::*, windows::Tab, EditorApp};
 use crate::{

@@ -46,6 +46,8 @@ mod preview_boundary;
 mod project_copy;
 mod projects;
 mod properties;
+#[cfg(windows)]
+mod registry;
 mod removal;
 mod runtime_fields;
 mod scripts;

@@ -1,5 +1,8 @@
 //! 插件目录只消费已验证的字节。校验不是授权，也不需要 OS 装载原生库。
 
+#[cfg(windows)]
+mod registration;
+
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{self, File};

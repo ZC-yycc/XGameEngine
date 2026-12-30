@@ -436,6 +436,8 @@ impl EditorApp<'_> {
             Tab::Dependencies => self.show_dependencies(ui),
             Tab::Import => self.show_import(ui),
             Tab::Changes => self.show_changes(ui),
+            #[cfg(windows)]
+            Tab::Plugins => self.show_plugins(ui),
             Tab::Project => self.project_settings(ui),
             Tab::Scenes => self.show_scene_manager(ui),
             #[cfg(windows)]

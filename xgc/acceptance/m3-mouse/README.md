@@ -422,6 +422,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 Windows 实窗只操作独立副本。先无改动保存一次作为对照，选展示场景的 #17，属性搜索 `physics`，将球体切为胶囊并聚焦范围。撤销、重做，核对保存前磁盘不变。保存并重开后切回球体，重复验证。每次只应改变 #17 的 `physics.body.shape`、实体版本和场景版本。
 
+## 登记原生插件
+
+沿用[场景显隐与拾取锁](#场景显隐与拾取锁)的串行、XGame 和截图目录设置，使用已生成示例 DLL 的工程，不传运行授权。三档独立新建空白工程，仅复制示例描述和 DLL。复核 `menu`、`pairs`、`review`、`right`、`registered`、`reopen`，尤其是 720 高度的菜单首尾。登记前清单不变，登记后添加旋转组件并保存重开，无授权仍拒绝 Play。另测替换、缺失、重试、组件编号冲突和保留草稿历史。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_registry_
+```
+
 ## 插件来源与启动授权
 
 在 Windows 仓库根目录执行。第一组用无法装载的库文件验证检查器。第二组需 GPU 和已准备的 XGame，仅在已核实本机样例构建来源时使用该构建留在项目外的授权。不要从待检查的工程生成许可。
