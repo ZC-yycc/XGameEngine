@@ -31,6 +31,17 @@ pad_names!(PadAxis {
     LeftTrigger => "left_trigger", RightTrigger => "right_trigger",
 });
 
+impl PadAxis {
+    /// 摇杆按二维向量长度判断，扳机按单轴值判断。单位都是设备整数采样。
+    pub fn dead_zone(self) -> i16 {
+        match self {
+            Self::LeftX | Self::LeftY => 7849,
+            Self::RightX | Self::RightY => 8689,
+            Self::LeftTrigger | Self::RightTrigger => 30,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PadState {
     buttons: BTreeSet<PadButton>,
@@ -78,19 +89,24 @@ impl PadState {
             if !(0..=255).contains(&value) {
                 return Err("扳机范围为 0 到 255");
             }
-            self.update_button(button, value > 30);
+            self.update_button(button, value > axis.dead_zone());
         }
         self.axes[axis as usize] = value;
         Ok(())
     }
 
+    pub fn raw_axis(&self, axis: PadAxis) -> i16 {
+        self.axes[axis as usize]
+    }
+
     pub fn axis(&self, axis: PadAxis) -> f32 {
         use PadAxis::*;
-        let raw = |axis: PadAxis| f32::from(self.axes[axis as usize]);
-        let (x, y, dead) = match axis {
-            LeftX | LeftY => (raw(LeftX), raw(LeftY), 7849.),
-            RightX | RightY => (raw(RightX), raw(RightY), 8689.),
-            LeftTrigger | RightTrigger => return (raw(axis) - 30.).max(0.) / 225.,
+        let raw = |axis| f32::from(self.raw_axis(axis));
+        let dead = f32::from(axis.dead_zone());
+        let (x, y) = match axis {
+            LeftX | LeftY => (raw(LeftX), raw(LeftY)),
+            RightX | RightY => (raw(RightX), raw(RightY)),
+            LeftTrigger | RightTrigger => return (raw(axis) - dead).max(0.) / (255. - dead),
         };
         // 圆形死区外重新铺满单位圆，斜推时方向不变，满幅不会超过 1。
         let length = x.hypot(y);

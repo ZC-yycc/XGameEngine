@@ -502,6 +502,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 手柄输入
 
+在 **Window → Project Settings → Input** 点 **Controller Monitor**，无需编辑工程。连接手柄后，金色圆环显示原始摇杆位置，蓝点显示经过圆形死区处理的输出。下表列出六根轴的整数采样、死区和结果。切换 **Gameplay** 和 **Paused Menu** 查看相应范围内手柄对工程动作和轴的贡献。这里不读取玩家改键，也不切换游戏状态。外部更新映射后点 **Reload Map**。用 **Stop Monitor** 结束。
+
 在工程的 `input.ron` 里可以为同一个动作保留键鼠和手柄绑定。用 **Project Settings → Input → Check Bindings** 查看结果。以下示例用空格或手柄下方的面键跳跃，用 A、D 或左摇杆左右移动。
 
 ```ron

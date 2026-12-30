@@ -5,6 +5,99 @@ use super::{
 use xgc_base::layer::LayerIndex;
 
 #[test]
+fn project_options_controller_monitor_is_read_only_and_can_be_closed() {
+    let project = static_project();
+    let path = project.0.join("project.xgc");
+    let before = fs::read(&path).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1280);
+    for label in ["Window", "Project Settings", "Input", "Controller Monitor"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Reload Map");
+    #[cfg(windows)]
+    text(
+        &ui.input(egui::RawInput {
+            focused: false,
+            ..Default::default()
+        }),
+        "Focus the editor to resume sampling.",
+    );
+    click(&mut ui, "Stop Monitor");
+    text(&ui.frame(vec![]), "Controller Monitor");
+    assert!(ui.app.windows.pending_change().is_none());
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn project_options_controller_monitor_reload_replaces_stale_bindings_and_recovers() {
+    let project = static_project();
+    let input = project.0.join("pad.ron");
+    let good = r#"(actions:{"Glide":[Pad(South)]})"#;
+    fs::write(&input, good).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&project.0).unwrap(), 1440);
+    edit(&mut ui);
+    click(&mut ui, "Input");
+    click(&mut ui, "Input map path");
+    enter(&mut ui, "pad.ron");
+    click(&mut ui, "Save Project Settings");
+    let path = project.0.join("project.xgc");
+    let saved = fs::read(&path).unwrap();
+    click(&mut ui, "Controller Monitor");
+    click(&mut ui, "Maximize");
+    text(&ui.frame(vec![]), "Glide");
+    fs::write(&input, "(").unwrap();
+    click(&mut ui, "Reload Map");
+    let bad = ui.frame(vec![]);
+    text(
+        &bad,
+        "Cannot read the input map. Check its path and contents, then reload.",
+    );
+    assert!(super::super::super::visible_text(&bad, "Glide").is_none());
+    fs::write(&input, good).unwrap();
+    click(&mut ui, "Reload Map");
+    text(&ui.frame(vec![]), "Glide");
+    assert_eq!(fs::read(&path).unwrap(), saved);
+}
+
+#[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT、XGC_WINDOWS_OUTPUT"]
+fn project_options_controller_monitor_three_sizes() {
+    use super::super::super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let before = fs::read(root.join("project.xgc")).unwrap();
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut frame = frames_at(w, h, std::time::Instant::now);
+        let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+        for label in [
+            "Window",
+            "Project Settings",
+            "Input",
+            "Controller Monitor",
+            "Reload Map",
+        ] {
+            press(w, &mut frame, &mut app, label, None);
+        }
+        for (name, label) in [("monitor", "Dock Right"), ("side", "Stop Monitor")] {
+            press(
+                w,
+                &mut frame,
+                &mut app,
+                label,
+                Some(&out.join(format!("{name}-{w}.png"))),
+            );
+        }
+        let (screen, _) = frame(&mut app, vec![], None);
+        text(&screen, "Controller Monitor");
+        assert!(app.windows.pending_change().is_none());
+        assert_eq!(fs::read(root.join("project.xgc")).unwrap(), before);
+    }
+}
+
+#[test]
 fn project_options_input_previews_real_bindings_and_rejects_a_broken_replacement() {
     let project = static_project();
     let file = project.0.join("project.xgc");

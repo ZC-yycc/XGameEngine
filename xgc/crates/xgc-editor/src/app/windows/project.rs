@@ -5,7 +5,9 @@ use eframe::egui::{self, Ui};
 use xgc_base::render_settings::{QualityPreset, ToneMapMode, MAX_EXPOSURE, MIN_EXPOSURE};
 use xgc_store::{project::ProjectSettings, StoreError};
 
+mod controller;
 mod options;
+pub(super) use controller::ControllerMonitor;
 
 pub(super) struct Draft {
     base: ProjectSettings,
@@ -165,6 +167,7 @@ impl EditorApp<'_> {
                 .clicked()
             {
                 let base = ProjectSettings::from(p);
+                self.windows.monitor = None;
                 self.windows.draft = Some(Draft {
                     values: base.clone(),
                     base,
@@ -212,7 +215,18 @@ impl EditorApp<'_> {
                         "Search path",
                     ],
                 ),
-                ("Input", &["Input map", "Bindings", "Actions", "Axes"]),
+                (
+                    "Input",
+                    &[
+                        "Input map",
+                        "Bindings",
+                        "Actions",
+                        "Axes",
+                        "Controller Monitor",
+                        "Gamepad",
+                        "Dead zone",
+                    ],
+                ),
                 ("Graphics", &["Tone mapping", "Exposure", "LOD bias"]),
                 ("Quality", &["Preset", "MSAA", "Shadow size", "LOD scale"]),
                 ("Physics", &["Collision", "Layers", "Mask", "Filter"]),
@@ -260,7 +274,10 @@ impl EditorApp<'_> {
                         field(ui, "Search path", path);
                     }
                 }
-                2 => field(ui, "Input map", p.input.as_deref().unwrap_or("Not set")),
+                2 => {
+                    field(ui, "Input map", p.input.as_deref().unwrap_or("Not set"));
+                    controller::show(ui, project, &mut self.windows.monitor);
+                }
                 5 => options::layers_overview(ui, &p.layers),
                 _ => {
                     if let Some(d) = draft {

@@ -563,6 +563,12 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_proj
 - `dependencies-*` 列出所有登记场景、输入和插件。右侧停靠时启动体检，切回 Inspector 再找回结果，核对 `references-*` 第一行的地面材质与原始 GUID。另用临时工程破坏模型引用，结果应标记 **Failed at Check**、对应文件、实体、字段与缺失路径，不能展示发布成功。普通命令行输出不夹带窗口进度。
 - 从已解析的 Concrete.mat 点 **Locate Field**，对照三档 `field-*`，属性栏应定位展示关 #12 的材质。另从缺失模型打开 **Broken reference**，锁定其他对象时保持选择，报告过期或文件已补回时要求重查。跨关先取消，核对草稿及撤销，再保存打开，核对目标关和字段。
 
+## 手柄监视
+
+从 `xgc` 设置 `XGC_SAVE_PROJECT` 指向只读 XGame，`XGC_WINDOWS_OUTPUT` 指向新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture controller_monitor`。三档查看底部和右侧 [Controller Monitor](../../docs/user-guide.md#手柄输入)。断开时只报连接状态，不应出现实时数值。用临时项目核对输入表损坏后旧绑定消失，修复后可重新加载。单元测试用确定的整数样本校验两个模式、死区和断开。
+
+实机另跑 `cargo test -p xgc-host --features editor-window --lib -- --include-ignored --nocapture pad_xinput` 核对设备槽。在[手柄路线](../dawnline/README.md#手柄输入)生成的副本中推左摇杆、按 South、缓慢提升扳机，核对 MoveX 和 Jump。失焦后不显示读数，返回再拔插应自动重新检测。本机四槽为空，实物操作待验。
+
 ## 工程输入表
 
 在 `xgc` 目录设置 `XGC_WINDOWS_OUTPUT` 为新的输出目录，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture input_author_`。按[制作工程输入表](../../docs/user-guide.md#制作工程输入表)核对 1280×720、1440×900 和 1920×1080 的底部、右侧及冲突提示。将 Jump 设为 Gameplay，Use 设为 Always，两个动作同时绑定到 South 应提示共用。切换 Use 至 Paused Menu，确认提示消失，两个下拉框均完整可见。再将 Use 改成 East。创建文件时原清单保持不变，保存并重开 Play 后，核对两者的范围和按键，再跑[暂停切换](../dawnline/README.md#游戏内输入范围)。另验重名、同名元数据、非法路径、来源和新文件在确认前被改写、放弃与继续编辑。 右侧停靠后拖宽 Hierarchy 60 点，点击 View 中心偏右 8 点，必须展开 Reset View 菜单。用同一命令把筛选词换成 `preview_boundary_`，验证暂停状态下将 Scene 与 Game 分隔线向上拉 80 点、双击恢复等分，步数不变。

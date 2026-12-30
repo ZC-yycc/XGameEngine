@@ -80,6 +80,7 @@ pub(super) struct Windows {
     change: Option<Change>,
     preferences: Settings,
     project: Settings,
+    monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) review: Option<Box<super::apply_review::Review>>,
@@ -185,6 +186,7 @@ impl Windows {
         self.zoom = None;
         self.change = None;
         self.project = Settings::default();
+        self.monitor = None;
         self.draft = None;
         self.picker = None;
         self.review = None;
@@ -208,7 +210,10 @@ impl Windows {
                     panel.cancel_leave();
                 }
             }
-            Tab::Project => self.draft = None,
+            Tab::Project => {
+                self.draft = None;
+                self.monitor = None;
+            }
             Tab::Resources => self.picker = None,
             Tab::PrefabReview => self.review = None,
             Tab::Scenes => self.scenes = None,

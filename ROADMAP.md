@@ -86,6 +86,7 @@
 - [x] [Game 与播放器的触摸采样、脚本查询、主指针及双指回放](xgc/acceptance/dawnline/README.md#触摸输入)
 - [x] [工程输入表创建、重绑定与冲突核对](xgc/acceptance/m3-mouse/README.md#工程输入表)
 - [x] [游玩与游戏内暂停菜单的动作、轴向和共用检查](xgc/acceptance/dawnline/README.md#游戏内输入范围)
+- [x] [工程手柄监视与映射重读](xgc/acceptance/m3-mouse/README.md#手柄监视)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)
