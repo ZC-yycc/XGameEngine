@@ -248,6 +248,16 @@ fn render(mesh: &Mesh, yaw: f32, pitch: f32) -> ColorImage {
     project::<WIDTH, HEIGHT>(mesh, &mesh.positions, yaw, pitch).0
 }
 
+pub(in crate::app) fn clip_image(
+    mesh: &Mesh,
+    clip: &str,
+    time: f32,
+    yaw: f32,
+) -> Option<ColorImage> {
+    let vertices = mesh.preview_positions(Some((clip, time)))?;
+    Some(project::<WIDTH, HEIGHT>(mesh, &vertices, yaw, 0.26).0)
+}
+
 pub(in crate::app) fn thumbnail(mesh: &Mesh) -> ColorImage {
     let view = View::default();
     project::<168, 108>(mesh, &mesh.positions, view.yaw, view.pitch).0

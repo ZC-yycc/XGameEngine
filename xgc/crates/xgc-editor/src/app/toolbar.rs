@@ -140,6 +140,10 @@ impl EditorApp<'_> {
             }
         }
         if m.command && !m.alt {
+            if !m.shift && pressed(Key::Num6) && ctx.input_mut(|i| i.consume_key(m, Key::Num6)) {
+                self.open_tab(super::windows::Tab::Animation);
+                return;
+            }
             if m.shift && pressed(Key::N) {
                 self.new_object();
             }

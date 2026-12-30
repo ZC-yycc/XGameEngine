@@ -7,6 +7,7 @@ use crate::{app::first_frame_tests::static_project, scratch::Scratch};
 use std::{fs, path::Path};
 use xgc_world::{Material, MeshRenderer};
 
+mod animation;
 mod clips;
 mod references;
 

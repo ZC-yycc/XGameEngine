@@ -388,6 +388,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - 在工程外输入一个新文件的绝对路径，点 **Export Copy**，模型用 `.glb`，材质用 `.mat`。导出不会覆盖文件或替换场景引用。若提示输入已变，先重新导入。
 - **Last good preview** 显示上次成功的结果。修复报错文件后重试。**Clear Cache** 清除产物并保留选项。关页签再打开仍可继续，换工程或退出时释放本次会话的缓存与选项。
 
+### 检查模型动画
+
+1. 在 XGame 的展示场景中选 **Fox**。点 **Window → Animation** 或按 `Ctrl+6`。窗口可以停靠在下方或右侧。选 **Survey**、**Walk** 或 **Run**。拖动预览图旋转模型。
+2. 点 **Play Clip** 播放，取消 **Loop** 可停在末端。拖动时间尺定位，用 **Previous Frame**、**Next Frame** 或 **Frame** 数字框按每秒 60 格查看。切换到其他页签会暂停预览。预览不运行游戏脚本。
+3. **Dopesheet** 按节点和轨道列出导入文件中的关键帧。用 **Filter tracks** 筛选，点击菱形定位。**Curves** 查看所选通道的分量和插值。形变权重可按目标查看。导入源只读。
+4. 有动画事件时点事件名定位，超出当前剪辑的事件不可跳转。配置根运动后可查看起点至游标的局部位移。模型外链损坏时修复源文件，再点 **Reload Model**。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

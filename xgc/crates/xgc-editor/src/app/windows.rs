@@ -3,6 +3,7 @@ use super::{scene_manager::SceneManager, theme::*, EditorApp};
 pub(super) use docking::SourceReturn;
 use docking::{Change, Groups, Zone};
 use eframe::egui::{self, Ui};
+mod animation;
 mod docking;
 
 mod layout;
@@ -22,6 +23,7 @@ pub(super) enum Tab {
     Stats,
     Profiler,
     Gizmos,
+    Animation,
     PrefabReview,
     Placement,
     Projects,
@@ -51,6 +53,7 @@ impl Tab {
             Self::Stats => "Stats",
             Self::Profiler => "Profiler",
             Self::Gizmos => "Gizmos",
+            Self::Animation => "Animation",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -80,6 +83,7 @@ pub(super) struct Windows {
     change: Option<Change>,
     preferences: Settings,
     project: Settings,
+    animation: animation::Panel,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
@@ -186,6 +190,7 @@ impl Windows {
         self.zoom = None;
         self.change = None;
         self.project = Settings::default();
+        self.animation = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -210,6 +215,7 @@ impl Windows {
                     panel.cancel_leave();
                 }
             }
+            Tab::Animation => self.animation = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -252,56 +258,67 @@ impl EditorApp<'_> {
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Window", |ui| {
             ui.set_min_width(386.);
-            if ui.button("Scene").clicked() {
-                self.windows.restore();
-                self.game.show_scene();
-                self.immersive = false;
-                ui.close_menu();
-            }
-            if ui.button("Game").clicked() {
-                self.windows.restore();
-                self.game.open();
-                self.immersive = false;
-                self.hud = None;
-                ui.close_menu();
-            }
-            ui.separator();
-            if ui
-                .add_enabled(
+            // 常用窗口保持同一列宽，给 720p 下的布局操作留出点击区域。
+            let entry = |ui: &mut Ui, text: &str, enabled, selected| {
+                ui.add_enabled(
+                    enabled,
+                    egui::Button::new(text)
+                        .min_size(egui::vec2(186., 22.))
+                        .frame(false)
+                        .selected(selected),
+                )
+            };
+            ui.horizontal(|ui| {
+                if entry(ui, "Scene", true, false).clicked() {
+                    self.windows.restore();
+                    self.game.show_scene();
+                    self.immersive = false;
+                    ui.close_menu();
+                }
+                if entry(ui, "Game", true, false).clicked() {
+                    self.windows.restore();
+                    self.game.open();
+                    self.immersive = false;
+                    self.hud = None;
+                    ui.close_menu();
+                }
+            });
+            ui.horizontal(|ui| {
+                if entry(
+                    ui,
+                    "Content Browser",
                     self.state.project_root().is_some(),
-                    egui::Button::new("Content Browser").frame(false),
+                    false,
                 )
                 .clicked()
-            {
-                self.show_content(ui.ctx());
-                ui.close_menu();
-            }
-            if ui.button("Play Log").clicked() {
-                self.show_log();
-                ui.close_menu();
-            }
+                {
+                    self.show_content(ui.ctx());
+                    ui.close_menu();
+                }
+                if entry(ui, "Play Log", true, false).clicked() {
+                    self.show_log();
+                    ui.close_menu();
+                }
+            });
+            ui.separator();
             for pair in [
-                [
-                    (Tab::Stats, "Inspect Scene and Game render counters"),
-                    (Tab::Profiler, "Inspect captured viewport frames"),
-                ],
-                [
-                    (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
-                    (
-                        Tab::Gizmos,
-                        "Control Scene icons, guides and selection feedback",
-                    ),
-                ],
-            ] {
+                (Tab::Stats, "Inspect Scene and Game render counters"),
+                (Tab::Profiler, "Inspect captured viewport frames"),
+                (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
+                (
+                    Tab::Gizmos,
+                    "Control Scene icons, guides and selection feedback",
+                ),
+                (
+                    Tab::Animation,
+                    "Inspect model clips, keyframes and curves   Ctrl+6",
+                ),
+            ]
+            .chunks(2)
+            {
                 ui.horizontal(|ui| {
-                    for (tab, hint) in pair {
-                        if ui
-                            .add_sized(
-                                [114., 22.],
-                                egui::Button::new(tab.title())
-                                    .frame(false)
-                                    .selected(self.windows.visible(tab)),
-                            )
+                    for &(tab, hint) in pair {
+                        if entry(ui, tab.title(), true, self.windows.visible(tab))
                             .on_hover_text(hint)
                             .clicked()
                         {

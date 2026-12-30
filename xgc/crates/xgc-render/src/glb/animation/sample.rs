@@ -6,6 +6,23 @@ use super::{
     lerp, normalize_quat, slerp, AnimationChannel, AnimationPath, Interpolation, MorphWeightChannel,
 };
 
+impl super::AnimationClip {
+    /// 时间轴用运行时同一插值器读节点局部通道，避免把旋转当成四条线性曲线。
+    pub fn sample_channel(&self, index: usize, time: f32) -> Option<[f32; 4]> {
+        if !time.is_finite() {
+            return None;
+        }
+        self.channels.get(index)?.sample(time)
+    }
+
+    pub fn sample_weights(&self, index: usize, time: f32) -> Option<Vec<f32>> {
+        if !time.is_finite() {
+            return None;
+        }
+        self.weights.get(index)?.sample(time)
+    }
+}
+
 impl AnimationChannel {
     pub(in crate::glb) fn has_complete_keys(&self) -> bool {
         !self.times.is_empty() && self.values.len() == self.times.len() * self.frame_len()

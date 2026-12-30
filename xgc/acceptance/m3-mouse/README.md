@@ -841,6 +841,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
 
+## 独立动画窗口
+
+在 `xgc` 目录把 `XGC_SAVE_PROJECT` 指向只读 XGame，`XGC_WINDOWS_OUTPUT` 指向新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animation_sheet preview_boundary_`。按[检查模型动画](../../docs/user-guide.md#检查模型动画)核对三档截图。检查 Window 底部布局命令可见、Run 初始与拖动姿态不同、Curves 放大和右停靠的播放头对齐、无命中筛选和关闭后重开。核对世界数据和撤销栈不变。另用临时副本验证缓冲损坏后不显示旧轨道、修复后能重新加载。游戏暂停时调整分隔线仍只能停在第 1 步。
+
 ## 模型比例与剪辑
 
 在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向已准备的 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。
