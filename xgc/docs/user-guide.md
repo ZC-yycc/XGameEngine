@@ -324,6 +324,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 预览只用所选发射器当前的世界变换。点 **Reset**、改选对象或进入 Play 都会结束预览。随物体移动和脚本触发的爆发效果请在 Play 中检查。
 
+### 创建 HUD 控件
+
+从 **Hierarchy → New** 或层级树空白处的右键菜单选择 **UI Panel**，在场景根创建面板。选中面板或它的直接子控件后，菜单的 **Inside panel** 显示目标编号。用 **UI Text**、**UI Button** 或 **UI Image** 继续添加内容。选普通对象时在根创建。
+
+画布自动打开并沿用当前预览画幅。没有空位时先调整面板或移动已有控件。图片在 **Image** 字段选资源。按钮用 **Test Input** 验证键盘和点击，游戏行为另挂脚本。每次创建可以单独撤销，保存场景后重开可继续编辑。
+
 ### 调整 HUD 布局
 
 1. 在 XGame 的 `showcase` 场景选 **HUD.Title**，点属性栏的 **HUD Canvas**。画布使用游戏相机，顶部可选横屏或竖屏。点 **1:1** 查看所选对象的实际像素，再点一次回到全幅。

@@ -7,6 +7,7 @@ use xgc_reflect::Component;
 use xgc_render::FontAtlas;
 use xgc_world::{UiElement, UiLayout, UiLayoutTree, World};
 
+mod create;
 mod handles;
 mod inspector;
 mod probe;

@@ -73,6 +73,7 @@
 - [x] [原生组件字段、插件来源、启动授权与当前场景定位](xgc/acceptance/m3-mouse/README.md#插件来源与启动授权)
 - [x] [粒子参数、固定种子重播与独立预览](xgc/acceptance/m3-mouse/README.md#粒子编辑与独立预览)
 - [x] [HUD 画布、锚点与示例译文排版](xgc/acceptance/m3-mouse/README.md#hud-画布与六语排版)
+- [x] [从层级树创建 HUD 控件](xgc/acceptance/m3-mouse/README.md#创建-hud-控件)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)

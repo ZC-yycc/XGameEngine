@@ -2,6 +2,8 @@
 use super::{egui, key, text, unsaved::click, visible_text, EntityId, HierarchyUi, World};
 use xgc_world::{Parent, UiElement, UiLayout};
 
+mod create;
+
 fn sample(s: &str, width: f32) -> (HierarchyUi<'static>, EntityId) {
     let mut world = World::new();
     let panel = world.spawn((

@@ -480,6 +480,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 - 在 1280、1440、1920 宽各核对 `smoke` 和 `torch`。以展示场景两个混合方式不同的发射器为参照，独立模拟整场的粒子系统 120 步。每个对象两次定位至 2 秒，逐个比对四边形位置、半边长、颜色、混合和顺序。确认聚焦按钮与视口矩形稳定，`-color` 图能看到起止色，`-stop` 图中没有粒子。场景、撤销栈和游戏粒子均不变。
 - Windows 实窗只操作副本。先无改动保存作为基准，层级搜索 `Smoke` 后回车，预览、暂停、聚焦、重播。属性搜索 `blend`，将透明改为叠加，撤销再重做。保存前副本文件不变，保存后只允许 #34 的配置中混合方式和实体、场景版本变化。重开检查混合方式，并确认预览不会自行启动。
 
+## 创建 HUD 控件
+
+按[画布复验](#hud-画布与六语排版)准备环境，另将 `XGC_WINDOWS_OUTPUT` 指向截图目录。三档临时空场景用层级树连续新建面板、文字、两个按钮。核对 `menu`、`canvas`、`test` 和两张 `focused`，依次按 Tab 和 Enter，确认两次激活的目标与焦点框一致。另查图片、切换画幅、保存重开、单步撤销和重做。多选、清单损坏、没有可用空位及预制体关联成员均不能改动场景。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hud_create_
+```
+
 ## HUD 画布与六语排版
 
 在仓库根目录运行。第二组需要 GPU 和准备好的 XGame。把截图放在项目外，运行前后检查工程所有文件的内容与修改时间。

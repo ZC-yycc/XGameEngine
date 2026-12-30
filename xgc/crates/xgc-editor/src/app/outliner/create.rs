@@ -201,6 +201,7 @@ impl EditorApp<'_> {
                 ui.close_menu();
                 self.paste_object();
             }
+            self.hud_create_menu(ui);
         });
     }
 
