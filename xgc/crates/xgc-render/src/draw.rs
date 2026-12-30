@@ -131,9 +131,13 @@ pub(crate) fn build_draw_list_for_camera(world: &World, eye: [f32; 3], bias: f32
     collect_draw_list(world, Some((eye, bias)), None)
 }
 
-/// 聚焦时从旧机位看可能已超出 LOD 的可见范围，始终取所选节点的主模型。
-pub(crate) fn selection_draw_list(world: &World, ids: &[EntityId]) -> DrawList {
-    collect_draw_list(world, None, Some(ids))
+/// 聚焦和放置取主模型，选中轮廓必须与当前机位实际绘制的层级一致。
+pub(crate) fn selection_draw_list(
+    world: &World,
+    ids: &[EntityId],
+    camera: Option<([f32; 3], f32)>,
+) -> DrawList {
+    collect_draw_list(world, camera, Some(ids))
 }
 
 /// 模型抽取阶段排除实体的原因。
@@ -376,7 +380,7 @@ fn collect_draw_list(
             if let Some(DrawCandidate {
                 transform,
                 model: Some(model),
-            }) = draw_candidate(world, key, None)
+            }) = draw_candidate(world, key, camera)
             {
                 add(key, id, transform, model);
             }

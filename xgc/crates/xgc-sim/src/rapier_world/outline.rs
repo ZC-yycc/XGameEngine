@@ -4,7 +4,7 @@ use rapier3d::{na::Isometry3, parry::shape::TypedShape, prelude::SharedShape};
 use xgc_base::EntityKey;
 use xgc_world::{PhysicsBody, World};
 
-/// 编辑态按场景参数新建碰撞体的范围。运行中缩放不一定触发重建，不用它推测历史接触。
+/// 编辑态按建体规则预览，暂停时从当前物理步复制实际已建的形状和位姿。
 pub struct ColliderSnapshot {
     shape: SharedShape,
     pose: Isometry3<f32>,
@@ -13,11 +13,41 @@ pub struct ColliderSnapshot {
 
 impl ColliderSnapshot {
     pub fn read(world: &World, key: EntityKey) -> Result<Self, &'static str> {
-        let def = world.get::<PhysicsBody>(key).ok_or("Missing rigid body")?;
+        let Some(def) = world.get::<PhysicsBody>(key) else {
+            if let Some(c) = world.get::<xgc_world::CharacterController>(key) {
+                let pose = world
+                    .get::<xgc_world::Transform>(key)
+                    .ok_or("Missing local transform")?;
+                let pose = super::characters::character_isometry(
+                    pose,
+                    crate::center_height(c),
+                    crate::rest_gap(c),
+                );
+                return Self::checked(SharedShape::new(crate::character_capsule(c)), pose, false);
+            }
+            if let Some(slope) = world.get::<xgc_world::Slope>(key) {
+                if !super::slopes::valid(slope) {
+                    return Err("Invalid slope dimensions");
+                }
+                return Self::checked(
+                    super::slopes::slope_shape(slope),
+                    super::slopes::slope_isometry(slope),
+                    false,
+                );
+            }
+            return Err("Missing rigid body");
+        };
         let pose = body_world_transform(world, key).ok_or("Missing local transform")?;
         def.validate_dimensions()?;
         let (shape, _) = collider_shape(def, pose.scale);
-        let pose = isometry(&pose);
+        Self::checked(shape, isometry(&pose), def.is_sensor)
+    }
+
+    pub(super) fn checked(
+        shape: SharedShape,
+        pose: Isometry3<f32>,
+        sensor: bool,
+    ) -> Result<Self, &'static str> {
         let bounds = shape.compute_aabb(&pose);
         if !bounds
             .mins
@@ -31,7 +61,7 @@ impl ColliderSnapshot {
         Ok(Self {
             shape,
             pose,
-            sensor: def.is_sensor,
+            sensor,
         })
     }
 

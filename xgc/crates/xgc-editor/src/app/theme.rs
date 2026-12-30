@@ -61,6 +61,7 @@ pub fn install(ctx: &egui::Context) {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Eye,
+    Light,
     Pointer,
     Cube,
     Camera,
@@ -115,6 +116,13 @@ pub fn glyph(p: &egui::Painter, rect: Rect, icon: Icon, color: Color) {
     };
     use Icon::*;
     match icon {
+        Light => {
+            p.circle_stroke(at(8., 8.), rect.width() * 0.23, stroke);
+            for i in 0..8 {
+                let (y, x) = (std::f32::consts::TAU * i as f32 / 8.).sin_cos();
+                line(&[(8. + 5.6 * x, 8. + 5.6 * y), (8. + 7.5 * x, 8. + 7.5 * y)]);
+            }
+        }
         Eye => {
             line(&[
                 (1., 8.),

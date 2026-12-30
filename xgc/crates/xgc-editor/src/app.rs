@@ -12,6 +12,7 @@ mod diagnostics;
 #[cfg(windows)]
 mod export_game;
 mod game;
+mod gizmos;
 mod handles;
 mod hud;
 mod inspector;
@@ -91,6 +92,7 @@ pub struct EditorApp<'a> {
     pending_pick: Option<resource_picker::Pending>,
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
+    gizmos: gizmos::Gizmos,
     close_confirmed: bool,
     fonts_installed: bool,
     viewport: Option<Viewport>,
@@ -281,6 +283,7 @@ impl<'a> EditorApp<'a> {
             pending_pick: None,
             windows: Default::default(),
             occlusion: Default::default(),
+            gizmos: Default::default(),
             close_confirmed: false,
             fonts_installed: false,
             viewport: None,
@@ -411,7 +414,7 @@ impl<'a> EditorApp<'a> {
     }
 
     fn render_viewport(&mut self) -> Result<(), String> {
-        let highlighted = self.highlighted_entity();
+        let highlighted = self.highlighted_entity().filter(|_| self.gizmos.tint);
         let preview_particles = self
             .particle_preview
             .as_ref()
@@ -605,16 +608,24 @@ impl<'a> EditorApp<'a> {
             && self.placement.is_none()
             && !self.state.is_playing()
             && self.orbit.compass_input(&response);
-        if !over_compass && !over_preview && self.gizmo.is_none() {
+        if !over_compass
+            && !over_preview
+            && self.gizmo.is_none()
+            && !self.pick_marker(&response, size)
+        {
             self.navigate(&response, size);
         }
         self.draw_views(ui)?;
         let painter = ui.painter_at(rect);
         painter.image(id, rect, uv, egui::Color32::WHITE);
+        let view = self.orbit.view(size).0;
+        self.paint_overlays(&painter, &response, size);
         if self.state.is_playing() {
             self.gizmo = None;
+            if self.state.is_paused() {
+                self.draw_collider(&painter, rect, view);
+            }
         } else {
-            let view = self.orbit.view(size).0;
             self.orbit.draw_grid(&painter, rect, view, self.tools.grid);
             if self.placement.is_some() {
                 self.gizmo = None;
@@ -623,10 +634,13 @@ impl<'a> EditorApp<'a> {
                 self.gizmo = None;
             } else if let Some(id) = self.state.selected() {
                 if !self.tree.hidden().contains(&id) {
-                    self.camera_preview.frustum(&painter, rect, view);
+                    if self.gizmos.show_frustum() {
+                        self.camera_preview.frustum(&painter, rect, view);
+                    }
                     self.draw_collider(&painter, rect, view);
                 }
-                if self.tree.pickable(id)
+                if self.gizmos.handles
+                    && self.tree.pickable(id)
                     && !over_compass
                     && (!over_preview || self.gizmo.is_some())
                 {

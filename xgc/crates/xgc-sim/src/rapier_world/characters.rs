@@ -510,7 +510,11 @@ fn translate(position: &Isometry3<f32>, translation: Vector3<f32>) -> Isometry3<
 }
 
 /// 角色胶囊刚体的位姿：实体原点是脚底，刚体原点是胶囊中心（再抬 `rest_gap`）。
-fn character_isometry(transform: &Transform, center_height: f32, rest_gap: f32) -> Isometry3<f32> {
+pub(super) fn character_isometry(
+    transform: &Transform,
+    center_height: f32,
+    rest_gap: f32,
+) -> Isometry3<f32> {
     Isometry3::from_parts(
         Translation3::new(
             transform.position[0],

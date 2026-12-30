@@ -90,6 +90,7 @@ pub use gpu_mesh::{GpuMesh, GpuMeshCache};
 pub use image::windows_icon;
 pub use image::ImageData;
 pub use instanced::InstancedPipeline;
+pub use lights::view_lights;
 pub use material::MaterialAsset;
 pub use mesh::{builtin_mesh, builtin_models, Mesh, SkinData};
 pub use morph::MorphTargets;

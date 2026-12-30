@@ -9,6 +9,18 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 场景辅助线与暂停碰撞
+
+按[手柄复验](#场景变换手柄)设置工程和输出目录。三档都在 XGame 选择 Spinner，打开 Game 和 Gizmos。核对底部和右侧窗口、图标、轮廓、线框与灯光，关闭后仍能点选 Fox。对照开关前后 Game 的实际像素和场景数据。在角色场景的内存副本中去掉脚本并给角色固定速度，依次核对未采样、空、进入、持续和离开。触发器保持金色，重叠时才有绿色角色胶囊。双方可相互定位，隐藏线框不改变 Game 和状态哈希，停止后恢复编辑选择和原场景。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-sim --test collision_inspection
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- gizmos_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture paused_collision_ gizmos_
+```
+
+Windows 实窗从 `xgc` 运行 [verify_contacts.py](scripts/verify_contacts.py) 和 [verify_gizmos.py](scripts/verify_gizmos.py)，用 `--bin` 指向含编辑器的目录，`--out` 分别给两个尚不存在的目录。脚本仅向本次启动的窗口投递操作，退出后比较场景或工程副本。
+
 ## 场景着色检查
 
 按[手柄复验](#场景变换手柄)设置工程和截图目录。运行[双视口测试](../../crates/xgc-editor/src/app/hierarchy_tests/shading.rs)和[材质读回](../../crates/xgc-render/tests/shading.rs)。三档均选 Fox，核对 `modes` 菜单、角轴旁模式名与 `base`、`normal`、`metal`、`rough`、`uv` 五张图。各通道要能相互区分，Game 必须逐像素不变。最后 `lit` 与 `original` 的 Scene 纹理、选择、世界和撤销状态相同。另在开启 TAA、泛光和曝光的平面上核对四通道值、UV 两色及改写金属度后的新读数。

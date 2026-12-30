@@ -234,6 +234,7 @@ impl EditorApp<'_> {
         self.camera_preview.reset();
         self.game.invalidate();
         self.show_collision = false;
+        self.gizmos = Default::default();
         self.particle_preview = None;
         self.hud = None;
         self.last_selection = None;

@@ -60,7 +60,7 @@ impl Renderer {
         ids: &[EntityId],
     ) -> Result<Option<Bounds>, GpuError> {
         let mut bounds = Bounds::EMPTY;
-        self.visit_selection_triangles(world, ids, |triangle| {
+        self.visit_selection_triangles(world, ids, None, |triangle| {
             for point in triangle {
                 bounds.union_point(point);
             }
@@ -73,9 +73,10 @@ impl Renderer {
         &mut self,
         world: &World,
         ids: &[EntityId],
+        eye: Option<[f32; 3]>,
         mut visit: impl FnMut([[f32; 3]; 3]),
     ) -> Result<(), GpuError> {
-        let mut list = selection_draw_list(world, ids);
+        let mut list = selection_draw_list(world, ids, eye.map(|e| (e, self.lod_bias)));
         animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
         for item in &list.items {
             let Some(mesh) = self
@@ -98,6 +99,21 @@ impl Renderer {
         }
         self.animated_poses.recycle(&mut list);
         Ok(())
+    }
+
+    /// 用本视口的实际偏置查模型。即使同一资产出现在多个距离档也按声明区分。
+    pub fn view_lod(
+        &self,
+        world: &World,
+        key: xgc_base::EntityKey,
+        eye: [f32; 3],
+    ) -> Option<usize> {
+        let model = crate::explain_draw_model(world, key, eye, self.lod_bias).ok()?;
+        world
+            .get::<xgc_world::LodGroup>(key)?
+            .levels
+            .iter()
+            .position(|level| std::ptr::eq(level.model.as_str(), model))
     }
 
     /// 输入 WebGPU 规范设备坐标，近远平面之间最近的三角形胜出。
@@ -162,6 +178,45 @@ impl Renderer {
             entity,
             position: std::array::from_fn(|i| from[i] + best * (to[i] - from[i])),
         }))
+    }
+}
+
+#[test]
+fn gizmos_edges_and_labels_use_the_same_lod_and_quality_bias() {
+    use xgc_world::{GlobalTransform, LodGroup, LodLevel};
+    let mut world = World::new();
+    let key = world.spawn((
+        GlobalTransform::default(),
+        LodGroup {
+            levels: [
+                ("builtin://cube", 5.),
+                ("builtin://quad", 15.),
+                ("builtin://quad", 25.),
+            ]
+            .map(|(model, max_distance)| LodLevel {
+                model: model.to_string(),
+                max_distance,
+            })
+            .to_vec(),
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    let mut renderer = Renderer::new(crate::MeshCache::new("."));
+    for (distance, bias, index, faces) in [
+        (2., 1., Some(0), 12),
+        (8., 1., Some(1), 2),
+        (18., 1., Some(2), 2),
+        (8., 2., Some(0), 12),
+        (30., 1., None, 0),
+    ] {
+        let eye = [0., 0., distance];
+        renderer.set_lod_bias(bias);
+        assert_eq!(renderer.view_lod(&world, key, eye), index);
+        let mut count = 0;
+        renderer
+            .visit_selection_triangles(&world, &[id], Some(eye), |_| count += 1)
+            .unwrap();
+        assert_eq!(count, faces);
     }
 }
 
@@ -249,7 +304,7 @@ fn model_clip_positions_agree_with_picker() {
             ));
             let mut triangles = Vec::new();
             renderer
-                .visit_selection_triangles(&world, &[world.entity(k).unwrap()], |t| {
+                .visit_selection_triangles(&world, &[world.entity(k).unwrap()], None, |t| {
                     triangles.extend(t)
                 })
                 .unwrap();

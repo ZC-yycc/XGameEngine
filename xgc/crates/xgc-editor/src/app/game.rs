@@ -25,7 +25,7 @@ pub(super) struct Game {
     pub(super) dock: Dock,
     pub active: bool,
     pub(super) fraction: f32,
-    edit: Option<(Orbit, Dock, bool)>,
+    edit: Option<(Orbit, Dock, bool, bool)>,
     pub scene_visible: bool,
     pub image: Option<Rect>,
     pub size: [u32; 2],
@@ -314,14 +314,20 @@ impl EditorApp<'_> {
         let game = &mut self.game;
         let start = playing && game.edit.is_none();
         if start {
-            game.edit = Some((self.orbit.clone(), game.dock, game.active));
+            game.edit = Some((
+                self.orbit.clone(),
+                game.dock,
+                game.active,
+                self.show_collision,
+            ));
             if game.dock == Dock::Closed {
                 game.dock = Dock::Tabs;
             }
             game.active = true;
             game.invalidate();
         } else if !playing {
-            if let Some((orbit, dock, active)) = game.edit.take() {
+            if let Some((orbit, dock, active, collision)) = game.edit.take() {
+                self.show_collision = collision;
                 self.orbit = orbit;
                 game.dock = dock;
                 game.active = active;

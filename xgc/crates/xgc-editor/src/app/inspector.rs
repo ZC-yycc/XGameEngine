@@ -227,6 +227,9 @@ impl EditorApp<'_> {
                 }
             });
         });
+        if selected {
+            self.contact_panel(ui, entity);
+        }
         let (query, fold_id, mut folds, reset_scroll) = ui
             .horizontal(|ui| {
                 let width = (ui.available_width() - 104.).max(80.);
@@ -531,8 +534,13 @@ impl EditorApp<'_> {
                         action.get_or_insert(InspectorAction::Resource(slot, request));
                     }
                     if camera && has_global && editable && selected {
-                        self.camera_preview
-                            .inspector(ui, &self.state, entity, &mut self.orbit);
+                        self.camera_preview.inspector(
+                            ui,
+                            &self.state,
+                            entity,
+                            &mut self.orbit,
+                            self.gizmos.frustum(),
+                        );
                     }
                     if let Some(request) = context.action.into_inner() {
                         action.get_or_insert(request);

@@ -293,3 +293,164 @@ fn show_size_without_float_noise_and_keep_valid_capsule_zero() {
     ui.app.state.stop();
     assert!(!ui.app.state.is_dirty());
 }
+
+#[test]
+fn paused_collision_retains_staying_pairs_and_limits_selection_to_play() {
+    let mut world = World::new();
+    let trigger = world.spawn((
+        Transform::default(),
+        PhysicsBody {
+            kind: "static".into(),
+            is_sensor: true,
+            ..Default::default()
+        },
+    ));
+    let body = world.spawn((Transform::default(), PhysicsBody::default()));
+    let first = world.entity(trigger).unwrap();
+    let second = world.entity(body).unwrap();
+    let mut ui = HierarchyUi::new(world, 1440);
+    ui.app.state.select(Some(first));
+    let before = ui.app.state.world().world_data();
+    ui.app.state.play(Default::default()).unwrap();
+    ui.app.state.pause();
+    ui.app.show_collision = true;
+    text(&ui.frame(vec![]), "Step to sample collisions");
+    for step in 1..=2 {
+        ui.app.state.step().unwrap();
+        let screen = ui.frame(vec![]);
+        text(&screen, &format!("Physics step {step}"));
+        text(&screen, "Overlaps  1");
+        assert_eq!(
+            ui.app.state.world().collision_events().is_empty(),
+            step == 2
+        );
+    }
+    click(&mut ui, &format!("Select #{second}"));
+    assert_eq!(ui.app.state.selected(), Some(second));
+    text(&ui.frame(vec![]), "Overlaps  1");
+    ui.app.state.stop();
+    assert_eq!(ui.app.state.selected(), Some(first));
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+}
+
+#[test]
+#[ignore = "读取 XGC_SAVE_PROJECT 的角色场景，三档 GPU 只修改内存副本"]
+fn paused_collision_character_enters_stays_and_leaves_the_trigger() {
+    use super::{
+        egui,
+        game::pixels,
+        gpu::{frames_at, press},
+        EditorApp, EntityId,
+    };
+    use crate::app::theme::{GOLD, GREEN};
+    use std::path::PathBuf;
+    use xgc_reflect::Component;
+    use xgc_world::{ComponentData, Script, Velocity};
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let dir = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let mut data = xgc_store::load_world(&root.join("scenes/character.json")).unwrap();
+    let zone = EntityId::from_raw(4);
+    let player = EntityId::from_raw(5);
+    // 单独构造内存世界，沿用角色与触发器原尺寸和姿态，用固定速度替代设备输入。
+    for e in &mut data.entities {
+        e.components.retain(|c| c.component != Script::ID);
+        if e.id == player {
+            e.components.push(ComponentData::from_component(&Velocity {
+                linear: [6., 0., 0.],
+            }));
+        }
+    }
+    let edges = |out: &egui::FullOutput, color| {
+        out.shapes
+            .iter()
+            .filter(|item| {
+                matches!(&item.shape, egui::Shape::LineSegment { stroke, .. }
+                if stroke.width == 1.25 && stroke.color == egui::epaint::ColorMode::Solid(color))
+            })
+            .count()
+    };
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut world = World::new();
+        world.restore_world_data(&data).unwrap();
+        let before = world.world_data();
+        let shot = |name: &str| dir.join(format!("{name}-{width}.png"));
+        let time = std::time::Instant::now();
+        let mut frame = frames_at(width, height, || time);
+        let mut app = EditorApp::new(EditorState::new(world), Default::default());
+        app.state.select(Some(zone));
+        for label in ["Window", "Game", "Play", "Pause"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        assert!(app.state.is_paused());
+        press(width, &mut frame, &mut app, "Collision", None);
+        let (pending, _) = frame(&mut app, vec![], Some(&shot("before")));
+        text(&pending, "Step to sample collisions");
+        let mut entered = false;
+        let mut stayed = false;
+        let mut left = false;
+        for step in 1..=35 {
+            app.state.step().unwrap();
+            let edge = app
+                .state
+                .world()
+                .collision_events()
+                .iter()
+                .find(|e| e.entity == zone && e.other == player)
+                .map(|e| e.enter);
+            let (tag, count) = match edge {
+                Some(true) => {
+                    entered = true;
+                    ("enter", 1)
+                }
+                Some(false) => {
+                    left = true;
+                    ("leave", 0)
+                }
+                None if entered && !stayed => {
+                    stayed = true;
+                    ("stay", 1)
+                }
+                None if step == 1 => ("clear", 0),
+                _ => continue,
+            };
+            let (screen, _) = frame(&mut app, vec![], Some(&shot(tag)));
+            text(&screen, &format!("Physics step {step}"));
+            text(&screen, &format!("Overlaps  {count}"));
+            assert_eq!(edges(&screen, GOLD), 12);
+            assert_eq!(edges(&screen, GREEN) > 0, count > 0);
+            println!(
+                "{width} {tag} step {step} green edges {}",
+                edges(&screen, GREEN)
+            );
+            if tag == "stay" {
+                let game = pixels(&app);
+                let hash = app.state.world().state_hash();
+                press(width, &mut frame, &mut app, "Collision", None);
+                let (hidden, _) = frame(&mut app, vec![], Some(&shot("hidden")));
+                assert_eq!(edges(&hidden, GOLD) + edges(&hidden, GREEN), 0);
+                assert!(game == pixels(&app));
+                assert_eq!(app.state.world().state_hash(), hash);
+                press(width, &mut frame, &mut app, "Collision", None);
+                press(width, &mut frame, &mut app, "Select #5", None);
+                assert_eq!(app.state.selected(), Some(player));
+                press(
+                    width,
+                    &mut frame,
+                    &mut app,
+                    "Select #4",
+                    Some(&shot("player")),
+                );
+                assert_eq!(app.state.selected(), Some(zone));
+            }
+            if left {
+                break;
+            }
+        }
+        assert!(entered && stayed && left);
+        press(width, &mut frame, &mut app, "Stop", None);
+        assert_eq!(app.state.selected(), Some(zone));
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+    }
+}

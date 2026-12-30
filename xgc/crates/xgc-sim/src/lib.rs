@@ -58,8 +58,8 @@ pub use input::{
 pub use mixer::{audio_pitch, write_wav_mono, SoftwareMixer, PITCH_RANGE};
 pub use particles::{ParticleStats, ParticleSystem};
 pub use rapier_world::{
-    body_world_transform, ColliderOverlap, ColliderSnapshot, OverlapBody, RapierPhysicsSystem,
-    RapierWorld, FIXED_DT,
+    body_world_transform, ColliderOverlap, ColliderSnapshot, CollisionSample, OverlapBody,
+    RapierPhysicsSystem, RapierWorld, FIXED_DT,
 };
 pub use root_motion::apply_root_motion;
 pub use skeleton::{parse_pose, SkeletonPoseSystem};

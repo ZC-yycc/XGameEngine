@@ -19,6 +19,7 @@ pub(super) enum Tab {
     Assets,
     Log,
     Occlusion,
+    Gizmos,
     PrefabReview,
     Placement,
     Projects,
@@ -40,6 +41,7 @@ impl Tab {
             Self::Assets => "Content Browser",
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
+            Self::Gizmos => "Gizmos",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -255,14 +257,29 @@ impl EditorApp<'_> {
                 self.show_log();
                 ui.close_menu();
             }
-            if ui
-                .button(Tab::Occlusion.title())
-                .on_hover_text("Inspect frustum culling in a rendered view")
-                .clicked()
-            {
-                self.open_tab(Tab::Occlusion);
-                ui.close_menu();
-            }
+            ui.horizontal(|ui| {
+                for (tab, hint) in [
+                    (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
+                    (
+                        Tab::Gizmos,
+                        "Control Scene icons, guides and selection feedback",
+                    ),
+                ] {
+                    if ui
+                        .add_sized(
+                            [114., 22.],
+                            egui::Button::new(tab.title())
+                                .frame(false)
+                                .selected(self.windows.visible(tab)),
+                        )
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        self.open_tab(tab);
+                        ui.close_menu();
+                    }
+                }
+            });
             ui.separator();
             for tab in [
                 Tab::Resources,

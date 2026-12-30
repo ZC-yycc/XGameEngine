@@ -220,6 +220,11 @@ impl ScriptedRunner {
         self.simulation.world()
     }
 
+    /// 物理诊断只查询刚执行的后端，不推进固定步或脚本。
+    pub fn collision_sample(&self, entity: xgc_base::EntityId) -> Option<xgc_sim::CollisionSample> {
+        self.simulation.collision_sample(entity)
+    }
+
     pub fn fixed_dt(&self) -> f32 {
         self.simulation.fixed_dt()
     }

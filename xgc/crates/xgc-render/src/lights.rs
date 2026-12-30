@@ -47,6 +47,15 @@ pub(crate) struct PackedLights {
     pub(crate) count: u32,
 }
 
+/// 辅助线和光照统一按场景顺序截取有效灯，关闭的灯不占帧参数槽位。
+pub fn view_lights(environment: &SceneEnvironment) -> impl Iterator<Item = &xgc_world::SceneLight> {
+    environment
+        .lights
+        .iter()
+        .filter(|l| l.is_active())
+        .take(MAX_LIGHTS)
+}
+
 /// 把环境里的**可用**光源按原顺序装进定长表。
 ///
 /// 打包时遵循三条规则
@@ -67,10 +76,7 @@ pub(crate) fn pack(environment: &SceneEnvironment) -> PackedLights {
     };
     let mut shadow_marked = false;
     let mut point_shadow_marked = false;
-    for light in environment.lights.iter().filter(|light| light.is_active()) {
-        if packed.count as usize >= MAX_LIGHTS {
-            break;
-        }
+    for light in view_lights(environment) {
         let mut gpu = GpuLight {
             color_intensity: [
                 light.color[0],

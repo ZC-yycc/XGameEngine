@@ -45,7 +45,7 @@ impl SystemAccess {
 
 /// 系统：执行顺序由 [`Schedule::plan`] 决定；`name` 用于 trace / 诊断，
 /// `run` 直接改世界。
-pub trait System: Send {
+pub trait System: Send + std::any::Any {
     fn name(&self) -> &'static str;
     fn access(&self) -> SystemAccess {
         SystemAccess::default()
@@ -153,7 +153,14 @@ impl Schedule {
         schedule
     }
 
-    pub fn add<S: System + 'static>(&mut self, system: S) {
+    /// 暂停诊断直接读取已注册的后端，换场后不会持有上一场景的系统。
+    pub(crate) fn system<S: System>(&self) -> Option<&S> {
+        self.systems
+            .iter()
+            .find_map(|system| (system.as_ref() as &dyn std::any::Any).downcast_ref())
+    }
+
+    pub fn add<S: System>(&mut self, system: S) {
         self.systems.push(Box::new(system));
     }
 

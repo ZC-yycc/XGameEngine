@@ -27,6 +27,7 @@ mod copy;
 mod creation;
 mod docking;
 mod feedback;
+mod gizmos;
 mod occlusion;
 mod order;
 pub(super) mod panels;

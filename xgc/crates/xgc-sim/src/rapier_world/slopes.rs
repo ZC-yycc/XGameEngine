@@ -98,7 +98,7 @@ impl RapierWorld {
             let collider = self.colliders.insert_with_parent(
                 // 摩擦取大值：坡面是地面，站在上面不该被微小水平力推走；
                 // 反弹为 0，防止角色落地后被弹起。
-                ColliderBuilder::cuboid(half_length(def), SLOPE_THICKNESS * 0.5, def.size[1] * 0.5)
+                ColliderBuilder::new(slope_shape(def))
                     .friction(1.0)
                     .restitution(0.0)
                     .active_events(ActiveEvents::COLLISION_EVENTS)
@@ -150,7 +150,7 @@ impl RapierWorld {
 ///
 /// 最后一条是防御：`hypot(size[0], rise)` 对巨大但有限的输入会溢出，把无限大的
 /// 长方体交给 rapier 没有意义（解析坡面在那个尺度上也不可用了）。
-fn valid(slope: &Slope) -> bool {
+pub(super) fn valid(slope: &Slope) -> bool {
     slope.size[0].is_finite()
         && slope.size[1].is_finite()
         && slope.rise.is_finite()
@@ -160,13 +160,21 @@ fn valid(slope: &Slope) -> bool {
         && half_length(slope).is_finite()
 }
 
+pub(super) fn slope_shape(def: &Slope) -> rapier3d::prelude::SharedShape {
+    rapier3d::prelude::SharedShape::cuboid(
+        half_length(def),
+        SLOPE_THICKNESS * 0.5,
+        def.size[1] * 0.5,
+    )
+}
+
 /// 楔形长方体的半长：坡面斜长的一半。
 fn half_length(slope: &Slope) -> f32 {
     (slope.size[0] * slope.size[0] + slope.rise * slope.rise).sqrt() * 0.5
 }
 
 /// 坡面中点的位姿：绕 Z 轴转 `atan2(rise, size[0])`，中心退回法线方向半个厚度。
-fn slope_isometry(slope: &Slope) -> Isometry3<f32> {
+pub(super) fn slope_isometry(slope: &Slope) -> Isometry3<f32> {
     let angle = slope.rise.atan2(slope.size[0]);
     let (sin, cos) = angle.sin_cos();
     // 坡面上表面中点。

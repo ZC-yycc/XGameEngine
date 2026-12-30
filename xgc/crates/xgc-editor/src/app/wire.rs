@@ -6,26 +6,47 @@ use super::{
 use eframe::egui::{self, pos2, Rect};
 use xgc_render::{transform_point, Mat4};
 use xgc_sim::ColliderSnapshot;
+mod contacts;
 
 impl EditorApp<'_> {
     pub(super) fn draw_collider(&self, painter: &egui::Painter, rect: Rect, view: Mat4) {
         if !self.show_collision {
             return;
         }
+        let Some(id) = self
+            .state
+            .selected()
+            .filter(|id| !self.tree.hidden().contains(id))
+        else {
+            return;
+        };
+        let paint = |shape: &ColliderSnapshot| {
+            let color = if shape.sensor { GOLD } else { GREEN };
+            for edge in shape.edges() {
+                let [a, b] = edge.map(|[x, y, z]| transform_point(view, [x, y, z, 1.]));
+                stroke(painter, rect, a, b, color);
+            }
+        };
+        if self.state.is_playing() {
+            if let Ok(sample) = self.paused_sample(id) {
+                paint(&sample.collider);
+                for (other, shape) in sample.peers {
+                    if !self.tree.hidden().contains(&other) {
+                        paint(&shape);
+                    }
+                }
+            }
+            return;
+        }
         let world = self
             .gizmo
             .as_ref()
             .map_or_else(|| self.state.world(), |drag| &drag.world);
-        let Some(key) = self.state.selected().and_then(|id| world.key(id)) else {
-            return;
-        };
-        let Ok(shape) = ColliderSnapshot::read(world, key) else {
-            return;
-        };
-        let color = if shape.sensor { GOLD } else { GREEN };
-        for edge in shape.edges() {
-            let [a, b] = edge.map(|[x, y, z]| transform_point(view, [x, y, z, 1.]));
-            stroke(painter, rect, a, b, color);
+        if let Some(shape) = world
+            .key(id)
+            .and_then(|key| ColliderSnapshot::read(world, key).ok())
+        {
+            paint(&shape);
         }
     }
 }

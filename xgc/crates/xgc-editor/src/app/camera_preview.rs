@@ -127,6 +127,7 @@ impl Preview {
         state: &EditorState,
         id: EntityId,
         orbit: &mut Orbit,
+        frustum: &mut bool,
     ) {
         let world = state.world();
         let lens = match Lens::read(world, id, self.aspect.size()) {
@@ -163,6 +164,7 @@ impl Preview {
                 if self.pinned != Some(id) {
                     self.pinned = None;
                 }
+                *frustum = true;
                 orbit.inspect_camera(lens.view.1, lens.forward());
             }
             ui.add(egui::Label::new(egui::RichText::new(&status).color(MUTED)).truncate())

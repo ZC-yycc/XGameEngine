@@ -35,7 +35,7 @@ impl Geometry {
         let mut geometry = Self::default();
         let mut bounds = Bounds::EMPTY;
         renderer
-            .visit_selection_triangles(&scratch, &ids, |face| {
+            .visit_selection_triangles(&scratch, &ids, None, |face| {
                 for point in face {
                     bounds.union_point(point);
                 }

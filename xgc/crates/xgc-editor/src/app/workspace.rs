@@ -457,53 +457,55 @@ impl EditorApp<'_> {
                 }
                 ui.separator();
             }
-            ui.add_enabled_ui(!self.state.is_playing(), |ui| {
-                let [move_key, rotate, scale, _] = self.tools.keys;
-                for (mode, symbol, label, key) in [
-                    (GizmoMode::Translate, Icon::Move, "Move", move_key),
-                    (GizmoMode::Rotate, Icon::Rotate, "Rotate", rotate),
-                    (GizmoMode::Scale, Icon::Scale, "Scale", scale),
-                ] {
-                    if tool(
-                        ui,
-                        symbol,
-                        if labels { label } else { "" },
-                        INK,
-                        self.gizmo_mode == mode,
-                    )
-                    .on_hover_text(format!("{label}   {key}"))
-                    .clicked()
-                    {
-                        self.gizmo_mode = mode;
+            if !self.state.is_playing() {
+                ui.horizontal(|ui| {
+                    let [move_key, rotate, scale, _] = self.tools.keys;
+                    for (mode, symbol, label, key) in [
+                        (GizmoMode::Translate, Icon::Move, "Move", move_key),
+                        (GizmoMode::Rotate, Icon::Rotate, "Rotate", rotate),
+                        (GizmoMode::Scale, Icon::Scale, "Scale", scale),
+                    ] {
+                        if tool(
+                            ui,
+                            symbol,
+                            if labels { label } else { "" },
+                            INK,
+                            self.gizmo_mode == mode,
+                        )
+                        .on_hover_text(format!("{label}   {key}"))
+                        .clicked()
+                        {
+                            self.gizmo_mode = mode;
+                        }
                     }
-                }
-                ui.separator();
-                if budget >= 515. {
-                    self.coordinates.controls(ui, self.gizmo_mode);
-                } else {
-                    ui.menu_button("Axes", |ui| self.coordinates.controls(ui, self.gizmo_mode));
-                }
-                if tool(ui, Icon::Snap, "", INK, self.tools.snap)
-                    .on_hover_text("Toggle Snapping")
-                    .clicked()
-                {
-                    self.tools.snap = !self.tools.snap;
-                }
-                let (step, suffix) = match self.gizmo_mode {
-                    _ if self.placement.is_some() => (&mut self.tools.grid, " m"),
-                    GizmoMode::Translate => (&mut self.tools.grid, " m"),
-                    GizmoMode::Rotate => (&mut self.tools.angle_step, "°"),
-                    GizmoMode::Scale => (&mut self.tools.scale_step, "×"),
-                };
-                ui.add_enabled(
-                    self.tools.snap,
-                    egui::DragValue::new(step)
-                        .range(super::personal::Tools::STEP)
-                        .speed(0.05)
-                        .suffix(suffix),
-                )
-                .on_hover_text("Set the snap increment for the current tool");
-            });
+                    ui.separator();
+                    if budget >= 515. {
+                        self.coordinates.controls(ui, self.gizmo_mode);
+                    } else {
+                        ui.menu_button("Axes", |ui| self.coordinates.controls(ui, self.gizmo_mode));
+                    }
+                    if tool(ui, Icon::Snap, "", INK, self.tools.snap)
+                        .on_hover_text("Toggle Snapping")
+                        .clicked()
+                    {
+                        self.tools.snap = !self.tools.snap;
+                    }
+                    let (step, suffix) = match self.gizmo_mode {
+                        _ if self.placement.is_some() => (&mut self.tools.grid, " m"),
+                        GizmoMode::Translate => (&mut self.tools.grid, " m"),
+                        GizmoMode::Rotate => (&mut self.tools.angle_step, "°"),
+                        GizmoMode::Scale => (&mut self.tools.scale_step, "×"),
+                    };
+                    ui.add_enabled(
+                        self.tools.snap,
+                        egui::DragValue::new(step)
+                            .range(super::personal::Tools::STEP)
+                            .speed(0.05)
+                            .suffix(suffix),
+                    )
+                    .on_hover_text("Set the snap increment for the current tool");
+                });
+            }
             if history
                 && ui.available_width() >= 145.
                 && ui
@@ -527,14 +529,14 @@ impl EditorApp<'_> {
                     self.game.active = false;
                     self.immersive = !self.immersive;
                 }
-                if ui
-                    .add_enabled_ui(
-                        self.state.selected().is_some() && !self.state.is_playing(),
-                        |ui| tool(ui, Icon::Focus, "", INK, false),
-                    )
-                    .inner
-                    .on_hover_text(format!("Frame Selection   {}", self.tools.keys[3]))
-                    .clicked()
+                if !self.state.is_playing()
+                    && ui
+                        .add_enabled_ui(self.state.selected().is_some(), |ui| {
+                            tool(ui, Icon::Focus, "", INK, false)
+                        })
+                        .inner
+                        .on_hover_text(format!("Frame Selection   {}", self.tools.keys[3]))
+                        .clicked()
                 {
                     self.focus_selection();
                 }
@@ -547,17 +549,27 @@ impl EditorApp<'_> {
                     let has_body = self
                         .state
                         .selected()
-                        .and_then(|id| self.state.world().key(id))
-                        .is_some_and(|k| self.state.world().has::<xgc_world::PhysicsBody>(k));
-                    let enabled = !self.state.is_playing() && (self.show_collision || has_body);
+                        .is_some_and(|id| self.can_inspect_collider(id));
+                    let enabled = (!self.state.is_playing() || self.state.is_paused())
+                        && (self.show_collision || has_body);
                     let tint = if enabled { INK } else { MUTED };
                     if ui
                         .add_enabled_ui(enabled, |ui| {
                             tool(ui, Icon::Cube, label, tint, self.show_collision && enabled)
                         })
                         .inner
-                        .on_hover_text("Toggle the selected body's collider")
-                        .on_disabled_hover_text("Select an object with physics.body in Edit mode")
+                        .on_hover_text(if self.state.is_paused() {
+                            "Show actual colliders and contact pairs in the paused step"
+                        } else {
+                            "Show the selected collider. Green for solids, yellow for triggers."
+                        })
+                        .on_disabled_hover_text(
+                            if self.state.is_playing() && !self.state.is_paused() {
+                                "Pause to inspect collisions"
+                            } else {
+                                "Select a rigid body, character or slope"
+                            },
+                        )
                         .clicked()
                     {
                         self.show_collision = !self.show_collision;
