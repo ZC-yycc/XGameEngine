@@ -71,6 +71,13 @@ impl EditorApp<'_> {
             .frame(frame(BAR, 8., 2.))
             .show(ctx, |ui| self.toolbar(ui))
             .inner;
+        if self
+            .comparison
+            .as_ref()
+            .is_some_and(|panel| !panel.active(&self.state))
+        {
+            self.comparison = None;
+        }
         egui::TopBottomPanel::bottom("xgc-status")
             // 第一帧就给工具按钮和上下边距留好高度，避免场景下一帧缩小 5 像素。
             .min_height(29.)

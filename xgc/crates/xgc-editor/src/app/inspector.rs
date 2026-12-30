@@ -32,6 +32,7 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
 
 mod actions;
 mod audio;
+mod compare;
 mod containers;
 mod details;
 mod gesture;
@@ -45,6 +46,7 @@ mod plugins;
 mod scripts;
 mod sections;
 mod values;
+pub(super) use compare::Comparison;
 pub(super) use details::Details;
 pub(super) use material::MaterialSnapshot;
 pub(super) use plugins::PluginDetails;
@@ -198,6 +200,13 @@ impl EditorApp<'_> {
                     .on_hover_text(name);
             }
         };
+        let command = if editable {
+            "Add Component"
+        } else if self.comparison.is_some() {
+            "Properties"
+        } else {
+            "Compare"
+        };
         if locked {
             ui.horizontal(|ui| identity(ui, &self.state));
         }
@@ -212,21 +221,48 @@ impl EditorApp<'_> {
                     self.reveal_object(entity);
                 }
             } else {
-                let width = (ui.available_width()
-                    - tool_width(ui, "Add Component")
-                    - ui.spacing().item_spacing.x)
-                    .max(40.);
+                let width =
+                    (ui.available_width() - tool_width(ui, command) - ui.spacing().item_spacing.x)
+                        .max(40.);
                 ui.allocate_ui(egui::vec2(width, 22.), |ui| {
                     ui.set_width(width);
                     identity(ui, &self.state);
                 });
             }
-            ui.add_enabled_ui(editable, |ui| {
-                if tool(ui, Icon::New, "Add Component", BLUE, false).clicked() {
+            if editable {
+                if tool(ui, Icon::New, command, BLUE, false).clicked() {
                     self.request_component_picker(entity, &components);
                 }
-            });
+            } else if ui
+                .add_enabled_ui(self.state.is_paused(), |ui| {
+                    tool(ui, Icon::Details, command, BLUE, false)
+                        .on_disabled_hover_text("Pause to compare against the edit draft")
+                        .on_hover_text(if self.comparison.is_some() {
+                            "Return to component properties"
+                        } else {
+                            "Compare Play values with the current edit draft"
+                        })
+                })
+                .inner
+                .clicked()
+            {
+                self.comparison = if self.comparison.is_some() {
+                    None
+                } else {
+                    Some(Comparison::new(entity, &self.state))
+                };
+            }
         });
+        if action.is_none() {
+            if let Some(panel) = self
+                .comparison
+                .as_mut()
+                .filter(|panel| panel.active(&self.state))
+            {
+                panel.show(ui, &self.state, &components);
+                return;
+            }
+        }
         if selected {
             self.contact_panel(ui, entity);
         }

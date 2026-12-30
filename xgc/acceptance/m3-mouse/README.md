@@ -9,6 +9,16 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 暂停字段对照
+
+沿用[游戏画幅](#游戏画幅与安全区)的工程和目录，运行下列测试。Ridge 选 Courier，暂停单步，在三档核对 `paused`、`compare`、`all`、`next` 与 `stop`。观察位置变化与运行时新增的速度，不把新增字段补成编辑默认值。锁定后换选择、搜索和复制两侧值。切场后同一编号也不能复制原场景中的值。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture runtime_fields_
+```
+
+Windows 从 `xgc` 运行 [verify_runtime_fields.py](scripts/verify_runtime_fields.py)，用 `--bin` 和 `--out` 指定同次构建与新的证据目录。在独立副本复核步号更新、返回属性、停止后恢复选择和文件不变。
+
 ## 游戏画幅与安全区
 
 按[同屏复验](#scene-与-game)设置播放器、XGame 和截图目录。XGame 同级须有 Dawnline。运行下列测试。核对 Ridge 三档的 `fit`、`scale`、`actual`、`safe`、`devices`、`portrait`，检查越界框、竖向渲染尺寸和关闭检查线后的游戏纹理。放大至两倍，平移后点中原按钮，移到隔壁视口时游戏没有光标坐标。由 Game 打开 Gizmos，核对画面和步号。双视图单步前切入原像素并打开安全区，与播放器逐帧对照。

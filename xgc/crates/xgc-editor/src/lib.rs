@@ -472,7 +472,11 @@ impl EditorState {
     }
 
     fn inspector_for(&self, id: EntityId) -> Vec<ComponentRow> {
-        let Some(data) = self.entity_data(id) else {
+        self.inspector_rows(self.world(), id)
+    }
+
+    fn inspector_rows(&self, world: &World, id: EntityId) -> Vec<ComponentRow> {
+        let Some(data) = world.entity_data(id) else {
             return Vec::new();
         };
         let registry = self.component_registry();
@@ -505,13 +509,6 @@ impl EditorState {
         }
         rows.sort_by_key(|row| row.id);
         rows
-    }
-
-    fn entity_data(&self, id: EntityId) -> Option<xgc_world::EntityData> {
-        match &self.play {
-            Some(session) => session.runner.world().entity_data(id),
-            None => self.world.entity_data(id),
-        }
     }
 
     pub fn edit_field(

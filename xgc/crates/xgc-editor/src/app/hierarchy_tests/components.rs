@@ -83,7 +83,11 @@ fn component_search_cannot_follow_selection_or_edit_in_play() {
     click(&mut ui, "Play");
     assert!(ui.app.state.is_playing());
     ui.app.state.select(Some(super::EntityId::from_raw(0)));
-    click(&mut ui, "Add Component");
+    // 试玩中该位置换成只读对照。未暂停时也不能误入对照或打开组件选择。
+    assert!(super::visible_text(&ui.frame(vec![]), "Add Component").is_none());
+    click(&mut ui, "Compare");
+    assert!(ui.app.comparison.is_none());
+    assert_eq!(before, ui.app.state.world().world_data());
     assert!(ui.app.prompt.is_none());
     assert!(!ui.app.state.can_undo());
 }

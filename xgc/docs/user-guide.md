@@ -160,6 +160,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. 分辨率决定内部画面和 HUD 坐标。**Fit** 适应可用空间，百分比按适应后的大小缩小显示。选 **1:1** 或 **2:1** 按屏幕像素查看，按住中键平移，切回 **Fit** 复位。**Safe Area** 用金线标出检查范围，红框标出越界的可见文字或交互项。**Gizmos** 打开 Scene 辅助线面板。**Mute** 只关闭本次编辑器的 Play 输出。静态预览使用工程的文字和键位，读取失败后修复文件，再点 **Retry**。
 4. 点 **Play** 或按 `Ctrl+P` 开始。两个视图观察同一个运行副本。**Play Focused** 控制开始时是否把键盘交给 Game。蓝框表示 Game 接收输入，按 `Shift+Esc` 或点画面外释放按键，点画面内取回。按 `Ctrl+Shift+P` 暂停或继续，暂停时点 **Step** 或按 `Ctrl+Alt+P` 前进一个固定步。**Stop** 或再按 `Ctrl+P` 返回原来的编辑对象、机位和最大化状态。
 5. **Play copy** 表示当前操作的是临时副本。工具栏显示键盘去向、步号和每个模拟步的毫秒数。右侧列出最近的碰撞、动画或日志事件和发生步号。日志中 **Play has not started** 表示尚未运行，**No Play events** 表示没有保留的记录，**No matching events** 表示当前筛选没有结果。
+6. 暂停后选中对象，在 Inspector 点 **Compare**。默认只看差异，取消 **Changed only** 查看全部，**Find field** 搜索完整路径。**Copy Edit** 取开始试玩前的编辑草稿，**Copy Play** 取当前步的运行值。锁定时对照锁定对象。**Step** 更新对照，**Properties** 返回属性列表。换场或运行中新建的对象只提供运行值。
 
 ### 编辑器语言与内容输入
 
