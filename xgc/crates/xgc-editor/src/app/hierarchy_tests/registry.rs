@@ -1,4 +1,5 @@
 //! 静态注册只授权改工程清单。测试库故意不是可加载模块，真实示例另外用独立副本复核。
+mod removal;
 use super::{text, unsaved::click, EditorState, HierarchyUi};
 use crate::app::first_frame_tests::static_project;
 use std::fs;

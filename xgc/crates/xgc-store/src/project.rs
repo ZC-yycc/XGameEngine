@@ -34,6 +34,10 @@ pub use build::{ProfileDocument, WindowsProfile};
 mod copy;
 pub use copy::{containing_release, CopyKind, CopyReview};
 mod native_plugins;
+#[cfg(windows)]
+mod plugin_usage;
+#[cfg(windows)]
+pub use plugin_usage::NativePluginUsage;
 mod output;
 pub(crate) use output::is_link;
 mod recent;

@@ -240,6 +240,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 分组 | 选中三维对象，按 `Ctrl+G` 或右键点选中行的 **Group Selection**。新父节点 **Group** 的位置取各独立根的平均位置，同父分支留在原父级下，跨父级的组放在场景顶层。预制体须选实例根。按 `F2` 重命名，或用 `Ctrl+Z` 撤销分组。 |
 | 场景差异 | 在 **Window → Scene Changes** 点 **Refresh Diff**。**Base** 是上次打开或保存的版本，**Local** 为当前草稿，**Disk** 为磁盘内容。按冲突、单边改动或相同改动筛选，也可搜索对象编号、字段或值。**Show Object** 选中草稿中的对象，**Copy Change** 复制这一条对照。磁盘损坏时修复后再刷新。评审不覆盖文件，也不自动合并。 |
 | 登记原生插件（Windows） | 将同名 JSON 描述和 DLL 放在工程的 `Plugins` 目录。打开 **Window → Native Plugins**，点 **Rescan** 选中配对文件。用 **Review Pair** 查看字段、直接导入名和摘要，再点 **Register Plugin**。登记后可在 **Add Component** 使用新组件。文件变更后须重新检查。登记不会运行 DLL，启动许可须另行提供。 |
+| 解除原生插件登记 | 在 **Native Plugins** 选中 **Registered** 项，点 **Check Usage** 检查场景、预制体和内存引用。清理引用后保存并重新打开工程可清空历史，复制其他对象可替换剪贴板。修复无法读取的文件，另查脚本中的动态引用。重新检查后点 **Unregister Plugin**，原始文件仍留在工程内。 |
 | 搜索对象 | 在 Hierarchy 输入名称、`#15` 这样的完整编号，或用**Filter**选组件。条件可组合，如 `platform t:core.parent`。组件名优先精确匹配，输入片段可查多个组件。右上角显示命中数和总数，淡色的上级只表示所在位置。 |
 | 定位或返回 | 搜索框里按上下键预览，按 Enter 定位选中的结果或唯一命中项。也可右键选**Show in Hierarchy**。清空搜索或按 Esc 恢复搜索前的选择、折叠和滚动位置。 |
 | 查看父级 | 在 Inspector 点**Parent**或 `core.parent` 里的对象名。点**Back**逐级回到子对象，并恢复当时的属性筛选。 |

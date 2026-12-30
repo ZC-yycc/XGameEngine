@@ -1,5 +1,5 @@
 //! 工程内登记只发布摘要和组件定义。把新草稿世界完整构造成功后才允许写入清单。
-use super::super::write_manifest;
+use super::super::{write_manifest, ProjectManifest};
 use super::{
     project_parent, verify_files, NativePluginDeclaration, PluginFile, ProjectSession,
     VerifiedNativePlugin,
@@ -54,18 +54,27 @@ impl ProjectSession {
         self.check_configuration(&current.manifest)?;
         let mut next = current.manifest;
         next.native_plugins.push(declaration.clone());
+        self.publish_plugins(next, &current.bytes, draft)
+    }
+
+    pub(in crate::project) fn publish_plugins(
+        &mut self,
+        next: ProjectManifest,
+        original: &[u8],
+        draft: &WorldData,
+    ) -> Result<World> {
         next.validate()?;
-        let (components, _files) = super::audit_native_plugin_files(
-            project_parent(&self.manifest_path),
-            &next.native_plugins,
-        )?;
-        let mut world = components.create_world();
+        let (components, _files) =
+            super::load_components(project_parent(&self.manifest_path), &next)?;
+        let mut world = components
+            .as_ref()
+            .map_or_else(World::new, |c| c.create_world());
         world
             .restore_world_data(draft)
             .map_err(StoreError::Format)?;
-        write_manifest(&self.manifest_path, &next, Some(&current.bytes))?;
+        write_manifest(&self.manifest_path, &next, Some(original))?;
         self.manifest = next;
-        self.components = Some(std::sync::Arc::new(components));
+        self.components = components.map(std::sync::Arc::new);
         Ok(world)
     }
 }

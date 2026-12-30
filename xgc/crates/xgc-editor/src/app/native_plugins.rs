@@ -1,4 +1,5 @@
 //! 枚举只读项目目录。用户可在登记前检查静态描述，提交时始终重新验证同一份字节。
+mod usage;
 use super::{diagnostics::direct_imports, theme::*, EditorApp};
 use crate::play_log::plugins::{file_failure, plugin_name};
 use eframe::egui::{self, Ui};
@@ -12,6 +13,7 @@ pub(super) struct Panel {
     scan: Option<Result<Vec<String>, &'static str>>,
     selected: usize,
     review: Option<Review>,
+    usage: Option<Result<xgc_store::project::NativePluginUsage, &'static str>>,
     message: Option<String>,
 }
 struct Review {
@@ -230,6 +232,7 @@ impl EditorApp<'_> {
             }
         };
         let mut commit = false;
+        let mut check = false;
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("native-pair")
                 .width(212.)
@@ -240,12 +243,14 @@ impl EditorApp<'_> {
                     }
                 });
             if panel.selected != before {
+                panel.usage = None;
                 panel.review = None;
                 panel.message = None;
             }
             let stem = pending.get(panel.selected);
             let index = panel.selected.saturating_sub(pending.len());
             if ui.button("Review Pair").clicked() {
+                panel.usage = None;
                 panel.message = None;
                 panel.review = match Review::read(project, stem.map(String::as_str), index) {
                     Ok(review) => Some(review),
@@ -263,6 +268,13 @@ impl EditorApp<'_> {
                     )
                     .on_disabled_hover_text("Review the files first and stop Play or export.")
                     .on_hover_text("Update project.xgc only. This does not authorize execution.")
+                    .clicked();
+            } else {
+                check = ui
+                    .button("Check Usage")
+                    .on_hover_text(
+                        "Check scenes, prefabs, draft, history and clipboard before unregistering.",
+                    )
                     .clicked();
             }
         });
@@ -304,6 +316,11 @@ impl EditorApp<'_> {
             return;
         }
         ui.separator();
+        if check || panel.usage.is_some() {
+            let index = panel.selected.saturating_sub(pending.len());
+            self.show_plugin_usage(ui, index, check, editing);
+            return;
+        }
         let Some(review) = &panel.review else {
             ui.label("Review component defaults and file checksums without loading code.");
             return;

@@ -12,6 +12,11 @@ pub struct SceneBranch {
 }
 
 impl SceneBranch {
+    /// 只借用剪贴板快照，供编辑器检查仍可能粘贴的组件引用。
+    pub fn entities(&self) -> &[EntityData] {
+        &self.items
+    }
+
     /// 整批连续分配身份。仅在 plan_paste 校验范围且提交成功后用于显示新的根选择。
     pub fn pasted_roots(&self, first: EntityId) -> Vec<EntityId> {
         self.roots

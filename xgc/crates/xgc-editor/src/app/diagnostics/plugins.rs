@@ -15,10 +15,7 @@ enum Page {
 struct Item {
     name: String,
     grant: &'static str,
-    library: String,
-    descriptor: String,
-    library_digest: String,
-    descriptor_digest: String,
+    declaration: xgc_store::NativePluginDeclaration,
     imports: String,
 }
 
@@ -59,10 +56,7 @@ impl Review {
             review.items.push(Item {
                 name: plugin_name(project, index).to_owned(),
                 grant,
-                library: d.library.clone(),
-                descriptor: d.metadata.clone(),
-                library_digest: d.library_sha256.clone(),
-                descriptor_digest: d.metadata_sha256.clone(),
+                declaration: d.clone(),
                 imports: String::new(),
             });
         }
@@ -70,14 +64,32 @@ impl Review {
         review
     }
 
+    // 诊断记录属于拒载时的声明。列表缩短时 zip 不能把空结果算作原先的文件匹配。
+    fn same_catalog(&self, app: &EditorApp<'_>) -> bool {
+        app.state.project.as_ref().is_some_and(|project| {
+            self.project == crate::app::project::display_path(project.root())
+                && self
+                    .items
+                    .iter()
+                    .map(|i| &i.declaration)
+                    .eq(project.manifest().native_plugins.iter())
+        })
+    }
+
     fn verify(&mut self, app: &EditorApp<'_>) {
-        let Some(project) = app.state.project.as_ref() else {
-            return;
-        };
         // 整组重验失败时，不能继续展示上次核对过的导入名。
         for item in &mut self.items {
             item.imports = "Direct imports unavailable".into();
         }
+        if !self.same_catalog(app) {
+            self.checked = Err(
+                "Plugin declarations changed. This report belongs to the previous catalog.".into(),
+            );
+            return;
+        }
+        let Some(project) = app.state.project.as_ref() else {
+            return;
+        };
         self.checked = project
             .native_plugin_files()
             .map(|mut files| {
@@ -104,12 +116,12 @@ impl Review {
             let _ = writeln!(
                 text,
                 "Library   {}\nSHA-256   {}",
-                item.library, item.library_digest
+                item.declaration.library, item.declaration.library_sha256
             );
             let _ = writeln!(
                 text,
                 "Descriptor   {}\nSHA-256   {}",
-                item.descriptor, item.descriptor_digest
+                item.declaration.metadata, item.declaration.metadata_sha256
             );
             let _ = writeln!(text, "Direct imports   {}", item.imports);
         }
@@ -117,6 +129,9 @@ impl Review {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, app: &mut EditorApp<'_>) -> bool {
+        if self.checked.is_ok() && !self.same_catalog(app) {
+            self.verify(app);
+        }
         let mut back = false;
         ui.horizontal_wrapped(|ui| {
             back = ui.button("Back to Log").clicked();
@@ -198,8 +213,10 @@ impl Review {
                         ui.label(item.grant);
                     }
                 });
-                for (title, path) in [("Library", &item.library), ("Descriptor", &item.descriptor)]
-                {
+                for (title, path) in [
+                    ("Library", &item.declaration.library),
+                    ("Descriptor", &item.declaration.metadata),
+                ] {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(MUTED, title);
                         ui.add(
@@ -213,9 +230,9 @@ impl Review {
                 ui.colored_label(MUTED, "Project folder");
                 ui.label(&self.project);
                 ui.colored_label(MUTED, "Declared SHA-256   Library");
-                ui.monospace(&item.library_digest);
+                ui.monospace(&item.declaration.library_sha256);
                 ui.colored_label(MUTED, "Declared SHA-256   Descriptor");
-                ui.monospace(&item.descriptor_digest);
+                ui.monospace(&item.declaration.metadata_sha256);
             }
             (Page::Imports, Some(item)) => {
                 ui.colored_label(MUTED, "Direct imports from the verified file");

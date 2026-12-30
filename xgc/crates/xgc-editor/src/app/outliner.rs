@@ -29,7 +29,7 @@ pub(super) struct Tree {
     removal: Option<crate::hierarchy::Removal>,
     flags: visibility::Flags,
     saved_flags: Option<visibility::Flags>,
-    clipboard: Option<xgc_world::SceneBranch>,
+    pub(super) clipboard: Option<xgc_world::SceneBranch>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
     rows: Vec<(EntityId, usize, bool)>,

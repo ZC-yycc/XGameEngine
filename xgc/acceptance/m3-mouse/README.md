@@ -430,6 +430,14 @@ Windows 实窗只操作独立副本。先无改动保存一次作为对照，选
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_registry_
 ```
 
+## 插件移除评审
+
+按[登记原生插件](#登记原生插件)配置测试，使用独立临时项目。三档 `blocked`、`used`、`kept` 复核停靠位置、对象 ID 和引用来源，点击禁用按钮仍保留登记。`free`、`removed` 检查解除登记后清单与文件。检查后再改另一场景、新增预制体或破坏场景文件，确认时应列出新阻断项，恢复后可以重查。另查变体操作、草稿、重做和场景剪贴板。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_removal_
+```
+
 ## 插件来源与启动授权
 
 在 Windows 仓库根目录执行。第一组用无法装载的库文件验证检查器。第二组需 GPU 和已准备的 XGame，仅在已核实本机样例构建来源时使用该构建留在项目外的授权。不要从待检查的工程生成许可。
