@@ -7,6 +7,8 @@ use xgc_world::{
     AnimLayer, AnimationLayers, AnimationState, Animator, Name, StateMachine, TransitionCondition,
     TransitionDef,
 };
+mod edit;
+mod fields;
 mod graph;
 
 #[derive(Default)]
@@ -15,6 +17,8 @@ pub(super) struct Panel {
     layer: usize,
     page: Page,
     canvas: graph::Canvas,
+    draft: Option<Box<edit::Draft>>,
+    error: Option<&'static str>,
 }
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -175,7 +179,19 @@ fn ends(edge: &TransitionDef) -> String {
 }
 
 impl Panel {
-    pub(super) fn draw(&mut self, ui: &mut Ui, state: &EditorState) {
+    pub(super) fn pending(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    pub(super) fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        if let Some(draft) = &mut self.draft {
+            if draft.draw(ui, state, &mut self.canvas) {
+                self.draft = None;
+                self.canvas = Default::default();
+                ui.ctx().request_repaint();
+            }
+            return;
+        }
         let world = state.world();
         let Some((id, key, a)) = state.selected().and_then(|id| {
             let key = world.key(id)?;
@@ -208,9 +224,21 @@ impl Panel {
             ));
             if playing {
                 ui.colored_label(GREEN, format!("Step {}", state.play_log.step));
+            } else if ui.button("Edit Graph").clicked() {
+                match edit::Draft::start(state, id, key, self.layer) {
+                    Ok(draft) => {
+                        self.error = None;
+                        self.draft = Some(Box::new(draft));
+                        ui.ctx().request_repaint();
+                    }
+                    Err(msg) => self.error = Some(msg),
+                }
             }
             self.canvas.controls(ui);
         });
+        if let Some(msg) = self.error.filter(|_| !playing) {
+            ui.colored_label(GOLD, msg);
+        }
         let wide = ui.available_width() >= 460.;
         let h = ui.available_height().max(118.);
         ui.horizontal_top(|ui| {
@@ -255,6 +283,7 @@ impl Panel {
                                     });
                                 }
                                 if self.layer != old {
+                                    self.error = None;
                                     self.canvas = Default::default();
                                 }
                                 if let Some(l) =

@@ -365,6 +365,13 @@ impl EditorApp<'_> {
                     self.open_tab(Tab::Animation);
                 }
             }
+            if self.windows.graph_draft()
+                && ui
+                    .button(RichText::new("Graph draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(Tab::Animator);
+            }
             if name && ui.button(RichText::new("Name draft").color(GOLD)).clicked() {
                 self.show_name();
             }

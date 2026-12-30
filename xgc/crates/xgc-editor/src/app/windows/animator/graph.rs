@@ -163,7 +163,13 @@ impl Canvas {
                 if (a / cols == b / cols && a.abs_diff(b) > 1)
                     || (a % cols == b % cols && (a / cols).abs_diff(b / cols) > 1)
                 {
-                    let bend = offset.normalized() * 40. * scale;
+                    // 纵向排列时要绕过节点的半宽，横向只需让开半高。
+                    let clearance = if dir.y.abs() > dir.x.abs() {
+                        from.width()
+                    } else {
+                        from.height()
+                    };
+                    let bend = offset.normalized() * (clearance * 0.5 + 3. * scale);
                     vec![
                         start,
                         start + dir * 12. * scale + bend,

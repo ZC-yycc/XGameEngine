@@ -145,6 +145,10 @@ impl Windows {
         self.animation.draft_label()
     }
 
+    pub(super) fn graph_draft(&self) -> bool {
+        self.animator.pending()
+    }
+
     pub(super) fn pending_settings(&self) -> bool {
         self.draft.as_ref().is_some_and(project::Draft::dirty)
     }
@@ -157,6 +161,9 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.graph_draft() {
+            return Some((Tab::Animator, "Apply or cancel the graph draft first"));
+        }
         if self.animation_draft().is_some() {
             return Some((Tab::Animation, "Apply or cancel the animation draft first"));
         }
@@ -202,6 +209,7 @@ impl Windows {
         self.change = None;
         self.project = Settings::default();
         self.animation = Default::default();
+        self.animator = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -327,7 +335,7 @@ impl EditorApp<'_> {
                 ),
                 (
                     Tab::Animator,
-                    "Inspect animation layers, parameters and transitions",
+                    "Edit animation graphs and inspect live transitions",
                 ),
             ]
             .chunks(2)

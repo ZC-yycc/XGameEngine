@@ -408,6 +408,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. 拖动节点整理位置，拖空白处平移。滚轮以指针为中心缩放，**Frame All** 恢复自动排列。排列只影响当前窗口。点连线、编号或 **Edges** 中的行，检查来源、目标、阈值和淡入时间。**Condition met** 表示条件成立，**First match** 表示按当前状态和参数最先命中的项。
 3. 运行并暂停。查看当前状态、剪辑和混合比例，切层可对照本层权重和骨骼遮罩。淡出剪辑被多个状态复用时，以片名和比例为准。需要精确采样单个剪辑时打开 **Animation**。
 
+### 编辑动画状态图
+
+1. 停止播放，选择带 Animator 和动画模型的对象，打开 **Window → Animator**。在 **Layers** 选择基础层或已有的附加层，点 **Edit Graph**。
+2. **Add State** 创建状态。点节点或从 **States** 选择状态，输入名称后按 **Rename**。选择剪辑，调整速度和循环，点 **Set Entry** 指定入口。删除前先移走入口并解除相连的转场。
+3. 在 **Parameters** 输入参数名，按 **Add Parameter**，设置初值。选起点，点 **Add Edge**，再选来源和目标。来源可以为 **Any State**。点编号或从 **Edges** 选边，设置条件、阈值和淡入时间。零秒使用该层的默认时长。**Earlier** 和 **Later** 调整匹配次序，第一条匹配的转场优先。
+4. **Apply Graph** 一次写入本层并从入口重新开始，随后保存场景。**Cancel Graph** 放弃本次草稿。隐藏窗口后从底栏 **Graph draft** 找回。换选后点 **Return to Object**。若属性有冲突，先撤销冲突修改，确认是原对象后再按 **Reconnect Draft**。模型文件损坏时修复文件再试。
+
 ### 录制局部变换
 
 1. 在有 `project.xgc` 的工程内，选择带 **Transform** 的对象，添加 `animation.animator`。使用空的模型剪辑名，移除该对象的状态机和根运动配置，或另选一个独立的父对象做位移动画。

@@ -10,6 +10,7 @@ use xgc_world::{Material, MeshRenderer};
 mod animation;
 mod animator;
 mod clips;
+mod graph_edit;
 mod references;
 mod transform_clips;
 

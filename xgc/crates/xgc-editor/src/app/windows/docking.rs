@@ -347,6 +347,7 @@ impl EditorApp<'_> {
         let can_close = match tab {
             Tab::Resources => self.windows.pending_resource().is_none(),
             Tab::Animation => self.windows.animation_draft().is_none(),
+            Tab::Animator => !self.windows.graph_draft(),
             Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]
@@ -430,7 +431,7 @@ impl EditorApp<'_> {
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::Gizmos => self.gizmos_panel(ui),
             Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
-            Tab::Animator => self.windows.animator.draw(ui, &self.state),
+            Tab::Animator => self.windows.animator.draw(ui, &mut self.state),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

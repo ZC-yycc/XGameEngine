@@ -845,6 +845,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animator_graph_`。临时工程使用展示场景 Fox、模型和原 Lua。按[检查动画状态图](../../docs/user-guide.md#检查动画状态图)复核三档。拖节点只移动目标，平移同步移动，缩放再复位必须回到原位置。点击第 1 条边检查 speed 阈值，暂停到第 151 步对照基础层与 upper 的独立参数、权重、淡入与遮罩。核对停靠、切换和截图期间状态哈希不变，停止还原、关闭重开可用且不改变场景。
 
+## 编辑状态图
+
+沿用[状态图检查](#检查状态图)环境，执行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_edit_`。按[编辑动画状态图](../../docs/user-guide.md#编辑动画状态图)操作临时 Fox。基础层第一条边从大于等于 0.5 改成小于 0.5，撤销、重做、保存并重开，第一步应转入 Walk。另测只改附加层，第一步基础层仍为 Idle，附加层进入 Survey 且遮罩保留。三档检查底部条件区、右侧节点和跨节点的连线。核对错误端点、重复名字、损坏模型、改选、外部改值和未确认输入均不能误提交。无基础组件时从空图创建，确认一次撤销还原。
+
 ## 录制变换剪辑
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录，把 `XGC_PLAYER` 指向和 `xgc` 同目录的本批播放器。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture transform_clip_`。按[录制局部变换](../../docs/user-guide.md#录制局部变换)复核三档的记录、侧栏分组、数值编辑、绑定和运行图。验证冲突草稿、文件同名不覆盖、缺失和损坏后恢复、关键帧与场景分别撤销、保存重开后半秒位置和停止还原。单次播放 90 步检查末帧驻留。循环播放分别在第 1、30、60、90 步比较编辑器、源码工程和整包的状态哈希。
