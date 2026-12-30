@@ -101,7 +101,6 @@ struct PlaySession {
     selected: Option<EntityId>,
     runner: ScriptedRunner,
     input: Option<InputMap>,
-    settings: xgc_host::window::SettingsMenu,
     paused: bool,
     clock: FixedStepClock,
 }

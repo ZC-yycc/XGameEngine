@@ -9,15 +9,15 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
-## 预览偏好
+## 试玩与玩家菜单隔离
 
-沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试，核对三档 `general`、`keys`、`shared`、`bottom`。在 Ridge 把互动键改成 D，检查水平正向、底部停靠和单步。模拟退出、停止、写入失败及原地重试，确认作者输入表不变。独立播放器的六语截图见[玩家设置](../README.md#玩家设置)。
+沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture play_settings_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored preview_boundary play_controls game_window_hud_and_focus_follow_image
 ```
 
-再跑[玩家设置实窗](../README.md#玩家设置)，核对六次语言保存、动作、轴和预览分区。
+再跑[游戏内设置实窗](../README.md#玩家设置)，核对玩家从游戏内保存语言和键位，重开、取消、重置及不同用户与游戏的隔离。编辑器执行 Play、Pause、Step、Stop 后，原玩家设置不变且未创建预览设置文件。
 
 ## 暂停字段对照
 

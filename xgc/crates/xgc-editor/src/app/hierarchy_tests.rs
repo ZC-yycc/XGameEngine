@@ -38,7 +38,7 @@ mod physics;
 mod placement;
 mod play_controls;
 mod play_diagnostics;
-mod play_settings;
+mod preview_boundary;
 mod project_copy;
 mod projects;
 mod properties;

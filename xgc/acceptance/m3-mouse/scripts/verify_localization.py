@@ -1,4 +1,4 @@
-"""用 XGame 的 Play 和打包窗口复验换语言、改键与计数。截图供人工核对字形和命中区域。"""
+"""用 XGame 验证游戏内换语言、改键和计数，Play 只核对默认输入与隔离。截图供人工核对字形和命中区域。"""
 import argparse
 import json
 import os
@@ -38,6 +38,7 @@ def run(exe, game, out, game_id, trust, preview):
 
         time.sleep(0.7)
         if preview:
+            player_before = settings(out, game_id)
             click(415, 55)
             time.sleep(1)
         if game is None:
@@ -46,22 +47,20 @@ def run(exe, game, out, game_id, trust, preview):
         click(*button)
         click(*outside)
         shot("1-zh-CN")
-        for i, lang in enumerate(["zh-TW", "en", "ja", "ko", "ru"], start=2):
-            slot = i - 1
-            if preview:
-                click(725, 55)
-                click(851 + 169 * (slot % 3), 244 + 39 * (slot // 3))
-                if lang == "zh-TW":
-                    click(1234, 151)
-                    # 仅向本次后台测试进程投递激活和焦点消息。预览失焦时应取消改键。
-                    guard()
-                    require(U.PostMessageW(hwnd, 0x86, 1, 0), "编辑器激活消息投递失败")
-                    post(0x07)
-                    click(834, 392)
-                    key("J")
-                click(1213, 671)
-                click(*outside)  # 重新将输入交还 Game 视口
-            else:
+        if preview:
+            # 独立游戏已经保存俄语和 J。试玩应沿用工程默认简中与 E。
+            guard()
+            require(U.PostMessageW(hwnd, 0x86, 1, 0), "编辑器激活消息投递失败")
+            post(0x07)
+            click(*outside)
+            key("J")
+            shot("1-zh-CN-after-J")
+            key("E")
+            shot("2-zh-CN-after-E")
+            click(637, 55)
+        else:
+            for i, lang in enumerate(["zh-TW", "en", "ja", "ko", "ru"], start=2):
+                slot = i - 1
                 key("\x1b")
                 click(416 + 224 * (slot % 3), 207 + 57 * (slot // 3))
                 if lang == "zh-TW":
@@ -69,22 +68,22 @@ def run(exe, game, out, game_id, trust, preview):
                     click(710, 317)
                     key("J")
                 click(884, 620)
-            time.sleep(1)
-            def read():
-                return settings(out, game_id, True) if preview else settings(out, game_id)
-
-            saved = wait_for_language(read, lang, guard)
-            require(saved["bindings"] == [
-                dict(target={"Action": "Interact"}, key="KeyJ")], f"{caption} 未保存 {lang} / J")
-            if lang == "zh-TW":
-                key("E")
-                shot("1-zh-TW")
-                key("J")
-            else:
-                click(*button)
-            shot(f"{i}-{lang}")
+                saved = wait_for_language(lambda: settings(out, game_id), lang, guard)
+                require(saved["bindings"] == [
+                    dict(target={"Action": "Interact"}, key="KeyJ")], f"{caption} 未保存 {lang} / J")
+                if lang == "zh-TW":
+                    key("E")
+                    shot("1-zh-TW")
+                    key("J")
+                else:
+                    click(*button)
+                shot(f"{i}-{lang}")
         post(0x10)
         require(proc.wait(timeout=10) == 0, "退出失败")
+    if preview:
+        require(settings(out, game_id) == player_before, "试玩改写了正式玩家设置")
+        require(not (out / "XGC" / "Preview" / game_id / "settings.json").exists(),
+                "试玩创建了玩家设置")
     return dict(binary=sha(exe), screenshots=snapshot(folder))
 
 
@@ -107,7 +106,7 @@ def main():
     for role, game in [("player", package), ("editor", project)]:
         exe = args.bin.resolve() / f"xgc-{role}.exe"
         report[role] = run(exe, game, out, game_id, trust, role == "editor")
-        print(role, "已保存六语截图", flush=True)
+        print(role, "已保存 HUD 截图", flush=True)
     after = snapshot(project), snapshot(package)
     # 编辑器首次打开工程会创建空锁文件。
     lock = ".xgc-project.lock"

@@ -424,9 +424,6 @@ impl EditorApp<'_> {
 
     fn toggle_play(&mut self, ctx: &egui::Context) {
         if self.state.is_playing() {
-            if !self.preview_ready() {
-                return;
-            }
             self.state.stop();
             self.status = Some("Stopped".to_string());
         } else {
@@ -540,19 +537,6 @@ impl EditorApp<'_> {
             .clicked()
         {
             self.toggle_play(ui.ctx());
-        }
-        if self.state.is_playing()
-            && tool(
-                ui,
-                Icon::Details,
-                "Game Settings",
-                INK,
-                self.windows.visible(super::windows::Tab::GameSettings),
-            )
-            .on_hover_text("Saved to this project's Play preview only")
-            .clicked()
-        {
-            self.open_game_settings();
         }
     }
 }

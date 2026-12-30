@@ -15,8 +15,8 @@ def snapshot(root):
     return {str(p.relative_to(root)): sha(p) for p in root.rglob("*") if p.is_file()}
 
 
-def settings(home, game_id, preview=False):
-    path = home / "XGC" / ("Preview" if preview else "Player") / game_id / "settings.json"
+def settings(home, game_id):
+    path = home / "XGC" / "Player" / game_id / "settings.json"
     return json.loads(path.read_text(encoding="utf8"))
 
 
@@ -40,14 +40,16 @@ def operate(exe, home, game, steps, preview=False):
     with test_window(exe, home, game, caption=caption) as (proc, hwnd, guard, post, click):
         if preview:
             click(415, 55)  # Play
-            click(725, 55)
+            click(497, 55)  # Pause
+            click(576, 55)  # Step
+            click(637, 55)  # Stop
         else:
             steps = ["\x1b", *steps]
         for step in steps:
             if isinstance(step, tuple):
                 click(*step)
             elif callable(step):
-                step()
+                step(guard)
             else:
                 guard()
                 vk = ord(step)
@@ -97,18 +99,21 @@ def main():
     operate(player, a, source, [reset, cancel, "\x1b", save])
     require(settings(a, game_id) == expected, "原生工程重开或取消时丢失覆盖项")
     require(snapshot(source) == before[0], "播放器改写了原生工程")
-    operate(editor, a, source, [(1188, 245), (1213, 403), (1213, 671)], preview=True)
+    preview = a / "XGC" / "Preview" / game_id / "settings.json"
+    require(not preview.exists(), "玩家操作写入了试玩分区")
+    operate(editor, a, source, [], preview=True)
     # 编辑器以可编辑方式打开工程，允许它首次创建空的进程锁。玩家包始终逐文件比对。
     lock = source / ".xgc-project.lock"
     if lock.is_file() and lock.name not in before[0]:
         require(lock.read_bytes() == b"", "工程锁包含额外数据")
         before[0][lock.name] = sha(lock)
-    preview = dict(defaults, language="en", quality="High")
-    require(settings(a, game_id, True) == preview, "Play 继承了玩家改键或无法保存")
+    require(not preview.exists(), "编辑器试玩不应创建设置文件")
+    require(settings(a, game_id) == expected, "编辑器改写了玩家设置")
     # 同一进程反复打开，逐项核对每次保存后的磁盘语言及其余默认项。
     def check_language(code):
-        def check():
-            require(settings(b, game_id) == dict(defaults, language=code), f"{code} 保存异常")
+        def check(guard):
+            saved = wait_for_language(lambda: settings(b, game_id), code, guard)
+            require(saved == dict(defaults, language=code), f"{code} 保存异常")
         return check
 
     steps = []
@@ -122,7 +127,7 @@ def main():
     require(settings(b, game_id) == settings(a, second) == defaults, "跨游戏或跨用户污染")
     require(settings(a, game_id) == expected, "另一进程修改了原设置")
     operate(player, a, package, [reset, save])
-    require(settings(a, game_id) == defaults and settings(a, game_id, True) == preview,
+    require(settings(a, game_id) == defaults and not preview.exists(),
             "恢复默认设置失败或污染预览")
     require(not list(out.rglob("Saves")), "无进度时创建了存档目录")
     for expected_files, folder in zip(before, (source, package, other)):
@@ -131,7 +136,7 @@ def main():
                    if actual.get(key) != expected_files.get(key)]
         require(not changes, f"{folder.name} 文件发生改变 {changes}")
     write(out / "results.json", dict(editor=sha(editor), player=sha(player), game_id=game_id,
-                                     second=second, saved=expected, reset=defaults, preview=preview))
+                                     second=second, saved=expected, reset=defaults, preview_written=preview.exists()))
     print("settings: OK", out)
 
 

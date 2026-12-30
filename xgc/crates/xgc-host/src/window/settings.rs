@@ -1,4 +1,4 @@
-//! 试玩和玩家共用设置草稿及提交逻辑。玩家窗口无需编辑器框架。
+//! 玩家设置草稿与提交逻辑只供游戏内 UI 使用。
 use crate::{
     preferences::{key_label, Override, Target},
     Language, Preferences, ScriptedRunner,
@@ -7,8 +7,6 @@ use std::collections::BTreeMap;
 use xgc_sim::{Binding, InputMap, KeyCode};
 pub mod words;
 use words::*;
-#[cfg(feature = "editor-window")]
-mod preview;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveChoice {
@@ -25,11 +23,7 @@ pub struct SettingsMenu {
 
 struct Draft {
     values: Preferences,
-    #[cfg(feature = "editor-window")]
-    listening: Option<Target>,
     failed: bool,
-    #[cfg(feature = "editor-window")]
-    keyboard: bool,
 }
 
 impl SettingsMenu {
@@ -51,22 +45,12 @@ impl SettingsMenu {
         runner.clear_input();
         self.draft = Some(Draft {
             values: runner.preferences().clone(),
-            #[cfg(feature = "editor-window")]
-            listening: None,
             failed: false,
-            #[cfg(feature = "editor-window")]
-            keyboard: false,
         });
     }
 
     pub fn is_open(&self) -> bool {
         self.draft.is_some()
-    }
-
-    pub fn pending(&self, runner: &ScriptedRunner) -> bool {
-        self.draft
-            .as_ref()
-            .is_some_and(|d| d.failed || &d.values != runner.preferences())
     }
 
     pub fn values(&self) -> Option<&Preferences> {

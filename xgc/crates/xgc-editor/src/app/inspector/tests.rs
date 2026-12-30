@@ -686,7 +686,6 @@ fn inspector_container_controls_are_disabled_in_play() {
     let runner = xgc_host::ScriptedRunner::with_assets(world, xgc_host::asset_paths(None, &[])).0;
     state.play = Some(crate::PlaySession {
         inspector_pin: None,
-        settings: Default::default(),
         assets: Default::default(),
         selected: state.selected,
         clock: xgc_host::FixedStepClock::new(runner.fixed_dt()),

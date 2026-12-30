@@ -172,7 +172,10 @@ impl EditorState {
             self.play_log.failure(Kind::Runtime, error);
         }
         let mut input = input;
-        let settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
+        // 试玩仅消费现有映射，与 HUD 显示一致。设置交互由游戏内的 UI 负责。
+        if let Some(map) = &mut input {
+            runner.preferences().apply_bindings(map);
+        }
         self.play_log.check_resources(runner.world(), &assets);
         self.play = Some(PlaySession {
             inspector_pin: None,
@@ -181,7 +184,6 @@ impl EditorState {
             clock: FixedStepClock::new(runner.fixed_dt()),
             runner,
             input,
-            settings,
             paused: false,
             scene_stepped: false,
         });

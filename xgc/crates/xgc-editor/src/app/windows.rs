@@ -20,7 +20,6 @@ pub(super) enum Tab {
     Log,
     Occlusion,
     Gizmos,
-    GameSettings,
     PrefabReview,
     Placement,
     Projects,
@@ -43,7 +42,6 @@ impl Tab {
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
             Self::Gizmos => "Gizmos",
-            Self::GameSettings => "Game Settings",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -210,52 +208,9 @@ impl EditorApp<'_> {
         self.windows.groups.select(tab);
     }
 
-    pub(super) fn open_game_settings(&mut self) {
-        let Some(play) = &mut self.state.play else {
-            return;
-        };
-        play.settings.open(&mut play.runner);
-        if self.windows.groups.owner(Tab::GameSettings).is_none() {
-            self.windows.groups.dock(Tab::GameSettings, Zone::Right);
-        }
-        self.open_tab(Tab::GameSettings);
-    }
-
-    pub(super) fn preview_ready(&mut self) -> bool {
-        if self
-            .state
-            .play
-            .as_ref()
-            .is_some_and(|p| p.settings.pending(&p.runner))
-        {
-            self.open_game_settings();
-            self.status = Some("Apply or cancel your Game Settings changes first".into());
-            return false;
-        }
-        true
-    }
-
-    fn game_settings(&mut self, ui: &mut Ui) {
-        let Some(play) = &mut self.state.play else {
-            return;
-        };
-        let saved = play
-            .settings
-            .show_preview(ui, &mut play.runner, &mut play.input);
-        if !play.settings.is_open() {
-            self.windows.close(Tab::GameSettings);
-            if saved {
-                self.play_audio.clear();
-                self.status = Some("Saved Play preview settings".into());
-            } else {
-                self.status = Some("Canceled Game Settings changes".into());
-            }
-        }
-    }
-
     // 退出或换工程时先回到未提交的目录，不能把场景保存误当成保存工程设置。
     pub(super) fn can_leave_project(&mut self) -> bool {
-        if !self.name_ready() || !self.preview_ready() {
+        if !self.name_ready() {
             return false;
         }
         if self.windows.exporting() {
@@ -303,10 +258,6 @@ impl EditorApp<'_> {
                 ui.close_menu();
             }
             ui.horizontal(|ui| {
-                if self.state.is_playing() && ui.button(Tab::GameSettings.title()).clicked() {
-                    self.open_game_settings();
-                    ui.close_menu();
-                }
                 for (tab, hint) in [
                     (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
                     (

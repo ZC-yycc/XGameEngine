@@ -56,12 +56,6 @@ impl EditorApp<'_> {
         self.windows.begin_frame(ctx.screen_rect().width());
         #[cfg(windows)]
         self.poll_export(ctx);
-        if let Some(play) = &mut self.state.play {
-            play.settings.preview_input(
-                ctx,
-                !self.immersive && self.windows.visible(Tab::GameSettings),
-            );
-        }
         if self.original_color != self.state.selected() || self.state.is_playing() {
             self.original_color = None;
         }
@@ -77,9 +71,6 @@ impl EditorApp<'_> {
             .frame(frame(BAR, 8., 2.))
             .show(ctx, |ui| self.toolbar(ui))
             .inner;
-        if !self.state.is_playing() {
-            self.windows.close(Tab::GameSettings);
-        }
         if self
             .comparison
             .as_ref()

@@ -43,7 +43,7 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_settings.py "../tmp/setting
 
 - 另建空目录，设置 `$env:XGC_PLAYER_UI_SHOTS` 为它的绝对路径。运行 `cargo test --locked -p xgc-player --lib native_menu_six_languages_and_physical_sizes`。检查三档尺寸、常规与键位两页共 36 张图的字形、正负方向、焦点与按钮范围。完成后清除本次环境变量。再用[原生窗口](dawnline/README.md#原生窗口)复核独立游戏的实际输出。
 - [首帧回归](../crates/xgc-player/src/window/settings_tests.rs)对比改键前后的动作、脚本语言、最终音频样本和画质参数。另测坏文件、写入失败、存档保护与回放目录。[视口测试](../crates/xgc-player/src/view.rs)比较切换前后及恢复后的像素。
-- [实窗脚本](m3-mouse/scripts/verify_settings.py)从 LanternHarbor 副本打包，通过真实窗口保存、取消、重开和重置。核对两个临时用户目录、两个游戏身份及 Play 分区。可编辑副本允许首次生成空工程锁，玩家包逐文件比对。查看输出目录的 `results.json`。
+- [实窗脚本](m3-mouse/scripts/verify_settings.py)从 LanternHarbor 副本打包，通过真实窗口保存、取消、重开和重置。核对两个临时用户目录、两个游戏身份。编辑器播放、暂停、单步、停止后，确认没有创建试玩设置，正式玩家设置不变。可编辑副本允许首次生成空工程锁，玩家包逐文件比对。查看输出目录的 `results.json`。
 - 另按[只读安装步骤](#存档与续玩)对临时包副本拒绝写入。这次不传帧数，通过[设置面板](../docs/user-guide.md#玩家设置)切换六语、拖动音量条、改画质与按键。保存并退出，启动第二个窗口核对所选项和百分比，确认游戏包不变且没有创建存档，恢复临时包权限。与[实测记录](../../Docs/决策记录.md#验证与测量)对照。
 
 ## 六语界面
@@ -72,8 +72,9 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_localization.py "$dir/proof
 
 - [关卡字形](../crates/xgc-render/src/font/portable.rs)和[设置菜单](../crates/xgc-host/src/window/settings/words.rs)在不加载系统字体的条件下检查两个工程的词条、六语设置和按键。对照[体检提示](../docs/user-guide.md#六语界面)，确认仅本机有字形时提示来源，实际缺字时仍报错。
 - [排版回归](../crates/xgc-player/src/window/localized_hud.rs)读取真实场景的 7 个 UI 实体和原脚本，对照六语、长键名、四位计数、文字边界与亮背景对比度。[截图回归](../crates/xgc-cli/src/render/settings_tests.rs)对比词条、预期文字和不同数字的 GPU 输出。
-- [窗口脚本](m3-mouse/scripts/verify_localization.py)核对保存后的语言、键位、工程与包内容，在 `proof` 下记录程序与图片摘要。截取本轮启动的窗口客户区。人工逐张核对 `player` 和 `play` 各 8 张图，文件名前缀为预期计数。查标题、提示、按钮和计数有无缺字、遮挡、越界。
-- 简中默认提示 E。点按钮再点右侧计数只增加一次。切繁中并改成 J，按 E 仍为 1，按 J 变为 2。依次切英语、日语、韩语、俄语，每次点击一次，按钮与右侧计数均应从 3 增至 6。换语言不得重置计数，提示应保持 J。
+- [窗口脚本](m3-mouse/scripts/verify_localization.py)核对保存后的语言、键位、工程与包内容，在 `proof` 下记录程序与图片摘要。截取本轮启动的窗口客户区。人工逐张核对 `player` 的 8 张图和 `play` 的 4 张图，文件名前缀为预期计数。查标题、提示、按钮和计数有无缺字、遮挡、越界。
+- 独立游戏简中默认提示 E。点按钮再点右侧计数只增加一次。切繁中并改成 J，按 E 仍为 1，按 J 变为 2。依次切英语、日语、韩语、俄语，每次点击一次，按钮与右侧计数均应从 3 增至 6。换语言不得重置计数，提示应保持 J。
+- 独立游戏已保存俄语和 J 后启动编辑器。新试玩仍用简中和 E。点击后为 1，按 J 后仍为 1，按 E 后为 2。停止和退出后校验两处设置。
 
 **扩充回退字库。** 普通构建直接嵌入仓库内的字库，无需联网。维护时使用 Python 3.12、fonttools 4.60.1 和 [Noto Sans CJK SC Regular 2.004 原件](https://github.com/notofonts/noto-cjk/blob/523d033d6cb47f4a80c58a35753646f5c3608a78/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf)。在 `xgc` 中运行 `python -B -X utf8 ../tools/subset-font.py <原件路径> [额外的 UTF-8 文本路径...]`。[脚本](../../tools/subset-font.py)核对原件摘要，收集当前界面与示例的字符，保留来源和许可，给裁剪结果改名。额外文本可包含新项目的词条和动态参数。更新后重跑本节回归并重建程序，在[关卡导出复验](dawnline/README.md)中核对程序仅嵌入一份字库和完整许可。
 
