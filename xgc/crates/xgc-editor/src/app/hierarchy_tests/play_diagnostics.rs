@@ -22,6 +22,10 @@ function update(ctx)
 end"#;
 
 fn fixture(root: &Path, code: &str) {
+    fixture_with_slots(root, code, vec![REFERENCE.into()]);
+}
+
+fn fixture_with_slots(root: &Path, code: &str, paths: Vec<String>) {
     fs::create_dir_all(root.join("Scripts")).unwrap();
     fs::write(root.join(SCRIPT), code).unwrap();
     fs::write(
@@ -31,12 +35,7 @@ fn fixture(root: &Path, code: &str) {
     .unwrap();
     let mut world = World::new();
     world.reserve_entity_ids(1);
-    let key = world.spawn((
-        Transform::default(),
-        Script {
-            paths: vec![REFERENCE.into()],
-        },
-    ));
+    let key = world.spawn((Transform::default(), Script { paths }));
     assert_eq!(world.entity(key), Some(ID));
     xgc_store::save_world(&root.join("showcase.json"), &world.world_data()).unwrap();
 }
@@ -117,6 +116,28 @@ fn damaged_slot_reports_path_and_keeps_running_world() {
 }
 
 #[test]
+fn duplicate_script_slots_keep_their_own_location() {
+    use crate::resource_ops::Binding;
+    let tmp = static_project();
+    fixture_with_slots(
+        &tmp.0,
+        &broken(),
+        vec![REFERENCE.into(), String::new(), REFERENCE.into()],
+    );
+    let mut state = EditorState::open(&tmp.0).unwrap();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    assert!(state.step().is_err());
+    assert_eq!(state.play_log.entries.len(), 2);
+    for (entry, slot) in state.play_log.entries.iter().zip([0, 2]) {
+        assert_eq!(
+            entry.1.binding(&state),
+            Some((ID, Binding::Script(Some(slot))))
+        );
+    }
+}
+
+#[test]
 fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     let (tmp, mut ui) = editor(START);
     let scene = tmp.0.join("showcase.json");
@@ -150,6 +171,14 @@ fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     text(&log, "Reload failed");
     text(&log, "showcase.json   Step 1   #1");
     text(&log, "Scripts/计数.lua   Line 37");
+    text(&log, "Running previous script");
+    let digest = |code: &str| xgc_asset::content_digest(code.as_bytes());
+    let event = ui.app.state.play_log.entries[0].1.script.as_ref().unwrap();
+    assert_eq!(event.active, Some(digest(START)));
+    assert_eq!(event.attempted, Some(digest(&broken())));
+    assert_eq!(event.line_text.as_deref(), Some("local = 10"));
+    text(&log, &format!("Active   {}", &digest(START)[..8]));
+    text(&log, &format!("Attempt   {}", &digest(&broken())[..8]));
     click(&mut ui, "View Source");
     assert_eq!(ui.app.state.selected(), Some(ID));
     text(&ui.frame(vec![]), "local = 10");
@@ -159,6 +188,15 @@ fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     let log = ui.frame(vec![]);
     text(&log, "计数.lua");
     text(&log, "Reloaded");
+    assert!(visible_text(&log, "Running previous script").is_none());
+    let entries = &ui.app.state.play_log.entries;
+    let failed = entries[0].1.script.as_ref().unwrap();
+    assert_eq!(failed.recovered, Some(2));
+    assert_eq!(failed.attempted, Some(digest(&broken())));
+    assert_eq!(
+        entries[1].1.script.as_ref().unwrap().active,
+        Some(digest(FIXED))
+    );
     text(&log, "Reload failed");
     text(
         &log,

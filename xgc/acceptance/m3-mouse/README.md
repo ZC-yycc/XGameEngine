@@ -782,7 +782,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_script_scene.py "$env:X
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::play_diagnostics::
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-script --test mounts changed_mounts_retry_together
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-script --test mounts
 ```
 
 GPU 测试需要[已准备的示例工程](../../../README.md#编辑项目源码)。不传插件授权。观察三档 `plugin`、`trust`、`imports`、`steps`、`back` 的拒载原因、文件路径、直接导入、来源核实步骤及返回位置，以及临时脚本工程的 `error`、`line`、`fixed`、`stopped`。另用只读截图检查初始布局。实窗需要 Windows、Pillow 和 100% 缩放。
@@ -798,6 +798,8 @@ foreach ($w in 1280,1440,1920) {
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_play_log.py "$env:XGC_PLAY_OUTPUT/windows"
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out "$env:XGC_PLAY_OUTPUT/plugin-window"
 ```
+
+在三档 `error` 核对单步后仍显示第 1 步、#1、`paths[0]` 和两个版本。检查 `line` 的第 37 行及 `fixed` 的旧错误和成功记录，恢复后置顶提示应消失。重复挂载、空槽移动、文件删除以及在磁盘改写后派发旧回调由上述两组测试复核。
 
 [插件实窗](scripts/verify_plugin_review.py)在 XGame 副本抽查打开、拒载、详情、导入名、复核和返回时的编辑器模块，关窗后复核文件与时间。单元测试另用临时文件造成摘要失配，复核前后复制报告，恢复原件再核对。搜索库路径后返回须保留查询。
 

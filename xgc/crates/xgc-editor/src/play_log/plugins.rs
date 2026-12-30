@@ -75,6 +75,7 @@ impl PlayLog {
         self.push(Issue {
             scene: self.scene.clone(),
             kind: Kind::Plugin,
+            script: None,
             entity: None,
             reference,
             source: None,

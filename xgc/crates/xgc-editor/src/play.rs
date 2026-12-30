@@ -346,6 +346,7 @@ impl PlaySession {
             log.recent = None;
         }
         if switched {
+            log.generation = self.runner.scene_generation();
             self.selected = None;
             self.inspector_pin = None;
             if let (Some(project), Some(name)) = (project, self.runner.current_scene()) {

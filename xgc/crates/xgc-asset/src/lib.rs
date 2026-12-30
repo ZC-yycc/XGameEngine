@@ -25,6 +25,12 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use xgc_base::path::parse_guid_reference;
 
+/// 与发布清单共用 BLAKE3 内容摘要。只用于版本比较，不能代替原生插件授权。
+/// 让库按 CPU 选择向量化实现，避免重读大模型时逐字节串行累乘。
+pub fn content_digest(bytes: &[u8]) -> String {
+    blake3::hash(bytes).to_hex().to_string()
+}
+
 #[derive(Debug)]
 pub enum AssetError {
     Io(String),

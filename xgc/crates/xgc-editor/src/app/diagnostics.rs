@@ -115,6 +115,7 @@ impl Panel {
             state.play_log.entries.clear();
             return None;
         }
+        running_script(ui, state);
         let query = self.query.trim().to_lowercase();
         let mut folded = HashMap::<&Issue, usize>::new();
         let mut rows = Vec::<(&Issue, String, String, usize)>::new();
@@ -140,6 +141,10 @@ impl Panel {
                 });
             if !query.is_empty()
                 && !plugin_path
+                && !issue
+                    .script
+                    .as_ref()
+                    .is_some_and(|script| script.versions().to_lowercase().contains(&query))
                 && ![
                     issue.kind.label(),
                     &issue.reference,
@@ -211,6 +216,10 @@ impl Panel {
                                         .on_hover_text(format!("{path}\n{}", issue.reference));
                                 });
                             }
+                            let details = issue
+                                .script
+                                .as_ref()
+                                .map_or_else(String::new, |s| format!("\n{}", s.versions()));
                             if ui
                                 .add(
                                     egui::Label::new(RichText::new(summary(issue)).color(MUTED))
@@ -218,13 +227,13 @@ impl Panel {
                                         .sense(egui::Sense::click()),
                                 )
                                 .on_hover_text(format!(
-                                    "{}\n\nClick to copy the full record",
+                                    "{}{details}\n\nClick to copy the full record",
                                     issue.message
                                 ))
                                 .clicked()
                             {
                                 ui.ctx().copy_text(format!(
-                                    "{location}   {path}\n{}\n{}",
+                                    "{location}   {path}\n{}\n{}{details}",
                                     issue.reference, issue.message
                                 ));
                             }
@@ -235,6 +244,54 @@ impl Panel {
         }
         clicked
     }
+}
+
+// 状态条固定在滚动区外，显示最近一次仍在使用旧版本的挂载。停止、切场或成功提交后撤下。
+fn running_script(ui: &mut Ui, state: &EditorState) {
+    if !state.is_playing() {
+        return;
+    }
+    let Some((step, issue, script)) =
+        state
+            .play_log
+            .entries
+            .iter()
+            .rev()
+            .find_map(|(step, issue)| {
+                let script = issue.script.as_ref()?;
+                (issue.kind == Kind::Script(xgc_host::ScriptPhase::ReloadFailed)
+                    && script.recovered.is_none()
+                    && issue.same_scene(state)
+                    && (issue.entity.is_none() || issue.binding(state).is_some()))
+                .then_some((step, issue, script))
+            })
+    else {
+        return;
+    };
+    let file = issue.source.as_deref().unwrap_or(&issue.reference);
+    let owner = issue
+        .entity
+        .map_or_else(String::new, |id| format!("#{id}   "));
+    let location = format!("Step {step}   {owner}{}", script.target());
+    let short = |digest: &Option<String>| {
+        digest
+            .as_deref()
+            .map_or_else(|| "unavailable".into(), |s| s[..8].to_owned())
+    };
+    let hint = format!("{file}\n{location}\n{}", script.versions());
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(GOLD, "Running previous script")
+            .on_hover_text(&hint);
+        ui.colored_label(INK, location).on_hover_text(&hint);
+        ui.colored_label(GREEN, format!("Active   {}", short(&script.active)))
+            .on_hover_text(&hint);
+        ui.colored_label(GOLD, format!("Attempt   {}", short(&script.attempted)))
+            .on_hover_text(&hint);
+        if ui.available_width() > 100. {
+            ui.add(egui::Label::new(RichText::new(file).color(BLUE)).truncate())
+                .on_hover_text(&hint);
+        }
+    });
 }
 
 // 行首已有路径和行号，长 GUID 再显示两遍会把真正的语法提示挤出窄窗口。
@@ -272,7 +329,7 @@ fn actions(ui: &mut Ui, state: &EditorState, issue: &Issue) -> Option<Action> {
     if issue.source.is_some() && tool(ui, Icon::Code, "View Source", BLUE, false).clicked() {
         return Some(Action::Source);
     }
-    if issue.scene == state.diagnostic_scene() {
+    if issue.same_scene(state) {
         if issue.source.is_none()
             && !state.is_playing()
             && state.current_scene().is_some()
@@ -397,7 +454,7 @@ impl EditorApp<'_> {
             self.request_scene(issue.scene);
             return Ok(());
         }
-        if issue.scene == self.state.diagnostic_scene() {
+        if issue.same_scene(&self.state) {
             if let Some((id, slot)) = issue.binding(&self.state) {
                 self.reveal_resource(id, slot);
                 if matches!(action, Action::Repair) {

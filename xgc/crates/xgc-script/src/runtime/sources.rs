@@ -18,7 +18,11 @@ use crate::engine_api::Commands;
 use crate::module::PreparedModule;
 use crate::{sandbox, LuaHost, ScriptView};
 
-use super::{note_error, Reports, ScriptPhase};
+use super::{
+    note_error,
+    reports::{Attempt, Revision, Trace},
+    Reports, ScriptPhase,
+};
 
 pub(super) enum MountVm {
     Entity(Box<MountedVm>),
@@ -43,16 +47,26 @@ impl From<Metadata> for SourceStamp {
 pub(super) struct MountedVm {
     pub(super) host: LuaHost,
     pub(super) source: PathBuf,
+    revision: Option<Box<Revision>>,
     active: Option<SourceStamp>,
     observed: Option<SourceStamp>,
 }
 
 pub(super) struct Reload {
     module: PreparedModule,
+    revision: Option<Box<Revision>>,
     stamp: Option<SourceStamp>,
 }
 
 impl MountedVm {
+    pub(super) fn trace<'a>(&'a self, attempted: Option<&'a Revision>) -> Trace<'a> {
+        Trace {
+            source: Some(&self.source),
+            active: self.revision.as_deref(),
+            attempted,
+        }
+    }
+
     pub(super) fn observe(&mut self) -> bool {
         let current = fs::metadata(&self.source)
             .ok()
@@ -70,11 +84,13 @@ impl MountedVm {
         view: &Rc<RefCell<ScriptView>>,
         commands: &Commands,
         batch_base: Option<&Table>,
+        attempt: &mut Attempt,
     ) -> Result<Option<Reload>, String> {
         if changed_only && self.active == self.observed {
             return Ok(None);
         }
         let (source, stamp) = read_source(&self.source)?;
+        attempt.capture(&source);
         // 初始化构造候选模块；步与步之间的世界和音频写入都要撤销。
         let module = initialize(
             view,
@@ -85,11 +101,16 @@ impl MountedVm {
         if batch_base.is_some() && module.batch_update.is_none() {
             return Err("切换到逐实体钩子后需要重新进入播放".into());
         }
-        Ok(Some(Reload { module, stamp }))
+        Ok(Some(Reload {
+            module,
+            stamp,
+            revision: attempt.revision.take(),
+        }))
     }
 
     pub(super) fn commit_reload(&mut self, reload: Reload) {
         self.host.commit_module(reload.module);
+        self.revision = reload.revision;
         self.active = reload.stamp;
         self.observed = reload.stamp;
     }
@@ -117,6 +138,7 @@ impl BatchSources {
         entity: EntityId,
         name: &str,
         commands: &Commands,
+        attempt: &mut Attempt,
     ) -> Result<MountVm, String> {
         if let Some(path) = self.aliases.get(name) {
             return Ok(MountVm::Batch(Rc::clone(path)));
@@ -135,6 +157,7 @@ impl BatchSources {
             }
         }
         let (source, stamp) = read_source(&resolved)?;
+        attempt.capture(&source);
         let mut host = LuaHost::new()?;
         let detect = !known_entity
             && canonical
@@ -156,6 +179,7 @@ impl BatchSources {
         let vm = MountedVm {
             host,
             source: resolved,
+            revision: attempt.revision.take(),
             active: stamp,
             observed: stamp,
         };
@@ -213,7 +237,7 @@ impl BatchSources {
                     ScriptPhase::Hook,
                     None,
                     &batch.module.name,
-                    Some(&batch.vm.source),
+                    batch.vm.trace(None),
                     &err,
                 );
                 note_error(error, err);
@@ -288,15 +312,23 @@ impl BatchSources {
         let mut pending = Vec::new();
         for batch in self.active.values_mut() {
             let name = &batch.module.name;
+            let mut attempt = reports.attempt();
             if let Some(reload) = batch
                 .vm
-                .prepare_reload(name, changed_only, view, &batch.commands, Some(&batch.base))
+                .prepare_reload(
+                    name,
+                    changed_only,
+                    view,
+                    &batch.commands,
+                    Some(&batch.base),
+                    &mut attempt,
+                )
                 .map_err(|err| {
                     reports.record(
                         ScriptPhase::ReloadFailed,
                         None,
                         name,
-                        Some(&batch.vm.source),
+                        batch.vm.trace(attempt.revision.as_deref()),
                         &err,
                     );
                     format!("批脚本 {name}：{err}")
@@ -317,7 +349,7 @@ impl ActiveBatch {
             ScriptPhase::Reloaded,
             None,
             &self.module.name,
-            Some(&self.vm.source),
+            self.vm.trace(None),
             "",
         );
         self.module.members.len()

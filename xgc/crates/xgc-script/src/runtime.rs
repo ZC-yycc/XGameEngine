@@ -27,6 +27,7 @@ use crate::LuaHost;
 use sources::{BatchSources, MountVm};
 
 struct Mount {
+    slot: usize,
     path: String,
     vm: Option<MountVm>,
 }
@@ -43,8 +44,8 @@ impl Mount {
                 let err = reports.mount_error(
                     ScriptPhase::Hook,
                     &self.path,
-                    entity,
-                    Some(&vm.source),
+                    (entity, self.slot),
+                    vm.trace(None),
                     err,
                 );
                 note_error(reports, err);
@@ -74,28 +75,31 @@ impl EntityScripts {
         script: &Script,
         error: &mut Reports,
     ) -> Vec<Rc<std::path::Path>> {
-        let paths = mounted_paths(script);
         if self
             .mounts
             .iter()
-            .map(|mount| mount.path.as_str())
-            .eq(paths.clone())
+            .map(|mount| (mount.slot, mount.path.as_str()))
+            .eq(mounted_paths(script))
         {
             return Vec::new();
         }
 
         // 相同路径按出现顺序认回旧 VM。先取到的副本始终优先保留。
         let mut previous = std::mem::take(&mut self.mounts);
-        self.mounts.extend(paths.map(|path| {
-            if let Some(index) = previous.iter().position(|mount| mount.path == path) {
-                previous.remove(index)
-            } else {
-                Mount {
-                    path: path.to_owned(),
-                    vm: None,
+        self.mounts
+            .extend(mounted_paths(script).map(|(slot, path)| {
+                if let Some(index) = previous.iter().position(|mount| mount.path == path) {
+                    let mut mount = previous.remove(index);
+                    mount.slot = slot;
+                    mount
+                } else {
+                    Mount {
+                        slot,
+                        path: path.to_owned(),
+                        vm: None,
+                    }
                 }
-            }
-        }));
+            }));
         let mut removed_batches = Vec::new();
         for mount in previous {
             if let Some(MountVm::Batch(path)) = &mount.vm {
@@ -119,7 +123,15 @@ impl EntityScripts {
     ) {
         for mount in &mut self.mounts {
             if mount.vm.is_none() {
-                match batches.load(assets, view, entity, &mount.path, &self.commands) {
+                let mut attempt = error.attempt();
+                match batches.load(
+                    assets,
+                    view,
+                    entity,
+                    &mount.path,
+                    &self.commands,
+                    &mut attempt,
+                ) {
                     Ok(vm) => {
                         if let MountVm::Batch(path) = &vm {
                             batches.add_member(path, entity);
@@ -127,8 +139,16 @@ impl EntityScripts {
                         mount.vm = Some(vm);
                     }
                     Err(err) => {
-                        let err =
-                            error.mount_error(ScriptPhase::Mount, &mount.path, entity, None, err);
+                        let err = error.mount_error(
+                            ScriptPhase::Mount,
+                            &mount.path,
+                            (entity, mount.slot),
+                            reports::Trace {
+                                attempted: attempt.revision.as_deref(),
+                                ..Default::default()
+                            },
+                            err,
+                        );
                         note_error(error, err);
                     }
                 }
@@ -665,23 +685,32 @@ impl ScriptRuntime {
     fn reload_modules(&mut self, changed_only: bool) -> Result<usize, String> {
         let mut modules = Vec::new();
         for (&entity, scripts) in &mut self.entries {
-            for Mount { path, vm, .. } in &mut scripts.mounts {
+            for Mount { slot, path, vm } in &mut scripts.mounts {
                 let Some(MountVm::Entity(vm)) = vm else {
                     continue;
                 };
+                let mut attempt = self.reports.attempt();
+                let owner = (entity, *slot);
                 if let Some(candidate) = vm
-                    .prepare_reload(path, changed_only, &self.view, &scripts.commands, None)
+                    .prepare_reload(
+                        path,
+                        changed_only,
+                        &self.view,
+                        &scripts.commands,
+                        None,
+                        &mut attempt,
+                    )
                     .map_err(|err| {
                         self.reports.mount_error(
                             ScriptPhase::ReloadFailed,
                             path,
-                            entity,
-                            Some(&vm.source),
+                            owner,
+                            vm.trace(attempt.revision.as_deref()),
                             err,
                         )
                     })?
                 {
-                    modules.push((vm, candidate, entity, path));
+                    modules.push((vm, candidate, owner, path));
                 }
             }
         }
@@ -689,15 +718,10 @@ impl ScriptRuntime {
             .batches
             .prepare_reloads(changed_only, &self.view, &mut self.reports)?;
         let mut count = modules.len();
-        for (vm, candidate, entity, path) in modules {
+        for (vm, candidate, owner, path) in modules {
             vm.commit_reload(candidate);
-            self.reports.record(
-                ScriptPhase::Reloaded,
-                Some(entity),
-                path,
-                Some(&vm.source),
-                "",
-            );
+            self.reports
+                .record(ScriptPhase::Reloaded, Some(owner), path, vm.trace(None), "");
         }
         for (batch, candidate) in batches {
             count += batch.commit_reload(candidate, &mut self.reports);
@@ -774,12 +798,13 @@ impl ScriptRuntime {
     }
 }
 
-fn mounted_paths(script: &Script) -> impl Iterator<Item = &str> + Clone {
+fn mounted_paths(script: &Script) -> impl Iterator<Item = (usize, &str)> {
     script
         .paths
         .iter()
         .map(String::as_str)
-        .filter(|path| !path.is_empty())
+        .enumerate()
+        .filter(|(_, path)| !path.is_empty())
 }
 
 fn note_error(reports: &mut Reports, err: String) {

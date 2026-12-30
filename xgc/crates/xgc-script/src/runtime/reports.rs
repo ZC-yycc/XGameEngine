@@ -15,11 +15,45 @@ pub struct ScriptNotice {
     pub phase: ScriptPhase,
     /// 批回调属于整个模块，不能归责于第一个成员。
     pub entity: Option<EntityId>,
+    /// 对应原始 Script.paths 下标，包括被跳过的空项。批回调无独占槽位。
+    pub slot: Option<usize>,
     pub reference: String,
+    pub active: Option<String>,
+    pub attempted: Option<String>,
+    pub line_text: Option<String>,
     /// 已挂载模块固定到装载时的文件，重载时即使新增同名文件也不能改指。
     pub source: Option<PathBuf>,
     pub line: Option<usize>,
     pub message: String,
+}
+
+/// 完整原文只随订阅中的 VM 生存。历史事件只存摘要和一行节选。
+pub(super) struct Revision {
+    text: String,
+    digest: String,
+}
+
+pub(super) struct Attempt {
+    enabled: bool,
+    pub revision: Option<Box<Revision>>,
+}
+
+impl Attempt {
+    pub fn capture(&mut self, text: &str) {
+        if self.enabled {
+            self.revision = Some(Box::new(Revision {
+                digest: xgc_asset::content_digest(text.as_bytes()),
+                text: text.to_owned(),
+            }));
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Trace<'a> {
+    pub source: Option<&'a Path>,
+    pub active: Option<&'a Revision>,
+    pub attempted: Option<&'a Revision>,
 }
 
 #[derive(Default)]
@@ -29,12 +63,19 @@ pub(super) struct Reports {
 }
 
 impl Reports {
+    pub(super) fn attempt(&self) -> Attempt {
+        Attempt {
+            enabled: self.pending.is_some(),
+            revision: None,
+        }
+    }
+
     pub(super) fn record(
         &mut self,
         phase: ScriptPhase,
-        entity: Option<EntityId>,
+        owner: Option<(EntityId, usize)>,
         path: &str,
-        source: Option<&Path>,
+        trace: Trace<'_>,
         message: &str,
     ) {
         let Some(queue) = &mut self.pending else {
@@ -43,12 +84,30 @@ impl Reports {
         if queue.len() == 256 {
             queue.pop_front();
         }
+        let line = location(message);
+        let code = if phase == ScriptPhase::Hook {
+            trace.active
+        } else {
+            trace.attempted
+        };
+        let line_text = line.zip(code).and_then(|(n, revision)| {
+            let text = revision.text.split('\n').nth(n - 1)?.trim_end_matches('\r');
+            let mut excerpt = text.chars().take(512).collect::<String>();
+            if excerpt.len() < text.len() {
+                excerpt.push('…');
+            }
+            Some(excerpt)
+        });
         queue.push_back(ScriptNotice {
             phase,
-            entity,
-            source: source.map(Path::to_path_buf),
+            entity: owner.map(|(entity, _)| entity),
+            slot: owner.map(|(_, slot)| slot),
+            source: trace.source.map(Path::to_path_buf),
+            active: trace.active.map(|r| r.digest.clone()),
+            attempted: trace.attempted.map(|r| r.digest.clone()),
             reference: path.to_owned(),
-            line: location(message),
+            line,
+            line_text,
             message: message.to_owned(),
         });
     }
@@ -57,11 +116,11 @@ impl Reports {
         &mut self,
         phase: ScriptPhase,
         path: &str,
-        entity: EntityId,
-        source: Option<&Path>,
+        (entity, slot): (EntityId, usize),
+        trace: Trace<'_>,
         err: String,
     ) -> String {
-        self.record(phase, Some(entity), path, source, &err);
+        self.record(phase, Some((entity, slot)), path, trace, &err);
         format!("脚本 {path} 实体 {entity}：{err}")
     }
 }

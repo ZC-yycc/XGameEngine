@@ -476,9 +476,9 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
         mounts(&["a.lua", "b.lua", "counter.lua"]),
     ));
     let mut runtime = scripts.runtime();
+    runtime.enable_script_notices();
     step(&mut runtime, &mut world);
     assert_eq!(runtime.poll_reload(), Ok(0));
-    runtime.enable_script_notices();
 
     scripts.write("a.lua", &append("first"));
     std::fs::remove_file(scripts.0.join("b.lua")).unwrap();
@@ -489,6 +489,12 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
     assert_eq!(failed[0].phase, xgc_script::ScriptPhase::ReloadFailed);
     assert_eq!(failed[0].entity, world.entity(entity));
     assert_eq!(failed[0].reference, "b.lua");
+    assert_eq!(failed[0].slot, Some(1));
+    assert_eq!(
+        failed[0].active,
+        Some(xgc_asset::content_digest(append("b").as_bytes()))
+    );
+    assert_eq!(failed[0].attempted, None);
     assert_eq!(failed[0].line, None);
     assert_eq!(runtime.poll_reload(), Ok(0));
     step(&mut runtime, &mut world);
@@ -510,6 +516,28 @@ fn changed_mounts_retry_together_and_keep_untouched_module_locals() {
         world.get::<UiElement>(entity).unwrap().text,
         "ab1ab2firstsecond3"
     );
+}
+
+#[test]
+fn hook_tracks_the_original_source_and_follows_the_shifted_slot() {
+    let code = "local n=0\nfunction update(ctx)\n n=n+1\n error('count '..n)\nend";
+    let scripts = Scratch::with_sources(&[("tick.lua", code)]);
+    let mut world = World::new();
+    let entity = world.spawn((mounts(&["tick.lua", ""]),));
+    let mut runtime = scripts.runtime();
+    runtime.enable_script_notices();
+    for index in [0, 1] {
+        runtime.run_frame(&mut world, 1. / 60.);
+        let err = runtime.take_error().unwrap();
+        assert!(err.contains(&format!("count {}", index + 1)), "{err}");
+        let n = runtime.drain_script_notices().next().unwrap();
+        assert_eq!(n.slot, Some(index));
+        assert_eq!(n.active, Some(xgc_asset::content_digest(code.as_bytes())));
+        assert_eq!(n.attempted, None);
+        assert_eq!(n.line_text.as_deref(), Some(" error('count '..n)"));
+        *world.get_mut::<Script>(entity).unwrap() = mounts(&["", "tick.lua"]);
+        scripts.write("tick.lua", "local = 2");
+    }
 }
 
 #[test]

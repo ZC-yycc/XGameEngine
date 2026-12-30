@@ -35,7 +35,42 @@ impl Kind {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ScriptEvent {
+    pub slot: Option<usize>,
+    pub active: Option<String>,
+    pub attempted: Option<String>,
+    pub line_text: Option<String>,
+    pub recovered: Option<u64>,
+    pub generation: u64,
+}
+
+impl ScriptEvent {
+    pub fn target(&self) -> String {
+        self.slot
+            .map_or_else(|| "Batch".into(), |slot| format!("paths[{slot}]"))
+    }
+
+    pub fn versions(&self) -> String {
+        let mut text = self.target();
+        if let Some(active) = &self.active {
+            text.push_str(&format!("\nActive   {active}"));
+        }
+        if let Some(attempted) = &self.attempted {
+            text.push_str(&format!("\nAttempt   {attempted}"));
+        }
+        if let Some(line) = &self.line_text {
+            text.push_str(&format!("\nRecorded line   {line}"));
+        }
+        if let Some(step) = self.recovered {
+            text.push_str(&format!("\nRecovered at step {step}"));
+        }
+        text
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Issue {
+    pub script: Option<Box<ScriptEvent>>,
     pub scene: String,
     pub kind: Kind,
     pub entity: Option<EntityId>,
@@ -46,17 +81,31 @@ pub(crate) struct Issue {
 }
 
 impl Issue {
+    pub fn same_scene(&self, state: &EditorState) -> bool {
+        self.scene == state.diagnostic_scene()
+            && self.script.as_ref().is_none_or(|script| {
+                state
+                    .play_scene_generation()
+                    .is_none_or(|generation| generation == script.generation)
+            })
+    }
+
     /// 停止后字段可能已撤销、重排或删除，不能拿旧下标改现在的内容。
     pub fn binding(&self, state: &EditorState) -> Option<(EntityId, Binding)> {
+        if !self.same_scene(state) {
+            return None;
+        }
         let id = self.entity?;
         let slot = match self.kind {
             Kind::Missing(slot) if slot.current(state, id) == Some(&self.reference) => slot,
             Kind::Script(_) => {
                 let world = state.world();
                 let script = world.get::<Script>(world.key(id)?)?;
-                Binding::Script(Some(
-                    script.paths.iter().position(|p| p == &self.reference)?,
-                ))
+                let slot = self.script.as_ref()?.slot?;
+                if script.paths.get(slot)? != &self.reference {
+                    return None;
+                }
+                Binding::Script(Some(slot))
             }
             _ => return None,
         };
@@ -69,6 +118,7 @@ pub(crate) struct PlayLog {
     pub entries: VecDeque<(u64, Issue)>,
     pub scene: String,
     pub step: u64,
+    pub generation: u64,
     pub recent: Option<(u64, String)>,
 }
 
@@ -104,6 +154,7 @@ impl PlayLog {
         self.push(Issue {
             scene: self.scene.clone(),
             kind,
+            script: None,
             entity: None,
             reference: String::new(),
             source: None,
@@ -132,6 +183,10 @@ impl PlayLog {
     fn script(&mut self, assets: &AssetPaths, notice: ScriptNotice) {
         let ScriptNotice {
             phase,
+            slot,
+            active,
+            attempted,
+            line_text,
             entity,
             reference,
             source,
@@ -158,8 +213,33 @@ impl PlayLog {
             ScriptPhase::ReloadFailed => format!("Previous script kept. {message}"),
             _ => message,
         };
+        // 候选预检全部成功才会提交。另一场景、实体、重复引用槽或批模块不能替它解除告警。
+        if phase == ScriptPhase::Reloaded {
+            for (_, previous) in &mut self.entries {
+                if previous.kind == Kind::Script(ScriptPhase::ReloadFailed)
+                    && previous.entity == entity
+                    && previous.reference == reference
+                    && previous.source == source
+                    && previous.scene == self.scene
+                {
+                    if let Some(old) = &mut previous.script {
+                        if old.generation == self.generation && old.slot == slot {
+                            old.recovered.get_or_insert(self.step);
+                        }
+                    }
+                }
+            }
+        }
         self.push(Issue {
             scene: self.scene.clone(),
+            script: Some(Box::new(ScriptEvent {
+                slot,
+                active,
+                attempted,
+                line_text,
+                recovered: None,
+                generation: self.generation,
+            })),
             kind: Kind::Script(phase),
             entity,
             reference,
@@ -195,6 +275,7 @@ impl PlayLog {
             self.push(Issue {
                 scene: self.scene.clone(),
                 kind: Kind::Missing(slot),
+                script: None,
                 entity: world.entity(key),
                 reference: path.into(),
                 source: None,

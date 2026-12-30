@@ -35,13 +35,13 @@ impl CookedFile {
         Self {
             path: path.to_owned(),
             size: bytes.len() as u64,
-            hash: digest(bytes),
+            hash: crate::content_digest(bytes),
         }
     }
 
     // 增量复用与运行时读盘都必须核对原文，只比大小会漏掉等长替换。
     pub(super) fn matches_bytes(&self, bytes: &[u8]) -> bool {
-        bytes.len() as u64 == self.size && digest(bytes) == self.hash
+        bytes.len() as u64 == self.size && crate::content_digest(bytes) == self.hash
     }
 
     pub(super) fn read_verified(&self, dir: &Path) -> Result<Vec<u8>, String> {
@@ -452,7 +452,7 @@ fn signature(manifest: &CookManifest) -> String {
         &manifest.files,
     ))
     .expect("清单的所有字段都可序列化");
-    digest(&data)
+    crate::content_digest(&data)
 }
 
 pub(super) fn verify_files(out: &Path, manifest: &CookManifest) -> Result<(), Vec<String>> {
@@ -574,10 +574,4 @@ pub(super) fn check_entries<'a>(
         }
     }
     Ok(())
-}
-
-// 大模型被淘汰后每次重读都要复核。让库按 CPU 选择向量化实现，避免逐字节串行累乘。
-// 这里的无密钥摘要检测内容变化，不能代替原生插件的独立授权。
-fn digest(bytes: &[u8]) -> String {
-    blake3::hash(bytes).to_hex().to_string()
 }
