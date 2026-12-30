@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import time
 
 FIRST = "scenes/跳台关.json"
 END = "scenes/通关 画面.json"
@@ -72,13 +73,19 @@ def reopen_windows(editor, project, folder):
             if use_recent:
                 click(114, 20)  # 工程
                 click(1210, 421)  # 最近工程的第一行
-            check_window()
+            # 载入工程和下一次绘制完成后才更新标题。只等已投递的打开操作，不重试点击。
             title = C.create_unicode_buffer(2048)
-            U.GetWindowTextW(hwnd, title, len(title))
-            assert str(root) in title.value and "Standalone" in title.value, title.value
+            deadline = time.monotonic() + 10
+            while True:
+                check_window()
+                U.GetWindowTextW(hwnd, title, len(title))
+                if str(root) in title.value and "Standalone" in title.value:
+                    break
+                assert time.monotonic() < deadline, title.value
+                time.sleep(0.1)
             if not use_recent:
                 click(198, 20)  # 场景管理
-                click(1075, 537)  # 设为入口
+                click(1075, 562)  # 设为入口
                 click(1210, 468)  # 保存设置
                 assert f'entry_scene: "{END}"' in (root / "project.xgc").read_text(encoding="utf-8")
             else:

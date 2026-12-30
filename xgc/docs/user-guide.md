@@ -178,7 +178,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 **让角色响应按键。** 新工程都会登记[基础键位](../crates/xgc-store/src/project/input.ron)。WASD 控制 `MoveY` 和 `MoveX`，空格触发 `Jump`，E 触发 `Interact`，R 触发 `Rescue`。角色如何响应由[挂载的脚本](#挂载和定位-lua-脚本)决定。要把默认跳跃改成 J，停止 Play，把工程根目录 `input.ron` 中的 `Key(Space)` 改成 `Key(KeyJ)`，保存后重新 Play 并导出。用 `{key:Jump}` 编写[六语提示](#六语界面)，玩家改键后提示也会更新。若已有个人改键，可在设置中恢复默认再验证。
 
-**入口和顺序分开设置。** 在 **Scenes** 点 **Set Startup** 再 **Save Settings**，下次打开工程时会进入这一关。用 **Up**、**Down** 改变从零开始的关卡索引。**Exclude** 保留文件和页签，仍可按名称加载，点 **Include** 可重新追加。取消会丢弃本次设置。若其他窗口修改了清单，先保存场景草稿再重新打开工程。
+**入口和顺序分开设置。** 点 **Scenes**，用 **Set Startup** 指定下次打开工程的场景。拖动场景名或左侧六点手柄，蓝线标出插入位置。拖到列表上下缘可滚动，按 `Esc` 或松到列表外取消这次拖动。也可用 **Up** 和 **Down** 调整索引。点 **Save Settings** 写入，**Cancel** 放弃整个列表草稿。若其他窗口修改了清单，先保存场景草稿再重新打开工程。
+
+**in package** 统计全部登记场景。**indexed** 只统计能用从零开始的数字索引加载的场景。**Exclude** 移除索引，标为 **By name** 的场景仍会入包，可按名称加载，也可保留 **Startup** 标记。**Include** 把它追加到索引末尾。
 
 ### 用收集关制作第一关
 

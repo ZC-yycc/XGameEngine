@@ -491,9 +491,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_f
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib recent_sources_three_sizes -- --ignored
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_workflow_at_three_widths -- --ignored
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$env:XGC_CREATE_OUTPUT-check" --windows
+$env:XGC_ORDER_OUTPUT = (New-Item -ItemType Directory -Path "$env:XGC_CREATE_OUTPUT-order").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_drag_at_three_sizes -- --ignored
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_order.py $env:XGC_ORDER_OUTPUT "$env:XGC_ORDER_OUTPUT-check" --bin xgc/target/debug --windows
 ```
 
 [复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
+
+[场景排序](../../crates/xgc-editor/src/app/hierarchy_tests/projects/order.rs)另建三份四场景工程。检查 `scene-list`、`scene-preview`、`scene-drop`、`scene-side`、`scene-max`、`scene-unindexed` 的拖动线、启动标记和数量。[回放脚本](scripts/verify_order.py)读包内清单，逐个按名对照启动与回放。Windows 的 `--windows` 会短暂置前测试窗口并操作鼠标，分别取消和保存一次换序，在副本上检查仅清单变化。省略该选项可以只做打包和选关对照。
 
 ## 从空目录制作收集关
 

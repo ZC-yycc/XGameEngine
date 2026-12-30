@@ -22,7 +22,7 @@
 - [x] [最近工程检索、固定、来源与重定位](xgc/docs/user-guide.md#打开与重新定位工程)
 - [x] [模板相机预览、试玩快捷键、收集关路线编辑和跨进程试玩](xgc/acceptance/m3-mouse/README.md#从空目录制作收集关)
 - [x] [新工程键位登记、Play 改键与组包校验](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
-- [x] [场景登记、显式入口与构建顺序](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
+- [x] [场景登记、显式入口、入包状态与构建顺序拖动](xgc/acceptance/m3-mouse/README.md#从空目录到两个场景)
 - [x] [材质选择、拖放、预览与引用定位](xgc/acceptance/m3-mouse/README.md#材质绑定与引用定位)
 - [x] [模型选择、几何预览、引用定位与换模后拾取](xgc/acceptance/m3-mouse/README.md#模型绑定与几何复验)
 - [x] [Lua 脚本挂载、排序、源码预览与逐项反查](xgc/acceptance/m3-mouse/README.md#脚本挂载与切场)
