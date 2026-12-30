@@ -148,6 +148,7 @@ impl WindowInput {
     /// 工作窗口失焦时清空捕获，已按住的键只发一次松开。
     /// 返回游戏不能把在搜索框里按住的键当作新的按下。
     pub fn release(&mut self, ctx: &egui::Context) {
+        self.wait_for_neutral = true;
         self.blocked_keys.clear();
         ctx.input(|i| self.blocked_keys.extend(i.keys_down.iter().copied()));
         let previous = std::mem::take(&mut self.gameplay);
@@ -169,14 +170,16 @@ impl WindowInput {
                     .iter()
                     .any(|event| matches!(event, Event::WindowFocused(false)))
             {
+                // egui 的窗口失焦会取消未消费的键鼠边沿，不得再合成一次松开。
                 self.gameplay.keys.clear();
                 self.gameplay.mouse.clear();
-                self.pointer = None;
-                self.pointer_delta = [0.0; 2];
-                self.scroll = [0.0; 2];
-                self.discard_edges();
-                self.primary_down = false;
+                self.lose_focus();
                 return;
+            }
+            if viewport.is_some() {
+                self.poll_controller();
+            } else {
+                self.set_pad(None);
             }
             self.blocked_keys.retain(|key| input.key_down(*key));
             let next_pointer = input.pointer.hover_pos().and_then(|pos| {

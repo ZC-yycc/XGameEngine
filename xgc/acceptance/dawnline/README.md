@@ -20,6 +20,12 @@ python -B -X utf8 xgc/acceptance/dawnline/route.py dist/XGC "tmp/dawn-$run"
 
 Windows CI 跑上述命令。独占 GPU 时换新目录并加 `--gpu`，对照完整路线第 1、135、507 步和坏档第 20 步的 PNG 和 HUD 原文。查看 `results.json`、两侧同名的 `trace.txt` 和日志。
 
+## 手柄输入
+
+在仓库根用同版播放器执行 `python -B -X utf8 xgc/acceptance/dawnline/pad_route.py <xgc-player.exe> <新输出目录> --gpu`。[脚本](pad_route.py)只修改工程副本中的输入表。先用键盘跑完整路线，再用左摇杆和 South 重放，核对三座信标和抵达终点的事件、每步轨迹、三张画面及 HUD 文本。另用脚本副本检查 Lua 查询、同一步短按、模拟轴和断开时仅释放一次。
+
+实机另验。Windows 下将输出目录的 Dawnline 副本分别在编辑器 **Game** 与独立播放器中运行。连接 XInput 手柄，推住左摇杆后切换到其他窗口再返回，拔插后也重复。角色须保持静止，回中后重新推动才移动。用下方面键起跳，走完全程。不要把自动回放当成实物插拔结果。
+
 ## 核对交接包
 
 **构建端。** 在健康的 Windows 机器上完成[源码与包](#源码与包)复验。命令成功退出后使用本轮输出的 `交接/Dawnline-Windows.zip`。脚本在回放结束后复查安装目录和 ZIP，再把 `待验` 改名为 `交接`。保留失败现场，换新目录重跑。不要分发整个验收目录，里面有工程和测试存档。

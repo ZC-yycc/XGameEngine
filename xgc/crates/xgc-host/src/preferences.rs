@@ -205,6 +205,8 @@ pub fn binding_labels(map: &InputMap) -> std::collections::BTreeMap<String, Stri
 pub(crate) fn binding_label(binding: &Binding) -> String {
     match binding {
         Binding::Key(key) => key_label(*key),
+        Binding::Pad(button) => format!("Pad {button:?}"),
+        Binding::Analog(axis) => format!("Pad {axis:?}"),
         Binding::Mouse(button) => match button {
             xgc_sim::MouseButton::Left => "LMB",
             xgc_sim::MouseButton::Right => "RMB",

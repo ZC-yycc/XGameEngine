@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use xgc_host::{window::WindowInput, ScriptedRunner};
 use xgc_render::GpuContext;
-use xgc_sim::KeyCode;
+use xgc_sim::{KeyCode, PadAxis, PadButton, PadState};
 use xgc_world::{Name, UiElement};
 
 use crate::{
@@ -23,12 +23,14 @@ struct Edge {
 enum Action {
     Key(KeyCode, bool),
     Pointer([u32; 2], Option<bool>),
+    Pad(Option<PadState>),
 }
 
 impl Action {
     fn feed(&self, input: &mut WindowInput) {
         match *self {
             Self::Key(key, pressed) => input.key(key, pressed),
+            Self::Pad(ref pad) => input.set_pad(pad.clone()),
             Self::Pointer(point, pressed) => {
                 input.move_to(Some(point.map(|px| px as f32)));
                 if let Some(pressed) = pressed {
@@ -65,6 +67,7 @@ impl Recording {
         let mut edges = Vec::new();
         let mut viewport = None;
         let mut language = None;
+        let mut pad: Option<PadState> = None;
         let mut previous = 1;
         for (line, row) in rows {
             let fields = row.split_whitespace().collect::<Vec<_>>();
@@ -104,6 +107,36 @@ impl Recording {
                 _ => Err(format!("回放第 {line} 行边沿须为 down 或 up")),
             };
             let action = match fields.as_slice() {
+                [_, "pad", "connect"] if pad.is_none() => {
+                    pad = Some(PadState::default());
+                    Action::Pad(pad.clone())
+                }
+                [_, "pad", "disconnect"] if pad.is_some() => {
+                    pad = None;
+                    Action::Pad(None)
+                }
+                [_, "pad", name, direction] if pad.is_some() => {
+                    let button = PadButton::parse(name)
+                        .ok_or_else(|| format!("回放第 {line} 行未知手柄键：{name}"))?;
+                    let state = pad.as_mut().unwrap();
+                    state.set_button(button, pressed(direction)?);
+                    Action::Pad(pad.clone())
+                }
+                [_, "axis", name, value] if pad.is_some() => {
+                    let axis = PadAxis::parse(name)
+                        .ok_or_else(|| format!("回放第 {line} 行未知手柄轴：{name}"))?;
+                    let raw = value
+                        .parse::<i16>()
+                        .map_err(|_| format!("回放第 {line} 行轴值应为带符号 16 位整数"))?;
+                    pad.as_mut()
+                        .unwrap()
+                        .set_axis(axis, raw)
+                        .map_err(|err| format!("回放第 {line} 行：{err}"))?;
+                    Action::Pad(pad.clone())
+                }
+                [_, "pad" | "axis", ..] => {
+                    return Err(format!("回放第 {line} 行手柄未连接、重复连接或格式错误"))
+                }
                 [_, key, direction] => Action::Key(
                     crate::keys::recording(key)
                         .ok_or_else(|| format!("回放第 {line} 行不支持键名：{key}"))?,
@@ -126,7 +159,7 @@ impl Recording {
                         },
                     )
                 }
-                _ => return Err(format!("回放第 {line} 行须为键盘或指针事件")),
+                _ => return Err(format!("回放第 {line} 行须为键盘、手柄或指针事件")),
             };
             edges.push(Edge { step, action });
             previous = step;
@@ -347,6 +380,8 @@ pub fn run_headless(
     Ok(stats)
 }
 
+#[cfg(test)]
+mod pad_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

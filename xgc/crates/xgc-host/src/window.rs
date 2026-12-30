@@ -2,6 +2,8 @@
 
 use xgc_sim::{InputEdge, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
 use xgc_world::{HostUiInput, UiPointerEdge};
+#[cfg(windows)]
+mod controller;
 mod settings;
 pub use settings::{words, BindingRow, SaveChoice, SettingsMenu};
 #[cfg(feature = "editor-window")]
@@ -19,6 +21,9 @@ pub struct WindowInput {
     #[cfg(feature = "editor-window")]
     blocked_keys: Vec<egui::Key>,
     gameplay: InputState,
+    #[cfg(windows)]
+    controller: controller::Controller,
+    wait_for_neutral: bool,
     gameplay_edges: Vec<InputEdge>,
     pressed_mouse_in_viewport: [bool; 3],
     pointer: Option<[f32; 2]>,
@@ -34,6 +39,66 @@ pub struct WindowInput {
 }
 
 impl WindowInput {
+    /// 仅在接收游玩输入的窗口调用。自动回放不轮询本机设备。
+    pub fn poll_controller(&mut self) {
+        #[cfg(windows)]
+        {
+            let pad = self.controller.poll();
+            self.set_pad(pad);
+        }
+    }
+
+    /// 从操作角色切到菜单或恢复时，持续按住的手柄控件必须先释放。
+    pub fn clear_pad_context(&mut self) {
+        if let Some(pad) = &self.gameplay.pad {
+            self.wait_for_neutral |= !pad.is_neutral();
+            self.gameplay.pad = Some(Default::default());
+        }
+    }
+
+    /// 逐次提交设备采样，固定步之间的短按和拔出时的释放都必须保留。
+    pub fn set_pad(&mut self, mut pad: Option<xgc_sim::PadState>) {
+        if let Some(sample) = &mut pad {
+            if self.wait_for_neutral {
+                self.wait_for_neutral = !sample.is_neutral();
+                *sample = Default::default();
+            }
+        } else if self.gameplay.pad.is_some() {
+            self.wait_for_neutral = true;
+        }
+        if self.gameplay.pad == pad {
+            return;
+        }
+        let old = InputState {
+            pad: self.gameplay.pad.take(),
+            ..Default::default()
+        };
+        let next = InputState {
+            pad,
+            ..Default::default()
+        };
+        let first = self.gameplay_edges.len();
+        next.append_edges_since(&old, &mut self.gameplay_edges);
+        self.gameplay.pad = next.pad;
+        for edge in &self.gameplay_edges[first..] {
+            use xgc_sim::PadButton::*;
+            if let InputEdge::Pad {
+                button,
+                pressed: true,
+            } = edge
+            {
+                match button {
+                    South => self.confirm = true,
+                    DpadUp => self.navigation = Some("up"),
+                    DpadDown => self.navigation = Some("down"),
+                    DpadLeft => self.navigation = Some("left"),
+                    DpadRight => self.navigation = Some("right"),
+                    _ => {}
+                }
+            }
+        }
+    }
+
     /// 原生窗口在物理像素空间中命中，与绘制尺寸保持一致。
     pub fn resize(&mut self, size: [u32; 2]) {
         let next = (size != DEFAULT_UI_VIEWPORT).then_some(size);
@@ -45,6 +110,7 @@ impl WindowInput {
     }
 
     pub fn lose_focus(&mut self) {
+        self.wait_for_neutral = true;
         self.discard_edges();
         let previous = std::mem::take(&mut self.gameplay);
         self.gameplay

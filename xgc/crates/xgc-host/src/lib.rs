@@ -300,7 +300,12 @@ impl ScriptedRunner {
             pointer,
         ));
         input.discard_gameplay_edges();
-        self.step_with_ui_input(input.take_ui_input())
+        let paused = self.runtime.game_paused();
+        let result = self.step_with_ui_input(input.take_ui_input());
+        if paused != self.runtime.game_paused() {
+            input.clear_pad_context();
+        }
+        result
     }
 
     pub fn discard_action_edges(&mut self) {
@@ -370,7 +375,21 @@ impl ScriptedRunner {
             mouse_pos: pointer.0,
             mouse_delta: pointer.1,
             scroll: pointer.2,
-            pads: Vec::new(),
+            pads: state
+                .pad
+                .iter()
+                .map(|pad| xgc_script::PadInput {
+                    buttons: pad
+                        .buttons()
+                        .iter()
+                        .map(|b| b.script_name().to_owned())
+                        .collect(),
+                    axes: xgc_sim::PadAxis::ALL
+                        .iter()
+                        .map(|&a| (a.script_name().to_owned(), pad.axis(a)))
+                        .collect(),
+                })
+                .collect(),
             touches: Vec::new(),
         }
     }

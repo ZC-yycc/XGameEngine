@@ -1,4 +1,7 @@
-//! 输入映射：解析项目 `input.ron`，把按键 / 鼠标状态折叠成动作与轴。
+//! 输入映射：解析项目 `input.ron`，把键鼠和手柄状态折叠成动作与轴。
+
+mod pad;
+pub use pad::{PadAxis, PadButton, PadState};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +98,8 @@ pub enum Binding {
     Key(KeyCode),
     Mouse(MouseButton),
     Combo(Combo),
+    Pad(PadButton),
+    Analog(PadAxis),
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -117,6 +122,7 @@ pub struct InputMap {
 pub struct InputState {
     pub keys: BTreeSet<KeyCode>,
     pub mouse: BTreeSet<MouseButton>,
+    pub pad: Option<PadState>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -129,6 +135,10 @@ pub enum InputEdge {
     },
     Mouse {
         button: MouseButton,
+        pressed: bool,
+    },
+    Pad {
+        button: PadButton,
         pressed: bool,
     },
 }
@@ -145,6 +155,17 @@ impl InputState {
     pub fn append_edges_since(&self, previous: &Self, edges: &mut Vec<InputEdge>) {
         let modifiers = self.modifiers();
         for (current, other, pressed) in [(self, previous, true), (previous, self, false)] {
+            if let Some(pad) = &current.pad {
+                for &button in pad.buttons() {
+                    if !other
+                        .pad
+                        .as_ref()
+                        .is_some_and(|p| p.buttons().contains(&button))
+                    {
+                        edges.push(InputEdge::Pad { button, pressed });
+                    }
+                }
+            }
             edges.extend(
                 current
                     .keys
@@ -183,7 +204,18 @@ impl InputMap {
     }
 
     pub fn parse_ron(text: &str) -> Result<Self, String> {
-        ron::from_str(text).map_err(|err| format!("输入映射解析失败：{err}"))
+        let map: Self = ron::from_str(text).map_err(|err| format!("输入映射解析失败：{err}"))?;
+        for (name, bindings) in &map.actions {
+            if bindings
+                .iter()
+                .any(|binding| matches!(binding, Binding::Analog(_)))
+            {
+                return Err(format!(
+                    "动作 {name} 不能使用连续轴，请改用 Pad 按钮或在 axes 内声明 Analog"
+                ));
+            }
+        }
+        Ok(map)
     }
 
     pub fn action_names(&self) -> Vec<String> {
@@ -212,7 +244,9 @@ impl InputMap {
         for edge in edges.iter().copied() {
             if bindings.iter().any(|binding| matches_edge(binding, edge)) {
                 match edge {
-                    InputEdge::Key { pressed, .. } | InputEdge::Mouse { pressed, .. } => {
+                    InputEdge::Key { pressed, .. }
+                    | InputEdge::Mouse { pressed, .. }
+                    | InputEdge::Pad { pressed, .. } => {
                         action.pressed |= pressed;
                         action.released |= !pressed;
                     }
@@ -222,7 +256,7 @@ impl InputMap {
         action
     }
 
-    /// 正负都按下时归零，避免轴抖动。
+    /// 数字键优先，正负同时按下归零。否则取幅值最大的模拟输入，反向列表反转符号。
     pub fn axis_value(&self, name: &str, state: &InputState) -> f32 {
         let Some(axis) = self.axes.get(name) else {
             return 0.0;
@@ -232,7 +266,24 @@ impl InputMap {
         match (positive, negative) {
             (true, false) => 1.0,
             (false, true) => -1.0,
-            _ => 0.0,
+            (true, true) => 0.,
+            (false, false) => {
+                let Some(pad) = &state.pad else {
+                    return 0.;
+                };
+                let mut value = 0_f32;
+                for (bindings, sign) in [(&axis.positive, 1.), (&axis.negative, -1.)] {
+                    for binding in bindings {
+                        if let Binding::Analog(axis) = binding {
+                            let v = pad.axis(*axis);
+                            if v.abs() > value.abs() {
+                                value = v * sign;
+                            }
+                        }
+                    }
+                }
+                value
+            }
         }
     }
 }
@@ -247,6 +298,11 @@ fn held(binding: &Binding, state: &InputState) -> bool {
     match binding {
         Binding::Key(key) => state.keys.contains(key),
         Binding::Mouse(button) => state.mouse.contains(button),
+        Binding::Pad(button) => state
+            .pad
+            .as_ref()
+            .is_some_and(|pad| pad.buttons().contains(button)),
+        Binding::Analog(_) => false,
         Binding::Combo(combo) => {
             state.keys.contains(&combo.key) && combo.matches(state.modifiers())
         }
@@ -257,6 +313,7 @@ fn matches_edge(binding: &Binding, edge: InputEdge) -> bool {
     match (binding, edge) {
         (Binding::Key(key), InputEdge::Key { code, .. }) => *key == code,
         (Binding::Mouse(expected), InputEdge::Mouse { button, .. }) => *expected == button,
+        (Binding::Pad(expected), InputEdge::Pad { button, .. }) => *expected == button,
         (
             Binding::Combo(combo),
             InputEdge::Key {

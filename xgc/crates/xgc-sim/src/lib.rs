@@ -54,6 +54,7 @@ pub use character_kcc::{
 };
 pub use input::{
     ActionInput, Axis, Binding, Combo, InputEdge, InputMap, InputState, KeyCode, MouseButton,
+    PadAxis, PadButton, PadState,
 };
 pub use mixer::{audio_pitch, write_wav_mono, SoftwareMixer, PITCH_RANGE};
 pub use particles::{ParticleStats, ParticleSystem};

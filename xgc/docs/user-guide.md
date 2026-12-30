@@ -125,7 +125,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. **Project** 可改工程显示名，保留原目录和用于关联存档的 **Game ID**。
 3. **Graphics** 可选 ACES 或 Off。关闭色调映射仍应用曝光。**LOD bias** 调整细节层级切换距离，非正值使用首个可用层级。
 4. **Quality** 从设备自动值或 Low、Medium、High 开始。可分别指定 MSAA、阴影尺寸和 LOD 倍率。选 **Automatic** 或取消 **Override** 可撤掉对应覆盖。下方显示结合设备能力解析出的默认值，灯光仍可指定自己的阴影尺寸。
-5. **Input** 填已有 RON 文件的工程相对路径，点 **Check Bindings** 核对动作、组合键与轴的正负方向。**Clear Map** 解除引用，原文件保留。修改映射内容仍需编辑该文件。更换路径后保存会再次读取文件，若解析失败，可修好文件再保存。
+5. **Input** 填已有 RON 文件的工程相对路径，点 **Check Bindings** 核对动作、组合键、[手柄](#手柄输入)与轴的正负方向。**Clear Map** 解除引用，原文件保留。修改映射内容仍需编辑该文件。更换路径后保存会再次读取文件，若解析失败，可修好文件再保存。
 6. **Physics** 选第 0 至 31 层，可命名并逐项勾选允许接触的层。**All** 或 **None** 只改所选层发出的许可。显示 **Blocked by target** 时，切到对方层检查它是否也允许当前层。
 7. **Content** 可改模型、纹理、音频、预制体、脚本和可选着色器目录。**Add Search Path** 增加搜索位置，按从上到下的顺序查找。用 **Up**、**Down** 调整优先级，**Remove** 取消收录。请填工程内现有目录，避免重复。保存后刷新资源索引，文件保持原位。
 8. 点 **Save Project Settings** 写入工程清单并更新视口。点 **Cancel** 放弃本次工程设置修改。两者都不保存或撤销场景内容。工程设置和场景列表的草稿可从底栏的 **Settings draft**、**Scene List draft** 找回。
@@ -490,6 +490,21 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 窗口游玩时，画面上方会在写入成功后短暂显示“进度已保存”。如果写盘失败，游戏会暂停。检查可用空间、用户目录写入权限以及是否有其他程序占用存档，再点 **重试保存**。重试写入失败当时的进度，即使画面已经切到通关场景也不会重跑关卡。**不保存，继续游戏** 会放弃本次写入。下一次存档成功前退出，会丢失尚未保存的进度。编辑器 Play 的错误见 [Play 诊断](#查看-play-诊断)。
 
 如果写入失败的提示还在，点窗口关闭按钮或按 `Alt+F4` 会要求确认。选 **保存并退出** 后，写入成功才会关窗。再次失败时可以处理存储问题后重试。**取消退出** 会回到原提示，保留待保存的进度。**不保存，退出游戏** 会放弃本次进度，下次只能从上次成功保存的位置继续。没有待处理的写入失败时，关窗仍会直接退出。
+
+### 手柄输入
+
+在工程的 `input.ron` 里可以为同一个动作保留键鼠和手柄绑定。用 **Project Settings → Input → Check Bindings** 查看结果。以下示例用空格或手柄下方的面键跳跃，用 A、D 或左摇杆左右移动。
+
+```ron
+InputMap(
+    actions: {"Jump": [Key(Space), Pad(South)]},
+    axes: {"MoveX": (positive: [Key(KeyD), Analog(LeftX)], negative: [Key(KeyA)])},
+)
+```
+
+- [Pad 按钮和 Analog 轴名称](../crates/xgc-sim/src/input/pad.rs)区分大小写。动作只接受离散输入。连续轴写入正向列表时保留符号，写入负向列表时反向。数字键优先，两端一起按时归零。摇杆向上、向右为正。
+- Windows 下聚焦 **Game** 或独立游戏窗口。当前自动选择首台可用的 XInput 手柄，方向键可导航游戏 HUD，下方面键可确认。重获焦点或换手柄后先松开按键并让摇杆回中。游戏内暂停与继续时也要释放持续输入。
+- 无头或实窗[回放](../acceptance/m2-course/README.md#回放手柄输入)只采用记录中的设备。脚本也可直接[查询手柄](../../Docs/脚本API.md#45-输入)。
 
 ### 玩家设置
 

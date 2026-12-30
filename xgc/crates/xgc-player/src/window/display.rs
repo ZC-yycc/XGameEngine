@@ -177,6 +177,9 @@ impl Screen {
                 now.saturating_duration_since(previous)
             });
         let before = player.frames;
+        if player.replay.is_none() && !player.modal() && self.window.has_focus() {
+            player.input.poll_controller();
+        }
         let wait = player.tick(elapsed).unwrap_or(Duration::from_millis(50));
         let runner = player.runner.as_ref().ok_or("窗口没有运行世界")?;
         let renderer = player.renderer.as_mut().ok_or("窗口没有渲染器")?;

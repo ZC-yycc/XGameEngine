@@ -771,6 +771,7 @@ impl<'a> EditorApp<'a> {
                 self.play_audio.clear();
             }
             self.play_input.discard_edges();
+            self.play_input.clear_pad_context();
             return;
         }
         let elapsed = self

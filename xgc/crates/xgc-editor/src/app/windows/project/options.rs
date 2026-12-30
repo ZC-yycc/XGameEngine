@@ -159,6 +159,8 @@ fn bindings(list: &[Binding]) -> String {
     list.iter()
         .map(|binding| match binding {
             Binding::Key(key) => format!("{key:?}"),
+            Binding::Pad(button) => format!("Pad {button:?}"),
+            Binding::Analog(axis) => format!("Analog {axis:?}"),
             Binding::Mouse(key) => format!("Mouse {key:?}"),
             Binding::Combo(combo) => {
                 let mut keys = String::new();

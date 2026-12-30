@@ -31,7 +31,7 @@ flate2 = "1"
 
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8.9"
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_XboxController"] }
 
 # S5 通过真实窗口的交换链测量合成和 present，运行时宿主不引入窗口依赖。
 [target.'cfg(windows)'.dev-dependencies]
