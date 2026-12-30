@@ -100,6 +100,8 @@ impl Overlay {
     ) {
         let [x, y, w, h] = self.rect(rect);
         let focused = action.is_some() && action == self.focus;
+        // 按钮和有底色的提示居中，透明背景的字段名沿面板左侧对齐。
+        let centered = action.is_some() || bg[3] > 0.;
         let element = UiElement {
             offset_min: [x, y],
             offset_max: [x + w, y + h],
@@ -107,7 +109,7 @@ impl Overlay {
             text: text.to_owned(),
             text_size: size * self.scale,
             text_color: fg,
-            text_align: if action.is_some() { "center" } else { "left" }.into(),
+            text_align: if centered { "center" } else { "left" }.into(),
             border_color: ACCENT,
             border_width: if focused { 2. * self.scale } else { 0. },
             corner_radius: if rect[2] > 800. && rect[3] > 620. {
@@ -115,11 +117,7 @@ impl Overlay {
             } else {
                 7. * self.scale
             },
-            padding: if action.is_some() {
-                5. * self.scale
-            } else {
-                0.
-            },
+            padding: if centered { 5. * self.scale } else { 0. },
             ..Default::default()
         };
         self.world.spawn((element, UiLayout::default()));
@@ -423,33 +421,34 @@ impl PlayerApp {
         } else if let Some(prefs) = self.settings.values() {
             ui.settings(self, prefs);
         } else {
-            let notice = if runner.preferences_error().is_some() {
-                Some(settings_warning(lang).to_owned())
+            let (text, width) = if runner.preferences_error().is_some() {
+                (settings_warning(lang).to_owned(), 536.)
             } else if self
                 .saved_at
                 .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
             {
-                Some(saved_label(lang).to_owned())
+                (saved_label(lang).to_owned(), 248.)
             } else if self.menu.stats {
-                Some(player_status(
-                    lang,
-                    runner.current_scene().as_deref(),
-                    self.frames,
-                    runner.world().len(),
-                ))
+                (
+                    player_status(
+                        lang,
+                        runner.current_scene().as_deref(),
+                        self.frames,
+                        runner.world().len(),
+                    ),
+                    536.,
+                )
             } else {
-                None
+                return ui;
             };
-            if let Some(text) = notice {
-                ui.item(
-                    [-300., -300., 600., 48.],
-                    &text,
-                    18.,
-                    INK,
-                    [0.014, 0.024, 0.041, 0.95],
-                    None,
-                );
-            }
+            ui.item(
+                [-width * 0.5, -300., width, 48.],
+                &text,
+                18.,
+                INK,
+                [0.014, 0.024, 0.041, 0.95],
+                None,
+            );
         }
         ui
     }

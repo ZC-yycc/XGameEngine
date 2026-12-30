@@ -113,6 +113,20 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     fs::remove_file(&blocker).unwrap();
     app.resolve_save(window::SaveChoice::Retry);
     assert!(!app.awaiting_save_choice() && app.saved_at.is_some());
+    // 破晓航线的 1280 像素实窗里，左上角目标面板到 x=338，保存反馈需与它分开。
+    for [width, height] in [[1280, 720], [1440, 900], [1920, 1080]] {
+        let ui = app.overlay([width, height]);
+        let mut labels = 0;
+        ui.world.for_each::<xgc_world::UiElement>(|_, item| {
+            if !item.text.is_empty() {
+                labels += 1;
+                assert!(item.offset_min[0] >= 354., "保存提示盖住了关卡目标");
+                assert_eq!(item.text_align, "center");
+                assert!((item.offset_min[0] + item.offset_max[0] - width as f32).abs() < 0.01);
+            }
+        });
+        assert_eq!(labels, 1);
+    }
     let saved = xgc_store::read_save(&profile, "level").unwrap();
     assert_eq!(saved.entities[0].position, [3., 4., 5.]);
     assert_eq!(app.frames, 1);
