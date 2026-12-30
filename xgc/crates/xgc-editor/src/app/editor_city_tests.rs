@@ -467,3 +467,67 @@ fn editor_city_50k() {
     assert_eq!(ui.world().state_hash(), fixture.initial_hash);
     println!("s6 final_hash={:016x}", fixture.initial_hash);
 }
+
+#[test]
+#[ignore = "生成 S6 城市，核对投影命中数和场景内容"]
+fn marquee_s6_full_and_half_city() {
+    use xgc_render::{look_at_rh, mul, orthographic_rh, MeshCache, Renderer};
+    let fixture = Fixture::write();
+    let state = EditorState::open(&fixture.root).unwrap();
+    let world = state.world();
+    let snapshot = world.state_hash();
+    assert_eq!(snapshot, fixture.initial_hash);
+    let mut renderer = Renderer::new(MeshCache::new(&fixture.root));
+    let eye = [0., 0., 105.];
+    let view = mul(
+        orthographic_rh(-60., 60., -60., 60., 0.1, 250.),
+        look_at_rh(eye, [0.; 3], [0., 1., 0.]),
+    );
+    for (right, count) in [(1., MESHES), (0., MESHES / 2)] {
+        let start = Instant::now();
+        let ids = renderer
+            .enclosed_meshes(world, (view, eye), [-1., -1.], [right, 1.], |_| true)
+            .unwrap();
+        eprintln!(
+            "S6 entities={} enclosed={} time={:?}",
+            world.len(),
+            ids.len(),
+            start.elapsed()
+        );
+        assert_eq!(ids.len(), count);
+        assert!(ids.windows(2).all(|p| p[0] < p[1]));
+    }
+    assert_eq!(snapshot, world.state_hash());
+}
+
+// 场景中的组织节点可能只有局部变换。其下没有局部变换的网格必须保留唯一的位姿。
+#[test]
+fn marquee_saved_world_pose_under_organizational_parent_round_trips() {
+    let scratch = crate::scratch::Scratch::new();
+    let path = scratch.0.join("map.json");
+    let mut world = World::new();
+    let parent = world.spawn((Transform::default(),));
+    let entity = world.entity(parent).unwrap();
+    let pose = GlobalTransform {
+        position: [-11., 3., 8.],
+        ..Default::default()
+    };
+    let key = world.spawn((
+        Parent { entity },
+        pose,
+        MeshRenderer {
+            model: "builtin://cube".into(),
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    save_world(&path, &world.world_data()).unwrap();
+    let mut state = EditorState::open(&path).unwrap();
+    assert_eq!(state.entity_position(id), Some(pose.position));
+    assert!(!state.is_dirty());
+    state.spawn_entity("Marker").unwrap();
+    state.save().unwrap();
+    assert_eq!(
+        EditorState::open(&path).unwrap().entity_position(id),
+        Some(pose.position)
+    );
+}

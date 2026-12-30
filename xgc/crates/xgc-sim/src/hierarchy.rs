@@ -309,11 +309,12 @@ impl HierarchySystem {
         hierarchy.gather(world);
         hierarchy.rebuild_topology();
         hierarchy.propagate();
-        for &(index, _) in &hierarchy.parent_first {
+        for &(index, parent) in &hierarchy.parent_first {
             let index = index as usize;
             let node = &hierarchy.nodes[index];
-            // 独立相机等实体可能只存世界位姿。没有局部变换和层级关系就没有派生依据。
-            if node.parent == NO_PARENT
+            // 组织父级未提供世界变换时，求解器同样按根处理。没有局部变换和派生子项时，
+            // 保留此实体唯一的世界位姿，避免仅打开再保存就把整批网格移到原点。
+            if parent == NO_PARENT_INDEX
                 && hierarchy.children[index].first.is_none()
                 && !world.has::<Transform>(node.key)
             {

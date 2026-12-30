@@ -87,6 +87,7 @@ impl EditorApp<'_> {
             || (!game_focus && ctx.wants_keyboard_input())
             || ctx.memory(|m| m.any_popup_open())
             || self.tree.menu_open
+            || self.marquee.is_some()
             || self.gizmo.is_some();
         // 游戏画面已取得按键时，仍允许用原快捷键停止试玩。编辑文本、弹窗和拖动期间不抢键。
         if !blocked {

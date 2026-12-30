@@ -116,6 +116,31 @@ impl Tree {
 }
 
 impl EditorApp<'_> {
+    pub(super) fn select_from_scene(&mut self, ids: Vec<EntityId>) {
+        if !ids.is_empty() {
+            self.tree.search = None;
+            self.object_query.clear();
+            self.tree.root_closed = false;
+            // 展开框内物体的父链，否则下一帧树会清掉被折叠分支中的多选。
+            if !self.tree.collapsed.is_empty() {
+                let mut seen = HashSet::new();
+                for &id in &ids {
+                    let mut child = id;
+                    while seen.insert(child) {
+                        let world = self.state.world();
+                        let Some(parent) = world.key(child).and_then(|k| world.get::<Parent>(k))
+                        else {
+                            break;
+                        };
+                        child = parent.entity;
+                        self.tree.collapsed.remove(&child);
+                    }
+                }
+            }
+        }
+        self.state.select_many(ids);
+    }
+
     pub(super) fn show_tree(&mut self) {
         use super::windows::Tab;
         self.immersive = false;

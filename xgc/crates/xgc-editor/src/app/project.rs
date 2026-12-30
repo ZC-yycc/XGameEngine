@@ -242,6 +242,7 @@ impl EditorApp<'_> {
         self.last_selection = None;
         self.original_color = None;
         self.reveal_field = None;
+        self.marquee = None;
         self.gizmo = None;
         self.orbit = Orbit::from_world(self.state.world());
     }

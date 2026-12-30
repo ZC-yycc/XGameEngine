@@ -116,6 +116,53 @@ impl Renderer {
             .position(|level| std::ptr::eq(level.model.as_str(), model))
     }
 
+    /// 框选只接收投影全部落在框内的可绘制网格，屏幕后方、被近远裁面切开的模型不进入结果。
+    /// 与单击共用相机、LOD、蒙皮、形变和禁选过滤。框选允许选中遮挡后的完整物体。
+    pub fn enclosed_meshes(
+        &mut self,
+        world: &World,
+        (matrix, eye): (Mat4, [f32; 3]),
+        min: [f32; 2],
+        max: [f32; 2],
+        include: impl Fn(EntityId) -> bool,
+    ) -> Result<Vec<EntityId>, GpuError> {
+        let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        list.retain_entities(include);
+        animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;
+        let mut hits = Vec::new();
+        for item in &list.items {
+            let Some(mesh) = self
+                .meshes
+                .get(&item.model)
+                .map_err(|e| GpuError::Mesh(e.to_string()))?
+            else {
+                continue;
+            };
+            let mvp = crate::camera::mul(matrix, item.transform);
+            let vertices = positions(mesh, item);
+            if vertices.len() < 3 || (!mesh.indices.is_empty() && mesh.indices.len() < 3) {
+                continue;
+            }
+            if triangles(&vertices, &mesh.indices)
+                .flatten()
+                .all(|[x, y, z]| {
+                    let [x, y, z, w] = transform_point(mvp, [x, y, z, 1.]);
+                    w.is_finite()
+                        && w > 0.
+                        && (0.0..=w).contains(&z)
+                        && (min[0] * w..=max[0] * w).contains(&x)
+                        && (min[1] * w..=max[1] * w).contains(&y)
+                })
+            {
+                hits.push(item.entity);
+            }
+        }
+        self.animated_poses.recycle(&mut list);
+        hits.sort_unstable();
+        hits.dedup();
+        Ok(hits)
+    }
+
     /// 输入 WebGPU 规范设备坐标，近远平面之间最近的三角形胜出。
     pub fn pick(
         &mut self,

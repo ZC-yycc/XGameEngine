@@ -18,6 +18,7 @@ mod gizmos;
 mod handles;
 mod hud;
 mod inspector;
+mod marquee;
 mod navigation;
 mod occlusion;
 mod outliner;
@@ -125,6 +126,7 @@ pub struct EditorApp<'a> {
     precise: precise::Precise,
     placement: Option<placement::Placement>,
     last_selection: Option<EntityId>,
+    marquee: Option<marquee::Marquee>,
     gizmo: Option<handles::Drag>,
     coordinates: handles::Coordinates,
     gizmo_mode: GizmoMode,
@@ -320,6 +322,7 @@ impl<'a> EditorApp<'a> {
             precise: Default::default(),
             placement: None,
             last_selection: None,
+            marquee: None,
             gizmo: None,
             coordinates: Default::default(),
             gizmo_mode: GizmoMode::Translate,
@@ -616,6 +619,14 @@ impl<'a> EditorApp<'a> {
         {
             self.placement = None;
         }
+        if self.windows.maximized()
+            || self.hud.is_some()
+            || !self.game.scene_visible
+            || self.state.is_playing()
+            || rect.is_none()
+        {
+            self.marquee = None;
+        }
         if self.windows.maximized() {
             self.gizmo = None;
             return Ok(());
@@ -659,6 +670,7 @@ impl<'a> EditorApp<'a> {
             && !self.state.is_playing()
             && self.orbit.compass_input(&response);
         if !over_compass
+            && self.marquee.is_none()
             && !over_preview
             && self.gizmo.is_none()
             && !self.pick_marker(&response, size)
@@ -699,6 +711,7 @@ impl<'a> EditorApp<'a> {
                     self.gizmo = None;
                 }
             }
+            self.box_select(&painter, &response, size, over_compass || over_preview);
             self.orbit.draw_compass(&painter, rect);
             if let Some(panel) = overlay {
                 self.paint_camera_preview(ui, panel);

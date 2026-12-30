@@ -105,6 +105,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - 核对 `turn` 的累计角、步长和提示。Esc 后保持选择，原先可重做的编辑仍可用。再转 210° 松手，对照枢轴相对分支中心的圆周位置。
 - 核对 `scale`、`uniform`、`single`。中心菱形和 X 方块分别拖到 1.5 倍，包围盒中心不动，各撤销一次恢复。
 
+## 场景框选
+
+沿用[多选与改父级](#多选与改父级)的三个环境变量，在仓库根目录运行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture marquee_ handle_drag_ scene_flags_compare
+```
+
+检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
+
 ## 多选与改父级
 
 从仓库根目录运行。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。

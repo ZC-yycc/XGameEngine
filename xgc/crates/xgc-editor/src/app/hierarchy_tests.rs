@@ -25,6 +25,7 @@ mod hud_buttons;
 mod inspector_target;
 mod instances;
 mod locate;
+mod marquee;
 mod materials;
 mod mixed;
 mod models;
