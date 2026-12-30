@@ -11,6 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use xgc_base::EntityId;
 use xgc_reflect::{Component, Value};
 
+mod group;
+
 fn change_parent(entity: EntityId, old: Option<EntityId>, target: Option<EntityId>) -> Command {
     match (old, target) {
         (_, None) => Command::RemoveComponent {
@@ -223,7 +225,7 @@ impl World {
                 }
             }
         }
-        self.reparent_transforms(&moving, target, &mut changes)?;
+        self.reparent_transforms(&moving, target, &mut changes, None)?;
         let plan = self.plan(changes);
         if !plan.is_valid() {
             return Err("Cannot apply the complete hierarchy change".into());
@@ -256,6 +258,7 @@ impl World {
         moving: &[EntityId],
         target: Option<EntityId>,
         changes: &mut Vec<Command>,
+        new_group: Option<EntityId>,
     ) -> Result<(), String> {
         let mut nodes = hierarchy_nodes(self);
         let involved = || moving.iter().copied().chain(target);
@@ -264,6 +267,9 @@ impl World {
             .entity_keys()
             .filter_map(|(_, k)| self.get::<Parent>(k).map(|p| p.entity))
             .collect();
+        if new_group.is_some_and(|id| self.key(id).is_some() || parents.contains(&id)) {
+            return Err("Group ID is already in use.".into());
+        }
         for id in involved() {
             let key = self.key(id).ok_or("Missing object")?;
             let Some(local) = self.get::<Transform>(key).copied() else {
@@ -287,7 +293,17 @@ impl World {
         }
         let before = propagate(&nodes, tops(&nodes, involved()))
             .map_err(|_| "Invalid current world transform")?;
-        let parent = target.and_then(|id| before.globals.get(&id).copied());
+        let parent = match new_group {
+            Some(id) => Some(group::insert(
+                id,
+                target,
+                moving,
+                &before.globals,
+                &mut nodes,
+                changes,
+            )?),
+            None => target.and_then(|id| before.globals.get(&id).copied()),
+        };
         for &id in moving {
             let Some(node) = nodes.get_mut(&id) else {
                 continue;
@@ -305,7 +321,7 @@ impl World {
             }
             changes.extend(local_commands(id, &node.local, &local));
             node.local = local;
-            node.parent = target;
+            node.parent = new_group.or(target);
         }
         let after = propagate(&nodes, tops(&nodes, involved()))
             .map_err(|_| "New world transform out of range")?;

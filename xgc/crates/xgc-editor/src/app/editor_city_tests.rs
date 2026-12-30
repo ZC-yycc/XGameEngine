@@ -531,3 +531,64 @@ fn marquee_saved_world_pose_under_organizational_parent_round_trips() {
         Some(pose.position)
     );
 }
+
+#[test]
+#[ignore = "使用 50,000 实体的 S6 临时场景，验证分组、变换和撤销"]
+fn scene_group_s6_detached_meshes_and_single_undo() {
+    use xgc_world::SelectionTransform;
+    let fixture = Fixture::write();
+    let mut app = EditorApp::new(
+        EditorState::open(&fixture.root).unwrap(),
+        Default::default(),
+    );
+    let world = app.state.world();
+    let mut meshes = world
+        .entity_keys()
+        .filter(|(_, k)| world.has::<MeshRenderer>(*k))
+        .map(|(id, _)| id)
+        .collect::<Vec<_>>();
+    meshes.sort_unstable();
+    assert_eq!(meshes.len(), MESHES);
+    let ids = vec![meshes[0], meshes[MESHES - 1]];
+    let initial = ids
+        .iter()
+        .map(|&id| app.state.entity_position(id).unwrap())
+        .collect::<Vec<_>>();
+    app.state.select_many(ids);
+    app.copy_object(None);
+    app.paste_object();
+    let roots = app.state.selection();
+    assert_eq!(app.state.world().len(), ENTITIES + 2);
+    let check = |app: &EditorApp<'_>, dx: f32| {
+        let mut actual = roots
+            .iter()
+            .map(|&r| app.state.entity_position(r).unwrap())
+            .collect::<Vec<_>>();
+        actual.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        for (i, mut expected) in initial.iter().copied().enumerate() {
+            expected[0] += dx;
+            assert_eq!(actual[i], expected);
+        }
+    };
+    check(&app, 0.);
+    app.group_objects();
+    let group = app.state.selected().unwrap();
+    assert_eq!(app.state.world().len(), ENTITIES + 3);
+    check(&app, 0.);
+    let plan = app
+        .state
+        .world()
+        .plan_selection_transform(&[group, roots[0]], SelectionTransform::Move([2., 0., 0.]))
+        .unwrap();
+    app.state.apply_edit_plan(&plan).unwrap();
+    check(&app, 2.);
+    assert!(app.state.undo().unwrap());
+    check(&app, 0.);
+    assert!(app.state.undo().unwrap());
+    assert!(app.state.world().key(group).is_none());
+    check(&app, 0.);
+    assert!(app.state.undo().unwrap());
+    assert_eq!(app.state.world().state_hash(), fixture.initial_hash);
+    assert!(!app.state.is_dirty() && !app.state.can_undo());
+    eprintln!("S6 {ENTITIES} restored. Copied {initial:?}");
+}

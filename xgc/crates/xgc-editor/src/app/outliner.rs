@@ -424,6 +424,7 @@ impl EditorApp<'_> {
                 }
                 row::Action::Copy => self.copy_object(Some(id)),
                 row::Action::Duplicate => self.duplicate_objects(Some(id)),
+                row::Action::Group => self.group_objects(),
                 row::Action::Rename => self.begin_name(id),
                 row::Action::Reveal => self.reveal_object(id),
                 row::Action::Root => match self.state.world().prefab_root(id) {

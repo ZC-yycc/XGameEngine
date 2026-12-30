@@ -8,6 +8,7 @@ pub(super) enum Action {
     Toggle(super::visibility::Column),
     Copy,
     Duplicate,
+    Group,
     Fold,
     Choose { focus: bool },
     Reveal,
@@ -208,6 +209,16 @@ impl Entry<'_> {
                     .clicked()
             {
                 action = Some(Action::Duplicate);
+                ui.close_menu();
+            }
+            if editable
+                && self.selected
+                && ui
+                    .button("Group Selection")
+                    .on_hover_text("Create a parent at the selection center    Ctrl+G")
+                    .clicked()
+            {
+                action = Some(Action::Group);
                 ui.close_menu();
             }
             if ui.button("Copy ID").clicked() {

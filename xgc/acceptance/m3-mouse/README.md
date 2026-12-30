@@ -115,6 +115,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
 
+## 场景分组
+
+沿用[多选与改父级](#多选与改父级)的串行设置及截图目录。三档检查 `menu`、`group`、`undo`。选择平台、平台中层和立柱，只产生一个容器并保留原父子关系与世界姿态。测试覆盖单次撤销、重做、保存重开、旋转与缩放过的共同父级、零缩放和误选实例子项。另在 S6 的 50,000 个实体中复制首尾网格到顶层，分组、移动 2 米、逐项撤销，核对坐标及最终世界摘要。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_group_ selection_clipboard_ selection_focus_frames child_snapshot_keeps paste_hidden
+```
+
 ## 整组复制与取景
 
 沿用[多选与改父级](#多选与改父级)的串行设置及截图目录。先复制 #24，再复制 #13、#14 和 #22，粘贴后从 7 个变为 13 个，只选中两个新根。三档查看 `duplicate`、`focus`、`undo`，原位复制、放大两倍并按 F，应能看全两组副本。两次撤销恢复原世界。另验跨分支嵌套引用、外部引用失效、祖先缺失和环。

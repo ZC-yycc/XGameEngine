@@ -140,6 +140,28 @@ impl EditorApp<'_> {
         });
     }
 
+    pub(in crate::app) fn group_objects(&mut self) {
+        if self.state.is_playing()
+            || self.prompt.is_some()
+            || self.windows.exporting()
+            || !self.name_ready()
+        {
+            return;
+        }
+        let ids = self.state.selection();
+        let result = self
+            .state
+            .spawn_batch(|world, first| Ok((world.plan_group(&ids, first)?, first)));
+        self.status = Some(match result {
+            Ok(id) => {
+                self.reveal_object(id);
+                format!("Created Group #{id}. Press F2 to rename.")
+            }
+            Err(e) if e.is_ascii() => e,
+            Err(_) => "Group failed. Check the scene and project write access.".into(),
+        });
+    }
+
     pub(super) fn create_menu(&mut self, ui: &mut egui::Ui) {
         ui.set_min_width(144.);
         ui.spacing_mut().interact_size.y = 25.;

@@ -143,6 +143,8 @@ impl EditorApp<'_> {
                     self.copy_object(None);
                 } else if pressed(Key::D) {
                     self.duplicate_objects(None);
+                } else if pressed(Key::G) {
+                    self.group_objects();
                 } else if pressed(Key::V)
                     || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
                 {

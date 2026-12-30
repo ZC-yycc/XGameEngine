@@ -63,8 +63,21 @@ impl EditorState {
             ));
         }
         if let Some(project) = &mut self.project {
-            // 三个规划入口均按原始顺序提交连续的 Spawn，范围溢出在规划时拒绝。
-            let last = EntityId::from_raw(first.raw() + (plan.len() - 1) as u64);
+            // 分组还会修改已有对象，只有连续的 Spawn 消耗项目身份。
+            let mut spawned = plan.commands.iter().filter_map(|cmd| match cmd {
+                Command::Spawn { data } => Some(data.id),
+                _ => None,
+            });
+            if spawned.next() != Some(first) {
+                return Err("Unexpected object ID in the creation plan.".into());
+            }
+            let mut last = first;
+            for id in spawned {
+                if last.raw().checked_add(1) != Some(id.raw()) {
+                    return Err("Non-contiguous object IDs in the creation plan.".into());
+                }
+                last = id;
+            }
             let binding = self
                 .scene
                 .as_deref()

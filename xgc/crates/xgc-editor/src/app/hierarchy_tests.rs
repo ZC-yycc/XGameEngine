@@ -19,6 +19,7 @@ mod focus;
 mod game;
 mod game_display;
 mod gpu;
+mod grouping;
 mod handles;
 mod hud;
 mod hud_buttons;

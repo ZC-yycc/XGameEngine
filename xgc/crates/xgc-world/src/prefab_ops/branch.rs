@@ -84,7 +84,12 @@ impl World {
             if keep_parents {
                 return Ok(items);
             }
-            rebuild_globals(&mut items, Some(self), &[], None)?;
+            // 与打开场景一致，组织节点没有世界姿态时，叶子可能只有一份有效的世界值。
+            // 先保存它再脱离父级，不能从不存在的局部值推算出原点。
+            let independent = ids.len() == 1
+                && !self.has::<Transform>(self.key(root).unwrap())
+                && !self.has::<GlobalTransform>(self.key(parent.entity).ok_or("Missing parent.")?);
+            rebuild_globals(&mut items, Some(self), &[], independent.then_some(root))?;
             let root = &mut items[0];
             root.components.retain(|c| c.component != Parent::ID);
             if let Some(global) = root
