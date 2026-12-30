@@ -111,6 +111,7 @@ pub(super) struct View<'a> {
 pub(super) enum Pick {
     Select,
     ShowFolder,
+    Dependencies,
     Place,
     Precise,
     Drag,
@@ -288,6 +289,10 @@ impl View<'_> {
             }
             if place && ui.button("Place at Coordinates").clicked() {
                 pick = Some(Pick::Precise);
+                ui.close_menu();
+            }
+            if !self.playing && !self.locating && ui.button("Dependencies").clicked() {
+                pick = Some(Pick::Dependencies);
                 ui.close_menu();
             }
             if ui.button("Copy Path").clicked() {

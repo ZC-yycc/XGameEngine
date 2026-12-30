@@ -28,6 +28,7 @@ pub(super) enum Tab {
     Copy,
     SaveScene,
     Resources,
+    Dependencies,
     Preferences,
     Project,
     Scenes,
@@ -52,6 +53,7 @@ impl Tab {
             Self::SaveScene => "Save Scene As",
             Self::Projects => "Project Manager",
             Self::Resources => "Resource Picker",
+            Self::Dependencies => "Dependencies",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -295,6 +297,7 @@ impl EditorApp<'_> {
             ui.separator();
             for tab in [
                 Tab::Resources,
+                Tab::Dependencies,
                 Tab::PrefabReview,
                 Tab::Placement,
                 Tab::Projects,
@@ -317,7 +320,8 @@ impl EditorApp<'_> {
                         | Tab::Projects
                         | Tab::SaveScene
                 ) || self.state.current_scene().is_some()
-                    || (tab == Tab::Resources && self.state.project_root().is_some());
+                    || (matches!(tab, Tab::Resources | Tab::Dependencies)
+                        && self.state.project_root().is_some());
                 if ui
                     .add_enabled(
                         enabled,
@@ -370,7 +374,11 @@ impl EditorApp<'_> {
                 .default_height(
                     if matches!(
                         tab,
-                        Tab::Resources | Tab::PrefabReview | Tab::Projects | Tab::Copy
+                        Tab::Resources
+                            | Tab::Dependencies
+                            | Tab::PrefabReview
+                            | Tab::Projects
+                            | Tab::Copy
                     ) {
                         (h * 0.58).clamp(250., 410.)
                     } else {

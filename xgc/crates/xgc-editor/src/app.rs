@@ -8,6 +8,7 @@ mod assets_panel;
 mod camera_preview;
 mod clicks;
 mod component_picker;
+mod dependencies;
 mod diagnostics;
 #[cfg(windows)]
 mod export_game;
@@ -95,6 +96,7 @@ pub struct EditorApp<'a> {
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
     stats: stats::Stats,
+    dependencies: dependencies::Panel,
     gizmos: gizmos::Gizmos,
     close_confirmed: bool,
     fonts_installed: bool,
@@ -289,6 +291,7 @@ impl<'a> EditorApp<'a> {
             windows: Default::default(),
             occlusion: Default::default(),
             stats: Default::default(),
+            dependencies: Default::default(),
             gizmos: Default::default(),
             close_confirmed: false,
             fonts_installed: false,

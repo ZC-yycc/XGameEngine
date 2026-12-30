@@ -156,6 +156,61 @@ fn asset_browser_project_at_three_widths() {
 }
 
 #[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT 和 XGC_WINDOWS_OUTPUT，只读 XGame"]
+fn links_fox_external_files_and_scene_users_at_three_widths() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let before = app.state.world().world_data();
+        let shot = |tag: &str| out.join(format!("{tag}-{width}.png"));
+        app.content_open = Some(true);
+        press(width, &mut frame, &mut app, "Search assets", None);
+        frame(&mut app, vec![egui::Event::Text("fox.gl".into())], None);
+        let view = frame(&mut app, vec![], None).0;
+        let pos = text(&view, "Fox.gltf");
+        frame(&mut app, vec![egui::Event::PointerMoved(pos)], None);
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+                None,
+            );
+        }
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Dependencies",
+            Some(&shot("context")),
+        );
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("fox")));
+        text(&screen, "Uses 2");
+        text(&screen, "Resources/Texture.png");
+        press(width, &mut frame, &mut app, "Resources/Fox.bin", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("buffer")));
+        text(&screen, "Resources/Fox.gltf");
+        press(width, &mut frame, &mut app, "Back", None);
+        press(width, &mut frame, &mut app, "Dock Right", None);
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("narrow")));
+        text(&screen, "Resources/Fox.bin");
+        press(width, &mut frame, &mut app, "References", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("owners")));
+        text(&screen, "Fox.gltf");
+        assert_eq!(app.asset_query, "fox.gl");
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}
+
+#[test]
 #[ignore = "需要 GPU、已准备的 XGame 与 XGC_WINDOWS_OUTPUT。在工程副本增加 2100 项"]
 fn asset_browser_large_index_at_three_widths() {
     let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());

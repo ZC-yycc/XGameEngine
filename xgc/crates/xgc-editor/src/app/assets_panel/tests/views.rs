@@ -282,6 +282,11 @@ fn asset_browser_context_actions_use_the_clicked_path_even_when_another_is_selec
     let out = context(&mut app, "Copy Path");
     assert_eq!(out.platform_output.copied_text, "Assets/nested/Kit.lua");
     assert_eq!(app.selected_asset.as_deref(), Some("Assets/Kit.lua"));
+    context(&mut app, "Dependencies");
+    let view = render(&mut app, &ctx, vec![]);
+    text_position(&view, "Assets/nested/Kit.lua");
+    assert_eq!(app.selected_asset.as_deref(), Some("Assets/nested/Kit.lua"));
+    hit(&mut app, &ctx, "Close");
     context(&mut app, "Show Folder");
     assert_eq!(app.browser.folders.current, "Assets/nested");
     assert_eq!(app.visible_asset(), Some("Assets/nested/Kit.lua"));
@@ -459,4 +464,81 @@ fn asset_browser_reset_reveals_the_filtered_selection_below_the_fold() {
     let pos = text_position(&view, "Zulu.lua");
     assert!(pos.y < 700.);
     assert_eq!(app.visible_asset(), Some("Assets/Zulu.lua"));
+}
+
+#[test]
+fn links_script_missing_literal_refresh_and_return_are_read_only() {
+    let project = Project::new();
+    let lua = project.root().join("Assets/Driver.lua");
+    let source = br#"local material = 'Assets/nested/Tree.mat'
+local runtime = 'Assets/' .. name .. '.wav'
+-- "Assets/Comment.mat"
+"#;
+    std::fs::write(&lua, source).unwrap();
+    let (mut app, ctx) = open(&project);
+    hit(&mut app, &ctx, "Driver.lua");
+    hit(&mut app, &ctx, "Window");
+    hit(&mut app, &ctx, "Dependencies");
+    let out = render(&mut app, &ctx, vec![]);
+    text_position(&out, "Missing   Assets/nested/Tree.mat");
+    text_position(&out, "Dynamic Lua paths");
+    let pos = text_position(&out, "Copy Report");
+    render(&mut app, &ctx, vec![egui::Event::PointerMoved(pos)]);
+    let click = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    render(&mut app, &ctx, vec![click(true)]);
+    let report = render(&mut app, &ctx, vec![click(false)])
+        .platform_output
+        .copied_text;
+    assert!(report.contains("Missing   Assets/nested/Tree.mat"));
+    assert!(report.contains("Dynamic Lua paths"));
+    assert!(!report.contains("Comment.mat"));
+    project.write("Assets/nested/Tree.mat");
+    hit(&mut app, &ctx, "Rescan");
+    hit(&mut app, &ctx, "Assets/nested/Tree.mat");
+    text_position(&render(&mut app, &ctx, vec![]), "Used by 1");
+    hit(&mut app, &ctx, "Back");
+    text_position(&render(&mut app, &ctx, vec![]), "Uses 1");
+    hit(&mut app, &ctx, "Forward");
+    hit(&mut app, &ctx, "Dock Right");
+    hit(&mut app, &ctx, "Maximize");
+    hit(&mut app, &ctx, "Restore");
+    hit(&mut app, &ctx, "Close");
+    hit(&mut app, &ctx, "Window");
+    hit(&mut app, &ctx, "Dependencies");
+    text_position(&render(&mut app, &ctx, vec![]), "Used by 1");
+    assert_eq!(std::fs::read(lua).unwrap(), source);
+    assert!(!app.state.is_dirty() && !app.state.can_undo());
+}
+
+#[test]
+fn links_model_rejects_escaping_paths_and_rechecks_removed_input() {
+    let project = Project::new();
+    let path = project.root().join("Assets/Unit.gltf");
+    std::fs::write(&path, br#"{"buffers":[{"uri":"../../outside.bin"}]}"#).unwrap();
+    let (mut app, ctx) = open(&project);
+    hit(&mut app, &ctx, "Unit.gltf");
+    hit(&mut app, &ctx, "Window");
+    hit(&mut app, &ctx, "Dependencies");
+    text_position(
+        &render(&mut app, &ctx, vec![]),
+        "Invalid glTF document or external path",
+    );
+    project.write("Assets/mesh.bin");
+    std::fs::write(&path,br#"{"buffers":[{"uri":"mesh.bin"},{"uri":"mesh.bin"},{"uri":"data:application/octet-stream;base64,AQ=="}]}"#).unwrap();
+    hit(&mut app, &ctx, "Rescan");
+    text_position(&render(&mut app, &ctx, vec![]), "Uses 1");
+    hit(&mut app, &ctx, "Assets/mesh.bin");
+    std::fs::remove_file(project.root().join("Assets/mesh.bin")).unwrap();
+    hit(&mut app, &ctx, "Rescan");
+    let screen = render(&mut app, &ctx, vec![]);
+    text_position(&screen, "File no longer indexed");
+    text_position(&screen, "Used by 1");
+    hit(&mut app, &ctx, "Back");
+    text_position(&render(&mut app, &ctx, vec![]), "Missing   Assets/mesh.bin");
+    assert!(!app.state.is_dirty() && !app.state.can_undo());
 }

@@ -397,6 +397,10 @@ impl EditorApp<'_> {
                     self.open_precise(Some(asset.path));
                     return;
                 }
+                tiles::Pick::Dependencies => {
+                    self.inspect_dependencies(asset.path);
+                    return;
+                }
                 tiles::Pick::ShowFolder => {
                     self.browser.folders.open = true;
                     self.browser.folders.visit(folders::parent(&asset.path));

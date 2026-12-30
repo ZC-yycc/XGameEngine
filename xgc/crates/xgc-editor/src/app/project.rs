@@ -223,6 +223,7 @@ impl EditorApp<'_> {
         self.placement = None;
         self.occlusion = Default::default();
         self.stats = Default::default();
+        self.dependencies = Default::default();
         self.pending_pick = None;
         self.leave_source();
         self.object_query.clear();

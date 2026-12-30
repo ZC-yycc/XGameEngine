@@ -626,6 +626,14 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/tar
 - 比较三档 `bottom`、`side`、`max`、`blocked`、`browse`、`draft`。试切换、隐藏找回、换选、取消、重新打开。脚本挂载顺序改变后刷新也不得写入。输入名称后检查关窗、切场和替换请求都能找回原稿。
 - 实窗打开选择器后保持鼠标静止，检查页签出现。新增实体并保存，对照对象数与地面材质。另按下文四类资源实窗步骤复验取消、保存与体检。双击仍按[引用定位](#双击引用定位)复验。
 
+## 文件依赖检查
+
+沿用[资源目录与缩略图](#资源目录与缩略图)的环境及三档截图路径。运行下列测试，核对 `context`、`fox`、`buffer`、`narrow`、`owners`。右键 Fox.gltf，确认来自展示关 #25 的模型字段及 Fox.bin、Texture.png 两项外链。点缓冲反查模型，返回后停靠右侧，打开引用窗口。另测同名右键目标、Lua 缺项与修复、注释与动态路径、越界外链、移除后重扫、报告复制和窗口关闭找回。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored links_fox links_model links_script asset_browser_context_actions
+```
+
 ## 资源引用分组与返回
 
 沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，在仓库根目录运行。GPU 用例只读 XGame，其余用例使用临时工程。

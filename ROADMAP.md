@@ -91,6 +91,7 @@
 - [ ] [专用分区移动与放大、Scene 工具、Gizmos 和 Stats 工作窗口](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [Content Browser 目录、收藏、多类型检索、同名消歧与模型材质缩略图](xgc/acceptance/m3-mouse/README.md#资源目录与缩略图)
 - [x] [Content Browser 完整检索、清除后返回选中行与 GUID 移动复查](xgc/acceptance/m3-mouse/README.md#资源目录与缩略图)
+- [x] [Dependencies 双向查看 glTF 外链、Lua 字面量、字段引用及缺失恢复](xgc/acceptance/m3-mouse/README.md#文件依赖检查)
 - [x] [预制体卡片与 Scene 拖放、落点预览、取消和换源保护](xgc/acceptance/m3-mouse/README.md#从资源放置预制体)
 - [x] [Resource Picker 停靠与找回、绑定目标校验和模型名称草稿保护](xgc/acceptance/m3-mouse/README.md#资源选择工作窗口)
 - [x] [材质球与目标网格受光对照、覆盖来源及刷新恢复](xgc/acceptance/m3-mouse/README.md#材质受光对照)
