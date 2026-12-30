@@ -39,6 +39,15 @@ impl<'a> NativePluginTrust<'a> {
         check_native_plugin_grants(declarations, self.0).map_err(|err| err.to_string())
     }
 
+    /// 为只读排查给出同一匹配器的声明序号和计数。
+    pub fn review(
+        self,
+        declarations: &[NativePluginDeclaration],
+    ) -> Result<xgc_store::project::NativeGrantReport, String> {
+        xgc_store::project::NativeGrantReport::inspect(declarations, self.0)
+            .map_err(|e| e.to_string())
+    }
+
     pub fn attach_project(
         self,
         runner: &mut ScriptedRunner,

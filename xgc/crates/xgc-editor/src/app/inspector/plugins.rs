@@ -60,7 +60,7 @@ impl<'a> Source<'a> {
     fn check_files(&self) -> Result<(), String> {
         self.project
             .ensure_native_plugins_unchanged()
-            .map_err(|e| e.to_string())
+            .map_err(|e| crate::play_log::plugins::file_failure(self.project, &e.to_string()))
     }
 
     pub(super) fn link(
@@ -188,7 +188,11 @@ impl<'a> Source<'a> {
                 "Verify the source and restart with trust values from a trusted build.",
             );
             if details.show_reason {
-                ui.add(egui::Label::new(&reason).wrap());
+                let message = trust
+                    .review(&self.project.manifest().native_plugins)
+                    .map(|report| crate::play_log::plugins::grant_reason(&report))
+                    .unwrap_or_else(|_| "Invalid plugin declaration".into());
+                ui.add(egui::Label::new(&message).wrap());
                 if ui.small_button("Copy Reason").clicked() {
                     ui.ctx().copy_text(reason);
                 }

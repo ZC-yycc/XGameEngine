@@ -39,8 +39,8 @@ pub(crate) use output::is_link;
 mod recent;
 mod settings;
 pub use native_plugins::{
-    audit_native_plugin_files, check_native_plugin_grants, NativePluginDeclaration,
-    NativePluginGrant, VerifiedNativePlugin,
+    audit_native_plugin_files, check_native_plugin_grants, NativeGrantReport,
+    NativePluginDeclaration, NativePluginGrant, VerifiedNativePlugin,
 };
 pub use recent::RecentProjects;
 pub use settings::ProjectSettings;

@@ -437,7 +437,18 @@ impl EditorApp<'_> {
             self.diagnostics.reset_filter();
             self.status = Some(match self.state.play(self.play_trust) {
                 Ok(()) => "Play".to_string(),
-                Err(err) => err,
+                Err(err) => self
+                    .state
+                    .play_log
+                    .entries
+                    .back()
+                    .filter(|(_, issue)| issue.kind == crate::play_log::Kind::Plugin)
+                    .map_or(err, |(_, issue)| {
+                        format!(
+                            "Play blocked   native_plugins   {}. See Play Log",
+                            issue.message
+                        )
+                    }),
             });
             self.poll_play_scripts(ctx, std::time::Instant::now());
         }

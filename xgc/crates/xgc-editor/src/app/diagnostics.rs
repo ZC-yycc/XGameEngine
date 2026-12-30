@@ -1,4 +1,5 @@
 //! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
+mod plugins;
 use super::{
     resource_picker::{source, ResourceAction},
     theme::*,
@@ -34,7 +35,7 @@ impl Default for Panel {
 }
 
 enum Detail {
-    Plugin,
+    Plugin(Box<plugins::Review>),
     Source {
         path: String,
         script: Box<ScriptPreview>,
@@ -129,7 +130,16 @@ impl Panel {
             if let Some(n) = issue.line {
                 path.push_str(&format!("   Line {n}"));
             }
+            let plugin_path = issue.kind == Kind::Plugin
+                && state.project.as_ref().is_some_and(|p| {
+                    p.manifest()
+                        .native_plugins
+                        .iter()
+                        .flat_map(|d| d.paths())
+                        .any(|path| path.to_lowercase().contains(&query))
+                });
             if !query.is_empty()
+                && !plugin_path
                 && ![
                     issue.kind.label(),
                     &issue.reference,
@@ -336,11 +346,7 @@ impl EditorApp<'_> {
             let mut draw_detail = |ui: &mut Ui| {
                 ui.set_min_width(ui.available_width());
                 match &mut detail {
-                    Detail::Plugin => {
-                        egui::ScrollArea::vertical()
-                            .show(ui, |ui| self.plugin_help(ui))
-                            .inner
-                    }
+                    Detail::Plugin(review) => review.show(ui, self),
                     Detail::Source {
                         path,
                         script,
@@ -383,7 +389,8 @@ impl EditorApp<'_> {
 
     fn diagnostic_action(&mut self, action: Action, issue: Issue) -> Result<(), String> {
         if matches!(action, Action::Plugin) {
-            self.diagnostics.detail = Some(Detail::Plugin);
+            self.diagnostics.detail =
+                Some(Detail::Plugin(Box::new(plugins::Review::new(self, issue))));
             return Ok(());
         }
         if matches!(action, Action::Scene) {
@@ -425,27 +432,6 @@ impl EditorApp<'_> {
             });
         }
         Ok(())
-    }
-
-    fn plugin_help(&mut self, ui: &mut Ui) -> bool {
-        ui.strong("Native Plugin Trust");
-        ui.label("Verify the DLLs, dependencies and plugin descriptors. Restart with one pair of lowercase digests per trusted plugin.");
-        ui.monospace("--trust-native-plugin DLL_SHA256:METADATA_SHA256");
-        ui.colored_label(
-            GOLD,
-            "Verify digests with the publisher independently of the project files.",
-        );
-        ui.horizontal(|ui| {
-            if let Some(location) = &self.location {
-                if tool(ui, Icon::Folder, "Open Project Folder", GOLD, false).clicked() {
-                    if let Err(err) = location.reveal() {
-                        self.status = Some(err);
-                    }
-                }
-            }
-            tool(ui, Icon::Close, "OK", BLUE, false).clicked()
-        })
-        .inner
     }
 
     fn source_detail(

@@ -132,7 +132,11 @@ fn plugin_reason_and_long_paths_are_readable_and_copy_exactly() {
         egui::Shape::Text(t) if t.galley.text().contains("格式错误"))));
     ui.click_text("Show Details");
     let screen = ui.render(vec![]);
-    text_position(&screen, &raw);
+    text_position(&screen, "Missing startup grant");
+    assert!(!screen
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()==raw)));
     let at = text_position(&screen, "Copy Reason");
     ui.pointer_button(at, true);
     assert_eq!(

@@ -309,17 +309,44 @@ fn untrusted_plugin_explains_how_to_restart_without_granting_access() {
     assert!(!ui.app.state.is_playing());
     assert!(ui.app.status.as_deref().unwrap().contains("native_plugins"));
     click(&mut ui, "Play Log");
-    text(&ui.frame(vec![]), "Native plugin");
+    click(&mut ui, "Search logs");
+    ui.frame(vec![egui::Event::Text("fixture.dll".into())]);
+    let rejected = ui.frame(vec![]);
+    text(&rejected, "Native plugin");
+    text(&rejected, "behaviors-demo");
+    text(&rejected, "Missing startup grant");
+    assert!(ui.app.status.as_deref().unwrap().is_ascii());
     click(&mut ui, "Plugin Trust");
     assert!(
         ui.app.prompt.is_none(),
         "Trust help must leave Play Log interactive"
     );
-    text(
-        &ui.frame(vec![]),
-        "--trust-native-plugin DLL_SHA256:METADATA_SHA256",
+    let record = click(&mut ui, "Copy Report").platform_output.copied_text;
+    for item in [
+        "behaviors-demo",
+        "fixture.dll",
+        "plugin.json",
+        "Missing startup grant",
+        "Direct imports unavailable",
+    ] {
+        assert!(record.contains(item), "{record}");
+    }
+    assert!(!record.contains("--trust-native-plugin"));
+    assert!(visible_text(&ui.frame(vec![]), "Trust").is_none());
+    fs::write(tmp.0.join("fixture.dll"), b"changed").unwrap();
+    click(&mut ui, "Verify Again");
+    let stale = click(&mut ui, "Copy Report").platform_output.copied_text;
+    assert!(
+        stale.contains("Plugin file verification failed") && stale.contains("fixture.dll"),
+        "{stale}"
     );
-    click(&mut ui, "OK");
+    fs::write(tmp.0.join("fixture.dll"), dll).unwrap();
+    click(&mut ui, "Verify Again");
+    let repaired = click(&mut ui, "Copy Report").platform_output.copied_text;
+    assert_eq!(record, repaired);
+    click(&mut ui, "Back to Log");
+    text(&ui.frame(vec![]), "behaviors-demo");
+    text(&ui.frame(vec![]), "fixture.dll");
     click(&mut ui, "Play");
     assert!(!ui.app.state.is_playing());
     assert_eq!(before, fs::read(manifest).unwrap());
@@ -414,7 +441,30 @@ fn play_log_and_source_at_three_widths() {
                 "Plugin Trust",
                 Some(&shot("plugin")),
             );
-            press(width, &mut frame, &mut app, "OK", Some(&shot("trust")));
+            press(width, &mut frame, &mut app, "Imports", Some(&shot("trust")));
+            let (out, _) = frame(&mut app, vec![], Some(&shot("imports")));
+            let names = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(
+                names.to_ascii_lowercase().contains("kernel32.dll"),
+                "{names}"
+            );
+            press(width, &mut frame, &mut app, "Steps", None);
+            press(
+                width,
+                &mut frame,
+                &mut app,
+                "Back to Log",
+                Some(&shot("steps")),
+            );
+            frame(&mut app, vec![], Some(&shot("back")));
         }
         let tmp = static_project();
         fixture(&tmp.0, START);

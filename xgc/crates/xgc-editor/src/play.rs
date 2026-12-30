@@ -90,13 +90,25 @@ impl EditorState {
         // 另存的独立世界仍可借用资产根，但不能继承登记场景的执行入口。
         if self.scene.is_none() && !declarations.is_empty() {
             let err = "Unregistered scenes cannot run native plugins in Play";
-            self.play_log.failure(Kind::Plugin, err);
+            self.play_log
+                .blocked(self.project.as_ref(), &[], err.into());
             return Err(err.into());
         }
         trust
             .check(declarations)
             .map_err(|err| format!("Native plugin trust check failed in Play. {err}"))
-            .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
+            .inspect_err(|_| {
+                let report = trust.review(declarations);
+                let (indices, reason) = match &report {
+                    Ok(r) => (
+                        r.missing.as_slice(),
+                        crate::play_log::plugins::grant_reason(r),
+                    ),
+                    Err(_) => (&[][..], "Invalid plugin declaration".into()),
+                };
+                self.play_log
+                    .blocked(self.project.as_ref(), indices, reason);
+            })?;
         let input = self.authored_input_map()?;
 
         let mut world = self.project.as_ref().map_or_else(World::new, |project| {
@@ -144,7 +156,16 @@ impl EditorState {
             trust
                 .attach_project(&mut runner, project)
                 .map_err(|err| format!("Editor Play：{err}"))
-                .inspect_err(|err| self.play_log.failure(Kind::Plugin, err))?;
+                .inspect_err(|err| {
+                    let reason = match project.ensure_native_plugins_unchanged() {
+                        Err(_) => crate::play_log::plugins::file_failure(project, err),
+                        Ok(()) => {
+                            "Library load or initialization failed. Check dependencies and ABI."
+                                .into()
+                        }
+                    };
+                    self.play_log.blocked(Some(project), &[], reason);
+                })?;
         }
         runner.enable_script_notices();
         if let Some(error) = runner.preferences_error() {

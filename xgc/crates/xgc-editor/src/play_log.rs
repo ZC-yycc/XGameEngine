@@ -1,4 +1,5 @@
 //! 诊断只跟随当前工程，独立于 Play 世界、作者历史和磁盘文件。
+pub(crate) mod plugins;
 use crate::{resource_ops::Binding, EditorState, PlaySession};
 use std::collections::{HashMap, VecDeque};
 use xgc_asset::AssetPaths;

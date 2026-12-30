@@ -161,37 +161,60 @@ fn decode_sha256(text: &str) -> Option<[u8; 32]> {
     Some(digest)
 }
 
-/// 项目和包使用同一摘要对集合；文件通过体检不能替代显式许可。
+/// 校验和编辑器诊断共用同一轮逐对消费。只公开声明序号和问题数量，不返回任何许可。
+#[derive(Debug, Default)]
+pub struct NativeGrantReport {
+    pub missing: Vec<usize>,
+    pub extra: usize,
+    pub duplicate: bool,
+}
+
+impl NativeGrantReport {
+    pub fn inspect(
+        declarations: &[NativePluginDeclaration],
+        grants: &[NativePluginGrant],
+    ) -> Result<Self> {
+        let mut report = Self::default();
+        let mut remaining = BTreeSet::new();
+        for &grant in grants {
+            if !remaining.insert(grant) {
+                report.duplicate = true;
+            }
+        }
+        for (index, declaration) in declarations.iter().enumerate() {
+            let [metadata, library] = declared_files(declaration);
+            if !remaining.remove(&NativePluginGrant {
+                library_sha256: library.digest()?,
+                metadata_sha256: metadata.digest()?,
+            }) {
+                report.missing.push(index);
+            }
+        }
+        report.extra = remaining.len();
+        Ok(report)
+    }
+}
+
+/// 项目和包使用同一摘要对集合。文件通过体检不能替代显式许可。
 pub fn check_native_plugin_grants(
     declarations: &[NativePluginDeclaration],
     grants: &[NativePluginGrant],
 ) -> Result<()> {
-    let mut remaining = BTreeSet::new();
-    for &grant in grants {
-        if !remaining.insert(grant) {
-            return Err(StoreError::Format("native_plugins 授权重复".into()));
-        }
+    let report = NativeGrantReport::inspect(declarations, grants)?;
+    if report.duplicate {
+        return Err(StoreError::Format("native_plugins 授权重复".into()));
     }
-    let mut missing = Vec::new();
-    for declaration in declarations {
-        let [metadata, library] = declared_files(declaration);
-        // 按摘要对匹配，逐项消费；拆开的 DLL 或描述摘要不能互相搭配。
-        if !remaining.remove(&NativePluginGrant {
-            library_sha256: library.digest()?,
-            metadata_sha256: metadata.digest()?,
-        }) {
-            missing.push(library.path);
-        }
-    }
+    let missing = report
+        .missing
+        .iter()
+        .map(|&i| declarations[i].library.as_str())
+        .collect::<Vec<_>>();
     let mut problems = Vec::new();
     if !missing.is_empty() {
         problems.push(format!("缺少授权（{}）", missing.join("、")));
     }
-    if !remaining.is_empty() {
-        problems.push(format!(
-            "多余授权（{} 项摘要对不对应声明）",
-            remaining.len()
-        ));
+    if report.extra > 0 {
+        problems.push(format!("多余授权（{} 项摘要对不对应声明）", report.extra));
     }
     if problems.is_empty() {
         Ok(())

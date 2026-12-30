@@ -785,7 +785,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-script --test mounts changed_mounts_retry_together
 ```
 
-GPU 测试需要[已准备的示例工程](../../../README.md#编辑项目源码)。不传插件授权。观察三档 `plugin`、`trust` 的拒载说明，以及临时脚本工程的 `error`、`line`、`fixed`、`stopped`。另用只读截图检查初始布局。实窗需要 Windows、Pillow 和 100% 缩放。
+GPU 测试需要[已准备的示例工程](../../../README.md#编辑项目源码)。不传插件授权。观察三档 `plugin`、`trust`、`imports`、`steps`、`back` 的拒载原因、文件路径、直接导入、来源核实步骤及返回位置，以及临时脚本工程的 `error`、`line`、`fixed`、`stopped`。另用只读截图检查初始布局。实窗需要 Windows、Pillow 和 100% 缩放。
 
 ```powershell
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
@@ -796,7 +796,10 @@ foreach ($w in 1280,1440,1920) {
     & xgc/target/debug/xgc-editor.exe $env:XGC_SAVE_PROJECT --ui-shot "$env:XGC_PLAY_OUTPUT/source-$w.png" --ui-size "${w}x720"
 }
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_play_log.py "$env:XGC_PLAY_OUTPUT/windows"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out "$env:XGC_PLAY_OUTPUT/plugin-window"
 ```
+
+[插件实窗](scripts/verify_plugin_review.py)在 XGame 副本抽查打开、拒载、详情、导入名、复核和返回时的编辑器模块，关窗后复核文件与时间。单元测试另用临时文件造成摘要失配，复核前后复制报告，恢复原件再核对。搜索库路径后返回须保留查询。
 
 [实窗脚本](scripts/verify_play_log.py)在展示场景的独立副本中保留地面、Spinner 和相机，临时新建第四个实体。暂停后从外部保存错误脚本，再单步。核对旧错误、实体 #16 和第 37 行。修复后的更新函数先检查旧状态，再移动方块。检查新旧记录同时可见，停止后第四个实体仍在，撤销后恢复三个实体。核对正常退出、两份场景原文与 `results.json`。操作说明见[查看 Play 诊断](../../docs/user-guide.md#查看-play-诊断)。
 
