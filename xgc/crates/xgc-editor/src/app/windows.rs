@@ -513,7 +513,7 @@ impl EditorApp<'_> {
         match tab {
             #[cfg(windows)]
             Tab::Plugins => {
-                self.windows.plugins = Default::default();
+                self.windows.plugins.reopen();
                 self.open_tab(tab);
             }
             Tab::Changes => {

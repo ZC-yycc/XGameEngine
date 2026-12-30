@@ -257,7 +257,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 原位复制 | 按 `Ctrl+D` 或在层级行上右键选 **Duplicate**，副本保留各自父级。右键点多选以外的行时只复制该行的分支。副本根会自动选中，可接着移动或按 `Ctrl+Z` 一次撤销整批。 |
 | 分组 | 选中三维对象，按 `Ctrl+G` 或右键点选中行的 **Group Selection**。新父节点 **Group** 的位置取各独立根的平均位置，同父分支留在原父级下，跨父级的组放在场景顶层。预制体须选实例根。按 `F2` 重命名，或用 `Ctrl+Z` 撤销分组。 |
 | 场景差异 | 保存失败时点 **Review Changes** 会取消本次关闭或切换，留在当前草稿。也可从 **Window → Scene Changes** 打开。**Base** 是上次打开或保存的版本，**Local** 为当前草稿，**Disk** 为磁盘内容。按冲突、单边改动或相同改动筛选，也可搜索对象编号、字段或值。**Show Object** 选中对象，**Show Field** 在 Inspector 查找本地属性，检查器锁在其他对象上时先解锁。**Copy Change** 复制这一条对照。返回工作页或点 **Refresh Diff** 可重读磁盘，原字段消失时请重新选行。磁盘损坏时修复后再刷新。评审不覆盖文件，也不自动合并。 |
-| 登记原生插件（Windows） | 将同名 JSON 描述和 DLL 放在工程的 `Plugins` 目录。打开 **Window → Native Plugins**，点 **Rescan** 选中配对文件。用 **Review Pair** 查看字段、直接导入名和摘要，再点 **Register Plugin**。登记后可在 **Add Component** 使用新组件。文件变更后须重新检查。登记不会运行 DLL，启动许可须另行提供。 |
+| 登记原生插件（Windows） | 将同名 JSON 描述和 DLL 放在工程的 `Plugins` 目录。打开 **Window → Native Plugins**，点 **Rescan** 刷新列表并清除旧检查。多项时从 **Select a plugin** 选择，核对两条文件路径。原目标缺失时，放回文件并重新扫描，或手动选择另一项。用 **Review Pair** 查看字段、直接导入名和摘要，再点 **Register Plugin**。登记后可在 **Add Component** 使用新组件。文件变更后须重新检查。登记不会运行 DLL，启动许可须另行提供。 |
 | 解除原生插件登记 | 在 **Native Plugins** 选中 **Registered** 项，点 **Check Usage** 检查场景、预制体和内存引用。清理引用后保存并重新打开工程可清空历史，复制其他对象可替换剪贴板。修复无法读取的文件，另查脚本中的动态引用。重新检查后点 **Unregister Plugin**，原始文件仍留在工程内。 |
 | 核对原生插件宿主 | 在 **Native Plugins → Review Pair → Host Check** 核对宿主和库的架构、描述符导出及直接依赖。**Copy Host Report** 复制当前报告。看到 **Not in System32** 时按依赖名排查，修复后 **Rescan** 并重新评审。静态检查范围见[宿主检查约定](../../Docs/决策记录.md)。 |
 | 搜索对象 | 在 Hierarchy 输入名称、`#15` 这样的完整编号，或用**Filter**选组件。条件可组合，如 `platform t:core.parent`。组件名优先精确匹配，输入片段可查多个组件。右上角显示命中数和总数，淡色的上级只表示所在位置。 |

@@ -10,12 +10,94 @@ use xgc_store::{NativePluginDeclaration, ProjectSession};
 
 #[derive(Default)]
 pub(super) struct Panel {
-    scan: Option<Result<Vec<String>, &'static str>>,
-    selected: usize,
+    choices: Option<Vec<Pair>>,
+    scan_error: Option<&'static str>,
+    selected: Option<Pair>,
     review: Option<Review>,
     usage: Option<Result<xgc_store::project::NativePluginUsage, &'static str>>,
     message: Option<String>,
 }
+// 目录次序不是插件身份。未登记的同名文件和清单内已登记项也不能互相代替。
+#[derive(Clone, PartialEq, Eq)]
+enum Pair {
+    New(String),
+    Registered(String),
+}
+
+impl Pair {
+    fn index(&self, project: &ProjectSession) -> Option<usize> {
+        let Self::Registered(metadata) = self else {
+            return None;
+        };
+        project
+            .manifest()
+            .native_plugins
+            .iter()
+            .position(|d| &d.metadata == metadata)
+    }
+
+    fn label(&self, project: &ProjectSession) -> String {
+        match self {
+            Self::New(stem) => format!("New   {stem}"),
+            Self::Registered(metadata) => {
+                let name = self
+                    .index(project)
+                    .map_or(metadata.as_str(), |i| plugin_name(project, i));
+                format!("Registered   {name}")
+            }
+        }
+    }
+}
+
+impl Panel {
+    pub(super) fn reopen(&mut self) {
+        self.choices = None;
+    }
+
+    fn refresh(&mut self, project: &ProjectSession, keep_review: bool) {
+        let mut choices = Vec::new();
+        self.scan_error = match scan(project) {
+            Ok(paths) => {
+                choices.extend(paths.into_iter().map(Pair::New));
+                None
+            }
+            Err(e) => Some(e),
+        };
+        choices.extend(
+            project
+                .manifest()
+                .native_plugins
+                .iter()
+                .map(|d| Pair::Registered(d.metadata.clone())),
+        );
+        if self.selected.is_none() && self.scan_error.is_none() && choices.len() == 1 {
+            self.selected = choices.first().cloned();
+        }
+        self.usage = None;
+        self.message = None;
+        let previous = self.review.take();
+        if let Some(target) = self.selected.as_ref() {
+            if !choices.contains(target) {
+                let missing = target.label(project);
+                self.message = Some(format!(
+                    "{missing} is unavailable. Restore it and rescan, or select another plugin."
+                ));
+            } else if let Some(old) = previous.filter(|_| keep_review) {
+                // 窗口找回时只沿用同一份描述和库的评审状态，宿主检查重新读取。
+                match Review::read(project, target) {
+                    Ok(mut current) if current.declaration == old.declaration => {
+                        current.host_visible = old.host_visible;
+                        self.review = Some(current);
+                    }
+                    Ok(_) => self.message = Some("Files changed. Review the pair again.".into()),
+                    Err(e) => self.message = Some(e),
+                }
+            }
+        }
+        self.choices = Some(choices);
+    }
+}
+
 struct Review {
     declaration: NativePluginDeclaration,
     metadata: PluginMetadata,
@@ -66,9 +148,9 @@ fn scan(project: &ProjectSession) -> Result<Vec<String>, &'static str> {
 }
 
 impl Review {
-    fn read(project: &ProjectSession, stem: Option<&str>, index: usize) -> Result<Self, String> {
+    fn read(project: &ProjectSession, pair: &Pair) -> Result<Self, String> {
         let registered = &project.manifest().native_plugins;
-        let (declaration, mut file) = if let Some(stem) = stem {
+        let (declaration, mut file) = if let Pair::New(stem) = pair {
             let metadata = format!("{stem}.json");
             let library = format!("{stem}.dll");
             project
@@ -84,6 +166,9 @@ impl Review {
                     }
                 })?
         } else {
+            let index = pair
+                .index(project)
+                .ok_or("Select a registered plugin first.")?;
             let mut files = project
                 .native_plugin_files()
                 .map_err(|e| file_failure(project, &e.to_string()))?;
@@ -95,7 +180,7 @@ impl Review {
                 declaration.metadata
             )
         })?;
-        if stem.is_some() {
+        if matches!(pair, Pair::New(_)) {
             for i in 0..registered.len() {
                 if plugin_name(project, i) == metadata.plugin_id {
                     return Err(format!(
@@ -130,7 +215,7 @@ impl Review {
             ui.strong(&self.metadata.plugin_id);
             ui.colored_label(
                 MUTED,
-                format!("{} components", self.metadata.components.len()),
+                format!("Components   {}", self.metadata.components.len()),
             );
         });
         for c in &self.metadata.components {
@@ -186,36 +271,30 @@ impl EditorApp<'_> {
             return;
         };
         let panel = &mut self.windows.plugins;
-        if panel.scan.is_none() {
-            panel.scan = Some(scan(project))
+        if panel.choices.is_none() {
+            panel.refresh(project, true);
         }
+        let registered = &project.manifest().native_plugins;
         if ui
             .horizontal_wrapped(|ui| {
                 ui.strong("Project plugins");
-                ui.colored_label(
-                    MUTED,
-                    format!("{} registered", project.manifest().native_plugins.len()),
-                );
+                ui.colored_label(MUTED, format!("{} registered", registered.len()));
                 ui.button("Rescan")
-                    .on_hover_text("Look for matching JSON and DLL files under Plugins")
+                    .on_hover_text("Refresh the list and clear file and usage checks")
                     .clicked()
             })
             .inner
         {
-            *panel = Panel {
-                scan: Some(scan(project)),
-                ..Default::default()
-            };
+            panel.refresh(project, false);
         }
-        let pending = match panel.scan.as_ref().unwrap() {
-            Ok(paths) => paths.as_slice(),
-            Err(e) => {
-                ui.colored_label(GOLD, *e);
-                &[]
+        if let Some(err) = panel.scan_error {
+            ui.colored_label(GOLD, err);
+        }
+        let choices = panel.choices.as_deref().unwrap_or_default();
+        if choices.is_empty() {
+            if let Some(message) = &panel.message {
+                ui.colored_label(GOLD, message);
             }
-        };
-        let registered = &project.manifest().native_plugins;
-        if registered.is_empty() && pending.is_empty() {
             ui.label(
                 "Place the descriptor and library in the project's Plugins folder, then rescan.",
             );
@@ -225,36 +304,43 @@ impl EditorApp<'_> {
             );
             return;
         }
-        let before = panel.selected;
-        let label = |i: usize| -> String {
-            if let Some(stem) = pending.get(i) {
-                format!("New   {stem}")
-            } else {
-                format!("Registered   {}", plugin_name(project, i - pending.len()))
-            }
-        };
         let mut commit = false;
         let mut check = false;
         ui.horizontal_wrapped(|ui| {
+            let label = panel
+                .selected
+                .as_ref()
+                .filter(|current| choices.contains(current))
+                .map_or_else(|| "Select a plugin".to_owned(), |item| item.label(project));
             egui::ComboBox::from_id_salt("native-pair")
                 .width(212.)
-                .selected_text(label(before))
+                .truncate()
+                .selected_text(&label)
                 .show_ui(ui, |ui| {
-                    for i in 0..pending.len() + registered.len() {
-                        ui.selectable_value(&mut panel.selected, i, label(i));
+                    for item in choices {
+                        if ui
+                            .selectable_value(
+                                &mut panel.selected,
+                                Some(item.clone()),
+                                item.label(project),
+                            )
+                            .changed()
+                        {
+                            panel.usage = None;
+                            panel.review = None;
+                            panel.message = None;
+                        }
                     }
-                });
-            if panel.selected != before {
-                panel.usage = None;
-                panel.review = None;
-                panel.message = None;
-            }
-            let stem = pending.get(panel.selected);
-            let index = panel.selected.saturating_sub(pending.len());
+                })
+                .response
+                .on_hover_text(label);
+            let Some(pair) = panel.selected.as_ref().filter(|p| choices.contains(p)) else {
+                return;
+            };
             if ui.button("Review Pair").clicked() {
                 panel.usage = None;
                 panel.message = None;
-                panel.review = match Review::read(project, stem.map(String::as_str), index) {
+                panel.review = match Review::read(project, pair) {
                     Ok(review) => Some(review),
                     Err(message) => {
                         panel.message = Some(message);
@@ -262,7 +348,7 @@ impl EditorApp<'_> {
                     }
                 }
             }
-            if stem.is_some() {
+            if matches!(pair, Pair::New(_)) {
                 commit = ui
                     .add_enabled(
                         editing && panel.review.is_some(),
@@ -283,12 +369,22 @@ impl EditorApp<'_> {
         if let Some(message) = &panel.message {
             ui.colored_label(GOLD, message);
         }
-        if let Some(stem) = pending.get(panel.selected) {
+        let Some(pair) = panel.selected.as_ref().filter(|p| choices.contains(p)) else {
+            if panel.message.is_none() {
+                ui.label("Select the files you want to review.");
+            }
+            return;
+        };
+        if let Pair::New(stem) = pair {
             ui.colored_label(MUTED, format!("{stem}.json   +   {stem}.dll"));
-        } else if self.play_trust.check(registered).is_err() {
-            ui.colored_label(GOLD, "Execution blocked. Check startup grants before Play.");
-        } else {
-            ui.colored_label(GREEN, "Startup grants match the project declarations.");
+        } else if let Some(index) = pair.index(project) {
+            let item = &registered[index];
+            ui.colored_label(MUTED, format!("{}   +   {}", item.metadata, item.library));
+            if self.play_trust.check(registered).is_err() {
+                ui.colored_label(GOLD, "Execution blocked. Check startup grants before Play.");
+            } else {
+                ui.colored_label(GREEN, "Startup grants match the project declarations.");
+            }
         }
         if commit {
             let declaration = &panel.review.as_ref().unwrap().declaration;
@@ -297,12 +393,8 @@ impl EditorApp<'_> {
                     self.state.world = world;
                     self.plugin_details = None;
                     self.play_trust = Default::default();
-                    let paths = scan(project);
-                    panel.selected = paths.as_ref().map_or(0, Vec::len)
-                        + project.manifest().native_plugins.len()
-                        - 1;
-                    panel.scan = Some(paths);
-                    panel.message = None;
+                    panel.selected = Some(Pair::Registered(declaration.metadata.clone()));
+                    panel.refresh(project, true);
                     self.status =
                         Some("Plugin registered. No execution permission granted.".into());
                 }
@@ -319,8 +411,9 @@ impl EditorApp<'_> {
         }
         ui.separator();
         if check || panel.usage.is_some() {
-            let index = panel.selected.saturating_sub(pending.len());
-            self.show_plugin_usage(ui, index, check, editing);
+            if let Some(index) = pair.index(project) {
+                self.show_plugin_usage(ui, index, check, editing);
+            }
             return;
         }
         let Some(review) = &mut panel.review else {

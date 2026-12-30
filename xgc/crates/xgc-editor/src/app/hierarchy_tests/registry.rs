@@ -146,6 +146,8 @@ fn native_registry_locates_a_conflicting_component_before_writing() {
     fs::write(scratch.0.join("Plugins/other.json"), other).unwrap();
     fs::write(scratch.0.join("Plugins/other.dll"), b"Another").unwrap();
     click(&mut ui, "Rescan");
+    click(&mut ui, "Registered   test-behaviors");
+    click(&mut ui, "New   Plugins/other");
     click(&mut ui, "Review Pair");
     text(
         &ui.frame(vec![]),
@@ -183,5 +185,244 @@ fn native_registry_preserves_both_ends_of_window_menu_at_720p() {
             }),
             "菜单条目不可达 {label}"
         );
+    }
+}
+
+fn add_pair(tmp: &crate::scratch::Scratch) {
+    let descriptor = METADATA
+        .replace("test-behaviors", "test-alternate")
+        .replace("example.spinner", "example.alternate")
+        .replace("2147483654", "2147483655");
+    fs::write(tmp.0.join("Plugins/alternate.json"), descriptor).unwrap();
+    fs::write(tmp.0.join("Plugins/alternate.dll"), b"Second file").unwrap();
+}
+
+#[test]
+fn native_registry_target_rescan_does_not_register_the_new_first_pair() {
+    let (tmp, mut ui) = fixture();
+    let manifest = tmp.0.join("project.xgc");
+    click(&mut ui, "Review Pair");
+    text(&ui.frame(vec![]), "example.spinner");
+    add_pair(&tmp);
+    click(&mut ui, "Rescan");
+    click(&mut ui, "Review Pair");
+    click(&mut ui, "Register Plugin");
+    let plugins = xgc_store::load_project(&manifest).unwrap().native_plugins;
+    assert_eq!(plugins.len(), 1);
+    assert_eq!(plugins[0].metadata, "Plugins/example.json");
+}
+
+#[test]
+fn native_registry_target_window_and_layout_keep_host_review_only_for_identical_pair() {
+    let (tmp, mut ui) = fixture();
+    let config = crate::scratch::Scratch::new();
+    let layout = config.0.join("layout.json");
+    ui.app.enable_layouts(layout.clone());
+    let manifest = tmp.0.join("project.xgc");
+    let before = fs::read(&manifest).unwrap();
+    for label in ["Review Pair", "Host Check", "Window", "Save Layout"] {
+        click(&mut ui, label);
+    }
+    add_pair(&tmp);
+    for label in ["Window", "Reset Layout", "Window", "Restore Layout"] {
+        click(&mut ui, label);
+    }
+    let report = click(&mut ui, "Copy Host Report")
+        .platform_output
+        .copied_text;
+    assert!(report.contains("Plugins/example.dll") && !report.contains("alternate.dll"));
+    assert!(!fs::read_to_string(layout).unwrap().contains("example.dll"));
+    click(&mut ui, "Hide");
+    fs::write(tmp.0.join("Plugins/example.dll"), b"changed").unwrap();
+    for label in ["Window", "Native Plugins"] {
+        click(&mut ui, label);
+    }
+    let out = ui.frame(vec![]);
+    assert!(super::visible_text(&out, "Copy Host Report").is_none());
+    text(&out, "Files changed. Review the pair again.");
+    click(&mut ui, "Register Plugin");
+    assert_eq!(fs::read(manifest).unwrap(), before);
+}
+
+#[test]
+fn native_registry_target_missing_pair_requires_manual_selection_before_writing() {
+    let (tmp, mut ui) = fixture();
+    let manifest = tmp.0.join("project.xgc");
+    let before = fs::read(&manifest).unwrap();
+    click(&mut ui, "Review Pair");
+    add_pair(&tmp);
+    fs::rename(
+        tmp.0.join("Plugins/example.json"),
+        tmp.0.join("Plugins/example.disabled"),
+    )
+    .unwrap();
+    click(&mut ui, "Rescan");
+    let screen = ui.frame(vec![]);
+    assert!(super::visible_text(&screen, "Register Plugin").is_none());
+    assert!(super::visible_text(&screen, "Review Pair").is_none());
+    for label in ["Select a plugin", "New   Plugins/alternate", "Review Pair"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "example.alternate");
+    assert_eq!(fs::read(manifest).unwrap(), before);
+}
+
+#[test]
+fn native_registry_target_registered_keeps_usage_action_when_a_candidate_appears() {
+    let (tmp, mut ui) = fixture();
+    for label in ["Review Pair", "Register Plugin", "Check Usage", "Close"] {
+        click(&mut ui, label);
+    }
+    add_pair(&tmp);
+    for label in ["Window", "Native Plugins", "Check Usage"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "No component references found.");
+    click(&mut ui, "Unregister Plugin");
+    assert!(xgc_store::load_project(&tmp.0.join("project.xgc"))
+        .unwrap()
+        .native_plugins
+        .is_empty());
+    for file in [
+        "Plugins/example.json",
+        "Plugins/example.dll",
+        "Plugins/alternate.json",
+        "Plugins/alternate.dll",
+    ] {
+        assert!(tmp.0.join(file).is_file());
+    }
+}
+
+#[test]
+fn native_registry_target_unregister_preserves_a_stem_ending_in_json() {
+    let (tmp, _) = fixture();
+    let folder = tmp.0.join("Plugins");
+    for ext in ["json", "dll"] {
+        fs::rename(
+            folder.join(format!("example.{ext}")),
+            folder.join(format!("sample.json.{ext}")),
+        )
+        .unwrap();
+    }
+    let mut ui =
+        HierarchyUi::with_state(EditorState::open(tmp.0.join("empty.json")).unwrap(), 1280);
+    for label in ["Window", "Native Plugins", "Review Pair", "Register Plugin"] {
+        click(&mut ui, label);
+    }
+    let manifest = tmp.0.join("project.xgc");
+    assert_eq!(
+        xgc_store::load_project(&manifest).unwrap().native_plugins[0].metadata,
+        "Plugins/sample.json.json"
+    );
+    add_pair(&tmp);
+    for ext in ["json", "dll"] {
+        fs::rename(
+            folder.join(format!("alternate.{ext}")),
+            folder.join(format!("sample.{ext}")),
+        )
+        .unwrap();
+    }
+    for label in ["Check Usage", "Unregister Plugin"] {
+        click(&mut ui, label);
+    }
+    assert!(xgc_store::load_project(&manifest)
+        .unwrap()
+        .native_plugins
+        .is_empty());
+    text(
+        &ui.frame(vec![]),
+        "Plugins/sample.json.json   +   Plugins/sample.json.dll",
+    );
+}
+
+#[test]
+#[ignore = "需 GPU 和 XGC_WINDOWS_OUTPUT，登记和移除只在临时工程执行。"]
+fn native_registry_target_three_widths() {
+    use super::{
+        gpu::{frames_at, press},
+        EditorApp,
+    };
+    let output = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let (tmp, _) = fixture();
+        let manifest = tmp.0.join("project.xgc");
+        let before = fs::read(&manifest).unwrap();
+        let path = tmp.0.join("Plugins/example.json");
+        let missing = tmp.0.join("Plugins/example.disabled");
+        let mut app = EditorApp::new(
+            EditorState::open(tmp.0.join("empty.json")).unwrap(),
+            Default::default(),
+        );
+        app.content_open = Some(false);
+        let mut frame = frames_at(w, h, std::time::Instant::now);
+        for name in [
+            "Window",
+            "Native Plugins",
+            "Review Pair",
+            "Host Check",
+            "Hide",
+        ] {
+            press(w, &mut frame, &mut app, name, None);
+        }
+        add_pair(&tmp);
+        for name in [
+            "Window",
+            "Native Plugins",
+            "Copy Host Report",
+            "Dock Right",
+            "Rescan",
+            "Review Pair",
+        ] {
+            press(w, &mut frame, &mut app, name, None);
+        }
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&output.join(format!("target-{w}.png"))),
+        );
+        text(&screen, "example.spinner");
+        text(&screen, "Components   1");
+        fs::rename(&path, &missing).unwrap();
+        press(w, &mut frame, &mut app, "Rescan", None);
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&output.join(format!("missing-target-{w}.png"))),
+        );
+        text(&screen, "Select a plugin");
+        assert!(super::visible_text(&screen, "Register Plugin").is_none());
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+        fs::rename(&missing, &path).unwrap();
+        for name in ["Rescan", "Review Pair", "Register Plugin", "Check Usage"] {
+            press(w, &mut frame, &mut app, name, None);
+        }
+        let registered = xgc_store::load_project(&manifest).unwrap().native_plugins;
+        assert_eq!(registered.len(), 1);
+        assert_eq!(registered[0].metadata, "Plugins/example.json");
+        press(
+            w,
+            &mut frame,
+            &mut app,
+            "Unregister Plugin",
+            Some(&output.join(format!("usage-target-{w}.png"))),
+        );
+        assert!(xgc_store::load_project(&manifest)
+            .unwrap()
+            .native_plugins
+            .is_empty());
+        let (screen, _) = frame(
+            &mut app,
+            vec![],
+            Some(&output.join(format!("unregistered-{w}.png"))),
+        );
+        text(&screen, "Plugins/example.json   +   Plugins/example.dll");
+        for file in [
+            "example.json",
+            "example.dll",
+            "alternate.json",
+            "alternate.dll",
+        ] {
+            assert!(tmp.0.join("Plugins").join(file).is_file());
+        }
     }
 }

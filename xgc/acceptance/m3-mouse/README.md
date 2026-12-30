@@ -543,6 +543,8 @@ Windows 实窗只操作独立副本。先无改动保存一次作为对照，选
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_registry_
 ```
 
+三档检查 `target`、`missing-target`、`usage-target` 和 `unregistered`。先评审 example，隐藏窗口后新增排序更靠前的 alternate。找回窗口，核对宿主报告仍来自 example，再停靠到右侧重扫。移走原描述后不应出现登记动作。放回文件再评审，清单应只登记 example。检查引用后解除登记，四个文件仍在。另测切换布局时保留同版本报告、替换文件后撤销报告，以及文件名含多个 .json 时回到原配对。
+
 ## 插件移除评审
 
 按[登记原生插件](#登记原生插件)配置测试，使用独立临时项目。三档 `blocked`、`used`、`kept` 复核停靠位置、对象 ID 和引用来源，点击禁用按钮仍保留登记。`free`、`removed` 检查解除登记后清单与文件。检查后再改另一场景、新增预制体或破坏场景文件，确认时应列出新阻断项，恢复后可以重查。另查变体操作、草稿、重做和场景剪贴板。

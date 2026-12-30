@@ -137,12 +137,22 @@ impl EditorApp<'_> {
         let Some(project) = self.state.project.as_mut() else {
             return;
         };
+        let item = &project.manifest().native_plugins[index];
+        // 清单允许两个文件异名。只为原来同一对文件预选候选项。
+        let candidate = item
+            .metadata
+            .strip_suffix(".json")
+            .filter(|stem| item.library == format!("{stem}.dll"))
+            .map(|stem| super::Pair::New(stem.to_owned()));
         match project.unregister_native_plugin(usage, &self.state.world.world_data()) {
             Ok(world) => {
                 self.state.world = world;
                 self.plugin_details = None;
                 self.play_trust = Default::default();
-                *panel = Panel::default();
+                if let Some(pair) = candidate {
+                    panel.selected = Some(pair);
+                }
+                panel.refresh(project, false);
                 self.status = Some("Plugin unregistered. Descriptor and library kept.".into());
             }
             Err(_) => {
