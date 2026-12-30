@@ -82,6 +82,31 @@ scalar!(
     |v: &u64| { Some(EntityId::from_raw(*v)) }
 );
 
+macro_rules! vector {
+    ($n:literal, $kind:ident) => {
+        impl ReflectValue for [f32; $n] {
+            fn field_type() -> FieldType {
+                FieldType::$kind
+            }
+            fn to_value(&self) -> Value {
+                Value::$kind(self.map(f64::from))
+            }
+            fn from_value(value: &Value) -> Result<Self, String> {
+                let Value::$kind(v) = value else {
+                    return Err(type_error(Self::field_type().as_str(), value));
+                };
+                if !v.iter().all(|x| finite_f32(x).is_some()) {
+                    return Err("Vector exceeds the finite f32 range".into());
+                }
+                Ok(v.map(|x| x as f32))
+            }
+        }
+    };
+}
+vector!(2, Vec2);
+vector!(3, Vec3);
+vector!(4, Vec4);
+
 impl ReflectValue for LayerIndex {
     fn field_type() -> FieldType {
         FieldType::U32

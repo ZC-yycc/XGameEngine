@@ -14,7 +14,7 @@ use xgc_base::plugin_abi::{
 };
 use xgc_base::plugin_metadata::{parse_plugin_metadata, Hook};
 use xgc_base::{scene_catalog::SceneCatalog, EntityId};
-use xgc_reflect::F32Component;
+
 use xgc_world::{
     Command, ComponentData, ComponentId, EntityData, GlobalTransform, Name, Parent,
     ProjectComponents, Script, Transform, Value, World, WorldData,
@@ -38,6 +38,7 @@ fn declaration(id: ComponentId, name: &str, callback: u32, offset: f32) -> Strin
     format!(
         r#"{{"id":{},"name":"{name}","summary":"",
           "fields":[{{"name":"offset","default":{offset},"range":[-32,32],"doc":""}}],
+          "methods":[{{"name":"scaled","callback_id":{callback}0,"parameters":["factor"]}}],
           "behavior":{{"callback_id":{callback},"state_len":1,"hooks":{{
             "start":{{"reads":[],"writes":[]}},
             "update":{{"reads":["world_position"],"writes":["world_position"]}},
@@ -53,10 +54,9 @@ fn plugins() -> NativePlugins {
         declaration(B, B_NAME, 2, 1.0),
         declaration(A, A_NAME, 1, -3.0),
     );
-    let specs = parse_plugin_metadata(metadata.as_bytes())
-        .unwrap()
-        .components;
-    let components = ProjectComponents::new(specs.iter().map(F32Component::from)).unwrap();
+    let metadata = parse_plugin_metadata(metadata.as_bytes()).unwrap();
+    let components = ProjectComponents::from_plugin_metadata([&metadata]).unwrap();
+    let specs = metadata.components;
     let programs = specs
         .into_iter()
         .map(|component| {
@@ -88,6 +88,23 @@ unsafe extern "C" fn trusted_test_ffi(
     }
     // SAFETY: 原生宿主在整个调用内拥有三个独立的有效、对齐缓冲；不保留指针。
     let input = unsafe { &*input };
+    if input.hook == xgc_base::plugin_abi::HOOK_METHOD
+        && input.callback_id == 10
+        && input.field_count == 2
+    {
+        let mut output = BehaviorOutputV1 {
+            struct_size: size,
+            state_len: 4,
+            ..Default::default()
+        };
+        output.state[..4].copy_from_slice(&(input.fields[0] * input.fields[1]).to_le_bytes());
+        // SAFETY: 入口已检查缓冲容量，两个独立输出由本次测试调用独占。
+        unsafe {
+            out.write(output);
+            written.write(size);
+        }
+        return OK;
+    }
     let permissions = match input.hook {
         HOOK_START => (0, false),
         HOOK_UPDATE => (WORLD_POSITION, true),
@@ -275,6 +292,32 @@ fn set_offset(entity: EntityId, component: ComponentId, offset: f32) -> Command 
 
 fn pose(world: &World, id: EntityId) -> Transform {
     *world.get::<Transform>(world.key(id).unwrap()).unwrap()
+}
+
+#[test]
+fn trusted_native_method_reads_fields_and_checks_abi_result() {
+    let plugins = plugins();
+    let world = loaded(&plugins, &scene(vec![actor(FIRST, at(0.), &[A])]));
+    let before = world.state_hash();
+    assert_eq!(
+        plugins
+            .invoke(&world, FIRST, A_NAME, "scaled", &[Value::F64(2.)])
+            .unwrap(),
+        Value::F64(-6.)
+    );
+    for invalid in [
+        vec![],
+        vec![Value::Bool(true)],
+        vec![Value::F64(f32::MAX as f64)],
+    ] {
+        assert!(plugins
+            .invoke(&world, FIRST, A_NAME, "scaled", &invalid)
+            .is_err());
+    }
+    assert!(plugins
+        .invoke(&world, FIRST, A_NAME, "unknown", &[])
+        .is_err());
+    assert_eq!(before, world.state_hash());
 }
 
 #[test]

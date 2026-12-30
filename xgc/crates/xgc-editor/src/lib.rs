@@ -31,8 +31,8 @@ use xgc_store::{
     create_snapshot, load_world_with_bytes, save_snapshot_if_unchanged, ProjectSession,
 };
 use xgc_world::{
-    builtin_registry, plan_transform, Camera, Command, ComponentData, ComponentId, GlobalTransform,
-    Material, MeshRenderer, Name, Parent, Plan, Transform, World,
+    plan_transform, Camera, Command, ComponentData, ComponentId, GlobalTransform, Material,
+    MeshRenderer, Name, Parent, Plan, Transform, World,
 };
 
 use history::HistoryEntry;
@@ -142,8 +142,8 @@ impl Default for EditorState {
 impl EditorState {
     pub fn new(world: World) -> Self {
         Self {
+            registry: world.registry(),
             world,
-            registry: builtin_registry(),
             file: None,
             project: None,
             scene: None,

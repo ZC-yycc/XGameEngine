@@ -225,6 +225,17 @@ fn replay(plugins: &NativePlugins, actors: [Actor; 2], report: bool) -> Vec<u64>
     let logs = enable_native(&mut runner, plugins);
     assert_bobber_logs(&logs, bobber, &[]);
     let mut hashes = vec![runner.world().state_hash()];
+    let angle = plugins
+        .invoke(
+            runner.world(),
+            spinner.entity,
+            "behaviors.spinner",
+            "rotation_step",
+            &[Value::F64(2.)],
+        )
+        .unwrap();
+    assert_eq!(angle, Value::F64(150.));
+    assert_eq!(runner.world().state_hash(), hashes[0]);
     for step in 1..=300 {
         assert_eq!(
             runner.step().expect("执行原生行为固定步"),

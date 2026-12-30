@@ -23,6 +23,42 @@ fn invoke(mcp: &mut Mcp, name: &str, arguments: Json) -> Json {
 }
 
 #[test]
+fn reflected_method_requires_permission_and_an_explicit_apply() {
+    use xgc_base::EntityId;
+    use xgc_world::{ComponentData, EntityData, Transform, Value, WorldData};
+    let mut mcp = Mcp::new();
+    let mut entity = EntityData::new(EntityId::from_raw(0));
+    entity
+        .components
+        .push(ComponentData::from_component(&Transform::default()));
+    invoke(
+        &mut mcp,
+        "world_restore",
+        json!({"data":WorldData{entities:vec![entity],next_id:1,..WorldData::default()}}),
+    );
+    let request = |name: &str, args: Vec<Value>| json!({"commands":[],"invoke":{"entity":"0","component":"core.transform","method":name,"args":args}});
+    let delta = Value::Vec3([1., 2., 3.]);
+    let before = invoke(&mut mcp, "world_snapshot", Json::Null);
+    let plan = invoke(
+        &mut mcp,
+        "edit_plan",
+        request("translate", vec![delta.clone()]),
+    );
+    assert_eq!(plan["commands"], 1);
+    assert_eq!(invoke(&mut mcp, "world_snapshot", Json::Null), before);
+    invoke(&mut mcp, "edit_apply", json!({"plan_id":plan["plan_id"]}));
+    let read = invoke(&mut mcp, "edit_plan", request("local_position", vec![]));
+    assert_eq!(read["result"], json!(delta));
+    assert!(read["plan_id"].is_null());
+    let denied = call(
+        &mut mcp,
+        "tools/call",
+        json!({"name":"edit_plan","arguments":request("reset_local",vec![])}),
+    );
+    assert_eq!(denied["result"]["isError"], true);
+}
+
+#[test]
 fn prefab_field_revert_previews_applies_and_undoes_a_default_value() {
     use xgc_base::EntityId;
     use xgc_store::{save_prefab, PrefabDefinition};

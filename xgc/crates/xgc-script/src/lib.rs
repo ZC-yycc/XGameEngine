@@ -29,6 +29,7 @@ mod lifecycle;
 mod lua_value;
 mod material_api;
 mod math_api;
+mod method_api;
 mod module;
 mod morph_api;
 mod particle_api;
@@ -150,6 +151,11 @@ impl LuaHost {
             .lua
             .create_table()
             .map_err(|err| format!("创建 xgc 表失败：{err}"))?;
+        if let Some(view) = &view {
+            method_api::mounted(&self.lua, &api, Rc::clone(view), Rc::clone(commands))
+                .map_err(|err| err.to_string())?;
+        }
+        let remove_view = view.clone();
         let set_commands = Rc::clone(commands);
         let set_field = self
             .lua
@@ -189,9 +195,13 @@ impl LuaHost {
         let remove = self
             .lua
             .create_function(move |_, (id, component): (u64, String)| {
+                let component = component_id(&component)?;
+                if let Some(view) = &remove_view {
+                    view.borrow_mut().removed_components.insert((id, component));
+                }
                 remove_commands.borrow_mut().push(Command::RemoveComponent {
                     entity: EntityId::from_raw(id),
-                    component: component_id(&component)?,
+                    component,
                 });
                 Ok(())
             })
@@ -284,6 +294,7 @@ impl LuaHost {
             .lua
             .create_table()
             .map_err(|err| format!("创建 xgc 表失败：{err}"))?;
+        method_api::direct(&self.lua, &api, Rc::clone(world)).map_err(|err| err.to_string())?;
         let count_world = Rc::clone(world);
         let count = self
             .lua

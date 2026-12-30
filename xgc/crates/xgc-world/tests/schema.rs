@@ -45,6 +45,7 @@ fn builtin_registry_has_stable_types() {
             "ui.input",
             "particle.emitter",
             "prefab.instance",
+            "logic.actions",
         ]
     );
     assert!(registry.validate().is_empty());

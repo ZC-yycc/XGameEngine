@@ -42,7 +42,17 @@ pub struct BehaviorComponent {
     pub name: String,
     pub summary: String,
     pub fields: Vec<BehaviorField>,
+    #[serde(default)]
+    pub methods: Vec<NativeMethod>,
     pub behavior: Behavior,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeMethod {
+    pub name: String,
+    pub callback_id: u32,
+    pub parameters: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -148,6 +158,29 @@ pub fn parse_plugin_metadata(bytes: &[u8]) -> Result<PluginMetadata, String> {
     }
     let mut callbacks = BTreeSet::new();
     for component in &metadata.components {
+        let mut names = BTreeSet::new();
+        let identifier = |s: &str| {
+            s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        };
+        for method in &component.methods {
+            let mut parameters = BTreeSet::new();
+            if !identifier(&method.name)
+                || !names.insert(&method.name)
+                || method.callback_id == 0
+                || !callbacks.insert(method.callback_id)
+                || component.fields.len() + method.parameters.len() > MAX_FIELDS
+                || method
+                    .parameters
+                    .iter()
+                    .any(|p| !identifier(p) || !parameters.insert(p))
+            {
+                return Err(format!(
+                    "{} 的原生方法声明无效：{}",
+                    component.name, method.name
+                ));
+            }
+        }
         let behavior = &component.behavior;
         if !callbacks.insert(behavior.callback_id)
             || behavior.callback_id == 0
@@ -190,6 +223,19 @@ mod tests {
             }
         }]
     }"#;
+
+    #[test]
+    fn native_method_signatures_share_the_callback_namespace() {
+        let valid=VALID.replace(r#""fields":[]"#,r#""fields":[],"methods":[{"name":"distance","callback_id":7,"parameters":["seconds"]}]"#);
+        assert!(parse_plugin_metadata(valid.as_bytes()).is_ok());
+        for invalid in [
+            valid.replace(":7", ":1"),
+            valid.replace("distance", ""),
+            valid.replace("\"seconds\"", "\"x\",\"x\""),
+        ] {
+            assert!(parse_plugin_metadata(invalid.as_bytes()).is_err());
+        }
+    }
 
     #[test]
     fn metadata_has_one_strict_ordered_hook_declaration() {

@@ -216,6 +216,8 @@ struct MountCheckpoint {
     character_move_count: usize,
     particle_bursts: usize,
     entities: Vec<EntityView>,
+    method_writes: Vec<(EntityId, ComponentId, String, Value)>,
+    removed_components: BTreeSet<(u64, ComponentId)>,
     pending_destroy: BTreeSet<u64>,
     cameras: Vec<(usize, Camera)>,
     // 外层 None 表示初始化未请求切换，内层 None 表示初始化前没有请求。
@@ -232,6 +234,8 @@ struct MountCheckpoint {
 
 #[derive(Clone, Debug, Default)]
 pub struct ScriptView {
+    pub(crate) methods: xgc_world::MethodView,
+    pub(crate) removed_components: BTreeSet<(u64, ComponentId)>,
     pub delta: f32,
     pub time: f32,
     /// 脚本时间倍率；`None` 表示尚未写入，读取按默认 1.0。
@@ -309,6 +313,8 @@ impl ScriptView {
                 character_move_count: view.character_moves.len(),
                 particle_bursts: view.particle_bursts.len(),
                 entities: Vec::new(),
+                method_writes: Vec::new(),
+                removed_components: view.removed_components.clone(),
                 pending_destroy: view.pending_destroy.clone(),
                 cameras: Vec::new(),
                 scene_request: None,
@@ -323,6 +329,10 @@ impl ScriptView {
         let mut view = view.borrow_mut();
         let checkpoint = view.mount_checkpoint.take().expect("初始化已建立检查点");
         if !result.as_ref().is_ok_and(keep_effects) {
+            for (id, component, field, before) in checkpoint.method_writes.into_iter().rev() {
+                view.methods.stage(id, component, &field, &before);
+            }
+            view.removed_components = checkpoint.removed_components;
             for saved in checkpoint.entities {
                 if let Some(row) = view.entity_mut(saved.id) {
                     *row = saved;
@@ -540,6 +550,8 @@ impl ScriptView {
     pub(crate) fn refresh_entities(&mut self, world: &World, keys: &mut [(EntityId, EntityKey)]) {
         // 同名查找也依赖持久 ID 顺序，运行时槽位复用不能改变首占实体。
         keys.sort_unstable_by_key(|&(id, _)| id);
+        self.methods.refresh(world);
+        self.removed_components.clear();
         self.entities.resize_with(keys.len(), EntityView::default);
         for (row, &(id, key)) in self.entities.iter_mut().zip(keys.iter()) {
             row.refresh(world, id, key);
@@ -590,6 +602,19 @@ impl ScriptView {
         value: &Value,
     ) {
         // 视图跟随调用顺序，实际校验与提交由世界事务负责。
+        let entity = EntityId::from_raw(id);
+        let before = self.methods.stage(entity, component, field, value);
+        if let (Some(checkpoint), Some(before)) = (&mut self.mount_checkpoint, before) {
+            checkpoint
+                .method_writes
+                .push((entity, component, field.to_owned(), before));
+        }
+        if component == Velocity::ID && field == "linear" {
+            if let Some(row) = self.entity_mut(id).filter(|row| row.has_velocity) {
+                row.velocity = value.as_vec3().unwrap_or(row.velocity);
+            }
+            return;
+        }
         if component == Transform::ID {
             if let Some(row) = self.entity_mut(id).filter(|row| row.position.is_some()) {
                 match field {

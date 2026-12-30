@@ -69,6 +69,9 @@ fn mounted_globals_match_script_reference() -> Result<(), Box<dyn std::error::Er
         .map(|pair| pair.map(|(name, _)| name))
         .collect::<mlua::Result<Vec<_>>>()?;
     commands.sort();
-    assert_eq!(commands, ["add", "log", "remove", "set"]);
+    assert_eq!(
+        commands,
+        ["add", "invoke", "log", "methods", "remove", "set"]
+    );
     Ok(())
 }

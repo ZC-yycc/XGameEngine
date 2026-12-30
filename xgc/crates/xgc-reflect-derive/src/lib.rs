@@ -11,6 +11,17 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{parse_macro_input, Data, DeriveInput, Expr, Fields, Ident, LitInt, LitStr, Type};
 
+mod methods;
+
+#[proc_macro_attribute]
+pub fn reflect_methods(attr: TokenStream, input: TokenStream) -> TokenStream {
+    let _ = parse_macro_input!(attr as syn::parse::Nothing);
+    let input = parse_macro_input!(input as syn::ItemImpl);
+    methods::expand(input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[proc_macro_derive(Component, attributes(component, field))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -32,6 +43,7 @@ fn component(input: &DeriveInput) -> syn::Result<Tokens> {
     let mut id = None;
     let mut name = None;
     let mut doc = None;
+    let mut methods = None;
     for attr in &input.attrs {
         if attr.path().is_ident("component") {
             attr.parse_nested_meta(|meta| {
@@ -41,6 +53,12 @@ fn component(input: &DeriveInput) -> syn::Result<Tokens> {
                     name = Some(meta.value()?.parse::<LitStr>()?);
                 } else if meta.path.is_ident("doc") && doc.is_none() {
                     doc = Some(meta.value()?.parse::<LitStr>()?);
+                } else if meta.path.is_ident("methods") && methods.is_none() {
+                    methods = Some(quote! {
+                        fn methods() -> &'static [::xgc_reflect::Method<Self>] {
+                            Self::reflected_methods()
+                        }
+                    });
                 } else {
                     return Err(meta.error("未知或重复的组件属性"));
                 }
@@ -99,6 +117,7 @@ fn component(input: &DeriveInput) -> syn::Result<Tokens> {
 
             fn fields() -> ::std::vec::Vec<::xgc_reflect::FieldDescriptor> { #descriptors }
 
+            #methods
             #state_fields
 
             fn get_field(&self, field: &str) -> Option<::xgc_reflect::Value> {

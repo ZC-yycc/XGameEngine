@@ -30,12 +30,14 @@ fn field_label(id: u32, path: &str) -> Option<&'static str> {
         .or_else(|| super::hud::label(id, path))
 }
 
+mod actions;
 mod audio;
 mod containers;
 mod details;
 mod gesture;
 mod help;
 mod material;
+mod methods;
 mod mixed;
 mod particles;
 mod physics;
@@ -57,6 +59,11 @@ struct FieldEdit {
 }
 
 enum InspectorAction {
+    Invoke {
+        component: u32,
+        method: String,
+        args: Vec<Value>,
+    },
     Resource(Binding, ResourceAction),
     Add(String),
     Remove {
@@ -351,6 +358,15 @@ impl EditorApp<'_> {
                         && (component.id == xgc_world::Camera::ID.0
                             || component.id == xgc_world::Script::ID.0));
                 let parameters = material::parameters(&component, &query, all);
+                let methods: Vec<_> = self
+                    .state
+                    .component_registry()
+                    .get(xgc_world::ComponentId(component.id))
+                    .into_iter()
+                    .flat_map(|c| &c.methods)
+                    .filter(|method| methods::matches(method, &query, all))
+                    .cloned()
+                    .collect();
                 let mut fields = component
                     .fields
                     .iter()
@@ -369,7 +385,12 @@ impl EditorApp<'_> {
                     .map(|field| (&field.schema, &field.value))
                     .peekable();
                 let extras = emitter && (all || particles::matches(&query));
-                if !all && fields.peek().is_none() && parameters.is_empty() && !extras {
+                if !all
+                    && fields.peek().is_none()
+                    && parameters.is_empty()
+                    && !extras
+                    && methods.is_empty()
+                {
                     continue;
                 }
                 any = true;
@@ -465,7 +486,12 @@ impl EditorApp<'_> {
                             && component.id != xgc_world::PrefabInstance::ID.0,
                         context: Some(&context),
                     };
-                    if let Some(field) = field_rows(ui, fields, "", controls) {
+                    let field = if component.id == xgc_world::Actions::ID.0 {
+                        actions::draw(ui, &self.state, entity)
+                    } else {
+                        field_rows(ui, fields, "", controls)
+                    };
+                    if let Some(field) = field {
                         action.get_or_insert(InspectorAction::Edit {
                             component: component.id,
                             field,
@@ -491,6 +517,11 @@ impl EditorApp<'_> {
                                 field,
                             });
                         }
+                    }
+                    if let Some(call) =
+                        methods::draw(ui, &self.state, component.id, &methods, !query.is_empty())
+                    {
+                        action.get_or_insert(call);
                     }
                     if slot == Some(Binding::Audio) && editable && all && selected {
                         self.source_audition
@@ -522,6 +553,17 @@ impl EditorApp<'_> {
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
         if let Some(action) = action {
             self.status = match action {
+                InspectorAction::Invoke {
+                    component,
+                    method,
+                    args,
+                } => Some(methods::invoke(
+                    &mut self.state,
+                    entity,
+                    component,
+                    &method,
+                    &args,
+                )),
                 InspectorAction::Parent => {
                     self.visit_parent();
                     self.status.take()

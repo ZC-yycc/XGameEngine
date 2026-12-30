@@ -230,6 +230,9 @@ impl ScriptRuntime {
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
         self.reports.first = None;
+        if let Err(reason) = world.dispatch_actions() {
+            note_error(&mut self.reports, reason);
+        }
         // 没有任何 Script 组件时，帧宿主仍需推进脚本时钟和清理输入边沿，
         // 但不需要为每个实体重建 ScriptView、扫描挂载或整理批次。这个快路径
         // 保留 time_scale 语义，等项目之后挂载脚本时下一帧仍走完整初始化流程。

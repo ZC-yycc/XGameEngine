@@ -24,6 +24,9 @@ impl Default for Transform {
 }
 
 impl Component for Transform {
+    fn methods() -> &'static [xgc_reflect::Method<Self>] {
+        Self::reflected_methods()
+    }
     const ID: ComponentId = ComponentId(0x0101);
     const NAME: &'static str = "core.transform";
 
@@ -134,6 +137,9 @@ pub struct Velocity {
 }
 
 impl Component for Velocity {
+    fn methods() -> &'static [xgc_reflect::Method<Self>] {
+        Self::reflected_methods()
+    }
     const ID: ComponentId = ComponentId(0x0102);
     const NAME: &'static str = "core.velocity";
 

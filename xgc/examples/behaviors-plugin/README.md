@@ -2,6 +2,12 @@
 
 [XGame](../../../projects/XGame/) 的 Spinner 和 Bobber 使用本目录的 Windows MSVC Rust DLL，通过 `xgc_plugin_descriptor_v1` 导出。[插件描述](plugin.json)声明组件 ID、字段顺序、默认值和钩子访问范围。[构建脚本](build.rs)由此生成 DLL 内的回调号、字段槽、钩子掩码与描述摘要。编辑和体检无需执行 DLL。
 
+## 原生标量方法
+
+插件描述中的 `methods` 为可选列表。每个方法用插件内唯一的 `callback_id`，声明方法名和按顺序排列的参数名。类型均为有限的 f32，参数和组件字段合计最多 16 个。示例 `behaviors.spinner.rotation_step(seconds)` 返回当前转速在指定秒数内转过的角度。
+
+显式授信后的宿主通过 `NativePlugins::invoke` 传入世界、实体、组件名、方法名和参数切片。V1 的 `HOOK_METHOD` 使用同一 ABI 入口，fields 按作者字段再接参数的顺序排列，输出 state 为四个小端字节。只允许只读标量计算，不共享实例状态，不允许写变换或日志。普通组件发现不会加载库。修改插件描述后需重新生成 DLL、清单和授权摘要。
+
 ## 构建与回放
 
 在仓库根目录执行以下命令。项目初始化过程见[一键构建与示例工程](../../docs/user-guide.md#21-一键构建与示例工程)。

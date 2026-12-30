@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use xgc_base::{Diagnostic, EntityKey, Severity, Subject};
 
 mod f32_component;
+mod method;
 mod path;
 mod projection;
 mod schema;
@@ -22,11 +23,12 @@ mod typed;
 mod value;
 
 pub use f32_component::{F32Component, F32Field};
+pub use method::{Method, MethodAccess, MethodSchema};
 pub use path::FieldPath;
 pub use projection::{Record, ValueProjection, ValueWriter, Variant};
 pub use schema::{AssetKind, FieldSchema};
 pub use typed::ReflectValue;
-pub use xgc_reflect_derive::{Component, ReflectValue};
+pub use xgc_reflect_derive::{reflect_methods, Component, ReflectValue};
 
 /// 组件类型的稳定编号。落盘、协议、archetype 匹配都用它，不用类型名。
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
@@ -44,6 +46,9 @@ pub trait Component: Any + Clone + Send + Sync {
     const NAME: &'static str;
 
     fn default_value() -> Self;
+    fn methods() -> &'static [Method<Self>] {
+        &[]
+    }
     fn fields() -> Vec<FieldDescriptor> {
         Vec::new()
     }
@@ -276,6 +281,7 @@ pub struct ComponentSchema {
     pub name: String,
     pub summary: String,
     pub fields: Vec<FieldSchema>,
+    pub methods: Vec<MethodSchema>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -338,6 +344,7 @@ impl Registry {
             name: T::NAME.to_string(),
             summary: T::doc().to_string(),
             fields: T::fields().into_iter().map(FieldSchema::from).collect(),
+            methods: T::methods().iter().map(|m| m.schema.clone()).collect(),
         }))
     }
 
@@ -367,6 +374,15 @@ impl Registry {
         }
         if self.by_name.contains_key(&schema.name) {
             return Err(RegistryError::DuplicateName(schema.name.clone()));
+        }
+        let mut names = std::collections::HashSet::new();
+        for method in &schema.methods {
+            if method.name.is_empty() || !names.insert(&method.name) {
+                return Err(RegistryError::InvalidDefinition(format!(
+                    "{} 方法名为空或重复：{}",
+                    schema.name, method.name
+                )));
+            }
         }
         let index = self.components.len();
         self.by_id.insert(schema.id, index);

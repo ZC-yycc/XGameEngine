@@ -11,6 +11,178 @@ use crate::EditorState;
 mod field_details;
 mod project_parity;
 
+#[test]
+fn inspector_calls_methods_and_undo_restores_component() {
+    let mut world = World::new();
+    let key = world.spawn((xgc_world::Transform {
+        position: [1., 2., 3.],
+        ..Default::default()
+    },));
+    let entity = world.entity(key).unwrap();
+    let mut inspector = Inspector::new(EditorState::new(world), entity);
+    inspector.click_text("Methods");
+    inspector.click_text("Reset local");
+    inspector.click_text("Run");
+    assert_eq!(
+        inspector
+            .app
+            .state
+            .world()
+            .get::<xgc_world::Transform>(key)
+            .unwrap()
+            .position,
+        [0.; 3]
+    );
+    assert!(inspector.app.state.undo().unwrap());
+    let key = inspector.app.state.world().key(entity).unwrap();
+    assert_eq!(
+        inspector
+            .app
+            .state
+            .world()
+            .get::<xgc_world::Transform>(key)
+            .unwrap()
+            .position,
+        [1., 2., 3.]
+    );
+}
+
+#[test]
+fn inspector_method_arguments_stay_local_until_run() {
+    use xgc_world::Velocity;
+    let mut world = World::new();
+    let key = world.spawn((Velocity {
+        linear: [3., 4., 5.],
+    },));
+    let entity = world.entity(key).unwrap();
+    let mut inspector = Inspector::new(EditorState::new(world), entity);
+    inspector.click_text("Methods");
+    inspector.click_text("Scale speed");
+    inspector.drag_right("0.00");
+    assert!(!inspector.app.state.can_undo());
+    assert_eq!(
+        inspector
+            .app
+            .state
+            .world()
+            .get::<Velocity>(key)
+            .unwrap()
+            .linear,
+        [3., 4., 5.]
+    );
+    inspector.click_text("Run");
+    let linear = inspector
+        .app
+        .state
+        .world()
+        .get::<Velocity>(key)
+        .unwrap()
+        .linear;
+    assert!(linear[0] > 0. && linear != [3., 4., 5.]);
+    assert_eq!(inspector.app.state.undo.len(), 1);
+}
+
+#[test]
+fn inspector_adds_button_action_and_undoes_binding() {
+    use xgc_world::{Actions, UiInteraction};
+    let mut world = World::new();
+    let key = world.spawn((
+        Actions::default(),
+        UiInteraction::default(),
+        xgc_world::Transform::default(),
+    ));
+    let entity = world.entity(key).unwrap();
+    let mut inspector = Inspector::new(EditorState::new(world), entity);
+    inspector.click_text("Add action");
+    let actions = inspector.app.state.world().get::<Actions>(key).unwrap();
+    assert_eq!(actions.bindings.len(), 1);
+    assert_eq!(actions.bindings[0].target, entity);
+    assert_eq!(actions.bindings[0].method, "translate");
+    assert_eq!(actions.bindings[0].args().unwrap(), [Value::Vec3([0.; 3])]);
+    inspector.click_text("Remove");
+    assert!(inspector
+        .app
+        .state
+        .world()
+        .get::<Actions>(key)
+        .unwrap()
+        .bindings
+        .is_empty());
+    assert!(inspector.app.state.undo().unwrap());
+    let key = inspector.app.state.world().key(entity).unwrap();
+    assert_eq!(
+        inspector
+            .app
+            .state
+            .world()
+            .get::<Actions>(key)
+            .unwrap()
+            .bindings
+            .len(),
+        1
+    );
+}
+
+#[test]
+#[ignore = "使用真实 GPU 复核展开的方法和参数"]
+fn method_inspector_screenshots() {
+    use crate::app::{install_fonts, write_ui_shot, GpuContext};
+    use eframe::{egui_wgpu, wgpu};
+    let root = std::env::temp_dir().join("xgc-methods");
+    std::fs::create_dir_all(&root).unwrap();
+    let gpu = GpuContext::headless().unwrap();
+    for width in [1280, 1440, 1920] {
+        let mut world = World::new();
+        let key = world.spawn((xgc_world::Transform::default(),));
+        let entity = world.entity(key).unwrap();
+        let mut inspector = Inspector::new(EditorState::new(world), entity);
+        install_fonts(&inspector.ctx);
+        let mut renderer = egui_wgpu::Renderer::new(
+            gpu.device(),
+            wgpu::TextureFormat::Rgba8Unorm,
+            None,
+            1,
+            false,
+        );
+        let mut frame = |events| {
+            let output = inspector.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width as f32, 720.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| inspector.app.workspace(ctx, |_, _| {}),
+            );
+            for (id, delta) in &output.textures_delta.set {
+                renderer.update_texture(gpu.device(), gpu.queue(), *id, delta);
+            }
+            output
+        };
+        frame(vec![]);
+        for label in ["Methods", "Translate"] {
+            let pos = text_position(&frame(vec![]), label);
+            frame(button_events(pos, true));
+            frame(button_events(pos, false));
+        }
+        let output = frame(vec![]);
+        text_position(&output, "Run");
+        let path = root.join(format!("methods-{width}.png"));
+        write_ui_shot(
+            &gpu,
+            &inspector.ctx,
+            &mut renderer,
+            output,
+            [width, 720],
+            &path,
+        )
+        .unwrap();
+        println!("{}", path.display());
+    }
+}
+
 struct Inspector {
     app: EditorApp<'static>,
     ctx: egui::Context,
@@ -402,7 +574,7 @@ impl Inspector {
         let key = world.spawn((Containers::default_value(),));
         let entity = world.entity(key).unwrap();
         let mut state = EditorState::new(world);
-        state.registry.register::<Containers>().unwrap();
+
         state.select(Some(entity));
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);

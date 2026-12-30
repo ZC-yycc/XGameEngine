@@ -125,14 +125,21 @@ impl<E> WorldData<E> {
 
 #[derive(Clone)]
 pub(crate) enum ComponentFactory {
-    Typed(fn() -> Box<dyn Column>),
+    Typed(TypedFactory),
     F32(Arc<ComponentSchema>),
+}
+
+#[derive(Clone)]
+pub(crate) struct TypedFactory {
+    make: fn() -> Box<dyn Column>,
+    pub register: fn(&mut xgc_reflect::Registry) -> Result<(), xgc_reflect::RegistryError>,
+    pub name: &'static str,
 }
 
 impl ComponentFactory {
     fn empty_column(&self) -> Box<dyn Column> {
         match self {
-            Self::Typed(make) => make(),
+            Self::Typed(factory) => (factory.make)(),
             Self::F32(schema) => Box::new(F32Column::empty(Arc::clone(schema))),
         }
     }
@@ -197,8 +204,14 @@ impl World {
                 T::NAME
             );
         }
-        self.factories
-            .insert(T::ID, ComponentFactory::Typed(|| Box::new(Vec::<T>::new())));
+        self.factories.insert(
+            T::ID,
+            ComponentFactory::Typed(TypedFactory {
+                make: || Box::new(Vec::<T>::new()),
+                register: xgc_reflect::Registry::register::<T>,
+                name: T::NAME,
+            }),
+        );
     }
 
     /// 只读遍历存活实体及其当前句柄，顺序随运行时槽位变化。

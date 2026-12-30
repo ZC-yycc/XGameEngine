@@ -9,6 +9,9 @@
       "fields": [
         { "name": "speed", "default": 75.0, "range": [-720.0, 720.0], "step": 5.0, "unit": "°/s", "doc": "绕 Y 轴的角速度，负值反向" }
       ],
+      "methods": [
+        { "name": "rotation_step", "callback_id": 3, "parameters": ["seconds"] }
+      ],
       "behavior": {
         "callback_id": 1,
         "state_len": 0,

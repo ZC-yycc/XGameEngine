@@ -24,6 +24,21 @@ end
 
 ---
 
+### 按名称调用组件方法
+
+挂载脚本和持有世界的独立 Lua 宿主都提供 `xgc.invoke(id, component, method, ...)`。这里的 `id` 是目标实体的持久编号。用 `xgc.methods(id, component)` 获取当前目标对脚本开放的方法列表，每项含 `name`、`summary`、`mutable`、`parameters` 和可选的 `returns`。参数按 [组件方法签名](../xgc/docs/modules/世界与反射.md#组件方法) 排列。无返回值时得到 `nil`。传错参数、目标缺失、方法未向脚本开放都会抛出 Lua 错误，可用 `pcall` 捕获。
+
+```lua
+function start(ctx)
+    local id = self_id(ctx)
+    xgc.invoke(id, "core.transform", "translate", {x=1, y=0, z=0})
+    local p = xgc.invoke(id, "core.transform", "local_position")
+    log(ctx, tostring(p.x))
+end
+```
+
+挂载模式读取本步快照，连续调用可读回暂存字段，写入随命令队列结算。新挂载组件从下一次快照开始可用。独立宿主直接向所持世界提交命令。批脚本仍使用批视图。
+
 ## 二、生命周期钩子
 
 七个钩子，**全部可选**（没定义就不调用，不需要写空函数）。

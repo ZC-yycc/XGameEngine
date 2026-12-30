@@ -1,5 +1,6 @@
 //! 原生行为由宿主显式启用。普通项目装载不能把磁盘描述当作执行许可。
 
+mod methods;
 mod stage;
 #[cfg(test)]
 mod tests;

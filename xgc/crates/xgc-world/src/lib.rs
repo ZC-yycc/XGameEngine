@@ -4,6 +4,7 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 use xgc_base::{layer::CollisionMasks, EntityId, EntityKey};
+mod actions;
 mod animation_components;
 mod animation_events;
 mod attachment;
@@ -22,6 +23,8 @@ mod hash;
 mod journal;
 mod layer_components;
 mod lod_components;
+mod method_view;
+mod methods;
 mod particle_components;
 mod parts;
 mod physics_commands;
@@ -43,6 +46,7 @@ mod transform_plan;
 mod ui_components;
 mod ui_layout;
 mod validate;
+pub use actions::{Actions, MethodAction};
 pub use animation_components::Animator;
 pub use animation_events::{AnimEvent, FiredAnimEvent};
 pub use attachment::AttachmentStamp;
@@ -66,6 +70,8 @@ pub use gameplay_components::{
 pub use journal::{Journal, TxRecord};
 pub use layer_components::{AnimLayer, AnimationLayers, LayerMode};
 pub use lod_components::{LodGroup, LodLevel};
+pub use method_view::MethodView;
+pub use methods::{evaluate_method, MethodCall};
 pub use particle_components::{
     EmissionShape, ParticleBlend, ParticleConfig, ParticleEmitter, ParticleQuad,
     MAX_PARTICLES_LIMIT,
@@ -100,7 +106,10 @@ pub use transform_plan::{plan_transform, TransformIntent, WorldRotation};
 use ui_components::HostUiState;
 pub use ui_components::{HostUiInput, UiElement, UiInput, UiInteraction, UiLayout, UiPointerEdge};
 pub use ui_layout::UiLayoutTree;
-pub use xgc_reflect::{AssetKind, Component, ComponentId, FieldPath, FieldSchema, Registry, Value};
+pub use xgc_reflect::{
+    AssetKind, Component, ComponentId, FieldPath, FieldSchema, MethodAccess, MethodSchema,
+    Registry, Value,
+};
 /// 列：任意组件的连续存储；crate 内部接口，公开但不承诺稳定性。
 #[doc(hidden)]
 pub trait Column: Any + Send + Sync {
@@ -118,6 +127,19 @@ pub trait Column: Any + Send + Sync {
     fn set_field(&mut self, row: usize, field: &str, value: &Value) -> Result<(), String>;
     fn validate_field(&self, row: usize, field: &str, value: &Value) -> Result<(), String>;
     fn field_names(&self) -> Vec<&str>;
+    fn script_methods(&self) -> Option<(&'static str, Vec<&'static MethodSchema>)> {
+        None
+    }
+    fn call_method(
+        &self,
+        _row: usize,
+        _entity: EntityId,
+        _name: &str,
+        _args: &[Value],
+        _access: MethodAccess,
+    ) -> Result<MethodCall, String> {
+        Err("No reflected method on this component".into())
+    }
     /// 只给 `state_hash` 用的字段名：作者数据字段可以在这里排除。
     fn state_field_names(&self) -> Vec<&'static str>;
     fn f32_schema(&self) -> Option<&Arc<xgc_reflect::ComponentSchema>> {
@@ -157,6 +179,17 @@ impl<T: Component> Column for Vec<T> {
         Vec::swap_remove(self, index);
     }
 
+    fn call_method(
+        &self,
+        row: usize,
+        entity: EntityId,
+        name: &str,
+        args: &[Value],
+        access: MethodAccess,
+    ) -> Result<MethodCall, String> {
+        evaluate_method(&self[row], entity, name, args, access)
+    }
+
     fn get_field(&self, row: usize, field: &str) -> Option<Value> {
         self.get(row)?.get_field(field)
     }
@@ -189,6 +222,14 @@ impl<T: Component> Column for Vec<T> {
         item.validate_field(field, value)
     }
 
+    fn script_methods(&self) -> Option<(&'static str, Vec<&'static MethodSchema>)> {
+        let methods: Vec<_> = T::methods()
+            .iter()
+            .map(|m| &m.schema)
+            .filter(|m| m.allows(MethodAccess::Script))
+            .collect();
+        (!methods.is_empty()).then_some((T::NAME, methods))
+    }
     fn field_names(&self) -> Vec<&str> {
         T::fields().into_iter().map(|field| field.name).collect()
     }

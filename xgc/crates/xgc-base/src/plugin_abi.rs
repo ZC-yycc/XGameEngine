@@ -13,6 +13,9 @@ pub const MAX_LOG_BYTES: usize = 256;
 pub const HOOK_START: u32 = 1;
 pub const HOOK_UPDATE: u32 = 2;
 pub const HOOK_DESTROY: u32 = 3;
+/// 只读标量方法。输入 fields 是作者字段后接参数，输出 state 的前 4 字节为小端 f32。
+/// 此入口不共享实例状态、日志及变换读写权。方法编号与钩子编号分开解释。
+pub const HOOK_METHOD: u32 = 4;
 
 pub const LOCAL_YXZ_DEGREES: u32 = 1;
 pub const WORLD_POSITION: u32 = 2;

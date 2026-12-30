@@ -100,6 +100,27 @@ unsafe extern "C" fn behavior(
 }
 
 fn run(input: &BehaviorInputV1) -> Option<BehaviorOutputV1> {
+    if input.hook == xgc_base::plugin_abi::HOOK_METHOD {
+        if input.callback_id != spinner::METHOD_ROTATION_STEP
+            || input.field_count as usize != spinner::SPEC.field_count + 1
+            || input.read_mask != 0
+            || input.state_len != 0
+            || input.reserved != 0
+        {
+            return None;
+        }
+        let angle = input.fields[spinner::FIELD_SPEED] * input.fields[spinner::SPEC.field_count];
+        if !angle.is_finite() {
+            return None;
+        }
+        let mut output = BehaviorOutputV1 {
+            struct_size: size_of::<BehaviorOutputV1>() as u32,
+            state_len: 4,
+            ..Default::default()
+        };
+        output.state[..4].copy_from_slice(&angle.to_le_bytes());
+        return Some(output);
+    }
     let spec = match input.callback_id {
         spinner::CALLBACK_ID => spinner::SPEC,
         bobber::CALLBACK_ID => bobber::SPEC,

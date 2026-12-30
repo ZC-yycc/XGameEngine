@@ -73,6 +73,14 @@
 
 MCP 通过 `tools/list` 发布当前工具与参数。JSON-RPC 服务的 `engine.describe` 给出相同方法目录及世界信息。变换意图通过 `edit.plan` 预览。
 
+`engine.describe` 的 `components.types[].methods` 给出方法名、参数、返回描述、接收者是否可变及开放渠道。选择含 `agent` 的方法，向 `edit.plan` 传下列参数，不能同时使用 `transform` 或非空命令列表。
+
+```json
+{"commands":[],"invoke":{"entity":"0","component":"core.transform","method":"translate","args":[{"kind":"vec3","value":[1,0,0]}]}}
+```
+
+`result` 是副本求值结果，空返回为 `null`。有变更时按 `plan_id` 调用 `edit.apply`，无变更不分配计划编号。
+
 以下命令任选其一。先按[用户指南](user-guide.md#21-一键构建与示例工程)准备原生源码工程。工具发现无需原生插件执行权限。
 
 ```powershell

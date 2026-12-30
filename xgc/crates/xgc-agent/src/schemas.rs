@@ -328,7 +328,17 @@ pub(super) fn plan() -> Json {
         "description": "单实体变换意图，与 commands 互斥（使用 transform 时 commands 必须为空数组）。计划会把目标实体的局部变换、父链上过期的全局变换和子树的全局变换一并编译为 set_field；与编辑器视口 Gizmo / Inspector 共用同一实现。"
     });
     let mut schema = object(
-        json!({"commands": commands, "transform": transform}),
+        json!({"commands": commands, "transform": transform,"invoke":{
+            "type":"object","additionalProperties":false,
+            "description":"仅规划已向 agent 开放的组件方法，commands 传空数组，不可同时指定 transform。签名见 engine.describe。",
+            "properties":{
+                "entity": id_param("目标实体持久 ID。"),
+                "component":{"type":"string"},
+                "method":{"type":"string"},
+                "args":{"type":"array","items":{"$ref":"#/$defs/Value"}}
+            },
+            "required":["entity","component","method","args"]
+        }}),
         &["commands"],
     );
     schema["$defs"] = entity_defs();

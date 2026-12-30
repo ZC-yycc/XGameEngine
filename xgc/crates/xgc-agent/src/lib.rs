@@ -444,6 +444,41 @@ impl<'trust> Agent<'trust> {
             .ok_or_else(|| "缺少 commands".to_string())?;
         let commands: Vec<Command> =
             serde_json::from_value(commands).map_err(|err| format!("命令解析失败：{err}"))?;
+        if let Some(invocation) = params.get("invoke").filter(|v| !v.is_null()) {
+            if !commands.is_empty() || params.get("transform").is_some_and(|v| !v.is_null()) {
+                return Err("invoke 不能与 commands 或 transform 混用".into());
+            }
+            let object = invocation.as_object().ok_or("invoke 必须是对象")?;
+            if object
+                .keys()
+                .any(|k| !matches!(k.as_str(), "entity" | "component" | "method" | "args"))
+            {
+                return Err("invoke 含未知参数".into());
+            }
+            let entity = xgc_base::EntityId::from_raw(required_u64(invocation, "entity")?);
+            let component = invocation["component"]
+                .as_str()
+                .and_then(|s| self.registry.by_name(s))
+                .ok_or("未知组件")?;
+            let method = invocation["method"].as_str().ok_or("缺少方法名")?;
+            let args: Vec<xgc_world::Value> =
+                serde_json::from_value(invocation["args"].clone()).map_err(|e| e.to_string())?;
+            let call = self.world.plan_method(
+                entity,
+                ComponentId(component.id),
+                method,
+                &args,
+                xgc_world::MethodAccess::Agent,
+            )?;
+            let plan = self.world.plan(call.commands);
+            let mut response = if plan.is_empty() {
+                self.plan_preview(&plan, None)
+            } else {
+                self.store_plan(plan)
+            };
+            response["result"] = json!(call.result);
+            return Ok(response);
+        }
         // 变换入口和编辑器视口 / Inspector 共用 `xgc_world::plan_transform`：父链与子树
         // 全局变换重算只有这一份实现，三入口才可能落出逐字节相同的计划与场景文件。
         // 变换必须是一个独立事务，不能和 commands 混在同一份计划里。

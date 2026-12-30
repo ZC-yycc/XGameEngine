@@ -185,13 +185,11 @@ pub(crate) fn register(
                             view.entity_mut(id).expect("已找到刚体").velocity = linear;
                             view.body_velocities.push((EntityId::from_raw(id), linear));
                         }
-                        None => push_set(
-                            &set_velocity_commands,
-                            id,
-                            Velocity::ID,
-                            "linear",
-                            FieldValue::Vec3([f64::from(x), f64::from(y), f64::from(z)]),
-                        ),
+                        None => {
+                            let value = FieldValue::Vec3([x, y, z].map(f64::from));
+                            view.stage_field(id, Velocity::ID, "linear", &value);
+                            push_set(&set_velocity_commands, id, Velocity::ID, "linear", value);
+                        }
                     }
                     Ok(())
                 },

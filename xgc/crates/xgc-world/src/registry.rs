@@ -43,9 +43,11 @@ impl ProjectComponents {
                 definitions.push(component);
             }
         }
-        let mut result = Self::new(definitions.into_iter().map(F32Component::from))?;
-        result.sources = sources;
-        Ok(result)
+        let mut registry = builtin_registry();
+        for definition in definitions {
+            registry.register_native(definition)?;
+        }
+        Ok(Self { registry, sources })
     }
 
     pub fn new(definitions: impl IntoIterator<Item = F32Component>) -> Result<Self, RegistryError> {
@@ -101,20 +103,17 @@ impl World {
     /// 预制体变体覆盖只在注册表里校验；脚本宿主拿到的是运行中的 `World`，
     /// 从工厂投影出目录可保证项目原生组件与热加载后的目录一致。
     pub fn registry(&self) -> Registry {
-        let mut registry = builtin_registry();
-        let mut schemas: Vec<_> = self
-            .factories
-            .values()
-            .filter_map(|factory| match factory {
-                super::ComponentFactory::F32(schema) => Some(Arc::clone(schema)),
-                super::ComponentFactory::Typed(_) => None,
-            })
-            .collect();
-        schemas.sort_unstable_by_key(|schema| schema.id);
-        for schema in schemas {
-            registry
-                .register_f32_schema(schema)
-                .expect("世界组件工厂已校验，不会与内建或自身冲突");
+        let mut registry = Registry::new();
+        let mut factories: Vec<_> = self.factories.iter().collect();
+        factories.sort_unstable_by_key(|(id, _)| **id);
+        for (_, factory) in factories {
+            match factory {
+                super::ComponentFactory::F32(schema) => {
+                    registry.register_f32_schema(Arc::clone(schema))
+                }
+                super::ComponentFactory::Typed(factory) => (factory.register)(&mut registry),
+            }
+            .expect("世界组件工厂的组件编号和名称必须唯一");
         }
         registry
     }
@@ -204,4 +203,5 @@ builtin_components![
     UiInput,
     ParticleEmitter,
     PrefabInstance,
+    super::Actions,
 ];

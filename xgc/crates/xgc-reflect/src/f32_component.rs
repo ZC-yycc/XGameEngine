@@ -48,6 +48,36 @@ impl From<&xgc_base::plugin_metadata::BehaviorComponent> for F32Component {
     }
 }
 
+impl super::Registry {
+    /// 登记 DLL 描述只构造签名。函数指针只存在于经授权的宿主中。
+    pub fn register_native(
+        &mut self,
+        component: &xgc_base::plugin_metadata::BehaviorComponent,
+    ) -> Result<(), RegistryError> {
+        let mut schema = F32Component::from(component).into_schema()?;
+        let scalar = |name: &str| {
+            let mut field = FieldSchema::from(super::FieldDescriptor::new(
+                "return",
+                FieldType::F32,
+                Value::F64(0.),
+            ));
+            field.name = name.to_owned();
+            field
+        };
+        for method in &component.methods {
+            schema.methods.push(super::MethodSchema {
+                name: method.name.clone(),
+                summary: String::new(),
+                mutable: false,
+                parameters: method.parameters.iter().map(|name| scalar(name)).collect(),
+                returns: Some(scalar("return")),
+                access: vec![super::MethodAccess::Rust],
+            });
+        }
+        self.register_f32_schema(std::sync::Arc::new(schema))
+    }
+}
+
 impl F32Component {
     pub(super) fn into_schema(self) -> Result<ComponentSchema, RegistryError> {
         if self.id.0 == 0 || !self.name.split('.').all(is_field_name) {
@@ -75,6 +105,7 @@ impl F32Component {
             name: self.name,
             summary: self.summary,
             fields,
+            methods: Vec::new(),
         })
     }
 }

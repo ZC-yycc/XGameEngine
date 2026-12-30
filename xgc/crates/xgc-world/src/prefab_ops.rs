@@ -142,6 +142,24 @@ fn place_root(data: &mut EntityData, position: [f32; 3]) -> Result<(), String> {
 /// 用映射重写父引用，保留指向映射外实体的引用。
 pub fn remap_parent(data: &mut EntityData, mapping: &BTreeMap<EntityId, EntityId>) {
     for component in &mut data.components {
+        if component.component == crate::Actions::ID {
+            for (name, value) in &mut component.fields {
+                if name != "bindings" {
+                    continue;
+                }
+                if let Value::List(rows) = value {
+                    for row in rows {
+                        if let Value::Struct(fields) = row {
+                            if let Some(Value::Entity(raw)) = fields.get_mut("target") {
+                                if let Some(mapped) = mapping.get(&EntityId::from_raw(*raw)) {
+                                    *raw = mapped.raw();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if component.component != Parent::ID {
             continue;
         }

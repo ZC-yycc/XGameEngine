@@ -29,6 +29,16 @@ fn emit_component(out: &mut String, component: &BehaviorComponent) {
         )
         .unwrap();
     }
+    for method in &component.methods {
+        assert!(identifier(&method.name));
+        writeln!(
+            out,
+            "pub const METHOD_{}: u32 = {};",
+            method.name.to_ascii_uppercase(),
+            method.callback_id
+        )
+        .unwrap();
+    }
     let hooks: Vec<_> = Hook::ALL
         .into_iter()
         .filter_map(|hook| {
