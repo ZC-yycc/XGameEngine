@@ -90,6 +90,7 @@ impl Groups {
                         | Tab::Occlusion
                         | Tab::Gizmos
                         | Tab::Animation
+                        | Tab::Animator
                         | Tab::Stats
                         | Tab::Profiler
                         | Tab::PrefabReview
@@ -429,6 +430,7 @@ impl EditorApp<'_> {
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::Gizmos => self.gizmos_panel(ui),
             Tab::Animation => self.windows.animation.draw(ui, &mut self.state),
+            Tab::Animator => self.windows.animator.draw(ui, &self.state),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

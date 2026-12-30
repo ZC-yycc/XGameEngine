@@ -402,6 +402,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. **Hide** 后从底栏 **Event draft** 找回。若换选，点 **Return to Object**。事件表有冲突时先恢复原表。撤销或重做重建了对象时，核对选中对象后点 **Reconnect Draft**。也可以点 **Cancel Event** 再编辑。保存场景后运行，跨过事件的下一步才会调用游戏脚本的 `on_anim_event`。
 4. 运行时，绿色 **Game** 显示对象当前实际播放的剪辑、位置和时长。下方蓝色选中项和播放头只控制本地预览。暂停游戏后可以把两者停在不同帧对照。
 
+### 检查动画状态图
+
+1. 选择展示场景的 **Fox**。点 **Window → Animator**，也可以从 `animation.state` 或 `animation.layers` 点 **Open Animator**。**Layers** 切换基础层和有遮罩的附加层，**Parameters** 查看本层数值。
+2. 拖动节点整理位置，拖空白处平移。滚轮以指针为中心缩放，**Frame All** 恢复自动排列。排列只影响当前窗口。点连线、编号或 **Edges** 中的行，检查来源、目标、阈值和淡入时间。**Condition met** 表示条件成立，**First match** 表示按当前状态和参数最先命中的项。
+3. 运行并暂停。查看当前状态、剪辑和混合比例，切层可对照本层权重和骨骼遮罩。淡出剪辑被多个状态复用时，以片名和比例为准。需要精确采样单个剪辑时打开 **Animation**。
+
 ### 录制局部变换
 
 1. 在有 `project.xgc` 的工程内，选择带 **Transform** 的对象，添加 `animation.animator`。使用空的模型剪辑名，移除该对象的状态机和根运动配置，或另选一个独立的父对象做位移动画。

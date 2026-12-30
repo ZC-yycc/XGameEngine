@@ -463,6 +463,15 @@ impl EditorApp<'_> {
                     {
                         self.open_tab(super::windows::Tab::Animation);
                     }
+                    if (component.id == xgc_world::AnimationState::ID.0
+                        || component.id == xgc_world::AnimationLayers::ID.0)
+                        && ui
+                            .add_enabled(selected, egui::Button::new("Open Animator"))
+                            .on_disabled_hover_text("Select this object first")
+                            .clicked()
+                    {
+                        self.open_tab(super::windows::Tab::Animator);
+                    }
                     let camera = component.id == xgc_world::Camera::ID.0;
                     // 渲染、取景和粒子模拟都依赖世界变换，编辑参数时不能暗中补组件。
                     if (emitter || camera || component.id == MeshRenderer::ID.0) && !has_global {

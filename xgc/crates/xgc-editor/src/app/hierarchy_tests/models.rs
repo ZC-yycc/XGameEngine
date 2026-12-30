@@ -8,6 +8,7 @@ use std::{fs, path::Path};
 use xgc_world::{Material, MeshRenderer};
 
 mod animation;
+mod animator;
 mod clips;
 mod references;
 mod transform_clips;

@@ -4,6 +4,7 @@ pub(super) use docking::SourceReturn;
 use docking::{Change, Groups, Zone};
 use eframe::egui::{self, Ui};
 mod animation;
+mod animator;
 mod docking;
 
 mod layout;
@@ -24,6 +25,7 @@ pub(super) enum Tab {
     Profiler,
     Gizmos,
     Animation,
+    Animator,
     PrefabReview,
     Placement,
     Projects,
@@ -54,6 +56,7 @@ impl Tab {
             Self::Profiler => "Profiler",
             Self::Gizmos => "Gizmos",
             Self::Animation => "Animation",
+            Self::Animator => "Animator",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -84,6 +87,7 @@ pub(super) struct Windows {
     preferences: Settings,
     project: Settings,
     animation: animation::Panel,
+    animator: animator::Panel,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
@@ -223,6 +227,7 @@ impl Windows {
                 }
             }
             Tab::Animation => self.animation = Default::default(),
+            Tab::Animator => self.animator = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -319,6 +324,10 @@ impl EditorApp<'_> {
                 (
                     Tab::Animation,
                     "Inspect model clips, keyframes and curves   Ctrl+6",
+                ),
+                (
+                    Tab::Animator,
+                    "Inspect animation layers, parameters and transitions",
                 ),
             ]
             .chunks(2)

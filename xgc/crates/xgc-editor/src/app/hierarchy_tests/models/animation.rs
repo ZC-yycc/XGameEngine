@@ -397,7 +397,7 @@ fn animation_event_dock_and_conflict_at_three_sizes() {
     }
 }
 
-fn fox_project() -> crate::scratch::Scratch {
+pub(super) fn fox_project() -> crate::scratch::Scratch {
     let project = fixture();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     let mut scene = xgc_store::load_world(&root.join("scenes/showcase.json")).unwrap();

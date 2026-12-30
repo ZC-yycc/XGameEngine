@@ -841,6 +841,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
 
+## 检查状态图
+
+在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animator_graph_`。临时工程使用展示场景 Fox、模型和原 Lua。按[检查动画状态图](../../docs/user-guide.md#检查动画状态图)复核三档。拖节点只移动目标，平移同步移动，缩放再复位必须回到原位置。点击第 1 条边检查 speed 阈值，暂停到第 151 步对照基础层与 upper 的独立参数、权重、淡入与遮罩。核对停靠、切换和截图期间状态哈希不变，停止还原、关闭重开可用且不改变场景。
+
 ## 录制变换剪辑
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录，把 `XGC_PLAYER` 指向和 `xgc` 同目录的本批播放器。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture transform_clip_`。按[录制局部变换](../../docs/user-guide.md#录制局部变换)复核三档的记录、侧栏分组、数值编辑、绑定和运行图。验证冲突草稿、文件同名不覆盖、缺失和损坏后恢复、关键帧与场景分别撤销、保存重开后半秒位置和停止还原。单次播放 90 步检查末帧驻留。循环播放分别在第 1、30、60、90 步比较编辑器、源码工程和整包的状态哈希。
