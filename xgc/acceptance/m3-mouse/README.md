@@ -781,6 +781,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_script_scene.py "$env:X
 
 用[恢复回归](../../crates/xgc-editor/src/app/hierarchy_tests/play_diagnostics/recovery.rs)同时触发两个来源。三档截图中，`partial` 在第二步显示一个已恢复的回调和一个持续失败的挂载，底栏只报 1。点 Clear 后的 `pending` 保留第 37 行和来源。修好后 `resolved` 显示第三步恢复，底栏错误数消失。另查热重载候选失败时清空历史，原版本仍有提示。批模块恢复不应归功于单个成员，成功执行 update 也不能解除 start 的故障。
 
+[日志交互](../../crates/xgc-editor/src/app/hierarchy_tests/console.rs)连续触发三次同一错误再修复。对照三档 `both`、`filtered`、`record` 和 `returned`，核对折叠行计数 3、信息 1、筛选与可选文字。原回调要实际执行成功才能解除底栏告警。另查滚动列表中双击路径、窄栏双击实体、详情返回和不同目标间连续点击。
+
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::play_diagnostics::
@@ -794,6 +796,7 @@ $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_PLAY_OUTPUT = (New-Item -ItemType Directory -Path "tmp/play-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib play_log_and_source_at_three_widths -- --ignored
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib recovery_at_three_widths -- --ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::console::
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored source_jump relative_script_uses
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
 foreach ($w in 1280,1440,1920) {

@@ -219,7 +219,9 @@ fn independent_tabs_columns_layout_has_four_live_columns_and_recovers_when_resiz
         assert!(scene.x < tree.x && tree.x < assets.x && assets.x < inspector.x);
         assert!(log.y > tree.y && log.x > scene.x && log.x < assets.x);
         assert!(text(out, "Game").y > scene.y);
-        text(out, "Errors only");
+        text(out, "All sources");
+        text(out, "Errors (0)");
+        text(out, "Info (0)");
         text(out, "Clear");
         text(out, "Audio");
     };

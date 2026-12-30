@@ -13,6 +13,7 @@ mod apply;
 mod audio;
 mod camera;
 mod components;
+mod console;
 mod creation;
 mod focus;
 mod game;

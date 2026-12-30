@@ -205,7 +205,7 @@ fn syntax_failure_survives_step_and_fix_keeps_state_and_undo() {
     );
     click(&mut ui, "Step");
     assert_eq!(x(&ui), 12.);
-    click(&mut ui, "Errors only");
+    click(&mut ui, "Errors (1)");
     let filtered = ui.frame(vec![]);
     text(&filtered, "Reload failed");
     assert!(visible_text(&filtered, "Reloaded").is_none());
@@ -546,7 +546,7 @@ fn play_log_and_source_at_three_widths() {
             width,
             &mut frame,
             &mut app,
-            "Errors only",
+            "Errors (1)",
             Some(&shot("stopped")),
         );
     }

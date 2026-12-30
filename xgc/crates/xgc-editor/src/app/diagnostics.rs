@@ -1,4 +1,5 @@
 //! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
+mod filter;
 mod plugins;
 mod source_view;
 use super::{resource_picker::ResourceAction, theme::*, windows::Tab, EditorApp};
@@ -7,14 +8,15 @@ use crate::{
     EditorState,
 };
 use eframe::egui::{self, Align, Layout, RichText, Ui};
-use std::collections::HashMap;
+use filter::{Filter, Row};
 
 pub(super) struct Panel {
     pub open: bool,
     detail: Option<Detail>,
-    query: String,
+    filter: Filter,
+    offset: f32,
+    press: Option<Box<LinkPress>>,
     fold: bool,
-    errors: bool,
 }
 
 impl Default for Panel {
@@ -22,19 +24,22 @@ impl Default for Panel {
         Self {
             open: false,
             detail: None,
-            query: String::new(),
+            filter: Filter::default(),
+            offset: 0.,
+            press: None,
             fold: true,
-            errors: false,
         }
     }
 }
 
 enum Detail {
+    Record(String),
     Plugin(Box<plugins::Review>),
     Source(Box<source_view::SourceView>),
 }
 
 enum Action {
+    Record(String),
     Locate,
     Scene,
     Repair,
@@ -49,8 +54,9 @@ impl Panel {
 
     pub fn reset_filter(&mut self) {
         self.detail = None;
-        self.query.clear();
-        self.errors = false;
+        self.press = None;
+        self.filter = Filter::default();
+        self.offset = 0.;
     }
 
     fn draw(
@@ -61,6 +67,10 @@ impl Panel {
     ) -> Option<(Action, Issue)> {
         let entries = &state.play_log.entries;
         let mut clear = false;
+        let (rows, counts) = self.filter.rows(state, self.fold);
+        let stacked = ui.available_width() < 700.;
+        let narrow = ui.available_width() < 500.;
+        let mut changed = false;
         let compact = ui.available_width() < 530.;
         let mut controls = |ui: &mut Ui, clear: &mut bool| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -84,26 +94,40 @@ impl Panel {
         };
         ui.horizontal(|ui| {
             icon(ui, Icon::Search, MUTED);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text("Search logs")
-                    .desired_width(
-                        (ui.available_width() - if compact { 195. } else { 410. })
-                            .clamp(100., 320.),
-                    ),
-            )
-            .on_hover_text("Scene, step, #ID, path, GUID or message");
-            ui.checkbox(&mut self.fold, "Collapse");
-            ui.checkbox(&mut self.errors, "Errors only");
-            if !compact {
+            changed |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.filter.query)
+                        .hint_text("Search logs")
+                        .desired_width(
+                            (ui.available_width() - if stacked { 120. } else { 565. })
+                                .clamp(100., 320.),
+                        ),
+                )
+                .on_hover_text("Scene, step, #ID, path, GUID or message")
+                .changed();
+            changed |= ui.checkbox(&mut self.fold, "Collapse").changed();
+            if !stacked {
+                changed |= self.filter.show(ui, counts);
                 controls(ui, &mut clear);
             }
         });
-        if compact {
-            ui.horizontal(|ui| {
-                ui.strong("Play Log");
-                controls(ui, &mut clear);
+        if stacked {
+            ui.horizontal_wrapped(|ui| {
+                changed |= self.filter.show(ui, counts);
+                if !narrow {
+                    controls(ui, &mut clear);
+                }
             });
+            if narrow {
+                ui.horizontal(|ui| {
+                    ui.strong("Play Log");
+                    controls(ui, &mut clear);
+                });
+            }
+        }
+        if changed {
+            self.press = None;
+            self.offset = 0.;
         }
         ui.separator();
         if clear {
@@ -112,57 +136,34 @@ impl Panel {
             return None;
         }
         running_script(ui, state);
-        let query = self.query.trim().to_lowercase();
-        let mut folded = HashMap::<&Issue, usize>::new();
-        let mut rows = Vec::<(&Issue, String, String, usize)>::new();
-        for (step, issue) in entries.iter().rev() {
-            if self.errors && !issue.kind.error() {
-                continue;
-            }
-            let mut location = format!("{}   Step {step}", issue.scene);
-            if let Some(id) = issue.entity {
-                location.push_str(&format!("   #{id}"));
-            }
-            let mut path = issue.source.as_ref().unwrap_or(&issue.reference).clone();
-            if let Some(n) = issue.line {
-                path.push_str(&format!("   Line {n}"));
-            }
-            let plugin_path = issue.kind == Kind::Plugin
-                && state.project.as_ref().is_some_and(|p| {
-                    p.manifest()
-                        .native_plugins
-                        .iter()
-                        .flat_map(|d| d.paths())
-                        .any(|path| path.to_lowercase().contains(&query))
-                });
-            if !query.is_empty()
-                && !plugin_path
-                && !issue
-                    .script
-                    .as_ref()
-                    .is_some_and(|script| script.versions().to_lowercase().contains(&query))
-                && ![
-                    issue.kind.label(),
-                    &issue.reference,
-                    &issue.message,
-                    &location,
-                    &path,
-                ]
-                .iter()
-                .any(|s| s.to_lowercase().contains(&query))
-            {
-                continue;
-            }
-            if self.fold {
-                if let Some(&i) = folded.get(issue) {
-                    rows[i].3 += 1;
-                    continue;
-                }
-                folded.insert(issue, rows.len());
-            }
-            rows.push((issue, location, path, 1));
-        }
         let mut clicked = None;
+        // egui 的全局多击序号只比较时刻。跨行快点或刚从详情返回时，需按本次记录和目标重新配对。
+        let previous = if ui.input(|i| i.pointer.primary_released()) {
+            self.press.take()
+        } else {
+            None
+        };
+        let mut activate = |ui: &Ui, row: &Row<'_>, action: Action| {
+            let now = ui.input(|i| i.time);
+            let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+            let source = matches!(action, Action::Source);
+            if previous.as_ref().is_some_and(|p| {
+                now - p.time <= delay
+                    && p.source == source
+                    && p.location == row.location
+                    && p.issue == *row.issue
+            }) {
+                Some((action, row.issue.clone()))
+            } else {
+                self.press = Some(Box::new(LinkPress {
+                    time: now,
+                    source,
+                    location: row.location.clone(),
+                    issue: row.issue.clone(),
+                }));
+                None
+            }
+        };
         if rows.is_empty() {
             ui.colored_label(
                 MUTED,
@@ -176,10 +177,16 @@ impl Panel {
             );
         } else {
             let height = if compact { 84. } else { 58. };
-            egui::ScrollArea::vertical()
+            self.offset = egui::ScrollArea::vertical()
+                .id_salt("play-log-list")
+                .vertical_scroll_offset(self.offset)
                 .auto_shrink([false, false])
                 .show_rows(ui, height, rows.len(), |ui, range| {
-                    for (issue, location, path, n) in &rows[range] {
+                    for row in &rows[range] {
+                        let Row {
+                            issue, count: n, ..
+                        } = row;
+                        let issue = *issue;
                         ui.allocate_ui(egui::vec2(ui.available_width(), height), |ui| {
                             ui.spacing_mut().item_spacing.y = 1.;
                             ui.horizontal(|ui| {
@@ -193,7 +200,19 @@ impl Panel {
                                 };
                                 ui.allocate_ui(egui::vec2(98., 23.), |ui| {
                                     ui.set_width(98.);
-                                    ui.colored_label(color, issue.kind.label());
+                                    if ui
+                                        .add(
+                                            egui::Label::new(
+                                                RichText::new(issue.kind.label()).color(color),
+                                            )
+                                            .sense(egui::Sense::click()),
+                                        )
+                                        .on_hover_text("View event details")
+                                        .clicked()
+                                    {
+                                        clicked =
+                                            Some((Action::Record(row.record()), issue.clone()));
+                                    }
                                     if *n > 1 {
                                         ui.colored_label(GOLD, format!("×{n}"));
                                     }
@@ -201,9 +220,11 @@ impl Panel {
                                 if !compact {
                                     let room = ui.available_width() - 211.;
                                     let left = (room * 0.45).clamp(118., 320.);
-                                    column(ui, left, location, INK).on_hover_text(location);
-                                    column(ui, (room - left).max(65.), path, BLUE)
-                                        .on_hover_text(format!("{path}\n{}", issue.reference));
+                                    if let Some(action) =
+                                        links(ui, state, row, left, (room - left).max(65.))
+                                    {
+                                        clicked = activate(ui, row, action);
+                                    }
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if let Some(action) = actions(ui, state, issue) {
@@ -214,9 +235,15 @@ impl Panel {
                             if compact {
                                 ui.horizontal(|ui| {
                                     let width = ui.available_width() * 0.46;
-                                    column(ui, width, location, INK).on_hover_text(location);
-                                    column(ui, ui.available_width(), path, BLUE)
-                                        .on_hover_text(format!("{path}\n{}", issue.reference));
+                                    if let Some(action) = links(
+                                        ui,
+                                        state,
+                                        row,
+                                        width,
+                                        ui.available_width() - width - ui.spacing().item_spacing.x,
+                                    ) {
+                                        clicked = activate(ui, row, action);
+                                    }
                                 });
                             }
                             let details = issue
@@ -237,21 +264,21 @@ impl Panel {
                                         .sense(egui::Sense::click()),
                                     )
                                     .on_hover_text(format!(
-                                        "{}{details}\n\nClick to copy the full record",
+                                        "{}{details}\n\nClick for details and copying",
                                         issue.message
                                     ))
                                     .clicked()
                                 {
-                                    ui.ctx().copy_text(format!(
-                                        "{location}   {path}\n{}\n{}{details}",
-                                        issue.reference, issue.message
-                                    ));
+                                    clicked = Some((Action::Record(row.record()), issue.clone()));
                                 }
                             });
                             ui.separator();
                         });
                     }
-                });
+                })
+                .state
+                .offset
+                .y;
         }
         clicked
     }
@@ -324,10 +351,47 @@ fn summary(issue: &Issue) -> std::borrow::Cow<'_, str> {
     first.into()
 }
 
+struct LinkPress {
+    time: f64,
+    source: bool,
+    location: String,
+    issue: Issue,
+}
+
+fn links(ui: &mut Ui, state: &EditorState, row: &Row<'_>, left: f32, right: f32) -> Option<Action> {
+    let issue = row.issue;
+    let locate = issue.same_scene(state)
+        && issue
+            .entity
+            .is_some_and(|id| state.world().key(id).is_some());
+    let name = column(ui, left, &row.location, INK);
+    let file = column(ui, right, &row.path, BLUE);
+    let target = if locate {
+        format!("{}\nDouble-click to find the entity", row.location)
+    } else {
+        row.location.clone()
+    };
+    let mut path = format!("{}\n{}", row.path, issue.reference);
+    if issue.source.is_some() {
+        path.push_str("\nDouble-click to view source");
+    }
+    if name.on_hover_text(target).clicked() && locate {
+        return Some(Action::Locate);
+    }
+    if file.on_hover_text(path).clicked() && issue.source.is_some() {
+        return Some(Action::Source);
+    }
+    None
+}
+
 fn column(ui: &mut Ui, width: f32, text: &str, color: egui::Color32) -> egui::Response {
     ui.allocate_ui(egui::vec2(width, 23.), |ui| {
         ui.set_width(width);
-        ui.add(egui::Label::new(RichText::new(text).color(color)).truncate())
+        ui.add(
+            egui::Label::new(RichText::new(text).color(color))
+                .truncate()
+                .sense(egui::Sense::click()),
+        )
     })
     .inner
 }
@@ -408,6 +472,23 @@ impl EditorApp<'_> {
             let mut draw_detail = |ui: &mut Ui| {
                 ui.set_min_width(ui.available_width());
                 match &mut detail {
+                    Detail::Record(record) => {
+                        let mut back = false;
+                        ui.horizontal_wrapped(|ui| {
+                            back = ui.button("Back to Log").clicked();
+                            ui.strong("Event details");
+                            if ui.button("Copy Record").clicked() {
+                                ui.ctx().copy_text(record.clone());
+                            }
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .id_salt("event-record")
+                            .show(ui, |ui| {
+                                ui.add(egui::Label::new(record.as_str()).selectable(true).wrap());
+                            });
+                        back
+                    }
                     Detail::Plugin(review) => review.show(ui, self),
                     Detail::Source(view) => view.show(ui, self),
                 }
@@ -445,6 +526,10 @@ impl EditorApp<'_> {
     }
 
     fn diagnostic_action(&mut self, action: Action, issue: Issue) -> Result<(), String> {
+        if let Action::Record(record) = action {
+            self.diagnostics.detail = Some(Detail::Record(record));
+            return Ok(());
+        }
         if matches!(action, Action::Plugin) {
             self.diagnostics.detail =
                 Some(Detail::Plugin(Box::new(plugins::Review::new(self, issue))));
