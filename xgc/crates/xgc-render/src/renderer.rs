@@ -68,7 +68,7 @@ pub struct RenderStats {
     pub env_map_passes: usize,
 }
 
-pub use view::SceneView;
+pub use view::{SceneShading, SceneView};
 
 /// 只分开依赖画幅的附件与时序历史，两台相机共用模型、贴图、预取和设备。
 #[derive(Default)]

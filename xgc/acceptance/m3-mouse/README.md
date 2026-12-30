@@ -9,6 +9,15 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 场景着色检查
+
+按[手柄复验](#场景变换手柄)设置工程和截图目录。运行[双视口测试](../../crates/xgc-editor/src/app/hierarchy_tests/shading.rs)和[材质读回](../../crates/xgc-render/tests/shading.rs)。三档均选 Fox，核对 `modes` 菜单、角轴旁模式名与 `base`、`normal`、`metal`、`rough`、`uv` 五张图。各通道要能相互区分，Game 必须逐像素不变。最后 `lit` 与 `original` 的 Scene 纹理、选择、世界和撤销状态相同。另在开启 TAA、泛光和曝光的平面上核对四通道值、UV 两色及改写金属度后的新读数。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_shading_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test shading -- --nocapture
+```
+
 ## 观察机位与网格
 
 [三档测试](../../crates/xgc-editor/src/app/hierarchy_tests/navigation.rs)沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。

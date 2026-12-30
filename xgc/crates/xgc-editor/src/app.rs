@@ -462,6 +462,7 @@ impl<'a> EditorApp<'a> {
             texture: &viewport.texture,
             camera: self.orbit.view(viewport.size),
             selected: highlighted,
+            shading: self.orbit.shading,
             hidden: Some(self.tree.hidden()),
             preview_particles,
         };

@@ -28,6 +28,7 @@ pub(super) struct Orbit {
     previous: Vec<Pose>,
     next: Vec<Pose>,
     grid: Grid,
+    pub(super) shading: xgc_render::SceneShading,
 }
 
 impl Orbit {
@@ -130,6 +131,7 @@ impl Orbit {
             previous: Vec::new(),
             next: Vec::new(),
             grid: Grid::default(),
+            shading: xgc_render::SceneShading::Lit,
             pose: Pose {
                 ortho: false,
                 center: std::array::from_fn(|i| eye[i] - radius * back[i]),

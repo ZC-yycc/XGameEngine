@@ -42,6 +42,7 @@ mod properties;
 mod removal;
 mod scripts;
 mod search;
+mod shading;
 mod unsaved;
 mod visibility;
 

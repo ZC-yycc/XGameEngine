@@ -10,9 +10,23 @@ use crate::visibility::CameraSource;
 
 use super::{CameraMatrices, RenderStats, Renderer};
 
+/// 各视口独立选择，数值对应 scene_shading.wgsl 的 light_count.y。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SceneShading {
+    #[default]
+    Lit = 0,
+    BaseColor = 1,
+    Normals = 2,
+    Metallic = 3,
+    Roughness = 4,
+    UvChecker = 5,
+}
+
 pub struct SceneView<'a> {
     pub texture: &'a wgpu::Texture,
     pub camera: (Mat4, [f32; 3]),
+    pub shading: SceneShading,
     pub selected: Option<EntityId>,
     /// 仅观察机位使用。游戏相机和独立相机预览不继承编辑器状态。
     pub hidden: Option<&'a std::collections::HashSet<EntityId>>,
@@ -25,6 +39,7 @@ impl<'a> SceneView<'a> {
         Self {
             texture,
             camera,
+            shading: SceneShading::Lit,
             selected: None,
             hidden: None,
             preview_particles: None,
@@ -195,7 +210,7 @@ impl Renderer {
         &mut self,
         context: &GpuContext,
         world: &World,
-        view: SceneView<'_>,
+        mut view: SceneView<'_>,
         source: CameraSource,
     ) -> Result<RenderStats, GpuError> {
         let target = view.texture;
@@ -206,11 +221,23 @@ impl Renderer {
         if let Some(hidden) = view.hidden.filter(|set| !set.is_empty()) {
             self.particles.retain(|p| !hidden.contains(&p.emitter));
         }
+        let diagnostic = view.shading != SceneShading::Lit;
+        if diagnostic {
+            // 诊断值不能混入选择染色、粒子、历史光照或后处理。这里只重置当前视图的历史。
+            view.selected = None;
+            self.particles.clear();
+            self.reset_taa_history();
+        }
         let width = target.width();
         let height = target.height();
         self.with_prepared_list(context, world, &view, |renderer, list| {
-            let lighting = renderer.frame_lighting(world, eye);
-            let scene_view_proj = renderer.taa_begin(context, width, height, view_proj);
+            let mut lighting = renderer.frame_lighting(world, eye);
+            lighting.shading = view.shading;
+            let scene_view_proj = if diagnostic {
+                view_proj
+            } else {
+                renderer.taa_begin(context, width, height, view_proj)
+            };
             let scene = renderer.hdr_scene_texture(context, width, height);
             let mut stats = renderer.render_list(
                 context,
@@ -223,9 +250,13 @@ impl Renderer {
                 },
                 lighting,
             )?;
-            let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
-            let shaded = renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats);
-            renderer.present_scene(context, target, &shaded, &mut stats);
+            let shaded = if diagnostic {
+                scene
+            } else {
+                let resolved = renderer.taa_resolve(context, &scene, view_proj, eye, &mut stats);
+                renderer.ssao_apply(context, &resolved, view_proj, eye, &mut stats)
+            };
+            renderer.present_scene(context, target, &shaded, &mut stats, view.shading);
             renderer.visibility.record(source, &list, stats, eye);
             if let Ok(mut list) = std::sync::Arc::try_unwrap(list) {
                 renderer.animated_poses.recycle(&mut list);

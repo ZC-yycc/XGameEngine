@@ -70,6 +70,7 @@
 - [x] [个人吸附步长、导航灵敏度、场景快捷键与默认值恢复](xgc/acceptance/m3-mouse/README.md#场景工具偏好)
 - [x] [场景局部与世界轴、分支中心与枢轴、旋转环、缩放倍率与取消](xgc/acceptance/m3-mouse/README.md#场景变换手柄)
 - [x] [观察机位历史、最大化恢复、六向角轴、正交投影和世界网格](xgc/acceptance/m3-mouse/README.md#观察机位与网格)
+- [x] [Scene 基色、世界法线、金属度、粗糙度和 UV 棋盘格](xgc/acceptance/m3-mouse/README.md#场景着色检查)
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [Windows 构建配置复用、依赖定位、阶段进度、启动复验、产物差异和旧包保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)

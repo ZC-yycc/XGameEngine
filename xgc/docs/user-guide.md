@@ -235,6 +235,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 返回观察机位 | 聚焦、复位、查看相机和改变投影前的机位会保留。点 **Back** 或按 `Alt+Left` 后退，按 `Alt+Right` 前进。也可打开 **View** 选取。新的导航会清除前进记录。 |
 | 切换观察方向 | 点左下角带字母的圆点或反向小点切到对应的正交视图。**View → Align View** 可直接选六个方向。点角轴中心或工具栏的 **Perspective**、**Orthographic** 切换投影。 |
 | 对齐网格 | 在 **View** 勾选 **Show Grid**。**Automatic** 在透视中显示地面，正交时选择最朝向观察者的平面。也可指定 XZ、XY 或 YZ。网格与世界原点对齐，沿用移动步长，远处合并细线。显示开关与吸附开关相互独立。 |
+| 检查材质与 UV | 打开 **View → Shading**。**Base Color** 看纹理和颜色相乘后的基色，**Normals** 用 RGB 表示世界法线，**Metallic** 和 **Roughness** 从黑到白表示实际着色值从低到高。**UV Checker** 每个 UV 单位铺八格，可检查拉伸，缺少 UV 时整面同色。角轴旁显示当前诊断模式。选择 **Lit** 恢复光照、粒子和后处理。Game 保持原样。 |
 | 检查剔除 | 打开 **Window → Occlusion**，保留可见的三维视口并点 **Capture Frame**。选择 **Scene View** 或 **Game View** 对照该帧的网格实例。蓝框表示相机，绿点表示保留，金叉表示剔除，白圈表示选择。悬停查看附近数量。**Direct submission** 表示直接提交，**Sun skips** 累加方向光各级跳过的实例。保留的实例仍可能被遮住。 |
 | 定位实例 | 输入名称或完整编号，勾选 **Culled only** 只看剔除项。悬停行查看组号、位置及阴影跳过次数，点击行选中对象。编辑后重新采集再定位，**Clear** 释放快照。若窗口已放大，先点 **Restore**。 |
 | 聚焦对象 | 在层级树或视口双击对象，也可以选中后按 `F`。视口保持当前观察方向，框住该对象及其后代的模型，折叠和搜索不影响范围。想单看柱顶就选 `Top`，想看整组就选父级 `Pillar`。没有模型的分支会居中显示所选对象的轴心并保留观察距离。 |

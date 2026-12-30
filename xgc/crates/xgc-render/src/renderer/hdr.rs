@@ -454,9 +454,15 @@ impl super::Renderer {
         output: &wgpu::Texture,
         scene: &Arc<wgpu::Texture>,
         stats: &mut super::RenderStats,
+        shading: super::SceneShading,
     ) {
-        let bloom = self.bloom;
-        let exposure = self.exposure;
+        let diagnostic = shading != super::SceneShading::Lit;
+        let bloom = if diagnostic {
+            BloomSettings::default()
+        } else {
+            self.bloom
+        };
+        let exposure = if diagnostic { 1.0 } else { self.exposure };
         if bloom.is_enabled() {
             let stage = self
                 .targets
@@ -478,7 +484,7 @@ impl super::Renderer {
         let scene_view = scene.create_view(&wgpu::TextureViewDescriptor::default());
         let format = output.format();
         // 开启 TAA 时关闭 FXAA，显示空间只保留一种抗锯齿。
-        let fxaa = if self.taa.enabled {
+        let fxaa = if diagnostic || self.taa.enabled {
             FxaaSettings::default()
         } else {
             self.fxaa
@@ -516,7 +522,11 @@ impl super::Renderer {
                 Look {
                     bloom,
                     exposure,
-                    tone_map: self.tone_map,
+                    tone_map: if diagnostic {
+                        ToneMapMode::Off
+                    } else {
+                        self.tone_map
+                    },
                 },
                 glow,
             );

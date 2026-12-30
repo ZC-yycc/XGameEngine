@@ -44,6 +44,7 @@ pub(crate) struct FrameLighting {
     pub(crate) lights: [GpuLight; MAX_LIGHTS],
     /// 有效光源数；着色器按它提前退出循环。
     pub(crate) light_count: u32,
+    pub(crate) shading: crate::SceneShading,
     /// 本帧投射立方体阴影的那盏点光；`None` = 关（uniform 段写 0，着色器整段跳过）。
     pub(crate) point_shadow: Option<PointShadow>,
 }
@@ -66,6 +67,7 @@ impl FrameLighting {
             shadow_cascade_blend: 0.0,
             lights: packed.lights,
             light_count: packed.count,
+            shading: crate::SceneShading::Lit,
             point_shadow: None,
         }
     }
@@ -154,8 +156,8 @@ impl FrameLighting {
         for value in [self.shadow_softness, self.shadow_cascade_blend, 0.0, 0.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        // x = 有效光源数；y / z / w 预留（显式写 0，保持 16 字节对齐）。
-        for value in [self.light_count as f32, 0.0, 0.0, 0.0] {
+        // x = 有效光源数，y = 当前视口的着色模式。复用预留分量，保持帧参数布局。
+        for value in [self.light_count as f32, self.shading as u8 as f32, 0.0, 0.0] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         for light in &self.lights {

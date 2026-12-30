@@ -93,7 +93,6 @@ impl super::Renderer {
 
 impl super::Renderer {
     /// 相机瞬移 / 切场景后调用：保留历史纹理、清重投影状态，下一帧直通当前帧。
-    /// 现在还没有调用方（编辑器视口接相机跳转时用），但合同先钉住。
     pub fn reset_taa_history(&mut self) {
         if let Some(stage) = self.targets.taa_stage.as_mut() {
             stage.reset_history();

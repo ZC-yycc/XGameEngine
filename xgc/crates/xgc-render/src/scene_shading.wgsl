@@ -45,7 +45,7 @@ struct Frame {
     shadow_params: vec4<f32>,
     // x = 软阴影（PCSS）的灯光尺寸，y = 级间混合带宽；两个 0 = 与引入画质参数前逐位一致
     shadow_soft: vec4<f32>,
-    // x = 有效光源数；y / z / w 预留
+    // x = 有效光源数，y = SceneShading，z / w 预留
     light_count: vec4<f32>,
     lights: array<GpuLight, 8>,
     point_shadow: PointShadow,
@@ -364,6 +364,19 @@ fn fs(input: SceneVsOut) -> @location(0) vec4<f32> {
     let albedo = input.color.rgb * textureSample(albedo_texture, albedo_sampler, input.uv).rgb;
     let metallic = clamp(input.material.x, 0.0, 1.0);
     let roughness = clamp(input.material.y, MIN_ROUGHNESS, 1.0);
+    // 共用蒙皮、实例、材质覆盖与纹理采样，显示实际送入光照计算的值。
+    switch u32(frame.light_count.y) {
+        case 1u: { return vec4<f32>(albedo, 1.0); }
+        case 2u: { return vec4<f32>(normal * 0.5 + vec3<f32>(0.5), 1.0); }
+        case 3u: { return vec4<f32>(vec3<f32>(metallic), 1.0); }
+        case 4u: { return vec4<f32>(vec3<f32>(roughness), 1.0); }
+        case 5u: {
+            let cell = floor(input.uv * 8.0);
+            let odd = fract((cell.x + cell.y) * 0.5) > 0.0;
+            return vec4<f32>(select(vec3<f32>(0.055, 0.09, 0.15), vec3<f32>(0.75, 0.82, 0.9), odd), 1.0);
+        }
+        default: {}
+    }
     let n_dot_v = max(dot(normal, to_camera), 1e-4);
     // 绝缘体的基础反射率 4%；金属的 F0 = 自身反照率（有色镜面反射）。
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);

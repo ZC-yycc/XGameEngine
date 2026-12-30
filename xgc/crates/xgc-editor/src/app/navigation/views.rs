@@ -2,7 +2,40 @@
 use super::{egui, Orbit};
 use crate::app::{theme::*, wire};
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
-use xgc_render::{transform_point, Mat4};
+use xgc_render::{transform_point, Mat4, SceneShading};
+
+const MODES: [(SceneShading, &str, &str); 6] = [
+    (
+        SceneShading::Lit,
+        "Lit",
+        "Scene lighting, particles and post-processing",
+    ),
+    (
+        SceneShading::BaseColor,
+        "Base Color",
+        "Texture and tint before lighting",
+    ),
+    (
+        SceneShading::Normals,
+        "Normals",
+        "World-space normals encoded as RGB",
+    ),
+    (
+        SceneShading::UvChecker,
+        "UV Checker",
+        "Eight checks per UV unit on each axis",
+    ),
+    (
+        SceneShading::Metallic,
+        "Metallic",
+        "Black for dielectric, white for metal",
+    ),
+    (
+        SceneShading::Roughness,
+        "Roughness",
+        "Shading roughness from smooth to rough",
+    ),
+];
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Grid {
@@ -73,6 +106,25 @@ impl Orbit {
             {
                 self.revisit(true);
                 ui.close_menu();
+            }
+            ui.separator();
+            ui.label("Shading");
+            for pair in MODES.chunks(2) {
+                ui.horizontal(|ui| {
+                    for &(mode, name, hint) in pair {
+                        if ui
+                            .add_sized(
+                                [96., 24.],
+                                egui::SelectableLabel::new(self.shading == mode, name),
+                            )
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.shading = mode;
+                            ui.close_menu();
+                        }
+                    }
+                });
             }
             ui.separator();
             ui.label("Align View");
@@ -177,6 +229,22 @@ impl Orbit {
             return;
         };
         let center = compass.center;
+        if self.shading != SceneShading::Lit && rect.width() >= 220. {
+            let label = MODES.iter().find(|m| m.0 == self.shading).unwrap().1;
+            let pos = center + egui::vec2(107., 30.);
+            p.rect_filled(
+                Rect::from_center_size(pos, egui::vec2(102., 24.)),
+                4.,
+                Color32::from_black_alpha(205),
+            );
+            p.text(
+                pos,
+                egui::Align2::CENTER_CENTER,
+                label,
+                egui::FontId::proportional(14.),
+                INK,
+            );
+        }
         let hover = p
             .ctx()
             .pointer_hover_pos()
