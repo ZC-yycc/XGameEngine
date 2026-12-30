@@ -461,7 +461,7 @@ impl EditorApp<'_> {
                 self.state.play_log.step, record.state_hash
             )),
             Ok(None) => None,
-            Err(err) => Some(err),
+            Err(err) => Some(self.state.play_log.feedback(err)),
         };
     }
 

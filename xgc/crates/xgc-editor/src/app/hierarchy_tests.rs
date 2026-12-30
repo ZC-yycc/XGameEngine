@@ -47,6 +47,7 @@ mod runtime_fields;
 mod scripts;
 mod search;
 mod shading;
+mod source_jump;
 mod unsaved;
 mod visibility;
 

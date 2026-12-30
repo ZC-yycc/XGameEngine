@@ -202,6 +202,12 @@ fn shortcuts(ui: &mut Ui, keys: &mut [char; 4]) {
 }
 
 impl EditorApp<'_> {
+    pub(in crate::app) fn configure_script_editor(&mut self) {
+        self.windows.preferences.query.clear();
+        self.windows.preferences.group = 5;
+        self.open_tab(super::Tab::Preferences);
+    }
+
     pub(super) fn preferences(&mut self, ui: &mut Ui) {
         let mut action = None;
         self.windows.preferences.show(
@@ -215,6 +221,7 @@ impl EditorApp<'_> {
                 ("Layout", &["Save", "Restore", "Reset", "Level", "Debug", "Columns", "Windows"]),
                 ("Navigation", &["Orbit speed", "Pan speed", "Zoom speed", "Invert Y"]),
                 ("Shortcuts", &["Move", "Rotate", "Scale", "Frame Selection", "Keyboard"]),
+                ("External Tools", &["Script editor", "Lua", "Path", "Line", "Column", "Arguments"]),
             ],
             |ui, group| {
                 if group == 0 {
@@ -239,6 +246,10 @@ impl EditorApp<'_> {
                     ui.horizontal_wrapped(|ui| self.windows.layout.buttons(ui, false));
                     ui.add_space(5.);
                     ui.colored_label(MUTED, "Layout presets and Reset only change this session until you save.");
+                    return;
+                }
+                if group == 5 {
+                    self.script_editor.preferences(ui);
                     return;
                 }
                 if group == 4 {

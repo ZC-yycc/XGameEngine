@@ -791,6 +791,7 @@ GPU 测试需要[已准备的示例工程](../../../README.md#编辑项目源码
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_PLAY_OUTPUT = (New-Item -ItemType Directory -Path "tmp/play-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib play_log_and_source_at_three_widths -- --ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored source_jump relative_script_uses
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
 foreach ($w in 1280,1440,1920) {
     & xgc/target/debug/xgc-editor.exe $env:XGC_SAVE_PROJECT --ui-shot "$env:XGC_PLAY_OUTPUT/source-$w.png" --ui-size "${w}x720"
@@ -800,6 +801,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out 
 ```
 
 在三档 `error` 核对单步后仍显示第 1 步、#1、`paths[0]` 和两个版本。检查 `line` 的第 37 行及 `fixed` 的旧错误和成功记录，恢复后置顶提示应消失。重复挂载、空槽移动、文件删除以及在磁盘改写后派发旧回调由上述两组测试复核。
+
+[源码对照](../../crates/xgc-editor/src/app/hierarchy_tests/source_jump.rs)复核三档 `different`、`missing`、`same`、`tools`。核对原行、现行、文件移走和恢复、个人工具入口。Windows 额外用 rustc 在临时目录生成带空格与中文名的参数记录程序。先改文件，首次点击必须被拦截。刷新后再点击才会启动，检查收到的位置和磁盘原文。
 
 [插件实窗](scripts/verify_plugin_review.py)在 XGame 副本抽查打开、拒载、详情、导入名、复核和返回时的编辑器模块，关窗后复核文件与时间。单元测试另用临时文件造成摘要失配，复核前后复制报告，恢复原件再核对。搜索库路径后返回须保留查询。
 

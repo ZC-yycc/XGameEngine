@@ -29,6 +29,7 @@ mod project_manager;
 mod resource_picker;
 mod scene_manager;
 mod scene_prompt;
+mod script_editor;
 mod theme;
 mod toolbar;
 mod windows;
@@ -123,6 +124,7 @@ pub struct EditorApp<'a> {
     gizmo_mode: GizmoMode,
     tools: personal::Tools,
     tools_path: Option<PathBuf>,
+    script_editor: script_editor::ScriptEditor,
     last_play_update: Option<Instant>,
     diagnostics: diagnostics::Panel,
     next_script_scan: Option<Instant>,
@@ -314,6 +316,7 @@ impl<'a> EditorApp<'a> {
             gizmo_mode: GizmoMode::Translate,
             tools: Default::default(),
             tools_path: None,
+            script_editor: Default::default(),
             last_play_update: None,
             diagnostics: Default::default(),
             next_script_scan: None,
@@ -677,7 +680,10 @@ impl<'a> EditorApp<'a> {
                 ctx.request_repaint();
             }
             Err(err) => {
-                self.status = Some(format!("Script reload failed. {err}"));
+                self.status = Some(format!(
+                    "Script reload failed. {}",
+                    self.state.play_log.feedback(err)
+                ));
                 ctx.request_repaint();
             }
         }
@@ -730,7 +736,7 @@ impl<'a> EditorApp<'a> {
                 self.last_play_update = None;
                 self.play_input.discard_edges();
                 self.play_audio.clear();
-                self.status = Some(err);
+                self.status = Some(self.state.play_log.feedback(err));
                 ctx.request_repaint();
             }
         }

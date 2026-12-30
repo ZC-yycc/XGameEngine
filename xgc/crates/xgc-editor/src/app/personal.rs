@@ -113,6 +113,8 @@ pub(super) enum ToolAction {
 
 impl EditorApp<'_> {
     pub(super) fn enable_tools(&mut self, path: PathBuf) {
+        self.script_editor
+            .load(path.with_file_name("script-editor.json"));
         self.tools_path = Some(path);
         self.tool_action(ToolAction::Startup);
     }

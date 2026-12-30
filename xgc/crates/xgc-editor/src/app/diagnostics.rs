@@ -1,14 +1,9 @@
 //! 搜索和折叠只影响视图，操作时才重新核对世界和磁盘。
 mod plugins;
-use super::{
-    resource_picker::{source, ResourceAction},
-    theme::*,
-    windows::Tab,
-    EditorApp,
-};
+mod source_view;
+use super::{resource_picker::ResourceAction, theme::*, windows::Tab, EditorApp};
 use crate::{
     play_log::{Issue, Kind},
-    resource_ops::ScriptPreview,
     EditorState,
 };
 use eframe::egui::{self, Align, Layout, RichText, Ui};
@@ -36,12 +31,7 @@ impl Default for Panel {
 
 enum Detail {
     Plugin(Box<plugins::Review>),
-    Source {
-        path: String,
-        script: Box<ScriptPreview>,
-        line: Option<usize>,
-        reveal: bool,
-    },
+    Source(Box<source_view::SourceView>),
 }
 
 enum Action {
@@ -404,12 +394,7 @@ impl EditorApp<'_> {
                 ui.set_min_width(ui.available_width());
                 match &mut detail {
                     Detail::Plugin(review) => review.show(ui, self),
-                    Detail::Source {
-                        path,
-                        script,
-                        line,
-                        reveal,
-                    } => self.source_detail(ui, path, script, *line, std::mem::take(reveal)),
+                    Detail::Source(view) => view.show(ui, self),
                 }
             };
             // 窄停靠区保留日志模型与筛选，先让出宽度给源码，关闭详情后回到原记录。
@@ -474,61 +459,13 @@ impl EditorApp<'_> {
         }
         if let Action::Source = action {
             let path = issue.source.ok_or("No readable script location")?;
-            let root = self.state.asset_root().ok_or("No asset root")?;
-            if !crate::assets_ops::visible_file(root, &path) {
-                return Err(format!(
-                    "{path} moved or is outside the readable project files"
-                ));
-            }
-            let script = ScriptPreview::read(&path, &root.join(&path))?;
-            self.diagnostics.detail = Some(Detail::Source {
+            self.diagnostics.detail = Some(Detail::Source(Box::new(source_view::SourceView::new(
+                self,
                 path,
-                script: Box::new(script),
-                line: issue.line,
-                reveal: true,
-            });
+                issue.line,
+                issue.script.as_deref(),
+            ))));
         }
         Ok(())
-    }
-
-    fn source_detail(
-        &self,
-        ui: &mut Ui,
-        path: &str,
-        script: &ScriptPreview,
-        line: Option<usize>,
-        reveal: bool,
-    ) -> bool {
-        ui.horizontal_wrapped(|ui| {
-            icon(ui, Icon::Code, BLUE);
-            ui.strong("Source on disk   Read only");
-            if let Some(n) = line {
-                ui.colored_label(GOLD, format!("Recorded line {n}"));
-            }
-            if let Some(n) = line.filter(|n| *n > script.lines.len()) {
-                ui.colored_label(AXES[0], format!("File changed. Line {n} no longer exists."));
-            }
-        });
-        ui.add(egui::Label::new(path).truncate())
-            .on_hover_text(path);
-        let close = ui
-            .horizontal(|ui| {
-                if tool(ui, Icon::File, "Copy Location", BLUE, false).clicked() {
-                    if let Some(root) = self.state.asset_root() {
-                        let file = super::project::display_path(&root.join(path));
-                        ui.ctx().copy_text(if let Some(n) = line {
-                            format!("{file}:{n}")
-                        } else {
-                            file
-                        });
-                    }
-                }
-                tool(ui, Icon::Close, "Close Source", MUTED, false).clicked()
-            })
-            .inner;
-        let stride = ui.text_style_height(&egui::TextStyle::Monospace).ceil() + 2.;
-        let rows = ((ui.available_height() - 8.) / stride).max(1.);
-        source::lines(ui, path, script, line, reveal, rows);
-        close
     }
 }

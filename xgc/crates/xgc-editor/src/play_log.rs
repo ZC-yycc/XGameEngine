@@ -122,7 +122,34 @@ pub(crate) struct PlayLog {
     pub recent: Option<(u64, String)>,
 }
 
+// 编辑器翻译宿主的说明，保留 Lua 自身的调用栈和作者的错误原文。
+fn script_message(reference: &str, message: String) -> String {
+    if let Some((name, detail)) = message
+        .strip_prefix("Lua 钩子 ")
+        .and_then(|s| s.split_once(" 失败："))
+    {
+        return format!("Lua {name} failed   {detail}");
+    }
+    for (prefix, label) in [("脚本", "Lua"), ("批脚本", "Lua batch")] {
+        if let Some(detail) = message.strip_prefix(&format!("{prefix} {reference} 执行失败："))
+        {
+            return format!("{label}   {detail}");
+        }
+    }
+    message
+}
+
 impl PlayLog {
+    pub fn feedback(&self, fallback: String) -> String {
+        if let Some((step, issue)) = self.entries.back() {
+            if *step == self.step && issue.script.is_some() && issue.kind.error() {
+                let message = issue.message.lines().next().unwrap_or_default();
+                return format!("{}   {}   {message}", issue.kind.label(), issue.reference);
+            }
+        }
+        fallback
+    }
+
     pub fn observe(&mut self, world: &World) {
         // 同一个碰撞会为两边各发一条有向事件，显示时固定较小编号在前。
         if let Some(animation) = world.animation_events().last() {
@@ -203,6 +230,7 @@ impl PlayLog {
                         .replace('\\', "/"),
                 )
             });
+        let message = script_message(&reference, message);
         let message = match phase {
             ScriptPhase::Reloaded if entity.is_some() => {
                 "State and lifecycle retained. Start did not run again.".to_string()
