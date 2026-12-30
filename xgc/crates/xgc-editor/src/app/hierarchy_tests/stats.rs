@@ -252,3 +252,113 @@ fn profile_steps_disabled_no_leftovers_and_paused_ui_no_physics() {
     assert_eq!(empty.count, 0);
     assert!(empty.systems.interface.is_none() && empty.slowest.is_none());
 }
+
+#[test]
+#[ignore = "需真实 GPU、XGC_SAVE_PROJECT 和 XGC_WINDOWS_OUTPUT"]
+fn profile_range_frames_and_modules() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |name: &str| out.join(format!("{name}-{width}.png"));
+        let now = Instant::now();
+        let mut frame = frames_at(width, height, || now);
+        let mut app = EditorApp::new(
+            EditorState::load(&root.parent().unwrap().join("Dawnline"), false).unwrap(),
+            Default::default(),
+        );
+        let before = app.state.world().world_data();
+        for label in ["Window", "Game", "Window", "Profiler", "Play", "Pause"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        for _ in 0..10 {
+            press(width, &mut frame, &mut app, "Step", None);
+        }
+        press(width, &mut frame, &mut app, "Pause Capture", None);
+        let end = app.stats.snapshot().unwrap().0;
+        press(width, &mut frame, &mut app, "Previous", None);
+        let selected = app.stats.snapshot().unwrap().0;
+        assert!(selected < end);
+        let all = app.stats.visible_ids();
+        for label in ["Zoom In", "Zoom In", "CPU submit (ms)", "Fixed steps (ms)"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("zoom")));
+        text(&screen, "Fixed steps (ms)");
+        assert_eq!(app.stats.visible_ids().len(), all.len().div_ceil(4));
+        assert_eq!(app.stats.snapshot().unwrap().0, selected);
+        press(width, &mut frame, &mut app, "Next", None);
+        assert_eq!(app.stats.snapshot().unwrap().0, end);
+        for label in ["Fixed steps (ms)", "GPU span (ms)"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("gaps")));
+        text(&screen, "No samples in range");
+        for label in ["Zoom Out", "All Frames", "GPU span (ms)", "Draw calls"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        assert_eq!(app.stats.visible_ids(), all);
+        let screen = frame(&mut app, vec![], None).0;
+        let y = text(&screen, "All Frames").y + 32.;
+        let left = super::egui::pos2(width as f32 * 0.3, y);
+        let right = super::egui::pos2(width as f32 * 0.7, y);
+        let shifted = |pos, pressed| super::egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: super::egui::PointerButton::Primary,
+            modifiers: super::egui::Modifiers::SHIFT,
+        };
+        frame(
+            &mut app,
+            vec![
+                super::egui::Event::PointerMoved(right),
+                shifted(right, true),
+            ],
+            None,
+        );
+        frame(&mut app, vec![super::egui::Event::PointerMoved(left)], None);
+        let calls = app.stats.snapshot().unwrap().1.unwrap().stats.draw_calls;
+        let (drag, _) = frame(&mut app, vec![], Some(&shot("range")));
+        assert!(
+            visible_text(&drag, &format!("Peak {calls}   #{end}")).is_none(),
+            "框选时不能把框外的全局峰值标成框内数据"
+        );
+        text(&drag, "Release to zoom");
+        frame(&mut app, vec![shifted(left, false)], None);
+        frame(&mut app, vec![], None);
+        let part = app.stats.visible_ids();
+        assert!(part.len() > 1 && part.len() < all.len() / 2 + 2, "{part:?}");
+        assert_eq!(part.first().copied(), Some(app.stats.snapshot().unwrap().0));
+        for button in ["Previous", "Peak Steps", "Peak Submit"] {
+            press(width, &mut frame, &mut app, button, None);
+            assert!(part.contains(&app.stats.snapshot().unwrap().0));
+        }
+        press(width, &mut frame, &mut app, "All Frames", None);
+        assert_eq!(app.stats.visible_ids(), all);
+        press(width, &mut frame, &mut app, "Dock Right", None);
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("calls")));
+        text(&screen, "Draw calls");
+        assert_eq!(app.state.play_log.step, 10);
+        press(width, &mut frame, &mut app, "Record", None);
+        for enabled in [false, true] {
+            press(width, &mut frame, &mut app, "Modules", None);
+            press(width, &mut frame, &mut app, "Fixed steps and scripts", None);
+            let screen = frame(
+                &mut app,
+                vec![],
+                Some(&shot(if enabled { "enabled" } else { "disabled" })),
+            )
+            .0;
+            if visible_text(&screen, "Fixed steps and scripts").is_some() {
+                press(width, &mut frame, &mut app, "Modules", None);
+            }
+            press(width, &mut frame, &mut app, "Step", None);
+            frame(&mut app, vec![], None);
+            assert_eq!(app.stats.fixed().is_some(), enabled);
+        }
+        assert_eq!(app.state.play_log.step, 12);
+        press(width, &mut frame, &mut app, "Stop", None);
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}

@@ -7,7 +7,8 @@ use xgc_base::EntityId;
 impl Stats {
     pub(in crate::app) fn setup_profile(&self, state: &mut EditorState, visible: bool) {
         if let Some(play) = &mut state.play {
-            play.runner.profile_steps(visible && !self.stopped);
+            play.runner
+                .profile_steps(visible && !self.stopped && !self.chart.omit_steps);
             // 渲染失败、窗口在这帧被关闭时也要丢弃未消费的数据。
             let _ = play.runner.take_profile();
         }
@@ -16,15 +17,6 @@ impl Stats {
     #[cfg(test)]
     pub(in crate::app) fn fixed(&self) -> Option<&xgc_host::FixedProfile> {
         self.current()?.fixed.as_deref()
-    }
-
-    pub(super) fn peak_steps(&self) -> Option<usize> {
-        self.frames
-            .iter()
-            .enumerate()
-            .filter_map(|(i, f)| Some((i, f.fixed.as_ref()?.total)))
-            .max_by_key(|x| x.1)
-            .map(|x| x.0)
     }
 }
 

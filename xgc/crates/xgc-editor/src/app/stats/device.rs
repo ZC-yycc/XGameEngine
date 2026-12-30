@@ -52,13 +52,14 @@ impl Stats {
     ) -> Capture {
         let gpu = (std::mem::take(&mut self.device.request) && profile)
             .then(|| ctx.begin_pass_timings(256).is_ok());
-        if profile {
+        let models = profile && !self.chart.omit_models;
+        if models {
             renderer.begin_model_timings();
         }
         Capture {
             start: Instant::now(),
             gpu,
-            models: profile,
+            models,
         }
     }
     pub(super) fn device_button(&mut self, ui: &mut Ui) {

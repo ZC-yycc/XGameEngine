@@ -17,6 +17,14 @@
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::stats::
 ```
 
+## 采集模块与范围
+
+沿用[游戏统计与选帧](#游戏统计与选帧)的环境，改用 `--include-ignored profile_range_`。
+
+- 在 Dawnline 暂停并单步十次。三档核对 `zoom`、`gaps`，先后选择第 9 和第 10 步。没有设备时间戳时留空，切换指标后选中的帧号不变。
+- 查看 `range` 和 `calls`。从右向左框选区间，前移与两种峰值都不能越界。恢复全部样本并停靠右侧，检查相机绘制数。
+- 查看 `disabled` 和 `enabled`，关闭、恢复固定步采集后各执行一次单步。只有后者产生计时，停止后世界与原文相同。
+
 ## 固定步采样
 
 沿用[游戏统计与选帧](#游戏统计与选帧)的环境与命令。查看[专项测试](../../crates/xgc-editor/src/app/hierarchy_tests/stats.rs)的 `steps`、`peak`、`steps-right` 和 `steps-max` 三档截图。核对单步的物理、动画、脚本与回调目标。定位后继续单步，冻结的帧应保持原值。恢复录制，推进 51 毫秒应归入同一帧的三个固定步。随后的零步帧不能沿用旧读数。停止后恢复最初的选择和场景。

@@ -10,6 +10,7 @@ use xgc_render::{RenderStats, Renderer};
 pub(super) mod device;
 mod display;
 mod steps;
+mod timeline;
 use crate::resource_ops::Binding;
 use xgc_base::EntityId;
 
@@ -43,6 +44,7 @@ struct Frame {
 pub(super) struct Stats {
     device: device::Device,
     display: display::Trace,
+    chart: timeline::Chart,
     sequence: u64,
     frames: VecDeque<Frame>,
     selected: Option<usize>,
@@ -65,6 +67,7 @@ impl Stats {
 
     fn clear(&mut self) {
         self.device.request = false;
+        self.chart.reset();
         self.frames.clear();
         self.selected = None;
         self.previous = None;
@@ -174,6 +177,7 @@ impl Stats {
     }
 
     fn live(&mut self) {
+        self.chart.reset();
         self.stopped = false;
         self.selected = None;
         self.previous = None;
@@ -206,6 +210,7 @@ impl Stats {
                 }
             }
             if profile {
+                self.chart.modules(ui);
                 self.device_button(ui);
                 if ui
                     .button("Display Trace")
@@ -236,100 +241,6 @@ impl Stats {
             }
         });
         switch
-    }
-
-    fn timeline(&mut self, ui: &mut Ui) {
-        let end = self.frames.len() - 1;
-        let mut chosen = false;
-        let mut pos = self.selected.unwrap_or(end);
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Selected frame");
-            if ui
-                .add_enabled(pos > 0, egui::Button::new("Previous"))
-                .clicked()
-            {
-                pos -= 1;
-            }
-            if ui
-                .add_enabled(pos < end, egui::Button::new("Next"))
-                .clicked()
-            {
-                pos += 1;
-            }
-            ui.colored_label(MUTED, format!("{} of {}", pos + 1, end + 1));
-            ui.separator();
-            let peak = self.peak_steps();
-            if ui
-                .add_enabled(peak.is_some(), egui::Button::new("Peak Steps"))
-                .on_hover_text("Select the frame with the highest total fixed step time.")
-                .clicked()
-            {
-                pos = peak.unwrap();
-                chosen = true;
-            }
-            if ui
-                .button("Peak Submit")
-                .on_hover_text("Select the frame with the longest CPU submission.")
-                .clicked()
-            {
-                pos = self
-                    .frames
-                    .iter()
-                    .enumerate()
-                    .max_by_key(|(_, f)| f.submission)
-                    .unwrap()
-                    .0;
-                chosen = true;
-            }
-            if ui.available_rect_before_wrap().width() < 112. {
-                ui.end_row();
-            }
-            ui.label("CPU submit (ms)");
-        });
-        // 每根柱对应一个真实样本，横向位置按捕获顺序。图中只比较同口径的 CPU 提交耗时。
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 44.),
-            egui::Sense::click_and_drag(),
-        );
-        let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2., BASE);
-        let peak = self
-            .frames
-            .iter()
-            .map(|f| f.submission)
-            .max()
-            .unwrap()
-            .as_secs_f32();
-        let stride = rect.width().max(1.) / self.frames.len() as f32;
-        let index = |x: f32| (((x - rect.left()) / stride) as usize).min(end);
-        if let Some(cursor) = response.interact_pointer_pos() {
-            pos = index(cursor.x);
-        }
-        for (i, f) in self.frames.iter().enumerate() {
-            let x = rect.left() + i as f32 * stride;
-            let h = rect.height() * f.submission.as_secs_f32() / peak.max(f32::EPSILON);
-            painter.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(x, rect.bottom() - h),
-                    egui::pos2(x + (stride - 1.).max(1.), rect.bottom()),
-                ),
-                0.,
-                if i == pos { GOLD } else { BLUE },
-            );
-        }
-        let picked = response.clicked() || response.dragged();
-        if let Some(cursor) = response.hover_pos() {
-            let f = &self.frames[index(cursor.x)];
-            response.on_hover_text(format!(
-                "Frame {}   CPU submit {:.3} ms",
-                f.id,
-                ms(f.submission)
-            ));
-        }
-        if pos != self.selected.unwrap_or(end) || picked || chosen {
-            self.hold();
-            self.selected = Some(pos);
-        }
     }
 
     fn show(

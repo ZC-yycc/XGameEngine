@@ -163,7 +163,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
    在 **Game → Stats** 或 **Window → Stats** 打开统计。选 **Game camera** 看游戏和 HUD，选 **Scene camera** 对照编辑机位。**Freeze** 固定样本，**Live** 恢复采样。**Inspect Frame** 将这一帧带到 **Profiler**。点选或拖过柱形图，也可点 **Previous** 和 **Next**。**Pause Capture** 只暂停采样，**Clear** 清空并停止采样，**Record** 重新记录。点 **Back to Stats** 返回。
 
-   在 **Window → Profiler** 打开录制后试玩。**Peak Steps** 选中固定步总耗时最长的帧。**Fixed steps** 显示这帧推进的步数及合计耗时，金色标出最慢的已计时阶段。点 **Locate Script** 查看耗时最长的回调所属对象与脚本槽，悬停文件名查看路径。切场、脚本槽变化或批回调没有唯一对象时不能跳转。柱图记录视口提交耗时，与固定步分开。暂停后点 **Step** 可观察单步。
+   在 **Window → Profiler** 打开录制后试玩。**Peak Steps** 选中固定步总耗时最长的帧。**Fixed steps** 显示这帧推进的步数及合计耗时，金色标出最慢的已计时阶段。点 **Locate Script** 查看耗时最长的回调所属对象与脚本槽，悬停文件名查看路径。切场、脚本槽变化或批回调没有唯一对象时不能跳转。暂停后点 **Step** 可观察单步。
+
+   **Modules** 可分别关闭或重开固定步与模型计时，已录制的帧保持原样。点 **CPU submit (ms)** 切换图表指标。**Draw calls** 取选中的相机，模型缓存由两台相机共享。用 **Zoom In** 和 **Zoom Out** 围绕选中帧缩放，按住 **Shift** 拖动柱图框定范围。前后移动和峰值只在当前范围内查找，点图下的 **Peak** 跳转到该指标的最大值。点 **All Frames** 恢复全范围。空位表示没有样本。
 
    **Peak Submit** 选中 CPU 提交最慢的帧。查看模型读取、解码与上传各自的总耗时和峰值资源。**Capture GPU** 采集并冻结下一帧，可能短暂停顿。展开 **Longest timed pass** 检查各通道的起止时间。回读等待单列。设备不支持查询时仍可看 CPU 采样。若时间戳被其他采集占用，结束后重试。
 
