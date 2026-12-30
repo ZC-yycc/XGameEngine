@@ -19,6 +19,7 @@ pub(super) struct Panel {
     offset: f32,
     press: Option<Box<LinkPress>>,
     fold: bool,
+    replay: bool,
 }
 
 impl Default for Panel {
@@ -30,6 +31,7 @@ impl Default for Panel {
             offset: 0.,
             press: None,
             fold: true,
+            replay: false,
         }
     }
 }
@@ -70,8 +72,8 @@ impl Panel {
         let entries = &state.play_log.entries;
         let mut clear = false;
         let (rows, counts) = self.filter.rows(state, self.fold);
-        let stacked = ui.available_width() < 700.;
-        let narrow = ui.available_width() < 500.;
+        let stacked = ui.available_width() < 810.;
+        let narrow = ui.available_width() < 610.;
         let mut changed = false;
         let compact = ui.available_width() < 530.;
         let mut controls = |ui: &mut Ui, clear: &mut bool| {
@@ -83,6 +85,10 @@ impl Panel {
                 {
                     self.open = false;
                 }
+                self.replay = ui
+                    .button("Review Replays")
+                    .on_hover_text("Compare recorded player runs")
+                    .clicked();
                 *clear = tool(ui, Icon::Delete, "Clear", MUTED, false)
                     .on_hover_text(
                         "Clear history. During Play, keep the latest unresolved script errors.",
@@ -101,7 +107,7 @@ impl Panel {
                     egui::TextEdit::singleline(&mut self.filter.query)
                         .hint_text("Search logs")
                         .desired_width(
-                            (ui.available_width() - if stacked { 120. } else { 565. })
+                            (ui.available_width() - if stacked { 120. } else { 675. })
                                 .clamp(100., 320.),
                         ),
                 )
@@ -516,10 +522,14 @@ impl EditorApp<'_> {
                 self.diagnostics.detail = Some(detail);
             }
         }
-        let Some((action, issue)) =
-            self.diagnostics
-                .draw(ui, &mut self.state, !self.windows.visible(Tab::Log))
-        else {
+        let action = self
+            .diagnostics
+            .draw(ui, &mut self.state, !self.windows.visible(Tab::Log));
+        if std::mem::take(&mut self.diagnostics.replay) {
+            self.open_tab(Tab::ReplayReview);
+            return;
+        }
+        let Some((action, issue)) = action else {
             return;
         };
         if let Err(err) = self.diagnostic_action(action, issue) {

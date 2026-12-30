@@ -165,6 +165,13 @@ impl CookedSession {
         self.assets.root()
     }
 
+    /// 回放记录打开时已经校验的清单，不能在结束时重读可能被替换的目录。
+    pub fn manifest_digest(&self) -> Result<String, String> {
+        serde_json::to_vec(self.manifest.as_ref())
+            .map(|raw| xgc_asset::content_digest(&raw))
+            .map_err(|err| err.to_string())
+    }
+
     pub fn runtime(&self) -> &CookRuntime {
         &self.manifest.runtime
     }

@@ -529,3 +529,38 @@ fn startup_reuses_entity_storage_for_both_world_formats() {
         );
     }
 }
+#[test]
+fn replay_report_preserves_cooked_manifest_identity() {
+    let temp = std::env::temp_dir().join(format!(
+        "xgc-replay-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&temp).unwrap();
+    let mut world = World::new();
+    world.spawn((Transform::default(),));
+    let cooked = package(&temp, &world, &[]);
+    std::fs::write(temp.join("recording"), "frames 1\n").unwrap();
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_xgc-player"))
+        .current_dir(&temp)
+        .arg(&cooked)
+        .args(["1", "--replay", "recording", "run"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let raw = std::fs::read(temp.join("run/report.json"));
+    std::fs::remove_dir_all(temp).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&raw.expect("整包回放缺少清单身份")).unwrap();
+    assert_eq!(report["source"], "Package");
+    assert_eq!(report["manifest"].as_str().unwrap().len(), 64);
+    assert_eq!(report["completed"], 1);
+    assert!(report["first"].is_null());
+}

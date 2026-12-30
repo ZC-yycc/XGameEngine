@@ -31,6 +31,7 @@ pub struct SceneLoad {
 #[derive(Default)]
 pub(crate) struct Stream {
     next: u64,
+    failed_switches: u64,
     handoff: bool,
     activated: Option<Box<MeshCache>>,
     pending: Option<Box<Job>>,
@@ -307,6 +308,19 @@ impl ScriptedRunner {
 
     /// 脚本直接切关和跨场景读档仍在请求步内完成，不额外多跑旧场景。
     pub(crate) fn switch_scene(&mut self, path: &str) -> Result<(), String> {
+        // 未登记场景在领票前就会失败，回放不能只盯着异步加载历史。
+        let result = self.switch_now(path);
+        if result.is_err() {
+            self.stream.failed_switches = self.stream.failed_switches.saturating_add(1);
+        }
+        result
+    }
+
+    pub fn failed_scene_switches(&self) -> u64 {
+        self.stream.failed_switches
+    }
+
+    fn switch_now(&mut self, path: &str) -> Result<(), String> {
         self.prepare_scene(path)?;
         let mut job = self.stream.pending.take().unwrap();
         let result = job.prepare(self).and_then(|()| job.install(self));

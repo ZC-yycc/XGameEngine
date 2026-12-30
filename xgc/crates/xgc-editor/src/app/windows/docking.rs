@@ -97,6 +97,7 @@ impl Groups {
                         | Tab::Timeline
                         | Tab::Loading
                         | Tab::MaterialPlan
+                        | Tab::ReplayReview
                         | Tab::Stats
                         | Tab::Profiler
                         | Tab::PrefabReview
@@ -445,6 +446,7 @@ impl EditorApp<'_> {
             Tab::Timeline => self.timeline_panel(ui),
             Tab::Loading => self.loading_panel(ui),
             Tab::MaterialPlan => self.windows.materials.draw(ui, &mut self.state),
+            Tab::ReplayReview => self.windows.replay.draw(ui, &self.state),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

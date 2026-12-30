@@ -69,6 +69,21 @@ python -B -X utf8 xgc/acceptance/s5/test_streaming.py
 - 三档核对 `failed` 到 `recovered`。损坏的模型进入冷却，用 Fir.glb 修复后手动重试，确认 2592 字节的模型已交付 GPU，视口中的立方体不变。核对 `filter`、`cache-right` 与 `cache-max`，复制结果须为完整模型引用。Dawnline 的 `summit-cache` 对照切换后的八个驻留模型。
 - 检查最大化期间单步切入空世界，恢复后旧 CPU 和 GPU 项均为零。在设备交接前反复切换，上一代后台任务和缓存均不得交付给下一代。原预算按 [S5 归档和恢复条件](../s5/README.md#恢复采集)独立判断。
 
+## 回放审阅与故障复验
+
+沿用[切关](#候选场景与切关)的截图目录和线程设置。指定同次构建的播放器，从仓库根目录运行。
+
+```powershell
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-player
+$env:XGC_PLAYER = (Resolve-Path xgc/target/debug/xgc-player.exe).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host -p xgc-player -- replay_report_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture replay_report_
+```
+
+- [播放器](../../crates/xgc-player/tests/scene_flow.rs)分别检查缺失入口、切关失败和脚本错误。核对第 0、1、2 步及已完成步数，另查[整包身份](../../crates/xgc-player/tests/player.rs)。故障文字、输入注释及本机路径不得进入导出资料。
+- [编辑器](../../crates/xgc-editor/src/app/hierarchy_tests/replay_report.rs)分别在第 3 步触发脚本异常和切关失败。用 CPU 重放前三步，检查同一步按下和松开的顺序、错误位置、清单、播放器、初始世界和已完成轨迹。检查还原的第 3 步[变换差异](../../../Docs/决策记录.md)和同设备采集帧，原有世界摘要相同仍能定位。
+- 三档核对 `log`、`difference`、`before`、`right`、`max`、`conflict` 和 `export`。关闭找回后损坏轨迹，应保留上次结果并禁止复用过期路径。恢复原文后可导出。整个过程不改编辑世界。当前只读审阅上限为一百万步，输入文件至多 8 MiB，轨迹和单张截图各至多 96 MiB。
+
 ## 材质命令审阅
 
 沿用[切关](#候选场景与切关)的截图目录和线程设置。使用临时工程，从根目录运行。

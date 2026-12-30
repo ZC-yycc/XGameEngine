@@ -389,6 +389,14 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. 右键点成员，选**Show Source Asset**。资源浏览器只显示对应的文件，可点**Copy Path**。按 Esc 或点**Back to Assets**回到先前的资源视图。查看来源不会填入放置路径。
 4. 警告图标表示来源或对比有问题。悬停查看原因。修复文件后点资源浏览器的 **Refresh** 或再次定位。查看待新增成员和完整的写回范围，请点 **Apply** 打开预览。
 
+### 比较回放和复验故障
+
+1. 用同一版 `xgc-player <project> <steps> --replay <input> <new-folder>` 记录一次固定步回放。给项目之外的新目录命名。需要对照画面时追加 `--capture 3` 等实际步号。
+2. 打开 **Play Log → Review Replays** 或 **Window → Replay Review**。在 **Run folder** 粘贴输出目录或其中的 `report.json`。对照另一次运行时再填写 **Reference folder**。点 **Load Run**。文件缺失或摘要不符时保留上次结果，修复文件后重新载入。
+3. 点击 **First issue** 查看首个故障及可用的实体、脚本槽和行号。**First difference** 跳到两份模拟记录首次不同的步，**First image change** 跳到同设备首次不同的配对截图。用 **Previous** 和 **Next** 前后对照，悬停可查看完整摘要。没有完成的步不显示模拟值。
+4. **Export Case** 在系统临时目录新建 `input.txt` 和 `case.json`。输入截到最早的故障或差异，启动故障保留第一步。**Copy Folder** 复制目录。复验资料不含项目内容，仍需原工程或整包。
+5. 停止试玩，保存匹配的源工程。**Run Prefix** 用编辑器旁的同版播放器和全新自动化存档做 CPU 复验。可点 **Stop Replay** 中止。结果不同可将新目录下的 `result` 与原记录对照。整包、启动时未识别的工程和需要原生插件的项目请用独立播放器按原授权条件复验。
+
 ### 批改场景对象的材质
 
 1. 停止试玩，解锁 Inspector。在 Hierarchy 中选中带材质的对象，打开 **Window → Material Editor**。多选后也可点 Inspector 的 **Edit Materials**。

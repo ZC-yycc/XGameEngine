@@ -82,7 +82,8 @@ impl PlayerApp {
 
     fn load(&mut self, launch: Launch<'_>, trust: NativePluginTrust<'_>) -> Result<(), String> {
         let loaded = launch.load()?;
-        let scope = if self.replay.is_some() {
+        let scope = if let Some(replay) = &mut self.replay {
+            replay.state.bind(&loaded)?;
             xgc_store::DataScope::Automation
         } else {
             xgc_store::DataScope::Player
@@ -92,7 +93,7 @@ impl PlayerApp {
             meshes,
             mut input,
         } = loaded.runner(trust, true, scope)?;
-        if let Some(replay) = &self.replay {
+        if let Some(replay) = &mut self.replay {
             replay.state.configure(&mut runner, &mut self.input)?;
         }
         self.render_settings = loaded.source.render_settings();
@@ -119,7 +120,13 @@ impl PlayerApp {
             replay.state.feed(self.frames + 1, &mut self.input);
         }
         let generation = runner.scene_generation();
-        runner.step_window(self.input_map.as_ref(), &mut self.input)?;
+        runner
+            .step_window(self.input_map.as_ref(), &mut self.input)
+            .inspect_err(|_| {
+                if let Some(replay) = &mut self.replay {
+                    replay.state.observe(self.frames + 1, runner);
+                }
+            })?;
         self.frames += 1;
         if runner.scene_generation() != generation {
             self.audio.clear();
@@ -254,12 +261,15 @@ pub fn run_replay(
     };
     let mut player = PlayerApp::new(launch, trust, Some(replay));
     player.diagnostics = false;
-    display::open(&mut player, "XGC Player", None)?;
-    if !player.replay_finished() {
+    let result = display::open(&mut player, "XGC Player", None);
+    let finished = player.replay_finished() && !player.failed;
+    let replay = player.replay.take().unwrap();
+    let saved = replay.state.finish(result.is_ok() && finished);
+    result?;
+    saved?;
+    if !finished {
         return Err("窗口在回放结束前关闭".into());
     }
-    let replay = player.replay.take().unwrap();
-    replay.state.finish()?;
     let runner = player.runner.as_ref().ok_or("窗口没有运行世界")?;
     eprintln!(
         "replay window: elapsed_s={:.3} renders={} audio_active={}",

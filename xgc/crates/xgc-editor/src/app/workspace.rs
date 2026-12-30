@@ -55,6 +55,7 @@ impl EditorApp<'_> {
         self.update_drag(ctx);
         self.apply_layout_command(ctx);
         self.windows.begin_frame(ctx.screen_rect().width());
+        self.windows.poll_replay(ctx);
         if ctx.output(|o| o.num_completed_passes == 0) {
             self.stats.setup_profile(
                 &mut self.state,

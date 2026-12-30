@@ -15,6 +15,7 @@ mod material_plan;
 mod mixer;
 mod panels;
 mod project;
+mod replay;
 mod settings;
 mod timeline;
 pub(super) use project::settings_error;
@@ -38,6 +39,7 @@ pub(super) enum Tab {
     Timeline,
     Loading,
     MaterialPlan,
+    ReplayReview,
     PrefabReview,
     Placement,
     Projects,
@@ -75,6 +77,7 @@ impl Tab {
             Self::Timeline => "Timeline",
             Self::Loading => "Scene Loading",
             Self::MaterialPlan => "Material Editor",
+            Self::ReplayReview => "Replay Review",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -112,6 +115,7 @@ pub(super) struct Windows {
     timeline: timeline::Panel,
     models: loading::View,
     materials: material_plan::Panel,
+    replay: replay::Panel,
     pub(super) particle_draft: Option<super::inspector::ParticleDraft>,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
@@ -232,6 +236,10 @@ impl Windows {
         }
     }
 
+    pub(super) fn poll_replay(&mut self, ctx: &egui::Context) {
+        self.replay.poll(ctx);
+    }
+
     pub(super) fn at_bottom(&self) -> bool {
         self.active(Zone::Bottom).is_some() || self.maximized()
     }
@@ -262,6 +270,7 @@ impl Windows {
         self.timeline = Default::default();
         self.models = Default::default();
         self.materials = Default::default();
+        self.replay = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -408,6 +417,10 @@ impl EditorApp<'_> {
                     Tab::MaterialPlan,
                     "Review selected material changes and copy an MCP edit plan",
                 ),
+                (
+                    Tab::ReplayReview,
+                    "Compare local player runs and export a reproduction",
+                ),
             ]
             .chunks(2)
             {
@@ -538,6 +551,7 @@ impl EditorApp<'_> {
                             | Tab::Timeline
                             | Tab::Loading
                             | Tab::MaterialPlan
+                            | Tab::ReplayReview
                             | Tab::Projects
                             | Tab::Copy
                     ) {

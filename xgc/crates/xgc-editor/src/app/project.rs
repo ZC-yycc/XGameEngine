@@ -44,8 +44,25 @@ pub(super) fn path_label<'a>(
     name: Option<&str>,
     color: egui::Color32,
 ) -> egui::Response {
+    ui.label(path_galley(
+        ui,
+        path,
+        recent,
+        name,
+        color,
+        ui.available_width(),
+    ))
+}
+
+pub(super) fn path_galley<'a>(
+    ui: &egui::Ui,
+    path: &str,
+    recent: impl IntoIterator<Item = &'a PathBuf>,
+    name: Option<&str>,
+    color: egui::Color32,
+    room: f32,
+) -> std::sync::Arc<egui::Galley> {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let room = ui.available_width();
     let layout = |text| ui.painter().layout_no_wrap(text, font.clone(), color);
     let folder = Path::new(path);
     let prefix = name
@@ -53,7 +70,7 @@ pub(super) fn path_label<'a>(
         .map_or_else(String::new, |n| format!("{n}    "));
     let full = layout(format!("{prefix}{path}"));
     if full.size().x <= room {
-        return ui.label(full);
+        return full;
     }
 
     // 同名目录常位于不同盘或不同父目录。尽量从分隔符处省略，避免留下半截目录名。
@@ -61,7 +78,7 @@ pub(super) fn path_label<'a>(
     if let Some(text) = &hint {
         let compact = layout(format!("{prefix}{text}"));
         if compact.size().x <= room {
-            return ui.label(compact);
+            return compact;
         }
     }
     let path = hint.as_deref().unwrap_or(path);
@@ -89,14 +106,14 @@ pub(super) fn path_label<'a>(
             }
             shown = next;
         }
-        return ui.label(shown);
+        return shown;
     }
     // 文件夹本身过长时，保留常用于区分副本的末尾版本号。
     let leaf = &path[leaf..];
     let starts: Vec<_> = leaf.char_indices().map(|(i, _)| i).collect();
     let too_wide = starts.partition_point(|&i| layout(format!("…{}", &leaf[i..])).size().x > room);
     let start = starts.get(too_wide).copied().unwrap_or(leaf.len());
-    ui.label(layout(format!("…{}", &leaf[start..])))
+    layout(format!("…{}", &leaf[start..]))
 }
 
 pub(super) struct Location {

@@ -12,12 +12,6 @@ macro_rules! keys {
             }
         }
 
-        fn named(name: &str) -> Option<KeyCode> {
-            match name {
-                $(stringify!($name) => Some(KeyCode::$name),)*
-                _ => None,
-            }
-        }
     };
 }
 
@@ -87,25 +81,3 @@ keys!(
     F11,
     F12
 );
-
-pub(crate) fn recording(key: &str) -> Option<KeyCode> {
-    match key {
-        "Down" | "⏷" => Some(KeyCode::ArrowDown),
-        "Left" | "⏴" => Some(KeyCode::ArrowLeft),
-        "Right" | "⏵" => Some(KeyCode::ArrowRight),
-        "Up" | "⏶" => Some(KeyCode::ArrowUp),
-        "Esc" => Some(KeyCode::Escape),
-        "Return" => Some(KeyCode::Enter),
-        _ if key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() => {
-            named(&format!("Key{}", key.to_ascii_uppercase()))
-        }
-        _ => {
-            let digit = key.strip_prefix("Numpad").unwrap_or(key);
-            if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() {
-                named(&format!("Digit{digit}"))
-            } else {
-                named(key)
-            }
-        }
-    }
-}

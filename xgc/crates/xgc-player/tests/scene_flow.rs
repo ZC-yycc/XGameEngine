@@ -264,3 +264,62 @@ fn play(path: &Path, frames: u64, selector: Option<&str>) -> Run {
     assert_eq!(stats.frames, frames);
     Run { stats, stderr }
 }
+#[test]
+fn replay_report_links_first_failure_and_strips_private_text() {
+    let broken="local step=0\nfunction fixed_update(ctx)\nstep=step+1\nif step==2 then error('private-path-and-secret') end\nend";
+    // 切关失败会保留旧关并继续，脚本错误中止当前步，启动失败没有执行步。
+    for (script, code, step, completed) in [
+        (FAILING_A, "SceneLoad", 1, 4),
+        (broken, "ScriptHook", 2, 1),
+        (FLOW_A, "Startup", 0, 0),
+    ] {
+        let project = Fixture::new(script);
+        let before = project.bytes();
+        let root = project.path().parent().unwrap();
+        let input = root.join("events");
+        let out = root.join("record");
+        fs::write(
+            &input,
+            "# private-path-and-secret\nframes 4\n1 D down # private\n3 D up\n",
+        )
+        .unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_xgc-player"));
+        cmd.arg(project.path());
+        if step == 0 {
+            cmd.args(["--scene", "private-path-and-secret"]);
+        }
+        let result = cmd
+            .args(["4", "--replay"])
+            .arg(&input)
+            .arg(&out)
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.success(),
+            completed == 4,
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let raw = fs::read_to_string(out.join("report.json")).expect("缺少结构化首错报告");
+        assert!(!raw.contains("private") && !raw.contains("Users") && !raw.contains("Scripts"));
+        let report: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        eprintln!("{report}");
+        assert_eq!(report["first"]["code"], code);
+        assert_eq!(report["first"]["step"], step);
+        assert_eq!(report["completed"], completed);
+        assert_eq!(report["player"].as_str().unwrap().len(), 64);
+        if step > 0 {
+            assert_eq!(report["source"], "Project");
+            assert_eq!(report["manifest"].as_str().unwrap().len(), 64);
+        }
+        if step == 2 {
+            assert_eq!(report["first"]["entity"], 11);
+            assert_eq!(report["first"]["line"], 4);
+        }
+        assert_eq!(
+            fs::read_to_string(out.join("input.txt")).unwrap(),
+            "frames 4\n1 D down\n3 D up\n"
+        );
+        assert_eq!(before, project.bytes());
+    }
+}

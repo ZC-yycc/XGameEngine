@@ -4,7 +4,10 @@ use xgc_sim::{InputEdge, InputEdges, InputState, KeyCode, MouseButton, DEFAULT_U
 use xgc_world::{HostUiInput, UiPointerEdge};
 #[cfg(windows)]
 mod controller;
+mod recording;
 mod settings;
+pub use recording::Recording;
+pub mod report;
 mod touch;
 pub use settings::{words, BindingRow, InputDevice, SaveChoice, SettingsMenu};
 pub use touch::TouchPhase;

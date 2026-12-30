@@ -1,7 +1,7 @@
 //! 一次触屏会话可以有多根手指。录制文件用整数千分比保存压力，避免接受非有限值。
 use super::*;
+use crate::window::TouchPhase;
 use std::collections::BTreeSet;
-use xgc_host::window::TouchPhase;
 
 #[derive(Default)]
 pub(super) struct Contacts {

@@ -57,6 +57,7 @@ mod properties;
 #[cfg(windows)]
 mod registry;
 mod removal;
+mod replay_report;
 mod runtime_fields;
 mod scripts;
 mod search;
