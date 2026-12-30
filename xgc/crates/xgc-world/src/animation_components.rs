@@ -7,6 +7,8 @@ use crate::AnimEvent;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Animator {
     pub clip: String,
+    /// 独立变换剪辑文件，空表示不驱动实体局部变换。模型内部剪辑名仍由 clip 表示。
+    pub transform_clip: String,
     /// 作者写下的动画事件表；空 = 没有事件。
     ///
     /// 它是配置而不是运行时状态：非空时进 `WorldData`，但
@@ -51,6 +53,7 @@ impl Default for Animator {
     fn default() -> Self {
         Self {
             clip: String::new(),
+            transform_clip: String::new(),
             events: Vec::new(),
             speed: 1.0,
             looping: true,
@@ -95,6 +98,13 @@ impl Component for Animator {
         vec![
             FieldDescriptor::new("clip", FieldType::String, Value::String(String::new()))
                 .doc("glTF 动画剪辑名；空 = 绑定姿势"),
+            FieldDescriptor::new(
+                "transform_clip",
+                FieldType::String,
+                Value::String(String::new()),
+            )
+            .asset(xgc_reflect::AssetKind::Animation)
+            .doc("独立 .anim.ron 资产，按局部变换关键帧驱动实体"),
             AnimEvent::list_field(),
             FieldDescriptor::new("speed", FieldType::F32, Value::F64(1.0)).doc("播放速度倍率"),
             FieldDescriptor::new("looping", FieldType::Bool, Value::Bool(true)).doc("是否循环"),
@@ -173,19 +183,20 @@ impl Component for Animator {
         ]
     }
 
-    /// `events` 是作者配置，不是运行时状态：保留在 `fields()`（落盘 / schema /
+    /// 事件和变换剪辑引用属于作者配置，保留在 `fields()`（落盘 / schema /
     /// 校验都要它），但不进 `state_hash`，否则给任意 Animator 加一行事件都会
     /// 让验收参考哈希整体漂移。
     fn state_fields() -> Vec<FieldDescriptor> {
         Self::fields()
             .into_iter()
-            .filter(|field| field.name != "events")
+            .filter(|field| !matches!(field.name, "events" | "transform_clip"))
             .collect()
     }
 
     fn get_field(&self, field: &str) -> Option<Value> {
         match field {
             "clip" => Some(Value::String(self.clip.clone())),
+            "transform_clip" => Some(Value::String(self.transform_clip.clone())),
             "events" => Some(Value::List(
                 self.events.iter().map(AnimEvent::to_value).collect(),
             )),
@@ -229,6 +240,10 @@ impl Component for Animator {
 
     fn set_field(&mut self, field: &str, value: &Value) -> Result<(), String> {
         match field {
+            "transform_clip" => {
+                self.transform_clip = value.as_string().ok_or("变换剪辑需要资产引用")?.to_owned();
+                Ok(())
+            }
             "clip" => {
                 self.clip = value
                     .as_string()

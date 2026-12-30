@@ -10,6 +10,7 @@ use xgc_world::{Material, MeshRenderer};
 mod animation;
 mod clips;
 mod references;
+mod transform_clips;
 
 const SPINNER: EntityId = EntityId::from_raw(16);
 const BOX: &str = "guid://43b41a2008432f77ca7fbca93854f890";

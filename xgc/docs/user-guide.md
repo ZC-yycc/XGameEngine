@@ -402,6 +402,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. **Hide** 后从底栏 **Event draft** 找回。若换选，点 **Return to Object**。事件表有冲突时先恢复原表。撤销或重做重建了对象时，核对选中对象后点 **Reconnect Draft**。也可以点 **Cancel Event** 再编辑。保存场景后运行，跨过事件的下一步才会调用游戏脚本的 `on_anim_event`。
 4. 运行时，绿色 **Game** 显示对象当前实际播放的剪辑、位置和时长。下方蓝色选中项和播放头只控制本地预览。暂停游戏后可以把两者停在不同帧对照。
 
+### 录制局部变换
+
+1. 在有 `project.xgc` 的工程内，选择带 **Transform** 的对象，添加 `animation.animator`。使用空的模型剪辑名，移除该对象的状态机和根运动配置，或另选一个独立的父对象做位移动画。
+2. **Window → Animation → New Transform Clip**。填写 **Clip name** 和 **Length**。点 **Start → Record Key** 记录对象的局部姿态。在 Scene 中移动对象，点 **End → Record Key**。场景中的移动仍是一次普通编辑。
+3. 拖动曲线定位，点击圆点吸附到关键帧。**Position / Rotation / Scale** 分别显示位置、四元数和缩放。**Edit Values → Apply Key** 可直接改姿态，**Replace Key** 用对象当前姿态替换。**Delete Key / Undo Key / Redo Key** 只处理剪辑草稿。隐藏后由底栏 **Clip draft** 返回。
+4. 点 **Create and Bind** 在工程根创建 `.anim.ron` 文件，再保存场景。重开后点 **Play** 复核。关闭循环可停在最后一个关键帧。**Edit Clip Copy** 必须换新文件名，**Unbind Clip** 或撤销绑定会保留已有文件。若提示文件占用，换名重试。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

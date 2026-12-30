@@ -11,6 +11,7 @@ use super::{ComponentSchema, FieldDescriptor, FieldPath, FieldType, Value};
 #[serde(rename_all = "snake_case")]
 pub enum AssetKind {
     Model,
+    Animation,
     Material,
     Script,
     Audio,

@@ -345,7 +345,7 @@ impl EditorApp<'_> {
         let can_dock = !self.windows.compact && !zoomed;
         let can_close = match tab {
             Tab::Resources => self.windows.pending_resource().is_none(),
-            Tab::Animation => !self.windows.pending_event(),
+            Tab::Animation => self.windows.animation_draft().is_none(),
             Tab::Project => !self.windows.pending_settings(),
             Tab::Scenes => !self.windows.pending_order(),
             #[cfg(windows)]

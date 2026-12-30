@@ -9,6 +9,7 @@ use xgc_render::{AnimationClip, AnimationSet, Mesh, MeshCache};
 use xgc_world::{Animator, MeshRenderer, Name};
 mod events;
 mod sheet;
+mod transform;
 
 const FPS: f32 = 60.;
 
@@ -16,6 +17,7 @@ const FPS: f32 = 60.;
 pub(super) struct Panel {
     source: Option<Box<Source>>,
     draft: Option<Box<events::Draft>>,
+    transforms: transform::Panel,
 }
 
 struct Source {
@@ -56,8 +58,12 @@ impl Default for Preview {
 }
 
 impl Panel {
-    pub(super) fn pending(&self) -> bool {
-        self.draft.is_some()
+    pub(super) fn draft_label(&self) -> Option<&'static str> {
+        if self.transforms.pending() {
+            Some("Clip draft")
+        } else {
+            self.draft.as_ref().map(|_| "Event draft")
+        }
     }
     pub(super) fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) {
         if let Some(draft) = &mut self.draft {
@@ -68,6 +74,9 @@ impl Panel {
             if done {
                 self.draft = None;
             }
+            return;
+        }
+        if self.transforms.draw(ui, state) {
             return;
         }
         let mut bind = false;

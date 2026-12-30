@@ -122,6 +122,7 @@ impl EditorState {
         }
         let assets = self.asset_paths();
         let (mut runner, _) = ScriptedRunner::with_assets(world, assets.clone());
+        runner.check_animation_assets()?;
         runner.set_user_data(xgc_store::UserData::local(
             xgc_store::DataScope::Preview,
             self.project.as_ref().map(|p| &p.manifest().game_id),

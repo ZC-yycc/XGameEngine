@@ -5,7 +5,7 @@ use super::{
 };
 use xgc_base::EntityId;
 use xgc_world::{Parent, World};
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct JointTrack {
     pub joint: u32,
     pub translation: Vec<TranslationKey>,

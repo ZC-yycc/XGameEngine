@@ -95,7 +95,10 @@ fn translated(doc: &str) -> Option<&'static str> {
         "glTF 动画剪辑名；空 = 绑定姿势" => {
             "glTF clip name. Leave blank for the bind pose."
         }
-        "剪辑的动画事件表" => "Events on this clip",
+        "独立 .anim.ron 资产，按局部变换关键帧驱动实体" => {
+            "Local transform keys from a separate .anim.ron file. Use Animation to record a clip."
+        }
+        "剪辑的动画事件表" => "Events shared by all clips on this Animator",
         "从剪辑开始计算的触发时刻" => "Event time from the start of the clip",
         "传给 on_anim_event 的事件名；空名不派发" => {
             "Event name sent to on_anim_event. Blank names are skipped."

@@ -40,15 +40,24 @@ pub enum CreationIssue {
 impl ProjectSession {
     /// 输入表作为独立文本创建。登记到工程是另一项显式操作，不覆盖手写 RON。
     pub fn create_input_file(&self, name: &str, bytes: &[u8]) -> Result<String> {
-        let stem = name.strip_suffix(".ron").unwrap_or(name);
+        self.create_ron_source(name, ".ron", bytes)
+    }
+
+    /// 剪辑只允许写新文件，不能把模型导入源或别的剪辑当作草稿覆盖。
+    pub fn create_transform_clip(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        self.create_ron_source(name, ".anim.ron", bytes)
+    }
+
+    fn create_ron_source(&self, name: &str, suffix: &str, bytes: &[u8]) -> Result<String> {
+        let stem = name.strip_suffix(suffix).unwrap_or(name);
         if stem.starts_with('.')
             || stem.contains(['/', '\\'])
             || stem.trim() != stem
             || normalize_project_relative(stem).as_deref() != Ok(stem)
         {
-            return Err(StoreError::Format("输入表需要有效的单个文件名".into()));
+            return Err(StoreError::Format("资产需要有效的单个文件名".into()));
         }
-        let relative = format!("{stem}.ron");
+        let relative = format!("{stem}{suffix}");
         let (_lock, current) = self.lock_current_project()?;
         self.check_configuration(&current.manifest)?;
         let root = project_parent(&self.manifest_path);

@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 mod animation;
+pub use animation::read_transform_clip;
 mod audio;
 #[cfg(windows)]
 pub mod build;
@@ -92,6 +93,7 @@ pub struct ScriptedRunner {
     runtime: ScriptRuntime,
     particles: ParticleSystem,
     root_motion: RootMotionLibrary,
+    animation_error: Option<String>,
     audio: AudioStage,
     input_gate: input_context::InputGate,
     input_state: InputState,
@@ -133,6 +135,7 @@ impl ScriptedRunner {
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
         animation::bind_clocks(&mut simulation, &mut meshes);
+        let animation_error = animation::bind_transforms(&assets, &mut simulation).err();
         let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());
         (
             Self {
@@ -140,6 +143,7 @@ impl ScriptedRunner {
                 runtime,
                 particles: ParticleSystem::new(),
                 root_motion,
+                animation_error,
                 audio,
                 input_gate: Default::default(),
                 input_state: InputState::default(),
@@ -174,7 +178,14 @@ impl ScriptedRunner {
         self.advance()
     }
 
+    pub fn check_animation_assets(&self) -> Result<(), String> {
+        self.animation_error
+            .as_ref()
+            .map_or(Ok(()), |error| Err(error.clone()))
+    }
+
     fn advance(&mut self) -> Result<u64, String> {
+        self.check_animation_assets()?;
         self.save_errors.clear();
         self.last_save = None;
         let dt = self.simulation.fixed_dt();

@@ -147,6 +147,21 @@ impl Simulation {
         &self.schedule
     }
 
+    /// 文件剪辑按引用绑定。播放副本使用已验证的文件时长，不改场景原件。
+    pub fn set_transform_clips(&mut self, library: AnimationLibrary) {
+        if !library.is_empty() {
+            self.world.for_each_mut::<xgc_world::Animator>(|_, a| {
+                if let Some(clip) = library.file(&a.transform_clip) {
+                    a.duration = clip.duration;
+                }
+            });
+        }
+        self.schedule
+            .system_mut::<AnimationPlaybackSystem>()
+            .expect("默认计划必须包含变换采样")
+            .library = library;
+    }
+
     /// 宿主建场时只提供状态机使用的模型剪辑时长，调度器不依赖资产读盘。
     pub fn set_model_clip_durations(
         &mut self,

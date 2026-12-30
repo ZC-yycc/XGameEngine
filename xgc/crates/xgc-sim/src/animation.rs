@@ -1,7 +1,4 @@
-//! 动画剪辑采样：平移关键帧的线性插值。
-//!
-//! 这是资产 / 组件之外的纯数据层；`AnimatorSystem` 目前只推进时钟，后续把
-//! `clip` 映射到 `AnimationClip` 后再把采样结果写进变换。
+//! 原生动画剪辑的采样与变换写入。资产读盘统一由宿主负责。
 
 use std::collections::BTreeMap;
 
@@ -16,25 +13,25 @@ pub(crate) mod joints;
 use joints::descendant_of;
 pub use joints::JointTrack;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct TranslationKey {
     pub time: f32,
     pub value: [f32; 3],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct RotationKey {
     pub time: f32,
     pub value: [f32; 4],
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct ScaleKey {
     pub time: f32,
     pub value: [f32; 3],
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct AnimationClip {
     pub name: String,
     pub duration: f32,
@@ -45,6 +42,46 @@ pub struct AnimationClip {
 }
 
 impl AnimationClip {
+    pub fn to_ron(&self) -> Result<String, String> {
+        ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .map_err(|err| err.to_string())
+    }
+
+    /// 变换文件必须可确定采样。拒绝重叠时间、无效四元数和越过末端的关键帧。
+    pub fn validate_transform(&self) -> Result<(), String> {
+        let duration = self.duration;
+        if self.name.trim().is_empty()
+            || !duration.is_finite()
+            || duration <= 0.
+            || !self.joints.is_empty()
+            || (self.translation.is_empty() && self.rotation.is_empty() && self.scale.is_empty())
+        {
+            return Err("Invalid transform clip name, duration or channels".into());
+        }
+        let valid = |t: f32| (0. ..=duration).contains(&t);
+        let finite = |v: &[f32]| v.iter().all(|x| x.is_finite());
+        if self
+            .translation
+            .iter()
+            .any(|k| !valid(k.time) || !finite(&k.value))
+            || self.rotation.iter().any(|k| {
+                !valid(k.time)
+                    || !finite(&k.value)
+                    || !(0.999..=1.001).contains(&k.value.iter().map(|v| v * v).sum::<f32>())
+            })
+            || self
+                .scale
+                .iter()
+                .any(|k| !valid(k.time) || !finite(&k.value))
+            || self.translation.windows(2).any(|p| p[0].time >= p[1].time)
+            || self.rotation.windows(2).any(|p| p[0].time >= p[1].time)
+            || self.scale.windows(2).any(|p| p[0].time >= p[1].time)
+        {
+            return Err("Invalid transform key or duplicate time".into());
+        }
+        Ok(())
+    }
+
     /// 关键帧按时间排序；NaN 时间被丢弃，保证采样确定性。
     pub fn new(name: impl Into<String>, duration: f32, keys: Vec<TranslationKey>) -> Self {
         let mut translation: Vec<_> = keys
@@ -286,6 +323,13 @@ struct KeyFile {
 /// RON 剪辑文件 → `AnimationClip`；字段缺失按默认值。
 pub fn load_clip_ron(text: &str) -> Result<AnimationClip, String> {
     let file: ClipFile = ron::from_str(text).map_err(|err| format!("剪辑解析失败：{err}"))?;
+    if !file.duration.is_finite()
+        || file.translation.iter().any(|k| !k.time.is_finite())
+        || file.rotation.iter().any(|k| !k.time.is_finite())
+        || file.scale.iter().any(|k| !k.time.is_finite())
+    {
+        return Err("剪辑时长与关键帧时间必须有限".into());
+    }
     let keys = file
         .translation
         .into_iter()
@@ -351,9 +395,18 @@ pub fn load_clip_ron(text: &str) -> Result<AnimationClip, String> {
 #[derive(Clone, Debug, Default)]
 pub struct AnimationLibrary {
     clips: BTreeMap<String, AnimationClip>,
+    /// 资产引用按路径或 GUID 区分，不能用片名命中其他实体的同名模型动画。
+    files: BTreeMap<String, AnimationClip>,
 }
 
 impl AnimationLibrary {
+    pub fn bind_file(&mut self, reference: String, clip: AnimationClip) {
+        self.files.insert(reference, clip);
+    }
+
+    pub fn file(&self, reference: &str) -> Option<&AnimationClip> {
+        self.files.get(reference)
+    }
     pub fn new() -> Self {
         Self::default()
     }
@@ -368,11 +421,11 @@ impl AnimationLibrary {
     }
 
     pub fn len(&self) -> usize {
-        self.clips.len()
+        self.clips.len() + self.files.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.clips.is_empty()
+        self.clips.is_empty() && self.files.is_empty()
     }
 
     pub fn sample_looped(&self, name: &str, time: f32) -> Option<[f32; 3]> {
@@ -430,29 +483,35 @@ impl AnimationPlaybackSystem {
         let mut samples = Vec::new();
         let mut roots = Vec::new();
         world.for_each::<Animator>(|key, animator| {
-            let Some(offset) = self.library.sample_looped(&animator.clip, animator.time) else {
+            let file = !animator.transform_clip.is_empty();
+            let source = if file {
+                self.library.file(&animator.transform_clip)
+            } else {
+                self.library.get(&animator.clip)
+            };
+            let Some(clip) = source else {
                 return;
             };
-            let Some(clip) = self.library.get(&animator.clip) else {
-                return;
+            let time = if animator.looping {
+                loop_time(animator.time, clip.duration)
+            } else {
+                animator.time
             };
-            let sample_scale = clip.sample_looped_scale(animator.time);
+            let offset = clip.sample_translation(time);
+            let sample_scale = clip.sample_scale(time);
             let base = animator.base_position;
             let mut position = [
                 base[0] + offset[0],
                 base[1] + offset[1],
                 base[2] + offset[2],
             ];
-            let mut rotation = mul_quat(
-                animator.base_rotation,
-                clip.sample_looped_rotation(animator.time),
-            );
+            let mut rotation = mul_quat(animator.base_rotation, clip.sample_rotation(time));
             let mut scale = [
                 animator.base_scale[0] * sample_scale[0],
                 animator.base_scale[1] * sample_scale[1],
                 animator.base_scale[2] * sample_scale[2],
             ];
-            if animator.blend_duration > 0.0 && !animator.blend_from.is_empty() {
+            if !file && animator.blend_duration > 0.0 && !animator.blend_from.is_empty() {
                 if let Some(previous) = self.library.get(&animator.blend_from) {
                     let old_offset = previous.sample_looped(animator.time);
                     let old_rotation = mul_quat(
@@ -471,6 +530,9 @@ impl AnimationPlaybackSystem {
                 }
             }
             samples.push((key, position, rotation, scale));
+            if clip.joints.is_empty() {
+                return;
+            }
             if let Some(id) = world.entity(key) {
                 roots.push((key, id, animator.clip.clone(), animator.time));
             }

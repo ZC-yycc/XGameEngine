@@ -57,6 +57,7 @@ impl ScriptedRunner {
             .map_err(|err| err.to_string())?
             .ok_or_else(|| "场景没有登记".to_string())?;
         let mut data = (source.load)(file)?;
+        let clips = super::animation::transforms(&self.assets, &data.entities)?;
         // 回到旧关卡也不能把会话内已经分配过的 ID 再交给新实体。
         data.next_id = data.next_id.max(self.world().next_entity_id().raw());
         let runtime = &mut self.runtime;
@@ -76,6 +77,7 @@ impl ScriptedRunner {
         let mut meshes = MeshCache::with_assets(self.assets.clone());
         self.root_motion = meshes.root_motion_library(self.world());
         super::animation::bind_clocks(&mut self.simulation, &mut meshes);
+        self.simulation.set_transform_clips(clips);
         self.scene_generation += 1;
         Ok(())
     }

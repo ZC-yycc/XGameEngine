@@ -137,8 +137,8 @@ impl Windows {
         self.picker.as_ref().and_then(|picker| picker.draft())
     }
 
-    pub(super) fn pending_event(&self) -> bool {
-        self.animation.pending()
+    pub(super) fn animation_draft(&self) -> Option<&'static str> {
+        self.animation.draft_label()
     }
 
     pub(super) fn pending_settings(&self) -> bool {
@@ -153,8 +153,8 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
-        if self.pending_event() {
-            return Some((Tab::Animation, "Apply or cancel the animation event first"));
+        if self.animation_draft().is_some() {
+            return Some((Tab::Animation, "Apply or cancel the animation draft first"));
         }
         if let Some((_, hint)) = self.pending_resource() {
             return Some((Tab::Resources, hint));

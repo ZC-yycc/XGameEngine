@@ -360,12 +360,10 @@ impl EditorApp<'_> {
                     self.open_tab(Tab::Resources);
                 }
             }
-            if self.windows.pending_event()
-                && ui
-                    .button(RichText::new("Event draft").color(GOLD))
-                    .clicked()
-            {
-                self.open_tab(Tab::Animation);
+            if let Some(label) = self.windows.animation_draft() {
+                if ui.button(RichText::new(label).color(GOLD)).clicked() {
+                    self.open_tab(Tab::Animation);
+                }
             }
             if name && ui.button(RichText::new("Name draft").color(GOLD)).clicked() {
                 self.show_name();
