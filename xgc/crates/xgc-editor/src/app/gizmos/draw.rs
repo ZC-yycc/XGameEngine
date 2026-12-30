@@ -316,7 +316,7 @@ impl EditorApp<'_> {
         if !self.gizmos.icons || !response.clicked() || self.placement.is_some() {
             return false;
         }
-        let Some(pos) = response.interact_pointer_pos() else {
+        let Some(pos) = response.ctx.input(crate::app::clicks::primary_release) else {
             return false;
         };
         let Some(marker) = self

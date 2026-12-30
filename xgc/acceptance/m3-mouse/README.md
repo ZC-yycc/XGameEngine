@@ -225,6 +225,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 ```
 
 检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
+- 在上述环境运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored marquee_ handle_drag_ workspace_click_selects scene_navigation_compass_ hud_canvas_at_three placement_from_card_and_drag`。按下离窗再返回、松手后同帧移向别处都要与普通框选命中相同。检查手柄终值、HUD 文本位置、场景单击、方位盘归属及两次点击放置的根位置。
 
 ## 场景差异评审
 
@@ -476,6 +477,20 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 ```
 
 实窗复用本页的[脚本挂载](#脚本挂载与切场)和[音频绑定](#音频绑定与独立试听)流程。用注册名片段检索并回车，核对保存文件与工程、整包运行结果。脚本和音源使用不同副本。
+
+## 按实例还原共有字段
+
+沿用[共有字段与重置](#共有字段与重置)的环境变量。Windows 实窗使用 100% 缩放和新的输出目录，编辑、写盘与故障注入都在副本上执行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test prefab_field_revert
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored mixed_prefab_
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_prefab_fields.py --bin xgc/target/debug --project projects/XGame --out outputs/PrefabFieldCheck
+```
+
+- 三档对照 `prefab-review`、`prefab-names`、`prefab-restored`。选择 #22–24，位置只标根摆放差异，返回后统一名称，再按来源还原两个子对象。检查层级名称与覆盖标记，撤销两次回到打开时的世界。
+- [独立用例](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab.rs)在同名资产与变体间改变来源值，另测无来源、文件损坏、刷新、换选、不同局部值、一次撤销和重开。材质还原测试分别从开和关开始，金属度与粗糙度均只修改指定字段。
+- 实窗在 Scene 左上红色柱体周围拖框，打开来源再还原位置。核对预览和未保存操作没有改写文件，保存后只改副本展示场景，检查根和两级子项局部与世界位置。撤销保存验证原姿态，重做保存对比整个场景文件。
 
 ## 字段详情与还原
 

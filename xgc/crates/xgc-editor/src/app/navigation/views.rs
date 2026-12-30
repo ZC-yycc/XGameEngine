@@ -194,7 +194,11 @@ impl Orbit {
         let inside = |p: Pos2| p.distance(widget.center) <= 48.;
         // 原生窗口可能在同一帧松开并移出。此时 hover_pos 已清空，仍由释放坐标决定归属。
         if response.clicked() {
-            if let Some(p) = response.interact_pointer_pos().filter(|&p| inside(p)) {
+            if let Some(p) = response
+                .ctx
+                .input(crate::app::clicks::primary_release)
+                .filter(|&p| inside(p))
+            {
                 if let Some((axis, sign)) = widget.target(p) {
                     self.align(axis, sign);
                 } else {
@@ -203,6 +207,7 @@ impl Orbit {
                 response.ctx.request_repaint();
                 return true;
             }
+            return false;
         }
         let over = response.hover_pos().is_some_and(inside);
         let pressed = response

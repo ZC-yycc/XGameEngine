@@ -99,15 +99,31 @@ fn placement_from_card_and_drag_in_scene() {
         assert_eq!(app.state.selected(), original);
         assert!(!app.state.is_dirty());
         assert_ne!(Some(root_id), selection);
-        press(width, &mut frame, &mut app, "Place", None);
-        frame(&mut app, vec![PointerMoved(target)], None);
-        for down in [true, false] {
-            frame(&mut app, vec![pointer(target, down)], None);
+
+        let mut first = None;
+        for tail in [false, true] {
+            press(width, &mut frame, &mut app, "Place", None);
+            frame(&mut app, vec![PointerMoved(target)], None);
+            frame(&mut app, vec![pointer(target, true)], None);
+            let mut up = vec![pointer(target, false)];
+            if tail {
+                up.push(PointerMoved(cursor));
+            }
+            frame(&mut app, up, None);
+            assert_eq!(app.state.world().len(), placed.entities.len() + 3);
+            assert_ne!(app.state.selected(), original);
+            let point = app
+                .state
+                .entity_position(app.state.selected().unwrap())
+                .unwrap();
+            assert_eq!(
+                *first.get_or_insert(point),
+                point,
+                "松手后移到上个落点不应改变放置位置"
+            );
+            assert!(app.state.undo().unwrap());
+            assert_eq!(app.state.world().world_data().entities, baseline.entities);
         }
-        assert_eq!(app.state.world().len(), placed.entities.len() + 3);
-        assert_ne!(app.state.selected(), original);
-        assert!(app.state.undo().unwrap());
-        assert_eq!(app.state.world().world_data().entities, baseline.entities);
     }
 }
 

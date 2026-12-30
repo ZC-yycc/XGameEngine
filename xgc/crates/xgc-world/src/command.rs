@@ -43,7 +43,7 @@ pub enum Command {
 
 impl Command {
     // 反射写入标量也会开启材质覆盖。预演和回滚必须识别同一个关联字段。
-    fn material_switch(&self) -> Option<(EntityId, &'static str)> {
+    pub(crate) fn material_switch(&self) -> Option<(EntityId, &'static str)> {
         use crate::{Component, Material};
         let Self::SetField {
             entity,

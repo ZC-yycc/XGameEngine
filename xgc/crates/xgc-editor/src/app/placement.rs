@@ -262,7 +262,7 @@ impl EditorApp<'_> {
             return;
         }
         let rect = response.rect;
-        let pointer = ctx.pointer_interact_pos();
+        let pointer = ctx.input(super::clicks::primary_pos);
         let above = if drag {
             response
                 .dnd_hover_payload::<AssetEntry>()

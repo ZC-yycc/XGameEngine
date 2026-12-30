@@ -229,6 +229,15 @@ fn scene_navigation_compass_captures_a_click_followed_by_pointer_gone() {
         caught
     };
     frame(vec![]);
+    let center = rect.center();
+    frame(vec![
+        egui::Event::PointerMoved(center),
+        pointer(center, true),
+    ]);
+    assert!(
+        !frame(vec![pointer(center, false), egui::Event::PointerMoved(p)]),
+        "松手后移到方位盘不应拦截 Scene 的点选"
+    );
     assert!(frame(vec![
         egui::Event::PointerMoved(p),
         pointer(p, true),

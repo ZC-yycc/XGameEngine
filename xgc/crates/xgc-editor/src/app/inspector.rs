@@ -41,6 +41,7 @@ mod help;
 mod material;
 mod methods;
 mod mixed;
+pub(super) use mixed::PrefabComparison;
 mod particles;
 pub(super) use particles::Draft as ParticleDraft;
 mod physics;
@@ -103,6 +104,7 @@ impl EditorApp<'_> {
         if !locked && self.group_inspector(ui) {
             return;
         }
+        self.prefab_comparison = None;
         if self.plugin_panel(ui) {
             return;
         }
@@ -799,7 +801,7 @@ fn field_row(
                 }) {
                     return scripts::rows(ui, schema, items, path, controls, field);
                 }
-                list_rows(ui, schema, items, label, path, controls)
+                containers::list_rows(ui, schema, items, label, path, controls)
             }
             Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
             Value::Enum { variant, payload } => {
@@ -882,60 +884,6 @@ fn field_row(
         edit
     })
     .inner
-}
-
-fn list_rows(
-    ui: &mut egui::Ui,
-    schema: &FieldSchema,
-    items: &[Value],
-    label: &str,
-    path: &str,
-    controls: FieldControls<'_>,
-) -> Option<FieldEdit> {
-    let response = egui::CollapsingHeader::new(format!("{label} ({})", items.len()))
-        .id_salt("list")
-        .default_open(true)
-        .show(ui, |ui| {
-            let element = schema.element.as_deref()?;
-            let mut edit = None;
-            for (index, value) in items.iter().enumerate() {
-                let index_label = format!("[{index}]");
-                let item_path = format!("{path}{index_label}");
-                if let Some(item_edit) =
-                    field_row(ui, element, value, &index_label, &item_path, controls)
-                {
-                    edit.get_or_insert(item_edit);
-                }
-                if ui
-                    .add_enabled(
-                        controls.editable,
-                        egui::Button::new(format!("Remove {index_label}")).small(),
-                    )
-                    .clicked()
-                {
-                    let mut next = items.to_vec();
-                    next.remove(index);
-                    edit.get_or_insert(FieldEdit {
-                        path: path.to_string(),
-                        value: Value::List(next),
-                    });
-                }
-            }
-            if ui
-                .add_enabled(controls.editable, egui::Button::new("Add item").small())
-                .clicked()
-            {
-                let mut next = items.to_vec();
-                next.push(element.default.clone());
-                edit.get_or_insert(FieldEdit {
-                    path: path.to_string(),
-                    value: Value::List(next),
-                });
-            }
-            edit
-        });
-    field_menu(response.header_response, schema, path, controls);
-    response.body_returned.flatten()
 }
 
 fn field_label_sense(controls: FieldControls<'_>) -> egui::Sense {

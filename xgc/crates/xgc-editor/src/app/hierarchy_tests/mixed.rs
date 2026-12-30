@@ -7,6 +7,7 @@ use crate::app::first_frame_tests::static_project;
 use xgc_world::{GlobalTransform, Transform};
 mod particles;
 mod physics;
+mod prefab;
 mod resources;
 mod selection;
 fn id(n: u64) -> EntityId {

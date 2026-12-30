@@ -229,7 +229,7 @@ impl Canvas {
     ) -> Result<Option<EntityId>, String> {
         let ctx = &response.ctx;
         let button = PointerButton::Primary;
-        if !ctx.input(|i| i.focused)
+        if ctx.input(crate::app::clicks::interrupted)
             || self
                 .drag
                 .as_ref()
@@ -251,8 +251,8 @@ impl Canvas {
             }
         }
         if response.clicked_by(button) {
-            return Ok(response
-                .interact_pointer_pos()
+            return Ok(ctx
+                .input(crate::app::clicks::primary_release)
                 .and_then(|p| self.pick(tree, world, id, image, p))
                 .map(|(target, _)| target)
                 .filter(|target| *target != id));
@@ -285,7 +285,7 @@ impl Canvas {
             });
         }
         if let Some(drag) = &mut self.drag {
-            if let Some(point) = response.interact_pointer_pos() {
+            if let Some(point) = ctx.input(crate::app::clicks::primary_pos) {
                 drag.update(point, self.size);
             }
             if response.drag_stopped_by(button) {

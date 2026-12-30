@@ -307,9 +307,10 @@ impl EditorApp<'_> {
             self.orbit.next.clear();
         }
         if self.placement.is_none() && response.clicked() {
-            if let (Some(pos), Some(viewport)) =
-                (response.interact_pointer_pos(), &mut self.viewport)
-            {
+            if let (Some(pos), Some(viewport)) = (
+                response.ctx.input(super::clicks::primary_release),
+                &mut self.viewport,
+            ) {
                 let p = (pos - rect.min) / rect.size();
                 match viewport.renderer.pick(
                     self.state.world(),

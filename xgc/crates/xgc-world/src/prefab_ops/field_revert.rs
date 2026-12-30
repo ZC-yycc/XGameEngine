@@ -1,4 +1,4 @@
-//! 按实例来源还原单个作者字段，派生变换随同一笔事务刷新。
+//! 按实例来源逐成员还原同一个作者字段，派生变换随同一笔事务刷新。
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,8 +18,73 @@ impl World {
         field: &str,
         registry: &Registry,
     ) -> Result<Plan, String> {
+        self.plan_prefab_field_reverts(&[(entity, prefab)], component, field, registry)
+    }
+
+    /// 每个成员按自己的来源和引用映射取值，父子同时还原时只传播一次。
+    pub fn plan_prefab_field_reverts(
+        &self,
+        targets: &[(EntityId, &WorldData)],
+        component: ComponentId,
+        field: &str,
+        registry: &Registry,
+    ) -> Result<Plan, String> {
         let path = FieldPath::parse(field)?;
         let target = writable_prefab_field(registry, component, &path)?;
+        let mut seen = BTreeSet::new();
+        let mut edits = Vec::new();
+        for &(entity, prefab) in targets {
+            if !seen.insert(entity) {
+                return Err(format!("重复选择实例成员 {entity}"));
+            }
+            if let Some(value) =
+                self.prefab_field_change(prefab, entity, component, field, &path, target)?
+            {
+                edits.push((entity, value));
+            }
+        }
+        let mut commands = Vec::new();
+        if component == crate::Transform::ID && !edits.is_empty() {
+            commands = self.plan_local_transform_field(field, &edits)?;
+        } else {
+            for (entity, value) in edits {
+                let command = Command::SetField {
+                    entity,
+                    component,
+                    field: field.to_owned(),
+                    value,
+                };
+                let switch = command.material_switch();
+                commands.push(command);
+                // 单字段还原不等同于主动输入材质数值，不能连带启用另一个覆盖字段。
+                if let Some((_, flag)) = switch {
+                    if self.get_field(entity, component, flag) == Some(Value::Bool(false)) {
+                        commands.push(Command::SetField {
+                            entity,
+                            component,
+                            field: flag.into(),
+                            value: Value::Bool(false),
+                        });
+                    }
+                }
+            }
+        }
+        let plan = self.plan(commands);
+        if !plan.is_valid() {
+            return Err(format!("字段 Revert 计划无效：{:?}", plan.diagnostics));
+        }
+        Ok(plan)
+    }
+
+    fn prefab_field_change(
+        &self,
+        prefab: &WorldData,
+        entity: EntityId,
+        component: ComponentId,
+        field: &str,
+        path: &FieldPath,
+        target: &xgc_reflect::FieldSchema,
+    ) -> Result<Option<Value>, String> {
         let (root, instance) = find_root(self, entity)?;
         if instance.source.is_empty() {
             return Err("预制体实例没有来源资产".into());
@@ -80,25 +145,7 @@ impl World {
                 .and_then(|_| current.get(&id).copied())
                 .ok_or_else(|| format!("字段引用的来源实体 {id} 在当前实例中无法对位"))
         })?;
-        let commands = if before == &value {
-            Vec::new()
-        } else if component == crate::Transform::ID {
-            let intent = crate::TransformIntent::from_local_field(entity, field, &value)
-                .ok_or_else(|| format!("无法还原局部变换字段 {field}"))?;
-            crate::plan_transform(self, &intent)?
-        } else {
-            vec![Command::SetField {
-                entity,
-                component,
-                field: field.to_owned(),
-                value,
-            }]
-        };
-        let plan = self.plan(commands);
-        if !plan.is_valid() {
-            return Err(format!("字段 Revert 计划无效：{:?}", plan.diagnostics));
-        }
-        Ok(plan)
+        Ok((before != &value).then_some(value))
     }
 }
 

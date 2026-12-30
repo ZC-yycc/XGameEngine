@@ -10,6 +10,8 @@ use xgc_world::{
 };
 
 pub(super) mod graph;
+mod prefab;
+pub(in crate::app) use prefab::PrefabComparison;
 mod resources;
 mod selection;
 
@@ -56,6 +58,33 @@ fn group_writable(component: u32, schema: &FieldSchema) -> bool {
     } else {
         replaceable(component, schema)
     }
+}
+
+fn checked_value(
+    world: &xgc_world::World,
+    id: xgc_base::EntityId,
+    component: ComponentId,
+    schema: &FieldSchema,
+    value: Value,
+) -> Result<Value, String> {
+    if !schema.fits(&value) {
+        return Err(format!("Invalid value for #{id}"));
+    }
+    let value = if component == PhysicsBody::ID {
+        let body = world
+            .key(id)
+            .and_then(|key| world.get::<PhysicsBody>(key))
+            .ok_or_else(|| format!("Missing rigid body on #{id}"))?;
+        physics::checked_value(body, &schema.name, &value)
+            .map_err(|reason| format!("#{id}: {reason}"))?
+    } else if component == ParticleEmitter::ID {
+        particles::checked_value(&schema.name, &value)
+            .map_err(|reason| format!("#{id}: {reason}"))?
+    } else {
+        value
+    };
+
+    Ok(value)
 }
 
 enum Change {
@@ -115,22 +144,7 @@ impl Edit {
                 .get_field(id, component, &schema.name)
                 .ok_or_else(|| format!("Missing field on #{id}"))?;
             let value = self.change.apply(&self.field.value, &old);
-            if !schema.fits(&value) {
-                return Err(format!("Invalid value for #{id}"));
-            }
-            let value = if component == PhysicsBody::ID {
-                let body = world
-                    .key(id)
-                    .and_then(|key| world.get::<PhysicsBody>(key))
-                    .ok_or_else(|| format!("Missing rigid body on #{id}"))?;
-                physics::checked_value(body, &schema.name, &value)
-                    .map_err(|reason| format!("#{id}: {reason}"))?
-            } else if component == ParticleEmitter::ID {
-                particles::checked_value(&schema.name, &value)
-                    .map_err(|reason| format!("#{id}: {reason}"))?
-            } else {
-                value
-            };
+            let value = checked_value(world, id, component, schema, value)?;
             if value != old {
                 edits.push((id, value));
             }
@@ -274,6 +288,7 @@ fn group_field(
     ui: &mut egui::Ui,
     app: &EditorApp<'_>,
     picker: &mut Option<resources::Request>,
+    review: &mut prefab::Panel,
     component: u32,
     field: &FieldRow,
 ) -> Option<Change> {
@@ -337,6 +352,9 @@ fn group_field(
         .rounding(3.)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if review.show(ui, component, schema, writable) {
+                return;
+            }
             if writable {
                 ui.horizontal(|ui| {
                     ui.colored_label(MUTED, format!("Edit from #{}", ids[0]));
@@ -406,6 +424,7 @@ impl EditorApp<'_> {
         if self.state.project_root().is_some() {
             self.ensure_resources();
         }
+        let mut review = prefab::Panel::new(self);
         let ids = self.state.group();
         let mut picker = None;
         let mut clear = false;
@@ -513,7 +532,14 @@ impl EditorApp<'_> {
                             for field in row.fields {
                                 let edit = ui
                                     .push_id(&field.schema.name, |ui| {
-                                        group_field(ui, self, &mut picker, row.id, &field)
+                                        group_field(
+                                            ui,
+                                            self,
+                                            &mut picker,
+                                            &mut review,
+                                            row.id,
+                                            &field,
+                                        )
                                     })
                                     .inner;
                                 if let Some(change) = edit {
@@ -539,6 +565,9 @@ impl EditorApp<'_> {
                 }
             });
         });
+        if review.finish(ui, self) {
+            return true;
+        }
         if let Some(id) = choose {
             self.reveal_object(id);
         } else if clear {

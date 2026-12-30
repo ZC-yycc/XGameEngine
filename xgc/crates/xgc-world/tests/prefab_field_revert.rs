@@ -251,3 +251,48 @@ fn scene_branch_rejects_broken_ancestors_and_cycles_before_copying() {
         assert_eq!(world.world_data(), before);
     }
 }
+
+#[test]
+fn field_revert_restores_only_the_material_number_without_enabling_inheritance_overrides() {
+    use xgc_world::Material;
+    let mut prefab = World::new();
+    prefab.spawn((Material {
+        metallic: 0.25,
+        roughness: 0.75,
+        ..Default::default()
+    },));
+    let data = prefab.world_data();
+    let mut world = World::new();
+    let entity = instantiate_prefab(&mut world, &data, Some(SOURCE)).unwrap()[0].1;
+    let key = world.key(entity).unwrap();
+    let registry = builtin_registry();
+    for (field, target) in [("metallic", 0.25), ("roughness", 0.75)] {
+        for enabled in [false, true] {
+            *world.get_mut::<Material>(key).unwrap() = Material {
+                metallic: 0.5,
+                roughness: 0.5,
+                metallic_override: enabled,
+                roughness_override: enabled,
+                ..Default::default()
+            };
+            let plan = world
+                .plan_prefab_field_revert(&data, entity, Material::ID, field, &registry)
+                .unwrap();
+            world.apply(&plan).unwrap();
+            assert_eq!(
+                world.get_field(entity, Material::ID, field),
+                Some(Value::F64(target))
+            );
+            let material = world.get::<Material>(key).unwrap();
+            assert_eq!(
+                (material.metallic_override, material.roughness_override),
+                (enabled, enabled),
+                "{field}"
+            );
+            assert!(world
+                .plan_prefab_field_revert(&data, entity, Material::ID, field, &registry)
+                .unwrap()
+                .is_empty());
+        }
+    }
+}

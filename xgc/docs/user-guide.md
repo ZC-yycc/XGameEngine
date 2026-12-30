@@ -291,7 +291,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 批量更换资源 | 展开共有的 **Material**、**Model** 或 **Audio clip**。点 **Select** 开头的按钮，或从 Content Browser 拖入同类文件。点对象旁的文件名可用它作候选。在 **Resource Picker** 点对象数量核对名单。**Apply** 替换，**Clear Reference** 清空引用，**Cancel** 放弃。撤销一次恢复整组。 |
 | 共同挂载脚本 | 展开 **Scripts**。**Add Script** 向每个对象末尾追加。**Script 1** 等按钮只列出各对象都有的位置，可替换或 **Remove Script**。各对象的其他挂载和顺序保留。 |
 | 找回资源目标 | 换选后点 **Reselect** 清除层级筛选并恢复原选区，再决定是否应用。若对象已编辑或挂载移动，重新打开字段。若候选文件改变，点 **Refresh** 重新核对。 |
-| 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。若要恢复预制体来源值，单选实例后用 **Revert Field**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
+| 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。预制体的来源值见下方 **Compare Prefabs**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
+| 按实例还原 | 多选预制体成员，展开共有的名称、位置或其他可还原字段，点 **Compare Prefabs**。左列 **Instance** 是当前值，右列 **Source** 是各自来源值，悬停可核对完整路径和成员编号。**Includes root placement** 表示会移动实例根。**Back** 返回，**Revert Field** 只还原有差异的对象，**Undo** 一次撤销整组。来源变化后用 **Refresh Sources** 重查。 |
 | 添加组件 | 选中实体，点 Inspector 的 **Add Component**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。只有一个可添加的匹配时可按 Enter。**Added** 表示已有，**Managed** 表示需通过层级拖放或预制体放置创建关联。Esc 取消，添加后可用 Ctrl+Z 撤销。移除普通对象的 `core.parent` 等同于拖到场景根。 |
 | 调整属性 | 在 Inspector 搜索组件、字段或分组。点组件标题折叠，右键选 **Expand Only This Component**。搜索框旁可全部收起或展开。清空搜索回到原折叠和滚动位置。拖动两列之间的空隙调整列宽，双击复位。拖动数值调整，单击数值可键入。 |
 | 浏览资源 | 按 `Ctrl+Space` 或点底栏开关 **Content Browser**。首次展开前显示 **Not indexed**，随后显示上次扫描的文件数，筛选不改变总数。点 **Refresh** 更新，`+` 表示超过索引上限，**Partial** 表示部分目录无法读取。**Folders** 展开目录，在目录树或上方路径切换范围，用 **Back** 和 **Forward** 回访，**All Assets** 返回全部。**Pin** 和 **Unpin** 管理此游戏在本机的收藏。 |
@@ -410,6 +411,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - 执行原生行为需要显式授权。参数为 `--trust-native-plugin <DLL SHA-256>:<元数据 SHA-256>`，两段都是小写十六进制，缺一不可。缺少授权仍能[查看原生组件的来源](#查看原生组件的来源)，启动播放时会拒绝执行。
 - 点字段名或右键选 **Field Details**，在该行下方查看完整值、类型和字段路径。可复制值或路径，再点字段名收起。带局部变换的对象会自动计算世界变换，修改位置请用 `core.transform`。
 - 预制体实例的可还原字段会显示来源文件与原值。确认后点 **Revert Field**，一次撤销会连同派生变换一起恢复。来源或草稿有变化时请重新查看。工具栏 **Revert** 会还原整棵实例树。
+- 多选还原支持基础字段、刚体生效参数、发射器独立字段，以及材质基色、金属度、粗糙度与两个覆盖开关。还原材质数值保留覆盖开关。混入无来源的对象时整组不会写入，先从选区移除对应编号。
 
 ### 从实例查找预制体
 

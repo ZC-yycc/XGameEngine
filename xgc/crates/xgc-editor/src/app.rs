@@ -121,6 +121,7 @@ pub struct EditorApp<'a> {
     field_query: String,
     inspector_text: Option<egui::Id>,
     field_details: Option<inspector::Details>,
+    prefab_comparison: Option<inspector::PrefabComparison>,
     comparison: Option<inspector::Comparison>,
     plugin_details: Option<inspector::PluginDetails>,
     reveal_component: Option<(EntityId, String)>,
@@ -320,6 +321,7 @@ impl<'a> EditorApp<'a> {
             field_query: String::new(),
             inspector_text: None,
             field_details: None,
+            prefab_comparison: None,
             comparison: None,
             plugin_details: None,
             reveal_component: None,
@@ -735,7 +737,7 @@ impl<'a> EditorApp<'a> {
         let over_preview = overlay.is_some_and(|panel| {
             ui.input(|i| {
                 i.pointer.press_origin().is_some_and(|p| panel.contains(p))
-                    || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
+                    || clicks::primary_pos(i).is_some_and(|p| panel.contains(p))
             })
         });
         let over_compass = !over_preview
@@ -763,6 +765,10 @@ impl<'a> EditorApp<'a> {
             }
         } else {
             self.orbit.draw_grid(&painter, rect, view, self.tools.grid);
+            let drag_started = !over_compass
+                && !over_preview
+                && self.placement.is_none()
+                && clicks::canvas_drag_started(&response);
             if self.placement.is_some() {
                 self.gizmo = None;
                 self.placement_overlay(&painter, &response, size, over_preview);
@@ -780,14 +786,14 @@ impl<'a> EditorApp<'a> {
                     && !over_compass
                     && (!over_preview || self.gizmo.is_some())
                 {
-                    self.paint_gizmo(&painter, rect, &response, size);
+                    self.paint_gizmo(&painter, rect, &response, size, drag_started);
                 } else {
                     self.gizmo = None;
                 }
             } else if !self.state.group().is_empty() {
                 self.draw_collider(&painter, rect, view);
             }
-            self.box_select(&painter, &response, size, over_compass || over_preview);
+            self.box_select(&painter, &response, size, drag_started);
             self.orbit.draw_compass(&painter, rect);
             if let Some(panel) = overlay {
                 self.paint_camera_preview(ui, panel);

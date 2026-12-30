@@ -2,7 +2,10 @@
 
 mod apply;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use xgc_base::EntityId;
 use xgc_host::prefab::{
@@ -40,7 +43,78 @@ impl PrefabSource {
     }
 }
 
+#[derive(PartialEq)]
+pub(crate) struct MemberSource {
+    pub path: PathBuf,
+    pub source: String,
+    pub member: u64,
+    pub root: bool,
+    pub current: xgc_reflect::Value,
+}
+
 impl EditorState {
+    /// 针对一次明确的比较或确认重建目录。一个来源只解析一次，不跨两次操作复用磁盘结果。
+    pub(crate) fn group_prefab_field_plan(
+        &self,
+        component: u32,
+        field: &str,
+    ) -> Result<(Vec<MemberSource>, Plan), String> {
+        let ids = self.group();
+        if ids.is_empty() || self.inspector_pin().is_some() {
+            return Err("Select prefab instances again".into());
+        }
+        let project = self
+            .project_root()
+            .map(ProjectPrefabs::new)
+            .transpose()
+            .map_err(|_| "Check the project asset directory")?;
+        let world = self.world();
+        let component = ComponentId(component);
+        let registry = self.component_registry();
+        let mut sources = BTreeMap::new();
+        let mut members = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let link = self
+                .prefab_instance(id)
+                .filter(|p| !p.source.is_empty())
+                .ok_or_else(|| format!("#{id} has no prefab source"))?;
+            let source = &link.source;
+            let (path, _) = match sources.entry(source.as_str()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let data = match &project {
+                        Some(catalog) => catalog.load_instance(source, registry),
+                        None => load_instance_prefab(None, source, registry),
+                    }
+                    .map_err(|_| {
+                        format!("Cannot read the prefab for #{id}. Check the file and its GUID.")
+                    })?;
+                    entry.insert(data)
+                }
+            };
+            members.push(MemberSource {
+                path: path.clone(),
+                source: source.clone(),
+                member: link.source_id,
+                root: link.root,
+                current: world
+                    .get_field(id, component, field)
+                    .ok_or_else(|| format!("Missing field on #{id}"))?,
+            });
+        }
+        let targets = ids
+            .iter()
+            .zip(&members)
+            .map(|(&id, link)| (id, &sources[link.source.as_str()].1))
+            .collect::<Vec<_>>();
+        let plan = world
+            .plan_prefab_field_reverts(&targets, component, field, registry)
+            .map_err(|_| {
+                "Cannot match this field on every source. Check the members and components."
+            })?;
+        Ok((members, plan))
+    }
+
     pub fn instantiate_prefab_file(
         &mut self,
         path: &Path,

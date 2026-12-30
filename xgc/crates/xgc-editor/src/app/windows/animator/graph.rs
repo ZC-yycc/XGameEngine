@@ -107,17 +107,7 @@ impl Canvas {
         // 松手后同一帧可能又移到另一条边或离开窗口。只有已被画布接收的单击才按释放位置拾取。
         let clicked = r.clicked_by(egui::PointerButton::Primary);
         let cursor = if clicked {
-            ui.input(|input| {
-                input.events.iter().rev().find_map(|event| match event {
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed: false,
-                        ..
-                    } => Some(*pos),
-                    _ => None,
-                })
-            })
+            ui.input(crate::app::clicks::primary_release)
         } else {
             r.hover_pos()
         };

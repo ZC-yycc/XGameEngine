@@ -37,6 +37,7 @@ fn run_frame(
                     rect,
                     &response,
                     [SCREEN[0] as u32, SCREEN[1] as u32],
+                    clicks::canvas_drag_started(&response),
                 );
             });
     });
@@ -100,7 +101,18 @@ fn workspace_click_selects_mesh_and_clears_on_background() {
         for pressed in [true, false] {
             frame(
                 &mut app,
-                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
+                if pressed {
+                    vec![egui::Event::PointerMoved(pos), pointer_button(pos, true)]
+                } else {
+                    vec![
+                        pointer_button(pos, false),
+                        egui::Event::PointerMoved(if expected.is_some() {
+                            rect.min + egui::Vec2::splat(15.)
+                        } else {
+                            rect.center()
+                        }),
+                    ]
+                },
             );
         }
         assert_eq!(app.state.selected(), expected);
@@ -282,4 +294,32 @@ fn handle_drag_center_scales_all_axes_proportionally_in_one_edit() {
     assert_eq!(app.state.entity_scale(id), Some([1., 2., 3.]));
     assert!(app.state.redo().unwrap());
     assert_eq!(app.state.entity_scale(id), Some([x, y, z]));
+}
+#[test]
+fn handle_drag_uses_release_before_later_hover() {
+    let run = |tail: bool| {
+        let mut app = EditorApp::new(EditorState::demo(), Default::default());
+        let id = app.state.entities()[1].id;
+        app.state.select(Some(id));
+        app.tools.snap = false;
+        let ctx = egui::Context::default();
+        let mut frame = |events| run_frame(&ctx, &mut app, events, &mut None);
+        let start = egui::pos2(442., 225.);
+        let end = start + egui::vec2(60., 0.);
+        frame(vec![]);
+        frame(vec![
+            egui::Event::PointerMoved(start),
+            pointer_button(start, true),
+        ]);
+        frame(vec![egui::Event::PointerMoved(end)]);
+        let mut events = vec![pointer_button(end, false)];
+        if tail {
+            events.push(egui::Event::PointerMoved(start));
+        }
+        frame(events);
+        app.state.entity_position(id).unwrap()
+    };
+    let original = run(false);
+    assert!(original[0] > 0.);
+    assert_eq!(run(true), original);
 }

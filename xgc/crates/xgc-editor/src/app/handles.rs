@@ -223,7 +223,7 @@ impl EditorApp<'_> {
             (
                 canceled || !i.pointer.primary_down() && !i.pointer.primary_released(),
                 i.pointer.primary_released(),
-                i.pointer.interact_pos(),
+                super::clicks::primary_pos(i),
             )
         });
         if cancel
@@ -309,6 +309,7 @@ impl EditorApp<'_> {
         rect: egui::Rect,
         response: &egui::Response,
         size: [u32; 2],
+        pressed: bool,
     ) {
         let ctx = &response.ctx;
         self.update_drag(ctx);
@@ -330,7 +331,6 @@ impl EditorApp<'_> {
             let Some(shape) = self.handle_shape(entity, start, rect, view) else {
                 return;
             };
-            let pressed = response.drag_started_by(egui::PointerButton::Primary);
             let pointer = if pressed {
                 ctx.input(|i| i.pointer.press_origin())
             } else {

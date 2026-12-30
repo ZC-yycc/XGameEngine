@@ -85,3 +85,48 @@ fn marquee_scene_selection_respects_flags_cancel_and_modifiers() {
         assert!(!app.state.is_dirty() && !app.state.can_undo());
     }
 }
+
+#[test]
+#[ignore = "需要 GPU 和只读 XGame"]
+fn marquee_uses_the_release_point_before_later_hover() {
+    check_marquee(true, false);
+}
+
+#[test]
+#[ignore = "需要 GPU 和只读 XGame"]
+fn marquee_survives_pointer_exit_on_press_and_returns_to_the_scene() {
+    check_marquee(false, true);
+}
+
+fn check_marquee(tail: bool, leave: bool) {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let mut frame = frames_at(1280, 720, Instant::now);
+    let mut app = EditorApp::new(EditorState::load(&root, false).unwrap(), Default::default());
+    app.content_open = Some(false);
+    app.state.select(None);
+    frame(&mut app, vec![], None);
+    let (_, rect) = frame(&mut app, vec![], None);
+    let start = rect.left_top() + egui::vec2(18., 18.);
+    let end = rect.right_bottom() - egui::vec2(18., 18.);
+    let mut runs = vec![];
+    for special in [false, true] {
+        app.state.select(None);
+        frame(&mut app, vec![PointerMoved(start)], None);
+        let mut press = vec![pointer(start, true)];
+        if special && leave {
+            press.push(egui::Event::PointerGone);
+        }
+        frame(&mut app, press, None);
+        frame(&mut app, vec![PointerMoved(start.lerp(end, 0.45))], None);
+        frame(&mut app, vec![PointerMoved(end)], None);
+        let mut release = vec![pointer(end, false)];
+        if special && tail {
+            release.push(PointerMoved(start + egui::vec2(20., 20.)));
+        }
+        frame(&mut app, release, None);
+        frame(&mut app, vec![], None);
+        runs.push(app.state.selection());
+    }
+    assert!((22..=24).all(|n| runs[0].contains(&EntityId::from_raw(n))));
+    assert_eq!(runs[1], runs[0]);
+}

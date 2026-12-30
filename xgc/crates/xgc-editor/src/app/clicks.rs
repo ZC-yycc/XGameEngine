@@ -28,7 +28,7 @@ pub(super) fn twice(response: &Response, item: impl std::hash::Hash) -> bool {
     if !response.clicked_by(egui::PointerButton::Primary) {
         return false;
     }
-    let Some(pos) = response.interact_pointer_pos() else {
+    let Some(pos) = response.ctx.input(primary_pos) else {
         return false;
     };
     let ctx = &response.ctx;
@@ -127,11 +127,11 @@ pub(super) fn interrupted(input: &egui::InputState) -> bool {
 }
 
 // 同帧按下又移出窗口时，egui 会清掉尚未开始的点击与拖动候选。
-// 仅在标题接收了该次按下时保留捕获，返回后超过点击阈值才移动窗口。
-pub(super) fn title_drag<T: Send + Sync + 'static>(title: &Response, payload: T) {
-    let ctx = &title.ctx;
-    if title.enabled()
-        && title.contains_pointer()
+// 只对确实接收了主键按下的控件保留捕获。失焦和菜单遮挡都不能开始拖动。
+fn capture_exit(response: &Response) -> bool {
+    let ctx = &response.ctx;
+    if response.enabled()
+        && response.contains_pointer()
         && ctx.dragged_id().is_none()
         && ctx.input(|i| {
             !interrupted(i)
@@ -140,11 +140,64 @@ pub(super) fn title_drag<T: Send + Sync + 'static>(title: &Response, payload: T)
                 && i.pointer.hover_pos().is_none()
                 && i.pointer
                     .press_origin()
-                    .is_some_and(|p| title.interact_rect.contains(p))
+                    .is_some_and(|p| response.interact_rect.contains(p))
         })
     {
-        ctx.set_dragged_id(title.id);
+        ctx.set_dragged_id(response.id);
+        return true;
     }
+    false
+}
+
+// 当帧也可继续收到移动事件，作者的点击、框选和写入采用主键松手坐标。
+pub(super) fn primary_release(input: &egui::InputState) -> Option<Pos2> {
+    input.events.iter().rev().find_map(|event| match event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            ..
+        } => Some(*pos),
+        _ => None,
+    })
+}
+
+pub(super) fn primary_pos(input: &egui::InputState) -> Option<Pos2> {
+    if input.pointer.primary_released() {
+        primary_release(input)
+    } else {
+        input.pointer.interact_pos()
+    }
+}
+
+// 画布在超过点击阈值那一帧决定是手柄还是选框。提前捕获的按下也只分发一次。
+pub(super) fn canvas_drag_started(response: &Response) -> bool {
+    let ctx = &response.ctx;
+    let id = response.id.with("canvas-press");
+    if ctx.input(|i| i.pointer.primary_pressed() || i.pointer.primary_released() || interrupted(i))
+    {
+        let captured = capture_exit(response);
+        ctx.data_mut(|data| {
+            if captured {
+                data.insert_temp(id, true);
+            } else {
+                data.remove::<bool>(id);
+            }
+        });
+    }
+    if !response.dragged_by(egui::PointerButton::Primary) || ctx.input(interrupted) {
+        return false;
+    }
+    if response.drag_started() {
+        return true;
+    }
+    ctx.input(|i| i.pointer.is_decidedly_dragging() && i.pointer.interact_pos().is_some())
+        && ctx.data_mut(|data| data.remove_temp::<bool>(id).unwrap_or_default())
+}
+
+pub(super) fn title_drag<T: Send + Sync + 'static>(title: &Response, payload: T) {
+    let ctx = &title.ctx;
+    capture_exit(title);
     if title.dragged_by(egui::PointerButton::Primary)
         && ctx.input(|i| !interrupted(i) && i.pointer.is_decidedly_dragging())
         && !egui::DragAndDrop::has_any_payload(ctx)

@@ -281,7 +281,11 @@ fn hud_canvas_at_three_widths() {
             layout(app.hud.as_ref().unwrap().world(&app.state), id),
             [68., 42., 308., 30.]
         );
-        frame(&mut app, vec![pointer(dest, false)], None);
+        frame(
+            &mut app,
+            vec![pointer(dest, false), PointerMoved(start)],
+            None,
+        );
         assert_eq!(layout(app.state.world(), id), [68., 42., 308., 30.]);
         assert!(app.state.undo().unwrap());
         assert_eq!(app.state.world().world_data(), before);
@@ -333,7 +337,11 @@ fn hud_canvas_at_three_widths() {
             vec![PointerMoved(hint), pointer(hint, true)],
             None,
         );
-        frame(&mut app, vec![pointer(hint, false)], None);
+        frame(
+            &mut app,
+            vec![pointer(hint, false), PointerMoved(start)],
+            None,
+        );
         assert_eq!(app.state.selected(), Some(EntityId::from_raw(28)));
         press(width, &mut frame, &mut app, "1:1", None);
         let (hint_screen, _) = frame(&mut app, vec![], Some(&shot("actual")));

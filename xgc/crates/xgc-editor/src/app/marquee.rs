@@ -35,7 +35,7 @@ impl EditorApp<'_> {
         painter: &egui::Painter,
         res: &egui::Response,
         size: [u32; 2],
-        blocked: bool,
+        drag_started: bool,
     ) {
         let rect = res.rect;
         let camera = self.orbit.view(size);
@@ -66,7 +66,7 @@ impl EditorApp<'_> {
             self.marquee = None;
             return;
         }
-        if !blocked && res.drag_started_by(egui::PointerButton::Primary) {
+        if drag_started {
             if let Some(origin) = ctx
                 .input(|i| i.pointer.press_origin())
                 .filter(|p| rect.contains(*p))
@@ -90,7 +90,10 @@ impl EditorApp<'_> {
         {
             return;
         }
-        let Some(cursor) = ctx.input(|i| i.pointer.interact_pos()) else {
+        let Some(cursor) = ctx.input(super::clicks::primary_pos) else {
+            if ctx.input(|i| i.pointer.primary_down()) {
+                self.marquee = Some(drag);
+            }
             return;
         };
         let area = Rect::from_two_pos(drag.origin, rect.clamp(cursor));

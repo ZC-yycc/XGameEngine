@@ -1,4 +1,4 @@
-//! Map 与枚举沿用字段编辑事务，容器结构改动由整值替换表达。
+//! 列表、映射与枚举沿用字段编辑事务，容器结构改动由整值替换表达。
 
 use std::collections::BTreeMap;
 
@@ -6,6 +6,60 @@ use eframe::egui;
 use xgc_reflect::{FieldPath, FieldSchema, Value};
 
 use super::{field_label_sense, field_menu, field_row, FieldControls, FieldEdit};
+
+pub(super) fn list_rows(
+    ui: &mut egui::Ui,
+    schema: &FieldSchema,
+    items: &[Value],
+    label: &str,
+    path: &str,
+    controls: FieldControls<'_>,
+) -> Option<FieldEdit> {
+    let response = egui::CollapsingHeader::new(format!("{label} ({})", items.len()))
+        .id_salt("list")
+        .default_open(true)
+        .show(ui, |ui| {
+            let element = schema.element.as_deref()?;
+            let mut edit = None;
+            for (index, value) in items.iter().enumerate() {
+                let index_label = format!("[{index}]");
+                let item_path = format!("{path}{index_label}");
+                if let Some(item_edit) =
+                    field_row(ui, element, value, &index_label, &item_path, controls)
+                {
+                    edit.get_or_insert(item_edit);
+                }
+                if ui
+                    .add_enabled(
+                        controls.editable,
+                        egui::Button::new(format!("Remove {index_label}")).small(),
+                    )
+                    .clicked()
+                {
+                    let mut next = items.to_vec();
+                    next.remove(index);
+                    edit.get_or_insert(FieldEdit {
+                        path: path.to_string(),
+                        value: Value::List(next),
+                    });
+                }
+            }
+            if ui
+                .add_enabled(controls.editable, egui::Button::new("Add item").small())
+                .clicked()
+            {
+                let mut next = items.to_vec();
+                next.push(element.default.clone());
+                edit.get_or_insert(FieldEdit {
+                    path: path.to_string(),
+                    value: Value::List(next),
+                });
+            }
+            edit
+        });
+    field_menu(response.header_response, schema, path, controls);
+    response.body_returned.flatten()
+}
 
 pub(super) fn map_rows(
     ui: &mut egui::Ui,
