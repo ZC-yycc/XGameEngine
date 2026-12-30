@@ -38,6 +38,31 @@ pub enum CreationIssue {
 }
 
 impl ProjectSession {
+    /// 输入表作为独立文本创建。登记到工程是另一项显式操作，不覆盖手写 RON。
+    pub fn create_input_file(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        let stem = name.strip_suffix(".ron").unwrap_or(name);
+        if stem.starts_with('.')
+            || stem.contains(['/', '\\'])
+            || stem.trim() != stem
+            || normalize_project_relative(stem).as_deref() != Ok(stem)
+        {
+            return Err(StoreError::Format("输入表需要有效的单个文件名".into()));
+        }
+        let relative = format!("{stem}.ron");
+        let (_lock, current) = self.lock_current_project()?;
+        self.check_configuration(&current.manifest)?;
+        let root = project_parent(&self.manifest_path);
+        let path = root.join(&relative);
+        let occupied =
+            |p: &Path| !matches!(fs::symlink_metadata(p),Err(e) if e.kind()==ErrorKind::NotFound);
+        let exists = || StoreError::Io(std::io::Error::from(ErrorKind::AlreadyExists));
+        if occupied(&path) || occupied(&root.join(format!("{relative}.meta"))) {
+            return Err(exists());
+        }
+        create_document(&path, bytes).map_err(|e| if occupied(&path) { exists() } else { e })?;
+        Ok(relative)
+    }
+
     /// 只读检查工程根和首场景，返回解析过的目标。提交仍须独占创建每个文件。
     pub fn preview_creation(
         root: &Path,

@@ -16,7 +16,7 @@ pub(super) struct Draft {
 
 impl Draft {
     pub(super) fn dirty(&self) -> bool {
-        self.base != self.values
+        self.base != self.values || self.options.editing_map()
     }
 }
 
@@ -146,16 +146,19 @@ impl EditorApp<'_> {
             if let Some(draft) = &self.windows.draft {
                 save = ui
                     .add_enabled(
-                        editable && draft.dirty(),
+                        editable && draft.dirty() && !draft.options.editing_map(),
                         egui::Button::new("Save Project Settings"),
                     )
                     .clicked();
                 cancel = ui
-                    .button("Cancel")
+                    .add_enabled(!draft.options.editing_map(), egui::Button::new("Cancel"))
                     .on_hover_text("Discard project settings edits")
                     .clicked();
                 if draft.dirty() {
                     ui.colored_label(GOLD, "Unsaved");
+                }
+                if draft.options.editing_map() {
+                    ui.colored_label(MUTED, "Input   Create the file or discard the map first.");
                 }
             } else if ui
                 .add_enabled(editable, egui::Button::new("Edit Settings"))

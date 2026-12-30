@@ -2,30 +2,13 @@
 use crate::{Language, ScriptedRunner};
 use serde::{Deserialize, Serialize};
 use xgc_render::{QualityPreset, RenderQuality};
-use xgc_sim::{Binding, InputMap, KeyCode};
+use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode};
 use xgc_store::{DataScope, UserData};
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
-pub(crate) enum Target {
-    Action(String),
-    Positive(String),
-    Negative(String),
-}
-
-impl Target {
-    pub(crate) fn bindings<'a>(&self, map: &'a mut InputMap) -> Option<&'a mut Vec<Binding>> {
-        match self {
-            Self::Action(name) => map.actions.get_mut(name),
-            Self::Positive(name) => Some(&mut map.axes.get_mut(name)?.positive),
-            Self::Negative(name) => Some(&mut map.axes.get_mut(name)?.negative),
-        }
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Override {
-    pub target: Target,
+    pub target: BindingTarget,
     pub key: KeyCode,
 }
 
@@ -91,7 +74,7 @@ impl Preferences {
 
     pub fn apply_bindings(&self, map: &mut InputMap) {
         for item in &self.bindings {
-            let Some(bindings) = item.target.bindings(map) else {
+            let Some(bindings) = item.target.bindings_mut(map) else {
                 continue;
             };
             if let Some(binding) = bindings.iter_mut().find(|b| matches!(b, Binding::Key(_))) {
@@ -261,10 +244,10 @@ mod tests {
         .unwrap();
         let mut settings = Preferences::default();
         for (target, key) in [
-            (Target::Action("Jump".into()), KeyCode::KeyJ),
-            (Target::Action("Use".into()), KeyCode::KeyE),
-            (Target::Positive("Move".into()), KeyCode::ArrowRight),
-            (Target::Action("Deleted".into()), KeyCode::KeyD),
+            (BindingTarget::Action("Jump".into()), KeyCode::KeyJ),
+            (BindingTarget::Action("Use".into()), KeyCode::KeyE),
+            (BindingTarget::Positive("Move".into()), KeyCode::ArrowRight),
+            (BindingTarget::Action("Deleted".into()), KeyCode::KeyD),
         ] {
             settings.bindings.push(Override { target, key })
         }

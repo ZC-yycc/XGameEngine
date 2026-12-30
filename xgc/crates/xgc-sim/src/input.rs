@@ -75,14 +75,14 @@ pub enum KeyCode {
     F12,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Deserialize, serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MouseButton {
     Left,
     Right,
     Middle,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub struct Combo {
     pub key: KeyCode,
     #[serde(default)]
@@ -93,7 +93,7 @@ pub struct Combo {
     pub alt: bool,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub enum Binding {
     Key(KeyCode),
     Mouse(MouseButton),
@@ -102,7 +102,7 @@ pub enum Binding {
     Analog(PadAxis),
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub struct Axis {
     #[serde(default)]
     pub positive: Vec<Binding>,
@@ -110,7 +110,7 @@ pub struct Axis {
     pub negative: Vec<Binding>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub struct InputMap {
     #[serde(default)]
     pub actions: BTreeMap<String, Vec<Binding>>,
@@ -148,6 +148,32 @@ pub struct ActionInput {
     pub down: bool,
     pub pressed: bool,
     pub released: bool,
+}
+
+/// 默认映射和玩家覆盖共用动作身份。名字可能在工程后续版本里消失。
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, serde::Serialize)]
+pub enum BindingTarget {
+    Action(String),
+    Positive(String),
+    Negative(String),
+}
+
+impl BindingTarget {
+    pub fn bindings_mut<'a>(&self, map: &'a mut InputMap) -> Option<&'a mut Vec<Binding>> {
+        match self {
+            Self::Action(name) => map.actions.get_mut(name),
+            Self::Positive(name) => Some(&mut map.axes.get_mut(name)?.positive),
+            Self::Negative(name) => Some(&mut map.axes.get_mut(name)?.negative),
+        }
+    }
+
+    pub fn bindings<'a>(&self, map: &'a InputMap) -> Option<&'a [Binding]> {
+        match self {
+            Self::Action(name) => Some(map.actions.get(name)?),
+            Self::Positive(name) => Some(&map.axes.get(name)?.positive),
+            Self::Negative(name) => Some(&map.axes.get(name)?.negative),
+        }
+    }
 }
 
 impl InputState {
@@ -196,6 +222,17 @@ impl InputState {
 }
 
 impl InputMap {
+    /// 作者确认前再用运行时解析器回读一次。避免写出不能由同版播放器加载的映射。
+    pub fn to_ron(&self) -> Result<String, String> {
+        let mut text = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+            .map_err(|e| e.to_string())?;
+        text.push('\n');
+        if Self::parse_ron(&text)? != *self {
+            return Err("输入映射回读不一致".into());
+        }
+        Ok(text)
+    }
+
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
         std::fs::read_to_string(path)
             .map_err(|err| format!("读取输入映射失败：{err}"))

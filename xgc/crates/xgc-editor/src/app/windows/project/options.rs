@@ -8,10 +8,13 @@ use xgc_base::{
 };
 use xgc_sim::{Binding, InputMap};
 use xgc_store::ProjectSession;
+mod bindings;
 
 #[derive(Default)]
 pub(super) struct Panel {
     bindings: Option<Result<InputMap, &'static str>>,
+    editor: Option<bindings::MapDraft>,
+    created: Option<(String, InputMap)>,
     layer: u8,
 }
 
@@ -25,9 +28,20 @@ fn read_input(project: &ProjectSession, path: &str) -> Result<InputMap, &'static
 impl Draft {
     // 预览仅供查阅。保存时重读候选映射，避免确认预览后文件已损坏。
     pub(super) fn check_options(&self, project: &ProjectSession) -> Result<(), &'static str> {
+        if self.options.editing_map() {
+            return Err("Finish the input map first.");
+        }
         if self.values.input != self.base.input {
             if let Some(path) = &self.values.input {
-                read_input(project, path)?;
+                let current = read_input(project, path)?;
+                if self
+                    .options
+                    .created
+                    .as_ref()
+                    .is_some_and(|(p, map)| p == path && *map != current)
+                {
+                    return Err("Input file changed. Check Bindings before saving.");
+                }
             }
         }
         let a = &self.base.content;
@@ -181,12 +195,29 @@ fn bindings(list: &[Binding]) -> String {
 }
 
 impl Panel {
+    pub(super) fn editing_map(&self) -> bool {
+        self.editor.is_some()
+    }
+
     pub(super) fn input(
         &mut self,
         ui: &mut Ui,
         project: &ProjectSession,
         settings: &mut ProjectSettings,
     ) {
+        if let Some(editor) = &mut self.editor {
+            match editor.draw(ui, project) {
+                bindings::Outcome::Editing => {}
+                bindings::Outcome::Discard => self.editor = None,
+                bindings::Outcome::Created(file) => {
+                    let map = self.editor.take().unwrap().map;
+                    settings.input = Some(file.clone());
+                    self.created = Some((file, map.clone()));
+                    self.bindings = Some(Ok(map));
+                }
+            }
+            return;
+        }
         let mut path = settings.input.clone().unwrap_or_default();
         let enter = line_input(ui, &mut path, "Input map path", false);
         if path != settings.input.as_deref().unwrap_or_default() {
@@ -203,6 +234,25 @@ impl Panel {
                 || enter
             {
                 self.bindings = settings.input.as_deref().map(|s| read_input(project, s));
+                if let (Some((previous, values)), Some(Ok(checked))) =
+                    (&mut self.created, &self.bindings)
+                {
+                    if settings.input.as_ref() == Some(previous) {
+                        values.clone_from(checked);
+                    }
+                }
+            }
+            if ui.button("New Map").clicked() {
+                self.editor = Some(bindings::MapDraft::new(InputMap::default(), None));
+            }
+            if let (Some(Ok(map)), Some(path)) = (&self.bindings, &settings.input) {
+                if ui
+                    .button("Edit Copy")
+                    .on_hover_text("Edit these bindings in a new file. Keep the source unchanged.")
+                    .clicked()
+                {
+                    self.editor = Some(bindings::MapDraft::new(map.clone(), Some(path.clone())));
+                }
             }
             if ui
                 .add_enabled(settings.input.is_some(), egui::Button::new("Clear Map"))
@@ -213,6 +263,14 @@ impl Panel {
                 self.bindings = None;
             }
         });
+        if let Some((created, _)) = &self.created {
+            if settings.input.as_ref() == Some(created) {
+                ui.colored_label(
+                    MUTED,
+                    "File created. Save Project Settings to use it. Cancel keeps the file.",
+                );
+            }
+        }
         match &self.bindings {
             Some(Ok(map)) => {
                 for (name, values) in &map.actions {

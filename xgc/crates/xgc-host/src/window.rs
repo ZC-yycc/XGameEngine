@@ -13,6 +13,12 @@ use editor::install_window_fonts;
 #[cfg(feature = "editor-window")]
 pub use editor::{fit_viewport, install_fonts};
 
+/// 工程默认按键只能列出 Game 视图可采样的主键。
+#[cfg(feature = "editor-window")]
+pub fn keyboard_codes() -> impl Iterator<Item = KeyCode> {
+    editor::KEY_CODES.iter().map(|(_, key)| *key)
+}
+
 #[derive(Default)]
 pub struct WindowInput {
     resolution: Option<[u32; 2]>,

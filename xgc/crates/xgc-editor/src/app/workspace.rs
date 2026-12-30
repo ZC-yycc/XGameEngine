@@ -435,7 +435,9 @@ impl EditorApp<'_> {
             }
             - if history { 48. } else { 0. };
         let labels = budget >= 670.;
-        let small = ui.available_width() < 400.;
+        // 给 View 和右端的聚焦、全屏按钮预留独立命中区。两侧工具栏都可连续拖宽。
+        let room = width - if isolated { 30. } else { 0. };
+        let small = room < 400.;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.;
             ui.set_height(28.);
@@ -451,7 +453,12 @@ impl EditorApp<'_> {
                 ui.separator();
             }
             if !small {
-                if tool(ui, Icon::Camera, self.orbit.projection(), MUTED, false)
+                let projection = if room >= 480. || self.state.is_playing() {
+                    self.orbit.projection()
+                } else {
+                    ""
+                };
+                if tool(ui, Icon::Camera, projection, MUTED, false)
                     .on_hover_text("Switch between perspective and orthographic projection")
                     .clicked()
                 {
@@ -460,7 +467,7 @@ impl EditorApp<'_> {
                 ui.separator();
             }
             if !self.state.is_playing() {
-                ui.horizontal(|ui| {
+                let transforms = |ui: &mut Ui| {
                     let [move_key, rotate, scale, _] = self.tools.keys;
                     for (mode, symbol, label, key) in [
                         (GizmoMode::Translate, Icon::Move, "Move", move_key),
@@ -506,7 +513,12 @@ impl EditorApp<'_> {
                             .suffix(suffix),
                     )
                     .on_hover_text("Set the snap increment for the current tool");
-                });
+                };
+                if room < 350. {
+                    ui.menu_button("Tools", transforms);
+                } else {
+                    ui.horizontal(transforms);
+                }
             }
             if history
                 && ui.available_width() >= 145.

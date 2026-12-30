@@ -1,10 +1,10 @@
 //! 玩家设置草稿与提交逻辑只供游戏内 UI 使用。
 use crate::{
-    preferences::{key_label, Override, Target},
+    preferences::{key_label, Override},
     Language, Preferences, ScriptedRunner,
 };
 use std::collections::BTreeMap;
-use xgc_sim::{Binding, InputMap, KeyCode};
+use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode};
 pub mod words;
 use words::*;
 
@@ -119,7 +119,7 @@ impl SettingsMenu {
 }
 
 pub struct BindingRow {
-    target: Target,
+    target: BindingTarget,
     pub name: String,
     key: Option<KeyCode>,
     pub others: Vec<String>,
@@ -172,19 +172,19 @@ impl Draft {
         };
         for (name, bindings) in &map.actions {
             row(
-                Target::Action(name.clone()),
+                BindingTarget::Action(name.clone()),
                 control(lang, name).to_owned(),
                 bindings,
             );
         }
         for (name, axis) in &map.axes {
             row(
-                Target::Negative(name.clone()),
+                BindingTarget::Negative(name.clone()),
                 format!("{}  −", control(lang, name)),
                 &axis.negative,
             );
             row(
-                Target::Positive(name.clone()),
+                BindingTarget::Positive(name.clone()),
                 format!("{}  +", control(lang, name)),
                 &axis.positive,
             );

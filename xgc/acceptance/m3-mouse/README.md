@@ -563,6 +563,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_proj
 - `dependencies-*` 列出所有登记场景、输入和插件。右侧停靠时启动体检，切回 Inspector 再找回结果，核对 `references-*` 第一行的地面材质与原始 GUID。另用临时工程破坏模型引用，结果应标记 **Failed at Check**、对应文件、实体、字段与缺失路径，不能展示发布成功。普通命令行输出不夹带窗口进度。
 - 从已解析的 Concrete.mat 点 **Locate Field**，对照三档 `field-*`，属性栏应定位展示关 #12 的材质。另从缺失模型打开 **Broken reference**，锁定其他对象时保持选择，报告过期或文件已补回时要求重查。跨关先取消，核对草稿及撤销，再保存打开，核对目标关和字段。
 
+## 工程输入表
+
+在 `xgc` 目录设置 `XGC_WINDOWS_OUTPUT` 为新的输出目录，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture input_author_`。按[制作工程输入表](../../docs/user-guide.md#制作工程输入表)核对 1280×720、1440×900 和 1920×1080 的底部、右侧及冲突提示。把 Jump 与 Use 同时绑定到 South，再将 Use 改成 East。创建文件时原清单保持不变，保存并重开 Play 后，按 East 只能触发 Use。另验重名、同名元数据、非法路径、来源和新文件在确认前被改写、放弃与继续编辑。 右侧停靠后拖宽 Hierarchy 60 点，点击 View 中心偏右 8 点，必须展开 Reset View 菜单。用同一命令把筛选词换成 `preview_boundary_`，验证暂停状态下将 Scene 与 Game 分隔线向上拉 80 点、双击恢复等分，步数不变。
+
 ## 工程设置
 
 从仓库根目录运行。按[工程设置](../../docs/user-guide.md#工程设置)操作，确保独立播放器和同目录 CLI 都是当前构建。按本机实际位置替换路径。

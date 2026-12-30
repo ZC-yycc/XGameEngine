@@ -125,7 +125,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 2. **Project** 可改工程显示名，保留原目录和用于关联存档的 **Game ID**。
 3. **Graphics** 可选 ACES 或 Off。关闭色调映射仍应用曝光。**LOD bias** 调整细节层级切换距离，非正值使用首个可用层级。
 4. **Quality** 从设备自动值或 Low、Medium、High 开始。可分别指定 MSAA、阴影尺寸和 LOD 倍率。选 **Automatic** 或取消 **Override** 可撤掉对应覆盖。下方显示结合设备能力解析出的默认值，灯光仍可指定自己的阴影尺寸。
-5. **Input** 填已有 RON 文件的工程相对路径，点 **Check Bindings** 核对动作、组合键、[手柄](#手柄输入)与轴的正负方向。**Clear Map** 解除引用，原文件保留。修改映射内容仍需编辑该文件。更换路径后保存会再次读取文件，若解析失败，可修好文件再保存。
+5. **Input** 填已有 RON 文件的工程相对路径，点 **Check Bindings** 核对动作、组合键、[手柄](#手柄输入)与轴的正负方向。**Clear Map** 解除引用，原文件保留。用 **New Map** [制作默认绑定](#制作工程输入表)，用 **Edit Copy** 修改已检查的映射副本。更换路径后保存会再次读取文件，若解析失败，可修好文件再保存。
 6. **Physics** 选第 0 至 31 层，可命名并逐项勾选允许接触的层。**All** 或 **None** 只改所选层发出的许可。显示 **Blocked by target** 时，切到对方层检查它是否也允许当前层。
 7. **Content** 可改模型、纹理、音频、预制体、脚本和可选着色器目录。**Add Search Path** 增加搜索位置，按从上到下的顺序查找。用 **Up**、**Down** 调整优先级，**Remove** 取消收录。请填工程内现有目录，避免重复。保存后刷新资源索引，文件保持原位。
 8. 点 **Save Project Settings** 写入工程清单并更新视口。点 **Cancel** 放弃本次工程设置修改。两者都不保存或撤销场景内容。工程设置和场景列表的草稿可从底栏的 **Settings draft**、**Scene List draft** 找回。
@@ -156,7 +156,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### Scene 与 Game
 
 1. 选中对象，点 **Window → Game**。下方显示游戏相机和 HUD。没有活动相机时采用播放器的俯瞰机位。编辑时可在上方转动视角、移动对象，在下方查看构图，不会启动脚本、音频或游戏时钟。
-2. 拖动中间分隔线。宽度足够时点 **Right** 并排，**Below** 回到下方。点 **Tabs** 切成页签，**Split** 恢复上下分区。空间不足时自动合成页签。点视图标题或按 `F11` 放大活动视图，再按 `F11` 返回。关闭 Game 后从 **Window** 找回。
+2. 将鼠标移到 Game 标题栏与 Scene 之间的分隔线，变蓝后拖动，双击恢复均分。中间区域宽度达到 780 点时点 **Right** 并排，**Below** 回到下方。点 **Tabs** 切成页签，**Split** 恢复上下分区。空间不足时自动合成页签。点视图标题或按 `F11` 放大活动视图，再按 `F11` 返回。关闭 Game 后从 **Window** 找回。
 3. 分辨率决定内部画面和 HUD 坐标。**Fit** 适应可用空间，百分比按适应后的大小缩小显示。选 **1:1** 或 **2:1** 按屏幕像素查看，按住中键平移，切回 **Fit** 复位。**Safe Area** 用金线标出检查范围，红框标出越界的可见文字或交互项。**Gizmos** 打开 Scene 辅助线面板。**Mute** 只关闭本次编辑器的 Play 输出。静态预览使用工程的文字和键位，读取失败后修复文件，再点 **Retry**。
 
    在 **Game → Stats** 或 **Window → Stats** 打开统计。选 **Game camera** 看游戏和 HUD，选 **Scene camera** 对照编辑机位。**Freeze** 固定样本，**Live** 恢复采样。**Inspect Frame** 将这一帧带到 **Profiler**。点选或拖过柱形图，也可点 **Previous** 和 **Next**。**Pause Capture** 只暂停采样，**Clear** 清空并停止采样，**Record** 重新记录。点 **Back to Stats** 返回。
@@ -490,6 +490,14 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 窗口游玩时，画面上方会在写入成功后短暂显示“进度已保存”。如果写盘失败，游戏会暂停。检查可用空间、用户目录写入权限以及是否有其他程序占用存档，再点 **重试保存**。重试写入失败当时的进度，即使画面已经切到通关场景也不会重跑关卡。**不保存，继续游戏** 会放弃本次写入。下一次存档成功前退出，会丢失尚未保存的进度。编辑器 Play 的错误见 [Play 诊断](#查看-play-诊断)。
 
 如果写入失败的提示还在，点窗口关闭按钮或按 `Alt+F4` 会要求确认。选 **保存并退出** 后，写入成功才会关窗。再次失败时可以处理存储问题后重试。**取消退出** 会回到原提示，保留待保存的进度。**不保存，退出游戏** 会放弃本次进度，下次只能从上次成功保存的位置继续。没有待处理的写入失败时，关窗仍会直接退出。
+
+### 制作工程输入表
+
+1. 在 **Window → Project Settings → Edit Settings → Input** 点 **New Map**，或检查现有映射后点 **Edit Copy**。
+2. 输入名字，点 **Add Action** 或 **Add Axis**。选择要修改的动作或轴向。选 **Keyboard**、**Mouse** 或 **Gamepad**，选择按键后点 **Add Binding**。键盘支持 Ctrl、Alt 和 Shift 组合。连续轴可选 **Analog**。
+3. **Shared with** 标出同一输入还会触发的动作或轴向。要解除冲突，点对应行 **Remove** 后重新指定。也可以保留有意共用的按键。
+4. 在 **New file name** 填新文件名，不含文件夹。点 **Create Map File** 在工程根目录创建 RON。已存在的文件不会被覆盖。用 **Save Project Settings** 切换工程引用，**Cancel** 保留新文件和原工程引用。重开工程并进入 Play 检查。
+5. 还没创建文件时，**Discard Map** 可放弃此次映射编辑。原文件已被其他程序改动时，先核对改动，用 **Keep Draft as New Map** 保留当前编辑内容，或丢弃草稿后重新加载源文件。
 
 ### 手柄输入
 

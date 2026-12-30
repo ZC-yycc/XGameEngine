@@ -1,6 +1,7 @@
 //! 工程设置使用真实页签和独立工程，所有写入落在临时目录。
 use super::{click, egui, enter, fs, load_project, static_project, text, EditorState, HierarchyUi};
 
+mod bindings;
 mod options;
 
 fn edit(ui: &mut HierarchyUi<'_>) {
