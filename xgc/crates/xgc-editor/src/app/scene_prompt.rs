@@ -1,14 +1,25 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
 use super::project_manager::ProjectRequest;
-use super::{project::display_path, theme::*, EditorApp};
+use super::{project::display_path, theme, theme::*, EditorApp};
 use crate::{resource_ops::Usage, scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
+pub(super) mod file;
+mod summary;
+use summary::Summary;
+
+const SAVE_ERROR: &str =
+    "Could not save the scene. Check for changes on disk or a read-only folder.";
 
 pub(super) enum Prompt {
     NewObject(super::outliner::NewObject),
     Component(super::component_picker::ComponentPicker),
     Scene(ScenePrompt),
+}
+
+pub(super) enum SaveTarget<'a> {
+    Current,
+    New(&'a Path),
 }
 
 enum Destination {
@@ -20,34 +31,24 @@ enum Destination {
 
 pub(super) struct ScenePrompt {
     destination: Destination,
-    focus_path: bool,
-    path: String,
+    summary: Summary,
     error: Option<String>,
 }
 
 enum Choice {
     Save,
+    Copy,
     Discard,
     Cancel,
 }
 
 impl ScenePrompt {
-    fn new(destination: Destination) -> Self {
+    fn new(destination: Destination, state: &EditorState) -> Self {
         Self {
             destination,
-            focus_path: true,
-            path: String::new(),
+            summary: Summary::collect(state),
             error: None,
         }
-    }
-
-    fn path_input(&mut self, ui: &mut egui::Ui, hint: &str) {
-        line_input(
-            ui,
-            &mut self.path,
-            hint,
-            std::mem::take(&mut self.focus_path),
-        );
     }
 }
 
@@ -69,7 +70,12 @@ pub(super) fn line_input(ui: &mut egui::Ui, value: &mut String, hint: &str, focu
 }
 
 impl ScenePrompt {
-    fn show(&mut self, ctx: &egui::Context, state: &EditorState) -> Option<Choice> {
+    fn show(
+        &mut self,
+        ctx: &egui::Context,
+        state: &EditorState,
+        location: Option<&super::project::Location>,
+    ) -> Option<Choice> {
         let mut choice = None;
         let dialog = egui::Modal::new(egui::Id::new("scene-save"))
             .backdrop_color(egui::Color32::from_black_alpha(145))
@@ -78,7 +84,7 @@ impl ScenePrompt {
                 ui.set_width(464.);
                 ui.spacing_mut().item_spacing.y = 9.;
                 let (title, save, discard) = match self.destination {
-                    Destination::Stay => ("Save Scene", "Save File", None),
+                    Destination::Stay => ("Save failed", "Retry Save", None),
                     Destination::Scene(..) | Destination::Switch(_) => {
                         ("Unsaved Changes", "Save and Open", Some("Discard and Open"))
                     }
@@ -92,26 +98,20 @@ impl ScenePrompt {
                     icon(ui, Icon::Layers, GOLD);
                     ui.label(RichText::new(title).size(18.).strong().color(INK));
                 });
-                let path = state.path();
-                if let Some(path) = path {
-                    ui.colored_label(MUTED, "Current scene");
-                    egui::Frame::none()
-                        .fill(FIELD)
-                        .inner_margin(9.)
-                        .rounding(4.)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.add(
-                                egui::Label::new(RichText::new(display_path(path)).color(INK))
-                                    .wrap()
-                                    .selectable(true),
-                            );
-                        });
-                }
-                if path.is_none() {
-                    ui.label("Choose a new .json path. Existing files are protected.");
-                    self.path_input(ui, r"D:\MyGame\scene.json");
-                }
+                egui::Frame::none()
+                    .fill(FIELD)
+                    .inner_margin(9.)
+                    .rounding(4.)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 4.;
+                        egui::ScrollArea::vertical()
+                            .id_salt("change-review")
+                            .max_height(170.)
+                            .show(ui, |ui| {
+                                self.summary.show(ui, state, location);
+                            });
+                    });
                 if let Destination::Scene(path, _) = &self.destination {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(MUTED, "Open next");
@@ -120,7 +120,9 @@ impl ScenePrompt {
                 }
                 if let Destination::Switch(request) = &self.destination {
                     ui.colored_label(MUTED, "Switch to project");
-                    ui.add(egui::Label::new(display_path(&request.path)).wrap());
+                    let path = display_path(&request.path);
+                    ui.add(egui::Label::new(&path).truncate())
+                        .on_hover_text(path);
                 }
                 if state.is_playing() {
                     ui.colored_label(
@@ -130,6 +132,17 @@ impl ScenePrompt {
                 }
                 if let Some(err) = &self.error {
                     ui.add(egui::Label::new(RichText::new(err).color(AXES[0])).wrap());
+                    if state.path().is_some() && state.is_dirty() && !state.is_playing() {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Save a Copy").clicked() {
+                                choice = Some(Choice::Copy);
+                            }
+                            ui.colored_label(
+                                MUTED,
+                                "Save the draft elsewhere. Keep the original file.",
+                            );
+                        });
+                    }
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -157,13 +170,16 @@ impl ScenePrompt {
 
 impl EditorApp<'_> {
     pub(super) fn confirm_switch(&mut self, request: ProjectRequest) {
-        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Switch(
-            request,
-        ))));
+        self.prompt = Some(Prompt::Scene(ScenePrompt::new(
+            Destination::Switch(request),
+            &self.state,
+        )));
     }
 
-    pub(super) fn request_first_save(&mut self) {
-        self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Stay)));
+    pub(super) fn save_failure(&mut self) {
+        let mut prompt = ScenePrompt::new(Destination::Stay, &self.state);
+        prompt.error = Some(SAVE_ERROR.into());
+        self.prompt = Some(Prompt::Scene(prompt));
     }
 
     pub(super) fn request_scene(&mut self, path: String) {
@@ -179,10 +195,10 @@ impl EditorApp<'_> {
             return;
         }
         if self.state.is_dirty() && !self.state.is_playing() {
-            self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Scene(
-                path,
-                focus_field,
-            ))));
+            self.prompt = Some(Prompt::Scene(ScenePrompt::new(
+                Destination::Scene(path, focus_field),
+                &self.state,
+            )));
         } else if let Err(err) =
             self.switch_scene(&path, LeaveScene::RequireClean, focus_field.as_deref())
         {
@@ -228,12 +244,14 @@ impl EditorApp<'_> {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if let Some(Prompt::Scene(prompt)) = &mut self.prompt {
                 if matches!(prompt.destination, Destination::Switch(_)) {
-                    prompt.path.clear();
                     prompt.error = None;
                 }
                 prompt.destination = Destination::Close;
             } else {
-                self.prompt = Some(Prompt::Scene(ScenePrompt::new(Destination::Close)));
+                self.prompt = Some(Prompt::Scene(ScenePrompt::new(
+                    Destination::Close,
+                    &self.state,
+                )));
             }
         }
         let mut prompt = match self.prompt.take() {
@@ -242,13 +260,28 @@ impl EditorApp<'_> {
             Some(Prompt::Component(panel)) => return self.show_component_picker(ctx, panel),
             None => return,
         };
-        let Some(choice) = prompt.show(ctx, &self.state) else {
+        let Some(choice) = prompt.show(ctx, &self.state, self.location.as_ref()) else {
             self.prompt = Some(Prompt::Scene(prompt));
             return;
         };
         ctx.request_repaint();
         let leave = match choice {
             Choice::Cancel => return,
+            Choice::Copy => {
+                if self.state.current_scene().is_some() {
+                    self.request_project_copy();
+                } else {
+                    self.request_first_save();
+                }
+                return;
+            }
+            Choice::Save if self.state.path().is_none() => {
+                if self.state.is_playing() {
+                    self.state.stop();
+                }
+                self.open_file_form(prompt.destination);
+                return;
+            }
             Choice::Save => LeaveScene::Save,
             Choice::Discard => LeaveScene::Discard,
         };
@@ -256,16 +289,22 @@ impl EditorApp<'_> {
             Destination::Switch(request) => self.switch_project(
                 ctx,
                 request,
-                (leave == LeaveScene::Save).then_some(prompt.path.as_str()),
+                (leave == LeaveScene::Save).then_some(SaveTarget::Current),
             ),
             Destination::Scene(path, row) => self.switch_scene(path, leave, row.as_deref()),
             Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
-                self.save_draft(&prompt.path)
+                self.save_draft(SaveTarget::Current)
             }
             _ => Ok(()),
         };
         if let Err(err) = result {
-            prompt.error = Some(err);
+            prompt.error = Some(if err.starts_with("Save failed.") {
+                SAVE_ERROR.into()
+            } else if err.is_ascii() {
+                err
+            } else {
+                "Could not open the target. Check its files and try again.".into()
+            });
             self.prompt = Some(Prompt::Scene(prompt));
         } else if matches!(prompt.destination, Destination::Close) {
             self.close_confirmed = true;
@@ -273,22 +312,13 @@ impl EditorApp<'_> {
         }
     }
 
-    pub(super) fn save_draft(&mut self, path: &str) -> Result<(), String> {
-        let path = Path::new(path.trim());
-        if self.state.path().is_none()
-            && !path
-                .extension()
-                .is_some_and(|s| s.eq_ignore_ascii_case("json"))
-        {
-            return Err("Enter a file path ending in .json".into());
-        }
+    pub(super) fn save_draft(&mut self, target: SaveTarget<'_>) -> Result<(), String> {
         if self.state.is_playing() {
             self.state.stop();
         }
-        if self.state.path().is_some() {
-            self.state.save()?;
-        } else {
-            self.state.save_as(path)?;
+        match target {
+            SaveTarget::Current => self.state.save()?,
+            SaveTarget::New(path) => self.state.save_as(path)?,
         }
         self.status = Some("Saved".to_owned());
         Ok(())

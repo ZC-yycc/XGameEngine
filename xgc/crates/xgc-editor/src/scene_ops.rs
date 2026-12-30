@@ -18,6 +18,9 @@ impl EditorState {
         destination: impl AsRef<std::path::Path>,
     ) -> Result<(), String> {
         let review = self.review_project_copy(destination.as_ref())?;
+        if review.scene_conflict() {
+            return Err("Scene changed on disk. Review the draft in Save Project As.".into());
+        }
         self.accept_project_copy(&review)
     }
 

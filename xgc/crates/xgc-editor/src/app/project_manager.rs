@@ -201,7 +201,7 @@ impl EditorApp<'_> {
         &mut self,
         ctx: &egui::Context,
         request: &ProjectRequest,
-        save: Option<&str>,
+        save: Option<super::scene_prompt::SaveTarget<'_>>,
     ) -> Result<(), String> {
         if self.state.is_playing() {
             return Err("Stop Play before switching projects".into());

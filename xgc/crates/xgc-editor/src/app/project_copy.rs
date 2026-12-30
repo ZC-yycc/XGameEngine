@@ -37,6 +37,7 @@ struct Checked {
     scene: String,
     revision: u64,
     dirty: bool,
+    accept_draft: bool,
 }
 
 impl EditorApp<'_> {
@@ -46,21 +47,18 @@ impl EditorApp<'_> {
         }
     }
 
-    pub(super) fn project_copy(&mut self, ui: &mut Ui) {
-        if self.prompt.is_none()
-            && ui.rect_contains_pointer(ui.max_rect())
-            && !ui.ctx().wants_keyboard_input()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            if let Some(panel) = self.windows.copy.as_mut() {
-                if panel.browse.take().is_some() {
-                    return;
-                }
+    // 先由工作页接住 Esc，不能再传给 Scene 取消对象选择。保留目标路径，重新打开须再审核。
+    pub(super) fn leave_copy(&mut self) {
+        if let Some(panel) = &mut self.windows.copy {
+            if panel.browse.take().is_some() {
+                return;
             }
-            self.windows.copy = None;
-            self.windows.close(Tab::Copy);
-            return;
+            panel.checked = None;
         }
+        self.windows.close(Tab::Copy);
+    }
+
+    pub(super) fn project_copy(&mut self, ui: &mut Ui) {
         let mut panel = self.windows.copy.take().unwrap_or_else(|| {
             Box::new(CopyPanel {
                 focus: true,
@@ -118,6 +116,7 @@ impl CopyPanel {
                     scene: state.current_scene().unwrap_or_default().into(),
                     revision: state.world().revision(),
                     dirty: state.is_dirty(),
+                    accept_draft: false,
                 });
                 self.filter = Filter::All;
             }
@@ -165,7 +164,11 @@ impl CopyPanel {
             self.error = Some("Scene changed. Review the copy again.");
         }
         ui.horizontal(|ui| {
-            let allowed = editable && self.checked.as_ref().is_some_and(Checked::enough_space);
+            let allowed = editable
+                && self.checked.as_ref().is_some_and(|checked| {
+                    checked.enough_space()
+                        && (!checked.plan.scene_conflict() || checked.accept_draft)
+                });
             save = ui
                 .add_enabled_ui(allowed, |ui| {
                     tool(ui, Icon::Save, "Save and Switch", INK, true)
@@ -181,6 +184,17 @@ impl CopyPanel {
                 ui.colored_label(GOLD, "Stop Play or wait for export");
             }
         });
+        if let Some(c) = self.checked.as_mut().filter(|c| c.plan.scene_conflict()) {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    GOLD,
+                    "Scene changed on disk. The original will stay untouched.",
+                );
+                ui.add_enabled_ui(editable, |ui| {
+                    ui.checkbox(&mut c.accept_draft, "Use my draft in the copy")
+                });
+            });
+        }
         ui.separator();
         egui::ScrollArea::vertical().id_salt("copy-form").auto_shrink([false,false]).show(ui,|ui|{
             ui.spacing_mut().item_spacing.y=4.;

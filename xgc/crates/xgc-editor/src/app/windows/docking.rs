@@ -91,6 +91,7 @@ impl Groups {
                         | Tab::PrefabReview
                         | Tab::Placement
                         | Tab::Projects
+                        | Tab::SaveScene
                 )
             });
             group.active = group.active.and_then(|tab| {
@@ -423,6 +424,7 @@ impl EditorApp<'_> {
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),
             Tab::Copy => self.project_copy(ui),
+            Tab::SaveScene => self.scene_file(ui),
             Tab::Projects => self.show_projects(ui),
             Tab::Resources => self.show_resources(ui),
             Tab::Project => self.project_settings(ui),

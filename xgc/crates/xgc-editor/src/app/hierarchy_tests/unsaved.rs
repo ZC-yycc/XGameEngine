@@ -223,14 +223,16 @@ fn closing_during_play_saves_the_edit_world_only_after_confirmation() {
 #[ignore = "只读打开 XGC_SAVE_PROJECT 指定的 XGame 项目，需要 wgpu，串行执行"]
 fn unsaved_scene_prompt_at_three_widths() {
     let root = std::path::PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
-    let out = std::env::temp_dir().join("xgc-save");
-    for width in [1280, 1440, 1920] {
+    let out = std::env::var_os("XGC_WINDOWS_OUTPUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("xgc-save"));
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
         let state = EditorState::load(&root, false).unwrap();
         let mut app = super::EditorApp::new(state, Default::default());
         let id = EntityId::from_raw(25);
         app.state.select(Some(id));
         app.state.set_entity_position(id, [0., 0., 1.5]).unwrap();
-        let mut frame = super::gpu::frames(width);
+        let mut frame = super::gpu::frames_at(width, height, std::time::Instant::now);
         frame(&mut app, vec![], None);
         app.request_scene("scenes/character.json".into());
         frame(&mut app, vec![], None);
@@ -241,6 +243,9 @@ fn unsaved_scene_prompt_at_three_widths() {
         );
         for label in [
             "Unsaved Changes",
+            "Changed  1",
+            "Source project",
+            "scenes/showcase.json",
             "scenes/character.json",
             "Save and Open",
             "Discard and Open",
@@ -251,4 +256,327 @@ fn unsaved_scene_prompt_at_three_widths() {
         assert!(app.state.is_dirty() && app.state.can_undo());
         assert_eq!(app.state.current_scene(), Some("scenes/showcase.json"));
     }
+}
+
+#[test]
+fn leave_review_identifies_the_project_and_changed_entities_without_derived_children() {
+    let (project, mut ui) = draft();
+    request_close(&mut ui);
+    ui.frame(vec![]);
+    let screen = ui.frame(vec![]);
+    text(&screen, "Changed  1");
+    text(&screen, "Added  0");
+    text(&screen, "Removed  0");
+    text(&screen, "showcase.json");
+    text(&screen, "首帧");
+    text(&screen, "Standalone");
+    text(
+        &screen,
+        &super::expected_project_path(&project.0)
+            .display()
+            .to_string(),
+    );
+    ui.frame(vec![key(egui::Key::Escape)]);
+    assert!(ui.app.state.can_undo() && ui.app.state.is_dirty());
+}
+
+#[test]
+fn leave_review_can_recover_into_a_verified_project_after_external_scene_edits() {
+    let (project, mut ui) = draft();
+    let tmp = Scratch::new();
+    let dest = tmp.0.join("Recovered");
+    let scene = project.0.join("showcase.json");
+    let world = ui.app.state.world().world_data();
+    let mut disk = fs::read(&scene).unwrap();
+    disk.push(b' ');
+    fs::write(&scene, &disk).unwrap();
+    assert!(ui.app.state.save_project_as(&dest).is_err());
+    request_close(&mut ui);
+    click(&mut ui, "Save and Close");
+    let screen = click(&mut ui, "Save a Copy");
+    assert!(!command(&screen, egui::ViewportCommand::Close));
+    assert!(ui.app.prompt.is_none());
+    ui.frame(vec![]);
+    ui.frame(vec![egui::Event::Paste(dest.display().to_string())]);
+    click(&mut ui, "Review Copy");
+    click(&mut ui, "Save and Switch");
+    assert!(!dest.exists(), "未经确认不可切到与磁盘不同的草稿");
+    click(&mut ui, "Use my draft in the copy");
+    *disk.last_mut().unwrap() = b'\n';
+    fs::write(&scene, &disk).unwrap();
+    click(&mut ui, "Save and Switch");
+    assert!(!dest.exists() && ui.app.state.is_dirty() && ui.app.state.can_undo());
+    assert_eq!(ui.app.state.world().world_data(), world);
+    click(&mut ui, "Review Copy");
+    click(&mut ui, "Use my draft in the copy");
+    click(&mut ui, "Save and Switch");
+    assert_eq!(fs::read(scene).unwrap(), disk);
+    assert_eq!(
+        xgc_store::load_world(&dest.join("showcase.json")).unwrap(),
+        world
+    );
+    assert_eq!(
+        ui.app.state.project_root().unwrap().canonicalize().unwrap(),
+        dest.canonicalize().unwrap()
+    );
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+fn leave_review_can_save_a_standalone_copy_without_overwriting_an_existing_file() {
+    let fixture = Scratch::new();
+    let scene = fixture.0.join("solo.json");
+    let dest = fixture.0.join("Recovered.json");
+    let mut state = EditorState::demo();
+    state.save_as(&scene).unwrap();
+    state.spawn_entity("新草稿").unwrap();
+    let world = state.world().world_data();
+    let mut ui = HierarchyUi::with_state(state, 1280);
+    fs::write(&scene, "external").unwrap();
+    click(&mut ui, "Save");
+    text(&ui.frame(vec![]), "Save a Copy");
+    click(&mut ui, "Save a Copy");
+    assert!(ui.app.prompt.is_none());
+    let field = r"D:\MyGame\scene.json";
+    click(&mut ui, field);
+    ui.frame(vec![egui::Event::Paste(dest.display().to_string())]);
+    fs::write(&dest, "existing").unwrap();
+    click(&mut ui, "Save File");
+    assert_eq!(fs::read(&dest).unwrap(), b"existing");
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+    click(&mut ui, "Close");
+    click(&mut ui, "Window");
+    click(&mut ui, "Save Scene As");
+    text(&ui.frame(vec![]), dest.to_str().unwrap());
+    fs::remove_file(&dest).unwrap();
+    click(&mut ui, "Save File");
+    assert_eq!(fs::read(&scene).unwrap(), b"external");
+    assert_eq!(xgc_store::load_world(&dest).unwrap(), world);
+    assert_eq!(ui.app.state.path(), Some(dest.as_path()));
+    assert!(!ui.app.state.is_dirty() && ui.app.state.can_undo());
+}
+
+#[test]
+fn leave_review_shortcut_retains_the_current_scene_and_history() {
+    use egui::Modifiers;
+    let (_project, mut ui) = draft();
+    let before = ui.app.state.world().world_data();
+    let mut event = key(egui::Key::S);
+    if let egui::Event::Key { modifiers, .. } = &mut event {
+        *modifiers = Modifiers {
+            ctrl: true,
+            command: true,
+            shift: true,
+            ..Default::default()
+        };
+    }
+    ui.input(egui::RawInput {
+        modifiers: Modifiers {
+            ctrl: true,
+            command: true,
+            shift: true,
+            ..Default::default()
+        },
+        events: vec![event],
+        ..Default::default()
+    });
+    text(&ui.frame(vec![]), "Review Copy");
+    assert!(ui.app.prompt.is_none() && ui.app.state.is_dirty());
+    assert_eq!(ui.app.state.world().world_data(), before);
+}
+
+#[test]
+fn leave_review_summarizes_edits_and_ignores_play_steps() {
+    let (_project, mut ui) = draft();
+    ui.app.state.select(Some(EntityId::from_raw(24)));
+    ui.app.state.delete_selected().unwrap();
+    ui.app.state.spawn_entity("草稿").unwrap();
+    ui.app.state.play(Default::default()).unwrap();
+    ui.app.state.pause();
+    ui.app.state.step().unwrap();
+    request_close(&mut ui);
+    ui.frame(vec![]);
+    let screen = ui.frame(vec![]);
+    for label in ["Added  1", "Removed  1", "Changed  1"] {
+        text(&screen, label);
+    }
+    ui.frame(vec![key(egui::Key::Escape)]);
+    assert!(ui.app.state.is_dirty() && ui.app.state.is_paused());
+}
+
+#[test]
+#[ignore = "需要 GPU 和 XGC_WINDOWS_OUTPUT，使用临时副本核对冲突恢复"]
+fn leave_review_recovery_windows_at_three_widths() {
+    use super::gpu::{frames_at, press};
+    let out = std::path::PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let project = static_project();
+        let tmp = Scratch::new();
+        let dest = tmp.0.join("Recovered");
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let mut app =
+            super::EditorApp::new(EditorState::open(&project.0).unwrap(), Default::default());
+        let scene = project.0.join("showcase.json");
+        app.state.spawn_entity("草稿").unwrap();
+        fs::write(&scene, b"outside").unwrap();
+        press(width, &mut frame, &mut app, "Save", None);
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Save a Copy",
+            Some(&out.join(format!("conflict-{width}.png"))),
+        );
+        frame(&mut app, vec![], None);
+        frame(
+            &mut app,
+            vec![egui::Event::Text(dest.display().to_string())],
+            None,
+        );
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Review Copy",
+            Some(&out.join(format!("destination-{width}.png"))),
+        );
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Use my draft in the copy",
+            Some(&out.join(format!("recover-{width}.png"))),
+        );
+        press(width, &mut frame, &mut app, "Dock Right", None);
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Cancel",
+            Some(&out.join(format!("recover-side-{width}.png"))),
+        );
+        assert_eq!(fs::read(scene).unwrap(), b"outside");
+        assert!(!dest.exists() && app.state.is_dirty());
+        let mut standalone = super::EditorApp::new(EditorState::demo(), Default::default());
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        press(width, &mut frame, &mut standalone, "Save", None);
+        press(width, &mut frame, &mut standalone, "Dock Right", None);
+        press(
+            width,
+            &mut frame,
+            &mut standalone,
+            "Cancel",
+            Some(&out.join(format!("single-{width}.png"))),
+        );
+        assert!(standalone.state.path().is_none());
+    }
+}
+
+#[test]
+fn first_save_close_requires_a_created_file_and_closing_the_tab_forgets_the_exit() {
+    for reopen in [false, true] {
+        let dir = Scratch::new();
+        let path = dir.0.join("新场景.json");
+        let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+        ui.app.state.spawn_entity("草稿").unwrap();
+        let world = ui.app.state.world().world_data();
+        assert!(command(
+            &request_close(&mut ui),
+            egui::ViewportCommand::CancelClose
+        ));
+        assert!(!command(
+            &click(&mut ui, "Save and Close"),
+            egui::ViewportCommand::Close
+        ));
+        assert!(ui.app.prompt.is_none() && ui.app.state.is_dirty());
+        click(&mut ui, r"D:\MyGame\scene.json");
+        ui.frame(vec![egui::Event::Paste(path.display().to_string())]);
+        if reopen {
+            click(&mut ui, "Close");
+            click(&mut ui, "Window");
+            click(&mut ui, "Save Scene As");
+            text(&ui.frame(vec![]), path.to_str().unwrap());
+        }
+        assert!(!path.exists());
+        let output = click(
+            &mut ui,
+            if reopen {
+                "Save File"
+            } else {
+                "Save and Close"
+            },
+        );
+        assert_eq!(command(&output, egui::ViewportCommand::Close), !reopen);
+        assert_eq!(xgc_store::load_world(&path).unwrap(), world);
+        assert!(!ui.app.state.is_dirty());
+    }
+}
+
+#[test]
+fn first_save_revalidates_project_destination_before_writing_a_standalone_draft() {
+    let dir = Scratch::new();
+    let project = dir.0.join("目标");
+    let path = dir.0.join("场景.json");
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    ui.app.state.spawn_entity("离开前的草稿").unwrap();
+    let world = ui.app.state.world().world_data();
+    click(&mut ui, "Project");
+    ui.frame(vec![]);
+    ui.frame(vec![egui::Event::Paste(project.display().to_string())]);
+    click(&mut ui, "Create Project");
+    click(&mut ui, "Save and Open");
+    assert!(ui.app.prompt.is_none() && !project.exists());
+    click(&mut ui, r"D:\MyGame\scene.json");
+    ui.frame(vec![egui::Event::Paste(path.display().to_string())]);
+    fs::create_dir(&project).unwrap();
+    let other = project.join("occupied");
+    fs::write(&other, b"other").unwrap();
+    click(&mut ui, "Save and Open");
+    assert!(!path.exists() && ui.app.state.is_dirty());
+    assert_eq!(ui.app.state.world().world_data(), world);
+    assert_eq!(fs::read(&other).unwrap(), b"other");
+    fs::remove_file(other).unwrap();
+    click(&mut ui, "Save and Open");
+    assert_eq!(xgc_store::load_world(&path).unwrap(), world);
+    assert_eq!(ui.app.state.project_name(), Some("目标"));
+}
+
+#[test]
+fn leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy() {
+    let (_project, mut ui) = draft();
+    let tmp = Scratch::new();
+    let path = tmp.0.join("副本");
+    let before = ui.app.state.selected().unwrap();
+    click(&mut ui, "Save As");
+    ui.frame(vec![]);
+    ui.frame(vec![egui::Event::Paste(path.display().to_string())]);
+    click(&mut ui, "Review Copy");
+    ui.frame(vec![key(egui::Key::Escape)]);
+    assert_eq!(ui.app.state.selected(), Some(before));
+    assert!(visible_text(&ui.frame(vec![]), "Save Project As").is_none());
+    click(&mut ui, "Save As");
+    text(&ui.frame(vec![]), path.to_str().unwrap());
+    assert!(!path.exists() && ui.app.state.is_dirty());
+}
+
+#[test]
+fn leave_review_escape_in_the_save_file_page_cancels_exit_and_keeps_the_scene_selection() {
+    let dir = Scratch::new();
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    let id = ui.app.state.spawn_entity("选中项").unwrap();
+    let path = dir.0.join("已有.json");
+    fs::write(&path, b"other").unwrap();
+    request_close(&mut ui);
+    click(&mut ui, "Save and Close");
+    click(&mut ui, r"D:\MyGame\scene.json");
+    ui.frame(vec![egui::Event::Paste(path.display().to_string())]);
+    click(&mut ui, "Save and Close");
+    ui.frame(vec![key(egui::Key::Escape)]);
+    assert_eq!(ui.app.state.selected(), Some(id));
+    assert!(visible_text(&ui.frame(vec![]), "Save Scene As").is_none());
+    click(&mut ui, "Save");
+    let screen = ui.frame(vec![]);
+    text(&screen, path.to_str().unwrap());
+    text(&screen, "Save File");
+    assert_eq!(fs::read(&path).unwrap(), b"other");
 }

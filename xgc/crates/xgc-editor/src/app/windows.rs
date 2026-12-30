@@ -23,6 +23,7 @@ pub(super) enum Tab {
     Placement,
     Projects,
     Copy,
+    SaveScene,
     Resources,
     Preferences,
     Project,
@@ -42,6 +43,7 @@ impl Tab {
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
+            Self::SaveScene => "Save Scene As",
             Self::Projects => "Project Manager",
             Self::Resources => "Resource Picker",
             Self::Preferences => "Editor Preferences",
@@ -67,6 +69,7 @@ pub(super) struct Windows {
     pub(super) review: Option<Box<super::apply_review::Review>>,
     pub(super) gallery: super::project_manager::Gallery,
     pub(super) copy: Option<Box<super::project_copy::CopyPanel>>,
+    pub(super) file: Option<Box<super::scene_prompt::file::FileDraft>>,
     pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
@@ -156,6 +159,8 @@ impl Windows {
         self.close(Tab::Projects);
         self.close(Tab::Copy);
         self.copy = None;
+        self.close(Tab::SaveScene);
+        self.file = None;
         self.manager = None;
         self.groups.standalone();
         self.zoom = None;
@@ -178,6 +183,11 @@ impl Windows {
             self.zoom = None;
         }
         match tab {
+            Tab::SaveScene => {
+                if let Some(panel) = &mut self.file {
+                    panel.cancel_leave();
+                }
+            }
             Tab::Project => self.draft = None,
             Tab::Resources => self.picker = None,
             Tab::PrefabReview => self.review = None,
@@ -259,7 +269,11 @@ impl EditorApp<'_> {
                 Tab::PrefabReview,
                 Tab::Placement,
                 Tab::Projects,
-                Tab::Copy,
+                if self.state.project_root().is_some() {
+                    Tab::Copy
+                } else {
+                    Tab::SaveScene
+                },
                 Tab::Preferences,
                 Tab::Project,
                 Tab::Scenes,
@@ -268,7 +282,11 @@ impl EditorApp<'_> {
             ] {
                 let enabled = matches!(
                     tab,
-                    Tab::Preferences | Tab::PrefabReview | Tab::Placement | Tab::Projects
+                    Tab::Preferences
+                        | Tab::PrefabReview
+                        | Tab::Placement
+                        | Tab::Projects
+                        | Tab::SaveScene
                 ) || self.state.current_scene().is_some()
                     || (tab == Tab::Resources && self.state.project_root().is_some());
                 if ui
@@ -299,6 +317,7 @@ impl EditorApp<'_> {
     fn request_tab(&mut self, tab: Tab) {
         match tab {
             Tab::Copy => self.request_project_copy(),
+            Tab::SaveScene => self.request_first_save(),
             Tab::Projects => self.request_projects(),
             Tab::Scenes => self.request_scene_manager(),
             #[cfg(windows)]

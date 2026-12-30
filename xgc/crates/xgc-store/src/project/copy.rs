@@ -27,6 +27,8 @@ pub struct CopyReview {
     source: PathBuf,
     destination: PathBuf,
     scene: String,
+    // 冲突恢复时只在新工程写入编辑草稿。确认仍要逐字节复核预览过的外部版本。
+    external_scene: Option<Vec<u8>>,
     game_id: xgc_base::GameId,
     items: BTreeMap<PathBuf, Item>,
 }
@@ -75,6 +77,14 @@ impl CopyReview {
     pub fn destination(&self) -> &Path {
         &self.destination
     }
+    pub fn scene_conflict(&self) -> bool {
+        self.external_scene.is_some()
+    }
+
+    fn baseline<'a>(&'a self, original: &'a [u8]) -> &'a [u8] {
+        self.external_scene.as_deref().unwrap_or(original)
+    }
+
     pub fn game_id(&self) -> &xgc_base::GameId {
         &self.game_id
     }
@@ -108,12 +118,20 @@ impl ProjectSession {
             source: project_parent(&self.manifest_path).to_owned(),
             game_id: xgc_base::GameId::generate()?,
             scene: scene.to_owned(),
+            external_scene: None,
             items: BTreeMap::new(),
         };
         if review.destination.try_exists()? {
             return Err(StoreError::Format("目标已存在，请换一个新文件夹".into()));
         }
-        let files = self.copy_files(&current.manifest, path, original, draft, &review)?;
+        let files = self.copy_files(&current.manifest, path, draft, &review)?;
+        let disk = fs::read(&files.active)?;
+        if disk != original {
+            if draft.is_none() {
+                return Err(changed());
+            }
+            review.external_scene = Some(disk);
+        }
         files.collect(&review.source, Path::new(""), &mut review.items)?;
         files.verify(&review.items)?;
         Ok(review)
@@ -123,13 +141,11 @@ impl ProjectSession {
         &self,
         current: &ProjectManifest,
         path: &Path,
-        original: &[u8],
         draft: Option<&WorldData>,
         review: &CopyReview,
     ) -> Result<Files> {
         self.check_configuration(current)?;
         let active = self.current_scene_path(current, &review.scene, path)?;
-        check_bytes(&active, original, "当前场景已被外部修改，请重新打开场景")?;
         let replacement = draft
             .map(|data| {
                 check_reserved_ids(data, current, "场景")?;
@@ -158,7 +174,12 @@ impl ProjectSession {
             return Err(changed());
         }
         let (_lock, current) = self.lock_current_project()?;
-        let files = self.copy_files(&current.manifest, path, original, draft, review)?;
+        let files = self.copy_files(&current.manifest, path, draft, review)?;
+        check_bytes(
+            &files.active,
+            review.baseline(original),
+            "当前场景已被外部修改，请重新打开场景",
+        )?;
         let mut items = BTreeMap::new();
         files.collect(source, Path::new(""), &mut items)?;
         files.verify(&items)?;
@@ -199,7 +220,7 @@ impl ProjectSession {
         check_bytes(&self.manifest_path, &current.bytes, PROJECT_CONFLICT)?;
         check_bytes(
             &files.active,
-            original,
+            review.baseline(original),
             "当前场景已被外部修改，请重新打开场景",
         )?;
         // 清单是完成标记。回读每个场景及插件登记后才交给编辑器。

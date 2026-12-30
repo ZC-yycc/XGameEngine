@@ -31,7 +31,13 @@ impl EditorApp<'_> {
         }
         self.status = Some(
             match action {
-                Action::Save => self.state.save().map(|_| "Saved".to_owned()),
+                Action::Save => match self.state.save() {
+                    Ok(()) => Ok("Saved".to_owned()),
+                    Err(_) => {
+                        self.save_failure();
+                        return;
+                    }
+                },
                 Action::Undo => self
                     .state
                     .undo()
@@ -122,8 +128,16 @@ impl EditorApp<'_> {
             if pressed(Key::Space) && self.state.project_root().is_some() {
                 self.toggle_content(ctx);
             }
-            if pressed(Key::S) && !m.shift {
-                self.action(Action::Save);
+            if pressed(Key::S) && !self.state.is_playing() {
+                if m.shift {
+                    if self.state.current_scene().is_some() {
+                        self.request_project_copy();
+                    } else if self.can_leave_project() {
+                        self.request_first_save();
+                    }
+                } else {
+                    self.action(Action::Save);
+                }
             }
             if pressed(Key::Z) {
                 self.action(if m.shift { Action::Redo } else { Action::Undo });
@@ -156,6 +170,14 @@ impl EditorApp<'_> {
             }
             if pressed(Key::Escape) && self.precise_open() {
                 self.close_precise();
+                return;
+            }
+            if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::SaveScene) {
+                self.windows.close(super::windows::Tab::SaveScene);
+                return;
+            }
+            if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Copy) {
+                self.leave_copy();
                 return;
             }
             if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Projects) {

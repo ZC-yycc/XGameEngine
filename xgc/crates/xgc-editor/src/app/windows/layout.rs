@@ -101,6 +101,8 @@ impl Layout {
         let mut groups = self.groups;
         if app.state.current_scene().is_none() {
             groups.standalone();
+        } else {
+            groups.remove(super::Tab::SaveScene);
         }
         for tab in groups.tabs() {
             app.request_tab(tab);

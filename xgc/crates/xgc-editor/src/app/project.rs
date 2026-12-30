@@ -100,7 +100,7 @@ pub(super) fn path_label<'a>(
 }
 
 pub(super) struct Location {
-    kind: &'static str,
+    pub(super) kind: &'static str,
     pub(super) path: String,
 }
 
