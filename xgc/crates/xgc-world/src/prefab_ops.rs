@@ -501,11 +501,7 @@ fn rebuild_globals(
 }
 
 fn read_component<T: Component>(data: &ComponentData) -> Result<T, String> {
-    let mut component = T::default_value();
-    for (name, value) in &data.fields {
-        component.set_field(name, value)?;
-    }
-    Ok(component)
+    T::from_fields(&data.fields)
 }
 
 fn live_pose(world: &World, id: EntityId) -> Option<LocalPose> {

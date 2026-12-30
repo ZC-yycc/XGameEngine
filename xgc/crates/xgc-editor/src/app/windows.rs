@@ -30,6 +30,7 @@ pub(super) enum Tab {
     Resources,
     Dependencies,
     Import,
+    Changes,
     Preferences,
     Project,
     Scenes,
@@ -56,6 +57,7 @@ impl Tab {
             Self::Resources => "Resource Picker",
             Self::Dependencies => "Dependencies",
             Self::Import => "Asset Import",
+            Self::Changes => "Scene Changes",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -83,6 +85,7 @@ pub(super) struct Windows {
     pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
+    pub(super) changes: super::scene_changes::Changes,
     #[cfg(windows)]
     pub(super) export: Option<super::export_game::Export>,
 }
@@ -301,6 +304,7 @@ impl EditorApp<'_> {
                 Tab::Resources,
                 Tab::Dependencies,
                 Tab::Import,
+                Tab::Changes,
                 Tab::PrefabReview,
                 Tab::Placement,
                 Tab::Projects,
@@ -322,6 +326,7 @@ impl EditorApp<'_> {
                         | Tab::Placement
                         | Tab::Projects
                         | Tab::SaveScene
+                        | Tab::Changes
                 ) || self.state.current_scene().is_some()
                     || (matches!(tab, Tab::Resources | Tab::Dependencies | Tab::Import)
                         && self.state.project_root().is_some());
@@ -352,6 +357,10 @@ impl EditorApp<'_> {
 
     fn request_tab(&mut self, tab: Tab) {
         match tab {
+            Tab::Changes => {
+                self.windows.changes = Default::default();
+                self.open_tab(tab);
+            }
             Tab::Copy => self.request_project_copy(),
             Tab::SaveScene => self.request_first_save(),
             Tab::Projects => self.request_projects(),
@@ -380,6 +389,7 @@ impl EditorApp<'_> {
                         Tab::Resources
                             | Tab::Dependencies
                             | Tab::Import
+                            | Tab::Changes
                             | Tab::PrefabReview
                             | Tab::Projects
                             | Tab::Copy

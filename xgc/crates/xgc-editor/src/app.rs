@@ -30,6 +30,7 @@ mod project;
 mod project_copy;
 mod project_manager;
 mod resource_picker;
+mod scene_changes;
 mod scene_manager;
 mod scene_prompt;
 mod script_editor;

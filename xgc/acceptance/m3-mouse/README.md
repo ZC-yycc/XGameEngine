@@ -115,6 +115,15 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
 
+## 场景差异评审
+
+沿用[场景显隐与拾取锁](#场景显隐与拾取锁)的串行和截图目录设置。两个临时会话各改一个不同对象，同时给 #13 改不同名字。三档 `bottom`、`side`、`large`、`closed`、`back`、`local` 检查底部、右侧、最大化、关闭、找回、筛选和定位。三项差异要分别可点，基线、草稿和磁盘值分行可读。另验磁盘损坏与恢复、重复外部保存、锁定检查器、撤销，以及倒排实体、组件和字段后零误报。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored scene_changes_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test material_snapshot
+```
+
 ## 隔离选择与批量拾取锁定
 
 沿用[场景显隐与拾取锁](#场景显隐与拾取锁)的只读工程和截图设置。三档对比 `base`、`menu`、`isolated`、`exit`。隔离展示场景的 #13 和 #16，Scene 相机在 1280、1440、1920 宽分别改变 107565、167512、307309 个像素，Game 三档均为零差异。退出后两个相机都与初始画面逐像素相同。另验独立子项标记、切换选择、批量解锁、工具栏取景和玩家菜单边界。
