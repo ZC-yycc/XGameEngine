@@ -44,14 +44,20 @@ impl ImageData {
 
     /// 按扩展名读取 `.png` / `.ppm`。
     pub fn load(path: &std::path::Path) -> Result<Self, String> {
+        let data = std::fs::read(path)
+            .map_err(|err| format!("读取图片 {} 失败：{err}", path.display()))?;
+        Self::decode(path, &data)
+    }
+
+    pub(crate) fn decode(path: &std::path::Path, data: &[u8]) -> Result<Self, String> {
         match path
             .extension()
             .and_then(|ext| ext.to_str())
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
-            Some("png") => load_png(path),
-            _ => Self::load_ppm(path),
+            Some("png") => load_png(data),
+            _ => parse_ppm(data),
         }
     }
 
@@ -151,9 +157,7 @@ fn parse_u32(token: &[u8]) -> Result<u32, String> {
         .map_err(|err| format!("PPM 头解析失败：{err}"))
 }
 
-fn load_png(path: &std::path::Path) -> Result<ImageData, String> {
-    let file = std::fs::File::open(path)
-        .map_err(|err| format!("读取 PNG {} 失败：{err}", path.display()))?;
+fn load_png(file: &[u8]) -> Result<ImageData, String> {
     let decoder = png::Decoder::new(file);
     let mut reader = decoder
         .read_info()

@@ -4,7 +4,7 @@
 
 ## 玩一关
 
-解压完整的 `Dawnline-Windows` 文件夹，保留 `package`、`game.json` 和 `LICENSES.txt`。双击 **Dawnline.exe**。按 Esc 打开[游戏设置](../../xgc/docs/user-guide.md#玩家设置)，可以切换简体中文、繁體中文、English、日本語、한국어、Русский 并保存偏好。改键后按画面下方的提示操作。
+解压完整的 `Dawnline-Windows` 文件夹，把 `Dawnline.exe` 和 `Dawnline.xgpak` 放在一起。双击 **Dawnline.exe**。按 Esc 打开[游戏设置](../../xgc/docs/user-guide.md#玩家设置)，可以切换简体中文、繁體中文、English、日本語、한국어、Русский 并保存偏好。改键后按画面下方的提示操作。
 
 | 想做什么 | 默认操作 |
 |---|---|

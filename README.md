@@ -34,13 +34,13 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 
 | 需要做什么 | 入口 |
 |---|---|
-| 玩示例游戏 | `dist\XGC\Play-XGame.cmd`，使用独立游戏包 |
+| 玩示例游戏 | 双击 `dist\Games\XGame-Windows\XGame.exe`，保留同目录的 `XGame.xgpak` |
 | 查看随包项目 | `dist\XGC\Open-Editor.cmd`，打开发布副本 |
 | 检查项目 | `dist\XGC\xgc.exe check dist\XGC\projects\XGame` |
 | 连接 MCP | `dist\XGC\xgc.exe mcp --project dist\XGC\projects\XGame`，调用原生插件另需明确授权 |
 | 核对发布回执 | `dist\XGC\release.json`，记录程序、插件和回放结果 |
 
-开发工具包需要完整的 `dist\XGC` 目录。需要签发工具包中的示例运行包时，在构建命令后加 `-PublisherKey <仓库外的私钥文件>`。玩家只需[独立导出](xgc/docs/user-guide.md#导出-windows-独立游戏)的完整目录。两次输出分别签发，未传密钥时没有发布者签名。验签命令见[用户指南](xgc/docs/user-guide.md#95-发布者签名)。
+分发游戏只复制 `dist\Games\XGame-Windows` 中的两个文件。其他工程可用[独立导出](xgc/docs/user-guide.md#导出-windows-独立游戏)。开发者使用完整的 `dist\XGC`。一键构建加 `-PublisherKey <仓库外的私钥文件>` 时，会同时签发示例资源包与工具包中的开发用运行清单。未传密钥时不签发。验签命令见[用户指南](xgc/docs/user-guide.md#95-发布者签名)。
 
 ## 编辑项目源码
 

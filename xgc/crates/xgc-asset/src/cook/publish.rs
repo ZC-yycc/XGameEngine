@@ -432,6 +432,7 @@ pub(super) fn reject_nested_package(output: &Path) -> Result<(), String> {
     for dir in output.ancestors().skip(1) {
         if metadata(&dir.join(MANIFEST))?.is_some()
             || metadata(&dir.join(super::delta::HEADER))?.is_some()
+            || super::game::contains_game(dir)?
         {
             return Err(format!("输出不能写入包目录内部：{}", output.display()));
         }

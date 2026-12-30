@@ -1,4 +1,4 @@
-//! 独立游戏模板。只打开程序旁的 package，既不搜索工作目录，也不接受外部项目参数。
+//! 独立游戏模板。只打开程序旁的同名 .xgpak，既不搜索工作目录，也不接受外部项目参数。
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -9,15 +9,19 @@ fn main() {
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    if let Some(code) = xgc_host::plugin_workspace_entry() {
+        return code;
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let verify = match args.as_slice() {
-        [] => false,
-        [flag] if flag == "--verify" => true,
+    let (verify, licenses) = match args.as_slice() {
+        [] => (false, false),
+        [flag] if flag == "--verify" => (true, false),
+        [flag] if flag == "--licenses" => (false, true),
         _ => return std::process::ExitCode::from(2),
     };
-    if let Err(error) = windows::run(verify) {
+    if let Err(error) = windows::run(verify, licenses) {
         eprintln!("{error}");
-        if !verify {
+        if !verify && !licenses {
             windows::startup_failure();
         }
         return std::process::ExitCode::FAILURE;
@@ -30,7 +34,7 @@ mod windows {
     use windows_sys::Win32::System::LibraryLoader::{
         FindResourceW, GetModuleHandleW, LoadResource, LockResource, SizeofResource,
     };
-    use xgc_asset::{game::GameLaunch, publisher::PublisherProof};
+    use xgc_asset::game::{Archive, GameLaunch};
     use xgc_player::{Launch, NativePluginTrust};
     use xgc_store::NativePluginGrant;
 
@@ -55,7 +59,7 @@ mod windows {
         Err("启动程序缺少导出资源".into())
     }
 
-    pub fn run(verify: bool) -> Result<(), String> {
+    pub fn run(verify: bool, licenses: bool) -> Result<(), String> {
         let app: GameLaunch = serde_json::from_slice(resource(10)?).map_err(|e| e.to_string())?;
         let icon = if app.icon {
             let mut reader = png::Decoder::new(resource(3)?)
@@ -71,14 +75,13 @@ mod windows {
             None
         };
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let dir = exe.parent().ok_or("启动目录无效")?;
-        let root = dir.join("package");
-        let proof = app
-            .publisher
-            .as_deref()
-            .map(|k| PublisherProof::read(k, &dir.join("package.sig")))
-            .transpose()?;
-        let launch = Launch::game(&root, &app.package, proof.as_ref())?;
+        let root = exe.with_extension("xgpak");
+        if licenses {
+            let archive = Archive::open(&root, Some(&app))?;
+            print!("{}", archive.notices());
+            return Ok(());
+        }
+        let launch = Launch::game(&root, &app)?;
         let grants = app
             .grants
             .iter()

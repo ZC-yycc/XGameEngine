@@ -31,6 +31,9 @@ mod trace_cmd;
 mod world_cmd;
 
 fn main() -> ExitCode {
+    if let Some(code) = xgc_host::plugin_workspace_entry() {
+        return code;
+    }
     let mut args = std::env::args().skip(1);
     let command = args.next();
     match command.as_deref() {
@@ -141,7 +144,7 @@ fn main() -> ExitCode {
                 eprintln!("未知命令：{command}");
             }
             eprintln!(
-                "用法：xgc <schema|check [路径]|script-check <脚本.lua>|bench|plan|serve|mcp|export <路径>|export-game <项目> [输出目录] [--publisher-key <私钥>] [--trust-native-plugin <摘要对>]…|import <路径>|run [帧数]|image-diff <参考图> <待测图> [阈值] [report]|cook <项目根> <输出目录> [--delta-from <基包 cook.json>]|pack [世界.json] <项目根> <输出目录> [--delta-from <基包 cook.json>]|apply-delta <基包目录> <增量目录> <输出包目录> [--publisher <公钥hex> <签名文件>]|recover-package <输出包目录> [--publisher <公钥hex> <签名文件>]|publisher-keygen <新私钥文件>|sign-package <包目录> <私钥文件> <新签名文件>|verify-package <包目录> --publisher <公钥hex> <签名文件>|run-cooked <包目录> [帧数] [--scene 场景] [--publisher <公钥hex> <签名文件>] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…|render-graph|gpu-probe|mesh-probe <路径>|assets <项目根>|render-frame <世界.json> <out.ppm> [资产根] [宽] [高] [帧数]|run-world <世界.json> [帧数] [线程数]|trace <世界.json> [帧数] [资产根] [线程数]|gate <世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]|gpu-env [参考目录]|parity <参考图> <待测图> [结构性%] [内部%]>"
+                "用法：xgc <schema|check [路径]|script-check <脚本.lua>|bench|plan|serve|mcp|export <路径>|export-game <项目> [输出目录] [--publisher-key <私钥>] [--trust-native-plugin <摘要对>]…|import <路径>|run [帧数]|image-diff <参考图> <待测图> [阈值] [report]|cook <项目根> <输出目录> [--delta-from <基包 cook.json>]|pack [世界.json] <项目根> <输出目录> [--delta-from <基包 cook.json>]|apply-delta <基包目录> <增量目录> <输出包目录> [--publisher <公钥hex> <签名文件>]|recover-package <输出包目录> [--publisher <公钥hex> <签名文件>]|publisher-keygen <新私钥文件>|sign-package <包目录> <私钥文件> <新签名文件>|verify-package <包目录> --publisher <公钥hex> <签名文件>|verify-package <游戏.xgpak> --publisher <公钥hex>|run-cooked <包目录> [帧数] [--scene 场景] [--publisher <公钥hex> <签名文件>] [--trust-native-plugin <DLL SHA-256>:<描述 SHA-256>]…|render-graph|gpu-probe|mesh-probe <路径>|assets <项目根>|render-frame <世界.json> <out.ppm> [资产根] [宽] [高] [帧数]|run-world <世界.json> [帧数] [线程数]|trace <世界.json> [帧数] [资产根] [线程数]|gate <世界.json> <资产根> <参考目录> [总差异%] [结构性%] [--strict-total]|gpu-env [参考目录]|parity <参考图> <待测图> [结构性%] [内部%]>"
             );
             ExitCode::from(2)
         }

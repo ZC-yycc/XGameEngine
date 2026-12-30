@@ -32,6 +32,7 @@ impl WindowsBuild {
             icon: profile.icon.is_some(),
             diagnostics: profile.diagnostics,
             package: String::new(),
+            index: String::new(),
             publisher: None,
             grants: Vec::new(),
         };
@@ -57,8 +58,10 @@ impl WindowsBuild {
             return Err("Use a single output folder name without a path.".into());
         }
         let directory = xgc_store::project::containing_release(session.manifest_path())
-            .unwrap_or(session.root())
-            .with_file_name(folder);
+            .map_or_else(
+                || session.root().with_file_name(&folder),
+                |kit| kit.with_file_name("Games").join(&folder),
+            );
         let icon = profile
             .icon
             .as_deref()

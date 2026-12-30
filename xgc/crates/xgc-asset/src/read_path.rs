@@ -33,6 +33,7 @@ pub struct AssetPaths {
     search: SearchPaths,
     catalog: Option<Arc<AssetCatalog>>,
     manifest: Option<Arc<CookManifest>>,
+    payload: Option<Arc<crate::game::Payload>>,
 }
 
 impl AssetPaths {
@@ -46,6 +47,7 @@ impl AssetPaths {
             search,
             catalog: catalog.map(Arc::new),
             manifest: None,
+            payload: None,
         }
     }
 
@@ -53,12 +55,14 @@ impl AssetPaths {
         root: PathBuf,
         manifest: Arc<CookManifest>,
         catalog: AssetCatalog,
+        payload: Option<Arc<crate::game::Payload>>,
     ) -> Self {
         Self {
             root,
             search: SearchPaths::new(&manifest.runtime.search_paths),
             catalog: Some(Arc::new(catalog)),
             manifest: Some(manifest),
+            payload,
         }
     }
 
@@ -95,10 +99,26 @@ impl AssetPaths {
             .ok_or_else(|| format!("不是包内路径：{}", path.display()))
     }
 
-    /// 读取已经解析出的物理路径。验包时只确认了当时的原文，不能替代本次读取。
+    pub fn package_catalog(&self) -> Option<&Arc<AssetCatalog>> {
+        self.manifest.as_ref().and(self.catalog.as_ref())
+    }
+
+    pub fn is_archive(&self) -> bool {
+        self.payload.is_some()
+    }
+
+    /// 包内路径只是定位键，禁止对单文件资源包拼接磁盘路径后读取。
+    fn read_package(&self, manifest: &CookManifest, relative: &str) -> Result<Vec<u8>, String> {
+        match &self.payload {
+            Some(data) => data.read_path(manifest, relative),
+            None => manifest.read_verified_file(&self.root, relative),
+        }
+    }
+
+    /// 验包时只确认了当时的原文，不能替代本次读取。
     pub fn read_file(&self, path: &Path) -> Result<Vec<u8>, String> {
         if let Some(manifest) = &self.manifest {
-            manifest.read_verified_file(&self.root, &self.relative(path)?)
+            self.read_package(manifest, &self.relative(path)?)
         } else {
             std::fs::read(path).map_err(|err| err.to_string())
         }
@@ -110,7 +130,7 @@ impl AssetPaths {
             let model = self.relative(model)?;
             let relative = external_path(&model, uri)
                 .ok_or_else(|| format!("{model}：外链不是项目内的文件路径 {uri}"))?;
-            manifest.read_verified_file(&self.root, &relative)
+            self.read_package(manifest, &relative)
         } else {
             let base = model.parent().unwrap_or_else(|| Path::new("."));
             self.read_file(&base.join(uri.strip_prefix("file://").unwrap_or(uri)))

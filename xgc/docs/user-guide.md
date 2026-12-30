@@ -617,10 +617,10 @@ cargo run --manifest-path xgc/Cargo.toml --locked --offline -p xgc-xtask -- chec
 
 1. 停止 Play 并保存当前场景。点右上角 **Export Game** 打开 **Build Profiles**。核对来源目录，点 **Build order** 查看完整顺序。**Dependencies** 显示全部登记的场景文件、输入映射和原生插件。**Template icon** 表示沿用程序模板图标。**Open Scene List** 可修改工程入口和顺序。先保存或取消场景列表、工程设置中的草稿。
 2. 点 **Edit Profile** 编辑下表中的应用名、版本、目录名、图标、启动场景、画质和诊断。**Save Profile** 将配置保存到工程根目录，之后可在编辑器和命令行复用。**Startup override** 标出本次构建实际使用的入口，工程入口保持不变。隐藏后可点底栏 **Build draft** 找回。另一窗口已改配置时，先记下自己的修改，再点 **Cancel → Reload** 核对磁盘值。
-3. 点 **Check Project** 做只读体检，核对场景、脚本、资源和问题数。展开 **Resolved references** 查看体检过的场景与预制体引用，点一行查看字段对应的文件路径与原始引用。缺失项可直接复制引用。模型、材质、音频和脚本挂载可点 **Locate Field** 定位到 Inspector，预制体内的引用可点 **Locate Source** 查看来源文件。跨关时可取消并保留原草稿。若提示引用变化，请重新体检。**Copy Log** 复制命令行日志。点 **Profile** 返回。输出目录默认在工程旁，从工具包打开的发布副本默认导出到工具包旁。可以用完整路径覆盖一次，成功后自动恢复默认位置。请选择新位置或本游戏先前的完好导出目录。
+3. 点 **Check Project** 做只读体检，核对场景、脚本、资源和问题数。展开 **Resolved references** 查看体检过的场景与预制体引用，点一行查看字段对应的文件路径与原始引用。缺失项可直接复制引用。模型、材质、音频和脚本挂载可点 **Locate Field** 定位到 Inspector，预制体内的引用可点 **Locate Source** 查看来源文件。跨关时可取消并保留原草稿。若提示引用变化，请重新体检。**Copy Log** 复制命令行日志。点 **Profile** 返回。输出目录默认在工程旁，从工具包打开的发布副本默认导出到与工具包同级的 Games 文件夹内。可以用完整路径覆盖一次，成功后自动恢复默认位置。请选择新位置或本游戏先前的完好导出目录。
 4. 导出会执行已保存的游戏代码，请先确认来源。原生插件须在启动编辑器时已获得明确授权。点 **Export** 调用同目录的 `xgc.exe` 和 `xgc-game.exe`，生成未签名的 64 位程序。可切到其他页签再回来查看体检、打包、试启动与发布的进度。遇到 **Failed at** 时按标明的阶段查看错误，修复后重新导出。调试时要一起构建 `xgc-cli`、`xgc-editor`、`xgc-player` 三个包。
-5. 看到 **Launch verified** 后，点 **Copy Path** 复制可执行文件位置。更新已有成品时可勾选 **Changes only** 核对本次新增、改变和移除的文件。**Package** 和 **Previous** 标识游戏内容包，单改程序版本时两者可相同。若导出失败，查看日志，修正后重试。
-6. 复制**整个玩家文件夹**。保留游戏程序、`package/`、`game.json`、`LICENSES.txt` 及签发时的 `package.sig`。游戏从程序所在目录读取内容，按游戏身份读取[存档和偏好](#用户数据与存档)。更新时也要一起更换程序和包。
+5. 看到 **Launch verified** 后，点 **Copy Path** 复制可执行文件位置。更新已有成品时可勾选 **Changes only** 核对本次新增、改变和移除的文件。`.xgpak/` 后的路径表示包内条目，计算安装大小时只计程序与资源包。**Package** 和 **Previous** 标识游戏内容包，单改程序版本时两者可相同。若导出失败，查看日志，修正后重试。
+6. 同时复制**游戏名.exe** 和 **游戏名.xgpak**，放在同一个文件夹，双击程序即可启动。保留原文件名，更新时一起替换。游戏按身份读取[存档和偏好](#用户数据与存档)。旧版散装目录请留作备份，另选空闲位置重新导出。
 
 #### 配置与命令行
 
@@ -641,11 +641,11 @@ if ($LASTEXITCODE) { throw '导出失败' }
 & .\xgc.exe export-game D:\Games\Harbor D:\Builds\Harbor-Signed --publisher-key D:\SigningKeys\publisher.pk8
 ```
 
-私钥保存在工程、输出和仓库外。只信任来自已核实渠道的程序。签发验证的是 `package`，程序自身及安装目录的其他文件不在该签名范围内。接收方使用独立取得的公钥[验签](#95-发布者签名)。签名缺失、内容替换或损坏时，已签发的游戏会拒绝启动。
+私钥保存在工程、输出和仓库外。接收方用独立取得的公钥执行 `xgc verify-package .\XGame.xgpak --publisher $public`，同目录需要配套程序。签名覆盖运行清单及登记的资源内容。程序、版本和许可的来源仍需通过独立渠道核实。启动器拒绝错配、损坏或缺少所需签名的包。
 
 导出先体检、组包，再用成品的 `--verify` 在隔离目录运行入口两步。旧版会保留在同级 `.xgc-game-previous-目录名`，下一次切换会轮换。已有目录身份不同、混入额外文件或内容被修改时，换一个新目录导出。不要把进度、密钥或其他资料放入这些目录。
 
-**交付前复查。** 把项目素材和插件的许可说明写进工程根的 UTF-8 `PROJECT-LICENSES.txt`。导出会将其与运行依赖、[内置字库许可](../crates/xgc-render/fonts/OFL.txt)一起写入 `LICENSES.txt`。一键构建的 Windows 模板和示例插件静态链接 VC 运行库。额外插件可能需要其他 DLL，请逐项核对依赖和许可。请另做[搬迁和玩家实窗验收](../acceptance/README.md#独立游戏导出)及目标机通关测试。
+**交付前复查。** 把项目素材和插件的许可说明写进工程根的 UTF-8 `PROJECT-LICENSES.txt`。导出会将其与运行依赖、[内置字库许可](../crates/xgc-render/fonts/OFL.txt)一起写入资源包。可在 PowerShell 运行 `& .\XGame.exe --licenses | Out-Host` 查看。一键构建的 Windows 模板和示例插件静态链接 VC 运行库。额外插件可能需要其他 DLL，请逐项核对依赖和许可。请另做[搬迁和玩家实窗验收](../acceptance/README.md#独立游戏导出)及目标机通关测试。
 
 ### 9.5 发布者签名
 

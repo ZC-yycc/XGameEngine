@@ -1,10 +1,14 @@
 //! 由签名清单定位并读取游戏包中的世界。窗口、命令行和切关使用同一路径。
 
 use std::fmt;
-use std::path::Path;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use xgc_asset::{publisher::PublisherProof, AssetPaths, CookContent, CookManifest, CookRuntime};
+use xgc_asset::{
+    game::Archive, publisher::PublisherProof, AssetPaths, CookContent, CookManifest, CookRuntime,
+};
 use xgc_base::scene_catalog::SceneFile;
 use xgc_render::MeshCache;
 use xgc_sim::InputMap;
@@ -47,12 +51,34 @@ struct CookedPlugins {
     files: Vec<VerifiedNativePlugin>,
 }
 
+fn prepare_plugins(assets: &AssetPaths, manifest: &CookManifest) -> Result<PathBuf, String> {
+    let scratch = crate::plugin_directory::create()?;
+    for plugin in manifest.content.native_plugins() {
+        for relative in plugin.paths() {
+            // 清单已拒绝越界和大小写冲突。仍只使用重新核对过的原文。
+            let bytes = assets.read_file(&assets.root().join(relative))?;
+            let target = scratch.join(relative);
+            fs::create_dir_all(target.parent().ok_or("插件路径无效")?)
+                .map_err(|e| e.to_string())?;
+            fs::File::create_new(target)
+                .and_then(|mut file| file.write_all(&bytes))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(scratch)
+}
+
 impl CookedPlugins {
-    fn audit(root: &Path, manifest: &CookManifest) -> Result<Option<Self>, String> {
+    fn audit(assets: &AssetPaths, manifest: &CookManifest) -> Result<Option<Self>, String> {
         let declared = manifest.content.native_plugins();
         if declared.is_empty() {
             return Ok(None);
         }
+        let scratch = assets
+            .is_archive()
+            .then(|| prepare_plugins(assets, manifest))
+            .transpose()?;
+        let root = scratch.as_deref().unwrap_or_else(|| assets.root());
         let (components, mut files) = audit_native_plugin_files(root, declared)
             .map_err(|err| format!("校验 cooked 原生插件失败：{err}"))?;
         for (plugin, file) in declared.iter().zip(&mut files) {
@@ -74,27 +100,52 @@ impl CookedSession {
         requested: Option<&str>,
         publisher: Option<&PublisherProof>,
     ) -> Result<(Self, String), CookedOpenError> {
+        if root.extension().is_some_and(|s| s == "xgpak") && !root.is_dir() {
+            let archive =
+                Archive::open(root, None).map_err(|e| CookedOpenError::Verification(vec![e]))?;
+            return Self::open_archive(archive, requested, publisher);
+        }
+        Self::load(requested, |select| {
+            xgc_asset::verify_manifest_with_file(root, publisher, select)
+        })
+    }
+
+    pub fn open_archive(
+        archive: Archive,
+        requested: Option<&str>,
+        publisher: Option<&PublisherProof>,
+    ) -> Result<(Self, String), CookedOpenError> {
+        Self::load(requested, |select| {
+            archive.verify(publisher, select).map(Some)
+        })
+    }
+
+    fn load(
+        requested: Option<&str>,
+        verify: impl FnOnce(
+            &mut dyn FnMut(&CookManifest) -> Option<&str>,
+        ) -> Result<Option<xgc_asset::VerifiedPackage>, Vec<String>>,
+    ) -> Result<(Self, String), CookedOpenError> {
         let mut selected = Err(CookedOpenError::AssetsOnly);
-        let (manifest, assets, selected_bytes) =
-            xgc_asset::verify_manifest_with_file(root, publisher, |manifest| {
-                let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
-                    return None;
-                };
-                match scene_catalog.select(requested) {
-                    Ok((file, identity)) => {
-                        selected = Ok((file.world.clone(), identity.to_owned()));
-                        Some(&file.world)
-                    }
-                    Err(error) => {
-                        selected = Err(CookedOpenError::Scene(error));
-                        None
-                    }
+        let (manifest, assets, selected_bytes) = verify(&mut |manifest| {
+            let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
+                return None;
+            };
+            match scene_catalog.select(requested) {
+                Ok((file, identity)) => {
+                    selected = Ok((file.world.clone(), identity.to_owned()));
+                    Some(&file.world)
                 }
-            })
-            .map_err(CookedOpenError::Verification)?
-            .ok_or(CookedOpenError::MissingManifest)?
-            .into_runtime();
-        let native = CookedPlugins::audit(root, &manifest)
+                Err(error) => {
+                    selected = Err(CookedOpenError::Scene(error));
+                    None
+                }
+            }
+        })
+        .map_err(CookedOpenError::Verification)?
+        .ok_or(CookedOpenError::MissingManifest)?
+        .into_runtime();
+        let native = CookedPlugins::audit(&assets, &manifest)
             .map_err(|err| CookedOpenError::Verification(vec![err]))?;
         let (path, scene) = selected?;
         let bytes = selected_bytes.ok_or_else(|| {
@@ -116,11 +167,6 @@ impl CookedSession {
 
     pub fn runtime(&self) -> &CookRuntime {
         &self.manifest.runtime
-    }
-
-    /// 启动程序核对本次打开的完整包，不重新读取磁盘上的清单。
-    pub fn package_signature(&self) -> &str {
-        &self.manifest.signature
     }
 
     pub fn input_map(&self) -> Result<Option<InputMap>, String> {
@@ -177,18 +223,17 @@ impl CookedSession {
             .as_ref()
             .map_or(&[][..], |native| native.files.as_slice());
         trust.attach_cooked(&mut runner, native_plugins, files)?;
-        let manifest = Arc::clone(&self.manifest);
-        let root = self.root().to_owned();
+        let assets = self.assets.clone();
         runner.set_scene_source(scene_catalog.clone(), scene, *next_entity_id, move |file| {
-            load_scene(&root, &manifest, file)
+            load_scene(&assets, file)
         });
         Ok((runner, meshes, input))
     }
 }
 
-fn load_scene(root: &Path, manifest: &CookManifest, file: &SceneFile) -> Result<WorldData, String> {
+fn load_scene(assets: &AssetPaths, file: &SceneFile) -> Result<WorldData, String> {
     // 读取时核对本次字节，校验后被改写的世界也不能进入固定步。
-    let bytes = manifest.read_verified_file(root, &file.world)?;
+    let bytes = assets.read_file(&assets.root().join(&file.world))?;
     decode_scene(&file.world, &bytes)
 }
 

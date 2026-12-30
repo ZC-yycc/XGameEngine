@@ -1,5 +1,6 @@
 """从仓库工程导出《破晓航线》，逐步对照源码与搬迁后发行包的游玩轨迹。"""
 import argparse
+import sys
 import csv
 import hashlib
 import itertools
@@ -12,6 +13,9 @@ import stat
 import subprocess
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from game_package import read_game
+
 PROJECT = Path(__file__).resolve().parents[3] / "projects/Dawnline"
 RIDGE = "scenes/Ridge.json"
 SUMMIT = "scenes/Summit.json"
@@ -22,13 +26,13 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def verify_font(export):
+def verify_font(export, notices):
     fonts = PROJECT.parents[1] / "xgc/crates/xgc-render/fonts"
     data = (fonts / "XGCUIFallback.otf").read_bytes()
     copies = (export / "Dawnline.exe").read_bytes().count(data)
     require(copies == 1, f"启动程序应内嵌一份回退字库，实际 {copies} 份")
     notice = (fonts / "OFL.txt").read_text(encoding="utf8")
-    notices = (export / "LICENSES.txt").read_text(encoding="utf8")
+    notices = notices.replace("\r\n", "\n")
     require("XGC UI Fallback" in notice and "SIL OPEN FONT LICENSE Version 1.1" in notice
             and notice in notices, "玩家包缺少回退字体的来源、版权或完整许可")
 
@@ -192,16 +196,12 @@ def main():
     execute(home, out / "editor.log", tools / "xgc-editor.exe", source, "--headless")
     export = out / "Dawnline-Windows"
     execute(home, out / "export.log", cli, "export-game", source, export)
-    manifest = json.loads((export / "game.json").read_bytes())
+    manifest = read_game(export, "Dawnline")
     game_id = manifest["game_id"]
     require(re.fullmatch("[0-9a-f]{32}", game_id) and manifest["entry"] == RIDGE,
             "游戏身份或入口不符")
-    require({p.name for p in export.iterdir()} ==
-            {"game.json", "Dawnline.exe", "LICENSES.txt", "package"}, "玩家包顶层有差异")
-    verify_font(export)
+    verify_font(export, manifest["notices"])
     install = files(export)
-    require({p.as_posix() for p in install} == set(manifest["files"]) | {"game.json"},
-            "文件清单和实际文件有差异")
     reports = replay(player, source, out / "source", game_id, args.gpu)
     require(files(source, project=True) == original == files(PROJECT, project=True),
             "检查、导出或游玩改动了工程")
@@ -209,7 +209,7 @@ def main():
     game, packet, digest = unpack_trial(export, install, out)
     verify = execute(out / "player", out / "verify.log", game / "Dawnline.exe", "--verify")
     require("verified " + manifest["package"] in verify, "独立启动程序未确认包摘要")
-    cooked = replay(player, game / "package", out / "package", game_id, args.gpu)
+    cooked = replay(player, game / "Dawnline.xgpak", out / "package", game_id, args.gpu)
     require(reports == cooked, "回放结果不同")
     for name in reports:
         artifacts = ["trace.txt"]

@@ -50,39 +50,32 @@ try {
             }
             $entries.Add($entry.FullName.Substring($prefix.Length), $entry)
         }
-        foreach ($required in 'Dawnline.exe', 'game.json', 'LICENSES.txt', 'package/cook.json') {
+        if ($entries.Count -ne 2) { throw '压缩包应只有两个文件' }
+        foreach ($required in 'Dawnline.exe', 'Dawnline.xgpak') {
             if (!$entries.ContainsKey($required)) { throw "压缩包缺失 $required" }
         }
 
         # 从安装目录枚举实际项。压缩包中的名称仅用作查表键，不拼到本机路径上。
-        $todo = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
-        $todo.Push($root)
-        $base = $root.FullName.TrimEnd('\').Length + 1
-        while ($todo.Count) {
-            foreach ($item in $todo.Pop().GetFileSystemInfos()) {
-                Assert-OrdinaryItem $item
-                $name = $item.FullName.Substring($base).Replace('\', '/')
-                if ($item -is [IO.DirectoryInfo]) {
-                    $todo.Push($item)
-                    continue
-                }
-                if (!$entries.ContainsKey($name)) { throw "安装目录多出 $name" }
-                $entry = $entries[$name]
-                if ($item.Length -ne $entry.Length) { throw "长度不同 $name" }
-                $content = $entry.Open()
-                try {
-                    $expected = Get-StreamDigest $content
-                } finally {
-                    $content.Dispose()
-                }
-                $installed = $item.OpenRead()
-                try {
-                    if ((Get-StreamDigest $installed) -ne $expected) { throw "内容不同 $name" }
-                } finally {
-                    $installed.Dispose()
-                }
-                [void] $entries.Remove($name)
+        foreach ($item in $root.GetFileSystemInfos()) {
+            Assert-OrdinaryItem $item
+            $name = $item.Name
+            if ($item -is [IO.DirectoryInfo]) { throw "安装目录多出 $name" }
+            if (!$entries.ContainsKey($name)) { throw "安装目录多出 $name" }
+            $entry = $entries[$name]
+            if ($item.Length -ne $entry.Length) { throw "长度不同 $name" }
+            $content = $entry.Open()
+            try {
+                $expected = Get-StreamDigest $content
+            } finally {
+                $content.Dispose()
             }
+            $installed = $item.OpenRead()
+            try {
+                if ((Get-StreamDigest $installed) -ne $expected) { throw "内容不同 $name" }
+            } finally {
+                $installed.Dispose()
+            }
+            [void] $entries.Remove($name)
         }
         if ($entries.Count) { throw "安装目录缺失 $($entries.Keys -join ', ')" }
         Write-Output "Dawnline OK  files=$($zip.Entries.Count)  SHA-256=$Sha256"

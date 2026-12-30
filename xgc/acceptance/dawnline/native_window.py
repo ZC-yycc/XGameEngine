@@ -6,7 +6,7 @@ from pathlib import Path
 import json
 import time
 
-from windows import U, require, settings, snapshot, test_window
+from windows import U, read_game, require, settings, snapshot, test_window
 from verify_settings import wait_for_language
 from window_capture import capture_client
 
@@ -28,7 +28,7 @@ def run(game, out):
     require(not out.is_relative_to(game), "输出必须在游戏目录以外")
     out.mkdir(parents=True, exist_ok=False)
     before = snapshot(game)
-    game_id = json.loads((game / "game.json").read_text(encoding="utf8"))["game_id"]
+    game_id = read_game(game, "Dawnline")["game_id"]
     exe = game / "Dawnline.exe"
     with test_window(exe, out, caption="Dawnline") as (proc, hwnd, guard, post, click):
         def key(vk):

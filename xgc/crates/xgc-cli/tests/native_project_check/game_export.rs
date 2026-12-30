@@ -94,15 +94,27 @@ fn game_export_relocates_verifies_and_preserves_the_last_good_build() {
             .unwrap()
     };
     success(build(&[]));
-    let receipt = fs::read_to_string(dir.join("game.json")).unwrap();
-    assert!(receipt.contains("1.2.3") && !receipt.contains("源码"));
-    assert!(fs::read_to_string(dir.join("LICENSES.txt"))
-        .unwrap()
-        .contains("sample-attribution"));
-    assert!(!dir.join("xgc.exe").exists() && !dir.join("project.xgc").exists());
-    let package = xgc_asset::verify_manifest(&dir.join("package"))
-        .unwrap()
+    let check_delivery = |dir: &Path| {
+        let mut entries = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect::<Vec<_>>();
+        entries.sort();
+        assert_eq!(entries, ["星 港.exe", "星 港.xgpak"]);
+    };
+    check_delivery(&dir);
+    let pak = dir.join("星 港.xgpak");
+    let archive = xgc_asset::game::Archive::open(&pak, None).unwrap();
+    assert_eq!(archive.version(), "1.2.3");
+    assert!(archive.publisher().is_none());
+    assert!(archive.notices().contains("sample-attribution"));
+    let notices = Command::new(dir.join("星 港.exe"))
+        .arg("--licenses")
+        .output()
         .unwrap();
+    assert!(notices.status.success());
+    assert_eq!(notices.stdout, archive.notices().as_bytes());
+    let package = archive.verify(None, |_| None).unwrap().manifest;
     assert_eq!(
         package.runtime.quality.preset,
         Some(xgc_base::render_settings::QualityPreset::Low)
@@ -127,11 +139,35 @@ fn game_export_relocates_verifies_and_preserves_the_last_good_build() {
     let publisher = xgc_asset::publisher::generate_key(&key).unwrap();
     let signed = || build(&["--publisher-key", key.to_str().unwrap()]);
     success(signed());
-    let proof =
-        xgc_asset::publisher::PublisherProof::read(&publisher, &dir.join("package.sig")).unwrap();
-    xgc_asset::verify_manifest_with_file(&dir.join("package"), Some(&proof), |_| None)
+    check_delivery(&dir);
+    let archive = xgc_asset::game::Archive::open(&pak, None).unwrap();
+    assert_eq!(archive.publisher(), Some(publisher.as_str()));
+    archive.verify(None, |_| None).unwrap();
+    let verify_publisher = |key: &str| {
+        Command::new(&cli)
+            .arg("verify-package")
+            .arg(&pak)
+            .args(["--publisher", key])
+            .output()
+            .unwrap()
+    };
+    success(verify_publisher(&publisher));
+    assert!(!verify_publisher(&"0".repeat(64)).status.success());
+    let nested = dir.join("inner");
+    assert!(!Command::new(&cli)
+        .arg("export-game")
+        .arg(&project)
+        .arg(&nested)
+        .status()
         .unwrap()
-        .unwrap();
+        .success());
+    assert!(!nested.exists());
+    let signed_bytes = fs::read(&pak).unwrap();
+    let old = previous.join("星 港.xgpak");
+    fs::copy(old, &pak).unwrap();
+    assert!(!verify(&dir).status.success());
+    assert!(!signed().status.success());
+    fs::write(&pak, &signed_bytes).unwrap();
     fs::write(dir.join("keep.txt"), "用户文件").unwrap();
     assert!(!signed().status.success());
     assert_eq!(
@@ -142,6 +178,19 @@ fn game_export_relocates_verifies_and_preserves_the_last_good_build() {
     fs::rename(&dir, &moved).unwrap();
     fs::rename(&project, root.0.join("offline")).unwrap();
     success(verify(&moved));
-    fs::remove_file(moved.join("package.sig")).unwrap();
+    let pak = moved.join("星 港.xgpak");
+    let mut damaged = signed_bytes.clone();
+    for i in [0, 8, 16, 80, 144, damaged.len() - 1] {
+        damaged[i] ^= 1;
+        fs::write(&pak, &damaged).unwrap();
+        assert!(!verify(&moved).status.success(), "未拒绝偏移 {i} 的损坏");
+        damaged[i] ^= 1;
+    }
+    fs::write(&pak, &damaged[..damaged.len() - 1]).unwrap();
+    assert!(!verify(&moved).status.success());
+    damaged.push(0);
+    fs::write(&pak, &damaged).unwrap();
+    assert!(!verify(&moved).status.success());
+    fs::remove_file(pak).unwrap();
     assert!(!verify(&moved).status.success());
 }

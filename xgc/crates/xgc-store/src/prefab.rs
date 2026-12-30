@@ -107,12 +107,31 @@ pub fn resolve_prefab(
     root: &Path,
     path: &Path,
     registry: &Registry,
+    guid_path: impl FnMut(&str) -> std::result::Result<PathBuf, String>,
+    identify_variant: impl FnMut(&Path) -> std::result::Result<String, String>,
+    read: impl FnMut(&Path) -> Result<Vec<u8>>,
+) -> Result<ResolvedPrefab> {
+    let root = root.canonicalize()?;
+    resolve_prefab_graph(
+        path,
+        registry,
+        |p| asset_path(&root, p),
+        guid_path,
+        identify_variant,
+        read,
+    )
+}
+
+/// 工程使用物理路径检查，运行包使用已验证的清单。两者共用继承、嵌套和循环判定。
+pub fn resolve_prefab_graph(
+    path: &Path,
+    registry: &Registry,
+    locate: impl Fn(&Path) -> Result<PathBuf>,
     mut guid_path: impl FnMut(&str) -> std::result::Result<PathBuf, String>,
     mut identify_variant: impl FnMut(&Path) -> std::result::Result<String, String>,
     mut read: impl FnMut(&Path) -> Result<Vec<u8>>,
 ) -> Result<ResolvedPrefab> {
-    let root = root.canonicalize()?;
-    let target = asset_path(&root, path)?;
+    let target = locate(path)?;
     let mut pending = vec![(target.clone(), None)];
     let mut visiting = BTreeSet::new();
     let mut completed = BTreeMap::<PathBuf, structure::Expansion>::new();
@@ -185,7 +204,7 @@ pub fn resolve_prefab(
             }
             if !paths.contains_key(reference) {
                 let file = guid_path(reference).map_err(StoreError::Format)?;
-                paths.insert(reference.to_owned(), asset_path(&root, &file)?);
+                paths.insert(reference.to_owned(), locate(&file)?);
             }
             dependencies.push(paths[reference].clone());
         }
