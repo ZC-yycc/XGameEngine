@@ -154,3 +154,68 @@ fn asset_browser_project_at_three_widths() {
         );
     }
 }
+
+#[test]
+#[ignore = "需要 GPU、已准备的 XGame 与 XGC_WINDOWS_OUTPUT。在工程副本增加 2100 项"]
+fn asset_browser_large_index_at_three_widths() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let scratch = super::Scratch::new();
+    let copy = scratch.0.join("Level");
+    EditorState::load(&root, false)
+        .unwrap()
+        .save_project_as(&copy)
+        .unwrap();
+    let folder = copy.join("Resources/Library");
+    std::fs::create_dir_all(&folder).unwrap();
+    for i in 0..2100 {
+        std::fs::write(folder.join(format!("sample-{i:04}.txt")), b"sample").unwrap();
+    }
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut app = EditorApp::new(EditorState::load(&copy, false).unwrap(), Default::default());
+        let mut frame = frames_at(width, height, std::time::Instant::now);
+        let shot = |tag: &str| out.join(format!("{tag}-{width}.png"));
+        let before = app.state.world().world_data();
+        app.content_open = Some(true);
+        for label in ["List", "Search assets"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(
+            &mut app,
+            vec![egui::Event::Text("concrete.mat".into())],
+            None,
+        );
+        press(width, &mut frame, &mut app, "Concrete.mat", None);
+        let path = "Resources/Materials/Concrete.mat";
+        assert!(
+            app.assets
+                .as_ref()
+                .unwrap()
+                .iter()
+                .position(|a| a.path == path)
+                .unwrap()
+                > 2000
+        );
+        assert_eq!(app.visible_asset(), Some(path));
+        press(
+            width,
+            &mut frame,
+            &mut app,
+            "Reset",
+            Some(&shot("filtered")),
+        );
+        let (view, _) = frame(&mut app, vec![], Some(&shot("revealed")));
+        text(&view, "Concrete.mat");
+        press(width, &mut frame, &mut app, "Grid", None);
+        for _ in 0..9 {
+            frame(&mut app, vec![], None);
+        }
+        let (view, _) = frame(&mut app, vec![], Some(&shot("tiles")));
+        text(&view, "Concrete.mat");
+        press(width, &mut frame, &mut app, "Materials", None);
+        let (view, _) = frame(&mut app, vec![], Some(&shot("reference")));
+        text(&view, "Concrete.mat");
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty() && !app.state.can_undo());
+    }
+}

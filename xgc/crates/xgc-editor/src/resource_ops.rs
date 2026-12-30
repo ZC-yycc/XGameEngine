@@ -569,12 +569,6 @@ impl EditorState {
         for rows in report.by_path.values_mut() {
             rows.sort_by_key(|r| r.entity.raw());
         }
-        if assets.len() == crate::assets_ops::MAX_ASSETS {
-            report.errors.push(format!(
-                "Reached the {} item limit. Some assets and prefabs may be missing.",
-                crate::assets_ops::MAX_ASSETS
-            ));
-        }
         for scene in self.scenes().filter(|s| Some(*s) != self.current_scene()) {
             report.stored(
                 slot,

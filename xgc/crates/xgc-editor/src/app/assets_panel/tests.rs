@@ -8,7 +8,7 @@ use xgc_store::{save_prefab, save_project, PrefabDefinition, ProjectContent, Pro
 use xgc_world::{Name, Parent, PrefabInstance, Transform, World};
 
 use super::super::EditorApp;
-use crate::{assets_ops::MAX_ASSETS, AssetKind, EditorState};
+use crate::{AssetKind, EditorState};
 
 mod views;
 
@@ -223,23 +223,23 @@ fn content_search_combines_path_and_kind_without_writing_the_project() {
 }
 
 #[test]
-fn assets_scan_is_bounded_deterministic_and_read_only() {
+fn assets_scan_is_complete_deterministic_and_read_only() {
     let project = Project::new();
     project.write("Assets/.hidden.lua");
     project.write("Assets/model.GLB.META");
     std::fs::create_dir(project.root().join("Assets/.cache")).unwrap();
     project.write("Assets/.cache/hidden.glb");
-    // 倒序创建让文件系统枚举顺序不能冒充排序；最后两条必须被截断。
-    for index in (0..MAX_ASSETS + 2).rev() {
+    // 倒序创建让文件系统枚举顺序不能冒充排序，末尾的文件也必须入库。
+    for index in (0..2_002).rev() {
         project.write(&format!("Assets/model-{index:04}.GLB"));
     }
     let sample = project.root().join("Assets/model-0000.GLB");
     let modified = sample.metadata().unwrap().modified().unwrap();
     let app = project.app();
     let assets = app.state.assets();
-    assert_eq!(assets.len(), MAX_ASSETS);
+    assert_eq!(assets.len(), 2_002);
     assert_eq!(assets[0].path, "Assets/model-0000.GLB");
-    assert_eq!(assets[MAX_ASSETS - 1].path, "Assets/model-1999.GLB");
+    assert_eq!(assets[2_001].path, "Assets/model-2001.GLB");
     assert!(assets.iter().all(|asset| asset.kind == AssetKind::Model));
     assert_eq!(assets, app.state.assets());
     assert_eq!(sample.metadata().unwrap().modified().unwrap(), modified);

@@ -8,8 +8,6 @@ use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
 
-pub(crate) const MAX_ASSETS: usize = 2000;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
     Model,
@@ -66,12 +64,11 @@ pub struct AssetEntry {
 pub(crate) struct Scan {
     pub files: Vec<AssetEntry>,
     pub folders: BTreeSet<String>,
-    pub truncated: bool,
     pub failed: Option<String>,
 }
 
 impl EditorState {
-    /// 扫描当前项目的内容目录；单场景 / 无项目时为空。结果去重、排序，最多 2000 条。
+    /// 扫描当前项目的内容目录；单场景 / 无项目时为空。完整清单去重、排序，界面只绘制可见行。
     pub fn assets(&self) -> Vec<AssetEntry> {
         self.collect_assets(false).files
     }
@@ -101,9 +98,6 @@ impl EditorState {
         let mut entries = Scan::default();
         let mut visited = BTreeSet::new();
         for dir in dirs {
-            if entries.truncated {
-                break;
-            }
             // 内容根也可能指向链接，不能只在递归子目录时跳过。
             if plain_directory(project.root(), &dir) {
                 walk(
@@ -122,9 +116,6 @@ impl EditorState {
                 .iter()
                 .filter_map(|s| normalize_project_relative(s).ok())
             {
-                if entries.truncated {
-                    break;
-                }
                 if plain_directory(project.root(), &dir) {
                     walk(
                         project.root(),
@@ -211,16 +202,12 @@ fn walk(
         return;
     };
     out.folders.insert(folder.clone());
-    // 先排序再截断，否则达到上限时，每次看到的资产取决于文件系统枚举顺序。
-    let Ok(mut children) = read.collect::<Result<Vec<_>, _>>() else {
-        out.failed = Some(folder);
-        return;
-    };
-    children.sort_by_key(|entry| entry.file_name());
-    for entry in children {
-        if out.truncated {
-            return;
-        }
+    // 排序统一在合并目录后进行，避免每个目录另存一份完整的文件项。
+    for entry in read {
+        let Ok(entry) = entry else {
+            out.failed = Some(folder.clone());
+            continue;
+        };
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
@@ -252,11 +239,6 @@ fn walk(
                 )
             {
                 continue;
-            }
-            // 只有确实遇到第一个被截断的文件才能标记清单不全。
-            if out.files.len() == MAX_ASSETS {
-                out.truncated = true;
-                break;
             }
             out.files.push(AssetEntry {
                 kind,

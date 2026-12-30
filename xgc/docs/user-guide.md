@@ -358,7 +358,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 5. 搜索 `roughness` 或 `roughness_override` 都能找到同一行。点字段名看实体保存的数值，右键 **Override** 可复制开关路径或查看开关详情。
 6. 在 **Content Browser** 选中材质，点 **References → Materials**。场景行可以点选定位，跨场景时会先确认未保存的修改。预制体行列出来源和实体，悬停查看字段。当前场景以草稿为准，其余登记场景和收录的预制体按磁盘内容统计。
 
-找不到材质时，在窗口点 **Find Broken**，或不选材质直接点 **References → Materials**。选中异常行后点属性栏的 **Broken reference** 重新绑定。外部文件有变动时先点 **Refresh**。目录最多收录 2000 项，未收录的路径也会列为异常，请核对工程目录和体检结果。浏览和取消都不会补写 `.meta`。已有有效元数据的材质按 GUID 绑定，无元数据的材质按项目相对路径绑定。
+找不到材质时，在窗口点 **Find Broken**，或不选材质直接点 **References → Materials**。选中异常行后点属性栏的 **Broken reference** 重新绑定。外部文件有变动时先点 **Refresh**。检索覆盖已登记目录的全部可见文件。清空检索时会回到新选中的文件，未重新选择则保留原滚动位置。出现 **Partial** 时先检查目录权限再刷新。浏览和取消都不会补写 `.meta`。已有有效元数据的材质按 GUID 绑定，无元数据的材质按项目相对路径绑定。
 
 ### 给 Bouncer 换模型
 

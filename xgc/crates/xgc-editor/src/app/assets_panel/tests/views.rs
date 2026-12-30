@@ -239,15 +239,17 @@ fn asset_browser_favorites_survive_reopen_and_reject_broken_preferences() {
 }
 
 #[test]
-fn asset_browser_scan_marks_only_actual_overflow() {
+fn asset_browser_refresh_includes_files_past_two_thousand() {
     let project = Project::new();
-    for i in 0..MAX_ASSETS {
+    for i in 0..2_000 {
         project.write(&format!("Assets/{i:04}.lua"));
     }
     let app = project.app();
-    assert!(!app.state.browser_assets().truncated);
+    assert_eq!(app.state.browser_assets().files.len(), 2_000);
     project.write("Assets/zz.lua");
-    assert!(app.state.browser_assets().truncated);
+    let scan = app.state.browser_assets();
+    assert_eq!(scan.files.len(), 2_001);
+    assert_eq!(scan.files.last().unwrap().path, "Assets/zz.lua");
 }
 
 #[test]
@@ -373,4 +375,88 @@ fn asset_browser_place_button_keeps_neighbor_click_target() {
     );
     click(&mut app, &ctx, other);
     assert_eq!(app.selected_asset.as_deref(), Some("Assets/B.wav"));
+}
+
+#[test]
+fn asset_browser_tail_material_resolves_after_move_and_refresh() {
+    use crate::resource_ops::Binding;
+    let project = Project::new();
+    for i in 0..2_010 {
+        project.write(&format!("Assets/{i:04}.txt"));
+    }
+    let guid = "guid://235b50780baf2866df65bddf31c31470";
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame/Resources/Materials");
+    let old = "Assets/zRiver.mat";
+    let new = "Assets/nested/zRiver.mat";
+    for ext in ["", ".meta"] {
+        std::fs::copy(
+            source.join(format!("Concrete.mat{ext}")),
+            project.root().join(format!("{old}{ext}")),
+        )
+        .unwrap();
+    }
+    let (mut app, ctx) = open(&project);
+    hit(&mut app, &ctx, "Search assets");
+    render(&mut app, &ctx, vec![egui::Event::Text("zRIVER".into())]);
+    hit(&mut app, &ctx, "zRiver.mat");
+    assert_eq!(app.visible_asset(), Some(old));
+    app.ensure_resources();
+    assert_eq!(
+        app.resources.as_ref().unwrap().reference(old).unwrap(),
+        guid
+    );
+    for ext in ["", ".meta"] {
+        std::fs::rename(
+            project.root().join(format!("{old}{ext}")),
+            project.root().join(format!("{new}{ext}")),
+        )
+        .unwrap();
+    }
+    hit(&mut app, &ctx, "Refresh");
+    assert!(app.selected_asset.is_none());
+    hit(&mut app, &ctx, "zRiver.mat");
+    assert_eq!(app.visible_asset(), Some(new));
+    app.ensure_resources();
+    let library = app.resources.as_ref().unwrap();
+    assert_eq!(library.resolve(Binding::Material, guid), Some(new));
+    assert!(library.reference(old).is_err());
+    assert!(!app.state.is_dirty() && !app.state.can_undo());
+}
+
+#[test]
+#[ignore = "手工测量固定查询连续重绘，串行运行"]
+fn asset_browser_steady_query_cost() {
+    let project = Project::new();
+    for i in 0..2_000 {
+        project.write(&format!("Assets/{i:04}.txt"));
+    }
+    let (mut app, ctx) = open(&project);
+    app.asset_query = "1999.txt".into();
+    let first = render(&mut app, &ctx, vec![]);
+    text_position(&first, "1999.txt");
+    let now = std::time::Instant::now();
+    for _ in 0..100 {
+        render(&mut app, &ctx, vec![]);
+    }
+    eprintln!("100 次固定检索重绘 {:?}", now.elapsed());
+}
+
+#[test]
+fn asset_browser_reset_reveals_the_filtered_selection_below_the_fold() {
+    let project = Project::new();
+    for i in 0..120 {
+        project.write(&format!("Assets/{i:04}.txt"));
+    }
+    project.write("Assets/Zulu.lua");
+    let (mut app, ctx) = open(&project);
+    hit(&mut app, &ctx, "Search assets");
+    render(&mut app, &ctx, vec![egui::Event::Text("zulu".into())]);
+    hit(&mut app, &ctx, "Zulu.lua");
+    hit(&mut app, &ctx, "Reset");
+    render(&mut app, &ctx, vec![]);
+    let view = render(&mut app, &ctx, vec![]);
+    let pos = text_position(&view, "Zulu.lua");
+    assert!(pos.y < 700.);
+    assert_eq!(app.visible_asset(), Some("Assets/Zulu.lua"));
 }

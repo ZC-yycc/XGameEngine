@@ -21,12 +21,48 @@ pub(super) struct Browser {
     folders: folders::Folders,
     labels: HashMap<String, String>,
     previews: previews::Previews,
-    truncated: bool,
+    filter: Option<Filter>,
+    rows: Vec<usize>,
     incomplete: bool,
     reveal: Option<String>,
+    picked_in_filter: bool,
+}
+
+#[derive(PartialEq)]
+struct Filter {
+    query: String,
+    folder: String,
+    kinds: BTreeSet<AssetKind>,
+    visit: Option<String>,
 }
 
 impl Browser {
+    // 计数和虚拟列表共用同一批下标。只在筛选条件变化或换清单时遍历路径。
+    fn update_rows(&mut self, files: &[AssetEntry], query: &str, visit: Option<&str>) {
+        let key = Filter {
+            query: query.to_owned(),
+            folder: self.folders.current.clone(),
+            kinds: self.kinds.clone(),
+            visit: visit.map(str::to_owned),
+        };
+        if self.filter.as_ref() == Some(&key) {
+            return;
+        }
+        self.rows.clear();
+        if let Some(path) = visit {
+            if let Ok(index) = files.binary_search_by(|f| f.path.as_str().cmp(path)) {
+                self.rows.push(index);
+            }
+        } else {
+            for (index, file) in files.iter().enumerate() {
+                if self.matches(&file.path, file.kind, query) {
+                    self.rows.push(index);
+                }
+            }
+        }
+        self.filter = Some(key);
+    }
+
     pub(super) fn minimum_height(&self) -> f32 {
         // 导航栏与引用操作可能分成三行，仍保留一整行卡片和可操作的目录树。
         if self.folders.open {
@@ -91,12 +127,6 @@ impl EditorApp<'_> {
                 format!("{count} {noun} · Partial"),
                 "Some folders were unavailable. Check access and refresh.",
             )
-        } else if self.browser.truncated {
-            (
-                GOLD,
-                format!("{count}+ assets"),
-                "Scan limit reached. The index does not include every asset.",
-            )
         } else {
             (
                 MUTED,
@@ -156,7 +186,7 @@ impl EditorApp<'_> {
         }
     }
 
-    fn browser_header(&mut self, ui: &mut Ui) {
+    fn browser_header(&mut self, ui: &mut Ui) -> egui::Rect {
         let width = ui.available_width();
         let one = width >= 1080.;
         let tight = width < 605.;
@@ -201,7 +231,14 @@ impl EditorApp<'_> {
             {
                 self.asset_query.clear();
                 self.browser.kinds.clear();
-                self.browser.reveal = None;
+            }
+            // 未在筛选结果中重新选择时，交给原滚动区逐像素恢复，不能将旧选择吸到行首。
+            if filters
+                && self.asset_query.is_empty()
+                && self.browser.kinds.is_empty()
+                && std::mem::take(&mut self.browser.picked_in_filter)
+            {
+                self.browser.reveal = self.selected_asset.clone();
             }
             if tool(ui, Icon::Refresh, "Refresh", INK, false).clicked() {
                 self.refresh_assets();
@@ -225,30 +262,7 @@ impl EditorApp<'_> {
         if self.browser.folders.open {
             self.browser.folders.bar(ui, &mut self.status);
         }
-        let query = self.asset_query.trim().to_lowercase();
-        let files = self.assets.as_deref().unwrap_or_default();
-        let n = files
-            .iter()
-            .filter(|a| self.browser.matches(&a.path, a.kind, &query))
-            .count();
-        let (mark, color) = if self.browser.truncated {
-            ("+", GOLD)
-        } else {
-            ("", MUTED)
-        };
-        ui.painter().text(
-            counter.left_center(),
-            egui::Align2::LEFT_CENTER,
-            format!("{n} / {}{mark}", files.len()),
-            egui::FontId::proportional(12.),
-            color,
-        );
-        ui.interact(counter, ui.id().with("hits"), egui::Sense::hover())
-            .on_hover_text(if self.browser.truncated {
-                "Matching / indexed. Scan limit reached. Some files are missing from this list."
-            } else {
-                "Matching / indexed files"
-            });
+        counter
     }
 
     pub(super) fn assets_panel(&mut self, ui: &mut Ui) {
@@ -260,11 +274,12 @@ impl EditorApp<'_> {
         }
         ui.set_min_width(ui.available_width());
         self.browser.previews.poll(ui.ctx());
-        if self.source_visit.is_some() {
+        let counter = if self.source_visit.is_some() {
             ui.horizontal(|ui| self.source_header(ui));
+            None
         } else {
-            self.browser_header(ui);
-        }
+            Some(self.browser_header(ui))
+        };
         if self.source_visit.is_none() && self.browser.folders.open {
             egui::SidePanel::left(ui.id().with("browser-folders"))
                 .frame(egui::Frame::none().fill(PANEL))
@@ -272,24 +287,39 @@ impl EditorApp<'_> {
                 .default_width(176.)
                 .show_inside(ui, |ui| self.browser.folders.tree(ui));
         }
-        self.asset_files(ui);
+        self.asset_files(ui, counter);
     }
 
-    fn asset_files(&mut self, ui: &mut Ui) {
+    fn asset_files(&mut self, ui: &mut Ui, counter: Option<egui::Rect>) {
         let query = self.asset_query.trim().to_lowercase();
         let visit = self.source_visit.as_ref().map(|v| v.path.as_str());
-        let files: Vec<_> = self
-            .assets
-            .iter()
-            .flatten()
-            .filter(|a| {
-                if let Some(path) = visit {
-                    return a.path == path;
-                }
-                self.browser.matches(&a.path, a.kind, &query)
-            })
-            .collect();
-        if files.is_empty() {
+        let files = self.assets.as_deref().unwrap_or_default();
+        self.browser.update_rows(files, &query, visit);
+        let matches = &self.browser.rows;
+        if let Some(rect) = counter {
+            let (mark, color, hint) = if self.browser.incomplete {
+                (
+                    "*",
+                    GOLD,
+                    "Partial index. Check directory access and refresh.",
+                )
+            } else {
+                ("", MUTED, "Matching / indexed files")
+            };
+            let label = format!("{} / {}{mark}", matches.len(), files.len());
+            ui.painter()
+                .with_clip_rect(rect.intersect(ui.clip_rect()))
+                .text(
+                    rect.left_center(),
+                    egui::Align2::LEFT_CENTER,
+                    &label,
+                    egui::FontId::proportional(12.),
+                    color,
+                );
+            ui.interact(rect, ui.id().with("hits"), egui::Sense::hover())
+                .on_hover_text(format!("{label}   {hint}"));
+        }
+        if matches.is_empty() {
             ui.colored_label(MUTED, "No matching assets");
             return;
         }
@@ -321,7 +351,7 @@ impl EditorApp<'_> {
             .auto_shrink([false, false]);
         if visit.is_none() {
             if let Some(path) = self.browser.reveal.take() {
-                if let Some(index) = files.iter().position(|a| a.path == path) {
+                if let Ok(index) = matches.binary_search_by(|&i| files[i].path.cmp(&path)) {
                     scroll = scroll.vertical_scroll_offset((index / cols) as f32 * (height + gap));
                 }
             }
@@ -336,12 +366,13 @@ impl EditorApp<'_> {
             locating: visit.is_some(),
         };
         let mut action = None;
-        scroll.show_rows(ui, height, files.len().div_ceil(cols), |ui, rows| {
+        scroll.show_rows(ui, height, matches.len().div_ceil(cols), |ui, rows| {
             for row in rows {
                 ui.horizontal(|ui| {
-                    for asset in files.iter().skip(row * cols).take(cols) {
+                    for &index in matches.iter().skip(row * cols).take(cols) {
+                        let asset = &files[index];
                         if let Some(op) = view.tile(ui, asset, size) {
-                            action = Some((op, (*asset).clone()));
+                            action = Some((op, asset.clone()));
                         }
                     }
                 });
@@ -354,6 +385,8 @@ impl EditorApp<'_> {
             }
             self.placement = None;
             self.source_visit = None;
+            self.browser.picked_in_filter =
+                !self.asset_query.is_empty() || !self.browser.kinds.is_empty();
             self.selected_asset = Some(asset.path.clone());
             match pick {
                 tiles::Pick::Place => {
@@ -369,6 +402,7 @@ impl EditorApp<'_> {
                     self.browser.folders.visit(folders::parent(&asset.path));
                     self.asset_query.clear();
                     self.browser.kinds.clear();
+                    self.browser.picked_in_filter = false;
                     self.browser.reveal = Some(asset.path.clone());
                 }
                 tiles::Pick::Select if asset.kind == AssetKind::Prefab && !self.precise_open() => {
@@ -413,7 +447,7 @@ impl EditorApp<'_> {
         self.browser.folders.refresh(scan.folders, file);
         self.browser.labels = tiles::distinguish(&scan.files);
         self.browser.previews = previews::Previews::new(self.browser.capture);
-        self.browser.truncated = scan.truncated;
+        self.browser.filter = None;
         self.browser.incomplete = incomplete;
         self.assets = Some(scan.files);
     }
