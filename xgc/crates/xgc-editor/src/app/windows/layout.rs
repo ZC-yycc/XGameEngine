@@ -159,6 +159,7 @@ pub(super) struct Controls {
     pub(super) columns: bool,
     path: Option<PathBuf>,
     pending: Option<Command>,
+    resize: Option<Resize>,
 }
 
 impl Controls {
@@ -219,6 +220,7 @@ impl EditorApp<'_> {
             columns: false,
             path: Some(path),
             pending: Some(Command::Startup),
+            resize: None,
         };
     }
 
@@ -298,5 +300,112 @@ impl EditorApp<'_> {
             }
         };
         self.status = Some(message.into());
+    }
+}
+
+// 只记录正在调整的分隔线，不重载整份布局，避免重建页签或触发编辑命令。
+enum Resize {
+    Views(f32),
+    Panel {
+        id: Id,
+        axis: usize,
+        original: PanelState,
+    },
+}
+
+impl Resize {
+    fn start(ctx: &Context, handle: Id, fraction: f32) -> Option<Self> {
+        if handle == crate::app::game::split_id() {
+            return Some(Self::Views(fraction));
+        }
+        // egui 0.30 的 SidePanel 和 TopBottomPanel 用同一规则注册分隔线。
+        let (id, axis) = PANELS
+            .into_iter()
+            .chain([("work-left", 0)])
+            .map(|(name, axis)| (Id::new(name), axis))
+            .find(|(id, _)| id.with("__resize") == handle)?;
+        Some(Self::Panel {
+            id,
+            axis,
+            original: PanelState::load(ctx, id)?,
+        })
+    }
+}
+
+impl EditorApp<'_> {
+    pub(in crate::app) fn track_resize(&mut self, ctx: &Context, interrupted: bool) {
+        let drag = &mut self.windows.layout.resize;
+        if let Some(handle) = ctx.drag_started_id() {
+            if drag.is_none() {
+                *drag = Resize::start(ctx, handle, self.game.fraction);
+            }
+        }
+        if drag.is_none() {
+            return;
+        }
+        if interrupted || ctx.input_mut(|i| i.consume_key(i.modifiers, egui::Key::Escape)) {
+            ctx.stop_dragging();
+            match drag.take().unwrap() {
+                Resize::Views(fraction) => self.game.fraction = fraction,
+                Resize::Panel { id, original, .. } => {
+                    ctx.data_mut(|d| d.insert_persisted(id, original))
+                }
+            }
+            ctx.request_repaint();
+        } else if ctx.dragged_id().is_none() {
+            *drag = None;
+        }
+    }
+
+    pub(in crate::app) fn resize_hint(&self, ctx: &Context) {
+        use crate::app::theme::{BLUE, FIELD, INK};
+        let Some(drag) = &self.windows.layout.resize else {
+            return;
+        };
+        let Some(pointer) = ctx.pointer_interact_pos() else {
+            return;
+        };
+        let label = match drag {
+            Resize::Views(_) => {
+                let first = (100. * self.game.fraction).round() as u32;
+                let game = if self.game.dock.game_first() {
+                    first
+                } else {
+                    100 - first
+                };
+                format!("Scene {}%   Game {game}%", 100 - game)
+            }
+            Resize::Panel { id, axis, .. } => {
+                let Some(panel) = PanelState::load(ctx, *id) else {
+                    return;
+                };
+                let name = if *axis == 0 { "Width" } else { "Height" };
+                format!("{name} {:.0} pt", panel.size()[*axis])
+            }
+        };
+        // 提示只绘制，不参与命中测试，也不能在屏幕边缘盖住鼠标。
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::new("resize-feedback"),
+        ));
+        let text = painter.layout_no_wrap(
+            format!("{label}    Esc to cancel"),
+            egui::FontId::proportional(13.),
+            INK,
+        );
+        let inset = egui::vec2(9., 5.);
+        let size = text.size() + 2. * inset;
+        let screen = ctx.screen_rect().shrink(5.);
+        let mut pos = pointer + egui::vec2(16., -size.y - 16.);
+        if pos.x + size.x > screen.right() {
+            pos.x = pointer.x - size.x - 16.;
+        }
+        if pos.y < screen.top() {
+            pos.y = pointer.y + 16.;
+        }
+        let rect = egui::Rect::from_min_size(pos.max(screen.min), size);
+        painter.rect_filled(rect, 4., FIELD);
+        painter.rect_stroke(rect, 4., egui::Stroke::new(1., BLUE));
+        painter.galley(rect.min + inset, text, INK);
     }
 }

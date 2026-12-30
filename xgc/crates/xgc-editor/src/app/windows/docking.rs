@@ -427,7 +427,7 @@ impl EditorApp<'_> {
             && ui.rect_contains_pointer(ui.max_rect())
             && !ui.ctx().wants_keyboard_input()
             && !crate::app::toolbar::menu_open(ui.ctx())
-            && !egui::DragAndDrop::has_any_payload(ui.ctx())
+            && !crate::app::toolbar::dragging(ui.ctx())
         {
             ui.input_mut(|i| {
                 if i.consume_key(egui::Modifiers::CTRL, egui::Key::PageDown) {
@@ -513,6 +513,7 @@ pub(super) fn zoom_shortcut(ui: &Ui) -> bool {
     ui.rect_contains_pointer(ui.max_rect())
         && !ui.ctx().wants_keyboard_input()
         && !crate::app::toolbar::menu_open(ui.ctx())
+        && !crate::app::toolbar::dragging(ui.ctx())
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::Space))
 }
 

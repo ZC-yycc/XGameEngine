@@ -748,9 +748,10 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/targ
 按[个人布局](#个人布局)准备好 XGame、同级的 Dawnline 和项目外截图目录。在仓库根目录执行。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored left_dock_ dock_edges_ independent_tabs_ preview_boundary_ resident_panels_ view_close_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resize_guard_ left_dock_ dock_edges_ independent_tabs_ preview_boundary_ resident_panels_ view_close_
 ```
 
+- [分隔线与失焦](../../crates/xgc-editor/src/app/hierarchy_tests/edges/resize.rs)逐档核对 `drag-protected`、`draft-start`、`panel-resizing`、`panel-cancel`。拖动 Hierarchy 时按 Delete 保留 Hood，Scene List 收窄 30 点后取消，选择和场景名草稿保持。另验底栏、右栏和反向左右分屏，在 `split-start`、`split-resizing`、`split-cancel` 核对比例和暂停步号。用临时关卡检查拖动及松手时保存不写盘，松手后重新按键可保存。失焦同帧放下不得移动页签、改变父级或替换音源，恢复焦点后可重试并撤销。
 - [三个工具区](../../crates/xgc-editor/src/app/hierarchy_tests/edges/left.rs)对照 `left-target`、`left-tool` 和 `left-resized`。Scene List 拖到左侧后向内收窄 30 点，将 Project Settings 放到右侧，底部保留 Editor Preferences。比对 `three` 和 `three-loaded` 的视口及活动工具。在 `three-paused` 单步，切回 `tree-back` 时游戏帧和输入焦点不变。窄屏另验场景排序后取消、定位资源并返回，核对三组内容与场景名草稿。
 - [分别关闭和找回](../../crates/xgc-editor/src/app/hierarchy_tests/edges.rs)在选中 Scene 页签时只关该页，保存布局并重新启动编辑会话，确认没有残留 Scene 页签。再找回 Scene，关闭未选中的 Game。三档核对 `split-close`、`game-only`、`scene-back`、`scene-only`、`both-back`，反复开关均不推进暂停帧或抢走键盘。
 - [菜单回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/panels.rs)在三档外另测 960×600 和 1280 宽的 600、679、680 三种高度。对照 `window-宽x高.png`，首尾行完整，点击原按钮能收起。重开后从最末行把 Play Log 停到下方，再从首行打开 Game，世界数据应保持原样。

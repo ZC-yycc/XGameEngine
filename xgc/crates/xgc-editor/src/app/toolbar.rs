@@ -27,6 +27,13 @@ pub(super) fn menu_open(ctx: &egui::Context) -> bool {
     })
 }
 
+// 起手帧工具栏先于拖动源绘制，放手帧 egui 已经结束拖动。两端都要隔离按键。
+pub(super) fn dragging(ctx: &egui::Context) -> bool {
+    ctx.dragged_id().is_some()
+        || ctx.drag_stopped_id().is_some()
+        || egui::DragAndDrop::has_any_payload(ctx)
+}
+
 impl EditorApp<'_> {
     fn action(&mut self, action: Action) {
         if self.state.is_playing() || self.prompt.is_some() {
@@ -95,6 +102,9 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) {
                 self.cancel_hud_drag();
             }
+            return;
+        }
+        if dragging(ctx) {
             return;
         }
         let game_focus = super::game::Game::keyboard_focus(ctx);

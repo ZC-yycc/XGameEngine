@@ -53,6 +53,18 @@ impl EditorApp<'_> {
         super::clicks::begin(ctx);
         let was_game = self.game.active;
         self.update_drag(ctx);
+        // 焦点丢失和松手可能同帧送达，甚至同帧又聚焦。必须在任何接收区处理放下之前取消。
+        let interrupted = ctx.input(|i| {
+            !i.focused
+                || i.events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::WindowFocused(false)))
+        });
+        if interrupted && egui::DragAndDrop::has_any_payload(ctx) {
+            egui::DragAndDrop::clear_payload(ctx);
+            ctx.stop_dragging();
+        }
+        self.track_resize(ctx, interrupted);
         self.apply_layout_command(ctx);
         self.begin_windows(ctx);
         self.windows.poll_replay(ctx);
@@ -199,6 +211,7 @@ impl EditorApp<'_> {
                 self.view_targets(ctx, viewport);
             });
         self.panel_targets(ctx, panel_bounds);
+        self.resize_hint(ctx);
         feedback.draw(self);
         self.floating_precise(ctx);
         self.finish_picker_frame();

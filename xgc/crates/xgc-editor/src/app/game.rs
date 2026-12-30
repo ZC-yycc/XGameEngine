@@ -61,6 +61,10 @@ pub(super) struct Game {
     stale: bool,
 }
 
+pub(super) fn split_id() -> egui::Id {
+    egui::Id::new("xgc-game-split")
+}
+
 pub(super) struct ViewDrag(pub bool);
 
 pub(super) fn view_handle(title: egui::Response, game: bool) -> egui::Response {
@@ -155,11 +159,7 @@ impl Game {
         divider.min[axis] = center - 3.;
         divider.max[axis] = center + 3.;
         let response = ui
-            .interact(
-                divider,
-                ui.id().with("game-split"),
-                egui::Sense::click_and_drag(),
-            )
+            .interact(divider, split_id(), egui::Sense::click_and_drag())
             .on_hover_cursor(if horizontal {
                 egui::CursorIcon::ResizeHorizontal
             } else {
