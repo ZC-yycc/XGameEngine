@@ -300,7 +300,7 @@ function Write-XgcLaunchers([string]$Dir, [string]$Trust, [string]$Publisher) {
         '启动器只授权随构建提供的行为 DLL 与插件描述，文件改变时请重新构建。'
         '将本目录完整复制到新位置即可搬迁。'
         '命令行体检：xgc.exe check projects\XGame'
-        ('导出独立游戏：xgc.exe export-game projects\XGame ..\XGame-Windows --trust-native-plugin ' + $Trust)
+        ('导出独立游戏：xgc.exe export-game projects\XGame ..\Games\XGame-Windows --trust-native-plugin ' + $Trust)
         ('MCP 标准输入输出：xgc.exe mcp --project projects\XGame --trust-native-plugin ' + $Trust)
     )
     if ($Publisher) { $help += "包签名使用发布者公钥 $Publisher，请通过独立渠道核对。" }
@@ -342,6 +342,13 @@ function New-XgcRelease([string]$Dist, [string]$Bin, [string]$Project, [string]$
         Write-XgcLaunchers $stage $trust $publisher
         Write-XgcReceipt $stage $id $trust $publisher $hash
         Publish-XgcRelease $Dist $stage $Bin
+        # 工具和玩家成品各自轮换。玩家目录不含开发工具、工程或分离签名。
+        $live = Join-Path $Dist 'XGC'
+        $delivery = Join-Path $Dist 'Games\XGame-Windows'
+        $export = @('export-game', (Join-Path $live 'projects\XGame'), $delivery, '--trust-native-plugin', $trust)
+        if ($Key) { $export += @('--publisher-key', $Key) }
+        $null = Invoke-Xgc (Join-Path $live 'xgc.exe') $export
+        Write-Host "玩家版已就绪。$delivery\XGame.exe 和 XGame.xgpak"
         Write-Host "发布完成。$Dist\XGC\Open-Editor.cmd 及 Play-XGame.cmd 已就绪。"
     } finally { $lock.Dispose() }
 }

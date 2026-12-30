@@ -9,7 +9,8 @@ pub use preview::{instance_overrides, PrefabChange};
 
 use std::path::{Path, PathBuf};
 
-use xgc_asset::AssetCatalog;
+use std::sync::Arc;
+use xgc_asset::{AssetCatalog, AssetPaths};
 use xgc_base::path::{normalize_project_relative, parse_guid_reference};
 use xgc_store::{is_prefab_path, resolve_prefab, ResolvedPrefab, StoreError};
 use xgc_world::{Registry, WorldData};
@@ -70,7 +71,8 @@ pub fn canonical_prefab_path(path: &Path) -> Result<PathBuf, String> {
 
 pub struct ProjectPrefabs {
     root: PathBuf,
-    catalog: AssetCatalog,
+    catalog: Arc<AssetCatalog>,
+    package: Option<AssetPaths>,
 }
 
 impl ProjectPrefabs {
@@ -80,7 +82,22 @@ impl ProjectPrefabs {
             .canonicalize()
             .map_err(|err| format!("读取项目根目录失败：{err}"))?;
         let catalog = xgc_asset::scan(&root).map_err(|err| err.to_string())?;
-        Ok(Self { root, catalog })
+        Ok(Self {
+            root,
+            catalog: Arc::new(catalog),
+            package: None,
+        })
+    }
+
+    pub(crate) fn from_assets(assets: &AssetPaths) -> Result<Self, String> {
+        match assets.package_catalog() {
+            Some(catalog) => Ok(Self {
+                root: assets.root().into(),
+                catalog: Arc::clone(catalog),
+                package: Some(assets.clone()),
+            }),
+            None => Self::new(assets.root()),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -88,6 +105,16 @@ impl ProjectPrefabs {
     }
 
     pub fn path(&self, input: &Path) -> Result<PathBuf, String> {
+        if let Some(assets) = &self.package {
+            let relative = project_relative(input.strip_prefix(&self.root).unwrap_or(input))?;
+            let path = assets
+                .resolve_direct(&relative)
+                .map_err(|e| e.to_string())?;
+            if !is_prefab_path(&path) {
+                return Err(format!("预制体路径须以 .prefab.json 结尾：{relative}"));
+            }
+            return Ok(path);
+        }
         let path = if input.is_absolute() {
             canonical_prefab_path(input)?
         } else {
@@ -136,8 +163,9 @@ impl ProjectPrefabs {
     }
 
     pub fn load(&self, path: &Path, registry: &Registry) -> Result<ResolvedPrefab, String> {
-        self.resolve(path, registry, |path| {
-            std::fs::read(path).map_err(StoreError::Io)
+        self.resolve(path, registry, |path| match &self.package {
+            Some(assets) => assets.read_file(path).map_err(StoreError::Format),
+            None => std::fs::read(path).map_err(StoreError::Io),
         })
         .map_err(|err| format!("读取预制体 {} 失败：{err}", path.display()))
     }
@@ -162,14 +190,20 @@ impl ProjectPrefabs {
         registry: &Registry,
         read: impl FnMut(&Path) -> Result<Vec<u8>, StoreError>,
     ) -> Result<ResolvedPrefab, StoreError> {
-        resolve_prefab(
-            &self.root,
-            path,
-            registry,
-            |guid| self.catalog.resolve_unique(guid).map(Path::to_path_buf),
-            |path| self.catalog.unique_reference_for_path(path),
-            read,
-        )
+        let base = |guid: &str| self.catalog.resolve_unique(guid).map(Path::to_path_buf);
+        let identify = |path: &Path| self.catalog.unique_reference_for_path(path);
+        if self.package.is_some() {
+            xgc_store::resolve_prefab_graph(
+                path,
+                registry,
+                |p| self.path(p).map_err(StoreError::Format),
+                base,
+                identify,
+                read,
+            )
+        } else {
+            resolve_prefab(&self.root, path, registry, base, identify, read)
+        }
     }
 
     fn flat_source(&self, path: &Path) -> Result<String, String> {
@@ -182,10 +216,13 @@ impl ProjectPrefabs {
         }
         let mut sidecar = path.as_os_str().to_os_string();
         sidecar.push(".meta");
-        if !Path::new(&sidecar)
-            .try_exists()
-            .map_err(|err| format!("读取预制体元数据失败：{err}"))?
-        {
+        let present = match &self.package {
+            Some(assets) => assets.resolve_direct(&format!("{relative}.meta")).is_ok(),
+            None => Path::new(&sidecar)
+                .try_exists()
+                .map_err(|err| format!("读取预制体元数据失败：{err}"))?,
+        };
+        if !present {
             return Ok(relative);
         }
         let guid = self

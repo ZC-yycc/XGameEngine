@@ -39,7 +39,7 @@
 | `render-frame` | `<世界.json> <out.ppm> [资产根] [宽] [高] [帧数]` | 渲染单帧到 PPM（与门禁共用渲染路径） |
 | `cook` | `<项目根> <输出目录> [--delta-from 基包清单]` | 生成资产包或[增量](#增量传输目录) |
 | `pack` | `<项目根或 project.xgc> <输出目录>` 或 `<世界.json> <项目根> <输出目录>`，均可追加 `--delta-from 基包清单` | 生成含二进制世界、清单和声明的原生插件文件的完整包或增量 |
-| `run-cooked` | `<输出目录> [帧数] [--scene 场景] [--publisher 公钥 签名文件] [--trust-native-plugin …]…` | 无头运行整包，核对文件、指定的发布者及插件授权 |
+| `run-cooked` | `<组包目录或游戏.xgpak> [帧数] [--scene 场景] [--publisher 公钥 签名文件] [--trust-native-plugin …]…` | 无头运行整包，核对文件、指定的发布者及插件授权 |
 | `gpu-env` | `[参考目录]` | 探测/对照 GPU 适配器与驱动指纹（供 `gate` 参考） |
 | `gpu-probe` | 无参数（见源码） | GPU 能力探测诊断 |
 | `mesh-probe` | `<glb 路径>` | 模型解析/包围盒诊断 |
@@ -55,13 +55,13 @@
 | `image-diff` | `<参考图> <待测图> [阈值] [report]` | 两图差异/分桶报告 |
 | `parity` | `<参考图> <待测图> [结构性上限%] [内部结构性上限%]` | 轮廓 1px 带 vs 内部的差异拆分门禁 |
 | `export` | `<路径>` | 导出内置演示世界到世界 JSON |
-| `export-game` | `<工程> [输出目录] [--publisher-key <私钥>] [--trust-native-plugin <DLL摘要:描述摘要>]…` | Windows x64 [独立导出](user-guide.md#导出-windows-独立游戏)，成功输出 `export-game:` 和程序路径。参数错误返回 2，导出或复验失败返回 1。 |
+| `export-game` | `<工程> [输出目录] [--publisher-key <私钥>] [--trust-native-plugin <DLL摘要:描述摘要>]…` | Windows x64 [独立导出](user-guide.md#导出-windows-独立游戏)，成功输出 `package=` 及运行清单摘要、`export-game:` 和程序路径。参数错误返回 2，导出或复验失败返回 1。 |
 | `import` | `<路径>` | 读取世界 JSON、恢复并打印实体数/revision/hash |
 | `render-graph` | 无 | 打印渲染图/资源与 pass 诊断 |
 | `bench` | 无（建议 release） | 吞吐/基准测量 |
 | `publisher-keygen` | `<新私钥文件>` | 创建发布端密钥，输出 `publisher=<公钥hex>` |
 | `sign-package` | `<包目录> <私钥文件> <新签名文件>` | 整包检查通过后签发独立签名，输出公钥 |
-| `verify-package` | `<包目录> --publisher <公钥hex> <签名文件>` | 强制验签并复核完整文件表，无需装载插件或运行世界 |
+| `verify-package` | `<包目录> --publisher <公钥hex> <签名文件>` 或 `<游戏.xgpak> --publisher <公钥hex>` | 强制验签并复核完整文件表，无需装载插件或运行世界 |
 | `apply-delta` | `<基包目录> <增量目录> <输出包目录> [--publisher 公钥hex 签名文件]` | 用基包与增量重建整包，可要求验证目标发布者 |
 | `recover-package` | `<输出包目录> [--publisher 公钥hex 签名文件]` | 在接收端恢复或核验资产包、可运行包 |
 
@@ -250,7 +250,7 @@ for line in p.stdout.splitlines():
 | [玩家设置](user-guide.md#玩家设置) `settings.json` | **1** | [Preferences](../crates/xgc-host/src/preferences.rs) 保存 JSON。字段为 `version`、`language`、`volume`（0–100）、`quality`（`null`、`Low`、`Medium`、`High`）、`bindings`（按动作或轴方向记录的单键覆盖）。 |
 | [游戏译文](user-guide.md#六语界面) `locales.ron` | 无独立版本 | 可选的工程根文件。RON 映射从词条 ID 指向一份或多份按语言代码区分的译文，随包记录摘要。`check` 分别用 `text.catalog`、`text.binding`、`text.reference`、`text.glyph` 标识表结构、输入绑定、静态引用与本机缺字。 |
 | [Windows 导出配置](user-guide.md#配置与命令行) `export.windows.json` | 无独立版本 | 严格 JSON，拒绝未知字段。配置和项目许可文件可随工程另存。 |
-| [玩家目录清单](../crates/xgc-asset/src/cook/game.rs) `game.json` | **1** | 记录 `game_id`、应用名、版本、目标、发布者公钥、包摘要与入口。`files` 按相对路径列来源、字节数及 BLAKE3 摘要，不包含清单自身。启动不从该文件读取授权。 |
+| [玩家资源包](../crates/xgc-asset/src/cook/game/archive.rs) .xgpak | **1** | 144 字节头部由 8 字节版本标记、8 字节小端索引长度、两个 64 字节的 BLAKE3 十六进制摘要（索引、配套程序）组成。其后是至多 64 MiB 的 UTF-8 JSON 索引，含应用名、版本、许可、可选签名与运行清单。文件原文按清单顺序连续排列。 |
 | 原生行为插件元数据（`Plugins/*.json`） | **1** | `format_version`、`plugin_id`、组件 ID、字段、行为回调与钩子声明。版本和授权规则见[原生行为插件](../examples/behaviors-plugin/README.md)。 |
 
 `sim.run` 的回放记录保存在当前会话中。一次新的成功记录会替换前一份记录，避免使用过期的 `trace_id`。
@@ -261,7 +261,7 @@ for line in p.stdout.splitlines():
 
 [发布者签名](../crates/xgc-asset/src/cook/publisher.rs)使用 Ed25519。签名消息依次为 ASCII `xgc-publisher-v1`、一个零字节和上述 `signature` 字段的 64 个小写十六进制 ASCII 字符。签名文件只存 64 字节原始签名。清单排版不影响签名，变更关卡顺序或文件内容后须重新签发。
 
-`verify-package` 必须提供 `--publisher <公钥hex> <签名文件>`。播放器和 `run-cooked` 可用同一选项要求验证身份。公钥由调用方独立指定，长 32 字节，用 64 个十六进制字符表示。校验方先重算清单摘要，再验签，最后使用同一份清单选关并校验全包。指定发布者时缺清单、签名无效或文件校验失败均退出 1，命令用法错误退出 2。[签发与启动示例](user-guide.md#95-发布者签名)。
+`verify-package` 必须提供独立取得的公钥。正式资源包内含签名，开发包目录另传签名文件。播放器和 `run-cooked` 可用 `--publisher <公钥hex> <签名文件>` 要求验证独立签名。公钥由调用方独立指定，长 32 字节，用 64 个十六进制字符表示。校验方先重算清单摘要，再验签，最后使用同一份清单选关并校验全包。指定发布者时缺清单、签名无效或文件校验失败均退出 1，命令用法错误退出 2。[签发与启动示例](user-guide.md#95-发布者签名)。
 
 #### 增量传输目录
 

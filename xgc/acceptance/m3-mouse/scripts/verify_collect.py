@@ -1,10 +1,13 @@
 """检查三档面板生成的收集关，并对比源码与独立包的跨进程续玩。"""
 import argparse
-import json
+import sys
 import os
 from pathlib import Path
 import re
 import subprocess
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from game_package import read_game
 
 from verify_projects import snapshot
 
@@ -84,14 +87,16 @@ def main():
     source = roots[0]
     run(home, kit / "xgc.exe", "export-game", source, game)
     install = snapshot(game)
-    receipt = json.loads((game / "game.json").read_bytes())
+    receipt = read_game(game, source.name)
     assert receipt["game_id"] == ids[0] and receipt["entry"] == "scenes/Main.json", receipt
-    assert {p.as_posix() for p in install} == set(receipt["files"]) | {"game.json"}
     verify = run(home, game / (source.name + ".exe"), "--verify")
     assert "verified " + receipt["package"] in verify, verify
-    package = game / "package"
-    for path in ("input.ron", "locales.ron", "Scripts/Collect.lua"):
-        assert (package / path).read_bytes() == (source / path).read_bytes(), path
+    package = game / (source.name + ".xgpak")
+    with package.open("rb") as stream:
+        for path in ("input.ron", "locales.ron", "Scripts/Collect.lua"):
+            offset, size = receipt["files"][path]
+            stream.seek(offset)
+            assert stream.read(size) == (source / path).read_bytes(), path
     player = kit / "xgc-player.exe"
     original = replay(player, source, folder / "source", ids[0])
     cooked = replay(player, package, folder / "package", ids[0])

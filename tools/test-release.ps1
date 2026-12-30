@@ -220,6 +220,16 @@ if ($Release) {
         ![IO.File]::ReadAllText((Join-Path $dir 'README.txt')).Contains($notice)) {
         throw '工具包缺少回退字体的完整许可。'
     }
+    $standalone = Join-Path (Split-Path -Parent $dir) 'Games\XGame-Windows'
+    if ([IO.Directory]::GetFileSystemEntries($standalone).Length -ne 2 -or
+        ![IO.File]::Exists((Join-Path $standalone 'XGame.exe')) -or
+        ![IO.File]::Exists((Join-Path $standalone 'XGame.xgpak'))) {
+        throw '一键构建需要产出独立的两文件玩家版。'
+    }
+    if ($receipt.publisher) {
+        $null = Invoke-Xgc (Join-Path $dir 'xgc.exe') @('verify-package',
+            (Join-Path $standalone 'XGame.xgpak'), '--publisher', $receipt.publisher)
+    }
     $relocated = Join-Path $test '移动 Release'
     Copy-Item -LiteralPath $dir -Destination $relocated -Recurse
     foreach ($item in $receipt.files.PSObject.Properties) {
@@ -259,22 +269,47 @@ if ($Release) {
     Expect-XgcFailure { Invoke-Xgc $cli @('export-game', $gameProject, $gameDir) } 'xgc\.exe 退出码 1$'
     if (Test-Path -LiteralPath $gameDir) { throw '缺少原生授权时不应发布游戏。' }
     $argsExport = @('export-game', $gameProject, $gameDir, '--trust-native-plugin', $trust)
-    $null = Invoke-Xgc $cli $argsExport
+    $exported = Invoke-Xgc $cli $argsExport
     $game = Join-Path $gameDir 'XGame.exe'
     $identity = Get-XgcHash $game
-    $header = Join-Path $gameDir 'game.json'
-    $package = (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($header))).package
-    if ($package -cnotmatch '^[a-f0-9]{64}$') { throw '玩家目录发布清单缺少包摘要。' }
+    $pak = Join-Path $gameDir 'XGame.xgpak'
+    $pakHash = Get-XgcHash $pak
+    if ([IO.Directory]::GetFileSystemEntries($gameDir).Length -ne 2) { throw '玩家目录只能有 EXE 和资源包。' }
+    if ($exported -cnotmatch '(?m)^package=([a-f0-9]{64})\r?$') { throw '缺少本次导出的包摘要。' }
+    $package = $Matches[1]
     [IO.File]::Move((Join-Path $gameProject 'Resources\Fox.bin'), (Join-Path $test 'missing.bin'))
     Expect-XgcFailure { Invoke-Xgc $cli $argsExport } '退出码'
-    if ((Get-XgcHash $game) -cne $identity) { throw '导出失败替换了旧版启动程序。' }
+    if ((Get-XgcHash $game) -cne $identity -or (Get-XgcHash $pak) -cne $pakHash) { throw '导出失败替换了旧版游戏。' }
     $moved = Join-Path $test '移走后的游戏'
     [IO.Directory]::Move($gameDir, $moved)
+    # 同一原生场景须与开发包一致。隔离临时目录，确认 DLL 映射释放后没有残留。
+    $temp = Join-Path $test 'plugin-work'
+    [void][IO.Directory]::CreateDirectory($temp)
+    $oldTmp, $oldTemp = $env:TMP, $env:TEMP
+    try {
+        $env:TMP = $env:TEMP = $temp
+        $play = Invoke-Xgc (Join-Path $relocated 'xgc-player.exe') @(
+            (Join-Path $moved 'XGame.xgpak'), '300', '--scene', 'scenes/components.json',
+            '--trust-native-plugin', $trust)
+        if ($play -cnotmatch "(?m)^xgc-player: frames=300 .* hash=$actual\r?$") {
+            throw '单文件包中的原生场景回放结果有差异。'
+        }
+        $limit = [DateTime]::UtcNow.AddSeconds(5)
+        while ([IO.Directory]::GetDirectories($temp, 'xgc-plugin-*').Length) {
+            if ([DateTime]::UtcNow -ge $limit) { throw '退出后仍有原生插件临时文件。' }
+            Start-Sleep -Milliseconds 50
+        }
+    } finally {
+        $env:TMP, $env:TEMP = $oldTmp, $oldTemp
+    }
     # PS 5.1 直接调用无控制台的图形程序可能在它完成之前返回。
     $log = Join-Path $test 'verify.txt'
     $proc = Start-Process -FilePath (Join-Path $moved 'XGame.exe') -ArgumentList '--verify' -WorkingDirectory $test -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput $log -RedirectStandardError (Join-Path $test 'verify-errors.txt')
     if ($proc.ExitCode -ne 0 -or [IO.File]::ReadAllText($log) -cnotmatch "(?m)^verified $package [0-9a-f]{16}\r?$") {
         throw "玩家目录搬迁启动复验失败，请检查 $log 和 verify-errors.txt。"
     }
+    if ([IO.Directory]::GetFileSystemEntries($moved).Length -ne 2 -or
+        (Get-XgcHash (Join-Path $moved 'XGame.xgpak')) -cne $pakHash -or
+        (Get-XgcHash (Join-Path $moved 'XGame.exe')) -cne $identity) { throw '游戏运行改写了安装目录。' }
     Write-Host '玩家目录搬迁、依赖失败保护和启动复验通过。'
 }

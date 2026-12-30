@@ -614,7 +614,7 @@ fn script_string_assets_expand_prefabs_and_transitive_scripts() {
         source.join("Scripts/a.lua"),
         concat!(
             "function update(ctx)\n",
-            "  spawn_prefab(ctx, \"Prefabs/crate.prefab.json\")\n",
+            "  spawn_prefab(ctx, \"Prefabs/crate.prefab.json\", 0, 0, 0)\n",
             "  ui_set_image(ctx, 1, \"Resources/Images/panel.png\")\n",
             "  set_material_asset(ctx, 1, \"Resources/Materials/wood.mat\")\n",
             "end\n",
@@ -648,6 +648,43 @@ fn script_string_assets_expand_prefabs_and_transitive_scripts() {
     assert!(manifest.contains(PREFAB_AUDIO), "{manifest}");
     assert!(manifest.contains(IMAGE), "{manifest}");
     assert!(manifest.contains(MATERIAL), "{manifest}");
+
+    // 只留下两件成品。脚本运行时才生成的预制体、材质和声音不能偷偷重开源文件。
+    let mut app = xgc_asset::game::GameLaunch {
+        name: "Prefab".into(),
+        version: "1.0.0".into(),
+        diagnostics: false,
+        icon: false,
+        package: String::new(),
+        index: String::new(),
+        publisher: None,
+        grants: vec![],
+    };
+    let dir = fixture.0.join("standalone");
+    fs::create_dir(&dir).unwrap();
+    xgc_asset::game::assemble(&cooked, &dir, &mut app, String::new(), None, |exe, _| {
+        fs::write(exe, "test").map_err(|e| e.to_string())
+    })
+    .unwrap();
+    fs::rename(source, fixture.0.join("offline")).unwrap();
+    fs::rename(cooked, fixture.0.join("intermediate")).unwrap();
+    let (session, scene) =
+        xgc_host::CookedSession::open(&dir.join("Prefab.xgpak"), None, None).unwrap();
+    let (mut runner, mut meshes, _) = session
+        .runner(
+            session.restore_world().unwrap(),
+            scene,
+            Default::default(),
+            false,
+            xgc_store::DataScope::Automation,
+        )
+        .unwrap();
+    assert!(meshes.material(MATERIAL).unwrap().is_some());
+    runner.step().unwrap();
+    assert_eq!(runner.world().world_data().entities.len(), 2);
+    runner.step().unwrap();
+    assert!(runner.audio_samples().iter().any(|&s| s != 0.0));
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
 }
 
 fn assert_prefab_read_error(output: std::process::Output, file_name: &str) {

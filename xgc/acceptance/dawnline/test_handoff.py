@@ -38,13 +38,9 @@ class Handoff(unittest.TestCase):
         def execute(home, log, *cmd):
             if cmd[1] == "export-game":
                 game = cmd[3]
-                (game / "package").mkdir(parents=True)
-                content = {"Dawnline.exe": b"first", "LICENSES.txt": b"notice", "package/a": b"scene"}
-                for name, data in content.items():
-                    (game / name).write_bytes(data)
-                header = dict(package="a" * 64, game_id="1" * 32, entry=route.RIDGE, version="0.0.1",
-                              files={name: {"size": len(data)} for name, data in content.items()})
-                (game / "game.json").write_text(json.dumps(header), encoding="ascii")
+                game.mkdir(parents=True)
+                (game / "Dawnline.exe").write_bytes(b"first")
+                (game / "Dawnline.xgpak").write_bytes(b"scene")
             if cmd[1] == "--verify":
                 self.calls.append(cmd[0].read_bytes())
                 return "verified " + "a" * 64
@@ -57,7 +53,9 @@ class Handoff(unittest.TestCase):
             return {"full": {"end": "ok"}}
 
         argv = ["route", str(self.root / "bin"), str(self.out)]
-        with patch.object(route, "PROJECT", source), patch.object(route, "execute", execute), \
+        header = dict(package="a" * 64, game_id="1" * 32, entry=route.RIDGE, version="0.0.1", notices="")
+        with patch.object(route, "read_game", return_value=header), \
+                patch.object(route, "PROJECT", source), patch.object(route, "execute", execute), \
                 patch.object(route, "replay", replay), patch.object(route, "verify_font"), \
                 patch.object(Path, "rename", move), patch.object(sys, "argv", argv), \
                 patch.object(route, "print", create=True):
@@ -70,9 +68,14 @@ class Handoff(unittest.TestCase):
         self.assertFalse((self.out / "交接").exists())
         self.assertFalse((self.out / "results.json").exists())
 
+    def test_same_size_bundle_damage_must_stop_before_launch(self):
+        with self.assertRaises(RuntimeError):
+            self.run_route(lambda game: (game / "Dawnline.xgpak").write_bytes(b"Scene"))
+        self.assertEqual(self.calls, [])
+
     def test_lock_in_game_is_an_extra_file(self):
         with self.assertRaises(RuntimeError):
-            self.run_route(lambda game: (game / "package/.xgc-project.lock").touch())
+            self.run_route(lambda game: (game / ".xgc-project.lock").touch())
         self.assertEqual(self.calls, [])
         self.assertFalse((self.out / "交接").exists())
 
@@ -113,10 +116,7 @@ class TargetCheck(unittest.TestCase):
         self.game = self.root / "Dawnline-Windows"
         with zipfile.ZipFile(self.zip, "x") as packet:
             packet.writestr("Dawnline-Windows/Dawnline.exe", b"not executable")
-            packet.writestr("Dawnline-Windows/game.json", b"{}")
-            packet.writestr("Dawnline-Windows/LICENSES.txt", b"notice")
-            packet.writestr("Dawnline-Windows/package/cook.json", b"{}")
-            packet.writestr("Dawnline-Windows/package/分区 1/a", b"track")
+            packet.writestr("Dawnline-Windows/Dawnline.xgpak", b"track")
             packet.extractall(self.root)
         self.digest = hashlib.sha256(self.zip.read_bytes()).hexdigest()
 
@@ -144,7 +144,11 @@ class TargetCheck(unittest.TestCase):
         exe.unlink()
         self.check(False, b"Dawnline.exe")
         exe.write_bytes(b"not executable")
-        (self.game / "package/extra").touch()
+        pak = self.game / "Dawnline.xgpak"
+        pak.write_bytes(b"Track")
+        self.check(False, b"Dawnline.xgpak")
+        pak.write_bytes(b"track")
+        (self.game / "extra").mkdir()
         self.check(False, b"extra")
 
 

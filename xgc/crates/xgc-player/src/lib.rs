@@ -82,22 +82,17 @@ pub struct Launch<'a> {
 
 impl<'a> Launch<'a> {
     /// 独立游戏只接受启动程序绑定的包，不按目录名或 project.xgc 推断其它入口。
-    pub fn game(
-        path: &'a Path,
-        expected: &str,
-        publisher: Option<&PublisherProof>,
-    ) -> Result<Self, String> {
-        let loaded = load_cooked(path, None, publisher)?;
-        let SceneSource::Cooked(session) = &loaded.source else {
-            unreachable!()
-        };
-        if session.package_signature() != expected {
-            return Err("游戏内容与启动程序不匹配".into());
-        }
+    pub fn game(path: &'a Path, app: &xgc_asset::game::GameLaunch) -> Result<Self, String> {
+        let archive = xgc_asset::game::Archive::open(path, Some(app))?;
+        let (session, scene) =
+            CookedSession::open_archive(archive, None, None).map_err(|err| err.to_string())?;
         Ok(Self {
             path,
             scene: None,
-            verified: Some(loaded),
+            verified: Some(LoadedScene {
+                scene,
+                source: SceneSource::Cooked(Box::new(session)),
+            }),
         })
     }
 

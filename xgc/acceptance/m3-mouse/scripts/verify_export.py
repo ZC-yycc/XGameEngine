@@ -1,10 +1,13 @@
 """只对本次可信构建的 XGame 运行。将玩家成品搬到新位置并从无开发工具的 PATH 复验。"""
 import argparse
-import json
+import sys
 import os
 from pathlib import Path
 import shutil
 import subprocess
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from game_package import read_game
 
 from verify import require, write
 from verify_close import test_window
@@ -19,13 +22,9 @@ def main():
     args = parser.parse_args()
     game, out = args.game.resolve(), args.out.resolve()
     require(not out.is_relative_to(game), "输出必须在玩家目录外")
-    receipt = json.loads((game / "game.json").read_text(encoding="utf8"))
+    receipt = read_game(game, "XGame")
     require(receipt["name"] == "XGame" and receipt["entry"] == "scenes/showcase.json",
             "脚本针对默认 XGame 演示场景")
-    names = {"game.json", "XGame.exe", "package", "LICENSES.txt"}
-    if receipt["publisher"]:
-        names.add("package.sig")
-    require({p.name for p in game.iterdir()} == names, "玩家目录混入额外文件")
     out.mkdir(parents=True, exist_ok=False)
     home = out / "测试用户"
     home.mkdir()

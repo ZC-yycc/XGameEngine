@@ -6,7 +6,7 @@ use std::sync::Arc;
 use xgc_asset::AssetPaths;
 use xgc_base::{EntityId, EntityKey};
 use xgc_script::ScriptRuntime;
-use xgc_sim::{load_wav, AudioClip, SoftwareMixer};
+use xgc_sim::{decode_wav, AudioClip, SoftwareMixer};
 use xgc_world::{AudioCommand, AudioSource, World};
 
 pub const AUDIO_SAMPLE_RATE: u32 = 48_000;
@@ -100,7 +100,7 @@ impl AudioStage {
             .assets
             .resolve(reference)
             .map_err(|err| err.to_string())
-            .and_then(|path| load_wav(&path))
+            .and_then(|path| decode_wav(&path, &self.assets.read_file(&path)?))
         {
             Ok(clip) => Some(Arc::new(clip)),
             Err(err) => {

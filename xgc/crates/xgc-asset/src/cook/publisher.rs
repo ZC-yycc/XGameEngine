@@ -20,6 +20,10 @@ pub struct PublisherProof {
 
 impl PublisherProof {
     pub fn read(public_key: &str, signature: &Path) -> Result<Self, String> {
+        Self::from_bytes(public_key, &read_bounded(signature, "签名", 64)?)
+    }
+
+    pub(super) fn from_bytes(public_key: &str, signature: &[u8]) -> Result<Self, String> {
         if public_key.len() != 64 || !public_key.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("发布者公钥必须是 64 位十六进制字符串".into());
         }
@@ -28,11 +32,7 @@ impl PublisherProof {
             let at = index * 2;
             *byte = u8::from_str_radix(&public_key[at..at + 2], 16).expect("已检查十六进制");
         }
-        let signature = read_bounded(signature, "签名", 64)?;
-        let signature = signature
-            .as_slice()
-            .try_into()
-            .map_err(|_| "发布者签名应为 64 字节")?;
+        let signature = signature.try_into().map_err(|_| "发布者签名应为 64 字节")?;
         Ok(Self { public, signature })
     }
 
@@ -83,10 +83,20 @@ pub fn sign_package(root: &Path, key: &Path, signature: &Path) -> Result<String,
     let manifest = verify_manifest(root)
         .map_err(|issues| issues.join("\n"))?
         .ok_or("签名需要完整的 cook.json 清单")?;
+    let (public, bytes) = sign_verified(&manifest, key)?;
+    write_new(&signature, "签名", &bytes)?;
+    Ok(public)
+}
+
+pub(super) fn sign_verified(
+    manifest: &CookManifest,
+    key: &Path,
+) -> Result<(String, Vec<u8>), String> {
     let key = signing_key(&read_bounded(key, "私钥", 1024)?)?;
-    let signature_bytes = key.sign(&message(&manifest));
-    write_new(&signature, "签名", signature_bytes.as_ref())?;
-    Ok(public_hex(&key))
+    Ok((
+        public_hex(&key),
+        key.sign(&message(manifest)).as_ref().to_vec(),
+    ))
 }
 
 // 输出必须与任何已组好的包分开，尤其不能把新生成的私钥一起分发。

@@ -11,12 +11,15 @@ use super::publish::{
     conflict, directory_exists, lock, metadata, output_path, reject_nested_package, resolve_path,
     within, Staging,
 };
-use super::{verify_manifest, CookContent, CookManifest, CookedFile};
+use super::{CookContent, CookedFile};
 
-const RECEIPT: &str = "game.json";
+mod archive;
+pub(crate) use archive::Payload;
+pub use archive::{assemble, Archive};
+
 const PREVIOUS: &str = ".xgc-game-previous-";
 
-/// 由构建者固化在启动程序中。运行时绝不从工程、game.json 或包中取得插件许可。
+/// 由构建者固化在启动程序中。运行时绝不从工程或包中取得插件许可。
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameLaunch {
@@ -25,6 +28,7 @@ pub struct GameLaunch {
     pub diagnostics: bool,
     pub icon: bool,
     pub package: String,
+    pub index: String,
     pub publisher: Option<String>,
     pub grants: Vec<String>,
 }
@@ -43,116 +47,75 @@ impl GameLaunch {
     }
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, PartialEq)]
 struct Receipt {
-    format: u32,
-    game_id: GameId,
-    name: String,
-    version: String,
-    platform: String,
-    publisher: Option<String>,
     package: String,
     entry: String,
-    files: BTreeMap<String, Item>,
+    files: BTreeMap<String, CookedFile>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Item {
-    source: String,
-    size: u64,
-    hash: String,
-}
-
-impl Receipt {
-    fn from_game(dir: &Path, app: &GameLaunch, manifest: &CookManifest) -> Result<Self, String> {
-        let CookContent::Playable { scene_catalog, .. } = &manifest.content else {
-            return Err("导出需要可运行包".into());
-        };
-        let mut files = BTreeMap::new();
-        for file in &manifest.files {
-            let source = scene_catalog
-                .files
-                .iter()
-                .find(|f| f.world == file.path)
-                .map(|f| f.scene.clone())
-                .unwrap_or_else(|| file.path.clone());
-            files.insert(
-                format!("package/{}", file.path),
-                Item {
-                    source,
-                    size: file.size,
-                    hash: file.hash.clone(),
-                },
-            );
-        }
-        let mut add = |path: &str, source: &str| -> Result<(), String> {
-            let bytes = fs::read(dir.join(path)).map_err(|err| format!("{path}：{err}"))?;
-            let file = CookedFile::from_bytes(path, &bytes);
-            files.insert(
-                path.into(),
-                Item {
-                    source: source.into(),
-                    size: file.size,
-                    hash: file.hash,
-                },
-            );
-            Ok(())
-        };
-        add(&app.executable()?, "xgc-game.exe + export.windows.json")?;
-        add("LICENSES.txt", "XGC / Cargo.lock / 项目许可")?;
-        add("package/cook.json", "xgc pack")?;
-        if app.publisher.is_some() {
-            add("package.sig", "xgc sign-package")?;
-        }
-        check_entries(dir, RECEIPT, files.keys().map(String::as_str), false)?;
-        Ok(Self {
-            format: 1,
-            game_id: manifest.runtime.game_id.clone().ok_or("缺少游戏身份")?,
-            name: app.name.clone(),
-            version: app.version.clone(),
-            platform: "windows-x86_64".into(),
-            publisher: app.publisher.clone(),
-            package: manifest.signature.clone(),
-            entry: scene_catalog.entry_scene.clone(),
-            files,
-        })
-    }
-}
-
-// 切换前重新推导所有文件和目录。即使 game.json 写了任意路径，也不能凭此认领用户文件。
+// 从成品推导文件和逻辑条目，不信任清单中的路径来认领用户文件。
 fn inspect(dir: &Path, id: &GameId) -> Result<Option<Receipt>, String> {
     if !directory_exists(dir)? {
         return Ok(None);
     }
-    let header = dir.join(RECEIPT);
-    if !metadata(&header)?.is_some_and(|m| m.is_file() && !crate::is_link(&m))
-        || !directory_exists(&dir.join("package"))?
-    {
-        return Err(conflict(dir));
-    }
-    let data = fs::read(&header).map_err(|_| conflict(dir))?;
-    let receipt: Receipt = serde_json::from_slice(&data).map_err(|_| conflict(dir))?;
-    if receipt.game_id != *id {
-        return Err(conflict(dir));
-    }
-    let app = GameLaunch {
-        name: receipt.name.clone(),
-        version: receipt.version.clone(),
-        publisher: receipt.publisher.clone(),
-        package: receipt.package.clone(),
-        diagnostics: false,
-        icon: false,
-        grants: vec![],
-    };
-    let manifest = verify_manifest(&dir.join("package"))
-        .map_err(|e| e.join("\n"))?
+    let path = fs::read_dir(dir)
+        .map_err(|_| conflict(dir))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|p| p.extension().is_some_and(|ext| ext == "xgpak"))
         .ok_or_else(|| conflict(dir))?;
-    if Receipt::from_game(dir, &app, &manifest)? != receipt {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| conflict(dir))?;
+    let archive = Archive::open(&path, None)?;
+    check_entries(dir, name, [archive.exe.path.as_str()].into_iter(), false)?;
+    let mut files = BTreeMap::new();
+    files.insert(archive.exe.path.clone(), archive.exe.clone());
+    files.insert(
+        name.into(),
+        CookedFile {
+            path: name.into(),
+            size: archive.size,
+            hash: archive.digest.clone(),
+        },
+    );
+    let manifest = archive
+        .verify(None, |_| None)
+        .map_err(|e| e.join("\n"))?
+        .manifest;
+    let CookContent::Playable { scene_catalog, .. } = manifest.content else {
+        return Err("导出需要可运行包".into());
+    };
+    if manifest.runtime.game_id.as_ref() != Some(id) {
         return Err(conflict(dir));
     }
-    Ok(Some(receipt))
+    // 构建差异保留包内条目，便于定位引起体积变化的资源。
+    for file in manifest.files {
+        files.insert(format!("{name}/{}", file.path), file);
+    }
+    Ok(Some(Receipt {
+        package: manifest.signature,
+        entry: scene_catalog.entry_scene,
+        files,
+    }))
+}
+
+pub(super) fn contains_game(dir: &Path) -> Result<bool, String> {
+    if !dir.is_dir() {
+        return Ok(false);
+    }
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("xgpak"))
+            && path.with_extension("exe").is_file()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// 只比较已复核的清单，编辑器无需再次读取可能已经换走的旧目录。
@@ -240,7 +203,6 @@ pub fn publish(
     }
     for path in parent.ancestors() {
         if metadata(&path.join("project.xgc"))?.is_some()
-            || metadata(&path.join(RECEIPT))?.is_some()
             || (path.join("release.json").is_file() && path.join("Open-Editor.cmd").is_file())
         {
             return Err(format!(
@@ -261,18 +223,12 @@ pub fn publish(
     let dir = stage.package();
     fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let app = build(&stage.worlds(), &dir)?;
-    let manifest = verify_manifest(&dir.join("package"))
-        .map_err(|e| e.join("\n"))?
-        .ok_or("缺少包")?;
-    let receipt = Receipt::from_game(&dir, &app, &manifest)?;
-    if receipt.game_id != *id || receipt.package != app.package {
+    let receipt = inspect(&dir, id)?.ok_or("找不到独立游戏")?;
+    let pak = format!("{}.xgpak", app.name);
+    if receipt.package != app.package || receipt.files.get(&pak).is_none_or(|f| f.hash != app.index)
+    {
         return Err("启动复验后包身份发生变化".into());
     }
-    fs::write(
-        dir.join(RECEIPT),
-        serde_json::to_vec_pretty(&receipt).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
     if inspect(&output, id)? != old || inspect(&previous, id)? != backup {
         return Err("发布期间旧游戏发生变化".into());
     }

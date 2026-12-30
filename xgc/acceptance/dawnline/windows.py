@@ -1,12 +1,14 @@
 """向《破晓航线》独立程序的窗口投递实际输入，保留六语截图供人工复核。"""
 import argparse
-import json
 import os
 from pathlib import Path
 import re
 import shutil
 import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from game_package import read_game
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-mouse/scripts"))
 from verify import idle_ms, require, U, write
@@ -255,7 +257,7 @@ def main():
     src, out = args.game.resolve(), args.out.resolve()
     require(not out.is_relative_to(src), "输出须在游戏目录外")
     out.mkdir(parents=True)
-    game_id = json.loads((src / "game.json").read_bytes())["game_id"]
+    game_id = read_game(src, "Dawnline")["game_id"]
     require(re.fullmatch("[0-9a-f]{32}", game_id), "游戏身份无效")
     game = out / "搬迁 客户端"
     before = snapshot(src)

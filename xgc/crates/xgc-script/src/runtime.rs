@@ -696,6 +696,9 @@ impl ScriptRuntime {
 
     /// 仅由编辑器定时调用。失败后记住已看到的版本，下次保存时连同积压的修改一起重试。
     pub fn poll_reload(&mut self) -> Result<usize, String> {
+        if self.assets.package_catalog().is_some() {
+            return Ok(0);
+        }
         let mut changed = self.batches.observe();
         for mount in self
             .entries
@@ -714,6 +717,9 @@ impl ScriptRuntime {
     }
 
     fn reload_modules(&mut self, changed_only: bool) -> Result<usize, String> {
+        if self.assets.package_catalog().is_some() {
+            return Err("已验证的游戏包不支持脚本热重载".into());
+        }
         let mut modules = Vec::new();
         for (&entity, scripts) in &mut self.entries {
             for Mount { slot, path, vm, .. } in &mut scripts.mounts {

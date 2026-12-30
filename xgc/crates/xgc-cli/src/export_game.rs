@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
-use xgc_asset::{game, publisher};
+use xgc_asset::game;
 use xgc_host::{
     build::WindowsBuild,
     build_progress::{Event, Stage},
@@ -133,23 +133,18 @@ fn export(options: Options) -> Result<(), String> {
         }
         start(Stage::Package);
         crate::cook_cmd::game_package(&session, temp, profile.scene.as_deref(), profile.quality)?;
-        let package = dir.join("package");
-        fs::rename(temp, &package).map_err(|e| e.to_string())?;
-        app.package = xgc_asset::verify_manifest(&package)
-            .map_err(|e| e.join("\n"))?
-            .ok_or("缺少运行包")?
-            .signature;
-        if let Some(key) = key {
-            let public = publisher::sign_package(&package, &key, &dir.join("package.sig"))?;
+        let mut notices = std::str::from_utf8(NOTICES)
+            .map_err(|e| e.to_string())?
+            .to_owned();
+        notices.push_str(license);
+        game::assemble(temp, dir, &mut app, notices, key.as_deref(), |exe, app| {
+            fs::copy(template, exe).map_err(|e| format!("复制启动模板失败：{e}"))?;
+            resources::write(exe, app, &version, icon.as_deref())
+        })?;
+        if let Some(public) = &app.publisher {
             println!("publisher={public}");
-            app.publisher = Some(public);
         }
         let exe = dir.join(&name);
-        fs::copy(template, &exe).map_err(|e| format!("复制启动模板失败：{e}"))?;
-        resources::write(&exe, &app, &version, icon.as_deref())?;
-        let mut notices = NOTICES.to_vec();
-        notices.extend_from_slice(license.as_bytes());
-        fs::write(dir.join("LICENSES.txt"), notices).map_err(|e| e.to_string())?;
         // 用实际成品检查资源、签名、启动场景和脚本。测试存档只允许出现在暂存目录中。
         start(Stage::TestLaunch);
         let home = dir.with_file_name("probe");
@@ -184,6 +179,7 @@ fn export(options: Options) -> Result<(), String> {
             serde_json::to_string(&report).map_err(|e| e.to_string())?
         );
     }
+    println!("package={}", report.package);
     println!("export-game: {}", output.join(name).display());
     Ok(())
 }

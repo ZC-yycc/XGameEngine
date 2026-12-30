@@ -14,6 +14,7 @@ use xgc_base::scene_catalog::SceneCatalog;
 
 use crate::{is_link, is_meta_path, AssetCatalog, AssetPaths};
 
+use super::game::Payload;
 use super::publish::{conflict, directory_exists, marker_exists, metadata, MARKER};
 use super::publisher::PublisherProof;
 
@@ -349,6 +350,7 @@ pub struct VerifiedPackage {
     pub selected_bytes: Option<Vec<u8>>,
     root: PathBuf,
     catalog: AssetCatalog,
+    payload: Option<Arc<Payload>>,
 }
 
 impl VerifiedPackage {
@@ -356,7 +358,8 @@ impl VerifiedPackage {
     /// 启动世界的原文只交给调用者，不让预取线程长期持有。
     pub fn into_runtime(self) -> (Arc<CookManifest>, AssetPaths, Option<Vec<u8>>) {
         let manifest = Arc::new(self.manifest);
-        let assets = AssetPaths::from_package(self.root, Arc::clone(&manifest), self.catalog);
+        let assets =
+            AssetPaths::from_package(self.root, Arc::clone(&manifest), self.catalog, self.payload);
         (manifest, assets, self.selected_bytes)
     }
 }
@@ -379,15 +382,30 @@ pub fn verify_manifest_with_file(
         proof.verify(&manifest).map_err(|err| vec![err])?;
     }
     check_package_entries(out, &manifest).map_err(|err| vec![err])?;
+    verify_contents(out, manifest, None, select).map(Some)
+}
+
+pub(super) fn verify_contents(
+    out: &Path,
+    manifest: CookManifest,
+    payload: Option<Arc<Payload>>,
+    select: impl FnOnce(&CookManifest) -> Option<&str>,
+) -> Result<VerifiedPackage, Vec<String>> {
     let mut catalog = AssetCatalog::default();
-    let selected_bytes =
-        verify_files_selecting(out, &manifest, select(&manifest), Some(&mut catalog))?;
-    Ok(Some(VerifiedPackage {
+    let selected_bytes = verify_files_selecting(
+        out,
+        &manifest,
+        select(&manifest),
+        Some(&mut catalog),
+        payload.as_deref(),
+    )?;
+    Ok(VerifiedPackage {
+        payload,
         manifest,
         selected_bytes,
         root: out.to_path_buf(),
         catalog,
-    }))
+    })
 }
 
 pub(super) fn read_manifest(out: &Path) -> Result<Option<CookManifest>, String> {
@@ -456,7 +474,7 @@ fn signature(manifest: &CookManifest) -> String {
 }
 
 pub(super) fn verify_files(out: &Path, manifest: &CookManifest) -> Result<(), Vec<String>> {
-    verify_files_selecting(out, manifest, None, None).map(drop)
+    verify_files_selecting(out, manifest, None, None, None).map(drop)
 }
 
 fn verify_files_selecting(
@@ -464,11 +482,16 @@ fn verify_files_selecting(
     manifest: &CookManifest,
     selected: Option<&str>,
     mut catalog: Option<&mut AssetCatalog>,
+    payload: Option<&Payload>,
 ) -> Result<Option<Vec<u8>>, Vec<String>> {
     let mut differences = Vec::new();
     let mut retained = None;
-    for file in &manifest.files {
-        match file.read_verified(out) {
+    for (i, file) in manifest.files.iter().enumerate() {
+        let result = match payload {
+            Some(data) => data.read(i, file),
+            None => file.read_verified(out),
+        };
+        match result {
             Ok(bytes) => {
                 // 直接消费同一次校验的原文。验包后重扫磁盘会使改名的 .meta 改写既有引用。
                 if let Some(catalog) = catalog

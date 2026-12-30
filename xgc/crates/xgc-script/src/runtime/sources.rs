@@ -183,8 +183,12 @@ impl BatchSources {
         }
         let resolved = assets.resolve(name).map_err(|err| err.to_string())?;
         let known_entity = self.entity_paths.contains(&resolved);
+        let packaged = assets.package_catalog().is_some();
         let canonical = if known_entity {
             None
+        } else if packaged {
+            // 已验清单只允许唯一的包内路径，不能把定位键当作磁盘路径。
+            Some(resolved.clone())
         } else {
             Some(fs::canonicalize(&resolved).map_err(|err| format!("定位 {name} 失败：{err}"))?)
         };
@@ -194,7 +198,15 @@ impl BatchSources {
                 return Ok(MountVm::Batch(Rc::clone(path)));
             }
         }
-        let (source, stamp) = read_source(&resolved)?;
+        let (source, stamp) = if packaged {
+            let bytes = assets.read_file(&resolved)?;
+            (
+                String::from_utf8(bytes).map_err(|e| format!("读取 {name} 失败：{e}"))?,
+                None,
+            )
+        } else {
+            read_source(&resolved)?
+        };
         attempt.capture(&source);
         let mut host = LuaHost::new()?;
         let detect = !known_entity

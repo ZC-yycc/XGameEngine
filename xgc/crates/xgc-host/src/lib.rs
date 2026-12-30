@@ -8,6 +8,8 @@ pub mod build;
 pub mod build_progress;
 mod clock;
 mod cooked;
+mod plugin_directory;
+pub use plugin_directory::plugin_workspace_entry;
 mod preferences;
 pub use preferences::{binding_labels, Preferences};
 pub use xgc_base::Language;
@@ -111,12 +113,12 @@ impl ScriptedRunner {
     pub fn with_simulation(simulation: Simulation, assets: AssetPaths) -> (Self, MeshCache) {
         let registry = simulation.world().registry();
         let load_registry = registry.clone();
-        let root = assets.root().to_path_buf();
+        let prefab_assets = assets.clone();
         let prefabs: std::cell::OnceCell<Result<prefab::ProjectPrefabs, String>> =
             std::cell::OnceCell::new();
         let source = xgc_script::PrefabSource::new(registry, move |input| {
             let prefabs = prefabs
-                .get_or_init(|| prefab::ProjectPrefabs::new(&root))
+                .get_or_init(|| prefab::ProjectPrefabs::from_assets(&prefab_assets))
                 .as_ref()
                 .map_err(Clone::clone)?;
             let path = prefabs.path(Path::new(input))?;

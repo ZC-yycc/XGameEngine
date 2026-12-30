@@ -21,8 +21,8 @@
 
 ## 构建和发布
 
-独立导出时，[编辑器面板](xgc/crates/xgc-editor/src/app/export_game.rs)调用同目录的 [`xgc export-game`](xgc/crates/xgc-cli/src/export_game.rs)。按保存的工程体检并复用组包逻辑，先写入暂存区，再给程序模板配置版本、图标、包摘要、可选公钥和显式授权。[独立程序](xgc/crates/xgc-player/src/bin/xgc-game.rs)只从自身旁边打开包。启动复验通过后，[发布事务](xgc/crates/xgc-asset/src/cook/game.rs)写入交付清单、复查旧目录并切换版本。
+独立导出时，[编辑器面板](xgc/crates/xgc-editor/src/app/export_game.rs)调用同目录的 [`xgc export-game`](xgc/crates/xgc-cli/src/export_game.rs)。按保存的工程体检并在暂存区组包。[封装器](xgc/crates/xgc-asset/src/cook/game/archive.rs)生成索引，启动模板写入版本、图标、索引和清单摘要、可选公钥和显式授权。封装器再写入程序摘要、索引和资源原文。[独立程序](xgc/crates/xgc-player/src/bin/xgc-game.rs)只打开自身旁边同名的 `.xgpak`。[宿主](xgc/crates/xgc-host/src/cooked.rs)复用验包时的句柄读取资源和切换场景。启动复验通过后，[发布事务](xgc/crates/xgc-asset/src/cook/game.rs)复查新旧两组文件并切换目录。
 
-双击入口运行 [构建脚本](tools/build-release.ps1)，分开编译编辑器和播放器以隔离编辑器窗口特性，完成原生项目体检、整包生成、可选签发和切换前回放。只有验证成功才替换 `dist/XGC`。发布目录含编辑用项目副本、独立游戏包、编辑器、播放器、CLI 和明确授权的启动脚本。构建失败、旧目录归属不明或回放不一致时不可把暂存目录当作交付物。
+双击入口运行 [构建脚本](tools/build-release.ps1)，分开编译编辑器和播放器以隔离编辑器窗口特性，完成原生项目体检、整包生成、可选签发和切换前回放。只有验证成功才替换 `dist/XGC`。工具包内含编辑用项目副本、开发用运行包、编辑器、播放器、CLI 和明确授权的启动脚本。随后对该副本执行独立导出，另行切换 `dist/Games/XGame-Windows`。若此步失败，工具包已更新，保留上次玩家版。构建失败、旧目录归属不明或回放不一致时不可把暂存目录当作交付物。
 
 [产品构建工作流](.github/workflows/ci.yml) 使用桌面同一入口，另测搬迁回放及源码项目初始化。[XGC 工作流](.github/workflows/xgc.yml) 负责代码检查、回归、性能对照和隔离回滚。[隔离回滚](xgc/acceptance/m6-real/README.md#原生签名包隔离回滚)在两个独立签发的原生包之间演练。

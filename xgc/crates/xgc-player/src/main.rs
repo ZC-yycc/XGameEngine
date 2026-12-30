@@ -93,6 +93,9 @@ impl Options {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = xgc_host::plugin_workspace_entry() {
+        return code;
+    }
     let options = match Options::parse(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(err) => return error_exit(&err, 2),

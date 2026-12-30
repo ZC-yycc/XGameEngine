@@ -132,9 +132,10 @@ impl TextCatalog {
             Err(ReadPathError::Missing { .. }) => return Ok(Self::default()),
             Err(err) => return Err(err.to_string()),
         };
-        if std::fs::symlink_metadata(&file)
-            .map_err(|err| format!("{CATALOG}：{err}"))?
-            .is_symlink()
+        if assets.package_catalog().is_none()
+            && std::fs::symlink_metadata(&file)
+                .map_err(|err| format!("{CATALOG}：{err}"))?
+                .is_symlink()
         {
             return Err(format!("{CATALOG} 不能是链接"));
         }

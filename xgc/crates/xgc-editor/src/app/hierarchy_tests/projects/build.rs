@@ -238,15 +238,14 @@ fn build_profiles_real_check_launch_failure_and_rebuild() {
     text(&ui.frame(vec![]), hint);
     run(&mut ui, "Export", "Launch verified");
     let exe = dir.join("Orbit.exe");
-    let receipt = dir.join("game.json");
+    let pak = dir.join("Orbit.xgpak");
     let snapshot = || {
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        let archive = xgc_asset::game::Archive::open(&pak, None).unwrap();
         (
-            fs::read(&receipt).unwrap(),
+            fs::read(&pak).unwrap(),
             fs::read(&exe).unwrap(),
-            xgc_asset::verify_manifest(&dir.join("package"))
-                .unwrap()
-                .unwrap()
-                .signature,
+            archive.verify(None, |_| None).unwrap().manifest.signature,
         )
     };
     let good = snapshot();
@@ -267,7 +266,9 @@ fn build_profiles_real_check_launch_failure_and_rebuild() {
     assert!(good.1 != rebuilt.1);
     assert_eq!(good.2, rebuilt.2);
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&rebuilt.0).unwrap()["version"],
+        xgc_asset::game::Archive::open(&pak, None)
+            .unwrap()
+            .version(),
         "2.1.0"
     );
     if let Some(out) = std::env::var_os("XGC_WINDOWS_OUTPUT") {

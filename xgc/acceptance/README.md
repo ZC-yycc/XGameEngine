@@ -99,6 +99,8 @@ if ($LASTEXITCODE) { throw '独立游戏导出回归失败' }
 python -B -X utf8 acceptance/m3-mouse/scripts/verify_export.py ../dist/XGame-Windows "../tmp/export-$([guid]::NewGuid().ToString('N'))"
 ```
 
+**成品边界。** 目录中只有同名 EXE 和 XGPAK。独立程序从空工作目录启动。检查缺包、错配、签发与未签发、同长篡改、截断和多余字节，拒绝覆盖异物并验证中断恢复。见[导出回归](../crates/xgc-cli/tests/native_project_check/game_export.rs)和[发布验收](../../tools/test-release.ps1)。
+
 **独立目标机另验。** 作者交付完整关卡的玩家目录与操作说明。接收端在无源码、Rust 和开发工具的 Windows 上核对来源、字体和依赖，双击启动、过检查点存档、关闭，重开续玩至通关。核对玩家目录内容不变并记录版本、硬件和存档位置。开发机限制 PATH 的试验不能证明此项。
 
 ## 画面对照

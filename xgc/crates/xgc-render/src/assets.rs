@@ -264,10 +264,13 @@ impl MeshCache {
                     err => return Err(err),
                 },
             };
-            let Ok(text) = std::fs::read_to_string(&path) else {
+            let Ok(bytes) = self.reader.paths.read_file(&path) else {
                 return Ok(None);
             };
-            let Ok(asset) = MaterialAsset::from_ron(&text) else {
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                return Ok(None);
+            };
+            let Ok(asset) = MaterialAsset::from_ron(text) else {
                 return Ok(None);
             };
             self.materials
@@ -279,7 +282,7 @@ impl MeshCache {
     /// HUD 与体检、打包共用项目直达规则，解析和解码的结果由 Renderer 缓存。
     pub(crate) fn load_ui_image(&self, reference: &str) -> Option<ImageData> {
         let path = self.reader.paths.resolve_direct(reference).ok()?;
-        ImageData::load(&path).ok()
+        ImageData::decode(&path, &self.reader.paths.read_file(&path).ok()?).ok()
     }
 
     /// 按世界里的 `Animator.root_motion` 配置收集各模型的基础剪辑平移轨道。

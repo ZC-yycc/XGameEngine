@@ -120,7 +120,12 @@ impl AudioClip {
 pub fn load_wav(path: &std::path::Path) -> Result<AudioClip, String> {
     let data =
         std::fs::read(path).map_err(|err| format!("读取 WAV {} 失败：{err}", path.display()))?;
-    parse_wav(&data).map(|mut clip| {
+    decode_wav(path, &data)
+}
+
+/// 运行包只传入已经校验的音频内容，路径用于保留原始剪辑名称。
+pub fn decode_wav(path: &std::path::Path, data: &[u8]) -> Result<AudioClip, String> {
+    parse_wav(data).map(|mut clip| {
         clip.name = path
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
