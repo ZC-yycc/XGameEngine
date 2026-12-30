@@ -17,6 +17,7 @@ mod creation;
 mod focus;
 mod game;
 mod gpu;
+mod handles;
 mod hud;
 mod hud_buttons;
 mod inspector_target;

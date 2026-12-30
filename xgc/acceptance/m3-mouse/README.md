@@ -5,9 +5,24 @@
 | 项目 | 通过条件 |
 |---|---|
 | 窗口 | 缩放 100%，客户区高度 720，宽度分别为 1280、1440、1920。每档各做平移、旋转、缩放三项。 |
-| 拖动 | 选中实体 5 `DockPostB`，沿红色 X 轴拖动。移动到 `[-3, 0.5, 3.5]`，绕 X 轴旋转 90°，或缩放到 `[1.2, 1.1, 0.18]`。 |
+| 拖动 | 选中实体 5 `DockPostB`，沿红色 X 轴移到 `[-3, 0.55, 3.3]`，或沿红环正转 90°，或向外拖红色方块至 1.5 倍，缩放为 `[0.27, 1.1, 0.18]`。 |
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
+
+## 场景变换手柄
+
+在仓库根目录执行。港口的桌面鼠标步骤见[复跑](#复跑)。下面的[工作区测试](../../crates/xgc-editor/src/app/hierarchy_tests/handles.rs)只读打开 XGame，直接向 egui 送指针和按键，保存三档 GPU 截图。
+
+```powershell
+$env:RUST_TEST_THREADS = '1'
+$env:XGC_FOCUS_PROJECT = (Resolve-Path projects/XGame).Path
+$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/handles-$([guid]::NewGuid())").FullName
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture app::gizmo_tests:: hierarchy_tests::handles::
+```
+
+- 对照 `axes` 与 `local`，平台 #13 绕 Z 正转 90°，子项 #14 的 X 箭头向上，拖 0.5 米后 #15 同步移动。核对撤销与重做的整个世界。
+- 核对 `turn` 的累计角、步长和提示。Esc 后保持选择，原先可重做的编辑仍可用。再转 210° 松手，对照枢轴相对分支中心的圆周位置。
+- 核对 `scale`、`uniform`、`single`。中心菱形和 X 方块分别拖到 1.5 倍，包围盒中心不动，各撤销一次恢复。
 
 ## 多选与改父级
 

@@ -12,7 +12,10 @@ impl EditorApp<'_> {
         if !self.show_collision {
             return;
         }
-        let world = self.state.world();
+        let world = self
+            .gizmo
+            .as_ref()
+            .map_or_else(|| self.state.world(), |drag| &drag.world);
         let Some(key) = self.state.selected().and_then(|id| world.key(id)) else {
             return;
         };

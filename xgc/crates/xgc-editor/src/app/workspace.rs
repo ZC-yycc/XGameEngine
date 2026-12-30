@@ -51,6 +51,7 @@ impl EditorApp<'_> {
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
         super::clicks::begin(ctx);
+        self.update_drag(ctx);
         self.apply_layout_command(ctx);
         self.windows.begin_frame(ctx.screen_rect().width());
         #[cfg(windows)]
@@ -421,7 +422,14 @@ impl EditorApp<'_> {
             self.hud_toolbar(ui);
             return;
         }
-        let wide = ui.available_width() >= 580.;
+        let width = ui.available_width();
+        let wide = width >= 580.;
+        let labels = width
+            >= if self.game.image.is_some() {
+                700.
+            } else {
+                635.
+            };
         let small = ui.available_width() < 400.;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.;
@@ -456,7 +464,7 @@ impl EditorApp<'_> {
                     if tool(
                         ui,
                         symbol,
-                        if wide { label } else { "" },
+                        if labels { label } else { "" },
                         INK,
                         self.gizmo_mode == mode,
                     )
@@ -467,6 +475,11 @@ impl EditorApp<'_> {
                     }
                 }
                 ui.separator();
+                if width >= 485. {
+                    self.coordinates.controls(ui, self.gizmo_mode);
+                } else {
+                    ui.menu_button("Axes", |ui| self.coordinates.controls(ui, self.gizmo_mode));
+                }
                 if tool(ui, Icon::Snap, "", INK, self.tools.snap)
                     .on_hover_text("Toggle Snapping")
                     .clicked()
@@ -508,7 +521,7 @@ impl EditorApp<'_> {
                     self.focus_selection();
                 }
                 if ui.available_width() >= 32. {
-                    let label = if ui.available_width() >= 70. {
+                    let label = if ui.available_width() >= 98. {
                         "Collision"
                     } else {
                         ""

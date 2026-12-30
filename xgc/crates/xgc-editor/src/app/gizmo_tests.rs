@@ -230,3 +230,56 @@ pub(super) fn drag_translation(mut app: EditorApp<'_>, start: [f32; 3]) -> [f32;
     assert_eq!(&position[1..], &start[1..], "X 轴拖动不应吸附 Y 和 Z");
     position
 }
+fn run_handle_drag(app: &mut EditorApp<'_>, start: egui::Pos2, cancel: bool) {
+    let ctx = egui::Context::default();
+    let mut frame = |events| run_frame(&ctx, app, events, &mut None);
+    frame(vec![]);
+    frame(vec![
+        egui::Event::PointerMoved(start),
+        pointer_button(start, true),
+    ]);
+    let end = start + egui::vec2(60., 0.);
+    frame(vec![egui::Event::PointerMoved(end)]);
+    if cancel {
+        frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+    }
+    frame(vec![pointer_button(end, false)]);
+}
+
+#[test]
+fn handle_drag_esc_keeps_the_original_revision_and_redo_branch() {
+    let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    let id = app.state.entities()[1].id;
+    app.state.set_entity_position(id, [4., 2., 1.]).unwrap();
+    assert!(app.state.undo().unwrap());
+    app.state.select(Some(id));
+    let before = app.state.world().world_data();
+    run_handle_drag(&mut app, egui::pos2(442., 225.), true);
+    assert_eq!(app.state.entity_position(id), Some([0.; 3]));
+    assert_eq!(app.state.world().world_data(), before);
+    assert!(!app.state.is_dirty());
+    assert!(app.state.redo().unwrap());
+    assert_eq!(app.state.entity_position(id), Some([4., 2., 1.]));
+}
+
+#[test]
+fn handle_drag_center_scales_all_axes_proportionally_in_one_edit() {
+    let mut app = EditorApp::new(EditorState::demo(), Default::default());
+    let id = app.state.entities()[1].id;
+    app.state.set_entity_scale(id, [1., 2., 3.]).unwrap();
+    app.state.select(Some(id));
+    app.gizmo_mode = GizmoMode::Scale;
+    run_handle_drag(&mut app, egui::pos2(400., 225.), false);
+    let [x, y, z] = app.state.entity_scale(id).unwrap();
+    assert!(x > 1. && y == x * 2. && z == x * 3., "scale {x} {y} {z}");
+    assert!(app.state.undo().unwrap());
+    assert_eq!(app.state.entity_scale(id), Some([1., 2., 3.]));
+    assert!(app.state.redo().unwrap());
+    assert_eq!(app.state.entity_scale(id), Some([x, y, z]));
+}

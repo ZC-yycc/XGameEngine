@@ -12,6 +12,7 @@ mod diagnostics;
 #[cfg(windows)]
 mod export_game;
 mod game;
+mod handles;
 mod hud;
 mod inspector;
 mod navigation;
@@ -59,7 +60,7 @@ use xgc_world::MeshRenderer;
 
 use xgc_render::{GpuContext, MeshCache, Renderer};
 
-use crate::gizmo::{distance_to_segment, project};
+use crate::gizmo::project;
 use crate::transform_ops::snap;
 use crate::{AssetEntry, EditorState};
 use xgc_base::EntityId;
@@ -78,22 +79,6 @@ enum GizmoMode {
     Translate,
     Rotate,
     Scale,
-}
-
-struct GizmoDrag {
-    entity: EntityId,
-    axis: [f32; 3],
-    start: [f32; 3],
-    start_scale: [f32; 3],
-    direction: egui::Vec2,
-    pixels_per_unit: f32,
-    mode: GizmoMode,
-    /// 整次拖动累计的轴向位移（世界单位）。egui 0.30 的 `Response::drag_delta()`
-    /// 是**单帧**增量，必须自己累加；否则每帧都从 `start` 重算，松手时只剩最后一帧的
-    /// 小位移（真实鼠标拖动会回弹到起点附近）。
-    accumulated: f32,
-    /// 旋转模式已经施加到实体的角度；累计角度先吸附再取增量，避免小步长被吸附成 0。
-    applied_rotation: f32,
 }
 
 pub struct EditorApp<'a> {
@@ -130,7 +115,8 @@ pub struct EditorApp<'a> {
     precise: precise::Precise,
     placement: Option<placement::Placement>,
     last_selection: Option<EntityId>,
-    gizmo: Option<GizmoDrag>,
+    gizmo: Option<handles::Drag>,
+    coordinates: handles::Coordinates,
     gizmo_mode: GizmoMode,
     tools: personal::Tools,
     tools_path: Option<PathBuf>,
@@ -319,6 +305,7 @@ impl<'a> EditorApp<'a> {
             placement: None,
             last_selection: None,
             gizmo: None,
+            coordinates: Default::default(),
             gizmo_mode: GizmoMode::Translate,
             tools: Default::default(),
             tools_path: None,
@@ -467,6 +454,10 @@ impl<'a> EditorApp<'a> {
         ) {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
+        let world = self
+            .gizmo
+            .as_ref()
+            .map_or_else(|| self.state.world(), |drag| &drag.world);
         let scene = || xgc_render::SceneView {
             texture: &viewport.texture,
             camera: self.orbit.view(viewport.size),
@@ -501,7 +492,7 @@ impl<'a> EditorApp<'a> {
                     .render_preview(
                         &viewport.context,
                         &pic.texture,
-                        self.state.world(),
+                        world,
                         text,
                         &mut pic.targets,
                         scene,
@@ -517,7 +508,7 @@ impl<'a> EditorApp<'a> {
             } else {
                 viewport
                     .renderer
-                    .render_view(&viewport.context, self.state.world(), scene())
+                    .render_view(&viewport.context, world, scene())
             };
             result
                 .map(|_| ())
@@ -531,161 +522,6 @@ impl<'a> EditorApp<'a> {
             self.occlusion.finish(&self.state, sample);
         }
         result
-    }
-
-    fn paint_gizmo(
-        &mut self,
-        painter: &egui::Painter,
-        image_rect: egui::Rect,
-        response: &egui::Response,
-        render_size: [u32; 2],
-    ) {
-        let Some(entity) = self.state.selected() else {
-            return;
-        };
-        let Some(position) = self.state.entity_position(entity) else {
-            return;
-        };
-        let size = [image_rect.width(), image_rect.height()];
-        let (mvp, _) = self.orbit.view(render_size);
-        let Some(origin) =
-            project(mvp, position, size).map(|point| point + image_rect.min.to_vec2())
-        else {
-            return;
-        };
-        let axes = [
-            ([1.0, 0.0, 0.0], egui::Color32::from_rgb(230, 80, 80)),
-            ([0.0, 1.0, 0.0], egui::Color32::from_rgb(80, 210, 90)),
-            ([0.0, 0.0, 1.0], egui::Color32::from_rgb(80, 130, 230)),
-        ];
-        let length = self.orbit.handle_length(mvp, position, size[1]);
-        let mut handles = Vec::new();
-        for (axis, color) in axes {
-            let target = std::array::from_fn(|i| position[i] + axis[i] * length);
-            let Some(end) =
-                project(mvp, target, size).map(|point| point + image_rect.min.to_vec2())
-            else {
-                continue;
-            };
-            if (end - origin).length_sq() < 4. {
-                continue;
-            }
-            let stroke = egui::Stroke::new(2.5, color);
-            painter.line_segment(
-                [origin, end],
-                egui::Stroke::new(4., egui::Color32::from_black_alpha(115)),
-            );
-            painter.line_segment([origin, end], stroke);
-            match self.gizmo_mode {
-                GizmoMode::Translate => {
-                    let d = (end - origin).normalized();
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![
-                            end + d * 4.,
-                            end - d * 8. + d.rot90() * 4.,
-                            end - d * 8. - d.rot90() * 4.,
-                        ],
-                        color,
-                        egui::Stroke::NONE,
-                    ));
-                }
-                GizmoMode::Rotate => {
-                    painter.circle_stroke(end, 5., stroke);
-                }
-                GizmoMode::Scale => {
-                    painter.rect_filled(
-                        egui::Rect::from_center_size(end, egui::Vec2::splat(8.)),
-                        1.,
-                        color,
-                    );
-                }
-            }
-            handles.push((axis, end));
-        }
-
-        if response.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(pointer) = response.ctx.input(|i| i.pointer.press_origin()) {
-                let mut best: Option<([f32; 3], egui::Pos2, f32)> = None;
-                for (axis, end) in &handles {
-                    let distance = distance_to_segment(pointer, origin, *end);
-                    if distance <= 12.0
-                        && best
-                            .as_ref()
-                            .is_none_or(|(_, _, current)| distance < *current)
-                    {
-                        best = Some((*axis, *end, distance));
-                    }
-                }
-                if let Some((axis, end, _)) = best {
-                    let direction = (end - origin).normalized();
-                    // 手柄长度随景深变化，平移仍需按一个世界单位的投影换算。
-                    let pixels_per_unit = (end - origin).length() / length;
-                    self.state.checkpoint();
-                    self.gizmo = Some(GizmoDrag {
-                        entity,
-                        axis,
-                        start: position,
-                        start_scale: self.state.entity_scale(entity).unwrap_or([1.0; 3]),
-                        direction,
-                        pixels_per_unit,
-                        mode: self.gizmo_mode,
-                        accumulated: 0.0,
-                        applied_rotation: 0.0,
-                    });
-                }
-            }
-        }
-        if response.dragged_by(egui::PointerButton::Primary) {
-            if let Some(drag) = &mut self.gizmo {
-                drag.accumulated +=
-                    response.drag_delta().dot(drag.direction) / drag.pixels_per_unit;
-                let amount = drag.accumulated;
-                let axis = drag
-                    .axis
-                    .iter()
-                    .position(|value| value.abs() > 0.5)
-                    .expect("A handle must map to one axis");
-                match drag.mode {
-                    GizmoMode::Translate => {
-                        // 拖动单轴时，另外两轴即使不在网格线上也保持原值。
-                        let mut next = drag.start;
-                        next[axis] += amount;
-                        if self.tools.snap {
-                            next[axis] = snap(next[axis], self.tools.grid);
-                        }
-                        if let Err(err) = self.state.set_entity_position(drag.entity, next) {
-                            self.status = Some(err);
-                        }
-                    }
-                    GizmoMode::Scale => {
-                        let mut scale = drag.start_scale;
-                        scale[axis] = (scale[axis] + amount).max(0.01);
-                        if self.tools.snap {
-                            scale[axis] = snap(scale[axis], self.tools.scale_step).max(0.01);
-                        }
-                        if let Err(err) = self.state.set_entity_scale(drag.entity, scale) {
-                            self.status = Some(err);
-                        }
-                    }
-                    GizmoMode::Rotate => {
-                        let target = if self.tools.snap {
-                            snap(amount * 90.0, self.tools.angle_step)
-                        } else {
-                            amount * 90.0
-                        };
-                        let degrees = target - drag.applied_rotation;
-                        drag.applied_rotation = target;
-                        if let Err(err) = self.state.rotate_entity(drag.entity, drag.axis, degrees)
-                        {
-                            self.status = Some(err);
-                        }
-                    }
-                }
-            }
-        }
-        if response.drag_stopped() {
-            self.gizmo = None;
-        }
     }
 
     fn render_size(&self, ui: &egui::Ui) -> [u32; 2] {
@@ -763,7 +599,7 @@ impl<'a> EditorApp<'a> {
                     || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
             })
         });
-        if !over_preview {
+        if !over_preview && self.gizmo.is_none() {
             self.navigate(&response, size);
         }
         self.draw_views(ui)?;
@@ -783,7 +619,7 @@ impl<'a> EditorApp<'a> {
                     self.camera_preview.frustum(&painter, rect, view);
                     self.draw_collider(&painter, rect, view);
                 }
-                if self.tree.pickable(id) {
+                if self.tree.pickable(id) && (!over_preview || self.gizmo.is_some()) {
                     self.paint_gizmo(&painter, rect, &response, size);
                 } else {
                     self.gizmo = None;

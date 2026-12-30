@@ -17,9 +17,9 @@ SOURCE = XGC / "acceptance/real-project/LanternHarbor-xgc"
 SCENE = Path("scenes/harbor.json")
 WIDTHS = (1280, 1440, 1920)
 MODE = {
-    "move": (153, "position", [-3.0, 0.5, 3.5]),
+    "move": (153, "position", [-3.0, 0.55, 3.3]),
     "rotate": (223, "rotation", [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]),
-    "scale": (300, "scale", [1.2, 1.1, 0.18]),
+    "scale": (300, "scale", [0.27, 1.1, 0.18]),
 }
 U = C.WinDLL("user32", use_last_error=True)
 U.SetProcessDPIAware()
@@ -47,7 +47,7 @@ def viewport_edges(shot):
     require(min(sky) > 120, "港口视口顶部被遮挡")
     xs = [x for x in range(shot.width)
           if all(abs(a - b) <= 4 for a, b in zip(shot.getpixel((x, 117)), sky))]
-    require(len(xs) >= shot.width // 2 and xs[-1] - xs[0] + 1 == len(xs), "无法定位视口边界")
+    require(len(xs) >= shot.width * 0.45 and xs[-1] - xs[0] + 1 == len(xs), "无法定位视口边界")
     return xs[0], xs[-1] + 1
 
 
@@ -129,11 +129,13 @@ class Window:
         require(U.GetCursorPos(C.byref(cursor)) and (cursor.x, cursor.y) == (px, py), "鼠标被移动")
         self.guard(x, y, active)
 
-    def click(self, x, y, distance=0, active=True):
+    def click(self, x, y, distance=0, active=True, arc=()):
         self.point(x, y, active)
         try:
             U.mouse_event(2, 0, 0, 0, 0)
             time.sleep(0.12)
+            for px, py in arc:
+                self.point(px, py)
             if distance:
                 # 第一次移动超过 egui 的拖动判据，再分帧移动到目标。
                 for i in range(8):
@@ -234,15 +236,29 @@ def trial(bin_dir, case, width, mode, left, baseline):
             before = window.save("baseline")
             require(sha(case / "baseline.json") == baseline, "编辑器与 CLI 的无编辑保存结果不同")
             left_edge, right_edge = viewport_edges(window.capture("baseline"))
-            window.click(left_edge + MODE[mode][0], 93)
+            button = MODE[mode][0] if right_edge - left_edge >= 635 else {
+                "move": 137, "rotate": 168, "scale": 199
+            }[mode]
+            window.click(left_edge + button, 93)
             shot = window.capture("selected")
             # 客户区高 720，港口 X 轴朝左，一世界单位约 42 px。复核投影点确有红色手柄。
             x, y, distance = (left_edge + right_edge) // 2 + 138, 346, 42
-            # 旋转使用半径 5 px 的空心圆，中心本身可能没有红色像素。
-            require(sum(shot.getpixel((i, j)) == (230, 80, 80)
+            arc = []
+            if mode == "scale":
+                distance = 40
+            elif mode == "rotate":
+                # 在港口机位上，红环由 Y、Z 两轴的实测投影张成。沿椭圆左侧正转四分之一周。
+                cx = (left_edge + right_edge) / 2 + 180
+                for step in range(9):
+                    angle = math.radians(65 + 90 * step / 8)
+                    c, s = math.cos(angle), math.sin(angle)
+                    arc.append((round(cx + 5 * c - 10 * s), round(346 - 40 * c - 15 * s)))
+                x, y = arc.pop(0)
+                distance = 0
+            require(sum(shot.getpixel((i, j)) == (245, 89, 90)
                         for i in range(x - 6, x + 7) for j in range(y - 6, y + 7)) >= 4,
                     f"未找到红色 X 手柄 {(x,y)}")
-            window.click(x, y, distance)
+            window.click(x, y, distance, arc=arc)
             window.capture("dragged")
             saved = window.save("saved")
             window.capture("saved")
@@ -271,7 +287,7 @@ def trial(bin_dir, case, width, mode, left, baseline):
                            capture_output=True, encoding="utf8")
     require("problems=0" in check.stdout and "check: OK" in check.stdout, check.stdout)
     require(sha(project / SCENE) == sha(case / "saved.json"), "关闭后文件变化")
-    return dict(width=width, height=720, mode=mode, grip=[x, y], dx=-distance, **change,
+    return dict(width=width, height=720, mode=mode, grip=[x, y], dx=-distance, arc=arc, **change,
                 undo=True, redo=True, check=check.stdout.strip().splitlines(),
                 hashes={p: sha(case / p) for p in ["baseline.json", "saved.json", "saved.png"]})
 

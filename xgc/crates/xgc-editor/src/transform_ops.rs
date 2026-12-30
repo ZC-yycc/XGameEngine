@@ -6,8 +6,7 @@
 //! 子节点的 `GlobalTransform` 若留在旧值，视口画的是旧位置、无头保存的却是新位置——
 //! 重算只实现一次，放在 `xgc_world::plan_transform`；这里只负责把意图交给它并应用计划。
 //!
-//! Gizmo 在拖动起手时调用 `checkpoint()`，后续帧并入同一步。数值框通过
-//! `apply_edit_plan` 按计划命令数决定快照粒度。
+//! Gizmo 在预览世界试算，松手时和数值框一样通过 apply_edit_plan 写回。
 
 use xgc_base::EntityId;
 use xgc_world::{plan_transform, GlobalTransform, Transform, TransformIntent};
