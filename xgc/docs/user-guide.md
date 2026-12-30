@@ -282,10 +282,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 调整变换 | [场景变换](#场景变换)支持世界和局部方向、中心与枢轴、角度与倍率反馈。 |
 | 锁定属性对象 | 点 Inspector 的 **Lock**，再选择别的对象。字段、增删组件和单字段还原仍作用于面板顶部的对象。**Select** 在层级中选回它，**Unlock** 恢复跟随选择。删除锁定对象后可撤销找回。切关清除该关的锁定，**Runtime** 是独立的只读快照，停止后回到编辑目标。 |
 | 对照选择 | 工具栏、场景手柄和专项预览跟随层级选择。与锁定目标不同时，预制体 **Apply** 和 **Revert** 标出所选编号。要操作锁定对象的预览，先点 **Select**。 |
-| 定位引用文件 | 双击 Inspector 中的模型、材质、脚本或音频文件名，在 Content Browser 核对路径。**Copy Path** 复制工程内路径，**Back to Assets** 或 **Esc** 返回原筛选。单击更换引用。内建模型没有对应工程文件，损坏的引用可单击重新绑定。 |
+| 定位引用文件 | 单选时双击 Inspector 中的模型、材质、脚本或音频文件名，在 Content Browser 核对路径。**Copy Path** 复制工程内路径，**Back to Assets** 或 **Esc** 返回原筛选。单击更换引用。内建模型没有对应工程文件，损坏的引用可单击重新绑定。 |
 | 核对引用来源 | 从 **Content Browser** 的 **References** 打开只读反查。用 **Scenes** 或 **Prefabs** 筛选，点 **References** 总数恢复全部。点行首的 **Direct**、**Inherited**、**Override** 或 **Unknown** 核对字段和来源链，点 **Back to list** 返回。**Unknown** 表示来源未能核实。 |
 | 从引用列表返回 | 点场景引用行可定位到对象及字段。若 Inspector 锁定了另一对象，先在层级确认新选择，再点 **Unlock**，原面板的查找词会保留。点底栏 **Back to references** 重新读取列表，恢复查询、候选和分组。若另一场景已改动目标字段，取消切换后再返回核对。 |
 | 比较和编辑多选 | 解锁 Inspector，按 Ctrl 或 Shift 在层级中多选。搜索共有字段，点字段名或 **Mixed** 对照每个编号。**Use #** 将这一行的整个值应用到全部对象。**Edit from #** 指明编辑起点，修改位置的一轴保留各自其余两轴。连续拖动用一次 **Undo** 撤销。点上方对象名回到单选。 |
+| 批量更换资源 | 展开共有的 **Material**、**Model** 或 **Audio clip**。点 **Select** 开头的按钮，或从 Content Browser 拖入同类文件。点对象旁的文件名可用它作候选。在 **Resource Picker** 点对象数量核对名单。**Apply** 替换，**Clear Reference** 清空引用，**Cancel** 放弃。撤销一次恢复整组。 |
+| 共同挂载脚本 | 展开 **Scripts**。**Add Script** 向每个对象末尾追加。**Script 1** 等按钮只列出各对象都有的位置，可替换或 **Remove Script**。各对象的其他挂载和顺序保留。 |
+| 找回资源目标 | 换选后点 **Reselect** 清除层级筛选并恢复原选区，再决定是否应用。若对象已编辑或挂载移动，重新打开字段。若候选文件改变，点 **Refresh** 重新核对。 |
 | 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。若要恢复预制体来源值，单选实例后用 **Revert Field**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
 | 添加组件 | 选中实体，点 Inspector 的 **Add Component**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。只有一个可添加的匹配时可按 Enter。**Added** 表示已有，**Managed** 表示需通过层级拖放或预制体放置创建关联。Esc 取消，添加后可用 Ctrl+Z 撤销。移除普通对象的 `core.parent` 等同于拖到场景根。 |
 | 调整属性 | 在 Inspector 搜索组件、字段或分组。点组件标题折叠，右键选 **Expand Only This Component**。搜索框旁可全部收起或展开。清空搜索回到原折叠和滚动位置。拖动两列之间的空隙调整列宽，双击复位。拖动数值调整，单击数值可键入。 |

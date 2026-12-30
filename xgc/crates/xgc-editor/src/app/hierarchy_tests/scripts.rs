@@ -163,7 +163,7 @@ fn dispatch_uses_saved_order_and_removing_one_mount_has_no_empty_placeholder() {
         let before = state.world().world_data();
         state.play(Default::default()).unwrap();
         assert!(state
-            .bind_resource(crate::resource_ops::Binding::Script(Some(0)), ID, None)
+            .bind_resources(crate::resource_ops::Binding::Script(Some(0)), &[ID], None)
             .is_err());
         state.pause();
         state.step().unwrap().unwrap();

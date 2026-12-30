@@ -913,12 +913,14 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_collect.py $env:XGC_COL
 在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径、`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录、`RUST_TEST_THREADS=1`。实窗脚本使用 Pillow 与 100% 缩放，目标目录须不存在。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_window_
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/win32"
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored resource_window_ inspector_mixed_resource_
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/target/debug --project "$env:XGC_SAVE_PROJECT" --out "$env:XGC_WINDOWS_OUTPUT/win32"
 ```
 
 - 比较三档 `bottom`、`side`、`max`、`blocked`、`browse`、`draft`。试切换、隐藏找回、换选、取消、重新打开。脚本挂载顺序改变后刷新也不得写入。输入名称后检查关窗、切场和替换请求都能找回原稿。
-- 实窗打开选择器后保持鼠标静止，检查页签出现。新增实体并保存，对照对象数与地面材质。另按下文四类资源实窗步骤复验取消、保存与体检。双击仍按[引用定位](#双击引用定位)复验。
+- 只读 XGame 多选 #12 与 #13，搜索 `asset`，比较三档 `group-field`、`group-targets`、`group-left`。核对停靠后的原名单和命令文字。移回底部单选 Platform，检查 `group-blocked` 中清除与应用都失效。点 **Reselect** 找回原组，对照 `group-preview`、`group-result`、`group-undo` 的模型、地面和编号。
+- 临时工程另测同数换选、倒序重选、文件替换、GUID 冲突、错误类型拖入、原列表变化与缺项。核对脚本单项替换、追加与删除，音频和内建模型取消后再应用。材质保留各自覆盖，重复应用不产生历史。保存后重新打开核对材质和挂载顺序。
+- 实窗搜索 `asset`，在 `field` 中确认引用行。打开选择器后保持鼠标静止，检查页签出现。新增实体并保存，对照对象数与地面材质。另按下文四类资源实窗步骤复验取消、保存与体检。双击仍按[引用定位](#双击引用定位)复验。
 
 ## 文件依赖检查
 

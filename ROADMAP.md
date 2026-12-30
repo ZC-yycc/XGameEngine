@@ -50,6 +50,7 @@
 - [x] [Inspector 共有字段、混合值对照、基础字段重置和连续拖动撤销](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
 - [x] [Inspector 批改刚体参数与 Scene 多选碰撞轮廓](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
 - [x] [Inspector 多选调整粒子参数、撤销后重播与输入取消](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
+- [x] [Inspector 多选预览与替换资源、增删脚本挂载和找回原组选区](xgc/acceptance/m3-mouse/README.md#资源选择工作窗口)
 - [x] [Inspector 双击文件定位、同名资源消歧与返回](xgc/acceptance/m3-mouse/README.md#双击引用定位)
 - [x] [Occlusion 双机位视锥剔除、组索引与实例定位](xgc/acceptance/m3-mouse/README.md#视锥剔除检查)
 - [x] [属性折叠、列宽、字段详情与预制体单字段还原](xgc/acceptance/m3-mouse/README.md#字段详情与还原)

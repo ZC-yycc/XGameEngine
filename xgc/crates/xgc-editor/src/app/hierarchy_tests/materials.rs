@@ -481,7 +481,7 @@ fn clearing_and_using_a_relative_material_without_creating_metadata() {
     assert!(ui
         .app
         .state
-        .bind_resource(crate::resource_ops::Binding::Material, GROUND, None)
+        .bind_resources(crate::resource_ops::Binding::Material, &[GROUND], None)
         .is_err());
     ui.app.state.stop();
     assert!(!ui.app.state.can_undo());

@@ -28,9 +28,9 @@ impl Plan {
             return Err("Stop Play to capture the edit scene.");
         }
         if !picker
-            .binding
-            .as_ref()
-            .is_some_and(|b| b.current(state, picker.slot, id))
+            .target
+            .single()
+            .is_some_and(|b| b.current(state, picker.slot))
         {
             return Err("Target changed. Reopen the material field.");
         }

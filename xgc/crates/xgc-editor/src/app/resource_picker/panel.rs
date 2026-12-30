@@ -4,6 +4,7 @@ use xgc_world::Script;
 
 #[derive(PartialEq)]
 pub(super) struct BindingSnapshot {
+    pub(super) id: EntityId,
     revision: Option<u64>,
     raw: Option<String>,
     mounts: Option<Vec<String>>,
@@ -21,13 +22,15 @@ impl BindingSnapshot {
             None
         };
         Self {
+            id,
             revision: world.entity_revision(id),
             raw: slot.current(state, id).map(str::to_owned),
             mounts,
         }
     }
 
-    pub(super) fn current(&self, state: &EditorState, slot: Binding, id: EntityId) -> bool {
+    pub(super) fn current(&self, state: &EditorState, slot: Binding) -> bool {
+        let id = self.id;
         let world = state.world();
         self.raw.is_some()
             && self.revision == world.entity_revision(id)
@@ -52,24 +55,53 @@ impl Picker {
         }
     }
 
-    fn blocked(&self, state: &EditorState) -> Option<String> {
+    pub(super) fn can_reselect(&self, state: &EditorState) -> bool {
+        let rows = self.target.bindings();
+        rows.len() > 1
+            && !state.is_playing()
+            && state.inspector_pin().is_none()
+            && rows.iter().all(|row| row.current(state, self.slot))
+    }
+
+    pub(super) fn blocked(&self, state: &EditorState) -> Option<String> {
         if state.is_playing() && !matches!(self.target, Target::References) {
             return Some("Read-only during Play".into());
         }
-        let id = self.target.entity()?;
-        if !self
-            .binding
-            .as_ref()
-            .is_some_and(|b| b.current(state, self.slot, id))
-        {
+        let Target::Bind(rows) = &self.target else {
+            return None;
+        };
+        if let Some(row) = rows.iter().find(|row| !row.current(state, self.slot)) {
             return Some(format!(
-                "Target #{id} changed. Reopen the field in Inspector."
+                "Target #{} changed. Reopen the field in Inspector.",
+                row.id
             ));
         }
-        if state.inspected() != Some(id)
-            || (state.inspector_pin().is_none() && !state.group().is_empty())
-        {
-            return Some(format!("Select #{id} in Inspector to apply this change."));
+        if let [row] = rows.as_slice() {
+            if state.inspected() != Some(row.id)
+                || (state.inspector_pin().is_none() && !state.group().is_empty())
+            {
+                return Some(format!(
+                    "Select #{} in Inspector to apply this change.",
+                    row.id
+                ));
+            }
+        } else {
+            // 重选相同对象允许顺序不同。数量相等本身不能证明写入目标相同。
+            let selected = state.group();
+            if state.inspector_pin().is_some() {
+                return Some("Unlock Inspector to restore the original selection.".into());
+            }
+            if rows.len() != selected.len()
+                || !rows.iter().map(|r| r.id).eq(selected.iter().copied()) && {
+                    let ids: std::collections::HashSet<_> = selected.iter().copied().collect();
+                    !rows.iter().all(|r| ids.contains(&r.id))
+                }
+            {
+                return Some(format!(
+                    "Select the original {} objects in Inspector.",
+                    rows.len()
+                ));
+            }
         }
         None
     }
@@ -133,7 +165,7 @@ impl Picker {
     fn caption(&self, ui: &mut Ui, state: &EditorState, action: &mut Option<Action>) {
         let slot = self.slot;
         icon(ui, icon_for(slot), BLUE);
-        match self.target {
+        match &self.target {
             Target::References => {
                 ui.strong(format!("{} References", slot.label()));
                 ui.colored_label(BLUE, "Read-only");
@@ -158,7 +190,39 @@ impl Picker {
             Target::Create { .. } => {
                 ui.strong("Add Model");
             }
-            Target::Bind(id) => {
+            Target::Bind(rows) => {
+                let [row] = rows.as_slice() else {
+                    let label = match slot {
+                        Binding::Script(Some(i)) => format!("Script {}", i + 1),
+                        Binding::Script(None) => "Add Script".into(),
+                        _ => format!("Select {}", slot.label()),
+                    };
+                    ui.strong(label);
+                    ui.menu_button(format!("{} objects", rows.len()), |ui| {
+                        ui.set_width(244.);
+                        ui.label(slot.qualified());
+                        egui::ScrollArea::vertical().max_height(180.).show_rows(
+                            ui,
+                            ui.spacing().interact_size.y,
+                            rows.len(),
+                            |ui, range| {
+                                for row in &rows[range] {
+                                    let id = row.id;
+                                    let name = state
+                                        .world()
+                                        .key(id)
+                                        .map(|k| state.entity_row(id, k).name)
+                                        .unwrap_or_else(|| "Missing".into());
+                                    let line = format!("#{id}  {name}");
+                                    ui.add(egui::Label::new(&line).truncate())
+                                        .on_hover_text(line);
+                                }
+                            },
+                        );
+                    });
+                    return;
+                };
+                let id = row.id;
                 ui.strong(format!("Select {}", slot.label()));
                 let name = state
                     .world()
@@ -193,12 +257,18 @@ impl Picker {
         }
         let mut action = None;
         let creating = matches!(self.target, Target::Create { .. });
-        let binding = self.target.entity().is_some();
+        let binding = matches!(self.target, Target::Bind(_));
         let slot = self.slot;
-        let target = self.binding.as_ref().and_then(|b| b.raw.as_deref());
-        let clearable = target.is_some_and(|s| !s.is_empty());
-        let missing = target
-            .filter(|s| !s.is_empty() && library.resolve(slot, s).is_none())
+        let mut values = self
+            .target
+            .bindings()
+            .iter()
+            .filter_map(|b| b.raw.as_deref())
+            .filter(|s| !s.is_empty());
+        let clearable =
+            values.clone().next().is_some() || binding && matches!(slot, Binding::Script(Some(_)));
+        let missing = values
+            .find(|s| library.resolve(slot, s).is_none())
             .map(|s| format!("File missing or not indexed    {s}"));
         let blocked = self.blocked(state);
         let ready = blocked.is_none()
@@ -269,7 +339,17 @@ impl Picker {
             .or(self.error.as_ref())
             .or(missing.as_ref())
         {
-            warning(ui, e);
+            if blocked.is_some() && self.can_reselect(state) {
+                ui.horizontal(|ui| {
+                    let tip = "Clear the Hierarchy search and restore the original selection";
+                    if ui.button("Reselect").on_hover_text(tip).clicked() {
+                        action = Some(Action::Reselect);
+                    }
+                    ui.colored_label(GOLD, e);
+                });
+            } else {
+                warning(ui, e);
+            }
         }
         let area = ui.available_rect_before_wrap();
         if !area.is_positive() {

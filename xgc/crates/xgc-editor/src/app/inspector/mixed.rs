@@ -3,13 +3,13 @@ use super::{
     egui, field_label, particles, physics, value_editor, values, EditorApp, FieldSchema, Value,
 };
 use crate::{app::theme::*, EditorState, FieldRow};
-use xgc_base::EntityId;
 use xgc_reflect::Component;
 use xgc_world::{
     AudioGain, Command, ComponentId, GlobalTransform, Material, Name, Parent, ParticleEmitter,
-    PhysicsBody, PrefabInstance, Transform, UiInteraction, UiLayout, World,
+    PhysicsBody, PrefabInstance, Transform, UiInteraction, UiLayout,
 };
 
+mod resources;
 mod selection;
 
 pub(super) fn replaceable(component: u32, schema: &FieldSchema) -> bool {
@@ -193,18 +193,22 @@ fn summary(schema: &FieldSchema, value: &Value) -> String {
 
 fn group_field(
     ui: &mut egui::Ui,
-    world: &World,
-    ids: &[EntityId],
+    app: &EditorApp<'_>,
+    picker: &mut Option<resources::Request>,
     component: u32,
     field: &FieldRow,
 ) -> Option<Change> {
+    let world = app.state.world();
+    let ids = app.state.group();
     let schema = &field.schema;
+    let binding = resources::binding(component, schema).zip(app.resources.as_ref());
     let path = &schema.name;
     let get = |id| world.get_field(id, ComponentId(component), path);
     let mixed = ids[1..]
         .iter()
         .any(|&id| get(id).as_ref() != Some(&field.value));
     let label = field_label(component, path)
+        .or_else(|| resources::label(component, schema))
         .map(str::to_owned)
         .unwrap_or_else(|| {
             schema
@@ -215,7 +219,9 @@ fn group_field(
     let value = if mixed {
         "Mixed".into()
     } else {
-        summary(schema, &field.value)
+        binding
+            .and_then(|(slot, _)| resources::summary(app, slot))
+            .unwrap_or_else(|| summary(schema, &field.value))
     };
     let open_id = ui.make_persistent_id("compare");
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
@@ -250,6 +256,12 @@ fn group_field(
         ui.data_mut(|d| d.insert_temp(open_id, open));
     }
     if !open {
+        return None;
+    }
+    if let Some((slot, library)) = binding {
+        if let Some(request) = resources::draw(ui, app, library, slot) {
+            *picker = Some(request);
+        }
         return None;
     }
     let physics = component == PhysicsBody::ID.0;
@@ -358,10 +370,14 @@ fn group_field(
 
 impl EditorApp<'_> {
     pub(super) fn group_inspector(&mut self, ui: &mut egui::Ui) -> bool {
-        let ids = self.state.group();
-        if ids.is_empty() {
+        if self.state.group().is_empty() {
             return false;
         }
+        if self.state.project_root().is_some() {
+            self.ensure_resources();
+        }
+        let ids = self.state.group();
+        let mut picker = None;
         let mut clear = false;
         let area = heading_with(ui, Icon::Details, self.windows.inspector_title(), |ui| {
             clear = ui
@@ -440,6 +456,7 @@ impl EditorApp<'_> {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
                                 || field_label(row.id, &f.schema.name)
+                                    .or_else(|| resources::label(row.id, &f.schema))
                                     .is_some_and(|s| s.to_lowercase().contains(&q))
                         });
                     }
@@ -455,7 +472,7 @@ impl EditorApp<'_> {
                             for field in row.fields {
                                 let edit = ui
                                     .push_id(&field.schema.name, |ui| {
-                                        group_field(ui, world, ids, row.id, &field)
+                                        group_field(ui, self, &mut picker, row.id, &field)
                                     })
                                     .inner;
                                 if let Some(change) = edit {
@@ -479,6 +496,9 @@ impl EditorApp<'_> {
             self.state.select(None);
         } else if let Some(op) = transform {
             self.status = Some(selection::apply(&mut self.state, op).unwrap_or_else(|e| e));
+            ui.ctx().request_repaint();
+        } else if let Some((slot, path)) = picker {
+            self.pick_group_resource(slot, path);
             ui.ctx().request_repaint();
         } else if let Some(edit) = action {
             self.status = Some(edit.commit(ui, self).unwrap_or_else(|e| e));

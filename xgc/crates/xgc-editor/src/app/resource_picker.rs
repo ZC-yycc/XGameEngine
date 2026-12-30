@@ -42,7 +42,7 @@ pub(super) struct ResourceField<'a> {
     pub reveal: Option<Binding>,
 }
 
-fn filename(path: &str) -> String {
+pub(super) fn filename(path: &str) -> String {
     if let Some(name) = path.strip_prefix("builtin://") {
         format!("Built-in {name}")
     } else {
@@ -56,6 +56,23 @@ fn icon_for(slot: Binding) -> Icon {
         Binding::Script(_) => Icon::Code,
         Binding::Audio => Icon::Sound,
     }
+}
+
+pub(super) fn dropped_asset(ui: &Ui, res: &egui::Response, slot: Binding) -> Option<String> {
+    let asset = res.dnd_hover_payload::<AssetEntry>()?;
+    let ok = asset.kind == slot.kind();
+    ui.painter().rect_stroke(
+        res.rect,
+        3.,
+        egui::Stroke::new(2., if ok { GREEN } else { AXES[0] }),
+    );
+    ui.ctx().set_cursor_icon(if ok {
+        egui::CursorIcon::Copy
+    } else {
+        egui::CursorIcon::NotAllowed
+    });
+    res.dnd_release_payload::<AssetEntry>()
+        .map(|a| a.path.clone())
 }
 
 impl ResourceField<'_> {
@@ -86,22 +103,9 @@ impl ResourceField<'_> {
             res.request_focus();
         }
         if ui.is_enabled() {
-            if let Some(asset) = res.dnd_hover_payload::<AssetEntry>() {
-                let ok = asset.kind == self.slot.kind();
-                ui.painter().rect_stroke(
-                    res.rect,
-                    3.,
-                    egui::Stroke::new(2., if ok { GREEN } else { AXES[0] }),
-                );
-                ui.ctx().set_cursor_icon(if ok {
-                    egui::CursorIcon::Copy
-                } else {
-                    egui::CursorIcon::NotAllowed
-                });
-                if res.dnd_release_payload::<AssetEntry>().is_some() {
-                    self.action
-                        .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
-                }
+            if let Some(path) = dropped_asset(ui, &res, self.slot) {
+                self.action
+                    .set(Some((self.slot, ResourceAction::Drop(path))));
             } else if file && res.clicked_by(egui::PointerButton::Primary) {
                 let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
                 // 帧耗超过两次释放的间隔时，响应只有一个 clicked。仍核对两次释放都在文件按钮内。
@@ -151,17 +155,26 @@ impl ResourceField<'_> {
 
 enum Target {
     References,
-    Bind(EntityId),
+    Bind(Vec<panel::BindingSnapshot>),
     Create { name: String },
 }
 
 impl Target {
-    fn entity(&self) -> Option<EntityId> {
-        if let Self::Bind(id) = self {
-            Some(*id)
-        } else {
-            None
+    fn bindings(&self) -> &[panel::BindingSnapshot] {
+        match self {
+            Self::Bind(rows) => rows,
+            _ => &[],
         }
+    }
+    // 单对象的试听参数、网格和机位不能冒充整组选区的预览。
+    fn single(&self) -> Option<&panel::BindingSnapshot> {
+        match self.bindings() {
+            [row] => Some(row),
+            _ => None,
+        }
+    }
+    fn entity(&self) -> Option<EntityId> {
+        self.single().map(|row| row.id)
     }
 }
 
@@ -175,7 +188,6 @@ pub(super) struct Picker {
     reader: Option<source::Reader>,
     script: Option<create::Draft>,
     target: Target,
-    binding: Option<panel::BindingSnapshot>,
     revision: u64,
     play_scene: Option<u64>,
     path: Option<String>,
@@ -188,6 +200,7 @@ pub(super) struct Picker {
 
 enum Action {
     Close,
+    Reselect,
     Clear,
     Apply,
     Create,
@@ -260,7 +273,7 @@ impl EditorApp<'_> {
                 }
                 let reference = library.reference(&path)?;
                 self.state
-                    .bind_resource(slot, id, Some((&path, reference, None)))?;
+                    .bind_resources(slot, &[id], Some((&path, reference, None)))?;
                 if slot.affects_viewport() {
                     self.original_color = Some(id);
                 }
@@ -275,7 +288,33 @@ impl EditorApp<'_> {
         target: Option<EntityId>,
         path: Option<String>,
     ) {
-        self.open_picker(slot, target.map_or(Target::References, Target::Bind), path);
+        let target = target.map_or(Target::References, |id| {
+            Target::Bind(vec![panel::BindingSnapshot::read(&self.state, slot, id)])
+        });
+        self.open_picker(slot, target, path);
+    }
+
+    pub(super) fn pick_group_resource(&mut self, slot: Binding, path: Option<String>) {
+        let ids = self.state.group();
+        if ids.len() < 2 || self.state.inspector_pin().is_some() {
+            return;
+        }
+        if path
+            .as_ref()
+            .is_some_and(|p| AssetKind::from_path(p) != slot.kind() && !p.starts_with("builtin://"))
+        {
+            self.status = Some(format!(
+                "{} accepts only {}",
+                slot.label(),
+                slot.extensions()
+            ));
+            return;
+        }
+        let targets = ids
+            .iter()
+            .map(|&id| panel::BindingSnapshot::read(&self.state, slot, id))
+            .collect();
+        self.open_picker(slot, Target::Bind(targets), path);
     }
 
     pub(super) fn add_model(&mut self, path: Option<String>) {
@@ -330,9 +369,6 @@ impl EditorApp<'_> {
             } else {
                 self.state.resource_references(slot, library, assets)
             },
-            binding: target
-                .entity()
-                .map(|id| panel::BindingSnapshot::read(&self.state, slot, id)),
             revision: self.state.world().revision(),
             play_scene: self.state.play_scene_generation(),
             target,
@@ -423,6 +459,14 @@ impl EditorApp<'_> {
                 self.windows.close(Tab::Resources);
                 return;
             }
+            Some(Action::Reselect) => {
+                if !picker.can_reselect(&self.state) || !self.name_ready() {
+                    self.windows.picker = Some(picker);
+                    return;
+                }
+                self.select_from_scene(picker.target.bindings().iter().map(|row| row.id).collect());
+                ctx.request_repaint();
+            }
             Some(Action::Browse(slot)) => {
                 self.windows.picker = self.make_picker(slot, Target::References, None);
                 return;
@@ -492,28 +536,37 @@ impl EditorApp<'_> {
                 }
             }
             Some(action @ (Action::Apply | Action::Clear)) => {
-                let Some(id) = picker.target.entity() else {
-                    return;
-                };
-                let result = if matches!(action, Action::Clear) {
-                    self.state.bind_resource(picker.slot, id, None)
+                let ids: Vec<_> = picker.target.bindings().iter().map(|b| b.id).collect();
+                let result = if let Some(reason) = picker.blocked(&self.state) {
+                    Err(reason)
+                } else if matches!(action, Action::Clear) {
+                    self.state.bind_resources(picker.slot, &ids, None)
                 } else {
                     let (Some(path), Some(Ok(preview))) = (&picker.path, &picker.preview) else {
                         return;
                     };
                     library.reference(path).and_then(|r| {
                         self.state
-                            .bind_resource(picker.slot, id, Some((path, r, Some(preview))))
+                            .bind_resources(picker.slot, &ids, Some((path, r, Some(preview))))
                     })
                 };
                 match result {
-                    Ok(()) => {
+                    Ok(count) => {
                         self.windows.close(Tab::Resources);
                         if picker.slot.affects_viewport() {
-                            self.original_color = Some(id);
+                            self.original_color = picker.target.entity();
                         }
-                        self.status =
-                            Some(format!("Set #{}    {}", id.raw(), picker.slot.qualified()));
+                        self.status = Some(if let [id] = ids.as_slice() {
+                            format!("Set #{}    {}", id.raw(), picker.slot.qualified())
+                        } else if count == 0 {
+                            "References unchanged".into()
+                        } else {
+                            format!(
+                                "{} changed on {count} of {} objects",
+                                picker.slot.label(),
+                                ids.len()
+                            )
+                        });
                         ctx.request_repaint();
                         return;
                     }

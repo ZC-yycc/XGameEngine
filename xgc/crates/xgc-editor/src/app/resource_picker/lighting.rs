@@ -205,9 +205,9 @@ impl Picker {
                 sample(&mut cols[0]);
                 let target = state.material(id);
                 let valid = self
-                    .binding
-                    .as_ref()
-                    .is_some_and(|b| b.current(state, self.slot, id));
+                    .target
+                    .single()
+                    .is_some_and(|b| b.current(state, self.slot));
                 let result = if valid {
                     self.lit.as_ref().and_then(|l| l.mesh)
                 } else {

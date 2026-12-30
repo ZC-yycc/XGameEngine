@@ -6,7 +6,7 @@ import time
 
 from PIL import ImageGrab
 
-from verify import XGC, object_row, require
+from verify import U, XGC, object_row, require
 from verify_close import test_window
 from verify_parenting import read_scene
 from verify_projects import snapshot
@@ -34,15 +34,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--project", type=Path, default=XGC.parent / "projects/XGame")
     args = parser.parse_args()
-    source = (XGC.parent / "projects/XGame").resolve()
+    source = args.project.resolve()
     out = args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在原工程内")
     out.mkdir(parents=True, exist_ok=False)
     print(out, flush=True)
     before = snapshot(source)
     project = out / "资源窗口复验"
-    shutil.copytree(source, project)
+    shutil.copytree(source, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     scene = project / "scenes/showcase.json"
     with test_window(args.bin.resolve() / "xgc-editor.exe", out, project) as window:
         proc, hwnd, guard, post, click = window
@@ -54,7 +55,19 @@ def main():
         original = read_scene(scene)
         initial = snapshot(project)
         click(80, object_row(1))
-        click(1144, 573)
+        # 先筛选到引用字段，避免其他组件增减一行就把点击变成折叠分组。
+        click(1032, 167)
+        for key in map(ord, "ASSET"):
+            guard()
+            scan = (U.MapVirtualKeyW(key, 0) << 16) | 1
+            require(U.PostMessageW(hwnd, 0x100, key, scan), "搜索按下失败")
+            time.sleep(0.08)
+            guard()
+            require(U.PostMessageW(hwnd, 0x101, key, scan | 0xC0000000), "搜索松开失败")
+            time.sleep(0.1)
+        time.sleep(0.5)
+        capture("field")
+        click(1144, 225)
         wait_picker(hwnd, guard, out, "picker")
         require(initial == snapshot(project), "打开资源窗口写入了文件")
         click(260, 55)

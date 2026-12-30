@@ -1,4 +1,4 @@
-//! 资源字段的只读目录和反查。浏览共享同一份目录，绑定重读目标后只发一条字段命令。
+//! 资源字段的只读目录和反查。浏览共享同一份目录，同时绑定多个对象时只提交一次计划。
 use crate::{AssetEntry, AssetKind, EditorState};
 use std::sync::Arc;
 use std::{
@@ -11,7 +11,9 @@ use xgc_base::{path::normalize_project_relative, EntityId};
 use xgc_host::prefab::ProjectPrefabs;
 use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
-use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
+use xgc_world::{
+    AudioSource, Command, ComponentData, Material, MeshRenderer, Name, Script, WorldData,
+};
 mod origins;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -701,66 +703,79 @@ impl EditorState {
         Ok(reference)
     }
 
-    pub(crate) fn bind_resource(
+    pub(crate) fn bind_resources(
         &mut self,
         slot: Binding,
-        entity: EntityId,
+        entities: &[EntityId],
         choice: Option<(&str, &str, Option<&Preview>)>,
-    ) -> Result<(), String> {
+    ) -> Result<usize, String> {
         if self.is_playing() {
             return Err("Stop Play before editing assets".into());
         }
-        let current = slot
-            .current(self, entity)
-            .ok_or_else(|| format!("Target entity has no {}", slot.qualified()))?;
         let project = self.project.as_ref().ok_or("No project open")?;
         let root = project.root();
-        let reference = if let Some((path, expected, preview)) = choice {
-            let reference = self.validated_reference(slot, path, expected, preview)?;
-            // 再次应用同一资源要保留作者写下的相对引用，尤其不能把搜索目录短路径改成 GUID。
-            if slot.schema().uses_search_paths()
-                && !path.starts_with("builtin://")
-                && !current.is_empty()
-                && !current.contains("://")
-            {
-                let search = SearchPaths::new(&project.manifest().search_paths);
-                if resolve_read_path(root, current, &search, None)
-                    .is_ok_and(|found| found == root.join(path))
-                {
-                    return Ok(());
-                }
+        let search = SearchPaths::new(&project.manifest().search_paths);
+        let reference = match choice {
+            Some((path, expected, preview)) => {
+                self.validated_reference(slot, path, expected, preview)?
             }
-            reference
-        } else {
-            String::new()
+            None => String::new(),
         };
-        // 替换提交精确路径。只有改变列表长度时才提交整个列表，不能把空串当作删除。
-        if let Binding::Script(index) = slot {
-            if index.is_none() || choice.is_none() {
-                let key = self.world().key(entity).ok_or("Script entity missing")?;
-                let scripts = self
-                    .world()
-                    .get::<Script>(key)
-                    .ok_or("Script component missing")?;
-                let mut paths: Vec<_> = scripts.paths.iter().cloned().map(Value::String).collect();
-                match index {
-                    Some(i) => {
-                        paths.remove(i);
-                    }
-                    None if !reference.is_empty() => paths.push(Value::String(reference)),
-                    None => return Ok(()),
-                }
-                return self.edit_field(entity, Script::ID.0, slot.field(), Value::List(paths));
+        let mut seen = BTreeSet::new();
+        let mut commands = Vec::new();
+        for &entity in entities {
+            if !seen.insert(entity) {
+                return Err(format!("Duplicate target #{entity}"));
             }
+            let current = slot
+                .current(self, entity)
+                .ok_or_else(|| format!("Target #{entity} has no {}", slot.qualified()))?;
+            // 每个对象可能使用不同的短路径。再次选择同一资源时保留其原文。
+            if current == reference && !matches!((slot, choice), (Binding::Script(Some(_)), None)) {
+                continue;
+            }
+            if let Some((path, _, _)) = choice {
+                if slot.schema().uses_search_paths()
+                    && !path.starts_with("builtin://")
+                    && !current.is_empty()
+                    && !current.contains("://")
+                    && resolve_read_path(root, current, &search, None)
+                        .is_ok_and(|found| found == root.join(path))
+                {
+                    continue;
+                }
+            }
+            // 改长度时从各自原列表增删。替换只提交精确的下标路径。
+            let (field, value) = match slot {
+                Binding::Script(index) if index.is_none() || choice.is_none() => {
+                    let mut paths = match self.world().get_field(entity, Script::ID, slot.field()) {
+                        Some(Value::List(paths)) => paths,
+                        _ => return Err(format!("Missing script list on #{entity}")),
+                    };
+                    if let Some(i) = index {
+                        paths.remove(i);
+                    } else {
+                        paths.push(Value::String(reference.clone()));
+                    }
+                    (slot.field().to_owned(), Value::List(paths))
+                }
+                _ => (slot.field_path(), Value::String(reference.clone())),
+            };
+            commands.push(Command::SetField {
+                entity,
+                component: slot.component(),
+                field,
+                value,
+            });
         }
-        if current == reference {
-            return Ok(());
+        let count = commands.len();
+        if count > 0 {
+            let plan = self.world().plan(commands);
+            if !plan.is_valid() {
+                return Err("Cannot edit all resource fields. Reopen Inspector.".into());
+            }
+            self.apply_edit_plan(&plan)?;
         }
-        self.edit_field(
-            entity,
-            slot.component().0,
-            &slot.field_path(),
-            Value::String(reference),
-        )
+        Ok(count)
     }
 }
