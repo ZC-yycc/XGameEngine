@@ -191,7 +191,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 点 **Project → Open Project**，输入或拖入工程文件夹或 `project.xgc`，再点 **Open**。编辑器直接打开原文件。要在副本上试改，先[另存工程](#识别和另存工程)。切换前可以保存、放弃或取消离开当前草稿。带原生插件的工程需要通过启动参数显式授权才能 Play，窗口内切换工程后请按本节开头的授权命令重新启动。
 
-最近成功打开的十个工程列在窗口右侧，点 **Open Recent** 可重开。文件夹已搬迁时点 **Locate** 并选择新位置，只有打开成功才会替换原记录。Windows 将列表存放在 `%LOCALAPPDATA%\XGC\Editor\recent-projects.txt`，无头检查和截图不会写入列表。
+**Recent Projects** 列出固定项和最近打开的十个未固定目录。用 **Find projects** 搜索目录、工程名、来源或游戏 ID。列表显示游戏 ID 的前八位，悬停可核对完整值。核对上级目录和来源后点 **Open Recent**。用 **Pin** 固定，**Unpin** 取消固定。Windows 将目录列表存放在 `%LOCALAPPDATA%\XGC\Editor\recent-projects.txt`，无头检查和截图不会写入列表。
+
+搬迁或清单损坏的记录标为 **Missing** 或 **Invalid**。点 **Locate** 选择新位置，成功打开后才替换记录，并保留固定状态。若显示期间换了工程，先取消切换，点 **Refresh**，核对新身份与路径后再打开。
 
 ### 识别和另存工程
 

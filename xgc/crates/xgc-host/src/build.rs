@@ -56,8 +56,7 @@ impl WindowsBuild {
         {
             return Err("Use a single output folder name without a path.".into());
         }
-        let directory = session
-            .release_directory()
+        let directory = xgc_store::project::containing_release(session.manifest_path())
             .unwrap_or(session.root())
             .with_file_name(folder);
         let icon = profile

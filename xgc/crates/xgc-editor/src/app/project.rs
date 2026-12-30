@@ -108,17 +108,21 @@ impl Location {
     pub(super) fn read(state: &EditorState) -> Option<Self> {
         let project = state.project.as_ref()?;
         let root = project.manifest_path().parent()?;
-        let kind = if project.is_release_copy() {
+        Some(Self {
+            kind: Self::kind(project.manifest_path()),
+            path: display_path(root),
+        })
+    }
+
+    pub(super) fn kind(manifest: &Path) -> &'static str {
+        let root = manifest.parent().unwrap_or(manifest);
+        if xgc_store::project::containing_release(manifest).is_some() {
             "Build copy"
         } else if root.join("project.xgc.in").is_file() && root.join("files.txt").is_file() {
             "Source project"
         } else {
             "Standalone"
-        };
-        Some(Self {
-            kind,
-            path: display_path(root),
-        })
+        }
     }
 
     pub(super) fn reveal(&self) -> Result<(), String> {

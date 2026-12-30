@@ -71,7 +71,7 @@ def reopen_windows(editor, project, folder):
         with test_window(editor, folder, *args) as (proc, hwnd, check_window, post, click):
             if use_recent:
                 click(114, 20)  # 工程
-                click(860, 415)  # 最近工程的第一行
+                click(1210, 421)  # 最近工程的第一行
             check_window()
             title = C.create_unicode_buffer(2048)
             U.GetWindowTextW(hwnd, title, len(title))

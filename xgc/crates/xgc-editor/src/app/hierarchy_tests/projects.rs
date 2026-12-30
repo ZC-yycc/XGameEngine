@@ -27,6 +27,7 @@ mod creation;
 mod docking;
 mod occlusion;
 pub(super) mod panels;
+mod recent;
 mod settings;
 mod windows;
 

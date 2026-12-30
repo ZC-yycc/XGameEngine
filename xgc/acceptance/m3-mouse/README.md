@@ -477,6 +477,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_short
 
 [新建回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/creation.rs)覆盖目标原先非空和请求保存时被占用。复核原场景逐字节未变、撤销仍可用、用户文件无变化。检查三档 `new-blocked`、`new-picker`、`new-bottom`、`new-side`、`new-max`，验证选子目录后能输入多语言名称，切换、关闭并找回窗口后创建结果与预览相同。
 
+[最近工程回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/recent.rs)用三个同名目录和一个失效路径核对三档 `recent-all`、`recent-filter`、`recent-side`、`recent-max`。只固定检索到的目录，重启后核对顺序。将目标移走并在同一位置创建另一个游戏，核对 `recent-blocked` 保留原会话，`recent-refreshed` 显示新 ID。另测确认期间换源、两窗口交错固定、搬迁后重新定位和历史文件加锁失败。
+
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::projects::
@@ -486,6 +488,7 @@ $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_CREATE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/projects-$([guid]::NewGuid())" -Force).FullName
 $env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "$env:XGC_CREATE_OUTPUT-shots").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_folder_review_three_sizes -- --ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib recent_sources_three_sizes -- --ignored
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib project_workflow_at_three_widths -- --ignored
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CREATE_OUTPUT "$env:XGC_CREATE_OUTPUT-check" --windows
 ```

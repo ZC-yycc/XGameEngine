@@ -14,6 +14,7 @@ use xgc_world::World;
 
 mod collect;
 mod directory;
+mod recent;
 
 type Preview = Result<(PathBuf, String), &'static str>;
 
@@ -58,7 +59,8 @@ pub(super) struct ProjectManager {
     first: String,
     template: Template,
     replaced: Option<PathBuf>,
-    recent: Vec<(PathBuf, bool)>,
+    recent: recent::List,
+    opening_target: Option<recent::Identity>,
     error: Option<String>,
 }
 
@@ -67,8 +69,14 @@ pub(super) struct ProjectRequest {
     action: Action,
 }
 enum Action {
-    Open { replaced: Option<PathBuf> },
-    Create { first: String, template: Template },
+    Open {
+        replaced: Option<PathBuf>,
+        identity: Box<recent::Identity>,
+    },
+    Create {
+        first: String,
+        template: Template,
+    },
 }
 
 impl EditorApp<'_> {
@@ -79,14 +87,11 @@ impl EditorApp<'_> {
     }
 
     fn project_form(&self) -> Box<ProjectManager> {
+        let mut recent = recent::List::default();
+        recent.load(&self.recent);
         Box::new(ProjectManager {
             focus: true,
-            recent: self
-                .recent
-                .roots()
-                .iter()
-                .map(|p| (p.clone(), p.join("project.xgc").is_file()))
-                .collect(),
+            recent,
             ..Default::default()
         })
     }
@@ -129,13 +134,13 @@ impl EditorApp<'_> {
                             ui.separator();
                             ui.vertical(|ui| {
                                 ui.set_width(ui.available_width());
-                                request = panel.recent_list(ui);
+                                request = panel.recent_list(ui, &mut self.recent);
                             });
                         });
                     } else {
                         panel.form(ui);
                         ui.separator();
-                        request = panel.recent_list(ui);
+                        request = panel.recent_list(ui, &mut self.recent);
                     }
                 });
             ui.separator();
@@ -150,9 +155,12 @@ impl EditorApp<'_> {
                 ui.add_enabled_ui(ready, |ui| {
                     if tool(ui, icon, label, INK, ready).clicked() {
                         let previous = panel.request();
+                        let shown = panel.opening_target.clone();
                         panel.refresh();
                         let current = panel.request();
-                        if previous.as_ref().map(|p| &p.path) == current.as_ref().map(|p| &p.path) {
+                        if previous.as_ref().map(|p| &p.path) == current.as_ref().map(|p| &p.path)
+                            && shown == panel.opening_target
+                        {
                             request = current;
                         } else if current.is_some() {
                             panel.error = Some("Folder changed. Review the new location.".into());
@@ -198,15 +206,16 @@ impl EditorApp<'_> {
         }
         let path = &request.path;
         let (next, replaced) = match &request.action {
-            Action::Open { replaced } => {
+            Action::Open { replaced, identity } => {
+                identity.verify(path)?;
                 if !path.is_dir() && path.file_name().is_none_or(|name| name != "project.xgc") {
                     return Err("Choose a project folder or project.xgc".into());
                 }
                 // 先验证目标。保存后重新打开，以免再次选择当前工程时载入旧草稿。
-                let mut next = EditorState::open(path)?;
+                let mut next = identity.open(path)?;
                 if let Some(draft) = save {
                     self.save_draft(draft)?;
-                    next = EditorState::open(path)?;
+                    next = identity.open(path)?;
                 }
                 (next, replaced.as_deref())
             }
@@ -277,17 +286,21 @@ impl ProjectManager {
     fn refresh(&mut self) {
         let path = Path::new(&self.path);
         self.error = None;
+        self.opening_target = None;
         self.preview = Some(if !self.opening && self.invalid_name.is_some() {
             Err("Use a single folder name.")
         } else if !path.is_absolute() {
             Err("Enter an absolute path or choose Browse.")
         } else if self.opening {
-            if path.join("project.xgc").is_file()
-                || (path.file_name().is_some_and(|n| n == "project.xgc") && path.is_file())
-            {
-                Ok((path.to_owned(), String::new()))
-            } else {
-                Err("Choose a project folder or its project.xgc file.")
+            match recent::Identity::read(path) {
+                Ok(identity) => {
+                    self.opening_target = Some(identity);
+                    Ok((path.to_owned(), String::new()))
+                }
+                Err("Missing") => Err("Choose a project folder or its project.xgc file."),
+                Err(_) => {
+                    Err("Cannot read the project manifest. Check the folder and file format.")
+                }
             }
         } else {
             creation_target(path, self.first_scene())
@@ -299,6 +312,7 @@ impl ProjectManager {
         let action = if self.opening {
             Action::Open {
                 replaced: self.replaced.clone(),
+                identity: Box::new(self.opening_target.clone()?),
             }
         } else {
             Action::Create {
@@ -326,8 +340,7 @@ impl ProjectManager {
         if let Some(old) = &self.replaced {
             ui.colored_label(GOLD, "Locate Missing Project");
             let path = display_path(old);
-            path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, INK)
-                .on_hover_text(path);
+            path_label(ui, &path, self.recent.paths(), None, INK).on_hover_text(path);
         }
         if let Some(browser) = &mut self.browse {
             match browser.show(ui, self.opening) {
@@ -409,6 +422,9 @@ impl ProjectManager {
                         "First scene"
                     },
                 );
+                if let Some(identity) = &self.opening_target {
+                    identity.label(ui);
+                }
                 if !scene.is_empty() {
                     ui.add(egui::Label::new(scene).truncate())
                         .on_hover_text(scene);
@@ -433,72 +449,6 @@ impl ProjectManager {
                 ui.colored_label(if self.path.is_empty() { MUTED } else { AXES[0] }, *message);
             }
             None => {}
-        }
-    }
-
-    fn recent_list(&mut self, ui: &mut Ui) -> Option<ProjectRequest> {
-        let mut action = None;
-        ui.horizontal(|ui| {
-            icon(ui, Icon::Undo, MUTED);
-            ui.strong("Recent Projects");
-        });
-        if self.recent.is_empty() {
-            ui.add_space(32.);
-            ui.vertical_centered(|ui| {
-                ui.colored_label(MUTED, "No recent projects");
-            });
-            return None;
-        }
-        egui::ScrollArea::vertical()
-            .max_height(198.)
-            .id_salt("recent")
-            .show(ui, |ui| {
-                for (i, (root, found)) in self.recent.iter().enumerate() {
-                    ui.push_id(i, |ui| {
-                        ui.horizontal(|ui| {
-                            let name = root.file_name().unwrap_or_default().to_string_lossy();
-                            ui.allocate_ui(egui::vec2(ui.available_width() - 100., 24.), |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(name.as_ref()).color(INK).strong(),
-                                    )
-                                    .truncate(),
-                                );
-                            });
-                            let label = if *found { "Open Recent" } else { "Locate" };
-                            if tool(
-                                ui,
-                                Icon::Folder,
-                                label,
-                                if *found { BLUE } else { GOLD },
-                                false,
-                            )
-                            .clicked()
-                            {
-                                action = Some((root.clone(), *found));
-                            }
-                        });
-                        let path = display_path(root);
-                        path_label(ui, &path, self.recent.iter().map(|(p, _)| p), None, MUTED)
-                            .on_hover_text(path);
-                        ui.separator();
-                    });
-                }
-            });
-        let (path, found) = action?;
-        if found {
-            // 短路径打开后会得到实际目录名。成功切换时替换选中的历史项，
-            // 否则同一工程会同时占两行，还会遮住与另一份工程真正不同的目录。
-            Some(ProjectRequest {
-                action: Action::Open {
-                    replaced: Some(path.clone()),
-                },
-                path,
-            })
-        } else {
-            self.mode(true, Some(path));
-            ui.ctx().request_repaint();
-            None
         }
     }
 }

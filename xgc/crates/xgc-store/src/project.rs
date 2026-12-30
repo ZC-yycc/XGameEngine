@@ -32,6 +32,7 @@ mod build;
 #[cfg(windows)]
 pub use build::{ProfileDocument, WindowsProfile};
 mod copy;
+pub use copy::containing_release;
 mod native_plugins;
 mod output;
 pub(crate) use output::is_link;
