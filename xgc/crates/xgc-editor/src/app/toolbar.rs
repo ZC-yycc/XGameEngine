@@ -140,9 +140,9 @@ impl EditorApp<'_> {
                 if pressed(Key::C)
                     || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)))
                 {
-                    if let Some(id) = self.state.selected() {
-                        self.copy_object(id);
-                    }
+                    self.copy_object(None);
+                } else if pressed(Key::D) {
+                    self.duplicate_objects(None);
                 } else if pressed(Key::V)
                     || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))))
                 {

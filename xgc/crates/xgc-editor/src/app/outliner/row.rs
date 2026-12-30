@@ -7,6 +7,7 @@ pub(super) enum Action {
     Rename,
     Toggle(super::visibility::Column),
     Copy,
+    Duplicate,
     Fold,
     Choose { focus: bool },
     Reveal,
@@ -194,10 +195,19 @@ impl Entry<'_> {
             if editable
                 && ui
                     .button("Copy Object")
-                    .on_hover_text("Copy subtree    Ctrl+C")
+                    .on_hover_text("Copy this branch or all selected branches    Ctrl+C")
                     .clicked()
             {
                 action = Some(Action::Copy);
+                ui.close_menu();
+            }
+            if editable
+                && ui
+                    .button("Duplicate")
+                    .on_hover_text("Duplicate this branch or the selection in place    Ctrl+D")
+                    .clicked()
+            {
+                action = Some(Action::Duplicate);
                 ui.close_menu();
             }
             if ui.button("Copy ID").clicked() {

@@ -66,34 +66,78 @@ impl EditorApp<'_> {
         self.prompt = Some(Prompt::NewObject(draft));
     }
 
-    pub(in crate::app) fn copy_object(&mut self, id: EntityId) {
+    fn capture_selection(
+        &mut self,
+        target: Option<EntityId>,
+        keep_parents: bool,
+    ) -> Result<xgc_world::SceneBranch, String> {
+        let ids = match target {
+            Some(id) if !self.state.group().contains(&id) => vec![id],
+            _ => self.state.selection(),
+        };
+        let groups = self.tree.selected_branches(&self.state, &ids)?;
+        self.state
+            .world()
+            .copy_branches(&groups, keep_parents)
+            .map_err(|_| "Cannot copy these branches. Check their parents and prefab links.".into())
+    }
+
+    pub(in crate::app) fn copy_object(&mut self, target: Option<EntityId>) {
         if self.state.is_playing() {
             return;
         }
-        let ids = self.tree.branch(&self.state, id);
         self.tree.clipboard = None;
-        self.status = Some(match self.state.world().copy_branch(&ids) {
-            Ok(branch) => {
-                self.tree.clipboard = Some(branch);
-                format!("Copied object #{id}")
+        self.status = Some(match self.capture_selection(target, false) {
+            Ok(snapshot) => {
+                self.tree.clipboard = Some(snapshot);
+                "Copied scene selection.".into()
             }
             Err(error) => error,
         });
     }
 
     pub(in crate::app) fn paste_object(&mut self) {
-        if self.state.is_playing() || self.prompt.is_some() {
+        if self.state.is_playing()
+            || self.prompt.is_some()
+            || self.windows.exporting()
+            || !self.name_ready()
+        {
             return;
         }
         if let Some(branch) = &self.tree.clipboard {
             match self.state.paste_branch(branch) {
-                Ok(id) => {
-                    self.reveal_object(id);
-                    self.status = Some(format!("Pasted object #{id}"));
+                Ok(first) => {
+                    let roots = branch.pasted_roots(first);
+                    self.select_from_scene(roots);
+                    self.status = Some(format!("Pasted selection from #{first}"));
                 }
-                Err(error) => self.status = Some(error),
+                Err(_) => {
+                    self.status = Some(
+                        "Paste failed. Check external references and project write access.".into(),
+                    )
+                }
             }
         }
+    }
+
+    pub(in crate::app) fn duplicate_objects(&mut self, target: Option<EntityId>) {
+        if self.state.is_playing()
+            || self.prompt.is_some()
+            || self.windows.exporting()
+            || !self.name_ready()
+        {
+            return;
+        }
+        self.status = Some(match self.capture_selection(target, true) {
+            Ok(snapshot) => match self.state.paste_branch(&snapshot) {
+                Ok(first) => {
+                    self.select_from_scene(snapshot.pasted_roots(first));
+                    format!("Duplicated selection from #{first}")
+                }
+                Err(_) => "Duplicate failed. Check references and project write access.".into(),
+            },
+            Err(error) => error,
+        });
     }
 
     pub(super) fn create_menu(&mut self, ui: &mut egui::Ui) {

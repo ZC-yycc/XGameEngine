@@ -23,7 +23,7 @@ struct Pose {
 
 #[derive(Clone)]
 pub(super) struct Orbit {
-    pending_focus: Option<(EntityId, Option<Bounds>)>,
+    pending_focus: Option<(Vec<EntityId>, Option<Bounds>)>,
     pose: Pose,
     previous: Vec<Pose>,
     next: Vec<Pose>,
@@ -95,7 +95,7 @@ impl Orbit {
     }
 
     pub(super) fn focus_bounds(&mut self, id: EntityId, (min, max): ([f32; 3], [f32; 3])) {
-        self.pending_focus = Some((id, Some(Bounds { min, max })));
+        self.pending_focus = Some((vec![id], Some(Bounds { min, max })));
     }
 
     /// 从斜后方观察镜头。远裁剪面通常远超场景尺寸，按当前构图距离取景。
@@ -236,20 +236,26 @@ impl Orbit {
         renderer: &mut Renderer,
         size: [u32; 2],
     ) -> Result<(), GpuError> {
-        let Some((id, bounds)) = self.pending_focus.take() else {
+        let Some((ids, bounds)) = self.pending_focus.take() else {
             return Ok(());
         };
-        if state.is_playing() || state.selected() != Some(id) {
+        if state.is_playing() || state.selection() != ids {
             return Ok(());
         }
         let before = self.pose;
         let bounds = match bounds {
             Some(b) => Some(b),
-            None => renderer.selection_bounds(state.world(), &tree.branch(state, id))?,
+            None => {
+                let Ok(branches) = tree.selected_branches(state, &ids) else {
+                    return Ok(());
+                };
+                let members = branches.into_iter().flatten().collect::<Vec<_>>();
+                renderer.selection_bounds(state.world(), &members)?
+            }
         };
         if let Some(bounds) = bounds {
             self.frame_bounds(bounds, size);
-        } else if let Some(center) = state.entity_position(id) {
+        } else if let Some(center) = ids.first().and_then(|id| state.entity_position(*id)) {
             // 相机、灯光等没有可见网格，保留观察距离，只把轴心移到视野中央。
             if center.iter().all(|v| v.is_finite()) {
                 self.pose.center = center;
@@ -262,7 +268,8 @@ impl Orbit {
 
 impl EditorApp<'_> {
     pub(super) fn focus_selection(&mut self) {
-        self.orbit.pending_focus = self.state.selected().map(|id| (id, None));
+        let ids = self.state.selection();
+        self.orbit.pending_focus = (!ids.is_empty()).then_some((ids, None));
     }
 
     pub(super) fn navigate(&mut self, response: &egui::Response, size: [u32; 2]) {

@@ -115,6 +115,15 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
 
+## 整组复制与取景
+
+沿用[多选与改父级](#多选与改父级)的串行设置及截图目录。先复制 #24，再复制 #13、#14 和 #22，粘贴后从 7 个变为 13 个，只选中两个新根。三档查看 `duplicate`、`focus`、`undo`，原位复制、放大两倍并按 F，应能看全两组副本。两次撤销恢复原世界。另验跨分支嵌套引用、外部引用失效、祖先缺失和环。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored selection_clipboard_ selection_focus_frames paste_hidden child_snapshot_keeps play_blocks_clipboard
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test prefab_field_revert -- scene_branch
+```
+
 ## 整组变换和对齐
 
 沿用[多选与改父级](#多选与改父级)的串行设置及截图目录。临时工程来自展示场景的两棵完整分支。三档 `move`、`rotate`、`scale`、`align` 分别检查平台 #13、中层 #14 和立柱 #22 的选择、可用控件及变换后位置。每次独立撤销回到原始世界。再按父子同选、保存重开、循环、孤立分支和父缩放为零逐项复验。

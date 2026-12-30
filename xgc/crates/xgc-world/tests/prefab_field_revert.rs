@@ -175,7 +175,9 @@ fn scene_branch_captures_nested_links_and_rejects_deleted_external_zero() {
             .map(|entity| Link { entity })
             .into(),
     );
-    let branch = world.copy_branch(&[root_id, child_id]).unwrap();
+    let branch = world
+        .copy_branches(&[vec![root_id, child_id]], false)
+        .unwrap();
     world.get_mut::<Links>(root).unwrap().routes.clear();
     let first = world.next_entity_id();
     let plan = world.plan_paste(&branch, first).unwrap();
@@ -195,4 +197,57 @@ fn scene_branch_captures_nested_links_and_rejects_deleted_external_zero() {
         .unwrap_err()
         .contains("#0"));
     assert_eq!(world.world_data(), before);
+}
+
+#[test]
+fn scene_branch_duplicate_remaps_cross_branch_links_and_keeps_external_entities() {
+    let mut world = World::new();
+    world.register_component::<Links>();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let key = world.spawn((Links::default(),));
+        ids.push(world.entity(key).unwrap());
+    }
+    let key = world.key(ids[1]).unwrap();
+    world.get_mut::<Links>(key).unwrap().routes.insert(
+        KEY.into(),
+        ids.iter().copied().map(|entity| Link { entity }).collect(),
+    );
+    let copy = world
+        .copy_branches(&[vec![ids[1]], vec![ids[2]]], true)
+        .unwrap();
+    let first = world.next_entity_id();
+    let plan = world.plan_paste(&copy, first).unwrap();
+    assert!(plan.is_valid());
+    world.apply(&plan).unwrap();
+    let roots = copy.pasted_roots(first);
+    assert_eq!(
+        world
+            .get::<Links>(world.key(first).unwrap())
+            .unwrap()
+            .routes[KEY],
+        [ids[0], roots[0], roots[1]].map(|entity| Link { entity })
+    );
+}
+
+#[test]
+fn scene_branch_rejects_broken_ancestors_and_cycles_before_copying() {
+    let mut world = World::new();
+    let parent = world.spawn((Parent {
+        entity: EntityId::from_raw(999),
+    },));
+    let owner = world.entity(parent).unwrap();
+    let child = world.spawn((Parent { entity: owner },));
+    let selected = world.entity(child).unwrap();
+    for broken in [EntityId::from_raw(999), selected] {
+        world.get_mut::<Parent>(parent).unwrap().entity = broken;
+        let before = world.world_data();
+        for preserve in [true, false] {
+            assert!(
+                world.copy_branches(&[vec![selected]], preserve).is_err(),
+                "{broken} {preserve}"
+            );
+        }
+        assert_eq!(world.world_data(), before);
+    }
 }

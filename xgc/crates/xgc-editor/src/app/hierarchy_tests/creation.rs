@@ -12,6 +12,8 @@ use super::{
 use std::fs;
 use xgc_world::{GlobalTransform, MeshRenderer, Name, Parent, PrefabInstance};
 
+mod clipboard;
+
 fn blank(ui: &mut HierarchyUi<'_>) -> egui::FullOutput {
     let pos = egui::pos2(116., 399.);
     ui.frame(vec![]);

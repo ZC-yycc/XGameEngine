@@ -76,6 +76,15 @@ pub(super) fn tops(
 impl World {
     /// 根据完整父链判定最外层分支，不能用过滤后的行深度或选中顺序推断。
     pub fn selection_roots(&self, selection: &[EntityId]) -> Result<Vec<EntityId>, String> {
+        self.resolve_selection_roots(selection, true)
+    }
+
+    /// 只有改父级能主动修复孤儿。复制和分组不允许携带失效的上级引用。
+    pub(crate) fn resolve_selection_roots(
+        &self,
+        selection: &[EntityId],
+        allow_orphans: bool,
+    ) -> Result<Vec<EntityId>, String> {
         let picked = selection.iter().copied().collect::<BTreeSet<_>>();
         if picked.is_empty() {
             return Err("Select an object first".into());
@@ -95,7 +104,7 @@ impl World {
                 }
                 let Some(key) = self.key(cursor) else {
                     // 显示树把孤立分支列为顶层。允许拖回 Scene 来修复已有的失效引用。
-                    if cursor != id {
+                    if allow_orphans && cursor != id {
                         break None;
                     }
                     return Err(format!("Missing object #{id}"));

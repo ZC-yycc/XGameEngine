@@ -6,11 +6,57 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-pub struct SceneBranch(Vec<EntityData>);
+pub struct SceneBranch {
+    items: Vec<EntityData>,
+    roots: Vec<usize>,
+}
+
+impl SceneBranch {
+    /// 整批连续分配身份。仅在 plan_paste 校验范围且提交成功后用于显示新的根选择。
+    pub fn pasted_roots(&self, first: EntityId) -> Vec<EntityId> {
+        self.roots
+            .iter()
+            .map(|&offset| EntityId::from_raw(first.raw() + offset as u64))
+            .collect()
+    }
+}
 
 impl World {
-    /// ids 来自完整层级遍历，第一项为复制根。允许从实例中取出子树，副本不再挂到原实例。
-    pub fn copy_branch(&self, ids: &[EntityId]) -> Result<SceneBranch, String> {
+    /// 多棵子树必须共享一份身份映射，避免跨分支的实体引用仍然指向原件。
+    pub fn copy_branches(
+        &self,
+        branches: &[Vec<EntityId>],
+        keep_parents: bool,
+    ) -> Result<SceneBranch, String> {
+        let mut snapshot = SceneBranch {
+            items: Vec::new(),
+            roots: Vec::new(),
+        };
+        let mut seen = BTreeSet::new();
+        let roots = branches
+            .iter()
+            .filter_map(|group| group.first().copied())
+            .collect::<Vec<_>>();
+        if self.resolve_selection_roots(&roots, false)?.len() != branches.len() {
+            return Err("Overlapping or empty scene branches.".into());
+        }
+        for group in branches {
+            if !group.iter().all(|&id| seen.insert(id)) {
+                return Err("Overlapping scene branches.".into());
+            }
+            snapshot.roots.push(snapshot.items.len());
+            snapshot
+                .items
+                .extend(self.capture_branch(group, keep_parents)?);
+        }
+        Ok(snapshot)
+    }
+    /// ids 来自完整层级遍历，第一项为复制根。普通粘贴移至场景根，原位复制保留父节点。
+    fn capture_branch(
+        &self,
+        ids: &[EntityId],
+        keep_parents: bool,
+    ) -> Result<Vec<EntityData>, String> {
         let &root = ids.first().ok_or("没有可复制的对象")?;
         let mut included = BTreeSet::new();
         let mut items = Vec::with_capacity(ids.len());
@@ -35,6 +81,9 @@ impl World {
             if included.contains(&parent.entity) {
                 return Err("复制分支的父级存在循环".into());
             }
+            if keep_parents {
+                return Ok(items);
+            }
             rebuild_globals(&mut items, Some(self), &[], None)?;
             let root = &mut items[0];
             root.components.retain(|c| c.component != Parent::ID);
@@ -53,20 +102,20 @@ impl World {
                     }));
             }
         }
-        Ok(SceneBranch(items))
+        Ok(items)
     }
 
     /// 只读构造连续 Spawn。外部引用必须仍在当前场景，失效时拒绝整批粘贴。
     pub fn plan_paste(&self, branch: &SceneBranch, first: EntityId) -> Result<Plan, String> {
-        let range = local_ids(first, branch.0.len())?;
+        let range = local_ids(first, branch.items.len())?;
         let mapping: BTreeMap<_, _> = branch
-            .0
+            .items
             .iter()
             .zip(range)
             .map(|(item, raw)| (item.id, EntityId::from_raw(raw)))
             .collect();
-        let mut commands = Vec::with_capacity(branch.0.len());
-        for mut data in branch.0.iter().cloned() {
+        let mut commands = Vec::with_capacity(branch.items.len());
+        for mut data in branch.items.iter().cloned() {
             data.id = mapping[&data.id];
             data.revision = 0;
             for component in &mut data.components {

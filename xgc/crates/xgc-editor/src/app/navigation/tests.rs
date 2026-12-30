@@ -229,3 +229,29 @@ fn scene_navigation_all_six_views_share_projection_rays_and_zoom() {
     }
     assert!(!orbit.has_previous());
 }
+
+#[test]
+fn selection_focus_frames_multiple_branches_cancels_stale_and_ignores_duplicates() {
+    let (_tmp, mut app) = showcase();
+    let ids = [13, 14, 22].map(EntityId::from_raw);
+    let size = [800, 580];
+    app.state.select_many(ids.to_vec());
+    let before = app.orbit.view(size);
+    app.focus_selection();
+    app.state.select_many(ids[..2].to_vec());
+    apply_focus(&mut app, size);
+    assert_eq!(app.orbit.view(size), before);
+    app.state.select_many(ids.to_vec());
+    let mut renderer = Renderer::new(app.viewport_meshes());
+    let bounds = renderer
+        .selection_bounds(
+            app.state.world(),
+            &[13, 14, 15, 22, 23, 24].map(EntityId::from_raw),
+        )
+        .unwrap()
+        .unwrap();
+    app.focus_selection();
+    apply_focus(&mut app, size);
+    check_fit(&app.orbit, size, bounds);
+    assert!(!app.state.can_undo() && !app.state.is_dirty());
+}

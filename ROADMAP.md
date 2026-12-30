@@ -55,6 +55,7 @@
 - [x] [层级多选、整组改父级、拖回场景根与撤销](xgc/acceptance/m3-mouse/README.md#多选与改父级)
 - [x] [Scene 框选、追加与反选、取消和 S6 世界坐标保护](xgc/acceptance/m3-mouse/README.md#场景框选)
 - [x] [多选 Inspector 整组位移、绕中心旋转、等比缩放与枢轴对齐](xgc/acceptance/m3-mouse/README.md#整组变换和对齐)
+- [x] [多选复制粘贴、原位复制、整组取景及跨分支引用](xgc/acceptance/m3-mouse/README.md#整组复制与取景)
 - [x] [场景根、行内改名和未提交名称的找回](xgc/acceptance/m3-mouse/README.md#场景根和行内改名)
 - [x] [Scene 临时显隐与拾取锁、双视口粒子和属性预览隔离](xgc/acceptance/m3-mouse/README.md#场景显隐与拾取锁)
 - [x] [层级中的预制体根、覆盖和来源定位](xgc/acceptance/m3-mouse/README.md#预制体实例与来源)

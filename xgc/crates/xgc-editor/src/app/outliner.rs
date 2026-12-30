@@ -83,6 +83,35 @@ impl Tree {
         crate::hierarchy::branch(&self.rows, root)
     }
 
+    /// 按完整树顺序扫描一次，父子同选不重复。无论是否过滤或折叠，复制和取景使用相同成员。
+    pub(super) fn selected_branches(
+        &mut self,
+        state: &super::EditorState,
+        selection: &[EntityId],
+    ) -> Result<Vec<Vec<EntityId>>, String> {
+        let mut roots = state
+            .world()
+            .selection_roots(selection)?
+            .into_iter()
+            .collect::<HashSet<_>>();
+        self.refresh(state);
+        let mut result = Vec::with_capacity(roots.len());
+        let mut rows = self.rows.iter().peekable();
+        while let Some(&(id, depth, _)) = rows.next() {
+            if roots.remove(&id) {
+                let mut branch = vec![id];
+                while let Some(&(member, _, _)) = rows.next_if(|row| row.1 > depth) {
+                    branch.push(member);
+                }
+                result.push(branch);
+            }
+        }
+        if !roots.is_empty() {
+            return Err("Scene selection changed. Select the objects again.".into());
+        }
+        Ok(result)
+    }
+
     fn rebuild(&mut self, world: &World, stamp: (u64, Option<u64>)) {
         crate::hierarchy::rebuild(&mut self.rows, world);
         self.flags.rebuild(&self.rows);
@@ -393,7 +422,8 @@ impl EditorApp<'_> {
                         self.focus_selection();
                     }
                 }
-                row::Action::Copy => self.copy_object(id),
+                row::Action::Copy => self.copy_object(Some(id)),
+                row::Action::Duplicate => self.duplicate_objects(Some(id)),
                 row::Action::Rename => self.begin_name(id),
                 row::Action::Reveal => self.reveal_object(id),
                 row::Action::Root => match self.state.world().prefab_root(id) {
