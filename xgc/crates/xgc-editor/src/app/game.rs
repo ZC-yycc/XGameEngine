@@ -149,39 +149,44 @@ impl Game {
         Some((area.min[axis] + size, min))
     }
 
-    fn split(&mut self, ui: &mut Ui, area: Rect) -> (Rect, Rect) {
+    fn split(&mut self, ui: &mut Ui, area: Rect, release: Option<egui::Pos2>) -> (Rect, Rect) {
         let horizontal = self.dock.side_by_side();
         let axis = usize::from(!horizontal);
         let total = area.size()[axis];
-        let (center, min) = self.split_axis(area, horizontal).unwrap();
+        let (mut center, min) = self.split_axis(area, horizontal).unwrap();
         let start = area.min[axis];
+        // 拖动和双击分别命中同一条线。按下就捕获，避免下一帧已经松手时错过整段移动。
+        let dragging = ui.ctx().dragged_id() == Some(split_id());
+        let position = ui.input(|i| {
+            if dragging && i.pointer.primary_down() && i.pointer.is_decidedly_dragging() {
+                i.pointer.interact_pos()
+            } else {
+                release.filter(|_| !i.pointer.primary_clicked())
+            }
+        });
+        if let Some(pos) = position {
+            let size = (pos[axis] - start).clamp(min, total - min);
+            self.fraction = size / total;
+            center = start + size.round();
+        }
         let mut divider = area;
         divider.min[axis] = center - 3.;
         divider.max[axis] = center + 3.;
-        let response = ui
-            .interact(divider, split_id(), egui::Sense::click_and_drag())
-            .on_hover_cursor(if horizontal {
+        let response = ui.interact(divider, split_id(), egui::Sense::drag());
+        let click = ui.interact(divider, split_id().with("reset"), egui::Sense::click());
+        let hovered = response.hovered() || click.hovered();
+        if dragging || hovered {
+            ui.ctx().set_cursor_icon(if horizontal {
                 egui::CursorIcon::ResizeHorizontal
             } else {
                 egui::CursorIcon::ResizeVertical
             });
-        if response.dragged() {
-            if let Some(p) = response.interact_pointer_pos() {
-                self.fraction = (p[axis] - start).clamp(min, total - min) / total;
-            }
         }
-        if super::clicks::twice(&response, "game-split") {
+        if super::clicks::twice(&click, "game-split") {
             self.fraction = 0.5;
         }
-        ui.painter().rect_filled(
-            divider,
-            0.,
-            if response.dragged() || response.hovered() {
-                BLUE
-            } else {
-                FIELD
-            },
-        );
+        ui.painter()
+            .rect_filled(divider, 0., if dragging || hovered { BLUE } else { FIELD });
         // 比例始终量左侧或上侧，不因拖动的是哪一个标题而变化。
         let mut first = area;
         let mut second = area;
@@ -402,6 +407,7 @@ impl EditorApp<'_> {
     /// 运行中观察的是副本。进入 Play 时记下观察机位，停止后原样取回。
     pub(super) fn view_layout(&mut self, ui: &mut Ui) -> Rect {
         let playing = self.state.is_playing();
+        let release = self.resize_release(split_id());
         let game = &mut self.game;
         let start = playing && game.edit.is_none();
         if start {
@@ -456,7 +462,7 @@ impl EditorApp<'_> {
                 _ => false,
             };
         let (scene, area) = if split {
-            let (scene, game_rect) = game.split(ui, available);
+            let (scene, game_rect) = game.split(ui, available, release);
             if ui.input(|i| {
                 i.pointer.any_pressed()
                     && i.pointer.interact_pos().is_some_and(|p| scene.contains(p))

@@ -18,6 +18,18 @@ const PANELS: [(&str, usize); 11] = [
     ("columns-log", 1),
 ];
 
+// 松手帧 egui 已结束拖动，面板会沿用上一帧的尺寸。以固定边到释放位置的距离
+// 作为本帧起始值，最小和最大值仍由对应面板统一约束。
+fn released_size(ctx: &Context, name: &str, axis: usize, bounds: egui::Rect, pos: egui::Pos2) {
+    let mut rect = bounds;
+    if matches!(name, "xgc-hierarchy" | "work-left" | "assets-beside-log") {
+        rect.max[axis] = pos[axis].max(bounds.min[axis]);
+    } else {
+        rect.min[axis] = pos[axis].min(bounds.max[axis]);
+    }
+    ctx.data_mut(|data| data.insert_persisted(Id::new(name), PanelState { rect }));
+}
+
 // egui 每帧都会回存受限后的面板尺寸。窗口暂时变小时仍保留用户的分隔线位置，
 // 若拖动产生了不同的实际尺寸，则以新位置为准。
 pub(super) fn constrained_panel(
@@ -25,9 +37,16 @@ pub(super) fn constrained_panel(
     name: &str,
     axis: usize,
     range: std::ops::RangeInclusive<f32>,
+    release: Option<egui::Pos2>,
     draw: impl FnOnce(std::ops::RangeInclusive<f32>),
 ) {
     let id = Id::new(name);
+    if let Some(pos) = release {
+        // 受限时保存的可能是大屏尺寸，起算点必须取本帧实际可用区域。
+        released_size(ctx, name, axis, ctx.available_rect(), pos);
+        draw(range);
+        return;
+    }
     let saved = PanelState::load(ctx, id).filter(|p| !range.contains(&p.size()[axis]));
     let limit = saved
         .as_ref()
@@ -160,6 +179,7 @@ pub(super) struct Controls {
     path: Option<PathBuf>,
     pending: Option<Command>,
     resize: Option<Resize>,
+    release: Option<(Id, egui::Pos2)>,
 }
 
 impl Controls {
@@ -221,6 +241,7 @@ impl EditorApp<'_> {
             path: Some(path),
             pending: Some(Command::Startup),
             resize: None,
+            release: None,
         };
     }
 
@@ -307,7 +328,7 @@ impl EditorApp<'_> {
 enum Resize {
     Views(f32),
     Panel {
-        id: Id,
+        name: &'static str,
         axis: usize,
         original: PanelState,
     },
@@ -319,21 +340,29 @@ impl Resize {
             return Some(Self::Views(fraction));
         }
         // egui 0.30 的 SidePanel 和 TopBottomPanel 用同一规则注册分隔线。
-        let (id, axis) = PANELS
+        let (name, axis) = PANELS
             .into_iter()
             .chain([("work-left", 0)])
-            .map(|(name, axis)| (Id::new(name), axis))
-            .find(|(id, _)| id.with("__resize") == handle)?;
+            .find(|&(name, _)| Id::new(name).with("__resize") == handle)?;
         Some(Self::Panel {
-            id,
+            name,
             axis,
-            original: PanelState::load(ctx, id)?,
+            original: PanelState::load(ctx, Id::new(name))?,
         })
     }
 }
 
 impl EditorApp<'_> {
+    pub(in crate::app) fn resize_release(&self, id: Id) -> Option<egui::Pos2> {
+        self.windows
+            .layout
+            .release
+            .filter(|(target, _)| *target == id)
+            .map(|(_, pos)| pos)
+    }
+
     pub(in crate::app) fn track_resize(&mut self, ctx: &Context, interrupted: bool) {
+        self.windows.layout.release = None;
         let drag = &mut self.windows.layout.resize;
         if let Some(handle) = ctx.drag_started_id() {
             if drag.is_none() {
@@ -347,13 +376,41 @@ impl EditorApp<'_> {
             ctx.stop_dragging();
             match drag.take().unwrap() {
                 Resize::Views(fraction) => self.game.fraction = fraction,
-                Resize::Panel { id, original, .. } => {
-                    ctx.data_mut(|d| d.insert_persisted(id, original))
+                Resize::Panel { name, original, .. } => {
+                    ctx.data_mut(|d| d.insert_persisted(Id::new(name), original))
                 }
             }
             ctx.request_repaint();
         } else if ctx.dragged_id().is_none() {
-            *drag = None;
+            let finished = drag.take().unwrap();
+            // 同一批输入中松手后的悬停不能继续带动分隔线。取消路径不进入这里。
+            let Some(pos) = ctx.input(|i| {
+                i.events.iter().find_map(|event| match event {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        ..
+                    } => Some(*pos),
+                    _ => None,
+                })
+            }) else {
+                return;
+            };
+            let id = match finished {
+                Resize::Views(_) => crate::app::game::split_id(),
+                Resize::Panel { name, axis, .. } => {
+                    let id = Id::new(name);
+                    if !matches!(name, "work-left" | "work-right" | "work-bottom") {
+                        if let Some(panel) = PanelState::load(ctx, id) {
+                            released_size(ctx, name, axis, panel.rect, pos);
+                        }
+                    }
+                    id
+                }
+            };
+            self.windows.layout.release = Some((id, pos));
+            ctx.request_repaint();
         }
     }
 
@@ -375,8 +432,8 @@ impl EditorApp<'_> {
                 };
                 format!("Scene {}%   Game {game}%", 100 - game)
             }
-            Resize::Panel { id, axis, .. } => {
-                let Some(panel) = PanelState::load(ctx, *id) else {
+            Resize::Panel { name, axis, .. } => {
+                let Some(panel) = PanelState::load(ctx, Id::new(name)) else {
                     return;
                 };
                 let name = if *axis == 0 { "Width" } else { "Height" };

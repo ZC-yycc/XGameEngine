@@ -316,7 +316,8 @@ impl EditorApp<'_> {
             let h = ctx.available_rect().height();
             let range = 212.0..=(h * 0.62).max(216.);
             let name = "work-bottom";
-            super::layout::constrained_panel(ctx, name, 1, range, |limit| {
+            let release = self.resize_release(egui::Id::new(name));
+            super::layout::constrained_panel(ctx, name, 1, range, release, |limit| {
                 egui::TopBottomPanel::bottom(name)
                     .frame(frame)
                     .resizable(true)
@@ -364,7 +365,8 @@ impl EditorApp<'_> {
                 } else {
                     egui::SidePanel::right(name)
                 };
-                super::layout::constrained_panel(ctx, name, 0, range.clone(), |limit| {
+                let release = self.resize_release(egui::Id::new(name));
+                super::layout::constrained_panel(ctx, name, 0, range.clone(), release, |limit| {
                     panel
                         .frame(frame)
                         .resizable(true)

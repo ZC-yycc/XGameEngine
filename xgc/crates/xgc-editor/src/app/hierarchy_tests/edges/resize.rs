@@ -44,6 +44,112 @@ fn drop_without_focus(ui: &mut HierarchyUi<'_>, end: Pos2, restored: bool) {
     ui.frame(vec![]);
 }
 
+// 慢帧可能先收到最后一段位移和松手，随后还收到已经松开时的悬停移动。
+fn finish(ui: &mut HierarchyUi<'_>, end: Pos2, escape: bool) {
+    let mut events = vec![
+        Event::PointerMoved(end),
+        super::super::gpu::pointer(end, false),
+    ];
+    events.push(Event::PointerMoved(end + vec2(17., 12.)));
+    if escape {
+        events.extend(tap(Key::Escape));
+    }
+    ui.frame(events);
+    assert!(ui.ctx.dragged_id().is_none());
+    ui.frame(vec![]);
+}
+
+#[test]
+fn resize_guard_split_uses_release_even_with_later_hover() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    for name in ["Window", "Game"] {
+        click(&mut ui, name);
+    }
+    let game = text(&ui.frame(vec![]), "Game");
+    let start = pos2(600., game.y - 21.);
+    let mid = start - vec2(0., 22.);
+    let end = start - vec2(0., 72.);
+    press(&mut ui, start, mid);
+    drop_without_focus(&mut ui, end, true);
+    assert_eq!(text(&ui.frame(vec![]), "Game"), game);
+    press(&mut ui, start, mid);
+    finish(&mut ui, end, true);
+    assert_eq!(text(&ui.frame(vec![]), "Game"), game);
+    press(&mut ui, start, mid);
+    finish(&mut ui, end, false);
+    let y = text(&ui.frame(vec![]), "Game").y;
+    assert!(
+        (game.y - y - 72.).abs() < 1.1,
+        "实际移动 {} 点，应为 72 点",
+        game.y - y
+    );
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
+fn resize_guard_split_quick_drag_and_double_click_are_distinct() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    for name in ["Window", "Game"] {
+        click(&mut ui, name);
+    }
+    let game = text(&ui.frame(vec![]), "Game");
+    let start = pos2(600., game.y - 21.);
+    let end = start - vec2(0., 60.);
+    ui.button(start, true);
+    finish(&mut ui, end, false);
+    let y = text(&ui.frame(vec![]), "Game").y;
+    assert!(
+        (game.y - y - 60.).abs() < 1.1,
+        "快速拖动实际移动 {} 点",
+        game.y - y
+    );
+    let moved = ui.app.game.fraction;
+    let point = end + vec2(0., 1.);
+    ui.button(point, true);
+    ui.button(point, false);
+    assert_eq!(ui.app.game.fraction, moved, "单击不应移动分隔线");
+    ui.button(point, true);
+    ui.button(point, false);
+    assert_eq!(ui.app.game.fraction, 0.5, "双击应等分");
+    assert_eq!(text(&ui.frame(vec![]), "Game"), game);
+}
+
+#[test]
+fn resize_guard_panels_use_release_even_with_later_hover() {
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1920);
+    click(&mut ui, "Preferences");
+    ui.frame(vec![]);
+    for (name, axis, sign) in [
+        ("work-bottom", 1, -1.),
+        ("xgc-inspector", 0, -1.),
+        ("xgc-hierarchy", 0, 1.),
+    ] {
+        let read = |ui: &HierarchyUi<'_>| {
+            egui::containers::panel::PanelState::load(&ui.ctx, egui::Id::new(name))
+                .unwrap()
+                .rect
+        };
+        let old = read(&ui);
+        let mut edge = old.center();
+        edge[axis] += old.size()[axis] * 0.5 * sign;
+        let mut mid = edge;
+        mid[axis] += sign * 12.;
+        let mut end = edge;
+        end[axis] += sign * 44.;
+        press(&mut ui, edge, mid);
+        finish(&mut ui, end, true);
+        assert_eq!(read(&ui), old);
+        press(&mut ui, edge, mid);
+        finish(&mut ui, end, false);
+        let diff = read(&ui).size()[axis] - old.size()[axis];
+        assert!(
+            (diff - 44.).abs() < 1.1,
+            "{name} 实际增加 {diff} 点，应为 44 点"
+        );
+    }
+    assert!(!ui.app.state.is_dirty());
+}
+
 #[test]
 fn resize_guard_lost_focus_never_reparents_a_branch() {
     for restored in [true, false] {
@@ -351,6 +457,24 @@ fn resize_guard_real_scene_at_three_widths() {
         let (_, reset) = frame(&mut app, vec![], Some(&shot("split-cancel")));
         assert_eq!(reset, area);
         assert_eq!(app.game.fraction, before_split);
+        frame(&mut app, vec![Event::PointerMoved(line)], None);
+        frame(&mut app, vec![pointer(line, true)], None);
+        frame(
+            &mut app,
+            vec![Event::PointerMoved(line - vec2(0., 18.))],
+            None,
+        );
+        frame(
+            &mut app,
+            vec![
+                Event::PointerMoved(end),
+                pointer(end, false),
+                Event::PointerMoved(line),
+            ],
+            None,
+        );
+        let (_, released) = frame(&mut app, vec![], Some(&shot("split-released")));
+        assert_eq!(released, changed);
         assert_eq!(app.state.play_log.step, 1);
         assert!(!app.game.focused);
         press(w, &mut frame, &mut app, "Stop", None);
