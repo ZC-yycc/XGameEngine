@@ -142,3 +142,143 @@ fn game_pause_script_clock_zero_alone_keeps_world_running() {
         0,
     );
 }
+
+#[test]
+fn pause_mix_ducks_and_returns_sample_by_sample_with_live_ui_sfx() {
+    let root = Files(std::env::temp_dir().join(format!("xgc_pause_mix_{}", std::process::id())));
+    fs::create_dir_all(&root.0).unwrap();
+    write_wav_mono(&root.0.join("amb.wav"), AUDIO_SAMPLE_RATE, &[0.4; 6400]).unwrap();
+    write_wav_mono(&root.0.join("ui.wav"), AUDIO_SAMPLE_RATE, &[0.25, 0.125]).unwrap();
+    fs::write(
+        root.0.join("mix.lua"),
+        r#"
+        local n=0
+        function start(ctx)
+            set_pause_mix(ctx,0.25,1/30)
+            play_sound_bus(ctx,"amb.wav","bgm",1,1)
+            set_bus_volume(ctx,"sfx",0.5)
+            set_master_volume(ctx,0.5)
+        end
+        function update(ctx)
+            if n==0 then set_game_paused(ctx,true) end
+        end
+        function paused_update(ctx)
+            n=n+1
+            if n==3 then play_ui_sound(ctx,"ui.wav",1,1) end
+            if n==4 then set_game_paused(ctx,false) end
+        end"#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    world.spawn((Script {
+        paths: vec!["mix.lua".into()],
+    },));
+    let (mut runner, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
+    let base = xgc_sim::load_wav(&root.0.join("amb.wav")).unwrap().samples[0];
+    let ui = xgc_sim::load_wav(&root.0.join("ui.wav")).unwrap().samples;
+    runner.listen_to_buses(Some([true; 4]));
+    let mut prev = 1.;
+    for step in 0..8 {
+        runner.step().unwrap();
+        let m = runner.bus_monitor().unwrap();
+        let mut max_jump = 0f32;
+        for (i, &sample) in runner.audio_samples().iter().enumerate() {
+            let phase = (step * 800 + i + 1) as f32;
+            let gain = match step {
+                0 => 1.,
+                1 | 2 => 1. - (phase - 800.) * 0.75 / 1600.,
+                3 | 4 => 0.25,
+                5 | 6 => 0.25 + (phase - 4000.) * 0.75 / 1600.,
+                _ => 1.,
+            };
+            let key = if step == 3 && i < ui.len() {
+                ui[i] * 0.5
+            } else {
+                0.
+            };
+            assert!(
+                (sample - (base * gain + key) * 0.5).abs() < 1e-6,
+                "{step} {i} {sample}"
+            );
+            assert_eq!(m.channels[0][i], key);
+            assert!((m.channels[1][i] - base * gain).abs() < 1e-6);
+            max_jump = max_jump.max((prev - gain).abs());
+            prev = gain;
+        }
+        assert!(max_jump < 0.00047);
+        eprintln!(
+            "step {} first {:.8} last {:.8}",
+            step + 1,
+            m.output[0],
+            m.output[799]
+        );
+        assert_eq!(m.output, runner.audio_samples());
+    }
+}
+
+#[test]
+fn pause_mix_reverses_partway_and_scene_reset_clears_mode_and_voices() {
+    use xgc_sim::{AudioClip, SoftwareMixer};
+    use xgc_world::PlaySound;
+    let mut m = SoftwareMixer::new(8);
+    let clip = std::sync::Arc::new(AudioClip {
+        name: "clip".into(),
+        sample_rate: 8,
+        channels: 1,
+        samples: vec![0.5; 64],
+    });
+    let sound = PlaySound::new("clip");
+    m.play(clip.clone(), sound.clone());
+    m.set_pause_mix(0., 1.);
+    m.set_game_paused(true);
+    assert_eq!(m.mix(2), [0.4375, 0.375]);
+    // 每帧重复设置不能使过渡从头开始。半途反转，从上次末样本开始。
+    m.set_pause_mix(0., 1.);
+    m.set_game_paused(true);
+    assert_eq!(m.mix(2), [0.3125, 0.25]);
+    m.set_game_paused(false);
+    assert_eq!(m.mix(2), [0.28125, 0.3125]);
+    m.play_ui(clip.clone(), sound.clone());
+    m.reset_scene();
+    assert_eq!(m.voices(), 0);
+    m.play(clip.clone(), sound.clone());
+    m.set_game_paused(true);
+    m.play_ui(clip, sound);
+    assert_eq!(m.mix(5), [0.5; 5]);
+    assert_eq!(m.voice_frame(0), Some(0));
+    assert_eq!(m.voice_frame(1), Some(5));
+    m.stop_clip("clip");
+    assert_eq!(m.mix(1), [0.]);
+}
+
+#[test]
+fn pause_mix_bad_fade_must_not_play_failed_ui_command_on_retry() {
+    let root = Files(std::env::temp_dir().join(format!("xgc_bad_fade_{}", std::process::id())));
+    fs::create_dir_all(&root.0).unwrap();
+    write_wav_mono(&root.0.join("ui.wav"), AUDIO_SAMPLE_RATE, &[0.25; 1600]).unwrap();
+    fs::write(
+        root.0.join("ui.lua"),
+        r#"
+        local bad=true
+        function update(ctx)
+            if bad then
+                bad=false
+                play_ui_sound(ctx,"ui.wav",1,1)
+                set_pause_mix(ctx,0.5,-1)
+            end
+        end"#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    world.spawn((Script {
+        paths: vec!["ui.lua".into()],
+    },));
+    let (mut r, _) = ScriptedRunner::with_assets(world, asset_paths(Some(&root.0), &[]));
+    assert!(r.step().unwrap_err().contains("nonnegative"));
+    assert!(r.audio_samples().iter().all(|s| *s == 0.));
+    r.step().unwrap();
+    assert!(
+        r.audio_samples().iter().all(|s| *s == 0.),
+        "恢复后播放了失败帧的点击声"
+    );
+}

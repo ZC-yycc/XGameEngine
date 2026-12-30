@@ -55,17 +55,24 @@ impl AudioStage {
                             self.mixer.play(clip, sound);
                         }
                     }
+                    AudioCommand::PlayUi(sound) => {
+                        if let Some(clip) = self.clip(&sound.clip) {
+                            self.mixer.play_ui(clip, sound);
+                        }
+                    }
+                    AudioCommand::PauseMix { gain, seconds } => {
+                        self.mixer.set_pause_mix(gain, seconds)
+                    }
                     AudioCommand::StopClip(clip) => self.mixer.stop_clip(&clip),
                     AudioCommand::StopAll => self.mixer.stop_all(),
                 }
             }
         });
-        if paused {
-            // 只消费控制命令。静音步不移动任何声部的采样位置。
-            self.clear_samples();
-            return;
+        // 执行本步开头的暂停状态。菜单回调的恢复请求从下一步起生效。
+        self.mixer.set_game_paused(paused);
+        if !paused {
+            self.sync_autoplay(world);
         }
-        self.sync_autoplay(world);
         self.mixer
             .mix_into_monitored(&mut self.samples, self.monitor.as_deref_mut());
         // 玩家音量作用在最终 PCM 上。脚本和场景仍独立控制主总线、声部与分组。
@@ -160,8 +167,7 @@ impl AudioStage {
 
     pub(crate) fn reset_scene(&mut self) {
         self.monitor = None;
-        self.mixer.stop_all();
-        self.mixer.set_listener_position([0.0; 3]);
+        self.mixer.reset_scene();
         self.autoplayed.clear();
         self.pending_sources.clear();
         self.clear_samples();

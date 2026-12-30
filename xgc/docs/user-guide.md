@@ -477,6 +477,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 在 Inspector 选中 `audio.source` 所属实体，点 **Open Mixer**，也可用 **Window → Audio Mixer**。蓝色标出当前声源的路径。**Playing source** 表示这块采样里有该实体的声部。**Source routing** 只说明设置的路径。脚本发声也会计入相应总线。
 2. 进入 **Play**。SFX、BGM、Voice 是组输出，Direct 是直送主输出的信号。Master 是游戏最终混音，Monitor 是送往编辑器预览的信号。每个读数对应标明步号的同一块样本。电平条显示 −60 到 0 dBFS，白线是均方根，悬停可看数值。**No samples** 表示没有当前读数，**Silent** 表示实际样本全为零。Game 工具栏静音和设备状态仍会影响能否听见。
 3. **Solo** 独听一条，**Mute** 将该条从监听移除，**Reset Monitor** 恢复。编辑器暂停时用 **Step** 取得下一块。切回 Scene、隐藏或关闭本页、切场和停止均恢复原混音。监听操作不改场景、脚本或玩家音量。
+4. 游戏脚本可启用[暂停混音和按钮提示音](../../Docs/脚本API.md#游戏内暂停)。**Game paused** 指游戏内暂停。**Scene gain** 对照当前音频块首尾的场景增益，**UI voices** 统计这块里的界面声部数。编辑器工具栏的暂停会停止步进，需要 **Step** 才会取下一块。
 
 ### 试听和替换音频
 

@@ -17,6 +17,16 @@ use std::{
 use xgc_world::{UiElement, UiInteraction};
 
 pub(super) fn author(root: &Path) -> [EntityId; 4] {
+    // 低电平测试信号。音频与脚本均只写到验收临时工程。
+    let audio = root.join("Resources");
+    fs::create_dir_all(&audio).unwrap();
+    xgc_sim::write_wav_mono(&audio.join("Ambient.wav"), 48_000, &[0.01; 6400]).unwrap();
+    xgc_sim::write_wav_mono(
+        &audio.join("Click.wav"),
+        48_000,
+        &[0.02, -0.02, 0.01, -0.01],
+    )
+    .unwrap();
     let mut ui = HierarchyUi::with_state(EditorState::open(root).unwrap(), 1280);
     let ids = ["UI Panel", "UI Text", "UI Button", "UI Button"].map(|kind| {
         click(&mut ui, "New");
@@ -38,6 +48,8 @@ pub(super) fn author(root: &Path) -> [EntityId; 4] {
 local panel, title, resume, options = {panel}, {title}, {resume}, {options}
 local hints = true
 function start(ctx)
+    set_pause_mix(ctx,0.25,1/60)
+    play_sound_bus(ctx,"Resources/Ambient.wav","bgm",1,1)
     ui_set_visible(ctx, panel, false)
     ui_set_text(ctx, title, 'Paused')
     ui_set_text(ctx, resume, 'Continue')
@@ -52,9 +64,11 @@ function update(ctx)
 end
 function paused_update(ctx)
     if ui_clicked(ctx, options) then
+        play_ui_sound(ctx,"Resources/Click.wav",1,1)
         hints = not hints
         ui_set_text(ctx, options, hints and 'Hints On' or 'Hints Off')
     elseif ui_clicked(ctx, resume) or key_pressed(ctx, 'P') then
+        play_ui_sound(ctx,"Resources/Click.wav",1,1)
         ui_clear_focus(ctx)
         ui_set_visible(ctx, panel, false)
         set_game_paused(ctx, false)
@@ -116,7 +130,7 @@ fn hud_menu_game_pause_matches_standalone_at_three_widths() {
         let mut frame = frames_at(w, h, || clock.get());
         let mut app = EditorApp::new(EditorState::open(&project.0).unwrap(), Default::default());
         let original = app.state.world().world_data();
-        for item in ["Window", "Game", "Play"] {
+        for item in ["Window", "Audio Mixer", "Window", "Game", "Play"] {
             press(w, &mut frame, &mut app, item, None);
         }
         assert!(app.game.focused);
@@ -143,12 +157,41 @@ fn hud_menu_game_pause_matches_standalone_at_three_widths() {
                 events.push(release);
             }
             clock.set(clock.get() + Duration::from_secs_f32(1. / 60.));
-            frame(
+            frame(&mut app, events, None);
+            // 总线面板先于画布绘制，用相同时间戳重画，不得额外推进。
+            let view = frame(
                 &mut app,
-                events,
+                vec![],
                 Some(&out.join(format!("step{n}-{w}.png"))),
-            );
+            )
+            .0;
             assert_eq!(app.state.play_log.step, n as u64);
+            let runner = &app.state.play.as_ref().unwrap().runner;
+            let m = runner.bus_monitor().expect("缺少本步监听");
+            assert_eq!(m.paused, (3..=6).contains(&n));
+            assert_eq!(m.ui_voices, usize::from(n == 4 || n == 6));
+            assert_eq!(m.scene_gain[1], if m.paused { 0.25 } else { 1. });
+            if n == 4 || n == 6 {
+                super::super::text(&view, "UI voices    1");
+                assert!(m.channels[0][0] > 0.019);
+            }
+            assert!(m.channels[1][799] > 0.);
+            assert_eq!(m.output, runner.audio_samples());
+            let pcm = runner
+                .audio_samples()
+                .iter()
+                .fold(0xcbf2_9ce4_8422_2325_u64, |sum, sample| {
+                    (sum ^ u64::from(sample.to_bits())).wrapping_mul(0x100_0000_01b3)
+                });
+            let hash = format!("{pcm:016x}");
+            assert_eq!(
+                Some(hash.as_str()),
+                trace.lines().nth(n).unwrap().split('\t').nth(7)
+            );
+            eprintln!(
+                "{w} step={n} pcm={hash} gain={:?} ui={}",
+                m.scene_gain, m.ui_voices
+            );
             let world = app.state.world();
             let element = |id| world.get::<UiElement>(world.key(id).unwrap()).unwrap();
             assert_eq!(element(panel).visible, (2..=5).contains(&n), "step {n}");

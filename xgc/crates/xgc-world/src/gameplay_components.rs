@@ -71,6 +71,8 @@ impl PlaySound {
 #[derive(Clone, Debug, PartialEq)]
 pub enum AudioCommand {
     Play(PlaySound),
+    PlayUi(PlaySound),
+    PauseMix { gain: f32, seconds: f32 },
     StopClip(String),
     StopAll,
 }

@@ -74,6 +74,42 @@ pub(crate) fn register(lua: &Lua, view: &View) -> mlua::Result<()> {
     let globals = lua.globals();
     let state = Rc::clone(view);
     globals.set(
+        "set_pause_mix",
+        lua.create_function(move |_, (_ctx, gain, seconds): (Value, f32, f32)| {
+            if !gain.is_finite() || !seconds.is_finite() || seconds < 0. {
+                return Err(mlua::Error::external(
+                    "Pause gain and fade must be finite, with a nonnegative duration",
+                ));
+            }
+            queue(
+                &state,
+                AudioCommand::PauseMix {
+                    gain: audio_volume(gain),
+                    seconds,
+                },
+            );
+            Ok(())
+        })?,
+    )?;
+    let state = Rc::clone(view);
+    globals.set(
+        "play_ui_sound",
+        lua.create_function(
+            move |_, (_ctx, clip, volume, pitch): (Value, String, f32, f32)| {
+                queue(
+                    &state,
+                    AudioCommand::PlayUi(PlaySound {
+                        volume,
+                        pitch,
+                        ..PlaySound::new(clip)
+                    }),
+                );
+                Ok(())
+            },
+        )?,
+    )?;
+    let state = Rc::clone(view);
+    globals.set(
         "play_sound",
         lua.create_function(
             move |_, (_ctx, clip, volume, pitch): (Value, String, f32, f32)| {

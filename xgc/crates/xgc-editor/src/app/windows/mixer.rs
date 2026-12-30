@@ -140,6 +140,29 @@ impl EditorApp<'_> {
                 panel.mute.fill(false);
             }
         });
+        if let Some(m) = monitor.filter(|m| m.paused || m.scene_gain != [1.; 2] || m.ui_voices > 0)
+        {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    GOLD,
+                    if m.paused {
+                        "Game paused"
+                    } else {
+                        "Game running"
+                    },
+                );
+                let [start, end] = m.scene_gain;
+                ui.label(format!("Scene gain    {start:.3} to {end:.3}"))
+                    .on_hover_text(
+                        "Gain on ordinary voices at the first and last sample of this block",
+                    );
+                ui.colored_label(
+                    if m.ui_voices > 0 { GREEN } else { MUTED },
+                    format!("UI voices    {}", m.ui_voices),
+                )
+                .on_hover_text("UI sounds follow SFX and master levels and bypass the pause fade");
+            });
+        }
         ui.horizontal(|ui| {
             if let Some((_, title, playing)) = &source {
                 if !state.is_playing() && ui.button("Distance Preview").clicked() {

@@ -20,6 +20,7 @@ pub fn audio_pitch(pitch: f32) -> f32 {
 
 #[derive(Clone, Debug)]
 struct Voice {
+    ui: bool,
     clip: Arc<AudioClip>,
     sound: PlaySound,
     emitter: Option<EntityId>,
@@ -64,6 +65,9 @@ impl Voice {
 /// 监听音轨按原声部顺序另行累加，不把分组重新相加作为游戏输出。
 #[derive(Default)]
 pub struct BusMonitor {
+    pub paused: bool,
+    pub scene_gain: [f32; 2],
+    pub ui_voices: usize,
     pub audible: [bool; 4],
     pub channels: [Vec<f32>; 4],
     pub output: Vec<f32>,
@@ -126,8 +130,78 @@ fn voice_gain(sound: &PlaySound, mix: AudioMixer, listener: [f32; 3]) -> f32 {
     audio_volume(value) * mix.group_volume(sound.bus)
 }
 
+/// 只在游戏主动设置时推进环境声。默认暂停冻结，UI 提示声仍可独立取样。
+#[derive(Clone, Debug, Default)]
+struct Pause {
+    paused: bool,
+    transition: Option<Fade>,
+}
+
+#[derive(Clone, Debug)]
+struct Fade {
+    low: f32,
+    duration: u32,
+    from: f32,
+    to: f32,
+    left: u32,
+}
+
+impl Fade {
+    fn at(&self, n: usize) -> f32 {
+        if n >= self.left as usize {
+            self.to
+        } else {
+            self.from + (self.to - self.from) * (n as f32 / self.left as f32)
+        }
+    }
+    fn advance(&mut self, n: usize) {
+        self.from = self.at(n);
+        self.left = self.left.saturating_sub(n.try_into().unwrap_or(u32::MAX));
+    }
+}
+
+impl Pause {
+    fn target(&mut self, paused: bool) {
+        self.paused = paused;
+        if let Some(f) = &mut self.transition {
+            let to = if paused { f.low } else { 1. };
+            if to != f.to {
+                f.to = to;
+                f.left = f.duration;
+            }
+        }
+    }
+
+    fn configure(&mut self, low: f32, duration: u32) {
+        let from = self.gain(0);
+        let low = audio_volume(low);
+        let to = if self.paused { low } else { 1. };
+        if self
+            .transition
+            .as_ref()
+            .is_some_and(|f| f.low == low && f.duration == duration)
+        {
+            return;
+        }
+        self.transition = Some(Fade {
+            low,
+            duration,
+            from,
+            to,
+            left: if from == to { 0 } else { duration },
+        });
+    }
+
+    fn gain(&self, n: usize) -> f32 {
+        self.transition
+            .as_ref()
+            .map_or_else(|| if self.paused { 0. } else { 1. }, |f| f.at(n))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct SoftwareMixer {
+    pause: Pause,
     sample_rate: u32,
     mix: AudioMixer,
     listener_position: [f32; 3],
@@ -138,6 +212,7 @@ impl SoftwareMixer {
     pub fn new(sample_rate: u32) -> Self {
         Self {
             sample_rate: sample_rate.max(1),
+            pause: Pause::default(),
             mix: AudioMixer::default(),
             listener_position: [0.0; 3],
             voices: Vec::new(),
@@ -159,7 +234,7 @@ impl SoftwareMixer {
         sound.volume = volume;
         sound.pitch = pitch;
         sound.looping = looping;
-        mixer.start_voice(range, clip, sound, None);
+        mixer.start_voice(range, clip, sound, None, false);
         mixer
     }
 
@@ -179,11 +254,31 @@ impl SoftwareMixer {
     }
 
     pub fn play(&mut self, clip: Arc<AudioClip>, sound: PlaySound) {
-        self.start_voice(0..clip.frames(), clip, sound, None);
+        self.start_voice(0..clip.frames(), clip, sound, None, false);
+    }
+
+    pub fn play_ui(&mut self, clip: Arc<AudioClip>, sound: PlaySound) {
+        self.start_voice(0..clip.frames(), clip, sound, None, true);
+    }
+
+    pub fn set_pause_mix(&mut self, gain: f32, seconds: f32) {
+        self.pause
+            .configure(gain, (seconds * self.sample_rate as f32).round() as u32);
+    }
+
+    pub fn set_game_paused(&mut self, paused: bool) {
+        self.pause.target(paused);
+    }
+
+    pub fn reset_scene(&mut self) {
+        self.stop_all();
+        self.pause = Pause::default();
+        self.listener_position = [0.; 3];
+        self.mix = AudioMixer::default();
     }
 
     pub fn play_emitter(&mut self, clip: Arc<AudioClip>, sound: PlaySound, emitter: EntityId) {
-        self.start_voice(0..clip.frames(), clip, sound, Some(emitter));
+        self.start_voice(0..clip.frames(), clip, sound, Some(emitter), false);
     }
 
     fn start_voice(
@@ -192,6 +287,7 @@ impl SoftwareMixer {
         clip: Arc<AudioClip>,
         sound: PlaySound,
         emitter: Option<EntityId>,
+        ui: bool,
     ) {
         if range.is_empty() || range.end > clip.frames() || clip.sample_rate == 0 {
             return;
@@ -200,6 +296,7 @@ impl SoftwareMixer {
         // 相位以输出采样率为单位，整数步进无需逐帧累加除法的舍入误差。
         let step = f64::from(clip.sample_rate) * f64::from(pitch);
         self.voices.push(Voice {
+            ui,
             clip,
             sound,
             emitter,
@@ -258,12 +355,27 @@ impl SoftwareMixer {
         output.fill(0.0);
         if let Some(m) = &mut monitor {
             m.start(output.len(), self.mix, self.listener_position);
+            m.paused = self.pause.paused;
+            m.scene_gain = [self.pause.gain(1), self.pause.gain(output.len())];
+            m.ui_voices = 0;
         }
         let rate = f64::from(self.sample_rate);
         self.voices.retain_mut(|voice| {
+            if self.pause.paused && self.pause.transition.is_none() && !voice.ui {
+                return true;
+            }
+            let fade = if voice.ui {
+                None
+            } else {
+                self.pause
+                    .transition
+                    .as_ref()
+                    .filter(|f| f.to != 1. || f.left != 0)
+            };
             let end = voice.frames as f64 * rate;
             let gain = voice_gain(&voice.sound, self.mix, self.listener_position);
             let mut track = monitor.as_deref_mut().map(|m| {
+                m.ui_voices += usize::from(voice.ui);
                 if let Some(id) = voice.emitter {
                     m.emitters.push((id, voice.sound.bus));
                 }
@@ -274,7 +386,10 @@ impl SoftwareMixer {
                 if voice.phase >= end {
                     break;
                 }
-                let value = voice.sample(rate) * gain;
+                let mut value = voice.sample(rate) * gain;
+                if let Some(f) = fade {
+                    value *= f.at(i + 1);
+                }
                 *sample += value;
                 if let Some((group, listen)) = &mut track {
                     group[i] += value;
@@ -289,6 +404,9 @@ impl SoftwareMixer {
             }
             voice.phase < end
         });
+        if let Some(f) = &mut self.pause.transition {
+            f.advance(output.len());
+        }
         let master = audio_volume(self.mix.master);
         for sample in output
             .iter_mut()

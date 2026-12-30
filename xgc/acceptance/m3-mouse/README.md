@@ -940,6 +940,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 先构建同版 `xgc-player`，把 `XGC_PLAYER` 指向该程序，`XGC_WINDOWS_OUTPUT` 指向截图目录。GPU 串行执行。用临时工程从层级树建立面板、标题和两个按钮，通过属性栏创建、挂载并保存 Lua。重开后让 Game 与独立播放器分别输入 P、Tab、Enter、Tab、Enter。核对三档 `step1` 到 `step7`、焦点与提示文字、逐步世界哈希和整张游戏纹理，停止后复核作者场景。另用连续八个暂停步查速度、粒子、音频和单次确认。
 
+在 `xgc` 目录运行 `cargo test --locked -p xgc-host --test game_pause`。默认暂停时原声部不推进。启用过渡的测试中，48 kHz 环境音在两步内从约 0.20 降至 0.05，第四步菜单声使首样本达到约 0.1125，第六、七步回到原音量。检查中途反转、重复请求、切场清空和错误后重试。三档 GPU 测试还需逐步核对独立游戏的 `pcm_hash`。第四、六步各有一个 UI 声部，第七步场景增益回到 1。同一时刻重画不增加步数。
+
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --test game_pause
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hud_menu_
