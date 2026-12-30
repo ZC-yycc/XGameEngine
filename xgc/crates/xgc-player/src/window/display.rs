@@ -331,6 +331,10 @@ impl ApplicationHandler for Application<'_> {
             }
             WindowEvent::Occluded(hidden) => {
                 self.occluded = hidden && player.replay.is_none();
+                if self.occluded {
+                    player.input.lose_focus();
+                    player.menu.clear_capture();
+                }
                 player.last_update = None;
             }
             WindowEvent::RedrawRequested if screen.drawable() && !self.occluded => {
@@ -362,6 +366,34 @@ impl ApplicationHandler for Application<'_> {
                     player.hardware_key(key, event.state.is_pressed(), event.repeat);
                 }
             }
+            WindowEvent::Touch(contact) => {
+                use window::TouchPhase;
+                let phase = match contact.phase {
+                    winit::event::TouchPhase::Started => TouchPhase::Start,
+                    winit::event::TouchPhase::Moved => TouchPhase::Move,
+                    winit::event::TouchPhase::Ended => TouchPhase::End,
+                    winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
+                };
+                let pos = [contact.location.x as f32, contact.location.y as f32];
+                let point = ((0.0..size[0] as f32).contains(&pos[0])
+                    && (0.0..size[1] as f32).contains(&pos[1]))
+                .then_some(pos);
+                self.cursor = None;
+                if player.modal() {
+                    let layout = screen.overlay.get_or_insert_with(|| player.overlay(size));
+                    player.overlay_touch(layout, contact.id, phase, point);
+                } else {
+                    let force = contact.force.map_or(0., |f| f.normalized() as f32);
+                    player.input.touch(contact.id, phase, point, force);
+                }
+            }
+            // 平台可能为主触点另发鼠标事件。触摸接管期间不允许它们再次点击。
+            WindowEvent::CursorMoved { .. }
+            | WindowEvent::CursorLeft { .. }
+            | WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                ..
+            } if player.input.touching() || player.menu.touching() => return,
             WindowEvent::CursorMoved { position, .. } => {
                 let point = [position.x as f32, position.y as f32];
                 self.cursor = (position.x >= 0.

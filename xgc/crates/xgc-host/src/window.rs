@@ -5,7 +5,9 @@ use xgc_world::{HostUiInput, UiPointerEdge};
 #[cfg(windows)]
 mod controller;
 mod settings;
+mod touch;
 pub use settings::{words, BindingRow, InputDevice, SaveChoice, SettingsMenu};
+pub use touch::TouchPhase;
 #[cfg(feature = "editor-window")]
 mod editor;
 #[cfg(all(test, feature = "editor-window"))]
@@ -27,6 +29,7 @@ pub struct WindowInput {
     #[cfg(feature = "editor-window")]
     blocked_keys: Vec<egui::Key>,
     gameplay: InputState,
+    contacts: touch::Contacts,
     #[cfg(windows)]
     controller: controller::Controller,
     wait_for_neutral: bool,
@@ -252,6 +255,7 @@ impl WindowInput {
     }
 
     pub fn discard_edges(&mut self) {
+        self.cancel_touches();
         self.discard_gameplay_edges();
         self.pressed_mouse_in_viewport.fill(false);
         // 暂停 / 失焦期间指针仍在移动与滚轮，恢复第一步不能把它们一次性结算给脚本。
@@ -276,6 +280,7 @@ impl WindowInput {
     }
 
     pub fn discard_ui_edges(&mut self) {
+        self.cancel_touches();
         self.pointer_edges.clear();
         // Pause、失焦和视口消失时取消已有捕获，不能在原位置合成点击。
         self.cancel_pointer = true;

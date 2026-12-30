@@ -26,6 +26,10 @@ Windows CI 跑上述命令。独占 GPU 时换新目录并加 `--gpu`，对照�
 
 实机另验。Windows 下将输出目录的 Dawnline 副本分别在编辑器 **Game** 与独立播放器中运行。连接 XInput 手柄，推住左摇杆后切换到其他窗口再返回，拔插后也重复。角色须保持静止，回中后重新推动才移动。用下方面键起跳，走完全程。不要把自动回放当成实物插拔结果。
 
+## 触摸输入
+
+从仓库根运行 `python -B -X utf8 xgc/acceptance/dawnline/touch_route.py <xgc-player.exe> <新输出目录> --window`。在临时副本中用六步验证双指编号、位置、压力、静止、取消、同一步按下松开和主指针。核对无头与独立窗口的轨迹、第 1、3、6 步画面及 HUD。另跑 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --features editor-window --test touch` 和 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-player --lib touch_`。实机另测在 Game 中缩放与裁切触点、双指交错、触摸取消、失焦和菜单滑块。验证 HUD 每次有效点按只触发一次。
+
 ## 核对交接包
 
 **构建端。** 在健康的 Windows 机器上完成[源码与包](#源码与包)复验。命令成功退出后使用本轮输出的 `交接/Dawnline-Windows.zip`。脚本在回放结束后复查安装目录和 ZIP，再把 `待验` 改名为 `交接`。保留失败现场，换新目录重跑。不要分发整个验收目录，里面有工程和测试存档。

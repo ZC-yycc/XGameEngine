@@ -141,6 +141,9 @@ impl WindowInput {
 
     /// 坐标按完整图像换算。像素检视时，裁去的区域包括其他窗口，不能再接收 HUD 和游戏输入。
     pub fn set_display(&mut self, size: [u32; 2], clip: Option<Rect>) {
+        if self.clip != clip && self.touching() {
+            self.discard_ui_edges();
+        }
         self.clip = clip;
         self.resize(size);
     }
@@ -183,6 +186,12 @@ impl WindowInput {
                 self.set_pad(None);
             }
             self.blocked_keys.retain(|key| input.key_down(*key));
+            // egui-winit 会为同一触点再发一组鼠标事件。触摸期间只从 Touch 生成主指针。
+            let touch_frame = self.touching()
+                || input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::Touch { .. }));
             let next_pointer = input.pointer.hover_pos().and_then(|pos| {
                 logical_point(
                     viewport?,
@@ -191,14 +200,18 @@ impl WindowInput {
                     self.clip,
                 )
             });
-            self.move_to(next_pointer);
+            if !touch_frame {
+                self.move_to(next_pointer);
+            }
             if viewport.is_some() {
                 self.wheel([input.raw_scroll_delta.x, input.raw_scroll_delta.y]);
             } else {
                 self.pointer_delta = [0.; 2];
                 self.scroll = [0.; 2];
             }
-            self.primary_down = input.pointer.button_down(PointerButton::Primary);
+            if !touch_frame {
+                self.primary_down = input.pointer.button_down(PointerButton::Primary);
+            }
             if viewport.is_none() {
                 self.discard_ui_edges();
             }
@@ -218,6 +231,9 @@ impl WindowInput {
                 }
             }
             for &(button, code) in MOUSE_BUTTONS {
+                if touch_frame && button == PointerButton::Primary {
+                    continue;
+                }
                 if self.pointer.is_some() && input.pointer.button_down(button) {
                     self.gameplay.mouse.insert(code);
                 } else {
@@ -226,6 +242,33 @@ impl WindowInput {
             }
             for event in &input.events {
                 match *event {
+                    Event::Touch {
+                        id,
+                        phase,
+                        pos,
+                        force,
+                        ..
+                    } => {
+                        let point = viewport.and_then(|r| {
+                            logical_point(
+                                r,
+                                pos,
+                                self.resolution.unwrap_or(DEFAULT_UI_VIEWPORT),
+                                self.clip,
+                            )
+                        });
+                        let phase = match phase {
+                            egui::TouchPhase::Start => TouchPhase::Start,
+                            egui::TouchPhase::Move => TouchPhase::Move,
+                            egui::TouchPhase::End => TouchPhase::End,
+                            egui::TouchPhase::Cancel => TouchPhase::Cancel,
+                        };
+                        self.touch(id.0, phase, point, force.unwrap_or(0.));
+                    }
+                    Event::PointerButton {
+                        button: PointerButton::Primary,
+                        ..
+                    } if touch_frame => {}
                     Event::PointerButton {
                         pos,
                         button,

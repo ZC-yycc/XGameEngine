@@ -296,11 +296,9 @@ impl ScriptedRunner {
             );
         }
         let pointer = input.take_script_pointer();
-        self.runtime.set_raw_input(Self::raw_input(
-            input.gameplay(),
-            input.gameplay_edges(),
-            pointer,
-        ));
+        let mut raw = Self::raw_input(input.gameplay(), input.gameplay_edges(), pointer);
+        raw.touches = input.take_touches();
+        self.runtime.set_raw_input(raw);
         input.discard_gameplay_edges();
         let paused = self.runtime.game_paused();
         let result = self.step_with_ui_input(input.take_ui_input());

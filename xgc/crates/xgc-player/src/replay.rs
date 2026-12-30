@@ -1,5 +1,7 @@
 //! 按固定步回放有序键盘和指针边沿，记录场景、世界和混音的逐步证据。
 
+mod touch;
+
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +26,7 @@ enum Action {
     Key(KeyCode, bool),
     Pointer([u32; 2], Option<bool>),
     Pad(Option<PadState>),
+    Touch(u64, xgc_host::window::TouchPhase, [u32; 2], u16),
 }
 
 impl Action {
@@ -31,6 +34,12 @@ impl Action {
         match *self {
             Self::Key(key, pressed) => input.key(key, pressed),
             Self::Pad(ref pad) => input.set_pad(pad.clone()),
+            Self::Touch(id, phase, point, force) => input.touch(
+                id,
+                phase,
+                Some(point.map(|x| x as f32)),
+                f32::from(force) / 1000.,
+            ),
             Self::Pointer(point, pressed) => {
                 input.move_to(Some(point.map(|px| px as f32)));
                 if let Some(pressed) = pressed {
@@ -68,6 +77,7 @@ impl Recording {
         let mut viewport = None;
         let mut language = None;
         let mut pad: Option<PadState> = None;
+        let mut contacts = touch::Contacts::default();
         let mut previous = 1;
         for (line, row) in rows {
             let fields = row.split_whitespace().collect::<Vec<_>>();
@@ -142,24 +152,12 @@ impl Recording {
                         .ok_or_else(|| format!("回放第 {line} 行不支持键名：{key}"))?,
                     pressed(direction)?,
                 ),
-                [_, "pointer", what, x, y] => {
-                    let [w, h] = viewport.unwrap_or(xgc_sim::DEFAULT_UI_VIEWPORT);
-                    let coord = |s: &str, max: u32| {
-                        s.parse::<u32>()
-                            .ok()
-                            .filter(|v| *v < max)
-                            .ok_or_else(|| format!("回放第 {line} 行指针坐标须在 {w}×{h} 画面内"))
-                    };
-                    Action::Pointer(
-                        [coord(x, w)?, coord(y, h)?],
-                        if *what == "move" {
-                            None
-                        } else {
-                            Some(pressed(what)?)
-                        },
-                    )
-                }
-                _ => return Err(format!("回放第 {line} 行须为键盘、手柄或指针事件")),
+                [_, "pointer" | "touch", ..] => contacts.edge(
+                    &fields,
+                    viewport.unwrap_or(xgc_sim::DEFAULT_UI_VIEWPORT),
+                    line,
+                )?,
+                _ => return Err(format!("回放第 {line} 行须为键盘、手柄、指针或触摸事件")),
             };
             edges.push(Edge { step, action });
             previous = step;

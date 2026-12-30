@@ -1,6 +1,6 @@
 # 脚本 API 参考
 
-> **体裁为 Lua 脚本参考。** 本文保留 185 个函数与 8 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
+> **体裁为 Lua 脚本参考。** 本文保留 186 个函数与 8 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
 
 快速定位 · [生命周期](#二生命周期钩子) · [实体](#42-其它实体) · [物理](#44-物理) · [输入](#45-输入) · [动画](#49-动画剪辑切换状态机与叠加层) · [音频](#412-音频) · [游戏 UI](#415-游戏-ui) · [切场](#417-场景切换) · [存档](#418-存档与变量savegame)
 
@@ -264,7 +264,8 @@ end
 | `pad_axis(ctx, "left_x")` | 手柄轴：摇杆 `left_x`/`left_y`/`right_x`/`right_y` 为 -1…1（`+y` 向上），扳机 `left_trigger`/`right_trigger` 为 0…1 |
 | `pad_connected(ctx)` | 是否有手柄连着 |
 | `touch_count(ctx)` | 当前按着的手指数量 |
-| `touch(ctx, id)` | 触点表 `{x, y, force, phase}`（`phase` = `started`/`moved`/`ended`/`cancelled`）；不在时返回 nil。**第一根手指同时驱动鼠标**，`ui_*` 按钮在触摸屏上照常可点 |
+| `touch_ids(ctx)` | 按编号升序返回本步可查的触点编号数组，包含本步刚结束或取消的触点。设备编号不一定连续 |
+| `touch(ctx, id)` | 触点表 `{x, y, force, phase}`（`phase` = `started`/`stationary`/`moved`/`ended`/`cancelled`）；不在时返回 nil。**第一根手指同时驱动鼠标左键**，`ui_*` 按钮在触摸屏上照常可点。坐标与 `mouse_pos` 一致，无压力读数时 `force` 为 0。触点离开可见视口视为取消，不触发点击 |
 | `key_down(ctx, "W")` / `key_pressed(ctx, "W")` | 直接按物理键位查询 |
 | `mouse_down(ctx, "Left")` / `mouse_pressed(ctx, "Left")` | 鼠标按键 |
 | `mouse_pos(ctx)` / `mouse_delta(ctx)` / `scroll(ctx)` | 指针状态 → `{x, y}` 表 |

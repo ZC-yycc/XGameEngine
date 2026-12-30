@@ -155,3 +155,68 @@ fn localized_hud_fits_long_key_and_four_digits_on_a_bright_scene() {
         }
     }
 }
+#[test]
+fn touch_tap_fires_once_and_cancel_never_clicks() {
+    use xgc_host::window::TouchPhase::*;
+    let (mut runner, map) = sample();
+    let mut input = WindowInput::default();
+    let point = Some([120., 158.]);
+    for (id, phase, pos, n) in [
+        (7, Start, point, 0),
+        (7, Cancel, point, 0),
+        (8, Start, point, 0),
+        (9, Start, point, 0),
+        (8, End, point, 1),
+        (9, End, point, 1),
+        (10, Start, point, 1),
+        (10, End, None, 1),
+    ] {
+        input.touch(id, phase, pos, 0.5);
+        runner.step_window(Some(&map), &mut input).unwrap();
+        assert_eq!(
+            element(runner.world(), "HUD.ClickCount").text,
+            format!("loc://hud.count?n={n}")
+        );
+    }
+    input.touch(20, Start, point, 1.);
+    input.touch(20, End, point, 0.);
+    runner.step_window(Some(&map), &mut input).unwrap();
+    assert_eq!(
+        element(runner.world(), "HUD.ClickCount").text,
+        "loc://hud.count?n=2"
+    );
+}
+#[test]
+fn touch_during_a_mouse_drag_cancels_the_drag_instead_of_sticking() {
+    use xgc_host::window::TouchPhase::*;
+    let (mut runner, map) = sample();
+    let mut input = WindowInput::default();
+    let point = Some([120., 158.]);
+    input.move_to(point);
+    input.button(xgc_sim::MouseButton::Left, true);
+    runner.step_window(Some(&map), &mut input).unwrap();
+    input.touch(7, Start, point, 0.);
+    input.touch(7, Cancel, point, 0.);
+    runner.step_window(Some(&map), &mut input).unwrap();
+    assert!(input.gameplay().mouse.is_empty(), "触摸取消后仍按住鼠标");
+    assert_eq!(
+        element(runner.world(), "HUD.ClickCount").text,
+        "loc://hud.count?n=0"
+    );
+    for reset in [true, false] {
+        input.touch(7, Start, point, 0.);
+        runner.step_window(Some(&map), &mut input).unwrap();
+        if reset {
+            input.resize([640, 480]);
+        } else {
+            input.lose_focus();
+        }
+        input.touch(7, End, point, 0.);
+        runner.step_window(Some(&map), &mut input).unwrap();
+        assert!(input.gameplay().mouse.is_empty());
+        assert_eq!(
+            element(runner.world(), "HUD.ClickCount").text,
+            "loc://hud.count?n=0"
+        );
+    }
+}

@@ -548,3 +548,30 @@ fn stationary_hover_and_slider_do_not_request_new_frames() {
     assert!(!app.hover(&ui, Some([640., 366.])));
     assert!(app.settings.values().unwrap().volume > 90);
 }
+#[test]
+fn primary_touch_owns_the_menu_until_release_or_cancel() {
+    use window::TouchPhase::*;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../acceptance/real-project/LanternHarbor-xgc");
+    let mut app = launch(&project);
+    app.hardware_key(winit::keyboard::KeyCode::Escape, true, false);
+    let lang = app.settings.values().unwrap().language;
+    let menu = app.overlay([1280, 720]);
+    let cancel = Some(menu.center(lang.select(window::words::CANCEL)));
+    app.overlay_touch(&menu, 7, Start, cancel);
+    app.overlay_touch(&menu, 9, Start, cancel);
+    app.overlay_touch(&menu, 9, End, cancel);
+    assert!(app.settings.is_open());
+    app.overlay_touch(&menu, 7, Cancel, cancel);
+    app.overlay_touch(&menu, 7, End, cancel);
+    assert!(app.settings.is_open());
+    app.overlay_touch(&menu, 10, Start, Some([323., 366.]));
+    app.overlay_touch(&menu, 10, Move, Some([640., 366.]));
+    app.overlay_touch(&menu, 10, End, Some([640., 366.]));
+    assert_eq!(app.settings.values().unwrap().volume, 50);
+    app.overlay_touch(&menu, 11, Start, cancel);
+    app.overlay_touch(&menu, 11, End, cancel);
+    assert!(!app.settings.is_open());
+    assert_eq!(app.frames, 0);
+    assert!(app.input.gameplay().mouse.is_empty());
+}

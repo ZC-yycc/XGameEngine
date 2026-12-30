@@ -341,6 +341,7 @@ fn canonical_touch_phase(name: &str) -> Option<(&'static str, bool)> {
     match name.trim().to_ascii_lowercase().as_str() {
         "started" => Some(("started", false)),
         "moved" => Some(("moved", false)),
+        "stationary" => Some(("stationary", false)),
         "ended" => Some(("ended", true)),
         "cancelled" | "canceled" => Some(("cancelled", true)),
         _ => None,
@@ -448,6 +449,17 @@ pub(crate) fn register(lua: &Lua, view: &View) -> Result<(), String> {
             "touch_count",
             lua.create_function(move |_, _ctx: LuaValue| {
                 Ok(count_view.borrow().input.touch_count())
+            })
+            .map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+    // 设备编号通常不连续，结束当帧也可按编号查询。
+    let ids_view = Rc::clone(view);
+    globals
+        .set(
+            "touch_ids",
+            lua.create_function(move |lua, _ctx: LuaValue| {
+                lua.create_sequence_from(ids_view.borrow().input.touches.keys().copied())
             })
             .map_err(|err| err.to_string())?,
         )

@@ -40,6 +40,7 @@ pub(super) struct Menu {
     listening: Option<usize>,
     focus: Option<Action>,
     pressed: Option<Action>,
+    finger: Option<u64>,
     stats: bool,
 }
 
@@ -47,12 +48,16 @@ impl Menu {
     pub(super) fn reset(&mut self) {
         *self = Self::default();
     }
+    pub(super) fn touching(&self) -> bool {
+        self.finger.is_some()
+    }
     pub(super) fn cursor_left(&mut self) {
         self.pressed = None;
         self.focus = None;
     }
     pub(super) fn clear_capture(&mut self) {
         self.cursor_left();
+        self.finger = None;
         self.modifiers.keys.clear();
         self.pad_ready = false;
         self.listening = None;
@@ -775,6 +780,42 @@ impl PlayerApp {
         let dragged = self.menu.pressed == Some(Action::Volume)
             && point.is_some_and(|p| self.drag_volume(layout, p[0]));
         changed || dragged
+    }
+
+    pub(super) fn overlay_touch(
+        &mut self,
+        layout: &Overlay,
+        id: u64,
+        phase: window::TouchPhase,
+        point: Option<[f32; 2]>,
+    ) {
+        use window::TouchPhase::*;
+        if phase == Start {
+            if !self.menu.touching() && self.menu.pressed.is_none() {
+                if let Some(pos) = point {
+                    self.menu.finger = Some(id);
+                    self.overlay_click(layout, pos, true);
+                }
+            }
+            return;
+        }
+        if self.menu.finger != Some(id) {
+            return;
+        }
+        match (phase, point) {
+            (Move, Some(_)) => {
+                self.hover(layout, point);
+            }
+            (End, Some(pos)) => {
+                self.menu.finger = None;
+                self.overlay_click(layout, pos, false);
+                self.menu.cursor_left();
+            }
+            _ => {
+                self.menu.finger = None;
+                self.menu.cursor_left();
+            }
+        }
     }
 
     pub(super) fn overlay_click(&mut self, layout: &Overlay, point: [f32; 2], pressed: bool) {
