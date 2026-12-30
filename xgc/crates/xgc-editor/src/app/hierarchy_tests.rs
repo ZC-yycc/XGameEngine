@@ -33,6 +33,8 @@ mod mixed;
 mod models;
 mod naming;
 #[cfg(windows)]
+mod native_host;
+#[cfg(windows)]
 mod native_play;
 mod navigation;
 mod parenting;

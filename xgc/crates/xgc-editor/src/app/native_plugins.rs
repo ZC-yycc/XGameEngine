@@ -1,6 +1,6 @@
 //! 枚举只读项目目录。用户可在登记前检查静态描述，提交时始终重新验证同一份字节。
 mod usage;
-use super::{diagnostics::direct_imports, theme::*, EditorApp};
+use super::{diagnostics::Inspection, theme::*, EditorApp};
 use crate::play_log::plugins::{file_failure, plugin_name};
 use eframe::egui::{self, Ui};
 use std::fs;
@@ -19,7 +19,8 @@ pub(super) struct Panel {
 struct Review {
     declaration: NativePluginDeclaration,
     metadata: PluginMetadata,
-    imports: String,
+    host: Inspection,
+    host_visible: bool,
 }
 
 fn scan(project: &ProjectSession) -> Result<Vec<String>, &'static str> {
@@ -119,7 +120,8 @@ impl Review {
         Ok(Self {
             declaration,
             metadata,
-            imports: direct_imports(&mut file),
+            host: Inspection::read(&mut file),
+            host_visible: false,
         })
     }
 
@@ -169,7 +171,7 @@ impl Review {
             ui.colored_label(MUTED, hash);
         }
         ui.strong("Direct imports");
-        ui.label(&self.imports);
+        ui.label(self.host.names());
         ui.colored_label(
             MUTED,
             "Static names only. Dependencies have not been loaded.",
@@ -321,10 +323,31 @@ impl EditorApp<'_> {
             self.show_plugin_usage(ui, index, check, editing);
             return;
         }
-        let Some(review) = &panel.review else {
+        let Some(review) = &mut panel.review else {
             ui.label("Review component defaults and file checksums without loading code.");
             return;
         };
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut review.host_visible, false, "Components");
+            ui.selectable_value(&mut review.host_visible, true, "Host Check");
+            if review.host_visible && ui.button("Copy Host Report").clicked() {
+                let d = &review.declaration;
+                ui.ctx().copy_text(format!(
+                    "{}   {}\n{}   {}\n{}",
+                    d.library,
+                    d.library_sha256,
+                    d.metadata,
+                    d.metadata_sha256,
+                    review.host.summary()
+                ));
+            }
+        });
+        if review.host_visible {
+            egui::ScrollArea::vertical()
+                .id_salt("plugin-host")
+                .show(ui, |ui| review.host.show(ui));
+            return;
+        }
         egui::ScrollArea::vertical().show(ui, |ui| {
             if ui.available_width() >= 920. {
                 ui.columns(2, |columns| {

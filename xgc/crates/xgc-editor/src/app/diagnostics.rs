@@ -2,7 +2,7 @@
 mod filter;
 mod plugins;
 #[cfg(windows)]
-pub(super) use plugins::imports::imports as direct_imports;
+pub(super) use plugins::imports::Inspection;
 mod source_view;
 use super::{resource_picker::ResourceAction, theme::*, windows::Tab, EditorApp};
 use crate::{

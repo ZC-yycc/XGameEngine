@@ -16,7 +16,7 @@ struct Item {
     name: String,
     grant: &'static str,
     declaration: xgc_store::NativePluginDeclaration,
-    imports: String,
+    imports: Option<imports::Inspection>,
 }
 
 pub(super) struct Review {
@@ -57,7 +57,7 @@ impl Review {
                 name: plugin_name(project, index).to_owned(),
                 grant,
                 declaration: d.clone(),
-                imports: String::new(),
+                imports: None,
             });
         }
         review.verify(app);
@@ -79,7 +79,7 @@ impl Review {
     fn verify(&mut self, app: &EditorApp<'_>) {
         // 整组重验失败时，不能继续展示上次核对过的导入名。
         for item in &mut self.items {
-            item.imports = "Direct imports unavailable".into();
+            item.imports = None;
         }
         if !self.same_catalog(app) {
             self.checked = Err(
@@ -94,7 +94,7 @@ impl Review {
             .native_plugin_files()
             .map(|mut files| {
                 for (item, file) in self.items.iter_mut().zip(&mut files) {
-                    item.imports = imports::imports(file);
+                    item.imports = Some(imports::Inspection::read(file));
                 }
             })
             .map_err(|err| file_failure(project, &err.to_string()));
@@ -123,7 +123,11 @@ impl Review {
                 "Descriptor   {}\nSHA-256   {}",
                 item.declaration.metadata, item.declaration.metadata_sha256
             );
-            let _ = writeln!(text, "Direct imports   {}", item.imports);
+            if let Some(host) = &item.imports {
+                let _ = writeln!(text, "Direct imports   {}", host.summary());
+            } else {
+                text.push_str("Direct imports unavailable\n");
+            }
         }
         text
     }
@@ -236,9 +240,11 @@ impl Review {
             }
             (Page::Imports, Some(item)) => {
                 ui.colored_label(MUTED, "Direct imports from the verified file");
-                ui.add(egui::Label::new(&item.imports).selectable(true).wrap());
-                ui.separator();
-                ui.label("Delayed, indirect and runtime dependencies need separate review. No libraries were loaded for this check.");
+                if let Some(host) = &item.imports {
+                    host.show(ui);
+                } else {
+                    ui.label("Direct imports unavailable");
+                }
             }
         }
     }

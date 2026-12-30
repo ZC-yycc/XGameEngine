@@ -438,6 +438,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_removal_
 ```
 
+## 原生插件宿主检查
+
+按[登记原生插件](#登记原生插件)配置测试，在 Windows 上用 rustc 生成缺少直接依赖和描述符入口的测试库。工程内放置同名依赖文件，三档 `missing-bottom` 和 `missing-side` 仍须显示缺失。换回真实示例后，`sample-bottom` 和 `sample-side` 应显示描述符入口与系统库。另查损坏映像的报告复制、重新扫描清除旧结果和 Play Log 的 Imports 页。全程不加载 DLL，不改变登记。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored native_host_ play_log_and_source_at_three_widths
+```
+
 ## 插件来源与启动授权
 
 在 Windows 仓库根目录执行。第一组用无法装载的库文件验证检查器。第二组需 GPU 和已准备的 XGame，仅在已核实本机样例构建来源时使用该构建留在项目外的授权。不要从待检查的工程生成许可。

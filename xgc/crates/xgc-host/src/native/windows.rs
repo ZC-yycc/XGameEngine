@@ -23,6 +23,25 @@ use xgc_world::ProjectComponents;
 
 use super::{NativePlugins, PluginInput, Program};
 
+/// 对应宿主实际使用的 LOAD_LIBRARY_SEARCH_SYSTEM32。只为静态核对返回系统目录，不试载 DLL。
+#[allow(unsafe_code)]
+pub fn plugin_system_directory() -> std::io::Result<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buffer = vec![0u16; 260];
+    loop {
+        // SAFETY: 缓冲区提供参数指定数量的可写 UTF-16 单元。空间不足时 API 返回含结尾空字符的所需长度。
+        let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+        if len == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if len < buffer.len() {
+            return Ok(std::ffi::OsString::from_wide(&buffer[..len]).into());
+        }
+        buffer.resize(len + 1, 0);
+    }
+}
+
 struct Prepared {
     path: PathBuf,
     // 摘要通过后仍持有只读共享句柄，阻止普通文件写入或删除直至装载完成。

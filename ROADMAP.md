@@ -61,6 +61,7 @@
 - [x] [Scene Changes 场景差异与冲突评审、材质快照稳定恢复](xgc/acceptance/m3-mouse/README.md#场景差异评审)
 - [x] [Native Plugins 静态评审与工程登记](xgc/acceptance/m3-mouse/README.md#登记原生插件)
 - [x] [原生插件引用检查和解除登记](xgc/acceptance/m3-mouse/README.md#插件移除评审)
+- [x] [原生插件宿主检查](xgc/acceptance/m3-mouse/README.md#原生插件宿主检查)
 - [x] [场景根、行内改名和未提交名称的找回](xgc/acceptance/m3-mouse/README.md#场景根和行内改名)
 - [x] [Scene 临时显隐与拾取锁、双视口粒子和属性预览隔离](xgc/acceptance/m3-mouse/README.md#场景显隐与拾取锁)
 - [x] [层级中的预制体根、覆盖和来源定位](xgc/acceptance/m3-mouse/README.md#预制体实例与来源)

@@ -6,6 +6,8 @@ mod stage;
 mod tests;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::plugin_system_directory;
 
 use std::{collections::BTreeMap, fs::File, path::Path, rc::Rc};
 
