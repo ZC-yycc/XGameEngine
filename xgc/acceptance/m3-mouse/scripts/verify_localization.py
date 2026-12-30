@@ -7,7 +7,7 @@ import time
 
 from verify import U, XGC, require, sha, write
 from verify_close import test_window
-from verify_settings import settings, snapshot
+from verify_settings import settings, snapshot, wait_for_language
 from window_capture import capture_client
 
 
@@ -70,8 +70,11 @@ def run(exe, game, out, game_id, trust, preview):
                     key("J")
                 click(884, 620)
             time.sleep(1)
-            saved = settings(out, game_id, preview)
-            require(saved["language"] == lang and saved["bindings"] == [
+            def read():
+                return settings(out, game_id, True) if preview else settings(out, game_id)
+
+            saved = wait_for_language(read, lang, guard)
+            require(saved["bindings"] == [
                 dict(target={"Action": "Interact"}, key="KeyJ")], f"{caption} 未保存 {lang} / J")
             if lang == "zh-TW":
                 key("E")

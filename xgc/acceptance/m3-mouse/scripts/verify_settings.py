@@ -20,6 +20,21 @@ def settings(home, game_id, preview=False):
     return json.loads(path.read_text(encoding="utf8"))
 
 
+def wait_for_language(read, language, guard):
+    """首次写入和原子替换都可能晚于点击。只读正式配置，不重发输入。"""
+    deadline = time.monotonic() + 15
+    while True:
+        guard()
+        try:
+            saved = read()
+            if saved["language"] == language:
+                return saved
+        except FileNotFoundError:
+            pass
+        require(time.monotonic() < deadline, f"等待 {language} 写入设置超时")
+        time.sleep(0.15)
+
+
 def operate(exe, home, game, steps, preview=False):
     caption = "XGC Editor" if preview else "XGC Player"
     with test_window(exe, home, game, caption=caption) as (proc, hwnd, guard, post, click):

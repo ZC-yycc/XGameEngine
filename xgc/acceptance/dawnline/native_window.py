@@ -7,6 +7,7 @@ import json
 import time
 
 from windows import U, require, settings, snapshot, test_window
+from verify_settings import wait_for_language
 from window_capture import capture_client
 
 
@@ -54,8 +55,9 @@ def run(game, out):
         click(870, 265)  # Русский
         capture_client(hwnd, guard, out / "draft.png")
         click(875, 620)
+        wait_for_language(lambda: settings(out, game_id), "ru", guard)
+        time.sleep(0.3)
         capture_client(hwnd, guard, out / "applied.png")
-        require(settings(out, game_id)["language"] == "ru", "设置未生效")
         post(0x10)
         require(proc.wait(timeout=10) == 0, "游戏异常退出")
     with test_window(exe, out, caption="Dawnline") as (proc, hwnd, guard, post, _):
