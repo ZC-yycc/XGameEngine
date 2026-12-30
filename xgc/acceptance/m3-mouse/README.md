@@ -17,6 +17,18 @@
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hierarchy_tests::stats::
 ```
 
+## 保存与重开采样
+
+沿用[游戏统计与选帧](#游戏统计与选帧)的环境，使用支持设备时间戳的显卡，在仓库根目录运行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored profile_archive_
+```
+
+- [界面测试](../../crates/xgc-editor/src/app/hierarchy_tests/stats.rs)在 Dawnline 单步两次后采集 GPU，放大范围并保存。在三档查看 `saved`、`opened`、`fixed`、`damaged` 和 `right`。重开要还原帧号、可见帧序列、GPU 区间数与总跨度。查看上一帧的固定步不能定位现场脚本。
+- 截断捕获末尾再打开，保留上次记录。修复后重新打开、停靠、关窗找回，回到原现场帧。停止还原世界和编辑选择。
+- [文件检查](../../crates/xgc-editor/src/app/stats/archive/tests.rs)拒绝目录落入工程、身份缺失、选帧越界、倒序和无效计时。示例工程检查前后对照内容摘要和修改时间。
+
 ## 采集模块与范围
 
 沿用[游戏统计与选帧](#游戏统计与选帧)的环境，改用 `--include-ignored profile_range_`。

@@ -8,7 +8,7 @@ impl Stats {
     pub(in crate::app) fn setup_profile(&self, state: &mut EditorState, visible: bool) {
         if let Some(play) = &mut state.play {
             play.runner
-                .profile_steps(visible && !self.stopped && !self.chart.omit_steps);
+                .profile_steps(visible && !self.stopped && !self.data.chart.omit_steps);
             // 渲染失败、窗口在这帧被关闭时也要丢弃未消费的数据。
             let _ = play.runner.take_profile();
         }
@@ -16,16 +16,22 @@ impl Stats {
 
     #[cfg(test)]
     pub(in crate::app) fn fixed(&self) -> Option<&xgc_host::FixedProfile> {
-        self.current()?.fixed.as_deref()
+        self.data.current()?.fixed.as_deref()
     }
 }
 
 impl Frame {
-    pub(super) fn steps(&self, ui: &mut Ui, state: &EditorState) -> Option<(EntityId, Binding)> {
+    pub(super) fn steps(
+        &self,
+        ui: &mut Ui,
+        state: Option<&EditorState>,
+    ) -> Option<(EntityId, Binding)> {
         let Some(p) = self.fixed.as_deref() else {
             ui.colored_label(
                 MUTED,
-                if self.step.is_none() {
+                if state.is_none() {
+                    "No fixed steps in this sample."
+                } else if self.step.is_none() {
                     "Start Play to profile fixed steps."
                 } else {
                     "No fixed steps captured. Record during Play or use Step."
@@ -64,7 +70,7 @@ impl Frame {
         });
         if let Some(h) = &p.slowest {
             ui.horizontal_wrapped(|ui| {
-                if let (Some(id), Some(index)) = (h.entity, h.slot) {
+                if let (Some(state), Some(id), Some(index)) = (state, h.entity, h.slot) {
                     let slot = Binding::Script(Some(index));
                     let same = state.play_scene_generation() == Some(p.generation)
                         && slot.current(state, id) == Some(&h.path);

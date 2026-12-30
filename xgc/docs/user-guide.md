@@ -169,6 +169,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
    **Peak Submit** 选中 CPU 提交最慢的帧。查看模型读取、解码与上传各自的总耗时和峰值资源。**Capture GPU** 采集并冻结下一帧，可能短暂停顿。展开 **Longest timed pass** 检查各通道的起止时间。回读等待单列。设备不支持查询时仍可看 CPU 采样。若时间戳被其他采集占用，结束后重试。
 
+   点 **Captures** 暂停采样。**Save Capture** 把全部现场帧和当前缩放范围、选中帧、图表指标保存到个人编辑器目录下的 `Profiler`。用 **Search local captures** 筛选，点文件名直接打开，或粘贴 `.xgcprofile` 路径后点 **Open Capture**。已保存的记录显示原始工程、场景、构建与设备。悬停摘要查看完整值。**Back to Live** 返回暂停的现场，点 **Record** 继续。文件损坏时点 **Back to Profiler** 返回先前页面，修复后重新打开。
+
    调查显示延迟时，按[实窗呈现记录](../acceptance/m3-mouse/README.md#实窗呈现记录)导出报告。点 **Display Trace** 暂停录制，粘贴本地 JSON 路径后点 **Read Report**。用 **Max Upper Bound** 定位首像素输出延迟上界最大的提交，点柱图或空位查看各阶段。没有回报的帧保留编号。**Back to Frames** 返回原来的录制，**Record** 继续。
 4. 点 **Play** 或按 `Ctrl+P` 开始。两个视图观察同一个运行副本。**Play Focused** 控制开始时是否把键盘交给 Game。蓝框表示 Game 接收输入，按 `Shift+Esc` 或点画面外释放按键，点画面内取回。按 `Ctrl+Shift+P` 暂停或继续，暂停时点 **Step** 或按 `Ctrl+Alt+P` 前进一个固定步。**Stop** 或再按 `Ctrl+P` 返回原来的编辑对象、机位和最大化状态。
 5. **Play copy** 表示当前操作的是临时副本。工具栏显示键盘去向、步号和每个模拟步的毫秒数。右侧列出最近的碰撞、动画或日志事件和发生步号。日志中 **Play has not started** 表示尚未运行，**No Play events** 表示没有保留的记录，**No matching events** 表示当前筛选没有结果。

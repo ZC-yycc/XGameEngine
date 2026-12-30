@@ -3,7 +3,8 @@ use super::ScriptedRunner;
 use std::time::Duration;
 use xgc_sim::SystemTimes;
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FixedProfile {
     pub count: u32,
     pub generation: u64,

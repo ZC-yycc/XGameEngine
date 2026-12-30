@@ -29,7 +29,10 @@ fn empty_scene_includes_clear_and_tone_map_in_gpu_span() {
     assert_eq!(stats.passes, 2);
     let timings = gpu.finish_pass_timings().unwrap();
     assert_eq!(
-        timings.iter().map(|pass| pass.label).collect::<Vec<_>>(),
+        timings
+            .iter()
+            .map(|pass| pass.label.as_ref())
+            .collect::<Vec<_>>(),
         ["xgc-clear-scene-pass", "xgc-tone-map-pass"]
     );
     assert!(timings[1].end > timings[0].start);

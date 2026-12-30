@@ -46,7 +46,8 @@ mod ui;
 mod ui_batch;
 mod view;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RenderStats {
     pub draws: usize,
     pub draw_calls: usize,

@@ -109,6 +109,121 @@ fn stats_two_cameras_freeze_pause_and_profile_at_three_widths() {
         assert!(!app.state.is_dirty());
     }
 }
+
+#[test]
+#[ignore = "需真实 GPU 和 Dawnline，在独立证据目录保存捕获"]
+fn profile_archive_review_preserves_live_and_recovers_from_damage() {
+    use super::gpu::frames_with_gpu;
+    use super::GpuContext;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let project = root.parent().unwrap().join("Dawnline");
+    for (width, height) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |name: &str| out.join(format!("{name}-{width}.png"));
+        let dir = out.join(format!("captures-{width}-{}", std::process::id()));
+        let now = Instant::now();
+        let mut frame = frames_with_gpu(
+            width,
+            height,
+            || now,
+            GpuContext::headless_with_timestamps().unwrap(),
+        );
+        let mut app = EditorApp::new(
+            EditorState::load(&project, false).unwrap(),
+            Default::default(),
+        );
+        app.stats.test_capture_directory(&dir);
+        let before = app.state.world().world_data();
+        let selected = app.state.selected();
+        for label in [
+            "Window",
+            "Game",
+            "Window",
+            "Profiler",
+            "Play",
+            "Pause",
+            "Step",
+            "Step",
+            "Capture GPU",
+        ] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let id = app.stats.snapshot().unwrap().0;
+        let (passes, span, _) = app.stats.device_data().unwrap();
+        let count = passes.len();
+        assert!(count > 1);
+        press(width, &mut frame, &mut app, "Zoom In", None);
+        let range = app.stats.visible_ids();
+        for label in ["Captures", "Save Capture"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("saved")));
+        text(&screen, "Capture saved");
+        let path = std::fs::read_dir(&dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let original = std::fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&original).contains("GitHubClone"));
+        for label in ["Back to Profiler", "Previous"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        let live = app.stats.snapshot().unwrap().0;
+        assert!(live < id);
+        for label in ["Captures", "Open Capture"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("opened")));
+        text(&screen, "Saved capture");
+        text(&screen, &format!("Frame {id}"));
+        assert_eq!(app.stats.archive_snapshot(), Some((range, id, count, span)));
+        press(width, &mut frame, &mut app, "Previous", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("fixed")));
+        text(&screen, "Fixed steps");
+        assert!(visible_text(&screen, "Locate Script").is_none());
+        assert_eq!(app.state.selected(), selected);
+        press(width, &mut frame, &mut app, "Captures", None);
+        std::fs::write(&path, &original[..original.len() - 2]).unwrap();
+        press(width, &mut frame, &mut app, "Open Capture", None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("damaged")));
+        text(&screen, "Capture integrity check failed.");
+        press(width, &mut frame, &mut app, "Back to Profiler", None);
+        let (screen, _) = frame(&mut app, vec![], None);
+        text(&screen, &format!("Frame {live}"));
+        std::fs::write(&path, &original).unwrap();
+        for label in ["Captures", "Open Capture", "Dock Right"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("right")));
+        text(&screen, "Saved capture");
+        text(&screen, &format!("Frame {id}"));
+        for label in ["Close", "Window", "Profiler", "Back to Live"] {
+            press(width, &mut frame, &mut app, label, None);
+        }
+        assert_eq!(app.stats.snapshot().unwrap().0, live);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(app.state.play_log.step, 2);
+        press(width, &mut frame, &mut app, "Stop", None);
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}
+
+#[test]
+fn profile_archive_open_without_camera() {
+    let (_tmp, mut ui) = editor("function update(ctx) end");
+    for label in ["Window", "Profiler", "Captures"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Open Capture");
+    click(&mut ui, "Back to Profiler");
+    assert!(ui.app.stats.snapshot().is_none());
+    assert!(!ui.app.state.is_dirty());
+}
 #[test]
 #[ignore = "需 XGC_SAVE_PROJECT 同级 Dawnline。固定输入，先预热，再逐块测量"]
 fn profile_steps_cost_and_same_world() {

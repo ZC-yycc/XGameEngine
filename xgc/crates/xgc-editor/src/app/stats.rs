@@ -7,6 +7,7 @@ use std::{
 };
 use xgc_render::{RenderStats, Renderer};
 
+mod archive;
 pub(super) mod device;
 mod display;
 mod steps;
@@ -16,14 +17,17 @@ use xgc_base::EntityId;
 
 const LIMIT: usize = 180;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Camera {
     pub stats: RenderStats,
     pub size: [u32; 2],
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Frame {
-    gpu: Option<Result<device::Gpu, &'static str>>,
+    gpu: Option<Result<device::Gpu, device::Failure>>,
     assets: Option<Box<xgc_render::ModelTimings>>,
     fixed: Option<Box<xgc_host::FixedProfile>>,
     id: u64,
@@ -44,15 +48,23 @@ struct Frame {
 pub(super) struct Stats {
     device: device::Device,
     display: display::Trace,
-    chart: timeline::Chart,
+    archive: archive::Library,
+    source: Option<archive::Source>,
+    data: History,
     sequence: u64,
-    frames: VecDeque<Frame>,
-    selected: Option<usize>,
     stopped: bool,
-    scene: bool,
     previous: Option<Instant>,
     reason: Option<&'static str>,
     generation: Option<u64>,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct History {
+    chart: timeline::Chart,
+    frames: VecDeque<Frame>,
+    selected: Option<usize>,
+    scene: bool,
 }
 
 impl Stats {
@@ -67,23 +79,17 @@ impl Stats {
 
     fn clear(&mut self) {
         self.device.request = false;
-        self.chart.reset();
-        self.frames.clear();
-        self.selected = None;
+        self.data.chart.reset();
+        self.source = None;
+        self.data.frames.clear();
+        self.data.selected = None;
         self.previous = None;
         self.reason = None;
     }
 
-    fn current(&self) -> Option<&Frame> {
-        match self.selected {
-            Some(index) => self.frames.get(index),
-            None => self.frames.back(),
-        }
-    }
-
     #[cfg(test)]
     pub(super) fn snapshot(&self) -> Option<(u64, Option<Camera>, Option<Camera>)> {
-        self.current().map(|f| (f.id, f.game, f.scene))
+        self.data.current().map(|f| (f.id, f.game, f.scene))
     }
 
     pub(super) fn begin(&mut self, state: &EditorState, visible: bool, canvas: bool) -> bool {
@@ -102,6 +108,7 @@ impl Stats {
             && state.is_paused()
             && self.reason.is_none()
             && self
+                .data
                 .frames
                 .back()
                 .is_some_and(|f| f.paused && f.step == Some(state.play_log.step))
@@ -139,11 +146,13 @@ impl Stats {
                 .filter(|d| !d.is_zero())
         };
         self.reason = None;
-        if self.frames.len() == LIMIT {
-            self.frames.pop_front();
+        if self.data.frames.len() == LIMIT {
+            self.data.frames.pop_front();
         }
+        self.source
+            .get_or_insert_with(|| archive::Source::record(state));
         let cache = renderer.meshes();
-        self.frames.push_back(Frame {
+        self.data.frames.push_back(Frame {
             id: self.sequence,
             gpu: sample.gpu,
             assets: sample.models,
@@ -171,15 +180,15 @@ impl Stats {
     }
 
     fn hold(&mut self) {
-        self.selected = self.frames.len().checked_sub(1);
+        self.data.selected = self.data.frames.len().checked_sub(1);
         self.stopped = true;
         self.previous = None;
     }
 
     fn live(&mut self) {
-        self.chart.reset();
+        self.data.chart.reset();
         self.stopped = false;
-        self.selected = None;
+        self.data.selected = None;
         self.previous = None;
         self.reason = None;
     }
@@ -187,8 +196,8 @@ impl Stats {
     fn controls(&mut self, ui: &mut Ui, profile: bool) -> bool {
         let mut switch = false;
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.scene, false, "Game camera");
-            ui.selectable_value(&mut self.scene, true, "Scene camera");
+            ui.selectable_value(&mut self.data.scene, false, "Game camera");
+            ui.selectable_value(&mut self.data.scene, true, "Scene camera");
             ui.separator();
             let toggle = match (profile, self.stopped) {
                 (false, false) => "Freeze",
@@ -198,7 +207,7 @@ impl Stats {
             };
             if ui
                 .add_enabled(
-                    self.stopped || (self.current().is_some() && self.reason.is_none()),
+                    self.stopped || (self.data.current().is_some() && self.reason.is_none()),
                     egui::Button::new(toggle),
                 )
                 .clicked()
@@ -210,8 +219,18 @@ impl Stats {
                 }
             }
             if profile {
-                self.chart.modules(ui);
+                self.data.chart.modules(ui);
                 self.device_button(ui);
+                if ui
+                    .button("Captures")
+                    .on_hover_text("Pause to save a capture or review a file.")
+                    .clicked()
+                {
+                    if !self.stopped {
+                        self.hold();
+                    }
+                    self.archive.browse();
+                }
                 if ui
                     .button("Display Trace")
                     .on_hover_text("Inspect a separate S6 window capture. Live capture will pause.")
@@ -229,7 +248,7 @@ impl Stats {
                 switch = ui.button("Back to Stats").clicked();
             } else if ui
                 .add_enabled(
-                    self.current().is_some() && self.reason.is_none(),
+                    self.data.current().is_some() && self.reason.is_none(),
                     egui::Button::new("Inspect Frame"),
                 )
                 .clicked()
@@ -250,6 +269,17 @@ impl Stats {
         state: &EditorState,
         locate: &mut Option<(EntityId, Binding)>,
     ) -> bool {
+        if profile && self.archive.active() {
+            if !self.stopped {
+                self.hold();
+            }
+            self.archive
+                .show(ui, state, &self.data, self.source.as_ref(), &self.device);
+            return false;
+        }
+        if !profile {
+            self.archive.leave();
+        }
         if profile && self.display.open {
             if !self.stopped {
                 self.hold();
@@ -263,7 +293,7 @@ impl Stats {
             ui.colored_label(GOLD, reason);
             return switch;
         }
-        if self.frames.is_empty() {
+        if self.data.frames.is_empty() {
             ui.colored_label(
                 MUTED,
                 if self.stopped {
@@ -274,8 +304,40 @@ impl Stats {
             );
             return switch;
         }
+        *locate = self
+            .data
+            .inspect(ui, profile, Some(state), self.device.supported);
+        if self.data.selected.is_some() {
+            self.stopped = true;
+            self.previous = None;
+        }
+        switch
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn visible_ids(&self) -> Vec<u64> {
+        self.data.visible_ids()
+    }
+}
+
+impl History {
+    fn current(&self) -> Option<&Frame> {
+        match self.selected {
+            Some(index) => self.frames.get(index),
+            None => self.frames.back(),
+        }
+    }
+
+    fn inspect(
+        &mut self,
+        ui: &mut Ui,
+        profile: bool,
+        state: Option<&EditorState>,
+        supported: bool,
+    ) -> Option<(EntityId, Binding)> {
+        let mut locate = None;
         egui::ScrollArea::vertical()
-            .id_salt("render-inspection")
+            .id_salt(("render-inspection", state.is_none()))
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 10.).max(1.));
                 if profile {
@@ -293,17 +355,17 @@ impl Stats {
                     } else {
                         ui.label("Edit mode");
                     }
-                    if self.stopped {
+                    if self.selected.is_some() && state.is_some() {
                         ui.colored_label(GOLD, "Frozen");
                     }
                 });
                 if profile {
                     if frame.gpu.is_some() {
-                        frame.device_details(ui, self.device.supported);
+                        frame.device_details(ui, supported);
                     }
-                    *locate = frame.steps(ui, state);
+                    locate = frame.steps(ui, state);
                     if frame.gpu.is_none() {
-                        frame.device_details(ui, self.device.supported);
+                        frame.device_details(ui, supported);
                     }
                 }
                 let camera = if self.scene { frame.scene } else { frame.game };
@@ -340,7 +402,7 @@ impl Stats {
                     }
                 }
             });
-        switch
+        locate
     }
 }
 
@@ -437,7 +499,7 @@ impl EditorApp<'_> {
         }
     }
     pub(super) fn game_stats(&mut self) {
-        self.stats.scene = false;
+        self.stats.data.scene = false;
         self.open_tab(Tab::Stats);
     }
 }

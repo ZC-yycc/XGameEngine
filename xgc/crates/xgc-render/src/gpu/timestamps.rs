@@ -8,9 +8,11 @@ use super::{GpuContext, GpuError};
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct GpuPassTiming {
-    pub label: &'static str,
+    // 采样仍借用渲染器常量，离线读取时由报告持有名称。
+    pub label: std::borrow::Cow<'static, str>,
     /// 相对于本批最早时间戳的设备时钟。不同 pass 的区间可以重叠。
     pub start: Duration,
     pub end: Duration,
@@ -112,7 +114,7 @@ impl GpuContext {
                         .map_err(|err| GpuError::Readback(err.to_string()))
                 };
                 Ok(GpuPassTiming {
-                    label,
+                    label: label.into(),
                     start: relative(pair[0])?,
                     end: relative(pair[1])?,
                 })

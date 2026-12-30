@@ -3,7 +3,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use xgc_base::EntityId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum ScriptHook {
     Start,
     Update,
@@ -151,12 +152,15 @@ fn location(message: &str) -> Option<usize> {
         tail.split_once(':')?.0.parse().ok().filter(|n| *n > 0)
     })
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct HookCost {
     pub duration: std::time::Duration,
     pub entity: Option<EntityId>,
     pub slot: Option<usize>,
     pub path: String,
+    // 离线捕获只带脚本引用。工作机路径不能进入报告。
+    #[serde(skip)]
     pub source: PathBuf,
     pub hook: ScriptHook,
 }

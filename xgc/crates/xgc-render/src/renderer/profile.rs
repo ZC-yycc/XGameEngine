@@ -4,16 +4,19 @@ use super::Renderer;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModelTiming {
     pub count: u32,
     pub total: Duration,
     pub peak: Duration,
     pub model: String,
+    #[serde(skip)]
     pub source: Option<std::path::PathBuf>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ModelTimings {
     pub read: ModelTiming,
     pub decode: ModelTiming,

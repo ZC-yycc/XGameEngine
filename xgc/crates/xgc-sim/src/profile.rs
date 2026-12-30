@@ -3,7 +3,8 @@ use crate::{Simulation, System};
 use std::time::{Duration, Instant};
 use xgc_world::World;
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SystemTimes {
     pub physics: Option<Duration>,
     pub animation: Option<Duration>,

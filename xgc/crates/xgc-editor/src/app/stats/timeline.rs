@@ -1,8 +1,8 @@
 //! 横轴始终按实际捕获顺序排布。缺项占位，既不插值也不改变其他模块的帧号。
-use super::{ms, Frame, Stats, Ui, BASE, BLUE, GOLD, MUTED};
+use super::{ms, Frame, History, Ui, BASE, BLUE, GOLD, MUTED};
 use eframe::egui;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Metric {
     #[default]
     Submit,
@@ -69,12 +69,16 @@ impl Metric {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Chart {
     metric: Metric,
     range: Option<(usize, usize)>,
+    #[serde(skip)]
     drag: Option<(usize, usize)>,
+    #[serde(skip)]
     pub omit_steps: bool,
+    #[serde(skip)]
     pub omit_models: bool,
 }
 
@@ -84,7 +88,7 @@ impl Chart {
         self.drag = None;
     }
 
-    fn bounds(&self, count: usize) -> (usize, usize) {
+    pub(super) fn bounds(&self, count: usize) -> (usize, usize) {
         self.range.unwrap_or((0, count - 1))
     }
 
@@ -128,7 +132,7 @@ impl Chart {
     }
 }
 
-impl Stats {
+impl History {
     #[cfg(test)]
     pub(in crate::app) fn visible_ids(&self) -> Vec<u64> {
         let (a, b) = self.chart.bounds(self.frames.len());
@@ -205,7 +209,6 @@ impl Stats {
             pos = index;
         }
         if choose {
-            self.hold();
             self.selected = Some(pos);
         }
     }

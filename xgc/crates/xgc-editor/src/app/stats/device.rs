@@ -21,6 +21,7 @@ pub(in crate::app) fn setup(config: &mut WgpuSetup) {
 #[derive(Default)]
 pub(super) struct Device {
     pub request: bool,
+    pub adapter: Option<String>,
     pub supported: bool,
     pub maximized: bool,
 }
@@ -35,8 +36,27 @@ pub(in crate::app) struct Sample {
     pub(super) start: Instant,
     pub(super) submission: Duration,
     pub(super) models: Option<Box<ModelTimings>>,
-    pub(super) gpu: Option<Result<Gpu, &'static str>>,
+    pub(super) gpu: Option<Result<Gpu, Failure>>,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) enum Failure {
+    Busy,
+    Readback,
+    Empty,
+}
+
+impl Failure {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::Busy => "Timestamp queries unavailable. Check the device or retry.",
+            Self::Readback => "Timestamp readback failed. Retry with a simpler view.",
+            Self::Empty => "No timed passes in this view.",
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Gpu {
     pub span: Duration,
     pub wait: Duration,
@@ -50,9 +70,13 @@ impl Stats {
         renderer: &mut Renderer,
         profile: bool,
     ) -> Capture {
+        self.device.adapter.get_or_insert_with(|| {
+            let info = ctx.adapter_info();
+            format!("{} / {:?}", info.name, info.backend)
+        });
         let gpu = (std::mem::take(&mut self.device.request) && profile)
             .then(|| ctx.begin_pass_timings(256).is_ok());
-        let models = profile && !self.chart.omit_models;
+        let models = profile && !self.data.chart.omit_models;
         if models {
             renderer.begin_model_timings();
         }
@@ -88,7 +112,7 @@ impl Stats {
     pub(in crate::app) fn device_data(
         &self,
     ) -> Option<(&[GpuPassTiming], Duration, &ModelTimings)> {
-        let frame = self.current()?;
+        let frame = self.data.current()?;
         let gpu = frame.gpu.as_ref()?.as_ref().ok()?;
         Some((&gpu.passes, gpu.span, frame.assets.as_deref()?))
     }
@@ -104,19 +128,17 @@ impl Capture {
         };
         let gpu = self.gpu.map(|started| {
             if !started {
-                return Err("Timestamp queries unavailable. Check the device or retry.");
+                return Err(Failure::Busy);
             }
             let wait = Instant::now();
-            let passes = ctx
-                .finish_pass_timings()
-                .map_err(|_| "Timestamp readback failed. Retry with a simpler view.")?;
+            let passes = ctx.finish_pass_timings().map_err(|_| Failure::Readback)?;
             let wait = wait.elapsed();
             let span = passes
                 .iter()
                 .map(|p| p.end)
                 .max()
                 .filter(|d| !d.is_zero())
-                .ok_or("No timed passes in this view.")?;
+                .ok_or(Failure::Empty)?;
             Ok(Gpu { passes, span, wait })
         });
         Sample {
@@ -141,7 +163,7 @@ impl super::Frame {
                     ui.colored_label(MUTED, format!("Readback wait  {:.3} ms", ms(g.wait)));
                 }
                 Some(Err(err)) => {
-                    ui.colored_label(GOLD, *err);
+                    ui.colored_label(GOLD, err.message());
                 }
                 None => {
                     ui.colored_label(
@@ -175,14 +197,14 @@ impl super::Frame {
                     for pass in &g.passes {
                         ui.horizontal_wrapped(|ui| {
                             ui.monospace(format!("{:.3} – {:.3} ms", ms(pass.start), ms(pass.end)));
-                            ui.label(pass.label);
+                            ui.label(pass.label.as_ref());
                         });
                     }
                 },
             );
         }
         if let Some(t) = &self.assets {
-            if t.read.count + t.decode.count + t.upload.count == 0 {
+            if t.read.count == 0 && t.decode.count == 0 && t.upload.count == 0 {
                 ui.colored_label(
                     MUTED,
                     "No model reads, decoding or uploads in this submission.",

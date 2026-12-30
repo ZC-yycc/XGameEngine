@@ -3586,6 +3586,7 @@ dependencies = [
  "cc",
  "glam",
  "mlua",
+ "serde",
  "xgc-asset",
  "xgc-base",
  "xgc-world",

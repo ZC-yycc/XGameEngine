@@ -127,6 +127,7 @@
 - [x] [Material Editor 多选审阅、撤销与 MCP 保存对照](xgc/acceptance/m3-mouse/README.md#材质命令审阅)
 - [x] [Model Cache 视口驻留、预取失败重试与换场释放](xgc/acceptance/m3-mouse/README.md#视口模型驻留)
 - [x] [Scene Loading 候选场景、依赖检查与切关恢复](xgc/acceptance/m3-mouse/README.md#候选场景与切关)
+- [x] [Profiler 本地捕获列表、保存、离线重开与损坏恢复](xgc/acceptance/m3-mouse/README.md#保存与重开采样)
 - [x] [Profiler 选择模块、范围缩放与区间内选峰值](xgc/acceptance/m3-mouse/README.md#采集模块与范围)
 - [x] [Profiler 实窗提交、队列与首像素记录](xgc/acceptance/m3-mouse/README.md#实窗呈现记录)
 - [x] [Profiler 单帧设备时间戳与模型读盘、解码、上传](xgc/acceptance/m3-mouse/README.md#设备与模型采样)
