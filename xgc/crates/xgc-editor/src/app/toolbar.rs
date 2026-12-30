@@ -107,6 +107,14 @@ impl EditorApp<'_> {
         if blocked {
             return;
         }
+        if m.alt && !m.command && !m.shift && self.hud.is_none() && self.game.scene_visible {
+            for (key, forward) in [(Key::ArrowLeft, false), (Key::ArrowRight, true)] {
+                if pressed(key) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, key)) {
+                    self.orbit.revisit(forward);
+                    return;
+                }
+            }
+        }
         if m.command && !m.alt {
             if m.shift && pressed(Key::N) {
                 self.new_object();
@@ -234,7 +242,7 @@ impl EditorApp<'_> {
                 self.focus_selection();
             }
             if pressed(Key::Home) {
-                self.orbit = super::navigation::Orbit::from_world(self.state.world());
+                self.orbit.reset(self.state.world());
             }
             if pressed(Key::Escape) {
                 self.state.select(None);
@@ -331,6 +339,15 @@ impl EditorApp<'_> {
             });
             ui.separator();
             ui.add_enabled_ui(!self.windows.exporting(), |ui| self.play_controls(ui));
+            if self.immersive {
+                ui.separator();
+                if tool(ui, Icon::Full, "Restore   F11", INK, true)
+                    .on_hover_text("Return to the panel layout")
+                    .clicked()
+                {
+                    self.immersive = false;
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.window_menu(ui);
                 ui.add_enabled_ui(editable, |ui| {

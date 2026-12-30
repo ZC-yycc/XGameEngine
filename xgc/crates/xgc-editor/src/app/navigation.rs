@@ -9,30 +9,106 @@ use xgc_world::World;
 #[cfg(test)]
 mod tests;
 
-#[derive(Clone)]
-pub(super) struct Orbit {
-    pending_focus: Option<(EntityId, Option<Bounds>)>,
+mod views;
+use views::Grid;
+#[derive(Clone, Copy, PartialEq)]
+struct Pose {
     center: [f32; 3],
     radius: f32,
     yaw: f32,
     elevation: f32,
     fov: f32,
+    ortho: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Orbit {
+    pending_focus: Option<(EntityId, Option<Bounds>)>,
+    pose: Pose,
+    previous: Vec<Pose>,
+    next: Vec<Pose>,
+    grid: Grid,
 }
 
 impl Orbit {
+    fn remember(&mut self, before: Pose) {
+        if self.pose != before {
+            if self.previous.len() == 64 {
+                self.previous.remove(0);
+            }
+            self.previous.push(before);
+            self.next.clear();
+        }
+    }
+    pub(super) fn has_previous(&self) -> bool {
+        !self.previous.is_empty()
+    }
+    pub(super) fn has_next(&self) -> bool {
+        !self.next.is_empty()
+    }
+
+    pub(super) fn revisit(&mut self, forward: bool) {
+        let (from, to) = if forward {
+            (&mut self.next, &mut self.previous)
+        } else {
+            (&mut self.previous, &mut self.next)
+        };
+        if let Some(pose) = from.pop() {
+            self.pending_focus = None;
+            to.push(std::mem::replace(&mut self.pose, pose));
+        }
+    }
+
+    pub(super) fn reset(&mut self, world: &World) {
+        let old = self.pose;
+        self.pose = Self::from_world(world).pose;
+        self.pending_focus = None;
+        self.remember(old);
+    }
+
+    pub(super) fn projection(&self) -> &'static str {
+        if self.pose.ortho {
+            "Orthographic"
+        } else {
+            "Perspective"
+        }
+    }
+
+    pub(super) fn toggle_projection(&mut self) {
+        let before = self.pose;
+        self.pose.ortho = !self.pose.ortho;
+        self.remember(before);
+    }
+
+    fn align(&mut self, axis: usize, sign: f32) {
+        let before = self.pose;
+        self.pending_focus = None;
+        self.pose.ortho = true;
+        use std::f32::consts::{FRAC_PI_2, PI};
+        (self.pose.yaw, self.pose.elevation) = match axis {
+            0 => (sign * FRAC_PI_2, 0.),
+            1 => (0., sign * FRAC_PI_2),
+            _ => (if sign < 0. { PI } else { 0. }, 0.),
+        };
+        self.remember(before);
+    }
+
     pub(super) fn focus_bounds(&mut self, id: EntityId, (min, max): ([f32; 3], [f32; 3])) {
         self.pending_focus = Some((id, Some(Bounds { min, max })));
     }
 
     /// 从斜后方观察镜头。远裁剪面通常远超场景尺寸，按当前构图距离取景。
     pub(super) fn inspect_camera(&mut self, eye: [f32; 3], forward: [f32; 3]) {
+        let before = self.pose;
+        self.pose.ortho = false;
         let distance = eye.iter().map(|v| v * v).sum::<f32>().sqrt().max(3.);
         self.pending_focus = None;
-        self.center = std::array::from_fn(|i| eye[i] + forward[i] * distance * 0.55);
-        self.radius = distance * 1.65;
-        self.yaw = (-forward[0]).atan2(-forward[2]) + 1.1;
-        self.elevation = 0.44;
-        self.fov = 55f32.to_radians();
+        self.pose.center = std::array::from_fn(|i| eye[i] + forward[i] * distance * 0.55);
+        self.pose.radius = distance * 1.65;
+        self.pose.yaw = (-forward[0]).atan2(-forward[2]) + 1.1;
+        self.pose.elevation = 0.44;
+        self.pose.fov = 55f32.to_radians();
+        self.remember(before);
     }
 
     pub fn from_world(world: &World) -> Self {
@@ -51,17 +127,27 @@ impl Orbit {
         let radius = eye.iter().map(|n| n * n).sum::<f32>().sqrt().max(1.);
         Self {
             pending_focus: None,
-            center: std::array::from_fn(|i| eye[i] - radius * back[i]),
-            radius,
-            yaw: back[0].atan2(back[2]),
-            elevation: back[1].clamp(-1., 1.).asin().clamp(-1.56, 1.56),
-            fov,
+            previous: Vec::new(),
+            next: Vec::new(),
+            grid: Grid::default(),
+            pose: Pose {
+                ortho: false,
+                center: std::array::from_fn(|i| eye[i] - radius * back[i]),
+                radius,
+                yaw: back[0].atan2(back[2]),
+                elevation: back[1].clamp(-1., 1.).asin().clamp(-1.56, 1.56),
+                fov,
+            },
         }
     }
 
     fn axes(&self) -> [[f32; 3]; 3] {
-        let (sy, cy) = self.yaw.sin_cos();
-        let (se, ce) = self.elevation.sin_cos();
+        let (sy, cy) = self.pose.yaw.sin_cos();
+        let (se, ce) = if self.pose.elevation.abs() == std::f32::consts::FRAC_PI_2 {
+            (self.pose.elevation.signum(), 0.)
+        } else {
+            self.pose.elevation.sin_cos()
+        };
         [
             [cy, 0., -sy],
             [-se * sy, ce, -se * cy],
@@ -70,37 +156,55 @@ impl Orbit {
     }
 
     pub fn view(&self, [width, height]: [u32; 2]) -> (Mat4, [f32; 3]) {
-        let [_, _, back] = self.axes();
-        let eye = std::array::from_fn(|i| self.center[i] + self.radius * back[i]);
-        let view = look_at_rh(eye, self.center, [0., 1., 0.]);
-        let projection = perspective_rh_zo(
-            self.fov,
-            width as f32 / height.max(1) as f32,
-            (self.radius * 0.002).clamp(0.005, 1.),
-            (self.radius * 20.).max(1000.),
+        let [_, up, back] = self.axes();
+        let p = self.pose;
+        // 正交视图的取景范围由缩放距离决定。观察点留出纵深，俯视时用机位自身的上方向。
+        let distance = if p.ortho { 3. * p.radius } else { p.radius };
+        let eye = std::array::from_fn(|i| p.center[i] + distance * back[i]);
+        let view = look_at_rh(
+            eye,
+            p.center,
+            if p.elevation.abs() > 1.56 {
+                up
+            } else {
+                [0., 1., 0.]
+            },
         );
+        let aspect = width.max(1) as f32 / height.max(1) as f32;
+        let near = (p.radius * 0.002).clamp(0.005, 1.);
+        let far = (p.radius * 20.).max(1000.);
+        let projection = if p.ortho {
+            let h = p.radius * (p.fov * 0.5).tan();
+            xgc_render::orthographic_rh(-h * aspect, h * aspect, -h, h, near, far)
+        } else {
+            perspective_rh_zo(p.fov, aspect, near, far)
+        };
         (mul(projection, view), eye)
     }
 
     fn pan(&mut self, delta: egui::Vec2, height: f32) {
         let [right, up, _] = self.axes();
-        let units = 2. * self.radius * (self.fov / 2.).tan() / height.max(1.);
+        let units = 2. * self.pose.radius * (self.pose.fov / 2.).tan() / height.max(1.);
         for i in 0..3 {
-            self.center[i] += units * (up[i] * delta.y - right[i] * delta.x);
+            self.pose.center[i] += units * (up[i] * delta.y - right[i] * delta.x);
         }
     }
 
     /// 近景下缩短一米长的手柄。按轴心的实际深度换算，模型轴心可以偏离取景中心。
     pub(super) fn handle_length(&self, mvp: Mat4, [x, y, z]: [f32; 3], height: f32) -> f32 {
-        let depth = xgc_render::transform_point(mvp, [x, y, z, 1.])[3];
-        let units_per_point = 2. * depth * (self.fov / 2.).tan() / height.max(1.);
+        let depth = if self.pose.ortho {
+            self.pose.radius
+        } else {
+            xgc_render::transform_point(mvp, [x, y, z, 1.])[3]
+        };
+        let units_per_point = 2. * depth * (self.pose.fov / 2.).tan() / height.max(1.);
         (96. * units_per_point).min(1.)
     }
 
     fn frame_bounds(&mut self, bounds: Bounds, [width, height]: [u32; 2]) {
         let center = bounds.center();
         let [right, up, back] = self.axes();
-        let tan_y = (self.fov / 2.).tan();
+        let tan_y = (self.pose.fov / 2.).tan();
         let tan_x = tan_y * width.max(1) as f32 / height.max(1) as f32;
         // 每个角点的透视深度是 radius - z。按横纵两个视场中更紧的一边
         // 求最小距离，留出边距，并保证贴近视轴的角点也在近裁剪面之后。
@@ -110,11 +214,15 @@ impl Orbit {
                 |axis: [f32; 3]| -> f32 { (0..3).map(|i| (point[i] - center[i]) * axis[i]).sum() };
             let z = project(back);
             let extent = (project(right).abs() / tan_x).max(project(up).abs() / tan_y);
-            radius = radius.max(z + 1.15 * extent).max((z + 0.005) / 0.998);
+            radius = if self.pose.ortho {
+                radius.max(1.15 * extent).max((z + 0.005) / 2.998)
+            } else {
+                radius.max(z + 1.15 * extent).max((z + 0.005) / 0.998)
+            };
         }
         if center.iter().all(|v| v.is_finite()) && radius.is_finite() {
-            self.center = center;
-            self.radius = radius;
+            self.pose.center = center;
+            self.pose.radius = radius;
         }
     }
 
@@ -132,19 +240,20 @@ impl Orbit {
         if state.is_playing() || state.selected() != Some(id) {
             return Ok(());
         }
+        let before = self.pose;
+        let bounds = match bounds {
+            Some(b) => Some(b),
+            None => renderer.selection_bounds(state.world(), &tree.branch(state, id))?,
+        };
         if let Some(bounds) = bounds {
-            self.frame_bounds(bounds, size);
-            return Ok(());
-        }
-        let ids = tree.branch(state, id);
-        if let Some(bounds) = renderer.selection_bounds(state.world(), &ids)? {
             self.frame_bounds(bounds, size);
         } else if let Some(center) = state.entity_position(id) {
             // 相机、灯光等没有可见网格，保留观察距离，只把轴心移到视野中央。
             if center.iter().all(|v| v.is_finite()) {
-                self.center = center;
+                self.pose.center = center;
             }
         }
+        self.remember(before);
         Ok(())
     }
 }
@@ -157,6 +266,7 @@ impl EditorApp<'_> {
     pub(super) fn navigate(&mut self, response: &egui::Response, size: [u32; 2]) {
         let rect = response.rect;
         let delta = response.drag_delta();
+        let before = self.orbit.pose;
         if response.dragged_by(PointerButton::Secondary) {
             let speed = self.tools.orbit_speed * 0.008;
             let dy = if self.tools.invert_y {
@@ -164,17 +274,20 @@ impl EditorApp<'_> {
             } else {
                 delta.y
             };
-            self.orbit.yaw -= delta.x * speed;
-            self.orbit.elevation = (self.orbit.elevation + dy * speed).clamp(-1.56, 1.56);
+            self.orbit.pose.yaw -= delta.x * speed;
+            self.orbit.pose.elevation = (self.orbit.pose.elevation + dy * speed).clamp(-1.56, 1.56);
         } else if response.dragged_by(PointerButton::Middle) {
             self.orbit.pan(delta * self.tools.pan_speed, rect.height());
         } else if response.hovered() {
             let scroll = response.ctx.input(|i| i.raw_scroll_delta.y);
             if scroll != 0.0 {
-                self.orbit.radius = (self.orbit.radius
+                self.orbit.pose.radius = (self.orbit.pose.radius
                     * (-scroll * 0.002 * self.tools.zoom_speed).exp())
                 .clamp(0.1, 10000.);
             }
+        }
+        if before != self.orbit.pose {
+            self.orbit.next.clear();
         }
         if self.placement.is_none() && response.clicked() {
             if let (Some(pos), Some(viewport)) =
@@ -208,29 +321,6 @@ impl EditorApp<'_> {
             response.ctx.request_repaint();
         }
     }
-
-    pub(super) fn compass(&self, p: &egui::Painter, rect: egui::Rect) {
-        let center = rect.left_bottom() + egui::vec2(48., -48.);
-        let (sy, cy) = self.orbit.yaw.sin_cos();
-        let (se, ce) = self.orbit.elevation.sin_cos();
-        let axes = [
-            egui::vec2(cy, sy * se),
-            egui::vec2(0., -ce),
-            egui::vec2(-sy, cy * se),
-        ];
-        p.circle_filled(center, 38., egui::Color32::from_black_alpha(132));
-        for (i, axis) in axes.into_iter().enumerate() {
-            let color = super::theme::AXES[i];
-            p.line_segment([center, center + axis * 22.], egui::Stroke::new(2., color));
-            p.text(
-                center + axis * 29.,
-                egui::Align2::CENTER_CENTER,
-                ["X", "Y", "Z"][i],
-                egui::FontId::monospace(12.),
-                color,
-            );
-        }
-    }
 }
 
 #[test]
@@ -240,16 +330,16 @@ fn orbit_zoom_and_focus_leave_the_camera_and_history_intact() {
     app.state.select(Some(app.state.entities()[1].id));
     let before = app.orbit.view([800, 450]);
     assert_eq!(before.1, [0., 0., 5.]);
-    app.orbit.yaw = std::f32::consts::FRAC_PI_2;
+    app.orbit.pose.yaw = std::f32::consts::FRAC_PI_2;
     let (_, eye) = app.orbit.view([800, 450]);
     assert!((eye[0] - 5.).abs() < 0.0001 && eye[2].abs() < 0.0001);
     app.orbit.pan(egui::vec2(30., 10.), 450.);
-    assert_ne!(app.orbit.center, [0.; 3]);
+    assert_ne!(app.orbit.pose.center, [0.; 3]);
     app.focus_selection();
     tests::apply_focus(&mut app, [800, 450]);
-    assert_eq!(app.orbit.center, [0.; 3]);
+    assert_eq!(app.orbit.pose.center, [0.; 3]);
     let ctx = egui::Context::default();
-    let radius = app.orbit.radius;
+    let radius = app.orbit.pose.radius;
     for events in [
         vec![],
         vec![
@@ -277,7 +367,7 @@ fn orbit_zoom_and_focus_leave_the_camera_and_history_intact() {
             },
         );
     }
-    assert!(app.orbit.radius < radius);
+    assert!(app.orbit.pose.radius < radius);
     assert_eq!(app.state.world().state_hash(), hash);
     assert!(!app.state.can_undo() && !app.state.is_dirty());
 }
@@ -339,10 +429,12 @@ fn personal_tools_apply_navigation_speed_and_direction_to_real_pointer_events() 
     };
     let a = measure(Some(PointerButton::Secondary), 1., false);
     let b = measure(Some(PointerButton::Secondary), 2., true);
-    assert!(a.elevation > 0. && (a.elevation * 2. + b.elevation).abs() < 1e-5);
-    assert!((a.yaw * 2. - b.yaw).abs() < 1e-5);
+    assert!(a.pose.elevation > 0. && (a.pose.elevation * 2. + b.pose.elevation).abs() < 1e-5);
+    assert!((a.pose.yaw * 2. - b.pose.yaw).abs() < 1e-5);
     let a = measure(Some(PointerButton::Middle), 1., false);
     let b = measure(Some(PointerButton::Middle), 0.5, true);
-    assert!(a.center[0].abs() > 0. && (a.center[0] * 0.5 - b.center[0]).abs() < 1e-5);
-    assert!(measure(None, 2., false).radius < measure(None, 1., false).radius);
+    assert!(
+        a.pose.center[0].abs() > 0. && (a.pose.center[0] * 0.5 - b.pose.center[0]).abs() < 1e-5
+    );
+    assert!(measure(None, 2., false).pose.radius < measure(None, 1., false).pose.radius);
 }

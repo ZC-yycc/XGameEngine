@@ -9,6 +9,18 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 观察机位与网格
+
+[三档测试](../../crates/xgc-editor/src/app/hierarchy_tests/navigation.rs)沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。
+
+在仓库根目录运行。Windows 的[独立窗口](scripts/verify_navigation.py)另建工程副本并建立空锁文件，按 100% 缩放投递消息。对照操作前后的文件内容、修改时间和两次返回的视口像素。截屏期间保持桌面可用。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_navigation_
+cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_navigation.py --out "tmp/nav-$([guid]::NewGuid())"
+```
+
 ## 场景变换手柄
 
 在仓库根目录执行。港口的桌面鼠标步骤见[复跑](#复跑)。下面的[工作区测试](../../crates/xgc-editor/src/app/hierarchy_tests/handles.rs)只读打开 XGame，直接向 egui 送指针和按键，保存三档 GPU 截图。

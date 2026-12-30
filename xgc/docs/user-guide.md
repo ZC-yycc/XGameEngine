@@ -113,7 +113,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 - 在 **Window** 的 **Arrange Panels** 表里找到 **Hierarchy**、**Inspector**、**Content Browser** 或 **Play Log**。点 **Right** 或 **Bottom** 把它移入对应的页签组。**Close** 关闭面板，**Home** 找回并放回默认位置。保存个人布局后，重启也会沿用位置和关闭状态。
 - **Dock Right** 把当前页签移到右侧，**Dock Bottom** 移回底部。两区可以各显示一个工具。把页签拖到另一个标题的左半边或右半边，蓝线指示松手后插入的位置。属性栏仍在默认位置时，右侧的 **Show Inspector** 可切回属性栏。窄于 1000 点时临时合并到底部，拉宽后恢复原分区。
 - 点 **Maximize**、双击当前页签或把指针停在工具内按 `Shift+Space` 放大。点 **Restore** 或在文本框外按 `Esc` 恢复。游戏继续模拟，画面隐藏时不收取游戏输入，顶栏仍可暂停、单步和停止。
-- **Hide** 暂时收起。在底栏点 **Play Log** 或 **Content Browser** 可切回所在页签并保留查询。面板留在原位时，底栏按钮会收起底部页签组。窄栏查看脚本时用 **Close Source** 回到原筛选。按 `F11` 最大化视口，再按一次恢复。
+- **Hide** 暂时收起。在底栏点 **Play Log** 或 **Content Browser** 可切回所在页签并保留查询。面板留在原位时，底栏按钮会收起底部页签组。窄栏查看脚本时用 **Close Source** 回到原筛选。按 `F11` 最大化视口，再按一次或点 **Restore   F11** 恢复。
 - 宽度达到 1200 点时可以同时打开 **Content Browser** 和 **Play Log**，拖动两者之间的分隔线调整宽度。查看日志详情时底部让给日志，关闭详情后恢复资源栏。
 - **Editor Preferences** 用搜索框查字段或分类，例如输入 `snap`。查看[场景工具偏好](#场景工具偏好)和[个人布局](#个人布局)。
 - **Project Settings** 可[编辑工程名、画面、输入、物理层和资源位置](#工程设置)。点 **Open Scene List** 可编辑启动场景和构建顺序。
@@ -232,6 +232,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 定位或返回 | 搜索框里按上下键预览，按 Enter 定位选中的结果或唯一命中项。也可右键选**Show in Hierarchy**。清空搜索或按 Esc 恢复搜索前的选择、折叠和滚动位置。 |
 | 查看父级 | 在 Inspector 点**Parent**或 `core.parent` 里的对象名。点**Back**逐级回到子对象，并恢复当时的属性筛选。 |
 | 观察场景 | 按住右键环绕，中键平移，滚轮缩放。按 `Home` 回到场景相机的视角。浏览不会改写游戏相机。 |
+| 返回观察机位 | 聚焦、复位、查看相机和改变投影前的机位会保留。点 **Back** 或按 `Alt+Left` 后退，按 `Alt+Right` 前进。也可打开 **View** 选取。新的导航会清除前进记录。 |
+| 切换观察方向 | 点左下角带字母的圆点或反向小点切到对应的正交视图。**View → Align View** 可直接选六个方向。点角轴中心或工具栏的 **Perspective**、**Orthographic** 切换投影。 |
+| 对齐网格 | 在 **View** 勾选 **Show Grid**。**Automatic** 在透视中显示地面，正交时选择最朝向观察者的平面。也可指定 XZ、XY 或 YZ。网格与世界原点对齐，沿用移动步长，远处合并细线。显示开关与吸附开关相互独立。 |
 | 检查剔除 | 打开 **Window → Occlusion**，保留可见的三维视口并点 **Capture Frame**。选择 **Scene View** 或 **Game View** 对照该帧的网格实例。蓝框表示相机，绿点表示保留，金叉表示剔除，白圈表示选择。悬停查看附近数量。**Direct submission** 表示直接提交，**Sun skips** 累加方向光各级跳过的实例。保留的实例仍可能被遮住。 |
 | 定位实例 | 输入名称或完整编号，勾选 **Culled only** 只看剔除项。悬停行查看组号、位置及阴影跳过次数，点击行选中对象。编辑后重新采集再定位，**Clear** 释放快照。若窗口已放大，先点 **Restore**。 |
 | 聚焦对象 | 在层级树或视口双击对象，也可以选中后按 `F`。视口保持当前观察方向，框住该对象及其后代的模型，折叠和搜索不影响范围。想单看柱顶就选 `Top`，想看整组就选父级 `Pillar`。没有模型的分支会居中显示所选对象的轴心并保留观察距离。 |

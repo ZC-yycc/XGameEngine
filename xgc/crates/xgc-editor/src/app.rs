@@ -599,7 +599,12 @@ impl<'a> EditorApp<'a> {
                     || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
             })
         });
-        if !over_preview && self.gizmo.is_none() {
+        let over_compass = !over_preview
+            && self.gizmo.is_none()
+            && self.placement.is_none()
+            && !self.state.is_playing()
+            && self.orbit.compass_input(&response);
+        if !over_compass && !over_preview && self.gizmo.is_none() {
             self.navigate(&response, size);
         }
         self.draw_views(ui)?;
@@ -609,6 +614,7 @@ impl<'a> EditorApp<'a> {
             self.gizmo = None;
         } else {
             let view = self.orbit.view(size).0;
+            self.orbit.draw_grid(&painter, rect, view, self.tools.grid);
             if self.placement.is_some() {
                 self.gizmo = None;
                 self.placement_overlay(&painter, &response, size, over_preview);
@@ -619,13 +625,16 @@ impl<'a> EditorApp<'a> {
                     self.camera_preview.frustum(&painter, rect, view);
                     self.draw_collider(&painter, rect, view);
                 }
-                if self.tree.pickable(id) && (!over_preview || self.gizmo.is_some()) {
+                if self.tree.pickable(id)
+                    && !over_compass
+                    && (!over_preview || self.gizmo.is_some())
+                {
                     self.paint_gizmo(&painter, rect, &response, size);
                 } else {
                     self.gizmo = None;
                 }
             }
-            self.compass(&painter, rect);
+            self.orbit.draw_compass(&painter, rect);
             if let Some(panel) = overlay {
                 self.paint_camera_preview(ui, panel);
             }

@@ -46,7 +46,7 @@ pub(super) fn stroke(
     }
 }
 
-fn line(a: [f32; 4], b: [f32; 4], rect: Rect) -> Option<[egui::Pos2; 2]> {
+pub(super) fn line(a: [f32; 4], b: [f32; 4], rect: Rect) -> Option<[egui::Pos2; 2]> {
     let planes = |[x, y, z, w]: [f32; 4]| [w + x, w - x, w + y, w - y, z, w - z];
     let (mut lo, mut hi) = (0_f32, 1_f32);
     for (start, end) in planes(a).into_iter().zip(planes(b)) {

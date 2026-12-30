@@ -424,15 +424,18 @@ impl EditorApp<'_> {
         }
         let width = ui.available_width();
         let wide = width >= 580.;
-        let labels = width
-            >= if self.game.image.is_some() {
-                700.
+        let history = self.orbit.has_previous();
+        let budget = width
+            - if self.game.image.is_some() && wide {
+                58.
             } else {
-                635.
-            };
+                0.
+            }
+            - if history { 48. } else { 0. };
+        let labels = budget >= 670.;
         let small = ui.available_width() < 400.;
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.;
+            ui.spacing_mut().item_spacing.x = 2.;
             ui.set_height(28.);
             if self.game.image.is_some() && wide {
                 if ui
@@ -446,11 +449,11 @@ impl EditorApp<'_> {
                 ui.separator();
             }
             if !small {
-                if tool(ui, Icon::Camera, "Perspective", MUTED, false)
-                    .on_hover_text("Reset View   Home")
+                if tool(ui, Icon::Camera, self.orbit.projection(), MUTED, false)
+                    .on_hover_text("Switch between perspective and orthographic projection")
                     .clicked()
                 {
-                    self.orbit = super::navigation::Orbit::from_world(self.state.world());
+                    self.orbit.toggle_projection();
                 }
                 ui.separator();
             }
@@ -475,7 +478,7 @@ impl EditorApp<'_> {
                     }
                 }
                 ui.separator();
-                if width >= 485. {
+                if budget >= 515. {
                     self.coordinates.controls(ui, self.gizmo_mode);
                 } else {
                     ui.menu_button("Axes", |ui| self.coordinates.controls(ui, self.gizmo_mode));
@@ -501,9 +504,24 @@ impl EditorApp<'_> {
                 )
                 .on_hover_text("Set the snap increment for the current tool");
             });
+            if history
+                && ui.available_width() >= 145.
+                && ui
+                    .button("Back")
+                    .on_hover_text("Previous view   Alt+Left")
+                    .clicked()
+            {
+                self.orbit.revisit(false);
+            }
+            self.orbit
+                .view_menu(ui, self.state.world(), self.tools.grid);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if tool(ui, Icon::Full, "", INK, self.immersive)
-                    .on_hover_text("Maximize Viewport   F11")
+                    .on_hover_text(if self.immersive {
+                        "Restore   F11"
+                    } else {
+                        "Maximize Viewport   F11"
+                    })
                     .clicked()
                 {
                     self.game.active = false;
@@ -520,7 +538,7 @@ impl EditorApp<'_> {
                 {
                     self.focus_selection();
                 }
-                if ui.available_width() >= 32. {
+                if ui.available_width() >= 28. {
                     let label = if ui.available_width() >= 98. {
                         "Collision"
                     } else {

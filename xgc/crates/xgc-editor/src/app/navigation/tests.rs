@@ -102,14 +102,14 @@ fn focus_on_fox_respects_model_units_and_pivot() {
     apply_focus(&mut app, [800, 580]);
     // Fox 的轴心接近地面，Walk 起始姿态的身躯在轴心上方。
     assert!(
-        (0.25..0.55).contains(&app.orbit.center[1]),
+        (0.25..0.55).contains(&app.orbit.pose.center[1]),
         "Fox 中心 {:?}",
-        app.orbit.center
+        app.orbit.pose.center
     );
     assert!(
-        app.orbit.radius > 1. && app.orbit.radius < 4.,
+        app.orbit.pose.radius > 1. && app.orbit.pose.radius < 4.,
         "Fox 距离 {}",
-        app.orbit.radius
+        app.orbit.pose.radius
     );
 }
 
@@ -138,8 +138,8 @@ fn empty_parent_frames_only_its_own_geometry_in_narrow_and_wide_views() {
     let mut app = EditorApp::new(EditorState::new(world), Default::default());
     app.state.select(Some(root));
     app.object_query = root.to_string();
-    app.orbit.yaw = -0.4;
-    app.orbit.elevation = 0.55;
+    app.orbit.pose.yaw = -0.4;
+    app.orbit.pose.elevation = 0.55;
     let bounds = Bounds {
         min: [2., 1., 3.5],
         max: [14., 3., 4.5],
@@ -147,7 +147,7 @@ fn empty_parent_frames_only_its_own_geometry_in_narrow_and_wide_views() {
     for size in [[320, 800], [1600, 540]] {
         app.focus_selection();
         apply_focus(&mut app, size);
-        assert_eq!(app.orbit.center, bounds.center());
+        assert_eq!(app.orbit.pose.center, bounds.center());
         check_fit(&app.orbit, size, bounds);
     }
 }
@@ -168,15 +168,64 @@ fn focusing_geometry_and_camera_preserves_world_dirty_state_and_redo() {
     app.state.select(Some(mesh));
     app.focus_selection();
     apply_focus(&mut app, [800, 580]);
-    let distance = app.orbit.radius;
+    let distance = app.orbit.pose.radius;
     app.state.select(Some(camera));
     app.focus_selection();
     apply_focus(&mut app, [800, 580]);
-    assert_eq!(app.orbit.center, [0., 0., 5.]);
-    assert_eq!(app.orbit.radius, distance);
+    assert_eq!(app.orbit.pose.center, [0., 0., 5.]);
+    assert_eq!(app.orbit.pose.radius, distance);
     assert_eq!(app.state.world().world_data(), before);
     assert_eq!(app.state.is_dirty(), dirty);
     assert!(!app.state.can_undo());
     assert!(app.state.redo().unwrap());
     assert_eq!(app.state.entity_position(mesh), Some(moved));
+}
+
+#[test]
+fn scene_navigation_all_six_views_share_projection_rays_and_zoom() {
+    let mut orbit = Orbit::from_world(EditorState::demo().world());
+    let size = [932, 578];
+    let original = orbit.view(size);
+    for axis in 0..3 {
+        for sign in [1., -1.] {
+            orbit.align(axis, sign);
+            let (m, eye) = orbit.view(size);
+            let center = orbit.pose.center;
+            let distance = orbit.pose.radius;
+            let check_axis = |p: [f32; 3]| {
+                for i in 0..3 {
+                    if i != axis {
+                        assert!((p[i] - center[i]).abs() < 0.0001);
+                    }
+                }
+            };
+            check_axis(eye);
+            let [near, far] = xgc_render::view_segment(m, [0., 0.]).unwrap();
+            check_axis(near);
+            assert!((near[axis] - far[axis]) * sign > 1.);
+            let [a, b] = xgc_render::view_segment(m, [0.75, -0.3]).unwrap();
+            for i in 0..3 {
+                assert!(((a[i] - near[i]) - (b[i] - far[i])).abs() < 0.001);
+            }
+            let radius = distance * 0.4;
+            orbit.frame_bounds(
+                Bounds {
+                    min: center.map(|c| c - radius),
+                    max: center.map(|c| c + radius),
+                },
+                size,
+            );
+            check_fit(
+                &orbit,
+                size,
+                Bounds {
+                    min: center.map(|c| c - radius),
+                    max: center.map(|c| c + radius),
+                },
+            );
+            orbit.revisit(false);
+            assert_eq!(orbit.view(size), original);
+        }
+    }
+    assert!(!orbit.has_previous());
 }

@@ -29,6 +29,7 @@ mod models;
 mod naming;
 #[cfg(windows)]
 mod native_play;
+mod navigation;
 mod parenting;
 mod particles;
 mod personal;
