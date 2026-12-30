@@ -31,6 +31,7 @@ mod gizmos;
 mod import;
 mod occlusion;
 mod order;
+mod overflow;
 pub(super) mod panels;
 mod recent;
 mod settings;

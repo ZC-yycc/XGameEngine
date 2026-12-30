@@ -765,6 +765,17 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_view_order.py --layouts
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_view_order.py --tools --layouts $env:XGC_WINDOWS_OUTPUT --out "$env:XGC_WINDOWS_OUTPUT/tool-windows"
 ```
 
+## 工具页签检索
+
+按[拖动窗口与视图标题](#拖动窗口与视图标题)准备工程和输出目录。运行[多页签回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/overflow.rs)后，在 Windows 桌面 100% 缩放下执行[实窗验证](scripts/verify_tab_strip.py)，输出使用新目录。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored crowded_tabs_
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tab_strip.py --layout "$env:XGC_WINDOWS_OUTPUT/crowded-1280.json" --out "$env:XGC_WINDOWS_OUTPUT/tabs-native"
+```
+
+三档核对 `crowded`、`search`、`prefs`、`draft-result`、`return` 和 `bottom`。二十个工具只用一行，搜索偏好后再找回带草稿的 Scene List，关闭被拦截，跨区移动后仍可取消。拖动时悬停箭头，分别验证取消和跨页插入。按组测试快捷键，输入框和游戏持有焦点时不截键。对照 `paused`，单步后检索 Project Settings 不增加模拟步数。实窗另验输入场景名、首尾切换、无匹配后重试、键盘选中、保护与取消，重开不写工程和个人布局。
+
 ## 个人布局
 
 从仓库根目录执行，按[布局操作](../../docs/user-guide.md#个人布局)复核。原生脚本要求 Windows 100% 缩放，将程序路径换成本机编译位置。

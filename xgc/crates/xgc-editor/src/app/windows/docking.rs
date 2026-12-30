@@ -2,6 +2,7 @@
 use super::{super::theme::*, EditorApp, Tab, Windows};
 use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
+mod strip;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Zone {
@@ -304,54 +305,76 @@ impl EditorApp<'_> {
         }
     }
 
-    fn tool_tabs(&mut self, ui: &mut Ui, zone: Zone, selected: Tab) {
-        let windows = &mut self.windows;
-        let tabs: Vec<_> = if windows.compact {
-            windows.groups.tabs().collect()
+    pub(in crate::app) fn work_windows(&mut self, ctx: &egui::Context) -> (bool, bool) {
+        let left = self.windows.active(Zone::Left);
+        let bottom = self.windows.active(Zone::Bottom);
+        let right = self.windows.active(Zone::Right);
+        let frame = egui::Frame::none()
+            .fill(PANEL)
+            .inner_margin(egui::Margin::symmetric(8., 5.));
+        if let Some(tab) = bottom {
+            let h = ctx.available_rect().height();
+            let range = 212.0..=(h * 0.62).max(216.);
+            let name = "work-bottom";
+            super::layout::constrained_panel(ctx, name, 1, range, |limit| {
+                egui::TopBottomPanel::bottom(name)
+                    .frame(frame)
+                    .resizable(true)
+                    .height_range(limit)
+                    .default_height(
+                        if matches!(
+                            tab,
+                            Tab::Resources
+                                | Tab::Dependencies
+                                | Tab::Import
+                                | Tab::Changes
+                                | Tab::Lighting
+                                | Tab::PrefabReview
+                                | Tab::Mixer
+                                | Tab::Curves
+                                | Tab::Timeline
+                                | Tab::Loading
+                                | Tab::MaterialPlan
+                                | Tab::ReplayReview
+                                | Tab::Projects
+                                | Tab::Copy
+                        ) {
+                            (h * 0.58).clamp(250., 410.)
+                        } else {
+                            (h * 0.45).clamp(250., 360.)
+                        },
+                    )
+                    .show(ctx, |ui| self.work_body(ui, tab, Zone::Bottom, false));
+            });
+        }
+        // 先确定本帧显示的页签，再调整边栏。双侧同时打开时给中央区保留操作空间。
+        let width = ctx.screen_rect().width();
+        let range = if left.is_some() && right.is_some() {
+            450.0..=((width - 340.) * 0.5).max(450.)
         } else {
-            windows.groups.zone(zone).tabs.clone()
+            478.0..=(width * 0.5).max(500.)
         };
-        for tab in tabs {
-            let response = ui
-                .add(
-                    egui::Button::new(tab.title())
-                        .selected(selected == tab)
-                        .sense(egui::Sense::click_and_drag()),
-                )
-                .on_hover_text(
-                    "Drag onto another tab to move. Double-click to maximize or restore.",
-                );
-            response.dnd_set_drag_payload(tab);
-            if response.clicked() {
-                windows.groups.select(tab);
-            }
-            if crate::app::clicks::twice(&response, tab) {
-                windows.change = Some(Change::Zoom(Some(tab)));
-            }
-            if response
-                .dnd_hover_payload::<Tab>()
-                .is_some_and(|other| *other != tab)
-            {
-                let rect = response.rect;
-                let after = ui.input(|i| {
-                    i.pointer
-                        .hover_pos()
-                        .is_some_and(|p| p.x >= rect.center().x)
-                });
-                let x = if after {
-                    rect.right() + 1.
+        for (tab, zone, name) in [
+            (right, Zone::Right, "work-right"),
+            (left, Zone::Left, "work-left"),
+        ] {
+            if let Some(tab) = tab {
+                let panel = if zone == Zone::Left {
+                    egui::SidePanel::left(name)
                 } else {
-                    rect.left() - 1.
+                    egui::SidePanel::right(name)
                 };
-                ui.painter()
-                    .vline(x, rect.y_range(), egui::Stroke::new(2., BLUE));
-                if let Some(source) = response.dnd_release_payload::<Tab>() {
-                    let target = windows.groups.owner(tab).unwrap();
-                    windows.change = Some(Change::Place(*source, target, Some((tab, after))));
-                    ui.ctx().request_repaint();
-                }
+                super::layout::constrained_panel(ctx, name, 0, range.clone(), |limit| {
+                    panel
+                        .frame(frame)
+                        .resizable(true)
+                        .default_width(520.)
+                        .width_range(limit)
+                        .show(ctx, |ui| self.work_body(ui, tab, zone, false));
+                });
             }
         }
+        (left.is_some(), right.is_some())
     }
 
     pub(super) fn work_body(&mut self, ui: &mut Ui, tab: Tab, zone: Zone, zoomed: bool) {
@@ -361,18 +384,12 @@ impl EditorApp<'_> {
         let mut dock = None;
         let mut zoom = false;
         let can_dock = !self.windows.compact && !zoomed;
-        let can_close = match tab {
-            Tab::Resources => self.windows.pending_resource().is_none(),
-            Tab::Animation => self.windows.animation_draft().is_none(),
-            Tab::Animator => !self.windows.graph_draft(),
-            Tab::Lighting => !self.windows.light_draft(),
-            Tab::Project => !self.windows.pending_settings(),
-            Tab::Scenes => !self.windows.pending_order(),
-            #[cfg(windows)]
-            Tab::Build => !self.windows.exporting() && !self.windows.pending_build(),
-            _ => true,
-        };
         let running = self.windows.exporting();
+        // 这两页的草稿由编辑器持有，关闭显示后仍可通过底栏找回。
+        let can_close =
+            matches!(tab, Tab::Curves | Tab::MaterialPlan) || !self.windows.has_draft(tab);
+        #[cfg(windows)]
+        let can_close = can_close && (tab != Tab::Build || !running);
         let hide_label = match zone {
             Zone::Right if self.windows.home(Tab::Inspector) => "Show Inspector",
             Zone::Left if self.windows.home(Tab::Hierarchy) => "Show Hierarchy",
@@ -405,11 +422,31 @@ impl EditorApp<'_> {
             });
         };
         let narrow = ui.available_width() < 1120.;
-        ui.horizontal_wrapped(|ui| {
+        let step = if !zoomed
+            && !self.game.focused
+            && ui.rect_contains_pointer(ui.max_rect())
+            && !ui.ctx().wants_keyboard_input()
+            && !ui.memory(|m| m.any_popup_open())
+            && !egui::DragAndDrop::has_any_payload(ui.ctx())
+        {
+            ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::CTRL, egui::Key::PageDown) {
+                    Some(true)
+                } else if i.consume_key(egui::Modifiers::CTRL, egui::Key::PageUp) {
+                    Some(false)
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        ui.horizontal(|ui| {
             if zoomed {
                 zoom_label(ui, tab, &mut self.windows.change);
             } else {
-                self.tool_tabs(ui, zone, tab);
+                let width = ui.available_width() - if narrow { 0. } else { 350. };
+                self.windows.tab_strip(ui, zone, tab, width, step);
             }
             if !narrow {
                 commands(ui);
