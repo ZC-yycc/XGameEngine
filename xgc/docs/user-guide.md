@@ -157,7 +157,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 选中对象，点 **Window → Game**。下方显示游戏相机和 HUD。没有活动相机时采用播放器的俯瞰机位。编辑时可在上方转动视角、移动对象，在下方查看构图，不会启动脚本、音频或游戏时钟。
 2. 拖动中间分隔线。宽度足够时点 **Right** 并排，**Below** 回到下方。点 **Tabs** 切成页签，**Split** 恢复上下分区。空间不足时自动合成页签。点视图标题或按 `F11` 放大活动视图，再按 `F11` 返回。关闭 Game 后从 **Window** 找回。
 3. 分辨率决定内部画面和 HUD 坐标。**Fit** 适应可用空间，百分比按适应后的大小缩小显示。**Mute** 只关闭本次编辑器的 Play 输出。静态预览使用工程的文字和键位，读取失败后修复文件，再点 **Retry**。
-4. 点 **Play** 后两个视图观察同一个运行副本。**Play Focused** 控制开始时是否把键盘交给 Game。蓝框表示 Game 接收输入，点画面外释放按键，点画面内取回。**Pause → Step** 一次推进一个固定步，**Resume** 继续。**Stop** 返回原来的编辑对象和机位。
+4. 点 **Play** 或按 `Ctrl+P` 开始。两个视图观察同一个运行副本。**Play Focused** 控制开始时是否把键盘交给 Game。蓝框表示 Game 接收输入，点画面外释放按键，点画面内取回。**Pause → Step** 一次推进一个固定步，**Resume** 继续。**Stop** 或再按 `Ctrl+P` 返回原来的编辑对象和机位。
 
 ### 编辑器语言与内容输入
 
@@ -169,6 +169,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 1. 点 **Project → New Project**。用 **Browse** 逐级进入目录，也可输入绝对路径后点 **Go**。选中空目录时点 **Use Folder**。要在当前目录下新建子目录，点 **New Project Here**，填写 **Project name**。也可以直接输入完整目标路径或拖入空目录。工程名与最后一级目录联动。请在其他工程和发布目录之外创建。
 2. 把首个场景命名为“跳台关”，留空则使用 `Main`。选 **Empty** 从零个实体开始，或选 **Sample** 加入一台相机和一个蓝色平面。核对 **Final folder** 和首场景路径后点 **Create Project**。目录状态变化后点 **Recheck**。工程目录内会生成 `project.xgc`、`input.ron` 和 `scenes`、`Resources`、`Prefabs`、`Scripts` 四个目录。选择 **Collect** 可直接跳到[制作第一关](#用收集关制作第一关)。
+
+   **Template** 下显示所选模板在运行脚本前的 Game 画面、操作、脚本和依赖。**No camera** 表示需要自己添加相机。创建后看底栏的场景路径，点出输入框再按 `Ctrl+P` 试玩。
 3. 点 **Entity** 后按 `Ctrl+S`。空白场景中新建的实体只有名称和变换，需添加可渲染组件才能在画面中看到它。
 4. 点 **Scenes**，在 **Scene List** 的新场景名称框输入“通关画面”，点 **Save and Add**。新场景会追加到构建顺序，当前草稿保持打开。点新页签开始编辑，保存后点 **Play**，结束时点 **Stop**。
 

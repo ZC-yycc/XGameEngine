@@ -59,21 +59,6 @@ impl EditorApp<'_> {
         if self.prompt.is_none() && self.cancel_name_key(ctx) {
             return;
         }
-        if super::game::Game::keyboard_focus(ctx) {
-            if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
-                self.immersive = !self.immersive;
-            }
-            return;
-        }
-        if self.prompt.is_some()
-            || self.windows.exporting()
-            || ctx.wants_keyboard_input()
-            || ctx.memory(|m| m.any_popup_open())
-            || self.tree.menu_open
-            || self.gizmo.is_some()
-        {
-            return;
-        }
         use egui::Key;
         let pressed = |k| {
             ctx.input(|i| {
@@ -87,6 +72,33 @@ impl EditorApp<'_> {
             if pressed(Key::Escape) {
                 self.cancel_hud_drag();
             }
+            return;
+        }
+        let game_focus = super::game::Game::keyboard_focus(ctx);
+        let blocked = self.prompt.is_some()
+            || self.windows.exporting()
+            || (!game_focus && ctx.wants_keyboard_input())
+            || ctx.memory(|m| m.any_popup_open())
+            || self.tree.menu_open
+            || self.gizmo.is_some();
+        // 游戏画面已取得按键时，仍允许用原快捷键停止试玩。编辑文本、弹窗和拖动期间不抢键。
+        if !blocked
+            && m.command
+            && !m.shift
+            && !m.alt
+            && pressed(Key::P)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::P))
+        {
+            self.toggle_play(ctx);
+            return;
+        }
+        if game_focus {
+            if pressed(Key::F11) {
+                self.immersive = !self.immersive;
+            }
+            return;
+        }
+        if blocked {
             return;
         }
         if m.command && !m.alt {
@@ -335,14 +347,11 @@ impl EditorApp<'_> {
         });
     }
 
-    fn play_controls(&mut self, ui: &mut egui::Ui) {
-        if ui
-            .add_enabled_ui(!self.state.is_playing(), |ui| {
-                tool(ui, Icon::Play, "Play", GREEN, false)
-            })
-            .inner
-            .clicked()
-        {
+    fn toggle_play(&mut self, ctx: &egui::Context) {
+        if self.state.is_playing() {
+            self.state.stop();
+            self.status = Some("Stopped".to_string());
+        } else {
             if !self.name_ready() || !self.model_ready() {
                 return;
             }
@@ -352,7 +361,19 @@ impl EditorApp<'_> {
                 Ok(()) => "Play".to_string(),
                 Err(err) => err,
             });
-            self.poll_play_scripts(ui.ctx(), std::time::Instant::now());
+            self.poll_play_scripts(ctx, std::time::Instant::now());
+        }
+    }
+
+    fn play_controls(&mut self, ui: &mut egui::Ui) {
+        if ui
+            .add_enabled_ui(!self.state.is_playing(), |ui| {
+                tool(ui, Icon::Play, "Play", GREEN, false).on_hover_text("Play   Ctrl+P")
+            })
+            .inner
+            .clicked()
+        {
+            self.toggle_play(ui.ctx());
         }
         if self.state.is_paused() {
             if tool(ui, Icon::Play, "Resume", GREEN, false).clicked() {
@@ -387,13 +408,12 @@ impl EditorApp<'_> {
         }
         if ui
             .add_enabled_ui(self.state.is_playing(), |ui| {
-                tool(ui, Icon::Stop, "Stop", AXES[0], false)
+                tool(ui, Icon::Stop, "Stop", AXES[0], false).on_hover_text("Stop   Ctrl+P")
             })
             .inner
             .clicked()
         {
-            self.state.stop();
-            self.status = Some("Stopped".to_string());
+            self.toggle_play(ui.ctx());
         }
         if let Some(play) = &mut self.state.play {
             if tool(

@@ -29,6 +29,7 @@ mod occlusion;
 pub(super) mod panels;
 mod recent;
 mod settings;
+mod templates;
 mod windows;
 
 #[test]

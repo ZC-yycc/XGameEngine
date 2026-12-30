@@ -15,6 +15,8 @@ use xgc_world::World;
 mod collect;
 mod directory;
 mod recent;
+mod templates;
+pub(super) use templates::Gallery;
 
 type Preview = Result<(PathBuf, String), &'static str>;
 
@@ -129,7 +131,7 @@ impl EditorApp<'_> {
                         ui.horizontal_top(|ui| {
                             ui.vertical(|ui| {
                                 ui.set_width(width);
-                                panel.form(ui);
+                                panel.form(ui, &mut self.windows.gallery);
                             });
                             ui.separator();
                             ui.vertical(|ui| {
@@ -138,7 +140,7 @@ impl EditorApp<'_> {
                             });
                         });
                     } else {
-                        panel.form(ui);
+                        panel.form(ui, &mut self.windows.gallery);
                         ui.separator();
                         request = panel.recent_list(ui, &mut self.recent);
                     }
@@ -224,26 +226,27 @@ impl EditorApp<'_> {
                 if creation_target(path, first)?.0 != *path {
                     return Err("Folder changed. Review the new location.".into());
                 }
+                let world = template.world()?;
                 if let Some(draft) = save {
                     self.save_draft(draft)?;
                 }
-                let project = match template {
-                    Template::Empty => ProjectSession::create(path, first, &World::new(), &[]),
-                    Template::Demo => {
-                        ProjectSession::create(path, first, EditorState::demo().world(), &[])
-                    }
-                    Template::Collect => {
-                        ProjectSession::create(path, first, &collect::level()?, collect::ASSETS)
-                    }
-                }
-                .map_err(|_| "Could not create project. Check permissions and folder contents.")?;
+                let project = ProjectSession::create(path, first, &world, template.assets())
+                    .map_err(|_| {
+                        "Could not create project. Check permissions and folder contents."
+                    })?;
                 (EditorState::open(project.manifest_path())?, None)
             }
         };
         self.state = next;
         // 命令行授权只供启动时指定的工程使用。
         self.play_trust = Default::default();
-        self.status = Some(format!("Opened project  {}", display_path(path)));
+        self.status = Some(match request.action {
+            Action::Open { .. } => format!("Opened project  {}", display_path(path)),
+            Action::Create { .. } => format!(
+                "Created {}   ·   Ctrl+P to play",
+                self.state.current_scene().unwrap_or_default()
+            ),
+        });
         self.project_changed(ctx, replaced);
         Ok(())
     }
@@ -326,7 +329,7 @@ impl ProjectManager {
         })
     }
 
-    fn form(&mut self, ui: &mut Ui) {
+    fn fields(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             if tool(ui, Icon::New, "New Project", BLUE, !self.opening).clicked() && self.opening {
                 self.mode(false, None);
@@ -392,18 +395,6 @@ impl ProjectManager {
                 }
                 cols[1].label("First scene");
                 line_input(&mut cols[1], &mut self.first, "Main", false);
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.template, Template::Empty, "Empty");
-                ui.selectable_value(&mut self.template, Template::Demo, "Sample");
-                ui.selectable_value(&mut self.template, Template::Collect, "Collect");
-                ui.colored_label(MUTED, "Edit controls in input.ron.")
-                    .on_hover_text("WASD to move, Space to jump, E to interact, R to return. Scripts handle actions.");
-            });
-            ui.colored_label(MUTED, match self.template {
-                Template::Empty => "Start with an empty scene. No native plugins required.",
-                Template::Demo => "Camera and blue plane. No native plugins required.",
-                Template::Collect => "Move Star to edit the route. Collect stars with WASD in Play. Progress saves automatically.",
             });
         }
         if self.preview.is_none() || before.0 != self.path || before.1 != self.first {

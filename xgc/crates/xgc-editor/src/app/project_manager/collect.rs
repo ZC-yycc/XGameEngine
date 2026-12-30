@@ -141,6 +141,8 @@ pub(super) fn level() -> Result<World, String> {
     sky(&mut data);
     let mut world = World::new();
     world.restore_world_data(&data)?;
+    // 星光和驾驶舱的变换相对于各自父节点。保存和预览前先得到与打开工程相同的世界坐标。
+    xgc_sim::HierarchySystem::refresh_scene_globals(&mut world);
     Ok(world)
 }
 

@@ -497,6 +497,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_projects.py $env:XGC_CR
 
 ## 从空目录制作收集关
 
+先在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外空目录。运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib template_first_frames_at_three_sizes -- --ignored --nocapture`。[模板回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/templates.rs)逐字节对照三种模板卡与新建工程的游戏相机，检查三档 `template-card`、`template-side`、`template-max` 和 `template-created`。用 `Ctrl+P` 长按、暂停后停止，还要检查在名称输入框中不会开始试玩。
+
 先构建同一版本的 Windows 工具包。以下命令在仓库根目录执行，需要 wgpu 和两个尚不存在的输出目录。第一条测试使用编辑器面板创建三个独立工程，点选第一颗星并试玩。第二条使用[回放脚本](scripts/verify_collect.py)检查三份工程，导出第一份，校验独立程序和包内的脚本、六语文本、键位。
 
 ```powershell

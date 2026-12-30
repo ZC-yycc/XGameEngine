@@ -359,6 +359,7 @@ impl<'a> EditorApp<'a> {
             .as_ref()
             .is_some_and(|viewport| viewport.size == size)
         {
+            self.prepare_template(painter);
             self.prepare_camera_preview(painter);
             self.prepare_material_preview(painter);
             self.prepare_game(painter);
@@ -384,6 +385,7 @@ impl<'a> EditorApp<'a> {
             renderer,
             context,
         });
+        self.prepare_template(painter);
         self.prepare_camera_preview(painter);
         self.prepare_material_preview(painter);
         self.prepare_game(painter);

@@ -63,6 +63,7 @@ pub(super) struct Windows {
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) review: Option<Box<super::apply_review::Review>>,
+    pub(super) gallery: super::project_manager::Gallery,
     pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
