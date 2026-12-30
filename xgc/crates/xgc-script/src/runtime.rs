@@ -259,6 +259,13 @@ impl ScriptRuntime {
         }
     }
 
+    pub fn take_cutscene_request(&mut self) -> Option<crate::CutsceneRequest> {
+        self.view.borrow_mut().cutscene_request.take()
+    }
+    pub fn set_cutscene_status(&mut self, status: Option<crate::CutsceneStatus>) {
+        self.view.borrow_mut().cutscene = status.map(Box::new);
+    }
+
     /// 宿主按步首值选择本步执行的系统。脚本提交的新值从下一步生效。
     pub fn game_paused(&self) -> bool {
         self.view.borrow().game_paused
@@ -275,6 +282,7 @@ impl ScriptRuntime {
         }
         if self.game_paused() {
             // 不执行批更新或重放动画事件。暂停回调仍通过同一套命令计划提交。
+            self.view.borrow_mut().in_paused_update = true;
             self.refresh_view(world, 0., true);
             let mut pending = Vec::new();
             for (&entity, scripts) in &self.entries {
@@ -291,6 +299,7 @@ impl ScriptRuntime {
                     scripts.drain_into(&mut pending);
                 }
             }
+            self.view.borrow_mut().in_paused_update = false;
             self.commit_frame(world, pending);
             return;
         }
@@ -627,6 +636,8 @@ impl ScriptRuntime {
 
         let mut view = self.view.borrow_mut();
         view.game_paused = false;
+        view.cutscene = None;
+        view.cutscene_request = None;
         view.entities.clear();
         view.pending_spawns.clear();
         view.body_velocities.clear();

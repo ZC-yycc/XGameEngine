@@ -39,6 +39,7 @@ fn builtin_registry_has_stable_types() {
             "animation.pose",
             "animation.state",
             "animation.layers",
+            "animation.cutscene",
             "ui.element",
             "ui.layout",
             "ui.interaction",

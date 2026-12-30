@@ -14,6 +14,7 @@ mod mixer;
 mod panels;
 mod project;
 mod settings;
+mod timeline;
 pub(super) use project::settings_error;
 use settings::Settings;
 
@@ -32,6 +33,7 @@ pub(super) enum Tab {
     Lighting,
     Mixer,
     Curves,
+    Timeline,
     PrefabReview,
     Placement,
     Projects,
@@ -66,6 +68,7 @@ impl Tab {
             Self::Lighting => "Lighting",
             Self::Mixer => "Audio Mixer",
             Self::Curves => "Particle Curves",
+            Self::Timeline => "Timeline",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -100,6 +103,7 @@ pub(super) struct Windows {
     lighting: lighting::Panel,
     mixer: mixer::Panel,
     curves: curves::Panel,
+    timeline: timeline::Panel,
     pub(super) particle_draft: Option<super::inspector::ParticleDraft>,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
@@ -241,6 +245,7 @@ impl Windows {
         self.lighting = Default::default();
         self.mixer = Default::default();
         self.curves = Default::default();
+        self.timeline = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -270,6 +275,7 @@ impl Windows {
             Tab::Lighting => self.lighting = Default::default(),
             Tab::Mixer => self.mixer = Default::default(),
             Tab::Curves => self.curves = Default::default(),
+            Tab::Timeline => self.timeline = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -373,6 +379,10 @@ impl EditorApp<'_> {
                 ),
                 (Tab::Mixer, "Monitor Play audio buses and solo channels"),
                 (Tab::Curves, "Edit radius and color over particle lifetime"),
+                (
+                    Tab::Timeline,
+                    "Author and preview camera cuts, particle bursts and events",
+                ),
             ]
             .chunks(2)
             {
@@ -500,6 +510,7 @@ impl EditorApp<'_> {
                             | Tab::PrefabReview
                             | Tab::Mixer
                             | Tab::Curves
+                            | Tab::Timeline
                             | Tab::Projects
                             | Tab::Copy
                     ) {

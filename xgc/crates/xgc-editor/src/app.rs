@@ -481,13 +481,36 @@ impl<'a> EditorApp<'a> {
             .gizmo
             .as_ref()
             .map_or_else(|| self.state.world(), |drag| &drag.world);
-        let scene = || xgc_render::SceneView {
-            texture: &viewport.texture,
-            camera: self.orbit.view(viewport.size),
-            selected: highlighted,
-            shading: self.orbit.shading,
-            hidden: Some(self.tree.hidden()),
-            preview_particles,
+        let clip = self
+            .windows
+            .timeline_image(&self.state)
+            .and_then(|(id, particles)| {
+                let key = world.key(id)?;
+                let [w, h] = viewport.size;
+                Some((
+                    xgc_render::camera_projection(world.get(key)?, world.get(key)?, w, h),
+                    particles,
+                ))
+            });
+        if clip.is_some() {
+            viewport.renderer.reset_taa_history();
+        }
+        let scene = || {
+            if let Some((camera, particles)) = clip {
+                xgc_render::SceneView {
+                    preview_particles: Some(particles),
+                    ..xgc_render::SceneView::new(&viewport.texture, camera)
+                }
+            } else {
+                xgc_render::SceneView {
+                    texture: &viewport.texture,
+                    camera: self.orbit.view(viewport.size),
+                    selected: highlighted,
+                    shading: self.orbit.shading,
+                    hidden: Some(self.tree.hidden()),
+                    preview_particles,
+                }
+            }
         };
         let capture = self.occlusion.request && self.windows.visible(windows::Tab::Occlusion);
         if capture {
@@ -588,6 +611,9 @@ impl<'a> EditorApp<'a> {
         if let Some(canvas) = &self.hud {
             return canvas.size;
         }
+        if self.windows.timeline_image(&self.state).is_some() {
+            return self.game.size;
+        }
         if !self.game.scene_visible {
             return self.viewport.as_ref().map_or([1, 1], |v| v.size);
         }
@@ -654,6 +680,24 @@ impl<'a> EditorApp<'a> {
             return Ok(());
         };
         let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+        if let Some((camera, _)) = self.windows.timeline_image(&self.state) {
+            self.gizmo = None;
+            self.marquee = None;
+            self.draw_views(ui)?;
+            let painter = ui.painter_at(rect);
+            painter.image(id, rect, uv, egui::Color32::WHITE);
+            let label =
+                egui::Rect::from_min_size(rect.min + egui::vec2(8., 8.), egui::vec2(188., 25.));
+            painter.rect_filled(label, 3., theme::FIELD);
+            painter.text(
+                label.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("Timeline   Camera #{}", camera.raw()),
+                egui::FontId::proportional(13.),
+                theme::GOLD,
+            );
+            return Ok(());
+        }
         self.tree.sync_flags(&self.state);
         let overlay = self.camera_preview.bounds(rect).filter(|_| {
             !self

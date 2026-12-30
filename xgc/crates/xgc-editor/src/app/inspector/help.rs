@@ -198,6 +198,9 @@ fn translated(doc: &str) -> Option<&'static str> {
         }
         "x / y / width / height（像素）" => "X, Y, width and height in pixels",
         "生效裁剪矩形" => "Effective clipping rectangle",
+        "以固定步为单位的过场轨道" => {
+            "Camera, particle and event keys in fixed steps. Edit in Window > Timeline."
+        }
         "完整粒子配置的 RON 快照" => "Full particle settings in RON",
         "来源预制体路径或 GUID" => "Source prefab path or GUID",
         "预制体内的源实体 ID" => "Entity ID in the source prefab",

@@ -486,6 +486,19 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 三档从属性栏打开 Particle Curves，在寿命中点插入关键帧并拖至 40%。检查 `smoke-curve` 与 `torch-curve` 的曲线和实际粒子，对照整场模拟第 120 帧，再核对 `side`、`max`、`menu` 的切换和找回。测试须覆盖拖动取消、来源变动拒绝提交、单次撤销、另存临时场景后重开。原工程逐文件只读核对。
 
+## 过场时间轴
+
+在根目录使用[粒子预览](#粒子编辑与独立预览)的只读工程、串行环境和项目外输出目录。执行下列测试。
+
+```powershell
+$env:XGC_WINDOWS_OUTPUT = $env:XGC_PARTICLE_OUTPUT
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --test cutscene -- --nocapture
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture timeline_cutscene_
+```
+
+- [游戏回归](../../crates/xgc-host/tests/cutscene.rs)逐步比对相机号、粒子数和角色位置。正常结束及第 0、2、3、5 帧跳过都应只保存一次。暂停回调请求恢复不能提前读取事件。相机丢失应恢复原机位且不能结算。
+- [窗口回归](../../crates/xgc-editor/src/app/hierarchy_tests/cutscene.rs)在内存中给展示场景增设近景相机。三档从菜单打开 Timeline，拖动至 72 帧，添加镜头、爆发和事件。检查 `first`、`cut`、`side`、`max`、`skip` 的取景，对照 Game 尺寸与独立粒子系统的全部输出。重播和跳过均不进入 Play，不改场景和活动机位。将副本保存到临时目录，重开核对整条轨道。另测撤销到初始世界。
+
 ## 创建 HUD 控件
 
 按[画布复验](#hud-画布与六语排版)准备环境，另将 `XGC_WINDOWS_OUTPUT` 指向截图目录。三档临时空场景用层级树连续新建面板、文字、两个按钮。核对 `menu`、`canvas`、`test` 和两张 `focused`，依次按 Tab 和 Enter，确认两次激活的目标与焦点框一致。另查图片、切换画幅、保存重开、单步撤销和重做。多选、清单损坏、没有可用空位及预制体关联成员均不能改动场景。

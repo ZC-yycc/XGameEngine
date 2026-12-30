@@ -326,6 +326,14 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 预览只用所选发射器当前的世界变换。点 **Reset**、改选对象或进入 Play 都会结束预览。随物体移动和脚本触发的爆发效果请在 Play 中检查。
 
+### 制作通关镜头
+
+1. 场景中准备带世界变换的活动相机、另一台相机和粒子发射器。选择承载镜头的对象，打开 **Window → Timeline**，点 **Create Timeline**。第 0 帧使用当前活动相机。选择其他对象会切换时间轴，层级搜索 `t:animation.cutscene` 可找回。
+2. 在刻度上单击或拖动定位，也可输入 **Frame**。**Length** 按固定模拟步计，默认 180 帧。在相机下拉框选另一个机位，点 **Add Cut**。已有切换时用 **Replace Cut**。选择发射器后点 **Add Burst**，在选中帧下方修改数量。
+3. 点 **Add Event** 并编辑名称。遇到跳过也需要发出的事件勾选 **Fire on Skip**。点圆点选中关键帧。同轨同帧有多个条目时点 **Key** 轮换。用 **Remove Key** 移除所选条目。保留首帧机位。保存场景前可撤销修改。
+4. **Replay** 从头重播，**Freeze** 定格，**Skip** 定位末帧。**End Preview** 还原 Scene。预览只显示编辑场景的镜头和粒子，实际奖励、角色和跳过动作在游戏脚本中处理。用[过场脚本](../../Docs/脚本API.md#过场时间轴)在 Play 或独立游戏中开始播放。
+5. 机位或发射器缺失时，撤销删除或替换相应条目。运行中发生错误时，先停止 Play 再修正场景。
+
 ### 创建 HUD 控件
 
 从 **Hierarchy → New** 或层级树空白处的右键菜单选择 **UI Panel**，在场景根创建面板。选中面板或它的直接子控件后，菜单的 **Inside panel** 显示目标编号。用 **UI Text**、**UI Button** 或 **UI Image** 继续添加内容。选普通对象时在根创建。

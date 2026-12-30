@@ -16,6 +16,7 @@ mod changes;
 mod components;
 mod console;
 mod creation;
+mod cutscene;
 mod focus;
 mod game;
 mod game_display;

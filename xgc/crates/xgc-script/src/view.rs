@@ -225,6 +225,7 @@ struct MountCheckpoint {
     // 只有初始化真的改过重力才记录旧值，失败时整体还原。
     gravity: Option<(Option<[f32; 3]>, bool)>,
     game_paused: bool,
+    cutscene_request: Option<crate::CutsceneRequest>,
     // 时间倍率同样只在初始化真的设置过时记录旧值，失败时整体还原。
     time_scale: Option<(Option<f32>, bool)>,
     // 存档请求与变量表同样只在初始化改过时记录旧值；存档来源不随初始化回滚。
@@ -246,6 +247,10 @@ pub struct ScriptView {
     time_scale: Option<f32>,
     time_scale_dirty: bool,
     pub(crate) game_paused: bool,
+    // 以步首的派发路径为准。暂停回调请求恢复后，本次仍不能重读过场通知。
+    pub(crate) in_paused_update: bool,
+    pub(crate) cutscene_request: Option<crate::CutsceneRequest>,
+    pub(crate) cutscene: Option<Box<crate::CutsceneStatus>>,
     pub entities: Vec<EntityView>,
     // 只对运行时自己刷新的视图使用二分。公开 LuaHost 的调用方仍可提供任意行序。
     entities_sorted: bool,
@@ -322,6 +327,7 @@ impl ScriptView {
                 scene_request: None,
                 gravity: None,
                 game_paused: view.game_paused,
+                cutscene_request: view.cutscene_request,
                 time_scale: None,
                 save_request: None,
                 load_request: None,
@@ -347,6 +353,7 @@ impl ScriptView {
             view.pending_spawns
                 .retain(|id, _| *id < checkpoint.spawn_cursor);
             view.game_paused = checkpoint.game_paused;
+            view.cutscene_request = checkpoint.cutscene_request;
             view.audio.restore(checkpoint.audio);
             view.body_velocities
                 .truncate(checkpoint.body_velocity_count);

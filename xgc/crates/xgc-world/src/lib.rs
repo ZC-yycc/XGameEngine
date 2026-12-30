@@ -14,6 +14,7 @@ mod collision;
 mod columns;
 mod command;
 mod components;
+mod cutscene;
 mod data;
 mod environment;
 mod f32_column;
@@ -59,6 +60,7 @@ pub use character_components::{
 pub use collision::CollisionEvent;
 pub use command::{Applied, Command, Plan};
 pub use components::{CollisionLayer, GlobalTransform, Name, Parent, Transform, Velocity};
+pub use cutscene::{BurstCue, CameraCut, Cutscene, CutsceneTracks, EventCue};
 use data::ComponentFactory;
 pub use data::{ComponentData, EntityData, WorldData};
 pub use environment::{LightKind, SceneEnvironment, SceneLight};

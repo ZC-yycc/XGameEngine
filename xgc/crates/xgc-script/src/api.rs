@@ -32,7 +32,7 @@ fn mounted_globals_match_script_reference() -> Result<(), Box<dyn std::error::Er
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Docs/脚本API.md"),
     )?;
     let expected = documented_functions(&reference);
-    assert_eq!(expected.len(), 188, "脚本手册的全局函数数量变化");
+    assert_eq!(expected.len(), 191, "脚本手册的全局函数数量变化");
 
     let mut host = LuaHost::new()?;
     let base = sandbox::globals_before_mount(&host.lua)?;

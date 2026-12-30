@@ -73,6 +73,7 @@ impl ScriptedRunner {
         // 卸载生成物随旧场景丢弃，它们已交给脚本的 ID 不再发放。
         world.reserve_entity_ids(unload_cursor.saturating_sub(world.next_entity_id().raw()));
         self.particles.clear();
+        self.cutscene = None;
         self.audio.reset_scene();
         let mut meshes = MeshCache::with_assets(self.assets.clone());
         self.root_motion = meshes.root_motion_library(self.world());

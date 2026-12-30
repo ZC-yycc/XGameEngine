@@ -94,6 +94,7 @@ impl Groups {
                         | Tab::Lighting
                         | Tab::Mixer
                         | Tab::Curves
+                        | Tab::Timeline
                         | Tab::Stats
                         | Tab::Profiler
                         | Tab::PrefabReview
@@ -439,6 +440,7 @@ impl EditorApp<'_> {
             Tab::Lighting => self.lighting_panel(ui),
             Tab::Mixer => self.mixer_panel(ui),
             Tab::Curves => self.curve_panel(ui),
+            Tab::Timeline => self.timeline_panel(ui),
             Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),

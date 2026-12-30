@@ -1,6 +1,6 @@
 # 脚本 API 参考
 
-> **体裁为 Lua 脚本参考。** 本文保留 188 个函数与 8 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
+> **体裁为 Lua 脚本参考。** 本文保留 191 个函数与 8 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
 
 快速定位 · [生命周期](#二生命周期钩子) · [实体](#42-其它实体) · [物理](#44-物理) · [输入](#45-输入) · [动画](#49-动画剪辑切换状态机与叠加层) · [音频](#412-音频) · [游戏 UI](#415-游戏-ui) · [切场](#417-场景切换) · [存档](#418-存档与变量savegame)
 
@@ -585,6 +585,39 @@ end
 > 没挂发射器时全部静默 no-op（不会凭空创建组件）。`burst` 是**一次性**请求位：
 > 模拟层当帧消费后清零，所以"按下开火键 → 这一帧看见火花"。参数在场景里调，
 > 运行期改请改字段本身（`particle.emitter`）。
+
+#### 过场时间轴
+
+| 函数 | 说明 |
+|---|---|
+| `play_cutscene(ctx, id)` | 请求在本步末从第 0 帧播放指定实体的 `animation.cutscene`。返回是否接受请求。每个场景同时播放一个过场。缺失的机位、发射器和无效轨道会让这一步失败 |
+| `skip_cutscene(ctx)` | 请求在本步末恢复之前的活动机位。只补发剩余的 **Fire on Skip** 事件。重复请求返回 false |
+| `cutscene_status(ctx)` | 返回当前过场的 `id`、`playing`、`frame`、`finished`、`skipped` 和 `events` 名称数组。播放请求待处理时帧号为 -1。每步采样结果供下一次正常更新读取，结束标记只保留一步 |
+
+在 [Timeline](../xgc/docs/user-guide.md#制作通关镜头) 添加名为 `finish` 的事件，勾选 **Fire on Skip**。给同一个对象挂载下面的脚本。将 `Interact` 换成项目的跳过动作。过场期间，角色控制脚本也需在 `playing` 时跳过移动输入。物理仍按固定步推进。
+
+```lua
+function start(ctx)
+    play_cutscene(ctx, self_id(ctx))
+end
+
+function update(ctx)
+    local s = cutscene_status(ctx)
+    if s.id ~= self_id(ctx) then return end
+    for _, name in ipairs(s.events) do
+        if name == "finish" and not save_get(ctx, "reward_paid") then
+            save_set(ctx, "reward_paid", true)
+            save_set(ctx, "coins", (save_get(ctx, "coins") or 0) + 1)
+            save_game(ctx, "finish")
+        end
+    end
+    if s.playing and action_pressed(ctx, "Interact") then
+        skip_cutscene(ctx)
+    end
+end
+```
+
+事件数组可供多个脚本读取。游戏只指定一个接收者负责奖励，避免重复派发。使用存档变量需要宿主绑定用户数据目录。
 
 ### 4.15 游戏 UI
 

@@ -10,6 +10,7 @@ pub mod build;
 pub mod build_progress;
 mod clock;
 mod cooked;
+mod cutscene;
 mod input_context;
 mod plugin_directory;
 pub use plugin_directory::plugin_workspace_entry;
@@ -92,6 +93,7 @@ pub struct ScriptedRunner {
     simulation: Simulation,
     runtime: ScriptRuntime,
     particles: ParticleSystem,
+    cutscene: Option<Box<cutscene::Playback>>,
     root_motion: RootMotionLibrary,
     animation_error: Option<String>,
     audio: AudioStage,
@@ -142,6 +144,7 @@ impl ScriptedRunner {
                 simulation,
                 runtime,
                 particles: ParticleSystem::new(),
+                cutscene: None,
                 root_motion,
                 animation_error,
                 audio,
@@ -205,12 +208,22 @@ impl ScriptedRunner {
                     }
                 })
                 .map_err(|err| {
+                    self.clear_cutscene();
                     self.audio.clear_samples();
                     self.runtime.discard_save_requests();
                     format!("运行失败：{err:?}")
                 })?
         };
-        if let Some(err) = self.runtime.take_error().or(native_error) {
+        let error = self.runtime.take_error().or(native_error).or_else(|| {
+            if paused {
+                self.runtime.take_cutscene_request();
+                None
+            } else {
+                self.advance_cutscene().err()
+            }
+        });
+        if let Some(err) = error {
+            self.clear_cutscene();
             self.runtime.take_scene_request();
             self.runtime.take_particle_bursts();
             self.runtime.discard_save_requests();

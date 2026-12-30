@@ -204,4 +204,5 @@ builtin_components![
     ParticleEmitter,
     PrefabInstance,
     super::Actions,
+    super::Cutscene,
 ];
