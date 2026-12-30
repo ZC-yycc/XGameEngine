@@ -268,6 +268,84 @@ impl Probe {
         }
     }
 
+    pub(super) fn edit_order(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut EditorState,
+        id: EntityId,
+    ) -> Result<(), String> {
+        use xgc_world::{Command, Value};
+        let Some(index) = self.order.iter().position(|&item| item == id) else {
+            return Ok(());
+        };
+        if self.order.len() < 2 {
+            return Ok(());
+        }
+        let target = ui
+            .horizontal(|ui| {
+                ui.label("Move in Tab order");
+                let mut target = None;
+                for (label, to) in [
+                    ("Earlier", index.checked_sub(1)),
+                    ("Later", (index + 1 < self.order.len()).then_some(index + 1)),
+                ] {
+                    if ui
+                        .add_enabled(to.is_some(), egui::Button::new(label))
+                        .on_hover_text(
+                            "Renumber the listed controls in the scene. Undo with Ctrl+Z.",
+                        )
+                        .clicked()
+                    {
+                        target = to;
+                    }
+                }
+                target
+            })
+            .inner;
+        let Some(target) = target else { return Ok(()) };
+        let stale = "The selection or scene changed. Check the current Tab order and retry.";
+        if state.is_playing()
+            || state.selected() != Some(id)
+            || state.inspected() != Some(id)
+            || self.world.revision() != state.world().revision()
+        {
+            return Err(stale.into());
+        }
+        // 只改列表里当前可聚焦的控件，不重写隐藏页或禁用按钮。整个操作只记录一次历史。
+        let mut order = self.order.clone();
+        order.swap(index, target);
+        let mut commands = Vec::new();
+        for (i, entity) in order.into_iter().enumerate() {
+            let e = element(state.world(), entity).ok_or(stale)?;
+            let priority = u32::try_from(i + 1).map_err(|_| "Too many focus targets.")?;
+            if e.tab_index != priority {
+                commands.push(Command::SetField {
+                    entity,
+                    component: UiElement::ID,
+                    field: "tab_index".into(),
+                    value: Value::I64(i64::from(priority)),
+                });
+            }
+        }
+        let plan = state.world().plan(commands);
+        state
+            .apply_edit_plan(&plan)
+            .map_err(|_| "Cannot update Tab order. Check the selected controls.")?;
+        *self = Self::new(state, self.size, true)
+            .map_err(|_| "Tab order changed. Reopen Test Input to refresh the preview.")?;
+        self.focus(id);
+        ui.ctx().request_repaint();
+        Ok(())
+    }
+
+    fn focus(&mut self, target: EntityId) {
+        let k = self.world.key(target);
+        self.world
+            .for_each_mut::<UiInteraction>(|key, state| state.focused = Some(key) == k);
+        self.result = None;
+        self.focus_canvas = true;
+    }
+
     pub(super) fn inspector(
         &mut self,
         ui: &mut Ui,
@@ -364,11 +442,7 @@ impl Probe {
                     }
                 });
             if let Some(target) = chosen {
-                let k = self.world.key(target);
-                self.world
-                    .for_each_mut::<UiInteraction>(|key, state| state.focused = Some(key) == k);
-                self.result = None;
-                self.focus_canvas = true;
+                self.focus(target);
                 jump = chosen;
             }
         }

@@ -13,6 +13,8 @@ pub struct UiElement {
     pub offset_max: [f32; 2],
     pub visible: bool,
     pub interactable: bool,
+    /// 正数按升序参与 Tab 导航，0 跟随显式顺序，重号时按持久 ID 排列。
+    pub tab_index: u32,
     /// 背景色使用**线性** RGB。脚本 `ui_set_bg_color` 接收 sRGB，
     /// 在入口转成线性；通用字段写入（`xgc` 表的组件字段 set）按线性原值落库；场景文件也存线性值。
     /// 渲染端把它写进 sRGB 目标，由硬件做最后一次编码（别在这里再手写 sRGB）。
@@ -57,6 +59,7 @@ impl Default for UiElement {
             offset_max: [100.0, 40.0],
             visible: true,
             interactable: true,
+            tab_index: 0,
             background: [0.0; 4],
             border_color: [0.2745, 0.2902, 0.3294, 1.0],
             border_width: 0.0,
@@ -101,6 +104,8 @@ impl Component for UiElement {
             FieldDescriptor::new("offset_max", FieldType::Vec2, Value::Vec2([100.0, 40.0])),
             FieldDescriptor::new("visible", FieldType::Bool, Value::Bool(true)),
             FieldDescriptor::new("interactable", FieldType::Bool, Value::Bool(true)),
+            FieldDescriptor::new("tab_index", FieldType::U32, Value::I64(0))
+                .doc("Tab 导航顺序。正数优先，0 自动，重号按持久编号排列。"),
             FieldDescriptor::new("background", FieldType::Vec4, Value::Vec4([0.0; 4])),
             FieldDescriptor::new(
                 "border_color",
@@ -150,6 +155,14 @@ impl Component for UiElement {
         ]
     }
 
+    // 键盘顺序是作者配置。实际焦点与按下状态仍由交互组件记录。
+    fn state_fields() -> Vec<FieldDescriptor> {
+        Self::fields()
+            .into_iter()
+            .filter(|f| f.name != "tab_index")
+            .collect()
+    }
+
     fn get_field(&self, field: &str) -> Option<Value> {
         match field {
             "kind" => Some(Value::String(self.kind.clone())),
@@ -159,6 +172,7 @@ impl Component for UiElement {
             "offset_max" => Some(Value::Vec2(vec2_f64(self.offset_max))),
             "visible" => Some(Value::Bool(self.visible)),
             "interactable" => Some(Value::Bool(self.interactable)),
+            "tab_index" => Some(Value::I64(i64::from(self.tab_index))),
             "background" => Some(Value::Vec4(vec4_f64(self.background))),
             "border_color" => Some(Value::Vec4(vec4_f64(self.border_color))),
             "border_width" => Some(Value::F64(f64::from(self.border_width))),
@@ -190,6 +204,13 @@ impl Component for UiElement {
             "offset_max" => self.offset_max = vec2(value, field)?,
             "visible" => self.visible = boolean(value, field)?,
             "interactable" => self.interactable = boolean(value, field)?,
+            "tab_index" => {
+                let Value::I64(index) = value else {
+                    return Err("ui.element.tab_index 需要非负整数".into());
+                };
+                self.tab_index =
+                    u32::try_from(*index).map_err(|_| "ui.element.tab_index 超出 u32 范围")?;
+            }
             "background" => self.background = vec4(value, field)?,
             "border_color" => self.border_color = vec4(value, field)?,
             "border_width" => self.border_width = number(value, field)?,

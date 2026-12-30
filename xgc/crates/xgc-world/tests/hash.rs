@@ -154,3 +154,24 @@ fn custom_components_may_change_through_shared_references() {
         .store(1, Ordering::Relaxed);
     assert_ne!(world.state_hash(), first);
 }
+
+#[test]
+fn ui_tab_index_is_saved_without_changing_the_simulation_hash() {
+    use xgc_world::UiElement;
+    let mut w = World::new();
+    let k = w.spawn((UiElement::default(),));
+    let id = w.entity(k).unwrap();
+    let original = w.state_hash();
+    let e = w.get_mut::<UiElement>(k).unwrap();
+    e.set_field("tab_index", &Value::I64(12)).unwrap();
+    assert!(e.set_field("tab_index", &Value::I64(-1)).is_err());
+    assert!(e.set_field("tab_index", &Value::I64(i64::MAX)).is_err());
+    assert_eq!(w.state_hash(), original);
+    let mut restored = World::new();
+    restored.restore_world_data(&w.world_data()).unwrap();
+    let e = restored
+        .get::<UiElement>(restored.key(id).unwrap())
+        .unwrap();
+    assert_eq!(e.get_field("tab_index"), Some(Value::I64(12)));
+    assert_eq!(restored.state_hash(), original);
+}

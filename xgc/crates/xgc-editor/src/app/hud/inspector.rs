@@ -15,6 +15,7 @@ pub(in crate::app) fn label(id: u32, path: &str) -> Option<&'static str> {
         "visible" => "Visible",
         "kind" => "Type",
         "interactable" => "Interactable",
+        "tab_index" => "Tab index",
         "clip_children" => "Clip children",
         "text" => "Text",
         "text_size" => "Font size (px)",
@@ -45,7 +46,7 @@ pub(in crate::app) fn prepare(row: &mut ComponentRow) {
                 "anchor_min" | "anchor_max" | "offset_min" | "offset_max" | "clip_children" => {
                     "Layout"
                 }
-                "kind" | "interactable" | "visible" => "Element",
+                "kind" | "interactable" | "visible" | "tab_index" => "Element",
                 "background" | "corner_radius" | "border_width" | "border_color" | "padding" => {
                     "Appearance"
                 }
@@ -251,6 +252,9 @@ impl EditorApp<'_> {
         });
         if let Some(test) = &mut canvas.probe {
             let (target, add) = test.inspector(ui, id, rows);
+            if let Err(msg) = test.edit_order(ui, &mut self.state, id) {
+                self.status = Some(msg);
+            }
             if let Some(name) = add {
                 self.status = Some(self.attach_component(id, name.into()));
                 ui.ctx().request_repaint();

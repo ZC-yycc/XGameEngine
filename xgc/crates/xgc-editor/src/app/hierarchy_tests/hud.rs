@@ -3,6 +3,7 @@ use super::{egui, key, text, unsaved::click, visible_text, EntityId, HierarchyUi
 use xgc_world::{Parent, UiElement, UiLayout};
 
 mod create;
+mod order;
 mod scale;
 
 fn sample(s: &str, width: f32) -> (HierarchyUi<'static>, EntityId) {

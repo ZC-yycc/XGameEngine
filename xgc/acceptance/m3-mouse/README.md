@@ -497,6 +497,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- fractional_hud_size
 ```
 
+## HUD 焦点顺序
+
+设置 `XGC_WINDOWS_OUTPUT` 为截图目录，GPU 串行执行。核对三档 `before`、`after`、`tab`、`down`。把第二个创建的按钮 Inventory 提到首位，重进试按后 Tab 应先选上方 Inventory，下箭头移到 Continue。另查首尾禁用、保存重开、撤销重做、自动顺序、隐藏和禁用项原值、父级裁剪与越界过滤。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world -p xgc-sim -p xgc-editor --lib --test hash --test ui -- --include-ignored hud_order_ ui_tab_index_ ui_focus_ inspector_mixed_builtin_field_help
+```
+
 ## HUD 画布与六语排版
 
 在仓库根目录运行。第二组需要 GPU 和准备好的 XGame。把截图放在项目外，运行前后检查工程所有文件的内容与修改时间。

@@ -344,7 +344,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### 测试 HUD 按钮
 
 1. 选 **HUD.Button**，点 **Test Input**。蓝框标出可以点击的部分。出现 **Blocked** 或 **Partly blocked** 时点 **Show** 后的编号检查挡住它的对象。装饰元素可取消 **Interactable**。
-2. 在框内按下并松开，查看 **Clicked** 后面的对象编号。按住拖出再松开会取消点击。用 `Tab` 按顺序移动焦点，用方向键选择相邻控件。也可以直接点 **Tab order** 下的整行。金框表示游戏焦点，用回车或空格试按。
+2. 在框内按下并松开，查看 **Clicked** 后面的对象编号。按住拖出再松开会取消点击。用 `Tab` 按顺序移动焦点，用方向键选择相邻控件。也可以直接点 **Tab order** 下的整行。金框表示游戏焦点，用回车或空格试按。 选中一行后点 **Earlier** 或 **Later** 调整 Tab 顺序。保存场景后游戏使用新顺序。要恢复自动排序，可撤销这次移动，或把控件的 **Tab index** 改为 0。
 3. 点 **Edit Layout** 返回布局。试按不执行脚本。点脚本名查看或更改绑定，缺少组件时可以点 **Add Interaction** 或 **Add Script Component**。这些编辑可以撤销。进入 **Play** 核对脚本效果、运行时布局与试玩按键。玩家改键请在独立游戏的[设置面板](#玩家设置)中验证。
 
 ### 编辑与保存

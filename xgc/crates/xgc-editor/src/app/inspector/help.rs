@@ -177,6 +177,9 @@ fn translated(doc: &str) -> Option<&'static str> {
         "骨骼子树根名单；空名单覆盖全身" => {
             "Bone subtree roots. An empty mask includes the entire skeleton."
         }
+        "Tab 导航顺序。正数优先，0 自动，重号按持久编号排列。" => {
+            "Tab visits positive indices first, then zero (automatic). Ties follow the object ID."
+        }
         "是否把后代裁剪到本元素矩形" => "Clip descendants to this element",
         "stretch / preserve（保持宽高比）/ cover（裁剪填满）/ nine_slice" => {
             "Stretch, preserve aspect ratio, crop to cover or use nine-slice scaling"

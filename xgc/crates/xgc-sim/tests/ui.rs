@@ -249,3 +249,49 @@ fn simulation_host_input_drives_ui() {
     assert!(upper.hovered && upper.clicked);
     assert_eq!(simulation.world().host_ui_input().unwrap().position, point);
 }
+
+/// 焦点只落在画幅内可见的目标上。裁剪后只剩一条边也无法画出可辨识的焦点框。
+#[test]
+fn ui_focus_skips_fully_clipped_controls() {
+    let mut world = World::new();
+    for x in [-160., -100., 20.] {
+        world.spawn((
+            UiElement {
+                kind: "button".into(),
+                offset_min: [x, 0.],
+                offset_max: [x + 100., 30.],
+                ..Default::default()
+            },
+            UiLayout::default(),
+            UiInteraction::default(),
+        ));
+    }
+    let mut schedule = Schedule::new();
+    schedule.add(UiLayoutSystem {
+        viewport: [128., 64.],
+    });
+    schedule.run(&mut world, 0.016);
+    let targets = xgc_sim::ui_focus_order(&world);
+    assert_eq!(targets.len(), 1);
+}
+
+#[test]
+fn ui_focus_positive_indices_precede_automatic_and_ties_use_id() {
+    let mut w = World::new();
+    let ids = [0, 3, 1, 0, 1].map(|tab_index| {
+        let k = w.spawn((
+            UiElement {
+                tab_index,
+                ..Default::default()
+            },
+            UiLayout::default(),
+            UiInteraction::default(),
+        ));
+        w.entity(k).unwrap()
+    });
+    let order = xgc_sim::ui_focus_order(&w)
+        .iter()
+        .map(|t| t.id)
+        .collect::<Vec<_>>();
+    assert_eq!(order, [ids[2], ids[4], ids[1], ids[0], ids[3]]);
+}

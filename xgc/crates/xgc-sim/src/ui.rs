@@ -264,11 +264,12 @@ fn neighbor(focusable: &[UiFocusTarget], current: Option<usize>, nav: UiNav) -> 
     best.map(|(_, _, index)| index).unwrap_or(current)
 }
 
-/// 键盘目标按持久编号循环。方向导航使用布局中心，和指针遮挡无关。
+/// 显式 Tab 顺序优先。方向导航仍使用布局中心，完全被裁剪的控件不能接收键盘焦点。
 #[derive(Clone, Copy, Debug)]
 pub struct UiFocusTarget {
     pub id: EntityId,
     key: EntityKey,
+    tab_index: u32,
     center: [f32; 2],
 }
 
@@ -282,16 +283,19 @@ pub fn ui_focus_order(world: &World) -> Vec<UiFocusTarget> {
         ) else {
             return;
         };
-        if element.interactable && layout.visible {
+        if ui_hit_bounds(element, layout)
+            .is_some_and(|[min, max]| min[0] < max[0] && min[1] < max[1])
+        {
             let [x, y, w, h] = layout.rect;
             targets.push(UiFocusTarget {
                 id,
+                tab_index: element.tab_index,
                 key,
                 center: [x + w * 0.5, y + h * 0.5],
             });
         }
     });
-    targets.sort_by_key(|target| target.id);
+    targets.sort_unstable_by_key(|t| (t.tab_index == 0, t.tab_index, t.id));
     targets
 }
 
