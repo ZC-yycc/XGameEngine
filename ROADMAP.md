@@ -149,7 +149,7 @@
 - [x] [设置、场景列表和构建页签重排、跨区移动、最大化与四列布局](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [Hierarchy、Inspector、Content Browser 和 Play Log 独立停靠、找回和重启复位](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [左、右、底部工具区拖放、重排与恢复，Scene 和 Game 四向拖动分屏、交换顺序、合并与恢复](xgc/acceptance/m3-mouse/README.md#拖动窗口与视图标题)
-- [x] [分隔线尺寸、快速拖动落点、取消恢复与拖放失焦保护](xgc/acceptance/m3-mouse/README.md#拖动窗口与视图标题)
+- [x] [分隔线尺寸、标题与内容拖放的松手点、取消恢复与失焦保护](xgc/acceptance/m3-mouse/README.md#拖动窗口与视图标题)
 - [x] [多工具单行页签、组内检索、菜单按键隔离与跨隐藏页签拖动](xgc/acceptance/m3-mouse/README.md#工具页签检索)
 - [x] [Scene 和 Game 独立关闭与找回、单独保留 Game 并重开布局](xgc/acceptance/m3-mouse/README.md#拖动窗口与视图标题)
 - [x] [常驻分区最大化、还原与布局保存](xgc/acceptance/m3-mouse/README.md#个人布局)

@@ -64,33 +64,32 @@ pub(super) fn frames_with_gpu(
         };
         let mut rect = egui::Rect::NOTHING;
         let play_scene = app.state.play_scene_generation();
-        let mut output = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width as f32, height as f32),
-                )),
-                time: Some(time),
-                modifiers: events
-                    .iter()
-                    .rev()
-                    .find_map(|event| match event {
-                        egui::Event::PointerButton { modifiers, .. }
-                        | egui::Event::Key { modifiers, .. } => Some(*modifiers),
-                        _ => None,
-                    })
-                    .unwrap_or_default(),
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                app.workspace(ctx, |app, ui| {
-                    rect = ui.available_rect_before_wrap();
-                    app.ensure_viewport(app.render_size(ui), &mut painter, || gpu.take().unwrap());
-                    app.canvas(ui, now(), play_scene).unwrap();
-                });
-            },
-        );
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width as f32, height as f32),
+            )),
+            time: Some(time),
+            modifiers: events
+                .iter()
+                .rev()
+                .find_map(|event| match event {
+                    egui::Event::PointerButton { modifiers, .. }
+                    | egui::Event::Key { modifiers, .. } => Some(*modifiers),
+                    _ => None,
+                })
+                .unwrap_or_default(),
+            events,
+            ..Default::default()
+        };
+        eframe::App::raw_input_hook(app, &ctx, &mut input);
+        let mut output = ctx.run(input, |ctx| {
+            app.workspace(ctx, |app, ui| {
+                rect = ui.available_rect_before_wrap();
+                app.ensure_viewport(app.render_size(ui), &mut painter, || gpu.take().unwrap());
+                app.canvas(ui, now(), play_scene).unwrap();
+            });
+        });
         let context = &app.viewport.as_ref().unwrap().context;
         for (id, delta) in output.textures_delta.set.drain(..) {
             painter.update_texture(context.device(), context.queue(), id, &delta);

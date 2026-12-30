@@ -99,6 +99,7 @@ pub struct EditorApp<'a> {
     status: Option<String>,
     prompt: Option<scene_prompt::Prompt>,
     pending_pick: Option<resource_picker::Pending>,
+    after_drop: Option<egui::Event>,
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
     stats: stats::Stats,
@@ -299,6 +300,7 @@ impl<'a> EditorApp<'a> {
             status: None,
             prompt: None,
             pending_pick: None,
+            after_drop: None,
             windows: Default::default(),
             occlusion: Default::default(),
             stats: Default::default(),
@@ -877,6 +879,10 @@ impl<'a> EditorApp<'a> {
 }
 
 impl eframe::App for EditorApp<'_> {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        clicks::drop_input(ctx, input, &mut self.after_drop);
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.fonts_installed {
             install_fonts(ctx);

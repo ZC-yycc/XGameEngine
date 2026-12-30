@@ -67,3 +67,88 @@ pub(super) fn twice(response: &Response, item: impl std::hash::Hash) -> bool {
         twice
     })
 }
+
+// egui 在分发放下动作前按整帧最后的坐标判断控件命中。在主键释放位置结束本帧，
+// 将之后的悬停或移出给下一帧。只处理编辑器拖放，不延后按键、失焦、退出等事件。
+pub(super) fn drop_input(
+    ctx: &Context,
+    input: &mut egui::RawInput,
+    pending: &mut Option<egui::Event>,
+) {
+    use egui::{DragAndDrop, Event, PointerButton};
+    if let Some(event) = pending.take() {
+        if input.focused {
+            input.events.insert(0, event);
+        }
+    }
+    if !DragAndDrop::has_any_payload(ctx) {
+        return;
+    }
+    let mut release = None;
+    for (i, event) in input.events.iter().enumerate() {
+        if let Event::PointerButton {
+            button, pressed, ..
+        } = event
+        {
+            if *button == PointerButton::Primary && !pressed && release.is_none() {
+                release = Some(i);
+            } else {
+                // egui 的通用放下动作也响应副键释放。多个键沿交错时取消，禁止猜测写入对象。
+                DragAndDrop::clear_payload(ctx);
+                ctx.stop_dragging();
+                return;
+            }
+        }
+    }
+    let Some(at) = release else { return };
+    if at + 1 == input.events.len() {
+        return;
+    }
+    let mut i = 0;
+    input.events.retain(|event| {
+        let defer = i > at && matches!(event, Event::PointerMoved(_) | Event::PointerGone);
+        i += 1;
+        if defer {
+            *pending = Some(event.clone());
+        }
+        !defer
+    });
+    if pending.is_some() {
+        ctx.request_repaint();
+    }
+}
+
+pub(super) fn interrupted(input: &egui::InputState) -> bool {
+    !input.focused
+        || input
+            .events
+            .iter()
+            .any(|event| matches!(event, egui::Event::WindowFocused(false)))
+}
+
+// 同帧按下又移出窗口时，egui 会清掉尚未开始的点击与拖动候选。
+// 仅在标题接收了该次按下时保留捕获，返回后超过点击阈值才移动窗口。
+pub(super) fn title_drag<T: Send + Sync + 'static>(title: &Response, payload: T) {
+    let ctx = &title.ctx;
+    if title.enabled()
+        && title.contains_pointer()
+        && ctx.dragged_id().is_none()
+        && ctx.input(|i| {
+            !interrupted(i)
+                && i.pointer.primary_pressed()
+                && i.pointer.primary_down()
+                && i.pointer.hover_pos().is_none()
+                && i.pointer
+                    .press_origin()
+                    .is_some_and(|p| title.interact_rect.contains(p))
+        })
+    {
+        ctx.set_dragged_id(title.id);
+    }
+    if title.dragged_by(egui::PointerButton::Primary)
+        && ctx.input(|i| !interrupted(i) && i.pointer.is_decidedly_dragging())
+        && !egui::DragAndDrop::has_any_payload(ctx)
+    {
+        egui::DragAndDrop::set_payload(ctx, payload);
+    }
+}

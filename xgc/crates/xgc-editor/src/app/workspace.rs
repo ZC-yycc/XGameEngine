@@ -54,13 +54,9 @@ impl EditorApp<'_> {
         let was_game = self.game.active;
         self.update_drag(ctx);
         // 焦点丢失和松手可能同帧送达，甚至同帧又聚焦。必须在任何接收区处理放下之前取消。
-        let interrupted = ctx.input(|i| {
-            !i.focused
-                || i.events
-                    .iter()
-                    .any(|event| matches!(event, egui::Event::WindowFocused(false)))
-        });
-        if interrupted && egui::DragAndDrop::has_any_payload(ctx) {
+        let interrupted = ctx.input(super::clicks::interrupted);
+        if interrupted {
+            // 此时也可能仅按下了标题，还没移动到足以形成拖放的距离。
             egui::DragAndDrop::clear_payload(ctx);
             ctx.stop_dragging();
         }

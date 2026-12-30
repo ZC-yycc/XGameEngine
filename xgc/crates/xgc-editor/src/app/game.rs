@@ -69,7 +69,7 @@ pub(super) struct ViewDrag(pub bool);
 
 pub(super) fn view_handle(title: egui::Response, game: bool) -> egui::Response {
     let title = title.interact(egui::Sense::drag());
-    title.dnd_set_drag_payload(ViewDrag(game));
+    super::clicks::title_drag(&title, ViewDrag(game));
     title
 }
 

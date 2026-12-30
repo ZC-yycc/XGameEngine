@@ -466,7 +466,12 @@ fn dock_edges_game_pixels_and_focus_after_dragging_titles() {
             } else if stage == "left" {
                 assert_eq!(visible_text(&screen, "Game Left").is_some(), width != 1280);
             }
-            frame(&mut app, vec![pointer(dest, false)], None);
+            // 上沿放下后在同帧经过 Join Tabs，不能将暂停画面错误合并。
+            let mut release = vec![pointer(dest, false)];
+            if stage == "above" {
+                release.push(egui::Event::PointerMoved(center));
+            }
+            frame(&mut app, release, None);
             frame(&mut app, vec![], None);
             let result = frame(&mut app, vec![], Some(&shot(stage))).0;
             let scene_title = text(&result, "Scene");

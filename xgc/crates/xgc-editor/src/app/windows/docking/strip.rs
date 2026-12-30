@@ -105,7 +105,7 @@ impl Windows {
                     .sense(egui::Sense::click_and_drag()),
             )
             .on_hover_text("Drag onto another tab to move. Double-click to maximize or restore.");
-        response.dnd_set_drag_payload(tab);
+        crate::app::clicks::title_drag(&response, tab);
         if response.clicked() {
             self.groups.select(tab);
         }

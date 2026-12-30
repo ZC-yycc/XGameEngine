@@ -115,7 +115,8 @@ impl<'a> HierarchyUi<'a> {
         })
     }
 
-    fn input(&mut self, input: egui::RawInput) -> egui::FullOutput {
+    fn input(&mut self, mut input: egui::RawInput) -> egui::FullOutput {
+        eframe::App::raw_input_hook(&mut self.app, &self.ctx, &mut input);
         self.ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(

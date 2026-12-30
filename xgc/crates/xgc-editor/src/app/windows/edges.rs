@@ -49,7 +49,7 @@ impl Windows {
             return response;
         }
         let handle = response.interact(egui::Sense::drag());
-        handle.dnd_set_drag_payload(tab);
+        crate::app::clicks::title_drag(&handle, tab);
         handle.on_hover_text("Drag to a tab or a highlighted dock")
     }
 }
