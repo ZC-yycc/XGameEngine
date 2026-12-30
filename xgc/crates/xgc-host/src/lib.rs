@@ -2,6 +2,7 @@
 
 #![deny(unsafe_code)]
 
+mod animation;
 mod audio;
 #[cfg(windows)]
 pub mod build;
@@ -114,7 +115,7 @@ impl ScriptedRunner {
     }
 
     /// 已选定固定步长的预览仍走同一套资产和脚本帧宿主。
-    pub fn with_simulation(simulation: Simulation, assets: AssetPaths) -> (Self, MeshCache) {
+    pub fn with_simulation(mut simulation: Simulation, assets: AssetPaths) -> (Self, MeshCache) {
         let registry = simulation.world().registry();
         let load_registry = registry.clone();
         let prefab_assets = assets.clone();
@@ -131,6 +132,7 @@ impl ScriptedRunner {
         let runtime = ScriptRuntime::with_prefab_source(assets.clone(), source);
         let mut meshes = MeshCache::with_assets(assets.clone());
         let root_motion = meshes.root_motion_library(simulation.world());
+        animation::bind_clocks(&mut simulation, &mut meshes);
         let audio = AudioStage::new(assets.clone(), simulation.fixed_dt());
         (
             Self {

@@ -150,6 +150,12 @@ impl Draft {
         if let Ok((_, a)) = check {
             if !a.autoplay || a.speed == 0. {
                 ui.colored_label(GOLD, "Animator is not advancing. Check autoplay and speed.");
+            } else if state
+                .world()
+                .get::<xgc_world::AnimationState>(self.key)
+                .is_some_and(|m| !m.machine.is_empty())
+            {
+                ui.colored_label(MUTED, "Playback uses the active state's clip duration.");
             } else if a.duration <= 0. || self.event.time > a.duration {
                 ui.colored_label(
                     GOLD,

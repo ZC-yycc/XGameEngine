@@ -47,6 +47,13 @@ impl System for CharacterJumpSystem {
 /// 状态机时序，代价更大，因此接受这一帧延迟并写进不变量。
 #[derive(Clone, Debug, Default)]
 pub struct AnimatorSystem {
+    /// 由宿主按场景装载，按模型隔离同名剪辑。
+    pub(crate) durations:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
+    changes: Vec<(xgc_base::EntityKey, f32)>,
+    spans: Vec<(xgc_base::EntityKey, [f32; 2])>,
+    /// 刚好整圈落在零点时，零秒事件已经在上一步派发。
+    ended_at_zero: std::collections::HashMap<xgc_base::EntityKey, String>,
     /// 每帧复用的命中缓冲；稳态不分配。
     fired: Vec<(xgc_base::EntityKey, String)>,
     /// 每个实体复用的下标缓冲；稳态不分配。
@@ -64,7 +71,11 @@ impl System for AnimatorSystem {
 
     fn access(&self) -> SystemAccess {
         SystemAccess {
-            reads: Vec::new(),
+            reads: vec![
+                xgc_world::AnimationState::ID,
+                xgc_world::MeshRenderer::ID,
+                xgc_world::LodGroup::ID,
+            ],
             writes: vec![Animator::ID],
         }
     }
@@ -73,6 +84,31 @@ impl System for AnimatorSystem {
         // 旧的瞬态事件已被本步的宿主消费完（宿主在动画之前），这里才是
         // "安全清空点"：清早了宿主看不到，清晚了下一帧会重复派发。
         world.clear_animation_events();
+        if !self.durations.is_empty() {
+            world.for_each2::<xgc_world::AnimationState, Animator>(|key, state, a| {
+                if state.machine.is_empty() {
+                    return;
+                }
+                let Some(clips) = world.primary_model(key).and_then(|m| self.durations.get(m))
+                else {
+                    return;
+                };
+                let duration = clips.get(&a.clip).copied().unwrap_or(0.);
+                if a.duration != duration {
+                    self.changes.push((key, duration));
+                }
+            });
+            for (key, duration) in self.changes.drain(..) {
+                if let Some(a) = world.get_mut::<Animator>(key) {
+                    a.duration = duration;
+                }
+            }
+        }
+        self.ended_at_zero.retain(|&key, clip| {
+            world
+                .get::<Animator>(key)
+                .is_some_and(|a| a.time == 0. && a.clip == *clip && !a.events.is_empty())
+        });
         let mut fired = std::mem::take(&mut self.fired);
         let mut indices = std::mem::take(&mut self.indices);
         fired.clear();
@@ -82,6 +118,14 @@ impl System for AnimatorSystem {
             }
             let from = animator.time;
             let to = from + animator.speed * dt;
+            if !animator.root_motion.is_empty() {
+                let end = if animator.looping || animator.duration <= 0. {
+                    to
+                } else {
+                    to.min(animator.duration)
+                };
+                self.spans.push((key, [from, end]));
+            }
             // 叠加层有独立时钟，即使基础层速度为零，呼吸和弹跳仍按自己的速度播放。
             if !animator.additive_clip.is_empty() && animator.additive_speed > 0.0 {
                 animator.additive_time += animator.additive_speed * dt;
@@ -118,15 +162,25 @@ impl System for AnimatorSystem {
                 to,
                 animator.duration,
                 animator.looping,
-                from == 0.0,
+                from == 0.0 && !self.ended_at_zero.contains_key(&key),
                 &mut indices,
             );
+            if animator.time == 0. && animator.duration > 0. {
+                self.ended_at_zero
+                    .entry(key)
+                    .or_insert_with(|| animator.clip.clone());
+            } else {
+                self.ended_at_zero.remove(&key);
+            }
             for &index in &indices {
                 if let Some(event) = animator.events.get(index) {
                     fired.push((key, event.name.clone()));
                 }
             }
         });
+        for (key, span) in self.spans.drain(..) {
+            world.record_animation_span(key, span);
+        }
         for (key, name) in fired.drain(..) {
             if let Some(entity) = world.entity(key) {
                 world.push_animation_event(xgc_world::FiredAnimEvent { entity, name });

@@ -147,6 +147,17 @@ impl Simulation {
         &self.schedule
     }
 
+    /// 宿主建场时只提供状态机使用的模型剪辑时长，调度器不依赖资产读盘。
+    pub fn set_model_clip_durations(
+        &mut self,
+        durations: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
+    ) {
+        self.schedule
+            .system_mut::<AnimatorSystem>()
+            .expect("默认计划必须包含动画系统")
+            .durations = durations;
+    }
+
     /// 打开批内并行执行（默认 1 = 串行）。同批系统需实现 `System::run_parted`；
     /// 打开后每帧按批新建线程，热路径分配门禁下不要把默认值调成 >1。
     pub fn set_parallel_threads(&mut self, threads: usize) {

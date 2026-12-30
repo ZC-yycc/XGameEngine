@@ -86,9 +86,19 @@ pub struct FiredAnimEvent {
 }
 
 impl super::World {
-    /// 清空本步事件。`Simulation::step_with` 在推进任何系统之前调用。
+    /// 宿主已消费上一步事件，新动画步或换场开始时清空瞬态数据。
     pub fn clear_animation_events(&mut self) {
         self.animation_events.clear();
+        self.animation_spans.clear();
+    }
+
+    /// 用本步原始区间计算根位移，避免从已经折返或截断的时间反推步首。
+    pub fn record_animation_span(&mut self, key: xgc_base::EntityKey, span: [f32; 2]) {
+        self.animation_spans.insert(key, span);
+    }
+
+    pub fn animation_span(&self, key: xgc_base::EntityKey) -> Option<[f32; 2]> {
+        self.animation_spans.get(&key).copied()
     }
 
     /// 追加一条已命中的事件（动画系统在推进时钟后调用）。

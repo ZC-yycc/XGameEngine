@@ -75,6 +75,7 @@ impl ScriptedRunner {
         self.audio.reset_scene();
         let mut meshes = MeshCache::with_assets(self.assets.clone());
         self.root_motion = meshes.root_motion_library(self.world());
+        super::animation::bind_clocks(&mut self.simulation, &mut meshes);
         self.scene_generation += 1;
         Ok(())
     }

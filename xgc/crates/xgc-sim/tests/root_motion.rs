@@ -243,3 +243,37 @@ fn blend_fade_splits_the_delta_between_the_two_clips() {
     let position = position(&world, key);
     assert!((position[0] - 2.5).abs() < 1e-5, "{position:?}");
 }
+
+#[test]
+fn animator_clock_preserves_root_span_across_wrap_and_stop() {
+    use xgc_sim::{AnimatorSystem, System};
+    let library = library(set(vec![0., 1.], vec![[0.; 3], [2., 0., 0.]], "hip"));
+    for looping in [true, false] {
+        let mut world = World::new();
+        let mut a = animator(0.75, looping, r#"(node:"hip",axes:(true,false,false))"#);
+        a.duration = 1.;
+        let key = spawn(&mut world, a);
+        let mut system = AnimatorSystem::default();
+        for step in 1..=2 {
+            system.run(&mut world, 0.5);
+            apply_root_motion(&mut world, 0.5, &library);
+            let dx = if looping { step as f32 } else { 0.5 };
+            assert_eq!(position(&world, key)[0], dx, "loop={looping} step={step}");
+        }
+    }
+}
+
+#[test]
+fn animator_clock_zero_event_fires_once_per_loop() {
+    use xgc_sim::{AnimatorSystem, System};
+    let mut world = World::new();
+    let mut a = animator(0., true, "");
+    a.duration = 1.;
+    a.events.push(xgc_world::AnimEvent::new("Start", 0.));
+    spawn(&mut world, a);
+    let mut system = AnimatorSystem::default();
+    for (step, n) in [1, 1, 0, 1, 0].into_iter().enumerate() {
+        system.run(&mut world, 0.5);
+        assert_eq!(world.animation_events().len(), n, "{step}");
+    }
+}

@@ -397,8 +397,9 @@ pub struct World {
     collision_masks: CollisionMasks,
     /// 本帧碰撞事件（瞬态；不进 `WorldData` / `state_hash` / 快照）。
     collision_events: Vec<CollisionEvent>,
-    /// 本步命中的动画事件（瞬态；`step_with` 每步开头清空）。
+    /// 本步命中的动画事件和循环折返前的根运动区间，均随下一次动画步清除。
     animation_events: Vec<FiredAnimEvent>,
+    animation_spans: HashMap<EntityKey, [f32; 2]>,
     body_velocities: Vec<(EntityId, EntityKey, [f32; 3])>,
     physics_inputs: Vec<(EntityId, EntityKey, PhysicsInput)>,
     character_moves: Vec<(EntityId, EntityKey, [f32; 3])>,
@@ -453,6 +454,7 @@ impl World {
             collision_masks: CollisionMasks::default(),
             collision_events: Vec::new(),
             animation_events: Vec::new(),
+            animation_spans: HashMap::new(),
             body_velocities: Vec::new(),
             physics_inputs: Vec::new(),
             character_moves: Vec::new(),

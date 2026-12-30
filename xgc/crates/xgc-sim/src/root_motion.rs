@@ -34,7 +34,7 @@ pub fn apply_root_motion(world: &mut World, dt: f32, library: &RootMotionLibrary
         else {
             return;
         };
-        let Some(delta) = frame_delta(animator, &motion, set, dt) else {
+        let Some(delta) = frame_delta(animator, &motion, set, dt, world.animation_span(key)) else {
             return;
         };
         if delta.iter().all(|value| *value == 0.0) {
@@ -53,6 +53,7 @@ fn frame_delta(
     motion: &RootMotion,
     set: &xgc_world::RootMotionSet,
     dt: f32,
+    span: Option<[f32; 2]>,
 ) -> Option<[f32; 3]> {
     if !animator.autoplay || animator.clip.is_empty() {
         return None;
@@ -60,9 +61,8 @@ fn frame_delta(
     if !animator.speed.is_finite() || animator.speed <= 0.0 {
         return None;
     }
-    // `time` 已是本帧末；反推本帧起点即上一帧末。
-    let to = animator.time;
-    let from = to - dt * animator.speed;
+    // 独立采样没有经过动画步时，调用方提供的是未折返的帧末时间。
+    let [from, to] = span.unwrap_or([animator.time - dt * animator.speed, animator.time]);
     let current = MotionSpan {
         clip: animator.clip.as_str(),
         from,

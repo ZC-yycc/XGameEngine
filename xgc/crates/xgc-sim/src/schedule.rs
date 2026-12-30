@@ -165,6 +165,12 @@ impl Schedule {
             .find_map(|system| (system.as_ref() as &dyn std::any::Any).downcast_ref())
     }
 
+    pub(crate) fn system_mut<S: System>(&mut self) -> Option<&mut S> {
+        self.systems
+            .iter_mut()
+            .find_map(|system| (system.as_mut() as &mut dyn std::any::Any).downcast_mut())
+    }
+
     pub(crate) fn run_paused(&mut self, world: &mut World) {
         for system in &mut self.systems {
             if system.runs_when_paused() {

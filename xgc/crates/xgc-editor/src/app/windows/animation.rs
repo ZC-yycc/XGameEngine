@@ -122,7 +122,7 @@ impl Panel {
                 }
             }
             if let Some(a) = animator.filter(|_| state.is_playing()) {
-                ui.colored_label(GREEN, format!("Game   {}   {:.3} s", a.clip, a.time));
+                ui.colored_label(GREEN, format!("Game   {}   {:.3} / {:.3} s", a.clip, a.time, a.duration));
             }
         });
         if reload

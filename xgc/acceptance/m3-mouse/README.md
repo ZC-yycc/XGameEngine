@@ -841,6 +841,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_
 
 三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
 
+## 状态机时钟与根运动
+
+在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定空目录。运行 `cargo test -p xgc-editor -p xgc-sim --lib --test root_motion -- --include-ignored --nocapture animator_clock`。临时工程只取展示场景 Fox、原模型及其 Lua，用 560 步逐帧核对时长和事件。首次进入 Survey、Walk、Run 分别在第 1、151、300 步，首帧事件均只发一次。三档检查暂停时游戏实际剪辑和 Walk 第 0 帧独立，截图前后状态哈希相同，停止恢复原场景。另用 1 秒轨道从 0.75 秒推进两个半秒，验证循环和非循环位移以及整圈零秒事件。
+
 ## 动画剪辑绑定和事件
 
 在 `xgc` 目录把 `XGC_SAVE_PROJECT` 指向只读 XGame，给 `XGC_WINDOWS_OUTPUT` 指定新目录。用 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture animation_event_` 在只读工程和临时副本中验证[绑定剪辑和编辑事件](../../docs/user-guide.md#绑定剪辑和编辑事件)。三档分别检查底部录入、提交、右侧冲突、恢复原表和重新关联。在 XGame 的 Fox 上检查状态机接管后不可绑定，内存修改不保存到原文件。验证缓冲损坏后绑定不入撤销栈，修复后重载可重试，重复绑定不产生多余撤销。验证中文名称、隐藏和换选找回、删除撤销和重新打开。将 Walk 第 1 帧设为 Footfall 并保存重开。Play 暂停后第 1 步事件入队，位置仍为零，第 2 步队列清空且脚本把 X 改成 19，Stop 恢复编辑世界。

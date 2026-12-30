@@ -396,3 +396,139 @@ fn animation_event_dock_and_conflict_at_three_sizes() {
         assert_eq!(animator.events[0].name, "Footfall");
     }
 }
+
+fn fox_project() -> crate::scratch::Scratch {
+    let project = fixture();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
+    let mut scene = xgc_store::load_world(&root.join("scenes/showcase.json")).unwrap();
+    scene.entities.retain(|o| o.id.raw() == 25);
+    xgc_store::save_world(&project.0.join("showcase.json"), &scene).unwrap();
+    std::fs::create_dir_all(project.0.join("Scripts")).unwrap();
+    for name in [
+        "Scripts/FoxLocomotion.lua",
+        "Scripts/FoxLocomotion.lua.meta",
+    ] {
+        std::fs::copy(root.join(name), project.0.join(name)).unwrap();
+    }
+    project
+}
+
+#[test]
+fn animator_clock_changes_clips_and_delivers_events_in_play() {
+    use xgc_world::{AnimEvent, Animator, Component};
+    let project = fox_project();
+    let id = super::EntityId::from_raw(25);
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    let mut meshes = xgc_render::MeshCache::with_assets(state.asset_paths());
+    let clips = meshes
+        .get(super::FOX)
+        .unwrap()
+        .unwrap()
+        .animations
+        .as_ref()
+        .unwrap();
+    let with_events = Animator {
+        events: vec![AnimEvent::new("Footfall", 1. / 60.)],
+        ..Default::default()
+    };
+    state
+        .edit_field(
+            id,
+            Animator::ID.0,
+            "events",
+            with_events.get_field("events").unwrap(),
+        )
+        .unwrap();
+    let before = state.world().world_data();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    let mut last = String::new();
+    let mut ticks = vec![];
+    for step in 1..=560 {
+        state.step().unwrap();
+        let world = state.world();
+        let a = world.get::<Animator>(world.key(id).unwrap()).unwrap();
+        let duration = clips.clip(&a.clip).unwrap().duration;
+        let hits = world
+            .animation_events()
+            .iter()
+            .filter(|e| e.entity == id && e.name == "Footfall")
+            .count();
+        if a.clip != last {
+            eprintln!(
+                "step={step} clip={} duration={} source={duration} hits={hits}",
+                a.clip, a.duration
+            );
+            assert_eq!(hits, 1);
+            last.clone_from(&a.clip);
+        }
+        assert_eq!(duration, a.duration);
+        assert!((0.0..duration).contains(&a.time));
+        assert!(hits <= 1);
+        if hits > 0 {
+            ticks.push((step, a.clip.clone()));
+        }
+    }
+    eprintln!("footfall {ticks:?}");
+    for clip in ["Survey", "Walk", "Run"] {
+        assert!(
+            ticks.iter().filter(|(_, c)| c == clip).count() >= 2,
+            "{clip}"
+        );
+    }
+    state.stop();
+    assert_eq!(before, state.world().world_data());
+}
+
+#[test]
+#[ignore = "真实 GPU 与 XGC_WINDOWS_OUTPUT"]
+fn animator_clock_pause_at_transitions_at_three_sizes() {
+    use super::{EditorApp, EditorState};
+    use crate::app::hierarchy_tests::gpu::{frames_at, press};
+    use std::{path::PathBuf, time::Instant};
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    let id = super::EntityId::from_raw(25);
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let project = fox_project();
+        let mut state = EditorState::open(&project.0).unwrap();
+        state.select(Some(id));
+        let before = state.world().world_data();
+        state.play(Default::default()).unwrap();
+        state.pause();
+        let mut app = EditorApp::new(state, Default::default());
+        let mut frame = frames_at(w, h, Instant::now);
+        for button in ["Window", "Animation", "Walk"] {
+            press(w, &mut frame, &mut app, button, None);
+        }
+        for clip in ["Survey", "Walk", "Run"] {
+            for _ in 0..160 {
+                app.state.step().unwrap();
+                let world = app.state.world();
+                if world
+                    .get::<xgc_world::Animator>(world.key(id).unwrap())
+                    .unwrap()
+                    .clip
+                    == clip
+                {
+                    break;
+                }
+            }
+            let world = app.state.world();
+            let a = world
+                .get::<xgc_world::Animator>(world.key(id).unwrap())
+                .unwrap();
+            assert_eq!(a.clip, clip);
+            assert!(a.duration > 0.);
+            let current = format!("Game   {}   {:.3} / {:.3} s", clip, a.time, a.duration);
+            let hash = world.state_hash();
+            frame(&mut app, vec![], None);
+            let (screen, _) = frame(&mut app, vec![], Some(&out.join(format!("{clip}-{w}.png"))));
+            text(&screen, &current);
+            text(&screen, "Frame 0");
+            assert!(visible_text(&screen, "Add Event").is_none());
+            assert_eq!(app.state.world().state_hash(), hash);
+        }
+        press(w, &mut frame, &mut app, "Stop", None);
+        assert_eq!(before, app.state.world().world_data());
+    }
+}
