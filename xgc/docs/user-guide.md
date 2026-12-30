@@ -225,6 +225,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 行内改名 | 在 Hierarchy 选中后按 `F2` 或右键点目标行的 **Rename**。按 Enter 或点 **Apply Name** 提交，按 Esc 或点 **Cancel** 取消。名称可以重复，提交只作用于 **Rename #** 所列的编号。切选择、筛选或隐藏后点底栏 **Name draft** 回到原行。 |
 | 名称冲突 | 若 Inspector 先改了名称，原草稿仍可复制。取消后重新开始。先处理名称草稿再保存、换场、试玩、导出、撤销或重做场景操作、写回或还原预制体、退出。提交后可撤销，保存场景才写盘。 |
 | 临时隐藏与锁定拾取 | 层级行右侧的眼睛隐藏此分支在 Scene 的模型、粒子和手柄。指针图标保留模型，但允许点击穿到后方对象。仍能从层级选择和编辑。金色斜线表示本行设置，灰色斜线表示继承，先恢复祖先再改子项。在 **Filter** 里分别点 **Show All in Scene** 和 **Enable All Picking** 复位。 |
+| 隔离显示 | 选中三维对象，按 `Shift+H` 或右键点选中行的 **Isolate Selection**。Scene 只显示这些分支中原本可见的内容。切换选择不会改变范围。再按快捷键，或点 **Exit Isolation** 或 Scene 工具栏的蓝色眼睛退出。Game 不受影响。 |
+| 批量锁定拾取 | 右键点选中行的 **Lock Picking** 或 **Unlock Picking**。父子同时选中时只切换最外层根，子项自己的标记保持不变。仍可在层级树里选择，按 `F` 或点 Scene 工具栏取景按钮查看整组。 |
 | 作用范围 | 开关仅用于三维 Scene。Game、HUD 画布和工程数据不变。进入 Play 时沿用当前设置，在运行中换关会清空临时开关，Stop 恢复编辑时的设置。重开工程默认全部显示和可拾取。 |
 | 新建空对象 | 点 Hierarchy 标题旁的**New**，或右键点树的空白处，选**New Empty Object**。也可按 `Ctrl+Shift+N`。输入名称，按 Enter 创建，按 Esc 取消。 |
 | 添加模型 | 打开工程后，在**New**中选**Add Model**。可先在 Content Browser 选中模型，也可把模型直接拖到树的空白处。检查预览，可改名，留空沿用文件名。点**Create Object**放到场景原点，按 `F` 聚焦。 |

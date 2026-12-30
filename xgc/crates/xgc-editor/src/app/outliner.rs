@@ -303,6 +303,19 @@ impl EditorApp<'_> {
         }
         self.name_controls(ui);
         let target = self.object_filter(ui).or_else(|| self.name_target());
+        if self.tree.isolating() {
+            ui.horizontal(|ui| {
+                icon(ui, Icon::Eye, GOLD);
+                ui.colored_label(GOLD, "Isolated");
+                if ui
+                    .button("Exit Isolation")
+                    .on_hover_text("Restore Scene visibility    Shift+H")
+                    .clicked()
+                {
+                    self.toggle_isolation();
+                }
+            });
+        }
         self.tree.menu_open |= creating;
         let selected = self.state.selected();
         let reveal = target.or_else(|| selected.filter(|_| selected != self.last_selection));
@@ -425,6 +438,8 @@ impl EditorApp<'_> {
                 row::Action::Copy => self.copy_object(Some(id)),
                 row::Action::Duplicate => self.duplicate_objects(Some(id)),
                 row::Action::Group => self.group_objects(),
+                row::Action::Isolate => self.toggle_isolation(),
+                row::Action::LockPicking(locked) => self.lock_picking(locked),
                 row::Action::Rename => self.begin_name(id),
                 row::Action::Reveal => self.reveal_object(id),
                 row::Action::Root => match self.state.world().prefab_root(id) {

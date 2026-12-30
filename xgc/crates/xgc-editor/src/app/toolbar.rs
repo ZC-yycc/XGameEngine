@@ -123,6 +123,14 @@ impl EditorApp<'_> {
         if blocked {
             return;
         }
+        if m == egui::Modifiers::SHIFT
+            && pressed(Key::H)
+            && !self.state.is_playing()
+            && self.hud.is_none()
+        {
+            self.toggle_isolation();
+            return;
+        }
         if m.alt && !m.command && !m.shift && self.hud.is_none() && self.game.scene_visible {
             for (key, forward) in [(Key::ArrowLeft, false), (Key::ArrowRight, true)] {
                 if pressed(key) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, key)) {

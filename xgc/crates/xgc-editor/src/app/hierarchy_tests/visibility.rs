@@ -2,6 +2,8 @@
 use super::{egui, text, unsaved::click, EditorState, EntityId, HierarchyUi};
 use crate::app::first_frame_tests::static_project;
 
+mod isolation;
+
 fn point(out: &egui::FullOutput, ctx: &egui::Context, label: &str, picking: bool) -> egui::Pos2 {
     let p = egui::containers::panel::PanelState::load(ctx, egui::Id::new("xgc-hierarchy")).unwrap();
     egui::pos2(

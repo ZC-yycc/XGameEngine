@@ -40,6 +40,7 @@ impl BranchMask {
 pub(super) struct Flags {
     hidden: BranchMask,
     locked: BranchMask,
+    isolated: BranchMask,
 }
 impl Flags {
     fn mask(&mut self, column: Column) -> &mut BranchMask {
@@ -51,6 +52,15 @@ impl Flags {
     pub(super) fn rebuild(&mut self, rows: &[(EntityId, usize, bool)]) {
         self.hidden.rebuild(rows);
         self.locked.rebuild(rows);
+        self.isolated.rebuild(rows);
+        // 隔离结果只合入本帧的有效遮罩，手动开关仍保留在 local。
+        if !self.isolated.local.is_empty() {
+            self.hidden.affected.extend(
+                rows.iter()
+                    .map(|row| row.0)
+                    .filter(|id| !self.isolated.affected.contains(id)),
+            );
+        }
     }
 
     pub(super) fn reset_menu(&mut self, ui: &mut egui::Ui) {
@@ -61,15 +71,29 @@ impl Flags {
             let mask = self.mask(which);
             if ui
                 .add_enabled(
-                    !mask.local.is_empty(),
+                    !mask.affected.is_empty(),
                     egui::Button::new(label).frame(false),
                 )
                 .clicked()
             {
                 *mask = BranchMask::default();
+                if which == Column::Visibility {
+                    self.isolated = BranchMask::default();
+                }
                 ui.close_menu();
             }
         }
+    }
+
+    pub(super) fn is_isolated(&self) -> bool {
+        !self.isolated.local.is_empty()
+    }
+
+    pub(super) fn picking_locked(&self, state: &crate::EditorState) -> bool {
+        state
+            .world()
+            .selection_roots(&state.selection())
+            .is_ok_and(|roots| roots.iter().all(|id| self.locked.local.contains(id)))
     }
 
     pub(super) fn buttons(
@@ -109,7 +133,10 @@ impl Flags {
                 egui::Sense::click(),
             );
             let active = mask.affected.contains(&id);
-            let inherited = active && !mask.local.contains(&id);
+            let excluded = column == Column::Visibility
+                && self.is_isolated()
+                && !self.isolated.affected.contains(&id);
+            let inherited = excluded || (active && !mask.local.contains(&id));
             let hovered = response.hovered();
             let stroke = if inherited {
                 MUTED
@@ -142,7 +169,9 @@ impl Flags {
                 );
             }
             let clicked = response.clicked();
-            let hint = if inherited {
+            let hint = if excluded {
+                "Outside the isolated selection"
+            } else if inherited {
                 inherit
             } else if active {
                 turn_on
@@ -166,7 +195,10 @@ impl Tree {
         if !mask.local.remove(&id) {
             mask.local.insert(id);
         }
-        mask.rebuild(&self.rows);
+        self.flags.rebuild(&self.rows);
+    }
+    pub(in crate::app) fn isolating(&self) -> bool {
+        self.flags.is_isolated()
     }
     pub(in crate::app) fn hidden(&self) -> &HashSet<EntityId> {
         &self.flags.hidden.affected
@@ -177,10 +209,76 @@ impl Tree {
     pub(in crate::app) fn sync_flags(&mut self, state: &crate::EditorState) {
         // 层级窗口关闭后仍需跟踪重新挂接、删除和运行时换场。
         if self.saved_flags.is_some()
+            || self.isolating()
             || !self.flags.hidden.local.is_empty()
             || !self.flags.locked.local.is_empty()
         {
             self.refresh(state);
         }
+    }
+}
+
+impl super::EditorApp<'_> {
+    fn scene_roots(&mut self) -> Result<Vec<EntityId>, String> {
+        self.tree.refresh(&self.state);
+        let world = self.state.world();
+        let ids = world.selection_roots(&self.state.selection())?;
+        if ids.iter().any(|id| {
+            world.key(*id).is_none_or(|key| {
+                world.has::<super::UiElement>(key) && !world.has::<super::MeshRenderer>(key)
+            })
+        }) {
+            return Err("Select Scene objects. HUD elements use the UI canvas.".into());
+        }
+        Ok(ids)
+    }
+
+    pub(in crate::app) fn toggle_isolation(&mut self) {
+        if self.tree.isolating() {
+            self.tree.flags.isolated = BranchMask::default();
+            self.tree.flags.rebuild(&self.tree.rows);
+            self.status = Some("Scene isolation ended.".into());
+            return;
+        }
+        if self.state.is_playing() {
+            return;
+        }
+        self.status = Some(match self.scene_roots() {
+            Ok(roots) if roots.iter().all(|id| self.tree.hidden().contains(id)) => {
+                "Show a selected branch before isolating it.".into()
+            }
+            Ok(roots) => {
+                self.tree.flags.isolated.local.extend(roots);
+                self.tree.flags.rebuild(&self.tree.rows);
+                "Selection isolated in Scene. Press Shift+H to exit.".into()
+            }
+            Err(e) => e,
+        });
+    }
+
+    pub(super) fn lock_picking(&mut self, locked: bool) {
+        if self.state.is_playing() {
+            return;
+        }
+        self.status = Some(match self.scene_roots() {
+            Ok(roots) => {
+                let mask = &mut self.tree.flags.locked;
+                for root in roots {
+                    if locked {
+                        mask.local.insert(root);
+                    } else {
+                        mask.local.remove(&root);
+                    }
+                }
+                mask.rebuild(&self.tree.rows);
+                if locked {
+                    "Scene picking locked for selected branches."
+                } else {
+                    "Removed local picking locks. Ancestor locks still apply."
+                }
+                .into()
+            }
+            Err(e) => e,
+        });
     }
 }

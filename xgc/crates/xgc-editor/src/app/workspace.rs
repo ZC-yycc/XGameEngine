@@ -427,7 +427,9 @@ impl EditorApp<'_> {
         let width = ui.available_width();
         let wide = width >= 580.;
         let history = self.orbit.has_previous();
+        let isolated = self.tree.isolating();
         let budget = width
+            - if isolated { 30. } else { 0. }
             - if self.game.image.is_some() && wide {
                 58.
             } else {
@@ -531,11 +533,19 @@ impl EditorApp<'_> {
                     self.game.active = false;
                     self.immersive = !self.immersive;
                 }
+                if isolated
+                    && tool(ui, Icon::Eye, "", GOLD, true)
+                        .on_hover_text("Exit Isolation    Shift+H")
+                        .clicked()
+                {
+                    self.toggle_isolation();
+                }
                 if !self.state.is_playing()
                     && ui
-                        .add_enabled_ui(self.state.selected().is_some(), |ui| {
-                            tool(ui, Icon::Focus, "", INK, false)
-                        })
+                        .add_enabled_ui(
+                            self.state.selected().is_some() || !self.state.group().is_empty(),
+                            |ui| tool(ui, Icon::Focus, "", INK, false),
+                        )
                         .inner
                         .on_hover_text(format!("Frame Selection   {}", self.tools.keys[3]))
                         .clicked()

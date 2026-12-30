@@ -9,6 +9,8 @@ pub(super) enum Action {
     Copy,
     Duplicate,
     Group,
+    Isolate,
+    LockPicking(bool),
     Fold,
     Choose { focus: bool },
     Reveal,
@@ -220,6 +222,38 @@ impl Entry<'_> {
             {
                 action = Some(Action::Group);
                 ui.close_menu();
+            }
+            if editable && self.selected {
+                if let Some(flags) = self.flags {
+                    ui.separator();
+                    let isolate = if flags.is_isolated() {
+                        "Exit Isolation"
+                    } else {
+                        "Isolate Selection"
+                    };
+                    if ui
+                        .button(isolate)
+                        .on_hover_text("Show only the selected branches in Scene    Shift+H")
+                        .clicked()
+                    {
+                        action = Some(Action::Isolate);
+                        ui.close_menu();
+                    }
+                    let locked = flags.picking_locked(self.state);
+                    if ui
+                        .button(if locked {
+                            "Unlock Picking"
+                        } else {
+                            "Lock Picking"
+                        })
+                        .on_hover_text("Toggle picking on selected branches in Scene only")
+                        .clicked()
+                    {
+                        action = Some(Action::LockPicking(!locked));
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                }
             }
             if ui.button("Copy ID").clicked() {
                 ui.ctx().copy_text(id.to_string());
