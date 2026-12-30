@@ -168,7 +168,16 @@ impl EditorApp<'_> {
         }
         match tab {
             Tab::Hierarchy => self.hierarchy(ui),
-            Tab::Inspector => self.inspector(ui),
+            Tab::Inspector => {
+                // 只记录本面板在本帧输出的可编辑光标，避免把其他面板的搜索或游戏输入当作属性输入。
+                let previous = ui.output(|o| o.ime);
+                self.inspector(ui);
+                self.inspector_text = if ui.output(|o| o.ime.is_some() && o.ime != previous) {
+                    ui.memory(|m| m.focused())
+                } else {
+                    None
+                };
+            }
             Tab::Assets => self.assets_panel(ui),
             Tab::Log => self.diagnostics_panel(ui),
             _ => unreachable!(),

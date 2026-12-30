@@ -31,6 +31,43 @@ pub(super) fn label(id: u32, path: &str) -> Option<&'static str> {
     })
 }
 
+pub(super) fn independent(path: &str) -> bool {
+    path != "config" && label(ParticleEmitter::ID.0, path).is_some()
+}
+
+// 完整候选值由多选入口逐个合成。只检查这个独立字段，不解析或改写各对象的原文。
+// 使用运行时的限幅和区间排序判断能否原样生效，避免移动一个端点时悄悄交换另一端。
+pub(super) fn checked_value(path: &str, value: &Value) -> Result<Value, &'static str> {
+    if !independent(path) {
+        return Err("Select one emitter to edit its configuration");
+    }
+    let mut probe = ParticleEmitter::default();
+    probe
+        .set_field(path, value)
+        .map_err(|_| "Invalid particle value")?;
+    let effective = probe.resolved();
+    match path {
+        "rate" if effective.rate != probe.rate => return Err("Rate must be between 0 and 100000"),
+        "max_particles" if effective.max_particles != probe.max_particles => {
+            return Err("Max particles exceeds the simulation limit")
+        }
+        "lifetime" if effective.lifetime != probe.lifetime => {
+            return Err("Lifetime must be ordered within 0.001 to 10000 seconds")
+        }
+        "speed" if effective.speed != probe.speed => {
+            return Err("Speed must be ordered within 0 to 10000 m/s")
+        }
+        "gravity" if effective.gravity != probe.gravity => {
+            return Err("Gravity must be within -10000 to 10000 on each axis")
+        }
+        "start_color" if effective.start_color != probe.start_color => {
+            return Err("Use RGB from 0 to 64 and opacity from 0 to 1")
+        }
+        _ => (),
+    }
+    probe.get_field(path).ok_or("Unknown particle field")
+}
+
 pub(super) fn prepare(component: &mut ComponentRow) {
     for field in &mut component.fields {
         let s = &mut field.schema;

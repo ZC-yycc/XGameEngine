@@ -354,6 +354,10 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 预览只用所选发射器当前的世界变换。点 **Reset**、改选对象或进入 Play 都会结束预览。随物体移动和脚本触发的爆发效果请在 Play 中检查。
 
+要同时调整多个发射器，在层级搜索 `t:particle.emitter`，按住 `Ctrl` 选 **Torch** 和 **Campfire.Smoke**。在 **Search common properties** 搜索 **Rate per second**，展开后点 **Use #34** 采用烟雾的发射量。单选 **Torch**，用 **Tick** 和时间条核对效果。暂停预览时撤销会在原时刻重算。
+
+上面列出的八个独立字段都可批改。单改寿命或初速的一端会保留另一端。若有对象的区间会颠倒，底栏提示编号，全组不写入。可改用 **Use** 采用完整区间，或 **Reset Field** 重置这一项。调 **A** 保留各自的颜色，选色保留各自的透明度。种子输入按 `Enter` 提交，按 `Esc` 取消并保留选区。原文和曲线仍在单选时编辑。
+
 ### 制作通关镜头
 
 1. 场景中准备带世界变换的活动相机、另一台相机和粒子发射器。选择承载镜头的对象，打开 **Window → Timeline**，点 **Create Timeline**。第 0 帧使用当前活动相机。选择其他对象会切换时间轴，层级搜索 `t:animation.cutscene` 可找回。

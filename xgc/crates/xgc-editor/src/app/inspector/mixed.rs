@@ -1,5 +1,7 @@
 //! 多选仅展示共有组件。逐字段从当前世界读取，各坐标轴只写本次被修改的分量。
-use super::{egui, field_label, physics, value_editor, values, EditorApp, FieldSchema, Value};
+use super::{
+    egui, field_label, particles, physics, value_editor, values, EditorApp, FieldSchema, Value,
+};
 use crate::{app::theme::*, EditorState, FieldRow};
 use xgc_base::EntityId;
 use xgc_reflect::Component;
@@ -48,6 +50,8 @@ fn group_writable(component: u32, schema: &FieldSchema) -> bool {
         !schema.read_only
             && schema.asset.is_none()
             && physics::label(component, &schema.name).is_some()
+    } else if component == ParticleEmitter::ID.0 {
+        !schema.read_only && schema.asset.is_none() && particles::independent(&schema.name)
     } else {
         replaceable(component, schema)
     }
@@ -56,6 +60,7 @@ fn group_writable(component: u32, schema: &FieldSchema) -> bool {
 enum Change {
     Replace(Value),
     Adjust(Value),
+    Rgb([f64; 3]),
 }
 
 fn changed_axes<const N: usize>(old: &[f64; N], new: &[f64; N], base: &[f64; N]) -> [f64; N] {
@@ -67,6 +72,11 @@ impl Change {
         use Value::*;
         match self {
             Self::Replace(value) => value.clone(),
+            // 拾色器一次选定完整 RGB，即使其中某通道恰好等于第一个对象也要应用。透明度独立。
+            Self::Rgb([r, g, b]) => match current {
+                Vec4([_, _, _, a]) => Vec4([*r, *g, *b, *a]),
+                _ => current.clone(),
+            },
             Self::Adjust(value) => match (anchor, value, current) {
                 (Vec2(a), Vec2(b), Vec2(c)) => Vec2(changed_axes(a, b, c)),
                 (Vec3(a), Vec3(b), Vec3(c)) => Vec3(changed_axes(a, b, c)),
@@ -112,6 +122,9 @@ impl Edit {
                     .and_then(|key| world.get::<PhysicsBody>(key))
                     .ok_or_else(|| format!("Missing rigid body on #{id}"))?;
                 physics::checked_value(body, &schema.name, &value)
+                    .map_err(|reason| format!("#{id}: {reason}"))?
+            } else if component == ParticleEmitter::ID {
+                particles::checked_value(&schema.name, &value)
                     .map_err(|reason| format!("#{id}: {reason}"))?
             } else {
                 value
@@ -240,6 +253,7 @@ fn group_field(
         return None;
     }
     let physics = component == PhysicsBody::ID.0;
+    let particle = component == ParticleEmitter::ID.0;
     let reason = |id| {
         let body = world.key(id).and_then(|key| world.get::<PhysicsBody>(key));
         match body {
@@ -277,11 +291,20 @@ fn group_field(
                 ui.horizontal(|ui| {
                     let edited = if physics {
                         physics::draw(ui, schema, &field.value, true)
+                    } else if particle {
+                        particles::draw(ui, schema, &field.value, true)
                     } else {
                         value_editor(ui, &field.value, schema)
                     };
                     if let Some(edited) = edited {
-                        change = Some(Change::Adjust(edited));
+                        change = Some(match (&field.value, edited) {
+                            (Value::Vec4(old), Value::Vec4(v))
+                                if particle && old[..3] != v[..3] =>
+                            {
+                                Change::Rgb([v[0], v[1], v[2]])
+                            }
+                            (_, v) => Change::Adjust(v),
+                        });
                     }
                 });
             } else if let Some((id, why)) = blocked {
@@ -289,6 +312,9 @@ fn group_field(
                 ui.colored_label(MUTED, why);
             } else {
                 ui.colored_label(MUTED, "Compare only");
+                if particle && path == "config" {
+                    ui.colored_label(MUTED, "Select one emitter to edit its configuration.");
+                }
             }
             let height = ui.spacing().interact_size.y;
             egui::ScrollArea::vertical()
@@ -407,6 +433,8 @@ impl EditorApp<'_> {
                     }
                     if row.id == PhysicsBody::ID.0 {
                         physics::configure(&mut row);
+                    } else if row.id == ParticleEmitter::ID.0 {
+                        particles::prepare(&mut row);
                     }
                     if !row.name.to_lowercase().contains(&q) {
                         row.fields.retain(|f| {

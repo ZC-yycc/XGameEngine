@@ -89,6 +89,15 @@ impl EditorApp<'_> {
         if self.prompt.is_none() && self.cancel_name_key(ctx) {
             return;
         }
+        // Esc 在布局前已释放输入焦点。仍要让属性控件读到它，不能同时清空搜索或选区。
+        if self
+            .inspector_text
+            .take()
+            .is_some_and(|id| ctx.memory(|m| m.had_focus_last_frame(id)))
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            return;
+        }
         use egui::Key;
         let pressed = |k| {
             ctx.input(|i| {
