@@ -249,7 +249,8 @@ mod tests {
             ));
         }
         // 相机向 -Z 看，右侧实体也可能把影子投进视口。偏置恰好让它落在远级上界。
-        let list = crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 2.0);
+        let list =
+            crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 2.0, &Default::default());
         assert_eq!(list.len(), 1);
         assert_eq!(&*list.items[0].model, "builtin://triangle");
         let mut meshes = MeshCache::new(".");
@@ -263,7 +264,8 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(full.max, [120.5, 0.5, 0.5]);
-        let empty = crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 1.0);
+        let empty =
+            crate::draw::build_draw_list_for_camera(&world, [0.0; 3], 1.0, &Default::default());
         assert!(crate::shot::model_bounds(&world, &mut meshes, Some(&empty))
             .unwrap()
             .is_none());

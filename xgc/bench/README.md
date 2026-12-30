@@ -164,6 +164,18 @@ python -B -X utf8 bench/engines/analyze.py grid
 
 本机结果与适用范围见[实测记录](../../Docs/决策记录.md#三引擎实窗负载)。快档 CPU 提交预算和六场景验收仍各自独立。
 
+### 只测 XGC 并行
+
+在 `xgc/` 构建上面的 Release 示例，安装 Python 和 Pillow 即可。下列命令只启动 XGC，短测用于筛选线程数，正式测量另起新进程。每轮反转各配置的先后顺序，首个配置须为 1。重复运行时换一个批名。
+
+```powershell
+python -B -X utf8 bench/engines/parallel.py sweep 10000d 50000 100000s 1000000b --threads 1 2 4 8 16 --rounds 1 --warm 12 --frames 36
+python -B -X utf8 bench/engines/parallel.py xgc-parallel 1000 10000 20000 30000 40000 50000 60000d 75000s 100000s 100000b 200000b 500000b 1000000b --threads 1 8 16 --rounds 5 --warm 24 --frames 100
+python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --rounds 5 --warm 24 --frames 100
+```
+
+[脚本](engines/parallel.py)逐进程设置 `XGC_THREADS` 并校验程序哈希、设备、定相位 PNG、绘制次数和每帧实际工作的绘制线程数。计数为零表示没有向池派发工作，含单线程、小场景和批量档预热后的缓存命中。输出在 `bench/engines/results/<批名>/`。`samples.jsonl` 保留原始微秒数与参与线程数，`summary.csv` 的 `paired_fps_pct` 先对同一轮的 FPS 求相对单线程的百分比，再跨轮取中位数。使用独立播放器时见[启动方式](../docs/user-guide.md#6-独立游戏与播放器xgc-player)。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

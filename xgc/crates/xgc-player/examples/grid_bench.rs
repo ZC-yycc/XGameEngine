@@ -44,6 +44,7 @@ impl ApplicationHandler for Screen {
 fn main() {
     assert!(!std::hint::black_box(cfg!(debug_assertions)));
     let dir = PathBuf::from(std::env::var_os("GRID_DIR").unwrap());
+    let threads = xgc_player::parallel_threads().unwrap();
     let mut events = EventLoop::new().unwrap();
     let mut screen = Screen::default();
     events.pump_app_events(Some(Duration::ZERO), &mut screen);
@@ -80,7 +81,10 @@ fn main() {
     surface.configure(&device, &config);
     fs::write(
         dir.join("device.txt"),
-        format!("{} {:?} {W}x{H} vsync=0", info.name, info.backend),
+        format!(
+            "{} {:?} {W}x{H} vsync=0 threads={threads}",
+            info.name, info.backend
+        ),
     )
     .unwrap();
     let gpu = GpuContext::from_arc(Arc::new(device), Arc::new(queue), info, 1);
@@ -88,6 +92,8 @@ fn main() {
 
     for line in fs::read_to_string(dir.join("plan.txt")).unwrap().lines() {
         let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_parallel_threads(threads).unwrap();
+        assert_eq!(renderer.parallel_threads(), threads);
         renderer.apply_project_settings(
             &gpu,
             RenderSettings {
@@ -144,6 +150,7 @@ fn main() {
         let setup = start.elapsed().as_micros();
         let mut stamps = Vec::with_capacity(samples + 1);
         let mut updates = Vec::with_capacity(samples);
+        let mut workers = Vec::with_capacity(samples);
         for frame in 0..=warm + samples {
             let now = Instant::now();
             let capture = frame == warm + samples;
@@ -177,6 +184,9 @@ fn main() {
                 .unwrap();
             assert_eq!((stats.draws, stats.culled_instances), (n, 0));
             assert_eq!(stats.directional_shadow_draw_calls + stats.ui_draws, 0);
+            if frame >= warm && !capture {
+                workers.push(renderer.last_view_workers());
+            }
             if capture {
                 assert_eq!(window.inner_size(), PhysicalSize::new(W, H));
                 let pixels = gpu.read_texture_rgba8(&target.texture, W, H).unwrap();
@@ -194,6 +204,11 @@ fn main() {
                     writeln!(csv, "{},{}", (pair[1] - pair[0]).as_micros(), us).unwrap();
                 }
                 fs::write(path.with_extension("csv"), csv).unwrap();
+                fs::write(
+                    path.with_extension("workers"),
+                    serde_json::to_vec(&workers).unwrap(),
+                )
+                .unwrap();
             }
             window.pre_present_notify();
             target.present();

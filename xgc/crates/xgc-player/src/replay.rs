@@ -220,10 +220,12 @@ pub fn run_headless(
         runner,
         meshes,
         input: map,
+        threads,
     } = loaded.runner(trust, true, xgc_store::DataScope::Automation)?;
     let mut view = if replay.has_captures() {
         let settings = loaded.source.render_settings();
-        let renderer = xgc_render::Renderer::for_game(meshes, runner.world(), settings);
+        let mut renderer = xgc_render::Renderer::for_game(meshes, runner.world(), settings);
+        renderer.set_parallel_threads(threads)?;
         let context =
             GpuContext::headless().map_err(|err| format!("无头 GPU 初始化失败：{err}"))?;
         replay.record_gpu(&context)?;

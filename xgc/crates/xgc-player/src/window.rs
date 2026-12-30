@@ -91,17 +91,16 @@ impl PlayerApp {
             runner,
             meshes,
             mut input,
+            threads,
         } = loaded.runner(trust, true, scope)?;
         self.render_settings = loaded.source.render_settings();
         self.project_quality = self.render_settings.1;
         self.render_settings.1 = runner.preferences().render_quality(self.project_quality);
         self.settings = xgc_host::window::SettingsMenu::new(&runner, &mut input);
         self.input_map = input;
-        self.renderer = Some(Renderer::for_game(
-            meshes,
-            runner.world(),
-            self.render_settings,
-        ));
+        let mut renderer = Renderer::for_game(meshes, runner.world(), self.render_settings);
+        renderer.set_parallel_threads(threads)?;
+        self.renderer = Some(renderer);
         self.clock = Some(FixedStepClock::new(runner.fixed_dt()));
         self.runner = Some(runner);
         Ok(())

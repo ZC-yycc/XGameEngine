@@ -129,7 +129,8 @@ impl Renderer {
         };
         let mut best = 1.0;
         let mut hit = None;
-        let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        // 拾取不计入最近一次视图绘制的工作线程数。
+        let mut list = build_draw_list_for_camera(world, eye, self.lod_bias, &Default::default());
         // 先排除不可拾取项，最近命中才能穿过前景落到下一层。
         list.retain_entities(include);
         animated_pose::resolve(&mut self.meshes, &mut list, &mut self.animated_poses)?;

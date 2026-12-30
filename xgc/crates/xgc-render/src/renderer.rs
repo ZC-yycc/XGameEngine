@@ -82,6 +82,7 @@ pub struct ViewTargets {
 }
 
 pub struct Renderer {
+    pub(crate) workers: crate::workers::RenderWorkers,
     targets: ViewTargets,
     cache: RenderCache,
     pub(crate) visibility: super::visibility::Visibility,
@@ -168,6 +169,7 @@ fn scissor_rect(clip: [f32; 4], viewport: [f32; 2]) -> Option<[u32; 4]> {
 impl Renderer {
     pub fn new(meshes: MeshCache) -> Self {
         Self {
+            workers: Default::default(),
             targets: ViewTargets::default(),
             cache: RenderCache::new(),
             visibility: Default::default(),
@@ -273,6 +275,7 @@ impl Renderer {
         selected: Option<xgc_base::EntityId>,
         hidden: Option<&std::collections::HashSet<xgc_base::EntityId>>,
     ) -> Result<Arc<DrawList>, GpuError> {
+        self.workers.begin_view();
         let hidden = hidden.filter(|ids| !ids.is_empty());
         // 静态缓存的键不含编辑器显隐。过滤后的列表不能复用完整批次，也不能回流到游戏。
         let cacheable = hidden.is_none() && static_draw_world(world);
@@ -290,7 +293,7 @@ impl Renderer {
         if self.static_draw_cache.take().is_some() {
             self.prefetch_scan.invalidate();
         }
-        let mut list = build_draw_list_for_camera(world, eye, self.lod_bias);
+        let mut list = build_draw_list_for_camera(world, eye, self.lod_bias, &self.workers);
         if let Some(hidden) = hidden {
             list.retain_entities(|id| !hidden.contains(&id));
         }
@@ -491,6 +494,7 @@ impl Renderer {
         };
         let cpu_list = owned_cpu.as_ref().unwrap_or(list);
         let mut request = InstancedRequest {
+            workers: &self.workers,
             view: scene_view,
             sample_count,
             format,

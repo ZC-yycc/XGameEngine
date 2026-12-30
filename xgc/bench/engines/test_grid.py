@@ -7,9 +7,24 @@ from unittest.mock import patch
 
 import run
 from analyze import summarize
+from parallel import check_workers, paired_delta
 
 
 class GridTests(unittest.TestCase):
+    def test_parallel_frames_must_use_the_requested_path(self):
+        check_workers("50000-1", [3, 4], 4, 2)
+        check_workers("1000000-2", [0, 0], 4, 2)
+        for key, counts, threads in [("50000-0", [0, 1], 4), ("50000-1", [2, 2], 1),
+                                     ("1000-1", [0, 1], 4), ("1000000-2", [4, 4], 4),
+                                     ("50000-1", [3], 4), ("50000-0", [4, 5], 4)]:
+            with self.assertRaises(ValueError):
+                check_workers(key, counts, threads, 2)
+
+    def test_pair_rounds_before_taking_median(self):
+        base = [dict(fps=x) for x in (10, 20, 30)]
+        parallel = [dict(fps=x) for x in (20, 10, 33)]
+        self.assertEqual(paired_delta(base, parallel), 10)
+
     def test_keep_both_players_with_identical_filenames(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

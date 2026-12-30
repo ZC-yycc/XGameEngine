@@ -65,7 +65,7 @@ def cpu_times(handle):
     return system[1] + system[2], system[0], process[2] + process[3]
 
 
-def run(folder, engine, cases, timeout):
+def run(folder, engine, cases, timeout, threads=None):
     folder.mkdir(parents=True)
     (folder / "plan.txt").write_bytes(cases.encode())
     player = PROGRAMS[engine]
@@ -77,8 +77,11 @@ def run(folder, engine, cases, timeout):
         args += ["--rendering-driver", "vulkan", "--log-file", folder / "player.log"]
     begin = time.monotonic()
     print(folder.name, time.strftime("%H:%M:%S"), flush=True)
+    env = dict(os.environ, GRID_DIR=str(folder))
+    if engine == "xgc":
+        env["XGC_THREADS"] = str(threads or 1)
     with (folder / "console.log").open("wb") as log:
-        with subprocess.Popen(args, cwd=player.parent, env=dict(os.environ, GRID_DIR=str(folder)),
+        with subprocess.Popen(args, cwd=player.parent, env=env,
                               stdout=log, stderr=subprocess.STDOUT) as child:
             # 只读当前子进程的工作集峰值（跨档累计，包含初始化与回读）。
             handle = ctypes.c_void_p(int(child._handle))
@@ -100,6 +103,8 @@ def run(folder, engine, cases, timeout):
     print(device, flush=True)
     if not all(item in device.lower() for item in ("1280x720", "vulkan", "vsync=0")):
         raise ValueError(device)
+    if threads is not None and f"threads={threads}" not in device.split():
+        raise ValueError(f"播放器未确认请求的 {threads} 线程配置")
     report = {"device": device, "peak_mib": peak / 2**20, "cases": {},
               "cpu_pct": 100 * active / total, "other_pct": 100 * (total - idle - active) / total}
     for line in cases.splitlines():
@@ -113,6 +118,7 @@ def run(folder, engine, cases, timeout):
               f"{result['p95']:6.2f} {result['p99']:6.2f} update {result['updates']:6.2f} "
               f"draws {result['draws']} setup {result['setup']:.0f}", flush=True)
     (folder / "report.json").write_text(json.dumps(report, indent=2))
+    return report
 
 
 def main():

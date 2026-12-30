@@ -59,6 +59,7 @@ mod texture_data;
 mod tone;
 mod ui_draw;
 mod visibility;
+mod workers;
 
 pub use assets::{MeshCache, MODEL_CACHE_BUDGET_BYTES};
 pub use bloom::{BLOOM_LEVELS, BLOOM_WEIGHTS};

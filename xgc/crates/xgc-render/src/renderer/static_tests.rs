@@ -17,6 +17,60 @@ fn fixture(red: f32) -> (World, xgc_base::EntityKey) {
 }
 
 #[test]
+fn parallel_extraction_preserves_order_and_observes_cache_and_writes() {
+    let (mut world, key) = fixture(0.25);
+    // 两种列布局和不足一块的尾部。每个位置不同，错序或漏项都会改变结果。
+    for i in 1..10_003 {
+        let transform = GlobalTransform {
+            position: [i as f32, 1.0, -2.0],
+            ..GlobalTransform::default()
+        };
+        let model = MeshRenderer {
+            model: "builtin://cube".into(),
+        };
+        if i % 2 == 0 {
+            world.spawn((transform, model));
+        } else {
+            world.spawn((transform, model, Material::default()));
+        }
+    }
+    let mut serial = Renderer::new(MeshCache::new("."));
+    let mut parallel = Renderer::new(MeshCache::new("."));
+    assert_eq!(serial.parallel_threads(), 1);
+    parallel.set_parallel_threads(4).unwrap();
+    for invalid in [0, 65] {
+        assert!(parallel.set_parallel_threads(invalid).is_err());
+        assert_eq!(parallel.parallel_threads(), 4);
+    }
+    for red in [0.25, 0.75] {
+        world.get_mut::<Material>(key).unwrap().base_color[0] = red;
+        let a = serial.prepared_list(&world, [0.0; 3], None, None).unwrap();
+        let b = parallel
+            .prepared_list(&world, [0.0; 3], None, None)
+            .unwrap();
+        assert_eq!(a.len(), 10_003);
+        assert!(a == b);
+        assert_eq!(serial.last_view_workers(), 0);
+        assert!((1..=4).contains(&parallel.last_view_workers()));
+        let cached = parallel
+            .prepared_list(&world, [1.0; 3], None, None)
+            .unwrap();
+        assert!(Arc::ptr_eq(&b, &cached));
+        assert_eq!(parallel.last_view_workers(), 0);
+    }
+    parallel.set_parallel_threads(1).unwrap();
+    let selection = world.entity(key);
+    let a = serial
+        .prepared_list(&world, [0.0; 3], selection, None)
+        .unwrap();
+    let b = parallel
+        .prepared_list(&world, [0.0; 3], selection, None)
+        .unwrap();
+    assert!(a == b);
+    assert_eq!(parallel.last_view_workers(), 0);
+}
+
+#[test]
 fn static_list_survives_camera_motion_but_not_selection() {
     let mut renderer = Renderer::new(MeshCache::new("."));
     let (mut world, key) = fixture(0.2);
