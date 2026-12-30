@@ -56,6 +56,12 @@ impl EditorApp<'_> {
         self.windows.begin_frame(ctx.screen_rect().width());
         #[cfg(windows)]
         self.poll_export(ctx);
+        if let Some(play) = &mut self.state.play {
+            play.settings.preview_input(
+                ctx,
+                !self.immersive && self.windows.visible(Tab::GameSettings),
+            );
+        }
         if self.original_color != self.state.selected() || self.state.is_playing() {
             self.original_color = None;
         }
@@ -71,6 +77,9 @@ impl EditorApp<'_> {
             .frame(frame(BAR, 8., 2.))
             .show(ctx, |ui| self.toolbar(ui))
             .inner;
+        if !self.state.is_playing() {
+            self.windows.close(Tab::GameSettings);
+        }
         if self
             .comparison
             .as_ref()
@@ -180,14 +189,6 @@ impl EditorApp<'_> {
         );
         self.finish_reference_click(ctx);
         self.scene_prompt(ctx);
-        if let Some(play) = &mut self.state.play {
-            if play.settings.is_open() {
-                play.settings.show(ctx, &mut play.runner, &mut play.input);
-                if !play.settings.is_open() {
-                    ctx.request_repaint();
-                }
-            }
-        }
     }
 
     // 宽屏从右向左分配工具，剩余区域仍使用主工作区唯一的双视图和游戏时钟。

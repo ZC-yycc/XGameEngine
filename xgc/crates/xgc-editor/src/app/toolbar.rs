@@ -89,13 +89,7 @@ impl EditorApp<'_> {
             || self.tree.menu_open
             || self.gizmo.is_some();
         // 游戏画面已取得按键时，仍允许用原快捷键停止试玩。编辑文本、弹窗和拖动期间不抢键。
-        if !blocked
-            && !self
-                .state
-                .play
-                .as_ref()
-                .is_some_and(|p| p.settings.is_open())
-        {
+        if !blocked {
             if game_focus && m.shift && !m.command && !m.alt && pressed(Key::Escape) {
                 ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Escape));
                 self.game.release_focus(ctx);
@@ -430,6 +424,9 @@ impl EditorApp<'_> {
 
     fn toggle_play(&mut self, ctx: &egui::Context) {
         if self.state.is_playing() {
+            if !self.preview_ready() {
+                return;
+            }
             self.state.stop();
             self.status = Some("Stopped".to_string());
         } else {
@@ -533,20 +530,18 @@ impl EditorApp<'_> {
         {
             self.toggle_play(ui.ctx());
         }
-        if let Some(play) = &mut self.state.play {
-            if tool(
+        if self.state.is_playing()
+            && tool(
                 ui,
                 Icon::Details,
                 "Game Settings",
                 INK,
-                play.settings.is_open(),
+                self.windows.visible(super::windows::Tab::GameSettings),
             )
             .on_hover_text("Saved to this project's Play preview only")
             .clicked()
-            {
-                play.settings.open(&mut play.runner);
-                self.play_audio.clear();
-            }
+        {
+            self.open_game_settings();
         }
     }
 }

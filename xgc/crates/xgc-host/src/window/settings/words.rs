@@ -130,13 +130,39 @@ pub(super) const PRESS: Words = [
     "Нажмите клавишу",
 ];
 pub(super) const CANCEL: Words = ["取消", "取消", "Cancel", "キャンセル", "취소", "Отмена"];
+pub(super) const GENERAL: Words = ["常规", "一般", "General", "一般", "일반", "Основные"];
+pub(super) const RESET_KEYS: Words = [
+    "恢复键位",
+    "還原鍵位",
+    "Reset keys",
+    "キーを戻す",
+    "키 초기화",
+    "Сброс клавиш",
+];
+pub(super) const RESET_ONE: Words = ["还原", "還原", "Revert", "戻す", "복원", "Вернуть"];
+pub(super) const SCOPE: Words = [
+    "全部重置会恢复语言、音量、画质和键位。保存后生效。",
+    "全部重設會還原語言、音量、畫質和鍵位。儲存後生效。",
+    "Reset all restores language, volume, graphics and keys on save.",
+    "すべてリセットすると言語・音量・画質・キーが保存時に初期設定に戻ります。",
+    "모두 초기화하면 저장 시 언어, 음량, 화질과 키가 기본값으로 돌아갑니다.",
+    "Полный сброс вернёт язык, громкость, графику и клавиши к исходным значениям после сохранения.",
+];
+pub(super) const KEY_SCOPE: Words = [
+    "只恢复键位。鼠标、组合键和备用键保留。",
+    "只還原鍵位。滑鼠、組合鍵和備用鍵保留。",
+    "Reset keys restores primary keys only. Mouse, chords and alternate keys stay in place.",
+    "主キーだけを戻します。マウス・組み合わせ・予備キーは維持されます。",
+    "기본 키만 초기화합니다. 마우스, 조합 키, 보조 키는 유지됩니다.",
+    "Сброс клавиш вернёт только основные клавиши. Мышь, сочетания и запасные клавиши сохранятся.",
+];
 pub(super) const RESET: Words = [
-    "恢复默认",
-    "還原預設值",
-    "Reset defaults",
-    "初期設定に戻す",
-    "기본값 복원",
-    "Сбросить",
+    "全部重置",
+    "全部重設",
+    "Reset all",
+    "すべてリセット",
+    "모두 초기화",
+    "Полный сброс",
 ];
 pub(super) const APPLY: Words = ["保存", "儲存", "Save", "保存", "저장", "Сохранить"];
 pub(super) const BROKEN: Words = [
@@ -339,6 +365,11 @@ mod tests {
                     KEYS,
                     PRESS,
                     CANCEL,
+                    GENERAL,
+                    RESET_KEYS,
+                    RESET_ONE,
+                    SCOPE,
+                    KEY_SCOPE,
                     RESET,
                     APPLY,
                     BROKEN,

@@ -392,17 +392,7 @@ impl EditorApp<'_> {
         } else {
             game.image = None;
         }
-        game.input(
-            ui,
-            start,
-            playing
-                && self.prompt.is_none()
-                && !self
-                    .state
-                    .play
-                    .as_ref()
-                    .is_some_and(|p| p.settings.is_open()),
-        );
+        game.input(ui, start, playing && self.prompt.is_none());
         if gizmos {
             self.open_tab(super::windows::Tab::Gizmos);
         }

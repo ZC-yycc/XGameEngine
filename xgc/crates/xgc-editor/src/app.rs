@@ -692,16 +692,6 @@ impl<'a> EditorApp<'a> {
             self.play_input = WindowInput::default();
             return;
         }
-        if self
-            .state
-            .play
-            .as_ref()
-            .is_some_and(|play| play.settings.is_open())
-        {
-            self.last_play_update = None;
-            self.play_input = WindowInput::default();
-            return;
-        }
         self.play_input
             .set_display(self.game.size, self.game.visible_image());
         if self.game.focused {

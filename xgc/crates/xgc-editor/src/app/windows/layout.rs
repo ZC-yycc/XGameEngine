@@ -56,7 +56,11 @@ impl Layout {
             fraction: app.game.fraction,
             log: app.diagnostics.open,
             content: app.content_open,
-            groups: app.windows.groups.clone(),
+            groups: {
+                let mut groups = app.windows.groups.clone();
+                groups.remove(super::Tab::GameSettings);
+                groups
+            },
             columns: app.windows.layout.columns,
         }
     }
@@ -99,6 +103,7 @@ impl Layout {
         app.windows.change = None;
         app.precise.floating = false;
         let mut groups = self.groups;
+        groups.remove(super::Tab::GameSettings);
         if app.state.current_scene().is_none() {
             groups.standalone();
         } else {

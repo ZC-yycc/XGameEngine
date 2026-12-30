@@ -9,6 +9,16 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 预览偏好
+
+沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试，核对三档 `general`、`keys`、`shared`、`bottom`。在 Ridge 把互动键改成 D，检查水平正向、底部停靠和单步。模拟退出、停止、写入失败及原地重试，确认作者输入表不变。核对 LanternHarbor 的 `player-general` 和 `player-keys` 各六张，检查每种文字、正负方向及取消按钮。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture play_settings_
+```
+
+再跑[玩家设置实窗](../README.md#玩家设置)，核对六次语言保存、动作、轴和预览分区。
+
 ## 暂停字段对照
 
 沿用[游戏画幅](#游戏画幅与安全区)的工程和目录，运行下列测试。Ridge 选 Courier，暂停单步，在三档核对 `paused`、`compare`、`all`、`next` 与 `stop`。观察位置变化与运行时新增的速度，不把新增字段补成编辑默认值。锁定后换选择、搜索和复制两侧值。切场后同一编号也不能复制原场景中的值。

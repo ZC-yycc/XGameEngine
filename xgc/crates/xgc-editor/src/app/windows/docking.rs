@@ -423,6 +423,7 @@ impl EditorApp<'_> {
             Tab::Preferences => self.preferences(ui),
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::Gizmos => self.gizmos_panel(ui),
+            Tab::GameSettings => self.game_settings(ui),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),
             Tab::Copy => self.project_copy(ui),

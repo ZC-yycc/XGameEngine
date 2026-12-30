@@ -173,32 +173,9 @@ pub fn binding_labels(map: &InputMap) -> std::collections::BTreeMap<String, Stri
             .iter()
             .find(|b| matches!(b, Binding::Key(_)))
             .or_else(|| bindings.first());
-        let label = match first {
-            None => return,
-            Some(Binding::Key(key)) => key_label(*key),
-            Some(Binding::Mouse(button)) => match button {
-                xgc_sim::MouseButton::Left => "LMB",
-                xgc_sim::MouseButton::Right => "RMB",
-                xgc_sim::MouseButton::Middle => "MMB",
-            }
-            .to_owned(),
-            Some(Binding::Combo(combo)) => {
-                let mut keys = Vec::new();
-                if combo.control {
-                    keys.push("Ctrl");
-                }
-                if combo.alt {
-                    keys.push("Alt");
-                }
-                if combo.shift {
-                    keys.push("Shift");
-                }
-                let main = key_label(combo.key);
-                keys.push(&main);
-                keys.join("+")
-            }
-        };
-        result.insert(name, label);
+        if let Some(binding) = first {
+            result.insert(name, binding_label(binding));
+        }
     };
     for (name, keys) in &map.actions {
         collect(name.clone(), keys);
@@ -208,6 +185,33 @@ pub fn binding_labels(map: &InputMap) -> std::collections::BTreeMap<String, Stri
         collect(format!("{name}-"), &axis.negative);
     }
     result
+}
+
+pub(crate) fn binding_label(binding: &Binding) -> String {
+    match binding {
+        Binding::Key(key) => key_label(*key),
+        Binding::Mouse(button) => match button {
+            xgc_sim::MouseButton::Left => "LMB",
+            xgc_sim::MouseButton::Right => "RMB",
+            xgc_sim::MouseButton::Middle => "MMB",
+        }
+        .to_owned(),
+        Binding::Combo(combo) => {
+            let mut keys = Vec::new();
+            if combo.control {
+                keys.push("Ctrl");
+            }
+            if combo.alt {
+                keys.push("Alt");
+            }
+            if combo.shift {
+                keys.push("Shift");
+            }
+            let main = key_label(combo.key);
+            keys.push(&main);
+            keys.join("+")
+        }
+    }
 }
 
 pub(crate) fn key_label(code: KeyCode) -> String {

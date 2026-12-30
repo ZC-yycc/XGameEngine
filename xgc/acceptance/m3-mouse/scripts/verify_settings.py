@@ -25,12 +25,14 @@ def operate(exe, home, game, steps, preview=False):
     with test_window(exe, home, game, caption=caption) as (proc, hwnd, guard, post, click):
         if preview:
             click(415, 55)  # Play
-            click(704, 55)
+            click(725, 55)
         else:
             click(31, 11)
         for step in steps:
             if isinstance(step, tuple):
                 click(*step)
+            elif callable(step):
+                step()
             else:
                 guard()
                 vk = ord(step)
@@ -70,17 +72,17 @@ def main():
     manifest.write_text(text.replace(game_id, second), encoding="utf8")
     before = [snapshot(folder) for folder in (source, package, other)]
 
-    save, reset, cancel = (840, 602), (450, 602), (732, 602)
+    save, reset, cancel = (840, 572), (450, 572), (732, 572)
     defaults = dict(version=1, language="zh-CN", volume=100, quality=None, bindings=[])
     actions = [dict(target={"Action": "Interact"}, key="KeyJ"),
                dict(target={"Positive": "MoveX"}, key="KeyL")]
     expected = dict(defaults, language="ru", quality="Low", bindings=actions)
-    operate(player, a, package, [(810, 224), (575, 339), (459, 423), "J", (459, 486), "L", save])
+    operate(player, a, package, [(810, 253), (575, 369), (855, 144), (459, 263), "J", (459, 329), "L", save])
     require(settings(a, game_id) == expected, "初次保存的语言、画质、动作或轴不符")
     operate(player, a, source, [reset, cancel, (31, 11), save])
     require(settings(a, game_id) == expected, "原生工程重开或取消时丢失覆盖项")
     require(snapshot(source) == before[0], "播放器改写了原生工程")
-    operate(editor, a, source, [(810, 185), (832, 341), save], preview=True)
+    operate(editor, a, source, [(1188, 245), (1213, 403), (1213, 671)], preview=True)
     # 编辑器以可编辑方式打开工程，允许它首次创建空的进程锁。玩家包始终逐文件比对。
     lock = source / ".xgc-project.lock"
     if lock.is_file() and lock.name not in before[0]:
@@ -88,7 +90,19 @@ def main():
         before[0][lock.name] = sha(lock)
     preview = dict(defaults, language="en", quality="High")
     require(settings(a, game_id, True) == preview, "Play 继承了玩家改键或无法保存")
-    operate(player, b, package, [save])
+    # 同一进程反复打开，逐项核对每次保存后的磁盘语言及其余默认项。
+    def check_language(code):
+        def check():
+            require(settings(b, game_id) == dict(defaults, language=code), f"{code} 保存异常")
+        return check
+
+    steps = []
+    for index, code in enumerate(["zh-TW", "en", "ja", "ko", "ru", "zh-CN"]):
+        if index:
+            steps.append((31, 11))
+        slot = (index + 1) % 6
+        steps.extend([(465 + 171 * (slot % 3), 216 + 37 * (slot // 3)), save, check_language(code)])
+    operate(player, b, package, steps)
     operate(player, a, other, [save])
     require(settings(b, game_id) == settings(a, second) == defaults, "跨游戏或跨用户污染")
     require(settings(a, game_id) == expected, "另一进程修改了原设置")
