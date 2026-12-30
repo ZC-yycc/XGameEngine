@@ -172,21 +172,26 @@ impl ScriptedRunner {
         self.last_save = None;
         let dt = self.simulation.fixed_dt();
         let mut native_error = None;
-        let frame = self
-            .simulation
-            .advance_with(Vec::new(), |world| {
-                self.runtime.run_frame(world, dt);
-                if let Some(native) = &mut self.native {
-                    if !self.runtime.has_frame_error() {
-                        native_error = native.run(world, dt).err();
+        let paused = self.runtime.game_paused();
+        let frame = if paused {
+            self.simulation
+                .advance_paused(|world| self.runtime.run_frame(world, 0.))
+        } else {
+            self.simulation
+                .advance_with(Vec::new(), |world| {
+                    self.runtime.run_frame(world, dt);
+                    if let Some(native) = &mut self.native {
+                        if !self.runtime.has_frame_error() {
+                            native_error = native.run(world, dt).err();
+                        }
                     }
-                }
-            })
-            .map_err(|err| {
-                self.audio.clear_samples();
-                self.runtime.discard_save_requests();
-                format!("运行失败：{err:?}")
-            })?;
+                })
+                .map_err(|err| {
+                    self.audio.clear_samples();
+                    self.runtime.discard_save_requests();
+                    format!("运行失败：{err:?}")
+                })?
+        };
         if let Some(err) = self.runtime.take_error().or(native_error) {
             self.runtime.take_scene_request();
             self.runtime.take_particle_bursts();
@@ -194,15 +199,21 @@ impl ScriptedRunner {
             self.audio.clear_samples();
             return Err(format!("第 {} 帧运行失败：{err}", frame + 1));
         }
-        apply_root_motion(self.simulation.world_mut(), dt, &self.root_motion);
-        for (entity, count) in self.runtime.take_particle_bursts() {
-            self.particles.request_burst(entity, count);
+        if !paused {
+            apply_root_motion(self.simulation.world_mut(), dt, &self.root_motion);
+            for (entity, count) in self.runtime.take_particle_bursts() {
+                self.particles.request_burst(entity, count);
+            }
+            self.particles.update(dt, self.simulation.world());
+        } else {
+            // 暂停期间不累积待恢复时集中播放的爆发。
+            self.runtime.take_particle_bursts();
         }
-        self.particles.update(dt, self.simulation.world());
         self.audio.update(
             &mut self.runtime,
             self.simulation.world(),
             self.preferences.volume,
+            paused,
         );
         self.apply_frame_end_requests();
         Ok(frame)

@@ -30,7 +30,7 @@ impl EditorApp<'_> {
         if self.windows.reference_return.is_none()
             || self.state.is_playing()
             || !tool(ui, Icon::Undo, "Back to references", BLUE, false).clicked()
-            || !self.model_ready()
+            || !self.resource_ready()
         {
             return;
         }

@@ -6,7 +6,7 @@ use eframe::egui::{self, RichText, Ui};
 mod reader;
 pub(super) use reader::Reader;
 
-fn status(ui: &mut Ui, script: &ScriptPreview) -> Option<usize> {
+pub(super) fn status(ui: &mut Ui, script: &ScriptPreview) -> Option<usize> {
     let line = script
         .error
         .as_ref()

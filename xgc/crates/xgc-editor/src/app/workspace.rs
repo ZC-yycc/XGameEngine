@@ -355,12 +355,10 @@ impl EditorApp<'_> {
             let order = self.windows.pending_order();
             let settings = self.windows.pending_settings();
             let name = self.pending_name();
-            if self.windows.pending_model()
-                && ui
-                    .button(RichText::new("Model draft").color(GOLD))
-                    .clicked()
-            {
-                self.open_tab(Tab::Resources);
+            if let Some((label, _)) = self.windows.pending_resource() {
+                if ui.button(RichText::new(label).color(GOLD)).clicked() {
+                    self.open_tab(Tab::Resources);
+                }
             }
             if name && ui.button(RichText::new("Name draft").color(GOLD)).clicked() {
                 self.show_name();

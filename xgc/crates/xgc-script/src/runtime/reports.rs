@@ -8,6 +8,7 @@ pub enum ScriptHook {
     Start,
     Update,
     FixedUpdate,
+    PausedUpdate,
     Destroy,
     CollisionEnter,
     CollisionExit,

@@ -184,3 +184,82 @@ impl ProjectSession {
         Ok(())
     }
 }
+
+/// 让编辑器按失败阶段保留草稿并给出可执行的提示。
+#[derive(Debug, PartialEq, Eq)]
+pub enum ScriptIssue {
+    Name,
+    Project,
+    Directory,
+    Exists,
+    Metadata,
+    Write,
+}
+
+impl ProjectSession {
+    /// 普通 Lua 源文件直接按相对路径引用，不接管同名遗留元数据。
+    pub fn script_directory(&self) -> std::result::Result<String, ScriptIssue> {
+        normalize_project_relative(&self.manifest.content.scripts)
+            .map_err(|_| ScriptIssue::Directory)
+    }
+
+    pub fn script_path(&self, name: &str) -> std::result::Result<String, ScriptIssue> {
+        let stem = name.strip_suffix(".lua").unwrap_or(name);
+        if stem.starts_with('.')
+            || stem.contains(['/', '\\'])
+            || stem.trim() != stem
+            || normalize_project_relative(stem).as_deref() != Ok(stem)
+        {
+            return Err(ScriptIssue::Name);
+        }
+        Ok(format!("{}/{stem}.lua", self.script_directory()?))
+    }
+
+    pub fn create_script(
+        &self,
+        name: &str,
+        source: &str,
+    ) -> std::result::Result<String, ScriptIssue> {
+        let relative = self.script_path(name)?;
+        let (_lock, current) = self
+            .lock_current_project()
+            .map_err(|_| ScriptIssue::Project)?;
+        self.check_configuration(&current.manifest)
+            .map_err(|_| ScriptIssue::Project)?;
+        let root = project_parent(&self.manifest_path);
+        // 逐层拒绝联接、符号链接与嵌套工程，不能沿未核对的中间目录继续写。
+        let mut dir = root.to_owned();
+        for part in self.script_directory()?.split('/') {
+            dir.push(part);
+            match fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(_) => return Err(ScriptIssue::Directory),
+            }
+            let meta = fs::symlink_metadata(&dir).map_err(|_| ScriptIssue::Directory)?;
+            if is_link(&meta)
+                || !meta.is_dir()
+                || dir.join(PROJECT_FILE).try_exists().unwrap_or(true)
+            {
+                return Err(ScriptIssue::Directory);
+            }
+        }
+        let file = root.join(&relative);
+        let vacant =
+            |p: &Path| matches!(fs::symlink_metadata(p),Err(e) if e.kind()==ErrorKind::NotFound);
+        if !vacant(&file) {
+            return Err(ScriptIssue::Exists);
+        }
+        if !vacant(&root.join(format!("{relative}.meta"))) {
+            return Err(ScriptIssue::Metadata);
+        }
+        create_document(&file, source.as_bytes()).map_err(|_| {
+            if vacant(&file) {
+                ScriptIssue::Write
+            } else {
+                ScriptIssue::Exists
+            }
+        })?;
+        Ok(relative)
+    }
+}

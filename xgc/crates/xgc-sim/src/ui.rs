@@ -32,6 +32,10 @@ thread_local! {
 }
 
 impl System for UiLayoutSystem {
+    fn runs_when_paused(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "ui_layout"
     }
@@ -64,6 +68,10 @@ impl System for UiLayoutSystem {
 pub struct UiInteractionSystem;
 
 impl System for UiInteractionSystem {
+    fn runs_when_paused(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "ui_interaction"
     }
@@ -175,6 +183,10 @@ pub enum UiNav {
 pub struct UiFocusSystem;
 
 impl System for UiFocusSystem {
+    fn runs_when_paused(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "ui_focus"
     }

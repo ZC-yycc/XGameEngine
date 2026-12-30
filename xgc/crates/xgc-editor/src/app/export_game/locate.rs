@@ -72,7 +72,7 @@ impl EditorApp<'_> {
             self.status = Some("Stop Play before locating references.".into());
             return;
         }
-        if !self.name_ready() || !self.model_ready() {
+        if !self.name_ready() || !self.resource_ready() {
             return;
         }
         let row = match self.checked_usage(site) {

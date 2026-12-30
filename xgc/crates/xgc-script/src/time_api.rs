@@ -42,5 +42,25 @@ pub(crate) fn register(lua: &Lua, view: &View) -> Result<(), String> {
         )
         .map_err(|err| err.to_string())?;
 
+    // 世界暂停和脚本倍率独立，恢复时必须保留暂停前的倍率。
+    let pause = Rc::clone(view);
+    globals
+        .set(
+            "game_paused",
+            lua.create_function(move |_, _ctx: Value| Ok(pause.borrow().game_paused))
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    let pause = Rc::clone(view);
+    globals
+        .set(
+            "set_game_paused",
+            lua.create_function(move |_, (_ctx, paused): (Value, bool)| {
+                pause.borrow_mut().game_paused = paused;
+                Ok(())
+            })
+            .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
     Ok(())
 }

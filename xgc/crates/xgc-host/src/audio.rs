@@ -32,7 +32,13 @@ impl AudioStage {
         }
     }
 
-    pub(crate) fn update(&mut self, runtime: &mut ScriptRuntime, world: &World, volume: u8) {
+    pub(crate) fn update(
+        &mut self,
+        runtime: &mut ScriptRuntime,
+        world: &World,
+        volume: u8,
+        paused: bool,
+    ) {
         runtime.finish_audio_frame(world.audio_mixer(), |mix, listener, commands| {
             self.mixer.set_mix(mix);
             let position = listener
@@ -52,6 +58,11 @@ impl AudioStage {
                 }
             }
         });
+        if paused {
+            // 只消费控制命令。静音步不移动任何声部的采样位置。
+            self.clear_samples();
+            return;
+        }
         self.sync_autoplay(world);
         self.mixer.mix_into(&mut self.samples);
         // 玩家音量作用在最终 PCM 上。脚本和场景仍独立控制主总线、声部与分组。

@@ -128,8 +128,8 @@ impl Windows {
         self.scenes.as_ref().is_some_and(SceneManager::dirty)
     }
 
-    pub(super) fn pending_model(&self) -> bool {
-        self.picker.as_ref().is_some_and(|picker| picker.named())
+    pub(super) fn pending_resource(&self) -> Option<(&'static str, &'static str)> {
+        self.picker.as_ref().and_then(|picker| picker.draft())
     }
 
     pub(super) fn pending_settings(&self) -> bool {
@@ -144,8 +144,8 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
-        if self.pending_model() {
-            return Some((Tab::Resources, "Create or cancel the model draft first"));
+        if let Some((_, hint)) = self.pending_resource() {
+            return Some((Tab::Resources, hint));
         }
         #[cfg(windows)]
         if self.pending_build() {

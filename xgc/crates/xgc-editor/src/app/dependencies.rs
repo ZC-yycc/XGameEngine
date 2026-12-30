@@ -318,7 +318,7 @@ impl EditorApp<'_> {
             }
             panel.review = Review::scan(&self.state, path);
         } else if let Some((slot, path)) = action {
-            if self.model_ready() {
+            if self.resource_ready() {
                 self.refresh_assets();
                 self.open_resources(slot, None, Some(path));
             }

@@ -254,15 +254,19 @@ pub(crate) struct ScriptPreview {
 impl ScriptPreview {
     pub(crate) fn read(path: &str, file: &Path) -> Result<Self, String> {
         let source = fs::read_to_string(file).map_err(|e| format!("{path}   {e}"))?;
+        Ok(Self::check(path, source))
+    }
+
+    pub(crate) fn check(path: &str, source: String) -> Self {
         let error = xgc_host::check_source(path, &source).err();
         let lines = std::iter::once(0)
             .chain(source.match_indices('\n').map(|(i, _)| i + 1))
             .collect();
-        Ok(Self {
+        Self {
             source,
             lines,
             error,
-        })
+        }
     }
 }
 

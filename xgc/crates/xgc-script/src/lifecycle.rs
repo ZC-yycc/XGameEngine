@@ -1,4 +1,4 @@
-//! 挂载脚本按七个公开钩子派发，不再按另一组函数名推断生命周期。
+//! 挂载脚本按公开钩子派发，不再按另一组函数名推断生命周期。
 
 use mlua::{IntoLuaMulti, Table, Value as LuaValue};
 
@@ -9,6 +9,7 @@ pub(super) fn has_mounted_hook(environment: &Table) -> mlua::Result<bool> {
         "start",
         "update",
         "fixed_update",
+        "paused_update",
         "on_destroy",
         "on_collision_enter",
         "on_collision_exit",
@@ -55,6 +56,11 @@ impl LuaHost {
     /// 时间步由本帧脚本上下文提供，与其他钩子共用同一倍率。
     pub fn update(&self) -> Result<bool, String> {
         self.call_entity_hook("update", |ctx| ctx)
+    }
+
+    /// 游戏暂停时只由这个钩子处理输入，避免普通移动脚本继续运行。
+    pub fn paused_update(&self) -> Result<bool, String> {
+        self.call_entity_hook("paused_update", |ctx| ctx)
     }
 
     /// `fixed_update(ctx)` 在 `update` 阶段之后派发。XGC 宿主在每个固定步依次运行两者。

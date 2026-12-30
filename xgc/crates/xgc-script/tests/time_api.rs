@@ -136,3 +136,24 @@ end
     runtime.run_frame(&mut world, 1.0 / 60.0);
     assert!(runtime.take_error().is_none());
 }
+
+#[test]
+fn game_pause_mount_failure_rolls_back_and_scene_switch_releases_pause() {
+    let dir = Scratch::new();
+    write_script(
+        &dir.0,
+        "set_game_paused(nil,true)\nerror('bad initialization')",
+    );
+    let (mut world, mut runtime) = runtime_with_script(&dir.0);
+    runtime.run_frame(&mut world, 0.1);
+    assert!(runtime.take_error().unwrap().contains("bad initialization"));
+    assert!(!runtime.game_paused());
+
+    write_script(&dir.0, "function update(ctx) set_game_paused(ctx,true) end");
+    let (mut world, mut runtime) = runtime_with_script(&dir.0);
+    runtime.run_frame(&mut world, 0.1);
+    assert!(runtime.take_error().is_none());
+    assert!(runtime.game_paused());
+    runtime.complete_scene_switch(&world, "next.json".into());
+    assert!(!runtime.game_paused());
+}

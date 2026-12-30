@@ -57,6 +57,11 @@ pub trait System: Send + std::any::Any {
     /// 算进新刚体的初始世界位姿。
     fn prepare(&mut self, _world: &World) {}
 
+    /// 只允许暂停时仍要响应输入的界面系统参与。
+    fn runs_when_paused(&self) -> bool {
+        false
+    }
+
     /// 是否必须排在**宿主阶段之后**执行。
     ///
     /// 固定步结束后先运行脚本，再推进动画，保证状态机能读到本帧写入的动画参数。
@@ -158,6 +163,14 @@ impl Schedule {
         self.systems
             .iter()
             .find_map(|system| (system.as_ref() as &dyn std::any::Any).downcast_ref())
+    }
+
+    pub(crate) fn run_paused(&mut self, world: &mut World) {
+        for system in &mut self.systems {
+            if system.runs_when_paused() {
+                system.run(world, 0.);
+            }
+        }
     }
 
     pub fn add<S: System>(&mut self, system: S) {

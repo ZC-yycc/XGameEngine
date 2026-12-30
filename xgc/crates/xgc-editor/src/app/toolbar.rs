@@ -223,7 +223,7 @@ impl EditorApp<'_> {
                 return;
             }
             if pressed(Key::Escape) && self.windows.visible(super::windows::Tab::Resources) {
-                if self.model_ready() {
+                if self.resource_ready() {
                     self.windows.close(super::windows::Tab::Resources);
                 }
                 return;
@@ -438,7 +438,7 @@ impl EditorApp<'_> {
             self.state.stop();
             self.status = Some("Stopped".to_string());
         } else {
-            if !self.name_ready() || !self.model_ready() {
+            if !self.name_ready() || !self.resource_ready() {
                 return;
             }
             self.next_script_scan = None;

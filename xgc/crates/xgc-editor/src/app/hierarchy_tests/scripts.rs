@@ -7,6 +7,7 @@ use std::{fs, path::Path};
 use xgc_reflect::{Component, Value};
 use xgc_world::Script;
 
+mod create;
 mod reader;
 
 const ID: EntityId = EntityId::from_raw(16);

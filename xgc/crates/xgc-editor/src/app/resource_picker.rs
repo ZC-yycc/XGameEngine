@@ -10,6 +10,7 @@ use xgc_base::EntityId;
 
 mod audio;
 pub(super) use audio::SourceAudition;
+mod create;
 pub(super) mod geometry;
 pub(super) mod lighting;
 mod navigation;
@@ -171,6 +172,7 @@ pub(super) struct Picker {
     audition: audio::Audition,
     reveal_source: bool,
     reader: Option<source::Reader>,
+    script: Option<create::Draft>,
     target: Target,
     binding: Option<panel::BindingSnapshot>,
     revision: u64,
@@ -289,7 +291,7 @@ impl EditorApp<'_> {
     }
 
     fn open_picker(&mut self, slot: Binding, target: Target, path: Option<String>) {
-        if !self.model_ready() {
+        if !self.resource_ready() {
             return;
         }
         if let Some(picker) = self.make_picker(slot, target, path) {
@@ -316,6 +318,7 @@ impl EditorApp<'_> {
             audition: Default::default(),
             reveal_source: false,
             reader: None,
+            script: None,
             path: None,
             preview: None,
             query: String::new(),
@@ -361,10 +364,10 @@ impl EditorApp<'_> {
         self.status = Some(format!("Located #{}    {}", id.raw(), slot.qualified()));
     }
 
-    pub(super) fn model_ready(&mut self) -> bool {
-        if self.windows.pending_model() {
+    pub(super) fn resource_ready(&mut self) -> bool {
+        if let Some((_, hint)) = self.windows.pending_resource() {
             self.open_tab(Tab::Resources);
-            self.status = Some("Create or cancel the model draft first".into());
+            self.status = Some(hint.into());
             return false;
         }
         true

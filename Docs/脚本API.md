@@ -1,6 +1,6 @@
 # 脚本 API 参考
 
-> **体裁为 Lua 脚本参考。** 本文保留 183 个函数与 7 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
+> **体裁为 Lua 脚本参考。** 本文保留 185 个函数与 8 个钩子的调用示例。当前注册与行为见 [XGC 脚本实现](../xgc/crates/xgc-script/src)及[绑定回归](../xgc/crates/xgc-script/tests)。脚本放在项目的 `Scripts/` 目录，实体用项目相对路径或 `guid://` 引用 `.lua` 文件。
 
 快速定位 · [生命周期](#二生命周期钩子) · [实体](#42-其它实体) · [物理](#44-物理) · [输入](#45-输入) · [动画](#49-动画剪辑切换状态机与叠加层) · [音频](#412-音频) · [游戏 UI](#415-游戏-ui) · [切场](#417-场景切换) · [存档](#418-存档与变量savegame)
 
@@ -41,12 +41,13 @@ end
 
 ## 二、生命周期钩子
 
-七个钩子，**全部可选**（没定义就不调用，不需要写空函数）。
+八个钩子，**全部可选**（没定义就不调用，不需要写空函数）。
 
 | 钩子 | 时机 | 典型用途 |
 |---|---|---|
 | `function start(ctx)` | 实体进入运行时后**一次** | 初始化状态、找别的实体 |
-| `function update(ctx)` | **每个模拟步**一次，脚本时钟暂停时仍调用 | 视觉、UI、非物理逻辑 |
+| `function update(ctx)` | 游戏未暂停时每步一次，脚本时钟暂停时仍调用 | 视觉、UI、非物理逻辑 |
+| `function paused_update(ctx)` | 仅游戏暂停时每步一次 | 菜单交互和恢复游戏 |
 | `function fixed_update(ctx)` | **每个未暂停的模拟步**一次，在 `update` 之后 | 与物理交互的逻辑 |
 | `function on_collision_enter(ctx, other)` | 与另一个实体**开始**接触时一次 | 拾取、伤害、触发器 |
 | `function on_collision_exit(ctx, other)` | **结束**接触时一次 | 离开触发区、停止持续伤害 |
@@ -278,11 +279,12 @@ end
 | `time(ctx)` | 游戏已运行的总时长（秒，同样已缩放；暂停时不增长） |
 | `time_scale(ctx)` | 当前时间缩放系数（默认 `1.0`） |
 | `set_time_scale(ctx, scale)` | 设置脚本时间缩放，`0` = 暂停脚本时钟，`0.3` = 慢动作，`2.0` = 二倍速 |
+| `game_paused(ctx)` / `set_game_paused(ctx, paused)` | 读取或设置当前场景的游戏暂停状态，独立于脚本倍率 |
 | `log(ctx, msg)` / `warn(ctx, msg)` / `error(ctx, msg)` | 写入脚本日志 |
 
 #### 时间缩放（`set_time_scale`）
 
-脚本时间倍率控制 `delta(ctx)`、`time(ctx)` 和 `fixed_update` 的派发。宿主仍按固定步推进物理、粒子和音频，需要暂停这些系统时应单独处理。
+脚本时间倍率控制 `delta(ctx)`、`time(ctx)` 和 `fixed_update` 的派发。宿主仍按固定步推进物理、粒子和音频，要暂停整个游戏请用 `set_game_paused`。
 
 ```lua
 -- 按 Esc 暂停脚本时钟，update 仍能接收恢复按键
@@ -295,6 +297,33 @@ end
 
 - 倍率为 0 时，`update` 照常执行，`delta(ctx)` 为 0，`time(ctx)` 停止增长，运行时跳过 `fixed_update`。
 - 在钩子里调用 `set_time_scale` 后可立即读到新倍率。它从下一个模拟步开始影响时间推进。
+
+#### 游戏内暂停
+
+请求值可立即读取，从下一步切换。暂停时仍更新 UI 布局、按键和指针。已挂载的脚本只运行 `paused_update`，`delta` 为零，游戏时间、物理、动画、原生行为、粒子和混音播放位置保持不动。恢复沿用原时间倍率。切场后新场景正常运行。
+
+在面板下创建一个按钮，把脚本挂到按钮上。将 `panel` 改成实际面板编号。在 Game 取得焦点后按 P 打开，按 Enter、空格、P 或点击按钮返回。恢复逻辑必须放进暂停回调，普通 `update` 在这期间不会执行。
+
+```lua
+local panel = 12
+function start(ctx)
+    ui_set_visible(ctx, panel, false)
+end
+function update(ctx)
+    if key_pressed(ctx, "P") then
+        ui_set_visible(ctx, panel, true)
+        ui_set_focus(ctx, self_id(ctx))
+        set_game_paused(ctx, true)
+    end
+end
+function paused_update(ctx)
+    if game_paused(ctx) and (key_pressed(ctx, "P") or ui_clicked(ctx, self_id(ctx))) then
+        ui_clear_focus(ctx)
+        ui_set_visible(ctx, panel, false)
+        set_game_paused(ctx, false)
+    end
+end
+```
 
 非法值处理：负值钳到 `0`，超过 `100` 钳到 `100`，`NaN` / `∞` 直接忽略（保住上一档，
 不会把游戏静默冻住）。

@@ -46,7 +46,8 @@ impl From<Metadata> for SourceStamp {
 
 pub(super) struct MountedVm {
     pub(super) host: LuaHost,
-    failed_hooks: Cell<u8>,
+    // 八个实体钩子和批回调各占一位，不能让批回调与启动钩子共用故障状态。
+    failed_hooks: Cell<u16>,
     pub(super) source: PathBuf,
     revision: Option<Box<Revision>>,
     active: Option<SourceStamp>,
@@ -69,7 +70,8 @@ impl MountedVm {
         hook: ScriptHook,
         result: Result<bool, String>,
     ) {
-        let mask = 1 << hook as u8;
+        const { assert!((ScriptHook::Batch as u32) < u16::BITS) }
+        let mask = 1_u16 << hook as u32;
         let failed = self.failed_hooks.get();
         match result {
             Err(err) => {

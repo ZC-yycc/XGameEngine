@@ -218,6 +218,16 @@ impl Simulation {
         Ok(frame)
     }
 
+    /// 游戏内暂停仍消费设备边沿。冻结物理、动画和计时，保留待派发的动画事件。
+    pub fn advance_paused(&mut self, host: impl FnOnce(&mut World)) -> u64 {
+        self.world.clear_collision_events();
+        self.schedule.run_paused(&mut self.world);
+        host(&mut self.world);
+        let frame = self.frame;
+        self.frame += 1;
+        frame
+    }
+
     pub fn run(&mut self, frames: u64) -> Result<(), SimError> {
         for _ in 0..frames {
             self.step(Vec::new())?;

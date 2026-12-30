@@ -867,6 +867,23 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 **从空白场景复验。** 在[双场景工程](#从空目录到两个场景)的副本里，将 XGame 的 `Fox.gltf`、`Fox.bin` 和 `Texture.png` 复制到 `Resources`，不复制元数据。选中跳台关实体，设 Y 为 −0.5、三轴缩放为 0.02，添加 `render.mesh` 并选择 Fox。检查缺少世界变换时的提示。点 **添加世界变换**，撤销、重做、保存并重开。确认模型可见、世界位置与缩放正确，引用为 `Resources/Fox.gltf`，没有生成元数据。体检并打包，核对两个外链已随包导出，工程与包各运行 60 帧比较状态。
 
+## 游戏内暂停与恢复
+
+先构建同版 `xgc-player`，把 `XGC_PLAYER` 指向该程序，`XGC_WINDOWS_OUTPUT` 指向截图目录。GPU 串行执行。用临时工程从层级树建立面板、标题和两个按钮，通过属性栏创建、挂载并保存 Lua。重开后让 Game 与独立播放器分别输入 P、Tab、Enter、Tab、Enter。核对三档 `step1` 到 `step7`、焦点与提示文字、逐步世界哈希和整张游戏纹理，停止后复核作者场景。另用连续八个暂停步查速度、粒子、音频和单次确认。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-host --test game_pause
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hud_menu_
+```
+
+## 新建 Lua 脚本
+
+设置 `XGC_WINDOWS_OUTPUT` 为截图目录，串行运行。检查三档 `list`、`check`、`right`、`max` 和 `apply`。脚本只写到临时工程，先检查再创建，核对原文和实际挂载。另查语法错误、外部占名、残留元数据、越界、清单变化及切场、关闭和取消丢弃时的草稿保护。验证挂载可撤销、重做并保存重开。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored lua_create_
+```
+
 ## 展开脚本源码
 
 在仓库根目录设置 `RUST_TEST_THREADS=1`，`XGC_SAVE_PROJECT` 指向只读 XGame，`XGC_WINDOWS_OUTPUT` 指向工程外已创建的空目录。

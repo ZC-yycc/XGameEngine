@@ -255,12 +255,38 @@ impl ScriptRuntime {
         }
     }
 
+    /// 宿主按步首值选择本步执行的系统。脚本提交的新值从下一步生效。
+    pub fn game_paused(&self) -> bool {
+        self.view.borrow().game_paused
+    }
+
     /// 执行一帧脚本；脚本写入的命令在帧末统一 plan / apply。
     ///
     /// 单帧内第一处错误记在 `reports` 里，由 [`Self::take_error`] 取走：命令行的
     /// trace / run-scripts 需要据此退出 2，不能只靠 stderr。
     pub fn run_frame(&mut self, world: &mut World, dt: f32) {
         self.reports.first = None;
+        if self.game_paused() {
+            // 不执行批更新或重放动画事件。暂停回调仍通过同一套命令计划提交。
+            self.refresh_view(world, 0., true);
+            let mut pending = Vec::new();
+            for (&entity, scripts) in &self.entries {
+                if scripts.has_entity_mounts()
+                    && world.key(entity).is_some()
+                    && !self.view.borrow().is_destroyed(entity.raw())
+                {
+                    scripts.dispatch(
+                        entity,
+                        ScriptHook::PausedUpdate,
+                        LuaHost::paused_update,
+                        &mut self.reports,
+                    );
+                    scripts.drain_into(&mut pending);
+                }
+            }
+            self.commit_frame(world, pending);
+            return;
+        }
         if let Err(reason) = world.dispatch_actions() {
             note_error(&mut self.reports, reason);
         }
@@ -431,6 +457,10 @@ impl ScriptRuntime {
         if !fast_applied {
             self.batches.materialize_fast_vec3(&mut pending);
         }
+        self.commit_frame(world, pending);
+    }
+
+    fn commit_frame(&mut self, world: &mut World, pending: Vec<Command>) {
         self.discard_action_edges();
         let mut view = self.view.borrow_mut();
         let gravity = view.take_physics_gravity();
@@ -576,6 +606,7 @@ impl ScriptRuntime {
         self.batch_script_epoch = None;
 
         let mut view = self.view.borrow_mut();
+        view.game_paused = false;
         view.entities.clear();
         view.pending_spawns.clear();
         view.body_velocities.clear();

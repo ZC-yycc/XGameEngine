@@ -42,8 +42,14 @@ impl BindingSnapshot {
 }
 
 impl Picker {
-    pub(in crate::app) fn named(&self) -> bool {
-        matches!(&self.target,Target::Create{name} if !name.is_empty())
+    pub(in crate::app) fn draft(&self) -> Option<(&'static str, &'static str)> {
+        if self.script.as_ref().is_some_and(create::Draft::dirty) {
+            Some(("Script draft", "Create or discard the script draft first"))
+        } else if matches!(&self.target,Target::Create{name} if !name.is_empty()) {
+            Some(("Model draft", "Create or cancel the model draft first"))
+        } else {
+            None
+        }
     }
 
     fn blocked(&self, state: &EditorState) -> Option<String> {
@@ -70,6 +76,18 @@ impl Picker {
 
     fn file_list(&mut self, ui: &mut Ui, state: &EditorState, library: &Library) {
         let slot = self.slot;
+        if matches!(slot, Binding::Script(_))
+            && self.target.entity().is_some()
+            && !state.is_playing()
+            && ui
+                .add_sized(
+                    vec2(ui.available_width(), 24.),
+                    egui::Button::new("New Lua Script"),
+                )
+                .clicked()
+        {
+            self.script = Some(create::Draft::default());
+        }
         let filter = search(
             ui,
             &mut self.query,
@@ -160,6 +178,9 @@ impl Picker {
         state: &EditorState,
         library: &Library,
     ) -> Option<Action> {
+        if self.script.is_some() {
+            return self.draw_script(ui, state);
+        }
         // 阅读占用原停靠区，留住候选和原槽位，避免在源码中寻找文字时触发替换或移除。
         if let (Some(reader), Some(path), Some(Ok(Preview::Script(script)))) =
             (&mut self.reader, &self.path, &self.preview)
