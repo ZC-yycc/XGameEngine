@@ -8,6 +8,8 @@ use xgc_world::{
     PhysicsBody, PrefabInstance, Transform, UiInteraction, UiLayout, World,
 };
 
+mod selection;
+
 pub(super) fn replaceable(component: u32, schema: &FieldSchema) -> bool {
     if schema.read_only
         || schema.asset.is_some()
@@ -317,6 +319,7 @@ impl EditorApp<'_> {
         let state = &self.state;
         let world = state.world();
         let scope = ui.make_persistent_id(("shared-fields", state.path(), ids));
+        let transform = selection::controls(ui, scope);
         ui.push_id(scope, |ui| {
             let mut query = ui
                 .data_mut(|data| data.remove_temp::<String>(scope))
@@ -381,6 +384,9 @@ impl EditorApp<'_> {
             self.reveal_object(id);
         } else if clear {
             self.state.select(None);
+        } else if let Some(op) = transform {
+            self.status = Some(selection::apply(&mut self.state, op).unwrap_or_else(|e| e));
+            ui.ctx().request_repaint();
         } else if let Some(edit) = action {
             self.status = Some(edit.commit(ui, &mut self.state).unwrap_or_else(|e| e));
             ui.ctx().request_repaint();

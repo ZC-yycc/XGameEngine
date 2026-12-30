@@ -102,7 +102,7 @@ pub use snapshot::{EntitySnapshot, WorldSnapshot};
 pub use state_machine_components::{
     AnimationState, StateDef, StateMachine, TransitionCondition, TransitionDef,
 };
-pub use transform_plan::{plan_transform, TransformIntent, WorldRotation};
+pub use transform_plan::{plan_transform, SelectionTransform, TransformIntent, WorldRotation};
 use ui_components::HostUiState;
 pub use ui_components::{HostUiInput, UiElement, UiInput, UiInteraction, UiLayout, UiPointerEdge};
 pub use ui_layout::UiLayoutTree;

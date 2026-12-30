@@ -115,6 +115,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 检查三档 `area`、`selected`、`cancel`、`toggle`、`add`。只读 XGame，隐藏 #13 分支并禁选 #16 后框选，须包含 #22–25，排除地面、隐藏和禁选对象。1280 档右缘的球体只部分入框。取消保留选择，反向框支持切换和追加，变换柄仍能拖动与撤销。另用 S6 临时城市核对原始摘要与左右范围，用最小场景检查打开、编辑其他对象、保存再打开后网格的唯一世界位姿。
 
+## 整组变换和对齐
+
+沿用[多选与改父级](#多选与改父级)的串行设置及截图目录。临时工程来自展示场景的两棵完整分支。三档 `move`、`rotate`、`scale`、`align` 分别检查平台 #13、中层 #14 和立柱 #22 的选择、可用控件及变换后位置。每次独立撤销回到原始世界。再按父子同选、保存重开、循环、孤立分支和父缩放为零逐项复验。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored selection_transform_ inspector_mixed_
+```
+
 ## 多选与改父级
 
 从仓库根目录运行。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。

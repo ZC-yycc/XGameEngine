@@ -23,6 +23,8 @@ use crate::components::{normalize_quat, quat_mul, quat_rotate};
 use crate::{Command, ComponentId, GlobalTransform, Parent, Transform, World};
 
 mod reparent;
+mod selection;
+pub use selection::SelectionTransform;
 
 /// 绕世界坐标轴的旋转增量（度）。`rotate_entity` 与 `edit.plan` 的 `rotate` 共用。
 #[derive(Clone, Copy, Debug, PartialEq)]

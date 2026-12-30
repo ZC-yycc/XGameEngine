@@ -5,6 +5,7 @@ use super::{
 };
 use crate::app::first_frame_tests::static_project;
 use xgc_world::{GlobalTransform, Transform};
+mod selection;
 fn id(n: u64) -> EntityId {
     EntityId::from_raw(n)
 }
