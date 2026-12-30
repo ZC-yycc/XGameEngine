@@ -38,6 +38,14 @@ fn clips(state: &EditorState, model: &str) -> Result<Vec<String>, &'static str> 
 }
 
 impl Draft {
+    pub(super) fn target(&self) -> (EntityId, u32) {
+        let component = match &self.original {
+            Source::Base(_) => AnimationState::ID,
+            Source::Extra(..) => AnimationLayers::ID,
+        };
+        (self.id, component.0)
+    }
+
     pub(super) fn start(
         state: &EditorState,
         id: EntityId,

@@ -182,8 +182,24 @@ impl Windows {
         self.animation.draft_label()
     }
 
+    pub(super) fn select_graph(&mut self, state: &crate::EditorState, layer: Option<&str>) {
+        self.animator.select_graph(state, layer);
+    }
+
     pub(super) fn graph_draft(&self) -> bool {
-        self.animator.pending()
+        self.animator.draft_target().is_some()
+    }
+
+    // 附加层草稿依赖同一对象的整份层栈，基础层与之互不覆盖。
+    pub(super) fn graph_owner(
+        &self,
+        component: u32,
+        ids: &[xgc_base::EntityId],
+    ) -> Option<xgc_base::EntityId> {
+        self.animator
+            .draft_target()
+            .filter(|(id, c)| *c == component && ids.contains(id))
+            .map(|(id, _)| id)
     }
 
     pub(super) fn light_draft(&self) -> bool {

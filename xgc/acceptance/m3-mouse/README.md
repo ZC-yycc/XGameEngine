@@ -1062,6 +1062,15 @@ cargo test --locked -p xgc-editor --lib -- --include-ignored --test-threads=1 --
 
 沿用[状态图检查](#检查状态图)环境，执行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_edit_`。按[编辑动画状态图](../../docs/user-guide.md#编辑动画状态图)操作临时 Fox。基础层第一条边从大于等于 0.5 改成小于 0.5，撤销、重做、保存并重开，第一步应转入 Walk。另测只改附加层，第一步基础层仍为 Idle，附加层进入 Survey 且遮罩保留。三档检查底部条件区、右侧节点和跨节点的连线。核对错误端点、重复名字、损坏模型、改选、外部改值和未确认输入均不能误提交。无基础组件时从空图创建，确认一次撤销还原。
 
+## 多选动画图字段
+
+沿用[状态图检查](#检查状态图)环境，运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture graph_field_`。按[多选操作](../../docs/user-guide.md#同时调整多个对象的动画图)复核。
+
+- 用独立 Fox 副本，倒排第二个对象的状态和转场，插入额外层。三档对照 `graph-field-mixed`、`graph-field-applied`。采用 #26 的阈值后暂停单步，分别检查基础层与 upper 的实际状态。停止、撤销、重做、保存重开再单步。
+- 对照 `graph-field-guard`、`graph-field-draft`。隐藏新增状态的草稿，确认同一组件的时钟和嵌套字段不可批改，返回草稿后仍能应用或取消。确认附加层草稿不挡基础层参数。
+- 对照 `graph-field-blocked`、`graph-field-review`。给 #26 增加同源同目标同条件转场，检查定位和取消不写入。另测缺少参数、层名或状态名重复、特殊字符映射键、按键微调、超范围权重拒绝与重置。向 speed 输入 `1e45` 后检查原值及历史不变，再输入 `0.25`，确认整组更新且一次撤销复原。
+- 在原比例和缩小后的画布上点击平行转场、自循环的 #4，改变条件并应用。另测在 #4 松手，同一帧移出窗口或移到 #5。只有第 4 条改变，撤销恢复。三档对照 `graph-field-fifth`，反向点 #5 修改并应用，检查 #4 完整保留。
+
 ## 录制变换剪辑
 
 在 `xgc` 目录给 `XGC_WINDOWS_OUTPUT` 指定新目录，把 `XGC_PLAYER` 指向和 `xgc` 同目录的本批播放器。运行 `cargo test -p xgc-editor --lib -- --include-ignored --nocapture transform_clip_ transform_field_ clip_conflict_`。按[录制局部变换](../../docs/user-guide.md#录制局部变换)复核三档的记录、侧栏分组、数值编辑、绑定和运行图。验证冲突草稿、文件同名不覆盖、缺失和损坏后恢复、关键帧与场景分别撤销、保存重开后半秒位置和停止还原。单次播放 90 步检查末帧驻留。循环播放分别在第 1、30、60、90 步比较编辑器、源码工程和整包的状态哈希。

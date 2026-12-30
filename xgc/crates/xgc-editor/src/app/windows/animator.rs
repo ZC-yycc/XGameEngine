@@ -181,8 +181,30 @@ fn ends(edge: &TransitionDef) -> String {
 }
 
 impl Panel {
-    pub(super) fn pending(&self) -> bool {
-        self.draft.is_some()
+    pub(super) fn select_graph(&mut self, state: &EditorState, layer: Option<&str>) {
+        let Some(id) = state.selected() else { return };
+        if self.draft.is_some() {
+            return;
+        }
+        // 定位只认唯一的同名层。缺层或重名时留在层列表，不猜一个下标。
+        let world = state.world();
+        let layer = layer
+            .and_then(|name| {
+                let stack = &world.get::<AnimationLayers>(world.key(id)?)?.layers;
+                let mut matching = stack.iter().enumerate().filter(|(_, l)| l.name == name);
+                let (index, _) = matching.next()?;
+                matching.next().is_none().then_some(index + 1)
+            })
+            .unwrap_or(0);
+        *self = Self {
+            target: Some((id, state.current_scene().map(str::to_owned))),
+            layer,
+            ..Default::default()
+        };
+    }
+
+    pub(super) fn draft_target(&self) -> Option<(EntityId, u32)> {
+        self.draft.as_deref().map(edit::Draft::target)
     }
 
     pub(super) fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) {

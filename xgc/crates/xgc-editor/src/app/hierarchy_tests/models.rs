@@ -11,6 +11,7 @@ mod animation;
 mod animator;
 mod clips;
 mod graph_edit;
+mod graph_fields;
 mod motion;
 mod references;
 mod transform_clips;

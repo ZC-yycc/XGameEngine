@@ -104,7 +104,23 @@ impl Canvas {
             })
             .collect();
         let node_at = |p: Pos2| nodes.iter().rposition(|rect| rect.contains(p));
-        let cursor = r.hover_pos();
+        // 松手后同一帧可能又移到另一条边或离开窗口。只有已被画布接收的单击才按释放位置拾取。
+        let clicked = r.clicked_by(egui::PointerButton::Primary);
+        let cursor = if clicked {
+            ui.input(|input| {
+                input.events.iter().rev().find_map(|event| match event {
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        ..
+                    } => Some(*pos),
+                    _ => None,
+                })
+            })
+        } else {
+            r.hover_pos()
+        };
         if r.drag_started() {
             self.drag = ui.input(|i| i.pointer.press_origin()).and_then(node_at);
         }
@@ -132,67 +148,49 @@ impl Canvas {
             let (i, _) = candidates.next()?;
             candidates.next().is_none().then_some(i)
         });
+        let mut edges = Vec::new();
         for (i, e) in m.transitions.iter().enumerate() {
             let Some(a) = e.from.as_deref().map_or(Some(m.states.len()), index) else {
                 continue;
             };
-            let Some(b) = index(&e.to) else { continue };
-            let lane = counts.entry((a, b)).or_insert(0usize);
-            let from = nodes[a];
-            let to = nodes[b];
-            let dir = (to.center() - from.center()).normalized();
-            let gap = if dir.y.abs() > dir.x.abs() { 18. } else { 12. };
-            let offset = vec2(-dir.y, dir.x) * (gap + *lane as f32 * 7.) * scale;
-            *lane += 1;
-            let points = if a == b {
-                let p = from.right_center();
-                vec![
-                    p - vec2(0., 9.) * scale,
-                    p + vec2(26., -9.) * scale,
-                    p + vec2(26., 9.) * scale,
-                    p + vec2(0., 9.) * scale,
-                ]
-            } else {
-                let length =
-                    (from.width() * 0.5 / dir.x.abs()).min(from.height() * 0.5 / dir.y.abs());
-                if !length.is_finite() {
-                    continue;
-                }
-                let start = from.center() + dir * length + offset;
-                let end = to.center() - dir * length + offset;
-                if (a / cols == b / cols && a.abs_diff(b) > 1)
-                    || (a % cols == b % cols && (a / cols).abs_diff(b / cols) > 1)
-                {
-                    // 纵向排列时要绕过节点的半宽，横向只需让开半高。
-                    let clearance = if dir.y.abs() > dir.x.abs() {
-                        from.width()
-                    } else {
-                        from.height()
-                    };
-                    let bend = offset.normalized() * (clearance * 0.5 + 3. * scale);
-                    vec![
-                        start,
-                        start + dir * 12. * scale + bend,
-                        end - dir * 12. * scale + bend,
-                        end,
-                    ]
-                } else {
-                    vec![start, end]
-                }
+            let Some(b) = index(&e.to) else {
+                continue;
             };
+            let lane = counts.entry((a, b)).or_insert(0usize);
+            let points = route(&nodes, cols, a, b, *lane, scale);
+            *lane += 1;
+            if points.is_empty() {
+                continue;
+            }
             let mid = points.len() / 2;
             let label = points[mid - 1].lerp(points[mid], 0.5);
-            let tag = Rect::from_center_size(label, vec2(26., 19.) * scale.min(1.25));
-            let hovered = cursor.is_some_and(|p| {
-                tag.contains(p)
-                    || points
-                        .windows(2)
-                        .any(|line| distance(line[0], line[1], p) < 5.)
+            edges.push(EdgePath {
+                index: i,
+                points,
+                tag: Rect::from_center_size(label, TAG * scale.min(1.25)),
             });
-            if hovered {
+        }
+        // 命中优先级与绘制顺序统一。编号优先于连线，交叉处选择最近的线。
+        let labels = scale > 0.55;
+        if let Some(p) = cursor {
+            if let Some((i, _)) = edges
+                .iter()
+                .filter_map(|e| Some((e.index, e.hit(p, labels)?)))
+                .min_by(|(_, a), (_, b)| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+            {
+                let edge = &m.transitions[i];
                 hit = Some(Pick::Edge(i));
-                hint = Some(format!("{}   {}", ends(e), condition(e)));
+                hint = Some(format!("{}   {}", ends(edge), condition(edge)));
             }
+        }
+        let mut tags = Vec::new();
+        for EdgePath {
+            index: i,
+            points,
+            tag,
+        } in edges
+        {
+            let hovered = hit == Some(Pick::Edge(i));
             let selected = self.pick == Some(Pick::Edge(i));
             let active = playing && active_edge == Some(i);
             let color = if selected || hovered {
@@ -214,16 +212,19 @@ impl Canvas {
                 color,
                 Stroke::NONE,
             ));
-            if scale > 0.55 {
-                painter.rect_filled(tag, 3., if selected { ACTIVE } else { BAR });
-                painter.text(
-                    label,
-                    Align2::CENTER_CENTER,
-                    format!("#{}", i + 1),
-                    FontId::proportional(12. * scale.min(1.2)),
-                    INK,
-                );
+            if labels {
+                tags.push((i, tag, selected));
             }
+        }
+        for (i, tag, selected) in tags {
+            painter.rect_filled(tag, 3., if selected { ACTIVE } else { BAR });
+            painter.text(
+                tag.center(),
+                Align2::CENTER_CENTER,
+                format!("#{}", i + 1),
+                FontId::proportional(12. * scale.min(1.2)),
+                INK,
+            );
         }
 
         for (i, &node) in nodes.iter().enumerate() {
@@ -287,7 +288,7 @@ impl Canvas {
                 hint = Some(format!("{name}   {clip}"));
             }
         }
-        if r.clicked() {
+        if clicked {
             self.pick = hit;
             ui.ctx().request_repaint();
         }
@@ -301,4 +302,69 @@ fn distance(a: Pos2, b: Pos2, p: Pos2) -> f32 {
     let d = b - a;
     let t = ((p - a).dot(d) / d.length_sq().max(1e-6)).clamp(0., 1.);
     p.distance(a + d * t)
+}
+
+// 同向连线在节点边缘保持连接，到编号附近再分开。偏移按编号矩形在法线上的投影计算，
+// 缩放时与文字同步。反向边使用另一侧，自循环沿右侧交替向上、向下排列。
+fn route(nodes: &[Rect], cols: usize, a: usize, b: usize, lane: usize, scale: f32) -> Vec<Pos2> {
+    let from = nodes[a];
+    let to = nodes[b];
+    if a == b {
+        let p = from.right_center();
+        let shift = lane.div_ceil(2) as f32 * 24. * if lane % 2 == 0 { 1. } else { -1. };
+        let port = shift.clamp(-16., 16.);
+        return vec![
+            p + vec2(0., port - 9.) * scale,
+            p + vec2(22., shift - 10.) * scale,
+            p + vec2(22., shift + 10.) * scale,
+            p + vec2(0., port + 9.) * scale,
+        ];
+    }
+    let dir = (to.center() - from.center()).normalized();
+    let length = (from.width() * 0.5 / dir.x.abs()).min(from.height() * 0.5 / dir.y.abs());
+    if !length.is_finite() {
+        return Vec::new();
+    }
+    let normal = vec2(-dir.y, dir.x);
+    let spacing = normal.abs().dot(TAG) + 5.;
+    let gap = spacing * 0.5;
+    let port = normal * (gap + 5. * lane as f32) * scale;
+    let start = from.clamp(from.center() + dir * length + port);
+    let end = to.clamp(to.center() - dir * length + port);
+    let across = (a / cols == b / cols && a.abs_diff(b) > 1)
+        || (a % cols == b % cols && (a / cols).abs_diff(b / cols) > 1);
+    if !across && lane == 0 {
+        return vec![start, end];
+    }
+    let detour = if across {
+        normal.abs().dot(from.size()) * 0.5 + 3. * scale
+    } else {
+        0.
+    };
+    let desired = detour + (gap + lane as f32 * spacing) * scale;
+    let bend = normal * (desired - (start.lerp(end, 0.5) - from.center()).dot(normal));
+    let inset = dir * (12. * scale).min(start.distance(end) * 0.25);
+    vec![start, start + inset + bend, end - inset + bend, end]
+}
+
+const TAG: Vec2 = Vec2::new(26., 19.);
+
+struct EdgePath {
+    index: usize,
+    points: Vec<Pos2>,
+    tag: Rect,
+}
+
+impl EdgePath {
+    fn hit(&self, p: Pos2, labels: bool) -> Option<(bool, f32)> {
+        if labels && self.tag.contains(p) {
+            return Some((false, self.tag.center().distance_sq(p)));
+        }
+        let d = self
+            .points
+            .windows(2)
+            .map(|l| distance(l[0], l[1], p))
+            .fold(f32::INFINITY, f32::min);
+        (d < 5.).then_some((true, d))
+    }
 }

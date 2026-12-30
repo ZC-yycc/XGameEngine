@@ -448,6 +448,8 @@ impl EditorApp<'_> {
                         || (has_ui && component.id == UiLayout::ID.0)
                         || (component.id == GlobalTransform::ID.0
                             && ids.contains(&xgc_world::Transform::ID.0));
+                    let locked = self.windows.graph_owner(component.id, &[entity]).is_some();
+                    let editable = editable && !locked;
                     let removable = editable && component.id != xgc_world::PrefabInstance::ID.0;
                     if folds.header(ui, &component, &ids, added_here, removable, derived) {
                         action.get_or_insert(InspectorAction::Remove {
@@ -458,7 +460,12 @@ impl EditorApp<'_> {
                     if folds.collapsed.contains(&component.id) {
                         return;
                     }
-                    if self.animation_controls(ui, component.id, selected, bound, editable) {
+                    if locked && mixed::graph::resume(ui, entity) {
+                        self.open_tab(super::windows::Tab::Animator);
+                    }
+                    if !locked
+                        && self.animation_controls(ui, component.id, selected, bound, editable)
+                    {
                         action.get_or_insert(InspectorAction::ClearTransformClip);
                     }
                     if component.id == xgc_world::AudioSource::ID.0

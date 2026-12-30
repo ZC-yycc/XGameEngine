@@ -9,6 +9,7 @@ use xgc_world::{
     PhysicsBody, PrefabInstance, Transform, UiInteraction, UiLayout,
 };
 
+pub(super) mod graph;
 mod resources;
 mod selection;
 
@@ -100,6 +101,7 @@ impl Edit {
         let ids = state.group();
         if ids.is_empty()
             || state.inspector_pin().is_some()
+            || app.windows.graph_owner(self.component, ids).is_some()
             || !group_writable(self.component, &self.field.schema)
         {
             return Err("Select the objects again".into());
@@ -325,7 +327,9 @@ fn group_field(
     } else {
         None
     };
-    let writable = blocked.is_none() && group_writable(component, schema);
+    let writable = app.windows.graph_owner(component, ids).is_none()
+        && blocked.is_none()
+        && group_writable(component, schema);
     let mut change = None;
     egui::Frame::none()
         .fill(BAR)
@@ -433,6 +437,8 @@ impl EditorApp<'_> {
                 }
             });
         let mut action = None;
+        let mut resume = false;
+        let mut graph_edit = None;
         let mut config = None;
         let state = &self.state;
         let world = state.world();
@@ -482,6 +488,7 @@ impl EditorApp<'_> {
                     let all = row.name.to_lowercase().contains(&q);
                     let settings =
                         row.id == ParticleEmitter::ID.0 && (all || particles::matches(&q));
+                    let nested = graph::rows(self, &row, if all { "" } else { &q });
                     if !all {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
@@ -490,7 +497,7 @@ impl EditorApp<'_> {
                                     .is_some_and(|s| s.to_lowercase().contains(&q))
                         });
                     }
-                    if row.fields.is_empty() && !settings {
+                    if row.fields.is_empty() && !settings && nested.is_empty() {
                         continue;
                     }
                     any = true;
@@ -499,6 +506,10 @@ impl EditorApp<'_> {
                         .id_salt((row.id, q.is_empty()))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
+                            let owner = self.windows.graph_owner(row.id, ids);
+                            if let Some(id) = owner {
+                                resume |= graph::resume(ui, id);
+                            }
                             for field in row.fields {
                                 let edit = ui
                                     .push_id(&field.schema.name, |ui| {
@@ -512,6 +523,10 @@ impl EditorApp<'_> {
                                         change,
                                     });
                                 }
+                            }
+                            if let Some(edit) = graph::draw(ui, ids, nested, owner.is_none(), !all)
+                            {
+                                graph_edit = Some(edit);
                             }
                             if settings {
                                 config =
@@ -533,6 +548,11 @@ impl EditorApp<'_> {
             ui.ctx().request_repaint();
         } else if let Some((slot, path)) = picker {
             self.pick_group_resource(slot, path);
+            ui.ctx().request_repaint();
+        } else if resume {
+            self.open_tab(crate::app::windows::Tab::Animator);
+        } else if let Some(request) = graph_edit {
+            request.apply(ui, self);
             ui.ctx().request_repaint();
         } else if let Some(edit) = config {
             match edit {

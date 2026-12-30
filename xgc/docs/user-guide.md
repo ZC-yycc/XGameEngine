@@ -496,6 +496,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. 在 **Parameters** 输入参数名，按 **Add Parameter**，设置初值。选起点，点 **Add Edge**，再选来源和目标。来源可以为 **Any State**。点编号或从 **Edges** 选边，设置条件、阈值和淡入时间。零秒使用该层的默认时长。**Earlier** 和 **Later** 调整匹配次序，第一条匹配的转场优先。
 4. **Apply Graph** 一次写入本层并从入口重新开始，随后保存场景。**Cancel Graph** 放弃本次草稿。隐藏窗口后从底栏 **Graph draft** 找回。换选后点 **Return to Object**。若属性有冲突，先撤销冲突修改，确认是原对象后再按 **Reconnect Draft**。模型文件损坏时修复文件再试。
 
+### 同时调整多个对象的动画图
+
+1. 解锁 Inspector，在 Hierarchy 按住 `Ctrl` 选中对象。展开 **animation.state** 或 **animation.layers** 中的 **Graph fields**。也可直接在 **Search common properties** 输入 `parameters speed`、`idle walk threshold at least` 或 `upper weight`。
+2. 核对层、状态和条件。点 **Mixed** 对照各对象，点 **Use #** 采用该行的值。也可直接调数值、切换循环或点 **Reset Field**。按 `Ctrl+Z` 撤销整组。参数是场景初值，脚本可在第一步覆盖它。转场时长为零时使用该层的默认淡入时间。
+3. 若某对象缺项或名称、转场条件有歧义，点 **Inspect #** 在 Animator 检查。先修正名称或条件，或单独编辑该对象，再重新多选。调整层、状态或转场顺序不会改变匹配依据。
+4. 遇到状态图草稿，点 **Resume Graph**，换过对象时点 **Return to Object**。应用或取消后再批改。基础层和附加层的草稿各自保护对应组件。
+
 ### 录制局部变换
 
 1. 在有 `project.xgc` 的工程内，选择带 **Transform** 的对象，添加 `animation.animator`。使用空的模型剪辑名，移除该对象的状态机和根运动配置，或另选一个独立的父对象做位移动画。
