@@ -146,7 +146,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 从 **Window** 或 **Editor Preferences → Layout** 切换布局。
 
-- **Debug Layout** 同时打开 Scene、Game 和 Play Log。有工程且空间足够时，左下角同时显示资源。**Reset Layout** 回到默认分区。这两个操作都只改变当前窗口。用 **Window** 找回收起的场景列表或构建任务。
+- **Level Layout** 把 Hierarchy 和 Inspector 合并到右侧，底部显示工程资源，为 Scene 留出更多宽度。选中对象后点右侧 **Inspector** 切换到属性，点 **Hierarchy** 回到层级。
+- **Debug Layout** 同时打开 Scene、Game 和 Play Log。有工程且空间足够时，左下角同时显示资源。**Reset Layout** 回到默认分区。切换预设和重置只影响当前窗口。用 **Window** 找回收起的场景列表或构建任务。
 - **Columns Layout** 在宽度达到 1740 点时从左到右排列 Scene 与 Game、Hierarchy 与 Play Log、资源、Inspector。可分别拖动列间边界及日志上边界。缩窄、查看日志详情或打开其他停靠工具时会暂时让出空间。拉宽、关闭详情或收起工具即可返回。用 **Save Layout** 保留此次安排。
 - **Save Layout** 用当前分区替换本机保存的一份布局。下次启动自动应用。要永久恢复默认，依次点 **Reset Layout** 和 **Save Layout**。点 **Restore Layout** 放弃本次布局调整，取回已保存的分区。
 - 保存内容包括面板尺寸、底部和右侧各自的页签顺序及活动项、Scene 与 Game 的分隔比例和活动视图。窗口缩小时尺寸会受限。没有打开工程时，工程专用页签不会打开。最大化、搜索内容、未提交的输入和运行进度不写入布局。此前单组页签的布局文件需重新保存。
@@ -201,7 +202,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 识别和另存工程
 
-窗口标题显示工程名称、类型和完整路径。项目栏、最近工程和导出窗口在宽度不足时优先保留末级目录。最近打开过同名副本时，查看省略号之间的父目录来区分来源。悬停可核对完整路径，点“Open Folder”定位到当前文件夹。看到金色“Build copy”时，重建可能替换整份工程。各目录的用途见[项目目录指南](../../projects/README.md)。
+窗口标题显示工程名称、类型和完整路径。项目栏、最近工程和导出窗口在宽度不足时优先保留末级目录。最近打开过同名副本时，查看省略号之间的父目录来区分来源。悬停可核对完整路径，点项目栏中的路径即可复制当前工程的完整目录，点“Open Folder”定位到当前文件夹。看到金色“Build copy”时，重建可能替换整份工程。各目录的用途见[项目目录指南](../../projects/README.md)。
 
 1. 停止 Play，在任一登记场景点 **Save As**。也能从 **Window → Save Project As** 找回窗口。点 **Browse** 选择父目录，点 **Use Folder** 后修改建议的名字，或直接输入新目录绝对路径，例如 `D:\Games\MyFirstLevel`。目标目录须尚未创建，位于已有工程和发布目录以外。
 2. 点 **Review Copy**，核对 **Current project** 和 **Final folder**。用 **Copy** 与 **Skip** 筛选文件。**Draft** 表示当前修改只写入副本。对照 **Copy size** 与 **Free space**，另留足文件系统所需的空间。**New game ID** 使用独立存档。确认后点 **Save and Switch**。外部文件、目标或草稿有变时，保留原会话，处理冲突后重新核对。
@@ -244,7 +245,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。若要恢复预制体来源值，单选实例后用 **Revert Field**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
 | 添加组件 | 选中实体，点 Inspector 的 **Add Component**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。只有一个可添加的匹配时可按 Enter。**Added** 表示已有，**Managed** 表示需通过层级拖放或预制体放置创建关联。Esc 取消，添加后可用 Ctrl+Z 撤销。移除普通对象的 `core.parent` 等同于拖到场景根。 |
 | 调整属性 | 在 Inspector 搜索组件、字段或分组。点组件标题折叠，右键选 **Expand Only This Component**。搜索框旁可全部收起或展开。清空搜索回到原折叠和滚动位置。拖动两列之间的空隙调整列宽，双击复位。拖动数值调整，单击数值可键入。 |
-| 浏览资源 | `Ctrl+Space` 开关 **Content Browser**。**Folders** 展开目录，在目录树或上方路径切换范围，用 **Back** 和 **Forward** 回访，**All Assets** 返回全部。**Pin** 和 **Unpin** 管理此游戏在本机的收藏。 |
+| 浏览资源 | 按 `Ctrl+Space` 或点底栏开关 **Content Browser**。首次展开前显示 **Not indexed**，随后显示上次扫描的文件数，筛选不改变总数。点 **Refresh** 更新，`+` 表示超过索引上限，**Partial** 表示部分目录无法读取。**Folders** 展开目录，在目录树或上方路径切换范围，用 **Back** 和 **Forward** 回访，**All Assets** 返回全部。**Pin** 和 **Unpin** 管理此游戏在本机的收藏。 |
 | 搜索资源 | 搜索相对路径，在 **All types** 可勾选多种类型。计数显示命中数和已收录数，末尾的 `+` 表示仍有文件未收录。**Reset** 清空文本与类型并恢复原滚动位置。过滤隐藏的选择不用于反查和新建模型。 |
 | 预览资源 | **List** 看目录，**Grid** 看缩略图。同名项附带可区分的目录。模型按静态姿态显示，材质显示基色。**Preview failed** 可悬停查看原因。外部变动或修复后点 **Refresh**。右键 **Copy Path** 复制项目内路径，**Show Folder** 清除筛选并定位到文件目录。 |
 | 更换引用 | 单击属性里的资源字段打开 **Resource Picker**，双击文件名定位。**Window → Resource Picker** 找回隐藏窗口，关闭后重开可选类型查看引用。切换检查对象会禁用写入，选回原对象可继续。对象已修改时请重新点字段。**Refresh** 更新文件和引用列表。 |

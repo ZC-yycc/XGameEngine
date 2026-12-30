@@ -66,7 +66,7 @@
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)
 - [x] [Scene 与 Game 同屏、游戏画幅、输入焦点、暂停单步与停止恢复](xgc/acceptance/m3-mouse/README.md#scene-与-game)
-- [x] [调试布局、个人布局保存、重启恢复和重置](xgc/acceptance/m3-mouse/README.md#个人布局)
+- [x] [搭关与调试布局、工作区反馈、个人布局保存和重启恢复](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [个人吸附步长、导航灵敏度、场景快捷键与默认值恢复](xgc/acceptance/m3-mouse/README.md#场景工具偏好)
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)

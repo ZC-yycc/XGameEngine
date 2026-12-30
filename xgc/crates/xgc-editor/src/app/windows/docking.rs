@@ -302,7 +302,7 @@ impl EditorApp<'_> {
             if response.clicked() {
                 windows.groups.select(tab);
             }
-            if response.double_clicked() {
+            if crate::app::clicks::twice(&response, tab) {
                 windows.change = Some(Change::Zoom(Some(tab)));
             }
             if response
@@ -443,7 +443,7 @@ pub(super) fn zoom_shortcut(ui: &Ui) -> bool {
 }
 
 fn zoom_label(ui: &mut Ui, tab: Tab, change: &mut Option<Change>) {
-    if ui.selectable_label(true, tab.title()).double_clicked() {
+    if crate::app::clicks::twice(&ui.selectable_label(true, tab.title()), tab) {
         *change = Some(Change::Zoom(None));
     }
 }

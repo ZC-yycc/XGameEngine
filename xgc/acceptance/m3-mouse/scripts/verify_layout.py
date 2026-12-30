@@ -37,35 +37,52 @@ def main():
                 # 排除状态文字和指针悬停反馈，同时覆盖双视口与日志。
                 images[name] = image.crop((340, 125, 805, 675))
 
-            def command(y, x=940):
+            def command(name):
                 click(1240, 54)
-                click(x, y)
+                guard()
+                # 新增工具会移动菜单起点。按两列布局命令的上下分隔线定位，找不到时禁止盲点。
+                menu = ImageGrab.grab(window=hwnd).convert("RGB")
+                def divider(y):
+                    return sum(menu.getpixel((x, y)) == (60, 65, 73)
+                               for x in range(895, 1270, 16)) >= 20
+
+                rows = [y for y in range(320, 600) if divider(y) and divider(y - 88)]
+                require(len(rows) == 1, f"未找到唯一的布局命令区 {rows}")
+                x, offset = {
+                    "Level": (975, -70), "Debug": (975, -44),
+                    "Save": (1160, -70), "Restore": (1160, -44), "Reset": (1160, -18),
+                    "Hierarchy Right": (1112, 37), "Inspector Bottom": (1063, 64),
+                }[name]
+                click(x, rows[0] + offset)
 
             if phase == "save":
                 require(not layout.exists(), "启动时不应写入布局")
                 capture("initial")
-                command(324)
-                command(350)
+                command("Level")
+                capture("level")
+                require(not layout.exists(), "临时搭关布局提前写入个人配置")
+                command("Debug")
+                command("Save")
                 capture("debug")
                 data = json.loads(layout.read_text(encoding="utf8"))
                 require(data["game"] == "Bottom" and data["log"], "没有保存双视图与日志")
                 saved = sha(layout)
             elif phase == "reload":
                 capture("loaded")
-                command(402)
+                command("Reset")
                 capture("reset")
                 require(sha(layout) == saved, "临时重置覆盖了个人文件")
-                command(376)
+                command("Restore")
                 capture("restored")
-                command(402)
-                command(350)
+                command("Reset")
+                command("Save")
                 require(sha(layout) != saved, "保存默认布局未生效")
             elif phase == "default":
                 capture("reopened")
-                command(483, 1112)
-                command(510, 1063)
+                command("Hierarchy Right")
+                command("Inspector Bottom")
                 previous = sha(layout)
-                command(350)
+                command("Save")
                 # 布局命令在下一帧落盘，等待实际文件变化后再读回。
                 for _ in range(50):
                     if layout.is_file() and sha(layout) != previous:
@@ -79,14 +96,14 @@ def main():
                 saved = sha(layout)
             else:
                 capture("panels")
-                command(402)
+                command("Reset")
                 capture("panels-reset")
                 require(sha(layout) == saved, "临时重置覆盖了面板位置")
             post(0x10)
             require(proc.wait(timeout=10) == 0, "退出失败")
 
     require(sha(SOURCE) == original and sha(scene) == before, "改写了场景")
-    for a, b, same in [("initial", "debug", False), ("debug", "loaded", True),
+    for a, b, same in [("initial", "level", False), ("initial", "debug", False), ("debug", "loaded", True),
                        ("loaded", "reset", False), ("loaded", "restored", True),
                        ("reset", "reopened", True), ("reopened", "arranged", False),
                        ("arranged", "panels", True), ("reset", "panels-reset", True)]:

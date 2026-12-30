@@ -26,6 +26,7 @@ mod collect;
 mod copy;
 mod creation;
 mod docking;
+mod feedback;
 mod occlusion;
 mod order;
 pub(super) mod panels;

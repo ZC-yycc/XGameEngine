@@ -193,14 +193,20 @@ impl EditorApp<'_> {
             } else {
                 &loc.path
             });
-        path_label(
+        let path = path_label(
             ui,
             &loc.path,
             self.recent.roots(),
             self.state.project_name(),
             MUTED,
         )
-        .on_hover_text(self.window_title());
+        .interact(egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::Copy)
+        .on_hover_text(format!("Copy project path\n{}", loc.path));
+        if path.clicked() {
+            ui.ctx().copy_text(loc.path.clone());
+            self.status = Some("Project path copied".into());
+        }
         if copy.clicked() {
             self.request_project_copy();
         }

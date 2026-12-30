@@ -50,6 +50,7 @@ impl EditorApp<'_> {
         ctx: &egui::Context,
         canvas: impl FnOnce(&mut Self, &mut Ui),
     ) {
+        super::clicks::begin(ctx);
         self.apply_layout_command(ctx);
         self.windows.begin_frame(ctx.screen_rect().width());
         #[cfg(windows)]
@@ -245,6 +246,7 @@ impl EditorApp<'_> {
             ui.add_enabled_ui(!self.state.is_playing(), |ui| {
                 if tool(ui, Icon::Folder, "Project", GOLD, false)
                     .on_hover_text("Create, open or locate a project")
+                    .on_disabled_hover_text("Stop Play to open a project")
                     .clicked()
                 {
                     self.request_projects();
@@ -252,12 +254,14 @@ impl EditorApp<'_> {
                 if self.state.current_scene().is_some()
                     && tool(ui, Icon::Layers, "Scenes", BLUE, false)
                         .on_hover_text("Manage scenes, startup and build order")
+                        .on_disabled_hover_text("Stop Play to manage scenes")
                         .clicked()
                 {
                     self.request_scene_manager();
                 }
                 if tool(ui, Icon::Details, "Preferences", INK, false)
                     .on_hover_text("Editor preferences")
+                    .on_disabled_hover_text("Stop Play to edit preferences")
                     .clicked()
                 {
                     self.open_tab(super::windows::Tab::Preferences);
@@ -318,18 +322,19 @@ impl EditorApp<'_> {
     fn footer(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             if self.state.project_root().is_some() {
-                if tool(
+                let browser = tool(
                     ui,
                     Icon::Folder,
                     "Content Browser",
                     GOLD,
                     self.content_visible(ui.ctx()),
                 )
-                .on_hover_text("Toggle Content Browser   Ctrl+Space")
-                .clicked()
-                {
+                .on_hover_text("Toggle Content Browser   Ctrl+Space");
+                let shortcut = ui.add(egui::Button::new(RichText::new("Ctrl+Space").color(MUTED)));
+                if browser.clicked() || shortcut.clicked() {
                     self.toggle_content(ui.ctx());
                 }
+                self.browser_count(ui);
                 ui.separator();
             }
             self.diagnostics_button(ui);

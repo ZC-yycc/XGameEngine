@@ -65,7 +65,8 @@ pub(super) fn frames_at(
                     .iter()
                     .rev()
                     .find_map(|event| match event {
-                        egui::Event::PointerButton { modifiers, .. } => Some(*modifiers),
+                        egui::Event::PointerButton { modifiers, .. }
+                        | egui::Event::Key { modifiers, .. } => Some(*modifiers),
                         _ => None,
                     })
                     .unwrap_or_default(),

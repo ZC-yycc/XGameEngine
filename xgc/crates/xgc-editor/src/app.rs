@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 mod apply_review;
 mod assets_panel;
 mod camera_preview;
+mod clicks;
 mod component_picker;
 mod diagnostics;
 #[cfg(windows)]

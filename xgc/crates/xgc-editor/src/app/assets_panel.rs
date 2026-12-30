@@ -22,6 +22,7 @@ pub(super) struct Browser {
     labels: HashMap<String, String>,
     previews: previews::Previews,
     truncated: bool,
+    incomplete: bool,
     reveal: Option<String>,
 }
 
@@ -75,6 +76,37 @@ impl Browser {
 }
 
 impl EditorApp<'_> {
+    // 折叠状态只读上次展开或显式刷新的清单，不能为显示计数而扫描工程。
+    pub(super) fn browser_count(&self, ui: &mut Ui) {
+        let Some(files) = &self.assets else {
+            ui.colored_label(MUTED, "Not indexed")
+                .on_hover_text("Open Content Browser to index project assets");
+            return;
+        };
+        let count = files.len();
+        let noun = if count == 1 { "asset" } else { "assets" };
+        let (color, label, hint) = if self.browser.incomplete {
+            (
+                GOLD,
+                format!("{count} {noun} · Partial"),
+                "Some folders were unavailable. Check access and refresh.",
+            )
+        } else if self.browser.truncated {
+            (
+                GOLD,
+                format!("{count}+ assets"),
+                "Scan limit reached. The index does not include every asset.",
+            )
+        } else {
+            (
+                MUTED,
+                format!("{count} {noun}"),
+                "Indexed assets before filtering. Refresh in Content Browser.",
+            )
+        };
+        ui.colored_label(color, label).on_hover_text(hint);
+    }
+
     pub(super) fn visible_asset(&self) -> Option<&str> {
         let path = self.selected_asset.as_deref()?;
         let visible = if let Some(visit) = &self.source_visit {
@@ -352,6 +384,7 @@ impl EditorApp<'_> {
         self.placement = None;
         self.precise.clear_preview();
         let scan = self.state.browser_assets();
+        let incomplete = scan.failed.is_some();
         if let Some(dir) = scan.failed {
             self.status = Some(format!(
                 "Cannot refresh {dir}. Check directory access and retry."
@@ -381,6 +414,7 @@ impl EditorApp<'_> {
         self.browser.labels = tiles::distinguish(&scan.files);
         self.browser.previews = previews::Previews::new(self.browser.capture);
         self.browser.truncated = scan.truncated;
+        self.browser.incomplete = incomplete;
         self.assets = Some(scan.files);
     }
 }

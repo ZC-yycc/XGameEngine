@@ -1,6 +1,6 @@
 //! 只记录停靠与分隔线。切换布局不关闭窗口模型，草稿和长任务仍可由 Window 找回。
 use super::super::personal::{self, ReadError};
-use super::{super::game::Dock, EditorApp, Groups};
+use super::{super::game::Dock, EditorApp, Groups, Tab, Zone};
 use eframe::egui::{self, containers::panel::PanelState, Context, Id, Ui};
 use std::path::PathBuf;
 
@@ -114,6 +114,7 @@ impl Layout {
 
 #[derive(Clone, Copy)]
 enum Command {
+    Level,
     Debug,
     Columns,
     Save,
@@ -131,17 +132,17 @@ pub(super) struct Controls {
 
 impl Controls {
     pub(super) fn buttons(&mut self, ui: &mut Ui, menu: bool) {
-        for (command, label) in [
-            (Command::Debug, "Debug Layout"),
-            (Command::Save, "Save Layout"),
-            (Command::Restore, "Restore Layout"),
-            (Command::Reset, "Reset Layout"),
-            (Command::Columns, "Columns Layout"),
-        ] {
-            let enabled = self.path.is_some()
-                || matches!(command, Command::Debug | Command::Reset | Command::Columns);
+        let mut draw = |ui: &mut Ui, (command, label): (Command, &str)| {
+            let enabled =
+                self.path.is_some() || !matches!(command, Command::Save | Command::Restore);
+            let button = egui::Button::new(label).frame(!menu);
+            let button = if menu {
+                button.min_size(egui::vec2(175., 22.))
+            } else {
+                button
+            };
             if ui
-                .add_enabled(enabled, egui::Button::new(label).frame(!menu))
+                .add_enabled(enabled, button)
                 .on_disabled_hover_text("No personal settings directory available")
                 .clicked()
             {
@@ -150,6 +151,32 @@ impl Controls {
                     ui.close_menu();
                 }
                 ui.ctx().request_repaint();
+            }
+        };
+        let presets = [
+            (Command::Level, "Level Layout"),
+            (Command::Debug, "Debug Layout"),
+            (Command::Columns, "Columns Layout"),
+        ];
+        let actions = [
+            (Command::Save, "Save Layout"),
+            (Command::Restore, "Restore Layout"),
+            (Command::Reset, "Reset Layout"),
+        ];
+        if menu {
+            // 停靠操作在下方。两列给 720 高度的最后一排按钮保留点击空间。
+            egui::Grid::new("workspace-layouts")
+                .spacing([12., 4.])
+                .show(ui, |ui| {
+                    for (preset, action) in presets.into_iter().zip(actions) {
+                        draw(ui, preset);
+                        draw(ui, action);
+                        ui.end_row();
+                    }
+                });
+        } else {
+            for entry in presets.into_iter().chain(actions) {
+                draw(ui, entry);
             }
         }
     }
@@ -173,6 +200,19 @@ impl EditorApp<'_> {
             Command::Reset => {
                 Layout::default().apply(self, ctx);
                 "Default layout. Save Layout to keep it."
+            }
+            Command::Level => {
+                let mut groups = Groups::default();
+                groups.dock(Tab::Hierarchy, Zone::Right);
+                groups.dock(Tab::Inspector, Zone::Right);
+                groups.select(Tab::Hierarchy);
+                Layout {
+                    groups,
+                    content: Some(true),
+                    ..Layout::default()
+                }
+                .apply(self, ctx);
+                "Level layout. Save Layout to keep it."
             }
             Command::Debug | Command::Columns => {
                 let columns = matches!(command, Command::Columns);

@@ -157,7 +157,7 @@ impl Entry<'_> {
             action = Some(Action::Toggle(column));
         } else if res.clicked() {
             action = Some(Action::Choose {
-                focus: res.double_clicked(),
+                focus: crate::app::clicks::twice(&res, id),
             });
         }
         if editable {

@@ -212,7 +212,7 @@ impl EditorApp<'_> {
                     "Scene View",
                     &["Enable snapping", "Move", "Rotate", "Scale", "Grid"],
                 ),
-                ("Layout", &["Save", "Restore", "Reset", "Debug", "Windows"]),
+                ("Layout", &["Save", "Restore", "Reset", "Level", "Debug", "Columns", "Windows"]),
                 ("Navigation", &["Orbit speed", "Pan speed", "Zoom speed", "Invert Y"]),
                 ("Shortcuts", &["Move", "Rotate", "Scale", "Frame Selection", "Keyboard"]),
             ],
@@ -238,7 +238,7 @@ impl EditorApp<'_> {
                     ui.add_space(5.);
                     ui.horizontal_wrapped(|ui| self.windows.layout.buttons(ui, false));
                     ui.add_space(5.);
-                    ui.colored_label(MUTED, "Debug and Reset only change this session until you save.");
+                    ui.colored_label(MUTED, "Layout presets and Reset only change this session until you save.");
                     return;
                 }
                 if group == 4 {

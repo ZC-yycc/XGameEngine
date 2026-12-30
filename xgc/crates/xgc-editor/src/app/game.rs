@@ -93,7 +93,11 @@ impl Game {
         divider.min[axis] = start + size - 3.;
         divider.max[axis] = start + size + 3.;
         let response = ui
-            .interact(divider, ui.id().with("game-split"), egui::Sense::drag())
+            .interact(
+                divider,
+                ui.id().with("game-split"),
+                egui::Sense::click_and_drag(),
+            )
             .on_hover_cursor(if horizontal {
                 egui::CursorIcon::ResizeHorizontal
             } else {
@@ -104,7 +108,7 @@ impl Game {
                 self.fraction = (p[axis] - start).clamp(min, total - min) / total;
             }
         }
-        if response.double_clicked() {
+        if super::clicks::twice(&response, "game-split") {
             self.fraction = 0.5;
         }
         ui.painter().rect_filled(

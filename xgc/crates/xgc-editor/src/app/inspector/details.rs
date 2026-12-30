@@ -258,7 +258,7 @@ pub(super) fn label(
         ui.painter()
             .vline(gap.center().x, gap.y_range(), egui::Stroke::new(1., MUTED));
     }
-    if divider.double_clicked() {
+    if crate::app::clicks::twice(&divider, key) {
         ui.data_mut(|data| data.remove::<f32>(key));
     } else if divider.dragged() && room > 142. {
         let next = (width + divider.drag_delta().x).clamp(60., limit) / room;

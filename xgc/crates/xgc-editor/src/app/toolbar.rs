@@ -125,7 +125,7 @@ impl EditorApp<'_> {
                     self.paste_object();
                 }
             }
-            if pressed(Key::Space) && self.state.project_root().is_some() {
+            if !m.shift && pressed(Key::Space) && self.state.project_root().is_some() {
                 self.toggle_content(ctx);
             }
             if pressed(Key::S) && !self.state.is_playing() {
@@ -294,6 +294,18 @@ impl EditorApp<'_> {
                     } else {
                         INK
                     };
+                    let disabled = if self.windows.exporting() {
+                        "Wait for export to finish"
+                    } else if self.state.is_playing() {
+                        "Stop Play to edit the scene"
+                    } else {
+                        match action {
+                            Action::Undo => "No edits to undo",
+                            Action::Redo => "No edits to redo",
+                            Action::Delete => "Select an object first",
+                            _ => hint,
+                        }
+                    };
                     if ui
                         .add_enabled_ui(enabled, |ui| {
                             tool(
@@ -308,6 +320,7 @@ impl EditorApp<'_> {
                                 false,
                             )
                             .on_hover_text(hint)
+                            .on_disabled_hover_text(disabled)
                             .clicked()
                         })
                         .inner
@@ -388,9 +401,25 @@ impl EditorApp<'_> {
     }
 
     fn play_controls(&mut self, ui: &mut egui::Ui) {
+        let reason = |text| {
+            if self.windows.exporting() {
+                "Wait for export to finish"
+            } else {
+                text
+            }
+        };
+        let step_hint = reason(if self.state.is_playing() {
+            "Pause to step one frame"
+        } else {
+            "Start Play and pause to step"
+        });
+        let inactive = reason("Start Play first");
+        let playing = reason("Play is already running");
         if ui
             .add_enabled_ui(!self.state.is_playing(), |ui| {
-                tool(ui, Icon::Play, "Play", GREEN, false).on_hover_text("Play   Ctrl+P")
+                tool(ui, Icon::Play, "Play", GREEN, false)
+                    .on_hover_text("Play   Ctrl+P")
+                    .on_disabled_hover_text(playing)
             })
             .inner
             .clicked()
@@ -404,7 +433,7 @@ impl EditorApp<'_> {
             }
         } else if ui
             .add_enabled_ui(self.state.is_playing(), |ui| {
-                tool(ui, Icon::Pause, "Pause", GOLD, false)
+                tool(ui, Icon::Pause, "Pause", GOLD, false).on_disabled_hover_text(inactive)
             })
             .inner
             .clicked()
@@ -414,7 +443,7 @@ impl EditorApp<'_> {
         }
         if ui
             .add_enabled_ui(self.state.is_paused(), |ui| {
-                tool(ui, Icon::Step, "Step", INK, false)
+                tool(ui, Icon::Step, "Step", INK, false).on_disabled_hover_text(step_hint)
             })
             .inner
             .clicked()
@@ -430,7 +459,9 @@ impl EditorApp<'_> {
         }
         if ui
             .add_enabled_ui(self.state.is_playing(), |ui| {
-                tool(ui, Icon::Stop, "Stop", AXES[0], false).on_hover_text("Stop   Ctrl+P")
+                tool(ui, Icon::Stop, "Stop", AXES[0], false)
+                    .on_hover_text("Stop   Ctrl+P")
+                    .on_disabled_hover_text(inactive)
             })
             .inner
             .clicked()

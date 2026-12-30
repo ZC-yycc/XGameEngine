@@ -176,7 +176,7 @@ impl EditorApp<'_> {
                 .clamp(0.1, 10000.);
             }
         }
-        if self.placement.is_none() && (response.clicked() || response.double_clicked()) {
+        if self.placement.is_none() && response.clicked() {
             if let (Some(pos), Some(viewport)) =
                 (response.interact_pointer_pos(), &mut self.viewport)
             {
@@ -193,7 +193,7 @@ impl EditorApp<'_> {
                         if id.is_some() {
                             self.object_query.clear();
                         }
-                        if response.double_clicked() {
+                        if super::clicks::twice(response, id) {
                             self.focus_selection();
                         }
                     }

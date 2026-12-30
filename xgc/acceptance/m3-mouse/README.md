@@ -409,11 +409,12 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_tools.py --bin xgc/targ
 $env:RUST_TEST_THREADS = '1'
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/layout-$([guid]::NewGuid())").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored workspace_layout_ independent_tabs_ docked_windows_ resident_panels_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored workspace_layout_ independent_tabs_ docked_windows_ resident_panels_ hierarchy_tests::projects::feedback::
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bins
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_layout.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/native"
 ```
 
+- [工作区复验](../../crates/xgc-editor/src/app/hierarchy_tests/projects/feedback.rs)检查压缩路径复制、撤销和删除不可用、开始试玩和暂停前的单步提示。检查三档 `menu-*`、`level-*`、`closed-*`、`picked-*`。连续开合资源栏五次，点击 Spinner 并切到右侧属性，应看到同一对象且视口仍在。快速换行不会聚焦，双击同一页签才放大，重复双击恢复。
 - 核对三档 `debug-*` 的场景、游戏、资源与日志，检查 `layout-*` 的分类和命令。改场景顺序后切换、重置，找回草稿并取消，清单应逐字节不变。
 - 对照 `tabs-*`、`split-*`、`max-*`、`restored-*`、`right-hidden-*`、`reopen-*`、`together-*` 和 `paused-max.png`。带场景名输入跨区拖动，检查左右插入、单窗放大恢复、关闭保护和底栏找回。保存后在 960 点窗口启动，再拉宽确认原分区和顺序。工具放大时按 1/60 秒推进，暂停后单步，两次各增加一步。
 - 对照三档 `columns-*`，1920 档检查四列和双视口，其余两档保留上下分区。拖动空日志分隔线，临时脚本报错后从窄列打开源码，返回定位实体。检查资源和日志搜索词在打开、收起工具后仍然独立。
