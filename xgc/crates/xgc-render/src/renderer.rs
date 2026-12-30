@@ -1,6 +1,6 @@
 //! 帧渲染入口：DrawList → 线性 HDR 场景 → 可选光晕 → 统一 tone-map → 可选 FXAA → 显示空间 UI。
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use super::assets::MeshCache;
 use super::bloom::BloomStage;
@@ -11,11 +11,9 @@ use super::frame_uniform::{create_frame_bind, FrameLighting, FrameTextures};
 use super::fxaa::FxaaStage;
 use super::gpu::{GpuContext, GpuError};
 use super::gpu_mesh::GpuMeshCache;
-use super::image::ImageData;
 use super::instanced::InstancedRequest;
-use super::pipeline::{RenderCache, TrianglePipeline};
+use super::pipeline::RenderCache;
 use super::prefetch::{ModelPrefetch, PrefetchWait};
-use super::texture::TexturePipeline;
 use xgc_world::{
     AnimationLayers, Animator, LodGroup, MeshRenderer, Morph, Parent, Skeleton, SkeletonPose,
     UiLayoutTree, Velocity, World,
@@ -41,6 +39,7 @@ mod ssao_pass;
 mod taa_pass;
 use taa_pass::CameraMatrices;
 mod ui;
+mod ui_batch;
 mod view;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +49,7 @@ pub struct RenderStats {
     /// 由相机和各级方向光视锥实际省下的实例数，后者按级累加。
     pub culled_instances: usize,
     pub culled_shadow_instances: usize,
+    /// 合并相邻同状态实例后实际发出的 UI 绘制数。
     pub ui_draws: usize,
     /// 逻辑渲染阶段数；不等于底层 wgpu RenderPass 个数。
     pub passes: usize,
@@ -103,10 +103,9 @@ pub struct Renderer {
     shadow: Option<super::shadow::ShadowTarget>,
     /// 基色贴图绑定：1×1 白纹理兜底，随第一次渲染惰性创建。
     textures: Option<super::texture_bind::TextureBinding>,
-    /// 真字体图集（CPU）与它的 GPU 贴图 / 绘制管线（UI 文本用）。
     font: Option<super::font::FontAtlas>,
-    font_texture: Option<(u64, wgpu::Texture)>,
-    text_pipeline: Option<(wgpu::TextureFormat, super::text_draw::TextPipeline)>,
+    ui_batch: Option<ui_batch::UiBatch>,
+    ui_order: Vec<(xgc_base::EntityId, xgc_base::EntityKey)>,
     /// 本帧要画的粒子（模拟层在帧循环里算好，渲染只消费四边形）。
     particles: Vec<xgc_world::ParticleQuad>,
     particle_pipeline: Option<(wgpu::TextureFormat, u32, super::particles::ParticlePipeline)>,
@@ -121,11 +120,7 @@ pub struct Renderer {
     bloom: BloomSettings,
     /// 画面设置里的 FXAA 节：开着时 tone-map 先写 LDR scratch，再由 FXAA 平滑到显示目标。
     fxaa: FxaaSettings,
-    images: HashMap<String, Option<ImageData>>,
     ui_layout: UiLayoutTree,
-    ui_overlay: Option<(wgpu::TextureFormat, TrianglePipeline)>,
-    ui_pipeline: Option<(wgpu::TextureFormat, TexturePipeline)>,
-    ui_textures: HashMap<String, Option<wgpu::Texture>>,
     clear_color: wgpu::Color,
     /// 画面设置里的天空节：开着时环境照明多一份天空漫反射 IBL。
     sky: SkySettings,
@@ -191,8 +186,8 @@ impl Renderer {
             shadow: None,
             textures: None,
             font: None,
-            font_texture: None,
-            text_pipeline: None,
+            ui_batch: None,
+            ui_order: Vec::new(),
             particles: Vec::new(),
             particle_pipeline: None,
             sample_count: None,
@@ -202,11 +197,7 @@ impl Renderer {
             shadow_resolution: DEFAULT_SHADOW_RESOLUTION,
             bloom: BloomSettings::default(),
             fxaa: FxaaSettings::default(),
-            images: HashMap::new(),
             ui_layout: UiLayoutTree::default(),
-            ui_overlay: None,
-            ui_pipeline: None,
-            ui_textures: HashMap::new(),
             clear_color: wgpu::Color::BLACK,
             sky: SkySettings::default(),
             shadow_settings: ShadowSettings::default(),

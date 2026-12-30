@@ -16,27 +16,17 @@ impl GpuContext {
 
     /// 创建可复用的三角形管线；颜色由 uniform 缓冲提供。
     pub fn create_triangle_pipeline(&self, format: wgpu::TextureFormat) -> TrianglePipeline {
-        self.create_triangle_pipeline_impl(format, None, wgpu::BlendState::REPLACE)
-    }
-
-    /// 屏幕叠加层使用直通 alpha，保留已经渲染好的三维画面。
-    pub fn create_overlay_pipeline(&self, format: wgpu::TextureFormat) -> TrianglePipeline {
-        self.create_triangle_pipeline_impl(format, None, wgpu::BlendState::ALPHA_BLENDING)
+        self.create_triangle_pipeline_impl(format, None)
     }
 
     pub fn create_depth_pipeline(&self, format: wgpu::TextureFormat) -> TrianglePipeline {
-        self.create_triangle_pipeline_impl(
-            format,
-            Some(wgpu::TextureFormat::Depth32Float),
-            wgpu::BlendState::REPLACE,
-        )
+        self.create_triangle_pipeline_impl(format, Some(wgpu::TextureFormat::Depth32Float))
     }
 
     fn create_triangle_pipeline_impl(
         &self,
         format: wgpu::TextureFormat,
         depth_format: Option<wgpu::TextureFormat>,
-        blend: wgpu::BlendState,
     ) -> TrianglePipeline {
         const TRIANGLE_WGSL: &str = include_str!("triangle.wgsl");
         let shader = self
@@ -55,7 +45,7 @@ impl GpuContext {
                         ty: wgpu::BindingType::Buffer {
                             ty: wgpu::BufferBindingType::Uniform,
                             has_dynamic_offset: true,
-                            min_binding_size: wgpu::BufferSize::new(128),
+                            min_binding_size: wgpu::BufferSize::new(80),
                         },
                         count: None,
                     }],
@@ -97,7 +87,7 @@ impl GpuContext {
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(blend),
+                        blend: Some(wgpu::BlendState::REPLACE),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -128,10 +118,6 @@ pub(crate) struct MeshDraw<'a> {
     pub(crate) mvp: Option<[f32; 16]>,
     pub(crate) depth: Option<&'a wgpu::TextureView>,
     pub(crate) scissor: Option<[u32; 4]>,
-    pub(crate) rect: [f32; 4],
-    pub(crate) radius: f32,
-    pub(crate) border_color: [f32; 4],
-    pub(crate) border_width: f32,
 }
 
 impl TrianglePipeline {
@@ -187,10 +173,6 @@ impl TrianglePipeline {
                 mvp,
                 depth: None,
                 scissor: None,
-                rect: [0.0; 4],
-                radius: 0.0,
-                border_color: [0.0; 4],
-                border_width: 0.0,
             },
         )
     }
@@ -215,49 +197,12 @@ impl TrianglePipeline {
                 mvp,
                 depth: None,
                 scissor: Some(scissor),
-                rect: [0.0; 4],
-                radius: 0.0,
-                border_color: [0.0; 4],
-                border_width: 0.0,
             },
         )
     }
-}
-
-pub struct RoundedMeshDraw<'a> {
-    pub context: &'a GpuContext,
-    pub texture: &'a wgpu::Texture,
-    pub mesh: &'a Mesh,
-    pub color: [f32; 4],
-    pub mvp: Option<[f32; 16]>,
-    pub scissor: [u32; 4],
-    pub rect: [f32; 4],
-    pub radius: f32,
-    pub border_color: [f32; 4],
-    pub border_width: f32,
 }
 
 impl TrianglePipeline {
-    /// 圆角矩形：`rect` 为屏幕像素矩形，`radius` 为像素半径。
-    pub fn draw_mesh_rounded(&self, request: &RoundedMeshDraw<'_>) -> Result<(), GpuError> {
-        self.draw_mesh_request(
-            request.context,
-            &MeshDraw {
-                texture: request.texture,
-                mesh: request.mesh,
-                color: request.color,
-                clear: false,
-                mvp: request.mvp,
-                depth: None,
-                scissor: Some(request.scissor),
-                rect: request.rect,
-                radius: request.radius,
-                border_color: request.border_color,
-                border_width: request.border_width,
-            },
-        )
-    }
-
     pub(crate) fn draw_mesh_request(
         &self,
         context: &GpuContext,
@@ -297,18 +242,9 @@ impl TrianglePipeline {
         for value in matrix {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        for value in request.rect {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        for value in request.border_color {
-            bytes.extend_from_slice(&value.to_le_bytes());
-        }
-        bytes.extend_from_slice(&request.radius.to_le_bytes());
-        bytes.extend_from_slice(&request.border_width.to_le_bytes());
-        bytes.extend_from_slice(&[0u8; 8]);
         let buffer = context.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("xgc-material"),
-            size: 128,
+            size: 80,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -569,10 +505,6 @@ impl RenderCache {
                 mvp: Some(mul(mvp, item.transform)),
                 depth: Some(depth),
                 scissor: None,
-                rect: [0.0; 4],
-                radius: 0.0,
-                border_color: [0.0; 4],
-                border_width: 0.0,
             };
             self.depth_pipeline_for(context, format)
                 .draw_mesh_request(context, &request)?;

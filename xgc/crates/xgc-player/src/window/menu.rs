@@ -624,24 +624,28 @@ impl PlayerApp {
         }
     }
 
-    fn drag_volume(&mut self, layout: &Overlay, x: f32) {
-        if let Some(v) = self.settings.edit() {
-            v.volume = (((x - layout.origin[0]) / layout.scale + 315.) / 6.3)
-                .round()
-                .clamp(0., 100.) as u8;
+    fn drag_volume(&mut self, layout: &Overlay, x: f32) -> bool {
+        let volume = (((x - layout.origin[0]) / layout.scale + 315.) / 6.3)
+            .round()
+            .clamp(0., 100.) as u8;
+        if self.settings.values().is_none_or(|v| v.volume == volume) {
+            return false;
         }
+        if let Some(v) = self.settings.edit() {
+            v.volume = volume;
+            return true;
+        }
+        false
     }
 
-    pub(super) fn hover(&mut self, size: [u32; 2], point: Option<[f32; 2]>) {
-        let Some(point) = point else {
-            self.menu.focus = None;
-            return;
-        };
-        let layout = self.overlay(size);
-        self.menu.focus = layout.hit(point);
-        if self.menu.pressed == Some(Action::Volume) {
-            self.drag_volume(&layout, point[0]);
-        }
+    /// 同一控件内移动只改指针位置，不构建世界，也不触发交换链呈现。
+    pub(super) fn hover(&mut self, layout: &Overlay, point: Option<[f32; 2]>) -> bool {
+        let focus = point.and_then(|p| layout.hit(p));
+        let changed = self.menu.focus != focus;
+        self.menu.focus = focus;
+        let dragged = self.menu.pressed == Some(Action::Volume)
+            && point.is_some_and(|p| self.drag_volume(layout, p[0]));
+        changed || dragged
     }
 
     pub(super) fn overlay_click(&mut self, layout: &Overlay, point: [f32; 2], pressed: bool) {

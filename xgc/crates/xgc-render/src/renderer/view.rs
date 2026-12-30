@@ -273,7 +273,8 @@ impl Renderer {
         text: &GameText,
         mut stats: RenderStats,
     ) -> Result<RenderStats, GpuError> {
-        stats.ui_draws = self.render_ui(context, target, world, text)?;
+        self.render_ui(context, target, world, text)?;
+        stats.ui_draws = self.ui_batch.as_ref().map_or(0, |batch| batch.draws);
         stats.passes += usize::from(stats.ui_draws > 0);
         Ok(stats)
     }
