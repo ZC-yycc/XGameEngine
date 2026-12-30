@@ -4,6 +4,8 @@ use xgc_world::{
     EmissionShape, GlobalTransform, ParticleBlend, ParticleConfig, ParticleEmitter, Transform,
 };
 
+mod curves;
+
 fn panel(emitter: ParticleEmitter, pose: bool) -> HierarchyUi<'static> {
     let mut world = World::new();
     let key = if pose {
@@ -16,6 +18,39 @@ fn panel(emitter: ParticleEmitter, pose: bool) -> HierarchyUi<'static> {
     ui.app.state.select(id);
     ui.app.field_query = "particle".into();
     ui
+}
+
+#[test]
+fn particle_curve_runtime_reaches_authored_middle_key_and_replays() {
+    let mut world = World::new();
+    let key=world.spawn((GlobalTransform::default(),ParticleEmitter{
+        emitting:false,seed:41,lifetime:[1.,1.],config:"(start_size:0.1,end_size:0.1,keys:[(age:0.5,size:0.75,color:(1.0,0.25,0.125,1.0))])".into(),
+        ..Default::default()
+    }));
+    let id = world.entity(key).unwrap();
+    let replay = || {
+        let mut sim = xgc_sim::ParticleSystem::new();
+        sim.request_burst(id, 3);
+        let mut rows = vec![];
+        for _ in 0..3 {
+            sim.update(0.25, &world);
+            rows.push(sim.quads().to_vec());
+        }
+        rows
+    };
+    let path = replay();
+    assert_eq!(path, replay());
+    assert_eq!(path[1][0].size, 0.75);
+    assert_eq!(path[1][0].color, [1., 0.25, 0.125, 1.]);
+    assert!(path[0][0].size < 0.75 && path[2][0].size < 0.75);
+}
+
+#[test]
+fn particle_curve_open_from_selected_emitter_without_creating_an_edit() {
+    let mut ui = panel(ParticleEmitter::default(), true);
+    click(&mut ui, "Edit Curves");
+    text(&ui.frame(vec![]), "Particle Curves");
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
 }
 
 fn emitter(state: &EditorState) -> &ParticleEmitter {

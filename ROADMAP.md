@@ -99,6 +99,7 @@
 - [x] [九盏场景灯与 S1 离屏帧耗、显存配对复测](xgc/acceptance/s1/README.md#九灯对照)
 - [x] [从 Scene 查看相机逐灯对照与选区像素变化](xgc/acceptance/m3-mouse/README.md#相机逐灯对照)
 - [x] [Audio Mixer 的分组、直送和主输出电平与独听恢复](xgc/acceptance/m3-mouse/README.md#播放总线监听)
+- [x] [粒子寿命曲线、固定种子重播和原文草稿找回](xgc/acceptance/m3-mouse/README.md#粒子寿命曲线)
 - [x] [游戏暂停混音过渡、菜单提示音和逐步画面对照](xgc/acceptance/m3-mouse/README.md#游戏内暂停与恢复)
 - [x] [按场景距离试听与脚本实际监听位置](xgc/acceptance/m3-mouse/README.md#距离衰减试听)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)

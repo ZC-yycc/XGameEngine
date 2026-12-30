@@ -367,6 +367,13 @@ impl EditorApp<'_> {
                     self.open_tab(Tab::Animation);
                 }
             }
+            if self.windows.particle_draft.is_some()
+                && ui
+                    .button(RichText::new("Particle draft").color(GOLD))
+                    .clicked()
+            {
+                self.open_tab(Tab::Curves);
+            }
             if self.windows.light_draft()
                 && ui
                     .button(RichText::new("Light draft").color(GOLD))

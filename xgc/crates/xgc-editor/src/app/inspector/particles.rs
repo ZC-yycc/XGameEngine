@@ -11,6 +11,7 @@ use xgc_world::{
 };
 
 mod snapshot;
+pub(in crate::app) use snapshot::Draft;
 
 pub(super) fn label(id: u32, path: &str) -> Option<&'static str> {
     if id != ParticleEmitter::ID.0 {
@@ -270,6 +271,8 @@ pub(super) fn extras(
     controls: FieldControls<'_>,
     query: &str,
     all: bool,
+    entity: xgc_base::EntityId,
+    draft: &mut Option<Draft>,
 ) -> Option<FieldEdit> {
     let field = component
         .fields
@@ -280,6 +283,7 @@ pub(super) fn extras(
     };
     let mut next = None;
     let config = ParticleConfig::parse_for_edit(raw);
+    let invalid = config.is_err();
     if let Ok(mut c) = config {
         let mut group = if all || "appearance".contains(query) || "color".contains(query) {
             "Appearance"
@@ -321,8 +325,8 @@ pub(super) fn extras(
         ui.colored_label(GOLD, "Check the raw configuration first")
             .on_hover_text("Preview uses simulation defaults. Source preserved.");
     }
-    if all || "config".contains(query) || "raw configuration".contains(query) || config.is_err() {
-        if let Some(raw) = snapshot::draw(ui, field, controls, config.is_err()) {
+    if all || "config".contains(query) || "raw configuration".contains(query) || invalid {
+        if let Some(raw) = snapshot::draw(ui, field, controls, invalid, entity, draft) {
             next = Some(raw);
         }
     }
@@ -330,4 +334,37 @@ pub(super) fn extras(
         path: "config".into(),
         value: Value::String(text),
     })
+}
+impl super::EditorApp<'_> {
+    pub(in crate::app) fn write_curve(
+        &mut self,
+        ui: &Ui,
+        id: xgc_base::EntityId,
+        c: &ParticleConfig,
+    ) {
+        let field = FieldEdit {
+            path: "config".into(),
+            value: Value::String(ParticleEmitter::config_ron(c)),
+        };
+        self.status = self.submit_field(ui, id, ParticleEmitter::ID.0, field);
+    }
+
+    pub(super) fn submit_field(
+        &mut self,
+        ui: &Ui,
+        entity: xgc_base::EntityId,
+        component: u32,
+        field: FieldEdit,
+    ) -> Option<String> {
+        let applied = component == ParticleEmitter::ID.0
+            && field.path == "config"
+            && self.windows.particle_draft.as_ref().is_some_and(|d| {
+                d.entity == entity && matches!(&field.value,Value::String(v) if v==&d.text)
+            });
+        let error = super::gesture::field(ui, &mut self.state, entity, component, field).err();
+        if applied && error.is_none() {
+            self.windows.particle_draft = None;
+        }
+        error
+    }
 }

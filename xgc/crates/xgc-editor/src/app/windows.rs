@@ -5,6 +5,7 @@ use docking::{Change, Groups, Zone};
 use eframe::egui::{self, Ui};
 mod animation;
 mod animator;
+mod curves;
 mod docking;
 
 mod layout;
@@ -30,6 +31,7 @@ pub(super) enum Tab {
     Animator,
     Lighting,
     Mixer,
+    Curves,
     PrefabReview,
     Placement,
     Projects,
@@ -63,6 +65,7 @@ impl Tab {
             Self::Animator => "Animator",
             Self::Lighting => "Lighting",
             Self::Mixer => "Audio Mixer",
+            Self::Curves => "Particle Curves",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -96,6 +99,8 @@ pub(super) struct Windows {
     animator: animator::Panel,
     lighting: lighting::Panel,
     mixer: mixer::Panel,
+    curves: curves::Panel,
+    pub(super) particle_draft: Option<super::inspector::ParticleDraft>,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
@@ -114,6 +119,11 @@ pub(super) struct Windows {
 }
 
 impl Windows {
+    #[cfg(test)]
+    pub(super) fn curve_area(&self) -> egui::Rect {
+        self.curves.area.unwrap()
+    }
+
     pub(super) fn reopen_tree(&mut self) {
         self.groups.tree_closed = false;
     }
@@ -173,6 +183,9 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.particle_draft.is_some() {
+            return Some((Tab::Curves, "Apply or cancel the particle draft first"));
+        }
         if self.light_draft() {
             return Some((Tab::Lighting, "Apply or cancel lighting changes first"));
         }
@@ -227,6 +240,7 @@ impl Windows {
         self.animator = Default::default();
         self.lighting = Default::default();
         self.mixer = Default::default();
+        self.curves = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -255,6 +269,7 @@ impl Windows {
             Tab::Animator => self.animator = Default::default(),
             Tab::Lighting => self.lighting = Default::default(),
             Tab::Mixer => self.mixer = Default::default(),
+            Tab::Curves => self.curves = Default::default(),
             Tab::Project => {
                 self.draft = None;
                 self.monitor = None;
@@ -357,6 +372,7 @@ impl EditorApp<'_> {
                     "Edit animation graphs and inspect live transitions",
                 ),
                 (Tab::Mixer, "Monitor Play audio buses and solo channels"),
+                (Tab::Curves, "Edit radius and color over particle lifetime"),
             ]
             .chunks(2)
             {
@@ -483,6 +499,7 @@ impl EditorApp<'_> {
                             | Tab::Lighting
                             | Tab::PrefabReview
                             | Tab::Mixer
+                            | Tab::Curves
                             | Tab::Projects
                             | Tab::Copy
                     ) {

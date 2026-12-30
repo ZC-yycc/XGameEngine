@@ -117,10 +117,6 @@ fn rotate(quaternion: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     ]
 }
 
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t
-}
-
 /// 一颗活着的粒子。只有模拟会碰它。
 #[derive(Debug, Clone, Copy)]
 struct Particle {
@@ -140,20 +136,26 @@ struct EmitterState {
     accum: f32,
     /// 发射窗口内已用时长（只在 `duration > 0` 时推进）。
     elapsed: f32,
+}
+
+#[derive(Default)]
+struct ActiveEmitter {
+    state: EmitterState,
     /// 解析后的完整配置；组件未变时不重复解析 RON。
     config: ParticleConfig,
     config_source: Option<ParticleEmitter>,
 }
 
-impl EmitterState {
-    fn resolved(&mut self, emitter: &ParticleEmitter) -> ParticleConfig {
+impl ActiveEmitter {
+    fn resolve(&mut self, emitter: &ParticleEmitter) {
         if self.config_source.as_ref() != Some(emitter) {
             self.config = emitter.resolved();
             self.config_source = Some(emitter.clone());
         }
-        self.config
     }
+}
 
+impl EmitterState {
     /// 本帧发射 + 积分 + 淘汰，并把活着的粒子写成四边形。
     fn step(
         &mut self,
@@ -241,16 +243,12 @@ impl EmitterState {
 
         for particle in &self.particles {
             let t = (particle.age / particle.life).clamp(0.0, 1.0);
+            let appearance = config.appearance_at(t);
             out.push(ParticleQuad {
                 emitter,
                 position: particle.position,
-                size: lerp(config.start_size, config.end_size, t).max(0.0),
-                color: [
-                    lerp(config.start_color[0], config.end_color[0], t),
-                    lerp(config.start_color[1], config.end_color[1], t),
-                    lerp(config.start_color[2], config.end_color[2], t),
-                    lerp(config.start_color[3], config.end_color[3], t),
-                ],
+                size: appearance.size,
+                color: appearance.color,
                 blend: config.blend,
             });
         }
@@ -311,7 +309,7 @@ impl EmitterState {
 /// 粒子系统：按实体 id 分桶保存运行态，每帧输出四边形。
 #[derive(Default)]
 pub struct ParticleSystem {
-    emitters: BTreeMap<EntityId, EmitterState>,
+    emitters: BTreeMap<EntityId, ActiveEmitter>,
     /// 脚本爆发请求按实体累加，下一次有效 `update` 消费，清空由 `clear` 负责。
     pending_bursts: BTreeMap<EntityId, u32>,
     quads: Vec<ParticleQuad>,
@@ -360,11 +358,14 @@ impl ParticleSystem {
             let Some(emitter) = world.get::<ParticleEmitter>(key) else {
                 continue;
             };
-            let state = self.emitters.entry(id).or_default();
-            let config = state.resolved(emitter);
+            let active = self.emitters.entry(id).or_default();
+            active.resolve(emitter);
+            let config = &active.config;
             capacity = capacity.saturating_add(config.max_particles as usize);
             let burst = bursts.get(&id).copied().unwrap_or(0);
-            state.step(id, &config, &transform, dt, burst, &mut self.quads);
+            active
+                .state
+                .step(id, config, &transform, dt, burst, &mut self.quads);
         }
         // 实体被删 / 发射器被摘：整桶丢掉（没有实体锚点的粒子 = 泄漏）。
         let live = &self.scratch;
@@ -401,7 +402,7 @@ impl ParticleSystem {
     pub fn count_for(&self, id: EntityId) -> usize {
         self.emitters
             .get(&id)
-            .map_or(0, |state| state.particles.len())
+            .map_or(0, |active| active.state.particles.len())
     }
 
     pub fn clear(&mut self) {

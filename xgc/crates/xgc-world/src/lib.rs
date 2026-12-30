@@ -73,7 +73,7 @@ pub use lod_components::{LodGroup, LodLevel};
 pub use method_view::MethodView;
 pub use methods::{evaluate_method, MethodCall};
 pub use particle_components::{
-    EmissionShape, ParticleBlend, ParticleConfig, ParticleEmitter, ParticleQuad,
+    EmissionShape, ParticleBlend, ParticleConfig, ParticleEmitter, ParticleKey, ParticleQuad,
     MAX_PARTICLES_LIMIT,
 };
 pub use parts::WriteSet;

@@ -41,6 +41,7 @@ mod material;
 mod methods;
 mod mixed;
 mod particles;
+pub(super) use particles::Draft as ParticleDraft;
 mod physics;
 mod plugins;
 mod scripts;
@@ -318,6 +319,7 @@ impl EditorApp<'_> {
         }
         if has_particles && editable && selected {
             self.particle_controls(ui);
+            self.curve_button(ui);
         }
         let testing = selected && self.hud.as_ref().is_some_and(|c| c.testing());
         if testing {
@@ -564,7 +566,15 @@ impl EditorApp<'_> {
                     if extras {
                         if let Some(field) = ui
                             .push_id(self.state.path(), |ui| {
-                                particles::extras(ui, &component, controls, &query, all)
+                                particles::extras(
+                                    ui,
+                                    &component,
+                                    controls,
+                                    &query,
+                                    all,
+                                    entity,
+                                    &mut self.windows.particle_draft,
+                                )
                             })
                             .inner
                         {
@@ -663,7 +673,7 @@ impl EditorApp<'_> {
                     self.edit_body_field(ui, entity, field).err()
                 }
                 InspectorAction::Edit { component, field } => {
-                    gesture::field(ui, &mut self.state, entity, component, field).err()
+                    self.submit_field(ui, entity, component, field)
                 }
                 InspectorAction::Inspect {
                     component,

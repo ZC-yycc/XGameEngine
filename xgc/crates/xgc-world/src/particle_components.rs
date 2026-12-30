@@ -186,7 +186,7 @@ pub enum EmissionShape {
 /// `particle.emitter.config` 存放完整配置的 RON 文本。尺寸、颜色插值、
 /// 发射形状和混合方式由模拟与渲染共用。常用标量保留独立组件字段，
 /// 让编辑器、Agent 和脚本可以直接修改，无需解析整份配置。
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ParticleConfig {
     pub emitting: bool,
@@ -205,6 +205,7 @@ pub struct ParticleConfig {
     pub end_size: f32,
     pub start_color: [f32; 4],
     pub end_color: [f32; 4],
+    pub keys: Vec<ParticleKey>,
     pub blend: ParticleBlend,
     pub seed: u64,
 }
@@ -228,8 +229,49 @@ impl Default for ParticleConfig {
             end_size: 0.03,
             start_color: [1.0, 0.55, 0.12, 0.9],
             end_color: [0.35, 0.05, 0.0, 0.0],
+            keys: Vec::new(),
             blend: ParticleBlend::Additive,
             seed: 0,
+        }
+    }
+}
+
+/// 归一化寿命内的拐点。首尾由已有起止参数提供，避免两份值相互覆盖。
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParticleKey {
+    pub age: f32,
+    pub size: f32,
+    pub color: [f32; 4],
+}
+
+impl ParticleConfig {
+    /// 局部线性插值。无中间关键帧时保留原有运算顺序，编辑器和游戏共用。
+    pub fn appearance_at(&self, age: f32) -> ParticleKey {
+        let age = sane(age, 0., 1., 0.);
+        let left = self.keys.partition_point(|k| k.age < age);
+        let a = left.checked_sub(1).map_or(
+            ParticleKey {
+                age: 0.,
+                size: self.start_size,
+                color: self.start_color,
+            },
+            |i| self.keys[i],
+        );
+        let b = self.keys.get(left).copied().unwrap_or(ParticleKey {
+            age: 1.,
+            size: self.end_size,
+            color: self.end_color,
+        });
+        if age == b.age {
+            return b;
+        }
+        let t = (age - a.age) / (b.age - a.age);
+        let lerp = |a: f32, b: f32| a + (b - a) * t;
+        ParticleKey {
+            age,
+            size: lerp(a.size, b.size).max(0.),
+            color: std::array::from_fn(|i| lerp(a.color[i], b.color[i])),
         }
     }
 }
@@ -262,7 +304,7 @@ impl ParticleConfig {
             Ok(())
         }
         let config = Self::parse(text)?;
-        if config != config.sanitized() {
+        if config != config.clone().sanitized() {
             return Err("参数超出模拟范围，请检查数值、区间和方向".into());
         }
         if !text.trim().is_empty() {
@@ -314,6 +356,14 @@ impl ParticleConfig {
         self.end_size = sane(self.end_size, 0.0, 1.0e4, 0.03);
         self.start_color = sane_color(self.start_color, [1.0, 0.55, 0.12, 0.9]);
         self.end_color = sane_color(self.end_color, [0.35, 0.05, 0.0, 0.0]);
+        // 编辑器拒绝会被清洗的配置。运行时只使用有限且严格递增的内部节点。
+        self.keys.retain(|k| k.age > 0. && k.age < 1.);
+        self.keys.sort_by(|a, b| a.age.total_cmp(&b.age));
+        self.keys.dedup_by(|a, b| a.age == b.age);
+        for k in &mut self.keys {
+            k.size = sane(k.size, 0., 1e4, self.start_size);
+            k.color = sane_color(k.color, self.start_color);
+        }
         self
     }
 
@@ -390,7 +440,7 @@ impl ParticleEmitter {
 
     /// 编辑器保存完整配置时使用的 RON 文本。
     pub fn config_ron(config: &ParticleConfig) -> String {
-        ron::ser::to_string(&config.sanitized()).expect("ParticleConfig 必须可序列化")
+        ron::ser::to_string(&config.clone().sanitized()).expect("ParticleConfig 必须可序列化")
     }
 }
 

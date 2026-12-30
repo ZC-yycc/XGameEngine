@@ -320,7 +320,9 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 在 XGame 的 `showcase` 里选 **Campfire.Smoke** 或 **Torch**，属性栏搜“particle”。点 **Preview**，等粒子出现后点 **Frame**。时间条旁显示当前存活数，**Max particles** 限制同时存在的粒子数。
 2. 拖动时间条定位并暂停。**Tick** 前进 1/60 秒。**Restart** 使用当前随机种子从头播放。想对照同一时刻的两组参数，先暂停再修改，预览会从头算到目标帧。悬停时间可查看当前帧和目标帧。
 3. 调整寿命或初速的上下限。点色块选颜色，旁边的 **A** 调不透明度，0 表示完全透明。选择点、球体或盒体后按需调整范围。持续时间为 0 时不限时长。
-4. 想手写扩展参数，展开 **Raw configuration**，确认后点 **Apply Config**。每秒发射量、寿命、初速、重力、起始颜色、种子、发射开关和上限以独立字段为准。无法完整读回的配置会保留原文，先修正再用扩展控件。
+4. 点 **Edit Curves** 或 **Window → Particle Curves**。横轴是单个粒子的寿命比例。单击图内空白处定位，点 **Add Key** 插入当前采样，拖动圆点调整时间和数值。**Esc** 取消拖动。选 **Radius** 调半径，选 **Opacity** 或色彩通道修改线性颜色。各通道共用关键帧时间。用 **Previous**、**Next** 切换，**Remove Key** 删除整帧。端点仍在属性栏调整。
+5. 想手写扩展参数，展开 **Raw configuration**，确认后点 **Apply Config**。每秒发射量、寿命、初速、重力、起始颜色、种子、发射开关和上限以独立字段为准。无法完整读回的配置会保留原文，先修正再用扩展控件。
+6. 切换选择后，点底栏 **Particle draft → Return to Emitter** 找回草稿。原值变动后，先撤销变动，或 **Copy Draft** 复制再取消。删除发射器后仍可复制。原文需显式应用后再保存场景。
 
 预览只用所选发射器当前的世界变换。点 **Reset**、改选对象或进入 Play 都会结束预览。随物体移动和脚本触发的爆发效果请在 Play 中检查。
 

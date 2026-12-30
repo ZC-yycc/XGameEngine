@@ -58,6 +58,9 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.cancel_curve_drag() {
+            return;
+        }
         if self.placement.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.placement = None;
             self.status = Some("Placement canceled".into());
@@ -442,7 +445,7 @@ impl EditorApp<'_> {
             self.state.stop();
             self.status = Some("Stopped".to_string());
         } else {
-            if !self.name_ready() || !self.resource_ready() {
+            if !self.name_ready() || !self.particle_ready() || !self.resource_ready() {
                 return;
             }
             self.next_script_scan = None;
