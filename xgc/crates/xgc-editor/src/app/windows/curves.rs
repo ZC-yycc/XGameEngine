@@ -351,8 +351,9 @@ impl Panel {
         }
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 3., FIELD);
-        let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if escaped
+        use crate::app::clicks::{plot_gesture, PlotPhase};
+        let hit = plot_gesture(&r);
+        if hit.is_none()
             || self.grab.as_ref().is_some_and(|g| {
                 g.revision != revision || g.area != plot || g.index >= c.keys.len()
             })
@@ -377,36 +378,33 @@ impl Panel {
                 .map(|(i, _)| i)
         };
         let mut commit = false;
-        if let Some(pos) = r.interact_pointer_pos() {
-            if r.clicked() {
-                self.cursor = Some(nearest(pos).map_or_else(|| unit(pos.x), |i| c.keys[i].age));
-            }
-            if !escaped
-                && r.is_pointer_button_down_on()
-                && ui.input(|i| i.pointer.primary_pressed())
-            {
-                self.grab = nearest(pos).map(|index| Grab {
+        if let Some(hit) = hit {
+            let pos = hit.pos;
+            if ui.input(|i| i.pointer.primary_pressed()) {
+                self.grab = nearest(hit.origin).map(|index| Grab {
                     index,
                     revision,
                     area: plot,
                     ceiling,
                 });
             }
-            if let Some(g) = &self.grab {
-                if r.dragged() || r.drag_stopped() {
+            if hit.phase == PlotPhase::Click {
+                self.cursor = Some(nearest(pos).map_or_else(|| unit(pos.x), |i| c.keys[i].age));
+            } else if let Some(g) = &self.grab {
+                if matches!(hit.phase, PlotPhase::Drag | PlotPhase::Release) {
                     let bounds = age_range(c, g.index);
                     let k = &mut c.keys[g.index];
                     k.age = unit(pos.x).clamp(*bounds.start(), *bounds.end());
                     *value(k, ch) =
                         ((plot.bottom() - pos.y) / plot.height()).clamp(0., 1.) * ceiling;
-                    if r.drag_stopped() {
+                    if hit.phase == PlotPhase::Release {
                         self.cursor = Some(k.age);
                         commit = true;
                     }
                 }
             }
         }
-        if !r.is_pointer_button_down_on() {
+        if !ui.input(|i| i.pointer.primary_down()) {
             self.grab = None;
         }
         let age = self

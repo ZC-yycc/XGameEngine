@@ -1,7 +1,7 @@
 //! 显示记录来自独立窗口进程。导入、选帧和失败恢复均不能覆盖现场样本。
 use super::{
     egui,
-    gpu::{frames_at, press},
+    gpu::{frames_at, pointer, press},
     text, EditorApp, EditorState,
 };
 use std::{path::PathBuf, time::Instant};
@@ -53,6 +53,27 @@ fn profile_display_compare_with_missing_outputs() {
         text(&peak, "Present 60");
         text(&peak, "Over two refresh periods");
         text(&peak, "33.440 – 33.453 ms");
+        let plot = peak
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.height() == 43. && r.rect.width() > 220. => {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let first = plot.lerp_inside(egui::vec2(0.5 / 60., 0.5));
+        let last = plot.lerp_inside(egui::vec2(59.5 / 60., 0.5));
+        for events in [
+            vec![egui::Event::PointerMoved(last), pointer(last, true)],
+            vec![egui::Event::PointerMoved(plot.center())],
+            vec![pointer(first, false), egui::Event::PointerMoved(last)],
+        ] {
+            frame(&mut app, events, None);
+        }
+        text(&frame(&mut app, vec![], None).0, "Present 1");
+        press(width, &mut frame, &mut app, "Max Upper Bound", None);
         press(width, &mut frame, &mut app, "Dock Right", None);
         frame(&mut app, vec![], None);
         frame(

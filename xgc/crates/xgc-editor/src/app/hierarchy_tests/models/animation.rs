@@ -69,10 +69,32 @@ fn animation_sheet_fox_scrub_and_dock_at_three_sizes() {
             vec![egui::Event::PointerMoved(from), pointer(from, true)],
             None,
         );
-        frame(&mut app, vec![egui::Event::PointerMoved(to)], None);
-        frame(&mut app, vec![pointer(to, false)], None);
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(from.lerp(to, 0.5))],
+            None,
+        );
+        frame(
+            &mut app,
+            vec![pointer(to, false), egui::Event::PointerMoved(from)],
+            None,
+        );
         let (scrub, _) = frame(&mut app, vec![], Some(&shot("scrub")));
         assert!(visible_text(&scrub, "Frame 0").is_none());
+        let cursor = |view: &egui::FullOutput| {
+            view.shapes.iter().find_map(|item| match &item.shape {
+                egui::Shape::LineSegment{points, stroke}
+                    if matches!(stroke.color, egui::epaint::ColorMode::Solid(c) if c==crate::app::theme::GOLD)
+                    && points[0].x == points[1].x && (points[0].y - y).abs() < 16.
+                    && points[0].x > w as f32 * 0.4 => Some(points[0].x),
+                _ => None,
+            }).expect("找不到标尺的预览时刻")
+        };
+        assert!(
+            (cursor(&scrub) - to.x).abs() < 1.,
+            "{w} 松手时刻不符 {}",
+            cursor(&scrub)
+        );
         text(&scrub, "Play Clip");
         for label in ["Curves", "Maximize"] {
             press(w, &mut frame, &mut app, label, None);

@@ -42,7 +42,7 @@ fn select_half(ui: &mut super::HierarchyUi<'_>) {
     let b = quarter(&view, "0.750 s");
     ui.frame(vec![egui::Event::PointerMoved(b), pointer(b, true)]);
     ui.frame(vec![egui::Event::PointerMoved(a)]);
-    ui.frame(vec![pointer(a, false)]);
+    ui.frame(vec![pointer(a, false), egui::Event::PointerMoved(b)]);
     let out = ui.frame(vec![]);
     assert!((seconds(&out, "Range ") - 0.5).abs() < 0.004);
     assert!((seconds(&out, "Cursor ") - 0.25).abs() < 0.004);
@@ -100,7 +100,11 @@ fn audio_range_drag_at_three_widths() {
             None,
         );
         frame(&mut app, vec![egui::Event::PointerMoved(b)], None);
-        frame(&mut app, vec![pointer(b, false)], None);
+        frame(
+            &mut app,
+            vec![pointer(b, false), egui::Event::PointerMoved(a)],
+            None,
+        );
         for (tag, next) in [
             ("selected", "Dock Right"),
             ("side", "Maximize"),

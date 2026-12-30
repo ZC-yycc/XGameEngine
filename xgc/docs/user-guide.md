@@ -171,7 +171,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
    在 **Window → Profiler** 打开录制后试玩。**Peak Steps** 选中固定步总耗时最长的帧。**Fixed steps** 显示这帧推进的步数及合计耗时，金色标出最慢的已计时阶段。点 **Locate Script** 查看耗时最长的回调所属对象与脚本槽，悬停文件名查看路径。切场、脚本槽变化或批回调没有唯一对象时不能跳转。暂停后点 **Step** 可观察单步。
 
-   **Modules** 可分别关闭或重开固定步与模型计时，已录制的帧保持原样。点 **CPU submit (ms)** 切换图表指标。**Draw calls** 取选中的相机，模型缓存由两台相机共享。用 **Zoom In** 和 **Zoom Out** 围绕选中帧缩放，按住 **Shift** 拖动柱图框定范围。前后移动和峰值只在当前范围内查找，点图下的 **Peak** 跳转到该指标的最大值。点 **All Frames** 恢复全范围。空位表示没有样本。
+   **Modules** 可分别关闭或重开固定步与模型计时，已录制的帧保持原样。点 **CPU submit (ms)** 切换图表指标。**Draw calls** 取选中的相机，模型缓存由两台相机共享。用 **Zoom In** 和 **Zoom Out** 围绕选中帧缩放，按住 **Shift** 拖动柱图框定范围。松开鼠标后选中终点帧，按 **Esc** 可取消尚未完成的框选。前后移动和峰值只在当前范围内查找，点图下的 **Peak** 跳转到该指标的最大值。点 **All Frames** 恢复全范围。空位表示没有样本。
 
    **Peak Submit** 选中 CPU 提交最慢的帧。查看模型读取、解码与上传各自的总耗时和峰值资源。**Capture GPU** 采集并冻结下一帧，可能短暂停顿。展开 **Longest timed pass** 检查各通道的起止时间。回读等待单列。设备不支持查询时仍可看 CPU 采样。若时间戳被其他采集占用，结束后重试。
 
@@ -354,7 +354,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 1. 在 XGame 的 `showcase` 里选 **Campfire.Smoke** 或 **Torch**，属性栏搜“particle”。点 **Preview**，等粒子出现后点 **Frame**。时间条旁显示当前存活数，**Max particles** 限制同时存在的粒子数。
 2. 拖动时间条定位并暂停。**Tick** 前进 1/60 秒。**Restart** 使用当前随机种子从头播放。想对照同一时刻的两组参数，先暂停再修改，预览会从头算到目标帧。悬停时间可查看当前帧和目标帧。
 3. 调整寿命或初速的上下限。点色块选颜色，旁边的 **A** 调不透明度，0 表示完全透明。选择点、球体或盒体后按需调整范围。持续时间为 0 时不限时长。
-4. 点 **Edit Curves** 或 **Window → Particle Curves**。横轴是单个粒子的寿命比例。单击图内空白处定位，点 **Add Key** 插入当前采样，拖动圆点调整时间和数值。**Esc** 取消拖动。选 **Radius** 调半径，选 **Opacity** 或色彩通道修改线性颜色。各通道共用关键帧时间。用 **Previous**、**Next** 切换，**Remove Key** 删除整帧。端点仍在属性栏调整。
+4. 点 **Edit Curves** 或 **Window → Particle Curves**。横轴是单个粒子的寿命比例。单击图内空白处定位，点 **Add Key** 插入当前采样，拖动圆点调整时间和数值。松开鼠标提交，点 **Undo** 撤销本次拖动。按 **Esc** 或切出窗口可取消尚未提交的改动。选 **Radius** 调半径，选 **Opacity** 或色彩通道修改线性颜色。各通道共用关键帧时间。用 **Previous**、**Next** 切换，**Remove Key** 删除整帧。端点仍在属性栏调整。
 5. 想手写扩展参数，展开 **Raw configuration**，确认后点 **Apply Config**。每秒发射量、寿命、初速、重力、起始颜色、种子、发射开关和上限以独立字段为准。无法完整读回的配置会保留原文，先修正再用扩展控件。
 6. 切换选择后，点底栏 **Particle draft → Return to Emitter** 找回草稿。原值变动后，先撤销变动，或 **Copy Draft** 复制再取消。删除发射器后仍可复制。原文需显式应用后再保存场景。
 
@@ -371,7 +371,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### 制作通关镜头
 
 1. 场景中准备带世界变换的活动相机、另一台相机和粒子发射器。选择承载镜头的对象，打开 **Window → Timeline**，点 **Create Timeline**。第 0 帧使用当前活动相机。选择其他对象会切换时间轴，层级搜索 `t:animation.cutscene` 可找回。
-2. 在刻度上单击或拖动定位，也可输入 **Frame**。**Length** 按固定模拟步计，默认 180 帧。在相机下拉框选另一个机位，点 **Add Cut**。已有切换时用 **Replace Cut**。选择发射器后点 **Add Burst**，在选中帧下方修改数量。
+2. 在刻度上单击或拖动定位。松开鼠标后核对 **Frame**，也可直接输入帧号。**Length** 按固定模拟步计，默认 180 帧。在相机下拉框选另一个机位，点 **Add Cut**。已有切换时用 **Replace Cut**。选择发射器后点 **Add Burst**，在选中帧下方修改数量。
 3. 点 **Add Event** 并编辑名称。遇到跳过也需要发出的事件勾选 **Fire on Skip**。点圆点选中关键帧。同轨同帧有多个条目时点 **Key** 轮换。用 **Remove Key** 移除所选条目。保留首帧机位。保存场景前可撤销修改。
 4. **Replay** 从头重播，**Freeze** 定格，**Skip** 定位末帧。**End Preview** 还原 Scene。预览只显示编辑场景的镜头和粒子，实际奖励、角色和跳过动作在游戏脚本中处理。用[过场脚本](../../Docs/脚本API.md#过场时间轴)在 Play 或独立游戏中开始播放。
 5. 机位或发射器缺失时，撤销删除或替换相应条目。运行中发生错误时，先停止 Play 再修正场景。

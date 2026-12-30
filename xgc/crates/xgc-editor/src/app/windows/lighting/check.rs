@@ -343,20 +343,22 @@ fn region(ui: &mut Ui, picture: &TextureHandle, w: f32, area: &mut Option<Rect>)
         .on_hover_cursor(egui::CursorIcon::Crosshair);
     let pixels = Rect::from_min_size(Pos2::ZERO, vec2(W as f32, H as f32));
     let project = egui::emath::RectTransform::from_to(pixels, rect);
-    if response.dragged() || response.drag_stopped() {
-        if let (Some(from), Some(to)) = (
-            response.ctx.input(|i| i.pointer.press_origin()),
-            response.interact_pointer_pos(),
-        ) {
+    use crate::app::clicks::{plot_gesture, PlotPhase};
+    let mut outline = *area;
+    if let Some(hit) = plot_gesture(&response) {
+        if matches!(hit.phase, PlotPhase::Drag | PlotPhase::Release) {
             let local = |p| pixels.clamp(project.inverse().transform_pos(p));
-            let selection = Rect::from_two_pos(local(from), local(to));
+            let selection = Rect::from_two_pos(local(hit.origin), local(hit.pos));
             if selection.width() >= 1. && selection.height() >= 1. {
-                *area = Some(selection);
+                outline = Some(selection);
+                if hit.phase == PlotPhase::Release {
+                    *area = outline;
+                }
                 ui.ctx().request_repaint();
             }
         }
     }
-    if let Some(rect) = *area {
+    if let Some(rect) = outline {
         let box_rect = project.transform_rect(rect);
         ui.painter().rect_stroke(box_rect, 0., (3., Color32::BLACK));
         ui.painter().rect_stroke(box_rect, 0., (1., GOLD));

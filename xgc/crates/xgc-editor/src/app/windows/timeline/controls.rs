@@ -192,10 +192,7 @@ impl Controls {
             );
             p.vline(x(n), rect.y_range(), Stroke::new(1., BORDER));
         }
-        if let Some(pt) = r
-            .interact_pointer_pos()
-            .filter(|_| r.clicked() || r.dragged() || r.drag_stopped())
-        {
+        if let Some(pt) = crate::app::clicks::plot_position(&r) {
             let lane = ((pt.y - rect.top() - 21.) / 27.).floor();
             *frame = (((pt.x - left) / wide).clamp(0., 1.) as f64 * end as f64).round() as u32;
             if (0.0..3.).contains(&lane) {

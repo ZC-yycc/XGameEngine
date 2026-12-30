@@ -194,3 +194,45 @@ fn timeline_cutscene_manual_step_reports_current_frame_not_previous() {
     let output = click(&mut ui, "Next Frame");
     text(&output, "Scene preview   Frame 2   0 live");
 }
+
+fn release_event(leave: bool) {
+    let mut ui = setup();
+    click(&mut ui, "Window");
+    click(&mut ui, "Timeline");
+    click(&mut ui, "Create Timeline");
+    let before = tracks(&ui);
+    let screen = ui.frame(vec![]);
+    let first = text(&screen, "36");
+    let second = text(&screen, "72");
+    ui.frame(vec![egui::Event::PointerMoved(first)]);
+    let mut down = vec![super::gpu::pointer(first, true)];
+    if leave {
+        down.push(egui::Event::PointerGone);
+    }
+    ui.frame(down);
+    ui.frame(vec![egui::Event::PointerMoved(first.lerp(second, 0.5))]);
+    ui.frame(vec![
+        egui::Event::PointerButton {
+            pos: second,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        },
+        egui::Event::PointerMoved(first),
+    ]);
+    assert_eq!(tracks(&ui), before);
+    click(&mut ui, "Add Event");
+    assert_eq!(tracks(&ui).events[0].frame, 72);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(tracks(&ui), before);
+}
+
+#[test]
+fn timeline_cutscene_release_selects_the_authored_event_frame_before_hover() {
+    release_event(false);
+}
+
+#[test]
+fn timeline_cutscene_release_after_exit_and_return() {
+    release_event(true);
+}

@@ -150,7 +150,7 @@ impl Report {
         );
         let stride = r.width() / frames.len() as f32;
         let at = |x: f32| (((x - r.left()) / stride) as usize).min(frames.len() - 1);
-        if let Some(p) = response.interact_pointer_pos() {
+        if let Some(p) = crate::app::clicks::plot_position(&response) {
             *index = at(p.x);
         }
         let painter = ui.painter_at(r);

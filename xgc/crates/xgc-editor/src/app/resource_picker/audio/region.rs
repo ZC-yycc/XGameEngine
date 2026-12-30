@@ -6,7 +6,6 @@ use std::ops::Range;
 pub(super) struct Region {
     pub span: Range<usize>,
     pub cursor: usize,
-    anchor: Option<egui::Pos2>,
 }
 
 impl Region {
@@ -49,31 +48,21 @@ impl Region {
         );
         let wave = egui::Rect::from_min_max(rect.min + vec2(6., 6.), rect.max - vec2(6., 23.));
         let mut reset = false;
-        // 松开帧 egui 已清除 press_origin，最后一次更新仍要从原来的按下点量区间。
-        let primary = egui::PointerButton::Primary;
-        if response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) {
-            self.anchor = ui.input(|i| i.pointer.press_origin());
-        }
-        if response.dragged_by(primary) || response.drag_stopped_by(primary) || response.clicked() {
+        use crate::app::clicks::{plot_gesture, PlotPhase};
+        if let Some(hit) = plot_gesture(&response).filter(|h| h.phase != PlotPhase::Press) {
             let at = |p: egui::Pos2| {
                 ((f64::from((p.x - wave.left()) / wave.width()).clamp(0., 1.) * count as f64)
                     .round() as usize)
                     .min(count)
             };
-            if let Some(point) = response.interact_pointer_pos() {
-                let end = at(point);
-                let origin = self.anchor.map_or(end, at);
-                let a = origin.min(end).min(count - 1);
-                self.span = if origin == end || response.clicked() {
-                    a..count
-                } else {
-                    a..origin.max(end)
-                };
-                reset = true;
-            }
-        }
-        if !ui.input(|i| i.pointer.primary_down()) {
-            self.anchor = None;
+            let end = at(hit.pos);
+            let origin = at(hit.origin);
+            self.span = if origin == end || hit.phase == PlotPhase::Click {
+                end.min(count - 1)..count
+            } else {
+                origin.min(end)..origin.max(end)
+            };
+            reset = true;
         }
         ui.horizontal_wrapped(|ui| {
             let last = self.span.end - 1;

@@ -44,7 +44,7 @@ pub(super) fn graph(
     let mut plot = rect.shrink2(egui::vec2(7., 14.));
     plot.max.y -= 12.;
     let x = |t: f32| plot.left() + plot.width() * (t / clip.duration);
-    if let Some(point) = response.interact_pointer_pos() {
+    if let Some(point) = crate::app::clicks::plot_position(&response) {
         let t = keys
             .iter()
             .copied()

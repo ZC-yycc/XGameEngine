@@ -260,3 +260,42 @@ fn transform_clip_package_matches_the_source_project() {
         }
     }
 }
+
+#[test]
+fn transform_clip_release_snaps_to_the_key_before_hover() {
+    use crate::app::{clip_graph::graph, hierarchy_tests::gpu::pointer};
+    use eframe::egui::{self, Event::PointerMoved};
+    let clip = xgc_sim::AnimationClip {
+        duration: 1.,
+        ..Default::default()
+    };
+    let ctx = egui::Context::default();
+    let mut time = 0.;
+    let mut frame = |events| {
+        let mut x = egui::Pos2::ZERO;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(600., 200.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    x = ui.next_widget_position() + egui::vec2(ui.available_width() * 0.5, 40.);
+                    graph(ui, &clip, &[0., 0.5, 1.], 0, &mut time);
+                });
+            },
+        );
+        (x, time)
+    };
+    let center = frame(vec![]).0;
+    let start = center - egui::vec2(100., 0.);
+    frame(vec![PointerMoved(start), pointer(start, true)]);
+    frame(vec![PointerMoved(start.lerp(center, 0.5))]);
+    let hit = center + egui::vec2(3., 0.);
+    let (_, selected) = frame(vec![pointer(hit, false), PointerMoved(start)]);
+    assert_eq!(selected, 0.5);
+}

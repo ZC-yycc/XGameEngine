@@ -171,10 +171,8 @@ impl Preview {
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
                 let plot = rect.shrink2(vec2(28., 18.));
-                if response.clicked() || response.dragged() || response.drag_stopped() {
-                    if let Some(p) = response.interact_pointer_pos() {
-                        self.at = ((p.x - plot.left()) / plot.width()).clamp(0., 1.) * extent;
-                    }
+                if let Some(p) = crate::app::clicks::plot_position(&response) {
+                    self.at = ((p.x - plot.left()) / plot.width()).clamp(0., 1.) * extent;
                 }
                 response.on_hover_cursor(egui::CursorIcon::Crosshair);
                 plot_curve(ui, rect, plot, &params, scene, self.at, extent);

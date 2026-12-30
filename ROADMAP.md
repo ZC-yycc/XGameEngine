@@ -111,6 +111,7 @@
 - [x] [从 Scene 查看相机逐灯对照与选区像素变化](xgc/acceptance/m3-mouse/README.md#相机逐灯对照)
 - [x] [Audio Mixer 的分组、直送和主输出电平与独听恢复](xgc/acceptance/m3-mouse/README.md#播放总线监听)
 - [x] [过场时间轴、预览隔离与跳过后的单次结算](xgc/acceptance/m3-mouse/README.md#过场时间轴)
+- [x] [图表主键拖动、按下离窗与松手后移动](xgc/acceptance/m3-mouse/README.md#曲线与时间轴拖动)
 - [x] [粒子寿命曲线、固定种子重播和原文草稿找回](xgc/acceptance/m3-mouse/README.md#粒子寿命曲线)
 - [x] [游戏暂停混音过渡、菜单提示音和逐步画面对照](xgc/acceptance/m3-mouse/README.md#游戏内暂停与恢复)
 - [x] [按场景距离试听与脚本实际监听位置](xgc/acceptance/m3-mouse/README.md#距离衰减试听)

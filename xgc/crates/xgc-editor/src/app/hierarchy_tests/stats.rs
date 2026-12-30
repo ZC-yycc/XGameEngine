@@ -438,7 +438,14 @@ fn profile_range_frames_and_modules() {
             "框选时不能把框外的全局峰值标成框内数据"
         );
         text(&drag, "Release to zoom");
-        frame(&mut app, vec![shifted(left, false)], None);
+        frame(
+            &mut app,
+            vec![
+                shifted(left, false),
+                super::egui::Event::PointerMoved(right),
+            ],
+            None,
+        );
         frame(&mut app, vec![], None);
         let part = app.stats.visible_ids();
         assert!(part.len() > 1 && part.len() < all.len() / 2 + 2, "{part:?}");

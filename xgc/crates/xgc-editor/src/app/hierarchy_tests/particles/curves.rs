@@ -268,3 +268,81 @@ fn particle_curve_cancel_on_revision_change_does_not_overwrite_external_edit() {
     click(&mut ui, "Remove Key");
     assert!(emitter(&ui.app.state).resolved().keys.is_empty());
 }
+
+enum Press {
+    Normal,
+    Move,
+    Leave,
+}
+
+fn curve_release_test(press: Press, blur: bool) {
+    let mut ui = panel(ParticleEmitter::default(), true);
+    click(&mut ui, "Edit Curves");
+    click(&mut ui, "Add Key");
+    ui.frame(vec![]);
+    let area = ui.app.windows.curve_area();
+    let original = emitter(&ui.app.state).config.clone();
+    let k = emitter(&ui.app.state).resolved().keys[0];
+    let a = egui::pos2(
+        area.center().x,
+        area.bottom() - area.height() * k.size / 0.25,
+    );
+    let b = area.lerp_inside(egui::vec2(0.6, 0.2));
+    let after = area.lerp_inside(egui::vec2(0.9, 0.8));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    ui.frame(vec![egui::Event::PointerMoved(a)]);
+    let mut down = vec![button(a, true)];
+    match press {
+        Press::Normal => {}
+        Press::Move => down.push(egui::Event::PointerMoved(a.lerp(b, 0.8))),
+        Press::Leave => down.push(egui::Event::PointerGone),
+    }
+    ui.frame(down);
+    if matches!(press, Press::Leave) {
+        ui.frame(vec![]);
+    }
+    ui.frame(vec![egui::Event::PointerMoved(a.lerp(b, 0.9))]);
+    assert_eq!(emitter(&ui.app.state).config, original);
+    let mut up = vec![button(b, false)];
+    if blur {
+        up.insert(0, egui::Event::WindowFocused(false));
+    } else {
+        up.push(egui::Event::PointerMoved(after));
+    }
+    ui.frame(up);
+    if !blur {
+        let key = emitter(&ui.app.state).resolved().keys[0];
+        assert!((key.age - 0.6).abs() < 0.001, "{key:?}");
+        assert!((key.size - 0.2).abs() < 0.001, "{key:?}");
+        assert_eq!(key.color, k.color);
+        assert!(ui.app.state.undo().unwrap());
+    }
+    assert_eq!(emitter(&ui.app.state).config, original);
+    assert!(ui.app.state.undo().unwrap());
+    assert!(!ui.app.state.can_undo());
+}
+
+#[test]
+fn particle_curve_release_not_later_hover() {
+    curve_release_test(Press::Normal, false);
+}
+
+#[test]
+fn particle_curve_release_interrupted_does_not_write() {
+    curve_release_test(Press::Normal, true);
+}
+
+#[test]
+fn particle_curve_release_starts_from_press_before_move() {
+    curve_release_test(Press::Move, false);
+}
+
+#[test]
+fn particle_curve_release_after_exit_and_return() {
+    curve_release_test(Press::Leave, false);
+}

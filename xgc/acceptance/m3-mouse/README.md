@@ -623,6 +623,27 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 三档从属性栏打开 Particle Curves，在寿命中点插入关键帧并拖至 40%。检查 `smoke-curve` 与 `torch-curve` 的曲线和实际粒子，对照整场模拟第 120 帧，再核对 `side`、`max`、`menu` 的切换和找回。测试须覆盖拖动取消、来源变动拒绝提交、单次撤销、另存临时场景后重开。原工程逐文件只读核对。
 
+## 曲线与时间轴拖动
+
+在根目录沿用[粒子预览](#粒子编辑与独立预览)的串行环境，使用空输出目录。不同测试会输出同名截图，按下表每行分别设置 `XGC_WINDOWS_OUTPUT` 和 `XGC_PARTICLE_OUTPUT` 到该行的独立目录。用例名接在 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture` 后。
+
+| 操作 | 用例筛选 | 核对项 |
+|---|---|---|
+| 粒子改键 | `particle_curve_` | 按下后立刻移动仍选中原键。松开后同帧移走，保存和撤销采用松开位置。失焦或 Esc 不写入。对照第 120 帧粒子 |
+| [过场](#过场时间轴) | `timeline_cutscene_` | 松开后回到旧刻度，新增事件仍在松开帧，单次撤销移除事件 |
+| 动画定位 | `animation_sheet_fox_scrub`、`transform_clip_release_` | 标尺、变换曲线按松手时刻定位，靠近已有键时吸附 |
+| 灯光 | `light_check_camera_pair_and_mouse_area` | 对照有灯和去灯画面中的同一选区，核对区域像素和受影响像素 |
+| 波形 | `audio_range_changes_only_preview`、`audio_range_drag_at_three` | 正反向拖动保留半秒选段，试听不改绑定 |
+| 混音器 | `distance_preview_mouse_and_recovery` | 试听增益对应松手距离，重新使用场景距离可恢复 |
+| Profiler | `profile_range_frames_and_modules` | Shift 反向框选保留整个范围，峰值和前后步进不越界 |
+| Display Trace | `profile_display_compare_with_missing_outputs` | 先按[实窗呈现记录](#实窗呈现记录)放入同批 `probe.json`。由末帧拖至首帧后移回，仍显示首帧。缺样与读取失败后保留上份记录 |
+
+Windows 100% 缩放使用[实窗脚本](scripts/verify_chart_release.py)，指定尚不存在的输出目录，检查事件落帧、保存、撤销与重做，以及原工程逐文件摘要。
+
+```powershell
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_chart_release.py --bin xgc/target/debug --project projects/XGame --out outputs/ChartReleaseCheck
+```
+
 ## 过场时间轴
 
 在根目录使用[粒子预览](#粒子编辑与独立预览)的只读工程、串行环境和项目外输出目录。执行下列测试。

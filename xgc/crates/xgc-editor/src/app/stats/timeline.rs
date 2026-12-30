@@ -75,8 +75,6 @@ pub(super) struct Chart {
     metric: Metric,
     range: Option<(usize, usize)>,
     #[serde(skip)]
-    drag: Option<(usize, usize)>,
-    #[serde(skip)]
     pub omit_steps: bool,
     #[serde(skip)]
     pub omit_models: bool,
@@ -85,7 +83,6 @@ pub(super) struct Chart {
 impl Chart {
     pub fn reset(&mut self) {
         self.range = None;
-        self.drag = None;
     }
 
     pub(super) fn bounds(&self, count: usize) -> (usize, usize) {
@@ -93,7 +90,6 @@ impl Chart {
     }
 
     fn zoom(&mut self, count: usize, selected: usize, size: usize) {
-        self.drag = None;
         let size = size.clamp(1, count);
         let first = selected.saturating_sub(size / 2).min(count - size);
         self.range = (size < count).then_some((first, first + size - 1));
@@ -235,31 +231,20 @@ impl Chart {
         let index = |x: f32| first + (((x - rect.left()) / stride) as usize).min(last - first);
         let x = |i: usize| rect.left() + (i - first) as f32 * stride;
         let mut chosen = None;
-        if response.is_pointer_button_down_on()
-            && ui.input(|i| i.modifiers.shift && i.pointer.primary_pressed())
-        {
-            if let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
-                self.drag = Some((index(origin.x), index(origin.x)));
-            }
-        }
-        if let Some(cursor) = response.interact_pointer_pos() {
-            pos = index(cursor.x);
-            if let Some((_, end)) = &mut self.drag {
-                *end = pos;
-            }
-            chosen = Some(pos);
-        }
-        if ui.input(|i| !i.focused || i.key_pressed(egui::Key::Escape)) {
-            self.drag = None;
-        }
-        if let Some((a, b)) = self.drag {
-            let (low, high) = (a.min(b), a.max(b));
-            if response.drag_stopped() {
-                self.range = Some((low, high));
-                self.drag = None;
-                chosen = Some(b);
-            } else if !response.is_pointer_button_down_on() {
-                self.drag = None;
+        use crate::app::clicks::{plot_gesture, PlotPhase};
+        let mut drag = None;
+        if let Some(hit) = plot_gesture(&response) {
+            pos = index(hit.pos.x);
+            if hit.shift && hit.phase != PlotPhase::Click {
+                let start = index(hit.origin.x);
+                if hit.phase == PlotPhase::Release {
+                    self.range = Some((start.min(pos), start.max(pos)));
+                    chosen = Some(pos);
+                } else {
+                    drag = Some((start, pos));
+                }
+            } else {
+                chosen = Some(pos);
             }
         }
         let max = peak.map_or(0., |p| p.1);
@@ -291,7 +276,7 @@ impl Chart {
             }
         }
         // 相机绘制数可能整段相同。等高柱会完全遮挡画在底下的选区。
-        if let Some((a, b)) = self.drag {
+        if let Some((a, b)) = drag {
             let selected =
                 egui::Rect::from_x_y_ranges(x(a.min(b))..=x(a.max(b) + 1), rect.y_range());
             for region in [
@@ -321,12 +306,12 @@ impl Chart {
             ));
         }
         ui.horizontal_wrapped(|ui| {
-            let (lo, hi) = self.drag.map_or(range, |(a, b)| (a.min(b), a.max(b)));
+            let (lo, hi) = drag.map_or(range, |(a, b)| (a.min(b), a.max(b)));
             ui.colored_label(
                 MUTED,
                 format!("Frames #{} – #{}", frames[lo].id, frames[hi].id),
             );
-            if self.drag.is_some() {
+            if drag.is_some() {
                 ui.colored_label(GOLD, "Release to zoom");
                 ui.colored_label(MUTED, "Esc to cancel");
                 return;

@@ -362,7 +362,7 @@ fn distance_preview_mouse_and_recovery_at_three_sizes() {
             vec![egui::Event::PointerMoved(first)],
             vec![pointer(first, true)],
             vec![egui::Event::PointerMoved(dest)],
-            vec![pointer(dest, false)],
+            vec![pointer(dest, false), egui::Event::PointerMoved(first)],
         ] {
             frame(&mut app, events, None);
         }

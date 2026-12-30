@@ -269,11 +269,7 @@ fn lane(ui: &mut Ui, height: f32, end: f32, time: f32) -> (Rect, Option<f32>) {
             r.clone().on_hover_text(format!("{:.3} s", seconds(p.x)));
         }
     }
-    let seek = if r.clicked() || r.dragged() {
-        r.interact_pointer_pos().map(|p| seconds(p.x))
-    } else {
-        None
-    };
+    let seek = crate::app::clicks::plot_position(&r).map(|p| seconds(p.x));
     (area, seek)
 }
 

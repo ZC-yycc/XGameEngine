@@ -341,8 +341,8 @@ fn light_check_camera_pair_and_mouse_area_at_three_widths() {
         for events in [
             vec![egui::Event::PointerMoved(a)],
             vec![pointer(a, true)],
-            vec![egui::Event::PointerMoved(b)],
-            vec![pointer(b, false)],
+            vec![egui::Event::PointerMoved(a.lerp(b, 0.7))],
+            vec![pointer(b, false), egui::Event::PointerMoved(a)],
         ] {
             frame(&mut app, events, None);
         }

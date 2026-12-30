@@ -205,3 +205,125 @@ pub(super) fn title_drag<T: Send + Sync + 'static>(title: &Response, payload: T)
         egui::DragAndDrop::set_payload(ctx, payload);
     }
 }
+
+// 图表只响应自身接收的主键手势。松开帧 press_origin 已清空，interact_pos
+// 又可能是其后的悬停位置，故在按下时保存起点，释放时读原始按钮事件。
+#[derive(Clone, Copy)]
+struct PlotPress {
+    origin: Pos2,
+    last: Pos2,
+    shift: bool,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum PlotPhase {
+    Press,
+    Click,
+    Drag,
+    Release,
+}
+
+pub(super) struct PlotGesture {
+    pub origin: Pos2,
+    pub pos: Pos2,
+    pub shift: bool,
+    pub phase: PlotPhase,
+}
+
+pub(super) fn plot_gesture(r: &Response) -> Option<PlotGesture> {
+    use egui::{Event, Key, PointerButton::Primary};
+    let ctx = &r.ctx;
+    let key = r.id.with("plot-press");
+    let captured_exit = capture_exit(r);
+    let clicked = r.clicked_by(Primary);
+    let ended = r.drag_stopped_by(Primary);
+    let dragging = r.dragged_by(Primary);
+    let down = captured_exit || dragging || r.is_pointer_button_down_on();
+    if !down && !clicked && !ended {
+        return None;
+    }
+    let (cancel, press, pos, moved) = ctx.input(|i| {
+        let mut cancel = interrupted(i) || i.key_pressed(Key::Escape) || !r.enabled();
+        let mut press = None;
+        if i.pointer.primary_pressed() || i.pointer.primary_released() || down {
+            let mut released = false;
+            for event in &i.events {
+                if let Event::PointerButton {
+                    button,
+                    pressed,
+                    pos,
+                    modifiers,
+                } = event
+                {
+                    if *button != Primary || released || (*pressed && press.is_some()) {
+                        cancel = true;
+                    } else if *pressed {
+                        press = Some(PlotPress {
+                            origin: *pos,
+                            last: *pos,
+                            shift: modifiers.shift,
+                        });
+                    } else {
+                        released = true;
+                    }
+                }
+            }
+        }
+        (
+            cancel,
+            press,
+            primary_pos(i),
+            i.pointer.is_decidedly_dragging(),
+        )
+    });
+    let captured = ctx.data_mut(|data| {
+        if cancel || press.is_some() {
+            data.remove::<PlotPress>(key);
+        }
+        if cancel {
+            return None;
+        }
+        let mut capture = if let Some(press) = press {
+            if !r.interact_rect.contains(press.origin) {
+                return None;
+            }
+            press
+        } else {
+            data.get_temp::<PlotPress>(key)?
+        };
+        // 离窗后的静止帧没有坐标。保留上次预览，直到返回、释放或取消。
+        if let Some(pos) = pos {
+            capture.last = pos;
+        }
+        if clicked || ended {
+            data.remove::<PlotPress>(key);
+        } else {
+            data.insert_temp(key, capture);
+        }
+        Some(capture)
+    })?;
+    let phase = if clicked {
+        PlotPhase::Click
+    } else if ended {
+        if !moved {
+            return None;
+        }
+        PlotPhase::Release
+    } else if dragging && moved {
+        PlotPhase::Drag
+    } else {
+        PlotPhase::Press
+    };
+    Some(PlotGesture {
+        origin: captured.origin,
+        pos: captured.last,
+        shift: captured.shift,
+        phase,
+    })
+}
+
+pub(super) fn plot_position(r: &Response) -> Option<Pos2> {
+    plot_gesture(r)
+        .filter(|hit| hit.phase != PlotPhase::Press)
+        .map(|hit| hit.pos)
+}
