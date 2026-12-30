@@ -16,6 +16,7 @@ mod components;
 mod creation;
 mod focus;
 mod game;
+mod game_display;
 mod gpu;
 mod handles;
 mod hud;

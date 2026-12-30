@@ -5,6 +5,7 @@ use super::{
 };
 use egui::{Rect, Ui};
 use xgc_asset::localization::GameText;
+mod display;
 
 #[derive(Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub(super) enum Dock {
@@ -37,7 +38,7 @@ pub(super) struct Game {
     pub scene_visible: bool,
     pub image: Option<Rect>,
     pub size: [u32; 2],
-    scale: u32,
+    display: display::Display,
     play_focused: bool,
     pub focused: bool,
     pub muted: bool,
@@ -56,7 +57,7 @@ impl Default for Game {
             scene_visible: true,
             image: None,
             size: DEFAULT_UI_VIEWPORT,
-            scale: 100,
+            display: Default::default(),
             play_focused: true,
             focused: true,
             muted: false,
@@ -162,7 +163,8 @@ impl Game {
         });
     }
 
-    fn controls(&mut self, ui: &mut Ui, split: bool, can_side: bool, immersive: &mut bool) {
+    fn controls(&mut self, ui: &mut Ui, split: bool, can_side: bool, immersive: &mut bool) -> bool {
+        let mut gizmos = false;
         let width = ui.available_width();
         ui.set_min_width(width);
         ui.horizontal_wrapped(|ui| {
@@ -176,44 +178,11 @@ impl Game {
                 self.active = true;
                 *immersive = true;
             }
-            let label = |[w, h]: [u32; 2]| format!("{w} × {h}");
-            egui::ComboBox::from_id_salt("game-resolution")
-                .width(108.)
-                .selected_text(label(self.size))
-                .show_ui(ui, |ui| {
-                    for size in [
-                        DEFAULT_UI_VIEWPORT,
-                        [1920, 1080],
-                        [1024, 768],
-                        [720, 720],
-                        [720, 1280],
-                    ] {
-                        ui.selectable_value(&mut self.size, size, label(size));
-                    }
-                })
-                .response
-                .on_hover_text("Render resolution and HUD coordinates");
-            let scale = |n| {
-                if n == 100 {
-                    "Fit".to_owned()
-                } else {
-                    format!("{n}%")
-                }
-            };
-            egui::ComboBox::from_id_salt("game-scale")
-                .width(60.)
-                .selected_text(scale(self.scale))
-                .show_ui(ui, |ui| {
-                    for n in [100, 75, 50, 25] {
-                        ui.selectable_value(&mut self.scale, n, scale(n));
-                    }
-                })
-                .response
-                .on_hover_text("Display scale relative to Fit");
+            self.frame_controls(ui);
             if tool(
                 ui,
                 Icon::Sound,
-                if width > 530. {
+                if width > 620. {
                     if self.muted {
                         "Unmute"
                     } else {
@@ -237,7 +206,7 @@ impl Game {
             if tool(
                 ui,
                 Icon::Focus,
-                if width > 610. { "Play Focused" } else { "" },
+                if width > 710. { "Play Focused" } else { "" },
                 INK,
                 self.play_focused,
             )
@@ -246,6 +215,16 @@ impl Game {
             {
                 self.play_focused = !self.play_focused;
             }
+            self.display.guide_button(ui, width < 592.);
+            gizmos = tool(
+                ui,
+                Icon::Light,
+                if width >= 646. { "Gizmos" } else { "" },
+                INK,
+                false,
+            )
+            .on_hover_text("Gizmos   Open Scene overlays without changing the Game image")
+            .clicked();
             if split {
                 // 自动换行布局的 available_width 是整行宽度，只能用游标到右端的余量。
                 let gap =
@@ -270,6 +249,7 @@ impl Game {
                 }
             }
         });
+        gizmos
     }
 
     fn input(&mut self, ui: &mut Ui, start: bool, playing: bool) {
@@ -282,14 +262,16 @@ impl Game {
                 .flatten()
         });
         if let Some(p) = pressed {
-            if self.image.is_some_and(|r| r.contains(p)) {
+            if self.visible_image().is_some_and(|r| r.contains(p)) {
                 self.active = true;
             }
         }
-        let Some(rect) = self
-            .image
-            .filter(|_| playing && ctx.input(|i| i.focused) && !ctx.memory(|m| m.any_popup_open()))
-        else {
+        let Some(rect) = self.visible_image().filter(|_| {
+            playing
+                && !self.display.panning()
+                && ctx.input(|i| i.focused)
+                && !ctx.memory(|m| m.any_popup_open())
+        }) else {
             self.focused = false;
             ctx.memory_mut(|m| m.surrender_focus(id));
             return;
@@ -391,7 +373,7 @@ impl EditorApp<'_> {
             (available, None)
         };
         game.scene_visible = split || area.is_none();
-        game.image = None;
+        let mut gizmos = false;
         if let Some(area) = area {
             let mut body = ui.new_child(egui::UiBuilder::new().id_salt("game-view").max_rect(area));
             body.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -400,14 +382,15 @@ impl EditorApp<'_> {
                 .fill(PANEL)
                 .inner_margin(egui::Margin::symmetric(6., 4.))
                 .show(&mut body, |ui| {
-                    game.controls(ui, split, can_side, &mut self.immersive)
+                    gizmos = game.controls(ui, split, can_side, &mut self.immersive);
                 });
             if muted != game.muted {
                 self.play_audio.clear();
             }
             let rest = body.available_rect_before_wrap().intersect(area);
-            game.image = fit_viewport(rest, game.size)
-                .map(|r| Rect::from_center_size(r.center(), r.size() * (game.scale as f32 / 100.)));
+            game.image = game.display.place(&body, rest, game.size);
+        } else {
+            game.image = None;
         }
         game.input(
             ui,
@@ -420,6 +403,9 @@ impl EditorApp<'_> {
                     .as_ref()
                     .is_some_and(|p| p.settings.is_open()),
         );
+        if gizmos {
+            self.open_tab(super::windows::Tab::Gizmos);
+        }
         scene
     }
 
@@ -465,21 +451,25 @@ impl EditorApp<'_> {
         let Some(image) = self.game.image else {
             return Ok(());
         };
+        let Some(clip) = self.game.visible_image() else {
+            return Ok(());
+        };
         if let Some(Err(error)) = &self.game.text {
-            let mut body = ui.new_child(egui::UiBuilder::new().max_rect(image));
-            body.set_clip_rect(image);
+            let mut body = ui.new_child(egui::UiBuilder::new().max_rect(clip));
+            body.set_clip_rect(clip);
             body.colored_label(GOLD, "Cannot load Game text or input");
             if body.button("Retry").on_hover_text(error).clicked() {
                 self.game.invalidate();
             }
         } else if let Some(pic) = &self.game.picture {
             let uv = Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
-            ui.ctx().layer_painter(ui.layer_id()).image(
-                pic.handle,
-                image,
-                uv,
-                egui::Color32::WHITE,
-            );
+            let painter = ui.ctx().layer_painter(ui.layer_id());
+            painter
+                .with_clip_rect(clip)
+                .image(pic.handle, image, uv, egui::Color32::WHITE);
+            self.game
+                .display
+                .guides(&painter, self.state.world(), self.game.size, image, clip);
         }
         Ok(())
     }

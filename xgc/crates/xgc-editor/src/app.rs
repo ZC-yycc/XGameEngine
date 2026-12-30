@@ -700,7 +700,8 @@ impl<'a> EditorApp<'a> {
             self.play_input = WindowInput::default();
             return;
         }
-        self.play_input.set_resolution(self.game.size);
+        self.play_input
+            .set_display(self.game.size, self.game.visible_image());
         if self.game.focused {
             self.play_input.sample(ctx, viewport);
         } else {

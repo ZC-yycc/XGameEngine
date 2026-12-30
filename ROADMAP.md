@@ -73,6 +73,7 @@
 - [x] [Scene 基色、世界法线、金属度、粗糙度和 UV 棋盘格](xgc/acceptance/m3-mouse/README.md#场景着色检查)
 - [x] [Gizmos 组件筛选、图标、选择轮廓与线框、灯光、音源、相机和暂停碰撞检查](xgc/acceptance/m3-mouse/README.md#场景辅助线与暂停碰撞)
 - [x] [试玩工具栏、输入释放、暂停与单步快捷键、步号和最近事件](xgc/acceptance/m3-mouse/README.md#试玩控制)
+- [x] [Game 画幅、像素检视与平移、HUD 安全区和 Gizmos 入口](xgc/acceptance/m3-mouse/README.md#游戏画幅与安全区)
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [Windows 构建配置复用、依赖定位、阶段进度、启动复验、产物差异和旧包保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)

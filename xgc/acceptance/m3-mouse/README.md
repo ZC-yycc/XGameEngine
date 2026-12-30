@@ -9,6 +9,16 @@
 | 保存 | 仅预期的局部变换、对应的世界变换和修订号可以变化。数值容差为 10⁻⁵。 |
 | 撤销与重做 | 一次撤销并保存后逐字节恢复对照，一次重做并保存后逐字节恢复拖动结果。关闭后文件不变，体检零问题。 |
 
+## 游戏画幅与安全区
+
+按[同屏复验](#scene-与-game)设置播放器、XGame 和截图目录。XGame 同级须有 Dawnline。运行下列测试。核对 Ridge 三档的 `fit`、`scale`、`actual`、`safe`、`devices`、`portrait`，检查越界框、竖向渲染尺寸和关闭检查线后的游戏纹理。放大至两倍，平移后点中原按钮，移到隔壁视口时游戏没有光标坐标。由 Game 打开 Gizmos，核对画面和步号。双视图单步前切入原像素并打开安全区，与播放器逐帧对照。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture game_display_ game_window_
+```
+
+Windows 从 `xgc` 运行 [verify_game_display.py](scripts/verify_game_display.py)，以 `--bin` 指向同次构建目录，`--out` 指向全新目录。对照 Ridge 独立副本的像素和文件摘要，说明文字不得盖住游戏或其他面板。
+
 ## 试玩控制
 
 按[手柄复验](#场景变换手柄)设置 XGame、截图目录。用同次构建的播放器设置 `XGC_PLAYER`。三档在另存的独立工程中去掉原生插件声明，仅运行内置系统和 Lua。检查开始试玩、释放输入、暂停、单步、最大化和停止六张截图。选择、草稿、撤销和最大化状态都应复原。用固定时钟停在第 1 步，单步到第 2 步，再恢复。另用两个碰撞体核对持续重叠仍标记第 1 步的进入事件。搜索无结果与未运行、没有记录须可区分。

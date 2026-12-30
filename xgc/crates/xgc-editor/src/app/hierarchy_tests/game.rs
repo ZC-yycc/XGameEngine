@@ -26,7 +26,7 @@ pub(super) fn pixels(app: &EditorApp<'_>) -> Vec<u8> {
         .unwrap()
 }
 
-fn button(anchor: [f32; 2]) -> (UiElement, UiLayout, UiInteraction) {
+pub(super) fn button(anchor: [f32; 2]) -> (UiElement, UiLayout, UiInteraction) {
     (
         UiElement {
             kind: "button".into(),
@@ -127,6 +127,11 @@ fn game_window_matches_player_and_restores_edit_state() {
                 time.set(time.get() + Duration::from_secs(2));
                 frame(&mut app, vec![], None);
                 assert_eq!(app.state.play_log.step, 1);
+                if dual {
+                    for label in ["Fit", "1:1", "Safe Area"] {
+                        press(1280, &mut frame, &mut app, label, None);
+                    }
+                }
                 press(1280, &mut frame, &mut app, "Step", None);
             } else {
                 if n == 3 {

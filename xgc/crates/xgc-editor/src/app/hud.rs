@@ -25,7 +25,7 @@ pub(super) struct Canvas {
     probe: Option<probe::Probe>,
 }
 
-fn rect([x, y, w, h]: [f32; 4]) -> Rect {
+pub(super) fn rect([x, y, w, h]: [f32; 4]) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
 

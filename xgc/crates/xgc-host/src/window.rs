@@ -124,7 +124,15 @@ pub fn fit_viewport(available: Rect, size: [u32; 2]) -> Option<Rect> {
         .then(|| Rect::from_center_size(available.center(), size * scale))
 }
 
-fn logical_point(viewport: Rect, point: Pos2, size: [u32; 2]) -> Option<[f32; 2]> {
+fn logical_point(
+    viewport: Rect,
+    point: Pos2,
+    size: [u32; 2],
+    clip: Option<Rect>,
+) -> Option<[f32; 2]> {
+    if clip.is_some_and(|r| !r.contains(point)) {
+        return None;
+    }
     let offset = point - viewport.min;
     viewport.contains(point).then_some([
         offset.x * size[0] as f32 / viewport.width(),
@@ -135,6 +143,7 @@ fn logical_point(viewport: Rect, point: Pos2, size: [u32; 2]) -> Option<[f32; 2]
 #[derive(Default)]
 pub struct WindowInput {
     resolution: Option<[u32; 2]>,
+    clip: Option<Rect>,
     blocked_keys: Vec<Key>,
     gameplay: InputState,
     gameplay_edges: Vec<InputEdge>,
@@ -152,7 +161,9 @@ pub struct WindowInput {
 }
 
 impl WindowInput {
-    pub fn set_resolution(&mut self, size: [u32; 2]) {
+    /// 坐标按完整图像换算。像素检视时，裁去的区域包括其他窗口，不能再接收 HUD 和游戏输入。
+    pub fn set_display(&mut self, size: [u32; 2], clip: Option<Rect>) {
+        self.clip = clip;
         let next = (size != DEFAULT_UI_VIEWPORT).then_some(size);
         if self.resolution != next {
             self.resolution = next;
@@ -200,6 +211,7 @@ impl WindowInput {
                     viewport?,
                     pos,
                     self.resolution.unwrap_or(DEFAULT_UI_VIEWPORT),
+                    self.clip,
                 )
             });
             if viewport.is_some() {
@@ -290,6 +302,7 @@ impl WindowInput {
                 viewport,
                 pos,
                 self.resolution.unwrap_or(DEFAULT_UI_VIEWPORT),
+                self.clip,
             )
         });
         if button == PointerButton::Primary && viewport.is_some() {
