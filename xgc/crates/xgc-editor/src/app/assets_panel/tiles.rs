@@ -112,6 +112,7 @@ pub(super) enum Pick {
     Select,
     ShowFolder,
     Dependencies,
+    Import,
     Place,
     Precise,
     Drag,
@@ -293,6 +294,14 @@ impl View<'_> {
             }
             if !self.playing && !self.locating && ui.button("Dependencies").clicked() {
                 pick = Some(Pick::Dependencies);
+                ui.close_menu();
+            }
+            if !self.playing
+                && !self.locating
+                && matches!(asset.kind, AssetKind::Model | AssetKind::Material)
+                && ui.button("Asset Import").clicked()
+            {
+                pick = Some(Pick::Import);
                 ui.close_menu();
             }
             if ui.button("Copy Path").clicked() {

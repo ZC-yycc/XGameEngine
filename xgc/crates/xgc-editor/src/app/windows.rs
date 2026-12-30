@@ -29,6 +29,7 @@ pub(super) enum Tab {
     SaveScene,
     Resources,
     Dependencies,
+    Import,
     Preferences,
     Project,
     Scenes,
@@ -54,6 +55,7 @@ impl Tab {
             Self::Projects => "Project Manager",
             Self::Resources => "Resource Picker",
             Self::Dependencies => "Dependencies",
+            Self::Import => "Asset Import",
             Self::Preferences => "Editor Preferences",
             Self::Project => "Project Settings",
             Self::Scenes => "Scene List",
@@ -298,6 +300,7 @@ impl EditorApp<'_> {
             for tab in [
                 Tab::Resources,
                 Tab::Dependencies,
+                Tab::Import,
                 Tab::PrefabReview,
                 Tab::Placement,
                 Tab::Projects,
@@ -320,7 +323,7 @@ impl EditorApp<'_> {
                         | Tab::Projects
                         | Tab::SaveScene
                 ) || self.state.current_scene().is_some()
-                    || (matches!(tab, Tab::Resources | Tab::Dependencies)
+                    || (matches!(tab, Tab::Resources | Tab::Dependencies | Tab::Import)
                         && self.state.project_root().is_some());
                 if ui
                     .add_enabled(
@@ -376,6 +379,7 @@ impl EditorApp<'_> {
                         tab,
                         Tab::Resources
                             | Tab::Dependencies
+                            | Tab::Import
                             | Tab::PrefabReview
                             | Tab::Projects
                             | Tab::Copy

@@ -635,6 +635,16 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_picker.py --bin xgc/tar
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored links_fox links_model links_script asset_browser_context_actions
 ```
 
+## 模型和材质导入
+
+沿用[资源目录与缩略图](#资源目录与缩略图)的三档环境和串行设置。在仓库根目录运行以下命令。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture asset_import_ docked_windows_leave_room preview_boundary_
+```
+
+只读 XGame 的 `all`、`reuse`、`changed`、`narrow` 依次复核 7 项构建、7 项复用、仅 Fox 改为 0 个剪辑、右侧停靠及清缓存。检查首行、Fox、末行纵坐标分离。临时工程的 `first`、`failed`、`recovered` 检查移走缓冲后仍看到原图和 3 个剪辑，恢复后复用。另用 Fox 和 Wood 副本改一个顶点，复核[构建次数](../../../Docs/决策记录.md#验证与测量)、纹理、蒙皮、动画、独立读取、输入变化拒写和同名保护。
+
 ## 资源引用分组与返回
 
 沿用[资源选择工作窗口](#资源选择工作窗口)的环境变量，在仓库根目录运行。GPU 用例只读 XGame，其余用例使用临时工程。

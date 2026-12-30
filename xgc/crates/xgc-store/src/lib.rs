@@ -145,7 +145,8 @@ pub fn create_snapshot(path: &Path, data: &WorldData) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn create_document(path: &Path, bytes: &[u8]) -> Result<()> {
+/// 同目录暂存完成后再创建新文件，目标已存在时保留其原文。
+pub fn create_document(path: &Path, bytes: &[u8]) -> Result<()> {
     stage_and_replace(path, bytes, |temp| match fs::hard_link(temp, path) {
         Ok(()) => {
             let _ = fs::remove_file(temp);

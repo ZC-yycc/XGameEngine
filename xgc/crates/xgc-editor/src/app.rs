@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 mod apply_review;
+mod asset_import;
 mod assets_panel;
 mod camera_preview;
 mod clicks;
@@ -96,6 +97,7 @@ pub struct EditorApp<'a> {
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
     stats: stats::Stats,
+    importer: asset_import::Panel,
     dependencies: dependencies::Panel,
     gizmos: gizmos::Gizmos,
     close_confirmed: bool,
@@ -291,6 +293,7 @@ impl<'a> EditorApp<'a> {
             windows: Default::default(),
             occlusion: Default::default(),
             stats: Default::default(),
+            importer: Default::default(),
             dependencies: Default::default(),
             gizmos: Default::default(),
             close_confirmed: false,

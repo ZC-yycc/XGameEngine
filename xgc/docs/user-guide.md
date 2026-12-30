@@ -362,6 +362,14 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 移动或删除文件前，在 **Content Browser** 右键点文件，选 **Dependencies**。也可选中文件后点 **Window → Dependencies**。左侧 **Used by** 列引用方，右侧 **Uses** 列外部文件，窄栏上下排列。点路径沿依赖继续查看，用 **Back** 和 **Forward** 返回。换选其他文件时点 **Use Selection**。点 **References** 查看支持的组件字段，**Copy Report** 复制当前快照。外部改动或补回缺失文件后点 **Rescan**。动态拼接的 Lua 路径和未覆盖的组件要另行核实。
 
+### 导入模型和材质
+
+停止 Play 后点 **Window → Asset Import**，或在 **Content Browser** 右键模型、材质选 **Asset Import**。新增文件用 **Rescan**。选中 `Resources/Fox.gltf`，点 **Import All** 检查全部模型与材质。再次导入时，**Built** 显示重建数量，**Reused** 显示复用数量。**Inputs** 列出源文件和依赖的内容摘要，悬停查看完整值。
+
+- glTF 2.0 支持单个外部缓冲和 PNG。取消 **Include animations**，点 **Import Selected**，核对 **Clips** 变为 0。GLB 按原文件验证，材质可预览基色、金属度和粗糙度。
+- 在工程外输入一个新文件的绝对路径，点 **Export Copy**，模型用 `.glb`，材质用 `.mat`。导出不会覆盖文件或替换场景引用。若提示输入已变，先重新导入。
+- **Last good preview** 显示上次成功的结果。修复报错文件后重试。**Clear Cache** 清除产物并保留选项。关页签再打开仍可继续，换工程或退出时释放本次会话的缓存与选项。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

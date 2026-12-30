@@ -18,6 +18,7 @@ mod additive;
 mod animation;
 mod attributes;
 mod crossfade;
+mod import;
 mod layers;
 mod material;
 mod morph;
@@ -33,6 +34,7 @@ pub use animation::{
 pub(crate) use animation::{JointPoseInputs, PoseScratch};
 pub use crossfade::AnimationSampler;
 pub use crossfade::{CrossfadeLayer, PlayedClip};
+pub use import::{bake_gltf, decode_glb};
 pub use layers::LayerSample;
 
 const GLB_MAGIC: u32 = 0x4654_6C67;
