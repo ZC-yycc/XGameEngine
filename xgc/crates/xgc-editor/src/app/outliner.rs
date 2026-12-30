@@ -42,7 +42,36 @@ pub(super) struct Tree {
     pub(super) menu_open: bool,
 }
 
+// 离开场景只保留显示选项和搜索起点。重新打开时从新世界构造树行和搜索命中。
+pub(super) struct TreeView {
+    root_closed: bool,
+    collapsed: HashSet<EntityId>,
+    flags: visibility::Flags,
+    hide_id: bool,
+    origin: Option<EntityId>,
+}
+
 impl Tree {
+    pub(super) fn take_view(&mut self) -> TreeView {
+        TreeView {
+            root_closed: self.root_closed,
+            collapsed: std::mem::take(&mut self.collapsed),
+            flags: std::mem::take(&mut self.flags),
+            hide_id: self.hide_id,
+            origin: self.search.as_ref().and_then(|s| s.origin),
+        }
+    }
+
+    pub(super) fn restore_view(&mut self, view: TreeView, filtering: bool) {
+        self.root_closed = view.root_closed;
+        self.collapsed = view.collapsed;
+        self.flags = view.flags;
+        self.hide_id = view.hide_id;
+        if filtering {
+            self.search.get_or_insert_default().origin = view.origin;
+        }
+    }
+
     pub(super) fn refresh_sources(&mut self) {
         self.instances = Default::default();
     }

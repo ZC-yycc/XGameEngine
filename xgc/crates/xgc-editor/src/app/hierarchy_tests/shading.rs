@@ -6,7 +6,7 @@ use super::{
 };
 use std::path::PathBuf;
 
-fn scene(app: &EditorApp<'_>) -> Vec<u8> {
+pub(super) fn scene(app: &EditorApp<'_>) -> Vec<u8> {
     let vp = app.viewport.as_ref().unwrap();
     vp.context
         .read_texture_rgba8(&vp.texture, vp.size[0], vp.size[1])

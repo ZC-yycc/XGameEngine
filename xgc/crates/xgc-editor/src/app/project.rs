@@ -284,6 +284,7 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn project_changed(&mut self, ctx: &egui::Context, replaced: Option<&Path>) {
+        self.scene_views = Default::default();
         self.windows.reset_project();
         self.importer = Default::default();
         self.source_visit = None;

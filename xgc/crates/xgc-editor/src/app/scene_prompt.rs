@@ -6,7 +6,9 @@ use eframe::egui::{self, RichText, ViewportCommand};
 use std::path::Path;
 pub(super) mod file;
 mod summary;
+mod views;
 use summary::Summary;
+pub(super) use views::Views;
 
 const SAVE_ERROR: &str =
     "Could not save the scene. Check for changes on disk or a read-only folder.";
@@ -220,12 +222,18 @@ impl EditorApp<'_> {
         choice: LeaveScene,
         focus_field: Option<&Usage>,
     ) -> Result<(), String> {
-        self.state.replace_scene(path, choice, focus_field)?;
+        let selection = self.state.selection();
+        let pin = self.state.inspector_pin();
+        let previous = self.state.replace_scene(path, choice, focus_field)?;
+        if let Some(file) = previous.filter(|_| choice != LeaveScene::Discard) {
+            self.remember_view(file, selection, pin);
+        }
         self.reset_scene_panels();
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
         }
         self.status = Some(format!("Opened scene {path}"));
+        self.return_to_view(focus_field.is_some());
         if let Some(row) = focus_field {
             self.show_inspector();
             self.reveal_resource(row.entity, row.slot);

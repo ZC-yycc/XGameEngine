@@ -587,3 +587,30 @@ fn resource_window_workflow_at_three_widths() {
         assert_eq!(app.state.world().world_data(), original);
     }
 }
+
+#[test]
+fn scene_tabs_locating_reference_keeps_picking_protection_without_restoring_old_filters() {
+    let (tmp, mut ui) = fixture();
+    let mut data = ui.app.state.world().world_data();
+    let id = EntityId::from_raw(23);
+    data.entities[0].id = id;
+    xgc_store::save_world(&tmp.0.join("empty.json"), &data).unwrap();
+    let bytes = fs::read(tmp.0.join("empty.json")).unwrap();
+    click(&mut ui, "empty");
+    super::visibility::toggle(&mut ui, "#23", true);
+    assert!(!ui.app.tree.pickable(id));
+    click(&mut ui, "Search objects");
+    ui.frame(vec![egui::Event::Paste("No such object".into())]);
+    text(&ui.frame(vec![]), "No matching objects");
+    click(&mut ui, "showcase");
+    click(&mut ui, "Concrete.mat");
+    click(&mut ui, "empty.json    #23 Ground");
+    ui.frame(vec![]);
+    assert_eq!(ui.app.state.current_scene(), Some("empty.json"));
+    assert_eq!(ui.app.state.selected(), Some(id));
+    assert_eq!(ui.app.field_query, "render.material");
+    assert!(ui.app.object_query.is_empty());
+    assert!(!ui.app.tree.pickable(id), "跨场景定位解除了拾取保护");
+    assert_eq!(fs::read(tmp.0.join("empty.json")).unwrap(), bytes);
+    assert!(!ui.app.state.is_dirty());
+}

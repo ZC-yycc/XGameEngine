@@ -11,7 +11,7 @@ fn point(out: &egui::FullOutput, ctx: &egui::Context, label: &str, picking: bool
         text(out, label).y,
     )
 }
-fn toggle(ui: &mut HierarchyUi<'_>, label: &str, picking: bool) {
+pub(super) fn toggle(ui: &mut HierarchyUi<'_>, label: &str, picking: bool) {
     ui.frame(vec![]);
     let out = ui.frame(vec![]);
     let pos = point(&out, &ui.ctx, label, picking);

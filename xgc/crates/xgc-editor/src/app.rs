@@ -114,6 +114,7 @@ pub struct EditorApp<'a> {
     particle_preview: Option<particles::Preview>,
     hud: Option<hud::Canvas>,
     orbit: navigation::Orbit,
+    scene_views: scene_prompt::Views,
     object_query: String,
     field_query: String,
     field_details: Option<inspector::Details>,
@@ -288,6 +289,7 @@ impl<'a> EditorApp<'a> {
     pub fn new(state: EditorState, play_trust: NativePluginTrust<'a>) -> Self {
         Self {
             orbit: navigation::Orbit::from_world(state.world()),
+            scene_views: Default::default(),
             location: project::Location::read(&state),
             recent: Default::default(),
             state,

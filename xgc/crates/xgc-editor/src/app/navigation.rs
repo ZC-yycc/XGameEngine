@@ -32,6 +32,14 @@ pub(super) struct Orbit {
 }
 
 impl Orbit {
+    pub(super) fn bookmark(&self) -> Self {
+        // 只恢复实际显示过的机位，不能把尚未处理的聚焦操作带回新世界。
+        Self {
+            pending_focus: None,
+            ..self.clone()
+        }
+    }
+
     fn remember(&mut self, before: Pose) {
         if self.pose != before {
             if self.previous.len() == 64 {

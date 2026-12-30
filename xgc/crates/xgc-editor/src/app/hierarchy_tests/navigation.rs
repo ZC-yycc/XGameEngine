@@ -237,3 +237,190 @@ fn scene_navigation_compass_captures_a_click_followed_by_pointer_gone() {
     ]));
     assert_eq!(app.orbit.projection(), "Orthographic");
 }
+
+#[test]
+fn scene_tabs_return_keeps_camera_filters_lock_and_original_search_selection() {
+    let tmp = crate::app::first_frame_tests::static_project();
+    let file = tmp.0.join("showcase.json");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(tmp.0.join("empty.json"), &bytes).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    let size = [684, 580];
+    let start = ui.app.orbit.view(size);
+    for label in ["#13", "Lock", "Search properties"] {
+        click(&mut ui, label);
+    }
+    ui.frame(vec![egui::Event::Paste("core.name".into())]);
+    click(&mut ui, "Search objects");
+    ui.frame(vec![egui::Event::Paste("Pillar".into())]);
+    ui.frame(tap(egui::Key::ArrowDown));
+    click(&mut ui, "Perspective");
+    let camera = ui.app.orbit.view(size);
+    assert_ne!(start, camera);
+    let target = Some(super::EntityId::from_raw(22));
+    let origin = Some(super::EntityId::from_raw(13));
+    assert_eq!(ui.app.state.selected(), target);
+    click(&mut ui, "empty");
+    assert!(ui.app.state.selected().is_none() && ui.app.state.inspector_pin().is_none());
+    assert!(ui.app.object_query.is_empty() && ui.app.field_query.is_empty());
+    assert_eq!(ui.app.orbit.view(size), start);
+    click(&mut ui, "#14");
+    click(&mut ui, "showcase");
+    assert_eq!(ui.app.state.selected(), target);
+    assert_eq!(ui.app.state.inspector_pin(), origin);
+    assert_eq!(ui.app.orbit.view(size), camera);
+    assert_eq!(ui.app.object_query, "Pillar");
+    assert_eq!(ui.app.field_query, "core.name");
+    let out = ui.frame(vec![]);
+    text(&out, "Entity 13");
+    text(&out, "Orthographic");
+    ui.app.cancel_object_search();
+    assert_eq!(ui.app.state.selected(), origin);
+    click(&mut ui, "empty");
+    assert_eq!(ui.app.state.selected(), Some(super::EntityId::from_raw(14)));
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    assert_eq!(std::fs::read(file).unwrap(), bytes);
+}
+
+#[test]
+fn scene_tabs_successful_save_remembers_selection_but_new_disk_version_cannot_retarget_it() {
+    let tmp = crate::app::first_frame_tests::static_project();
+    let file = tmp.0.join("showcase.json");
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    let ids = vec![super::EntityId::from_raw(14), super::EntityId::from_raw(22)];
+    ui.app.state.checkpoint();
+    ui.app
+        .state
+        .set_entity_position(ids[1], [-7., 0.5, 0.])
+        .unwrap();
+    ui.app.state.select_many(ids.clone());
+    for label in ["Perspective", "empty", "Save and Open", "showcase"] {
+        super::unsaved::click(&mut ui, label);
+    }
+    assert_eq!(ui.app.state.selection(), ids);
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    text(&ui.frame(vec![]), "Orthographic");
+    click(&mut ui, "empty");
+    let mut disk = EditorState::open(&tmp.0).unwrap();
+    disk.checkpoint();
+    disk.set_entity_position(ids[1], [17., 0.5, 0.]).unwrap();
+    disk.save().unwrap();
+    let bytes = std::fs::read(&file).unwrap();
+    click(&mut ui, "showcase");
+    assert!(ui.app.state.selection().is_empty());
+    text(&ui.frame(vec![]), "Perspective");
+    assert_eq!(ui.app.state.world().world_data(), disk.world().world_data());
+    assert_eq!(std::fs::read(file).unwrap(), bytes);
+}
+
+#[test]
+fn scene_tabs_cancel_and_discard_do_not_keep_a_stale_target() {
+    let tmp = crate::app::first_frame_tests::static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    let file = tmp.0.join("showcase.json");
+    let bytes = std::fs::read(&file).unwrap();
+    let id = super::EntityId::from_raw(14);
+    ui.app.state.select(Some(id));
+    ui.app.state.checkpoint();
+    ui.app.state.set_entity_position(id, [4., 0., 0.]).unwrap();
+    let before = ui.app.state.world().world_data();
+    for label in ["Perspective", "empty", "Cancel"] {
+        super::unsaved::click(&mut ui, label);
+    }
+    assert_eq!(ui.app.state.selected(), Some(id));
+    assert_eq!(ui.app.state.world().world_data(), before);
+    text(&ui.frame(vec![]), "Orthographic");
+    for label in ["empty", "Discard and Open", "showcase"] {
+        super::unsaved::click(&mut ui, label);
+    }
+    assert!(ui.app.state.selected().is_none());
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+}
+
+#[test]
+#[ignore = "需要 GPU 和 XGC_SAVE_PROJECT 同级的 Dawnline，只读切换两个关卡"]
+fn scene_tabs_three_sizes_real_project_keeps_pose_and_search_after_return() {
+    use super::{
+        gpu::{frames_at, press},
+        shading::scene,
+        EditorApp, EntityId,
+    };
+    use std::path::PathBuf;
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let project = root.parent().unwrap().join("Dawnline");
+    let dir = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |tag: &str| dir.join(format!("{tag}-{w}.png"));
+        let now = std::time::Instant::now();
+        let mut frame = frames_at(w, h, || now);
+        let mut app = EditorApp::new(
+            EditorState::load(&project, false).unwrap(),
+            Default::default(),
+        );
+        let before = app.state.world().world_data();
+        app.content_open = Some(false);
+        for label in ["#3", "Perspective", "Search properties"] {
+            press(w, &mut frame, &mut app, label, None);
+        }
+        frame(
+            &mut app,
+            vec![egui::Event::Paste("core.transform".into())],
+            None,
+        );
+        press(w, &mut frame, &mut app, "Search objects", None);
+        frame(&mut app, vec![egui::Event::Paste("Hood".into())], None);
+        frame(&mut app, vec![], None);
+        let pose = app.orbit.view([800, 500]);
+        let (_, rect) = frame(&mut app, vec![], Some(&shot("ridge")));
+        let pixels = scene(&app);
+        press(w, &mut frame, &mut app, "Summit", None);
+        frame(&mut app, vec![], None);
+        let (screen, _) = frame(&mut app, vec![], Some(&shot("summit")));
+        text(&screen, "Perspective");
+        assert!(scene(&app) != pixels);
+        assert_eq!(app.state.current_scene(), Some("scenes/Summit.json"));
+        assert!(
+            app.object_query.is_empty()
+                && app.field_query.is_empty()
+                && app.state.selection().is_empty()
+        );
+        press(w, &mut frame, &mut app, "Ridge", None);
+        frame(&mut app, vec![], None);
+        let (screen, back) = frame(&mut app, vec![], Some(&shot("returned")));
+        text(&screen, "Orthographic");
+        text(&screen, "Entity 3");
+        assert_eq!(app.state.selected(), Some(EntityId::from_raw(3)));
+        assert_eq!(app.field_query, "core.transform");
+        assert_eq!(app.object_query, "Hood");
+        assert_eq!(app.orbit.view([800, 500]), pose);
+        assert_eq!(back, rect);
+        assert!(app.state.world().world_data() == before && !app.state.is_dirty());
+        assert!(pixels == scene(&app), "切回 Ridge 后编辑机位的渲染像素变了");
+    }
+}
+
+#[test]
+fn scene_tabs_search_without_an_initial_selection_returns_to_none() {
+    let tmp = crate::app::first_frame_tests::static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    let id = super::EntityId::from_raw(22);
+    super::visibility::toggle(&mut ui, "#13", false);
+    click(&mut ui, "Search objects");
+    ui.frame(vec![egui::Event::Paste("Pillar".into())]);
+    ui.frame(tap(egui::Key::ArrowDown));
+    assert_eq!(ui.app.state.selected(), Some(id));
+    click(&mut ui, "empty");
+    assert!(ui.app.tree.hidden().is_empty());
+    click(&mut ui, "showcase");
+    ui.frame(vec![]);
+    assert!(ui
+        .app
+        .tree
+        .hidden()
+        .contains(&super::EntityId::from_raw(13)));
+    assert_eq!(ui.app.state.selected(), Some(id));
+    ui.app.cancel_object_search();
+    assert!(ui.app.state.selected().is_none());
+    assert!(!ui.app.state.is_dirty());
+}

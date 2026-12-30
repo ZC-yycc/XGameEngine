@@ -85,6 +85,7 @@ impl EditorState {
     /// 没有交互确认的调用者不能放弃草稿。
     pub fn open_scene(&mut self, scene: &str) -> Result<(), String> {
         self.replace_scene(scene, LeaveScene::RequireClean, None)
+            .map(drop)
     }
 
     pub(super) fn replace_scene(
@@ -92,7 +93,7 @@ impl EditorState {
         scene: &str,
         choice: LeaveScene,
         focus: Option<&crate::resource_ops::Usage>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<SceneFile>, String> {
         if self.is_playing() {
             return Err("Stop Play before switching scenes".into());
         }
@@ -119,13 +120,13 @@ impl EditorState {
             self.save()?;
         }
         self.world = world;
-        self.file = Some(SceneFile { path, bytes });
+        let previous = self.file.replace(SceneFile { path, bytes });
         self.scene = Some(scene.to_string());
         self.select(None);
         self.inspector_pin = None;
         self.undo.clear();
         self.redo.clear();
         self.mark_saved();
-        Ok(())
+        Ok(previous)
     }
 }

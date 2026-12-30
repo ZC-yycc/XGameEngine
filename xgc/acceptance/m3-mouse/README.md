@@ -179,6 +179,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test shading -- --nocapture
 ```
 
+## 切回场景页签
+
+按[观察机位与网格](#观察机位与网格)配置截图目录，确保 XGC_SAVE_PROJECT 与 Dawnline 同级。在仓库根目录运行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored scene_tabs_
+```
+
+三档比较 `ridge`、`summit`、`returned`。选 Ridge 的 Hood，切正交，分别搜索对象和变换属性。切到 Summit 应显示该关自己的机位且没有选区。返回后检查 #3、查询和相机矩阵，再逐字节对照 Scene 的 GPU 纹理。临时工程另验两个场景使用同一份数据、清搜索回到原选择或空选区、保存后多选、放弃与取消、外部更改后重置，以及从材质引用定位时保留拾取保护。
+
 ## 观察机位与网格
 
 [三档测试](../../crates/xgc-editor/src/app/hierarchy_tests/navigation.rs)沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。
