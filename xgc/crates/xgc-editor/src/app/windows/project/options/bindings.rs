@@ -230,7 +230,7 @@ impl MapDraft {
                             .bindings(&self.map)
                             .unwrap()
                             .iter()
-                            .any(|b| overlaps(b, item))
+                            .any(|b| b.overlaps(item))
                         {
                             ui.colored_label(GOLD, format!("Shared with {}", label(alias)));
                         }
@@ -242,19 +242,6 @@ impl MapDraft {
             target.bindings_mut(&mut self.map).unwrap().remove(i);
             self.error = None;
         }
-    }
-}
-
-fn overlaps(left: &Binding, right: &Binding) -> bool {
-    match (left, right) {
-        (Binding::Key(key), Binding::Combo(combo)) | (Binding::Combo(combo), Binding::Key(key)) => {
-            *key == combo.key
-        }
-        (Binding::Pad(PadButton::LeftTrigger), Binding::Analog(PadAxis::LeftTrigger))
-        | (Binding::Analog(PadAxis::LeftTrigger), Binding::Pad(PadButton::LeftTrigger))
-        | (Binding::Pad(PadButton::RightTrigger), Binding::Analog(PadAxis::RightTrigger))
-        | (Binding::Analog(PadAxis::RightTrigger), Binding::Pad(PadButton::RightTrigger)) => true,
-        _ => left == right,
     }
 }
 
@@ -299,11 +286,7 @@ fn pick_input(ui: &mut Ui, binding: &mut Binding, analog: bool) {
             ui.checkbox(&mut combo.control, "Ctrl");
             ui.checkbox(&mut combo.alt, "Alt");
             ui.checkbox(&mut combo.shift, "Shift");
-            *binding = if combo.control || combo.alt || combo.shift {
-                Binding::Combo(combo)
-            } else {
-                Binding::Key(combo.key)
-            };
+            *binding = combo.into();
         }
         Binding::Mouse(b) => pick(
             ui,

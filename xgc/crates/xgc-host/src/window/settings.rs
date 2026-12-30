@@ -1,10 +1,10 @@
 //! 玩家设置草稿与提交逻辑只供游戏内 UI 使用。
 use crate::{
-    preferences::{key_label, Override},
+    preferences::{binding_label, ControllerButton, Override},
     Preferences, ScriptedRunner,
 };
 use std::collections::BTreeMap;
-use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode, PadButton};
+use xgc_sim::{Binding, BindingTarget, Combo, InputMap, PadAxis, PadButton};
 pub mod words;
 use words::*;
 
@@ -106,12 +106,17 @@ impl SettingsMenu {
         }
     }
 
-    pub fn rebind(&mut self, row: usize, key: Option<KeyCode>) {
+    pub fn rebind(&mut self, row: usize, key: Option<Combo>) {
         self.change(InputDevice::Keyboard, row, key, |v| &mut v.bindings);
     }
 
     pub fn rebind_button(&mut self, row: usize, button: Option<PadButton>) {
-        self.change(InputDevice::Controller, row, button, |v| &mut v.buttons);
+        self.change(
+            InputDevice::Controller,
+            row,
+            button.map(|key| ControllerButton { key }),
+            |v| &mut v.buttons,
+        );
     }
 
     fn change<T>(
@@ -128,7 +133,10 @@ impl SettingsMenu {
             let items = select(values);
             items.retain(|b| b.target != target);
             if let Some(key) = key {
-                items.push(Override { target, key });
+                items.push(Override {
+                    target,
+                    binding: key,
+                });
             }
         }
     }
@@ -187,7 +195,7 @@ impl Draft {
         self.values.apply_bindings(&mut map);
         let mut rows = Vec::new();
         // 一个动作的备用键仍能实际触发，不能只看主键，也不能与自身冲突。
-        let mut users = BTreeMap::new();
+        let mut users: BTreeMap<usize, Vec<(usize, Binding)>> = BTreeMap::new();
         let mut row = |target, name: String, bindings: &[Binding]| {
             let mut primary = None;
             let mut others = Vec::new();
@@ -195,20 +203,33 @@ impl Draft {
                 // 冲突按物理输入判断。左右 Shift 等显示名相同的键仍是两个不同的键。
                 let (id, label) = match (device, binding) {
                     (InputDevice::Keyboard, Binding::Key(code)) => {
-                        (*code as usize, key_label(*code))
+                        (*code as usize, Some(binding_label(binding)))
+                    }
+                    (InputDevice::Keyboard, Binding::Combo(c)) => {
+                        (c.key as usize, Some(binding_label(binding)))
                     }
                     (InputDevice::Controller, Binding::Pad(b)) => {
-                        (*b as usize, button_label(*b).to_owned())
+                        (*b as usize, Some(button_label(*b).to_owned()))
+                    }
+                    (InputDevice::Controller, Binding::Analog(PadAxis::LeftTrigger)) => {
+                        (PadButton::LeftTrigger as usize, None)
+                    }
+                    (InputDevice::Controller, Binding::Analog(PadAxis::RightTrigger)) => {
+                        (PadButton::RightTrigger as usize, None)
                     }
                     _ => {
-                        others.push(crate::preferences::binding_label(binding));
+                        others.push(binding_label(binding));
                         continue;
                     }
                 };
-                let indices = users.entry(id).or_insert_with(Vec::new);
-                if indices.last() != Some(&rows.len()) {
-                    indices.push(rows.len());
-                }
+                users
+                    .entry(id)
+                    .or_default()
+                    .push((rows.len(), binding.clone()));
+                let Some(label) = label else {
+                    others.push(binding_label(binding));
+                    continue;
+                };
                 if primary.is_none() {
                     primary = Some(label);
                 } else {
@@ -247,9 +268,11 @@ impl Draft {
                 &axis.positive,
             );
         }
-        for indices in users.values().filter(|indices| indices.len() > 1) {
-            for &index in indices {
-                rows[index].shared = true;
+        for group in users.values().filter(|v| v.len() > 1) {
+            for (row, binding) in group {
+                rows[*row].shared |= group
+                    .iter()
+                    .any(|(other, b)| row != other && binding.overlaps(b));
             }
         }
         rows

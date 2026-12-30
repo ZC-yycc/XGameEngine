@@ -3,7 +3,7 @@ use super::*;
 use window::{words::*, InputDevice, SaveChoice};
 use xgc_host::{Language, Preferences};
 use xgc_render::QualityPreset;
-use xgc_sim::{Binding, KeyCode, PadButton, PadState};
+use xgc_sim::{Binding, Combo, InputState, KeyCode, PadButton, PadState};
 use xgc_world::{UiElement, UiLayout, World};
 use InputDevice::{Controller, Keyboard};
 
@@ -33,6 +33,7 @@ enum Action {
 #[derive(Default)]
 pub(super) struct Menu {
     device: Option<InputDevice>,
+    modifiers: InputState,
     pad_ready: bool,
     connected: bool,
     page: usize,
@@ -52,6 +53,7 @@ impl Menu {
     }
     pub(super) fn clear_capture(&mut self) {
         self.cursor_left();
+        self.modifiers.keys.clear();
         self.pad_ready = false;
         self.listening = None;
     }
@@ -494,7 +496,10 @@ impl PlayerApp {
         };
         if self.modal() {
             if pressed {
+                self.menu.modifiers.keys.insert(code);
                 self.menu_key(code);
+            } else {
+                self.menu.modifiers.keys.remove(&code);
             }
             return;
         }
@@ -527,8 +532,12 @@ impl PlayerApp {
     fn open_settings(&mut self) {
         if let Some(runner) = self.runner.as_mut() {
             self.settings.open(runner);
-            self.input.lose_focus();
             self.menu.reset();
+            self.menu
+                .modifiers
+                .keys
+                .clone_from(&self.input.gameplay().keys);
+            self.input.lose_focus();
             self.last_update = None;
             self.audio.clear();
         }
@@ -610,7 +619,16 @@ impl PlayerApp {
             }
             self.menu.listening = None;
             if code != Escape {
-                self.settings.rebind(index, Some(code));
+                let [shift, control, alt] = self.menu.modifiers.modifiers();
+                self.settings.rebind(
+                    index,
+                    Some(Combo {
+                        key: code,
+                        shift,
+                        control,
+                        alt,
+                    }),
+                );
             }
             return;
         }

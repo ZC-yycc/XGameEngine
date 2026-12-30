@@ -190,15 +190,7 @@ impl WindowInput {
     }
 
     pub fn key(&mut self, code: KeyCode, pressed: bool) {
-        use KeyCode::*;
-        let held =
-            |left, right| self.gameplay.keys.contains(&left) || self.gameplay.keys.contains(&right);
-        let mods = [
-            held(ShiftLeft, ShiftRight),
-            held(ControlLeft, ControlRight),
-            held(AltLeft, AltRight),
-        ];
-        self.record_key(code, pressed, mods, true);
+        self.record_key(code, pressed, self.gameplay.modifiers(), true);
     }
 
     fn record_key(

@@ -372,6 +372,19 @@ fn native_menu_six_languages_and_physical_sizes() {
                 (lang.select(words::PAD), Some("keys")),
                 (lang.select(words::CANCEL), Some("controller")),
             ] {
+                if tag == Some("keys") {
+                    let menu = app.overlay(size);
+                    let point = menu.center("E");
+                    app.overlay_click(&menu, point, true);
+                    app.overlay_click(&menu, point, false);
+                    let chord = [Physical::ControlLeft, Physical::ShiftRight, Physical::KeyD];
+                    for key in chord {
+                        app.hardware_key(key, true, false);
+                    }
+                    for key in chord.into_iter().rev() {
+                        app.hardware_key(key, false, false);
+                    }
+                }
                 if tag == Some("controller") {
                     app.menu_pad(Some(Default::default()));
                     app.settings
@@ -394,7 +407,9 @@ fn native_menu_six_languages_and_physical_sizes() {
                     }
                     if tag == "keys" {
                         assert!(
-                            labels.contains(&"E".to_owned()) && labels.contains(&"W".to_owned())
+                            labels.contains(&"Ctrl+Shift+D".to_owned())
+                                && labels.contains(&"W".to_owned())
+                                && labels.contains(&lang.select(words::SHARED).to_owned())
                         );
                     }
                     if let (Some(gpu), Some(dir)) = (&gpu, &output) {
@@ -469,6 +484,42 @@ fn pointer_exit_keeps_key_capture_but_focus_loss_cancels_it() {
         "J"
     );
     app.hardware_key(Physical::Escape, true, false);
+    assert!(!app.modal());
+    assert!(app.input.gameplay().keys.is_empty());
+}
+
+#[test]
+fn keyboard_chord_keeps_both_modifiers_and_warns_about_simple_keys() {
+    use window::InputDevice::Keyboard;
+    use winit::keyboard::KeyCode as Key;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../acceptance/real-project/LanternHarbor-xgc");
+    let mut app = launch(&project);
+    let click = |app: &mut PlayerApp, text: &str| {
+        let ui = app.overlay([1280, 720]);
+        let point = ui.center(text);
+        app.overlay_click(&ui, point, true);
+        app.overlay_click(&ui, point, false);
+    };
+    app.hardware_key(Key::Escape, true, false);
+    let lang = app.settings.values().unwrap().language;
+    click(&mut app, lang.select(window::words::KEYS));
+    click(&mut app, "E");
+    for key in [Key::ControlLeft, Key::ShiftRight, Key::KeyD] {
+        app.hardware_key(key, true, false);
+    }
+    let rows = app.settings.bindings(Keyboard);
+    assert_eq!(rows[0].label(), "Ctrl+Shift+D");
+    assert!(rows[0].shared && rows[2].shared);
+    click(&mut app, "Ctrl+Shift+D");
+    app.menu.clear_capture();
+    app.hardware_key(Key::KeyF, true, false);
+    assert_eq!(app.settings.bindings(Keyboard)[0].label(), "Ctrl+Shift+D");
+    click(&mut app, "Ctrl+Shift+D");
+    app.hardware_key(Key::KeyF, true, false);
+    assert_eq!(app.settings.bindings(Keyboard)[0].label(), "F");
+    assert!(app.settings.bindings(Keyboard).iter().all(|r| !r.shared));
+    app.hardware_key(Key::Escape, true, false);
     assert!(!app.modal());
     assert!(app.input.gameplay().keys.is_empty());
 }

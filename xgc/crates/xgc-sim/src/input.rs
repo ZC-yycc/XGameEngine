@@ -85,11 +85,11 @@ pub enum MouseButton {
 #[derive(Clone, Debug, Deserialize, serde::Serialize, PartialEq, Eq)]
 pub struct Combo {
     pub key: KeyCode,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shift: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub control: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub alt: bool,
 }
 
@@ -100,6 +100,37 @@ pub enum Binding {
     Combo(Combo),
     Pad(PadButton),
     Analog(PadAxis),
+}
+
+impl From<Combo> for Binding {
+    fn from(chord: Combo) -> Self {
+        if chord.control || chord.alt || chord.shift {
+            Self::Combo(chord)
+        } else {
+            Self::Key(chord.key)
+        }
+    }
+}
+
+impl Binding {
+    pub fn is_keyboard(&self) -> bool {
+        matches!(self, Self::Key(_) | Self::Combo(_))
+    }
+
+    /// 只按主键触发的绑定也接收带修饰键的输入，两个精确组合则必须完全相同。
+    pub fn overlaps(&self, right: &Binding) -> bool {
+        match (self, right) {
+            (Binding::Key(key), Binding::Combo(combo))
+            | (Binding::Combo(combo), Binding::Key(key)) => *key == combo.key,
+            (Binding::Pad(PadButton::LeftTrigger), Binding::Analog(PadAxis::LeftTrigger))
+            | (Binding::Analog(PadAxis::LeftTrigger), Binding::Pad(PadButton::LeftTrigger))
+            | (Binding::Pad(PadButton::RightTrigger), Binding::Analog(PadAxis::RightTrigger))
+            | (Binding::Analog(PadAxis::RightTrigger), Binding::Pad(PadButton::RightTrigger)) => {
+                true
+            }
+            _ => self == right,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
@@ -211,7 +242,7 @@ impl InputState {
         }
     }
 
-    fn modifiers(&self) -> [bool; 3] {
+    pub fn modifiers(&self) -> [bool; 3] {
         [
             [KeyCode::ShiftLeft, KeyCode::ShiftRight],
             [KeyCode::ControlLeft, KeyCode::ControlRight],

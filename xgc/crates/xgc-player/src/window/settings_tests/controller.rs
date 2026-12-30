@@ -142,6 +142,41 @@ pub(super) fn verify(root: &Path, file: &Path) {
         .as_ref()
         .unwrap()
         .action_down("Menu", reopened.input.gameplay()));
+    use winit::keyboard::KeyCode as Key;
+    reopened.hardware_key(Key::Escape, true, false);
+    click(&mut reopened, lang.select(words::KEYS));
+    click(&mut reopened, "J");
+    let keys = [Key::AltLeft, Key::ControlRight, Key::ShiftLeft, Key::KeyK];
+    for key in keys {
+        reopened.hardware_key(key, true, false);
+    }
+    for key in keys.into_iter().rev() {
+        reopened.hardware_key(key, false, false);
+    }
+    click(&mut reopened, lang.select(words::APPLY));
+    let mut saved = launch(root);
+    assert_eq!(
+        saved.runner.as_ref().unwrap().game_text().bindings["Jump"],
+        "Ctrl+Alt+Shift+K"
+    );
+    assert_eq!(
+        saved.input_map.as_ref().unwrap().actions["Jump"][1],
+        Binding::Pad(West)
+    );
+    // 少一个修饰键时不能执行，使用左右另一侧的等效修饰键仍可触发。
+    for (ctrl, expected) in [(false, 0.), (true, 7.)] {
+        saved.hardware_key(Key::AltRight, true, false);
+        saved.hardware_key(Key::ShiftRight, true, false);
+        if ctrl {
+            saved.hardware_key(Key::ControlLeft, true, false);
+        }
+        saved.hardware_key(Key::KeyK, true, false);
+        saved.hardware_key(Key::KeyK, false, false);
+        saved.step().unwrap();
+        let world = saved.runner.as_ref().unwrap().world();
+        let key = world.entity_keys().next().unwrap().1;
+        assert_eq!(world.get::<Transform>(key).unwrap().position[0], expected);
+    }
     fs::write(path, defaults).unwrap();
     fs::write(file, original).unwrap();
 }

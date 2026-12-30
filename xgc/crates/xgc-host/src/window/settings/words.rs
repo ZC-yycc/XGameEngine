@@ -222,12 +222,12 @@ pub const FAILED: Words = [
     "Не удалось сохранить. Проверьте права на запись в папку.",
 ];
 pub const HINT: Words = [
-    "点击按键重新绑定，按 Esc 取消",
-    "點選按鍵重新綁定，按 Esc 取消",
-    "Click a key to rebind. Esc cancels.",
-    "キーを選んで変更、Esc で中止",
-    "키를 눌러 변경하고 Esc로 취소",
-    "Выберите клавишу для замены. Esc — отмена",
+    "点击按键重新绑定，可用 Ctrl / Alt / Shift，按 Esc 取消",
+    "點選按鍵重新綁定，可用 Ctrl / Alt / Shift，按 Esc 取消",
+    "Select a key and press a new key or Ctrl / Alt / Shift combination. Esc cancels.",
+    "キーを選んで変更。Ctrl / Alt / Shift も使用可能。Esc で中止",
+    "키를 눌러 변경 (Ctrl / Alt / Shift). Esc로 취소",
+    "Выберите клавишу. Можно добавить Ctrl / Alt / Shift. Esc — отмена",
 ];
 pub const SHARED: Words = [
     "多个操作共用此键",

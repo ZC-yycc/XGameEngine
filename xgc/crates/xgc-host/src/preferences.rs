@@ -1,15 +1,21 @@
-//! 用户设置只保存玩家覆盖项。工程更新增删动作时按名称套用，保留鼠标、组合键和备用键。
+//! 用户设置只保存玩家覆盖项。工程更新增删动作时按名称套用，保留鼠标、模拟轴和备用键。
 use crate::{Language, ScriptedRunner};
 use serde::{Deserialize, Serialize};
 use xgc_render::{QualityPreset, RenderQuality};
-use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode, PadButton};
+use xgc_sim::{Binding, BindingTarget, Combo, InputMap, KeyCode, PadButton};
 use xgc_store::{DataScope, UserData};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Override<T> {
     pub target: BindingTarget,
-    pub key: T,
+    #[serde(flatten)]
+    pub binding: T,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct ControllerButton {
+    pub key: PadButton,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -19,9 +25,9 @@ pub struct Preferences {
     pub language: Language,
     pub volume: u8,
     pub quality: Option<QualityPreset>,
-    pub(crate) bindings: Vec<Override<KeyCode>>,
+    pub(crate) bindings: Vec<Override<Combo>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) buttons: Vec<Override<PadButton>>,
+    pub(crate) buttons: Vec<Override<ControllerButton>>,
 }
 
 impl Default for Preferences {
@@ -81,20 +87,23 @@ impl Preferences {
             let Some(bindings) = target.bindings_mut(map) else {
                 return;
             };
-            if let Some(binding) = bindings
-                .iter_mut()
-                .find(|b| std::mem::discriminant(*b) == std::mem::discriminant(&next))
-            {
+            if let Some(binding) = bindings.iter_mut().find(|b| {
+                if next.is_keyboard() {
+                    b.is_keyboard()
+                } else {
+                    matches!(b, Binding::Pad(_))
+                }
+            }) {
                 *binding = next;
             } else {
                 bindings.push(next);
             }
         };
         for item in &self.bindings {
-            apply(&item.target, Binding::Key(item.key));
+            apply(&item.target, item.binding.clone().into());
         }
         for item in &self.buttons {
-            apply(&item.target, Binding::Pad(item.key));
+            apply(&item.target, Binding::Pad(item.binding.key));
         }
     }
 }
@@ -176,13 +185,13 @@ impl ScriptedRunner {
     }
 }
 
-/// 采用设置面板显示的主键。只有鼠标或组合键的动作在添加单键后同步采用新键。
+/// 采用设置面板显示的主键。改为组合键时也要优先显示完整的主绑定。
 pub fn binding_labels(map: &InputMap) -> std::collections::BTreeMap<String, String> {
     let mut result = std::collections::BTreeMap::new();
     let mut collect = |name: String, bindings: &[Binding]| {
         let first = bindings
             .iter()
-            .find(|b| matches!(b, Binding::Key(_)))
+            .find(|b| b.is_keyboard())
             .or_else(|| bindings.first());
         if let Some(binding) = first {
             result.insert(name, binding_label(binding));
@@ -262,7 +271,15 @@ mod tests {
             (BindingTarget::Positive("Move".into()), KeyCode::ArrowRight),
             (BindingTarget::Action("Deleted".into()), KeyCode::KeyD),
         ] {
-            settings.bindings.push(Override { target, key })
+            settings.bindings.push(Override {
+                target,
+                binding: Combo {
+                    key,
+                    shift: false,
+                    control: false,
+                    alt: false,
+                },
+            })
         }
         settings.apply_bindings(&mut map);
         let mut input = InputState::default();
