@@ -88,9 +88,7 @@ impl Probe {
         size: [u32; 2],
         focus_canvas: bool,
     ) -> Result<Self, String> {
-        let source = state.world();
-        let mut world = source.empty_with_same_components();
-        world.restore_snapshot(&source.snapshot())?;
+        let mut world = super::preview_world(state.world())?;
         UiLayoutSystem {
             viewport: size.map(|n| n as f32),
         }

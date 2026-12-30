@@ -3,6 +3,7 @@ use super::{egui, key, text, unsaved::click, visible_text, EntityId, HierarchyUi
 use xgc_world::{Parent, UiElement, UiLayout};
 
 mod create;
+mod scale;
 
 fn sample(s: &str, width: f32) -> (HierarchyUi<'static>, EntityId) {
     let mut world = World::new();
@@ -155,7 +156,7 @@ fn pixels(app: &super::EditorApp<'_>) -> Vec<u8> {
 }
 
 // 用单独的渲染器和重新读入的词条/输入表作参照，检查手柄没有画进游戏纹理。
-fn verify_render(app: &super::EditorApp<'_>, lang: xgc_host::Language) -> Vec<u8> {
+fn verify_render(app: &super::EditorApp<'_>, lang: xgc_host::Language, world: &World) -> Vec<u8> {
     use super::wgpu;
     let view = app.viewport.as_ref().unwrap();
     let ctx = &view.context;
@@ -183,10 +184,10 @@ fn verify_render(app: &super::EditorApp<'_>, lang: xgc_host::Language) -> Vec<u8
         catalog: xgc_asset::localization::TextCatalog::load(&app.state.asset_paths()).unwrap(),
         bindings: xgc_host::binding_labels(&input),
         language: lang,
+        scale: Default::default(),
     };
     let mut game = app.project_renderer(ctx);
-    game.render_game(ctx, &target, app.state.world(), &game_text)
-        .unwrap();
+    game.render_game(ctx, &target, world, &game_text).unwrap();
     let reference = ctx.read_texture_rgba8(&target, width, height).unwrap();
     let rendered = pixels(app);
     assert_eq!(
@@ -250,7 +251,7 @@ fn hud_canvas_at_three_widths() {
                     "{lang:?} {warning}"
                 );
             }
-            let actual = verify_render(&app, lang);
+            let actual = verify_render(&app, lang, app.state.world());
             if let Some(previous) = last {
                 assert!(actual != previous);
             }
@@ -268,6 +269,10 @@ fn hud_canvas_at_three_widths() {
         frame(&mut app, vec![PointerMoved(at(212., 53.))], None);
         frame(&mut app, vec![PointerMoved(dest)], Some(&shot("drag")));
         assert!(app.hud.as_ref().unwrap().dragging());
+        assert_eq!(
+            app.hud.as_ref().unwrap().world(&app.state).environment(),
+            app.state.world().environment()
+        );
         assert_eq!(app.state.world().world_data(), before);
         assert_eq!(
             layout(app.hud.as_ref().unwrap().world(&app.state), id),
@@ -339,7 +344,7 @@ fn hud_canvas_at_three_widths() {
             Some(&shot("vertical")),
         );
         assert_eq!(app.viewport.as_ref().unwrap().size, [720, 1280]);
-        verify_render(&app, Language::Russian);
+        verify_render(&app, Language::Russian, app.state.world());
         press(width, &mut frame, &mut app, "Back to Scene", None);
         assert!(app.hud.is_none());
         assert_eq!(app.state.world().world_data(), before);

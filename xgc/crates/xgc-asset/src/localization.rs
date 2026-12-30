@@ -7,11 +7,42 @@ use xgc_base::Language;
 pub const CATALOG: &str = "locales.ron";
 pub const PREFIX: &str = "loc://";
 
+/// 会话内的游戏文本显示比例。只作用于排版，不能改变布局树、输入命中框或场景中的原始字号。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u16)]
+pub enum TextScale {
+    #[default]
+    Percent100 = 100,
+    Percent125 = 125,
+    Percent150 = 150,
+    Percent175 = 175,
+    Percent200 = 200,
+}
+
+impl TextScale {
+    pub const ALL: [Self; 5] = [
+        Self::Percent100,
+        Self::Percent125,
+        Self::Percent150,
+        Self::Percent175,
+        Self::Percent200,
+    ];
+
+    pub fn percent(self) -> u16 {
+        self as u16
+    }
+
+    pub fn pixels(self, authored: f32) -> f32 {
+        authored.max(1.) * (f32::from(self.percent()) / 100.)
+    }
+}
+
 /// 每次渲染按本次会话借用，不把译文写入世界、快照或存档。
 #[derive(Default)]
 pub struct GameText {
     pub catalog: TextCatalog,
     pub language: Language,
+    pub scale: TextScale,
     pub bindings: BTreeMap<String, String>,
 }
 

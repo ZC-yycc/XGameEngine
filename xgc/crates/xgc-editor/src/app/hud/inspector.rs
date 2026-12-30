@@ -108,7 +108,8 @@ impl Canvas {
                 (Err(_), _) => Some("Invalid text key"),
                 (_, None) => Some("Font unavailable"),
                 (Ok(value), Some(atlas)) => {
-                    let (content, glyphs) = atlas.layout_element(element, layout.rect, value);
+                    let (content, glyphs) =
+                        atlas.layout_element(element, layout.rect, value, self.text.scale);
                     // 与发布场景字形验收一致，整数像素对齐允许一个像素误差。
                     let safe = rect(content).expand(1.);
                     if value

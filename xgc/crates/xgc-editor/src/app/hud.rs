@@ -1,7 +1,7 @@
 //! 在游戏画幅内检查静态 HUD。选语言和拖动预览不写场景，也不启动脚本宿主。
 use super::{egui, fit_viewport, theme::*, EditorApp, EditorState, EntityId, DEFAULT_UI_VIEWPORT};
 use egui::{pos2, vec2, Pos2, Rect, Ui};
-use xgc_asset::localization::{GameText, TextCatalog};
+use xgc_asset::localization::{GameText, TextCatalog, TextScale};
 use xgc_host::Language;
 use xgc_reflect::Component;
 use xgc_render::FontAtlas;
@@ -30,6 +30,14 @@ pub(super) fn rect([x, y, w, h]: [f32; 4]) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
 }
 
+// 实体快照不含场景光照。拖动和试按时保留同一环境，避免预览临时切回默认灯光。
+fn preview_world(source: &World) -> Result<World, String> {
+    let mut world = source.empty_with_same_components();
+    world.restore_snapshot(&source.snapshot())?;
+    world.set_environment(source.environment().clone());
+    Ok(world)
+}
+
 fn element(world: &World, id: EntityId) -> Option<&UiElement> {
     let key = world.key(id)?;
     world.has::<UiLayout>(key).then(|| world.get(key))?
@@ -45,6 +53,7 @@ pub(super) fn load_text(state: &EditorState, language: Language) -> Result<GameT
     Ok(GameText {
         language,
         catalog: TextCatalog::load(&state.asset_paths())?,
+        scale: TextScale::default(),
         bindings: state
             .authored_input_map()?
             .as_ref()
@@ -190,7 +199,9 @@ impl EditorApp<'_> {
         ui.set_min_width(ui.available_width());
         let mut close = false;
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
+            // 给最长的语言代码预留同样的空间，避免切换译文时刷新按钮折行、画布跳动。
+            ui.spacing_mut().item_spacing.x = 3.;
+            ui.spacing_mut().button_padding.x = 4.;
             ui.set_min_height(28.);
             close = tool(
                 ui,
@@ -220,7 +231,7 @@ impl EditorApp<'_> {
                 .on_hover_text("Preview resolution");
             if !canvas.languages.is_empty() {
                 egui::ComboBox::from_id_salt("game-text-preview")
-                    .width(120.)
+                    .width(134.)
                     .selected_text(format!("Game text  {}", canvas.text.language.code()))
                     .show_ui(ui, |ui| {
                         for &lang in &canvas.languages {
@@ -230,6 +241,16 @@ impl EditorApp<'_> {
                     .response
                     .on_hover_text("Preview game content with default key bindings");
             }
+            egui::ComboBox::from_id_salt("hud-text-scale")
+                .width(88.)
+                .selected_text(format!("Text {}%", canvas.text.scale.percent()))
+                .show_ui(ui, |ui| {
+                    for scale in TextScale::ALL {
+                        ui.selectable_value(&mut canvas.text.scale, scale, format!("{}%", scale.percent()));
+                    }
+                })
+                .response
+                .on_hover_text("Preview game text size without changing the scene or player preferences.");
             if !canvas.testing() {
                 ui.toggle_value(&mut canvas.anchors, "Anchors")
                     .on_hover_text("Drag to reposition anchors without moving the element. Shift-drag to split joined anchors.");
@@ -258,6 +279,7 @@ impl EditorApp<'_> {
                 match load_text(&self.state, canvas.text.language) {
                     Ok(mut text) => {
                         canvas.languages = preview_languages(&mut text);
+                        text.scale = canvas.text.scale;
                         canvas.text = text;
                         self.status = None;
                     }

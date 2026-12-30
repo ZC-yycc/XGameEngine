@@ -488,6 +488,15 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hud_create_
 ```
 
+## HUD 字号预览
+
+按[画布复验](#hud-画布与六语排版)准备 XGame 与 GPU。检查三档 `normal`、`choices`、`large`、`probe`、`narrow` 与 `restored`。以独立加载、只在内存放大字号的工程作为基准，比较 150% 各译文、试按与竖屏的游戏纹理，再回到 100%。另查放大溢出、原大显示、拖动和试按的场景光照、相近字号的字距。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored hud_scale_ hud_canvas_at_three_widths
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- fractional_hud_size
+```
+
 ## HUD 画布与六语排版
 
 在仓库根目录运行。第二组需要 GPU 和准备好的 XGame。把截图放在项目外，运行前后检查工程所有文件的内容与修改时间。

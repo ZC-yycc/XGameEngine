@@ -369,7 +369,8 @@ impl FontAtlas {
                 advance: self.advance(ch, size_px, bold),
             });
         }
-        let key = (ch, size_px.round().max(1.0) as u32, bold);
+        // 光栅化与字距都使用小数字号。按整数缓存会让 19.5 和 20 像素的结果取决于访问顺序。
+        let key = (ch, size_px.to_bits(), bold);
         if let Some(slot) = self.cache.get(&key) {
             return Some(*slot);
         }
@@ -527,6 +528,17 @@ mod tests {
 
     fn atlas() -> Option<FontAtlas> {
         FontAtlas::load()
+    }
+
+    #[test]
+    fn fractional_hud_size_matches_a_fresh_atlas() {
+        let mut warm = atlas().unwrap();
+        let mut cold = atlas().unwrap();
+        let original = warm.glyph('W', 20., false, |_| {}).unwrap();
+        let scaled = warm.glyph('W', 19.5, false, |_| {}).unwrap();
+        let expected = cold.glyph('W', 19.5, false, |_| {}).unwrap();
+        assert_ne!(original.advance, expected.advance);
+        assert_eq!(scaled.advance, expected.advance);
     }
 
     #[test]

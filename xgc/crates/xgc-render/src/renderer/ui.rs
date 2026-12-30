@@ -24,11 +24,12 @@ impl FontAtlas {
         element: &UiElement,
         rect: [f32; 4],
         text: &str,
+        scale: xgc_asset::localization::TextScale,
     ) -> ([f32; 4], Vec<GlyphQuad>) {
         let content = content_rect(element, rect);
         let quads = self.layout(
             text,
-            element.text_size.max(1.),
+            scale.pixels(element.text_size),
             [content[0], content[1]],
             [content[2], content[3]],
             element.wrap.then_some(content[2]),
@@ -176,7 +177,7 @@ impl Renderer {
             let mut any = false;
             font.visit(
                 text,
-                element.text_size.max(1.),
+                catalog.scale.pixels(element.text_size),
                 [content[0], content[1]],
                 [content[2], content[3]],
                 element.wrap.then_some(content[2]),

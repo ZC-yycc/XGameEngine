@@ -271,8 +271,7 @@ impl Canvas {
             if handle == Handle::AnchorPair && ctx.input(|i| i.modifiers.shift) {
                 handle = Handle::AnchorMax;
             }
-            let mut preview = world.empty_with_same_components();
-            preview.restore_snapshot(&world.snapshot())?;
+            let preview = super::preview_world(world)?;
             self.drag = Some(Drag {
                 id,
                 origin,
