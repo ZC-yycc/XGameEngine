@@ -86,6 +86,7 @@
 - [x] [工程名、画面与质量设置写入、冲突保护和整包画面对照](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [输入映射选取与预览、物理层、内容目录和搜索顺序编辑与整包回读](xgc/acceptance/m3-mouse/README.md#工程设置)
 - [x] [Windows 构建配置复用、依赖定位、阶段进度、启动复验、产物差异和旧包保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)
+- [x] [Build Profiles 体检字段定位、过期引用拒绝与跨关草稿保护](xgc/acceptance/m3-mouse/README.md#windows-构建配置)
 - [x] [设置、场景列表和构建页签重排、跨区移动、最大化与四列布局](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [x] [Hierarchy、Inspector、Content Browser 和 Play Log 独立停靠、找回和重启复位](xgc/acceptance/m3-mouse/README.md#个人布局)
 - [ ] [专用分区移动与放大、Scene 工具、Gizmos 和 Stats 工作窗口](Docs/差距分析.md#unity-窗口与-ue-视觉)

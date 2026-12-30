@@ -452,7 +452,7 @@ $env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Path "tmp/build-profile
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-cli -p xgc-player --bins
 $env:XGC_PLAYER = (Resolve-Path xgc/target/debug/xgc-player.exe).Path
 $env:XGC_EXPORT_CLI = (Resolve-Path xgc/target/debug/xgc.exe).Path
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture build_profiles_ game_export_ docked_windows_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture build_profiles_ build_profile_jump_ game_export_ docked_windows_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_project_check -- --include-ignored --nocapture game_export_
 ```
 
@@ -460,6 +460,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-cli --test native_proj
 - 临时工程检查配置覆盖的入口与实际登记不同、版本或图标无效、父目录越界、保存冲突和导出进程收到过期配置。体检后不应出现输出目录。
 - 首次导出使用临时绝对路径，第二次使用配置目录。损坏输入文件重试，核对旧程序、清单和内容包。修复后改版本再导出，检查 `report-*` 中的程序变化、启动结果和前后包身份。另用 CLI 迁移成品并运行 `--verify`。
 - `dependencies-*` 列出所有登记场景、输入和插件。右侧停靠时启动体检，切回 Inspector 再找回结果，核对 `references-*` 第一行的地面材质与原始 GUID。另用临时工程破坏模型引用，结果应标记 **Failed at Check**、对应文件、实体、字段与缺失路径，不能展示发布成功。普通命令行输出不夹带窗口进度。
+- 从已解析的 Concrete.mat 点 **Locate Field**，对照三档 `field-*`，属性栏应定位展示关 #12 的材质。另从缺失模型打开 **Broken reference**，锁定其他对象时保持选择，报告过期或文件已补回时要求重查。跨关先取消，核对草稿及撤销，再保存打开，核对目标关和字段。
 
 ## 工程设置
 

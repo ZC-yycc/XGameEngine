@@ -136,16 +136,28 @@ impl Progress {
         }
     }
 
-    pub(super) fn references(&mut self, ui: &mut Ui) {
+    pub(super) fn reference(&self, index: usize) -> Option<&xgc_host::build_progress::Reference> {
+        self.audit.references.get(index)
+    }
+
+    pub(super) fn references(&mut self, ui: &mut Ui) -> Option<usize> {
+        let mut locate = None;
         for (code, source) in &self.audit.issues {
             ui.label(format!("[{code}]  {source}"));
         }
         let refs = &self.audit.references;
-        for r in refs.iter().filter(|r| r.resolved.is_none()) {
+        for (index, r) in refs
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.resolved.is_none())
+        {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(GOLD, format!("Missing {}", r.kind.to_ascii_lowercase()));
                 ui.label(format!("{}   #{}   {}", r.document, r.entity, r.field));
                 ui.label(&r.value);
+                if super::locate::button(ui, r) {
+                    locate = Some(index);
+                }
                 if ui.small_button("Copy reference").clicked() {
                     ui.ctx().copy_text(r.value.clone());
                 }
@@ -199,6 +211,9 @@ impl Progress {
                     if active {
                         ui.horizontal_wrapped(|ui| {
                             ui.colored_label(MUTED, &r.kind);
+                            if super::locate::button(ui, r) {
+                                locate = Some(index);
+                            }
                             if ui.small_button("Copy path").clicked() {
                                 ui.ctx().copy_text(path.clone());
                             }
@@ -213,5 +228,6 @@ impl Progress {
                 }
             }
         }
+        locate
     }
 }

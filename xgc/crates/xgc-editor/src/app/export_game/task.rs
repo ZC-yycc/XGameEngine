@@ -204,7 +204,11 @@ impl Outcome {
         })
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui) -> bool {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+    ) -> (bool, Option<&xgc_host::build_progress::Reference>) {
+        let mut locate = None;
         let mut back = false;
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(if self.ok { GREEN } else { GOLD }, self.title);
@@ -222,7 +226,7 @@ impl Outcome {
         egui::ScrollArea::vertical()
             .id_salt("build-report")
             .show(ui, |ui| {
-                self.progress.references(ui);
+                locate = self.progress.references(ui);
                 if let Some(path) = &self.path {
                     ui.add(egui::Label::new(path).truncate())
                         .on_hover_text(path);
@@ -262,6 +266,9 @@ impl Outcome {
                     }
                 }
             });
-        back
+        (
+            back,
+            locate.and_then(|index| self.progress.reference(index)),
+        )
     }
 }

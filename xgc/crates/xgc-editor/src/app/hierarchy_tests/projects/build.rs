@@ -363,6 +363,14 @@ fn build_profiles_show_failed_stage_and_model_reference() {
     text(&screen, "Models/缺失/quad");
     text(&screen, "Copy reference");
     assert!(super::visible_text(&screen, "Publish").is_none());
+    let before = ui.app.state.selected();
+    click(&mut ui, "Locate Field");
+    assert_eq!(ui.app.state.selected(), before);
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .is_some_and(|s| s.contains("changed")));
     assert_eq!(fs::read_to_string(scene).unwrap(), broken);
 }
 
@@ -411,6 +419,123 @@ fn build_profiles_audit_dependencies_at_three_widths() {
         text(&screen, "Resources/Materials/Concrete.mat");
         text(&screen, "guid://235b50780baf2866df65bddf31c31470");
         text(&screen, "scenes/showcase.json   #12   asset");
+        press(width, &mut frame, &mut app, "Locate Field", None);
+        frame(&mut app, vec![], None);
+        let (view, _) = frame(
+            &mut app,
+            vec![],
+            Some(&out.join(format!("field-{width}.png"))),
+        );
+        assert_eq!(app.state.selected().map(|id| id.raw()), Some(12));
+        text(&view, "Concrete.mat");
         assert!(!app.state.is_dirty());
     }
+}
+
+#[test]
+#[ignore = "实际调用 CLI 体检缺失字段，使用临时工程"]
+fn build_profile_jump_from_missing_asset() {
+    let tmp = Scratch::new();
+    let root = tmp.0.join("Source");
+    xgc_store::ProjectSession::create(&root, "board", EditorState::demo().world(), &[]).unwrap();
+    let scene = root.join("scenes/board.json");
+    let broken =
+        fs::read_to_string(&scene)
+            .unwrap()
+            .replacen("builtin://quad", "Models/Absent.glb", 1);
+    assert!(broken.contains("Models/Absent.glb"));
+    fs::write(&scene, &broken).unwrap();
+    let mut ui = open(&root);
+    check_missing(&mut ui);
+    let pin = ui
+        .app
+        .state
+        .world()
+        .entity_keys()
+        .map(|(id, _)| id)
+        .find(|id| id.raw() != 1)
+        .unwrap();
+    ui.app.state.select(Some(pin));
+    ui.app.state.toggle_inspector_pin();
+    click(&mut ui, "Locate Field");
+    assert_eq!(ui.app.state.selected(), Some(pin));
+    assert_eq!(ui.app.state.inspector_pin(), Some(pin));
+    assert!(ui
+        .app
+        .status
+        .as_deref()
+        .unwrap()
+        .contains("Unlock Inspector"));
+    ui.app.state.toggle_inspector_pin();
+    click(&mut ui, "Locate Field");
+    let screen = ui.frame(vec![]);
+    assert_eq!(ui.app.state.selected().map(|id| id.raw()), Some(1));
+    text(&screen, "Broken reference");
+    assert_eq!(fs::read_to_string(scene).unwrap(), broken);
+    assert!(!ui.app.state.is_dirty());
+}
+
+fn check_missing(ui: &mut HierarchyUi<'_>) {
+    click(ui, "Check Project");
+    let start = std::time::Instant::now();
+    while ui.app.windows.exporting() {
+        assert!(start.elapsed().as_secs() < 60);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        ui.frame(vec![]);
+    }
+    text(&ui.frame(vec![]), "Missing model");
+}
+
+#[test]
+#[ignore = "实际调用 CLI 检查另一个场景，使用临时工程"]
+fn build_profile_jump_other_scene_preserves_draft_and_rechecks_repaired_asset() {
+    use xgc_base::{scene_catalog::SceneCatalog, EntityId};
+    let tmp = Scratch::new();
+    let root = tmp.0.join("Source");
+    xgc_store::ProjectSession::create(&root, "board", EditorState::demo().world(), &[]).unwrap();
+    let source = "scenes/board.json";
+    let target = "scenes/other.json";
+    let original = fs::read_to_string(root.join(source)).unwrap();
+    let broken = original.replacen("builtin://quad", "Resources/Absent.glb", 1);
+    fs::write(root.join(target), &broken).unwrap();
+    let file = root.join("project.xgc");
+    let mut manifest = super::load_project(&file).unwrap();
+    manifest.scene_catalog = SceneCatalog::from_world_paths(source, [source, target]);
+    manifest.scene_catalog.build_order.push(source.into());
+    xgc_store::save_project(&file, &manifest).unwrap();
+    let mut ui = open(&root);
+    check_missing(&mut ui);
+    let first = EntityId::from_raw(1);
+    ui.app
+        .state
+        .set_entity_position(first, [3., 7., 11.])
+        .unwrap();
+    let draft = ui.app.state.world().world_data();
+    click(&mut ui, "Locate Field");
+    assert!(ui.app.prompt.is_some());
+    click(&mut ui, "Cancel");
+    assert_eq!(ui.app.state.current_scene(), Some(source));
+    assert_eq!(ui.app.state.world().world_data(), draft);
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+    assert_eq!(fs::read_to_string(root.join(source)).unwrap(), original);
+    let assets = root.join("Resources");
+    fs::create_dir_all(&assets).unwrap();
+    let model = assets.join("Absent.glb");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame/Resources/Box.glb"),
+        &model,
+    )
+    .unwrap();
+    click(&mut ui, "Locate Field");
+    assert!(ui.app.prompt.is_none());
+    assert!(ui.app.status.as_deref().unwrap().contains("changed"));
+    assert_eq!(ui.app.state.world().world_data(), draft);
+    fs::remove_file(model).unwrap();
+    click(&mut ui, "Locate Field");
+    click(&mut ui, "Save and Open");
+    assert_eq!(ui.app.state.current_scene(), Some(target));
+    assert_eq!(ui.app.state.selected(), Some(first));
+    assert_eq!(ui.app.field_query, "render.mesh");
+    assert_eq!(fs::read_to_string(root.join(target)).unwrap(), broken);
+    assert_ne!(fs::read_to_string(root.join(source)).unwrap(), original);
 }

@@ -9,6 +9,7 @@ use xgc_base::scene_catalog::SceneCatalog;
 use xgc_host::build::WindowsBuild;
 use xgc_store::project::{ProfileDocument, WindowsProfile};
 
+mod locate;
 mod profile;
 mod progress;
 mod task;
@@ -265,7 +266,11 @@ impl EditorApp<'_> {
             if let Some(job) = &mut panel.job {
                 job.show(ui);
             } else if let Some(result) = &mut panel.result {
-                if result.show(ui) {
+                let (back, site) = result.show(ui);
+                if let Some(site) = site {
+                    self.locate_checked(site);
+                }
+                if back {
                     panel.result = None;
                 }
             } else {
