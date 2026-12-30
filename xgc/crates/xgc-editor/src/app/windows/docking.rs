@@ -89,6 +89,8 @@ impl Groups {
                         | Tab::Log
                         | Tab::Occlusion
                         | Tab::Gizmos
+                        | Tab::Stats
+                        | Tab::Profiler
                         | Tab::PrefabReview
                         | Tab::Placement
                         | Tab::Projects
@@ -423,6 +425,7 @@ impl EditorApp<'_> {
             Tab::Preferences => self.preferences(ui),
             Tab::Occlusion => self.visibility_panel(ui),
             Tab::Gizmos => self.gizmos_panel(ui),
+            Tab::Stats | Tab::Profiler => self.stats_panel(ui, tab == Tab::Profiler),
             Tab::PrefabReview => self.prefab_review(ui),
             Tab::Placement => self.precise_controls(ui, false),
             Tab::Copy => self.project_copy(ui),

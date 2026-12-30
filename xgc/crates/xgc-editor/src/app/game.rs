@@ -1,6 +1,6 @@
 //! Scene 与 Game 只拥有视图状态。布局先给出命中矩形，再由应用帧统一采样、步进和绘制。
 use super::{
-    egui, egui_wgpu, fit_viewport, hud, navigation::Orbit, theme::*, wgpu, EditorApp,
+    egui, egui_wgpu, fit_viewport, hud, navigation::Orbit, theme::*, wgpu, windows::Tab, EditorApp,
     DEFAULT_UI_VIEWPORT,
 };
 use egui::{Rect, Ui};
@@ -163,8 +163,14 @@ impl Game {
         });
     }
 
-    fn controls(&mut self, ui: &mut Ui, split: bool, can_side: bool, immersive: &mut bool) -> bool {
-        let mut gizmos = false;
+    fn controls(
+        &mut self,
+        ui: &mut Ui,
+        split: bool,
+        can_side: bool,
+        immersive: &mut bool,
+    ) -> Option<Tab> {
+        let mut open = None;
         let width = ui.available_width();
         ui.set_min_width(width);
         ui.horizontal_wrapped(|ui| {
@@ -216,7 +222,14 @@ impl Game {
                 self.play_focused = !self.play_focused;
             }
             self.display.guide_button(ui, width < 592.);
-            gizmos = tool(
+            if ui
+                .button("Stats")
+                .on_hover_text("Inspect the rendered game frame")
+                .clicked()
+            {
+                open = Some(Tab::Stats);
+            }
+            if tool(
                 ui,
                 Icon::Light,
                 if width >= 646. { "Gizmos" } else { "" },
@@ -224,7 +237,10 @@ impl Game {
                 false,
             )
             .on_hover_text("Gizmos   Open Scene overlays without changing the Game image")
-            .clicked();
+            .clicked()
+            {
+                open = Some(Tab::Gizmos);
+            }
             if split {
                 // 自动换行布局的 available_width 是整行宽度，只能用游标到右端的余量。
                 let gap =
@@ -249,7 +265,7 @@ impl Game {
                 }
             }
         });
-        gizmos
+        open
     }
 
     fn input(&mut self, ui: &mut Ui, start: bool, playing: bool) {
@@ -373,7 +389,7 @@ impl EditorApp<'_> {
             (available, None)
         };
         game.scene_visible = split || area.is_none();
-        let mut gizmos = false;
+        let mut open_tool = None;
         if let Some(area) = area {
             let mut body = ui.new_child(egui::UiBuilder::new().id_salt("game-view").max_rect(area));
             body.set_clip_rect(area.intersect(ui.clip_rect()));
@@ -382,7 +398,7 @@ impl EditorApp<'_> {
                 .fill(PANEL)
                 .inner_margin(egui::Margin::symmetric(6., 4.))
                 .show(&mut body, |ui| {
-                    gizmos = game.controls(ui, split, can_side, &mut self.immersive);
+                    open_tool = game.controls(ui, split, can_side, &mut self.immersive);
                 });
             if muted != game.muted {
                 self.play_audio.clear();
@@ -393,8 +409,12 @@ impl EditorApp<'_> {
             game.image = None;
         }
         game.input(ui, start, playing && self.prompt.is_none());
-        if gizmos {
-            self.open_tab(super::windows::Tab::Gizmos);
+        if let Some(tab) = open_tool {
+            if tab == Tab::Stats {
+                self.game_stats();
+            } else {
+                self.open_tab(tab);
+            }
         }
         scene
     }

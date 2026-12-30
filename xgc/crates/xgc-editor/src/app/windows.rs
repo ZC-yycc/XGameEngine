@@ -19,6 +19,8 @@ pub(super) enum Tab {
     Assets,
     Log,
     Occlusion,
+    Stats,
+    Profiler,
     Gizmos,
     PrefabReview,
     Placement,
@@ -41,6 +43,8 @@ impl Tab {
             Self::Assets => "Content Browser",
             Self::Log => "Play Log",
             Self::Occlusion => "Occlusion",
+            Self::Stats => "Stats",
+            Self::Profiler => "Profiler",
             Self::Gizmos => "Gizmos",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
@@ -257,29 +261,37 @@ impl EditorApp<'_> {
                 self.show_log();
                 ui.close_menu();
             }
-            ui.horizontal(|ui| {
-                for (tab, hint) in [
+            for pair in [
+                [
+                    (Tab::Stats, "Inspect Scene and Game render counters"),
+                    (Tab::Profiler, "Inspect captured viewport frames"),
+                ],
+                [
                     (Tab::Occlusion, "Inspect frustum culling in a rendered view"),
                     (
                         Tab::Gizmos,
                         "Control Scene icons, guides and selection feedback",
                     ),
-                ] {
-                    if ui
-                        .add_sized(
-                            [114., 22.],
-                            egui::Button::new(tab.title())
-                                .frame(false)
-                                .selected(self.windows.visible(tab)),
-                        )
-                        .on_hover_text(hint)
-                        .clicked()
-                    {
-                        self.open_tab(tab);
-                        ui.close_menu();
+                ],
+            ] {
+                ui.horizontal(|ui| {
+                    for (tab, hint) in pair {
+                        if ui
+                            .add_sized(
+                                [114., 22.],
+                                egui::Button::new(tab.title())
+                                    .frame(false)
+                                    .selected(self.windows.visible(tab)),
+                            )
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.open_tab(tab);
+                            ui.close_menu();
+                        }
                     }
-                }
-            });
+                });
+            }
             ui.separator();
             for tab in [
                 Tab::Resources,

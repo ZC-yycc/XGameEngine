@@ -222,6 +222,7 @@ impl EditorApp<'_> {
         self.windows.close(super::windows::Tab::Resources);
         self.placement = None;
         self.occlusion = Default::default();
+        self.stats = Default::default();
         self.pending_pick = None;
         self.leave_source();
         self.object_query.clear();

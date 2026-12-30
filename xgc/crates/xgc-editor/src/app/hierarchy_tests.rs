@@ -49,6 +49,7 @@ mod scripts;
 mod search;
 mod shading;
 mod source_jump;
+mod stats;
 mod unsaved;
 mod visibility;
 

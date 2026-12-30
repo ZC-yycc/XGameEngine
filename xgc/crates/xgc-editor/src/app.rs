@@ -30,6 +30,7 @@ mod resource_picker;
 mod scene_manager;
 mod scene_prompt;
 mod script_editor;
+mod stats;
 mod theme;
 mod toolbar;
 mod windows;
@@ -93,6 +94,7 @@ pub struct EditorApp<'a> {
     pending_pick: Option<resource_picker::Pending>,
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
+    stats: stats::Stats,
     gizmos: gizmos::Gizmos,
     close_confirmed: bool,
     fonts_installed: bool,
@@ -286,6 +288,7 @@ impl<'a> EditorApp<'a> {
             pending_pick: None,
             windows: Default::default(),
             occlusion: Default::default(),
+            stats: Default::default(),
             gizmos: Default::default(),
             close_confirmed: false,
             fonts_installed: false,
@@ -478,6 +481,12 @@ impl<'a> EditorApp<'a> {
         if capture {
             viewport.renderer.begin_visibility_capture();
         }
+        let sample = self.stats.begin(
+            &self.state,
+            self.windows.visible(windows::Tab::Stats)
+                || self.windows.visible(windows::Tab::Profiler),
+            self.hud.is_some(),
+        );
         let result = (|| {
             let result = if let Some(pic) = self
                 .game
@@ -506,23 +515,53 @@ impl<'a> EditorApp<'a> {
                         &mut pic.targets,
                         scene,
                     )
-                    .map(|(game, _)| game)
+                    .map(|(game, scene)| {
+                        (
+                            Some(stats::Camera {
+                                stats: game,
+                                size: [pic.texture.width(), pic.texture.height()],
+                            }),
+                            scene,
+                        )
+                    })
             } else if let Some(canvas) = &self.hud {
-                viewport.renderer.render_game(
-                    &viewport.context,
-                    &viewport.texture,
-                    canvas.world(&self.state),
-                    &canvas.text,
-                )
+                viewport
+                    .renderer
+                    .render_game(
+                        &viewport.context,
+                        &viewport.texture,
+                        canvas.world(&self.state),
+                        &canvas.text,
+                    )
+                    .map(|_| (None, None))
             } else {
                 viewport
                     .renderer
                     .render_view(&viewport.context, world, scene())
+                    .map(|s| (None, Some(s)))
             };
-            result
-                .map(|_| ())
-                .map_err(|err| format!("Viewport render failed. {err}"))
+            result.map_err(|err| format!("Viewport render failed. {err}"))
         })();
+        if let Some(start) = sample {
+            match &result {
+                Ok((None, _)) if !self.game.scene_visible => self
+                    .stats
+                    .unavailable("Game preview unavailable. Check the Game view and retry."),
+                Ok((game, scene)) => self.stats.finish(
+                    &self.state,
+                    &viewport.renderer,
+                    start,
+                    *game,
+                    scene.map(|stats| stats::Camera {
+                        stats,
+                        size: viewport.size,
+                    }),
+                ),
+                Err(_) => self
+                    .stats
+                    .unavailable("Render failed. Waiting for a valid frame."),
+            }
+        }
         if capture {
             let sample = viewport
                 .renderer
@@ -530,7 +569,7 @@ impl<'a> EditorApp<'a> {
                 .filter(|_| result.is_ok() && self.hud.is_none());
             self.occlusion.finish(&self.state, sample);
         }
-        result
+        result.map(|_| ())
     }
 
     fn render_size(&self, ui: &egui::Ui) -> [u32; 2] {
