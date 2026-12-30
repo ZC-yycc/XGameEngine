@@ -231,3 +231,81 @@ fn replay_report_prefix_keeps_viewport_and_order_not_annotations() {
     assert_eq!(Recording::parse(&prefix).unwrap().edges.len(), 3);
     assert!(input.through(0).is_none() && input.through(9).is_none());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_recording_keeps_same_step_tap_and_held_keys() {
+        let parsed = Recording::parse(
+            "# test\r\nframes 4\r\n1 W down\n2 Space down\n2 Space up # tap\n4 W up\n",
+        )
+        .unwrap();
+        assert_eq!(parsed.frames, 4);
+        let mut input = WindowInput::default();
+        for edge in &parsed.edges[..3] {
+            edge.action.feed(&mut input);
+        }
+        assert!(input.gameplay().keys.contains(&KeyCode::KeyW));
+        assert!(!input.gameplay().keys.contains(&KeyCode::Space));
+        assert!(input.take_ui_input().confirm);
+        assert!(!input.take_ui_input().confirm);
+        assert_eq!(
+            parsed.edges[3],
+            Edge {
+                step: 4,
+                action: Action::Key(KeyCode::KeyW, false)
+            }
+        );
+    }
+
+    #[test]
+    fn recording_accepts_ui_viewport_language_and_pointer_edges() {
+        let text="frames 4\nviewport 720 1280\nlanguage ja\n1 P down\n1 P up\n2 pointer down 360 640\n3 pointer up 360 640";
+        let recording = Recording::parse(text).unwrap();
+        assert_eq!(recording.viewport, [720, 1280]);
+        assert_eq!(recording.language, Some(crate::Language::Japanese));
+        let mut input = WindowInput::default();
+        input.resize(recording.viewport);
+        for event in recording.edges {
+            event.action.feed(&mut input);
+        }
+        let ui = input.take_ui_input();
+        assert_eq!(ui.viewport, Some([720, 1280]));
+        assert_eq!(ui.position, Some([360., 640.]));
+        assert!(!ui.primary_down);
+        // 改画幅先取消原捕获，随后才处理文件中的按下和松开。
+        use xgc_world::UiPointerEdge::{Press, Release};
+        assert_eq!(
+            ui.pointer_edges,
+            [Release(None), Press(ui.position), Release(ui.position)]
+        );
+        assert!(input.take_ui_input().pointer_edges.is_empty());
+    }
+
+    #[test]
+    fn recording_rejects_invalid_steps_keys_and_extra_fields() {
+        for text in [
+            "frames 0",
+            "frames 2 extra",
+            "frames 2\n0 W down",
+            "frames 2\n3 W down",
+            "frames 2\n2 W down\n1 W up",
+            "frames 2\n1 Copy down",
+            "frames 2\n1 W repeat",
+            "frames 2\n1 W down extra",
+            "frames 2\n1 P down\nviewport 720 1280",
+            "frames 2\nviewport 0 1280",
+            "frames 2\nviewport 40000 36000",
+            "frames 2\nlanguage xx",
+            "frames 2\nlanguage ja\nlanguage en",
+            "frames 2\nviewport 1 2\nviewport 1 3",
+            "frames 2\n1 pointer down 1280 450",
+            "frames 2\n1 pointer move NaN 0",
+            "frames 2\n1 pointer up 0 0 extra",
+        ] {
+            assert!(Recording::parse(text).is_err(), "{text}");
+        }
+    }
+}
