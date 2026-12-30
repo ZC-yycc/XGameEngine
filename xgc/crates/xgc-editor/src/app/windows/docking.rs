@@ -1,4 +1,4 @@
-//! 两个可独立显示的工具区。窗口数据始终只在原模型中，移动和窄屏折叠只改变页签排列。
+//! 左、右、底部三个可独立显示的工具区。窗口数据始终只在原模型中，移动和窄屏折叠只改变页签排列。
 use super::{super::theme::*, EditorApp, Tab, Windows};
 use eframe::egui::{self, Ui};
 use serde::{Deserialize, Serialize};
@@ -8,13 +8,17 @@ pub(super) enum Zone {
     #[default]
     Bottom,
     Right,
+    Left,
 }
 
 impl Zone {
-    fn other(self) -> Self {
+    const ALL: [Self; 3] = [Self::Bottom, Self::Right, Self::Left];
+
+    fn button(self) -> &'static str {
         match self {
-            Self::Bottom => Self::Right,
-            Self::Right => Self::Bottom,
+            Self::Bottom => "Dock Bottom",
+            Self::Right => "Dock Right",
+            Self::Left => "Dock Left",
         }
     }
 }
@@ -44,6 +48,8 @@ pub(super) struct Groups {
     pub(super) inspector_closed: bool,
     bottom: Group,
     right: Group,
+    #[serde(default)]
+    left: Group,
     focus: Zone,
 }
 
@@ -52,6 +58,7 @@ impl Groups {
         match zone {
             Zone::Bottom => &self.bottom,
             Zone::Right => &self.right,
+            Zone::Left => &self.left,
         }
     }
 
@@ -59,17 +66,20 @@ impl Groups {
         match zone {
             Zone::Bottom => &mut self.bottom,
             Zone::Right => &mut self.right,
+            Zone::Left => &mut self.left,
         }
     }
 
     pub(super) fn tabs(&self) -> impl Iterator<Item = Tab> + '_ {
-        self.bottom.tabs.iter().chain(&self.right.tabs).copied()
+        Zone::ALL
+            .into_iter()
+            .flat_map(|z| self.zone(z).tabs.iter().copied())
     }
 
     pub(super) fn valid(&self) -> bool {
         !(self.tree_closed && self.owner(Tab::Hierarchy).is_some()
             || self.inspector_closed && self.owner(Tab::Inspector).is_some())
-            && [&self.bottom, &self.right]
+            && [&self.bottom, &self.right, &self.left]
                 .into_iter()
                 .all(|group| group.active.is_none_or(|tab| group.tabs.contains(&tab)))
             && self
@@ -79,7 +89,7 @@ impl Groups {
     }
 
     pub(super) fn standalone(&mut self) {
-        for group in [&mut self.bottom, &mut self.right] {
+        for group in [&mut self.bottom, &mut self.right, &mut self.left] {
             group.tabs.retain(|t| {
                 matches!(
                     t,
@@ -118,7 +128,7 @@ impl Groups {
     }
 
     pub(super) fn owner(&self, tab: Tab) -> Option<Zone> {
-        [Zone::Bottom, Zone::Right]
+        Zone::ALL
             .into_iter()
             .find(|&z| self.zone(z).tabs.contains(&tab))
     }
@@ -143,10 +153,21 @@ impl Groups {
     pub(super) fn remove(&mut self, tab: Tab) {
         if let Some(zone) = self.owner(tab) {
             self.zone_mut(zone).remove(tab);
-            if self.zone(zone).active.is_none() && self.zone(zone.other()).active.is_some() {
-                self.focus = zone.other();
-            }
+            self.refocus();
         }
+    }
+
+    fn refocus(&mut self) {
+        if self.zone(self.focus).active.is_none() {
+            self.focus = Zone::ALL
+                .into_iter()
+                .find(|&zone| self.zone(zone).active.is_some())
+                .unwrap_or(Zone::Bottom);
+        }
+    }
+
+    pub(super) fn both_sides(&self) -> bool {
+        self.left.active.is_some() && self.right.active.is_some()
     }
 
     pub(super) fn place(&mut self, tab: Tab, target: Zone, anchor: Option<(Tab, bool)>) {
@@ -178,11 +199,10 @@ pub(super) enum Change {
     View(crate::app::game::Dock, bool),
 }
 
-// 临时查看资源只借用一个停靠区。返回时不能重新打开已关闭的页签，
-// 或把浏览期间调整的整个布局覆盖掉。
+// 定位时记录实际让位的组。窄屏共用底栏，回来时可能已被拉宽，不能用新宽度猜原位置。
 pub(in crate::app) struct SourceReturn {
     owner: Option<Zone>,
-    active: Option<Tab>,
+    displaced: Vec<(Zone, Option<Tab>)>,
     zoom: Option<Tab>,
     focus: Zone,
 }
@@ -190,14 +210,14 @@ pub(in crate::app) struct SourceReturn {
 impl Windows {
     pub(in crate::app) fn source_return(&self) -> SourceReturn {
         let owner = self.groups.owner(Tab::Assets);
-        let zone = owner.unwrap_or(if self.compact {
-            self.groups.focus
-        } else {
-            Zone::Bottom
-        });
+        let displaced = Zone::ALL
+            .into_iter()
+            .filter(|&zone| owner.map_or(self.compact || zone == Zone::Bottom, |z| z == zone))
+            .map(|zone| (zone, self.groups.zone(zone).active))
+            .collect();
         SourceReturn {
             owner,
-            active: self.groups.zone(zone).active,
+            displaced,
             zoom: self.zoom,
             focus: self.groups.focus,
         }
@@ -208,19 +228,20 @@ impl Windows {
         if owner != spot.owner || self.zoom.is_some_and(|t| t != Tab::Assets) {
             return;
         }
-        let zone = owner.unwrap_or(if self.compact {
-            spot.focus
-        } else {
-            Zone::Bottom
-        });
-        let group = self.groups.zone_mut(zone);
-        if group.active != owner.map(|_| Tab::Assets) {
-            return;
+        for (zone, active) in spot.displaced {
+            let group = self.groups.zone_mut(zone);
+            // 用户在定位期间开启了别的页签，或已经关闭原页签，尊重这些调整。
+            if group.active != owner.map(|_| Tab::Assets)
+                || active.is_some_and(|tab| !group.tabs.contains(&tab))
+            {
+                continue;
+            }
+            group.active = active;
+            if zone == spot.focus {
+                self.groups.focus = zone;
+            }
         }
-        if spot.active.is_none_or(|tab| group.tabs.contains(&tab)) {
-            group.active = spot.active;
-            self.groups.focus = spot.focus;
-        }
+        self.groups.refocus();
         self.zoom = spot.zoom.filter(|&t| {
             self.docked(t)
                 || matches!(t, Tab::Hierarchy | Tab::Inspector | Tab::Log | Tab::Assets)
@@ -231,13 +252,14 @@ impl Windows {
     pub(super) fn active(&self, zone: Zone) -> Option<Tab> {
         if self.compact {
             let focus = self.groups.focus;
-            if zone == Zone::Right {
+            if zone != Zone::Bottom {
                 return None;
             }
-            self.groups
-                .zone(focus)
-                .active
-                .or(self.groups.zone(focus.other()).active)
+            self.groups.zone(focus).active.or_else(|| {
+                Zone::ALL
+                    .into_iter()
+                    .find_map(|z| self.groups.zone(z).active)
+            })
         } else {
             self.groups.zone(zone).active
         }
@@ -245,24 +267,21 @@ impl Windows {
 
     pub(in crate::app) fn visible(&self, tab: Tab) -> bool {
         self.zoom.map_or_else(
-            || {
-                [Zone::Bottom, Zone::Right]
-                    .into_iter()
-                    .any(|z| self.active(z) == Some(tab))
-            },
+            || Zone::ALL.into_iter().any(|z| self.active(z) == Some(tab)),
             |t| t == tab,
         )
     }
 
     pub(super) fn hide(&mut self, zone: Zone) {
         self.zoom = None;
-        self.groups.zone_mut(zone).active = None;
-        if self.compact {
-            self.groups.zone_mut(zone.other()).active = None;
+        if self.compact && zone == Zone::Bottom {
+            for z in Zone::ALL {
+                self.groups.zone_mut(z).active = None;
+            }
+        } else {
+            self.groups.zone_mut(zone).active = None;
         }
-        if self.groups.zone(zone.other()).active.is_some() {
-            self.groups.focus = zone.other();
-        }
+        self.groups.refocus();
     }
 
     pub(in crate::app) fn restore(&mut self) -> bool {
@@ -339,7 +358,7 @@ impl EditorApp<'_> {
         ui.set_min_size(ui.available_size());
         let mut close = false;
         let mut hide = false;
-        let mut dock = false;
+        let mut dock = None;
         let mut zoom = false;
         let can_dock = !self.windows.compact && !zoomed;
         let can_close = match tab {
@@ -354,7 +373,11 @@ impl EditorApp<'_> {
             _ => true,
         };
         let running = self.windows.exporting();
-        let inspector_home = self.windows.home(Tab::Inspector);
+        let hide_label = match zone {
+            Zone::Right if self.windows.home(Tab::Inspector) => "Show Inspector",
+            Zone::Left if self.windows.home(Tab::Hierarchy) => "Show Hierarchy",
+            _ => "Hide",
+        };
         let mut commands = |ui: &mut Ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 close = ui
@@ -366,27 +389,18 @@ impl EditorApp<'_> {
                     })
                     .clicked();
                 if can_dock {
-                    dock = ui
-                        .button(if zone == Zone::Right {
-                            "Dock Bottom"
-                        } else {
-                            "Dock Right"
-                        })
-                        .on_hover_text("Move this tab to the other dock")
-                        .clicked();
+                    for dest in Zone::ALL {
+                        if dest != zone && ui.button(dest.button()).clicked() {
+                            dock = Some(dest);
+                        }
+                    }
                 }
                 zoom = ui
                     .button(if zoomed { "Restore" } else { "Maximize" })
                     .on_hover_text("Shift+Space over the window")
                     .clicked();
                 if !zoomed {
-                    hide = ui
-                        .button(if zone == Zone::Right && inspector_home {
-                            "Show Inspector"
-                        } else {
-                            "Hide"
-                        })
-                        .clicked();
+                    hide = ui.button(hide_label).clicked();
                 }
             });
         };
@@ -414,8 +428,8 @@ impl EditorApp<'_> {
             return;
         }
         let shortcut = zoom_shortcut(ui);
-        if dock {
-            self.windows.change = Some(Change::Place(tab, zone.other(), None));
+        if let Some(dest) = dock {
+            self.windows.change = Some(Change::Place(tab, dest, None));
         } else if zoom || shortcut {
             self.windows.change = Some(Change::Zoom((!zoomed).then_some(tab)));
         }

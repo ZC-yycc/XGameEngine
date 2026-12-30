@@ -223,12 +223,13 @@ impl EditorApp<'_> {
                 ui.painter()
                     .rect_stroke(rect.shrink(1.), 3., egui::Stroke::new(1., BLUE));
             }
-        }
-        if let Some(asset) = response.dnd_release_payload::<AssetEntry>() {
-            if asset.kind == AssetKind::Model {
-                self.add_model(Some(asset.path.clone()));
-            } else {
-                self.status = Some("Drop a model file here".into());
+            // egui 会先取走载荷再检查类型。工具页签需留给外层停靠区。
+            if response.dnd_release_payload::<AssetEntry>().is_some() {
+                if asset.kind == AssetKind::Model {
+                    self.add_model(Some(asset.path.clone()));
+                } else {
+                    self.status = Some("Drop a model file here".into());
+                }
             }
         }
     }

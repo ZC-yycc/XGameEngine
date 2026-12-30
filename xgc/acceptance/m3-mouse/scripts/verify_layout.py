@@ -58,7 +58,8 @@ def main():
                     "Level": (975, middle - 26), "Debug": (975, middle),
                     "Save": (1160, middle - 26), "Restore": (1160, middle),
                     "Reset": (1160, middle + 26),
-                    "Hierarchy Right": (1112, bottom + 41), "Inspector Bottom": (1063, bottom + 68),
+                    # 常驻面板按 Home、Left、Bottom、Right、Maximize、Close 排列。
+                    "Hierarchy Right": (1149, bottom + 41), "Inspector Bottom": (1101, bottom + 68),
                 }[name]
                 click(x, y)
 

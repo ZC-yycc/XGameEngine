@@ -179,7 +179,13 @@ impl SceneManager {
                         }
                     });
                     if stacked {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), buttons);
+                        // 滚动区剩余高度可能很大，行内居中只允许占一行。
+                        ui.horizontal(|ui| {
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                buttons,
+                            );
+                        });
                     }
                 })
                 .response;

@@ -98,10 +98,10 @@ impl ResourceField<'_> {
                 } else {
                     egui::CursorIcon::NotAllowed
                 });
-            }
-            if let Some(asset) = res.dnd_release_payload::<AssetEntry>() {
-                self.action
-                    .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
+                if res.dnd_release_payload::<AssetEntry>().is_some() {
+                    self.action
+                        .set(Some((self.slot, ResourceAction::Drop(asset.path.clone()))));
+                }
             } else if file && res.clicked_by(egui::PointerButton::Primary) {
                 let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
                 // 帧耗超过两次释放的间隔时，响应只有一个 clicked。仍核对两次释放都在文件按钮内。

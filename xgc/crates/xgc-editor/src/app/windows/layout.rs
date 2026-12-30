@@ -18,10 +18,33 @@ const PANELS: [(&str, usize); 11] = [
     ("columns-log", 1),
 ];
 
+// egui 每帧都会回存受限后的面板尺寸。窗口暂时变小时仍保留用户的分隔线位置，
+// 若拖动产生了不同的实际尺寸，则以新位置为准。
+pub(super) fn constrained_panel(
+    ctx: &Context,
+    name: &str,
+    axis: usize,
+    range: std::ops::RangeInclusive<f32>,
+    draw: impl FnOnce(std::ops::RangeInclusive<f32>),
+) {
+    let id = Id::new(name);
+    let saved = PanelState::load(ctx, id).filter(|p| !range.contains(&p.size()[axis]));
+    let limit = saved
+        .as_ref()
+        .map(|p| p.size()[axis].clamp(*range.start(), *range.end()));
+    draw(range);
+    if let (Some(state), Some(bound)) = (saved, limit) {
+        if PanelState::load(ctx, id).is_some_and(|p| (p.size()[axis] - bound).abs() < 0.01) {
+            ctx.data_mut(|data| data.insert_persisted(id, state));
+        }
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Layout {
     sizes: [Option<f32>; PANELS.len()],
+    left_width: Option<f32>,
     game: Dock,
     active_game: bool,
     fraction: f32,
@@ -35,6 +58,7 @@ impl Default for Layout {
     fn default() -> Self {
         Self {
             sizes: [None; PANELS.len()],
+            left_width: None,
             game: Dock::Closed,
             active_game: false,
             fraction: 0.5,
@@ -51,6 +75,7 @@ impl Layout {
         Self {
             sizes: PANELS
                 .map(|(id, axis)| PanelState::load(ctx, Id::new(id)).map(|p| p.size()[axis])),
+            left_width: PanelState::load(ctx, Id::new("work-left")).map(|panel| panel.size().x),
             game: app.game.dock,
             active_game: app.game.active,
             fraction: app.game.fraction,
@@ -64,6 +89,7 @@ impl Layout {
     fn valid(&self) -> bool {
         self.sizes
             .iter()
+            .chain([&self.left_width])
             .flatten()
             .all(|n| (1.0..=32768.).contains(n))
             && (0.0..1.).contains(&self.fraction)
@@ -76,7 +102,11 @@ impl Layout {
     fn apply(self, app: &mut EditorApp<'_>, ctx: &Context) {
         // 只恢复有意义的轴；实际尺寸由面板在当前屏幕上重新约束。
         ctx.data_mut(|data| {
-            for ((name, axis), size) in PANELS.into_iter().zip(self.sizes) {
+            for ((name, axis), size) in PANELS
+                .into_iter()
+                .zip(self.sizes)
+                .chain([(("work-left", 0), self.left_width)])
+            {
                 let id = Id::new(name);
                 data.remove::<PanelState>(id);
                 if let Some(value) = size {

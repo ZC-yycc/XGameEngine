@@ -1,4 +1,5 @@
 //! 工作区边缘为尚未打开的停靠区提供落点，不能要求预先打开目标页签。
+mod left;
 use super::{egui, text, unsaved::click, visible_text, EditorState, HierarchyUi};
 use crate::app::first_frame_tests::static_project;
 

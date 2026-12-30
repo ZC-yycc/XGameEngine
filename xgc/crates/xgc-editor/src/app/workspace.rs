@@ -101,6 +101,7 @@ impl EditorApp<'_> {
         if self.immersive {
             self.windows.restore();
         }
+        let mut tool_edges = (false, false);
         if !self.immersive
             && !self.windows.maximized()
             && self.windows.columns(ctx.screen_rect().width())
@@ -136,7 +137,8 @@ impl EditorApp<'_> {
                         self.resident_panel(ui, Tab::Log);
                     });
             }
-            let right = self.work_windows(ctx);
+            tool_edges = self.work_windows(ctx);
+            let (left, right) = tool_edges;
             if !right && self.windows.home(Tab::Inspector) {
                 egui::SidePanel::right("xgc-inspector")
                     .frame(frame(PANEL, 9., 6.))
@@ -156,7 +158,7 @@ impl EditorApp<'_> {
                     .default_height(min.max(145.))
                     .show(ctx, |ui| self.resident_panel(ui, Tab::Assets));
             }
-            if self.windows.home(Tab::Hierarchy) {
+            if !left && self.windows.home(Tab::Hierarchy) {
                 egui::SidePanel::left("xgc-hierarchy")
                     .frame(frame(PANEL, 8., 6.))
                     // 1280 档能区分子项名。1440 档留给视口约 785 点，仍能左右分屏。
@@ -178,6 +180,16 @@ impl EditorApp<'_> {
                 }
                 ui.spacing_mut().item_spacing.y = 0.;
                 let viewport = ui.available_rect_before_wrap();
+                // Scene 画布也接收拖动。给分隔线留出命中区，避免整像素边界被后绘制的画布抢走。
+                let mut clip = ui.clip_rect();
+                let grip = ui.style().interaction.resize_grab_radius_side;
+                if tool_edges.0 {
+                    clip.min.x = viewport.left() + grip;
+                }
+                if tool_edges.1 {
+                    clip.max.x = viewport.right() - grip;
+                }
+                ui.set_clip_rect(clip);
                 let scene = self.view_layout(ui);
                 let mut view = ui.new_child(egui::UiBuilder::new().max_rect(scene));
                 if self.game.scene_visible {

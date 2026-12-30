@@ -55,9 +55,8 @@ impl Windows {
 }
 
 impl EditorApp<'_> {
-    // 同一帧的两个停靠区必须看到同一份布局，尤其不能在松开鼠标的那一帧画两次同一页。
+    // 同一帧的各停靠区必须看到同一份布局，尤其不能在松开鼠标的那一帧画两次同一页。
     pub(in crate::app) fn begin_windows(&mut self, ctx: &Context) {
-        self.windows.compact = ctx.screen_rect().width() < 1000.;
         match self.windows.change.take() {
             Some(Change::Place(tab, zone, anchor)) => {
                 self.windows.groups.place(tab, zone, anchor);
@@ -72,6 +71,8 @@ impl EditorApp<'_> {
             }
             Some(Change::View(..)) | None => {}
         }
+        let width = ctx.screen_rect().width();
+        self.windows.compact = width < 1000. || (width < 1280. && self.windows.groups.both_sides());
     }
 
     pub(in crate::app) fn view_targets(&mut self, ctx: &Context, bounds: Rect) {
@@ -212,15 +213,28 @@ impl EditorApp<'_> {
         ));
         let right = bounds.right_center() - vec2(63., 0.);
         let bottom = bounds.center_bottom() - vec2(0., 25.);
-        let left = bounds.left_center() + vec2(63., 0.);
+        // 已经停靠的常驻面板仍可从左缘回到原位。上段单独留给左侧工具区。
+        let home = tab.resident() && owner.is_some();
+        let split = if home && owner != Some(Zone::Left) && !self.windows.compact {
+            bounds.top() + bounds.height() * 0.38
+        } else if home {
+            bounds.top()
+        } else {
+            bounds.bottom()
+        };
+        let mut left = Rect::from_min_max(bounds.left_top(), bounds.left_bottom() + vec2(46., 0.));
+        let mut restore = left;
+        left.max.y = split;
+        restore.min.y = split;
         for (center, label, zone) in [
             (right, "Dock Right", Some(Zone::Right)),
             (bottom, "Dock Bottom", Some(Zone::Bottom)),
-            (left, "Home", None),
+            (left.center() + vec2(40., 0.), "Dock Left", Some(Zone::Left)),
+            (restore.center() + vec2(40., 0.), "Home", None),
         ] {
             if owner == zone
-                || (zone.is_none() && !tab.resident())
-                || (zone == Some(Zone::Right) && self.windows.compact)
+                || (zone.is_none() && !home)
+                || (matches!(zone, Some(Zone::Right | Zone::Left)) && self.windows.compact)
             {
                 continue;
             }
@@ -232,13 +246,15 @@ impl EditorApp<'_> {
                 Some(Zone::Bottom) => {
                     Rect::from_min_max(bounds.left_bottom() - vec2(0., 48.), bounds.right_bottom())
                 }
-                None => Rect::from_min_max(bounds.left_top(), bounds.left_bottom() + vec2(46., 0.)),
+                Some(Zone::Left) => left,
+                None => restore,
             };
             let active = rect.contains(pos)
                 || (strip.contains(pos)
+                    && (zone != Some(Zone::Left) || pos.y < split)
                     && (zone == Some(Zone::Bottom) || pos.y < bounds.bottom() - 48.));
             if active {
-                painter.rect_filled(strip, 0., BLUE.linear_multiply(0.24));
+                painter.rect_filled(strip, 0., BLUE.gamma_multiply(0.28));
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             }
             target(&painter, rect, label, active);

@@ -6,6 +6,7 @@ use eframe::egui::{self, Ui};
 pub(super) enum Placement {
     Home,
     Bottom,
+    Left,
     Right,
     Maximize,
     Close,
@@ -49,6 +50,7 @@ impl EditorApp<'_> {
                     let enabled = tab != Tab::Assets || self.state.project_root().is_some();
                     for (action, name, hint) in [
                         (Placement::Home, "Home", "Show at the default location"),
+                        (Placement::Left, "Left", "Open in the left dock"),
                         (Placement::Bottom, "Bottom", "Open in the bottom dock"),
                         (Placement::Right, "Right", "Open in the right dock"),
                         (
@@ -63,6 +65,7 @@ impl EditorApp<'_> {
                         ),
                     ] {
                         let selected = match action {
+                            Placement::Left => self.windows.groups.owner(tab) == Some(Zone::Left),
                             Placement::Right => self.windows.groups.owner(tab) == Some(Zone::Right),
                             Placement::Bottom => {
                                 self.windows.groups.owner(tab) == Some(Zone::Bottom)
@@ -73,10 +76,11 @@ impl EditorApp<'_> {
                                     && match tab {
                                         Tab::Assets => self.content_visible(ui.ctx()),
                                         Tab::Log => self.home_log() && !self.windows.at_bottom(),
+                                        Tab::Hierarchy => self.windows.active(Zone::Left).is_none(),
                                         Tab::Inspector => {
                                             self.windows.active(Zone::Right).is_none()
                                         }
-                                        _ => true,
+                                        _ => false,
                                     }
                             }
                             Placement::Close => false,
@@ -120,17 +124,18 @@ impl EditorApp<'_> {
         if placement == Placement::Home {
             windows.groups.remove(tab);
             match tab {
-                Tab::Hierarchy => {}
+                Tab::Hierarchy => windows.hide(Zone::Left),
                 Tab::Inspector => windows.hide(Zone::Right),
                 Tab::Assets => self.show_content(ctx),
                 Tab::Log => self.show_log(),
                 _ => {}
             }
         } else {
-            let zone = if placement == Placement::Bottom {
-                Zone::Bottom
-            } else {
-                Zone::Right
+            let zone = match placement {
+                Placement::Bottom => Zone::Bottom,
+                Placement::Left => Zone::Left,
+                Placement::Right => Zone::Right,
+                _ => unreachable!(),
             };
             windows.groups.dock(tab, zone);
         }
