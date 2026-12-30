@@ -94,7 +94,7 @@ def main():
     actions = [dict(target={"Action": "Interact"}, key="KeyJ"),
                dict(target={"Positive": "MoveX"}, key="KeyL")]
     expected = dict(defaults, language="ru", quality="Low", bindings=actions)
-    operate(player, a, package, [(865, 264), (556, 474), (895, 98), (710, 204), "J", (710, 317), "L", save])
+    operate(player, a, package, [(865, 264), (556, 474), (895, 98), (742, 98), (710, 204), "J", (710, 317), "L", save])
     require(settings(a, game_id) == expected, "初次保存的语言、画质、动作或轴不符")
     operate(player, a, source, [reset, cancel, "\x1b", save])
     require(settings(a, game_id) == expected, "原生工程重开或取消时丢失覆盖项")

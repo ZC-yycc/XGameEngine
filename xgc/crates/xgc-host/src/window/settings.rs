@@ -1,12 +1,18 @@
 //! 玩家设置草稿与提交逻辑只供游戏内 UI 使用。
 use crate::{
     preferences::{key_label, Override},
-    Language, Preferences, ScriptedRunner,
+    Preferences, ScriptedRunner,
 };
 use std::collections::BTreeMap;
-use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode};
+use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode, PadButton};
 pub mod words;
 use words::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputDevice {
+    Keyboard,
+    Controller,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveChoice {
@@ -93,27 +99,46 @@ impl SettingsMenu {
             .is_some_and(|m| !m.actions.is_empty() || !m.axes.is_empty())
     }
 
-    pub fn bindings(&self) -> Vec<BindingRow> {
+    pub fn bindings(&self, device: InputDevice) -> Vec<BindingRow> {
         match (&self.draft, &self.original) {
-            (Some(d), Some(m)) => d.binding_table(m, d.values.language).0,
+            (Some(d), Some(m)) => d.binding_table(m, device),
             _ => Vec::new(),
         }
     }
 
     pub fn rebind(&mut self, row: usize, key: Option<KeyCode>) {
-        if let Some(target) = self.bindings().get(row).map(|r| r.target.clone()) {
-            if let Some(values) = self.edit() {
-                values.bindings.retain(|b| b.target != target);
-                if let Some(key) = key {
-                    values.bindings.push(Override { target, key });
-                }
+        self.change(InputDevice::Keyboard, row, key, |v| &mut v.bindings);
+    }
+
+    pub fn rebind_button(&mut self, row: usize, button: Option<PadButton>) {
+        self.change(InputDevice::Controller, row, button, |v| &mut v.buttons);
+    }
+
+    fn change<T>(
+        &mut self,
+        device: InputDevice,
+        row: usize,
+        key: Option<T>,
+        select: impl FnOnce(&mut Preferences) -> &mut Vec<Override<T>>,
+    ) {
+        let Some(target) = self.bindings(device).into_iter().nth(row).map(|r| r.target) else {
+            return;
+        };
+        if let Some(values) = self.edit() {
+            let items = select(values);
+            items.retain(|b| b.target != target);
+            if let Some(key) = key {
+                items.push(Override { target, key });
             }
         }
     }
 
-    pub fn reset_keys(&mut self) {
-        if let Some(draft) = &mut self.draft {
-            draft.values.bindings.clear();
+    pub fn reset_bindings(&mut self, device: InputDevice) {
+        if let Some(values) = self.edit() {
+            match device {
+                InputDevice::Keyboard => values.bindings.clear(),
+                InputDevice::Controller => values.buttons.clear(),
+            }
         }
     }
 }
@@ -121,50 +146,83 @@ impl SettingsMenu {
 pub struct BindingRow {
     target: BindingTarget,
     pub name: String,
-    key: Option<KeyCode>,
+    label: String,
     pub others: Vec<String>,
     pub shared: bool,
     pub changed: bool,
 }
 
 impl BindingRow {
-    pub fn label(&self) -> String {
-        self.key.map_or_else(|| "—".to_owned(), key_label)
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+}
+
+fn button_label(button: PadButton) -> &'static str {
+    use PadButton::*;
+    match button {
+        South => "A",
+        East => "B",
+        West => "X",
+        North => "Y",
+        LeftBumper => "LB",
+        RightBumper => "RB",
+        LeftTrigger => "LT",
+        RightTrigger => "RT",
+        LeftStick => "L3",
+        RightStick => "R3",
+        Start => "Start",
+        Select => "Back",
+        DpadUp => "D-pad Up",
+        DpadDown => "D-pad Down",
+        DpadLeft => "D-pad Left",
+        DpadRight => "D-pad Right",
     }
 }
 
 impl Draft {
-    fn binding_table(
-        &self,
-        original: &InputMap,
-        lang: Language,
-    ) -> (Vec<BindingRow>, BTreeMap<KeyCode, Vec<usize>>) {
+    fn binding_table(&self, original: &InputMap, device: InputDevice) -> Vec<BindingRow> {
+        let lang = self.values.language;
         let mut map = original.clone();
         self.values.apply_bindings(&mut map);
         let mut rows = Vec::new();
         // 一个动作的备用键仍能实际触发，不能只看主键，也不能与自身冲突。
-        let mut users = std::collections::BTreeMap::new();
+        let mut users = BTreeMap::new();
         let mut row = |target, name: String, bindings: &[Binding]| {
             let mut primary = None;
             let mut others = Vec::new();
             for binding in bindings {
-                if let Binding::Key(code) = binding {
-                    let indices = users.entry(*code).or_insert_with(Vec::new);
-                    if indices.last() != Some(&rows.len()) {
-                        indices.push(rows.len());
+                // 冲突按物理输入判断。左右 Shift 等显示名相同的键仍是两个不同的键。
+                let (id, label) = match (device, binding) {
+                    (InputDevice::Keyboard, Binding::Key(code)) => {
+                        (*code as usize, key_label(*code))
                     }
-                    if primary.is_none() {
-                        primary = Some(*code);
+                    (InputDevice::Controller, Binding::Pad(b)) => {
+                        (*b as usize, button_label(*b).to_owned())
+                    }
+                    _ => {
+                        others.push(crate::preferences::binding_label(binding));
                         continue;
                     }
+                };
+                let indices = users.entry(id).or_insert_with(Vec::new);
+                if indices.last() != Some(&rows.len()) {
+                    indices.push(rows.len());
                 }
-                others.push(crate::preferences::binding_label(binding));
+                if primary.is_none() {
+                    primary = Some(label);
+                } else {
+                    others.push(label);
+                }
             }
-            let changed = self.values.bindings.iter().any(|b| b.target == target);
+            let changed = match device {
+                InputDevice::Keyboard => self.values.bindings.iter().any(|b| b.target == target),
+                InputDevice::Controller => self.values.buttons.iter().any(|b| b.target == target),
+            };
             rows.push(BindingRow {
                 target,
                 name,
-                key: primary,
+                label: primary.unwrap_or_else(|| "—".to_owned()),
                 others,
                 shared: false,
                 changed,
@@ -194,6 +252,6 @@ impl Draft {
                 rows[index].shared = true;
             }
         }
-        (rows, users)
+        rows
     }
 }

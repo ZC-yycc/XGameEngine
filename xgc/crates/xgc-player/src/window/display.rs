@@ -178,7 +178,8 @@ impl Screen {
             });
         let before = player.frames;
         if player.replay.is_none() && !player.modal() && self.window.has_focus() {
-            player.input.poll_controller();
+            let sample = player.input.controller_sample();
+            player.gameplay_pad(sample);
         }
         let wait = player.tick(elapsed).unwrap_or(Duration::from_millis(50));
         let runner = player.runner.as_ref().ok_or("窗口没有运行世界")?;
@@ -277,12 +278,28 @@ impl ApplicationHandler for Application<'_> {
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
         if let Some(screen) = self
             .screen
-            .as_ref()
+            .as_mut()
             .filter(|s| s.drawable() && !self.occluded)
         {
             // 暂停时没有世界步、动画或倒计时。仍处理系统重绘、窗口恢复及实际的控件变化。
             if self.player.modal() && self.player.replay.is_none() {
-                events.set_control_flow(ControlFlow::Wait);
+                if cfg!(windows) && self.player.settings.is_open() && screen.window.has_focus() {
+                    // 只采样手柄。没有动作时无需重画暂停的游戏，也不能推进模拟。
+                    let sample = self.player.input.controller_sample();
+                    let delay = if sample.is_some() { 16 } else { 250 };
+                    if self.player.menu_pad(sample) {
+                        screen.overlay = None;
+                        if !self.player.settings.is_open() {
+                            screen.paused_scene = None;
+                        }
+                        screen.window.request_redraw();
+                    }
+                    events.set_control_flow(ControlFlow::WaitUntil(
+                        Instant::now() + Duration::from_millis(delay),
+                    ));
+                } else {
+                    events.set_control_flow(ControlFlow::Wait);
+                }
             } else if self.next_frame <= Instant::now() {
                 screen.window.request_redraw();
                 events.set_control_flow(ControlFlow::Wait);

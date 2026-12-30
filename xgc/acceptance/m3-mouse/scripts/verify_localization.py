@@ -64,7 +64,7 @@ def run(exe, game, out, game_id, trust, preview):
                 key("\x1b")
                 click(416 + 224 * (slot % 3), 207 + 57 * (slot // 3))
                 if lang == "zh-TW":
-                    click(895, 98)
+                    click(742, 98)
                     click(710, 317)
                     key("J")
                 click(884, 620)

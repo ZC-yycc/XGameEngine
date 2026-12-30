@@ -1,10 +1,11 @@
 //! 玩家菜单使用引擎 UI，独立于存档世界。绘制与命中共用同一布局。
 use super::*;
-use window::{words::*, SaveChoice};
+use window::{words::*, InputDevice, SaveChoice};
 use xgc_host::{Language, Preferences};
 use xgc_render::QualityPreset;
-use xgc_sim::{Binding, KeyCode};
+use xgc_sim::{Binding, KeyCode, PadButton, PadState};
 use xgc_world::{UiElement, UiLayout, World};
+use InputDevice::{Controller, Keyboard};
 
 const PAGE: usize = 5;
 const NORMAL: [f32; 4] = [0.046, 0.070, 0.107, 1.];
@@ -22,7 +23,7 @@ enum Action {
     Reset,
     Apply,
     Cancel,
-    Keys(bool),
+    Tab(Option<InputDevice>),
     Bind(usize),
     Revert(usize),
     Page(bool),
@@ -31,7 +32,9 @@ enum Action {
 
 #[derive(Default)]
 pub(super) struct Menu {
-    keys: bool,
+    device: Option<InputDevice>,
+    pad_ready: bool,
+    connected: bool,
     page: usize,
     listening: Option<usize>,
     focus: Option<Action>,
@@ -49,6 +52,7 @@ impl Menu {
     }
     pub(super) fn clear_capture(&mut self) {
         self.cursor_left();
+        self.pad_ready = false;
         self.listening = None;
     }
 }
@@ -221,19 +225,23 @@ impl Overlay {
         let lang = prefs.language;
         let menu = &player.menu;
         self.panel(720., 610.);
-        self.label([-322., -279., 302., 46.], lang.select(SETTINGS), 28., INK);
+        self.label([-322., -279., 188., 46.], lang.select(SETTINGS), 28., INK);
         if player.settings.has_bindings() {
-            for (keys, x, label) in [(false, 18., GENERAL), (true, 174., KEYS)] {
+            for (device, x, label) in [
+                (None, -124., GENERAL),
+                (Some(Keyboard), 28., KEYS),
+                (Some(Controller), 180., PAD),
+            ] {
                 self.button(
-                    [x, -277., 148., 42.],
+                    [x, -277., 142., 42.],
                     lang.select(label),
-                    Action::Keys(keys),
-                    menu.keys == keys,
+                    Action::Tab(device),
+                    menu.device == device,
                 );
             }
         }
-        if menu.keys {
-            self.bindings(player, lang);
+        if let Some(device) = menu.device {
+            self.bindings(player, lang, device);
         } else {
             self.label([-322., -211., 640., 30.], lang.select(LANGUAGE), 17., DIM);
             for (i, &language) in Language::ALL.iter().enumerate() {
@@ -307,7 +315,11 @@ impl Overlay {
         }
         self.button(
             [-322., 230., 220., 46.],
-            lang.select(if menu.keys { RESET_KEYS } else { RESET }),
+            lang.select(match menu.device {
+                Some(Keyboard) => RESET_KEYS,
+                Some(Controller) => RESET_PAD,
+                None => RESET,
+            }),
             Action::Reset,
             false,
         );
@@ -325,15 +337,28 @@ impl Overlay {
         );
     }
 
-    fn bindings(&mut self, player: &PlayerApp, lang: Language) {
-        let rows = player.settings.bindings();
+    fn bindings(&mut self, player: &PlayerApp, lang: Language, device: InputDevice) {
+        let rows = player.settings.bindings(device);
         let page = player.menu.page;
-        self.label([-322., -221., 644., 37.], lang.select(HINT), 16., DIM);
+        self.label(
+            [-322., -221., 644., 37.],
+            lang.select(match device {
+                Controller if !player.menu.connected => NO_PAD,
+                Controller => PAD_HINT,
+                Keyboard => HINT,
+            }),
+            16.,
+            DIM,
+        );
         for (index, row) in rows.iter().enumerate().skip(page * PAGE).take(PAGE) {
             let y = -174. + 55. * (index % PAGE) as f32;
             let waiting = player.menu.listening == Some(index);
             let label = if waiting {
-                lang.select(PRESS).to_owned()
+                lang.select(if device == Controller {
+                    PRESS_PAD
+                } else {
+                    PRESS
+                })
             } else {
                 row.label()
             };
@@ -348,7 +373,7 @@ impl Overlay {
                 17.,
                 if row.shared { WARNING } else { INK },
             );
-            self.button([-36., y, 208., 44.], &label, Action::Bind(index), waiting);
+            self.button([-36., y, 208., 44.], label, Action::Bind(index), waiting);
             if row.changed {
                 self.button(
                     [183., y, 139., 44.],
@@ -491,13 +516,7 @@ impl PlayerApp {
             .iter()
             .any(|k| matches!(k, KeyCode::ShiftLeft | KeyCode::ShiftRight));
         if pressed && code == KeyCode::Escape && (!bound || shift) {
-            if let Some(runner) = self.runner.as_mut() {
-                self.settings.open(runner);
-                self.input.lose_focus();
-                self.menu.reset();
-                self.last_update = None;
-                self.audio.clear();
-            }
+            self.open_settings();
         } else if pressed && code == KeyCode::F3 && self.diagnostics && !bound {
             self.menu.stats = !self.menu.stats;
         } else {
@@ -505,9 +524,84 @@ impl PlayerApp {
         }
     }
 
+    fn open_settings(&mut self) {
+        if let Some(runner) = self.runner.as_mut() {
+            self.settings.open(runner);
+            self.input.lose_focus();
+            self.menu.reset();
+            self.last_update = None;
+            self.audio.clear();
+        }
+    }
+
+    pub(super) fn gameplay_pad(&mut self, sample: Option<PadState>) {
+        let start = |p: &PadState| p.buttons().contains(&PadButton::Start);
+        let held = self.input.gameplay().pad.as_ref().is_some_and(start);
+        self.input.set_pad(sample);
+        if !held && self.input.gameplay().pad.as_ref().is_some_and(start) {
+            let bound = self.input_map.as_ref().is_some_and(|map| {
+                map.actions
+                    .values()
+                    .chain(map.axes.values().flat_map(|a| [&a.negative, &a.positive]))
+                    .flatten()
+                    .any(|b| *b == Binding::Pad(PadButton::Start))
+            });
+            if !bound {
+                self.open_settings();
+            }
+        }
+    }
+
+    /// 进入菜单、绑定、恢复焦点或重新插入后都要求先回中。一次按下只能执行一个命令。
+    pub(super) fn menu_pad(&mut self, sample: Option<PadState>) -> bool {
+        let Some(pad) = sample else {
+            self.menu.pad_ready = false;
+            let lost = std::mem::take(&mut self.menu.connected);
+            if lost && self.menu.device == Some(Controller) {
+                self.menu.listening = None;
+                return true;
+            }
+            return false;
+        };
+        let connected = !std::mem::replace(&mut self.menu.connected, true)
+            && self.menu.device == Some(Controller);
+        if pad.is_neutral() {
+            self.menu.pad_ready = true;
+            return connected;
+        }
+        if !std::mem::take(&mut self.menu.pad_ready) || pad.buttons().len() != 1 {
+            return connected;
+        }
+        let button = *pad.buttons().first().unwrap();
+        if let Some(index) = self.menu.listening {
+            if self.menu.device == Some(Controller) {
+                self.menu.listening = None;
+                self.settings.rebind_button(index, Some(button));
+            } else if button == PadButton::East {
+                self.menu.listening = None;
+            } else {
+                return false;
+            }
+            return true;
+        }
+        self.menu_key(match button {
+            PadButton::DpadLeft => KeyCode::ArrowLeft,
+            PadButton::DpadRight => KeyCode::ArrowRight,
+            PadButton::DpadUp => KeyCode::ArrowUp,
+            PadButton::DpadDown => KeyCode::ArrowDown,
+            PadButton::South => KeyCode::Enter,
+            PadButton::East => KeyCode::Escape,
+            _ => return false,
+        });
+        true
+    }
+
     fn menu_key(&mut self, code: KeyCode) {
         use KeyCode::*;
         if let Some(index) = self.menu.listening {
+            if self.menu.device == Some(Controller) && code != Escape {
+                return;
+            }
             if matches!(
                 code,
                 ShiftLeft | ShiftRight | AltLeft | AltRight | ControlLeft | ControlRight
@@ -574,12 +668,15 @@ impl PlayerApp {
                 self.menu.reset();
                 self.last_update = None;
             }
-            Action::Keys(keys) => {
-                self.menu.keys = keys;
+            Action::Tab(device) => {
+                self.menu.device = device;
                 self.menu.page = 0;
             }
             Action::Page(forward) => {
-                let max = self.settings.bindings().len().saturating_sub(1) / PAGE;
+                let Some(device) = self.menu.device else {
+                    return;
+                };
+                let max = self.settings.bindings(device).len().saturating_sub(1) / PAGE;
                 self.menu.page = if forward {
                     (self.menu.page + 1).min(max)
                 } else {
@@ -587,8 +684,15 @@ impl PlayerApp {
                 };
                 self.menu.focus = None;
             }
-            Action::Bind(index) => self.menu.listening = Some(index),
-            Action::Revert(index) => self.settings.rebind(index, None),
+            Action::Bind(index) => {
+                self.menu.listening = Some(index);
+                self.menu.pad_ready = false;
+            }
+            Action::Revert(index) => match self.menu.device {
+                Some(Keyboard) => self.settings.rebind(index, None),
+                Some(Controller) => self.settings.rebind_button(index, None),
+                None => {}
+            },
             Action::Cancel => self.settings.cancel(),
             Action::Apply => {
                 if let Some(runner) = self.runner.as_mut() {
@@ -599,13 +703,20 @@ impl PlayerApp {
                     }
                 }
             }
-            Action::Reset if self.menu.keys => self.settings.reset_keys(),
-            Action::Reset | Action::Language(_) | Action::Quality(_) => {
+
+            Action::Reset => {
+                if let Some(device) = self.menu.device {
+                    self.settings.reset_bindings(device);
+                } else if let Some(prefs) = self.settings.edit() {
+                    *prefs = Preferences::default();
+                }
+            }
+            Action::Language(_) | Action::Quality(_) => {
                 if let Some(prefs) = self.settings.edit() {
                     match action {
                         Action::Language(l) => prefs.language = l,
                         Action::Quality(q) => prefs.quality = q,
-                        _ => *prefs = Preferences::default(),
+                        _ => unreachable!(),
                     }
                 }
             }
@@ -619,7 +730,7 @@ impl PlayerApp {
     }
 
     pub(super) fn scroll(&mut self, delta: f32) {
-        if self.menu.keys && delta != 0. {
+        if self.menu.device.is_some() && delta != 0. {
             self.activate(Action::Page(delta < 0.));
         }
     }

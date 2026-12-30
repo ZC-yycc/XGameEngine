@@ -2,14 +2,14 @@
 use crate::{Language, ScriptedRunner};
 use serde::{Deserialize, Serialize};
 use xgc_render::{QualityPreset, RenderQuality};
-use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode};
+use xgc_sim::{Binding, BindingTarget, InputMap, KeyCode, PadButton};
 use xgc_store::{DataScope, UserData};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Override {
+pub(crate) struct Override<T> {
     pub target: BindingTarget,
-    pub key: KeyCode,
+    pub key: T,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -19,7 +19,9 @@ pub struct Preferences {
     pub language: Language,
     pub volume: u8,
     pub quality: Option<QualityPreset>,
-    pub(crate) bindings: Vec<Override>,
+    pub(crate) bindings: Vec<Override<KeyCode>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) buttons: Vec<Override<PadButton>>,
 }
 
 impl Default for Preferences {
@@ -30,6 +32,7 @@ impl Default for Preferences {
             volume: 100,
             quality: None,
             bindings: Vec::new(),
+            buttons: Vec::new(),
         }
     }
 }
@@ -39,11 +42,12 @@ impl Preferences {
         if self.version != 1 || self.volume > 100 {
             return Err("设置版本或音量无效".into());
         }
-        let mut seen = std::collections::HashSet::new();
-        for item in &self.bindings {
-            if !seen.insert(&item.target) {
-                return Err("同一输入重复改键".into());
-            }
+        fn unique<T>(items: &[Override<T>]) -> bool {
+            let mut seen = std::collections::HashSet::new();
+            items.iter().all(|item| seen.insert(&item.target))
+        }
+        if !unique(&self.bindings) || !unique(&self.buttons) {
+            return Err("同一输入重复改键".into());
         }
         Ok(())
     }
@@ -73,15 +77,24 @@ impl Preferences {
     }
 
     pub fn apply_bindings(&self, map: &mut InputMap) {
-        for item in &self.bindings {
-            let Some(bindings) = item.target.bindings_mut(map) else {
-                continue;
+        let mut apply = |target: &BindingTarget, next: Binding| {
+            let Some(bindings) = target.bindings_mut(map) else {
+                return;
             };
-            if let Some(binding) = bindings.iter_mut().find(|b| matches!(b, Binding::Key(_))) {
-                *binding = Binding::Key(item.key);
+            if let Some(binding) = bindings
+                .iter_mut()
+                .find(|b| std::mem::discriminant(*b) == std::mem::discriminant(&next))
+            {
+                *binding = next;
             } else {
-                bindings.push(Binding::Key(item.key));
+                bindings.push(next);
             }
+        };
+        for item in &self.bindings {
+            apply(&item.target, Binding::Key(item.key));
+        }
+        for item in &self.buttons {
+            apply(&item.target, Binding::Pad(item.key));
         }
     }
 }

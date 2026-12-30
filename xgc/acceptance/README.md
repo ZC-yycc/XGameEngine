@@ -41,7 +41,8 @@ if ($LASTEXITCODE) { throw '请先完成构建' }
 python -B -X utf8 acceptance/m3-mouse/scripts/verify_settings.py "../tmp/settings-$([guid]::NewGuid().ToString('N'))"
 ```
 
-- 另建空目录，设置 `$env:XGC_PLAYER_UI_SHOTS` 为它的绝对路径。运行 `cargo test --locked -p xgc-player --lib native_menu_six_languages_and_physical_sizes`。检查三档尺寸、常规与键位两页共 36 张图的字形、正负方向、焦点与按钮范围。完成后清除本次环境变量。再用[原生窗口](dawnline/README.md#原生窗口)复核独立游戏的实际输出。
+- 另建空目录，设置 `$env:XGC_PLAYER_UI_SHOTS` 为它的绝对路径。运行 `cargo test --locked -p xgc-player --lib native_menu_six_languages_and_physical_sizes`。检查三档尺寸、常规、键盘与手柄三页共 54 张图的字形、正负方向、焦点与按钮范围。完成后清除本次环境变量。再用[原生窗口](dawnline/README.md#原生窗口)复核独立游戏的实际输出。
+- [手柄回归](../crates/xgc-player/src/window/settings_tests/controller.rs)由首帧回归在隔离进程内执行。验证手柄打开菜单和录入、多个按键及断开保护、检测备用键冲突、还原与取消、失败保留草稿及重试。重启后 A 不再跳跃，X 能通过脚本移动角色。另接 XInput 实机按[玩家设置](../docs/user-guide.md#玩家设置)操作，检查长按确认不触发游戏动作、失焦取消录入和重新连接。采样注入不替代物理设备验收。
 - [首帧回归](../crates/xgc-player/src/window/settings_tests.rs)对比改键前后的动作、脚本语言、最终音频样本和画质参数。另测坏文件、写入失败、存档保护与回放目录。[视口测试](../crates/xgc-player/src/view.rs)比较切换前后及恢复后的像素。
 - [实窗脚本](m3-mouse/scripts/verify_settings.py)从 LanternHarbor 副本打包，通过真实窗口保存、取消、重开和重置。核对两个临时用户目录、两个游戏身份。编辑器播放、暂停、单步、停止后，确认没有创建试玩设置，正式玩家设置不变。可编辑副本允许首次生成空工程锁，玩家包逐文件比对。查看输出目录的 `results.json`。
 - 另按[只读安装步骤](#存档与续玩)对临时包副本拒绝写入。这次不传帧数，通过[设置面板](../docs/user-guide.md#玩家设置)切换六语、拖动音量条、改画质与按键。保存并退出，启动第二个窗口核对所选项和百分比，确认游戏包不变且没有创建存档，恢复临时包权限。与[实测记录](../../Docs/决策记录.md#验证与测量)对照。

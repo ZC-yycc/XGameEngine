@@ -5,7 +5,7 @@ use xgc_world::{HostUiInput, UiPointerEdge};
 #[cfg(windows)]
 mod controller;
 mod settings;
-pub use settings::{words, BindingRow, SaveChoice, SettingsMenu};
+pub use settings::{words, BindingRow, InputDevice, SaveChoice, SettingsMenu};
 #[cfg(feature = "editor-window")]
 mod editor;
 #[cfg(all(test, feature = "editor-window"))]
@@ -47,10 +47,19 @@ pub struct WindowInput {
 impl WindowInput {
     /// 仅在接收游玩输入的窗口调用。自动回放不轮询本机设备。
     pub fn poll_controller(&mut self) {
+        let pad = self.controller_sample();
+        self.set_pad(pad);
+    }
+
+    /// 玩家菜单单独消费原始采样，不生成角色动作、脚本事件或游戏画布的点击。
+    pub fn controller_sample(&mut self) -> Option<xgc_sim::PadState> {
         #[cfg(windows)]
         {
-            let pad = self.controller.poll();
-            self.set_pad(pad);
+            self.controller.poll()
+        }
+        #[cfg(not(windows))]
+        {
+            None
         }
     }
 

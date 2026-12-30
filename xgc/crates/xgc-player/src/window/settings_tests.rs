@@ -8,6 +8,8 @@ use std::{
 use xgc_store::{load_project, save_project, ProjectSession};
 use xgc_world::{Script, Transform, World};
 
+mod controller;
+
 fn fixture(root: &Path) -> String {
     fs::create_dir_all(root).unwrap();
     let mut world = World::new();
@@ -246,6 +248,7 @@ fn persisted_settings_change_the_first_frame() {
     assert_eq!(sample(&mut launch(&root), xgc_sim::KeyCode::Space).0, 0.);
     assert_eq!(fs::read(root.join("input.ron")).unwrap(), defaults);
     assert!(!profile.join("Saves").exists());
+    controller::verify(&root, &file);
     // 实窗回放必须在载入前就确定用途，否则首帧已经用了玩家改键和音量。
     fs::write(temp.join("keys"), "frames 1\n").unwrap();
     let replay = WindowReplay {
@@ -366,8 +369,16 @@ fn native_menu_six_languages_and_physical_sizes() {
             for (label, tag) in [
                 (lang.native_name(), None),
                 (lang.select(words::KEYS), Some("general")),
-                (lang.select(words::CANCEL), Some("keys")),
+                (lang.select(words::PAD), Some("keys")),
+                (lang.select(words::CANCEL), Some("controller")),
             ] {
+                if tag == Some("controller") {
+                    app.menu_pad(Some(Default::default()));
+                    app.settings
+                        .rebind_button(0, Some(xgc_sim::PadButton::South));
+                    app.settings
+                        .rebind_button(2, Some(xgc_sim::PadButton::South));
+                }
                 let layout = app.overlay(size);
                 if let Some(tag) = tag {
                     let mut labels = Vec::new();
@@ -377,6 +388,10 @@ fn native_menu_six_languages_and_physical_sizes() {
                         }
                     });
                     assert!(labels.contains(&lang.select(words::SETTINGS).to_owned()));
+                    if tag == "controller" {
+                        assert!(labels.contains(&lang.select(words::SHARED).to_owned()));
+                        assert_eq!(labels.iter().filter(|l| l.as_str() == "A").count(), 2);
+                    }
                     if tag == "keys" {
                         assert!(
                             labels.contains(&"E".to_owned()) && labels.contains(&"W".to_owned())
@@ -442,11 +457,17 @@ fn pointer_exit_keeps_key_capture_but_focus_loss_cancels_it() {
     click(&mut app, "E");
     app.menu.cursor_left();
     app.hardware_key(Physical::KeyJ, true, false);
-    assert_eq!(app.settings.bindings()[0].label(), "J");
+    assert_eq!(
+        app.settings.bindings(window::InputDevice::Keyboard)[0].label(),
+        "J"
+    );
     click(&mut app, "J");
     app.menu.clear_capture();
     app.hardware_key(Physical::KeyL, true, false);
-    assert_eq!(app.settings.bindings()[0].label(), "J");
+    assert_eq!(
+        app.settings.bindings(window::InputDevice::Keyboard)[0].label(),
+        "J"
+    );
     app.hardware_key(Physical::Escape, true, false);
     assert!(!app.modal());
     assert!(app.input.gameplay().keys.is_empty());

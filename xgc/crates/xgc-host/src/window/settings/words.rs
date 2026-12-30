@@ -121,6 +121,46 @@ pub const KEYS: Words = [
     "키 설정",
     "Клавиши",
 ];
+pub const PAD: Words = [
+    "手柄",
+    "手把",
+    "Controller",
+    "パッド",
+    "XInput 버튼",
+    "Геймпад",
+];
+pub const NO_PAD: Words = [
+    "未检测到手柄",
+    "未找到手把",
+    "No controller detected",
+    "パッドがありません",
+    "XInput 입력 없음",
+    "Геймпад не найден",
+];
+pub const PRESS_PAD: Words = [
+    "请按手柄按钮",
+    "請按手把按鈕",
+    "Press a button",
+    "ボタンを押す",
+    "버튼 입력",
+    "Нажмите кнопку",
+];
+pub const PAD_HINT: Words = [
+    "点击绑定后按手柄按钮，按 Esc 取消",
+    "點選綁定後按手把按鈕，按 Esc 取消",
+    "Select a binding and press a controller button. Esc cancels.",
+    "変更するボタンを選び、パッドのボタンを押す。Esc で中止",
+    "버튼 설정 후 입력. Esc로 취소",
+    "Выберите действие и нажмите кнопку геймпада. Esc — отмена",
+];
+pub const RESET_PAD: Words = [
+    "恢复手柄",
+    "還原手把",
+    "Reset controller",
+    "パッドを戻す",
+    "버튼 초기화",
+    "Сброс кнопок",
+];
 pub const PRESS: Words = [
     "请按新键",
     "請按新鍵",
@@ -348,6 +388,11 @@ mod tests {
                     MEDIUM,
                     HIGH,
                     KEYS,
+                    PAD,
+                    PRESS_PAD,
+                    NO_PAD,
+                    PAD_HINT,
+                    RESET_PAD,
                     PRESS,
                     CANCEL,
                     GENERAL,
