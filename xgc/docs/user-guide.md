@@ -395,6 +395,12 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. **Dopesheet** 按节点和轨道列出导入文件中的关键帧。用 **Filter tracks** 筛选，点击菱形定位。**Curves** 查看所选通道的分量和插值。形变权重可按目标查看。导入源只读。
 4. 有动画事件时点事件名定位，超出当前剪辑的事件不可跳转。配置根运动后可查看起点至游标的局部位移。模型外链损坏时修复源文件，再点 **Reload Model**。
 
+### 绑定剪辑和编辑事件
+
+1. 选择有动画模型的对象，添加或展开 `animation.animator`，点 **Open Animation**。选中剪辑只切换预览。点 **Bind Clip** 才把名称和时长写入组件，并把播放时间归零。绑定可一次撤销。已有状态机驱动时请在状态机里检查剪辑。
+2. 移动游标，点 **Add Event**，输入名称和秒数，点 **Apply Event**。从列表选一项后点 **Edit Event** 修改，或用 **Delete Event** 删除。事件属于这个对象的 Animator，在其各段剪辑间共享。确认事件时间没有超出实际播放时长。
+3. **Hide** 后从底栏 **Event draft** 找回。若换选，点 **Return to Object**。事件表有冲突时先恢复原表。撤销或重做重建了对象时，核对选中对象后点 **Reconnect Draft**。也可以点 **Cancel Event** 再编辑。保存场景后运行，跨过事件的下一步才会调用游戏脚本的 `on_anim_event`。
+
 ### 给 Bouncer 换模型
 
 给已有的空对象加模型时，用 **Add Component** 加入 `render.mesh`。如果字段下方提示 **Mesh hidden**，点 **Add World Transform**。这会根据实体的局部变换和父链补齐渲染与拾取所需的组件，可以单独撤销。换好模型后按 `F` 查看完整范围。

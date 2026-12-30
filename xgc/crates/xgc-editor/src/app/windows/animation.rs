@@ -1,4 +1,4 @@
-//! 独立剪辑预览。只读所选实体的模型和动画组件，不创建运行世界。
+//! 独立剪辑预览。模型只读，作者可绑定剪辑、修改实体的事件表，不创建运行世界。
 use crate::{
     app::{resource_picker::geometry, theme::*},
     EditorState,
@@ -7,6 +7,7 @@ use eframe::egui::{self, vec2, TextureHandle, Ui};
 use xgc_base::EntityId;
 use xgc_render::{AnimationClip, AnimationSet, Mesh, MeshCache};
 use xgc_world::{Animator, MeshRenderer, Name};
+mod events;
 mod sheet;
 
 const FPS: f32 = 60.;
@@ -14,6 +15,7 @@ const FPS: f32 = 60.;
 #[derive(Default)]
 pub(super) struct Panel {
     source: Option<Box<Source>>,
+    draft: Option<Box<events::Draft>>,
 }
 
 struct Source {
@@ -23,6 +25,8 @@ struct Source {
     cache: MeshCache,
     editor: Preview,
     failed: bool,
+    event: usize,
+    bind_error: Option<&'static str>,
 }
 
 struct Preview {
@@ -52,7 +56,22 @@ impl Default for Preview {
 }
 
 impl Panel {
-    pub(super) fn draw(&mut self, ui: &mut Ui, state: &EditorState) {
+    pub(super) fn pending(&self) -> bool {
+        self.draft.is_some()
+    }
+    pub(super) fn draw(&mut self, ui: &mut Ui, state: &mut EditorState) {
+        if let Some(draft) = &mut self.draft {
+            let done = egui::ScrollArea::vertical()
+                .id_salt("anim-event")
+                .show(ui, |ui| draft.draw(ui, state))
+                .inner;
+            if done {
+                self.draft = None;
+            }
+            return;
+        }
+        let mut bind = false;
+        let mut event = None;
         let world = state.world();
         let selection = state.selected().and_then(|id| {
             let key = world.key(id)?;
@@ -64,6 +83,7 @@ impl Panel {
             return;
         };
         let mut reload = false;
+        let animator = world.get::<Animator>(key);
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!(
                 "#{}   {}",
@@ -76,7 +96,32 @@ impl Panel {
                 .small_button("Reload Model")
                 .on_hover_text("Read the model and its external data again")
                 .clicked();
-            if let Some(a) = world.get::<Animator>(key).filter(|_| state.is_playing()) {
+            if let (Some(a), Some(s)) = (animator, &mut self.source) {
+                if !state.is_playing()
+                    && s.id == id
+                    && s.model == *model
+                    && s.scene.as_deref() == state.current_scene()
+                    && s.editor.clip.is_some()
+                    && !s.failed
+                {
+                    let managed = world.get::<xgc_world::AnimationState>(key)
+                        .is_some_and(|m| !m.machine.states.is_empty());
+                    if managed {
+                        ui.colored_label(MUTED, "State machine controls clip");
+                    } else if a.blend_duration > 0. {
+                        ui.colored_label(GOLD, "Clip transition active");
+                    } else {
+                        bind = ui.small_button("Bind Clip")
+                            .on_hover_text("Assign the preview clip and its duration to this Animator. Reset time to zero.")
+                            .clicked();
+                        if !a.clip.is_empty() {
+                            ui.colored_label(MUTED, format!("Bound   {}", a.clip));
+                        }
+                    }
+                    event = events::buttons(ui, a, &mut s.event);
+                }
+            }
+            if let Some(a) = animator.filter(|_| state.is_playing()) {
                 ui.colored_label(GREEN, format!("Game   {}   {:.3} s", a.clip, a.time));
             }
         });
@@ -92,6 +137,8 @@ impl Panel {
                 cache: MeshCache::with_assets(state.asset_paths()),
                 editor: Default::default(),
                 failed: false,
+                event: 0,
+                bind_error: None,
             }));
         }
         let s = self.source.as_mut().unwrap();
@@ -113,7 +160,33 @@ impl Panel {
             ui.colored_label(MUTED, "This model has no animation clips.");
             return;
         };
-        let animator = world.get::<Animator>(key);
+        if let (true, Some(i), Some(a)) = (bind, s.editor.clip, animator) {
+            let clip = &set.clips[i];
+            let changed = clip.name != a.clip || clip.duration != a.duration || a.time != 0.;
+            s.bind_error = if changed {
+                let model = model.clone();
+                bind_clip(state, id, &model, clip).err()
+            } else {
+                None
+            };
+            ui.ctx().request_repaint();
+            return;
+        }
+        if let Some(msg) = s.bind_error {
+            ui.colored_label(GOLD, msg);
+        }
+        if let (Some(request), Some(a), Some(i)) = (event, animator, s.editor.clip) {
+            s.editor.running = None;
+            let clip = &set.clips[i];
+            let index = match request {
+                events::Request::Add => None,
+                events::Request::Edit(idx) => Some(idx),
+            };
+            let timing = (clip.name.clone(), clip.duration);
+            self.draft = Some(Box::new(events::Draft::start(s, key, a, index, timing)));
+            ui.ctx().request_repaint();
+            return;
+        }
         egui::ScrollArea::vertical()
             .id_salt("animation-body")
             .auto_shrink([false, false])
@@ -121,6 +194,46 @@ impl Panel {
                 s.editor.draw(ui, mesh, set, animator);
             });
     }
+}
+
+/// 切换预览不写场景。只有明确绑定才重新读盘校验剪辑，再用一个撤销步骤更新三个字段。
+fn bind_clip(
+    state: &mut EditorState,
+    entity: EntityId,
+    model: &str,
+    clip: &AnimationClip,
+) -> Result<(), &'static str> {
+    use xgc_world::{Command, Component, Value};
+    let mut fresh = MeshCache::with_assets(state.asset_paths());
+    if !fresh
+        .get(model)
+        .ok()
+        .flatten()
+        .and_then(|m| m.animations.as_ref())
+        .and_then(|set| set.clips.iter().find(|c| c.name == clip.name))
+        .is_some_and(|c| c.duration == clip.duration)
+    {
+        return Err("Cannot verify clip. Check the files and use Reload Model.");
+    }
+    let fields = [
+        ("clip", Value::String(clip.name.clone())),
+        ("duration", Value::F64(clip.duration.into())),
+        ("time", Value::F64(0.)),
+    ];
+    let plan = state.world().plan(
+        fields
+            .into_iter()
+            .map(|(field, value)| Command::SetField {
+                entity,
+                component: Animator::ID,
+                field: field.into(),
+                value,
+            })
+            .collect(),
+    );
+    state
+        .apply_edit_plan(&plan)
+        .map_err(|_| "Cannot bind clip. Check the Animator and retry.")
 }
 
 impl Preview {

@@ -166,3 +166,233 @@ fn animation_sheet_missing_buffer_clears_the_pose_and_reload_retries() {
     text(&ui.frame(vec![]), "Walk");
     assert!(!ui.app.state.is_playing());
 }
+
+#[test]
+fn animation_event_authoring_survives_hide_and_reopens_with_undo() {
+    use xgc_world::{Animator, Component};
+    let project = fixture();
+    let mesh = project.0.join("Resources/Fox.bin");
+    let data = std::fs::read(&mesh).unwrap();
+    let mut ui = workspace(&project);
+    for label in ["Built-in cube", "Fox.gltf", "Apply Model"] {
+        click(&mut ui, label);
+    }
+    ui.app.state.add_component(SPINNER, Animator::NAME).unwrap();
+    let events = |s: &super::EditorState| {
+        let w = s.world();
+        w.get::<Animator>(w.key(SPINNER).unwrap())
+            .unwrap()
+            .events
+            .clone()
+    };
+    for label in [
+        "Window",
+        "Animation",
+        "Walk",
+        "Next Frame",
+        "Add Event",
+        "Event name",
+    ] {
+        click(&mut ui, label);
+    }
+    ui.frame(vec![egui::Event::Text("脚步".into())]);
+    assert!(ui.app.windows.pending_change().is_some());
+    click(&mut ui, "Hide");
+    ui.app.state.select(None);
+    click(&mut ui, "Event draft");
+    click(&mut ui, "Apply Event");
+    assert!(events(&ui.app.state).is_empty());
+    click(&mut ui, "Return to Object");
+    text(&ui.frame(vec![]), "脚步");
+    click(&mut ui, "Apply Event");
+    assert!(ui.app.windows.pending_change().is_none());
+    let added = events(&ui.app.state);
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].name, "脚步");
+    assert!((added[0].time - 1. / 60.).abs() < 1e-6);
+    ui.app.state.undo().unwrap();
+    assert!(events(&ui.app.state).is_empty());
+    ui.app.state.redo().unwrap();
+    ui.app.state.save().unwrap();
+    let reopened = super::EditorState::open(&project.0).unwrap();
+    assert_eq!(events(&reopened), added);
+    for label in ["Edit Event", "Delete Event"] {
+        click(&mut ui, label);
+    }
+    assert!(events(&ui.app.state).is_empty());
+    ui.app.state.undo().unwrap();
+    assert_eq!(events(&ui.app.state), added);
+    assert_eq!(std::fs::read(mesh).unwrap(), data);
+}
+
+fn event_project() -> (crate::scratch::Scratch, super::EntityId) {
+    use xgc_world::{Animator, MeshRenderer, Script, Transform, World};
+    let project = fixture();
+    let root = &project.0;
+    std::fs::create_dir_all(root.join("Scripts")).unwrap();
+    std::fs::write(
+        root.join("Scripts/step.lua"),
+        r#"
+    function on_anim_event(ctx,name)
+        assert(name=="Footfall")
+        set_pos(ctx,19,0,0)
+    end"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("Scripts/step.lua.meta"),
+        r#"(guid:"799b993d21004c2f993d21004c2f1234")"#,
+    )
+    .unwrap();
+    let mut world = World::new();
+    let key = world.spawn((
+        Transform::default(),
+        Animator::default(),
+        MeshRenderer {
+            model: super::FOX.into(),
+        },
+        Script {
+            paths: vec!["guid://799b993d21004c2f993d21004c2f1234".into()],
+        },
+    ));
+    let id = world.entity(key).unwrap();
+    xgc_store::save_world(&root.join("showcase.json"), &world.world_data()).unwrap();
+    (project, id)
+}
+
+#[test]
+fn animation_event_bind_clip_and_dispatch_on_the_next_step() {
+    use xgc_world::{Animator, Transform};
+    let (project, id) = event_project();
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    state.select(Some(id));
+    let mut ui = super::HierarchyUi::with_state(state, 1280);
+    let animator = |s: &super::EditorState| {
+        s.world()
+            .get::<Animator>(s.world().key(id).unwrap())
+            .unwrap()
+            .clone()
+    };
+    ui.app.field_query = "animation.animator".into();
+    for label in ["Open Animation", "Walk", "Bind Clip"] {
+        click(&mut ui, label);
+    }
+    let bound = animator(&ui.app.state);
+    assert_eq!(bound.clip, "Walk");
+    assert!((bound.duration - 0.7083333).abs() < 1e-5);
+    ui.app.state.undo().unwrap();
+    assert_eq!(animator(&ui.app.state), Animator::default());
+    ui.app.state.redo().unwrap();
+    for label in ["Next Frame", "Add Event", "Event name"] {
+        click(&mut ui, label);
+    }
+    ui.frame(vec![egui::Event::Text("Footfall".into())]);
+    click(&mut ui, "Apply Event");
+    ui.app.state.save().unwrap();
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    let x = |s: &super::EditorState| {
+        s.world()
+            .get::<Transform>(s.world().key(id).unwrap())
+            .unwrap()
+            .position[0]
+    };
+    let before = state.world().world_data();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    state.step().unwrap();
+    assert_eq!(state.world().animation_events()[0].name, "Footfall");
+    assert_eq!(x(&state), 0.);
+    state.step().unwrap();
+    assert!(state.world().animation_events().is_empty());
+    assert_eq!(x(&state), 19.);
+    state.stop();
+    assert_eq!(state.world().world_data(), before);
+}
+
+#[test]
+fn animation_event_binding_checks_files_again_before_writing() {
+    let (project, id) = event_project();
+    let mut state = super::EditorState::open(&project.0).unwrap();
+    state.select(Some(id));
+    let mut ui = super::HierarchyUi::with_state(state, 1280);
+    for label in ["Window", "Animation", "Walk"] {
+        click(&mut ui, label);
+    }
+    let file = project.0.join("Resources/Fox.bin");
+    let bytes = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"bad").unwrap();
+    click(&mut ui, "Bind Clip");
+    text(
+        &ui.frame(vec![]),
+        "Cannot verify clip. Check the files and use Reload Model.",
+    );
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    std::fs::write(file, bytes).unwrap();
+    for label in ["Reload Model", "Walk", "Bind Clip"] {
+        click(&mut ui, label);
+    }
+    text(&ui.frame(vec![]), "Bound   Walk");
+    click(&mut ui, "Bind Clip");
+    ui.app.state.undo().unwrap();
+    assert!(!ui.app.state.can_undo() && !ui.app.state.is_dirty());
+}
+
+#[test]
+#[ignore = "真实 GPU、XGC_SAVE_PROJECT 和 XGC_WINDOWS_OUTPUT"]
+fn animation_event_dock_and_conflict_at_three_sizes() {
+    use super::{EditorApp, EditorState};
+    use crate::app::hierarchy_tests::gpu::{frames_at, press};
+    use std::{path::PathBuf, time::Instant};
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let id = super::EntityId::from_raw(25);
+        let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.select(Some(id));
+        let mut app = EditorApp::new(state, Default::default());
+        let mut frame = frames_at(w, h, Instant::now);
+        let shot = |name: &str| out.join(format!("{name}-{w}.png"));
+        for label in [
+            "Window",
+            "Animation",
+            "Walk",
+            "Next Frame",
+            "Add Event",
+            "Event name",
+        ] {
+            press(w, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![egui::Event::Text("Footfall".into())], None);
+        press(w, &mut frame, &mut app, "Apply Event", Some(&shot("event")));
+        let (panel, _) = frame(&mut app, vec![], None);
+        text(&panel, "State machine controls clip");
+        assert!(visible_text(&panel, "Bind Clip").is_none());
+        press(w, &mut frame, &mut app, "Edit Event", Some(&shot("bound")));
+        press(w, &mut frame, &mut app, "Dock Right", None);
+        app.state.undo().unwrap();
+        let (conflict, _) = frame(&mut app, vec![], Some(&shot("conflict")));
+        text(
+            &conflict,
+            "Events changed. Restore the original events or cancel this draft.",
+        );
+        press(w, &mut frame, &mut app, "Delete Event", None);
+        assert!(app.windows.pending_change().is_some());
+        app.state.redo().unwrap();
+        press(w, &mut frame, &mut app, "Delete Event", None);
+        assert!(app.windows.pending_change().is_some());
+        press(
+            w,
+            &mut frame,
+            &mut app,
+            "Reconnect Draft",
+            Some(&shot("reconnect")),
+        );
+        press(w, &mut frame, &mut app, "Cancel Event", Some(&shot("edit")));
+        assert!(app.windows.pending_change().is_none());
+        let world = app.state.world();
+        let animator = world
+            .get::<xgc_world::Animator>(world.key(id).unwrap())
+            .unwrap();
+        assert_eq!(animator.events[0].name, "Footfall");
+    }
+}

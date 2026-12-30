@@ -88,6 +88,7 @@
 - [x] [游玩与游戏内暂停菜单的动作、轴向和共用检查](xgc/acceptance/dawnline/README.md#游戏内输入范围)
 - [x] [工程手柄监视与映射重读](xgc/acceptance/m3-mouse/README.md#手柄监视)
 - [x] [Animation 剪辑预览、逐帧定位、关键帧、曲线及根位移](xgc/acceptance/m3-mouse/README.md#独立动画窗口)
+- [x] [Animation 剪辑绑定与场景事件的增删改、撤销及脚本派发](xgc/acceptance/m3-mouse/README.md#动画剪辑绑定和事件)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)
 - [x] [底部和右侧停靠、偏好、工程清单查看、场景列表、Windows 构建与日志并排详情](xgc/acceptance/m3-mouse/README.md#工作窗口)

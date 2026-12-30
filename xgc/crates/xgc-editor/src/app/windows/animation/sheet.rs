@@ -219,7 +219,8 @@ impl Sheet {
             }
             if !a.events.is_empty() {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(MUTED, "Animator events");
+                    ui.colored_label(MUTED, "Animator events")
+                        .on_hover_text("Shared by all clips on this object");
                     for event in &a.events {
                         if ui
                             .add_enabled(
