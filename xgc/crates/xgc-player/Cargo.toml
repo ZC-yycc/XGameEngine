@@ -14,7 +14,9 @@ xgc-sim = { path = "../xgc-sim" }
 xgc-store = { path = "../xgc-store" }
 xgc-world = { path = "../xgc-world" }
 xgc-render = { path = "../xgc-render" }
-eframe = { version = "0.30", default-features = false, features = ["wgpu", "default_fonts"] }
+wgpu = "23.0.1"
+winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11"] }
+pollster = "0.4"
 png = "0.17"
 
 serde_json.workspace = true

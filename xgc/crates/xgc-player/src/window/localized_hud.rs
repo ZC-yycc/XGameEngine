@@ -30,13 +30,13 @@ fn element<'a>(world: &'a World, name: &str) -> &'a UiElement {
 
 #[test]
 fn showcase_tab_and_click_reach_the_same_button() {
-    use eframe::egui::{pos2, vec2, Context, Event, Key, Modifiers, PointerButton, RawInput, Rect};
+    use xgc_sim::{KeyCode as Key, MouseButton};
     use xgc_world::UiInteraction;
     let (mut runner, map) = sample();
     let mut input = WindowInput::default();
     for _ in 0..2 {
-        input.replay_key(Key::Tab, true);
-        input.replay_key(Key::Tab, false);
+        input.key(Key::Tab, true);
+        input.key(Key::Tab, false);
         runner.step_window(Some(&map), &mut input).unwrap();
         let w = runner.world();
         let focused: Vec<_> = w
@@ -46,22 +46,10 @@ fn showcase_tab_and_click_reach_the_same_button() {
             .collect();
         assert_eq!(focused, [31], "装饰元素不应抢走按钮焦点");
     }
-    let ctx = Context::default();
-    let viewport = Rect::from_min_size(pos2(0., 0.), vec2(1280., 720.));
-    for (p, n) in [(pos2(120., 158.), 1), (pos2(201., 158.), 1)] {
-        let events = [true, false].map(|pressed| Event::PointerButton {
-            pos: p,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        });
-        let _ = ctx.run(
-            RawInput {
-                events: events.to_vec(),
-                ..Default::default()
-            },
-            |ctx| input.sample(ctx, Some(viewport)),
-        );
+    for (p, n) in [([120., 158.], 1), ([201., 158.], 1)] {
+        input.move_to(Some(p));
+        input.button(MouseButton::Left, true);
+        input.button(MouseButton::Left, false);
         runner.step_window(Some(&map), &mut input).unwrap();
         assert_eq!(
             element(runner.world(), "HUD.ClickCount").text,
@@ -69,8 +57,8 @@ fn showcase_tab_and_click_reach_the_same_button() {
         );
     }
     for (key, n) in [(Key::Enter, 2), (Key::Space, 3)] {
-        input.replay_key(key, true);
-        input.replay_key(key, false);
+        input.key(key, true);
+        input.key(key, false);
         runner.step_window(Some(&map), &mut input).unwrap();
         assert_eq!(
             element(runner.world(), "HUD.ClickCount").text,
@@ -83,7 +71,7 @@ fn showcase_tab_and_click_reach_the_same_button() {
 fn localized_hud_keeps_count_and_updates_binding_in_each_language() {
     let (mut runner, mut map) = sample();
     let mut input = WindowInput::default();
-    input.replay_key(eframe::egui::Key::E, true);
+    input.key(xgc_sim::KeyCode::KeyE, true);
     runner.step_window(Some(&map), &mut input).unwrap();
     let world = runner.world();
     let button = &element(world, "HUD.Button").text;

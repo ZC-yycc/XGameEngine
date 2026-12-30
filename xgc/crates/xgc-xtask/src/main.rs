@@ -220,7 +220,43 @@ fn deps(root: &Path) -> Result<(), String> {
         }
     }
 
+    player_deps(root)?;
     println!("deps: {} 个 crate 的依赖方向正确", allowed.len());
+    Ok(())
+}
+
+// 检查实际解析出的传递依赖。编辑器单独使用的特性和测试依赖不能算进正式播放器。
+fn player_deps(root: &Path) -> Result<(), String> {
+    let tree =
+        std::process::Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .args([
+                "tree",
+                "--locked",
+                "--prefix",
+                "none",
+                "-e",
+                "normal",
+                "-p",
+                "xgc-player",
+            ])
+            .output()
+            .map_err(|e| format!("无法检查播放器依赖：{e}"))?;
+    if !tree.status.success() {
+        return Err(String::from_utf8_lossy(&tree.stderr).into_owned());
+    }
+    let text = String::from_utf8_lossy(&tree.stdout);
+    let names: std::collections::BTreeSet<_> = text
+        .lines()
+        .filter_map(|row| row.split_whitespace().next())
+        .collect();
+    for name in ["eframe", "egui", "egui-wgpu", "egui-winit", "xgc-editor"] {
+        if names.contains(name) {
+            return Err(format!(
+                "正式播放器引入了 {name}，请用 cargo tree -p xgc-player -e normal 查找来源"
+            ));
+        }
+    }
     Ok(())
 }
 

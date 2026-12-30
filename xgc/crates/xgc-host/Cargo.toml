@@ -7,7 +7,8 @@ license.workspace = true
 description = "XGC 的共用脚本帧宿主"
 
 [features]
-window-input = ["dep:egui"]
+window-input = []
+editor-window = ["window-input", "dep:egui"]
 window-audio = ["dep:xgc-audio"]
 
 [dependencies]

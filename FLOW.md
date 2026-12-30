@@ -14,14 +14,15 @@
 - [xgc-store](xgc/crates/xgc-store/src) 读写项目与场景，[xgc-world](xgc/crates/xgc-world/src) 保存实体、组件和反射数据。
 - 编辑器 Play、播放器和无头回放共用 [xgc-host](xgc/crates/xgc-host/src) 的 `ScriptedRunner`。固定步执行计划可从 `xgc plan` 检查。脚本、原生组件和物理都通过宿主进入调度，帧末统一处理存读档和切关。
 - 启动宿主把清单的 `game_id` 与运行用途交给[用户目录解析器](xgc/crates/xgc-store/src/user_data.rs)。查槽与[帧末存读](xgc/crates/xgc-host/src/save.rs)共用该目录。读档先验槽，再按需切场并应用状态，失败写入错误输出和 Play 诊断。
-- 首个游戏步前，[宿主](xgc/crates/xgc-host/src/preferences.rs)按用途读设置，传递脚本语言、混音增益、输入映射和画质。两个窗口共用[设置面板](xgc/crates/xgc-host/src/window/settings.rs)，打开时停止推进，保存成功才更新运行状态。窗口回放在构造世界前选定自动化用途。
+- 首个游戏步前，[宿主](xgc/crates/xgc-host/src/preferences.rs)按用途读设置，传递脚本语言、混音增益、输入映射和画质。编辑器与玩家窗口共用[设置草稿和提交](xgc/crates/xgc-host/src/window/settings.rs)。原生玩家打开菜单时暂停，编辑器预览保持原来的播放状态。保存成功才更新运行状态。窗口回放在构造世界前选定自动化用途。
 - [界面绘制](xgc/crates/xgc-render/src/renderer/ui.rs)时，[词条表](xgc/crates/xgc-asset/src/localization.rs)按宿主当前语言、键位和引用参数解析 `loc://`。场景与存档只保留原始文本。CLI 截图使用默认语言与工程键位。
+- [原生窗口](xgc/crates/xgc-player/src/window/display.rs)通过 winit 接收事件，按客户区物理尺寸配置交换链。取得可绘制的帧后，固定步消费键鼠输入，游戏相机、后处理、HUD 和按需显示的[玩家菜单](xgc/crates/xgc-player/src/window/menu.rs)依次绘制，最后提交显示。实窗回放在提交前读取指定步的画面。
 - [渲染器](xgc/crates/xgc-render/src) 负责可见性、模型预取、阴影与图形通道。无头逻辑回放检查状态哈希，窗口呈现与像素对照另有[验收入口](xgc/acceptance/README.md)。
 
 ## 构建和发布
 
 独立导出时，[编辑器面板](xgc/crates/xgc-editor/src/app/export_game.rs)调用同目录的 [`xgc export-game`](xgc/crates/xgc-cli/src/export_game.rs)。按保存的工程体检并复用组包逻辑，先写入暂存区，再给程序模板配置版本、图标、包摘要、可选公钥和显式授权。[独立程序](xgc/crates/xgc-player/src/bin/xgc-game.rs)只从自身旁边打开包。启动复验通过后，[发布事务](xgc/crates/xgc-asset/src/cook/game.rs)写入交付清单、复查旧目录并切换版本。
 
-双击入口运行 [构建脚本](tools/build-release.ps1)，完成原生项目体检、整包生成、可选签发和切换前回放。只有验证成功才替换 `dist/XGC`。发布目录含编辑用项目副本、独立游戏包、编辑器、播放器、CLI 和明确授权的启动脚本。构建失败、旧目录归属不明或回放不一致时不可把暂存目录当作交付物。
+双击入口运行 [构建脚本](tools/build-release.ps1)，分开编译编辑器和播放器以隔离编辑器窗口特性，完成原生项目体检、整包生成、可选签发和切换前回放。只有验证成功才替换 `dist/XGC`。发布目录含编辑用项目副本、独立游戏包、编辑器、播放器、CLI 和明确授权的启动脚本。构建失败、旧目录归属不明或回放不一致时不可把暂存目录当作交付物。
 
 [产品构建工作流](.github/workflows/ci.yml) 使用桌面同一入口，另测搬迁回放及源码项目初始化。[XGC 工作流](.github/workflows/xgc.yml) 负责代码检查、回归、性能对照和隔离回滚。[隔离回滚](xgc/acceptance/m6-real/README.md#原生签名包隔离回滚)在两个独立签发的原生包之间演练。

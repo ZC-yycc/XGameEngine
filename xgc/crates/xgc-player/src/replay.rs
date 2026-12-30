@@ -4,9 +4,9 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use eframe::egui::Key;
 use xgc_host::{window::WindowInput, ScriptedRunner};
 use xgc_render::GpuContext;
+use xgc_sim::KeyCode;
 use xgc_world::{Name, UiElement};
 
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
 #[derive(Debug, PartialEq, Eq)]
 struct Edge {
     step: u64,
-    key: Key,
+    key: KeyCode,
     pressed: bool,
 }
 
@@ -50,8 +50,7 @@ impl Recording {
                 .ok()
                 .filter(|step| (previous..=frames).contains(step))
                 .ok_or_else(|| format!("回放第 {line} 行步号越界或倒序：{step}"))?;
-            let key = Key::from_name(key)
-                .filter(|&key| WindowInput::supports_replay_key(key))
+            let key = crate::keys::recording(key)
                 .ok_or_else(|| format!("回放第 {line} 行不支持键名：{key}"))?;
             let pressed = match direction {
                 "down" => true,
@@ -129,7 +128,7 @@ impl Replay {
             .get(self.next_edge)
             .filter(|edge| edge.step == step)
         {
-            input.replay_key(edge.key, edge.pressed);
+            input.key(edge.key, edge.pressed);
             self.next_edge += 1;
         }
     }
@@ -166,10 +165,12 @@ impl Replay {
     pub(crate) fn capture(
         &self,
         step: u64,
-        view: &SceneView,
+        gpu: &GpuContext,
+        target: &wgpu::Texture,
         runner: &ScriptedRunner,
     ) -> Result<(), String> {
-        view.capture(&self.out.join(format!("frame-{step}.png")))?;
+        crate::view::write_png(gpu, target, &self.out.join(format!("frame-{step}.png")))
+            .map_err(|e| format!("保存游戏视口失败：{e}"))?;
         let world = runner.world();
         let mut labels = Vec::new();
         world.for_each::<UiElement>(|key, ui| {
@@ -226,7 +227,7 @@ pub fn run_headless(
         let context =
             GpuContext::headless().map_err(|err| format!("无头 GPU 初始化失败：{err}"))?;
         replay.record_gpu(&context)?;
-        Some(SceneView::new(context, renderer, settings, true))
+        Some(SceneView::new(context, renderer, settings))
     } else {
         None
     };
@@ -243,7 +244,7 @@ pub fn run_headless(
             }
             if replay.captures(step) {
                 view.render(runner)?;
-                replay.capture(step, view, runner)?;
+                replay.capture(step, &view.context, &view.texture, runner)?;
             }
         }
         Ok(())
@@ -266,7 +267,7 @@ mod tests {
         assert_eq!(parsed.frames, 4);
         let mut input = WindowInput::default();
         for edge in &parsed.edges[..3] {
-            input.replay_key(edge.key, edge.pressed);
+            input.key(edge.key, edge.pressed);
         }
         assert!(input.gameplay().keys.contains(&KeyCode::KeyW));
         assert!(!input.gameplay().keys.contains(&KeyCode::Space));
@@ -276,7 +277,7 @@ mod tests {
             parsed.edges[3],
             Edge {
                 step: 4,
-                key: Key::W,
+                key: KeyCode::KeyW,
                 pressed: false
             }
         );

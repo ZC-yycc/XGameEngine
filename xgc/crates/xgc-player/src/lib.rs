@@ -35,6 +35,7 @@ impl TestPluginGrant {
     }
 }
 
+mod keys;
 #[cfg(test)]
 mod project_load;
 pub mod replay;
@@ -194,13 +195,6 @@ enum SceneSource {
 }
 
 impl SceneSource {
-    fn root(&self) -> &Path {
-        match self {
-            Self::Project(project, _) => project.root(),
-            Self::Cooked(session) => session.root(),
-        }
-    }
-
     fn render_settings(&self) -> (RenderSettings, RenderQuality) {
         match self {
             Self::Project(project, _) => {

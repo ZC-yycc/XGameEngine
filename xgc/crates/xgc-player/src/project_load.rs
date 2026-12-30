@@ -2,7 +2,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use eframe::wgpu;
 use serde_json::{json, Value};
 use xgc_host::ScriptedRunner;
 use xgc_render::{GpuContext, GpuResource, RenderQuality, RenderStats, Renderer, ResolvedQuality};

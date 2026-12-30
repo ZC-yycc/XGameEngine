@@ -1,48 +1,27 @@
 """用 XGame 的 Play 和打包窗口复验换语言、改键与计数。截图供人工核对字形和命中区域。"""
 import argparse
-import ctypes as C
-from ctypes import wintypes as W
 import json
 import os
 from pathlib import Path
 import time
 
-from PIL import ImageGrab
-
 from verify import U, XGC, require, sha, write
 from verify_close import test_window
 from verify_settings import settings, snapshot
+from window_capture import capture_client
 
 
 def capture(hwnd, guard, preview, dest):
-    # 仅截取测试窗口左上角的 HUD。窗口被遮挡时停止，不向系统发送键鼠事件。
-    guard()
-    require(U.SetWindowPos(hwnd, -1, 8, 25, 0, 0, 0x51), "测试窗口无法置顶")
-    try:
-        time.sleep(0.8)
-        guard()
-        origin = W.POINT()
-        require(U.ClientToScreen(hwnd, C.byref(origin)), "无法定位客户区")
-        left, top, right, bottom = (256, 220, 446, 325) if preview else (46, 44, 391, 230)
-        for x in range(left, right, 8):
-            for y in range(top, bottom, 8):
-                p = W.POINT(origin.x + x, origin.y + y)
-                require(U.GetAncestor(U.WindowFromPoint(p), 2) == hwnd, "请移开遮挡 HUD 的窗口")
-        box = (origin.x + left, origin.y + top, origin.x + right, origin.y + bottom)
-        ImageGrab.grab(bbox=box).save(dest)
-    finally:
-        guard()
-        require(U.SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x13), "测试窗口无法退回后台")
-        time.sleep(0.25)
+    box = (288, 235, 490, 354) if preview else (18, 16, 376, 204)
+    capture_client(hwnd, guard, dest, box)
 
 
 def run(exe, game, out, game_id, trust, preview):
     # 独立游戏只能从程序目录启动，实窗复验也不传工程、授权或包路径。
     caption = exe.stem if game is None else ("XGC Editor" if preview else "XGC Player")
     args = [] if game is None else [game, "--trust-native-plugin", trust]
-    menu = (704, 55) if preview else (31, 11)
-    button = (311, 295) if preview else (146, 180)
-    outside = (368, 295) if preview else (240, 180)
+    button = (346, 316) if preview else (146, 158)
+    outside = (430, 316) if preview else (240, 158)
     folder = out / ("play" if preview else "player")
     folder.mkdir()
     with test_window(exe, out, *args, caption=caption) as (proc, hwnd, guard, post, click):
@@ -61,19 +40,35 @@ def run(exe, game, out, game_id, trust, preview):
         if preview:
             click(415, 55)
             time.sleep(1)
+        if game is None:
+            capture_client(hwnd, guard, out / "showcase.png")
         shot("0-zh-CN")
         click(*button)
         click(*outside)
         shot("1-zh-CN")
-        for i, (lang, pos) in enumerate([("zh-TW", (640, 185)), ("en", (810, 185)),
-                                         ("ja", (467, 221)), ("ko", (640, 221)),
-                                         ("ru", (810, 221))], start=2):
-            click(*menu)
-            click(*pos)
-            if lang == "zh-TW":
-                click(456, 488)
-                key("J")
-            click(840, 602)
+        for i, lang in enumerate(["zh-TW", "en", "ja", "ko", "ru"], start=2):
+            slot = i - 1
+            if preview:
+                click(725, 55)
+                click(851 + 169 * (slot % 3), 244 + 39 * (slot // 3))
+                if lang == "zh-TW":
+                    click(1234, 151)
+                    # 仅向本次后台测试进程投递激活和焦点消息。预览失焦时应取消改键。
+                    guard()
+                    require(U.PostMessageW(hwnd, 0x86, 1, 0), "编辑器激活消息投递失败")
+                    post(0x07)
+                    click(834, 392)
+                    key("J")
+                click(1213, 671)
+                click(*outside)  # 重新将输入交还 Game 视口
+            else:
+                key("\x1b")
+                click(416 + 224 * (slot % 3), 207 + 57 * (slot // 3))
+                if lang == "zh-TW":
+                    click(895, 98)
+                    click(710, 317)
+                    key("J")
+                click(884, 620)
             time.sleep(1)
             saved = settings(out, game_id, preview)
             require(saved["language"] == lang and saved["bindings"] == [

@@ -1,6 +1,10 @@
 //! 通过子进程隔离环境变量。读取真实工程，检查实际的输入、输出 PCM 和渲染参数。
 use super::*;
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 use xgc_store::{load_project, save_project, ProjectSession};
 use xgc_world::{Script, Transform, World};
 
@@ -46,8 +50,8 @@ fn launch(path: &Path) -> PlayerApp {
     app
 }
 
-fn sample(app: &mut PlayerApp, key: egui::Key) -> (f32, f32) {
-    app.input.replay_key(key, true);
+fn sample(app: &mut PlayerApp, key: xgc_sim::KeyCode) -> (f32, f32) {
+    app.input.key(key, true);
     let runner = app.runner.as_mut().unwrap();
     runner
         .step_window(app.input_map.as_ref(), &mut app.input)
@@ -119,86 +123,36 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
 
 #[test]
 fn close_keeps_failed_checkpoint_until_an_explicit_quit_choice() {
-    use egui::{Event, ViewportCommand, ViewportEvent, ViewportId};
-
     for save in [true, false] {
         let (mut app, temp, profile) = blocked_checkpoint();
-        let ctx = egui::Context::default();
-        let frame = |app: &mut PlayerApp, closing: bool, events| {
-            let mut input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1280., 720.),
-                )),
-                events,
-                ..Default::default()
-            };
-            if closing {
-                input
-                    .viewports
-                    .get_mut(&ViewportId::ROOT)
-                    .unwrap()
-                    .events
-                    .push(ViewportEvent::Close);
-            }
-            ctx.run(input, |ctx| {
-                app.save_prompt(ctx, xgc_host::Language::English)
-            })
-        };
-        let command = |output: &egui::FullOutput, cmd| {
-            output.viewport_output[&ViewportId::ROOT]
-                .commands
-                .contains(&cmd)
-        };
-        let click = |app: &mut PlayerApp, label: &str| {
-            frame(app, false, vec![]);
-            let output = frame(app, false, vec![]);
-            let pos = output
-                .shapes
-                .iter()
-                .find_map(|item| match &item.shape {
-                    egui::Shape::Text(s) if s.galley.text() == label => {
-                        let point = s.pos + s.galley.size() * 0.5;
-                        item.clip_rect.contains(point).then_some(point)
-                    }
-                    _ => None,
-                })
-                .unwrap_or_else(|| panic!("未显示按钮 {label}"));
-            let button = |pressed| Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            frame(app, false, vec![Event::PointerMoved(pos), button(true)]);
-            let result = frame(app, false, vec![button(false)]);
-            command(&result, ViewportCommand::Close)
-        };
-        assert!(!command(
-            &frame(&mut app, true, vec![]),
-            ViewportCommand::CancelClose
-        ));
+        let mut prefs = app.runner.as_ref().unwrap().preferences().clone();
+        prefs.language = xgc_host::Language::English;
+        app.runner
+            .as_mut()
+            .unwrap()
+            .save_preferences(prefs)
+            .unwrap();
+        assert!(app.can_close());
         app.tick(Duration::from_millis(120));
+        let click = |app: &mut PlayerApp, label: &str| {
+            let layout = app.overlay([1280, 720]);
+            let pos = layout.center(label);
+            app.overlay_click(&layout, pos, true);
+            app.overlay_click(&layout, pos, false);
+            app.should_exit()
+        };
         for _ in 0..2 {
-            let response = frame(&mut app, true, vec![]);
-            assert!(command(&response, ViewportCommand::CancelClose));
-            assert!(!command(&response, ViewportCommand::Close));
+            assert!(!app.can_close());
+            assert!(!app.should_exit());
         }
         assert!(!click(&mut app, "Save and quit"));
         assert!(app.retry_failed && app.awaiting_save_choice());
         assert!(!click(&mut app, "Cancel quitting"));
         assert!(!app.quit_after_save && app.awaiting_save_choice());
         assert!(!click(&mut app, "Retry save"));
-        assert!(command(
-            &frame(&mut app, true, vec![]),
-            ViewportCommand::CancelClose
-        ));
+        assert!(!app.can_close());
         fs::remove_file(profile.join("Saves")).unwrap();
-        // 解除占用后也不能自行保存或退出。
-        assert!(!command(
-            &frame(&mut app, false, vec![]),
-            ViewportCommand::Close
-        ));
+        assert!(!app.should_exit());
         assert!(app.awaiting_save_choice());
         if save {
             assert!(click(&mut app, "Save and quit"));
@@ -253,7 +207,7 @@ fn persisted_settings_change_the_first_frame() {
     let defaults = fs::read(root.join("input.ron")).unwrap();
     let mut plain = launch(&root);
     assert!(!temp.join("XGC").exists());
-    let (position, original) = sample(&mut plain, egui::Key::Space);
+    let (position, original) = sample(&mut plain, xgc_sim::KeyCode::Space);
     assert_eq!(position, 7.);
     assert!(original > 0.);
     let profile = temp.join("XGC/Player").join(&id);
@@ -262,7 +216,7 @@ fn persisted_settings_change_the_first_frame() {
     fs::write(&file,r#"{"version":1,"language":"ru","volume":25,"quality":"Low","bindings":[{"target":{"Action":"Jump"},"key":"KeyJ"}]}"#).unwrap();
     let mut app = launch(&root);
     assert_eq!(app.render_settings.1.resolve(4).msaa, 1, "没有应用玩家画质");
-    let (position, quiet) = sample(&mut app, egui::Key::J);
+    let (position, quiet) = sample(&mut app, xgc_sim::KeyCode::KeyJ);
     assert_eq!(position, 7., "改键没有生效");
     let world = app.runner.as_ref().unwrap().world();
     let key = world.entity_keys().next().unwrap().1;
@@ -275,14 +229,13 @@ fn persisted_settings_change_the_first_frame() {
         (quiet - original * 0.25).abs() < 1e-5,
         "实际混音未按用户音量缩放"
     );
-    assert_eq!(sample(&mut launch(&root), egui::Key::Space).0, 0.);
+    assert_eq!(sample(&mut launch(&root), xgc_sim::KeyCode::Space).0, 0.);
     assert_eq!(fs::read(root.join("input.ron")).unwrap(), defaults);
     assert!(!profile.join("Saves").exists());
     // 实窗回放必须在载入前就确定用途，否则首帧已经用了玩家改键和音量。
     fs::write(temp.join("keys"), "frames 1\n").unwrap();
     let replay = WindowReplay {
         state: Replay::open(&temp.join("keys"), &temp.join("out"), None, vec![]).unwrap(),
-        result: Default::default(),
         started: Instant::now(),
         renders: 0,
     };
@@ -301,7 +254,7 @@ fn persisted_settings_change_the_first_frame() {
         Some(replay),
     );
     assert_eq!(replay.render_settings.1.msaa, Some(4));
-    assert_eq!(sample(&mut replay, egui::Key::Space).0, 7.);
+    assert_eq!(sample(&mut replay, xgc_sim::KeyCode::Space).0, 7.);
     assert!(!profile.join("Saves").exists());
     assert!(temp
         .join("XGC/Automation")
@@ -340,4 +293,120 @@ fn persisted_settings_change_the_first_frame() {
     assert_eq!(runner.preferences().volume, 100);
     assert!(file.is_dir());
     assert_eq!(fs::read(slot).unwrap(), b"progress");
+}
+
+#[test]
+fn native_menu_six_languages_and_physical_sizes() {
+    use winit::keyboard::KeyCode as Physical;
+    use xgc_host::{window::words, Language};
+    use xgc_world::UiElement;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../acceptance/real-project/LanternHarbor-xgc");
+    let mut app = launch(&project);
+    let before = app.runner.as_ref().unwrap().world().state_hash();
+    let output = env::var_os("XGC_PLAYER_UI_SHOTS").map(PathBuf::from);
+    let gpu = output
+        .as_ref()
+        .map(|_| xgc_render::GpuContext::headless().unwrap());
+    for size in [[1280, 720], [1440, 900], [1920, 1080]] {
+        app.input.resize(size);
+        assert_eq!(
+            app.input
+                .take_ui_input()
+                .viewport
+                .unwrap_or(xgc_sim::DEFAULT_UI_VIEWPORT),
+            size
+        );
+        for lang in Language::ALL {
+            assert!(!app.has_overlay());
+            app.hardware_key(Physical::Escape, true, false);
+            assert!(app.settings.is_open());
+            assert!(app.tick(Duration::from_secs(1)).is_none());
+            for (label, tag) in [
+                (lang.native_name(), None),
+                (lang.select(words::KEYS), Some("general")),
+                (lang.select(words::CANCEL), Some("keys")),
+            ] {
+                let layout = app.overlay(size);
+                if let Some(tag) = tag {
+                    let mut labels = Vec::new();
+                    layout.world.for_each::<UiElement>(|_, e| {
+                        if !e.text.is_empty() {
+                            labels.push(e.text.clone());
+                        }
+                    });
+                    assert!(labels.contains(&lang.select(words::SETTINGS).to_owned()));
+                    if tag == "keys" {
+                        assert!(
+                            labels.contains(&"E".to_owned()) && labels.contains(&"W".to_owned())
+                        );
+                    }
+                    if let (Some(gpu), Some(dir)) = (&gpu, &output) {
+                        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+                            label: Some("player-ui"),
+                            size: wgpu::Extent3d {
+                                width: size[0],
+                                height: size[1],
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Bgra8UnormSrgb,
+                            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                                | wgpu::TextureUsages::COPY_SRC,
+                            view_formats: &[],
+                        });
+                        let runner = app.runner.as_ref().unwrap();
+                        let renderer = app.renderer.as_mut().unwrap();
+                        gpu.clear_texture_rgba(&texture, [0.06, 0.10, 0.17, 1.])
+                            .unwrap();
+                        renderer
+                            .render_ui(gpu, &texture, &layout.world, runner.game_text())
+                            .unwrap();
+                        crate::view::write_png(
+                            gpu,
+                            &texture,
+                            &dir.join(format!("player-{}-{tag}-{}.png", size[0], lang.code())),
+                        )
+                        .unwrap();
+                    }
+                }
+                let pos = layout.center(label);
+                app.overlay_click(&layout, pos, true);
+                app.overlay_click(&layout, pos, false);
+            }
+            assert!(!app.modal());
+        }
+    }
+    assert_eq!(app.frames, 0);
+    assert_eq!(before, app.runner.as_ref().unwrap().world().state_hash());
+}
+
+#[test]
+fn pointer_exit_keeps_key_capture_but_focus_loss_cancels_it() {
+    use winit::keyboard::KeyCode as Physical;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../acceptance/real-project/LanternHarbor-xgc");
+    let mut app = launch(&project);
+    app.hardware_key(Physical::Escape, true, false);
+    let lang = app.settings.values().unwrap().language;
+    let click = |app: &mut PlayerApp, text: &str| {
+        let ui = app.overlay([1280, 720]);
+        let pos = ui.center(text);
+        app.overlay_click(&ui, pos, true);
+        app.overlay_click(&ui, pos, false);
+    };
+    click(&mut app, lang.select(window::words::KEYS));
+    click(&mut app, "E");
+    app.menu.cursor_left();
+    app.hardware_key(Physical::KeyJ, true, false);
+    assert_eq!(app.settings.bindings()[0].label(), "J");
+    click(&mut app, "J");
+    app.menu.clear_capture();
+    app.hardware_key(Physical::KeyL, true, false);
+    assert_eq!(app.settings.bindings()[0].label(), "J");
+    app.hardware_key(Physical::Escape, true, false);
+    assert!(!app.modal());
+    assert!(app.input.gameplay().keys.is_empty());
 }

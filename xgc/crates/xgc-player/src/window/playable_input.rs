@@ -1,10 +1,10 @@
-//! 用真实 XGame 角色场景对表。窗口侧通过 egui 事件驱动实际固定步。
+//! 用真实 XGame 角色场景对表。窗口侧通过原生按键驱动实际固定步。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use eframe::egui;
+use winit::keyboard::KeyCode as Physical;
 use xgc_host::ScriptedRunner;
 use xgc_sim::{InputState, KeyCode};
 use xgc_world::{CharacterController, Name, Transform, Velocity};
@@ -60,13 +60,13 @@ fn replay_steps() -> Vec<Vec<InputState>> {
     steps
 }
 
-fn egui_key(key: KeyCode) -> egui::Key {
+fn physical_key(key: KeyCode) -> Physical {
     match key {
-        KeyCode::KeyW => egui::Key::W,
-        KeyCode::KeyA => egui::Key::A,
-        KeyCode::KeyS => egui::Key::S,
-        KeyCode::KeyD => egui::Key::D,
-        KeyCode::Space => egui::Key::Space,
+        KeyCode::KeyW => Physical::KeyW,
+        KeyCode::KeyA => Physical::KeyA,
+        KeyCode::KeyS => Physical::KeyS,
+        KeyCode::KeyD => Physical::KeyD,
+        KeyCode::Space => Physical::Space,
         _ => unreachable!("本用例仅使用 WASD 和 Space"),
     }
 }
@@ -168,7 +168,6 @@ fn run_window(
     assert!(app.error.is_none(), "[BOOT] {label} {:?}", app.error);
     assert!(app.input_map.is_some(), "[BOOT] {label} 缺少清单输入");
     let dt = Duration::from_secs_f32(app.runner.as_ref().expect("runner").fixed_dt());
-    let context = egui::Context::default();
     let mut samples = Vec::with_capacity(steps.len());
     let mut frame = 0;
     while frame < steps.len() {
@@ -178,20 +177,8 @@ fn run_window(
             "[FRAME] {label} 帧 {frame} 样本数"
         );
         for (&(key, pressed), headless_state) in changes(frame).iter().zip(&steps[frame]) {
-            let key = egui_key(key);
-            let _ = context.run(
-                egui::RawInput {
-                    events: vec![egui::Event::Key {
-                        key,
-                        physical_key: Some(key),
-                        pressed,
-                        repeat: frame == AUTO_REPEAT,
-                        modifiers: egui::Modifiers::NONE,
-                    }],
-                    ..Default::default()
-                },
-                |ctx| app.input.sample(ctx, None),
-            );
+            let key = physical_key(key);
+            app.hardware_key(key, pressed, frame == AUTO_REPEAT);
             assert_eq!(
                 app.input.gameplay(),
                 headless_state,

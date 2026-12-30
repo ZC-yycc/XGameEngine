@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use eframe::wgpu;
 use xgc_render::GpuContext;
 use xgc_world::{Name, UiElement, UiLayout};
 
@@ -48,7 +47,6 @@ fn sample_hud_frame() {
         gpu,
         xgc_render::Renderer::for_game(player.meshes, world, settings),
         settings,
-        true,
     );
     let context = &view.context;
     let target = &view.texture;

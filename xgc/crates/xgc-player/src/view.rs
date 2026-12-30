@@ -4,7 +4,6 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use eframe::wgpu;
 use xgc_host::ScriptedRunner;
 use xgc_render::{GpuContext, RenderQuality, RenderSettings, Renderer};
 use xgc_sim::DEFAULT_UI_VIEWPORT;
@@ -20,7 +19,6 @@ impl SceneView {
         context: GpuContext,
         mut renderer: Renderer,
         (render, quality): (RenderSettings, RenderQuality),
-        capture: bool,
     ) -> Self {
         let [width, height] = DEFAULT_UI_VIEWPORT;
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -35,11 +33,7 @@ impl SceneView {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: if capture {
-                usage | wgpu::TextureUsages::COPY_SRC
-            } else {
-                usage
-            },
+            usage: usage | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         renderer.apply_project_settings(&context, render, quality);
@@ -50,6 +44,7 @@ impl SceneView {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn apply_settings(&mut self, (render, quality): (RenderSettings, RenderQuality)) {
         self.renderer
             .apply_project_settings(&self.context, render, quality);
@@ -61,40 +56,41 @@ impl SceneView {
     }
 
     pub(crate) fn render(&mut self, runner: &ScriptedRunner) -> Result<(), String> {
-        self.renderer
-            .set_particles(runner.particle_quads().to_vec());
-        self.renderer
-            .render_game(
-                &self.context,
-                &self.texture,
-                runner.world(),
-                runner.game_text(),
-            )
-            .map(|_| ())
-            .map_err(|err| format!("渲染失败：{err}"))
+        render_to(&mut self.renderer, &self.context, &self.texture, runner)
     }
+}
 
-    pub(crate) fn capture(&self, path: &Path) -> Result<(), String> {
-        self.write_png(path)
-            .map_err(|err| format!("保存游戏视口 {} 失败：{err}", path.display()))
-    }
+/// 实窗直接传入交换链，只有无头截图使用离屏纹理。
+pub(crate) fn render_to(
+    renderer: &mut Renderer,
+    context: &GpuContext,
+    target: &wgpu::Texture,
+    runner: &ScriptedRunner,
+) -> Result<(), String> {
+    renderer.set_particles(runner.particle_quads().to_vec());
+    renderer
+        .render_game(context, target, runner.world(), runner.game_text())
+        .map(|_| ())
+        .map_err(|err| format!("渲染失败：{err}"))
+}
 
-    fn write_png(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        let [width, height] = DEFAULT_UI_VIEWPORT;
-        let pixels = self
-            .context
-            .read_texture_rgba8(&self.texture, width, height)?;
-        let file = File::create_new(path)?;
-        let mut out = BufWriter::new(file);
-        let mut encoder = png::Encoder::new(&mut out, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header()?;
-        writer.write_image_data(&pixels)?;
-        writer.finish()?;
-        out.flush()?;
-        Ok(())
-    }
+pub(crate) fn write_png(
+    context: &GpuContext,
+    target: &wgpu::Texture,
+    path: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (width, height) = (target.width(), target.height());
+    let pixels = context.read_texture_rgba8(target, width, height)?;
+    let file = File::create_new(path)?;
+    let mut out = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(&pixels)?;
+    writer.finish()?;
+    out.flush()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -150,7 +146,6 @@ mod tests {
             gpu,
             Renderer::for_game(meshes, runner.world(), Default::default()),
             Default::default(),
-            true,
         );
 
         let (empty, _) = ScriptedRunner::with_assets(World::new(), assets.clone());

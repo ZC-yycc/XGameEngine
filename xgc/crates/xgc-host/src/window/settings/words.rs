@@ -85,13 +85,13 @@ const CONTROLS: &[(&str, Words)] = &[
         ],
     ),
 ];
-pub(super) fn control(language: Language, name: &str) -> &str {
+pub fn control(language: Language, name: &str) -> &str {
     CONTROLS
         .iter()
         .find(|(id, _)| *id == name)
         .map_or(name, |(_, words)| language.select(*words))
 }
-pub(super) const SETTINGS: Words = [
+pub const SETTINGS: Words = [
     "游戏设置",
     "遊戲設定",
     "Settings",
@@ -99,8 +99,8 @@ pub(super) const SETTINGS: Words = [
     "게임 설정",
     "Настройки",
 ];
-pub(super) const LANGUAGE: Words = ["语言", "語言", "Language", "言語", "언어", "Язык"];
-pub(super) const VOLUME: Words = [
+pub const LANGUAGE: Words = ["语言", "語言", "Language", "言語", "언어", "Язык"];
+pub const VOLUME: Words = [
     "总音量",
     "主音量",
     "Master volume",
@@ -108,12 +108,12 @@ pub(super) const VOLUME: Words = [
     "전체 음량",
     "Громкость",
 ];
-pub(super) const QUALITY: Words = ["画质", "畫質", "Graphics", "画質", "화질", "Графика"];
-pub(super) const PROJECT: Words = ["默认", "預設", "Default", "標準", "기본", "По умолч."];
-pub(super) const LOW: Words = ["低", "低", "Low", "低", "낮음", "Низкая"];
-pub(super) const MEDIUM: Words = ["中", "中", "Medium", "中", "중간", "Средняя"];
-pub(super) const HIGH: Words = ["高", "高", "High", "高", "높음", "Высокая"];
-pub(super) const KEYS: Words = [
+pub const QUALITY: Words = ["画质", "畫質", "Graphics", "画質", "화질", "Графика"];
+pub const PROJECT: Words = ["默认", "預設", "Default", "標準", "기본", "По умолч."];
+pub const LOW: Words = ["低", "低", "Low", "低", "낮음", "Низкая"];
+pub const MEDIUM: Words = ["中", "中", "Medium", "中", "중간", "Средняя"];
+pub const HIGH: Words = ["高", "高", "High", "高", "높음", "Высокая"];
+pub const KEYS: Words = [
     "键盘绑定",
     "鍵盤綁定",
     "Keyboard",
@@ -121,7 +121,7 @@ pub(super) const KEYS: Words = [
     "키 설정",
     "Клавиши",
 ];
-pub(super) const PRESS: Words = [
+pub const PRESS: Words = [
     "请按新键",
     "請按新鍵",
     "Press a key",
@@ -129,9 +129,9 @@ pub(super) const PRESS: Words = [
     "키 입력",
     "Нажмите клавишу",
 ];
-pub(super) const CANCEL: Words = ["取消", "取消", "Cancel", "キャンセル", "취소", "Отмена"];
-pub(super) const GENERAL: Words = ["常规", "一般", "General", "一般", "일반", "Основные"];
-pub(super) const RESET_KEYS: Words = [
+pub const CANCEL: Words = ["取消", "取消", "Cancel", "キャンセル", "취소", "Отмена"];
+pub const GENERAL: Words = ["常规", "一般", "General", "一般", "일반", "Основные"];
+pub const RESET_KEYS: Words = [
     "恢复键位",
     "還原鍵位",
     "Reset keys",
@@ -139,8 +139,8 @@ pub(super) const RESET_KEYS: Words = [
     "키 초기화",
     "Сброс клавиш",
 ];
-pub(super) const RESET_ONE: Words = ["还原", "還原", "Revert", "戻す", "복원", "Вернуть"];
-pub(super) const SCOPE: Words = [
+pub const RESET_ONE: Words = ["还原", "還原", "Revert", "戻す", "복원", "Вернуть"];
+pub const SCOPE: Words = [
     "全部重置会恢复语言、音量、画质和键位。保存后生效。",
     "全部重設會還原語言、音量、畫質和鍵位。儲存後生效。",
     "Reset all restores language, volume, graphics and keys on save.",
@@ -148,7 +148,7 @@ pub(super) const SCOPE: Words = [
     "모두 초기화하면 저장 시 언어, 음량, 화질과 키가 기본값으로 돌아갑니다.",
     "Полный сброс вернёт язык, громкость, графику и клавиши к исходным значениям после сохранения.",
 ];
-pub(super) const KEY_SCOPE: Words = [
+pub const KEY_SCOPE: Words = [
     "只恢复键位。鼠标、组合键和备用键保留。",
     "只還原鍵位。滑鼠、組合鍵和備用鍵保留。",
     "Reset keys restores primary keys only. Mouse, chords and alternate keys stay in place.",
@@ -156,7 +156,7 @@ pub(super) const KEY_SCOPE: Words = [
     "기본 키만 초기화합니다. 마우스, 조합 키, 보조 키는 유지됩니다.",
     "Сброс клавиш вернёт только основные клавиши. Мышь, сочетания и запасные клавиши сохранятся.",
 ];
-pub(super) const RESET: Words = [
+pub const RESET: Words = [
     "全部重置",
     "全部重設",
     "Reset all",
@@ -164,8 +164,8 @@ pub(super) const RESET: Words = [
     "모두 초기화",
     "Полный сброс",
 ];
-pub(super) const APPLY: Words = ["保存", "儲存", "Save", "保存", "저장", "Сохранить"];
-pub(super) const BROKEN: Words = [
+pub const APPLY: Words = ["保存", "儲存", "Save", "保存", "저장", "Сохранить"];
+pub const BROKEN: Words = [
     "无法读取设置，已使用默认值。",
     "無法讀取設定，已使用預設值。",
     "Could not read settings. Using defaults.",
@@ -173,7 +173,7 @@ pub(super) const BROKEN: Words = [
     "설정을 읽을 수 없어 기본값을 사용합니다.",
     "Не удалось загрузить настройки. Применены стандартные.",
 ];
-pub(super) const FAILED: Words = [
+pub const FAILED: Words = [
     "未保存，请检查用户目录的写入权限。",
     "未儲存，請檢查使用者目錄的寫入權限。",
     "Could not save. Check access to your user folder.",
@@ -181,7 +181,7 @@ pub(super) const FAILED: Words = [
     "저장할 수 없습니다. 사용자 폴더 권한을 확인하세요.",
     "Не удалось сохранить. Проверьте права на запись в папку.",
 ];
-pub(super) const HINT: Words = [
+pub const HINT: Words = [
     "点击按键重新绑定，按 Esc 取消",
     "點選按鍵重新綁定，按 Esc 取消",
     "Click a key to rebind. Esc cancels.",
@@ -189,7 +189,7 @@ pub(super) const HINT: Words = [
     "키를 눌러 변경하고 Esc로 취소",
     "Выберите клавишу для замены. Esc — отмена",
 ];
-pub(super) const SHARED: Words = [
+pub const SHARED: Words = [
     "多个操作共用此键",
     "多個操作共用此鍵",
     "Shared by multiple controls",
@@ -197,9 +197,9 @@ pub(super) const SHARED: Words = [
     "여러 동작에 할당된 키",
     "Клавиша назначена нескольким действиям",
 ];
-pub(super) const SCENE: Words = ["场景", "場景", "Scene", "シーン", "장면", "Сцена"];
-pub(super) const FRAMES: Words = ["帧", "幀", "Frames", "フレーム", "프레임", "Кадры"];
-pub(super) const ENTITIES: Words = [
+pub const SCENE: Words = ["场景", "場景", "Scene", "シーン", "장면", "Сцена"];
+pub const FRAMES: Words = ["帧", "幀", "Frames", "フレーム", "프레임", "Кадры"];
+pub const ENTITIES: Words = [
     "实体",
     "實體",
     "Entities",
@@ -207,16 +207,7 @@ pub(super) const ENTITIES: Words = [
     "엔티티",
     "Объекты",
 ];
-pub(super) const WAIT: Words = [
-    "正在准备画面…",
-    "正在準備畫面…",
-    "Preparing graphics…",
-    "描画の準備中…",
-    "화면 준비 중…",
-    "Подготовка графики…",
-];
-
-pub(super) const SAVED: Words = [
+pub const SAVED: Words = [
     "进度已保存",
     "進度已儲存",
     "Progress saved",
@@ -224,7 +215,7 @@ pub(super) const SAVED: Words = [
     "진행 상황 저장 완료",
     "Прогресс сохранён",
 ];
-pub(super) const UNSAVED: Words = [
+pub const UNSAVED: Words = [
     "进度未保存",
     "進度未儲存",
     "Progress not saved",
@@ -232,7 +223,7 @@ pub(super) const UNSAVED: Words = [
     "진행 상황 저장 실패",
     "Прогресс не сохранён",
 ];
-pub(super) const AGAIN_FAILED: Words = [
+pub const AGAIN_FAILED: Words = [
     "重试后仍无法保存",
     "重試後仍無法儲存",
     "Still unable to save",
@@ -240,7 +231,7 @@ pub(super) const AGAIN_FAILED: Words = [
     "다시 시도했지만 저장하지 못했습니다",
     "Повторная попытка не удалась",
 ];
-pub(super) const CHECK_STORAGE: Words = [
+pub const CHECK_STORAGE: Words = [
     "请检查磁盘空间和写入权限。退出游戏会丢失未保存的进度。",
     "請檢查磁碟空間與寫入權限。離開遊戲會遺失未儲存的進度。",
     "Check disk space and write permissions. Quitting will lose unsaved progress.",
@@ -248,7 +239,7 @@ pub(super) const CHECK_STORAGE: Words = [
     "디스크 여유 공간과 쓰기 권한을 확인하세요. 게임을 종료하면 저장하지 않은 진행 상황이 사라집니다.",
     "Проверьте свободное место на диске и права на запись. При выходе несохранённый прогресс будет потерян.",
 ];
-pub(super) const RETRY: Words = [
+pub const RETRY: Words = [
     "重试保存",
     "重試儲存",
     "Retry save",
@@ -256,7 +247,7 @@ pub(super) const RETRY: Words = [
     "다시 저장",
     "Повторить",
 ];
-pub(super) const SKIP_SAVE: Words = [
+pub const SKIP_SAVE: Words = [
     "不保存，继续游戏",
     "不儲存，繼續遊戲",
     "Continue without saving",
@@ -264,7 +255,7 @@ pub(super) const SKIP_SAVE: Words = [
     "저장하지 않고 계속",
     "Продолжить без сохранения",
 ];
-pub(super) const SAVE_AND_QUIT: Words = [
+pub const SAVE_AND_QUIT: Words = [
     "保存并退出",
     "儲存並離開",
     "Save and quit",
@@ -272,7 +263,7 @@ pub(super) const SAVE_AND_QUIT: Words = [
     "저장 후 종료",
     "Сохранить и выйти",
 ];
-pub(super) const CANCEL_QUIT: Words = [
+pub const CANCEL_QUIT: Words = [
     "取消退出",
     "取消離開",
     "Cancel quitting",
@@ -280,7 +271,7 @@ pub(super) const CANCEL_QUIT: Words = [
     "종료 취소",
     "Отменить выход",
 ];
-pub(super) const QUIT_UNSAVED: Words = [
+pub const QUIT_UNSAVED: Words = [
     "不保存，退出游戏",
     "不儲存，離開遊戲",
     "Quit without saving",
@@ -292,14 +283,8 @@ pub(super) const QUIT_UNSAVED: Words = [
 pub fn saved_label(language: Language) -> &'static str {
     language.select(SAVED)
 }
-pub fn settings_title(language: Language) -> &'static str {
-    language.select(SETTINGS)
-}
 pub fn settings_warning(language: Language) -> &'static str {
     language.select(BROKEN)
-}
-pub fn waiting_label(language: Language) -> &'static str {
-    language.select(WAIT)
 }
 pub fn player_status(
     language: Language,
@@ -308,16 +293,16 @@ pub fn player_status(
     entities: usize,
 ) -> String {
     let scene = scene.map_or_else(String::new, |s| {
-        format!("{} {s}   ·   ", language.select(SCENE))
+        format!("{} {s}    ", language.select(SCENE))
     });
     format!(
-        "{scene}{} {frames}   ·   {} {entities}",
+        "{scene}{} {frames}    {} {entities}",
         language.select(FRAMES),
         language.select(ENTITIES)
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "editor-window"))]
 mod tests {
     use super::*;
     #[test]
@@ -379,7 +364,6 @@ mod tests {
                     SCENE,
                     FRAMES,
                     ENTITIES,
-                    WAIT,
                     SAVED,
                     UNSAVED,
                     AGAIN_FAILED,

@@ -42,6 +42,14 @@ $game = Join-Path $dest 'Dawnline-Windows'
 
 [交接回归](test_handoff.py)验证损坏副本不会进入启动步骤、额外文件和回放期间的 ZIP 变化不会被忽略。Windows CI 另用系统解压工具和安装检查脚本复验。实际账户切换和实窗体验仍按[目标机交接](#目标机交接)操作。
 
+## 原生窗口
+
+从仓库根目录用 Windows 100% 缩放和 Pillow 运行[客户区复验](native_window.py)。检查每种尺寸的游戏首屏与设置页。游戏应直接铺满客户区，按 Esc 才出现菜单。确认最小化还原后可保存俄语，重启画面与设置一致，安装目录摘要不变。另用[玩家设置](../README.md#玩家设置)检查改键和分区。
+
+```powershell
+python -B -X utf8 xgc/acceptance/dawnline/native_window.py dist/Dawnline-Windows "tmp/native-$([guid]::NewGuid().ToString('N'))"
+```
+
 ## 独立程序实窗
 
 按[游戏指南](../../../projects/Dawnline/README.md#编辑与导出)生成玩家目录。在安装了 Pillow 的 Windows 桌面上使用 100% 缩放，保持游戏在前台且无遮挡。验收期间不要切换窗口。游戏没有焦点时，脚本会在桌面空闲时请求激活本次启动的窗口。5 秒后仍无焦点或发送按键时失焦，本轮输入无效，须换新目录重测。

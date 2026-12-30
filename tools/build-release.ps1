@@ -73,7 +73,9 @@ try {
     if (!$PrepareProject) {
         [void][IO.Directory]::CreateDirectory($dist)
         Assert-XgcPath $dist
-        Build-XgcTargets @build -Manifest (Join-Path $engine 'Cargo.toml') -Packages @('xgc-cli', 'xgc-editor', 'xgc-player')
+        # 单独解析播放器依赖，避免 Cargo 将编辑器的窗口特性合并进正式模板。
+        Build-XgcTargets @build -Manifest (Join-Path $engine 'Cargo.toml') -Packages @('xgc-cli', 'xgc-editor')
+        Build-XgcTargets @build -Manifest (Join-Path $engine 'Cargo.toml') -Packages @('xgc-player')
     }
     Build-XgcTargets @build -Manifest (Join-Path $plugin 'Cargo.toml') -Packages @('xgc-behaviors-demo')
     if ($PrepareProject) {

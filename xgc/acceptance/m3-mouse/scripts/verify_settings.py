@@ -27,7 +27,7 @@ def operate(exe, home, game, steps, preview=False):
             click(415, 55)  # Play
             click(725, 55)
         else:
-            click(31, 11)
+            steps = ["\x1b", *steps]
         for step in steps:
             if isinstance(step, tuple):
                 click(*step)
@@ -72,14 +72,14 @@ def main():
     manifest.write_text(text.replace(game_id, second), encoding="utf8")
     before = [snapshot(folder) for folder in (source, package, other)]
 
-    save, reset, cancel = (840, 572), (450, 572), (732, 572)
+    save, reset, cancel = (884, 620), (426, 620), (720, 620)
     defaults = dict(version=1, language="zh-CN", volume=100, quality=None, bindings=[])
     actions = [dict(target={"Action": "Interact"}, key="KeyJ"),
                dict(target={"Positive": "MoveX"}, key="KeyL")]
     expected = dict(defaults, language="ru", quality="Low", bindings=actions)
-    operate(player, a, package, [(810, 253), (575, 369), (855, 144), (459, 263), "J", (459, 329), "L", save])
+    operate(player, a, package, [(865, 264), (556, 474), (895, 98), (710, 204), "J", (710, 317), "L", save])
     require(settings(a, game_id) == expected, "初次保存的语言、画质、动作或轴不符")
-    operate(player, a, source, [reset, cancel, (31, 11), save])
+    operate(player, a, source, [reset, cancel, "\x1b", save])
     require(settings(a, game_id) == expected, "原生工程重开或取消时丢失覆盖项")
     require(snapshot(source) == before[0], "播放器改写了原生工程")
     operate(editor, a, source, [(1188, 245), (1213, 403), (1213, 671)], preview=True)
@@ -99,9 +99,9 @@ def main():
     steps = []
     for index, code in enumerate(["zh-TW", "en", "ja", "ko", "ru", "zh-CN"]):
         if index:
-            steps.append((31, 11))
+            steps.append("\x1b")
         slot = (index + 1) % 6
-        steps.extend([(465 + 171 * (slot % 3), 216 + 37 * (slot // 3)), save, check_language(code)])
+        steps.extend([(416 + 224 * (slot % 3), 207 + 57 * (slot // 3)), save, check_language(code)])
     operate(player, b, package, steps)
     operate(player, a, other, [save])
     require(settings(b, game_id) == settings(a, second) == defaults, "跨游戏或跨用户污染")

@@ -1,0 +1,663 @@
+//! 玩家菜单使用引擎 UI，独立于存档世界。绘制与命中共用同一布局。
+use super::*;
+use window::{words::*, SaveChoice};
+use xgc_host::{Language, Preferences};
+use xgc_render::QualityPreset;
+use xgc_sim::{Binding, KeyCode};
+use xgc_world::{UiElement, UiLayout, World};
+
+const PAGE: usize = 5;
+const NORMAL: [f32; 4] = [0.046, 0.070, 0.107, 1.];
+const INK: [f32; 4] = [0.85, 0.91, 1., 1.];
+const DIM: [f32; 4] = [0.48, 0.59, 0.72, 1.];
+const ACCENT: [f32; 4] = [0.21, 0.64, 0.95, 1.];
+const WARNING: [f32; 4] = [1., 0.63, 0.28, 1.];
+type Rect = [f32; 4];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Language(Language),
+    Quality(Option<QualityPreset>),
+    Volume,
+    Reset,
+    Apply,
+    Cancel,
+    Keys(bool),
+    Bind(usize),
+    Revert(usize),
+    Page(bool),
+    Save(SaveChoice),
+}
+
+#[derive(Default)]
+pub(super) struct Menu {
+    keys: bool,
+    page: usize,
+    listening: Option<usize>,
+    focus: Option<Action>,
+    pressed: Option<Action>,
+    stats: bool,
+}
+
+impl Menu {
+    pub(super) fn reset(&mut self) {
+        *self = Self::default();
+    }
+    pub(super) fn cursor_left(&mut self) {
+        self.pressed = None;
+        self.focus = None;
+    }
+    pub(super) fn clear_capture(&mut self) {
+        self.cursor_left();
+        self.listening = None;
+    }
+}
+
+struct Hit {
+    action: Action,
+    rect: Rect,
+    #[cfg(test)]
+    label: String,
+}
+
+pub(super) struct Overlay {
+    pub(super) world: World,
+    hits: Vec<Hit>,
+    scale: f32,
+    origin: [f32; 2],
+    focus: Option<Action>,
+}
+
+impl Overlay {
+    fn new([w, h]: [u32; 2], focus: Option<Action>) -> Self {
+        let scale = (w as f32 / 1000.).min(h as f32 / 700.).min(1.5);
+        Self {
+            world: World::new(),
+            hits: Vec::new(),
+            scale,
+            origin: [w as f32 * 0.5, h as f32 * 0.5],
+            focus,
+        }
+    }
+
+    fn rect(&self, [x, y, w, h]: Rect) -> Rect {
+        [
+            self.origin[0] + x * self.scale,
+            self.origin[1] + y * self.scale,
+            w * self.scale,
+            h * self.scale,
+        ]
+    }
+
+    fn item(
+        &mut self,
+        rect: Rect,
+        text: &str,
+        size: f32,
+        fg: [f32; 4],
+        bg: [f32; 4],
+        action: Option<Action>,
+    ) {
+        let [x, y, w, h] = self.rect(rect);
+        let focused = action.is_some() && action == self.focus;
+        let element = UiElement {
+            offset_min: [x, y],
+            offset_max: [x + w, y + h],
+            background: bg,
+            text: text.to_owned(),
+            text_size: size * self.scale,
+            text_color: fg,
+            text_align: if action.is_some() { "center" } else { "left" }.into(),
+            border_color: ACCENT,
+            border_width: if focused { 2. * self.scale } else { 0. },
+            corner_radius: if rect[2] > 800. && rect[3] > 620. {
+                0.
+            } else {
+                7. * self.scale
+            },
+            padding: if action.is_some() {
+                5. * self.scale
+            } else {
+                0.
+            },
+            ..Default::default()
+        };
+        self.world.spawn((element, UiLayout::default()));
+        if let Some(action) = action {
+            self.hits.push(Hit {
+                rect: [x, y, w, h],
+                action,
+                #[cfg(test)]
+                label: text.to_owned(),
+            });
+        }
+    }
+
+    fn label(&mut self, rect: Rect, text: &str, size: f32, color: [f32; 4]) {
+        self.item(rect, text, size, color, [0.; 4], None);
+    }
+    fn button(&mut self, rect: Rect, text: &str, action: Action, selected: bool) {
+        let (fg, bg) = if selected {
+            ([0.004, 0.023, 0.05, 1.], ACCENT)
+        } else {
+            (INK, NORMAL)
+        };
+        self.item(rect, text, 18., fg, bg, Some(action));
+    }
+    fn panel(&mut self, w: f32, h: f32) {
+        let [x, y] = self.origin.map(|px| px / self.scale);
+        self.item(
+            [-x, -y, 2. * x, 2. * y],
+            "",
+            0.,
+            INK,
+            [0., 0.003, 0.01, 0.65],
+            None,
+        );
+        self.item(
+            [-w * 0.5, -h * 0.5, w, h],
+            "",
+            0.,
+            INK,
+            [0.014, 0.024, 0.041, 1.],
+            None,
+        );
+    }
+    fn hit(&self, [x, y]: [f32; 2]) -> Option<Action> {
+        self.hits
+            .iter()
+            .find(|hit| {
+                let [l, t, w, h] = hit.rect;
+                x >= l && y >= t && x < l + w && y < t + h
+            })
+            .map(|hit| hit.action)
+    }
+    #[cfg(test)]
+    pub(super) fn center(&self, label: &str) -> [f32; 2] {
+        let [x, y, w, h] = self
+            .hits
+            .iter()
+            .find(|hit| hit.label == label)
+            .unwrap_or_else(|| panic!("找不到按钮 {label}"))
+            .rect;
+        [x + w * 0.5, y + h * 0.5]
+    }
+
+    fn prompt(&mut self, lang: Language, retried: bool, quitting: bool) {
+        self.panel(608., 366.);
+        self.label(
+            [-266., -157., 532., 42.],
+            lang.select(if retried { AGAIN_FAILED } else { UNSAVED }),
+            24.,
+            WARNING,
+        );
+        self.label(
+            [-266., -106., 532., 68.],
+            lang.select(CHECK_STORAGE),
+            18.,
+            DIM,
+        );
+        self.button(
+            [-266., -20., 532., 46.],
+            lang.select(if quitting { SAVE_AND_QUIT } else { RETRY }),
+            Action::Save(SaveChoice::Retry),
+            true,
+        );
+        if quitting {
+            self.button(
+                [-266., 39., 532., 46.],
+                lang.select(CANCEL_QUIT),
+                Action::Save(SaveChoice::CancelQuit),
+                false,
+            );
+        }
+        self.button(
+            [-266., if quitting { 98. } else { 39. }, 532., 46.],
+            lang.select(if quitting { QUIT_UNSAVED } else { SKIP_SAVE }),
+            Action::Save(SaveChoice::Discard),
+            false,
+        );
+    }
+
+    fn settings(&mut self, player: &PlayerApp, prefs: &Preferences) {
+        let lang = prefs.language;
+        let menu = &player.menu;
+        self.panel(720., 610.);
+        self.label([-322., -279., 302., 46.], lang.select(SETTINGS), 28., INK);
+        if player.settings.has_bindings() {
+            for (keys, x, label) in [(false, 18., GENERAL), (true, 174., KEYS)] {
+                self.button(
+                    [x, -277., 148., 42.],
+                    lang.select(label),
+                    Action::Keys(keys),
+                    menu.keys == keys,
+                );
+            }
+        }
+        if menu.keys {
+            self.bindings(player, lang);
+        } else {
+            self.label([-322., -211., 640., 30.], lang.select(LANGUAGE), 17., DIM);
+            for (i, &language) in Language::ALL.iter().enumerate() {
+                self.button(
+                    [
+                        -322. + 218. * (i % 3) as f32,
+                        -171. + 55. * (i / 3) as f32,
+                        208.,
+                        45.,
+                    ],
+                    language.native_name(),
+                    Action::Language(language),
+                    lang == language,
+                );
+            }
+            self.label([-322., -49., 530., 30.], lang.select(VOLUME), 17., DIM);
+            self.label(
+                [258., -49., 74., 30.],
+                &format!("{}%", prefs.volume),
+                18.,
+                ACCENT,
+            );
+            self.item(
+                [-322., -9., 644., 34.],
+                "",
+                0.,
+                INK,
+                NORMAL,
+                Some(Action::Volume),
+            );
+            let w = 630. * f32::from(prefs.volume) / 100.;
+            if w > 0. {
+                self.item([-315., 4., w, 8.], "", 0., INK, ACCENT, None);
+            }
+            self.item([-322. + w, -4., 14., 24.], "", 0., INK, INK, None);
+            self.label([-322., 47., 644., 33.], lang.select(QUALITY), 17., DIM);
+            for (i, (preset, label)) in [
+                (None, PROJECT),
+                (Some(QualityPreset::Low), LOW),
+                (Some(QualityPreset::Medium), MEDIUM),
+                (Some(QualityPreset::High), HIGH),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                self.button(
+                    [-322. + 164. * i as f32, 88., 152., 45.],
+                    lang.select(label),
+                    Action::Quality(preset),
+                    prefs.quality == preset,
+                );
+            }
+            self.label([-322., 143., 644., 45.], lang.select(SCOPE), 16., DIM);
+        }
+        if player.settings.failed()
+            || player
+                .runner
+                .as_ref()
+                .is_some_and(|r| r.preferences_error().is_some())
+        {
+            self.label(
+                [-322., 183., 644., 42.],
+                lang.select(if player.settings.failed() {
+                    FAILED
+                } else {
+                    BROKEN
+                }),
+                16.,
+                WARNING,
+            );
+        }
+        self.button(
+            [-322., 230., 220., 46.],
+            lang.select(if menu.keys { RESET_KEYS } else { RESET }),
+            Action::Reset,
+            false,
+        );
+        self.button(
+            [10., 230., 146., 46.],
+            lang.select(CANCEL),
+            Action::Cancel,
+            false,
+        );
+        self.button(
+            [168., 230., 154., 46.],
+            lang.select(APPLY),
+            Action::Apply,
+            true,
+        );
+    }
+
+    fn bindings(&mut self, player: &PlayerApp, lang: Language) {
+        let rows = player.settings.bindings();
+        let page = player.menu.page;
+        self.label([-322., -221., 644., 37.], lang.select(HINT), 16., DIM);
+        for (index, row) in rows.iter().enumerate().skip(page * PAGE).take(PAGE) {
+            let y = -174. + 55. * (index % PAGE) as f32;
+            let waiting = player.menu.listening == Some(index);
+            let label = if waiting {
+                lang.select(PRESS).to_owned()
+            } else {
+                row.label()
+            };
+            let mut name = row.name.clone();
+            for other in &row.others {
+                name.push_str(" / ");
+                name.push_str(other);
+            }
+            self.label(
+                [-322., y, 278., 47.],
+                &name,
+                17.,
+                if row.shared { WARNING } else { INK },
+            );
+            self.button([-36., y, 208., 44.], &label, Action::Bind(index), waiting);
+            if row.changed {
+                self.button(
+                    [183., y, 139., 44.],
+                    lang.select(RESET_ONE),
+                    Action::Revert(index),
+                    false,
+                );
+            }
+        }
+        let count = rows.len().div_ceil(PAGE);
+        if page > 0 {
+            self.button([111., 110., 52., 42.], "<", Action::Page(false), false);
+        }
+        if page + 1 < count {
+            self.button([270., 110., 52., 42.], ">", Action::Page(true), false);
+        }
+        if count > 1 {
+            self.label(
+                [192., 110., 78., 42.],
+                &format!("{} / {count}", page + 1),
+                17.,
+                INK,
+            );
+        }
+        if rows.iter().any(|r| r.shared) {
+            self.label([-322., 105., 417., 62.], lang.select(SHARED), 16., WARNING);
+        }
+    }
+}
+
+impl PlayerApp {
+    pub(super) fn modal(&self) -> bool {
+        self.settings.is_open() || self.awaiting_save_choice() || self.failed
+    }
+    pub(super) fn has_overlay(&self) -> bool {
+        self.modal()
+            || self.menu.stats
+            || self
+                .saved_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+            || self
+                .runner
+                .as_ref()
+                .is_some_and(|r| r.preferences_error().is_some())
+    }
+
+    pub(super) fn overlay(&self, size: [u32; 2]) -> Overlay {
+        let mut ui = Overlay::new(size, self.menu.focus);
+        let Some(runner) = &self.runner else {
+            return ui;
+        };
+        let lang = runner.preferences().language;
+        if self.failed {
+            ui.panel(640., 204.);
+            let msg = if self.diagnostics {
+                self.error.as_deref().unwrap_or_default()
+            } else {
+                lang.select([
+                    "游戏运行出错，请重新启动。",
+                    "遊戲執行錯誤，請重新啟動。",
+                    "A game error occurred. Please restart.",
+                    "エラーが発生しました。再起動してください。",
+                    "오류가 발생했습니다. 게임을 다시 시작하세요.",
+                    "Ошибка игры. Перезапустите игру.",
+                ])
+            };
+            ui.label([-280., -74., 560., 148.], msg, 18., WARNING);
+        } else if self.awaiting_save_choice() {
+            ui.prompt(lang, self.retry_failed, self.quit_after_save);
+        } else if let Some(prefs) = self.settings.values() {
+            ui.settings(self, prefs);
+        } else {
+            let notice = if runner.preferences_error().is_some() {
+                Some(settings_warning(lang).to_owned())
+            } else if self
+                .saved_at
+                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+            {
+                Some(saved_label(lang).to_owned())
+            } else if self.menu.stats {
+                Some(player_status(
+                    lang,
+                    runner.current_scene().as_deref(),
+                    self.frames,
+                    runner.world().len(),
+                ))
+            } else {
+                None
+            };
+            if let Some(text) = notice {
+                ui.item(
+                    [-300., -300., 600., 48.],
+                    &text,
+                    18.,
+                    INK,
+                    [0.014, 0.024, 0.041, 0.95],
+                    None,
+                );
+            }
+        }
+        ui
+    }
+}
+
+impl PlayerApp {
+    pub(super) fn hardware_key(
+        &mut self,
+        key: winit::keyboard::KeyCode,
+        pressed: bool,
+        repeat: bool,
+    ) {
+        if repeat || self.failed {
+            return;
+        }
+        let Some(code) = crate::keys::physical(key) else {
+            return;
+        };
+        if self.modal() {
+            if pressed {
+                self.menu_key(code);
+            }
+            return;
+        }
+        // 工程已使用 Esc 时保留动作，Shift+Esc 仍可打开设置。
+        let bound = self.input_map.as_ref().is_some_and(|map| {
+            map.actions
+                .values()
+                .chain(map.axes.values().flat_map(|a| [&a.negative, &a.positive]))
+                .flatten()
+                .any(|b| {
+                    matches!(b,Binding::Key(k) if *k==code)
+                        || matches!(b,Binding::Combo(c) if c.key==code)
+                })
+        });
+        let shift = self
+            .input
+            .gameplay()
+            .keys
+            .iter()
+            .any(|k| matches!(k, KeyCode::ShiftLeft | KeyCode::ShiftRight));
+        if pressed && code == KeyCode::Escape && (!bound || shift) {
+            if let Some(runner) = self.runner.as_mut() {
+                self.settings.open(runner);
+                self.input.lose_focus();
+                self.menu.reset();
+                self.last_update = None;
+                self.audio.clear();
+            }
+        } else if pressed && code == KeyCode::F3 && self.diagnostics && !bound {
+            self.menu.stats = !self.menu.stats;
+        } else {
+            self.input.key(code, pressed);
+        }
+    }
+
+    fn menu_key(&mut self, code: KeyCode) {
+        use KeyCode::*;
+        if let Some(index) = self.menu.listening {
+            if matches!(
+                code,
+                ShiftLeft | ShiftRight | AltLeft | AltRight | ControlLeft | ControlRight
+            ) {
+                return;
+            }
+            self.menu.listening = None;
+            if code != Escape {
+                self.settings.rebind(index, Some(code));
+            }
+            return;
+        }
+        if code == Escape {
+            if self.settings.is_open() {
+                self.activate(Action::Cancel);
+            }
+            return;
+        }
+        let ui = self.overlay(xgc_sim::DEFAULT_UI_VIEWPORT);
+        if ui.hits.is_empty() {
+            return;
+        }
+        let index = ui
+            .hits
+            .iter()
+            .position(|hit| Some(hit.action) == self.menu.focus);
+        let count = ui.hits.len();
+        match code {
+            ArrowLeft | ArrowRight if self.menu.focus == Some(Action::Volume) => {
+                if let Some(v) = self.settings.edit() {
+                    v.volume = if code == ArrowLeft {
+                        v.volume.saturating_sub(1)
+                    } else {
+                        (v.volume + 1).min(100)
+                    };
+                }
+            }
+            ArrowLeft | ArrowUp | Tab | ArrowDown | ArrowRight => {
+                let back = matches!(code, ArrowUp | ArrowLeft);
+                let next = if back {
+                    index.unwrap_or(0) + count - 1
+                } else {
+                    index.map_or(0, |i| i + 1)
+                };
+                self.menu.focus = Some(ui.hits[next % count].action);
+            }
+            Enter | Space => {
+                if let Some(i) = index {
+                    self.activate(ui.hits[i].action);
+                } else {
+                    self.menu.focus = Some(ui.hits[0].action);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn activate(&mut self, action: Action) {
+        self.menu.listening = None;
+        self.menu.pressed = None;
+        match action {
+            Action::Save(choice) => {
+                self.resolve_save(choice);
+                self.menu.reset();
+                self.last_update = None;
+            }
+            Action::Keys(keys) => {
+                self.menu.keys = keys;
+                self.menu.page = 0;
+            }
+            Action::Page(forward) => {
+                let max = self.settings.bindings().len().saturating_sub(1) / PAGE;
+                self.menu.page = if forward {
+                    (self.menu.page + 1).min(max)
+                } else {
+                    self.menu.page.saturating_sub(1)
+                };
+                self.menu.focus = None;
+            }
+            Action::Bind(index) => self.menu.listening = Some(index),
+            Action::Revert(index) => self.settings.rebind(index, None),
+            Action::Cancel => self.settings.cancel(),
+            Action::Apply => {
+                if let Some(runner) = self.runner.as_mut() {
+                    if self.settings.apply(runner, &mut self.input_map) {
+                        self.render_settings.1 =
+                            runner.preferences().render_quality(self.project_quality);
+                        self.quality_changed = true;
+                    }
+                }
+            }
+            Action::Reset if self.menu.keys => self.settings.reset_keys(),
+            Action::Reset | Action::Language(_) | Action::Quality(_) => {
+                if let Some(prefs) = self.settings.edit() {
+                    match action {
+                        Action::Language(l) => prefs.language = l,
+                        Action::Quality(q) => prefs.quality = q,
+                        _ => *prefs = Preferences::default(),
+                    }
+                }
+            }
+            Action::Volume => {}
+        }
+        if !self.modal() {
+            self.menu.reset();
+            self.last_update = None;
+            self.input.lose_focus();
+        }
+    }
+
+    pub(super) fn scroll(&mut self, delta: f32) {
+        if self.menu.keys && delta != 0. {
+            self.activate(Action::Page(delta < 0.));
+        }
+    }
+
+    fn drag_volume(&mut self, layout: &Overlay, x: f32) {
+        if let Some(v) = self.settings.edit() {
+            v.volume = (((x - layout.origin[0]) / layout.scale + 315.) / 6.3)
+                .round()
+                .clamp(0., 100.) as u8;
+        }
+    }
+
+    pub(super) fn hover(&mut self, size: [u32; 2], point: Option<[f32; 2]>) {
+        let Some(point) = point else {
+            self.menu.focus = None;
+            return;
+        };
+        let layout = self.overlay(size);
+        self.menu.focus = layout.hit(point);
+        if self.menu.pressed == Some(Action::Volume) {
+            self.drag_volume(&layout, point[0]);
+        }
+    }
+
+    pub(super) fn overlay_click(&mut self, layout: &Overlay, point: [f32; 2], pressed: bool) {
+        let hit = layout.hit(point);
+        self.menu.focus = hit;
+        if pressed {
+            self.menu.listening = None;
+            self.menu.pressed = hit;
+            if hit == Some(Action::Volume) {
+                self.drag_volume(layout, point[0]);
+            }
+        } else if let Some(action) = self.menu.pressed.take() {
+            if hit == Some(action) {
+                self.activate(action);
+            }
+        }
+    }
+}

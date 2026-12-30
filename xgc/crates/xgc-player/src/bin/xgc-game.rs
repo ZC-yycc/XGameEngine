@@ -58,7 +58,15 @@ mod windows {
     pub fn run(verify: bool) -> Result<(), String> {
         let app: GameLaunch = serde_json::from_slice(resource(10)?).map_err(|e| e.to_string())?;
         let icon = if app.icon {
-            Some(eframe::icon_data::from_png_bytes(resource(3)?).map_err(|err| err.to_string())?)
+            let mut reader = png::Decoder::new(resource(3)?)
+                .read_info()
+                .map_err(|e| e.to_string())?;
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels).map_err(|e| e.to_string())?;
+            Some(
+                winit::window::Icon::from_rgba(pixels, info.width, info.height)
+                    .map_err(|e| e.to_string())?,
+            )
         } else {
             None
         };

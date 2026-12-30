@@ -90,7 +90,7 @@ fn action_press_is_visible_for_one_step_while_axis_stays_held() {
     assert_eq!(fixture.velocity(), [0.0; 3]);
 }
 
-#[cfg(feature = "window-input")]
+#[cfg(feature = "editor-window")]
 #[test]
 fn short_window_press_survives_multiple_repaints_and_runs_once() {
     use egui::{Context, Event, Key, Modifiers, RawInput};
@@ -192,7 +192,7 @@ fn headless_input_snapshot_reaches_entity_key_and_mouse_api() {
     assert_eq!(fixture.velocity(), [0.0, 0.0, 0.0]);
 }
 
-#[cfg(feature = "window-input")]
+#[cfg(feature = "editor-window")]
 #[test]
 fn window_pointer_delta_and_wheel_reach_entity_mouse_api() {
     use egui::{Context, Event, Modifiers, MouseWheelUnit, Pos2, RawInput, Rect, Vec2};

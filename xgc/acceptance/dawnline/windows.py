@@ -1,7 +1,5 @@
 """向《破晓航线》独立程序的窗口投递实际输入，保留六语截图供人工复核。"""
 import argparse
-import ctypes as C
-from ctypes import wintypes as W
 import json
 import os
 from pathlib import Path
@@ -10,52 +8,16 @@ import shutil
 import sys
 import time
 
-from PIL import Image, ImageGrab
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "m3-mouse/scripts"))
 from verify import idle_ms, require, U, write
 from verify_close import test_window
 from verify_settings import settings, snapshot
+from window_capture import capture_client
 
 LANGUAGES = {
-    "zh-CN": (467, 185), "zh-TW": (640, 185), "en": (810, 185),
-    "ja": (467, 221), "ko": (640, 221), "ru": (810, 221),
+    "zh-CN": (416, 207), "zh-TW": (640, 207), "en": (865, 207),
+    "ja": (416, 264), "ko": (640, 264), "ru": (865, 264),
 }
-
-
-def capture(hwnd, guard, path, box=(32, 32, 380, 197)):
-    """只截本进程客户区的指定面板，遮挡时停止。"""
-    guard()
-    l, t, r, b = box
-    # 把面板移到屏幕左上角，避开桌面中间的其他应用弹窗。
-    frame, origin = W.RECT(), W.POINT()
-    require(U.GetWindowRect(hwnd, C.byref(frame)) and U.ClientToScreen(hwnd, C.byref(origin)),
-            "测试窗口边框定位失败")
-    x = frame.left - origin.x + 2 - l
-    y = frame.top - origin.y + 2 - t
-    require(U.SetWindowPos(hwnd, -1, x, y, 0, 0, 0x51), "测试窗口定位失败")
-    try:
-        time.sleep(0.3)
-        guard()
-        p = W.POINT()
-        require(U.ClientToScreen(hwnd, C.byref(p)), "客户区定位失败")
-        def covered():
-            for x in range(l, r, 9):
-                for y in range(t, b, 9):
-                    if U.GetAncestor(U.WindowFromPoint(W.POINT(p.x+x, p.y+y)), 2) != hwnd:
-                        return x, y
-
-        deadline = time.monotonic() + 2
-        while (point := covered()) is not None:
-            guard()
-            require(time.monotonic() < deadline, f"{path.name} 在 {point} 被遮挡，请用空闲桌面复核")
-            time.sleep(0.1)
-        ImageGrab.grab(bbox=(p.x+l, p.y+t, p.x+r, p.y+b)).save(path)
-        with Image.open(path) as saved:
-            saved.verify()
-    finally:
-        guard()
-        U.SetWindowPos(hwnd, 1, 8, 25, 0, 0, 0x11)
 
 
 def observe_save(path):
@@ -119,7 +81,7 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
         time.sleep(0.5)
 
     def forward(jumps):
-        # 截图后窗口回到底层，先等重绘，再开始计时。
+        # 等恢复游戏后的第一轮重绘，再开始计时。
         time.sleep(0.35)
 
         def until(t):
@@ -148,8 +110,8 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
             key(ord("D"), False)
         time.sleep(0.5)
 
-    def shot(name, *args):
-        capture(hwnd, guard, home / (name + ".png"), *args)
+    def shot(name, box=(32, 32, 380, 197)):
+        capture_client(hwnd, guard, home / (name + ".png"), box)
 
     def request_close():
         post(0x10)
@@ -166,20 +128,20 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
         click(615, 362)  # 保存并退出，旧档仍被占用
         shot(name + "-retry", dialog)
         require(slot.read_bytes() == before, "退出重试改变了旧档")
-        click(640, 404)  # 取消退出
+        click(640, 423)  # 取消退出
         shot(name + "-cancel", dialog)
         press(ord("E"))
         require(slot.read_bytes() == before, "取消退出丢失了待处理的快照")
         request_close()
         if skip:
-            click(660, 448)  # 明确不保存并退出
+            click(660, 484)  # 明确不保存并退出
             require(proc.wait(timeout=10) == 0, "放弃本次进度后未正常退出")
             require(slot.read_bytes() == before, "放弃本次写入时改变了旧档")
 
     def finish_with_locked_save(skip):
         # 在本轮新建的临时用户目录里打开旧档。Windows 不允许替换仍被占用的文件。
         before = slot.read_bytes()
-        dialog = (388, 196, 892, 524)
+        dialog = (320, 163, 960, 557)
         with slot.open("rb"):
             forward(3)
             press(0x1b)
@@ -191,7 +153,7 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
                     return
             elif not skip:
                 shot("save-failure", dialog)
-                # 截图会移动窗口。同点连续投递时曾只有第一次触发重试，
+                # 后台同点连续投递时曾只有第一次触发重试，
                 # 因此在按钮内分开取点，并用旧档字节和重开进度确认操作结果。
                 click(615, 378)
                 shot("retry-failure", dialog)
@@ -211,7 +173,7 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
         else:
             click(665, 378)
             saved(3)
-            shot("saved", (0, 0, 552, 43))
+            shot("saved", (320, 44, 960, 111))
             require("Ridge.json" in slot.read_text(encoding="utf8"), "重试保存了切场后的世界")
 
     # 简中逐段关闭，额外覆盖第二座信标和已经通关的存档。其余语言连续跳完后六段。
@@ -238,10 +200,10 @@ def run(exe, home, game_id, language, save_errors=False, close_errors=False):
                     time.sleep(0.1)
                 require(U.GetForegroundWindow() == hwnd, f"{language} 游戏未获得焦点，请在空闲桌面运行")
             if previous is None:
-                click(31, 11)
+                press(0x1b)
                 click(*LANGUAGES[language])
-                shot("settings", (362, 71, 918, 646))
-                click(840, 602)
+                shot("settings", (261, 37, 1019, 682))
+                click(884, 620)
                 saved(None)
                 shot("start")
                 shot("keys", (331, 615, 964, 713))

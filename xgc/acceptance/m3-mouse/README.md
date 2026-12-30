@@ -11,7 +11,7 @@
 
 ## 预览偏好
 
-沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试，核对三档 `general`、`keys`、`shared`、`bottom`。在 Ridge 把互动键改成 D，检查水平正向、底部停靠和单步。模拟退出、停止、写入失败及原地重试，确认作者输入表不变。核对 LanternHarbor 的 `player-general` 和 `player-keys` 各六张，检查每种文字、正负方向及取消按钮。
+沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试，核对三档 `general`、`keys`、`shared`、`bottom`。在 Ridge 把互动键改成 D，检查水平正向、底部停靠和单步。模拟退出、停止、写入失败及原地重试，确认作者输入表不变。独立播放器的六语截图见[玩家设置](../README.md#玩家设置)。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture play_settings_
