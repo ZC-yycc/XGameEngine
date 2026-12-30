@@ -418,3 +418,95 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+#[test]
+fn material_plan_save_cannot_overwrite_another_author_or_an_occupied_snapshot() {
+    let fixture = Project::new();
+    let source = fixture.path("single.json");
+    let spare = fixture.path("occupied.json");
+    let mut first = Agent::new();
+    let mut second = Agent::new();
+    save_world(&source, &load_world(&fixture.path(FIRST)).unwrap()).unwrap();
+    std::fs::write(&spare, b"reserved").unwrap();
+    load(&mut first, &source);
+    load(&mut second, &source);
+    for (who, id) in [(&mut first, 3), (&mut second, 4)] {
+        let plan = spawn(who, id);
+        result(who, "edit.apply", json!({"plan_id":plan}));
+    }
+    save(&mut first, &source);
+    assert_eq!(ids_on_disk(&source), [1, 3]);
+    let draft = result(&mut second, "world.snapshot", Json::Null);
+    let stale = response(&mut second, "world.save", json!({"path":source}));
+    assert_eq!(stale["error"]["code"], -32000, "过期快照被写回 {stale}");
+    assert_eq!(ids_on_disk(&source), [1, 3]);
+    assert_eq!(
+        response(&mut second, "world.save", json!({"path":spare}))["error"]["code"],
+        -32000
+    );
+    assert_eq!(std::fs::read(&spare).unwrap(), b"reserved");
+    assert_eq!(result(&mut second, "world.snapshot", Json::Null), draft);
+    let recovered = fixture.path("recovered.json");
+    save(&mut second, &recovered);
+    assert_eq!(ids_on_disk(&recovered), [1, 4]);
+    std::fs::remove_file(&source).unwrap();
+    let missing = response(&mut first, "world.save", json!({"path":source}));
+    assert_eq!(missing["error"]["code"], -32000);
+    assert!(!source.exists());
+}
+
+#[test]
+fn material_plan_preview_follows_commands_in_order() {
+    use xgc_world::{Command, Component, Material, Value, World};
+    let fixture = Project::new();
+    let path = fixture.path("materials.json");
+    let mut world = World::new();
+    let key = world.spawn((Material {
+        roughness: 0.25,
+        ..Default::default()
+    },));
+    let id = world.entity(key).unwrap();
+    save_world(&path, &world.world_data()).unwrap();
+    let mut agent = Agent::new();
+    load(&mut agent, &path);
+    let set = |value| Command::SetField {
+        entity: id,
+        component: Material::ID,
+        field: "roughness".into(),
+        value: Value::F64(value),
+    };
+    let plan = result(
+        &mut agent,
+        "edit.plan",
+        json!({"commands":[set(0.5),set(0.75)]}),
+    );
+    assert_eq!(plan["valid"], true, "{plan}");
+    let rows = &plan["preview"];
+    assert_eq!(rows[0]["before"], json!(Value::F64(0.25)));
+    assert_eq!(rows[0]["after"], json!(Value::F64(0.5)));
+    assert_eq!(rows[1]["before"], rows[0]["after"]);
+    assert_eq!(rows[1]["after"], json!(Value::F64(0.75)));
+    assert_eq!(plan["writes"]["scene"], false);
+    assert_eq!(plan["writes"]["project"], false);
+    assert_eq!(plan["writes"]["undoable"], true);
+}
+#[test]
+fn material_plan_read_only_load_and_review_leave_no_lock() {
+    let fixture = Project::new();
+    let lock = fixture.path(".xgc-project.lock");
+    if lock.exists() {
+        std::fs::remove_file(&lock).unwrap();
+    }
+    let mut author = Agent::new();
+    load(&mut author, &fixture.path(FIRST));
+    result(&mut author, "world.digest", Json::Null);
+    assert!(!lock.exists(), "纯读取不应新增项目文件");
+    let plan = result(
+        &mut author,
+        "edit.plan",
+        json!({"commands":[xgc_world::Command::Spawn{data:EntityData::new(EntityId::from_raw(10))}]}),
+    );
+    assert_eq!(plan["writes"]["project"], true);
+    assert_eq!(fixture.next_id(), 10);
+    assert!(!lock.exists());
+}

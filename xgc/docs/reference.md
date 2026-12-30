@@ -157,7 +157,7 @@ for line in p.stdout.splitlines():
 - `limit` 超限时按 `engine.describe.limits.query_max` 截断。`cursor` 优先于 `offset`，传入上一页的 `next_cursor` 并保持筛选条件。会话或世界版本变化后重新查询。
 - `include_defaults=false` 时，列描述里的 `default_rows` 记录使用默认值的半开区间。其余空值仍表示缺失。`compact` 格式按页编码，按列描述中的 `prefix` 或 `dictionary` 恢复非空值。
 - `world.get` 接受十进制字符串或整数 ID。找不到实体时返回 `entity: null`。
-- `world.load` 记录来源路径与文件原文，项目场景还要核对清单登记。`world.save` 显式保存场景草稿。`world.restore` 解除文件绑定，此后写回来源资产前须重新加载文件。
+- `world.load` 记录来源路径与文件原文，项目场景还要核对清单登记。`world.save` 按加载原文校验后写回，目标丢失或被修改会拒绝。导出到其他路径仅允许新文件，原绑定保持。`world.restore` 解除文件绑定，此后写回来源资产前须重新加载文件。
 
 **`edit.plan`** 接受 `commands` 数组，每条命令用单个命令名作为对象的键。实体 ID 使用十进制字符串，组件 ID 使用整数。以下为 XGame 入口场景中实体 12 的局部位置修改预览，`257` 是该场景 `core.transform` 的组件 ID。可通过 `world.get` 查询实际 ID。
 
@@ -166,6 +166,8 @@ for line in p.stdout.splitlines():
 ```
 
 - `SetField` 的 `field` 相对于组件，`value` 使用反射值编码。`AddComponent` 的 `component` 是含组件号和字段表的 `ComponentData`。`Spawn` 和 `Replace` 使用 `data` 传入 `EntityData`。完整类型见 `edit_plan.inputSchema`。
+- 普通世界计划的 `preview` 按命令顺序报告各次字段赋值的 `before`、`after`。联动开关变化时 `linked` 是字段名、旧值和新值组成的数组。核对 `valid` 和 `diagnostics` 后再提交。
+- `writes` 描述应用普通世界计划的影响。场景需另存，`scene` 为假，`save_target` 是当前绑定的文件或空值。`undoable` 表示能撤销世界修改。登记场景中生成实体时 `project` 和 `ids_reserved` 为真，提交会推进项目 ID 水位，撤销不退号。
 - 使用变换意图时传 `commands: []` 和 `transform` 对象。预览不会落盘，提交前检查诊断和版本。
 - 同一会话内用相同 `plan_id` 和 `idempotency_key` 重试 `edit.apply` 可取回原回执。键与计划不符会拒绝。
 

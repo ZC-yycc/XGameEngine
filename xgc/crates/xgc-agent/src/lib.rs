@@ -524,19 +524,27 @@ impl<'trust> Agent<'trust> {
         let preview: Vec<_> = plan
             .commands
             .iter()
-            .map(|command| match command {
+            .zip(self.world.preview_fields(plan))
+            .map(|(command,diff)| match command {
                 Command::SetField {
                     entity,
                     component,
                     field,
                     ..
-                } => json!({
+                } => {
+                    let mut row=json!({
                     "kind": "set_field",
                     "entity": entity.to_string(),
                     "component": component.0,
                     "field": field,
-                    "before": self.world.get_field(*entity, *component, field),
-                }),
+                    "before": diff.as_ref().map(|d|&d.before),
+                    "after": diff.as_ref().map(|d|&d.after),
+                    });
+                    if let Some(linked)=diff.and_then(|d|d.linked){
+                        row["linked"]=json!(linked);
+                    }
+                    row
+                },
                 Command::AddComponent { entity, component } => json!({
                     "kind": "add_component",
                     "entity": entity.to_string(),
@@ -567,8 +575,19 @@ impl<'trust> Agent<'trust> {
                 }),
             })
             .collect();
+        let undoable = plan.is_valid() && !plan.is_empty();
+        let claim = undoable
+            && self.project_scene().is_some()
+            && plan
+                .commands
+                .iter()
+                .any(|c| matches!(c, Command::Spawn { .. }));
         json!({
             "plan_id": plan_id,
+            "writes":{
+                "scene":false,"project":claim,"undoable":undoable,"ids_reserved":claim,
+                "save_target":self.document.as_ref().map(|d|d.baseline().0.to_string_lossy())
+            },
             "base_revision": plan.base_revision,
             "valid": plan.is_valid(),
             "commands": plan.len(),

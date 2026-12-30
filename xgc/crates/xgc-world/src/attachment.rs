@@ -202,7 +202,12 @@ impl World {
         inverse: &[Command],
     ) -> Result<AttachmentChanges, String> {
         let mut changes = AttachmentChanges::default();
-        for (command, undo) in commands.iter().zip(inverse) {
+        // 一次字段赋值可能有多条逆命令。只有 Replace 必须配对读取旧实体。
+        let mut replacements = inverse.iter().filter_map(|undo| match undo {
+            Command::Replace { data } => Some(data),
+            _ => None,
+        });
+        for command in commands {
             match command {
                 Command::AddComponent { entity, component }
                     if self.is_project_attachment(component.component) =>
@@ -220,9 +225,10 @@ impl World {
                 ),
                 Command::Despawn { entity } => changes.0.push(Change::Despawn(*entity)),
                 Command::Replace { data } => {
-                    let Command::Replace { data: before } = undo else {
-                        unreachable!("Replace 的逆命令须保留原数据");
-                    };
+                    let before = replacements
+                        .next()
+                        .filter(|old| old.id == data.id)
+                        .expect("Replace 的逆命令须保留原数据");
                     self.add_replace_changes(&mut changes.0, before, data);
                 }
                 Command::SetField { .. }

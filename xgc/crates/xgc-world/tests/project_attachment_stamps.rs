@@ -296,3 +296,39 @@ fn journal_replay_rebuilds_runtime_stamps_without_changing_replayed_state() {
     assert_eq!(world.world_data(), final_state);
     assert_ne!(live(&world), old);
 }
+#[test]
+fn material_plan_extra_undo_before_replace_keeps_attachment_pairing() {
+    use xgc_world::Material;
+    let mut world = loaded_world(0.0);
+    let kept = stamp(&world, SECOND, A);
+    let detached = stamp(&world, SECOND, B);
+    let before = world.state_hash();
+    let plan = world.plan(vec![
+        Command::AddComponent {
+            entity: FIRST,
+            component: ComponentData::from_component(&Material::default()),
+        },
+        Command::SetField {
+            entity: FIRST,
+            component: Material::ID,
+            field: "roughness".into(),
+            value: Value::F64(0.25),
+        },
+        Command::Replace {
+            data: entity(SECOND, &[A]),
+        },
+    ]);
+    let preview = world.preview_fields(&plan);
+    assert_eq!(
+        preview[1].as_ref().unwrap().linked,
+        Some(("roughness_override", Value::Bool(false), Value::Bool(true)))
+    );
+    assert_eq!(before, world.state_hash());
+    let applied = world.apply(&plan).unwrap();
+    assert_eq!(stamp(&world, SECOND, A), kept);
+    assert_eq!(world.f32_attachment_stamp(SECOND, B), None);
+    world.revert(&applied).unwrap();
+    assert_eq!(world.state_hash(), before);
+    assert_eq!(stamp(&world, SECOND, A), kept);
+    assert_ne!(stamp(&world, SECOND, B), detached);
+}

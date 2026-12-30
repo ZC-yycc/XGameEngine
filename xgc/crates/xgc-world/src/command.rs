@@ -12,6 +12,7 @@ use super::{ComponentData, EntityData, Journal, World};
 
 mod plan;
 mod replace;
+pub use plan::FieldPreview;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Command {
@@ -38,6 +39,31 @@ pub enum Command {
     Replace {
         data: EntityData,
     },
+}
+
+impl Command {
+    // 反射写入标量也会开启材质覆盖。预演和回滚必须识别同一个关联字段。
+    fn material_switch(&self) -> Option<(EntityId, &'static str)> {
+        use crate::{Component, Material};
+        let Self::SetField {
+            entity,
+            component,
+            field,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if *component != Material::ID {
+            return None;
+        }
+        let switch = match field.as_str() {
+            "roughness" => "roughness_override",
+            "metallic" => "metallic_override",
+            _ => return None,
+        };
+        Some((*entity, switch))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -132,8 +158,23 @@ impl World {
         let next_id = self.next_id;
         let mut inverse = Vec::with_capacity(plan.commands.len());
         for command in &plan.commands {
+            use crate::{Component, Material};
+            let inherited = command.material_switch().filter(|(entity, field)| {
+                self.get_field(*entity, Material::ID, field) == Some(Value::Bool(false))
+            });
             match self.execute_command(command, reverting) {
-                Ok(command) => inverse.push(command),
+                Ok(undo) => {
+                    // 逆序执行，先恢复标量，再还原覆盖开关。
+                    if let Some((entity, field)) = inherited {
+                        inverse.push(Command::SetField {
+                            entity,
+                            component: Material::ID,
+                            field: field.into(),
+                            value: Value::Bool(false),
+                        });
+                    }
+                    inverse.push(undo);
+                }
                 Err(error) => return Err(self.rollback_commands(&inverse, next_id, error)),
             }
         }

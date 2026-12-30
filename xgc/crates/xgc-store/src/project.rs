@@ -546,11 +546,20 @@ impl ProjectSession {
         replace_world_if_unchanged(&canonical, data, expected)
     }
 
-    /// 一次持锁完成恢复、场景登记复核和磁盘基准读取，避免载入尚未提交的内容。
+    /// 正常读取不创建锁。若读取跨过预制体事务，不能采纳可能已经回滚的中间态。
     pub fn load_scene_for_authoring(&self, scene: &str) -> Result<(PathBuf, WorldData, Vec<u8>)> {
-        let (_lock, current) = self.lock_current_project()?;
+        self.recover_prefab_apply()?;
+        let current = self.checked_authoring_manifest()?;
         let path = self.canonical_registered_scene(&current.manifest, scene)?;
         let (data, bytes) = load_world_with_bytes(&path)?;
+        let root = project_parent(&self.manifest_path);
+        if root.join(PROJECT_LOCK).try_exists()?
+            && (has_pending_prefab_apply(root)?
+                || fs::read(&path)? != bytes
+                || has_pending_prefab_apply(root)?)
+        {
+            return Err(StoreError::Format("场景读取期间项目已变化，请重试".into()));
+        }
         Ok((path, data, bytes))
     }
 
@@ -598,6 +607,14 @@ fn check_reserved_ids(data: &WorldData, manifest: &ProjectManifest, kind: &str) 
         )));
     }
     Ok(())
+}
+
+/// 即使已打开的快照被移除，原路径也不能退化为新建目标。
+pub fn matches_snapshot_location(canonical: &Path, requested: &Path) -> Result<bool> {
+    Ok(same_location(
+        canonical,
+        &resolved_location(&std::path::absolute(requested)?)?,
+    ))
 }
 
 fn resolved_location(path: &Path) -> Result<PathBuf> {

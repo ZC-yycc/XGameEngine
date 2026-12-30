@@ -122,6 +122,7 @@
 - [x] [Play Log 磁盘比对、源码刷新与外部编辑器定位](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 未解决脚本错误计数、清空历史与恢复步](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 来源、严重度、记录详情与双击返回](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
+- [x] [Material Editor 多选审阅、撤销与 MCP 保存对照](xgc/acceptance/m3-mouse/README.md#材质命令审阅)
 - [x] [Model Cache 视口驻留、预取失败重试与换场释放](xgc/acceptance/m3-mouse/README.md#视口模型驻留)
 - [x] [Scene Loading 候选场景、依赖检查与切关恢复](xgc/acceptance/m3-mouse/README.md#候选场景与切关)
 - [x] [Profiler 实窗提交、队列与首像素记录](xgc/acceptance/m3-mouse/README.md#实窗呈现记录)

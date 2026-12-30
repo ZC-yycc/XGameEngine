@@ -69,6 +69,20 @@ python -B -X utf8 xgc/acceptance/s5/test_streaming.py
 - 三档核对 `failed` 到 `recovered`。损坏的模型进入冷却，用 Fir.glb 修复后手动重试，确认 2592 字节的模型已交付 GPU，视口中的立方体不变。核对 `filter`、`cache-right` 与 `cache-max`，复制结果须为完整模型引用。Dawnline 的 `summit-cache` 对照切换后的八个驻留模型。
 - 检查最大化期间单步切入空世界，恢复后旧 CPU 和 GPU 项均为零。在设备交接前反复切换，上一代后台任务和缓存均不得交付给下一代。原预算按 [S5 归档和恢复条件](../s5/README.md#恢复采集)独立判断。
 
+## 材质命令审阅
+
+沿用[切关](#候选场景与切关)的截图目录和线程设置。使用临时工程，从根目录运行。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-world --test material_snapshot --test project_attachment_stamps
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-agent --test project_authoring --test mcp_project_components
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture material_plan_ inspector_mixed_
+```
+
+[双入口操作](../../crates/xgc-editor/src/app/hierarchy_tests/material_plan.rs)在两个同源工程选 #13、#14，把界面复制的命令原样送入 MCP。加载、分页查询、计划均不得创建锁。检查金属度与覆盖位、相同键重试的回执、一次撤销及重做，保存后逐字节比较两文件并重开。统计从加载到保存的 JSON-RPC 响应长度，不含换行。核对[实测结果](../../../Docs/决策记录.md)。另测过期独立快照、目标占用和删除、连续写同一字段、回滚后保持继承、换选与取消。
+
+三档核对 `menu`、`input`、`review`、`right`、`max`、`conflict`、`applied`。关闭后找回审阅，外部修改阻止应用，恢复原文后重试。应用只动内存，另行保存才修改场景。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

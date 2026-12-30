@@ -16,14 +16,71 @@ struct Planner<'a> {
     path_targets: HashSet<EntityId>,
 }
 
-impl World {
-    pub fn plan(&self, mut commands: Vec<Command>) -> Plan {
-        let mut planner = Planner {
-            world: self,
+/// 字段经过实际组件写入和精度转换后的结果。关联开关只在变化时列出。
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct FieldPreview {
+    pub before: Value,
+    pub after: Value,
+    pub linked: Option<(&'static str, Value, Value)>,
+}
+
+impl<'a> Planner<'a> {
+    fn new(world: &'a World) -> Self {
+        Self {
+            world,
             staged: HashMap::new(),
             dead: HashSet::new(),
             path_targets: HashSet::new(),
+        }
+    }
+
+    fn preview(&mut self, command: &Command) -> Option<FieldPreview> {
+        let Command::SetField {
+            entity,
+            component,
+            field,
+            value,
+        } = command
+        else {
+            // 增删组件、生成和替换也影响后续字段的起点。
+            self.check(command).ok()?;
+            return None;
         };
+        let (_, column) = self
+            .stage(*entity)
+            .ok()?
+            .components
+            .iter_mut()
+            .find(|(id, _)| id == component)?;
+        let switch = command
+            .material_switch()
+            .and_then(|(_, name)| Some((name, column.read_field(0, name)?)));
+        let before = column.write_field(0, field, value).ok()?;
+        let after = column.read_field(0, field)?;
+        let linked = switch.and_then(|(name, old)| {
+            let new = column.read_field(0, name)?;
+            (old != new).then_some((name, old, new))
+        });
+        Some(FieldPreview {
+            before,
+            after,
+            linked,
+        })
+    }
+}
+
+impl World {
+    /// 只在作者请求预览时复制涉及的实体，普通模拟命令不产生额外快照。
+    pub fn preview_fields(&self, plan: &Plan) -> Vec<Option<FieldPreview>> {
+        let mut planner = Planner::new(self);
+        plan.commands
+            .iter()
+            .map(|command| planner.preview(command))
+            .collect()
+    }
+
+    pub fn plan(&self, mut commands: Vec<Command>) -> Plan {
+        let mut planner = Planner::new(self);
         if commands.len() > 1 {
             // 同一计划可先增删列表项目，再写其中一项。只为用到路径的实体预演写入，
             // 普通脚本标量命令仍然直接在当前组件上做只读校验。

@@ -58,7 +58,7 @@ pub use character_components::{
     SNAP_TO_GROUND_DEFAULT, SNAP_TO_GROUND_MAX, STEP_OFFSET_DEFAULT,
 };
 pub use collision::CollisionEvent;
-pub use command::{Applied, Command, Plan};
+pub use command::{Applied, Command, FieldPreview, Plan};
 pub use components::{CollisionLayer, GlobalTransform, Name, Parent, Transform, Velocity};
 pub use cutscene::{BurstCue, CameraCut, Cutscene, CutsceneTracks, EventCue};
 use data::ComponentFactory;

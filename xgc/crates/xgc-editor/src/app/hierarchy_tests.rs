@@ -31,6 +31,7 @@ mod lighting;
 mod loading;
 mod locate;
 mod marquee;
+mod material_plan;
 mod materials;
 mod mixed;
 mod models;

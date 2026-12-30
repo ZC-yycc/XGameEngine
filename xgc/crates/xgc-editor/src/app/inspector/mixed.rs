@@ -319,6 +319,19 @@ impl EditorApp<'_> {
         let state = &self.state;
         let world = state.world();
         let scope = ui.make_persistent_id(("shared-fields", state.path(), ids));
+        if ids.iter().all(|id| {
+            world
+                .key(*id)
+                .and_then(|k| world.get::<Material>(k))
+                .is_some()
+        }) && ui
+            .button("Edit Materials")
+            .on_hover_text("Compare material changes for the whole selection")
+            .clicked()
+        {
+            self.open_tab(crate::app::windows::Tab::MaterialPlan);
+            return true;
+        }
         let transform = selection::controls(ui, scope);
         ui.push_id(scope, |ui| {
             let mut query = ui

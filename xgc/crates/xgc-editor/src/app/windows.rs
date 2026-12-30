@@ -11,6 +11,7 @@ mod docking;
 mod layout;
 mod lighting;
 mod loading;
+mod material_plan;
 mod mixer;
 mod panels;
 mod project;
@@ -36,6 +37,7 @@ pub(super) enum Tab {
     Curves,
     Timeline,
     Loading,
+    MaterialPlan,
     PrefabReview,
     Placement,
     Projects,
@@ -72,6 +74,7 @@ impl Tab {
             Self::Curves => "Particle Curves",
             Self::Timeline => "Timeline",
             Self::Loading => "Scene Loading",
+            Self::MaterialPlan => "Material Editor",
             Self::PrefabReview => "Prefab Review",
             Self::Placement => "Prefab Placement",
             Self::Copy => "Save Project As",
@@ -108,6 +111,7 @@ pub(super) struct Windows {
     curves: curves::Panel,
     timeline: timeline::Panel,
     models: loading::View,
+    materials: material_plan::Panel,
     pub(super) particle_draft: Option<super::inspector::ParticleDraft>,
     monitor: Option<Box<project::ControllerMonitor>>,
     draft: Option<project::Draft>,
@@ -191,6 +195,12 @@ impl Windows {
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {
+        if self.materials.pending() {
+            return Some((
+                Tab::MaterialPlan,
+                "Apply or cancel the material review first",
+            ));
+        }
         if self.particle_draft.is_some() {
             return Some((Tab::Curves, "Apply or cancel the particle draft first"));
         }
@@ -251,6 +261,7 @@ impl Windows {
         self.curves = Default::default();
         self.timeline = Default::default();
         self.models = Default::default();
+        self.materials = Default::default();
         self.monitor = None;
         self.draft = None;
         self.picker = None;
@@ -323,6 +334,7 @@ impl EditorApp<'_> {
     pub(super) fn window_menu(&mut self, ui: &mut Ui) {
         ui.menu_button("Window", |ui| {
             ui.set_min_width(386.);
+            ui.spacing_mut().item_spacing.y = 2.;
             // 常用窗口保持同一列宽，给 720p 下的布局操作留出点击区域。
             let entry = |ui: &mut Ui, text: &str, enabled, selected| {
                 ui.add_enabled(
@@ -391,6 +403,10 @@ impl EditorApp<'_> {
                 (
                     Tab::Loading,
                     "Prepare and activate scenes in the Play world",
+                ),
+                (
+                    Tab::MaterialPlan,
+                    "Review selected material changes and copy an MCP edit plan",
                 ),
             ]
             .chunks(2)
@@ -521,6 +537,7 @@ impl EditorApp<'_> {
                             | Tab::Curves
                             | Tab::Timeline
                             | Tab::Loading
+                            | Tab::MaterialPlan
                             | Tab::Projects
                             | Tab::Copy
                     ) {

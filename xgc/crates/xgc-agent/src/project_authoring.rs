@@ -6,7 +6,10 @@ use serde_json::{json, Value as Json};
 use xgc_base::{plugin_metadata::NativePluginDeclaration, scene_catalog::SceneFile, EntityId};
 use xgc_host::prefab::{load_instance_prefab, ProjectPrefabs};
 use xgc_reflect::ComponentId;
-use xgc_store::{load_world_with_bytes, save_snapshot_with_bytes, ProjectSession};
+use xgc_store::{
+    create_snapshot, load_world_with_bytes, project::matches_snapshot_location,
+    save_snapshot_if_unchanged, ProjectSession,
+};
 use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
 
 use crate::{finite_vec3, required_str, required_u64, Agent};
@@ -130,20 +133,7 @@ impl Agent<'_> {
         if plan.is_empty() {
             return Ok(self.plan_preview(&plan, None));
         }
-        // 局部变换可能生成多条派生命令，不能假定第一条就是用户选定的字段。
-        let values: Vec<_> = plan
-            .commands
-            .iter()
-            .map(|command| match command {
-                Command::SetField { value, .. } => json!(value),
-                _ => unreachable!("字段还原只生成 SetField"),
-            })
-            .collect();
-        let mut response = self.store_plan(plan);
-        for (i, after) in values.into_iter().enumerate() {
-            response["preview"][i]["after"] = after;
-        }
-        Ok(response)
+        Ok(self.store_plan(plan))
     }
 
     pub(super) fn plan_prefab_revert(&mut self, params: &Json) -> Result<Json, String> {
@@ -226,32 +216,27 @@ impl Agent<'_> {
         let path = required_str(params, "path")?;
         let target = Path::new(path);
         let data = self.world.world_data();
-        let binding = match &mut self.document {
+        match &mut self.document {
             Some(SceneDocument::Registered(binding))
                 if binding
                     .session
                     .matches_scene_location(&binding.scene, &binding.path, target)
                     .map_err(|err| err.to_string())? =>
             {
-                Some(binding)
+                binding.bytes = binding
+                    .session
+                    .save_scene_if_unchanged(&binding.scene, &binding.path, &data, &binding.bytes)
+                    .map_err(|err| err.to_string())?;
             }
-            _ => None,
-        };
-        if let Some(binding) = binding {
-            binding.bytes = binding
-                .session
-                .save_scene_if_unchanged(&binding.scene, &binding.path, &data, &binding.bytes)
-                .map_err(|err| err.to_string())?;
-        } else {
-            let bytes = save_snapshot_with_bytes(target, &data).map_err(|err| err.to_string())?;
-            if let Some(SceneDocument::Standalone {
-                path,
-                bytes: baseline,
-            }) = &mut self.document
+            Some(SceneDocument::Standalone { path, bytes })
+                if matches_snapshot_location(path, target).map_err(|err| err.to_string())? =>
             {
-                if target.canonicalize().is_ok_and(|saved| saved == *path) {
-                    *baseline = bytes;
-                }
+                *bytes = save_snapshot_if_unchanged(path, &data, bytes)
+                    .map_err(|err| err.to_string())?;
+            }
+            _ => {
+                // 导出不改原文档的绑定，也不替用户覆盖从未加载的文件。
+                create_snapshot(target, &data).map_err(|err| err.to_string())?;
             }
         }
         Ok(json!({

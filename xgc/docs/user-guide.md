@@ -389,6 +389,13 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 3. 右键点成员，选**Show Source Asset**。资源浏览器只显示对应的文件，可点**Copy Path**。按 Esc 或点**Back to Assets**回到先前的资源视图。查看来源不会填入放置路径。
 4. 警告图标表示来源或对比有问题。悬停查看原因。修复文件后点资源浏览器的 **Refresh** 或再次定位。查看待新增成员和完整的写回范围，请点 **Apply** 打开预览。
 
+### 批改场景对象的材质
+
+1. 停止试玩，解锁 Inspector。在 Hierarchy 中选中带材质的对象，打开 **Window → Material Editor**。多选后也可点 Inspector 的 **Edit Materials**。
+2. 选 **Roughness**、**Metallic** 或 **Base Color**，设置统一值。前两项勾选 **Inherit** 时保留存储数值，着色时使用材质资产或模型的值。基色按 RGBA 分量设置，和资源颜色相乘。这里只改场景组件。
+3. 点 **Review Changes** 核对场景、版本、对象编号、字段和覆盖开关。相同的项会跳过。关页后从 Window 找回。点 **Cancel Review** 返回调整。改选或场景改变时先取消审阅再重新核对。磁盘冲突时保留草稿，先另存副本或处理外部修改。
+4. 点 **Apply to Draft**，整批可用一次 `Ctrl+Z` 撤销。按 `Ctrl+S` 保存场景。要在另一个会话执行，审阅时点 **Copy Commands**，在目标场景中用 [edit_plan](reference.md) 重新检查目标和版本，单独提交。
+
 ### 给 Ground 换材质并检查引用
 
 1. [另存 XGame](#识别和另存工程)，打开 `showcase`，在 Hierarchy 选 `Ground`（编号 `#12`）。展开 Inspector 的 `render.material`，点第一行的 **Concrete.mat**。也可以在属性栏搜索 `render.material`。
