@@ -33,6 +33,28 @@ class NativeWindowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(altered, group)
 
+    def test_profile_keeps_display_holes_and_uses_original_frame_numbers(self):
+        import profile_export
+        profile = profile_export.report(EVIDENCE / "continuity.zip", "continuous-1.log")
+        frames = profile["frames"]
+        self.assertEqual(len(frames), 60)
+        with ZipFile(EVIDENCE / "continuity.zip") as archive:
+            log = archive.read("continuous-1.log").decode("utf8")
+            receipt = json.loads(archive.read("receipt.json"))
+        self.assertEqual(profile["binary"], receipt["binary_sha256"])
+        self.assertEqual(profile["log"], receipt["runs"]["continuous-1.log"]["sha256"])
+        pairs = re.findall(r"(?m)^s6 display_frame=(\d+) .*?first_pixel_out=(\d+)", log)
+        self.assertEqual(len(pairs),len(frames))
+        for row, (index, pixel) in zip(frames, pairs):
+            self.assertEqual(row["present_id"], int(index)+1)
+            self.assertEqual(row["pixel"] is not None,int(pixel)>0)
+            self.assertGreater(row["gpu"],0)
+            self.assertGreater(row["update"],0)
+        self.assertTrue(any(row["pixel"] is None for row in frames))
+        self.assertTrue(any(row["pixel"] for row in frames))
+        with self.assertRaises(ValueError):
+            profile_export.report(EVIDENCE / "continuity.zip", "absent.log")
+
     def test_baseline_cannot_replace_editor(self):
         with self.assertRaises(ValueError):
             inspect(self.logs["base"], "head")

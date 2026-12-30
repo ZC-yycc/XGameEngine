@@ -33,6 +33,18 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 三档核对 `gpu`、`gpu-right`、`gpu-max` 和 `gpu-warm`。首次重建缓存应有读盘、解码与上传，热帧没有模型读盘。前一帧不能出现后一帧的 GPU 结果。外部时间戳查询未结束时保留原查询并提示重试，禁用时间戳的设备应明确缺项。1280 宽时右侧停靠后，从 Game 的 Tabs 旁点击关闭，按钮不能独占第二行。固定机位交替开关采样，比较[重绘开销](../../../Docs/决策记录.md)。
 
+## 实窗呈现记录
+
+沿用[游戏统计](#游戏统计与选帧)的环境，选用空的项目外输出目录。从仓库根目录运行。导出器核验[原始采集](../s6/README.md#桌面首像素输出)后新建 JSON，不覆盖已有文件。也可指定其他带完整阶段校时的原始归档及其中的日志名。
+
+```powershell
+python -B -X utf8 xgc/acceptance/test_window.py
+python -B -X utf8 xgc/acceptance/profile_export.py xgc/acceptance/s6/evidence/window-20261228/continuity.zip continuous-1.log "$env:XGC_WINDOWS_OUTPUT/probe.json"
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored profile_display_
+```
+
+三档核对 `first`、`missing`、`peak`、`display-right`、`display-max` 及 `recovery`。缺测帧、超限区间与[逐帧复算](../../../Docs/决策记录.md)一致。关闭再打开保留选择，读入截断副本保留上次报告，修复后可重新读取。返回现场时仍停在原帧。另测编号重复、时间倒序、缺失身份及计数不匹配。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

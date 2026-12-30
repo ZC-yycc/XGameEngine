@@ -46,6 +46,7 @@ mod physics;
 mod placement;
 mod play_controls;
 mod play_diagnostics;
+mod presentation;
 mod preview_boundary;
 mod profile_gpu;
 mod project_copy;

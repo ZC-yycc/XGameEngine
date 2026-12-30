@@ -8,6 +8,7 @@ use std::{
 use xgc_render::{RenderStats, Renderer};
 
 pub(super) mod device;
+mod display;
 mod steps;
 use crate::resource_ops::Binding;
 use xgc_base::EntityId;
@@ -41,6 +42,7 @@ struct Frame {
 #[derive(Default)]
 pub(super) struct Stats {
     device: device::Device,
+    display: display::Trace,
     sequence: u64,
     frames: VecDeque<Frame>,
     selected: Option<usize>,
@@ -205,6 +207,16 @@ impl Stats {
             }
             if profile {
                 self.device_button(ui);
+                if ui
+                    .button("Display Trace")
+                    .on_hover_text("Inspect a separate S6 window capture. Live capture will pause.")
+                    .clicked()
+                {
+                    self.display.open = true;
+                    if !self.stopped {
+                        self.hold();
+                    }
+                }
                 if ui.button("Clear").clicked() {
                     self.clear();
                     self.stopped = true;
@@ -327,6 +339,13 @@ impl Stats {
         state: &EditorState,
         locate: &mut Option<(EntityId, Binding)>,
     ) -> bool {
+        if profile && self.display.open {
+            if !self.stopped {
+                self.hold();
+            }
+            self.display.show(ui);
+            return false;
+        }
         let switch = self.controls(ui, profile);
         ui.separator();
         if let Some(reason) = self.reason {

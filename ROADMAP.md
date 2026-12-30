@@ -122,6 +122,7 @@
 - [x] [Play Log 磁盘比对、源码刷新与外部编辑器定位](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 未解决脚本错误计数、清空历史与恢复步](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
 - [x] [Play Log 来源、严重度、记录详情与双击返回](xgc/acceptance/m3-mouse/README.md#play-诊断与热重载)
+- [x] [Profiler 实窗提交、队列与首像素记录](xgc/acceptance/m3-mouse/README.md#实窗呈现记录)
 - [x] [Profiler 单帧设备时间戳与模型读盘、解码、上传](xgc/acceptance/m3-mouse/README.md#设备与模型采样)
 - [x] [Profiler 固定步分段计时与回调定位](xgc/acceptance/m3-mouse/README.md#固定步采样)
 - [x] [Stats 双视图统计、冻结与 Profiler 逐帧检查](xgc/acceptance/m3-mouse/README.md#游戏统计与选帧)

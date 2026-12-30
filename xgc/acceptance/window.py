@@ -372,10 +372,13 @@ def display(text, hwnd, data, gpu_ends):
         data["longer_after_queue"].append(longer_after_queue)
         data["min_after_queue"].append(min(data["queue_to_output_lower"]))
 
+    return bounds
 
-def inspect(raw, group):
+
+def detailed(raw, group):
     text = raw.decode("utf-8").replace("\r\n", "\n")
     data = defaultdict(list)
+    bounds = []
     pid, hwnd, adapter = surface(text, group, data)
     if group == "act":
         actions(text, hwnd, data)
@@ -383,7 +386,7 @@ def inspect(raw, group):
         require("s6 action" not in text, "稳态组混入操作")
         ends = gpu(text, data)
         if group in ("display", "stages", *DISPLAY_GROUPS):
-            display(text, hwnd, data, None if group == "display" else ends)
+            bounds = display(text, hwnd, data, None if group == "display" else ends)
             # 历史阶段采集没有原生模式记录，不能加入呈现模式配对。
             rows = [s for s in text.splitlines() if s.startswith("s6 vk_present_mode=")]
             if group in DISPLAY_GROUPS or rows:
@@ -392,6 +395,11 @@ def inspect(raw, group):
                 images = data["images"][0]
                 require(images >= 2 and rows == [f"s6 vk_present_mode={native} min_images=2 images={images}"],
                         "实际 Vulkan 呈现模式、图像数或在途帧请求不符")
+    return pid, adapter, data, bounds
+
+
+def inspect(raw, group):
+    pid, adapter, data, _ = detailed(raw, group)
     return pid, adapter, {k: percentile(v, 99) for k, v in data.items()}
 
 
