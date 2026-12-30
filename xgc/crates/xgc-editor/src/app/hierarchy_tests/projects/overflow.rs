@@ -1,4 +1,5 @@
 //! 拥挤时仍应看得见当前工具和草稿，切换只作用于指针所在的组。
+use super::super::focus::tap;
 use super::{click, egui, fs, static_project, text, visible_text, EditorState, HierarchyUi};
 use crate::app::{windows::Tab, EditorApp};
 
@@ -193,6 +194,89 @@ fn crowded_tabs_escape_retry_and_enter_only_open_unambiguous_matches() {
 }
 
 #[test]
+fn crowded_tabs_unresolved_enter_keeps_delete_and_letters_in_search() {
+    use super::super::key;
+    use egui::Key;
+    for (query, rest, expected) in [("scen", "e", "scene"), ("missing", "e", "missinge")] {
+        let tmp = static_project();
+        let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+        let id = ui
+            .app
+            .state
+            .entities()
+            .iter()
+            .find(|e| e.id.raw() == 22)
+            .unwrap()
+            .id;
+        ui.app.state.select(Some(id));
+        let before = ui.app.state.world().world_data();
+        let mode = ui.app.gizmo_mode;
+        many(&mut ui.app);
+        click(&mut ui, "New scene name (optional)");
+        ui.frame(vec![egui::Event::Paste("行星".into())]);
+        click(&mut ui, "All Tabs");
+        ui.frame(vec![]);
+        ui.frame(vec![egui::Event::Text(query.into())]);
+        ui.frame(tap(Key::Enter));
+        let screen = ui.frame(vec![]);
+        text(&screen, query);
+        ui.frame(tap(Key::Delete));
+        assert_eq!(
+            ui.app.state.selected(),
+            Some(id),
+            "{query} 回车后 Delete 影响了场景选择"
+        );
+        assert_eq!(ui.app.state.world().world_data(), before);
+        ui.frame(vec![key(Key::E), egui::Event::Text(rest.into())]);
+        assert_eq!(ui.app.gizmo_mode, mode, "搜索时误切了场景工具");
+        let screen = ui.frame(vec![]);
+        assert!(
+            visible_text(&screen, expected).is_some(),
+            "按 Enter 后不能续写 {expected}"
+        );
+        ui.frame(tap(Key::Escape));
+        let screen = ui.frame(vec![]);
+        text(&screen, "行星");
+        assert!(visible_text(&screen, expected).is_none());
+        assert_eq!(ui.app.state.selected(), Some(id));
+        assert!(!ui.app.state.is_dirty());
+    }
+}
+
+#[test]
+fn window_menu_keeps_keyboard_away_from_selected_scene_object() {
+    use egui::Key;
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    let id = ui.app.state.entities()[1].id;
+    ui.app.state.select(Some(id));
+    let mode = ui.app.gizmo_mode;
+    let before = ui.app.state.world().world_data();
+    for (menu, entry) in [("Window", "Arrange Panels"), ("View", "Shading")] {
+        click(&mut ui, menu);
+        text(&ui.frame(vec![]), entry);
+        ui.frame(tap(Key::Delete));
+        assert_eq!(
+            ui.app.state.world().world_data(),
+            before,
+            "{menu} 弹出时误删场景实体"
+        );
+        assert_eq!(
+            ui.app.state.selected(),
+            Some(id),
+            "{menu} 弹出时误删场景实体"
+        );
+        ui.frame(tap(Key::E));
+        assert_eq!(ui.app.gizmo_mode, mode);
+        ui.frame(tap(Key::Escape));
+        assert!(visible_text(&ui.frame(vec![]), entry).is_none());
+        assert_eq!(ui.app.state.selected(), Some(id), "{menu} 收起时误清选择");
+        assert!(!ui.app.state.is_dirty());
+    }
+    ui.frame(tap(Key::E));
+    assert_ne!(ui.app.gizmo_mode, mode);
+}
+
+#[test]
 #[ignore = "需要 GPU、XGC_SAVE_PROJECT 同级的 Dawnline 和 XGC_WINDOWS_OUTPUT"]
 fn crowded_tabs_at_three_widths() {
     use super::super::gpu::{frames_at, press};
@@ -209,6 +293,24 @@ fn crowded_tabs_at_three_widths() {
         app.enable_layouts(layout.clone());
         let before = app.state.world().world_data();
         let shot = |name: &str| out.join(format!("{name}-{w}.png"));
+        press(w, &mut frame, &mut app, "Hood", None);
+        let selected = app.state.selected().unwrap();
+        let tool = app.gizmo_mode;
+        press(w, &mut frame, &mut app, "Window", Some(&shot("selected")));
+        frame(&mut app, vec![], None);
+        let menu = frame(&mut app, vec![], None).0;
+        text(&menu, "Arrange Panels");
+        frame(&mut app, tap(egui::Key::Delete), None);
+        frame(&mut app, tap(egui::Key::E), None);
+        let menu = frame(&mut app, vec![], Some(&shot("protected"))).0;
+        text(&menu, "Arrange Panels");
+        assert_eq!(app.gizmo_mode, tool);
+        assert_eq!(app.state.world().world_data(), before);
+        assert_eq!(app.state.selected(), Some(selected));
+        frame(&mut app, tap(egui::Key::Escape), None);
+        let normal = frame(&mut app, vec![], Some(&shot("dismissed"))).0;
+        assert!(visible_text(&normal, "Arrange Panels").is_none());
+        assert_eq!(app.state.selected(), Some(selected));
         for label in ["Preferences", "Dock Left"] {
             press(w, &mut frame, &mut app, label, None);
         }
@@ -274,7 +376,12 @@ fn crowded_tabs_at_three_widths() {
             })
             .unwrap();
         assert!(badge.1.contains(badge.0), "Draft 提示被裁切 {badge:?}");
+        frame(&mut app, tap(egui::Key::Enter), None);
+        frame(&mut app, tap(egui::Key::Delete), None);
+        assert_eq!(app.state.selected(), Some(selected));
+        assert_eq!(app.state.world().world_data(), before);
         frame(&mut app, vec![egui::Event::Text(" list".into())], None);
+        text(&frame(&mut app, vec![], None).0, "scene list");
         press(
             w,
             &mut frame,

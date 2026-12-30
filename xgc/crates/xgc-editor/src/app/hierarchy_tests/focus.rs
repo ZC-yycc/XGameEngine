@@ -3,7 +3,7 @@ use super::{egui, key, text, EditorApp, EditorState, EntityId};
 use crate::gizmo::project;
 use std::path::PathBuf;
 
-fn tap(key_code: egui::Key) -> Vec<egui::Event> {
+pub(super) fn tap(key_code: egui::Key) -> Vec<egui::Event> {
     let mut release = key(key_code);
     if let egui::Event::Key { pressed, .. } = &mut release {
         *pressed = false;

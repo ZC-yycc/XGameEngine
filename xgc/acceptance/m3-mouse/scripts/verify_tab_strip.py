@@ -68,7 +68,7 @@ def main():
         require(prefs.getpixel((12, 83)) == (25, 93, 161), "末尾不能切回首项")
         click(483, 91)
         require(image("search").getpixel((517, 115)) == (23, 25, 29), "未打开搜索，停止投键")
-        type_keys("zzzzz")
+        type_keys("zzzz\rz")
         missing = image("missing")
         require(missing.getpixel((517, 115)) == (23, 25, 29), "无匹配时搜索框消失")
         type_keys("\x1b")
@@ -85,7 +85,7 @@ def main():
         ink = [y for y in range(184, 214)
                if any(gold(results.getpixel((x, y))) for x in range(600, 670))]
         require(len(ink) >= 11, f"第三个匹配项未露出完整的 Draft，只有 {len(ink)} 行")
-        type_keys(" list\r")
+        type_keys("\r list\r")
         restored = image("restored")
         require(restored.getpixel((217, 83)) == (25, 93, 161), "未找回原页签")
         require(ImageChops.difference(draft.crop(field), restored.crop(field)).getbbox() is None,
@@ -97,11 +97,31 @@ def main():
         cancelled = image("cancel")
         require(not any(gold(cancelled.getpixel((x, y))) for x in range(475, 590)
                         for y in range(698, 715)), "没有取消场景草稿")
+        click(151, 117)  # Show Hierarchy
+        click(74, 213)  # Hood
+        selected = image("selected")
+        row = (12, 201, 185, 225)
+        require(selected.getpixel((160, 209)) == (25, 93, 161), "没有选中 Hood")
+        click(1236, 54)
+        opened = image("menu")
+        panel = (920, 130, 1260, 650)
+        require(ImageChops.difference(opened.crop(panel), selected.crop(panel)).getbbox(),
+                "Window 菜单没有展开，停止投键")
+        type_keys("\x2e")  # VK_DELETE
+        pressed = image("delete")
+        require(ImageChops.difference(pressed.crop(row), opened.crop(row)).getbbox() is None,
+                "菜单内按 Delete 后选中对象发生了变化")
+        type_keys("\x1b")
+        closed = image("closed")
+        require(ImageChops.difference(closed.crop(row), opened.crop(row)).getbbox() is None,
+                "Esc 关闭菜单时丢失选择")
+        require(ImageChops.difference(closed.crop(panel), selected.crop(panel)).getbbox() is None,
+                "未回到原 Inspector")
         post(0x10)
         require(proc.wait(timeout=12) == 0, "没有正常退出测试进程")
     require(snapshot(source) == before and snapshot(project) == copy and path.read_bytes() == saved,
             "工程或个人布局发生写入")
-    print("20 tabs, typed draft, wrapped, retried, restored, protected and cancelled")
+    print("20 tabs, typed draft, wrapped, retried, restored, protected and cancelled; Window keys preserved selection")
     print("unchanged", len(before), len(copy))
 
 

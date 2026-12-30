@@ -180,8 +180,12 @@ impl Windows {
             if matches.is_empty() {
                 ui.colored_label(MUTED, "No matching tabs");
             }
-            let submit =
-                input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && matches.len() == 1;
+            // 单行输入的默认回车会释放焦点。没有唯一目标时，让后续按键继续编辑查询。
+            let enter = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let submit = enter && matches.len() == 1;
+            if enter && !submit {
+                input.request_focus();
+            }
             // 无匹配时菜单很短。重开后不能沿用旧高度，否则第三行只剩半个点击区。
             let row = 23.;
             let gap = ui.spacing().item_spacing.y;

@@ -17,6 +17,16 @@ enum Action {
     Delete,
 }
 
+// egui 0.30 的 menu_button 把菜单画在前景区域，Memory::any_popup_open 只覆盖普通弹出框。
+// 工具栏比菜单先绘制，须检查上一帧仍可见的区域，尤其是 Esc 已释放文本焦点的这一帧。
+pub(super) fn menu_open(ctx: &egui::Context) -> bool {
+    ctx.memory(|m| {
+        m.any_popup_open()
+            || m.layer_ids()
+                .any(|layer| layer.order == egui::Order::Foreground && m.areas().is_visible(&layer))
+    })
+}
+
 impl EditorApp<'_> {
     fn action(&mut self, action: Action) {
         if self.state.is_playing() || self.prompt.is_some() {
@@ -58,6 +68,9 @@ impl EditorApp<'_> {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if menu_open(ctx) {
+            return;
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) && self.cancel_curve_drag() {
             return;
         }
@@ -88,7 +101,6 @@ impl EditorApp<'_> {
         let blocked = self.prompt.is_some()
             || self.windows.exporting()
             || (!game_focus && ctx.wants_keyboard_input())
-            || ctx.memory(|m| m.any_popup_open())
             || self.tree.menu_open
             || self.marquee.is_some()
             || self.gizmo.is_some();
