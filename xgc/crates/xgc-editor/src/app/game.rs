@@ -11,6 +11,7 @@ mod display;
 pub(super) enum Dock {
     #[default]
     Closed,
+    GameOnly,
     Bottom,
     Right,
     Tabs,
@@ -96,6 +97,17 @@ impl Game {
         }
     }
 
+    // 每个关闭键只作用于其所属视图。中央区域至少保留一个视图。
+    pub(super) fn close_scene(&mut self) {
+        self.dock = Dock::GameOnly;
+        self.active = true;
+    }
+
+    fn close_game(&mut self) {
+        self.dock = Dock::Closed;
+        self.active = false;
+    }
+
     pub(super) fn keyboard_focus(ctx: &egui::Context) -> bool {
         ctx.memory(|m| m.has_focus(egui::Id::new("game-input")))
     }
@@ -166,12 +178,25 @@ impl Game {
         ui.horizontal(|ui| {
             ui.set_height(28.);
             for (active, title) in [(false, "Scene"), (true, "Game")] {
+                if !active && self.dock == Dock::GameOnly {
+                    continue;
+                }
                 let tab = ui.selectable_label(self.active == active, title);
                 if view_handle(tab, active)
                     .on_hover_text("Drag to split views")
                     .clicked()
                 {
                     self.active = active;
+                }
+                if tool(ui, Icon::Close, "", MUTED, false)
+                    .on_hover_text(if active { "Close Game" } else { "Close Scene" })
+                    .clicked()
+                {
+                    if active {
+                        self.close_game();
+                    } else {
+                        self.close_scene();
+                    }
                 }
             }
             if can_split
@@ -181,13 +206,6 @@ impl Game {
                     .clicked()
             {
                 self.dock = Dock::Bottom;
-            }
-            if tool(ui, Icon::Close, "", MUTED, false)
-                .on_hover_text("Close Game")
-                .clicked()
-            {
-                self.dock = Dock::Closed;
-                self.active = false;
             }
         });
     }
@@ -298,8 +316,7 @@ impl Game {
                     .on_hover_text("Close Game")
                     .clicked()
                 {
-                    self.dock = Dock::Closed;
-                    self.active = false;
+                    self.close_game();
                 }
             }
         });

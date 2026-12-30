@@ -478,7 +478,7 @@ impl EditorApp<'_> {
         let history = self.orbit.has_previous();
         let isolated = self.tree.isolating();
         // 分屏时两侧都要有拖动标题，窄栏将变换按钮收入 Tools。
-        let room = width - if isolated { 30. } else { 0. } - if split { 58. } else { 0. };
+        let room = width - if isolated { 30. } else { 0. } - if split { 88. } else { 0. };
         let budget = room - if history { 48. } else { 0. };
         let labels = budget >= 670.;
         let small = room < 400.;
@@ -493,6 +493,12 @@ impl EditorApp<'_> {
                 {
                     self.game.active = false;
                     self.immersive = true;
+                }
+                if tool(ui, Icon::Close, "", MUTED, false)
+                    .on_hover_text("Close Scene")
+                    .clicked()
+                {
+                    self.game.close_scene();
                 }
                 ui.separator();
             }

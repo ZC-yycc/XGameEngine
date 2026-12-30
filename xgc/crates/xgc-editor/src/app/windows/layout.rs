@@ -69,6 +69,7 @@ impl Layout {
             && (0.0..1.).contains(&self.fraction)
             && self.fraction > 0.
             && (self.game != Dock::Closed || !self.active_game)
+            && (self.game != Dock::GameOnly || self.active_game)
             && self.groups.valid()
     }
 

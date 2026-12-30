@@ -158,7 +158,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 ### Scene 与 Game
 
 1. 选中对象，点 **Window → Game**。下方显示游戏相机和 HUD。没有活动相机时采用播放器的俯瞰机位。编辑时可在上方转动视角、移动对象，在下方查看构图，不会启动脚本、音频或游戏时钟。
-2. 将鼠标移到 Game 标题栏与 Scene 之间的分隔线，变蓝后拖动，双击恢复均分。中间区域宽度达到 780 点时点 **Right** 并排，**Below** 回到下方。点 **Tabs** 切成页签，**Split** 恢复上下分区。空间不足时自动合成页签。点视图标题或按 `F11` 放大活动视图，再按 `F11` 返回。关闭 Game 后从 **Window** 找回。
+2. 将鼠标移到 Game 标题栏与 Scene 之间的分隔线，变蓝后拖动，双击恢复均分。中间区域宽度达到 780 点时点 **Right** 并排，**Below** 回到下方。点 **Tabs** 切成页签，**Split** 恢复上下分区。空间不足时自动合成页签。点视图标题或按 `F11` 放大活动视图，再按 `F11` 返回。两个页签各有关闭键。分屏时点 **Scene** 标题旁的 × 单独保留 Game，点 Game 工具栏末尾的 × 单独保留 Scene。用 **Window → Scene** 或 **Window → Game** 找回视图。只剩 Game 时也可用 **Split** 恢复分屏。
 3. 分辨率决定内部画面和 HUD 坐标。**Fit** 适应可用空间，百分比按适应后的大小缩小显示。选 **1:1** 或 **2:1** 按屏幕像素查看，按住中键平移，切回 **Fit** 复位。**Safe Area** 用金线标出检查范围，红框标出越界的可见文字或交互项。**Gizmos** 打开 Scene 辅助线面板。**Mute** 只关闭本次编辑器的 Play 输出。静态预览使用工程的文字和键位，读取失败后修复文件，再点 **Retry**。
 
    在 **Game → Stats** 或 **Window → Stats** 打开统计。选 **Game camera** 看游戏和 HUD，选 **Scene camera** 对照编辑机位。**Freeze** 固定样本，**Live** 恢复采样。**Inspect Frame** 将这一帧带到 **Profiler**。点选或拖过柱形图，也可点 **Previous** 和 **Next**。**Pause Capture** 只暂停采样，**Clear** 清空并停止采样，**Record** 重新记录。点 **Back to Stats** 返回。

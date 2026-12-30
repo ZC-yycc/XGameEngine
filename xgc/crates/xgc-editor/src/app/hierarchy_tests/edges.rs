@@ -138,6 +138,125 @@ fn dock_edges_three_widths_preserve_paused_step_and_return_home() {
 }
 
 #[test]
+#[ignore = "需要 GPU、XGC_SAVE_PROJECT 同级的 Dawnline 和 XGC_WINDOWS_OUTPUT"]
+fn view_close_split_and_tabs_keep_paused_game_pixels_and_selection() {
+    use super::{
+        game::pixels,
+        gpu::{frames_at, pointer, press},
+        EditorApp,
+    };
+    use std::{path::PathBuf, time::Instant};
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let path = root.parent().unwrap().join("Dawnline");
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let shot = |stage: &str| out.join(format!("{stage}-{w}.png"));
+        let now = Instant::now();
+        let mut frame = frames_at(w, h, || now);
+        let mut app = EditorApp::new(EditorState::load(&path, false).unwrap(), Default::default());
+        let before = app.state.world().world_data();
+        let id = app.state.entities()[0].id;
+        app.state.select(Some(id));
+        let camera = app.orbit.view([1280, 720]);
+        for item in ["Window", "Game", "Play", "Pause", "Step"] {
+            press(w, &mut frame, &mut app, item, None);
+        }
+        let screen = frame(&mut app, vec![], Some(&shot("split-close"))).0;
+        let picture = pixels(&app);
+        let selection = app.state.selected();
+        let close = text(&screen, "Scene") + egui::vec2(42., 0.);
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(close), pointer(close, true)],
+            None,
+        );
+        frame(&mut app, vec![pointer(close, false)], None);
+        frame(&mut app, vec![], None);
+        let only = frame(&mut app, vec![], Some(&shot("game-only"))).0;
+        text(&only, "Game");
+        assert!(visible_text(&only, "Scene").is_none());
+        assert!(!app.game.scene_visible && !app.game.focused);
+        assert!(picture == pixels(&app));
+        assert_eq!(app.state.play_log.step, 1);
+        for item in ["Window", "Scene"] {
+            press(w, &mut frame, &mut app, item, None);
+        }
+        frame(&mut app, vec![], None);
+        let tabs = frame(&mut app, vec![], Some(&shot("scene-back"))).0;
+        text(&tabs, "Scene");
+        assert!(app.game.scene_visible && app.game.picture.is_none());
+        let close = text(&tabs, "Game") + egui::vec2(42., 0.);
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(close), pointer(close, true)],
+            None,
+        );
+        frame(&mut app, vec![pointer(close, false)], None);
+        let single = frame(&mut app, vec![], Some(&shot("scene-only"))).0;
+        assert!(visible_text(&single, "Game").is_none());
+        assert!(!app.game.focused && app.game.image.is_none());
+        for item in ["Window", "Game"] {
+            press(w, &mut frame, &mut app, item, None);
+        }
+        frame(&mut app, vec![], Some(&shot("both-back")));
+        assert!(app.game.scene_visible && !app.game.focused);
+        assert!(picture == pixels(&app));
+        assert_eq!(app.state.selected(), selection);
+        assert_eq!(app.state.play_log.step, 1);
+        press(w, &mut frame, &mut app, "Stop", None);
+        frame(&mut app, vec![], None);
+        assert_eq!(app.state.selected(), Some(id));
+        assert_eq!(app.orbit.view([1280, 720]), camera);
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.is_dirty());
+    }
+}
+
+#[test]
+fn view_close_scene_tab_keeps_game_and_round_trips_layout() {
+    let home = crate::scratch::Scratch::new();
+    let path = home.0.join("layout.json");
+    let open = || {
+        let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+        ui.app.enable_layouts(path.clone());
+        ui.frame(vec![]);
+        ui
+    };
+    let mut ui = open();
+    let before = ui.app.state.world().world_data();
+    for item in ["Window", "Game", "Tabs", "Scene"] {
+        click(&mut ui, item);
+    }
+    let scene = text(&ui.frame(vec![]), "Scene");
+    ui.click(scene + egui::vec2(42., 0.));
+    let only = ui.frame(vec![]);
+    text(&only, "Game");
+    assert!(
+        visible_text(&only, "Scene").is_none(),
+        "关闭 Scene 后应该只留下 Game"
+    );
+    assert!(!ui.app.game.scene_visible && ui.app.game.image.is_some());
+    click(&mut ui, "Window");
+    click(&mut ui, "Save Layout");
+    ui.frame(vec![]);
+    assert_eq!(before, ui.app.state.world().world_data());
+    let mut ui = open();
+    let screen = ui.frame(vec![]);
+    text(&screen, "Game");
+    assert!(visible_text(&screen, "Scene").is_none());
+    click(&mut ui, "Window");
+    click(&mut ui, "Scene");
+    let screen = ui.frame(vec![]);
+    text(&screen, "Scene");
+    let game = text(&screen, "Game");
+    ui.click(game + egui::vec2(42., 0.));
+    let screen = ui.frame(vec![]);
+    text(&screen, "Perspective");
+    assert!(visible_text(&screen, "Game").is_none());
+    assert!(!ui.app.state.is_dirty());
+}
+
+#[test]
 fn dock_edges_game_drag_tabs_side_and_vertical_split() {
     use crate::app::game::Dock;
     let mut ui = HierarchyUi::new(super::World::new(), 1440);

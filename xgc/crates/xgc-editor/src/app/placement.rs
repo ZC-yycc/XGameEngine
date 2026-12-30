@@ -230,7 +230,11 @@ impl EditorApp<'_> {
                 self.cancel_removal();
                 if !drag {
                     self.windows.restore();
-                    self.game.active = false;
+                    if self.game.dock == super::game::Dock::GameOnly {
+                        self.game.show_scene();
+                    } else {
+                        self.game.active = false;
+                    }
                 }
                 self.placement = Some(Placement { item, drag });
                 self.status = None;
