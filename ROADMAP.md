@@ -82,6 +82,7 @@
 - [x] [手柄输入映射与确定性路线回放](xgc/acceptance/dawnline/README.md#手柄输入)
 - [x] [游戏内手柄导航、按钮重绑、冲突提示与独立保存](xgc/acceptance/README.md#玩家设置)
 - [x] [组合键录入、共用提示、HUD 键名与重启验证](xgc/acceptance/README.md#玩家设置)
+- [x] [主键与组合键的释放事件配对](xgc/crates/xgc-host/tests/input.rs)
 - [x] [工程输入表创建、重绑定与冲突核对](xgc/acceptance/m3-mouse/README.md#工程输入表)
 - [x] [编辑器英语首选项、多语言内容与 HUD 按钮命中、焦点顺序及脚本绑定](xgc/acceptance/m3-mouse/README.md#编辑器语言与按钮交互)
 - [x] [Unity 窗口逐项对照与 UE 暗色视觉约定](Docs/差距分析.md#unity-窗口与-ue-视觉)

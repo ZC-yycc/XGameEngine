@@ -1,6 +1,6 @@
 //! 窗口输入和逻辑视口。两个宿主在同一个固定步边界消费设备边沿。
 
-use xgc_sim::{InputEdge, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
+use xgc_sim::{InputEdge, InputEdges, InputState, KeyCode, MouseButton, DEFAULT_UI_VIEWPORT};
 use xgc_world::{HostUiInput, UiPointerEdge};
 #[cfg(windows)]
 mod controller;
@@ -30,7 +30,7 @@ pub struct WindowInput {
     #[cfg(windows)]
     controller: controller::Controller,
     wait_for_neutral: bool,
-    gameplay_edges: Vec<InputEdge>,
+    gameplay_edges: InputEdges,
     pressed_mouse_in_viewport: [bool; 3],
     pointer: Option<[f32; 2]>,
     /// 脚本 `mouse_pos` 在光标移出视口后仍返回最后一次视口内的坐标。
@@ -92,10 +92,10 @@ impl WindowInput {
             pad,
             ..Default::default()
         };
-        let first = self.gameplay_edges.len();
+        let first = self.gameplay_edges.pending().len();
         next.append_edges_since(&old, &mut self.gameplay_edges);
         self.gameplay.pad = next.pad;
-        for edge in &self.gameplay_edges[first..] {
+        for edge in &self.gameplay_edges.pending()[first..] {
             use xgc_sim::PadButton::*;
             if let InputEdge::Pad {
                 button,
@@ -235,11 +235,11 @@ impl WindowInput {
     }
 
     pub(crate) fn gameplay_edges(&self) -> &[InputEdge] {
-        &self.gameplay_edges
+        self.gameplay_edges.pending()
     }
 
     pub(crate) fn discard_gameplay_edges(&mut self) {
-        self.gameplay_edges.clear();
+        self.gameplay_edges.next_step();
     }
 
     /// 取走自上一个固定步以来累计的指针位置 / 位移 / 滚轮；位移与滚轮只消费一次。

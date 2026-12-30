@@ -40,7 +40,9 @@ use audio::AudioStage;
 use xgc_asset::{AssetPaths, SearchPaths};
 use xgc_render::MeshCache;
 use xgc_script::{RawInput as ScriptInput, ScriptRuntime};
-use xgc_sim::{apply_root_motion, InputEdge, InputMap, InputState, ParticleSystem, Simulation};
+use xgc_sim::{
+    apply_root_motion, InputEdge, InputEdges, InputMap, InputState, ParticleSystem, Simulation,
+};
 use xgc_store::ProjectSession;
 use xgc_world::{Command, HostUiInput, ParticleQuad, RootMotionLibrary, World};
 
@@ -90,7 +92,7 @@ pub struct ScriptedRunner {
     root_motion: RootMotionLibrary,
     audio: AudioStage,
     input_state: InputState,
-    input_edges: Vec<InputEdge>,
+    input_edges: InputEdges,
     assets: AssetPaths,
     user_data: Option<xgc_store::UserData>,
     preferences: Preferences,
@@ -136,7 +138,7 @@ impl ScriptedRunner {
                 root_motion,
                 audio,
                 input_state: InputState::default(),
-                input_edges: Vec::new(),
+                input_edges: InputEdges::default(),
                 assets,
                 user_data: None,
                 preferences: Default::default(),
@@ -265,17 +267,17 @@ impl ScriptedRunner {
 
     /// 无窗口输入可在零个或多个固定步之间提交状态快照。
     pub fn apply_input(&mut self, map: &InputMap, state: &InputState) {
-        self.input_edges.clear();
+        self.input_edges.next_step();
         if self.input_state != *state {
             state.append_edges_since(&self.input_state, &mut self.input_edges);
             self.input_state.clone_from(state);
         }
         self.runtime.set_raw_input(Self::raw_input(
             state,
-            &self.input_edges,
+            self.input_edges.pending(),
             ([0.0; 2], [0.0; 2], [0.0; 2]),
         ));
-        Self::apply_mapped_input(&mut self.runtime, map, state, &self.input_edges);
+        Self::apply_mapped_input(&mut self.runtime, map, state, self.input_edges.pending());
     }
 
     /// 只在即将执行一个固定步时取输入，边沿与 HUD 事件共享消费边界。
@@ -317,7 +319,8 @@ impl ScriptedRunner {
         self.runtime.clear_axes();
         self.runtime.clear_raw_input();
         self.input_state = InputState::default();
-        self.input_edges.clear();
+        self.input_edges.next_step();
+        self.input_edges.cancel_keys();
     }
 
     fn apply_mapped_input(

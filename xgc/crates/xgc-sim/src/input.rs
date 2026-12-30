@@ -161,7 +161,7 @@ pub enum InputEdge {
     Key {
         code: KeyCode,
         pressed: bool,
-        /// 记录主键边沿时的 Shift、Control、Alt，短按完成后仍可匹配组合键。
+        /// 按下主键时的 Shift、Control、Alt。松开边沿沿用同一组修饰位。
         modifiers: [bool; 3],
     },
     Mouse {
@@ -172,6 +172,48 @@ pub enum InputEdge {
         button: PadButton,
         pressed: bool,
     },
+}
+
+/// 事件可以跨越多个重绘和模拟步。一次按键从按下到松开只能属于同一个精确组合。
+#[derive(Default)]
+pub struct InputEdges {
+    pending: Vec<InputEdge>,
+    chords: BTreeMap<KeyCode, [bool; 3]>,
+}
+
+impl InputEdges {
+    pub fn pending(&self) -> &[InputEdge] {
+        &self.pending
+    }
+
+    /// 消费本步事件，保留尚未松开的组合键。
+    pub fn next_step(&mut self) {
+        self.pending.clear();
+    }
+
+    pub fn cancel_keys(&mut self) {
+        self.chords.clear();
+    }
+
+    pub fn push(&mut self, mut edge: InputEdge) {
+        if let InputEdge::Key {
+            code,
+            pressed,
+            ref mut modifiers,
+        } = edge
+        {
+            if pressed {
+                if modifiers.iter().any(|&down| down) {
+                    self.chords.insert(code, *modifiers);
+                } else {
+                    self.chords.remove(&code);
+                }
+            } else {
+                *modifiers = self.chords.remove(&code).unwrap_or_default();
+            }
+        }
+        self.pending.push(edge);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -209,7 +251,7 @@ impl BindingTarget {
 
 impl InputState {
     /// 无窗口调用方提供的是状态快照，从连续采样中提取可观察到的边沿。
-    pub fn append_edges_since(&self, previous: &Self, edges: &mut Vec<InputEdge>) {
+    pub fn append_edges_since(&self, previous: &Self, edges: &mut InputEdges) {
         let modifiers = self.modifiers();
         for (current, other, pressed) in [(self, previous, true), (previous, self, false)] {
             if let Some(pad) = &current.pad {
@@ -223,22 +265,16 @@ impl InputState {
                     }
                 }
             }
-            edges.extend(
-                current
-                    .keys
-                    .difference(&other.keys)
-                    .map(|&code| InputEdge::Key {
-                        code,
-                        pressed,
-                        modifiers,
-                    }),
-            );
-            edges.extend(
-                current
-                    .mouse
-                    .difference(&other.mouse)
-                    .map(|&button| InputEdge::Mouse { button, pressed }),
-            );
+            for &code in current.keys.difference(&other.keys) {
+                edges.push(InputEdge::Key {
+                    code,
+                    pressed,
+                    modifiers,
+                });
+            }
+            for &button in current.mouse.difference(&other.mouse) {
+                edges.push(InputEdge::Mouse { button, pressed });
+            }
         }
     }
 
@@ -385,14 +421,9 @@ fn matches_edge(binding: &Binding, edge: InputEdge) -> bool {
         (
             Binding::Combo(combo),
             InputEdge::Key {
-                code,
-                pressed,
-                modifiers,
+                code, modifiers, ..
             },
-        ) => {
-            // 松开主键时修饰键可能已经先松开，仍须报告释放。
-            combo.key == code && (!pressed || combo.matches(modifiers))
-        }
+        ) => combo.key == code && combo.matches(modifiers),
         _ => false,
     }
 }

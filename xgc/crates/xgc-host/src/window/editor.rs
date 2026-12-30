@@ -171,6 +171,7 @@ impl WindowInput {
                     .any(|event| matches!(event, Event::WindowFocused(false)))
             {
                 // egui 的窗口失焦会取消未消费的键鼠边沿，不得再合成一次松开。
+                self.gameplay_edges.cancel_keys();
                 self.gameplay.keys.clear();
                 self.gameplay.mouse.clear();
                 self.lose_focus();

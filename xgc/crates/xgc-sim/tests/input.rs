@@ -36,7 +36,7 @@ fn action_edges_fold_each_binding_before_combining() {
     let mut before = InputState::default();
     before.keys.insert(KeyCode::Space);
     let mut state = before.clone();
-    let mut edges = Vec::new();
+    let mut edges = xgc_sim::InputEdges::default();
     state.mouse.insert(MouseButton::Left);
     state.keys.extend([KeyCode::KeyG, KeyCode::ControlRight]);
     state.append_edges_since(&before, &mut edges);
@@ -45,16 +45,22 @@ fn action_edges_fold_each_binding_before_combining() {
         pressed: true,
         released: false,
     };
-    assert_eq!(map.action_input("Go", &state, &edges), down_and_pressed);
-    assert_eq!(map.action_input("Combo", &state, &edges), down_and_pressed);
+    assert_eq!(
+        map.action_input("Go", &state, edges.pending()),
+        down_and_pressed
+    );
+    assert_eq!(
+        map.action_input("Combo", &state, edges.pending()),
+        down_and_pressed
+    );
 
     before.clone_from(&state);
     state.keys.remove(&KeyCode::ControlRight);
     state.mouse.clear();
-    edges.clear();
+    edges.next_step();
     state.append_edges_since(&before, &mut edges);
     assert_eq!(
-        map.action_input("Go", &state, &edges),
+        map.action_input("Go", &state, edges.pending()),
         ActionInput {
             down: true,
             pressed: false,
@@ -62,16 +68,16 @@ fn action_edges_fold_each_binding_before_combining() {
         },
     );
     assert_eq!(
-        map.action_input("Combo", &state, &edges),
+        map.action_input("Combo", &state, edges.pending()),
         ActionInput::default()
     );
 
     before.clone_from(&state);
     state.keys.remove(&KeyCode::KeyG);
-    edges.clear();
+    edges.next_step();
     state.append_edges_since(&before, &mut edges);
     assert_eq!(
-        map.action_input("Combo", &state, &edges),
+        map.action_input("Combo", &state, edges.pending()),
         ActionInput {
             released: true,
             ..ActionInput::default()

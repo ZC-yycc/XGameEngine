@@ -50,6 +50,100 @@ impl Drop for InputScript {
 }
 
 #[test]
+fn chord_release_is_only_sent_to_the_pressed_combination() {
+    use KeyCode::*;
+    let map = InputMap::parse_ron(
+        r#"InputMap(actions: {
+        "Ctrl": [Combo((key:KeyD,control:true))],
+        "Shift": [Combo((key:KeyD,shift:true))],
+    })"#,
+    )
+    .unwrap();
+    let mut game = InputScript::new(
+        "chords",
+        r#"
+        function update(ctx)
+            set_velocity(ctx,self_id(ctx),action_released(ctx,"Ctrl") and 1 or 0,
+                action_released(ctx,"Shift") and 1 or 0, action_pressed(ctx,"Ctrl") and 1 or 0)
+        end"#,
+    );
+    let mut step = |keys: &[KeyCode]| {
+        game.runner.apply_input(
+            &map,
+            &InputState {
+                keys: keys.iter().copied().collect(),
+                ..Default::default()
+            },
+        );
+        game.runner.step().unwrap();
+        game.velocity()
+    };
+    assert_eq!(step(&[KeyD]), [0.; 3]);
+    assert_eq!(
+        step(&[]),
+        [0.; 3],
+        "只按 D 不应向 Ctrl+D 和 Shift+D 发送释放"
+    );
+    assert_eq!(step(&[ControlRight, KeyD]), [0., 0., 1.]);
+    assert_eq!(step(&[ShiftLeft, KeyD]), [0.; 3]);
+    assert_eq!(step(&[ShiftLeft]), [1., 0., 0.]);
+    assert_eq!(step(&[ShiftLeft, KeyD]), [0.; 3]);
+    assert_eq!(step(&[]), [0., 1., 0.]);
+
+    #[cfg(feature = "window-input")]
+    {
+        let mut input = xgc_host::window::WindowInput::default();
+        for key in [ControlLeft, KeyD] {
+            input.key(key, true);
+        }
+        input.key(ControlLeft, false);
+        input.key(ShiftLeft, true);
+        input.key(KeyD, false);
+        game.runner.step_window(Some(&map), &mut input).unwrap();
+        assert_eq!(game.velocity(), [1., 0., 1.]);
+        input.key(KeyD, true);
+        input.lose_focus();
+        game.runner.step_window(Some(&map), &mut input).unwrap();
+        assert_eq!(game.velocity(), [0., 1., 0.]);
+    }
+    #[cfg(feature = "editor-window")]
+    {
+        use egui::{Context, Event, Key, Modifiers, RawInput};
+        let mut input = xgc_host::window::WindowInput::default();
+        let ctx = Context::default();
+        let key = |pressed, modifiers| Event::Key {
+            key: Key::D,
+            physical_key: Some(Key::D),
+            pressed,
+            repeat: false,
+            modifiers,
+        };
+        for (events, expected) in [
+            (vec![key(true, Modifiers::CTRL)], [0., 0., 1.]),
+            (vec![key(false, Modifiers::NONE)], [1., 0., 0.]),
+            (
+                vec![key(true, Modifiers::NONE), key(false, Modifiers::SHIFT)],
+                [0.; 3],
+            ),
+            (
+                vec![key(true, Modifiers::SHIFT), key(false, Modifiers::CTRL)],
+                [0., 1., 0.],
+            ),
+        ] {
+            let _ = ctx.run(
+                RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| input.sample(ctx, None),
+            );
+            game.runner.step_window(Some(&map), &mut input).unwrap();
+            assert_eq!(game.velocity(), expected);
+        }
+    }
+}
+
+#[test]
 fn action_press_is_visible_for_one_step_while_axis_stays_held() {
     let mut fixture = InputScript::new(
         "headless",

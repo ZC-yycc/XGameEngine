@@ -258,7 +258,7 @@ end
 |---|---|
 | `action_down(ctx, "Jump")` | 动作是否按住 |
 | `action_pressed(ctx, "Jump")` | 动作是否**本帧刚按下** |
-| `action_released(ctx, "Jump")` | 动作是否**本帧刚松开** |
+| `action_released(ctx, "Jump")` | 动作是否**本帧刚松开**。组合键在主键松开时报告，按主键按下时的修饰键匹配 |
 | `axis(ctx, "MoveX")` | 轴的值（-1 … 1） |
 | `pad_button_down(ctx, "south")` | 手柄按键是否按住（任意一台；`south`/`east`/`west`/`north`、`left_bumper`、`left_trigger`、`dpad_up`…） |
 | `pad_axis(ctx, "left_x")` | 手柄轴：摇杆 `left_x`/`left_y`/`right_x`/`right_y` 为 -1…1（`+y` 向上），扳机 `left_trigger`/`right_trigger` 为 0…1 |
