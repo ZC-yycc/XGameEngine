@@ -330,6 +330,11 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 **Actual size** 沿形状自己的三个轴测量，悬停可读完整数值。线框显示当前草稿建体时的范围。进入 Play 后线框隐藏，运行中的缩放变化不会自动重建碰撞体。
 
+按住 `Ctrl` 在层级里多选刚体。在 **Search common properties** 搜索 **Friction**，点字段名展开。可以直接改值，或在 **Mixed** 时点 **Use #12** 让所有对象采用 #12 的值。**Reset Field** 将这一项恢复为默认值。手动改盒体的某一轴会保留各自的另两轴。按 `Ctrl+Z` 一次撤销整组操作。
+
+- 看到 **Inactive on #14** 时，按下方提示调整选区。例如自动盒体不能和显式盒体一起改半边长。切换形状时若有一个对象的尺寸无效，全组保持原样。按底栏编号找到该对象，修正参数或移出选区后重试。
+- 点 Scene 的取景按钮看清选区。点 **Collision** 同时检查多个碰撞体。改变形状、尺寸或 **Overlap only** 会自动显示轮廓，隐藏的对象仍隐藏。
+
 ### 查看原生组件的来源
 
 1. 打开 XGame 的 `components` 场景，选中 **RustSpinner**。属性搜索可输入插件名、描述文件路径、组件名、单位或字段说明。搜“反向”，点 **speed (°/s)** 可以看到负转速的含义。

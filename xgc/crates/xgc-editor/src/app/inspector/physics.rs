@@ -27,20 +27,36 @@ pub(super) fn label(id: u32, path: &str) -> Option<&'static str> {
     })
 }
 
-pub(super) fn prepare(component: &mut ComponentRow, body: &PhysicsBody) {
+pub(super) fn inactive_reason(body: &PhysicsBody, path: &str) -> Option<&'static str> {
     use BodyShape::*;
-    let shape = body.shape();
-    component.fields.retain_mut(|field| {
+    match path {
+        "half_extents" if body.shape() != Cuboid => {
+            Some("Select box colliders with explicit dimensions.")
+        }
+        "radius" if !matches!(body.shape(), Ball | Capsule | Cylinder) => {
+            Some("Select spheres, capsules or cylinders.")
+        }
+        "half_height" if !matches!(body.shape(), Capsule | Cylinder) => {
+            Some("Select capsules or cylinders.")
+        }
+        "mass" | "gravity_scale" if !body.is_dynamic() => Some("Select dynamic bodies."),
+        "friction" | "restitution" if body.is_sensor => Some("Select non-trigger colliders."),
+        _ => None,
+    }
+}
+
+pub(super) fn prepare(component: &mut ComponentRow, body: &PhysicsBody) {
+    component
+        .fields
+        .retain(|field| inactive_reason(body, &field.schema.name).is_none());
+    configure(component);
+}
+
+// 单选只展示生效的参数。多选仍可对照各自保存的值，两种入口共用步进、限幅和选项。
+pub(super) fn configure(component: &mut ComponentRow) {
+    for field in &mut component.fields {
         let s = &mut field.schema;
         let path = s.name.as_str();
-        let visible = match path {
-            "half_extents" => shape == Cuboid,
-            "radius" => matches!(shape, Ball | Capsule | Cylinder),
-            "half_height" => matches!(shape, Capsule | Cylinder),
-            "mass" | "gravity_scale" => body.is_dynamic(),
-            "friction" | "restitution" => !body.is_sensor,
-            _ => true,
-        };
         s.group = Some(
             match path {
                 "kind" | "mass" | "gravity_scale" => "Rigid body",
@@ -64,8 +80,51 @@ pub(super) fn prepare(component: &mut ComponentRow, body: &PhysicsBody) {
             s.min = Some(min);
             s.max = Some(max);
         }
-        visible
-    });
+    }
+}
+
+// 先在各自的副本上试写。切换形状、类型或触发器可能启用不同的旧参数。
+// 任意一个对象失败时返回错误，整组选区都不产生编辑命令。
+pub(super) fn checked_value(
+    body: &PhysicsBody,
+    path: &str,
+    value: &Value,
+) -> Result<Value, &'static str> {
+    if let Some(reason) = inactive_reason(body, path) {
+        return Err(reason);
+    }
+    let mut next = body.clone();
+    next.set_field(path, value)
+        .map_err(|_| "Invalid rigid body value")?;
+    if path == "kind" && !BodyKind::OPTIONS.iter().any(|(_, k)| *k == next.kind) {
+        return Err("Choose a known body type");
+    }
+    if path == "shape" && !BodyShape::OPTIONS.iter().any(|(_, k)| *k == next.shape) {
+        return Err("Choose a known shape");
+    }
+    if matches!(path, "shape" | "radius" | "half_height" | "half_extents") {
+        next.validate_dimensions()?;
+    }
+    if next.is_dynamic() {
+        if matches!(path, "mass" | "kind") && (!next.mass.is_finite() || next.mass < 0.) {
+            return Err("Mass must be finite and non-negative");
+        }
+        if matches!(path, "gravity_scale" | "kind") && !next.gravity_scale.is_finite() {
+            return Err("Gravity scale must be finite");
+        }
+    }
+    if !next.is_sensor {
+        if matches!(path, "friction" | "is_sensor")
+            && (!next.friction.is_finite() || next.friction < 0.)
+        {
+            return Err("Friction must be finite and non-negative");
+        }
+        if matches!(path, "restitution" | "is_sensor") && !(0.0..=1.0).contains(&next.restitution) {
+            return Err("Restitution must be between 0 and 1");
+        }
+    }
+    // 只把实际可存储的精度交给撤销历史，避免数值舍入产生空编辑。
+    next.get_field(path).ok_or("Unknown rigid body field")
 }
 
 pub(super) fn draw(
@@ -131,6 +190,13 @@ pub(super) fn draw(
     }
 }
 
+pub(super) fn affects_shape(path: &str) -> bool {
+    matches!(
+        path,
+        "shape" | "is_sensor" | "radius" | "half_height" | "half_extents"
+    )
+}
+
 fn dimension(v: f32) -> String {
     if !(0.0001..100000.).contains(&v) {
         return format!("{v:.3e}");
@@ -165,7 +231,7 @@ impl EditorApp<'_> {
                 candidate.validate_dimensions()?;
             }
         }
-        let show = dimension || matches!(field.path.as_str(), "shape" | "is_sensor");
+        let show = affects_shape(&field.path);
         super::gesture::field(ui, &mut self.state, entity, PhysicsBody::ID.0, field)?;
         if show && self.state.selected() == Some(entity) {
             self.show_collision = true;

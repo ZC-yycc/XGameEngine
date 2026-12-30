@@ -423,13 +423,15 @@ Pop-Location
 沿用[属性目标锁定](#属性目标锁定)的环境变量，在仓库根目录运行。三档 GPU 只改内存，保存回读使用独立副本。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_mixed_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_mixed_ gizmos_guides_do_not_duplicate_
 ```
 
 - 对照 `common`、`compare` 与 `same`。选择 #13 与 #14，展开位置，检查各行编号和坐标。采用 #14 后两行局部值相等。撤销后重置，`zero` 中两个对象的世界位置都回到原点，未选中后代保留局部偏移。
 - 在 `names` 搜索共有名称，采用 #13，撤销后子项名恢复。对照 `single` 与 `returned`，单选重置再撤销，世界数据应与打开时相同。
 - 内置字段帮助和悬停提示使用英文。检查位置详情显示 **Position relative to the parent**，逐层遍历内置清单，覆盖列表、枚举与嵌套字段。插件说明保留原文。
 - 另测父子同时修改后保存重开、单轴键盘修改、连续拖动撤销与重做、重复重置无额外历史、父级环整组拒绝、锁定时仅重置锁定对象。
+- XGame 中选 Ground 和 Platform.Mid，对照 `body-inactive`。半边长应标出 #14 不适用，不能重置。改选 Ground 和 Platform，对照 `body-mixed`、`body-same`、`body-reset`、`body-undo`。摩擦系数从 0.7 和 0.5 统一为 0.7，撤销再重置为 0.5，最后撤销还原场景。
+- 多选 Crate.A 和 Crate.B，先取景，再开关 **Collision**。对照 `body-solid`、`body-off`、`body-trigger`、`body-restored`。分别检查 24 条绿色边、无选中轮廓、勾选 **Overlap only** 后 24 条黄色边和撤销后恢复绿色。另测逐个隐藏与找回、全场辅助线去重、非法参数整组拒绝后重试、独立工程保存重开及重力倍率对暂停单步的影响。
 
 ## 双击引用定位
 

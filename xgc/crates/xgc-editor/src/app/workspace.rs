@@ -641,16 +641,15 @@ impl EditorApp<'_> {
                 {
                     self.focus_selection();
                 }
-                if ui.available_width() >= 28. {
-                    let label = if ui.available_width() >= 98. {
+                if ui.available_width() >= tool_width(ui, "") {
+                    let label = if ui.available_width() >= tool_width(ui, "Collision") {
                         "Collision"
                     } else {
                         ""
                     };
                     let has_body = self
-                        .state
-                        .selected()
-                        .is_some_and(|id| self.can_inspect_collider(id));
+                        .collider_selection()
+                        .any(|id| self.can_inspect_collider(id));
                     let enabled = (!self.state.is_playing() || self.state.is_paused())
                         && (self.show_collision || has_body);
                     let tint = if enabled { INK } else { MUTED };
@@ -662,7 +661,7 @@ impl EditorApp<'_> {
                         .on_hover_text(if self.state.is_paused() {
                             "Show actual colliders and contact pairs in the paused step"
                         } else {
-                            "Show the selected collider. Green for solids, yellow for triggers."
+                            "Show selected colliders. Green for solids, yellow for triggers."
                         })
                         .on_disabled_hover_text(
                             if self.state.is_playing() && !self.state.is_paused() {

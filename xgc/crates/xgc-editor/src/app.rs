@@ -779,6 +779,8 @@ impl<'a> EditorApp<'a> {
                 } else {
                     self.gizmo = None;
                 }
+            } else if !self.state.group().is_empty() {
+                self.draw_collider(&painter, rect, view);
             }
             self.box_select(&painter, &response, size, over_compass || over_preview);
             self.orbit.draw_compass(&painter, rect);

@@ -125,7 +125,7 @@ impl Gizmos {
                 ui.checkbox(&mut self.handles, "Handles")
                     .on_hover_text("Show transform handles while editing");
                 ui.checkbox(selected_collider, "Selected Collider")
-                    .on_hover_text("Show this collider and its active pairs when paused");
+                    .on_hover_text("Show selected colliders in Scene and active pairs when paused");
                 ui.end_row();
                 ui.checkbox(&mut self.tint, "Selection Tint")
                     .on_hover_text("Apply selection color in Lit mode");

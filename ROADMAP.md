@@ -48,6 +48,7 @@
 - [x] [属性栏添加组件、分类搜索、重复保护与单步撤销](xgc/acceptance/m3-mouse/README.md#添加组件)
 - [x] [Inspector 锁定、编辑和运行目标隔离、移除父级保持姿态](xgc/acceptance/m3-mouse/README.md#属性目标锁定)
 - [x] [Inspector 共有字段、混合值对照、基础字段重置和连续拖动撤销](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
+- [x] [Inspector 批改刚体参数与 Scene 多选碰撞轮廓](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
 - [x] [Inspector 双击文件定位、同名资源消歧与返回](xgc/acceptance/m3-mouse/README.md#双击引用定位)
 - [x] [Occlusion 双机位视锥剔除、组索引与实例定位](xgc/acceptance/m3-mouse/README.md#视锥剔除检查)
 - [x] [属性折叠、列宽、字段详情与预制体单字段还原](xgc/acceptance/m3-mouse/README.md#字段详情与还原)

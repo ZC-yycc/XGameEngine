@@ -249,13 +249,21 @@ impl View<'_, '_> {
                 });
             }
         }
-        if self.app.state.is_playing() {
+        if self.app.state.is_playing()
+            || !(gizmos.body.guide || gizmos.character.guide || gizmos.slope.guide)
+        {
             return;
         }
+        // 选中的线框单独带描边。全场辅助线按实体排除，避免重叠，也避免对每个物体扫描整个选区。
+        let outlined = if self.app.show_collision {
+            self.app
+                .collider_selection()
+                .collect::<std::collections::HashSet<_>>()
+        } else {
+            Default::default()
+        };
         let shape = |key| {
-            if !visible(key)
-                || (self.app.show_collision && world.entity(key) == self.app.state.selected())
-            {
+            if !visible(key) || world.entity(key).is_some_and(|id| outlined.contains(&id)) {
                 return;
             }
             if let Ok(c) = xgc_sim::ColliderSnapshot::read(world, key) {
@@ -416,6 +424,52 @@ mod tests {
         app.gizmos.audio.icon = false;
         assert!(markers(&app).is_empty());
         assert_eq!(before, app.state.world().state_hash());
+    }
+
+    #[test]
+    fn gizmos_guides_do_not_duplicate_selected_colliders() {
+        let mut world = World::new();
+        let ids = [-0.6, 0., 0.6].map(|x| {
+            let pose = Transform {
+                position: [x, 0., 0.5],
+                scale: [0.2; 3],
+                ..Default::default()
+            };
+            let key = world.spawn((
+                pose,
+                GlobalTransform::from_local(&pose),
+                PhysicsBody::default(),
+            ));
+            world.entity(key).unwrap()
+        });
+        let mut app = EditorApp::new(crate::EditorState::new(world), Default::default());
+        app.state.select_many(ids[..2].to_vec());
+        app.gizmos.body.guide = true;
+        let ctx = egui::Context::default();
+        let counts = |app: &EditorApp<'_>| {
+            let view = View {
+                app,
+                world: app.state.world(),
+                matrix: xgc_render::IDENTITY,
+                eye: [0., 0., 2.],
+                rect: Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(400.)),
+            };
+            let output = ctx.run(Default::default(), |ctx| {
+                let p = ctx.debug_painter();
+                view.guides(&p);
+                app.draw_collider(&p, view.rect, view.matrix);
+            });
+            [1.1, 1.25].map(|width| {
+                output.shapes.iter().filter(|s| {
+                    matches!(&s.shape, egui::Shape::LineSegment { stroke, .. } if stroke.width == width)
+                }).count()
+            })
+        };
+        assert_eq!(counts(&app), [36, 0]);
+        app.show_collision = true;
+        assert_eq!(counts(&app), [12, 24]);
+        app.gizmos.body.guide = false;
+        assert_eq!(counts(&app), [0, 24]);
     }
 
     #[test]

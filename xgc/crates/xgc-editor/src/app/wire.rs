@@ -9,17 +9,18 @@ use xgc_sim::ColliderSnapshot;
 mod contacts;
 
 impl EditorApp<'_> {
+    pub(super) fn collider_selection(&self) -> impl Iterator<Item = super::EntityId> + '_ {
+        self.state
+            .selected()
+            .into_iter()
+            .chain(self.state.group().iter().copied())
+            .filter(|id| !self.tree.hidden().contains(id))
+    }
+
     pub(super) fn draw_collider(&self, painter: &egui::Painter, rect: Rect, view: Mat4) {
         if !self.show_collision {
             return;
         }
-        let Some(id) = self
-            .state
-            .selected()
-            .filter(|id| !self.tree.hidden().contains(id))
-        else {
-            return;
-        };
         let paint = |shape: &ColliderSnapshot| {
             let color = if shape.sensor { GOLD } else { GREEN };
             for edge in shape.edges() {
@@ -28,6 +29,9 @@ impl EditorApp<'_> {
             }
         };
         if self.state.is_playing() {
+            let Some(id) = self.collider_selection().next() else {
+                return;
+            };
             if let Ok(sample) = self.paused_sample(id) {
                 paint(&sample.collider);
                 for (other, shape) in sample.peers {
@@ -42,11 +46,13 @@ impl EditorApp<'_> {
             .gizmo
             .as_ref()
             .map_or_else(|| self.state.world(), |drag| &drag.world);
-        if let Some(shape) = world
-            .key(id)
-            .and_then(|key| ColliderSnapshot::read(world, key).ok())
-        {
-            paint(&shape);
+        for id in self.collider_selection() {
+            if let Some(shape) = world
+                .key(id)
+                .and_then(|key| ColliderSnapshot::read(world, key).ok())
+            {
+                paint(&shape);
+            }
         }
     }
 }

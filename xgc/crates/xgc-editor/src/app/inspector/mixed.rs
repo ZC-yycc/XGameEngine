@@ -1,5 +1,5 @@
 //! 多选仅展示共有组件。逐字段从当前世界读取，各坐标轴只写本次被修改的分量。
-use super::{egui, field_label, value_editor, values, EditorApp, FieldSchema, Value};
+use super::{egui, field_label, physics, value_editor, values, EditorApp, FieldSchema, Value};
 use crate::{app::theme::*, EditorState, FieldRow};
 use xgc_base::EntityId;
 use xgc_reflect::Component;
@@ -42,6 +42,17 @@ pub(super) fn replaceable(component: u32, schema: &FieldSchema) -> bool {
     }
 }
 
+// 字符串选项与按形状生效的参数必须走刚体控件和逐项校验。
+fn group_writable(component: u32, schema: &FieldSchema) -> bool {
+    if component == PhysicsBody::ID.0 {
+        !schema.read_only
+            && schema.asset.is_none()
+            && physics::label(component, &schema.name).is_some()
+    } else {
+        replaceable(component, schema)
+    }
+}
+
 enum Change {
     Replace(Value),
     Adjust(Value),
@@ -74,11 +85,12 @@ struct Edit {
 }
 
 impl Edit {
-    fn commit(self, ui: &egui::Ui, state: &mut EditorState) -> Result<String, String> {
+    fn commit(self, ui: &egui::Ui, app: &mut EditorApp<'_>) -> Result<String, String> {
+        let state = &mut app.state;
         let ids = state.group();
         if ids.is_empty()
             || state.inspector_pin().is_some()
-            || !replaceable(self.component, &self.field.schema)
+            || !group_writable(self.component, &self.field.schema)
         {
             return Err("Select the objects again".into());
         }
@@ -94,6 +106,16 @@ impl Edit {
             if !schema.fits(&value) {
                 return Err(format!("Invalid value for #{id}"));
             }
+            let value = if component == PhysicsBody::ID {
+                let body = world
+                    .key(id)
+                    .and_then(|key| world.get::<PhysicsBody>(key))
+                    .ok_or_else(|| format!("Missing rigid body on #{id}"))?;
+                physics::checked_value(body, &schema.name, &value)
+                    .map_err(|reason| format!("#{id}: {reason}"))?
+            } else {
+                value
+            };
             if value != old {
                 edits.push((id, value));
             }
@@ -124,6 +146,9 @@ impl Edit {
         }
         super::gesture::apply(ui, state, &plan)
             .map_err(|_| "Could not update all selected objects")?;
+        if component == PhysicsBody::ID && physics::affects_shape(&schema.name) {
+            app.show_collision = true;
+        }
         Ok(format!(
             "{} changed on {count} of {} objects",
             schema.name,
@@ -214,7 +239,20 @@ fn group_field(
     if !open {
         return None;
     }
-    let writable = replaceable(component, schema);
+    let physics = component == PhysicsBody::ID.0;
+    let reason = |id| {
+        let body = world.key(id).and_then(|key| world.get::<PhysicsBody>(key));
+        match body {
+            Some(body) => physics::inactive_reason(body, path),
+            None => Some("Select objects with rigid bodies."),
+        }
+    };
+    let blocked = if physics {
+        ids.iter().find_map(|&id| reason(id).map(|why| (id, why)))
+    } else {
+        None
+    };
+    let writable = blocked.is_none() && group_writable(component, schema);
     let mut change = None;
     egui::Frame::none()
         .fill(BAR)
@@ -237,10 +275,18 @@ fn group_field(
                     }
                 });
                 ui.horizontal(|ui| {
-                    if let Some(edited) = value_editor(ui, &field.value, schema) {
+                    let edited = if physics {
+                        physics::draw(ui, schema, &field.value, true)
+                    } else {
+                        value_editor(ui, &field.value, schema)
+                    };
+                    if let Some(edited) = edited {
                         change = Some(Change::Adjust(edited));
                     }
                 });
+            } else if let Some((id, why)) = blocked {
+                ui.colored_label(GOLD, format!("Inactive on #{id}"));
+                ui.colored_label(MUTED, why);
             } else {
                 ui.colored_label(MUTED, "Compare only");
             }
@@ -271,6 +317,9 @@ fn group_field(
                                 }
                             } else {
                                 ui.colored_label(MUTED, format!("#{id}"));
+                            }
+                            if blocked.is_some() && reason(id).is_some() {
+                                ui.colored_label(GOLD, "Inactive");
                             }
                             ui.add(egui::Label::new(&display).truncate())
                                 .on_hover_text(raw.unwrap_or(display));
@@ -356,6 +405,9 @@ impl EditorApp<'_> {
                     }) {
                         continue;
                     }
+                    if row.id == PhysicsBody::ID.0 {
+                        physics::configure(&mut row);
+                    }
                     if !row.name.to_lowercase().contains(&q) {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
@@ -401,7 +453,7 @@ impl EditorApp<'_> {
             self.status = Some(selection::apply(&mut self.state, op).unwrap_or_else(|e| e));
             ui.ctx().request_repaint();
         } else if let Some(edit) = action {
-            self.status = Some(edit.commit(ui, &mut self.state).unwrap_or_else(|e| e));
+            self.status = Some(edit.commit(ui, self).unwrap_or_else(|e| e));
             ui.ctx().request_repaint();
         }
         true
