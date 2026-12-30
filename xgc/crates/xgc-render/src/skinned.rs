@@ -64,6 +64,7 @@ impl GpuSkinMesh {
 
 #[derive(Default)]
 pub(crate) struct GpuSkinMeshCache {
+    pub(crate) probe: crate::renderer::Probe,
     meshes: HashMap<String, GpuSkinMesh>,
 }
 
@@ -95,6 +96,7 @@ impl GpuSkinMeshCache {
         textures: &TextureBinding,
     ) -> &GpuSkinMesh {
         if !self.meshes.contains_key(key) {
+            let start = self.probe.start();
             let skin = mesh.skin.as_ref();
             let mut positions = Vec::with_capacity(mesh.positions.len() * 12);
             let mut uvs = Vec::with_capacity(mesh.positions.len() * 8);
@@ -150,6 +152,7 @@ impl GpuSkinMeshCache {
                     indices: mesh.indices.len() as u32,
                 },
             );
+            self.probe.record(start, key, None, |t| &mut t.upload);
         }
         self.meshes.get(key).unwrap()
     }

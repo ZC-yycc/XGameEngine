@@ -47,6 +47,7 @@ mod placement;
 mod play_controls;
 mod play_diagnostics;
 mod preview_boundary;
+mod profile_gpu;
 mod project_copy;
 mod projects;
 mod properties;

@@ -7,6 +7,7 @@ use std::{
 };
 use xgc_render::{RenderStats, Renderer};
 
+pub(super) mod device;
 mod steps;
 use crate::resource_ops::Binding;
 use xgc_base::EntityId;
@@ -20,6 +21,8 @@ pub(super) struct Camera {
 }
 
 struct Frame {
+    gpu: Option<Result<device::Gpu, &'static str>>,
+    assets: Option<Box<xgc_render::ModelTimings>>,
     fixed: Option<Box<xgc_host::FixedProfile>>,
     id: u64,
     step: Option<u64>,
@@ -37,6 +40,7 @@ struct Frame {
 
 #[derive(Default)]
 pub(super) struct Stats {
+    device: device::Device,
     sequence: u64,
     frames: VecDeque<Frame>,
     selected: Option<usize>,
@@ -58,6 +62,7 @@ impl Stats {
     }
 
     fn clear(&mut self) {
+        self.device.request = false;
         self.frames.clear();
         self.selected = None;
         self.previous = None;
@@ -76,23 +81,20 @@ impl Stats {
         self.current().map(|f| (f.id, f.game, f.scene))
     }
 
-    pub(super) fn begin(
-        &mut self,
-        state: &EditorState,
-        visible: bool,
-        canvas: bool,
-    ) -> Option<Instant> {
+    pub(super) fn begin(&mut self, state: &EditorState, visible: bool, canvas: bool) -> bool {
         self.sync(state);
         self.sequence += 1;
         if !visible || self.stopped {
+            self.device.request = false;
             self.previous = None;
-            return None;
+            return false;
         }
         if canvas {
             self.unavailable("HUD layout preview is separate from Scene and Game.");
-            return None;
+            return false;
         }
-        if state.is_paused()
+        if !self.device.request
+            && state.is_paused()
             && self.reason.is_none()
             && self
                 .frames
@@ -100,9 +102,9 @@ impl Stats {
                 .is_some_and(|f| f.paused && f.step == Some(state.play_log.step))
         {
             self.previous = None;
-            return None;
+            return false;
         }
-        Some(Instant::now())
+        true
     }
 
     pub(super) fn unavailable(&mut self, reason: &'static str) {
@@ -114,11 +116,13 @@ impl Stats {
         &mut self,
         state: &mut EditorState,
         renderer: &Renderer,
-        start: Instant,
+        sample: device::Sample,
         game: Option<Camera>,
         scene: Option<Camera>,
     ) {
-        let submission = start.elapsed();
+        let start = sample.start;
+        let submission = sample.submission;
+        let freeze = sample.gpu.is_some();
         let paused = state.is_paused();
         let interval = if paused {
             self.previous = None;
@@ -136,6 +140,8 @@ impl Stats {
         let cache = renderer.meshes();
         self.frames.push_back(Frame {
             id: self.sequence,
+            gpu: sample.gpu,
+            assets: sample.models,
             fixed: state
                 .play
                 .as_mut()
@@ -154,6 +160,9 @@ impl Stats {
             meshes: renderer.gpu_mesh_count(),
             skins: renderer.gpu_skin_mesh_count(),
         });
+        if freeze {
+            self.hold();
+        }
     }
 
     fn hold(&mut self) {
@@ -195,6 +204,7 @@ impl Stats {
                 }
             }
             if profile {
+                self.device_button(ui);
                 if ui.button("Clear").clicked() {
                     self.clear();
                     self.stopped = true;
@@ -244,6 +254,23 @@ impl Stats {
             {
                 pos = peak.unwrap();
                 chosen = true;
+            }
+            if ui
+                .button("Peak Submit")
+                .on_hover_text("Select the frame with the longest CPU submission.")
+                .clicked()
+            {
+                pos = self
+                    .frames
+                    .iter()
+                    .enumerate()
+                    .max_by_key(|(_, f)| f.submission)
+                    .unwrap()
+                    .0;
+                chosen = true;
+            }
+            if ui.available_rect_before_wrap().width() < 112. {
+                ui.end_row();
             }
             ui.label("CPU submit (ms)");
         });
@@ -341,7 +368,13 @@ impl Stats {
                     }
                 });
                 if profile {
+                    if frame.gpu.is_some() {
+                        frame.device_details(ui, self.device.supported);
+                    }
                     *locate = frame.steps(ui, state);
+                    if frame.gpu.is_none() {
+                        frame.device_details(ui, self.device.supported);
+                    }
                 }
                 let camera = if self.scene { frame.scene } else { frame.game };
                 if camera.is_none() {
@@ -418,7 +451,7 @@ impl Frame {
         }
         ui.colored_label(
             MUTED,
-            "CPU time covers all rendered views. No GPU timestamps in this capture.",
+            "CPU submission covers all rendered views and excludes timestamp readback.",
         );
     }
 
@@ -455,6 +488,13 @@ impl Camera {
 
 impl EditorApp<'_> {
     pub(super) fn stats_panel(&mut self, ui: &mut Ui, profile: bool) {
+        self.stats.device.supported = self.viewport.as_ref().is_some_and(|v| {
+            v.context
+                .device()
+                .features()
+                .contains(eframe::wgpu::Features::TIMESTAMP_QUERY)
+        });
+        self.stats.device.maximized = self.windows.maximized();
         let mut locate = None;
         if self.stats.show(ui, profile, &self.state, &mut locate) {
             self.open_tab(if profile { Tab::Stats } else { Tab::Profiler });

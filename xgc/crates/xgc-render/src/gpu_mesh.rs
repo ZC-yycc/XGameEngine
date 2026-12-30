@@ -28,6 +28,7 @@ pub struct GpuMesh {
 
 #[derive(Default)]
 pub struct GpuMeshCache {
+    pub(crate) probe: crate::renderer::Probe,
     meshes: HashMap<String, GpuMesh>,
 }
 
@@ -57,8 +58,10 @@ impl GpuMeshCache {
         textures: &TextureBinding,
     ) -> &GpuMesh {
         if !self.meshes.contains_key(key) {
+            let start = self.probe.start();
             let gpu = build_gpu_mesh(context.device(), context.queue(), mesh, textures);
             self.meshes.insert(key.to_string(), gpu);
+            self.probe.record(start, key, None, |t| &mut t.upload);
         }
         self.meshes.get(key).unwrap()
     }
@@ -111,6 +114,7 @@ impl GpuMeshCache {
             normals.filter(|values| values.len() == positions.len() && !values.is_empty());
         if let Some(mesh) = self.meshes.get_mut(key) {
             if mesh.vertices as usize == positions.len() {
+                let start = self.probe.start();
                 context
                     .queue()
                     .write_buffer(&mesh.vertex_buffer, 0, &positions_bytes(positions));
@@ -122,6 +126,7 @@ impl GpuMeshCache {
                     .queue()
                     .write_buffer(&mesh.normal_buffer, 0, &normal_bytes);
                 mesh.has_normals = provided.is_some();
+                self.probe.record(start, key, None, |t| &mut t.upload);
                 return self.meshes.get(key).unwrap();
             }
         }

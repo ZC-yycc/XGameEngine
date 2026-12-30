@@ -23,6 +23,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 另测游戏主动暂停不派发物理与动画，关采集再开不带旧样本。加 `--nocapture` 查看相同输入和预热下交替开关采集的每步耗时及世界摘要，见[测量记录](../../../Docs/决策记录.md)。
 
+## 设备与模型采样
+
+使用[游戏统计](#游戏统计与选帧)的只读 XGame 和项目外截图目录。需要支持时间戳的 GPU。执行以下命令。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture profile_device_
+```
+
+三档核对 `gpu`、`gpu-right`、`gpu-max` 和 `gpu-warm`。首次重建缓存应有读盘、解码与上传，热帧没有模型读盘。前一帧不能出现后一帧的 GPU 结果。外部时间戳查询未结束时保留原查询并提示重试，禁用时间戳的设备应明确缺项。1280 宽时右侧停靠后，从 Game 的 Tabs 旁点击关闭，按钮不能独占第二行。固定机位交替开关采样，比较[重绘开销](../../../Docs/决策记录.md)。
+
 ## 试玩与玩家菜单隔离
 
 沿用[画幅复验](#游戏画幅与安全区)的工程与输出目录。从仓库根目录运行下列测试。在 Ridge 对照三档 `play`、`window` 和 `stop`。试玩工具栏和窗口菜单只提供作者工具，单步后仍能停止并恢复原场景。编辑器个人偏好和工程设置入口均应保留。

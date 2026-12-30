@@ -51,6 +51,7 @@ type DecodeFailure = std::sync::Arc<dyn Fn(&str, &[u8], &MeshError) + Send + Syn
 /// 同步导入、并行导入和预取共享读路径与诊断，工作线程不持有缓存。
 #[derive(Clone)]
 pub(crate) struct ModelReader {
+    pub(crate) probe: crate::renderer::Probe,
     pub(crate) paths: AssetPaths,
     failure: Option<DecodeFailure>,
 }
@@ -61,9 +62,18 @@ impl ModelReader {
             return Ok(builtin_mesh(model));
         }
         match self.paths.resolve(model) {
-            Ok(path) => self
-                .decode(model, ModelSource::read(&self.paths, &path)?)
-                .map(Some),
+            Ok(path) => {
+                let start = self.probe.start();
+                let source = ModelSource::read(&self.paths, &path);
+                self.probe
+                    .record(start, model, Some(&path), |t| &mut t.read);
+                let source = source?;
+                let start = self.probe.start();
+                let result = self.decode(model, source);
+                self.probe
+                    .record(start, model, Some(&path), |t| &mut t.decode);
+                result.map(Some)
+            }
             Err(ReadPathError::Missing { .. }) => Ok(None),
             Err(err) => Err(mesh_path_error(err)),
         }
@@ -107,6 +117,7 @@ impl MeshCache {
     pub fn with_assets(assets: AssetPaths) -> Self {
         Self {
             reader: ModelReader {
+                probe: Default::default(),
                 paths: assets,
                 failure: None,
             },

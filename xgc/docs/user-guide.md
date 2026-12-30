@@ -162,6 +162,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
    在 **Game → Stats** 或 **Window → Stats** 打开统计。选 **Game camera** 看游戏和 HUD，选 **Scene camera** 对照编辑机位。**Freeze** 固定样本，**Live** 恢复采样。**Inspect Frame** 将这一帧带到 **Profiler**。点选或拖过柱形图，也可点 **Previous** 和 **Next**。**Pause Capture** 只暂停采样，**Clear** 清空并停止采样，**Record** 重新记录。点 **Back to Stats** 返回。
 
    在 **Window → Profiler** 打开录制后试玩。**Peak Steps** 选中固定步总耗时最长的帧。**Fixed steps** 显示这帧推进的步数及合计耗时，金色标出最慢的已计时阶段。点 **Locate Script** 查看耗时最长的回调所属对象与脚本槽，悬停文件名查看路径。切场、脚本槽变化或批回调没有唯一对象时不能跳转。柱图记录视口提交耗时，与固定步分开。暂停后点 **Step** 可观察单步。
+
+   **Peak Submit** 选中 CPU 提交最慢的帧。查看模型读取、解码与上传各自的总耗时和峰值资源。**Capture GPU** 采集并冻结下一帧，可能短暂停顿。展开 **Longest timed pass** 检查各通道的起止时间。回读等待单列。设备不支持查询时仍可看 CPU 采样。若时间戳被其他采集占用，结束后重试。
 4. 点 **Play** 或按 `Ctrl+P` 开始。两个视图观察同一个运行副本。**Play Focused** 控制开始时是否把键盘交给 Game。蓝框表示 Game 接收输入，按 `Shift+Esc` 或点画面外释放按键，点画面内取回。按 `Ctrl+Shift+P` 暂停或继续，暂停时点 **Step** 或按 `Ctrl+Alt+P` 前进一个固定步。**Stop** 或再按 `Ctrl+P` 返回原来的编辑对象、机位和最大化状态。
 5. **Play copy** 表示当前操作的是临时副本。工具栏显示键盘去向、步号和每个模拟步的毫秒数。右侧列出最近的碰撞、动画或日志事件和发生步号。日志中 **Play has not started** 表示尚未运行，**No Play events** 表示没有保留的记录，**No matching events** 表示当前筛选没有结果。
 6. 暂停后选中对象，在 Inspector 点 **Compare**。默认只看差异，取消 **Changed only** 查看全部，**Find field** 搜索完整路径。**Copy Edit** 取开始试玩前的编辑草稿，**Copy Play** 取当前步的运行值。锁定时对照锁定对象。**Step** 更新对照，**Properties** 返回属性列表。换场或运行中新建的对象只提供运行值。

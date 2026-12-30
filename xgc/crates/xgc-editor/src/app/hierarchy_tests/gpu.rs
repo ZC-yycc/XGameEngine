@@ -15,10 +15,20 @@ pub(super) fn frames_at(
     now: impl Fn() -> Instant,
 ) -> impl FnMut(&mut EditorApp<'_>, Vec<egui::Event>, Option<&Path>) -> (egui::FullOutput, egui::Rect)
 {
+    frames_with_gpu(width, height, now, GpuContext::headless().unwrap())
+}
+
+pub(super) fn frames_with_gpu(
+    width: u32,
+    height: u32,
+    now: impl Fn() -> Instant,
+    gpu: GpuContext,
+) -> impl FnMut(&mut EditorApp<'_>, Vec<egui::Event>, Option<&Path>) -> (egui::FullOutput, egui::Rect)
+{
     let ctx = egui::Context::default();
     super::super::install_fonts(&ctx);
     ctx.style_mut(|style| style.animation_time = 0.);
-    let gpu = GpuContext::headless().unwrap();
+
     let mut painter = egui_wgpu::Renderer::new(
         gpu.device(),
         wgpu::TextureFormat::Rgba8Unorm,

@@ -516,12 +516,21 @@ impl<'a> EditorApp<'a> {
         if capture {
             viewport.renderer.begin_visibility_capture();
         }
-        let sample = self.stats.begin(
-            &self.state,
-            self.windows.visible(windows::Tab::Stats)
-                || self.windows.visible(windows::Tab::Profiler),
-            self.hud.is_some(),
-        );
+        let sample = self
+            .stats
+            .begin(
+                &self.state,
+                self.windows.visible(windows::Tab::Stats)
+                    || self.windows.visible(windows::Tab::Profiler),
+                self.hud.is_some(),
+            )
+            .then(|| {
+                self.stats.device_capture(
+                    &mut viewport.context,
+                    &mut viewport.renderer,
+                    self.windows.visible(windows::Tab::Profiler),
+                )
+            });
         let result = (|| {
             let result = if let Some(pic) = self
                 .game
@@ -577,7 +586,8 @@ impl<'a> EditorApp<'a> {
             };
             result.map_err(|err| format!("Viewport render failed. {err}"))
         })();
-        if let Some(start) = sample {
+        if let Some(capture) = sample {
+            let sample = capture.finish(&mut viewport.context, &mut viewport.renderer);
             match &result {
                 Ok((None, _)) if !self.game.scene_visible => self
                     .stats
@@ -585,7 +595,7 @@ impl<'a> EditorApp<'a> {
                 Ok((game, scene)) => self.stats.finish(
                     &mut self.state,
                     &viewport.renderer,
-                    start,
+                    sample,
                     *game,
                     scene.map(|stats| stats::Camera {
                         stats,
@@ -885,7 +895,7 @@ fn install_fonts(ctx: &egui::Context) {
 }
 
 fn native_options() -> eframe::NativeOptions {
-    eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1440., 900.])
             .with_min_inner_size([960., 600.]),
@@ -896,7 +906,9 @@ fn native_options() -> eframe::NativeOptions {
             ..Default::default()
         },
         ..Default::default()
-    }
+    };
+    stats::device::setup(&mut options.wgpu_options.wgpu_setup);
+    options
 }
 
 #[test]

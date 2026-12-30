@@ -174,7 +174,7 @@ impl Game {
         let width = ui.available_width();
         ui.set_min_width(width);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.;
+            ui.spacing_mut().item_spacing.x = if width < 510. { 2. } else { 3. };
             ui.set_min_height(28.);
             if split
                 && tool(ui, Icon::Play, "Game", GREEN, self.active)
@@ -222,9 +222,13 @@ impl Game {
                 self.play_focused = !self.play_focused;
             }
             self.display.guide_button(ui, width < 592.);
-            if ui
-                .button("Stats")
-                .on_hover_text("Inspect the rendered game frame")
+            let stats = if split && width < 510. {
+                tool(ui, Icon::Details, "", INK, false)
+            } else {
+                ui.button("Stats")
+            };
+            if stats
+                .on_hover_text("Stats   Inspect the rendered game frame")
                 .clicked()
             {
                 open = Some(Tab::Stats);
@@ -245,7 +249,12 @@ impl Game {
                 // 自动换行布局的 available_width 是整行宽度，只能用游标到右端的余量。
                 let gap =
                     ui.available_rect_before_wrap().width() - if can_side { 137. } else { 82. };
-                ui.add_space(gap.max(0.));
+                // 只有整个布局组都能放下时才靠右，避免关闭键单独挤到下一行。
+                if gap < 0. {
+                    ui.end_row();
+                } else {
+                    ui.add_space(gap);
+                }
                 if can_side {
                     let side = self.dock == Dock::Right;
                     if ui.button(if side { "Below" } else { "Right" }).clicked() {
