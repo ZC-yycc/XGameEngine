@@ -10,6 +10,27 @@ use crate::app::hierarchy_tests::{
 use std::{fs, path::PathBuf, time::Instant};
 
 #[test]
+fn lit_scene_current_candidate_and_studio_do_not_create_history() {
+    let (tmp, mut ui) = fixture();
+    let file = tmp.0.join("Resources/BlueGloss.mat");
+    let bytes = fs::read(&file).unwrap();
+    let before = ui.app.state.world().world_data();
+    for label in ["Concrete.mat", "BlueGloss.mat", "Scene A/B"] {
+        click(&mut ui, label);
+    }
+    let view = ui.frame(vec![]);
+    text(&view, "Current #12");
+    text(&view, "Preview #12");
+    text(&view, "Capture Again");
+    click(&mut ui, "Studio");
+    text(&ui.frame(vec![]), "Shared sphere");
+    click(&mut ui, "Cancel");
+    assert!(!ui.app.state.is_dirty() && !ui.app.state.can_undo());
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert_eq!(fs::read(file).unwrap(), bytes);
+}
+
+#[test]
 fn lit_material_target_sources_and_discard_do_not_rewrite_assets() {
     let (tmp, mut ui) = fixture();
     let path = tmp.0.join("Resources/BlueGloss.mat");
@@ -76,6 +97,10 @@ fn lit_material_three_widths() {
             );
             text(&view, "Shared sphere");
             text(&view, "Target #12");
+            if tag == "blue" {
+                let row = text(&view, "Entity override 0.90");
+                assert!(row.y < h as f32 - 35., "{w} {row:?}");
+            }
             press(w, &mut frame, &mut app, next, None);
             assert_eq!(ground(&app.state), &before);
             assert!(!app.state.is_dirty() && !app.state.can_undo());
@@ -231,4 +256,130 @@ fn lit_material_repair_and_missing_mesh() {
     assert_eq!(ground(&app.state).asset, super::BLUE);
     assert!(app.state.undo().unwrap() && !app.state.can_undo());
     assert_eq!(fs::read(file).unwrap(), original);
+}
+
+// 完整场景的候选图应等于真正应用绑定后的独立渲染，不能用预览球、旧帧或仅目标网格代替。
+#[test]
+#[ignore = "需要 GPU、只读 XGame 和 XGC_WINDOWS_OUTPUT"]
+fn lit_scene_pair_matches_real_binding_and_lighting_at_three_sizes() {
+    let root = PathBuf::from(std::env::var_os("XGC_SAVE_PROJECT").unwrap());
+    let out = PathBuf::from(std::env::var_os("XGC_WINDOWS_OUTPUT").unwrap());
+    for (w, h) in [(1280, 720), (1440, 900), (1920, 1080)] {
+        let mut state = EditorState::load(&root, false).unwrap();
+        state.select(Some(GROUND));
+        let before = state.world().world_data();
+        let mut app = EditorApp::new(state, Default::default());
+        app.field_query = "render.material".into();
+        let mut frame = frames_at(w, h, Instant::now);
+        let path = |tag: &str| out.join(format!("{tag}-{w}.png"));
+        let read = |app: &EditorApp<'_>| {
+            let ctx = &app.viewport.as_ref().unwrap().context;
+            let pair = app
+                .material_targets
+                .as_ref()
+                .unwrap()
+                .scene
+                .as_ref()
+                .unwrap();
+            pair.each_ref()
+                .map(|(t, _)| ctx.read_texture_rgba8(t, t.width(), t.height()).unwrap())
+        };
+        let reference = |app: &EditorApp<'_>| {
+            let ctx = &app.viewport.as_ref().unwrap().context;
+            let t = &app
+                .material_targets
+                .as_ref()
+                .unwrap()
+                .scene
+                .as_ref()
+                .unwrap()[0]
+                .0;
+            let size = [t.width(), t.height()];
+            let mut renderer = app.project_renderer(ctx);
+            let view = xgc_render::SceneView {
+                hidden: Some(app.tree.hidden()),
+                ..xgc_render::SceneView::new(t, app.orbit.view(size))
+            };
+            renderer.render_view(ctx, app.state.world(), view).unwrap();
+            ctx.read_texture_rgba8(t, size[0], size[1]).unwrap()
+        };
+        let diff = |a: &[u8], b: &[u8]| {
+            assert_eq!(a.len(), b.len());
+            a.chunks_exact(4)
+                .zip(b.chunks_exact(4))
+                .filter(|(a, b)| a != b)
+                .count()
+        };
+        for label in ["Concrete.mat", "BlueGloss.mat", "Scene A/B"] {
+            press(w, &mut frame, &mut app, label, None);
+        }
+        frame(&mut app, vec![], None);
+        let screen = frame(&mut app, vec![], Some(&path("compare"))).0;
+        text(&screen, "Current #12");
+        text(&screen, "Preview #12");
+        let [current, preview] = read(&app);
+        eprintln!("{w} candidate changed {} pixels", diff(&current, &preview));
+        assert!(diff(&current, &preview) > 100);
+        assert_eq!(diff(&current, &reference(&app)), 0);
+        let mut env = before.environment.clone();
+        env.lights.clear();
+        env.ambient = [0.8, 0.04, 0.02];
+        app.state.world.set_environment(env);
+        text(
+            &frame(&mut app, vec![], Some(&path("stale"))).0,
+            "Scene changed. Capture again.",
+        );
+        press(w, &mut frame, &mut app, "Capture Again", None);
+        frame(&mut app, vec![], Some(&path("redlight")));
+        let [warm, altered] = read(&app);
+        assert_eq!(diff(&warm, &reference(&app)), 0);
+        assert!(diff(&warm, &current) > 100 && diff(&altered, &preview) > 100);
+        app.state.world.set_environment(before.environment.clone());
+        press(w, &mut frame, &mut app, "Capture Again", None);
+        press(w, &mut frame, &mut app, "Dock Right", None);
+        press(w, &mut frame, &mut app, "Maximize", Some(&path("side")));
+        press(
+            w,
+            &mut frame,
+            &mut app,
+            "Apply Material",
+            Some(&path("full")),
+        );
+        assert_eq!(ground(&app.state).asset, super::BLUE);
+        assert_eq!(diff(&preview, &reference(&app)), 0);
+        app.state.undo().unwrap();
+        assert_eq!(app.state.world().world_data(), before);
+        assert!(!app.state.can_undo() && !app.state.is_dirty());
+    }
+}
+#[test]
+#[ignore = "真实 GPU，仅更改临时工程"]
+fn lit_scene_capture_refuses_stale_asset_then_recovers() {
+    let (tmp, ui) = fixture();
+    let mut app = ui.app;
+    let mut frame = frames_at(1280, 720, Instant::now);
+    let file = tmp.0.join("Resources/BlueGloss.mat");
+    let bytes = fs::read(&file).unwrap();
+    let before = app.state.world().world_data();
+    for label in ["Concrete.mat", "BlueGloss.mat", "Scene A/B"] {
+        press(1280, &mut frame, &mut app, label, None);
+    }
+    let info = "Roughness 0.90   Entity override";
+    text(&frame(&mut app, vec![], None).0, info);
+    fs::write(&file, "broken").unwrap();
+    press(1280, &mut frame, &mut app, "Capture Again", None);
+    text(
+        &frame(&mut app, vec![], None).0,
+        "Material changed. Refresh the list.",
+    );
+    press(1280, &mut frame, &mut app, "Apply Material", None);
+    assert_eq!(app.state.world().world_data(), before);
+    fs::write(&file, &bytes).unwrap();
+    press(1280, &mut frame, &mut app, "Refresh", None);
+    frame(&mut app, vec![], None);
+    text(&frame(&mut app, vec![], None).0, info);
+    press(1280, &mut frame, &mut app, "Cancel", None);
+    assert_eq!(app.state.world().world_data(), before);
+    assert_eq!(fs::read(file).unwrap(), bytes);
+    assert!(!app.state.is_dirty() && !app.state.can_undo());
 }

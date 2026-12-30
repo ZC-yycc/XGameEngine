@@ -6,15 +6,19 @@ use xgc_base::EntityId;
 use xgc_render::{GpuContext, MaterialAsset, Renderer};
 use xgc_world::{GlobalTransform, Material, MeshRenderer, World};
 
+mod scene;
+
 const SIZE: [u32; 2] = [384, 240];
 
 type Image = (wgpu::Texture, egui::TextureId);
 pub(in crate::app) struct Targets {
     pub(in crate::app) sphere: Image,
     pub(in crate::app) mesh: Image,
+    pub(in crate::app) scene: Option<[Image; 2]>,
     session: Option<Box<Session>>,
 }
 pub(in crate::app) struct Comparison {
+    scene: Option<Result<scene::Capture, &'static str>>,
     sphere: Result<egui::TextureId, &'static str>,
     mesh: Option<Result<egui::TextureId, &'static str>>,
 }
@@ -113,6 +117,7 @@ impl EditorApp<'_> {
             return;
         };
         if picker.lit.is_some() {
+            self.capture_material_scene(painter);
             return;
         }
         let (Some(Ok(Preview::Material(candidate))), Some(path), Some(view)) =
@@ -142,6 +147,7 @@ impl EditorApp<'_> {
         let outputs = self.material_targets.get_or_insert_with(|| Targets {
             sphere: Self::viewport_texture(gpu, painter, SIZE),
             mesh: Self::viewport_texture(gpu, painter, SIZE),
+            scene: None,
             session: None,
         });
         if fresh.is_some() {
@@ -166,12 +172,23 @@ impl EditorApp<'_> {
         let mesh = picker.target.entity().map(|id| {
             Subject::target(&self.state, id).and_then(|target| studio.paint(&outputs.mesh, target))
         });
-        self.windows.picker.as_mut().unwrap().lit = Some(Comparison { sphere, mesh });
+        self.windows.picker.as_mut().unwrap().lit = Some(Comparison {
+            sphere,
+            mesh,
+            scene: None,
+        });
+        self.capture_material_scene(painter);
     }
 }
 
 impl Picker {
-    pub(super) fn lighting(&self, ui: &mut Ui, state: &EditorState, asset: &MaterialAsset) {
+    pub(super) fn material_preview(&mut self, ui: &mut Ui, state: &EditorState) {
+        if self.material_mode(ui, state) {
+            return;
+        }
+        let Some(Ok(Preview::Material(asset))) = &self.preview else {
+            return;
+        };
         let target = self.target.entity();
         let shared = self.lit.as_ref().map(|l| l.sphere);
         if shared.is_none() {
@@ -229,6 +246,15 @@ impl Picker {
     }
 }
 
+// 保留标题与参数的高度。滚动时使用裁剪区域高度，不让图片跟着滚动量改变尺寸。
+fn image_width(ui: &Ui, max: f32, rows: usize) -> f32 {
+    let row = ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+    let height = (ui.clip_rect().height() - row * rows as f32 - 17.).max(82.);
+    ui.available_width()
+        .min(max)
+        .min(height * SIZE[0] as f32 / SIZE[1] as f32)
+}
+
 fn image(
     ui: &mut Ui,
     title: &str,
@@ -244,7 +270,7 @@ fn image(
         ));
         ui.strong(title);
     });
-    let width = ui.available_width().min(320.);
+    let width = image_width(ui, 320., 7);
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, width * SIZE[1] as f32 / SIZE[0] as f32),
         egui::Sense::hover(),

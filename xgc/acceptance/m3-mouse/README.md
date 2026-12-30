@@ -807,6 +807,8 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 查三档 `concrete`、`blue`、`metal`、`side` 与 `max` 的独立材质球和目标网格。用单独的渲染器按 GUID 拍摄参照，核对两张纹理、关闭粗糙度覆盖后的变化和同路径文件改写。检查 `missing.png`、损坏后拒绝应用、刷新修复和取消。实窗换绑见下节。
 
+另选一个空的 `XGC_WINDOWS_OUTPUT` 目录，将上方测试过滤词换成 `lit_scene_`。核对三档 `compare`、`stale`、`redlight`、`side` 和 `full`。切换灯光后旧快照须提示重拍，恢复原灯光后再比较。两张图分别与原场景、实际应用后的独立渲染逐像素比较，撤销后核对整个世界数据。故意改坏文件只在临时工程操作，重新截取和应用都要拒绝，修复后刷新须能恢复。
+
 ## 材质绑定与引用定位
 
 在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。

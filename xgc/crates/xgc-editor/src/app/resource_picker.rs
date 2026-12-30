@@ -168,6 +168,7 @@ impl Target {
 pub(super) struct Picker {
     slot: Binding,
     geometry: geometry::View,
+    compare_scene: bool,
     pub(super) lit: Option<lighting::Comparison>,
     audition: audio::Audition,
     reveal_source: bool,
@@ -315,6 +316,7 @@ impl EditorApp<'_> {
             slot,
             geometry: Default::default(),
             lit: None,
+            compare_scene: false,
             audition: Default::default(),
             reveal_source: false,
             reader: None,
@@ -585,7 +587,7 @@ impl Picker {
                 });
                 self.geometry.draw(ui, mesh, path, target);
             }
-            Some(Ok(Preview::Material(m))) => self.lighting(ui, state, m),
+            Some(Ok(Preview::Material(_))) => self.material_preview(ui, state),
             Some(Err(e)) => warning(ui, e),
             None => {}
         }
