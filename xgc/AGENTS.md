@@ -72,7 +72,7 @@
 - **内建图元**：生成器必须保持顶点顺序稳定（cube 24 顶点带面法线 / UV、`sphere(0.5, 24, 32)` 平滑法线、cylinder 32 段、plane +Y 法线）；内建图元没有法线时会退回屏幕导数（分面），球面高光与条带会重新出现。
 - **UI 脚本 API**：29 个函数分在 `crates/xgc-script/src/{ui_api,ui_focus_api,ui_spawn_api}.rs`，其中 `ui_set_size` 写 `offset_max = offset_min + size`（丢 offset_min 会让血条宽高各小 2 px）、`ui_set_pos` 保持尺寸、文本尺寸 clamp 1..512、半径 max 0、对齐小写匹配、颜色 sRGB→线性（`srgb_to_linear`，alpha 不转）、缺 `ui.element` 的 setter no-op；同帧多次写先读命令队列未结算 `SetField` 再退回 view 快照。焦点三件套只写组件帧末结算，目标非 Button / 隐藏 / 禁用 no-op。图像三件套：`image_tint` 线性、`image_fill` 0..=1 与九宫格互斥（fill<1 矩形与 UV 一起左裁）、`keep_aspect` 复用 `image_mode="preserve"`；旧 `slice` 四值仍单值简化。`ui_spawn_*` 走 `Command::Spawn`（六件套、id 用 `WorldData::next_id`、同帧靠 `ScriptView::pending_spawns`、失败返 0；焦点排他要算 pending）。回归 `crates/xgc-script/tests/{ui_layout,ui_focus,ui_image,ui_spawn}.rs` 与 `crates/xgc-render/tests/ui_image_fill.rs`。
 
-- **UI 覆盖层 SDF**：圆角公式（`fill = 1 - smoothstep(-0.5, 0.5, d)`、边框环带按覆盖率混色），`radius == 0 && border_width == 0` 直接返回实例色（全屏三角形 / 清屏路径依赖）；焦点环画在背景之后；内容区 inset = `padding + border_width`。WGSL 在 `triangle.wgsl`，改 uniform 字段必须同步 128 字节布局。回归 `crates/xgc-render/tests/ui_border.rs`。
+- **UI 覆盖层 SDF**：圆角公式（`fill = 1 - smoothstep(-0.5, 0.5, d)`、边框环带按覆盖率混色），`radius == 0 && border_width == 0` 的纯色矩形直接返回实例色；焦点环画在背景之后；内容区 inset = `padding + border_width`。WGSL 在 `renderer/ui.wgsl`，改实例字段必须同步 `renderer/ui_batch.rs` 的 80 字节布局。回归 `crates/xgc-render/tests/ui_border.rs` 和 `ui_atlas.rs`。
 - **截图裁剪面**：相机优先级 = 显式机位 > 场景相机实体 > 顺光自动取景；**近 / 远裁剪面一律由 `shot::clip_planes` 按场景包围球重算**，不要读相机组件 `near` / `far`——差 0.08 就能把高处投射体裁出 CSM 第 0 / 1 级深度图。回归 `crates/xgc-render/tests/shot.rs`。
 - **画面对照**使用 `xgc gate <世界.json> <资产根> <参考目录>`。按帧核对实体和状态哈希，驱动信息缺失时只把总差异列为诊断，结构差异仍有硬阈值。详见[参考手册](docs/reference.md)。
 

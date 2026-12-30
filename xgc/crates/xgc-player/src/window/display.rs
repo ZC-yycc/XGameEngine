@@ -35,6 +35,10 @@ struct Screen {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     gpu: GpuContext,
+    /// 仅冻结模拟的菜单可复用。游戏内计时提示和诊断每帧从当前世界构建。
+    overlay: Option<menu::Overlay>,
+    /// 只在设置暂停期间保留一张已合成的场景，绝不把菜单本身烘进背景。
+    paused_scene: Option<wgpu::Texture>,
 }
 
 impl Screen {
@@ -77,6 +81,10 @@ impl Screen {
             })
             .ok_or("游戏窗口需要支持 sRGB 的交换链")?;
         config.present_mode = wgpu::PresentMode::Fifo;
+        // 交换链只保证可作为渲染目标。只有支持复制写入时才申请暂停帧。
+        if player.replay.is_none() && caps.usages.contains(wgpu::TextureUsages::COPY_DST) {
+            config.usage |= wgpu::TextureUsages::COPY_DST;
+        }
         if player
             .replay
             .as_ref()
@@ -110,12 +118,16 @@ impl Screen {
             surface,
             config,
             gpu,
+            overlay: None,
+            paused_scene: None,
         };
         screen.resize(player, screen.window.inner_size());
         Ok(screen)
     }
 
     fn resize(&mut self, player: &mut PlayerApp, size: PhysicalSize<u32>) {
+        self.overlay = None;
+        self.paused_scene = None;
         self.config.width = size.width;
         self.config.height = size.height;
         player.last_update = None;
@@ -158,10 +170,43 @@ impl Screen {
         let renderer = player.renderer.as_mut().ok_or("窗口没有渲染器")?;
         if std::mem::take(&mut player.quality_changed) {
             let (render, quality) = player.render_settings;
+            self.paused_scene = None;
             renderer.apply_project_settings(&self.gpu, render, quality);
             renderer.reset_taa_history();
         }
-        crate::view::render_to(renderer, &self.gpu, &frame.texture, runner)?;
+        if player.settings.is_open() && self.config.usage.contains(wgpu::TextureUsages::COPY_DST) {
+            // 设置草稿不改变运行世界。暂停中焦点和拖动只需复制背景并画上新菜单。
+            if self.paused_scene.is_none() {
+                let scene = self.gpu.device().create_texture(&wgpu::TextureDescriptor {
+                    label: Some("xgc-paused-scene"),
+                    size: frame.texture.size(),
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: frame.texture.format(),
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                });
+                crate::view::render_to(renderer, &self.gpu, &scene, runner)?;
+                self.paused_scene = Some(scene);
+            }
+            let scene = self.paused_scene.as_ref().unwrap();
+            let mut encoder =
+                self.gpu
+                    .device()
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("xgc-paused-background"),
+                    });
+            encoder.copy_texture_to_texture(
+                scene.as_image_copy(),
+                frame.texture.as_image_copy(),
+                scene.size(),
+            );
+            self.gpu.queue().submit(Some(encoder.finish()));
+        } else {
+            self.paused_scene = None;
+            crate::view::render_to(renderer, &self.gpu, &frame.texture, runner)?;
+        }
         if let Some(replay) = &mut player.replay {
             replay.renders += 1;
             if before != player.frames && replay.state.captures(player.frames) {
@@ -170,7 +215,14 @@ impl Screen {
                     .capture(player.frames, &self.gpu, &frame.texture, runner)?;
             }
         } else if player.has_overlay() {
-            let ui = player.overlay([self.config.width, self.config.height]);
+            let size = [self.config.width, self.config.height];
+            let transient;
+            let ui = if player.modal() {
+                self.overlay.get_or_insert_with(|| player.overlay(size))
+            } else {
+                transient = player.overlay(size);
+                &transient
+            };
             player
                 .renderer
                 .as_mut()
@@ -213,7 +265,10 @@ impl ApplicationHandler for Application<'_> {
             .as_ref()
             .filter(|s| s.drawable() && !self.occluded)
         {
-            if self.next_frame <= Instant::now() {
+            // 暂停时没有世界步、动画或倒计时。仍处理系统重绘、窗口恢复及实际的控件变化。
+            if self.player.modal() && self.player.replay.is_none() {
+                events.set_control_flow(ControlFlow::Wait);
+            } else if self.next_frame <= Instant::now() {
                 screen.window.request_redraw();
                 events.set_control_flow(ControlFlow::Wait);
             } else {
@@ -230,6 +285,7 @@ impl ApplicationHandler for Application<'_> {
         };
         let player = &mut self.player;
         let size = [screen.config.width, screen.config.height];
+        let was_modal = player.modal();
         match event {
             WindowEvent::CloseRequested => {
                 if player.can_close() {
@@ -282,7 +338,10 @@ impl ApplicationHandler for Application<'_> {
                     && position.y < f64::from(size[1]))
                 .then_some(point);
                 if player.modal() {
-                    player.hover(size, self.cursor);
+                    let layout = screen.overlay.get_or_insert_with(|| player.overlay(size));
+                    if !player.hover(layout, self.cursor) {
+                        return;
+                    }
                 } else {
                     player.input.move_to(self.cursor);
                 }
@@ -296,9 +355,9 @@ impl ApplicationHandler for Application<'_> {
             WindowEvent::MouseInput { button, state, .. } => {
                 if player.modal() {
                     if button == MouseButton::Left {
-                        let layout = player.overlay(size);
+                        let layout = screen.overlay.get_or_insert_with(|| player.overlay(size));
                         player.overlay_click(
-                            &layout,
+                            layout,
                             self.cursor.unwrap_or([-1., -1.]),
                             state.is_pressed(),
                         );
@@ -329,7 +388,11 @@ impl ApplicationHandler for Application<'_> {
         }
         if player.should_exit() {
             events.exit();
-        } else if player.modal() {
+        } else if was_modal || player.modal() {
+            if !player.settings.is_open() {
+                screen.paused_scene = None;
+            }
+            screen.overlay = None;
             screen.window.request_redraw();
         }
     }

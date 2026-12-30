@@ -35,6 +35,7 @@
 - [x] [六语、字形与界面操作](xgc/acceptance/README.md#六语界面)
 - [x] [内嵌六语回退字库与系统字体依赖提示](xgc/docs/user-guide.md#六语界面)
 - [x] [原生玩家窗口、交换链呈现与游戏内设置](xgc/acceptance/dawnline/README.md#原生窗口)
+- [x] [游戏 UI 合批、按需重绘与菜单内存复验](xgc/acceptance/dawnline/README.md#设置菜单内存复验)
 - [x] [Windows 双文件独立导出、启动复验与旧版保护](xgc/acceptance/README.md#独立游戏导出)
 - [x] [从空目录制作破晓航线、实窗续玩通关与独立导出](xgc/acceptance/dawnline/README.md)
 - [x] [破晓航线 ZIP 解压回放与启动前逐文件核对](xgc/acceptance/dawnline/README.md#核对交接包)

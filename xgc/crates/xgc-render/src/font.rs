@@ -3,7 +3,7 @@
 //! 使用 `ab_glyph`，系统字体逐字缺失时与设置菜单共用内置字库。
 //! 排版只支持短文本的换行、对齐和等宽推进，不做复杂文字整形。
 //!
-//! 图集是 RGBA8：rgb 恒为 255、alpha 存覆盖率，绘制时乘文本颜色即可。
+//! 图集只保存单通道覆盖率，绘制时乘文本透明度。
 
 use std::collections::HashMap;
 
@@ -156,7 +156,8 @@ pub struct FontAtlas {
     cursor_y: u32,
     row_height: u32,
     cache: HashMap<(char, u32, bool), GlyphSlot>,
-    version: u64,
+    // 左上与右下（不含）。单通道覆盖率在同一批内合并上传。
+    dirty: Option<[u32; 4]>,
 }
 
 impl FontAtlas {
@@ -170,12 +171,12 @@ impl FontAtlas {
         Self {
             faces,
             size,
-            pixels: vec![255; (size * size * 4) as usize],
+            pixels: vec![0; (size * size) as usize],
             cursor_x: 0,
             cursor_y: 0,
             row_height: 0,
             cache: HashMap::new(),
-            version: 1,
+            dirty: None,
         }
     }
 
@@ -187,9 +188,8 @@ impl FontAtlas {
         &self.pixels
     }
 
-    /// 内容版本号：变了就要重新上传 GPU 贴图。
-    pub fn version(&self) -> u64 {
-        self.version
+    pub(crate) fn take_dirty(&mut self) -> Option<[u32; 4]> {
+        self.dirty.take()
     }
 
     /// 行高以像素为单位，取 ascent - descent + line_gap。
@@ -214,6 +214,35 @@ impl FontAtlas {
         valign: &str,
         bold: bool,
     ) -> Vec<GlyphQuad> {
+        let mut quads = Vec::new();
+        self.visit(
+            text,
+            size_px,
+            origin,
+            rect_size,
+            wrap_width,
+            align,
+            valign,
+            bold,
+            |_, glyph| quads.extend(glyph),
+        );
+        quads
+    }
+
+    /// 逐个交付字形。换页前先送出 None，允许提交仍依赖当前像素和 UV 的批次。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn visit(
+        &mut self,
+        text: &str,
+        size_px: f32,
+        origin: [f32; 2],
+        rect_size: [f32; 2],
+        wrap_width: Option<f32>,
+        align: &str,
+        valign: &str,
+        bold: bool,
+        mut emit: impl FnMut(&mut Self, Option<GlyphQuad>),
+    ) {
         let mut lines: Vec<Vec<char>> = Vec::new();
         for hard in text.split('\n') {
             if let Some(width) = wrap_width {
@@ -225,7 +254,7 @@ impl FontAtlas {
             }
         }
         if lines.is_empty() {
-            return Vec::new();
+            return;
         }
         let line_height = self.line_height(size_px);
         let ascent = self
@@ -241,7 +270,6 @@ impl FontAtlas {
         }
         .max(0.0);
 
-        let mut quads = Vec::new();
         for (row, line) in lines.iter().enumerate() {
             let line_width: f32 = line
                 .iter()
@@ -264,7 +292,7 @@ impl FontAtlas {
                         pen_x += face.as_scaled(PxScale::from(size_px)).kern(prev, id);
                     }
                 }
-                let slot = match self.glyph(*ch, size_px, bold) {
+                let slot = match self.glyph(*ch, size_px, bold, |page| emit(page, None)) {
                     Some(slot) => slot,
                     None => {
                         pen_x += self.advance(*ch, size_px, bold);
@@ -275,19 +303,21 @@ impl FontAtlas {
                 if slot.width > 0.0 && slot.height > 0.0 {
                     // 字形位图是 1:1 光栅化的：落点吸到整数像素，线性采样才不会
                     // 把每个字形糊成两份。
-                    quads.push(GlyphQuad {
-                        x: (origin[0] + pen_x + slot.left).round(),
-                        y: (baseline + slot.top).round(),
-                        width: slot.width,
-                        height: slot.height,
-                        uv: slot.uv,
-                    });
+                    emit(
+                        self,
+                        Some(GlyphQuad {
+                            x: (origin[0] + pen_x + slot.left).round(),
+                            y: (baseline + slot.top).round(),
+                            width: slot.width,
+                            height: slot.height,
+                            uv: slot.uv,
+                        }),
+                    );
                 }
                 pen_x += slot.advance;
                 previous = Some((face, id));
             }
         }
-        quads
     }
 
     /// 粗体字面是否可用。不可用时退回常规字重。
@@ -322,7 +352,13 @@ impl FontAtlas {
     }
 
     /// 取（必要时光栅化并打包）一个字形。
-    fn glyph(&mut self, ch: char, size_px: f32, bold: bool) -> Option<GlyphSlot> {
+    fn glyph(
+        &mut self,
+        ch: char,
+        size_px: f32,
+        bold: bool,
+        before_reset: impl FnOnce(&mut Self),
+    ) -> Option<GlyphSlot> {
         if ch.is_whitespace() {
             return Some(GlyphSlot {
                 uv: [0.0, 0.0, 0.0, 0.0],
@@ -356,24 +392,22 @@ impl FontAtlas {
                 advance,
             }
         } else {
-            // 先把覆盖率画进本地缓冲，再分配图集。
-            let mut coverage = vec![0u8; (width * height) as usize];
+            if width > ATLAS_MAX - GLYPH_PAD || height > ATLAS_MAX - GLYPH_PAD {
+                return None;
+            }
+            let (x, y) = self.allocate(width, height, before_reset);
+            let pitch = self.size as usize;
+            // 每个位置在本页只分配一次，直接写入零初始化的图集。
             outlined.draw(|px, py, value| {
                 if px < width && py < height {
-                    let index = (py * width + px) as usize;
-                    coverage[index] = coverage[index].max((value * 255.0).round() as u8);
+                    let i = (y + py) as usize * pitch + (x + px) as usize;
+                    self.pixels[i] = self.pixels[i].max((value * 255.0).round() as u8);
                 }
             });
-            let (x, y) = self.allocate(width, height);
-            for row in 0..height {
-                for col in 0..width {
-                    let index = ((y + row) * self.size + x + col) as usize * 4;
-                    self.pixels[index] = 255;
-                    self.pixels[index + 1] = 255;
-                    self.pixels[index + 2] = 255;
-                    self.pixels[index + 3] = coverage[(row * width + col) as usize];
-                }
-            }
+            self.dirty = Some(match self.dirty {
+                Some([l, t, r, b]) => [l.min(x), t.min(y), r.max(x + width), b.max(y + height)],
+                None => [x, y, x + width, y + height],
+            });
             let size = self.size as f32;
             GlyphSlot {
                 uv: [
@@ -390,12 +424,16 @@ impl FontAtlas {
             }
         };
         self.cache.insert(key, slot);
-        self.version += 1;
         Some(slot)
     }
 
     /// shelf 打包：返回字形在图集里的左上角。
-    fn allocate(&mut self, width: u32, height: u32) -> (u32, u32) {
+    fn allocate(
+        &mut self,
+        width: u32,
+        height: u32,
+        before_reset: impl FnOnce(&mut Self),
+    ) -> (u32, u32) {
         let width = width + GLYPH_PAD;
         let height = height + GLYPH_PAD;
         if self.cursor_x + width > self.size {
@@ -403,20 +441,16 @@ impl FontAtlas {
             self.cursor_y += self.row_height;
             self.row_height = 0;
         }
-        if self.cursor_y + height > self.size {
-            // 溢出：整体重建（字号种类有限，重建一次后稳定），必要时图集翻倍。
-            let new_size = if self.size >= ATLAS_MAX {
-                ATLAS_MAX
-            } else {
-                (self.size * 2).min(ATLAS_MAX)
-            };
-            self.size = new_size;
-            self.pixels = vec![255; (new_size * new_size * 4) as usize];
+        if width > self.size || self.cursor_y + height > self.size {
+            before_reset(self);
+            self.size = (self.size * 2).min(ATLAS_MAX);
+            self.pixels.resize((self.size * self.size) as usize, 0);
+            self.pixels.fill(0);
+            self.dirty = None;
             self.cursor_x = 0;
             self.cursor_y = 0;
             self.row_height = 0;
             self.cache.clear();
-            self.version += 1;
         }
         let x = self.cursor_x;
         let y = self.cursor_y;
@@ -517,7 +551,7 @@ mod tests {
                 let mut values = Vec::new();
                 for row in v..v + q.height as usize {
                     for col in u..u + q.width as usize {
-                        values.push(atlas.pixels()[(row * atlas.size() as usize + col) * 4 + 3]);
+                        values.push(atlas.pixels()[row * atlas.size() as usize + col]);
                     }
                 }
                 values
@@ -598,11 +632,7 @@ mod tests {
         );
         assert_eq!(quads.len(), 2);
         assert!(quads[0].width > 5.0 && quads[0].height > 5.0);
-        // 图集里确实有非全白像素（覆盖率写进了 alpha）。
-        assert!(atlas
-            .pixels()
-            .chunks_exact(4)
-            .any(|pixel| pixel[3] > 0 && pixel[3] < 255));
+        assert!(atlas.pixels().iter().any(|&value| value > 0 && value < 255));
     }
 
     #[test]

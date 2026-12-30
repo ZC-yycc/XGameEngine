@@ -54,8 +54,6 @@ mod sky_draw;
 mod ssao;
 mod taa;
 mod text;
-mod text_draw;
-mod texture;
 mod texture_bind;
 mod texture_data;
 mod tone;
@@ -95,7 +93,7 @@ pub use material::MaterialAsset;
 pub use mesh::{builtin_mesh, builtin_models, Mesh, SkinData};
 pub use morph::MorphTargets;
 pub use msaa::preferred_sample_count;
-pub use pipeline::{RenderCache, RoundedMeshDraw, TrianglePipeline};
+pub use pipeline::{RenderCache, TrianglePipeline};
 pub use prefetch::PrefetchWait;
 pub use renderer::{
     view_segment, PickHit, RenderStats, Renderer, SceneShading, SceneView, ViewTargets,
@@ -110,13 +108,11 @@ pub use skinning::{identity, skin_positions, translation};
 pub use sky::{sh_eval, sky_color, sky_irradiance, SH_COEFFS};
 pub use taa::JITTER_SAMPLES;
 pub use text::{text_mesh, text_mesh_wrapped};
-pub use text_draw::TextPipeline;
-pub use texture::{TextureDraw, TexturePipeline};
 pub use texture_data::TextureData;
 pub use tone::{
     aces, aces_u8, ambient_light, display_u8, fresnel_schlick, sky_kd_env, srgb_encode,
 };
-pub use ui_draw::{cover_uv, quad_matrix};
+pub use ui_draw::cover_uv;
 pub use visibility::{InstanceVisibility, ViewVisibility, VisibilityCapture};
 pub use xgc_base::render_settings::{
     sanitize_exposure, BloomSettings, FxaaSettings, QualityPreset, RenderQuality, RenderSettings,

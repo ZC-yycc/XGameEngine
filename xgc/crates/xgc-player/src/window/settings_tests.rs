@@ -424,3 +424,28 @@ fn pointer_exit_keeps_key_capture_but_focus_loss_cancels_it() {
     assert!(!app.modal());
     assert!(app.input.gameplay().keys.is_empty());
 }
+
+#[test]
+fn stationary_hover_and_slider_do_not_request_new_frames() {
+    use winit::keyboard::KeyCode as Physical;
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../acceptance/real-project/LanternHarbor-xgc");
+    let mut app = launch(&project);
+    app.hardware_key(Physical::Escape, true, false);
+    let ui = app.overlay([1280, 720]);
+    assert!(app.hover(&ui, Some([420., 210.])));
+    for x in 421..493 {
+        assert!(!app.hover(&ui, Some([x as f32, 210.])));
+    }
+    assert!(app.hover(&ui, Some([640., 210.])));
+    assert!(app.hover(&ui, None));
+    assert!(!app.hover(&ui, None));
+    app.overlay_click(&ui, [640., 366.], true);
+    assert_eq!(app.settings.values().unwrap().volume, 50);
+    assert!(!app.hover(&ui, Some([641., 366.])));
+    assert!(app.hover(&ui, Some([950., 366.])));
+    assert!(app.settings.values().unwrap().volume > 90);
+    app.overlay_click(&ui, [950., 366.], false);
+    assert!(!app.hover(&ui, Some([640., 366.])));
+    assert!(app.settings.values().unwrap().volume > 90);
+}

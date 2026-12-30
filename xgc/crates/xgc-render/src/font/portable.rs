@@ -24,7 +24,7 @@ fn portable_hud_without_system_fonts() {
                 .unwrap_or_else(|| panic!("缺少 {ch} bold={bold}"));
             if ch != ' ' {
                 let glyph = atlas
-                    .glyph(ch, 22., bold)
+                    .glyph(ch, 22., bold, |_| {})
                     .unwrap_or_else(|| panic!("无法绘制 {ch}"));
                 assert!(glyph.width > 0. && glyph.height > 0., "{ch}");
             }

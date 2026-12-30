@@ -50,6 +50,16 @@ $game = Join-Path $dest 'Dawnline-Windows'
 python -B -X utf8 xgc/acceptance/dawnline/native_window.py dist/Dawnline-Windows "tmp/native-$([guid]::NewGuid().ToString('N'))"
 ```
 
+## 设置菜单内存复验
+
+在支持 `PROCESS_MEMORY_COUNTERS_EX2` 的 Windows 上使用 100% 缩放、Pillow 和同一显卡驱动。先构建 Release，在仓库根目录运行[交互采样](menu_memory.py)。每轮使用新证据目录和隔离存档。不要同时运行其他图形基准。
+
+```powershell
+python -B -X utf8 xgc/acceptance/dawnline/menu_memory.py dist/Games/Dawnline-Windows "tmp/menu-$([guid]::NewGuid().ToString('N'))"
+```
+
+以 1280×720 普通游戏移动指针并静置后的私有工作集为基准，默认三轮，可用 `--rounds 6` 延长。每轮都要走完 2,000 条移动消息、关闭及画面核实。所有菜单采样的峰值相对基准最多增加 50 MiB，末次关闭后采样峰值相对首次最多增加 10 MiB。核对 `results.json` 中的原始样本、各段私有提交与进程 CPU 时间。后者包含所有线程，用实际墙钟时长对照。跨机器不要直接比较绝对占用，短于采样间隔的尖峰可能漏计。
+
 ## 独立程序实窗
 
 按[游戏指南](../../../projects/Dawnline/README.md#编辑与导出)生成玩家目录。在安装了 Pillow 的 Windows 桌面上使用 100% 缩放，保持游戏在前台且无遮挡。验收期间不要切换窗口。游戏没有焦点时，脚本会在桌面空闲时请求激活本次启动的窗口。5 秒后仍无焦点或发送按键时失焦，本轮输入无效，须换新目录重测。
