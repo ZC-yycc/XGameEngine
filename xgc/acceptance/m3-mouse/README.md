@@ -224,7 +224,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- scene_
 
 ## 层级搜索与返回
 
-准备好 XGame 后从仓库根目录执行。以下命令进入 `xgc`，串行跑交互和布局取样与聚焦复验。GPU 用例只读打开原工程。
+当前分支从仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy::tests::navigation::`，核对[20 项操作回归](../../crates/xgc-editor/src/hierarchy/tests/navigation.rs)。覆盖 202 行列表中实体槽复用、页外选择、滚动后松键、检索前首行与折叠还原、长编号复制文本、组件撤销和跨世界返回。另用真实射线分别命中模型和背景，确认旧检索不会覆盖新选择。改名后未重绘就删除、筛掉多选成员后重用原删除确认均须拒绝。
+
+以下为 UI13、UI17 恢复后的窗口验收。准备好 XGame 后从仓库根目录执行。命令进入 `xgc`，串行跑交互、布局取样和聚焦复验。GPU 用例只读打开原工程。
 
 ```powershell
 Set-Location xgc

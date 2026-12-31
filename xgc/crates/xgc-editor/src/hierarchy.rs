@@ -106,10 +106,11 @@ impl EditorState {
         Ok(Some(review))
     }
 
-    fn review_removal(&self) -> Result<Removal, String> {
+    fn review_removal(&mut self) -> Result<Removal, String> {
         if self.is_playing() {
             return Err("Stop Play before deleting entities".into());
         }
+        self.sync_filtered_selection();
         let selection = self.selection();
         let world = self.world();
         let roots = world.selection_roots(&selection)?;
@@ -155,6 +156,7 @@ impl EditorState {
     }
 
     pub fn delete_selected(&mut self) -> Result<(), String> {
-        self.apply_removal(&self.review_removal()?)
+        let review = self.review_removal()?;
+        self.apply_removal(&review)
     }
 }

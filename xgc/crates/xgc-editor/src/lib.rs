@@ -92,6 +92,33 @@ pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     ))
 }
 
+/// 修订号、关卡代次和实体编号都可能重复。采样与导航必须属于同一编辑世界或同一轮试玩。
+struct WorldSource {
+    scene: authoring::SceneToken,
+    play: Option<(Arc<()>, u64)>,
+}
+
+impl WorldSource {
+    fn capture(state: &EditorState) -> Self {
+        Self {
+            scene: state.scene_context.clone(),
+            play: state
+                .play_scene_generation()
+                .map(|generation| (state.edit_context.clone(), generation)),
+        }
+    }
+    fn current(&self, state: &EditorState) -> bool {
+        self.scene.check(state).is_ok()
+            && match (&self.play, state.play_scene_generation()) {
+                (None, None) => true,
+                (Some((edit, old)), Some(now)) => {
+                    *old == now && Arc::ptr_eq(edit, &state.edit_context)
+                }
+                _ => false,
+            }
+    }
+}
+
 struct PlaySession {
     last_frame: Option<std::time::Instant>,
     next_script_scan: Option<std::time::Instant>,

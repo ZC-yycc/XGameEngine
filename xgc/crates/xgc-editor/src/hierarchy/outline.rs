@@ -229,12 +229,17 @@ impl Outline {
     }
 
     pub fn clear_filtered_selection(&self, state: &mut EditorState) {
-        if state.selected().is_some_and(|id| self.index(id).is_none()) {
+        if !state.group().is_empty() {
+            self.visible_group(state);
+        } else if state.selected().is_some_and(|id| self.index(id).is_none()) {
             state.select(None);
         }
     }
     /// Shift 从原锚点沿可见行扩展，Ctrl 与 Shift 同按时保留已有选择。
     pub fn choose(&self, state: &mut EditorState, id: EntityId, toggle: bool, range: bool) {
+        if state.world().key(id).is_none() || self.index(id).is_none() {
+            return;
+        }
         if state.is_playing() || (!toggle && !range) {
             state.select(Some(id));
             return;

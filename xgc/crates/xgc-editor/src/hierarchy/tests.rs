@@ -7,6 +7,8 @@ use crate::EditorState;
 use xgc_base::EntityId;
 use xgc_world::{GlobalTransform, Name, Parent, PrefabInstance, Transform, World};
 
+mod navigation;
+
 fn id(n: u64) -> EntityId {
     EntityId::from_raw(n)
 }

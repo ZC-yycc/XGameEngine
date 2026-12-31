@@ -1,5 +1,6 @@
 //! 同一工程中各场景的创作视图。切场只保存作者的选择和显示设置，返回时从已验证的世界重建派生数据。
 use super::LeaveScene;
+pub mod navigation;
 use crate::{
     hierarchy::outline::Outline,
     resource_ops::Usage,
@@ -21,10 +22,17 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    pub(crate) fn interrupt_navigation(&mut self) {
+        if let Some(view) = self.active.as_mut() {
+            view.navigation.park();
+        }
+    }
+
     /// 独占写入或替换整个世界后，新旧层级的版本号可能相同。
     pub(crate) fn invalidate_hierarchy(&mut self) {
         if let Some(view) = self.active.as_mut() {
             view.epoch = None;
+            view.navigation.interrupt();
         }
     }
 }
@@ -40,6 +48,7 @@ pub struct View {
     pub orbit: Orbit,
     pub field_query: String,
     objects: String,
+    navigation: navigation::Navigation,
     outline: Outline,
     flags: SceneFlags,
     epoch: Option<u64>,
@@ -51,6 +60,7 @@ impl View {
             orbit: Orbit::from_world(world),
             field_query: String::new(),
             objects: String::new(),
+            navigation: Default::default(),
             outline: Outline::default(),
             flags: SceneFlags::default(),
             epoch: None,
@@ -59,6 +69,7 @@ impl View {
 
     fn park(&mut self) {
         self.orbit = self.orbit.bookmark();
+        self.navigation.park();
         self.outline.park();
         self.flags.park();
         self.epoch = None;
@@ -75,10 +86,11 @@ impl View {
         rebuild
     }
 
-    fn sync(&mut self, state: &EditorState) {
+    fn sync(&mut self, state: &mut EditorState) {
         let rebuild = self.sync_rows(state.world());
         if !self.objects.is_empty() {
             self.outline.search(state, &self.objects);
+            self.outline.clear_filtered_selection(state);
         } else if rebuild {
             self.outline.refresh_visible();
         }
@@ -116,6 +128,7 @@ impl View {
         self.flags.lock_roots(roots, locked, &self.outline.rows);
     }
     pub fn fold(&mut self, id: EntityId) {
+        self.navigation.interrupt();
         self.outline.fold(id);
         if self.objects.is_empty() {
             self.outline.refresh_visible();
@@ -148,10 +161,26 @@ impl EditorState {
 
     /// 视图与只读编辑世界必须来自同一次同步。观察机位和射线共用这份完整层级。
     pub fn with_scene_view<T>(&mut self, f: impl FnOnce(&Self, &mut View) -> T) -> Option<T> {
+        self.edit_view(|state, view| f(state, view))
+    }
+
+    fn edit_view<T>(&mut self, f: impl FnOnce(&mut Self, &mut View) -> T) -> Option<T> {
         let mut view = self.take_synced_view()?;
         let result = f(self, &mut view);
         self.views.active = Some(view);
         Some(result)
+    }
+
+    /// 名称列可在两次视图更新之间被直接改写。删除操作必须再核对当下的可见选择。
+    pub(crate) fn sync_filtered_selection(&mut self) {
+        if self
+            .views
+            .active
+            .as_ref()
+            .is_some_and(|view| !view.objects.is_empty())
+        {
+            self.scene_view();
+        }
     }
 
     pub fn scene_view_changed_on_disk(&self) -> bool {
@@ -163,12 +192,23 @@ impl EditorState {
             return;
         }
         let mut view = self.take_view();
+        if query != view.objects {
+            view.navigation.park();
+        }
         if query.trim().is_empty() {
             view.objects.clear();
             view.outline.clear_search(self);
             view.sync_rows(self.world());
             view.outline.refresh_visible();
+            view.restore_browse_position();
         } else {
+            if view.objects.is_empty() {
+                view.sync(self);
+                view.remember_browse_position();
+            }
+            if query != view.objects {
+                view.scroll_to_start();
+            }
             query.clone_into(&mut view.objects);
             view.sync(self);
         }
@@ -241,10 +281,7 @@ impl EditorState {
     pub(super) fn focus_usage(&mut self, row: &Usage) {
         self.select(Some(row.entity));
         let mut view = self.take_view();
-        view.objects.clear();
-        view.outline.leave_search();
-        view.sync_rows(self.world());
-        view.outline.unfiltered(self.world(), Some(row.entity));
+        view.reveal(self.world(), Some(row.entity));
         if self.inspector_pin.is_none_or(|id| id == row.entity) {
             view.field_query = row.slot.component_name().into();
         }

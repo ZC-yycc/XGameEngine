@@ -1,8 +1,7 @@
 //! 一帧只有一份提交与驻留统计，场景和游戏相机各自可以缺测。
-use crate::{authoring::SceneToken, EditorState};
+use crate::{EditorState, WorldSource};
 use std::{
     collections::VecDeque,
-    sync::Arc,
     time::{Duration, Instant},
 };
 use xgc_render::{RenderStats, Renderer};
@@ -12,33 +11,6 @@ pub mod display;
 mod tests;
 
 const LIMIT: usize = 180;
-
-/// 世界修订号和关卡代数在重开时都可能重复。只有同轮试玩才共享采样。
-pub struct Source {
-    scene: SceneToken,
-    play: Option<(Arc<()>, u64)>,
-}
-
-impl Source {
-    pub fn capture(state: &EditorState) -> Self {
-        Self {
-            scene: state.scene_context.clone(),
-            play: state
-                .play_scene_generation()
-                .map(|generation| (state.edit_context.clone(), generation)),
-        }
-    }
-    pub fn current(&self, state: &EditorState) -> bool {
-        self.scene.check(state).is_ok()
-            && match (&self.play, state.play_scene_generation()) {
-                (None, None) => true,
-                (Some((edit, old)), Some(now)) => {
-                    *old == now && Arc::ptr_eq(edit, &state.edit_context)
-                }
-                _ => false,
-            }
-    }
-}
 
 #[derive(Clone, Copy)]
 pub struct Camera {
@@ -97,7 +69,7 @@ pub struct Stats {
     pub scene: bool,
     previous: Option<Instant>,
     reason: Option<&'static str>,
-    source: Option<Source>,
+    source: Option<WorldSource>,
 }
 
 impl Stats {
@@ -109,7 +81,7 @@ impl Stats {
         {
             self.clear();
             self.stopped = false;
-            self.source = Some(Source::capture(state));
+            self.source = Some(WorldSource::capture(state));
         }
     }
 

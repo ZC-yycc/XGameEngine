@@ -78,7 +78,7 @@ struct Visit {
     child: EntityId,
     parent: EntityId,
     fields: String,
-    generation: Option<u64>,
+    source: crate::WorldSource,
 }
 
 pub fn parent(world: &World, child: EntityId) -> Option<EntityId> {
@@ -111,7 +111,7 @@ impl ParentTrail {
             child,
             parent,
             fields: std::mem::take(fields),
-            generation: state.play_scene_generation(),
+            source: crate::WorldSource::capture(state),
         });
         state.select(Some(parent));
         true
@@ -128,7 +128,7 @@ impl ParentTrail {
 
     pub fn back_available(&mut self, state: &EditorState) -> bool {
         if self.visits.last().is_some_and(|visit| {
-            visit.generation != state.play_scene_generation()
+            !visit.source.current(state)
                 || Some(visit.parent) != state.selected()
                 || parent(state.world(), visit.child) != Some(visit.parent)
         }) {

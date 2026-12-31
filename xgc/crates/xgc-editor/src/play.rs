@@ -210,6 +210,7 @@ impl EditorState {
         }
         self.play_log.check_resources(runner.world(), &assets);
         self.invalidate_previews();
+        self.views.interrupt_navigation();
         self.play = Some(PlaySession {
             last_frame: None,
             next_script_scan: None,

@@ -47,7 +47,7 @@ impl SceneRay {
         flags: &SceneFlags,
     ) -> Result<Option<EntityId>, GpuError> {
         let id = self.hit(state, renderer, flags)?.map(|hit| hit.entity);
-        state.select(id);
+        state.reveal_object(id);
         Ok(id)
     }
 }
