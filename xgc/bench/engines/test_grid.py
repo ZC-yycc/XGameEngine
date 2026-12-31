@@ -15,6 +15,15 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_default_threads_do_not_inherit_a_parent_override(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.os.environ, XGC_THREADS="4"):
+            for n, expected in [(None, None), (1, "1"), (8, "8")]:
+                with patch.object(run.subprocess, "Popen", side_effect=InterruptedError) as spawn:
+                    with self.assertRaises(InterruptedError):
+                        run.run(Path(tmp) / str(n), "xgc", run.plan(["100000d"], 24, 100), 60, n)
+                    self.assertEqual(spawn.call_args.kwargs["env"].get("XGC_THREADS"), expected)
+            self.assertEqual(run.os.environ["XGC_THREADS"], "4")
+
     def test_stability_requires_both_frame_budget_and_throughput(self):
         self.assertTrue(stability.frame_stats([16666] * 100)["passed"])
         self.assertFalse(stability.frame_stats([16667] * 100)["passed"])
@@ -67,23 +76,80 @@ class GridTests(unittest.TestCase):
         self.assertIsNone(next(rows, None))
 
     def test_dynamic_window_evidence(self):
-        rows = iter(map(json.loads, (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()))
+        self.check_dynamic("dynamic-window", ["base", "rigid", "fused", "head"], 8, 100000, {})
+
+    def test_motion_default_and_parallel(self):
+        names = ["base", "stream", "head"]
+        images = {}
+        a = self.check_dynamic("motion-single", names, 1, 100000, images)
+        b = self.check_dynamic("motion-parallel", names, 8, 175000, images)
+        self.assertEqual(a["binaries"], b["binaries"])
+        self.assertIs(a["default_threads"], True)
+        self.assertIs(b["default_threads"], False)
+        final = ["base", "packed"]
+        c = self.check_dynamic("motion-single-packed", final, 1, 100000, images)
+        d = self.check_dynamic("motion-parallel-packed", final, 8, 175000, images, long_pass=False)
+        self.assertEqual(c["binaries"], d["binaries"])
+        self.assertEqual(c["binaries"]["base"], a["binaries"]["base"])
+        self.assertIs(c["default_threads"], True)
+        self.assertIs(d["default_threads"], False)
+        stages = ["base", "packed", "group"]
+        e = self.check_dynamic("motion-single-group", stages, 1, 100000, images)
+        f = self.check_dynamic("motion-parallel-group", stages, 8, 175000, images)
+        self.assertEqual(e["binaries"], f["binaries"])
+        self.assertIs(e["default_threads"], True)
+        self.assertIs(f["default_threads"], False)
+        for name in final:
+            self.assertEqual(c["binaries"][name], e["binaries"][name])
+        trace = json.loads((EVIDENCE / "motion-trace.json").read_text())
+        for name, count in [("single", 100000), ("parallel", 175000)]:
+            self.assertEqual(trace[name]["png_sha256"], images[f"{count}-1"])
+            for times in trace[name]["us"].values():
+                self.assertEqual(len(times), 100)
+        self.assertEqual(len(trace["mip_upload"]), 10)
+        for label in ("static", "transition", "aligned-check"):
+            path = EVIDENCE / f"motion-{label}.jsonl"
+            rows = iter(map(json.loads, path.read_text().splitlines()))
+            header = next(rows)
+            self.assertTrue(header["default_threads"])
+            self.assertEqual(header["binaries"]["base"], a["binaries"]["base"])
+            self.assertEqual(header["binaries"]["head"], a["binaries"]["head"])
+            sides = list(header["binaries"])
+            for r in range(1, 6):
+                for side in (sides if r % 2 else reversed(sides)):
+                    process = next(rows)
+                    self.assertEqual((process["round"], process["side"]), (r, side))
+                    if label != "static":
+                        self.assertTrue(process["clocks"])
+                    for line in header["plan"].splitlines():
+                        key = "-".join(line.split()[:2])
+                        sample = next(rows)
+                        self.assertEqual((sample["round"], sample["side"], sample["case"]),
+                                         (r, side, key))
+                        self.assertEqual(sample["png_sha256"], images[key])
+                        self.assertEqual(len(sample["frame_us"]), 1000 if key == "100000-0" else 100)
+                        self.assertEqual(sample["draws"], 1)
+            self.assertIsNone(next(rows, None))
+
+    def check_dynamic(self, file, names, threads, count, images, long_pass=True):
+        rows = iter(map(json.loads, (EVIDENCE / f"{file}.jsonl").read_text().splitlines()))
         header = next(rows)
-        names = ["base", "rigid", "fused", "head"]
         self.assertEqual(list(header["binaries"]), names)
         self.assertEqual(len(set(header["binaries"].values())), len(names))
-        self.assertEqual(header["threads"], 8)
-        self.assertEqual(header["plan"], run.plan(stability.CASES, 24, 100))
-        self.assertEqual(header["long_plan"], run.plan(["100000d"], 24, 6000))
-        images = {}
+        self.assertEqual(header["threads"], threads)
+        target = f"{count}d"
+        counts = list(dict.fromkeys([target, *stability.CASES]))
+        self.assertEqual(header["plan"], run.plan(counts, 24, 100))
+        self.assertEqual(header["long_plan"], run.plan([target], 24, 6000))
         devices = set()
         for r in range(1, 7):
             order = names if r % 2 else names[::-1]
             inputs = header["long_plan" if r == 6 else "plan"]
-            for side in (["head"] if r == 6 else order):
+            for side in ([names[-1]] if r == 6 else order):
                 process = next(rows)
                 self.assertEqual((process["round"], process["side"]), (r, side))
                 devices.add(process["device"])
+                self.assertIn(f"threads={threads}", process["device"].split())
                 for line in inputs.splitlines():
                     n, mode, _, _, _, frames = map(int, line.split())
                     key = f"{n}-{mode}"
@@ -92,16 +158,66 @@ class GridTests(unittest.TestCase):
                                      (r, side, key))
                     self.assertEqual(sample["draws"], 1)
                     self.assertEqual(sample["png_sha256"], images.setdefault(key, sample["png_sha256"]))
-                    check_workers(key, sample["workers"], 8, frames)
+                    check_workers(key, sample["workers"], threads, frames)
                     dt, update = sample["frame_us"], sample["update_us"]
                     self.assertEqual(len(dt), frames)
                     self.assertTrue(all(0 <= u <= t for t, u in zip(dt, update, strict=True)))
                     for field, value in stability.frame_stats(dt).items():
                         self.assertEqual(sample[field], value)
-                    if side == "head" and key == stability.TARGET:
-                        self.assertTrue(sample["passed"])
+                    if side == names[-1] and key == f"{count}-1":
+                        self.assertEqual(sample["passed"], r != 6 or long_pass)
         self.assertEqual(len(devices), 1)
         self.assertIsNone(next(rows, None))
+        return header
+
+    def test_mixed_motion_evidence(self):
+        reference = self.check_mixed("motion-mixed", "mixhead")
+        self.assertEqual(reference, self.check_mixed("motion-mixed-repeat", "mixhead"))
+        self.assertEqual(reference, self.check_mixed("motion-mixed-packed", "mixpacked"))
+        self.assertEqual(reference, self.check_mixed("motion-mixed-group", "mixgroup", False))
+        self.assertEqual(reference, self.check_mixed("motion-mixed-prime", "mixgroup", False))
+
+    def check_mixed(self, file, candidate, intermediates=True):
+        path = EVIDENCE / f"{file}.jsonl"
+        header, *rows = map(json.loads, path.read_text().splitlines())
+        names = ["mixBase", "mixstream", "mixbatch", candidate] if intermediates else ["mixBase", candidate]
+        if file == "motion-mixed-prime":
+            other = EVIDENCE / "motion-mixed-group.jsonl"
+            self.assertEqual(header["binaries"], json.loads(other.read_text().splitlines()[0])["binaries"])
+            self.assertEqual((header["prime"], header["clock_interval_ms"]), ("mixBase", 10))
+        self.assertEqual(list(header["binaries"]), names)
+        self.assertEqual(len(set(header["binaries"].values())), len(names))
+        scores = {r["side"]: r for r in rows if "rgb_errors" in r}
+        ref = scores[names[0]]
+        for name in names[1:-1]:
+            self.assertEqual(scores[name]["rgba_sha256"], ref["rgba_sha256"])
+            self.assertEqual(scores[name]["rgb_errors"], ref["rgb_errors"])
+        final = scores[names[-1]]
+        self.assertEqual(len(set(final["rgba_sha256"].values())), 12)
+        for phase in (0, 17, 53):
+            key = f"0-{phase}"
+            self.assertEqual(final["rgba_sha256"][key], ref["rgba_sha256"][key])
+            for size in (512, 1024):
+                key = f"{size}-{phase}"
+                for i in (0, 1):
+                    self.assertLess(final["rgb_errors"][key][i], ref["rgb_errors"][key][i])
+        samples = iter(r for r in rows if "round" in r)
+        devices = set()
+        for r in range(1, 6):
+            for name in (names if r % 2 else reversed(names)):
+                row = next(samples)
+                devices.add(row["device"])
+                self.assertEqual((row["round"], row["side"]), (r, name))
+                self.assertEqual(row["shadow_draws"], [3520 if name in ("mixBase", "mixstream") else 12] * 100)
+                if file == "motion-mixed-prime":
+                    active = [core for t, core, _ in row["clocks"] if -sum(row["wall_us"]) <= t * 1000 <= 0]
+                    self.assertGreater(min(active), 0)
+                for field, n in (("wall_us", 100), ("main_ns", 100), ("shadow_ns", 400)):
+                    self.assertEqual(len(row[field]), n)
+                    self.assertGreater(min(row[field]), 0)
+        self.assertIsNone(next(samples, None))
+        self.assertEqual(len(devices), 1)
+        return ref["rgba_sha256"], final["rgba_sha256"], final["rgb_errors"]
 
     def test_dynamic_controls_use_the_same_programs(self):
         main = (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()

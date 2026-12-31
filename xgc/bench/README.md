@@ -182,12 +182,26 @@ python -B -X utf8 bench/engines/parallel.py xgc-limit 75000d --threads 1 8 16 --
 
 ```powershell
 cargo +1.95.0 build --locked --release -p xgc-player --example grid_bench
-python -B -X utf8 bench/engines/stability.py ../tmp/grid-compare ../tmp/base.exe ../tmp/head.exe --threads 8
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-default ../tmp/base.exe ../tmp/head.exe
+python -B -X utf8 bench/engines/stability.py ../tmp/grid-eight ../tmp/base.exe ../tmp/head.exe --threads 8 --count 175000
 ```
 
 [采集脚本](engines/stability.py)按 10 万动态、5 万动态、10 万静态依次采样。动态档逐个更新所有实体的位置，走正常层级、游戏相机与实窗提交。各版本五轮独立进程，每轮倒转先后顺序，预热 24 帧后测 100 帧。候选最后另起进程测 6,000 帧。每次检查设备、程序、实际线程数、绘制次数、定相位图像覆盖量与 PNG 摘要。保留 `samples.jsonl` 的全部帧时，计时范围同[三引擎实窗负载](#三引擎实窗负载对照)。
 
-10 万动态档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P95 ≤ 1/60 秒。直接用整数微秒判定，同时报告 P99、最慢帧、超过 1/60 秒的帧数和比例。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
+省略 `--threads` 会从子进程环境移除 `XGC_THREADS` 并核对播放器实际报告 1 线程。`--count` 指定目标动态数量，默认 10 万。不同于对照档的目标放在最前，长测只跑目标档。目标档每轮及长测分别要求平均吞吐 ≥ 60 FPS，最近秩 P95 ≤ 1/60 秒。直接用整数微秒判定，同时报告 P99、最慢帧、超过 1/60 秒的帧数和比例。上屏延迟、带阴影场景和带动画角色各自验收。基色纹理另用 `cargo +1.95.0 test --locked --release -p xgc-render --lib texture_bind::tests -- --nocapture --test-threads=1` 读回像素。独占时运行 `cargo +1.95.0 test --locked --release -p xgc-render --lib measure_mip_upload -- --ignored --nocapture` 测生成多级纹理的额外开销。
+
+### 多模型运动与阴影
+
+[混合负载](../crates/xgc-render/tests/mixed_motion.rs)在 1280×720 离屏目标上交错排列 880 个独立平移和转动的方块、圆柱、球体，四组基色、金属度和粗糙度交叉组合，另有接影墙。移动相机、实时方向光、四级 512² 阴影，预热 24 帧再测 100 帧。墙钟包含写全局变换、提交和逐帧等待 GPU，时间戳分别记录主绘制及四次阴影。此处不包含层级传播、交换链与上屏。
+
+在 `xgc/` 各版本执行构建命令，将输出的测试程序分别复制到本树临时目录。独占时用 [mixed.py](engines/mixed.py) 交替运行五轮。第一份提供参照，允许追加多份应保持像素不变的性能版本，最后一份验证阴影画质和合批。每份程序都要包含同一测试夹具。
+
+```powershell
+cargo +1.95.0 test --locked --release -p xgc-render --test mixed_motion --no-run
+python -B -X utf8 bench/engines/mixed.py ../tmp/mixed ../tmp/mixBase.exe ../tmp/mixstream.exe ../tmp/mixbatch.exe ../tmp/mixhead.exe
+```
+
+计时后另取相位 0、17、53 的无阴影图和 512²、1024²、4096² 阴影图。逐版本复核各轮 RGBA 摘要，无阴影图跨版本一致。每个相位的 512²、1024² 与同一相位的基线 4096² 对照，全图 RGB 绝对误差和平方误差都要下降。原始 `.rgba` 留在本地，`samples.jsonl` 保留程序和画面摘要、各相位误差和原始计时。
 
 ### 独立物体的层级与实窗
 

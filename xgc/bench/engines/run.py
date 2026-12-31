@@ -81,7 +81,10 @@ def run(folder, engine, cases, timeout, threads=None):
     print(folder.name, time.strftime("%H:%M:%S"), flush=True)
     env = dict(os.environ, GRID_DIR=str(folder))
     if engine == "xgc":
-        env["XGC_THREADS"] = str(threads or 1)
+        if threads is None:
+            env.pop("XGC_THREADS", None)
+        else:
+            env["XGC_THREADS"] = str(threads)
     with (folder / "console.log").open("wb") as log:
         with subprocess.Popen(args, cwd=player.parent, env=env,
                               stdout=log, stderr=subprocess.STDOUT) as child:
@@ -105,8 +108,8 @@ def run(folder, engine, cases, timeout, threads=None):
     print(device, flush=True)
     if not all(item in device.lower() for item in ("1280x720", "vulkan", "vsync=0")):
         raise ValueError(device)
-    if threads is not None and f"threads={threads}" not in device.split():
-        raise ValueError(f"播放器未确认请求的 {threads} 线程配置")
+    if engine == "xgc" and f"threads={threads or 1}" not in device.split():
+        raise ValueError(f"播放器未确认请求的 {threads or 1} 线程配置")
     report = {"device": device, "peak_mib": peak / 2**20, "cases": {},
               "cpu_pct": 100 * active / total, "other_pct": 100 * (total - idle - active) / total}
     for line in cases.splitlines():
