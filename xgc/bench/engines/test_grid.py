@@ -7,6 +7,7 @@ from statistics import median
 from unittest.mock import patch
 
 import run
+import stability
 from analyze import summarize
 from parallel import check_workers, paired_delta
 
@@ -14,6 +15,15 @@ EVIDENCE = Path(__file__).resolve().parents[1] / "evidence"
 
 
 class GridTests(unittest.TestCase):
+    def test_stability_requires_both_frame_budget_and_throughput(self):
+        self.assertTrue(stability.frame_stats([16666] * 100)["passed"])
+        self.assertFalse(stability.frame_stats([16667] * 100)["passed"])
+        rare = stability.frame_stats([11000] * 95 + [20000] * 5)
+        self.assertTrue(rare["passed"])
+        self.assertEqual((rare["late"], rare["p99_us"]), (5, 20000))
+        self.assertFalse(stability.frame_stats([11000] * 94 + [20000] * 6)["passed"])
+        self.assertFalse(stability.frame_stats([11000] * 99 + [600000])["passed"])
+
     def test_window_evidence_matches_the_program_and_budget(self):
         lines = (EVIDENCE / "roots-window.jsonl").read_text().splitlines()
         rows = iter(map(json.loads, lines))
@@ -55,6 +65,96 @@ class GridTests(unittest.TestCase):
                             self.assertLessEqual(sorted(dt)[94] * 60, 1_000_000)
         self.assertNotEqual(binaries["before"], binaries["after"])
         self.assertIsNone(next(rows, None))
+
+    def test_dynamic_window_evidence(self):
+        rows = iter(map(json.loads, (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()))
+        header = next(rows)
+        names = ["base", "rigid", "fused", "head"]
+        self.assertEqual(list(header["binaries"]), names)
+        self.assertEqual(len(set(header["binaries"].values())), len(names))
+        self.assertEqual(header["threads"], 8)
+        self.assertEqual(header["plan"], run.plan(stability.CASES, 24, 100))
+        self.assertEqual(header["long_plan"], run.plan(["100000d"], 24, 6000))
+        images = {}
+        devices = set()
+        for r in range(1, 7):
+            order = names if r % 2 else names[::-1]
+            inputs = header["long_plan" if r == 6 else "plan"]
+            for side in (["head"] if r == 6 else order):
+                process = next(rows)
+                self.assertEqual((process["round"], process["side"]), (r, side))
+                devices.add(process["device"])
+                for line in inputs.splitlines():
+                    n, mode, _, _, _, frames = map(int, line.split())
+                    key = f"{n}-{mode}"
+                    sample = next(rows)
+                    self.assertEqual((sample["round"], sample["side"], sample["case"]),
+                                     (r, side, key))
+                    self.assertEqual(sample["draws"], 1)
+                    self.assertEqual(sample["png_sha256"], images.setdefault(key, sample["png_sha256"]))
+                    check_workers(key, sample["workers"], 8, frames)
+                    dt, update = sample["frame_us"], sample["update_us"]
+                    self.assertEqual(len(dt), frames)
+                    self.assertTrue(all(0 <= u <= t for t, u in zip(dt, update, strict=True)))
+                    for field, value in stability.frame_stats(dt).items():
+                        self.assertEqual(sample[field], value)
+                    if side == "head" and key == stability.TARGET:
+                        self.assertTrue(sample["passed"])
+        self.assertEqual(len(devices), 1)
+        self.assertIsNone(next(rows, None))
+
+    def test_dynamic_controls_use_the_same_programs(self):
+        main = (EVIDENCE / "dynamic-window.jsonl").read_text().splitlines()
+        programs = json.loads(main[0])["binaries"]
+        images = {s["case"]: s["png_sha256"] for s in map(json.loads, main[1:]) if "case" in s}
+        for name, threads, counts, sides in [
+            ("single", 1, stability.CASES, ["before", "after"]),
+            ("ceiling", 8, ["125000d", "150000d", "175000d", "200000d"], ["after"]),
+        ]:
+            rows = iter(map(json.loads, (EVIDENCE / f"dynamic-{name}.jsonl").read_text().splitlines()))
+            header = next(rows)
+            self.assertEqual(header["plan"], run.plan(counts, 24, 100))
+            self.assertEqual(header["threads"], threads)
+            for side in sides:
+                self.assertEqual(header["binaries"][side], programs["head" if side == "after" else "base"])
+            for r in range(1, 6):
+                for side in (sides if r % 2 else reversed(sides)):
+                    process = next(rows)
+                    self.assertEqual((process["round"], process["side"]), (r, side))
+                    for line in header["plan"].splitlines():
+                        key = "-".join(line.split()[:2])
+                        sample = next(rows)
+                        self.assertEqual((sample["round"], sample["side"], sample["case"]),
+                                         (r, side, key))
+                        self.assertEqual(sample["draws"], 1)
+                        self.assertEqual(sample["png_sha256"], images.setdefault(key, sample["png_sha256"]))
+                        check_workers(key, sample["workers"], threads, 100)
+                        self.assertEqual(len(sample["frame_us"]), 100)
+                        stability.frame_stats(sample["frame_us"])
+            self.assertIsNone(next(rows, None))
+
+    def test_dynamic_probes(self):
+        data = json.loads((EVIDENCE / "dynamic-probes.json").read_text())
+        for times in data["trace"]["us"].values():
+            self.assertEqual(len(times), 100)
+        propagation = data["propagation"]
+        self.assertFalse(propagation["tree"]["failed"])
+        for pair in propagation["flat"]:
+            for n in ["50000", "100000"]:
+                self.assertEqual(pair["before"][n]["hash"], pair["head"][n]["hash"])
+        self.assertEqual(len(data["pixels"]["pairs"]), 5)
+        for pair in data["pixels"]["pairs"]:
+            old, new = pair["levelzero"], pair["qhead"]
+            self.assertEqual(old[:2], new[:2])
+            self.assertTrue(all(a > b for a, b in zip(old[2:], new[2:], strict=True)))
+        for key in ("upload", "repeat"):
+            samples = data[key]
+            self.assertEqual(len(samples), 10)
+            for i, row in enumerate(samples):
+                self.assertEqual(row["round"], i // 2)
+                self.assertEqual(row["generate"], (i // 2 + i) % 2 == 1)
+                self.assertEqual(len(row["us"]), 100)
+                self.assertGreater(min(row["us"]), 0)
 
     def test_root_propagation_samples(self):
         record = json.loads((EVIDENCE / "roots-cpu.json").read_text())
