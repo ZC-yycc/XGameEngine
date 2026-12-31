@@ -151,10 +151,10 @@ impl ScriptedRunner {
             save.cells = cells.checkpoint(world, &self.runtime.save_vars())?;
         }
         for (id, key) in world.entity_keys() {
-            if !self
+            if self
                 .cells
                 .as_ref()
-                .is_some_and(|cells| cells.home(id).is_some())
+                .is_none_or(|cells| cells.home(id).is_none())
             {
                 save.entities.push(capture_entity(world, id, key));
             }

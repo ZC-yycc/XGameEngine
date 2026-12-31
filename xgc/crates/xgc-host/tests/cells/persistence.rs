@@ -426,6 +426,73 @@ fn transfers_are_counted_against_the_combined_residency_limit() {
 }
 
 #[test]
+#[ignore = "独占计时，保留每次存读档和换区耗时"]
+fn profile_modified_journey() {
+    use std::time::Instant;
+    let map = Map::new("timed");
+    seed(&map);
+    fs::write(
+        map.0.join("progress.lua"),
+        r#"
+        local write=true
+        function update(ctx)
+            if write then
+                assert(save_set(ctx, "checkpoint", 19))
+                assert(entity_save_set(ctx, 1, "fuel", 37))
+                assert(save_game(ctx, "journey")==nil)
+            else
+                assert(load_game(ctx, "journey")==nil)
+            end
+            write = not write
+        end
+    "#,
+    )
+    .unwrap();
+    let mut r = host(&map.0);
+    travel(&mut r, A, &[A, B]);
+    move_car(&mut r);
+    r.apply_commands(vec![Command::Despawn {
+        entity: EntityId::from_raw(4),
+    }])
+    .unwrap();
+    travel(&mut r, B, &[B]);
+    travel(&mut r, C, &[C]);
+    let root = profile(&map.0).root().unwrap();
+    let path = xgc_store::save_slot_path(&root, "journey").unwrap();
+    let mut trials = Vec::new();
+    for _ in 0..100 {
+        let begin = Instant::now();
+        r.step().unwrap();
+        let save_ns = begin.elapsed().as_nanos();
+        assert_eq!(r.last_save_succeeded(), Some(true));
+        assert_eq!(r.drain_save_errors().count(), 0);
+        let bytes = fs::metadata(&path).unwrap().len();
+        let begin = Instant::now();
+        travel(&mut r, B, &[B]);
+        let revisit_ns = begin.elapsed().as_nanos();
+        let old = r.world().key(EntityId::from_raw(1)).unwrap();
+        assert_eq!(ray(r.world(), 20.25), Some(1));
+        assert!(r.world().key(EntityId::from_raw(4)).is_none());
+        let begin = Instant::now();
+        r.step().unwrap();
+        let load_ns = begin.elapsed().as_nanos();
+        assert_eq!(r.drain_save_errors().count(), 0);
+        assert_eq!(r.world().origin(), C);
+        assert!(!r.world().is_alive(old));
+        assert_eq!(ray(r.world(), 8.), Some(5));
+        let progress = r.cell_stream().unwrap().saved_progress();
+        assert_eq!(progress.changed.len(), 2);
+        assert_eq!(progress.removed, [4]);
+        assert_eq!(
+            progress.changed[0].entity.vars["fuel"],
+            SaveValue::Number(37.)
+        );
+        trials.push((save_ns, revisit_ns, load_ns, bytes));
+    }
+    println!("journey_ns={}", serde_json::to_string(&trials).unwrap());
+}
+
+#[test]
 fn two_process_journey() {
     if let Some(root) = std::env::var_os("XGC_CELL_TEST_ROOT") {
         let path = PathBuf::from(root);

@@ -144,19 +144,11 @@ impl CellStream {
         let mut progress = self.progress.clone();
         let poses = w.cell_poses();
         let shift = self.reference.relative_to(w.origin()).map(|v| v as f32);
+        let aligned = self.reference == w.origin();
+        let vars = vars.filter(|v| !v.per_entity.is_empty());
         for (&cell, members) in &self.live {
-            for mut member in members.iter().copied() {
-                if self.reference != w.origin() {
-                    member.shift(shift);
-                }
-                let Member {
-                    id,
-                    key,
-                    parent,
-                    base,
-                    motion,
-                    imported,
-                } = member;
+            for m in members {
+                let (id, key) = (m.id, m.key);
                 let Some(row) = poses(key).filter(|row| row.id == id) else {
                     if w.key(id).is_some() {
                         return Err(format!("分区 {cell:?} 实体 {id} 已换代"));
@@ -165,16 +157,34 @@ impl CellStream {
                     continue;
                 };
                 let pose = row.local;
-                if pose.is_some() != base.is_some() || parent != row.parent {
+                if pose.is_some() != m.base.is_some() || m.parent != row.parent {
                     return Err(format!("分区 {cell:?} 实体 {id} 的变换或父节点定义已更换"));
                 }
-                let same = pose == base.as_ref();
-                let prior = self.progress.changed.get(&id);
-                let has_vars = vars
-                    .is_some_and(|v| !v.per_entity.is_empty() && v.per_entity.contains_key(&id));
-                if same && motion.is_none() && !has_vars && parent.is_none() && prior.is_none() {
+                // 先按引用比对。未改动的独立静物不复制整条基准，也不读取速度与父链。
+                let shifted;
+                let member = if aligned {
+                    m
+                } else {
+                    shifted = {
+                        let mut row = *m;
+                        row.shift(shift);
+                        row
+                    };
+                    &shifted
+                };
+                let same = pose == member.base.as_ref();
+                if same
+                    && member.motion.is_none()
+                    && member.parent.is_none()
+                    && !vars.is_some_and(|v| v.per_entity.contains_key(&id))
+                    && !self.progress.changed.contains_key(&id)
+                {
                     continue;
                 }
+                let parent = member.parent;
+                let imported = member.imported;
+                let prior = self.progress.changed.get(&id);
+                let saved_vars = vars.and_then(|v| v.per_entity.get(&id));
                 let mut state = capture_entity(w, id, key);
                 let mut owner = cell;
                 if let Some(parent) = parent {
@@ -229,14 +239,14 @@ impl CellStream {
                     && !imported
                     && same
                     && owner == cell
-                    && !has_vars
-                    && state.linear_velocity == motion.unwrap_or([0.; 3])
+                    && saved_vars.is_none()
+                    && state.linear_velocity == member.motion.unwrap_or([0.; 3])
                     && state.angular_velocity == [0.; 3]
                 {
                     progress.changed.remove(&id);
                     continue;
                 }
-                if let Some(map) = vars.and_then(|v| v.per_entity.get(&id)) {
+                if let Some(map) = saved_vars {
                     state.vars.clone_from(map);
                 }
                 let template = if moved {
