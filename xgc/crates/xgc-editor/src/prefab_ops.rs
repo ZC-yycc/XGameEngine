@@ -14,7 +14,12 @@ use xgc_host::prefab::{
 use xgc_reflect::ComponentId;
 use xgc_world::{revert_prefab, revert_prefab_with_ids, Plan, PrefabInstance, World, WorldData};
 
-use crate::EditorState;
+use crate::{
+    resource_ops::{restore::Resources, Binding},
+    EditorState,
+};
+use xgc_reflect::{FieldPath, Value};
+use xgc_world::{Command, Script};
 
 /// 一起固定展开后的变体和持久来源。只比较文件名会漏掉基底改变或同路径换 GUID。
 #[derive(PartialEq)]
@@ -49,20 +54,57 @@ pub(crate) struct MemberSource {
     pub source: String,
     pub member: u64,
     pub root: bool,
-    pub current: xgc_reflect::Value,
+    pub current: Value,
+    // 列表中可能有重复项。即使目标值没变，其他槽位重排后也须再次确认。
+    mounts: Option<(Vec<String>, Vec<String>)>,
+}
+
+pub(crate) struct FieldReview {
+    pub sources: Vec<MemberSource>,
+    pub plan: Plan,
+    pub resources: Option<Resources>,
+}
+
+impl FieldReview {
+    pub fn matches(&self, fresh: &Self) -> bool {
+        self.sources == fresh.sources
+            && self.resources == fresh.resources
+            && self.plan.commands == fresh.plan.commands
+            && self.plan.base_revision == fresh.plan.base_revision
+    }
+}
+
+fn field_binding(component: u32, field: &str) -> Option<Binding> {
+    let b = Binding::from_component(component)?;
+    if b == Binding::Script(None) {
+        let index = field
+            .strip_prefix("paths[")?
+            .strip_suffix(']')?
+            .parse()
+            .ok()?;
+        let exact = Binding::Script(Some(index));
+        return (exact.field_path() == field).then_some(exact);
+    }
+    (field == b.field()).then_some(b)
 }
 
 impl EditorState {
     /// 针对一次明确的比较或确认重建目录。一个来源只解析一次，不跨两次操作复用磁盘结果。
-    pub(crate) fn group_prefab_field_plan(
+    pub(crate) fn prefab_field_plan(
         &self,
+        ids: &[EntityId],
         component: u32,
         field: &str,
-    ) -> Result<(Vec<MemberSource>, Plan), String> {
-        let ids = self.group();
-        if ids.is_empty() || self.inspector_pin().is_some() {
+    ) -> Result<FieldReview, String> {
+        if self.is_playing() {
+            return Err("Stop Play before reverting fields".into());
+        }
+        if ids.is_empty() {
             return Err("Select prefab instances again".into());
         }
+        let slot = field_binding(component, field);
+        let field_path = FieldPath::parse(field).map_err(|_| "Invalid field path")?;
+        let mut scripts = Vec::new();
         let project = self
             .project_root()
             .map(ProjectPrefabs::new)
@@ -79,7 +121,7 @@ impl EditorState {
                 .filter(|p| !p.source.is_empty())
                 .ok_or_else(|| format!("#{id} has no prefab source"))?;
             let source = &link.source;
-            let (path, _) = match sources.entry(source.as_str()) {
+            let (path, data) = match sources.entry(source.as_str()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let data = match &project {
@@ -92,27 +134,70 @@ impl EditorState {
                     entry.insert(data)
                 }
             };
+            let root = world
+                .get_field(id, component, field_path.root())
+                .ok_or_else(|| format!("Missing field on #{id}"))?;
+            let current = field_path
+                .read(&root)
+                .map_err(|_| format!("Missing {field} on #{id}"))?
+                .clone();
+            let mounts = if let Some(Binding::Script(Some(index))) = slot {
+                let local = world
+                    .key(id)
+                    .and_then(|k| world.get::<Script>(k))
+                    .ok_or("Missing script list")?;
+                let source = world
+                    .prefab_script_paths(data, id)
+                    .map_err(|_| format!("Cannot match the script list on #{id}."))?;
+                let next = source
+                    .get(index)
+                    .ok_or_else(|| format!("No source script in slot {} for #{id}.", index + 1))?;
+                if local.paths.get(index) != Some(next) {
+                    scripts.push(Command::SetField {
+                        entity: id,
+                        component,
+                        field: field.into(),
+                        value: Value::String(next.clone()),
+                    });
+                }
+                Some((local.paths.clone(), source))
+            } else {
+                None
+            };
             members.push(MemberSource {
                 path: path.clone(),
                 source: source.clone(),
                 member: link.source_id,
                 root: link.root,
-                current: world
-                    .get_field(id, component, field)
-                    .ok_or_else(|| format!("Missing field on #{id}"))?,
+                current,
+                mounts,
             });
         }
-        let targets = ids
-            .iter()
-            .zip(&members)
-            .map(|(&id, link)| (id, &sources[link.source.as_str()].1))
-            .collect::<Vec<_>>();
-        let plan = world
-            .plan_prefab_field_reverts(&targets, component, field, registry)
-            .map_err(|_| {
-                "Cannot match this field on every source. Check the members and components."
-            })?;
-        Ok((members, plan))
+        let mut plan = if matches!(slot, Some(Binding::Script(Some(_)))) {
+            world.plan(scripts)
+        } else {
+            let targets = ids
+                .iter()
+                .zip(&members)
+                .map(|(&id, link)| (id, &sources[link.source.as_str()].1))
+                .collect::<Vec<_>>();
+            world
+                .plan_prefab_field_reverts(&targets, component, field, registry)
+                .map_err(|_| {
+                    "Cannot match this field on every source. Check the members and components."
+                })?
+        };
+        if !plan.is_valid() {
+            return Err("Cannot restore all fields. Compare again.".into());
+        }
+        let resources = slot
+            .map(|slot| Resources::read(self, project.as_ref(), ids, &members, slot, &mut plan))
+            .transpose()?;
+        Ok(FieldReview {
+            sources: members,
+            plan,
+            resources,
+        })
     }
 
     pub fn instantiate_prefab_file(
@@ -224,37 +309,12 @@ impl EditorState {
         component: u32,
         field: &str,
     ) -> Result<bool, String> {
-        let (_, plan) = self.prefab_field_plan(entity, component, field)?;
+        let plan = self.prefab_field_plan(&[entity], component, field)?.plan;
         if plan.is_empty() {
             return Ok(false);
         }
         self.apply_edit_plan(&plan)?;
         Ok(true)
-    }
-
-    pub(crate) fn prefab_field_plan(
-        &self,
-        entity: EntityId,
-        component: u32,
-        field: &str,
-    ) -> Result<(PathBuf, Plan), String> {
-        if self.is_playing() {
-            return Err("Stop Play before reverting fields".into());
-        }
-        let source = &self
-            .prefab_instance(entity)
-            .ok_or("Entity has no prefab source")?
-            .source;
-        let registry = self.component_registry();
-        let (path, data) = load_instance_prefab(self.project_root(), source, registry)?;
-        let plan = self.world.plan_prefab_field_revert(
-            &data,
-            entity,
-            ComponentId(component),
-            field,
-            registry,
-        )?;
-        Ok((path, plan))
     }
 
     pub(crate) fn can_apply_prefab(&self) -> bool {

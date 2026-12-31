@@ -16,6 +16,7 @@ use xgc_world::{
 };
 pub(crate) mod clips;
 mod origins;
+pub(crate) mod restore;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Binding {

@@ -8,6 +8,12 @@ use xgc_reflect::{ComponentId, FieldPath, Registry, Value};
 use super::{find_root, instance_entities, overrides::writable_prefab_field, read_component};
 use crate::{Command, Component, EntityData, Parent, Plan, PrefabInstance, World, WorldData};
 
+struct SourceMember<'a> {
+    row: &'a EntityData,
+    current: BTreeMap<EntityId, EntityId>,
+    sources: BTreeMap<EntityId, &'a EntityData>,
+}
+
 impl World {
     /// 从来源实体读同一路径，只为有实际变化的字段生成 SetField。
     pub fn plan_prefab_field_revert(
@@ -76,15 +82,11 @@ impl World {
         Ok(plan)
     }
 
-    fn prefab_field_change(
+    fn source_member<'a>(
         &self,
-        prefab: &WorldData,
+        prefab: &'a WorldData,
         entity: EntityId,
-        component: ComponentId,
-        field: &str,
-        path: &FieldPath,
-        target: &xgc_reflect::FieldSchema,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<SourceMember<'a>, String> {
         let (root, instance) = find_root(self, entity)?;
         if instance.source.is_empty() {
             return Err("预制体实例没有来源资产".into());
@@ -112,10 +114,49 @@ impl World {
         }
         let source = sources
             .get(&source_id)
+            .copied()
             .ok_or_else(|| format!("预制体缺少来源实体：{source_id}"))?;
         let root_source = EntityId::from_raw(instance.source_id);
         check_source_root(&sources, source_id, root_source)?;
 
+        Ok(SourceMember {
+            row: source,
+            current,
+            sources,
+        })
+    }
+
+    /// 脚本列表是结构数据。此处仅读取对应成员的完整顺序，不放宽变体覆盖和普通字段还原的限制。
+    pub fn prefab_script_paths(
+        &self,
+        prefab: &WorldData,
+        entity: EntityId,
+    ) -> Result<Vec<String>, String> {
+        let member = self.source_member(prefab, entity)?;
+        let row = member
+            .row
+            .components
+            .iter()
+            .find(|c| c.component == crate::Script::ID)
+            .ok_or_else(|| format!("来源实体 {} 没有脚本", member.row.id))?;
+        Ok(read_component::<crate::Script>(row)?.paths)
+    }
+
+    fn prefab_field_change(
+        &self,
+        prefab: &WorldData,
+        entity: EntityId,
+        component: ComponentId,
+        field: &str,
+        path: &FieldPath,
+        target: &xgc_reflect::FieldSchema,
+    ) -> Result<Option<Value>, String> {
+        let SourceMember {
+            row: source,
+            current,
+            sources,
+        } = self.source_member(prefab, entity)?;
+        let source_id = source.id;
         // 用真实组件工厂补齐磁盘省略的字段，随后在两边用同一个 FieldPath 寻址。
         let source_root = self
             .snapshot_from_data(source)?

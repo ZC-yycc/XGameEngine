@@ -293,6 +293,8 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 | 找回资源目标 | 换选后点 **Reselect** 清除层级筛选并恢复原选区，再决定是否应用。若对象已编辑或挂载移动，重新打开字段。若候选文件改变，点 **Refresh** 重新核对。 |
 | 重置字段 | 在单选字段详情或多选对照中点 **Reset Field** 恢复组件声明的默认值。预制体的来源值见下方 **Compare Prefabs**。**Compare only** 表示需按对象查看或通过专项工具修改。 |
 | 按实例还原 | 多选预制体成员，展开共有的名称、位置或其他可还原字段，点 **Compare Prefabs**。左列 **Instance** 是当前值，右列 **Source** 是各自来源值，悬停可核对完整路径和成员编号。**Includes root placement** 表示会移动实例根。**Back** 返回，**Revert Field** 只还原有差异的对象，**Undo** 一次撤销整组。来源变化后用 **Refresh Sources** 重查。 |
+| 还原资源 | 展开 **Model**、**Material**、**Audio clip** 或 **Clip**，点 **Compare Prefabs** 查看各自的来源。悬停核对完整路径和引用。**None** 表示清空。换入变换剪辑会归零时间，按文件设置时长并重置基准姿态。清空时保留基准姿态，时间和时长归零。 |
+| 还原脚本 | 展开 **Scripts**，点 **Compare Script 2** 等按钮核对指定挂载位置。只替换这一项，保留其他项的顺序和重复项。任一对象对应的来源缺少该位置、文件无法读取或出现语法错误时，先修复，再点 **Refresh Sources**。 |
 | 添加组件 | 选中实体，点 Inspector 的 **Add Component**，按名称或分类搜索，如 `lua` 或 `audio`。单击所需项。只有一个可添加的匹配时可按 Enter。**Added** 表示已有，**Managed** 表示需通过层级拖放或预制体放置创建关联。Esc 取消，添加后可用 Ctrl+Z 撤销。移除普通对象的 `core.parent` 等同于拖到场景根。 |
 | 调整属性 | 在 Inspector 搜索组件、字段或分组。点组件标题折叠，右键选 **Expand Only This Component**。搜索框旁可全部收起或展开。清空搜索回到原折叠和滚动位置。拖动两列之间的空隙调整列宽，双击复位。拖动数值调整，单击数值可键入。 |
 | 浏览资源 | 按 `Ctrl+Space` 或点底栏开关 **Content Browser**。首次展开前显示 **Not indexed**，随后显示上次扫描的文件数，筛选不改变总数。点 **Refresh** 更新，`+` 表示超过索引上限，**Partial** 表示部分目录无法读取。**Folders** 展开目录，在目录树或上方路径切换范围，用 **Back** 和 **Forward** 回访，**All Assets** 返回全部。**Pin** 和 **Unpin** 管理此游戏在本机的收藏。 |

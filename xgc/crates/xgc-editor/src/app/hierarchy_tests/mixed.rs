@@ -10,6 +10,7 @@ mod physics;
 mod prefab;
 mod resources;
 mod selection;
+mod slots;
 fn id(n: u64) -> EntityId {
     EntityId::from_raw(n)
 }

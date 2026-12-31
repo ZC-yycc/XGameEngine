@@ -323,6 +323,9 @@ fn group_field(
         return None;
     }
     if let Some((slot, library)) = binding {
+        if review.resource(ui, app, component, schema, slot) {
+            return None;
+        }
         if let Some(request) = resources::draw(ui, app, library, slot) {
             *picker = Some(request);
         }

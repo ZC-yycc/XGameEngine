@@ -1,4 +1,4 @@
-"""实窗框选 XGame 柱体，按预制体还原位置，复查保存文件与撤销。"""
+"""实窗框选 XGame 柱体，按预制体还原位置或模型，复查保存文件与撤销。"""
 import argparse
 import json
 from pathlib import Path
@@ -22,9 +22,43 @@ def positions(path):
             for c in row["components"] if c["component"] in (257, 261)}
 
 
-def check(editor, out, project):
+def models(path):
+    rows = json.loads(path.read_text(encoding="utf8"))["payload"]["entities"]
+    return {int(row["id"]): dict(c["fields"])["model"]["value"]
+            for row in rows if int(row["id"]) in (22, 23, 24)
+            for c in row["components"] if c["component"] == 513}
+
+
+def change_source(project):
+    path = project / "Prefabs/Pillar.prefab.json"
+    doc = json.loads(path.read_text(encoding="utf8"))
+    for row in doc["payload"]["world"]["entities"]:
+        n = int(row["id"])
+        if n not in (37, 38):
+            continue
+        mesh = next(c for c in row["components"] if c["component"] == 513)
+        dict(mesh["fields"])["model"]["value"] = "builtin://sphere" if n == 37 else "builtin://cube"
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf8")
+
+
+def filter_model(hwnd, guard, click):
+    click(1025, 238)
+    for key in map(ord, "MODEL"):
+        guard()
+        scan = (U.MapVirtualKeyW(key, 0) << 16) | 1
+        require(U.PostMessageW(hwnd, 0x100, key, scan), "属性搜索按下失败")
+        time.sleep(0.07)
+        guard()
+        require(U.PostMessageW(hwnd, 0x101, key, scan | 0xC0000000), "属性搜索松开失败")
+        time.sleep(0.12)
+
+
+def check(editor, out, project, by_model):
+    if by_model:
+        change_source(project)
     original = snapshot(project)
     scene = project / SCENE
+    refs = models(scene)
     start = positions(scene)
     require(len(start) == 6 and start[22, 257] == [-9, 0.5, 0], "XGame 柱体基线不符")
     # 展示场景原件的派生变换滞后。打开后按单位旋转、单位父缩放逐层求解，撤销须恢复打开时的值。
@@ -63,28 +97,55 @@ def check(editor, out, project):
             pixel = selected.getpixel((159, y))
             require(max(abs(a - b) for a, b in zip(pixel, (25, 93, 161))) <= 1,
                     f"未选中第 {y} 行")
+        if by_model:
+            filter_model(hwnd, guard, click)
+            capture("filtered")
         click(1010, 292)
+        if by_model:
+            capture("actions")
         click(985, 325)
         capture("review")
         require(snapshot(project) == original, "查看来源时工程被改写")
-        click(970, 562)
+        if by_model:
+            # #22 无需修改。预览后临时移走它的来源模型，另两个成员也必须保持原值。
+            box = project / "Resources/Box.glb"
+            backup = out / "Box.glb"
+            require(not backup.exists(), "备用路径已占用")
+            box.rename(backup)
+            try:
+                click(970, 538)
+                capture("blocked")
+                # 失败后不点保存，先核对原件。成功后一次撤销须恢复最初三项，排除隐藏的部分写入。
+                require(models(scene) == refs, "来源失效时写入了部分成员")
+            finally:
+                backup.rename(box)
+            require(snapshot(project) == original, "拒绝操作时工程已变化")
+            click(1038, 318)
+            capture("refreshed")
+        click(970, 538 if by_model else 562)
         capture("restored")
         require(snapshot(project) == original, "还原直接改写了磁盘")
         click(39, 54)
         capture("saved")
-        restored = positions(scene)
-        require(restored[22, 257] == restored[22, 261] == [0, 0, 0], "实例根位置未恢复")
-        for n in [23, 24]:
-            require(restored[n, 257] == start[n, 257], f"#{n} 局部位置被误改")
-            expected = [a + b for a, b in zip(restored[n - 1, 261], start[n, 257])]
-            require(all(abs(a - b) < 1e-5 for a, b in zip(restored[n, 261], expected)),
-                    f"#{n} 世界位置未传播")
+        if by_model:
+            restored = models(scene)
+            require(restored == {22: refs[22], 23: "builtin://sphere", 24: "builtin://cube"},
+                    f"模型来源错位 {restored}")
+            require(positions(scene) == start, "还原模型时改变了位置")
+        else:
+            restored = positions(scene)
+            require(restored[22, 257] == restored[22, 261] == [0, 0, 0], "实例根位置未恢复")
+            for n in [23, 24]:
+                require(restored[n, 257] == start[n, 257], f"#{n} 局部位置被误改")
+                expected = [a + b for a, b in zip(restored[n - 1, 261], start[n, 257])]
+                require(all(abs(a - b) < 1e-5 for a, b in zip(restored[n, 261], expected)),
+                        f"#{n} 世界位置未传播")
         saved = scene.read_bytes()
         print("restored", restored, flush=True)
         click(102, 54)
         click(39, 54)
         capture("undo")
-        require(positions(scene) == start, "一次撤销未恢复整棵实例")
+        require(positions(scene) == start and models(scene) == refs, "一次撤销未恢复整棵实例")
         click(181, 54)
         click(39, 54)
         capture("redo")
@@ -102,6 +163,7 @@ def main():
     parser.add_argument("--project", type=Path, default=XGC.parent / "projects/XGame")
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--models", action="store_true", help="用副本验证各成员独立还原模型")
     args = parser.parse_args()
     source, out = args.project.resolve(), args.out.resolve()
     require(not out.is_relative_to(source), "输出目录不能在源工程内")
@@ -111,7 +173,7 @@ def main():
     shutil.copytree(source, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
     (project / ".xgc-project.lock").touch(exist_ok=False)
     try:
-        check(args.bin.resolve() / "xgc-editor.exe", out, project)
+        check(args.bin.resolve() / "xgc-editor.exe", out, project, args.models)
     finally:
         require(snapshot(source) == original, "源工程已变化")
         print("original unchanged", len(original))

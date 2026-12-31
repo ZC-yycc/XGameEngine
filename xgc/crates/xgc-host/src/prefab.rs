@@ -104,6 +104,11 @@ impl ProjectPrefabs {
         &self.root
     }
 
+    /// 一次预制体检查中的字段引用和来源文件必须使用相同的 GUID 目录。
+    pub fn catalog(&self) -> &AssetCatalog {
+        &self.catalog
+    }
+
     pub fn path(&self, input: &Path) -> Result<PathBuf, String> {
         if let Some(assets) = &self.package {
             let relative = project_relative(input.strip_prefix(&self.root).unwrap_or(input))?;

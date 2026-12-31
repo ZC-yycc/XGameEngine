@@ -1,10 +1,76 @@
 //! 字段详情只在作者展开时读取一次来源，确认时重新规划并核对，避免逐帧读盘和误还原。
-use super::{egui, FieldControls, InspectorAction, BAR, BLUE, GOLD, INK, MUTED};
+use super::{
+    egui, Binding, EditorApp, FieldControls, InspectorAction, BAR, BLUE, GOLD, INK, MUTED,
+};
+use crate::prefab_ops::FieldReview;
 use crate::{app::theme::describe, EditorState};
-use std::{cell::Cell, path::PathBuf};
+use std::cell::Cell;
 use xgc_base::EntityId;
 use xgc_reflect::{FieldSchema, Value};
-use xgc_world::{Command, Plan};
+use xgc_world::Command;
+
+pub(super) fn read_prefab(
+    app: &EditorApp<'_>,
+    ids: &[EntityId],
+    component: u32,
+    field: &str,
+) -> Result<FieldReview, String> {
+    let review = app.state.prefab_field_plan(ids, component, field)?;
+    if let Some(r) = &review.resources {
+        if app.windows.pending_resource().is_some() {
+            return Err("Finish the resource draft first.".into());
+        }
+        if r.slot == Binding::Clip && app.windows.animation_draft().is_some() {
+            return Err("Finish the animation draft first.".into());
+        }
+    }
+    Ok(review)
+}
+
+pub(super) fn applied(app: &mut EditorApp<'_>, review: &FieldReview) {
+    if review.resources.is_some() {
+        app.resources = None;
+        app.material_snapshot = None;
+    }
+}
+
+pub(super) fn resource_label(review: &FieldReview, v: &Value) -> Option<(String, String)> {
+    let resource = review.resources.as_ref()?;
+    let raw = v.as_string()?;
+    if raw.is_empty() {
+        return Some(("None".into(), "None".into()));
+    }
+    let Some(path) = resource.path(raw) else {
+        return Some(("Missing".into(), raw.into()));
+    };
+    let label = path.strip_prefix("builtin://").unwrap_or_else(|| {
+        let mut parts = path.rmatch_indices('/');
+        parts.nth(1).map_or(path, |(i, _)| &path[i + 1..])
+    });
+    let detail = if raw == path {
+        path.into()
+    } else {
+        format!("{path}\n{raw}")
+    };
+    Some((label.into(), detail))
+}
+
+pub(super) fn consequences(ui: &mut egui::Ui, review: &FieldReview) {
+    if let Some(resources) = &review.resources {
+        match resources.slot {
+            Binding::Clip if !review.plan.is_empty() => {
+                ui.colored_label(
+                    GOLD,
+                    "Resets time and duration. Bound clips use a neutral base pose.",
+                );
+            }
+            Binding::Script(Some(n)) => {
+                ui.colored_label(MUTED, format!("Script {} only. Keeps other slots.", n + 1));
+            }
+            _ => (),
+        }
+    }
+}
 
 pub(in crate::app) struct Details {
     pub entity: EntityId,
@@ -12,7 +78,7 @@ pub(in crate::app) struct Details {
     pub path: String,
     revision: u64,
     playing: bool,
-    source: Option<Result<(PathBuf, Plan), String>>,
+    source: Option<Result<FieldReview, String>>,
 }
 
 impl Details {
@@ -21,14 +87,15 @@ impl Details {
             || (!self.playing && self.revision != state.world().revision())
     }
     pub(super) fn open(
-        state: &EditorState,
+        app: &EditorApp<'_>,
         entity: EntityId,
         component: u32,
         path: String,
         writable: bool,
     ) -> Self {
+        let state = &app.state;
         let source = (writable && state.can_revert_at(entity))
-            .then(|| state.prefab_field_plan(entity, component, &path));
+            .then(|| read_prefab(app, &[entity], component, &path));
         Self {
             entity,
             component,
@@ -39,20 +106,18 @@ impl Details {
         }
     }
 
-    pub(super) fn apply(self, state: &mut EditorState) -> Result<String, String> {
-        let (old_path, old) = self.source.ok_or("View the prefab source first")??;
-        if state.inspected() != Some(self.entity) {
+    pub(super) fn apply(self, app: &mut EditorApp<'_>) -> Result<String, String> {
+        let old = self.source.ok_or("View the prefab source first")??;
+        if app.state.inspected() != Some(self.entity) {
             return Err("Selection changed. Open the field again.".into());
         }
-        let (path, plan) = state.prefab_field_plan(self.entity, self.component, &self.path)?;
-        if path != old_path
-            || plan.base_revision != old.base_revision
-            || plan.commands != old.commands
-        {
+        let fresh = read_prefab(app, &[self.entity], self.component, &self.path)?;
+        if !old.matches(&fresh) {
             return Err("Instance or prefab changed. Open the field again.".into());
         }
-        if !plan.is_empty() {
-            state.apply_edit_plan(&plan)?;
+        if !fresh.plan.is_empty() {
+            app.state.apply_edit_plan(&fresh.plan)?;
+            applied(app, &fresh);
         }
         Ok(format!("Reverted {}", self.path))
     }
@@ -179,7 +244,9 @@ pub(super) fn show(
                 Err(message) => {
                     ui.add(egui::Label::new(egui::RichText::new(message).color(GOLD)).wrap());
                 }
-                Ok((file, plan)) => {
+                Ok(review) => {
+                    let file = &review.sources[0].path;
+                    let plan = &review.plan;
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
                     ui.horizontal(|ui| {
                         ui.colored_label(MUTED, "Prefab");
@@ -202,9 +269,15 @@ pub(super) fn show(
                         _ => None,
                     });
                     if let Some(target) = target {
-                        ui.add(
-                            egui::Label::new(super::values::describe_field(schema, target)).wrap(),
-                        );
+                        consequences(ui, review);
+                        if let Some((label, tip)) = resource_label(review, target) {
+                            ui.add(egui::Label::new(label).wrap()).on_hover_text(tip);
+                        } else {
+                            ui.add(
+                                egui::Label::new(super::values::describe_field(schema, target))
+                                    .wrap(),
+                            );
+                        }
                         if ui
                             .add_enabled(controls.editable, egui::Button::new("Revert Field"))
                             .clicked()

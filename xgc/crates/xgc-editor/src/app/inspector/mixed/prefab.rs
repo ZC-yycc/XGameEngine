@@ -1,16 +1,16 @@
 //! 按对象预览预制体字段。当前值相同也可能来自不同资产或不同成员。
+use super::super::details;
 use super::{checked_value, egui, summary, EditorApp, FieldSchema, Value};
-use crate::{app::theme::*, prefab_ops::MemberSource};
+use crate::{app::theme::*, prefab_ops::FieldReview, resource_ops::Binding};
 use std::{collections::BTreeMap, path::PathBuf};
 use xgc_base::EntityId;
 use xgc_world::{
-    Command, Component, ComponentId, Material, Name, ParticleEmitter, PhysicsBody, Plan, Transform,
+    Command, Component, ComponentId, Material, Name, ParticleEmitter, PhysicsBody, Transform,
 };
 
 struct Preview {
-    sources: Vec<MemberSource>,
+    field: FieldReview,
     changes: BTreeMap<EntityId, Value>,
-    plan: Plan,
 }
 
 pub(in crate::app) struct PrefabComparison {
@@ -47,9 +47,12 @@ impl PrefabComparison {
         if app.windows.graph_owner(component, ids).is_some() {
             return Err("Finish the graph draft first".into());
         }
-        let (sources, plan) = app.state.group_prefab_field_plan(component, &schema.name)?;
+        if app.state.inspector_pin().is_some() {
+            return Err("Select prefab instances again".into());
+        }
+        let review = details::read_prefab(app, ids, component, &schema.name)?;
         let mut changes = BTreeMap::new();
-        for cmd in &plan.commands {
+        for cmd in &review.plan.commands {
             let Command::SetField {
                 entity,
                 component: target,
@@ -69,9 +72,8 @@ impl PrefabComparison {
             }
         }
         Ok(Preview {
-            sources,
+            field: review,
             changes,
-            plan,
         })
     }
 
@@ -84,15 +86,13 @@ impl PrefabComparison {
             return Err("Selection changed. Compare again.".into());
         }
         let fresh = Self::read(app, self.component, &self.schema)?;
-        if old.sources != fresh.sources
-            || old.plan.commands != fresh.plan.commands
-            || old.plan.base_revision != fresh.plan.base_revision
-        {
+        if !old.field.matches(&fresh.field) {
             return Err("Source or instance changed. Refresh and review again.".into());
         }
         app.state
-            .apply_edit_plan(&fresh.plan)
+            .apply_edit_plan(&fresh.field.plan)
             .map_err(|_| "Cannot restore the entire selection. Check component conflicts.")?;
+        details::applied(app, &fresh.field);
         if self.component == PhysicsBody::ID.0 && super::physics::affects_shape(&self.schema.name) {
             app.show_collision = true;
         }
@@ -128,6 +128,7 @@ impl PrefabComparison {
                 if self.component == Transform::ID.0
                     && self.schema.name == "position"
                     && preview
+                        .field
                         .sources
                         .iter()
                         .zip(&self.ids)
@@ -140,6 +141,7 @@ impl PrefabComparison {
                 {
                     ui.colored_label(MUTED, "Stored values only. Keeps override flags.");
                 }
+                details::consequences(ui, &preview.field);
                 ui.columns(2, |columns| {
                     for (col, name) in columns.iter_mut().zip(["Instance", "Source"]) {
                         col.vertical_centered(|ui| {
@@ -154,7 +156,7 @@ impl PrefabComparison {
                     .auto_shrink([false, true])
                     .show_rows(ui, row_height, self.ids.len(), |ui, rows| {
                         for i in rows {
-                            let s = &preview.sources[i];
+                            let s = &preview.field.sources[i];
                             let id = self.ids[i];
                             let next = preview.changes.get(&id);
                             let color = if next.is_some() { GOLD } else { MUTED };
@@ -188,16 +190,15 @@ impl PrefabComparison {
                                     * 0.5)
                                     .max(1.);
                                 let cell = |ui: &mut egui::Ui, v: &Value, color: egui::Color32| {
+                                    let (label, tip) = details::resource_label(&preview.field, v)
+                                        .unwrap_or_else(|| (summary(&self.schema, v), describe(v)));
                                     ui.add_sized(
                                         [width, ui.spacing().interact_size.y],
-                                        egui::Label::new(
-                                            egui::RichText::new(summary(&self.schema, v))
-                                                .color(color),
-                                        )
-                                        .halign(egui::Align::Min)
-                                        .truncate(),
+                                        egui::Label::new(egui::RichText::new(label).color(color))
+                                            .halign(egui::Align::Min)
+                                            .truncate(),
                                     )
-                                    .on_hover_text(describe(v));
+                                    .on_hover_text(tip);
                                 };
                                 cell(ui, &s.current, MUTED);
                                 ui.colored_label(color, if next.is_some() { "→" } else { "=" });
@@ -247,6 +248,58 @@ impl Panel {
             visible: false,
             action: None,
         }
+    }
+    pub(super) fn resource(
+        &mut self,
+        ui: &mut egui::Ui,
+        app: &EditorApp<'_>,
+        component: u32,
+        schema: &FieldSchema,
+        slot: Binding,
+    ) -> bool {
+        if !self.linked || app.state.is_playing() {
+            return false;
+        }
+        if slot != Binding::Script(None) {
+            return self.show(ui, component, schema, true);
+        }
+        if let Some(review) = &self.review {
+            if review.component == component {
+                self.visible = true;
+                if let Some(action) = review.draw(ui) {
+                    self.action = Some(action);
+                }
+                return true;
+            }
+        }
+        let w = app.state.world();
+        let count = app
+            .state
+            .group()
+            .iter()
+            .map(|&id| {
+                w.key(id)
+                    .and_then(|k| w.get::<xgc_world::Script>(k))
+                    .map_or(0, |s| s.paths.len())
+            })
+            .min()
+            .unwrap_or(0);
+        ui.horizontal_wrapped(|ui| {
+            for i in 0..count {
+                if ui
+                    .button(format!("Compare Script {}", i + 1))
+                    .on_hover_text("Compare only this slot against each object's own source")
+                    .clicked()
+                {
+                    if let Some(element) = schema.element.as_ref() {
+                        let mut field = element.clone();
+                        field.name = Binding::Script(Some(i)).field_path();
+                        self.action = Some(Action::Open(component, field));
+                    }
+                }
+            }
+        });
+        false
     }
     pub(super) fn show(
         &mut self,

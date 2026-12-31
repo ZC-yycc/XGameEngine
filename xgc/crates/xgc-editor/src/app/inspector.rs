@@ -682,13 +682,8 @@ impl EditorApp<'_> {
                     path,
                     writable,
                 } => {
-                    self.field_details = Some(Details::open(
-                        &self.state,
-                        entity,
-                        component,
-                        path,
-                        writable,
-                    ));
+                    self.field_details =
+                        Some(Details::open(self, entity, component, path, writable));
                     self.status.take()
                 }
                 InspectorAction::CloseDetails => {
@@ -698,7 +693,7 @@ impl EditorApp<'_> {
                 InspectorAction::Revert => self
                     .field_details
                     .take()
-                    .map(|d| d.apply(&mut self.state).unwrap_or_else(|err| err)),
+                    .map(|d| d.apply(self).unwrap_or_else(|err| err)),
             };
             ui.ctx().request_repaint();
         }
