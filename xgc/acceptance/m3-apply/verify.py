@@ -1,4 +1,4 @@
-"""从同一原生项目运行工具栏、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
+"""从同一原生项目运行编辑命令、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
 
 import argparse
 import hashlib
@@ -30,9 +30,9 @@ def run(out, name, args, **env):
     return result.stdout
 
 
-def toolbar(out, name, **env):
+def edit(out, name, **env):
     log = run(out, name, ["cargo", "test", "--locked", "--offline", "-p", "xgc-editor",
-                          "--lib", name, "--", "--ignored", "--nocapture"], **env)
+                          "--test", "prefab_apply", "--", "--ignored", "--exact", name, "--nocapture"], **env)
     assert "1 passed; 0 failed" in log and name in log, log
 
 
@@ -190,14 +190,14 @@ def main():
     shutil.copytree(source, base, ignore=shutil.ignore_patterns(".xgc-project.lock", "Saves"))
     run(out, "build", ["cargo", "build", "--offline", "--locked", "-p", "xgc-cli"])
     run(out, "check-base", [CLI, "check", base])
-    toolbar(out, "toolbar_prefab_edit_native_project", XGC_PREFAB_EDIT_PROJECT=str(base))
+    edit(out, "place_pillar_native_project", XGC_PREFAB_EDIT_PROJECT=str(base))
     initial = digests(base)
     report = {"cli_sha256": hashlib.sha256(CLI.read_bytes()).hexdigest(), "baseline": initial}
     for mode in ["editor", "mcp", "serve"]:
         project = out / mode
         shutil.copytree(base, project)
         if mode == "editor":
-            toolbar(out, "toolbar_structural_apply_native_project",
+            edit(out, "structural_apply_native_project",
                     XGC_APPLY_PROJECT=str(project), XGC_APPLY_ENTITY="40")
             record = {}
         else:

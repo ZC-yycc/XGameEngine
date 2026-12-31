@@ -14,19 +14,19 @@ use xgc_store::{
     ProjectSession,
 };
 
-pub(crate) mod locate;
-pub(crate) mod progress;
+pub mod locate;
+pub mod progress;
 use progress::{Job, Progress};
 
-pub(crate) const INVALID: &str = "Cannot read export.windows.json. Fix it and reload.";
+pub const INVALID: &str = "Cannot read export.windows.json. Fix it and reload.";
 
 #[derive(Clone, Copy)]
-pub(crate) enum Details {
+pub enum Details {
     Order,
     Dependencies,
 }
 
-pub(crate) struct Export {
+pub struct Export {
     project: Arc<()>,
     pub(crate) details: Option<Details>,
     pub(crate) document: Option<ProfileDocument>,
@@ -39,34 +39,38 @@ pub(crate) struct Export {
     pub(crate) message: Option<String>,
 }
 
-pub(crate) enum Action {
+pub enum Action {
     Check,
     Build,
 }
 
-pub(crate) struct Outcome {
-    pub(crate) ok: bool,
-    pub(crate) title: &'static str,
-    pub(crate) log: String,
-    pub(crate) lines: Vec<String>,
-    pub(crate) path: Option<String>,
-    pub(crate) report: Option<BuildReport>,
-    pub(crate) changes: bool,
-    pub(crate) progress: Progress,
+pub struct Outcome {
+    pub ok: bool,
+    pub title: &'static str,
+    pub log: String,
+    pub lines: Vec<String>,
+    pub path: Option<String>,
+    pub report: Option<BuildReport>,
+    pub changes: bool,
+    pub progress: Progress,
 }
 
 impl Export {
-    pub(crate) fn running(&self) -> bool {
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.result.as_ref()
+    }
+
+    pub fn running(&self) -> bool {
         self.job.is_some()
     }
-    pub(crate) fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.draft
             .as_ref()
             .zip(self.document.as_ref())
             .is_some_and(|(d, base)| d != base.profile())
     }
 
-    pub(crate) fn open(state: &EditorState) -> Option<Self> {
+    pub fn open(state: &EditorState) -> Option<Self> {
         let session = state.project.as_ref()?;
         let mut panel = Self {
             project: state.project_context.clone(),
@@ -91,7 +95,7 @@ impl Export {
         state.project.as_ref().ok_or("Open a project first.")
     }
 
-    pub(crate) fn edit_profile(&mut self) {
+    pub fn edit_profile(&mut self) {
         if !self.running() && self.draft.is_none() {
             self.draft = self.document.as_ref().map(|d| d.profile().clone());
             self.message = None;
@@ -99,7 +103,7 @@ impl Export {
         }
     }
 
-    pub(crate) fn refresh(&mut self, session: &ProjectSession) {
+    pub fn refresh(&mut self, session: &ProjectSession) {
         let m = session.manifest();
         self.defaults = Some((m.name.clone(), m.scene_catalog.clone()));
         self.preview = self
@@ -108,7 +112,7 @@ impl Export {
             .map(|d| WindowsBuild::resolve(session, d.profile()));
     }
 
-    pub(crate) fn save(&mut self, state: &EditorState) -> Result<(), String> {
+    pub fn save(&mut self, state: &EditorState) -> Result<(), String> {
         if self.running() || state.is_playing() {
             return Err("Stop Play or wait for export to edit".into());
         }
@@ -137,7 +141,7 @@ impl Export {
         Ok(())
     }
 
-    pub(crate) fn poll(&mut self) {
+    pub fn poll(&mut self) {
         if self
             .job
             .as_ref()
@@ -157,7 +161,7 @@ impl Export {
         }
     }
 
-    pub(crate) fn start(
+    pub fn start(
         &mut self,
         state: &EditorState,
         action: Action,

@@ -177,10 +177,14 @@ def run(args):
             play(name, PANEL + PREFIX + "matches_player", 2, trace)
         else:
             play(name, MODEL + PREFIX + "matches_player", 2, trace)
-            play("toolbar", PANEL + "native_plugin_toolbar_tracks_player", 1, trace)
-    play("screens", PANEL + PREFIX + "panel_screenshots", 6, panels=True)
-    if PANEL + PREFIX + "panel_screenshots" in evidence["passed"]:
-        evidence["images"] = validate_screens(out)
+    if args.reference:
+        play("screens", PANEL + PREFIX + "panel_screenshots", 6, panels=True)
+        if PANEL + PREFIX + "panel_screenshots" in evidence["passed"]:
+            evidence["images"] = validate_screens(out)
+    else:
+        require(len(evidence["passed"]) == 2, "无窗口试玩检查不完整")
+        evidence["scope"] = "headless"
+        print("仅复核无头试玩。工具栏、面板与三档截图待 UI24。")
     require(snapshot(project) == source, "原工程被修改")
     (out / "results.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     if evidence["failed"]:

@@ -2,7 +2,7 @@
 use super::{file_failure, imports, plugin_name, Issue, NativePluginTrust};
 use crate::{authoring::SceneToken, EditorState};
 use std::fmt::Write;
-pub(crate) struct Item {
+pub struct Item {
     pub(crate) name: String,
     pub(crate) grant: &'static str,
     pub(crate) library: String,
@@ -12,7 +12,7 @@ pub(crate) struct Item {
     pub(crate) imports: String,
 }
 
-pub(crate) struct Review {
+pub struct Review {
     scene: SceneToken,
     pub(crate) issue: Issue,
     pub(crate) project: String,
@@ -22,7 +22,7 @@ pub(crate) struct Review {
 }
 
 impl Review {
-    pub(crate) fn new(state: &EditorState, trust: NativePluginTrust<'_>, issue: Issue) -> Self {
+    pub fn new(state: &EditorState, trust: NativePluginTrust<'_>, issue: Issue) -> Self {
         let mut review = Self {
             issue,
             project: String::new(),
@@ -60,11 +60,11 @@ impl Review {
         review
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.scene.check(state).is_ok()
     }
 
-    pub(crate) fn verify(&mut self, state: &EditorState) {
+    pub fn verify(&mut self, state: &EditorState) {
         if !self.current(state) {
             return;
         }
@@ -90,7 +90,7 @@ impl Review {
             .map_err(|err| file_failure(project, &err.to_string()));
     }
 
-    pub(crate) fn report(&self) -> String {
+    pub fn report(&self) -> String {
         let mut text = format!(
             "Native plugin   {}   Step 0\n{}\n{}\n{}\n",
             self.issue.scene,

@@ -170,7 +170,7 @@ impl References {
         })
     }
 
-    pub(crate) fn relation(&self, row: &Usage) -> &'static str {
+    pub fn relation(&self, row: &Usage) -> &'static str {
         if !row.prefab && row.instance.is_none() {
             return "Direct";
         }
@@ -194,7 +194,7 @@ impl References {
         }
     }
 
-    pub(crate) fn chain<'a>(&'a self, row: &'a Usage) -> Vec<(String, &'a str)> {
+    pub fn chain<'a>(&'a self, row: &'a Usage) -> Vec<(String, &'a str)> {
         let mut result = Vec::new();
         if !row.prefab && row.instance.is_none() {
             return result;

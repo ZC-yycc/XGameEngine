@@ -12,12 +12,12 @@ use xgc_asset::content_digest;
 use xgc_render::{MaterialAsset, MeshError};
 
 #[derive(Clone, PartialEq)]
-pub(crate) struct Key {
+pub struct Key {
     pub files: Vec<(String, String)>,
     pub animations: bool,
 }
 
-pub(crate) struct Artifact {
+pub struct Artifact {
     pub key: Key,
     pub bytes: Vec<u8>,
     pub image: Decoded,
@@ -25,7 +25,7 @@ pub(crate) struct Artifact {
 }
 
 #[derive(Default)]
-pub(crate) struct Item {
+pub struct Item {
     revision: Arc<()>,
     pub destination: String,
     pub skip_clips: bool,
@@ -33,7 +33,7 @@ pub(crate) struct Item {
     pub good: Option<Artifact>,
 }
 
-pub(crate) struct Request {
+pub struct Request {
     path: String,
     animations: bool,
     prior: Option<Key>,
@@ -61,7 +61,7 @@ impl Item {
 }
 
 #[derive(Default)]
-pub(crate) struct Counts {
+pub struct Counts {
     pub built: usize,
     pub reused: usize,
     pub failed: usize,
@@ -70,7 +70,7 @@ pub(crate) struct Counts {
 }
 
 type Output = Result<Option<Artifact>, String>;
-pub(crate) struct Batch {
+pub struct Batch {
     rows: Vec<(Request, Output)>,
     elapsed: Duration,
 }
@@ -241,7 +241,7 @@ fn import(root: &Path, job: &Request) -> Output {
 }
 
 /// 另存成品前重新核对全部原文，拒绝把上次可用的预览当作本次结果。
-pub(crate) fn export(root: &Path, path: &str, item: &Item, output: &Path) -> Result<(), String> {
+pub fn export(root: &Path, path: &str, item: &Item, output: &Path) -> Result<(), String> {
     let artifact = item
         .good
         .as_ref()

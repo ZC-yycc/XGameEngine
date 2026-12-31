@@ -1,12 +1,12 @@
 //! 工作区的输入归属。一次拖放只允许向一个目标提交，窗口层只负责取样与命中。
 #[derive(Clone, Copy)]
-pub(crate) enum ButtonChange {
+pub enum ButtonChange {
     PrimaryUp([f32; 2]),
     Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Drag {
+pub enum Drag {
     Held,
     Release([f32; 2]),
     Cancel,
@@ -38,14 +38,14 @@ impl Drag {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shortcuts {
+pub enum Shortcuts {
     Blocked,
     Game,
     Editor,
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Keyboard {
+pub struct Keyboard {
     pub interrupted: bool,
     pub pointer_busy: bool,
     pub overlay: bool,
@@ -74,7 +74,7 @@ struct Hit {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Clicks {
+pub struct Clicks {
     previous: Option<Hit>,
     current: Option<Hit>,
 }

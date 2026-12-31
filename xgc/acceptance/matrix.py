@@ -79,7 +79,17 @@ def review_snapshot(folder, expected, review):
             return review(zipfile.Path(archive))
 
 
+# 归档复算与本次采集分开登记。缺少编辑器采集时，整批必须在构建和创建目录前失败。
+COLLECTORS = {"s1": city, "s3": crowd}
+
+
+def editor_collector():
+    require("s6" in COLLECTORS, "S6 编辑器采集尚未恢复，不能启动整批验收")
+    return COLLECTORS["s6"]
+
+
 def capture(root, *, supplied=None):
+    editor_collector()
     require(__debug__, "验收必须启用 Python 断言")
     root.mkdir(parents=True, exist_ok=False)
     capture_first.check_fixture_size(capture_first.ROOT / capture_first.ASSETS)
@@ -106,7 +116,7 @@ def capture(root, *, supplied=None):
             elif name == "s2-s4":
                 group["processes"] = systems.capture(folder, programs)
             else:
-                {"s1": city, "s3": crowd, "s6": editor}[name].capture(folder, programs)
+                COLLECTORS[name].capture(folder, programs)
             group.update(end_ns=time.time_ns(), files=inventory(folder))
             groups.append(group)
     # 进程失败、退出时程序改变或清单写入中断均不能形成一份可复核的完整批次。

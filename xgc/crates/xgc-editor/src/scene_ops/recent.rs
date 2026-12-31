@@ -7,7 +7,7 @@ use crate::EditorState;
 use std::path::{Path, PathBuf};
 use xgc_store::project::RecentProjects;
 
-pub(crate) struct Recent {
+pub struct Recent {
     pub(crate) root: PathBuf,
     pub(crate) path: String,
     pub(crate) info: Result<Identity, &'static str>,
@@ -22,7 +22,7 @@ impl Recent {
         }
     }
 
-    pub(crate) fn matches(&self, query: &str) -> bool {
+    pub fn matches(&self, query: &str) -> bool {
         query.is_empty()
             || self.path.to_lowercase().contains(query)
             || match &self.info {
@@ -37,13 +37,12 @@ impl Recent {
 }
 
 #[derive(Default)]
-pub(crate) struct List {
+pub struct List {
     pub(crate) items: Vec<Recent>,
-    pub(crate) query: String,
 }
 
 impl List {
-    pub(crate) fn load(&mut self, recent: &RecentProjects) {
+    pub fn load(&mut self, recent: &RecentProjects) {
         self.items = recent
             .roots()
             .iter()
@@ -51,14 +50,14 @@ impl List {
             .collect();
     }
 
-    pub(crate) fn refresh(&mut self, history: &mut RecentProjects) -> Result<(), String> {
+    pub fn refresh(&mut self, history: &mut RecentProjects) -> Result<(), String> {
         history
             .reload()
             .map_err(|_| "Could not refresh recent projects. Check the history file.")?;
         self.load(history);
         Ok(())
     }
-    pub(crate) fn pin(
+    pub fn pin(
         &mut self,
         history: &mut RecentProjects,
         path: &Path,
@@ -79,14 +78,14 @@ impl List {
             .ok_or_else(|| "Project changed. Refresh and review the location.".into())
     }
 
-    pub(crate) fn locate(&self, path: &Path) -> Result<(), String> {
+    pub fn locate(&self, path: &Path) -> Result<(), String> {
         if self.current(path)?.info.is_ok() {
             return Err("Project is available. Use Open Recent.".into());
         }
         Ok(())
     }
 
-    pub(crate) fn open(&self, path: PathBuf) -> Result<ProjectRequest, String> {
+    pub fn open(&self, path: PathBuf) -> Result<ProjectRequest, String> {
         let identity = self
             .current(&path)?
             .info
@@ -102,13 +101,13 @@ impl List {
         })
     }
 
-    pub(crate) fn paths(&self) -> impl Iterator<Item = &PathBuf> {
+    pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.items.iter().map(|row| &row.root)
     }
 }
 
 impl EditorState {
-    pub(crate) fn remember_project(
+    pub fn remember_project(
         &self,
         history: &mut RecentProjects,
         replaced: Option<&Path>,

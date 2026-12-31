@@ -2,38 +2,38 @@
 //!
 //! UI 层只读这里的状态并发编辑命令；这样编辑器逻辑可以脱离窗口测试。
 
-mod app;
-mod assets_ops;
-mod authoring;
+pub mod assets_ops;
+pub mod authoring;
 #[cfg(windows)]
-mod build_ops;
+pub mod build_ops;
 #[cfg(test)]
 mod city;
 #[cfg(test)]
+mod city_bench;
+#[cfg(test)]
 mod fixtures;
-mod game_view;
-mod gizmo;
-mod hierarchy;
+pub mod game_view;
+pub mod gizmo;
+pub mod hierarchy;
 mod history;
-mod hud_ops;
-mod particle_ops;
-mod personal;
-mod play;
-mod play_log;
+pub mod hud_ops;
+pub mod particle_ops;
+pub mod personal;
+pub mod play;
+pub mod play_log;
 pub mod plugin_catalog;
-mod prefab_ops;
+pub mod prefab_ops;
 pub mod profiler;
-mod properties;
-mod resource_ops;
-mod scene_ops;
-mod scene_view;
+pub mod properties;
+pub mod resource_ops;
+pub mod scene_ops;
+pub mod scene_view;
 #[cfg(test)]
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;
-mod script_editor;
-mod transform_ops;
-mod workspace_input;
-pub use app::run;
+pub mod script_editor;
+pub mod transform_ops;
+pub mod workspace_input;
 pub use assets_ops::{AssetEntry, AssetKind};
 pub use scene_ops::changes as scene_changes;
 pub use transform_ops::snap;
@@ -73,7 +73,7 @@ pub struct ComponentRow {
 }
 
 /// 只读打开编辑器状态，供 CI 与 Agent 验证编辑器入口不依赖原生窗口。
-/// 与截图共用只读加载路径，不创建窗口或项目锁文件。
+/// 不创建窗口或项目锁文件。
 pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
     let state = match path {
         Some(path) => EditorState::load(&path, false)?,
@@ -89,26 +89,6 @@ pub fn headless_check(path: Option<PathBuf>) -> Result<String, String> {
         state.world().state_hash(),
         project,
         scene_path,
-    ))
-}
-
-/// 只读合成编辑器面板截图。截图尺寸和输出路径由调用方明确提供，过程不写项目状态。
-pub fn ui_shot(
-    path: Option<PathBuf>,
-    width: u32,
-    height: u32,
-    output: PathBuf,
-) -> Result<String, String> {
-    let state = match path {
-        Some(path) => EditorState::load(&path, false)?,
-        None => EditorState::demo(),
-    };
-    app::render_ui_shot(state, width, height, &output)?;
-    Ok(format!(
-        "xgc-editor ui-shot {}x{} {}",
-        width,
-        height,
-        output.display()
     ))
 }
 
@@ -358,7 +338,7 @@ impl EditorState {
     }
 
     /// 多选期间没有单个可写目标，既有单对象命令不能静默修改其中一项。
-    pub(crate) fn group(&self) -> &[EntityId] {
+    pub fn group(&self) -> &[EntityId] {
         if self.play.is_some() || self.selected.is_some() {
             &[]
         } else {
@@ -366,7 +346,7 @@ impl EditorState {
         }
     }
 
-    pub(crate) fn select_many(&mut self, items: Vec<EntityId>) {
+    pub fn select_many(&mut self, items: Vec<EntityId>) {
         if self.is_playing() {
             return;
         }
@@ -379,7 +359,7 @@ impl EditorState {
         }
     }
 
-    pub(crate) fn selection(&self) -> Vec<EntityId> {
+    pub fn selection(&self) -> Vec<EntityId> {
         self.selected()
             .map_or_else(|| self.group().to_vec(), |id| vec![id])
     }
@@ -479,17 +459,17 @@ impl EditorState {
     }
 
     /// 锁定属于当前世界。目标消失时保留原编号等待撤销，不回退到可能同名的新选择。
-    pub(crate) fn inspector_pin(&self) -> Option<EntityId> {
+    pub fn inspector_pin(&self) -> Option<EntityId> {
         self.play
             .as_ref()
             .map_or(self.inspector_pin, |session| session.inspector_pin)
     }
 
-    pub(crate) fn inspected(&self) -> Option<EntityId> {
+    pub fn inspected(&self) -> Option<EntityId> {
         self.inspector_pin().or_else(|| self.selected())
     }
 
-    pub(crate) fn toggle_inspector_pin(&mut self) {
+    pub fn toggle_inspector_pin(&mut self) {
         let next = if self.inspector_pin().is_some() {
             None
         } else {
@@ -523,6 +503,7 @@ impl EditorState {
             let Some(schema) = registry.get(component.component) else {
                 continue;
             };
+            let builtin = properties::plugins::Source::find(self, schema.id).is_none();
             let fields = schema
                 .fields
                 .iter()
@@ -533,10 +514,11 @@ impl EditorState {
                         .find(|(name, _)| name == &field.name)
                         .map(|(_, value)| value.clone())
                         .unwrap_or_else(|| field.default.clone());
-                    FieldRow {
-                        schema: field.clone(),
-                        value,
+                    let mut schema = field.clone();
+                    if builtin {
+                        properties::help::prepare(&mut schema);
                     }
+                    FieldRow { schema, value }
                 })
                 .collect();
             rows.push(ComponentRow {

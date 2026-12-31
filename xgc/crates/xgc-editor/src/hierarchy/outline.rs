@@ -59,7 +59,7 @@ impl<'a> Term<'a> {
 
 /// 完整树保存分支关系，可见行只保存索引。焦点、搜索和范围选择用同一份行序。
 #[derive(Default)]
-pub(crate) struct Outline {
+pub struct Outline {
     pub(crate) rows: Vec<(EntityId, usize, bool)>,
     pub(crate) visible: Vec<usize>,
     collapsed: HashSet<EntityId>,
@@ -67,7 +67,7 @@ pub(crate) struct Outline {
 }
 
 impl Outline {
-    pub(crate) fn rebuild(&mut self, world: &World) {
+    pub fn rebuild(&mut self, world: &World) {
         if let Some(search) = &mut self.search {
             search.revision = None;
             search.hits.clear();
@@ -76,32 +76,32 @@ impl Outline {
         super::rebuild(&mut self.rows, world);
     }
 
-    pub(crate) fn collapsed(&self, id: EntityId) -> bool {
+    pub fn collapsed(&self, id: EntityId) -> bool {
         self.collapsed.contains(&id)
     }
-    pub(crate) fn fold(&mut self, id: EntityId) {
+    pub fn fold(&mut self, id: EntityId) {
         if !self.collapsed.remove(&id) {
             self.collapsed.insert(id);
         }
     }
 
-    pub(crate) fn matches(&self) -> Option<usize> {
+    pub fn matches(&self) -> Option<usize> {
         self.search.as_ref().map(|s| s.hits.len())
     }
-    pub(crate) fn context_row(&self, index: usize) -> bool {
+    pub fn context_row(&self, index: usize) -> bool {
         self.search
             .as_ref()
             .is_some_and(|s| s.hits.binary_search(&index).is_err())
     }
     /// 外部定位、拖放或确认命中后保留新选择，不恢复搜索前的选区。
-    pub(crate) fn leave_search(&mut self) {
+    pub fn leave_search(&mut self) {
         self.search = None;
     }
 
-    pub(crate) fn index(&self, id: EntityId) -> Option<usize> {
+    pub fn index(&self, id: EntityId) -> Option<usize> {
         self.visible.iter().position(|&i| self.rows[i].0 == id)
     }
-    pub(crate) fn unfiltered(&mut self, world: &World, reveal: Option<EntityId>) {
+    pub fn unfiltered(&mut self, world: &World, reveal: Option<EntityId>) {
         if let Some(mut id) = reveal {
             for _ in 0..self.rows.len() {
                 let Some(parent) = world.key(id).and_then(|k| world.get::<Parent>(k)) else {
@@ -126,7 +126,7 @@ impl Outline {
         }
     }
 
-    pub(crate) fn search(&mut self, state: &EditorState, query: &str) -> bool {
+    pub fn search(&mut self, state: &EditorState, query: &str) -> bool {
         let world = state.world();
         let query = query.trim().to_lowercase();
         let search = self.search.get_or_insert_with(|| Search {
@@ -173,7 +173,7 @@ impl Outline {
         changed
     }
 
-    pub(crate) fn clear_search(&mut self, state: &mut EditorState) {
+    pub fn clear_search(&mut self, state: &mut EditorState) {
         if let Some(search) = self.search.take() {
             // 搜索只预览选择。原组选项失效时整体放弃，避免删除等命令误作用于剩余对象。
             if search
@@ -192,7 +192,7 @@ impl Outline {
         }
     }
 
-    pub(crate) fn next_hit(&self, selected: Option<EntityId>, forward: bool) -> Option<EntityId> {
+    pub fn next_hit(&self, selected: Option<EntityId>, forward: bool) -> Option<EntityId> {
         let hits = &self.search.as_ref()?.hits;
         let current = hits.iter().position(|&i| Some(self.rows[i].0) == selected);
         let last = hits.len().checked_sub(1)?;
@@ -204,7 +204,7 @@ impl Outline {
         Some(self.rows[hits[index]].0)
     }
 
-    pub(crate) fn enter_target(&self, selected: Option<EntityId>) -> Option<EntityId> {
+    pub fn enter_target(&self, selected: Option<EntityId>) -> Option<EntityId> {
         let hits = &self.search.as_ref()?.hits;
         match hits.as_slice() {
             [i] => Some(self.rows[*i].0),
@@ -212,13 +212,13 @@ impl Outline {
         }
     }
 
-    pub(crate) fn clear_filtered_selection(&self, state: &mut EditorState) {
+    pub fn clear_filtered_selection(&self, state: &mut EditorState) {
         if state.selected().is_some_and(|id| self.index(id).is_none()) {
             state.select(None);
         }
     }
     /// Shift 从原锚点沿可见行扩展，Ctrl 与 Shift 同按时保留已有选择。
-    pub(crate) fn choose(&self, state: &mut EditorState, id: EntityId, toggle: bool, range: bool) {
+    pub fn choose(&self, state: &mut EditorState, id: EntityId, toggle: bool, range: bool) {
         if state.is_playing() || (!toggle && !range) {
             state.select(Some(id));
             return;
@@ -252,7 +252,7 @@ impl Outline {
     }
 
     /// 筛选会遮住部分选择。清空整组，不能让后续命令绕过当前可见范围。
-    pub(crate) fn visible_group(&self, state: &mut EditorState) -> HashSet<EntityId> {
+    pub fn visible_group(&self, state: &mut EditorState) -> HashSet<EntityId> {
         let group = state.group();
         if group.is_empty() {
             return HashSet::new();

@@ -91,7 +91,7 @@ cargo test --locked -p xgc-cli -p xgc-editor --lib --test native_project_check -
 if ($LASTEXITCODE) { throw '独立游戏导出回归失败' }
 ```
 
-- [命令行回归](../crates/xgc-cli/tests/native_project_check/game_export.rs)从空目录创建工程。检查入口、画质、图标、授权来源、路径与许可说明，并用临时密钥签发。移走源码后复验启动，删掉签名必须失败。还会模拟旧版已改名时进程中断、缺少依赖和混入额外文件。[工程栏测试](../crates/xgc-editor/src/app/hierarchy_tests/project_copy.rs)核对未保存场景、取消与另存后的配置。
+- [命令行回归](../crates/xgc-cli/tests/native_project_check/game_export.rs)从空目录创建工程。检查入口、画质、图标、授权来源、路径与许可说明，并用临时密钥签发。移走源码后复验启动，删掉签名必须失败。还会模拟旧版已改名时进程中断、缺少依赖和混入额外文件。工程栏测试核对未保存场景、取消与另存后的配置。
 - 在仓库根执行一键构建后，运行 `powershell -File tools/test-release.ps1 -Release dist/XGC`。检查模板来源、作者路径和工具包搬迁，筛查模板与示例插件的 VC 运行库依赖。在临时副本中先验证无授权导出被拒，再授权导出 XGame。移走副本中的 `Fox.bin` 后重试应失败。搬迁旧成品并用它的 `--verify` 检查退出码和包摘要。
 - 实窗复验使用默认 XGame 入口。停止 Play 后在编辑器中导出，确认提示中的路径可用。带签名的成品另用 [CLI](../docs/user-guide.md#配置与命令行) 生成，使用独立公钥验签。两者分别从 `xgc` 目录执行下列脚本，替换第一项路径，运行环境同[玩家设置](#玩家设置)。[脚本](m3-mouse/scripts/verify_export.py)只需玩家目录，搬迁后将 PATH 限制为系统目录，以不同工作目录和临时用户启动。逐张核对[六语截图](#六语界面)与重启图，后者应显示俄语、互动键 J，演示计数重新从 0 开始。
 
@@ -133,7 +133,7 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_export.py ../dist/XGame-Win
 
 ## 上屏与延迟约定
 
-设计基线 §3.4 的目标是帧首采样输入、同帧仿真并提交，避免呈现排队等待两个刷新周期。[编辑器](../crates/xgc-editor/src/app.rs)请求 `AutoNoVsync`，最大在途帧数请求为 1。播放器的呈现基准为 `Fifo`。采集时核对实际交换链模式、图像数和刷新周期。实测为 `Mailbox` 或 `Immediate` 时按实际模式分组，不能从请求参数推断实测延迟。
+设计基线 §3.4 的目标是帧首采样输入、同帧仿真并提交，避免呈现排队等待两个刷新周期。归档版编辑器请求 `AutoNoVsync`，最大在途帧数请求为 1。播放器的呈现基准为 `Fifo`。采集时核对实际交换链模式、图像数和刷新周期。实测为 `Mailbox` 或 `Immediate` 时按实际模式分组，不能从请求参数推断实测延迟。
 
 [实窗复核](window.py)按同一次提交对齐呈现请求、队列完成和首像素时刻，先校时再逐帧计算上下界。新样本以两个已确认的固定刷新周期为限。若单周期为 16,666,666 ns，耗时下界严格大于 33,333,332 ns 才能确认超限，上界不超过该值才可确认该帧未超限。跨过阈值的区间保留为未定，首像素缺测单列。历史无固定周期的记录仅按最长实测间隔识别明显超限。
 
@@ -141,7 +141,7 @@ python -B -X utf8 acceptance/m3-mouse/scripts/verify_export.py ../dist/XGame-Win
 
 ## 六场景中档联合验收
 
-**尚无整批达标记录。** [联合入口](matrix.py)串行执行 [S1 静态城](s1/README.md)、[S2 物理场与 S4 脚本城](#物理场与脚本城中档复测)、[S3 骨骼人群](s3/README.md)、[S6 编辑器](s6/README.md)和 [S5 流式遍历](s5/README.md#联合复验步骤)。各场景沿用各自的原始记录、画面核对和[中档预算](#中档预算)。S6 的原生窗口操作归 M3 单独复测。
+**尚无整批达标记录。** 本迁移分支已拆除 S6 编辑窗口采集，联合命令会在构建和创建采集目录前退出。以下整批步骤须待 UI24 恢复。单独复核 [S6 归档](s6/README.md)不能证明当前版本达标。 [联合入口](matrix.py)串行执行 [S1 静态城](s1/README.md)、[S2 物理场与 S4 脚本城](#物理场与脚本城中档复测)、[S3 骨骼人群](s3/README.md)、[S6 编辑器](s6/README.md)和 [S5 流式遍历](s5/README.md#联合复验步骤)。各场景沿用各自的原始记录、画面核对和[中档预算](#中档预算)。S6 的原生窗口操作归 M3 单独复测。
 
 在健康的 Windows 验收机上准备 Python 3.11 以上、PowerShell 7、离线 Cargo 依赖、带时间戳的硬件显卡、60 Hz 桌面和 WDDM 计数器。先按 [S5 步骤](s5/README.md#联合复验步骤)准备源夹具与至少 31 GiB 副本空间，另留编译和首帧项目所需空间。采集期间独占 GPU，关闭其他构建。故障机先看[恢复采集](s5/README.md#恢复采集)。
 

@@ -7,7 +7,7 @@ use crate::{
 };
 use std::{fs, path::PathBuf, sync::Arc};
 
-pub(crate) struct SourceView {
+pub struct SourceView {
     project: Arc<()>,
     reference: String,
     pub path: String,

@@ -14,7 +14,7 @@ struct Source {
 type Changes = HashMap<EntityId, Vec<String>>;
 
 #[derive(Default)]
-pub(crate) struct Instances {
+pub struct Instances {
     scene: Option<SceneToken>,
     catalog: Option<Result<ProjectPrefabs, String>>,
     sources: HashMap<String, Result<Source, String>>,
@@ -151,7 +151,7 @@ impl Instances {
 }
 
 #[derive(Default)]
-pub(crate) struct Description<'a> {
+pub struct Description<'a> {
     pub root: Option<EntityId>,
     pub path: Option<&'a str>,
     pub project: bool,
@@ -162,11 +162,7 @@ pub(crate) struct Description<'a> {
 
 impl Instances {
     /// 右键命令提交时重新验证 GUID，后续绘制复用这次核对过的快照。
-    pub(crate) fn resolve_source(
-        &mut self,
-        state: &EditorState,
-        id: EntityId,
-    ) -> Result<String, String> {
+    pub fn resolve_source(&mut self, state: &EditorState, id: EntityId) -> Result<String, String> {
         self.refresh(state, false);
         let world = state.world();
         let link = world

@@ -1,5 +1,7 @@
 # XGC 用户指南
 
+> **Editor 迁移分支**　本版只支持 `xgc-editor --headless [PATH]`。以下窗口、试玩、截图、授权和工具包启动步骤只描述待恢复的功能。新界面按创作任务设计，实测进度见[台账](../../ROADMAP.md#编辑器-ui-框架重构)。
+
 第一次使用 XGC 时，按 [§2.1](#21-一键构建与示例工程) 构建并打开 [XGame](../../projects/XGame/)。CLI 参数、协议与格式见[参考手册](reference.md)。下文命令默认从仓库根目录运行。
 
 ## 1. 环境要求
@@ -26,15 +28,14 @@ if ($LASTEXITCODE -ne 0) { throw 'XGC 构建失败' }
 .\dist\XGC\xgc.exe check .\dist\XGC\projects\XGame
 ```
 
-构建成功后打开 `dist\XGC`。双击 `Open-Editor.cmd` 打开随包提供的项目副本，双击 `Play-XGame.cmd` 启动 `package\` 里的游戏。两个启动器使用这次构建固定的插件授权。目录还包含 `xgc-editor.exe`、`xgc-player.exe`、`xgc.exe`、`projects\XGame\` 和构建记录 `release.json`。后续构建会替换发布目录，需保留的修改请在源码项目中完成。签名发布可加 `-PublisherKey <仓库外私钥绝对路径>`，密钥和验签步骤见[发布者签名](#95-发布者签名)。
+构建成功后打开 `dist\XGC`。`Open-Editor.cmd` 暂不可用。`Play-XGame.cmd` 使用构建固定的插件授权启动 `package\` 里的游戏。目录还包含 `xgc-editor.exe`、`xgc-player.exe`、`xgc.exe`、`projects\XGame\` 和构建记录 `release.json`。后续构建会替换发布目录，需保留的修改请在源码项目中完成。签名发布可加 `-PublisherKey <仓库外私钥绝对路径>`，密钥和验签步骤见[发布者签名](#95-发布者签名)。
 
-**编辑源码项目**时先执行下面的命令。它只构建行为插件并在 `projects\XGame\` 生成可打开的工程。编辑器可使用上一步生成的 `dist\XGC\xgc-editor.exe`，也可按 §2.2 构建调试版。
+**编辑源码项目**时先执行下面的命令。它只构建行为插件并在 `projects\XGame\` 生成可打开的工程。准备完毕后使用本工作分支的调试版执行只读检查。
 
 ```powershell
 & '.\一键构建.cmd' -PrepareProject
 if ($LASTEXITCODE -ne 0) { throw '源码项目准备失败' }
-$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
-.\dist\XGC\xgc-editor.exe .\projects\XGame --trust-native-plugin $trust
+cargo run --locked --manifest-path xgc/Cargo.toml -p xgc-editor -- --headless projects/XGame
 ```
 
 - [项目模板](../../projects/XGame/project.xgc.in)登记四个场景、内容目录和原生插件。构建把[行为描述](../examples/behaviors-plugin/plugin.json)和本次编译的 DLL 放到 `Plugins/behaviors.json`、`Plugins/behaviors.dll`，再把各自的 SHA-256 绑定到 `project.xgc`。执行原生行为需要可信构建给出的授权，项目自带哈希只校验文件身份。
@@ -94,16 +95,11 @@ cargo build --manifest-path xgc/Cargo.toml --locked --offline -j 1 -p xgc-cli -p
 ## 5. 编辑器（`xgc-editor`）
 
 ```powershell
-# 调试版编辑器打开准备好的源码工程，授权本次 Play
-$trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.txt').Trim()
-.\xgc\target\debug\xgc-editor.exe projects\XGame --trust-native-plugin $trust
-
-# 无头检查或单独生成编辑器界面截图
-.\xgc\target\debug\xgc-editor.exe projects\XGame --headless
-.\xgc\target\debug\xgc-editor.exe projects\XGame --ui-shot editor.png --ui-size 1440x900
+# 只读检查准备好的源码项目
+.\xgc\target\debug\xgc-editor.exe --headless projects\XGame
 ```
 
-- 可传项目目录、`project.xgc` 或单个世界 JSON。`--headless` 与 `--ui-shot` 互斥，`--ui-size` 需与 `--ui-shot` 配合。项目体检和类型目录分别使用 `xgc check` 和 `xgc schema`。
+- 可传项目目录、`project.xgc` 或单个世界 JSON。不传路径时检查内置示例。必须明确指定 `--headless`，不能传插件授权。项目体检和类型目录分别使用 `xgc check` 和 `xgc schema`。
 - 编辑器 Play 与独立播放器使用同一份[运行时调度](reference.md)，物理、角色和脚本按相同顺序执行。
 
 ### 工作窗口
@@ -170,7 +166,7 @@ $trust = (Get-Content -Raw -LiteralPath 'xgc\target\release\xgame-plugin-trust.t
 
 ### 从空文件夹创建工程
 
-在仓库根目录运行 `cargo run --manifest-path xgc/Cargo.toml --locked -p xgc-editor`。也可直接启动已构建的 `xgc-editor.exe`。新工程不依赖 XGame 的行为插件。
+新工程不依赖 XGame 的行为插件。以下图形流程待重构后复验。
 
 1. 点 **Project → New Project**。用 **Browse** 逐级进入目录，也可输入绝对路径后点 **Go**。选中空目录时点 **Use Folder**。要在当前目录下新建子目录，点 **New Project Here**，填写 **Project name**。也可以直接输入完整目标路径或拖入空目录。工程名与最后一级目录联动。请在其他工程和发布目录之外创建。
 2. 把首个场景命名为“跳台关”，留空则使用 `Main`。选 **Empty** 从零个实体开始，或选 **Sample** 加入一台相机和一个蓝色平面。核对 **Final folder** 和首场景路径后点 **Create Project**。目录状态变化后点 **Recheck**。工程目录内会生成 `project.xgc`、`input.ron` 和 `scenes`、`Resources`、`Prefabs`、`Scripts` 四个目录。选择 **Collect** 可直接跳到[制作第一关](#用收集关制作第一关)。

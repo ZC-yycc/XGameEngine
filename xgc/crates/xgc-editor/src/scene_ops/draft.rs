@@ -9,16 +9,16 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct Summary {
-    pub(crate) added: usize,
-    pub(crate) changed: usize,
-    pub(crate) removed: usize,
-    pub(crate) environment: bool,
-    pub(crate) available: bool,
+pub struct Summary {
+    pub added: usize,
+    pub changed: usize,
+    pub removed: usize,
+    pub environment: bool,
+    pub available: bool,
 }
 
 impl Summary {
-    pub(crate) fn collect(state: &EditorState) -> Self {
+    pub fn collect(state: &EditorState) -> Self {
         let Some(file) = &state.file else {
             return Self {
                 added: state.world.world_data().entities.len(),
@@ -57,7 +57,7 @@ pub(super) enum SaveTarget<'a> {
     New(&'a Path),
 }
 
-pub(crate) enum Destination {
+pub enum Destination {
     Stay,
     Scene(String, Option<Box<Usage>>),
     Switch(ProjectRequest),
@@ -65,14 +65,14 @@ pub(crate) enum Destination {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Choice {
+pub enum Choice {
     Save,
     Copy,
     Discard,
     Cancel,
 }
 
-pub(crate) enum Outcome {
+pub enum Outcome {
     Cancel,
     Copy,
     FirstSave,
@@ -113,14 +113,14 @@ impl Draft {
 
 const STALE: &str = "Draft changed. Cancel and review the current scene again.";
 
-pub(crate) struct Review {
+pub struct Review {
     pub(crate) destination: Destination,
-    pub(crate) summary: Summary,
+    pub summary: Summary,
     draft: Draft,
 }
 
 impl Review {
-    pub(crate) fn new(destination: Destination, state: &EditorState) -> Self {
+    pub fn new(destination: Destination, state: &EditorState) -> Self {
         Self {
             destination,
             summary: Summary::collect(state),
@@ -128,15 +128,11 @@ impl Review {
         }
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.draft.current(state)
     }
 
-    pub(crate) fn decide(
-        &mut self,
-        state: &mut EditorState,
-        choice: Choice,
-    ) -> Result<Outcome, String> {
+    pub fn decide(&mut self, state: &mut EditorState, choice: Choice) -> Result<Outcome, String> {
         if choice == Choice::Cancel {
             return Ok(Outcome::Cancel);
         }
@@ -185,24 +181,24 @@ impl Review {
     }
 }
 
-pub(crate) struct FileRequest {
+pub struct FileRequest {
     draft: Draft,
     pub(crate) destination: Destination,
 }
 
 impl FileRequest {
-    pub(crate) fn new(state: &EditorState, destination: Destination) -> Self {
+    pub fn new(state: &EditorState, destination: Destination) -> Self {
         Self {
             draft: Draft::capture(state),
             destination,
         }
     }
 
-    pub(crate) fn same_document(&self, state: &EditorState) -> bool {
+    pub fn same_document(&self, state: &EditorState) -> bool {
         self.draft.same_document(state)
     }
 
-    pub(crate) fn save(&self, state: &mut EditorState, path: &Path) -> Result<(), &'static str> {
+    pub fn save(&self, state: &mut EditorState, path: &Path) -> Result<(), &'static str> {
         // 工作页可以跨普通编辑保留路径。带离开意图时不能悄悄换掉获准离开的草稿。
         if !self.same_document(state)
             || (!matches!(self.destination, Destination::Stay) && !self.draft.current(state))

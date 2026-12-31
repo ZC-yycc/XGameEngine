@@ -1,8 +1,8 @@
 //! 编辑器从原生预制体文件实例化，按选中实体的来源还原或写回。
 
-pub(crate) mod apply;
-pub(crate) mod instances;
-pub(crate) mod placement;
+pub mod apply;
+pub mod instances;
+pub mod placement;
 
 #[cfg(test)]
 mod tests;
@@ -20,13 +20,13 @@ use crate::EditorState;
 
 /// 一起固定展开后的变体和持久来源。只比较文件名会漏掉基底改变或同路径换 GUID。
 #[derive(PartialEq)]
-pub(crate) struct PrefabSource {
+pub struct PrefabSource {
     data: WorldData,
     source: String,
 }
 
 impl PrefabSource {
-    pub(crate) fn preview(&self, state: &EditorState) -> Result<(World, Vec<EntityId>), String> {
+    pub fn preview(&self, state: &EditorState) -> Result<(World, Vec<EntityId>), String> {
         let mut scratch = state
             .project
             .as_ref()
@@ -108,11 +108,11 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn can_revert_prefab(&self) -> bool {
+    pub fn can_revert_prefab(&self) -> bool {
         self.selected.is_some_and(|id| self.can_revert_at(id))
     }
 
-    pub(crate) fn can_revert_at(&self, id: EntityId) -> bool {
+    pub fn can_revert_at(&self, id: EntityId) -> bool {
         !self.is_playing()
             && self
                 .prefab_instance(id)
@@ -188,7 +188,7 @@ impl EditorState {
         Ok((path, plan))
     }
 
-    pub(crate) fn can_apply_prefab(&self) -> bool {
+    pub fn can_apply_prefab(&self) -> bool {
         self.file.is_some() && self.can_revert_prefab()
     }
 

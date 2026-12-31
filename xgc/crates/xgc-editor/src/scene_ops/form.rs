@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use xgc_store::project::RecentProjects;
 
 #[derive(Default)]
-pub(crate) struct ProjectForm {
+pub struct ProjectForm {
     pub(crate) opening: bool,
     pub(crate) path: String,
     other_path: String,
@@ -26,7 +26,7 @@ pub(crate) struct ProjectForm {
 }
 
 impl ProjectForm {
-    pub(crate) fn new(history: &RecentProjects) -> Self {
+    pub fn new(history: &RecentProjects) -> Self {
         let mut form = Self {
             focus: true,
             ..Self::default()
@@ -35,14 +35,14 @@ impl ProjectForm {
         form
     }
 
-    pub(crate) fn drop_path(&mut self, path: &Path) {
+    pub fn drop_path(&mut self, path: &Path) {
         if path.file_name().is_some_and(|name| name == "project.xgc") && !self.opening {
             self.mode(true, None);
         }
         self.set_path(display_path(path));
     }
 
-    pub(crate) fn set_name(&mut self, name: String) {
+    pub fn set_name(&mut self, name: String) {
         self.preview = None;
         if name.contains(['/', '\\']) {
             self.invalid_name = Some(name);
@@ -53,11 +53,11 @@ impl ProjectForm {
         }
     }
 
-    pub(crate) fn name_start(&self) -> usize {
+    pub fn name_start(&self) -> usize {
         self.path.rfind(['/', '\\']).map_or(0, |i| i + 1)
     }
 
-    pub(crate) fn mode(&mut self, opening: bool, replaced: Option<PathBuf>) {
+    pub fn mode(&mut self, opening: bool, replaced: Option<PathBuf>) {
         if opening != self.opening {
             std::mem::swap(&mut self.other_path, &mut self.path);
         }
@@ -81,7 +81,7 @@ impl ProjectForm {
         }
     }
 
-    pub(crate) fn set_path(&mut self, path: String) {
+    pub fn set_path(&mut self, path: String) {
         if !self.opening {
             self.invalid_name = None;
         }
@@ -92,7 +92,7 @@ impl ProjectForm {
         self.error = None;
     }
 
-    pub(crate) fn refresh(&mut self) {
+    pub fn refresh(&mut self) {
         let path = Path::new(&self.path);
         self.error = None;
         self.opening_target = None;
@@ -116,7 +116,7 @@ impl ProjectForm {
         });
     }
 
-    pub(crate) fn request(&self) -> Option<ProjectRequest> {
+    pub fn request(&self) -> Option<ProjectRequest> {
         if self.browse.is_some() {
             return None;
         }
@@ -139,7 +139,7 @@ impl ProjectForm {
     }
 
     /// 只提交用户按下时看到的目标。释放前换目录、切模板或换源都要重新确认。
-    pub(crate) fn submit(&mut self, expected: ProjectRequest) -> Option<ProjectRequest> {
+    pub fn submit(&mut self, expected: ProjectRequest) -> Option<ProjectRequest> {
         self.refresh();
         let current = self.request()?;
         if current == expected {
@@ -151,7 +151,7 @@ impl ProjectForm {
     }
 }
 
-pub(crate) struct Browser {
+pub struct Browser {
     pub(crate) location: String,
     pub(crate) folder: PathBuf,
     pub(crate) children: Vec<PathBuf>,
@@ -159,7 +159,7 @@ pub(crate) struct Browser {
 }
 
 impl Browser {
-    pub(crate) fn new(path: &Path) -> Self {
+    pub fn new(path: &Path) -> Self {
         let start = path
             .ancestors()
             .find(|p| p.is_absolute() && p.is_dir())
@@ -176,7 +176,7 @@ impl Browser {
         browser
     }
 
-    pub(crate) fn read(&mut self, path: PathBuf) {
+    pub fn read(&mut self, path: PathBuf) {
         self.location = display_path(&path);
         self.error = true;
         if !path.is_absolute() {

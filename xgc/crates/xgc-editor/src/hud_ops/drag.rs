@@ -6,7 +6,7 @@ use xgc_reflect::Component;
 use xgc_world::{Command, UiElement, UiLayoutTree, World};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Handle {
+pub enum Handle {
     Move,
     Edge([i8; 2]),
     AnchorMin,
@@ -15,12 +15,12 @@ pub(crate) enum Handle {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) struct View {
+pub struct View {
     pub image: [f32; 4],
     pub size: [u32; 2],
 }
 
-pub(crate) struct Drag {
+pub struct Drag {
     id: EntityId,
     source: Source,
     origin: [f32; 2],
@@ -33,7 +33,7 @@ pub(crate) struct Drag {
 }
 
 impl Drag {
-    pub(crate) fn begin(
+    pub fn begin(
         state: &EditorState,
         tree: &UiLayoutTree,
         handle: Handle,
@@ -69,19 +69,19 @@ impl Drag {
         })
     }
 
-    pub(crate) fn world(&self) -> &World {
+    pub fn world(&self) -> &World {
         &self.preview
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.source.current(state) && state.selected() == Some(self.id)
     }
 
-    pub(crate) fn same_view(&self, view: View) -> bool {
+    pub fn same_view(&self, view: View) -> bool {
         self.view == view
     }
 
-    pub(crate) fn update(&mut self, pos: [f32; 2]) -> bool {
+    pub fn update(&mut self, pos: [f32; 2]) -> bool {
         let delta: [f32; 2] = std::array::from_fn(|i| {
             ((pos[i] - self.origin[i]) * self.view.size[i] as f32 / self.view.image[2 + i]).round()
         });
@@ -140,7 +140,7 @@ impl Drag {
         true
     }
 
-    pub(crate) fn finish(mut self, state: &mut EditorState, point: [f32; 2]) -> Result<(), String> {
+    pub fn finish(mut self, state: &mut EditorState, point: [f32; 2]) -> Result<(), String> {
         if !self.current(state) || !self.update(point) {
             return Ok(());
         }

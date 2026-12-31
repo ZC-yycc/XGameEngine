@@ -5,7 +5,7 @@ use super::{
 use crate::authoring::{ObjectDraft, SceneToken};
 
 /// 实体修订可能因撤销回退，重开后也可能有完全相同的编号、值和修订。
-pub(crate) struct FieldTarget {
+pub struct FieldTarget {
     scene: SceneToken,
     pub(crate) entity: EntityId,
     pub(crate) slot: Binding,
@@ -15,7 +15,7 @@ pub(crate) struct FieldTarget {
 }
 
 impl FieldTarget {
-    pub(crate) fn capture(state: &EditorState, slot: Binding, entity: EntityId) -> Self {
+    pub fn capture(state: &EditorState, slot: Binding, entity: EntityId) -> Self {
         let world = state.world();
         let mounts = if matches!(slot, Binding::Script(_)) {
             world
@@ -35,7 +35,7 @@ impl FieldTarget {
         }
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         let world = state.world();
         self.scene.check(state).is_ok()
             && self.raw.is_some()
@@ -67,7 +67,7 @@ impl FieldTarget {
         Ok(())
     }
 
-    pub(crate) fn clear(&self, state: &mut EditorState) -> Result<(), String> {
+    pub fn clear(&self, state: &mut EditorState) -> Result<(), String> {
         self.check(state)?;
         if self.slot == Binding::Script(None) {
             return Err("Select a script to remove".into());
@@ -75,7 +75,7 @@ impl FieldTarget {
         state.bind_resource(self.slot, self.entity, None)
     }
 
-    pub(crate) fn drop_file(
+    pub fn drop_file(
         &self,
         state: &mut EditorState,
         library: &Library,
@@ -98,7 +98,7 @@ impl FieldTarget {
 }
 
 /// 一次预览固定路径、资源身份和解析结果。资源浏览器刷新索引不能代替用户重新预览。
-pub(crate) struct Candidate {
+pub struct Candidate {
     path: String,
     identity: Result<String, String>,
     preview: Result<Preview, String>,
@@ -118,11 +118,11 @@ impl Candidate {
         }
     }
 
-    pub(crate) fn path(&self) -> &str {
+    pub fn path(&self) -> &str {
         &self.path
     }
 
-    pub(crate) fn identity(&self) -> Result<&str, &String> {
+    pub fn identity(&self) -> Result<&str, &String> {
         self.identity.as_deref()
     }
 
@@ -144,17 +144,17 @@ impl Candidate {
     }
 }
 
-pub(crate) enum Target {
+pub enum Target {
     References(Binding),
     Bind(FieldTarget),
     Create(ObjectDraft),
 }
 
 impl Target {
-    pub(crate) fn entity(&self) -> Option<EntityId> {
+    pub fn entity(&self) -> Option<EntityId> {
         self.field().map(|b| b.entity)
     }
-    pub(crate) fn field(&self) -> Option<&FieldTarget> {
+    pub fn field(&self) -> Option<&FieldTarget> {
         if let Self::Bind(field) = self {
             Some(field)
         } else {
@@ -170,7 +170,7 @@ impl Target {
     }
 }
 
-pub(crate) struct Selection {
+pub struct Selection {
     pub(crate) target: Target,
     candidate: Option<Candidate>,
     pub(crate) query: String,
@@ -179,13 +179,13 @@ pub(crate) struct Selection {
     play_scene: Option<u64>,
 }
 
-pub(crate) enum Change {
+pub enum Change {
     Created(EntityId),
     Bound(EntityId, Binding),
 }
 
 impl Selection {
-    pub(crate) fn open(
+    pub fn open(
         state: &EditorState,
         library: &Library,
         assets: &[AssetEntry],
@@ -207,21 +207,21 @@ impl Selection {
         selection
     }
 
-    pub(crate) fn slot(&self) -> Binding {
+    pub fn slot(&self) -> Binding {
         self.target.slot()
     }
 
-    pub(crate) fn play_changed(&self, state: &EditorState) -> bool {
+    pub fn play_changed(&self, state: &EditorState) -> bool {
         self.play_scene != state.play_scene_generation()
     }
 
-    pub(crate) fn stale(&self, state: &EditorState) -> bool {
+    pub fn stale(&self, state: &EditorState) -> bool {
         !matches!(self.target, Target::Create(_))
             && !state.is_playing()
             && self.revision != state.world().revision()
     }
 
-    pub(crate) fn paths<'a>(&self, library: &'a Library) -> Vec<&'a str> {
+    pub fn paths<'a>(&self, library: &'a Library) -> Vec<&'a str> {
         let query = self.query.trim().to_lowercase();
         library
             .paths(self.slot())
@@ -229,7 +229,7 @@ impl Selection {
             .collect()
     }
 
-    pub(crate) fn model_input(&mut self) -> Option<(&mut String, &str)> {
+    pub fn model_input(&mut self) -> Option<(&mut String, &str)> {
         let Target::Create(draft) = &mut self.target else {
             return None;
         };
@@ -241,27 +241,27 @@ impl Selection {
         Some((&mut draft.name, hint))
     }
 
-    pub(crate) fn original(&self) -> Option<&str> {
+    pub fn original(&self) -> Option<&str> {
         self.target.field()?.raw.as_deref()
     }
 
-    pub(crate) fn candidate(&self) -> Option<&Candidate> {
+    pub fn candidate(&self) -> Option<&Candidate> {
         self.candidate.as_ref()
     }
 
-    pub(crate) fn path(&self) -> Option<&str> {
+    pub fn path(&self) -> Option<&str> {
         self.candidate().map(Candidate::path)
     }
 
-    pub(crate) fn preview(&self) -> Option<&Result<Preview, String>> {
+    pub fn preview(&self) -> Option<&Result<Preview, String>> {
         self.candidate().map(|c| &c.preview)
     }
 
-    pub(crate) fn choose(&mut self, state: &EditorState, library: &Library, path: String) {
+    pub fn choose(&mut self, state: &EditorState, library: &Library, path: String) {
         self.candidate = Some(Candidate::read(state, library, self.slot(), path));
     }
 
-    pub(crate) fn find_broken(&mut self) {
+    pub fn find_broken(&mut self) {
         self.candidate = None;
     }
 
@@ -272,19 +272,14 @@ impl Selection {
         }
     }
 
-    pub(crate) fn refresh(
-        &mut self,
-        state: &EditorState,
-        library: &Library,
-        assets: &[AssetEntry],
-    ) {
+    pub fn refresh(&mut self, state: &EditorState, library: &Library, assets: &[AssetEntry]) {
         self.refresh_report(state, library, assets);
         if let Some(previous) = self.candidate.take() {
             self.choose(state, library, previous.path);
         }
     }
 
-    pub(crate) fn blocked(&self, state: &EditorState) -> Option<String> {
+    pub fn blocked(&self, state: &EditorState) -> Option<String> {
         match &self.target {
             Target::References(_) => None,
             Target::Bind(field) => field.check(state).err(),
@@ -292,23 +287,19 @@ impl Selection {
         }
     }
 
-    pub(crate) fn ready(&self) -> bool {
+    pub fn ready(&self) -> bool {
         self.candidate().is_some_and(|c| {
             c.identity.is_ok() && c.preview.as_ref().is_ok_and(|p| p.error().is_none())
         })
     }
 
-    pub(crate) fn clear(&self, state: &mut EditorState) -> Result<Change, String> {
+    pub fn clear(&self, state: &mut EditorState) -> Result<Change, String> {
         let field = self.target.field().ok_or("Select a field to clear")?;
         field.clear(state)?;
         Ok(Change::Bound(field.entity, field.slot))
     }
 
-    pub(crate) fn apply(
-        &self,
-        state: &mut EditorState,
-        library: &Library,
-    ) -> Result<Change, String> {
+    pub fn apply(&self, state: &mut EditorState, library: &Library) -> Result<Change, String> {
         let candidate = self.candidate().ok_or("Choose a file first")?;
         match &self.target {
             Target::References(_) => Err("References are read-only".into()),
@@ -330,19 +321,14 @@ impl Selection {
 }
 
 /// 双击必须发生在同一世界、同一字段上。等待期间切换目标或场景就放弃首次点击。
-pub(crate) struct ReferenceClick {
+pub struct ReferenceClick {
     pub(crate) field: FieldTarget,
     revision: u64,
     pub(crate) deadline: f64,
 }
 
 impl ReferenceClick {
-    pub(crate) fn begin(
-        state: &EditorState,
-        entity: EntityId,
-        slot: Binding,
-        deadline: f64,
-    ) -> Self {
+    pub fn begin(state: &EditorState, entity: EntityId, slot: Binding, deadline: f64) -> Self {
         Self {
             field: FieldTarget::capture(state, slot, entity),
             revision: state.world().revision(),
@@ -350,17 +336,11 @@ impl ReferenceClick {
         }
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.revision == state.world().revision() && self.field.check(state).is_ok()
     }
 
-    pub(crate) fn pairs(
-        &self,
-        state: &EditorState,
-        entity: EntityId,
-        slot: Binding,
-        now: f64,
-    ) -> bool {
+    pub fn pairs(&self, state: &EditorState, entity: EntityId, slot: Binding, now: f64) -> bool {
         now <= self.deadline
             && self.field.entity == entity
             && self.field.slot == slot

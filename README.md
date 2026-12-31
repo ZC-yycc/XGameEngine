@@ -1,12 +1,14 @@
 # XGame Core（XGC）
 
+> **Editor 迁移分支**　当前只有只读命令 `xgc-editor --headless [PATH]`。下表的图形操作与整包启动均待复验。请勿把本分支作为发行版本使用。进度见[编辑器台账](ROADMAP.md#编辑器-ui-框架重构)。
+
 > **体裁为使用指南。** 这个仓库的产品入口是 XGC。引擎工作区位于 [xgc](xgc/Cargo.toml)，示例项目位于 [projects/XGame](projects/XGame)。已验证范围和开放问题见[验收状态](ROADMAP.md#验收状态)。
 
 ## 选对工作目录
 
 | 目标 | 从这里开始 |
 |---|---|
-| 体验编辑器或示例游戏 | 按下方步骤构建，打开 `dist/XGC` 的两个启动器 |
+| 只读检查工程 | 准备工程后按[编辑项目源码](#编辑项目源码)运行无头检查 |
 | 玩一关并查看完整工程 | [破晓航线](projects/Dawnline/README.md)提供跳台关、跨进程续玩、通关场景和 Windows 导出步骤 |
 | 制作自己的关卡 | [用收集关制作第一关](xgc/docs/user-guide.md#用收集关制作第一关)、[创建空白工程](xgc/docs/user-guide.md#从空文件夹创建工程)或[另存已有工程](xgc/docs/user-guide.md#识别和另存工程) |
 | 导出玩家能双击的游戏 | 保存后点击 **Export Game**，参见[配置和分发步骤](xgc/docs/user-guide.md#导出-windows-独立游戏) |
@@ -35,7 +37,7 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 | 需要做什么 | 入口 |
 |---|---|
 | 玩示例游戏 | 双击 `dist\Games\XGame-Windows\XGame.exe`，保留同目录的 `XGame.xgpak` |
-| 查看随包项目 | `dist\XGC\Open-Editor.cmd`，打开发布副本 |
+| 查看随包项目 | 迁移期间 `Open-Editor.cmd` 暂不可用。使用本分支的 `xgc-editor --headless PATH` 检查副本 |
 | 检查项目 | `dist\XGC\xgc.exe check dist\XGC\projects\XGame` |
 | 连接 MCP | `dist\XGC\xgc.exe mcp --project dist\XGC\projects\XGame`，调用原生插件另需明确授权 |
 | 核对发布回执 | `dist\XGC\release.json`，记录程序、插件和回放结果 |
@@ -51,8 +53,7 @@ if ($LASTEXITCODE) { throw '构建失败，请检查日志' }
 ```powershell
 & '.\一键构建.cmd' -PrepareProject
 if ($LASTEXITCODE) { throw '插件准备失败' }
-$trust = (Get-Content -Raw xgc/target/release/xgame-plugin-trust.txt).Trim()
-cargo run --manifest-path xgc/Cargo.toml --locked -p xgc-editor -- projects/XGame --trust-native-plugin $trust
+cargo run --manifest-path xgc/Cargo.toml --locked -p xgc-editor -- --headless projects/XGame
 ```
 
 只授权自己核实过的构建。项目清单包含本机 DLL 摘要，不能直接提交。修改需要共享的清单字段时，同步修改模板并保留两个摘要占位符。新增内容文件须登记到 [files.txt](projects/XGame/files.txt)。编辑发布副本不会改动源码。

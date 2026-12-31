@@ -4,13 +4,13 @@ use crate::EditorState;
 use xgc_base::EntityId;
 use xgc_render::{GpuError, Mat4, PickHit, Renderer};
 
-pub(crate) struct SceneRay {
+pub struct SceneRay {
     pub view: (Mat4, [f32; 3]),
     pub ndc: [f32; 2],
 }
 
 impl SceneRay {
-    pub(crate) fn new(
+    pub fn new(
         orbit: &Orbit,
         size: [u32; 2],
         origin: [f32; 2],
@@ -30,7 +30,7 @@ impl SceneRay {
         })
     }
 
-    pub(crate) fn hit(
+    pub fn hit(
         &self,
         state: &EditorState,
         renderer: &mut Renderer,
@@ -40,7 +40,7 @@ impl SceneRay {
     }
 
     /// 查询出错时不改变现有选择。点击可穿过已禁止拾取的前景，命中后面的物体。
-    pub(crate) fn select(
+    pub fn select(
         &self,
         state: &mut EditorState,
         renderer: &mut Renderer,

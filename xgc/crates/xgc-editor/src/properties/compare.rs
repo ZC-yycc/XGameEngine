@@ -6,22 +6,22 @@ use xgc_reflect::FieldPath;
 #[cfg(test)]
 mod tests;
 
-pub(crate) struct Comparison {
+pub struct Comparison {
     target: Target,
-    pub(crate) query: String,
-    pub(crate) changed_only: bool,
+    pub query: String,
+    pub changed_only: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub(crate) enum Origin {
+pub enum Origin {
     Edit,
     Created,
     OtherScene,
 }
 
-pub(crate) struct Snapshot<'a> {
-    pub(crate) origin: Origin,
-    pub(crate) step: u64,
+pub struct Snapshot<'a> {
+    pub origin: Origin,
+    pub step: u64,
     edit: Vec<ComponentRow>,
     live: &'a [ComponentRow],
 }
@@ -72,7 +72,7 @@ fn collect<'a>(edit: &'a [ComponentRow], play: &'a [ComponentRow]) -> Rows<'a> {
 }
 
 impl Comparison {
-    pub(crate) fn open(state: &EditorState) -> Option<Self> {
+    pub fn open(state: &EditorState) -> Option<Self> {
         let target = Target::capture(state, state.inspected()?);
         (state.is_paused() && target.current(state)).then_some(Self {
             target,
@@ -81,11 +81,11 @@ impl Comparison {
         })
     }
 
-    pub(crate) fn active(&self, state: &EditorState) -> bool {
+    pub fn active(&self, state: &EditorState) -> bool {
         state.is_paused() && self.target.current(state)
     }
 
-    pub(crate) fn snapshot<'a>(
+    pub fn snapshot<'a>(
         &self,
         state: &EditorState,
         live: &'a [ComponentRow],
@@ -113,7 +113,7 @@ impl Comparison {
         })
     }
 
-    pub(crate) fn visible<'a>(
+    pub fn visible<'a>(
         &self,
         rows: Rows<'a>,
         origin: Origin,
@@ -128,13 +128,13 @@ impl Comparison {
 }
 
 impl Snapshot<'_> {
-    pub(crate) fn rows(&self) -> Rows<'_> {
+    pub fn rows(&self) -> Rows<'_> {
         collect(&self.edit, self.live)
     }
 }
 
 /// 空字符串展示为引号，复制时应保留它的原文。
-pub(crate) fn copy_value(value: &Value) -> String {
+pub fn copy_value(value: &Value) -> String {
     match value {
         Value::String(raw) => raw.clone(),
         _ => super::describe(value),

@@ -20,6 +20,16 @@ from matrix import city, crowd, editor, streaming, systems
 from program_image import digest
 
 
+class EditorGateTests(unittest.TestCase):
+    def test_missing_editor_stops_before_preparation(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(matrix, "build") as build:
+            root = Path(temp) / "batch"
+            with self.assertRaisesRegex(ValueError, "S6 编辑器采集"):
+                matrix.capture(root)
+            build.assert_not_called()
+            self.assertFalse(root.exists())
+
+
 class MatrixTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -34,8 +44,10 @@ class MatrixTests(unittest.TestCase):
         self.commands = iter(systems.schedule())
         self.adapter = systems.verify()["adapter"]
         self.run = self.enterContext(patch.object(subprocess, "run", side_effect=self.system_process))
-        for module in (city, crowd, editor):
+        self.enterContext(patch.dict(matrix.COLLECTORS, {"s6": SimpleNamespace(capture=self.collect)}))
+        for module in (city, crowd):
             self.enterContext(patch.object(module, "capture", self.collect))
+        for module in (city, crowd, editor):
             self.enterContext(patch.object(module, "verify", self.result))
         self.enterContext(patch.object(streaming, "capture", self.streaming))
         self.enterContext(patch.object(streaming, "report", self.result))

@@ -5,7 +5,7 @@ use xgc_world::{UiElement, UiLayout, UiLayoutTree, World};
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Zoom {
+pub enum Zoom {
     Fit(u32),
     Pixels(u32),
 }
@@ -17,14 +17,14 @@ impl Default for Zoom {
 }
 
 #[derive(Default)]
-pub(crate) struct Pan {
+pub struct Pan {
     pub position: Option<[f32; 2]>,
     pub pressed: bool,
     pub held: bool,
 }
 
 #[derive(Default)]
-pub(crate) struct GameView {
+pub struct GameView {
     pub zoom: Zoom,
     pub safe: bool,
     offset: [f32; 2],
@@ -32,7 +32,7 @@ pub(crate) struct GameView {
     layout: UiLayoutTree,
 }
 
-pub(crate) struct Placement {
+pub struct Placement {
     pub image: [f32; 4],
     pub visible: [f32; 4],
     pub legend: Option<[f32; 4]>,

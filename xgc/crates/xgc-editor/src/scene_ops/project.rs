@@ -7,9 +7,9 @@ use xgc_store::ProjectSession;
 use xgc_world::World;
 mod collect;
 
-pub(crate) type Preview = Result<(PathBuf, String), &'static str>;
+pub type Preview = Result<(PathBuf, String), &'static str>;
 
-pub(crate) fn creation_target(path: &Path, first: &str) -> Preview {
+pub fn creation_target(path: &Path, first: &str) -> Preview {
     use xgc_store::project::CreationIssue;
     if matches!(
         path.to_string_lossy().rsplit(['/', '\\']).next(),
@@ -31,7 +31,7 @@ pub(crate) fn creation_target(path: &Path, first: &str) -> Preview {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Template {
+pub enum Template {
     #[default]
     Empty,
     Demo,
@@ -39,7 +39,7 @@ pub(crate) enum Template {
 }
 
 impl Template {
-    pub(crate) fn world(self) -> Result<World, String> {
+    pub fn world(self) -> Result<World, String> {
         match self {
             Self::Empty => Ok(World::new()),
             Self::Demo => Ok(EditorState::demo().world),
@@ -47,7 +47,7 @@ impl Template {
         }
     }
 
-    pub(crate) fn assets(self) -> &'static [(&'static str, &'static [u8])] {
+    pub fn assets(self) -> &'static [(&'static str, &'static [u8])] {
         match self {
             Self::Collect => collect::ASSETS,
             _ => &[],
@@ -55,12 +55,12 @@ impl Template {
     }
 }
 #[derive(PartialEq, Eq)]
-pub(crate) struct ProjectRequest {
+pub struct ProjectRequest {
     pub path: PathBuf,
     pub(crate) action: Action,
 }
 #[derive(PartialEq, Eq)]
-pub(crate) enum Action {
+pub enum Action {
     Open {
         replaced: Option<PathBuf>,
         identity: Box<Identity>,
@@ -71,7 +71,7 @@ pub(crate) enum Action {
     },
 }
 
-pub(crate) fn project_kind(manifest: &Path) -> &'static str {
+pub fn project_kind(manifest: &Path) -> &'static str {
     let root = manifest.parent().unwrap_or(manifest);
     if xgc_store::project::containing_release(manifest).is_some() {
         "Build copy"
@@ -83,7 +83,7 @@ pub(crate) fn project_kind(manifest: &Path) -> &'static str {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Identity {
+pub struct Identity {
     file: PathBuf,
     pub(crate) game: GameId,
     pub(crate) name: String,
@@ -93,7 +93,7 @@ pub(crate) struct Identity {
 }
 
 impl Identity {
-    pub(crate) fn read(path: &Path) -> Result<Self, &'static str> {
+    pub fn read(path: &Path) -> Result<Self, &'static str> {
         let path = if path.is_dir() {
             path.join("project.xgc")
         } else {
@@ -121,7 +121,7 @@ impl Identity {
         })
     }
 
-    pub(crate) fn open(&self, path: &Path) -> Result<EditorState, String> {
+    pub fn open(&self, path: &Path) -> Result<EditorState, String> {
         let next = EditorState::open(path).map_err(|_| {
             "Could not load the startup scene. Check the project and its dependencies."
         })?;
@@ -142,7 +142,7 @@ impl Identity {
         Ok(next)
     }
 
-    pub(crate) fn verify(&self, path: &Path) -> Result<(), String> {
+    pub fn verify(&self, path: &Path) -> Result<(), String> {
         if Self::read(path).as_ref() != Ok(self) {
             return Err("Project changed. Refresh and review the location.".into());
         }
@@ -151,7 +151,7 @@ impl Identity {
 }
 
 impl ProjectRequest {
-    pub(crate) fn open_clean(&self, state: &mut EditorState) -> Result<(), String> {
+    pub fn open_clean(&self, state: &mut EditorState) -> Result<(), String> {
         if state.is_dirty() {
             return Err("Review unsaved changes first.".into());
         }

@@ -6,14 +6,14 @@ use xgc_host::prefab::{PrefabApply, PrefabChange};
 use xgc_world::{Parent, Transform, WorldData};
 
 /// 工具栏跟随层级选择，与锁定的 Inspector 可以指向不同对象。
-pub(crate) struct Selection {
+pub struct Selection {
     context: Arc<()>,
     pub(crate) entity: EntityId,
     revision: u64,
 }
 
 impl Selection {
-    pub(crate) fn capture(state: &EditorState) -> Option<Self> {
+    pub fn capture(state: &EditorState) -> Option<Self> {
         Some(Self {
             entity: state.selected()?,
             context: state.edit_context.clone(),
@@ -21,7 +21,7 @@ impl Selection {
         })
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         !state.is_playing()
             && Arc::ptr_eq(&self.context, &state.edit_context)
             && state.selected() == Some(self.entity)
@@ -29,7 +29,7 @@ impl Selection {
     }
 }
 
-pub(crate) struct Review {
+pub struct Review {
     plan: PrefabApply,
     pub(crate) selection: Selection,
     pub(crate) root: EntityId,
@@ -40,7 +40,7 @@ pub(crate) struct Review {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Group {
+pub enum Group {
     Added,
     Removed,
     Changed,
@@ -62,7 +62,12 @@ impl Group {
 }
 
 impl Review {
-    pub(crate) fn create(state: &EditorState) -> Result<Self, String> {
+    /// 确认写回前展示根实体在场景中的位置和父级，不能通过预览修改计划。
+    pub fn scene_root(&self) -> (EntityId, Option<&Transform>, Option<EntityId>) {
+        (self.root, self.placement.as_ref(), self.parent)
+    }
+
+    pub fn create(state: &EditorState) -> Result<Self, String> {
         let plan = state.prepare_prefab()?;
         let selection = Selection::capture(state).ok_or("No entity selected")?;
         let world = state.world();
@@ -79,22 +84,22 @@ impl Review {
         })
     }
 
-    pub(crate) fn plan(&self) -> &PrefabApply {
+    pub fn plan(&self) -> &PrefabApply {
         &self.plan
     }
 
-    pub(crate) fn changes(&self, group: Group) -> impl Iterator<Item = &PrefabChange> {
+    pub fn changes(&self, group: Group) -> impl Iterator<Item = &PrefabChange> {
         self.plan
             .changes()
             .iter()
             .filter(move |change| Group::of(change) == group)
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.selection.current(state) && state.path() == Some(&self.file)
     }
 
-    pub(crate) fn commit(self, state: &mut EditorState) -> Result<usize, String> {
+    pub fn commit(self, state: &mut EditorState) -> Result<usize, String> {
         // 额外核对完整草稿，不能在确认时重新生成影响范围不同的计划。
         if !self.current(state) || state.world().world_data() != self.draft {
             return Err("Scene, selection or draft changed. Preview again.".into());

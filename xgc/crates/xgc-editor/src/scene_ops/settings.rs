@@ -6,37 +6,33 @@ use xgc_base::path::normalize_project_relative;
 use xgc_sim::InputMap;
 use xgc_store::{project::ProjectSettings, ProjectSession};
 
-pub(crate) struct Draft {
+pub struct Draft {
     project: Arc<()>,
     base: ProjectSettings,
-    pub(crate) values: ProjectSettings,
-    pub(crate) error: Option<&'static str>,
-    pub(crate) bindings: Option<Result<InputMap, &'static str>>,
-    pub(crate) layer: u8,
+    pub values: ProjectSettings,
+    pub error: Option<&'static str>,
 }
 
-pub(crate) struct Changes {
-    pub(crate) graphics: bool,
-    pub(crate) input: bool,
-    pub(crate) folders: bool,
+pub struct Changes {
+    pub graphics: bool,
+    pub input: bool,
+    pub folders: bool,
 }
 
 impl Draft {
-    pub(crate) fn open(state: &EditorState) -> Option<Self> {
+    pub fn open(state: &EditorState) -> Option<Self> {
         let base = ProjectSettings::from(state.project.as_ref()?.manifest());
         Some(Self {
             project: state.project_context.clone(),
             values: base.clone(),
             base,
             error: None,
-            bindings: None,
-            layer: 0,
         })
     }
-    pub(crate) fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.base != self.values
     }
-    pub(crate) fn save(
+    pub fn save(
         &mut self,
         state: &mut EditorState,
         exporting: bool,
@@ -71,7 +67,7 @@ impl Draft {
         Ok(changes)
     }
 }
-pub(crate) fn read_input(project: &ProjectSession, path: &str) -> Result<InputMap, &'static str> {
+pub fn read_input(project: &ProjectSession, path: &str) -> Result<InputMap, &'static str> {
     let file = project
         .resolve_input_file(path)
         .map_err(|_| "Choose an input file inside the project.")?;

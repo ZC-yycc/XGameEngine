@@ -14,13 +14,13 @@ mod tests;
 const LIMIT: usize = 180;
 
 /// 世界修订号和关卡代数在重开时都可能重复。只有同轮试玩才共享采样。
-pub(crate) struct Source {
+pub struct Source {
     scene: SceneToken,
     play: Option<(Arc<()>, u64)>,
 }
 
 impl Source {
-    pub(crate) fn capture(state: &EditorState) -> Self {
+    pub fn capture(state: &EditorState) -> Self {
         Self {
             scene: state.scene_context.clone(),
             play: state
@@ -28,7 +28,7 @@ impl Source {
                 .map(|generation| (state.edit_context.clone(), generation)),
         }
     }
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.scene.check(state).is_ok()
             && match (&self.play, state.play_scene_generation()) {
                 (None, None) => true,
@@ -41,13 +41,13 @@ impl Source {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Camera {
+pub struct Camera {
     pub stats: RenderStats,
     pub size: [u32; 2],
 }
 
 #[derive(Default)]
-pub(crate) struct Residency {
+pub struct Residency {
     pub models: usize,
     pub bytes: usize,
     pub budget: usize,
@@ -68,7 +68,7 @@ impl From<&Renderer> for Residency {
     }
 }
 
-pub(crate) struct Frame {
+pub struct Frame {
     pub id: u64,
     pub step: Option<u64>,
     pub paused: bool,
@@ -80,7 +80,7 @@ pub(crate) struct Frame {
 }
 
 /// 只在实际提交成功后消费。跨步、暂停、切场或已被后续提交取代的请求不得入列。
-pub(crate) struct Capture {
+pub struct Capture {
     id: u64,
     start: Instant,
     step: Option<u64>,
@@ -88,7 +88,7 @@ pub(crate) struct Capture {
 }
 
 #[derive(Default)]
-pub(crate) struct Stats {
+pub struct Stats {
     sequence: u64,
     pending: Option<u64>,
     frames: VecDeque<Frame>,
@@ -101,7 +101,7 @@ pub(crate) struct Stats {
 }
 
 impl Stats {
-    pub(crate) fn sync(&mut self, state: &EditorState) {
+    pub fn sync(&mut self, state: &EditorState) {
         if !self
             .source
             .as_ref()
@@ -113,7 +113,7 @@ impl Stats {
         }
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.frames.clear();
         self.selected = None;
         self.pending = None;
@@ -122,37 +122,32 @@ impl Stats {
         self.reason = None;
     }
 
-    pub(crate) fn frames(&self) -> &VecDeque<Frame> {
+    pub fn frames(&self) -> &VecDeque<Frame> {
         &self.frames
     }
-    pub(crate) fn stopped(&self) -> bool {
+    pub fn stopped(&self) -> bool {
         self.stopped
     }
-    pub(crate) fn reason(&self) -> Option<&'static str> {
+    pub fn reason(&self) -> Option<&'static str> {
         self.reason
     }
-    pub(crate) fn current(&self) -> Option<&Frame> {
+    pub fn current(&self) -> Option<&Frame> {
         match self.selected {
             Some(i) => self.frames.get(i),
             None => self.frames.back(),
         }
     }
 
-    pub(crate) fn index(&self) -> Option<usize> {
+    pub fn index(&self) -> Option<usize> {
         self.selected.or_else(|| self.frames.len().checked_sub(1))
     }
 
     #[cfg(test)]
-    pub(crate) fn snapshot(&self) -> Option<(u64, Option<Camera>, Option<Camera>)> {
+    pub fn snapshot(&self) -> Option<(u64, Option<Camera>, Option<Camera>)> {
         self.current().map(|f| (f.id, f.game, f.scene))
     }
 
-    pub(crate) fn begin(
-        &mut self,
-        state: &EditorState,
-        visible: bool,
-        canvas: bool,
-    ) -> Option<Capture> {
+    pub fn begin(&mut self, state: &EditorState, visible: bool, canvas: bool) -> Option<Capture> {
         self.sync(state);
         self.sequence += 1;
         self.pending = None;
@@ -185,13 +180,13 @@ impl Stats {
         })
     }
 
-    pub(crate) fn unavailable(&mut self, reason: &'static str) {
+    pub fn unavailable(&mut self, reason: &'static str) {
         self.previous = None;
         self.pending = None;
         self.reason = Some(reason);
     }
 
-    pub(crate) fn finish(
+    pub fn finish(
         &mut self,
         state: &EditorState,
         renderer: &Renderer,
@@ -261,14 +256,14 @@ impl Stats {
         });
     }
 
-    pub(crate) fn hold(&mut self) {
+    pub fn hold(&mut self) {
         self.selected = self.frames.len().checked_sub(1);
         self.pending = None;
         self.stopped = true;
         self.previous = None;
     }
 
-    pub(crate) fn live(&mut self) {
+    pub fn live(&mut self) {
         self.selected = None;
         self.stopped = false;
         self.previous = None;
@@ -276,7 +271,7 @@ impl Stats {
     }
 
     /// 列表滚动后相同下标可能已是另一帧。命令使用实际帧号。
-    pub(crate) fn select(&mut self, id: u64) -> bool {
+    pub fn select(&mut self, id: u64) -> bool {
         let Some(index) = self.frames.iter().position(|f| f.id == id) else {
             return false;
         };

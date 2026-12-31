@@ -6,7 +6,7 @@ use xgc_base::EntityId;
 use xgc_render::{view_segment, Bounds, Mat4, Renderer};
 type Point = [f32; 3];
 
-pub(crate) struct Prepared {
+pub struct Prepared {
     scene: SceneToken,
     pub(crate) path: String,
     prefab: PrefabSource,
@@ -14,7 +14,7 @@ pub(crate) struct Prepared {
 }
 
 #[derive(Default)]
-pub(crate) struct Geometry {
+pub struct Geometry {
     pub(crate) faces: Vec<[Point; 3]>,
     pub(crate) bounds: Option<Bounds>,
     pub(crate) dense: bool,
@@ -47,7 +47,7 @@ impl Geometry {
         Ok(geometry)
     }
 }
-pub(crate) fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
+pub fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
     let [a, b] = view_segment(matrix, ndc)?;
     let t = -a[1] / (b[1] - a[1]);
     (0.0..=1.)
@@ -55,7 +55,7 @@ pub(crate) fn ground(matrix: Mat4, ndc: [f32; 2]) -> Option<Point> {
         .then(|| [a[0] + t * (b[0] - a[0]), 0., a[2] + t * (b[2] - a[2])])
 }
 
-pub(crate) fn position(xyz: &[String; 3]) -> Option<Point> {
+pub fn position(xyz: &[String; 3]) -> Option<Point> {
     let [x, y, z] = xyz
         .each_ref()
         .map(|s| s.trim().parse::<f32>().ok().filter(|v| v.is_finite()));
@@ -63,7 +63,7 @@ pub(crate) fn position(xyz: &[String; 3]) -> Option<Point> {
 }
 
 impl Prepared {
-    pub(crate) fn new(
+    pub fn new(
         state: &EditorState,
         path: String,
         renderer: Option<&mut Renderer>,
@@ -89,7 +89,7 @@ impl Prepared {
         })
     }
 
-    pub(crate) fn surface(&self, mut point: Point, grid: Option<f32>) -> (Point, Point) {
+    pub fn surface(&self, mut point: Point, grid: Option<f32>) -> (Point, Point) {
         if let Some(step) = grid {
             for axis in [0, 2] {
                 point[axis] = snap(point[axis], step);
@@ -102,7 +102,7 @@ impl Prepared {
         (point, root)
     }
 
-    pub(crate) fn place(&self, state: &mut EditorState, root: Point) -> Result<EntityId, String> {
+    pub fn place(&self, state: &mut EditorState, root: Point) -> Result<EntityId, String> {
         self.scene.check(state)?;
         if !root.iter().all(|v| v.is_finite()) {
             return Err("Enter a finite number for each coordinate.".into());
@@ -110,7 +110,7 @@ impl Prepared {
         state.place_prefab(Path::new(&self.path), Some(root), Some(&self.prefab))
     }
 
-    pub(crate) fn dimensions(&self) -> String {
+    pub fn dimensions(&self) -> String {
         match self.geometry.bounds {
             Some(bounds) => {
                 let [x, y, z] = std::array::from_fn(|axis| bounds.max[axis] - bounds.min[axis]);

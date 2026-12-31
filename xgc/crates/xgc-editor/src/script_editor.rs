@@ -6,7 +6,7 @@ use std::{
 };
 
 #[derive(Clone, Copy, Default, PartialEq, serde::Deserialize, serde::Serialize)]
-pub(crate) enum Format {
+pub enum Format {
     #[default]
     Goto,
     FilePosition,
@@ -15,7 +15,7 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    pub(crate) fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Goto => "--goto file:line:column",
             Self::FilePosition => "file:line:column",
@@ -27,7 +27,7 @@ impl Format {
 
 #[test]
 fn relative_script_uses_an_absolute_argument_and_location() {
-    let relative = "src/app/project_manager/Collect.lua";
+    let relative = "src/scene_ops/project/Collect.lua";
     let file = std::path::absolute(relative).unwrap();
     let name = crate::scene_ops::display_path(&file);
     assert_eq!(location(relative, Some(4)).unwrap(), format!("{name}:4:1"));
@@ -61,7 +61,7 @@ fn relative_script_uses_an_absolute_argument_and_location() {
 
 #[derive(Default, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Settings {
+pub struct Settings {
     pub program: String,
     pub format: Format,
 }
@@ -113,7 +113,7 @@ pub(super) fn location(file: &str, line: Option<usize>) -> Result<String, &'stat
 }
 
 #[derive(Default)]
-pub(super) struct ScriptEditor {
+pub struct ScriptEditor {
     path: Option<PathBuf>,
     saved: Settings,
     pub draft: Settings,
@@ -121,7 +121,7 @@ pub(super) struct ScriptEditor {
 }
 
 impl ScriptEditor {
-    pub(super) fn load(&mut self, path: PathBuf) {
+    pub fn load(&mut self, path: PathBuf) {
         self.message = None;
         self.saved = match personal::load(&path, Settings::valid) {
             Ok(settings) => settings.unwrap_or_default(),
@@ -137,7 +137,7 @@ impl ScriptEditor {
         self.path = Some(path);
     }
 
-    pub(super) fn configured(&self) -> bool {
+    pub fn configured(&self) -> bool {
         !self.saved.program.is_empty()
     }
 
@@ -156,7 +156,7 @@ impl ScriptEditor {
         Ok(())
     }
 
-    pub(crate) fn save(&mut self) -> (&'static str, bool) {
+    pub fn save(&mut self) -> (&'static str, bool) {
         if !self.draft.valid()
             || (!self.draft.program.is_empty() && !Path::new(&self.draft.program).is_file())
         {
@@ -176,15 +176,15 @@ impl ScriptEditor {
         ("Editor saved", false)
     }
 
-    pub(crate) fn can_save(&self) -> bool {
+    pub fn can_save(&self) -> bool {
         self.path.is_some()
     }
 
-    pub(crate) fn changed(&self) -> bool {
+    pub fn changed(&self) -> bool {
         self.draft != self.saved
     }
 
-    pub(crate) fn revert(&mut self) {
+    pub fn revert(&mut self) {
         self.draft = self.saved.clone();
         self.message = None;
     }

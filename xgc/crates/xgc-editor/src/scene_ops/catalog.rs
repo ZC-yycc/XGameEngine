@@ -7,7 +7,7 @@ use std::{
 use xgc_base::path::normalize_project_relative;
 use xgc_store::{SceneCatalog, SceneFile, StoreError};
 
-pub(crate) struct SceneList {
+pub struct SceneList {
     project: Arc<()>,
     version: Arc<()>,
     original: SceneCatalog,
@@ -15,13 +15,13 @@ pub(crate) struct SceneList {
     pub(crate) add: String,
 }
 
-pub(crate) struct Moving {
+pub struct Moving {
     version: Arc<()>,
     pub(crate) scene: String,
     from: usize,
 }
 
-pub(crate) enum Edit {
+pub enum Edit {
     Move(usize, usize),
     Start(String),
     Exclude(usize),
@@ -41,7 +41,7 @@ fn catalog(state: &EditorState) -> Option<SceneCatalog> {
 }
 
 impl SceneList {
-    pub(crate) fn open(state: &EditorState) -> Option<Self> {
+    pub fn open(state: &EditorState) -> Option<Self> {
         let data = catalog(state)?;
         Some(Self {
             project: state.project_context.clone(),
@@ -52,16 +52,16 @@ impl SceneList {
         })
     }
 
-    pub(crate) fn catalog(&self) -> &SceneCatalog {
+    pub fn catalog(&self) -> &SceneCatalog {
         &self.catalog
     }
 
-    pub(crate) fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         !self.add.trim().is_empty() || self.catalog != self.original
     }
 
     /// 先排有关卡索引的场景，其余按登记顺序。无索引仍然随包发布，也能设为入口。
-    pub(crate) fn rows(&self) -> Vec<&SceneFile> {
+    pub fn rows(&self) -> Vec<&SceneFile> {
         let order = &self.catalog.build_order;
         let files: HashMap<_, _> = self
             .catalog
@@ -82,7 +82,7 @@ impl SceneList {
             .collect()
     }
 
-    pub(crate) fn begin_drag(&self, from: usize) -> Option<Moving> {
+    pub fn begin_drag(&self, from: usize) -> Option<Moving> {
         Some(Moving {
             version: self.version.clone(),
             scene: self.catalog.build_order.get(from)?.clone(),
@@ -90,7 +90,7 @@ impl SceneList {
         })
     }
 
-    pub(crate) fn insertion(&self, drag: &Moving, row: usize, after: bool) -> Option<Edit> {
+    pub fn insertion(&self, drag: &Moving, row: usize, after: bool) -> Option<Edit> {
         let order = &self.catalog.build_order;
         if !Arc::ptr_eq(&drag.version, &self.version)
             || order.get(drag.from) != Some(&drag.scene)
@@ -103,7 +103,7 @@ impl SceneList {
         (to != drag.from).then_some(Edit::Move(drag.from, to))
     }
 
-    pub(crate) fn edit(&mut self, change: Edit) -> bool {
+    pub fn edit(&mut self, change: Edit) -> bool {
         let order = &mut self.catalog.build_order;
         match change {
             Edit::Move(from, to) if from < order.len() && to < order.len() && from != to => {
@@ -131,7 +131,7 @@ impl SceneList {
         true
     }
 
-    pub(crate) fn save(&mut self, state: &mut EditorState) -> Result<(), &'static str> {
+    pub fn save(&mut self, state: &mut EditorState) -> Result<(), &'static str> {
         if state.is_playing() {
             return Err("Stop Play before saving the scene list.");
         }
@@ -149,7 +149,7 @@ impl SceneList {
         Ok(())
     }
 }
-pub(crate) fn settings_error(err: &StoreError, scenes: bool) -> &'static str {
+pub fn settings_error(err: &StoreError, scenes: bool) -> &'static str {
     if err.is_project_conflict() {
         "Project changed on disk. Reopen it before saving."
     } else if matches!(err,StoreError::Io(e) if e.kind()==std::io::ErrorKind::AlreadyExists) {

@@ -1,18 +1,12 @@
 # M3 预制体结构性 Apply 验收
 
+> **UI02 验收范围**　本分支已撤下旧图形入口。下文的窗口路径、坐标、截图和 `app::` 用例用于核对原操作及待恢复断言，当前不能执行。无头测试须检查实际匹配数。以[编辑器台账](../../../ROADMAP.md#编辑器-ui-框架重构)为准。
+
 ## 写回预览与确认
 
-在仓库根目录准备 XGame 后运行。第一条测试命令使用临时场景和真实 Pillar，不启动 GPU。第二条使用独立工程副本和 GPU，图像保存在`XGC_WINDOWS_OUTPUT` 目录中。核对来源、文件、成员编号、旧值和新值，确认按钮应始终可见。
+在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib prefab_ops::tests::`。另做[三入口复验](#原生项目三入口复验)。以下窗口检查须等待图形入口接回，复核来源、文件、成员编号、旧值和新值以及各档确认按钮的可见性。
 
-```powershell
-$env:RUST_TEST_THREADS = '1'
-$env:XGC_SAVE_PROJECT = (Resolve-Path 'projects/XGame').Path
-$env:XGC_WINDOWS_OUTPUT = (New-Item -ItemType Directory -Force outputs/PrefabReview).FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::apply::
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib preview_xgame_at_three_widths -- --ignored
-```
-
-| [工作区回归](../../crates/xgc-editor/src/app/hierarchy_tests/apply.rs) | 应核对的结果 |
+| 工作区回归 | 应核对的结果 |
 |---|---|
 | 改名并移动实例根 | 只出现来源 37 的名称差异。取消或按 Esc 后保持草稿、选择、历史、文件内容和修改时间。无变化时无法确认。 |
 | 增加叶节点 | 预览列出新来源、父级和清单。取消不领号，确认只领一次，撤销解除新增绑定。 |
@@ -39,7 +33,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib preview_x
 
 ### 原生项目三入口复验
 
-在仓库根目录运行 [verify.py](verify.py)。工具链需要 MSVC Cargo 和 Python 3。脚本只在新建目录内复制项目、放置第二个 Pillar 和编辑资产，并比较工具栏、MCP、JSON-RPC 三种入口的项目清单、场景、资产、侧车文件摘要。重复提交须幂等。父子变换复验另取三个副本，按顺序平移、旋转、缩放实体 13，核对后代变换和保存后的完整场景。
+在仓库根目录运行 [verify.py](verify.py)。工具链需要 MSVC Cargo 和 Python 3。脚本只在新建目录内复制项目、放置第二个 Pillar 和编辑资产，并比较[无头编辑命令](../../crates/xgc-editor/tests/prefab_apply.rs)、MCP、JSON-RPC 三种入口的项目清单、场景、资产、侧车文件摘要。重复提交须幂等。父子变换复验另取三个副本，按顺序平移、旋转、缩放实体 13，核对后代变换和保存后的完整场景。直接拿未放置的工程运行变换测试会因起始修订为 0 失败。必须由本脚本实际放置、撤销、重做和保存得到修订 1，禁止手改修订。可用 `--project` 指定已准备的独立副本。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'

@@ -20,7 +20,7 @@ mod tests;
 pub(super) struct SceneToken(Arc<()>);
 
 impl SceneToken {
-    pub(crate) fn check(&self, state: &EditorState) -> Result<(), &'static str> {
+    pub fn check(&self, state: &EditorState) -> Result<(), &'static str> {
         if !Arc::ptr_eq(&self.0, &state.scene_context.0) {
             return Err("Scene changed. Start again.");
         }
@@ -28,7 +28,7 @@ impl SceneToken {
     }
 }
 
-pub(crate) struct Clipboard {
+pub struct Clipboard {
     scene: SceneToken,
     branch: SceneBranch,
 }
@@ -43,7 +43,7 @@ fn validate_name(name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(crate) struct Rename {
+pub struct Rename {
     scene: SceneToken,
     pub(crate) id: EntityId,
     before: Option<String>,
@@ -51,7 +51,7 @@ pub(crate) struct Rename {
 }
 
 impl Rename {
-    pub(crate) fn begin(state: &EditorState, id: EntityId) -> Option<Self> {
+    pub fn begin(state: &EditorState, id: EntityId) -> Option<Self> {
         if state.is_playing() {
             return None;
         }
@@ -68,7 +68,7 @@ impl Rename {
         })
     }
 
-    pub(crate) fn apply(&self, state: &mut crate::EditorState) -> Result<(), &'static str> {
+    pub fn apply(&self, state: &mut crate::EditorState) -> Result<(), &'static str> {
         if state.is_playing() {
             return Err("Stop Play before renaming");
         }
@@ -111,39 +111,39 @@ impl Rename {
     }
 }
 
-pub(crate) fn model_name(path: &str) -> &str {
+pub fn model_name(path: &str) -> &str {
     std::path::Path::new(path)
         .file_stem()
         .and_then(|n| n.to_str())
         .unwrap_or("Model")
 }
 
-pub(crate) struct ObjectDraft {
+pub struct ObjectDraft {
     scene: SceneToken,
     pub(crate) name: String,
 }
 
 impl ObjectDraft {
-    pub(crate) fn begin(state: &EditorState) -> Self {
+    pub fn begin(state: &EditorState) -> Self {
         Self {
             scene: state.scene_context.clone(),
             name: String::new(),
         }
     }
 
-    pub(crate) fn check(&self, state: &EditorState) -> Result<(), String> {
+    pub fn check(&self, state: &EditorState) -> Result<(), String> {
         if state.is_playing() {
             return Err("Read-only during Play".into());
         }
         self.scene.check(state).map_err(str::to_owned)
     }
 
-    pub(crate) fn create_empty(&self, state: &mut EditorState) -> Result<EntityId, String> {
+    pub fn create_empty(&self, state: &mut EditorState) -> Result<EntityId, String> {
         self.check(state)?;
         state.spawn_entity(self.name.trim())
     }
 
-    pub(crate) fn create_model(
+    pub fn create_model(
         &self,
         state: &mut EditorState,
         library: &Library,
@@ -184,7 +184,7 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn copy_branch(&self, ids: &[EntityId]) -> Result<Clipboard, String> {
+    pub fn copy_branch(&self, ids: &[EntityId]) -> Result<Clipboard, String> {
         if self.is_playing() {
             return Err("Stop Play before copying objects".into());
         }
@@ -197,7 +197,7 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn paste_branch(&mut self, clipboard: &Clipboard) -> Result<EntityId, String> {
+    pub fn paste_branch(&mut self, clipboard: &Clipboard) -> Result<EntityId, String> {
         clipboard.scene.check(self)?;
         self.spawn_batch(|world, first| {
             Ok((

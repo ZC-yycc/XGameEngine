@@ -2,24 +2,24 @@
 use super::Orbit;
 use xgc_render::{transform_point, Mat4};
 
-pub(crate) struct Compass {
+pub struct Compass {
     pub center: [f32; 2],
     pub points: [[f32; 2]; 3],
 }
 
 impl Compass {
-    pub(crate) fn contains(&self, [x, y]: [f32; 2]) -> bool {
+    pub fn contains(&self, [x, y]: [f32; 2]) -> bool {
         (x - self.center[0]).hypot(y - self.center[1]) <= 48.
     }
 
-    pub(crate) fn axes(&self) -> impl Iterator<Item = (usize, [f32; 2])> {
+    pub fn axes(&self) -> impl Iterator<Item = (usize, [f32; 2])> {
         self.points
             .into_iter()
             .enumerate()
             .filter(|(_, v)| v[0].hypot(v[1]) >= 15.)
     }
 
-    pub(crate) fn target(&self, [x, y]: [f32; 2]) -> Option<(usize, f32)> {
+    pub fn target(&self, [x, y]: [f32; 2]) -> Option<(usize, f32)> {
         let mut best = None;
         let mut limit = 13.;
         for (i, v) in self.axes() {
@@ -37,7 +37,7 @@ impl Compass {
 }
 
 impl Orbit {
-    pub(crate) fn compass(&self, [x, y]: [f32; 2], [w, h]: [f32; 2]) -> Option<Compass> {
+    pub fn compass(&self, [x, y]: [f32; 2], [w, h]: [f32; 2]) -> Option<Compass> {
         if w < 160. || h < 132. || ![x, y, w, h].iter().all(|n| n.is_finite()) {
             return None;
         }
@@ -48,7 +48,7 @@ impl Orbit {
         })
     }
 
-    pub(crate) fn grid_lines(
+    pub fn grid_lines(
         &self,
         [width, height]: [f32; 2],
         view: Mat4,

@@ -15,7 +15,7 @@ use crate::{
 
 /// 真实时间属于当前试玩会话。窗口只采集输入，视口重绘不另起时钟。
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum PlayFrame {
+pub enum PlayFrame {
     Stopped,
     Paused,
     First,
@@ -25,7 +25,7 @@ pub(crate) enum PlayFrame {
 
 impl EditorState {
     /// 暂停、停止和恢复可能发生在两帧之间，不能依靠某次重绘来清除旧时间。
-    pub(crate) fn begin_play_frame(&mut self, now: Instant) -> PlayFrame {
+    pub fn begin_play_frame(&mut self, now: Instant) -> PlayFrame {
         let Some(session) = &mut self.play else {
             return PlayFrame::Stopped;
         };
@@ -55,7 +55,7 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn asset_paths(&self) -> xgc_asset::AssetPaths {
+    pub fn asset_paths(&self) -> xgc_asset::AssetPaths {
         let search_paths = self.project.as_ref().map_or(&[][..], |project| {
             project.manifest().search_paths.as_slice()
         });
@@ -249,7 +249,7 @@ impl EditorState {
     }
 
     /// 在两次步进之间轮询。暂停时仍响应保存，在下一次单步前就能看到重载结果。
-    pub(crate) fn scan_play_scripts(&mut self, now: Instant) -> Option<(Duration, Option<String>)> {
+    pub fn scan_play_scripts(&mut self, now: Instant) -> Option<(Duration, Option<String>)> {
         const INTERVAL: Duration = Duration::from_secs(1);
         let next = self
             .play
@@ -271,7 +271,7 @@ impl EditorState {
         Some((INTERVAL, message))
     }
 
-    pub(crate) fn poll_script_reload(&mut self) -> Result<usize, String> {
+    pub fn poll_script_reload(&mut self) -> Result<usize, String> {
         match &mut self.play {
             Some(session) => {
                 let result = session.runner.poll_script_reload();
@@ -307,13 +307,13 @@ impl EditorState {
         self.advance_play_with_io(elapsed, None, |_, _| {})
     }
 
-    pub(crate) fn play_scene_generation(&self) -> Option<u64> {
+    pub fn play_scene_generation(&self) -> Option<u64> {
         self.play
             .as_ref()
             .map(|session| session.runner.scene_generation())
     }
 
-    pub(crate) fn advance_play_with_io(
+    pub fn advance_play_with_io(
         &mut self,
         elapsed: Duration,
         mut input: Option<&mut WindowInput>,
@@ -348,7 +348,7 @@ impl EditorState {
         self.step_at(xgc_sim::DEFAULT_UI_VIEWPORT)
     }
 
-    pub(crate) fn step_at(&mut self, size: [u32; 2]) -> Result<Option<FrameRecord>, String> {
+    pub fn step_at(&mut self, size: [u32; 2]) -> Result<Option<FrameRecord>, String> {
         let Some(session) = self.play.as_mut().filter(|session| session.paused) else {
             return Ok(None);
         };

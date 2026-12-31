@@ -1,11 +1,11 @@
 //! 声明序号是打开工程时确定的身份。缺项与多余许可分别报告，不能替另一项归因。
 pub(crate) mod imports;
-pub(crate) mod review;
+pub mod review;
 use super::{Issue, Kind, PlayLog};
 use xgc_host::native::NativePluginTrust;
 use xgc_store::{project::NativeGrantReport, NativePluginDeclaration, ProjectSession};
 
-pub(crate) struct Denial {
+pub struct Denial {
     pub(crate) raw: String,
     pub(crate) reason: String,
     pub(crate) missing: Vec<usize>,

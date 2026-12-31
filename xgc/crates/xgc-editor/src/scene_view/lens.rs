@@ -4,18 +4,14 @@ use xgc_render::{camera_projection, Mat4};
 use xgc_world::{Camera, GlobalTransform, World};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) struct Lens {
+pub struct Lens {
     pub(crate) view: (Mat4, [f32; 3]),
     pub(crate) near: f32,
     pub(crate) far: f32,
 }
 
 impl Lens {
-    pub(crate) fn read(
-        world: &World,
-        id: EntityId,
-        [w, h]: [u32; 2],
-    ) -> Result<Self, &'static str> {
+    pub fn read(world: &World, id: EntityId, [w, h]: [u32; 2]) -> Result<Self, &'static str> {
         let key = world.key(id).ok_or("Camera removed")?;
         let camera = world.get::<Camera>(key).ok_or("Camera removed")?;
         let pose = world
@@ -42,11 +38,11 @@ impl Lens {
         })
     }
 
-    pub(crate) fn forward(self) -> [f32; 3] {
+    pub fn forward(self) -> [f32; 3] {
         [self.view.0[3], self.view.0[7], self.view.0[11]]
     }
 
-    pub(crate) fn plane(self, depth: f32) -> [[f32; 3]; 4] {
+    pub fn plane(self, depth: f32) -> [[f32; 3]; 4] {
         let (matrix, eye) = self.view;
         // 透视矩阵前两行分别为右、上方向乘以各轴焦距。取倒数得到单位深度的半宽和半高。
         // 避免远裁剪面很远时反投影 z=1 引起的齐次除零。

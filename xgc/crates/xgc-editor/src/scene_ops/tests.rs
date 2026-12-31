@@ -292,6 +292,7 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
     assert!(fs::read(scene).unwrap() == external);
 }
 
+mod copy;
 mod projects;
 
 #[test]
@@ -379,4 +380,29 @@ fn external_guard_switch_uses_registered_world_names_and_preserves_path_errors()
     state.open_scene(r".\empty.json").unwrap();
     assert_eq!(state.current_scene(), Some("empty.json"));
     state.save().unwrap();
+}
+
+#[test]
+fn inspection_does_not_create_a_project_lock() {
+    let project = static_project();
+    let lock = project.0.join(".xgc-project.lock");
+    if lock.exists() {
+        fs::remove_file(&lock).unwrap();
+    }
+    for path in [project.0.clone(), project.0.join("showcase.json")] {
+        crate::headless_check(Some(path)).unwrap();
+        assert!(!lock.exists(), "只读检查不应取得作者锁");
+    }
+}
+
+#[test]
+fn projects_opened_on_one_clock_tick_do_not_mix_assets() {
+    let now = std::time::SystemTime::now();
+    let first = Scratch::at(now);
+    fs::create_dir(first.0.join("Assets")).unwrap();
+    fs::write(first.0.join("Assets/private.lua"), "local a = 1").unwrap();
+    let second = Scratch::at(now);
+    assert!(!second.0.join("Assets/private.lua").exists());
+    drop(second);
+    assert!(first.0.join("Assets/private.lua").is_file());
 }

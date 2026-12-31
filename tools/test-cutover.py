@@ -21,7 +21,7 @@ def repository_files():
 
 
 def editor_ui_conflicts(root, files):
-    """从新框架首次出现就禁止混用，独立于能否启动图形窗口。"""
+    """始终禁止编辑器和启动补丁回流。仅在宿主交接前允许其现存依赖。"""
     current = re.compile(r"(?<![\w-])xgc[-_]ui(?![\w-])")
     old = r"(?:eframe|egui(?:[-_]\w+)*|epaint(?:[-_]\w+)*|emath|ecolor|editor-window)"
     dependency = re.compile(rf"\b{old}\b")
@@ -29,30 +29,40 @@ def editor_ui_conflicts(root, files):
     rust = re.compile(rf'\b{old}\s*::|\b(?:use|extern\s+crate)\s+{old}\b'
                       r'|\bfeature\s*=\s*"editor-window"')
     introduced = any(name.startswith("xgc/crates/xgc-ui/") for name in files)
-    hits = []
+    # 先判定是否接入新框架。锁文件可能在清单之前枚举，结果不能依赖枚举顺序。
+    manifests = {}
     for name in files:
         path = root / name
-        if name.startswith("xgc/vendor/eframe/"):
-            hits.append((name, "vendor/eframe"))
-        elif path.name in {"Cargo.toml", "Cargo.lock"}:
+        if path.name in {"Cargo.toml", "Cargo.lock"}:
             # 解析后再查，覆盖别名、未启用特性、平台依赖、补丁及两个锁文件。
             doc = tomllib.loads(path.read_text(encoding="utf-8-sig"))
             if isinstance(doc.get("package"), dict):
                 doc["package"] = {"name": doc["package"].get("name")}
             cargo = json.dumps(doc, default=str)
             introduced = introduced or bool(current.search(cargo))
-            if match := dependency.search(cargo):
-                hits.append((name, match[0]))
-    if not introduced:
-        return []
+            manifests[name] = cargo
+    hits = []
+    retired = re.compile(r"\b(?:eframe|egui[-_]winit|epaint_default_fonts)\b")
     for name in files:
         path = root / name
+        host = not introduced and name.startswith("xgc/crates/xgc-host/")
+        if name.startswith("xgc/vendor/eframe/"):
+            hits.append((name, "vendor/eframe"))
+            continue
+        if name in manifests:
+            pattern = retired if host or (not introduced and name == "xgc/Cargo.lock") else dependency
+            if match := pattern.search(manifests[name]):
+                hits.append((name, match[0]))
+            continue
         if name == "tools/test-cutover.py" or name.startswith("xgc/vendor/"):
             continue
         if path.suffix not in {".rs", ".py", ".ps1", ".cmd", ".yml", ".yaml", ".sh"}:
             continue
-        pattern = rust if path.suffix == ".rs" else dependency
+        pattern = retired if host else rust if path.suffix == ".rs" else dependency
         source = path.read_text(encoding="utf-8-sig")
+        if name == "xgc/acceptance/editor.py":
+            # 唯一历史例外是固定程序收据中的未测项。不能放过其他引用。
+            source = source.replace("egui_gpu_compositor=unmeasured native_surface=unmeasured$", "", 1)
         comment = r"(?m)^\s*//.*" if path.suffix == ".rs" else r"(?m)^\s*#.*"
         if match := pattern.search(re.sub(comment, "", source)):
             hits.append((name, match[0]))
@@ -83,6 +93,33 @@ class ProductTests(unittest.TestCase):
                 offenders.append(name)
         self.assertEqual(offenders, [], "S6 仍引用旧框架或原生采集补丁")
 
+    def test_editor_framework_host_handoff(self):
+        # 宿主交接尚未完成，不能让特性或开发依赖沿另一个清单回到编辑器。
+        host = "xgc/crates/xgc-host/Cargo.toml"
+        editor = "xgc/crates/xgc-editor/Cargo.toml"
+        marker = "xgc/crates/xgc-ui/src/lib.rs"
+        archive = "xgc/acceptance/editor.py"
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in (host, editor, marker, archive):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+            dep = '[dev-dependencies]\npainter = { package = "egui-wgpu", version = "0.30" }'
+            (root / host).write_text(dep, encoding="utf8")
+            (root / editor).write_text(dep, encoding="utf8")
+            (root / marker).write_text("", encoding="utf8")
+            self.assertEqual(editor_ui_conflicts(root, [host]), [])
+            self.assertTrue(editor_ui_conflicts(root, [host, marker]))
+            self.assertTrue(editor_ui_conflicts(root, [editor]))
+            (root / editor).write_text('[dependencies]\nhost = { features = ["editor-window"] }',
+                                       encoding="utf8")
+            self.assertTrue(editor_ui_conflicts(root, [editor]))
+            record = 'r"egui_gpu_compositor=unmeasured native_surface=unmeasured$"'
+            (root / archive).write_text(record, encoding="utf8")
+            self.assertEqual(editor_ui_conflicts(root, [archive]), [])
+            for line in ("import egui", record):
+                (root / archive).write_text(record + "\n" + line, encoding="utf8")
+                self.assertTrue(editor_ui_conflicts(root, [archive]))
+
     def test_editor_framework_conflicts(self):
         clean = {
             "xgc/Cargo.toml": '[workspace]\nmembers = ["crates/xgc-ui"]',
@@ -109,6 +146,14 @@ class ProductTests(unittest.TestCase):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(text, encoding="utf8")
             self.assertEqual(editor_ui_conflicts(root, list(clean)), [])
+            for name in ["xgc/editor/Cargo.toml", "xgc/patch/Cargo.toml", "xgc/vendor/eframe/src/lib.rs",
+                         "xgc/editor/main.rs", "xgc/examples/behaviors-plugin/Cargo.lock"]:
+                self.assertTrue(editor_ui_conflicts(root, [name]), name)
+            lock = root / "xgc/Cargo.lock"
+            for package in ("eframe", "egui-winit", "epaint_default_fonts"):
+                lock.write_text(f'[[package]]\nname = "{package}"', encoding="utf8")
+                self.assertTrue(editor_ui_conflicts(root, ["xgc/Cargo.lock"]), package)
+            lock.write_text(cases["xgc/Cargo.lock"], encoding="utf8")
             # 即使新包只登记在清单里，或只提交了目录，也要拦住旧依赖。
             for marker in ("xgc/Cargo.toml", "xgc/crates/xgc-ui/src/lib.rs"):
                 self.assertTrue(editor_ui_conflicts(root, [marker, "xgc/Cargo.lock"]))

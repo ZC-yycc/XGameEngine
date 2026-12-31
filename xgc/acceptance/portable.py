@@ -199,12 +199,13 @@ def prepare_inputs(work, paths, pins):
     from matrix import capture_first as source, systems
     from program_image import checked_image
 
+    editor = matrix.editor_collector()
     root = work / "tmp/xgc-s5"
     if source.ROOT != root:
         raise ValueError("采集器未绑定到离线工作目录")
     root.mkdir(parents=True)
     tests = {
-        **systems.CASES, "editor": [matrix.editor.CASE], "crowd": [matrix.crowd.CASE],
+        **systems.CASES, "editor": [editor.CASE], "crowd": [matrix.crowd.CASE],
         "window": ["static_city_window"], "render": ["static_city"], "streaming": ["streaming"],
         "player": [cold.test(None, case, count)[1]
                    for count in (200000, 500) for case in ("prepare", "cold")],

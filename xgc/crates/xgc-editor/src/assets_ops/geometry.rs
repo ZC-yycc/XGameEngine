@@ -1,12 +1,12 @@
 //! 静止缩略图与动态预览共用采样器。只生成 RGBA 像素，背景交给显示端。
 use xgc_render::{Bounds, ImageData, Mesh};
 
-pub(crate) const WIDTH: usize = 336;
-pub(crate) const HEIGHT: usize = 216;
-pub(crate) const DEFAULT_YAW: f32 = -0.57;
-pub(crate) const DEFAULT_PITCH: f32 = 0.32;
+pub const WIDTH: usize = 336;
+pub const HEIGHT: usize = 216;
+pub const DEFAULT_YAW: f32 = -0.57;
+pub const DEFAULT_PITCH: f32 = 0.32;
 
-pub(crate) fn bounds(mesh: &Mesh, points: &[[f32; 3]]) -> Bounds {
+pub fn bounds(mesh: &Mesh, points: &[[f32; 3]]) -> Bounds {
     let mut bounds = Bounds::EMPTY;
     for i in 0..corners(mesh) {
         let index = mesh.indices.get(i).map_or(i, |v| *v as usize);
@@ -18,7 +18,7 @@ pub(crate) fn bounds(mesh: &Mesh, points: &[[f32; 3]]) -> Bounds {
     bounds
 }
 
-pub(crate) fn corners(mesh: &Mesh) -> usize {
+pub fn corners(mesh: &Mesh) -> usize {
     if mesh.indices.is_empty() {
         mesh.positions.len()
     } else {
@@ -31,12 +31,12 @@ fn render(mesh: &Mesh, yaw: f32, pitch: f32) -> ImageData {
     project::<WIDTH, HEIGHT>(mesh, &mesh.positions, yaw, pitch).0
 }
 
-pub(crate) fn thumbnail(mesh: &Mesh) -> ImageData {
+pub fn thumbnail(mesh: &Mesh) -> ImageData {
     project::<168, 108>(mesh, &mesh.positions, DEFAULT_YAW, DEFAULT_PITCH).0
 }
 
 // 正交投影后按三角形的重心坐标插值深度和 UV。未索引的 glTF 直接使用顶点顺序。
-pub(crate) fn project<const WIDTH: usize, const HEIGHT: usize>(
+pub fn project<const WIDTH: usize, const HEIGHT: usize>(
     mesh: &Mesh,
     vertices: &[[f32; 3]],
     yaw: f32,

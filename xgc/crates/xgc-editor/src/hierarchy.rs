@@ -1,6 +1,6 @@
 //! 完整树的遍历顺序也是复制、聚焦和删除的分支边界。折叠和筛选只投影可见行。
-pub(crate) mod outline;
-pub(crate) mod parenting;
+pub mod outline;
+pub mod parenting;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use xgc_base::EntityId;
 use xgc_world::{Command, Name, Parent, World};
 
-pub(crate) fn branch(rows: &[(EntityId, usize, bool)], root: EntityId) -> Vec<EntityId> {
+pub fn branch(rows: &[(EntityId, usize, bool)], root: EntityId) -> Vec<EntityId> {
     let Some(start) = rows.iter().position(|row| row.0 == root) else {
         return Vec::new();
     };
@@ -77,7 +77,7 @@ pub(crate) fn members<'a>(
     })
 }
 
-pub(crate) struct Removal {
+pub struct Removal {
     context: std::sync::Arc<()>,
     selection: Vec<EntityId>,
     revision: u64,
@@ -97,7 +97,7 @@ impl Removal {
 
 impl EditorState {
     /// 独立叶子直接删除，多对象（含隐藏后代）必须由创作者确认完整清单。
-    pub(crate) fn request_removal(&mut self) -> Result<Option<Removal>, String> {
+    pub fn request_removal(&mut self) -> Result<Option<Removal>, String> {
         let review = self.review_removal()?;
         if review.entries.len() == 1 {
             self.apply_removal(&review)?;
@@ -139,7 +139,7 @@ impl EditorState {
     }
 
     /// 由后代到根提交一次计划。撤销、重做和保存点只记录一次。
-    pub(crate) fn apply_removal(&mut self, review: &Removal) -> Result<(), String> {
+    pub fn apply_removal(&mut self, review: &Removal) -> Result<(), String> {
         if !review.current(self) || self.review_removal()?.entries != review.entries {
             return Err("Selection or branch changed. Review the deletion again.".into());
         }

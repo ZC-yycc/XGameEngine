@@ -7,7 +7,7 @@ use xgc_sim::{
 };
 use xgc_world::{HostUiInput, UiInteraction, UiPointerEdge, World};
 
-pub(crate) struct Probe {
+pub struct Probe {
     source: Source,
     pub(crate) world: World,
     size: [u32; 2],
@@ -17,20 +17,20 @@ pub(crate) struct Probe {
 }
 
 impl Probe {
-    pub(crate) fn current(&self, state: &EditorState, size: [u32; 2]) -> bool {
+    pub fn current(&self, state: &EditorState, size: [u32; 2]) -> bool {
         self.source.current(state) && self.size == size
     }
 
     /// 只有由同一试按结果引起的选择变化才延续这次键盘焦点。
-    pub(crate) fn follow_selection(&mut self, state: &EditorState) {
+    pub fn follow_selection(&mut self, state: &EditorState) {
         self.source.context = state.edit_context.clone();
     }
 
-    pub(crate) fn size(&self) -> [u32; 2] {
+    pub fn size(&self) -> [u32; 2] {
         self.size
     }
 
-    pub(crate) fn focus(&mut self, target: EntityId) {
+    pub fn focus(&mut self, target: EntityId) {
         let k = self.world.key(target);
         self.world
             .for_each_mut::<UiInteraction>(|key, state| state.focused = Some(key) == k);
@@ -38,11 +38,7 @@ impl Probe {
         self.focus_canvas = true;
     }
 
-    pub(crate) fn new(
-        state: &EditorState,
-        size: [u32; 2],
-        focus_canvas: bool,
-    ) -> Result<Self, String> {
+    pub fn new(state: &EditorState, size: [u32; 2], focus_canvas: bool) -> Result<Self, String> {
         let (source, mut world) = Source::preview(state)?;
         UiLayoutSystem {
             viewport: size.map(|n| n as f32),
@@ -59,19 +55,19 @@ impl Probe {
         })
     }
 
-    pub(crate) fn interaction(&self, id: EntityId) -> Option<UiInteraction> {
+    pub fn interaction(&self, id: EntityId) -> Option<UiInteraction> {
         self.world
             .get::<UiInteraction>(self.world.key(id)?)
             .copied()
     }
 
-    pub(crate) fn cancel_press(&mut self) {
+    pub fn cancel_press(&mut self) {
         self.world.set_ui_pointer_capture(None);
         self.world.set_host_ui_input(Default::default());
         UiInteractionSystem.run(&mut self.world, 0.);
     }
 
-    pub(crate) fn apply(&mut self, input: HostUiInput) -> Option<EntityId> {
+    pub fn apply(&mut self, input: HostUiInput) -> Option<EntityId> {
         let released = input
             .pointer_edges
             .iter()

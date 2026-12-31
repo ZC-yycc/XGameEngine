@@ -8,11 +8,12 @@ use xgc_world::{
     PhysicsBody, Plan, PrefabInstance, Transform, UiInteraction, UiLayout, World,
 };
 
-pub(crate) mod compare;
-pub(crate) mod components;
-pub(crate) mod containers;
-pub(crate) mod methods;
-pub(crate) mod plugins;
+pub mod compare;
+pub mod components;
+pub mod containers;
+pub(super) mod help;
+pub mod methods;
+pub mod plugins;
 
 #[cfg(test)]
 mod structure_tests;
@@ -20,7 +21,7 @@ mod structure_tests;
 mod tests;
 
 /// 写回预览和属性详情使用相同的字段表示。
-pub(crate) fn describe(value: &Value) -> String {
+pub fn describe(value: &Value) -> String {
     let numbers = |v: &[f64]| {
         format!(
             "[{}]",
@@ -82,32 +83,32 @@ impl Context {
 
 /// 键名和方法参数属于具体的编辑上下文，不能由重开后的同号对象继承。
 #[derive(Clone)]
-pub(crate) struct Draft<T> {
+pub struct Draft<T> {
     context: Context,
     value: T,
 }
 
 impl<T> Draft<T> {
-    pub(crate) fn new(state: &EditorState, value: T) -> Self {
+    pub fn new(state: &EditorState, value: T) -> Self {
         Self {
             context: Context::capture(state),
             value,
         }
     }
 
-    pub(crate) fn take(self, state: &EditorState) -> Option<T> {
+    pub fn take(self, state: &EditorState) -> Option<T> {
         self.context.current(state).then_some(self.value)
     }
 }
 
-pub(crate) enum Change {
+pub enum Change {
     Adjust(Value),
     Reset,
     Use(EntityId),
 }
 
 /// 同一个数值手势复用一次 FieldTransaction，键入、重置和采用另一项的值各发起一次。
-pub(crate) struct FieldTransaction {
+pub struct FieldTransaction {
     context: Context,
     entity: Option<EntityId>,
     component: ComponentId,
@@ -116,7 +117,7 @@ pub(crate) struct FieldTransaction {
 }
 
 impl FieldTransaction {
-    pub(crate) fn begin(
+    pub fn begin(
         state: &EditorState,
         entity: Option<EntityId>,
         component: u32,
@@ -131,15 +132,11 @@ impl FieldTransaction {
         }
     }
 
-    pub(crate) fn matches(&self, entity: Option<EntityId>, component: u32, path: &str) -> bool {
+    pub fn matches(&self, entity: Option<EntityId>, component: u32, path: &str) -> bool {
         self.entity == entity && self.component == ComponentId(component) && self.path == path
     }
 
-    pub(crate) fn commit(
-        &mut self,
-        state: &mut EditorState,
-        change: Change,
-    ) -> Result<usize, String> {
+    pub fn commit(&mut self, state: &mut EditorState, change: Change) -> Result<usize, String> {
         if state.is_playing() {
             return Err("Read-only during Play".into());
         }
@@ -250,14 +247,14 @@ impl FieldTransaction {
 }
 
 /// 单独存在的世界变换仍是作者输入。有局部变换时才由层级求值。
-pub(crate) fn derived(component: u32, has: impl Fn(ComponentId) -> bool) -> bool {
+pub fn derived(component: u32, has: impl Fn(ComponentId) -> bool) -> bool {
     let id = ComponentId(component);
     id == AudioGain::ID
         || (matches!(id, UiInteraction::ID | UiLayout::ID) && has(xgc_world::UiElement::ID))
         || (id == GlobalTransform::ID && has(Transform::ID))
 }
 
-pub(crate) fn is_dimension(path: &str) -> bool {
+pub fn is_dimension(path: &str) -> bool {
     matches!(path, "radius" | "half_height" | "half_extents")
 }
 
@@ -277,7 +274,7 @@ fn validate_body(world: &World, entity: EntityId, path: &str, value: &Value) -> 
 
 impl EditorState {
     /// 保留第一项的声明顺序。对照允许显示只读字段，不因此获得批量写权限。
-    pub(crate) fn common_properties(&self) -> Vec<ComponentRow> {
+    pub fn common_properties(&self) -> Vec<ComponentRow> {
         let Some((&first, rest)) = self.group().split_first() else {
             return vec![];
         };
@@ -296,7 +293,7 @@ impl EditorState {
         rows
     }
 
-    pub(crate) fn mixed_value(&self, component: u32, path: &str, first: &Value) -> bool {
+    pub fn mixed_value(&self, component: u32, path: &str, first: &Value) -> bool {
         self.group().iter().skip(1).any(|&id| {
             self.world()
                 .get_field(id, ComponentId(component), path)
@@ -317,7 +314,7 @@ fn adjust(anchor: Option<&Value>, value: &Value, current: &Value) -> Value {
     }
 }
 
-pub(crate) fn replaceable(component: u32, schema: &FieldSchema) -> bool {
+pub fn replaceable(component: u32, schema: &FieldSchema) -> bool {
     if schema.read_only
         || schema.asset.is_some()
         || [
@@ -354,7 +351,7 @@ fn changed_axes<const N: usize>(old: &[f64; N], new: &[f64; N], base: &[f64; N])
 }
 
 /// 只在展开详情时读取来源，提交时重算计划并与已展示的版本比较。
-pub(crate) struct Details {
+pub struct Details {
     pub entity: EntityId,
     pub component: u32,
     pub path: String,
@@ -363,10 +360,10 @@ pub(crate) struct Details {
 }
 
 impl Details {
-    pub(crate) fn is_stale(&self, state: &EditorState) -> bool {
+    pub fn is_stale(&self, state: &EditorState) -> bool {
         !self.context.current(state) || state.inspected() != Some(self.entity)
     }
-    pub(crate) fn open(
+    pub fn open(
         state: &EditorState,
         entity: EntityId,
         component: u32,
@@ -384,7 +381,7 @@ impl Details {
         }
     }
 
-    pub(crate) fn apply(self, state: &mut EditorState) -> Result<String, String> {
+    pub fn apply(self, state: &mut EditorState) -> Result<String, String> {
         if self.is_stale(state) {
             return Err("Instance or selection changed. Open the field again.".into());
         }
@@ -404,7 +401,7 @@ impl Details {
 }
 
 // 只缩短能无损往返的 f32 分量，保留插件真正的双精度值。
-pub(crate) fn vector_summary(value: &Value) -> Option<String> {
+pub fn vector_summary(value: &Value) -> Option<String> {
     let axes: &[f64] = match value {
         Value::Vec2(v) => v,
         Value::Vec3(v) => v,

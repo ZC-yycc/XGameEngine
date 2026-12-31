@@ -45,6 +45,15 @@ class EditorReceipts(unittest.TestCase):
         receipt = json.loads(path.read_bytes())
         receipt["exe_sha256"] = "f" * 64
         path.write_text(json.dumps(receipt), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "归档程序不符"):
+            editor.verify(self.root)
+
+    def test_pinned_build_cannot_attest_to_a_different_project(self):
+        path = self.root / "receipt.json"
+        receipt = json.loads(path.read_bytes())
+        for run in receipt["runs"].values():
+            run["inputs"]["project.xgc"] = "0" * 64
+        path.write_text(json.dumps(receipt), encoding="utf8")
         with self.assertRaisesRegex(ValueError, "夹具或画面不符"):
             editor.verify(self.root)
 

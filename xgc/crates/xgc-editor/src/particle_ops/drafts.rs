@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use xgc_base::EntityId;
 use xgc_world::{ParticleConfig, ParticleEmitter};
 
-pub(crate) struct Draft {
+pub struct Draft {
     pub(crate) source: String,
     pub(crate) text: String,
 }
 
 #[derive(Default)]
-pub(crate) struct Drafts {
+pub struct Drafts {
     scene: Option<SceneToken>,
     edits: HashMap<EntityId, Draft>,
 }
@@ -26,12 +26,12 @@ fn target(state: &EditorState) -> Option<(EntityId, &str)> {
 }
 
 impl Drafts {
-    pub(crate) fn current(&self, state: &EditorState) -> Option<&Draft> {
+    pub fn current(&self, state: &EditorState) -> Option<&Draft> {
         self.scene.as_ref()?.check(state).ok()?;
         self.edits.get(&target(state)?.0)
     }
 
-    pub(crate) fn edit(&mut self, state: &EditorState, text: String) {
+    pub fn edit(&mut self, state: &EditorState, text: String) {
         let Some((entity, source)) = target(state) else {
             return;
         };
@@ -52,14 +52,14 @@ impl Drafts {
         }
     }
 
-    pub(crate) fn cancel(&mut self, state: &EditorState) {
+    pub fn cancel(&mut self, state: &EditorState) {
         if let Some((entity, _)) = target(state) {
             self.edits.remove(&entity);
         }
     }
 
     /// 返回现有反射字段命令所需的原文，绝不以解析后的默认值重写未知字段。
-    pub(crate) fn take_valid(&mut self, state: &EditorState) -> Option<String> {
+    pub fn take_valid(&mut self, state: &EditorState) -> Option<String> {
         let (entity, source) = target(state)?;
         let draft = self.current(state)?;
         if draft.source != source || ParticleConfig::parse_for_edit(&draft.text).is_err() {

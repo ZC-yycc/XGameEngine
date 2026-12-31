@@ -4,7 +4,7 @@ use crate::EditorState;
 use std::path::Path;
 use xgc_store::project::CopyReview;
 
-pub(crate) struct ProjectCopy {
+pub struct ProjectCopy {
     draft: Draft,
     pub(crate) plan: CopyReview,
     pub(crate) free: Option<u64>,
@@ -12,13 +12,13 @@ pub(crate) struct ProjectCopy {
 }
 
 impl ProjectCopy {
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.draft.current(state)
     }
-    pub(crate) fn enough_space(&self) -> bool {
+    pub fn enough_space(&self) -> bool {
         self.free.is_none_or(|free| free >= self.plan.bytes())
     }
-    pub(crate) fn can_save(&self) -> bool {
+    pub fn can_save(&self) -> bool {
         self.enough_space() && (!self.plan.scene_conflict() || self.accept_draft)
     }
 }
@@ -36,7 +36,7 @@ impl EditorState {
         self.accept_project_copy(&review)
     }
 
-    pub(crate) fn review_project_copy(
+    pub fn review_project_copy(
         &self,
         destination: &std::path::Path,
     ) -> Result<ProjectCopy, String> {
@@ -59,7 +59,7 @@ impl EditorState {
         })
     }
 
-    pub(crate) fn accept_project_copy(&mut self, review: &ProjectCopy) -> Result<(), String> {
+    pub fn accept_project_copy(&mut self, review: &ProjectCopy) -> Result<(), String> {
         if self.is_playing() {
             return Err("Stop Play before saving a project copy".into());
         }

@@ -161,7 +161,7 @@ class Window:
             for px, py in arc:
                 self.point(px, py)
             if distance:
-                # 第一次移动超过 egui 的拖动判据，再分帧移动到目标。
+                # 第一次移动超过原窗口的拖动阈值，再分帧移动到目标。
                 for i in range(8):
                     self.point(x - 9 - round((distance - 9) * i / 7), y)
         finally:

@@ -1,4 +1,4 @@
-"""在有显卡的 Windows 上串行采集 S6，或在 CI 上复算同一组原始收据。"""
+"""仅复算 2026-12-28 的 S6 收据。不能采集或认证其他构建。"""
 
 import argparse
 import gzip
@@ -9,13 +9,12 @@ import re
 
 from systems import check_case, single
 import series
-from program_image import digest
 from series import require, sha
 
 HERE = Path(__file__).resolve().parent
 EVIDENCE = HERE / "s6/evidence/editor-20261228"
 PROGRAMS = ("editor",)
-CASE = "app::editor_city_tests::editor_city_50k"
+RECORDED_CASE = "app::editor_city_tests::editor_city_50k"
 UI = ("idle", "select", "inspector_edit", "undo", "redo")
 PASSES = ("shadow_cascade_0", "shadow_cascade_1", "shadow_cascade_2", "shadow_cascade_3",
           "instanced", "msaa_resolve", "tone_map")
@@ -52,7 +51,7 @@ def timings(text):
 
 
 def inspect(log):
-    text = check_case(log, CASE)
+    text = check_case(log, RECORDED_CASE)
     pid, nonce = single(text, r"(?m)^s6 fixture=project-([1-9]\d*)-([1-9]\d*) entities=50000 "
                         r"parents=49949 mesh_entities=2000 scene_file_bytes=19780357 "
                         r"initial_hash=ac57d14b6fbfaecc$")
@@ -76,32 +75,9 @@ def inspect(log):
     return (int(pid), int(nonce)), (adapter, period, int(covered)), peak, timings(text)
 
 
-# 原生世界 v7 与项目清单 v5。S6 固定 game_id，保证每轮输入摘要一致。
-INPUTS = {"project.xgc": "35a77667a2579a5169cea5e57d2512391c657fd21b9de5c2c6f1b727139ad8a7",
-          "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"}
-# 只用于复算 2026-12-28 已归档的指定程序收据，采集始终要求 INPUTS。
-RECORDED_INPUTS = {**INPUTS, "project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34a913c105d0"}
-
-
-def capture(out, programs):
-    out.mkdir(parents=True, exist_ok=False)
-    control = None
-
-    def collect(temp, pid, nonce):
-        nonlocal control
-        project = temp / f"project-{pid}-{nonce}"
-        inputs = {p: digest(project / p) for p in INPUTS}
-        require(inputs == INPUTS, "项目清单或场景内容不符")
-        rgba = (project / "viewport.rgba8").read_bytes()
-        if control is None:
-            control = rgba
-            (out / "viewport.rgba8.gz").write_bytes(gzip.compress(rgba, mtime=0))
-        require(control == rgba, "视口逐字节比对失败")
-        return dict(inputs=inputs, rgba8_sha256=sha(rgba))
-
-    receipt = series.capture(out, programs["editor"], scene="S6", case=CASE, switch="-Editor",
-                             inspect=inspect, collect=collect)
-    (out / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
+RECORDED_EXE = "3c90fa3e9bd5ef45640a59af22eb1dc00973e05589988ab7fe3013adebe69f2c"
+RECORDED_INPUTS = {"project.xgc": "e9943731cff656b792e530e2eadaa614804c116fb66cd05e2bdc34a913c105d0",
+                   "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"}
 
 
 def verify(root=EVIDENCE):
@@ -110,11 +86,9 @@ def verify(root=EVIDENCE):
     require(len(rgba) == 800 * 450 * 4, "视口尺寸不符")
     coverage = sum(rgba[i:i+4] != rgba[:4] for i in range(0, len(rgba), 4))
     require(coverage >= 2000, "覆盖像素过少")
-    inputs = INPUTS
-    if receipt["exe_sha256"] == "3c90fa3e9bd5ef45640a59af22eb1dc00973e05589988ab7fe3013adebe69f2c":
-        inputs = RECORDED_INPUTS
+    require(receipt["exe_sha256"] == RECORDED_EXE, "S6 归档程序不符")
     summary, frame = series.review(root, receipt, inspect=inspect, budget=BUDGET, limits=LIMIT_MS,
-                                   inputs=inputs, rgba_sha=sha(rgba))
+                                   inputs=RECORDED_INPUTS, rgba_sha=sha(rgba))
     require(frame[2] == coverage, "覆盖像素数与画面不符")
     return dict(summary, covered_pixels=coverage, adapter=frame[0], binaries=dict(editor=receipt["exe_sha256"]))
 
@@ -122,10 +96,5 @@ def verify(root=EVIDENCE):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", nargs="?", type=Path, help="缺省复核仓库收据")
-    parser.add_argument("--capture", action="store_true", help="在全新目录采集并复核")
     args = parser.parse_args()
-    if args.capture:
-        if not args.folder:
-            parser.error("采集须指定新目录")
-        capture(args.folder.resolve(), series.build(PROGRAMS))
     print(json.dumps(verify(args.folder or EVIDENCE), indent=2))

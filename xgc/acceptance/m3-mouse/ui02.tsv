@@ -277,8 +277,8 @@ Placement	通用	UI20	右键拖动保持观察操作	放置草稿和实例子树
 Placement	通用	UI20	从卡片输入精确位置后替换来源，拒绝放置	放置草稿和实例子树	重新预览前不领号	app::hierarchy_tests::placement::precise_card_cannot_place_an_unseen_replacement	UI20 待接新入口	prefab_ops::tests::placement_rejects_reopened_scenes_and_changed_sources_before_allocating，待验新入口
 Placement	通用	UI20	手填路径预览后替换来源，拒绝提交	放置草稿和实例子树	重新预览前不领号	app::hierarchy_tests::placement::precise_manual_source_cannot_be_replaced_before_commit	UI20 待接新入口	prefab_ops::tests::placement_rejects_reopened_scenes_and_changed_sources_before_allocating，待验新入口
 Placement	通用	UI20	资源窗口开闭时核对精确放置目标	放置草稿和实例子树	工具展开不改变落点	app::hierarchy_tests::placement::precise_toolbar_preserves_projected_target_with_or_without_browser	UI20 待接新入口	待验资源窗口开闭时核对精确放置目标
-Toolbar	通用	UI20	从放置副本将结构覆盖与脚本顺序写回来源	预制体、工程清单和场景	核对场景、来源及未改动的清单	app::toolbar::tests::structural_apply::toolbar_structural_apply_native_project	UI20 待接新入口	待验从放置副本将结构覆盖与脚本顺序写回来源
-Toolbar	通用	UI20	在原生工程放置、编辑并保存实例	预制体、工程清单和场景	只改当前场景和领号清单	app::toolbar::tests::toolbar_prefab_edit_native_project	UI20 待接新入口	待验在原生工程放置、编辑并保存实例
+Toolbar	通用	UI20	从放置副本将结构覆盖与脚本顺序写回来源	预制体、工程清单和场景	核对场景、来源及未改动的清单	app::toolbar::tests::structural_apply::toolbar_structural_apply_native_project	Prepared::place 与 Review::commit，UI20 待接界面	m3-apply/verify.py 三端逐字节一致，工具栏待验
+Toolbar	通用	UI20	在原生工程放置、编辑并保存实例	预制体、工程清单和场景	只改当前场景和领号清单	app::toolbar::tests::toolbar_prefab_edit_native_project	Prepared::place 与 Review::commit，UI20 待接界面	m3-apply/verify.py 三端逐字节一致，工具栏待验
 Toolbar	通用	UI20	工具栏放置子树后选中实例根	预制体、工程清单和场景	一次撤销移除整棵子树	app::toolbar::tests::toolbar_prefab_placement_is_one_edit	UI20 待接新入口	prefab_ops::tests::precise_coordinates_and_surface_snap_preserve_one_placement_transaction，待验新入口
 Toolbar	通用	UI20	拒绝没有根变换的预制体	预制体、工程清单和场景	不得写入不完整实例	app::toolbar::tests::toolbar_prefab_placement_without_transform_is_rejected	UI20 待接新入口	待验拒绝没有根变换的预制体
 Toolbar	通用	UI20	在写回副本还原另一实例并核对结构和脚本	预制体、工程清单和场景	只改场景，不改来源	app::toolbar::tests::toolbar_prefab_revert_native_project	UI20 待接新入口	待验在写回副本还原另一实例并核对结构和脚本
@@ -293,16 +293,16 @@ PrefabReview	通用	UI20	确认前核对LOD变体绑定	来源、实例及共享
 PrefabReview	通用	UI20	预览时指出LOD变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::lod::variant_lod_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出LOD变体绑定冲突
 Copy	通用	UI21	另存工程取消或出现冲突时保持原件	工程副本、原场景与草稿	保留草稿和历史，不生成半份副本	app::hierarchy_tests::project_copy::cancel_or_conflict_keeps_original_draft	UI21 待接新入口	待验另存工程取消或出现冲突时保持原件
 Copy	通用	UI21	副本包含当前草稿，重开时独立领号和保存	工程副本、原场景与草稿	不得继承原工程撤销栈	app::hierarchy_tests::project_copy::copy_includes_current_draft_and_reopens_with_its_own_history_and_ids	UI21 待接新入口	scene_ops::tests::inventory_matches_exact_saved_bytes_and_excludes_user_data，待验新入口
-Copy	通用	UI21	拒绝清单过期、试玩中或脱离登记的场景	工程副本、原场景与草稿	不创建副本	app::hierarchy_tests::project_copy::copy_refuses_stale_manifest_play_and_detached_scene	UI21 待接新入口	待验拒绝清单过期、试玩中或脱离登记的场景
+Copy	通用	UI21	拒绝清单过期、试玩中或脱离登记的场景	工程副本、原场景与草稿	不创建副本	app::hierarchy_tests::project_copy::copy_refuses_stale_manifest_play_and_detached_scene	无头操作，UI21 待接界面	scene_ops::tests::copy::copy_refuses_stale_manifest_play_and_detached_scene 通过，界面待验
 Copy	通用	UI21	三档审核另存路径与清单，切换后重开工程	工程副本、原场景与草稿	源文件不变，副本拥有独立身份	app::hierarchy_tests::project_copy::copy_xgame_at_three_widths	UI21 待接新入口	待验三档审核另存路径与清单，切换后重开工程
 Projects	通用	UI21	核对同名工程的实际文件夹与标题	清单位置与工程身份	只编辑已确认的工程	app::hierarchy_tests::project_copy::distinguish_same_name_before_editing	UI21 待接新入口	待验核对同名工程的实际文件夹与标题
-Copy	通用	UI21	目标无效或次场景损坏时拒绝另存	工程副本、原场景与草稿	不留下部分文件或改变原草稿	app::hierarchy_tests::project_copy::invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy	UI21 待接新入口	待验目标无效或次场景损坏时拒绝另存
-Copy	通用	UI21	核对链接目录与文件不被复制	工程副本、原场景与草稿	不得读取链接目标或写出其内容	app::hierarchy_tests::project_copy::linked_content_is_not_followed	UI21 待接新入口	待验核对链接目录与文件不被复制
+Copy	通用	UI21	目标无效或次场景损坏时拒绝另存	工程副本、原场景与草稿	不留下部分文件或改变原草稿	app::hierarchy_tests::project_copy::invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy	无头操作，UI21 待接界面	scene_ops::tests::copy::invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy 通过，界面待验
+Copy	通用	UI21	核对链接目录与文件不被复制	工程副本、原场景与草稿	不得读取链接目标或写出其内容	app::hierarchy_tests::project_copy::linked_content_is_not_followed	无头操作，UI21 待接界面	scene_ops::tests::copy::linked_content_is_not_followed 通过，界面待验
 Projects	通用	UI21	在长工程名下仍能辨认实际目录	清单位置与工程身份	不得把缩略文字用于读写	app::hierarchy_tests::project_copy::long_project_bar_keeps_the_actual_folder_visible	UI21 待接新入口	待验在长工程名下仍能辨认实际目录
 Projects	通用	UI21	导出前查看长路径中的来源文件夹	清单位置与工程身份	取消不更换当前工程	app::hierarchy_tests::project_copy::long_project_export_shows_the_source_folder	UI21 待接新入口	待验导出前查看长路径中的来源文件夹
 Projects	通用	UI21	工程名称超宽时仍可识别版本	清单位置与工程身份	路径原文不变	app::hierarchy_tests::project_copy::long_project_name_keeps_its_version_when_the_name_itself_is_too_wide	UI21 待接新入口	待验工程名称超宽时仍可识别版本
 Projects	通用	UI21	根据父目录区分最近列表中的同名工程	清单位置与工程身份	不打开另一个同名工程	app::hierarchy_tests::project_copy::long_project_recent_paths_distinguish_same_named_folders	UI21 待接新入口	待验根据父目录区分最近列表中的同名工程
-Copy	通用	UI21	核对嵌套声明与直接引用资源，未修改文件逐字节一致	工程副本、原场景与草稿	副本不得引用原件存储	app::hierarchy_tests::project_copy::nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exact	UI21 待接新入口	待验核对嵌套声明与直接引用资源，未修改文件逐字节一致
+Copy	通用	UI21	核对嵌套声明与直接引用资源，未修改文件逐字节一致	工程副本、原场景与草稿	副本不得引用原件存储	app::hierarchy_tests::project_copy::nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exact	无头操作，UI21 待接界面	scene_ops::tests::copy::nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exact 通过，界面待验
 Projects	通用	UI21	从最近列表打开同名别名并核对持久化记录	清单位置与工程身份	只替换点中的记录	app::hierarchy_tests::project_copy::opening_a_recent_alias_replaces_only_the_clicked_row_on_disk	UI21 待接新入口	待验从最近列表打开同名别名并核对持久化记录
 Copy	通用	UI21	浏览另存目录并选择父级	工程副本、原场景与草稿	取消保留手填路径，预览不写盘	app::hierarchy_tests::projects::copy::choose_a_copy_parent_without_writing_or_overwriting_the_current_path	UI21 待接新入口	待验浏览另存目录并选择父级
 Copy	通用	UI21	按文件核对副本清单、草稿字节数与新身份	工程副本、原场景与草稿	不复制存档、构建和版本库	app::hierarchy_tests::projects::copy::inventory_matches_exact_saved_bytes_and_excludes_user_data	UI21 待接新入口	scene_ops::tests::inventory_matches_exact_saved_bytes_and_excludes_user_data，待验新入口
@@ -327,8 +327,8 @@ Overlay	通用	UI21	三档确认当前场景、改动计数与后续目标	编�
 Projects	通用	UI21	两关分别设置索引与启动入口，重开仍按入口加载	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::build_two_scenes_change_order_and_reopen_by_explicit_entry	UI21 待接新入口	待验两关分别设置索引与启动入口，重开仍按入口加载
 Projects	通用	UI21	三档检查收集关从模板到试玩的反馈	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_at_three_widths	UI21 待接新入口	待验三档检查收集关从模板到试玩的反馈
 Projects	通用	UI21	在空文件夹新建收集关并调整路线、试玩、保存与另存	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_can_be_rearranged_saved_played_and_copied_from_an_empty_folder	UI21 待接新入口	scene_ops::tests::projects::collect_template_creates_distinct_games_with_authored_files，待验新入口
-Projects	通用	UI21	修改星星位置后刷新收集结果，越界时不保存错误进度	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_identifies_a_star_outside_the_play_area_before_saving_progress	UI21 待接新入口	待验修改星星位置后刷新收集结果，越界时不保存错误进度
-Projects	通用	UI21	收集关字体不依赖系统安装	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_labels_are_portable_without_system_fonts	UI21 待接新入口	待验收集关字体不依赖系统安装
+Projects	通用	UI21	修改星星位置后刷新收集结果，越界时不保存错误进度	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_identifies_a_star_outside_the_play_area_before_saving_progress	无头操作，UI21 待接界面	scene_ops::tests::projects::collect_level_identifies_a_star_outside_the_play_area_before_saving_progress 通过，界面待验
+Projects	通用	UI21	收集关字体不依赖系统安装	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::collect::collect_level_labels_are_portable_without_system_fonts	无头操作，UI21 待接界面	scene_ops::tests::projects::collect_level_labels_are_portable_without_system_fonts 通过，界面待验
 Projects	通用	UI21	确认期间目录被占用时不保存原草稿	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::creation::destination_occupied_during_confirmation_preserves_draft	UI21 待接新入口	scene_ops::tests::projects::occupied_folder_cannot_commit_a_draft_or_create_files，待验新入口
 Projects	通用	UI21	检查完整路径与首场景名并就地纠错	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::creation::first_scene_and_absolute_path_are_checked_in_place	UI21 待接新入口	scene_ops::tests::projects::folder_and_template_changes_require_a_fresh_request，待验新入口
 Projects	通用	UI21	选择父目录并输入工程名，改变停靠后仍可创建和重开	工程目录、模板与首场景	预览不创建文件，失败不覆盖原工程	app::hierarchy_tests::projects::creation::new_folder_in_a_selected_parent_survives_docking_and_reopening	UI21 待接新入口	待验选择父目录并输入工程名，改变停靠后仍可创建和重开
@@ -388,15 +388,15 @@ Plugins	分支新增	UI21	提交前重查其他场景和预制体	工程引用�
 Plugins	分支新增	UI21	场景不可读时拒绝解除登记，修复后重新评审	工程引用、草稿、历史与剪贴板	未完成复核不得解除登记，保留文件和草稿	app::hierarchy_tests::registry::removal::native_removal_refuses_unreadable_scene_until_fresh_review	UI21 待接新入口	待 Core 交接，待验场景不可读时拒绝解除登记，修复后重新评审
 Plugins	分支新增	UI21	无引用时只改清单，保留草稿和文件	工程引用、草稿、历史与剪贴板	未完成复核不得解除登记，保留文件和草稿	app::hierarchy_tests::registry::removal::native_removal_unreferenced_only_edits_manifest_preserves_draft_and_files	UI21 待接新入口	待 Core 交接，待验无引用时只改清单，保留草稿和文件
 Plugins	分支新增	UI21	三档查看引用与阻断原因并重验	工程引用、草稿、历史与剪贴板	未完成复核不得解除登记，保留文件和草稿	app::hierarchy_tests::registry::removal::native_removal_usage_at_three_widths	UI21 待接新入口	待 Core 交接，待验三档查看引用与阻断原因并重验
-Play	通用	UI21	用独立 Player 逐步核对 300 步、暂停、单步、恢复和停止	编辑草稿、组件列、脚本和独立轨迹	未授权拒载，禁止运行值写回，停止保留选择和历史	app::hierarchy_tests::native_play::native_plugin_editor_play_matches_player	UI21 待接新入口	play::native_tests::native_plugin_editor_play_matches_player，待验新工具栏
-Play	通用	UI21	坏关失败保留原世界，同场景重开后恢复更新	目标登记、三步轨迹、原生生命周期	首步必须有失败证据，按代际清选择，停止恢复编辑草稿	app::hierarchy_tests::native_play::native_plugin_editor_play_scene_transition	UI21 待接新入口	play::native_tests::native_plugin_editor_play_scene_transition 和 play::scene_tests，待验新入口
+Play	通用	UI21	用独立 Player 逐步核对 300 步、暂停、单步、恢复和停止	编辑草稿、组件列、脚本和独立轨迹	未授权拒载，禁止运行值写回，停止保留选择和历史	app::hierarchy_tests::native_play::native_plugin_editor_play_matches_player	无头试玩，UI21 待接界面	play::native_tests::native_plugin_editor_play_matches_player 与 Player 轨迹一致，工具栏待验
+Play	通用	UI21	坏关失败保留原世界，同场景重开后恢复更新	目标登记、三步轨迹、原生生命周期	首步必须有失败证据，按代际清选择，停止恢复编辑草稿	app::hierarchy_tests::native_play::native_plugin_editor_play_scene_transition	无头试玩，UI21 待接界面	play::native_tests::native_plugin_editor_play_scene_transition 与 Player 轨迹一致，工具栏待验
 Play	通用	UI21	在三档宽度辨认编辑、试玩、暂停和选中的插件字段	运行组件、选区和工具栏	各状态能区分，重开不改工程	app::hierarchy_tests::native_play::native_plugin_editor_play_panel_screenshots	UI21 待接新入口	待验新入口的三档操作和画面
 Scenes	分支新增	UI22	短侧栏中场景按钮仍与对应文件配对	场景清单与未提交顺序	保留原顺序和入口	app::hierarchy_tests::edges::left::left_dock_scene_controls_stay_beside_the_correct_file_in_a_short_group	UI22 待接新入口	待 UI22 复验紧凑布局中的场景按钮与文件配对
 Preferences	原有	UI22	按三档宽度检查工具与导航设置	个人工具设置与场景命令	恢复失败保留本次设置，不写工程	app::hierarchy_tests::personal::personal_tools_at_three_widths	UI22 待接新入口	personal::tool_session_reverts_only_from_valid_saved_values，待复验实际工具操作
 Preferences	原有	UI22	浏览导航、恢复和保存操作	个人工具设置与场景命令	恢复失败保留本次设置，不写工程	app::hierarchy_tests::personal::personal_tools_navigation_and_session_actions_are_visible	UI22 待接新入口	personal::tool_session_reverts_only_from_valid_saved_values，待复验实际工具操作
 Preferences	原有	UI22	重启后以保存的步长吸附手柄	个人工具设置与场景命令	恢复失败保留本次设置，不写工程	app::hierarchy_tests::personal::personal_tools_saved_increment_snaps_the_handle_after_reopening	UI22 待接新入口	personal::tool_session_reverts_only_from_valid_saved_values，待复验实际工具操作
 Preferences	原有	UI22	自定义按键只改变场景命令	个人工具设置与场景命令	恢复失败保留本次设置，不写工程	app::hierarchy_tests::personal::personal_tools_shortcuts_change_only_the_scene_commands	UI22 待接新入口	personal::tool_session_reverts_only_from_valid_saved_values，待复验实际工具操作
-Export Game	原有	UI22	复制工程时保留构建设置与声明，根目录无多余文件	构建配置、独立进程与成品	取消或失败保护配置、草稿和上次成品	app::hierarchy_tests::project_copy::game_export_copy_keeps_settings_and_notices_without_extra_root_files	UI22 待接新入口	待验复制工程时保留构建设置与声明，根目录无多余文件
+Export Game	原有	UI22	复制工程时保留构建设置与声明，根目录无多余文件	构建配置、独立进程与成品	取消或失败保护配置、草稿和上次成品	app::hierarchy_tests::project_copy::game_export_copy_keeps_settings_and_notices_without_extra_root_files	无头操作，UI22 待接界面	scene_ops::tests::copy::game_export_copy_keeps_settings_and_notices_without_extra_root_files 通过，界面待验
 Export Game	原有	UI22	从工程打开导出，未提交草稿阻止发布	构建配置、独立进程与成品	取消或失败保护配置、草稿和上次成品	app::hierarchy_tests::project_copy::game_export_opens_from_the_project_bar_and_protects_drafts	UI22 待接新入口	待验从工程打开导出，未提交草稿阻止发布
 Export Game	原有	UI22	定位缺失引用时尊重锁定的检查对象	构建配置、独立进程与成品	取消或失败保护配置、草稿和上次成品	app::hierarchy_tests::projects::build::build_profile_jump_from_missing_asset	UI22 待接新入口	build_ops::tests，待复验定位、报告和后台操作
 Export Game	原有	UI22	跨场景定位保护草稿，修复引用后拒绝旧定位	构建配置、独立进程与成品	取消或失败保护配置、草稿和上次成品	app::hierarchy_tests::projects::build::build_profile_jump_other_scene_preserves_draft_and_rechecks_repaired_asset	UI22 待接新入口	build_ops::tests，待复验定位、报告和后台操作
@@ -444,7 +444,7 @@ Play Log	原有	UI23	损坏存档报告实际路径并保留运行世界	存档�
 Play Log	原有	UI23	同一脚本跨空槽重复挂载，分别定位第零项和第二项	挂载路径与槽号	不合并不同挂载	app::hierarchy_tests::play_diagnostics::duplicate_script_slots_keep_their_own_location	UI23 待接新入口	待验新入口
 Play Log	原有	UI23	窄栏查看 Lua 来源，空日志仍可调宽	日志与面板宽度	关闭源码恢复原列表	app::hierarchy_tests::play_diagnostics::independent_tabs_narrow_log_links_to_lua_and_can_resize_with_no_events	UI23 待接新入口	待验新入口
 Play Log	原有	UI23	首次挂载错误可折叠搜索，修正后重新挂载	脚本文件和故障历史	清空后不残留已恢复事件	app::hierarchy_tests::play_diagnostics::initial_error_is_folded_searchable_and_recoverable	UI23 待接新入口	待验新入口
-Play Log	原有	UI23	模型与材质故障受容量约束，重开试玩清空	资源诊断与新试玩	不继承上次故障	app::hierarchy_tests::play_diagnostics::model_and_material_errors_are_bounded_and_reset_on_the_next_play	UI23 待接新入口	待验新入口
+Play Log	原有	UI23	模型与材质故障受容量约束，重开试玩清空	资源诊断与新试玩	不继承上次故障	app::hierarchy_tests::play_diagnostics::model_and_material_errors_are_bounded_and_reset_on_the_next_play	无头操作，UI23 待接界面	play_log::tests::model_and_material_errors_are_bounded_and_reset_on_the_next_play 通过，界面待验
 Play Log	原有	UI23	三档检查插件拒载、报错行、重载与停止	拒载记录与 Lua 版本	查看来源不授权，停止保留历史	app::hierarchy_tests::play_diagnostics::play_log_and_source_at_three_widths	UI23 待接新入口	待验新入口
 Play Log	原有	UI23	启动失败不能由另一个钩子成功解除	钩子和故障来源	保留未恢复的启动告警	app::hierarchy_tests::play_diagnostics::recovery::recovery_a_different_hook_cannot_resolve_an_unrepeated_start_failure	UI23 待接新入口	play_log::tests::unresolved_faults_keep_their_slot_hook_and_recovery_step，待验新入口
 Play Log	原有	UI23	三档核对两个挂载独立恢复的先后与步号	脚本挂载与恢复状态	清空保留仍然失效的挂载	app::hierarchy_tests::play_diagnostics::recovery::recovery_at_three_widths	UI23 待接新入口	待验新入口
@@ -844,16 +844,16 @@ Inspector	原有	UI18	构建物理体前报告非法圆柱	实体编号与柱体
 Inspector	原有	UI18	切换形状保留未用字段	形状、半径和半尺寸	一次撤销	app::hierarchy_tests::physics::shape_switch_preserves_unused_fields_and_uses_one_undo	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	尺寸显示消除浮点噪声并保留合法零值	尺寸文本与胶囊半高	格式化不写回	app::hierarchy_tests::physics::show_size_without_float_noise_and_keep_valid_capsule_zero	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	检索和折叠组件后仍可编辑	字段筛选与值	折叠不改值	app::hierarchy_tests::property_search_and_folding_preserve_the_editable_values	UI18 待接新入口	待验新入口
-Inspector	原有	UI18	嵌套内置字段可查看说明	反射字段路径和帮助	只读元数据	app::inspector::help::inspector_mixed_builtin_field_help_covers_nested_fields	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	嵌套内置字段可查看说明	反射字段路径和帮助	只读元数据	app::inspector::help::inspector_mixed_builtin_field_help_covers_nested_fields	无头操作，UI18 待接界面	properties::help::inspector_mixed_builtin_field_help_covers_nested_fields 通过，界面待验
 Inspector	原有	UI18	在原生工程对照属性还原和 MCP 操作	实例字段、预制体来源	撤销恢复原值	app::inspector::tests::project_parity::inspector_prefab_field_revert_matches_mcp_in_a_native_project	UI18 待接新入口	待验新入口
 Import	原有	UI19	只重烘变化的输入并导出独立模型	源模型、材质、缓冲和产物	拒绝输入变化或覆盖文件	app::asset_import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh	UI19 待接新入口	assets_ops::import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh，待验新入口
 Content Browser	原有	UI19	展开、刷新缓存并点选预制体	资源清单与浏览选择	场景保持不变	app::assets_panel::tests::assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	完整扫描并按相同顺序列出内容	目录和文件索引	扫描不创建文件	app::assets_panel::tests::assets_scan_is_complete_deterministic_and_read_only	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	跳过隐藏文件、文件夹与隐藏内容根	Windows 可见属性与扫描范围	不写入隐藏路径	app::assets_panel::tests::assets_skip_windows_hidden_files_directories_and_content_roots	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	检查英文搜索提示及标题按钮不被裁剪	工具栏、剪裁区域	不修改工程	app::assets_panel::tests::english_browser_header_keeps_the_search_hint_and_actions_inside_their_clips	UI19 待接新入口	待验新入口
-Content Browser	原有	UI19	浏览时不创建工程锁文件	工程目录	只读无额外文件	app::assets_panel::tests::inspection_does_not_create_a_project_lock	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	浏览时不创建工程锁文件	工程目录	只读无额外文件	app::assets_panel::tests::inspection_does_not_create_a_project_lock	无头操作，UI19 待接界面	scene_ops::tests::inspection_does_not_create_a_project_lock 通过，界面待验
 Content Browser	原有	UI19	按标识还原选中的预制体实例	预制体来源和目标实例	不影响其他实例	app::assets_panel::tests::prefab_revert_resolves_guid_and_targets_only_the_selected_instance	UI19 待接新入口	待验新入口
-Content Browser	原有	UI19	同一时刻打开不同工程不得混用资产	工程根与资源清单	切换后丢弃旧结果	app::assets_panel::tests::projects_opened_on_one_clock_tick_do_not_mix_assets	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	同一时刻打开不同工程不得混用资产	工程根与资源清单	切换后丢弃旧结果	app::assets_panel::tests::projects_opened_on_one_clock_tick_do_not_mix_assets	无头操作，UI19 待接界面	scene_ops::tests::projects_opened_on_one_clock_tick_do_not_mix_assets 通过，界面待验
 Content Browser	原有	UI19	按当前工程解析模型标识并显示	视口资源与模型索引	不沿用其他工程的模型	app::assets_panel::tests::viewport_resolves_guid_models_from_the_open_project	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	修复损坏模型后刷新重试缩略图	模型文件、预览缓存	只读不补写侧车	app::assets_panel::tests::views::asset_browser_broken_thumbnail_retries_after_refresh	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	离屏截图等到可见的四张材质色块就绪	后台预览和可见像素	不写工程	app::assets_panel::tests::views::asset_browser_cli_waits_for_visible_thumbnails	UI19 待接新入口	待验新入口
@@ -911,5 +911,5 @@ Model Preview	原有	UI20	改变三角形提交顺序仍显示相同立方体表
 Model Preview	原有	UI20	旋转无索引狐狸模型能看到不同贴图区域	顶点、纹理与投影像素	不写模型	app::resource_picker::geometry::tests::rotating_textured_fox_changes_preview_without_indices	UI20 待接新入口	assets_ops::geometry::tests::rotating_textured_fox_changes_preview_without_indices，待验新入口
 Audio Mixer	分支新增	UI20	核对实际合并后的混音块和静音电平	混音块、总线和测量结果	静音不残留旧电平	app::windows::mixer::bus_monitor_measures_combined_block_including_silence	UI20 待接新入口	待验新入口
 S6	原有	UI24	五万实体场景中选择、改名、撤销、重做并绘制视口	场景哈希、目标字段、帧与视口	最后撤销回到初始世界	app::editor_city_tests::editor_city_50k	反射字段事务，UI24 待接实窗与视口	city::city_50k_reflected_edits_and_history 与 city::same_name_cannot_redirect_a_pending_city_edit 通过，原版改名失败保留
-S6	原有	UI24	独立生成五万实体工程，连续打开五次	清单、层级、实体数和世界哈希	每次读取与初始世界相同	app::editor_city_tests::editor_city_50k_project_open	工程打开，待 Core 核对层级刷新	city::city_50k_project_open_preserves_saved_meshes 失败，待位置恢复后复测连续五次打开
+S6	原有	UI24	独立生成五万实体工程，连续打开五次	清单、层级、实体数和世界哈希	每次读取与初始世界相同	app::editor_city_tests::editor_city_50k_project_open	工程打开，待 Core 核对层级刷新	city::city_50k_project_open_preserves_saved_meshes 失败，修复后复测 city_bench::editor_city_50k_project_open
 S6	分支新增	UI24	复制远隔网格并成组变换	五万实体、复制目标与变换	逐次撤销恢复原世界，清空编辑历史，已分配的三个编号不回收	app::editor_city_tests::scene_group_s6_detached_meshes_and_single_undo	UI24 待接新入口	依赖 Core 多选变换，UI24 待复验

@@ -247,3 +247,50 @@ fn unresolved_faults_keep_their_slot_hook_and_recovery_step() {
     let _ = state.step();
     assert_eq!(state.play_log.error_count(), 1);
 }
+
+#[test]
+fn model_and_material_errors_are_bounded_and_reset_on_the_next_play() {
+    use xgc_world::{AudioSource, Material, MeshRenderer, World};
+    let mut world = World::new();
+    world.spawn((
+        MeshRenderer {
+            model: "builtin://cube".into(),
+        },
+        Material::default(),
+    ));
+    world.spawn((
+        MeshRenderer {
+            model: "lost.glb".into(),
+        },
+        Material {
+            asset: "lost.mat".into(),
+            ..Default::default()
+        },
+    ));
+    let mut state = EditorState::new(world);
+    state.play(Default::default()).unwrap();
+    assert_eq!(state.play_log.entries.len(), 2);
+    for ((step, issue), path) in state.play_log.entries.iter().zip(["lost.glb", "lost.mat"]) {
+        assert_eq!(*step, 0);
+        assert_eq!(issue.reference, path);
+        assert!(issue.binding(&state).is_some());
+    }
+    state.stop();
+    for _ in 0..260 {
+        state.world.spawn((AudioSource {
+            clip: "missing.wav".into(),
+            ..Default::default()
+        },));
+    }
+    state.play(Default::default()).unwrap();
+    assert_eq!(state.play_log.entries.len(), 256);
+    assert!(state
+        .play_log
+        .entries
+        .iter()
+        .all(|(_, issue)| issue.reference == "missing.wav"));
+    state.stop();
+    state.world = World::new();
+    state.play(Default::default()).unwrap();
+    assert!(state.play_log.entries.is_empty());
+}

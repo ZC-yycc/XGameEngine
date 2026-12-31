@@ -2,7 +2,7 @@
 use super::{EditorState, Issue, Kind};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Source {
+pub enum Source {
     #[default]
     All,
     Scripts,
@@ -12,7 +12,7 @@ pub(crate) enum Source {
 }
 
 impl Source {
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::All => "All sources",
             Self::Scripts => "Scripts",
@@ -33,13 +33,13 @@ impl Source {
 }
 
 #[derive(Default)]
-pub(crate) struct Filter {
+pub struct Filter {
     pub query: String,
     pub source: Source,
     pub errors: Option<bool>,
 }
 
-pub(crate) struct Row<'a> {
+pub struct Row<'a> {
     pub issue: &'a Issue,
     pub location: String,
     pub path: String,
@@ -135,7 +135,7 @@ impl Filter {
     }
 }
 
-pub(crate) struct LinkPress {
+pub struct LinkPress {
     time: f64,
     source: bool,
     location: String,
@@ -143,7 +143,7 @@ pub(crate) struct LinkPress {
 }
 
 impl Row<'_> {
-    pub(crate) fn press(&self, time: f64, source: bool) -> LinkPress {
+    pub fn press(&self, time: f64, source: bool) -> LinkPress {
         LinkPress {
             time,
             source,
@@ -155,7 +155,7 @@ impl Row<'_> {
 
 impl LinkPress {
     // 同一条日志有实体和源码两个目标。反向时间、跨行或换目标都要重新计次。
-    pub(crate) fn activates(&self, row: &Row<'_>, source: bool, now: f64, delay: f64) -> bool {
+    pub fn activates(&self, row: &Row<'_>, source: bool, now: f64, delay: f64) -> bool {
         (0.0..=delay).contains(&(now - self.time))
             && self.source == source
             && self.location == row.location

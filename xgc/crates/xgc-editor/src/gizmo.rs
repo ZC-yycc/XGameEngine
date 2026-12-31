@@ -7,7 +7,7 @@ use xgc_world::World;
 type Point = [f32; 2];
 
 /// 返回相对视口左上角的位置。只裁剪深度，横跨视口边缘的线由绘制方裁剪。
-pub(crate) fn project(mvp: Mat4, [x, y, z]: [f32; 3], size: Point) -> Option<Point> {
+pub fn project(mvp: Mat4, [x, y, z]: [f32; 3], size: Point) -> Option<Point> {
     let [x, y, z, w] = transform_point(mvp, [x, y, z, 1.]);
     if !size.iter().all(|d| d.is_finite() && *d > 0.)
         || !w.is_finite()
@@ -57,13 +57,13 @@ enum Motion {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Handle {
+pub struct Handle {
     pub axis: Option<usize>,
     motion: Motion,
 }
 
 impl Handle {
-    pub(crate) fn delta(self, from: Point, to: Point) -> f32 {
+    pub fn delta(self, from: Point, to: Point) -> f32 {
         match self.motion {
             Motion::Linear(direction) => dot(sub(to, from), direction),
             Motion::Ring { origin, u, v } => {
@@ -79,21 +79,21 @@ impl Handle {
     }
 }
 
-pub(crate) struct Drag {
+pub struct Drag {
     pub preview: TransformDrag,
     pub handle: Handle,
     pub last: Point,
 }
 
 /// 主视口、辅助线、图标、描边和相机预览都不能继续展示过期的拖动结果。
-pub(crate) fn scene_world<'a>(state: &'a EditorState, drag: Option<&'a Drag>) -> &'a World {
+pub fn scene_world<'a>(state: &'a EditorState, drag: Option<&'a Drag>) -> &'a World {
     drag.filter(|drag| drag.preview.current(state))
         .map_or_else(|| state.world(), |drag| drag.preview.world())
 }
 
 impl Drag {
     /// 最后的指针位置可能来自松键后的悬停。松键采样一旦存在，它就是手势终点。
-    pub(crate) fn update(
+    pub fn update(
         &mut self,
         cursor: Option<Point>,
         released_at: Option<Point>,
@@ -108,7 +108,7 @@ impl Drag {
     }
 }
 
-pub(crate) enum Guide<'a> {
+pub enum Guide<'a> {
     Axis {
         axis: usize,
         start: Point,
@@ -125,7 +125,7 @@ pub(crate) enum Guide<'a> {
 }
 
 impl Gizmo {
-    pub(crate) fn guides(
+    pub fn guides(
         &self,
         view: Mat4,
         min: Point,

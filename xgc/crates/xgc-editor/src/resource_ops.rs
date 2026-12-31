@@ -13,12 +13,12 @@ use xgc_reflect::{Component, ComponentId, Value};
 use xgc_render::{MaterialAsset, Mesh};
 use xgc_world::{AudioSource, ComponentData, Material, MeshRenderer, Name, Script, WorldData};
 mod origins;
-pub(crate) mod selection;
+pub mod selection;
 #[cfg(test)]
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub(crate) enum Binding {
+pub enum Binding {
     Model,
     Material,
     Audio,
@@ -121,7 +121,7 @@ impl Binding {
 }
 
 #[derive(Default)]
-pub(crate) struct Library {
+pub struct Library {
     files: BTreeMap<String, Result<String, String>>,
     guids: BTreeMap<String, String>,
     // 按清单顺序通过项目读取入口一次性解析，绘制面板时不访问磁盘。
@@ -217,7 +217,7 @@ fn matches_type(slot: Binding, path: &str) -> bool {
 }
 
 #[derive(PartialEq)]
-pub(crate) enum Preview {
+pub enum Preview {
     Material(MaterialAsset),
     Model(Box<Mesh>),
     Script(Box<ScriptPreview>),
@@ -225,7 +225,7 @@ pub(crate) enum Preview {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct AudioPreview {
+pub struct AudioPreview {
     pub clip: std::sync::Arc<xgc_sim::AudioClip>,
     pub peaks: Vec<f32>,
 }
@@ -248,7 +248,7 @@ impl AudioPreview {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct ScriptPreview {
+pub struct ScriptPreview {
     pub source: String,
     pub lines: Vec<usize>,
     pub error: Option<xgc_base::Diagnostic>,
@@ -296,7 +296,7 @@ fn identity(root: &Path, path: &str, catalog: &AssetCatalog) -> Result<String, S
 }
 
 #[derive(Clone)]
-pub(crate) struct Usage {
+pub struct Usage {
     pub slot: Binding,
     pub source: String,
     pub entity: EntityId,
@@ -326,7 +326,7 @@ impl Usage {
 }
 
 #[derive(Default)]
-pub(crate) struct References {
+pub struct References {
     // 空键收集未解析的引用，实际项目相对路径总是非空。
     by_path: BTreeMap<String, Vec<Usage>>,
     pub errors: Vec<String>,
@@ -508,12 +508,12 @@ impl References {
 }
 
 impl EditorState {
-    pub(crate) fn material(&self, id: EntityId) -> Option<&Material> {
+    pub fn material(&self, id: EntityId) -> Option<&Material> {
         self.world().get(self.world().key(id)?)
     }
 
     /// 当前关卡看草稿，不能再叠一份上次保存的数据。其他场景与预制体只读加载。
-    pub(crate) fn resource_references(
+    pub fn resource_references(
         &self,
         slot: Binding,
         library: &Library,
@@ -610,13 +610,13 @@ impl EditorState {
         report
     }
 
-    pub(crate) fn preview_resource(&self, slot: Binding, path: &str) -> Result<Preview, String> {
+    pub fn preview_resource(&self, slot: Binding, path: &str) -> Result<Preview, String> {
         let root = self.project_root().ok_or("No project open")?;
         Self::read_preview(root, slot, path)
     }
 
     // 缩略图线程只接收根目录和相对路径，复用正式选择器的可见性及外部依赖校验。
-    pub(crate) fn read_preview(root: &Path, slot: Binding, path: &str) -> Result<Preview, String> {
+    pub fn read_preview(root: &Path, slot: Binding, path: &str) -> Result<Preview, String> {
         if slot == Binding::Model && path.starts_with("builtin://") {
             return xgc_render::builtin_mesh(path)
                 .map(|m| Preview::Model(Box::new(m)))

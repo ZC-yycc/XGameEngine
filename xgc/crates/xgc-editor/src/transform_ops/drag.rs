@@ -9,14 +9,14 @@ type Triple = [f32; 3];
 const BASIS: [Triple; 3] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GizmoMode {
+pub enum GizmoMode {
     Translate,
     Rotate,
     Scale,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Gizmo {
+pub struct Gizmo {
     pub center: Triple,
     pub axes: [Triple; 3],
     pub length: f32,
@@ -25,7 +25,7 @@ pub(crate) struct Gizmo {
 }
 
 impl Gizmo {
-    pub(crate) fn new(
+    pub fn new(
         mode: GizmoMode,
         local: bool,
         start: GlobalTransform,
@@ -52,7 +52,7 @@ impl Gizmo {
     }
 }
 
-pub(crate) struct TransformDrag {
+pub struct TransformDrag {
     world: World,
     context: Arc<()>,
     revision: u64,
@@ -66,7 +66,7 @@ pub(crate) struct TransformDrag {
 }
 
 impl TransformDrag {
-    pub(crate) fn begin(
+    pub fn begin(
         state: &EditorState,
         entity: EntityId,
         shape: Gizmo,
@@ -107,19 +107,19 @@ impl TransformDrag {
         })
     }
 
-    pub(crate) fn shape(&self) -> Gizmo {
+    pub fn shape(&self) -> Gizmo {
         self.shape
     }
 
-    pub(crate) fn applied(&self) -> f32 {
+    pub fn applied(&self) -> f32 {
         self.applied
     }
 
-    pub(crate) fn world(&self) -> &World {
+    pub fn world(&self) -> &World {
         &self.world
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         Arc::ptr_eq(&self.context, &state.edit_context)
             && !state.is_playing()
             && state.selected() == Some(self.entity)
@@ -196,7 +196,7 @@ impl TransformDrag {
     }
 
     /// 输入层只传轴向增量。先累计再吸附，不能把连续的小步舍入掉。
-    pub(crate) fn update(&mut self, delta: f32, step: Option<f32>) -> Result<(), String> {
+    pub fn update(&mut self, delta: f32, step: Option<f32>) -> Result<(), String> {
         let amount = self.amount + delta;
         let value = self.target(amount, step);
         if !amount.is_finite() || !value.is_finite() {
@@ -219,7 +219,7 @@ impl TransformDrag {
         Ok(())
     }
 
-    pub(crate) fn commit(self, state: &mut EditorState) -> Result<(), String> {
+    pub fn commit(self, state: &mut EditorState) -> Result<(), String> {
         if !self.current(state) {
             return Err("Transform canceled".into());
         }

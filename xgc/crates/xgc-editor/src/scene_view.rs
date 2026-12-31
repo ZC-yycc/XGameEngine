@@ -9,10 +9,10 @@ use xgc_world::World;
 
 #[cfg(test)]
 pub(crate) mod first_frame;
-pub(crate) mod flags;
+pub mod flags;
 mod guides;
-pub(crate) mod lens;
-pub(crate) mod picking;
+pub mod lens;
+pub mod picking;
 #[cfg(test)]
 mod tests;
 
@@ -24,13 +24,13 @@ struct Focus {
 }
 
 #[derive(Default, Clone, Copy)]
-pub(crate) struct Grid {
+pub struct Grid {
     pub visible: bool,
     pub normal: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) struct Pose {
+pub struct Pose {
     pub center: [f32; 3],
     pub radius: f32,
     pub yaw: f32,
@@ -40,13 +40,13 @@ pub(crate) struct Pose {
 }
 
 #[derive(Clone)]
-pub(crate) struct Orbit {
+pub struct Orbit {
     pending_focus: Option<Focus>,
     pub(crate) pose: Pose,
     previous: Vec<Pose>,
     next: Vec<Pose>,
-    pub(crate) grid: Grid,
-    pub(crate) shading: xgc_render::SceneShading,
+    pub grid: Grid,
+    pub shading: xgc_render::SceneShading,
 }
 
 impl Orbit {
@@ -59,14 +59,14 @@ impl Orbit {
             self.next.clear();
         }
     }
-    pub(crate) fn has_previous(&self) -> bool {
+    pub fn has_previous(&self) -> bool {
         !self.previous.is_empty()
     }
-    pub(crate) fn has_next(&self) -> bool {
+    pub fn has_next(&self) -> bool {
         !self.next.is_empty()
     }
 
-    pub(crate) fn revisit(&mut self, forward: bool) {
+    pub fn revisit(&mut self, forward: bool) {
         let (from, to) = if forward {
             (&mut self.next, &mut self.previous)
         } else {
@@ -78,14 +78,14 @@ impl Orbit {
         }
     }
 
-    pub(crate) fn reset(&mut self, world: &World) {
+    pub fn reset(&mut self, world: &World) {
         let old = self.pose;
         self.pose = Self::from_world(world).pose;
         self.pending_focus = None;
         self.remember(old);
     }
 
-    pub(crate) fn projection(&self) -> &'static str {
+    pub fn projection(&self) -> &'static str {
         if self.pose.ortho {
             "Orthographic"
         } else {
@@ -93,13 +93,13 @@ impl Orbit {
         }
     }
 
-    pub(crate) fn toggle_projection(&mut self) {
+    pub fn toggle_projection(&mut self) {
         let before = self.pose;
         self.pose.ortho = !self.pose.ortho;
         self.remember(before);
     }
 
-    pub(crate) fn align(&mut self, axis: usize, sign: f32) {
+    pub fn align(&mut self, axis: usize, sign: f32) {
         let before = self.pose;
         self.pending_focus = None;
         self.pose.ortho = true;
@@ -112,7 +112,7 @@ impl Orbit {
         self.remember(before);
     }
 
-    pub(crate) fn focus_selection(&mut self, state: &EditorState) {
+    pub fn focus_selection(&mut self, state: &EditorState) {
         let selection = state.selection();
         self.pending_focus = (!state.is_playing() && !selection.is_empty()).then(|| Focus {
             selection,
@@ -121,7 +121,7 @@ impl Orbit {
         });
     }
 
-    pub(crate) fn focus_bounds(
+    pub fn focus_bounds(
         &mut self,
         state: &EditorState,
         id: EntityId,
@@ -135,7 +135,7 @@ impl Orbit {
     }
 
     /// 进入试玩只记下已显示的机位，不能把未处理的动作还给另一份世界。
-    pub(crate) fn bookmark(&self) -> Self {
+    pub fn bookmark(&self) -> Self {
         Self {
             pending_focus: None,
             ..self.clone()
@@ -143,7 +143,7 @@ impl Orbit {
     }
 
     /// 从斜后方观察镜头。远裁剪面通常远超场景尺寸，按当前构图距离取景。
-    pub(crate) fn inspect_camera(&mut self, eye: [f32; 3], forward: [f32; 3]) {
+    pub fn inspect_camera(&mut self, eye: [f32; 3], forward: [f32; 3]) {
         let before = self.pose;
         self.pose.ortho = false;
         let distance = eye.iter().map(|v| v * v).sum::<f32>().sqrt().max(3.);
@@ -237,7 +237,7 @@ impl Orbit {
         }
     }
 
-    pub(crate) fn pan(&mut self, [dx, dy]: [f32; 2], height: f32) {
+    pub fn pan(&mut self, [dx, dy]: [f32; 2], height: f32) {
         let [right, up, _] = self.axes();
         self.navigate(|pose| {
             let units = 2. * pose.radius * (pose.fov / 2.).tan() / height.max(1.);
@@ -247,7 +247,7 @@ impl Orbit {
         });
     }
 
-    pub(crate) fn turn(&mut self, [dx, dy]: [f32; 2], speed: f32, invert_y: bool) {
+    pub fn turn(&mut self, [dx, dy]: [f32; 2], speed: f32, invert_y: bool) {
         self.navigate(|pose| {
             let speed = speed * 0.008;
             let dy = if invert_y { -dy } else { dy };
@@ -256,14 +256,14 @@ impl Orbit {
         });
     }
 
-    pub(crate) fn zoom(&mut self, scroll: f32, speed: f32) {
+    pub fn zoom(&mut self, scroll: f32, speed: f32) {
         self.navigate(|pose| {
             pose.radius = (pose.radius * (-scroll * 0.002 * speed).exp()).clamp(0.1, 10000.);
         });
     }
 
     /// 近景下缩短一米长的手柄。按轴心的实际深度换算，模型轴心可以偏离取景中心。
-    pub(crate) fn handle_length(&self, mvp: Mat4, [x, y, z]: [f32; 3], height: f32) -> f32 {
+    pub fn handle_length(&self, mvp: Mat4, [x, y, z]: [f32; 3], height: f32) -> f32 {
         let depth = if self.pose.ortho {
             self.pose.radius
         } else {
@@ -299,7 +299,7 @@ impl Orbit {
     }
 
     /// 停靠布局未给出有效尺寸时继续等待。仅在真正取景时索取完整层级，避免每帧构造树。
-    pub(crate) fn apply_focus<'a>(
+    pub fn apply_focus<'a>(
         &mut self,
         state: &EditorState,
         renderer: &mut Renderer,

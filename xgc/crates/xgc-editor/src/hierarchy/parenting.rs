@@ -5,7 +5,7 @@ use xgc_base::EntityId;
 use xgc_world::{Parent, World};
 
 #[derive(Clone)]
-pub(crate) struct Moving {
+pub struct Moving {
     source: EntityId,
     selection: Vec<EntityId>,
     context: Arc<()>,
@@ -14,7 +14,7 @@ pub(crate) struct Moving {
 }
 
 impl Moving {
-    pub(crate) fn begin(state: &EditorState, source: EntityId) -> Self {
+    pub fn begin(state: &EditorState, source: EntityId) -> Self {
         Self {
             source,
             selection: state.selection(),
@@ -25,7 +25,7 @@ impl Moving {
     }
 
     /// 重选同号实体或撤销到相同修订时，先前手势不能恢复。只对完整选区提交。
-    pub(crate) fn commit(
+    pub fn commit(
         self,
         state: &mut EditorState,
         target: Option<EntityId>,
@@ -55,7 +55,7 @@ impl Moving {
 
 impl EditorState {
     /// 属性面板与拖动共用同一父级计划。只在拖动成功时由调用方更新选区。
-    pub(crate) fn reparent(
+    pub fn reparent(
         &mut self,
         selection: &[EntityId],
         target: Option<EntityId>,
@@ -81,22 +81,22 @@ struct Visit {
     generation: Option<u64>,
 }
 
-pub(crate) fn parent(world: &World, child: EntityId) -> Option<EntityId> {
+pub fn parent(world: &World, child: EntityId) -> Option<EntityId> {
     let id = world.get::<Parent>(world.key(child)?)?.entity;
     (id != child && world.key(id).is_some()).then_some(id)
 }
 
 #[derive(Default)]
-pub(crate) struct ParentTrail {
+pub struct ParentTrail {
     visits: Vec<Visit>,
 }
 
 impl ParentTrail {
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.visits.clear();
     }
 
-    pub(crate) fn up(&mut self, state: &mut EditorState, fields: &mut String) -> bool {
+    pub fn up(&mut self, state: &mut EditorState, fields: &mut String) -> bool {
         let Some(child) = state.selected() else {
             return false;
         };
@@ -117,7 +117,7 @@ impl ParentTrail {
         true
     }
 
-    pub(crate) fn back(&mut self, state: &mut EditorState) -> Option<String> {
+    pub fn back(&mut self, state: &mut EditorState) -> Option<String> {
         if !self.back_available(state) {
             return None;
         }
@@ -126,7 +126,7 @@ impl ParentTrail {
         Some(visit.fields)
     }
 
-    pub(crate) fn back_available(&mut self, state: &EditorState) -> bool {
+    pub fn back_available(&mut self, state: &EditorState) -> bool {
         if self.visits.last().is_some_and(|visit| {
             visit.generation != state.play_scene_generation()
                 || Some(visit.parent) != state.selected()

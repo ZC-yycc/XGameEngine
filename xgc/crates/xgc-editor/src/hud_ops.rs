@@ -8,8 +8,8 @@ use xgc_world::{UiElement, UiLayout, UiLayoutTree, World};
 
 mod drag;
 mod probe;
-pub(crate) use drag::{Drag, Handle, View};
-pub(crate) use probe::Probe;
+pub use drag::{Drag, Handle, View};
+pub use probe::Probe;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -41,12 +41,12 @@ impl Source {
     }
 }
 
-pub(crate) fn element(world: &World, id: EntityId) -> Option<&UiElement> {
+pub fn element(world: &World, id: EntityId) -> Option<&UiElement> {
     let key = world.key(id)?;
     world.has::<UiLayout>(key).then(|| world.get(key))?
 }
 
-pub(crate) fn load_text(state: &EditorState, language: Language) -> Result<GameText, String> {
+pub fn load_text(state: &EditorState, language: Language) -> Result<GameText, String> {
     if state.asset_root().is_none() {
         return Ok(GameText {
             language,
@@ -65,7 +65,7 @@ pub(crate) fn load_text(state: &EditorState, language: Language) -> Result<GameT
 }
 
 // 只显示项目提供的译文。单语工程也要正确标出预览的实际语言。
-pub(crate) fn preview_languages(text: &mut GameText) -> Vec<Language> {
+pub fn preview_languages(text: &mut GameText) -> Vec<Language> {
     let languages: Vec<_> = Language::ALL
         .into_iter()
         .filter(|lang| {
@@ -94,7 +94,7 @@ fn preview_uses_an_authored_language_even_without_an_english_entry() {
     assert_eq!(text.display("loc://city").unwrap(), "東京");
 }
 
-pub(crate) fn hit(tree: &UiLayoutTree, world: &World, point: [f32; 2]) -> Option<EntityId> {
+pub fn hit(tree: &UiLayoutTree, world: &World, point: [f32; 2]) -> Option<EntityId> {
     let inside = |r: [f32; 4]| {
         (0..2).all(|i| r[i + 2] > 0. && point[i] >= r[i] && point[i] <= r[i] + r[i + 2])
     };
@@ -105,7 +105,7 @@ pub(crate) fn hit(tree: &UiLayoutTree, world: &World, point: [f32; 2]) -> Option
         .last()
 }
 
-pub(crate) fn geometry_issue(layout: UiLayout, size: [u32; 2]) -> Option<&'static str> {
+pub fn geometry_issue(layout: UiLayout, size: [u32; 2]) -> Option<&'static str> {
     let r = layout.rect;
     let within = |region: [f32; 4]| {
         (0..2).all(|i| r[i] >= region[i] && r[i] + r[i + 2] <= region[i] + region[i + 2])

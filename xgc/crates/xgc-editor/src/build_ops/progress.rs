@@ -8,7 +8,7 @@ use std::{
 };
 use xgc_host::build_progress::{Audit, Event, Stage, PREFIX};
 
-pub(crate) struct Job {
+pub struct Job {
     pub(super) worker: JoinHandle<Result<Outcome, String>>,
     receive: Receiver<Stage>,
     current: Option<Stage>,
@@ -42,7 +42,7 @@ impl Job {
         }
     }
 
-    pub(crate) fn stage(&mut self) -> Option<Stage> {
+    pub fn stage(&mut self) -> Option<Stage> {
         if let Some(stage) = self.receive.try_iter().last() {
             self.current = Some(stage);
         }
@@ -50,13 +50,11 @@ impl Job {
     }
 }
 #[derive(Default)]
-pub(crate) struct Progress {
+pub struct Progress {
     checked: bool,
     invalid: bool,
-    pub(crate) stages: Vec<Stage>,
-    pub(crate) audit: Audit,
-    pub(crate) show_resolved: bool,
-    pub(crate) selected: Option<usize>,
+    pub stages: Vec<Stage>,
+    pub audit: Audit,
 }
 
 fn read_events(

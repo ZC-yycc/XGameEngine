@@ -334,3 +334,37 @@ fn pins_merge_across_sessions_follow_relocation_and_outlive_the_recent_limit() {
     assert!(restored.is_pinned(&moved) && !restored.is_pinned(&b));
     assert_eq!(restored.roots().len(), 11);
 }
+
+#[test]
+fn collect_level_identifies_a_star_outside_the_play_area_before_saving_progress() {
+    let tmp = Scratch::new();
+    let root = tmp.0.join("目标越界");
+    let state = &mut create(&root, Template::Collect);
+    let star = state
+        .entities()
+        .into_iter()
+        .find(|row| row.name == "Star.2")
+        .unwrap()
+        .id;
+    state.set_entity_position(star, [0., 15., 0.]).unwrap();
+    state.play(Default::default()).unwrap();
+    let _ = state.advance_play(std::time::Duration::from_millis(60));
+    let found = state.play_log.entries.iter().any(|(_, issue)| {
+        issue.message.contains("Star.2") && issue.message.contains("2.7") && issue.line.is_some()
+    });
+    assert!(found, "Play 诊断应包含越界的目标名、范围和脚本行号");
+    state.stop();
+    assert_eq!(state.entity_position(star).unwrap(), [0., 15., 0.]);
+}
+
+#[test]
+fn collect_level_labels_are_portable_without_system_fonts() {
+    use xgc_render::{FontAtlas, GlyphCoverage};
+    for ch in include_str!("../project/locales.ron").chars() {
+        assert_eq!(
+            FontAtlas::coverage(ch),
+            GlyphCoverage::Bundled,
+            "缺少 {ch:?}"
+        );
+    }
+}

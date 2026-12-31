@@ -1,5 +1,5 @@
 //! 后台导入只读源文件，在当前会话内一次接收整批结果。取消或切换工程后停止派发下一项。
-pub(crate) mod library;
+pub mod library;
 #[cfg(test)]
 mod tests;
 use crate::{AssetKind, EditorState};
@@ -21,7 +21,7 @@ struct Task {
 }
 
 #[derive(Default)]
-pub(crate) struct Session {
+pub struct Session {
     pub(crate) indexed: bool,
     pub(crate) files: Vec<String>,
     pub(crate) items: BTreeMap<String, Item>,
@@ -32,17 +32,17 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn progress(&self) -> Option<(usize, usize)> {
+    pub fn progress(&self) -> Option<(usize, usize)> {
         self.task
             .as_ref()
             .map(|t| (t.completed.load(Ordering::Relaxed), t.total))
     }
 
-    pub(crate) fn cancel(&mut self) {
+    pub fn cancel(&mut self) {
         self.task = None;
     }
 
-    pub(crate) fn start(
+    pub fn start(
         &mut self,
         root: &Path,
         all: bool,
@@ -91,7 +91,7 @@ impl Session {
         Ok(())
     }
 
-    pub(crate) fn poll(&mut self) -> Result<bool, &'static str> {
+    pub fn poll(&mut self) -> Result<bool, &'static str> {
         let Some(task) = &self.task else {
             return Ok(false);
         };
@@ -108,7 +108,7 @@ impl Session {
         self.task = None;
         result
     }
-    pub(crate) fn scan(&mut self, state: &EditorState) {
+    pub fn scan(&mut self, state: &EditorState) {
         self.cancel();
         let scan = state.browser_assets();
         self.indexed = true;
@@ -142,7 +142,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.cancel();
         for item in self.items.values_mut() {
             item.invalidate();

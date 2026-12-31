@@ -2,7 +2,7 @@
 use super::{AssetEntry, AssetKind};
 use std::collections::{BTreeSet, HashMap};
 
-pub(crate) fn parent(path: &str) -> &str {
+pub fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |p| p.0)
 }
 
@@ -35,7 +35,7 @@ fn distinguish(files: &[AssetEntry]) -> HashMap<String, String> {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct Filter {
+pub struct Filter {
     query: String,
     folder: String,
     kinds: BTreeSet<AssetKind>,
@@ -43,7 +43,7 @@ pub(crate) struct Filter {
 }
 
 impl Filter {
-    pub(crate) fn new(
+    pub fn new(
         folder: &str,
         kinds: &BTreeSet<AssetKind>,
         query: &str,
@@ -57,7 +57,7 @@ impl Filter {
         }
     }
 
-    pub(crate) fn matches(&self, path: &str, kind: AssetKind) -> bool {
+    pub fn matches(&self, path: &str, kind: AssetKind) -> bool {
         if let Some(visit) = &self.visit {
             return path == visit;
         }
@@ -71,21 +71,21 @@ impl Filter {
 }
 
 #[derive(Default)]
-pub(crate) struct Listing {
+pub struct Listing {
     filter: Option<Filter>,
-    pub(crate) rows: Vec<usize>,
-    pub(crate) labels: HashMap<String, String>,
+    pub rows: Vec<usize>,
+    pub labels: HashMap<String, String>,
 }
 
 impl Listing {
-    pub(crate) fn new(files: &[AssetEntry]) -> Self {
+    pub fn new(files: &[AssetEntry]) -> Self {
         Self {
             labels: distinguish(files),
             ..Default::default()
         }
     }
 
-    pub(crate) fn update(&mut self, files: &[AssetEntry], key: Filter) {
+    pub fn update(&mut self, files: &[AssetEntry], key: Filter) {
         if self.filter.as_ref() == Some(&key) {
             return;
         }

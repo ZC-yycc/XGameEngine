@@ -1,7 +1,7 @@
 //! 诊断只跟随当前工程，独立于 Play 世界、作者历史和磁盘文件。
-pub(crate) mod filter;
-pub(crate) mod plugins;
-pub(crate) mod source;
+pub mod filter;
+pub mod plugins;
+pub mod source;
 #[cfg(test)]
 mod tests;
 use crate::{resource_ops::Binding, EditorState, PlaySession};
@@ -12,7 +12,7 @@ use xgc_host::{ScriptNotice, ScriptPhase};
 use xgc_world::{AudioSource, Material, MeshRenderer, Script, World};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Kind {
+pub enum Kind {
     Plugin,
     Startup,
     Missing(Binding),
@@ -45,7 +45,7 @@ impl Kind {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct ScriptEvent {
+pub struct ScriptEvent {
     pub slot: Option<usize>,
     pub active: Option<String>,
     pub attempted: Option<String>,
@@ -79,7 +79,7 @@ impl ScriptEvent {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Issue {
+pub struct Issue {
     pub script: Option<Box<ScriptEvent>>,
     pub scene: String,
     pub kind: Kind,
@@ -124,7 +124,7 @@ impl Issue {
 }
 
 #[derive(Default)]
-pub(crate) struct PlayLog {
+pub struct PlayLog {
     pub entries: VecDeque<(u64, Issue)>,
     // 切场读取由宿主在步末回调。失败不终止当前世界，在本步收集时归到发起请求的场景。
     pub(super) scene_errors: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
@@ -259,7 +259,7 @@ impl PlayLog {
     }
 
     /// 步号从 1 起算，启动时为 0，步间重载沿用刚完成的步号。
-    pub fn collect<T>(&mut self, session: &mut PlaySession, result: &Result<T, String>) {
+    pub(crate) fn collect<T>(&mut self, session: &mut PlaySession, result: &Result<T, String>) {
         let mut recorded = false;
         for notice in session.runner.drain_script_notices() {
             recorded |= Kind::Script(notice.phase).error();
@@ -400,7 +400,7 @@ impl PlayLog {
 
 impl EditorState {
     /// 暂停仍保留上次成功装载的版本。切场或挂载失效后不再提示旧世界的故障。
-    pub(crate) fn running_previous_script(&self) -> Option<(&u64, &Issue, &ScriptEvent)> {
+    pub fn running_previous_script(&self) -> Option<(&u64, &Issue, &ScriptEvent)> {
         self.play.as_ref()?;
         self.play_log
             .entries

@@ -5,7 +5,7 @@ use xgc_reflect::{FieldPath, FieldSchema, Value};
 use xgc_world::{Animator, ComponentId, MethodAccess, MethodAction, MethodSchema, UiInteraction};
 
 impl Target {
-    pub(crate) fn invoke(
+    pub fn invoke(
         &self,
         state: &mut EditorState,
         component: u32,
@@ -34,12 +34,7 @@ impl Target {
 }
 
 /// 参数编辑只改局部值，嵌套路径同样受字段的只读和类型约束。
-pub(crate) fn edit_argument(
-    schema: &FieldSchema,
-    arg: &mut Value,
-    path: &str,
-    value: Value,
-) -> bool {
+pub fn edit_argument(schema: &FieldSchema, arg: &mut Value, path: &str, value: Value) -> bool {
     let Ok(path) = FieldPath::parse(path) else {
         return false;
     };
@@ -55,7 +50,7 @@ pub(crate) fn edit_argument(
     path.replace(arg, value).is_ok()
 }
 
-pub(crate) fn title(name: &str) -> String {
+pub fn title(name: &str) -> String {
     let mut label = name.replace('_', " ");
     if let Some(first) = label.get_mut(0..1) {
         first.make_ascii_uppercase();
@@ -63,7 +58,7 @@ pub(crate) fn title(name: &str) -> String {
     label
 }
 
-pub(crate) fn matches(method: &MethodSchema, query: &str, all: bool) -> bool {
+pub fn matches(method: &MethodSchema, query: &str, all: bool) -> bool {
     method.allows(MethodAccess::Editor)
         && (all
             || "methods".contains(query)
@@ -71,7 +66,7 @@ pub(crate) fn matches(method: &MethodSchema, query: &str, all: bool) -> bool {
             || method.name.to_lowercase().contains(query))
 }
 
-pub(crate) fn defaults(method: &MethodSchema) -> Vec<Value> {
+pub fn defaults(method: &MethodSchema) -> Vec<Value> {
     method
         .parameters
         .iter()
@@ -79,7 +74,7 @@ pub(crate) fn defaults(method: &MethodSchema) -> Vec<Value> {
         .collect()
 }
 
-pub(crate) fn available(state: &EditorState, target: EntityId) -> Vec<(String, MethodSchema)> {
+pub fn available(state: &EditorState, target: EntityId) -> Vec<(String, MethodSchema)> {
     let Some(key) = state.world().key(target) else {
         return vec![];
     };
@@ -98,14 +93,14 @@ pub(crate) fn available(state: &EditorState, target: EntityId) -> Vec<(String, M
     out
 }
 
-pub(crate) fn assign(action: &mut MethodAction, component: &str, method: &MethodSchema) {
+pub fn assign(action: &mut MethodAction, component: &str, method: &MethodSchema) {
     action.component = component.to_owned();
     action.method = method.name.clone();
     action.arguments = serde_json::to_string(&defaults(method)).expect("已注册的缺省值可序列化");
 }
 
 /// 点击触发器使用空名，同名动画事件只呈现一次，保留首次出现的次序。
-pub(crate) fn events(state: &EditorState, entity: EntityId) -> Vec<String> {
+pub fn events(state: &EditorState, entity: EntityId) -> Vec<String> {
     let world = state.world();
     let Some(key) = world.key(entity) else {
         return vec![];
@@ -125,7 +120,7 @@ pub(crate) fn events(state: &EditorState, entity: EntityId) -> Vec<String> {
     events
 }
 
-pub(crate) fn new_action(state: &EditorState, entity: EntityId, event: &str) -> MethodAction {
+pub fn new_action(state: &EditorState, entity: EntityId, event: &str) -> MethodAction {
     let mut action = MethodAction {
         animation: event.into(),
         target: entity,

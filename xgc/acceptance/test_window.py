@@ -10,10 +10,14 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from editor import INPUTS
 from program_image import digest
 from window import (EVIDENCE, budgets, inspect, inspect_clicks, paired_runs, verify,
                     verify_pairs, verify_stage_pair, verify_window_batch)
+
+
+# 当前原生项目不能混入历史程序的收据。
+INPUTS = {"project.xgc": "35a77667a2579a5169cea5e57d2512391c657fd21b9de5c2c6f1b727139ad8a7",
+          "scenes/city.json": "5b600dfe81410ef5519e6d86158359b8efc54e7a773b14a64372c0ba66ecbc24"}
 
 
 class NativeWindowTests(unittest.TestCase):

@@ -1,5 +1,7 @@
 # M3 鼠标手势与三档窗口验收
 
+> **UI02 验收范围**　本分支已撤下旧图形入口。下文的窗口路径、坐标、截图和 `app::` 用例用于核对原操作及待恢复断言，当前不能执行。无头测试须检查实际匹配数。以[编辑器台账](../../../ROADMAP.md#编辑器-ui-框架重构)为准。
+
 [验收脚本](scripts/verify.py)使用原生 [LanternHarbor](../real-project/README.md) 项目。先让同一批构建的 CLI 在独立副本上读取并保存港口场景，以保存后的字节为对照。每次操作从另一份副本开始，首次保存必须与 CLI 一致。
 
 | 项目 | 通过条件 |
@@ -81,7 +83,7 @@ Windows 实窗从 `xgc` 运行 [verify_contacts.py](scripts/verify_contacts.py) 
 
 ## 场景着色检查
 
-按[手柄复验](#场景变换手柄)设置工程和截图目录。运行[双视口测试](../../crates/xgc-editor/src/app/hierarchy_tests/shading.rs)和[材质读回](../../crates/xgc-render/tests/shading.rs)。三档均选 Fox，核对 `modes` 菜单、角轴旁模式名与 `base`、`normal`、`metal`、`rough`、`uv` 五张图。各通道要能相互区分，Game 必须逐像素不变。最后 `lit` 与 `original` 的 Scene 纹理、选择、世界和撤销状态相同。另在开启 TAA、泛光和曝光的平面上核对四通道值、UV 两色及改写金属度后的新读数。
+按[手柄复验](#场景变换手柄)设置工程和截图目录。运行双视口测试和[材质读回](../../crates/xgc-render/tests/shading.rs)。三档均选 Fox，核对 `modes` 菜单、角轴旁模式名与 `base`、`normal`、`metal`、`rough`、`uv` 五张图。各通道要能相互区分，Game 必须逐像素不变。最后 `lit` 与 `original` 的 Scene 纹理、选择、世界和撤销状态相同。另在开启 TAA、泛光和曝光的平面上核对四通道值、UV 两色及改写金属度后的新读数。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_shading_
@@ -90,9 +92,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test shading 
 
 ## 观察机位与网格
 
-先在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_view::`。[无窗口回归](../../crates/xgc-editor/src/scene_view/tests.rs)检查多选分支取景、清空后重选、零尺寸等待、不同缩放下的前后景命中、试玩切场隔离和机位历史。另用 [GPU 拾取测试](../../crates/xgc-editor/src/app/gizmo_tests.rs)把松键和后续移动放进同一帧，分别从模型移向背景、从背景移回模型。两次都按松键位置选择。UI17 接回视口后复验真实输入。
+先在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_view::`。[无窗口回归](../../crates/xgc-editor/src/scene_view/tests.rs)检查多选分支取景、清空后重选、零尺寸等待、不同缩放下的前后景命中、试玩切场隔离和机位历史。另用 GPU 拾取测试把松键和后续移动放进同一帧，分别从模型移向背景、从背景移回模型。两次都按松键位置选择。UI17 接回视口后复验真实输入。
 
-[三档测试](../../crates/xgc-editor/src/app/hierarchy_tests/navigation.rs)沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。
+三档测试沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。
 
 在仓库根目录运行。将 `$env:XGC_FOCUS_PROJECT` 指向含 `project.xgc` 的 XGame 副本。Windows 的[独立窗口](scripts/verify_navigation.py)另建工程副本并建立空锁文件，按 100% 缩放投递消息。对照操作前后的文件内容、修改时间和两次返回的视口像素。截屏期间保持桌面可用。
 
@@ -104,7 +106,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_navigation.py --project
 
 ## 场景变换手柄
 
-在仓库根目录执行。港口的桌面鼠标步骤见[复跑](#复跑)。下面的[工作区测试](../../crates/xgc-editor/src/app/hierarchy_tests/handles.rs)只读打开 XGame，直接向 egui 送指针和按键，保存三档 GPU 截图。
+在仓库根目录执行。港口的桌面鼠标步骤见[复跑](#复跑)。下面的工作区测试只读打开 XGame，直接向 egui 送指针和按键，保存三档 GPU 截图。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -119,7 +121,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 多选与改父级
 
-先运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy::tests::`。用[无窗口回归](../../crates/xgc-editor/src/hierarchy/tests.rs)检查折叠后的范围选择、重名和精确编号、按组件筛选、父级返回及编辑与试玩隔离。取消搜索要还原多选顺序，原成员失效时放弃整组。再用[层级交互](../../crates/xgc-editor/src/app/hierarchy_tests/parenting.rs)复验同一帧先松鼠标再松 Ctrl，以及拖动中清空又选回同一组对象。前者保留追加选择，后者拒绝旧拖放。
+先运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy::tests::`。用[无窗口回归](../../crates/xgc-editor/src/hierarchy/tests.rs)检查折叠后的范围选择、重名和精确编号、按组件筛选、父级返回及编辑与试玩隔离。取消搜索要还原多选顺序，原成员失效时放弃整组。再用层级交互复验同一帧先松鼠标再松 Ctrl，以及拖动中清空又选回同一组对象。前者保留追加选择，后者拒绝旧拖放。
 
 从仓库根目录运行，先将 `$env:XGC_SAVE_PROJECT` 指向准备好的 XGame 工程副本。三档只修改内存，Windows 实窗在新目录创建五对象副本，要求 100% 缩放，测试时会短暂置顶并移动鼠标。
 
@@ -203,7 +205,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --lib -- scene_
 
 ## 层级搜索与返回
 
-准备好 XGame 后从仓库根目录执行。以下命令进入 `xgc`，串行跑[交互和布局取样](../../crates/xgc-editor/src/app/hierarchy_tests/search.rs)与[聚焦复验](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)。GPU 用例只读打开原工程。
+准备好 XGame 后从仓库根目录执行。以下命令进入 `xgc`，串行跑交互和布局取样与聚焦复验。GPU 用例只读打开原工程。
 
 ```powershell
 Set-Location xgc
@@ -224,9 +226,9 @@ Set-Location ..
 
 在仓库根目录执行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- prefab_ops:: prefab_session_`。[无窗口检查](../../crates/xgc-editor/src/prefab_ops/tests.rs)核对成员覆盖、间接变体、新增领号、删除后跨场景解除关联和撤销历史。根位置不写回来源。放置和写回前须重新核对原场景及来源，取消不能领号。多入口产物按[写回验收](../m3-apply/README.md)逐文件比较。
 
-[审核操作](../../crates/xgc-editor/src/app/hierarchy_tests/apply.rs)跟随层级选择，不受检查器固定对象影响。换选后选回、重开相同文件、试玩再停止、撤销再重做都要重新预览。按下后换实例或换审核计划，松开不能还原或提交。重开后必须重读来源，损坏的来源不能继续显示旧卡片。
+审核操作跟随层级选择，不受检查器固定对象影响。换选后选回、重开相同文件、试玩再停止、撤销再重做都要重新预览。按下后换实例或换审核计划，松开不能还原或提交。重开后必须重读来源，损坏的来源不能继续显示旧卡片。
 
-准备好 XGame 后在仓库根目录运行[层级实例回归](../../crates/xgc-editor/src/app/hierarchy_tests/instances.rs)。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
+准备好 XGame 后在仓库根目录运行层级实例回归。普通用例在临时工程中验证写回及来源失效，GPU 用例只在内存中修改原工程的草稿。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -244,7 +246,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 
 ## 层级空白处创建
 
-准备好 XGame 后从仓库根目录运行[创建交互](../../crates/xgc-editor/src/app/hierarchy_tests/creation.rs)与[嵌套引用回归](../../crates/xgc-world/tests/prefab_field_revert.rs)。GPU 用例从只读打开的 XGame 另存独立工程，在副本的 sandbox 操作。
+准备好 XGame 后从仓库根目录运行创建交互与[嵌套引用回归](../../crates/xgc-world/tests/prefab_field_revert.rs)。GPU 用例从只读打开的 XGame 另存独立工程，在副本的 sandbox 操作。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -331,7 +333,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 - 列表与子列表从元素描述取默认值。映射按原键比较，含引号和反斜杠的键可单独编辑，重复键不得覆盖。枚举切换一次写入名称与默认载荷。切场前按下的删除按钮不能在新场景抬起后删除同一行。
 - 方法参数和键名草稿只属于当前编辑上下文。参数路径的根名、嵌套权限、类型与有限值须有效。读方法、无变化和失败调用不消耗撤销步。执行写方法只记一次，更新子树后可整体撤销。事件列表只提供目标组件允许的事件方法。
 
-准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
+准备好 XGame，执行组件选择回归。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -355,9 +357,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib inspector
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib property_panel_at_three_widths -- --ignored
 ```
 
-- [面板交互](../../crates/xgc-editor/src/app/inspector/tests/field_details.rs)核对收起、单独展开、重复筛选、调整列宽和复制。还原父节点后检查父子世界位置、撤销、草稿变化和磁盘改值拒绝。
-- [项目对照](../../crates/xgc-editor/src/app/inspector/tests/project_parity.rs)核对嵌套动画事件、GUID 来源、单字段还原和 MCP 的提交、保存字节与撤销结果。
-- [三档截图](../../crates/xgc-editor/src/app/hierarchy_tests/properties.rs)分别展开 Fox 的根运动、混合状态和 Pillar 的位置，检查完整值、只读提示、目标文件和还原值。保持详情开启复查控件位置。关闭后世界和历史不变。
+- 面板交互核对收起、单独展开、重复筛选、调整列宽和复制。还原父节点后检查父子世界位置、撤销、草稿变化和磁盘改值拒绝。
+- 项目对照核对嵌套动画事件、GUID 来源、单字段还原和 MCP 的提交、保存字节与撤销结果。
+- 三档截图分别展开 Fox 的根运动、混合状态和 Pillar 的位置，检查完整值、只读提示、目标文件和还原值。保持详情开启复查控件位置。关闭后世界和历史不变。
 
 ## 复跑
 
@@ -384,8 +386,8 @@ $env:XGC_CAMERA_OUTPUT = (New-Item -ItemType Directory -Path "tmp/camera-$([guid
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored camera_preview_matches_game_edges camera_framing_at_three_widths
 ```
 
-- [镜头与游戏输出](../../crates/xgc-editor/src/app/camera_preview/tests.rs)在不含 HUD 的静态场景中，按同一机位、同一尺寸核对四种画幅的全部 RGBA 字节和四边标记。切到停用机位不能改变游戏相机。修改视角后画面应变化，撤销后恢复原图且可以重做。移除固定的相机组件后预览消失。
-- [三档交互](../../crates/xgc-editor/src/app/hierarchy_tests/camera.rs)在 1280、1440、1920 宽度各输出六张图。依次检查 `camera`、`filter` 中的镜头和跟随脚本，`frustum` 中的视锥方向，`aspects` 和 `portrait` 中的画幅选择与竖屏裁切。最后在 `pin` 中确认选中 Spinner 后仍显示 Main Camera。
+- 镜头与游戏输出在不含 HUD 的静态场景中，按同一机位、同一尺寸核对四种画幅的全部 RGBA 字节和四边标记。切到停用机位不能改变游戏相机。修改视角后画面应变化，撤销后恢复原图且可以重做。移除固定的相机组件后预览消失。
+- 三档交互在 1280、1440、1920 宽度各输出六张图。依次检查 `camera`、`filter` 中的镜头和跟随脚本，`frustum` 中的视锥方向，`aspects` 和 `portrait` 中的画幅选择与竖屏裁切。最后在 `pin` 中确认选中 Spinner 后仍显示 Main Camera。
 - 在画面上滚动、从标题左上角内侧 2 像素处右拖，观察机位应保持不动。点击画面返回相机，关闭后从属性重新打开。检查视口尺寸、世界数据、撤销和未保存状态。
 
 Windows 实窗另用 XGame 临时副本。先不改值保存一次，留作序列化对照。搜索 `camera` 回车，查看视锥并固定画面，再搜索 `spinner` 回车。点击预览返回相机，取消启用，撤销、重做，检查保存前文件未变。保存并重开，重复上述操作重新启用。每次对照 `showcase.json`，只应改变 #35 的 `active`、实体版本和场景版本。窗口拉窄后可能保留侧栏宽度，按实窗图钉位置点击。
@@ -404,7 +406,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 ```
 
 - [后端对照](../../crates/xgc-sim/src/rapier_world/outline.rs)在父级旋转、镜像缩放和过期世界变换下，检查五种形状及未知形状。逐轴核对本体尺寸、建体后的世界包围盒与轮廓极值。
-- [面板操作](../../crates/xgc-editor/src/app/hierarchy_tests/physics.rs)核对切换刚体、形状、触发器后有效字段和撤销结果。缺少局部变换需主动添加，未知值只提示。半径 0.01 连按下、上键，第一次拒绝零且留在本字段，第二次只增加一步。柱段半高为零的胶囊可预览，负半径圆柱在 Play 前提示实体编号。
+- 面板操作核对切换刚体、形状、触发器后有效字段和撤销结果。缺少局部变换需主动添加，未知值只提示。半径 0.01 连按下、上键，第一次拒绝零且留在本字段，第二次只增加一步。柱段半高为零的胶囊可预览，负半径圆柱在 Play 前提示实体编号。
 - 在 1280、1440、1920 三档各核对八张图。展示场景的 `ball`、`choices`、`capsule` 和 `sensor` 应保留 Bouncer 的球形网格，线框随碰撞形状和触发器切换。在属性面板用 `Show Collider` 隐藏线框，撤销两次后保留重做。再看 `cylinder`、`child`、`ground` 和角色场景的 `trigger`，核对圆柱高 3 m、子级整边长 0.48 m、地面 24 × 1 × 24 m、触发区 1 × 2 × 4 m。
 
 Windows 实窗只操作独立副本。先无改动保存一次作为对照，选展示场景的 #17，属性搜索 `physics`，将球体切为胶囊并聚焦范围。撤销、重做，核对保存前磁盘不变。保存并重开后切回球体，重复验证。每次只应改变 #17 的 `physics.body.shape`、实体版本和场景版本。
@@ -425,8 +427,8 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out 
 ```
 
 - [无窗口检查](../../crates/xgc-editor/src/properties/plugins/tests.rs)从[同一组声明](../../crates/xgc-editor/src/fixtures/plugins.rs)读取字段、同一插件的组件和当前实例。复核只更新文件状态，拒载记录保持原原因。重开后不能沿用文件检查，也不接受重开前的点击。定位另一实例只更新层级选择，保留锁定对象的搜索。
-- [检查器回归](../../crates/xgc-editor/src/app/inspector/tests/project_parity/project_plugins.rs)用两个同前缀的插件检查声明归属，替换另一插件的库后主动核对须指明出错文件，恢复文件后再核对。核查长路径和拒绝原因复制、无引用、失去选择、步长、默认值、撤销和 MCP 保存一致性。
-- [三档 GPU 测试](../../crates/xgc-editor/src/app/hierarchy_tests/native_play.rs)在 1280、1440、1920 宽各留五张图。未授权时核对 `spinner`、`field`、`source`，按 `Esc` 后两栏筛选、字段展开和位置不变。给测试窗口传入样例授权后核对 `bobber` 和 `located`，选择应由 #8 切到 #9，当前值为 0.60 m 和 0.50 Hz。全程不进 Play，逐文件比对工程内容和修改时间。
+- 检查器回归用两个同前缀的插件检查声明归属，替换另一插件的库后主动核对须指明出错文件，恢复文件后再核对。核查长路径和拒绝原因复制、无引用、失去选择、步长、默认值、撤销和 MCP 保存一致性。
+- 三档 GPU 测试在 1280、1440、1920 宽各留五张图。未授权时核对 `spinner`、`field`、`source`，按 `Esc` 后两栏筛选、字段展开和位置不变。给测试窗口传入样例授权后核对 `bobber` 和 `located`，选择应由 #8 切到 #9，当前值为 0.60 m 和 0.50 Hz。全程不进 Play，逐文件比对工程内容和修改时间。
 - [实窗脚本](scripts/verify_plugin_review.py)从 `XGC_EDITOR_PLUGIN_SAMPLE` 复制已准备的 XGame，未设置时使用仓库样例。仅在副本打开 `scenes/components.json`，不传授权。选 RustSpinner，点插件行空白处，重新核对、查看原因，按 `Esc` 返回。再打开并从浮动组件定位 RustBobber。此时点 Play 应提示缺少授权。各步检查测试进程模块列表中没有 `behaviors.dll`，关窗后复核场景与插件文件未变。
 - 另取副本，先无改动保存以便对比。从相同入口定位 #9，点击幅度后按一次向上键，确认并打开插件详情。核对声明默认值后返回，撤销、重做、保存、重开。实际值应为 0.65 m，频率不变。整份场景只允许幅度和实体、场景版本变化。
 
@@ -443,7 +445,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 ```
 
 - [无窗口回归](../../crates/xgc-editor/src/particle_ops/tests.rs)核对每帧最多追 12 步、重复布局、倒退时间戳、暂停与回退。改参数后重算到暂停帧，撤销恢复原四边形。锁定、改选和取消分别核对配置原文。替换场景后，即使编号和原文相同，也不能复用旧输入或预览。
-- [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/particles.rs)检查寿命端点、透明度为零时的线性颜色、相邻大整数种子、形状与混合、原文显式应用、世界变换缺失和撤销。手写配置有未知字段、越界值或语法错误时，禁止用扩展控件覆盖。拖动到起点、单步、切换选择和进入 Play 时检查当前帧、存活数和预览清理。
+- 面板回归检查寿命端点、透明度为零时的线性颜色、相邻大整数种子、形状与混合、原文显式应用、世界变换缺失和撤销。手写配置有未知字段、越界值或语法错误时，禁止用扩展控件覆盖。拖动到起点、单步、切换选择和进入 Play 时检查当前帧、存活数和预览清理。
 - 在 1280、1440、1920 宽各核对 `smoke` 和 `torch`。以展示场景两个混合方式不同的发射器为参照，独立模拟整场的粒子系统 120 步。每个对象两次定位至 2 秒，逐个比对四边形位置、半边长、颜色、混合和顺序。确认聚焦按钮与视口矩形稳定，`-color` 图能看到起止色，`-stop` 图中没有粒子。场景、撤销栈和游戏粒子均不变。
 - Windows 实窗只操作副本。先无改动保存作为基准，层级搜索 `Smoke` 后回车，预览、暂停、聚焦、重播。属性搜索 `blend`，将透明改为叠加，撤销再重做。保存前副本文件不变，保存后只允许 #34 的配置中混合方式和实体、场景版本变化。重开检查混合方式，并确认预览不会自行启动。
 
@@ -460,8 +462,8 @@ $env:XGC_HUD_OUTPUT = (New-Item -ItemType Directory -Path "tmp/hud-$([guid]::New
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored hud_canvas_at_three_widths
 ```
 
-- [画布事务](../../crates/xgc-editor/src/hud_ops/tests.rs)和[手柄回归](../../crates/xgc-editor/src/app/hud/handles/tests.rs)在中间有普通实体的父链上检查裁剪、遮挡和隐藏。试按和移动都要保留场景灯光，撤销后松开旧拖动不能覆盖重做记录。按住 Shift 拆分锚点，当前画幅矩形不变，父框两轴增加 200 像素后子项宽高各增加 100。失焦、改选、修订改变均不能提交旧手势。
-- [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/hud.rs)检查添加布局、撤销、单份静态文字、词条错误、文字溢出和父级裁剪。三档 GPU 测试打开 `showcase` 的 HUD.Title，依次点六个语言行，用独立渲染器重新读取工程键位和词条，把静态游戏纹理与编辑画布底图作逐字节比对。语言代码命名的截图包含编辑框，检查框外手柄和换行。切换时视口、原始世界、撤销栈不变。
+- [画布事务](../../crates/xgc-editor/src/hud_ops/tests.rs)和手柄回归在中间有普通实体的父链上检查裁剪、遮挡和隐藏。试按和移动都要保留场景灯光，撤销后松开旧拖动不能覆盖重做记录。按住 Shift 拆分锚点，当前画幅矩形不变，父框两轴增加 200 像素后子项宽高各增加 100。失焦、改选、修订改变均不能提交旧手势。
+- 面板回归检查添加布局、撤销、单份静态文字、词条错误、文字溢出和父级裁剪。三档 GPU 测试打开 `showcase` 的 HUD.Title，依次点六个语言行，用独立渲染器重新读取工程键位和词条，把静态游戏纹理与编辑画布底图作逐字节比对。语言代码命名的截图包含编辑框，检查框外手柄和换行。切换时视口、原始世界、撤销栈不变。
 - `drag` 图中位置从 (40, 34) 移到 (68, 42)，松手前世界不变。一次撤销后拖右边将 308 像素缩到 92，`overflow` 应指出溢出。再撤销并拖锚点到父框中心，`anchored` 的偏移改变但标题原位不动。取消新拖动保留重做。点击提示文字后查看 `actual` 的默认按键和 `vertical` 的 720 × 1280 游戏画面。动态文案、改键和实际点击另按[六语界面](../README.md#六语界面)复验。
 - Windows 实窗只操作临时工程副本。无改动保存一次作为对照。搜索 `Title` 后回车，打开画布，在 **Game text** 选择 `ru` 并点 **1:1**。改选提示文字再选回标题，向右拖 12 像素、向下拖 4 像素。检查画布、撤销与重做。保存前文件不变，重开后 #27 的两组偏移为 (28, 14)、(336, 44)，对照场景仅允许这两处和实体、场景版本改变。
 
@@ -554,7 +556,7 @@ cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor --bins
 python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_layout.py --bin xgc/target/debug --out "$env:XGC_WINDOWS_OUTPUT/native"
 ```
 
-- [工作区复验](../../crates/xgc-editor/src/app/hierarchy_tests/projects/feedback.rs)检查压缩路径复制、撤销和删除不可用、开始试玩和暂停前的单步提示。检查三档 `menu-*`、`level-*`、`closed-*`、`picked-*`。连续开合资源栏五次，点击 Spinner 并切到右侧属性，应看到同一对象且视口仍在。快速换行不会聚焦，双击同一页签才放大，重复双击恢复。
+- 工作区复验检查压缩路径复制、撤销和删除不可用、开始试玩和暂停前的单步提示。检查三档 `menu-*`、`level-*`、`closed-*`、`picked-*`。连续开合资源栏五次，点击 Spinner 并切到右侧属性，应看到同一对象且视口仍在。快速换行不会聚焦，双击同一页签才放大，重复双击恢复。
 - 核对三档 `debug-*` 的场景、游戏、资源与日志，检查 `layout-*` 的分类和命令。改场景顺序后切换、重置，找回草稿并取消，清单应逐字节不变。
 - 对照 `tabs-*`、`split-*`、`max-*`、`restored-*`、`right-hidden-*`、`reopen-*`、`together-*` 和 `paused-max.png`。带场景名输入跨区拖动，检查左右插入、单窗放大恢复、关闭保护和底栏找回。保存后在 960 点窗口启动，再拉宽确认原分区和顺序。工具放大时按 1/60 秒推进，暂停后单步，两次各增加一步。
 - 对照三档 `columns-*`，1920 档检查四列和双视口，其余两档保留上下分区。拖动空日志分隔线，临时脚本报错后从窄列打开源码，返回定位实体。检查资源和日志搜索词在打开、收起工具后仍然独立。
@@ -579,7 +581,7 @@ Pop-Location
 ```
 
 - 在三档 XGame 展示场景中检查 #16 的手柄不进入游戏画面。检查两个纹理独立、居中、互不遮挡，原工程的文件内容和修改时间不变。没有插件授权时只预览，不从工程清单获取授权。
-- [GPU 回归](../../crates/xgc-editor/src/app/hierarchy_tests/game.rs)用无插件的临时关卡对照独立播放器的三步世界哈希与完整 RGBA。按固定时间检查 Lua 计数、暂停单步、转动视角和停止恢复。另在无相机场景切换竖屏、缩放，检查按钮、黑边和日志搜索时的按键释放。
+- GPU 回归用无插件的临时关卡对照独立播放器的三步世界哈希与完整 RGBA。按固定时间检查 Lua 计数、暂停单步、转动视角和停止恢复。另在无相机场景切换竖屏、缩放，检查按钮、黑边和日志搜索时的按键释放。
 - [实窗复验](scripts/verify_game_view.py)仅操作新进程，将展示关的相机、地面和 Spinner 提取到隔离副本。比较两个画面在单步前后和停止前后的像素，核对脚本与世界文件。
 
 ## 编辑器语言与按钮交互
@@ -596,7 +598,7 @@ $env:XGC_HUD_OUTPUT = (New-Item -ItemType Directory -Path "tmp/hud-button-$([gui
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored hud_button_and_english_preferences_at_three_widths
 ```
 
-- [编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/hud_buttons.rs)在临时目录创建混合语言节点，保存到非英文文件名，重开并搜索。验证禁用交互、显式添加组件和一次撤销。[命中检查](../../crates/xgc-editor/src/app/hud/probe.rs)对照父级裁剪、上层遮挡和实际命中。
+- 编辑器回归在临时目录创建混合语言节点，保存到非英文文件名，重开并搜索。验证禁用交互、显式添加组件和一次撤销。命中检查对照父级裁剪、上层遮挡和实际命中。
 - 逐档查看 `languages`。在 **Preferences** 里展开 **Language**，唯一选项为 **English**。选择并关闭，检查 **Test Input** 的命中区、Tab 顺序和脚本入口。按下后拖出应取消，点击、Tab、回车和空格应指向 #31。打开脚本选择器后取消，退回布局再返回场景，不能启动 Play、产生撤销记录或改动场景。
 - [播放器回归](../../crates/xgc-player/src/window/localized_hud.rs)用原场景的 HUD 和脚本验证两次 Tab 均选中按钮。点击内部计数加一，点击右侧外部计数不变，回车与空格各加一。[词条回归](../../crates/xgc-asset/src/localization.rs)检查部分译文的回退、按键和参数校验。
 
@@ -611,15 +613,15 @@ cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib app::naviga
 cargo test --manifest-path xgc/Cargo.toml --locked --workspace --lib focus_shortcut_and_double_clicks_match_at_three_widths -- --ignored
 ```
 
-[交互测试](../../crates/xgc-editor/src/app/hierarchy_tests/focus.rs)只读打开 `showcase`，在上述三档窗口中依次测试 Fox（25）、Pillar（22）和 Top（24）。每次从 Home 机位开始，按 F、双击层级行、双击模型应得到同一机位。逐一核对目标边界、三轴手柄、世界数据和编辑状态。在 `$env:TEMP\xgc-focus` 查看九张 `focus-宽度-实体号.png`，确认 Fox 从鼻尖到尾巴完整入画，Pillar 包含三层，Top 能单独放大。
+交互测试只读打开 `showcase`，在上述三档窗口中依次测试 Fox（25）、Pillar（22）和 Top（24）。每次从 Home 机位开始，按 F、双击层级行、双击模型应得到同一机位。逐一核对目标边界、三轴手柄、世界数据和编辑状态。在 `$env:TEMP\xgc-focus` 查看九张 `focus-宽度-实体号.png`，确认 Fox 从鼻尖到尾巴完整入画，Pillar 包含三层，Top 能单独放大。
 
 ## 从空目录到两个场景
 
-在仓库根目录执行。第一组[编辑器回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects.rs)覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。新建后给实体挂载 Lua，检查方向和跳跃，再只改键位文件，重开验证原键失效、新键生效。[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)核对六语键名、重绑和缺文件时的旧包保护。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:XGC_WINDOWS_OUTPUT` 的三档截图。
+在仓库根目录执行。第一组编辑器回归覆盖新建、打开、最近工程、重定位、切换草稿、同名文件、跨窗口修改与编号水位。新建后给实体挂载 Lua，检查方向和跳跃，再只改键位文件，重开验证原键失效、新键生效。[组包回归](../../crates/xgc-cli/tests/native_project_check/localization.rs)核对六语键名、重绑和缺文件时的旧包保护。第二组需要 GPU 和[已准备的 XGame](../../../README.md#编辑项目源码)，从只读加载的示例窗口开始，在三个独立空目录里操作按钮和输入框，保存两关、调整顺序、Play 并重开。检查 `$env:XGC_WINDOWS_OUTPUT` 的三档截图。
 
-[新建回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/creation.rs)覆盖目标原先非空和请求保存时被占用。复核原场景逐字节未变、撤销仍可用、用户文件无变化。检查三档 `new-blocked`、`new-picker`、`new-bottom`、`new-side`、`new-max`，验证选子目录后能输入多语言名称，切换、关闭并找回窗口后创建结果与预览相同。
+新建回归覆盖目标原先非空和请求保存时被占用。复核原场景逐字节未变、撤销仍可用、用户文件无变化。检查三档 `new-blocked`、`new-picker`、`new-bottom`、`new-side`、`new-max`，验证选子目录后能输入多语言名称，切换、关闭并找回窗口后创建结果与预览相同。
 
-[最近工程回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/recent.rs)用三个同名目录和一个失效路径核对三档 `recent-all`、`recent-filter`、`recent-side`、`recent-max`。只固定检索到的目录，重启后核对顺序。将目标移走并在同一位置创建另一个游戏，核对 `recent-blocked` 保留原会话，`recent-refreshed` 显示新 ID。另测确认期间换源、两窗口交错固定、搬迁后重新定位和历史文件加锁失败。
+最近工程回归用三个同名目录和一个失效路径核对三档 `recent-all`、`recent-filter`、`recent-side`、`recent-max`。只固定检索到的目录，重启后核对顺序。将目标移走并在同一位置创建另一个游戏，核对 `recent-blocked` 保留原会话，`recent-refreshed` 显示新 ID。另测确认期间换源、两窗口交错固定、搬迁后重新定位和历史文件加锁失败。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -640,11 +642,11 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_order.py $env:XGC_ORDER
 
 [复验脚本](scripts/verify_projects.py)检查每个工程的两个实体、场景登记、默认入口、按名称加载、两种运行方式各 60 帧的状态和原工程文件。入口应位于构建顺序的第二项。Windows 的 `--windows` 另需 Pillow、空闲图形桌面与 100% 缩放。它在副本中把第一项设为入口，退出后从另一个进程的最近列表重开，验证 Play 期间不能编辑、Stop 后保存只改变新入口。省略此参数仅执行文件和回放检查。详见[实测记录](../../../Docs/决策记录.md#验证与测量)。
 
-[场景排序](../../crates/xgc-editor/src/app/hierarchy_tests/projects/order.rs)另建三份四场景工程。检查 `scene-list`、`scene-preview`、`scene-drop`、`scene-side`、`scene-max`、`scene-unindexed` 的拖动线、启动标记和数量。[回放脚本](scripts/verify_order.py)读包内清单，逐个按名对照启动与回放。三个空场景的状态哈希相同，须逐步检查 60 步的场景名、代际和状态，另用[错选负例](scripts/test_order.py)拦截中途选错和漏步。Windows 的 `--windows` 会短暂置前测试窗口并操作鼠标，分别取消和保存一次换序，在副本上检查仅清单变化。省略该选项可以只做打包和选关对照。
+场景排序另建三份四场景工程。检查 `scene-list`、`scene-preview`、`scene-drop`、`scene-side`、`scene-max`、`scene-unindexed` 的拖动线、启动标记和数量。[回放脚本](scripts/verify_order.py)读包内清单，逐个按名对照启动与回放。三个空场景的状态哈希相同，须逐步检查 60 步的场景名、代际和状态，另用[错选负例](scripts/test_order.py)拦截中途选错和漏步。Windows 的 `--windows` 会短暂置前测试窗口并操作鼠标，分别取消和保存一次换序，在副本上检查仅清单变化。省略该选项可以只做打包和选关对照。
 
 ## 从空目录制作收集关
 
-先在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外空目录。运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib template_first_frames_at_three_sizes -- --ignored --nocapture`。[模板回归](../../crates/xgc-editor/src/app/hierarchy_tests/projects/templates.rs)逐字节对照三种模板卡与新建工程的游戏相机，检查三档 `template-card`、`template-side`、`template-max` 和 `template-created`。用 `Ctrl+P` 长按、暂停后停止，还要检查在名称输入框中不会开始试玩。
+先在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外空目录。运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib template_first_frames_at_three_sizes -- --ignored --nocapture`。模板回归逐字节对照三种模板卡与新建工程的游戏相机，检查三档 `template-card`、`template-side`、`template-max` 和 `template-created`。用 `Ctrl+P` 长按、暂停后停止，还要检查在名称输入框中不会开始试玩。
 
 先构建同一版本的 Windows 工具包。以下命令在仓库根目录执行，需要 wgpu 和两个尚不存在的输出目录。第一条测试使用编辑器面板创建三个独立工程，点选第一颗星并试玩。第二条使用[回放脚本](scripts/verify_collect.py)检查三份工程，导出第一份，校验独立程序和包内的脚本、六语文本、键位。
 
@@ -700,9 +702,9 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored reference_group_ resident_panels_narrow_source
 ```
 
-- [模型反查](../../crates/xgc-editor/src/app/hierarchy_tests/models/references.rs)对照三档 `groups-box`、`chain`、`scenes`、`inspector`、`return`、`prefabs`、`side` 和 `max`。查 Box，展开第一条实例来源，定位 Middle 再返回。检查查询和分组、撤销栈与原世界。临时变体复用基底并嵌套挂载，检查 #55 到 #16 的映射、覆盖值和来源缺失。
-- [音频](../../crates/xgc-editor/src/app/hierarchy_tests/audio.rs)对照 `groups-audio`，切换字段与脚本筛选。缺失脚本、注释和动态路径不得混入已知绑定。参照[试听验收](#音频绑定与独立试听)复验实际包内文件。
-- [脚本](../../crates/xgc-editor/src/app/hierarchy_tests/scripts.rs)对照 `groups-script`、重复挂载字形和跳转焦点。在离开提示显示期间移动目标槽位，分别点保存和放弃，检查两次均未切换或改写原场景。取消后返回列表，应能按新槽位继续。
+- 模型反查对照三档 `groups-box`、`chain`、`scenes`、`inspector`、`return`、`prefabs`、`side` 和 `max`。查 Box，展开第一条实例来源，定位 Middle 再返回。检查查询和分组、撤销栈与原世界。临时变体复用基底并嵌套挂载，检查 #55 到 #16 的映射、覆盖值和来源缺失。
+- 音频对照 `groups-audio`，切换字段与脚本筛选。缺失脚本、注释和动态路径不得混入已知绑定。参照[试听验收](#音频绑定与独立试听)复验实际包内文件。
+- 脚本对照 `groups-script`、重复挂载字形和跳转焦点。在离开提示显示期间移动目标槽位，分别点保存和放弃，检查两次均未切换或改写原场景。取消后返回列表，应能按新槽位继续。
 - 实窗可在副本中将 character 场景 #4 的首个脚本临时改为展示场景 #35 的脚本。打开 CameraFollow 反查后从外部还原 character，点击旧结果应留在原关，返回后检查旧结果已消失。
 
 ## 从资源放置预制体
@@ -746,7 +748,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 材质绑定与引用定位
 
-在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。
+在仓库根目录执行。交互回归使用真实的 Ground 数据和临时工程，检查拖放、错误类型、重复 GUID、无元数据路径、失效引用、提交前的文件变化、Play、历史、跨场景与预制体反查。未选对象时从资源面板查找异常，预览与取消后逐文件比较路径、内容和修改时间。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -767,7 +769,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_resources.py "$env:XGC_
 
 ## 材质参数覆盖
 
-在仓库根目录使用已准备的 XGame。[交互用例](../../crates/xgc-editor/src/app/hierarchy_tests/materials.rs)在临时工程检查字段搜索、字段路径、只读、覆盖位互不影响、坏文件回退及撤销重做。GPU 用例只读打开工程，所有切换都在内存完成。截图输出到系统临时目录的 `xgc-material-override`。
+在仓库根目录使用已准备的 XGame。交互用例在临时工程检查字段搜索、字段路径、只读、覆盖位互不影响、坏文件回退及撤销重做。GPU 用例只读打开工程，所有切换都在内存完成。截图输出到系统临时目录的 `xgc-material-override`。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -791,7 +793,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 模型绑定与几何复验
 
-在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/assets_ops/geometry.rs)检查无索引网格、旋转、贴图与遮挡。
+在仓库根目录执行。交互回归用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/assets_ops/geometry.rs)检查无索引网格、旋转、贴图与遮挡。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -826,7 +828,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 脚本挂载与切场
 
-在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/scripts.rs)检查中间项替换、追加、删除、顺序与单步派发、错误类型、重复 GUID、短路径、同一文件多次挂载、草稿和预制体反查。跨场景用例定位到第 25 项。只读预览用例检查顶层会报错的脚本、末尾语法错误、应用前的外部修改和取消后的文件快照。
+在仓库根目录执行。交互回归检查中间项替换、追加、删除、顺序与单步派发、错误类型、重复 GUID、短路径、同一文件多次挂载、草稿和预制体反查。跨场景用例定位到第 25 项。只读预览用例检查顶层会报错的脚本、末尾语法错误、应用前的外部修改和取消后的文件快照。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -853,11 +855,11 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_script_scene.py "$env:X
 
 ## Play 诊断与热重载
 
-在仓库根目录运行。先用[工作区回归](../../crates/xgc-editor/src/app/hierarchy_tests/play_diagnostics.rs)验证首次挂载、运行时错误、切场、热重载、资源缺失和原生插件拒载。[多挂载回归](../../crates/xgc-script/tests/mounts.rs)检查第二个文件失败时，第一个候选也不能报告成功。
+在仓库根目录运行。先用工作区回归验证首次挂载、运行时错误、切场、热重载、资源缺失和原生插件拒载。[多挂载回归](../../crates/xgc-script/tests/mounts.rs)检查第二个文件失败时，第一个候选也不能报告成功。
 
-用[恢复回归](../../crates/xgc-editor/src/app/hierarchy_tests/play_diagnostics/recovery.rs)同时触发两个来源。三档截图中，`partial` 在第二步显示一个已恢复的回调和一个持续失败的挂载，底栏只报 1。点 Clear 后的 `pending` 保留第 37 行和来源。修好后 `resolved` 显示第三步恢复，底栏错误数消失。另查热重载候选失败时清空历史，原版本仍有提示。批模块恢复不应归功于单个成员，成功执行 update 也不能解除 start 的故障。
+用恢复回归同时触发两个来源。三档截图中，`partial` 在第二步显示一个已恢复的回调和一个持续失败的挂载，底栏只报 1。点 Clear 后的 `pending` 保留第 37 行和来源。修好后 `resolved` 显示第三步恢复，底栏错误数消失。另查热重载候选失败时清空历史，原版本仍有提示。批模块恢复不应归功于单个成员，成功执行 update 也不能解除 start 的故障。
 
-[日志交互](../../crates/xgc-editor/src/app/hierarchy_tests/console.rs)连续触发三次同一错误再修复。对照三档 `both`、`filtered`、`record` 和 `returned`，核对折叠行计数 3、信息 1、筛选与可选文字。原回调要实际执行成功才能解除底栏告警。另查滚动列表中双击路径、窄栏双击实体、详情返回和不同目标间连续点击。
+日志交互连续触发三次同一错误再修复。对照三档 `both`、`filtered`、`record` 和 `returned`，核对折叠行计数 3、信息 1、筛选与可选文字。原回调要实际执行成功才能解除底栏告警。另查滚动列表中双击路径、窄栏双击实体、详情返回和不同目标间连续点击。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -884,7 +886,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out 
 
 在三档 `error` 核对单步后仍显示第 1 步、#1、`paths[0]` 和两个版本。检查 `line` 的第 37 行及 `fixed` 的旧错误和成功记录，恢复后置顶提示应消失。重复挂载、空槽移动、文件删除以及在磁盘改写后派发旧回调由上述两组测试复核。
 
-[源码对照](../../crates/xgc-editor/src/app/hierarchy_tests/source_jump.rs)复核三档 `different`、`missing`、`same`、`tools`。核对原行、现行、文件移走和恢复、个人工具入口。Windows 额外用 rustc 在临时目录生成带空格与中文名的参数记录程序。先改文件，首次点击必须被拦截。刷新后再点击才会启动，检查收到的位置和磁盘原文。
+源码对照复核三档 `different`、`missing`、`same`、`tools`。核对原行、现行、文件移走和恢复、个人工具入口。Windows 额外用 rustc 在临时目录生成带空格与中文名的参数记录程序。先改文件，首次点击必须被拦截。刷新后再点击才会启动，检查收到的位置和磁盘原文。
 
 [插件实窗](scripts/verify_plugin_review.py)在 XGame 副本抽查打开、拒载、详情、导入名、复核和返回时的编辑器模块，关窗后复核文件与时间。单元测试另用临时文件造成摘要失配，复核前后复制报告，恢复原件再核对。搜索库路径后返回须保留查询。
 
@@ -902,7 +904,7 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_close.py tmp/close-rech
 
 ## 音频区间试听
 
-[区间用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio/range.rs)在临时工程输入 25.125 和 75.250 秒，保存后重开仍绑定完整的 100 秒 WAV，其他声源字段与文件原文不变。设备用例只取低电平脉冲中间的半秒静音，原速一次应停在右端，开启循环后等 720 ms 仍在区间内，隐藏工具后停止。需默认输出设备、GPU 和已准备的 XGame。在仓库根目录运行。
+区间用例在临时工程输入 25.125 和 75.250 秒，保存后重开仍绑定完整的 100 秒 WAV，其他声源字段与文件原文不变。设备用例只取低电平脉冲中间的半秒静音，原速一次应停在右端，开启循环后等 720 ms 仍在区间内，隐藏工具后停止。需默认输出设备、GPU 和已准备的 XGame。在仓库根目录运行。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
@@ -916,7 +918,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 音频绑定与独立试听
 
-在仓库根目录执行。[编辑器用例](../../crates/xgc-editor/src/app/hierarchy_tests/audio.rs)检查声源参数、短路径与 GUID、丢失剪辑修复、错误类型与损坏 WAV、选中后文件改变、撤销重做和重开。反查用例分别检查当前草稿、另一场景、预制体和挂载脚本。下列回归不需要输出设备。
+在仓库根目录执行。编辑器用例检查声源参数、短路径与 GUID、丢失剪辑修复、错误类型与损坏 WAV、选中后文件改变、撤销重做和重开。反查用例分别检查当前草稿、另一场景、预制体和挂载脚本。下列回归不需要输出设备。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'

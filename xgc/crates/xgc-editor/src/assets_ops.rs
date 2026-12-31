@@ -8,10 +8,10 @@ use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
 
-pub(crate) mod geometry;
-pub(crate) mod import;
-pub(crate) mod listing;
-pub(crate) mod previews;
+pub mod geometry;
+pub mod import;
+pub mod listing;
+pub mod previews;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
@@ -66,7 +66,7 @@ pub struct AssetEntry {
 }
 
 #[derive(Default)]
-pub(crate) struct Scan {
+pub struct Scan {
     pub files: Vec<AssetEntry>,
     pub folders: BTreeSet<String>,
     pub failed: Option<String>,
@@ -79,7 +79,7 @@ impl EditorState {
     }
 
     /// 列出清单搜索目录下的 GLB / glTF、Lua 和 WAV。搜索目录只用于读取。
-    pub(crate) fn browser_assets(&self) -> Scan {
+    pub fn browser_assets(&self) -> Scan {
         self.collect_assets(true)
     }
 

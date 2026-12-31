@@ -8,7 +8,7 @@ use std::{
 
 const MAX_BYTES: usize = 8192;
 
-pub(crate) fn directory() -> Option<PathBuf> {
+pub fn directory() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         env::var_os("LOCALAPPDATA").map(PathBuf::from)
     } else {
@@ -20,7 +20,7 @@ pub(crate) fn directory() -> Option<PathBuf> {
         .map(|p| p.join("XGC/Editor"))
 }
 
-pub(crate) enum ReadError {
+pub enum ReadError {
     Access,
     Invalid,
 }
@@ -58,7 +58,7 @@ pub(crate) fn save<T: serde::Serialize>(path: &Path, value: &T) -> bool {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Tools {
+pub struct Tools {
     pub snap: bool,
     pub grid: f32,
     pub angle_step: f32,
@@ -106,7 +106,7 @@ impl Tools {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum ToolAction {
+pub enum ToolAction {
     Startup,
     Revert,
     Save,
@@ -114,11 +114,7 @@ pub(crate) enum ToolAction {
 }
 
 impl Tools {
-    pub(crate) fn apply(
-        &mut self,
-        action: ToolAction,
-        file: Option<&Path>,
-    ) -> Option<&'static str> {
+    pub fn apply(&mut self, action: ToolAction, file: Option<&Path>) -> Option<&'static str> {
         Some(match action {
             ToolAction::Defaults => {
                 *self = Tools::default();

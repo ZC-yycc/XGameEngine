@@ -4,20 +4,20 @@ use xgc_reflect::Component;
 use xgc_world::{ComponentId, Parent, PrefabInstance};
 
 #[derive(Clone)]
-pub(crate) struct Target {
+pub struct Target {
     context: Context,
     pub(crate) entity: EntityId,
 }
 
 impl Target {
-    pub(crate) fn capture(state: &EditorState, entity: EntityId) -> Self {
+    pub fn capture(state: &EditorState, entity: EntityId) -> Self {
         Self {
             context: Context::capture(state),
             entity,
         }
     }
 
-    pub(crate) fn current(&self, state: &EditorState) -> bool {
+    pub fn current(&self, state: &EditorState) -> bool {
         self.context.current(state)
             && state.inspected() == Some(self.entity)
             && state.world().key(self.entity).is_some()
@@ -33,7 +33,7 @@ impl Target {
         Ok(())
     }
 
-    pub(crate) fn add(&self, state: &mut EditorState, name: &str) -> Result<(), String> {
+    pub fn add(&self, state: &mut EditorState, name: &str) -> Result<(), String> {
         self.check(state)?;
         if let Some(reason) = managed(name) {
             return Err(reason.into());
@@ -41,12 +41,7 @@ impl Target {
         state.add_component(self.entity, name)
     }
 
-    pub(crate) fn remove(
-        &self,
-        state: &mut EditorState,
-        id: u32,
-        size: [u32; 2],
-    ) -> Result<(), String> {
+    pub fn remove(&self, state: &mut EditorState, id: u32, size: [u32; 2]) -> Result<(), String> {
         self.check(state)?;
         match ComponentId(id) {
             PrefabInstance::ID => Err("Use Prefabs to edit this instance".into()),
@@ -71,24 +66,28 @@ fn managed(name: &str) -> Option<&'static str> {
     }
 }
 
-pub(crate) struct Choice {
+pub struct Choice {
     pub(crate) name: String,
     pub(crate) present: bool,
 }
 
 impl Choice {
-    pub(crate) fn help(&self) -> Option<&'static str> {
+    pub fn help(&self) -> Option<&'static str> {
         managed(&self.name).or(self.present.then_some("Already added"))
     }
 }
 
-pub(crate) struct Catalog {
+pub struct Catalog {
     pub(crate) target: Target,
     entries: Vec<Choice>,
 }
 
 impl Catalog {
-    pub(crate) fn open(state: &EditorState, entity: EntityId) -> Self {
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    pub fn open(state: &EditorState, entity: EntityId) -> Self {
         let key = state.world().key(entity);
         let mut entries: Vec<_> = state
             .component_registry()
@@ -109,7 +108,7 @@ impl Catalog {
     }
 
     /// 回车不能跳过已有项或受管项，避免模糊命中时误加相邻组件。
-    pub(crate) fn search(&self, query: &str) -> (Vec<&Choice>, Option<&str>) {
+    pub fn search(&self, query: &str) -> (Vec<&Choice>, Option<&str>) {
         let q = query.trim().to_lowercase();
         let rows: Vec<_> = self
             .entries

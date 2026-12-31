@@ -45,8 +45,12 @@ fn input_and_directories_are_rechecked_on_save_and_retry() {
     let mut state = EditorState::open(&root.0).unwrap();
     let mut draft = Draft::open(&state).unwrap();
     draft.values.input = Some("controls.ron".into());
-    draft.bindings = Some(read_input(state.project.as_ref().unwrap(), "controls.ron"));
-    assert!(draft.bindings.as_ref().unwrap().is_ok());
+    let preview = read_input(
+        state.project.as_ref().unwrap(),
+        draft.values.input.as_deref().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preview.actions["Jump"].len(), 1);
     fs::write(&input, "InputMap(").unwrap();
     assert!(draft.save(&mut state, false).is_err());
     fs::write(&input, data).unwrap();

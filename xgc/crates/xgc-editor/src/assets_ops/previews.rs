@@ -11,14 +11,14 @@ use std::{
 };
 use xgc_render::ImageData;
 
-pub(crate) enum Decoded {
+pub enum Decoded {
     Image(ImageData),
     Color([f32; 4]),
 }
 
-pub(crate) type ResultTile = Result<Decoded, String>;
+pub type ResultTile = Result<Decoded, String>;
 
-pub(crate) struct Worker {
+pub struct Worker {
     send: Sender<AssetEntry>,
     receive: Receiver<ResultTile>,
     loading: Option<String>,
@@ -48,7 +48,7 @@ fn decode(root: &Path, asset: &AssetEntry) -> ResultTile {
 }
 
 impl Worker {
-    pub(crate) fn start(root: PathBuf, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
+    pub fn start(root: PathBuf, wake: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         let (send, jobs) = channel::<AssetEntry>();
         let (done, receive) = channel();
         std::thread::Builder::new()
@@ -72,11 +72,7 @@ impl Worker {
         })
     }
 
-    pub(crate) fn request(
-        &mut self,
-        asset: &AssetEntry,
-        deadline: Option<Instant>,
-    ) -> Option<ResultTile> {
+    pub fn request(&mut self, asset: &AssetEntry, deadline: Option<Instant>) -> Option<ResultTile> {
         if self.loading.is_some() {
             return None;
         }
@@ -95,7 +91,7 @@ impl Worker {
         None
     }
 
-    pub(crate) fn poll(&mut self) -> Option<(String, ResultTile)> {
+    pub fn poll(&mut self) -> Option<(String, ResultTile)> {
         let path = self.loading.as_ref()?;
         let tile = match self.receive.try_recv() {
             Ok(t) => t,

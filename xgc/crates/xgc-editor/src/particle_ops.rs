@@ -7,13 +7,13 @@ use xgc_sim::{ParticleSystem, FIXED_DT};
 use xgc_world::{GlobalTransform, ParticleEmitter, ParticleQuad, World};
 
 mod drafts;
-pub(crate) use drafts::Drafts;
+pub use drafts::Drafts;
 #[cfg(test)]
 mod tests;
 
-pub(crate) const INITIAL_END: u32 = 600;
+pub const INITIAL_END: u32 = 600;
 
-pub(crate) struct Preview {
+pub struct Preview {
     scene: SceneToken,
     entity: EntityId,
     world: World,
@@ -27,9 +27,7 @@ pub(crate) struct Preview {
     last_frame_id: Option<u64>,
 }
 
-pub(crate) fn selected(
-    state: &EditorState,
-) -> Option<(EntityId, &ParticleEmitter, GlobalTransform)> {
+pub fn selected(state: &EditorState) -> Option<(EntityId, &ParticleEmitter, GlobalTransform)> {
     if state.is_playing() {
         return None;
     }
@@ -40,13 +38,13 @@ pub(crate) fn selected(
 }
 
 impl Preview {
-    pub(crate) fn is_selected(&self, state: &EditorState) -> bool {
+    pub fn is_selected(&self, state: &EditorState) -> bool {
         self.scene.check(state).is_ok()
             && !state.is_playing()
             && state.selected() == Some(self.entity)
     }
 
-    pub(crate) fn new(
+    pub fn new(
         state: &EditorState,
         entity: EntityId,
         emitter: &ParticleEmitter,
@@ -78,7 +76,7 @@ impl Preview {
         self.world.get(key) == Some(emitter) && self.world.get(key) == Some(&pose)
     }
 
-    pub(crate) fn seek(&mut self, frame: u32, running: bool) {
+    pub fn seek(&mut self, frame: u32, running: bool) {
         if frame < self.frame {
             self.system.clear();
             self.frame = 0;
@@ -89,21 +87,21 @@ impl Preview {
         self.last = None;
     }
 
-    pub(crate) fn frame(&self) -> u32 {
+    pub fn frame(&self) -> u32 {
         self.frame
     }
-    pub(crate) fn target(&self) -> u32 {
+    pub fn target(&self) -> u32 {
         self.target
     }
-    pub(crate) fn timeline_end(&self) -> u32 {
+    pub fn timeline_end(&self) -> u32 {
         self.timeline_end
     }
-    pub(crate) fn running(&self) -> bool {
+    pub fn running(&self) -> bool {
         self.running
     }
 
     /// 重开同一工程也会产生新场景。仅在原场景里允许参数变更后重算预览。
-    pub(crate) fn sync(view: &mut Option<Self>, state: &EditorState) -> bool {
+    pub fn sync(view: &mut Option<Self>, state: &EditorState) -> bool {
         let Some(current) = view.as_mut() else {
             return false;
         };
@@ -123,7 +121,7 @@ impl Preview {
     }
 
     /// 返回下次需要刷新的等待时间。重复布局不能多追一批，倒退的时间戳不能多算一段。
-    pub(crate) fn advance(&mut self, frame_id: u64, now: f64, blocked: bool) -> Option<Duration> {
+    pub fn advance(&mut self, frame_id: u64, now: f64, blocked: bool) -> Option<Duration> {
         if blocked || !now.is_finite() {
             self.last = None;
             return None;
@@ -153,11 +151,11 @@ impl Preview {
         wake
     }
 
-    pub(crate) fn quads(&self) -> &[ParticleQuad] {
+    pub fn quads(&self) -> &[ParticleQuad] {
         self.system.quads()
     }
 
-    pub(crate) fn bounds(&self, pose: GlobalTransform) -> ([f32; 3], [f32; 3]) {
+    pub fn bounds(&self, pose: GlobalTransform) -> ([f32; 3], [f32; 3]) {
         let mut min = pose.position;
         let mut max = pose.position;
         for quad in self.quads() {

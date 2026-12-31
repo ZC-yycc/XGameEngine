@@ -8,16 +8,15 @@ use xgc_store::{NativePluginDeclaration, ProjectSession};
 #[cfg(all(test, windows))]
 mod tests;
 
-pub(crate) struct PluginDetails {
+pub struct PluginDetails {
     target: Target,
     pub(crate) origin: ComponentId,
     viewing: ComponentId,
     pub(crate) files: Result<(), String>,
     pub(crate) grant: Result<(), Denial>,
-    pub(crate) show_reason: bool,
 }
 
-pub(crate) struct Source<'a> {
+pub struct Source<'a> {
     project: &'a ProjectSession,
     index: usize,
     pub(crate) name: &'a str,
@@ -25,7 +24,7 @@ pub(crate) struct Source<'a> {
     pub(crate) schema: &'a ComponentSchema,
 }
 
-pub(crate) fn field_matches(field: &FieldSchema, query: &str) -> bool {
+pub fn field_matches(field: &FieldSchema, query: &str) -> bool {
     field.doc.to_lowercase().contains(query)
         || field
             .unit
@@ -34,7 +33,7 @@ pub(crate) fn field_matches(field: &FieldSchema, query: &str) -> bool {
 }
 
 impl<'a> Source<'a> {
-    pub(crate) fn find(state: &'a EditorState, id: u32) -> Option<Self> {
+    pub fn find(state: &'a EditorState, id: u32) -> Option<Self> {
         let project = state.project.as_ref()?;
         let directory = project.project_components();
         let (index, name) = directory.plugin_source(ComponentId(id))?;
@@ -47,7 +46,7 @@ impl<'a> Source<'a> {
         })
     }
 
-    pub(crate) fn matches(&self, query: &str) -> bool {
+    pub fn matches(&self, query: &str) -> bool {
         query == "plugin"
             || self.name.to_lowercase().contains(query)
             || self.schema.summary.to_lowercase().contains(query)
@@ -65,7 +64,7 @@ impl<'a> Source<'a> {
             .map_err(|e| crate::play_log::plugins::file_failure(self.project, &e.to_string()))
     }
 
-    pub(crate) fn open(
+    pub fn open(
         &self,
         state: &EditorState,
         entity: EntityId,
@@ -87,11 +86,10 @@ impl<'a> Source<'a> {
             viewing: origin,
             files: self.check_files(),
             grant: startup(trust, &self.project.manifest().native_plugins),
-            show_reason: false,
         })
     }
 
-    pub(crate) fn schemas(&self) -> impl Iterator<Item = &'a ComponentSchema> + '_ {
+    pub fn schemas(&self) -> impl Iterator<Item = &'a ComponentSchema> + '_ {
         let directory = self.project.project_components();
         directory
             .registry()
@@ -106,7 +104,11 @@ impl<'a> Source<'a> {
 }
 
 impl PluginDetails {
-    pub(crate) fn source<'a>(&self, state: &'a EditorState) -> Option<Source<'a>> {
+    pub fn grant(&self) -> Result<(), &Denial> {
+        self.grant.as_ref().map(|_| ())
+    }
+
+    pub fn source<'a>(&self, state: &'a EditorState) -> Option<Source<'a>> {
         let world = state.world();
         if !self.target.current(state)
             || !world.has_component(world.key(self.target.entity)?, self.origin)
@@ -116,13 +118,13 @@ impl PluginDetails {
         Source::find(state, self.origin.0)
     }
 
-    pub(crate) fn verify(&mut self, state: &EditorState) {
+    pub fn verify(&mut self, state: &EditorState) {
         if let Some(source) = self.source(state) {
             self.files = source.check_files();
         }
     }
 
-    pub(crate) fn select(&mut self, state: &EditorState, id: ComponentId) {
+    pub fn select(&mut self, state: &EditorState, id: ComponentId) {
         if self
             .source(state)
             .is_some_and(|s| s.schemas().any(|component| component.id == id.0))
@@ -131,11 +133,11 @@ impl PluginDetails {
         }
     }
 
-    pub(crate) fn viewing(&self) -> ComponentId {
+    pub fn viewing(&self) -> ComponentId {
         self.viewing
     }
 
-    pub(crate) fn instances(&self, state: &EditorState) -> Vec<(EntityId, String)> {
+    pub fn instances(&self, state: &EditorState) -> Vec<(EntityId, String)> {
         if self.source(state).is_none() {
             return vec![];
         }

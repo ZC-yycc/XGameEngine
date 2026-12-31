@@ -1,7 +1,7 @@
 //! 容器的一次结构编辑只生成一个整值。叶子编辑继续使用反射路径，避免重写相邻条目。
 use xgc_reflect::{FieldSchema, Value};
 
-pub(crate) enum Structure<'a> {
+pub enum Structure<'a> {
     Append,
     RemoveIndex(usize),
     Insert(&'a str),
@@ -10,7 +10,7 @@ pub(crate) enum Structure<'a> {
 }
 
 impl Structure<'_> {
-    pub(crate) fn apply(self, schema: &FieldSchema, value: &Value) -> Option<Value> {
+    pub fn apply(self, schema: &FieldSchema, value: &Value) -> Option<Value> {
         if schema.read_only {
             return None;
         }

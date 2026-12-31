@@ -7,7 +7,7 @@ use xgc_host::build_progress::Reference;
 
 const CHANGED: &str = "Reference changed. Run Check Project again.";
 
-pub(crate) fn binding(site: &Reference) -> Option<Binding> {
+pub fn binding(site: &Reference) -> Option<Binding> {
     let slot = match site.kind.as_str() {
         "Model" => Binding::Model,
         "Material" => Binding::Material,
@@ -27,7 +27,7 @@ pub(crate) fn binding(site: &Reference) -> Option<Binding> {
 }
 
 impl EditorState {
-    pub(crate) fn checked_usage(&self, site: &Reference) -> Result<Usage, &'static str> {
+    pub fn checked_usage(&self, site: &Reference) -> Result<Usage, &'static str> {
         let project = self.project.as_ref().ok_or("Open a project first.")?;
         self.check_scene_binding(None)?;
         let slot = binding(site).ok_or(CHANGED)?;
