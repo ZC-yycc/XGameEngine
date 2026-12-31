@@ -455,6 +455,27 @@ python -B -X utf8 bench/engines/cell_motion.py
 
 独占回归在 Measure 内设置 `RUST_TEST_THREADS=1`，运行 `cargo test --locked --release -p xgc-host -p xgc-sim --features xgc-host/window-input,xgc-host/window-audio --test scene_idle --test hierarchy_grid -- --ignored --nocapture`。层级复测使用同次编译得到的 `hierarchy_grid` 可执行文件，参数为 `--ignored --nocapture --test-threads=1`，连续启动十次。校验二进制摘要与每轮世界哈希，按每轮 100 个值中的第 99 小值统计。
 
+### 分区进度与跨进程回访
+
+[版本及实测](../../Docs/决策记录.md#分区进度与跨进程回访)。从 `xgc/` 按上节分别构建四份程序，沿用同一份 256 单元的原生目录。依次比较 `37c6175` → `37f4753`、`37f4753` → `1aeb100`、`1aeb100` → `d078d5a` 的装卸实现。每次采集加 `--paired-paced`，完整节拍另外运行五次。每份配对均有十次独立进程全程、两端各八帧 GPU 读回、十次 321 步节拍对照。
+
+短程有改动的路线独立计时。Cpu 下先用 `cargo test --locked --release -p xgc-host --features window-input,window-audio --test cells` 验证功能，再用相同命令加 `--no-run` 找到本次测试程序。Measure 独占下运行 `python -B -X utf8 bench/engines/cell_journey.py <新文件> --program <测试程序>`。每轮新建一套三单元原生文件和槽位，移车、删除子节点后在 C 存档，回 B 再读档回 C，循环 100 次。首轮保留首次写入。保存和读档分别测脚本所在完整模拟步，回访从请求到同步等候和发布完成，包含磁盘访问和解码。校验只在计时段外执行。四列依次为保存、回访、读档纳秒及本次槽位字节数。五轮各自按最近秩取 P99。
+
+复核原始证据不需要启动窗口。
+
+```powershell
+foreach ($case in "journal","journal-fix","borrow") {
+    python -B -X utf8 bench/engines/cell_commit.py "bench/evidence/cells-$case.jsonl"
+}
+$files = 1..5 | ForEach-Object { "bench/evidence/cell-save-drive-$_.json" }
+python -B -X utf8 bench/engines/cell_commit.py bench/evidence/cells-borrow.jsonl --series @files
+python -B -X utf8 bench/engines/cell_journey.py bench/evidence/cell-save-journey.json
+python -B -X utf8 bench/engines/cell_journey.py bench/evidence/cell-save-repeat.json
+python -B -X utf8 bench/engines/test_grid.py
+```
+
+另在 Window 互斥下按上节复跑 `motion` 与[破晓航线](../acceptance/dawnline/README.md)的 `route.py --gpu`。记录分区往返帧与原生及导出游戏的回放、画面和槽位摘要。破晓航线为常驻关卡，分区目录打包须单独验收。
+
 ## 本机复跑
 
 在 `xgc/` 执行。将 `--base` 指向同机另一份已检出的 XGC 工作区，保持两边各自的默认目标目录。为便于归因，基线使用独立临时检出。以下命令将当前的 M5 测试及其引用的测试代码复制到该检出，包含脚本分发使用的工作区临时目录实现。构建前逐文件核对内容，确保两端使用同一份探针。不要并行运行其他基准。

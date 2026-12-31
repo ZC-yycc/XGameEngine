@@ -8,6 +8,7 @@ from statistics import median
 from unittest.mock import patch
 
 import cell_commit
+import cell_journey
 import cell_motion
 import cell_route
 import frame_phases
@@ -28,6 +29,69 @@ ANCHORED = CELL_SHADERS["bb3d14593b288feb04e1617c6214f5747442afd7"]
 
 
 class GridTests(unittest.TestCase):
+    def test_cell_progress_trials(self):
+        path = EVIDENCE / "cells-batch.jsonl"
+        meta, *rows = map(json.loads, path.read_text(encoding="utf8").splitlines())
+        for stamp in ["journal", "journal-fix", "borrow"]:
+            path = EVIDENCE / f"cells-{stamp}.jsonl"
+            groups, paced = cell_route.verify(path)
+            self.assertEqual([len(g) for g in groups], [5, 5])
+            self.assertEqual(len(paced), 10)
+            head, *tests = map(json.loads, path.read_text(encoding="utf8").splitlines())
+            self.assertEqual(head, dict(meta, binaries=head["binaries"]))
+            self.assertEqual(meta["binaries"][1], head["binaries"][0])
+            self.assertEqual(rows[10]["images"], tests[10]["images"])
+            for r in tests:
+                self.assertEqual(r["source"], rows[0]["source"])
+                if not r["images"]:
+                    cell_commit.stages(r)
+                if r["hits"] == 9985:
+                    self.assertEqual(r["world"], rows[0]["world"])
+            meta = head
+        drives = [EVIDENCE / f"cell-save-drive-{i}.json" for i in range(1, 6)]
+        for sample in cell_commit.series(path, drives):
+            self.assertEqual(sample["over_budget"], len(sample["over_steps"]))
+            self.assertEqual(sample["deadline_misses"], len(sample["misses"]))
+        motion = EVIDENCE / "cell-motion-save.json"
+        cell_motion.verify(motion, EVIDENCE / "cell-motion-local.json")
+        before = json.loads((EVIDENCE / "cell-motion-batch.json").read_text(encoding="utf8"))
+        after = json.loads(motion.read_text(encoding="utf8"))
+        self.assertEqual(before["rain"], after["rain"])
+        for a, b in zip(before["runs"], after["runs"], strict=True):
+            self.assertEqual(a["frames"], b["frames"])
+
+    def test_cell_save_journeys(self):
+        measured = json.loads((EVIDENCE / "cell-save-journey.json").read_text(encoding="utf8"))
+        repeat = json.loads((EVIDENCE / "cell-save-repeat.json").read_text(encoding="utf8"))
+        self.assertEqual(measured["binary"], repeat["binary"])
+        self.assertEqual(len(list(cell_journey.samples(repeat))), 5)
+        self.assertTrue({tuple(r[0] for r in trial) for trial in measured["runs"]}.isdisjoint(
+            tuple(r[0] for r in trial) for trial in repeat["runs"]))
+        results = list(cell_journey.samples(measured))
+        self.assertEqual(len(results), 5)
+        measured["runs"][0] = measured["runs"][1]
+        with self.assertRaises(AssertionError):
+            list(cell_journey.samples(measured))
+
+    def test_cell_save_game_package(self):
+        a, b = [json.loads((EVIDENCE / f"{name}-dawnline.json").read_text(encoding="utf8"))
+                for name in ("cells", "cell-save")]
+        self.assertTrue(b["gpu"])
+        self.assertEqual(a["package"], b["package"])
+        self.assertEqual(len(b["artifacts_sha256"]), 20)
+        self.assertEqual(a["artifacts_sha256"], b["artifacts_sha256"])
+        self.assertEqual(set(a["runs"]), set(b["runs"]))
+        self.assertEqual(len(b["runs"]), 12)
+        self.assertEqual(sum(r["steps"] for r in b["runs"].values()), 2392)
+        for name, trial in b["runs"].items():
+            prior = a["runs"][name]
+            self.assertEqual(prior, dict(trial, save_sha256=prior["save_sha256"]))
+            if name == "walk":
+                self.assertIsNone(trial["save_sha256"])
+            else:
+                self.assertEqual(len(bytes.fromhex(trial["save_sha256"])), 32)
+                self.assertNotEqual(prior["save_sha256"], trial["save_sha256"])
+
     def test_cell_commit_series(self):
         base = EVIDENCE / "cells-columns.jsonl"
         before = EVIDENCE / "cell-profile-drive.json"
