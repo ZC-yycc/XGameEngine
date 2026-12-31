@@ -8,11 +8,18 @@ use xgc_world::{
     PhysicsBody, Plan, PrefabInstance, Transform, UiInteraction, UiLayout, World,
 };
 
+pub(crate) mod components;
+pub(crate) mod containers;
+pub(crate) mod methods;
+
+#[cfg(test)]
+mod structure_tests;
 #[cfg(test)]
 mod tests;
 
 /// 选择、换世界、撤销与重做使 edit_context 失效，即使世界的修订号恰好相同。
 /// 普通命令只改变修订号。一次拖动只接纳它自己上次成功提交后的修订。
+#[derive(Clone)]
 struct Context {
     edit: Arc<()>,
     revision: u64,
@@ -35,6 +42,26 @@ impl Context {
             && self.play == state.play_scene_generation()
             && self.pin == state.inspector_pin()
             && (self.play.is_some() || self.revision == state.world().revision())
+    }
+}
+
+/// 键名和方法参数属于具体的编辑上下文，不能由重开后的同号对象继承。
+#[derive(Clone)]
+pub(crate) struct Draft<T> {
+    context: Context,
+    value: T,
+}
+
+impl<T> Draft<T> {
+    pub(crate) fn new(state: &EditorState, value: T) -> Self {
+        Self {
+            context: Context::capture(state),
+            value,
+        }
+    }
+
+    pub(crate) fn take(self, state: &EditorState) -> Option<T> {
+        self.context.current(state).then_some(self.value)
     }
 }
 

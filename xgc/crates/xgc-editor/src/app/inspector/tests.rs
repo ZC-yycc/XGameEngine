@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 
 use egui::epaint::Shape;
 use xgc_base::EntityId;
-use xgc_reflect::{Component, ComponentId, FieldDescriptor, FieldPath, FieldType};
+use xgc_reflect::{Component, FieldDescriptor, FieldPath, FieldType};
 use xgc_world::{AnimEvent, Animator, World};
 
 use super::*;
-use crate::EditorState;
+use crate::{
+    fixtures::containers::{mode, tuning, weight, Containers, ESCAPED_KEY},
+    EditorState,
+};
 
 mod field_details;
 mod project_parity;
@@ -373,12 +376,14 @@ fn inspector_clamps_dragged_event_time_to_the_schema_range() {
 
 #[test]
 fn inspector_does_not_rewrite_out_of_range_snapshot_values() {
+    let state = EditorState::default();
     let ctx = egui::Context::default();
     let schema = FieldSchema::from(
         FieldDescriptor::new("weight", FieldType::F64, Value::F64(0.0)).range(0.0, 1.0),
     );
     render(&ctx, vec![], |ui| {
         let controls = FieldControls {
+            state: &state,
             resource: None,
             editable: true,
             context: None,
@@ -464,6 +469,7 @@ fn inspector_list_buttons_replace_list_using_schema_default() {
 
 #[test]
 fn inspector_adds_a_typed_default_to_a_sublist() {
+    let state = EditorState::default();
     let ctx = egui::Context::default();
     ctx.style_mut(|style| style.animation_time = 0.0);
     let flag = FieldDescriptor::new("flag", FieldType::Bool, Value::Bool(true));
@@ -477,6 +483,7 @@ fn inspector_adds_a_typed_default_to_a_sublist() {
     let mut edit = None;
     let mut draw = |ui: &mut egui::Ui| {
         let controls = FieldControls {
+            state: &state,
             resource: None,
             editable: true,
             context: None,
@@ -497,92 +504,10 @@ fn inspector_adds_a_typed_default_to_a_sublist() {
     assert_eq!(edit.value, Value::List(vec![Value::Bool(true)]));
 }
 
-const ESCAPED_KEY: &str = "a.\"b\\c]";
-
-#[derive(Clone)]
-struct Containers {
-    entries: Value,
-    mode: Value,
-}
-
-impl Component for Containers {
-    const ID: ComponentId = ComponentId(0xffff);
-    const NAME: &'static str = "test.containers";
-
-    fn default_value() -> Self {
-        Self {
-            entries: Value::Map(BTreeMap::from([(ESCAPED_KEY.to_string(), weight(4.55))])),
-            mode: mode("Disabled", Value::Struct(BTreeMap::new())),
-        }
-    }
-
-    fn fields() -> Vec<FieldDescriptor> {
-        let weight_field = FieldDescriptor::new("weight", FieldType::F64, Value::F64(0.25));
-        let entry =
-            FieldDescriptor::new("entry", FieldType::Struct(vec![weight_field]), weight(0.25));
-        let disabled = FieldDescriptor::new(
-            "Disabled",
-            FieldType::Struct(vec![]),
-            Value::Struct(BTreeMap::new()),
-        );
-        let threshold = FieldDescriptor::new("threshold", FieldType::F64, Value::F64(0.75));
-        let tuned = FieldDescriptor::new("Tuned", FieldType::Struct(vec![threshold]), tuning(0.75));
-        let default = Self::default_value();
-        vec![
-            FieldDescriptor::new("entries", FieldType::Map(Box::new(entry)), default.entries),
-            FieldDescriptor::new("mode", FieldType::Enum(vec![disabled, tuned]), default.mode),
-        ]
-    }
-
-    fn get_field(&self, field: &str) -> Option<Value> {
-        match field {
-            "entries" => Some(self.entries.clone()),
-            "mode" => Some(self.mode.clone()),
-            _ => None,
-        }
-    }
-
-    fn set_field(&mut self, field: &str, value: &Value) -> Result<(), String> {
-        match (field, value) {
-            ("entries", Value::Map(_)) => self.entries = value.clone(),
-            ("mode", Value::Enum { .. }) => self.mode = value.clone(),
-            _ => return Err(format!("无效的测试字段：{field}")),
-        }
-        Ok(())
-    }
-}
-
-fn weight(value: f64) -> Value {
-    Value::Struct(BTreeMap::from([("weight".into(), Value::F64(value))]))
-}
-
-fn tuning(value: f64) -> Value {
-    Value::Struct(BTreeMap::from([("threshold".into(), Value::F64(value))]))
-}
-
-fn mode(variant: &str, payload: Value) -> Value {
-    Value::Enum {
-        variant: variant.to_string(),
-        payload: Box::new(payload),
-    }
-}
-
 impl Inspector {
     fn with_containers() -> Self {
-        let mut world = World::new();
-        world.register_component::<Containers>();
-        let key = world.spawn((Containers::default_value(),));
-        let entity = world.entity(key).unwrap();
-        let mut state = EditorState::new(world);
-
-        state.select(Some(entity));
-        let ctx = egui::Context::default();
-        ctx.style_mut(|style| style.animation_time = 0.0);
-        Self {
-            app: EditorApp::new(state, Default::default()),
-            ctx,
-            entity,
-        }
+        let (state, entity) = crate::fixtures::containers::fixture();
+        Self::new(state, entity)
     }
 
     fn container_value(&self, path: &str) -> Value {
@@ -708,4 +633,71 @@ fn inspector_container_controls_are_disabled_in_play() {
     assert_eq!(inspector.app.state.world().world_data(), before);
     assert!(!inspector.app.state.can_undo());
     assert!(inspector.app.status.is_none());
+}
+
+#[test]
+fn structure_session_method_arguments_expire_when_reopening_the_same_id() {
+    use xgc_world::Velocity;
+    let fresh = || {
+        let mut world = World::new();
+        let key = world.spawn((Velocity {
+            linear: [3., 4., 5.],
+        },));
+        let entity = world.entity(key).unwrap();
+        Inspector::new(EditorState::new(world), entity)
+    };
+    let mut ui = fresh();
+    ui.click_text("Methods");
+    ui.click_text("Scale speed");
+    ui.drag_right("0.00");
+    assert!(!ui.app.state.can_undo());
+    let reopened = fresh();
+    assert_eq!(ui.entity, reopened.entity);
+    ui.app.state = reopened.app.state;
+    ui.click_text("Run");
+    let world = ui.app.state.world();
+    assert_eq!(
+        world
+            .get::<Velocity>(world.key(ui.entity).unwrap())
+            .unwrap()
+            .linear,
+        [0.; 3],
+        "新场景必须使用注册默认参数"
+    );
+}
+
+#[test]
+fn structure_session_key_draft_expires_when_reopening_the_same_id() {
+    let mut ui = Inspector::with_containers();
+    ui.click_text("Key");
+    ui.render(vec![egui::Event::Text("old-key".into())]);
+    assert!(!ui.app.state.can_undo());
+    let reopened = Inspector::with_containers();
+    assert_eq!(ui.entity, reopened.entity);
+    ui.app.state = reopened.app.state;
+    ui.click_text("Add entry");
+    let Value::Map(entries) = ui.container_value("entries") else {
+        panic!()
+    };
+    assert!(
+        !entries.contains_key("old-key"),
+        "上一场景的键草稿写入了新场景"
+    );
+}
+
+#[test]
+fn structure_session_list_release_cannot_remove_a_reopened_row() {
+    let mut ui = Inspector::seeded();
+    let at = text_position(&ui.render(Vec::new()), "Remove [0]");
+    ui.pointer_button(at, true);
+    let reopened = Inspector::seeded();
+    assert_eq!(ui.entity, reopened.entity);
+    ui.app.state = reopened.app.state;
+    ui.pointer_button(at, false);
+    assert_eq!(
+        ui.events(),
+        &[AnimEvent::new("footstep", 0.25)],
+        "旧松键误删了新行"
+    );
+    assert!(!ui.app.state.can_undo());
 }

@@ -1,4 +1,4 @@
-"""实窗中锁定平台中层、选择顶层，再从 Inspector 移去中层父级。"""
+"""实窗锁定平台中层、选择顶层，从 Inspector 执行方法、添加组件和移去父级。"""
 import argparse
 import time
 from pathlib import Path
@@ -53,6 +53,41 @@ def main():
         click(1082, 94)
         click(86, object_row(4))
         capture("locked")
+
+        # 先运行注册的局部重置方法。顶层只应更新世界姿态，不改局部值和父编号。
+        click(1018, 192)
+        type_search(hwnd, guard, "reset")
+        capture("method")
+        click(949, 301)
+        require(sha(scene) == original, "调用方法不能提前保存")
+        click(34, 55)
+        wait_saved(lambda digest: digest != original, "重置局部变换未保存")
+        reset = read_scene(scene)
+        require(reset[14][257] == {"position": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                "重置没有命中锁定对象")
+        require(reset[15][257] == before[15][257] and reset[15][260] == before[15][260],
+                "误改了层级选择的局部变换或父级")
+        require(reset[14][261] == before[13][261] and reset[15][261] != before[15][261],
+                "没有按父子关系刷新世界变换")
+        capture("reset")
+        click(104, 55)
+        click(34, 55)
+        wait_saved(lambda digest: digest == original, "撤销方法后子树未恢复")
+
+        # 锁定时组件入口在第二行。保存文件只允许比原件多出一个默认速度组件。
+        click(1043, 160)
+        type_search(hwnd, guard, "velocity", confirm=True)
+        capture("added")
+        require(sha(scene) == original, "添加组件不能提前保存")
+        click(34, 55)
+        wait_saved(lambda digest: digest != original, "添加组件未保存")
+        added = read_scene(scene)
+        require(added[14].pop(258, None) == {"linear": [0, 0, 0]} and added == before,
+                "组件默认值、添加目标或其余场景数据错误")
+        click(104, 55)
+        click(34, 55)
+        wait_saved(lambda digest: digest == original, "撤销添加组件未恢复原文件")
+
         # 用组件搜索定位父级，避免变换方法和名称栏改变行高后点错字段。
         click(1018, 192)
         type_search(hwnd, guard, "parent")

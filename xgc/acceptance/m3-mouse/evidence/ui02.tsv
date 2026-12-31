@@ -215,3 +215,22 @@ Inspector	通用	UI18	展开只读值并复制完整路径	字段、草稿和预
 Inspector	通用	UI18	重复搜索重新展示被折叠的命中项	字段、草稿和预制体来源	保留正常折叠设置	app::inspector::tests::field_details::repeating_a_search_reveals_previously_collapsed_matches	UI18 待接新入口	待验重复搜索重新展示被折叠的命中项
 Inspector	通用	UI18	还原局部位置时更新整个子树并核对 MCP 计划	字段、草稿和预制体来源	所有变换一起撤销	app::inspector::tests::field_details::reverting_local_position_refreshes_the_whole_subtree_in_one_undo	UI18 待接新入口	properties::tests::prefab_revert_rechecks_source_and_updates_the_subtree_once，待验新入口
 Inspector	通用	UI18	确认前重新读取预制体并拒绝未预览的改动	字段、草稿和预制体来源	原草稿与历史不变	app::inspector::tests::field_details::stale_prefab_field_preview_cannot_apply_unseen_values	UI18 待接新入口	properties::tests::prefab_revert_rechecks_source_and_updates_the_subtree_once，待验新入口
+Inspector	通用	UI18	三档打开组件库，搜索、清空与取消	组件目录与锁定对象	取消位置稳定且不写入历史	app::hierarchy_tests::components::component_picker_at_three_widths	UI18 待接新入口	待验三档打开组件库，搜索、清空与取消
+Inspector	通用	UI18	回车添加唯一匹配并定位组件	组件目录与锁定对象	单次提交，可撤销与重做	app::hierarchy_tests::components::component_search_adds_once_and_reveals_the_result	UI18 待接新入口	properties::structure_tests::pinned_component_add_and_remove_touch_only_the_locked_object，待验新入口
+Inspector	通用	UI18	切换选择或进入试玩后关闭组件选择	组件目录与锁定对象	不可改写新目标或试玩现场	app::hierarchy_tests::components::component_search_cannot_follow_selection_or_edit_in_play	UI18 待接新入口	properties::structure_tests::picker_drafts_and_calls_expire_with_selection_or_scene，待验新入口
+Inspector	通用	UI18	空查询、取消和点选已有组件	组件目录与锁定对象	不得添加或清除重做	app::hierarchy_tests::components::component_search_empty_cancel_and_existing_are_read_only	UI18 待接新入口	properties::structure_tests::catalog_rejects_duplicate_managed_and_ambiguous_choices，待验新入口
+Inspector	通用	UI18	给子列表添加元素，采用子项默认值	嵌套字段与容器	只改变指定行	app::inspector::tests::inspector_adds_a_typed_default_to_a_sublist	UI18 待接新入口	properties::structure_tests::sublist_uses_its_own_schema_and_only_changes_one_row，待验新入口
+Inspector	通用	UI18	绑定点击方法后删除绑定	反射方法、参数与绑定	仅允许事件方法，撤销恢复参数与目标	app::inspector::tests::inspector_adds_button_action_and_undoes_binding	UI18 待接新入口	properties::structure_tests::event_actions_bind_only_allowed_methods_and_restore_the_list，待验新入口
+Inspector	通用	UI18	执行局部变换重置	反射方法、参数与绑定	一次撤销恢复全部变换	app::inspector::tests::inspector_calls_methods_and_undo_restores_component	UI18 待接新入口	properties::structure_tests::reset_local_propagates_to_children_and_restores_in_one_undo，待验新入口
+Inspector	通用	UI18	拖动事件时间到下限外	嵌套字段与容器	仅提交合法范围内的值并可撤销	app::inspector::tests::inspector_clamps_dragged_event_time_to_the_schema_range	UI18 待接新入口	待验拖动事件时间到下限外
+Inspector	通用	UI18	键入事件时间并按元数据限幅	嵌套字段与容器	拒绝越界结果	app::inspector::tests::inspector_clamps_keyboard_edits_to_the_schema_range	UI18 待接新入口	待验键入事件时间并按元数据限幅
+Inspector	通用	UI18	试玩时尝试更改键名、删除条目和切换枚举	嵌套字段与容器	运行态保持只读	app::inspector::tests::inspector_container_controls_are_disabled_in_play	UI18 待接新入口	待验试玩时尝试更改键名、删除条目和切换枚举
+Inspector	通用	UI18	展示已有的超范围值	嵌套字段与容器	不点击时保持原值	app::inspector::tests::inspector_does_not_rewrite_out_of_range_snapshot_values	UI18 待接新入口	待验展示已有的超范围值
+Inspector	通用	UI18	拖动嵌套动画事件时间	嵌套字段与容器	其余条目不变，撤销恢复	app::inspector::tests::inspector_drags_nested_event_time	UI18 待接新入口	待验拖动嵌套动画事件时间
+Inspector	通用	UI18	切换枚举并修改当前载荷	嵌套字段与容器	切回采用默认载荷，拒绝写入失效路径	app::inspector::tests::inspector_enum_switches_and_edits_active_payload	UI18 待接新入口	properties::structure_tests::enum_replaces_payload_once_and_rejects_the_inactive_path，待验新入口
+Inspector	通用	UI18	查看运行时混合进度	嵌套字段与容器	禁止写入运行态字段	app::inspector::tests::inspector_leaves_runtime_blend_state_read_only	UI18 待接新入口	待验查看运行时混合进度
+Inspector	通用	UI18	添加默认事件并删除指定元素	嵌套字段与容器	逐次撤销，旧松键不得删除重开的行	app::inspector::tests::inspector_list_buttons_replace_list_using_schema_default	UI18 待接新入口	properties::structure_tests::list_uses_typed_defaults_and_rejects_expired_indices，待验新入口
+Inspector	通用	UI18	编辑带转义的键，按原名增删条目	嵌套字段与容器	拒绝重复键，依次撤销恢复原映射	app::inspector::tests::inspector_map_edits_escaped_key_and_adds_or_removes_entries	UI18 待接新入口	properties::structure_tests::map_keys_use_literal_identity_and_schema_defaults_with_undo，待验新入口
+Inspector	通用	UI18	编辑倍率参数后执行方法	反射方法、参数与绑定	草稿不改世界，执行只产生一次撤销	app::inspector::tests::inspector_method_arguments_stay_local_until_run	UI18 待接新入口	properties::structure_tests::method_defaults_and_read_are_local_until_one_valid_call，待验新入口
+Inspector	通用	UI18	从字段菜单还原嵌套预制体属性	嵌套字段与容器	撤销恢复覆盖且不改来源	app::inspector::tests::inspector_reverts_a_nested_prefab_field_from_its_context_menu	UI18 待接新入口	待验从字段菜单还原嵌套预制体属性
+Inspector	通用	UI18	三档展开并检查方法参数和执行入口	反射方法、参数与绑定	展开不调用方法	app::inspector::tests::method_inspector_screenshots	UI18 待接新入口	待验三档展开并检查方法参数和执行入口

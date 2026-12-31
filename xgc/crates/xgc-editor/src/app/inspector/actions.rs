@@ -1,37 +1,12 @@
 //! 每一行是一条有序事件绑定。方法从目标实体的实际组件和事件权限过滤。
 use super::{egui, methods, FieldEdit, GOLD, MUTED};
-use crate::EditorState;
-use xgc_base::EntityId;
-use xgc_reflect::{Component, ReflectValue};
-use xgc_world::{
-    Actions, Animator, ComponentId, MethodAccess, MethodAction, MethodSchema, UiInteraction,
+use crate::{
+    properties::methods::{assign, available, events, new_action, title},
+    EditorState,
 };
-
-fn available(state: &EditorState, target: EntityId) -> Vec<(String, MethodSchema)> {
-    let Some(key) = state.world().key(target) else {
-        return vec![];
-    };
-    let mut out = vec![];
-    for schema in state.component_registry().schema().types {
-        if !schema.methods.is_empty() && state.world().has_component(key, ComponentId(schema.id)) {
-            for method in schema
-                .methods
-                .into_iter()
-                .filter(|m| m.allows(MethodAccess::Event))
-            {
-                out.push((schema.name.clone(), method));
-            }
-        }
-    }
-    out
-}
-
-fn assign(action: &mut MethodAction, component: &str, method: &MethodSchema) {
-    action.component = component.to_owned();
-    action.method = method.name.clone();
-    action.arguments =
-        serde_json::to_string(&methods::defaults(method)).expect("已注册的缺省值可序列化");
-}
+use xgc_base::EntityId;
+use xgc_reflect::ReflectValue;
+use xgc_world::{Actions, MethodAccess, MethodAction};
 
 fn node(ui: &mut egui::Ui, state: &EditorState, action: &mut MethodAction, events: &[String]) {
     let event_label = |event: &str| {
@@ -71,7 +46,7 @@ fn node(ui: &mut egui::Ui, state: &EditorState, action: &mut MethodAction, event
     let label = if action.method.is_empty() {
         "Choose method".into()
     } else {
-        format!("{}  {}", action.component, methods::title(&action.method))
+        format!("{}  {}", action.component, title(&action.method))
     };
     egui::ComboBox::from_id_salt("method")
         .width(ui.available_width())
@@ -81,7 +56,7 @@ fn node(ui: &mut egui::Ui, state: &EditorState, action: &mut MethodAction, event
                 if ui
                     .selectable_label(
                         *component == action.component && method.name == action.method,
-                        format!("{}  {}", component, methods::title(&method.name)),
+                        format!("{}  {}", component, title(&method.name)),
                     )
                     .clicked()
                 {
@@ -120,17 +95,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &EditorState, entity: EntityId) -> 
     let key = world.key(entity)?;
     let before = &world.get::<Actions>(key)?.bindings;
     let mut bindings = before.clone();
-    let mut events = Vec::new();
-    if world.has_component(key, UiInteraction::ID) {
-        events.push(String::new());
-    }
-    if let Some(animator) = world.get::<Animator>(key) {
-        for event in &animator.events {
-            if !event.name.is_empty() && !events.contains(&event.name) {
-                events.push(event.name.clone());
-            }
-        }
-    }
+    let events = events(state, entity);
     ui.add_enabled_ui(!state.is_playing(), |ui| {
         let mut remove = None;
         let mut swap = None;
@@ -164,15 +129,7 @@ pub(super) fn draw(ui: &mut egui::Ui, state: &EditorState, entity: EntityId) -> 
         }
         if let Some(event) = events.first() {
             if ui.button("Add action").clicked() {
-                let mut action = MethodAction {
-                    animation: event.clone(),
-                    target: entity,
-                    ..Default::default()
-                };
-                if let Some((component, method)) = available(state, entity).first() {
-                    assign(&mut action, component, method);
-                }
-                bindings.push(action);
+                bindings.push(new_action(state, entity, event));
             }
         } else {
             ui.colored_label(MUTED, "Add UI interaction or an animation event first");

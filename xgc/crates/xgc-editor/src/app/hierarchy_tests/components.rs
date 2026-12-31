@@ -129,3 +129,23 @@ fn component_picker_at_three_widths() {
         assert!(!app.state.can_undo());
     }
 }
+
+#[test]
+fn structure_session_picker_cannot_commit_after_reselection() {
+    let mut ui = fixture(1440);
+    let state = &ui.app.state;
+    let before = state.world().world_data();
+    let first = state.inspected().unwrap();
+    open(&mut ui);
+    ui.frame(vec![egui::Event::Text("velo".into())]);
+    text(&ui.frame(vec![]), "core.velocity");
+    ui.app.state.select(None);
+    ui.app.state.select(Some(first));
+    ui.frame(vec![key(egui::Key::Enter)]);
+    assert!(
+        ui.app.state.world().world_data() == before,
+        "旧回车写入了重选对象"
+    );
+    assert!(ui.app.prompt.is_none());
+    assert!(!ui.app.state.can_undo());
+}

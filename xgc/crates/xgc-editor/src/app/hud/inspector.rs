@@ -251,7 +251,10 @@ impl EditorApp<'_> {
         if let Some(test) = &mut canvas.probe {
             let (target, add) = test.inspector(ui, id, rows);
             if let Some(name) = add {
-                self.status = Some(self.attach_component(id, name.into()));
+                self.status = Some(self.attach_component(
+                    crate::properties::components::Target::capture(&self.state, id),
+                    name.into(),
+                ));
                 ui.ctx().request_repaint();
             }
             if let Some(target) = target {

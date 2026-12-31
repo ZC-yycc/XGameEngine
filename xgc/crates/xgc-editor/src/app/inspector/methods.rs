@@ -1,35 +1,15 @@
 //! 参数草稿只保留在面板中。点击执行后才用当前实体和最新组件值规划命令。
 use super::{egui, field_rows, FieldControls, InspectorAction, Value};
 use crate::{
-    app::theme::{describe, GOLD, MUTED},
+    app::theme::{GOLD, MUTED},
+    properties::{
+        methods::{defaults, edit_argument, title},
+        Draft,
+    },
     EditorState,
 };
 use xgc_base::EntityId;
-use xgc_world::{ComponentId, FieldPath, MethodAccess, MethodSchema};
-
-pub(super) fn title(name: &str) -> String {
-    let mut label = name.replace('_', " ");
-    if let Some(first) = label.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
-
-pub(super) fn matches(method: &MethodSchema, query: &str, all: bool) -> bool {
-    method.allows(MethodAccess::Editor)
-        && (all
-            || "methods".contains(query)
-            || title(&method.name).to_lowercase().contains(query)
-            || method.name.to_lowercase().contains(query))
-}
-
-pub(super) fn defaults(method: &MethodSchema) -> Vec<Value> {
-    method
-        .parameters
-        .iter()
-        .map(|p| p.default.clone())
-        .collect()
-}
+use xgc_world::MethodSchema;
 
 pub(super) fn arguments(
     ui: &mut egui::Ui,
@@ -40,6 +20,7 @@ pub(super) fn arguments(
 ) -> bool {
     let controls = FieldControls {
         resource: None,
+        state,
         editable,
         context: None,
     };
@@ -56,9 +37,7 @@ pub(super) fn arguments(
             } else if let Some(edit) =
                 field_rows(ui, std::iter::once((schema, &*arg)), "", controls)
             {
-                if let Ok(path) = FieldPath::parse(&edit.path) {
-                    changed |= path.replace(arg, edit.value).is_ok();
-                }
+                changed |= edit_argument(schema, arg, &edit.path, edit.value);
             }
         });
     }
@@ -127,11 +106,12 @@ pub(super) fn draw(
                 ui.push_id(id, |ui| {
                     let key = id.with("args");
                     let mut args = ui
-                        .data(|d| d.get_temp::<Vec<Value>>(key))
+                        .data(|d| d.get_temp::<Draft<Vec<Value>>>(key))
+                        .and_then(|draft| draft.take(state))
                         .unwrap_or_else(|| defaults(method));
                     let editable = !state.is_playing();
                     if arguments(ui, state, method, &mut args, editable) {
-                        ui.data_mut(|d| d.insert_temp(key, args.clone()));
+                        ui.data_mut(|d| d.insert_temp(key, Draft::new(state, args.clone())));
                     }
                     ui.horizontal(|ui| {
                         if ui
@@ -158,37 +138,4 @@ pub(super) fn draw(
             }
         });
     action
-}
-
-pub(super) fn invoke(
-    state: &mut EditorState,
-    entity: EntityId,
-    component: u32,
-    method: &str,
-    args: &[Value],
-) -> String {
-    if state.is_playing() || state.inspected() != Some(entity) {
-        return "Select the object in Edit mode".into();
-    }
-    let world = state.world();
-    let call = match world.plan_method(
-        entity,
-        ComponentId(component),
-        method,
-        args,
-        MethodAccess::Editor,
-    ) {
-        Ok(call) => call,
-        Err(_) => return format!("Cannot run {method}. Check the arguments and target."),
-    };
-    if !call.commands.is_empty() {
-        let plan = world.plan(call.commands);
-        if state.apply_edit_plan(&plan).is_err() {
-            return format!("Could not apply {method} to #{entity}");
-        }
-    }
-    match call.result {
-        Some(value) => format!("{} = {}", title(method), describe(&value)),
-        None => format!("Ran {method} on #{entity}"),
-    }
 }

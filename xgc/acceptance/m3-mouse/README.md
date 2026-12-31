@@ -271,7 +271,7 @@ Pop-Location
 
 - 三档查看 `locked`、`adding`、`added` 和 `follows`。锁定 #14，改选 #22，工具栏预制体操作指向 #22。速度组件只添加到 #14，一次撤销还原。另测锁定实例后选中普通物体仍能按原来源还原字段。
 - 对照 `runtime`、`stopped`、`missing` 和 `recovered`。两套世界独立锁定，运行切关后同号实体不可接管旧锁。关闭面板、改变停靠再找回不丢目标。删除后无写入口，撤销恢复。
-- 实窗锁定 #14，层级改选 #15。按 `parent` 筛选并移去父级，保存、撤销、重做及重开，逐项核对两者世界姿态和 #15 的父编号。组件搜索还要拒绝通过 Enter 或点击直接创建无效父级与实例关联。
+- 实窗锁定 #14，层级改选 #15。执行 `Reset local`，核对父子世界变换和 #15 的局部值。再搜索 `velocity` 添加组件，确保只有 #14 多出默认速度。两步各自保存后撤销，文件摘要须恢复。按 `parent` 筛选并移去父级，保存、撤销、重做及重开，逐项核对两者世界姿态和 #15 的父编号。组件搜索还要拒绝通过 Enter 或点击直接创建无效父级与实例关联。
 
 ## 共有字段与重置
 
@@ -319,12 +319,21 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 添加组件
 
-在仓库根目录准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
+在仓库根目录运行[组件、容器和方法事务](../../crates/xgc-editor/src/properties/structure_tests.rs)，用[共用夹具](../../crates/xgc-editor/src/fixtures/containers.rs)对照界面输入与直接命令。
+
+- 组件目录区分可添加、已有与由层级或预制体管理的项。仅在唯一可添加的匹配上响应回车。锁定后切换选择，增删仍只改被锁定对象。移去父级须保持世界位姿。重选同编号、切场或进出试玩后旧请求失效。
+- 列表与子列表从元素描述取默认值。映射按原键比较，含引号和反斜杠的键可单独编辑，重复键不得覆盖。枚举切换一次写入名称与默认载荷。切场前按下的删除按钮不能在新场景抬起后删除同一行。
+- 方法参数和键名草稿只属于当前编辑上下文。参数路径的根名、嵌套权限、类型与有限值须有效。读方法、无变化和失败调用不消耗撤销步。执行写方法只记一次，更新子树后可整体撤销。事件列表只提供目标组件允许的事件方法。
+
+准备好 XGame，执行[组件选择回归](../../crates/xgc-editor/src/app/hierarchy_tests/components.rs)。三档 GPU 截图写入系统临时目录下的 `xgc-component-picker`。核对 Fox 的已有组件、搜索 render 和空结果，逐态检查取消按钮连续 24 帧位置不变。关闭后世界数据与历史不变。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 $env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib properties::structure_tests::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib structure_session_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::components -- --include-ignored
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib method_inspector_screenshots -- --ignored
 ```
 
 实窗复用本页的[脚本挂载](#脚本挂载与切场)和[音频绑定](#音频绑定与独立试听)流程。用注册名片段检索并回车，核对保存文件与工程、整包运行结果。脚本和音源使用不同副本。

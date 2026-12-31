@@ -1,5 +1,9 @@
 //! Map 与枚举沿用字段编辑事务，容器结构改动由整值替换表达。
 
+use crate::{
+    properties::{containers::Structure, Draft},
+    EditorState,
+};
 use std::collections::BTreeMap;
 
 use eframe::egui;
@@ -10,11 +14,14 @@ use super::{field_label_sense, field_menu, field_row, FieldControls, FieldEdit};
 pub(super) fn map_rows(
     ui: &mut egui::Ui,
     schema: &FieldSchema,
-    entries: &BTreeMap<String, Value>,
+    map: &Value,
     label: &str,
     path: &str,
     controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
+    let Value::Map(entries) = map else {
+        return None;
+    };
     let response = egui::CollapsingHeader::new(format!("{label} ({})", entries.len()))
         .id_salt("map")
         .default_open(true)
@@ -39,23 +46,23 @@ pub(super) fn map_rows(
                     })
                     .inner;
                 if remove {
-                    let mut next = entries.clone();
-                    next.remove(key);
+                    let next = Structure::RemoveKey(key).apply(schema, map)?;
                     edit.get_or_insert(FieldEdit {
                         path: path.to_string(),
-                        value: Value::Map(next),
+                        value: next,
                     });
                 }
             }
             let key = ui
-                .add_enabled_ui(controls.editable, |ui| map_key_input(ui, entries))
+                .add_enabled_ui(controls.editable, |ui| {
+                    map_key_input(ui, entries, controls.state)
+                })
                 .inner;
             if let Some(key) = key {
-                let mut next = entries.clone();
-                next.insert(key, element.default.clone());
+                let next = Structure::Insert(&key).apply(schema, map)?;
                 edit.get_or_insert(FieldEdit {
                     path: path.to_string(),
-                    value: Value::Map(next),
+                    value: next,
                 });
             }
             edit
@@ -64,11 +71,16 @@ pub(super) fn map_rows(
     response.body_returned.flatten()
 }
 
-fn map_key_input(ui: &mut egui::Ui, entries: &BTreeMap<String, Value>) -> Option<String> {
+fn map_key_input(
+    ui: &mut egui::Ui,
+    entries: &BTreeMap<String, Value>,
+    state: &EditorState,
+) -> Option<String> {
     // 键草稿跨帧保留，只有点添加才提交字段事务。
     let id = ui.make_persistent_id("map-key");
     let mut key = ui
-        .data(|data| data.get_temp::<String>(id))
+        .data(|data| data.get_temp::<Draft<String>>(id))
+        .and_then(|draft| draft.take(state))
         .unwrap_or_default();
     let changed = ui
         .add(
@@ -86,11 +98,11 @@ fn map_key_input(ui: &mut egui::Ui, entries: &BTreeMap<String, Value>) -> Option
         )
         .clicked()
     {
-        ui.data_mut(|data| data.remove::<String>(id));
+        ui.data_mut(|data| data.remove::<Draft<String>>(id));
         return Some(key);
     }
     if changed {
-        ui.data_mut(|data| data.insert_temp(id, key));
+        ui.data_mut(|data| data.insert_temp(id, Draft::new(state, key)));
     }
     None
 }
@@ -98,11 +110,16 @@ fn map_key_input(ui: &mut egui::Ui, entries: &BTreeMap<String, Value>) -> Option
 pub(super) fn enum_rows(
     ui: &mut egui::Ui,
     schema: &FieldSchema,
-    (variant, payload): (&str, &Value),
+    value: &Value,
     label: &str,
     path: &str,
     controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
+    let Value::Enum { variant, payload } = value else {
+        return None;
+    };
+    let variant = variant.as_str();
+    let payload = payload.as_ref();
     let switch = ui
         .horizontal(|ui| {
             let response = ui.add(egui::Label::new(label).sense(field_label_sense(controls)));
@@ -133,10 +150,7 @@ pub(super) fn enum_rows(
         // 变体名和缺省载荷同一次提交，避免中间状态把旧载荷写给新变体。
         return Some(FieldEdit {
             path: path.to_string(),
-            value: Value::Enum {
-                variant: next.name.clone(),
-                payload: Box::new(next.default.clone()),
-            },
+            value: Structure::Switch(&next.name).apply(schema, value)?,
         });
     }
     let active = schema.variant(variant)?;

@@ -44,7 +44,10 @@ class BaselineSamples(unittest.TestCase):
                     check_samples(self.cases, reduced)
 
     def test_rejects_missing_inspector_operation(self):
-        for name in ("inspector_target_at_three_widths", "property_panel_at_three_widths",
+        for name in ("component_search_adds_once_and_reveals_the_result",
+                     "inspector_map_edits_escaped_key_and_adds_or_removes_entries",
+                     "inspector_method_arguments_stay_local_until_run",
+                     "inspector_target_at_three_widths", "property_panel_at_three_widths",
                      "stale_prefab_field_preview_cannot_apply_unseen_values",
                      "inspector_mixed_keyboard_adjusts_one_axis_and_keeps_other_coordinates"):
             with self.subTest(name=name):

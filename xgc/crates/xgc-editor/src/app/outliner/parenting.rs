@@ -14,7 +14,7 @@ pub(super) fn dropped(ui: &egui::Ui, response: &egui::Response) -> Option<Moving
 }
 
 impl EditorApp<'_> {
-    fn parent_layout_size(&self) -> [u32; 2] {
+    pub(in crate::app) fn parent_layout_size(&self) -> [u32; 2] {
         self.hud
             .as_ref()
             .map_or(self.game.size, |canvas| canvas.size)
@@ -43,18 +43,5 @@ impl EditorApp<'_> {
                 )
             }
         });
-    }
-
-    /// 属性栏移除父级和层级拖放必须用相同的画幅和变换计划，只有拖放会改选区。
-    pub(in crate::app) fn reparent(
-        &mut self,
-        selection: &[EntityId],
-        target: Option<EntityId>,
-    ) -> Result<bool, String> {
-        if self.state.is_playing() || self.windows.exporting() {
-            return Err("Finish Play or export before changing parents".into());
-        }
-        self.state
-            .reparent(selection, target, self.parent_layout_size())
     }
 }

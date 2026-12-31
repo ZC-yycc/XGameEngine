@@ -1,6 +1,10 @@
 //! Inspector 只按反射 schema 绘制字段，遍历结束后才提交命令。
 
-use crate::{resource_ops::Binding, ComponentRow};
+use crate::{
+    properties::{components::Target, containers::Structure, methods as reflected},
+    resource_ops::Binding,
+    ComponentRow,
+};
 use std::cell::Cell;
 use xgc_world::{GlobalTransform, MeshRenderer, ParticleEmitter, PhysicsBody, UiElement, UiLayout};
 
@@ -90,6 +94,7 @@ enum InspectorAction {
 
 #[derive(Clone, Copy)]
 struct FieldControls<'a> {
+    state: &'a crate::EditorState,
     resource: Option<ResourceField<'a>>,
     editable: bool,
     context: Option<&'a details::Context<'a>>,
@@ -185,6 +190,16 @@ impl EditorApp<'_> {
             ui.label("Unlock to follow selection.");
             return;
         }
+        let target = Target::capture(&self.state, entity);
+        // 列表下标和组件编号都能复用。按下和抬起之间换了目标时不能执行新行的命令。
+        if ui.input(|i| i.pointer.any_pressed()) {
+            self.inspector_press = Some(target.clone());
+        }
+        let stale_release = ui.input(|i| i.pointer.any_released())
+            && self
+                .inspector_press
+                .take()
+                .is_some_and(|pressed| !pressed.current(&self.state));
         let editable = !self.state.is_playing();
         let selected = self.state.selected() == Some(entity);
         if self
@@ -235,7 +250,7 @@ impl EditorApp<'_> {
             }
             if editable {
                 if tool(ui, Icon::New, command, BLUE, false).clicked() {
-                    self.request_component_picker(entity, &components);
+                    self.request_component_picker(entity);
                 }
             } else if ui
                 .add_enabled_ui(self.state.is_paused(), |ui| {
@@ -407,7 +422,7 @@ impl EditorApp<'_> {
                     .get(xgc_world::ComponentId(component.id))
                     .into_iter()
                     .flat_map(|c| &c.methods)
-                    .filter(|method| methods::matches(method, &query, all))
+                    .filter(|method| reflected::matches(method, &query, all))
                     .cloned()
                     .collect();
                 let mut fields = component
@@ -520,6 +535,7 @@ impl EditorApp<'_> {
                         action: Cell::new(None),
                     };
                     let controls = FieldControls {
+                        state: &self.state,
                         resource,
                         editable: editable
                             && !derived
@@ -596,19 +612,21 @@ impl EditorApp<'_> {
         });
         ui.data_mut(|d| d.insert_temp(fold_id, folds));
         // 所有控件看同一份快照，容器结构改动等遍历结束再提交。
-        if let Some(action) = action {
+        if let Some(action) = action.filter(|_| !stale_release) {
             self.status = match action {
                 InspectorAction::Invoke {
                     component,
                     method,
                     args,
-                } => Some(methods::invoke(
-                    &mut self.state,
-                    entity,
-                    component,
-                    &method,
-                    &args,
-                )),
+                } => Some(
+                    match target.invoke(&mut self.state, component, &method, &args) {
+                        Ok(Some(value)) => {
+                            format!("{} = {}", reflected::title(&method), describe(&value))
+                        }
+                        Ok(None) => format!("Ran {method} on #{entity}"),
+                        Err(err) => err,
+                    },
+                ),
                 InspectorAction::Parent => {
                     self.visit_parent();
                     self.status.take()
@@ -620,20 +638,19 @@ impl EditorApp<'_> {
                 InspectorAction::Resource(slot, request) => {
                     self.resource_action(entity, slot, request).err()
                 }
-                InspectorAction::Add(name) => Some(self.attach_component(entity, name)),
-                InspectorAction::Remove { component, .. }
-                    if component == xgc_world::Parent::ID.0 =>
-                {
-                    Some(match self.reparent(&[entity], None) {
-                        Ok(_) => format!("Moved #{entity} to Scene root"),
-                        Err(err) => err,
-                    })
-                }
+                InspectorAction::Add(name) => Some(self.attach_component(target, name)),
                 InspectorAction::Remove { component, name } => {
-                    Some(match self.state.remove_component(entity, component) {
-                        Ok(()) => format!("Removed {name}"),
-                        Err(err) => err,
-                    })
+                    let parent = component == xgc_world::Parent::ID.0;
+                    let size = self.parent_layout_size();
+                    if parent && self.windows.exporting() {
+                        Some("Finish export before changing parents".into())
+                    } else {
+                        Some(match target.remove(&mut self.state, component, size) {
+                            Ok(()) if parent => format!("Moved #{entity} to Scene root"),
+                            Ok(()) => format!("Removed {name}"),
+                            Err(err) => err,
+                        })
+                    }
                 }
                 InspectorAction::Edit { component, field } if component == PhysicsBody::ID.0 => {
                     self.edit_body_field(ui, entity, field).err()
@@ -761,12 +778,10 @@ fn field_row(
                 }) {
                     return scripts::rows(ui, schema, items, path, controls, field);
                 }
-                list_rows(ui, schema, items, label, path, controls)
+                list_rows(ui, schema, value, label, path, controls)
             }
-            Value::Map(entries) => containers::map_rows(ui, schema, entries, label, path, controls),
-            Value::Enum { variant, payload } => {
-                containers::enum_rows(ui, schema, (variant, payload), label, path, controls)
-            }
+            Value::Map(_) => containers::map_rows(ui, schema, value, label, path, controls),
+            Value::Enum { .. } => containers::enum_rows(ui, schema, value, label, path, controls),
             leaf => {
                 let mut row = leaf_row(ui);
                 let ui = &mut row;
@@ -849,11 +864,14 @@ fn field_row(
 fn list_rows(
     ui: &mut egui::Ui,
     schema: &FieldSchema,
-    items: &[Value],
+    list: &Value,
     label: &str,
     path: &str,
     controls: FieldControls<'_>,
 ) -> Option<FieldEdit> {
+    let Value::List(items) = list else {
+        return None;
+    };
     let response = egui::CollapsingHeader::new(format!("{label} ({})", items.len()))
         .id_salt("list")
         .default_open(true)
@@ -875,11 +893,10 @@ fn list_rows(
                     )
                     .clicked()
                 {
-                    let mut next = items.to_vec();
-                    next.remove(index);
+                    let next = Structure::RemoveIndex(index).apply(schema, list)?;
                     edit.get_or_insert(FieldEdit {
                         path: path.to_string(),
-                        value: Value::List(next),
+                        value: next,
                     });
                 }
             }
@@ -887,11 +904,10 @@ fn list_rows(
                 .add_enabled(controls.editable, egui::Button::new("Add item").small())
                 .clicked()
             {
-                let mut next = items.to_vec();
-                next.push(element.default.clone());
+                let next = Structure::Append.apply(schema, list)?;
                 edit.get_or_insert(FieldEdit {
                     path: path.to_string(),
-                    value: Value::List(next),
+                    value: next,
                 });
             }
             edit
