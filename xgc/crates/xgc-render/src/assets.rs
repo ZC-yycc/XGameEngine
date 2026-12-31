@@ -11,7 +11,7 @@
 //! 很旧，但距离相机很近；纯 LRU 会把它们先踢掉，导致回程刚走到就 miss。没有
 //! 世界上下文的单独调用方（`set_budget_bytes` / 非帧内插入）仍退回 LRU。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use xgc_asset::{AssetCatalog, AssetPaths, ReadPathError, SearchPaths};
@@ -86,9 +86,7 @@ pub struct MeshCache {
     bytes: usize,
     clock: u64,
     frame: u64,
-    /// 当前帧正在渲染 / 准备渲染的模型；同帧插入触发的淘汰不能把它们踢掉，
-    /// 否则同一帧里后面的 draw 会重复读盘（甚至边画边重载）。
-    pinned: HashSet<String>,
+    /// 帧内访问和插入都写 last_frame。帧结束立即解除保护，保留 LRU 访问顺序。
     in_frame: bool,
     /// 自上次 `drain_evicted` 以来被淘汰的模型名；Renderer 据此同步清 GPU 侧。
     evicted: Vec<String>,
@@ -116,7 +114,6 @@ impl MeshCache {
             bytes: 0,
             clock: 0,
             frame: 0,
-            pinned: HashSet::new(),
             in_frame: false,
             evicted: Vec::new(),
             release: TextureRelease::default(),
@@ -176,25 +173,37 @@ impl MeshCache {
         self.meshes.contains_key(model)
     }
 
-    /// 渲染帧开始：帧号 +1、清空上一帧的固定集合，之后 `get` 命中的模型在本帧内受保护。
+    /// 进入新帧，只有本帧实际访问或插入的模型受保护。
     pub(crate) fn begin_frame(&mut self) {
-        self.frame = self.frame.wrapping_add(1);
+        if self.frame == u64::MAX {
+            // 回绕时不能把历史帧号当成新帧的访问标记。
+            for entry in self.meshes.values_mut() {
+                entry.last_frame = 0;
+            }
+            self.frame = 0;
+        }
+        self.frame += 1;
         self.in_frame = true;
-        self.pinned.clear();
     }
 
     /// 渲染帧结束：解除固定。淘汰不在这里做 —— Renderer 需要在帧末用"到相机的
     /// 距离"决定淘汰谁（`evict_over_budget_with`），纯 LRU 会在回程踢错模型。
     pub(crate) fn end_frame(&mut self) {
         self.in_frame = false;
-        self.pinned.clear();
+    }
+
+    fn pinned(&self, entry: &CachedMesh) -> bool {
+        self.in_frame && entry.last_frame == self.frame
     }
 
     /// 已缓存则直接返回；builtin 走占位；相对路径按 `.glb` 导入；不存在返回 `None`。
     pub fn get(&mut self, model: &str) -> Result<Option<&Mesh>, MeshError> {
         if self.meshes.contains_key(model) {
-            self.touch(model);
-            return Ok(self.resident(model));
+            self.clock += 1;
+            let entry = self.meshes.get_mut(model).expect("已驻留的模型");
+            entry.last_used = self.clock;
+            entry.last_frame = self.frame;
+            return Ok(Some(&entry.mesh));
         }
         let Some(mesh) = self.reader.load(model)? else {
             return Ok(None);
@@ -235,11 +244,8 @@ impl MeshCache {
                 self.bytes
             )
         });
-        if self.in_frame {
-            // 帧内插入的模型由 Renderer 在安全点（drain / 帧末）按距离收敛，
-            // 这里不能直接 LRU：回程预取插入时，LRU 会踢掉"去程旧、回程近"的模型。
-            self.pinned.insert(model.to_owned());
-        } else {
+        // 帧内插入由 Renderer 在安全点按距离收敛，避免提前踢掉回程近的模型。
+        if !self.in_frame {
             self.evict_over_budget(Some(model));
         }
         true
@@ -318,20 +324,6 @@ impl MeshCache {
         })
     }
 
-    /// 记一次访问：推进逻辑时钟、刷新 LRU 与帧号；帧内访问同时把模型固定住。
-    fn touch(&mut self, model: &str) {
-        self.clock += 1;
-        let clock = self.clock;
-        let frame = self.frame;
-        if let Some(entry) = self.meshes.get_mut(model) {
-            entry.last_used = clock;
-            entry.last_frame = frame;
-        }
-        if self.in_frame {
-            self.pinned.insert(model.to_owned());
-        }
-    }
-
     /// 同步读盘（或 builtin）得到的模型入缓存；非帧内调用按 LRU 立即收敛。
     fn insert_loaded(&mut self, model: String, mesh: Mesh) {
         let bytes = mesh_footprint_bytes(&mesh);
@@ -350,9 +342,7 @@ impl MeshCache {
             self.bytes = self.bytes.saturating_sub(old.bytes);
         }
         self.bytes += bytes;
-        if self.in_frame {
-            self.pinned.insert(model.clone());
-        } else {
+        if !self.in_frame {
             self.evict_over_budget(Some(&model));
         }
     }
@@ -362,11 +352,10 @@ impl MeshCache {
     /// 超预算也不把正在画的模型踢出缓存 —— 预算在帧末 `end_frame` 会再收敛一次。
     fn evict_over_budget(&mut self, keep: Option<&str>) {
         while self.bytes > self.budget_bytes {
-            let pinned = &self.pinned;
             let victim = self
                 .meshes
                 .iter()
-                .filter(|(name, _)| Some(name.as_str()) != keep && !pinned.contains(name.as_str()))
+                .filter(|(name, entry)| Some(name.as_str()) != keep && !self.pinned(entry))
                 .min_by_key(|(_, entry)| entry.last_used)
                 .map(|(name, _)| name.clone());
             let Some(victim) = victim else {
@@ -407,12 +396,11 @@ impl MeshCache {
             }
         };
         while self.bytes > self.budget_bytes {
-            let pinned = &self.pinned;
             let frame = self.frame;
             let victim = self
                 .meshes
                 .iter()
-                .filter(|(name, _)| Some(name.as_str()) != keep && !pinned.contains(name.as_str()))
+                .filter(|(name, entry)| Some(name.as_str()) != keep && !self.pinned(entry))
                 .min_by(|(name_a, a), (name_b, b)| {
                     let a_recent = frame.saturating_sub(a.last_frame) <= recent_frames;
                     let b_recent = frame.saturating_sub(b.last_frame) <= recent_frames;
@@ -548,12 +536,34 @@ mod tests {
     }
 
     #[test]
+    fn repeated_hits_and_prefetch_keep_only_this_frames_models() {
+        let mut cache = cache_with(&[("a", 40, 1), ("b", 40, 2), ("c", 40, 3)], 120);
+        cache.frame = u64::MAX;
+        cache.begin_frame();
+        for name in ["b", "a", "b"] {
+            assert!(cache.get(name).unwrap().is_some());
+        }
+        assert!(cache.insert_prefetched("prefetch", Mesh::fullscreen_triangle()));
+        cache.set_budget_bytes(1);
+        assert_eq!(cache.drain_evicted(), ["c"]);
+        cache.end_frame();
+        cache.begin_frame();
+        assert!(cache.get("prefetch").unwrap().is_some());
+        cache.evict_over_budget_with(None, 64, |_| 0.);
+        assert_eq!(cache.drain_evicted(), ["a", "b"]);
+        assert!(cache.contains("prefetch"));
+        cache.end_frame();
+        cache.evict_over_budget(None);
+        assert_eq!(cache.drain_evicted(), ["prefetch"]);
+    }
+
+    #[test]
     fn current_frame_models_are_pinned_against_eviction() {
         // 预算 60 < 本帧固定的 a+c（80）：先淘汰未固定的 b，再因固定保护短暂超预算。
         let mut cache = cache_with(&[("a", 40, 1), ("b", 40, 2), ("c", 40, 3)], 60);
         cache.begin_frame();
-        cache.touch("a"); // 当前帧命中 a：固定且刷新为最新
-        cache.touch("c");
+        assert!(cache.get("a").unwrap().is_some());
+        assert!(cache.get("c").unwrap().is_some());
         cache.evict_over_budget(None);
         // b 最旧且未固定 → 淘汰；a、c 虽在预算边缘也受保护。
         assert!(cache.contains("a") && cache.contains("c"));
@@ -562,7 +572,7 @@ mod tests {
         assert_eq!(cache.drain_evicted(), vec!["b".to_string()]);
         // 帧结束后固定集合清空；`end_frame` 本身不做淘汰（Renderer 要用距离收敛）。
         cache.end_frame();
-        assert!(cache.pinned.is_empty());
+        assert!(!cache.meshes.values().any(|entry| cache.pinned(entry)));
         assert!(cache.contains("a") && cache.contains("c"));
         // 没有距离信息时（全部视为等距）退回 LRU：a 的 last_used 比 c 旧 → 先淘汰 a。
         cache.evict_over_budget_with(None, 0, |_| 0.0);
@@ -653,8 +663,8 @@ mod tests {
         // 预算 40 < 本帧固定集合 80：宁可超预算也不踢正在画的模型。
         let mut cache = cache_with(&[("a", 40, 1), ("b", 40, 2)], 40);
         cache.begin_frame();
-        cache.touch("a");
-        cache.touch("b");
+        assert!(cache.get("a").unwrap().is_some());
+        assert!(cache.get("b").unwrap().is_some());
         cache.evict_over_budget_with(None, 10, |_| 0.0);
         assert!(cache.contains("a") && cache.contains("b"));
         assert_eq!(cache.len(), 2);
@@ -722,11 +732,11 @@ mod tests {
         // 预算比当前帧固定集合还小：宁可短暂超预算，也不踢正在画的模型。
         let mut cache = cache_with(&[("a", 40, 1), ("b", 40, 2)], 40);
         cache.begin_frame();
-        cache.touch("a");
-        cache.touch("b");
+        assert!(cache.get("a").unwrap().is_some());
+        assert!(cache.get("b").unwrap().is_some());
         cache.evict_over_budget(None);
         assert_eq!(cache.len(), 2);
-        assert!(cache.pinned.contains("a") && cache.pinned.contains("b"));
+        assert!(cache.meshes.values().all(|entry| cache.pinned(entry)));
         assert_eq!(cache.bytes(), 80);
     }
 
