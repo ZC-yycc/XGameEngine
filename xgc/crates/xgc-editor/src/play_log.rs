@@ -122,6 +122,8 @@ impl Issue {
 #[derive(Default)]
 pub(crate) struct PlayLog {
     pub entries: VecDeque<(u64, Issue)>,
+    // 切场读取由宿主在步末回调。失败不终止当前世界，在本步收集时归到发起请求的场景。
+    pub(super) scene_errors: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     pub scene: String,
     pub step: u64,
     pub generation: u64,
@@ -258,6 +260,10 @@ impl PlayLog {
         for notice in session.runner.drain_script_notices() {
             recorded |= Kind::Script(notice.phase).error();
             self.script(&session.assets, notice);
+        }
+        let scene_errors = self.scene_errors.take();
+        for message in scene_errors {
+            self.failure(Kind::Runtime, &message);
         }
         for message in session.runner.drain_save_errors() {
             self.failure(Kind::Runtime, &message);

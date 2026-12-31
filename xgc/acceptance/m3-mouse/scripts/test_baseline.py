@@ -108,6 +108,15 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏场景变更或插件操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_native_play_operation(self):
+        for name in ("matches_player", "scene_transition", "panel_screenshots"):
+            with self.subTest(name=name):
+                suffix = "::native_plugin_editor_play_" + name
+                reduced = [r for r in self.rows if not r["原测试"].endswith(suffix)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏原生插件试玩操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

@@ -208,6 +208,9 @@ def check_samples(cases, samples):
         r"app::hierarchy_tests::(?:changes|registry(?:::removal)?|native_host)::[^:]+", name)}
     if missing := reviews - checked:
         raise ValueError(f"遗漏场景变更或插件操作 {sorted(missing)}")
+    native = {name for name in cases if name.startswith("app::hierarchy_tests::native_play::native_plugin_editor_play_")}
+    if missing := native - checked:
+        raise ValueError(f"遗漏原生插件试玩操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

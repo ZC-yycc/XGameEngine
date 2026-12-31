@@ -240,13 +240,24 @@ impl EditorState {
         let Some(project) = &self.project else {
             return Ok(());
         };
-        let current = current_manifest(project)?;
-        for name in self.scene.as_deref().into_iter().chain(destination) {
-            let original = project.manifest().scene_catalog.find_world(name);
-            if original.is_none() || current.scene_catalog.find_world(name) != original {
-                return Err("Scene registration changed. Reopen the project.");
-            }
-        }
-        Ok(())
+        check_world_bindings(
+            project,
+            self.scene.as_deref().into_iter().chain(destination),
+        )
     }
+}
+
+/// 编辑操作和脚本切场必须识别同一份登记。只在实际请求时读清单，不在固定步轮询。
+pub(crate) fn check_world_bindings<'a>(
+    project: &ProjectSession,
+    worlds: impl IntoIterator<Item = &'a str>,
+) -> Result<(), &'static str> {
+    let current = current_manifest(project)?;
+    for world in worlds {
+        let original = project.manifest().scene_catalog.find_world(world);
+        if original.is_none() || current.scene_catalog.find_world(world) != original {
+            return Err("Scene registration changed. Reopen the project.");
+        }
+    }
+    Ok(())
 }

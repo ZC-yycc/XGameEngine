@@ -133,14 +133,26 @@ impl EditorState {
                     .scene
             };
             let session = project.clone();
+            let errors = self.play_log.scene_errors.clone();
             runner.set_scene_source(
                 catalog.clone(),
                 scene.clone(),
                 manifest.next_entity_id,
                 move |file| {
-                    session
-                        .load_scene(&file.world)
-                        .map_err(|err| err.to_string())
+                    let record = |reason: &str| {
+                        errors
+                            .borrow_mut()
+                            .push(format!("Cannot load scene '{}'. {reason}", file.scene));
+                    };
+                    crate::scene_ops::project::check_world_bindings(
+                        &session,
+                        [file.world.as_str()],
+                    )
+                    .inspect_err(|reason| record(reason))?;
+                    session.load_scene(&file.world).map_err(|err| {
+                        record("Check the scene file and its contents.");
+                        err.to_string()
+                    })
                 },
             );
             // 直到输入、草稿及场景源都可用，才用当前磁盘文件复核授权并装载 DLL。
@@ -364,6 +376,11 @@ impl Drop for PlaySession {
         self.runner.retire_native_behaviors();
     }
 }
+
+#[cfg(all(test, windows))]
+pub(crate) mod native_tests;
+#[cfg(test)]
+mod scene_tests;
 
 #[cfg(test)]
 mod tests {
