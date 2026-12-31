@@ -47,6 +47,8 @@ struct Screen {
     #[cfg(all(test, windows))]
     timings: Vec<[u64; 5]>,
     #[cfg(all(test, windows))]
+    cadence: Option<save_window::Cadence>,
+    #[cfg(all(test, windows))]
     scene_parts: Option<Vec<[u64; 7]>>,
 }
 
@@ -136,6 +138,8 @@ impl Screen {
             #[cfg(all(test, windows))]
             timings: Vec::new(),
             #[cfg(all(test, windows))]
+            cadence: None,
+            #[cfg(all(test, windows))]
             scene_parts: None,
         };
         screen.resize(player, screen.window.inner_size());
@@ -166,6 +170,10 @@ impl Screen {
 
     fn draw(&mut self, player: &mut PlayerApp) -> Result<Duration, String> {
         #[cfg(all(test, windows))]
+        if let Some(trace) = &mut self.cadence {
+            trace.before_acquire(player.frames);
+        }
+        #[cfg(all(test, windows))]
         let begin = Instant::now();
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -185,6 +193,10 @@ impl Screen {
             });
         let before = player.frames;
         let wait = player.tick(elapsed).unwrap_or(Duration::from_millis(50));
+        #[cfg(all(test, windows))]
+        if let Some(trace) = &mut self.cadence {
+            trace.sampled(now, wait);
+        }
         #[cfg(all(test, windows))]
         let stepped = Instant::now();
         let runner = player.runner.as_ref().ok_or("窗口没有运行世界")?;

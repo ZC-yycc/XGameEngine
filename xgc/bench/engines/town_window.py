@@ -12,11 +12,13 @@ from cell_town import digest
 import town_devices
 
 
-def play(exe, archive, home, profile=False, devices=False):
+def play(exe, archive, home, profile=False, devices=False, *, cadence=None):
     home.mkdir()
     env = dict(os.environ, XGC_TOWN=str(archive), XGC_TOWN_HOME=str(home),
                LOCALAPPDATA=str(home), APPDATA=str(home), XGC_THREADS="1", RUST_TEST_THREADS="1")
     name = "devices_town" if devices else "profile_town" if profile else "presented_town"
+    if cadence is not None:
+        name = {"normal": "cadence_town", "delay": "delayed_town"}[cadence]
     cmd = [exe, "window::display::save_window::" + name, "--ignored", "--exact", "--nocapture"]
     p = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=75)
     (home / "window.log").write_bytes(p.stdout)
@@ -24,6 +26,8 @@ def play(exe, archive, home, profile=False, devices=False):
         raise RuntimeError(p.stdout.decode("utf8", errors="replace")[-1200:])
     line, = re.findall(rb"town=(\{.+\})", p.stdout)
     run = json.loads(line)
+    if cadence is not None and run["cadence"]["delayed"] != (cadence == "delay"):
+        raise ValueError("实窗延迟注入状态不符")
     if (profile or devices) != ("scene_parts" in run) or devices != ("devices" in run):
         raise ValueError("测试入口与分段选项不一致")
     return run

@@ -1,5 +1,7 @@
 //! 实窗记录玩家循环的重绘结束时刻。存档夹具与跨区包共享窗口、交换链和正式调度。
 use super::*;
+mod cadence;
+pub(super) use cadence::Cadence;
 mod devices;
 use std::path::Path;
 use winit::platform::windows::EventLoopBuilderExtWindows;
@@ -73,6 +75,7 @@ struct Trace<'a> {
     app: Application<'a>,
     limit: u64,
     devices: Option<devices::Trace>,
+    delayed: Option<bool>,
     profile: bool,
     start: Instant,
     // 开始、结束、前后固定步、进入和离开时的在途状态、已确认提示。
@@ -82,9 +85,27 @@ struct Trace<'a> {
 }
 
 impl ApplicationHandler for Trace<'_> {
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: winit::event::StartCause) {
+        if let winit::event::StartCause::ResumeTimeReached {
+            requested_resume, ..
+        } = cause
+        {
+            if requested_resume == self.app.next_frame {
+                if let Some(c) = self.app.screen.as_mut().and_then(|s| s.cadence.as_mut()) {
+                    c.timer();
+                }
+            }
+        }
+    }
+
     fn resumed(&mut self, events: &ActiveEventLoop) {
         self.app.resumed(events);
         if let Some(screen) = &mut self.app.screen {
+            if let Some(delayed) = self.delayed {
+                screen
+                    .cadence
+                    .get_or_insert_with(|| Cadence::new(self.start, self.limit, delayed));
+            }
             if self.profile && screen.scene_parts.is_none() {
                 screen.scene_parts = Some(Vec::with_capacity(self.limit as usize * 2));
                 if self.devices.is_some() {
@@ -112,6 +133,18 @@ impl ApplicationHandler for Trace<'_> {
             events.exit();
         } else {
             self.app.about_to_wait(events);
+            // 已排除菜单、遮挡和退出，正常可绘制窗口只有请求重绘后转入 Wait。
+            if events.control_flow() == ControlFlow::Wait {
+                if let Some(c) = self
+                    .app
+                    .screen
+                    .as_mut()
+                    .filter(|s| s.drawable())
+                    .and_then(|s| s.cadence.as_mut())
+                {
+                    c.requested();
+                }
+            }
         }
     }
     fn window_event(&mut self, events: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -124,6 +157,9 @@ impl ApplicationHandler for Trace<'_> {
         self.app.window_event(events, id, event);
         if draw {
             let end = self.start.elapsed().as_nanos() as u64;
+            if let Some(c) = self.app.screen.as_mut().and_then(|s| s.cadence.as_mut()) {
+                c.finish(self.app.next_frame);
+            }
             let p = &self.app.player;
             if let Some(cpu) = cpu {
                 self.devices.as_mut().unwrap().record(
@@ -203,6 +239,7 @@ enum Probe {
     Window,
     Stages,
     Devices,
+    Cadence(bool),
 }
 
 fn run(player: &mut PlayerApp, limit: u64, probe: Probe) -> Trace<'_> {
@@ -210,7 +247,11 @@ fn run(player: &mut PlayerApp, limit: u64, probe: Probe) -> Trace<'_> {
     let trace_device = matches!(probe, Probe::Devices);
     let mut trace = Trace {
         limit,
-        profile: !matches!(probe, Probe::Window),
+        profile: matches!(probe, Probe::Stages | Probe::Devices),
+        delayed: match probe {
+            Probe::Cadence(delayed) => Some(delayed),
+            _ => None,
+        },
         devices: trace_device.then(|| devices::Trace::new(limit as usize * 2)),
         app: Application {
             player,
@@ -254,6 +295,18 @@ fn devices_town() {
     town(Probe::Devices)
 }
 
+#[test]
+#[ignore = "独占实窗，记录固定步截止和事件到达时刻"]
+fn cadence_town() {
+    town(Probe::Cadence(false))
+}
+
+#[test]
+#[ignore = "独占实窗，在固定位置注入取图前延迟，与普通实窗分开统计"]
+fn delayed_town() {
+    town(Probe::Cadence(true))
+}
+
 // 起点和终点与窗口外层同一对时钟。组合有变化时拒绝套用旧段名。
 pub(super) fn scene_parts(renderer: &mut Renderer, mut begin: Instant, end: Instant) -> [u64; 7] {
     let markers = renderer.end_cpu_markers();
@@ -290,6 +343,13 @@ fn town(probe: Probe) {
     }
     if let Some(devices) = trace.devices {
         record["devices"] = devices.finish(&mut trace.app.screen.as_mut().unwrap().gpu);
+    }
+    if let Some(c) = &trace.app.screen.as_ref().unwrap().cadence {
+        assert_eq!(c.rows.len(), trace.frames.len());
+        record["cadence"] = serde_json::json!({
+            "steps_ns": Duration::from_secs_f32(runner.fixed_dt()).as_nanos() as u64,
+            "delayed": trace.delayed.unwrap(), "rows": c.rows
+        });
     }
     println!("town={record}");
 }
