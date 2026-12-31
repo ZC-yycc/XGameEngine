@@ -17,6 +17,10 @@ const WIDTH: u32 = 192;
 const HEIGHT: u32 = 108;
 
 fn scene(casts_shadow: bool) -> World {
+    scene_with_floor(casts_shadow, 0.2)
+}
+
+fn scene_with_floor(casts_shadow: bool, thickness: f32) -> World {
     let mut world = World::new();
     world.set_environment(SceneEnvironment {
         lights: vec![SceneLight {
@@ -33,11 +37,11 @@ fn scene(casts_shadow: bool) -> World {
         }],
         ambient: [0.0; 3],
     });
-    // 地面：薄板，顶面在 y = 0。
+    // 顶面固定在 y = 0，底面决定场景最远深度。
     world.spawn((
         GlobalTransform {
-            position: [0.0, -0.1, 0.0],
-            scale: [20.0, 0.2, 20.0],
+            position: [0.0, -0.5 * thickness, 0.0],
+            scale: [20.0, thickness, 20.0],
             ..GlobalTransform::default()
         },
         MeshRenderer {
@@ -196,30 +200,25 @@ fn softness_widens_the_penumbra() {
 }
 
 #[test]
-fn cascade_blend_wires_the_overlap_fit() {
+fn cascade_blend_changes_the_receiver_inside_the_transition_band() {
     let _gpu = gpu_lock();
     if GpuContext::headless().is_err() {
         eprintln!("skip: 没有可用 GPU 适配器");
         return;
     }
-    let (hard, _) = render(&scene(true), None);
-    let (blended, _) = render(
-        &scene(true),
-        Some(ShadowSettings {
-            softness: 0.0,
-            cascade_blend: 0.05,
-        }),
-    );
-    // 这一帧可见的接收面都落在最后一级（视线深度超过前面所有分界点），着色器里
-    // 「下一级图内有值才混」的混合分支一次都不会执行；真正改变像素的是 CPU 侧按
-    // `overlap` 把该级拟合框往相机方向多铺一层（采样相位随之变）。所以这条用例钉的
-    // 是 `overlap` 确实参与拟合。该机位下纯混合分支不会改变像素，
-    // 不能用这个结果证明 GPU 侧的 `mix` 生效。
-    assert!(
-        hard != blended,
-        "级间混合必须接进 CPU 重叠拟合，否则分带仍是硬切换"
-    );
-    // 改动面应远小于整帧：多铺只是让这一级的采样相位微移，不是整张图重算。
+    let blend = Some(ShadowSettings {
+        softness: 0.0,
+        cascade_blend: 0.05,
+    });
+    // 薄板时可见表面全在最后一级。世界纹素对齐后不应再依靠采样相位漂移制造差异。
+    let outside = scene(true);
+    assert!(render(&outside, None).0 == render(&outside, blend).0);
+
+    // 顶面与投射体不动，把最远深度从 6.2 扩到 14.4。第三个切分约 6.157，
+    // 视线深度 6 的顶面位于 5% 混合带 [5.849, 6.157]，应实际混合两层。
+    let inside = scene_with_floor(true, 8.4);
+    let (hard, _) = render(&inside, None);
+    let (blended, _) = render(&inside, blend);
     let changed = hard
         .chunks_exact(4)
         .zip(blended.chunks_exact(4))
@@ -227,7 +226,7 @@ fn cascade_blend_wires_the_overlap_fit() {
         .count();
     let pixels = hard.len() / 4;
     assert!(
-        changed < pixels / 2,
-        "级间混合接线不该整帧重算：变了 {changed}/{pixels} 个像素"
+        changed > 0 && changed < pixels / 2,
+        "混合带内应有局部阴影变化：变了 {changed}/{pixels} 个像素"
     );
 }

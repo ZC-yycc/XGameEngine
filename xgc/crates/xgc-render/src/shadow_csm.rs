@@ -156,7 +156,7 @@ fn frustum_corners(inv_view_proj: Mat4) -> Option<FrustumQuads> {
 /// `overlap`（0.0~1.0）是**级间混合**的重叠量：非零时每一级（第 0 级除外）的
 /// 近端往前多铺 `overlap × 本级跨度`，于是切分前那条混合带里的片元在两级里都
 /// 采得到（不铺的话下一级的图在切分处根本没覆盖，混进去等于混一团"全亮"）。
-/// `0.0` 时拟合结果与引入混合前逐位一致。
+/// `0.0` 时只拟合本级的视锥切片。
 #[allow(clippy::too_many_arguments)]
 pub fn cascade_shadow_matrices(
     inv_view_proj: Mat4,
@@ -258,13 +258,22 @@ pub fn cascade_shadow_matrices(
                 max[axis] = max[axis].max(p[axis]);
             }
         }
-        // 正方形范围 + 对齐到整数纹素（相位稳定 ⇒ 相机移动时影子边缘不抖）。
-        let half_raw = ((max[0] - min[0]).max(max[1] - min[1]) * 0.5).max(0.05);
-        let texel_raw = 2.0 * half_raw / res;
-        let half = (half_raw / texel_raw).ceil() * texel_raw;
-        let texel = 2.0 * half / res;
-        let cx = ((min[0] + max[0]) * 0.5 / texel).floor() * texel;
-        let cy = ((min[1] + max[1]) * 0.5 / texel).floor() * texel;
+        // 每轴独立拟合，短轴也用满纹理。两侧各留两纹素，覆盖半纹素取整与帐篷核。
+        // view 跟随相机平移，先去掉它的平移量，在固定的光源坐标上对齐再转回。
+        let align = |axis: usize| {
+            let raw = ((max[axis] - min[axis]) * 0.5).max(0.05);
+            let middle = (min[axis] + max[axis]) * 0.5;
+            if res <= 4.0 {
+                return (middle - raw, middle + raw);
+            }
+            let texel = 2.0 * raw / (res - 4.0);
+            let half = texel * res * 0.5;
+            let translation = view[12 + axis];
+            let snapped = ((middle - translation) / texel).round() * texel + translation;
+            (snapped - half, snapped + half)
+        };
+        let (left, right) = align(0);
+        let (bottom, top) = align(1);
         // 视空间前方是 -z；glam 的正交投影要正的距离，所以 near / far 取 -max.z / -min.z。
         let pad = radius * 0.05 + 1.0;
         let near_z = (-max[2] - pad).max(0.01);
@@ -272,7 +281,7 @@ pub fn cascade_shadow_matrices(
         if far_z <= near_z + 1e-3 {
             return None;
         }
-        let projection = orthographic_rh(cx - half, cx + half, cy - half, cy + half, near_z, far_z);
+        let projection = orthographic_rh(left, right, bottom, top, near_z, far_z);
         out.view_proj[c] = mul(projection, view);
         out.splits[c] = d1;
         // 拟合框沿视线方向的跨度：反推 8 个角点再投影到 `forward`。斜射光下框沿
@@ -307,6 +316,46 @@ pub fn cascade_shadow_matrices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lateral_camera_motion_keeps_world_texel_phase() {
+        use super::super::camera::{invert, perspective_rh_zo, transform_point};
+        let scene = Bounds {
+            min: [-70., -40., -5.],
+            max: [70., 40., 1.],
+        };
+        let fit = |x: f32| {
+            let eye = [x, 0., 72.];
+            let view = look_at_rh(eye, [x, 0., 0.], [0., 1., 0.]);
+            let projection = perspective_rh_zo(60.0f32.to_radians(), 16. / 9., 0.25, 200.);
+            cascade_shadow_matrices(
+                invert(mul(projection, view)).unwrap(),
+                eye,
+                [0.38, -0.26, -1.],
+                &scene,
+                1024,
+                SHADOW_CASCADES,
+                0.,
+            )
+            .unwrap()
+        };
+        let a = fit(0.);
+        for x in [0.023, -0.21, 1.13] {
+            let b = fit(x);
+            for layer in 0..SHADOW_CASCADES {
+                let point = [1., 0.5, 72. - a.splits[layer], 1.];
+                let p = transform_point(a.view_proj[layer], point);
+                let q = transform_point(b.view_proj[layer], point);
+                for axis in 0..2 {
+                    let movement = (q[axis] - p[axis]) * 512.;
+                    assert!(
+                        (movement - movement.round()).abs() < 0.002,
+                        "第 {layer} 级轴 {axis} 移动 {movement} 纹素"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn splits_are_monotonic_and_end_at_far() {
@@ -464,12 +513,23 @@ mod tests {
             assert!(cascades.splits[c] > cascades.splits[c - 1]);
             assert_ne!(cascades.view_proj[c], cascades.view_proj[c - 1]);
         }
-        // 每级深度区间中点（相机轴线上）必须落在该级正交框的 [0,1] 深度范围内。
-        let (near_q, _) = frustum_corners(inverse).expect("角点");
-        let _ = near_q;
+        // 每级切片八角都要落在拟合范围内，留出过滤边界。
+        let (near_q, far_q) = frustum_corners(inverse).expect("角点");
         for c in 0..SHADOW_CASCADES {
             let d0 = if c == 0 { 0.1 } else { cascades.splits[c - 1] };
             let d1 = cascades.splits[c];
+            for (near, far) in near_q.into_iter().zip(far_q) {
+                for depth in [d0, d1] {
+                    let [x, y, z] = lerp(near, far, (depth + near[2]) / (near[2] - far[2]));
+                    let p =
+                        super::super::camera::transform_point(cascades.view_proj[c], [x, y, z, 1.]);
+                    let limit = 1. - 2. / SHADOW_RESOLUTION as f32;
+                    assert!(
+                        p[0].abs() <= limit && p[1].abs() <= limit && (0.0..=1.0).contains(&p[2]),
+                        "第 {c} 级角点越界或过滤余量不足 {p:?}"
+                    );
+                }
+            }
             let mid = (d0 + d1) * 0.5;
             let point = [
                 cascades.forward[0] * mid,
