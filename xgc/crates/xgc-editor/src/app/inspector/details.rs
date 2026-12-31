@@ -256,6 +256,21 @@ pub(super) fn show(
                     let file = &review.sources[0].path;
                     let plan = &review.plan;
                     let address = &review.sources[0].field;
+                    if let Some(level) = &address.source_lod {
+                        let distance = if level.max_distance > 0. {
+                            format!("{} m", level.max_distance)
+                        } else {
+                            format!("Unlimited ({} m)", level.max_distance)
+                        };
+                        ui.add(
+                            egui::Label::new(format!(
+                                "Source LOD    {}    {distance}",
+                                level.model
+                            ))
+                            .selectable(true)
+                            .wrap(),
+                        );
+                    }
                     if let Some(event) = &address.source_event {
                         ui.add(
                             egui::Label::new(format!(
@@ -295,7 +310,7 @@ pub(super) fn show(
                         consequences(ui, review);
                         if let Some((label, tip)) = resource_label(review, target) {
                             ui.add(egui::Label::new(label).wrap()).on_hover_text(tip);
-                        } else {
+                        } else if address.source_lod.is_none() {
                             ui.add(
                                 egui::Label::new(super::values::describe_field(schema, target))
                                     .wrap(),

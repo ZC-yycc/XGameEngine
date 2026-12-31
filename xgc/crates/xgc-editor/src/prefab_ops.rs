@@ -75,6 +75,12 @@ impl FieldReview {
 }
 
 fn field_binding(component: u32, field: &str) -> Option<Binding> {
+    if component == xgc_world::LodGroup::ID.0
+        && field.starts_with("levels[")
+        && field.ends_with("].model")
+    {
+        return Some(Binding::Model);
+    }
     let b = Binding::from_component(component)?;
     if b == Binding::Script(None) {
         let index = field
@@ -156,6 +162,7 @@ impl EditorState {
                         source: field.into(),
                         current: Value::String(current.clone()),
                         source_event: None,
+                        source_lod: None,
                     },
                 );
                 if current != next {
@@ -182,7 +189,13 @@ impl EditorState {
             world
                 .plan_prefab_field_reverts(&targets, component, field, registry)
                 .map_err(|_| {
-                    if matches!(component,xgc_world::AnimationState::ID|xgc_world::AnimationLayers::ID) {
+                    if component==xgc_world::LodGroup::ID{
+                        if field.ends_with(".model"){
+                            "Check for one LOD level at this exact distance on each side."
+                        }else{
+                            "Check for one LOD level with this model on each side."
+                        }
+                    }else if matches!(component,xgc_world::AnimationState::ID|xgc_world::AnimationLayers::ID) {
                         "Check source layers, state names, parameters, duplicate transitions, weights and durations."
                     } else if component == xgc_world::Animator::ID && field.starts_with("events[") {
                         if field.ends_with(".name") {

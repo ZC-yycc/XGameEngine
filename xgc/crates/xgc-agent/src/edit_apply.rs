@@ -9,6 +9,7 @@ use crate::{required_u64, Agent};
 
 pub(super) enum PendingPlan {
     World(Plan),
+    Field(Box<crate::project_authoring::FieldRevert>),
     Prefab(Box<PrefabApply>),
 }
 
@@ -33,6 +34,18 @@ impl Commit {
 }
 
 impl Agent<'_> {
+    fn commit_world(&mut self, plan: Plan) -> Result<Commit, String> {
+        self.claim_plan_ids(&plan)?;
+        let record_index = self.journal.len();
+        let applied = self
+            .world
+            .apply_logged(&plan, &mut self.journal)
+            .map_err(|diagnostics| format!("应用失败：{diagnostics:?}"))?;
+        self.applied
+            .insert(self.journal.records()[record_index].tx_id, applied);
+        Ok(Commit::World(record_index))
+    }
+
     pub(super) fn apply(&mut self, params: &Json) -> Result<Json, String> {
         let plan_id = required_u64(params, "plan_id")?;
         let base_revision = params
@@ -68,17 +81,8 @@ impl Agent<'_> {
             .remove(&plan_id)
             .ok_or_else(|| format!("未知 plan_id：{plan_id}"))?;
         let result = match plan {
-            PendingPlan::World(plan) => {
-                self.claim_plan_ids(&plan)?;
-                let record_index = self.journal.len();
-                let applied = self
-                    .world
-                    .apply_logged(&plan, &mut self.journal)
-                    .map_err(|diagnostics| format!("应用失败：{diagnostics:?}"))?;
-                self.applied
-                    .insert(self.journal.records()[record_index].tx_id, applied);
-                Commit::World(record_index)
-            }
+            PendingPlan::World(plan) => self.commit_world(plan)?,
+            PendingPlan::Field(review) => self.commit_world(review.checked(self)?)?,
             PendingPlan::Prefab(plan) => Commit::Prefab(self.apply_prefab(*plan)?),
         };
         let response = result.receipt(self);

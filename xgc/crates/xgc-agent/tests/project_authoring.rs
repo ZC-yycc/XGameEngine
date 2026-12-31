@@ -294,6 +294,26 @@ fn field_revert_plan_uses_variant_guid_and_project_duplicate_checks() {
         json!(Value::String("variant".into()))
     );
     let draft = result(&mut agent, "world.snapshot", Json::Null);
+    // 写回过期计划不能采用刚读到的新值，也不能继续写入预览时的旧值。
+    let mut updated = xgc_store::load_prefab(&variant).unwrap();
+    let PrefabDefinition::Variant { overrides, .. } = &mut updated else {
+        unreachable!()
+    };
+    overrides[0].value = Value::String("changed".into());
+    save_prefab(&variant, &updated).unwrap();
+    let stale = response(&mut agent, "edit.apply", json!({"plan_id":plan["plan_id"]}));
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .is_some_and(|s| s.contains("重新")),
+        "{stale}"
+    );
+    assert_eq!(result(&mut agent, "world.snapshot", Json::Null), draft);
+    let retry = result(&mut agent, "edit.plan_prefab_field_revert", request.clone());
+    assert_eq!(
+        retry["preview"][0]["after"],
+        json!(Value::String("changed".into()))
+    );
     let duplicate = fixture.path("Prefabs/duplicate.prefab.json");
     save_prefab(&duplicate, &definition).unwrap();
     std::fs::write(
@@ -301,6 +321,17 @@ fn field_revert_plan_uses_variant_guid_and_project_duplicate_checks() {
         format!("(guid: \"{variant_guid}\")"),
     )
     .unwrap();
+    let stale = response(
+        &mut agent,
+        "edit.apply",
+        json!({"plan_id":retry["plan_id"]}),
+    );
+    assert!(
+        stale["error"]["message"]
+            .as_str()
+            .is_some_and(|s| s.contains("重复")),
+        "{stale}"
+    );
     let error = response(&mut agent, "edit.plan_prefab_field_revert", request);
     assert!(
         error["error"]["message"].as_str().unwrap().contains("重复"),

@@ -14,6 +14,62 @@ use xgc_world::{builtin_registry, Command, Plan, PrefabInstance, World};
 
 use crate::{finite_vec3, required_str, required_u64, Agent};
 
+/// 字段还原的预览依据。只保留目标成员，提交时重新沿资产链解析，避免一直持有整份预制体。
+pub(super) struct FieldRevert {
+    entity: EntityId,
+    component: ComponentId,
+    member: PrefabInstance,
+    file: PathBuf,
+    address: xgc_world::PrefabFieldMatch,
+    plan: Plan,
+}
+
+impl FieldRevert {
+    fn read(
+        agent: &Agent<'_>,
+        entity: EntityId,
+        component: ComponentId,
+        field: &str,
+    ) -> Result<Self, String> {
+        let member = agent
+            .world
+            .key(entity)
+            .and_then(|key| agent.world.get::<PrefabInstance>(key))
+            .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
+        let root = agent.project_scene().map(|scene| scene.session.root());
+        let (file, prefab) = load_instance_prefab(root, &member.source, &agent.registry)?;
+        let (plan, mut fields) = agent.world.plan_prefab_field_reverts(
+            &[(entity, &prefab)],
+            component,
+            field,
+            &agent.registry,
+        )?;
+        let address = fields.remove(&entity).ok_or("缺少字段来源")?;
+        Ok(Self {
+            entity,
+            component,
+            member: member.clone(),
+            file,
+            address,
+            plan,
+        })
+    }
+
+    pub(super) fn checked(self, agent: &Agent<'_>) -> Result<Plan, String> {
+        let current = Self::read(agent, self.entity, self.component, &self.address.local)
+            .map_err(|e| format!("字段来源复核失败，请重新预览：{e}"))?;
+        if self.file != current.file
+            || self.member != current.member
+            || self.address != current.address
+            || self.plan.commands != current.plan.commands
+            || self.plan.base_revision != current.plan.base_revision
+        {
+            return Err("预制体来源或实例已变化，请重新预览字段".into());
+        }
+        Ok(self.plan)
+    }
+}
+
 pub(super) enum SceneDocument {
     Registered(Box<ProjectScene>),
     Standalone { path: PathBuf, bytes: Vec<u8> },
@@ -116,24 +172,13 @@ impl Agent<'_> {
             .map(ComponentId)
             .ok_or("参数 component 必须是 u32")?;
         let field = required_str(params, "field")?;
-        let source = self
-            .world
-            .key(entity)
-            .and_then(|key| self.world.get::<PrefabInstance>(key))
-            .ok_or_else(|| format!("实体 {entity} 没有预制体来源"))?;
-        let root = self.project_scene().map(|scene| scene.session.root());
-        let (_, prefab) = load_instance_prefab(root, &source.source, &self.registry)?;
-        let plan = self.world.plan_prefab_field_revert(
-            &prefab,
-            entity,
-            component,
-            field,
-            &self.registry,
-        )?;
-        if plan.is_empty() {
-            return Ok(self.plan_preview(&plan, None));
+        let review = FieldRevert::read(self, entity, component, field)?;
+        if review.plan.is_empty() {
+            return Ok(self.plan_preview(&review.plan, None));
         }
-        Ok(self.store_plan(plan))
+        let response = self.plan_preview(&review.plan, Some(self.next_plan));
+        self.enqueue(crate::edit_apply::PendingPlan::Field(Box::new(review)));
+        Ok(response)
     }
 
     pub(super) fn plan_prefab_revert(&mut self, params: &Json) -> Result<Json, String> {

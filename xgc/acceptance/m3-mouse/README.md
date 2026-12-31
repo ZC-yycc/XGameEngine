@@ -478,6 +478,19 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 
 实窗复用本页的[脚本挂载](#脚本挂载与切场)和[音频绑定](#音频绑定与独立试听)流程。用注册名片段检索并回车，核对保存文件与工程、整包运行结果。脚本和音源使用不同副本。
 
+## 还原实例 LOD
+
+沿用[按实例还原共有字段](#按实例还原共有字段)的环境变量，截图使用新目录，避免与变体写回同名文件互相覆盖。
+
+```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored prefab_lod_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-agent --test project_authoring
+```
+
+- [三档检查](../../crates/xgc-editor/src/app/hierarchy_tests/mixed/prefab_lod.rs)对照 `lod-review`、`lod-restored`、`lod-model`、`lod-model-restored`。核对来源路径、模型和距离。重复项在 `lod-blocked` 中显示如何修正，禁止提交。另测来源失效、不可用模型、近似距离、无限距离和整组失败时不留部分改动。
+- Windows 实窗在 XGame 副本里让 #22 的两档依次为立方体 3.25 米、球体 24 米，来源变体反序且立方体为 8 米。展开 **render.lod** 的第一个距离，核对来源为第二行，依次还原、撤销、重做。保存前工程无变化，保存只改展示场景，核对立方体 8 米且球体仍是 24 米。
+- 协议冲突与独立播放器远近对照见[变体 LOD](../m3-apply/README.md#变体-lod)。
+
 ## 按实例还原共有字段
 
 沿用[共有字段与重置](#共有字段与重置)的环境变量。Windows 实窗使用 100% 缩放和新的输出目录，编辑、写盘与故障注入都在副本上执行。

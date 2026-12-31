@@ -10,6 +10,7 @@ mod physics;
 mod prefab;
 mod prefab_events;
 mod prefab_graph;
+mod prefab_lod;
 mod resources;
 mod selection;
 mod slots;

@@ -87,6 +87,52 @@ def check(out, mode):
         assert actual == levels([(CUBE, 40.0), (BALL, 24.0), (CUBE, 3.25)]), actual
         print(mode, "reloaded", actual, flush=True)
 
+        # 实例层级次序独立于变体定义。先按唯一模型还原距离，再按精确距离还原重复模型中的一档。
+        unchanged = files()
+        for local, field, expected in [
+                ([(BALL, 5.0), (CUBE, 3.25), (CUBE, 40.0)], "max_distance", 24.0),
+                ([(PLANE, 3.25), (CUBE, 40.0), (BALL, 24.0)], "model", CUBE)]:
+            edit(child, "levels", levels(local))
+            path = f"levels[0].{field}"
+            plan = call("edit.plan_prefab_field_revert", entity=child, component=516, field=path)
+            assert plan["valid"], plan
+            change, = plan["preview"]
+            assert change["field"] == path and change["after"]["value"] == expected, change
+            if field == "max_distance":
+                # 更改基底，变体仍可解析。确认必须拒绝旧计划且保持实例与历史不变。
+                snapshot = call("world.snapshot")
+                history = call("engine.history")
+                external = json.loads(unchanged[1])
+                parts = external["payload"]["world"]["entities"][0]["components"]
+                group = next(c for c in parts if c["component"] == 516)
+                dict(group["fields"])["levels"]["value"][1]["value"]["max_distance"]["value"] = 18.0
+                asset.write_text(json.dumps(external), encoding="utf-8")
+                try:
+                    call("edit.apply", plan_id=plan["plan_id"], base_revision=plan["base_revision"])
+                except AssertionError as error:
+                    assert "重新预览" in str(error), error
+                else:
+                    raise AssertionError("旧字段计划不应提交")
+                assert call("world.snapshot") == snapshot and call("engine.history") == history
+                assert json.loads(asset.read_bytes()) == external
+                refresh = call("edit.plan_prefab_field_revert", entity=child, component=516, field=path)
+                assert refresh["preview"][0]["after"]["value"] == 18.0, refresh
+                asset.write_bytes(unchanged[1])
+                plan = call("edit.plan_prefab_field_revert", entity=child, component=516, field=path)
+                assert plan["preview"] == [change]
+                print(mode, "blocked stale preview, refreshed 18 m", flush=True)
+            receipt = {"plan_id": plan["plan_id"], "base_revision": plan["base_revision"],
+                       "idempotency_key": "lod-" + field}
+            applied = call("edit.apply", **receipt)
+            assert call("edit.apply", **receipt) == applied
+            world = call("world.snapshot")["data"]
+            row = next(r for r in world["entities"] if r["id"] == child)
+            lod = next(c for c in row["components"] if c["component"] == 516)
+            local[0] = (BALL, 24.0) if field == "max_distance" else (CUBE, 3.25)
+            assert dict(lod["fields"])["levels"] == levels(local)
+            assert files() == unchanged
+            print(mode, "revert", change, flush=True)
+
     before = files()
     report = run(out, mode + "-check", [CLI, "check", project])
     assert "problems=0" in report and files() == before, report

@@ -175,6 +175,7 @@
 - [x] [变体动画事件定位、依赖冲突预检与改序复验](xgc/acceptance/m3-apply/README.md#变体动画事件)
 - [x] [变体动画层、状态与转场定位及整包播放复验](xgc/acceptance/m3-apply/README.md#变体动画图)
 - [x] [变体 LOD 模型与距离定位、整包远近画面对照](xgc/acceptance/m3-apply/README.md#变体-lod)
+- [x] [Inspector 还原 LOD 单字段、协议复核预览](xgc/acceptance/m3-mouse/README.md#还原实例-lod)
 - [x] [预制体根坐标、悬浮预览与精确放置](xgc/acceptance/m3-mouse/README.md#从资源放置预制体)
 - [x] [39–45 工程新建、场景顺序、另存、构建、离开与冲突恢复](Docs/差距分析.md#工程与交付)
 - [x] [47–56 布局、运行预览、玩家界面隔离与诊断恢复](Docs/差距分析.md#运行与诊断)

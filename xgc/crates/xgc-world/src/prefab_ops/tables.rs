@@ -160,37 +160,41 @@ impl Table {
             _ => Err(invalid()),
         }
     }
+    fn locate<'a>(
+        self,
+        rows: impl Iterator<Item = (&'a str, f32)>,
+        text: Option<&str>,
+        number: Option<f32>,
+    ) -> Result<usize, String> {
+        let mut matching = rows
+            .enumerate()
+            .filter(|(_, (s, n))| text.is_none_or(|t| t == *s) && number.is_none_or(|t| t == *n));
+        let (i, _) = matching
+            .next()
+            .ok_or_else(|| format!("找不到对应的{}", self.label))?;
+        if matching.next().is_some() {
+            return Err(format!("多个{}匹配同一定位键", self.label));
+        }
+        Ok(i)
+    }
+
     fn resolve(self, world: &World, entity: EntityId, path: &FieldPath) -> Result<String, String> {
         let (text, number) = self.binding(path)?;
-        let mut found = None;
-        let mut visit = |i: usize, s: &str, n: f32| -> Result<(), String> {
-            if text.is_none_or(|t| t == s)
-                && number.is_none_or(|t| t == n)
-                && found.replace(i).is_some()
-            {
-                return Err(format!("多个{}匹配同一定位键", self.label));
-            }
-            Ok(())
-        };
         let id = world.key(entity).ok_or("找不到源对象")?;
-        if self.component == Animator::ID {
+        let i = if self.component == Animator::ID {
             let events = &world
                 .get::<Animator>(id)
                 .ok_or("变体缺少动画事件表")?
                 .events;
-            for (i, e) in events.iter().enumerate() {
-                visit(i, &e.name, e.time)?;
-            }
+            self.locate(
+                events.iter().map(|e| (e.name.as_str(), e.time)),
+                text,
+                number,
+            )?
         } else {
-            let levels = &world
-                .get::<LodGroup>(id)
-                .ok_or("变体缺少 LOD 层级表")?
-                .levels;
-            for (i, l) in levels.iter().enumerate() {
-                visit(i, &l.model, l.max_distance)?;
-            }
-        }
-        let i = found.ok_or_else(|| format!("找不到对应的{}", self.label))?;
+            let levels = world.get::<LodGroup>(id).ok_or("变体缺少 LOD 层级表")?;
+            level_index(levels, text, number)?
+        };
         let mut address = format!("{}[{i}]", self.root);
         if let Some((_, Some(leaf))) = path.keyed_member() {
             address.push('.');
@@ -198,6 +202,66 @@ impl Table {
         }
         Ok(address)
     }
+}
+
+fn level_index(
+    group: &LodGroup,
+    model: Option<&str>,
+    distance: Option<f32>,
+) -> Result<usize, String> {
+    LOD.locate(
+        group
+            .levels
+            .iter()
+            .map(|l| (l.model.as_str(), l.max_distance)),
+        model,
+        distance,
+    )
+}
+
+/// 还原只改一列。首选、各实例及对应来源都要能唯一找到另一列，整档不能按位置还原。
+pub(super) fn lod_paths(
+    world: &World,
+    first: EntityId,
+    entity: EntityId,
+    source: &crate::EntityData,
+    path: &FieldPath,
+    leaf: &str,
+) -> Result<(String, String, crate::LodLevel), String> {
+    let group = |id| {
+        world
+            .key(id)
+            .and_then(|key| world.get::<LodGroup>(key))
+            .ok_or("实例缺少 LOD 层级表")
+    };
+    let anchor = group(first)?;
+    let local = group(entity)?;
+    let origin = super::read_component::<LodGroup>(
+        source
+            .components
+            .iter()
+            .find(|c| c.component == LodGroup::ID)
+            .ok_or("来源缺少 LOD 层级表")?,
+    )?;
+    let mut index = None;
+    let here = path.map_indices(|_, i| {
+        let level = anchor.levels.get(i).ok_or("缺少所选 LOD 层级")?;
+        let (model, distance) = match leaf {
+            "max_distance" if !level.model.trim().is_empty() => (Some(level.model.as_str()), None),
+            "model" if level.max_distance.is_finite() => (None, Some(level.max_distance)),
+            _ => return Err("请选择有明确对应项的模型或距离字段".into()),
+        };
+        level_index(anchor, model, distance)?;
+        index = Some(level_index(&origin, model, distance)?);
+        level_index(local, model, distance)
+    })?;
+    let i = index.ok_or("未指定 LOD 层级")?;
+    let level = &origin.levels[i];
+    if !level.max_distance.is_finite() || level.model.trim().is_empty() {
+        return Err("来源 LOD 模型或距离无效".into());
+    }
+    let there = path.map_indices(|_, _| Ok(i))?;
+    Ok((here, there, level.clone()))
 }
 
 impl PrefabFieldOverride {

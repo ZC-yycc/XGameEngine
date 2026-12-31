@@ -22,6 +22,8 @@ pub struct PrefabFieldMatch {
     pub current: Value,
     /// 单条事件允许时间和名称同时变化。确认时须复核另一列。
     pub source_event: Option<crate::AnimEvent>,
+    /// 复核定位所用的模型或距离，不能只比较要写入的值。
+    pub source_lod: Option<crate::LodLevel>,
 }
 
 impl World {
@@ -178,12 +180,19 @@ impl World {
         let source_id = source.id;
         // 两侧分别定位。同名层、状态或转场在不同实体上的下标可能不同。
         let mut source_event = None;
+        let mut source_lod = None;
         let (local, origin) =
             if component == crate::Animator::ID && path.root() == "events" && !path.is_root() {
                 let (here, there, event) =
                     super::events::paths(self, anchor, entity, source, path, &target.name)
                         .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?;
                 source_event = Some(event);
+                (here, there)
+            } else if component == crate::LodGroup::ID && !path.is_root() {
+                let (here, there, level) =
+                    super::tables::lod_paths(self, anchor, entity, source, path, &target.name)
+                        .map_err(|e| format!("实例 {entity} 与来源 {source_id} 不能对位：{e}"))?;
+                source_lod = Some(level);
                 (here, there)
             } else if !path.is_root()
                 && matches!(
@@ -244,6 +253,7 @@ impl World {
                 source: origin,
                 current: before.clone(),
                 source_event,
+                source_lod,
             },
             (before != &value).then_some(value),
         ))
