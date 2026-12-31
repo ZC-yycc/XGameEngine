@@ -1,36 +1,25 @@
 //! 资源烘焙只读取工程文件，切换工程丢弃接收端。页签关闭、停靠和场景切换都保留本工程缓存。
 use super::{theme::*, windows::Tab, EditorApp};
-use crate::{AssetKind, EditorState};
-use eframe::egui::{self, RichText, Ui};
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    sync::mpsc::{self, Receiver, TryRecvError},
-    time::Duration,
+use crate::assets_ops::{
+    import::{library, Session},
+    previews::Decoded,
 };
-mod library;
-#[cfg(test)]
-mod tests;
-use library::{Batch, Counts, Item};
+use crate::EditorState;
+use eframe::egui::{self, RichText, Ui};
+use std::{path::Path, time::Duration};
 
 #[derive(Default)]
 pub(super) struct Panel {
-    indexed: bool,
-    files: Vec<String>,
-    items: BTreeMap<String, Item>,
-    selected: String,
+    session: Session,
     reveal: bool,
-    task: Option<Receiver<Batch>>,
-    counts: Option<Counts>,
     preview: Option<egui::TextureHandle>,
-    scan_issue: Option<String>,
     notice: Option<(bool, String)>,
 }
 
 impl EditorApp<'_> {
     pub(super) fn open_import(&mut self, path: String) {
         self.importer.select(path);
-        self.importer.indexed = false;
+        self.importer.session.indexed = false;
         self.open_tab(Tab::Import);
     }
 
@@ -45,12 +34,12 @@ impl EditorApp<'_> {
         };
         let panel = &mut self.importer;
         panel.poll(ui.ctx());
-        if !panel.indexed && panel.task.is_none() {
+        if !panel.session.indexed && panel.session.progress().is_none() {
             panel.scan(&self.state);
         }
-        let active = panel.task.is_none();
+        let active = panel.session.progress().is_none();
         ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(active && !panel.files.is_empty(), |ui| {
+            ui.add_enabled_ui(active && !panel.session.files.is_empty(), |ui| {
                 if ui
                     .button("Import All")
                     .on_hover_text("Check all listed sources and rebuild changed outputs")
@@ -71,7 +60,7 @@ impl EditorApp<'_> {
             }
             if ui
                 .add_enabled(
-                    active && panel.counts.is_some(),
+                    active && panel.session.counts.is_some(),
                     egui::Button::new("Clear Cache"),
                 )
                 .on_hover_text(
@@ -79,14 +68,23 @@ impl EditorApp<'_> {
                 )
                 .clicked()
             {
-                panel.clear();
+                panel.session.clear();
+                panel.preview = None;
+                panel.notice = None;
             }
-            if panel.task.is_some() {
+            if let Some((done, total)) = panel.session.progress() {
                 ui.spinner();
-                ui.label("Importing…");
-            } else if let Some(c) = &panel.counts {
+                ui.label(format!("Importing {done} / {total}"));
+                if ui.button("Cancel").clicked() {
+                    panel.session.cancel();
+                    panel.notice = Some((false, "Import canceled.".into()));
+                }
+            } else if let Some(c) = &panel.session.counts {
                 ui.colored_label(GREEN, format!("Built {}", c.built));
                 ui.label(format!("Reused {}", c.reused));
+                if c.discarded > 0 {
+                    ui.colored_label(GOLD, format!("Discarded {}", c.discarded));
+                }
                 if c.failed > 0 {
                     ui.colored_label(GOLD, format!("Failed {}", c.failed));
                 }
@@ -96,10 +94,10 @@ impl EditorApp<'_> {
             }
         });
         ui.separator();
-        if let Some(issue) = &panel.scan_issue {
+        if let Some(issue) = &panel.session.scan_issue {
             ui.colored_label(GOLD, issue);
         }
-        if panel.files.is_empty() {
+        if panel.session.files.is_empty() {
             ui.label("No models or materials found.");
             return;
         }
@@ -126,104 +124,36 @@ impl EditorApp<'_> {
 
 impl Panel {
     fn select(&mut self, path: String) {
-        self.selected = path;
+        self.session.selected = path;
         self.reveal = true;
         self.preview = None;
         self.notice = None;
     }
 
     fn scan(&mut self, state: &EditorState) {
-        let scan = state.browser_assets();
-        self.indexed = true;
-        self.scan_issue = scan.failed.map(|dir| format!("Incomplete scan   {dir}"));
-        self.files = scan
-            .files
-            .into_iter()
-            .filter(|a| matches!(a.kind, AssetKind::Material | AssetKind::Model))
-            .map(|a| a.path)
-            .collect();
-        // 已导入后源文件被移走时，保留上次产物和错误定位，直到显式清缓存。
-        for (path, item) in &mut self.items {
-            if self.files.binary_search(path).is_err() && item.good.is_some() {
-                item.error = Some("Source no longer indexed. Restore it and rescan.".into());
-            }
-        }
-        self.items
-            .retain(|k, v| v.good.is_some() || self.files.binary_search(k).is_ok());
-        self.files.extend(self.items.keys().cloned());
-        self.files.sort();
-        self.files.dedup();
-        for name in &self.files {
-            self.items.entry(name.clone()).or_default();
-        }
-        if !self.selected.is_empty() && !self.items.contains_key(&self.selected) {
-            self.scan_issue = Some(format!("Source unavailable   {}", self.selected));
-            self.select(String::new());
-        }
-        if self.selected.is_empty() && !self.files.is_empty() {
-            self.select(self.files[0].clone());
-        }
-    }
-
-    fn clear(&mut self) {
-        for item in self.items.values_mut() {
-            item.good = None;
-            item.error = None;
-        }
-        self.counts = None;
+        self.session.scan(state);
         self.preview = None;
-        self.notice = None;
-        self.indexed = false;
+        self.reveal = true;
     }
 
     fn start(&mut self, root: &Path, ctx: &egui::Context, all: bool) {
-        if self.task.is_some() {
-            return;
-        }
-        let jobs = self
-            .files
-            .iter()
-            .filter(|p| all || **p == self.selected)
-            .map(|p| self.items[p].request(p))
-            .collect();
-        let (tx, rx) = mpsc::channel();
-        let root = root.to_owned();
         let ctx = ctx.clone();
-        self.notice = None;
-        let result = std::thread::Builder::new()
-            .name("asset-import".into())
-            .spawn(move || {
-                let _ = tx.send(Batch::run(&root, jobs));
-                ctx.request_repaint();
-            });
-        if result.is_ok() {
-            self.task = Some(rx);
-        } else {
-            self.notice = Some((false, "Cannot start import worker. Try again.".into()));
-        }
+        self.notice = self
+            .session
+            .start(root, all, move || ctx.request_repaint())
+            .err()
+            .map(|e| (false, e.into()));
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.task else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(batch) => {
-                self.counts = Some(batch.apply(&mut self.items));
-                self.preview = None;
+        match self.session.poll() {
+            Ok(true) => self.preview = None,
+            Ok(false) if self.session.progress().is_some() => {
+                ctx.request_repaint_after(Duration::from_millis(100))
             }
-            Err(TryRecvError::Empty) => {
-                ctx.request_repaint_after(Duration::from_millis(100));
-                return;
-            }
-            Err(TryRecvError::Disconnected) => {
-                self.notice = Some((
-                    false,
-                    "Import interrupted. Retry the selected source.".into(),
-                ))
-            }
+            Ok(false) => {}
+            Err(message) => self.notice = Some((false, message.into())),
         }
-        self.task = None;
     }
 
     fn list(&mut self, ui: &mut Ui, height: f32) {
@@ -234,15 +164,15 @@ impl Panel {
             .auto_shrink([false, false]);
         let row = 23.;
         if std::mem::take(&mut self.reveal) {
-            if let Ok(index) = self.files.binary_search(&self.selected) {
+            if let Ok(index) = self.session.files.binary_search(&self.session.selected) {
                 let offset = index as f32 * (row + ui.spacing().item_spacing.y);
                 area = area.vertical_scroll_offset((offset - height * 0.4).max(0.));
             }
         }
-        area.show_rows(ui, row, self.files.len(), |ui, range| {
-            for path in &self.files[range] {
-                let item = &self.items[path];
-                let active = self.selected == *path;
+        area.show_rows(ui, row, self.session.files.len(), |ui, range| {
+            for path in &self.session.files[range] {
+                let item = &self.session.items[path];
+                let active = self.session.selected == *path;
                 let label = if item.error.is_some() {
                     RichText::new(format!("Failed   {path}")).color(GOLD)
                 } else if item.pending() {
@@ -272,11 +202,11 @@ impl Panel {
     }
 
     fn details(&mut self, ui: &mut Ui, root: &Path) {
-        let Some(item) = self.items.get_mut(&self.selected) else {
+        let idle = self.session.progress().is_none();
+        let Some(item) = self.session.items.get_mut(&self.session.selected) else {
             return;
         };
-        let path = &self.selected;
-        let idle = self.task.is_none();
+        let path = &self.session.selected;
         ui.vertical(|ui| {
             egui::ScrollArea::vertical()
                 .id_salt(("artifact", path))
@@ -293,6 +223,7 @@ impl Panel {
                                 )
                                 .changed()
                             {
+                                item.invalidate();
                                 item.skip_clips = !animations;
                                 self.notice = None;
                             }
@@ -322,7 +253,13 @@ impl Panel {
                     let texture = self.preview.get_or_insert_with(|| {
                         ui.ctx().load_texture(
                             "import-preview",
-                            artifact.image.clone(),
+                            match &artifact.image {
+                                Decoded::Image(image) => super::assets_panel::mesh_image(image),
+                                Decoded::Color([r, g, b, a]) => egui::ColorImage::new(
+                                    [128, 84],
+                                    egui::Rgba::from_rgba_unmultiplied(*r, *g, *b, *a).into(),
+                                ),
+                            },
                             Default::default(),
                         )
                     });

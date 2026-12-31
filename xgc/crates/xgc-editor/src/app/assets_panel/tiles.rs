@@ -1,39 +1,11 @@
 //! 列表与卡片共用按路径命中的点击、拖动和上下文菜单。缩略图只占内容区。
 use super::{
-    folders::parent,
     previews::{Previews, Tile},
     *,
 };
+use crate::assets_ops::listing::parent;
 use egui::{pos2, vec2, Color32, FontId, Rect, Ui};
 use std::{collections::HashMap, path::Path};
-
-/// 在完整清单上比较后缀，不能因为搜索暂时排除了另一项就隐藏消歧信息。
-pub(super) fn distinguish(files: &[AssetEntry]) -> HashMap<String, String> {
-    fn suffixes(path: &str) -> impl Iterator<Item = &str> {
-        path.rmatch_indices('/')
-            .map(|(i, _)| &path[i + 1..])
-            .chain([path])
-    }
-    let mut counts = HashMap::new();
-    for file in files {
-        for suffix in suffixes(&file.path) {
-            *counts.entry(suffix).or_insert(0usize) += 1;
-        }
-    }
-    let mut labels = HashMap::new();
-    for file in files {
-        let mut parts = suffixes(&file.path);
-        if counts[parts.next().unwrap()] < 2 {
-            continue;
-        }
-        let tag = parts.find(|p| counts[p] == 1).map_or_else(
-            || format!("./{}", parent(&file.path)),
-            |p| parent(p).to_string(),
-        );
-        labels.insert(file.path.clone(), tag);
-    }
-    labels
-}
 
 fn symbol(kind: AssetKind) -> (Icon, Color32) {
     match kind {

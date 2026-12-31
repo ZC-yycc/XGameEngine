@@ -685,8 +685,10 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 沿用[资源目录与缩略图](#资源目录与缩略图)的三档环境和串行设置。在仓库根目录运行以下命令。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture asset_import_ docked_windows_leave_room preview_boundary_
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture assets_ops::import:: asset_import_ docked_windows_leave_room preview_boundary_
 ```
+
+[会话回归](../../crates/xgc-editor/src/assets_ops/import/tests.rs)先取消一批只完成首项的导入，再取消已完成但未接收的结果。两次都不能留下部分产物。已有缓存时取消后续导入，仍可查看上批统计并清理缓存。删除条目、重新打开同名工程、改变选项、清除缓存和已接收更新批次时，迟到的旧结果都不能写入。
 
 只读 XGame 的 `all`、`reuse`、`changed`、`narrow` 依次复核 7 项构建、7 项复用、仅 Fox 改为 0 个剪辑、右侧停靠及清缓存。检查首行、Fox、末行纵坐标分离。临时工程的 `first`、`failed`、`recovered` 检查移走缓冲后仍看到原图和 3 个剪辑，恢复后复用。另用 Fox 和 Wood 副本改一个顶点，复核[构建次数](../../../Docs/决策记录.md#验证与测量)、纹理、蒙皮、动画、独立读取、输入变化拒写和同名保护。
 
@@ -723,9 +725,10 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project 
 在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。
 
 ```powershell
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture asset_browser_ english_browser_header content_search_combines drop_previews_until_confirmation dragging_from_filtered_browser
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture --skip asset_browser_steady_query_cost assets_ops::listing:: assets_ops::previews:: asset_browser_ english_browser_header content_search_combines drop_previews_until_confirmation dragging_from_filtered_browser
 ```
 
+- 按[同机互斥](../../../tools/README.md#同机验证互斥)单独取得 `Measure` 锁后，在仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --nocapture asset_browser_steady_query_cost`，核对固定检索的百次重绘输出。
 - 比较三档 `cards`、`list`、`paths` 和 `same`。分别点击 Components 和 Scripts 下的 Spinner.lua，确认完整选择路径。检查模型缩略图、材质基色、不同工程同名材质、损坏后刷新与右键目标。
 - 对照 `tree`、`resources`、`bottom`、`side`。核对目录收藏、前进后退、最大化后恢复、窄栏筛选和结果计数。另测收藏重启和损坏保护、移除目录后刷新、筛选后未换选择时逐像素恢复滚动位置。比较只读工程摘要与修改时间。
 - 在 XGame 副本增加 2,100 个文件，对照三档 `filtered`、`revealed`、`tiles`、`reference`。搜索末尾 Concrete.mat，清空后列表和网格都应保留该材质并显示 Ground 引用。另用临时工程整体移动材质与元数据，刷新后用原 GUID 核对新路径，旧位置和选择必须失效。
@@ -788,12 +791,12 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 模型绑定与几何复验
 
-在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/app/resource_picker/geometry.rs)检查无索引网格、旋转、贴图与遮挡。
+在仓库根目录执行。[交互回归](../../crates/xgc-editor/src/app/hierarchy_tests/models.rs)用临时工程检查搜索目录优先级、拖放与撤销、重开、错误类型、重复 GUID、异常定位及预览后外链丢失。[预览单测](../../crates/xgc-editor/src/assets_ops/geometry.rs)检查无索引网格、旋转、贴图与遮挡。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy_tests::models::
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib resource_picker::geometry::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib assets_ops::geometry::
 ```
 
 下列复验需要 GPU 和[已准备的示例工程](../../../README.md#编辑项目源码)。最后一步沿用[材质复验](#材质绑定与引用定位)的 Windows 环境，在独立副本中启动两次编辑器，检查更换模型、恢复球体及两次保存后的体检结果。

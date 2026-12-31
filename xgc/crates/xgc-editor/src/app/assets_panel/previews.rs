@@ -1,16 +1,24 @@
-//! 只派发可见项。单个后台线程逐项读取，主线程只上传成图。刷新时切断旧结果通道。
-use super::{egui, AssetEntry, AssetKind, Binding};
-use crate::{app::resource_picker::geometry, resource_ops::Preview, EditorState};
+//! 只有显示端持有纹理和窗口句柄。
+use super::{egui, AssetEntry, AssetKind, FIELD};
+use crate::assets_ops::previews::{Decoded, ResultTile, Worker};
 use egui::{ColorImage, TextureHandle};
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-    sync::mpsc::{channel, Receiver, Sender, TryRecvError},
-};
+use std::{collections::HashMap, path::Path};
 
-enum Decoded {
-    Image(ColorImage),
-    Color([f32; 4]),
+pub(in crate::app) fn mesh_image(image: &xgc_render::ImageData) -> ColorImage {
+    ColorImage {
+        size: [image.width as usize, image.height as usize],
+        pixels: image
+            .rgba
+            .iter()
+            .map(|&[r, g, b, a]| {
+                if a == 0 {
+                    FIELD
+                } else {
+                    egui::Color32::from_rgb(r, g, b)
+                }
+            })
+            .collect(),
+    }
 }
 
 pub(super) enum Tile {
@@ -19,68 +27,12 @@ pub(super) enum Tile {
     Error(String),
 }
 
-type ResultTile = Result<Decoded, String>;
-struct Worker {
-    send: Sender<(AssetEntry, egui::Context)>,
-    receive: Receiver<ResultTile>,
-    loading: Option<String>,
-}
-
 #[derive(Default)]
 pub(super) struct Previews {
     cache: HashMap<String, (u64, Tile)>,
     worker: Option<Worker>,
     frame: u64,
     deadline: Option<std::time::Instant>,
-}
-
-fn decode(root: &Path, asset: &AssetEntry) -> ResultTile {
-    let path = &asset.path;
-    let slot = match asset.kind {
-        AssetKind::Model => Binding::Model,
-        AssetKind::Material => Binding::Material,
-        _ => return Err("Unsupported preview type".into()),
-    };
-    let preview = EditorState::read_preview(root, slot, path).map_err(|reason| {
-        if reason.starts_with("Missing or unreadable") || reason.starts_with("Select a readable") {
-            reason
-        } else if slot == Binding::Model {
-            "Cannot load the mesh. Check triangle data and referenced files, then refresh.".into()
-        } else {
-            "Cannot read this material. Check its RON fields, then refresh.".into()
-        }
-    })?;
-    match preview {
-        Preview::Model(mesh) => Ok(Decoded::Image(geometry::thumbnail(&mesh))),
-        Preview::Material(m) => Ok(Decoded::Color(m.base_color)),
-        _ => Err("Unexpected preview type".into()),
-    }
-}
-
-impl Worker {
-    fn start(root: PathBuf) -> std::io::Result<Self> {
-        let (send, jobs) = channel::<(AssetEntry, egui::Context)>();
-        let (done, receive) = channel();
-        std::thread::Builder::new()
-            .name("xgc-asset-preview".into())
-            .spawn(move || {
-                while let Ok((entry, ctx)) = jobs.recv() {
-                    let result =
-                        std::panic::catch_unwind(|| decode(&root, &entry)).unwrap_or_else(|_| {
-                            Err("The preview decoder failed. Check the file and refresh.".into())
-                        });
-                    if done.send(result).is_err() {
-                        break;
-                    }
-                    ctx.request_repaint();
-                }
-            })?;
-        Ok(Self {
-            send,
-            receive,
-            loading: None,
-        })
-    }
 }
 
 impl Previews {
@@ -95,9 +47,11 @@ impl Previews {
 
     fn upload(ctx: &egui::Context, path: &str, result: ResultTile) -> Tile {
         match result {
-            Ok(Decoded::Image(image)) => {
-                Tile::Image(ctx.load_texture(path, image, egui::TextureOptions::LINEAR))
-            }
+            Ok(Decoded::Image(image)) => Tile::Image(ctx.load_texture(
+                path,
+                mesh_image(&image),
+                egui::TextureOptions::LINEAR,
+            )),
             Ok(Decoded::Color(rgba)) => Tile::Color(rgba),
             Err(reason) => Tile::Error(reason),
         }
@@ -110,23 +64,10 @@ impl Previews {
             let last = self.frame.wrapping_sub(1);
             self.cache.retain(|_, (shown, _)| *shown == last);
         }
-        let Some(worker) = &mut self.worker else {
+        let Some((path, result)) = self.worker.as_mut().and_then(Worker::poll) else {
             return;
         };
-        let Some(path) = worker.loading.take() else {
-            return;
-        };
-        let tile = match worker.receive.try_recv() {
-            Ok(result) => Self::upload(ctx, &path, result),
-            Err(TryRecvError::Empty) => {
-                worker.loading = Some(path);
-                return;
-            }
-            Err(TryRecvError::Disconnected) => {
-                self.worker = None;
-                Tile::Error("Preview worker stopped. Refresh to retry.".into())
-            }
-        };
+        let tile = Self::upload(ctx, &path, result);
         self.cache.insert(path, (self.frame, tile));
     }
 
@@ -149,7 +90,8 @@ impl Previews {
             Entry::Vacant(entry) => entry,
         };
         if self.worker.is_none() {
-            self.worker = Worker::start(root.to_owned()).ok();
+            let repaint = ctx.clone();
+            self.worker = Worker::start(root.to_owned(), move || repaint.request_repaint()).ok();
         }
         let Some(worker) = &mut self.worker else {
             return Some(
@@ -161,27 +103,8 @@ impl Previews {
                     .1,
             );
         };
-        if worker.loading.is_none() {
-            if worker.send.send((asset.clone(), ctx.clone())).is_err() {
-                self.worker = None;
-                return Some(
-                    &vacant
-                        .insert((
-                            self.frame,
-                            Tile::Error("Preview worker stopped. Refresh to retry.".into()),
-                        ))
-                        .1,
-                );
-            }
-            if let Some(end) = self.deadline {
-                let timeout = end.saturating_duration_since(std::time::Instant::now());
-                if let Ok(result) = worker.receive.recv_timeout(timeout) {
-                    let tile = Self::upload(ctx, &asset.path, result);
-                    return Some(&vacant.insert((self.frame, tile)).1);
-                }
-            }
-            worker.loading = Some(asset.path.clone());
-        }
-        None
+        let result = worker.request(asset, self.deadline)?;
+        let tile = Self::upload(ctx, &asset.path, result);
+        Some(&vacant.insert((self.frame, tile)).1)
     }
 }

@@ -113,7 +113,7 @@ def digest(names):
     return hashlib.sha256(("\n".join(sorted(names)) + "\n").encode()).hexdigest()
 
 
-def classify(names, samples):
+def classify(names, samples, *, pending=None):
     if digest(names) != DIGEST:
         raise ValueError("原测试名或数量与 UI01 不符。请用同批库测试程序完整列出，含默认跳过项")
     modules = index(MODULES)
@@ -137,21 +137,11 @@ def classify(names, samples):
             cases[name] = modules[key]
     if unseen or unused:
         raise ValueError(f"没有实际测试的规则 {sorted(unseen | unused)}")
-    check_samples(cases, samples)
+    check_samples(cases, samples, pending=pending)
     return cases
 
 
-def resource_samples(cases):
-    # 只取四类资源和字段定位本层。子模块另含动画、混音、录制等任务，实际设备试听单列。
-    devices = {
-        "app::hierarchy_tests::audio::audition_can_stop_switch_cancel_refresh_and_finish_on_device",
-        "app::hierarchy_tests::audio::audition_parameters_on_device_stop_with_owner_and_on_exit",
-    }
-    pattern = r"app::hierarchy_tests::(?:materials|models|scripts|audio|locate)::[^:]+"
-    return {name for name in cases if re.fullmatch(pattern, name)} - devices
-
-
-def check_samples(cases, samples):
+def check_samples(cases, samples, *, pending=None):
     checked = set()
     fields = ("原入口", "来源", "任务编号", "创作任务与预期结果", "读写对象",
               "取消与恢复要求", "原测试", "新入口", "新测试")
@@ -164,73 +154,10 @@ def check_samples(cases, samples):
         checked.add(test)
         if test not in cases or cases[test][0] != row["任务编号"]:
             raise ValueError(f"与原操作抽查不一致 {test}")
-    # 这几组按原模块完整核对，不能用同编号其他操作凑数。纯计时样本留到独占采集。
-    groups = ("app::hierarchy_tests::creation::", "app::hierarchy_tests::naming::",
-              "app::hierarchy_tests::removal::", "app::hierarchy_tests::parenting::", "app::hierarchy_tests::marquee::",
-              "app::hierarchy_tests::search::", "app::editor_city_tests::marquee_")
-    required = {name for name in cases if name.startswith(groups)
-                and name != "app::hierarchy_tests::search::hierarchy_search_layout_sample"}
-    if missing := required - checked:
-        raise ValueError(f"遗漏层级或框选操作 {sorted(missing)}")
-    if missing := resource_samples(cases) - checked:
-        raise ValueError(f"遗漏资源选择或定位操作 {sorted(missing)}")
-    # 只核对本层操作。多选下面的事件、动画图与资源子模块按各自创作流程复验。
-    pattern = (r"app::(?:hierarchy_tests::(?:mixed|inspector_target|properties|components)"
-               r"|inspector::tests(?:::field_details)?)::[^:]+")
-    if missing := {name for name in cases if re.fullmatch(pattern, name)} - checked:
-        raise ValueError(f"遗漏属性面板或多选操作 {sorted(missing)}")
-    review = ("app::hierarchy_tests::runtime_fields::", "app::inspector::compare::tests::",
-              "app::inspector::tests::project_parity::project_plugins::")
-    required_review = {name for name in cases if name.startswith(review)}
-    required_review.update((
-        "app::hierarchy_tests::native_play::plugin_inspector_at_three_widths",
-        "app::hierarchy_tests::play_diagnostics::untrusted_plugin_explains_how_to_restart_without_granting_access",
-    ))
-    if missing := required_review - checked:
-        raise ValueError(f"遗漏插件或暂停对照操作 {sorted(missing)}")
-    prefabs = ("app::hierarchy_tests::apply::", "app::hierarchy_tests::instances::",
-               "app::hierarchy_tests::placement::", "app::toolbar::tests::toolbar_prefab_",
-               "app::toolbar::tests::structural_apply::")
-    if missing := {name for name in cases if name.startswith(prefabs)} - checked:
-        raise ValueError(f"遗漏预制体操作 {sorted(missing)}")
-    drafts = ("app::hierarchy_tests::unsaved::", "app::hierarchy_tests::projects::copy::",
-              "app::hierarchy_tests::project_copy::")
-    # 同模块内的游戏导出在 UI22 用独立构建产物验收。
-    required_drafts = {name for name in cases if name.startswith(drafts)
-                       and not name.startswith("app::hierarchy_tests::project_copy::game_export_")}
-    if missing := required_drafts - checked:
-        raise ValueError(f"遗漏场景草稿或工程另存操作 {sorted(missing)}")
-    projects = {name for name in cases if re.fullmatch(
-        r"app::hierarchy_tests::projects::(?:(?:collect|creation|templates|recent|order)::)?[^:]+", name)}
-    if missing := projects - checked:
-        raise ValueError(f"遗漏工程或场景清单操作 {sorted(missing)}")
-    reviews = {name for name in cases if re.fullmatch(
-        r"app::hierarchy_tests::(?:changes|registry(?:::removal)?|native_host)::[^:]+", name)}
-    if missing := reviews - checked:
-        raise ValueError(f"遗漏场景变更或插件操作 {sorted(missing)}")
-    native = {name for name in cases if name.startswith("app::hierarchy_tests::native_play::native_plugin_editor_play_")}
-    if missing := native - checked:
-        raise ValueError(f"遗漏原生插件试玩操作 {sorted(missing)}")
-    settings = {name for name, entry in cases.items() if entry[0] == "UI22"}
-    if missing := settings - checked:
-        raise ValueError(f"遗漏设置或构建操作 {sorted(missing)}")
-    diagnostics = ("app::hierarchy_tests::console::", "app::hierarchy_tests::play_diagnostics::",
-                   "app::hierarchy_tests::source_jump::", "app::reload_tests::", "app::script_editor::")
-    if missing := {name for name in cases if name.startswith(diagnostics)} - checked:
-        raise ValueError(f"遗漏日志或脚本诊断操作 {sorted(missing)}")
-    if missing := {name for name, entry in cases.items() if entry[0] == "UI23"} - checked:
-        raise ValueError(f"遗漏加载、回放或采样操作 {sorted(missing)}")
-    if missing := {name for name, entry in cases.items() if entry[0] in ("UI02", "UI16")} - checked:
-        raise ValueError(f"遗漏历史、试玩或双视口操作 {sorted(missing)}")
-    workspace = {name for name, entry in cases.items() if entry[0] in ("UI09", "UI13", "UI14", "UI15")}
-    if missing := workspace - checked:
-        raise ValueError(f"遗漏工作区或应用入口操作 {sorted(missing)}")
-    if missing := {name for name, entry in cases.items() if entry[0] == "UI17"} - checked:
-        raise ValueError(f"遗漏层级、场景或画布操作 {sorted(missing)}")
-    if missing := {name for name, entry in cases.items() if entry[0] == "UI18"} - checked:
-        raise ValueError(f"遗漏属性、动画或模拟操作 {sorted(missing)}")
-    if len(checked - required) < 60:
-        raise ValueError("其他原操作抽查不足 60 项")
+    # 逐名核对冻结全集。仅查询缺项时允许指定任务不完整，其他组仍须完整。
+    missing = sorted(name for name in cases.keys() - checked if cases[name][0] != pending)
+    if missing:
+        raise ValueError("遗漏原操作 " + ", ".join(f"{cases[name][0]} {name}" for name in missing))
 
 
 def report(path):
@@ -282,7 +209,7 @@ def main():
             names = [line.strip().removesuffix(": test") for line in sys.stdin if line.strip()]
         with source.open(encoding="utf8", newline="") as table:
             rows = list(csv.DictReader(table, delimiter="\t"))
-        cases = classify(names, rows)
+        cases = classify(names, rows, pending=args.pending)
         task = args.task if args.pending is None else args.pending
         if task is not None:
             for name in task_names(cases, task, rows if args.pending is not None else ()):

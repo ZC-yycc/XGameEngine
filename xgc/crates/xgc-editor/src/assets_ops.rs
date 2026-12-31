@@ -8,6 +8,11 @@ use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
 
+pub(crate) mod geometry;
+pub(crate) mod import;
+pub(crate) mod listing;
+pub(crate) mod previews;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AssetKind {
     Model,

@@ -1,13 +1,13 @@
 //! 选择器在本地采样剪辑，复用拾取的形变和蒙皮。资源缩略图固定使用静止姿态。
 use super::{BLUE, FIELD, INK, MUTED};
-use eframe::egui::{self, vec2, Color32, ColorImage, TextureHandle, Ui};
+use crate::assets_ops::geometry::{
+    bounds, corners, project, DEFAULT_PITCH, DEFAULT_YAW, HEIGHT, WIDTH,
+};
+use eframe::egui::{self, vec2, Color32, TextureHandle, Ui};
 use xgc_base::EntityId;
 use xgc_render::{model_matrix, transform_point, Bounds, Mesh};
 use xgc_world::GlobalTransform;
 mod timeline;
-
-const WIDTH: usize = 336;
-const HEIGHT: usize = 216;
 
 pub(super) struct View {
     yaw: f32,
@@ -34,23 +34,14 @@ struct Dimensions {
 impl Default for View {
     fn default() -> Self {
         Self {
-            yaw: -0.57,
-            pitch: 0.32,
+            yaw: DEFAULT_YAW,
+            pitch: DEFAULT_PITCH,
             texture: None,
             timeline: Default::default(),
             dimensions: None,
             stale: true,
         }
     }
-}
-
-fn bounds(mesh: &Mesh, points: &[[f32; 3]]) -> Bounds {
-    let mut bounds = Bounds::EMPTY;
-    for i in 0..corners(mesh) {
-        let index = mesh.indices.get(i).map_or(i, |v| *v as usize);
-        bounds.union_point(points[index]);
-    }
-    bounds
 }
 
 fn size_label(ui: &mut Ui, name: &str, bounds: Bounds) {
@@ -97,6 +88,7 @@ impl View {
             }
         }
         let (image, scale) = project::<WIDTH, HEIGHT>(mesh, &points, self.yaw, self.pitch);
+        let image = crate::app::assets_panel::mesh_image(&image);
         self.dimensions = Some(Dimensions {
             local,
             target: target.map(|t| (t, bounds(mesh, &points))),
@@ -233,156 +225,4 @@ fn ruler(ui: &Ui, rect: egui::Rect, scale: f32) {
         egui::FontId::proportional(11.),
         INK,
     );
-}
-
-fn corners(mesh: &Mesh) -> usize {
-    if mesh.indices.is_empty() {
-        mesh.positions.len()
-    } else {
-        mesh.indices.len()
-    }
-}
-
-#[cfg(test)]
-fn render(mesh: &Mesh, yaw: f32, pitch: f32) -> ColorImage {
-    project::<WIDTH, HEIGHT>(mesh, &mesh.positions, yaw, pitch).0
-}
-
-pub(in crate::app) fn thumbnail(mesh: &Mesh) -> ColorImage {
-    let view = View::default();
-    project::<168, 108>(mesh, &mesh.positions, view.yaw, view.pitch).0
-}
-
-// 正交投影后按三角形的重心坐标插值深度和 UV。未索引的 glTF 直接使用顶点顺序。
-fn project<const WIDTH: usize, const HEIGHT: usize>(
-    mesh: &Mesh,
-    vertices: &[[f32; 3]],
-    yaw: f32,
-    pitch: f32,
-) -> (ColorImage, f32) {
-    let (sy, cy) = yaw.sin_cos();
-    let (sp, cp) = pitch.sin_cos();
-    let mut bounds = egui::Rect::NOTHING;
-    let mut points: Vec<_> = vertices
-        .iter()
-        .map(|&[x, y, z]| {
-            let (x, z) = (cy * x + sy * z, cy * z - sy * x);
-            let p = egui::pos2(x, sp * z - cp * y);
-            bounds.extend_with(p);
-            (p, sp * y + cp * z)
-        })
-        .collect();
-    let mut image = ColorImage::new([WIDTH, HEIGHT], FIELD);
-    if !bounds.is_finite() {
-        return (image, 0.);
-    }
-    let middle = egui::pos2(WIDTH as f32 / 2., HEIGHT as f32 / 2.);
-    let scale = 0.86 * (WIDTH as f32 / bounds.width()).min(HEIGHT as f32 / bounds.height());
-    if !scale.is_finite() {
-        return (image, 0.);
-    }
-    for (point, z) in &mut points {
-        *point = middle + (*point - bounds.center()) * scale;
-        *z *= scale;
-    }
-    let mut depth = vec![f32::NEG_INFINITY; WIDTH * HEIGHT];
-    let index = |i: usize| mesh.indices.get(i).map_or(i, |&v| v as usize);
-    let cross = |a: egui::Vec2, b: egui::Vec2| a.x * b.y - a.y * b.x;
-    for i in (0..corners(mesh)).step_by(3) {
-        let ids = [index(i), index(i + 1), index(i + 2)];
-        let [(a, za), (b, zb), (c, zc)] = ids.map(|id| points[id]);
-        let e = b - a;
-        let f = c - a;
-        let area = cross(e, f);
-        if area.abs() < 1e-5 {
-            continue;
-        }
-        let nx = e.y * (zc - za) - f.y * (zb - za);
-        let ny = f.x * (zb - za) - e.x * (zc - za);
-        let n = (nx * nx + ny * ny + area * area).sqrt();
-        let light = 0.48 + 0.5 * ((area * 0.69 - ny * 0.66 - nx * 0.29) / n).abs();
-        let uv = ids.map(|id| mesh.uvs.get(id).copied().unwrap_or_default());
-        let min = a.min(b).min(c);
-        let max = a.max(b).max(c);
-        for y in min.y as usize..(max.y.ceil() as usize).min(HEIGHT) {
-            for x in min.x as usize..(max.x.ceil() as usize).min(WIDTH) {
-                let p = egui::pos2(x as f32 + 0.5, y as f32 + 0.5) - a;
-                let u = cross(p, f) / area;
-                let v = cross(e, p) / area;
-                let w = 1. - u - v;
-                if u.min(v).min(w) < -1e-5 {
-                    continue;
-                }
-                let z = w * za + u * zb + v * zc;
-                let offset = y * WIDTH + x;
-                if depth[offset] >= z {
-                    continue;
-                }
-                depth[offset] = z;
-                let mut rgb = [0.72, 0.83, 0.96];
-                if let Some(t) = &mesh.texture {
-                    let coord = |k: usize, len: u32| {
-                        ((w * uv[0][k] + u * uv[1][k] + v * uv[2][k]).rem_euclid(1.) * len as f32)
-                            as usize
-                            % len as usize
-                    };
-                    let start = (coord(1, t.height) * t.width as usize + coord(0, t.width)) * 4;
-                    rgb = std::array::from_fn(|k| t.rgba[start + k] as f32 / 255.);
-                }
-                let [r, g, b] = std::array::from_fn(|k| {
-                    (rgb[k] * (mesh.base_color_factor[k] * light).sqrt() * 255.) as u8
-                });
-                image.pixels[offset] = Color32::from_rgb(r, g, b);
-            }
-        }
-    }
-    (image, scale)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rotating_textured_fox_changes_preview_without_indices() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../projects/XGame/Resources/Fox.gltf");
-        let fox = xgc_render::load_model(&path).unwrap();
-        assert!(fox.indices.is_empty());
-        assert_eq!(corners(&fox) / 3, 576);
-        let first = render(&fox, -0.57, 0.32);
-        let rotated = render(&fox, 0.97, 0.32);
-        assert!(
-            first
-                .pixels
-                .iter()
-                .filter(|p| p.r() > p.b().saturating_add(40))
-                .count()
-                > 1000
-        );
-        assert!(
-            first
-                .pixels
-                .iter()
-                .zip(&rotated.pixels)
-                .filter(|(a, b)| a != b)
-                .count()
-                > 1000
-        );
-    }
-
-    #[test]
-    fn indexing_order_does_not_change_visible_cube_faces() {
-        let mut cube = Mesh::cube();
-        let first = render(&cube, 0.4, 0.15);
-        assert_ne!(first.pixels[WIDTH * (HEIGHT / 2) + WIDTH / 2], FIELD);
-        cube.indices = cube
-            .indices
-            .chunks_exact(3)
-            .rev()
-            .flatten()
-            .copied()
-            .collect();
-        assert_eq!(first.pixels, render(&cube, 0.4, 0.15).pixels);
-    }
 }

@@ -1,13 +1,15 @@
 //! 文件浏览、暂时定位和引用检查共用当前工程清单。只有拖放目标可以发起编辑。
 use super::{theme::*, EditorApp};
+use crate::assets_ops::listing::{parent, Filter, Listing};
 use crate::{resource_ops::Binding, AssetEntry, AssetKind};
 use eframe::egui::{self, vec2, Ui};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 mod folders;
 mod previews;
 mod source;
 mod tiles;
+pub(super) use previews::mesh_image;
 pub(super) use source::SourceVisit;
 
 #[cfg(test)]
@@ -19,48 +21,16 @@ pub(super) struct Browser {
     pub kinds: BTreeSet<AssetKind>,
     list: bool,
     folders: folders::Folders,
-    labels: HashMap<String, String>,
+    listing: Listing,
     previews: previews::Previews,
-    filter: Option<Filter>,
-    rows: Vec<usize>,
     incomplete: bool,
     reveal: Option<String>,
     picked_in_filter: bool,
 }
 
-#[derive(PartialEq)]
-struct Filter {
-    query: String,
-    folder: String,
-    kinds: BTreeSet<AssetKind>,
-    visit: Option<String>,
-}
-
 impl Browser {
-    // 计数和虚拟列表共用同一批下标。只在筛选条件变化或换清单时遍历路径。
-    fn update_rows(&mut self, files: &[AssetEntry], query: &str, visit: Option<&str>) {
-        let key = Filter {
-            query: query.to_owned(),
-            folder: self.folders.current.clone(),
-            kinds: self.kinds.clone(),
-            visit: visit.map(str::to_owned),
-        };
-        if self.filter.as_ref() == Some(&key) {
-            return;
-        }
-        self.rows.clear();
-        if let Some(path) = visit {
-            if let Ok(index) = files.binary_search_by(|f| f.path.as_str().cmp(path)) {
-                self.rows.push(index);
-            }
-        } else {
-            for (index, file) in files.iter().enumerate() {
-                if self.matches(&file.path, file.kind, query) {
-                    self.rows.push(index);
-                }
-            }
-        }
-        self.filter = Some(key);
+    fn criteria(&self, query: &str, visit: Option<&str>) -> Filter {
+        Filter::new(&self.folders.current, &self.kinds, query, visit)
     }
 
     pub(super) fn minimum_height(&self) -> f32 {
@@ -70,12 +40,6 @@ impl Browser {
         } else {
             140.
         }
-    }
-
-    fn matches(&self, path: &str, kind: AssetKind, query: &str) -> bool {
-        self.folders.contains(path)
-            && (self.kinds.is_empty() || self.kinds.contains(&kind))
-            && (query.is_empty() || path.to_lowercase().contains(query))
     }
 
     fn filter(&mut self, ui: &mut Ui) {
@@ -139,15 +103,11 @@ impl EditorApp<'_> {
 
     pub(super) fn visible_asset(&self) -> Option<&str> {
         let path = self.selected_asset.as_deref()?;
-        let visible = if let Some(visit) = &self.source_visit {
-            visit.path == path
-        } else {
-            self.browser.matches(
-                path,
-                AssetKind::from_path(path),
-                &self.asset_query.trim().to_lowercase(),
-            )
-        };
+        let filter = self.browser.criteria(
+            &self.asset_query.trim().to_lowercase(),
+            self.source_visit.as_ref().map(|v| v.path.as_str()),
+        );
+        let visible = filter.matches(path, AssetKind::from_path(path));
         visible.then_some(path)
     }
 
@@ -294,8 +254,9 @@ impl EditorApp<'_> {
         let query = self.asset_query.trim().to_lowercase();
         let visit = self.source_visit.as_ref().map(|v| v.path.as_str());
         let files = self.assets.as_deref().unwrap_or_default();
-        self.browser.update_rows(files, &query, visit);
-        let matches = &self.browser.rows;
+        let filter = self.browser.criteria(&query, visit);
+        self.browser.listing.update(files, filter);
+        let matches = &self.browser.listing.rows;
         if let Some(rect) = counter {
             let (mark, color, hint) = if self.browser.incomplete {
                 (
@@ -360,7 +321,7 @@ impl EditorApp<'_> {
             root: self.state.project_root().unwrap(),
             list,
             selected: self.selected_asset.as_deref(),
-            labels: &self.browser.labels,
+            labels: &self.browser.listing.labels,
             previews: &mut self.browser.previews,
             playing: self.state.is_playing(),
             locating: visit.is_some(),
@@ -407,7 +368,7 @@ impl EditorApp<'_> {
                 }
                 tiles::Pick::ShowFolder => {
                     self.browser.folders.open = true;
-                    self.browser.folders.visit(folders::parent(&asset.path));
+                    self.browser.folders.visit(parent(&asset.path));
                     self.asset_query.clear();
                     self.browser.kinds.clear();
                     self.browser.picked_in_filter = false;
@@ -453,9 +414,8 @@ impl EditorApp<'_> {
                 path.with_file_name(format!("favorites-{}.json", project.manifest().game_id))
             });
         self.browser.folders.refresh(scan.folders, file);
-        self.browser.labels = tiles::distinguish(&scan.files);
+        self.browser.listing = Listing::new(&scan.files);
         self.browser.previews = previews::Previews::new(self.browser.capture);
-        self.browser.filter = None;
         self.browser.incomplete = incomplete;
         self.assets = Some(scan.files);
     }

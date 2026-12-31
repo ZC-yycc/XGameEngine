@@ -18,10 +18,6 @@ pub(super) struct Folders {
     pub reveal: bool,
 }
 
-pub(super) fn parent(path: &str) -> &str {
-    path.rsplit_once('/').map_or("", |p| p.0)
-}
-
 impl Folders {
     pub fn refresh(&mut self, mut paths: BTreeSet<String>, file: Option<PathBuf>) {
         for path in paths.clone() {
@@ -51,13 +47,6 @@ impl Folders {
         self.forward.retain(|p| p.is_empty() || paths.contains(p));
         self.collapsed.retain(|p| paths.contains(p));
         self.paths = paths;
-    }
-
-    pub fn contains(&self, path: &str) -> bool {
-        self.current.is_empty()
-            || path
-                .strip_prefix(&self.current)
-                .is_some_and(|p| p.starts_with('/'))
     }
 
     pub fn visit(&mut self, path: &str) {

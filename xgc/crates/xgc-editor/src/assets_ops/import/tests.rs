@@ -1,7 +1,7 @@
 //! 仅在临时工程副本改变源文件。
 use super::{
     library::{export, Batch, Counts, Item},
-    Panel,
+    Session,
 };
 use crate::scratch::Scratch;
 use std::{
@@ -15,7 +15,7 @@ const MAT: &str = "Resources/Materials/Wood.mat";
 const BIN: &str = "Resources/Fox.bin";
 const PNG: &str = "Resources/Texture.png";
 
-fn project() -> (Scratch, PathBuf, Panel) {
+fn project() -> (Scratch, PathBuf, Session) {
     let dir = Scratch::new();
     let root = dir.0.join("sample");
     fs::create_dir_all(root.join("Resources/Materials")).unwrap();
@@ -23,14 +23,14 @@ fn project() -> (Scratch, PathBuf, Panel) {
     for path in [FOX, MAT, PNG, BIN] {
         fs::copy(sample.join(path), root.join(path)).unwrap();
     }
-    let mut panel = Panel::default();
+    let mut panel = Session::default();
     for path in [FOX, MAT] {
         panel.items.insert(path.into(), Item::default());
     }
     (dir, root, panel)
 }
 
-fn run(panel: &mut Panel, root: &Path) -> Counts {
+fn run(panel: &mut Session, root: &Path) -> Counts {
     let jobs = panel
         .items
         .iter()
@@ -145,4 +145,109 @@ fn asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_file
         .as_ref()
         .unwrap()
         .contains("external path"));
+}
+
+#[test]
+fn late_import_must_not_recreate_removed_item() {
+    let (_dir, root, mut panel) = project();
+    let batch = Batch::run(&root, vec![panel.items[MAT].request(MAT)]);
+    panel.items.remove(MAT);
+    batch.apply(&mut panel.items);
+    assert!(!panel.items.contains_key(MAT));
+}
+
+#[test]
+fn late_import_must_not_fill_new_project_with_identical_paths() {
+    let (_dir, root, panel) = project();
+    let batch = Batch::run(&root, vec![panel.items[MAT].request(MAT)]);
+    let (_dir2, _, mut reopened) = project();
+    batch.apply(&mut reopened.items);
+    assert!(reopened.items[MAT].good.is_none());
+}
+
+#[test]
+fn late_import_must_not_replace_changed_options() {
+    let (_dir, root, mut panel) = project();
+    let batch = Batch::run(&root, vec![panel.items[FOX].request(FOX)]);
+    panel.items.get_mut(FOX).unwrap().skip_clips = true;
+    batch.apply(&mut panel.items);
+    assert!(panel.items[FOX].good.is_none());
+}
+
+#[test]
+fn late_import_must_not_replace_an_already_committed_batch() {
+    let (_dir, root, mut panel) = project();
+    let first = Batch::run(&root, vec![panel.items[FOX].request(FOX)]);
+    replace_position(&root);
+    assert_eq!(run(&mut panel, &root).built, 2);
+    let expected = panel.items[FOX].good.as_ref().unwrap().bytes.clone();
+    first.apply(&mut panel.items);
+    assert!(panel.items[FOX].good.as_ref().unwrap().bytes == expected);
+}
+
+#[test]
+fn cancel_after_first_output_discards_the_batch_and_skips_later_jobs() {
+    let (_dir, root, panel) = project();
+    let jobs = [MAT, FOX].map(|name| panel.items[name].request(name));
+    let mut progress = Vec::new();
+    let batch = Batch::run_until(&root, jobs.into(), |done| {
+        progress.push(done);
+        done == 0
+    });
+    assert!(batch.is_none());
+    assert_eq!(progress, [0, 1]);
+    assert!(panel
+        .items
+        .values()
+        .all(|i| i.good.is_none() && i.error.is_none()));
+}
+
+#[test]
+fn cancel_after_worker_finishes_drops_unread_result_and_allows_retry() {
+    let (_dir, root, mut panel) = project();
+    panel.files = vec![MAT.into(), FOX.into()];
+    panel.selected = MAT.into();
+    let launch = |panel: &mut Session| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        panel
+            .start(&root, false, move || tx.send(()).unwrap())
+            .unwrap();
+        assert!(panel.start(&root, true, || {}).is_err());
+        rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(panel.progress(), Some((1, 1)));
+    };
+    launch(&mut panel);
+    panel.cancel();
+    assert!(!panel.poll().unwrap());
+    assert!(panel.counts.is_none());
+    assert!(panel.items[MAT].good.is_none());
+    launch(&mut panel);
+    assert!(panel.poll().unwrap());
+    assert_eq!(panel.counts.as_ref().unwrap().built, 1);
+    assert!(panel.progress().is_none() && panel.items[MAT].good.is_some());
+    assert!(panel.items[FOX].good.is_none());
+    assert!(!panel.poll().unwrap());
+
+    // 已有产物后再次导入再取消，仍能查看上批统计并清缓存。
+    launch(&mut panel);
+    panel.cancel();
+    assert!(panel.items[MAT].good.is_some());
+    assert_eq!(panel.counts.as_ref().map(|c| c.built), Some(1));
+    panel.clear();
+    assert!(panel.items[MAT].good.is_none() && panel.counts.is_none());
+}
+
+#[test]
+fn clearing_the_cache_rejects_late_reuse_without_erasing_options() {
+    let (_dir, root, mut panel) = project();
+    panel.items.get_mut(FOX).unwrap().skip_clips = true;
+    assert_eq!(run(&mut panel, &root).built, 2);
+    let stale = Batch::run(&root, vec![panel.items[FOX].request(FOX)]);
+    panel.clear();
+    let counts = stale.apply(&mut panel.items);
+    assert_eq!(
+        (counts.discarded, counts.built, counts.reused, counts.failed),
+        (1, 0, 0, 0)
+    );
+    assert!(panel.items[FOX].good.is_none() && panel.items[FOX].skip_clips);
 }

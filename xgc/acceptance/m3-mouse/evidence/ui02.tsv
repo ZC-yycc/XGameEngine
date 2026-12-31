@@ -23,7 +23,7 @@ Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	�
 SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	UI21 待接新入口	scene_ops::tests::first_save_rejects_occupied_files_and_never_reuses_an_exit_request，待验新入口
 Resources	原有	UI19	确认选择前复查文件和资源身份	资源身份、引用目标	文件变化后不提交旧选择	app::hierarchy_tests::materials::picker_rechecks_file_and_identity_before_committing	UI19 待接新入口	resource_ops::tests::material_rechecks_file_and_identity_before_edit，待验新入口
 Dependencies	原有	UI19	查找脚本引用，缺失时刷新并返回仍保持只读	引用结果、脚本文件	返回保留上下文且不写入	app::assets_panel::tests::views::links_script_missing_literal_refresh_and_return_are_read_only	待设计	未验
-Import	原有	UI19	导入输入缺失或损坏时保留上次预览，可修复再试	导入源、上次有效预览	修复后重试	app::asset_import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files	待设计	未验
+Import	原有	UI19	导入输入缺失或损坏时保留上次预览，可修复再试	导入源、上次有效预览	修复后重试	app::asset_import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files	UI19 待接新入口	assets_ops::import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files，待验新入口
 Changes	分支新增	UI21	比较三方场景差异，冲突不覆盖草稿	已保存原文、场景草稿、磁盘现状	拒绝过期定位，保留历史与磁盘文件	app::hierarchy_tests::changes::scene_changes_compares_three_versions_and_keeps_conflicting_draft	UI21 待接新入口	scene_ops::changes::tests::three_versions_never_replace_a_conflicting_draft_or_write_on_read_error，待验新入口
 Plugins	分支新增	UI21	只读复核后登记插件，不授予执行许可	工程清单、插件说明和库文件	失效时不换目标、不写清单或授权	app::hierarchy_tests::registry::native_registry_review_is_read_only_then_registers_without_execution	UI21 待接新入口	plugin_catalog::tests::registered_target_survives_new_candidates_but_not_replacement_or_reopen，待 Core 登记，待验新入口
 Preferences	原有	UI22	保存、重置与重试个人工具选项，不写工程	用户偏好	重置或重试不写工程	app::hierarchy_tests::personal::personal_tools_save_reset_revert_and_retry_are_local	UI22 待接新入口	personal::tool_session_reverts_only_from_valid_saved_values，待验新入口
@@ -846,3 +846,70 @@ Inspector	原有	UI18	尺寸显示消除浮点噪声并保留合法零值	尺寸
 Inspector	原有	UI18	检索和折叠组件后仍可编辑	字段筛选与值	折叠不改值	app::hierarchy_tests::property_search_and_folding_preserve_the_editable_values	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	嵌套内置字段可查看说明	反射字段路径和帮助	只读元数据	app::inspector::help::inspector_mixed_builtin_field_help_covers_nested_fields	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	在原生工程对照属性还原和 MCP 操作	实例字段、预制体来源	撤销恢复原值	app::inspector::tests::project_parity::inspector_prefab_field_revert_matches_mcp_in_a_native_project	UI18 待接新入口	待验新入口
+Import	原有	UI19	只重烘变化的输入并导出独立模型	源模型、材质、缓冲和产物	拒绝输入变化或覆盖文件	app::asset_import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh	UI19 待接新入口	assets_ops::import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh，待验新入口
+Content Browser	原有	UI19	展开、刷新缓存并点选预制体	资源清单与浏览选择	场景保持不变	app::assets_panel::tests::assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	完整扫描并按相同顺序列出内容	目录和文件索引	扫描不创建文件	app::assets_panel::tests::assets_scan_is_complete_deterministic_and_read_only	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	跳过隐藏文件、文件夹与隐藏内容根	Windows 可见属性与扫描范围	不写入隐藏路径	app::assets_panel::tests::assets_skip_windows_hidden_files_directories_and_content_roots	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	检查英文搜索提示及标题按钮不被裁剪	工具栏、剪裁区域	不修改工程	app::assets_panel::tests::english_browser_header_keeps_the_search_hint_and_actions_inside_their_clips	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	浏览时不创建工程锁文件	工程目录	只读无额外文件	app::assets_panel::tests::inspection_does_not_create_a_project_lock	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	按标识还原选中的预制体实例	预制体来源和目标实例	不影响其他实例	app::assets_panel::tests::prefab_revert_resolves_guid_and_targets_only_the_selected_instance	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	同一时刻打开不同工程不得混用资产	工程根与资源清单	切换后丢弃旧结果	app::assets_panel::tests::projects_opened_on_one_clock_tick_do_not_mix_assets	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	按当前工程解析模型标识并显示	视口资源与模型索引	不沿用其他工程的模型	app::assets_panel::tests::viewport_resolves_guid_models_from_the_open_project	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	修复损坏模型后刷新重试缩略图	模型文件、预览缓存	只读不补写侧车	app::assets_panel::tests::views::asset_browser_broken_thumbnail_retries_after_refresh	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	离屏截图等到可见的四张材质色块就绪	后台预览和可见像素	不写工程	app::assets_panel::tests::views::asset_browser_cli_waits_for_visible_thumbnails	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	从右键所在路径执行操作	指针路径与已有选择	不误用其他已选项	app::assets_panel::tests::views::asset_browser_context_actions_use_the_clicked_path_even_when_another_is_selected	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	刷新和切工程时丢弃后台预览	工作线程、工程与缩略图	旧结果不能覆盖当前内容	app::assets_panel::tests::views::asset_browser_discards_inflight_previews_on_project_switch_and_refresh	UI19 待接新入口	assets_ops::previews::tests::refresh_does_not_accept_an_old_job_for_the_same_path，待验新入口
+Content Browser	原有	UI19	重开保留收藏并拒绝损坏的偏好	个人收藏与偏好文件	不以错误值覆盖原文件	app::assets_panel::tests::views::asset_browser_favorites_survive_reopen_and_reject_broken_preferences	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	类型筛选取并集，清空时核对隐藏选择	筛选条件与当前选择	隐藏项不触发操作	app::assets_panel::tests::views::asset_browser_filter_or_clear_and_stale_hidden_selection	UI19 待接新入口	assets_ops::listing::tests::query_and_target_share_folder_kinds_and_temporary_location，待验新入口
+Content Browser	原有	UI19	目录树前进后退、收藏与刷新	目录、访问历史及收藏	刷新移除失效目标	app::assets_panel::tests::views::asset_browser_folder_tree_back_forward_pin_and_refresh	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	列表与卡片定位同一路径	视图模式和路径	不重复选择	app::assets_panel::tests::views::asset_browser_list_and_cards_use_the_same_path	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	放置按钮与相邻点击区域独立	指针命中和放置目标	不得触发相邻动作	app::assets_panel::tests::views::asset_browser_place_button_keeps_neighbor_click_target	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	刷新能发现两千项后的文件	资源索引和末尾文件	不截短原清单	app::assets_panel::tests::views::asset_browser_refresh_includes_files_past_two_thousand	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	清筛选后滚动到可视区外的原选择	筛选结果、选中项与滚动位置	恢复定位	app::assets_panel::tests::views::asset_browser_reset_reveals_the_filtered_selection_below_the_fold	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	同名项呈现最短可区分的路径后缀	完整清单与路径	过滤不导致混淆	app::assets_panel::tests::views::asset_browser_same_names_show_shortest_distinguishing_suffix	UI19 待接新入口	assets_ops::listing::tests::query_and_target_share_folder_kinds_and_temporary_location，待验新入口
+Content Browser	原有	UI19	重置搜索恢复滚动并限制隐藏目标操作	搜索、滚动与可操作集合	不处理被隐藏路径	app::assets_panel::tests::views::asset_browser_search_reset_restores_the_scroll_and_filters_target_actions	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	两千个条目中检索末项并连续重绘百次	固定查询、可见项与计时	不写工程，不计发布预算	app::assets_panel::tests::views::asset_browser_steady_query_cost	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	移动末尾材质并刷新后仍可定位	材质标识与新路径	不使用旧路径	app::assets_panel::tests::views::asset_browser_tail_material_resolves_after_move_and_refresh	UI19 待接新入口	待验新入口
+Dependencies	原有	UI19	拒绝越界引用并重新检查消失的输入	模型外链与输入文件	不读越界目标	app::assets_panel::tests::views::links_model_rejects_escaping_paths_and_rechecks_removed_input	UI19 待接新入口	待验新入口
+Content Browser	分支新增	UI19	在资源字段上方拖动左侧停靠页签	标签捕获与资源投放目标	不消费无关页签	app::hierarchy_tests::edges::left::left_dock_drag_over_a_resource_field_does_not_consume_a_tab	UI19 待接新入口	待验新入口
+Dependencies	原有	UI19	三档核对引用分组和跳转	资源来源、使用对象与字段	返回保留原目标	app::hierarchy_tests::models::references::reference_group_three_widths	UI19 待接新入口	待验新入口
+Dependencies	原有	UI19	区分变体基底、挂载与实例覆盖	预制体来源与引用类型	只读不改引用	app::hierarchy_tests::models::references::reference_group_variant_base_mount_and_override_are_distinct	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	三档核对新增两千一百项后的索引	临时工程清单、末项和滚动	原工程不变	app::hierarchy_tests::projects::browser::asset_browser_large_index_at_three_widths	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	三档核对项目目录、搜索与切换视图	目录、资源卡片与项目	只读不写侧车	app::hierarchy_tests::projects::browser::asset_browser_project_at_three_widths	UI19 待接新入口	待验新入口
+Dependencies	原有	UI19	三档反查狐狸外链及场景使用者	模型、缓冲、贴图与字段	返回保留定位	app::hierarchy_tests::projects::browser::links_fox_external_files_and_scene_users_at_three_widths	UI19 待接新入口	待验新入口
+Content Browser	原有	UI19	快捷入口和计数跟随上次显式扫描	筛选与缓存数量	不自动写工程	app::hierarchy_tests::projects::feedback::content_shortcut_and_counts_follow_the_last_explicit_scan	UI19 待接新入口	待验新入口
+Import	原有	UI19	三档核对缓冲缺失后保留预览及重试	依赖、缓存与状态提示	恢复文件后允许复用	app::hierarchy_tests::projects::import::asset_import_error_and_retry_at_three_widths	UI19 待接新入口	assets_ops::import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files，待验新入口
+Import	原有	UI19	三档检查全量导入、复用、改选项和清理	模型、材质与会话缓存	清理不删除原件	app::hierarchy_tests::projects::import::asset_import_three_sizes	UI19 待接新入口	assets_ops::import::tests::clearing_the_cache_rejects_late_reuse_without_erasing_options，待验新入口
+Import	原有	UI19	关闭后可找回导入窗口	窗口状态与工程文件	不触发写入	app::hierarchy_tests::projects::import::asset_import_window_can_be_closed_and_found_without_writing	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	只检查语法，明确应用后挂载	脚本新文件、槽位与目标	校验不执行脚本	app::hierarchy_tests::scripts::create::lua_create_checks_without_execution_and_mounts_only_on_apply	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	文件冲突或语法错误保留原件	待建文件与脚本草稿	不覆盖原件	app::hierarchy_tests::scripts::create::lua_create_conflict_and_syntax_errors_leave_draft_and_original_alone	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	三档停靠、校验、创建并绑定脚本	脚本文件、挂载槽与窗口	提交前不落盘	app::hierarchy_tests::scripts::create::lua_create_dock_validate_bind_three_widths	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	切换、关闭、试玩和取消放弃后保留草稿	脚本草稿和离开确认	可返回继续编辑	app::hierarchy_tests::scripts::create::lua_create_draft_survives_switch_close_play_and_discard_cancel	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	阻止非法路径、缺失元数据和工程清单变化	脚本路径、元数据与清单	中止时不写入	app::hierarchy_tests::scripts::create::lua_create_invalid_paths_lost_metadata_and_changed_manifest_are_safe	UI19 待接新入口	待验新入口
+Scripts	分支新增	UI19	按工程脚本根创建并重开	配置目录和脚本引用	重开保持正确位置	app::hierarchy_tests::scripts::create::lua_create_uses_configured_script_root_and_reopens	UI19 待接新入口	待验新入口
+Audio	原有	UI20	设备试听切换、取消、刷新和自然结束	低电平脉冲与声音实例	不残留播放	app::hierarchy_tests::audio::audition_can_stop_switch_cancel_refresh_and_finish_on_device	UI20 待接新入口	待验新入口
+Audio	原有	UI20	实际设备核对试听参数跟随所属窗口	音频实例与窗口	关闭和退出均停止	app::hierarchy_tests::audio::audition_parameters_on_device_stop_with_owner_and_on_exit	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	三档点击监听并在固定步核对输出	总线、混音块和监听状态	关闭或切换时可恢复	app::hierarchy_tests::audio::mixer::bus_monitor_mouse_and_steps_at_three_sizes	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	窗口保持开启时返回编辑态也重置	混音监听和场景状态	清理试玩结果	app::hierarchy_tests::audio::mixer::bus_monitor_return_to_scene_resets_even_when_panel_stays_open	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	切换时清除旧声部、电平和独听	声音实例、总线与监听选择	不保留旧电平	app::hierarchy_tests::audio::mixer::bus_monitor_switch_clears_old_voices_levels_and_solo	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	测量实际来源并重置距离试听	声源、监听器与试听距离	监听器位置不变	app::hierarchy_tests::audio::mixer::distance_preview_measures_real_source_and_resets_without_moving_listener	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	三档用指针调节距离并复原	衰减曲线和试听位置	不写场景	app::hierarchy_tests::audio::mixer::distance_preview_mouse_and_recovery_at_three_sizes	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	真实设备在隐藏、改选或试玩时停止距离试听	声音实例与生命周期	清除旧声音	app::hierarchy_tests::audio::mixer::distance_preview_real_device_stops_on_hidden_selection_and_play	UI20 待接新入口	待验新入口
+Audio Mixer	分支新增	UI20	区分脚本监听器和非空间总线	监听来源与空间属性	不影响独立总线	app::hierarchy_tests::audio::mixer::distance_preview_script_listener_and_non_spatial_bus_are_separate	UI20 待接新入口	待验新入口
+Audio	原有	UI20	只改试听区间并随候选切换复位	音频候选与端点	不写音频源	app::hierarchy_tests::audio::range::audio_range_changes_only_preview_and_resets_by_candidate	UI20 待接新入口	待验新入口
+Audio	原有	UI20	设备只消费选中的半秒，隐藏时停止	实际输出与试听区间	关闭不残留声音	app::hierarchy_tests::audio::range::audio_range_device_consumes_half_second_and_stops_on_hide	UI20 待接新入口	待验新入口
+Audio	原有	UI20	三档拖动试听区间	波形、端点与播放位置	保留源剪辑	app::hierarchy_tests::audio::range::audio_range_drag_at_three_widths	UI20 待接新入口	待验新入口
+Audio	原有	UI20	长音频按数值端点试听	时长和试听起止位置	不裁剪保存的音频	app::hierarchy_tests::audio::range::audio_range_long_clip_numeric_endpoints_never_trim_the_saved_clip	UI20 待接新入口	待验新入口
+Material Editor	分支新增	UI20	从多选生成材质修改计划并审阅	修改草稿与资源引用	审阅不写盘	app::hierarchy_tests::material_plan::material_plan_from_group_does_not_write_on_review	UI20 待接新入口	待验新入口
+Material Editor	分支新增	UI20	来源失效或取消时保留原草稿	来源、预览与草稿	不提交过期值	app::hierarchy_tests::material_plan::material_plan_stale_and_cancel_keep_the_original_draft	UI20 待接新入口	待验新入口
+Material Editor	分支新增	UI20	三档检查材质改动审阅	材质计划、目标与反馈	取消不改原件	app::hierarchy_tests::material_plan::material_plan_three_sizes	UI20 待接新入口	待验新入口
+Script Reader	原有	UI20	三档阅读相机跟随脚本	源码、匹配结果与当前目标	查看不写盘	app::hierarchy_tests::scripts::reader::script_reader_camera_follow_at_three_widths	UI20 待接新入口	待验新入口
+Script Reader	原有	UI20	磁盘修改后须刷新才允许替换	脚本内容及已核版本	拒绝过期替换	app::hierarchy_tests::scripts::reader::script_reader_disk_change_blocks_replacement_until_explicit_refresh	UI20 待接新入口	待验新入口
+Script Reader	原有	UI20	焦点内用键盘循环定位匹配行	检索词、行号与焦点	不改源代码	app::hierarchy_tests::scripts::reader::script_reader_keyboard_cycles_matching_lines_with_focus	UI20 待接新入口	待验新入口
+Script Reader	原有	UI20	长行显示和重新核对保持只读	源码与磁盘内容	不触发保存	app::hierarchy_tests::scripts::reader::script_reader_long_line_and_recheck_stay_read_only	UI20 待接新入口	待验新入口
+Model Preview	原有	UI20	改变三角形提交顺序仍显示相同立方体表面	索引、深度和像素	不修改原网格	app::resource_picker::geometry::tests::indexing_order_does_not_change_visible_cube_faces	UI20 待接新入口	assets_ops::geometry::tests::indexing_order_does_not_change_visible_cube_faces，待验新入口
+Model Preview	原有	UI20	旋转无索引狐狸模型能看到不同贴图区域	顶点、纹理与投影像素	不写模型	app::resource_picker::geometry::tests::rotating_textured_fox_changes_preview_without_indices	UI20 待接新入口	assets_ops::geometry::tests::rotating_textured_fox_changes_preview_without_indices，待验新入口
+Audio Mixer	分支新增	UI20	核对实际合并后的混音块和静音电平	混音块、总线和测量结果	静音不残留旧电平	app::windows::mixer::bus_monitor_measures_combined_block_including_silence	UI20 待接新入口	待验新入口
+S6	原有	UI24	五万实体场景中选择、改名、撤销、重做并绘制视口	场景哈希、目标字段、帧与视口	最后撤销回到初始世界	app::editor_city_tests::editor_city_50k	UI24 待接新入口	原版改名断言失败，按字段定位复验单列，UI24 待复验
+S6	原有	UI24	独立生成五万实体工程，连续打开五次	清单、层级、实体数和世界哈希	每次读取与初始世界相同	app::editor_city_tests::editor_city_50k_project_open	UI24 待接新入口	UI24 待复验
+S6	分支新增	UI24	复制远隔网格并成组变换	五万实体、复制目标与变换	逐次撤销恢复原世界，清空编辑历史，已分配的三个编号不回收	app::editor_city_tests::scene_group_s6_detached_meshes_and_single_undo	UI24 待接新入口	依赖 Core 多选变换，UI24 待复验
