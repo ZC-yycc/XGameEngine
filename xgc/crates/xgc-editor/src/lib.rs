@@ -122,6 +122,8 @@ pub struct EditorState {
     edit_context: Arc<()>,
     /// 草稿与剪贴板可跨选择存活，只有换掉编辑世界才使它们失效。
     scene_context: authoring::SceneToken,
+    /// 属于整个工程的操作可以跨场景保留，但重开同一路径也必须重新审核。
+    project_context: Arc<()>,
     /// 单世界没有项目声明，只有独立组件目录。
     registry: Registry,
     file: Option<SceneFile>,
@@ -152,6 +154,7 @@ impl EditorState {
         Self {
             edit_context: Arc::new(()),
             scene_context: authoring::SceneToken::default(),
+            project_context: Arc::new(()),
             registry: world.registry(),
             world,
             file: None,

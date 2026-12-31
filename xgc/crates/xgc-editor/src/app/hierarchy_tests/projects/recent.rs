@@ -3,21 +3,6 @@ use super::*;
 use xgc_store::project::RecentProjects;
 
 #[test]
-fn failed_history_update_keeps_the_last_persisted_order() {
-    let tmp = Scratch::new();
-    let list = tmp.0.join("recent-projects.txt");
-    let mut recent = RecentProjects::at(list.clone());
-    recent.remember(&tmp.0.join("第一个"), None).unwrap();
-    let before = recent.roots().to_owned();
-    let original = fs::read(&list).unwrap();
-    fs::remove_file(list.with_extension("lock")).unwrap();
-    fs::create_dir(list.with_extension("lock")).unwrap();
-    assert!(recent.remember(&tmp.0.join("第二个"), None).is_err());
-    assert_eq!(original, fs::read(&list).unwrap());
-    assert_eq!(recent.roots(), before, "写入失败后内存历史已漂移");
-}
-
-#[test]
 fn changed_recent_identity_cannot_save_the_original_or_open_the_replacement() {
     let source = static_project();
     let scene = source.0.join("showcase.json");
@@ -55,40 +40,6 @@ fn recent_panel_exposes_search_pinning_and_source_kind() {
     for label in ["Find projects", "Pin", "Source project"] {
         text(&screen, label);
     }
-}
-
-// 按路径定位而非列表序号，另一进程调整顺序后旧窗口仍只改目标项。
-#[test]
-fn pins_merge_across_sessions_follow_relocation_and_outlive_the_recent_limit() {
-    let tmp = Scratch::new();
-    let list = tmp.0.join("recent-projects.txt");
-    let a = tmp.0.join("一");
-    let b = tmp.0.join("二");
-    let moved = tmp.0.join("新位置");
-    let mut first = RecentProjects::at(list.clone());
-    first.remember(&a, None).unwrap();
-    first.remember(&b, None).unwrap();
-    let mut second = RecentProjects::at(list.clone());
-    first.set_pinned(&a, true).unwrap();
-    second.set_pinned(&b, true).unwrap();
-    assert!(second.is_pinned(&a) && second.is_pinned(&b));
-    first.remember(&moved, Some(&a)).unwrap();
-    assert!(first.is_pinned(&moved) && first.is_pinned(&b));
-    assert!(second.set_pinned(&a, false).is_err());
-    for i in 0..15 {
-        second
-            .remember(&tmp.0.join(format!("游戏{i}")), None)
-            .unwrap();
-    }
-    let mut restored = RecentProjects::at(list.clone());
-    assert_eq!(restored.roots().len(), 12);
-    assert!(!restored.roots().contains(&a));
-    assert!(restored.is_pinned(&moved) && restored.is_pinned(&b));
-    restored.set_pinned(&b, false).unwrap();
-    let restored = RecentProjects::at(list);
-    assert_eq!(restored.roots()[0], moved);
-    assert!(restored.is_pinned(&moved) && !restored.is_pinned(&b));
-    assert_eq!(restored.roots().len(), 11);
 }
 
 #[test]
@@ -200,4 +151,82 @@ fn recent_sources_three_sizes() {
             standalone.canonicalize().unwrap()
         );
     }
+}
+
+#[test]
+fn project_guard_same_startup_name_cannot_redirect_save_and_open() {
+    let source = static_project();
+    let scene = source.0.join("showcase.json");
+    let tmp = Scratch::new();
+    let target = tmp.0.join("重定向");
+    xgc_store::ProjectSession::create(&target, "Main", &xgc_world::World::new(), &[]).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&source.0).unwrap(), 1280);
+    ui.app.recent.remember(&target, None).unwrap();
+    click(&mut ui, "Entity");
+    let before = fs::read(&scene).unwrap();
+    click(&mut ui, "Project");
+    click(&mut ui, "Open Recent");
+    ui.frame(vec![]);
+    text(&ui.frame(vec![]), "Save and Open");
+    let file = target.join("project.xgc");
+    let mut manifest = load_project(&file).unwrap();
+    let row = &mut manifest.scene_catalog.files[0];
+    fs::copy(target.join(&row.world), target.join("Other.json")).unwrap();
+    row.world = "Other.json".into();
+    xgc_store::save_project(&file, &manifest).unwrap();
+    click(&mut ui, "Save and Open");
+    assert!(
+        fs::read(&scene).unwrap() == before,
+        "入口名称没变但对应的世界已经更换，仍保存了原工程"
+    );
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+}
+
+#[test]
+fn project_guard_pin_requires_the_listed_identity() {
+    let tmp = Scratch::new();
+    let root = tmp.0.join("同名");
+    let create =
+        || xgc_store::ProjectSession::create(&root, "Main", &xgc_world::World::new(), &[]).unwrap();
+    create();
+    let mut ui = blank();
+    let history = tmp.0.join("recent.txt");
+    ui.app.recent = RecentProjects::at(history.clone());
+    ui.app.recent.remember(&root, None).unwrap();
+    let before = fs::read(&history).unwrap();
+    click(&mut ui, "Project");
+    text(&ui.frame(vec![]), "Pin");
+    fs::rename(&root, tmp.0.join("旧址")).unwrap();
+    create();
+    click(&mut ui, "Pin");
+    assert!(!ui.app.recent.is_pinned(&root), "旧列表固定了原址的新工程");
+    assert_eq!(fs::read(&history).unwrap(), before);
+    click(&mut ui, "Refresh");
+    click(&mut ui, "Pin");
+    assert!(RecentProjects::at(history).is_pinned(&root));
+}
+
+#[test]
+fn project_guard_locate_cannot_evict_a_restored_project() {
+    let tmp = Scratch::new();
+    let missing = tmp.0.join("原址");
+    let moved = tmp.0.join("新址");
+    xgc_store::ProjectSession::create(&moved, "Main", &xgc_world::World::new(), &[]).unwrap();
+    let mut ui = blank();
+    let history = tmp.0.join("recent.txt");
+    ui.app.recent = RecentProjects::at(history.clone());
+    ui.app.recent.remember(&missing, None).unwrap();
+    ui.app.recent.set_pinned(&missing, true).unwrap();
+    let before = fs::read(&history).unwrap();
+    click(&mut ui, "Project");
+    click(&mut ui, "Locate");
+    enter(&mut ui, moved.to_str().unwrap());
+    xgc_store::ProjectSession::create(&missing, "Main", &xgc_world::World::new(), &[]).unwrap();
+    click(&mut ui, "Open");
+    assert!(
+        ui.app.state.project_name().is_none(),
+        "重定位挪走了恢复工程的固定项"
+    );
+    assert_eq!(fs::read(&history).unwrap(), before);
+    assert!(ui.app.recent.is_pinned(&missing));
 }

@@ -3,9 +3,12 @@
 //! 只有作者明确选择保存或放弃，才能离开有改动的场景。Play 期间一律拒绝。
 
 use crate::{EditorState, SceneFile};
+pub(crate) mod catalog;
 pub(crate) mod copy;
 pub(crate) mod draft;
+pub(crate) mod form;
 pub(crate) mod project;
+pub(crate) mod recent;
 #[cfg(test)]
 mod tests;
 use std::path::Path;

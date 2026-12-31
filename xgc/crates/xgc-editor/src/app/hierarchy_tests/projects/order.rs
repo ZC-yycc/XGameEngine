@@ -294,3 +294,65 @@ fn scene_drag_at_three_sizes() {
         );
     }
 }
+
+#[test]
+fn project_guard_scene_draft_cannot_write_to_another_open_session() {
+    let tmp = fixture();
+    let path = tmp.0.join("project.xgc");
+    let before = fs::read(&path).unwrap();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "Scenes");
+    enter(&mut ui, "另一关");
+    ui.app.state = EditorState::open(&tmp.0).unwrap();
+    click(&mut ui, "Save and Add");
+    assert!(
+        fs::read(&path).unwrap() == before,
+        "重开后沿用了之前的场景登记决定"
+    );
+    assert!(!tmp.0.join("scenes/另一关.json").exists());
+    assert!(ui.app.windows.pending_order());
+}
+
+#[test]
+fn project_guard_drag_cannot_reorder_a_reopened_list() {
+    let tmp = fixture();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "Scenes");
+    let end = drag(&mut ui, ENTRY, LAST, 6.);
+    text(&ui.frame(vec![]), "Esc to cancel");
+    ui.app.windows.close(crate::app::windows::Tab::Scenes);
+    ui.app.request_scene_manager();
+    ui.frame(vec![]);
+    ui.button(end, false);
+    assert!(
+        !ui.app.windows.pending_order(),
+        "旧拖动改变了重新打开的顺序"
+    );
+    let end = drag(&mut ui, ENTRY, LAST, 6.);
+    ui.button(end, false);
+    assert!(ui.app.windows.pending_order());
+}
+
+#[test]
+fn project_guard_in_session_changes_cannot_be_overwritten_by_an_old_order() {
+    let tmp = fixture();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    click(&mut ui, "Scenes");
+    click(&mut ui, "Exclude");
+    let order = [LAST.to_owned(), ENTRY.to_owned()];
+    ui.app
+        .state
+        .project
+        .as_mut()
+        .unwrap()
+        .edit_scenes(SECOND, &order, None)
+        .unwrap();
+    let path = tmp.0.join("project.xgc");
+    let before = fs::read(&path).unwrap();
+    click(&mut ui, "Save Settings");
+    assert!(
+        fs::read(&path).unwrap() == before,
+        "旧场景列表覆盖了同一会话刚保存的新入口"
+    );
+    assert!(ui.app.windows.pending_order());
+}

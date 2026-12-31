@@ -216,3 +216,30 @@ fn pasted_name_cannot_redirect_writes_and_is_retained_for_correction() {
     assert!(ui.app.state.project_name().is_none());
     assert_eq!(fs::read_dir(tmp.0.clone()).unwrap().count(), 0);
 }
+
+#[test]
+fn project_guard_create_click_does_not_follow_a_dropped_destination() {
+    let tmp = Scratch::new();
+    let first = tmp.0.join("先前");
+    let second = tmp.0.join("后来");
+    let mut ui = blank();
+    form(&mut ui, &first);
+    let pos = text(&ui.frame(vec![]), "Create Project");
+    ui.frame(vec![egui::Event::PointerMoved(pos)]);
+    ui.button(pos, true);
+    ui.input(egui::RawInput {
+        dropped_files: vec![egui::DroppedFile {
+            path: Some(second.clone()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    ui.button(pos, false);
+    assert!(
+        !first.exists() && !second.exists(),
+        "按下后替换的目录收到了创建命令"
+    );
+    text(&ui.frame(vec![]), "后来");
+    click(&mut ui, "Create Project");
+    assert!(second.join("project.xgc").is_file() && !first.exists());
+}

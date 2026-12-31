@@ -1,12 +1,6 @@
 //! 只在显式导航时读取一层目录。回填前不改动表单，不创建试探文件。
 use super::*;
-
-pub(in crate::app) struct Browser {
-    location: String,
-    folder: PathBuf,
-    children: Vec<PathBuf>,
-    error: bool,
-}
+use std::path::PathBuf;
 
 pub(in crate::app) enum Pick {
     Stay,
@@ -15,43 +9,6 @@ pub(in crate::app) enum Pick {
 }
 
 impl Browser {
-    pub(in crate::app) fn new(path: &Path) -> Self {
-        let start = path
-            .ancestors()
-            .find(|p| p.is_absolute() && p.is_dir())
-            .map(Path::to_owned)
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_default();
-        let mut browser = Self {
-            location: String::new(),
-            folder: PathBuf::new(),
-            children: Vec::new(),
-            error: false,
-        };
-        browser.read(start);
-        browser
-    }
-
-    fn read(&mut self, path: PathBuf) {
-        self.location = display_path(&path);
-        self.error = true;
-        if !path.is_absolute() {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(&path) else {
-            return;
-        };
-        let mut children: Vec<_> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.to_str().is_some() && p.is_dir())
-            .collect();
-        children.sort_unstable();
-        self.children = children;
-        self.folder = path;
-        self.error = false;
-    }
-
     pub(in crate::app) fn show(&mut self, ui: &mut Ui, opening: bool) -> Pick {
         let mut next = None;
         let mut pick = Pick::Stay;

@@ -9,7 +9,6 @@ mod layout;
 mod panels;
 mod project;
 mod settings;
-pub(super) use project::settings_error;
 use settings::Settings;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -81,7 +80,7 @@ pub(super) struct Windows {
     pub(super) gallery: super::project_manager::Gallery,
     pub(super) copy: Option<Box<super::project_copy::CopyPanel>>,
     pub(super) file: Option<Box<super::scene_prompt::file::FileDraft>>,
-    pub(super) manager: Option<Box<super::project_manager::ProjectManager>>,
+    pub(super) manager: Option<Box<crate::scene_ops::form::ProjectForm>>,
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]

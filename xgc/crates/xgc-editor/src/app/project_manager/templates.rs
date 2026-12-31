@@ -72,7 +72,7 @@ impl EditorApp<'_> {
     }
 }
 
-impl ProjectManager {
+impl ProjectForm {
     pub(super) fn form(&mut self, ui: &mut Ui, gallery: &mut Gallery) {
         let width = ui.available_width();
         // 两种模式使用同一个输入区 ID，切换到打开模式时不会在下一帧丢失文本焦点。

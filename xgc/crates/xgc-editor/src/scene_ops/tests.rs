@@ -291,3 +291,5 @@ fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
     assert!(!dest.exists() && state.is_dirty() && state.can_undo());
     assert!(fs::read(scene).unwrap() == external);
 }
+
+mod projects;

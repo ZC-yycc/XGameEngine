@@ -1,9 +1,10 @@
 //! 工程选项与场景历史分开。编辑时只维护字段副本，保存成功后再让渲染器采用新清单。
 use super::{settings::field, EditorApp};
 use crate::app::theme::*;
+use crate::scene_ops::catalog::settings_error;
 use eframe::egui::{self, Ui};
 use xgc_base::render_settings::{QualityPreset, ToneMapMode, MAX_EXPOSURE, MIN_EXPOSURE};
-use xgc_store::{project::ProjectSettings, StoreError};
+use xgc_store::project::ProjectSettings;
 
 mod options;
 
@@ -17,20 +18,6 @@ pub(super) struct Draft {
 impl Draft {
     pub(super) fn dirty(&self) -> bool {
         self.base != self.values
-    }
-}
-
-pub(in crate::app) fn settings_error(err: &StoreError, scenes: bool) -> &'static str {
-    if err.is_project_conflict() {
-        "Project changed on disk. Reopen it before saving."
-    } else if matches!(err,StoreError::Io(e) if e.kind()==std::io::ErrorKind::AlreadyExists) {
-        "A scene with that name already exists. Choose another name."
-    } else if matches!(err, StoreError::Io(_)) {
-        "Could not write project files. Check access and try again."
-    } else if scenes {
-        "Check the scene name, registered files and build order. Your changes are still here."
-    } else {
-        "Check the project file and graphics settings. Your changes are still here."
     }
 }
 

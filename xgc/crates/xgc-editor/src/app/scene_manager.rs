@@ -1,39 +1,30 @@
 //! 发布顺序与入口独立编辑。确认前仅持有目录副本，始终保留当前场景草稿。
 use super::{scene_prompt::line_input, theme::*, windows::Tab, EditorApp};
+use crate::scene_ops::catalog::{Edit, Moving, SceneList};
 use eframe::egui::{self, RichText, Ui};
-use xgc_base::path::normalize_project_relative;
-use xgc_store::{SceneCatalog, SceneFile};
+use xgc_store::SceneFile;
 
 pub(super) struct SceneManager {
-    original: SceneCatalog,
-    catalog: SceneCatalog,
-    add: String,
+    list: SceneList,
     focus: bool,
     error: Option<String>,
 }
 
 impl EditorApp<'_> {
     pub(super) fn request_scene_manager(&mut self) {
-        let Some(project) = self.state.project.as_ref() else {
+        if self.state.project.is_none() {
             return;
-        };
+        }
         self.immersive = false;
         if self.windows.scenes.is_some() {
             self.open_tab(Tab::Scenes);
             return;
         }
-        let mut catalog = project.manifest().scene_catalog.clone();
-        for key in catalog
-            .build_order
-            .iter_mut()
-            .chain(std::iter::once(&mut catalog.entry_scene))
-        {
-            *key = normalize_project_relative(key).expect("Validated scene registration");
-        }
+        let Some(list) = SceneList::open(&self.state) else {
+            return;
+        };
         self.windows.scenes = Some(SceneManager {
-            original: catalog.clone(),
-            catalog,
-            add: String::new(),
+            list,
             focus: true,
             error: None,
         });
@@ -53,7 +44,7 @@ impl EditorApp<'_> {
                 ui.colored_label(GOLD, "Unsaved");
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let label = if manager.add.trim().is_empty() {
+                let label = if manager.list.add.trim().is_empty() {
                     "Save Settings"
                 } else {
                     "Save and Add"
@@ -71,7 +62,7 @@ impl EditorApp<'_> {
         });
         line_input(
             ui,
-            &mut manager.add,
+            &mut manager.list.add,
             "New scene name (optional)",
             std::mem::take(&mut manager.focus),
         );
@@ -80,14 +71,17 @@ impl EditorApp<'_> {
                 .on_hover_text(err);
         }
         ui.horizontal_wrapped(|ui| {
-            ui.colored_label(INK, format!("{} in package", manager.catalog.files.len()))
-                .on_hover_text(
-                    "All registered scenes are packaged, including scenes without an index.",
-                );
+            ui.colored_label(
+                INK,
+                format!("{} in package", manager.list.catalog().files.len()),
+            )
+            .on_hover_text(
+                "All registered scenes are packaged, including scenes without an index.",
+            );
             ui.separator();
             ui.colored_label(
                 INK,
-                format!("{} indexed", manager.catalog.build_order.len()),
+                format!("{} indexed", manager.list.catalog().build_order.len()),
             )
             .on_hover_text("Level indices start at zero. Startup is independent.");
             ui.separator();
@@ -111,21 +105,17 @@ impl EditorApp<'_> {
             return;
         }
         if save && editable {
-            let Some(project) = self.state.project.as_mut() else {
-                return;
-            };
-            let add = (!manager.add.trim().is_empty()).then_some(manager.add.as_str());
-            let catalog = &manager.catalog;
-            match project.edit_scenes(&catalog.entry_scene, &catalog.build_order, add) {
+            let name = manager.list.add.trim().to_owned();
+            match manager.list.save(&mut self.state) {
                 Ok(()) => {
-                    self.status = Some(if let Some(name) = add {
+                    self.status = Some(if !name.is_empty() {
                         format!("Added scene {name}. Select its tab to open it.")
                     } else {
                         "Saved startup scene and build order".into()
                     });
                     self.windows.close(Tab::Scenes);
                 }
-                Err(err) => manager.error = Some(super::windows::settings_error(&err, true).into()),
+                Err(err) => manager.error = Some(err.into()),
             }
         }
     }
@@ -133,32 +123,19 @@ impl EditorApp<'_> {
 
 impl SceneManager {
     pub(super) fn dirty(&self) -> bool {
-        !self.add.trim().is_empty() || self.catalog != self.original
+        self.list.dirty()
     }
 
     fn list(&mut self, ui: &mut Ui) {
-        let catalog = &self.catalog;
+        let catalog = self.list.catalog();
         let order = &catalog.build_order;
         let moving = egui::DragAndDrop::payload::<Moving>(ui.ctx());
         let mut edit = None;
-        let files: std::collections::HashMap<_, _> = catalog
-            .files
-            .iter()
-            .map(|file| (file.scene.as_str(), file))
-            .collect();
-        // 显示顺序由索引决定。无索引的行保持清单登记顺序，不接受拖放。
-        let indexed: std::collections::HashSet<_> = order.iter().map(String::as_str).collect();
-        let rows = order.iter().map(|scene| files[scene.as_str()]).chain(
-            catalog
-                .files
-                .iter()
-                .filter(|f| !indexed.contains(f.scene.as_str())),
-        );
-
+        let rows = self.list.rows();
         if moving.is_some() {
             edge_scroll(ui);
         }
-        for (i, file) in rows.enumerate() {
+        for (i, file) in rows.into_iter().enumerate() {
             let included = i < order.len();
             let source = moving.as_ref().is_some_and(|drag| drag.scene == file.scene);
             let row = ui
@@ -170,7 +147,7 @@ impl SceneManager {
                         }
                     };
                     ui.horizontal(|ui| {
-                        scene_label(ui, file, i, included, source, stacked);
+                        scene_label(ui, file, i, &self.list, source, stacked);
                         if !stacked {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -184,28 +161,16 @@ impl SceneManager {
                 })
                 .response;
             if included && moving.is_some() {
-                edit = drop_scene(ui, &row, order, i).or(edit);
+                edit = drop_scene(ui, &row, &self.list, i).or(edit);
             }
         }
-        if let Some(edit) = edit {
-            let order = &mut self.catalog.build_order;
-            match edit {
-                Edit::Move(from, to) => {
-                    let scene = order.remove(from);
-                    order.insert(to, scene);
-                }
-                Edit::Start(key) => self.catalog.entry_scene = key,
-                Edit::Exclude(i) => {
-                    order.remove(i);
-                }
-                Edit::Include(key) => order.push(key),
-            }
+        if edit.is_some_and(|action| self.list.edit(action)) {
             ui.ctx().request_repaint();
         }
     }
     fn controls(&self, ui: &mut Ui, file: &SceneFile, i: usize) -> Option<Edit> {
         let mut edit = None;
-        let order = &self.catalog.build_order;
+        let order = &self.list.catalog().build_order;
         let included = i < order.len();
         let move_to = |to| Edit::Move(i, to);
         if included {
@@ -236,7 +201,7 @@ impl SceneManager {
             ui.colored_label(MUTED, "By name")
                 .on_hover_text("In the package without a numeric index");
         }
-        if file.scene == self.catalog.entry_scene {
+        if file.scene == self.list.catalog().entry_scene {
             ui.colored_label(GREEN, "Startup")
                 .on_hover_text("Project startup. A build profile can override this scene.");
         } else if ui.button("Set Startup").clicked() {
@@ -251,10 +216,11 @@ fn scene_label(
     ui: &mut Ui,
     file: &SceneFile,
     i: usize,
-    included: bool,
+    list: &SceneList,
     source: bool,
     stacked: bool,
 ) {
+    let included = i < list.catalog().build_order.len();
     let width = if stacked {
         ui.available_width()
     } else {
@@ -297,10 +263,9 @@ fn scene_label(
             }
         }
         if response.drag_started_by(egui::PointerButton::Primary) {
-            response.dnd_set_drag_payload(Moving {
-                scene: file.scene.clone(),
-                from: i,
-            });
+            if let Some(drag) = list.begin_drag(i) {
+                response.dnd_set_drag_payload(drag);
+            }
         }
         if active {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
@@ -347,17 +312,12 @@ fn edge_scroll(ui: &Ui) {
     }
 }
 
-fn drop_scene(ui: &Ui, row: &egui::Response, order: &[String], i: usize) -> Option<Edit> {
+fn drop_scene(ui: &Ui, row: &egui::Response, list: &SceneList, i: usize) -> Option<Edit> {
     let pointer = ui.input(|i| i.pointer.hover_pos());
     if let Some(drag) = row.dnd_hover_payload::<Moving>() {
         // 拖动始终以原顺序计算插入点。只在左键有效落下时改草稿一次。
-        if order.get(drag.from) != Some(&drag.scene) {
-            return None;
-        }
         let after = pointer.is_some_and(|pos| pos.y >= row.rect.center().y);
-        let slot = i + usize::from(after);
-        let to = slot - usize::from(drag.from < slot);
-        if to != drag.from {
+        if let Some(edit) = list.insertion(&drag, i, after) {
             let y = if after {
                 row.rect.bottom()
             } else {
@@ -369,21 +329,10 @@ fn drop_scene(ui: &Ui, row: &egui::Response, order: &[String], i: usize) -> Opti
             if ui.input(|i| i.pointer.primary_released())
                 && row.dnd_release_payload::<Moving>().is_some()
             {
-                return Some(Edit::Move(drag.from, to));
+                return Some(edit);
             }
         }
     }
 
     None
-}
-struct Moving {
-    scene: String,
-    from: usize,
-}
-
-enum Edit {
-    Move(usize, usize),
-    Start(String),
-    Exclude(usize),
-    Include(String),
 }

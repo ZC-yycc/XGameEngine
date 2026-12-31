@@ -200,6 +200,10 @@ def check_samples(cases, samples):
                        and not name.startswith("app::hierarchy_tests::project_copy::game_export_")}
     if missing := required_drafts - checked:
         raise ValueError(f"遗漏场景草稿或工程另存操作 {sorted(missing)}")
+    projects = {name for name in cases if re.fullmatch(
+        r"app::hierarchy_tests::projects::(?:(?:collect|creation|templates|recent|order)::)?[^:]+", name)}
+    if missing := projects - checked:
+        raise ValueError(f"遗漏工程或场景清单操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

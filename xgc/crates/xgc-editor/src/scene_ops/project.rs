@@ -30,7 +30,7 @@ pub(crate) fn creation_target(path: &Path, first: &str) -> Preview {
     })
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Template {
     #[default]
     Empty,
@@ -54,10 +54,12 @@ impl Template {
         }
     }
 }
+#[derive(PartialEq, Eq)]
 pub(crate) struct ProjectRequest {
     pub path: PathBuf,
     pub(crate) action: Action,
 }
+#[derive(PartialEq, Eq)]
 pub(crate) enum Action {
     Open {
         replaced: Option<PathBuf>,
@@ -87,6 +89,7 @@ pub(crate) struct Identity {
     pub(crate) name: String,
     pub(crate) kind: &'static str,
     pub(crate) entry: String,
+    world: String,
 }
 
 impl Identity {
@@ -106,6 +109,14 @@ impl Identity {
             file,
             name: data.name,
             game: data.game_id,
+            world: data
+                .scene_catalog
+                .find_scene(&data.scene_catalog.entry_scene)
+                .ok()
+                .flatten()
+                .ok_or("Invalid")?
+                .world
+                .clone(),
             entry: data.scene_catalog.entry_scene,
         })
     }
@@ -122,6 +133,7 @@ impl Identity {
         if self.game != manifest.game_id
             || self.name != manifest.name
             || self.entry != manifest.scene_catalog.entry_scene
+            || self.world != session.entry_scene()
             || self.file != session.manifest_path()
             || self.kind != project_kind(session.manifest_path())
         {
@@ -156,7 +168,16 @@ impl ProjectRequest {
         }
         let path = &self.path;
         let next = match &self.action {
-            Action::Open { identity, .. } => {
+            Action::Open { identity, replaced } => {
+                // 失效项可能在定位期间恢复，不能把它的固定状态转交给另一个工程。
+                if replaced
+                    .as_ref()
+                    .is_some_and(|old| old != path && Identity::read(old).is_ok())
+                {
+                    return Err(
+                        "The original project is available again. Refresh Recent Projects.".into(),
+                    );
+                }
                 identity.verify(path)?;
                 if !path.is_dir() && path.file_name().is_none_or(|name| name != "project.xgc") {
                     return Err("Choose a project folder or project.xgc".into());

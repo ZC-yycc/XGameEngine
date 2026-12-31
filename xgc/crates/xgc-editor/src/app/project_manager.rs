@@ -6,33 +6,17 @@ use super::{
     windows::Tab,
     EditorApp,
 };
-use crate::scene_ops::project::{
-    creation_target, Action, Identity, Preview, ProjectRequest, Template,
+use crate::scene_ops::{
+    form::{Browser, ProjectForm},
+    project::{Action, Identity, ProjectRequest, Template},
 };
 use eframe::egui::{self, RichText, Ui};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub(super) mod directory;
 mod recent;
 mod templates;
 pub(super) use templates::Gallery;
-
-#[derive(Default)]
-pub(super) struct ProjectManager {
-    opening: bool,
-    path: String,
-    other_path: String,
-    invalid_name: Option<String>,
-    browse: Option<directory::Browser>,
-    preview: Option<Preview>,
-    focus: bool,
-    first: String,
-    template: Template,
-    replaced: Option<PathBuf>,
-    recent: recent::List,
-    opening_target: Option<Identity>,
-    error: Option<String>,
-}
 
 impl EditorApp<'_> {
     pub(super) fn request_projects(&mut self) {
@@ -41,32 +25,19 @@ impl EditorApp<'_> {
         }
     }
 
-    fn project_form(&self) -> Box<ProjectManager> {
-        let mut recent = recent::List::default();
-        recent.load(&self.recent);
-        Box::new(ProjectManager {
-            focus: true,
-            recent,
-            ..Default::default()
-        })
-    }
-
     pub(super) fn show_projects(&mut self, ui: &mut Ui) {
         let mut panel = self
             .windows
             .manager
             .take()
-            .unwrap_or_else(|| self.project_form());
+            .unwrap_or_else(|| Box::new(ProjectForm::new(&self.recent)));
         let mut request = None;
         let mut cancel = false;
         let editable = !self.state.is_playing() && self.prompt.is_none();
         if editable {
             if let Some(path) = ui.input(|i| i.raw.dropped_files.first()?.path.clone()) {
                 // 拖放只回填表单，不绕过确认，也不写入目录。
-                if path.file_name().is_some_and(|name| name == "project.xgc") && !panel.opening {
-                    panel.mode(true, None);
-                }
-                panel.set_path(display_path(&path));
+                panel.drop_path(&path);
             }
         }
         ui.add_enabled_ui(editable, |ui| {
@@ -108,18 +79,25 @@ impl EditorApp<'_> {
                 let ready =
                     panel.browse.is_none() && panel.preview.as_ref().is_some_and(Result::is_ok);
                 ui.add_enabled_ui(ready, |ui| {
-                    if tool(ui, icon, label, INK, ready).clicked() {
-                        let previous = panel.request();
-                        let shown = panel.opening_target.clone();
-                        panel.refresh();
-                        let current = panel.request();
-                        if previous.as_ref().map(|p| &p.path) == current.as_ref().map(|p| &p.path)
-                            && shown == panel.opening_target
-                        {
-                            request = current;
-                        } else if current.is_some() {
-                            panel.error = Some("Folder changed. Review the new location.".into());
-                        }
+                    let submit = tool(ui, icon, label, INK, ready);
+                    if ui.input(|i| i.pointer.primary_pressed()) {
+                        panel.pressed =
+                            if ready && (submit.is_pointer_button_down_on() || submit.clicked()) {
+                                panel.request()
+                            } else {
+                                None
+                            };
+                    }
+                    if submit.clicked() {
+                        let expected = if ui.input(|i| i.pointer.primary_released()) {
+                            panel.pressed.take()
+                        } else {
+                            panel.request()
+                        };
+                        request = expected.and_then(|previous| panel.submit(previous));
+                    }
+                    if ui.input(|i| i.pointer.primary_released()) {
+                        panel.pressed = None;
                     }
                 });
                 cancel = tool(ui, Icon::Close, "Cancel", MUTED, false).clicked();
@@ -172,83 +150,7 @@ impl EditorApp<'_> {
     }
 }
 
-impl ProjectManager {
-    fn mode(&mut self, opening: bool, replaced: Option<PathBuf>) {
-        if opening != self.opening {
-            std::mem::swap(&mut self.other_path, &mut self.path);
-        }
-        if opening && (replaced.is_some() || self.replaced.is_some()) {
-            self.path.clear();
-        }
-        self.opening = opening;
-        self.replaced = replaced;
-        self.browse = None;
-        self.error = None;
-        self.focus = true;
-        self.preview = None;
-    }
-
-    fn first_scene(&self) -> &str {
-        if self.first.trim().is_empty() {
-            "Main"
-        } else {
-            self.first.trim()
-        }
-    }
-
-    fn set_path(&mut self, path: String) {
-        if !self.opening {
-            self.invalid_name = None;
-        }
-        self.path = path;
-        self.browse = None;
-        self.preview = None;
-        self.error = None;
-    }
-
-    fn refresh(&mut self) {
-        let path = Path::new(&self.path);
-        self.error = None;
-        self.opening_target = None;
-        self.preview = Some(if !self.opening && self.invalid_name.is_some() {
-            Err("Use a single folder name.")
-        } else if !path.is_absolute() {
-            Err("Enter an absolute path or choose Browse.")
-        } else if self.opening {
-            match Identity::read(path) {
-                Ok(identity) => {
-                    self.opening_target = Some(identity);
-                    Ok((path.to_owned(), String::new()))
-                }
-                Err("Missing") => Err("Choose a project folder or its project.xgc file."),
-                Err(_) => {
-                    Err("Cannot read the project manifest. Check the folder and file format.")
-                }
-            }
-        } else {
-            creation_target(path, self.first_scene())
-        });
-    }
-
-    fn request(&self) -> Option<ProjectRequest> {
-        let (path, _) = self.preview.as_ref()?.as_ref().ok()?;
-        let action = if self.opening {
-            Action::Open {
-                replaced: self.replaced.clone(),
-                identity: Box::new(self.opening_target.clone()?),
-            }
-        } else {
-            Action::Create {
-                first: self.first_scene().to_owned(),
-                template: self.template,
-            }
-        };
-        Some(ProjectRequest {
-            path: path.clone(),
-            action,
-        })
-    }
-
+impl ProjectForm {
     fn fields(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             if tool(ui, Icon::New, "New Project", BLUE, !self.opening).clicked() && self.opening {
@@ -289,7 +191,7 @@ impl ProjectManager {
                 );
             });
             if tool(ui, Icon::Folder, "Browse", GOLD, false).clicked() {
-                self.browse = Some(directory::Browser::new(Path::new(&self.path)));
+                self.browse = Some(Browser::new(Path::new(&self.path)));
             }
         });
         if !self.opening {
@@ -298,20 +200,14 @@ impl ProjectManager {
             }
             ui.columns(2, |cols| {
                 cols[0].label("Project name");
-                let start = self.path.rfind(['/', '\\']).map_or(0, |i| i + 1);
+                let start = self.name_start();
                 let mut name = self
                     .invalid_name
                     .clone()
                     .unwrap_or_else(|| self.path[start..].to_string());
                 line_input(&mut cols[0], &mut name, "Folder name", false);
                 if name != self.invalid_name.as_deref().unwrap_or(&self.path[start..]) {
-                    self.preview = None;
-                    if name.contains(['/', '\\']) {
-                        self.invalid_name = Some(name);
-                    } else {
-                        self.invalid_name = None;
-                        self.path.replace_range(start.., &name);
-                    }
+                    self.set_name(name);
                 }
                 cols[1].label("First scene");
                 line_input(&mut cols[1], &mut self.first, "Main", false);

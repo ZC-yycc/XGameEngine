@@ -230,20 +230,8 @@ impl EditorApp<'_> {
     }
 
     pub(super) fn remember_project(&mut self, replaced: Option<&Path>) {
-        if let Some(root) = self
-            .state
-            .project
-            .as_ref()
-            .and_then(|p| p.manifest_path().parent())
-        {
-            if let Err(err) = self
-                .recent
-                .remember(Path::new(&display_path(root)), replaced)
-            {
-                self.status = Some(format!(
-                    "Project open. Could not save recent projects. {err}"
-                ));
-            }
+        if let Err(error) = self.state.remember_project(&mut self.recent, replaced) {
+            self.status = Some(error);
         }
     }
 

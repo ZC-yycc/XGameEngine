@@ -1,7 +1,8 @@
 //! 另存只在 Review Copy 读取目录。停靠和折叠仅保留当前项目的路径与审核结果。
-use super::project_manager::directory::{Browser, Pick};
+use super::project_manager::directory::Pick;
 use super::{project::display_path, scene_prompt::line_input, theme::*, windows::Tab, EditorApp};
 use crate::scene_ops::copy::ProjectCopy;
+use crate::scene_ops::form::Browser;
 use crate::EditorState;
 use eframe::egui::{self, Ui};
 use std::path::Path;

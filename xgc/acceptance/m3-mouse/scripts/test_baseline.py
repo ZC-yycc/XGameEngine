@@ -16,6 +16,16 @@ class BaselineSamples(unittest.TestCase):
         self.cases = {r["原测试"]: (r["任务编号"], "") for r in self.rows}
         check_samples(self.cases, self.rows)
 
+    def test_rejects_missing_project_or_scene_operation(self):
+        for name in ("new_project_controls_reach_lua_and_follow_author_edits",
+                     "template_first_frames_at_three_sizes", "collect_level_at_three_widths",
+                     "project_folder_review_three_sizes", "recent_sources_three_sizes",
+                     "unindexed_startup_remains_in_the_package"):
+            with self.subTest(name=name):
+                reduced = [row for row in self.rows if not row["原测试"].endswith("::" + name)]
+                with self.assertRaisesRegex(ValueError, "遗漏工程或场景清单操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_replacement_in_the_same_task(self):
         for name in ("marquee_uses_the_release_point_before_later_hover",
                      "hierarchy_reparent_at_three_widths",

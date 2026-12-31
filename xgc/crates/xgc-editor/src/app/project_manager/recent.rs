@@ -17,62 +17,14 @@ impl Identity {
     }
 }
 
-struct Recent {
-    root: PathBuf,
-    path: String,
-    info: Result<Identity, &'static str>,
-}
-
-impl Recent {
-    fn read(root: &Path) -> Self {
-        Self {
-            root: root.to_owned(),
-            path: display_path(root),
-            info: Identity::read(root),
-        }
-    }
-
-    fn matches(&self, query: &str) -> bool {
-        query.is_empty()
-            || self.path.to_lowercase().contains(query)
-            || match &self.info {
-                Ok(identity) => {
-                    identity.name.to_lowercase().contains(query)
-                        || identity.kind.to_lowercase().contains(query)
-                        || identity.game.as_str().contains(query)
-                }
-                Err(status) => status.to_lowercase().contains(query),
-            }
-    }
-}
-
-#[derive(Default)]
-pub(super) struct List {
-    items: Vec<Recent>,
-    query: String,
-}
-
-impl List {
-    pub(super) fn load(&mut self, recent: &RecentProjects) {
-        self.items = recent
-            .roots()
-            .iter()
-            .map(|root| Recent::read(root))
-            .collect();
-    }
-
-    pub(super) fn paths(&self) -> impl Iterator<Item = &PathBuf> {
-        self.items.iter().map(|row| &row.root)
-    }
-}
-
+use std::path::PathBuf;
 enum Selection {
-    Open(PathBuf, Identity),
+    Open(PathBuf),
     Locate(PathBuf),
     Pin(PathBuf, bool),
 }
 
-impl ProjectManager {
+impl ProjectForm {
     pub(super) fn recent_list(
         &mut self,
         ui: &mut Ui,
@@ -87,13 +39,7 @@ impl ProjectManager {
                 },
             );
             if tool(ui, Icon::Refresh, "Refresh", BLUE, false).clicked() {
-                if recent.reload().is_ok() {
-                    self.recent.load(recent);
-                    self.error = None;
-                } else {
-                    self.error =
-                        Some("Could not refresh recent projects. Check the history file.".into());
-                }
+                self.error = self.recent.refresh(recent).err();
             }
         });
         if self.recent.items.is_empty() {
@@ -161,10 +107,8 @@ impl ProjectManager {
                                                     ))
                                                     .clicked()
                                                     {
-                                                        action = Some(Selection::Open(
-                                                            row.root.clone(),
-                                                            id.clone(),
-                                                        ));
+                                                        action =
+                                                            Some(Selection::Open(row.root.clone()));
                                                     }
                                                 }
                                                 Err(_) => {
@@ -210,32 +154,25 @@ impl ProjectManager {
                 }
             });
         match action? {
-            Selection::Open(path, identity) => {
-                if let Err(error) = identity.verify(&path) {
+            Selection::Open(path) => match self.recent.open(path) {
+                Ok(request) => Some(request),
+                Err(error) => {
                     self.error = Some(error);
-                    return None;
+                    None
                 }
-                Some(ProjectRequest {
-                    action: Action::Open {
-                        replaced: Some(path.clone()),
-                        identity: Box::new(identity),
-                    },
-                    path,
-                })
-            }
+            },
             Selection::Locate(path) => {
-                self.mode(true, Some(path));
-                ui.ctx().request_repaint();
+                match self.recent.locate(&path) {
+                    Ok(()) => {
+                        self.mode(true, Some(path));
+                        ui.ctx().request_repaint();
+                    }
+                    Err(error) => self.error = Some(error),
+                }
                 None
             }
             Selection::Pin(path, pin) => {
-                if recent.set_pinned(&path, pin).is_ok() {
-                    self.recent.load(recent);
-                    self.error = None;
-                } else {
-                    self.error =
-                        Some("Could not change the pin. Refresh the list and try again.".into());
-                }
+                self.error = self.recent.pin(recent, &path, pin).err();
                 None
             }
         }
