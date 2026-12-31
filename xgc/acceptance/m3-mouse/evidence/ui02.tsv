@@ -19,8 +19,8 @@ ReplayReview	分支新增	UI23	从日志打开回放，错误路径允许恢复	
 PrefabReview	原有	UI20	隐藏后保留预制体复核方案，关闭后丢弃，换目标要求刷新	实例来源、待写回方案	关闭后重新复核	app::hierarchy_tests::apply::review_survives_hiding_but_closing_forgets_the_plan_and_selection_requires_refresh	UI20 待接新入口	prefab_ops::tests::stale_review_never_uses_a_reopened_or_reselected_target，待验新入口
 Placement	原有	UI20	精确输入放置位置，保留草稿且只提交一棵子树	放置草稿、实例子树	重开时检查位置和实例数	app::hierarchy_tests::placement::precise_coordinates_keep_draft_and_commit_exactly_one_tree	UI20 待接新入口	prefab_ops::tests::precise_coordinates_and_surface_snap_preserve_one_placement_transaction，待验新入口
 Projects	原有	UI21	创建或导入失败时保留草稿及原文件	目标目录、创建或导入草稿	失败不改已有文件	app::hierarchy_tests::projects::existing_files_and_draft_survive_create_or_import_errors	待设计	未验
-Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	复制源、目标、复核结果	草稿或目标变化后重新复核	app::hierarchy_tests::projects::copy::changed_draft_or_new_destination_must_not_commit_a_stale_review	待设计	未验
-SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	待设计	未验
+Copy	原有	UI21	另存工程复核后草稿或目标变化，拒绝旧确认	复制源、目标、复核结果	草稿或目标变化后重新复核	app::hierarchy_tests::projects::copy::changed_draft_or_new_destination_must_not_commit_a_stale_review	UI21 待接新入口	待验审核后修改草稿或占用目标，拒绝旧确认
+SaveScene	原有	UI21	首次保存拒绝已有文件，再次保存使用刚创建的路径	场景路径、首次落盘文件	冲突时保留草稿与旧文件	app::hierarchy_tests::unsaved::first_save_requires_a_new_file_then_regular_save_uses_that_path	UI21 待接新入口	scene_ops::tests::first_save_rejects_occupied_files_and_never_reuses_an_exit_request，待验新入口
 Resources	原有	UI19	确认选择前复查文件和资源身份	资源身份、引用目标	文件变化后不提交旧选择	app::hierarchy_tests::materials::picker_rechecks_file_and_identity_before_committing	UI19 待接新入口	resource_ops::tests::material_rechecks_file_and_identity_before_edit，待验新入口
 Dependencies	原有	UI19	查找脚本引用，缺失时刷新并返回仍保持只读	引用结果、脚本文件	返回保留上下文且不写入	app::assets_panel::tests::views::links_script_missing_literal_refresh_and_return_are_read_only	待设计	未验
 Import	原有	UI19	导入输入缺失或损坏时保留上次预览，可修复再试	导入源、上次有效预览	修复后重试	app::asset_import::tests::asset_import_preserves_last_preview_and_recovers_from_removed_or_corrupt_files	待设计	未验
@@ -42,7 +42,7 @@ Scene	通用	UI17	按分支中心旋转超过半圈，区分本地平移、单�
 Scene	通用	UI17	用快捷键、层级和场景双击聚焦同一实体及其子级	视口相机、投影和选择	取景保持场景内容与撤销栈	app::hierarchy_tests::focus::focus_shortcut_and_double_clicks_match_at_three_widths	Orbit::focus_selection，UI17 待接新视口	scene_view::tests::zero_area_layout_does_not_consume_a_pending_focus，待验双击与快捷键一致
 Game	通用	UI16	试玩与独立播放器对照，停止后恢复创作状态	试玩世界、播放器结果	停止后恢复编辑现场	app::hierarchy_tests::game::game_window_matches_player_and_restores_edit_state	待设计	未验
 Menu	通用	UI13	窗口菜单关闭和找回面板，保留选择与文档	常驻面板、文档与选择	找回面板后核对选择	app::hierarchy_tests::projects::panels::resident_panels_tree_and_inspector_can_move_hide_and_restore	待设计	未验
-Overlay	通用	UI21	取消离开确认时保留原选择与路径	离开请求、场景路径、实体	取消后仍在原场景	app::hierarchy_tests::unsaved::leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy	待设计	未验
+Overlay	通用	UI21	取消离开确认时保留原选择与路径	离开请求、场景路径、实体	取消后仍在原场景	app::hierarchy_tests::unsaved::leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy	UI21 待接新入口	待验退出另存工作页保留选择和路径
 Scene	通用	UI17	宽窄视口聚焦空父节点所辖几何体	分支包围盒与观察机位	不包含同级分支	app::navigation::tests::empty_parent_frames_only_its_own_geometry_in_narrow_and_wide_views	Orbit，UI17 待接新视口	scene_view::tests::empty_parent_frames_only_its_own_geometry_in_narrow_and_wide_views，待验新入口
 Scene	通用	UI17	聚焦立柱，包含后代并排除兄弟节点	分支几何体与观察距离	选择与场景不变	app::navigation::tests::focus_includes_pillar_descendants_and_excludes_siblings	Orbit，UI17 待接新视口	scene_view::tests::focus_includes_pillar_descendants_and_excludes_siblings，待验新入口
 Scene	通用	UI17	按模型实际尺度和轴心聚焦 Fox	模型姿态、包围盒与观察机位	不改写模型缩放或轴心	app::navigation::tests::focus_on_fox_respects_model_units_and_pivot	Orbit，UI17 待接新视口	scene_view::tests::focus_on_fox_respects_model_units_and_pivot，待验新入口
@@ -291,3 +291,36 @@ PrefabReview	通用	UI20	预览时指出动画图变体绑定冲突	来源、实
 PrefabReview	通用	UI20	三档查看LOD变体的绑定和影响范围	来源、实例及共享场景	预览不提交	app::hierarchy_tests::apply::lod::variant_lod_at_three_widths	UI20 待接 Core 与新入口	待验三档查看LOD变体的绑定和影响范围
 PrefabReview	通用	UI20	确认前核对LOD变体绑定	来源、实例及共享场景	取消不写入来源	app::hierarchy_tests::apply::lod::variant_lod_preview_shows_binding_before_commit	UI20 待接 Core 与新入口	待验确认前核对LOD变体绑定
 PrefabReview	通用	UI20	预览时指出LOD变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::lod::variant_lod_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出LOD变体绑定冲突
+Copy	通用	UI21	另存工程取消或出现冲突时保持原件	工程副本、原场景与草稿	保留草稿和历史，不生成半份副本	app::hierarchy_tests::project_copy::cancel_or_conflict_keeps_original_draft	UI21 待接新入口	待验另存工程取消或出现冲突时保持原件
+Copy	通用	UI21	副本包含当前草稿，重开时独立领号和保存	工程副本、原场景与草稿	不得继承原工程撤销栈	app::hierarchy_tests::project_copy::copy_includes_current_draft_and_reopens_with_its_own_history_and_ids	UI21 待接新入口	scene_ops::tests::inventory_matches_exact_saved_bytes_and_excludes_user_data，待验新入口
+Copy	通用	UI21	拒绝清单过期、试玩中或脱离登记的场景	工程副本、原场景与草稿	不创建副本	app::hierarchy_tests::project_copy::copy_refuses_stale_manifest_play_and_detached_scene	UI21 待接新入口	待验拒绝清单过期、试玩中或脱离登记的场景
+Copy	通用	UI21	三档审核另存路径与清单，切换后重开工程	工程副本、原场景与草稿	源文件不变，副本拥有独立身份	app::hierarchy_tests::project_copy::copy_xgame_at_three_widths	UI21 待接新入口	待验三档审核另存路径与清单，切换后重开工程
+Projects	通用	UI21	核对同名工程的实际文件夹与标题	清单位置与工程身份	只编辑已确认的工程	app::hierarchy_tests::project_copy::distinguish_same_name_before_editing	UI21 待接新入口	待验核对同名工程的实际文件夹与标题
+Copy	通用	UI21	目标无效或次场景损坏时拒绝另存	工程副本、原场景与草稿	不留下部分文件或改变原草稿	app::hierarchy_tests::project_copy::invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy	UI21 待接新入口	待验目标无效或次场景损坏时拒绝另存
+Copy	通用	UI21	核对链接目录与文件不被复制	工程副本、原场景与草稿	不得读取链接目标或写出其内容	app::hierarchy_tests::project_copy::linked_content_is_not_followed	UI21 待接新入口	待验核对链接目录与文件不被复制
+Projects	通用	UI21	在长工程名下仍能辨认实际目录	清单位置与工程身份	不得把缩略文字用于读写	app::hierarchy_tests::project_copy::long_project_bar_keeps_the_actual_folder_visible	UI21 待接新入口	待验在长工程名下仍能辨认实际目录
+Projects	通用	UI21	导出前查看长路径中的来源文件夹	清单位置与工程身份	取消不更换当前工程	app::hierarchy_tests::project_copy::long_project_export_shows_the_source_folder	UI21 待接新入口	待验导出前查看长路径中的来源文件夹
+Projects	通用	UI21	工程名称超宽时仍可识别版本	清单位置与工程身份	路径原文不变	app::hierarchy_tests::project_copy::long_project_name_keeps_its_version_when_the_name_itself_is_too_wide	UI21 待接新入口	待验工程名称超宽时仍可识别版本
+Projects	通用	UI21	根据父目录区分最近列表中的同名工程	清单位置与工程身份	不打开另一个同名工程	app::hierarchy_tests::project_copy::long_project_recent_paths_distinguish_same_named_folders	UI21 待接新入口	待验根据父目录区分最近列表中的同名工程
+Copy	通用	UI21	核对嵌套声明与直接引用资源，未修改文件逐字节一致	工程副本、原场景与草稿	副本不得引用原件存储	app::hierarchy_tests::project_copy::nested_declarations_and_direct_assets_are_independent_and_clean_files_are_exact	UI21 待接新入口	待验核对嵌套声明与直接引用资源，未修改文件逐字节一致
+Projects	通用	UI21	从最近列表打开同名别名并核对持久化记录	清单位置与工程身份	只替换点中的记录	app::hierarchy_tests::project_copy::opening_a_recent_alias_replaces_only_the_clicked_row_on_disk	UI21 待接新入口	待验从最近列表打开同名别名并核对持久化记录
+Copy	通用	UI21	浏览另存目录并选择父级	工程副本、原场景与草稿	取消保留手填路径，预览不写盘	app::hierarchy_tests::projects::copy::choose_a_copy_parent_without_writing_or_overwriting_the_current_path	UI21 待接新入口	待验浏览另存目录并选择父级
+Copy	通用	UI21	按文件核对副本清单、草稿字节数与新身份	工程副本、原场景与草稿	不复制存档、构建和版本库	app::hierarchy_tests::projects::copy::inventory_matches_exact_saved_bytes_and_excludes_user_data	UI21 待接新入口	scene_ops::tests::inventory_matches_exact_saved_bytes_and_excludes_user_data，待验新入口
+Copy	通用	UI21	审核后用等长文件替换资源，拒绝旧确认	工程副本、原场景与草稿	重新审核后才可复制新内容	app::hierarchy_tests::projects::copy::same_length_asset_replacement_must_be_reviewed_again	UI21 待接新入口	待验审核后用等长文件替换资源，拒绝旧确认
+Copy	通用	UI21	打开工程另存工作页仍可继续编辑	工程副本、原场景与草稿	打开与取消都不写工程	app::hierarchy_tests::projects::copy::save_as_is_a_workspace_and_does_not_open_a_modal_or_write	UI21 待接新入口	待验打开工程另存工作页仍可继续编辑
+Overlay	通用	UI21	取消或目标损坏时保留草稿，修复后再切场	编辑草稿、场景文件和离开选择	失败不改原件、选择与撤销历史	app::hierarchy_tests::unsaved::cancel_and_failed_discard_keep_the_original_draft_then_retry_switch	UI21 待接新入口	scene_ops::tests::invalid_target_then_external_edit_preserve_history_until_retry，待验新入口
+Overlay	通用	UI21	外部修改后反复请求关窗仍需确认	编辑草稿、场景文件和离开选择	取消保留原始草稿与外部修改	app::hierarchy_tests::unsaved::close_conflict_keeps_draft_and_repeated_window_close_never_discards_it	UI21 待接新入口	待验外部修改后反复请求关窗仍需确认
+Overlay	通用	UI21	关窗时核对保存与放弃两个选择	编辑草稿、场景文件和离开选择	退出确认框保留选择与历史	app::hierarchy_tests::unsaved::close_requires_a_choice_and_esc_keeps_the_selection	UI21 待接新入口	待验关窗时核对保存与放弃两个选择
+Overlay	通用	UI21	试玩时确认退出，仅保存试玩前的编辑世界	编辑草稿、场景文件和离开选择	取消后仍在试玩	app::hierarchy_tests::unsaved::closing_during_play_saves_the_edit_world_only_after_confirmation	UI21 待接新入口	scene_ops::tests::review_counts_authored_edits_and_saves_only_the_pre_play_world，待验新入口
+Overlay	通用	UI21	原文件变化时阻止切场，恢复后只写入指定副本	编辑草稿、场景文件和离开选择	不触碰同名工程	app::hierarchy_tests::unsaved::conflicting_save_blocks_switch_and_recovery_saves_only_the_right_copy	UI21 待接新入口	scene_ops::tests::invalid_target_then_external_edit_preserve_history_until_retry，待验新入口
+SaveScene	通用	UI21	首次保存成功后才退出，关闭工作页撤回退出意图	编辑草稿、场景文件和离开选择	重新打开只恢复路径	app::hierarchy_tests::unsaved::first_save_close_requires_a_created_file_and_closing_the_tab_forgets_the_exit	UI21 待接新入口	scene_ops::tests::first_save_rejects_occupied_files_and_never_reuses_an_exit_request，待验新入口
+SaveScene	通用	UI21	首次保存并切换前重新验证目标工程	编辑草稿、场景文件和离开选择	目标被占用时不得落盘	app::hierarchy_tests::unsaved::first_save_revalidates_project_destination_before_writing_a_standalone_draft	UI21 待接新入口	scene_ops::tests::project_identity_is_revalidated_before_first_save，待验新入口
+Overlay	通用	UI21	外部改写后确认使用草稿，重验并另存工程	编辑草稿、场景文件和离开选择	未选用草稿或再次改写时不提交	app::hierarchy_tests::unsaved::leave_review_can_recover_into_a_verified_project_after_external_scene_edits	UI21 待接新入口	scene_ops::tests::recovery_requires_consent_and_rechecks_disk_before_creating_a_copy，待验新入口
+SaveScene	通用	UI21	独立场景发生冲突后另存新文件	编辑草稿、场景文件和离开选择	保护原文件和已有目标	app::hierarchy_tests::unsaved::leave_review_can_save_a_standalone_copy_without_overwriting_an_existing_file	UI21 待接新入口	待验独立场景发生冲突后另存新文件
+Overlay	通用	UI21	退出首次保存工作页时取消关窗	编辑草稿、场景文件和离开选择	保留选择，不写文件	app::hierarchy_tests::unsaved::leave_review_escape_in_the_save_file_page_cancels_exit_and_keeps_the_scene_selection	UI21 待接新入口	待验退出首次保存工作页时取消关窗
+Overlay	通用	UI21	核对工程、场景与改动数，排除子节点派生变换	编辑草稿、场景文件和离开选择	退出复核保留草稿	app::hierarchy_tests::unsaved::leave_review_identifies_the_project_and_changed_entities_without_derived_children	UI21 待接新入口	待验核对工程、场景与改动数，排除子节点派生变换
+Overlay	通用	UI21	三档查看冲突、恢复路径和使用草稿确认	编辑草稿、场景文件和离开选择	预览和停靠不提交	app::hierarchy_tests::unsaved::leave_review_recovery_windows_at_three_widths	UI21 待接新入口	待验三档查看冲突、恢复路径和使用草稿确认
+Overlay	通用	UI21	快捷键进入离开复核	编辑草稿、场景文件和离开选择	取消保留当前场景与历史	app::hierarchy_tests::unsaved::leave_review_shortcut_retains_the_current_scene_and_history	UI21 待接新入口	待验快捷键进入离开复核
+Overlay	通用	UI21	统计新增、修改和删除，排除试玩单步变化	编辑草稿、场景文件和离开选择	不将模拟结果写入草稿	app::hierarchy_tests::unsaved::leave_review_summarizes_edits_and_ignores_play_steps	UI21 待接新入口	scene_ops::tests::review_counts_authored_edits_and_saves_only_the_pre_play_world，待验新入口
+Overlay	通用	UI21	撤销到保存点后直接切场	编辑草稿、场景文件和离开选择	不得误报未保存改动	app::hierarchy_tests::unsaved::undoing_to_disk_allows_switch_without_a_prompt	UI21 待接新入口	待验撤销到保存点后直接切场
+Overlay	通用	UI21	三档确认当前场景、改动计数与后续目标	编辑草稿、场景文件和离开选择	确认前不切场或保存	app::hierarchy_tests::unsaved::unsaved_scene_prompt_at_three_widths	UI21 待接新入口	待验三档确认当前场景、改动计数与后续目标

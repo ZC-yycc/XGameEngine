@@ -1,39 +1,8 @@
 //! 最近工程按清单快照确认目标。显示时只解析清单，不借此加载组件或恢复场景事务。
 use super::*;
-use crate::app::project::Location;
-use xgc_base::GameId;
 use xgc_store::project::RecentProjects;
 
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Identity {
-    file: PathBuf,
-    game: GameId,
-    name: String,
-    kind: &'static str,
-    entry: String,
-}
-
 impl Identity {
-    pub(super) fn read(path: &Path) -> Result<Self, &'static str> {
-        let path = if path.is_dir() {
-            path.join("project.xgc")
-        } else {
-            path.to_owned()
-        };
-        let file = path.canonicalize().map_err(|_| "Missing")?;
-        if file.file_name().is_none_or(|n| n != "project.xgc") {
-            return Err("Invalid");
-        }
-        let data = xgc_store::load_project(&file).map_err(|_| "Invalid")?;
-        Ok(Self {
-            kind: Location::kind(&file),
-            file,
-            name: data.name,
-            game: data.game_id,
-            entry: data.scene_catalog.entry_scene,
-        })
-    }
-
     pub(super) fn label(&self, ui: &mut Ui) {
         ui.add(
             egui::Label::new(format!(
@@ -45,33 +14,6 @@ impl Identity {
             .truncate(),
         )
         .on_hover_text(format!("{}\n{}", self.entry, self.game));
-    }
-
-    pub(super) fn open(&self, path: &Path) -> Result<EditorState, String> {
-        let next = EditorState::open(path).map_err(|_| {
-            "Could not load the startup scene. Check the project and its dependencies."
-        })?;
-        let session = next
-            .project
-            .as_ref()
-            .ok_or("Expected a project manifest.")?;
-        let manifest = session.manifest();
-        if self.game != manifest.game_id
-            || self.name != manifest.name
-            || self.entry != manifest.scene_catalog.entry_scene
-            || self.file != session.manifest_path()
-            || self.kind != Location::kind(session.manifest_path())
-        {
-            return Err("Project changed. Cancel and review the location.".into());
-        }
-        Ok(next)
-    }
-
-    pub(super) fn verify(&self, path: &Path) -> Result<(), String> {
-        if Self::read(path).as_ref() != Ok(self) {
-            return Err("Project changed. Refresh and review the location.".into());
-        }
-        Ok(())
     }
 }
 

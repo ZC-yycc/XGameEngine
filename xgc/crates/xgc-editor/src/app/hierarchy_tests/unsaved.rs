@@ -580,3 +580,92 @@ fn leave_review_escape_in_the_save_file_page_cancels_exit_and_keeps_the_scene_se
     text(&screen, "Save File");
     assert_eq!(fs::read(&path).unwrap(), b"other");
 }
+
+#[test]
+fn draft_guard_reloading_the_saved_scene_does_not_restore_the_previous_bytes() {
+    let (source, mut ui) = draft();
+    let world = ui.app.state.world().world_data();
+    ui.app.request_scene("showcase.json".into());
+    click(&mut ui, "Save and Open");
+    assert_eq!(
+        xgc_store::load_world(&source.0.join("showcase.json")).unwrap(),
+        world
+    );
+    assert!(
+        ui.app.state.world().world_data() == world,
+        "重开时用保存前的世界覆盖了草稿"
+    );
+    assert!(!ui.app.state.is_dirty());
+    ui.app.state.save().unwrap();
+}
+
+#[test]
+fn draft_guard_discard_does_not_consume_edits_made_after_review() {
+    let (_source, mut ui) = draft();
+    click(&mut ui, "empty");
+    text(&ui.frame(vec![]), "Unsaved Changes");
+    let id = ui.app.state.spawn_entity("未复核的新改动").unwrap();
+    click(&mut ui, "Discard and Open");
+    assert!(
+        ui.app.state.world().key(id).is_some(),
+        "旧确认丢弃了未复核的编辑"
+    );
+    assert!(ui.app.state.is_dirty() && ui.app.state.can_undo());
+}
+
+#[test]
+fn draft_guard_pressed_discard_cannot_turn_into_exit() {
+    let (_source, mut ui) = draft();
+    click(&mut ui, "empty");
+    ui.frame(vec![]);
+    let button = text(&ui.frame(vec![]), "Discard and Open");
+    ui.frame(vec![egui::Event::PointerMoved(button)]);
+    ui.button(button, true);
+    assert!(command(
+        &request_close(&mut ui),
+        egui::ViewportCommand::CancelClose
+    ));
+    let released = ui.button(button, false);
+    assert!(
+        !command(&released, egui::ViewportCommand::Close),
+        "松键把切场变成了退出"
+    );
+    assert!(!ui.app.close_confirmed && ui.app.state.is_dirty());
+    text(&ui.frame(vec![]), "Discard and Close");
+}
+
+#[test]
+fn draft_guard_previous_confirmation_cannot_save_a_reopened_scene() {
+    let (source, mut ui) = draft();
+    request_close(&mut ui);
+    ui.frame(vec![]);
+    let path = source.0.join("showcase.json");
+    let bytes = fs::read(&path).unwrap();
+    let mut next = EditorState::open(&source.0).unwrap();
+    next.spawn_entity("下一次的草稿").unwrap();
+    ui.app.state = next;
+    click(&mut ui, "Save and Close");
+    assert!(
+        fs::read(path).unwrap() == bytes,
+        "旧确认写入了重新打开的场景"
+    );
+    assert!(ui.app.state.is_dirty() && !ui.app.close_confirmed);
+}
+
+#[test]
+fn draft_guard_first_save_cannot_write_another_document() {
+    let tmp = Scratch::new();
+    let file = tmp.0.join("first.json");
+    let mut ui = HierarchyUi::with_state(EditorState::demo(), 1280);
+    ui.app.state.spawn_entity("原草稿").unwrap();
+    request_close(&mut ui);
+    click(&mut ui, "Save and Close");
+    click(&mut ui, r"D:\MyGame\scene.json");
+    ui.frame(vec![egui::Event::Paste(file.display().to_string())]);
+    let mut next = EditorState::demo();
+    next.spawn_entity("另一草稿").unwrap();
+    ui.app.state = next;
+    click(&mut ui, "Save and Close");
+    assert!(!file.exists(), "原首次保存表单写出了另一份草稿");
+    assert!(ui.app.state.is_dirty() && !ui.app.close_confirmed);
+}

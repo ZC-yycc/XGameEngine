@@ -1,12 +1,13 @@
 //! 场景离开确认。窗口请求只保存意图，确认时才允许写入或放弃当前草稿。
-use super::project_manager::ProjectRequest;
 use super::{project::display_path, theme, theme::*, EditorApp};
+use crate::scene_ops::{
+    draft::{Choice, Destination, Outcome, Review},
+    project::ProjectRequest,
+};
 use crate::{resource_ops::Usage, scene_ops::LeaveScene, EditorState};
 use eframe::egui::{self, RichText, ViewportCommand};
-use std::path::Path;
 pub(super) mod file;
 mod summary;
-use summary::Summary;
 
 const SAVE_ERROR: &str =
     "Could not save the scene. Check for changes on disk or a read-only folder.";
@@ -17,36 +18,15 @@ pub(super) enum Prompt {
     Scene(ScenePrompt),
 }
 
-pub(super) enum SaveTarget<'a> {
-    Current,
-    New(&'a Path),
-}
-
-enum Destination {
-    Stay,
-    Scene(String, Option<Box<Usage>>),
-    Switch(ProjectRequest),
-    Close,
-}
-
 pub(super) struct ScenePrompt {
-    destination: Destination,
-    summary: Summary,
+    review: Review,
     error: Option<String>,
-}
-
-enum Choice {
-    Save,
-    Copy,
-    Discard,
-    Cancel,
 }
 
 impl ScenePrompt {
     fn new(destination: Destination, state: &EditorState) -> Self {
         Self {
-            destination,
-            summary: Summary::collect(state),
+            review: Review::new(destination, state),
             error: None,
         }
     }
@@ -83,7 +63,7 @@ impl ScenePrompt {
             .show(ctx, |ui| {
                 ui.set_width(464.);
                 ui.spacing_mut().item_spacing.y = 9.;
-                let (title, save, discard) = match self.destination {
+                let (title, save, discard) = match self.review.destination {
                     Destination::Stay => ("Save failed", "Retry Save", None),
                     Destination::Scene(..) | Destination::Switch(_) => {
                         ("Unsaved Changes", "Save and Open", Some("Discard and Open"))
@@ -109,16 +89,16 @@ impl ScenePrompt {
                             .id_salt("change-review")
                             .max_height(170.)
                             .show(ui, |ui| {
-                                self.summary.show(ui, state, location);
+                                self.review.summary.show(ui, state, location);
                             });
                     });
-                if let Destination::Scene(path, _) = &self.destination {
+                if let Destination::Scene(path, _) = &self.review.destination {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(MUTED, "Open next");
                         ui.strong(path);
                     });
                 }
-                if let Destination::Switch(request) = &self.destination {
+                if let Destination::Switch(request) = &self.review.destination {
                     ui.colored_label(MUTED, "Switch to project");
                     let path = display_path(&request.path);
                     ui.add(egui::Label::new(&path).truncate())
@@ -199,20 +179,18 @@ impl EditorApp<'_> {
                 Destination::Scene(path, focus_field),
                 &self.state,
             )));
-        } else if let Err(err) =
-            self.switch_scene(&path, LeaveScene::RequireClean, focus_field.as_deref())
-        {
-            self.status = Some(err);
+        } else {
+            match self
+                .state
+                .replace_scene(&path, LeaveScene::RequireClean, focus_field.as_deref())
+            {
+                Ok(()) => self.scene_opened(&path, focus_field.as_deref()),
+                Err(err) => self.status = Some(err),
+            }
         }
     }
 
-    fn switch_scene(
-        &mut self,
-        path: &str,
-        choice: LeaveScene,
-        focus_field: Option<&Usage>,
-    ) -> Result<(), String> {
-        self.state.replace_scene(path, choice, focus_field)?;
+    fn scene_opened(&mut self, path: &str, focus_field: Option<&Usage>) {
         self.reset_scene_panels();
         if let Some(v) = &mut self.viewport {
             v.renderer.reset_taa_history();
@@ -222,7 +200,6 @@ impl EditorApp<'_> {
             self.show_inspector();
             self.reveal_resource(row.entity, row.slot);
         }
-        Ok(())
     }
 
     pub(super) fn scene_prompt(&mut self, ctx: &egui::Context) {
@@ -242,12 +219,8 @@ impl EditorApp<'_> {
         if closing && self.state.is_dirty() {
             // eframe 收到关闭事件默认会退出。即使对话框已打开，重复请求仍须取消。
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if let Some(Prompt::Scene(prompt)) = &mut self.prompt {
-                if matches!(prompt.destination, Destination::Switch(_)) {
-                    prompt.error = None;
-                }
-                prompt.destination = Destination::Close;
-            } else {
+            if !matches!(&self.prompt, Some(Prompt::Scene(p)) if matches!(p.review.destination, Destination::Close) && p.review.current(&self.state))
+            {
                 self.prompt = Some(Prompt::Scene(ScenePrompt::new(
                     Destination::Close,
                     &self.state,
@@ -265,62 +238,35 @@ impl EditorApp<'_> {
             return;
         };
         ctx.request_repaint();
-        let leave = match choice {
-            Choice::Cancel => return,
-            Choice::Copy => {
+        match prompt.review.decide(&mut self.state, choice) {
+            Ok(Outcome::Cancel) => {}
+            Ok(Outcome::Copy) => {
                 if self.state.current_scene().is_some() {
                     self.request_project_copy();
                 } else {
                     self.request_first_save();
                 }
-                return;
             }
-            Choice::Save if self.state.path().is_none() => {
-                if self.state.is_playing() {
-                    self.state.stop();
+            Ok(Outcome::FirstSave) => self.open_file_form(prompt.review.destination),
+            Ok(Outcome::Done) => match &prompt.review.destination {
+                Destination::Switch(request) => self.project_opened(ctx, request),
+                Destination::Scene(path, row) => self.scene_opened(path, row.as_deref()),
+                Destination::Stay => self.status = Some("Saved".into()),
+                Destination::Close => {
+                    self.close_confirmed = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
-                self.open_file_form(prompt.destination);
-                return;
+            },
+            Err(err) => {
+                prompt.error = Some(if err.starts_with("Save failed.") {
+                    SAVE_ERROR.into()
+                } else if err.is_ascii() {
+                    err
+                } else {
+                    "Could not open the target. Check its files and try again.".into()
+                });
+                self.prompt = Some(Prompt::Scene(prompt));
             }
-            Choice::Save => LeaveScene::Save,
-            Choice::Discard => LeaveScene::Discard,
-        };
-        let result = match &prompt.destination {
-            Destination::Switch(request) => self.switch_project(
-                ctx,
-                request,
-                (leave == LeaveScene::Save).then_some(SaveTarget::Current),
-            ),
-            Destination::Scene(path, row) => self.switch_scene(path, leave, row.as_deref()),
-            Destination::Close | Destination::Stay if leave == LeaveScene::Save => {
-                self.save_draft(SaveTarget::Current)
-            }
-            _ => Ok(()),
-        };
-        if let Err(err) = result {
-            prompt.error = Some(if err.starts_with("Save failed.") {
-                SAVE_ERROR.into()
-            } else if err.is_ascii() {
-                err
-            } else {
-                "Could not open the target. Check its files and try again.".into()
-            });
-            self.prompt = Some(Prompt::Scene(prompt));
-        } else if matches!(prompt.destination, Destination::Close) {
-            self.close_confirmed = true;
-            ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-    }
-
-    pub(super) fn save_draft(&mut self, target: SaveTarget<'_>) -> Result<(), String> {
-        if self.state.is_playing() {
-            self.state.stop();
-        }
-        match target {
-            SaveTarget::Current => self.state.save()?,
-            SaveTarget::New(path) => self.state.save_as(path)?,
-        }
-        self.status = Some("Saved".to_owned());
-        Ok(())
     }
 }

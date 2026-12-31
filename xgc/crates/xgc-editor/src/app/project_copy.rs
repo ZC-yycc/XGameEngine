@@ -1,16 +1,11 @@
 //! 另存只在 Review Copy 读取目录。停靠和折叠仅保留当前项目的路径与审核结果。
 use super::project_manager::directory::{Browser, Pick};
-use super::{
-    project::{display_path, Location},
-    scene_prompt::line_input,
-    theme::*,
-    windows::Tab,
-    EditorApp,
-};
+use super::{project::display_path, scene_prompt::line_input, theme::*, windows::Tab, EditorApp};
+use crate::scene_ops::copy::ProjectCopy;
 use crate::EditorState;
 use eframe::egui::{self, Ui};
 use std::path::Path;
-use xgc_store::project::{CopyKind, CopyReview};
+use xgc_store::project::CopyKind;
 
 const CHANGED: &str =
     "Copy failed. Check the source, destination and disk space, then review again.";
@@ -18,7 +13,7 @@ const CHANGED: &str =
 #[derive(Default)]
 pub(super) struct CopyPanel {
     path: String,
-    checked: Option<Checked>,
+    checked: Option<ProjectCopy>,
     error: Option<&'static str>,
     focus: bool,
     filter: Filter,
@@ -31,15 +26,6 @@ enum Filter {
     Included,
     Skipped,
 }
-struct Checked {
-    plan: CopyReview,
-    free: Option<u64>,
-    scene: String,
-    revision: u64,
-    dirty: bool,
-    accept_draft: bool,
-}
-
 impl EditorApp<'_> {
     pub(super) fn request_project_copy(&mut self) {
         if self.state.current_scene().is_some() && self.can_leave_project() {
@@ -73,14 +59,7 @@ impl EditorApp<'_> {
         }
         if save && editable && self.can_leave_project() {
             if let Some(checked) = panel.checked.take() {
-                if checked
-                    .plan
-                    .destination()
-                    .parent()
-                    .and_then(free_space)
-                    .is_none_or(|available| available >= checked.plan.bytes())
-                    && self.state.accept_project_copy(&checked.plan).is_ok()
-                {
+                if self.state.accept_project_copy(&checked).is_ok() {
                     self.status = Some(format!(
                         "Switched to project copy  {}",
                         display_path(checked.plan.destination())
@@ -109,15 +88,8 @@ impl CopyPanel {
             return;
         }
         match state.review_project_copy(path) {
-            Ok(plan) => {
-                self.checked = Some(Checked {
-                    free: plan.destination().parent().and_then(free_space),
-                    plan,
-                    scene: state.current_scene().unwrap_or_default().into(),
-                    revision: state.world().revision(),
-                    dirty: state.is_dirty(),
-                    accept_draft: false,
-                });
+            Ok(review) => {
+                self.checked = Some(review);
                 self.filter = Filter::All;
             }
             Err(_) => {
@@ -154,21 +126,16 @@ impl CopyPanel {
         let mut save = false;
         let mut cancel = false;
         if editable
-            && self.checked.as_ref().is_some_and(|c| {
-                Some(c.scene.as_str()) != state.current_scene()
-                    || c.revision != state.world().revision()
-                    || c.dirty != state.is_dirty()
-            })
+            && self
+                .checked
+                .as_ref()
+                .is_some_and(|review| !review.current(state))
         {
             self.checked = None;
             self.error = Some("Scene changed. Review the copy again.");
         }
         ui.horizontal(|ui| {
-            let allowed = editable
-                && self.checked.as_ref().is_some_and(|checked| {
-                    checked.enough_space()
-                        && (!checked.plan.scene_conflict() || checked.accept_draft)
-                });
+            let allowed = editable && self.checked.as_ref().is_some_and(ProjectCopy::can_save);
             save = ui
                 .add_enabled_ui(allowed, |ui| {
                     tool(ui, Icon::Save, "Save and Switch", INK, true)
@@ -227,7 +194,10 @@ impl CopyPanel {
         ui.horizontal_wrapped(|ui| {
             icon(ui, Icon::Folder, GOLD);
             ui.strong("Current project");
-            ui.colored_label(MUTED, Location::kind(project.manifest_path()));
+            ui.colored_label(
+                MUTED,
+                crate::scene_ops::project::project_kind(project.manifest_path()),
+            );
             ui.label(&project.manifest().name);
         });
         let root = display_path(project.manifest_path().parent().unwrap_or(project.root()));
@@ -294,10 +264,7 @@ impl CopyPanel {
         );
     }
 }
-impl Checked {
-    fn enough_space(&self) -> bool {
-        self.free.is_none_or(|free| free >= self.plan.bytes())
-    }
+impl ProjectCopy {
     fn details(&self, ui: &mut Ui, filter: &mut Filter) {
         let destination = display_path(self.plan.destination());
         ui.horizontal(|ui| {
@@ -387,55 +354,4 @@ fn size(bytes: u64) -> String {
         1_048_576..1_073_741_824 => format!("{:.1} MiB", bytes as f64 / 1_048_576.),
         _ => format!("{:.2} GiB", bytes as f64 / 1_073_741_824.),
     }
-}
-
-#[cfg(windows)]
-fn free_space(parent: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetDiskFreeSpaceExW(
-            path: *const u16,
-            available: *mut u64,
-            total: *mut u64,
-            free: *mut u64,
-        ) -> i32;
-    }
-    let path: Vec<_> = parent.as_os_str().encode_wide().chain([0]).collect();
-    let mut available = 0;
-    // 安全性说明。 父目录已经由存储层规范化。以零结尾的路径和可写计数器在同步调用内有效，
-    // 只取当前用户可用的字节，两个不关心的卷总量参数按 Win32 约定传空。
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            path.as_ptr(),
-            &mut available,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (ok != 0).then_some(available)
-}
-
-#[cfg(unix)]
-fn free_space(parent: &Path) -> Option<u64> {
-    // POSIX 的 -P 固定列顺序。只在审核时查询，失败就标为未知，不臆测可用空间。
-    let output = std::process::Command::new("/bin/df")
-        .env("LC_ALL", "C")
-        .arg("-Pk")
-        .arg(parent)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let line = std::str::from_utf8(&output.stdout).ok()?.lines().nth(1)?;
-    line.split_whitespace()
-        .nth(3)?
-        .parse::<u64>()
-        .ok()?
-        .checked_mul(1024)
-}
-#[cfg(not(any(windows, unix)))]
-fn free_space(_: &Path) -> Option<u64> {
-    None
 }

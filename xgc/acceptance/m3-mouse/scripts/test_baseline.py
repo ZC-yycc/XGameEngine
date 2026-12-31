@@ -77,6 +77,17 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏预制体操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_draft_operation(self):
+        for name in ("leave_review_recovery_windows_at_three_widths", "closing_during_play_saves_the_edit_world_only_after_confirmation",
+                     "first_save_revalidates_project_destination_before_writing_a_standalone_draft",
+                     "inventory_matches_exact_saved_bytes_and_excludes_user_data",
+                     "invalid_destinations_and_a_broken_second_scene_leave_no_partial_copy", "copy_xgame_at_three_widths"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏场景草稿或工程另存操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

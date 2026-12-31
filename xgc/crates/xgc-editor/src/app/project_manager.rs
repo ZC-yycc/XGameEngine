@@ -6,48 +6,16 @@ use super::{
     windows::Tab,
     EditorApp,
 };
-use crate::EditorState;
+use crate::scene_ops::project::{
+    creation_target, Action, Identity, Preview, ProjectRequest, Template,
+};
 use eframe::egui::{self, RichText, Ui};
 use std::path::{Path, PathBuf};
-use xgc_store::ProjectSession;
-use xgc_world::World;
 
-mod collect;
 pub(super) mod directory;
 mod recent;
 mod templates;
 pub(super) use templates::Gallery;
-
-type Preview = Result<(PathBuf, String), &'static str>;
-
-fn creation_target(path: &Path, first: &str) -> Preview {
-    use xgc_store::project::CreationIssue;
-    if matches!(
-        path.to_string_lossy().rsplit(['/', '\\']).next(),
-        Some("" | "." | "..")
-    ) {
-        return Err("Enter the project name.");
-    }
-    ProjectSession::preview_creation(path, first).map_err(|err| match err {
-        CreationIssue::Folder => {
-            "Choose an existing parent outside projects and releases. Check the folder name."
-        }
-        CreationIssue::Occupied => {
-            "Choose a new or empty folder. Links and existing files are protected."
-        }
-        CreationIssue::FirstScene => {
-            "Enter a single scene name without folders or a prefab suffix."
-        }
-    })
-}
-
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Template {
-    #[default]
-    Empty,
-    Demo,
-    Collect,
-}
 
 #[derive(Default)]
 pub(super) struct ProjectManager {
@@ -62,23 +30,8 @@ pub(super) struct ProjectManager {
     template: Template,
     replaced: Option<PathBuf>,
     recent: recent::List,
-    opening_target: Option<recent::Identity>,
+    opening_target: Option<Identity>,
     error: Option<String>,
-}
-
-pub(super) struct ProjectRequest {
-    pub path: PathBuf,
-    action: Action,
-}
-enum Action {
-    Open {
-        replaced: Option<PathBuf>,
-        identity: Box<recent::Identity>,
-    },
-    Create {
-        first: String,
-        template: Template,
-    },
 }
 
 impl EditorApp<'_> {
@@ -187,8 +140,11 @@ impl EditorApp<'_> {
                 if self.state.is_dirty() {
                     self.confirm_switch(request);
                 } else {
-                    match self.switch_project(ui.ctx(), &request, None) {
-                        Ok(()) => return,
+                    match request.open_clean(&mut self.state) {
+                        Ok(()) => {
+                            self.project_opened(ui.ctx(), &request);
+                            return;
+                        }
                         Err(err) => panel.error = Some(err),
                     }
                 }
@@ -197,47 +153,12 @@ impl EditorApp<'_> {
         self.windows.manager = Some(panel);
     }
 
-    pub(super) fn switch_project(
-        &mut self,
-        ctx: &egui::Context,
-        request: &ProjectRequest,
-        save: Option<super::scene_prompt::SaveTarget<'_>>,
-    ) -> Result<(), String> {
-        if self.state.is_playing() {
-            return Err("Stop Play before switching projects".into());
-        }
+    pub(super) fn project_opened(&mut self, ctx: &egui::Context, request: &ProjectRequest) {
         let path = &request.path;
-        let (next, replaced) = match &request.action {
-            Action::Open { replaced, identity } => {
-                identity.verify(path)?;
-                if !path.is_dir() && path.file_name().is_none_or(|name| name != "project.xgc") {
-                    return Err("Choose a project folder or project.xgc".into());
-                }
-                // 先验证目标。保存后重新打开，以免再次选择当前工程时载入旧草稿。
-                let mut next = identity.open(path)?;
-                if let Some(draft) = save {
-                    self.save_draft(draft)?;
-                    next = identity.open(path)?;
-                }
-                (next, replaced.as_deref())
-            }
-            Action::Create { first, template } => {
-                // 不能因目标在确认期间被占用，先把原场景落盘。确认时还要核对解析后的父目录。
-                if creation_target(path, first)?.0 != *path {
-                    return Err("Folder changed. Review the new location.".into());
-                }
-                let world = template.world()?;
-                if let Some(draft) = save {
-                    self.save_draft(draft)?;
-                }
-                let project = ProjectSession::create(path, first, &world, template.assets())
-                    .map_err(|_| {
-                        "Could not create project. Check permissions and folder contents."
-                    })?;
-                (EditorState::open(project.manifest_path())?, None)
-            }
+        let replaced = match &request.action {
+            Action::Open { replaced, .. } => replaced.as_deref(),
+            Action::Create { .. } => None,
         };
-        self.state = next;
         // 命令行授权只供启动时指定的工程使用。
         self.play_trust = Default::default();
         self.status = Some(match request.action {
@@ -248,7 +169,6 @@ impl EditorApp<'_> {
             ),
         });
         self.project_changed(ctx, replaced);
-        Ok(())
     }
 }
 
@@ -295,7 +215,7 @@ impl ProjectManager {
         } else if !path.is_absolute() {
             Err("Enter an absolute path or choose Browse.")
         } else if self.opening {
-            match recent::Identity::read(path) {
+            match Identity::read(path) {
                 Ok(identity) => {
                     self.opening_target = Some(identity);
                     Ok((path.to_owned(), String::new()))

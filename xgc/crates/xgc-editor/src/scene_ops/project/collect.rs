@@ -7,8 +7,14 @@ use xgc_world::{
 
 const SCRIPT: &str = "Scripts/Collect.lua";
 pub(super) const ASSETS: &[(&str, &[u8])] = &[
-    (SCRIPT, include_bytes!("Collect.lua")),
-    ("locales.ron", include_bytes!("locales.ron")),
+    (
+        SCRIPT,
+        include_bytes!("../../app/project_manager/Collect.lua"),
+    ),
+    (
+        "locales.ron",
+        include_bytes!("../../app/project_manager/locales.ron"),
+    ),
 ];
 
 fn node(data: &mut WorldData, name: &str, pose: Transform) -> EntityId {

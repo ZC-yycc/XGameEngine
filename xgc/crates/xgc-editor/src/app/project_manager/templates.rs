@@ -18,21 +18,6 @@ pub(in crate::app) struct Gallery {
 }
 
 impl Template {
-    pub(super) fn world(self) -> Result<World, String> {
-        match self {
-            Self::Empty => Ok(World::new()),
-            Self::Demo => Ok(EditorState::demo().world),
-            Self::Collect => collect::level(),
-        }
-    }
-
-    pub(super) fn assets(self) -> &'static [(&'static str, &'static [u8])] {
-        match self {
-            Self::Collect => collect::ASSETS,
-            _ => &[],
-        }
-    }
-
     fn controls(self) -> &'static str {
         match self {
             Self::Empty => "Add a camera and objects to begin.",

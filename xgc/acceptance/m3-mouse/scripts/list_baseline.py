@@ -193,6 +193,13 @@ def check_samples(cases, samples):
                "app::toolbar::tests::structural_apply::")
     if missing := {name for name in cases if name.startswith(prefabs)} - checked:
         raise ValueError(f"遗漏预制体操作 {sorted(missing)}")
+    drafts = ("app::hierarchy_tests::unsaved::", "app::hierarchy_tests::projects::copy::",
+              "app::hierarchy_tests::project_copy::")
+    # 同模块内的游戏导出在 UI22 用独立构建产物验收。
+    required_drafts = {name for name in cases if name.startswith(drafts)
+                       and not name.startswith("app::hierarchy_tests::project_copy::game_export_")}
+    if missing := required_drafts - checked:
+        raise ValueError(f"遗漏场景草稿或工程另存操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

@@ -1,0 +1,293 @@
+//! 无需窗口检查编辑草稿、磁盘版本与离开意图，成功和失败都核对原件及历史。
+use super::{
+    draft::{Choice, Destination, FileRequest, Outcome, Review},
+    project::{Action, Identity, ProjectRequest},
+};
+use crate::{fixtures::static_project, scratch::Scratch, EditorState};
+use std::{fs, path::Path};
+use xgc_base::EntityId;
+use xgc_store::load_project;
+
+fn draft() -> (Scratch, EditorState) {
+    let root = static_project();
+    let mut state = EditorState::open(&root.0).unwrap();
+    let id = EntityId::from_raw(22);
+    state.select(Some(id));
+    state.checkpoint();
+    state.set_entity_position(id, [-7., 0.5, 0.]).unwrap();
+    (root, state)
+}
+
+fn open(path: &Path) -> ProjectRequest {
+    ProjectRequest {
+        path: path.to_owned(),
+        action: Action::Open {
+            replaced: None,
+            identity: Box::new(Identity::read(path).unwrap()),
+        },
+    }
+}
+
+#[test]
+fn review_counts_authored_edits_and_saves_only_the_pre_play_world() {
+    let (root, mut state) = draft();
+    let scene = root.0.join("showcase.json");
+    let bytes = fs::read(&scene).unwrap();
+    state.select(Some(EntityId::from_raw(24)));
+    state.delete_selected().unwrap();
+    state.spawn_entity("草稿").unwrap();
+    let edit = state.world().world_data();
+    state.play(Default::default()).unwrap();
+    state.pause();
+    state.step().unwrap();
+    let mut review = Review::new(Destination::Close, &state);
+    let summary = &review.summary;
+    assert!(summary.available && !summary.environment);
+    assert_eq!((summary.added, summary.changed, summary.removed), (1, 1, 1));
+    assert!(matches!(
+        review.decide(&mut state, Choice::Cancel),
+        Ok(Outcome::Cancel)
+    ));
+    assert!(state.is_playing() && fs::read(&scene).unwrap() == bytes);
+    let mut review = Review::new(Destination::Close, &state);
+    state.step().unwrap();
+    assert_ne!(state.world().world_data(), edit);
+    assert!(matches!(
+        review.decide(&mut state, Choice::Save),
+        Ok(Outcome::Done)
+    ));
+    assert_eq!(xgc_store::load_world(&scene).unwrap(), edit);
+    assert!(!state.is_playing() && !state.is_dirty());
+}
+
+#[test]
+fn invalid_target_then_external_edit_preserve_history_until_retry() {
+    let (root, mut state) = draft();
+    let scene = root.0.join("showcase.json");
+    let next = root.0.join("empty.json");
+    let old = fs::read(&scene).unwrap();
+    let good = fs::read(&next).unwrap();
+    let world = state.world().world_data();
+    let selected = state.selected();
+    let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+    fs::write(&next, b"broken").unwrap();
+    for choice in [Choice::Save, Choice::Discard] {
+        assert!(review.decide(&mut state, choice).is_err());
+        assert!(fs::read(&scene).unwrap() == old && state.can_undo() && state.is_dirty());
+        assert_eq!(state.selected(), selected);
+    }
+    fs::write(next, good).unwrap();
+    fs::write(&scene, b"external").unwrap();
+    assert!(review.decide(&mut state, Choice::Save).is_err());
+    assert_eq!(state.world().world_data(), world);
+    assert_eq!(fs::read(&scene).unwrap(), b"external");
+    fs::write(&scene, old).unwrap();
+    review.decide(&mut state, Choice::Save).unwrap();
+    assert_eq!(xgc_store::load_world(&scene).unwrap(), world);
+    assert_eq!(state.current_scene(), Some("empty.json"));
+    assert!(!state.is_dirty() && !state.can_undo() && state.selected().is_none());
+}
+
+#[test]
+fn same_scene_save_keeps_the_edited_world_and_history() {
+    let (root, mut state) = draft();
+    let world = state.world().world_data();
+    let mut review = Review::new(Destination::Scene("showcase.json".into(), None), &state);
+    review.decide(&mut state, Choice::Save).unwrap();
+    assert_eq!(state.world().world_data(), world);
+    assert!(!state.is_dirty() && state.undo().unwrap() && state.is_dirty());
+    assert!(state.redo().unwrap() && !state.is_dirty());
+    state.save().unwrap();
+    assert_eq!(
+        xgc_store::load_world(&root.0.join("showcase.json")).unwrap(),
+        world
+    );
+}
+
+#[test]
+fn old_approval_cannot_follow_a_reopened_or_revised_document() {
+    let (root, mut state) = draft();
+    let file = root.0.join("showcase.json");
+    let bytes = fs::read(&file).unwrap();
+    for choice in [Choice::Save, Choice::Discard] {
+        let mut review = Review::new(Destination::Scene("empty.json".into(), None), &state);
+        assert!(state.undo().unwrap() && state.redo().unwrap());
+        assert!(review.decide(&mut state, choice).is_err());
+        let mut review = Review::new(Destination::Close, &state);
+        state = EditorState::open(&root.0).unwrap();
+        state.spawn_entity("新的编辑").unwrap();
+        assert!(review.decide(&mut state, choice).is_err());
+        assert!(state.is_dirty() && state.can_undo() && fs::read(&file).unwrap() == bytes);
+    }
+}
+
+#[test]
+fn first_save_rejects_occupied_files_and_never_reuses_an_exit_request() {
+    let root = Scratch::new();
+    let file = root.0.join("一次.json");
+    let mut state = EditorState::demo();
+    state.spawn_entity("原件").unwrap();
+    let mut review = Review::new(Destination::Close, &state);
+    assert!(matches!(
+        review.decide(&mut state, Choice::Save),
+        Ok(Outcome::FirstSave)
+    ));
+    let pending = FileRequest::new(&state, review.destination);
+    for path in [Path::new("local.json"), &root.0.join("bad.txt")] {
+        assert!(pending.save(&mut state, path).is_err());
+    }
+    fs::write(&file, b"occupied").unwrap();
+    assert!(pending.save(&mut state, &file).is_err());
+    assert_eq!(fs::read(&file).unwrap(), b"occupied");
+    let file = root.0.join("另存.json");
+    state.spawn_entity("未复核").unwrap();
+    assert!(pending.save(&mut state, &file).is_err() && !file.exists());
+    let save = FileRequest::new(&state, Destination::Stay);
+    save.save(&mut state, &file).unwrap();
+    assert!(!state.is_dirty() && state.can_undo());
+    state.spawn_entity("普通保存").unwrap();
+    state.save().unwrap();
+    assert_eq!(
+        xgc_store::load_world(&file).unwrap(),
+        state.world().world_data()
+    );
+}
+
+#[test]
+fn project_identity_is_revalidated_before_first_save() {
+    let target = static_project();
+    let root = Scratch::new();
+    let file = root.0.join("独立场景.json");
+    let mut state = EditorState::demo();
+    state.spawn_entity("离开前").unwrap();
+    let world = state.world().world_data();
+    let request = open(&target.0);
+    assert!(request.open_clean(&mut state).is_err());
+    let pending = FileRequest::new(&state, Destination::Switch(request));
+    let manifest = target.0.join("project.xgc");
+    let bytes = fs::read(&manifest).unwrap();
+    fs::write(&manifest, b"broken").unwrap();
+    assert!(pending.save(&mut state, &file).is_err());
+    assert!(!file.exists() && state.is_dirty() && state.can_undo());
+    fs::write(&manifest, bytes).unwrap();
+    pending.save(&mut state, &file).unwrap();
+    assert_eq!(xgc_store::load_world(&file).unwrap(), world);
+    assert_eq!(state.current_scene(), Some("showcase.json"));
+    assert!(!state.is_dirty() && !state.can_undo());
+}
+
+#[test]
+fn recovery_requires_consent_and_rechecks_disk_before_creating_a_copy() {
+    let (root, mut state) = draft();
+    let tmp = Scratch::new();
+    let dest = tmp.0.join("恢复");
+    let scene = root.0.join("showcase.json");
+    let mut bytes = fs::read(&scene).unwrap();
+    let world = state.world().world_data();
+    let mut review = Review::new(Destination::Close, &state);
+    bytes.push(b' ');
+    fs::write(&scene, &bytes).unwrap();
+    assert!(review.decide(&mut state, Choice::Save).is_err());
+    assert!(matches!(
+        review.decide(&mut state, Choice::Copy),
+        Ok(Outcome::Copy)
+    ));
+    let mut copy = state.review_project_copy(&dest).unwrap();
+    assert!(copy.plan.scene_conflict() && !copy.can_save());
+    copy.accept_draft = true;
+    *bytes.last_mut().unwrap() = b'\n';
+    fs::write(&scene, &bytes).unwrap();
+    assert!(state.accept_project_copy(&copy).is_err() && !dest.exists());
+    let mut next = state.review_project_copy(&dest).unwrap();
+    next.accept_draft = true;
+    state.accept_project_copy(&next).unwrap();
+    assert!(fs::read(scene).unwrap() == bytes);
+    assert_eq!(state.world().world_data(), world);
+    assert_eq!(
+        xgc_store::load_world(&dest.join("showcase.json")).unwrap(),
+        world
+    );
+    assert!(!state.can_undo() && !state.is_dirty());
+}
+
+#[test]
+fn inventory_matches_exact_saved_bytes_and_excludes_user_data() {
+    use xgc_store::project::CopyKind;
+    let source = static_project();
+    let tmp = Scratch::new();
+    let dest = tmp.0.join("副本");
+    let mut state = EditorState::open(&source.0).unwrap();
+    state.spawn_entity("草稿").unwrap();
+    for path in [
+        "Resources/notes.txt",
+        "Saves/slot.bin",
+        "target/release.txt",
+        ".git/HEAD",
+        "notes.txt",
+    ] {
+        let file = source.0.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "author").unwrap();
+    }
+    let review = state.review_project_copy(&dest).unwrap();
+    let plan = &review.plan;
+    assert!(!dest.exists());
+    assert_ne!(
+        plan.game_id(),
+        &load_project(&source.0.join("project.xgc")).unwrap().game_id
+    );
+    assert_eq!(
+        plan.entries()
+            .filter(|(_, kind, _)| *kind == CopyKind::Draft)
+            .count(),
+        1
+    );
+    for skipped in ["Saves", "target", ".git", "notes.txt"] {
+        assert!(plan
+            .entries()
+            .any(|(p, kind, _)| p == Path::new(skipped) && kind == CopyKind::Skip));
+    }
+    state.accept_project_copy(&review).unwrap();
+    let mut sum = 0;
+    for (path, kind, bytes) in plan.entries() {
+        let file = dest.join(path);
+        match kind {
+            CopyKind::Skip => assert!(!file.exists()),
+            CopyKind::Folder => assert!(file.is_dir()),
+            _ => {
+                assert_eq!(fs::metadata(&file).unwrap().len(), bytes, "{file:?}");
+                sum += bytes;
+            }
+        }
+    }
+    assert_eq!(sum, plan.bytes());
+    assert_eq!(
+        fs::read(dest.join("Resources/notes.txt")).unwrap(),
+        b"author"
+    );
+    assert_eq!(
+        plan.game_id(),
+        &load_project(&dest.join("project.xgc")).unwrap().game_id
+    );
+}
+
+#[test]
+fn draft_guard_copy_cannot_implicitly_accept_a_conflicting_draft() {
+    let source = static_project();
+    let tmp = Scratch::new();
+    let dest = tmp.0.join("副本");
+    let mut state = EditorState::open(&source.0).unwrap();
+    state.spawn_entity("未提交").unwrap();
+    let scene = source.0.join("showcase.json");
+    let mut external = fs::read(&scene).unwrap();
+    external.push(b' ');
+    fs::write(&scene, &external).unwrap();
+    let plan = state.review_project_copy(&dest).unwrap();
+    assert!(plan.plan.scene_conflict());
+    assert!(
+        state.accept_project_copy(&plan).is_err(),
+        "未确认使用草稿就覆盖了副本中的外部改动"
+    );
+    assert!(!dest.exists() && state.is_dirty() && state.can_undo());
+    assert!(fs::read(scene).unwrap() == external);
+}

@@ -1,0 +1,192 @@
+//! 打开、重定位或创建工程时重新验证目标。仅在验证成功后保存原场景，最后整体替换会话。
+use super::draft::SaveTarget;
+use crate::EditorState;
+use std::path::{Path, PathBuf};
+use xgc_base::GameId;
+use xgc_store::ProjectSession;
+use xgc_world::World;
+mod collect;
+
+pub(crate) type Preview = Result<(PathBuf, String), &'static str>;
+
+pub(crate) fn creation_target(path: &Path, first: &str) -> Preview {
+    use xgc_store::project::CreationIssue;
+    if matches!(
+        path.to_string_lossy().rsplit(['/', '\\']).next(),
+        Some("" | "." | "..")
+    ) {
+        return Err("Enter the project name.");
+    }
+    ProjectSession::preview_creation(path, first).map_err(|err| match err {
+        CreationIssue::Folder => {
+            "Choose an existing parent outside projects and releases. Check the folder name."
+        }
+        CreationIssue::Occupied => {
+            "Choose a new or empty folder. Links and existing files are protected."
+        }
+        CreationIssue::FirstScene => {
+            "Enter a single scene name without folders or a prefab suffix."
+        }
+    })
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) enum Template {
+    #[default]
+    Empty,
+    Demo,
+    Collect,
+}
+
+impl Template {
+    pub(crate) fn world(self) -> Result<World, String> {
+        match self {
+            Self::Empty => Ok(World::new()),
+            Self::Demo => Ok(EditorState::demo().world),
+            Self::Collect => collect::level(),
+        }
+    }
+
+    pub(crate) fn assets(self) -> &'static [(&'static str, &'static [u8])] {
+        match self {
+            Self::Collect => collect::ASSETS,
+            _ => &[],
+        }
+    }
+}
+pub(crate) struct ProjectRequest {
+    pub path: PathBuf,
+    pub(crate) action: Action,
+}
+pub(crate) enum Action {
+    Open {
+        replaced: Option<PathBuf>,
+        identity: Box<Identity>,
+    },
+    Create {
+        first: String,
+        template: Template,
+    },
+}
+
+pub(crate) fn project_kind(manifest: &Path) -> &'static str {
+    let root = manifest.parent().unwrap_or(manifest);
+    if xgc_store::project::containing_release(manifest).is_some() {
+        "Build copy"
+    } else if root.join("project.xgc.in").is_file() && root.join("files.txt").is_file() {
+        "Source project"
+    } else {
+        "Standalone"
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Identity {
+    file: PathBuf,
+    pub(crate) game: GameId,
+    pub(crate) name: String,
+    pub(crate) kind: &'static str,
+    pub(crate) entry: String,
+}
+
+impl Identity {
+    pub(crate) fn read(path: &Path) -> Result<Self, &'static str> {
+        let path = if path.is_dir() {
+            path.join("project.xgc")
+        } else {
+            path.to_owned()
+        };
+        let file = path.canonicalize().map_err(|_| "Missing")?;
+        if file.file_name().is_none_or(|n| n != "project.xgc") {
+            return Err("Invalid");
+        }
+        let data = xgc_store::load_project(&file).map_err(|_| "Invalid")?;
+        Ok(Self {
+            kind: project_kind(&file),
+            file,
+            name: data.name,
+            game: data.game_id,
+            entry: data.scene_catalog.entry_scene,
+        })
+    }
+
+    pub(crate) fn open(&self, path: &Path) -> Result<EditorState, String> {
+        let next = EditorState::open(path).map_err(|_| {
+            "Could not load the startup scene. Check the project and its dependencies."
+        })?;
+        let session = next
+            .project
+            .as_ref()
+            .ok_or("Expected a project manifest.")?;
+        let manifest = session.manifest();
+        if self.game != manifest.game_id
+            || self.name != manifest.name
+            || self.entry != manifest.scene_catalog.entry_scene
+            || self.file != session.manifest_path()
+            || self.kind != project_kind(session.manifest_path())
+        {
+            return Err("Project changed. Cancel and review the location.".into());
+        }
+        Ok(next)
+    }
+
+    pub(crate) fn verify(&self, path: &Path) -> Result<(), String> {
+        if Self::read(path).as_ref() != Ok(self) {
+            return Err("Project changed. Refresh and review the location.".into());
+        }
+        Ok(())
+    }
+}
+
+impl ProjectRequest {
+    pub(crate) fn open_clean(&self, state: &mut EditorState) -> Result<(), String> {
+        if state.is_dirty() {
+            return Err("Review unsaved changes first.".into());
+        }
+        self.execute(state, None)
+    }
+
+    pub(super) fn execute(
+        &self,
+        state: &mut EditorState,
+        save: Option<SaveTarget<'_>>,
+    ) -> Result<(), String> {
+        if state.is_playing() {
+            return Err("Stop Play before switching projects".into());
+        }
+        let path = &self.path;
+        let next = match &self.action {
+            Action::Open { identity, .. } => {
+                identity.verify(path)?;
+                if !path.is_dir() && path.file_name().is_none_or(|name| name != "project.xgc") {
+                    return Err("Choose a project folder or project.xgc".into());
+                }
+                // 先验证目标。保存后重新打开，以免再次选择当前工程时载入旧草稿。
+                let mut next = identity.open(path)?;
+                if let Some(draft) = save {
+                    state.save_draft(draft)?;
+                    next = identity.open(path)?;
+                }
+                next
+            }
+            Action::Create { first, template } => {
+                // 不能因目标在确认期间被占用，先把原场景落盘。确认时还要核对解析后的父目录。
+                if creation_target(path, first)?.0 != *path {
+                    return Err("Folder changed. Review the new location.".into());
+                }
+                let world = template.world()?;
+                if let Some(draft) = save {
+                    state.save_draft(draft)?;
+                }
+                let project = ProjectSession::create(path, first, &world, template.assets())
+                    .map_err(|_| {
+                        "Could not create project. Check permissions and folder contents."
+                    })?;
+                EditorState::open(project.manifest_path())?
+            }
+        };
+        *state = next;
+
+        Ok(())
+    }
+}

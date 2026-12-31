@@ -74,66 +74,6 @@ fn same_length_asset_replacement_must_be_reviewed_again() {
 }
 
 #[test]
-fn inventory_matches_exact_saved_bytes_and_excludes_user_data() {
-    use xgc_store::project::CopyKind;
-    let source = static_project();
-    let tmp = Scratch::new();
-    let dest = tmp.0.join("副本");
-    let mut state = EditorState::open(&source.0).unwrap();
-    state.spawn_entity("草稿").unwrap();
-    for path in [
-        "Resources/notes.txt",
-        "Saves/slot.bin",
-        "target/release.txt",
-        ".git/HEAD",
-        "notes.txt",
-    ] {
-        let file = source.0.join(path);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, "author").unwrap();
-    }
-    let plan = state.review_project_copy(&dest).unwrap();
-    assert!(!dest.exists());
-    assert_ne!(
-        plan.game_id(),
-        &load_project(&source.0.join("project.xgc")).unwrap().game_id
-    );
-    assert_eq!(
-        plan.entries()
-            .filter(|(_, kind, _)| *kind == CopyKind::Draft)
-            .count(),
-        1
-    );
-    for skipped in ["Saves", "target", ".git", "notes.txt"] {
-        assert!(plan
-            .entries()
-            .any(|(p, kind, _)| p == Path::new(skipped) && kind == CopyKind::Skip));
-    }
-    state.accept_project_copy(&plan).unwrap();
-    let mut sum = 0;
-    for (path, kind, bytes) in plan.entries() {
-        let file = dest.join(path);
-        match kind {
-            CopyKind::Skip => assert!(!file.exists()),
-            CopyKind::Folder => assert!(file.is_dir()),
-            _ => {
-                assert_eq!(fs::metadata(&file).unwrap().len(), bytes, "{file:?}");
-                sum += bytes;
-            }
-        }
-    }
-    assert_eq!(sum, plan.bytes());
-    assert_eq!(
-        fs::read(dest.join("Resources/notes.txt")).unwrap(),
-        b"author"
-    );
-    assert_eq!(
-        plan.game_id(),
-        &load_project(&dest.join("project.xgc")).unwrap().game_id
-    );
-}
-
-#[test]
 fn changed_draft_or_new_destination_must_not_commit_a_stale_review() {
     let source = static_project();
     let tmp = Scratch::new();
@@ -180,4 +120,16 @@ fn choose_a_copy_parent_without_writing_or_overwriting_the_current_path() {
         ui.app.state.project_root().unwrap().canonicalize().unwrap(),
         target.canonicalize().unwrap()
     );
+}
+
+#[test]
+fn draft_guard_reopening_the_same_project_invalidates_an_old_copy() {
+    let source = static_project();
+    let tmp = Scratch::new();
+    let dest = tmp.0.join("副本");
+    let mut ui = HierarchyUi::with_state(EditorState::open(&source.0).unwrap(), 1440);
+    preview(&mut ui, &dest);
+    ui.app.state = EditorState::open(&source.0).unwrap();
+    click(&mut ui, "Save and Switch");
+    assert!(!dest.exists(), "重开后仍能执行旧工程副本计划");
 }

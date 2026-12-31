@@ -103,20 +103,9 @@ impl Location {
         let project = state.project.as_ref()?;
         let root = project.manifest_path().parent()?;
         Some(Self {
-            kind: Self::kind(project.manifest_path()),
+            kind: crate::scene_ops::project::project_kind(project.manifest_path()),
             path: display_path(root),
         })
-    }
-
-    pub(super) fn kind(manifest: &Path) -> &'static str {
-        let root = manifest.parent().unwrap_or(manifest);
-        if xgc_store::project::containing_release(manifest).is_some() {
-            "Build copy"
-        } else if root.join("project.xgc.in").is_file() && root.join("files.txt").is_file() {
-            "Source project"
-        } else {
-            "Standalone"
-        }
     }
 
     pub(super) fn reveal(&self) -> Result<(), String> {
