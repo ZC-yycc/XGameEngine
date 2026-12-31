@@ -1,7 +1,7 @@
 //! 资源行、目录树、资源标识和计数来自同一次显式扫描。界面传回当次可见行的标识，不能拿行号查另一份文件清单。
 use super::{
     listing::{parent, Filter, Listing},
-    AssetEntry, AssetKind, Scan,
+    previews, AssetEntry, AssetKind, Scan,
 };
 use crate::{
     resource_ops::{
@@ -79,6 +79,7 @@ pub struct Browser {
     project: Arc<()>,
     view: Arc<()>,
     index: Index,
+    previews: previews::Cache,
     selected: Option<String>,
     source: Option<String>,
     folder: String,
@@ -97,6 +98,7 @@ impl Browser {
             project: state.project_context.clone(),
             view: Arc::new(()),
             index: Index::read(state)?,
+            previews: previews::Cache::default(),
             selected: None,
             source: None,
             folder: String::new(),
@@ -134,6 +136,7 @@ impl Browser {
     pub fn refresh(&mut self, state: &EditorState) -> Result<(), String> {
         self.check(state)?;
         Arc::make_mut(&mut self.view);
+        self.previews = previews::Cache::default();
         let next = Index::read(state)?;
         let lost = |path: &String| {
             next.find(path).is_none() || !self.index.library.same_identity(&next.library, path)
@@ -167,6 +170,32 @@ impl Browser {
     pub fn row(&self, position: usize) -> Option<&AssetEntry> {
         let list = &self.index.list;
         list.files.get(*list.rows.get(position)?)
+    }
+
+    /// visible 是按当前筛选结果计算的可见区间，列表和卡片都使用相同的行。
+    pub fn prepare_thumbnails(
+        &mut self,
+        state: &EditorState,
+        visible: std::ops::Range<usize>,
+        pass: &previews::Pass,
+    ) -> Result<(), &'static str> {
+        self.check(state)?;
+        let root = state.project_root().ok_or("Open a project first.")?;
+        let list = &self.index.list;
+        let rows = list.rows.get(visible).ok_or(STALE)?;
+        self.previews.prepare(root, &list.files, rows, pass);
+        Ok(())
+    }
+
+    /// 没有结果时画资源类型图标。读取时仍须确认当前工程和行，禁止把上次搜索的结果贴到新行。
+    pub fn thumbnail(
+        &self,
+        state: &EditorState,
+        hit: &Hit,
+    ) -> Result<Option<&previews::ResultTile>, &'static str> {
+        self.check(state)?;
+        self.target(hit)?;
+        Ok(self.previews.get(self.index.list.rows[hit.row]))
     }
 
     pub fn suffix(&self, position: usize) -> Option<&str> {

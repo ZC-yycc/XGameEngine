@@ -771,6 +771,12 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project 
 - 在带 2010 个填充文件的工程里选中筛选后的材质。清空筛选应返回它的实际行，没换选择时恢复原位置。连同元数据一起移动后刷新，旧路径和选择失效，原 GUID 指向新路径。
 - 分别核对脚本追加、替换、音频改绑和材质改绑。错误类型、损坏音频、语法错误、过期或被隐藏的行都不能写字段。切换收藏前重查偏好，禁止覆盖损坏或有外部变动的文件。
 
+用 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib assets_ops::previews::` 核对[缩略图回归](../../crates/xgc-editor/src/assets_ops/previews/capture.rs)。
+
+- 等后台读完红色材质，先将其改成蓝色再刷新。只允许收到蓝色。换工程、重开原目录和筛选到另一行时也要检查旧结果归属。
+- 交互帧每次至多派发一个可见项。四张材质共用一次截图的三秒期限。用可控通道复现超时、迟到和断开，超时后不得继续派发。单屏超过 96 项时保留可见项，滚动后淘汰屏外项。
+- 修复损坏的 Box 后刷新，核对 168 × 108 投影的背景、覆盖和像素。移走 Fox.bin 再放回，复核缺失路径和恢复。另在带 Ground 的临时工程新增 2100 项，清除筛选后复核 Concrete 的色块、原路径与引用。对照工程文件清单、摘要和修改时间。
+
 以下为 UI19、UI20 接入实窗后的验收。在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。
 
 ```powershell
@@ -778,7 +784,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 ```
 
 - 按[同机互斥](../../../tools/README.md#同机验证互斥)单独取得 `Measure` 锁后，在仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored --nocapture asset_browser_steady_query_cost`，核对固定检索的百次重绘输出。
-- 比较三档 `cards`、`list`、`paths` 和 `same`。分别点击 Components 和 Scripts 下的 Spinner.lua，确认完整选择路径。检查模型缩略图、材质基色、不同工程同名材质、损坏后刷新与右键目标。
+- 比较三档 `cards`、`list`、`paths` 和 `same`。分别点击 Components 和 Scripts 下的 Spinner.lua，确认完整选择路径。检查模型缩略图、材质基色、不同工程同名材质、损坏后刷新与右键目标。另用四份基色为 `(0.2, 0.4, 0.8, 1.0)` 的材质检查 1440 × 900 截图，在四张可见卡片内合计检查 RGB 三通道分别落在 122–126、168–172、229–233 的像素，须超过 3500 个。
 - 对照 `tree`、`resources`、`bottom`、`side`。核对目录收藏、前进后退、最大化后恢复、窄栏筛选和结果计数。另测收藏重启和损坏保护、移除目录后刷新、筛选后未换选择时逐像素恢复滚动位置。比较只读工程摘要与修改时间。
 - 在 XGame 副本增加 2,100 个文件，对照三档 `filtered`、`revealed`、`tiles`、`reference`。搜索末尾 Concrete.mat，清空后列表和网格都应保留该材质并显示 Ground 引用。另用临时工程整体移动材质与元数据，刷新后用原 GUID 核对新路径，旧位置和选择必须失效。
 - 更换后按下文的[材质](#材质绑定与引用定位)、[模型](#模型绑定与几何复验)、[脚本](#脚本挂载与切场)及音频用例复验反查、取消、应用、撤销和保存。每个 `XGC_*_OUTPUT` 均使用独立已存在的空目录。
