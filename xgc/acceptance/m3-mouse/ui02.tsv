@@ -246,7 +246,7 @@ Inspector	通用	UI18	用向上键调整浮动幅度并保存重开	插件声明
 Inspector	通用	UI18	按文档、单位和声明搜索，查看其他组件与未使用状态	插件声明与实例	返回时保留草稿与搜索	app::inspector::tests::project_parity::project_plugins::plugin_field_documentation_and_source_keep_the_search_and_draft	UI18 待接新入口	properties::plugins::tests::registry_tracks_owner_fields_and_only_current_instances，待验新入口
 Inspector	通用	UI18	复制两个长路径和拒载原文	插件声明与实例	不改变授权与撤销历史	app::inspector::tests::project_parity::project_plugins::plugin_reason_and_long_paths_are_readable_and_copy_exactly	UI18 待接新入口	properties::plugins::tests::rejection_report_rechecks_original_files_without_changing_permission，待验新入口
 Inspector	通用	UI18	按清单归属浏览组件并重验全部文件	插件声明与实例	其他库出错也须拒绝，恢复后允许再验	app::inspector::tests::project_parity::project_plugins::plugin_source_uses_owning_declaration_and_refresh_checks_the_whole_project	UI18 待接新入口	properties::plugins::tests::registry_tracks_owner_fields_and_only_current_instances，待验新入口
-Inspector	通用	UI18	检查器与 MCP 编辑相同插件字段并核对存盘字节	插件声明与实例	拒载不改草稿，撤销和重做各一步	app::inspector::tests::project_parity::project_plugins::registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll	UI18 待接新入口	待验检查器与 MCP 编辑相同插件字段并核对存盘字节
+Inspector	通用	UI18	检查器与 MCP 编辑相同插件字段并核对存盘字节	插件声明与实例	拒载不改草稿，撤销和重做各一步	app::inspector::tests::project_parity::project_plugins::registered_plugin_inspector_and_mcp_save_identical_scene_bytes_without_a_dll	FieldTransaction::commit，UI18 待接界面	properties::parity::registered_plugin_field_and_mcp_save_identical_scene_bytes_without_a_dll，拖动待验
 PrefabReview	通用	UI20	修改草稿或关闭复核窗口，原确认失效	来源、实例及共享场景	重新预览后才可提交	app::hierarchy_tests::apply::changing_the_draft_or_closing_the_window_abandons_preview	UI20 待接新入口	prefab_ops::tests::stale_review_never_uses_a_reopened_or_reselected_target，待验新入口
 PrefabReview	通用	UI20	预览后外部改写来源，确认被拒绝	来源、实例及共享场景	保留外部编辑和当前草稿	app::hierarchy_tests::apply::confirmation_never_replans_over_an_external_edit	UI20 待接新入口	prefab_ops::tests::conflicts_never_substitute_a_new_plan_or_recover_in_preview，待验新入口
 PrefabReview	通用	UI20	预览字段后新增共享实例，拒绝原确认	来源、实例及共享场景	重新核对影响范围再提交	app::hierarchy_tests::apply::field_apply_rejects_a_new_shared_instance_created_after_the_preview	UI20 待接新入口	prefab_ops::tests::conflicts_never_substitute_a_new_plan_or_recover_in_preview，待验新入口
@@ -281,7 +281,7 @@ Toolbar	通用	UI20	从放置副本将结构覆盖与脚本顺序写回来源	�
 Toolbar	通用	UI20	在原生工程放置、编辑并保存实例	预制体、工程清单和场景	只改当前场景和领号清单	app::toolbar::tests::toolbar_prefab_edit_native_project	Prepared::place 与 Review::commit，UI20 待接界面	m3-apply/verify.py 三端逐字节一致，工具栏待验
 Toolbar	通用	UI20	工具栏放置子树后选中实例根	预制体、工程清单和场景	一次撤销移除整棵子树	app::toolbar::tests::toolbar_prefab_placement_is_one_edit	UI20 待接新入口	prefab_ops::tests::precise_coordinates_and_surface_snap_preserve_one_placement_transaction，待验新入口
 Toolbar	通用	UI20	拒绝没有根变换的预制体	预制体、工程清单和场景	不得写入不完整实例	app::toolbar::tests::toolbar_prefab_placement_without_transform_is_rejected	UI20 待接新入口	待验拒绝没有根变换的预制体
-Toolbar	通用	UI20	在写回副本还原另一实例并核对结构和脚本	预制体、工程清单和场景	只改场景，不改来源	app::toolbar::tests::toolbar_prefab_revert_native_project	UI20 待接新入口	待验在写回副本还原另一实例并核对结构和脚本
+Toolbar	通用	UI20	在写回副本还原另一实例并核对结构和脚本	预制体、工程清单和场景	只改场景，不改来源	app::toolbar::tests::toolbar_prefab_revert_native_project	EditorState::revert_selected_prefab，UI20 待接界面	m3-apply/verify.py 运行 revert_pillar_native_project，三端保存一致，工具栏待验
 PrefabReview	通用	UI20	三档查看事件变体的绑定和影响范围	来源、实例及共享场景	预览不提交	app::hierarchy_tests::apply::events::variant_event_at_three_widths	UI20 待接 Core 与新入口	待验三档查看事件变体的绑定和影响范围
 PrefabReview	通用	UI20	确认前核对事件变体绑定	来源、实例及共享场景	取消不写入来源	app::hierarchy_tests::apply::events::variant_event_preview_shows_binding_before_commit	UI20 待接 Core 与新入口	待验确认前核对事件变体绑定
 PrefabReview	通用	UI20	预览时指出事件变体绑定冲突	来源、实例及共享场景	阻止确认并保留原文件	app::hierarchy_tests::apply::events::variant_event_preview_stops_conflict_before_confirm	UI20 待接 Core 与新入口	待验预览时指出事件变体绑定冲突
@@ -845,7 +845,7 @@ Inspector	原有	UI18	切换形状保留未用字段	形状、半径和半尺寸
 Inspector	原有	UI18	尺寸显示消除浮点噪声并保留合法零值	尺寸文本与胶囊半高	格式化不写回	app::hierarchy_tests::physics::show_size_without_float_noise_and_keep_valid_capsule_zero	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	检索和折叠组件后仍可编辑	字段筛选与值	折叠不改值	app::hierarchy_tests::property_search_and_folding_preserve_the_editable_values	UI18 待接新入口	待验新入口
 Inspector	原有	UI18	嵌套内置字段可查看说明	反射字段路径和帮助	只读元数据	app::inspector::help::inspector_mixed_builtin_field_help_covers_nested_fields	无头操作，UI18 待接界面	properties::help::inspector_mixed_builtin_field_help_covers_nested_fields 通过，界面待验
-Inspector	原有	UI18	在原生工程对照属性还原和 MCP 操作	实例字段、预制体来源	撤销恢复原值	app::inspector::tests::project_parity::inspector_prefab_field_revert_matches_mcp_in_a_native_project	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	在原生工程对照属性还原和 MCP 操作	实例字段、预制体来源	撤销恢复原值	app::inspector::tests::project_parity::inspector_prefab_field_revert_matches_mcp_in_a_native_project	Details::open 与 apply，UI18 待接界面	properties::parity::nested_prefab_field_revert_matches_mcp_in_a_native_project，另验来源变化拒绝提交，菜单待验
 Import	原有	UI19	只重烘变化的输入并导出独立模型	源模型、材质、缓冲和产物	拒绝输入变化或覆盖文件	app::asset_import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh	UI19 待接新入口	assets_ops::import::tests::asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh，待验新入口
 Content Browser	原有	UI19	展开、刷新缓存并点选预制体	资源清单与浏览选择	场景保持不变	app::assets_panel::tests::assets_expand_cache_refresh_and_prefab_selection_do_not_edit_the_scene	UI19 待接新入口	待验新入口
 Content Browser	原有	UI19	完整扫描并按相同顺序列出内容	目录和文件索引	扫描不创建文件	app::assets_panel::tests::assets_scan_is_complete_deterministic_and_read_only	UI19 待接新入口	待验新入口

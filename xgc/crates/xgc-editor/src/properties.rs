@@ -16,6 +16,8 @@ pub mod methods;
 pub mod plugins;
 
 #[cfg(test)]
+mod parity;
+#[cfg(test)]
 mod structure_tests;
 #[cfg(test)]
 mod tests;

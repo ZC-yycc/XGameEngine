@@ -35,6 +35,10 @@
 
 在仓库根目录运行 [verify.py](verify.py)。工具链需要 MSVC Cargo 和 Python 3。脚本只在新建目录内复制项目、放置第二个 Pillar 和编辑资产，并比较[无头编辑命令](../../crates/xgc-editor/tests/prefab_apply.rs)、MCP、JSON-RPC 三种入口的项目清单、场景、资产、侧车文件摘要。重复提交须幂等。父子变换复验另取三个副本，按顺序平移、旋转、缩放实体 13，核对后代变换和保存后的完整场景。直接拿未放置的工程运行变换测试会因起始修订为 0 失败。必须由本脚本实际放置、撤销、重做和保存得到修订 1，禁止手改修订。可用 `--project` 指定已准备的独立副本。
 
+整树还原从两轮写回后的修订 8 另取三份副本。Editor 锁定写回方 40，选中 23，按根 22 还原。成员 22–24 对应来源 36–38，23 增加顺序为 Spinner、Jumper 的脚本。除三成员修订号和这一个组件，实体与全局变换均保持原值。撤销后回到未修改状态，重做、保存、重开后与修订 9 的预期世界一致。两种协议另验只读预览和重复提交只记一次历史。`report.json` 的 `revert` 段记录三份工程的文件摘要。只有场景可以变化。
+
+在同机 `Cpu` 锁内从仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib properties::parity::`，核对[属性与 MCP](../../crates/xgc-editor/src/properties/parity.rs)。嵌套字段还原只改 `events[0].time`，来源变更须拒绝已打开的预览。Windows 另验插件字段编辑、重复输入、无授权拒载、撤销与重做。测试用当前反射注册表和隔离工程，不执行原生库。
+
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 & '.\一键构建.cmd' -PrepareProject

@@ -244,3 +244,85 @@ fn structural_apply_native_project() {
         saved.next_id
     );
 }
+
+#[test]
+#[ignore = "需 XGC_PREFAB_REVERT_PROJECT 指向已两轮写回的临时 XGame 副本"]
+fn revert_pillar_native_project() {
+    let project = PathBuf::from(std::env::var_os("XGC_PREFAB_REVERT_PROJECT").unwrap());
+    let mut state = EditorState::open(&project).unwrap();
+    let scene = state.path().unwrap().to_owned();
+    let scene_bytes = std::fs::read(&scene).unwrap();
+    let sources = || {
+        [
+            PILLAR_PREFAB,
+            "Prefabs/Pillar.prefab.json.meta",
+            "project.xgc",
+        ]
+        .map(|file| std::fs::read(project.join(file)).unwrap())
+    };
+    let originals = sources();
+    let before = state.world().world_data();
+    assert_eq!(
+        (before.revision, before.next_id, before.entities.len()),
+        (8, 42, 27)
+    );
+
+    // 写回来自第二棵树。属性面板仍锁住它，工具栏命令只应还原当前选中的第一棵树。
+    let id = EntityId::from_raw;
+    state.select(Some(id(40)));
+    state.toggle_inspector_pin();
+    state.select(Some(id(23)));
+    assert_eq!(state.inspected(), Some(id(40)));
+    let world = state.world();
+    let root = world.key(id(22)).unwrap();
+    assert!(world.get::<Parent>(root).is_none());
+    assert_eq!(
+        world.get::<Transform>(root).unwrap().position,
+        [-9., 0.5, 0.]
+    );
+    assert!(world.get::<Script>(world.key(id(23)).unwrap()).is_none());
+    let scripts = world.get::<Script>(world.key(id(40)).unwrap()).unwrap();
+    assert_eq!(scripts.paths, ["Scripts/Spinner.lua", "Scripts/Jumper.lua"]);
+
+    // 整树成员各更新一次修订。除 23 增加脚本，连同父链、派生变换、来源标记和另一实例均应原样保留。
+    let mut expected = before.clone();
+    expected.revision += 1;
+    for n in 22..=24 {
+        let row = expected
+            .entities
+            .iter_mut()
+            .find(|row| row.id == id(n))
+            .unwrap();
+        row.revision = expected.revision;
+        if n == 23 {
+            row.components
+                .push(xgc_world::ComponentData::from_component(scripts));
+            row.components
+                .sort_by_key(|component| component.component.0);
+        }
+    }
+    assert_eq!(state.revert_selected_prefab().unwrap(), 3);
+    assert_eq!(state.selected(), Some(id(23)));
+    assert_eq!(state.inspected(), Some(id(40)));
+    assert_eq!(state.world().world_data(), expected);
+    assert!(state.is_dirty() && state.can_undo() && !state.can_redo());
+    assert_eq!(std::fs::read(&scene).unwrap(), scene_bytes);
+    assert_eq!(sources(), originals);
+
+    assert!(state.undo().unwrap());
+    assert_eq!(state.world().world_data(), before);
+    assert!(!state.is_dirty() && !state.can_undo() && state.can_redo());
+    assert!(state.redo().unwrap());
+    assert_eq!(state.world().world_data(), expected);
+    assert_eq!(std::fs::read(&scene).unwrap(), scene_bytes);
+    assert_eq!(sources(), originals);
+
+    state.save().unwrap();
+    assert!(!state.is_dirty());
+    assert_eq!(load_world(&scene).unwrap(), expected);
+    assert_eq!(
+        EditorState::open(&project).unwrap().world().world_data(),
+        expected
+    );
+    assert_eq!(sources(), originals);
+}

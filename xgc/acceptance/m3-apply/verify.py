@@ -1,4 +1,4 @@
-"""从同一原生项目运行编辑命令、MCP 和 JSON-RPC 的两轮结构 Apply。输出目录必须是新目录。"""
+"""从同一原生项目运行编辑命令、MCP 和 JSON-RPC 的两轮结构 Apply、整树 Revert 和父子变换。输出目录必须是新目录。"""
 
 import argparse
 import hashlib
@@ -140,6 +140,56 @@ def protocol(project, mode):
     return {"methods": len(names), "rounds": proofs}
 
 
+def check_project(out, mode, project, saved):
+    check = run(out, "check-" + mode, [CLI, "check", project])
+    assert "problems=0" in check and "check: OK" in check and saved == digests(project)
+    return check.strip().splitlines()
+
+
+def revert_parity(base, out):
+    """从第二实例写回后的同一工程出发，选第一实例的子节点还原。"""
+    out.mkdir()
+    before = digests(base)
+    results = {}
+    for mode in ("editor", "mcp", "serve"):
+        project = out / mode
+        shutil.copytree(base, project)
+        if mode == "editor":
+            edit(out, "revert_pillar_native_project", XGC_PREFAB_REVERT_PROJECT=str(project))
+        else:
+            with session(project, mode) as (call, names):
+                method = "edit.plan_prefab_revert"
+                assert (method.replace(".", "_") if mode == "mcp" else method) in names
+                scene = str(project / SCENE)
+                loaded = call("world.load", path=scene)
+                assert loaded == {"entities": 27, "revision": 8, "next_entity_id": "42"}, loaded
+                initial = call("world.snapshot")
+                plan = call(method, entity="23")
+                assert plan["valid"] and plan["root"] == "22" and plan["base_revision"] == 8, plan
+                assert plan["entities"] == [{"source_id": str(36 + i), "entity": str(22 + i)}
+                                             for i in range(3)], plan
+                assert plan["commands"] == 3
+                assert [(row["kind"], row["entity"]) for row in plan["preview"]] == [
+                    ("replace", "22"), ("replace", "23"), ("replace", "24")], plan
+                assert call("world.snapshot") == initial and call("engine.history")["count"] == 0
+                assert digests(project) == before
+                params = dict(plan_id=plan["plan_id"], base_revision=8, idempotency_key="revert-pillar")
+                receipt = call("edit.apply", **params)
+                assert receipt["revision"] == 9 and len(receipt["inverse"]) == 3, receipt
+                applied = call("world.snapshot")
+                assert call("edit.apply", **params) == receipt
+                assert call("world.snapshot") == applied
+                assert call("engine.history")["count"] == 1
+                assert call("world.validate")["valid"] and digests(project) == before
+                assert call("world.save", path=scene)["revision"] == 9
+        results[mode] = digests(project)
+        assert [k for k in FILES if before[k] != results[mode][k]] == [SCENE]
+        check_project(out, mode, project, results[mode])
+    assert results["editor"] == results["mcp"] == results["serve"], results
+    assert digests(base) == before
+    return results
+
+
 def transform_parity(base, out):
     """在已放好第二个实例的 revision 1 上单独测父子变换，三端都从同一份副本开始。"""
     out.mkdir()
@@ -203,12 +253,12 @@ def main():
         else:
             record = protocol(project, mode)
         final = digests(project)
-        check = run(out, "check-" + mode, [CLI, "check", project])
-        assert "problems=0" in check and "check: OK" in check and final == digests(project)
+        check = check_project(out, mode, project, final)
         assert [k for k in FILES if initial[k] != final[k]] == [SCENE, ASSET]
-        report[mode] = {**record, "final": final, "check": check.strip().splitlines()}
+        report[mode] = {**record, "final": final, "check": check}
     assert report["mcp"] == report["serve"]
     assert report["editor"]["final"] == report["mcp"]["final"]
+    report["revert"] = revert_parity(out / "editor", out / "revert")
     report["transform"] = transform_parity(base, out / "transform")
     assert initial == digests(base)
     text = json.dumps(report, ensure_ascii=False, indent=2)
