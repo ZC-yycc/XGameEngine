@@ -715,15 +715,19 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --incl
 
 ## 模型和材质导入
 
-沿用[资源目录与缩略图](#资源目录与缩略图)的三档环境和串行设置。在仓库根目录运行以下命令。
+从仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib assets_ops::import::`。使用临时工程，检查[单批导入](../../crates/xgc-editor/src/assets_ops/import/tests.rs)与[连续操作](../../crates/xgc-editor/src/assets_ops/import/tests/session.rs)。
+
+- 第一项完成时取消和整批完成后未接收时取消，都不能留下部分结果。保留上批统计。上一轮排队的取消和清缓存不能影响新任务。
+- 两份工程放入相同的 Fox 与 Wood。切换工程或重开同一目录时丢弃旧预览、选项、统计及导出路径。刷新后拒绝旧操作，选中的未导入源被移除时不得改选首项。同一工程切场景仍能接收任务。
+- 核对 7 项构建、7 项复用、关闭动画仅重建 Fox，清缓存后保留选项。比对工程文件清单、摘要、修改时间和场景。缺失缓冲后恢复原件，重试成功前仍禁止导出。另改 Fox.bin 的首个顶点，核对单项重建、纹理、蒙皮、动画和独立读取。还要覆盖 PNG 损坏、路径越界、输入变化拒写和同名保护，见[构建次数](../../../Docs/决策记录.md#验证与测量)。
+
+UI19 接入实窗后按[三档环境](#资源目录与缩略图)复验。窗口过滤项须实际执行，不能只统计上述无窗口测试。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture assets_ops::import:: asset_import_ docked_windows_leave_room preview_boundary_
 ```
 
-[会话回归](../../crates/xgc-editor/src/assets_ops/import/tests.rs)先取消一批只完成首项的导入，再取消已完成但未接收的结果。两次都不能留下部分产物。已有缓存时取消后续导入，仍可查看上批统计并清理缓存。删除条目、重新打开同名工程、改变选项、清除缓存和已接收更新批次时，迟到的旧结果都不能写入。
-
-只读 XGame 的 `all`、`reuse`、`changed`、`narrow` 依次复核 7 项构建、7 项复用、仅 Fox 改为 0 个剪辑、右侧停靠及清缓存。检查首行、Fox、末行纵坐标分离。临时工程的 `first`、`failed`、`recovered` 检查移走缓冲后仍看到原图和 3 个剪辑，恢复后复用。另用 Fox 和 Wood 副本改一个顶点，复核[构建次数](../../../Docs/决策记录.md#验证与测量)、纹理、蒙皮、动画、独立读取、输入变化拒写和同名保护。
+只读 XGame 的 `all`、`reuse`、`changed`、`narrow` 依次复核 7 项构建、7 项复用、仅 Fox 改为 0 个剪辑、右侧停靠及清缓存。检查首行、Fox、末行纵坐标分离。临时工程的 `first`、`failed`、`recovered` 检查移走缓冲后仍看到原图和 3 个剪辑，恢复后复用。
 
 ## 资源引用分组与返回
 

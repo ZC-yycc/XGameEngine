@@ -22,41 +22,192 @@ struct Task {
 
 #[derive(Default)]
 pub struct Session {
-    pub(crate) indexed: bool,
-    pub(crate) files: Vec<String>,
-    pub(crate) items: BTreeMap<String, Item>,
-    pub(crate) selected: String,
-    pub(crate) counts: Option<Counts>,
-    pub(crate) scan_issue: Option<String>,
+    project: Option<Arc<()>>,
+    revision: Arc<()>,
+    files: Vec<String>,
+    items: BTreeMap<String, Item>,
+    selected: String,
+    counts: Option<Counts>,
+    scan_issue: Option<String>,
     task: Option<Task>,
 }
 
+/// 只读借用当前工程的清单和产物，绘制时无需复制模型或逐帧读盘。
+pub struct View<'a> {
+    pub files: &'a [String],
+    pub items: &'a BTreeMap<String, Item>,
+    pub selected: Option<&'a str>,
+    pub counts: Option<&'a Counts>,
+    pub scan_issue: Option<&'a str>,
+    pub progress: Option<(usize, usize)>,
+    revision: &'a Arc<()>,
+}
+
+/// 捕获点击时的源路径或整个批次。选择、参数、导出路径、清单或任务变化后失效。
+pub struct Target {
+    revision: Arc<()>,
+    path: Option<String>,
+}
+
+impl View<'_> {
+    pub fn all(&self) -> Target {
+        Target {
+            revision: self.revision.clone(),
+            path: None,
+        }
+    }
+
+    pub fn source(&self, path: &str) -> Result<Target, &'static str> {
+        if !self.items.contains_key(path) {
+            return Err("Source unavailable. Refresh the list.");
+        }
+        Ok(Target {
+            revision: self.revision.clone(),
+            path: Some(path.to_owned()),
+        })
+    }
+
+    pub fn selection(&self) -> Result<Target, &'static str> {
+        self.source(self.selected.ok_or("Select a source first.")?)
+    }
+}
+
+const STALE: &str = "Import details changed. Select the source again.";
+
 impl Session {
-    pub fn progress(&self) -> Option<(usize, usize)> {
+    fn owns(&self, state: &EditorState) -> bool {
+        self.project
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(p, &state.project_context))
+    }
+
+    fn root<'a>(&self, state: &'a EditorState) -> Result<&'a Path, &'static str> {
+        if !self.owns(state) {
+            return Err("Project changed. Refresh Asset Import.");
+        }
+        if state.is_playing() {
+            return Err("Stop Play to import assets.");
+        }
+        state.project_root().ok_or("Open a project first.")
+    }
+
+    pub fn view(&self, state: &EditorState) -> Result<View<'_>, &'static str> {
+        self.root(state)?;
+        Ok(View {
+            files: &self.files,
+            items: &self.items,
+            selected: (!self.selected.is_empty()).then_some(self.selected.as_str()),
+            counts: self.counts.as_ref(),
+            scan_issue: self.scan_issue.as_deref(),
+            progress: self.progress(),
+            revision: &self.revision,
+        })
+    }
+
+    pub fn select(&mut self, state: &EditorState, target: &Target) -> Result<(), &'static str> {
+        self.root(state)?;
+        let path = target.path.as_deref().ok_or(STALE)?;
+        if !Arc::ptr_eq(&target.revision, &self.revision) || !self.items.contains_key(path) {
+            return Err(STALE);
+        }
+        if self.selected != path {
+            Arc::make_mut(&mut self.revision);
+            self.selected = path.to_owned();
+        }
+        Ok(())
+    }
+
+    fn check<'a>(&self, state: &'a EditorState, target: &Target) -> Result<&'a Path, &'static str> {
+        let root = self.root(state)?;
+        if self.task.is_some() {
+            return Err("An import is already running.");
+        }
+        if !Arc::ptr_eq(&target.revision, &self.revision)
+            || target.path.as_ref().is_some_and(|p| *p != self.selected)
+        {
+            return Err(STALE);
+        }
+        Ok(root)
+    }
+
+    fn edit(&mut self, state: &EditorState, target: &Target) -> Result<&mut Item, &'static str> {
+        self.check(state, target)?;
+        let path = target.path.as_ref().ok_or(STALE)?;
+        let item = self.items.get_mut(path).ok_or(STALE)?;
+        Arc::make_mut(&mut self.revision);
+        Ok(item)
+    }
+
+    pub fn include_animations(
+        &mut self,
+        state: &EditorState,
+        target: &Target,
+        include: bool,
+    ) -> Result<(), &'static str> {
+        if !self.selected.to_ascii_lowercase().ends_with(".gltf") {
+            return Err("Select a glTF source to change animation options.");
+        }
+        let item = self.edit(state, target)?;
+        if item.skip_clips == include {
+            item.invalidate();
+            item.skip_clips = !include;
+        }
+        Ok(())
+    }
+
+    pub fn set_destination(
+        &mut self,
+        state: &EditorState,
+        target: &Target,
+        path: String,
+    ) -> Result<(), &'static str> {
+        self.edit(state, target)?.destination = path;
+        Ok(())
+    }
+
+    pub fn export(&self, state: &EditorState, target: &Target) -> Result<(), String> {
+        let root = self.check(state, target)?;
+        let path = target.path.as_ref().ok_or(STALE)?;
+        let item = self.items.get(path).ok_or(STALE)?;
+        library::export(root, path, item, Path::new(&item.destination))
+    }
+
+    fn progress(&self) -> Option<(usize, usize)> {
         self.task
             .as_ref()
             .map(|t| (t.completed.load(Ordering::Relaxed), t.total))
     }
 
-    pub fn cancel(&mut self) {
-        self.task = None;
+    fn check_batch(&self, state: &EditorState, batch: &Target) -> Result<(), &'static str> {
+        self.root(state)?;
+        if batch.path.is_some() || !Arc::ptr_eq(&batch.revision, &self.revision) {
+            return Err(STALE);
+        }
+        Ok(())
+    }
+
+    pub fn cancel(&mut self, state: &EditorState, batch: &Target) -> Result<(), &'static str> {
+        self.check_batch(state, batch)?;
+        self.task.take().ok_or("No import is running.")?;
+        Arc::make_mut(&mut self.revision);
+        Ok(())
     }
 
     pub fn start(
         &mut self,
-        root: &Path,
-        all: bool,
+        state: &EditorState,
+        target: &Target,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<(), &'static str> {
-        if self.task.is_some() {
-            return Err("An import is already running.");
-        }
-        let jobs: Vec<_> = self
-            .files
-            .iter()
-            .filter(|p| all || **p == self.selected)
-            .filter_map(|p| self.items.get(p).map(|item| item.request(p)))
-            .collect();
+        let root = self.check(state, target)?;
+        let jobs: Vec<_> = match &target.path {
+            Some(path) => vec![self.items.get(path).ok_or(STALE)?.request(path)],
+            None => self
+                .items
+                .iter()
+                .map(|(path, item)| item.request(path))
+                .collect(),
+        };
         let total = jobs.len();
         if total == 0 {
             return Err("Select a source before importing.");
@@ -82,6 +233,7 @@ impl Session {
                 }
             })
             .map_err(|_| "Cannot start import worker. Try again.")?;
+        Arc::make_mut(&mut self.revision);
         self.task = Some(Task {
             rx,
             completed,
@@ -91,7 +243,12 @@ impl Session {
         Ok(())
     }
 
-    pub fn poll(&mut self) -> Result<bool, &'static str> {
+    pub fn poll(&mut self, state: &EditorState) -> Result<bool, &'static str> {
+        if !self.owns(state) {
+            *self = Self::default();
+            return Err("Project changed. Refresh Asset Import.");
+        }
+        self.root(state)?;
         let Some(task) = &self.task else {
             return Ok(false);
         };
@@ -106,13 +263,26 @@ impl Session {
             }
         };
         self.task = None;
+        Arc::make_mut(&mut self.revision);
         result
     }
-    pub fn scan(&mut self, state: &EditorState) {
-        self.cancel();
+
+    /// 只在同一工程内保留缓存和选项。切回同一目录也是新的一次打开。
+    pub fn scan(&mut self, state: &EditorState) -> Result<(), &'static str> {
+        if !self.owns(state) {
+            *self = Self::default();
+            self.project = Some(state.project_context.clone());
+        }
+        self.root(state)?;
+        self.task = None;
+        Arc::make_mut(&mut self.revision);
         let scan = state.browser_assets();
-        self.indexed = true;
-        self.scan_issue = scan.failed.map(|dir| format!("Incomplete scan   {dir}"));
+        if let Some(dir) = scan.failed {
+            self.scan_issue = Some(format!("Incomplete scan   {dir}"));
+            return Err("Cannot refresh sources. Check directory access and retry.");
+        }
+        let first = self.files.is_empty();
+        self.scan_issue = None;
         self.files = scan
             .files
             .into_iter()
@@ -127,29 +297,35 @@ impl Session {
         }
         self.items
             .retain(|k, v| v.good.is_some() || self.files.binary_search(k).is_ok());
-        self.files.extend(self.items.keys().cloned());
-        self.files.sort();
-        self.files.dedup();
-        for name in &self.files {
-            self.items.entry(name.clone()).or_default();
+        for path in self.files.drain(..) {
+            self.items.entry(path).or_default();
         }
+        self.files.extend(self.items.keys().cloned());
         if !self.selected.is_empty() && !self.items.contains_key(&self.selected) {
             self.scan_issue = Some(format!("Source unavailable   {}", self.selected));
             self.selected.clear();
         }
-        if self.selected.is_empty() && !self.files.is_empty() {
+        if first && self.selected.is_empty() && !self.files.is_empty() {
             self.selected = self.files[0].clone();
         }
+        Ok(())
     }
 
-    pub fn clear(&mut self) {
-        self.cancel();
+    pub fn clear(&mut self, state: &EditorState, batch: &Target) -> Result<(), &'static str> {
+        self.check_batch(state, batch)?;
+        if self.task.is_some() {
+            return Err("Cancel the running import before clearing the cache.");
+        }
+        self.clear_cache();
+        self.scan(state)
+    }
+
+    fn clear_cache(&mut self) {
         for item in self.items.values_mut() {
             item.invalidate();
             item.good = None;
             item.error = None;
         }
         self.counts = None;
-        self.indexed = false;
     }
 }

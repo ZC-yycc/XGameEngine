@@ -33,7 +33,7 @@ pub struct Item {
     pub good: Option<Artifact>,
 }
 
-pub struct Request {
+pub(super) struct Request {
     path: String,
     animations: bool,
     prior: Option<Key>,
@@ -41,11 +41,11 @@ pub struct Request {
 }
 
 impl Item {
-    pub fn invalidate(&mut self) {
+    pub(super) fn invalidate(&mut self) {
         Arc::make_mut(&mut self.revision);
     }
 
-    pub fn request(&self, path: &str) -> Request {
+    pub(super) fn request(&self, path: &str) -> Request {
         Request {
             path: path.into(),
             animations: !self.skip_clips,
@@ -70,7 +70,7 @@ pub struct Counts {
 }
 
 type Output = Result<Option<Artifact>, String>;
-pub struct Batch {
+pub(super) struct Batch {
     rows: Vec<(Request, Output)>,
     elapsed: Duration,
 }
@@ -101,7 +101,7 @@ impl Batch {
         })
     }
 
-    pub fn apply(self, items: &mut BTreeMap<String, Item>) -> Counts {
+    pub(super) fn apply(self, items: &mut BTreeMap<String, Item>) -> Counts {
         let mut totals = Counts {
             elapsed: self.elapsed,
             ..Default::default()
@@ -241,7 +241,7 @@ fn import(root: &Path, job: &Request) -> Output {
 }
 
 /// 另存成品前重新核对全部原文，拒绝把上次可用的预览当作本次结果。
-pub fn export(root: &Path, path: &str, item: &Item, output: &Path) -> Result<(), String> {
+pub(super) fn export(root: &Path, path: &str, item: &Item, output: &Path) -> Result<(), String> {
     let artifact = item
         .good
         .as_ref()

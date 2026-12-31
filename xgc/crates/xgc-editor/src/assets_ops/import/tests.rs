@@ -1,9 +1,10 @@
 //! 仅在临时工程副本改变源文件。
+mod session;
 use super::{
     library::{export, Batch, Counts, Item},
     Session,
 };
-use crate::scratch::Scratch;
+use crate::{fixtures::static_project, scratch::Scratch, EditorState};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -15,14 +16,25 @@ const MAT: &str = "Resources/Materials/Wood.mat";
 const BIN: &str = "Resources/Fox.bin";
 const PNG: &str = "Resources/Texture.png";
 
-fn project() -> (Scratch, PathBuf, Session) {
-    let dir = Scratch::new();
-    let root = dir.0.join("sample");
+fn copy_sources(root: &Path) {
     fs::create_dir_all(root.join("Resources/Materials")).unwrap();
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../projects/XGame");
     for path in [FOX, MAT, PNG, BIN] {
         fs::copy(sample.join(path), root.join(path)).unwrap();
     }
+}
+
+fn sources() -> (Scratch, EditorState) {
+    let dir = static_project();
+    copy_sources(&dir.0);
+    let state = EditorState::open(&dir.0).unwrap();
+    (dir, state)
+}
+
+fn project() -> (Scratch, PathBuf, Session) {
+    let dir = Scratch::new();
+    let root = dir.0.join("sample");
+    copy_sources(&root);
     let mut panel = Session::default();
     for path in [FOX, MAT] {
         panel.items.insert(path.into(), Item::default());
@@ -101,7 +113,7 @@ fn asset_import_only_rebuilds_changed_inputs_and_exports_a_standalone_mesh() {
     assert!(export(&root, FOX, &panel.items[FOX], &output).is_err());
     assert!(load_model(&output).unwrap() == edited);
     let digest = xgc_asset::content_digest(bytes);
-    panel.clear();
+    panel.clear_cache();
     assert!(panel.items[FOX].good.is_none());
     assert_eq!(run(&mut panel, &root).built, 2);
     assert_eq!(
@@ -204,36 +216,43 @@ fn cancel_after_first_output_discards_the_batch_and_skips_later_jobs() {
 
 #[test]
 fn cancel_after_worker_finishes_drops_unread_result_and_allows_retry() {
-    let (_dir, root, mut panel) = project();
-    panel.files = vec![MAT.into(), FOX.into()];
-    panel.selected = MAT.into();
+    let (_dir, state) = sources();
+    let mut panel = Session::default();
+    panel.scan(&state).unwrap();
+    let mat = panel.view(&state).unwrap().source(MAT).unwrap();
+    panel.select(&state, &mat).unwrap();
     let launch = |panel: &mut Session| {
         let (tx, rx) = std::sync::mpsc::channel();
+        let target = panel.view(&state).unwrap().selection().unwrap();
         panel
-            .start(&root, false, move || tx.send(()).unwrap())
+            .start(&state, &target, move || tx.send(()).unwrap())
             .unwrap();
-        assert!(panel.start(&root, true, || {}).is_err());
+        let all = panel.view(&state).unwrap().all();
+        assert!(panel.start(&state, &all, || {}).is_err());
         rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         assert_eq!(panel.progress(), Some((1, 1)));
     };
     launch(&mut panel);
-    panel.cancel();
-    assert!(!panel.poll().unwrap());
+    let batch = panel.view(&state).unwrap().all();
+    panel.cancel(&state, &batch).unwrap();
+    assert!(!panel.poll(&state).unwrap());
     assert!(panel.counts.is_none());
     assert!(panel.items[MAT].good.is_none());
     launch(&mut panel);
-    assert!(panel.poll().unwrap());
+    assert!(panel.poll(&state).unwrap());
     assert_eq!(panel.counts.as_ref().unwrap().built, 1);
     assert!(panel.progress().is_none() && panel.items[MAT].good.is_some());
     assert!(panel.items[FOX].good.is_none());
-    assert!(!panel.poll().unwrap());
+    assert!(!panel.poll(&state).unwrap());
 
     // 已有产物后再次导入再取消，仍能查看上批统计并清缓存。
     launch(&mut panel);
-    panel.cancel();
+    let batch = panel.view(&state).unwrap().all();
+    panel.cancel(&state, &batch).unwrap();
     assert!(panel.items[MAT].good.is_some());
     assert_eq!(panel.counts.as_ref().map(|c| c.built), Some(1));
-    panel.clear();
+    let batch = panel.view(&state).unwrap().all();
+    panel.clear(&state, &batch).unwrap();
     assert!(panel.items[MAT].good.is_none() && panel.counts.is_none());
 }
 
@@ -243,7 +262,7 @@ fn clearing_the_cache_rejects_late_reuse_without_erasing_options() {
     panel.items.get_mut(FOX).unwrap().skip_clips = true;
     assert_eq!(run(&mut panel, &root).built, 2);
     let stale = Batch::run(&root, vec![panel.items[FOX].request(FOX)]);
-    panel.clear();
+    panel.clear_cache();
     let counts = stale.apply(&mut panel.items);
     assert_eq!(
         (counts.discarded, counts.built, counts.reused, counts.failed),
