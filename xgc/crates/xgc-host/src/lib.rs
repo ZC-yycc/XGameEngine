@@ -100,7 +100,7 @@ pub struct ScriptedRunner {
     preferences_error: Option<String>,
     save_errors: Vec<String>,
     writer: save::Writer,
-    last_save: Option<Result<SaveTimes, std::sync::Arc<save::Checkpoint>>>,
+    last_save: Option<Result<SaveTimes, save::Failure>>,
     scenes: Option<scene::SceneSource>,
     scene_generation: u64,
     cells: Option<cells::CellStream>,
@@ -165,7 +165,7 @@ impl ScriptedRunner {
         Ok(frame)
     }
 
-    /// 固定步结算后可先渲染本步。若有存档，在推进下一步前调用 poll_save 确认结果。
+    /// 普通步可以和前次写入重叠。交互宿主在下一步前结算可用回执并处理失败。
     pub fn submit_step(&mut self) -> Result<u64, String> {
         // 手动单步没有新的设备采样，不能沿用上个窗口步的按住状态。
         if self.world().host_ui_input().is_some() {
@@ -183,8 +183,8 @@ impl ScriptedRunner {
     }
 
     fn advance(&mut self) -> Result<u64, String> {
-        // 未轮询的手动步也不能让下一次脚本查槽越过前一次保存。
-        if self.save_pending() {
+        // 手动调用者即使不主动结算，也不能无限堆积快照。
+        if self.save_queue_full() {
             self.wait_for_save();
             if self.last_save_succeeded() == Some(false) {
                 return Err("上一步存档失败，请先检查保存结果".into());

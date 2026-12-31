@@ -108,10 +108,12 @@ fn failed_checkpoint_stops_catch_up_until_player_decides() {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !app.awaiting_save_choice() {
         assert!(std::time::Instant::now() < deadline);
-        app.tick(Duration::from_secs(1));
+        app.settle_save(false);
         assert_eq!(app.frames, 1);
         std::thread::yield_now();
     }
+    assert_eq!(app.frames, 1);
+    app.tick(Duration::from_secs(1));
     assert_eq!(app.frames, 1);
     assert!(app.awaiting_save_choice());
     assert!(app.saved_at.is_none());

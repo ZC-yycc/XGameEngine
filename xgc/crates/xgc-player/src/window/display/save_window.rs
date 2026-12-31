@@ -169,6 +169,8 @@ fn presented_checkpoints() {
     events.run_app(&mut trace).unwrap();
     assert!(!trace.interrupted && trace.app.player.frames >= 360);
     assert!(trace.app.player.can_close());
+    assert!(trace.app.player.saved_at.is_some());
+    assert!(!trace.app.player.runner.as_ref().unwrap().save_pending());
     let timings = &trace.app.screen.as_ref().unwrap().timings;
     assert_eq!(trace.frames.len(), timings.len());
     assert_eq!(trace.app.player.save_samples.len() as u64, 300 / interval);

@@ -110,15 +110,21 @@ impl PlayerApp {
         Ok(())
     }
 
-    fn step(&mut self) -> Result<(), String> {
+    fn step(&mut self) -> Result<bool, String> {
         let Some(runner) = self.runner.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         if let Some(replay) = &mut self.replay {
             replay.state.feed(self.frames + 1, &mut self.input);
         }
         let generation = runner.scene_generation();
+        let pending = runner.save_pending();
         runner.submit_window_step(self.input_map.as_ref(), &mut self.input)?;
+        let submitted = if pending {
+            runner.save_queue_full()
+        } else {
+            runner.save_pending()
+        };
         self.frames += 1;
         if runner.scene_generation() != generation {
             self.audio.clear();
@@ -136,16 +142,20 @@ impl PlayerApp {
         } else {
             self.apply_save_result();
         }
-        Ok(())
+        Ok(submitted)
     }
 
     fn settle_save(&mut self, wait: bool) {
         let Some(runner) = self.runner.as_mut().filter(|r| r.save_pending()) else {
             return;
         };
-        if wait {
-            runner.wait_for_save();
-        } else if !runner.poll_save() {
+        while runner.settle_next_save(wait) {
+            #[cfg(all(test, windows))]
+            if let Some(times) = runner.last_save_times() {
+                self.save_samples.push(times);
+            }
+        }
+        if runner.save_pending() {
             return;
         }
         self.apply_save_result();
@@ -156,10 +166,6 @@ impl PlayerApp {
             return;
         };
         if let Some(saved) = runner.last_save_succeeded() {
-            #[cfg(all(test, windows))]
-            if let Some(times) = runner.last_save_times() {
-                self.save_samples.push(times);
-            }
             self.saved_at = saved.then(Instant::now);
             if !saved {
                 self.retry_failed = false;
@@ -220,28 +226,32 @@ impl PlayerApp {
         let (steps, wait) = clock.advance(elapsed);
         self.pending_steps = (self.pending_steps + steps).min(4);
         while self.pending_steps > 0 {
-            // 上一步可立即绘制。保留追帧额度与输入，写失败时仍停在请求保存的那一步。
+            // 有一份快照在途时，普通模拟照常推进。队列满时才保留追帧额度和输入。
             if self
                 .runner
                 .as_ref()
-                .is_some_and(ScriptedRunner::save_pending)
+                .is_some_and(ScriptedRunner::save_queue_full)
             {
-                return Some(Duration::from_millis(1));
+                return Some(wait);
             }
             self.pending_steps -= 1;
-            if let Err(err) = self.step() {
-                self.fail(err);
-                return None;
-            }
+            let submitted = match self.step() {
+                Ok(value) => value,
+                Err(err) => {
+                    self.fail(err);
+                    return None;
+                }
+            };
             // 先把指定步呈现并取证。追帧跨过多个截图点时，剩余步留到下次绘制。
             if self.awaiting_save_choice() || self.replay_finished() {
                 self.pending_steps = 0;
                 return None;
             }
-            if self
-                .replay
-                .as_ref()
-                .is_some_and(|r| r.state.captures(self.frames))
+            if submitted
+                || self
+                    .replay
+                    .as_ref()
+                    .is_some_and(|r| r.state.captures(self.frames))
             {
                 return Some(if self.pending_steps == 0 {
                     wait

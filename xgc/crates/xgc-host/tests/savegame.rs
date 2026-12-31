@@ -149,67 +149,8 @@ fn same_step_load_observes_the_just_saved_slot() {
     assert_eq!(save.entities[0].position, [2., 2., 3.]);
 }
 
-#[test]
-fn submitted_save_finishes_on_profile_change_and_drop() {
-    let root = Assets::new(
-        "switch",
-        r#"
-        function update(ctx)
-            assert(save_set(ctx,"n",7))
-            save_game(ctx,"park")
-        end
-    "#,
-    );
-    let other = Assets::new("second", "");
-    let mut runner = root.runner(script_world());
-    runner.submit_step().unwrap();
-    assert!(runner.save_pending());
-    assert_eq!(runner.last_save_succeeded(), None);
-    runner.set_user_data(other.profile());
-    assert!(!runner.save_pending());
-    assert_eq!(runner.last_save_succeeded(), None);
-    let check = |a: &Assets| {
-        assert_eq!(
-            xgc_store::read_save(&a.profile().root().unwrap(), "park")
-                .unwrap()
-                .vars["n"],
-            SaveValue::Number(7.)
-        );
-    };
-    check(&root);
-    assert!(!other.profile().root().unwrap().exists());
-    runner.submit_step().unwrap();
-    drop(runner);
-    check(&other);
-}
-
-#[test]
-fn polling_does_not_publish_a_newer_live_transform() {
-    let root = Assets::new(
-        "poll",
-        r#"
-        function start(ctx)
-            set_pos(ctx, 4, 3, 2)
-            save_game(ctx, "poll")
-        end
-    "#,
-    );
-    let mut runner = root.runner(script_world());
-    runner.submit_step().unwrap();
-    assert!(runner.save_pending());
-    runner.rebase(xgc_world::WorldCell { x: 1, z: -2 });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !runner.poll_save() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
-    }
-    assert!(!runner.save_pending());
-    assert_eq!(runner.last_save_succeeded(), Some(true));
-    assert!(runner.poll_save());
-    let save = xgc_store::read_save(&root.profile().root().unwrap(), "poll").unwrap();
-    assert_eq!(save.origin, xgc_world::WorldCell::ZERO);
-    assert_eq!(save.entities[0].position, [4., 3., 2.]);
-}
+#[path = "savegame/ordered.rs"]
+mod ordered;
 
 #[test]
 fn checkpoint_recovers_the_same_neighbourhood_after_restart() {

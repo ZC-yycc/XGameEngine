@@ -15,7 +15,7 @@ use crate::ScriptedRunner;
 use std::sync::Arc;
 use std::time::Instant;
 mod writer;
-pub(crate) use writer::Writer;
+pub(crate) use writer::{Failure, Writer};
 
 /// 从快照开始到文件替换完成的实测。重试沿用快照，快照耗时为零。
 #[derive(Clone, Copy, Debug, serde::Serialize)]
@@ -40,14 +40,18 @@ impl ScriptedRunner {
         self.wait_for_save();
         self.last_save = None;
         let exists = data.clone();
+        let before_exists = self.writer.before_read();
+        let before_list = self.writer.before_read();
         let list = data.clone();
         self.runtime.set_save_source(xgc_script::SaveSource::new(
             move |slot| {
+                before_exists();
                 exists
                     .root()
                     .is_ok_and(|p| xgc_store::save_exists(&p, slot))
             },
             move || {
+                before_list();
                 list.root()
                     .map(|p| xgc_store::list_saves(&p))
                     .unwrap_or_default()
@@ -71,27 +75,29 @@ impl ScriptedRunner {
 
     /// 提交的快照是否仍待宿主确认。写线程完成后须轮询或等待才会发布结果。
     pub fn save_pending(&self) -> bool {
-        self.writer.pending()
+        self.writer.len() > 0
     }
 
-    /// 非阻塞。返回 true 时可以查询结果并决定是否继续固定步。
-    pub fn poll_save(&mut self) -> bool {
-        self.collect_save(false);
-        !self.save_pending()
+    /// 两份快照均未结算时，实窗保留输入和追帧额度，继续处理系统事件。
+    pub fn save_queue_full(&self) -> bool {
+        self.writer.full()
+    }
+
+    /// 按请求顺序收取一份回执。非阻塞时若无结果，保留原状态。
+    pub fn settle_next_save(&mut self, wait: bool) -> bool {
+        let Some(result) = self.writer.receive(wait) else {
+            return false;
+        };
+        self.last_save = Some(result.map_err(|(err, pending)| {
+            self.save_failure(format!("存档失败 '{}': {err}", pending[0].slot));
+            pending
+        }));
+        true
     }
 
     /// 供读档、单步、回放和退出等必须知道落盘结果的边界调用。
     pub fn wait_for_save(&mut self) {
-        self.collect_save(true);
-    }
-
-    fn collect_save(&mut self, wait: bool) {
-        if let Some((checkpoint, result)) = self.writer.receive(wait) {
-            self.last_save = Some(result.map_err(|err| {
-                self.save_failure(format!("存档失败 '{}': {err}", checkpoint.slot));
-                checkpoint
-            }));
-        }
+        while self.settle_next_save(true) {}
     }
 
     fn submit_save(&mut self, checkpoint: Arc<Checkpoint>, start: Instant, capture: u64) {
@@ -100,13 +106,15 @@ impl ScriptedRunner {
             .submit(self.user_data.as_ref(), &checkpoint, start, capture)
         {
             self.save_failure(format!("存档失败 '{}': {err}", checkpoint.slot));
-            self.last_save = Some(Err(checkpoint));
+            self.last_save = Some(Err([checkpoint].into()));
         }
     }
 
-    /// 最近一个固定步已结算的写盘结果。待确认或者本步未保存时均为 None。
-
+    /// 仍有写入未确认时，不显示前一份快照的成功提示。
     pub fn last_save_succeeded(&self) -> Option<bool> {
+        if self.save_pending() {
+            return None;
+        }
         self.last_save.as_ref().map(Result::is_ok)
     }
 
@@ -114,19 +122,27 @@ impl ScriptedRunner {
         self.last_save.as_ref()?.as_ref().ok().copied()
     }
 
-    /// 仅在下一个固定步之前可用。重新检查目录与槽位，不重跑脚本或仿真。
+    /// 失败时保留尚未执行的快照。逐份重试，成功的快照不会二次执行。
     pub fn retry_failed_save(&mut self) -> bool {
         let Some(Err(failed)) = &self.last_save else {
             return false;
         };
-        if failed.snapshot.is_none() {
-            return false;
+        let mut remaining = failed.clone();
+        while let Some(checkpoint) = remaining.pop_front() {
+            if checkpoint.snapshot.is_none() {
+                remaining.push_front(checkpoint);
+                self.last_save = Some(Err(remaining));
+                return false;
+            }
+            self.last_save = None;
+            self.submit_save(checkpoint, Instant::now(), 0);
+            self.wait_for_save();
+            if let Some(Err(failed)) = &mut self.last_save {
+                failed.append(&mut remaining);
+                return false;
+            }
         }
-        let checkpoint = failed.clone();
-        self.last_save = None;
-        self.submit_save(checkpoint, Instant::now(), 0);
-        self.wait_for_save();
-        self.last_save_succeeded() == Some(true)
+        true
     }
 
     pub fn discard_failed_save(&mut self) {
@@ -164,11 +180,18 @@ impl ScriptedRunner {
                     capture,
                 ),
                 Err(err) => {
+                    self.wait_for_save();
                     self.save_failure(format!("存档失败 '{slot}': {err}"));
-                    self.last_save = Some(Err(Arc::new(Checkpoint {
+                    let mut failed = self
+                        .last_save
+                        .take()
+                        .and_then(Result::err)
+                        .unwrap_or_default();
+                    failed.push_back(Arc::new(Checkpoint {
                         slot,
                         snapshot: None,
-                    })));
+                    }));
+                    self.last_save = Some(Err(failed));
                 }
             }
         }
