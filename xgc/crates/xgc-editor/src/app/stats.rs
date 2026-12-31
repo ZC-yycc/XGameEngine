@@ -1,170 +1,17 @@
-//! 与画面同一次渲染返回的计数。共享的提交耗时和模型缓存不能拆到两台相机上。
-use super::{theme::*, windows::Tab, EditorApp, EditorState};
+//! 只展示已经提交的统计。采样与冻结独立于窗口生命周期。
+use super::{theme::*, windows::Tab, EditorApp};
+use crate::profiler::{Camera, Frame, Stats};
 use eframe::egui::{self, Ui};
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
-use xgc_render::{RenderStats, Renderer};
-
-const LIMIT: usize = 180;
-
-#[derive(Clone, Copy)]
-pub(super) struct Camera {
-    pub stats: RenderStats,
-    pub size: [u32; 2],
-}
-
-struct Frame {
-    id: u64,
-    step: Option<u64>,
-    paused: bool,
-    scene: Option<Camera>,
-    game: Option<Camera>,
-    interval: Option<Duration>,
-    submission: Duration,
-    models: usize,
-    bytes: usize,
-    budget: usize,
-    meshes: usize,
-    skins: usize,
-}
-
-#[derive(Default)]
-pub(super) struct Stats {
-    sequence: u64,
-    frames: VecDeque<Frame>,
-    selected: Option<usize>,
-    stopped: bool,
-    scene: bool,
-    previous: Option<Instant>,
-    reason: Option<&'static str>,
-    generation: Option<u64>,
-}
+use std::time::Duration;
 
 impl Stats {
-    pub(super) fn sync(&mut self, state: &EditorState) {
-        let generation = state.play_scene_generation();
-        if self.generation != generation {
-            self.clear();
-            self.stopped = false;
-            self.generation = generation;
-        }
-    }
-
-    fn clear(&mut self) {
-        self.frames.clear();
-        self.selected = None;
-        self.previous = None;
-        self.reason = None;
-    }
-
-    fn current(&self) -> Option<&Frame> {
-        match self.selected {
-            Some(index) => self.frames.get(index),
-            None => self.frames.back(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(super) fn snapshot(&self) -> Option<(u64, Option<Camera>, Option<Camera>)> {
-        self.current().map(|f| (f.id, f.game, f.scene))
-    }
-
-    pub(super) fn begin(
-        &mut self,
-        state: &EditorState,
-        visible: bool,
-        canvas: bool,
-    ) -> Option<Instant> {
-        self.sync(state);
-        self.sequence += 1;
-        if !visible || self.stopped {
-            self.previous = None;
-            return None;
-        }
-        if canvas {
-            self.unavailable("HUD layout preview is separate from Scene and Game.");
-            return None;
-        }
-        if state.is_paused()
-            && self.reason.is_none()
-            && self
-                .frames
-                .back()
-                .is_some_and(|f| f.paused && f.step == Some(state.play_log.step))
-        {
-            self.previous = None;
-            return None;
-        }
-        Some(Instant::now())
-    }
-
-    pub(super) fn unavailable(&mut self, reason: &'static str) {
-        self.previous = None;
-        self.reason = Some(reason);
-    }
-
-    pub(super) fn finish(
-        &mut self,
-        state: &EditorState,
-        renderer: &Renderer,
-        start: Instant,
-        game: Option<Camera>,
-        scene: Option<Camera>,
-    ) {
-        let submission = start.elapsed();
-        let paused = state.is_paused();
-        let interval = if paused {
-            self.previous = None;
-            None
-        } else {
-            self.previous
-                .replace(start)
-                .and_then(|prev| start.checked_duration_since(prev))
-                .filter(|d| !d.is_zero())
-        };
-        self.reason = None;
-        if self.frames.len() == LIMIT {
-            self.frames.pop_front();
-        }
-        let cache = renderer.meshes();
-        self.frames.push_back(Frame {
-            id: self.sequence,
-            step: state.is_playing().then_some(state.play_log.step),
-            paused,
-            game,
-            scene,
-            interval,
-            submission,
-            models: cache.len(),
-            bytes: cache.bytes(),
-            budget: cache.budget_bytes(),
-            meshes: renderer.gpu_mesh_count(),
-            skins: renderer.gpu_skin_mesh_count(),
-        });
-    }
-
-    fn hold(&mut self) {
-        self.selected = self.frames.len().checked_sub(1);
-        self.stopped = true;
-        self.previous = None;
-    }
-
-    fn live(&mut self) {
-        self.stopped = false;
-        self.selected = None;
-        self.previous = None;
-        self.reason = None;
-    }
-
     fn controls(&mut self, ui: &mut Ui, profile: bool) -> bool {
         let mut switch = false;
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.scene, false, "Game camera");
             ui.selectable_value(&mut self.scene, true, "Scene camera");
             ui.separator();
-            let toggle = match (profile, self.stopped) {
+            let toggle = match (profile, self.stopped()) {
                 (false, false) => "Freeze",
                 (false, true) => "Live",
                 (true, false) => "Pause Capture",
@@ -172,12 +19,12 @@ impl Stats {
             };
             if ui
                 .add_enabled(
-                    self.stopped || (self.current().is_some() && self.reason.is_none()),
+                    self.stopped() || (self.current().is_some() && self.reason().is_none()),
                     egui::Button::new(toggle),
                 )
                 .clicked()
             {
-                if self.stopped {
+                if self.stopped() {
                     self.live();
                 } else {
                     self.hold();
@@ -186,17 +33,16 @@ impl Stats {
             if profile {
                 if ui.button("Clear").clicked() {
                     self.clear();
-                    self.stopped = true;
                 }
                 switch = ui.button("Back to Stats").clicked();
             } else if ui
                 .add_enabled(
-                    self.current().is_some() && self.reason.is_none(),
+                    self.current().is_some() && self.reason().is_none(),
                     egui::Button::new("Inspect Frame"),
                 )
                 .clicked()
             {
-                if !self.stopped {
+                if !self.stopped() {
                     self.hold();
                 }
                 switch = true;
@@ -206,8 +52,8 @@ impl Stats {
     }
 
     fn timeline(&mut self, ui: &mut Ui) {
-        let end = self.frames.len() - 1;
-        let mut pos = self.selected.unwrap_or(end);
+        let end = self.frames().len() - 1;
+        let mut pos = self.index().unwrap_or(end);
         ui.horizontal_wrapped(|ui| {
             ui.strong("Selected frame");
             if ui
@@ -234,18 +80,18 @@ impl Stats {
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 2., BASE);
         let peak = self
-            .frames
+            .frames()
             .iter()
             .map(|f| f.submission)
             .max()
             .unwrap()
             .as_secs_f32();
-        let stride = rect.width().max(1.) / self.frames.len() as f32;
+        let stride = rect.width().max(1.) / self.frames().len() as f32;
         let index = |x: f32| (((x - rect.left()) / stride) as usize).min(end);
         if let Some(cursor) = response.interact_pointer_pos() {
             pos = index(cursor.x);
         }
-        for (i, f) in self.frames.iter().enumerate() {
+        for (i, f) in self.frames().iter().enumerate() {
             let x = rect.left() + i as f32 * stride;
             let h = rect.height() * f.submission.as_secs_f32() / peak.max(f32::EPSILON);
             painter.rect_filled(
@@ -259,30 +105,29 @@ impl Stats {
         }
         let picked = response.clicked() || response.dragged();
         if let Some(cursor) = response.hover_pos() {
-            let f = &self.frames[index(cursor.x)];
+            let f = &self.frames()[index(cursor.x)];
             response.on_hover_text(format!(
                 "Frame {}   CPU submit {:.3} ms",
                 f.id,
                 ms(f.submission)
             ));
         }
-        if pos != self.selected.unwrap_or(end) || picked {
-            self.hold();
-            self.selected = Some(pos);
+        if pos != self.index().unwrap_or(end) || picked {
+            self.select(self.frames()[pos].id);
         }
     }
 
     fn show(&mut self, ui: &mut Ui, profile: bool) -> bool {
         let switch = self.controls(ui, profile);
         ui.separator();
-        if let Some(reason) = self.reason {
+        if let Some(reason) = self.reason() {
             ui.colored_label(GOLD, reason);
             return switch;
         }
-        if self.frames.is_empty() {
+        if self.frames().is_empty() {
             ui.colored_label(
                 MUTED,
-                if self.stopped {
+                if self.stopped() {
                     "No frames. Start recording to capture the viewport."
                 } else {
                     "Waiting for a rendered view"
@@ -308,7 +153,7 @@ impl Stats {
                     } else {
                         ui.label("Edit mode");
                     }
-                    if self.stopped {
+                    if self.stopped() {
                         ui.colored_label(GOLD, "Frozen");
                     }
                 });
@@ -394,11 +239,11 @@ impl Frame {
     fn residency(&self, ui: &mut Ui) {
         ui.separator();
         ui.strong("Shared model cache");
-        metric(ui, "Resident models", self.models);
-        metric(ui, "Estimated bytes", self.bytes);
-        metric(ui, "Budget in bytes", self.budget);
-        metric(ui, "GPU meshes", self.meshes);
-        metric(ui, "GPU skin meshes", self.skins);
+        metric(ui, "Resident models", self.cache.models);
+        metric(ui, "Estimated bytes", self.cache.bytes);
+        metric(ui, "Budget in bytes", self.cache.budget);
+        metric(ui, "GPU meshes", self.cache.meshes);
+        metric(ui, "GPU skin meshes", self.cache.skins);
     }
 }
 

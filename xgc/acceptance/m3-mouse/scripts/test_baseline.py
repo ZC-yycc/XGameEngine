@@ -141,6 +141,19 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏日志或脚本诊断操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_loading_replay_and_profile(self):
+        for name in ("loading_cache_drops_old_scene_even_when_maximized",
+                     "replay_report_headless_script_and_scene_repeat",
+                     "profile_device_fixed_camera_cost", "profile_steps_cost_and_same_world",
+                     "profile_display_compare_with_missing_outputs",
+                     "profile_archive_open_preserves_originating_view_after_failure",
+                     "profile_range_zoom_keeps_selection_and_resets_at_edges"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏加载、回放或采样操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

@@ -90,7 +90,7 @@ pub struct EditorApp<'a> {
     pending_pick: Option<resource_picker::Pending>,
     windows: windows::Windows,
     occlusion: occlusion::Occlusion,
-    stats: stats::Stats,
+    stats: crate::profiler::Stats,
     importer: asset_import::Panel,
     dependencies: dependencies::Panel,
     gizmos: gizmos::Gizmos,
@@ -518,7 +518,7 @@ impl<'a> EditorApp<'a> {
                     )
                     .map(|(game, scene)| {
                         (
-                            Some(stats::Camera {
+                            Some(crate::profiler::Camera {
                                 stats: game,
                                 size: [pic.texture.width(), pic.texture.height()],
                             }),
@@ -553,7 +553,7 @@ impl<'a> EditorApp<'a> {
                     &viewport.renderer,
                     start,
                     *game,
-                    scene.map(|stats| stats::Camera {
+                    scene.map(|stats| crate::profiler::Camera {
                         stats,
                         size: viewport.size,
                     }),

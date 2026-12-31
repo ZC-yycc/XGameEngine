@@ -20,7 +20,7 @@ pub(super) struct Occlusion {
 pub(super) struct Sample {
     pub scene: Option<Report>,
     pub game: Option<Report>,
-    generation: Option<u64>,
+    source: crate::profiler::Source,
     revision: u64,
     epoch: u64,
     stale: bool,
@@ -192,7 +192,7 @@ impl Occlusion {
             Sample {
                 scene: frame.scene.map(report),
                 game: frame.game.map(report),
-                generation: state.play_scene_generation(),
+                source: crate::profiler::Source::capture(state),
                 revision: state.world().revision(),
                 epoch: state.world().hierarchy_epoch(),
                 stale: false,
@@ -203,7 +203,7 @@ impl Occlusion {
     // 关闭窗口时也要作废旧快照。新一轮运行可能再次从相同的关卡代数与实体编号开始。
     pub(super) fn sync(&mut self, state: &EditorState) {
         if let Some(sample) = &mut self.sample {
-            if sample.generation != state.play_scene_generation() {
+            if !sample.source.current(state) {
                 self.sample = None;
                 return;
             }
@@ -247,11 +247,7 @@ impl Occlusion {
                         self.game = game;
                     }
                 }
-                let mode = if sample.generation.is_some() {
-                    "Play"
-                } else {
-                    "Edit"
-                };
+                let mode = if state.is_playing() { "Play" } else { "Edit" };
                 ui.colored_label(MUTED, format!("{mode} #{}", self.sequence));
             }
         });
@@ -377,4 +373,35 @@ mod tests {
         });
         assert_eq!(report.rows, [0]);
     }
+}
+
+#[test]
+fn capture_source_visibility_never_reuses_a_previous_play_session() {
+    let mut state = EditorState::new(xgc_world::World::new());
+    let mut visibility = Occlusion::default();
+    state.play(Default::default()).unwrap();
+    visibility.finish(
+        &state,
+        Some(VisibilityCapture {
+            scene: Some(ViewVisibility {
+                instances: vec![],
+                groups: 0,
+                shadow_passes: 0,
+                culled: 0,
+                shadow_culled: 0,
+                draw_calls: 0,
+                eye: [0.; 3],
+            }),
+            game: None,
+        }),
+    );
+    visibility.sync(&state);
+    assert!(visibility.sample.is_some());
+    state.stop();
+    state.play(Default::default()).unwrap();
+    visibility.sync(&state);
+    assert!(
+        visibility.sample.is_none(),
+        "旧可见性采样被当成本次渲染结果"
+    );
 }

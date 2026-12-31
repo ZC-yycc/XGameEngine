@@ -462,3 +462,21 @@ External Tools	原有	UI23	显式启动只传一份含空格与中文的路径�
 Play	原有	UI23	试玩间隔内合并保存，暂停时重载后单步	扫描时钟、旧状态与草稿	同一失败版本不重复报告，停止后恢复草稿	app::reload_tests::playing_editor_reloads_changed_scripts_between_steps	UI23 待接新入口	play_log::tests::paused_reload_keeps_the_active_hook_and_only_the_current_play_deadline，待验新入口
 Play Log	原有	UI19	缺音源仅停止后可定位并修复原字段	音源引用与撤销历史	修复后可撤销回原引用	app::hierarchy_tests::play_diagnostics::missing_clip_opens_the_original_field_only_after_stop	UI19 待接新入口	待验新入口
 External Tools	原有	UI20	相对脚本路径转为绝对位置，按四种工具格式传参	脚本路径、行号与参数	缺行号只传文件	app::script_editor::relative_script_uses_an_absolute_argument_and_location	UI20 待接新入口	script_editor::relative_script_uses_an_absolute_argument_and_location，待验新入口
+Scene Loading	分支新增	UI23	最大化时切关也要释放旧场景	旧世界与驻留条目	不得沿用上轮的缓存状态	app::hierarchy_tests::loading::loading_cache_drops_old_scene_even_when_maximized	UI23 待接新入口	待 Core 交接后复验
+Scene Loading	分支新增	UI23	三档查看预取、失败和重试	预取队列和目标关卡	加载失败保留原世界并允许重试	app::hierarchy_tests::loading::loading_cache_prefetch_failure_and_retry_at_three_widths	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	对照首像素范围与缺测帧	S6 报告和呈现编号	坏报告不覆盖有效选择，缺测不补零	app::hierarchy_tests::presentation::profile_display_compare_with_missing_outputs	UI23 待接新入口	profiler::display::tests::gaps_stay_addressable_and_failed_open_preserves_the_inspected_frame，待验新入口
+Profiler	分支新增	UI23	固定机位开关设备计时核对代价	同一机位和采样时长	对照结束保持机位与世界一致	app::hierarchy_tests::profile_gpu::profile_device_fixed_camera_cost	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	只采一帧并展示无法采集的原因	设备计时能力与目标帧	不可用时不伪造零值	app::hierarchy_tests::profile_gpu::profile_device_single_frame_and_unavailable	UI23 待接新入口	待 Core 交接后复验
+Replay Review	分支新增	UI23	三档定位首个分歧并导出复现输入	实际与对照报告、帧图及输入	复核不写入源工程	app::hierarchy_tests::replay_report::replay_report_first_divergence_three_sizes	UI23 待接新入口	待 Core 交接后复验
+Replay Review	分支新增	UI23	独立重放脚本报错与缺失关卡	播放器输入和分歧步	保留失败原因并可重复定位	app::hierarchy_tests::replay_report::replay_report_headless_script_and_scene_repeat	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	无相机时从外部打开离线记录	归档来源和帧序列	不污染当前采样	app::hierarchy_tests::stats::profile_archive_open_without_camera	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	三档查看帧范围与采样模块	区间、选帧与模块开关	隐藏模块不抹除原样本	app::hierarchy_tests::stats::profile_range_frames_and_modules	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	开关固定步采样对照世界摘要	固定步耗时和最终状态	切换采样不得改变模拟结果	app::hierarchy_tests::stats::profile_steps_cost_and_same_world	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	停采后清除旧值，暂停界面不计物理步	物理与脚本计时	恢复后只取新样本	app::hierarchy_tests::stats::profile_steps_disabled_no_leftovers_and_paused_ui_no_physics	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	检查阶段耗时及末帧	固定步与对应渲染帧	空步不沿用旧值	app::hierarchy_tests::stats::profile_steps_record_stage_times_and_last_frame	UI23 待接新入口	待 Core 交接后复验
+Stats	原有	UI23	三档切换相机、冻结、选帧和暂停单步	场景与游戏相机、共享提交和驻留	清空后可重录，重开或重启试玩作废旧样本	app::hierarchy_tests::stats::stats_two_cameras_freeze_pause_and_profile_at_three_widths	UI23 待接新入口	profiler::tests::，待验新入口
+Profiler	分支新增	UI23	校验归档帧身份和长度	来源与帧序列	拒绝无效或截断内容	app::stats::archive::tests::profile_archive_check_frames_identity_and_lengths	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	阻止在工程中建立归档目录	归档输出路径	拒绝后不留空目录	app::stats::archive::tests::profile_archive_never_creates_a_directory_in_a_project	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	打开失败后保留来源视图	归档选择和原视图	失败不丢当前帧	app::stats::archive::tests::profile_archive_open_preserves_originating_view_after_failure	UI23 待接新入口	待 Core 交接后复验
+Profiler	分支新增	UI23	拒绝越界、缺帧与重编号报告	S6 时钟、帧号和测量界限	显式缺测保留原位	app::stats::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples	UI23 待接新入口	profiler::display::tests::profile_display_rejects_crossed_bounds_incomplete_or_renumbered_samples，待验新入口
+Profiler	分支新增	UI23	缩放后仍能看到选中帧	起止范围和选中序号	到达首尾或重置不越界	app::stats::timeline::tests::profile_range_zoom_keeps_selection_and_resets_at_edges	UI23 待接新入口	profiler::display::tests::profile_range_zoom_keeps_selection_and_resets_at_edges，待验新入口

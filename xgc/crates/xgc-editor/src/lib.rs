@@ -17,6 +17,7 @@ mod play;
 mod play_log;
 pub mod plugin_catalog;
 mod prefab_ops;
+pub mod profiler;
 mod properties;
 mod resource_ops;
 mod scene_ops;
