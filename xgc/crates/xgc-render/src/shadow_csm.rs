@@ -153,12 +153,14 @@ fn frustum_corners(inv_view_proj: Mat4) -> Option<FrustumQuads> {
 
 /// 沿视线将相机视锥切成 4 段，逐段拟合紧致正交光视锥。
 ///
+/// `offset` 是拟合空间原点相对世界零点的偏移，只用于稳定光空间纹素网格。
 /// `overlap`（0.0~1.0）是**级间混合**的重叠量：非零时每一级（第 0 级除外）的
 /// 近端按上一层的远端距离乘 `overlap` 延伸，于是切分前那条混合带里的片元在两级里都
 /// 采得到（不铺的话下一级的图在切分处根本没覆盖，混进去等于混一团"全亮"）。
 /// `0.0` 时只拟合本级的视锥切片。
 #[allow(clippy::too_many_arguments)]
 pub fn cascade_shadow_matrices(
+    offset: [f64; 3],
     inv_view_proj: Mat4,
     camera_pos: [f32; 3],
     direction: [f32; 3],
@@ -208,6 +210,8 @@ pub fn cascade_shadow_matrices(
     let span = far_plane_d - near_d;
     let at = |d: f32| ((d - near_d) / span).clamp(0.0, 1.0);
     let res = resolution.max(1) as f32;
+    // 光轴只取决于太阳方向。用两个邻域位置相减求方向会把舍入误差放大到远处的吸附网格上。
+    let axes = look_at_rh([0.; 3], dir, up);
     let mut out = ShadowCascades {
         count,
         view_proj: [super::camera::IDENTITY; SHADOW_CASCADES],
@@ -246,7 +250,10 @@ pub fn cascade_shadow_matrices(
             center[1] - dir[1] * (radius * 2.0 + 1.0),
             center[2] - dir[2] * (radius * 2.0 + 1.0),
         ];
-        let view = look_at_rh(eye, center, up);
+        let mut view = axes;
+        for row in 0..3 {
+            view[12 + row] = -dot([view[row], view[row + 4], view[row + 8]], eye);
+        }
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
         for corner in corners {
@@ -267,10 +274,19 @@ pub fn cascade_shadow_matrices(
             if res <= 4.0 {
                 return (middle - raw, middle + raw);
             }
-            let texel = 2.0 * raw / (res - 4.0);
+            // 覆盖尺寸向上取整到每个二倍区间 128 档，最多多铺 1/128。
+            // 换原点时逆投影的微小波动不应随绝对距离放大成整纹素跳跃。
+            let required = 2.0 * raw / (res - 4.0);
+            let texel = f32::from_bits((required.to_bits() + 0xffff) & !0xffff);
             let half = texel * res * 0.5;
             let translation = view[12 + axis];
-            let snapped = ((middle - translation) / texel).round() * texel + translation;
+            // 在同一世界光空间对齐。只把原点投影到阴影平面，避免远处物体先转成单精度绝对坐标。
+            let phase = offset[0] * f64::from(view[axis])
+                + offset[1] * f64::from(view[4 + axis])
+                + offset[2] * f64::from(view[8 + axis]);
+            let texel = f64::from(texel);
+            let absolute = f64::from(middle) - f64::from(translation) + phase;
+            let snapped = middle + ((absolute / texel).round() * texel - absolute) as f32;
             (snapped - half, snapped + half)
         };
         let (left, right) = align(0);
@@ -333,6 +349,7 @@ mod tests {
             let inverse = invert(mul(projection, view)).unwrap();
             for blend in [0.05, 0.25, 1.0] {
                 let fit = cascade_shadow_matrices(
+                    [0.; 3],
                     inverse,
                     [0.; 3],
                     [1., -0.2, 0.],
@@ -376,6 +393,7 @@ mod tests {
             let view = look_at_rh(eye, [x, 0., 0.], [0., 1., 0.]);
             let projection = perspective_rh_zo(60.0f32.to_radians(), 16. / 9., 0.25, 200.);
             cascade_shadow_matrices(
+                [0.; 3],
                 invert(mul(projection, view)).unwrap(),
                 eye,
                 [0.38, -0.26, -1.],
@@ -456,6 +474,7 @@ mod tests {
         };
         let fits = |overlap: f32| {
             cascade_shadow_matrices(
+                [0.; 3],
                 inverse,
                 eye,
                 [0.4, -1.0, 0.3],
@@ -502,6 +521,7 @@ mod tests {
         };
         let fits = |overlap: f32| {
             cascade_shadow_matrices(
+                [0.; 3],
                 inverse,
                 eye,
                 [0.4, -1.0, 0.3],
@@ -544,6 +564,7 @@ mod tests {
             max: [6.0, 4.0, -1.0],
         };
         let cascades = cascade_shadow_matrices(
+            [0.; 3],
             inverse,
             [0.0, 0.0, 0.0],
             [0.45, -1.0, 0.35],

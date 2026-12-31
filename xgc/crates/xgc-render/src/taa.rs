@@ -19,7 +19,7 @@ use xgc_base::render_settings::{TaaSettings, MAX_HISTORY_WEIGHT};
 
 use std::sync::Arc;
 
-use super::camera::{invert, Mat4, IDENTITY};
+use super::camera::{invert, translate_input, Mat4, IDENTITY};
 use super::gpu::GpuContext;
 
 const TAA_WGSL: &str = include_str!("taa.wgsl");
@@ -30,8 +30,8 @@ pub const JITTER_SAMPLES: u32 = 8;
 /// 邻域钳制的放大量：1.0 = 恰好用当前帧 3×3 的最小 / 最大通道包住历史。
 const NEIGHBORHOOD_SCALE: f32 = 1.0;
 
-/// `TaaParams` 的字节数：两个 mat4 + 4 个 vec4 槽位（末尾按 16 字节对齐）。
-const PARAMS_BYTES: usize = 176;
+/// 两个 mat4 和两组 16 字节参数。
+const PARAMS_BYTES: usize = 160;
 
 /// 反射式基数展开：`halton(1, 2) = 0.5`、`halton(2, 2) = 0.25`……
 pub(crate) fn halton(mut index: u32, base: u32) -> f32 {
@@ -88,12 +88,10 @@ pub fn jitter_projection(projection: Mat4, ndc: [f32; 2]) -> Mat4 {
     jittered
 }
 
-/// 打包 `TaaParams`（与 `taa.wgsl` 逐字段对齐，末尾 8 字节填充到 176）。
-#[allow(clippy::too_many_arguments)]
+/// 与 taa.wgsl 的相机相对矩阵、抖动和混合参数逐字段对齐。
 fn params_bytes(
     inv_view_proj: Mat4,
     prev_view_proj: Mat4,
-    camera_pos: [f32; 3],
     prev_jitter_uv: [f32; 2],
     texel: [f32; 2],
     blend: f32,
@@ -105,10 +103,6 @@ fn params_bytes(
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     for value in prev_view_proj {
-        bytes.extend_from_slice(&value.to_le_bytes());
-    }
-    // 相机位置的齐次分量为 1，着色器只读 `.xyz`。
-    for value in [camera_pos[0], camera_pos[1], camera_pos[2], 1.0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     for value in prev_jitter_uv {
@@ -163,9 +157,20 @@ pub(crate) struct TaaStage {
     jitter: [f32; 2],
     prev_jitter: [f32; 2],
     prev_view_proj: Option<Mat4>,
+    origin: xgc_world::WorldCell,
 }
 
 impl TaaStage {
+    /// 上一帧矩阵接受旧邻域坐标。右乘从当前邻域到旧邻域的平移，保留历史与抖动相位。
+    pub(crate) fn align_origin(&mut self, next: xgc_world::WorldCell) {
+        if self.origin == next {
+            return;
+        }
+        let delta = next.relative_to(self.origin);
+        self.prev_view_proj = self.prev_view_proj.map(|m| translate_input(m, delta));
+        self.origin = next;
+    }
+
     pub(crate) fn new(context: &GpuContext) -> Self {
         let sample_count = context.scene_sample_count();
         let pipeline = create_pipeline(context, sample_count);
@@ -195,6 +200,7 @@ impl TaaStage {
             jitter: [0.0; 2],
             prev_jitter: [0.0; 2],
             prev_view_proj: None,
+            origin: xgc_world::WorldCell::ZERO,
         }
     }
 
@@ -263,7 +269,10 @@ impl TaaStage {
         let ResolveInput { color, depth, size } = frame;
         let size = (size.0.max(1), size.1.max(1));
         self.ensure_history(context, size);
-        let jittered_view_proj = jitter_projection(view_proj, jitter_to_ndc(self.jitter, size));
+        // 以本帧相机为重建原点，避免远离邻域中心时反投影再相减丢失精度。
+        let centered = |m| translate_input(m, camera_pos.map(f64::from));
+        let jittered_view_proj =
+            jitter_projection(centered(view_proj), jitter_to_ndc(self.jitter, size));
         let inverse = invert(jittered_view_proj);
         // 首帧、刚重建历史、或矩阵不可逆时不要历史：否则会拿一张对不上的旧图去混。
         let blend =
@@ -275,8 +284,7 @@ impl TaaStage {
         let texel = [1.0 / size.0 as f32, 1.0 / size.1 as f32];
         let bytes = params_bytes(
             inverse.unwrap_or(IDENTITY),
-            self.prev_view_proj.unwrap_or(view_proj),
-            camera_pos,
+            centered(self.prev_view_proj.unwrap_or(view_proj)),
             jitter_to_uv(self.prev_jitter, size),
             texel,
             blend,

@@ -31,6 +31,7 @@ impl super::Renderer {
         width: u32,
         height: u32,
         view_proj: Mat4,
+        origin: xgc_world::WorldCell,
     ) -> Mat4 {
         let settings = self.taa;
         if !settings.is_enabled() {
@@ -50,6 +51,7 @@ impl super::Renderer {
             .taa_stage
             .get_or_insert_with(|| TaaStage::new(context));
         stage.set_sample_count(context, sample_count);
+        stage.align_origin(origin);
         let jitter = stage.begin_frame((width, height));
         jitter_projection(view_proj, jitter_to_ndc(jitter, (width, height)))
     }
@@ -140,15 +142,15 @@ mod tests {
         };
         let mut renderer = Renderer::new(MeshCache::new("."));
         assert!(
-            renderer.taa_begin(&context, 64, 64, IDENTITY) == IDENTITY,
+            renderer.taa_begin(&context, 64, 64, IDENTITY, xgc_world::WorldCell::ZERO) == IDENTITY,
             "关着 TAA 时投影必须原样返回"
         );
         renderer.set_taa(TaaSettings {
             enabled: true,
             ..TaaSettings::default()
         });
-        let first = renderer.taa_begin(&context, 64, 64, IDENTITY);
-        let second = renderer.taa_begin(&context, 64, 64, IDENTITY);
+        let first = renderer.taa_begin(&context, 64, 64, IDENTITY, xgc_world::WorldCell::ZERO);
+        let second = renderer.taa_begin(&context, 64, 64, IDENTITY, xgc_world::WorldCell::ZERO);
         assert!(first != IDENTITY, "开着 TAA 时投影必须被抖动");
         assert!(first != second, "抖动相位必须逐帧推进");
     }

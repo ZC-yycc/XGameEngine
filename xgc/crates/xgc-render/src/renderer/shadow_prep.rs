@@ -5,7 +5,7 @@
 //! 缓冲数、以及点光六面画了多少次，让回归能在同一台机器上直接观测"没有退化成
 //! 逐投射体建缓冲 / 点光阴影没接上"。
 
-use crate::camera::{invert, Mat4};
+use crate::camera::{invert, sub, translate_input, Mat4};
 use crate::draw::DrawList;
 use crate::gpu::{GpuContext, GpuError};
 use crate::point_shadow::{self, PointShadow};
@@ -108,18 +108,31 @@ impl super::Renderer {
                 }
             };
             if let Some(bounds) = bounds {
-                if let Some(inverse) = invert(view_proj) {
+                // 用相机相对坐标拟合，避免逆投影的远端切片随局部原点漂移。输出仍供邻域中的投射体使用。
+                let eye = camera_pos.map(f64::from);
+                if let Some(inverse) = invert(translate_input(view_proj, eye)) {
+                    let anchor = world.origin().relative_to(xgc_world::WorldCell::ZERO);
+                    let centered = crate::shot::Bounds {
+                        min: sub(bounds.min, camera_pos),
+                        max: sub(bounds.max, camera_pos),
+                    };
                     prepared.cascades = crate::shadow::cascade_shadow_matrices(
+                        std::array::from_fn(|i| anchor[i] + eye[i]),
                         inverse,
-                        camera_pos,
+                        [0.; 3],
                         light.normalized_direction(),
-                        &bounds,
+                        &centered,
                         sizes[0],
                         crate::shadow::SHADOW_CASCADES,
                         // 级间混合开着时每级（非第 0 级）近端要多铺一段，切分前的混合带
-                        // 才在两级里都采得到；0 = 老拟合，逐位一致。
+                        // 才在两级里都采得到。
                         cascade_blend,
                     );
+                    if let Some(cascades) = prepared.cascades.as_mut() {
+                        for shadow in &mut cascades.view_proj[..cascades.count] {
+                            *shadow = translate_input(*shadow, eye.map(|v| -v));
+                        }
+                    }
                 }
             }
         }

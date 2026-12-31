@@ -9,7 +9,6 @@
 struct TaaParams {
     inv_view_proj: mat4x4<f32>,
     prev_view_proj: mat4x4<f32>,
-    camera_pos: vec4<f32>,
     prev_jitter_uv: vec2<f32>,
     texel: vec2<f32>,
     blend: f32,
@@ -49,8 +48,7 @@ fn fs_main(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     var world = h.xyz / h.w;
     // 天空深度为 1 时按方向推到很远处，只保留旋转视差。
     if d >= 0.99999 {
-        let direction = normalize(world - params.camera_pos.xyz);
-        world = params.camera_pos.xyz + direction * 1.0e4;
+        world = normalize(world) * 1.0e4;
     }
     let previous = params.prev_view_proj * vec4<f32>(world, 1.0);
     if previous.w <= 1.0e-6 {

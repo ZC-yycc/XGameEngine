@@ -240,7 +240,7 @@ impl Renderer {
             let scene_view_proj = if diagnostic {
                 view_proj
             } else {
-                renderer.taa_begin(context, width, height, view_proj)
+                renderer.taa_begin(context, width, height, view_proj, world.origin())
             };
             let scene = renderer.hdr_scene_texture(context, width, height);
             let mut stats = renderer.render_list(

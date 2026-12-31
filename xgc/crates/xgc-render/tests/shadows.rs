@@ -12,7 +12,11 @@ use xgc_world::{
 static GPU_LOCK: Mutex<()> = Mutex::new(());
 
 fn scene(casts_shadow: bool) -> World {
-    let mut world = World::new();
+    scene_in(casts_shadow, xgc_world::WorldCell::ZERO)
+}
+
+fn scene_in(casts_shadow: bool, home: xgc_world::WorldCell) -> World {
+    let mut world = World::new_in_cell(home);
     world.set_environment(SceneEnvironment {
         lights: vec![SceneLight {
             name: "Sun".to_string(),
@@ -85,6 +89,110 @@ fn render(world: &World) -> (Vec<u8>, RenderStats) {
     let stats = renderer.render(&context, texture, world).unwrap();
     let pixels = context.read_texture_rgba8(texture, 128, 72).unwrap();
     (pixels, stats)
+}
+
+#[test]
+fn moving_origin_preserves_temporal_shadow_history() {
+    let _guard = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(gpu) = GpuContext::headless() else {
+        eprintln!("skip: 没有可用 GPU 适配器");
+        return;
+    };
+    let target = gpu
+        .create_resource(&ResourceDesc::texture2d(
+            "origin",
+            "rgba8unorm",
+            256,
+            144,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap();
+    let texture = target.as_texture().unwrap();
+    for home in [
+        xgc_world::WorldCell::ZERO,
+        xgc_world::WorldCell { x: 781, z: -782 },
+    ] {
+        check_history(&gpu, texture, home);
+    }
+}
+
+fn check_history(gpu: &GpuContext, texture: &wgpu::Texture, home: xgc_world::WorldCell) {
+    let mut worlds = [scene_in(true, home), scene_in(true, home)];
+    let mut views = [0, 1].map(|_| {
+        let mut renderer = Renderer::new(MeshCache::new("."));
+        renderer.set_taa(xgc_render::TaaSettings {
+            enabled: true,
+            ..Default::default()
+        });
+        renderer
+    });
+    let mut frames = Vec::new();
+    let mut previous: Option<[Vec<u8>; 2]> = None;
+    let mut worst = 0.0_f64;
+    let mut worst_motion = 0.0_f64;
+    let mut worst_peak = 0;
+    for i in 0..32 {
+        let x = (i as f32 - 15.5) / 64.;
+        let z = (15.5 - i as f32) / 128.;
+        let mut pair = [Vec::new(), Vec::new()];
+        for (k, world) in worlds.iter_mut().enumerate() {
+            let cell = if k == 1 {
+                xgc_world::WorldCell {
+                    x: home.x - i32::from(x < 0.),
+                    z: home.z - i32::from(z < 0.),
+                }
+            } else {
+                home
+            };
+            world.rebase_coordinates(cell);
+            let cam = world
+                .entity_keys()
+                .find(|&(_, key)| world.has::<xgc_world::Camera>(key))
+                .unwrap()
+                .1;
+            let offset = home.relative_to(cell);
+            world.get_mut::<GlobalTransform>(cam).unwrap().position =
+                [x + offset[0] as f32, 6., z + offset[2] as f32];
+            let stats = views[k].render(gpu, texture, world).unwrap();
+            assert_eq!(stats.directional_shadow_passes, 4);
+            assert_eq!(stats.directional_shadow_draw_calls, 4);
+            assert!(!views[k].taa_reprojection_is_reset());
+            pair[k] = gpu.read_texture_rgba8(texture, 256, 144).unwrap();
+        }
+        assert!(pair[0].chunks_exact(4).any(|pixel| pixel != &pair[0][..4]));
+        let mut total = 0u64;
+        let mut motion = 0u64;
+        let mut peak = 0i32;
+        for (j, (&a, &b)) in pair[0].iter().zip(&pair[1]).enumerate() {
+            if j % 4 == 3 {
+                continue;
+            }
+            let delta = i32::from(a) - i32::from(b);
+            total += u64::from(delta.unsigned_abs());
+            peak = peak.max(delta.abs());
+            if let Some(last) = &previous {
+                let before = i32::from(last[0][j]) - i32::from(last[1][j]);
+                motion += u64::from((delta - before).unsigned_abs());
+            }
+        }
+        let channels = (256 * 144 * 3) as f64;
+        worst = worst.max(total as f64 / channels);
+        worst_motion = worst_motion.max(motion as f64 / channels);
+        worst_peak = worst_peak.max(peak);
+        frames.push(
+            serde_json::json!({"frame":i,"total":total,"motion":motion,"peak":peak,
+            "hashes":pair.each_ref().map(|pixels|xgc_asset::content_digest(pixels))}),
+        );
+        previous = Some(pair);
+    }
+    println!(
+        "ORIGIN {}",
+        serde_json::json!({"home":home,"frames":frames,"adapter":gpu.adapter_info().name,"backend":format!("{:?}",gpu.adapter_info().backend),"spatial":worst,"motion":worst_motion})
+    );
+    assert!(
+        worst < 0.05 && worst_motion < 0.05 && worst_peak <= 16,
+        "空间 {worst} 运动 {worst_motion} 通道峰值 {worst_peak}"
+    );
 }
 
 #[test]

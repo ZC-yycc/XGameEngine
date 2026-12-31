@@ -175,6 +175,17 @@ pub fn mul(a: Mat4, b: Mat4) -> Mat4 {
     out
 }
 
+/// 输入坐标系平移，等价于右乘平移矩阵。双精度累加防止大数相消吞掉小的相机位移。
+pub(crate) fn translate_input(mut m: Mat4, delta: [f64; 3]) -> Mat4 {
+    for row in 0..4 {
+        m[12 + row] = (f64::from(m[12 + row])
+            + f64::from(m[row]) * delta[0]
+            + f64::from(m[row + 4]) * delta[1]
+            + f64::from(m[row + 8]) * delta[2]) as f32;
+    }
+    m
+}
+
 pub fn transform_point(matrix: Mat4, point: [f32; 4]) -> [f32; 4] {
     let mut out = [0.0; 4];
     for row in 0..4 {
