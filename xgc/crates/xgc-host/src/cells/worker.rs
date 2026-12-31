@@ -1,5 +1,5 @@
 //! 后台只读原生文件并构造尚未挂载的行。每个工人同时最多持有一份原文。
-use super::{CellFile, PreparedCell};
+use super::{CellFile, Loaded};
 use std::io::Read;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -17,7 +17,7 @@ pub(super) struct Job {
 
 pub(super) struct ResultRow {
     pub serial: u64,
-    pub value: Result<PreparedCell, String>,
+    pub value: Result<Loaded, String>,
     pub bytes: u64,
     pub queue_ns: u64,
     pub read_ns: u64,
@@ -108,7 +108,19 @@ impl Job {
         Ok(())
     }
 
-    fn decode(&self, template: &World, bytes: &[u8]) -> Result<PreparedCell, String> {
+    pub(super) fn reload(entry: Arc<CellFile>, template: &World) -> Result<Loaded, String> {
+        let job = Job {
+            serial: 0,
+            entry,
+            canceled: Arc::new(AtomicBool::new(false)),
+            queued: Instant::now(),
+        };
+        let mut bytes = Vec::new();
+        job.read(&mut bytes)?;
+        job.decode(template, &bytes)
+    }
+
+    fn decode(&self, template: &World, bytes: &[u8]) -> Result<Loaded, String> {
         self.check()?;
         let entry = &self.entry;
         if xgc_asset::content_digest(bytes) != entry.digest {
@@ -124,6 +136,6 @@ impl Job {
         {
             return Err("分区实体身份与目录不符".into());
         }
-        template.prepare_cell(entry.cell, data)
+        template.prepare_cell(entry.cell, data).map(Loaded::new)
     }
 }

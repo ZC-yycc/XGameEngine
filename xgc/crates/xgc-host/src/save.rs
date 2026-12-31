@@ -16,7 +16,7 @@ use crate::ScriptedRunner;
 /// 保存与切场可以在同一步发生。重试时必须写入切场前的快照。
 pub(super) struct FailedWrite {
     slot: String,
-    snapshot: SaveGame,
+    snapshot: Option<SaveGame>,
 }
 
 impl ScriptedRunner {
@@ -64,7 +64,10 @@ impl ScriptedRunner {
         let Some(Err(failed)) = &self.last_save else {
             return false;
         };
-        if let Err(err) = self.write_slot(&failed.slot, &failed.snapshot) {
+        let Some(snapshot) = &failed.snapshot else {
+            return false;
+        };
+        if let Err(err) = self.write_slot(&failed.slot, snapshot) {
             eprintln!("重试存档失败 '{}': {err}", failed.slot);
             return false;
         }
@@ -95,11 +98,18 @@ impl ScriptedRunner {
         }
         if let Some(slot) = save_slot {
             let snapshot = self.capture_save();
-            self.last_save = Some(match self.write_slot(&slot, &snapshot) {
+            let outcome = match &snapshot {
+                Ok(save) => self.write_slot(&slot, save),
+                Err(e) => Err(e.clone()),
+            };
+            self.last_save = Some(match outcome {
                 Ok(()) => Ok(()),
                 Err(err) => {
                     self.save_failure(format!("存档失败 '{slot}': {err}"));
-                    Err(Box::new(FailedWrite { slot, snapshot }))
+                    Err(Box::new(FailedWrite {
+                        slot,
+                        snapshot: snapshot.ok(),
+                    }))
                 }
             });
         }
@@ -127,7 +137,7 @@ impl ScriptedRunner {
         Ok(())
     }
 
-    fn capture_save(&self) -> SaveGame {
+    fn capture_save(&self) -> Result<SaveGame, String> {
         let mut save = SaveGame::new();
         save.origin = self.world().origin();
         save.scene = self
@@ -137,42 +147,20 @@ impl ScriptedRunner {
             .unwrap_or_default();
         save.game_time = self.runtime.time();
         let world = self.simulation.world();
+        if let Some(cells) = &self.cells {
+            save.cells = cells.checkpoint(world, &self.runtime.save_vars())?;
+        }
         for (id, key) in world.entity_keys() {
-            let transform = world.get::<Transform>(key).copied().unwrap_or_default();
-            let (linear_velocity, angular_velocity) = if world.has::<PhysicsBody>(key) {
-                match world.body_motion(id) {
-                    Some(motion) => (motion.linear, motion.angular),
-                    // 没有物理后端（独立世界 / 物理尚未步进）时退回 ECS 速度，保持可往返。
-                    None => (
-                        world
-                            .get::<Velocity>(key)
-                            .map_or([0.0; 3], |velocity| velocity.linear),
-                        [0.0; 3],
-                    ),
-                }
-            } else if world.has::<CharacterController>(key) {
-                // 角色由 KCC 托管，刚体是运动学体；速度真相在 ECS 的 Velocity 上。
-                (
-                    world
-                        .get::<Velocity>(key)
-                        .map_or([0.0; 3], |velocity| velocity.linear),
-                    [0.0; 3],
-                )
-            } else {
-                ([0.0; 3], [0.0; 3])
-            };
-            save.entities.push(EntityState {
-                id: id.raw(),
-                position: transform.position,
-                rotation: transform.rotation,
-                scale: transform.scale,
-                linear_velocity,
-                angular_velocity,
-                vars: Default::default(),
-            });
+            if !self
+                .cells
+                .as_ref()
+                .is_some_and(|cells| cells.home(id).is_some())
+            {
+                save.entities.push(capture_entity(world, id, key));
+            }
         }
         self.runtime.write_save_vars(&mut save);
-        save
+        Ok(save)
     }
 
     fn load_game(&mut self, slot: &str) -> Result<SaveApplyReport, String> {
@@ -185,8 +173,24 @@ impl ScriptedRunner {
             .map(|scene| scene.to_string())
             .unwrap_or_default();
         let mut scene_switched = false;
-        // 场景不同才切：先切场景再套状态，切场景失败时旧世界与旧变量保持原样。
-        if !save.scene.is_empty() && !xgc_script::same_scene_path(&save.scene, &current) {
+        let switching =
+            !save.scene.is_empty() && !xgc_script::same_scene_path(&save.scene, &current);
+        if !save.cells.catalog.is_empty() {
+            if switching {
+                return Err(format!("槽位 {slot} 的分区目录未在目标场景登记"));
+            }
+            let stream = self
+                .cells
+                .as_mut()
+                .ok_or_else(|| format!("槽位 {slot} 需要先登记分区目录"))?;
+            let shift = stream
+                .restore(&mut self.simulation, &save)
+                .map_err(|err| format!("槽位 {slot} 的分区恢复失败：{err}"))?;
+            self.translate_stages(shift);
+        } else if self.cells.is_some() && !switching {
+            return Err(format!("槽位 {slot} 不包含当前场景的分区目录"));
+        }
+        if switching {
             self.switch_scene(&save.scene)?;
             scene_switched = true;
         }
@@ -249,14 +253,59 @@ impl ScriptedRunner {
                 }
             }
         }
+        live.extend(
+            save.cells
+                .changed
+                .iter()
+                .map(|c| EntityId::from_raw(c.entity.id)),
+        );
         self.runtime.apply_save_vars(save);
         self.runtime.retain_save_entities(&live);
         report
     }
 }
 
+pub(super) fn capture_entity(
+    world: &xgc_world::World,
+    id: EntityId,
+    key: EntityKey,
+) -> EntityState {
+    let transform = world.get::<Transform>(key).copied().unwrap_or_default();
+    let (linear_velocity, angular_velocity) = if world.has::<PhysicsBody>(key) {
+        match world.body_motion(id) {
+            Some(motion) => (motion.linear, motion.angular),
+            // 没有物理后端（独立世界 / 物理尚未步进）时退回 ECS 速度，保持可往返。
+            None => (
+                world
+                    .get::<Velocity>(key)
+                    .map_or([0.0; 3], |velocity| velocity.linear),
+                [0.0; 3],
+            ),
+        }
+    } else if world.has::<CharacterController>(key) {
+        // 角色由 KCC 托管，刚体是运动学体；速度真相在 ECS 的 Velocity 上。
+        (
+            world
+                .get::<Velocity>(key)
+                .map_or([0.0; 3], |velocity| velocity.linear),
+            [0.0; 3],
+        )
+    } else {
+        ([0.0; 3], [0.0; 3])
+    };
+    EntityState {
+        id: id.raw(),
+        position: transform.position,
+        rotation: transform.rotation,
+        scale: transform.scale,
+        linear_velocity,
+        angular_velocity,
+        vars: Default::default(),
+    }
+}
+
 /// 校验只保证接近单位长度，恢复刚体前还要把四元数归一化。
-fn normalized_rotation(rotation: [f32; 4]) -> [f32; 4] {
+pub(super) fn normalized_rotation(rotation: [f32; 4]) -> [f32; 4] {
     let len_sq = rotation.iter().map(|value| value * value).sum::<f32>();
     let len = len_sq.sqrt();
     if len.is_finite() && len > 0.0 {

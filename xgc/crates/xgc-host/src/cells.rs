@@ -9,7 +9,11 @@ use std::time::Instant;
 use xgc_base::{EntityId, EntityKey};
 use xgc_sim::Simulation;
 use xgc_world::{PreparedCell, World, WorldCell};
+mod publish;
+mod restore;
+mod state;
 mod worker;
+use state::{Loaded, Progress};
 use worker::{Job, ResultRow};
 
 /// 由受信任的宿主提供本地原生文件及其内容索引。每个分区占有一个互不相交的连续 ID 段。
@@ -56,7 +60,7 @@ pub struct CellStats {
     pub unloaded: u64,
 }
 
-type Live = Vec<(EntityId, EntityKey)>;
+type Live = Vec<state::Member>;
 
 /// 上一次成功提交的实测分项。申请和回收目录项等宿主工作由外层总时长覆盖。
 #[derive(Debug, Clone, Copy, serde::Serialize)]
@@ -75,6 +79,9 @@ struct Ticket {
 
 pub struct CellStream {
     owner: xgc_world::WorldInstance,
+    ranges: Vec<(u64, u64, WorldCell)>,
+    fingerprint: String,
+    progress: Progress,
     needed: usize,
     catalog: BTreeMap<WorldCell, Arc<CellFile>>,
     limits: CellLimits,
@@ -82,7 +89,7 @@ pub struct CellStream {
     target: Option<WorldCell>,
     wanted: BTreeSet<WorldCell>,
     waiting: VecDeque<WorldCell>,
-    ready: BTreeMap<WorldCell, Result<PreparedCell, String>>,
+    ready: BTreeMap<WorldCell, Result<Loaded, String>>,
     running: BTreeMap<u64, Ticket>,
     jobs: mpsc::Sender<Job>,
     results: mpsc::Receiver<ResultRow>,
@@ -118,7 +125,7 @@ impl CellStream {
             {
                 return Err("分区目录项无效".into());
             }
-            ranges.push((entry.first.raw(), end));
+            ranges.push((entry.first.raw(), end, entry.cell));
             if catalog.insert(entry.cell, Arc::new(entry)).is_some() {
                 return Err("分区坐标重复".into());
             }
@@ -134,10 +141,22 @@ impl CellStream {
             }
         }
         let end = ranges.last().ok_or("分区目录为空")?.1;
+        let mut fingerprint = Vec::new();
+        for f in catalog.values() {
+            fingerprint.extend(f.cell.x.to_le_bytes());
+            fingerprint.extend(f.cell.z.to_le_bytes());
+            fingerprint.extend(f.first.raw().to_le_bytes());
+            fingerprint.extend((f.count as u64).to_le_bytes());
+            fingerprint.extend(f.bytes.to_le_bytes());
+            fingerprint.extend(f.digest.as_bytes());
+        }
         let (jobs, results) = worker::pool(world, limits.workers)?;
         world.reserve_entity_ids(end.saturating_sub(world.next_entity_id().raw()));
         Ok(Self {
             owner: world.instance(),
+            ranges,
+            fingerprint: xgc_asset::content_digest(&fingerprint),
+            progress: Progress::default(),
             needed: 0,
             catalog,
             limits,
@@ -324,43 +343,27 @@ impl CellStream {
 
     /// 只在固定步之间提交。返回 None 表示旧邻域仍有效，调用方不应驶入缺失区域。
     pub fn try_commit(&mut self, sim: &mut Simulation) -> Result<Option<[f32; 3]>, String> {
+        self.commit_with_vars(sim, None)
+    }
+
+    fn commit_with_vars(
+        &mut self,
+        sim: &mut Simulation,
+        vars: Option<&xgc_world::SaveVars>,
+    ) -> Result<Option<[f32; 3]>, String> {
         if !self.owner.matches(sim.world()) {
             return Err("分区请求属于另一世界".into());
         }
         if !self.poll()? {
             return Ok(None);
         }
+        let progress = self.capture(sim.world(), vars)?;
         let next = self.target.take().expect("目标已就绪");
-        let mut remove = Vec::new();
-        for (cell, keys) in &self.live {
-            if !self.wanted.contains(cell) {
-                remove.extend_from_slice(keys);
-            }
-        }
-        let mut added = Vec::new();
-        let mut rows = Vec::new();
-        for (cell, value) in std::mem::take(&mut self.ready) {
-            added.push(cell);
-            rows.push(value?);
-        }
-        let (exchange, physics) = sim.exchange_cells(next, &remove, rows)?;
-        self.last_commit = Some(CellCommitTimes {
-            validate_ns: exchange.validate.as_nanos() as u64,
-            rebase_ns: exchange.rebase.as_nanos() as u64,
-            unload_ns: exchange.unload.as_nanos() as u64,
-            append_ns: exchange.append.as_nanos() as u64,
-            physics_ns: physics.as_nanos() as u64,
-        });
-        let before = self.live.len();
-        self.live.retain(|c, _| self.wanted.contains(c));
-        self.stats.unloaded += (before - self.live.len()) as u64;
-        for (cell, mut keys) in added.into_iter().zip(exchange.added) {
-            // 文件行序允许与连续 ID 段不同，下一次卸载仍按 ID 顺序释放槽位。
-            keys.sort_unstable_by_key(|&(id, _)| id);
-            self.live.insert(cell, keys);
-            self.stats.activated += 1;
-        }
-        Ok(Some(exchange.shift))
+        let incoming = std::mem::take(&mut self.ready)
+            .into_iter()
+            .map(|(cell, raw)| raw.map(|data| (cell, data)))
+            .collect::<Result<_, _>>()?;
+        self.publish(sim, next, incoming, progress, false).map(Some)
     }
 }
 
@@ -392,7 +395,9 @@ impl super::ScriptedRunner {
 
     pub fn try_commit_cells(&mut self) -> Result<bool, String> {
         let stream = self.cells.as_mut().ok_or("当前场景没有分区目录")?;
-        let Some(shift) = stream.try_commit(&mut self.simulation)? else {
+        let result =
+            stream.commit_with_vars(&mut self.simulation, Some(&self.runtime.save_vars()))?;
+        let Some(shift) = result else {
             return Ok(false);
         };
         self.translate_stages(shift);

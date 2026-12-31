@@ -135,7 +135,7 @@ def replay(player, source, work, game_id, gpu):
         slot = home / "XGC/Automation" / game_id / "Saves/ridge.sav"
         if name == "damaged":
             slot.parent.mkdir(parents=True)
-            slot.write_bytes(b"(format_version: 2,")
+            slot.write_bytes(b"(format_version: 3,")
         before = slot.read_bytes() if slot.exists() else None
         script, result = work / (name + ".txt"), work / name
         script.write_text(f"frames {steps}\n" + "".join("%s %s %s\n" % row for row in keys),
@@ -156,9 +156,12 @@ def replay(player, source, work, game_id, gpu):
             require(not slot.exists(), "未点亮信标就产生进度")
         else:
             saved = slot.read_text(encoding="utf8")
-            require(re.search(r"\bformat_version:\s*2,", saved), f"{result} 存档版本不符")
+            require(re.search(r"\bformat_version:\s*3,", saved), f"{result} 存档版本不符")
             require(re.search(r"\borigin:\s*\(\s*x:\s*0,\s*z:\s*0,?\s*\)", saved),
                     f"{result} 关卡存档未保留零点")
+            require(re.search(r'\bcells:\s*\(\s*catalog:\s*"",\s*resident:\s*\[\s*\],'
+                              r'\s*removed:\s*\[\s*\],\s*changed:\s*\[\s*\],?\s*\)', saved),
+                    f"{result} 无分区场景不应出现分区进度")
             match = re.search(r'"leg": Number\((\d+)(?:\.0)?\)', saved)
             require(match and int(match[1]) == leg, f"{result} 落盘进度应为 {leg}")
             if name in ("fall", "rescue", "completed", "zero"):

@@ -414,6 +414,18 @@ impl crate::Simulation {
         Ok((exchange, physics.elapsed()))
     }
 
+    /// 读档或激活带速度的分区后，在下一固定步之前恢复运动和查询，无需推进时间。
+    pub fn restore_body_queries(&mut self) {
+        let system = self
+            .schedule
+            .system::<RapierPhysicsSystem>()
+            .expect("默认调度必须包含物理系统");
+        let mut backend = system.world.lock().unwrap_or_else(|p| p.into_inner());
+        backend.ensure_built(&self.world);
+        backend.restore_bodies(&mut self.world);
+        backend.bodies_to_queries();
+    }
+
     /// 在两次固定步之间切换水平坐标原点。地面高度、局部亲子关系、速度和碰撞身份不变。
     /// 返回旧坐标转新坐标的平移，供宿主同步其他空间数据。
     pub fn rebase(&mut self, next: xgc_world::WorldCell) -> [f32; 3] {
@@ -439,6 +451,10 @@ impl RapierWorld {
         self.sync_collision_groups(world);
         self.bodies
             .propagate_modified_body_positions_to_colliders(&mut self.colliders);
+        self.bodies_to_queries();
+    }
+
+    fn bodies_to_queries(&mut self) {
         self.query.update(&self.colliders);
     }
 

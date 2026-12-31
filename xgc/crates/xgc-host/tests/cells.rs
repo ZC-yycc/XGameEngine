@@ -1,4 +1,6 @@
 //! 真实原生文件、可取消的后台装配与固定步交界。故障注入不使用休眠来猜测工作线程的时序。
+#[path = "cells/persistence.rs"]
+mod persistence;
 use std::{fs, path::PathBuf};
 use xgc_base::EntityId;
 use xgc_host::{
@@ -88,6 +90,45 @@ fn ray(w: &World, x: f32) -> Option<u64> {
         exclude_entity: None,
     })
     .and_then(|hit| hit.entity.map(EntityId::raw))
+}
+
+#[test]
+fn revisit_keeps_changed_pose() {
+    let map = Map::new("pose");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream =
+        CellStream::new(sim.world_mut(), [map.file(A, 1), map.file(B, 3)], LIMIT).unwrap();
+    enter(&mut stream, &mut sim, A);
+    let first = EntityId::from_raw(1);
+    let key = sim.world().key(first).unwrap();
+    sim.world_mut().get_mut::<Transform>(key).unwrap().position[0] = 18.;
+    enter(&mut stream, &mut sim, B);
+    enter(&mut stream, &mut sim, A);
+    assert!(!sim.world().is_alive(key));
+    assert_eq!(ray(sim.world(), 18.), Some(1));
+    assert_eq!(ray(sim.world(), 8.), None);
+}
+
+#[test]
+fn revisit_keeps_deleted_child_absent() {
+    let map = Map::new("removed");
+    let mut sim = Simulation::new(World::new_in_cell(A));
+    let mut stream =
+        CellStream::new(sim.world_mut(), [map.file(A, 1), map.file(B, 3)], LIMIT).unwrap();
+    enter(&mut stream, &mut sim, A);
+    let child = EntityId::from_raw(2);
+    let key = sim.world().key(child).unwrap();
+    assert!(sim.world_mut().despawn(key));
+    enter(&mut stream, &mut sim, B);
+    enter(&mut stream, &mut sim, A);
+    assert_eq!(sim.world().key(child), None);
+    assert_eq!(ray(sim.world(), 8.), Some(1));
+}
+
+fn enter(stream: &mut CellStream, sim: &mut Simulation, target: WorldCell) {
+    stream.request(target, [target]).unwrap();
+    stream.wait_ready().unwrap();
+    assert!(stream.try_commit(sim).unwrap().is_some());
 }
 
 #[test]

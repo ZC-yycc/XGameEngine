@@ -11,7 +11,8 @@
 //! # 存档边界
 //!
 //! 存：世界原点、每个实体的**局部变换**、动态刚体的**线速度 / 角速度**、全局变量与每实体变量。
-//! 不存：运行时新生成或已销毁的实体、脚本内部 `state_*` 表、时钟（`game_time`
+//! 已登记的分区额外存改动、移区与删除身份。原始组件来自校验过的文件。
+//! 不存：运行时新生成的实体与非分区实体的销毁、脚本内部 `state_*` 表、时钟（`game_time`
 //! 只作展示，读档不恢复时钟 —— 倒改时钟会打乱固定步与动画相位）。
 
 use std::collections::{BTreeMap, HashMap};
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use xgc_base::EntityId;
 
 /// 存档格式版本。读档时必须相等：存档是玩家数据，宁可报错让人看见也不静默迁就。
-pub const SAVE_FORMAT_VERSION: u32 = 2;
+pub const SAVE_FORMAT_VERSION: u32 = 3;
 
 /// 一个存档值：只有数字 / 布尔 / 文本三种标量。
 ///
@@ -115,12 +116,31 @@ fn is_zero3(v: &[f32; 3]) -> bool {
     v.iter().all(|c| *c == 0.0)
 }
 
+/// 分区根的位置相对其所属单元，子节点的位置仍相对父节点。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellState {
+    pub cell: crate::WorldCell,
+    pub entity: EntityState,
+}
+
+/// 只保留偏离分区原文的进度。目录指纹不含安装路径。
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CellSave {
+    pub catalog: String,
+    pub resident: Vec<crate::WorldCell>,
+    pub removed: Vec<u64>,
+    pub changed: Vec<CellState>,
+}
+
 /// 一份存档。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SaveGame {
     pub format_version: u32,
     /// 根节点的 position 相对此单元，子节点仍相对父节点。没有此字段无法确定存档位置。
     pub origin: crate::WorldCell,
+    pub cells: CellSave,
     /// 存档时的场景（项目相对路径；空 = 宿主没告诉运行时）。
     ///
     /// 读档时若场景不同，宿主先切场景再套状态，所以主菜单里也能直接读档回关卡。
@@ -141,6 +161,7 @@ impl Default for SaveGame {
         Self {
             format_version: SAVE_FORMAT_VERSION,
             origin: crate::WorldCell::ZERO,
+            cells: CellSave::default(),
             scene: String::new(),
             game_time: 0.0,
             vars: BTreeMap::new(),
@@ -166,7 +187,36 @@ impl SaveGame {
                 self.format_version
             ));
         }
-        for e in &self.entities {
+        let cells = &mut self.cells;
+        cells.resident.sort_unstable();
+        cells.removed.sort_unstable();
+        cells.changed.sort_unstable_by_key(|c| c.entity.id);
+        if cells.catalog.is_empty() {
+            if !cells.resident.is_empty() || !cells.removed.is_empty() || !cells.changed.is_empty()
+            {
+                defects.push("分区进度缺少目录指纹".into());
+            }
+        } else if cells.catalog.len() != 64 || !cells.catalog.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            defects.push("分区目录指纹无效".into());
+        }
+        if cells.resident.windows(2).any(|p| p[0] == p[1]) {
+            defects.push("分区驻留坐标重复".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for &id in &cells.removed {
+            if !ids.insert(id) {
+                defects.push(format!("分区删除身份重复 {id}"));
+            }
+        }
+        for e in self
+            .entities
+            .iter()
+            .chain(cells.changed.iter().map(|c| &c.entity))
+        {
+            if !ids.insert(e.id) {
+                defects.push(format!("存档实体身份重复 {}", e.id));
+            }
             if !e.position.iter().all(|c| c.is_finite())
                 || !e.scale.iter().all(|c| c.is_finite())
                 || !e.rotation.iter().all(|c| c.is_finite())
@@ -202,7 +252,10 @@ impl SaveGame {
     }
 
     pub fn entity(&self, id: EntityId) -> Option<&EntityState> {
-        self.entities.iter().find(|e| e.id == id.raw())
+        self.entities
+            .iter()
+            .chain(self.cells.changed.iter().map(|c| &c.entity))
+            .find(|e| e.id == id.raw())
     }
 }
 
@@ -264,7 +317,11 @@ impl SaveVars {
 
     pub fn write_into(&self, save: &mut SaveGame) {
         save.vars = self.global.clone();
-        for e in &mut save.entities {
+        for e in save
+            .entities
+            .iter_mut()
+            .chain(save.cells.changed.iter_mut().map(|c| &mut c.entity))
+        {
             if let Some(vars) = self.per_entity.get(&EntityId::from_raw(e.id)) {
                 e.vars = vars.clone();
             }
@@ -275,7 +332,11 @@ impl SaveVars {
     pub fn read_from(&mut self, save: &SaveGame) {
         self.global = save.vars.clone();
         self.per_entity.clear();
-        for e in &save.entities {
+        for e in save
+            .entities
+            .iter()
+            .chain(save.cells.changed.iter().map(|c| &c.entity))
+        {
             if e.vars.is_empty() {
                 continue;
             }

@@ -123,7 +123,7 @@ fn save_roundtrip_is_deterministic_and_lossless() {
     let second = fs::read(&path).unwrap();
     assert_eq!(first, second);
     let text = String::from_utf8(first).unwrap();
-    assert!(text.contains("format_version: 2"), "{text}");
+    assert!(text.contains("format_version: 3"), "{text}");
     assert!(text.contains("origin:"), "{text}");
     assert_eq!(text.matches("angular_velocity").count(), 1, "{text}");
 
@@ -190,7 +190,7 @@ fn invalid_slots_and_bad_files_are_rejected_without_side_effects() {
 
     fs::write(
         dir.join("absent.sav"),
-        "(format_version:2,scene:\"\",entities:[])",
+        "(format_version:3,scene:\"\",entities:[])",
     )
     .unwrap();
     assert!(matches!(
@@ -198,7 +198,7 @@ fn invalid_slots_and_bad_files_are_rejected_without_side_effects() {
         Err(SaveError::Parse { .. })
     ));
     let mut wrong = save.clone();
-    wrong.format_version = 1;
+    wrong.format_version = 2;
     fs::write(dir.join("wrong.sav"), ron::to_string(&wrong).unwrap()).unwrap();
     let err = read_save(root.path(), "wrong").unwrap_err();
     assert!(matches!(err, SaveError::Invalid { .. }), "{err}");

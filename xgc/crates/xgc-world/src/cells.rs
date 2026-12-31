@@ -23,6 +23,13 @@ pub struct PreparedCell {
     staged: Box<World>,
 }
 
+impl PreparedCell {
+    /// 宿主读取未发布的原始变换与父链，不可修改实体集合。
+    pub fn world(&self) -> &World {
+        &self.staged
+    }
+}
+
 /// 一次成功交换的平移和主线程分项。不写入世界状态或快照。
 #[derive(Debug)]
 pub struct CellExchange {
@@ -96,12 +103,19 @@ impl World {
                 return Err(format!("待卸载的实体已更换或重复 {id}"));
             }
         }
+        // 重读同一邻域允许替换本次明确卸载的实体。两侧各自必须唯一。
+        ids.sort_unstable();
+        if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(format!("分区重复卸载实体 {}", pair[0]));
+        }
         let mut mounts = Vec::new();
         for cell in &mut add {
             let source = &mut cell.staged;
             for meta in &source.metas {
                 ids.push(meta.id);
-                if self.key(meta.id).is_some() {
+                if self.key(meta.id).is_some()
+                    && ids[..remove.len()].binary_search(&meta.id).is_err()
+                {
                     return Err(format!("分区 ID 已占用 {}", meta.id));
                 }
             }
@@ -126,9 +140,9 @@ impl World {
             }
             source.rebase_coordinates(origin);
         }
-        // 连续 ID 段常已排序。保留跨文件重号以及重复卸载的拒绝语义。
-        ids.sort_unstable();
-        if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+        let ids_to_add = &mut ids[remove.len()..];
+        ids_to_add.sort_unstable();
+        if let Some(pair) = ids_to_add.windows(2).find(|pair| pair[0] == pair[1]) {
             return Err(format!("分区交换重复实体 {}", pair[0]));
         }
         let changes = self.restored_batch_attachments(mounts.into_iter())?;

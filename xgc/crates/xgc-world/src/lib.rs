@@ -98,7 +98,8 @@ pub use root_motion::{
     RootMotionSet, RootMotionTrack, ROOT_MOTION_AXES_DEFAULT,
 };
 pub use savegame::{
-    EntityState, SaveApplyReport, SaveGame, SaveValue, SaveVars, SAVE_FORMAT_VERSION,
+    CellSave, CellState, EntityState, SaveApplyReport, SaveGame, SaveValue, SaveVars,
+    SAVE_FORMAT_VERSION,
 };
 pub use skeleton_components::{Bone, Skeleton, SkeletonPose};
 pub use slope_components::Slope;
