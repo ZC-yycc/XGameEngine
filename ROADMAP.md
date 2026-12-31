@@ -57,7 +57,7 @@
 #### 基线、拆除与反射
 
 - [ ] [UI01 冻结行为和性能基线](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui01-冻结行为和性能基线) 🟨 已验待合入 [原程序、工作量与缺测项](xgc/acceptance/m3-mouse/evidence/ui01.json) · M3 前台实窗 9/9、S5 小档、S6 功能通过。UI28 批量性能及显示延迟[待健康环境复验](xgc/acceptance/s5/README.md#恢复采集)。
-- [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架) 🟨 [原操作抽查](xgc/acceptance/m3-mouse/evidence/ui02.tsv) 35/35。能力细项、负例、跨模块交接和拆除未完成。
+- [ ] [UI02 锁定回归并拆除旧框架](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui02-锁定回归并拆除旧框架) 🟨 [原操作抽查](xgc/acceptance/m3-mouse/evidence/ui02.tsv) 35/35。[手柄落盘断言](xgc/acceptance/m3-mouse/scripts/test_transform.py)已独立复验。其余能力与负例、跨模块交接和拆除未完成。
 - [ ] [UI03 复用反射类型与方法](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui03-复用反射类型与方法)
 - [ ] [UI04 控件树与实例反射](xgc/acceptance/m3-mouse/编辑器框架重构.md#ui04-控件树与实例反射)
 

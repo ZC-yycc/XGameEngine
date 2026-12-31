@@ -13,15 +13,13 @@ from pathlib import Path
 
 from PIL import ImageGrab
 
+from transform_check import EXPECTED, validate
+
 XGC = Path(__file__).resolve().parents[3]
 SOURCE = XGC / "acceptance/real-project/LanternHarbor-xgc"
 SCENE = Path("scenes/harbor.json")
 WIDTHS = (1280, 1440, 1920)
-MODE = {
-    "move": (153, "position", [-3.0, 0.55, 3.3]),
-    "rotate": (223, "rotation", [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]),
-    "scale": (300, "scale", [0.27, 1.1, 0.18]),
-}
+BUTTONS = {"move": (153, 137), "rotate": (223, 168), "scale": (300, 199)}
 U = C.WinDLL("user32", use_last_error=True)
 U.SetProcessDPIAware()
 U.WindowFromPoint.argtypes = [W.POINT]
@@ -202,27 +200,6 @@ class Window:
         return json.loads(file.read_bytes())
 
 
-def validate(before, after, mode):
-    _, field, expected = MODE[mode]
-    baseline = json.loads(json.dumps(before))
-    values = []
-    for doc in [baseline, after]:
-        payload = doc["payload"]
-        entity, = [e for e in payload["entities"] if e["id"] == "5"]
-        parts = {c["component"]: dict(c["fields"]) for c in entity["components"]}
-        require(parts[259]["value"]["value"] == "DockPostB", "选中对象不符")
-        require(parts[257] == parts[261], "根节点的局部与世界变换不一致")
-        values.append(parts[257][field]["value"])
-        for key in [257, 261]:
-            parts[key][field]["value"] = None
-        entity.pop("revision")
-        payload.pop("revision")
-    require(baseline == after, "存盘时存在预期外的字段或实体变化")
-    require(values[0] != values[1] and len(values[1]) == len(expected)
-            and all(abs(x - y) < 1e-5 for x, y in zip(values[1], expected)), f"{field} {values}")
-    return dict(field=field, before=values[0], after=values[1])
-
-
 def save_baseline(bin_dir, project):
     """用当前 CLI 在单独的原生副本上做一次无编辑保存，避免把旧序列化布局当作契约。"""
     shutil.copytree(SOURCE, project, ignore=shutil.ignore_patterns(".xgc-project.lock"))
@@ -264,9 +241,8 @@ def trial(bin_dir, case, width, mode, left, baseline):
             before = window.save("baseline")
             require(sha(case / "baseline.json") == baseline, "编辑器与 CLI 的无编辑保存结果不同")
             left_edge, right_edge = viewport_edges(window.capture("baseline"))
-            button = MODE[mode][0] if right_edge - left_edge >= 635 else {
-                "move": 137, "rotate": 168, "scale": 199
-            }[mode]
+            wide, narrow = BUTTONS[mode]
+            button = wide if right_edge - left_edge >= 635 else narrow
             window.click(left_edge + button, 93)
             shot = window.capture("selected")
             # 客户区高 720，港口 X 轴朝左，一世界单位约 42 px。复核投影点确有红色手柄。
@@ -321,7 +297,7 @@ def main():
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
     parser.add_argument("--left", type=int, default=0, help="客户区左边缘的屏幕横坐标")
     parser.add_argument("--width", type=int, choices=WIDTHS)
-    parser.add_argument("--mode", choices=MODE)
+    parser.add_argument("--mode", choices=EXPECTED)
     args = parser.parse_args()
     out = args.out.resolve()
     require(not out.is_relative_to(SOURCE.resolve()), "输出目录不得位于源项目内")
@@ -331,7 +307,7 @@ def main():
                   source=sha(SOURCE / SCENE), runs=[])
     report["baseline"] = save_baseline(bindir, out / "reference")
     for width in [args.width] if args.width else WIDTHS:
-        for mode in [args.mode] if args.mode else MODE:
+        for mode in [args.mode] if args.mode else EXPECTED:
             time.sleep(3.2)
             result = trial(bindir, out / f"{width}-{mode}", width, mode, args.left, report["baseline"])
             report["runs"].append(result)

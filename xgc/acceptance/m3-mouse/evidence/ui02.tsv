@@ -30,7 +30,7 @@ Preferences	原有	UI22	保存、重置与重试个人工具选项，不写工�
 Project	原有	UI22	保存图形设置，保护场景历史和游戏身份	工程图形设置	保留场景历史和游戏身份	app::hierarchy_tests::projects::settings::project_settings_save_graphics_without_touching_scene_history_or_game_id	待设计	未验
 Scenes	原有	UI22	场景顺序草稿在隐藏、缩放和取消后仍受保护	场景顺序草稿	取消不得改磁盘顺序	app::hierarchy_tests::edges::left::left_dock_scene_list_draft_survives_hide_resize_and_cancel	待设计	未验
 Build	原有	UI22	构建前更改设置或场景时拒绝过期方案	导出方案、配置与场景	配置过期不导出	app::hierarchy_tests::projects::build::build_profiles_do_not_export_changed_settings_or_reuse_a_stale_scene	待设计	未验
-Scene	通用	UI17	拖动手柄后松开，随后悬停不得改变结果	目标变换和拖动事务	松手后悬停不再改变变换	app::gizmo_tests::handle_drag_uses_release_before_later_hover	待设计	未验
+Scene	通用	UI17	拖动手柄只提交一次，松开后悬停不得改变结果	目标变换和拖动事务	松手后悬停不再改变变换	app::gizmo_tests::handle_drag_uses_release_before_later_hover	待设计	脚本 test_transform.py 已验事务，UI17 待验输入与呈现
 Game	通用	UI16	试玩与独立播放器对照，停止后恢复创作状态	试玩世界、播放器结果	停止后恢复编辑现场	app::hierarchy_tests::game::game_window_matches_player_and_restores_edit_state	待设计	未验
 Menu	通用	UI13	窗口菜单关闭和找回面板，保留选择与文档	常驻面板、文档与选择	找回面板后核对选择	app::hierarchy_tests::projects::panels::resident_panels_tree_and_inspector_can_move_hide_and_restore	待设计	未验
 Overlay	通用	UI21	取消离开确认时保留原选择与路径	离开请求、场景路径、实体	取消后仍在原场景	app::hierarchy_tests::unsaved::leave_review_escape_does_not_clear_selected_entity_or_path_in_a_project_copy	待设计	未验
