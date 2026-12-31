@@ -344,3 +344,22 @@ fn hud_canvas_at_three_widths() {
         assert!(app.state.can_redo() && !app.state.is_dirty());
     }
 }
+
+#[test]
+fn hud_scale_input_snapshot_keeps_scene_lighting() {
+    let (mut ui, id) = sample("Launch", 180.);
+    let mut environment = ui.app.state.world().environment().clone();
+    environment.lights.clear();
+    ui.app
+        .state
+        .world_mut()
+        .unwrap()
+        .set_environment(environment.clone());
+    let before = ui.app.state.world().world_data();
+    click(&mut ui, "Test Input");
+    let canvas = ui.app.hud.as_ref().unwrap();
+    assert!(canvas.testing());
+    assert_eq!(canvas.world(&ui.app.state).environment(), &environment);
+    assert_eq!(ui.app.state.selected(), Some(id));
+    assert_eq!(ui.app.state.world().world_data(), before);
+}

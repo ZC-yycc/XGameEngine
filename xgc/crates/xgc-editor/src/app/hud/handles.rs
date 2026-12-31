@@ -1,19 +1,11 @@
 //! 手柄命中在屏幕空间完成，位移始终从按下位置换算成画布像素。松手前只修改临时快照。
 use super::*;
+use crate::hud_ops::{hit, Handle, View};
+use crate::workspace_input::Drag as PointerDrag;
 use egui::{emath::RectTransform, CursorIcon, PointerButton, Stroke, Vec2};
-use xgc_world::Command;
 
 #[cfg(test)]
 mod tests;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Handle {
-    Move,
-    Edge([i8; 2]),
-    AnchorMin,
-    AnchorMax,
-    AnchorPair,
-}
 
 pub(super) fn transform(image: Rect, size: [u32; 2]) -> RectTransform {
     RectTransform::from_to(
@@ -56,121 +48,6 @@ fn grips(target: Rect, parent: Rect, e: &UiElement, anchor_mode: bool) -> Vec<(P
         }
     }
     result
-}
-
-fn hit(tree: &UiLayoutTree, world: &World, pos: Pos2) -> Option<EntityId> {
-    // 和渲染器一样只看有布局的对象，后绘制的实体在重叠区域优先。
-    tree.resolved()
-        .filter_map(|(key, l)| {
-            (world.has::<UiLayout>(key)
-                && l.visible
-                && rect(l.rect).intersect(rect(l.clip)).contains(pos))
-            .then(|| world.entity(key))?
-        })
-        .last()
-}
-
-pub(super) struct Drag {
-    id: EntityId,
-    revision: u64,
-    origin: Pos2,
-    image: Rect,
-    handle: Handle,
-    parent: Rect,
-    initial: UiElement,
-    initial_size: Vec2,
-    pub(super) preview: World,
-}
-
-impl Drag {
-    pub(super) fn current(&self, state: &EditorState) -> bool {
-        state.selected() == Some(self.id)
-            && state.world().revision() == self.revision
-            && !state.is_playing()
-    }
-
-    fn update(&mut self, pos: Pos2, size: [u32; 2]) {
-        let Some(k) = self.preview.key(self.id) else {
-            return;
-        };
-        let Some(e) = self.preview.get_mut::<UiElement>(k) else {
-            return;
-        };
-        let delta = ((pos - self.origin) * vec2(size[0] as f32, size[1] as f32)
-            / self.image.size())
-        .round();
-        let base = &self.initial;
-        for i in 0..2 {
-            let (mut min, mut max) = (base.offset_min[i], base.offset_max[i]);
-            let (mut a, mut b) = (base.anchor_min[i], base.anchor_max[i]);
-            let span = self.parent.size()[i];
-            match self.handle {
-                Handle::Move => {
-                    min += delta[i];
-                    max += delta[i];
-                }
-                Handle::Edge(edge) => match edge[i] {
-                    -1 => min += delta[i].min(self.initial_size[i] - 1.),
-                    1 => max += delta[i].max(1. - self.initial_size[i]),
-                    _ => {}
-                },
-                kind if span > 0. && delta[i] != 0. => {
-                    // 抵消锚点在父框上的位移，当前画幅不跳动，其他画幅按新锚点求解。
-                    let snap = |v: f32| {
-                        [0., 0.5, 1.]
-                            .into_iter()
-                            .find(|n| (v - n).abs() * span <= 3.)
-                            .unwrap_or(v)
-                            .clamp(0., 1.)
-                    };
-                    let step = delta[i] / span;
-                    match kind {
-                        Handle::AnchorMin => a = snap(a + step).min(b),
-                        Handle::AnchorMax => b = snap(b + step).max(a),
-                        _ => {
-                            a = snap(a + step);
-                            b = a;
-                        }
-                    }
-                    min += (base.anchor_min[i] - a) * span;
-                    max += (base.anchor_max[i] - b) * span;
-                }
-                _ => {}
-            }
-            e.offset_min[i] = min;
-            e.offset_max[i] = max;
-            e.anchor_min[i] = a;
-            e.anchor_max[i] = b;
-        }
-    }
-
-    fn commit(self, state: &mut EditorState) -> Result<(), String> {
-        if !self.current(state) {
-            return Ok(());
-        }
-        let Some(next) = element(&self.preview, self.id) else {
-            return Ok(());
-        };
-        let mut commands = Vec::new();
-        for name in ["anchor_min", "anchor_max", "offset_min", "offset_max"] {
-            let Some(value) = next.get_field(name) else {
-                continue;
-            };
-            if self.initial.get_field(name).as_ref() != Some(&value) {
-                commands.push(Command::SetField {
-                    entity: self.id,
-                    component: UiElement::ID,
-                    field: name.into(),
-                    value,
-                });
-            }
-        }
-        if !commands.is_empty() {
-            let plan = state.world().plan(commands);
-            state.apply_edit_plan(&plan)?;
-        }
-        Ok(())
-    }
 }
 
 impl Canvas {
@@ -216,7 +93,7 @@ impl Canvas {
                 return Some((id, Handle::Edge(side)));
             }
         }
-        hit(tree, world, to.inverse() * pos).map(|entity| (entity, Handle::Move))
+        hit(tree, world, (to.inverse() * pos).into()).map(|entity| (entity, Handle::Move))
     }
 
     pub(super) fn interact(
@@ -229,11 +106,15 @@ impl Canvas {
     ) -> Result<Option<EntityId>, String> {
         let ctx = &response.ctx;
         let button = PointerButton::Primary;
-        if !ctx.input(|i| i.focused)
+        let view = View {
+            image: [image.left(), image.top(), image.width(), image.height()],
+            size: self.size,
+        };
+        if ctx.input(crate::app::clicks::interrupted)
             || self
                 .drag
                 .as_ref()
-                .is_some_and(|d| !d.current(state) || d.image != image)
+                .is_some_and(|d| !d.current(state) || !d.same_view(view))
         {
             self.drag = None;
             return Ok(None);
@@ -250,9 +131,33 @@ impl Canvas {
                 });
             }
         }
+        // 只按主键释放事件提交，不能使用本帧最后一次悬停位置。
+        if let Some(drag) = &mut self.drag {
+            match ctx.input(crate::app::clicks::drag) {
+                PointerDrag::Held => {
+                    if let Some(point) = response.interact_pointer_pos() {
+                        if !drag.update(point.into()) {
+                            self.drag = None;
+                        }
+                    }
+                }
+                PointerDrag::Release(point) if response.drag_stopped_by(button) => {
+                    if let Some(drag) = self.drag.take() {
+                        drag.finish(state, point)?;
+                    }
+                    ctx.request_repaint();
+                }
+                _ => {
+                    self.drag = None;
+                    ctx.request_repaint();
+                }
+            }
+            return Ok(None);
+        }
         if response.clicked_by(button) {
-            return Ok(response
-                .interact_pointer_pos()
+            return Ok(ctx
+                .input(crate::app::clicks::release)
+                .filter(|p| response.interact_rect.contains(*p))
                 .and_then(|p| self.pick(tree, world, id, image, p))
                 .map(|(target, _)| target)
                 .filter(|target| *target != id));
@@ -271,31 +176,11 @@ impl Canvas {
             if handle == Handle::AnchorPair && ctx.input(|i| i.modifiers.shift) {
                 handle = Handle::AnchorMax;
             }
-            let mut preview = world.empty_with_same_components();
-            preview.restore_snapshot(&world.snapshot())?;
-            self.drag = Some(Drag {
-                id,
-                origin,
-                handle,
-                image,
-                revision: world.revision(),
-                preview,
-                initial: element(world, id).unwrap().clone(),
-                parent: rect(tree.parent_rect(id).unwrap()),
-                initial_size: rect(tree.get(id).unwrap().rect).size(),
-            });
-        }
-        if let Some(drag) = &mut self.drag {
+            let mut drag = Drag::begin(state, tree, handle, origin.into(), view)?;
             if let Some(point) = response.interact_pointer_pos() {
-                drag.update(point, self.size);
-            }
-            if response.drag_stopped_by(button) {
-                if let Some(drag) = self.drag.take() {
-                    drag.commit(state)?;
+                if drag.update(point.into()) {
+                    self.drag = Some(drag);
                 }
-                ctx.request_repaint();
-            } else if !ctx.input(|i| i.pointer.primary_down()) {
-                self.drag = None;
             }
         }
         Ok(None)
@@ -320,7 +205,7 @@ impl Canvas {
         if !target.is_finite() || !target.is_positive() {
             return;
         }
-        let color = if inspector::geometry_issue(layout, self.size).is_some() {
+        let color = if geometry_issue(layout, self.size).is_some() {
             GOLD
         } else {
             BLUE

@@ -225,6 +225,8 @@ def check_samples(cases, samples):
     workspace = {name for name, entry in cases.items() if entry[0] in ("UI09", "UI13", "UI14", "UI15")}
     if missing := workspace - checked:
         raise ValueError(f"遗漏工作区或应用入口操作 {sorted(missing)}")
+    if missing := {name for name, entry in cases.items() if entry[0] == "UI17"} - checked:
+        raise ValueError(f"遗漏层级、场景或画布操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 
@@ -255,11 +257,20 @@ def report(path):
     return names, skipped
 
 
+def task_names(cases, task, covered=()):
+    matches = [name for name, (number, _) in cases.items() if number == task]
+    if not matches:
+        raise ValueError("此编号没有原检查")
+    recorded = {row["原测试"] for row in covered}
+    return [name for name in matches if name not in recorded]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--report", type=Path, help="改读默认测试的完整 UTF-8 日志，按任务核对通过与跳过项")
     mode.add_argument("--task", help="只输出此任务的完整测试名，每行一项")
+    mode.add_argument("--pending", metavar="TASK", help="只列出此任务在原操作表中尚未登记的原测试名")
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1] / "evidence/ui02.tsv"
     try:
@@ -268,15 +279,16 @@ def main():
         else:
             names = [line.strip().removesuffix(": test") for line in sys.stdin if line.strip()]
         with source.open(encoding="utf8", newline="") as table:
-            cases = classify(names, csv.DictReader(table, delimiter="\t"))
+            rows = list(csv.DictReader(table, delimiter="\t"))
+        cases = classify(names, rows)
+        task = args.task if args.pending is None else args.pending
+        if task is not None:
+            for name in task_names(cases, task, rows if args.pending is not None else ()):
+                print(name)
+            return
     except (ValueError, OSError) as err:
         parser.error(str(err))
-    if args.task:
-        matches = [name for name, (task, _) in cases.items() if task == args.task]
-        if not matches:
-            parser.error("此编号没有原检查")
-        print("\n".join(matches))
-    elif args.report:
+    if args.report:
         total = Counter(task for task, _ in cases.values())
         ignored = Counter(cases[name][0] for name in skipped)
         print("任务\t通过\t默认跳过")

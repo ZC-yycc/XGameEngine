@@ -169,7 +169,7 @@ fn template_first_frames_at_three_sizes() {
                 });
             let mut renderer = app.project_renderer(gpu);
             let game_text =
-                crate::app::hud::load_text(&app.state, xgc_host::Language::English).unwrap();
+                crate::hud_ops::load_text(&app.state, xgc_host::Language::English).unwrap();
             renderer
                 .render_game(gpu, &texture, app.state.world(), &game_text)
                 .unwrap();

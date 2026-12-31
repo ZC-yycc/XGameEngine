@@ -3,7 +3,7 @@ import csv
 import unittest
 from pathlib import Path
 
-from list_baseline import check_samples
+from list_baseline import check_samples, task_names
 
 TABLE = Path(__file__).resolve().parents[1] / "evidence/ui02.tsv"
 
@@ -175,6 +175,23 @@ class BaselineSamples(unittest.TestCase):
             with self.subTest(name=item["原测试"]):
                 with self.assertRaisesRegex(ValueError, "遗漏工作区或应用入口操作"):
                     check_samples(self.cases, [r for r in self.rows if r is not item])
+
+    def test_pending_separates_an_empty_list_from_an_unknown_task(self):
+        names = task_names(self.cases, "UI17")
+        self.assertEqual(task_names(self.cases, "UI17", self.rows), [])
+        remaining = [r for r in self.rows if r["原测试"] not in names[:2]]
+        self.assertEqual(task_names(self.cases, "UI17", remaining), names[:2])
+        self.assertEqual(task_names(self.cases, "UI14", remaining), [])
+        with self.assertRaisesRegex(ValueError, "此编号没有原检查"):
+            task_names(self.cases, "UI00", self.rows)
+
+    def test_rejects_missing_scene_operations(self):
+        # 画布的指针、光照与文字回归分别核对。不能用另一条同类记录补数。
+        for item in self.rows:
+            if item["任务编号"] == "UI17":
+                with self.subTest(name=item["原测试"]):
+                    with self.assertRaisesRegex(ValueError, "遗漏"):
+                        check_samples(self.cases, [r for r in self.rows if r is not item])
 
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:

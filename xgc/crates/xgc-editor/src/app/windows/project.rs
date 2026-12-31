@@ -337,7 +337,7 @@ impl EditorApp<'_> {
         if change.input || change.folders {
             self.game.invalidate();
             if let Some(canvas) = &mut self.hud {
-                match crate::app::hud::load_text(&self.state, canvas.text.language) {
+                match crate::hud_ops::load_text(&self.state, canvas.text.language) {
                     Ok(text) => canvas.text = text,
                     Err(_) => self.hud = None,
                 }

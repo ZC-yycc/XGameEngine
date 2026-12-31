@@ -67,23 +67,6 @@ pub(in crate::app) fn prepare(row: &mut ComponentRow) {
     });
 }
 
-pub(super) fn geometry_issue(layout: UiLayout, size: [u32; 2]) -> Option<&'static str> {
-    let r = rect(layout.rect);
-    if !layout.visible {
-        Some("Hidden")
-    } else if !r.is_positive() {
-        Some("Invalid size")
-    } else if !Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32))
-        .contains_rect(r)
-    {
-        Some("Outside canvas")
-    } else if !rect(layout.clip).contains_rect(r) {
-        Some("Clipped by parent")
-    } else {
-        None
-    }
-}
-
 impl Canvas {
     fn translations(&mut self, ui: &mut Ui, element: &UiElement, layout: UiLayout) {
         let localized = element.text.starts_with(xgc_asset::localization::PREFIX);
@@ -211,8 +194,7 @@ impl EditorApp<'_> {
             if open || test {
                 match Canvas::new(&self.state).and_then(|mut canvas| {
                     if test {
-                        canvas.probe =
-                            Some(super::probe::Probe::new(&self.state, canvas.size, true)?);
+                        canvas.probe = Some(Probe::new(&self.state, canvas.size, true)?);
                     }
                     Ok(canvas)
                 }) {
@@ -258,7 +240,7 @@ impl EditorApp<'_> {
                 ui.ctx().request_repaint();
             }
             if let Some(target) = target {
-                self.reveal_object(target);
+                self.reveal_hud_target(target);
                 ui.ctx()
                     .request_discard("Update the Inspector after selecting a focus target");
             }

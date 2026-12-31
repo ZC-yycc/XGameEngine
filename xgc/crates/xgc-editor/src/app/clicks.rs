@@ -4,7 +4,7 @@ use eframe::egui::{self, Context, Id, Pos2, Response};
 use crate::workspace_input::{ButtonChange, Clicks, Drag, Keyboard, Shortcuts};
 use std::sync::Arc;
 
-fn interrupted(i: &egui::InputState) -> bool {
+pub(super) fn interrupted(i: &egui::InputState) -> bool {
     !i.focused
         || i.viewport().close_requested()
         || i.raw
@@ -40,7 +40,7 @@ pub(super) fn shortcuts(ctx: &Context) -> Shortcuts {
     .shortcuts()
 }
 
-fn drag(i: &egui::InputState) -> Drag {
+pub(super) fn drag(i: &egui::InputState) -> Drag {
     use egui::{Event, PointerButton};
     let cancel = interrupted(i)
         || i.raw.events.iter().any(|e| {

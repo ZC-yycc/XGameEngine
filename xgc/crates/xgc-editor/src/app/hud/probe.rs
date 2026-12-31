@@ -2,19 +2,10 @@
 use super::*;
 use egui::{Event, Key, PointerButton, Response, Stroke};
 use xgc_host::window::WindowInput;
-use xgc_sim::{
-    hit_test, ui_focus_order, ui_hit_bounds, System, UiFocusSystem, UiInteractionSystem,
-    UiLayoutSystem,
-};
+#[cfg(test)]
+use xgc_sim::hit_test;
+use xgc_sim::ui_hit_bounds;
 use xgc_world::{Name, Script, UiInteraction, UiPointerEdge};
-
-pub(super) struct Probe {
-    pub(super) world: World,
-    pub(super) size: [u32; 2],
-    order: Vec<EntityId>,
-    focus_canvas: bool,
-    result: Option<String>,
-}
 
 fn bounds(world: &World, id: EntityId) -> Option<Rect> {
     let key = world.key(id)?;
@@ -83,40 +74,6 @@ fn areas(world: &World, id: EntityId) -> Areas {
 }
 
 impl Probe {
-    pub(super) fn new(
-        state: &EditorState,
-        size: [u32; 2],
-        focus_canvas: bool,
-    ) -> Result<Self, String> {
-        let source = state.world();
-        let mut world = source.empty_with_same_components();
-        world.restore_snapshot(&source.snapshot())?;
-        UiLayoutSystem {
-            viewport: size.map(|n| n as f32),
-        }
-        .run(&mut world, 0.);
-        let order = ui_focus_order(&world).into_iter().map(|t| t.id).collect();
-        Ok(Self {
-            world,
-            size,
-            order,
-            focus_canvas,
-            result: None,
-        })
-    }
-
-    fn interaction(&self, id: EntityId) -> Option<UiInteraction> {
-        self.world
-            .get::<UiInteraction>(self.world.key(id)?)
-            .copied()
-    }
-
-    pub(super) fn cancel_press(&mut self) {
-        self.world.set_ui_pointer_capture(None);
-        self.world.set_host_ui_input(Default::default());
-        UiInteractionSystem.run(&mut self.world, 0.);
-    }
-
     pub(super) fn input(
         &mut self,
         response: &Response,
@@ -124,7 +81,10 @@ impl Probe {
         enabled: bool,
     ) -> Option<EntityId> {
         let ctx = &response.ctx;
-        if !enabled || !ctx.input(|i| i.focused) || ctx.memory(|m| m.any_popup_open()) {
+        if !enabled
+            || ctx.input(crate::app::clicks::interrupted)
+            || ctx.memory(|m| m.any_popup_open())
+        {
             self.cancel_press();
             return None;
         }
@@ -149,13 +109,12 @@ impl Probe {
                 )
             });
         }
-        let to = handles::transform(image, self.size).inverse();
+        let to = handles::transform(image, self.size()).inverse();
         let map = |p: Pos2| {
             (response.rect.contains(p) && image.contains(p)).then(|| <[f32; 2]>::from(to * p))
         };
         let mut keys = WindowInput::default();
         let mut edges = Vec::new();
-        let mut released = false;
         ctx.input(|i| {
             for event in &i.events {
                 match *event {
@@ -198,7 +157,6 @@ impl Probe {
                             && (!edges.is_empty() || self.world.ui_pointer_capture().is_some())
                         {
                             edges.push(UiPointerEdge::Release(map(pos)));
-                            released = true;
                         }
                     }
                     _ => {}
@@ -209,52 +167,14 @@ impl Probe {
         input.primary_down = ctx.input(|i| i.pointer.primary_down());
         input.pointer_edges = edges;
         input.position = response.hover_pos().and_then(map);
-        let (nav, confirm) = (input.navigation.is_some(), input.confirm);
-        let release_hit = input
-            .pointer_edges
-            .iter()
-            .rev()
-            .find_map(|edge| match edge {
-                UiPointerEdge::Release(Some(p)) => {
-                    hit_test(&self.world, *p).and_then(|k| self.world.entity(k))
-                }
-                _ => None,
-            });
-        self.world.set_host_ui_input(input);
-        UiInteractionSystem.run(&mut self.world, 0.);
-        UiFocusSystem.run(&mut self.world, 0.);
-        if !released && !confirm && !nav {
-            return None;
+        if input.confirm || input.navigation.is_some() || !input.pointer_edges.is_empty() {
+            ctx.request_repaint();
         }
-        let clicked = self
-            .order
-            .iter()
-            .copied()
-            .find(|id| self.interaction(*id).is_some_and(|s| s.clicked));
-        let focus = self
-            .order
-            .iter()
-            .copied()
-            .find(|id| self.interaction(*id).is_some_and(|s| s.focused));
-        self.result = Some(if let Some(id) = clicked {
-            if confirm {
-                format!("Key activated #{id}")
-            } else {
-                format!("Clicked #{id}")
-            }
-        } else if nav || confirm {
-            focus.map_or_else(|| "No focus target".into(), |id| format!("Focused #{id}"))
-        } else if let Some(id) = release_hit.filter(|id| self.interaction(*id).is_none()) {
-            format!("Blocked by #{id}")
-        } else {
-            "Click cancelled".into()
-        });
-        ctx.request_repaint();
-        clicked.or_else(|| (nav || confirm).then_some(focus).flatten())
+        self.apply(input)
     }
 
     pub(super) fn draw(&self, p: &egui::Painter, id: EntityId, image: Rect) {
-        let to = handles::transform(image, self.size);
+        let to = handles::transform(image, self.size());
         let Some(e) = self.interaction(id) else {
             return;
         };
@@ -366,11 +286,7 @@ impl Probe {
                     }
                 });
             if let Some(target) = chosen {
-                let k = self.world.key(target);
-                self.world
-                    .for_each_mut::<UiInteraction>(|key, state| state.focused = Some(key) == k);
-                self.result = None;
-                self.focus_canvas = true;
+                self.focus(target);
                 jump = chosen;
             }
         }
@@ -490,4 +406,107 @@ fn keyboard_moves_between_buttons_in_the_snapshot_only() {
         assert_eq!(frame(Some(key)), Some(id), "{key:?}");
     }
     assert_eq!(before, state.world().world_data());
+}
+
+#[test]
+fn hud_probe_rebuilds_when_the_world_reopens_at_the_same_revision() {
+    fn create(text: &str) -> EditorState {
+        let mut world = World::new();
+        let key = world.spawn((
+            UiElement {
+                text: text.into(),
+                ..Default::default()
+            },
+            UiLayout::default(),
+        ));
+        let id = world.entity(key).unwrap();
+        let mut state = EditorState::new(world);
+        state.select(Some(id));
+        state
+    }
+    let mut app = EditorApp::new(create("First"), Default::default());
+    let mut canvas = Canvas::new(&app.state).unwrap();
+    canvas.probe = Some(Probe::new(&app.state, canvas.size, true).unwrap());
+    app.hud = Some(canvas);
+    let next = create("Second");
+    assert_eq!(app.state.selected(), next.selected());
+    assert_eq!(app.state.world().revision(), next.world().revision());
+    app.state = next;
+    app.sync_hud();
+    let shown = app.hud.as_ref().unwrap().world(&app.state);
+    assert_eq!(
+        element(shown, app.state.selected().unwrap()).unwrap().text,
+        "Second"
+    );
+}
+
+#[test]
+fn hud_probe_focus_loss_even_within_a_frame_cancels_a_press() {
+    let mut world = World::new();
+    let key = world.spawn((
+        UiElement {
+            kind: "button".into(),
+            offset_max: [180., 120.],
+            ..Default::default()
+        },
+        UiLayout::default(),
+        UiInteraction::default(),
+    ));
+    let id = world.entity(key).unwrap();
+    let mut test = Probe::new(&EditorState::new(world), [320, 240], true).unwrap();
+    let ctx = egui::Context::default();
+    let p = pos2(52., 54.);
+    let event = |pressed| Event::PointerButton {
+        pos: p,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut frame = |events| {
+        let mut selected = None;
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(320., 240.), egui::Sense::click_and_drag());
+                    selected = test.input(&response, rect, true);
+                });
+            },
+        );
+        (selected, test.interaction(id).unwrap().pressed)
+    };
+    frame(vec![]);
+    frame(vec![Event::PointerMoved(p)]);
+    assert_eq!(frame(vec![event(true)]), (None, true));
+    assert_eq!(
+        frame(vec![
+            Event::WindowFocused(false),
+            Event::WindowFocused(true),
+            event(false)
+        ]),
+        (None, false)
+    );
+    assert_eq!(frame(vec![event(true)]), (None, true));
+    assert_eq!(frame(vec![event(false)]), (Some(id), false));
+}
+
+#[test]
+fn hud_probe_does_not_rebind_a_stale_target_to_the_next_scene() {
+    let (state, root, _, _) = crate::hud_ops::tests::setup();
+    let mut app = EditorApp::new(state, Default::default());
+    let mut canvas = Canvas::new(&app.state).unwrap();
+    canvas.probe = Some(Probe::new(&app.state, canvas.size, true).unwrap());
+    app.hud = Some(canvas);
+    let (next, _, id, _) = crate::hud_ops::tests::setup();
+    app.state = next;
+    app.reveal_hud_target(root);
+    assert_eq!(app.state.selected(), Some(id));
+    app.sync_hud();
+    app.reveal_hud_target(root);
+    assert_eq!(app.state.selected(), Some(root));
+    assert!(!app.state.can_undo());
 }

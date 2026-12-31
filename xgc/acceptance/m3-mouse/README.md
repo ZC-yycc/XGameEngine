@@ -452,14 +452,14 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- hud::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- hud_ops:: hud::
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-player --lib -- localized_hud::
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_HUD_OUTPUT = (New-Item -ItemType Directory -Path "tmp/hud-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored hud_canvas_at_three_widths
 ```
 
-- [手柄回归](../../crates/xgc-editor/src/app/hud/handles/tests.rs)在中间有普通实体的父链上检查裁剪、遮挡和隐藏。按住 Shift 拆分锚点，当前画幅矩形不变，父框两轴增加 200 像素后子项宽高各增加 100。失焦、改选、修订改变均不能提交旧手势。
+- [画布事务](../../crates/xgc-editor/src/hud_ops/tests.rs)和[手柄回归](../../crates/xgc-editor/src/app/hud/handles/tests.rs)在中间有普通实体的父链上检查裁剪、遮挡和隐藏。试按和移动都要保留场景灯光，撤销后松开旧拖动不能覆盖重做记录。按住 Shift 拆分锚点，当前画幅矩形不变，父框两轴增加 200 像素后子项宽高各增加 100。失焦、改选、修订改变均不能提交旧手势。
 - [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/hud.rs)检查添加布局、撤销、单份静态文字、词条错误、文字溢出和父级裁剪。三档 GPU 测试打开 `showcase` 的 HUD.Title，依次点六个语言行，用独立渲染器重新读取工程键位和词条，把静态游戏纹理与编辑画布底图作逐字节比对。语言代码命名的截图包含编辑框，检查框外手柄和换行。切换时视口、原始世界、撤销栈不变。
 - `drag` 图中位置从 (40, 34) 移到 (68, 42)，松手前世界不变。一次撤销后拖右边将 308 像素缩到 92，`overflow` 应指出溢出。再撤销并拖锚点到父框中心，`anchored` 的偏移改变但标题原位不动。取消新拖动保留重做。点击提示文字后查看 `actual` 的默认按键和 `vertical` 的 720 × 1280 游戏画面。动态文案、改键和实际点击另按[六语界面](../README.md#六语界面)复验。
 - Windows 实窗只操作临时工程副本。无改动保存一次作为对照。搜索 `Title` 后回车，打开画布，在 **Game text** 选择 `ru` 并点 **1:1**。改选提示文字再选回标题，向右拖 12 像素、向下拖 4 像素。检查画布、撤销与重做。保存前文件不变，重开后 #27 的两组偏移为 (28, 14)、(336, 44)，对照场景仅允许这两处和实体、场景版本改变。

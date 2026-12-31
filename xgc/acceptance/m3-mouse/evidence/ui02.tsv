@@ -585,3 +585,87 @@ Window	原有	UI14	切换预设与重置不丢待定顺序	布局、场景草稿
 Window	原有	UI14	重启后恢复布局并适应小屏	个人布局、窗口排列和分隔	放宽后仍能使用原窗口	app::hierarchy_tests::projects::windows::workspace_layout_survives_restart_and_falls_back_on_small_screens	UI14 待接新入口	待验新入口
 Toolbar	原有	UI09	文本编辑与试玩期间隔离工作区快捷键	文本焦点、工具和试玩状态	退出后恢复编辑快捷键	app::hierarchy_tests::workspace_hotkeys_respect_text_focus_and_play	UI09 待接新入口	workspace_input::tests::，待验新入口
 Editor	原有	UI15	原生窗口请求非垂直同步单帧排队	呈现配置	仅核对配置，实际延迟另验	app::native_editor_requests_one_frame_without_vsync	UI15 待接新入口	待验新入口
+Gizmos	分支新增	UI17	已选碰撞体只显示一套轮廓	场景辅助线、碰撞框	切换选择不改实体	app::gizmos::draw::tests::gizmos_guides_do_not_duplicate_selected_colliders	UI17 待接新入口	待验新入口
+Gizmos	原有	UI17	只标记有效灯光、空间声源和启用的监听器	光源、音源、监听器	关闭标记还原视图	app::gizmos::draw::tests::gizmos_guides_use_active_lights_spatial_source_and_active_listener	UI17 待接新入口	待验新入口
+Gizmos	原有	UI17	切换类型与距离后按标记大小筛选	图标尺寸、可见集	只改编辑显示	app::gizmos::draw::tests::gizmos_markers_use_size_distance_and_enabled_types	UI17 待接新入口	待验新入口
+Gizmos	原有	UI17	方形的对角线只在线框模式出现	网格边线	退出线框不留内部线	app::gizmos::edges::tests::gizmos_square_diagonal_only_appears_as_wire	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	外部选择展开折叠祖先，最大化再恢复	折叠树、当前选择	不写场景	app::hierarchy_tests::collapsed_tree_reveals_external_selection_and_maximize_round_trips	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	三档多选后通过菜单成组，核对世界姿态	组根、层级、子级变换	一次撤销解组	app::hierarchy_tests::grouping::scene_group_menu_and_world_pose_at_three_widths	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	成组只领取一个身份并重开核对姿态	实体身份、父子关系、场景	一次撤销恢复原树	app::hierarchy_tests::grouping::scene_group_one_id_one_undo_and_preserved_pose_on_reopen	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	含预制体关联子级时拒绝成组	预制体链接、工程身份	失败不领号	app::hierarchy_tests::grouping::scene_group_refuses_linked_child_before_claim	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	同级成组保留带变换的父级，拒绝不可逆缩放	父级、局部姿态	失败不改场景	app::hierarchy_tests::grouping::scene_group_siblings_keep_transformed_parent_and_reject_singular_scale	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	首次点选后行位置稳定，可在原处双击	行位置、选择与观察机位	不写变换	app::hierarchy_tests::hierarchy_click_keeps_the_target_under_the_pointer_for_double_click	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	三档核对层级选中行与属性对象编号	对象名、选择、属性栏	只读场景	app::hierarchy_tests::hierarchy_panel_screenshots	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	按下后列表替换，松开不误选新行	实体编号、行目标	保留原选择	app::hierarchy_tests::hierarchy_release_does_not_select_a_replacement_row	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	通过检索选中滚动区域外的子项	检索结果与选择	不修改场景	app::hierarchy_tests::hierarchy_search_can_select_an_offscreen_child_without_editing	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	三档创建面板、文字与按钮并试按	父子关系、布局和交互	撤销创建后恢复原树	app::hierarchy_tests::hud::create::hud_create_at_three_widths	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	创建控件后保存重开并核对一次撤销	对象、布局、组件与工程身份	撤销不残留半成品	app::hierarchy_tests::hud::create::hud_create_controls_save_reopen_and_undo_as_one_edit	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	即使隔着普通面板也禁止在关联实例内创建控件	祖先链与实例标记	拒绝时不领号	app::hierarchy_tests::hud::create::hud_create_rejects_a_prefab_member_even_through_a_panel	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	从上下文菜单创建画布根，保留属性锁定	根对象、当前选择、锁定目标	不覆盖锁定目标	app::hierarchy_tests::hud::create::hud_create_root_from_context_menu_keeps_the_inspector_pin	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	清单已改变时拒绝从旧草稿创建	工程清单与身份	保留选择和撤销历史	app::hierarchy_tests::hud::create::hud_create_stale_manifest_preserves_selection_and_history	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	父框过小或多选目标不明确时拒绝创建	父框、选择集与工程身份	失败不消耗编号	app::hierarchy_tests::hud::create::hud_create_tiny_panel_and_ambiguous_selection_do_not_claim_an_id	UI17 待接新入口	待验新入口
+HUD	原有	UI17	英文编辑器按原文显示多语游戏内容	作者文本、语言和字形	不改译文	app::hierarchy_tests::hud::english_editor_preserves_multilingual_content	UI17 待接新入口	待验新入口
+HUD	原有	UI17	检查缺译、长文本溢出和父框裁剪	词条、字形与可用矩形	预览不回写	app::hierarchy_tests::hud::flags_missing_translations_and_overflow_including_parent_clip	UI17 待接新入口	待验新入口
+HUD	原有	UI17	三档六语比对游戏底图，检查移动、改宽、锚点与竖屏	布局、静态纹理、预览画幅	取消不损伤重做，提交可撤销	app::hierarchy_tests::hud::hud_canvas_at_three_widths	画布编辑事务	hud_ops::tests::scaled_move_uses_the_release_once_and_restores_the_complete_snapshot，待验新入口
+HUD	分支新增	UI17	在工程内制作暂停菜单并重开核对	游戏面板、按钮和脚本	保留原工程内的玩家入口	app::hierarchy_tests::hud::menu::hud_menu_author_from_project_and_reopen	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	三档试玩七步与独立播放器逐步比对暂停、画面和混音	游戏脚本、图像、音频与时间	停止后恢复编辑世界	app::hierarchy_tests::hud::menu::hud_menu_game_pause_matches_standalone_at_three_widths	UI17 待接新入口	待验新入口
+HUD	原有	UI17	缺少布局组件时须显式添加	布局组件与历史	只读检查不补写	app::hierarchy_tests::hud::missing_layout_needs_an_explicit_addition	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	三档调整键盘导航顺序后试按	按钮序号、Tab 焦点	撤销恢复原序	app::hierarchy_tests::hud::order::hud_order_at_three_widths	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	前移、后移后重开并用键盘遍历	显式顺序、输入与场景文件	撤销和重做可重现	app::hierarchy_tests::hud::order::hud_order_earlier_later_undo_redo_and_keyboard_after_reopen	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	排序保留隐藏和禁用项的序号	自动与显式顺序、可用按钮	撤销恢复自动排序	app::hierarchy_tests::hud::order::hud_order_keeps_hidden_and_disabled_indices_and_undo_restores_automatic	UI17 待接新入口	待验新入口
+HUD	原有	UI17	普通文本不显示译文选择，预览不编辑属性	静态文本、画布布局	关闭预览保留历史	app::hierarchy_tests::hud::plain_text_has_no_game_language_picker_and_layout_preview_does_not_edit	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	六语横竖屏试按同一像素并与独立播放器回放核对	按钮、命中坐标、暂停与译文	取消和离开不改工程	app::hierarchy_tests::hud::replay::hud_replay_languages_and_pointer_match_player	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	预览放大文字能发现溢出，缩放与画幅可独立切换	字号、画布倍率、溢出提示	恢复倍率不改制作字号	app::hierarchy_tests::hud::scale::hud_scale_changes_overflow_without_mutating_authored_size_or_zoom	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	三档对照文字倍率与实际游戏字形	字形图像与预览倍率	还原后不改工程	app::hierarchy_tests::hud::scale::hud_scale_compares_player_glyphs_at_three_widths	UI17 待接新入口	待验新入口
+HUD	分支新增	UI17	进入试按时保留场景灯光	试按世界的环境	退出不写照明	app::hierarchy_tests::hud::scale::hud_scale_input_snapshot_keeps_scene_lighting	画布编辑事务	hud_ops::tests::canvas_preview_keeps_scene_lighting_before_and_during_drag、app::hierarchy_tests::hud::hud_scale_input_snapshot_keeps_scene_lighting，待验新入口
+HUD	原有	UI17	按钮缺少交互组件时提示并允许一次修复	按钮组件和历史	撤销恢复缺失状态	app::hierarchy_tests::hud_buttons::button_inspection_reports_missing_component_and_repairs_it_in_one_step	UI17 待接新入口	待验新入口
+HUD	原有	UI17	禁用按钮退出命中队列，脚本须显式添加	交互状态、脚本组件	试按不挂脚本	app::hierarchy_tests::hud_buttons::disabled_button_is_excluded_and_script_entry_is_explicit	UI17 待接新入口	待验新入口
+HUD	原有	UI17	三档检查按钮命中区、按下与取消、键盘及英语偏好	指针、焦点顺序和个人语言	取消不触发按钮，工程不变	app::hierarchy_tests::hud_buttons::hud_button_and_english_preferences_at_three_widths	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	创建多语对象名后查找、保存并重开	对象名称与场景文件	保留原字符	app::hierarchy_tests::hud_buttons::unicode_object_name_can_be_created_found_and_reopened	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	三档双机位逐槽比对，正反向框选相同像素区	渲染结果、灯槽和对照区域	保留游戏镜头与原场景	app::hierarchy_tests::lighting::light_check_camera_pair_and_mouse_area_at_three_widths	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	试查非活动相机并修复非法裁剪面	比较镜头、镜头参数	不改变游戏活动相机	app::hierarchy_tests::lighting::light_check_inactive_camera_and_invalid_lens_do_not_change_game_selection	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	从场景开启灯光对照后返回	场景视图、灯光快照	不写灯光	app::hierarchy_tests::lighting::light_check_open_from_scene_and_return_without_editing_lights	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	添加灯光后取消保留原目标	灯槽选择和新增草稿	不创建灯光	app::hierarchy_tests::lighting::light_slots_cancel_new_light_retains_the_previous_target	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	灯槽草稿阻止无关写入，隐藏再开继续编辑	待定灯光、场景编辑命令	显式取消才放弃	app::hierarchy_tests::lighting::light_slots_draft_blocks_unrelated_edits_and_survives_hide	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	三档读回像素确认超过灯槽上限的效果	灯光索引和实际输出	不改动原场景	app::hierarchy_tests::lighting::light_slots_pixels_confirm_the_cutoff_at_three_sizes	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	试玩副本中的灯槽只可查看	试玩灯光和编辑环境	停止保留编辑状态	app::hierarchy_tests::lighting::light_slots_play_copy_is_read_only	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	移除灯光需明确应用	灯槽、场景环境和历史	一次撤销恢复	app::hierarchy_tests::lighting::light_slots_remove_needs_apply_and_supports_undo	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	切换场景时不得掩盖环境编辑冲突	场景切换和待定环境	解决冲突前保留现场	app::hierarchy_tests::lighting::light_slots_scene_changes_never_hides_an_environment_conflict	UI17 待接新入口	待验新入口
+Material Editor	原有	UI17	按实际绑定逐项核对受光像素与刷新结果	材质、网格、环境和纹理	刷新不覆盖资产	app::hierarchy_tests::materials::lighting::lit_material_pixels_match_each_binding_and_refresh	UI17 待接新入口	待验新入口
+Material Editor	原有	UI17	网格丢失和材质损坏时提示，修复后可再次预览	网格、材质资产与预览	撤销和恢复后重试	app::hierarchy_tests::materials::lighting::lit_material_repair_and_missing_mesh	UI17 待接新入口	待验新入口
+Material Editor	原有	UI17	区分预览目标、材质来源与候选	对象绑定、资产和草稿	丢弃不改写资产	app::hierarchy_tests::materials::lighting::lit_material_target_sources_and_discard_do_not_rewrite_assets	UI17 待接新入口	待验新入口
+Material Editor	原有	UI17	三档核对不同材质与停靠后的受光结果	预览图、材质和窗口	关闭不写回	app::hierarchy_tests::materials::lighting::lit_material_three_widths	UI17 待接新入口	待验新入口
+Material Editor	分支新增	UI17	场景取景拒绝过期资产，重新读取后恢复	材质快照与取景源	失败不套用旧图	app::hierarchy_tests::materials::lighting::lit_scene_capture_refuses_stale_asset_then_recovers	UI17 待接新入口	待验新入口
+Material Editor	分支新增	UI17	切换当前、候选与摄影棚取景	绑定、预览相机与照明	不新增撤销记录	app::hierarchy_tests::materials::lighting::lit_scene_current_candidate_and_studio_do_not_create_history	UI17 待接新入口	待验新入口
+Material Editor	分支新增	UI17	三档对照取景与真实场景的绑定及照明	场景机位、目标材质与灯光	过期时停止展示旧结果	app::hierarchy_tests::materials::lighting::lit_scene_pair_matches_real_binding_and_lighting_at_three_sizes	UI17 待接新入口	待验新入口
+Scene	原有	UI17	三档切换正交机位、网格、聚焦与恢复	观察相机与视图偏好	游戏相机和历史不变	app::hierarchy_tests::navigation::scene_navigation_ortho_grid_focus_and_restore_at_three_widths	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	取消或放弃切场后清理待切目标	页签、离开确认和当前场景	重试不跳到旧目标	app::hierarchy_tests::navigation::scene_tabs_cancel_and_discard_do_not_keep_a_stale_target	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	切场再返回恢复机位、过滤、锁定与检索前选择	每场景视图、锁定和检索	清空检索还原原选择	app::hierarchy_tests::navigation::scene_tabs_return_keeps_camera_filters_lock_and_original_search_selection	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	检索前未选对象，返回后清空检索仍为空选	场景选择与查询	不误选首行	app::hierarchy_tests::navigation::scene_tabs_search_without_an_initial_selection_returns_to_none	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	保存后记住选择，磁盘场景更新时不复用旧目标	文件版本和对象编号	外部变更后放弃旧定位	app::hierarchy_tests::navigation::scene_tabs_successful_save_remembers_selection_but_new_disk_version_cannot_retarget_it	UI17 待接新入口	待验新入口
+Scenes	分支新增	UI17	三档用真实工程切场再返回，核对机位和检索	场景视图、查询与磁盘内容	只读切换不改工程	app::hierarchy_tests::navigation::scene_tabs_three_sizes_real_project_keeps_pose_and_search_after_return	UI17 待接新入口	待验新入口
+Gizmos	原有	UI17	三档核对场景标记和选中网格，游戏画面不叠加	编辑叠加层、游戏图像	关闭恢复干净画面	app::hierarchy_tests::projects::gizmos::gizmos_scene_only_overlays_and_selection_mesh_at_three_widths	UI17 待接新入口	待验新入口
+Occlusion	原有	UI17	三档大批量遮挡检查须精确定位实体	剔除批次、实体编号和快照	切换后拒绝过期定位	app::hierarchy_tests::projects::occlusion::occlusion_window_large_batch_exact_ids_at_three_widths	UI17 待接新入口	待验新入口
+Occlusion	原有	UI17	场景旁开启检查并移动停靠位置	检查窗口与场景视图	保留工作状态	app::hierarchy_tests::projects::occlusion::occlusion_window_opens_alongside_scene_and_survives_docking	UI17 待接新入口	待验新入口
+Occlusion	原有	UI17	三档对照两个视图并检索遮挡对象	机位、实体与剔除结果	不改场景	app::hierarchy_tests::projects::occlusion::occlusion_window_two_views_at_three_widths	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	五万行分别取样空查询、名称片段和组件过滤	层级列表与三组布局样本	不写入工程，不计发布预算	app::hierarchy_tests::search::hierarchy_search_layout_sample	UI17 待接新入口	待验新入口
+Scene	原有	UI17	切换着色通道只改变编辑镜头的实际像素	材质通道、编辑与游戏图像	还原游戏原图	app::hierarchy_tests::shading::scene_shading_modes_change_real_pixels_in_the_editor_camera_only	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	三档隔离对比编辑与游戏机位	隔离根、编辑图像与游戏图像	退出隔离恢复显示	app::hierarchy_tests::visibility::isolation::scene_isolation_compare_game_and_scene_at_three_widths	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	上下文锁定只应用于互相独立的根	根选择与拾取锁	子级不重复操作	app::hierarchy_tests::visibility::isolation::scene_isolation_context_lock_uses_independent_roots_only	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	隔离模式下将多个对象纳入取景	选择集合、观察机位	不改游戏相机	app::hierarchy_tests::visibility::isolation::scene_isolation_frame_button_applies_to_multiple_objects	UI17 待接新入口	待验新入口
+Hierarchy	分支新增	UI17	隔离跟随分支，恢复隐藏与拾取标志	层级、显隐和拾取锁	结束隔离回到之前状态	app::hierarchy_tests::visibility::isolation::scene_isolation_tracks_branches_and_restores_visibility_and_picking	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	三档比较双相机，拾取可穿过已锁对象	场景显隐、拾取与游戏图像	恢复可见与可选	app::hierarchy_tests::visibility::scene_flags_compare_both_cameras_and_pick_through_at_three_widths	UI17 待接新入口	待验新入口
+Hierarchy	原有	UI17	粒子属性预览只作用于编辑视图	粒子预览和游戏机位	结束预览保留原场景	app::hierarchy_tests::visibility::scene_flags_inspector_particle_preview_is_local_to_scene	UI17 待接新入口	待验新入口
+HUD	原有	UI17	缩小预览后边缘手柄不压文字	屏幕手柄和文本矩形	仅绘制辅助线	app::hud::handles::tests::edge_grips_leave_the_text_area_clear_at_preview_scale	UI17 待接新入口	待验新入口
+HUD	原有	UI17	命中遵守嵌套裁剪、隐藏与绘制顺序	布局树、目标和父级裁剪	空区不误选	app::hud::handles::tests::hit_respects_nested_clips_and_draw_order	画布编辑事务	hud_ops::tests::hit_respects_nested_clips_and_draw_order，待验新入口
+HUD	原有	UI17	失焦、改选或修订改变时丢弃旧手势	画布快照、选择、字段	不得覆盖新目标	app::hud::handles::tests::interrupted_drag_does_not_write_to_a_new_selection_or_revision	画布编辑事务	hud_ops::tests::interrupted_edit_never_commits_to_a_different_selection_or_world，待验新入口
+HUD	原有	UI17	拆分锚点保持当前矩形，随父框变化伸缩	锚点、偏移和父框尺寸	一次撤销恢复原值	app::hud::handles::tests::split_keeps_current_rect_and_resizes_with_the_parent	画布编辑事务	hud_ops::tests::split_anchor_reflows_and_edges_stop_at_one_pixel，待验新入口
+HUD	原有	UI17	工程无英文译文时采用已有语言	工程词条与预览语言	不写编辑器偏好	app::hud::preview_uses_an_authored_language_even_without_an_english_entry	画布编辑事务	hud_ops::preview_uses_an_authored_language_even_without_an_english_entry，待验新入口
+HUD	原有	UI17	重叠遮挡与裁剪后命中区与游戏一致	交互矩形、阻挡对象	只操作试按世界	app::hud::probe::clipped_target_and_overlapping_blocker_match_game_hit_test	UI17 待接新入口	待验新入口
+HUD	原有	UI17	按键移动焦点并激活按钮	试按快照和方向键	不改制作世界	app::hud::probe::keyboard_moves_between_buttons_in_the_snapshot_only	画布编辑事务	hud_ops::tests::input_preview_keeps_keyboard_and_pointer_inside_the_snapshot，待验新入口
+Game	原有	UI17	两个固定步之间的点击只传给脚本一次	游戏输入与模拟步	后续步不重复	app::hud_tests::hud_click_between_fixed_steps_reaches_the_script_once	UI17 待接新入口	待验新入口
+Scene	原有	UI17	环绕、缩放与聚焦只改变观察相机	视图姿态与游戏相机	不产生历史	app::navigation::orbit_zoom_and_focus_leave_the_camera_and_history_intact	UI17 待接新入口	待验新入口
+Scene	原有	UI17	导航方向和速度偏好作用于实际指针	个人偏好、观察机位	不写场景	app::navigation::personal_tools_apply_navigation_speed_and_direction_to_real_pointer_events	UI17 待接新入口	待验新入口
+Occlusion	原有	UI17	精确查找实体编号，排除更长编号	检索条件与对象编号	查找不改数据	app::occlusion::tests::occlusion_window_exact_id_avoids_longer_numbers	UI17 待接新入口	待验新入口
+Lighting	分支新增	UI17	对照区贴近四边时只统计完整像素	像素坐标和计数	反向框选得到同区	app::windows::lighting::check::light_check_pixel_area_counts_whole_pixels_on_all_edges	UI17 待接新入口	待验新入口
+Gizmos	原有	UI17	穿出屏幕和相机后方的线段须先裁剪再投影	视锥边界、投影线段	不改变原几何	app::wire::tests::clips_cross_screen_edges_and_behind_the_eye_before_dividing	UI17 待接新入口	待验新入口

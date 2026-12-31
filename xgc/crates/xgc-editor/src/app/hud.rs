@@ -1,7 +1,8 @@
 //! 在游戏画幅内检查静态 HUD。选语言和拖动预览不写场景，也不启动脚本宿主。
 use super::{egui, fit_viewport, theme::*, EditorApp, EditorState, EntityId, DEFAULT_UI_VIEWPORT};
+use crate::hud_ops::{element, geometry_issue, load_text, preview_languages, Drag, Probe};
 use egui::{pos2, vec2, Pos2, Rect, Ui};
-use xgc_asset::localization::{GameText, TextCatalog};
+use xgc_asset::localization::GameText;
 use xgc_host::Language;
 use xgc_reflect::Component;
 use xgc_render::FontAtlas;
@@ -21,65 +22,12 @@ pub(super) struct Canvas {
     original: bool,
     // 原大显示在切入或切换目标时取景一次，拖动中不跟随目标移动。
     center: Option<(EntityId, Pos2)>,
-    drag: Option<handles::Drag>,
-    probe: Option<probe::Probe>,
+    drag: Option<Drag>,
+    probe: Option<Probe>,
 }
 
 pub(super) fn rect([x, y, w, h]: [f32; 4]) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w, h))
-}
-
-fn element(world: &World, id: EntityId) -> Option<&UiElement> {
-    let key = world.key(id)?;
-    world.has::<UiLayout>(key).then(|| world.get(key))?
-}
-
-pub(super) fn load_text(state: &EditorState, language: Language) -> Result<GameText, String> {
-    if state.asset_root().is_none() {
-        return Ok(GameText {
-            language,
-            ..Default::default()
-        });
-    }
-    Ok(GameText {
-        language,
-        catalog: TextCatalog::load(&state.asset_paths())?,
-        bindings: state
-            .authored_input_map()?
-            .as_ref()
-            .map(xgc_host::binding_labels)
-            .unwrap_or_default(),
-    })
-}
-
-// 只显示项目提供的译文。单语工程也要正确标出预览的实际语言。
-pub(super) fn preview_languages(text: &mut GameText) -> Vec<Language> {
-    let languages: Vec<_> = Language::ALL
-        .into_iter()
-        .filter(|lang| {
-            text.catalog
-                .translations()
-                .any(|(_, code, _)| code == lang.code())
-        })
-        .collect();
-    if !languages.contains(&text.language) {
-        if let Some(first) = languages.first() {
-            text.language = *first;
-        }
-    }
-    languages
-}
-
-#[test]
-fn preview_uses_an_authored_language_even_without_an_english_entry() {
-    let mut text = GameText {
-        language: Language::English,
-        catalog: TextCatalog::parse(r#"{"city":{"ja":"東京"}}"#.as_bytes()).unwrap(),
-        ..Default::default()
-    };
-    assert_eq!(preview_languages(&mut text), [Language::Japanese]);
-    assert_eq!(text.language, Language::Japanese);
-    assert_eq!(text.display("loc://city").unwrap(), "東京");
 }
 
 impl Canvas {
@@ -116,7 +64,7 @@ impl Canvas {
         }
         self.drag
             .as_ref()
-            .map_or_else(|| state.world(), |d| &d.preview)
+            .map_or_else(|| state.world(), |d| d.world())
     }
 
     fn image(&mut self, ui: &Ui, area: Rect, id: EntityId, layout: UiLayout) -> Option<Rect> {
@@ -148,6 +96,22 @@ impl EditorApp<'_> {
         }
     }
 
+    fn reveal_hud_target(&mut self, id: EntityId) {
+        // 试按后到展示结果前，可能已重开同一场景。不能把旧命中带入新上下文。
+        if self.hud.as_ref().is_some_and(|canvas| {
+            canvas
+                .probe
+                .as_ref()
+                .is_some_and(|p| !p.current(&self.state, canvas.size))
+        }) {
+            return;
+        }
+        self.reveal_object(id);
+        if let Some(probe) = self.hud.as_mut().and_then(|canvas| canvas.probe.as_mut()) {
+            probe.follow_selection(&self.state);
+        }
+    }
+
     pub(super) fn sync_hud(&mut self) {
         let Some(canvas) = &mut self.hud else { return };
         let selected = self.state.selected();
@@ -171,8 +135,8 @@ impl EditorApp<'_> {
             if self.prompt.is_some() {
                 test.cancel_press();
             }
-            if test.world.revision() != self.state.world().revision() || test.size != canvas.size {
-                match probe::Probe::new(&self.state, canvas.size, false) {
+            if !test.current(&self.state, canvas.size) {
+                match Probe::new(&self.state, canvas.size, false) {
                     Ok(next) => *test = next,
                     Err(err) => {
                         canvas.probe = None;
@@ -236,7 +200,7 @@ impl EditorApp<'_> {
             if ui.button(if canvas.testing() { "Edit Layout" } else { "Test Input" })
                 .on_hover_text("Test pointer and keyboard input without running scripts").clicked() {
                 if !canvas.end_test() {
-                    match probe::Probe::new(&self.state, canvas.size, true) {
+                    match Probe::new(&self.state, canvas.size, true) {
                         Ok(test) => canvas.probe = Some(test),
                         Err(err) => self.status = Some(err),
                     }
@@ -305,7 +269,7 @@ impl EditorApp<'_> {
             canvas.interact(&response, &mut self.state, &tree, id, image)?
         };
         if let Some(picked) = picked {
-            self.reveal_object(picked);
+            self.reveal_hud_target(picked);
         }
         self.render_viewport()?;
         let painter = ui.painter_at(area);

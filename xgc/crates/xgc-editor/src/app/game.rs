@@ -450,10 +450,12 @@ impl EditorApp<'_> {
         }
         if !self.state.is_playing() && game.text.is_none() {
             game.text = Some(
-                hud::load_text(&self.state, xgc_host::Language::English).map(|mut text| {
-                    hud::preview_languages(&mut text);
-                    text
-                }),
+                crate::hud_ops::load_text(&self.state, xgc_host::Language::English).map(
+                    |mut text| {
+                        crate::hud_ops::preview_languages(&mut text);
+                        text
+                    },
+                ),
             );
         }
     }

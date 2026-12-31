@@ -13,6 +13,7 @@ mod game_view;
 mod gizmo;
 mod hierarchy;
 mod history;
+mod hud_ops;
 mod personal;
 mod play;
 mod play_log;
