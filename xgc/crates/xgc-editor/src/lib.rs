@@ -5,11 +5,14 @@
 mod app;
 mod assets_ops;
 mod authoring;
+#[cfg(windows)]
+mod build_ops;
 #[cfg(test)]
 mod fixtures;
 mod gizmo;
 mod hierarchy;
 mod history;
+mod personal;
 mod play;
 mod play_log;
 pub mod plugin_catalog;

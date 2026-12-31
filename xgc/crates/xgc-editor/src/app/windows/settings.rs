@@ -1,7 +1,7 @@
 //! 个人偏好与工程清单分开。搜索可直接跳到含匹配字段的分组，不改变用户手动选中的分类。
 use super::{EditorApp, Ui};
-use crate::app::personal::{ToolAction, Tools};
 use crate::app::theme::*;
+use crate::personal::{ToolAction, Tools};
 use eframe::egui::{self, vec2, Align, Layout};
 
 #[derive(Default)]
@@ -276,6 +276,21 @@ impl EditorApp<'_> {
         );
         if let Some(op) = action {
             self.tool_action(op);
+        }
+    }
+}
+
+impl EditorApp<'_> {
+    pub(in crate::app) fn enable_tools(&mut self, path: std::path::PathBuf) {
+        self.script_editor
+            .load(path.with_file_name("script-editor.json"));
+        self.tools_path = Some(path);
+        self.tool_action(ToolAction::Startup);
+    }
+
+    pub(in crate::app) fn tool_action(&mut self, action: ToolAction) {
+        if let Some(message) = self.tools.apply(action, self.tools_path.as_deref()) {
+            self.status = Some(message.into());
         }
     }
 }

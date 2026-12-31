@@ -1,58 +1,14 @@
-//! stdout 保留完整构建日志，stderr 中的进度记录边读边通知窗口。两条管道必须同时消费。
-use super::{
-    task::{Action, Outcome},
-    theme::*,
-};
+//! 显示当前构建阶段、引用与定位操作。
+use super::theme::*;
+use crate::build_ops::progress::{Job, Progress};
 use eframe::egui::{self, Ui};
-use std::{
-    io::{BufRead, BufReader},
-    process::{Command, Stdio},
-    sync::mpsc::{self, Receiver, Sender},
-    thread::{self, JoinHandle},
-};
-use xgc_host::build_progress::{Audit, Event, Stage, PREFIX};
-
-pub(super) struct Job {
-    pub(super) worker: JoinHandle<Result<Outcome, String>>,
-    receive: Receiver<Stage>,
-    current: Option<Stage>,
-}
+use xgc_host::build_progress::Stage;
 
 impl Job {
-    pub(super) fn new(mut cmd: Command, action: Action) -> Self {
-        let (send, receive) = mpsc::channel();
-        let worker = thread::spawn(move || {
-            let mut child = cmd
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .map_err(|_| "Could not start xgc.exe. Check the installation.")?;
-            let pipe = child.stderr.take().unwrap();
-            let diagnostics = thread::spawn(move || read_events(BufReader::new(pipe), send));
-            let output = child.wait_with_output();
-            let (progress, errors) = diagnostics
-                .join()
-                .map_err(|_| "Build diagnostics interrupted.")?
-                .map_err(|_| "Could not read build diagnostics. Check the output folder.")?;
-            let mut output = output.map_err(|_| "Build interrupted. Check the output folder.")?;
-            output.stderr = errors;
-            Outcome::read(output, action, progress)
-        });
-        Self {
-            worker,
-            receive,
-            current: None,
-        }
-    }
-
     pub(super) fn show(&mut self, ui: &mut Ui) {
-        if let Some(stage) = self.receive.try_iter().last() {
-            self.current = Some(stage);
-        }
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.strong(match self.current {
+            ui.strong(match self.stage() {
                 None => "Starting build tools…",
                 Some(Stage::Prepare) => "Checking output and profile…",
                 Some(Stage::Check) => "Checking project…",
@@ -62,38 +18,6 @@ impl Job {
             });
         });
     }
-}
-
-#[derive(Default)]
-pub(super) struct Progress {
-    stages: Vec<Stage>,
-    audit: Audit,
-    show_resolved: bool,
-    selected: Option<usize>,
-}
-
-fn read_events(
-    mut reader: impl BufRead,
-    send: Sender<Stage>,
-) -> std::io::Result<(Progress, Vec<u8>)> {
-    let mut progress = Progress::default();
-    let mut errors = Vec::new();
-    let mut bytes = Vec::new();
-    while reader.read_until(b'\n', &mut bytes)? > 0 {
-        let event = bytes
-            .strip_prefix(PREFIX.as_bytes())
-            .and_then(|line| serde_json::from_slice(line).ok());
-        match event {
-            Some(Event::Started(stage)) => {
-                progress.stages.push(stage);
-                let _ = send.send(stage);
-            }
-            Some(Event::Checked(audit)) => progress.audit = audit,
-            None => errors.extend_from_slice(&bytes),
-        }
-        bytes.clear();
-    }
-    Ok((progress, errors))
 }
 
 fn label(stage: Stage) -> &'static str {
@@ -107,22 +31,6 @@ fn label(stage: Stage) -> &'static str {
 }
 
 impl Progress {
-    pub(super) fn completed(&self, action: &Action) -> bool {
-        match action {
-            Action::Check => self.stages == [Stage::Check],
-            Action::Build => {
-                self.stages
-                    == [
-                        Stage::Prepare,
-                        Stage::Check,
-                        Stage::Package,
-                        Stage::TestLaunch,
-                        Stage::Publish,
-                    ]
-            }
-        }
-    }
-
     pub(super) fn status(&self, ui: &mut Ui, ok: bool) {
         if !ok {
             if let Some(stage) = self.stages.last() {

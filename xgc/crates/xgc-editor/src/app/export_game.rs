@@ -2,48 +2,15 @@
 use super::{
     project::path_label, scene_prompt::line_input, theme, theme::*, windows::Tab, EditorApp,
 };
+use crate::build_ops::{Action, Details, Export, INVALID};
 use eframe::egui::{self, Ui};
-use progress::Job;
-use task::{Action, Outcome};
-use xgc_base::scene_catalog::SceneCatalog;
-use xgc_host::build::WindowsBuild;
-use xgc_store::project::{ProfileDocument, WindowsProfile};
 
 mod locate;
 mod profile;
 mod progress;
 mod task;
 
-#[derive(Clone, Copy)]
-enum Details {
-    Order,
-    Dependencies,
-}
-
-#[derive(Default)]
-pub(super) struct Export {
-    details: Option<Details>,
-    document: Option<ProfileDocument>,
-    draft: Option<WindowsProfile>,
-    defaults: Option<(String, SceneCatalog)>,
-    preview: Option<Result<WindowsBuild, String>>,
-    path: String,
-    job: Option<Job>,
-    result: Option<Outcome>,
-    message: Option<String>,
-}
-
 impl Export {
-    pub(super) fn running(&self) -> bool {
-        self.job.is_some()
-    }
-    pub(super) fn dirty(&self) -> bool {
-        self.draft
-            .as_ref()
-            .zip(self.document.as_ref())
-            .is_some_and(|(d, base)| d != base.profile())
-    }
-
     fn overview(&mut self, ui: &mut Ui, manifest: &xgc_store::ProjectManifest) {
         let catalog = &manifest.scene_catalog;
         if let Some(details) = self.details {
@@ -81,7 +48,7 @@ impl Export {
             return;
         }
         let Some(document) = &self.document else {
-            ui.colored_label(GOLD, profile::INVALID);
+            ui.colored_label(GOLD, INVALID);
             return;
         };
         let Some(preview) = &self.preview else { return };
@@ -162,11 +129,9 @@ impl Export {
 impl EditorApp<'_> {
     pub(super) fn request_export(&mut self) {
         if self.windows.export.is_none() {
-            let Some(session) = self.state.project.as_ref() else {
+            let Some(panel) = Export::open(&self.state) else {
                 return;
             };
-            let mut panel = Export::default();
-            panel.load(session);
             self.windows.export = Some(panel);
         }
         self.open_tab(Tab::Build);
@@ -210,7 +175,7 @@ impl EditorApp<'_> {
             });
         });
         if panel.draft.is_some() {
-            panel.edit(ui, session, !self.state.is_playing() && !busy);
+            panel.edit(ui, &self.state, !self.state.is_playing() && !busy);
         } else {
             if let Some(loc) = &self.location {
                 path_label(ui, &loc.path, self.recent.roots(), None, INK).on_hover_text(&loc.path);
@@ -240,19 +205,19 @@ impl EditorApp<'_> {
                     )
                     .clicked()
                 {
-                    panel.draft = panel.document.as_ref().map(|doc| doc.profile().clone());
-                    panel.message = None;
-                    panel.result = None;
+                    panel.edit_profile();
                 }
                 if ui.add_enabled(!busy, egui::Button::new("Reload")).clicked() {
-                    panel.load(session);
+                    if let Some(fresh) = Export::open(&self.state) {
+                        panel = fresh;
+                    }
                 }
                 close = ui.add_enabled(!busy, egui::Button::new("Cancel")).clicked();
             });
             if let Some(action) = action {
                 panel.message = None;
                 panel.result = None;
-                if let Err(e) = self.start_build_task(&mut panel, action) {
+                if let Err(e) = panel.start(&self.state, action, self.play_trust, pending) {
                     panel.message = Some(e);
                 }
                 ui.ctx().request_repaint();

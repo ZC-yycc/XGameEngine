@@ -1,74 +1,11 @@
 //! 每层只编辑出向位。反向许可和最终配对取自仿真使用的同一份过滤表。
 use super::{field, Draft, ProjectSettings};
 use crate::app::{scene_prompt::line_input, theme::*};
+use crate::scene_ops::settings::read_input;
 use eframe::egui::{self, Ui};
-use xgc_base::{
-    layer::{CollisionLayers, LayerIndex},
-    path::normalize_project_relative,
-};
-use xgc_sim::{Binding, InputMap};
+use xgc_base::layer::{CollisionLayers, LayerIndex};
+use xgc_sim::Binding;
 use xgc_store::ProjectSession;
-
-#[derive(Default)]
-pub(super) struct Panel {
-    bindings: Option<Result<InputMap, &'static str>>,
-    layer: u8,
-}
-
-fn read_input(project: &ProjectSession, path: &str) -> Result<InputMap, &'static str> {
-    let file = project
-        .resolve_input_file(path)
-        .map_err(|_| "Choose an input file inside the project.")?;
-    InputMap::load(&file).map_err(|_| "Invalid input map. Fix the file and try again.")
-}
-
-impl Draft {
-    // 预览仅供查阅。保存时重读候选映射，避免确认预览后文件已损坏。
-    pub(super) fn check_options(&self, project: &ProjectSession) -> Result<(), &'static str> {
-        if self.values.input != self.base.input {
-            if let Some(path) = &self.values.input {
-                read_input(project, path)?;
-            }
-        }
-        let a = &self.base.content;
-        let b = &self.values.content;
-        let valid = |path: &str| {
-            normalize_project_relative(path)
-                .is_ok_and(|dir| crate::assets_ops::plain_directory(project.root(), &dir))
-        };
-        let invalid = "Use an existing folder inside the project.";
-        for (old, new) in [
-            (&a.models, &b.models),
-            (&a.audio, &b.audio),
-            (&a.textures, &b.textures),
-            (&a.prefabs, &b.prefabs),
-            (&a.scripts, &b.scripts),
-        ] {
-            if old != new && !valid(new) {
-                return Err(invalid);
-            }
-        }
-        if a.shaders != b.shaders && b.shaders.as_deref().is_some_and(|s| !valid(s)) {
-            return Err(invalid);
-        }
-        if self.base.search_paths != self.values.search_paths {
-            let mut seen = std::collections::BTreeSet::new();
-            for raw in &self.values.search_paths {
-                if !valid(raw) {
-                    return Err(invalid);
-                }
-                let mut path = normalize_project_relative(raw).map_err(|_| invalid)?;
-                if cfg!(windows) {
-                    path.make_ascii_lowercase();
-                }
-                if !seen.insert(path) {
-                    return Err("Remove the duplicate search path.");
-                }
-            }
-        }
-        Ok(())
-    }
-}
 
 pub(super) fn content(ui: &mut Ui, settings: &mut ProjectSettings) {
     let add = ui
@@ -178,13 +115,9 @@ fn bindings(list: &[Binding]) -> String {
         .join(", ")
 }
 
-impl Panel {
-    pub(super) fn input(
-        &mut self,
-        ui: &mut Ui,
-        project: &ProjectSession,
-        settings: &mut ProjectSettings,
-    ) {
+impl Draft {
+    pub(super) fn input(&mut self, ui: &mut Ui, project: &ProjectSession) {
+        let settings = &mut self.values;
         let mut path = settings.input.clone().unwrap_or_default();
         let enter = line_input(ui, &mut path, "Input map path", false);
         if path != settings.input.as_deref().unwrap_or_default() {
@@ -242,7 +175,8 @@ impl Panel {
         }
     }
 
-    pub(super) fn physics(&mut self, ui: &mut Ui, layers: &mut CollisionLayers) {
+    pub(super) fn physics(&mut self, ui: &mut Ui) {
+        let layers = &mut self.values.layers;
         let label = |i: u8| format!("Layer {i}");
         ui.horizontal(|ui| {
             egui::ComboBox::from_id_salt("source-layer")

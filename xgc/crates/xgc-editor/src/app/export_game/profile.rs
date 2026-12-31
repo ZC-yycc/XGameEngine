@@ -2,63 +2,15 @@
 use super::{theme::*, Export};
 use eframe::egui::{self, Ui};
 use xgc_base::render_settings::QualityPreset;
-use xgc_host::build::WindowsBuild;
-use xgc_store::ProjectSession;
-
-pub(super) const INVALID: &str = "Cannot read export.windows.json. Fix it and reload.";
-
 impl Export {
-    pub(super) fn load(&mut self, session: &ProjectSession) {
-        self.details = None;
-        self.document = session.windows_profile().ok();
-        self.draft = None;
-        self.result = None;
-        self.message = None;
-        self.refresh(session);
-    }
-
-    pub(super) fn refresh(&mut self, session: &ProjectSession) {
-        let m = session.manifest();
-        self.defaults = Some((m.name.clone(), m.scene_catalog.clone()));
-        self.preview = self
-            .document
-            .as_ref()
-            .map(|d| WindowsBuild::resolve(session, d.profile()));
-    }
-
-    fn save(&mut self, session: &ProjectSession) -> Result<(), String> {
-        let document = self.document.as_ref().ok_or(INVALID)?;
-        let draft = self.draft.as_ref().ok_or("Edit a profile first.")?;
-        let plan = WindowsBuild::resolve(session, draft)?;
-        if !document
-            .matches_disk(session)
-            .map_err(|_| "Project changed on disk. Reopen it before saving.")?
-        {
-            return Err("Profile changed on disk. Cancel and reload.".into());
-        }
-        self.document = Some(session.save_windows_profile(document, draft).map_err(|e| {
-            if e.is_project_conflict() {
-                "Project changed on disk. Reopen it before saving."
-            } else {
-                "Could not save the profile. Check the file and retry."
-            }
-        })?);
-        self.details = None;
-        self.preview = Some(Ok(plan));
-        self.draft = None;
-        self.message = None;
-        self.result = None;
-        Ok(())
-    }
-
-    pub(super) fn edit(&mut self, ui: &mut Ui, session: &ProjectSession, editable: bool) {
+    pub(super) fn edit(&mut self, ui: &mut Ui, state: &crate::EditorState, editable: bool) {
         let dirty = self.dirty();
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(editable && dirty, egui::Button::new("Save Profile"))
                 .clicked()
             {
-                if let Err(error) = self.save(session) {
+                if let Err(error) = self.save(state) {
                     self.message = Some(error);
                 }
             }
@@ -79,6 +31,9 @@ impl Export {
             ui.colored_label(GOLD, msg);
         }
         let Some(draft) = &mut self.draft else { return };
+        let Some(session) = state.project.as_ref() else {
+            return;
+        };
         let catalog = &session.manifest().scene_catalog;
         egui::ScrollArea::vertical()
             .id_salt("profile-edit")

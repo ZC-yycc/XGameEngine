@@ -312,3 +312,25 @@ fn project_settings_hidden_drafts_are_distinct_from_a_saved_scene() {
     text(&ui.frame(vec![]), "No changes");
     assert_eq!(before, fs::read(project.0.join("project.xgc")).unwrap());
 }
+
+#[test]
+fn settings_guard_delayed_save_cannot_replace_another_projects_defaults() {
+    let original = static_project();
+    let other = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&original.0).unwrap(), 1440);
+    edit(&mut ui);
+    click(&mut ui, "首帧");
+    enter(&mut ui, "Stale Draft");
+    assert!(ui.app.windows.pending_settings());
+    // 模拟保存事件延迟到同名工程重新载入后。两个会话的选项原值相同。
+    let path = other.0.join("project.xgc");
+    let before = load_project(&path).unwrap();
+    ui.app.state = EditorState::open(&other.0).unwrap();
+    click(&mut ui, "Save Project Settings");
+    assert_eq!(
+        load_project(&path).unwrap().name,
+        before.name,
+        "过期的设置草稿改写了另一工程"
+    );
+    assert!(ui.app.windows.pending_settings());
+}

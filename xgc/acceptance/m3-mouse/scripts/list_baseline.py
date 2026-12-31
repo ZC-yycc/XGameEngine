@@ -211,6 +211,9 @@ def check_samples(cases, samples):
     native = {name for name in cases if name.startswith("app::hierarchy_tests::native_play::native_plugin_editor_play_")}
     if missing := native - checked:
         raise ValueError(f"遗漏原生插件试玩操作 {sorted(missing)}")
+    settings = {name for name, entry in cases.items() if entry[0] == "UI22"}
+    if missing := settings - checked:
+        raise ValueError(f"遗漏设置或构建操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

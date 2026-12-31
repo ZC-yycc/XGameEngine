@@ -540,3 +540,17 @@ fn build_profile_jump_other_scene_preserves_draft_and_rechecks_repaired_asset() 
     assert_eq!(fs::read_to_string(root.join(target)).unwrap(), broken);
     assert_ne!(fs::read_to_string(root.join(source)).unwrap(), original);
 }
+
+#[test]
+fn settings_guard_delayed_profile_must_not_cross_projects_with_identical_files() {
+    let original = static_project();
+    let other = static_project();
+    let mut ui = open(&original.0);
+    click(&mut ui, "Edit Profile");
+    click(&mut ui, "Diagnostics");
+    assert!(ui.app.windows.pending_build());
+    ui.app.state = EditorState::open(&other.0).unwrap();
+    click(&mut ui, "Save Profile");
+    assert!(!other.0.join(FILE).exists(), "旧构建配置写入了另一工程");
+    assert!(ui.app.windows.pending_build());
+}

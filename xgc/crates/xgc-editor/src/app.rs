@@ -22,7 +22,7 @@ mod navigation;
 mod occlusion;
 mod outliner;
 mod particles;
-mod personal;
+use crate::personal;
 mod placement;
 mod precise;
 mod project;

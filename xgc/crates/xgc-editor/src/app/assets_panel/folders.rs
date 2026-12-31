@@ -1,6 +1,6 @@
 //! 目录和收藏只从当前索引取值。即使配置被手改，也不会从它指定的位置读资产。
 use super::{egui, icon, Icon, GOLD, MUTED};
-use crate::app::personal;
+use crate::personal;
 use egui::{Button, Ui};
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -92,9 +92,7 @@ impl Folders {
             pins.insert(self.current.clone());
         }
         if let Some(path) = &self.file {
-            if !serde_json::to_vec_pretty(&pins).is_ok_and(|bytes| bytes.len() <= 8192)
-                || !personal::save(path, &pins)
-            {
+            if !personal::save(path, &pins) {
                 *status =
                     Some("Cannot save favorites. Check storage or remove an existing pin.".into());
                 return;

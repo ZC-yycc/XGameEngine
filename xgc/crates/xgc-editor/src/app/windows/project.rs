@@ -1,25 +1,12 @@
 //! 工程选项与场景历史分开。编辑时只维护字段副本，保存成功后再让渲染器采用新清单。
 use super::{settings::field, EditorApp};
 use crate::app::theme::*;
-use crate::scene_ops::catalog::settings_error;
+use crate::scene_ops::settings::Draft;
 use eframe::egui::{self, Ui};
 use xgc_base::render_settings::{QualityPreset, ToneMapMode, MAX_EXPOSURE, MIN_EXPOSURE};
 use xgc_store::project::ProjectSettings;
 
 mod options;
-
-pub(super) struct Draft {
-    base: ProjectSettings,
-    values: ProjectSettings,
-    error: Option<&'static str>,
-    options: options::Panel,
-}
-
-impl Draft {
-    pub(super) fn dirty(&self) -> bool {
-        self.base != self.values
-    }
-}
 
 fn choose<T: Copy + PartialEq>(ui: &mut Ui, label: &str, value: &mut T, choices: &[(T, &str)]) {
     let field = ui.label(label);
@@ -148,13 +135,7 @@ impl EditorApp<'_> {
                 .add_enabled(editable, egui::Button::new("Edit Settings"))
                 .clicked()
             {
-                let base = ProjectSettings::from(p);
-                self.windows.draft = Some(Draft {
-                    values: base.clone(),
-                    base,
-                    error: None,
-                    options: Default::default(),
-                });
+                self.windows.draft = Draft::open(&self.state);
             }
             if !editable {
                 ui.colored_label(MUTED, "Stop Play or wait for export to edit");
@@ -223,8 +204,8 @@ impl EditorApp<'_> {
                     if let Some(d) = draft {
                         ui.add_enabled_ui(editable, |ui| match group {
                             1 => options::content(ui, &mut d.values),
-                            2 => d.options.input(ui, project, &mut d.values),
-                            _ => d.options.physics(ui, &mut d.values.layers),
+                            2 => d.input(ui, project),
+                            _ => d.physics(ui),
                         });
                     }
                 }
@@ -334,39 +315,26 @@ impl EditorApp<'_> {
     }
 
     fn save_project_settings(&mut self, ctx: &egui::Context) {
-        let (Some(draft), Some(session)) = (&mut self.windows.draft, &mut self.state.project)
-        else {
+        let exporting = self.windows.exporting();
+        let Some(draft) = &mut self.windows.draft else {
             return;
         };
-        let name = &draft.values.name;
-        if name.trim().is_empty() || name.chars().any(char::is_control) {
-            draft.error = Some("Enter a project name without control characters.");
-            return;
-        }
-        let graphics_changed = draft.values.exposure != draft.base.exposure
-            || draft.values.lod_bias != draft.base.lod_bias
-            || draft.values.tone_map != draft.base.tone_map
-            || draft.values.quality != draft.base.quality;
-        let input_changed = draft.base.input != draft.values.input;
-        let folders_changed = draft.base.content != draft.values.content
-            || draft.base.search_paths != draft.values.search_paths;
-        if let Err(reason) = draft.check_options(session) {
-            draft.error = Some(reason);
-            return;
-        }
-        if let Err(err) = session.edit_settings(&draft.values) {
-            draft.error = Some(settings_error(&err, false));
-            return;
-        }
+        let change = match draft.save(&mut self.state, exporting) {
+            Ok(changes) => changes,
+            Err(message) => {
+                draft.error = Some(message);
+                return;
+            }
+        };
         self.windows.draft = None;
-        if folders_changed {
+        if change.folders {
             self.refresh_assets();
             self.source_audition = Default::default();
         }
-        if graphics_changed || folders_changed {
+        if change.graphics || change.folders {
             self.reset_asset_renderer();
         }
-        if input_changed || folders_changed {
+        if change.input || change.folders {
             self.game.invalidate();
             if let Some(canvas) = &mut self.hud {
                 match crate::app::hud::load_text(&self.state, canvas.text.language) {

@@ -10,6 +10,7 @@ pub(crate) mod draft;
 pub(crate) mod form;
 pub(crate) mod project;
 pub(crate) mod recent;
+pub(crate) mod settings;
 #[cfg(test)]
 mod tests;
 use std::path::Path;

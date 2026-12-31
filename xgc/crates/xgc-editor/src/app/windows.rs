@@ -73,7 +73,7 @@ pub(super) struct Windows {
     change: Option<Change>,
     preferences: Settings,
     project: Settings,
-    draft: Option<project::Draft>,
+    draft: Option<crate::scene_ops::settings::Draft>,
     pub(super) picker: Option<Box<super::resource_picker::Picker>>,
     pub(super) review: Option<Box<crate::prefab_ops::apply::Review>>,
     pub(super) confirm_pressed: bool,
@@ -84,7 +84,7 @@ pub(super) struct Windows {
     pub(super) reference_return: Option<super::resource_picker::Return>,
     pub(super) scenes: Option<SceneManager>,
     #[cfg(windows)]
-    pub(super) export: Option<super::export_game::Export>,
+    pub(super) export: Option<crate::build_ops::Export>,
 }
 
 impl Windows {
@@ -124,14 +124,16 @@ impl Windows {
     }
 
     pub(super) fn pending_settings(&self) -> bool {
-        self.draft.as_ref().is_some_and(project::Draft::dirty)
+        self.draft
+            .as_ref()
+            .is_some_and(crate::scene_ops::settings::Draft::dirty)
     }
 
     #[cfg(windows)]
     pub(super) fn pending_build(&self) -> bool {
         self.export
             .as_ref()
-            .is_some_and(super::export_game::Export::dirty)
+            .is_some_and(crate::build_ops::Export::dirty)
     }
 
     pub(super) fn pending_change(&self) -> Option<(Tab, &'static str)> {

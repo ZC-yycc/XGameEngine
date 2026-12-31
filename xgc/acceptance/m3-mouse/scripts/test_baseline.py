@@ -117,6 +117,17 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏原生插件试玩操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_settings_inputs_and_builds(self):
+        for name in ("personal_tools_at_three_widths", "project_settings_at_three_widths",
+                     "input_author_new_axis_works_after_project_reload",
+                     "controller_monitor_displays_measured_values_and_clears_them_on_disconnect",
+                     "build_profiles_real_check_launch_failure_and_rebuild"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                self.assertEqual(len(reduced), len(self.rows) - 1)
+                with self.assertRaisesRegex(ValueError, "遗漏设置或构建操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):
