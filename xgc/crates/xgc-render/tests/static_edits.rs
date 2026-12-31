@@ -67,3 +67,91 @@ fn static_instance_buffers_follow_the_draw_list() {
     let (other, _) = fixture(0.25);
     assert!(before == draw(&mut live, &other, None));
 }
+
+#[test]
+fn mixed_models_reuse_uploads_and_follow_camera_sun_and_edits() {
+    let gpu = GpuContext::headless().unwrap();
+    let target = gpu
+        .create_resource(&ResourceDesc::texture2d(
+            "mixed-frame",
+            "rgba8unorm-srgb",
+            160,
+            120,
+            vec![ResourceUsage::ColorAttachment],
+        ))
+        .unwrap()
+        .into_texture()
+        .unwrap();
+    let mut world = World::new();
+    let mut env = xgc_world::SceneEnvironment::default();
+    env.lights[0].casts_shadow = true;
+    env.lights[0].direction = [0.3, -0.7, -0.4];
+    env.lights[0].shadow_resolution = 512;
+    world.set_environment(env.clone());
+    let pose = |position| {
+        GlobalTransform::from_local(&Transform {
+            position,
+            ..Default::default()
+        })
+    };
+    let eye = world.spawn((
+        pose([0., 0., 4.]),
+        Camera {
+            active: true,
+            far: 20.,
+            ..Camera::default()
+        },
+    ));
+    let mut keys = Vec::new();
+    for (x, model) in [(-1.2, "cube"), (0., "sphere"), (1.2, "cube")] {
+        keys.push(world.spawn((
+            pose([x, 0., 0.]),
+            MeshRenderer {
+                model: format!("builtin://{model}"),
+            },
+            Material::default(),
+        )));
+    }
+    let renderer = || {
+        let mut r = Renderer::new(MeshCache::new("."));
+        r.set_sample_count(1);
+        r.set_sky(xgc_render::SkySettings {
+            enabled: true,
+            ..Default::default()
+        });
+        r
+    };
+    let draw = |r: &mut Renderer, w: &World, reuse| {
+        let stats = r.render(&gpu, &target, w).unwrap();
+        assert_eq!(
+            (stats.draw_calls, stats.directional_shadow_draw_calls),
+            (2, 8)
+        );
+        assert_eq!(r.last_instance_upload_bytes() == 0, reuse);
+        gpu.read_texture_rgba8(&target, 160, 120).unwrap()
+    };
+    let mut live = renderer();
+    let mut previous = draw(&mut live, &world, false);
+    for step in 0..4 {
+        match step {
+            0 => {
+                world.for_each_mut::<xgc_world::Animator>(|_, _| unreachable!());
+                *world.get_mut::<GlobalTransform>(eye).unwrap() = pose([0.35, 0., 4.]);
+            }
+            1 => {
+                env.lights[0].direction = [-0.45, -0.3, -0.6];
+                env.lights[0].color = [1., 0.45, 0.1];
+                world.set_environment(env.clone());
+            }
+            2 => world.get_mut::<Material>(keys[1]).unwrap().base_color = [0., 1., 0., 1.],
+            _ => *world.get_mut::<GlobalTransform>(keys[1]).unwrap() = pose([0., 0.5, 0.]),
+        }
+        let actual = draw(&mut live, &world, step < 2);
+        assert!(actual != previous, "第 {step} 次修改未影响画面");
+        assert!(
+            actual == draw(&mut renderer(), &world, false),
+            "第 {step} 次修改与完整重建画面不符"
+        );
+        previous = actual;
+    }
+}

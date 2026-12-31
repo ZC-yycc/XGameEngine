@@ -20,7 +20,7 @@ use xgc_world::{
 };
 
 use super::skinned::{supports_gpu_skin, GpuSkinMeshCache, SkinnedPipeline};
-use super::sky::sky_irradiance;
+use super::sky::DiffuseSky;
 use scene_target::{DepthTarget, SceneTarget};
 use xgc_base::render_settings::{
     BloomSettings, FxaaSettings, ShadowSettings, SkySettings, SsaoSettings, TaaSettings,
@@ -141,6 +141,7 @@ pub struct Renderer {
     clear_color: wgpu::Color,
     /// 画面设置里的天空节：开着时环境照明多一份天空漫反射 IBL。
     sky: SkySettings,
+    diffuse_sky: DiffuseSky,
     /// 画面设置里的阴影画质（软阴影 / 级间混合）：默认关闭。
     shadow_settings: ShadowSettings,
     /// 画面设置里的时间抗锯齿：默认关，关着时不建历史、相机不抖动。
@@ -234,6 +235,7 @@ impl Renderer {
             ui_layout: UiLayoutTree::default(),
             clear_color: wgpu::Color::BLACK,
             sky: SkySettings::default(),
+            diffuse_sky: DiffuseSky::default(),
             shadow_settings: ShadowSettings::default(),
             taa: TaaSettings::default(),
             ssao: SsaoSettings::default(),
@@ -290,14 +292,14 @@ impl Renderer {
     }
 
     /// 帧光照 = 场景灯 + 天空漫反射 IBL（开着才算，太阳取场景主方向光）。
-    fn frame_lighting(&self, world: &World, eye: [f32; 3]) -> FrameLighting {
+    fn frame_lighting(&mut self, world: &World, eye: [f32; 3]) -> FrameLighting {
         let environment = world.environment();
         let sun = environment.sun().map(|light| {
             let [x, y, z] = light.normalized_direction();
             ([-x, -y, -z], light.color)
         });
         FrameLighting::from_environment(environment, eye, world.origin())
-            .with_sky(sky_irradiance(&self.sky, sun))
+            .with_sky(self.diffuse_sky.sample(&self.sky, sun))
     }
 
     /// 抽 DrawList 并合成最终颜色：模型材质因子 × 实体材质在前，选择高亮在后。

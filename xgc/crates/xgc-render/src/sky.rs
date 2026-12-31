@@ -195,6 +195,33 @@ pub fn sky_color(
     sky_radiance(&uniform, normalize_or_zero(direction))
 }
 
+// 漫反射投影只依赖天空和太阳，多个机位共用最近一次积分。使用着色器的实际输入作键。
+#[derive(Default)]
+pub(crate) struct DiffuseSky {
+    last: Option<(SkyUniform, [[f32; 4]; SH_COEFFS])>,
+}
+
+impl DiffuseSky {
+    pub(crate) fn sample(
+        &mut self,
+        settings: &SkySettings,
+        sun: Option<([f32; 3], [f32; 3])>,
+    ) -> Option<[[f32; 4]; SH_COEFFS]> {
+        if !settings.enabled {
+            return None;
+        }
+        let key = SkyUniform::build(settings, sun);
+        if let Some((previous, value)) = &self.last {
+            if *previous == key {
+                return Some(*value);
+            }
+        }
+        let value = sh_project(&key);
+        self.last = Some((key, value));
+        Some(value)
+    }
+}
+
 /// 天空环境照明：把设置投成 SH，供渲染器一次性装进帧 uniform。
 pub fn sky_irradiance(
     settings: &SkySettings,
@@ -228,6 +255,38 @@ fn normalize_or_zero(value: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::{sh_eval, sh_project, sky_radiance, SkySettings, SkyUniform};
+
+    #[test]
+    fn diffuse_sky_tracks_weather_sun_and_toggle_without_changing_projection() {
+        let mut cache = super::DiffuseSky::default();
+        let mut sky = SkySettings {
+            enabled: true,
+            sun_intensity: 2.,
+            ..Default::default()
+        };
+        let sun = Some(([0.3, 0.6, -0.2], [1., 0.95, 0.75]));
+        let mut check = |s: &SkySettings, light| {
+            let expected = super::sky_irradiance(s, light);
+            for _ in 0..2 {
+                assert_eq!(cache.sample(s, light), expected);
+            }
+        };
+        check(&sky, sun);
+        check(&sky, Some(([0.3, 0.6, -0.2], [0.7, 0.9, 1.])));
+        check(&sky, Some(([-0.3, 0.2, -0.2], [0.7, 0.9, 1.])));
+        check(&sky, None);
+        sky.enabled = false;
+        check(&sky, sun);
+        sky.enabled = true;
+        sky.horizon[1] *= 0.4;
+        check(&sky, sun);
+        sky.ground = [0.01, 0.02, 0.03];
+        check(&sky, sun);
+        sky.sun_size = 7.;
+        check(&sky, sun);
+        sky.intensity = 0.25;
+        check(&sky, sun);
+    }
 
     #[test]
     fn sh_projection_of_a_constant_sky_reproduces_the_constant() {
