@@ -13,6 +13,7 @@ pub mod components;
 pub mod containers;
 pub(super) mod help;
 pub mod methods;
+pub mod numeric;
 pub mod plugins;
 
 #[cfg(test)]
@@ -105,6 +106,8 @@ impl<T> Draft<T> {
 
 pub enum Change {
     Adjust(Value),
+    /// 本次输入的增量步数，键盘和拖动共用字段的步长与范围。
+    Step(i32),
     Reset,
     Use(EntityId),
 }
@@ -146,9 +149,6 @@ impl FieldTransaction {
             return Err("Property target changed. Start again.".into());
         }
         let (plan, count) = if let Some(id) = self.entity {
-            let Change::Adjust(value) = change else {
-                return Err("Select a common field".into());
-            };
             let world = state.world();
             let key = world.key(id).ok_or("Object no longer exists")?;
             if derived(self.component.0, |component| {
@@ -163,13 +163,22 @@ impl FieldTransaction {
                 .get(self.component)
                 .and_then(|schema| schema.fields.iter().find(|f| f.name == path.root()))
                 .ok_or("Unknown property")?;
-            path.writable_schema(root)
+            let schema = path
+                .writable_schema(root)
                 .map_err(|_| "Read-only or unknown property")?;
+            let current = world
+                .get_field(id, self.component, &self.path)
+                .ok_or("Missing property")?;
+            let value = match change {
+                Change::Adjust(value) => numeric::checked(schema, value)?,
+                Change::Step(steps) => numeric::stepped(schema, &current, steps)?,
+                _ => return Err("Select a common field".into()),
+            };
             if self.component == PhysicsBody::ID && is_dimension(&self.path) {
                 validate_body(state.world(), id, &self.path, &value)?;
             }
             // 原值再次提交不能写入新修订或清空重做分支。
-            if world.get_field(id, self.component, &self.path).as_ref() == Some(&value) {
+            if current == value {
                 return Ok(0);
             }
             let plan = state.field_plan(id, self.component.0, &self.path, value)?;
@@ -209,7 +218,16 @@ impl FieldTransaction {
                 .ok_or_else(|| format!("Missing field on #{id}"))
         };
         let (anchor, value) = match change {
-            Change::Adjust(value) => (Some(read(first)?), value),
+            Change::Adjust(value) => (Some(read(first)?), numeric::checked(schema, value)?),
+            Change::Step(steps) => {
+                let anchor = read(first)?;
+                let value = numeric::stepped(schema, &anchor, steps)?;
+                // 首项已经到达边界时，继续向外拖动不能覆盖其他选中对象的不同值。
+                if value == anchor {
+                    return Ok((world.plan(vec![]), 0));
+                }
+                (Some(anchor), value)
+            }
             Change::Use(id) if ids.contains(&id) => (None, read(id)?),
             Change::Use(_) => return Err("Select the source object first".into()),
             Change::Reset => (None, schema.default.clone()),

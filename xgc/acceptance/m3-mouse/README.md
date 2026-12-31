@@ -348,13 +348,23 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib method_in
 
 ## 字段详情与还原
 
-在仓库根目录执行。使用已准备的 XGame，只读截图输出到系统临时目录的 `xgc-inspector`。编辑和冲突用例在临时预制体中执行。
+从仓库根目录在[同机 `Cpu` 锁](../../../tools/README.md#同机验证互斥)内运行。`properties::` 覆盖单选、多选、锁定、嵌套字段和历史。连续调整使用叶字段的步长和范围，直接提交的非法浮点值须拒绝。相同单精度值的十进制输入不能新增修订或清除重做。实窗按键、拖动、提示及截图归 UI18。
+
+Windows 使用本工作树已准备的 XGame。下列测试在临时副本修改实体 8 的旋转速度和实体 9 的浮动幅度，不授予插件执行权限。将 `XGC_PLUGIN_STEP_OUTPUT` 指向不存在的目录，保留第二次操作前后的场景。`plugin_step.py` 与实窗复用同一判据，幅度必须为 `0.65f32` 的精确存储值，场景只前进一步，目标实体修订等于新场景修订。频率与其余对象不变。
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
 $env:XGC_COMPONENT_PROJECT = (Resolve-Path projects/XGame).Path
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib inspector::tests
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib property_panel_at_three_widths -- --ignored
+$env:XGC_PLUGIN_STEP_OUTPUT = Join-Path $env:TEMP ("xgc-step-" + [guid]::NewGuid().ToString('N'))
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib properties::
+if ($LASTEXITCODE) { throw '属性回归失败' }
+$case = 'properties::plugins::tests::xgame_plugin_steps_save_only_the_component_scene_without_trust'
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --exact --ignored $case
+if ($LASTEXITCODE) { throw '原生工程回归失败' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/plugin_step.py $env:XGC_PLUGIN_STEP_OUTPUT
+if ($LASTEXITCODE) { throw '未生成有效场景对照' }
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/test_plugin_step.py
+if ($LASTEXITCODE) { throw '插件字段负例失败' }
 ```
 
 - 面板交互核对收起、单独展开、重复筛选、调整列宽和复制。还原父节点后检查父子世界位置、撤销、草稿变化和磁盘改值拒绝。
@@ -413,18 +423,7 @@ Windows 实窗只操作独立副本。先无改动保存一次作为对照，选
 
 ## 插件来源与启动授权
 
-在 Windows 仓库根目录执行。第一组用无法装载的库文件验证检查器。第二组需 GPU 和已准备的 XGame，仅在已核实本机样例构建来源时使用该构建留在项目外的授权。不要从待检查的工程生成许可。
-
-```powershell
-$env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- properties::plugins:: project_plugins:: field_details:: review_session_ untrusted_plugin_explains_how_to_restart_without_granting_access
-$env:XGC_EDITOR_PLUGIN_SAMPLE = (Resolve-Path projects/XGame).Path
-$env:XGC_EDITOR_PLUGIN_TRUST = (Get-Content -LiteralPath xgc/target/release/xgame-plugin-trust.txt -Raw).Trim()
-$env:XGC_PLUGIN_OUTPUT = (New-Item -ItemType Directory -Path "tmp/plugin-$([guid]::NewGuid())").FullName
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored plugin_inspector_at_three_widths
-[Environment]::SetEnvironmentVariable('XGC_EDITOR_PLUGIN_TRUST', $null, 'Process')
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out "$env:XGC_PLUGIN_OUTPUT/window"
-```
+当前按[字段详情与还原](#字段详情与还原)复验无窗口属性。授权与实际试玩另见[原生插件试玩](../../docs/modules/编辑器.md#原生插件试玩)。以下图形操作待 UI18 恢复，原版坐标与布局仅供识别操作。
 
 - [无窗口检查](../../crates/xgc-editor/src/properties/plugins/tests.rs)从[同一组声明](../../crates/xgc-editor/src/fixtures/plugins.rs)读取字段、同一插件的组件和当前实例。复核只更新文件状态，拒载记录保持原原因。重开后不能沿用文件检查，也不接受重开前的点击。定位另一实例只更新层级选择，保留锁定对象的搜索。
 - 检查器回归用两个同前缀的插件检查声明归属，替换另一插件的库后主动核对须指明出错文件，恢复文件后再核对。核查长路径和拒绝原因复制、无引用、失去选择、步长、默认值、撤销和 MCP 保存一致性。

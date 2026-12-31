@@ -501,3 +501,59 @@ fn vector_labels_preserve_plugin_precision_and_shorten_native_coordinates() {
     );
     assert!(vector_summary(&Value::Bool(true)).is_none());
 }
+
+#[test]
+fn stepped_event_time_respects_nested_bounds_and_rejects_stale_edits() {
+    use xgc_world::{AnimEvent, Animator};
+    let mut world = World::new();
+    let key = world.spawn((Animator {
+        events: vec![AnimEvent::new("Left", 0.25), AnimEvent::new("Right", 0.02)],
+        ..Default::default()
+    },));
+    let entity = world.entity(key).unwrap();
+    let mut state = EditorState::new(world);
+    state.select(Some(entity));
+    let before = state.world().world_data();
+    let field = |s: &EditorState, path: &str| {
+        FieldTransaction::begin(s, Some(entity), Animator::ID.0, path.into())
+    };
+    for path in ["events[0].name", "events[2].time", "blend_elapsed"] {
+        assert!(field(&state, path)
+            .commit(&mut state, Change::Step(1))
+            .is_err());
+    }
+    assert_eq!(state.world().world_data(), before);
+    let mut drag = field(&state, "events[0].time");
+    assert_eq!(drag.commit(&mut state, Change::Step(2)).unwrap(), 1);
+    let events = |s: &EditorState| {
+        s.world()
+            .get::<Animator>(s.world().key(entity).unwrap())
+            .unwrap()
+            .events
+            .clone()
+    };
+    assert_eq!(
+        events(&state),
+        [AnimEvent::new("Left", 0.35), AnimEvent::new("Right", 0.02)]
+    );
+    assert_eq!(drag.commit(&mut state, Change::Step(-80)).unwrap(), 1);
+    assert_eq!(
+        events(&state),
+        [AnimEvent::new("Left", 0.0), AnimEvent::new("Right", 0.02)]
+    );
+    assert_eq!(drag.commit(&mut state, Change::Step(-1)).unwrap(), 0);
+    assert_eq!(state.world().revision(), before.revision + 2);
+    assert!(state.undo().unwrap());
+    assert_eq!(state.world().world_data(), before);
+    assert!(!state.can_undo() && state.can_redo());
+    assert!(drag.commit(&mut state, Change::Step(1)).is_err());
+    field(&state, "events[1].time")
+        .commit(&mut state, Change::Step(-1))
+        .unwrap();
+    assert_eq!(
+        events(&state),
+        [AnimEvent::new("Left", 0.25), AnimEvent::new("Right", 0.0)]
+    );
+    assert!(state.undo().unwrap());
+    assert_eq!(state.world().world_data(), before);
+}

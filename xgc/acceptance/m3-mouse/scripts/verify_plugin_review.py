@@ -1,7 +1,6 @@
 """只检查本次启动的编辑器。拒载前后和查看详情时均不得装载样例 DLL。"""
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +9,7 @@ import time
 
 from PIL import ImageChops, ImageGrab
 
+from plugin_step import verify_step
 from verify import U, XGC, require
 from verify_close import test_window
 from verify_projects import snapshot
@@ -129,24 +129,6 @@ def inspect(editor, out, project, action):
             "写入范围超出组件场景")
     verify_step(original, json.loads(scene.read_bytes()))
     require(not changed(after, inspect(editor, out, project, "reopened")), "重开未恢复已保存的幅度")
-
-
-def verify_step(original, saved):
-    def target(doc):
-        world = doc["payload"]
-        entity = next(e for e in world["entities"] if e["id"] == "9")
-        component = next(c for c in entity["components"] if c["component"] == 0x80000002)
-        return world, entity, dict(component["fields"])["amplitude"]
-
-    initial = target(original)
-    final = target(saved)
-    require(math.isclose(initial[2]["value"], 0.60, abs_tol=1e-6)
-            and math.isclose(final[2]["value"], 0.65, abs_tol=1e-6), "未按声明步长写入")
-    for i in (0, 1):
-        require(final[i]["revision"] > initial[i]["revision"], "缺少版本更新")
-        initial[i]["revision"] = final[i]["revision"]
-    initial[2]["value"] = final[2]["value"]
-    require(original == saved, "改到了幅度与版本以外的值")
 
 
 def main():
