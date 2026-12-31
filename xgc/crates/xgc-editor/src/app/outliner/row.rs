@@ -5,7 +5,7 @@ use crate::{app::theme::*, EntityRow};
 pub(super) enum Action {
     Move(super::parenting::Moving),
     Rename,
-    Toggle(super::visibility::Column),
+    Toggle(crate::scene_view::flags::Column),
     Copy,
     Fold,
     Choose { focus: bool },
@@ -37,7 +37,7 @@ pub(super) fn symbol(world: &World, key: xgc_base::EntityKey) -> (Icon, egui::Co
 
 pub(super) struct Entry<'a> {
     pub state: &'a crate::EditorState,
-    pub flags: Option<&'a super::visibility::Flags>,
+    pub flags: Option<&'a crate::scene_view::flags::SceneFlags>,
     pub instance: Option<super::instances::Description<'a>>,
     pub row: EntityRow,
     pub depth: usize,

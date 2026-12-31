@@ -52,7 +52,7 @@ impl View<'_, '_> {
         let mut result = vec![];
         let mut offsets = std::collections::HashMap::<EntityId, usize>::new();
         let mut push = |position: [f32; 3], id: Option<EntityId>, symbol, color| {
-            if id.is_some_and(|id| self.app.tree.hidden().contains(&id)) {
+            if id.is_some_and(|id| self.app.tree.flags.hidden().contains(&id)) {
                 return;
             }
             let Some(center) = self.at(position) else {
@@ -168,7 +168,7 @@ impl View<'_, '_> {
         let visible = |key| {
             world
                 .entity(key)
-                .is_some_and(|id| !self.app.tree.hidden().contains(&id))
+                .is_some_and(|id| !self.app.tree.flags.hidden().contains(&id))
         };
         let draw = |a, b, color| {
             let to_clip = |[x, y, z]: [f32; 3]| transform_point(self.matrix, [x, y, z, 1.]);
@@ -300,7 +300,7 @@ impl EditorApp<'_> {
         if !self.gizmos.icons || !response.clicked() || self.placement.is_some() {
             return false;
         }
-        let Some(pos) = response.interact_pointer_pos() else {
+        let Some(pos) = response.ctx.input(super::super::clicks::release) else {
             return false;
         };
         let Some(marker) = self
@@ -312,7 +312,7 @@ impl EditorApp<'_> {
         else {
             return false;
         };
-        if let Some(id) = marker.id.filter(|&id| self.tree.pickable(id)) {
+        if let Some(id) = marker.id.filter(|&id| self.tree.flags.pickable(id)) {
             self.reveal_object(id);
             if super::super::clicks::twice(response, Some(id)) {
                 self.focus_selection();
@@ -342,7 +342,7 @@ impl EditorApp<'_> {
                             .key(id)
                             .map(|key| self.state.entity_row(id, key).name)
                             .unwrap_or_default();
-                        let lock = if self.tree.pickable(id) {
+                        let lock = if self.tree.flags.pickable(id) {
                             ""
                         } else {
                             "   Picking disabled"

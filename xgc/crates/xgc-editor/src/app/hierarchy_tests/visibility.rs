@@ -46,11 +46,11 @@ fn scene_flags_can_restore_hidden_and_locked_branches_separately() {
     toggle(&mut ui, "#22", true);
     click(&mut ui, "Filter");
     click(&mut ui, "Show All in Scene");
-    assert!(ui.app.tree.hidden().is_empty());
-    assert!(!ui.app.tree.pickable(EntityId::from_raw(23)));
+    assert!(ui.app.tree.flags.hidden().is_empty());
+    assert!(!ui.app.tree.flags.pickable(EntityId::from_raw(23)));
     click(&mut ui, "Filter");
     click(&mut ui, "Enable All Picking");
-    assert!(ui.app.tree.pickable(EntityId::from_raw(23)));
+    assert!(ui.app.tree.flags.pickable(EntityId::from_raw(23)));
     assert!(!ui.app.state.is_dirty());
 }
 
@@ -148,33 +148,33 @@ fn scene_flags_parent_and_child_survive_filtering_and_stop_but_reset_on_reopen()
     let id = EntityId::from_raw;
     toggle(&mut ui, "#15", false);
     toggle(&mut ui, "#13", false);
-    assert!((13..=15).all(|i| ui.app.tree.hidden().contains(&id(i))));
+    assert!((13..=15).all(|i| ui.app.tree.flags.hidden().contains(&id(i))));
     toggle(&mut ui, "#13", false);
-    assert_eq!(ui.app.tree.hidden().len(), 1);
-    assert!(ui.app.tree.hidden().contains(&id(15)));
+    assert_eq!(ui.app.tree.flags.hidden().len(), 1);
+    assert!(ui.app.tree.flags.hidden().contains(&id(15)));
     toggle(&mut ui, "#13", true);
-    assert!((13..=15).all(|i| !ui.app.tree.pickable(id(i))));
-    assert!(ui.app.tree.pickable(id(22)));
+    assert!((13..=15).all(|i| !ui.app.tree.flags.pickable(id(i))));
+    assert!(ui.app.tree.flags.pickable(id(22)));
     click(&mut ui, "Search objects");
     ui.frame(vec![egui::Event::Text("#14".into())]);
     ui.frame(vec![]);
-    assert!(!ui.app.tree.pickable(id(14)));
+    assert!(!ui.app.tree.flags.pickable(id(14)));
     ui.app.cancel_object_search();
     click(&mut ui, "Play");
     ui.frame(vec![]);
     assert!(ui.app.state.is_playing());
-    assert!(!ui.app.tree.pickable(id(14)));
+    assert!(!ui.app.tree.flags.pickable(id(14)));
     toggle(&mut ui, "#13", true);
-    assert!(ui.app.tree.pickable(id(14)));
+    assert!(ui.app.tree.flags.pickable(id(14)));
     click(&mut ui, "Stop");
     ui.frame(vec![]);
-    assert!(!ui.app.tree.pickable(id(14)));
-    assert!(ui.app.tree.hidden().contains(&id(15)));
+    assert!(!ui.app.tree.flags.pickable(id(14)));
+    assert!(ui.app.tree.flags.hidden().contains(&id(15)));
     assert!(!ui.app.state.is_dirty());
     let mut reopened = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
     reopened.frame(vec![]);
-    assert!(reopened.app.tree.hidden().is_empty());
-    assert!(reopened.app.tree.pickable(id(14)));
+    assert!(reopened.app.tree.flags.hidden().is_empty());
+    assert!(reopened.app.tree.flags.pickable(id(14)));
 }
 
 #[test]
@@ -188,12 +188,12 @@ fn scene_flags_runtime_switch_never_hides_the_same_number_in_another_scene() {
     assert_eq!(id, EntityId::from_raw(1));
     xgc_store::save_world(&tmp.0.join("empty.json"), &target.world_data()).unwrap();
     toggle(&mut ui, "#1", false);
-    assert!(ui.app.tree.hidden().contains(&id));
+    assert!(ui.app.tree.flags.hidden().contains(&id));
     super::projects::panels::arrange(&mut ui, "Hierarchy", "Close");
     click(&mut ui, "Play");
     click(&mut ui, "Pause");
     ui.app.tree.sync_flags(&ui.app.state);
-    assert!(ui.app.tree.hidden().contains(&id));
+    assert!(ui.app.tree.flags.hidden().contains(&id));
     let start = ui.app.state.play_scene_generation();
     for _ in 0..2 {
         click(&mut ui, "Step");
@@ -201,10 +201,10 @@ fn scene_flags_runtime_switch_never_hides_the_same_number_in_another_scene() {
     }
     assert_ne!(start, ui.app.state.play_scene_generation());
     assert!(ui.app.state.world().key(id).is_some());
-    assert!(ui.app.tree.pickable(id));
+    assert!(ui.app.tree.flags.pickable(id));
     click(&mut ui, "Stop");
     super::projects::panels::arrange(&mut ui, "Hierarchy", "Home");
-    assert!(ui.app.tree.hidden().contains(&id));
+    assert!(ui.app.tree.flags.hidden().contains(&id));
 }
 
 #[test]

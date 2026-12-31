@@ -55,6 +55,23 @@ pub(crate) fn rebuild(rows: &mut Vec<(EntityId, usize, bool)>, world: &World) {
     }
 }
 
+/// 选中父子重叠时只展开最外层分支。根由 World::selection_roots 排序并校验。
+pub(crate) fn members<'a>(
+    rows: &'a [(EntityId, usize, bool)],
+    roots: &'a [EntityId],
+) -> impl Iterator<Item = EntityId> + 'a {
+    let mut limit = None;
+    rows.iter().filter_map(move |&(id, depth, _)| {
+        if limit.is_some_and(|d| depth <= d) {
+            limit = None;
+        }
+        if roots.binary_search(&id).is_ok() {
+            limit = Some(depth);
+        }
+        limit.map(|_| id)
+    })
+}
+
 #[derive(PartialEq)]
 pub(crate) struct Removal {
     selection: Vec<EntityId>,
@@ -82,18 +99,7 @@ impl EditorState {
         let roots = world.selection_roots(&selection)?;
         let mut rows = Vec::new();
         rebuild(&mut rows, world);
-        let mut limit = None;
-        let entries = rows
-            .iter()
-            .filter_map(|&(id, depth, _)| {
-                if limit.is_some_and(|d| depth <= d) {
-                    limit = None;
-                }
-                if roots.binary_search(&id).is_ok() {
-                    limit = Some(depth);
-                }
-                limit.map(|_| id)
-            })
+        let entries = members(&rows, &roots)
             .map(|id| {
                 let label = world
                     .key(id)

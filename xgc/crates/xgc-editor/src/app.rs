@@ -66,6 +66,7 @@ use xgc_world::MeshRenderer;
 use xgc_render::{GpuContext, MeshCache, Renderer};
 
 use crate::gizmo::project;
+use crate::scene_view::Orbit;
 use crate::transform_ops::{drag::GizmoMode, snap};
 use crate::{AssetEntry, EditorState};
 use xgc_base::EntityId;
@@ -102,7 +103,7 @@ pub struct EditorApp<'a> {
     show_collision: bool,
     particle_preview: Option<particles::Preview>,
     hud: Option<hud::Canvas>,
-    orbit: navigation::Orbit,
+    orbit: Orbit,
     object_query: String,
     field_query: String,
     field_details: Option<inspector::Details>,
@@ -275,7 +276,7 @@ fn write_ui_shot(
 impl<'a> EditorApp<'a> {
     pub fn new(state: EditorState, play_trust: NativePluginTrust<'a>) -> Self {
         Self {
-            orbit: navigation::Orbit::from_world(state.world()),
+            orbit: Orbit::from_world(state.world()),
             location: project::Location::read(&state),
             recent: Default::default(),
             state,
@@ -456,12 +457,12 @@ impl<'a> EditorApp<'a> {
             }
             viewport.quality = Some(quality);
         }
-        if let Err(err) = self.orbit.apply_focus(
-            &self.state,
-            &mut self.tree,
-            &mut viewport.renderer,
-            viewport.size,
-        ) {
+        if let Err(err) =
+            self.orbit
+                .apply_focus(&self.state, &mut viewport.renderer, viewport.size, || {
+                    self.tree.rows_for(&self.state)
+                })
+        {
             self.status = Some(format!("Cannot frame selection. {err}"));
         }
         let world = crate::gizmo::scene_world(&self.state, self.gizmo.as_ref());
@@ -470,7 +471,7 @@ impl<'a> EditorApp<'a> {
             camera: self.orbit.view(viewport.size),
             selected: highlighted,
             shading: self.orbit.shading,
-            hidden: Some(self.tree.hidden()),
+            hidden: Some(self.tree.flags.hidden()),
             preview_particles,
         };
         let capture = self.occlusion.request && self.windows.visible(windows::Tab::Occlusion);
@@ -635,12 +636,16 @@ impl<'a> EditorApp<'a> {
             !self
                 .state
                 .selected()
-                .is_some_and(|id| self.tree.hidden().contains(&id))
+                .is_some_and(|id| self.tree.flags.hidden().contains(&id))
         });
         let over_preview = overlay.is_some_and(|panel| {
             ui.input(|i| {
-                i.pointer.press_origin().is_some_and(|p| panel.contains(p))
-                    || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
+                if response.clicked() {
+                    clicks::release(i).is_some_and(|p| panel.contains(p))
+                } else {
+                    i.pointer.press_origin().is_some_and(|p| panel.contains(p))
+                        || i.pointer.hover_pos().is_some_and(|p| panel.contains(p))
+                }
             })
         });
         let over_compass = !over_preview
@@ -673,14 +678,14 @@ impl<'a> EditorApp<'a> {
             } else if self.paint_precise_preview(&painter, rect, view) {
                 self.gizmo = None;
             } else if let Some(id) = self.state.selected() {
-                if !self.tree.hidden().contains(&id) {
+                if !self.tree.flags.hidden().contains(&id) {
                     if self.gizmos.show_frustum() {
                         self.camera_preview.frustum(&painter, rect, view);
                     }
                     self.draw_collider(&painter, rect, view);
                 }
                 if self.gizmos.handles
-                    && self.tree.pickable(id)
+                    && self.tree.flags.pickable(id)
                     && !over_compass
                     && (!over_preview || self.gizmo.is_some())
                 {

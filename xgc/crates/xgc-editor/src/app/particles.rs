@@ -191,7 +191,7 @@ impl EditorApp<'_> {
                     .clicked()
                 {
                     if let Some(p) = view {
-                        self.orbit.focus_bounds(id, p.bounds(pose));
+                        self.orbit.focus_bounds(&self.state,id, p.bounds(pose));
                     }
                 }
             });

@@ -88,14 +88,16 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-render --test shading 
 
 ## 观察机位与网格
 
+先在仓库根目录运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib scene_view::`。[无窗口回归](../../crates/xgc-editor/src/scene_view/tests.rs)检查多选分支取景、清空后重选、零尺寸等待、不同缩放下的前后景命中、试玩切场隔离和机位历史。另用 [GPU 拾取测试](../../crates/xgc-editor/src/app/gizmo_tests.rs)把松键和后续移动放进同一帧，分别从模型移向背景、从背景移回模型。两次都按松键位置选择。UI17 接回视口后复验真实输入。
+
 [三档测试](../../crates/xgc-editor/src/app/hierarchy_tests/navigation.rs)沿用[手柄复验](#场景变换手柄)的环境变量。先聚焦 #24、#22 和 #25，最大化再恢复，核对原始视口矩形和属性查询。检查三次后退、前进、Home 以及六向平行拾取线。对照 `both`、`top`、`crate` 和 `grid`。点击 Y 角轴不改选择，隐藏上方箱子后同一位置命中 Spinner，开启网格后 Game 纹理不变。
 
-在仓库根目录运行。Windows 的[独立窗口](scripts/verify_navigation.py)另建工程副本并建立空锁文件，按 100% 缩放投递消息。对照操作前后的文件内容、修改时间和两次返回的视口像素。截屏期间保持桌面可用。
+在仓库根目录运行。将 `$env:XGC_FOCUS_PROJECT` 指向含 `project.xgc` 的 XGame 副本。Windows 的[独立窗口](scripts/verify_navigation.py)另建工程副本并建立空锁文件，按 100% 缩放投递消息。对照操作前后的文件内容、修改时间和两次返回的视口像素。截屏期间保持桌面可用。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture scene_navigation_
 cargo build --manifest-path xgc/Cargo.toml --locked -p xgc-editor
-python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_navigation.py --out "tmp/nav-$([guid]::NewGuid())"
+python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_navigation.py --project "$env:XGC_FOCUS_PROJECT" --out "tmp/nav-$([guid]::NewGuid())"
 ```
 
 ## 场景变换手柄

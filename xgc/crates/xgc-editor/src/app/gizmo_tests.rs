@@ -100,7 +100,17 @@ fn workspace_click_selects_mesh_and_clears_on_background() {
         for pressed in [true, false] {
             frame(
                 &mut app,
-                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
+                if pressed {
+                    vec![egui::Event::PointerMoved(pos), pointer_button(pos, true)]
+                } else {
+                    // 同帧松开后指针落到相反目标。选择和清空都必须按松键坐标。
+                    let after = if expected.is_some() {
+                        rect.min + egui::Vec2::splat(15.)
+                    } else {
+                        rect.center()
+                    };
+                    vec![pointer_button(pos, false), egui::Event::PointerMoved(after)]
+                },
             );
         }
         assert_eq!(app.state.selected(), expected);

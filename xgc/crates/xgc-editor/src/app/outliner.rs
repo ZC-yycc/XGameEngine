@@ -27,8 +27,7 @@ pub(super) struct Tree {
     rename: Option<naming::Rename>,
     root_closed: bool,
     removal: Option<crate::hierarchy::Removal>,
-    flags: visibility::Flags,
-    saved_flags: Option<visibility::Flags>,
+    pub(super) flags: crate::scene_view::flags::SceneFlags,
     clipboard: Option<xgc_world::SceneBranch>,
     instances: instances::Instances,
     stamp: Option<(u64, Option<u64>)>,
@@ -61,14 +60,7 @@ impl Tree {
                 self.visits.clear();
                 self.root_closed = false;
                 self.removal = None;
-                // Play 首次进入从编辑状态继承开关，切关后隔离同号实体，退出时归还编辑状态。
-                if stamp.1.is_none() {
-                    self.flags = self.saved_flags.take().unwrap_or_default();
-                } else if self.saved_flags.is_none() {
-                    self.saved_flags = Some(self.flags.clone());
-                } else {
-                    self.flags = Default::default();
-                }
+                self.flags.switch_scene(stamp.1.is_some());
             }
             if let Some(search) = &mut self.search {
                 search.revision = None;
@@ -78,9 +70,13 @@ impl Tree {
     }
 
     /// 原始行按深度优先排列。搜索和折叠只影响 visible，不能裁掉选中分支的后代。
-    pub(super) fn branch(&mut self, state: &super::EditorState, root: EntityId) -> Vec<EntityId> {
+    pub(super) fn rows_for(&mut self, state: &super::EditorState) -> &[(EntityId, usize, bool)] {
         self.refresh(state);
-        crate::hierarchy::branch(&self.rows, root)
+        &self.rows
+    }
+
+    pub(super) fn branch(&mut self, state: &super::EditorState, root: EntityId) -> Vec<EntityId> {
+        crate::hierarchy::branch(self.rows_for(state), root)
     }
 
     fn rebuild(&mut self, world: &World, stamp: (u64, Option<u64>)) {
@@ -354,7 +350,7 @@ impl EditorApp<'_> {
         if let Some((id, request)) = action {
             match request {
                 row::Action::Move(item) => self.drop_row(item, Some(id)),
-                row::Action::Toggle(column) => self.tree.toggle(id, column),
+                row::Action::Toggle(column) => self.tree.flags.toggle(id, column, &self.tree.rows),
                 row::Action::Fold => {
                     if !self.tree.collapsed.remove(&id) {
                         self.tree.collapsed.insert(id);

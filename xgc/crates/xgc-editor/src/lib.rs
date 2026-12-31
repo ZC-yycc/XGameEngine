@@ -13,6 +13,7 @@ mod play_log;
 mod prefab_ops;
 mod resource_ops;
 mod scene_ops;
+mod scene_view;
 #[cfg(test)]
 #[path = "../../../tests/support/scratch.rs"]
 mod scratch;

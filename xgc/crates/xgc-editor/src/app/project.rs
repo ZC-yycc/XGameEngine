@@ -1,5 +1,5 @@
 //! 标题、项目栏和另存确认使用打开时已核验的清单位置。每帧绘制不扫描磁盘。
-use super::{navigation::Orbit, theme::*, EditorApp, EditorState};
+use super::{theme::*, EditorApp, EditorState, Orbit};
 use eframe::egui::{self, RichText};
 use std::path::{Path, PathBuf};
 use std::process::Command;

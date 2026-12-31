@@ -135,7 +135,7 @@ pub(super) fn filter_menu(
     state: &EditorState,
     query: &mut String,
     hide_id: &mut bool,
-    flags: &mut super::visibility::Flags,
+    flags: &mut crate::scene_view::flags::SceneFlags,
 ) -> bool {
     let mut open = false;
     ui.menu_button("Filter", |ui| {

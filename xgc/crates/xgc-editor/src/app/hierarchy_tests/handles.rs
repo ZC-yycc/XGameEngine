@@ -135,7 +135,7 @@ fn handle_drag_branch_coordinates_rotation_cancel_and_scale() {
         assert!(app.state.undo().unwrap() && app.state.undo().unwrap());
         assert_eq!(app.state.world().world_data(), baseline);
         // 正面机位让 Z 旋转环保持圆形，故可用已知角度验证跨越半圈的累计量和圆心。
-        app.orbit = super::super::navigation::Orbit::from_world(EditorState::demo().world());
+        app.orbit = crate::scene_view::Orbit::from_world(EditorState::demo().world());
         app.state.select(Some(parent));
         frame(&mut app, tap(Key::F), None);
         press(w, &mut frame, &mut app, "Pivot", None);

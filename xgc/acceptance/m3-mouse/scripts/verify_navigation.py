@@ -14,11 +14,15 @@ from verify_projects import snapshot
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, default=XGC / "target/debug")
+    parser.add_argument("--project", type=Path, default=SOURCE.parent.parent,
+                        help="准备好的 XGame 工程根目录，测试会另建副本")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     editor = args.bin.resolve() / "xgc-editor.exe"
     out = args.out.resolve()
-    source = SOURCE.parent.parent
+    source = args.project.resolve()
+    require((source / "project.xgc").is_file() and (source / "scenes/showcase.json").is_file(),
+            "请用 --project 指定准备好的 XGame 工程根目录")
     require(not out.is_relative_to(source), "复验不能写入源项目")
     out.mkdir(parents=True)
     project = out / "独立验收/XGame"

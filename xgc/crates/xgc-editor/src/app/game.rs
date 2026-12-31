@@ -1,6 +1,6 @@
 //! Scene 与 Game 只拥有视图状态。布局先给出命中矩形，再由应用帧统一采样、步进和绘制。
 use super::{
-    egui, egui_wgpu, fit_viewport, hud, navigation::Orbit, theme::*, wgpu, windows::Tab, EditorApp,
+    egui, egui_wgpu, fit_viewport, hud, theme::*, wgpu, windows::Tab, EditorApp, Orbit,
     DEFAULT_UI_VIEWPORT,
 };
 use egui::{Rect, Ui};
@@ -326,7 +326,7 @@ impl EditorApp<'_> {
         let start = playing && game.edit.is_none();
         if start {
             game.edit = Some(EditView {
-                orbit: self.orbit.clone(),
+                orbit: self.orbit.bookmark(),
                 dock: game.dock,
                 active: game.active,
                 collision: self.show_collision,

@@ -1,8 +1,9 @@
 //! 角轴的画面与点击使用同一套投影。网格只在 Scene 绘制，原点与世界吸附对齐。
-use super::{egui, Orbit};
+use super::{clicks, egui};
 use crate::app::{theme::*, wire};
+use crate::scene_view::Orbit;
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
-use xgc_render::{transform_point, Mat4, SceneShading};
+use xgc_render::{Mat4, SceneShading};
 
 const MODES: [(SceneShading, &str, &str); 6] = [
     (
@@ -36,38 +37,6 @@ const MODES: [(SceneShading, &str, &str); 6] = [
         "Shading roughness from smooth to rough",
     ),
 ];
-
-#[derive(Default, Clone, Copy)]
-pub(super) struct Grid {
-    visible: bool,
-    normal: Option<usize>,
-}
-
-#[derive(Clone, Copy)]
-struct Compass {
-    center: Pos2,
-    points: [Vec2; 3],
-}
-
-impl Compass {
-    fn target(self, p: Pos2) -> Option<(usize, f32)> {
-        let mut best = None;
-        let mut d = 13.;
-        for (i, v) in self.points.into_iter().enumerate() {
-            if v.length() < 15. {
-                continue;
-            }
-            for sign in [1., -1.] {
-                let dist = p.distance(self.center + v * sign);
-                if dist < d {
-                    best = Some((i, sign));
-                    d = dist;
-                }
-            }
-        }
-        best
-    }
-}
 
 impl Orbit {
     pub(in crate::app) fn view_menu(
@@ -171,25 +140,16 @@ impl Orbit {
         });
     }
 
-    fn compass(&self, rect: Rect) -> Option<Compass> {
-        if rect.width() < 160. || rect.height() < 132. {
-            return None;
-        }
-        let center = rect.left_bottom() + egui::vec2(54., -54.);
-        let [right, up, _] = self.axes();
-        let points = std::array::from_fn(|i| egui::vec2(right[i], -up[i]) * 35.);
-        Some(Compass { center, points })
-    }
-
     pub(in crate::app) fn compass_input(&mut self, response: &egui::Response) -> bool {
-        let Some(widget) = self.compass(response.rect) else {
+        let Some(widget) = self.compass(response.rect.min.into(), response.rect.size().into())
+        else {
             return false;
         };
-        let inside = |p: Pos2| p.distance(widget.center) <= 48.;
+        let inside = |p: Pos2| widget.contains(p.into());
         // 原生窗口可能在同一帧松开并移出。此时 hover_pos 已清空，仍由释放坐标决定归属。
         if response.clicked() {
-            if let Some(p) = response.interact_pointer_pos().filter(|&p| inside(p)) {
-                if let Some((axis, sign)) = widget.target(p) {
+            if let Some(p) = response.ctx.input(clicks::release).filter(|&p| inside(p)) {
+                if let Some((axis, sign)) = widget.target(p.into()) {
                     self.align(axis, sign);
                 } else {
                     self.toggle_projection();
@@ -197,6 +157,8 @@ impl Orbit {
                 response.ctx.request_repaint();
                 return true;
             }
+            // 松键在角轴以外，随后的悬停不能吞掉场景点击。
+            return false;
         }
         let over = response.hover_pos().is_some_and(inside);
         let pressed = response
@@ -206,16 +168,16 @@ impl Orbit {
             return false;
         }
         if over {
-            let help = response.hover_pos().and_then(|p| widget.target(p)).map_or(
-                "Switch projection",
-                |(axis, sign)| {
+            let help = response
+                .hover_pos()
+                .and_then(|p| widget.target(p.into()))
+                .map_or("Switch projection", |(axis, sign)| {
                     if sign > 0. {
                         ["Right view", "Top view", "Front view"][axis]
                     } else {
                         ["Left view", "Bottom view", "Back view"][axis]
                     }
-                },
-            );
+                });
             response
                 .clone()
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -225,10 +187,10 @@ impl Orbit {
     }
 
     pub(in crate::app) fn draw_compass(&self, p: &egui::Painter, rect: Rect) {
-        let Some(compass) = self.compass(rect) else {
+        let Some(compass) = self.compass(rect.min.into(), rect.size().into()) else {
             return;
         };
-        let center = compass.center;
+        let center = Pos2::from(compass.center);
         if self.shading != SceneShading::Lit && rect.width() >= 220. {
             let label = MODES.iter().find(|m| m.0 == self.shading).unwrap().1;
             let pos = center + egui::vec2(107., 30.);
@@ -248,12 +210,10 @@ impl Orbit {
         let hover = p
             .ctx()
             .pointer_hover_pos()
-            .and_then(|pos| compass.target(pos));
+            .and_then(|pos| compass.target(pos.into()));
         p.circle_filled(center, 47., Color32::from_black_alpha(169));
-        for (i, v) in compass.points.into_iter().enumerate() {
-            if v.length() < 15. {
-                continue;
-            }
+        for (i, point) in compass.axes() {
+            let v = Vec2::from(point);
             p.line_segment([center - v, center + v], Stroke::new(1.5, AXES[i]));
             p.circle_filled(
                 center - v,
@@ -262,10 +222,8 @@ impl Orbit {
             );
         }
         p.rect_filled(Rect::from_center_size(center, Vec2::splat(11.)), 2., INK);
-        for (i, v) in compass.points.into_iter().enumerate() {
-            if v.length() < 15. {
-                continue;
-            }
+        for (i, point) in compass.axes() {
+            let v = Vec2::from(point);
             let color = if hover == Some((i, 1.)) {
                 GOLD
             } else {
@@ -283,48 +241,20 @@ impl Orbit {
     }
 
     pub(in crate::app) fn draw_grid(&self, p: &egui::Painter, rect: Rect, view: Mat4, step: f32) {
-        if !self.grid.visible {
-            return;
-        }
-        let back = self.axes()[2];
-        let n = self.grid.normal.unwrap_or_else(|| {
-            if self.pose.ortho {
-                (0..3)
-                    .max_by(|&i, &j| back[i].abs().total_cmp(&back[j].abs()))
-                    .unwrap()
-            } else {
-                1
+        self.grid_lines(rect.size().into(), view, step, |along, index, a, b| {
+            if let Some(segment) = wire::line(a, b, rect) {
+                let color = if index == 0. {
+                    AXES[along].gamma_multiply(0.8)
+                } else if index % 5. == 0. {
+                    Color32::from_black_alpha(88)
+                } else {
+                    Color32::from_black_alpha(43)
+                };
+                p.line_segment(
+                    segment,
+                    Stroke::new(if index == 0. { 1.6 } else { 1. }, color),
+                );
             }
         });
-        let units = self.pose.radius * 2. * (self.pose.fov * 0.5).tan() / rect.height().max(1.);
-        let spacing = step * 2_f32.powf((units * 16. / step).log2().ceil().max(0.));
-        let range =
-            ((rect.width().max(rect.height()) * units / spacing).ceil() as i32).clamp(8, 120);
-        for (along, across) in [((n + 1) % 3, (n + 2) % 3), ((n + 2) % 3, (n + 1) % 3)] {
-            let mid = (self.pose.center[across] / spacing).round();
-            let offset = (self.pose.center[along] / spacing).round();
-            for k in -range..=range {
-                let index = mid + k as f32;
-                let [a, b] = [-1., 1.].map(|sign| {
-                    let mut pos = [0., 0., 0., 1.];
-                    pos[across] = index * spacing;
-                    pos[along] = (offset + sign * range as f32) * spacing;
-                    transform_point(view, pos)
-                });
-                if let Some(segment) = wire::line(a, b, rect) {
-                    let color = if index == 0. {
-                        AXES[along].gamma_multiply(0.8)
-                    } else if index % 5. == 0. {
-                        Color32::from_black_alpha(88)
-                    } else {
-                        Color32::from_black_alpha(43)
-                    };
-                    p.line_segment(
-                        segment,
-                        Stroke::new(if index == 0. { 1.6 } else { 1. }, color),
-                    );
-                }
-            }
-        }
     }
 }

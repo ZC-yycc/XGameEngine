@@ -533,9 +533,10 @@ impl EditorApp<'_> {
                 }
                 if !self.state.is_playing()
                     && ui
-                        .add_enabled_ui(self.state.selected().is_some(), |ui| {
-                            tool(ui, Icon::Focus, "", INK, false)
-                        })
+                        .add_enabled_ui(
+                            self.state.selected().is_some() || !self.state.group().is_empty(),
+                            |ui| tool(ui, Icon::Focus, "", INK, false),
+                        )
                         .inner
                         .on_hover_text(format!("Frame Selection   {}", self.tools.keys[3]))
                         .clicked()

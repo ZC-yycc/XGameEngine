@@ -29,7 +29,9 @@ fn scene_navigation_returns_to_the_actual_view_before_focus_and_home() {
         app.state.select(Some(id));
         app.focus_selection();
         app.orbit
-            .apply_focus(&app.state, &mut app.tree, &mut renderer, size)
+            .apply_focus(&app.state, &mut renderer, size, || {
+                app.tree.rows_for(&app.state)
+            })
             .unwrap();
         assert_ne!(views.last().unwrap(), &app.orbit.view(size));
         views.push(app.orbit.view(size));
@@ -175,7 +177,7 @@ fn scene_navigation_ortho_grid_focus_and_restore_at_three_widths() {
             }
             frame(&mut app, vec![], None);
         }
-        assert!(app.tree.hidden().contains(&high));
+        assert!(app.tree.flags.hidden().contains(&high));
         assert_eq!(app.state.selected(), Some(spinner));
         press(w, &mut frame, &mut app, "View", None);
         press(w, &mut frame, &mut app, "Show Grid", Some(&snap("menu")));

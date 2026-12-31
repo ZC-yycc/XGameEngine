@@ -16,7 +16,7 @@ impl EditorApp<'_> {
         let Some(id) = self
             .state
             .selected()
-            .filter(|id| !self.tree.hidden().contains(id))
+            .filter(|id| !self.tree.flags.hidden().contains(id))
         else {
             return;
         };
@@ -31,7 +31,7 @@ impl EditorApp<'_> {
             if let Ok(sample) = self.paused_sample(id) {
                 paint(&sample.collider);
                 for (other, shape) in sample.peers {
-                    if !self.tree.hidden().contains(&other) {
+                    if !self.tree.flags.hidden().contains(&other) {
                         paint(&shape);
                     }
                 }

@@ -93,15 +93,7 @@ impl EditorApp<'_> {
                     )
                 });
             // 松键后的悬停、另一键和新手势都不能改写本次松键的落点。
-            let release = i.raw.events.iter().find_map(|event| match event {
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    ..
-                } => Some(*pos),
-                _ => None,
-            });
+            let release = super::clicks::releases(i).next();
             (
                 canceled || !i.pointer.primary_down() && release.is_none(),
                 release.map(Into::into),

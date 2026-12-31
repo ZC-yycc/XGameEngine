@@ -80,7 +80,7 @@ impl EditorApp<'_> {
         } else {
             self.state.group().to_vec()
         };
-        ids.retain(|id| !self.tree.hidden().contains(id));
+        ids.retain(|id| !self.tree.flags.hidden().contains(id));
         if ids.is_empty() {
             return;
         }

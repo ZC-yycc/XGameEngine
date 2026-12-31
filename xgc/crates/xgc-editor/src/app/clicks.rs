@@ -14,6 +14,23 @@ struct Clicks {
     current: Option<Hit>,
 }
 
+/// 拖动捕获在第一笔松键处结束。点击按该帧最后一次主键释放命中，忽略后续悬停。
+pub(super) fn releases(i: &egui::InputState) -> impl DoubleEndedIterator<Item = Pos2> + '_ {
+    i.raw.events.iter().filter_map(|event| match event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            ..
+        } => Some(*pos),
+        _ => None,
+    })
+}
+
+pub(super) fn release(i: &egui::InputState) -> Option<Pos2> {
+    releases(i).next_back()
+}
+
 pub(super) fn begin(ctx: &Context) {
     // 点击没有双击动作的普通按钮也要断开连击。重复排版不能再次推进。
     if ctx.input(|i| i.pointer.primary_clicked()) && ctx.output(|o| o.num_completed_passes == 0) {
@@ -28,7 +45,7 @@ pub(super) fn twice(response: &Response, item: impl std::hash::Hash) -> bool {
     if !response.clicked_by(egui::PointerButton::Primary) {
         return false;
     }
-    let Some(pos) = response.interact_pointer_pos() else {
+    let Some(pos) = response.ctx.input(release) else {
         return false;
     };
     let ctx = &response.ctx;
@@ -41,15 +58,7 @@ pub(super) fn twice(response: &Response, item: impl std::hash::Hash) -> bool {
     let target = response.id.with(item);
     let (time, paired) = ctx.input(|i| {
         // 慢帧可能一次收到两组事件。只接受两次都落在当前控件同一小块区域内的释放。
-        let mut releases = i.events.iter().rev().filter_map(|e| match e {
-            egui::Event::PointerButton {
-                button: egui::PointerButton::Primary,
-                pressed: false,
-                pos,
-                ..
-            } => Some(*pos),
-            _ => None,
-        });
+        let mut releases = releases(i).rev();
         let paired = releases
             .nth(1)
             .is_some_and(|p| response.interact_rect.contains(p) && pos.distance(p) <= distance);

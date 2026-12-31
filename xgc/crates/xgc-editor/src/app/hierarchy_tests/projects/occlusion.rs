@@ -79,7 +79,7 @@ fn occlusion_window_two_views_at_three_widths() {
         }
         frame(&mut app, vec![], None);
         let spinner = xgc_base::EntityId::from_raw(16);
-        assert!(app.tree.hidden().contains(&spinner));
+        assert!(app.tree.flags.hidden().contains(&spinner));
         for label in ["Window", "Occlusion", "Capture Frame"] {
             press(width, &mut frame, &mut app, label, None);
         }

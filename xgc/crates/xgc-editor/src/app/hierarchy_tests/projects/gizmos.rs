@@ -139,7 +139,7 @@ fn gizmos_scene_only_overlays_and_selection_mesh_at_three_widths() {
                 frame(&mut app, vec![pointer(at, down)], None);
             }
             frame(&mut app, vec![], None);
-            assert_eq!(app.tree.pickable(id), !locked);
+            assert_eq!(app.tree.flags.pickable(id), !locked);
             if at != pos || locked {
                 assert_eq!(app.state.selected(), Some(selected));
             }

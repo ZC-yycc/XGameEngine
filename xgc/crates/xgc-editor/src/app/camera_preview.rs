@@ -4,7 +4,7 @@ mod frustum;
 mod tests;
 
 use super::{
-    egui, egui_wgpu, navigation::Orbit, theme::*, wgpu, EditorApp, EditorState, EntityId, Renderer,
+    egui, egui_wgpu, theme::*, wgpu, EditorApp, EditorState, EntityId, Orbit, Renderer,
     DEFAULT_UI_VIEWPORT,
 };
 use egui::{pos2, vec2, Align, Layout, Rect, Ui};

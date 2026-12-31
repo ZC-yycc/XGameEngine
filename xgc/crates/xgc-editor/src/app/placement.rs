@@ -259,7 +259,7 @@ impl EditorApp<'_> {
             return;
         }
         let rect = response.rect;
-        let pointer = ctx.pointer_interact_pos();
+        let pointer = ctx.input(|i| super::clicks::release(i).or_else(|| i.pointer.interact_pos()));
         let above = if drag {
             response
                 .dnd_hover_payload::<AssetEntry>()
@@ -291,18 +291,26 @@ impl EditorApp<'_> {
             }
             return;
         };
-        let view = self.orbit.view(size);
-        let uv = (cursor - rect.min) / rect.size();
-        let ndc = [2. * uv.x - 1., 1. - 2. * uv.y];
-        let result =
-            self.viewport
-                .as_mut()
-                .unwrap()
-                .renderer
-                .pick(self.state.world(), view, ndc, |id| self.tree.pickable(id));
+        let Some(ray) = crate::scene_view::picking::SceneRay::new(
+            &self.orbit,
+            size,
+            rect.min.into(),
+            rect.size().into(),
+            cursor.into(),
+        ) else {
+            if drag && commit {
+                self.placement = None;
+            }
+            return;
+        };
+        let result = ray.hit(
+            &self.state,
+            &mut self.viewport.as_mut().unwrap().renderer,
+            &self.tree.flags,
+        );
         let hit = match result {
             Ok(Some(hit)) => Some((hit.position, format!("#{}", hit.entity))),
-            Ok(None) => ground(view.0, ndc).map(|pos| (pos, "Y = 0".into())),
+            Ok(None) => ground(ray.view.0, ray.ndc).map(|pos| (pos, "Y = 0".into())),
             Err(_) => None,
         };
         let Some((mut target, surface)) = hit else {
@@ -331,7 +339,7 @@ impl EditorApp<'_> {
         if let Some(bounds) = item.geometry.bounds {
             root[1] -= bounds.min[1];
         }
-        let avoid = item.geometry.paint(p, rect, view.0, target, root);
+        let avoid = item.geometry.paint(p, rect, ray.view.0, target, root);
         let action = if drag { "Release" } else { "Click" };
         let name = item.path.rsplit('/').next().unwrap_or(&item.path);
         let mode = if item.geometry.dense {
