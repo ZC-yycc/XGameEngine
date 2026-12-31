@@ -761,7 +761,13 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_placement.py --project 
 
 ## 资源目录与缩略图
 
-在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。
+从仓库根运行 `cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib assets_ops::browser::`。这组[操作回归](../../crates/xgc-editor/src/assets_ops/browser/tests.rs)使用临时工程，另核对[文件扫描](../../crates/xgc-editor/src/assets_ops/browser/tests/scan.rs)与[目录收藏](../../crates/xgc-editor/src/assets_ops/browser/favorites.rs)。
+
+- 搜索 Concrete.mat，再插入排序更靠前的 A.mat 并刷新。旧拖放必须失效，新结果仍是 Concrete.mat。原行号曾误绑 BlueGloss.mat。重开同一路径和更换同路径资源的 GUID 也要分别复验。
+- 在带 2010 个填充文件的工程里选中筛选后的材质。清空筛选应返回它的实际行，没换选择时恢复原位置。连同元数据一起移动后刷新，旧路径和选择失效，原 GUID 指向新路径。
+- 分别核对脚本追加、替换、音频改绑和材质改绑。错误类型、损坏音频、语法错误、过期或被隐藏的行都不能写字段。切换收藏前重查偏好，禁止覆盖损坏或有外部变动的文件。
+
+以下为 UI19、UI20 接入实窗后的验收。在仓库根目录设置 `XGC_SAVE_PROJECT` 为 XGame 绝对路径，`XGC_WINDOWS_OUTPUT` 为工程外已创建的空目录，`RUST_TEST_THREADS=1`。此组实际走 GPU 和离屏截图。
 
 ```powershell
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture --skip asset_browser_steady_query_cost assets_ops::listing:: assets_ops::previews:: asset_browser_ english_browser_header content_search_combines drop_previews_until_confirmation dragging_from_filtered_browser

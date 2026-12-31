@@ -181,6 +181,15 @@ impl Library {
             .map(String::as_str)
     }
 
+    /// 两次扫描都不进入资源目录的普通文件按路径保留。资源的标识无效或被替换时必须重新选择。
+    pub(crate) fn same_identity(&self, other: &Self, path: &str) -> bool {
+        match (self.files.get(path), other.files.get(path)) {
+            (None, None) => true,
+            (Some(Ok(a)), Some(Ok(b))) => a == b,
+            _ => false,
+        }
+    }
+
     pub fn reference(&self, path: &str) -> Result<&str, String> {
         self.files
             .get(path)

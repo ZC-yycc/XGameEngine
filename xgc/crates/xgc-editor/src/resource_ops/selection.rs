@@ -81,7 +81,7 @@ impl FieldTarget {
         state.bind_resource(self.slot, self.entity, None)
     }
 
-    pub fn drop_file(
+    pub(crate) fn drop_file(
         &self,
         state: &mut EditorState,
         library: &Library,

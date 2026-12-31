@@ -2,7 +2,7 @@
 use super::{AssetEntry, AssetKind};
 use std::collections::{BTreeSet, HashMap};
 
-pub fn parent(path: &str) -> &str {
+pub(super) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |p| p.0)
 }
 
@@ -35,7 +35,7 @@ fn distinguish(files: &[AssetEntry]) -> HashMap<String, String> {
 }
 
 #[derive(PartialEq)]
-pub struct Filter {
+pub(super) struct Filter {
     query: String,
     folder: String,
     kinds: BTreeSet<AssetKind>,
@@ -52,7 +52,7 @@ impl Filter {
         Self {
             folder: folder.to_owned(),
             kinds: kinds.clone(),
-            query: query.to_owned(),
+            query: query.trim().to_lowercase(),
             visit: visit.map(str::to_owned),
         }
     }
@@ -71,24 +71,27 @@ impl Filter {
 }
 
 #[derive(Default)]
-pub struct Listing {
+pub(super) struct Listing {
+    pub files: Vec<AssetEntry>,
     filter: Option<Filter>,
     pub rows: Vec<usize>,
     pub labels: HashMap<String, String>,
 }
 
 impl Listing {
-    pub fn new(files: &[AssetEntry]) -> Self {
+    pub fn new(files: Vec<AssetEntry>) -> Self {
         Self {
-            labels: distinguish(files),
+            labels: distinguish(&files),
+            files,
             ..Default::default()
         }
     }
 
-    pub fn update(&mut self, files: &[AssetEntry], key: Filter) {
+    pub fn update(&mut self, key: Filter) {
         if self.filter.as_ref() == Some(&key) {
             return;
         }
+        let files = &self.files;
         self.rows.clear();
         if let Some(path) = key.visit.as_deref() {
             if let Ok(index) = files.binary_search_by(|f| f.path.as_str().cmp(path)) {
@@ -122,25 +125,25 @@ mod tests {
             kind: AssetKind::from_path(path),
         });
         let kinds = BTreeSet::from([AssetKind::Script, AssetKind::Material]);
-        let mut listing = Listing::new(&files);
+        let mut listing = Listing::new(files.to_vec());
         let filter = |query, visit| Filter::new("Art/B", &kinds, query, visit);
-        listing.update(&files, filter("", None));
+        listing.update(filter("", None));
         assert_eq!(listing.rows, [1, 2]);
         assert_eq!(listing.labels["Art/A/AI/Brain.lua"], "A/AI");
         assert_eq!(listing.labels["Art/B/AI/Brain.lua"], "B/AI");
-        listing.update(&files, filter("tint", None));
+        listing.update(filter("tint", None));
         assert_eq!(listing.rows, [2]);
         let location = filter("tint", Some("Art/A/AI/Brain.lua"));
         assert!(location.matches(&files[0].path, files[0].kind));
         assert!(!location.matches(&files[2].path, files[2].kind));
-        listing.update(&files, location);
+        listing.update(location);
         assert_eq!(listing.rows, [0]);
-        listing.update(&files, filter("", Some("Art/missing")));
+        listing.update(filter("", Some("Art/missing")));
         assert!(listing.rows.is_empty());
-        listing.update(&files, filter("tint", None));
+        listing.update(filter("tint", None));
         assert_eq!(listing.rows, [2]);
-        listing = Listing::new(&files[..2]);
-        listing.update(&files[..2], filter("tint", None));
+        listing = Listing::new(files[..2].to_vec());
+        listing.update(filter("tint", None));
         assert!(listing.rows.is_empty());
     }
 }

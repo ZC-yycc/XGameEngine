@@ -8,9 +8,10 @@ use xgc_base::path::{is_prefab_path, normalize_project_relative};
 
 use super::EditorState;
 
+pub mod browser;
 pub mod geometry;
 pub mod import;
-pub mod listing;
+mod listing;
 pub mod previews;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
