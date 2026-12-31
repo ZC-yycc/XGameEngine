@@ -1,6 +1,6 @@
 # XGame Core（XGC）
 
-> **体裁为使用指南。** 这个仓库的产品入口是 XGC。引擎工作区位于 [xgc](xgc/README.md)，示例项目位于 [projects/XGame](projects/XGame)。已验证范围和开放问题见[割接记录](xgc/CUTOVER.md#仍开放的割接条件)。
+> **体裁为使用指南。** 这个仓库的产品入口是 XGC。引擎工作区位于 [xgc](xgc/Cargo.toml)，示例项目位于 [projects/XGame](projects/XGame)。已验证范围和开放问题见[验收状态](ROADMAP.md#验收状态)。
 
 ## 选对工作目录
 

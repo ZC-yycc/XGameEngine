@@ -1,8 +1,10 @@
 # XGC 阶段状态
 
-> **体裁为状态台账。** 优先级见[差距分析](Docs/差距分析.md)，验收依据见[割接记录](xgc/CUTOVER.md)，使用说明见[根目录指南](README.md)。
+> **体裁为状态台账。** 优先级见[差距分析](Docs/差距分析.md)，验收方法见[验收入口](xgc/acceptance/README.md)，使用说明见[根目录指南](README.md)。
 
 ## 整体路线图
+
+**当前任务**　[Core](#核心优化-goal) · [Editor](#编辑器-ui-框架重构)　｜　**已有能力**　[游戏交付](#首款可交付游戏) · [编辑器面板](#编辑器面板)　｜　[验收状态](#验收状态)
 
 ### 2026-12-28 原生工作区
 
@@ -105,7 +107,7 @@
 
 ### 编辑器面板
 
-- [x] [56 张基线截图逐图评审与可视化工具盘点](Docs/差距分析.md#逐图评审)
+- [x] [56 张基线截图逐图评审与可视化工具盘点](https://github.com/ZC-yycc/XGameEngine/blob/4de91ffbde160a397f05dd78c96918a06f7470ed/Docs/差距分析.md#逐图评审)
 - [x] [属性栏添加组件、分类搜索、重复保护与单步撤销](xgc/acceptance/m3-mouse/README.md#添加组件)
 - [x] [Inspector 锁定、编辑和运行目标隔离、移除父级保持姿态](xgc/acceptance/m3-mouse/README.md#属性目标锁定)
 - [x] [Inspector 共有字段、混合值对照、基础字段重置和连续拖动撤销](xgc/acceptance/m3-mouse/README.md#共有字段与重置)
@@ -177,7 +179,9 @@
 - [x] [M3 预制体写回](xgc/acceptance/m3-apply/README.md)与[实窗编辑](xgc/acceptance/m3-mouse/README.md)
 - [x] [M4 脚本绑定](Docs/脚本API.md)与[装载失败回滚](xgc/acceptance/m4-scene-failure/README.md)
 - [x] [M5 同机微基准](xgc/bench/README.md)与[六场景联合验收工具](xgc/acceptance/README.md#六场景中档联合验收)
-- [ ] [M3 显示延迟、M5 同批与发布档验收](xgc/CUTOVER.md#仍开放的割接条件)
-- [ ] [M1 历史材料与第二台物理机复验，暂缓](Docs/差距分析.md)
+- [ ] [M3 连续提交的显示延迟超限与复验](xgc/acceptance/s6/README.md#连续提交与超限复现)
+- [ ] [M5 六场景同版本、同批中档与发布档验收，含首次进入分区](xgc/acceptance/README.md#六场景中档联合验收)
+- [ ] [M1 缺 12 月 9 日 200 行原始回包与 token 账本，暂缓](xgc/acceptance/m1/README.md)
+- [ ] [M6 第二台物理机复验暂缓，正式签发与接收端验签另验](xgc/acceptance/m6-real/README.md#跨构建机增量复验)
 
 早期阶段详见 [2026-12-28 首次切换时的原始台账](https://github.com/ZC-yycc/XGameEngine/blob/5999f028b578facf2f90500ec2324182918f0021/ROADMAP.md)。

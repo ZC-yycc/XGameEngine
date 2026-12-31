@@ -1,6 +1,6 @@
 # M1 第 9 项验收（r2）：独立执行 Agent + 严格中继/验收
 
-> 结论：**PASS**。独立 Codex CLI 进程按题面真实完成 24/24 个业务 MCP 调用，0 次被拒；严格独立验收器 56/56 检查通过、退出码 0。证据在 `tmp/xgc-m1-acceptance-r2/`（174 MB，含原始请求/回包/审计/事件/两次失败试次）；本目录是可复跑工具与题面，未改根 `xgc/acceptance/README.md`、未改引擎源码/`xgc/CUTOVER.md`、未 commit/push。
+> **体裁为验收记录。** r2 当次独立进程完成 24/24 个业务 MCP 调用，严格验收器通过 56/56 项。本机回执位于 `tmp/xgc-m1-acceptance-r2/`。历史样本缺项见[验收状态](../../../ROADMAP.md#验收状态)。
 
 ## 1. 本轮结果（全部来自 `tmp/xgc-m1-acceptance-r2/verification.json` 与原始日志）
 
@@ -82,7 +82,7 @@ python -X utf8 xgc/tools/m1/selftest.py
 ## 6. 200 行正文与旧数字核对
 
 - 本轮：`world_query` 200 行样本正文 **7,699 B**（UTF-8）+ 整条 JSON-RPC 行 8,653 B；10 页正文分别 37,305 / 41,436×8 / 41,389 B；`50,000` 字段格 = 10,000 行 ×（实体 ID + 4 select 字段）。
-- 旧参考：`xgc/CUTOVER.md` 记 compact 后 200 行正文 5,973 B / 整行 6,928 B / 2,770 token（旧 r1 试次，原始回包和模型账本未保留）。
+- 旧参考：早期测试记载 compact 后 200 行正文 5,973 B / 整行 6,928 B / 2,770 token（旧 r1 试次，原始回包和模型账本未保留）。
 - **未复现 5,973 B**：当前题面样本含 `core.velocity:linear` 列（4 个 select 字段），实体位置 `[id,0.25,-id]`、速度 `[0.5,0,0]`、名称 `Entity {id}`；历史可达的 r2 种子、题面和查询脚本与当前版本等价，但旧 r1 原始回包与模型 token 账本未找齐，无法复算旧值。7,699 B 比 5,973 B 多 1,726 B；已把 `bytes_match_old_5973=false`、`old_cutover_reference_bytes=5973`、`old_cutover_reference_tokens=2770` 写进 `verification.json.body_200_rows`，未把 7,699 当作 5,973。
 ### 2026-12-21 实际回包计量
 

@@ -33,3 +33,16 @@ python -B -X utf8 xgc/acceptance/m6-samples/verify.py dist/XGC "tmp/m6-cpu-$run"
 - `--cpu-only` 共 8 次，不初始化图形和实窗。此模式通过仅说明本轮两种来源的 CPU 回放一致，图形、实窗和音频设备仍需完整复验。
 
 输出必须是发布目录外尚不存在的目录。每次保留标准输出、错误日志与回放文件，`receipt.json` 记录 `modes`、`passed`、播放器及输入摘要、逐次结果和失败原因。退出码 0 表示所选模式全部通过，1 表示复验失败，2 表示参数或输出目录错误。
+
+## 无输入对照
+
+以下为[原生切换时的记录](https://github.com/ZC-yycc/XGameEngine/blob/4de91ffbde160a397f05dd78c96918a06f7470ed/xgc/CUTOVER.md)。无输入对照固定 300 步，不能作为上表带录制的预期值。现行交付以本次复验为准。
+
+| 场景 | 固定步数 | 终态哈希 |
+|---|---:|---|
+| `scenes/showcase.json` | 300 | `9aa5fcdd560eef2b` |
+| `scenes/character.json` | 300 | `3fd4dc6216db05a7` |
+| `scenes/components.json` | 300 | `24cbb54fb1a09fc6` |
+| `scenes/sandbox.json` | 300 | `2cbe12014f40781d` |
+
+行为测试按 60 Hz、每秒 75 度旋转与 0.5 Hz 上下运动计算七个检查点，比较姿势、生命周期及两轮逐步世界摘要。未授权或授权摘要不匹配的库必须拒载。

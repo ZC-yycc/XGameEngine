@@ -424,7 +424,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 ## 工作窗口
 
-跨会话开发先看[框架重构计划](编辑器框架重构.md)和[窗口行为交接](编辑器窗口交接.md)。
+框架迁移按[重构计划](编辑器框架重构.md)接续。验证焦点、单步与视图切换时看[窗口联合复验](编辑器窗口交接.md#双视口复验)。
 
 在仓库根目录执行。第二组需要 GPU 和[准备好的 XGame](../../../README.md#编辑项目源码)，使用未传入插件授权的编辑器检查拒载说明。导出入口只检查表单和拦截，发布验证另行执行。
 
@@ -728,7 +728,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib hierarchy
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib material_override_at_three_widths -- --ignored
 ```
 
-三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#编辑器xgc-editor)检查默认布局。
+三档都在 Ground 上换用 BlueGloss，按 `roughness_override` 搜索并点击覆盖。检查实体保存值不变，材质值与预览相同。观察八帧确认控件不移动。清除引用时核对模型值，逐步撤销回到原始状态。各档再按[只读截图步骤](../../docs/user-guide.md#5-编辑器xgc-editor)检查默认布局。
 
 ## 模型比例与剪辑
 

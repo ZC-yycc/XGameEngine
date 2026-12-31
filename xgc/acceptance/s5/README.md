@@ -110,7 +110,7 @@ Rust 1.98.1 首次全目标检查报告异常分配请求（1,266,637,395,198,00
 
 ### 联合复验步骤
 
-在 `xgc/` 下运行。前两行无需 GPU。采集要求 Windows、Python 3.11 以上、PowerShell 7、支持时间戳的硬件 GPU、60 Hz 桌面和 WDDM 计数器。先按[准备步骤](../../CUTOVER.md#s5-流式遍历基线)生成默认夹具，另留至少 31 GiB 存放副本及原始表。使用全新输出目录，独占 GPU。进程失败保留会话，不补跑替换样本。
+在 `xgc/` 下运行。前两行无需 GPU。采集要求 Windows、Python 3.11 以上、PowerShell 7、支持时间戳的硬件 GPU、60 Hz 桌面和 WDDM 计数器。复用已核验的默认夹具，首次生成见下方[测试入口](../../crates/xgc-host/tests/streaming.rs)。另留至少 31 GiB 存放副本及原始表。使用全新输出目录，独占 GPU。进程失败保留会话，不补跑替换样本。
 
 ```powershell
 python -B -X utf8 acceptance/s5/test_streaming.py
@@ -120,6 +120,16 @@ if ($LASTEXITCODE) { throw '构建失败' }
 $exe = $build | ForEach-Object { $_ | ConvertFrom-Json } |
     Where-Object { $_.target.name -eq 'streaming' -and $_.executable } |
     Select-Object -ExpandProperty executable
+if (!$exe) { throw '未找到 streaming 测试程序' }
+# 默认使用仓库 tmp/xgc-s5，不要让其他会话的路径影响夹具和测量。
+if ($env:XGC_S5_ROOT -or $env:XGC_S5_SESSION -or $env:XGC_S5_PROFILE) { throw '请在未设置 S5 路径和档位的新终端运行' }
+if (!(Test-Path -LiteralPath '../tmp/xgc-s5/assets-2gib')) {
+    try {
+        $env:XGC_S5_PROFILE = 'prepare-2gib'
+        & $exe streaming --exact --ignored --nocapture --test-threads=1
+        if ($LASTEXITCODE) { throw '生成 S5 夹具失败' }
+    } finally { Remove-Item Env:XGC_S5_PROFILE -ErrorAction SilentlyContinue }
+}
 python -B -X utf8 acceptance/s5/streaming.py ../tmp/s5-mid --capture $exe
 python -B -X utf8 acceptance/s5/streaming.py ../tmp/s5-mid
 ```

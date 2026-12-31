@@ -20,3 +20,40 @@
 - `tmp/`、`outputs/` 和 `xgc/tmp/` 可存放本机试验、截图或报告。复查指定任务时只打开对应输出目录。
 
 M1 试验工具位于 [xgc/tools/m1](../xgc/tools/m1)。它们与[验收题面](../xgc/acceptance/m1/README.md)配套使用。
+
+## 同机验证互斥
+
+遵守[并行开发约定](../AGENTS.md#引擎核心与编辑器并行开发)。各树独用 `xgc/target`、`dist/`、`tmp/`、`outputs/`、项目副本、插件、授权和日志。检查 `CARGO_TARGET_DIR`、`XGC_*_EXE`、导出与夹具路径。一键构建显式选择本树目录，不共用可写工程或程序。
+
+实窗、回放仅为受测进程设置本树临时 `LOCALAPPDATA`，非 Windows 同时隔离 `XDG_STATE_HOME` 和 `XDG_DATA_HOME`。完成后恢复环境，禁止写正式配置和原工程。
+
+轻量构建和 CPU 测试可以并行。GPU、实窗、鼠标与独占设备测试串行。正式性能、内存与上屏采集独占整机，另一线暂停构建、测试和其他高负载任务，可继续编辑代码。受争用污染的样本作废。
+
+两个 Goal 在同一仓库的关联工作树中运行耗资源命令时，使用下面的 PowerShell 7 函数。共享路径从 Git 公共目录推导，唯一共写位置为主工作树忽略的 `outputs/XGC-GoalLocks/`。先取负载锁再取窗口锁，打开失败就退出本次尝试，稍后重试。锁由文件句柄持有，进程退出自动释放，不能按文件是否存在判断占用或删除文件抢占。没有使用该函数的进程不会被拦截，测量前仍须检查整机负载。不同 clone、机器或受限目录无法共用锁时，先约定独占时段或换验收机。
+
+```powershell
+function Invoke-XgcGoalCheck {
+    param(
+        [Parameter(Mandatory)][ValidateSet('Cpu','Window','Measure')][string]$Mode,
+        [Parameter(Mandatory)][scriptblock]$Action
+    )
+    $common = git rev-parse --path-format=absolute --git-common-dir
+    if ($LASTEXITCODE -ne 0 -or !$common) { throw '无法确认共享 Git 目录' }
+    $dir = Join-Path (Split-Path -Parent $common) 'outputs/XGC-GoalLocks'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $share = if ($Mode -eq 'Measure') { [IO.FileShare]::None } else { [IO.FileShare]::Read }
+    $loadLock = $windowLock = $null
+    try {
+        $loadLock = [IO.File]::Open((Join-Path $dir 'load.lock'), 'OpenOrCreate', 'Read', $share)
+        if ($Mode -ne 'Cpu') {
+            $windowLock = [IO.File]::Open((Join-Path $dir 'window.lock'), 'OpenOrCreate', 'Read', 'None')
+        }
+        & $Action
+    } finally {
+        if ($windowLock) { $windowLock.Dispose() }
+        if ($loadLock) { $loadLock.Dispose() }
+    }
+}
+```
+
+在自己的树内用 `Invoke-XgcGoalCheck Cpu { cargo check --manifest-path xgc/Cargo.toml --locked --workspace --all-targets; if ($LASTEXITCODE) { throw 'cargo check 失败' } }` 包住普通构建。包含 GPU 的全量测试、实窗和自动输入选 `Window`，正式采集选 `Measure`。一次验证选最严格的模式并等待所有子进程退出，不嵌套、不启动脱离锁的后台测量，逐条检查退出码。发现路径或权限错误先修正环境，不能当成另一方占用或验收通过。
