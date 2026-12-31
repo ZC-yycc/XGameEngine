@@ -350,3 +350,47 @@ fn inspector_mixed_builtin_details_use_english() {
     assert!(visible_text(&screen, "相对父节点的平移").is_none());
     assert!(!ui.app.state.is_dirty());
 }
+
+fn drag_across_history_restore(multiple: bool) {
+    let tmp = static_project();
+    let mut ui = HierarchyUi::with_state(EditorState::open(&tmp.0).unwrap(), 1280);
+    if multiple {
+        group(&mut ui, 13, 14);
+        click(&mut ui, "position (m)");
+    } else {
+        click(&mut ui, "#13");
+    }
+    let before = ui.app.state.world().world_data();
+    let from = text(&ui.frame(vec![]), "-5.00");
+    ui.frame(vec![egui::Event::PointerMoved(from)]);
+    ui.button(from, true);
+    for x in [11., 22., 33.] {
+        ui.frame(vec![egui::Event::PointerMoved(from + egui::vec2(x, 0.))]);
+    }
+    let first = ui.app.state.world().world_data();
+    assert!(before != first);
+    assert!(ui.app.state.undo().unwrap());
+    assert_eq!(ui.app.state.world().world_data(), before);
+    assert!(ui.app.state.redo().unwrap());
+    assert_eq!(ui.app.state.world().world_data(), first);
+    // 鼠标尚未抬起，历史已切换。剩余消息不得重写刚恢复的值。
+    let end = from + egui::vec2(88., 0.);
+    ui.frame(vec![egui::Event::PointerMoved(end)]);
+    ui.button(end, false);
+    assert!(
+        ui.app.state.world().world_data() == first,
+        "旧拖动穿过撤销和重做"
+    );
+    assert!(ui.app.state.undo().unwrap());
+    assert!(ui.app.state.world().world_data() == before);
+}
+
+#[test]
+fn property_session_single_drag_expires_on_history_restore() {
+    drag_across_history_restore(false);
+}
+
+#[test]
+fn property_session_group_drag_expires_on_history_restore() {
+    drag_across_history_restore(true);
+}

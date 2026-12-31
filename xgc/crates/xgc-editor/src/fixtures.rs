@@ -110,3 +110,30 @@ pub(crate) fn membership(state: &crate::EditorState, branch: &[u64], exists: boo
         assert!(w.key(p.entity).is_some(), "悬空父级 #{}", p.entity)
     });
 }
+
+pub(crate) fn tree_prefab(path: &Path, x: f32) {
+    let mut source = World::new();
+    let key = source.spawn((
+        Transform {
+            position: [x, 0., 0.],
+            ..Default::default()
+        },
+        GlobalTransform::default(),
+    ));
+    let parent = source.entity(key).unwrap();
+    source.spawn((
+        xgc_world::Parent { entity: parent },
+        Transform {
+            position: [1., 0., 0.],
+            ..Default::default()
+        },
+        GlobalTransform::default(),
+    ));
+    xgc_store::save_prefab(
+        path,
+        &xgc_store::PrefabDefinition::Flat {
+            world: source.world_data(),
+        },
+    )
+    .unwrap();
+}

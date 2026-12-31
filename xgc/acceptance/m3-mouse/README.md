@@ -271,19 +271,23 @@ Pop-Location
 
 - 三档查看 `locked`、`adding`、`added` 和 `follows`。锁定 #14，改选 #22，工具栏预制体操作指向 #22。速度组件只添加到 #14，一次撤销还原。另测锁定实例后选中普通物体仍能按原来源还原字段。
 - 对照 `runtime`、`stopped`、`missing` 和 `recovered`。两套世界独立锁定，运行切关后同号实体不可接管旧锁。关闭面板、改变停靠再找回不丢目标。删除后无写入口，撤销恢复。
-- 实窗锁定 #14，层级改选 #15。移去父级，保存、撤销、重做及重开，逐项核对两者世界姿态和 #15 的父编号。组件搜索还要拒绝通过 Enter 或点击直接创建无效父级与实例关联。
+- 实窗锁定 #14，层级改选 #15。按 `parent` 筛选并移去父级，保存、撤销、重做及重开，逐项核对两者世界姿态和 #15 的父编号。组件搜索还要拒绝通过 Enter 或点击直接创建无效父级与实例关联。
 
 ## 共有字段与重置
 
-沿用[属性目标锁定](#属性目标锁定)的环境变量，在仓库根目录运行。三档 GPU 只改内存，保存回读使用独立副本。
+在仓库根目录运行。先验证[无窗口字段事务](../../crates/xgc-editor/src/properties/tests.rs)，再沿用[属性目标锁定](#属性目标锁定)的环境变量执行交互测试。三档 GPU 只改内存，保存回读使用独立副本。
 
 ```powershell
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib properties::tests::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib property_session_
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --include-ignored --nocapture inspector_mixed_
 ```
 
 - 对照 `common`、`compare` 与 `same`。选择 #13 与 #14，展开位置，检查各行编号和坐标。采用 #14 后两行局部值相等。撤销后重置，`zero` 中两个对象的世界位置都回到原点，未选中后代保留局部偏移。
 - 在 `names` 搜索共有名称，采用 #13，撤销后子项名恢复。对照 `single` 与 `returned`，单选重置再撤销，世界数据应与打开时相同。
 - 内置字段帮助和悬停提示使用英文。检查位置详情显示 **Position relative to the parent**，逐层遍历内置清单，覆盖列表、枚举与嵌套字段。插件说明保留原文。
+- 保持按下时撤销再重做，余下拖动消息不得改写恢复后的字段。保存后继续拖动须有独立撤销步。单选重复输入原值须保留重做，派生世界变换拒绝直写，单独存在的世界变换仍可编辑。
+- 同编号实例重开、撤销后分叉到相同修订号、来源文件发生变化，均须拒绝旧的字段还原请求。重新展开确认后只用一步恢复整棵子树。
 - 另测父子同时修改后保存重开、单轴键盘修改、连续拖动撤销与重做、重复重置无额外历史、父级环整组拒绝、锁定时仅重置锁定对象。
 
 ## 双击引用定位
@@ -386,7 +390,7 @@ cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --igno
 
 - [后端对照](../../crates/xgc-sim/src/rapier_world/outline.rs)在父级旋转、镜像缩放和过期世界变换下，检查五种形状及未知形状。逐轴核对本体尺寸、建体后的世界包围盒与轮廓极值。
 - [面板操作](../../crates/xgc-editor/src/app/hierarchy_tests/physics.rs)核对切换刚体、形状、触发器后有效字段和撤销结果。缺少局部变换需主动添加，未知值只提示。半径 0.01 连按下、上键，第一次拒绝零且留在本字段，第二次只增加一步。柱段半高为零的胶囊可预览，负半径圆柱在 Play 前提示实体编号。
-- 在 1280、1440、1920 三档各核对八张图。展示场景的 `ball`、`choices`、`capsule` 和 `sensor` 应保留 Bouncer 的球形网格，线框随碰撞形状和触发器切换。隐藏线框，撤销两次后保留重做。再看 `cylinder`、`child`、`ground` 和角色场景的 `trigger`，核对圆柱高 3 m、子级整边长 0.48 m、地面 24 × 1 × 24 m、触发区 1 × 2 × 4 m。
+- 在 1280、1440、1920 三档各核对八张图。展示场景的 `ball`、`choices`、`capsule` 和 `sensor` 应保留 Bouncer 的球形网格，线框随碰撞形状和触发器切换。在属性面板用 `Show Collider` 隐藏线框，撤销两次后保留重做。再看 `cylinder`、`child`、`ground` 和角色场景的 `trigger`，核对圆柱高 3 m、子级整边长 0.48 m、地面 24 × 1 × 24 m、触发区 1 × 2 × 4 m。
 
 Windows 实窗只操作独立副本。先无改动保存一次作为对照，选展示场景的 #17，属性搜索 `physics`，将球体切为胶囊并聚焦范围。撤销、重做，核对保存前磁盘不变。保存并重开后切回球体，重复验证。每次只应改变 #17 的 `physics.body.shape`、实体版本和场景版本。
 

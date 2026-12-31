@@ -148,25 +148,9 @@ impl EditorApp<'_> {
         entity: EntityId,
         field: FieldEdit,
     ) -> Result<(), String> {
-        let dimension = matches!(
-            field.path.as_str(),
-            "radius" | "half_height" | "half_extents"
-        );
-        if dimension {
-            let world = self.state.world();
-            let body = world
-                .key(entity)
-                .and_then(|key| world.get::<PhysicsBody>(key))
-                .ok_or("Missing rigid body")?;
-            // 不把 0 截成肉眼看不出的极小正数。已有多处错误仍允许逐个改正。
-            if body.validate_dimensions().is_ok() {
-                let mut candidate = body.clone();
-                candidate.set_field(&field.path, &field.value)?;
-                candidate.validate_dimensions()?;
-            }
-        }
-        let show = dimension || matches!(field.path.as_str(), "shape" | "is_sensor");
-        super::gesture::field(ui, &mut self.state, entity, PhysicsBody::ID.0, field)?;
+        let show = crate::properties::is_dimension(&field.path)
+            || matches!(field.path.as_str(), "shape" | "is_sensor");
+        self.edit_property(ui, entity, PhysicsBody::ID.0, field)?;
         if show && self.state.selected() == Some(entity) {
             self.show_collision = true;
         }

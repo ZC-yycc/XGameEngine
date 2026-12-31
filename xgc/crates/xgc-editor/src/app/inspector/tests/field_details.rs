@@ -1,6 +1,7 @@
 //! 属性定位、来源预览和还原用实际控件与原生资产走通。
 use super::*;
-use xgc_world::{GlobalTransform, Name, Parent, Transform};
+use crate::fixtures::tree_prefab;
+use xgc_world::{Name, Transform};
 
 fn contains(output: &egui::FullOutput, label: &str) -> bool {
     output.shapes.iter().any(|item| {
@@ -92,35 +93,8 @@ fn read_only_field_expands_and_copies_its_full_path() {
     assert!(!ui.app.state.can_undo());
 }
 
-fn prefab(path: &std::path::Path, x: f32) {
-    let mut source = World::new();
-    let key = source.spawn((
-        Transform {
-            position: [x, 0., 0.],
-            ..Default::default()
-        },
-        GlobalTransform::default(),
-    ));
-    let parent = source.entity(key).unwrap();
-    source.spawn((
-        Parent { entity: parent },
-        Transform {
-            position: [1., 0., 0.],
-            ..Default::default()
-        },
-        GlobalTransform::default(),
-    ));
-    xgc_store::save_prefab(
-        path,
-        &xgc_store::PrefabDefinition::Flat {
-            world: source.world_data(),
-        },
-    )
-    .unwrap();
-}
-
 fn instance(path: &std::path::Path) -> Inspector {
-    prefab(path, 2.);
+    tree_prefab(path, 2.);
     let mut state = EditorState::new(World::new());
     let root = state.instantiate_prefab_file(path, None).unwrap();
     state.set_entity_position(root, [7., 0., 0.]).unwrap();
@@ -205,7 +179,7 @@ fn stale_prefab_field_preview_cannot_apply_unseen_values() {
     text_position(&frame, "tree.prefab.json");
     text_position(&frame, "[2, 0, 0]");
     let at = text_position(&frame, "Revert Field");
-    prefab(&path, 4.);
+    tree_prefab(&path, 4.);
     ui.click(at);
     assert_eq!(ui.app.state.world().world_data(), before);
     assert_eq!(ui.app.state.undo.len(), history);
@@ -233,4 +207,48 @@ fn inspector_target_pinned_revert_reads_the_locked_instance_after_selecting_anot
     assert_eq!(ui.app.state.selected(), Some(other));
     assert!(ui.app.state.undo().unwrap());
     assert!(ui.app.state.world().world_data() == before);
+}
+
+#[test]
+fn property_session_revert_must_reject_an_identical_reopened_instance() {
+    let dir = crate::scratch::Scratch::new();
+    let path = dir.0.join("same.prefab.json");
+    let mut ui = instance(&path);
+    ui.click_text("position (m)");
+    let details = ui.app.field_details.take().unwrap();
+    let mut other = instance(&path);
+    let state = &mut other.app.state;
+    assert_eq!(
+        ui.app.state.world().world_data(),
+        state.world().world_data()
+    );
+    let before = state.world().world_data();
+    let steps = state.undo.len();
+    assert!(details.apply(state).is_err(), "过期预览覆盖了新实例");
+    assert_eq!(state.world().world_data(), before);
+    assert_eq!(state.undo.len(), steps);
+}
+
+#[test]
+fn property_session_revert_must_reject_a_sibling_history_branch() {
+    let dir = crate::scratch::Scratch::new();
+    let mut ui = instance(&dir.0.join("same.prefab.json"));
+    ui.app.state.checkpoint();
+    ui.app
+        .state
+        .set_entity_position(ui.entity, [9., 0., 0.])
+        .unwrap();
+    ui.click_text("position (m)");
+    let details = ui.app.field_details.take().unwrap();
+    let state = &mut ui.app.state;
+    let rev = state.world().revision();
+    assert!(state.undo().unwrap());
+    state.set_entity_position(ui.entity, [11., 0., 0.]).unwrap();
+    assert_eq!(rev, state.world().revision());
+    let before = state.world().world_data();
+    assert!(
+        details.apply(state).is_err(),
+        "相同修订号下采用了未复核的还原"
+    );
+    assert_eq!(state.world().world_data(), before);
 }

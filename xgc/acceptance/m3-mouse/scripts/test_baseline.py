@@ -43,6 +43,15 @@ class BaselineSamples(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "遗漏资源选择或定位操作"):
                     check_samples(self.cases, reduced)
 
+    def test_rejects_missing_inspector_operation(self):
+        for name in ("inspector_target_at_three_widths", "property_panel_at_three_widths",
+                     "stale_prefab_field_preview_cannot_apply_unseen_values",
+                     "inspector_mixed_keyboard_adjusts_one_axis_and_keeps_other_coordinates"):
+            with self.subTest(name=name):
+                reduced = [r for r in self.rows if not r["原测试"].endswith("::" + name)]
+                with self.assertRaisesRegex(ValueError, "遗漏属性面板或多选操作"):
+                    check_samples(self.cases, reduced)
+
     def test_rejects_missing_requirement_or_extra_column(self):
         for key, value in [("取消与恢复要求", "  "), ("新测试", None), (None, ["多余列"])]:
             with self.subTest(key=key):

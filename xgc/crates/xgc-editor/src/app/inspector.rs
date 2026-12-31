@@ -46,8 +46,9 @@ mod plugins;
 mod scripts;
 mod sections;
 mod values;
+use crate::properties::Details;
 pub(super) use compare::Comparison;
-pub(super) use details::Details;
+pub(super) use gesture::Drag;
 pub(super) use material::MaterialSnapshot;
 pub(super) use plugins::PluginDetails;
 use values::value_editor;
@@ -96,6 +97,9 @@ struct FieldControls<'a> {
 
 impl EditorApp<'_> {
     pub(super) fn inspector(&mut self, ui: &mut egui::Ui) {
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.property_drag = None;
+        }
         let locked = self.state.inspector_pin().is_some();
         if !locked && self.group_inspector(ui) {
             return;
@@ -186,7 +190,7 @@ impl EditorApp<'_> {
         if self
             .field_details
             .as_ref()
-            .is_some_and(|d| d.entity != entity || d.is_stale(&self.state))
+            .is_some_and(|d| d.is_stale(&self.state))
         {
             self.field_details = None;
         }
@@ -440,11 +444,8 @@ impl EditorApp<'_> {
                     if added_here || reveal.is_some_and(|b| component.id == b.component().0) {
                         folds.collapsed.remove(&component.id);
                     }
-                    let derived = component.id == xgc_world::AudioGain::ID.0
-                        || (has_ui && component.id == xgc_world::UiInteraction::ID.0)
-                        || (has_ui && component.id == UiLayout::ID.0)
-                        || (component.id == GlobalTransform::ID.0
-                            && ids.contains(&xgc_world::Transform::ID.0));
+                    let derived =
+                        crate::properties::derived(component.id, |id| ids.contains(&id.0));
                     let removable = editable && component.id != xgc_world::PrefabInstance::ID.0;
                     if folds.header(ui, &component, &ids, added_here, removable, derived) {
                         action.get_or_insert(InspectorAction::Remove {
@@ -638,7 +639,7 @@ impl EditorApp<'_> {
                     self.edit_body_field(ui, entity, field).err()
                 }
                 InspectorAction::Edit { component, field } => {
-                    gesture::field(ui, &mut self.state, entity, component, field).err()
+                    self.edit_property(ui, entity, component, field).err()
                 }
                 InspectorAction::Inspect {
                     component,

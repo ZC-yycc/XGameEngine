@@ -1,62 +1,12 @@
 //! 字段详情只在作者展开时读取一次来源，确认时重新规划并核对，避免逐帧读盘和误还原。
 use super::{egui, FieldControls, InspectorAction, BAR, BLUE, GOLD, INK, MUTED};
-use crate::{app::theme::describe, EditorState};
-use std::{cell::Cell, path::PathBuf};
-use xgc_base::EntityId;
+use crate::{
+    app::theme::describe,
+    properties::{replaceable, Details},
+};
+use std::cell::Cell;
 use xgc_reflect::{FieldSchema, Value};
-use xgc_world::{Command, Plan};
-
-pub(in crate::app) struct Details {
-    pub entity: EntityId,
-    pub component: u32,
-    pub path: String,
-    revision: u64,
-    playing: bool,
-    source: Option<Result<(PathBuf, Plan), String>>,
-}
-
-impl Details {
-    pub(super) fn is_stale(&self, state: &EditorState) -> bool {
-        self.playing != state.is_playing()
-            || (!self.playing && self.revision != state.world().revision())
-    }
-    pub(super) fn open(
-        state: &EditorState,
-        entity: EntityId,
-        component: u32,
-        path: String,
-        writable: bool,
-    ) -> Self {
-        let source = (writable && state.can_revert_at(entity))
-            .then(|| state.prefab_field_plan(entity, component, &path));
-        Self {
-            entity,
-            component,
-            path,
-            revision: state.world().revision(),
-            playing: state.is_playing(),
-            source,
-        }
-    }
-
-    pub(super) fn apply(self, state: &mut EditorState) -> Result<String, String> {
-        let (old_path, old) = self.source.ok_or("View the prefab source first")??;
-        if state.inspected() != Some(self.entity) {
-            return Err("Selection changed. Open the field again.".into());
-        }
-        let (path, plan) = state.prefab_field_plan(self.entity, self.component, &self.path)?;
-        if path != old_path
-            || plan.base_revision != old.base_revision
-            || plan.commands != old.commands
-        {
-            return Err("Instance or prefab changed. Open the field again.".into());
-        }
-        if !plan.is_empty() {
-            state.apply_edit_plan(&plan)?;
-        }
-        Ok(format!("Reverted {}", self.path))
-    }
-}
+use xgc_world::Command;
 
 pub(super) struct Context<'a> {
     pub component: u32,
@@ -145,10 +95,7 @@ pub(super) fn show(
                 ui.colored_label(MUTED, label);
             }
             ui.add(egui::Label::new(&current).wrap());
-            if controls.editable
-                && path == schema.name
-                && super::mixed::replaceable(ctx.component, schema)
-            {
+            if controls.editable && path == schema.name && replaceable(ctx.component, schema) {
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(value != &schema.default, egui::Button::new("Reset Field"))

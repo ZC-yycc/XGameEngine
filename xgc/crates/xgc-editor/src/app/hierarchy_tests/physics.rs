@@ -230,9 +230,13 @@ fn collider_controls_at_three_widths() {
         let (sensor, _) = frame(&mut app, vec![], Some(&shot("sensor")));
         assert_eq!(edges(&sensor, GOLD), edges(&capsule, GREEN));
         assert_eq!(edges(&sensor, GREEN), 0);
-        press(width, &mut frame, &mut app, "Collision", None);
-        let (hide, _) = frame(&mut app, vec![], None);
+        // 取景后工具栏可能仅显示图标。这里操作属性面板，暂停碰撞用例另验工具栏。
+        press(width, &mut frame, &mut app, "Show Collider", None);
+        let (hide, canvas) = frame(&mut app, vec![], None);
+        assert_eq!(canvas, area);
+        assert!(!app.show_collision);
         assert_eq!(edges(&hide, GOLD), 0);
+        assert_eq!(edges(&hide, GREEN), 0);
         app.state.undo().unwrap();
         app.state.undo().unwrap();
         assert_eq!(app.state.world().world_data(), before);

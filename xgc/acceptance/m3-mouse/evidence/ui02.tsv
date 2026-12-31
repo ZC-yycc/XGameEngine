@@ -1,6 +1,6 @@
 原入口	来源	任务编号	创作任务与预期结果	读写对象	取消与恢复要求	原测试	新入口	新测试
 Hierarchy	原有	UI17	编辑与试玩时滚动到首尾实体，切换选择不写入工程	层级选择、世界与撤销栈	退出试玩后保留编辑现场	app::hierarchy_tests::hierarchy_scrolls_and_selects_in_edit_and_play	待设计	未验
-Inspector	原有	UI18	锁定对象后切换层级选择，编辑仍命中锁定对象且可一次撤销	锁定实体的字段	撤销一次只还原本次修改	app::hierarchy_tests::inspector_target::inspector_target_pinned_edits_never_follow_hierarchy_and_undo_once	待设计	未验
+Inspector	原有	UI18	锁定对象后切换层级选择，编辑仍命中锁定对象且可一次撤销	锁定实体的字段	撤销一次只还原本次修改	app::hierarchy_tests::inspector_target::inspector_target_pinned_edits_never_follow_hierarchy_and_undo_once	UI18 待接新入口	properties::tests::pinned_field_changes_only_the_locked_object_then_undo_restores_it，待验新入口
 Assets	原有	UI19	按路径与类型联合筛选资源，保持工程只读	资源列表、筛选条件	清空搜索恢复列表，不写工程	app::assets_panel::tests::content_search_combines_path_and_kind_without_writing_the_project	待设计	未验
 Log	原有	UI23	从日志详情返回原筛选结果，双击定位正确实体	日志、筛选、目标实体	从详情返回保留原筛选	app::hierarchy_tests::console::console_narrow_log_returns_from_details_and_double_click_finds_the_entity	待设计	未验
 Occlusion	原有	UI17	关闭试玩再重启，不能沿用过期遮挡快照	本轮试玩的遮挡快照	停止时丢弃快照	app::hierarchy_tests::projects::occlusion::occlusion_window_clears_closed_play_snapshot_before_next_run	待设计	未验
@@ -186,3 +186,32 @@ Resources	通用	UI19	重复挂载反查返回后恢复查询	脚本源、挂载
 Resources	通用	UI19	脚本列表移位后拒绝旧位置的应用和移除	脚本源、挂载列表与引用索引	刷新资源不重绑目标	app::hierarchy_tests::scripts::resource_window_shifted_script_index_cannot_write_a_different_mount	UI19 待接新入口	resource_ops::tests::script_rejects_changed_source_and_shifted_duplicate_mounts_after_refresh，待验新入口
 Resources	通用	UI20	长脚本预览定位末尾语法错误	脚本源、挂载列表与引用索引	只读不执行脚本	app::hierarchy_tests::scripts::source_preview_reveals_late_syntax_error_and_never_writes	UI20 待接新入口	待验长脚本预览定位末尾语法错误
 Resources	通用	UI19	三档定位、替换挂载并检查引用	脚本源、挂载列表与引用索引	撤销、保存与重开验证	app::hierarchy_tests::scripts::xgame_script_picker_at_three_widths	UI19 待接新入口	待验三档定位、替换挂载并检查引用
+Inspector	通用	UI18	三档切换锁定、选择、增删和试玩	锁定、层级选择与组件	删除后不能改写其他对象，撤销恢复	app::hierarchy_tests::inspector_target::inspector_target_at_three_widths	UI18 待接新入口	待验三档切换锁定、选择、增删和试玩
+Inspector	通用	UI18	搜索组件时拒绝非法父级和实例关联	锁定、层级选择与组件	点击与回车均不新增关联	app::hierarchy_tests::inspector_target::inspector_target_component_search_cannot_create_invalid_links	UI18 待接新入口	待验搜索组件时拒绝非法父级和实例关联
+Inspector	通用	UI18	锁定后移去被锁对象的父级	锁定、层级选择与组件	保留选择对象父级和两者世界变换	app::hierarchy_tests::inspector_target::inspector_target_detaching_while_pinned_uses_its_own_parent_not_the_selected_parent	UI18 待接新入口	待验锁定后移去被锁对象的父级
+Inspector	通用	UI18	打开另一场景后清除锁定	锁定、层级选择与组件	同编号对象不接管旧锁	app::hierarchy_tests::inspector_target::inspector_target_edit_scene_change_forgets_the_lock	UI18 待接新入口	待验打开另一场景后清除锁定
+Inspector	通用	UI18	拒绝拆出预制体成员或去掉来源	锁定、层级选择与组件	关联不变	app::hierarchy_tests::inspector_target::inspector_target_linked_member_cannot_be_detached_or_stripped_of_its_source	UI18 待接新入口	待验拒绝拆出预制体成员或去掉来源
+Inspector	通用	UI18	锁定与当前预制体不同的对象	锁定、层级选择与组件	工具栏仍标明当前操作对象	app::hierarchy_tests::inspector_target::inspector_target_pinned_different_prefab_identifies_toolbar_object	UI18 待接新入口	待验锁定与当前预制体不同的对象
+Inspector	通用	UI18	关窗重开后保留锁定，删除旧对象不重定向	锁定、层级选择与组件	撤销恢复后才能再写	app::hierarchy_tests::inspector_target::inspector_target_pinned_survives_panel_close_and_never_retargets_after_delete	UI18 待接新入口	待验关窗重开后保留锁定，删除旧对象不重定向
+Inspector	通用	UI18	移去父级后保存重开	锁定、层级选择与组件	世界姿态保持不变	app::hierarchy_tests::inspector_target::inspector_target_remove_parent_does_not_teleport_on_reopen	UI18 待接新入口	待验移去父级后保存重开
+Inspector	通用	UI18	试玩切关后恢复编辑锁定	锁定、层级选择与组件	运行态与编辑态锁定隔离	app::hierarchy_tests::inspector_target::inspector_target_runtime_and_edit_locks_do_not_leak_across_scene_switches	UI18 待接新入口	待验试玩切关后恢复编辑锁定
+Inspector	通用	UI18	三档对照共有字段、采用来源、重置及单选	共有字段、局部与世界变换	撤销后恢复原值	app::hierarchy_tests::mixed::inspector_mixed_at_three_widths	UI18 待接新入口	待验三档对照共有字段、采用来源、重置及单选
+Inspector	通用	UI18	核对内置字段帮助语言与嵌套说明	共有字段、局部与世界变换	作者和插件原文保留	app::hierarchy_tests::mixed::inspector_mixed_builtin_details_use_english	UI18 待接新入口	待验核对内置字段帮助语言与嵌套说明
+Inspector	通用	UI18	拒绝在有父级环的多选中重置位置	共有字段、局部与世界变换	不写入任何对象	app::hierarchy_tests::mixed::inspector_mixed_cycle_cannot_partially_reset_local_values	UI18 待接新入口	properties::tests::an_invalid_parent_cycle_cannot_partially_apply_a_reset，待验新入口
+Inspector	通用	UI18	键盘调整共有位置的一个分量	共有字段、局部与世界变换	其他轴保留各自原值	app::hierarchy_tests::mixed::inspector_mixed_keyboard_adjusts_one_axis_and_keeps_other_coordinates	UI18 待接新入口	properties::tests::one_axis_drag_preserves_other_axes_and_splits_at_save，待验新入口
+Inspector	通用	UI18	在采用来源值后连续拖动多选字段	共有字段、局部与世界变换	一次拖动一步撤销，保留前一项历史	app::hierarchy_tests::mixed::inspector_mixed_one_drag_is_one_undo_and_never_swallows_the_previous_edit	UI18 待接新入口	properties::tests::a_separate_command_cannot_be_folded_into_an_older_drag，待验新入口
+Inspector	通用	UI18	父子同时采用指定对象的完整局部位置	共有字段、局部与世界变换	统一传播后可撤销、重做与保存重开	app::hierarchy_tests::mixed::inspector_mixed_parent_and_child_take_source_once_then_undo_and_reopen	UI18 待接新入口	properties::tests::source_propagates_parent_and_child_together_and_survives_reopen，待验新入口
+Inspector	通用	UI18	仅显示共有组件，比较继承来源	共有字段、局部与世界变换	搜索和比较不写世界	app::hierarchy_tests::mixed::inspector_mixed_partial_component_search_and_inherited_sources_stay_read_only	UI18 待接新入口	properties::tests::common_fields_filter_partial_components_and_compare_without_history，待验新入口
+Inspector	通用	UI18	按注册表默认值重置共有字段	共有字段、局部与世界变换	重复重置不占用撤销步	app::hierarchy_tests::mixed::inspector_mixed_reset_obeys_schema_and_keeps_undo_on_no_op	UI18 待接新入口	properties::tests::reset_uses_registered_default_once_and_keeps_unselected_local_values，待验新入口
+Inspector	通用	UI18	仅重置锁定对象，拒绝派生字段直写	共有字段、局部与世界变换	派生值由局部变换传播	app::hierarchy_tests::mixed::inspector_mixed_single_field_reset_respects_pin_and_no_derived_write	UI18 待接新入口	properties::tests::direct_field_writes_cannot_override_a_computed_transform，待验新入口
+Inspector	通用	UI18	连续拖动单对象数值字段	共有字段、局部与世界变换	一次撤销回到保存点	app::hierarchy_tests::mixed::inspector_mixed_single_object_drag_also_preserves_the_save_point	UI18 待接新入口	待验连续拖动单对象数值字段
+Inspector	通用	UI18	核对坐标显示精度	共有字段、局部与世界变换	保留插件双精度值	app::hierarchy_tests::mixed::inspector_mixed_world_positions_show_native_coordinate_precision	UI18 待接新入口	properties::tests::vector_labels_preserve_plugin_precision_and_shorten_native_coordinates，待验新入口
+Inspector	通用	UI18	三档展开长路径、派生状态与实例来源	字段、草稿和预制体来源	打开和关闭不改工程	app::hierarchy_tests::properties::property_panel_at_three_widths	UI18 待接新入口	待验三档展开长路径、派生状态与实例来源
+Inspector	通用	UI18	折叠、搜索并单独展开一个组件	字段、草稿和预制体来源	清空搜索恢复原折叠状态	app::inspector::tests::field_details::collapse_search_and_isolate_keep_normal_folds	UI18 待接新入口	待验折叠、搜索并单独展开一个组件
+Inspector	通用	UI18	拖动属性列分隔线	字段、草稿和预制体来源	字段与撤销栈不变	app::inspector::tests::field_details::dragging_column_boundary_resizes_fields_without_editing_them	UI18 待接新入口	待验拖动属性列分隔线
+Inspector	通用	UI18	层级切换后还原锁定实例的指定字段	字段、草稿和预制体来源	保留当前选择并可一步撤销	app::inspector::tests::field_details::inspector_target_pinned_revert_reads_the_locked_instance_after_selecting_another_object	UI18 待接新入口	properties::tests::prefab_revert_rechecks_source_and_updates_the_subtree_once，待验新入口
+Inspector	通用	UI18	草稿改变时撤销已展开的还原预览	字段、草稿和预制体来源	再次确认前须重新读取来源	app::inspector::tests::field_details::preview_is_invalidated_when_the_draft_changes	UI18 待接新入口	properties::tests::prefab_preview_expires_on_same_revision_after_undo_or_reopening，待验新入口
+Inspector	通用	UI18	展开只读值并复制完整路径	字段、草稿和预制体来源	复制不写入世界	app::inspector::tests::field_details::read_only_field_expands_and_copies_its_full_path	UI18 待接新入口	待验展开只读值并复制完整路径
+Inspector	通用	UI18	重复搜索重新展示被折叠的命中项	字段、草稿和预制体来源	保留正常折叠设置	app::inspector::tests::field_details::repeating_a_search_reveals_previously_collapsed_matches	UI18 待接新入口	待验重复搜索重新展示被折叠的命中项
+Inspector	通用	UI18	还原局部位置时更新整个子树并核对 MCP 计划	字段、草稿和预制体来源	所有变换一起撤销	app::inspector::tests::field_details::reverting_local_position_refreshes_the_whole_subtree_in_one_undo	UI18 待接新入口	properties::tests::prefab_revert_rechecks_source_and_updates_the_subtree_once，待验新入口
+Inspector	通用	UI18	确认前重新读取预制体并拒绝未预览的改动	字段、草稿和预制体来源	原草稿与历史不变	app::inspector::tests::field_details::stale_prefab_field_preview_cannot_apply_unseen_values	UI18 待接新入口	properties::tests::prefab_revert_rechecks_source_and_updates_the_subtree_once，待验新入口

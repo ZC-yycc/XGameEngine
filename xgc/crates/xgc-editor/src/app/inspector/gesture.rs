@@ -1,38 +1,63 @@
-//! 单选和多选只合并同一数值控件连续拖动的改动，撤销或保存切断手势。
-use super::{egui, FieldEdit};
-use crate::EditorState;
+//! 把输入层的连续拖动交给同一份字段事务。一次只保留当前指针所操作的字段。
+use super::{egui, EditorApp, FieldEdit};
+use crate::properties::{Change, FieldTransaction};
 use xgc_base::EntityId;
-use xgc_world::Plan;
 
-pub(super) fn field(
-    ui: &egui::Ui,
-    state: &mut EditorState,
-    entity: EntityId,
-    component: u32,
-    field: FieldEdit,
-) -> Result<(), String> {
-    let plan = state.field_plan(entity, component, &field.path, field.value)?;
-    apply(ui, state, &plan)
+pub(in crate::app) struct Drag {
+    widget: egui::Id,
+    pressed: f64,
+    field: FieldTransaction,
 }
 
-pub(super) fn apply(ui: &egui::Ui, state: &mut EditorState, plan: &Plan) -> Result<(), String> {
-    if plan.is_empty() && plan.is_valid() {
-        return Ok(());
+impl EditorApp<'_> {
+    pub(super) fn edit_property(
+        &mut self,
+        ui: &egui::Ui,
+        entity: EntityId,
+        component: u32,
+        field: FieldEdit,
+    ) -> Result<(), String> {
+        self.commit_property(
+            ui,
+            Some(entity),
+            component,
+            &field.path,
+            Change::Adjust(field.value),
+        )?;
+        Ok(())
     }
-    let Some((widget, pressed)) = ui
-        .ctx()
-        .dragged_id()
-        .zip(ui.input(|i| i.pointer.press_start_time()))
-    else {
-        return state.apply_edit_plan(plan);
-    };
-    let key = widget.with("property-gesture");
-    let stamp = (pressed.to_bits(), state.world().revision());
-    if ui.data(|data| data.get_temp::<(u64, u64)>(key)) == Some(stamp) {
-        state.apply_gesture_plan(plan)?;
-    } else {
-        state.apply_edit_plan(plan)?;
+
+    pub(super) fn commit_property(
+        &mut self,
+        ui: &egui::Ui,
+        entity: Option<EntityId>,
+        component: u32,
+        path: &str,
+        change: Change,
+    ) -> Result<usize, String> {
+        let input = ui
+            .ctx()
+            .dragged_id()
+            .zip(ui.input(|i| i.pointer.press_start_time()));
+        if let Some((widget, pressed)) = input {
+            if let Some(drag) = self
+                .property_drag
+                .as_mut()
+                .filter(|drag| drag.pressed == pressed)
+            {
+                if drag.widget != widget || !drag.field.matches(entity, component, path) {
+                    return Err("Release the pointer before editing another field.".into());
+                }
+                return drag.field.commit(&mut self.state, change);
+            }
+            let drag = self.property_drag.insert(Drag {
+                widget,
+                pressed,
+                field: FieldTransaction::begin(&self.state, entity, component, path.into()),
+            });
+            return drag.field.commit(&mut self.state, change);
+        }
+        FieldTransaction::begin(&self.state, entity, component, path.into())
+            .commit(&mut self.state, change)
     }
-    ui.data_mut(|data| data.insert_temp(key, (stamp.0, state.world().revision())));
-    Ok(())
 }

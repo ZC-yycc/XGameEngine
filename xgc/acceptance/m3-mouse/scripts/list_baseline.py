@@ -174,6 +174,11 @@ def check_samples(cases, samples):
         raise ValueError(f"遗漏层级或框选操作 {sorted(missing)}")
     if missing := resource_samples(cases) - checked:
         raise ValueError(f"遗漏资源选择或定位操作 {sorted(missing)}")
+    # 只核对本层操作。多选下面的事件、动画图与资源子模块按各自创作流程复验。
+    pattern = (r"app::(?:hierarchy_tests::(?:mixed|inspector_target|properties)"
+               r"|inspector::tests::field_details)::[^:]+")
+    if missing := {name for name in cases if re.fullmatch(pattern, name)} - checked:
+        raise ValueError(f"遗漏属性面板或多选操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

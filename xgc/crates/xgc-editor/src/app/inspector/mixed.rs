@@ -1,169 +1,28 @@
 //! 多选仅展示共有组件。逐字段从当前世界读取，各坐标轴只写本次被修改的分量。
 use super::{egui, field_label, value_editor, values, EditorApp, FieldSchema, Value};
-use crate::{app::theme::*, EditorState, FieldRow};
-use xgc_base::EntityId;
-use xgc_reflect::Component;
-use xgc_world::{
-    AudioGain, Command, ComponentId, GlobalTransform, Material, Name, Parent, ParticleEmitter,
-    PhysicsBody, PrefabInstance, Transform, UiInteraction, UiLayout, World,
+use crate::{
+    app::theme::*,
+    properties::{replaceable, Change},
+    EditorState, FieldRow,
 };
+use xgc_world::ComponentId;
 
-pub(super) fn replaceable(component: u32, schema: &FieldSchema) -> bool {
-    if schema.read_only
-        || schema.asset.is_some()
-        || [
-            GlobalTransform::ID,
-            Parent::ID,
-            PrefabInstance::ID,
-            UiLayout::ID,
-            UiInteraction::ID,
-            AudioGain::ID,
-            PhysicsBody::ID,
-            Material::ID,
-            ParticleEmitter::ID,
-        ]
-        .contains(&ComponentId(component))
-    {
-        return false;
-    }
-    match schema.default {
-        Value::Bool(_)
-        | Value::I64(_)
-        | Value::F64(_)
-        | Value::Vec2(_)
-        | Value::Vec3(_)
-        | Value::Vec4(_)
-        | Value::Quat(_) => true,
-        // 字符串还可能代表资产、脚本、形状或枚举。只给明确是普通文本的字段开放批量输入。
-        Value::String(_) => component == Name::ID.0,
-        _ => false,
-    }
-}
-
-enum Change {
-    Replace(Value),
-    Adjust(Value),
-}
-
-fn changed_axes<const N: usize>(old: &[f64; N], new: &[f64; N], base: &[f64; N]) -> [f64; N] {
-    std::array::from_fn(|i| if old[i] != new[i] { new[i] } else { base[i] })
-}
-
-impl Change {
-    fn apply(&self, anchor: &Value, current: &Value) -> Value {
-        use Value::*;
-        match self {
-            Self::Replace(value) => value.clone(),
-            Self::Adjust(value) => match (anchor, value, current) {
-                (Vec2(a), Vec2(b), Vec2(c)) => Vec2(changed_axes(a, b, c)),
-                (Vec3(a), Vec3(b), Vec3(c)) => Vec3(changed_axes(a, b, c)),
-                (Vec4(a), Vec4(b), Vec4(c)) => Vec4(changed_axes(a, b, c)),
-                (Quat(a), Quat(b), Quat(c)) => Quat(changed_axes(a, b, c)),
-                _ => value.clone(),
-            },
-        }
-    }
-}
-
-struct Edit {
-    component: u32,
-    field: FieldRow,
-    change: Change,
-}
-
-impl Edit {
-    fn commit(self, ui: &egui::Ui, state: &mut EditorState) -> Result<String, String> {
-        let ids = state.group();
-        if ids.is_empty()
-            || state.inspector_pin().is_some()
-            || !replaceable(self.component, &self.field.schema)
-        {
-            return Err("Select the objects again".into());
-        }
-        let world = state.world();
-        let component = ComponentId(self.component);
-        let schema = &self.field.schema;
-        let mut edits = Vec::new();
-        for &id in ids {
-            let old = world
-                .get_field(id, component, &schema.name)
-                .ok_or_else(|| format!("Missing field on #{id}"))?;
-            let value = self.change.apply(&self.field.value, &old);
-            if !schema.fits(&value) {
-                return Err(format!("Invalid value for #{id}"));
-            }
-            if value != old {
-                edits.push((id, value));
-            }
-        }
-        if edits.is_empty() {
-            return Ok("Values unchanged".into());
-        }
-        let count = edits.len();
-        let commands = if component == Transform::ID {
-            world.plan_local_transform_field(&schema.name, &edits)?
-        } else {
-            edits
-                .into_iter()
-                .map(|(entity, value)| Command::SetField {
-                    entity,
-                    component,
-                    field: schema.name.clone(),
-                    value,
-                })
-                .collect()
-        };
-        if commands.is_empty() {
-            return Ok("Values unchanged".into());
-        }
-        let plan = world.plan(commands);
-        if !plan.is_valid() {
-            return Err("Cannot edit the complete selection".into());
-        }
-        super::gesture::apply(ui, state, &plan)
-            .map_err(|_| "Could not update all selected objects")?;
-        Ok(format!(
-            "{} changed on {count} of {} objects",
-            schema.name,
-            state.group().len()
-        ))
-    }
-}
-
-// 只缩短能无损往返的 f32 分量，保留插件真正的双精度值。
 fn summary(schema: &FieldSchema, value: &Value) -> String {
-    let axes: &[f64] = match value {
-        Value::Vec2(v) => v,
-        Value::Vec3(v) => v,
-        Value::Vec4(v) | Value::Quat(v) => v,
-        _ => return values::describe_field(schema, value),
-    };
-    let numbers = axes
-        .iter()
-        .map(|&v| {
-            if f64::from(v as f32) == v {
-                (v as f32).to_string()
-            } else {
-                v.to_string()
-            }
-        })
-        .collect::<Vec<_>>();
-    format!("[{}]", numbers.join(", "))
+    crate::properties::vector_summary(value)
+        .unwrap_or_else(|| values::describe_field(schema, value))
 }
 
 fn group_field(
     ui: &mut egui::Ui,
-    world: &World,
-    ids: &[EntityId],
+    state: &EditorState,
     component: u32,
     field: &FieldRow,
 ) -> Option<Change> {
     let schema = &field.schema;
     let path = &schema.name;
-    let get = |id| world.get_field(id, ComponentId(component), path);
-    let mixed = ids[1..]
-        .iter()
-        .any(|&id| get(id).as_ref() != Some(&field.value));
+    let ids = state.group();
+    let get = |id| state.world().get_field(id, ComponentId(component), path);
+    let mixed = state.mixed_value(component, path, &field.value);
     let label = field_label(component, path)
         .map(str::to_owned)
         .unwrap_or_else(|| {
@@ -231,7 +90,7 @@ fn group_field(
                         ))
                         .clicked()
                     {
-                        change = Some(Change::Replace(schema.default.clone()));
+                        change = Some(Change::Reset);
                     }
                 });
                 ui.horizontal(|ui| {
@@ -255,17 +114,15 @@ fn group_field(
                             .as_ref()
                             .map_or_else(|| "Unavailable".into(), |v| summary(schema, v));
                         ui.horizontal(|ui| {
-                            if mixed && writable {
-                                if let Some(current) = current {
-                                    if ui
-                                        .button(format!("Use #{id}"))
-                                        .on_hover_text(
-                                            "Apply this entire value to all selected objects",
-                                        )
-                                        .clicked()
-                                    {
-                                        change = Some(Change::Replace(current));
-                                    }
+                            if mixed && writable && current.is_some() {
+                                if ui
+                                    .button(format!("Use #{id}"))
+                                    .on_hover_text(
+                                        "Apply this entire value to all selected objects",
+                                    )
+                                    .clicked()
+                                {
+                                    change = Some(Change::Use(id));
                                 }
                             } else {
                                 ui.colored_label(MUTED, format!("#{id}"));
@@ -315,7 +172,6 @@ impl EditorApp<'_> {
             });
         let mut action = None;
         let state = &self.state;
-        let world = state.world();
         let scope = ui.make_persistent_id(("shared-fields", state.path(), ids));
         ui.push_id(scope, |ui| {
             let mut query = ui
@@ -332,14 +188,7 @@ impl EditorApp<'_> {
             }
             area.show(ui, |ui| {
                 let mut any = false;
-                for mut row in state.inspector_for(ids[0]) {
-                    if !ids[1..].iter().all(|&id| {
-                        world
-                            .key(id)
-                            .is_some_and(|k| world.has_component(k, ComponentId(row.id)))
-                    }) {
-                        continue;
-                    }
+                for mut row in state.common_properties() {
                     if !row.name.to_lowercase().contains(&q) {
                         row.fields.retain(|f| {
                             f.schema.name.to_lowercase().contains(&q)
@@ -359,15 +208,11 @@ impl EditorApp<'_> {
                             for field in row.fields {
                                 let edit = ui
                                     .push_id(&field.schema.name, |ui| {
-                                        group_field(ui, world, ids, row.id, &field)
+                                        group_field(ui, state, row.id, &field)
                                     })
                                     .inner;
                                 if let Some(change) = edit {
-                                    action = Some(Edit {
-                                        component: row.id,
-                                        field,
-                                        change,
-                                    });
+                                    action = Some((row.id, field.schema.name, change));
                                 }
                             }
                         });
@@ -381,8 +226,17 @@ impl EditorApp<'_> {
             self.reveal_object(id);
         } else if clear {
             self.state.select(None);
-        } else if let Some(edit) = action {
-            self.status = Some(edit.commit(ui, &mut self.state).unwrap_or_else(|e| e));
+        } else if let Some((component, path, change)) = action {
+            self.status = Some(
+                match self.commit_property(ui, None, component, &path, change) {
+                    Ok(0) => "Values unchanged".into(),
+                    Ok(count) => format!(
+                        "{path} changed on {count} of {} objects",
+                        self.state.group().len()
+                    ),
+                    Err(error) => error,
+                },
+            );
             ui.ctx().request_repaint();
         }
         true

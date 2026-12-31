@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import ImageGrab
 
 from verify import XGC, object_row, require, sha
-from verify_close import SOURCE, test_window
+from verify_close import SOURCE, test_window, type_search
 from verify_parenting import read_scene
 from verify_removal import branch_copy
 
@@ -53,7 +53,11 @@ def main():
         click(1082, 94)
         click(86, object_row(4))
         capture("locked")
-        click(1252, 395)
+        # 用组件搜索定位父级，避免变换方法和名称栏改变行高后点错字段。
+        click(1018, 192)
+        type_search(hwnd, guard, "parent")
+        capture("parent")
+        click(1252, 222)
         require(sha(scene) == original, "移除父级不能提前保存")
         click(34, 55)
         wait_saved(lambda digest: digest != original, "移除父级未保存")

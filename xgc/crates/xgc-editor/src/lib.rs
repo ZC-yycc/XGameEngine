@@ -13,6 +13,7 @@ mod history;
 mod play;
 mod play_log;
 mod prefab_ops;
+mod properties;
 mod resource_ops;
 mod scene_ops;
 mod scene_view;
