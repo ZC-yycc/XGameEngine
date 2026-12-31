@@ -560,7 +560,14 @@ impl EditorApp<'_> {
                     if extras {
                         if let Some(field) = ui
                             .push_id(self.state.path(), |ui| {
-                                particles::extras(ui, &component, controls, &query, all)
+                                particles::extras(
+                                    ui,
+                                    &component,
+                                    controls,
+                                    &query,
+                                    all,
+                                    &mut self.particle_drafts,
+                                )
                             })
                             .inner
                         {

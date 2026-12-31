@@ -242,20 +242,12 @@ fn snapshot_needs_explicit_valid_apply_and_undo_restores_raw_text() {
     );
     ui.app.field_query = "config".into();
     click(&mut ui, "Raw configuration");
-    let replace = |ui: &mut HierarchyUi<'_>, old: &str, new: &str| {
-        click(ui, old);
-        let mut all = key(egui::Key::A);
-        if let egui::Event::Key { modifiers, .. } = &mut all {
-            *modifiers = egui::Modifiers::COMMAND;
-        }
-        ui.frame(vec![all, egui::Event::Paste(new.into())]);
-    };
-    replace(&mut ui, original, "(drag:");
+    replace_config(&mut ui, original, "(drag:");
     click(&mut ui, "Apply Config");
     assert_eq!(emitter(&ui.app.state).config, original);
     assert!(!ui.app.state.can_undo());
     let changed = "(shape:Point,drag:1.5)";
-    replace(&mut ui, "(drag:", changed);
+    replace_config(&mut ui, "(drag:", changed);
     assert!(!ui.app.state.can_undo());
     click(&mut ui, "Apply Config");
     assert_eq!(emitter(&ui.app.state).config, changed);
@@ -333,4 +325,42 @@ fn particle_preview_at_three_widths() {
             assert_eq!(app.state.world().world_data(), before);
         }
     }
+}
+
+fn replace_config(ui: &mut HierarchyUi<'_>, old: &str, new: &str) {
+    click(ui, old);
+    let mut all = key(egui::Key::A);
+    if let egui::Event::Key { modifiers, .. } = &mut all {
+        *modifiers = egui::Modifiers::COMMAND;
+    }
+    ui.frame(vec![all, egui::Event::Paste(new.into())]);
+}
+
+#[test]
+fn replacing_scene_discards_particle_preview_even_with_same_entity() {
+    let mut ui = panel(ParticleEmitter::default(), true);
+    click(&mut ui, "Tick");
+    assert_eq!(ui.app.particle_preview.as_ref().unwrap().quads().len(), 1);
+    ui.app.state = panel(ParticleEmitter::default(), true).app.state;
+    ui.frame(vec![]);
+    assert!(ui.app.particle_preview.is_none());
+}
+
+#[test]
+fn replacing_scene_discards_particle_config_even_with_same_text() {
+    let original = "(drag:0.4)";
+    let source = ParticleEmitter {
+        config: original.into(),
+        ..Default::default()
+    };
+    let mut ui = panel(source.clone(), true);
+    ui.app.field_query = "config".into();
+    click(&mut ui, "Raw configuration");
+    replace_config(&mut ui, original, "(drag:1.5)");
+    text(&ui.frame(vec![]), "(drag:1.5)");
+    ui.app.state = panel(source, true).app.state;
+    let frame = ui.frame(vec![]);
+    assert!(visible_text(&frame, "(drag:1.5)").is_none());
+    assert_eq!(emitter(&ui.app.state).config, original);
+    assert!(!ui.app.state.can_undo());
 }

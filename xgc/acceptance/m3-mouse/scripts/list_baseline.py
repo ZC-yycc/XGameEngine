@@ -227,6 +227,8 @@ def check_samples(cases, samples):
         raise ValueError(f"遗漏工作区或应用入口操作 {sorted(missing)}")
     if missing := {name for name, entry in cases.items() if entry[0] == "UI17"} - checked:
         raise ValueError(f"遗漏层级、场景或画布操作 {sorted(missing)}")
+    if missing := {name for name, entry in cases.items() if entry[0] == "UI18"} - checked:
+        raise ValueError(f"遗漏属性、动画或模拟操作 {sorted(missing)}")
     if len(checked - required) < 60:
         raise ValueError("其他原操作抽查不足 60 项")
 

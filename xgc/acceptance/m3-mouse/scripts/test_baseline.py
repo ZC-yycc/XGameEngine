@@ -185,10 +185,10 @@ class BaselineSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "此编号没有原检查"):
             task_names(self.cases, "UI00", self.rows)
 
-    def test_rejects_missing_scene_operations(self):
-        # 画布的指针、光照与文字回归分别核对。不能用另一条同类记录补数。
+    def test_rejects_missing_scene_or_inspector_operations(self):
+        # 场景操作与属性事务分别核对。不能用另一条同类记录补数。
         for item in self.rows:
-            if item["任务编号"] == "UI17":
+            if item["任务编号"] in ("UI17", "UI18"):
                 with self.subTest(name=item["原测试"]):
                     with self.assertRaisesRegex(ValueError, "遗漏"):
                         check_samples(self.cases, [r for r in self.rows if r is not item])

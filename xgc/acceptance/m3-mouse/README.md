@@ -436,12 +436,13 @@ python -B -X utf8 xgc/acceptance/m3-mouse/scripts/verify_plugin_review.py --out 
 
 ```powershell
 $env:RUST_TEST_THREADS = '1'
-cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-sim -p xgc-world --lib -- particles:: particle_components::
+cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor -p xgc-sim -p xgc-world --lib -- particle_ops:: particles:: particle_components::
 $env:XGC_SAVE_PROJECT = (Resolve-Path projects/XGame).Path
 $env:XGC_PARTICLE_OUTPUT = (New-Item -ItemType Directory -Path "tmp/particles-$([guid]::NewGuid())").FullName
 cargo test --manifest-path xgc/Cargo.toml --locked -p xgc-editor --lib -- --ignored particle_preview_at_three_widths
 ```
 
+- [无窗口回归](../../crates/xgc-editor/src/particle_ops/tests.rs)核对每帧最多追 12 步、重复布局、倒退时间戳、暂停与回退。改参数后重算到暂停帧，撤销恢复原四边形。锁定、改选和取消分别核对配置原文。替换场景后，即使编号和原文相同，也不能复用旧输入或预览。
 - [面板回归](../../crates/xgc-editor/src/app/hierarchy_tests/particles.rs)检查寿命端点、透明度为零时的线性颜色、相邻大整数种子、形状与混合、原文显式应用、世界变换缺失和撤销。手写配置有未知字段、越界值或语法错误时，禁止用扩展控件覆盖。拖动到起点、单步、切换选择和进入 Play 时检查当前帧、存活数和预览清理。
 - 在 1280、1440、1920 宽各核对 `smoke` 和 `torch`。以展示场景两个混合方式不同的发射器为参照，独立模拟整场的粒子系统 120 步。每个对象两次定位至 2 秒，逐个比对四边形位置、半边长、颜色、混合和顺序。确认聚焦按钮与视口矩形稳定，`-color` 图能看到起止色，`-stop` 图中没有粒子。场景、撤销栈和游戏粒子均不变。
 - Windows 实窗只操作副本。先无改动保存作为基准，层级搜索 `Smoke` 后回车，预览、暂停、聚焦、重播。属性搜索 `blend`，将透明改为叠加，撤销再重做。保存前副本文件不变，保存后只允许 #34 的配置中混合方式和实体、场景版本变化。重开检查混合方式，并确认预览不会自行启动。

@@ -7,6 +7,7 @@ pub(super) fn draw(
     field: &FieldRow,
     controls: FieldControls<'_>,
     invalid: bool,
+    drafts: &mut crate::particle_ops::Drafts,
 ) -> Option<String> {
     let Value::String(raw) = &field.value else {
         return None;
@@ -14,21 +15,26 @@ pub(super) fn draw(
     let result = egui::CollapsingHeader::new("Raw configuration")
         .default_open(invalid)
         .show(ui, |ui| {
-            let id = ui.make_persistent_id(("config-draft", raw));
-            let mut text = ui
-                .data(|d| d.get_temp::<String>(id))
-                .unwrap_or_else(|| raw.clone());
+            let state = controls.state;
+            let draft = drafts.current(state);
+            let mut text = draft.map_or_else(|| raw.clone(), |d| d.text.clone());
             ui.add_enabled(
                 controls.editable,
                 egui::TextEdit::multiline(&mut text)
                     .desired_width(ui.available_width())
                     .desired_rows(3),
             );
-            let changed = text != *raw;
-            if changed {
-                ui.data_mut(|d| d.insert_temp(id, text.clone()));
-            } else {
-                ui.data_mut(|d| d.remove::<String>(id));
+            if controls.editable && text != draft.map_or(raw.as_str(), |d| &d.text) {
+                drafts.edit(state, text.clone());
+            }
+            let pending = drafts.current(state);
+            let changed = pending.is_some();
+            let stale = pending.is_some_and(|d| d.source != *raw);
+            if stale {
+                ui.colored_label(
+                    GOLD,
+                    "Source changed. Undo the change or copy your draft before canceling.",
+                );
             }
             let parsed = ParticleConfig::parse_for_edit(&text);
             if let Err(ref reason) = parsed {
@@ -37,19 +43,18 @@ pub(super) fn draw(
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
-                        changed && controls.editable && parsed.is_ok(),
+                        changed && !stale && controls.editable && parsed.is_ok(),
                         egui::Button::new("Apply Config"),
                     )
                     .clicked()
                 {
-                    ui.data_mut(|d| d.remove::<String>(id));
-                    return Some(text);
+                    return drafts.take_valid(state);
                 }
                 if ui
                     .add_enabled(changed, egui::Button::new("Cancel"))
                     .clicked()
                 {
-                    ui.data_mut(|d| d.remove::<String>(id));
+                    drafts.cancel(state);
                     ui.ctx().request_repaint();
                 }
                 if ui.button("Field Details").clicked() {

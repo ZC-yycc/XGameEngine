@@ -669,3 +669,180 @@ Scene	原有	UI17	导航方向和速度偏好作用于实际指针	个人偏好�
 Occlusion	原有	UI17	精确查找实体编号，排除更长编号	检索条件与对象编号	查找不改数据	app::occlusion::tests::occlusion_window_exact_id_avoids_longer_numbers	UI17 待接新入口	待验新入口
 Lighting	分支新增	UI17	对照区贴近四边时只统计完整像素	像素坐标和计数	反向框选得到同区	app::windows::lighting::check::light_check_pixel_area_counts_whole_pixels_on_all_edges	UI17 待接新入口	待验新入口
 Gizmos	原有	UI17	穿出屏幕和相机后方的线段须先裁剪再投影	视锥边界、投影线段	不改变原几何	app::wire::tests::clips_cross_screen_edges_and_behind_the_eye_before_dividing	UI17 待接新入口	待验新入口
+Timeline	分支新增	UI18	单步后显示当前帧	片段时间、事件帧	不额外推进	app::hierarchy_tests::cutscene::timeline_cutscene_manual_step_reports_current_frame_not_previous	UI18 待接新入口	待验新入口
+Timeline	分支新增	UI18	三档停靠后预览过场	时间轴、预览世界	关闭不影响编辑场景	app::hierarchy_tests::cutscene::timeline_cutscene_preview_dock_at_three_widths	UI18 待接新入口	待验新入口
+Timeline	分支新增	UI18	指针离开再返回后释放拖动	捕获状态与事件点	结束后不沿用拖动	app::hierarchy_tests::cutscene::timeline_cutscene_release_after_exit_and_return	UI18 待接新入口	待验新入口
+Timeline	分支新增	UI18	释放优先选定实际事件帧	指针与事件索引	悬停不改已选帧	app::hierarchy_tests::cutscene::timeline_cutscene_release_selects_the_authored_event_frame_before_hover	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	多选修改透明度或重力分量	高动态颜色、重力向量	保留其他分量	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_alpha_preserves_hdr_rgb_and_gravity_preserves_other_axes	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档对照多个发射器的差异	发射器字段和选择	撤销恢复各自参数	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	按每个对象的另一端检查范围	发射器区间	越界整组拒绝	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_endpoints_respect_other_ranges_or_reject_the_whole_group	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	退出粒子字段编辑	多选与层级筛选	保留选择和筛选	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_escape_in_inspector_keeps_selection_and_hierarchy_filter	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	单独重置发射器参数	独立字段与原始配置	保留配置原文	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_independent_fields_reset_without_touching_raw_sources	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	修改发射率后重开并核对试玩首步	发射率、粒子数与场景	停止恢复编辑态	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_rate_reopens_and_matches_first_play_step	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	单对象配置草稿可在成组改值后取回	原始配置、目标身份	不批量覆盖原文	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_raw_remains_individual_and_draft_can_return_after_group_edit	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	拦截非法发射器值并允许明确重置	字段来源、默认值	失败不写入	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_rejects_invalid_sources_and_recovers_by_reset	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	精确编辑大整数种子	各对象种子	退出保留各自原值	app::hierarchy_tests::mixed::particles::inspector_mixed_particle_seed_is_an_integer_and_escape_keeps_original_values	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档编辑多对象粒子配置	配置字段、当前选择	整组一次撤销	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	逐轴和透明度写入前检查全部目标	方向、透明度	任一不合法则全部拒绝	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_axes_opacity_and_whole_group_validation	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	任一配置源损坏时阻止写入	配置原文与多选目标	不修改正常成员	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_bad_source_stops_the_entire_group	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	混合方式经试玩和重开保持	粒子混合、场景文件	停止后保留编辑值	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_blend_survives_play_and_reopen	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	批量复制一个参数	配置中的单个字段	一次撤销恢复各对象	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_copy_one_field_and_undo_once	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	定位未完成的粒子参数输入	配置草稿与后续操作	解决前阻止新写入	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_draft_blocks_new_write_and_can_be_found	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	逐参数重置各自默认值	参数默认值、未改字段	其余字段保持	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_reset_each_parameter_preserves_unrelated_values	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	按实际启用状态编辑形状和持续时间	形状与时间参数	跳过时不改停用值	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_shape_and_duration_require_active_targets	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重置单轴不得形成零方向	方向向量	无效时拒绝改值	app::hierarchy_tests::mixed::particles::settings::inspector_mixed_particle_settings_zero_direction_cannot_reset_an_axis_silently	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档复查多选物理参数	刚体、碰撞形状	成组回退	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	胶囊允许零值时仍检查圆柱	半高与形状	拒绝整组非法尺寸	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_capsule_zero_cannot_break_a_cylinder	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	忽略休眠字段和未知类型	物理类型与参数	不向其他成员扩散	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_dormant_values_and_unknown_types_do_not_spread	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	修改盒体半尺寸的单轴	三轴半尺寸	零值拒绝且保留原轴	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_extents_change_only_one_axis_and_reject_zero	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	验证批量重力影响试玩副本	刚体重力与试玩位置	停止恢复全部对象	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_gravity_drives_play_copy_and_stop_restores_group	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	隐藏对象移除轮廓但保留多选	选中集与碰撞轮廓	恢复显示不改选择	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_hidden_items_keep_selection_but_lose_outline	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	颠倒选择顺序仍锁定无效参数	字段可写性与成员顺序	只读值不写入	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_inactive_values_stay_read_only_in_either_order	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	修改物理材质后撤销再重开	材质字段、场景文件	撤销恢复独立值	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_material_edits_allow_undo_and_reopen	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	切换形状遇到无效成员后修复重试	类型、尺寸	失败不改先前成员	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_shape_rejects_invalid_target_then_retries	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	核对刚体类型、触发器和非法材质	刚体、触发状态、材质	阻止非法来源	app::hierarchy_tests::mixed::physics::inspector_mixed_physics_type_trigger_and_invalid_material_sources	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	同时还原预制体的不同成员并重开	成员路径、实例覆盖	一次撤销	app::hierarchy_tests::mixed::prefab::mixed_prefab_different_members_revert_once_undo_and_reopen	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	阻止断链还原并在改选时关闭预览	链接、选择与预览	原实例不变	app::hierarchy_tests::mixed::prefab::mixed_prefab_missing_link_is_blocked_and_selection_change_closes_preview	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	写入前重读磁盘预制体	来源版本与恢复计划	变更时全部中止，可重试	app::hierarchy_tests::mixed::prefab::mixed_prefab_recheck_disk_before_writing_and_recover_without_partial_changes	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	区分同名文件、不同身份及改动的变体	资源标识、变体来源	不按文件名套值	app::hierarchy_tests::mixed::prefab::mixed_prefab_same_filename_different_guid_and_changed_variant	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档逐行查看混选来源	实例、来源与覆盖值	仅查看无写入	app::hierarchy_tests::mixed::prefab::mixed_prefab_source_rows_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	分别从已核对来源还原两实例名称	实例名称与来源	只修改核过的字段	app::hierarchy_tests::mixed::prefab::mixed_prefab_two_instances_change_names_only_from_reviewed_sources	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档复查批量还原事件	事件时间、名称与多选	取消不写入	app::hierarchy_tests::mixed::prefab_events::group::prefab_event_bulk_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	按时间批量还原事件名	事件名与相邻事件	不改相邻项	app::hierarchy_tests::mixed::prefab_events::group::prefab_event_bulk_names_by_time_no_neighbor_changes	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	预制体事件重排后需重新确认	事件列表与已核顺序	拒绝旧计划后可重试	app::hierarchy_tests::mixed::prefab_events::group::prefab_event_bulk_reject_source_reorder_and_retry	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重名、重时或缺失事件只可查阅	来源匹配与事件列表	禁止含糊写入	app::hierarchy_tests::mixed::prefab_events::group::prefab_event_bulk_repeated_name_time_and_missing_allow_inspection_only	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	批量复制、重置、还原事件时间并保存	事件时间、文件	未确认保留原值	app::hierarchy_tests::mixed::prefab_events::group::prefab_event_bulk_time_copy_reset_revert_and_save	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档检查预制体事件映射	实例事件与原事件	放弃时保持实例	app::hierarchy_tests::mixed::prefab_events::prefab_event_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	各实例独立取事件下标	本地索引与时间	本地时间重复整组拒绝	app::hierarchy_tests::mixed::prefab_events::prefab_event_group_follows_each_local_index_and_rejects_duplicate_local_times	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	缺失或重复事件拒绝按位置猜测	事件匹配关系	不写原列表	app::hierarchy_tests::mixed::prefab_events::prefab_event_missing_or_duplicate_never_falls_back_to_index	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重排后按精确时间取事件名称	时间键与名称	保留新顺序	app::hierarchy_tests::mixed::prefab_events::prefab_event_name_follows_exact_time_after_reorder	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	审阅后来源改变必须重新确认	来源内容、确认状态	旧点击无效	app::hierarchy_tests::mixed::prefab_events::prefab_event_source_changed_after_review_requires_a_fresh_click	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重排后按唯一名称还原时间	事件名称与时间	不改错项	app::hierarchy_tests::mixed::prefab_events::prefab_event_time_follows_name_after_reorder	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	分别解析动画图的来源和实例路径	参数路径与实例覆盖	不互相覆盖	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_group_keeps_distinct_source_and_instance_paths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	非法权重直接拒绝	图权重与相邻字段	不截断或联动	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_invalid_weight_does_not_clamp_or_write_siblings	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	匹配带转义的参数和嵌套动画层	转义键、层路径	不改同名邻层	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_paths_preserve_escaped_parameters_and_nested_layers	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	来源同值重排仍须复检	图顺序、层身份	缺层后允许修复重试	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_recheck_reordered_source_with_same_values_and_recover_missing_layer	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	顺序不同仍按状态身份还原	状态标识与实例值	不串写其他状态	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_single_keeps_state_identity_when_order_differs	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	按条件识别并行过渡	条件、过渡路径	歧义时拒绝	app::hierarchy_tests::mixed::prefab_graph::prefab_graph_single_parallel_transitions_match_condition_and_reject_ambiguity	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档核对各细节层的来源	距离档位与模型引用	放弃保持覆盖	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重排后保存还原的距离和模型	细节层、文件	可撤销恢复	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_distance_and_model_survive_reorder_save_and_undo	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	精确区分带符号的无限距离	距离原值	不改其他层	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_distance_matches_original_signed_unlimited_value	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	后一个目标匹配不唯一则整组拒绝	多对象细节层	无部分修改	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_group_fails_atomically_on_later_ambiguity	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	一次还原多个不同下标的层	各实例档位	一次撤销	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_group_reverts_separate_indices_in_one_action	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	距离近似、缺失或多解均拦截	来源档位距离	拒绝写入	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_rejects_ambiguous_missing_and_near_distance_without_writes	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	模型标识过期不得写旧距离	模型键、距离	保留新来源	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_stale_model_key_never_writes_the_old_distance	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	模型缺失时保护当前草稿	模型引用与本地草稿	不覆盖未提交改动	app::hierarchy_tests::mixed::prefab_lod::prefab_lod_unavailable_model_must_not_overwrite_draft	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	拖入资源必须先审阅且身份有效	候选资源、绑定对象	改选后旧确认失效	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_drag_does_not_write_before_review_or_after_identity_change	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	缺少成员时拒绝成组改绑	选择集与资源引用	无部分写入	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_incomplete_group_never_commits_part_of_an_edit	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	模型和音频改绑需确认	模型、音频资源	取消不改绑定	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_model_and_audio_require_confirmation	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	重新选择、刷新、清除绑定并重开	候选与已有引用	可撤销恢复	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_reselect_refresh_clear_undo_and_reopen	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	多选脚本不能复制或重定向整张表	脚本列表	不改其他挂载	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_scripts_never_copy_or_retarget_a_list	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档核对多选资源绑定	模型、音频与脚本	取消保留各自引用	app::hierarchy_tests::mixed::resources::inspector_mixed_resource_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	父子多选只移动一次并往返核对	父子局部与世界变换	恢复原姿态	app::hierarchy_tests::mixed::selection::selection_transform_mixed_parent_child_moves_once_and_round_trips	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	拦截孤儿、环、奇异父级与无效比例	层级和变换因子	整组无写入	app::hierarchy_tests::mixed::selection::selection_transform_refuses_orphans_cycles_singular_parents_and_invalid_factors	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档核对多选世界轴编辑	选择集、轴向变换	成组撤销	app::hierarchy_tests::mixed::selection::selection_transform_world_axes_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	修复后独立清空或还原音频槽	音频绑定及来源	其他槽保持	app::hierarchy_tests::mixed::slots::prefab_slot_audio_clears_and_restores_independently_after_repair	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	还原片段长度和静止姿态	时长、姿态及播放状态	不复制播放进度	app::hierarchy_tests::mixed::slots::prefab_slot_clip_restores_duration_and_neutral_pose_without_copying_playback	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	材质同身份变更或身份重复时拦截	材质内容与身份	拒绝全组	app::hierarchy_tests::mixed::slots::prefab_slot_material_same_guid_changed_content_and_duplicate_guid_block_the_group	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	各实例模型按来源还原后保存	模型槽、预制体与文件	撤销重做保持一致	app::hierarchy_tests::mixed::slots::prefab_slot_models_follow_each_source_and_survive_save_undo_redo	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	只恢复一处脚本挂载并校验顺序	重复脚本与相邻挂载	不改变邻项	app::hierarchy_tests::mixed::slots::prefab_slot_script_one_mount_preserves_neighbors_repeats_and_checks_order	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	单对象仍须校验模型	模型来源、实例槽	不写非法值	app::hierarchy_tests::mixed::slots::prefab_slot_single_invalid_model_is_not_an_escape_hatch	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档核对模型槽对应来源	模型标识及来源	取消保留实例	app::hierarchy_tests::mixed::slots::prefab_slot_source_model_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	发现未知模型中止全部还原	模型槽与多选对象	无部分写入	app::hierarchy_tests::mixed::slots::prefab_slot_unknown_model_never_partially_restores	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	绑定剪辑后下一步接收动画事件	剪辑与事件派发	一事件只派发一次	app::hierarchy_tests::models::animation::animation_event_bind_clip_and_dispatch_on_the_next_step	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	写入事件绑定前复查文件	模型与剪辑文件	来源变化时拒绝	app::hierarchy_tests::models::animation::animation_event_binding_checks_files_again_before_writing	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	三档停靠核对事件冲突	事件草稿与来源	冲突时保留草稿	app::hierarchy_tests::models::animation::animation_event_dock_and_conflict_at_three_sizes	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	三档拖动狐狸动画并停靠	预览姿态、时间轴	不写入场景	app::hierarchy_tests::models::animation::animation_sheet_fox_scrub_and_dock_at_three_sizes	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	缺少缓冲时清除姿态并支持重载	模型缓冲与采样结果	不沿用旧姿态	app::hierarchy_tests::models::animation::animation_sheet_missing_buffer_clears_the_pose_and_reload_retries	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	单步预览后改选再返回	选择、局部预览	恢复时重核对象	app::hierarchy_tests::models::animation::animation_sheet_preview_steps_and_recovers_after_selection_change	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	快捷键打开动画窗口	窗口与当前对象	选择不变	app::hierarchy_tests::models::animation::animation_sheet_shortcut_opens_without_changing_selection	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	试玩中切换片段并派发事件	动画时钟、图与事件	停止还原编辑态	app::hierarchy_tests::models::animation::animator_clock_changes_clips_and_delivers_events_in_play	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	三档暂停在过渡帧	过渡条件与当前状态	暂停不推进	app::hierarchy_tests::models::animation::animator_clock_pause_at_transitions_at_three_sizes	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	隐藏批量事件草稿后返回原对象	草稿目标与批量还原	解决前锁定组写入	app::hierarchy_tests::models::animation::prefab_event_bulk_hidden_draft_locks_group_and_resumes_original	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	恢复事件草稿前拦截属性列表编辑	草稿和事件列表	不覆盖未提交输入	app::hierarchy_tests::models::animation::prefab_event_draft_blocks_inspector_list_edits_until_resumed	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	三档拖动图、聚焦与暂停	图视图、节点与时钟	暂停保持当前状态	app::hierarchy_tests::models::animator::animator_graph_drag_focus_and_pause_at_three_sizes	UI18 待接新入口	待验新入口
+Model Preview	原有	UI18	切换片段、计时和回到静止姿态	模型片段与本地时钟	不写编辑历史	app::hierarchy_tests::models::clips::model_clips_list_clock_and_reset_without_editing	UI18 待接新入口	待验新入口
+Model Preview	原有	UI18	三档拖动片段并拾取采样后模型	蒙皮、形变、时间与拾取	预览不改绑定	app::hierarchy_tests::models::clips::model_clips_scrub_and_pick_at_three_widths	UI18 待接新入口	待验新入口
+Model Preview	原有	UI18	三档按工程实物比例回放	模型比例与剪辑	工程只读	app::hierarchy_tests::models::clips::model_clips_xgame_scale_and_playback	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	三档编辑动画图并应用	状态、过渡与图草稿	未应用不写回	app::hierarchy_tests::models::graph_edit::graph_edit_apply_at_three_sizes	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	创建图组件并随状态更名更新连线	状态名称和引用	不留断开的边	app::hierarchy_tests::models::graph_edit::graph_edit_creates_a_component_and_relinks_renamed_states	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	阻止无效目标与重复状态	状态名和目标引用	无效图不提交	app::hierarchy_tests::models::graph_edit::graph_edit_invalid_targets_and_duplicate_states_block_writes	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	防止选择、历史或来源变化后套用草稿	目标身份、历史和源图	保留有效状态	app::hierarchy_tests::models::graph_edit::graph_edit_protects_selection_history_and_lost_source	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	重开核对阈值改变过渡结果	过渡阈值与运行时状态	停止后保留编辑值	app::hierarchy_tests::models::graph_edit::graph_edit_threshold_survives_reopen_and_changes_the_transition	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	名称未完成前等待提交	节点名称与图草稿	不写半成品	app::hierarchy_tests::models::graph_edit::graph_edit_waits_for_unfinished_names	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	图成员缺失或匹配不明时屏蔽批处理	成员集合与可用操作	无成组写入	app::hierarchy_tests::models::graph_fields::graph_field_ambiguous_and_missing_entries_have_no_bulk_actions	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	基础图和分层参数经试玩与重开保持	参数、图层和文件	停止恢复编辑值	app::hierarchy_tests::models::graph_fields::graph_field_base_and_layer_controls_survive_play_save_and_reopen	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	用组件关键字检索并按键调整	图字段与键盘焦点	不改未命中字段	app::hierarchy_tests::models::graph_fields::graph_field_component_keyword_and_keyboard_adjustment	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	保留转义参数键的大小写	参数名、字段路径	不串改近似键	app::hierarchy_tests::models::graph_fields::graph_field_escaped_parameter_keys_keep_exact_case	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	定位缺少参数的准确图层	图层、参数检索	不写其他层	app::hierarchy_tests::models::graph_fields::graph_field_inspect_missing_layer_parameter_goes_to_the_matching_layer	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	未完成层草稿只锁住该层栈	层草稿及写入范围	其余操作仍可用	app::hierarchy_tests::models::graph_fields::graph_field_layer_draft_blocks_only_the_layer_stack	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	只复制一个参数	参数映射与选择	保留其他键值	app::hierarchy_tests::models::graph_fields::graph_field_one_parameter_does_not_copy_map	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	阻止越界层值后可重置恢复	图层范围与默认值	拒绝整组覆盖	app::hierarchy_tests::models::graph_fields::graph_field_out_of_range_layer_cannot_overwrite_group_and_reset_recovers	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	超大参数不能截断后写入	数值范围与成员值	全组不变	app::hierarchy_tests::models::graph_fields::graph_field_oversized_parameter_cannot_clamp_the_group	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	动画图待提交时锁定组时钟	图草稿与播放控制	不推进组时钟	app::hierarchy_tests::models::graph_fields::graph_field_pending_graph_blocks_the_group_clock	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	各自按路径重置再撤销	成员路径与相邻字段	不动其他字段	app::hierarchy_tests::models::graph_fields::graph_field_per_object_paths_reset_and_undo_keep_siblings	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档查看顺序不同的图字段	状态路径与当前值	保持各自顺序	app::hierarchy_tests::models::graph_fields::graph_field_reordered_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	按名称与条件匹配重排连线	边端点和条件	不按位置覆盖	app::hierarchy_tests::models::graph_fields::graph_field_reordered_edges_use_names_and_condition	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	分辨平行连线的拾取结果	连线路径、指针	仅改选择	app::hierarchy_tests::models::graph_fields::picking::graph_field_picking_parallel_edges	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	在自环上拾取目标	自环几何与指针	不改图	app::hierarchy_tests::models::graph_fields::picking::graph_field_picking_self_loops	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	按松开点选边后再移动到另一边	指针顺序与边选择	悬停不替换结果	app::hierarchy_tests::models::graph_fields::picking::graph_field_release_before_moving_to_another_edge	UI18 待接新入口	待验新入口
+Animator	分支新增	UI18	离开窗口前已释放仍按落点选择	释放位置、捕获状态	离开后不重复选择	app::hierarchy_tests::models::graph_fields::picking::graph_field_release_before_window_leave	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	还原基础层和上层后重开试玩	图层覆盖和邻项	撤销不动相邻项	app::hierarchy_tests::models::graph_fields::prefab::prefab_graph_base_and_upper_reopen_play_undo_without_touching_neighbors	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	隐藏的图草稿可继续编辑	预制体对照与草稿	解决前暂停对照	app::hierarchy_tests::models::graph_fields::prefab::prefab_graph_hidden_draft_blocks_compare_but_allows_resume	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档核对重排后的预制体图	实例图、来源图	不按旧下标写入	app::hierarchy_tests::models::graph_fields::prefab::prefab_graph_reordered_at_three_widths	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	无回调时如实显示并隔离不同对象	回调记录与对象身份	不挪用其他对象的记录	app::hierarchy_tests::models::motion::motion_trace_does_not_claim_an_absent_callback_or_mix_objects	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	排除由刚体驱动的角色	角色移动来源	查询不写数据	app::hierarchy_tests::models::motion::motion_trace_excludes_body_driven_characters	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	逐步核对工程与包内的运动轨迹	工程、打包产物与逐步轨迹	不改源工程	app::hierarchy_tests::models::motion::motion_trace_project_and_pack_match_every_step	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	读取暂停时刻的轨迹	暂停步与运动记录	读取不前进	app::hierarchy_tests::models::motion::motion_trace_reads_the_paused_step	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	核对脚本实际使用的速度	脚本输入与速度	不改角色	app::hierarchy_tests::models::motion::motion_trace_reports_the_velocity_used_by_the_script	UI18 待接新入口	待验新入口
+Motion Trace	分支新增	UI18	三档滚动查看暂停轨迹	滚动位置和游戏时钟	不推进试玩	app::hierarchy_tests::models::motion::motion_trace_scrolls_without_advancing_play_at_three_sizes	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	多选片段校验适用对象并允许清除修复	变换剪辑与对象约束	无效绑定整组拒绝	app::hierarchy_tests::models::transform_clips::bind::transform_field_mixed_clip_requires_compatible_targets_and_repair_can_clear	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	录制完成即可在索引中定位文件	资产索引、剪辑文件	不重复创建资源	app::hierarchy_tests::models::transform_clips::bind::transform_field_recorded_file_is_indexed_and_locatable_without_manual_refresh	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	复检绑定后试玩、撤销与清空	剪辑内容和绑定目标	撤销恢复原槽	app::hierarchy_tests::models::transform_clips::bind::transform_field_revalidate_clip_bind_play_undo_and_clear	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	三档验证变换剪辑属性编辑	绑定槽、候选和目标	取消不改绑定	app::hierarchy_tests::models::transform_clips::bind::transform_field_three_widths	UI18 待接新入口	待验新入口
+Inspector	分支新增	UI18	未校验输入不能破坏试玩	剪辑输入和已提交值	拒绝非法输入	app::hierarchy_tests::models::transform_clips::bind::transform_field_unchecked_text_cannot_break_play	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	绑定后出现冲突仍保护已保存场景	场景文件与剪辑关系	不写冲突状态	app::hierarchy_tests::models::transform_clips::conflict::clip_conflict_after_binding_does_not_break_saved_scene	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	提交时复查冲突并拒绝全组	最终变换及绑定	不写部分成员	app::hierarchy_tests::models::transform_clips::conflict::clip_conflict_check_final_transaction_and_reject_whole_group	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	三档解除冲突绑定并撤销	绑定槽、冲突目标	撤销恢复原绑定	app::hierarchy_tests::models::transform_clips::conflict::clip_conflict_detach_and_undo_at_three_widths	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	无效改动保留选择、撤销及重做	选择、历史和冲突字段	拒绝无效事务	app::hierarchy_tests::models::transform_clips::conflict::clip_conflict_invalidating_edits_keep_undo_redo_and_selection	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	核对原版冲突输入的修复与重开	原版输入与历史	只记录原行为，新版重写数据	app::hierarchy_tests::models::transform_clips::conflict::clip_conflict_repair_legacy_input_reopen_and_undo	UI18 待接新入口	仅核对当前格式的绑定冲突和撤销，旧数据直接重写
+Animation	分支新增	UI18	比较剪辑在工程与打包产物中的表现	剪辑资源和运行轨迹	不改源工程	app::hierarchy_tests::models::transform_clips::transform_clip_package_matches_the_source_project	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	试玩应用变换并停在末键	变换轨道与采样时间	停止还原编辑姿态	app::hierarchy_tests::models::transform_clips::transform_clip_play_applies_the_asset_and_clamps_the_last_key	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	三档录制保存后重开试玩	关键帧、文件、绑定与姿态	退出录制保留已存结果	app::hierarchy_tests::models::transform_clips::transform_clip_record_save_reopen_and_play_at_three_sizes	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	以释放位置吸附关键帧	指针事件和关键帧	后续悬停不改落点	app::hierarchy_tests::models::transform_clips::transform_clip_release_snaps_to_the_key_before_hover	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	过期目标或名称占用时保留草稿	目标身份、资源名与录制草稿	不覆盖文件	app::hierarchy_tests::models::transform_clips::transform_clip_stale_target_and_occupied_name_keep_the_draft	UI18 待接新入口	待验新入口
+Animation	分支新增	UI18	显式启动变换录制	录制状态与当前目标	打开窗口不录制	app::hierarchy_tests::models::transform_clips::transform_clip_window_begins_an_explicit_recording	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	透明度为零仍保留线性颜色	终点颜色与透明度	不丢高动态分量	app::hierarchy_tests::particles::alpha_edit_retains_linear_color_at_zero_opacity	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	修改外观和形状只写配置	粒子配置与种子	撤销恢复原文	app::hierarchy_tests::particles::appearance_and_shape_write_only_the_snapshot_with_undo	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	外部修订时取消曲线编辑	曲线草稿与修订	不覆盖外部改动	app::hierarchy_tests::particles::curves::particle_curve_cancel_on_revision_change_does_not_overwrite_external_edit	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	可视参数变化后保留曲线草稿	配置来源、曲线与草稿	拒绝过期提交	app::hierarchy_tests::particles::curves::particle_curve_draft_survives_visual_changes_and_rejects_stale_apply	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	编辑明确为空的键列表	关键帧列表	不擅自补键	app::hierarchy_tests::particles::curves::particle_curve_explicit_empty_keys_can_be_edited	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	三档预览曲线并停靠	曲线、模拟帧与窗口	不改源场景	app::hierarchy_tests::particles::curves::particle_curve_preview_and_docking_at_three_widths	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	拒绝乱序、重复或未知键	曲线配置	保留原配置	app::hierarchy_tests::particles::curves::particle_curve_rejects_reordered_duplicate_or_unknown_keys	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	离开再返回时处理释放	指针捕获和键值	不残留拖动	app::hierarchy_tests::particles::curves::particle_curve_release_after_exit_and_return	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	拖动中断不得提交	曲线和捕获状态	原数据不变	app::hierarchy_tests::particles::curves::particle_curve_release_interrupted_does_not_write	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	取释放位置提交关键帧	指针位置与键值	忽略后续悬停	app::hierarchy_tests::particles::curves::particle_curve_release_not_later_hover	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	拖动从实际按下点开始	按下、移动、释放与键值	不使用后到位置作为起点	app::hierarchy_tests::particles::curves::particle_curve_release_starts_from_press_before_move	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	寿命左端不能超过右端	寿命区间	一次撤销	app::hierarchy_tests::particles::lifetime_limits_stop_the_left_endpoint_at_the_right_one	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	缺失变换或非法配置需明确处理	世界变换和配置原文	拒绝隐式替换	app::hierarchy_tests::particles::missing_pose_and_invalid_snapshot_cannot_be_silently_replaced	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	从选中发射器打开曲线	目标、配置、历史	打开不记编辑	app::hierarchy_tests::particles::particle_curve_open_from_selected_emitter_without_creating_an_edit	UI18 待接新入口	待验新入口
+Particle Curve	分支新增	UI18	运行时采样中间键并复播	曲线和模拟结果	重播可复现	app::hierarchy_tests::particles::particle_curve_runtime_reaches_authored_middle_key_and_replays	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	三档对比预览和独立模拟输出	世界变换、固定步与粒子	清除后不改世界	app::hierarchy_tests::particles::particle_preview_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	单步预览不启动试玩	独立模拟和编辑世界	不记历史	app::hierarchy_tests::particles::preview_one_step_is_not_play_or_an_edit	UI18 待接新入口	particle_ops::tests::seek_shares_a_frame_budget_and_rewinds_without_editing，待验新入口
+Inspector	原有	UI18	可视调整不得丢失未知字段	配置原文与解析结果	无法无损解析则拒绝	app::hierarchy_tests::particles::raw_extension_keys_cannot_be_lost_by_a_visual_edit	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	精确更改大整数种子并重建暂停帧	种子、预览和历史	撤销恢复同一帧	app::hierarchy_tests::particles::seed_edit_preserves_large_integers_and_rebuilds_the_paused_frame	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	原文配置须有效且明确提交	配置文本与字段历史	撤销恢复原文	app::hierarchy_tests::particles::snapshot_needs_explicit_valid_apply_and_undo_restores_raw_text	UI18 待接新入口	particle_ops::tests::drafts_follow_inspected_entity_and_reject_stale_text_before_apply，待验新入口
+Inspector	原有	UI18	单步和拖动显示实际渲染帧	进度、模拟步与粒子数	改选清除旧预览	app::hierarchy_tests::particles::timeline_shows_the_rendered_frame_on_step_and_scrub	UI18 待接新入口	particle_ops::tests::paused_or_late_input_does_not_add_elapsed_time，待验新入口
+Inspector	原有	UI18	预览遇到非法尺寸仅作提示	形状和尺寸原值	不自动修正	app::hierarchy_tests::physics::bad_dimensions_are_read_only_for_the_preview	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	三档核对形状、触发器与轮廓	刚体属性与碰撞线	撤销还原	app::hierarchy_tests::physics::collider_controls_at_three_widths	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	半径递减到零时拒绝该次输入	碰撞半径与焦点	保留上次合法值	app::hierarchy_tests::physics::decreasing_a_radius_to_zero_keeps_the_last_valid_dimension	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	按刚体类型及触发状态显示有效字段	类型、触发器与属性	无效参数不写入	app::hierarchy_tests::physics::kinds_and_sensors_show_only_effective_fields	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	缺失变换或未知类型须显式处理	变换和物理类型	禁止自动补写	app::hierarchy_tests::physics::no_implicit_transform_or_repair_for_unknown_tokens	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	暂停单步观察角色进入、停留和离开触发区	角色位置与碰撞事件	停止不改编辑对象	app::hierarchy_tests::physics::paused_collision_character_enters_stays_and_leaves_the_trigger	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	暂停保留持续碰撞对且只选试玩对象	碰撞对与试玩选择	不影响编辑选择	app::hierarchy_tests::physics::paused_collision_retains_staying_pairs_and_limits_selection_to_play	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	构建物理体前报告非法圆柱	实体编号与柱体尺寸	拒绝启动且不改值	app::hierarchy_tests::physics::play_reports_invalid_cylinder_before_building_it	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	切换形状保留未用字段	形状、半径和半尺寸	一次撤销	app::hierarchy_tests::physics::shape_switch_preserves_unused_fields_and_uses_one_undo	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	尺寸显示消除浮点噪声并保留合法零值	尺寸文本与胶囊半高	格式化不写回	app::hierarchy_tests::physics::show_size_without_float_noise_and_keep_valid_capsule_zero	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	检索和折叠组件后仍可编辑	字段筛选与值	折叠不改值	app::hierarchy_tests::property_search_and_folding_preserve_the_editable_values	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	嵌套内置字段可查看说明	反射字段路径和帮助	只读元数据	app::inspector::help::inspector_mixed_builtin_field_help_covers_nested_fields	UI18 待接新入口	待验新入口
+Inspector	原有	UI18	在原生工程对照属性还原和 MCP 操作	实例字段、预制体来源	撤销恢复原值	app::inspector::tests::project_parity::inspector_prefab_field_revert_matches_mcp_in_a_native_project	UI18 待接新入口	待验新入口

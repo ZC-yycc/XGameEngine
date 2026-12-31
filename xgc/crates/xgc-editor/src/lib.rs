@@ -14,6 +14,7 @@ mod gizmo;
 mod hierarchy;
 mod history;
 mod hud_ops;
+mod particle_ops;
 mod personal;
 mod play;
 mod play_log;

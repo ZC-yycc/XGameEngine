@@ -270,6 +270,7 @@ pub(super) fn extras(
     controls: FieldControls<'_>,
     query: &str,
     all: bool,
+    drafts: &mut crate::particle_ops::Drafts,
 ) -> Option<FieldEdit> {
     let field = component
         .fields
@@ -322,7 +323,7 @@ pub(super) fn extras(
             .on_hover_text("Preview uses simulation defaults. Source preserved.");
     }
     if all || "config".contains(query) || "raw configuration".contains(query) || config.is_err() {
-        if let Some(raw) = snapshot::draw(ui, field, controls, config.is_err()) {
+        if let Some(raw) = snapshot::draw(ui, field, controls, config.is_err(), drafts) {
             next = Some(raw);
         }
     }

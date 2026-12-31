@@ -101,7 +101,8 @@ pub struct EditorApp<'a> {
     camera_preview: camera_preview::Preview,
     material_targets: Option<resource_picker::lighting::Targets>,
     show_collision: bool,
-    particle_preview: Option<particles::Preview>,
+    particle_preview: Option<crate::particle_ops::Preview>,
+    particle_drafts: crate::particle_ops::Drafts,
     hud: Option<hud::Canvas>,
     orbit: Orbit,
     object_query: String,
@@ -300,6 +301,7 @@ impl<'a> EditorApp<'a> {
             material_targets: None,
             show_collision: false,
             particle_preview: None,
+            particle_drafts: Default::default(),
             hud: None,
             object_query: String::new(),
             field_query: String::new(),
@@ -431,7 +433,7 @@ impl<'a> EditorApp<'a> {
             .particle_preview
             .as_ref()
             .filter(|p| p.is_selected(&self.state))
-            .map(particles::Preview::quads);
+            .map(crate::particle_ops::Preview::quads);
         let viewport = self
             .viewport
             .as_mut()
